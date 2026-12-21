@@ -1685,6 +1685,20 @@ fn live_show(state: &AppState, stage: live::Stage, text: Option<&str>) {
     publish(state, false);
 }
 
+/// L’utilisateur a lu la réponse que la voix n’a pas pu dire (AP-72) : elle s’en va, l’écoute continue.
+fn live_read(state: &AppState) {
+    let read = {
+        let mut pill = pill();
+        match &mut pill.phase {
+            Phase::Live { stage: live::Stage::Listening, text } => text.take().is_some(),
+            _ => false,
+        }
+    };
+    if read {
+        publish(state, false);
+    }
+}
+
 /// La conversation vocale est finie : la pastille se ferme, ou dit la panne.
 fn live_ended(state: &AppState, end: live::End) {
     {

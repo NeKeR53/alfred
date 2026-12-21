@@ -382,23 +382,40 @@ pub fn reads_typed(state: &AppState) -> bool {
     super::load_config(state).is_ok_and(|config| config.read_pill_typed)
 }
 
-/// Dit la phrase, si la voix est active et la lecture des réponses permise. Rend `false` si rien n’est dit.
+/// Dit la phrase, si la voix est active et la lecture des réponses permise. Rend `false` si elle n’est pas dite, ou si un
+/// appel ou un autre son l’a coupée.
 pub async fn say_aloud(state: &Arc<AppState>, phrase: &str, speaker: &Speaker) -> AppResult<bool> {
     let config = super::load_config(state)?;
     if !config.enabled || !config.read_replies {
         return Ok(false);
     }
     SPEAKING.store(true, Ordering::Relaxed);
-    let spoken = super::speak(state, phrase, speaker).await;
+    let spoken = until_a_call(super::speak(state, phrase, speaker)).await;
     SPEAKING.store(false, Ordering::Relaxed);
-    spoken.map(|_| true)
+    spoken.transpose().map(|said| said.is_some())
+}
+
+/// Suit la voix `speaking` : un appel ou un autre son qui commence la coupe (AP-72). `None` : elle a été coupée.
+pub(super) async fn until_a_call<T>(speaking: impl std::future::Future<Output = T>) -> Option<T> {
+    let found = tokio::select! {
+        biased;
+        said = speaking => return Some(said),
+        found = super::elsewhere::begins() => found,
+    };
+    log_silence(found);
+    let _ = super::stop_speaking().await;
+    None
+}
+
+fn log_silence(found: super::elsewhere::Elsewhere) {
+    log::info!("Alfred se tait : {}.", if found.mic { "une autre application utilise le micro" } else { "une autre application joue du son" });
 }
 
 /// Dit la phrase quand son tour vient (AP-38) : une réponse n’en coupe pas une autre et ne parle ni par-dessus une
 /// dictée, ni pendant « Répondre en réunion ». La conversation vocale en cours la dit elle-même, entre deux écoutes.
 ///
 /// `asked` : l’utilisateur vient de parler à Alfred et attend sa réponse. Un retour de fond, lui, se tait aussi pendant
-/// qu’une autre application joue du son (AP-62). Rend `false` si rien n’est dit : le texte reste affiché.
+/// une réunion qu’Alfred enregistre (AP-62). Rend `false` si rien n’est dit : le texte reste affiché.
 pub async fn say_in_turn(state: &Arc<AppState>, phrase: &str, asked: bool, speaker: &Speaker) -> AppResult<bool> {
     static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _turn = TURN.lock().await;
@@ -427,19 +444,18 @@ pub async fn say_in_turn(state: &Arc<AppState>, phrase: &str, asked: bool, speak
     }
 }
 
-/// L’utilisateur est en appel, ou écoute autre chose : Alfred montre sans parler (AP-62). Une réunion qu’Alfred enregistre
+/// L’utilisateur est en appel, ou écoute autre chose : Alfred montre sans parler, même une réponse attendue (AP-72). Une réunion qu’Alfred enregistre
 /// fait taire ses retours de fond aussi, même sans application d’appel.
 pub async fn silenced(asked: bool) -> bool {
     if !asked && crate::meetings::alfred::recording() {
         log::info!("Alfred se tait : une réunion s’enregistre.");
         return true;
     }
-    let elsewhere = super::elsewhere::now().await;
-    let silent = elsewhere.silences(asked);
-    if silent {
-        log::info!("Alfred se tait : {}.", if elsewhere.mic { "une autre application utilise le micro" } else { "une autre application joue du son" });
+    let elsewhere = super::elsewhere::settled().await;
+    if elsewhere.silences() {
+        log_silence(elsewhere);
     }
-    silent
+    elsewhere.silences()
 }
 
 /// Une notification se tait pendant une réponse d’Alfred, une dictée ou une réunion : elle les couperait.
@@ -448,7 +464,16 @@ pub fn yields_notification() -> bool {
 }
 
 /// Dit la phrase de la conversation vocale continue (AP-12) : la voix active suffit, la conversation a été lancée pour
-/// être dite. `started` est prévenu quand la voix se fait entendre. Une coupure (interruption, « Arrêter la voix »)
+/// être dite. Rend `false` si un appel ou un autre son l’a fait taire (AP-72) : la phrase est alors à montrer.
+pub async fn say_in_conversation(state: &Arc<AppState>, phrase: &str, started: tokio::sync::oneshot::Sender<()>) -> AppResult<bool> {
+    if silenced(true).await {
+        return Ok(false);
+    }
+    until_a_call(say_live(state, phrase, started)).await.transpose().map(|said| said.is_some())
+}
+
+/// Dit la phrase sans regarder les autres applications : « Dire » de « Répondre en réunion » (AP-13) parle dans l’appel,
+/// c’est son but. `started` est prévenu quand la voix se fait entendre. Une coupure (interruption, « Arrêter la voix »)
 /// n’est pas une panne.
 pub async fn say_live(state: &Arc<AppState>, phrase: &str, started: tokio::sync::oneshot::Sender<()>) -> AppResult<()> {
     SPEAKING.store(true, Ordering::Relaxed);
@@ -544,6 +569,8 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn what_is_spoken_is_written_with_its_source() {
         let (state, _dir) = crate::clients::testing::test_state();
+        // Un espace ouvert a déjà sa base : la créer pendant l’écriture d’une trace verrouillerait l’une des deux.
+        assert!(crate::agent_traces::list(&state, 1).unwrap().is_empty());
         let shown = Speaker { shown: Some("Il est **18 h 42** à Tokyo.\n\nBonne soirée.".into()), ..Default::default() };
         keep_spoken(&state, "Il est 18 h 42 à Tokyo.", &shown);
         let mails = Speaker { agent: "mails".into(), source: Some("Automatisation « Relevé »".into()), shown: None };
@@ -575,15 +602,43 @@ mod tests {
 
     #[tokio::test]
     async fn a_call_in_another_app_silences_alfred() {
-        use crate::voice::elsewhere::{tests::PRETEND, Elsewhere};
-        *PRETEND.lock().unwrap() = Elsewhere { mic: false, sound: true };
+        use crate::voice::elsewhere::tests::{pretend, ONE};
+        let _one = ONE.lock().await;
+        pretend(false, true);
         let music = (silenced(false).await, silenced(true).await);
-        *PRETEND.lock().unwrap() = Elsewhere { mic: true, sound: false };
+        pretend(true, false);
         let call = (silenced(false).await, silenced(true).await);
-        *PRETEND.lock().unwrap() = Elsewhere::default();
-        assert_eq!(music, (true, false), "de la musique : un retour de fond se tait, une réponse attendue se dit");
+        pretend(false, false);
+        assert_eq!(music, (true, true), "de la musique : même une réponse demandée à la voix se montre seulement");
         assert_eq!(call, (true, true), "un appel : Alfred ne parle jamais par-dessus");
         assert!(!silenced(true).await);
+    }
+
+    /// AP-72 : un appel ou un son qui commence pendant qu’Alfred parle le coupe ; un son bref, non.
+    #[tokio::test(start_paused = true)]
+    async fn a_call_that_starts_cuts_the_voice() {
+        use crate::voice::elsewhere::tests::{pretend, ONE};
+        use std::time::Duration;
+        let _one = ONE.lock().await;
+        let voice = || tokio::time::sleep(Duration::from_secs(20));
+        for (mic, sound) in [(true, false), (false, true)] {
+            pretend(false, false);
+            let started = tokio::time::Instant::now();
+            let (said, ()) = tokio::join!(until_a_call(voice()), async {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                pretend(mic, sound);
+            });
+            assert!(said.is_none(), "la voix est coupée");
+            assert!(started.elapsed() <= Duration::from_millis(6_100), "en une seconde environ : {:?}", started.elapsed());
+        }
+        pretend(false, false);
+        let (said, ()) = tokio::join!(until_a_call(voice()), async {
+            tokio::time::sleep(Duration::from_millis(5_100)).await;
+            pretend(false, true);
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            pretend(false, false);
+        });
+        assert!(said.is_some(), "un tintement ne coupe pas la phrase");
     }
 
     #[test]

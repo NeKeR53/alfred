@@ -63,7 +63,7 @@ export type PillPhase =
       failed?: boolean;
     }
   | { kind: "failed"; message: string; conversation?: string }
-  /** Conversation vocale continue (AP-12) : ce qui a été entendu (réflexion) ou ce qui est dit (voix). */
+  /** Conversation vocale continue (AP-12) : `text` est l’entendu (réflexion), le dit (voix), le non-dit (écoute, AP-72). */
   | { kind: "live"; stage: LiveStage; text?: string }
   /** Répondre en réunion (AP-13) : recherche, carte question et réponse, voix, fait ou panne. */
   | {

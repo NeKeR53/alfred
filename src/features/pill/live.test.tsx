@@ -100,6 +100,18 @@ it("écoute, réflexion puis voix : chaque étape se voit, « Terminer » reste 
   expect(calls.filter((command) => command.startsWith("voice.speak"))).toEqual([]);
 });
 
+it("pendant un appel, la réponse se lit au lieu de se dire ; l’écoute continue, « Fermer » la retire (AP-72)", async () => {
+  const user = userEvent.setup();
+  render(<PillWindow />);
+  act(() => native.emit("pill:state", live("listening", "Il est 18 h 42 à Tokyo.")));
+  expect(await screen.findByText("Il est 18 h 42 à Tokyo.")).toBeInTheDocument();
+  expect(pill()).toHaveAttribute("data-state", "listening");
+  expect(screen.queryByRole("button", { name: "Arrêter la voix" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Fermer" }));
+  expect(calls).toContain("pill.live.silence");
+  expect(calls).not.toContain("pill.live.stop");
+});
+
 it("« Arrêter la voix » coupe Alfred sans finir la conversation ; « Terminer » la finit", async () => {
   const user = userEvent.setup();
   render(<PillWindow />);

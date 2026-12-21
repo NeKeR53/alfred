@@ -1917,14 +1917,13 @@ Demande (2026-12-21) : « j’ai des notifs toutes les 15 minutes, je suis en au
 
 - **Micro ouvert par une autre application** (appel, dictée) : Alfred ne dit rien, même une réponse attendue ; sa voix
   entrerait dans l’appel. Tout reste montré dans la pastille.
-- **Son joué par une autre application** : les retours de fond et les notifications ne se disent pas. La réponse à une
-  demande faite à la voix se dit toujours.
+- **Son joué par une autre application** : rien ne se dit non plus, même une réponse demandée à la voix (AP-72).
 - **Réunion qu’Alfred enregistre** : les retours de fond ne se disent pas.
-- « Répondre en réunion » et la conversation vocale continue ne changent pas : l’utilisateur les a lancées.
+- « Répondre en réunion » ne change pas : « Dire » parle dans l’appel, c’est son but.
 - **Détection** (`voice/elsewhere.rs`), lue juste avant de parler, sans permission ni écoute : processus audio de
   CoreAudio (macOS 14 et plus), sessions audio actives de Windows, avec leur niveau pour le son. Alfred et ses processus
   ne comptent pas. Système muet : Alfred parle comme avant.
-- **Limites.** Une phrase commencée n’est pas coupée si un appel commence pendant. Une application qui garde le micro
+- **Limites.** Une application qui garde le micro
   ouvert en permanence fait taire Alfred tant qu’elle tourne ; le journal en dit la raison. Une page d’Alfred qui joue
   du son sous macOS compte comme une autre application.
 
@@ -2056,6 +2055,22 @@ AP-41.
 - La seconde touche pour dicter (`pill.dictateShortcut`, AP-34) marche toujours. Sa ligne ne se montre que si elle est
   réglée.
 
+### AP-72. En appel, ou pendant un autre son, Alfred montre seulement
+
+Demande (2026-12-21) : ne jamais parler par-dessus un appel ou le son d’une autre application, même pour une réponse
+demandée à la voix. Modifie AP-62.
+
+- **Toute la voix d’Alfred** se tait : réponse de la pastille et de la page Agent, retour de fond, notification,
+  conversation à la voix, page ou fonction d’un module (`voice.speak` rend alors `interrupted: true`). Le texte reste montré.
+- **Il se coupe** si l’appel ou le son commence pendant qu’il parle (`reply::until_a_call`) : un relevé toutes les 500 ms.
+  Un appel coupe au premier relevé. Un son coupe au second : un tintement de notification ne compte pas.
+- **Sa propre voix ne compte pas**, ni ses processus.
+- **Conversation à la voix** : la réponse non dite se lit au-dessus de la barre pendant l’écoute, jusqu’à la demande
+  suivante ou « Fermer ».
+- **Exceptions**, lancées par un geste : « Dire » dans une réunion (AP-13), et l’essai d’une voix dans les Réglages.
+- **Limites.** macOS ne dit pas le niveau du son : une application qui garde sa sortie ouverte sans rien jouer fait taire
+  Alfred. Une page d’Alfred qui joue du son sous macOS compte comme une autre application. Le journal dit la raison.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -2099,6 +2114,7 @@ AP-41.
 40. AP-69 : la barre est toujours là.
 41. AP-70 : l’écoute s’anime dès le départ.
 42. AP-71 : un raccourci fait une seule chose.
+43. AP-72 : en appel, ou pendant un autre son, Alfred montre seulement.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

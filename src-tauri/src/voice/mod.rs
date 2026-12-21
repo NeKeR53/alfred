@@ -912,11 +912,16 @@ pub async fn handle(
         "voice.listen.cancel" => listen_cancel(state, AGENT_OWNER).await,
         // Notification lue à voix haute : jamais par-dessus une réponse d’Alfred (AP-38), ni pendant un appel (AP-62).
         "voice.speak" if args["notification"] == true && (reply::yields_notification() || reply::silenced(false).await) => Ok(json!({ "interrupted": false })),
-        "voice.speak" => match arg::<String>(args, "text") {
+        "voice.speak" if args["notification"] == true => match arg::<String>(args, "text") {
             Ok(text) => {
-                let source = (args["notification"] == true).then(|| crate::i18n::tr("Notification"));
-                speak(state, &text, &reply::Speaker { source, ..Default::default() }).await
+                let speaker = reply::Speaker { source: Some(crate::i18n::tr("Notification")), ..Default::default() };
+                reply::until_a_call(speak(state, &text, &speaker)).await.unwrap_or_else(|| Ok(json!({ "interrupted": true })))
             }
+            Err(error) => Err(error),
+        },
+        // L’essai d’une voix, lancé par l’utilisateur dans les Réglages : il se fait toujours entendre.
+        "voice.speak" => match arg::<String>(args, "text") {
+            Ok(text) => speak(state, &text, &reply::Speaker::default()).await,
             Err(error) => Err(error),
         },
         "voice.speak.stop" => stop_speaking().await,
@@ -934,9 +939,12 @@ pub async fn handle(
             Ok(who) => listen_cancel(state, &who).await,
             Err(error) => Err(error),
         },
-        // Parler n’expose rien : une page ou une fonction lit sans accord.
+        // Parler n’expose rien : une page ou une fonction lit sans accord. Elle se tait comme Alfred (AP-72).
+        "frame.voice.speak" if reply::silenced(true).await => Ok(json!({ "interrupted": true })),
         "frame.voice.speak" => match arg::<String>(args, "text") {
-            Ok(text) => speak(state, &text, &reply::Speaker::of_module(state, &args["subject"])).await,
+            Ok(text) => reply::until_a_call(speak(state, &text, &reply::Speaker::of_module(state, &args["subject"])))
+                .await
+                .unwrap_or_else(|| Ok(json!({ "interrupted": true }))),
             Err(error) => Err(error),
         },
         "frame.voice.speak.stop" => stop_speaking().await,

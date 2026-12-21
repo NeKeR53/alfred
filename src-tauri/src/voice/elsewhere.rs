@@ -1,4 +1,4 @@
-//! Une autre application utilise-t-elle le micro, ou joue-t-elle du son ? (AP-62) Alfred se tait alors et montre
+//! Une autre application utilise-t-elle le micro, ou joue-t-elle du son ? (AP-62, AP-72) Alfred se tait alors et montre
 //! seulement ce qu’il a à dire : l’utilisateur est en appel, ou écoute quelque chose.
 //!
 //! Rien n’est écouté ni enregistré : seul l’état des flux est lu, sans permission.
@@ -33,10 +33,35 @@ pub struct Elsewhere {
 }
 
 impl Elsewhere {
-    /// Alfred doit-il se taire ? Micro pris : toujours, sa voix entrerait dans l’appel. Son seul : sauf si l’utilisateur
-    /// vient de lui parler et attend sa réponse.
-    pub fn silences(self, asked: bool) -> bool {
-        self.mic || (self.sound && !asked)
+    /// Alfred doit-il se taire ? Toujours, même si l’utilisateur attend sa réponse (AP-72).
+    pub fn silences(self) -> bool {
+        self.mic || self.sound
+    }
+}
+
+/// Écart entre deux relevés. Un son qui ne dure pas jusqu’au second (tintement d’une notification) ne compte pas.
+const AGAIN: Duration = Duration::from_millis(500);
+
+/// L’état du moment, sans les sons brefs.
+pub async fn settled() -> Elsewhere {
+    let found = now().await;
+    if found.mic || !found.sound {
+        return found;
+    }
+    tokio::time::sleep(AGAIN).await;
+    now().await
+}
+
+/// Attend qu’un appel commence, ou qu’une autre application joue du son : à suivre pendant qu’Alfred parle.
+pub async fn begins() -> Elsewhere {
+    let mut heard = false;
+    loop {
+        tokio::time::sleep(AGAIN).await;
+        let found = now().await;
+        if found.mic || (found.sound && heard) {
+            return found;
+        }
+        heard = found.sound;
     }
 }
 
@@ -227,12 +252,37 @@ pub(crate) mod tests {
 
     pub(crate) static PRETEND: std::sync::Mutex<Elsewhere> = std::sync::Mutex::new(Elsewhere { mic: false, sound: false });
 
+    /// Un test à la fois pose ce que font les autres applications.
+    pub(crate) static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    pub(crate) fn pretend(mic: bool, sound: bool) {
+        *PRETEND.lock().unwrap() = Elsewhere { mic, sound };
+    }
+
     #[test]
-    fn a_call_always_silences_alfred_and_sound_only_what_was_not_asked() {
+    fn a_call_or_a_sound_always_silences_alfred() {
         let (call, music) = (Elsewhere { mic: true, sound: false }, Elsewhere { mic: false, sound: true });
-        assert!(call.silences(false) && call.silences(true));
-        assert!(music.silences(false) && !music.silences(true));
-        assert!(!Elsewhere::default().silences(false));
+        assert!(call.silences() && music.silences());
+        assert!(!Elsewhere::default().silences());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_short_sound_does_not_count() {
+        let _one = ONE.lock().await;
+        // Un tintement : fini au second relevé.
+        pretend(false, true);
+        let (found, ()) = tokio::join!(settled(), async {
+            tokio::time::sleep(AGAIN / 2).await;
+            pretend(false, false);
+        });
+        assert!(!found.silences());
+        // De la musique dure, un appel compte tout de suite.
+        pretend(false, true);
+        assert!(settled().await.sound);
+        pretend(true, false);
+        let asked = tokio::time::Instant::now();
+        assert!(settled().await.mic && asked.elapsed() < AGAIN);
+        pretend(false, false);
     }
 
     #[test]

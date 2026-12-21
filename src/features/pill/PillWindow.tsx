@@ -335,7 +335,9 @@ function answerState(
       return done;
     }
     case "live":
-      return phase.stage === "speaking" && phase.text ? say(phase.text, quiet(SILENCE_LIVE)) : null;
+      if (phase.stage === "speaking" && phase.text) return say(phase.text, quiet(SILENCE_LIVE));
+      // Pendant un appel, ou quand une autre application joue du son, la réponse se lit au lieu de se dire (AP-72).
+      return phase.stage === "listening" && phase.text ? say(phase.text, close) : null;
     case "meeting": {
       if (phase.stage === "ready") return phase.message ? say(phase.message) : null;
       const done: Message = { isDone: true, message: p.meeting.done };

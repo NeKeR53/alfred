@@ -120,7 +120,8 @@ pub trait Io: Send + Sync {
     /// Dit le texte à l’agent ; rend la phrase à dire (ou rien).
     fn ask(&self, text: String) -> impl Future<Output = AppResult<Option<String>>> + Send;
     /// Dit la phrase et rend la main à la fin (ou à la coupure) ; `started` est prévenu quand la voix se fait entendre.
-    fn say(&self, phrase: String, started: oneshot::Sender<()>) -> impl Future<Output = AppResult<()>> + Send;
+    /// `false` : un appel ou un autre son l’a fait taire (AP-72).
+    fn say(&self, phrase: String, started: oneshot::Sender<()>) -> impl Future<Output = AppResult<bool>> + Send;
     /// Coupe la voix tout de suite.
     fn silence(&self) -> impl Future<Output = ()> + Send;
     /// La sortie du son est un casque : parler peut couper Alfred sans qu’il s’entende.
@@ -188,8 +189,10 @@ pub async fn converse<I: Io>(io: &I, settings: &Settings, mut stop: watch::Recei
     let mut heard = Instant::now();
     // L’utilisateur a coupé la voix : sa phrase est déjà commencée quand l’écoute reprend.
     let mut talking = false;
+    // Réponse qu’un appel ou un autre son a fait taire : elle se lit pendant l’écoute, jusqu’à la demande suivante (AP-72).
+    let mut unsaid: Option<String> = None;
     loop {
-        io.show(Stage::Listening, None);
+        io.show(Stage::Listening, unsaid.as_deref());
         // Le texte paraît pendant la phrase : une transcription à la fois, sur tout ce qui a été dit (AP-50).
         let mut spoken: Vec<f32> = Vec::new();
         let mut partial: Option<Pin<Box<dyn Future<Output = ()> + Send + '_>>> = None;
@@ -262,6 +265,7 @@ pub async fn converse<I: Io>(io: &I, settings: &Settings, mut stop: watch::Recei
                 if is_end_phrase(&text) {
                     return End::Phrase;
                 }
+                unsaid = None;
                 let transcribed_ms = elapsed_ms(ended);
                 io.show(Stage::Thinking, Some(&text));
                 // 3. L’agent. Une panne se dit, et la conversation continue : seul l’utilisateur la coupe.
@@ -285,7 +289,7 @@ pub async fn converse<I: Io>(io: &I, settings: &Settings, mut stop: watch::Recei
         io.show(Stage::Speaking, Some(&phrase));
         let barge_in = settings.barge_in && io.headset();
         let (started, mut voice) = oneshot::channel();
-        let saying = io.say(phrase, started);
+        let saying = io.say(phrase.clone(), started);
         tokio::pin!(saying);
         let mut voiced = false;
         let mut interrupted = false;
@@ -297,8 +301,10 @@ pub async fn converse<I: Io>(io: &I, settings: &Settings, mut stop: watch::Recei
                     return End::Stopped;
                 }
                 said = &mut saying => {
-                    if let Err(error) = said {
-                        return End::Failed(error.message);
+                    match said {
+                        Ok(true) => unsaid = None,
+                        Ok(false) => unsaid = Some(phrase),
+                        Err(error) => return End::Failed(error.message),
                     }
                     break;
                 }
@@ -409,9 +415,9 @@ impl Io for AlfredIo {
         async move { super::live_request(&state, &text).await }
     }
 
-    fn say(&self, phrase: String, started: oneshot::Sender<()>) -> impl Future<Output = AppResult<()>> + Send {
+    fn say(&self, phrase: String, started: oneshot::Sender<()>) -> impl Future<Output = AppResult<bool>> + Send {
         let state = self.state.clone();
-        async move { crate::voice::reply::say_live(&state, &phrase, started).await }
+        async move { crate::voice::reply::say_in_conversation(&state, &phrase, started).await }
     }
 
     fn silence(&self) -> impl Future<Output = ()> + Send {
@@ -502,6 +508,7 @@ pub async fn command(state: &Arc<AppState>, command: &str, args: &Value) -> AppR
         "pill.live.stop" => Ok(json!({ "active": false, "stopped": stop() })),
         "pill.live.silence" => {
             crate::voice::reply::stop().await;
+            super::live_read(state);
             Ok(Value::Null)
         }
         "pill.live.state" => Ok(json!({
@@ -564,6 +571,8 @@ mod tests {
         /// Ce que le micro entend pendant que la voix parle (sans casque, Alfred lui-même).
         during_voice: Mutex<VecDeque<f32>>,
         speaking: AtomicBool,
+        /// Une autre application a le micro ou joue du son : la voix se tait.
+        in_call: AtomicBool,
         silenced: AtomicUsize,
         asked: Mutex<Vec<String>>,
         said: Mutex<Vec<String>>,
@@ -587,6 +596,7 @@ mod tests {
                 headset: true,
                 during_voice: Mutex::new(VecDeque::new()),
                 speaking: AtomicBool::new(false),
+                in_call: AtomicBool::new(false),
                 silenced: AtomicUsize::new(0),
                 asked: Mutex::new(Vec::new()),
                 said: Mutex::new(Vec::new()),
@@ -658,10 +668,13 @@ mod tests {
             }
         }
 
-        fn say(&self, phrase: String, started: oneshot::Sender<()>) -> impl Future<Output = AppResult<()>> + Send {
+        fn say(&self, phrase: String, started: oneshot::Sender<()>) -> impl Future<Output = AppResult<bool>> + Send {
             self.said.lock().unwrap().push(phrase);
             let (delay, length) = (self.voice_delay, self.voice_length);
             async move {
+                if self.in_call.load(Ordering::Relaxed) {
+                    return Ok(false);
+                }
                 tokio::time::sleep(delay).await;
                 self.speaking.store(true, Ordering::Relaxed);
                 let _ = started.send(());
@@ -670,7 +683,7 @@ mod tests {
                     _ = self.stop_wake.notified() => {}
                 }
                 self.speaking.store(false, Ordering::Relaxed);
-                Ok(())
+                Ok(true)
             }
         }
 
@@ -732,6 +745,22 @@ mod tests {
         assert!((1_500..=1_550).contains(&latency.replied_ms), "{latency:?}");
         assert!((1_750..=1_800).contains(&latency.voice_ms), "{latency:?}");
         assert_eq!(fake.silenced.load(Ordering::Relaxed), 0);
+    }
+
+    /// AP-72 : en appel, la réponse se montre pendant l’écoute, jusqu’à la demande suivante ; un bruit ne l’efface pas.
+    #[tokio::test(start_paused = true)]
+    async fn a_reply_silenced_by_a_call_stays_shown_while_listening() {
+        let fake = Fake::new(scene(&[("voix", 1_200), ("silence", 6_000), ("voix", 800), ("silence", 3_000), ("voix", 800), ("silence", 3_000)]))
+            .transcripts(&["Quelle heure est-il à Tokyo ?", "", "Merci Alfred"])
+            .replies(&[Some("Il est 18 h 42 à Tokyo.")]);
+        fake.in_call.store(true, Ordering::Relaxed);
+        let (_stop, receiver) = watch::channel(false);
+        assert_eq!(converse(&fake, &settings(), receiver).await, End::Phrase, "la conversation continue");
+        let shown = fake.shown.lock().unwrap().clone();
+        let listening: Vec<Option<&str>> = shown.iter().filter(|(stage, _)| *stage == Stage::Listening).map(|(_, text)| text.as_deref()).collect();
+        let reply = Some("Il est 18 h 42 à Tokyo.");
+        assert_eq!(listening, [None, reply, reply]);
+        assert!(fake.latencies.lock().unwrap().is_empty(), "rien n’a été dit");
     }
 
     #[tokio::test(start_paused = true)]
@@ -882,7 +911,7 @@ mod tests {
             fn ask(&self, text: String) -> impl Future<Output = AppResult<Option<String>>> + Send {
                 self.0.ask(text)
             }
-            fn say(&self, phrase: String, started: oneshot::Sender<()>) -> impl Future<Output = AppResult<()>> + Send {
+            fn say(&self, phrase: String, started: oneshot::Sender<()>) -> impl Future<Output = AppResult<bool>> + Send {
                 self.0.say(phrase, started)
             }
             fn silence(&self) -> impl Future<Output = ()> + Send {
@@ -910,7 +939,7 @@ mod tests {
             fn ask(&self, _text: String) -> impl Future<Output = AppResult<Option<String>>> + Send {
                 async { Err(AppError::new("L’agent ne répond pas.")) }
             }
-            fn say(&self, phrase: String, started: oneshot::Sender<()>) -> impl Future<Output = AppResult<()>> + Send {
+            fn say(&self, phrase: String, started: oneshot::Sender<()>) -> impl Future<Output = AppResult<bool>> + Send {
                 self.0.say(phrase, started)
             }
             fn silence(&self) -> impl Future<Output = ()> + Send {
