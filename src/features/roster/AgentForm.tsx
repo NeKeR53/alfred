@@ -1,6 +1,6 @@
 /**
  * Fiche d’un agent (AP-6), en modale depuis Réglages › Agents : nom, mission en une phrase, consignes, skills
- * autorisés parmi ceux de l’espace (seuls permis : le harnais refuse les autres, `agent_skill_fence.rs`), capacités
+ * autorisés parmi ceux de l’espace et du poste, sans import (AP-40 ; seuls permis : le harnais refuse les autres, `agent_skill_fence.rs`), capacités
  * d’Alfred permises (AP-14 : le cœur refuse les autres, `agent_capabilities.rs`), harnais et modèle, ce qu’il fait sans
  * demander, les dossiers du poste qu’il lit (AP-16, `AgentFolders.tsx`) et les automatisations qui le lancent. Enregistrer vaut accord de l’utilisateur (`roster.save`).
  *
@@ -10,14 +10,14 @@
  * la fiche utilisable ; une liste en panne se dit sous son libellé, jamais comme une liste vide.
  */
 import { useEffect, useState } from "react";
-import { Alert, Button, Checkbox, CheckboxGroup, Modal, Select, TextArea, TextInput } from "socle-ui";
-import { useT } from "../../i18n";
+import { Alert, Button, Checkbox, CheckboxGroup, ComboBox, Modal, Select, TextArea, TextInput } from "socle-ui";
+import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { ALL_PROVIDERS, PROVIDER_LABEL, type Provider } from "../agent/harness";
 import type { AutomationsList } from "../automations/api";
-import type { SkillsList } from "../skills/store";
+import type { Skill, SkillsList } from "../skills/store";
 import { AgentFolders, useAgentFolders } from "./AgentFolders";
 import { AGENT_CAPABILITIES, DEFAULT_CAPABILITIES } from "./capabilities";
 import type { FreeAction, RosterAgent } from "./store";
@@ -29,6 +29,9 @@ type Loadable<T> = { status: "loading" } | { status: "ready"; value: T } | { sta
 interface Choice {
   id: string;
   label: string;
+  /** Skill : d’où il vient (son dossier sur le poste), et son groupe dans la liste. */
+  description?: string;
+  section?: string;
 }
 
 /** Une liste lue à l’ouverture de la fiche ; la fermeture l’oublie. */
@@ -47,9 +50,23 @@ function useChoices(read: () => Promise<Choice[]>): Loadable<Choice[]> {
   return state;
 }
 
+/**
+ * Tous les skills qu’un agent peut recevoir : les actifs d’abord, puis ceux de l’espace, puis ceux du poste. La fiche
+ * garde un nom : un skill du poste qui porte celui d’un skill de l’espace n’est pas proposé, l’espace l’emporte.
+ */
 const readSkills = async (): Promise<Choice[]> => {
   const list = await invoke<SkillsList | null>("skills.list");
-  return (list?.space ?? []).map((skill) => ({ id: skill.name, label: skill.name }));
+  const sections = messages().roster.form.skillsSections;
+  const space = list?.space ?? [];
+  const taken = new Set(space.map((skill) => skill.name));
+  const all = [...space, ...(list?.local ?? []).filter((skill) => !taken.has(skill.name))];
+  const choice = (skill: Skill): Choice => ({
+    id: skill.name,
+    label: skill.name,
+    ...(skill.folder ? { description: skill.folder } : {}),
+    section: skill.active ? sections.active : skill.origin === undefined ? sections.space : sections.local,
+  });
+  return [...all.filter((skill) => skill.active), ...all.filter((skill) => !skill.active)].map(choice);
 };
 
 const readTriggers = async (): Promise<Choice[]> => {
@@ -177,18 +194,16 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
         minRows={4}
         description={f.instructionsDescription}
       />
-      <CheckboxGroup
+      <ComboBox
         label={f.skills}
+        selectionMode="multiple"
+        items={shown(skillChoices, skills)}
         value={skills}
         onChange={setSkills}
+        placeholder={f.skillsPlaceholder}
+        isLoading={skillChoices.status === "loading"}
         description={listHelp(skillChoices, f.skillsLoading, f.skillsNone, f.skillsFailed) ?? f.skillsRule}
-      >
-        {shown(skillChoices, skills).map((skill) => (
-          <Checkbox key={skill.id} value={skill.id}>
-            {skill.label}
-          </Checkbox>
-        ))}
-      </CheckboxGroup>
+      />
       {/* Ce que le harnais choisi ne peut pas refuser aux commandes, ou ne peut pas accorder (AP-6) : dit sous les
           skills, pas caché. */}
       {provider === "opencode" ? <Alert>{f.skillsLimitOpencode}</Alert> : null}

@@ -1,7 +1,7 @@
 //! Raccourcis globaux de la pastille, tous réglables dans Réglages › Raccourcis (AP-2, AP-13, AP-34).
 //!
-//! - `pill` (Alt+Espace, ⌥ Espace sous macOS) : maintenu, il dicte ; un appui court ouvre la saisie au clavier ; un
-//!   double appui lance la conversation vocale continue (AP-12), qu’un appui suivant arrête.
+//! - `pill` (Alt+Espace, ⌥ Espace sous macOS) : maintenu, il dicte ; après un appui court, le micro reste ouvert et
+//!   la phrase part au silence (AP-41) ; un double appui lance la conversation vocale continue (AP-12), qu’un appui suivant arrête.
 //! - `meeting` (Alt+Maj+Espace) : « Répondre en réunion » (AP-13).
 //! - `dictate`, `write`, `live` : une touche par action, sans raccourci au départ (AP-34).
 //! - Écrits comme socle-ui les écrit (« Mod+Shift+Space »), gardés dans la base d’Alfred. Une chaîne vide coupe.
@@ -21,7 +21,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
 use crate::error::{AppError, AppResult};
 
-/// En deçà, un appui est court : la pastille s’ouvre en saisie au clavier, sans dicter.
+/// En deçà, un appui est court : le micro reste ouvert, la touche relâchée (AP-34, AP-41).
 pub const HOLD_MS: u128 = 350;
 /// Un deuxième appui moins de ce temps après un appui court : double appui (AP-12).
 pub const DOUBLE_MS: u128 = 400;
@@ -340,7 +340,7 @@ pub enum Gesture {
     Start,
     /// Relâché après un maintien : la dictée part.
     Hold,
-    /// Relâché tôt : saisie au clavier.
+    /// Relâché tôt : la dictée continue sans tenir la touche.
     Tap,
     /// Deuxième appui juste après un appui court : conversation vocale continue (AP-12).
     DoubleTap,
@@ -478,7 +478,7 @@ mod tests {
     }
 
     #[test]
-    fn holding_dictates_and_a_short_press_types() {
+    fn holding_dictates_and_a_short_press_keeps_listening() {
         let start = Instant::now();
         let mut down = Press::default();
         assert_eq!(classify(&mut down, true, start), Gesture::Start);

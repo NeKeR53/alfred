@@ -38,6 +38,7 @@ use tauri::AppHandle;
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::state::AppState;
+use crate::voice::vad::{Endpointer, Endpointing, VadEvent};
 use questions::{Answer, Question, Spoken, SpokenPreview};
 
 /// Ce que les fenêtres écoutent.
@@ -64,6 +65,10 @@ const MAX_QUEUE: usize = 20;
 const MAX_PER_CONVERSATION: usize = 5;
 /// Texte tapé ou dit, au plus.
 const MAX_TEXT: usize = 4_000;
+/// Relevé du micro pendant la dictée mains libres (AP-41).
+const SILENCE_TICK: Duration = Duration::from_millis(50);
+/// Sans parole pendant ce temps après un appui court, le micro se ferme (AP-41).
+const NO_SPEECH_MS: u32 = 8_000;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 static STATE: OnceLock<Weak<AppState>> = OnceLock::new();
@@ -281,7 +286,7 @@ impl Pill {
         self.phase = Phase::Listening;
     }
 
-    /// Appui court sur le raccourci « Dicter » (AP-34) : le micro reste ouvert, un autre appui envoie.
+    /// Appui court (AP-34, AP-41) : le micro reste ouvert, un autre appui envoie.
     pub fn keep_listening(&mut self) {
         self.hands_free = self.phase == Phase::Listening;
     }
@@ -291,7 +296,16 @@ impl Pill {
         self.hands_free && self.phase == Phase::Listening
     }
 
-    /// Appui court, ou « Parler à Alfred » : saisie au clavier.
+    /// Personne n’a parlé pendant cette dictée mains libres : la pastille se ferme, la question en attente reste.
+    fn close_unheard(&mut self, generation: u64) -> bool {
+        let closes = self.generation == generation && self.is_hands_free();
+        if closes {
+            self.phase = Phase::Closed;
+        }
+        closes
+    }
+
+    /// « Écrire » ou « Parler à Alfred » : saisie au clavier.
     pub fn start_typing(&mut self) {
         self.generation += 1;
         self.dismissed = None;
@@ -804,8 +818,8 @@ fn on_talk(state: &Arc<AppState>, slot: shortcut::Slot, pressed: bool) {
         }
         return;
     }
-    // Dictée mains libres : un appui l’envoie.
-    if down && pill().is_hands_free() {
+    // Dictée mains libres : un appui l’envoie. Un double appui sur la pastille lance plutôt la conversation continue.
+    if gesture == shortcut::Gesture::Start && pill().is_hands_free() {
         shortcut::swallow_release(slot);
         send_dictation(state);
         return;
@@ -832,12 +846,72 @@ fn on_talk(state: &Arc<AppState>, slot: shortcut::Slot, pressed: bool) {
             });
         }
         shortcut::Gesture::Hold => send_dictation(state),
-        shortcut::Gesture::Tap if slot == shortcut::Slot::Dictate => {
+        shortcut::Gesture::Tap => {
             pill().keep_listening();
             publish(state, false);
+            if slot == shortcut::Slot::Pill {
+                send_at_silence(state);
+            }
         }
-        shortcut::Gesture::Tap => write(state),
         shortcut::Gesture::Ignore => {}
+    }
+}
+
+/// Appui court sur le raccourci de la pastille (AP-41) : la phrase part au silence, sans touche ni clic. Sans parole,
+/// le micro se ferme et rien ne part.
+fn send_at_silence(state: &Arc<AppState>) {
+    let generation = pill().generation;
+    let state = state.clone();
+    background(async move {
+        let settings = live::load(&state);
+        let mut vad = Endpointer::new(Endpointing { idle_ms: NO_SPEECH_MS, ..settings.endpointing() });
+        let mut sink = None;
+        let mut read = 0;
+        loop {
+            tokio::time::sleep(SILENCE_TICK).await;
+            {
+                let pill = pill();
+                if pill.generation != generation || !pill.is_hands_free() {
+                    return;
+                }
+            }
+            // Le micro peut s’ouvrir après le relâchement (modèle à charger).
+            if sink.is_none() {
+                sink = crate::voice::listen_sink(&state, crate::voice::PILL_OWNER).await;
+            }
+            let Some(sink) = &sink else { continue };
+            let samples = sink.since(read);
+            read += samples.len();
+            match silence_verdict(&vad.push(&samples)) {
+                Silence::Wait => {}
+                Silence::Send => return send_dictation(&state),
+                Silence::Close => {
+                    let closed = pill().close_unheard(generation);
+                    if closed {
+                        publish(&state, false);
+                        cancel_listening(&state);
+                    }
+                    return;
+                }
+            }
+        }
+    });
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Silence {
+    Wait,
+    Send,
+    Close,
+}
+
+fn silence_verdict(events: &[VadEvent]) -> Silence {
+    if events.iter().any(|event| matches!(event, VadEvent::Utterance(_))) {
+        Silence::Send
+    } else if events.contains(&VadEvent::Idle) {
+        Silence::Close
+    } else {
+        Silence::Wait
     }
 }
 
@@ -1048,8 +1122,7 @@ pub fn talk_live() {
 /// « Parler à Alfred » (menu de l’icône) : la pastille s’ouvre en saisie au clavier.
 pub fn talk() {
     let Some(state) = shared() else { return };
-    pill().start_typing();
-    publish(&state, true);
+    write(&state);
 }
 
 /// Conversation « Pastille » de l’agent Alfred : celle gardée, ou un identifiant neuf que la coquille créera.
@@ -1449,8 +1522,7 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
             Effect::None
         }
         "pill.talk" => {
-            pill().start_typing();
-            publish(state, true);
+            write(state);
             return Ok(view_value());
         }
         "pill.submit" => {
@@ -1645,6 +1717,29 @@ mod tests {
         assert_eq!(pill.view("").waiting, vec!["c2".to_string()], "une question en cours d’envoi n’attend plus");
         pill.delivered(&first.id);
         assert_eq!(pill.queue.len(), 1);
+    }
+
+    /// AP-41 : après un appui court, la phrase part au silence ; sans parole, la pastille se ferme sans rien envoyer.
+    #[test]
+    fn a_short_press_sends_at_the_silence_and_closes_when_nobody_speaks() {
+        use crate::voice::vad::tests::{noise, voice};
+        let config = || Endpointing { idle_ms: NO_SPEECH_MS, ..live::Settings::default().endpointing() };
+        let mut seed = 7;
+        let mut vad = Endpointer::new(config());
+        assert_eq!(silence_verdict(&vad.push(&noise(400, 0.003, &mut seed))), Silence::Wait);
+        assert_eq!(silence_verdict(&vad.push(&voice(1_500, &mut seed))), Silence::Wait, "la phrase continue");
+        assert_eq!(silence_verdict(&vad.push(&noise(500, 0.003, &mut seed))), Silence::Wait, "une respiration");
+        assert_eq!(silence_verdict(&vad.push(&noise(700, 0.003, &mut seed))), Silence::Send);
+        let mut vad = Endpointer::new(config());
+        assert_eq!(silence_verdict(&vad.push(&noise(NO_SPEECH_MS as usize + 100, 0.003, &mut seed))), Silence::Close);
+
+        let mut pill = Pill::default();
+        pill.start_listening();
+        assert!(!pill.close_unheard(pill.generation), "touche tenue : rien ne se ferme");
+        pill.keep_listening();
+        assert!(!pill.close_unheard(pill.generation - 1), "une dictée plus ancienne ne ferme pas la nouvelle");
+        assert!(pill.close_unheard(pill.generation));
+        assert_eq!(pill.phase, Phase::Closed);
     }
 
     /// Une seconde dictée commence pendant la transcription de la première : les mots partent, le micro reste montré,

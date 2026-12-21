@@ -330,6 +330,43 @@ function coreTopic(
   return built ? [{ ...topic, ...built }] : [];
 }
 
+/** Conversations au repos montrées d’emblée, au plus. Celles qui travaillent ou attendent y sont toutes. */
+const SHOWN_CONVERSATIONS = 5;
+
+/**
+ * Conversations de l’agent dès l’ouverture du panneau (AP-40) : celles qui travaillent, attendent, ont échoué ou ne sont
+ * pas lues, puis les plus récentes ; « Tout voir » montre les autres.
+ */
+function Conversations({
+  history,
+  known,
+  activeId,
+  onOpen,
+}: {
+  history: readonly ConversationHeader[];
+  known: readonly ConversationHeader[];
+  activeId: string | null;
+  onOpen: (id: string) => unknown;
+}) {
+  const t = useT();
+  const runtime = useAgents((state) => state.runtime);
+  const [all, setAll] = useState(false);
+  const isIdle = (header: ConversationHeader) => conversationState(header, runtime[header.id]) === "idle";
+  const active = history.filter((header) => !isIdle(header));
+  const idle = history.filter(isIdle);
+  const shown = [...active, ...(all ? idle : idle.slice(0, SHOWN_CONVERSATIONS))];
+  return (
+    <ProfilePanel.Section title={t.agentPanel.conversations.title}>
+      <HistoryTree history={shown} known={known} activeId={activeId} onOpen={onOpen} />
+      {shown.length < history.length ? (
+        <Text>
+          <Link onPress={() => setAll(true)}>{t.common.seeAll(String(history.length))}</Link>
+        </Text>
+      ) : null}
+    </ProfilePanel.Section>
+  );
+}
+
 /** Session du fil : depuis quand, sa règle, et « Repartir à neuf ». */
 function Session({
   since,
@@ -555,16 +592,6 @@ export function AgentDetails() {
           },
         ]
       : []),
-    ...(history.length
-      ? [
-          {
-            id: "history",
-            label: p.history.title,
-            meta: String(history.length),
-            content: <HistoryTree history={history} known={headers} activeId={activeId} onOpen={open} />,
-          },
-        ]
-      : []),
     ...coreTopic({ id: "exchanges", label: p.exchanges.title }, p, data, storeError, "exchanges", () => {
       const past = missions.filter((line) => !isOpenMission(line));
       const failures = past.filter((line) => line.status && EXCHANGE_STATUS[line.status] === "failed").length;
@@ -707,6 +734,10 @@ export function AgentDetails() {
             )
           ) : null}
         </ProfilePanel.Section>
+        {history.length ? (
+          // Une instance par agent : « Tout voir » chez l’un ne vaut pas chez l’autre.
+          <Conversations key={card.id} history={history} known={headers} activeId={activeId} onOpen={open} />
+        ) : null}
         {builder ? null : (
           <ProfilePanel.Section title={p.triggers.title}>
             {automationsError ? (

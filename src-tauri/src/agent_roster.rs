@@ -1,7 +1,7 @@
 //! Agents d’Alfred (AP-6 à AP-9, `docs/agents-et-pastille.md`) : des fiches durables, chacune avec une mission, à la
 //! place des conversations sans charte.
 //!
-//! - **Fiche** : nom, mission en une phrase, consignes, skills autorisés (parmi ceux de l’espace), harnais et modèle,
+//! - **Fiche** : nom, mission en une phrase, consignes, skills autorisés (de l’espace ou du poste), harnais et modèle,
 //!   ce que l’agent fait sans demander (`withoutAsking`), déclencheurs facultatifs (des automatisations agentiques de
 //!   l’espace). Elle vit dans l’espace, comme le reste : `agents/<id>/agent.json` et `agents/<id>/instructions.md`.
 //! - **Accord** : propre au poste, dans la base d’Alfred (table `agent_roster`), comme les automatisations (A-2, A-3).
@@ -72,7 +72,7 @@ pub struct Definition {
     pub name: String,
     /// La mission, en une phrase.
     pub mission: String,
-    /// Skills de l’espace que l’agent peut utiliser.
+    /// Skills que l’agent peut utiliser, par leur nom : ceux de l’espace, puis ceux du poste (`skills::skills_named`).
     pub skills: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provider: Option<String>,
@@ -445,16 +445,15 @@ fn checked(state: &AppState, args: &Value, previous: Option<(&Definition, &str)>
         Some(skills) => skills,
         None => previous.map(|p| p.skills.clone()).unwrap_or_default(),
     };
-    let installed: Vec<String> =
-        crate::skills::space_skills(space).unwrap_or_default().into_iter().map(|skill| skill.name).collect();
-    let mut kept = Vec::new();
+    let mut kept: Vec<String> = Vec::new();
     for skill in skills.iter().map(|skill| skill.trim()).filter(|skill| !skill.is_empty()) {
-        if !installed.iter().any(|known| known == skill) {
-            return Err(AppError::new(format!("Le skill « {skill} » n’est pas installé dans l’espace.")));
-        }
-        if !kept.iter().any(|known: &String| known == skill) {
+        if !kept.iter().any(|known| known == skill) {
             kept.push(skill.to_string());
         }
+    }
+    let installed = crate::skills::skills_named(space, &crate::dispatch::home_dir(), &kept);
+    if let Some(skill) = kept.iter().find(|skill| !installed.iter().any(|known| known.name == **skill)) {
+        return Err(AppError::new(format!("Le skill « {skill} » n’est installé ni dans l’espace ni sur ce poste.")));
     }
     let pick = |key: &str, before: Option<&Option<String>>| -> AppResult<Option<String>> {
         Ok(match args.get(key) {
@@ -1151,11 +1150,12 @@ fn instructions_for(space: &Space, agent: &Agent, delegate: bool) -> String {
     lines.push(if definition.skills.is_empty() {
         "Aucun skill ne t’est confié : n’en utilise aucun.".to_string()
     } else {
+        let installed = crate::skills::skills_named(space, &crate::dispatch::home_dir(), &definition.skills);
         let paths: Vec<String> = definition
             .skills
             .iter()
-            .map(|skill| match crate::skills::space_skill_dir(&space.root, skill) {
-                Some(dir) => format!("{skill} ({})", dir.join("SKILL.md").display()),
+            .map(|skill| match installed.iter().find(|known| known.name == *skill) {
+                Some(known) => format!("{skill} ({})", known.path),
                 None => skill.clone(),
             })
             .collect();
@@ -1560,7 +1560,7 @@ pub fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         tool("agents", "Liste les agents d’Alfred : identifiant, nom, mission, état (`valid`, ou `pending` : à valider par l’utilisateur) ; pour chaque fiche, ses consignes, skills, capacités, permissions et les automatisations qui la lancent (déclencheur, compte suivi, consigne). Avant de créer un agent, regarde si l’un d’eux couvre déjà le domaine.", json!({}), &[]),
         tool(
             "propose_agent",
-            "Propose un agent : nouvel agent, ou `id` d’un agent existant à étendre. Pour une tâche récurrente qui lit, juge ou rédige (« à chaque mail, prépare un brouillon ») : `alfred guide automatiser`. Si un agent couvre déjà le domaine (`alfred agents` : mission, comptes, automatisations), étends-le, jamais de doublon ; sinon un nouvel agent. Crée d’abord l’automatisation (`create_automation`, action `agent`), puis nomme-la dans `triggers`. Une carte d’accord montre tout à l’utilisateur : un seul « Autoriser » valide la fiche et ces automatisations ; refus ou silence : rien ne tourne. Tu ne valides rien toi-même. Un agent étendu garde sa version actuelle jusqu’à l’accord. Fiche : `name`, `mission` (une phrase), `instructions` (ses consignes, en Markdown), `skills` (skills de l’espace qu’il peut utiliser), `provider`/`model`/`effort` facultatifs, `withoutAsking` (`espace` : écrire dans son dossier sans demander ; `brouillon` : créer un brouillon chez un service sans demander, l’envoi attend l’accord (il faut une fonction marquée « brouillon seulement » dans `alfred api`) ; `exterieur` : agir chez un service sans demander, envoi compris, seulement si l’utilisateur le veut ; `ecoute` : lancer l’écoute d’une réunion sans demander), `capabilities` (capacités d’Alfred qu’il peut utiliser : réunions, documents, recherche… ; `alfred guide capacites` les liste), `triggers` (automatisations agentiques qui le lancent).",
+            "Propose un agent : nouvel agent, ou `id` d’un agent existant à étendre. Pour une tâche récurrente qui lit, juge ou rédige (« à chaque mail, prépare un brouillon ») : `alfred guide automatiser`. Si un agent couvre déjà le domaine (`alfred agents` : mission, comptes, automatisations), étends-le, jamais de doublon ; sinon un nouvel agent. Crée d’abord l’automatisation (`create_automation`, action `agent`), puis nomme-la dans `triggers`. Une carte d’accord montre tout à l’utilisateur : un seul « Autoriser » valide la fiche et ces automatisations ; refus ou silence : rien ne tourne. Tu ne valides rien toi-même. Un agent étendu garde sa version actuelle jusqu’à l’accord. Fiche : `name`, `mission` (une phrase), `instructions` (ses consignes, en Markdown), `skills` (noms des skills qu’il peut utiliser, de l’espace ou du poste), `provider`/`model`/`effort` facultatifs, `withoutAsking` (`espace` : écrire dans son dossier sans demander ; `brouillon` : créer un brouillon chez un service sans demander, l’envoi attend l’accord (il faut une fonction marquée « brouillon seulement » dans `alfred api`) ; `exterieur` : agir chez un service sans demander, envoi compris, seulement si l’utilisateur le veut ; `ecoute` : lancer l’écoute d’une réunion sans demander), `capabilities` (capacités d’Alfred qu’il peut utiliser : réunions, documents, recherche… ; `alfred guide capacites` les liste), `triggers` (automatisations agentiques qui le lancent).",
             json!({
                 "id": { "type": "string" }, "name": { "type": "string" }, "mission": { "type": "string" },
                 "instructions": { "type": "string" }, "skills": { "type": "array", "items": { "type": "string" } },

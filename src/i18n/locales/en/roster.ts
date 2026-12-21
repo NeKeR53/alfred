@@ -45,11 +45,13 @@ export const roster = {
     instructions: "Instructions",
     instructionsDescription: "How it works: tone, rules, what it must avoid.",
     skills: "Allowed skills",
-    skillsLoading: "Reading the workspace skills…",
-    skillsNone: "No skill in the workspace.",
+    skillsPlaceholder: "Search for a skill",
+    skillsSections: { active: "Active", space: "In the workspace", local: "On this computer" },
+    skillsLoading: "Reading the skills…",
+    skillsNone: "No skill in the workspace or on this computer.",
     skillsFailed: (reason: string) => `The skills could not be read: ${reason}`,
     skillsRule:
-      "Only these skills are allowed: the harness refuses the other skills of the space, your personal skills and plugin skills. A change applies from its next session.",
+      "Choose from all your skills, in the workspace or on this computer, without importing them. Only these skills are allowed: the harness refuses the others and plugin skills. A change applies from its next session.",
     skillsLimitOpencode:
       "OpenCode runs in a system sandbox: it reads and writes only the granted folders, commands included. On Linux, bubblewrap is required. On Windows, its commands run through PowerShell, and a network drive or another account’s folder cannot be granted to it.",
     skillsLimitCodex:

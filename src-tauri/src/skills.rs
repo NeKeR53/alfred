@@ -284,6 +284,22 @@ pub fn local_skills(space: &Space, home: &Option<PathBuf>) -> Vec<Skill> {
     skills
 }
 
+/// Skills de ces noms qu’un agent à fiche peut recevoir : ceux de l’espace d’abord, puis ceux du poste, sans import. Le
+/// skill de l’espace l’emporte sur un skill du poste du même nom ; le poste n’est lu que s’il manque un nom.
+pub fn skills_named(space: &Space, home: &Option<PathBuf>, names: &[String]) -> Vec<Skill> {
+    let mut found = space_skills(space).unwrap_or_default();
+    found.retain(|skill| names.contains(&skill.name));
+    if names.iter().any(|name| !found.iter().any(|skill| skill.name == *name)) {
+        let known: HashSet<String> = found.iter().map(|skill| skill.name.clone()).collect();
+        found.extend(
+            local_skills(space, home)
+                .into_iter()
+                .filter(|skill| names.contains(&skill.name) && !known.contains(&skill.name)),
+        );
+    }
+    found
+}
+
 /// Un dossier de skill que l’interface peut lire : un skill de l’espace, ou un skill d’un dossier que lit un harnais.
 fn readable_dir(space: &Space, home: &Option<PathBuf>, dir: &Path) -> AppResult<PathBuf> {
     let refused = || AppError::new("Ce dossier n’est pas un skill connu d’Alfred.");

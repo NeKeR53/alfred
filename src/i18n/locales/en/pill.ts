@@ -11,6 +11,7 @@ export const pill = {
   open: "Open",
   close: "Close",
   send: "Send",
+  write: "Write",
   showMe: "Show me",
   conversationTitle: "Bubble",
   work: {
@@ -68,7 +69,7 @@ export const pill = {
       pill: {
         label: "Open the bubble",
         description:
-          "Hold: dictate, then release to send. Short press: type. Double press: talk continuously. Esc closes.",
+          "Hold: dictate, then release to send. Short press: speak, it sends when you pause. Double press: talk continuously. Esc closes.",
       },
       dictate: {
         label: "Dictate to Alfred",

@@ -68,7 +68,7 @@ impl Settings {
         }
     }
 
-    fn endpointing(&self) -> Endpointing {
+    pub(super) fn endpointing(&self) -> Endpointing {
         Endpointing {
             end_silence_ms: self.end_silence_ms,
             idle_ms: if self.idle_seconds == 0 { u32::MAX } else { self.idle_seconds * 1_000 },

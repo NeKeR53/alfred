@@ -1614,7 +1614,7 @@
   "L’agent « {id} » n’existe pas : `alfred agents` les liste.": "L’agente «{id}» non esiste: `alfred agents` li elenca.",
   "L’automatisation « {unknown} » n’existe pas ou ne lance pas de conversation avec l’agent.": "L’automazione «{unknown}» non esiste o non avvia una conversazione con l’agente.",
   "La fiche de l’agent « {id} » est illisible : {error}": "La scheda dell’agente «{id}» è illeggibile: {error}",
-  "Le skill « {skill} » n’est pas installé dans l’espace.": "Lo skill «{skill}» non è installato nello spazio.",
+  "Le skill « {skill} » n’est installé ni dans l’espace ni sur ce poste.": "Lo skill «{skill}» non è installato né nello spazio né su questo computer.",
   "Les consignes de l’agent sont trop longues (20 000 caractères au plus).": "Le istruzioni dell’agente sono troppo lunghe (al massimo 20.000 caratteri).",
   "Plafond atteint : {LATERAL_LIMIT} messages entre ces deux agents en 10 minutes. Termine ton tour sans relancer l’échange.": "Limite raggiunto: {LATERAL_LIMIT} messaggi tra questi due agenti in 10 minuti. Termina il tuo turno senza riprendere lo scambio.",
   "Seul Alfred confie des missions ; entre agents, `ask_agent` et `tell_agent`.": "Solo Alfred affida missioni; tra agenti, `ask_agent` e `tell_agent`.",

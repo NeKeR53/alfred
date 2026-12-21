@@ -6,7 +6,7 @@ export const agentPanel = {
   notRead: "Non lu",
   more: (name: string) => `Plus sur ${name}`,
   states: { waiting: "Vous attend", working: "Au travail", idle: "Disponible" },
-  history: { title: "Conversations passées" },
+  conversations: { title: "Conversations" },
   identity: {
     model: "Modèle",
     defaultHarness: "Harnais par défaut",

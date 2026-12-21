@@ -46,11 +46,13 @@ export const roster = {
     instructions: "Anweisungen",
     instructionsDescription: "Wie er arbeitet: Ton, Regeln, was er vermeiden soll.",
     skills: "Erlaubte Skills",
-    skillsLoading: "Skills des Arbeitsbereichs werden gelesen…",
-    skillsNone: "Kein Skill im Arbeitsbereich.",
+    skillsPlaceholder: "Skill suchen",
+    skillsSections: { active: "Aktiv", space: "Im Arbeitsbereich", local: "Auf diesem Computer" },
+    skillsLoading: "Skills werden gelesen…",
+    skillsNone: "Kein Skill im Arbeitsbereich oder auf diesem Computer.",
     skillsFailed: (reason: string) => `Die Skills konnten nicht gelesen werden: ${reason}`,
     skillsRule:
-      "Nur diese Skills sind erlaubt: Der Harness verweigert die anderen Skills des Bereichs, Ihre persönlichen Skills und die der Plugins. Eine Änderung gilt ab seiner nächsten Sitzung.",
+      "Wählen Sie aus allen Ihren Skills, im Arbeitsbereich oder auf diesem Computer, ohne sie zu importieren. Nur diese Skills sind erlaubt: Der Harness verweigert die anderen und die der Plugins. Eine Änderung gilt ab seiner nächsten Sitzung.",
     skillsLimitOpencode:
       "OpenCode läuft in einer Sandbox des Systems: Er liest und schreibt nur die freigegebenen Ordner, Befehle eingeschlossen. Unter Linux ist bubblewrap nötig. Unter Windows laufen seine Befehle über PowerShell, und ein Netzlaufwerk oder der Ordner eines anderen Kontos kann ihm nicht freigegeben werden.",
     skillsLimitCodex:

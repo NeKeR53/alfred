@@ -184,6 +184,11 @@ impl VoiceEngine {
         Ok(())
     }
 
+    /// Le son de l'appui en cours, à suivre sans le vider ; `None` si le micro n'est pas ouvert.
+    pub async fn listening_sink(&self) -> Option<CaptureSink> {
+        self.listening.lock().await.as_ref().map(|listening| listening.sink.clone())
+    }
+
     /// Ferme le micro et rend la transcription finale (vide pour un appui trop bref).
     /// Elle est aussi publiée en [`VoiceEvent::Final`].
     #[cfg(test)]
@@ -480,6 +485,20 @@ mod tests {
                 text: "24000 échantillons".into()
             })
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn following_a_press_leaves_its_audio_whole() {
+        let f = fixture(Duration::from_millis(100));
+        assert!(f.engine.listening_sink().await.is_none(), "micro fermé");
+        f.engine.press().await.unwrap();
+        f.source.push(&[0.2; 6_000]);
+        let sink = f.engine.listening_sink().await.unwrap();
+        assert_eq!(sink.since(0).len(), 6_000);
+        f.source.push(&[0.2; 2_000]);
+        assert_eq!(sink.since(6_000).len(), 2_000);
+        assert!(sink.since(9_000).is_empty());
+        assert_eq!(f.engine.release().await.unwrap(), "8000 échantillons");
     }
 
     #[tokio::test(start_paused = true)]

@@ -11,6 +11,7 @@ export const pill = {
   open: "Abrir",
   close: "Cerrar",
   send: "Enviar",
+  write: "Escribir",
   showMe: "Muéstramelo",
   conversationTitle: "Burbuja",
   work: {
@@ -68,7 +69,7 @@ export const pill = {
       pill: {
         label: "Abrir la burbuja",
         description:
-          "Mantenido: dicte y suelte para enviar. Pulsación corta: escriba. Doble pulsación: hable sin parar. Esc cierra.",
+          "Mantenido: dicte y suelte para enviar. Pulsación corta: hable, se envía al callar. Doble pulsación: hable sin parar. Esc cierra.",
       },
       dictate: {
         label: "Dictar a Alfred",
