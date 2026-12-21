@@ -56,6 +56,7 @@ export function MessageSurface({
   label,
   pending = 0,
   onAction,
+  onClose,
   onDismiss,
 }: {
   message: Message;
@@ -65,6 +66,9 @@ export function MessageSurface({
   label: string;
   pending?: number;
   onAction: (id: string) => void;
+  /** « Fermer » de la carte : le message seul s’en va (AP-61). */
+  onClose: () => void;
+  /** Échap dans une réponse courte : la pastille se ferme. */
   onDismiss: () => void;
 }) {
   const p = useT().pill;
@@ -80,7 +84,7 @@ export function MessageSurface({
       {...cardText(message.message)}
       {...(actions.length > 0 ? { actions, onAction } : {})}
       pending={pending}
-      onClose={onDismiss}
+      onClose={onClose}
     />
   );
 }

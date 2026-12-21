@@ -142,7 +142,7 @@ it("un cœur qui ne répond jamais ne fige ni la pastille ni ses boutons", async
   expect(screen.getByRole("button", { name: "Terminer" })).toBeEnabled();
 });
 
-it("un arrêt refusé par le cœur se dit dans la pastille, qui se ferme ensuite", async () => {
+it("un arrêt refusé par le cœur se dit dans la pastille ; « Fermer » retire l’avis, la barre reste", async () => {
   const user = userEvent.setup();
   broken = true;
   render(<PillWindow />);
@@ -150,5 +150,7 @@ it("un arrêt refusé par le cœur se dit dans la pastille, qui se ferme ensuite
   await user.click(await screen.findByRole("button", { name: "Terminer" }));
   expect(await screen.findByText("Le cœur ne répond pas.")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Fermer" }));
-  expect(calls).toContain("pill.dismiss");
+  expect(screen.queryByText("Le cœur ne répond pas.")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Terminer" })).toBeEnabled();
+  expect(calls).not.toContain("pill.dismiss");
 });

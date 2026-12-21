@@ -1874,7 +1874,7 @@ Demande (2026-12-21) : « quand je valide une maquette, avoir exactement le rend
 - **Un seul signe de travail** : l’anneau autour de l’avatar. Celui d’Alfred s’arrête dès qu’il a confié le travail.
 - **Pas d’annonce** : un tour qui n’a fait que confier le travail ne montre et ne dit rien. Le résultat arrive seul.
 - **Elle ne bouge pas et ne disparaît pas seule.** Son bord fixe est celui de la moitié d’écran où elle est posée ; en
-  haut, la pile s’inverse. Ouverte, elle reste jusqu’à « Fermer » ou Échap.
+  haut, la pile s’inverse. Ouverte, elle reste jusqu’à Échap (AP-61).
 - **Largeur** : voir AP-60. Aucune barre de défilement.
 - **Un mail, un ticket ou une maquette seul s’ouvre au centre**, sur fond flouté.
 - Le flou du bureau autour de chaque surface n’existe pas (effet de fenêtre entière seulement) : un halo court à l’accent
@@ -1901,6 +1901,15 @@ Puis, sur le rendu : « plus large mais même hauteur oui ». Remplace la moiti�
 - **Un texte à lire** fait 560 px au plus et grandit en hauteur.
 - **La fenêtre a la taille du contenu** : au repos, elle ne couvre pas le reste de l’écran.
 - **Près d’un bord de l’écran**, les surfaces s’alignent sur la barre : elle ne bouge pas quand une réponse s’ouvre.
+
+### AP-61. « Fermer » ferme le message, pas la pastille
+
+Demande (2026-12-21) : « quand j'appuie sur la croix ça ferme toute la pastille », après une dictée non entendue.
+
+- « Fermer » sur une réponse, un résultat, une panne ou une question ne ferme que cette surface (`pill.close`). La barre
+  reste, au repos (`resting`). La voix se tait.
+- Une réflexion, une écoute ou une conversation vocale en cours continue. Une question fermée attend toujours.
+- Échap, quand la pastille a le focus, ferme la barre (`pill.dismiss`). « Ouvrir » la ferme aussi, comme avant.
 
 ## Ordre de réalisation
 
@@ -1937,6 +1946,7 @@ Puis, sur le rendu : « plus large mais même hauteur oui ». Remplace la moiti�
 31. AP-58 : la pastille suit le rendu validé.
 32. AP-59 : scripts des skills autorisés et mémoire, sous Windows avec Codex.
 33. AP-60 : la pastille est fine.
+34. AP-61 : « Fermer » ferme le message, pas la pastille.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

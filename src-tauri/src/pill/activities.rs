@@ -1118,6 +1118,7 @@ pub async fn command(state: &Arc<AppState>, command: &str, args: &Value) -> AppR
         }
         "pill.activities.hide" => {
             registry().hide();
+            super::stop_resting(state);
             changed(state);
             Ok(view_value())
         }

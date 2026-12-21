@@ -26,6 +26,7 @@ import {
   answerChoice,
   answerItem,
   cancelMeetingReply,
+  closeSurface,
   dismissPill,
   dragPill,
   openAgent,
@@ -104,7 +105,7 @@ function QuestionCard({ question, pending }: { question: PillQuestion; pending: 
         }
         voiceHint={p.approval.hint}
         pending={pending}
-        onClose={() => void dismissPill()}
+        onClose={() => void closeSurface("question").catch(say)}
       />
     );
   }
@@ -150,7 +151,7 @@ function QuestionCard({ question, pending }: { question: PillQuestion; pending: 
           }
         : {})}
       pending={pending}
-      onClose={() => void dismissPill()}
+      onClose={() => void closeSurface("question").catch(say)}
     />
   );
 }
@@ -178,7 +179,7 @@ function MeetingCard({ phase, onAction }: { phase: MeetingPhase; onAction: (id: 
             onAction,
           }
         : {})}
-      onClose={() => onAction(MEETING_CANCEL)}
+      onClose={() => onAction(CLOSE)}
     />
   );
 }
@@ -449,7 +450,11 @@ export function PillWindow() {
 
   const { agents, alfred, own } = teamOf(activities, roster, p.name);
   const isClosed = view.phase.kind === "closed" && !view.question && !error;
-  const isOpen = !isClosed || notice !== null || (activities.shown && (agents.length > 0 || alfred.tasks.length > 0));
+  const isOpen =
+    !isClosed ||
+    view.resting === true ||
+    notice !== null ||
+    (activities.shown && (agents.length > 0 || alfred.tasks.length > 0));
   // Cachée, la pastille oublie l’agent choisi : elle ne revient pas dépliée.
   if (!isOpen && chosen !== null) setChosen(null);
   const meeting = meetingCard(view);
@@ -482,6 +487,20 @@ export function PillWindow() {
     else if (isClosed) void hideActivities().catch((error: unknown) => console.warn("Activités non cachées :", error));
     else void dismissPill();
   };
+  /** « Fermer » d’un message : lui seul s’en va, la barre reste (AP-61). */
+  const closeMessage = () => {
+    if (error || notice) {
+      if (error) usePill.setState({ error: null });
+      else useActivities.getState().setNotice(null);
+      void closeSurface("notice").catch((error: unknown) => console.warn("Barre non gardée :", error));
+    } else if (view.phase.kind === "live") {
+      void silenceLive().catch((error: unknown) => console.warn("Voix non coupée :", error));
+    } else if (view.phase.kind === "meeting") {
+      void closeSurface("notice")
+        .then(() => cancelMeetingReply())
+        .catch(say);
+    } else void closeSurface("message").catch(say);
+  };
   const onAction = (id: string) => {
     if (id === MEETING_SAY) void sayMeetingReply().catch(say);
     else if (id === MEETING_CANCEL) void cancelMeetingReply().catch(say);
@@ -496,7 +515,7 @@ export function PillWindow() {
     } else if (id === OPEN) {
       const conversation = "conversation" in view.phase ? view.phase.conversation : undefined;
       void openConversation(conversation);
-    } else dismiss();
+    } else closeMessage();
   };
   const choose = (id: string) => setChosen(chosen === id ? null : id);
   const openTasks = () => {
@@ -526,6 +545,7 @@ export function PillWindow() {
           label={p.card.region}
           pending={question || meeting ? 0 : view.pending}
           onAction={onAction}
+          onClose={closeMessage}
           onDismiss={dismiss}
         />
       ) : null}

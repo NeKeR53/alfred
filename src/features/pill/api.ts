@@ -94,6 +94,8 @@ export interface PillView {
   align?: "start" | "center" | "end";
   /** Dictée mains libres (AP-34) : le micro reste ouvert sans tenir la touche. */
   handsFree?: boolean;
+  /** Un message a été fermé : la barre reste, au repos, jusqu’à Échap (AP-61). */
+  resting?: boolean;
   /** Questions `ask_user` en attente : le menu de gauche les compte par agent, le panneau de l’agent les nomme. */
   waiting?: { id: string; conversation: string; question: string }[];
 }
@@ -116,6 +118,8 @@ export const onPillState = (handler: (view: PillView) => void) =>
 export const resizePill = (width: number, height: number) => invoke<void>("pill.resize", { width, height });
 export const focusPill = () => invoke<void>("pill.focus");
 export const dismissPill = () => invoke<PillView>("pill.dismiss");
+/** « Fermer » d’un message ou d’une carte : lui seul s’en va, la barre reste (AP-61). `notice` : un avis tenu ici. */
+export const closeSurface = (surface: "message" | "question" | "notice") => invoke<PillView>("pill.close", { surface });
 export const submitText = (text: string) => invoke<PillView>("pill.submit", { text });
 export const answerItem = (question: string, item: string) => invoke<PillView>("pill.answer", { question, item });
 export const answerChoice = (question: string, choice: string) => invoke<PillView>("pill.answer", { question, choice });

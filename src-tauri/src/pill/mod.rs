@@ -148,6 +148,17 @@ pub struct Undo {
     pub expires_at: i64,
 }
 
+/// Ce que « Fermer » ferme, sans la pastille (AP-61).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Surface {
+    /// Réponse, résultat ou panne.
+    Message,
+    Question,
+    /// Avis que la fenêtre tient seule : le cœur garde seulement la barre.
+    Notice,
+}
+
 /// L’état de la pastille.
 #[derive(Debug, Default)]
 pub struct Pill {
@@ -167,6 +178,8 @@ pub struct Pill {
     hands_free: bool,
     /// La pastille a été fermée pendant cette demande : sa réponse ne la rouvre pas.
     dismissed: Option<u64>,
+    /// L’utilisateur a fermé un message ou une carte, pas la pastille : sa barre reste, au repos (AP-61).
+    resting: bool,
     /// La demande en cours, telle que dite ou tapée : la carte d’une réponse longue la rappelle.
     asked: Option<String>,
     /// Comptes rendus qui attendent que la pastille soit libre.
@@ -203,6 +216,8 @@ pub struct View {
     pub align: windows::Side,
     /// Dictée mains libres (AP-34) : le micro reste ouvert sans tenir la touche.
     pub hands_free: bool,
+    /// La barre reste, au repos, après la fermeture d’un message (AP-61).
+    pub resting: bool,
     /// Chaque question `ask_user` qui attend une réponse (pas les doubles des cartes d’accord, qui dépendent du
     /// focus) : le menu de gauche en tire le nombre de questions de chaque agent (AP-6), le panneau de l’agent son texte.
     pub waiting: Vec<Waiting>,
@@ -269,6 +284,7 @@ impl Pill {
             width: windows::pill_width(),
             align: windows::side(),
             hands_free: self.is_hands_free(),
+            resting: self.resting,
             waiting: self
                 .queue
                 .iter()
@@ -331,7 +347,7 @@ impl Pill {
     /// Fenêtres voulues : (pastille, calque).
     pub fn windows(&self) -> (bool, bool) {
         let overlay = self.preview.is_some();
-        (!overlay && (self.phase != Phase::Closed || self.shown().is_some()), overlay)
+        (!overlay && (self.phase != Phase::Closed || self.shown().is_some() || self.resting), overlay)
     }
 
     fn question(&self, id: &str) -> AppResult<&Question> {
@@ -401,6 +417,25 @@ impl Pill {
         self.card_hidden = true;
         self.preview = None;
         self.phase = Phase::Closed;
+        self.resting = false;
+    }
+
+    /// « Fermer » sur un message ou une carte : lui seul s’en va, la barre reste (AP-61). Une écoute, une saisie ou une
+    /// réflexion en cours continue ; une question fermée attend, et revient au prochain raccourci.
+    fn close(&mut self, surface: Surface) {
+        self.resting = true;
+        match surface {
+            Surface::Message => {
+                if matches!(
+                    self.phase,
+                    Phase::Reply { .. } | Phase::LongReply { .. } | Phase::Report { .. } | Phase::Failed { .. } | Phase::Confirmed { .. }
+                ) {
+                    self.phase = Phase::Closed;
+                }
+            }
+            Surface::Question => self.card_hidden = true,
+            Surface::Notice => {}
+        }
     }
 
     /// Des mots dits ou tapés : pour le contenu montré, la question affichée, ou la conversation « Pastille ».
@@ -842,6 +877,14 @@ fn keep_anchor(anchor: windows::Anchor) {
     let Ok(db) = state.app_db.lock() else { return };
     if let Err(error) = crate::app_db::set_setting(&db, windows::ANCHOR_SETTING, &json!(anchor)) {
         log::warn!("Place de la pastille non retenue : {}", error.message);
+    }
+}
+
+/// Échap sur la barre au repos : elle s’en va (AP-61).
+fn stop_resting(state: &AppState) {
+    let rested = std::mem::take(&mut pill().resting);
+    if rested {
+        publish(state, false);
     }
 }
 
@@ -1757,6 +1800,15 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
             }
             Effect::None
         }
+        // « Fermer » d’un message ou d’une carte : la barre reste (AP-61).
+        "pill.close" => {
+            let surface: Surface = arg(args, "surface")?;
+            pill().close(surface);
+            if surface != Surface::Notice {
+                crate::voice::reply::stop().await;
+            }
+            Effect::None
+        }
         "pill.talk" => {
             write(state);
             return Ok(view_value());
@@ -1987,6 +2039,36 @@ mod tests {
         assert_eq!(waiting(&pill), ["c2"], "une question en cours d’envoi n’attend plus");
         pill.delivered(&first.id);
         assert_eq!(pill.queue.len(), 1);
+    }
+
+    /// AP-61 : « Fermer » sur un message ne ferme que lui ; Échap ferme la pastille.
+    #[test]
+    fn closing_a_message_keeps_the_bar() {
+        let mut pill = Pill::default();
+        pill.start_listening();
+        pill.route("");
+        assert!(matches!(pill.phase, Phase::Failed { .. }), "rien entendu");
+        pill.close(Surface::Message);
+        assert_eq!(pill.phase, Phase::Closed);
+        assert!(pill.view("").resting);
+        assert_eq!(pill.windows(), (true, false), "la barre reste");
+
+        // Une question fermée pendant la réflexion : elle attend, et la réponse paraît quand même.
+        pill.start_listening();
+        pill.route("Trie mes tickets");
+        let generation = pill.generation;
+        pill.enqueue(question(json!({ "question": "Lesquels ?", "actions": ["Oui"] }), "c2")).unwrap();
+        pill.close(Surface::Question);
+        assert!(pill.view("").question.is_none());
+        assert_eq!(pill.view("").waiting.len(), 1);
+        assert_eq!(pill.phase, Phase::Thinking);
+        pill.close(Surface::Message);
+        assert_eq!(pill.phase, Phase::Thinking, "fermer un message n’arrête pas une réflexion");
+        pill.replied(generation, "pastille-1", "C’est trié.", now_ms());
+        assert_eq!(pill.phase, Phase::Reply { text: "C’est trié.".into() });
+
+        pill.dismiss();
+        assert_eq!(pill.windows(), (false, false), "Échap ferme tout");
     }
 
     /// « Voir » ramène une question fermée par Échap, devant les autres ; arrêter une réponse retire les siennes.

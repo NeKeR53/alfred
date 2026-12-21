@@ -153,7 +153,8 @@ it("une erreur, un avis et la voix en continu suivent la même règle, avec leur
   expect(sent("pill.open")).toEqual([{ conversation: "c1" }]);
   // Un seul « Fermer » : celui de la carte.
   await user.click(within(failed).getByRole("button", { name: "Fermer" }));
-  expect(sent("pill.dismiss")).toHaveLength(1);
+  expect(sent("pill.close")).toEqual([{ surface: "message" }]);
+  expect(sent("pill.dismiss")).toHaveLength(0);
 
   await show({ kind: "live", stage: "speaking", text: LONG }, { asked: "Où en est PROJ-12 ?" });
   const live = await screen.findByRole("region", { name: "Où en est PROJ-12 ?" });
@@ -193,7 +194,8 @@ it("un résultat court se lit comme une réponse ; celui d’un agent le nomme, 
   await user.click(within(report).getByRole("button", { name: "Ouvrir" }));
   await user.click(within(report).getByRole("button", { name: "Fermer" }));
   expect(sent("pill.open")).toEqual([{ conversation: "c9" }]);
-  expect(sent("pill.dismiss")).toHaveLength(1);
+  expect(sent("pill.close")).toEqual([{ surface: "message" }]);
+  expect(sent("pill.dismiss")).toHaveLength(0);
 
   // Le résultat d’une automatisation : Alfred le porte, l’agent est nommé (AP-56).
   await show({
@@ -273,6 +275,42 @@ it("un cœur qui ne répond jamais ne fige ni la carte du compte rendu ni ses bo
   await user.click(await screen.findByRole("button", { name: "Ouvrir" }));
   await user.click(screen.getByRole("button", { name: "Fermer" }));
   expect(sent("pill.open")).toHaveLength(1);
-  expect(sent("pill.dismiss")).toHaveLength(1);
+  expect(sent("pill.close")).toEqual([{ surface: "message" }]);
+  expect(sent("pill.dismiss")).toHaveLength(0);
   expect(screen.getByRole("button", { name: "Ouvrir" })).toBeEnabled();
+});
+
+it("« Fermer » sur « Je n’ai rien entendu » ne ferme que le message : la barre reste, Échap la ferme", async () => {
+  const user = userEvent.setup();
+  render(<PillWindow />);
+  await show({ kind: "failed", message: "Je n’ai rien entendu." });
+  const message = await screen.findByRole("region", { name: "Réponse d’Alfred" });
+  await user.click(within(message).getByRole("button", { name: "Fermer" }));
+  expect(sent("pill.close")).toEqual([{ surface: "message" }]);
+  expect(sent("pill.dismiss")).toHaveLength(0);
+  await show({ kind: "closed" }, { resting: true });
+  expect(screen.queryByText("Je n’ai rien entendu.")).not.toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Alfred" })).toHaveAttribute("data-state", "idle");
+  await show({ kind: "closed" });
+  expect(screen.queryByRole("region", { name: "Alfred" })).not.toBeInTheDocument();
+});
+
+it("fermer la carte d’une question garde la barre", async () => {
+  const user = userEvent.setup();
+  render(<PillWindow />);
+  const question = {
+    id: "q1",
+    conversation: "c1",
+    agent: "Alfred",
+    question: "Quelle station ?",
+    items: [],
+    choices: [{ id: "fip", label: "FIP" }],
+    actions: [],
+    askedAt: 1,
+  };
+  await show({ kind: "thinking" }, { question });
+  const card = await screen.findByRole("region", { name: "Quelle station ?" });
+  await user.click(within(card).getByRole("button", { name: "Fermer" }));
+  expect(sent("pill.close")).toEqual([{ surface: "question" }]);
+  expect(sent("pill.dismiss")).toHaveLength(0);
 });
