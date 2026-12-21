@@ -363,7 +363,8 @@ mod tests {
         notebook_write(&state, "regles-5-jira", &json!({ "path": "scripts/jira-fini.ts", "text": "// Passe un ticket fini à Done avec son résumé ; input { cle, resume }\nreturn 1" })).unwrap();
         notebook_write(&state, "regles-5-jira", &json!({ "path": "scripts/vide.ts", "text": "return 2" })).unwrap();
         let charter = charter_lines(&state.space().unwrap(), &id, false).join("\n");
-        assert!(charter.contains("scripts/jira-fini.ts : Passe un ticket fini à Done avec son résumé ; input { cle, resume }"), "{charter}");
+        let kept = format!("scripts{}jira-fini.ts : Passe un ticket fini à Done avec son résumé ; input {{ cle, resume }}", std::path::MAIN_SEPARATOR);
+        assert!(charter.contains(&kept), "{charter}");
         assert!(charter.contains("vide.ts : (sans description)") && charter.contains("pour toute autre action, sers-toi du skill normalement"), "{charter}");
     }
 }
