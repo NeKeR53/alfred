@@ -1353,16 +1353,21 @@ pub fn notebook_dir(space: &Space, agent: &str) -> PathBuf {
     space.root.join(crate::space::LOCAL_DIR).join(DIR).join(agent).join("carnet")
 }
 
-/// Chemin d’une note du carnet : relatif, en `.md`, sans remontée.
+/// Fichier que le carnet accepte : une note en `.md`, ou un script gardé (`scripts/<nom>.ts`, AP-84).
+fn is_note(relative: &str) -> bool {
+    relative.ends_with(".md") || (relative.starts_with("scripts/") && relative.ends_with(".ts"))
+}
+
+/// Chemin d’un fichier du carnet : relatif, sans remontée (`is_note`).
 pub(crate) fn note_path(dir: &Path, relative: &str) -> AppResult<PathBuf> {
     let relative = relative.trim().replace('\\', "/");
     let clean = !relative.is_empty()
         && relative.len() <= 200
-        && relative.ends_with(".md")
+        && is_note(&relative)
         && relative.split('/').all(|part| !part.is_empty() && part != "." && part != ".." && !part.contains(':'))
         && !relative.starts_with('/');
     if !clean {
-        return Err(AppError::new("Chemin de note invalide : un fichier .md relatif au carnet (ex. clients.md)."));
+        return Err(AppError::new("Chemin de note invalide : un fichier .md relatif au carnet (ex. clients.md), ou un script dans scripts/ (ex. scripts/derniers.ts)."));
     }
     Ok(dir.join(relative))
 }
@@ -1374,8 +1379,11 @@ pub(crate) fn notes_of(dir: &Path) -> Vec<Value> {
             let path = entry.path();
             if path.is_dir() && depth < 4 {
                 walk(root, &path, found, depth + 1);
-            } else if path.extension().is_some_and(|ext| ext == "md") && found.len() < 500 {
+            } else if found.len() < 500 {
                 let relative = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+                if !is_note(&relative) {
+                    continue;
+                }
                 let size = entry.metadata().map(|meta| meta.len()).unwrap_or(0);
                 found.push(json!({ "path": relative, "bytes": size }));
             }
@@ -2766,6 +2774,21 @@ mod tests {
         for (conversation, name) in [("auto-1", "memory_note"), ("auto-1", "propose_agent"), ("auto-1", "create_automation"), ("page-1", "memory_search")] {
             let refused = crate::agent_tools::run_tool(&state, conversation, name, &json!({ "text": "x", "name": "x", "mission": "x" })).await;
             assert!(out_of_scope(refused), "{conversation} {name}");
+        }
+    }
+
+    /// Un script gardé se range, se liste et se relit (AP-84) ; ailleurs que dans `scripts/`, il est refusé.
+    #[test]
+    fn the_notebook_keeps_scripts() {
+        let (state, _dir) = test_state();
+        let veille = new_agent(&state, "Veille");
+        bind(&state, "c-scripts", &veille).unwrap();
+        let write = |path: &str| notebook_write(&state, "c-scripts", &json!({ "path": path, "text": "// lit\nreturn 1" }));
+        write("scripts/derniers.ts").unwrap();
+        assert_eq!(notebook_read(&state, "c-scripts", &json!({})).unwrap()["notes"][0]["path"], "scripts/derniers.ts");
+        assert!(notebook_read(&state, "c-scripts", &json!({ "path": "scripts/derniers.ts" })).unwrap()["content"].as_str().unwrap().contains("return 1"));
+        for path in ["derniers.ts", "scripts/../x.ts", "scripts/x.sh", "/scripts/x.ts"] {
+            assert!(write(path).is_err(), "{path}");
         }
     }
 }

@@ -505,7 +505,7 @@
   "Chemin absolu d’un poste (/Users/… ou C:\\Users\\…).": "Ruta absoluta de un equipo (/Users/… o C:\\Users\\…).",
   "Chemin absolu de ce poste (dossier de l’espace de travail ou dossier personnel).": "Ruta absoluta de este equipo (carpeta del espacio de trabajo o carpeta personal).",
   "Chemin de connexion invalide : « {0} ». Il commence par « / », sous l’adresse du compte.": "Ruta de conexión no válida: «{0}». Empieza por «/», bajo la dirección de la cuenta.",
-  "Chemin de note invalide : un fichier .md relatif au carnet (ex. clients.md).": "Ruta de nota no válida: un archivo .md relativo al cuaderno (p. ej. clientes.md).",
+  "Chemin de note invalide : un fichier .md relatif au carnet (ex. clients.md), ou un script dans scripts/ (ex. scripts/derniers.ts).": "Ruta de nota no válida: un archivo .md relativo al cuaderno (p. ej. clients.md) o un script en scripts/ (p. ej. scripts/derniers.ts).",
   "Chemin de test invalide : « {path} ». Il commence par « / » et reste sous l’adresse de base.": "Ruta de prueba no válida: «{path}». Empieza por «/» y se queda bajo la dirección base.",
   "Chemin du SDK Python invalide.": "Ruta del SDK de Python no válida.",
   "Chemin invalide : « {path} ».": "Ruta no válida: «{path}».",
