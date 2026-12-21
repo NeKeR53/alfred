@@ -36,7 +36,7 @@ export function useThemesRubric(): SettingsSection[] {
     .map(visible);
 }
 
-/** Agent : vos agents (Alfred, Builder, les fiches de l’espace), les harnais installés, le modèle des conversations, l’autonomie, puis les skills. */
+/** Agent : vos agents (Alfred, Builder, les fiches de l’espace), les harnais, le modèle des conversations, l’autonomie. Les skills ont leur rubrique, et se donnent à chaque agent. */
 export function useAgentRubric(): SettingsSection[] {
   const roster = useRosterSection();
   return [

@@ -92,6 +92,7 @@ export function useJobsSection(module: string | undefined): SettingsSection | nu
     id: "jobs",
     title: t.title,
     description: t.description,
+    statusColumn: true,
     settings: jobs.map((job) => ({
       type: "item",
       id: job.id,

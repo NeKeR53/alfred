@@ -32,7 +32,7 @@ it("sans agent installé, ni entrée Agent ni harnais absents : la première sec
   await user.click(screen.getByRole("button", { name: "Réglages" }));
   const settings = await screen.findByRole("dialog", { name: "Réglages" });
   await user.click(within(settings).getByRole("button", { name: "Agent" }));
-  expect(await within(settings).findByText("Aucun agent installé")).toBeVisible();
+  expect(await within(settings).findByText("Aucun harnais installé")).toBeVisible();
   for (const name of ["Claude Code", "Codex", "OpenCode"]) {
     expect(within(settings).queryByText(name)).not.toBeInTheDocument();
   }
@@ -51,5 +51,5 @@ it("pendant la vérification des agents, l’entrée Agent reste cachée et la p
   await within(navigation).findByRole("row", { name: "Suivi" });
   expect(screen.queryByRole("row", { name: "Agent" })).not.toBeInTheDocument();
   expect(screen.queryByText("Que puis-je faire pour vous ?")).not.toBeInTheDocument();
-  expect(screen.queryByText("Aucun agent installé")).not.toBeInTheDocument();
+  expect(screen.queryByText("Aucun harnais installé")).not.toBeInTheDocument();
 });

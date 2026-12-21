@@ -102,20 +102,7 @@ export const skills: typeof reference = {
   addTitle: "Skills hinzufügen",
   addDescription:
     "Von APM heruntergeladene Skills, aus einem Marketplace oder einem Git-Repository. Sie kommen inaktiv an.",
-  columns: { name: "Name", active: "Aktiv", origin: "Herkunft", status: "Status" },
-  activate: (name: string) => `${name} aktivieren`,
-  title: "Skills",
-  description:
-    "Die aktiven Skills des Arbeitsbereichs werden dem Agenten gegeben: Er liest ihre SKILL.md, wenn eine Anfrage dazu passt.",
   importSkill: "Einen Skill importieren…",
-  openInPlugins: "In Plugins öffnen",
-  unreadable: (failure: string) => `Die Skills konnten nicht gelesen werden: ${failure}`,
-  emptySpace: "Kein Skill im Arbeitsbereich. Importieren Sie einen, oder einen Skill des Computers unten.",
-  spaceTable: "Skills des Arbeitsbereichs",
-  localTitle: "Skills des Computers",
-  localDescription:
-    "Die, die Claude Code, Codex oder OpenCode bereits auf diesem Computer finden. Importieren Sie sie, um sie hier zu verwalten.",
-  localUnreadable: "Derzeit nicht lesbar.",
-  localEmpty: "Kein Skill auf diesem Computer gefunden.",
   import: "Importieren",
+  importName: (name: string) => `${name} importieren`,
 };

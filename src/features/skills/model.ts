@@ -1,6 +1,6 @@
 /**
- * Ce que les écrans des skills partagent : états, lignes, actions (activer, importer, retirer). Réglages → Agent →
- * Skills et Plugins → Skills en sont deux vues ; chaque élément tient sur une ligne.
+ * Ce que l’écran des skills (Réglages → Skills) montre : états, lignes, actions (activer, importer, retirer) ; chaque
+ * élément tient sur une ligne.
  */
 import { type AlfredMessages, messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
@@ -69,14 +69,6 @@ function row(skill: Skill, local: boolean): SkillRow {
 /** Les skills de l’espace, puis ceux du poste. */
 export function skillRows(list: SkillsList): SkillRow[] {
   return [...list.space.map((skill) => row(skill, false)), ...list.local.map((skill) => row(skill, true))];
-}
-
-export function spaceRows(list: SkillsList): SkillRow[] {
-  return list.space.map((skill) => row(skill, false));
-}
-
-export function localRows(list: SkillsList): SkillRow[] {
-  return list.local.map((skill) => row(skill, true));
 }
 
 /**

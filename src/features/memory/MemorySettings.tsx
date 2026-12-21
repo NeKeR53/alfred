@@ -312,6 +312,7 @@ export function useMemorySections(): SettingsSection[] {
       title: m.title,
       description: overview ? `${describeMemory(overview)} ${m.description}` : m.description,
       isLoading: !overview,
+      statusColumn: true,
       settings: main,
       content:
         status?.writerError || status?.semanticError ? (

@@ -50,6 +50,7 @@ export function useAutomationsSection(module: string | undefined): SettingsSecti
         onPress: () => openActivity({ module }),
       },
     ],
+    statusColumn: true,
     settings: automations.map((automation) => {
       const badge = badgeOf(automation);
       const last = automation.running

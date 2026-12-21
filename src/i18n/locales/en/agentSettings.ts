@@ -59,7 +59,7 @@ export const agentSettings: typeof reference = {
     label: "Model",
     chooseShown: "Choose shown models…",
     listUnavailable: (error: string) =>
-      `Model list unavailable: ${error} Check that the agent is installed and signed in.`,
+      `Model list unavailable: ${error} Check that the harness is installed and signed in.`,
   },
   effort: { label: "Reasoning", default: "Default reasoning" },
   shownModels: {
@@ -75,17 +75,18 @@ export const agentSettings: typeof reference = {
   },
   shownCount: (shown: number, total: number) => `${shown} of ${total} ${plural(total, "model", "models")} shown`,
   chooseShownOf: (provider: string) => `Choose shown models for ${provider}`,
-  harnesses: "Installed agents",
-  harnessesDescription: "The agents installed on this computer. Installation and sign-in happen in a terminal.",
-  checkAgain: "Check agents again",
-  noAgentTitle: "No agent installed",
+  harnesses: "Harnesses",
+  harnessesDescription:
+    "The programs that run your agents: Claude Code, Codex, OpenCode. Installation and sign-in happen in a terminal.",
+  checkAgain: "Check harnesses again",
+  noAgentTitle: "No harness installed",
   noAgentDescription:
-    "Install Claude Code, Codex or OpenCode on this computer, then sign in from a terminal. Then check again: the agent will appear here and in the menu.",
+    "Install Claude Code, Codex or OpenCode on this computer, then sign in from a terminal. Then check again: the harness will appear here and in the menu.",
   notSaved: "The agent setting was not saved",
   defaults: "Defaults",
   defaultsDescription: "The starting model and reasoning. Each conversation can change them.",
   conversations: "Conversations",
-  conversationsDescription: "The agent that answers when you open a conversation.",
+  conversationsDescription: "The harness and model that answer when you open a conversation.",
   titling: "Conversation titles",
   titlingDescription: "The model that gives each conversation a title.",
   pageModel: "Pages and functions",

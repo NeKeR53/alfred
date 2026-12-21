@@ -128,7 +128,7 @@ export const agent = {
     notSecret: (model: string, reason: string) => `${model}, ${reason}, n’est pas un modèle secret`,
     replacedBy: (absent: string, harness: string) => `${absent} : ${harness} le remplace`,
     notInstalled: (harness: string, reason: string) => `${harness}, ${reason}, n’est pas installé`,
-    noOtherHarness: (absent: string) => `${absent}, et aucun autre agent non plus`,
+    noOtherHarness: (absent: string) => `${absent}, et aucun autre harnais non plus`,
   },
   journal: {
     pageModelSilent: (page: string, error: string, agent: string) =>
@@ -313,8 +313,8 @@ export const agent = {
     modelList: "Liste des modèles",
     model: "Modèle de l’agent",
     modelLabel: (name: string) => `${name} : modèle de l’agent`,
-    otherHarnesses: "Autres agents",
-    harnessLocked: "Nouvelle conversation pour changer d’agent.",
+    otherHarnesses: "Autres harnais",
+    harnessLocked: "Nouvelle conversation pour changer de harnais.",
     chooseShown: "Choisir les modèles affichés…",
     effort: "Raisonnement",
     effortLabel: (effort: string) => `${effort} : raisonnement`,

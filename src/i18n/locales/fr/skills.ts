@@ -100,21 +100,8 @@ export const skills = {
   skillsToTakeHint: "Leurs noms, séparés par des virgules. Vide : tous les skills du dépôt.",
   addTitle: "Ajouter des skills",
   addDescription: "Des skills téléchargés par APM, depuis un marketplace ou un dépôt git. Ils arrivent inactifs.",
-  // Réglages → Agent → Skills
-  columns: { name: "Nom", active: "Actif", origin: "Origine", status: "État" },
-  activate: (name: string) => `Activer ${name}`,
-  title: "Skills",
-  description:
-    "Les skills actifs de l’espace sont donnés à l’agent : il lit leur SKILL.md quand une demande s’y prête.",
+  // Réglages → Skills
   importSkill: "Importer un skill…",
-  openInPlugins: "Ouvrir dans Plugins",
-  unreadable: (failure: string) => `Les skills n’ont pas pu être lus : ${failure}`,
-  emptySpace: "Aucun skill dans l’espace de travail. Importez-en un, ou un skill du poste ci-dessous.",
-  spaceTable: "Skills de l’espace de travail",
-  localTitle: "Skills du poste",
-  localDescription:
-    "Ceux que Claude Code, Codex ou OpenCode trouvent déjà sur cet ordinateur. Importez-les pour les gérer ici.",
-  localUnreadable: "Illisibles pour l’instant.",
-  localEmpty: "Aucun skill trouvé sur ce poste.",
   import: "Importer",
+  importName: (name: string) => `Importer ${name}`,
 };

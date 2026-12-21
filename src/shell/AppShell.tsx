@@ -665,7 +665,6 @@ export function AppShell({
   // Les Réglages s’ouvrent par-dessus : la vue d’où ils ont été ouverts reste affichée derrière.
   const view: View = settingsOpen ? behind : shown;
   const setView = useShell((state) => state.setView);
-  const activeTabs = useShell((state) => state.activeTab);
   const activeEntry = useShell((state) => state.activeEntry);
   const zones = useMenuZones((state) => state.zones);
   const badgeCounts = useBadges((state) => state.counts);
@@ -694,6 +693,8 @@ export function AppShell({
     asked.kind === "agent" && agentAvailable === false && fallback ? { kind: "section", id: fallback.id } : asked;
   const shownSection =
     effective.kind === "section" ? allSections.find((section) => section.id === effective.id) : undefined;
+  // Le seul onglet de la section affichée : changer de rubrique dans les Réglages ne redessine pas la coquille.
+  const openedPage = useShell((state) => (shownSection ? state.activeTab[shownSection.id] : undefined));
 
   const frame = useSectionFrame({
     title: shownSection?.label ?? t.shell.agent,
@@ -713,8 +714,7 @@ export function AppShell({
   // Élément sélectionné : l’entrée de zone ouverte, sinon la section ; l’agent dont le fil est ouvert, sinon Alfred.
   let selectedId = effective.kind === "activity" ? navId.activity : navId.agent(agentZone?.activeAgent ?? ALFRED_AGENT);
   if (effective.kind === "section" && shownSection) {
-    const page = activeTabs[shownSection.id];
-    const opened = page ? activeEntry[page] : undefined;
+    const opened = openedPage ? activeEntry[openedPage] : undefined;
     selectedId = !opened
       ? navId.section(shownSection.id)
       : opened.zone.startsWith(SECTION_ZONE)

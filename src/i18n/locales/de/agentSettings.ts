@@ -62,7 +62,7 @@ export const agentSettings: typeof reference = {
     label: "Modell",
     chooseShown: "Angezeigte Modelle wählen…",
     listUnavailable: (error: string) =>
-      `Modellliste nicht verfügbar: ${error} Prüfen Sie, ob der Agent installiert und angemeldet ist.`,
+      `Modellliste nicht verfügbar: ${error} Prüfen Sie, ob das Harness installiert und angemeldet ist.`,
   },
   effort: { label: "Denkaufwand", default: "Standard-Denkaufwand" },
   shownModels: {
@@ -79,18 +79,18 @@ export const agentSettings: typeof reference = {
   shownCount: (shown: number, total: number) =>
     `${shown} von ${total} ${plural(total, "Modell", "Modellen")} angezeigt`,
   chooseShownOf: (provider: string) => `Angezeigte Modelle von ${provider} wählen`,
-  harnesses: "Installierte Agenten",
+  harnesses: "Harness",
   harnessesDescription:
-    "Die auf diesem Computer installierten Agenten. Installation und Anmeldung erfolgen in einem Terminal.",
-  checkAgain: "Agenten erneut prüfen",
-  noAgentTitle: "Kein Agent installiert",
+    "Die Programme, in denen Ihre Agenten laufen: Claude Code, Codex, OpenCode. Installation und Anmeldung erfolgen in einem Terminal.",
+  checkAgain: "Harness erneut prüfen",
+  noAgentTitle: "Kein Harness installiert",
   noAgentDescription:
-    "Installieren Sie Claude Code, Codex oder OpenCode auf diesem Computer und melden Sie sich in einem Terminal an. Prüfen Sie dann erneut: Der Agent erscheint hier und im Menü.",
+    "Installieren Sie Claude Code, Codex oder OpenCode auf diesem Computer und melden Sie sich in einem Terminal an. Prüfen Sie dann erneut: Das Harness erscheint hier und im Menü.",
   notSaved: "Die Agenteneinstellung wurde nicht gespeichert",
   defaults: "Standard",
   defaultsDescription: "Modell und Denkaufwand zu Beginn. Jede Unterhaltung kann sie ändern.",
   conversations: "Unterhaltungen",
-  conversationsDescription: "Der Agent, der antwortet, wenn Sie eine Unterhaltung öffnen.",
+  conversationsDescription: "Das Harness und das Modell, die antworten, wenn Sie eine Unterhaltung öffnen.",
   titling: "Titel der Unterhaltungen",
   titlingDescription: "Das Modell, das jeder Unterhaltung einen Titel gibt.",
   pageModel: "Seiten und Funktionen",

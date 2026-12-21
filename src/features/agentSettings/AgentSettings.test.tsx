@@ -29,7 +29,6 @@ import { checkHarnesses, listModels, type Provider, useHarnesses } from "../agen
 import { probe } from "../agent/harness/native";
 import { useAgentPreferences } from "../agent/panel/agentPreferences";
 import { useAgents } from "../agent/store";
-import { type SkillsList, useSkills } from "../skills/store";
 import { pressRowAction, renderSections } from "../space/sections.test-helper";
 import { useAgentSections, validateTextEditorCommand, versionNumber } from "./AgentSettings";
 
@@ -38,39 +37,11 @@ const renderAgent = () => renderSections(useAgentSections, "Agent");
 let settings: Array<Record<string, unknown>>;
 let codexModelsFail: boolean;
 let settingsFail: boolean;
-let skills: SkillsList | "hang";
-let activations: Array<Record<string, unknown>>;
 
 beforeEach(async () => {
   settings = [];
   codexModelsFail = true;
   settingsFail = false;
-  activations = [];
-  skills = {
-    space: [
-      {
-        name: "pptx-maison",
-        description: "Crée des présentations au format maison, avec les gabarits et les logos de l’entreprise",
-        dir: "/tmp/espace/skills/pptx-maison",
-        path: "/tmp/espace/skills/pptx-maison/SKILL.md",
-        active: false,
-        inSpace: false,
-      },
-    ],
-    local: [
-      {
-        name: "relire",
-        description: "Relit un texte",
-        dir: "/Users/lea/.claude/skills/relire",
-        path: "/Users/lea/.claude/skills/relire/SKILL.md",
-        active: false,
-        origin: "Claude Code",
-        folder: "~/.claude/skills",
-        inSpace: false,
-      },
-    ],
-  };
-  useSkills.setState({ list: undefined, failure: undefined, updatedAt: undefined });
   vi.mocked(onNativeEvent).mockReturnValue(() => {});
   useNotifications.getState().clear();
   useShell.setState({ snapshot: { path: "/tmp/espace" } as never });
@@ -88,12 +59,6 @@ beforeEach(async () => {
   vi.mocked(invoke).mockImplementation(async (command, args = {}) => {
     if (command === "settings.get") return null;
     if (command === "conversations.list") return [];
-    if (command === "skills.list") return skills === "hang" ? new Promise(() => {}) : skills;
-    if (command === "skills.setActive") {
-      activations.push(args);
-      if (args.name === "refuse") throw new Error("Refusé.");
-      return null;
-    }
     if (command === "settings.set") {
       if (settingsFail) throw new Error("Disque plein.");
       settings.push(args);
@@ -206,7 +171,7 @@ it("enregistre le modèle et l’effort des conversations dans deux pastilles", 
 
   // Le harnais se déduit du modèle.
   codexModelsFail = false;
-  await user.click(screen.getByRole("button", { name: "Vérifier de nouveau les agents" }));
+  await user.click(screen.getByRole("button", { name: "Vérifier de nouveau les harnais" }));
   await pick(user, "Conversations", "Modèle", "GPT-5");
   await waitFor(() =>
     expect(lastDefaults()).toMatchObject({ provider: "codex", models: { codex: { model: "gpt-5" } } }),
@@ -235,7 +200,7 @@ it("choisit les modèles affichés d’un harnais, depuis sa ligne ou le pied du
   expect(await screen.findByText(/2 modèles affichés sur 2/)).toBeInTheDocument();
   // Vérifier les harnais relit aussi leurs modèles.
   vi.mocked(listModels).mockClear();
-  await user.click(screen.getByRole("button", { name: "Vérifier de nouveau les agents" }));
+  await user.click(screen.getByRole("button", { name: "Vérifier de nouveau les harnais" }));
   await waitFor(() => expect(listModels).toHaveBeenCalledWith("claude", "/tmp/espace"));
   await pressRowAction(user, "Claude Code", "Choisir les modèles affichés de Claude Code");
   const dialog = await screen.findByRole("dialog", { name: "Modèles Claude Code" });
@@ -319,40 +284,33 @@ it("valide la commande de l’éditeur comme OneApp", () => {
   expect(validateTextEditorCommand('code "{{directory}}"')).toBeUndefined();
 });
 
-it("liste les skills de l’espace et du poste, une ligne chacun, et active d’un clic", async () => {
-  const user = userEvent.setup();
+it("nomme les harnais, sans les confondre avec les agents d’Alfred, et ne liste plus les skills", async () => {
   renderAgent();
-  const table = await screen.findByRole("grid", { name: "Skills de l’espace de travail" });
-  const row = within(table).getByRole("row", { name: /pptx-maison/ });
-  // La description suit le nom sur la même ligne (précision en ligne), l’interrupteur est dans sa colonne.
-  expect(within(row).getByText(/Crée des présentations/)).toBeInTheDocument();
-  const toggle = within(row).getByRole("switch", { name: "Activer pptx-maison" });
-  expect(toggle).not.toBeChecked();
-  await user.click(toggle);
-  expect(toggle).toBeChecked();
-  await waitFor(() => expect(activations).toEqual([{ name: "pptx-maison", active: true }]));
-  // Effet immédiat, sans attendre de relecture.
-  expect(useSkills.getState().list?.space[0]?.active).toBe(true);
-  const local = screen.getByRole("grid", { name: "Skills du poste" });
-  expect(within(local).getByRole("row", { name: /relire/ })).toHaveTextContent("Claude Code · ~/.claude/skills");
+  expect(await screen.findByRole("heading", { name: "Harnais" })).toBeInTheDocument();
+  expect(screen.getByText(/Les programmes qui font tourner vos agents/)).toBeInTheDocument();
+  expect(screen.queryByText(/[Aa]gents? installés?/)).toBeNull();
+  // Les skills ont leur rubrique (Réglages → Skills) : rien ne les lit ici.
+  expect(screen.queryByRole("heading", { name: /^Skills/ })).toBeNull();
+  expect(vi.mocked(invoke).mock.calls.some(([command]) => command.startsWith("skills."))).toBe(false);
 });
 
-it("s’affiche tout de suite quand la lecture des skills ne répond jamais", async () => {
-  skills = "hang";
+it("s’affiche tout de suite quand la vérification des harnais ne répond jamais", async () => {
+  useHarnesses.setState({ probes: {} });
+  vi.mocked(probe).mockImplementation(() => new Promise(() => {}));
+  void checkHarnesses();
   renderAgent();
-  // Le reste de la rubrique est là ; seules les deux sections des skills attendent, en squelettes.
-  expect(await screen.findByRole("switch", { name: "Activer l’éditeur de texte" })).toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: "Skills" })).toBeInTheDocument();
-  expect(screen.queryByRole("grid", { name: "Skills de l’espace de travail" })).toBeNull();
+  // Chaque harnais a sa ligne, son état en attente ; le reste de la rubrique se règle.
+  expect(await screen.findAllByText("Vérification…")).toHaveLength(3);
+  expect(screen.getByRole("radiogroup", { name: "Autonomie par défaut" })).toBeInTheDocument();
 });
 
-it("replie les agents installés et l’éditeur de texte sous « Avancé »", async () => {
+it("replie les harnais et l’éditeur de texte sous « Avancé »", async () => {
   const user = userEvent.setup();
   renderSections(useAgentSections, "Agent", { fold: true });
   expect(await screen.findByRole("heading", { name: "Autonomie" })).toBeInTheDocument();
-  expect(screen.queryByRole("heading", { name: "Agents installés" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Harnais" })).toBeNull();
   expect(screen.queryByRole("heading", { name: "Éditeur de texte" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Avancé" }));
-  expect(await screen.findByRole("heading", { name: "Agents installés" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Harnais" })).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Éditeur de texte" })).toBeInTheDocument();
 });
