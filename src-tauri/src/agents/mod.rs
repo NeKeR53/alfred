@@ -9,6 +9,7 @@ mod content;
 pub mod delegation;
 pub mod event;
 mod opencode;
+pub(crate) use opencode::enclosure::real;
 mod pool;
 mod process;
 pub mod session;

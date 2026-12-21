@@ -407,7 +407,7 @@ export function useConversationTasks(
 }
 
 /**
- * Historique d’un agent (AP-15) : ses autres conversations, la plus récente d’abord, chacune avec son état ou l’heure
+ * Conversations d’un agent (AP-15) : les autres que son fil, dans l’ordre donné (`historyOf`), chacune avec son état ou l’heure
  * de sa dernière activité. Un clic l’ouvre.
  */
 export function HistoryTree({
@@ -425,11 +425,7 @@ export function HistoryTree({
   const runtime = useAgents((state) => state.runtime);
   const today = useToday();
   const states = new Map(history.map((header) => [header.id, rowState(conversationState(header, runtime[header.id]))]));
-  const tree = conversationTree(
-    [...history].sort(compareConversations),
-    (header) => states.get(header.id) ?? "idle",
-    known,
-  );
+  const tree = conversationTree(history, (header) => states.get(header.id) ?? "idle", known);
   const toNode = (node: ConversationNode): TreeNode => ({
     id: node.header.id,
     label: node.delegateOf ? t.agent.tree.withRole(node.label, node.delegateOf) : node.label,

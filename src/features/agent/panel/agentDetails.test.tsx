@@ -4,6 +4,7 @@
  * jetons seulement fiables, panne dite à sa place même repliée, service muet.
  */
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Snapshot } from "../../../lib/types";
 import { forgetDomainStores } from "../../../shell/domainStore";
@@ -286,9 +287,8 @@ describe("panneau d’un agent (AP-17)", () => {
     await findConversationTitle("Alfred");
     await waitFor(() => expect(topics()).toContain("Mémoire14 notes"));
     await waitFor(async () => expect(await region("Automatisations")).toHaveTextContent("Point du matin"));
-    expect(regionNames()).toEqual(["Alfred", "Travaux en cours", "Automatisations"]);
+    expect(regionNames()).toEqual(["Alfred", "Travaux en cours", "Conversations", "Automatisations"]);
     expect(topics()).toEqual([
-      "Conversations passées1",
       "Mémoire14 notes",
       "Activité sur 7 jours46 tours",
       expect.stringMatching(/^Session\d+ %$/),
@@ -323,10 +323,29 @@ describe("panneau d’un agent (AP-17)", () => {
     expect(access).toHaveTextContent("Accès complet");
     expect(access).toHaveTextContent("Demande avant d’agir");
     expect(await unfold("Mémoire")).toHaveTextContent("Paul préfère un appel.");
-    expect(await unfold("Conversations passées")).toHaveTextContent("Factures de novembre");
+    expect(await region("Conversations")).toHaveTextContent("Factures de novembre");
     // L’état se dit en mots (D-706) : ni point ni pastille de couleur.
     expect(panel().querySelector("[data-section-indicator]")).toBeNull();
     expect(panel().querySelector(".socle-badge")).toBeNull();
+  });
+
+  it("les conversations de l’agent sont visibles d’office, celles en cours d’abord (AP-40)", async () => {
+    // Douze échanges passés ; le plus ancien pose une question : il est en tête, avec les cinq plus récents.
+    for (let index = 1; index <= 12; index += 1)
+      database[`v${index}`] = stored(`v${index}`, `Relance ${index}`, NOW - index * 100_000, { agent: "veille" });
+    Object.assign(database.v12, { lastStatus: "done", pendingQuestion: "Quel client ?" });
+    render(<Page />);
+    await findConversationTitle("Alfred");
+    await openAgent("veille-fil", "Veille");
+    const section = await region("Conversations");
+    expect(within(section).getAllByRole("row")[0]).toHaveTextContent("Relance 12");
+    expect(within(section).getAllByRole("row")).toHaveLength(6);
+    // Celles d’un autre agent n’y sont pas.
+    expect(within(section).queryByText("Factures de novembre")).toBeNull();
+    await userEvent.click(within(section).getByRole("button", { name: /Tout voir/ }));
+    expect(within(section).getAllByRole("row")).toHaveLength(12);
+    await userEvent.click(within(section).getByText("Relance 1"));
+    await waitFor(() => expect(useAgents.getState().activeId).toBe("v1"));
   });
 
   it("un sujet vide n’est pas montré ; les jetons absents si le chiffre n’est pas fiable", async () => {
@@ -337,8 +356,8 @@ describe("panneau d’un agent (AP-17)", () => {
     const activity = await unfold("Activité sur 7 jours");
     expect(activity).toHaveTextContent("Tours");
     expect(activity).not.toHaveTextContent("Jetons");
-    for (const absent of ["Missions et échanges", "Mémoire", "Conversations passées"])
-      expect(topics().join("|")).not.toContain(absent);
+    for (const absent of ["Missions et échanges", "Mémoire"]) expect(topics().join("|")).not.toContain(absent);
+    expect(regionNames()).not.toContain("Conversations");
     // Fiche : harnais, modèle, bac à sable de Claude en « Écrire dans son dossier », accès de sa fiche.
     expect(await region("Veille")).toHaveTextContent("Claude Code · sonnet");
     expect(await region("Veille")).toHaveTextContent(veille.mission);
