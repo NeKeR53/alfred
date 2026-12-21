@@ -249,8 +249,8 @@ describe("page Agent", () => {
     );
     await findConversationTitle("Alfred");
     const panel = screen.getByLabelText("Détail");
-    // Le panneau de l’agent (AP-17) : les modifications sont dans la vue « Historique ».
-    fireEvent.click(await within(panel).findByRole("tab", { name: "Historique" }));
+    // Le panneau de l’agent (AP-17) : les modifications se déplient sur leur ligne.
+    fireEvent.click(await within(panel).findByRole("button", { name: "Modifications et dossier" }));
     expect(await within(panel).findByRole("region", { name: "Modifications et dossier" })).toBeInTheDocument();
     expect(within(panel).queryByRole("region", { name: "Conversations" })).toBeNull();
   });
@@ -273,11 +273,12 @@ describe("page Agent", () => {
     );
     await findConversationTitle("Alfred");
     const panel = screen.getByLabelText("Détail");
-    const section = await within(panel).findByRole("region", { name: "Plan" });
-    // Le plan suit l’identité de l’agent (et « Maintenant » quand quelque chose l’attend) : ce qui tourne en ce moment.
+    // Le plan est un travail en cours : son étape du moment, le reste au dépli.
+    const section = await within(panel).findByRole("region", { name: "Travaux en cours" });
     const regions = within(panel).getAllByRole("region");
     expect(regions.indexOf(section)).toBe(1);
-    expect(section).toHaveTextContent("1 sur 3");
+    expect(section).toHaveTextContent("Étape 2 sur 3");
+    fireEvent.click(within(section).getByRole("button", { name: /Créer la page/ }));
     const steps = within(section).getAllByRole("row");
     // L’icône porte seule l’état, nommé pour les lecteurs d’écran ; aucun texte d’état à droite.
     expect(steps.map((row) => [row.textContent, within(row).getByRole("img").getAttribute("aria-label")])).toEqual([
@@ -301,8 +302,9 @@ describe("page Agent", () => {
         },
       })),
     );
-    await waitFor(() => expect(section).toHaveTextContent("3 sur 3"));
-    expect(within(section).queryByRole("img", { name: "En cours" })).toBeNull();
+    // Terminé, il quitte les travaux en cours et rejoint le reste.
+    expect(await within(panel).findByRole("button", { name: /^Plan.*3 sur 3/ })).toBeInTheDocument();
+    expect(section).not.toHaveTextContent("Créer la page");
   });
 
   it("sans panneau de droite, le plan de la réponse en cours tient sur une ligne au-dessus de la saisie, tout le plan au survol", async () => {
@@ -384,7 +386,7 @@ describe("page Agent", () => {
         },
       })),
     );
-    expect(await within(screen.getByLabelText("Détail")).findByRole("region", { name: "Plan" })).toBeInTheDocument();
+    expect(await within(screen.getByLabelText("Détail")).findByText("Étape 2 sur 2")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Étape \d/ })).toBeNull();
     // Le panneau se replie (AppShell le démonte) : la ligne apparaît.
     view.rerender(<AgentPageAndPanel panel={false} />);
@@ -452,9 +454,8 @@ describe("page Agent", () => {
       })),
     );
     const section = await within(screen.getByLabelText("Détail")).findByRole("region", {
-      name: "Tâches en arrière-plan",
+      name: "Travaux en cours",
     });
-    expect(section).toHaveTextContent("3 en cours");
     const rows = within(within(section).getByRole("list")).getAllByRole("listitem");
     expect(rows.map((row) => row.textContent?.replace(/\d+ s$/, ""))).toEqual([
       "npm run dev1 min ",
@@ -468,7 +469,7 @@ describe("page Agent", () => {
     expect(dialog).toHaveTextContent("cat a.txt");
     fireEvent.click(within(dialog).getAllByRole("button", { name: "Fermer" })[0] as HTMLElement);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    // Panneau de l’agent (AP-17) : ce qui tourne en arrière-plan suit l’en-tête, dans la première vue.
+    // Panneau de l’agent (AP-17) : ce qui tourne en arrière-plan est dans les travaux en cours, juste après l’en-tête.
     expect(within(screen.getByLabelText("Détail")).getAllByRole("region").indexOf(section)).toBe(1);
     // Sans arrêt possible (Codex), pas de bouton.
     expect(within(section).queryByRole("button", { name: "Arrêter sleep 60" })).toBeNull();
@@ -488,8 +489,11 @@ describe("page Agent", () => {
       </aside>,
     );
     await findConversationTitle("Alfred");
-    expect(await within(screen.getByLabelText("Détail")).findByRole("tab", { name: "En cours" })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Plan" })).toBeNull();
+    expect(
+      await within(screen.getByLabelText("Détail")).findByRole("region", { name: "Travaux en cours" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Plan/ })).toBeNull();
+    expect(screen.queryByText(/^Étape \d/)).toBeNull();
   });
 
   it("une conversation rouverte montre le bilan à la fin de chaque suite de messages, jamais entre deux", async () => {

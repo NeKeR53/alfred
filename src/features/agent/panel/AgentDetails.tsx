@@ -1,32 +1,27 @@
 /**
- * Panneau de droite d’un agent (AP-17, docs/agents-et-pastille.md), sur `ProfilePanel` de socle-ui (D-703) : un en-tête à
- * la couleur d’accent (qui il est, sa mission, sa session), puis trois vues : « En cours », « Profil », « Historique ».
+ * Panneau de droite d’un agent (AP-17, docs/agents-et-pastille.md), sur `ProfilePanel` de socle-ui (D-706) : un condensé.
+ * Qui il est, sa mission, ses travaux en cours, ses automatisations ; puis le reste, une ligne par sujet, à déplier.
  *
- * L’état se dit en mots, sans point ni pastille ; une section vide n’est pas montrée ; une section en panne le dit,
- * jamais une absence. Chemin de chargement : `agentPanelData.ts`. Le panneau n’est monté qu’ouvert (AppShell), et seule
- * la vue affichée l’est : Git n’est lu que dans la vue qui montre les modifications.
+ * L’état se dit en mots, sans point ni pastille ; une panne se dit à sa place, jamais une absence, même sujet replié.
+ * Chemin de chargement : `agentPanelData.ts`. Le panneau n’est monté qu’ouvert (AppShell), et un sujet replié n’est pas
+ * monté : Git n’est lu qu’une fois les modifications dépliées.
  */
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
-  Activity,
-  ArrowLeftRight,
-  BookOpen,
-  Bot,
-  Clock,
-  FileDiff,
-  Folder,
-  MessageCircleQuestion,
-  Plug,
-  Shield,
-  Sparkles,
-  Workflow,
-  Wrench,
-} from "lucide-react";
-import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "react";
-import { FormattedValue, Link, type ProfileItem, ProfilePanel, Stack, Text } from "socle-ui";
+  Button,
+  FormattedValue,
+  Link,
+  type ProfileItem,
+  type ProfileMoreItem,
+  ProfilePanel,
+  type ProfileScheduleItem,
+  Stack,
+  Text,
+} from "socle-ui";
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { messages, useT } from "../../../i18n";
-import { localNumber } from "../../../i18n/format";
+import { localDateTime, localNumber, localRelativeTime } from "../../../i18n/format";
 import { errorMessage } from "../../../lib/errors";
 import { onNativeEvent } from "../../../lib/native";
 import { useRetain } from "../../../shell/domainStore";
@@ -51,7 +46,14 @@ import {
   rosterStore,
   workingAgents,
 } from "../../roster/store";
-import { changesValue, HistoryTree, useConversationTasks, useSpaceChanges, useWorkspaceGit } from "../ConversationList";
+import {
+  changesValue,
+  HistoryTree,
+  useConversationTasks,
+  useSpaceChanges,
+  useToday,
+  useWorkspaceGit,
+} from "../ConversationList";
 import { conversationLabel } from "../conversationTree";
 import { PROVIDER_LABEL } from "../harness/types";
 import { formatDateTimeShort } from "../lib/delivery";
@@ -59,6 +61,7 @@ import type { Conversation, ConversationHeader } from "../model";
 import { listedConversations } from "../pageOrigin";
 import { useShowsPlanInPanel } from "../planPanel";
 import { useAgents } from "../store";
+import { conversationState } from "../summary";
 import { historyOf, MAX_SESSION_TURNS, sessionHoursOf } from "../thread";
 import {
   type AgentPanelData,
@@ -80,6 +83,19 @@ const NotebookModal = lazy(() => import("./NotebookModal").then((module) => ({ d
 
 /** « 1,2 M » : un grand compte tient dans sa colonne. */
 const compactNumber = localNumber({ notation: "compact", maximumFractionDigits: 1 });
+
+const clock = localDateTime({ hour: "2-digit", minute: "2-digit" });
+const weekday = localDateTime({ weekday: "short", day: "numeric", month: "short" });
+const relativeDay = localRelativeTime({ numeric: "auto" });
+
+/** « aujourd’hui », « demain », sinon « lun. 23 déc. » ; `today` : le jour courant, en `toDateString`. */
+function dayOf(at: number, today: string): string {
+  const days = Math.round((new Date(new Date(at).toDateString()).getTime() - new Date(today).getTime()) / 86_400_000);
+  return days === 0 || days === 1 ? relativeDay.format(days, "day") : weekday.format(at);
+}
+
+/** Automatisations montrées d’emblée, avec toutes celles en échec ; les autres derrière « Tout voir ». */
+const SHOWN_TRIGGERS = 5;
 
 /** Panne d’une section, dite dans la section. */
 function Failure({ reason }: { reason: string }) {
@@ -114,48 +130,41 @@ function settingsOf(card: RosterAgent, thread: ConversationHeader | undefined) {
 }
 
 /**
- * Une automatisation du panneau : son état en mots, son dernier échec ; au dépli, son déclencheur, son responsable quand
- * c’est un autre agent (elle lance celui-ci, A-25) et « Reprendre avec <agent> » après un passage (A-31).
+ * Une automatisation du panneau : son heure, son jour ou son état en mots, son échec ; au dépli, son déclencheur, son
+ * dernier passage, son responsable quand c’est un autre agent (elle lance celui-ci, A-25) et « Reprendre avec <agent> »
+ * après un passage (A-31).
  */
 function triggerItem(
   p: Labels,
   automation: Automation,
   card: RosterAgent,
   nameOf: (id: string) => string,
-): ProfileItem {
-  const when = (at: string | null) => (at ? formatDateTimeShort(Date.parse(at)) : "");
+  today: string,
+): ProfileScheduleItem {
   const s = p.triggers.statuses;
+  const paused = automation.status === "paused";
+  const next = automation.nextRunAt && !paused ? Date.parse(automation.nextRunAt) : undefined;
+  const last = automation.lastRunAt ? formatDateTimeShort(Date.parse(automation.lastRunAt)) : undefined;
   const failing = !automation.running && automation.lastStatus === "error";
-  const next = automation.nextRunAt ? p.triggers.next(when(automation.nextRunAt)) : undefined;
-  const meta = automation.running
-    ? s.running
-    : failing
-      ? `${s.error} · ${when(automation.lastRunAt)}`
-      : automation.status === "paused"
-        ? s.paused
-        : (next ?? (automation.lastStatus === "ok" ? p.triggers.last(when(automation.lastRunAt)) : s.none));
+  const error = failing ? `${s.error} : ${automation.lastError ?? last ?? ""}` : (automation.problem ?? undefined);
+  const lines = [
+    automation.trigger,
+    ...(last ? [p.triggers.last(last)] : []),
+    ...(automation.owner && automation.owner !== card.id ? [p.triggers.owner(nameOf(automation.owner))] : []),
+  ];
   return {
     id: automation.key,
-    icon: <Workflow />,
+    ...(next ? { time: clock.format(next) } : {}),
     title: automation.name,
-    meta,
-    ...(failing ? { error: automation.lastError ?? s.error } : {}),
+    meta: automation.running ? s.running : paused ? s.paused : next ? dayOf(next, today) : automation.trigger,
+    ...(error ? { error } : {}),
     details: (
       <Stack gap={4}>
-        <Text size="meta" tone="muted">
-          {automation.trigger}
-        </Text>
-        {/* Le prochain passage reste lisible quand la ligne dit l’échec du dernier. */}
-        {failing && next ? (
-          <Text size="meta" tone="muted">
-            {next}
+        {lines.map((line) => (
+          <Text key={line} size="meta" tone="muted">
+            {line}
           </Text>
-        ) : null}
-        {automation.owner && automation.owner !== card.id ? (
-          <Text size="meta" tone="muted">
-            {p.triggers.owner(nameOf(automation.owner))}
-          </Text>
-        ) : null}
+        ))}
         {automation.lastRunAt && automation.origin === "space" ? (
           <Text size="meta">
             <Link onPress={() => void resumeWithAgent(automation.id)}>
@@ -212,19 +221,21 @@ const EXCHANGE_STATUS: Record<string, keyof Labels["exchanges"]["statuses"]> = {
   asked: "pending",
 };
 
+/** Une mission encore ouverte compte parmi les travaux en cours. */
+const isOpenMission = (line: ExchangeLine) =>
+  Boolean(line.status) && ["waiting", "running", "pending"].includes(EXCHANGE_STATUS[line.status ?? ""] ?? "");
+
 function exchangeItem(p: Labels, line: ExchangeLine): ProfileItem {
   const kinds = p.exchanges.kinds;
-  const title =
+  const kind =
     line.kind === "question" || line.kind === "information" || line.kind === "answer"
       ? kinds[line.kind](line.peerName, line.direction === "out")
       : kinds[line.kind](line.peerName);
   const status = line.status ? EXCHANGE_STATUS[line.status] : undefined;
   return {
     id: line.id,
-    icon: <ArrowLeftRight />,
-    title,
-    ...(status ? { meta: p.exchanges.statuses[status] } : {}),
-    description: line.text,
+    title: line.text,
+    meta: status ? `${kind} · ${p.exchanges.statuses[status]}` : kind,
   };
 }
 
@@ -243,11 +254,10 @@ function ChangesSection({ conversation }: { conversation: Conversation }) {
   const unavailable = git.groups.filter((group) => group.error).length;
   const pending = git.loading ? g.reading : unavailable ? g.unavailable(unavailable) : g.none;
   const items: ProfileItem[] = [
-    { id: "folder", icon: <Folder />, title: g.workFolder, meta: conversation.cwd },
+    { id: "folder", title: g.workFolder, meta: conversation.cwd },
     ...(changed.length
       ? changed.map(({ path, summary }) => ({
           id: `git-${path}`,
-          icon: <FileDiff />,
           title: g.uncommitted,
           description: changesValue(
             summary?.files.length ?? 0,
@@ -256,33 +266,28 @@ function ChangesSection({ conversation }: { conversation: Conversation }) {
               : undefined,
           ),
         }))
-      : [{ id: "git", icon: <FileDiff />, title: g.uncommitted, meta: pending }]),
-    ...(byAgent ? [{ id: "by-agent", icon: <Bot />, title: g.byAgent, description: byAgent }] : []),
+      : [{ id: "git", title: g.uncommitted, meta: pending }]),
+    ...(byAgent ? [{ id: "by-agent", title: g.byAgent, description: byAgent }] : []),
   ];
-  return (
-    <ProfilePanel.Section title={t.agentPanel.changes.title}>
-      <ProfilePanel.Items items={items} />
-    </ProfilePanel.Section>
-  );
+  return <ProfilePanel.Items items={items} />;
 }
 
 /** Ce que l’agent peut atteindre, et ce qu’il fait sans demander. */
-function Access({ card, sandbox }: { card: RosterAgent; sandbox: string }) {
+function Access({ card, sandbox, settings }: { card: RosterAgent; sandbox: string; settings: string }) {
   const p = useT().agentPanel;
   const a = p.access;
   const folders = useAgentFolders(card.builtIn ? undefined : card.id);
   const features = messages().creation.features.items as Record<string, { label: string }>;
   const capabilities = [...new Set((card.capabilities ?? []).map((id) => features[id]?.label ?? id))];
   const skills = [...new Set(card.skills)];
-  const chips = (label: string, names: string[]) =>
-    names.length ? { description: <ProfilePanel.Chips label={label} items={names} /> } : { meta: a.none };
+  const listed = (names: string[]) => ({ meta: names.length ? names.join(", ") : a.none });
   const granted =
     folders.state.status === "loading"
       ? { meta: a.foldersLoading }
       : folders.state.status === "error"
         ? { error: a.foldersFailed(folders.state.error) }
         : folders.draft?.length
-          ? chips(a.folders, [
+          ? listed([
               ...new Set(
                 folders.draft.map(
                   (folder) => `${folderLabel(folder.path)} (${folder.writable ? a.readWrite : a.readOnly})`,
@@ -290,39 +295,69 @@ function Access({ card, sandbox }: { card: RosterAgent; sandbox: string }) {
               ),
             ])
           : { meta: a.foldersNone };
+  const model: ProfileItem = { id: "model", title: p.identity.model, meta: settings };
   const services: ProfileItem = {
     id: "services",
-    icon: <Plug />,
     title: a.services,
     meta: a[OUTSIDE_ACCESS[outsideLevel(card)]],
   };
   const items: ProfileItem[] = card.builtIn
-    ? [{ id: "everything", icon: <Shield />, title: sandbox, meta: a.everythingScope }, services]
+    ? [{ id: "everything", title: sandbox, meta: a.everythingScope }, model, services]
     : [
-        { id: "sandbox", icon: <Shield />, title: sandbox },
+        { id: "sandbox", title: sandbox },
+        model,
         services,
-        { id: "skills", icon: <Sparkles />, title: a.skills, ...chips(a.skills, skills) },
-        { id: "capabilities", icon: <Wrench />, title: a.capabilities, ...chips(a.capabilities, capabilities) },
-        { id: "folders", icon: <Folder />, title: a.folders, ...granted },
+        { id: "skills", title: a.skills, ...listed(skills) },
+        { id: "capabilities", title: a.capabilities, ...listed(capabilities) },
+        { id: "folders", title: a.folders, ...granted },
       ];
-  return (
-    <ProfilePanel.Section title={a.title}>
-      <ProfilePanel.Items items={items} />
-    </ProfilePanel.Section>
-  );
+  return <ProfilePanel.Items items={items} />;
 }
 
-/** Une section qui vient de `roster.panel` : sa panne, sa lecture, ou son contenu (`undefined` : rien à montrer). */
-function coreSection(
-  title: string,
+/** Un sujet qui vient de `roster.panel` : sa panne (dite aussi replié), sa lecture, ou son contenu ; absent s’il est vide. */
+function coreTopic(
+  topic: Pick<ProfileMoreItem, "id" | "label">,
+  p: Labels,
   data: AgentPanelData | undefined,
   storeError: string | undefined,
   part: "exchanges" | "notebook" | "activity",
-  build: () => ReactNode,
-): ReactNode {
+  build: () => Pick<ProfileMoreItem, "meta" | "content"> | undefined,
+): ProfileMoreItem[] {
   const error = failed(data?.[part] as never) ?? (data ? undefined : storeError);
-  if (!error && data) return build();
-  return <ProfilePanel.Section title={title}>{error ? <Failure reason={error} /> : <Reading />}</ProfilePanel.Section>;
+  if (error) return [{ ...topic, meta: p.notRead, isError: true, content: <Failure reason={error} /> }];
+  if (!data) return [{ ...topic, meta: messages().common.loading, content: <Reading /> }];
+  const built = build();
+  return built ? [{ ...topic, ...built }] : [];
+}
+
+/** Session du fil : depuis quand, sa règle, et « Repartir à neuf ». */
+function Session({
+  since,
+  text,
+  rule,
+  isPending,
+  onRenew,
+}: {
+  since: string | undefined;
+  text: string;
+  rule: string;
+  isPending: boolean;
+  onRenew: () => void;
+}) {
+  const p = useT().agentPanel;
+  return (
+    <Stack gap={8} align="start">
+      <Stack gap={4}>
+        <Text>{text}</Text>
+        <Text size="meta" tone="muted">
+          {since ? `${p.session.since} ${since}. ${rule}` : rule}
+        </Text>
+      </Stack>
+      <Button size="sm" onPress={onRenew} {...(isPending ? { disabledReason: p.session.pending } : {})}>
+        {p.session.freshStart}
+      </Button>
+    </Stack>
+  );
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -418,118 +453,79 @@ export function AgentDetails() {
       },
       (error: unknown) => notify({ title: p.now.notStopped, description: errorMessage(error), tone: "error" }),
     );
-  const nowItems: ProfileItem[] = [
+  const today = useToday();
+  const threadState = useAgents((state) =>
+    threadHeader ? conversationState(threadHeader, state.runtime[threadHeader.id]) : "idle",
+  );
+  // La demande à laquelle il répond, quand aucune activité ne la dit déjà.
+  const request = useAgents((state) => {
+    const turn = threadId ? state.loaded[threadId]?.turns.at(-1) : undefined;
+    return turn?.status === "running" ? turn.user.text : undefined;
+  });
+  const plan = planSection(conversation?.plan);
+  const steps = conversation?.plan ?? [];
+  const doneSteps = steps.filter((step) => step.status === "completed").length;
+  const step =
+    steps.find((candidate) => candidate.status === "inProgress") ?? steps.find((s) => s.status === "pending");
+  const missions = value(data?.exchanges)?.items ?? [];
+  const missionsError = failed(data?.exchanges) ?? (data ? undefined : storeError);
+
+  // Travaux en cours : ce qui attend l’utilisateur, ses activités, son plan, ses missions ouvertes.
+  const works: ProfileItem[] = [
     ...questions.map((id, index) => {
       const header = headers.find((candidate) => candidate.id === id);
       return {
         id: `question-${id}-${index}`,
-        icon: <MessageCircleQuestion />,
         title: p.now.question,
         meta: p.now.waitingIn(header && !header.thread ? conversationLabel(header) : p.now.inThread),
-        isHighlighted: true,
+        isPending: true,
         action: { label: p.now.see, onPress: () => void useAgents.getState().show(id) },
       };
     }),
     ...running.map((activity) => ({
       id: `activity-${activity.id}`,
-      icon: <Activity />,
       title: activity.label,
-      meta: activity.detail ?? formatDateTimeShort(activity.startedAt),
+      meta: activity.detail ?? p.now.since(clock.format(activity.startedAt)),
       ...(activity.stoppable ? { action: { label: p.now.stop, onPress: () => stop(activity.id) } } : {}),
     })),
+    ...(threadState === "working" && !running.length
+      ? [{ id: "answer", title: p.now.answering, ...(request ? { meta: request.slice(0, 120) } : {}) }]
+      : []),
+    ...(plan && step
+      ? [
+          {
+            id: "plan",
+            title: step.text,
+            meta: p.now.step(steps.indexOf(step) + 1, steps.length),
+            progress: (doneSteps / steps.length) * 100,
+            details: plan.content,
+          },
+        ]
+      : []),
+    ...missions.filter(isOpenMission).map((line) => exchangeItem(p, line)),
   ];
-  const plan = planSection(conversation?.plan);
+  const tasksRunning = Boolean(tasks?.indicator);
 
-  // Automatisations : celles dont il répond, et celles qui le lancent.
+  // Automatisations : celles dont il répond, et celles qui le lancent ; le prochain passage d’abord.
   const nameOf = (id: string) => agents.find((agent) => agent.id === id)?.name ?? id;
-  const triggers = triggerItems.map((item) => fromSpace(item));
+  const nextOf = (automation: Automation) =>
+    automation.nextRunAt && automation.status !== "paused"
+      ? Date.parse(automation.nextRunAt)
+      : Number.POSITIVE_INFINITY;
+  const triggers = triggerItems
+    .map((item) => fromSpace(item))
+    .sort((left, right) => (nextOf(left) === nextOf(right) ? 0 : nextOf(left) - nextOf(right)));
+  const automationsRead = automationsStore.useStore((state) => Boolean(state.data));
+  const [allTriggers, setAllTriggers] = useState(false);
+  const shownTriggers = allTriggers
+    ? triggers
+    : triggers.filter(
+        (automation, index) => index < SHOWN_TRIGGERS || automation.lastStatus === "error" || automation.problem,
+      );
   const builder = card.id === BUILDER_AGENT;
 
-  const exchanges = coreSection(p.exchanges.title, data, storeError, "exchanges", () => {
-    const items = value(data?.exchanges)?.items ?? [];
-    return items.length ? (
-      <ProfilePanel.Section title={p.exchanges.title}>
-        <ProfilePanel.Items items={items.map((line) => exchangeItem(p, line))} />
-      </ProfilePanel.Section>
-    ) : undefined;
-  });
-
-  const activityTitle = p.activity.title(value(data?.activity)?.days ?? 7);
-  const activity = coreSection(activityTitle, data, storeError, "activity", () => {
-    const read = value(data?.activity);
-    return read?.turns ? (
-      <ProfilePanel.Section title={activityTitle}>
-        <ProfilePanel.Stats
-          items={[
-            { id: "turns", label: p.activity.turns, value: read.turns },
-            {
-              id: "work",
-              label: p.activity.work,
-              value: <FormattedValue value={read.workMs} type="duration" durationUnit="ms" />,
-            },
-            { id: "errors", label: p.activity.errors, value: read.errors },
-            // Jetons : seulement si chaque tour porte ceux de son harnais (Claude Code, Codex) ; sinon absents.
-            ...(read.tokens !== null
-              ? [{ id: "tokens", label: p.activity.tokens, value: compactNumber.format(read.tokens) }]
-              : []),
-          ]}
-        />
-      </ProfilePanel.Section>
-    ) : undefined;
-  });
-
-  const memory = coreSection(p.memory.title, data, storeError, "notebook", () => {
-    const notebook = value(data?.notebook);
-    if (!notebook?.notes) return undefined;
-    const { last } = notebook;
-    return (
-      <ProfilePanel.Section title={p.memory.title}>
-        <ProfilePanel.Items
-          items={[
-            {
-              id: "notebook",
-              icon: <BookOpen />,
-              title: p.memory.notes(notebook.notes),
-              ...(last ? { meta: `${p.memory.lastNote} · ${formatDateTimeShort(last.at)}` } : {}),
-              ...(last?.excerpt ? { description: last.excerpt } : {}),
-              action: { label: p.memory.open, onPress: () => setNotebookOpen(true) },
-            },
-          ]}
-        />
-      </ProfilePanel.Section>
-    );
-  });
-
-  const changes = conversation ? <Changes id={conversation.id} /> : null;
-  const current = [
-    nowItems.length ? (
-      <ProfilePanel.Section key="now" title={p.now.title}>
-        <ProfilePanel.Items items={nowItems} />
-      </ProfilePanel.Section>
-    ) : null,
-    // Le plan et les tâches de fond de la conversation ouverte : ce qui tourne en ce moment.
-    ...[plan, tasks].map((section) =>
-      section ? (
-        <ProfilePanel.Section key={section.id} title={section.title} meta={section.indicator?.label}>
-          {section.content}
-        </ProfilePanel.Section>
-      ) : null,
-    ),
-    builder && changes ? <Stack key="changes">{changes}</Stack> : null,
-    !builder && (automationsError || triggers.length) ? (
-      <ProfilePanel.Section key="triggers" title={p.triggers.title}>
-        {automationsError ? (
-          <Failure reason={automationsError} />
-        ) : (
-          <ProfilePanel.Items items={triggers.map((automation) => triggerItem(p, automation, card, nameOf))} />
-        )}
-      </ProfilePanel.Section>
-    ) : null,
-    exchanges ? <Stack key="exchanges">{exchanges}</Stack> : null,
-    activity ? <Stack key="activity">{activity}</Stack> : null,
-  ].filter(Boolean);
-
   const { provider, model, autonomy } = settingsOf(card, threadHeader);
+  const harness = provider ? PROVIDER_LABEL[provider] : p.identity.defaultHarness;
   const sandbox = sandboxOf(card.id, provider, autonomy, platform);
   const sandboxLabel =
     sandbox.state === "active"
@@ -545,90 +541,194 @@ export function AgentDetails() {
       : p.session.fillText(fill?.turns ?? 0, percent);
   const history = historyOf(headers, agentId, working, threadId);
 
+  // Le reste : une ligne par sujet, son résumé à droite.
+  const more: ProfileMoreItem[] = [
+    ...(plan && !step ? [{ id: "plan", label: plan.title, meta: plan.indicator?.label, content: plan.content }] : []),
+    ...(tasks && !tasksRunning ? [{ id: "tasks", label: tasks.title, content: tasks.content }] : []),
+    ...(conversation && builder
+      ? [
+          {
+            id: "changes-builder",
+            label: p.changes.title,
+            isDefaultOpen: true,
+            content: <Changes id={conversation.id} />,
+          },
+        ]
+      : []),
+    ...(history.length
+      ? [
+          {
+            id: "history",
+            label: p.history.title,
+            meta: String(history.length),
+            content: <HistoryTree history={history} known={headers} activeId={activeId} onOpen={open} />,
+          },
+        ]
+      : []),
+    ...coreTopic({ id: "exchanges", label: p.exchanges.title }, p, data, storeError, "exchanges", () => {
+      const past = missions.filter((line) => !isOpenMission(line));
+      const failures = past.filter((line) => line.status && EXCHANGE_STATUS[line.status] === "failed").length;
+      return past.length
+        ? {
+            meta: failures ? p.exchanges.failedCount(failures) : String(past.length),
+            content: <ProfilePanel.Items items={past.map((line) => exchangeItem(p, line))} />,
+          }
+        : undefined;
+    }),
+    ...coreTopic({ id: "memory", label: p.memory.title }, p, data, storeError, "notebook", () => {
+      const notebook = value(data?.notebook);
+      if (!notebook?.notes) return undefined;
+      const { last } = notebook;
+      return {
+        meta: p.memory.notes(notebook.notes),
+        content: (
+          <Stack gap={8} align="start">
+            {last ? (
+              <Stack gap={4}>
+                {last.excerpt ? <Text>{last.excerpt}</Text> : null}
+                <Text size="meta" tone="muted">
+                  {`${p.memory.lastNote} · ${formatDateTimeShort(last.at)}`}
+                </Text>
+              </Stack>
+            ) : null}
+            <Button size="sm" onPress={() => setNotebookOpen(true)}>
+              {p.memory.open}
+            </Button>
+          </Stack>
+        ),
+      };
+    }),
+    ...coreTopic(
+      { id: "activity", label: p.activity.title(value(data?.activity)?.days ?? 7) },
+      p,
+      data,
+      storeError,
+      "activity",
+      () => {
+        const read = value(data?.activity);
+        return read?.turns
+          ? {
+              meta: p.activity.turnsCount(read.turns),
+              content: (
+                <ProfilePanel.Stats
+                  items={[
+                    { id: "turns", label: p.activity.turns, value: read.turns },
+                    {
+                      id: "work",
+                      label: p.activity.work,
+                      value: <FormattedValue value={read.workMs} type="duration" durationUnit="ms" />,
+                    },
+                    { id: "errors", label: p.activity.errors, value: read.errors },
+                    // Jetons : seulement si chaque tour porte ceux de son harnais (Claude Code, Codex) ; sinon absents.
+                    ...(read.tokens !== null
+                      ? [{ id: "tokens", label: p.activity.tokens, value: compactNumber.format(read.tokens) }]
+                      : []),
+                  ]}
+                />
+              ),
+            }
+          : undefined;
+      },
+    ),
+    ...(threadId && fill
+      ? [
+          {
+            id: "session",
+            label: p.session.title,
+            meta: freshPending ? p.session.renewed : p.session.percent(percent),
+            content: (
+              <Session
+                since={fill.startedAt ? formatDateTimeShort(fill.startedAt) : undefined}
+                text={sessionText}
+                rule={p.session.rule(sessionHours, MAX_SESSION_TURNS)}
+                isPending={freshPending}
+                onRenew={() => {
+                  useAgents
+                    .getState()
+                    .update(threadId, { freshStart: { reason: p.session.freshReason, at: Date.now() } });
+                  notify({
+                    title: p.session.freshDone,
+                    description: p.session.freshDoneDescription,
+                    tone: "success",
+                  });
+                }}
+              />
+            ),
+          },
+        ]
+      : []),
+    {
+      id: "access",
+      label: p.access.title,
+      meta: t.agent.composer.autonomies[autonomy],
+      // Une instance par agent : les dossiers de l’un ne s’affichent jamais chez l’autre.
+      content: (
+        <Access
+          key={card.id}
+          card={card}
+          sandbox={sandboxLabel}
+          settings={[harness, model || p.identity.defaultModel].join(" · ")}
+        />
+      ),
+    },
+    ...(conversation && !builder
+      ? [{ id: "changes", label: p.changes.title, content: <Changes id={conversation.id} /> }]
+      : []),
+  ];
+
   return (
     <>
       <ProfilePanel
         name={card.name}
         icon={<AgentIcon id={card.id} size={24} />}
-        caption={[
-          provider ? PROVIDER_LABEL[provider] : p.identity.defaultHarness,
-          model || p.identity.defaultModel,
-          t.agent.composer.autonomies[autonomy],
-        ].join(" · ")}
+        status={
+          questions.length || threadState === "attention"
+            ? p.states.waiting
+            : running.length || tasksRunning || threadState === "working"
+              ? p.states.working
+              : p.states.idle
+        }
+        caption={model ? `${harness} · ${model}` : harness}
         {...(card.mission ? { description: card.mission } : {})}
         action={{ label: p.identity.card, onPress: () => openAgentCard(card.id) }}
         {...(threadId && fill
-          ? {
-              gauge: {
-                label: p.session.title,
-                value: freshPending ? 0 : percent,
-                valueText: sessionText,
-                action: {
-                  label: p.session.freshStart,
-                  ...(freshPending ? { disabledReason: p.session.pending } : {}),
-                  onPress: () => {
-                    useAgents
-                      .getState()
-                      .update(threadId, { freshStart: { reason: p.session.freshReason, at: Date.now() } });
-                    notify({
-                      title: p.session.freshDone,
-                      description: p.session.freshDoneDescription,
-                      tone: "success",
-                    });
-                  },
-                },
-              },
-            }
+          ? { gauge: { label: p.session.title, value: freshPending ? 0 : percent, valueText: sessionText } }
           : {})}
-        views={[
-          {
-            id: "current",
-            label: p.views.current,
-            content: current.length ? current : <Text tone="muted">{p.now.nothing}</Text>,
-          },
-          {
-            id: "profile",
-            label: p.views.profile,
-            content: (
-              <>
-                {/* Une instance par agent : les dossiers de l’un ne s’affichent jamais chez l’autre. */}
-                <Access key={card.id} card={card} sandbox={sandboxLabel} />
-                {memory}
-              </>
-            ),
-          },
-          {
-            id: "history",
-            label: t.agent.thread.history,
-            content: (
-              <>
-                {fill ? (
-                  <ProfilePanel.Section title={p.session.title}>
-                    <ProfilePanel.Items
-                      items={[
-                        {
-                          id: "session",
-                          icon: <Clock />,
-                          title: fill.startedAt
-                            ? `${p.session.since} ${formatDateTimeShort(fill.startedAt)}`
-                            : p.session.title,
-                          meta: p.session.rule(sessionHours, MAX_SESSION_TURNS),
-                        },
-                      ]}
-                    />
-                  </ProfilePanel.Section>
-                ) : null}
-                {history.length ? (
-                  <ProfilePanel.Section title={p.history.title}>
-                    <HistoryTree history={history} known={headers} activeId={activeId} onOpen={open} />
-                  </ProfilePanel.Section>
-                ) : null}
-                {builder ? null : changes}
-              </>
-            ),
-          },
-        ]}
-      />
+      >
+        <ProfilePanel.Section title={p.now.title}>
+          {works.length ? <ProfilePanel.Items items={works} /> : null}
+          {tasksRunning ? tasks?.content : null}
+          {missionsError ? <Failure reason={missionsError} /> : null}
+          {!works.length && !tasksRunning && !missionsError ? (
+            data ? (
+              <Text tone="muted">{p.now.nothing}</Text>
+            ) : (
+              <Reading />
+            )
+          ) : null}
+        </ProfilePanel.Section>
+        {builder ? null : (
+          <ProfilePanel.Section title={p.triggers.title}>
+            {automationsError ? (
+              <Failure reason={automationsError} />
+            ) : triggers.length ? (
+              <ProfilePanel.Schedule
+                items={shownTriggers.map((automation) => triggerItem(p, automation, card, nameOf, today))}
+              />
+            ) : automationsRead ? (
+              <Text tone="muted">{p.triggers.empty}</Text>
+            ) : (
+              <Reading />
+            )}
+            {shownTriggers.length < triggers.length ? (
+              <Text>
+                <Link onPress={() => setAllTriggers(true)}>{t.common.seeAll(String(triggers.length))}</Link>
+              </Text>
+            ) : null}
+          </ProfilePanel.Section>
+        )}
+        <ProfilePanel.More label={p.more(card.name)} items={more} />
+      </ProfilePanel>
       {taskModal}
       {notebookOpen ? (
         <Suspense fallback={null}>

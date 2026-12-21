@@ -49,7 +49,7 @@ function rowState(state: ConversationState): ConversationState {
  * Jour courant (`toDateString`), relu après chaque affichage de la liste, comme l’heure l’était pendant l’affichage :
  * React Compiler peut figer une valeur lue pendant l’affichage, sans dépendance.
  */
-function useToday(): string {
+export function useToday(): string {
   const [today, setToday] = useState(() => new Date().toDateString());
   useEffect(() => {
     const now = new Date().toDateString();
