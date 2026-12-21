@@ -273,10 +273,12 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
 
   const offers = list ? skillOffers(markets, list.space) : [];
   const rows = list ? [...skillRows(list).map((row) => withUpdate(t, row, apm)), ...offers.map(offerRow)] : undefined;
+  const hasUpdates = rows?.some((row) => row.update) ?? false;
   const columns: ListPageColumn<SkillRow>[] = [
     { id: "name", label: t.modules.marketplaces.name },
     { id: "description", label: t.modules.catalog.description },
-    { id: "origin", label: s.origin, priority: 1 },
+    // Avec des mises à jour à montrer, l’origine laisse sa place : elle reste dans le filtre et dans la fiche.
+    ...(hasUpdates ? [] : [{ id: "origin", label: s.origin, priority: 1 }]),
     // Version et mise à jour : seulement s’il y en a une à montrer. Sinon, la place va à la description, et
     // l’interrupteur reste visible sans défilement. Une version se lit comme un nombre, et se masque la première.
     ...(rows?.some((row) => row.version)
@@ -290,7 +292,7 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
           } satisfies ListPageColumn<SkillRow>,
         ]
       : []),
-    ...(rows?.some((row) => row.update)
+    ...(hasUpdates
       ? [
           {
             id: "update",
@@ -528,7 +530,8 @@ function updateBadge(
   const pending = pendingUpdate(status, row.name);
   if (pending)
     return needsApproval(pending)
-      ? { label: versioned(s.approval, pending), tone: "warning" }
+      ? // Sans la version : l’étiquette tient dans sa colonne. La fiche dit la version et ce qui change.
+        { label: s.approval, tone: "warning" }
       : { label: versioned(s.update, pending), tone: "info" };
   const held = heldUpdate(status, row.name);
   if (held) return { label: held.toVersion ? s.heldVersion(held.toVersion) : s.held, tone: "neutral" };
