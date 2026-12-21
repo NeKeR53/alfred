@@ -70,6 +70,19 @@ async fn un_agent_construit_un_module_jusqu_au_check_vert() {
         .unwrap();
     assert_eq!(anonymous.status(), 401);
 
+    // Alfred ne construit pas et ne lit pas les données lui-même : l’aide ne le propose pas, l’appel est refusé (AP-35, AP-45).
+    let mut alfred = Agent::new(&desk, "conversation-alfred");
+    let help = alfred.cli(&["help"]).await.unwrap().as_str().unwrap().to_string();
+    for hidden in ["place_page", "declare_function", "db_query", "run"] {
+        assert!(!help.lines().any(|line| line.split_whitespace().next() == Some(hidden)), "{hidden} dans l’aide d’Alfred : {help}");
+    }
+    let refused = alfred.tool("place_page", json!({ "title": "Liste de courses" })).await.unwrap_err();
+    assert!(refused.contains("hors de cette conversation"), "{refused}");
+    let refused = alfred.tool("db_query", json!({ "sql": "SELECT 1" })).await.unwrap_err();
+    assert!(refused.contains("Tu ne fais pas ce travail toi-même"), "{refused}");
+
+    // Builder construit.
+    alfred_lib::testing::give_to_builder(&desk.state, "conversation-1");
     let mut agent = Agent::new(&desk, "conversation-1");
     let help = agent.cli(&["help"]).await.unwrap().to_string();
     for expected in ["space_overview", "place_page", "declare_function", "declare_client", "declare_webhook", "declare_schedule", "check", "db_query", "alfred run"] {
