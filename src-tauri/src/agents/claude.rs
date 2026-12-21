@@ -191,6 +191,11 @@ pub(super) fn claude_arguments(
         if !options.sandbox_write_dirs.is_empty() || !closed.is_empty() {
             sandbox["filesystem"] = json!({ "allowWrite": options.sandbox_write_dirs, "denyWrite": closed });
         }
+        // Le script d’un skill permis joint son service (mails, tickets) : lancé hors du bac à sable, comme sous Codex
+        // (AP-59). Vérifié avec Claude Code : sans cette liste, son réseau est coupé.
+        if !options.skill_commands.is_empty() {
+            sandbox["excludedCommands"] = json!(options.skill_commands);
+        }
         args.extend(["--settings".to_string(), json!({ "sandbox": sandbox }).to_string()]);
     }
     let tools = |dir: &String, tools: &[&str]| -> Vec<String> {
@@ -486,6 +491,8 @@ struct Inner {
     sink: Sink,
     autonomy: Autonomy,
     one_shot: bool,
+    skill_scripts: Vec<String>,
+    cwd: String,
     state: Mutex<State>,
     process: Mutex<Option<std::sync::Weak<LineProcess>>>,
 }
@@ -747,15 +754,20 @@ impl Inner {
         }
         let tool = request["tool_name"].as_str().unwrap_or("outil");
         let input = request["input"].clone();
-        // La CLI `alfred` seule, sans rien d’enchaîné : le cœur vérifie chaque commande, rien à demander.
-        let alfred_cli = !self.one_shot
-            && input["command"].as_str().is_some_and(|command| match tool {
-                "Bash" => crate::agent_cli::is_alfred_command(command),
-                // Windows sans Git Bash : Claude Code passe par PowerShell.
-                "PowerShell" => crate::agent_cli::is_alfred_powershell(command),
-                _ => false,
+        // La CLI `alfred` seule, sans rien d’enchaîné : le cœur vérifie chaque commande, rien à demander. Le script d’un
+        // skill permis passe aussi, de toutes les façons de l’écrire, que les règles du lancement ne citent pas (AP-59).
+        let shell = match tool {
+            "Bash" => Some(crate::harness_commands::Shell::Posix),
+            // Windows sans Git Bash : Claude Code passe par PowerShell.
+            "PowerShell" => Some(crate::harness_commands::Shell::PowerShell),
+            _ => None,
+        };
+        let known = !self.one_shot
+            && shell.zip(input["command"].as_str()).is_some_and(|(shell, command)| {
+                crate::harness_commands::is_alfred_command(command, shell)
+                    || crate::harness_commands::is_script_command(command, shell, &self.skill_scripts, Path::new(&self.cwd))
             });
-        let decision = if alfred_cli { Decision::Allow } else { decide(tool, self.autonomy, self.one_shot) };
+        let decision = if known { Decision::Allow } else { decide(tool, self.autonomy, self.one_shot) };
         match decision {
             Decision::Allow => {
                 let _ = self.respond(request_id, json!({ "behavior": "allow", "updatedInput": input }));
@@ -923,6 +935,8 @@ impl Claude {
         }
         let inner = Arc::new(Inner {
             sink: launch.sink.clone(),
+            skill_scripts: options.skill_scripts.clone(),
+            cwd: options.cwd.clone(),
             autonomy: options.autonomy,
             one_shot: options.one_shot,
             state: Mutex::new(State::default()),
@@ -1293,6 +1307,10 @@ mod tests {
 
         let sandboxed = claude_arguments(&ClaudeOptions { sandbox: true, ..ClaudeOptions::default() }, None, None).unwrap();
         assert!(sandboxed.windows(2).any(|pair| pair[0] == "--settings" && pair[1].contains("\"enabled\":true")));
+        assert!(!sandboxed.iter().any(|arg| arg.contains("excludedCommands")));
+        let skilled = ClaudeOptions { sandbox: true, skill_commands: vec!["python3 /skills/mails/lire.py *".into()], ..ClaudeOptions::default() };
+        let skilled = claude_arguments(&skilled, None, None).unwrap();
+        assert!(skilled.iter().any(|arg| arg.contains("\"excludedCommands\":[\"python3 /skills/mails/lire.py *\"]")), "{skilled:?}");
         let with_cli = claude_arguments(&ClaudeOptions { sandbox: true, ..ClaudeOptions::default() }, Some(1), None).unwrap();
         assert!(with_cli.iter().any(|value| value.contains("\"allowedDomains\":[\"127.0.0.1:1\"]")), "seul le cœur est joignable");
 

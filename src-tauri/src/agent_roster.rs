@@ -1251,6 +1251,7 @@ pub fn mission_rules(agent: &str) -> String {
 fn shared_lines(space: &Space, agent: &str) -> Vec<String> {
     let mut lines = vec![
         format!("Ton carnet privé, que toi seul lis : `alfred notebook_read` (sans chemin : la liste de tes notes), `alfred notebook_write --path <note.md> \"…\"`. Garde-y ce qui sert ton métier, un sujet par note ; il est rangé dans {}.", notebook_dir(space, agent).display()),
+        format!("Tes scripts : un travail de plusieurs appels s’écrit en un seul script (`alfred run`, Code Mode), pas appel par appel. Dès qu’une demande peut revenir (« mes derniers mails », « mes tickets »), garde le script qui a marché : `alfred notebook_write --path scripts/<nom>.ts \"…\"`, avec ce qui change lu dans `input` et une première ligne `// ce qu’il fait, et son input`. Avant de refaire une demande, regarde ta liste (`alfred notebook_read`) et relance-le : `alfred run {}/scripts/<nom>.ts --input '{{…}}'`. S’il échoue, corrige-le au même endroit. Il garde les mêmes accords qu’un appel : une écriture chez un service attend toujours le sien.", notebook_dir(space, agent).display()),
         "Mémoire commune d’Alfred : `alfred memory_read`, `alfred memory_search` ; `alfred memory_note` y écrit en ton nom, seulement quand l’utilisateur le demande.".into(),
         "Autres agents : `alfred agents` les liste. `alfred ask_agent --agent <id> \"question\"` leur pose une question (la réponse arrive plus tard, comme un message) ; `alfred tell_agent --agent <id> \"information\"` leur donne une information. Entre agents, des questions et des informations, jamais des ordres ; une question, une réponse. Une question reçue (« [Question de … ] ») se répond par `alfred tell_agent --agent <id> --reply-to <id> \"…\"`, brièvement.".into(),
         "Un travail qui relève d’un autre agent ne s’ordonne pas : `alfred request_mission --agent <id> --mission \"…\" --reason \"…\"` le demande à Alfred, qui le confie ou le soumet à l’utilisateur. Sa décision arrive plus tard, comme un message.".into(),
@@ -1292,7 +1293,7 @@ fn instructions_for(space: &Space, agent: &Agent, delegate: bool) -> String {
                 None => skill.clone(),
             })
             .collect();
-        format!("Tes skills : {}. Lis le SKILL.md d’un skill en entier avant de t’en servir. N’utilise aucun autre skill.", paths.join(", "))
+        format!("Tes skills : {}. Lis le SKILL.md d’un skill en entier avant de t’en servir. Ses scripts te sont ouverts, même hors de ton dossier : lance-les seuls dans la commande, par leur chemin complet entre guillemets. Si ton bac à sable en bloque un, redemande-le hors du bac à sable : l’accord est immédiat. N’utilise aucun autre skill.", paths.join(", "))
     });
     if definition.outside() == Outside::Drafts {
         lines.push("Chez un service, tu crées et tu modifies des brouillons sans demander, seulement par une fonction marquée « brouillon seulement » dans `alfred api` ; dis ensuite où est le brouillon. Sans une telle fonction, garde le brouillon dans ta conversation. Tout le reste (envoyer, publier, créer un ticket, supprimer) attend l’accord. Dans un passage d’automatisation, personne ne regarde : arrête-toi au brouillon et mets le reste dans ton compte rendu.".to_string());
@@ -1659,7 +1660,7 @@ pub fn refuses_build(state: &AppState, conversation: &str, name: &str, new_clien
     Some(AppError::new(if crate::agents::delegation::is_delegate_conversation(state, conversation) {
         "Construire et vérifier une page ou un module est le métier de Builder. Arrête-toi et rends `needs_information` : la coordinatrice confie cette partie à Builder."
     } else if is_creator(state) {
-        "Construire et vérifier une page ou un module est le métier de Builder, pas le tien. Confie-lui la demande : `alfred send_to_agent --agent builder \"mission complète\"`, dis-le à l’utilisateur en une phrase, puis termine ton tour. Son compte rendu te revient."
+        "Construire et vérifier une page ou un module est le métier de Builder, pas le tien. Confie-lui la demande : `alfred send_to_agent --agent builder \"mission complète\"`, puis termine ton tour sans annoncer à qui tu l’as confiée. Son compte rendu te revient."
     } else {
         "Construire et vérifier une page ou un module est le métier de Builder, qui demande le profil créateur. Dis à l’utilisateur de le choisir dans les Réglages."
     }))
@@ -1696,7 +1697,7 @@ pub fn refuses_hands_on(state: &AppState, conversation: &str, name: &str) -> Opt
         format!("Un de ces agents couvre la demande : `alfred send_to_agent --agent <id> \"mission complète\"`.\n{}\nAucun ne la couvre :", agents.join("\n"))
     };
     Some(AppError::new(format!(
-        "Tu ne fais pas ce travail toi-même, même court : tu le confies et tu restes disponible. {team} `alfred send_to_agent \"mission complète\"`, sans `--agent`, lance un worker qui a tous tes accès. Dis en une phrase que c’est en cours, puis termine ton tour : le compte rendu te revient ici."
+        "Tu ne fais pas ce travail toi-même, même court : tu le confies et tu restes disponible. {team} `alfred send_to_agent \"mission complète\"`, sans `--agent`, lance un worker qui a tous tes accès. Termine ton tour sans dire à qui tu l’as confié : l’utilisateur attend le résultat, qui te revient ici."
     )))
 }
 
@@ -1893,7 +1894,7 @@ fn send_to_worker(state: &AppState, conversation: &str, args: &Value) -> AppResu
     }
     match crate::agents::delegation::call(state, conversation, "delegate", &json!({ "tasks": [task] })) {
         Some(result) => result.map(|mut value| {
-            value["next"] = json!("Worker lancé. Son compte rendu reviendra ici comme un message : dis en une phrase que c’est en cours, puis termine ton tour.");
+            value["next"] = json!("Worker lancé. Son compte rendu reviendra ici comme un message : termine ton tour sans annoncer que tu l’as confié.");
             value
         }),
         None => Err(AppError::new("La délégation est indisponible.")),

@@ -49,6 +49,7 @@ mod functions;
 mod git;
 mod i18n;
 mod git_network;
+mod harness_commands;
 mod hex;
 mod jobs;
 mod kept_scripts;

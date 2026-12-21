@@ -610,7 +610,7 @@ pub fn classic_scripts(space_dir: &Path) -> Vec<String> {
     scripts
 }
 
-/// Scripts d’un dossier de skill (`.py`, `.sh`, `.ps1`), triés, au plus `MAX_SCRIPTS_PER_SKILL`.
+/// Scripts d’un dossier de skill (`harness_commands::SCRIPT_EXTENSIONS`), triés, au plus `MAX_SCRIPTS_PER_SKILL`.
 pub fn scripts_of(dir: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
     collect_scripts(dir, 0, &mut found);
@@ -643,6 +643,8 @@ fn script_interpreters(path: &Path) -> Option<&'static [&'static str]> {
         "py" => Some(&["python3", "python", "uv run"]),
         "sh" => Some(&["bash", "sh", ""]),
         "ps1" => Some(&["pwsh", "pwsh -File", "powershell -File"]),
+        "js" | "mjs" | "cjs" => Some(&["node"]),
+        "bat" | "cmd" => Some(&["", "cmd /c"]),
         _ => None,
     }
 }
@@ -690,7 +692,8 @@ pub fn script_commands(scripts: &[String], cwd: &Path) -> Vec<String> {
 /// La commande lance un de ces scripts, sans rien d’autre : ni enchaînement, ni redirection, ni substitution. Pour
 /// les harnais qui posent la question commande par commande (Codex).
 pub fn is_script_command(command: &str, scripts: &[String], cwd: &Path) -> bool {
-    is_allowed_command(command, &script_commands(scripts, cwd))
+    use crate::harness_commands::{is_script_command, Shell};
+    is_script_command(command, Shell::Posix, scripts, cwd)
 }
 
 /// Règles « commande » et « commande * » d’une liste de préfixes (outils en ligne de commande d’un module).
@@ -702,13 +705,12 @@ pub fn prefix_commands(prefixes: &[String]) -> Vec<String> {
 /// enchaînement, ni redirection, ni substitution.
 pub fn is_allowed_command(command: &str, rules: &[String]) -> bool {
     let command = command.trim();
-    let command = command
-        .strip_prefix("bash -lc ")
-        .or_else(|| command.strip_prefix("/bin/zsh -lc "))
-        .or_else(|| command.strip_prefix("/bin/bash -lc "))
-        .map(|inner| inner.trim().trim_matches(|c| c == '\'' || c == '"'))
-        .unwrap_or(command)
-        .trim();
+    let (shell, command) = crate::harness_commands::unwrapped(command, crate::harness_commands::Shell::Posix);
+    // PowerShell exécute aussi `(…)`, `{…}`, `@(…)` et lit ses variables.
+    if shell == crate::harness_commands::Shell::PowerShell && command.contains(['(', ')', '{', '}', '$', '@']) {
+        return false;
+    }
+    let command = command.as_str();
     if ["&&", "||", ";", "|", "`", "$(", "${", ">", "<", "&", "\n", "\r"].iter().any(|danger| command.contains(danger)) {
         return false;
     }

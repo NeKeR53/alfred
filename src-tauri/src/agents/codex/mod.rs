@@ -766,13 +766,17 @@ impl Inner {
         let params = &message["params"];
         // La CLI `alfred` sort du bac à sable, qui coupe le réseau local : le cœur vérifie lui-même chaque commande.
         if method == "item/commandExecution/requestApproval" && !self.options.one_shot {
-            let command = read::<g::CommandExecutionRequestApprovalParams>(params).and_then(|request| request.command);
+            let request = read::<g::CommandExecutionRequestApprovalParams>(params);
+            // Le script d’un skill se nomme aussi depuis son dossier : celui de la commande compte, pas celui de l’agent.
+            let cwd = request.as_ref().and_then(|request| request.cwd.as_ref()).map(status_text).filter(|cwd| !cwd.is_empty());
+            let cwd = cwd.unwrap_or_else(|| self.options.cwd.clone());
+            let command = request.and_then(|request| request.command);
             let script = |command: &str| {
-                crate::skills::is_script_command(command, &self.options.skill_scripts, std::path::Path::new(&self.options.cwd))
+                crate::skills::is_script_command(command, &self.options.skill_scripts, std::path::Path::new(&cwd))
                     || crate::skills::is_allowed_command(command, &crate::skills::prefix_commands(&self.options.cli_commands))
             };
             // Skill classique (sans module) : ses scripts se lancent comme hors d’Alfred.
-            if command.as_deref().is_some_and(|command| crate::agent_cli::is_alfred_command(command) || script(command)) {
+            if command.as_deref().is_some_and(|command| crate::harness_commands::is_alfred_command(command, crate::harness_commands::Shell::Posix) || script(command)) {
                 let _ = rpc.write(&json!({ "id": id, "result": { "decision": "accept" } }));
                 return;
             }
