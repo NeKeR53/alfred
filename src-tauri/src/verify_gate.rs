@@ -473,7 +473,8 @@ mod tests {
 
         // Fenêtre masquée : aucune capture possible, rien à corriger. Aucune relance, ni à ce tour ni au suivant.
         begin(&space, "b1", None);
-        edit("un");
+        // Autre longueur que `null` : sous Windows, deux écritures proches peuvent porter la même date.
+        edit("un !");
         record(&space, &reference, &code_of(&space, &reference), Outcome::Blocked);
         assert_eq!(gate(&space, "b1", |_| false), None);
         begin(&space, "b1", None);
