@@ -4124,7 +4124,6 @@ mod tests {
         asked.lock().unwrap().iter().filter(|(name, _)| name == "automation:agent").map(|(_, payload)| payload.clone()).collect()
     }
 
-    #[cfg(unix)]
     async fn wait_until(mut done: impl FnMut() -> bool) {
         for _ in 0..100 {
             if done() {
