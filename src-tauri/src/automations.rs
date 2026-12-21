@@ -2914,7 +2914,6 @@ mod tests {
     use super::*;
     use crate::scripts::Runtime;
     use crate::space::{FunctionDecl, ModuleManifest};
-    use crate::state::ServerInfo;
     use chrono::NaiveDate;
 
     fn at(text: &str) -> NaiveDateTime {
@@ -2985,7 +2984,7 @@ mod tests {
     async fn serve(state: &Arc<AppState>) -> u16 {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let port = listener.local_addr().unwrap().port();
-        let _ = state.server.set(ServerInfo { port });
+        let _ = state.server.set(crate::state::ServerInfo { port });
         let router = routes().merge(crate::script_sdk::routes()).with_state(state.clone());
         tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         port
