@@ -68,14 +68,14 @@ export const pill = {
     notActive: (label: string) => `The “${label}” shortcut is not active`,
     actions: {
       pill: {
-        label: "Open the bubble",
-        description:
-          "Hold: dictate, then release to send. Short press: speak, it sends when you pause. Double press: talk continuously. Esc closes.",
-      },
-      dictate: {
         label: "Dictate to Alfred",
         description:
-          "Hold: speak, then release to send. Short press: the microphone stays open, a second press sends. Esc cancels.",
+          "Hold: speak, then release to send. Short press: the microphone opens, a second press sends. Esc cancels.",
+      },
+      dictate: {
+        label: "Dictate to Alfred, other key",
+        description:
+          "Hold: speak, then release to send. Short press: the microphone opens, a second press sends. Esc cancels.",
       },
       write: { label: "Write to Alfred", description: "The bubble opens, ready for typing." },
       live: {
@@ -103,7 +103,7 @@ export const pill = {
     activitiesNotRead: "The activities setting could not be read",
     live: "Voice conversation",
     liveDescription:
-      "Press the shortcut twice, or “Talk continuously” in the icon menu: speak, Alfred answers aloud then listens again. “That’s all”, Esc or the shortcut end it.",
+      "Press the “Talk continuously” shortcut, or choose it in the icon menu: speak, Alfred answers aloud then listens again. “That’s all”, Esc or the shortcut end it.",
     liveSilence: "End of a sentence",
     liveSilenceDescription: "The silence after which your sentence goes to Alfred.",
     liveIdle: "Stop without speech",

@@ -84,8 +84,7 @@ vrai besoin apparaît.
 
 - Raccourci global maintenu (défaut : Alt+Espace, réglable) : une pastille apparaît en bas au centre de l’écran actif
   et montre le flux de la voix. Relâcher envoie la dictée à Alfred.
-- Après un appui court (sans maintien), le micro reste ouvert et la phrase part au silence (AP-41 ; avant : saisie au
-  clavier).
+- Après un appui court (sans maintien), le micro reste ouvert ; un second appui envoie (AP-71).
 - La pastille est une fenêtre à part : transparente, sans bordure, toujours au premier plan, sans icône dans le Dock
   ni la barre des tâches, et elle ne vole pas le focus pendant la dictée.
 - Elle est toujours là ; seul son raccourci la masque (AP-69).
@@ -598,7 +597,7 @@ Alfred répond à voix haute, puis il réécoute, jusqu’à ce qu’on dise que
 Avant : une demande dite partait seulement pendant que le raccourci restait enfoncé. Après la réponse, il fallait
 appuyer de nouveau.
 
-- Lancement : double appui sur le raccourci de la pastille, ou « Parler en continu » dans le menu de l’icône.
+- Lancement : son raccourci (Alt+Maj+C, AP-71), ou « Parler en continu » dans le menu de l’icône.
 - Fin de phrase : un silence de 900 ms par défaut, détecté par le cœur. La phrase part sans touche à l’agent Alfred,
   dans la conversation « Pastille ».
 - Alfred répond à voix haute, en disant seulement l’utile (AP-11), puis la pastille réécoute.
@@ -630,8 +629,7 @@ chaque tour doit repartir seul.
   `reply::say_live`, qui prévient au début de la voix.
 - Latence mesurée à chaque tour (`Latency` : transcription, réponse, début de la voix après la fin de la phrase),
   écrite au journal et rendue par `pill.live.state`.
-- Raccourci (`pill/shortcut.rs`) : deux appuis en moins de 400 ms donnent `DoubleTap`. Pendant la conversation, un
-  appui la termine. Échap est pris en raccourci global pendant la conversation, puis rendu.
+- Raccourci (`pill/shortcut.rs`) : un second appui la termine (AP-71). Échap est pris en raccourci global pendant la conversation, puis rendu.
 - Sortie casque (`voice/output.rs`) : sous macOS, transport Bluetooth ou source « casque » (CoreAudio). Partout ailleurs,
   le nom et le type donnés par cpal.
 - Menu de l’icône (`background.rs`) : « Parler en continu ». Activité `Owner::Live` : son arrêt termine la
@@ -659,7 +657,6 @@ chaque tour doit repartir seul.
 - La phrase est dite à la fin du tour de l’agent (AP-11). Le réglage « Lire les réponses aux demandes dictées » ne
   s’applique pas : la conversation parle toujours, si la voix est active.
 - Pas de transcription en direct pendant l’écoute. L’aperçu et l’annulation de la dictée ne sont pas montrés.
-- Le premier appui d’un double appui ouvre un instant la dictée.
 - Non vérifié : un vrai micro, un vrai écho, la vraie voix, la vraie application, Windows.
 
 ### AP-13. Alfred répond en réunion
@@ -1510,7 +1507,7 @@ Demande (2026-12-21) : « un ensemble de raccourcis qu’on puisse modifier, sur
 
 - Réglages › Raccourcis réunit tout. D’abord « Pastille et voix » (partout sur l’ordinateur), puis les raccourcis de la
   fenêtre d’Alfred. Arrière-plan ne garde que les réglages de la pastille qui ne sont pas des touches.
-- Cinq actions : ouvrir la pastille (Alt+Espace, les trois gestes d’AP-2 et AP-12), dicter, écrire, parler en continu,
+- (Les touches de départ et les gestes sont remplacés par AP-71.) Cinq actions : ouvrir la pastille (Alt+Espace, les trois gestes d’AP-2 et AP-12), dicter, écrire, parler en continu,
   répondre en réunion (Alt+Maj+Espace). Dicter, écrire et parler en continu n’ont pas de touche au départ : le
   comportement d’avant ne change pas.
 - « Dicter » : maintenu, relâcher envoie. Un appui court garde le micro ouvert ; un second appui, ou « Envoyer » dans la
@@ -1631,6 +1628,8 @@ activé qui n’est pas dans l’espace.
   Windows, un poste avec un très grand nombre de skills peut approcher la longueur maximale d’une commande (non mesuré).
 
 ### AP-41. Relâcher Alt+Espace n’oblige jamais à cliquer
+
+(Remplacé par AP-71 pour l’envoi au silence et le double appui.)
 
 Demande (2026-12-21) : « il écoute mais je dois cliquer pour envoyer, alors que j’ai relâché Alt+Espace » (Windows).
 
@@ -2033,6 +2032,30 @@ Demande (2026-12-21) : « ça écoute mais sans animation ».
   prennent la suite. Vaut pour la touche tenue, les mains libres et la conversation à la voix, à chaque réécoute.
 - L’autre cause connue, un ancien état arrivé après le nouveau, est corrigée par AP-64.
 
+### AP-71. Un raccourci fait une seule chose
+
+Demande (2026-12-21) : des raccourcis simples, actifs dès l’installation, sans geste caché. Modifie AP-2, AP-12, AP-34 et
+AP-41.
+
+| Raccourci | Action |
+| --- | --- |
+| Alt+Espace | Dicter. Maintenu, relâcher envoie. Appui court : le micro s’ouvre, un second appui envoie. |
+| Alt+Maj+E | Écrire. |
+| Alt+Maj+C | Parler en continu. Un second appui arrête. |
+| Alt+Maj+P | Afficher ou masquer la pastille (AP-69). |
+| Alt+Maj+Espace | Répondre en réunion (AP-13), sans changement. |
+
+- **Plus de double appui**, plus d’envoi au silence. Après un appui court, si personne ne parle pendant 8 s, le micro se
+  ferme et rien ne part. Dès le premier mot, seul l’utilisateur finit sa dictée.
+- **Ce qui tourne laisse la place.** Dicter ou écrire pendant une conversation à la voix, ou une réponse en réunion,
+  l’arrête puis fait ce que dit le raccourci. Avant, l’appui ne faisait que l’arrêter.
+- **Choix gardés** (`shortcut::resolve`). Un raccourci choisi, ou coupé, le reste. Un raccourci d’office cède si
+  l’utilisateur a déjà donné sa touche à une autre action, de la pastille ou de la fenêtre : sa ligne dit alors « Aucun ».
+- **Conflit avec une autre application** : Réglages › Raccourcis nomme le raccourci refusé, avec la raison. Les autres
+  marchent.
+- La seconde touche pour dicter (`pill.dictateShortcut`, AP-34) marche toujours. Sa ligne ne se montre que si elle est
+  réglée.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -2073,8 +2096,9 @@ Demande (2026-12-21) : « ça écoute mais sans animation ».
 36. AP-64 : « Alfred réfléchit… » seulement quand Alfred travaille.
 37. AP-65 : l’agent en panne porte un anneau rouge.
 38. AP-66 et AP-67 : tout ce qui se dit s’écrit, tout ce qui tourne s’arrête ; un skill accordé s’exécute là où il doit.
-39. AP-69 : la barre est toujours là.
-40. AP-70 : l’écoute s’anime dès le départ.
+40. AP-69 : la barre est toujours là.
+41. AP-70 : l’écoute s’anime dès le départ.
+42. AP-71 : un raccourci fait une seule chose.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

@@ -68,14 +68,14 @@ export const pill = {
     notActive: (label: string) => `El atajo «${label}» no está activo`,
     actions: {
       pill: {
-        label: "Abrir la burbuja",
-        description:
-          "Mantenido: dicte y suelte para enviar. Pulsación corta: hable, se envía al callar. Doble pulsación: hable sin parar. Esc cierra.",
-      },
-      dictate: {
         label: "Dictar a Alfred",
         description:
-          "Mantenido: hable y suelte para enviar. Pulsación corta: el micrófono sigue abierto, otra pulsación envía. Esc cancela.",
+          "Mantenido: hable y suelte para enviar. Pulsación corta: el micrófono se abre, otra pulsación envía. Esc cancela.",
+      },
+      dictate: {
+        label: "Dictar a Alfred, otra tecla",
+        description:
+          "Mantenido: hable y suelte para enviar. Pulsación corta: el micrófono se abre, otra pulsación envía. Esc cancela.",
       },
       write: { label: "Escribir a Alfred", description: "La burbuja se abre, lista para escribir." },
       live: {
@@ -103,7 +103,7 @@ export const pill = {
     activitiesNotRead: "No se ha podido leer el ajuste de las actividades",
     live: "Conversación por voz",
     liveDescription:
-      "Pulse dos veces el atajo, o «Hablar sin parar» en el menú del icono: hable, Alfred responde en voz alta y vuelve a escuchar. «Eso es todo», Esc o el atajo terminan.",
+      "Pulse el atajo «Hablar sin parar», o elíjalo en el menú del icono: hable, Alfred responde en voz alta y vuelve a escuchar. «Eso es todo», Esc o el atajo terminan.",
     liveSilence: "Fin de una frase",
     liveSilenceDescription: "El silencio tras el que su frase va a Alfred.",
     liveIdle: "Parada sin habla",

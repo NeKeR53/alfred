@@ -67,13 +67,15 @@ export function usePillShortcutSection(
 ): SettingsSection {
   const t = useT();
   const p = t.pill.shortcuts;
+  // Une seconde touche pour dicter ne se montre que si l’utilisateur en a choisi une (AP-71).
+  const shown = PILL_SHORTCUT_IDS.filter((id) => id !== "dictate" || shortcuts?.dictate.shortcut);
   // Chaque refus du système se dit : aucun ne cache l’autre.
   const refused = PILL_SHORTCUT_IDS.filter((id) => shortcuts?.[id].error);
   return {
     id: "pillShortcuts",
     title: p.title,
     description: p.description,
-    settings: PILL_SHORTCUT_IDS.map((id) => {
+    settings: shown.map((id) => {
       const status = shortcuts?.[id];
       return {
         id: `pill-${id}`,

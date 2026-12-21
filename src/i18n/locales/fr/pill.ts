@@ -69,14 +69,14 @@ export const pill = {
     notActive: (label: string) => `Le raccourci « ${label} » n’est pas actif`,
     actions: {
       pill: {
-        label: "Ouvrir la pastille",
-        description:
-          "Maintenu : dictez, puis relâchez pour envoyer. Appui court : parlez, la phrase part au silence. Double appui : parlez en continu. Échap ferme.",
-      },
-      dictate: {
         label: "Dicter à Alfred",
         description:
-          "Maintenu : parlez, puis relâchez pour envoyer. Appui court : le micro reste ouvert, un second appui envoie. Échap annule.",
+          "Maintenu : parlez, puis relâchez pour envoyer. Appui court : le micro s’ouvre, un second appui envoie. Échap annule.",
+      },
+      dictate: {
+        label: "Dicter à Alfred, autre touche",
+        description:
+          "Maintenu : parlez, puis relâchez pour envoyer. Appui court : le micro s’ouvre, un second appui envoie. Échap annule.",
       },
       write: { label: "Écrire à Alfred", description: "La pastille s’ouvre, prête pour la saisie au clavier." },
       live: {
@@ -104,7 +104,7 @@ export const pill = {
     activitiesNotRead: "Le réglage des activités n’a pas pu être lu",
     live: "Conversation à la voix",
     liveDescription:
-      "Appuyez deux fois sur le raccourci, ou « Parler en continu » dans le menu de l’icône : parlez, Alfred répond à voix haute puis vous réécoute. « C’est bon », Échap ou le raccourci finissent.",
+      "Appuyez sur le raccourci « Parler en continu », ou choisissez-le dans le menu de l’icône : parlez, Alfred répond à voix haute puis vous réécoute. « C’est bon », Échap ou le raccourci finissent.",
     liveSilence: "Fin d’une phrase",
     liveSilenceDescription: "Le silence après lequel votre phrase part à Alfred.",
     liveIdle: "Arrêt sans parole",

@@ -608,7 +608,7 @@ pub fn start(state: &Arc<AppState>) {
         let io = AlfredIo { state: state.clone() };
         let end = answer(&io, decisions, stop).await;
         running().take();
-        super::shortcut::escape(false);
+        super::free_escape();
         super::meeting_ended(&state, end);
     });
 }

@@ -1,10 +1,13 @@
 //! Raccourcis globaux de la pastille, tous réglables dans Réglages › Raccourcis (AP-2, AP-13, AP-34).
 //!
-//! - `pill` (Alt+Espace, ⌥ Espace sous macOS) : maintenu, il dicte ; après un appui court, le micro reste ouvert et
-//!   la phrase part au silence (AP-41) ; un double appui lance la conversation vocale continue (AP-12), qu’un appui suivant arrête.
+//! Chacun fait une seule chose (AP-71), et tous sont là dès l’installation :
+//!
+//! - `pill` (Alt+Espace, ⌥ Espace sous macOS) : dicter. Maintenu, relâcher envoie ; un appui court ouvre le micro, un
+//!   second envoie.
+//! - `write` (Alt+Maj+E) : écrire. `live` (Alt+Maj+C) : parler en continu, un second appui arrête.
 //! - `meeting` (Alt+Maj+Espace) : « Répondre en réunion » (AP-13).
 //! - `bar` (Alt+Maj+P) : afficher ou masquer la pastille (AP-69).
-//! - `dictate`, `write`, `live` : une touche par action, sans raccourci au départ (AP-34).
+//! - `dictate` : une seconde touche pour dicter, gardée pour qui l’a choisie (AP-34).
 //! - Écrits comme socle-ui les écrit (« Mod+Shift+Space »), gardés dans la base d’Alfred. Une chaîne vide coupe.
 //! - Un raccourci déjà pris par une autre app (Raycast, Handy) ne s’enregistre pas : l’erreur est gardée et dite dans
 //!   les réglages, sans arrêter Alfred.
@@ -24,18 +27,16 @@ use crate::error::{AppError, AppResult};
 
 /// En deçà, un appui est court : le micro reste ouvert, la touche relâchée (AP-34, AP-41).
 pub const HOLD_MS: u128 = 350;
-/// Un deuxième appui moins de ce temps après un appui court : double appui (AP-12).
-pub const DOUBLE_MS: u128 = 400;
 /// Une saisie de touches laissée ouverte (fenêtre fermée, interface en panne) rend les raccourcis après ce délai.
 pub const PAUSE_MAX: Duration = Duration::from_secs(30);
 
 /// Les raccourcis globaux de la pastille.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Slot {
-    /// Dictée, saisie, conversation vocale selon le geste (AP-2, AP-12).
+    /// Dicter : maintenu, ou un appui pour commencer et un autre pour envoyer (AP-2, AP-71).
     #[default]
     Pill,
-    /// Dicter : maintenu, ou un appui pour commencer et un autre pour envoyer (AP-34).
+    /// Une seconde touche pour dicter (AP-34).
     Dictate,
     /// Écrire à Alfred (AP-34).
     Write,
@@ -83,13 +84,15 @@ impl Slot {
         }
     }
 
-    /// Vide : pas de raccourci tant que l’utilisateur n’en choisit pas.
+    /// Actif dès l’installation. Vide : pas de raccourci tant que l’utilisateur n’en choisit pas.
     pub fn default_shortcut(self) -> &'static str {
         match self {
             Slot::Pill => "Alt+Space",
             Slot::Bar => "Alt+Shift+P",
             Slot::Meeting => "Alt+Shift+Space",
-            Slot::Dictate | Slot::Write | Slot::Live => "",
+            Slot::Write => "Alt+Shift+E",
+            Slot::Live => "Alt+Shift+C",
+            Slot::Dictate => "",
         }
     }
 }
@@ -206,14 +209,28 @@ pub fn to_hotkey(canonical: &str) -> String {
     canonical.split('+').map(|part| if part == "Mod" { "CmdOrCtrl" } else { part }).collect::<Vec<_>>().join("+")
 }
 
-/// Le raccourci gardé d’un emplacement : absent, son défaut ; vide, coupé ; illisible, son défaut.
-pub fn stored(slot: Slot, value: Option<&Value>) -> String {
-    let default = slot.default_shortcut();
-    match value.and_then(Value::as_str) {
-        Some("") => String::new(),
-        Some(text) => normalize(text).unwrap_or_else(|_| default.to_string()),
-        None => default.to_string(),
+/// Le raccourci choisi par l’utilisateur ; vide, il l’a coupé. `None` : jamais choisi, ou illisible.
+fn chosen(value: Option<&Value>) -> Option<String> {
+    match value.and_then(Value::as_str)? {
+        "" => Some(String::new()),
+        text => normalize(text).ok(),
     }
+}
+
+/// Le raccourci de chaque emplacement au démarrage, dans l’ordre de [`Slot::ALL`]. Un choix de l’utilisateur est gardé ;
+/// sinon, le raccourci d’office. Celui-ci cède quand l’utilisateur a déjà donné sa touche à une autre action, de la
+/// pastille ou de la fenêtre d’Alfred (`window`, `shell.shortcuts`).
+pub fn resolve(stored: impl Fn(Slot) -> Option<Value>, window: Option<&Value>) -> [String; COUNT] {
+    let mine = Slot::ALL.map(|slot| chosen(stored(slot).as_ref()));
+    let mut taken: Vec<String> = mine.iter().flatten().cloned().collect();
+    let window = window.and_then(Value::as_object).into_iter().flat_map(|keys| keys.values());
+    taken.extend(window.filter_map(|keys| chosen(Some(keys))));
+    Slot::ALL.map(|slot| {
+        mine[slot as usize].clone().unwrap_or_else(|| {
+            let default = slot.default_shortcut();
+            if taken.iter().any(|keys| keys == default) { String::new() } else { default.to_string() }
+        })
+    })
 }
 
 /// Le raccourci voulu d’un emplacement, vide s’il est coupé.
@@ -326,14 +343,12 @@ pub fn resume<R: Runtime>(app: &AppHandle<R>, only: Option<u64>) {
 struct Press {
     /// Appui en cours : son début, pour séparer l’appui court du maintien ; `None` au repos.
     down: Option<std::time::Instant>,
-    /// Fin du dernier appui court : un nouvel appui proche fait un double appui.
-    tapped: Option<std::time::Instant>,
-    /// Le relâchement de l’appui en cours ne fait rien (double appui, arrêt de la conversation vocale).
+    /// Le relâchement de l’appui en cours ne fait rien (il vient d’envoyer une dictée).
     swallow: bool,
 }
 
 impl Press {
-    const NONE: Press = Press { down: None, tapped: None, swallow: false };
+    const NONE: Press = Press { down: None, swallow: false };
 }
 
 static PRESSES: Mutex<[Press; COUNT]> = Mutex::new([Press::NONE; COUNT]);
@@ -351,21 +366,13 @@ pub enum Gesture {
     Hold,
     /// Relâché tôt : la dictée continue sans tenir la touche.
     Tap,
-    /// Deuxième appui juste après un appui court : conversation vocale continue (AP-12).
-    DoubleTap,
     /// Appui répété par le clavier, ou relâchement sans appui : rien.
     Ignore,
 }
 
-/// Classe un événement d’après l’appui en cours. Seul le raccourci de la pastille connaît le double appui.
+/// Classe un événement d’après l’appui en cours.
 pub fn gesture(slot: Slot, pressed: bool, now: std::time::Instant) -> Gesture {
-    let mut presses = presses();
-    let press = &mut presses[slot as usize];
-    let gesture = classify(press, pressed, now);
-    if slot != Slot::Pill {
-        press.tapped = None;
-    }
-    gesture
+    classify(&mut presses()[slot as usize], pressed, now)
 }
 
 /// Le relâchement de l’appui en cours ne fera rien.
@@ -378,20 +385,13 @@ fn classify(press: &mut Press, pressed: bool, now: std::time::Instant) -> Gestur
         (true, Some(_)) => Gesture::Ignore,
         (true, None) => {
             press.down = Some(now);
-            match press.tapped.take() {
-                Some(tapped) if now.duration_since(tapped).as_millis() < DOUBLE_MS => {
-                    press.swallow = true;
-                    Gesture::DoubleTap
-                }
-                _ => Gesture::Start,
-            }
+            Gesture::Start
         }
         (false, Some(since)) => {
             press.down = None;
             if std::mem::take(&mut press.swallow) {
                 Gesture::Ignore
             } else if now.duration_since(since).as_millis() < HOLD_MS {
-                press.tapped = Some(now);
                 Gesture::Tap
             } else {
                 Gesture::Hold
@@ -450,22 +450,46 @@ mod tests {
         }
     }
 
+    /// AP-71 : tous actifs dès l’installation, chacun sa touche.
     #[test]
-    fn the_stored_shortcut_falls_back_to_the_default() {
+    fn every_action_has_its_own_shortcut_from_the_start() {
+        let fresh = resolve(|_| None, None);
+        let of = |slot: Slot| fresh[slot as usize].as_str();
+        assert_eq!(of(Slot::Pill), "Alt+Space");
+        assert_eq!(of(Slot::Write), "Alt+Shift+E");
+        assert_eq!(of(Slot::Live), "Alt+Shift+C");
+        assert_eq!(of(Slot::Bar), "Alt+Shift+P");
+        assert_eq!(of(Slot::Meeting), "Alt+Shift+Space");
+        assert_eq!(of(Slot::Dictate), "", "une seconde touche pour dicter : seulement si l’utilisateur en veut une");
+        let set: std::collections::HashSet<&String> = fresh.iter().collect();
+        assert_eq!(set.len(), COUNT, "deux actions ne partagent pas une touche");
         for slot in Slot::ALL {
             let default = slot.default_shortcut();
-            assert_eq!(stored(slot, None), default);
-            assert_eq!(stored(slot, Some(&json!("Mod+Shift+D"))), "Mod+Shift+D");
-            assert_eq!(stored(slot, Some(&json!(""))), "", "une chaîne vide coupe le raccourci");
-            assert_eq!(stored(slot, Some(&json!("n’importe quoi"))), default);
-            assert_eq!(stored(slot, Some(&json!(42))), default);
-            assert_eq!(Slot::from_id(slot.id()).unwrap(), slot);
             if !default.is_empty() {
                 assert_eq!(normalize(default).unwrap(), default);
             }
+            assert_eq!(Slot::from_id(slot.id()).unwrap(), slot);
         }
-        assert_ne!(Slot::Meeting.default_shortcut(), Slot::Pill.default_shortcut(), "deux actions ne partagent pas une touche");
         assert!(Slot::from_id("autre").is_err());
+    }
+
+    #[test]
+    fn a_choice_of_the_user_is_kept_and_a_default_gives_way_to_it() {
+        let kept = |slot: Slot, value: Value| resolve(|one| (one == slot).then(|| value.clone()), None)[slot as usize].clone();
+        for slot in Slot::ALL {
+            assert_eq!(kept(slot, json!("Mod+Shift+D")), "Mod+Shift+D");
+            assert_eq!(kept(slot, json!("")), "", "coupé, il le reste");
+            assert_eq!(kept(slot, json!("n’importe quoi")), slot.default_shortcut());
+            assert_eq!(kept(slot, json!(42)), slot.default_shortcut());
+        }
+        // L’utilisateur avait déjà donné Alt+Maj+C à la saisie : elle le garde, le continu attend une touche.
+        let mine = resolve(|slot| (slot == Slot::Write).then(|| json!("Alt+Shift+C")), None);
+        assert_eq!((mine[Slot::Write as usize].as_str(), mine[Slot::Live as usize].as_str()), ("Alt+Shift+C", ""));
+        assert_eq!(mine[Slot::Bar as usize], "Alt+Shift+P", "les autres ne changent pas");
+        // De même pour un raccourci de la fenêtre d’Alfred.
+        let window = json!({ "dictation": "Alt+Shift+E", "palette": null });
+        let mine = resolve(|_| None, Some(&window));
+        assert_eq!((mine[Slot::Write as usize].as_str(), mine[Slot::Live as usize].as_str()), ("", "Alt+Shift+C"));
     }
 
     #[test]
@@ -475,15 +499,19 @@ mod tests {
         }
     }
 
+    /// AP-71 : deux appuis, même rapides, commencent puis envoient ; aucun geste caché.
     #[test]
-    fn only_the_bubble_shortcut_knows_the_double_press() {
+    fn two_quick_presses_have_no_hidden_meaning() {
         let base = Instant::now();
         let at = |ms: u64| base + Duration::from_millis(ms);
-        assert_eq!(gesture(Slot::Dictate, true, at(0)), Gesture::Start);
-        assert_eq!(gesture(Slot::Dictate, false, at(100)), Gesture::Tap);
-        assert_eq!(gesture(Slot::Dictate, true, at(250)), Gesture::Start, "deux appuis rapides : commencer, puis envoyer");
-        swallow_release(Slot::Dictate);
-        assert_eq!(gesture(Slot::Dictate, false, at(900)), Gesture::Ignore);
+        for slot in [Slot::Pill, Slot::Dictate] {
+            assert_eq!(gesture(slot, true, at(0)), Gesture::Start);
+            assert_eq!(gesture(slot, false, at(100)), Gesture::Tap);
+            assert_eq!(gesture(slot, true, at(250)), Gesture::Start);
+            // Cet appui a envoyé la dictée : son relâchement ne fait rien.
+            swallow_release(slot);
+            assert_eq!(gesture(slot, false, at(900)), Gesture::Ignore);
+        }
     }
 
     #[test]
@@ -497,30 +525,5 @@ mod tests {
         assert_eq!(classify(&mut down, false, start + Duration::from_millis(950)), Gesture::Ignore);
         assert_eq!(classify(&mut down, true, start + Duration::from_secs(2)), Gesture::Start);
         assert_eq!(classify(&mut down, false, start + Duration::from_millis(2200)), Gesture::Tap);
-    }
-
-    #[test]
-    fn a_double_tap_starts_the_voice_conversation() {
-        let base = Instant::now();
-        let at = |ms: u64| base + Duration::from_millis(ms);
-        let mut press = Press::default();
-        assert_eq!(classify(&mut press, true, at(0)), Gesture::Start);
-        assert_eq!(classify(&mut press, false, at(120)), Gesture::Tap);
-        assert_eq!(classify(&mut press, true, at(300)), Gesture::DoubleTap, "deuxième appui 180 ms après le premier");
-        // Son relâchement ne fait rien, même tenu longtemps.
-        assert_eq!(classify(&mut press, false, at(1_500)), Gesture::Ignore);
-        // Trop lent : deux appuis courts.
-        assert_eq!(classify(&mut press, true, at(3_000)), Gesture::Start);
-        assert_eq!(classify(&mut press, false, at(3_100)), Gesture::Tap);
-        assert_eq!(classify(&mut press, true, at(3_600)), Gesture::Start);
-        assert_eq!(classify(&mut press, false, at(3_700)), Gesture::Tap);
-        // Après un maintien, pas de double appui.
-        let mut press = Press::default();
-        classify(&mut press, true, at(0));
-        assert_eq!(classify(&mut press, false, at(800)), Gesture::Hold);
-        assert_eq!(classify(&mut press, true, at(900)), Gesture::Start);
-        // Arrêt de la conversation par un appui : son relâchement est avalé.
-        press.swallow = true;
-        assert_eq!(classify(&mut press, false, at(950)), Gesture::Ignore);
     }
 }

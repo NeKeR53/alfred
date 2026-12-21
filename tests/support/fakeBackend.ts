@@ -160,8 +160,8 @@ export class FakeBackend {
     Object.entries({
       pill: "Alt+Space",
       dictate: "",
-      write: "",
-      live: "",
+      write: "Alt+Shift+E",
+      live: "Alt+Shift+C",
       bar: "Alt+Shift+P",
       meeting: "Alt+Shift+Space",
     }).map(([id, keys]) => [id, { shortcut: keys, default: keys, active: keys !== "", error: null as string | null }]),

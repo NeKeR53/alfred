@@ -1,7 +1,7 @@
 //! Conversation vocale continue (AP-12, `docs/agents-et-pastille.md`) : on parle, Alfred répond à voix haute, puis
 //! la pastille réécoute, sans touche.
 //!
-//! - **Lancement** : double appui sur le raccourci de la pastille, « Parler en continu » dans le menu de l’icône, ou
+//! - **Lancement** : son raccourci (Alt+Maj+C), « Parler en continu » dans le menu de l’icône, ou
 //!   `pill.live.start`.
 //! - **Écoute** : le micro reste ouvert toute la conversation (`voice::Stream`) ; la détection de la voix
 //!   (`voice::vad`) repère la fin d’une phrase (silence réglable, 0,9 s par défaut). La phrase est transcrite, puis part
@@ -475,7 +475,7 @@ pub fn start(state: &Arc<AppState>) {
             Err(error) => End::Failed(error.message),
         };
         running().take();
-        super::shortcut::escape(false);
+        super::free_escape();
         super::live_ended(&state, end);
     });
 }

@@ -69,14 +69,14 @@ export const pill = {
     notActive: (label: string) => `Das Tastenkürzel „${label}“ ist nicht aktiv`,
     actions: {
       pill: {
-        label: "Blase öffnen",
-        description:
-          "Gedrückt halten: diktieren, loslassen zum Senden. Kurz drücken: sprechen, bei einer Pause wird gesendet. Zweimal drücken: fortlaufend sprechen. Esc schließt.",
-      },
-      dictate: {
         label: "Alfred diktieren",
         description:
-          "Gedrückt halten: sprechen, loslassen zum Senden. Kurz drücken: Das Mikrofon bleibt offen, ein zweiter Druck sendet. Esc bricht ab.",
+          "Gedrückt halten: sprechen, loslassen zum Senden. Kurz drücken: Das Mikrofon öffnet sich, ein zweiter Druck sendet. Esc bricht ab.",
+      },
+      dictate: {
+        label: "Alfred diktieren, andere Taste",
+        description:
+          "Gedrückt halten: sprechen, loslassen zum Senden. Kurz drücken: Das Mikrofon öffnet sich, ein zweiter Druck sendet. Esc bricht ab.",
       },
       write: { label: "Alfred schreiben", description: "Die Blase öffnet sich, bereit zum Tippen." },
       live: {
@@ -104,7 +104,7 @@ export const pill = {
     activitiesNotRead: "Die Einstellung der Aktivitäten konnte nicht gelesen werden",
     live: "Sprachgespräch",
     liveDescription:
-      "Drücken Sie das Tastenkürzel zweimal oder „Fortlaufend sprechen“ im Symbolmenü: Sprechen Sie, Alfred antwortet laut und hört dann wieder zu. „Das ist alles“, Esc oder das Tastenkürzel beenden.",
+      "Drücken Sie das Tastenkürzel „Fortlaufend sprechen“ oder wählen Sie es im Symbolmenü: Sprechen Sie, Alfred antwortet laut und hört dann wieder zu. „Das ist alles“, Esc oder das Tastenkürzel beenden.",
     liveSilence: "Ende eines Satzes",
     liveSilenceDescription: "Die Stille, nach der Ihr Satz an Alfred geht.",
     liveIdle: "Stopp ohne Sprache",

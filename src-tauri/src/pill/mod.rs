@@ -14,7 +14,7 @@
 //!   qui la rend définitive. Une action irréversible part au seul accord explicite.
 //! - **Accord des actions vers l’extérieur** (AP-5) : une carte d’accord d’Alfred (écriture chez un service) est
 //!   doublée dans la pastille quand aucune fenêtre d’Alfred n’a le focus ; répondre d’un côté ferme l’autre.
-//! - **Conversation vocale continue** (AP-12, `live.rs`) : double appui sur le raccourci ; on parle, Alfred répond à
+//! - **Conversation vocale continue** (AP-12, `live.rs`) : son raccourci (Alt+Maj+C) ; on parle, Alfred répond à
 //!   voix haute, la pastille réécoute.
 //! - **Répondre en réunion** (AP-13, `meeting.rs`) : un second raccourci ; Alfred repère la question posée en réunion,
 //!   prépare une réponse courte, et la dit en son nom dans la réunion sur « Dire ».
@@ -53,6 +53,8 @@ const CONVERSATION_SETTING: &str = "pill.conversation";
 const QUESTIONS_SETTING: &str = "pill.questions";
 /// L’utilisateur a masqué la pastille par son raccourci (AP-69).
 const HIDDEN_SETTING: &str = "pill.hidden";
+/// Raccourcis de la fenêtre d’Alfred que l’utilisateur a changés (`src/shell/shortcuts.ts`).
+const WINDOW_SHORTCUTS: &str = "shell.shortcuts";
 /// Une réponse plus longue ne tient pas dans la pastille : elle se lit dans sa carte (AP-54).
 pub const SHORT_REPLY: usize = 140;
 /// Délai d’« Annuler » après un accord (D-688 de socle-ui).
@@ -70,6 +72,8 @@ const MAX_PER_CONVERSATION: usize = 5;
 const MAX_TEXT: usize = 4_000;
 /// Relevé du micro pendant la dictée mains libres (AP-41).
 const SILENCE_TICK: Duration = Duration::from_millis(50);
+/// Attente au plus de la fin d’une conversation vocale ou d’une réponse en réunion, avant d’ouvrir le micro.
+const FREE_AFTER: Duration = Duration::from_secs(2);
 /// Sans parole pendant ce temps après un appui court, le micro se ferme (AP-41).
 const NO_SPEECH_MS: u32 = 8_000;
 
@@ -853,6 +857,14 @@ fn sync_escape(hands_free: bool) {
     }
 }
 
+/// La conversation vocale ou la réponse en réunion est finie : Échap revient au système, sauf si l’autre, ou une dictée
+/// mains libres commencée entre-temps, le tient.
+fn free_escape() {
+    if !pill().is_hands_free() && !live::active() && !meeting::active() {
+        shortcut::escape(false);
+    }
+}
+
 /// Montre l’état : événement vers les fenêtres, fenêtres ouvertes ou fermées, questions gardées.
 ///
 /// L’état se lit et part sous le même verrou : sans lui, un appelant retardé (Échap pris au système, base) envoyait son
@@ -1038,9 +1050,10 @@ pub fn install(app: &AppHandle, state: &Arc<AppState>) {
     let _ = STATE.set(Arc::downgrade(state));
     let stored_questions = match state.app_db.lock() {
         Ok(db) => {
+            let read = |key: &str| crate::app_db::get_setting(&db, key).ok().flatten();
+            let wanted = shortcut::resolve(|slot| read(slot.setting()), read(WINDOW_SHORTCUTS).as_ref());
             for slot in shortcut::Slot::ALL {
-                let stored = crate::app_db::get_setting(&db, slot.setting()).ok().flatten();
-                shortcut::remember(slot, &shortcut::stored(slot, stored.as_ref()));
+                shortcut::remember(slot, &wanted[slot as usize]);
             }
             let anchor = crate::app_db::get_setting(&db, windows::ANCHOR_SETTING).ok().flatten();
             windows::set_anchor(anchor.and_then(|value| serde_json::from_value(value).ok()));
@@ -1066,9 +1079,18 @@ pub fn on_shortcut(slot: shortcut::Slot, pressed: bool) {
     let Some(state) = shared() else { return };
     match slot {
         shortcut::Slot::Pill | shortcut::Slot::Dictate => on_talk(&state, slot, pressed),
-        // Un appui pendant la conversation vocale ou la réponse en réunion les finit d’abord, comme la pastille.
-        shortcut::Slot::Write if pressed && !stop_running() => write(&state),
-        shortcut::Slot::Live if pressed && !stop_running() => live::start(&state),
+        // Chaque raccourci fait toujours la même chose (AP-71) : ce qui tourne lui laisse la place.
+        shortcut::Slot::Write if pressed => {
+            stop_running();
+            write(&state);
+        }
+        // Un second appui arrête.
+        shortcut::Slot::Live if pressed => {
+            if !live::stop() {
+                meeting::stop();
+                live::start(&state);
+            }
+        }
         shortcut::Slot::Bar if pressed => toggle_bar(&state),
         // « Répondre en réunion » (AP-13) : un appui lance la recherche, un second l’annule.
         shortcut::Slot::Meeting if pressed => {
@@ -1086,27 +1108,20 @@ fn stop_running() -> bool {
     meeting::stop() || live::stop()
 }
 
-/// Les deux raccourcis qui dictent : celui de la pastille (AP-2), et « Dicter » (AP-34), qu’un appui court garde ouvert.
+/// Les raccourcis qui dictent (AP-2, AP-34, AP-71) : maintenu, relâcher envoie ; un appui court ouvre le micro, un second
+/// envoie.
 fn on_talk(state: &Arc<AppState>, slot: shortcut::Slot, pressed: bool) {
     let gesture = shortcut::gesture(slot, pressed, std::time::Instant::now());
-    let down = matches!(gesture, shortcut::Gesture::Start | shortcut::Gesture::DoubleTap);
-    // Pendant « Répondre en réunion » ou la conversation vocale, un appui les finit ; son relâchement ne fait rien.
-    if meeting::active() || live::active() {
-        if down {
-            shortcut::swallow_release(slot);
-            stop_running();
-        }
-        return;
-    }
-    // Dictée mains libres : un appui l’envoie. Un double appui sur la pastille lance plutôt la conversation continue.
+    // Dictée mains libres : un appui l’envoie.
     if gesture == shortcut::Gesture::Start && pill().is_hands_free() {
         shortcut::swallow_release(slot);
         send_dictation(state);
         return;
     }
     match gesture {
-        shortcut::Gesture::DoubleTap => live::start(state),
         shortcut::Gesture::Start => {
+            // La conversation vocale ou la réponse en réunion laisse la place à la dictée.
+            stop_running();
             {
                 let mut pill = pill();
                 pill.dictated_by = slot;
@@ -1117,7 +1132,9 @@ fn on_talk(state: &Arc<AppState>, slot: shortcut::Slot, pressed: bool) {
             background(async move {
                 // Une nouvelle dictée coupe la voix d’Alfred tout de suite (AP-11).
                 crate::voice::reply::stop().await;
+                // Pris avant l’attente : un relâchement, ou un second appui, passe après l’ouverture du micro.
                 let _voice = voice_lock().lock().await;
+                wait_until_free().await;
                 if let Err(error) = crate::voice::listen_start(&state, crate::voice::PILL_OWNER).await {
                     let generation = pill().generation;
                     pill().failed(generation, None, &error.message, None);
@@ -1129,17 +1146,22 @@ fn on_talk(state: &Arc<AppState>, slot: shortcut::Slot, pressed: bool) {
         shortcut::Gesture::Tap => {
             pill().keep_listening();
             publish(state, false);
-            if slot == shortcut::Slot::Pill {
-                send_at_silence(state);
-            }
+            close_unspoken(state);
         }
         shortcut::Gesture::Ignore => {}
     }
 }
 
-/// Appui court sur le raccourci de la pastille (AP-41) : la phrase part au silence, sans touche ni clic. Sans parole,
-/// le micro se ferme et rien ne part.
-fn send_at_silence(state: &Arc<AppState>) {
+/// La conversation vocale et la réponse en réunion rendent le micro et la voix en quelques instants.
+async fn wait_until_free() {
+    let asked = std::time::Instant::now();
+    while (live::active() || meeting::active()) && asked.elapsed() < FREE_AFTER {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// Appui court (AP-71) : le micro reste ouvert jusqu’au second appui. Personne ne parle : il se ferme, rien ne part.
+fn close_unspoken(state: &Arc<AppState>) {
     let generation = pill().generation;
     let state = state.clone();
     background(async move {
@@ -1164,7 +1186,7 @@ fn send_at_silence(state: &Arc<AppState>) {
             read += samples.len();
             match silence_verdict(&vad.push(&samples)) {
                 Silence::Wait => {}
-                Silence::Send => return send_dictation(&state),
+                Silence::Spoken => return,
                 Silence::Close => {
                     let closed = pill().close_unheard(generation);
                     if closed {
@@ -1181,13 +1203,14 @@ fn send_at_silence(state: &Arc<AppState>) {
 #[derive(Debug, PartialEq, Eq)]
 enum Silence {
     Wait,
-    Send,
+    /// L’utilisateur parle : lui seul finit sa dictée.
+    Spoken,
     Close,
 }
 
 fn silence_verdict(events: &[VadEvent]) -> Silence {
-    if events.iter().any(|event| matches!(event, VadEvent::Utterance(_))) {
-        Silence::Send
+    if events.iter().any(|event| matches!(event, VadEvent::Started | VadEvent::Utterance(_))) {
+        Silence::Spoken
     } else if events.contains(&VadEvent::Idle) {
         Silence::Close
     } else {
@@ -2326,17 +2349,15 @@ mod tests {
         assert!(pill.reveal(&second.id).is_err());
     }
 
-    /// AP-41 : après un appui court, la phrase part au silence ; sans parole, la pastille se ferme sans rien envoyer.
+    /// AP-71 : après un appui court, seul le second appui envoie ; sans parole, le micro se ferme sans rien envoyer.
     #[test]
-    fn a_short_press_sends_at_the_silence_and_closes_when_nobody_speaks() {
+    fn a_short_press_waits_for_the_second_one_and_closes_when_nobody_speaks() {
         use crate::voice::vad::tests::{noise, voice};
         let config = || Endpointing { idle_ms: NO_SPEECH_MS, ..live::Settings::default().endpointing() };
         let mut seed = 7;
         let mut vad = Endpointer::new(config());
         assert_eq!(silence_verdict(&vad.push(&noise(400, 0.003, &mut seed))), Silence::Wait);
-        assert_eq!(silence_verdict(&vad.push(&voice(1_500, &mut seed))), Silence::Wait, "la phrase continue");
-        assert_eq!(silence_verdict(&vad.push(&noise(500, 0.003, &mut seed))), Silence::Wait, "une respiration");
-        assert_eq!(silence_verdict(&vad.push(&noise(700, 0.003, &mut seed))), Silence::Send);
+        assert_eq!(silence_verdict(&vad.push(&voice(1_500, &mut seed))), Silence::Spoken, "le micro reste à l’utilisateur");
         let mut vad = Endpointer::new(config());
         assert_eq!(silence_verdict(&vad.push(&noise(NO_SPEECH_MS as usize + 100, 0.003, &mut seed))), Silence::Close);
 

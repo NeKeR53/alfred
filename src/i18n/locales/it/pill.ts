@@ -69,14 +69,14 @@ export const pill = {
     notActive: (label: string) => `La scorciatoia «${label}» non è attiva`,
     actions: {
       pill: {
-        label: "Aprire la bolla",
-        description:
-          "Tenuta premuta: detti, poi rilasci per inviare. Pressione breve: parli, l’invio parte al silenzio. Doppia pressione: parli di continuo. Esc chiude.",
-      },
-      dictate: {
         label: "Dettare ad Alfred",
         description:
-          "Tenuta premuta: parli, poi rilasci per inviare. Pressione breve: il microfono resta aperto, una seconda pressione invia. Esc annulla.",
+          "Tenuta premuta: parli, poi rilasci per inviare. Pressione breve: il microfono si apre, una seconda pressione invia. Esc annulla.",
+      },
+      dictate: {
+        label: "Dettare ad Alfred, altro tasto",
+        description:
+          "Tenuta premuta: parli, poi rilasci per inviare. Pressione breve: il microfono si apre, una seconda pressione invia. Esc annulla.",
       },
       write: { label: "Scrivere ad Alfred", description: "La bolla si apre, pronta per la digitazione." },
       live: {
@@ -104,7 +104,7 @@ export const pill = {
     activitiesNotRead: "Non è stato possibile leggere l’impostazione delle attività",
     live: "Conversazione a voce",
     liveDescription:
-      "Premi due volte la scorciatoia, o «Parla di continuo» nel menu dell’icona: parla, Alfred risponde ad alta voce e poi riascolta. «È tutto», Esc o la scorciatoia terminano.",
+      "Prema la scorciatoia «Parlare di continuo», o la scelga nel menu dell’icona: parli, Alfred risponde ad alta voce e poi riascolta. «È tutto», Esc o la scorciatoia terminano.",
     liveSilence: "Fine di una frase",
     liveSilenceDescription: "Il silenzio dopo il quale la tua frase va ad Alfred.",
     liveIdle: "Arresto senza parole",

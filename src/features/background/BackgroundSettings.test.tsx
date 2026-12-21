@@ -216,7 +216,7 @@ it("montre la conversation à la voix (AP-12) telle que le cœur la garde, et en
   expect(silence).toHaveTextContent("0,9 seconde");
   expect(screen.getByRole("button", { name: IDLE })).toHaveTextContent("Jamais");
   expect(screen.getByRole("switch", { name: BARGE_IN })).toBeChecked();
-  expect(screen.getByText(/Appuyez deux fois sur le raccourci/)).toBeInTheDocument();
+  expect(screen.getByText(/Appuyez sur le raccourci « Parler en continu »/)).toBeInTheDocument();
 
   await user.click(silence);
   await user.click(await screen.findByRole("option", { name: "1,6 seconde" }));
