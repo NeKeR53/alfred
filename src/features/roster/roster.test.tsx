@@ -202,7 +202,7 @@ describe("Réglages › Agent : vos agents", () => {
       mission: "Surveille les clients.",
       skills: [],
       provider: null,
-      withoutAsking: ["espace"],
+      withoutAsking: ["exterieur", "ecoute"],
       triggers: [],
     });
   });
@@ -246,7 +246,7 @@ describe("Réglages › Agent : vos agents", () => {
     expect(calls.find((call) => call.command === "roster.save")?.args).toMatchObject({ skills: ["gog"] });
   });
 
-  it("une nouvelle fiche coche les capacités d’office ; Réunions et l’écoute sans demander s’ajoutent, services muets", async () => {
+  it("une nouvelle fiche a tous les droits et toutes les capacités (AP-44) ; on en décoche, services muets", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     renderWithSocle(<AgentForm onClose={onClose} />);
@@ -254,18 +254,16 @@ describe("Réglages › Agent : vos agents", () => {
     await user.click(screen.getByRole("button", { name: "Options avancées" }));
     expect(screen.getByText("Capacités d’Alfred")).toBeTruthy();
     expect(screen.getByRole("checkbox", { name: "Base de données" })).toHaveProperty("checked", true);
-    const meetings = screen.getByRole("checkbox", { name: "Réunions" });
-    expect(meetings).toHaveProperty("checked", false);
+    for (const box of screen.getAllByRole("checkbox")) expect(box).toHaveProperty("checked", true);
     expect(screen.queryByRole("checkbox", { name: "Mémoire" })).toBeNull();
     await user.type(screen.getByRole("textbox", { name: /Nom/ }), "Scribe");
     await user.type(screen.getByRole("textbox", { name: /Mission/ }), "Prend les notes des réunions.");
-    await user.click(meetings);
     await user.click(screen.getByRole("checkbox", { name: "Base de données" }));
     await user.click(screen.getByRole("checkbox", { name: /Lancer l’écoute d’une réunion/ }));
     await user.click(screen.getByRole("button", { name: "Enregistrer" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     const saved = calls.find((call) => call.command === "roster.save")?.args as { capabilities: string[] };
-    expect(saved).toMatchObject({ withoutAsking: ["ecoute"] });
+    expect(saved).toMatchObject({ withoutAsking: ["espace", "exterieur"] });
     expect(saved.capabilities).toContain("meetings");
     expect(saved.capabilities).not.toContain("db");
   });
@@ -300,6 +298,41 @@ describe("Réglages › Agent : vos agents", () => {
     ).toBeNull();
     // Capacités et dossiers : repliés.
     expect(screen.queryByText("Capacités d’Alfred")).toBeNull();
+  });
+
+  it("le modèle se choisit parmi ceux du harnais ; changer de harnais l’oublie", async () => {
+    const other = vi.mocked(invoke).getMockImplementation();
+    vi.mocked(invoke).mockImplementation(async (command, args) => {
+      if (command !== "agents.models") return other?.(command, args);
+      if ((args as { provider?: string }).provider === "codex") throw new Error("codex absent");
+      return [
+        { id: "openai/gpt-5", name: "GPT-5", efforts: [] },
+        { id: "anthropic/opus", name: "Opus", efforts: [] },
+      ];
+    });
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    renderWithSocle(
+      <AgentForm initial={{ ...veille, provider: "opencode", model: "openai/gpt-5" }} onClose={onClose} />,
+    );
+    const field = () => screen.getByRole("combobox", { name: /Modèle/ });
+    await waitFor(() => expect(field()).toHaveProperty("value", "GPT-5"));
+    await user.clear(field());
+    await user.type(field(), "Opu");
+    await user.click(await screen.findByRole("option", { name: /Opus/ }));
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(calls.find((call) => call.command === "roster.save")?.args).toMatchObject({ model: "anthropic/opus" });
+
+    // Un autre harnais, dont la liste ne se lit pas : la panne se dit, un modèle se tape quand même.
+    await user.click(screen.getByRole("button", { name: /Harnais/ }));
+    await user.click(await screen.findByRole("option", { name: "Codex" }));
+    expect(field()).toHaveProperty("value", "Par défaut");
+    await user.clear(field());
+    await user.type(field(), "gpt-x");
+    expect(await screen.findByText(/codex absent/)).toBeTruthy();
+    await user.click(await screen.findByRole("option", { name: /gpt-x/ }));
+    expect(field()).toHaveProperty("value", "gpt-x");
   });
 
   it("les automatisations de l’agent sont celles de son panneau ; celle qu’il répond est prise par la fiche", async () => {

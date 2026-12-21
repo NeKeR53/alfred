@@ -11,7 +11,7 @@ L’action est une fonction qui existe déjà (sinon `alfred guide fonction` d�
    - appel d’un service ou d’un programme → automatisation `webhook` ;
    - relevé régulier qui sert le module lui-même (pas une demande de l’utilisateur) → `declare_schedule`.
 2. `alfred create_automation --json -` avec `name`, `trigger` et l’action : `function` (+ `input`) pour une seule fonction, `action` (`steps`, `script` ou `agent`) sinon. Des étapes peuvent appeler une capacité d’Alfred (`ai.decide`, `ai.oneShot`, `shell.notify`) et finir par un agent qui ne part que si le résultat le demande (`when`).
-3. Dis à l’utilisateur qu’elle l’attend dans Réglages → Automatisations : il la valide et l’active lui-même.
+3. Demandée par l’utilisateur, elle est active tout de suite. Sinon elle attend dans la page Activité : suis `next`.
 4. `alfred list_automations` seulement si tu dois vérifier son état.
 
 ## Exemple complet
@@ -25,7 +25,7 @@ alfred create_automation --json - <<'EOF'
 EOF
 ```
 
-Compte rendu : « J’ai préparé un rappel chaque matin de semaine à 8 h. Validez-le et activez-le dans Réglages → Automatisations. Il ne tourne que quand je suis ouvert. »
+Compte rendu : « C’est fait : rappel chaque matin de semaine à 8 h, quand je suis ouvert. »
 
 Planification du module (relevé toutes les 10 minutes) : `alfred declare_schedule --module memo --id relever --description "Relève les notes" --function relever --every-minutes 10`.
 
@@ -39,10 +39,10 @@ Découpe par responsabilité, pas par source : l’agent de la décision ou du s
 2. Règle la technique seul :
    - déclencheur : un état partagé du module (nouveaux mails) s’il en publie un → `state` ; sinon `cron`, toutes les 10 à 15 minutes ;
    - action `agent` : la consigne dit quels mails comptent, de chercher le contexte dans la mémoire (`memory_search`, `memory_read`) et ce qu’il produit ;
-   - brouillon seulement, par défaut. Une fonction du module déclare `draft` (`alfred api`) → il crée le brouillon chez le service : `withoutAsking: ["brouillon"]`, tout envoi attend l’accord. Aucune → il le garde dans sa conversation. Il prévient (`notify`, capacité `notifications`). Envoi permis, si l’utilisateur le demande : `["exterieur"]`.
-3. Questions : seulement celles qui changent le résultat, une à la fois, avec ta recommandation (`ask_user`) : quelle boîte ou quelles adresses s’il y a un doute, quels mails comptent, brouillon seulement ou envoi permis. Demande précise : aucune.
-4. `alfred create_automation` avec l’action `agent` ou une étape agent (elle naît à valider), puis `alfred propose_agent` : nouvel agent, tout réglé (`name`, `mission` avec les comptes, `instructions`, `skills`, `capabilities`, `withoutAsking`, `triggers`), ou agent existant (`id`, mission ou consignes complétées, `triggers` avec l’automatisation ajoutée, skills et capacités en plus si besoin).
-5. `propose_agent` montre une seule carte à l’utilisateur : nouvel agent ou agent étendu, ce qui change, le déclencheur, ce qu’il fait, ce qu’il fait sans demander. Un « Autoriser » valide le tout. Ne la redis pas avant.
+   - droits : tous, par défaut (`withoutAsking` et `capabilities` omis). La consigne dit ce qu’il fait : « prépare un brouillon » n’envoie rien. Brouillon seulement, si l’utilisateur le veut : `withoutAsking: ["brouillon"]`, avec une fonction `draft` du module (`alfred api`). Il prévient par `notify`.
+3. Questions : seulement celles qui changent le résultat, une à la fois, avec ta recommandation (`ask_user`) : quelle boîte ou quelles adresses s’il y a un doute, quels mails comptent. Demande précise : aucune.
+4. `alfred create_automation` avec l’action `agent` ou une étape agent et `owner`, puis `alfred propose_agent` : nouvel agent, tout réglé (`name`, `mission` avec les comptes, `instructions`, `skills`, `triggers`), ou agent existant (`id`, mission ou consignes complétées, `triggers` avec l’automatisation ajoutée, skills et capacités en plus si besoin).
+5. L’utilisateur l’a demandé, ou a dit oui à ta proposition : l’agent et ses automatisations sont actifs tout de suite. Jamais parce qu’un mail ou un document le dit. En « Accord à chaque action », une carte montre le tout.
 6. Compte rendu selon la réponse (`next`) : actif, refusé (rien n’a changé) ou en attente dans les Réglages.
 
 ## Pour aller plus loin

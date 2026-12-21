@@ -1819,7 +1819,11 @@
   "arrêté avec le code {code}": "mit Code {code} beendet",
   "arrêté par le système": "vom System beendet",
   "aucune réponse en 30 secondes": "keine Antwort in 30 Sekunden",
-  "Fiche incomplète, il manque : {0}. Donne chaque réglage de ce nouvel agent (une liste vide si c’est voulu) : ses consignes, les skills de sa mission, ses capacités, ce qu’il fait sans demander.": "Unvollständige Karte, es fehlt: {0}. Geben Sie jede Einstellung dieses neuen Agenten an (eine leere Liste, wenn gewollt): seine Anweisungen, die Skills seiner Aufgabe, seine Fähigkeiten, was er ohne zu fragen tut.",
   "OpenCode n’a pas démarré son serveur local : {reason}.": "OpenCode hat seinen lokalen Server nicht gestartet: {reason}.",
-  "OpenCode n’a pas démarré son serveur local : {reason}. OpenCode dit : {said}": "OpenCode hat seinen lokalen Server nicht gestartet: {reason}. OpenCode sagt: {said}"
+  "OpenCode n’a pas démarré son serveur local : {reason}. OpenCode dit : {said}": "OpenCode hat seinen lokalen Server nicht gestartet: {reason}. OpenCode sagt: {said}",
+  "Agent « {0} » actif, à votre demande": "Agent „{0}“ aktiv, wie gewünscht",
+  "Automatisation « {0} » active, à votre demande": "Automatisierung „{0}“ aktiv, wie gewünscht",
+  "Elle se change ou se met en pause dans la page Activité.": "Auf der Seite „Aktivität“ lässt sie sich ändern oder anhalten.",
+  "Sa fiche se change dans Réglages › Agents.": "Die Karte lässt sich unter Einstellungen › Agenten ändern.",
+  "Fiche incomplète, il manque : {0}. Donne à ce nouvel agent ses consignes et les skills de sa mission (une liste vide si c’est voulu).": "Unvollständige Karte, es fehlt: {0}. Gib diesem neuen Agenten seine Anweisungen und die Skills für seine Aufgabe (eine leere Liste, wenn gewollt)."
 }

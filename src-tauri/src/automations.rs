@@ -2500,9 +2500,16 @@ fn save(state: &AppState, args: &Value) -> AppResult<Value> {
     Ok(json!({ "id": automation.id }))
 }
 
-/// Création ou modification par l’agent : l’automatisation est (re)mise « à valider » et en pause, sauf si rien de
-/// ce que l’utilisateur a validé ne change.
+/// Création ou modification par l’agent, sans demande directe de l’utilisateur : voir `save_from`.
 pub fn agent_save(state: &AppState, args: &Value) -> AppResult<Value> {
+    save_from(state, args, false)
+}
+
+/// Création ou modification par l’agent : l’automatisation est (re)mise « à valider » et en pause, sauf si rien de
+/// ce que l’utilisateur a validé ne change. `asked` : l’utilisateur le demande à Alfred (AP-44, `asked_by_user`), elle est
+/// active tout de suite. Celle d’un agent responsable, ou d’un agent pas encore utilisable, attend sa fiche
+/// (`propose_agent`) ; celle que l’utilisateur avait mise en pause y reste.
+pub fn save_from(state: &AppState, args: &Value, asked: bool) -> AppResult<Value> {
     let space = state.space()?;
     let key = space_key(&space);
     let db = lock_db(state)?;
@@ -2520,18 +2527,36 @@ pub fn agent_save(state: &AppState, args: &Value) -> AppResult<Value> {
         automation.action.agent_run().and_then(|run| run.agent).filter(|agent| *agent != crate::agent_roster::BUILDER).map(str::to_string);
     // Action agentique confiée à un agent responsable : c’est sa fiche, par `propose_agent`, qui la prend.
     let to_claim = matches!(automation.action, Action::Agent { page: None, .. }) && automation.owner.is_some();
-    if let Some(problem) = page_problem(&db, &space, &automation) {
-        if pending_agent.is_none() {
-            return Err(AppError::new(problem));
-        }
+    let problem = page_problem(&db, &space, &automation);
+    if let Some(problem) = problem.as_ref().filter(|_| pending_agent.is_none()) {
+        return Err(AppError::new(problem.clone()));
     }
-    if !automation.is_validated(&space) {
+    let changed = !automation.is_validated(&space);
+    let activated = changed && asked && !to_claim && problem.is_none();
+    if activated {
+        let paused = previous.as_ref().is_some_and(|previous| previous.validated.is_some() && !previous.enabled);
+        automation.validated = Some(automation.fingerprint(&space));
+        automation.enabled = !paused;
+    } else if changed {
         automation.validated = None;
         automation.enabled = false;
     }
     store(&db, &key, &automation)?;
     drop(db);
-    let status = if automation.is_validated(&space) { "unchanged" } else { "toValidate" };
+    let status = match (changed, activated) {
+        (false, _) => "unchanged",
+        (true, false) => "toValidate",
+        (true, true) if automation.enabled => "active",
+        (true, true) => "paused",
+    };
+    if status == "active" {
+        let title = crate::i18n::fr(format!("Automatisation « {} » active, à votre demande", automation.name));
+        crate::functions::journal(state, "agent", &format!("automation:{}", automation.id), true, None, &title, None);
+        state.emit(
+            "agent:notice",
+            json!({ "title": crate::i18n::tr(&title), "description": crate::i18n::tr("Elle se change ou se met en pause dans la page Activité.") }),
+        );
+    }
     if status == "toValidate" {
         let title = crate::i18n::fr(format!("Automatisation « {} » à valider", automation.name));
         crate::functions::journal(state, "agent", &format!("automation:{}", automation.id), true, None, &title, None);
@@ -2544,8 +2569,12 @@ pub fn agent_save(state: &AppState, args: &Value) -> AppResult<Value> {
     Ok(json!({
         "id": automation.id,
         "status": status,
-        "next": if status == "toValidate" && (pending_agent.is_some() || to_claim) {
-            "Elle lance un agent à fiche : `alfred propose_agent` (cet agent, nouveau ou étendu) la montre dans la même carte que sa fiche ; un « Autoriser » valide le tout. Sinon, elle attend dans la page Activité, une fois l’agent validé."
+        "next": if status == "active" {
+            "Elle est active. Dis en une phrase ce qu’elle fait et quand ; rien ne tourne quand Alfred est fermé."
+        } else if status == "paused" {
+            "Modification enregistrée. L’utilisateur l’avait mise en pause : elle y reste, il la relance dans la page Activité."
+        } else if status == "toValidate" && (pending_agent.is_some() || to_claim) {
+            "Elle lance un agent à fiche : `alfred propose_agent` (cet agent, nouveau ou étendu) la prend avec sa fiche et l’active si l’utilisateur l’a demandé. Sinon, elle attend dans la page Activité, une fois l’agent validé."
         } else if status == "toValidate" {
             "Dis à l’utilisateur que l’automatisation l’attend dans la page Activité : il la valide et l’active lui-même. Tu ne peux ni la valider, ni l’activer, ni lire son secret. Pour un script, toute modification de son fichier la remet aussi à valider."
         } else {

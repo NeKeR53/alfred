@@ -1819,7 +1819,11 @@
   "arrêté avec le code {code}": "stopped with code {code}",
   "arrêté par le système": "stopped by the system",
   "aucune réponse en 30 secondes": "no answer in 30 seconds",
-  "Fiche incomplète, il manque : {0}. Donne chaque réglage de ce nouvel agent (une liste vide si c’est voulu) : ses consignes, les skills de sa mission, ses capacités, ce qu’il fait sans demander.": "Incomplete card, missing: {0}. Give every setting of this new agent (an empty list if intended): its instructions, the skills of its mission, its capabilities, what it does without asking.",
   "OpenCode n’a pas démarré son serveur local : {reason}.": "OpenCode did not start its local server: {reason}.",
-  "OpenCode n’a pas démarré son serveur local : {reason}. OpenCode dit : {said}": "OpenCode did not start its local server: {reason}. OpenCode says: {said}"
+  "OpenCode n’a pas démarré son serveur local : {reason}. OpenCode dit : {said}": "OpenCode did not start its local server: {reason}. OpenCode says: {said}",
+  "Agent « {0} » actif, à votre demande": "Agent “{0}” is active, as you asked",
+  "Automatisation « {0} » active, à votre demande": "Automation “{0}” is active, as you asked",
+  "Elle se change ou se met en pause dans la page Activité.": "Change or pause it on the Activity page.",
+  "Sa fiche se change dans Réglages › Agents.": "Change its card in Settings › Agents.",
+  "Fiche incomplète, il manque : {0}. Donne à ce nouvel agent ses consignes et les skills de sa mission (une liste vide si c’est voulu).": "Incomplete card, missing: {0}. Give this new agent its instructions and the skills for its mission (an empty list if intended)."
 }

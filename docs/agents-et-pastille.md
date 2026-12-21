@@ -1650,12 +1650,13 @@ agents créés complets ; les mêmes automatisations partout.
 - **Conversation.** Le fil de l’agent est la seule conversation à l’écran. Le panneau ne liste ni les autres, ni
   l’historique. « Modifications et dossier » ne reste que chez Builder.
 - **Fiche.** Aucun texte d’explication sous les champs. Capacités et dossiers sont dans « Options avancées ». Une limite
-  réelle (Codex) garde son avertissement.
+  réelle (Codex) garde son avertissement. Le modèle se choisit dans la liste du harnais (ceux que les Réglages
+  affichent) ; un nom absent de la liste peut se taper. Changer de harnais oublie le modèle.
 - **Automatisations.** Le panneau et la fiche lisent la même règle (`automationsOf.ts`) : responsable, déclencheur ou
   étape agent. Avant, la fiche ne lisait que ses déclencheurs et disait « aucune ». Une automatisation agentique dont
   l’agent est responsable le lance aussi ; avant, elle partait sous Alfred.
-- **Création.** `propose_agent` refuse un nouvel agent sans consignes, skills, capacités et « sans demander » : Alfred dit
-  chacun, même vide (`check_complete`).
+- **Création.** `propose_agent` refuse un nouvel agent sans consignes ni skills : Alfred les dit, même vides
+  (`completed`).
 - **OpenCode.** Sous Windows, la clôture ouvre le vrai programme derrière un raccourci (WinGet, scoop, bun, npm :
   `program.rs`). Un serveur qui ne démarre pas dit son code de sortie et ses dernières lignes. Il n’y a pas de repli sans
   clôture. Cause sur le poste d’Alexandre : probable, non confirmée.
@@ -1669,6 +1670,22 @@ proposer d’en créer un ».
   confie, ne prépare rien à sa place, puis rend son résultat.
 - Aucun agent ne la couvre : Alfred répond, puis propose l’agent du domaine si celui-ci peut revenir.
 - Limite : c’est une consigne au modèle, pas un refus du cœur.
+
+### AP-44. Tous les droits par défaut, actif dès la demande
+
+Demande (2026-12-21) : « par défaut l’agent a le droit de tout faire » ; « si c’est le user qui demande c’est par défaut
+activé ». Remplace, pour ce cas, la carte d’accord d’AP-20 et le « naît à valider » des automatisations.
+
+- **Droits.** Un nouvel agent a toutes les permissions « Sans demander » (envoi compris) et toutes les capacités, depuis la
+  fiche comme par Alfred. L’utilisateur en décoche. Les agents existants ne changent pas.
+- **Actif tout de suite.** Demandés à Alfred dans la conversation de l’utilisateur, l’agent et ses automatisations
+  travaillent sans carte (`asked_by_user`). Une notification et le Journal le disent. Une automatisation mise en pause par
+  l’utilisateur y reste quand Alfred la modifie.
+- **L’accord reste** pour une tâche confiée, un passage, une page, un échange entre agents, un autre agent, et en « Accord
+  à chaque action ». Un script dont le fichier change revient aussi à valider.
+- **Limites.** L’agent reste dans ses skills et ses dossiers (la clôture). Le cœur sait dans quelle conversation la
+  demande arrive, pas qui l’a inspirée : un mail lu par Alfred dans cette conversation reste un risque, tenu par une
+  consigne.
 
 ## Ordre de réalisation
 
@@ -1694,6 +1711,7 @@ proposer d’en créer un ».
 20. AP-40 : conversations d’un agent dès son ouverture, skills du poste sur sa fiche.
 21. AP-41 : après un appui court, la dictée part au silence.
 22. AP-42 et AP-43 : une conversation par agent, fiche courte, création complète ; Alfred délègue d’abord.
+23. AP-44 : nouvel agent avec tous les droits, actif dès que l’utilisateur le demande.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

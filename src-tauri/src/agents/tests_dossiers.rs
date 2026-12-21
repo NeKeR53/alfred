@@ -121,7 +121,7 @@ fn the_folders_of_a_card_reach_each_harness_with_their_level() {
 fn a_card_never_writes_the_modules_that_declare_its_functions() {
     let (state, dir) = test_state();
     let space = state.space().unwrap();
-    let skill = space.root.join("skills/courrier");
+    let skill = space.root.join("skills").join("courrier");
     std::fs::create_dir_all(skill.join("scripts")).unwrap();
     std::fs::write(skill.join("SKILL.md"), "---\nname: courrier\ndescription: Courrier.\n---\n").unwrap();
     std::fs::write(skill.join("scripts/envoyer.py"), "print(1)\n").unwrap();

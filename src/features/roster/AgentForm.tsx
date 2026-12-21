@@ -7,7 +7,7 @@
  *
  * Chemin de chargement : la fiche s’affiche tout de suite avec les champs à saisir et les capacités (connues
  * d’avance : le catalogue) ; les skills et les automatisations se lisent en parallèle et remplissent leurs listes à
- * leur arrivée. Une liste qui ne répond pas laisse le reste de
+ * leur arrivée. Les modèles se lisent quand un harnais est choisi, une fois par lancement. Une liste qui ne répond pas laisse le reste de
  * la fiche utilisable ; une liste en panne se dit sous son libellé, jamais comme une liste vide.
  */
 import { useEffect, useState } from "react";
@@ -28,7 +28,9 @@ import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
 import { notify } from "../../shell/notifications";
+import { useShell } from "../../shell/store";
 import { ALL_PROVIDERS, PROVIDER_LABEL, type Provider } from "../agent/harness";
+import { shownModelsOf, useAgentPreferences, useHarnessCatalog } from "../agent/panel/agentPreferences";
 import type { AutomationItem, AutomationsList } from "../automations/api";
 import type { Skill, SkillsList } from "../skills/store";
 import { AgentFolders, useAgentFolders } from "./AgentFolders";
@@ -37,6 +39,9 @@ import { AGENT_CAPABILITIES, DEFAULT_CAPABILITIES } from "./capabilities";
 import type { FreeAction, RosterAgent } from "./store";
 
 const DEFAULT = "default";
+
+/** Un nouvel agent a tous les droits (AP-44) ; « Agir chez un service » comprend les brouillons. */
+const ALL_FREE: FreeAction[] = ["espace", "exterieur", "ecoute"];
 
 type Loadable<T> = { status: "loading" } | { status: "ready"; value: T } | { status: "error"; error: string };
 
@@ -102,6 +107,43 @@ function chosenFree(before: string[], shown: string[]): string[] {
   return [...shown.filter((item) => item !== "brouillon"), ...(drafts ? ["brouillon"] : [])];
 }
 
+/**
+ * Modèle de l’agent, parmi ceux du harnais choisi que les Réglages affichent. Une liste lente ou en panne n’empêche pas
+ * de garder le modèle de la fiche, ni d’en taper un.
+ */
+function ModelField({
+  provider,
+  value,
+  onChange,
+}: {
+  provider: Provider;
+  value: string;
+  onChange: (model: string) => void;
+}) {
+  const f = useT().roster.form;
+  const cwd = useShell((state) => state.snapshot?.path ?? state.info?.home ?? "");
+  const shown = useAgentPreferences((state) => state.values.shownModels[provider]);
+  const { models, loading, error } = useHarnessCatalog(provider, cwd);
+  const choices: Choice[] = shownModelsOf(models, shown, value || undefined).map(({ id, name }) => ({
+    id,
+    label: name,
+    // OpenCode passe par plusieurs services, qui peuvent offrir le même modèle.
+    ...(provider === "opencode" && id.includes("/") ? { section: id.slice(0, id.indexOf("/")) } : {}),
+  }));
+  return (
+    <ComboBox
+      label={f.model}
+      items={withChecked([{ id: DEFAULT, label: f.providerDefault }, ...choices], value ? [value] : [])}
+      value={value || DEFAULT}
+      onChange={(id) => onChange(id && id !== DEFAULT ? id : "")}
+      allowsCustomValue
+      onCreate={(text) => ({ id: text, label: text })}
+      isLoading={loading}
+      loadError={error}
+    />
+  );
+}
+
 export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose: () => void }) {
   const t = useT();
   const f = t.roster.form;
@@ -109,10 +151,12 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
   const [mission, setMission] = useState(initial?.mission ?? "");
   const [instructions, setInstructions] = useState(initial?.instructions ?? "");
   const [skills, setSkills] = useState<string[]>(initial?.skills ?? []);
-  const [capabilities, setCapabilities] = useState<string[]>(initial?.capabilities ?? [...DEFAULT_CAPABILITIES]);
+  const [capabilities, setCapabilities] = useState<string[]>(
+    initial?.capabilities ?? [...(initial ? DEFAULT_CAPABILITIES : AGENT_CAPABILITIES)],
+  );
   const [provider, setProvider] = useState<string>(initial?.provider ?? DEFAULT);
   const [model, setModel] = useState(initial?.model ?? "");
-  const [withoutAsking, setWithoutAsking] = useState<string[]>(initial?.withoutAsking ?? []);
+  const [withoutAsking, setWithoutAsking] = useState<string[]>(initial?.withoutAsking ?? ALL_FREE);
   const changeFree = (shown: string[]) => setWithoutAsking((before) => chosenFree(before, shown));
   const [triggers, setTriggers] = useState<string[]>(initial?.triggers ?? []);
   const [busy, setBusy] = useState(false);
@@ -221,10 +265,14 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
           ...ALL_PROVIDERS.map((id) => ({ id, label: PROVIDER_LABEL[id] })),
         ]}
         value={provider}
-        onChange={(id) => setProvider(id ?? DEFAULT)}
+        onChange={(id) => {
+          setProvider(id ?? DEFAULT);
+          // Un modèle n’existe que chez son harnais ; revenir au harnais de la fiche rend le sien.
+          setModel(id === initial?.provider ? (initial?.model ?? "") : "");
+        }}
       />
       {provider === DEFAULT ? null : (
-        <TextInput label={f.model} value={model} onChange={setModel} placeholder={f.providerDefault} />
+        <ModelField key={provider} provider={provider as Provider} value={model} onChange={setModel} />
       )}
       {/* Ce que ce harnais ne peut pas refuser aux commandes (AP-6) : dit, pas caché. */}
       {provider === "codex" && !withoutAsking.includes("espace") ? <Alert tone="warning">{f.limitCodex}</Alert> : null}

@@ -1819,7 +1819,11 @@
   "arrêté avec le code {code}": "detenido con el código {code}",
   "arrêté par le système": "detenido por el sistema",
   "aucune réponse en 30 secondes": "sin respuesta en 30 segundos",
-  "Fiche incomplète, il manque : {0}. Donne chaque réglage de ce nouvel agent (une liste vide si c’est voulu) : ses consignes, les skills de sa mission, ses capacités, ce qu’il fait sans demander.": "Ficha incompleta, falta: {0}. Indique cada ajuste de este nuevo agente (una lista vacía si es intencionado): sus instrucciones, los skills de su misión, sus capacidades, lo que hace sin preguntar.",
   "OpenCode n’a pas démarré son serveur local : {reason}.": "OpenCode no ha arrancado su servidor local: {reason}.",
-  "OpenCode n’a pas démarré son serveur local : {reason}. OpenCode dit : {said}": "OpenCode no ha arrancado su servidor local: {reason}. OpenCode dice: {said}"
+  "OpenCode n’a pas démarré son serveur local : {reason}. OpenCode dit : {said}": "OpenCode no ha arrancado su servidor local: {reason}. OpenCode dice: {said}",
+  "Agent « {0} » actif, à votre demande": "Agente «{0}» activo, como pidió",
+  "Automatisation « {0} » active, à votre demande": "Automatización «{0}» activa, como pidió",
+  "Elle se change ou se met en pause dans la page Activité.": "Se modifica o se pausa en la página Actividad.",
+  "Sa fiche se change dans Réglages › Agents.": "Su ficha se modifica en Ajustes › Agentes.",
+  "Fiche incomplète, il manque : {0}. Donne à ce nouvel agent ses consignes et les skills de sa mission (une liste vide si c’est voulu).": "Ficha incompleta, falta: {0}. Da a este nuevo agente sus instrucciones y los skills de su misión (una lista vacía si es lo que se quiere)."
 }

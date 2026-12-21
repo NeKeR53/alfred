@@ -179,7 +179,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let space = Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
         let home = dir.path().join("home");
-        let personal = home.join(".claude/skills");
+        let personal = home.join(".claude").join("skills");
         let courrier = skill(&personal, "courrier");
         let secret = skill(&personal, "secret");
         let fence = fence_of(&space, &["courrier".into()], &Some(home));

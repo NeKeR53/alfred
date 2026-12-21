@@ -123,10 +123,13 @@ export function shownModelsOf(
  * liste vide sans raison laissait l’utilisateur sans piste (harnais absent, serveur qui ne répond pas…).
  */
 export function useHarnessCatalog(provider: Provider, cwd: string, enabled = true) {
-  const [catalog, setCatalog] = useState<{ models: HarnessModel[]; error?: string }>({ models: [] });
+  const [catalog, setCatalog] = useState<{ models: HarnessModel[]; loading?: boolean; error?: string }>({
+    models: [],
+    loading: enabled,
+  });
   useEffect(() => {
     let active = true;
-    setCatalog({ models: [] });
+    setCatalog({ models: [], loading: enabled });
     if (!enabled) return;
     listModels(provider, cwd).then(
       (models) => active && setCatalog({ models }),

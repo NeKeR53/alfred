@@ -1819,7 +1819,11 @@
   "arrêté avec le code {code}": "arrestato con il codice {code}",
   "arrêté par le système": "arrestato dal sistema",
   "aucune réponse en 30 secondes": "nessuna risposta in 30 secondi",
-  "Fiche incomplète, il manque : {0}. Donne chaque réglage de ce nouvel agent (une liste vide si c’est voulu) : ses consignes, les skills de sa mission, ses capacités, ce qu’il fait sans demander.": "Scheda incompleta, manca: {0}. Indichi ogni impostazione di questo nuovo agente (un elenco vuoto se voluto): le sue istruzioni, gli skill della sua missione, le sue capacità, cosa fa senza chiedere.",
   "OpenCode n’a pas démarré son serveur local : {reason}.": "OpenCode non ha avviato il suo server locale: {reason}.",
-  "OpenCode n’a pas démarré son serveur local : {reason}. OpenCode dit : {said}": "OpenCode non ha avviato il suo server locale: {reason}. OpenCode dice: {said}"
+  "OpenCode n’a pas démarré son serveur local : {reason}. OpenCode dit : {said}": "OpenCode non ha avviato il suo server locale: {reason}. OpenCode dice: {said}",
+  "Agent « {0} » actif, à votre demande": "Agente «{0}» attivo, come richiesto",
+  "Automatisation « {0} » active, à votre demande": "Automazione «{0}» attiva, come richiesto",
+  "Elle se change ou se met en pause dans la page Activité.": "Si modifica o si mette in pausa nella pagina Attività.",
+  "Sa fiche se change dans Réglages › Agents.": "La sua scheda si modifica in Impostazioni › Agenti.",
+  "Fiche incomplète, il manque : {0}. Donne à ce nouvel agent ses consignes et les skills de sa mission (une liste vide si c’est voulu).": "Scheda incompleta, manca: {0}. Dai a questo nuovo agente le sue istruzioni e gli skill della sua missione (un elenco vuoto se è voluto)."
 }

@@ -1549,7 +1549,7 @@ useEffect(() => {
 
 ### Lancer une automatisation : `automations`
 
-L’utilisateur crée ses automatisations dans Réglages → Automatisations (ou l’agent par `create_automation`, qu’il valide ensuite). Une automatisation qui se déclenche « par un script » se lance depuis une page, une fonction TypeScript ou un script :
+L’utilisateur crée ses automatisations dans Réglages → Automatisations (ou les demande à Alfred, qui les crée actives par `create_automation`). Une automatisation qui se déclenche « par un script » se lance depuis une page, une fonction TypeScript ou un script :
 
 ```ts
 automations.trigger<Sortie>(id: string, data?: unknown): Promise<Sortie>; // rend la sortie de sa fonction
