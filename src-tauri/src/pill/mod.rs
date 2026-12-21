@@ -372,7 +372,7 @@ impl Pill {
     /// « Autorise » ou « refuse », dit à la voix, pour une carte d’accord doublée.
     fn spoken_approval(&mut self, question: &Question, approval: &questions::Approval, text: &str) -> Effect {
         let said = text.to_lowercase();
-        let allow = ["autorise", "autoriser", "oui", "accepte", "ok", "allow", "yes", "vas-y"];
+        let allow = ["autorise", "autoriser", "oui", "accepte", "d’accord", "d'accord", "ok", "allow", "yes", "vas-y", "vas y"];
         let deny = ["refuse", "refuser", "non", "deny", "no"];
         let kind = if allow.iter().any(|word| said.starts_with(word)) {
             "allow"
@@ -394,8 +394,12 @@ impl Pill {
             self.phase = Phase::Failed { message: crate::i18n::tr("Cette question n’attend plus de réponse."), conversation: None };
             return Effect::None;
         };
-        self.generation += 1;
-        self.dismissed = None;
+        // Un accord donné pendant que l’agent travaille à la demande de la pastille : elle attend toujours sa réponse.
+        let still_thinking = question.approval.is_some() && self.thinks();
+        if !still_thinking {
+            self.generation += 1;
+            self.dismissed = None;
+        }
         // A-30 : la réponse revient au passage de l’automatisation qui attend (même registre que les cartes d’accord).
         if question.automation.is_some() {
             let reply = match answer {
@@ -416,7 +420,9 @@ impl Pill {
                 return Effect::None;
             }
             self.queue.retain(|asked| asked.id != question.id);
-            self.phase = Phase::Closed;
+            if !still_thinking {
+                self.phase = Phase::Closed;
+            }
             return Effect::Approval { id: approval.id.clone(), option };
         }
         self.answering.insert(question.id.clone());
@@ -571,6 +577,12 @@ impl Pill {
     pub fn delivered(&mut self, question: &str) {
         self.answering.remove(question);
         self.queue.retain(|asked| asked.id != question);
+    }
+
+    /// La carte d’accord `approval` va-t-elle dans la pastille ? Pas quand Alfred est devant l’utilisateur (`focused`),
+    /// sauf si la pastille travaille à sa demande : c’est elle qu’il regarde.
+    fn mirrors(&self, approval: &str, focused: bool) -> bool {
+        (!focused || self.thinks()) && !self.queue.iter().any(|asked| asked.approval.as_ref().is_some_and(|known| known.id == approval))
     }
 
     /// Une carte d’accord fermée ailleurs (réponse dans la conversation, délai) : son double part.
@@ -1272,7 +1284,8 @@ pub fn queued_for(automation: &str) -> Option<Question> {
 }
 
 /// Une carte d’accord d’Alfred (écriture chez un service, AP-5) : doublée dans la pastille si l’utilisateur n’est pas
-/// dans Alfred.
+/// dans Alfred, ou s’il attend une réponse dans la pastille. `always` : même s’il est dans Alfred. Une carte déjà
+/// doublée ne l’est pas deux fois.
 pub fn mirror_approval(
     state: &AppState,
     conversation: &str,
@@ -1280,9 +1293,11 @@ pub fn mirror_approval(
     title: &str,
     detail: &str,
     options: &[crate::agents::event::ApprovalOption],
+    always: bool,
 ) {
     let Some(app) = APP.get() else { return };
-    if windows::alfred_focused(app) {
+    let focused = !always && windows::alfred_focused(app);
+    if !pill().mirrors(id, focused) {
         return;
     }
     let kind = |kind: crate::agents::event::OptionKind| match kind {
@@ -1309,8 +1324,10 @@ pub fn mirror_approval(
         automation: None,
         asked_at: now_ms(),
     };
-    if pill().enqueue(question).is_ok() {
-        publish(state, false);
+    let queued = pill().enqueue(question);
+    match queued {
+        Ok(_) => publish(state, false),
+        Err(error) => log::warn!("Carte d’accord non doublée dans la pastille : {}", error.message),
     }
 }
 
@@ -1768,6 +1785,45 @@ mod tests {
         pill.enqueue(asked.clone()).unwrap();
         assert!(pill.forget_approval("alfred-1"));
         assert!(pill.queue.is_empty());
+    }
+
+    /// La demande vient de la pastille : la carte d’accord s’y montre pendant qu’Alfred réfléchit, même si sa fenêtre
+    /// est devant, et l’accord (au clic) la laisse attendre la réponse.
+    #[test]
+    fn an_approval_shows_in_the_pill_while_the_agent_works_on_its_request() {
+        let mut pill = Pill::default();
+        assert!(pill.mirrors("alfred-1", false) && !pill.mirrors("alfred-1", true));
+        let Effect::Send { .. } = pill.route("écoute la réunion") else { panic!("la demande part") };
+        assert!(pill.mirrors("alfred-1", true));
+        let mut asked = question(json!({ "question": "Je lance l’écoute de la réunion ?", "actions": ["x"] }), "c1");
+        asked.actions.clear();
+        asked.approval = Some(questions::Approval {
+            id: "alfred-1".into(),
+            detail: "Micro".into(),
+            options: vec![
+                questions::ApprovalOption { id: "once".into(), kind: "allow".into() },
+                questions::ApprovalOption { id: "deny".into(), kind: "deny".into() },
+            ],
+        });
+        pill.enqueue(asked.clone()).unwrap();
+        assert!(!pill.mirrors("alfred-1", false), "pas de second double");
+        assert_eq!(pill.phase, Phase::Thinking);
+        assert_eq!(pill.shown().map(|shown| shown.id.clone()), Some(asked.id.clone()));
+        assert_eq!(pill.windows(), (true, false));
+        // Au clic : l’accord part, la réponse d’Alfred est encore attendue.
+        let generation = pill.generation;
+        let clicked = pill.answer(&asked.id, Answer::Action { id: "once".into(), item: None });
+        assert_eq!(clicked, Effect::Approval { id: "alfred-1".into(), option: "once".into() });
+        assert_eq!(pill.phase, Phase::Thinking);
+        pill.replied(generation, "c1", "J’écoute la réunion.", 0);
+        assert_eq!(pill.phase, Phase::Reply { text: "J’écoute la réunion.".into() });
+        // À la voix : la dictée répond à la carte.
+        for (said, option) in [("D’accord", "once"), ("Oui, vas-y.", "once"), ("Non", "deny")] {
+            pill.route("écoute la réunion");
+            pill.enqueue(asked.clone()).unwrap();
+            pill.start_listening();
+            assert_eq!(pill.route(said), Effect::Approval { id: "alfred-1".into(), option: option.into() }, "{said}");
+        }
     }
 
     #[test]

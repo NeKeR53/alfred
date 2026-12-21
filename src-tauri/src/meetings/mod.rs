@@ -2,7 +2,8 @@
 //! l’eau, séparer et nommer les voix, garder le compte rendu, exporter et chercher.
 //!
 //! **Chemin de chargement** : la liste et une réunion se lisent dans la base d’Alfred (rapide, sur un fil bloquant).
-//! L’enregistrement, la transcription et la séparation des voix tournent en tâches de fond ; la page suit leurs
+//! L’enregistrement part dès que le micro répond ; le son du système, la transcription et la séparation des voix se
+//! préparent puis tournent en tâches de fond ; la page suit leurs
 //! événements : `meetings:changed` (une réunion change d’état), `meetings:segment` (un passage transcrit),
 //! `meetings:level` (niveaux du micro et du système, 10 fois par seconde). Une panne du transcripteur ou de la
 //! séparation des voix n’arrête pas l’enregistrement : la réunion garde son son et dit ce qui a manqué.
@@ -277,7 +278,7 @@ async fn transcribe_chunks(state: Arc<AppState>, id: String, transcriber: AppRes
     let transcriber = match transcriber {
         Ok(transcriber) => Some(transcriber),
         Err(error) => {
-            add_notice(&state, &id, &format!("Transcription impossible : {}", error.message));
+            add_notice(&state, &id, &no_transcription(&error));
             None
         }
     };
@@ -763,64 +764,118 @@ fn default_title(prefix: &str) -> String {
     crate::i18n::tr(&format!("{prefix} du {}", chrono::Local::now().format("%d/%m/%Y à %H:%M")))
 }
 
-/// Commence l’enregistrement d’une réunion. Rend la réunion créée ; le micro est ouvert quand elle revient.
+/// Attente la plus longue du transcripteur : au-delà, la réunion le dit au lieu de rester « en transcription ».
+const PREPARE_WAIT: Duration = Duration::from_secs(60);
+/// Une panne connue tout de suite (modèle absent, pas de son du système) part avec la réponse du démarrage.
+const KNOWN_WAIT: Duration = Duration::from_millis(1_500);
+
+/// Une réunion qui commence.
+struct NewRecording {
+    title: String,
+    model: String,
+    participants: Option<u32>,
+    people: Vec<String>,
+}
+
+/// Commence l’enregistrement d’une réunion. Rend la réunion créée ; le micro enregistre quand elle revient. Le reste
+/// (son du système, transcripteur, séparation des voix) se prépare pendant que le son s’écrit.
 async fn start_recording(state: &Arc<AppState>, title: Option<String>, participants: Option<u32>, people: Vec<String>) -> AppResult<Value> {
+    // Deux démarrages à la fois (la page et un agent) ouvriraient deux fois le micro.
+    static STARTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _starting = STARTING.lock().await;
     check_participants(participants)?;
-    let people = {
-        let state = state.clone();
-        blocking(&state, move |state| check_people(&*db(state)?, people)).await?
-    };
     if let Some((id, _)) = activity().recording.clone() {
         return Err(AppError::with_detail("Une réunion est déjà en cours d’enregistrement.", json!({ "id": id })));
     }
-    let settings = settings(state)?;
-    let model = transcription_model_id(state);
-    let id = new_id();
-    tokio::fs::create_dir_all(dir(state, &id)).await.map_err(|error| AppError::new(format!("Dossier des réunions inaccessible : {error}")))?;
+    let (people, settings, model) =
+        blocking(state, move |state| Ok((check_people(&*db(state)?, people)?, settings(state)?, transcription_model_id(state)))).await?;
     let opened = {
         let system = settings.system_audio;
         tokio::task::spawn_blocking(move || capture::open(system)).await.map_err(|_| AppError::new("Le micro ne s’ouvre pas."))?
     }
-    .map_err(|error| AppError::new(format!("Enregistrement impossible : {error}.")))?;
+    .map_err(|error| AppError::new(format!("Enregistrement impossible : {error}. {}", capture::mic_help())))?;
     let title = title.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| default_title(&crate::i18n::tr("Réunion")));
+    let transcriber = {
+        let (state, settings) = (state.clone(), settings.clone());
+        async move { providers::transcriber(&state, &settings.language, || local_transcriber(&state, &settings)).await.map(|(transcriber, _)| transcriber) }
+    };
+    let voices = {
+        let state = state.clone();
+        async move { local_diarization(&state).await }
+    };
+    let new = NewRecording { title: title.trim().to_string(), model, participants, people };
+    record_opened(state, &settings.language, new, opened, transcriber, voices).await
+}
+
+/// L’enregistreur part tout de suite sur les flux ouverts. `transcriber` et `voices` (la séparation suit-elle
+/// l’enregistrement ?) se préparent en arrière-plan : les morceaux attendent dans leur file, relus dans le WAV.
+async fn record_opened(
+    state: &Arc<AppState>,
+    language: &str,
+    new: NewRecording,
+    opened: capture::Opened,
+    transcriber: impl std::future::Future<Output = AppResult<Arc<dyn Transcriber>>> + Send + 'static,
+    voices: impl std::future::Future<Output = bool> + Send + 'static,
+) -> AppResult<Value> {
+    let id = new_id();
+    tokio::fs::create_dir_all(dir(state, &id)).await.map_err(|error| AppError::new(format!("Dossier des réunions inaccessible : {error}")))?;
     {
         let db = db(state)?;
-        store::create(&db, &store::NewMeeting { id: &id, title: title.trim(), source: "record", status: "recording", language: &settings.language, model: &model })?;
-        store::set_participants(&db, &id, participants)?;
-        store::set_people(&db, &id, &people)?;
-        if let Err(reason) = &opened.system {
-            store::set_notice(&db, &id, Some(&crate::i18n::fr(format!("Son du système non enregistré ({reason}) : seul le micro l’est. Sur un Mac, autorisez Alfred dans Réglages du système → Confidentialité et sécurité → Enregistrement de l’écran et de l’audio du système."))))?;
-        }
+        store::create(&db, &store::NewMeeting { id: &id, title: &new.title, source: "record", status: "recording", language, model: &new.model })?;
+        store::set_participants(&db, &id, new.participants)?;
+        store::set_people(&db, &id, &new.people)?;
     }
     let stop = Arc::new(AtomicBool::new(false));
     activity().recording = Some((id.clone(), stop.clone()));
     // AP-13 : la pastille peut couper le morceau en cours et masquer la voix d’Alfred.
-    let control = alfred::started(&id, title.trim());
+    let control = alfred::started(&id, &new.title);
     activity().busy.insert(id.clone(), 0.0);
     let (sender, receiver) = mpsc::unbounded_channel();
-    let (transcriber, _) = match providers::transcriber(state, &settings.language, || local_transcriber(state, &settings)).await {
-        Ok((transcriber, label)) => (Ok(transcriber), label),
-        Err(error) => (Err(error), String::new()),
+    let (prepared, transcriber_known) = tokio::sync::oneshot::channel();
+    let (settled, system_known) = tokio::sync::oneshot::channel();
+    let transcription = {
+        let (state, id) = (state.clone(), id.clone());
+        crate::blocking::spawn(async move {
+            let transcriber = tokio::time::timeout(PREPARE_WAIT, transcriber)
+                .await
+                .unwrap_or_else(|_| Err(AppError::new("Le modèle de transcription ne répond pas : vérifiez-le dans Réglages → Modèles d’IA.")));
+            if let Err(error) = &transcriber {
+                add_notice(&state, &id, &no_transcription(error));
+            }
+            let _ = prepared.send(());
+            transcribe_chunks(state, id, transcriber, receiver).await;
+        })
     };
-    let transcription = crate::blocking::spawn(transcribe_chunks(state.clone(), id.clone(), transcriber, receiver));
-    let voices = if local_diarization(state).await { Some(crate::blocking::spawn(diarize_live(state.clone(), id.clone(), stop.clone()))) } else { None };
+    let voices = {
+        let (state, id, stop) = (state.clone(), id.clone(), stop.clone());
+        crate::blocking::spawn(async move { if voices.await { diarize_live(state, id, stop).await } else { None } })
+    };
     // Le fil de l’enregistrement n’est pas un fil de Tokio : il garde le runtime pour lancer la suite.
     let runtime = tokio::runtime::Handle::current();
     let recorder_state = state.clone();
     let recorder_id = id.clone();
-    std::thread::Builder::new()
-        .name("alfred-meeting-recorder".into())
-        .spawn(move || {
-            let result = record(&recorder_state, &recorder_id, opened, &stop, &sender, &control);
-            drop(sender);
-            after_recording(&runtime, recorder_state, recorder_id, result, transcription, voices);
-        })
-        .map_err(|error| AppError::new(error.to_string()))?;
+    let recorder = std::thread::Builder::new().name("alfred-meeting-recorder".into()).spawn(move || {
+        let result = record(&recorder_state, &recorder_id, opened, &stop, &sender, &control, settled);
+        drop(sender);
+        after_recording(&runtime, recorder_state, recorder_id, result, transcription, Some(voices));
+    });
+    if let Err(error) = recorder {
+        activity().recording = None;
+        activity().busy.remove(&id);
+        alfred::ended(&id);
+        let error = AppError::new(format!("Enregistrement impossible : {error}."));
+        set_status(state, &id, "failed", Some(&error.message));
+        return Err(error);
+    }
     changed(state, &id);
     // AP-10 : l’enregistrement se voit dans la pastille, avec les niveaux du son, jusqu’à son arrêt.
-    crate::pill::activities::meeting_started(state, &id, title.trim());
-    let db = db(state)?;
-    store::get(&db, &id)
+    crate::pill::activities::meeting_started(state, &id, &new.title);
+    let _ = tokio::time::timeout(KNOWN_WAIT, async { tokio::join!(transcriber_known, system_known) }).await;
+    store::get(&*db(state)?, &id)
+}
+
+fn no_transcription(error: &AppError) -> String {
+    format!("Transcription impossible : {}", error.message)
 }
 
 /// Après la boucle d’enregistrement, sur son fil (hors de Tokio) : la réunion passe en transcription, puis la
@@ -837,7 +892,7 @@ fn after_recording(
     if let Err(error) = &result {
         add_notice(&state, &id, &format!("Enregistrement interrompu : {error}"));
     }
-    activity().recording = None;
+    activity().recording.take_if(|(current, _)| *current == id);
     alfred::ended(&id);
     crate::pill::activities::meeting_ended(&state, &id);
     set_status(&state, &id, "transcribing", None);
@@ -852,10 +907,11 @@ fn after_recording(
 fn record(
     state: &AppState,
     id: &str,
-    opened: capture::Opened,
+    mut opened: capture::Opened,
     stop: &AtomicBool,
     chunks: &mpsc::UnboundedSender<Item>,
     control: &alfred::Control,
+    settled: tokio::sync::oneshot::Sender<()>,
 ) -> Result<(), String> {
     let mut mix = audio_file::create(&audio_path(state, id), 1)?;
     let mut tracks = audio_file::create(&dir(state, id).join("tracks.wav"), 2)?;
@@ -866,11 +922,22 @@ fn record(
     let mut total = 0u64;
     let mut last_flush = Instant::now();
     let mut last_reported_error = 0;
-    let system = opened.system.as_ref().ok().cloned();
+    // Le son du système rejoint l’enregistrement dès qu’il s’ouvre ; son absence se dit, le micro continue.
+    let mut system: Option<capture::Queue> = None;
+    let mut settled = Some(settled);
     let mut silent_system = 0u64;
     let result = loop {
         std::thread::sleep(Duration::from_millis(100));
         let stopping = stop.load(Ordering::SeqCst);
+        if let Some(answer) = opened.system_ready() {
+            match answer {
+                Ok(queue) => system = Some(queue),
+                Err(reason) => add_notice(state, id, &crate::i18n::fr(format!("Son du système non enregistré ({reason}) : seul le micro l’est. {}", capture::system_help()))),
+            }
+            if let Some(settled) = settled.take() {
+                let _ = settled.send(());
+            }
+        }
         let (mut mic, mut other) = capture::drain(&opened.mic, system.as_ref());
         // AP-13 : coupe demandée par la pastille, et silence à la place de la voix d’Alfred.
         control.tick(&mut chunker, total, &mut mic, &mut other, &mut |item| {

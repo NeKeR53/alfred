@@ -469,6 +469,69 @@ async fn the_end_of_a_recording_runs_from_a_plain_thread() {
     assert_eq!(store::get(&db(&state).unwrap(), id).unwrap()["status"], "ready");
 }
 
+/// Un enregistrement de `seconds` de son déjà capté, sur des flux de test ; un seul à la fois, comme le vrai.
+async fn recorded(
+    state: &Arc<AppState>,
+    seconds: f32,
+    system: Result<capture::Queue, String>,
+    transcriber: impl std::future::Future<Output = AppResult<Arc<dyn Transcriber>>> + Send + 'static,
+) -> (Value, Duration, Value) {
+    static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _one = ONE.lock().await;
+    let mic = capture::Queue::default();
+    mic.lock().unwrap().extend(tone(seconds));
+    let (ready, answer) = std::sync::mpsc::channel();
+    ready.send(system).unwrap();
+    let new = NewRecording { title: "Essai".into(), model: "large-v3-turbo".into(), participants: None, people: Vec::new() };
+    let asked = Instant::now();
+    let started = record_opened(state, "fr", new, capture::Opened::fake(mic, answer), transcriber, async { false }).await.unwrap();
+    let took = asked.elapsed();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    stop_recording(state).unwrap();
+    let id = started["id"].as_str().unwrap().to_string();
+    for _ in 0..500 {
+        if store::get(&db(state).unwrap(), &id).unwrap()["status"] == "ready" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let done = store::get(&db(state).unwrap(), &id).unwrap();
+    (started, took, done)
+}
+
+/// Le transcripteur met du temps à se préparer : l’enregistrement répond et écrit sans l’attendre, et le début du son
+/// est gardé puis transcrit.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_transcriber_does_not_delay_the_recording_nor_lose_its_beginning() {
+    let (_dir, state) = state();
+    let slow = async {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        Ok(Arc::new(Fake { delay: Duration::ZERO }) as Arc<dyn Transcriber>)
+    };
+    let (started, took, done) = recorded(&state, 4.0, Ok(capture::Queue::default()), slow).await;
+    assert_eq!(started["status"], "recording", "{started}");
+    assert!(took < Duration::from_millis(2_500), "réponse en {took:?}");
+    assert_eq!(done["status"], "ready", "{done}");
+    assert_eq!(done["durationMs"], 4_000, "tout le son capté est écrit");
+    let segments = store::segments(&db(&state).unwrap(), done["id"].as_str().unwrap()).unwrap();
+    assert!(segments[0]["startMs"].as_i64().unwrap() < 500, "le début est transcrit : {segments:?}");
+}
+
+/// Modèle absent et son du système en panne : le micro enregistre quand même, et la réponse dit les deux causes avec
+/// le geste à faire.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_missing_model_or_system_sound_is_told_with_the_answer_while_the_microphone_records() {
+    let (_dir, state) = state();
+    let cause = crate::voice::missing_model_message("Whisper");
+    let missing = async move { Err(AppError::new(cause)) };
+    let (started, took, done) = recorded(&state, 2.0, Err("aucune sortie son".into()), missing).await;
+    assert!(took < Duration::from_secs(1), "réponse en {took:?}");
+    let notice = started["notice"].as_str().unwrap();
+    assert!(notice.contains("Transcription impossible") && notice.contains("Réglages → Modèles d’IA"), "{notice}");
+    assert!(notice.contains("aucune sortie son") && notice.contains(capture::system_help()), "{notice}");
+    assert_eq!(done["durationMs"], 2_000, "{done}");
+}
+
 /// Faux transcripteur qui échoue toujours.
 struct Broken;
 

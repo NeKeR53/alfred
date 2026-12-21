@@ -508,8 +508,36 @@ fn own_approvals() -> &'static Mutex<HashMap<String, tokio::sync::oneshot::Sende
 /// Préfixe des cartes posées par Alfred.
 const OWN_APPROVAL: &str = "alfred-";
 
+/// Une carte d’accord posée : elle se ferme partout (conversation, pastille) quand l’attente finit, même coupée. Le
+/// harnais tue une commande trop longue (10 s par défaut chez Codex) : sans cela, sa carte restait, et « Autoriser »
+/// ne menait plus à rien.
+struct Card<'a> {
+    state: &'a AppState,
+    id: String,
+    sink: Option<Sink>,
+}
+
+impl Drop for Card<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut pending) = own_approvals().lock() {
+            pending.remove(&self.id);
+        }
+        crate::pill::approval_closed(self.state, &self.id);
+        if let Some(sink) = &self.sink {
+            sink.emit(HarnessEvent::ApprovalClosed { id: self.id.clone() });
+        }
+    }
+}
+
+/// Réponse de `code_mode::TEST_ANSWERS` qui laisse la carte attendre [`answer_own`], sous l’identifiant
+/// `alfred-essai-<conversation>`.
+#[cfg(test)]
+pub const TEST_WAITS: &str = "attend";
+
 /// Pose une carte d’accord dans le tour en cours de la conversation et attend le choix de l’utilisateur (l’identifiant
 /// de l’option), au plus `wait`. `None` : aucune session ouverte pour cette conversation, ou pas de réponse à temps.
+/// `pill_after` : passé ce délai, la carte va aussi dans la pastille, même si Alfred est devant l’utilisateur ; elle y
+/// survit à la fin du tour, qui retire celle de la conversation.
 /// Dans les tests, la réponse vient de `code_mode::TEST_ANSWERS`, sans carte.
 pub async fn ask_in_conversation(
     state: &AppState,
@@ -518,31 +546,45 @@ pub async fn ask_in_conversation(
     detail: &str,
     options: Vec<super::event::ApprovalOption>,
     wait: std::time::Duration,
+    pill_after: Option<std::time::Duration>,
 ) -> Option<String> {
     #[cfg(test)]
-    if let Some(answer) = crate::code_mode::TEST_ANSWERS
-        .lock()
-        .ok()
-        .and_then(|answers| answers.iter().find(|(asked, _)| *asked == conversation).map(|(_, answer)| answer.to_string()))
-    {
-        return Some(answer);
+    let waits = {
+        let answer = crate::code_mode::TEST_ANSWERS
+            .lock()
+            .ok()
+            .and_then(|answers| answers.iter().find(|(asked, _)| *asked == conversation).map(|(_, answer)| answer.to_string()));
+        match answer {
+            Some(answer) if answer != TEST_WAITS => return Some(answer),
+            answer => answer.is_some(),
+        }
+    };
+    #[cfg(not(test))]
+    let waits = false;
+    let sink = entry_of(state, conversation).map(|entry| entry.sink.clone());
+    if sink.is_none() && !waits {
+        return None;
     }
-    let sink = entry_of(state, conversation)?.sink.clone();
-    let id = format!("{OWN_APPROVAL}{}", uuid::Uuid::new_v4().simple());
+    let id = if waits { format!("{OWN_APPROVAL}essai-{conversation}") } else { format!("{OWN_APPROVAL}{}", uuid::Uuid::new_v4().simple()) };
     let (sender, receiver) = tokio::sync::oneshot::channel();
     own_approvals().lock().ok()?.insert(id.clone(), sender);
+    let card = Card { state, id, sink };
     // L’utilisateur n’est peut-être pas dans Alfred : la carte est doublée dans la pastille (AP-5).
-    crate::pill::mirror_approval(state, conversation, &id, title, detail, &options);
-    sink.emit(HarnessEvent::Approval {
-        request: super::event::ApprovalRequest { id: id.clone(), title: title.into(), detail: Some(detail.into()), options },
-    });
-    let answer = tokio::time::timeout(wait, receiver).await.ok().and_then(Result::ok);
-    if let Ok(mut pending) = own_approvals().lock() {
-        pending.remove(&id);
+    crate::pill::mirror_approval(state, conversation, &card.id, title, detail, &options, false);
+    if let Some(sink) = &card.sink {
+        sink.emit(HarnessEvent::Approval {
+            request: super::event::ApprovalRequest { id: card.id.clone(), title: title.into(), detail: Some(detail.into()), options: options.clone() },
+        });
     }
-    crate::pill::approval_closed(state, &id);
-    sink.emit(HarnessEvent::ApprovalClosed { id });
-    answer
+    let started = std::time::Instant::now();
+    let mut receiver = receiver;
+    if let Some(after) = pill_after.filter(|after| *after < wait) {
+        if let Ok(answer) = tokio::time::timeout(after, &mut receiver).await {
+            return answer.ok();
+        }
+        crate::pill::mirror_approval(state, conversation, &card.id, title, detail, &options, true);
+    }
+    tokio::time::timeout(wait.saturating_sub(started.elapsed()), receiver).await.ok().and_then(Result::ok)
 }
 
 /// Réponse attendue à une carte posée par Alfred hors d’une conversation (étape « Demander à l’utilisateur » d’une

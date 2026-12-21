@@ -867,6 +867,24 @@ et les agents d’accord.
   suivent la fiche, l’enregistrement envoie `["meetings", "notifications"]` dans l’ordre du catalogue ; une fiche neuve
   a les défauts cochés.
 
+**Écoute qui n’aboutissait pas (2026-12-21).** Retour d’Alexandre, sous Windows avec Codex : « c’est long et il ne peut
+pas ».
+
+- Cause : `meeting_start` attendait l’accord 90 s dans la commande. Codex arrête une commande au bout de 10 s par défaut
+  (ou lui rend la main sans résultat). La demande mourait avec elle, mais sa carte restait : « Autoriser » ne menait
+  plus à rien.
+- `meeting_start` rend la main en 5 s au plus. L’accord et l’enregistreur suivent sur une tâche à part
+  (`start_listening`) : l’écoute démarre à l’accord, même tour fini. Une commande relancée rejoint la même carte. Une
+  panne que plus aucune commande n’attend va au journal et à l’utilisateur, par une notification.
+- La règle d’accord ne change pas : une fois par conversation, même en « Ne jamais demander ».
+- Sans réponse après 4 s, la carte va aussi dans la pastille, même si Alfred est devant : la fin du tour retire celle de
+  la conversation. Elle y va tout de suite si la demande vient de la pastille. Toute carte d’Alfred se ferme quand sa
+  commande est coupée.
+- L’enregistreur part dès que le micro répond. Le son du système, le transcripteur et la séparation des voix se
+  préparent pendant que le son s’écrit. `notice` dit ce qui manque, avec le geste à faire.
+- Une ligne des consignes d’Alfred donne la commande : un seul appel, sans guide.
+- Reste : une écriture (`alfred run`) attend toujours son accord dans la commande, donc 10 s seulement avec Codex.
+
 **Limites (AP-14).**
 
 - `read_document` et `transcribe_audio` lisent tout chemin absolu, hors du bac à sable du harnais, comme

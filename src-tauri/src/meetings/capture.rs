@@ -14,7 +14,7 @@
 use std::collections::VecDeque;
 use std::sync::mpsc as std_mpsc;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
@@ -29,80 +29,144 @@ const MAX_SYSTEM_BACKLOG: usize = SAMPLE_RATE as usize;
 /// File d’échantillons 16 kHz mono remplie par le thread audio d’un flux.
 pub type Queue = Arc<Mutex<VecDeque<f32>>>;
 
-/// Ce qui a pu s’ouvrir.
+/// Ce qui s’ouvre : le micro enregistre déjà, le son du système suit.
 pub struct Opened {
     pub mic: Queue,
-    /// `Err` : pourquoi le son du système n’est pas enregistré.
-    pub system: Result<Queue, String>,
+    /// Réponse de l’ouverture du son du système : sa file, ou pourquoi il n’est pas enregistré. Lue par
+    /// [`Opened::system_ready`] ; prise une fois rendue.
+    system: Option<std_mpsc::Receiver<Result<Queue, String>>>,
+    opened_at: Instant,
     /// Erreurs des flux pendant l’enregistrement.
     pub errors: Arc<Mutex<Vec<String>>>,
-    stop: std_mpsc::Sender<()>,
-    thread: Option<std::thread::JoinHandle<()>>,
+    /// Lâchés, ils ferment les flux.
+    stops: Vec<std_mpsc::Sender<()>>,
+    /// Fils à attendre à la fermeture. Un son du système qui ne répond pas n’y est pas : il se ferme seul.
+    threads: Vec<std::thread::JoinHandle<()>>,
+    system_thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Opened {
-    pub fn stop(mut self) {
-        let _ = self.stop.send(());
-        if let Some(thread) = self.thread.take() {
+    /// Le son du système, une seule fois : sa file, ou la raison de son absence. `None` : il s’ouvre encore, ou il a
+    /// déjà été rendu.
+    pub fn system_ready(&mut self) -> Option<Result<Queue, String>> {
+        let answer = match self.system.as_ref()?.try_recv() {
+            Ok(answer) => {
+                self.threads.extend(self.system_thread.take());
+                answer
+            }
+            Err(std_mpsc::TryRecvError::Disconnected) => Err(crate::i18n::fr("l’ouverture s’est interrompue").to_string()),
+            Err(std_mpsc::TryRecvError::Empty) if self.opened_at.elapsed() < START_TIMEOUT => return None,
+            Err(std_mpsc::TryRecvError::Empty) => Err(crate::i18n::fr(format!("il ne répond pas après {} s", START_TIMEOUT.as_secs()))),
+        };
+        // Ouvert trop tard, son fil ne trouve plus personne et referme le flux.
+        self.system = None;
+        Some(answer)
+    }
+
+    pub fn stop(self) {
+        drop(self.stops);
+        for thread in self.threads {
             let _ = thread.join();
         }
     }
+
+    /// Des flux de test : aucun appareil ne s’ouvre.
+    #[cfg(test)]
+    pub fn fake(mic: Queue, system: std_mpsc::Receiver<Result<Queue, String>>) -> Self {
+        Self { mic, system: Some(system), opened_at: Instant::now(), errors: Arc::default(), stops: Vec::new(), threads: Vec::new(), system_thread: None }
+    }
 }
 
-/// Ouvre le micro et, si `system`, le son du système. Le micro est indispensable ; le son du système non.
-pub fn open(system: bool) -> Result<Opened, String> {
-    let (ready_tx, ready_rx) = std_mpsc::sync_channel(1);
-    let (stop_tx, stop_rx) = std_mpsc::channel::<()>();
-    let errors: Arc<Mutex<Vec<String>>> = Arc::default();
-    let stream_errors = errors.clone();
+/// Réponse d’un fil d’ouverture, et de quoi fermer son flux.
+type Opening = (std_mpsc::Receiver<Result<Queue, String>>, std_mpsc::Sender<()>, std::thread::JoinHandle<()>);
+
+/// Ouvre un flux sur son propre fil, qui le garde jusqu’à la fermeture.
+fn open_on_thread(name: &str, open: impl FnOnce(Queue) -> Result<cpal::Stream, String> + Send + 'static) -> Result<Opening, String> {
+    let (ready, answer) = std_mpsc::channel();
+    let (stop, stopped) = std_mpsc::channel::<()>();
     let thread = std::thread::Builder::new()
-        .name("alfred-meeting-capture".into())
+        .name(name.into())
         .spawn(move || {
-            let host = cpal::default_host();
-            let mic_queue = Queue::default();
-            let mic = host
-                .default_input_device()
-                .ok_or_else(|| crate::i18n::fr("aucun micro").to_string())
-                .and_then(|device| {
-                    let config = device.default_input_config().map_err(|error| error.to_string())?;
-                    open_stream(&device, config, mic_queue.clone(), stream_errors.clone(), "micro")
-                });
-            let mic = match mic {
-                Ok(stream) => stream,
-                Err(error) => {
-                    let _ = ready_tx.send(Err(crate::i18n::fr(format!("le micro ne s’ouvre pas : {error}"))));
-                    return;
+            let queue = Queue::default();
+            match open(queue.clone()) {
+                Ok(stream) => {
+                    if ready.send(Ok(queue)).is_ok() {
+                        let _ = stopped.recv();
+                    }
+                    drop(stream);
                 }
-            };
-            let system_queue = Queue::default();
-            let system_stream = if system {
-                host.default_output_device()
-                    .ok_or_else(|| "aucune sortie son".to_string())
-                    .and_then(|device| {
-                        let config = device.default_output_config().map_err(|error| error.to_string())?;
-                        open_stream(&device, config, system_queue.clone(), stream_errors.clone(), "son du système")
-                    })
-                    .map(Some)
-            } else {
-                Err(crate::i18n::fr("désactivé dans les réglages des réunions").to_string())
-            };
-            let (system_stream, system_result) = match system_stream {
-                Ok(stream) => (stream, Ok(system_queue)),
-                Err(error) => (None, Err(error)),
-            };
-            let _ = ready_tx.send(Ok((mic_queue, system_result)));
-            let _ = stop_rx.recv();
-            drop(mic);
-            drop(system_stream);
+                Err(error) => {
+                    let _ = ready.send(Err(error));
+                }
+            }
         })
         .map_err(|error| error.to_string())?;
-    match ready_rx.recv_timeout(START_TIMEOUT) {
-        Ok(Ok((mic, system))) => Ok(Opened { mic, system, errors, stop: stop_tx, thread: Some(thread) }),
-        Ok(Err(error)) => Err(error),
-        Err(_) => Err(crate::i18n::fr(format!(
-            "le micro ne répond pas après {} s : vérifiez l’accès au micro d’Alfred dans les réglages du système",
-            START_TIMEOUT.as_secs()
-        ))),
+    Ok((answer, stop, thread))
+}
+
+/// Ouvre le micro, puis, si `system`, le son du système. Le micro est indispensable : l’enregistrement commence dès
+/// qu’il répond. Le son du système non : il s’ouvre pendant ce temps, et sa lenteur ne retarde ni n’accuse le micro.
+pub fn open(system: bool) -> Result<Opened, String> {
+    let errors: Arc<Mutex<Vec<String>>> = Arc::default();
+    let stream_errors = errors.clone();
+    let (answer, mic_stop, mic_thread) = open_on_thread("alfred-meeting-mic", move |queue| {
+        let device = cpal::default_host().default_input_device().ok_or_else(|| crate::i18n::fr("aucun micro").to_string())?;
+        let config = device.default_input_config().map_err(|error| error.to_string())?;
+        open_stream(&device, config, queue, stream_errors, "micro")
+    })?;
+    let mic = match answer.recv_timeout(START_TIMEOUT) {
+        Ok(Ok(mic)) => mic,
+        Ok(Err(error)) => return Err(crate::i18n::fr(format!("le micro ne s’ouvre pas : {error}"))),
+        Err(_) => return Err(crate::i18n::fr(format!("le micro ne répond pas après {} s", START_TIMEOUT.as_secs()))),
+    };
+    let mut opened = Opened {
+        mic,
+        system: None,
+        opened_at: Instant::now(),
+        errors: errors.clone(),
+        stops: vec![mic_stop],
+        threads: vec![mic_thread],
+        system_thread: None,
+    };
+    let opening = if system {
+        open_on_thread("alfred-meeting-system", move |queue| {
+            let device = cpal::default_host().default_output_device().ok_or_else(|| crate::i18n::fr("aucune sortie son").to_string())?;
+            let config = device.default_output_config().map_err(|error| error.to_string())?;
+            open_stream(&device, config, queue, errors, "son du système")
+        })
+    } else {
+        Err(crate::i18n::fr("désactivé dans les réglages des réunions").to_string())
+    };
+    match opening {
+        Ok((answer, stop, thread)) => {
+            opened.system = Some(answer);
+            opened.stops.push(stop);
+            opened.system_thread = Some(thread);
+        }
+        Err(reason) => {
+            let (ready, answer) = std_mpsc::channel();
+            let _ = ready.send(Err(reason));
+            opened.system = Some(answer);
+        }
+    }
+    Ok(opened)
+}
+
+/// Ce que l’utilisateur peut faire quand le micro ne s’ouvre pas.
+pub fn mic_help() -> &'static str {
+    if cfg!(windows) {
+        crate::i18n::fr("Vérifiez qu’un micro est branché et choisi par défaut (Paramètres Windows → Système → Son), et que les applications de bureau y ont accès (Paramètres Windows → Confidentialité et sécurité → Microphone).")
+    } else {
+        crate::i18n::fr("Vérifiez qu’un micro est branché et choisi comme entrée (Réglages du système → Son), et qu’Alfred y a accès (Réglages du système → Confidentialité et sécurité → Micro).")
+    }
+}
+
+/// Ce que l’utilisateur peut faire quand le son du système manque.
+pub fn system_help() -> &'static str {
+    if cfg!(windows) {
+        crate::i18n::fr("Vérifiez la sortie choisie dans Paramètres Windows → Système → Son.")
+    } else {
+        crate::i18n::fr("Autorisez Alfred dans Réglages du système → Confidentialité et sécurité → Enregistrement de l’écran et de l’audio du système.")
     }
 }
 

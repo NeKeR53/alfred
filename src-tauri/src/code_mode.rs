@@ -925,6 +925,7 @@ async fn ask_user(state: &AppState, conversation: &str, function: &ResolvedFunct
             ApprovalOption::new("deny", "Refuser", OptionKind::Deny),
         ],
         APPROVAL_WAIT,
+        None,
     )
     .await
 }

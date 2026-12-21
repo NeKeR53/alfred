@@ -1016,7 +1016,6 @@
   "Le micro de réunion est éteint : allumez-le dans Réglages › Voix › Micro de réunion, puis choisissez-le comme micro dans l’app de réunion.": "El micrófono de reunión está apagado: enciéndalo en Ajustes › Voz › Micrófono de reunión y elíjalo como micrófono en la app de reuniones.",
   "Le micro est déjà utilisé par {0}.": "{0} ya está usando el micrófono.",
   "Le micro est utilisé par {0}.": "{0} está usando el micrófono.",
-  "le micro ne répond pas après {0} s : vérifiez l’accès au micro d’Alfred dans les réglages du système": "el micrófono no responde tras {0} s: compruebe el acceso de Alfred al micrófono en los ajustes del sistema",
   "le micro ne répond pas après {0} s (permission micro de macOS refusée ou en attente ?)": "el micrófono no responde tras {0} s (¿permiso de micrófono de macOS denegado o pendiente?)",
   "le micro ne s’ouvre pas : {error}": "el micrófono no se abre: {error}",
   "Le micro ne s’ouvre pas.": "El micrófono no se abre.",
@@ -1376,7 +1375,6 @@
   "Seules les adresses http(s) peuvent être ouvertes.": "Solo se pueden abrir direcciones http(s).",
   "Seules les adresses https:// sont acceptées pour une icône.": "Para un icono solo se aceptan direcciones https://.",
   "son des voix non refait : {error}": "audio de las voces no rehecho: {error}",
-  "Son du système non enregistré ({reason}) : seul le micro l’est. Sur un Mac, autorisez Alfred dans Réglages du système → Confidentialité et sécurité → Enregistrement de l’écran et de l’audio du système.": "Audio del sistema no grabado ({reason}): solo se graba el micrófono. En un Mac, autorice a Alfred en Ajustes del Sistema → Privacidad y seguridad → Grabación de pantalla y audio del sistema.",
   "Sortie de la tâche illisible : {error}": "Salida de la tarea ilegible: {error}",
   "sortie de Qwen indisponible": "salida de Qwen no disponible",
   "Sortie du noyau Python indisponible.": "Salida del núcleo Python no disponible.",
@@ -1802,5 +1800,16 @@
   "Construire et vérifier une page ou un module est le métier de Builder, pas le tien. Confie-lui la demande : `alfred send_to_agent --agent builder \"mission complète\"`, dis-le à l’utilisateur en une phrase, puis termine ton tour. Son compte rendu te revient.": "Construir y verificar una página o un módulo es el trabajo de Builder, no el tuyo. Confíale la petición: `alfred send_to_agent --agent builder \"misión completa\"`, díselo al usuario en una frase y termina tu turno. Su informe te llegará.",
   "Construire et vérifier une page ou un module est le métier de Builder, qui demande le profil créateur. Dis à l’utilisateur de le choisir dans les Réglages.": "Construir y verificar una página o un módulo es el trabajo de Builder, que requiere el perfil creador. Dile al usuario que lo elija en los Ajustes.",
   "Construire et vérifier une page ou un module est le métier de Builder. Arrête-toi et rends `needs_information` : la coordinatrice confie cette partie à Builder.": "Construir y verificar una página o un módulo es el trabajo de Builder. Detente y devuelve `needs_information`: la coordinadora confía esta parte a Builder.",
-  "Je n’ai pas pu répondre. Vous pouvez réessayer.": "No he podido responder. Puede volver a intentarlo."
+  "Je n’ai pas pu répondre. Vous pouvez réessayer.": "No he podido responder. Puede volver a intentarlo.",
+  "aucune sortie son": "ninguna salida de audio",
+  "Autorisez Alfred dans Réglages du système → Confidentialité et sécurité → Enregistrement de l’écran et de l’audio du système.": "Autorice a Alfred en Ajustes del Sistema → Privacidad y seguridad → Grabación de pantalla y audio del sistema.",
+  "Enregistrement impossible : {error}. {0}": "Grabación imposible: {error}. {0}",
+  "il ne répond pas après {0} s": "no responde después de {0} s",
+  "L’écoute n’a pas démarré": "La escucha no ha empezado",
+  "l’ouverture s’est interrompue": "la apertura se ha interrumpido",
+  "Le modèle de transcription ne répond pas : vérifiez-le dans Réglages → Modèles d’IA.": "El modelo de transcripción no responde: compruébelo en Ajustes → Modelos de IA.",
+  "Son du système non enregistré ({reason}) : seul le micro l’est. {0}": "Audio del sistema no grabado ({reason}): solo se graba el micrófono. {0}",
+  "Vérifiez la sortie choisie dans Paramètres Windows → Système → Son.": "Compruebe la salida elegida en Configuración de Windows → Sistema → Sonido.",
+  "Vérifiez qu’un micro est branché et choisi comme entrée (Réglages du système → Son), et qu’Alfred y a accès (Réglages du système → Confidentialité et sécurité → Micro).": "Compruebe que hay un micrófono conectado y elegido como entrada (Ajustes del Sistema → Sonido) y que Alfred tiene acceso a él (Ajustes del Sistema → Privacidad y seguridad → Micrófono).",
+  "Vérifiez qu’un micro est branché et choisi par défaut (Paramètres Windows → Système → Son), et que les applications de bureau y ont accès (Paramètres Windows → Confidentialité et sécurité → Microphone).": "Compruebe que hay un micrófono conectado y elegido como predeterminado (Configuración de Windows → Sistema → Sonido) y que las aplicaciones de escritorio tienen acceso a él (Configuración de Windows → Privacidad y seguridad → Micrófono)."
 }
