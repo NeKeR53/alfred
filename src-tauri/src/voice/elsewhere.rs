@@ -30,12 +30,39 @@ pub struct Elsewhere {
     pub mic: bool,
     /// Une autre application joue du son.
     pub sound: bool,
+    /// Une même autre application prend le micro et joue du son : un appel.
+    pub call: bool,
+}
+
+/// Pourquoi la voix d’Alfred est coupée, pour l’écran (AP-89).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Hush {
+    /// Un appel est en cours.
+    Call,
+    /// Le micro est ouvert par une autre application.
+    Mic,
+    /// Du son sort des haut-parleurs.
+    Sound,
 }
 
 impl Elsewhere {
     /// Alfred doit-il se taire ? Toujours, même si l’utilisateur attend sa réponse (AP-72).
     pub fn silences(self) -> bool {
         self.mic || self.sound
+    }
+
+    /// La raison montrée à l’écran : l’appel d’abord, puis le micro, puis le son.
+    pub fn hush(self) -> Option<Hush> {
+        if self.call {
+            Some(Hush::Call)
+        } else if self.mic {
+            Some(Hush::Mic)
+        } else if self.sound {
+            Some(Hush::Sound)
+        } else {
+            None
+        }
     }
 }
 
@@ -102,7 +129,11 @@ fn read() -> Elsewhere {
 fn read() -> Elsewhere {
     let running = macos::processes();
     let using = |pick: fn(&macos::Process) -> bool| others(running.iter().filter(|p| pick(p)).map(|p| p.pid).collect());
-    Elsewhere { mic: using(|process| process.input), sound: using(|process| process.output) }
+    Elsewhere {
+        mic: using(|process| process.input),
+        sound: using(|process| process.output),
+        call: using(|process| process.input && process.output),
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -225,12 +256,15 @@ unsafe fn sessions() -> windows::core::Result<Elsewhere> {
         }
         Ok(found)
     };
-    let mic = others(active(eCapture)?.iter().map(|(pid, _)| *pid).collect());
-    // Micro pris : Alfred se tait déjà, le niveau du son n’apprend rien de plus.
-    if mic {
-        return Ok(Elsewhere { mic, sound: false });
-    }
+    let capturing: Vec<u32> = active(eCapture)?.iter().map(|(pid, _)| *pid).collect();
+    let mic = others(capturing.clone());
     let playing = active(eRender)?;
+    // Micro pris : Alfred se tait déjà, le niveau du son n’apprend rien de plus. Un appel : la même application a aussi
+    // une session de sortie active.
+    if mic {
+        let call = others(playing.iter().map(|(pid, _)| *pid).filter(|pid| capturing.contains(pid)).collect());
+        return Ok(Elsewhere { mic, sound: false, call });
+    }
     let ours = crate::process_tree::ours(&playing.iter().map(|(pid, _)| *pid).collect::<Vec<_>>());
     let meters: Vec<IAudioMeterInformation> =
         playing.iter().filter(|(pid, _)| !ours.contains(pid)).filter_map(|(_, session)| session.cast().ok()).collect();
@@ -239,7 +273,7 @@ unsafe fn sessions() -> windows::core::Result<Elsewhere> {
     }
     for _ in 0..SOUND_CHECKS {
         if meters.iter().any(|meter| meter.GetPeakValue().is_ok_and(|peak| peak > AUDIBLE)) {
-            return Ok(Elsewhere { mic, sound: true });
+            return Ok(Elsewhere { mic, sound: true, call: false });
         }
         std::thread::sleep(SOUND_EVERY);
     }
@@ -250,20 +284,29 @@ unsafe fn sessions() -> windows::core::Result<Elsewhere> {
 pub(crate) mod tests {
     use super::*;
 
-    pub(crate) static PRETEND: std::sync::Mutex<Elsewhere> = std::sync::Mutex::new(Elsewhere { mic: false, sound: false });
+    pub(crate) static PRETEND: std::sync::Mutex<Elsewhere> = std::sync::Mutex::new(Elsewhere { mic: false, sound: false, call: false });
 
     /// Un test à la fois pose ce que font les autres applications.
     pub(crate) static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     pub(crate) fn pretend(mic: bool, sound: bool) {
-        *PRETEND.lock().unwrap() = Elsewhere { mic, sound };
+        *PRETEND.lock().unwrap() = Elsewhere { mic, sound, call: false };
+    }
+
+    /// Un appel : la même application prend le micro et joue du son.
+    pub(crate) fn pretend_call() {
+        *PRETEND.lock().unwrap() = Elsewhere { mic: true, sound: true, call: true };
     }
 
     #[test]
     fn a_call_or_a_sound_always_silences_alfred() {
-        let (call, music) = (Elsewhere { mic: true, sound: false }, Elsewhere { mic: false, sound: true });
-        assert!(call.silences() && music.silences());
+        let (mic, music) = (Elsewhere { mic: true, ..Default::default() }, Elsewhere { sound: true, ..Default::default() });
+        assert!(mic.silences() && music.silences());
         assert!(!Elsewhere::default().silences());
+        // La raison montrée : un appel avant le micro seul, le micro avant le son.
+        let call = Elsewhere { mic: true, sound: true, call: true };
+        assert_eq!((call.hush(), mic.hush(), music.hush(), Elsewhere::default().hush()), (Some(Hush::Call), Some(Hush::Mic), Some(Hush::Sound), None));
+        assert_eq!(serde_json::to_value(Hush::Sound).unwrap(), serde_json::json!("sound"));
     }
 
     #[tokio::test(start_paused = true)]

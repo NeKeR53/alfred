@@ -2135,7 +2135,21 @@ demandée à la voix. Modifie AP-62.
   suivante ou « Fermer ».
 - **Exceptions**, lancées par un geste : « Dire » dans une réunion (AP-13), et l’essai d’une voix dans les Réglages.
 - **Limites.** macOS ne dit pas le niveau du son : une application qui garde sa sortie ouverte sans rien jouer fait taire
-  Alfred. Une page d’Alfred qui joue du son sous macOS compte comme une autre application. Le journal dit la raison.
+  Alfred. Une page d’Alfred qui joue du son sous macOS compte comme une autre application. La pastille dit la raison (AP-89).
+
+### AP-89. La pastille montre pourquoi Alfred se tait
+
+Demande (2026-12-22) : une petite icône dans la barre de la pastille montre que la voix d’Alfred est coupée. Au survol ou
+au clic, une phrase courte dit la raison. L’icône disparaît avec la raison. Complète AP-72.
+
+- **Trois raisons**, dans cet ordre : un appel (une même autre application prend le micro et joue du son), le micro ouvert
+  par une autre application, du son qui sort des haut-parleurs. Phrases : « Je me tais : un appel est en cours », « Je me
+  tais : le micro est ouvert par une autre app », « Je me tais : du son sort des haut-parleurs ».
+- **Cœur, fait.** Un relevé toutes les 3 s (`reply::watch_muted`), sans les sons brefs. L’événement `voice:muted`
+  (`{ reason: "call" | "mic" | "sound" | null }`) part à chaque changement ; la commande `voice.muted` rend l’état.
+  Rien n’est coupé tant que la voix est éteinte ou que les réponses ne sont pas lues.
+- **Visuel, en attente.** Maquette : `output/pastille-silence/muet-*.png` (haut-parleur barré à droite de la barre, phrase
+  en info-bulle). Il passe par socle-ui (`/design propose`) après l’accord.
 
 ### AP-80. « Arrêter » Alfred arrête tout ce qu’il a lancé
 
@@ -2431,6 +2445,7 @@ ticket fini je le passe à tel état. » Analyse : `docs/analyse-regles-metier-a
 51. AP-87 : un worker est un sous-agent natif du harnais.
 52. AP-90 : les contenus au centre, une fenêtre chacun, sans bouton.
 53. AP-88 : les règles de travail d’un agent, par-dessus un skill générique.
+54. AP-89 : la pastille montre pourquoi Alfred se tait (cœur fait, visuel en attente de la maquette).
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

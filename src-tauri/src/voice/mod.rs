@@ -278,9 +278,10 @@ async fn remote_dictation(state: &Arc<AppState>) -> bool {
         .is_ok_and(|provider| provider.remote().is_some())
 }
 
-/// Charge la voix d’Alfred et le modèle de dictée en arrière-plan, pour que la première lecture et la
+/// Suit ce qui coupe la voix (AP-89). Charge la voix d’Alfred et le modèle de dictée en arrière-plan, pour que la première lecture et la
 /// première dictée n’attendent pas leur chargement (≈ 10 s). Rien si la voix est coupée.
 pub fn preload(state: Arc<AppState>) {
+    reply::watch_muted(&state);
     tokio::spawn(async move {
         let Ok(config) = effective_config(&state) else {
             return;
@@ -888,6 +889,7 @@ pub async fn handle(
         "voice.preferences.set" => set_preferences(state, args).await,
         "voice.meetingMic.state" | "voice.meetingMic.set" => meeting_mic::command(state, command, args).await,
         "voice.status" => status(state),
+        "voice.muted" => Ok(json!({ "reason": reply::muted() })),
         "voice.qwen.install" => speech_model::download(state.clone(), |state| async move {
             reset().await;
             preload(state);

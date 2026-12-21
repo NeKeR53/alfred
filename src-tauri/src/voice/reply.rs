@@ -471,6 +471,45 @@ pub async fn silenced(asked: bool) -> bool {
     elsewhere.silences()
 }
 
+/// Événement : la voix d’Alfred est coupée, et pourquoi (AP-89). `{ "reason": "call" | "mic" | "sound" | null }`.
+pub const MUTED_EVENT: &str = "voice:muted";
+/// Écart entre deux relevés de ce qui coupe la voix.
+const MUTED_EVERY: std::time::Duration = std::time::Duration::from_secs(3);
+static MUTED: Mutex<Option<super::elsewhere::Hush>> = Mutex::new(None);
+
+/// Ce qui coupe la voix d’Alfred en ce moment, d’après le dernier relevé (AP-89).
+pub fn muted() -> Option<super::elsewhere::Hush> {
+    *MUTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Suit ce qui coupe la voix d’Alfred, pour le montrer (AP-89) : un appel, le micro pris par une autre application,
+/// du son qui sort des haut-parleurs. L’écran est prévenu à chaque changement. Rien n’est coupé tant que la voix est
+/// éteinte ou que les réponses ne sont pas lues.
+pub fn watch_muted(state: &Arc<AppState>) {
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if STARTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let state = Arc::downgrade(state);
+    crate::blocking::spawn(async move {
+        loop {
+            let Some(state) = state.upgrade() else { return };
+            check_muted(&state).await;
+            drop(state);
+            tokio::time::sleep(MUTED_EVERY).await;
+        }
+    });
+}
+
+async fn check_muted(state: &Arc<AppState>) {
+    let speaks = crate::blocking::run(|| super::load_config(state)).is_ok_and(|config| config.enabled && config.read_replies);
+    let reason = if speaks { super::elsewhere::settled().await.hush() } else { None };
+    let before = std::mem::replace(&mut *MUTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), reason);
+    if before != reason {
+        state.emit(MUTED_EVENT, json!({ "reason": reason }));
+    }
+}
+
 /// Une notification se tait pendant une réponse d’Alfred, une dictée ou une réunion : elle les couperait.
 pub fn yields_notification() -> bool {
     speaking() || super::owner().is_some() || crate::pill::meeting::active() || crate::pill::live::active()
@@ -611,6 +650,40 @@ mod tests {
         let yields = yields_notification();
         SPEAKING.store(false, Ordering::Relaxed);
         assert!(yields);
+    }
+
+    /// AP-89 : l’écran sait pourquoi Alfred se tait, et quand la raison disparaît.
+    #[tokio::test(start_paused = true)]
+    async fn the_screen_knows_why_alfred_is_quiet() {
+        use crate::voice::elsewhere::tests::{pretend, pretend_call, ONE};
+        use crate::voice::elsewhere::Hush;
+        let _one = ONE.lock().await;
+        let (state, _dir) = crate::clients::testing::test_state();
+        let mut events = state.events.subscribe();
+        let mut reasons = Vec::new();
+        for step in [(false, true), (false, true), (true, false), (false, false)] {
+            pretend(step.0, step.1);
+            check_muted(&state).await;
+            reasons.push(muted());
+        }
+        pretend_call();
+        check_muted(&state).await;
+        reasons.push(muted());
+        let mut sent = Vec::new();
+        while let Ok(event) = events.try_recv() {
+            if event.name == MUTED_EVENT {
+                sent.push(event.payload["reason"].clone());
+            }
+        }
+        assert_eq!(reasons, [Some(Hush::Sound), Some(Hush::Sound), Some(Hush::Mic), None, Some(Hush::Call)]);
+        assert_eq!(sent, [json!("sound"), json!("mic"), Value::Null, json!("call")], "un événement à chaque changement seulement");
+        // Voix éteinte : rien à couper, rien à montrer.
+        let mut config = super::super::load_config(&state).unwrap();
+        config.enabled = false;
+        super::super::save_config(&state, &config).unwrap();
+        check_muted(&state).await;
+        pretend(false, false);
+        assert_eq!(muted(), None);
     }
 
     #[tokio::test]
