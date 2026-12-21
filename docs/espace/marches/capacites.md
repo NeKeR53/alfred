@@ -27,7 +27,7 @@ Ces commandes appellent les services d’Alfred que le SDK donne aux modules. Ri
 
 ## Réunions
 
-- `meeting_start` demande l’accord de l’utilisateur la première fois dans la conversation : une carte, doublée dans la pastille. Attends sa réponse ; un refus arrête tout. Avec la permission « Lancer l’écoute d’une réunion » de ta fiche, pas de carte.
+- `meeting_start` demande l’accord de l’utilisateur la première fois dans la conversation : une carte, doublée dans la pastille. La commande rend la main en 5 s. Avec `waiting_for_consent`, l’écoute démarre toute seule dès l’accord : dis-le en une phrase et termine ton tour, sans la relancer. Un refus arrête tout. `notice` signale ce qui manque (modèle de transcription, son du système) : dis-le à l’utilisateur. Avec la permission « Lancer l’écoute d’une réunion » de ta fiche, pas de carte.
 - La pastille montre « J’écoute la réunion » tant que l’écoute tourne. L’utilisateur peut l’arrêter d’un clic.
 - Pendant l’écoute, la transcription arrive par morceaux de 30 secondes environ. Relis `meeting_read` plus tard pour la suite. Un long texte vient par parties : `next` donne la commande de la suite.
 - Après `meeting_stop` ou `transcribe_audio`, la transcription et la séparation des voix finissent en arrière-plan. `alfred meetings` montre l’état (`transcribing`, `diarizing`, `ready`).

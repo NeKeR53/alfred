@@ -14,13 +14,16 @@
 //!   et du son du système demande l’accord la première fois dans une conversation, sauf permission « ecoute » de la
 //!   fiche. La carte est doublée dans la pastille.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
+use std::future::Future;
 use std::path::Path;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
+use tokio::sync::watch;
 
 use crate::agent_roster::{ALFRED, BUILDER};
 use crate::error::{arg, opt_arg, AppError, AppResult};
@@ -138,7 +141,7 @@ pub fn tools() -> Vec<Value> {
     vec![
         tool(
             "meeting_start",
-            "Lance l’écoute d’une réunion : Alfred enregistre le micro et le son du système, et transcrit en direct, comme la page Réunions. La première fois dans la conversation, l’utilisateur donne son accord (carte, doublée dans la pastille), sauf permission « ecoute » de ta fiche. La pastille montre « J’écoute la réunion » tant que l’écoute tourne. Lire en cours : `meeting_read` ; arrêter : `meeting_stop`. Guide : `alfred guide capacites`.",
+            "Lance l’écoute d’une réunion : Alfred enregistre le micro et le son du système, et transcrit en direct, comme la page Réunions. La première fois dans la conversation, l’utilisateur donne son accord (carte, doublée dans la pastille), sauf permission « ecoute » de ta fiche. Rend la main en 5 s : sans réponse d’ici là, l’écoute démarre seule dès l’accord. La pastille montre « J’écoute la réunion » tant que l’écoute tourne. Lire en cours : `meeting_read` ; arrêter : `meeting_stop`. Guide : `alfred guide capacites`.",
             json!({
                 "title": { "type": "string", "description": "Titre de la réunion ; omis, « Réunion » et la date." },
                 "people": { "type": "array", "items": { "type": "string" }, "description": "Voix connues des personnes présentes (identifiants des voix nommées) : seules elles sont reconnues." },
@@ -290,33 +293,107 @@ fn listening_granted() -> &'static Mutex<BTreeSet<String>> {
     GRANTED.get_or_init(Default::default)
 }
 
-/// L’écoute du micro et du son du système : accord de l’utilisateur la première fois dans la conversation, sauf
-/// permission « ecoute » de la fiche.
-async fn consent_to_listen(state: &AppState, conversation: &str) -> AppResult<()> {
+/// Réponse à la demande d’écoute.
+enum Consent {
+    Given,
+    Refused,
+    /// Personne n’a répondu à la carte.
+    Silent,
+    /// La carte n’a pas à se montrer.
+    Barred(AppError),
+}
+
+/// L’écoute du micro et du son du système : accord de l’utilisateur la première fois dans la conversation, quelle que
+/// soit l’autonomie, sauf permission « ecoute » de la fiche.
+async fn consent_to_listen(state: &AppState, conversation: &str) -> Consent {
     if listening_granted().lock().is_ok_and(|granted| granted.contains(conversation)) {
-        return Ok(());
+        return Consent::Given;
     }
     if crate::agent_roster::listens_freely(state, conversation) {
         crate::consents::record(state, conversation, "meeting_start", "Écoute : permission « Lancer l’écoute d’une réunion » de la fiche de l’agent");
-        return Ok(());
+        return Consent::Given;
     }
     if crate::agents::delegation::runs_for_another(state, conversation) {
-        return Err(AppError::new(
+        return Consent::Barred(AppError::new(
             "Une tâche déléguée ne lance pas l’écoute sans la permission de sa fiche : rends `needs_information`, la coordinatrice demandera.",
         ));
     }
     let title = crate::i18n::tr("Je lance l’écoute de la réunion ?");
     let detail = crate::i18n::tr("Alfred enregistre le micro et le son de l’ordinateur, et transcrit la réunion. La pastille le montre tant que l’écoute tourne.");
-    match crate::consents::ask(state, conversation, &title, &detail).await.as_deref() {
+    match crate::consents::ask_beyond_turn(state, conversation, &title, &detail, Some(PILL_AFTER)).await.as_deref() {
         Some("once") => {
             crate::consents::record(state, conversation, "meeting_start", "Écoute : accord de l’utilisateur pour cette conversation");
             if let Ok(mut granted) = listening_granted().lock() {
                 granted.insert(conversation.to_string());
             }
-            Ok(())
+            Consent::Given
         }
-        Some(_) => Err(AppError::new("L’utilisateur a refusé l’écoute : rien n’est enregistré.")),
-        None => Err(AppError::new("Pas de réponse à la demande d’écoute : rien n’est enregistré. Le dire à l’utilisateur.")),
+        Some(_) => Consent::Refused,
+        None => Consent::Silent,
+    }
+}
+
+/// `meeting_start` rend la main au plus tard après ce délai. Codex tue (ou laisse derrière lui) une commande de plus
+/// de 10 s, lancement du shell et de la CLI compris ; l’accord, lui, peut prendre 90 s.
+const START_WAIT: Duration = if cfg!(test) { Duration::from_millis(400) } else { Duration::from_secs(5) };
+/// La carte d’accord va dans la pastille avant que la commande rende la main : la fin du tour retire celle de la
+/// conversation.
+const PILL_AFTER: Duration = if cfg!(test) { Duration::from_millis(300) } else { Duration::from_secs(4) };
+
+/// Où en est un démarrage de l’écoute.
+#[derive(Clone)]
+enum Starting {
+    Asking,
+    Opening,
+    Done(AppResult<Value>),
+}
+
+/// Démarrages en cours, par conversation : une commande relancée rejoint le sien, sans seconde carte.
+fn starts() -> std::sync::MutexGuard<'static, HashMap<String, watch::Receiver<Starting>>> {
+    static STARTS: OnceLock<Mutex<HashMap<String, watch::Receiver<Starting>>>> = OnceLock::new();
+    STARTS.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// L’accord, puis l’enregistreur, sur une tâche à part : la fin de la commande ou du tour ne les coupe pas. Une panne
+/// que plus aucune commande n’attend va à l’utilisateur (notification) et au journal.
+/// Type de retour écrit : `core` peut rappeler cet outil, et le compilateur ne sait pas déduire `Send` d’une boucle.
+fn start_listening(state: Shared, conversation: String, fields: Value, progress: watch::Sender<Starting>) -> Pin<Box<dyn Future<Output = ()> + Send>> {
+    Box::pin(listen(state, conversation, fields, progress))
+}
+
+async fn listen(state: Shared, conversation: String, fields: Value, progress: watch::Sender<Starting>) {
+    let consent = consent_to_listen(&state, &conversation).await;
+    let refused = matches!(consent, Consent::Refused);
+    let outcome = match consent {
+        Consent::Given => {
+            let _ = progress.send(Starting::Opening);
+            core(&state, "meetings.record.start", fields).await.inspect(|started| {
+                // « Ouvrir » de l’activité « J’écoute la réunion » (créée par l’enregistreur) mène à cette conversation.
+                if let Some(id) = started["id"].as_str() {
+                    crate::pill::activities::meeting_conversation(&state, id, &conversation);
+                }
+            })
+        }
+        Consent::Refused => Err(AppError::new("L’utilisateur a refusé l’écoute : rien n’est enregistré.")),
+        Consent::Silent => Err(AppError::new("Pas de réponse à la demande d’écoute : rien n’est enregistré. Le dire à l’utilisateur.")),
+        Consent::Barred(error) => Err(error),
+    };
+    let unheard = {
+        let mut starts = starts();
+        starts.remove(&conversation);
+        // La liste vient de lâcher son exemplaire : ceux qui restent sont des commandes qui attendent.
+        let unheard = progress.receiver_count() == 0;
+        progress.send_replace(Starting::Done(outcome.clone()));
+        unheard
+    };
+    let Err(error) = outcome else { return };
+    if !unheard || refused {
+        return;
+    }
+    crate::functions::journal(&state, "agent", "meeting_start", false, None, &error.message, error.detail.as_ref());
+    let told = json!({ "title": crate::i18n::tr("L’écoute n’a pas démarré"), "body": crate::i18n::translate(&error.message), "tone": "error" });
+    if let Err(failure) = notify(&state, &conversation, &told).await {
+        log::warn!("Écoute non démarrée ({}), et non annoncée : {}", error.message, failure.message);
     }
 }
 
@@ -328,15 +405,48 @@ async fn meeting_start(state: &Shared, conversation: &str, args: &Value) -> AppR
     if let Some(people) = opt_arg::<Vec<String>>(args, "people")? {
         fields.insert("people".into(), json!(people));
     }
-    consent_to_listen(state, conversation).await?;
-    let started = core(state, "meetings.record.start", Value::Object(fields)).await?;
-    // « Ouvrir » de l’activité « J’écoute la réunion » (créée par l’enregistreur) mène à cette conversation.
-    if let Some(id) = started["id"].as_str() {
-        crate::pill::activities::meeting_conversation(state, id, conversation);
-    }
+    let mut following = {
+        let mut starts = starts();
+        match starts.get(conversation) {
+            Some(running) => running.clone(),
+            None => {
+                let (progress, following) = watch::channel(Starting::Asking);
+                starts.insert(conversation.to_string(), following.clone());
+                crate::blocking::spawn(start_listening(state.clone(), conversation.to_string(), Value::Object(fields), progress));
+                following
+            }
+        }
+    };
+    let _ = tokio::time::timeout(START_WAIT, following.wait_for(|now| matches!(now, Starting::Done(_)))).await;
+    // Sous le verrou : soit la fin est là, soit la tâche verra que plus personne n’attend et préviendra l’utilisateur.
+    let now = {
+        let _starts = starts();
+        let now = following.borrow().clone();
+        drop(following);
+        now
+    };
+    let started = match now {
+        Starting::Done(outcome) => outcome?,
+        Starting::Asking => {
+            return Ok(json!({
+                "status": "waiting_for_consent",
+                "next": "La demande d’accord est affichée dans la pastille. L’écoute démarre toute seule dès que l’utilisateur accepte (90 s au plus). Dis-le-lui en une phrase et termine ton tour ; ne relance pas la commande.",
+            }))
+        }
+        Starting::Opening => {
+            return Ok(json!({
+                "status": "starting",
+                "next": "Accord donné, le micro s’ouvre. La pastille montrera « J’écoute la réunion », ou une notification dira la panne. Dis-le à l’utilisateur en une phrase et termine ton tour ; ne relance pas la commande.",
+            }))
+        }
+    };
+    let next = "L’écoute tourne ; la pastille le montre. `alfred meeting_read` lit la transcription au fil de l’eau, `alfred meeting_stop` arrête.";
     Ok(json!({
         "meeting": brief(&started),
-        "next": "L’écoute tourne ; la pastille le montre. `alfred meeting_read` lit la transcription au fil de l’eau, `alfred meeting_stop` arrête.",
+        "next": match started["notice"].as_str() {
+            Some(_) => format!("{next} Dis à l’utilisateur ce que signale `notice`, avec le geste à faire."),
+            None => next.to_string(),
+        },
     }))
 }
 

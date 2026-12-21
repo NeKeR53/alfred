@@ -86,6 +86,17 @@ pub async fn ask_command(state: &AppState, conversation: &str, command: &str, ar
 
 /// Carte « Autoriser / Refuser » dans la conversation ; rend l’option choisie (`once`, `deny`), ou rien sans réponse.
 pub(crate) async fn ask(state: &AppState, conversation: &str, title: &str, detail: &str) -> Option<String> {
+    ask_beyond_turn(state, conversation, title, detail, None).await
+}
+
+/// La même carte, pour une demande qui peut survivre au tour de l’agent (`pill_after` : voir `ask_in_conversation`).
+pub(crate) async fn ask_beyond_turn(
+    state: &AppState,
+    conversation: &str,
+    title: &str,
+    detail: &str,
+    pill_after: Option<std::time::Duration>,
+) -> Option<String> {
     use crate::agents::event::{ApprovalOption, OptionKind};
     crate::agents::session::ask_in_conversation(
         state,
@@ -94,6 +105,7 @@ pub(crate) async fn ask(state: &AppState, conversation: &str, title: &str, detai
         detail,
         vec![ApprovalOption::new("once", "Autoriser", OptionKind::Allow), ApprovalOption::new("deny", "Refuser", OptionKind::Deny)],
         crate::code_mode::APPROVAL_WAIT,
+        pill_after,
     )
     .await
 }

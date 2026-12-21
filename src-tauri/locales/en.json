@@ -1016,7 +1016,6 @@
   "Le micro de réunion est éteint : allumez-le dans Réglages › Voix › Micro de réunion, puis choisissez-le comme micro dans l’app de réunion.": "The meeting microphone is off: turn it on in Settings › Voice › Meeting microphone, then choose it as the microphone in the meeting app.",
   "Le micro est déjà utilisé par {0}.": "The microphone is already used by {0}.",
   "Le micro est utilisé par {0}.": "The microphone is used by {0}.",
-  "le micro ne répond pas après {0} s : vérifiez l’accès au micro d’Alfred dans les réglages du système": "the microphone does not respond after {0} s: check Alfred’s microphone access in the system settings",
   "le micro ne répond pas après {0} s (permission micro de macOS refusée ou en attente ?)": "the microphone does not respond after {0} s (macOS microphone permission denied or pending?)",
   "le micro ne s’ouvre pas : {error}": "the microphone does not open: {error}",
   "Le micro ne s’ouvre pas.": "The microphone does not open.",
@@ -1376,7 +1375,6 @@
   "Seules les adresses http(s) peuvent être ouvertes.": "Only http(s) addresses can be opened.",
   "Seules les adresses https:// sont acceptées pour une icône.": "Only https:// addresses are accepted for an icon.",
   "son des voix non refait : {error}": "voice audio not rebuilt: {error}",
-  "Son du système non enregistré ({reason}) : seul le micro l’est. Sur un Mac, autorisez Alfred dans Réglages du système → Confidentialité et sécurité → Enregistrement de l’écran et de l’audio du système.": "System audio not recorded ({reason}): only the microphone is. On a Mac, allow Alfred in System Settings → Privacy & Security → Screen & System Audio Recording.",
   "Sortie de la tâche illisible : {error}": "Unreadable task output: {error}",
   "sortie de Qwen indisponible": "Qwen output unavailable",
   "Sortie du noyau Python indisponible.": "Python kernel output unavailable.",
@@ -1798,5 +1796,16 @@
   "Skills en plus : {list}": "Skills added: {list}",
   "créer ou modifier un brouillon chez un service (tout envoi attend votre accord)": "create or change a draft on a service (every sending waits for your consent)",
   "Permission inconnue : « {unknown} » (espace, brouillon, exterieur ou ecoute).": "Unknown permission: “{unknown}” (espace, brouillon, exterieur or ecoute).",
-  "`draft: true` va avec `effect: \"write\"` : un brouillon est une écriture chez le service. Déclare `effect: \"write\"`, ou retire `draft`.": "`draft: true` goes with `effect: \"write\"`: a draft is a write on the service. Declare `effect: \"write\"`, or remove `draft`."
+  "`draft: true` va avec `effect: \"write\"` : un brouillon est une écriture chez le service. Déclare `effect: \"write\"`, ou retire `draft`.": "`draft: true` goes with `effect: \"write\"`: a draft is a write on the service. Declare `effect: \"write\"`, or remove `draft`.",
+  "aucune sortie son": "no audio output",
+  "Autorisez Alfred dans Réglages du système → Confidentialité et sécurité → Enregistrement de l’écran et de l’audio du système.": "Allow Alfred in System Settings → Privacy & Security → Screen & System Audio Recording.",
+  "Enregistrement impossible : {error}. {0}": "Recording impossible: {error}. {0}",
+  "il ne répond pas après {0} s": "it does not respond after {0} s",
+  "L’écoute n’a pas démarré": "Listening did not start",
+  "l’ouverture s’est interrompue": "opening was interrupted",
+  "Le modèle de transcription ne répond pas : vérifiez-le dans Réglages → Modèles d’IA.": "The transcription model does not respond: check it in Settings → AI models.",
+  "Son du système non enregistré ({reason}) : seul le micro l’est. {0}": "System audio not recorded ({reason}): only the microphone is. {0}",
+  "Vérifiez la sortie choisie dans Paramètres Windows → Système → Son.": "Check the output selected in Windows Settings → System → Sound.",
+  "Vérifiez qu’un micro est branché et choisi comme entrée (Réglages du système → Son), et qu’Alfred y a accès (Réglages du système → Confidentialité et sécurité → Micro).": "Check that a microphone is connected and selected as input (System Settings → Sound), and that Alfred has access to it (System Settings → Privacy & Security → Microphone).",
+  "Vérifiez qu’un micro est branché et choisi par défaut (Paramètres Windows → Système → Son), et que les applications de bureau y ont accès (Paramètres Windows → Confidentialité et sécurité → Microphone).": "Check that a microphone is connected and set as default (Windows Settings → System → Sound), and that desktop apps have access to it (Windows Settings → Privacy & security → Microphone)."
 }

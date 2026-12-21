@@ -16,6 +16,10 @@ pub(super) fn fake_core(state: &Shared, command: &str, args: &Value) -> Option<A
         "meetings.record.start" => {
             let title = args["title"].as_str().unwrap_or("Réunion").to_string();
             let id = format!("essai-{}", title.to_lowercase().replace(' ', "-"));
+            if title == "Sans micro" {
+                let cause = "Enregistrement impossible : aucun micro.";
+                return Some(Err(AppError::new(cause)));
+            }
             CALLS.lock().unwrap().push((command.to_string(), args.clone()));
             crate::pill::activities::meeting_started(state, &id, &title);
             Some(Ok(json!({ "id": id, "title": title, "status": "recording", "segments": [] })))
@@ -94,6 +98,64 @@ async fn listening_waits_for_the_consent_once_per_conversation_and_its_activity_
     answer("ecoute-2", None);
     assert!(start("ecoute-2").await.unwrap_err().message.contains("Pas de réponse"));
     assert_eq!(started("Point budget"), 2);
+}
+
+/// L’accord tarde : la commande rend la main avant les 10 s de Codex, une commande relancée rejoint la même carte, et
+/// l’écoute démarre seule à l’accord. Avant, la commande coupée emportait la demande et « Autoriser » ne faisait rien.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_consent_still_starts_the_recording_after_the_command_has_returned() {
+    let (state, _dir) = test_state();
+    let start = || run(&state, "ecoute-lente", "meeting_start", json!({ "title": "Point lent" }));
+    answer("ecoute-lente", Some(crate::agents::session::TEST_WAITS));
+    let asked = std::time::Instant::now();
+    for _ in 0..2 {
+        assert_eq!(start().await.unwrap()["status"], "waiting_for_consent");
+    }
+    assert!(asked.elapsed() < Duration::from_secs(5));
+    assert_eq!(started("Point lent"), 0, "rien ne s’enregistre avant l’accord");
+
+    crate::agents::session::answer_own("alfred-essai-ecoute-lente", "once");
+    for _ in 0..100 {
+        if listening(&state, "Point lent").await.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(started("Point lent"), 1, "une seule écoute pour deux commandes");
+    let activity = listening(&state, "Point lent").await.expect("activité « J’écoute la réunion »");
+    assert_eq!(activity["open"], json!({ "kind": "conversation", "target": "ecoute-lente" }));
+    run(&state, "ecoute-lente", "meeting_stop", json!({})).await.unwrap();
+}
+
+/// Une commande tuée par le harnais n’emporte ni la demande, ni sa suite ; une panne tardive prévient l’utilisateur,
+/// un refus non : il vient de le dire.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failure_after_the_command_is_gone_reaches_the_user() {
+    let (state, _dir) = test_state();
+    let mut events = state.events.subscribe();
+    let ask = |conversation: &'static str, title: &'static str, choice: &'static str| {
+        let state = state.clone();
+        async move {
+            answer(conversation, Some(crate::agents::session::TEST_WAITS));
+            let args = json!({ "title": title });
+            let killed = tokio::time::timeout(Duration::from_millis(100), run(&state, conversation, "meeting_start", args)).await;
+            assert!(killed.is_err(), "la commande est coupée pendant l’attente");
+            crate::agents::session::answer_own(&format!("alfred-essai-{conversation}"), choice);
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+    };
+    ask("ecoute-refusee", "Point refusé", "deny").await;
+    assert_eq!(started("Point refusé"), 0);
+    ask("ecoute-panne", "Sans micro", "once").await;
+    let mut told = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        if event.name == "agent:notify" {
+            told.push(event.payload);
+        }
+    }
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0]["conversation"], "ecoute-panne");
+    assert!(told[0]["body"].as_str().unwrap().contains("aucun micro"), "{told:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
