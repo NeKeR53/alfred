@@ -17,11 +17,10 @@ import { useAgents } from "../features/agent/store";
 import { CONVERSATION_STATE_LABEL, type ConversationState, conversationState } from "../features/agent/summary";
 import { openThread } from "../features/agent/threadActions";
 import { markFailuresSeen } from "../features/automations/supervision";
-import { pillWaitingStore, type WaitingQuestion } from "../features/pill/waiting";
+import { pillWaitingStore, threadTarget, type WaitingQuestion } from "../features/pill/waiting";
 import {
   ALFRED_AGENT,
   agentOfConversation,
-  BUILDER_AGENT,
   knownAgents,
   type RosterAgent,
   rosterStore,
@@ -45,21 +44,18 @@ const BUSY: readonly ConversationState[] = ["working", "waiting"];
 export function agentEntries(
   headers: readonly ConversationHeader[],
   stateOf: (header: ConversationHeader) => ConversationState,
-  agents: readonly (Pick<RosterAgent, "id" | "name"> & { alerts?: number })[],
+  agents: readonly (Pick<RosterAgent, "id" | "name" | "icon"> & { alerts?: number })[],
   waiting: readonly Pick<WaitingQuestion, "conversation">[] = [],
 ): AgentEntry[] {
   const alfred = agents.find((agent) => agent.id === ALFRED_AGENT) ?? { id: ALFRED_AGENT, name: "Alfred" };
   const all = [alfred, ...agents.filter((agent) => agent.id !== ALFRED_AGENT)];
   const byId = new Map(headers.map((header) => [header.id, header]));
-  const agentOf = (conversation: string) => agentOfConversation(byId.get(conversation) ?? {}, agents);
+  const agentOf = (conversation: string) =>
+    agentOfConversation(byId.get(conversation) ?? { agent: threadTarget(conversation) }, agents);
   return all.map((agent) => ({
     id: agent.id,
     name: agent.name,
-    ...(agent.id === ALFRED_AGENT
-      ? { icon: "alfred" as const }
-      : agent.id === BUILDER_AGENT
-        ? { icon: "builder" as const }
-        : {}),
+    ...(agent.icon ? { icon: agent.icon } : {}),
     questions: waiting.filter(({ conversation }) => agentOf(conversation) === agent.id).length,
     ...(agent.alerts ? { alerts: agent.alerts } : {}),
     working: headers.some(

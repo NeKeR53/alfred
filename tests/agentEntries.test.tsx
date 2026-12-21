@@ -143,13 +143,29 @@ it("les pages, puis la section Agents : Alfred en haut, puis les autres agents a
 it("Alfred reste en haut, même quand la liste des agents le donne après les autres", () => {
   const entries = agentEntries([], () => "idle", [
     { id: "veille", name: "Veille" },
-    { id: "builder", name: "Builder" },
+    { id: "builder", name: "Builder", icon: "hammer" },
     { id: "alfred", name: "Alfred" },
   ]);
   expect(entries.map((entry) => [entry.name, entry.icon])).toEqual([
-    ["Alfred", "alfred"],
+    ["Alfred", undefined],
     ["Veille", undefined],
-    ["Builder", "builder"],
+    ["Builder", "hammer"],
+  ]);
+});
+
+it("une question posée pendant une automatisation compte pour l’agent qu’elle nomme (AP-53)", () => {
+  const entries = agentEntries(
+    [],
+    () => "idle",
+    [
+      { id: "alfred", name: "Alfred" },
+      { id: "mails", name: "Mails" },
+    ],
+    [{ conversation: "agent:mails" }],
+  );
+  expect(entries.map((entry) => [entry.id, entry.questions])).toEqual([
+    ["alfred", 0],
+    ["mails", 1],
   ]);
 });
 

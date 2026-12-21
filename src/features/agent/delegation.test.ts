@@ -6,7 +6,8 @@ const mocks = vi.hoisted(() => {
       string,
       { id: string; provider: string; coordinator?: boolean; archived: boolean; turns?: Record<string, unknown>[] }
     >,
-    runtime: {} as Record<string, { queued: { id: string }[] }>,
+    headers: [] as Record<string, unknown>[],
+    runtime: {} as Record<string, { status?: string; queued: { id: string }[] }>,
     create: vi.fn((options: Record<string, unknown>) => ({ id: `delegue-${String(options.title)}`, ...options })),
     update: vi.fn(),
     send: vi.fn(async (..._args: unknown[]) => undefined),
@@ -67,6 +68,7 @@ beforeEach(() => {
   mocks.agents.archive.mockClear();
   mocks.agents.unqueue.mockClear();
   mocks.agents.runtime = {};
+  mocks.agents.headers = [];
   mocks.waitForTurn.mockReset();
   mocks.waitForTurn.mockImplementation(async () => ({ status: "done", items: [] }));
   mocks.agents.loaded = { coord: { id: "coord", provider: "codex", coordinator: true, archived: true } };
@@ -478,6 +480,45 @@ describe("mission dans le fil unique de l’agent (AP-46)", () => {
     expect(mocks.agents.cancel).not.toHaveBeenCalled();
     expect(mocks.agents.archive).not.toHaveBeenCalled();
     expect(reports()).toEqual([]);
+  });
+
+  it("fil déjà au travail : la mission part chez un sous-agent de même fiche, au lieu d’attendre (AP-49)", async () => {
+    mailsThread([{ ...turn("running"), id: "à moi" }]);
+    mocks.agents.headers = [{ id: "fil-mails", agent: "mails", thread: true, archived: false, started: true }];
+    mocks.agents.runtime = { "fil-mails": { status: "responding", queued: [] } };
+    mocks.waitForTurn.mockImplementation(async () => turn("done", "Fait."));
+    await run({ id: "m4", goal: "Retrouve le contrat de Martin." }).done;
+    expect(mocks.agents.create).toHaveBeenCalledTimes(1);
+    const [id, message] = mocks.agents.send.mock.calls[0] as [string, { text: string }];
+    expect(id).not.toBe("fil-mails");
+    expect(message.text).toContain("Retrouve le contrat de Martin.");
+    expect(message.text).toContain("Règles de la mission");
+    expect(message.text).toContain(RETURN_CONTRACT);
+  });
+
+  it("deux missions reçues ensemble : la première prend le fil, la seconde un sous-agent (AP-49)", async () => {
+    const fil = mailsThread();
+    mocks.invoke.mockImplementation(async (command: string) => {
+      if (command === "agents.tasks.claim")
+        return [
+          { ...claimed({}), ...mission, id: "m5", goal: "Un" },
+          { ...claimed({}), ...mission, id: "m6", goal: "Deux" },
+        ];
+      return command === "agents.tasks.report" ? { coordinator: "coord", message: "Rapport" } : null;
+    });
+    const done = runReadyTasks();
+    await settle();
+    expect(mocks.agents.create).toHaveBeenCalledTimes(1);
+    const targets = mocks.agents.send.mock.calls.map(([id]) => id);
+    expect(targets.filter((id) => id === "fil-mails")).toHaveLength(1);
+    expect(targets).toHaveLength(2);
+    const [, , options] = mocks.agents.send.mock.calls.find(([id]) => id === "fil-mails") as [
+      string,
+      unknown,
+      { messageId: string },
+    ];
+    await fil.end(options.messageId, "Fait.");
+    await done;
   });
 
   it("finie pendant un rechargement, son compte rendu part sans la relancer", async () => {

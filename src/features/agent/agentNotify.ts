@@ -15,6 +15,8 @@ export interface AgentNotifyRequest {
   body?: string | null;
   tone: "info" | "success" | "warning" | "error";
   source: string;
+  /** Alfred l’a déjà dit et montré dans la pastille (AP-51) : le système n’a rien à répéter. */
+  told?: boolean;
 }
 
 const handled = new Set<string>();
@@ -34,6 +36,10 @@ async function handle(request: AgentNotifyRequest) {
   try {
     const description = request.body ?? undefined;
     notify({ title: request.title, description, tone: request.tone, source: request.source });
+    if (request.told) {
+      await invoke("ui.resolve", { requestId: request.requestId, result: { system: false } });
+      return;
+    }
     // Une panne de la notification du système n’est pas « non reçue » : sa raison remonte à l’agent.
     const system = await notifySystem(request.title, description).then(
       (received) => ({ system: received }),

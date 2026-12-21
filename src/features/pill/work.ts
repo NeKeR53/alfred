@@ -5,14 +5,16 @@
  *
  * - Seule la fenêtre principale parle : elle fait tourner les conversations, les autres en ont une copie.
  * - Un délégué se montre dans l’activité de sa coordinatrice ; un agent dans son fil a la sienne.
- * - Une conversation que l’utilisateur regarde n’est pas doublée dans la pastille.
+ * - Une conversation que l’utilisateur regarde, ou un passage d’automatisation (il a son activité), n’ouvre pas
+ *   d’activité (`quiet`) : elle compte parmi les tâches en cours de son agent (AP-50).
  * - Rien ne part si rien n’a changé : un flux de réponse modifie le store à chaque fragment, la pastille non.
  */
 import { messages } from "../../i18n";
 import { invoke } from "../../lib/native";
 import { useShell } from "../../shell/store";
+import { workAgent } from "../agent/backgroundWork";
 import type { PlanStep } from "../agent/harness";
-import { AUTOMATION_TURN, type Conversation, type ConversationRuntime, PILL_TURN } from "../agent/model";
+import { AUTOMATION_TURN, type Conversation, type ConversationRuntime, PILL_TURN, requestTurn } from "../agent/model";
 import { isViewed, useAgents } from "../agent/store";
 import { ALFRED_AGENT, knownAgents, rosterStore } from "../roster/store";
 
@@ -48,8 +50,20 @@ export function planStep(plan: readonly PlanStep[]): WorkStep | null {
   };
 }
 
+/** Titre d’une tâche, au plus (`MAX_TITLE` du cœur). */
+const MAX_TITLE = 120;
+
+/** Ce que l’agent fait là : la tâche confiée, l’automatisation, sinon la demande de l’utilisateur. */
+function taskTitle(conversation: Conversation): string {
+  const asked = conversation.thread
+    ? (requestTurn(conversation.turns)?.user.text ?? "")
+    : (conversation.taskKey ?? conversation.title);
+  const line = asked.trim().split("\n", 1)[0] ?? "";
+  return [...line].length > MAX_TITLE ? `${[...line].slice(0, MAX_TITLE - 1).join("")}…` : line;
+}
+
 function agentOf(conversation: Conversation) {
-  const id = conversation.agent ?? ALFRED_AGENT;
+  const id = workAgent(useAgents.getState().headers, conversation);
   const known = knownAgents(rosterStore.useStore.getState().data).find((agent) => agent.id === id);
   return { id, name: known?.name ?? (id === ALFRED_AGENT ? "Alfred" : id) };
 }
@@ -69,6 +83,10 @@ interface WorkPayload {
   coordinator?: string;
   /** Demande de la pastille : son plan se montre pendant la réflexion. */
   pill?: true;
+  /** Ce qui est demandé, pour la liste des tâches de l’agent. */
+  title?: string;
+  /** Déjà montrée ailleurs : une tâche de l’agent, sans activité. */
+  quiet?: true;
 }
 
 /** Ce que le cœur sait, ou va savoir, de chaque conversation au travail. */
@@ -118,17 +136,19 @@ function workOf(id: string, conversation: Conversation, state: ConversationRunti
   const turn = last?.id;
   // Une mission menée dans le fil (AP-46) se montre dans l’activité de celui qui l’a confiée.
   const coordinator = conversation.parent ?? last?.user?.mission?.coordinator;
-  // Un passage d’automatisation a déjà son activité, tenue par le cœur.
-  if (turn?.startsWith(AUTOMATION_TURN)) return null;
   const fromPill = turn?.startsWith(PILL_TURN) === true;
-  if (!fromPill && isViewed(id) && document.hasFocus()) return null;
+  // Un passage d’automatisation a déjà son activité, tenue par le cœur.
+  const quiet = turn?.startsWith(AUTOMATION_TURN) || (!fromPill && isViewed(id) && document.hasFocus());
   const worker = agentOf(conversation);
+  const title = taskTitle(conversation);
   return {
     conversation: id,
     worker,
     step: stepOf(conversation, state, worker.name),
     ...(coordinator ? { coordinator } : {}),
     ...(fromPill ? { pill: true } : {}),
+    ...(title ? { title } : {}),
+    ...(quiet ? { quiet: true } : {}),
   };
 }
 

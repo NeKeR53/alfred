@@ -46,12 +46,12 @@ export function useAlfredTraces(enabled: boolean): AgentTrace[] {
  * Range les traces entre les tours, par l’heure : `before` celles d’avant le premier tour, puis, par tour, celles
  * venues après son début et avant le tour suivant.
  */
-export function placeTraces(
+export function placeTraces<T extends { at: number }>(
   turns: readonly Pick<Turn, "id" | "startedAt">[],
-  traces: readonly AgentTrace[],
-): { before: AgentTrace[]; after: Map<string, AgentTrace[]> } {
-  const before: AgentTrace[] = [];
-  const after = new Map<string, AgentTrace[]>();
+  traces: readonly T[],
+): { before: T[]; after: Map<string, T[]> } {
+  const before: T[] = [];
+  const after = new Map<string, T[]>();
   for (const trace of traces) {
     let owner: string | undefined;
     for (const turn of turns) {

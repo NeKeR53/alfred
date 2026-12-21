@@ -47,9 +47,10 @@ export type PillPhase =
   | { kind: "typing"; change?: [string, string] }
   | { kind: "thinking" }
   | { kind: "reply"; text: string }
-  | { kind: "longReply"; conversation: string }
+  /** Réponse entière d’Alfred (AP-54) : elle se lit et défile dans la carte. */
+  | { kind: "longReply"; conversation: string; text: string }
   /** Compte rendu d’un travail fini hors de la pastille : elle paraît seule et reste jusqu’à « Fermer ». */
-  | { kind: "report"; conversation: string; text: string }
+  | { kind: "report"; conversation: string; text: string; title?: string; agent?: { id: string; name: string } }
   | { kind: "failed"; message: string; conversation?: string }
   /** Conversation vocale continue (AP-12) : ce qui a été entendu (réflexion) ou ce qui est dit (voix). */
   | { kind: "live"; stage: LiveStage; text?: string }
@@ -121,6 +122,11 @@ export const forgetQuestion = (question: string) => invoke<PillView>("pill.forge
 export const undoAction = (id: string) => invoke<PillView>("pill.undo", { id });
 export const openConversation = (conversation?: string) =>
   invoke<PillView>("pill.open", conversation ? { conversation } : {});
+
+/** Ouvre le fil d’un agent dans la fenêtre d’Alfred (AP-50) ; même destination qu’un compte rendu d’agent. */
+export const openAgent = (agent: string) => openConversation(`agent:${agent}`);
+/** L’utilisateur prend la pastille : le cœur déplace sa fenêtre et retient sa place (AP-50). */
+export const dragPill = () => invoke<void>("pill.drag");
 
 export interface ShortcutStatus {
   shortcut: string;

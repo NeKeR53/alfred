@@ -21,6 +21,8 @@ export interface RosterAgent {
   id: string;
   name: string;
   mission: string;
+  /** Icône de son métier (`agentIcon.tsx`), toujours donnée par le cœur (AP-52). */
+  icon?: string | null;
   instructions: string;
   skills: string[];
   provider?: Provider | null;

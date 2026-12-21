@@ -72,11 +72,18 @@ it("la fenêtre ne lit rien elle-même ; « Arrêter la voix » paraît pendant 
   expect(calls.filter((command) => command.startsWith("voice.speak") && command !== "voice.speak.stop")).toEqual([]);
 });
 
+const MAILS = Array.from({ length: 10 }, (_, index) => `${index + 1}. Paul : objet ${index + 1}`).join("\n");
+
 it("une réponse longue garde « Ouvrir » et « Arrêter la voix » ; la fin de la lecture retire le bouton", async () => {
   render(<PillWindow />);
-  act(() => native.emit("pill:state", { ...view, phase: { kind: "longReply", conversation: "pastille-1" } }));
+  act(() =>
+    native.emit("pill:state", { ...view, phase: { kind: "longReply", conversation: "pastille-1", text: MAILS } }),
+  );
   act(() => native.emit("voice:event", { type: "speech_started" }));
   expect(await screen.findByRole("button", { name: "Arrêter la voix" })).toBeInTheDocument();
+  // Les dix mails se lisent sur place, en liste (AP-54).
+  expect(await screen.findAllByRole("listitem")).toHaveLength(10);
+  expect(screen.getByText(/objet 10/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Ouvrir" })).toBeInTheDocument();
   act(() => native.emit("voice:event", { type: "speech_finished", interrupted: false }));
   await waitFor(() => expect(screen.queryByRole("button", { name: "Arrêter la voix" })).not.toBeInTheDocument());

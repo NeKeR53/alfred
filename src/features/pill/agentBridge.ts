@@ -6,7 +6,8 @@
  * - Dit ou écrit dans la pastille : le fil d’Alfred (AP-15), visible ensuite dans sa page. L’identifiant du fil revient
  *   au cœur, qui le garde à la place de l’ancienne conversation « Pastille » (restée dans l’historique d’Alfred).
  * - Réponse à une question (`ask_user`, carte d’accord) : la conversation qui l’a posée. Disparue entre-temps : la
- *   réponse est refusée avec la raison, rien n’est envoyé ailleurs.
+ *   réponse est refusée avec la raison, rien n’est envoyé ailleurs. Une question posée pendant une automatisation nomme
+ *   son agent (`agent:<id>`) : la réponse va dans son fil (AP-53).
  *
  * Le message attend son tour dans la file si l’agent travaille ; la coquille rend le dernier message de son tour.
  * Un message glissé dans la réponse clôt le tour de la pastille : la fin de cette réponse vaut pour les deux (AP-38).
@@ -19,8 +20,9 @@ import { isSecondaryWindow } from "../../shell/pageWindowMode";
 import { useShell } from "../../shell/store";
 import { lastAssistantText, PILL_TURN } from "../agent/model";
 import { useAgents, waitForTurn } from "../agent/store";
-import { ensureThread } from "../agent/threadActions";
+import { ensureThread, openThread } from "../agent/threadActions";
 import { letOwnerClaimFirst, openConversation, runsHere } from "../automations/agentRuns";
+import { threadTarget } from "./waiting";
 import { bindWork } from "./work";
 
 export interface PillAgentRequest {
@@ -43,8 +45,9 @@ export interface PillAgentAnswer {
 /** La conversation à écrire : le fil d’Alfred pour la pastille ; pour une réponse, la conversation qui a demandé. */
 async function target(request: PillAgentRequest): Promise<string | PillAgentAnswer> {
   if (!useAgents.getState().ready) await useAgents.getState().load();
-  if (request.pastille) {
-    const thread = await ensureThread();
+  const asker = threadTarget(request.conversation);
+  if (request.pastille || asker) {
+    const thread = await ensureThread(asker);
     await useAgents.getState().ensureLoaded(thread);
     if (!useAgents.getState().loaded[thread])
       throw new Error(useAgents.getState().loadError ?? messages().pill.conversationUnreadable);
@@ -203,7 +206,11 @@ export function bindPillAgent() {
     // Une fenêtre secondaire reçoit une copie des conversations : la fenêtre principale seule suit leur travail.
     bindWork();
     onNativeEvent("pill:open", (payload) => {
-      const { conversation, page } = payload as { conversation?: string; page?: string };
+      const { agent, conversation, page } = payload as { agent?: string; conversation?: string; page?: string };
+      if (agent) {
+        openThread(agent).catch((error: unknown) => console.warn("Fil non ouvert :", error));
+        return;
+      }
       if (page) {
         useShell.getState().openPage(page);
         return;

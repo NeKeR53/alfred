@@ -1,33 +1,42 @@
 /**
- * Un message de la pastille : une ligne quand il y tient, sinon une carte (`FloatingCard` de socle-ui). Une réponse, une
- * erreur ou un avis long ne font jamais une grosse pastille. Rien ne décide de la largeur ici : socle-ui la tient.
+ * Un message de la pastille : il va à la ligne à côté de l’avatar d’Alfred ; très long ou en plusieurs paragraphes, il
+ * passe en carte (`FloatingCard` de socle-ui). La largeur est la même dans les deux cas : socle-ui la tient.
  */
-import { type FloatingAction, FloatingCard, FloatingPill, type FloatingPillState } from "socle-ui";
+import { lazy, type ReactNode, Suspense } from "react";
+import { type FloatingAction, FloatingCard, FloatingPill, type FloatingPillState, Text } from "socle-ui";
 import { useT } from "../../i18n";
+import { AGENT_HUE, AgentIcon } from "../roster/agentIcon";
+import { ALFRED_AGENT } from "../roster/ids";
 
-/**
- * Caractères qui tiennent sur une ligne de la pastille avec des boutons à droite. La même limite sans bouton : « Arrêter
- * la voix » apparaît quand la voix commence, la réponse ne doit pas changer de forme à ce moment.
- */
-const LINE = 45;
-/** Texte d’une carte au plus (D-695 de socle-ui). */
+const LongText = lazy(() => import("./LongText"));
+
+/** Caractères d’un message qui reste dans la pastille : une phrase dite par Alfred y tient toujours (`MAX_SPOKEN`). */
+const SHORT = 200;
+/** Avatar d’Alfred : sa clochette, comme dans le menu. */
+export const ALFRED_FACE = { icon: <AgentIcon id={ALFRED_AGENT} size={14} />, hue: AGENT_HUE } as const;
+/** Texte simple d’une carte au plus (D-695 de socle-ui) ; au-delà, il défile (D-711). */
 const MAX_BODY = 300;
 
 const length = (text: string) => [...text].length;
 
-export function fitsLine(text: string): boolean {
-  return !text.includes("\n") && length(text) <= LINE;
+export function fitsPill(text: string): boolean {
+  return !text.includes("\n") && length(text) <= SHORT;
 }
 
-/** Le texte d’une carte : entier s’il tient, sinon ses premières phrases entières ; sans phrase courte, des mots entiers. */
-export function cardBody(text: string): string {
+/**
+ * Le texte d’une carte, toujours entier (AP-54) : quelques phrases en texte simple ; une liste, plusieurs paragraphes
+ * ou un long texte, mis en forme, défilent dans la carte. Le texte brut paraît le temps de charger la mise en forme.
+ */
+export function cardText(text: string): { body: string } | { content: ReactNode } {
   const whole = text.trim();
-  if (length(whole) <= MAX_BODY) return whole;
-  const start = [...whole].slice(0, MAX_BODY).join("");
-  const sentences = /^[\s\S]*[.!?…](?=\s)/.exec(start)?.[0];
-  if (sentences) return sentences;
-  const words = [...start].slice(0, MAX_BODY - 1).join("");
-  return `${words.replace(/\s+\S*$/, "")}…`;
+  if (length(whole) <= MAX_BODY && !whole.includes("\n")) return { body: whole };
+  return {
+    content: (
+      <Suspense fallback={<Text>{whole}</Text>}>
+        <LongText text={whole} />
+      </Suspense>
+    ),
+  };
 }
 
 /** Le message d’un état et ses boutons ; `null` : l’état reste une pastille (écoute, saisie, délai d’annulation). */
@@ -41,7 +50,7 @@ function messageOf(state: FloatingPillState): { text: string; actions: readonly 
 /** Vrai quand cet état se montre en carte. */
 export function needsCard(state: FloatingPillState): boolean {
   const message = messageOf(state);
-  return message !== null && !fitsLine(message.text);
+  return message !== null && !fitsPill(message.text);
 }
 
 export function MessageSurface({
@@ -52,7 +61,7 @@ export function MessageSurface({
   onDismiss,
 }: {
   state: FloatingPillState;
-  /** Titre de la carte quand le message ne tient pas sur une ligne : la demande, ou ce qui se passe. */
+  /** Titre de la carte quand le message ne tient pas dans la pastille : la demande, ou ce qui se passe. */
   title: string;
   pending?: number;
   onAction: (id: string) => void;
@@ -63,12 +72,21 @@ export function MessageSurface({
   // La carte porte déjà son bouton « Fermer ».
   const actions = message?.actions.filter((action) => action.label !== p.close) ?? [];
   if (!message)
-    return <FloatingPill name={p.name} state={state} pending={pending} onAction={onAction} onDismiss={onDismiss} />;
+    return (
+      <FloatingPill
+        name={p.name}
+        state={{ ...ALFRED_FACE, ...state }}
+        pending={pending}
+        onAction={onAction}
+        onDismiss={onDismiss}
+      />
+    );
   return (
     <FloatingCard
       name={p.name}
+      {...ALFRED_FACE}
       question={title}
-      body={cardBody(message.text)}
+      {...cardText(message.text)}
       {...(actions.length > 0 ? { actions, onAction } : {})}
       pending={pending}
       onClose={onDismiss}

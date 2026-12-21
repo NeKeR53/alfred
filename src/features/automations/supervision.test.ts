@@ -83,7 +83,8 @@ it("un échec prévient : « Ouvrir » mène à son Historique, « Reprendre ave
   });
   const [shown] = useNotifications.getState().items;
   expect(shown).toMatchObject({ title: "« Tickets depuis les mails » a échoué", tone: "error", source: "Jira" });
-  expect(mocks.notifySystem).toHaveBeenCalledWith("« Tickets depuis les mails » a échoué", "Jira ne répond pas.");
+  // Alfred le dit dans la pastille (AP-51) : le système ne le répète pas.
+  expect(mocks.notifySystem).not.toHaveBeenCalled();
   shown?.action?.run();
   expect(mocks.openActivity).toHaveBeenCalledWith({ history: { kind: "automation", subject: "tickets" } });
   expect(shown?.actions?.[0]?.label).toBe("Reprendre avec Jira");

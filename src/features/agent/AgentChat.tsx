@@ -13,21 +13,24 @@ import {
   SkeletonGroup,
   Stack as SocleStack,
 } from "socle-ui";
+import { useShallow } from "zustand/react/shallow";
 import { useT } from "../../i18n";
 import { Row, Text } from "../../kit";
 import { useShell } from "../../shell/store";
 import { ALFRED_AGENT } from "../roster/store";
 import { useAlfredTraces } from "../roster/traces";
+import { backgroundWorkOf } from "./backgroundWork";
 import { Composer } from "./Composer";
 import { GitSummaryPill, type useWorkspaceGit } from "./ConversationList";
 import { PROVIDER_LABEL } from "./harness";
-import { type Conversation, type ConversationRuntime, MAX_TITLE_LENGTH } from "./model";
+import { type Conversation, type ConversationHeader, type ConversationRuntime, MAX_TITLE_LENGTH } from "./model";
 import { modelChoiceLabel, useHarnessModels } from "./panel/agentPreferences";
 import { livePlan } from "./panel/PlanSteps";
 import { usePlanInPanel } from "./planPanel";
 import { useAgents } from "./store";
 import { ConversationQuestion, Transcript } from "./Transcript";
 
+const NO_WORK: ConversationHeader[] = [];
 const idle: ConversationRuntime = { status: "idle", approvals: [], questions: [], queued: [] };
 
 export function AgentChat({
@@ -96,6 +99,9 @@ export function AgentChat({
   const traces = useAlfredTraces(
     Boolean(conversation?.thread) && (conversation?.agent ?? ALFRED_AGENT) === ALFRED_AGENT,
   );
+  // Ses passages d’automatisation et ses sous-agents se lisent dans son fil, à leur heure (AP-48).
+  const threadAgent = conversation?.thread ? (conversation.agent ?? ALFRED_AGENT) : undefined;
+  const work = useAgents(useShallow((state) => (threadAgent ? backgroundWorkOf(state.headers, threadAgent) : NO_WORK)));
   const models = useHarnessModels(conversation?.provider ?? "claude", conversation?.cwd || spacePath || "");
   // Le nom de la conversation : borné par ChatPage (`title`) pour laisser la place au reste de la barre.
   const titleEdit = (
@@ -183,11 +189,12 @@ export function AgentChat({
           </Alert>
         }
       />
-    ) : conversation && (conversation.turns.length || traces.length) ? (
+    ) : conversation && (conversation.turns.length || traces.length || work.length) ? (
       <Transcript
         conversation={conversation}
         runtime={runtime}
         traces={traces}
+        work={work}
         context={{
           modelLabel: modelChoiceLabel(
             { provider: conversation.provider, model: conversation.model, effort: conversation.effort },

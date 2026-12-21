@@ -26,10 +26,27 @@ export interface PillActivity {
   open?: { kind: "conversation" | "page"; target: string };
 }
 
-/** Un agent au travail. */
+/** Une tâche en cours d’un agent : une de ses conversations qui travaille. */
+export interface PillTask {
+  conversation: string;
+  title: string;
+  /** L’étape en cours. */
+  step: string;
+  startedAt: number;
+}
+
+/** Un agent au travail, et ses tâches. */
 export interface PillWorker {
   id: string;
   name: string;
+  tasks?: PillTask[];
+}
+
+/** Un agent de l’espace, pour son avatar : au travail ou non. */
+export interface PillCard {
+  id: string;
+  name: string;
+  icon?: string | null;
 }
 
 export interface ActivitiesView {
@@ -57,6 +74,9 @@ export function asView(value: unknown): ActivitiesView | null {
 export const readActivities = () => invoke<ActivitiesView>("pill.activities.state");
 export const stopActivity = (id: string) =>
   invoke<{ stopped: boolean; message?: string | null }>("pill.activities.stop", { id });
+/** Arrête la tâche d’un agent, qu’elle ait une activité ou non. */
+export const stopTask = (conversation: string) =>
+  invoke<{ stopped: boolean; message?: string | null }>("pill.activities.stopTask", { conversation });
 export const openActivity = (id: string) => invoke<ActivitiesView>("pill.activities.open", { id });
 export const hideActivities = () => invoke<ActivitiesView>("pill.activities.hide");
 export const readActivitiesSetting = () => invoke<{ show: boolean }>("pill.activities.settings");
@@ -67,6 +87,8 @@ const LEVELS = 7;
 
 interface ActivitiesStore {
   view: ActivitiesView;
+  /** Agents qui peuvent travailler ici (`roster.list`), Alfred compris ; vide tant que la liste n’est pas lue. */
+  roster: PillCard[];
   /** Niveaux récents de l’écoute principale, de 0 à 1. */
   levels: number[];
   /** Un « Arrêter » refusé : dit dans la pastille, l’activité reste. */
@@ -77,6 +99,7 @@ interface ActivitiesStore {
 
 export const useActivities = create<ActivitiesStore>((set, get) => ({
   view: NO_ACTIVITIES,
+  roster: [],
   levels: [],
   notice: null,
   setNotice: (notice) => set({ notice }),
@@ -101,6 +124,16 @@ export const useActivities = create<ActivitiesStore>((set, get) => ({
       if (get().view.activities[0]?.id !== id) return;
       set({ levels: [...get().levels, levelOf(rms)].slice(-LEVELS) });
     });
+    // Sans le magasin de la coquille, que la pastille ne charge pas. En panne, les avatars connus restent.
+    const readRoster = () =>
+      void invoke<{ agents?: (PillCard & { available?: boolean })[] } | null>("roster.list").then(
+        (list) => {
+          if (Array.isArray(list?.agents)) set({ roster: list.agents.filter((agent) => agent.available !== false) });
+        },
+        (error: unknown) => console.warn("Agents non lus par la pastille :", error),
+      );
+    const stopRoster = ["roster:changed", "space:changed"].map((event) => onNativeEvent(event, readRoster));
+    readRoster();
     readActivities().then(
       // Un événement arrivé pendant la lecture est plus récent : il garde la main.
       (view) => {
@@ -114,6 +147,7 @@ export const useActivities = create<ActivitiesStore>((set, get) => ({
     return () => {
       stopState();
       stopLevels();
+      for (const stop of stopRoster) stop();
     };
   },
 }));

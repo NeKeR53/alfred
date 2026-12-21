@@ -1736,6 +1736,87 @@ Demande (2026-12-21) : « Alfred est arrêté et j’ai travaux en cours » ; «
 - **Réponse arrêtée.** Les questions qu’elle a posées partent avec elle (`pill.withdraw`) ; les plus anciennes restent.
 - **Mission rendue avec une question.** Elle est finie : elle quitte les travaux en cours.
 
+### AP-48. Le fil montre tout ce que fait l’agent
+
+Demande (2026-12-21) : « je vais dans le fil d’un agent, je ne vois pas ce qu’il est en train de faire » ; « il y a
+différents fils qui sont masqués » ; « le fil, c’est la conversation de l’agent, une seule ». Complète AP-46.
+
+- **Travaux de fond.** Un passage d’automatisation et une tâche de sous-agent gardent leur conversation du harnais (droits
+  propres, A-15). Ils se montrent dans le fil de l’agent, à leur heure (`backgroundWork.ts`).
+- **En cours.** La demande, le travail en direct et l’accord à donner sont dans le fil.
+- **Fini.** Un compte rendu (`AgentReport`), avec son heure. Tout le travail se lit au dépli. Les trois derniers sont ouverts.
+- **Rien ne s’ouvre à part.** « Ouvrir » un passage ou une tâche mène au fil de l’agent. Un travail qui finit pendant que le fil est ouvert est déjà lu.
+- **L’agent le sait.** Au message suivant, il reçoit la liste de ses passages finis depuis le tour d’avant.
+- **Chargement.** Les en-têtes sont déjà en mémoire : aucune lecture de plus. Le contenu d’un travail fini se lit au dépli.
+
+### AP-49. Une mission de plus va à un sous-agent
+
+- Le fil de l’agent est libre : la mission y va (AP-46). Il travaille : elle part chez un sous-agent de même fiche, au
+  lieu d’attendre. Deux missions reçues ensemble : la première prend le fil.
+- Un sous-agent ne confie rien à son tour. Son travail se lit dans le fil de l’agent (AP-48).
+- Builder ne mène qu’une mission à la fois : deux changements de la même page se marcheraient dessus.
+
+### AP-50. La pastille montre les agents
+
+Demande (2026-12-21) : largeur fixe, texte dicté au fur et à mesure, pastille à déplacer, avatars des agents, tâches au
+clic. Maquette A choisie. Modifie AP-36 et AP-39. Composants de socle-ui 7.1.1 (D-709, D-710).
+
+- **Largeur.** 400 px dans tous les états. Le texte va à la ligne, la pastille grandit vers le haut.
+- **En haut.** Un avatar par agent de l’espace, avec l’icône de son métier. Un anneau tourne : il travaille. Libre, il est
+  atténué. La liste vient de `roster.list` ; lente ou en panne, les agents au travail se montrent quand même.
+- **Au clic.** Ses tâches en cours : la demande, l’étape, la durée, « Arrêter » ; « Ouvrir » mène à son fil.
+- **Tâches.** `pill.work` porte le titre (`title`). `quiet` : déjà montrée ailleurs (fil regardé, passage), elle compte
+  parmi les tâches, sans activité de plus. `alfred agents` donne les mêmes tâches (`doing`) : Alfred répond à « que fait
+  Mails ? » sans le déranger.
+- **Déplacement.** Prise hors d’un bouton ou d’un champ, au-delà de 4 px, elle suit la main (`pill.drag`). Sa place se
+  garde en part d’écran (`pill.anchor`) : elle vaut pour un autre écran et une autre hauteur.
+
+### AP-51. Alfred vient dire et montrer les retours de fond
+
+Demande (2026-12-21) : « il a fait le relevé de mails, mais Alfred n’en rend pas compte ; j’ai juste une notification
+Windows » ; « je veux qu’Alfred me parle pour me rendre compte ». Modifie AP-21 et A-32.
+
+- **Un travail de fond ne parle pas à l’utilisateur.** Il appelle `alfred notify` une fois, à la fin, avec une phrase à
+  dire (`--say`). Rien de neuf : il ne dit rien.
+- **Alfred** le dit à voix haute, à son tour : jamais par-dessus une réunion ou une dictée. Il le montre dans une carte de
+  la pastille, au nom de l’agent ; « Ouvrir » mène au fil. Une trace reste dans le fil d’Alfred (`pill/tell.rs`).
+- **Automatisation sans agent.** `shell.notify` suit le même chemin, au nom de son responsable.
+- **Échec.** Alfred dit le premier échec, pas les suivants tant qu’il n’est pas vu. « Me prévenir quand elle agit » : dit
+  aussi, sauf si le passage a déjà parlé.
+- **Tâche confiée par Alfred.** Son retour est dit à voix haute, même demandée au clavier.
+- **Plus de notification du système** pour ces retours. La notification d’Alfred reste dans la cloche.
+
+### AP-52. L’icône du métier
+
+- `icon` dans la fiche, choisie par Alfred (`propose_agent`) ou à la main. Absente : tirée du nom, puis de la mission.
+- Une seule liste, lue par le cœur et l’interface : `src/features/roster/agentIcons.json`.
+- Elle se montre partout : menu, fil, panneau, Réglages, pastille.
+
+### AP-53. Un brouillon préparé en tâche de fond se valide dans la pastille
+
+Question (2026-12-21) : « comment ça se passe quand l’agent mail me propose un brouillon dans la pastille ? » Dans une
+conversation, AP-3 à AP-5 le faisaient déjà. Pendant une automatisation, l’agent ne pouvait que prévenir.
+
+- **Pendant un passage**, `alfred ask_user` est permis pour une action à valider. L’élément porte le contenu entier
+  (`show`) et son action. Le passage finit sans attendre.
+- **Alfred** dit la question à voix haute et montre la carte, au nom de l’agent. « Montre-moi » affiche le brouillon :
+  Envoyer (annulable 5 s), Modifier, Annuler ; ou à la voix.
+- **La réponse** va dans le fil de l’agent (`agent:<id>`), avec le contenu montré : le fil envoie exactement ce que
+  l’utilisateur a lu. « Modifier » lui fait préparer une nouvelle version, puis reposer la question.
+- **Sans réponse**, la question reste en attente et compte dans le menu et le panneau de l’agent.
+
+### AP-54. L’agent répond à Alfred avec tout le contenu ; la pastille le montre
+
+Demande (2026-12-21) : « si je lui demande de lire mes mails, qu’Alfred le délègue et que l’agent ne lui répond pas avec
+les dix mails reçus, ça la fout mal. »
+
+- **L’agent** donne tout le contenu demandé, pas un résumé (`MISSION_REPORT`, `RETURN_CONTRACT`).
+- **Alfred** reçoit la réponse entière avec le rapport (8 000 caractères au plus, la suite par `read_report`), et la
+  consigne de répondre avec ce contenu. Un module secret garde sa règle : rien ne sort de sa conversation.
+- **La pastille** montre la réponse entière d’Alfred dans une carte qui défile, mise en forme (12 000 caractères au
+  plus). Elle ne renvoie plus à la conversation. « Ouvrir » reste. Un compte rendu suit la même règle.
+- **La voix** dit seulement l’essentiel, comme avant.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -1763,6 +1844,8 @@ Demande (2026-12-21) : « Alfred est arrêté et j’ai travaux en cours » ; «
 23. AP-44 : nouvel agent avec tous les droits, actif dès que l’utilisateur le demande.
 24. AP-45 : Alfred confie tout travail, à un agent ou à un worker ; le cœur lui refuse de le faire.
 25. AP-46 et AP-47 : missions dans le fil unique de l’agent ; panneau sans plan ni question périmés.
+26. AP-48 à AP-53 : tout dans le fil, sous-agents, pastille avec les agents, retours dits par Alfred, icône du métier, brouillon d’un passage validé dans la pastille.
+27. AP-54 : réponse entière de l’agent à Alfred, lue dans la pastille.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

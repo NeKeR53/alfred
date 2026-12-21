@@ -5,7 +5,7 @@
  */
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { invoke, notifySystem, onNativeEvent } from "../../lib/native";
+import { invoke, onNativeEvent } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { openActivity } from "../activity/open";
 import { setComposerDraft } from "../agent/drafts";
@@ -83,10 +83,7 @@ export function showAlert(alert: AutomationAlert) {
       { label: t.resumeWith(alert.ownerName), run: () => void resumeWithAgent(alert.automation, alert.report) },
     ],
   });
-  // Le système aussi : rien ne le montre quand Alfred est caché. Sa panne n’empêche pas la notification d’Alfred.
-  void notifySystem(title, description).catch((failure: unknown) =>
-    console.warn("Notification du système impossible :", errorMessage(failure)),
-  );
+  // Pas de notification du système : Alfred le dit et le montre dans la pastille (AP-51, `pill/tell.rs`).
 }
 
 let bound = false;

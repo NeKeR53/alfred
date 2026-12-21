@@ -16,8 +16,10 @@ import { recordMonitorEvent } from "../../shell/performance/performanceMonitor";
 import { isCreator, useShell } from "../../shell/store";
 import { bindMainWindowClose } from "../../shell/windowClose";
 import { ALFRED_AGENT, BUILDER_AGENT, knownAgents, rosterStore, workingAgents } from "../roster/store";
+import { tracesStore } from "../roster/traces";
 import { speakReply } from "../voice/api";
 import { spokenContext } from "../voice/spokenRequest";
+import { backgroundNews, isAutomationRun, splitContract, threadShowing } from "./backgroundWork";
 import {
   type AgentTask,
   type ApprovalRequest,
@@ -57,7 +59,6 @@ import {
   type QueuedMessage,
   replayedHistory,
   requestTurn,
-  splitReport,
   type Turn,
   type TurnItem,
   type UserMessage,
@@ -629,7 +630,10 @@ export const useAgents = create<AgentState>((set, get) => {
    * Conversation affichée : ouverte sur la page Agent, ou dans le panneau d’agent visible de la page affichée. Comme
    * dans OneApp, une conversation affichée ne notifie pas.
    */
-  const isViewed = (id: string) => {
+  const isViewed = (id: string): boolean => {
+    // Un travail de fond se lit dans le fil de son agent (AP-48).
+    const shownIn = threadShowing(get().headers, id);
+    if (shownIn && shownIn !== id && isViewed(shownIn)) return true;
     const shell = useShell.getState();
     if (shell.embedded[id]) return true;
     if (shell.view.kind === "agent") return get().activeId === id;
@@ -739,7 +743,7 @@ export const useAgents = create<AgentState>((set, get) => {
         turns: [...latest.turns.slice(0, -1), finished],
         updatedAt: Date.now(),
         unread: !viewed,
-        preview: plainText(splitReport(lastAssistantText(finished)).text).slice(0, 200) || latest.preview,
+        preview: plainText(splitContract(lastAssistantText(finished)).text).slice(0, 200) || latest.preview,
         pendingQuestion: question,
       };
     });
@@ -825,6 +829,10 @@ export const useAgents = create<AgentState>((set, get) => {
       }
     }
     speak();
+    // Un travail de fond ne s’annonce pas lui-même : Alfred en rend compte (AP-51). Une question sans coordinatrice
+    // pour y répondre attend l’utilisateur.
+    const entrusted = Boolean(conversation.parent || turn.user.mission);
+    if (entrusted || (!question && (isAutomationRun(conversation) || turn.id.startsWith(AUTOMATION_TURN)))) return;
     const title = get().loaded[id]?.title ?? conversation.title;
     if (finished && question)
       announceSystem("attention", id, messages().agent.store.systemAwaitsAnswer(title), question);
@@ -979,6 +987,32 @@ export const useAgents = create<AgentState>((set, get) => {
   /** Règle de délégation que connaît la session ouverte de chaque conversation d’Alfred. */
   const knownTeam = new Map<string, string>();
 
+  /** Heure du dernier relevé des travaux de fond donné à chaque fil. */
+  const knownNews = new Map<string, number>();
+
+  /**
+   * Ce que l’agent a fait sans l’utilisateur depuis son dernier message, et ce qu’Alfred a dit au nom des autres : il
+   * sait de quoi parle « Et le deuxième ? » (AP-48). Rien de neuf : rien n’est ajouté.
+   */
+  const newsFor = (conversation: Conversation): string => {
+    if (!conversation.thread) return "";
+    const agent = conversation.agent ?? ALFRED_AGENT;
+    const since = knownNews.get(conversation.id) ?? conversation.turns.at(-2)?.startedAt ?? conversation.createdAt;
+    knownNews.set(conversation.id, Date.now());
+    const told =
+      agent === ALFRED_AGENT
+        ? (tracesStore.useStore.getState().data ?? [])
+            .filter((trace) => trace.kind === "information" && trace.to === ALFRED_AGENT && trace.at > since)
+            .slice(-5)
+            .map((trace) => `- ${trace.fromName} : ${trace.text.slice(0, 400)}`)
+            .join("\n")
+        : "";
+    const news = [backgroundNews(get().headers, agent, since), told].filter(Boolean).join("\n");
+    return news
+      ? `\n\n<contexte titre="Fait en arrière-plan depuis le dernier message, déjà visible dans le fil">\n${news}\n</contexte>`
+      : "";
+  };
+
   /** Conversation où Alfred parle à l’utilisateur : il y confie tout travail (AP-45). */
   const delegates = (conversation: Conversation) =>
     (conversation.agent ?? ALFRED_AGENT) === ALFRED_AGENT &&
@@ -993,9 +1027,10 @@ export const useAgents = create<AgentState>((set, get) => {
   const withTeam = (id: string, userMessage: UserMessage): string => {
     const conversation = current(id);
     const team = delegationLines();
-    if (!conversation || !delegates(conversation) || knownTeam.get(id) === team) return outgoingText(userMessage);
+    const text = `${outgoingText(userMessage)}${conversation ? newsFor(conversation) : ""}`;
+    if (!conversation || !delegates(conversation) || knownTeam.get(id) === team) return text;
     knownTeam.set(id, team);
-    return `${outgoingText(userMessage)}\n\n<contexte titre="Consigne d’Alfred à jour : elle remplace la précédente">\n${team}\n</contexte>`;
+    return `${text}\n\n<contexte titre="Consigne d’Alfred à jour : elle remplace la précédente">\n${team}\n</contexte>`;
   };
 
   /** Une reprise refusée par le CLI : la session est remplacée par une neuve qui rejoue l’historique. */
@@ -1985,7 +2020,8 @@ export const useAgents = create<AgentState>((set, get) => {
 
     async show(id) {
       useShell.getState().setView({ kind: "agent" });
-      await get().open(id);
+      // Un travail de fond se lit dans le fil de son agent (AP-48).
+      await get().open(threadShowing(get().headers, id) ?? id);
     },
 
     async ensureLoaded(id) {

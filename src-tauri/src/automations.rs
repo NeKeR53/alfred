@@ -1640,7 +1640,13 @@ async fn call_capability(
             if !["info", "success", "warning", "error"].contains(&tone.as_str()) {
                 return Err(AppError::new("Ton inconnu : info, success, warning ou error."));
             }
-            let payload = json!({ "title": title, "body": body, "tone": tone, "source": automation.name });
+            // AP-51 : la nouvelle d’une automatisation, Alfred la dit et la montre, au nom de son responsable.
+            let owner = supervision::owner_of(automation, &supervision::trigger_owners(state));
+            crate::pill::tell::tell(
+                state,
+                crate::pill::tell::Told { agent: &owner, title: &title, body: body.as_deref(), say: None, run: Some(&automation.id) },
+            );
+            let payload = json!({ "title": title, "body": body, "tone": tone, "source": automation.name, "told": true });
             let shown = state.ask_ui("agent:notify", payload, NOTIFY_WAIT).await?;
             let mut result = json!({ "shown": true, "system": shown["system"].as_bool().unwrap_or(false) });
             if let Some(error) = shown["systemError"].as_str() {
@@ -1658,7 +1664,8 @@ fn unattended(name: &str, minutes: u32) -> String {
         "Tu es lancé par l’automatisation « {name} » d’Alfred. Personne ne regarde : ne pose aucune question et n’attends aucun accord. \
 Tu peux appeler les fonctions de l’espace par la CLI `alfred` (Code Mode : `alfred api` pour leurs types, puis `alfred run` ; écritures comprises) et écrire dans ton dossier de travail, rien d’autre : \
 ni pages, ni modules, ni réglages, ni fichiers hors de ce dossier. Tu as {minutes} minutes au plus. \
-Si tu es bloqué, arrête-toi et dis pourquoi en une phrase. Termine par un compte rendu court de ce que tu as fait."
+Si tu es bloqué, arrête-toi et dis pourquoi en une phrase. Termine par un compte rendu court de ce que tu as fait. {}",
+        crate::pill::tell::HOW_TO_TELL
     )
 }
 
@@ -1911,7 +1918,8 @@ fn unattended_here(name: &str, minutes: u32) -> String {
         "Ce message vient de l’automatisation « {name} » d’Alfred, pas de l’utilisateur. Personne ne regarde : ne pose aucune question et n’attends aucun accord. \
 Pour ce tour, tu peux appeler les fonctions de l’espace par la CLI `alfred` (Code Mode : `alfred api` pour leurs types, puis `alfred run` ; écritures comprises) et écrire dans ton dossier de travail, rien d’autre : \
 ni pages, ni modules, ni réglages, ni fichiers hors de ce dossier. Tu as {minutes} minutes au plus. \
-Si tu es bloqué, arrête-toi et dis pourquoi en une phrase. Termine par un compte rendu court de ce que tu as fait."
+Si tu es bloqué, arrête-toi et dis pourquoi en une phrase. Termine par un compte rendu court de ce que tu as fait. {}",
+        crate::pill::tell::HOW_TO_TELL
     )
 }
 

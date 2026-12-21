@@ -49,9 +49,9 @@ const AGENT_PAGE_NOTE: &str = "Page agent : Alfred la dessine lui-même avec la 
 
 const SCOPED_TOOLS: [&str; 7] = ["check", "db_schema", "db_query", "wait_for_event", "cancel_wait", "plan", "view"];
 
-/// Outils de plus d’un passage d’automatisation (AP-21) : lire la mémoire, prévenir l’utilisateur, lire les comptes
-/// rendus des passages (A-28).
-const PASSAGE_TOOLS: [&str; 4] = ["memory_search", "memory_read", "notify", "automation_reports"];
+/// Outils de plus d’un passage d’automatisation (AP-21) : lire la mémoire, prévenir l’utilisateur, lui montrer une
+/// action à valider (AP-53), lire les comptes rendus des passages (A-28).
+const PASSAGE_TOOLS: [&str; 5] = ["memory_search", "memory_read", "notify", "ask_user", "automation_reports"];
 
 /// Fonction offerte à un agent lancé par une page : son nom, et les entrées que le modèle ne peut pas changer.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1782,7 +1782,10 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
         "theme" => crate::user_themes::agent_tool(state, args).await,
         "view" => crate::conversation_views::agent_tool(state, conversation, args).await,
         "ask_user" => {
-            if crate::agents::delegation::runs_for_another(state, conversation) {
+            // Un passage montre une action à valider (AP-53) ; un délégué, même d’un passage, ne parle à personne.
+            let passage = crate::pill::tell::passage_of(state, conversation).is_some()
+                && !crate::agents::delegation::is_delegate_conversation(state, conversation);
+            if !passage && crate::agents::delegation::runs_for_another(state, conversation) {
                 return Err(AppError::new(
                     "Une tâche déléguée ne pose pas de question à l’utilisateur : rends `needs_information` avec ta question.",
                 ));

@@ -18,12 +18,14 @@ import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { useShell } from "../../shell/store";
+import { isBackgroundWork, workAgent } from "../agent/backgroundWork";
 import { AUTOMATION_TURN, type Conversation, lastAssistantText } from "../agent/model";
 import { moduleOf, moduleRule } from "../agent/moduleModel";
 import { loadPageChoice } from "../agent/pageChoices";
 import { declaredModel, modelSummary, pageAgentModelOf } from "../agent/pageModel";
 import { useAgentPreferences } from "../agent/panel/agentPreferences";
 import { useAgents, waitForTurn } from "../agent/store";
+import { openThread } from "../agent/threadActions";
 import { secretRefused } from "../aiModels/secret";
 
 /** Page dont l’agent tient une conversation neuve d’automatisation. */
@@ -365,8 +367,12 @@ export function bindAutomationAgents() {
   listen("automation:oneShot", handleOneShot);
 }
 
-/** Ouvre une conversation dans la page Agent (lien depuis une automatisation). */
+/** Ouvre une conversation dans la page Agent ; un travail de fond s’ouvre dans le fil de son agent (AP-48). */
 export async function openConversation(id: string) {
+  if (!useAgents.getState().ready) await useAgents.getState().load();
+  const { headers } = useAgents.getState();
+  const header = headers.find((known) => known.id === id);
+  if (header && isBackgroundWork(header)) return openThread(workAgent(headers, header));
   await useAgents.getState().ensureLoaded(id);
   await useAgents.getState().open(id);
   useShell.getState().setView({ kind: "agent" });

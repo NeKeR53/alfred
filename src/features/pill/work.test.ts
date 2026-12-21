@@ -28,7 +28,10 @@ let stop: () => void;
 function work(id: string, conversation: Partial<Conversation> & { turn?: string } = {}, status = "responding") {
   const { turn = "t1", ...rest } = conversation;
   useAgents.setState((state) => ({
-    loaded: { ...state.loaded, [id]: { id, turns: [{ id: turn }], ...rest } as unknown as Conversation },
+    loaded: {
+      ...state.loaded,
+      [id]: { id, title: "Lire les mails", turns: [{ id: turn }], ...rest } as unknown as Conversation,
+    },
     runtime: { ...state.runtime, [id]: { status, planLive: true, queued: [] } as unknown as ConversationRuntime },
   }));
 }
@@ -77,38 +80,51 @@ it("dit le début, chaque étape, puis la fin ; un fragment de réponse n’envo
   await settle();
   work("c1", { agent: "builder", plan: plan("completed", "inProgress") }, "idle");
   await settle();
-  const worker = { id: "builder", name: "Builder" };
+  const task = { conversation: "c1", worker: { id: "builder", name: "Builder" }, title: "Lire les mails" };
   expect(sent).toEqual([
-    { conversation: "c1", worker, step: { label: "Builder travaille" } },
-    { conversation: "c1", worker, step: { label: "2/2 · Écrire la page", progress: 0.5 } },
-    { conversation: "c1", worker },
+    { ...task, step: { label: "Builder travaille" } },
+    { ...task, step: { label: "2/2 · Écrire la page", progress: 0.5 } },
+    task,
   ]);
 });
 
-it("un délégué nomme sa coordinatrice ; un passage d’automatisation a déjà son activité", async () => {
-  work("d1", { parent: "coord", agent: "builder" });
-  work("a1", { turn: "automation-r1" });
+it("un délégué nomme sa coordinatrice ; un passage d’automatisation compte parmi les tâches, sans autre activité", async () => {
+  work("d1", { parent: "coord", agent: "builder", taskKey: "page-builds" });
+  work("a1", { turn: "automation-r1", agent: "mails", title: "Tri du matin" });
   await settle();
-  expect(sent).toEqual([expect.objectContaining({ conversation: "d1", coordinator: "coord" })]);
+  expect(sent).toEqual([
+    expect.objectContaining({ conversation: "d1", coordinator: "coord", title: "page-builds" }),
+    expect.objectContaining({ conversation: "a1", quiet: true, title: "Tri du matin" }),
+  ]);
 });
 
-it("la conversation regardée n’est pas doublée : elle paraît quand on quitte la fenêtre ou la page", async () => {
+it("la conversation regardée reste une tâche de son agent, sans activité (AP-50)", async () => {
   vi.mocked(document.hasFocus).mockReturnValue(true);
   useAgents.setState({ activeId: "c1" });
   work("c1");
   await settle();
-  expect(sent).toEqual([]);
+  expect(sent.at(-1)).toMatchObject({ quiet: true, step: { label: "Alfred travaille" } });
   vi.mocked(document.hasFocus).mockReturnValue(false);
   window.dispatchEvent(new Event("blur"));
   await settle();
-  expect(sent).toHaveLength(1);
+  expect(sent.at(-1)).not.toHaveProperty("quiet");
   vi.mocked(document.hasFocus).mockReturnValue(true);
   window.dispatchEvent(new Event("focus"));
   await settle();
-  expect(sent[1]).not.toHaveProperty("step");
+  expect(sent.at(-1)).toHaveProperty("quiet", true);
   useShell.setState({ view: { kind: "activity" } as never });
   await settle();
-  expect(sent[2]).toHaveProperty("step");
+  expect(sent.at(-1)).not.toHaveProperty("quiet");
+  expect(sent).toHaveLength(4);
+});
+
+it("dans le fil d’un agent, le titre est la demande de l’utilisateur, sur une ligne", async () => {
+  const turns = [
+    { id: "t1", user: { text: "Lis mes dix derniers mails\net dis-moi", attachments: [], contexts: [] }, items: [] },
+  ] as never;
+  work("fil", { thread: true, agent: "mails", turns });
+  await settle();
+  expect(sent[0]).toMatchObject({ title: "Lis mes dix derniers mails" });
 });
 
 it("la demande de la pastille se suit même regardée, et se ferme avant le message suivant", async () => {

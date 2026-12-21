@@ -390,8 +390,37 @@ pub(super) fn after_run(state: &Arc<AppState>, space: &Space, automation: &Autom
             }),
         );
     };
+    // Alfred le dit (AP-51), sauf si le passage a déjà parlé, ou si l’échec dure : il ne se répète pas à chaque passage.
+    let spoke = [Some(automation.id.as_str()), report.value["conversation"].as_str()]
+        .into_iter()
+        .flatten()
+        .fold(false, |spoke, run| crate::pill::tell::take_told(run) || spoke);
+    let tell = |title: String, body: Option<String>| {
+        crate::pill::tell::tell(
+            state,
+            crate::pill::tell::Told {
+                agent: &report.owner,
+                title: &crate::i18n::translate(&title),
+                body: body.as_deref(),
+                ..Default::default()
+            },
+        );
+    };
     match result {
         Err(error) => {
+            let known = lock_db(state).ok().is_some_and(|db| {
+                db.query_row(
+                    "SELECT unseen_failure = '1' FROM automations WHERE space = ?1 AND id = ?2",
+                    params![key, automation.id],
+                    |row| row.get::<_, Option<bool>>(0),
+                )
+                .ok()
+                .flatten()
+                .unwrap_or(false)
+            });
+            if !known {
+                tell(crate::i18n::fr(format!("L’automatisation « {} » a échoué", automation.name)), Some(crate::i18n::translate(&error.message)));
+            }
             let flagged = lock_db(state).and_then(|db| {
                 db.execute("UPDATE automations SET unseen_failure = '1' WHERE space = ?1 AND id = ?2", params![key, automation.id])?;
                 Ok(())
@@ -402,7 +431,12 @@ pub(super) fn after_run(state: &Arc<AppState>, space: &Space, automation: &Autom
             state.emit(crate::agent_roster::CHANGED, Value::Null);
             alert("failure", Some(&error.message));
         }
-        Ok(_) if automation.supervision.notify && trace.acted && !trace.unanswered => alert("acted", None),
+        Ok(_) if automation.supervision.notify && trace.acted && !trace.unanswered => {
+            if !spoke {
+                tell(crate::i18n::fr(format!("L’automatisation « {} » a agi", automation.name)), None);
+            }
+            alert("acted", None);
+        }
         Ok(_) => {}
     }
     if !automation.supervision.exceptions || trace.unanswered {

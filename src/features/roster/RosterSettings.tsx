@@ -8,7 +8,7 @@
  * réponse du cœur (`rosterStore`), en squelettes avant la première. Une lecture en panne garde la dernière liste et
  * le dit dans la section.
  */
-import { Bot, Check, Hammer, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Check, type LucideIcon, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Alert, type Setting, type SettingsSection, useConfirm } from "socle-ui";
 import { useT } from "../../i18n";
@@ -18,10 +18,11 @@ import { useRetain } from "../../shell/domainStore";
 import { notify } from "../../shell/notifications";
 import { isCreator, useShell } from "../../shell/store";
 import { AgentForm } from "./AgentForm";
+import { AgentIcon } from "./agentIcon";
 import { useAgentCardRequest } from "./editRequest";
 import { BUILDER_AGENT, knownAgents, type RosterAgent, rosterStore } from "./store";
 
-const icon = (Icon: typeof Bot) => <Icon size={16} aria-hidden="true" />;
+const icon = (Icon: LucideIcon) => <Icon size={16} aria-hidden="true" />;
 
 export function useRosterSection(): SettingsSection {
   useRetain(rosterStore);
@@ -104,7 +105,7 @@ export function useRosterSection(): SettingsSection {
             : agent.status === "pending" && agent.createdBy === "agent"
               ? `${agent.mission} ${s.proposedBy}.`
               : agent.mission),
-        icon: icon(agent.id === BUILDER_AGENT ? Hammer : Bot),
+        icon: <AgentIcon id={agent.id} icon={agent.icon} size={16} />,
         tags,
         actions: agent.builtIn
           ? []

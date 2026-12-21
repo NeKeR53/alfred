@@ -7,7 +7,6 @@ export const pill = {
   changePlaceholder: "Que faut-il changer ?",
   thinking: "Alfred réfléchit…",
   done: "C’est noté.",
-  longReply: "Alfred a répondu dans la conversation.",
   open: "Ouvrir",
   close: "Fermer",
   send: "Envoyer",
@@ -17,6 +16,7 @@ export const pill = {
   work: {
     step: (position: number, total: number) => `Étape ${position} sur ${total}`,
     works: (agent: string) => `${agent} travaille`,
+    many: (count: number) => (count > 1 ? `${count} agents travaillent` : "Un agent travaille"),
   },
   card: {
     answer: "Voici ma réponse.",

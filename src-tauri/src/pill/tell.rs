@@ -1,0 +1,184 @@
+//! Alfred vient dire et montrer ce qu’un travail de fond a trouvé (AP-51, `docs/agents-et-pastille.md`).
+//!
+//! Un agent qui travaille sans l’utilisateur (passage d’automatisation) ne lui parle pas : il le confie à Alfred par
+//! `alfred notify`. Alfred le dit à voix haute, à son tour (jamais par-dessus une réunion ou une dictée), le montre
+//! dans une carte de la pastille avec « Ouvrir », et en garde une trace dans son fil : il sait de quoi il a parlé.
+//! Rien à signaler : personne ne dit rien.
+
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex, OnceLock};
+
+use serde_json::json;
+
+use crate::agent_roster::ALFRED;
+use crate::agent_traces::Kind;
+use crate::state::AppState;
+use crate::voice::reply;
+
+/// Destination d’un compte rendu dans la pastille : le fil d’un agent, pas une conversation.
+pub const AGENT_TARGET: &str = "agent:";
+
+/// Ce qu’un travail de fond a à dire.
+#[derive(Debug, Default)]
+pub struct Told<'a> {
+    /// Agent qui l’a trouvé (identifiant).
+    pub agent: &'a str,
+    pub title: &'a str,
+    pub body: Option<&'a str>,
+    /// Phrase à dire, déjà vérifiée (`reply::check`) ; sans elle, le titre et le texte s’ils sont courts.
+    pub say: Option<&'a str>,
+    /// Automatisation ou conversation du passage : elle a parlé, l’alerte de fin ne le redit pas.
+    pub run: Option<&'a str>,
+}
+
+fn told() -> std::sync::MutexGuard<'static, HashSet<String>> {
+    static TOLD: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    TOLD.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Ce passage a-t-il déjà parlé à l’utilisateur ? La réponse n’est donnée qu’une fois.
+pub fn take_told(run: &str) -> bool {
+    told().remove(run)
+}
+
+/// Le passage d’automatisation que mène cette conversation : l’automatisation, sinon la conversation elle-même.
+pub fn passage_of(state: &AppState, conversation: &str) -> Option<String> {
+    crate::agent_tools::scope_of(state, conversation)
+        .and_then(|scope| scope.module.strip_prefix("automatisation:").map(|rest| rest.split(':').next().unwrap_or(rest).to_string()))
+        .or_else(|| conversation.starts_with("auto-").then(|| conversation.to_string()))
+}
+
+/// Un travail de fond montre une action à valider (AP-53) : Alfred dit la question, et s’en souvient. La carte est déjà
+/// dans la file de la pastille.
+pub fn asked(state: &AppState, agent: &str, name: &str, run: &str, question: &str) {
+    told().insert(run.to_string());
+    if agent != ALFRED {
+        crate::agent_traces::record(state, Kind::Information, agent, ALFRED, question);
+    }
+    let Some(state) = super::shared() else { return };
+    if let Some(phrase) = phrase((agent != ALFRED).then_some(name), question, None, None) {
+        say_later(state, phrase);
+    }
+}
+
+fn say_later(state: Arc<AppState>, phrase: String) {
+    super::background(async move {
+        if let Err(error) = reply::say_in_turn(&state, &phrase).await {
+            log::warn!("Retour d’un travail de fond non dit : {}", error.message);
+        }
+    });
+}
+
+/// La phrase à dire : celle de l’agent, sinon le titre et le texte s’ils tiennent, sinon le titre. Le nom de l’agent
+/// vient d’abord : l’utilisateur sait d’où vient la nouvelle.
+pub fn phrase(name: Option<&str>, title: &str, body: Option<&str>, say: Option<&str>) -> Option<String> {
+    if let Some(say) = say {
+        return Some(say.to_string());
+    }
+    let title = title.trim().trim_end_matches(['.', ' ']);
+    let from = name.map(|name| format!("{name} : ")).unwrap_or_default();
+    let end = if title.ends_with(['!', '?', '…']) { "" } else { "." };
+    let whole = body.map(|body| format!("{from}{title}{end} {}", body.trim()));
+    whole
+        .into_iter()
+        .chain([format!("{from}{title}{end}")])
+        .find_map(|candidate| reply::check(&candidate).ok())
+        .or_else(|| reply::fallback(title))
+}
+
+/// Alfred le dit, le montre et s’en souvient.
+pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) {
+    let Told { agent, title, body, say, run } = told_by;
+    if let Some(run) = run {
+        told().insert(run.to_string());
+    }
+    let name = (agent != ALFRED)
+        .then(|| crate::agent_roster::find(state, agent).ok().flatten().map(|found| found.definition.name))
+        .flatten();
+    let text = match body {
+        Some(body) => format!("{title}\n\n{body}"),
+        None => title.to_string(),
+    };
+    if agent != ALFRED {
+        crate::agent_traces::record(state, Kind::Information, agent, ALFRED, &text);
+    }
+    super::pill().told(super::Report {
+        conversation: format!("{AGENT_TARGET}{agent}"),
+        title: Some(title.to_string()),
+        text: body.unwrap_or_default().to_string(),
+        agent: name.clone().map(|name| super::activities::Worker { id: agent.to_string(), name }),
+    });
+    super::publish(state, false);
+    // Sans fenêtre (tests), Alfred n’a pas de voix.
+    if super::APP.get().is_none() {
+        return;
+    }
+    let Some(phrase) = phrase(name.as_deref(), title, body, say) else { return };
+    say_later(state.clone(), phrase);
+}
+
+/// Consigne d’un passage sans l’utilisateur : comment lui faire dire un retour.
+pub const HOW_TO_TELL: &str = "Si l’utilisateur doit savoir quelque chose (un résultat demandé, une décision à prendre, un problème), appelle une seule fois, à la fin, `alfred notify \"<titre court>\" --body \"<l’essentiel>\" --say \"<une phrase à dire>\"` : Alfred vient le lui dire à voix haute et le lui montrer. Une action à valider (envoyer la réponse que tu as préparée) : à la place, `alfred ask_user` avec l’élément à montrer (`show` : destinataire, texte entier, `action` « Envoyer »), puis termine ton tour ; tu recevras la réponse dans ton fil. Rien de neuf : n’appelle ni l’un ni l’autre.";
+
+/// Ce que `notify` rend à un agent de fond.
+pub fn answer() -> serde_json::Value {
+    json!({ "shown": true, "told": true, "next": "Alfred le dit à l’utilisateur et le lui montre. Ne le répète pas." })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::clients::testing::test_state;
+
+    #[test]
+    fn the_phrase_names_the_agent_and_stays_short() {
+        assert_eq!(phrase(Some("Mails"), "3 mails attendent une réponse", Some("Paul, Léa et Marc."), None).unwrap(), "Mails : 3 mails attendent une réponse. Paul, Léa et Marc.");
+        // Un texte long ou à puces reste à lire : la voix dit le titre.
+        assert_eq!(phrase(Some("Mails"), "3 mails attendent une réponse.", Some(&"mot ".repeat(90)), None).unwrap(), "Mails : 3 mails attendent une réponse.");
+        assert_eq!(phrase(None, "Relevé fait", Some("- un\n- deux"), None).unwrap(), "Relevé fait.");
+        assert_eq!(phrase(Some("Mails"), "x", None, Some("Paul attend votre réponse.")).unwrap(), "Paul attend votre réponse.");
+    }
+
+    /// Un travail de fond qui a un retour : une carte de la pastille qui mène au fil de l’agent, et une trace chez Alfred.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_background_agent_speaks_through_alfred() {
+        let (state, _dir) = test_state();
+        let saved = crate::agent_roster::save_by_user(&state, &json!({ "name": "Courrier", "mission": "Trie les mails." })).unwrap();
+        let id = saved["id"].as_str().unwrap().to_string();
+        tell(&state, Told { agent: &id, title: "Paul attend une réponse", body: Some("Le devis du portail."), run: Some("auto-1"), ..Told::default() });
+        let traces = crate::agent_traces::list(&state, 10).unwrap();
+        assert_eq!((traces[0]["from"].as_str(), traces[0]["to"].as_str(), traces[0]["kind"].as_str()), (Some(id.as_str()), Some("alfred"), Some("information")));
+        assert!(take_told("auto-1") && !take_told("auto-1"));
+    }
+    /// AP-53 : le brouillon d’un passage se valide dans la pastille ; l’accord part au fil de l’agent, avec le texte lu.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_background_draft_is_approved_in_the_pill_and_sent_by_the_thread() {
+        let (state, _dir) = test_state();
+        let saved = crate::agent_roster::save_by_user(&state, &json!({ "name": "Brouillons", "mission": "Répond aux mails." })).unwrap();
+        let id = saved["id"].as_str().unwrap().to_string();
+        {
+            let db = state.app_db.lock().unwrap();
+            let passage = crate::app_db::AgentScope { module: "automatisation:relances".into(), ..Default::default() };
+            crate::app_db::set_agent_scope(&db, "auto-9", &passage).unwrap();
+            db.execute("INSERT INTO agent_bindings (conversation, agent) VALUES ('auto-9', ?1)", [&id]).unwrap();
+        }
+        let card = json!({ "question": "J’ai préparé une réponse à Paul. Je l’envoie ?", "items": [{ "id": "1", "title": "Réponse à Paul",
+            "show": { "label": "Réponse à Paul", "fields": [{ "label": "À", "value": "paul@exemple.fr" }], "body": "Bonjour Paul, voici le devis.", "action": { "label": "Envoyer", "irreversible": true } } }] });
+        crate::agent_tools::run_tool(&state, "auto-9", "ask_user", &card).await.unwrap();
+        assert!(take_told("relances"), "l’alerte de fin ne le redit pas");
+        let mut pill = super::super::pill();
+        let target = format!("{AGENT_TARGET}{id}");
+        let asked = pill.queue.iter().find(|question| question.conversation == target).cloned().expect("la question attend");
+        assert_eq!(asked.agent, "Brouillons");
+        match pill.approve(&asked.id, "1") {
+            super::super::Effect::Send { conversation, text, contexts, .. } => {
+                assert_eq!(conversation.as_deref(), Some(target.as_str()));
+                assert!(text.contains("Accord : « Envoyer »"), "{text}");
+                let shown = contexts[0]["text"].as_str().unwrap();
+                assert!(shown.contains("À : paul@exemple.fr") && shown.contains("Bonjour Paul, voici le devis."), "{shown}");
+            }
+            other => panic!("{other:?}"),
+        }
+        pill.forget(&asked.id);
+    }
+}

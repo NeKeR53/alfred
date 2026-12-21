@@ -65,8 +65,8 @@ beforeEach(() => {
   });
 });
 
-/** Les lectures (état, taille, activités en arrière-plan) ne sont pas des réponses. */
-const READS = new Set(["pill.state", "pill.resize", "pill.activities.state"]);
+/** Les lectures (état, taille, activités en arrière-plan, agents) ne sont pas des réponses. */
+const READS = new Set(["pill.state", "pill.resize", "pill.activities.state", "roster.list"]);
 const answers = () => calls.filter((call) => !READS.has(call.command));
 
 it("fermée, la pastille ne montre rien ; elle prend l’état que le cœur annonce ensuite", async () => {

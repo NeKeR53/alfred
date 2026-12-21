@@ -123,6 +123,13 @@ it("une réponse à une question ne part pas ailleurs quand sa conversation a di
   expect(store.sent).toEqual([]);
 });
 
+it("la réponse à une question posée pendant une automatisation va dans le fil de son agent (AP-53)", async () => {
+  await runPillRequest({ ...request, requestId: "r5", conversation: "agent:mails", pastille: false });
+  expect(store.threads).toEqual(["mails"]);
+  expect(store.sent).toHaveLength(1);
+  expect(store.created).toEqual([]);
+});
+
 it("un fil listé mais illisible n’est jamais remplacé par un neuf : la panne revient à la pastille", async () => {
   store.headers.push({ id: "fil-alfred" });
   store.loadError = "Conversation illisible";

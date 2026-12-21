@@ -210,10 +210,11 @@ pub fn tools() -> Vec<Value> {
         ),
         tool(
             "notify",
-            "Notifie l’utilisateur : une notification d’Alfred (surimpression et cloche), et du système quand Alfred est caché. Pour un fait qu’il doit voir sans ouvrir la conversation (une tâche finie, une alerte). Une question passe par `ask_user`, pas par ici.",
+            "Prévient l’utilisateur d’un fait qu’il doit voir sans ouvrir la conversation (une tâche finie, une alerte) : une notification d’Alfred, et du système quand Alfred est caché. Dans un passage d’automatisation, Alfred vient le dire à voix haute et le montrer. Une question passe par `ask_user`, pas par ici.",
             json!({
                 "title": { "type": "string", "description": "Titre court (120 caractères au plus)." },
                 "body": { "type": "string", "description": "Détail en une ou deux phrases." },
+                "say": { "type": "string", "maxLength": crate::voice::reply::MAX_SPOKEN, "description": "Dans un passage : la phrase qu’Alfred dit, sans lien ni liste. Omise : le titre et le détail, s’ils sont courts." },
                 "tone": { "enum": ["info", "success", "warning", "error"], "description": "`info` par défaut." },
             }),
             &["title"],
@@ -664,6 +665,21 @@ async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<V
     let agent = crate::agent_roster::agent_of(state, conversation);
     let source = crate::agent_roster::find(state, &agent).ok().flatten().map(|found| found.definition.name).unwrap_or_else(|| "Alfred".into());
     let body = opt_arg::<String>(args, "body")?.filter(|body| !body.trim().is_empty());
+    let say = opt_arg::<String>(args, "say")?.map(|say| crate::voice::reply::check(&say)).transpose()?;
+    // Un travail de fond ne parle pas à l’utilisateur : Alfred vient le dire et le montrer (AP-51).
+    if let Some(passage) = crate::pill::tell::passage_of(state, conversation) {
+        crate::pill::tell::tell(
+            state,
+            crate::pill::tell::Told {
+                agent: &agent,
+                title: title.trim(),
+                body: body.as_deref().map(str::trim),
+                say: say.as_deref(),
+                run: Some(&passage),
+            },
+        );
+        return Ok(crate::pill::tell::answer());
+    }
     // La coquille montre la notification (et l’envoie au système si Alfred est caché), comme `shell.notify`.
     let shown = state
         .ask_ui("agent:notify", json!({ "title": title.trim(), "body": body, "tone": tone, "source": source, "conversation": conversation }), NOTIFY_WAIT)

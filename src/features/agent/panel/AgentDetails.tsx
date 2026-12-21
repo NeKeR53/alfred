@@ -34,7 +34,7 @@ import { automationsStore } from "../../automations/store";
 import { resumeWithAgent } from "../../automations/supervision";
 import { asView, type PillActivity, stopActivity } from "../../pill/activities";
 import { forgetQuestion, revealQuestion } from "../../pill/api";
-import { pillWaitingStore } from "../../pill/waiting";
+import { pillWaitingStore, threadTarget } from "../../pill/waiting";
 import { folderLabel, useAgentFolders } from "../../roster/AgentFolders";
 import { AgentIcon } from "../../roster/agentIcon";
 import { automationsOf } from "../../roster/automationsOf";
@@ -392,7 +392,11 @@ export function AgentDetails() {
   };
   // États partagés lus par sélection : seule une ligne de cet agent qui change redessine le panneau.
   const questions = pillWaitingStore.useStore(
-    useShallow((state) => (state.data ?? []).filter(({ conversation }) => ownerOf(conversation) === agentId)),
+    useShallow((state) =>
+      (state.data ?? []).filter(
+        ({ conversation }) => (threadTarget(conversation) ?? ownerOf(conversation)) === agentId,
+      ),
+    ),
   );
   // Activités en cours : lues avec le panneau (pas de lecture de plus au démarrage), puis suivies par leur événement.
   const [liveActivities, setLiveActivities] = useState<PillActivity[] | undefined>(undefined);
@@ -668,7 +672,7 @@ export function AgentDetails() {
     <>
       <ProfilePanel
         name={card.name}
-        icon={<AgentIcon id={card.id} size={24} />}
+        icon={<AgentIcon id={card.id} icon={card.icon} size={24} />}
         status={
           questions.length || threadState === "attention"
             ? p.states.waiting

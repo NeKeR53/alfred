@@ -32,7 +32,7 @@ vi.mock("../../lib/native", () => ({
 import { invoke } from "../../lib/native";
 import { NO_ACTIVITIES, type PillWorker, useActivities } from "./activities";
 import { CLOSED_VIEW, type PillPhase, type PillView } from "./api";
-import { cardBody, fitsLine } from "./MessageSurface";
+import { cardText, fitsPill } from "./MessageSurface";
 import { PillWindow } from "./PillWindow";
 import { usePill } from "./store";
 
@@ -69,7 +69,8 @@ const work = (workers: PillWorker[], label = "Alfred travaille") =>
     }),
   );
 
-const LONG = "Le ticket PROJ-12 est fermé, la caisse remarche et l’équipe du magasin a été prévenue par message.";
+const LONG =
+  "Le ticket PROJ-12 est fermé, la caisse remarche et l’équipe du magasin a été prévenue par message. Le correctif part ce soir avec la version 4.2, et je regarderai demain matin que les ventes de la nuit sont bien remontées.";
 const alfred = { id: "alfred", name: "Alfred" };
 const builder = { id: "builder", name: "Builder" };
 
@@ -166,15 +167,13 @@ it("une erreur, un avis et la voix en continu suivent la même règle, avec leur
   expect(useActivities.getState().notice).toBeNull();
 });
 
-it("mesure le texte en caractères et garde 300 caractères au plus, en phrases entières", () => {
-  expect(fitsLine("é".repeat(45))).toBe(true);
-  expect(fitsLine("é".repeat(46))).toBe(false);
-  expect(fitsLine("deux\nlignes")).toBe(false);
-  expect(cardBody(LONG)).toBe(LONG);
-  expect(cardBody(`${"Une phrase. ".repeat(40)}Fin.`)).toMatch(/^(Une phrase\. )+Une phrase\.$/);
-  const words = cardBody("mot ".repeat(200));
-  expect(words).toMatch(/mot…$/);
-  expect(words.length).toBeLessThanOrEqual(300);
+it("mesure le texte en caractères ; au-delà de 300, ou en plusieurs lignes, le texte entier défile", () => {
+  expect(fitsPill("é".repeat(200))).toBe(true);
+  expect(fitsPill("é".repeat(201))).toBe(false);
+  expect(fitsPill("deux\nlignes")).toBe(false);
+  expect(cardText(LONG)).toEqual({ body: LONG });
+  expect(cardText("mot ".repeat(200))).toHaveProperty("content");
+  expect(cardText("deux\nlignes")).toHaveProperty("content");
 });
 
 it("le compte rendu paraît seul : « Ouvrir » sa conversation, « Fermer », et une question passe devant", async () => {
@@ -187,13 +186,18 @@ it("le compte rendu paraît seul : « Ouvrir » sa conversation, « Fermer », e
   expect(within(report).getByText(/Compte rendu/)).toBeInTheDocument();
   // Pas de pastille sous la carte ; ce qui tourne encore est au-dessus (AP-39).
   expect(screen.queryByRole("region", { name: "Alfred" })).not.toBeInTheDocument();
-  const top = screen.getByRole("region", { name: "Agents au travail" });
-  expect(within(top).getByText("Alfred travaille")).toBeInTheDocument();
-  expect(within(top).getByText("Builder")).toBeInTheDocument();
+  const top = screen.getByRole("region", { name: "Agents" });
+  expect(within(top).getByRole("button", { name: /^Alfred travaille/ })).toBeInTheDocument();
+  expect(within(top).getByRole("button", { name: /^Builder/ })).toBeInTheDocument();
   await user.click(within(report).getByRole("button", { name: "Ouvrir" }));
   await user.click(within(report).getByRole("button", { name: "Fermer" }));
   expect(sent("pill.open")).toEqual([{ conversation: "c9" }]);
   expect(sent("pill.dismiss")).toHaveLength(1);
+
+  // Un long compte rendu se lit entier dans la carte (AP-54).
+  await show({ kind: "report", conversation: "c9", text: `Tes mails :\n\n- ${LONG}\n- Dernier mail` });
+  expect(await screen.findByText("Dernier mail")).toBeInTheDocument();
+  expect(screen.getByText(LONG)).toBeInTheDocument();
 
   await show(
     { kind: "report", conversation: "c9", text: "Prête." },
@@ -218,20 +222,20 @@ it("les autres agents au travail se voient dans la pastille du haut, au repos co
   render(<PillWindow />);
   await work([alfred]);
   expect(await screen.findByText("Alfred travaille")).toBeInTheDocument();
-  expect(screen.queryByRole("region", { name: "Agents au travail" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Agents" })).not.toBeInTheDocument();
 
   await work([alfred, builder]);
-  const top = await screen.findByRole("region", { name: "Agents au travail" });
-  expect(within(top).getByText("Builder")).toBeInTheDocument();
+  const top = await screen.findByRole("region", { name: "Agents" });
+  expect(within(top).getByRole("button", { name: /^Builder/ })).toBeInTheDocument();
   // Au repos, l’activité d’Alfred est en bas : elle n’est pas répétée en haut.
-  expect(within(top).queryByText("Alfred travaille")).not.toBeInTheDocument();
+  expect(within(top).queryByRole("button", { name: /^Alfred travaille/ })).not.toBeInTheDocument();
   expect(within(screen.getByRole("region", { name: "Alfred" })).getByText("Alfred travaille")).toBeInTheDocument();
 
   for (const kind of ["thinking", "listening"] as const) {
     await show({ kind });
-    const busy = await screen.findByRole("region", { name: "Agents au travail" });
-    await waitFor(() => expect(within(busy).getByText("Alfred travaille")).toBeInTheDocument());
-    expect(within(busy).getByText("Builder")).toBeInTheDocument();
+    const busy = await screen.findByRole("region", { name: "Agents" });
+    await waitFor(() => expect(within(busy).getByRole("button", { name: /^Alfred travaille/ })).toBeInTheDocument());
+    expect(within(busy).getByRole("button", { name: /^Builder/ })).toBeInTheDocument();
   }
 });
 

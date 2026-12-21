@@ -17,6 +17,10 @@ export interface WaitingQuestion {
   question: string;
 }
 
+/** Agent nommé par une question posée pendant une automatisation, hors de son fil (AP-53) (`AGENT_TARGET` du cœur). */
+export const threadTarget = (conversation: string) =>
+  conversation.startsWith("agent:") ? conversation.slice("agent:".length) : undefined;
+
 export const pillWaitingStore = createDomainStore<WaitingQuestion[]>({
   name: "pill-waiting",
   read: async () => {

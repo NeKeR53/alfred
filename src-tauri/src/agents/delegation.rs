@@ -51,6 +51,8 @@ use crate::state::AppState;
 const MAX_TASKS: usize = 50;
 const SUMMARY_CHARS: usize = 600;
 const REPORT_PAGE: usize = 4000;
+/// Réponse d’un délégué jointe à son rapport (AP-54) : dix mails y tiennent ; au-delà, `read_report`.
+const ANSWER_CHARS: usize = 8000;
 const STATUSES: &[&str] = &["success", "partial", "failed", "needs_information", "cancelled"];
 /// Reprises automatiques d’une tâche interrompue ; à l’interruption suivante, elle passe en échec.
 const MAX_RESUMES: i64 = 2;
@@ -1292,6 +1294,21 @@ fn checked_contract(cwd: &Path, report: &Value) -> (String, String, Vec<String>,
     (status, summary, artifacts, questions)
 }
 
+/// La réponse d’un délégué sans le bloc de contrat qui la finit, bornée ; vide : elle ne dit que le contrat. Rend aussi
+/// s’il en reste à lire.
+fn answer_of(full: &str) -> (String, bool) {
+    let text = full.trim();
+    let block = ["```alfred-report", "```json"].iter().filter_map(|fence| text.rfind(fence)).max();
+    let answer = match block {
+        Some(start) if text[start + 3..].trim_end().strip_suffix("```").is_some_and(|inside| !inside.contains("```") && inside.contains("\"status\"")) => text[..start].trim_end(),
+        _ => text,
+    };
+    match answer.char_indices().nth(ANSWER_CHARS) {
+        Some((end, _)) => (answer[..end].to_string(), true),
+        None => (answer.to_string(), false),
+    }
+}
+
 /// Un délégué a fini son tour : son contrat est gardé, ses dépendants partent ou sont annulés. Rend le message à
 /// déposer dans la coordinatrice. Une tâche qui ne travaille plus (arrêtée par la coordinatrice, ou avec elle) garde
 /// son statut : le rapport est ignoré (`ignored`) et la coordinatrice n’est pas relancée.
@@ -1326,6 +1343,15 @@ pub fn report(state: &AppState, id: &str, contract: &Value, full: &str) -> AppRe
         let text = format!("« {key} » : {status}.\n{}", kept.as_deref().unwrap_or(&summary));
         crate::agent_traces::record(state, crate::agent_traces::Kind::MissionReport, agent, crate::agent_roster::ALFRED, &text);
     }
+    // La réponse entière part avec le rapport (AP-54) : sans elle, la coordinatrice ne saurait dire que « c’est fait ».
+    let (answer, cut) = answer_of(full);
+    let answered = kept.is_none() && !answer.is_empty() && answer != summary;
+    if answered {
+        message.push_str(&format!("\n\nRéponse entière du délégué :\n<reponse>\n{answer}\n</reponse>"));
+        if cut {
+            message.push_str(&format!("\nLa suite se lit avec `read_report` (identifiant {id})."));
+        }
+    }
     if !artifacts.is_empty() && kept.is_none() {
         message.push_str(&format!("\n\nLivrables (dans {cwd}) : {}", artifacts.join(", ")));
     }
@@ -1338,8 +1364,11 @@ pub fn report(state: &AppState, id: &str, contract: &Value, full: &str) -> AppRe
         |row| row.get(0),
     )?;
     message.push_str(&format!("\n\nTâches encore en cours ou en attente : {remaining}."));
-    if kept.is_none() {
+    if kept.is_none() && !answered && !full.trim().is_empty() {
         message.push_str(&format!(" `read_report` lit le rapport complet (identifiant {id})."));
+    }
+    if answered && remaining == 0 {
+        message.push_str("\n\nRéponds maintenant à la demande de l’utilisateur, avec le contenu lui-même : s’il a demandé une liste, donne toute la liste. Ne dis pas seulement que c’est fait et ne renvoie pas au fil de l’agent. L’essentiel va dans `alfred say` si la demande est vocale.");
     }
     // Passage d’automatisation (AP-25) : il attend ses délégués dans son tour (`task_status` avec `wait`) ; un
     // message le relancerait après la fin du passage, hors de ses limites.
@@ -1950,6 +1979,20 @@ mod tests {
     /// Un délégué reprend le harnais, le modèle et l’effort de la coordinatrice ; ce que sa tâche précise l’emporte.
     /// Le modèle ne passe pas à un autre harnais, ni l’effort à un autre modèle.
     #[test]
+    fn the_answer_comes_whole_without_its_contract() {
+        let mails: String = (1..=10).map(|n| format!("{n}. Paul : objet {n}\n")).collect();
+        let full = format!("{mails}\n```json\n{{ \"status\": \"success\", \"summary\": \"10 mails lus\" }}\n```");
+        assert_eq!(answer_of(&full), (mails.trim_end().to_string(), false));
+        assert_eq!(answer_of(&format!("Fait.\n```alfred-report\n{{\"status\":\"success\"}}\n```")).0, "Fait.");
+        // Un bloc qui n’est pas le contrat reste ; le contrat seul ne laisse rien.
+        let sample = "Voici :\n```json\n{ \"a\": 1 }\n```";
+        assert_eq!(answer_of(sample).0, sample);
+        assert_eq!(answer_of("```json\n{\"status\":\"success\"}\n```").0, "");
+        let (text, cut) = answer_of(&"é".repeat(ANSWER_CHARS + 1));
+        assert!(cut && text.chars().count() == ANSWER_CHARS);
+    }
+
+    #[test]
     fn a_delegate_takes_from_its_coordinator_what_its_task_leaves_out() {
         let opus = harness(Some("claude"), Some("opus"), Some("high"));
         let cases = [
@@ -2131,6 +2174,8 @@ mod tests {
         .unwrap();
         assert_eq!(done["coordinator"], "coord");
         assert!(done["message"].as_str().unwrap().contains("Livrables (dans") && !done["message"].as_str().unwrap().contains("absent.md"));
+        // La réponse entière arrive avec le rapport, sans son bloc de contrat (AP-54).
+        assert!(done["message"].as_str().unwrap().contains("<reponse>\nRapport complet\n</reponse>"));
         let next = claim(&state, None, &[], &[]).unwrap();
         assert_eq!(next.iter().map(|task| task["key"].as_str().unwrap()).collect::<Vec<_>>(), ["ecran"]);
         // L’écran échoue : la documentation, qui en dépend, est annulée.
@@ -2578,7 +2623,7 @@ mod tests {
         let reported = report(&state, id, &contract, "Rapport complet : salaires").unwrap();
         let message = reported["message"].as_str().unwrap();
         assert!(message.contains("« paie » : success") && message.contains("le module Module rh est secret"), "{message}");
-        assert!(!message.contains("4 200") && !message.contains("Marie") && !message.contains("read_report"), "{message}");
+        assert!(!message.contains("4 200") && !message.contains("Marie") && !message.contains("salaires") && !message.contains("read_report"), "{message}");
         let listed = call(&state, "utilisateur", "task_status", &json!({})).unwrap().unwrap();
         assert_eq!(listed[0]["summary"], "Résultat gardé dans la conversation du délégué : le module Module rh est secret.");
         assert_eq!(listed[0]["questions"], json!([]));

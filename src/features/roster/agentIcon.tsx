@@ -1,14 +1,96 @@
 /**
- * Icône et teinte d’un agent hors du menu, les mêmes que dans la section Agents : la clochette d’Alfred, le marteau de
- * Builder, l’icône d’agent pour chaque fiche. Sans store ni lecture : la fenêtre de la pastille s’en sert aussi.
+ * Icône et teinte d’un agent, les mêmes partout : menu, panneau, réglages et pastille (AP-52). La clochette d’Alfred, le
+ * marteau de Builder, et pour chaque fiche l’icône de son métier. Le cœur la donne toujours (`icon` de `roster.list`) :
+ * celle de la fiche, sinon tirée de sa mission. Liste courte, nommée une à une : la fenêtre de la pastille ne charge pas
+ * toutes les icônes de Lucide. `agentIcons.json` est la source des noms, que le cœur lit aussi.
  */
-import { Bot, ConciergeBell, Hammer } from "lucide-react";
+import {
+  Bot,
+  Bug,
+  Calendar,
+  ChartColumn,
+  ClipboardList,
+  Code,
+  ConciergeBell,
+  Database,
+  FileText,
+  GitPullRequest,
+  GraduationCap,
+  Hammer,
+  Headset,
+  HeartPulse,
+  House,
+  Image,
+  Languages,
+  type LucideIcon,
+  Mail,
+  MessageSquare,
+  Mic,
+  Music,
+  Newspaper,
+  Plane,
+  Presentation,
+  Receipt,
+  Rocket,
+  Scale,
+  Search,
+  Server,
+  Shield,
+  ShoppingCart,
+  Ticket,
+  Users,
+  Wallet,
+} from "lucide-react";
+import { createElement } from "react";
 import { ALFRED_AGENT, BUILDER_AGENT } from "./ids";
 
-export const AGENT_HUE = "steel";
+export const AGENT_HUE = "steel" as const;
 
-export function AgentIcon({ id, size }: { id: string; size: number }) {
-  if (id === ALFRED_AGENT) return <ConciergeBell size={size} aria-hidden="true" />;
-  if (id === BUILDER_AGENT) return <Hammer size={size} aria-hidden="true" />;
-  return <Bot size={size} aria-hidden="true" />;
+/** Icônes qu’une fiche peut prendre, par leur nom. */
+export const AGENT_ICONS: Record<string, LucideIcon> = {
+  mail: Mail,
+  ticket: Ticket,
+  hammer: Hammer,
+  "git-pull-request": GitPullRequest,
+  rocket: Rocket,
+  bug: Bug,
+  server: Server,
+  calendar: Calendar,
+  mic: Mic,
+  "message-square": MessageSquare,
+  receipt: Receipt,
+  wallet: Wallet,
+  "shopping-cart": ShoppingCart,
+  users: Users,
+  headset: Headset,
+  newspaper: Newspaper,
+  search: Search,
+  "file-text": FileText,
+  presentation: Presentation,
+  languages: Languages,
+  "chart-column": ChartColumn,
+  database: Database,
+  image: Image,
+  music: Music,
+  house: House,
+  plane: Plane,
+  "heart-pulse": HeartPulse,
+  "graduation-cap": GraduationCap,
+  shield: Shield,
+  scale: Scale,
+  code: Code,
+  "clipboard-list": ClipboardList,
+  bot: Bot,
+};
+
+/** Icône d’un agent ; `icon` : celle que le cœur donne pour sa fiche. */
+export function agentIconOf(id: string, icon?: string | null): LucideIcon {
+  if (id === ALFRED_AGENT) return ConciergeBell;
+  if (id === BUILDER_AGENT) return Hammer;
+  return AGENT_ICONS[icon ?? ""] ?? Bot;
+}
+
+export function AgentIcon({ id, icon, size }: { id: string; icon?: string | null; size: number }) {
+  // Un composant de lucide-react, du module : le même à chaque affichage pour un même agent.
+  return createElement(agentIconOf(id, icon), { size, "aria-hidden": "true" });
 }

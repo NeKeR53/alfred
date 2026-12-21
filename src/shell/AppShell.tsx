@@ -10,8 +10,18 @@
  *   haut de la page (D-253).
  * - Panneau de droite : le panneau déclaré par la page, ou la conversation d’agent qu’elle a lancée.
  */
-import { Activity, AppWindow, Bot, Boxes, ConciergeBell, Hammer, MoreHorizontal, Settings2 } from "lucide-react";
-import { createRef, lazy, memo, type ReactNode, Suspense, useEffect, useState, useSyncExternalStore } from "react";
+import { Activity, AppWindow, Bot, Boxes, MoreHorizontal, Settings2 } from "lucide-react";
+import {
+  createRef,
+  lazy,
+  memo,
+  type ReactElement,
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   type Action,
   ActionBar,
@@ -30,6 +40,7 @@ import { type ActivityTab, activityViews, useActivityView } from "../features/ac
 import { useActivityAttention } from "../features/activity/useTracked";
 import { ModulesView, useModulesFrame } from "../features/modules/page/ModulesPage";
 import { useIsCreator } from "../features/profile/profile";
+import { agentIconOf } from "../features/roster/agentIcon";
 import { ALFRED_AGENT } from "../features/roster/store";
 import { openModuleSettings } from "../features/settings/open";
 import { SetupGate } from "../features/setup/SetupGate";
@@ -44,7 +55,7 @@ import { useBuiltInTopBar } from "./builtInTopBar";
 import { type DetailTabs, detailOpen, detailZone } from "./DetailZone";
 import { setExampleMode, useExampleMode } from "./examples";
 import { onSelectionChange, selectionOf } from "./frameBridge";
-import { NamedIcon, SectionIcon } from "./icons";
+import { listIcon, NamedIcon, SectionIcon } from "./icons";
 import { emptyKept, type KeptState, keepPage } from "./keptPages";
 import type { ZoneRow } from "./MenuZone";
 import {
@@ -607,13 +618,15 @@ function createdSectionNode(created: CreatedSection, zone: MenuZone | undefined,
 
 /**
  * Icônes des agents de la section Agents : un seul élément par icône, pour que leurs entrées (mémorisées) ne se
- * redessinent pas. Alfred a sa clochette, Builder son marteau, chaque fiche l’icône d’agent.
+ * redessinent pas. Alfred a sa clochette, Builder son marteau, chaque fiche l’icône de son métier (AP-52).
  */
-const AGENT_ICONS = {
-  alfred: <ConciergeBell size={16} aria-hidden="true" />,
-  builder: <Hammer size={16} aria-hidden="true" />,
-  agent: <Bot size={16} aria-hidden="true" />,
-} as const;
+const entryIcons = new Map<string, ReactElement>();
+function agentEntryIcon(id: string, icon?: string): ReactElement {
+  const key = `${id}:${icon ?? ""}`;
+  const known = entryIcons.get(key) ?? listIcon(agentIconOf(id, icon));
+  entryIcons.set(key, known);
+  return known;
+}
 
 export function AppShell({
   agent,
@@ -850,7 +863,7 @@ export function AppShell({
             <Sidebar.Item
               key={entry.id}
               id={navId.agent(entry.id)}
-              icon={AGENT_ICONS[entry.icon ?? "agent"]}
+              icon={agentEntryIcon(entry.id, entry.icon)}
               hue={FIXED_HUES.agent}
               label={entry.name}
               tabbar={entry.id === ALFRED_AGENT}

@@ -66,8 +66,8 @@ export interface RubricView {
 export interface AgentEntry {
   id: string;
   name: string;
-  /** Icône d’un agent fourni d’office ; une fiche prend l’icône d’agent. */
-  icon?: "alfred" | "builder";
+  /** Icône de son métier, donnée par le cœur (AP-52) ; Alfred et Builder ont la leur. */
+  icon?: string;
   /** Questions de ses conversations qui attendent l’utilisateur (`ask_user`). */
   questions: number;
   /** Passages en échec des automatisations dont il est responsable, pas encore vus (A-32). */

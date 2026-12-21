@@ -516,6 +516,38 @@ pub fn answer_text(question: &Question, answer: &Answer) -> String {
     }
 }
 
+/// Question d’un passage d’automatisation (AP-53) : le fil de l’agent reçoit la réponse sans avoir vu le contenu montré.
+/// Il part donc avec elle, tel que l’utilisateur l’a lu.
+pub fn shown_context(question: &Question, answer: &Answer) -> Vec<Value> {
+    if !question.conversation.starts_with(super::tell::AGENT_TARGET) {
+        return Vec::new();
+    }
+    let chosen = match answer {
+        Answer::Item(id) | Answer::Approve(id) | Answer::Decline(id) | Answer::Change { item: id, .. } => Some(id),
+        Answer::Action { item, .. } => item.as_ref(),
+        Answer::Choice(_) | Answer::Words(_) => None,
+    };
+    let texts: Vec<String> = question
+        .items
+        .iter()
+        .filter(|item| chosen.is_none_or(|id| *id == item.id))
+        .map(|item| {
+            let mut lines = vec![item.title.clone()];
+            lines.extend(item.detail.clone());
+            if let Some(show) = &item.show {
+                lines.extend(show.fields.iter().map(|field| format!("{} : {}", field.label, field.value)));
+                lines.push(String::new());
+                lines.push(show.body.clone());
+            }
+            lines.join("\n")
+        })
+        .collect();
+    if texts.is_empty() {
+        return Vec::new();
+    }
+    vec![json!({ "title": "Ce que tu as montré à l’utilisateur pendant l’automatisation", "text": texts.join("\n\n---\n\n") })]
+}
+
 /// Ce que des mots dits à la voix veulent dire pour la question affichée, si Alfred le reconnaît sans l’agent.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Spoken {

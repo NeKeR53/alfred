@@ -3,7 +3,8 @@
 //! - **Pastille** : transparente, sans bordure ni ombre, toujours au premier plan, hors de la barre des tâches, sur
 //!   tous les bureaux, en bas au centre de l’écran actif (celui du pointeur). Elle s’ouvre **sans prendre le focus** :
 //!   la dictée ne le vole pas à l’app en cours. Seule la saisie au clavier le lui donne. Sa taille suit son contenu
-//!   (`pill.resize`), ancrée par le bas : la carte grandit vers le haut.
+//!   (`pill.resize`), ancrée par le bas : la carte grandit vers le haut. L’utilisateur la prend n’importe où et la
+//!   pose où il veut (AP-50) : elle y reste, et y revient à la prochaine ouverture sur cet écran.
 //! - **Calque** : plein écran sur l’écran actif, transparent, avec l’effet de flou du système (macOS : `hudWindow` ;
 //!   Windows : Acrylic). Il prend le focus : Échap et les touches y répondent.
 //! - Les deux ne sont montées qu’à l’ouverture et détruites à la fermeture (AGENTS.md : ne jamais monter ce qui est
@@ -11,6 +12,7 @@
 //! - Elles reprennent les arguments de WebView2 de la fenêtre principale (GPU, WebRTC) : toutes les vues du processus
 //!   partagent un environnement, qui refuse des arguments différents.
 
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use tauri::utils::config::{WindowEffectsConfig, WindowConfig};
@@ -86,12 +88,12 @@ async fn close(app: &AppHandle, label: &str) {
 }
 
 /// Taille d’ouverture de la pastille, avant que son contenu ne la mesure.
-pub const PILL_SIZE: (f64, f64) = (512.0, 64.0);
+pub const PILL_SIZE: (f64, f64) = (432.0, 72.0);
 /// Écart entre le bas de la pastille et le bas de la zone utile de l’écran (au-dessus du Dock ou de la barre des
 /// tâches).
 const BOTTOM_GAP: f64 = 16.0;
-/// Bornes de la taille demandée par le contenu : 480 px de pastille (socle-ui, D-707) et 16 px de marge de chaque côté.
-const MAX_PILL: (f64, f64) = (512.0, 720.0);
+/// Bornes de la taille demandée par le contenu : 400 px de pastille (socle-ui, D-709) et 16 px de marge de chaque côté.
+const MAX_PILL: (f64, f64) = (432.0, 720.0);
 const MIN_PILL: (f64, f64) = (120.0, 40.0);
 
 /// Ce qui distingue une fenêtre de l’autre : vérifié par les tests, appliqué par `builder`.
@@ -172,11 +174,108 @@ pub struct Area {
 /// Écran retenu à l’ouverture de la pastille : elle y reste quand sa taille change.
 static SCREEN: Mutex<Option<Area>> = Mutex::new(None);
 
-/// Position de la pastille : centrée en bas de la zone utile, ancrée par le bas.
-pub fn pill_position(area: Area, width: f64, height: f64) -> (f64, f64) {
-    let x = area.x + ((area.width - width) / 2.0).max(0.0);
-    let y = area.y + (area.height - height - BOTTOM_GAP).max(0.0);
+/// Où l’utilisateur a posé la pastille : le milieu de son bord bas, en parts de la zone utile. Des parts, pas des points :
+/// la place vaut pour un autre écran et une autre résolution.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Anchor {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// Réglage qui garde la place choisie.
+pub const ANCHOR_SETTING: &str = "pill.anchor";
+
+static ANCHOR: Mutex<Option<Anchor>> = Mutex::new(None);
+
+/// Place choisie, relue au démarrage ; `None` : en bas au centre.
+pub fn set_anchor(anchor: Option<Anchor>) {
+    if let Ok(mut known) = ANCHOR.lock() {
+        *known = anchor.filter(|anchor| anchor.x.is_finite() && anchor.y.is_finite());
+    }
+}
+
+fn anchor() -> Option<Anchor> {
+    ANCHOR.lock().ok().and_then(|anchor| *anchor)
+}
+
+/// Position de la pastille, ancrée par le bas : où l’utilisateur l’a posée, sinon en bas au centre de la zone utile.
+/// Elle reste toujours entière dans l’écran.
+pub fn pill_position(area: Area, anchor: Option<Anchor>, width: f64, height: f64) -> (f64, f64) {
+    let (middle, bottom) = match anchor {
+        Some(anchor) => (area.x + anchor.x * area.width, area.y + anchor.y * area.height),
+        None => (area.x + area.width / 2.0, area.y + area.height - BOTTOM_GAP),
+    };
+    let x = (middle - width / 2.0).clamp(area.x, area.x + (area.width - width).max(0.0));
+    let y = (bottom - height).clamp(area.y, area.y + (area.height - height).max(0.0));
     (x.round(), y.round())
+}
+
+/// La place d’une pastille posée là, en parts de l’écran.
+pub fn anchor_at(area: Area, x: f64, y: f64, width: f64, height: f64) -> Anchor {
+    Anchor {
+        x: ((x + width / 2.0 - area.x) / area.width.max(1.0)).clamp(0.0, 1.0),
+        y: ((y + height - area.y) / area.height.max(1.0)).clamp(0.0, 1.0),
+    }
+}
+
+/// Zone utile d’un écran, en coordonnées logiques.
+fn area_of(monitor: &tauri::Monitor) -> Area {
+    let scale = monitor.scale_factor();
+    let work = monitor.work_area();
+    Area {
+        x: f64::from(work.position.x) / scale,
+        y: f64::from(work.position.y) / scale,
+        width: f64::from(work.size.width) / scale,
+        height: f64::from(work.size.height) / scale,
+    }
+}
+
+/// L’utilisateur a pris cette fenêtre : ses déplacements sont les siens, pas ceux d’un écran débranché.
+static DRAGGED: AtomicBool = AtomicBool::new(false);
+/// Sans mouvement pendant ce temps, la pastille est posée.
+const SETTLE: std::time::Duration = std::time::Duration::from_millis(400);
+
+/// L’utilisateur prend la pastille : le système la déplace jusqu’à ce qu’il la lâche.
+pub fn drag_pill(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(PILL) else { return };
+    DRAGGED.store(true, Ordering::Relaxed);
+    if let Err(error) = window.start_dragging() {
+        log::warn!("Pastille non déplacée : {error}");
+    }
+}
+
+/// Retient la place une fois la pastille posée ; seul le dernier mouvement compte.
+fn settle(app: &AppHandle) {
+    static MOVES: AtomicU64 = AtomicU64::new(0);
+    let mine = MOVES.fetch_add(1, Ordering::Relaxed) + 1;
+    let app = app.clone();
+    super::background(async move {
+        tokio::time::sleep(SETTLE).await;
+        if MOVES.load(Ordering::Relaxed) != mine {
+            return;
+        }
+        if let Some(anchor) = moved(&app) {
+            super::keep_anchor(anchor);
+        }
+    });
+}
+
+/// L’utilisateur vient de lâcher la pastille : sa place est retenue. `None` : la fenêtre n’est plus là.
+pub fn moved(app: &AppHandle) -> Option<Anchor> {
+    let window = app.get_webview_window(PILL)?;
+    let monitor = window.current_monitor().ok().flatten()?;
+    let scale = window.scale_factor().ok()?;
+    let position = window.outer_position().ok()?.to_logical::<f64>(scale);
+    let size = window.outer_size().ok()?.to_logical::<f64>(scale);
+    let area = area_of(&monitor);
+    let anchor = anchor_at(area, position.x, position.y, size.width, size.height);
+    set_anchor(Some(anchor));
+    if let Ok(mut screen) = SCREEN.lock() {
+        *screen = Some(area);
+    }
+    // Lâchée à moitié hors de l’écran : elle revient entière.
+    resize_pill(app, size.width, size.height);
+    Some(anchor)
 }
 
 /// Taille demandée par le contenu, bornée.
@@ -257,12 +356,19 @@ pub fn show_pill(app: &AppHandle, focus: bool) {
     let (width, height) = PILL_SIZE;
     let mut builder = builder(app, &pill_spec(focus)).inner_size(width, height);
     if let Some(area) = area {
-        let (x, y) = pill_position(area, width, height);
+        let (x, y) = pill_position(area, anchor(), width, height);
         builder = builder.position(x, y);
     }
     match builder.build() {
         Ok(window) => {
             crate::webview::harden(&window);
+            DRAGGED.store(false, Ordering::Relaxed);
+            let handle = app.clone();
+            window.on_window_event(move |event| {
+                if matches!(event, tauri::WindowEvent::Moved(_)) && DRAGGED.load(Ordering::Relaxed) {
+                    settle(&handle);
+                }
+            });
             // Montrée sans `set_focus` : la fenêtre passe devant sans prendre le clavier de l’app en cours.
             let _ = window.show();
             if focus {
@@ -280,14 +386,14 @@ pub fn focus_pill(app: &AppHandle) {
     }
 }
 
-/// La pastille suit la taille de son contenu, ancrée en bas au centre de l’écran où elle s’est ouverte.
+/// La pastille suit la taille de son contenu : son bord bas ne bouge pas.
 pub fn resize_pill(app: &AppHandle, width: f64, height: f64) {
     let Some(window) = app.get_webview_window(PILL) else { return };
     let (width, height) = clamp_size(width, height);
     let _ = window.set_size(LogicalSize::new(width, height));
     let area = SCREEN.lock().ok().and_then(|screen| *screen);
     if let Some(area) = area {
-        let (x, y) = pill_position(area, width, height);
+        let (x, y) = pill_position(area, anchor(), width, height);
         let _ = window.set_position(LogicalPosition::new(x, y));
     }
 }
@@ -397,15 +503,29 @@ mod tests {
     #[test]
     fn the_pill_sits_at_the_bottom_center_and_grows_upwards() {
         let screen = Area { x: 0.0, y: 25.0, width: 1440.0, height: 820.0 };
-        assert_eq!(pill_position(screen, 600.0, 64.0), (420.0, 765.0));
+        assert_eq!(pill_position(screen, None, 600.0, 64.0), (420.0, 765.0));
         // Plus haute, la carte garde son bas au même endroit.
-        assert_eq!(pill_position(screen, 440.0, 300.0), (500.0, 529.0));
+        assert_eq!(pill_position(screen, None, 440.0, 300.0), (500.0, 529.0));
         // Second écran à gauche du principal.
         let left = Area { x: -1920.0, y: 0.0, width: 1920.0, height: 1080.0 };
-        assert_eq!(pill_position(left, 600.0, 64.0), (-1260.0, 1000.0));
+        assert_eq!(pill_position(left, None, 600.0, 64.0), (-1260.0, 1000.0));
         assert_eq!(clamp_size(10.0, 5000.0), (120.0, 720.0));
         // La pastille la plus large de socle-ui tient avec ses marges.
-        assert_eq!(clamp_size(512.0, 72.0), (512.0, 72.0));
+        assert_eq!(clamp_size(432.0, 72.0), (432.0, 72.0));
         assert_eq!(clamp_size(f64::NAN, -1.0), PILL_SIZE);
+    }
+
+    /// Posée ailleurs, la pastille y reste quand elle grandit, tient dans l’écran, et suit un écran plus petit.
+    #[test]
+    fn the_pill_stays_where_the_user_put_it() {
+        let screen = Area { x: 0.0, y: 25.0, width: 1440.0, height: 820.0 };
+        let anchor = anchor_at(screen, 900.0, 100.0, 432.0, 72.0);
+        assert_eq!(pill_position(screen, Some(anchor), 432.0, 72.0), (900.0, 100.0));
+        assert_eq!(pill_position(screen, Some(anchor), 432.0, 110.0), (900.0, 62.0), "le bas ne bouge pas");
+        assert_eq!(pill_position(screen, Some(anchor), 432.0, 400.0), (900.0, 25.0), "elle ne sort pas par le haut");
+        let small = Area { x: 0.0, y: 0.0, width: 1000.0, height: 600.0 };
+        assert_eq!(pill_position(small, Some(anchor), 432.0, 72.0).0, 559.0);
+        let edge = anchor_at(screen, 1400.0, 830.0, 432.0, 72.0);
+        assert_eq!(pill_position(screen, Some(edge), 432.0, 72.0), (1008.0, 773.0), "elle revient entière");
     }
 }

@@ -1,14 +1,16 @@
 /**
- * Fenêtre de la pastille (AP-2, AP-3) : la carte de la question en attente, au-dessus de la pastille d’une ligne
- * (écoute, saisie, réflexion, réponse). La fenêtre suit la taille de son contenu : le cœur la pose en bas au centre de
- * l’écran actif, ancrée par le bas. Tout vient de socle-ui (`FloatingCard`, `FloatingPill`) ; un texte qui ne tient pas
- * sur une ligne passe en carte (`MessageSurface`). Pendant la réflexion, l’étape du plan remplace « Alfred réfléchit… ».
+ * Fenêtre de la pastille (AP-2, AP-3, AP-50) : les agents en haut, puis la carte de la question en attente ou ce
+ * qu’Alfred dit, écoute ou fait. Une seule largeur dans tous les états. La fenêtre suit la hauteur de son contenu, ancrée
+ * par le bas ; l’utilisateur la prend n’importe où, hors d’un bouton ou d’un champ, et la pose où il veut. Tout vient de
+ * socle-ui (`FloatingCard`, `FloatingPill`). Pendant la réflexion, l’étape du plan remplace « Alfred réfléchit… ».
  */
 import { useEffect, useRef, useState } from "react";
 import { FloatingCard, type FloatingCardItem, type FloatingPillState, formatShortcut, Stack, useSocle } from "socle-ui";
 import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { soclePlatform } from "../../shell/socle";
+import { AGENT_HUE, AgentIcon } from "../roster/agentIcon";
+import { ALFRED_AGENT } from "../roster/ids";
 import { stopSpeaking } from "../voice/api";
 import { ActivityPill } from "./ActivityPill";
 import { useActivities } from "./activities";
@@ -18,6 +20,7 @@ import {
   answerItem,
   cancelMeetingReply,
   dismissPill,
+  dragPill,
   openConversation,
   type PillQuestion,
   type PillView,
@@ -32,7 +35,7 @@ import {
   undoAction,
   writeInstead,
 } from "./api";
-import { cardBody, fitsLine, MessageSurface } from "./MessageSurface";
+import { ALFRED_FACE, cardText, fitsPill, MessageSurface } from "./MessageSurface";
 import { usePill } from "./store";
 
 /** Action « Arrêter la voix » de la pastille (AP-11). */
@@ -52,6 +55,8 @@ const MEETING_CANCEL = "meetingCancel";
 
 /** Marge autour du contenu : la surface et son contour de focus restent dans la fenêtre. */
 const MARGIN = 16;
+/** Un clic bouge un peu : la pastille ne se déplace qu’à partir de là (pixels). */
+const DRAG_FROM = 4;
 
 /** L’élément que « Montre-moi » ouvrirait : celui choisi, ou le seul qui a un contenu. */
 export function showTarget(question: PillQuestion, selected: string | null): string | null {
@@ -60,10 +65,20 @@ export function showTarget(question: PillQuestion, selected: string | null): str
   return shown.length === 1 ? (shown[0]?.id ?? null) : null;
 }
 
+/** Avatar de celui qui parle, par le nom que le cœur donne : le même qu’à l’étage des agents. */
+function useFace(name: string) {
+  const alfred = useT().pill.name;
+  const agent = useActivities((state) => state.roster.find((known) => known.name === name));
+  if (name === alfred || agent?.id === ALFRED_AGENT) return ALFRED_FACE;
+  if (!agent) return {};
+  return { icon: <AgentIcon id={agent.id} icon={agent.icon} size={14} />, hue: AGENT_HUE };
+}
+
 function QuestionCard({ question, pending }: { question: PillQuestion; pending: number }) {
   const p = useT().pill;
   const selected = usePill((state) => (state.selected?.question === question.id ? state.selected.item : null));
   const select = usePill((state) => state.select);
+  const face = useFace(question.agent);
   if (question.approval) {
     const labels = { allow: p.approval.allow, allowAlways: p.approval.allowAlways, deny: p.approval.deny };
     // Trois boutons au plus : Autoriser, Refuser, Voir. « Toujours ici » reste dans la conversation (Voir).
@@ -77,6 +92,7 @@ function QuestionCard({ question, pending }: { question: PillQuestion; pending: 
     return (
       <FloatingCard
         name={question.agent}
+        {...face}
         context={question.agent === p.name ? p.approval.context : `${question.agent} · ${p.approval.context}`}
         question={question.question}
         actions={[...options, { id: "__see", label: p.approval.see }]}
@@ -114,6 +130,7 @@ function QuestionCard({ question, pending }: { question: PillQuestion; pending: 
   return (
     <FloatingCard
       name={question.agent}
+      {...face}
       {...(context ? { context } : {})}
       question={question.question}
       {...(items.length > 0 ? { items, selectedId: selected, onSelect } : {})}
@@ -144,6 +161,7 @@ function MeetingCard({ phase, onAction }: { phase: MeetingPhase; onAction: (id: 
   return (
     <FloatingCard
       name={p.name}
+      {...ALFRED_FACE}
       context={p.meeting.context}
       question={phase.question ?? ""}
       body={phase.answer ?? ""}
@@ -169,15 +187,30 @@ function meetingCard(view: PillView): MeetingPhase | null {
   return phase.stage === "ready" || phase.stage === "speaking" ? phase : null;
 }
 
-/** Compte rendu d’un travail fini hors de la pastille : la carte paraît seule, et reste jusqu’à « Fermer ». */
-function ReportCard({ text, pending, onAction }: { text: string; pending: number; onAction: (id: string) => void }) {
+type ReportPhase = Extract<PillView["phase"], { kind: "report" }>;
+
+/**
+ * Compte rendu d’un travail fini hors de la pastille : la carte paraît seule, et reste jusqu’à « Fermer ». Alfred y parle
+ * au nom de l’agent qui a la nouvelle (AP-51).
+ */
+function ReportCard({
+  report,
+  pending,
+  onAction,
+}: {
+  report: ReportPhase;
+  pending: number;
+  onAction: (id: string) => void;
+}) {
   const p = useT().pill;
+  const face = useFace(report.agent?.name ?? p.name);
   return (
     <FloatingCard
-      name={p.name}
-      context={p.card.reportContext}
-      question={p.card.report}
-      body={cardBody(text)}
+      name={report.agent?.name ?? p.name}
+      {...face}
+      context={report.agent ? `${report.agent.name} · ${p.card.reportContext}` : p.card.reportContext}
+      question={report.title ?? p.card.report}
+      {...(report.text ? cardText(report.text) : {})}
       actions={[{ id: "open", label: p.open, isPrimary: true }]}
       onAction={onAction}
       pending={pending}
@@ -247,9 +280,15 @@ function pillState(
       // Conversation vocale continue (AP-12) : « Terminer » à chaque étape ; la voix se coupe sans finir.
       const end = { id: END_LIVE, label: p.live.end };
       if (phase.stage === "listening")
-        return { kind: "listening", levels: extra.levels, placeholder: p.live.listening, actions: [end] };
+        return {
+          kind: "listening",
+          levels: extra.levels,
+          transcript: extra.transcript,
+          placeholder: p.live.listening,
+          actions: [end],
+        };
       if (phase.stage === "thinking") {
-        const heard = phase.text && fitsLine(phase.text) ? phase.text : p.thinking;
+        const heard = phase.text && fitsPill(phase.text) ? phase.text : p.thinking;
         return { kind: "thinking", label: view.plan ?? heard, actions: [end] };
       }
       return {
@@ -281,7 +320,7 @@ function pillState(
     case "longReply":
       return {
         kind: "ask",
-        message: p.longReply,
+        message: phase.text,
         actions: [
           { id: "open", label: p.open, isPrimary: true },
           ...(extra.silence ? [extra.silence] : []),
@@ -357,6 +396,36 @@ export function PillWindow() {
     };
   }, []);
 
+  // Prise hors d’un bouton ou d’un champ, la pastille suit la main : le cœur déplace sa fenêtre.
+  useEffect(() => {
+    const element = root.current;
+    if (!element) return;
+    let from: { x: number; y: number } | null = null;
+    const press = (event: PointerEvent) => {
+      // Le texte qui défile se sélectionne : il ne déplace pas la pastille.
+      const onControl = (event.target as Element | null)?.closest(
+        "button, a, input, textarea, [role=option], [role=group][tabindex]",
+      );
+      from = event.button === 0 && !onControl ? { x: event.screenX, y: event.screenY } : null;
+    };
+    const move = (event: PointerEvent) => {
+      if (!from || Math.hypot(event.screenX - from.x, event.screenY - from.y) < DRAG_FROM) return;
+      from = null;
+      void dragPill().catch((error: unknown) => console.warn("Pastille non déplacée :", error));
+    };
+    const release = () => {
+      from = null;
+    };
+    element.addEventListener("pointerdown", press);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", release);
+    return () => {
+      element.removeEventListener("pointerdown", press);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", release);
+    };
+  }, []);
+
   const shortcut = view.shortcut ? formatShortcut(view.shortcut, soclePlatform() === "macos", names) : "";
   const silence = speaking ? { id: SILENCE, label: t.voice.stopVoice } : null;
   const meeting = meetingCard(view);
@@ -401,7 +470,7 @@ export function PillWindow() {
       <ActivityPill key={idle ? "idle" : "busy"} busy={!idle} />
       {meeting ? <MeetingCard phase={meeting} onAction={onAction} /> : null}
       {question ? <QuestionCard question={question} pending={view.pending} /> : null}
-      {report ? <ReportCard text={report.text} pending={view.pending} onAction={onAction} /> : null}
+      {report ? <ReportCard report={report} pending={view.pending} onAction={onAction} /> : null}
       {state ? (
         <MessageSurface
           state={state}

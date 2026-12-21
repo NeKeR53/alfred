@@ -1,7 +1,8 @@
 import { ChevronDown, ChevronUp, Undo2 } from "lucide-react";
-import { memo, type ReactNode, useState } from "react";
+import { memo, type ReactNode, useEffect, useState } from "react";
 import {
   AgentMessage,
+  AgentReport,
   Alert,
   AttachmentChip,
   AttachmentList,
@@ -25,9 +26,11 @@ import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
+import { knownAgents, rosterStore } from "../roster/store";
 import { TraceLine } from "../roster/TraceLine";
 import { type AgentTrace, placeTraces } from "../roster/traces";
 import { Activities, type Activity, hasActivityOutput } from "./Activities";
+import { isAutomationRun, OPEN_REPORTS, splitContract, workAgent, workOutcome } from "./backgroundWork";
 import { restoreMessageDraft } from "./Composer";
 import { followViewLink } from "./conversationViews";
 import { followLink } from "./files";
@@ -41,10 +44,10 @@ import { type TurnVerification, turnVerification } from "./lib/verification";
 import {
   type AgentQuestion,
   type Conversation,
+  type ConversationHeader,
   type ConversationRuntime,
   isNotice,
   type QueuedMessage,
-  splitReport,
   type Turn,
   type TurnItem,
   type UserMessage,
@@ -179,7 +182,7 @@ const AssistantEntry = memo(function AssistantEntry({
   onFork?: () => void;
 }) {
   const t = useT();
-  const shown = withoutAgentQuestion(splitReport(content).text);
+  const shown = withoutAgentQuestion(splitContract(content).text);
   const citedImages = referencedLocalImages(shown);
   const citedFiles = referencedLocalFiles(shown);
   return (
@@ -729,6 +732,123 @@ export function ConversationQuestion({
   );
 }
 
+const restingRuntime: ConversationRuntime = { status: "idle", approvals: [], questions: [], queued: [] };
+
+/** Ce qui a été demandé à un travail de fond : par une automatisation, ou par l’agent qui a confié la tâche. */
+function WorkRequest({ header, turn }: { header: ConversationHeader; turn: Turn }) {
+  const names = knownAgents(rosterStore.useStore((state) => state.data));
+  const asker = useAgents((state) => state.headers.find(({ id }) => id === header.parent)?.agent ?? "alfred");
+  const worker = useAgents((state) => workAgent(state.headers, header));
+  const nameOf = (id: string) => names.find((agent) => agent.id === id)?.name ?? id;
+  return (
+    <AgentMessage
+      from={isAutomationRun(header) ? header.title : nameOf(asker)}
+      to={header.taskKey ?? nameOf(worker)}
+      nature="task"
+      text={<AgentMarkdown text={turn.user.text} cwd={header.cwd} />}
+      time={formatDateTimeShort(turn.startedAt)}
+      dateTime={new Date(turn.startedAt).toISOString()}
+      defaultExpanded={false}
+    />
+  );
+}
+
+/** Tout ce qu’a fait un travail fini : ses demandes, son travail replié, ses réponses. Lu au dépli seulement. */
+function WorkDetail({ header, onOpenFile }: { header: ConversationHeader; onOpenFile: (path: string) => void }) {
+  const t = useT();
+  const { id, cwd } = header;
+  const conversation = useAgents((state) => state.loaded[id]);
+  const ensureLoaded = useAgents((state) => state.ensureLoaded);
+  useEffect(() => void ensureLoaded(id), [ensureLoaded, id]);
+  if (!conversation) return <SocleText>{header.preview || t.agent.transcript.working}</SocleText>;
+  return (
+    <Stack gap={8}>
+      {conversation.turns.map((turn) => {
+        const final = finalMessage(turn);
+        const blocks = blocksOf(final ? turn.items.filter((item) => item !== final) : turn.items);
+        return (
+          <Stack key={turn.id} gap={8}>
+            <WorkRequest header={header} turn={turn} />
+            {blocks.length ? (
+              <WorkSummary
+                durationMs={(turn.endedAt ?? turn.startedAt) - turn.startedAt}
+                toolCount={turnToolCount(turn)}
+              >
+                <Entries blocks={blocks} cwd={cwd} onQuote={() => undefined} onOpenFile={onOpenFile} />
+              </WorkSummary>
+            ) : null}
+            {final ? <AgentMarkdown text={withoutAgentQuestion(splitContract(final.content).text)} cwd={cwd} /> : null}
+            {turn.error ? <Alert tone="danger">{turn.error}</Alert> : null}
+          </Stack>
+        );
+      })}
+    </Stack>
+  );
+}
+
+/**
+ * Travail de fond de l’agent dans son fil (AP-48) : en cours, il se suit en direct, avec son accord à donner ; fini, il
+ * devient un compte rendu, et tout son travail se lit au dépli.
+ */
+const BackgroundEntry = memo(function BackgroundEntry({
+  header,
+  open,
+  onQuote,
+  onOpenFile,
+}: {
+  header: ConversationHeader;
+  open: boolean;
+  onQuote: (text: string) => void;
+  onOpenFile: (path: string) => void;
+}) {
+  const conversation = useAgents((state) => state.loaded[header.id]);
+  const runtime = useAgents((state) => state.runtime[header.id]) ?? restingRuntime;
+  const turn = conversation?.turns.at(-1);
+  if (conversation && turn?.status === "running" && runtime.status !== "idle")
+    return (
+      <Stack gap={8}>
+        <WorkRequest header={header} turn={turn} />
+        <Entries blocks={blocksOf(turn.items)} cwd={header.cwd} onQuote={onQuote} onOpenFile={onOpenFile} />
+        <WorkStatus startedAt={turn.startedAt} label={workingLabel(turn, runtime)} />
+        <ConversationQuestion conversation={conversation} runtime={runtime} />
+      </Stack>
+    );
+  const endedAt = turn?.endedAt ?? header.updatedAt;
+  return (
+    <AgentReport
+      agent={header.taskKey ?? header.title}
+      status={workOutcome(header, conversation)}
+      {...(turn?.endedAt ? { durationMs: turn.endedAt - turn.startedAt, toolCount: turnToolCount(turn) } : {})}
+      summary={<WorkDetail header={header} onOpenFile={onOpenFile} />}
+      {...(header.pendingQuestion ? { questions: [{ id: "question", text: header.pendingQuestion }] } : {})}
+      time={formatDateTimeShort(endedAt)}
+      dateTime={new Date(endedAt).toISOString()}
+      defaultExpanded={open}
+    />
+  );
+});
+
+/** Ce qui se range entre les tours : un échange entre agents, ou un travail de fond. */
+type Aside = { id: string; at: number; trace?: AgentTrace; work?: ConversationHeader; open?: boolean };
+
+const NO_WORK: readonly ConversationHeader[] = [];
+
+/** Une tâche d’un worker d’Alfred se lit dans son compte rendu : ses traces la répéteraient. */
+function asidesOf(traces: readonly AgentTrace[], work: readonly ConversationHeader[]): Aside[] {
+  const shown = work.some((header) => header.parent)
+    ? traces.filter((trace) => trace.from !== "worker" && trace.to !== "worker")
+    : traces;
+  return [
+    ...shown.map((trace) => ({ id: trace.id, at: trace.at, trace })),
+    ...work.map((header, index) => ({
+      id: header.id,
+      at: header.createdAt,
+      work: header,
+      open: index >= work.length - OPEN_REPORTS,
+    })),
+  ].sort((left, right) => left.at - right.at);
+}
+
 /**
  * Relevé d’une conversation (`ChatTranscript` de Socle) : chaque tour, puis les cartes de placement. Ses images se
  * parcourent ensemble, aux flèches (`ImageViewerScope`). Il suit le bas tant que l’utilisateur y reste, et s’y
@@ -740,6 +860,7 @@ export function Transcript({
   runtime,
   context,
   traces,
+  work = NO_WORK,
 }: {
   conversation: Conversation;
   runtime: ConversationRuntime;
@@ -747,6 +868,8 @@ export function Transcript({
   context?: { modelLabel?: string };
   /** Traces des échanges entre agents, rangées entre les tours par l’heure (fil d’Alfred, AP-16). */
   traces?: readonly AgentTrace[];
+  /** Travaux de fond de l’agent, à leur heure dans son fil (AP-48). */
+  work?: readonly ConversationHeader[];
 }) {
   const t = useT();
   const retry = useAgents((state) => state.retry);
@@ -757,7 +880,7 @@ export function Transcript({
 
   // Tout le fil va au relevé, qui ne monte que l’écran et ses abords (socle-ui 4, D-697) : une longue conversation
   // s’ouvre aussi vite qu’une courte et se remonte jusqu’au début sans rien recharger.
-  const placed = traces?.length ? placeTraces(turns, traces) : undefined;
+  const placed = traces?.length || work.length ? placeTraces(turns, asidesOf(traces ?? [], work)) : undefined;
 
   const lastTurn = turns.at(-1);
 
@@ -781,7 +904,14 @@ export function Transcript({
   // Chaque élément du fil est un enfant direct du relevé, à clé stable : traces, tours, envois en cours, cartes de
   // placement. Les fournisseurs l’entourent.
   const entries: ReactNode[] = [];
-  for (const trace of placed?.before ?? []) entries.push(<TraceLine key={trace.id} trace={trace} />);
+  const pushAside = ({ id, trace, work: header, open }: Aside) => {
+    if (trace) entries.push(<TraceLine key={id} trace={trace} />);
+    if (header)
+      entries.push(
+        <BackgroundEntry key={id} header={header} open={open === true} onQuote={onQuote} onOpenFile={onOpenFile} />,
+      );
+  };
+  for (const aside of placed?.before ?? []) pushAside(aside);
   turns.forEach((turn, index) => {
     const last = index === turns.length - 1;
     entries.push(
@@ -800,7 +930,7 @@ export function Transcript({
         changes={summaries.get(turn.id)}
       />,
     );
-    for (const trace of placed?.after.get(turn.id) ?? []) entries.push(<TraceLine key={trace.id} trace={trace} />);
+    for (const aside of placed?.after.get(turn.id) ?? []) pushAside(aside);
   });
   for (const item of runtime.queued) {
     if (item.sending) entries.push(<LeavingEntry key={item.id} cwd={cwd} item={item} />);

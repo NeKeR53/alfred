@@ -1,15 +1,25 @@
 /**
- * Ce qui tourne en arrière-plan, au-dessus de la pastille (AP-10, AP-39). Deux étages : en haut, les autres agents et
- * les autres activités, un mot chacun ; dessous, l’activité d’Alfred avec « Arrêter » et « Ouvrir ».
+ * Les deux étages de la pastille au repos, et celui du haut pendant un échange (AP-39, AP-50). En haut, l’avatar de
+ * chaque agent, avec un anneau qui tourne tant qu’il travaille ; un clic montre ses tâches en cours. En bas, Alfred : ce
+ * qu’il fait, ou qui travaille pour lui.
  *
  * Rien n’est jamais masqué : quand l’utilisateur parle à Alfred, lit sa réponse ou répond à une question (`busy`), la
- * place du bas est prise et l’activité d’Alfred monte dans la pastille du haut. Un clic en haut montre une activité et
- * ses boutons. Tout vient de socle-ui (`FloatingAgents`, `FloatingPill`) ; rien n’est coupé ici, le cœur refuse un
- * libellé trop long.
+ * place du bas est prise et l’activité d’Alfred monte à côté des avatars. Tout vient de socle-ui (`FloatingAgents`,
+ * `FloatingTasks`, `FloatingPill`), à la même largeur.
+ *
+ * Chemin de chargement : les agents au travail arrivent avec l’état des activités ; les autres avatars avec la liste des
+ * agents (`roster.list`), lue quand la pastille paraît. Lente ou en panne, elle ne retient rien.
  */
 import { ArrowUpRight, Square } from "lucide-react";
 import { useState } from "react";
-import { type FloatingActivity, type FloatingAgent, FloatingAgents, FloatingPill } from "socle-ui";
+import {
+  type FloatingAction,
+  type FloatingActivity,
+  type FloatingAgent,
+  FloatingAgents,
+  FloatingPill,
+  FloatingTasks,
+} from "socle-ui";
 import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { AGENT_HUE, AgentIcon } from "../roster/agentIcon";
@@ -18,97 +28,133 @@ import {
   hideActivities,
   openActivity,
   type PillActivity,
+  type PillCard,
+  type PillTask,
   type PillWorker,
   stopActivity,
+  stopTask,
   useActivities,
 } from "./activities";
+import { openAgent } from "./api";
 import { MessageSurface } from "./MessageSurface";
 
-/** Une ligne de travail : une activité, menée par Alfred ou par un autre agent ; ou un agent sans activité à lui. */
-interface Unit {
+/** Précision d’une activité, au plus (socle-ui, D-690). */
+const MAX_DETAIL = 70;
+
+/** Une tâche montrée sous le nom de son agent ; `activity` : elle ne vit que par son activité. */
+interface AgentTask extends PillTask {
+  activity?: string;
+}
+
+/** Un agent de la pastille et ce qu’il fait ; sans tâche, il est libre. */
+export interface PillAgent {
   id: string;
-  activity?: PillActivity;
-  /** L’autre agent qui la mène ; absent : Alfred. */
-  worker?: PillWorker;
+  name: string;
+  icon?: string | null;
+  tasks: AgentTask[];
 }
 
-/** Tout ce qui tourne, l’activité d’Alfred d’abord : c’est elle qui tient la place du bas. */
-export function unitsOf(activities: PillActivity[], workers: PillWorker[] = []): Unit[] {
-  const others = workers.filter((worker) => worker.id !== ALFRED_AGENT);
-  const units: Unit[] = activities.map((activity) => {
-    const worker = others.find((one) => one.name === activity.source);
-    return { id: activity.id, activity, ...(worker ? { worker } : {}) };
+/** Les activités d’Alfred, et chaque agent avec ses tâches : une activité menée par un agent est une de ses tâches. */
+export function teamOf(
+  activities: readonly PillActivity[],
+  workers: readonly PillWorker[],
+  roster: readonly PillCard[],
+): { own: PillActivity[]; agents: PillAgent[] } {
+  const cards: PillCard[] = [
+    ...roster,
+    ...workers.filter((worker) => !roster.some((card) => card.id === worker.id)),
+  ].filter((card) => card.id !== ALFRED_AGENT);
+  const taken = new Set<string>();
+  const agents = cards.map((card) => {
+    const tasks: AgentTask[] = [...(workers.find((worker) => worker.id === card.id)?.tasks ?? [])];
+    const running = new Set(tasks.map((task) => task.conversation));
+    for (const activity of activities) {
+      const conversation = activity.open?.kind === "conversation" ? activity.open.target : undefined;
+      const known = conversation !== undefined && running.has(conversation);
+      if (!known && activity.source !== card.name) continue;
+      taken.add(activity.id);
+      if (!known)
+        tasks.push({
+          conversation: conversation ?? activity.id,
+          title: activity.label,
+          step: activity.detail ?? "",
+          startedAt: activity.startedAt,
+          activity: activity.id,
+        });
+    }
+    return { id: card.id, name: card.name, icon: card.icon, tasks };
   });
-  // Un délégué n’a pas d’activité à lui : son nom se montre quand même.
-  const alone = others.filter((worker) => !units.some((unit) => unit.worker?.id === worker.id));
-  return [
-    ...units.filter((unit) => !unit.worker),
-    ...units.filter((unit) => unit.worker),
-    ...alone.map((worker) => ({ id: `agent:${worker.id}`, worker })),
-  ];
+  return { own: activities.filter((activity) => !taken.has(activity.id)), agents };
 }
 
-/** Un mot de la pastille du haut ; `works` : la phrase « X travaille », qui ne dit rien de plus que le nom. */
-function chip({ id, activity, worker }: Unit, works: (name: string) => string, levels?: number[]): FloatingAgent {
-  // L’étape « 2/3 · … » dit déjà l’avancement.
-  const share =
-    activity?.progress !== undefined && !/^\d+\/\d+ /.test(activity.label)
-      ? `${Math.round(activity.progress * 100)} %`
-      : undefined;
-  if (activity && !worker)
-    return {
-      id,
-      name: activity.label,
-      sign: activity.kind,
-      ...(share ? { note: share } : {}),
-      ...(levels?.length ? { levels } : {}),
-    };
-  const name = worker?.name ?? "";
-  const task = activity && activity.label !== works(name) && activity.label !== works("Alfred") ? activity.label : "";
-  const note = [task, share].filter(Boolean).join(" · ");
-  return {
-    id,
-    name,
-    hue: AGENT_HUE,
-    icon: <AgentIcon id={worker?.id ?? ALFRED_AGENT} size={14} />,
-    ...(note ? { note } : {}),
-    ...(activity ? {} : { isStatic: true }),
-  };
-}
+const face = (id: string, icon?: string | null) => ({
+  icon: <AgentIcon id={id} icon={icon} size={14} />,
+  hue: AGENT_HUE,
+});
 
-/** La pastille du haut. Avec celle du bas, seule à lire les niveaux du son : rien d’autre ne suit leurs 10 par seconde. */
+/** L’étage du haut. Avec celui du bas, seul à lire les niveaux du son : rien d’autre ne suit leurs 10 par seconde. */
 function Top({
-  units,
-  works,
+  own,
+  agents,
   selectedId,
   onSelect,
 }: {
-  units: Unit[];
-  works: (name: string) => string;
+  /** Activités d’Alfred qui n’ont pas la place du bas. */
+  own: PillActivity[];
+  agents: PillAgent[];
   selectedId: string | null;
   onSelect: (id: string) => void;
 }) {
   const levels = useActivities((state) => state.levels);
   const measured = useActivities((state) => state.view.activities[0]?.id);
-  const agents = units.map((unit) =>
-    chip(unit, works, unit.id === measured && unit.activity?.kind === "listening" ? levels : undefined),
-  );
-  return <FloatingAgents agents={agents} selectedId={selectedId} onSelect={onSelect} />;
+  const shown: FloatingAgent[] = [
+    ...own.map((activity) => ({
+      id: activity.id,
+      name: activity.label,
+      sign: activity.kind,
+      isWorking: true,
+      ...(activity.kind === "listening" && activity.id === measured && levels.length > 0 ? { levels } : {}),
+    })),
+    ...agents.map((agent) => ({
+      id: agent.id,
+      name: agent.name,
+      isWorking: agent.tasks.length > 0,
+      ...face(agent.id, agent.icon),
+    })),
+  ];
+  return <FloatingAgents agents={shown} selectedId={selectedId} onSelect={onSelect} />;
 }
 
-/** L’activité montrée, sur deux lignes, avec ses boutons. */
-function Shown({
-  unit,
+interface Labels {
+  stop: string;
+  open: string;
+}
+
+const stopAction = (labels: Labels): FloatingAction => ({
+  id: "stop",
+  label: labels.stop,
+  icon: <Square fill="currentColor" aria-hidden="true" />,
+});
+const openAction = (labels: Labels): FloatingAction => ({
+  id: "open",
+  label: labels.open,
+  icon: <ArrowUpRight aria-hidden="true" />,
+});
+
+const hide = () => void hideActivities().catch((error: unknown) => console.warn("Activités non cachées :", error));
+
+/** L’activité d’Alfred, sur deux lignes, avec ses boutons. */
+function Own({
+  activity,
   name,
   labels,
   onAction,
 }: {
-  unit: Unit & { activity: PillActivity };
+  activity: PillActivity;
   name: string;
-  labels: { stop: string; open: string };
-  onAction: (id: string, action: string) => void;
+  labels: Labels;
+  onAction: (action: string) => void;
 }) {
-  const { activity, worker } = unit;
   const levels = useActivities((state) => state.levels);
   const measured = useActivities((state) => state.view.activities[0]?.id);
   const floating: FloatingActivity = {
@@ -119,70 +165,100 @@ function Shown({
     ...(activity.detail ? { detail: activity.detail } : {}),
     ...(activity.progress !== undefined ? { progress: activity.progress } : {}),
     ...(activity.kind === "listening" && activity.id === measured && levels.length > 0 ? { levels } : {}),
-    actions: [
-      ...(activity.stoppable
-        ? [{ id: "stop", label: labels.stop, icon: <Square fill="currentColor" aria-hidden="true" /> }]
-        : []),
-      ...(activity.open ? [{ id: "open", label: labels.open, icon: <ArrowUpRight aria-hidden="true" /> }] : []),
-    ],
+    actions: [...(activity.stoppable ? [stopAction(labels)] : []), ...(activity.open ? [openAction(labels)] : [])],
   };
   return (
     <FloatingPill
-      name={worker?.name ?? name}
-      state={{
-        kind: "activity",
-        activity: floating,
-        ...(worker ? { icon: <AgentIcon id={worker.id} size={14} />, hue: AGENT_HUE } : {}),
-      }}
-      onAction={(action) => onAction(activity.id, action)}
-      onDismiss={() => void hideActivities().catch((error: unknown) => console.warn("Activités non cachées :", error))}
+      name={name}
+      state={{ kind: "activity", activity: floating, ...face(ALFRED_AGENT) }}
+      onAction={onAction}
+      onDismiss={hide}
     />
   );
 }
 
-/** Ouvre ou arrête une activité ; rend ce que la pastille doit dire (arrêt refusé), ou `null`. */
-async function runAction(id: string, action: string, stopFailed: string): Promise<string | null> {
-  if (action === "open") {
-    await openActivity(id);
-    return null;
-  }
-  const answer = await stopActivity(id);
-  return !answer.stopped || answer.message ? (answer.message ?? stopFailed) : null;
+/** Alfred n’a rien en cours, ses agents si : il dit qui travaille, et la tâche s’il n’y en a qu’une. */
+function Team({ agents, name }: { agents: PillAgent[]; name: string }) {
+  const t = useT().pill.work;
+  const [first] = agents;
+  if (!first) return null;
+  const alone = agents.length === 1 ? first.tasks : [];
+  const detail = alone.length === 1 ? alone[0]?.title || alone[0]?.step || "" : "";
+  const label = agents.length > 1 ? t.many(agents.length) : t.works(first.name);
+  return (
+    <FloatingPill
+      name={name}
+      state={{
+        kind: "activity",
+        activity: {
+          id: "team",
+          kind: "working",
+          label: [...label].length > 40 ? t.many(1) : label,
+          ...(detail && [...detail].length <= MAX_DETAIL ? { detail } : {}),
+        },
+        ...face(ALFRED_AGENT),
+      }}
+      onDismiss={hide}
+    />
+  );
 }
-
-const hasActivity = (unit: Unit | undefined): unit is Unit & { activity: PillActivity } => unit?.activity !== undefined;
 
 /** `busy` : une question, la dictée ou une réponse tient la place du bas. */
 export function ActivityPill({ busy }: { busy: boolean }) {
   const p = useT().pill;
-  const { activities, shown, workers } = useActivities((state) => state.view);
+  const { activities, shown, workers = [] } = useActivities((state) => state.view);
   const notice = useActivities((state) => state.notice);
   const setNotice = useActivities((state) => state.setNotice);
   const [picked, setPicked] = useState<string | null>(null);
 
-  // Cachées (Échap, réglage) : rien. Sans activité, un délégué au travail se montre encore pendant l’échange.
-  const visible = shown || (busy && activities.length === 0);
-  const units = visible ? unitsOf(activities, workers) : [];
-  const chosen = units.find((unit) => unit.id === picked && unit.activity);
-  const main = chosen ?? (busy ? undefined : units.find((unit) => unit.activity));
-  // Au repos, l’activité montrée quitte le haut et celle d’Alfred prend sa place. Pendant un échange, elle y reste :
-  // un second clic la referme.
-  const top = busy ? units : units.filter((unit) => unit !== main);
+  // Cachée (Échap, réglage) : rien, sauf pendant un échange, où les agents restent au-dessus.
+  const visible = shown || busy;
+  const roster = useActivities((state) => state.roster);
+  const { own, agents } = teamOf(activities, workers, roster);
+  const agent = agents.find((one) => one.id === picked);
+  const chosen = own.find((activity) => activity.id === picked);
+  const main = chosen ?? (busy ? undefined : own[0]);
+  // Au repos, l’activité du bas quitte le haut. Pendant un échange, elle y reste : un second clic la referme.
+  const above = busy ? own : own.filter((activity) => activity !== main);
+  const working = agents.filter((one) => one.tasks.length > 0);
 
-  const stopFailed = p.activities.stopFailed;
-  const onAction = (id: string, action: string) =>
-    void runAction(id, action, stopFailed).then(
-      (message) => setNotice(message),
+  const act = (work: Promise<{ stopped: boolean; message?: string | null } | null>) =>
+    void work.then(
+      (answer) =>
+        setNotice(answer && (!answer.stopped || answer.message) ? (answer.message ?? p.activities.stopFailed) : null),
       (error: unknown) => setNotice(errorMessage(error)),
     );
+  const onOwn = (id: string, action: string) =>
+    act(action === "open" ? openActivity(id).then(() => null) : stopActivity(id));
+  const onTask = (id: string) => {
+    const task = agent?.tasks.find((one) => one.conversation === id);
+    if (task) act(task.activity ? stopActivity(task.activity) : stopTask(task.conversation));
+  };
 
+  if (!visible && !notice) return null;
   return (
     <>
-      {top.length > 0 ? (
+      {visible && agent ? (
+        <FloatingTasks
+          name={agent.name}
+          {...face(agent.id, agent.icon)}
+          tasks={agent.tasks.map((task) => ({
+            id: task.conversation,
+            title: task.title || task.step || p.work.works(agent.name),
+            startedAt: task.startedAt,
+            ...(task.title && task.step && task.step !== p.work.works(agent.name) ? { detail: task.step } : {}),
+            actions: [stopAction(p.activities)],
+          }))}
+          onAction={onTask}
+          onOpen={() => act(openAgent(agent.id).then(() => null))}
+          onClose={() => setPicked(null)}
+        />
+      ) : null}
+      {visible && above.length + agents.length > 0 ? (
         <Top
-          units={top}
-          works={p.work.works}
-          selectedId={chosen?.id ?? null}
+          own={above}
+          agents={agents}
+          selectedId={agent?.id ?? chosen?.id ?? null}
           onSelect={(id) => setPicked(id === picked ? null : id)}
         />
       ) : null}
@@ -193,8 +269,10 @@ export function ActivityPill({ busy }: { busy: boolean }) {
           onAction={() => setNotice(null)}
           onDismiss={() => setNotice(null)}
         />
-      ) : hasActivity(main) ? (
-        <Shown unit={main} name={p.name} labels={p.activities} onAction={onAction} />
+      ) : visible && main ? (
+        <Own activity={main} name={p.name} labels={p.activities} onAction={(action) => onOwn(main.id, action)} />
+      ) : visible && !busy ? (
+        <Team agents={working} name={p.name} />
       ) : null}
     </>
   );

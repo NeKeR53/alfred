@@ -41,6 +41,8 @@ pub const SHOW_SETTING: &str = "pill.showActivities";
 
 pub const MAX_LABEL: usize = 40;
 pub const MAX_DETAIL: usize = 70;
+/// Titre d’une tâche d’agent, au plus ; plus long, il est coupé (c’est la demande de l’utilisateur, pas un libellé).
+const MAX_TITLE: usize = 120;
 /// Activités d’une même conversation d’agent, au plus.
 pub const MAX_PER_CONVERSATION: usize = 8;
 /// Activités en tout, au plus.
@@ -162,8 +164,42 @@ pub struct View {
     pub activities: Vec<ActivityView>,
     /// Le réglage les montre et l’utilisateur ne les a pas cachées (Échap) depuis la dernière nouvelle activité.
     pub shown: bool,
-    /// Agents au travail, chacun une fois : ils se montrent dans la pastille du haut.
-    pub workers: Vec<Worker>,
+    /// Agents au travail, chacun une fois, avec leurs tâches : ils se montrent dans l’étage du haut.
+    pub workers: Vec<Busy>,
+}
+
+/// Un agent au travail et ce qu’il fait (AP-50).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Busy {
+    #[serde(flatten)]
+    pub worker: Worker,
+    pub tasks: Vec<Task>,
+}
+
+/// Une tâche en cours : une conversation qui travaille, vue par l’utilisateur comme une tâche de son agent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Task {
+    pub conversation: String,
+    /// Ce qui est demandé ; vide si la coquille ne le sait pas.
+    pub title: String,
+    /// L’étape en cours.
+    pub step: String,
+    pub started_at: i64,
+}
+
+/// Travail d’un agent, dit par la coquille.
+#[derive(Debug)]
+pub struct Work {
+    pub conversation: String,
+    pub coordinator: Option<String>,
+    pub worker: Worker,
+    pub title: Option<String>,
+    /// La conversation est à l’écran, ou a déjà son activité (automatisation) : elle compte parmi les tâches de son
+    /// agent, sans ouvrir d’activité.
+    pub quiet: bool,
+    /// Absente : il a fini.
+    pub step: Option<PlanStep>,
 }
 
 /// Un agent au travail.
@@ -235,7 +271,7 @@ fn delegation_look(done: usize, total: usize, plan: Option<&PlanStep>) -> (Strin
 pub struct Registry {
     list: Vec<Activity>,
     /// Par conversation au travail : son agent.
-    workers: std::collections::BTreeMap<String, Worker>,
+    workers: std::collections::BTreeMap<String, (Worker, Task)>,
     /// Par coordinatrice : la conversation du délégué et l’étape de son plan.
     plans: std::collections::HashMap<String, (String, PlanStep)>,
     /// Par coordinatrice : ses tâches finies et en tout.
@@ -479,13 +515,40 @@ impl Registry {
                 })
                 .collect(),
             shown: show && !self.hidden && !self.list.is_empty(),
-            workers: self.workers.values().fold(Vec::new(), |mut known: Vec<Worker>, worker| {
-                if !known.contains(worker) {
-                    known.push(worker.clone());
-                }
-                known
-            }),
+            workers: self.busy(),
         }
+    }
+
+    /// Agents au travail, chacun une fois, avec ses tâches de la plus ancienne à la plus récente.
+    fn busy(&self) -> Vec<Busy> {
+        let mut agents: Vec<Busy> = Vec::new();
+        for (worker, task) in self.workers.values() {
+            match agents.iter_mut().find(|known| known.worker.id == worker.id) {
+                Some(known) => known.tasks.push(task.clone()),
+                None => agents.push(Busy { worker: worker.clone(), tasks: vec![task.clone()] }),
+            }
+        }
+        for agent in &mut agents {
+            agent.tasks.sort_by_key(|task| task.started_at);
+        }
+        agents
+    }
+
+    /// Note le travail de la conversation ; `true` si ce que montre son agent change.
+    fn set_busy(&mut self, work: &Work, now: i64) -> bool {
+        let Some(step) = &work.step else { return self.workers.remove(&work.conversation).is_some() };
+        let started_at = self.workers.get(&work.conversation).map_or(now, |(_, task)| task.started_at);
+        let task = Task {
+            conversation: work.conversation.clone(),
+            title: work.title.as_deref().map(|title| title.trim().chars().take(MAX_TITLE).collect()).unwrap_or_default(),
+            step: match &step.detail {
+                Some(detail) => format!("{} · {detail}", step.label),
+                None => step.label.clone(),
+            },
+            started_at,
+        };
+        let entry = (work.worker.clone(), task);
+        self.workers.insert(work.conversation.clone(), entry.clone()).as_ref() != Some(&entry)
     }
 
     /// Libellés et identifiants : ce que le menu de l’icône montre (il ne se refait que s’ils changent).
@@ -694,23 +757,25 @@ pub fn live_ended(state: &AppState) {
 
 /// Travail d’un agent suivi par la coquille : `step` absent, il a fini. Un délégué se montre dans l’activité de sa
 /// coordinatrice ; un agent dans son fil a la sienne. Rien ne se redessine si rien n’a changé.
-pub fn work(state: &AppState, conversation: &str, coordinator: Option<&str>, worker: Worker, step: Option<PlanStep>) {
+pub fn work(state: &AppState, work: Work) {
     let touched = {
         let mut registry = registry();
-        let source = worker.name.clone();
-        let mut touched = match &step {
-            Some(_) => registry.workers.insert(conversation.to_string(), worker.clone()).as_ref() != Some(&worker),
-            None => registry.workers.remove(conversation).is_some(),
-        };
+        let mut touched = registry.set_busy(&work, now_ms());
+        let Work { conversation, coordinator, worker, quiet, step, .. } = work;
         touched |= match coordinator {
-            Some(coordinator) => registry.set_plan(coordinator, conversation, step.filter(|step| step.progress.is_some())),
-            None => registry.set_work(conversation, &source, step, now_ms()),
+            Some(coordinator) => registry.set_plan(&coordinator, &conversation, step.filter(|step| step.progress.is_some() && !quiet)),
+            None => registry.set_work(&conversation, &worker.name, step.filter(|_| !quiet), now_ms()),
         };
         touched
     };
     if touched {
         changed(state);
     }
+}
+
+/// Tâches en cours d’un agent, pour qu’Alfred dise ce qu’il fait (AP-50).
+pub fn tasks_of(agent: &str) -> Vec<Task> {
+    registry().busy().into_iter().find(|busy| busy.worker.id == agent).map(|busy| busy.tasks).unwrap_or_default()
 }
 
 /// Tâches déléguées en cours, par coordinatrice : (coordinatrice, finies, en tout).
@@ -908,6 +973,17 @@ enum Stop {
 
 /// « Arrêter » : arrête vraiment ce que l’activité mène. Rend `{ stopped, message? }` ; une activité qui ne peut pas
 /// s’arrêter d’ici le dit, sans disparaître.
+/// « Arrêter » une tâche d’un agent : le tour de sa conversation, qu’elle ait une activité ou non.
+async fn stop_task(state: &Arc<AppState>, conversation: &str) -> AppResult<Value> {
+    Ok(match state.ask_ui(STOP_REQUEST, json!({ "conversation": conversation }), STOP_WAIT).await {
+        Ok(_) => json!({ "stopped": true }),
+        Err(error) => json!({
+            "stopped": false,
+            "message": crate::i18n::translate(&crate::i18n::fr(format!("Cette activité n’a pas pu être arrêtée d’ici : {}", error.message))),
+        }),
+    })
+}
+
 async fn stop(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
     let action = {
         let registry = registry();
@@ -993,6 +1069,7 @@ pub async fn command(state: &Arc<AppState>, command: &str, args: &Value) -> AppR
             Ok(view_value())
         }
         "pill.activities.stop" => stop(state, &arg::<String>(args, "id")?).await,
+        "pill.activities.stopTask" => stop_task(state, &arg::<String>(args, "conversation")?).await,
         "pill.activities.open" => open(state, &arg::<String>(args, "id")?),
         "pill.activities.settings" => Ok(json!({ "show": SHOW.load(Ordering::Relaxed) })),
         "pill.activities.setShow" => {
@@ -1153,6 +1230,31 @@ mod tests {
         assert_eq!(registry().find_owner(&owner).unwrap().label, crate::i18n::tr("J’écoute la réunion"));
         meeting_ended(&state, &meeting);
         assert!(registry().find_owner(&owner).is_none(), "l’enregistrement arrêté ferme l’écoute");
+    }
+
+    /// Un agent mène plusieurs tâches : il se montre une fois, avec chacune. Une tâche à l’écran compte, sans activité.
+    #[test]
+    fn an_agent_shows_once_with_every_task() {
+        let mut registry = Registry::default();
+        let work = |conversation: &str, title: &str, step: Option<&str>| Work {
+            conversation: conversation.into(),
+            coordinator: None,
+            worker: Worker { id: "mails".into(), name: "Mails".into() },
+            title: Some(title.into()),
+            quiet: true,
+            step: step.map(|label| PlanStep { label: label.into(), detail: None, progress: None }),
+        };
+        assert!(registry.set_busy(&work("b", "Trouver le contrat", Some("Je cherche")), 20));
+        assert!(registry.set_busy(&work("a", "Lire les mails", Some("1/2 · Lire")), 10));
+        assert!(!registry.set_busy(&work("a", "Lire les mails", Some("1/2 · Lire")), 30), "rien de neuf");
+        assert!(registry.set_busy(&work("a", "Lire les mails", Some("2/2 · Trier")), 30));
+        let view = registry.view(true);
+        assert_eq!(view.workers.len(), 1);
+        let tasks: Vec<_> = view.workers[0].tasks.iter().map(|task| (task.title.as_str(), task.step.as_str(), task.started_at)).collect();
+        assert_eq!(tasks, [("Lire les mails", "2/2 · Trier", 10), ("Trouver le contrat", "Je cherche", 20)]);
+        assert!(!view.shown && view.activities.is_empty(), "une tâche à l’écran n’ouvre pas la pastille");
+        assert!(registry.set_busy(&work("a", "", None), 40) && registry.set_busy(&work("b", "", None), 40));
+        assert!(registry.view(true).workers.is_empty());
     }
 
     #[test]

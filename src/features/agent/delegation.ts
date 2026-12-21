@@ -35,6 +35,7 @@ import { extractJson } from "../../lib/jsonSchema";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { notify } from "../../shell/notifications";
+import { ALFRED_AGENT, BUILDER_AGENT } from "../roster/ids";
 import { isSpokenRequest, spokenContext } from "../voice/spokenRequest";
 import type { Autonomy, Provider } from "./harness";
 import { INTERFACE_ID, releaseOrphans } from "./harness/native";
@@ -48,6 +49,7 @@ import {
   type Turn,
 } from "./model";
 import { useAgents, waitForTurn } from "./store";
+import { threadOf } from "./thread";
 import { ensureThread } from "./threadActions";
 
 interface ClaimedTask {
@@ -87,6 +89,7 @@ interface ClaimedTask {
 export const RETURN_CONTRACT = [
   "Tu es un agent délégué : une coordinatrice t’a confié cette tâche et attend ton rapport.",
   "Fais exactement ce que la tâche demande, sans plus : ne relis ni skill ni fichier qui ne sert pas cette tâche.",
+  "Donne dans ta réponse tout le contenu demandé, pas un résumé : dix mails demandés, les dix mails, un par un. La coordinatrice reçoit ta réponse entière et s’en sert pour répondre à l’utilisateur.",
   "Une question de la coordinatrice appelle toujours une réponse, dans le `summary` de ton rapport.",
   "Quand tu as terminé (ou si tu ne peux pas continuer), finis ta réponse par un bloc ```json qui suit ce contrat :",
   '{ "status": "success" | "partial" | "failed" | "needs_information" | "cancelled", "summary": "600 caractères au plus", "artifacts": ["chemins relatifs à ton dossier de travail"], "questions": ["ce qu’il te manque"] }',
@@ -132,14 +135,17 @@ function contractOf(turn: Turn) {
 }
 
 /**
- * Dépose le rapport dans la coordinatrice, si elle n’est pas archivée. Demandé à la voix, le travail a sa réponse à voix
- * haute : le rapport porte la demande vocale, et la coquille dit la réponse de la coordinatrice à la fin de ce tour.
+ * Dépose le rapport dans la coordinatrice, si elle n’est pas archivée. Dans le fil d’Alfred, ou demandé à la voix, le
+ * travail a sa réponse à voix haute : le rapport porte la demande vocale, et la coquille dit la réponse de la
+ * coordinatrice à la fin de ce tour.
  */
 async function notifyCoordinator(coordinator: string, message: string, taskId: string) {
   await useAgents.getState().ensureLoaded(coordinator);
   const conversation = useAgents.getState().loaded[coordinator];
   if (conversation?.archived !== false) return;
-  const spoken = isSpokenRequest(requestTurn(conversation.turns)?.user);
+  // Alfred rend compte de vive voix de ce qu’il a confié, même demandé au clavier (AP-51).
+  const alfred = conversation.thread === true && (conversation.agent ?? ALFRED_AGENT) === ALFRED_AGENT;
+  const spoken = alfred || isSpokenRequest(requestTurn(conversation.turns)?.user);
   await useAgents.getState().send(
     coordinator,
     {
@@ -194,7 +200,7 @@ async function runTurn(task: ClaimedTask, conversation: string, text: string) {
 
 /** Fin d’une mission menée dans un fil : l’utilisateur y lit la réponse, Alfred reçoit le bloc. */
 export const MISSION_REPORT = [
-  "Réponds d’abord en clair : c’est ce que l’utilisateur lit dans ton fil.",
+  "Réponds d’abord en clair, avec tout le contenu demandé, pas un résumé : dix mails demandés, les dix mails, un par un. L’utilisateur le lit dans ton fil, et Alfred reçoit ta réponse entière pour lui répondre.",
   "Puis finis ta réponse par un bloc de code de langage alfred-report, que seul Alfred lit :",
   '{ "status": "success" | "partial" | "failed" | "needs_information", "summary": "600 caractères au plus", "artifacts": ["chemins relatifs à ton dossier de travail"], "questions": ["ce qu’il te manque"] }',
 ].join("\n");
@@ -387,8 +393,30 @@ async function runMissionAction(task: ClaimedTask, thread: string) {
   if (answering) await store.cancel(thread);
 }
 
+/** Missions en train d’entrer dans le fil de chaque agent : deux missions reçues ensemble ne le croient pas libre. */
+const entering = new Map<string, string>();
+
+/**
+ * Le fil de l’agent est-il pris ? Une mission de plus part alors chez un sous-agent, qui a la même fiche, au lieu
+ * d’attendre dans la file (AP-49). Builder ne mène qu’une mission à la fois : deux changements de page se marcheraient
+ * dessus.
+ */
+function threadBusy(agent: string): boolean {
+  if (agent === BUILDER_AGENT) return false;
+  if (entering.has(agent)) return true;
+  const { headers, runtime } = useAgents.getState();
+  const state = runtime[threadOf(headers, agent).thread?.id ?? ""];
+  return state !== undefined && (state.status !== "idle" || state.queued.length > 0);
+}
+
 async function startTask(task: ClaimedTask) {
-  if (task.thread) return startMission(task);
+  const agent = task.agent ?? ALFRED_AGENT;
+  if (task.thread && !threadBusy(agent)) {
+    entering.set(agent, task.id);
+    return startMission(task).finally(() => {
+      if (entering.get(agent) === task.id) entering.delete(agent);
+    });
+  }
   const store = useAgents.getState();
   const coordinator = store.loaded[task.coordinator];
   const conversation = store.create({
@@ -418,7 +446,9 @@ async function startTask(task: ClaimedTask) {
   });
   if (coordinator && !coordinator.coordinator) store.update(task.coordinator, { coordinator: true });
   await invoke("agents.tasks.attach", { id: task.id, conversation: conversation.id });
-  await runTurn(task, conversation.id, `${task.goal}\n\n${RETURN_CONTRACT}`);
+  // Sous-agent d’un agent occupé : la mission garde ses règles.
+  const rules = task.thread && task.rules ? `\n\n${task.rules}` : "";
+  await runTurn({ ...task, thread: false }, conversation.id, `${task.goal}${rules}\n\n${RETURN_CONTRACT}`);
 }
 
 /**
