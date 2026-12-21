@@ -429,6 +429,26 @@ export function lastAssistantText(turn: Turn | undefined): string {
   return "";
 }
 
+/** Début de l’identifiant des tours que l’utilisateur n’a pas écrits, selon ce qui les a envoyés. */
+export const TASK_TURN = "task:";
+export const AUTOMATION_TURN = "automation-";
+export const PILL_TURN = "pill-";
+/** Début de l’identifiant du contexte joint à une relance « verify obligatoire ». */
+export const VERIFY_CONTEXT = "verify-";
+
+/**
+ * Le tour qui porte la demande à laquelle l’agent travaille : ni une relance « verify obligatoire », ni le rapport d’un
+ * travail confié, qui ne font que la prolonger.
+ */
+export function requestTurn(turns: readonly Turn[]): Turn | undefined {
+  return [...turns]
+    .reverse()
+    .find(
+      (turn) =>
+        !turn.id.startsWith(TASK_TURN) && !turn.user.contexts.some((context) => context.id.startsWith(VERIFY_CONTEXT)),
+    );
+}
+
 /** Langage du bloc de code par lequel l’agent pose une question bloquante ; le relevé le retire et en fait une carte. */
 export const QUESTION_BLOCK_LANGUAGE = "alfred-question";
 

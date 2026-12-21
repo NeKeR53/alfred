@@ -60,7 +60,7 @@ beforeEach(() => {
   calls = [];
   settings = { keepOnClose: true, launchAtLogin: false, launchAtLoginError: null };
   showActivities = true;
-  live = { endSilenceMs: 900, idleSeconds: 30, bargeIn: true };
+  live = { endSilenceMs: 900, idleSeconds: 0, bargeIn: true };
   vi.mocked(invoke).mockImplementation(async (command, args) => {
     calls.push({ command, args });
     const voiceTalk = liveCommand(command, args);
@@ -214,7 +214,7 @@ it("montre la conversation à la voix (AP-12) telle que le cœur la garde, et en
   const silence = await screen.findByRole("button", { name: SILENCE });
   await waitFor(() => expect(silence).toBeEnabled());
   expect(silence).toHaveTextContent("0,9 seconde");
-  expect(screen.getByRole("button", { name: IDLE })).toHaveTextContent("30 secondes");
+  expect(screen.getByRole("button", { name: IDLE })).toHaveTextContent("Jamais");
   expect(screen.getByRole("switch", { name: BARGE_IN })).toBeChecked();
   expect(screen.getByText(/Appuyez deux fois sur le raccourci/)).toBeInTheDocument();
 
@@ -222,12 +222,12 @@ it("montre la conversation à la voix (AP-12) telle que le cœur la garde, et en
   await user.click(await screen.findByRole("option", { name: "1,6 seconde" }));
   await waitFor(() => expect(screen.getByRole("button", { name: SILENCE })).toHaveTextContent("1,6 seconde"));
   await user.click(screen.getByRole("button", { name: IDLE }));
-  await user.click(await screen.findByRole("option", { name: "Jamais" }));
+  await user.click(await screen.findByRole("option", { name: "1 minute" }));
   await user.click(screen.getByRole("switch", { name: BARGE_IN }));
   await waitFor(() => expect(screen.getByRole("switch", { name: BARGE_IN })).not.toBeChecked());
   expect(calls.filter((call) => call.command === "pill.live.setSettings").map((call) => call.args)).toEqual([
     { endSilenceMs: 1600 },
-    { idleSeconds: 0 },
+    { idleSeconds: 60 },
     { bargeIn: false },
   ]);
 });

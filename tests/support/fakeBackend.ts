@@ -1047,6 +1047,9 @@ export class FakeBackend {
       };
     },
     // Conversation vocale continue (AP-12) : bornes du cœur (400 ms à 3 s, 10 s à 10 min ou jamais).
+    // Travail d’un agent et compte rendu, montrés par la pastille.
+    "pill.work": () => null,
+    "pill.report": () => null,
     "pill.live.settings": () => (this.liveHang ? new Promise(() => undefined) : { ...this.live }),
     "pill.live.setSettings": (args) => {
       if (this.liveHang) return new Promise(() => undefined);

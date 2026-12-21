@@ -58,7 +58,8 @@ vi.mock("../agent/store", () => ({
     }),
 }));
 
-vi.mock("../agent/model", () => ({
+vi.mock("../agent/model", async (original) => ({
+  ...(await original<typeof import("../agent/model")>()),
   lastAssistantText: (turn: { text: string }) => turn.text,
 }));
 

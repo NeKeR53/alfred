@@ -3,16 +3,17 @@
  * l’étape de son plan quand il en a un. La coquille connaît les tours et les plans ; le cœur tient la pastille
  * (`pill.work`, `src-tauri/src/pill/activities.rs`).
  *
- * - Seule l’interface qui fait tourner la conversation parle (`runsHere`).
+ * - Seule la fenêtre principale parle : elle fait tourner les conversations, les autres en ont une copie.
  * - Un délégué se montre dans l’activité de sa coordinatrice ; un agent dans son fil a la sienne.
  * - Une conversation que l’utilisateur regarde n’est pas doublée dans la pastille.
  * - Rien ne part si rien n’a changé : un flux de réponse modifie le store à chaque fragment, la pastille non.
  */
 import { messages } from "../../i18n";
 import { invoke } from "../../lib/native";
-import type { Conversation, ConversationRuntime, PlanStep } from "../agent/model";
+import { useShell } from "../../shell/store";
+import type { PlanStep } from "../agent/harness";
+import { AUTOMATION_TURN, type Conversation, type ConversationRuntime, PILL_TURN } from "../agent/model";
 import { isViewed, useAgents } from "../agent/store";
-import { runsHere } from "../automations/agentRuns";
 import { ALFRED_AGENT, knownAgents, rosterStore } from "../roster/store";
 
 /** Limites du cœur (`MAX_LABEL`, `MAX_DETAIL`) : plus long, il refuse. */
@@ -38,9 +39,11 @@ export function planStep(plan: readonly PlanStep[]): WorkStep | null {
   const position = index + 1;
   const text = current.text.trim();
   const label = `${position}/${plan.length} · ${text}`;
+  const whole = text !== "" && fits(label, MAX_LABEL);
   return {
-    label: text && fits(label, MAX_LABEL) ? label : messages().pill.work.step(position, plan.length),
-    ...(text && fits(text, MAX_DETAIL) ? { detail: text } : {}),
+    label: whole ? label : messages().pill.work.step(position, plan.length),
+    // Déjà dans le libellé, l’étape n’est pas répétée dessous.
+    ...(!whole && text && fits(text, MAX_DETAIL) ? { detail: text } : {}),
     progress: plan.filter((step) => step.status === "completed").length / plan.length,
   };
 }
@@ -58,19 +61,72 @@ function stepOf(conversation: Conversation, runtime: ConversationRuntime | undef
   return { label: fits(works, MAX_LABEL) ? works : messages().pill.work.works("Alfred") };
 }
 
-/** Ce que le cœur sait de chaque conversation au travail. */
-const known = new Map<string, string>();
-/** Les envois d’une conversation partent l’un après l’autre : sa fin n’arrive jamais avant son début. */
-const sending = new Map<string, Promise<void>>();
+interface WorkPayload {
+  conversation: string;
+  worker: { id: string; name: string };
+  /** Absente : l’agent a fini. */
+  step?: WorkStep;
+  coordinator?: string;
+  /** Demande de la pastille : son plan se montre pendant la réflexion. */
+  pill?: true;
+}
 
-function send(id: string, payload: Record<string, unknown>) {
-  const next = (sending.get(id) ?? Promise.resolve())
-    .then(() => invoke<void>("pill.work", payload))
-    .catch((error: unknown) => console.warn("Travail non montré dans la pastille :", error));
-  sending.set(id, next);
-  void next.finally(() => {
-    if (sending.get(id) === next) sending.delete(id);
-  });
+/** Ce que le cœur sait, ou va savoir, de chaque conversation au travail. */
+const known = new Map<string, { payload: WorkPayload; key: string }>();
+/** Ce qui attend l’envoi en cours d’une conversation : un envoi à la fois, dans l’ordre. */
+const waiting = new Map<string, WorkPayload[]>();
+
+const sameWork = (a: WorkPayload, b: WorkPayload) =>
+  a.coordinator === b.coordinator && a.pill === b.pill && a.worker.id === b.worker.id;
+
+async function drain(id: string, queue: WorkPayload[]) {
+  for (let payload = queue.shift(); payload; payload = queue.shift()) {
+    try {
+      await invoke<void>("pill.work", { ...payload });
+    } catch (error) {
+      console.warn("Travail non montré dans la pastille :", error);
+    }
+  }
+  waiting.delete(id);
+}
+
+/**
+ * Les envois d’une conversation partent l’un après l’autre : sa fin n’arrive jamais avant son début. Un cœur lent ne
+ * reçoit que la dernière étape connue, pas toutes celles passées entre-temps.
+ */
+function send(payload: WorkPayload) {
+  const id = payload.conversation;
+  const queue = waiting.get(id);
+  if (!queue) {
+    const started = [payload];
+    waiting.set(id, started);
+    void drain(id, started);
+    return;
+  }
+  const last = queue.at(-1);
+  if (last?.step && payload.step && sameWork(last, payload)) queue[queue.length - 1] = payload;
+  else queue.push(payload);
+}
+
+function sendEnd({ step: _step, ...payload }: WorkPayload) {
+  send(payload);
+}
+
+/** Le travail d’une conversation à montrer, ou `null`. */
+function workOf(id: string, conversation: Conversation, state: ConversationRuntime): WorkPayload | null {
+  const turn = conversation.turns.at(-1)?.id;
+  // Un passage d’automatisation a déjà son activité, tenue par le cœur.
+  if (turn?.startsWith(AUTOMATION_TURN)) return null;
+  const fromPill = turn?.startsWith(PILL_TURN) === true;
+  if (!fromPill && isViewed(id) && document.hasFocus()) return null;
+  const worker = agentOf(conversation);
+  return {
+    conversation: id,
+    worker,
+    step: stepOf(conversation, state, worker.name),
+    ...(conversation.parent ? { coordinator: conversation.parent } : {}),
+    ...(fromPill ? { pill: true } : {}),
+  };
 }
 
 /** Compare chaque conversation au travail à ce que le cœur sait, et n’envoie que les changements. */
@@ -78,48 +134,40 @@ export function syncWork() {
   const { loaded, runtime } = useAgents.getState();
   const active = new Set<string>();
   for (const [id, state] of Object.entries(runtime)) {
-    if (state.status === "idle") continue;
-    const conversation = loaded[id];
-    if (!conversation || !runsHere(id)) continue;
-    // Un passage d’automatisation a déjà son activité, tenue par le cœur.
-    if (conversation.automation) continue;
-    const fromPill = conversation.turns.at(-1)?.id.startsWith("pill-") === true;
-    if (!fromPill && isViewed(id) && document.hasFocus()) continue;
+    const conversation = state.status === "idle" ? undefined : loaded[id];
+    const payload = conversation ? workOf(id, conversation, state) : null;
+    if (!payload) continue;
     active.add(id);
-    const worker = agentOf(conversation);
-    const payload = {
-      conversation: id,
-      worker,
-      step: stepOf(conversation, state, worker.name),
-      ...(conversation.parent ? { coordinator: conversation.parent } : {}),
-      ...(fromPill ? { pill: true } : {}),
-    };
     const key = JSON.stringify(payload);
-    if (known.get(id) === key) continue;
-    known.set(id, key);
-    send(id, payload);
+    const before = known.get(id);
+    if (before?.key === key) continue;
+    // Un autre travail dans la même conversation (la demande de la pastille est finie, un message suit) : le premier
+    // se ferme d’abord, sinon son plan resterait.
+    if (before && !sameWork(before.payload, payload)) sendEnd(before.payload);
+    known.set(id, { payload, key });
+    send(payload);
   }
-  for (const [id, key] of known) {
+  for (const [id, { payload }] of known) {
     if (active.has(id)) continue;
     known.delete(id);
-    const { step: _step, ...rest } = JSON.parse(key) as Record<string, unknown>;
-    send(id, rest);
+    sendEnd(payload);
   }
 }
 
-/** Suit les conversations de cette interface ; rend de quoi arrêter. */
+/** Suit les conversations de cette fenêtre ; rend de quoi arrêter. */
 export function bindWork() {
-  let last: { loaded: unknown; runtime: unknown } = { loaded: null, runtime: null };
-  const stop = useAgents.subscribe(({ loaded, runtime }) => {
-    if (loaded === last.loaded && runtime === last.runtime) return;
-    last = { loaded, runtime };
-    syncWork();
+  const stopAgents = useAgents.subscribe((state, before) => {
+    if (state.loaded !== before.loaded || state.runtime !== before.runtime || state.activeId !== before.activeId)
+      syncWork();
   });
-  // Quitter la fenêtre d’Alfred pendant un travail le montre dans la pastille ; y revenir le retire.
+  // Changer de page, ou quitter la fenêtre d’Alfred, montre le travail dans la pastille ; y revenir le retire.
+  const stopShell = useShell.subscribe(syncWork);
   window.addEventListener("focus", syncWork);
   window.addEventListener("blur", syncWork);
+  syncWork();
   return () => {
-    stop();
+    stopAgents();
+    stopShell();
     window.removeEventListener("focus", syncWork);
     window.removeEventListener("blur", syncWork);
     known.clear();

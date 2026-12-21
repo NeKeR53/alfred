@@ -16,10 +16,11 @@ import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { isSecondaryWindow } from "../../shell/pageWindowMode";
 import { useShell } from "../../shell/store";
-import { lastAssistantText } from "../agent/model";
+import { lastAssistantText, PILL_TURN } from "../agent/model";
 import { useAgents, waitForTurn } from "../agent/store";
 import { ensureThread } from "../agent/threadActions";
 import { letOwnerClaimFirst, openConversation, runsHere } from "../automations/agentRuns";
+import { bindWork } from "./work";
 
 export interface PillAgentRequest {
   requestId: string;
@@ -70,7 +71,7 @@ export async function runPillRequest(request: PillAgentRequest): Promise<PillAge
   const found = await target(request);
   if (typeof found !== "string") return found;
   const id = found;
-  const messageId = `pill-${request.requestId}`;
+  const messageId = `${PILL_TURN}${request.requestId}`;
   // Le tour attendu est le sien : un tour de l’utilisateur peut finir avant.
   const ours = (async () => {
     for (;;) {
@@ -195,7 +196,9 @@ export function bindPillAgent() {
     const { conversation } = payload as { conversation: string };
     watchTurn(conversation).catch((error: unknown) => console.warn("Fin de tour non remise à la pastille :", error));
   });
-  if (!isSecondaryWindow())
+  if (!isSecondaryWindow()) {
+    // Une fenêtre secondaire reçoit une copie des conversations : la fenêtre principale seule suit leur travail.
+    bindWork();
     onNativeEvent("pill:open", (payload) => {
       const { conversation, page } = payload as { conversation?: string; page?: string };
       if (page) {
@@ -205,4 +208,5 @@ export function bindPillAgent() {
       if (conversation)
         openConversation(conversation).catch((error: unknown) => console.warn("Conversation non ouverte :", error));
     });
+  }
 }

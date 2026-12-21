@@ -17,6 +17,7 @@ import { isCreator, useShell } from "../../shell/store";
 import { bindMainWindowClose } from "../../shell/windowClose";
 import { ALFRED_AGENT, BUILDER_AGENT, knownAgents, rosterStore, workingAgents } from "../roster/store";
 import { speakReply } from "../voice/api";
+import { spokenContext } from "../voice/spokenRequest";
 import { useVoice } from "../voice/store";
 import {
   type AgentTask,
@@ -34,6 +35,7 @@ import {
 } from "./harness";
 import {
   type AgentQuestion,
+  AUTOMATION_TURN,
   boundedActivityContent,
   type Conversation,
   type ConversationHeader,
@@ -49,15 +51,18 @@ import {
   MAX_QUEUED_MESSAGES,
   noticeItem,
   outgoingText,
+  PILL_TURN,
   plainText,
   preparedMessage,
   QUESTION_INSTRUCTIONS,
   type QueuedMessage,
   replayedHistory,
+  requestTurn,
   type Turn,
   type TurnItem,
   type UserMessage,
   utf8Length,
+  VERIFY_CONTEXT,
   validateConversation,
   validateHeaders,
 } from "./model";
@@ -458,6 +463,7 @@ interface Engine {
   flushStream: () => void;
   releaseIdleSessions: (idleMs: number, now?: number) => Promise<number>;
   checkSilence: () => void;
+  isViewed: (id: string) => boolean;
   announce: (kind: "attention" | "done" | "error", id: string, message?: string) => void;
   reset: () => void;
 }
@@ -658,6 +664,23 @@ export const useAgents = create<AgentState>((set, get) => {
     void notifySystem(title, body);
   };
 
+  /**
+   * Un travail fini que l’utilisateur ne regarde pas : la pastille en montre le compte rendu d’elle-même. Rien pour un
+   * tour arrêté, un délégué (sa coordinatrice rend compte), une demande de la pastille (elle a déjà sa réponse) ni un
+   * passage d’automatisation (il a son journal et ses alertes).
+   */
+  const reportToPill = (id: string, turn: Turn, question: string | undefined) => {
+    const conversation = current(id);
+    if (!conversation || conversation.parent || conversation.archived || turn.status === "cancelled") return;
+    if (turn.id.startsWith(PILL_TURN) || requestTurn(conversation.turns)?.id.startsWith(AUTOMATION_TURN)) return;
+    if (isViewed(id) && document.hasFocus()) return;
+    const text = question || lastAssistantText(turn) || turn.error;
+    if (!text) return;
+    void invoke("pill.report", { conversation: id, text }).catch((error: unknown) =>
+      console.warn("Compte rendu non montré dans la pastille :", error),
+    );
+  };
+
   const finishTurn = async (id: string, status: Turn["status"]) => {
     flushStream();
     const conversation = current(id);
@@ -753,12 +776,16 @@ export const useAgents = create<AgentState>((set, get) => {
           attachments: [],
           contexts: [
             {
-              id: `verify-${Date.now()}`,
+              id: `${VERIFY_CONTEXT}${Date.now()}`,
               title: messages().agent.store.verifyGateTitle,
               text: gate.text,
               hidden: true,
             },
+            ...(turn.user.spoken ? [spokenContext()] : []),
           ],
+          // La demande dictée n’a pas encore sa réponse à voix haute : elle se dit à la fin de cette relance. Une
+          // demande de la pastille n’a pas `spoken` : le cœur a déjà dit sa réponse.
+          ...(turn.user.spoken ? { spoken: true } : {}),
         }).catch(() => undefined);
         return;
       }
@@ -791,6 +818,7 @@ export const useAgents = create<AgentState>((set, get) => {
       if (question) announce("attention", id, question);
       else announce(failed ? "error" : "done", id, finished.error);
     }
+    if (finished) reportToPill(id, finished, question);
   };
 
   /**
@@ -1823,6 +1851,7 @@ export const useAgents = create<AgentState>((set, get) => {
     flushStream,
     releaseIdleSessions,
     checkSilence: () => silenceWatch.check(),
+    isViewed,
     announce,
     reset: () => {
       itemTurns.clear();
@@ -2316,6 +2345,11 @@ export function releaseIdleAgentSessions(idleMs = IDLE_SESSION_MS, now = Date.no
 /** Passe de la surveillance du silence, faite d’elle-même toutes les 30 s pendant un tour. */
 export function checkAgentSilence() {
   engine.checkSilence();
+}
+
+/** La conversation est affichée dans cette fenêtre d’Alfred, qu’elle ait le focus ou non. */
+export function isViewed(id: string): boolean {
+  return engine.isViewed(id);
 }
 
 /** Pour les tests : oublie les annonces retenues et arrête la surveillance. */

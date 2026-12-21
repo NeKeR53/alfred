@@ -18,7 +18,7 @@ import { type LiveSettings, readLiveSettings, saveLiveSettings } from "../pill/a
 /** Silences de fin de phrase et délais d’arrêt proposés (AP-12) ; le cœur borne toute autre valeur. */
 const LIVE_SILENCES = ["600", "800", "900", "1200", "1600"] as const;
 const LIVE_IDLES = ["15", "30", "60", "120", "0"] as const;
-const LIVE_DEFAULTS: LiveSettings = { endSilenceMs: 900, idleSeconds: 30, bargeIn: true };
+const LIVE_DEFAULTS: LiveSettings = { endSilenceMs: 900, idleSeconds: 0, bargeIn: true };
 
 export interface BackgroundSettings {
   /** Fermer la fenêtre principale la cache au lieu de quitter. */
