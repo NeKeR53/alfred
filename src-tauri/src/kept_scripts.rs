@@ -629,6 +629,10 @@ pub async fn save(state: &Arc<AppState>, conversation: &str, target: &str, optio
 /// paramètre a une valeur par défaut, ses anciens tests restent et doivent passer, un test s’ajoute pour la
 /// nouvelle entrée. Un autre nom, proche d’un script gardé (mêmes appels, code voisin) : refusé sans `--new`.
 async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: KeepOptions, run: &StoredRun, by_user: bool) -> AppResult<Value> {
+    // Une commande de skill ne tourne que pour un agent, avec les gardes de sa session (AP-88) : le script reste au carnet.
+    if run.calls.iter().any(|call| call.starts_with("skill:")) {
+        return Err(AppError::new("Ce script lance la commande d’un skill : il ne devient pas une fonction de module. Garde-le dans ton carnet (`scripts/<nom>.ts`)."));
+    }
     if !run.ok {
         return Err(AppError::new("Seule une exécution réussie se garde : corriger le code, le relancer, puis le garder."));
     }

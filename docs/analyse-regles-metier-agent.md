@@ -256,3 +256,22 @@ Rien de visuel ne se code sans maquette validée.
    `exterieur`) ? Ou l’agent peut-il marquer une commande « lecture » dans l’en-tête du script ?
 4. Le refus « utilisez votre script » vous convient-il ? Ou préférez-vous un simple rappel, sans refus ?
 5. Voulez-vous modifier un script vous-même dans Alfred ? Si oui, il faut une maquette.
+
+## 8. Réponses d’Alexandre et réalisation (AP-88)
+
+Réponses du 2026-12-21 :
+
+1. L’endroit est libre, mais Alfred **et** l’agent écrivent les règles. L’agent les garde lui-même.
+2. Une règle d’Alexandre est active tout de suite, avec un avis et une annulation. Une règle tirée d’un contenu extérieur
+   n’est jamais une règle.
+3. Une écriture par un script suit les règles de la même commande lancée par l’agent. Aucune carte de plus.
+4. Aucun refus « utilise ton script ». L’index des scripts et un rappel doux seulement.
+5. Pas d’édition de script par Alexandre dans Alfred. Rien de visuel.
+
+Ce qui change par rapport à la section 5 :
+
+- Les règles vont dans `regles.md` du **carnet**, pas dans `instructions.md`. Raison : un agent qui écrit sa fiche
+  change son empreinte, et la fiche repasse à valider. Le carnet est déjà l’endroit de l’agent. Le cœur met `regles.md`
+  dans la charte à chaque démarrage, et la modale du carnet le montre déjà. Seul `agent_rules` l’écrit.
+- La garde « refus » (étape 4 du plan) est abandonnée. L’index des scripts reste, avec un rappel qui ne bloque rien.
+- Le détail est dans `docs/agents-et-pastille.md`, AP-88.

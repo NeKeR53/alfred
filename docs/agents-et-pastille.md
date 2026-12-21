@@ -2349,6 +2349,33 @@ clavier » ; « Je veux un affichage hyper générique ». Rendu validé sur maq
   l’écran peut recouvrir un contenu. Le flou, l’ordre des fenêtres et le clavier restent à essayer dans la vraie
   application, sous macOS et Windows.
 
+### AP-88. Les règles de travail d’un agent, par-dessus un skill générique
+
+Demande (2026-12-21) : « Les skills sont très génériques. Je gère mes tickets de telle manière, je les formate ainsi, pour un
+ticket fini je le passe à tel état. » Analyse : `docs/analyse-regles-metier-agent.md`.
+
+- **Les règles** (`agent_rules`, `agent_rules.rs`). L’agent garde lui-même la façon de faire que l’utilisateur lui dit,
+  dans ses mots. Alfred le peut pour un agent (`--agent`). Elles vivent dans `regles.md` du carnet : le cœur les met dans
+  la charte de chaque session de l’agent et de ses délégués ; l’utilisateur les lit dans la modale du carnet. Hors de la
+  fiche : ni empreinte, ni validation, ni droit ne changent. `notebook_write` refuse ce fichier.
+- **Actives tout de suite**, pendant un tour de l’utilisateur ou une mission qu’Alfred transmet. Un avis et le Journal
+  le disent ; `--undo` rend l’état d’avant, si rien n’a changé depuis.
+- **Jamais de dehors (AP-86).** Une règle recopiée d’un contenu lu, ou gardée après une lecture sans que l’utilisateur
+  l’ait dite (`Intent::Rule`), est refusée. Ni délégué, ni passage, ni page n’en écrit.
+- **Les scripts.** La charte liste les scripts gardés (`scripts/<nom>.ts`, leur première ligne), avec un rappel doux :
+  pour ces actions, le script ; pour une autre, le skill en direct. Rien ne bloque.
+- **La commande d’un skill dans un script** (`code_mode_skills.rs`) : `await api.skills.atls(["jira", "issue", "get", cle])`
+  rend `{ code, stdout, stderr, json }`. Le cœur la lance sans shell, dans le dossier de l’agent. Elle suit exactement les
+  règles de la même commande dans le shell de l’agent : skill coché, skill confié à un autre agent (AP-82), refus d’AP-86,
+  carte avant un envoi si la fiche la demande (AP-5). Aucune carte de plus. Sa sortie compte comme une lecture dehors
+  dès la commande suivante. Un tel script ne devient pas une fonction de module (`--save` refusé).
+- **Vérifié** sous macOS. Les gardes de `api.skills` : tests du cœur avec une vraie surveillance de session
+  (`agents::tests_regles`) et un faux programme ; la citation des arguments sous sh et PowerShell. Les règles, avec un
+  vrai modèle : Claude Code et OpenCode gardent la règle dite, une session neuve la suit (`*_regles_gardees`). Codex :
+  le vrai `codex` avec un faux modèle (`the_agent_keeps_a_rule_through_codex`), le compte du poste étant à sa limite.
+- **Non vérifié** : le vrai `atls`, Windows, un `alfred run` qui appelle `api.skills` dans la vraie app (le cadre de
+  Code Mode vit dans la fenêtre d’Alfred).
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -2403,6 +2430,7 @@ clavier » ; « Je veux un affichage hyper générique ». Rendu validé sur maq
 50. AP-86 : l’extérieur ne donne jamais d’ordre.
 51. AP-87 : un worker est un sous-agent natif du harnais.
 52. AP-90 : les contenus au centre, une fenêtre chacun, sans bouton.
+53. AP-88 : les règles de travail d’un agent, par-dessus un skill générique.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

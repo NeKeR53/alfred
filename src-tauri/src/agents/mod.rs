@@ -26,6 +26,8 @@ mod tests_dossiers;
 #[cfg(test)]
 mod tests_politique;
 #[cfg(test)]
+mod tests_regles;
+#[cfg(test)]
 mod tests_mesure;
 #[cfg(test)]
 mod tests_opencode;

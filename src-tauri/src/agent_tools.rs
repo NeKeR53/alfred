@@ -1192,6 +1192,8 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         list.retain(|tool| tool["name"].as_str().is_none_or(|name| crate::agent_roster::refuses_team(state, conversation, name).is_none()));
         // Demande de mission et dossiers accordés (AP-16).
         list.extend(crate::agent_missions::tools(state, conversation));
+        // Règles de travail d’un agent (AP-88).
+        list.extend(crate::agent_rules::tools(state, conversation));
         list.extend(crate::agent_folders::tools(state, conversation));
         // Capacités d’Alfred (AP-14) : réunions, documents, recherche, notifications, tâches de fond.
         list.extend(crate::agent_capabilities::tools());
@@ -1716,6 +1718,9 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
             return result;
         }
         if let Some(result) = crate::agent_missions::call(state, conversation, name, args).await {
+            return result;
+        }
+        if let Some(result) = crate::agent_rules::call(state, conversation, name, args) {
             return result;
         }
         if let Some(result) = crate::agent_folders::call(state, conversation, name, args).await {

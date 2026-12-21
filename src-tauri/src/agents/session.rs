@@ -599,6 +599,15 @@ pub fn workers_of(state: &AppState, conversation: &str) -> usize {
     entry_of(state, conversation).and_then(|entry| entry.sink.workers.lock().ok().map(|workers| workers.len())).unwrap_or(0)
 }
 
+/// Gardes du shell de la session ouverte pour `conversation`, pour une commande de skill lancée depuis Code Mode
+/// (AP-88) : les mêmes que pour la commande lancée par l’agent. `None` sans session, ou pour une conversation que le
+/// cœur ne surveille pas (page, appel unique), qui garde ses propres limites.
+pub fn skill_gate(state: &AppState, conversation: &str) -> Option<crate::code_mode_skills::Gate> {
+    let entry = entry_of(state, conversation)?;
+    let watch = entry.sink.watch.clone()?;
+    Some(crate::code_mode_skills::gate_of(entry.sink.state.clone(), watch))
+}
+
 /// Tour de la conversation auquel l’agent travaille (`TASK_TURN`, `MISSION_TURN`… de la coquille) ; `None` sans session.
 pub fn turn_of(state: &AppState, conversation: &str) -> Option<String> {
     entry_of(state, conversation).and_then(|entry| entry.turn.lock().ok()?.clone())

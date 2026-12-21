@@ -617,6 +617,9 @@ pub fn install(state: &AppState) -> AppResult<PathBuf> {
     let dir = bin_dir(state);
     std::fs::create_dir_all(&dir)?;
     let exe = std::env::current_exe()?;
+    // Un essai réel lancé par `cargo test` relance le vrai binaire d’Alfred (`ALFRED_TEST_EXE`), pas celui des tests.
+    #[cfg(test)]
+    let exe = std::env::var_os("ALFRED_TEST_EXE").map(PathBuf::from).unwrap_or(exe);
     if cfg!(windows) {
         let path = dir.join("alfred.cmd");
         let script = format!("@echo off\r\n\"{}\" {CLI_FLAG} %*\r\n", exe.display());

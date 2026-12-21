@@ -41,7 +41,8 @@ function logText(value: unknown): string {
 
 /**
  * API de Code Mode : `api.module.fonction(entrée)`, `api.call("module/fonction", entrée)`,
- * `api.states.get("module/etat", { params, key })`. Chaque appel est une requête au cœur, qui décide.
+ * `api.states.get("module/etat", { params, key })`, `api.skills.commande(["arg"], { stdin })`. Chaque appel est une
+ * requête au cœur, qui décide.
  */
 function codeApi(): unknown {
   const call = (body: Record<string, unknown>) => request("agentCode.call", body);
@@ -55,6 +56,22 @@ function codeApi(): unknown {
         if (typeof module !== "string" || module === "then") return undefined;
         if (module === "call") return (reference: string, input?: unknown) => call({ function: reference, input });
         if (module === "states") return states;
+        // Commande d’un skill (AP-88) : le cœur la lance avec les règles du shell de l’agent.
+        if (module === "skills")
+          return new Proxy(
+            {},
+            {
+              get(__, program) {
+                if (typeof program !== "string" || program === "then") return undefined;
+                return (args: string[] | string = [], options: { stdin?: string } = {}) =>
+                  call({
+                    skill: program,
+                    args: (Array.isArray(args) ? args : [args]).map(String),
+                    stdin: options.stdin,
+                  });
+              },
+            },
+          );
         return new Proxy(
           {},
           {

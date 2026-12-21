@@ -46,7 +46,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (
         "run",
         "alfred run <fichier.ts | -> [--input '{…}'] [--examples] [--again <id>] [--save module/nom] [--description …] [--params '[…]'] [--new]",
-        "Code Mode. Exécute du TypeScript qui enchaîne des lectures : `await api.module.fonction(entrée)`, `await api.call(\"module/fonction\", entrée)`, `await api.states.get(\"module/etat\", { params })`. Le code est le corps d’une fonction asynchrone : `await`, `return` et `console.log` permis, `input` vaut `--input`, pas d’import. Il tourne sans réseau ni disque. Rend `result` (la valeur rendue), `logs` et `calls`. Une lecture part tout de suite ; une écriture (fonction qui n’est pas `effect: read`) attend l’accord de l’utilisateur, par une carte dans la conversation (90 s au plus, sinon rien n’est écrit) ; il peut l’accorder pour toute la conversation. En « Autonomie totale », pas de carte. Limites : 60 s, 50 appels, 20 000 caractères de sortie. `--examples` : les fonctions de connecteur rendent leurs données d’exemple, sans joindre le service. Écrire le code dans un fichier, ou `alfred run - <<'EOF'` … `EOF` (une commande `alfred` seule passe sans demande d’accord). Chaque exécution est gardée 7 jours (`alfred runs`) : `--again <id>` la relance (avec son entrée, ou `--input`). `--save module/nom` garde une exécution réussie comme vraie fonction du module (une écriture si elle a écrit) (`--save nom` : dans le module le plus appelé, sinon `mes-scripts`) ; elle reste « à valider » jusqu’à l’accord de l’utilisateur (acceptée d’office en « Autonomie totale »). Avant de garder, généraliser : chaque valeur en dur (identifiant, date, seuil, nom de projet, filtre) devient un paramètre lu dans `input`, déclaré par `--params '[{\"id\":\"equipe\",\"description\":\"Équipe suivie\",\"default\":\"Data\",\"example\":\"Ventes\"}]'` : description et défaut obligatoires (le défaut vaut quand l’appelant ne le donne pas). Un script proche d’un script gardé (mêmes appels, code voisin) est refusé : généraliser celui-là et le garder sous son nom. `--save` sur un nom déjà gardé met la fonction à jour : ses paramètres restent, un nouveau champ d’entrée a un défaut, ses anciens tests restent et doivent passer, un test s’ajoute pour les nouveaux paramètres. `--new` : garder à part un script vraiment différent.",
+        "Code Mode. Exécute du TypeScript qui enchaîne des lectures : `await api.module.fonction(entrée)`, `await api.call(\"module/fonction\", entrée)`, `await api.states.get(\"module/etat\", { params })`, `await api.skills.<commande>([\"arg\", …], { stdin })` (la commande d’un skill qui t’est permis, lancée par le cœur avec les mêmes règles que dans ton shell ; rend `{ code, stdout, stderr, json }`). Le code est le corps d’une fonction asynchrone : `await`, `return` et `console.log` permis, `input` vaut `--input`, pas d’import. Il tourne sans réseau ni disque. Rend `result` (la valeur rendue), `logs` et `calls`. Une lecture part tout de suite ; une écriture (fonction qui n’est pas `effect: read`) attend l’accord de l’utilisateur, par une carte dans la conversation (90 s au plus, sinon rien n’est écrit) ; il peut l’accorder pour toute la conversation. En « Autonomie totale », pas de carte. Limites : 60 s, 50 appels, 20 000 caractères de sortie. `--examples` : les fonctions de connecteur rendent leurs données d’exemple, sans joindre le service. Écrire le code dans un fichier, ou `alfred run - <<'EOF'` … `EOF` (une commande `alfred` seule passe sans demande d’accord). Chaque exécution est gardée 7 jours (`alfred runs`) : `--again <id>` la relance (avec son entrée, ou `--input`). `--save module/nom` garde une exécution réussie comme vraie fonction du module (une écriture si elle a écrit) (`--save nom` : dans le module le plus appelé, sinon `mes-scripts`) ; elle reste « à valider » jusqu’à l’accord de l’utilisateur (acceptée d’office en « Autonomie totale »). Avant de garder, généraliser : chaque valeur en dur (identifiant, date, seuil, nom de projet, filtre) devient un paramètre lu dans `input`, déclaré par `--params '[{\"id\":\"equipe\",\"description\":\"Équipe suivie\",\"default\":\"Data\",\"example\":\"Ventes\"}]'` : description et défaut obligatoires (le défaut vaut quand l’appelant ne le donne pas). Un script proche d’un script gardé (mêmes appels, code voisin) est refusé : généraliser celui-là et le garder sous son nom. `--save` sur un nom déjà gardé met la fonction à jour : ses paramètres restent, un nouveau champ d’entrée a un défaut, ses anciens tests restent et doivent passer, un test s’ajoute pour les nouveaux paramètres. `--new` : garder à part un script vraiment différent.",
     ),
     (
         "call",
@@ -836,6 +836,9 @@ pub async fn handle_command(state: &Arc<AppState>, command: &str, args: &Value) 
 }
 
 async fn call_function(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
+    if args.get("skill").is_some() {
+        return call_skill(state, args).await;
+    }
     let run = active(args)?;
     let snapshot = state.space()?.snapshot()?;
     let function = resolve(&snapshot.functions, args)?;
@@ -878,6 +881,69 @@ async fn call_function(state: &Arc<AppState>, args: &Value) -> AppResult<Value> 
     tokio::time::timeout(remaining, crate::functions::call_in(state, &reference, input, "agent-code", run.examples))
         .await
         .map_err(|_| AppError::new(format!("Durée maximale dépassée ({} s).", MAX_DURATION.as_secs())))?
+}
+
+/// `api.skills.<commande>(args, { stdin })` (AP-88) : la commande d’un skill, lancée par le cœur avec les gardes du shell
+/// de la session (`code_mode_skills`). Pas de carte en plus : seulement celle que la même commande aurait eue dans le
+/// shell, un envoi que la fiche fait attendre (AP-5).
+async fn call_skill(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
+    let run = active(args)?;
+    let program: String = arg(args, "skill")?;
+    let words: Vec<String> = opt_arg(args, "args")?.unwrap_or_default();
+    let stdin: Option<String> = opt_arg(args, "stdin")?;
+    let gate = crate::agents::session::skill_gate(state, &run.conversation).ok_or_else(|| {
+        AppError::new("Les commandes de skill ne passent par Code Mode que dans la conversation d’un agent ouverte : lance-la dans ton shell.")
+    })?;
+    let checked = crate::code_mode_skills::check(&gate, &program, &words)?;
+    count(&run, format!("skill:{program}"))?;
+    if checked.asks {
+        approve_send(state, &run, &checked).await?;
+    }
+    let remaining = run.deadline_at().saturating_duration_since(Instant::now());
+    let started = Instant::now();
+    let outcome = crate::code_mode_skills::execute(&checked, &gate.cwd, stdin.as_deref(), remaining).await;
+    let ok = outcome.as_ref().is_ok_and(|out| out["code"] == 0);
+    let summary: String = checked.line.chars().take(300).collect();
+    crate::functions::journal(state, "agent-code", &format!("skill:{program}"), ok, Some(started.elapsed().as_millis() as u64), &summary, None);
+    // Ce qu’un service rend est une donnée lue dehors, dès la commande suivante du même script (AP-86).
+    if let Ok(out) = &outcome {
+        crate::agent_outside::heard(&run.conversation, &format!("{} {}", out["stdout"].as_str().unwrap_or_default(), out["stderr"].as_str().unwrap_or_default()));
+    }
+    outcome
+}
+
+/// Envoi par la commande d’un skill que la fiche fait attendre : la carte que le shell aurait montrée. Dans un passage,
+/// personne ne répond : refusé, comme dans le shell.
+async fn approve_send(state: &AppState, run: &Run, checked: &crate::code_mode_skills::Checked) -> AppResult<()> {
+    use crate::agents::event::{ApprovalOption, OptionKind};
+    if crate::agents::unattended::is_run(state, &run.conversation) {
+        return Err(AppError::new("La fiche de cet agent demande un accord avant un envoi, et personne ne répond dans un passage : mets l’envoi dans ton compte rendu."));
+    }
+    let before = run.deadline_at();
+    let started = Instant::now();
+    if let Ok(mut deadline) = run.deadline.lock() {
+        *deadline = before + APPROVAL_WAIT + Duration::from_secs(5);
+    }
+    let answer = crate::agents::session::ask_in_conversation(
+        state,
+        &run.conversation,
+        &crate::i18n::tr(&crate::i18n::fr(format!("Envoyer avec {}", checked.program))),
+        &checked.line,
+        vec![ApprovalOption::new("once", "Autoriser", OptionKind::Allow), ApprovalOption::new("deny", "Refuser", OptionKind::Deny)],
+        APPROVAL_WAIT,
+        None,
+    )
+    .await;
+    if let Ok(mut deadline) = run.deadline.lock() {
+        *deadline = before + started.elapsed();
+    }
+    let reference = format!("skill:{}", checked.program);
+    if answer.as_deref() == Some("once") {
+        crate::consents::record(state, &run.conversation, &reference, "Envoi : accord de l’utilisateur (une fois)");
+        Ok(())
+    } else {
+        Err(AppError::new("L’utilisateur n’a pas autorisé cet envoi : rien n’est parti."))
+    }
 }
 
 impl Run {

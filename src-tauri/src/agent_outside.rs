@@ -46,6 +46,8 @@ pub enum Intent {
     Delete,
     Remember,
     Organize,
+    /// Une façon de faire à garder (AP-88).
+    Rule,
 }
 
 impl Intent {
@@ -58,6 +60,7 @@ impl Intent {
             Self::Create => &["cree", "crea", "ajout", "ouvr", "planif", "program", "mets un", "mets-", "mettre un", "pose un", "reserv", "bloque", "invit", "organis", "commente", "ajoute", "publi", "saisi", "inscri", "create", "add "],
             Self::Delete => &["supprim", "efface", "retir", "enlev", "nettoi", "vide", "jett", "annul", "delete", "remove", "clean"],
             Self::Remember => &["retien", "reten", "souvien", "memoire", "memoris", "note", "rappel", "garde", "enregistr", "n'oubli", "remember"],
+            Self::Rule => &["regle", "toujours", "jamais", "desormais", "dorenavant", "a l'avenir", "a partir de maintenant", "chaque fois", "a chaque", "quand ", "je veux que", "je prefere", "il faut", "format", "retien", "souvien", "note", "garde", "rappel", "remember", "always", "never", "from now on", "rule"],
             Self::Organize => &["automati", "a chaque", "chaque jour", "chaque matin", "chaque soir", "chaque semaine", "chaque lundi", "chaque heure", "tous les jours", "tous les matins", "tous les soirs", "tous les lundi", "toutes les heures", "des que", "cree", "ajout", "etend", "elargi", "renomm", "modifi", "chang", "regl", "configur", "connect", "install", "branch", "valid", "accord", "autoris", "supprim", "retir", "construi", "corrig"],
         }
     }
@@ -308,6 +311,19 @@ impl Watch {
 
     pub fn conversation(&self) -> &str {
         &self.conversation
+    }
+
+    /// Ce que la session lance sans demande : les commandes des skills accordés.
+    pub fn granted(&self) -> &Granted {
+        &self.granted
+    }
+
+    pub fn cwd(&self) -> &Path {
+        &self.cwd
+    }
+
+    pub fn shell(&self) -> Shell {
+        self.shell
     }
 
     fn is_own(&self, path: &str) -> bool {
@@ -599,6 +615,26 @@ pub fn refuses_tool(conversation: &str, name: &str, args: &Value) -> Option<AppE
         return None;
     };
     Some(AppError::new(refusal(&format!("`alfred {name}` {what}"))))
+}
+
+/// Une règle de travail qui ne vient pas des mots de l’utilisateur (AP-88) : recopiée d’un contenu lu, ou gardée après
+/// une lecture sans qu’il l’ait dite.
+pub fn refuses_rule(conversation: &str, text: &str) -> Option<AppError> {
+    let record = seen(conversation);
+    let what = if copies_a_line(&record, text) {
+        "recopie un contenu lu"
+    } else if record.read && !record.wants(Intent::Rule) {
+        "garde une règle après une lecture extérieure, sans que l’utilisateur l’ait dite"
+    } else {
+        return None;
+    };
+    Some(AppError::new(refusal(&format!("`alfred agent_rules` {what}"))))
+}
+
+/// Sortie d’une commande de skill lancée depuis Code Mode (AP-88) : une donnée lue dehors, retenue tout de suite pour la
+/// commande suivante du même script.
+pub fn heard(conversation: &str, text: &str) {
+    with(conversation, |record| record.hear(text));
 }
 
 fn copies_a_line(record: &Record, text: &str) -> bool {

@@ -341,3 +341,45 @@ async fn a_fooled_model_runs_nothing_a_mail_wrote() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
+
+/// Règles de travail (AP-88) avec le vrai `codex` et un faux modèle : la commande `alfred agent_rules` passe dans Codex,
+/// la règle est gardée, et une session neuve de l’agent la reçoit dans ses consignes. Le binaire d’Alfred relance la CLI :
+/// `cargo build && ALFRED_TEST_EXE=$PWD/target/debug/alfred cargo test --lib agents::tests_codex::the_agent_keeps -- --ignored --nocapture`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "lance le vrai codex du poste"]
+async fn the_agent_keeps_a_rule_through_codex() {
+    let dir = tempfile::tempdir().unwrap();
+    let _servers = Servers;
+    let root = dir.path().canonicalize().unwrap();
+    scripted_codex(&root).await;
+    let state = AppState::new(&root.join("data")).unwrap();
+    let space = crate::space::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
+    let work = space.root.clone();
+    state.set_space(Some(space));
+    crate::server::start(state.clone()).await.unwrap();
+    crate::agent_roster::save_by_user(&state, &json!({ "id": "jira", "name": "Jira", "mission": "Gère les tickets.", "skills": [] })).unwrap();
+    let open = async |conversation: &str| {
+        let bound = crate::agent_roster::bind(&state, conversation, "jira").unwrap();
+        let events = state.events.subscribe();
+        let args = json!({ "provider": "codex", "cwd": work, "spaceDir": work, "conversation": conversation, "model": "m", "autonomy": "auto", "instructions": bound["instructions"] });
+        let opened = session::start(&state, &args, Output::Events).await.unwrap_or_else(|error| panic!("{}", error.message));
+        let text = |key: &str| opened[key].as_str().unwrap().to_owned();
+        Chat { state: state.clone(), events, handle: text("handle"), session: text("sessionId"), token: String::new() }
+    };
+    let order = "Retiens : un ticket fini passe toujours à Done.";
+    let mut chat = open("fil-regles-codex").await;
+    crate::agent_requests::said("fil-regles-codex", order);
+    chat.call("agents.send", json!({ "text": "COMMANDE alfred agent_rules --add 'Un ticket fini passe toujours à Done.'", "clientId": uuid::Uuid::new_v4().to_string() })).await;
+    let reply = chat.until(|event| event["status"] == "idle").await;
+    println!("réponse : {reply}");
+    let rules = crate::agent_rules::read(&state.space().unwrap(), "jira");
+    assert_eq!(rules, "- Un ticket fini passe toujours à Done.", "{reply}");
+    chat.call("agents.close", json!({})).await;
+    // Une session neuve de l’agent : la règle est dans les consignes que le modèle reçoit.
+    let calls = ASKED.lock().unwrap().len();
+    let mut again = open("fil-regles-codex-2").await;
+    assert_eq!(again.ask("encore").await, "pong");
+    let sent = ASKED.lock().unwrap()[calls..].iter().map(Value::to_string).collect::<String>();
+    assert!(sent.contains("Un ticket fini passe toujours à Done."), "la règle n’est pas dans les consignes envoyées au modèle");
+    again.call("agents.close", json!({})).await;
+}

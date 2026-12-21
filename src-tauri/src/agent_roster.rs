@@ -1344,6 +1344,8 @@ fn instructions_for(space: &Space, agent: &Agent, delegate: bool) -> String {
     if !agent.instructions.trim().is_empty() {
         lines.push(format!("Consignes de l’utilisateur :\n{}", agent.instructions.trim()));
     }
+    // Règles de travail et scripts gardés (AP-88) : relus à chaque démarrage.
+    lines.extend(crate::agent_rules::charter_lines(space, &definition.id, delegate));
     lines.push(if definition.skills.is_empty() {
         "Aucun skill ne t’est confié : n’en utilise aucun.".to_string()
     } else {
@@ -1462,6 +1464,9 @@ pub fn notebook_write(state: &AppState, conversation: &str, args: &Value) -> App
     let agent = agent_of(state, conversation);
     let dir = notebook_dir(&space, &agent);
     let relative: String = arg(args, "path")?;
+    if relative.trim().replace('\\', "/") == crate::agent_rules::FILE {
+        return Err(AppError::new("Tes règles de travail s’écrivent par `alfred agent_rules`, pas dans le carnet."));
+    }
     let text: String = arg(args, "text")?;
     let text = if relative.ends_with(".md") { crate::agent_outside::marked(conversation, &text) } else { text };
     let append = opt_arg::<bool>(args, "append")?.unwrap_or(false);
