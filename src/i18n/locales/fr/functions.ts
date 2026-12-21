@@ -17,6 +17,7 @@ export const functions = {
     fromSkill: (skill: string) => `Skill ${skill}`,
     fromAgent: "Gardé par l’agent",
     write: "Écriture",
+    draft: "Écriture : brouillon",
     missing: "Pas encore écrite",
     noInterpreter: "Interpréteur absent",
     noCompile: "Ne compile pas",

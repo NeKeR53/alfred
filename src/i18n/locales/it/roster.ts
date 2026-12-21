@@ -64,6 +64,10 @@ export const roster = {
     modelDescription: "Vuoto: il modello predefinito dell’harness.",
     withoutAsking: "Senza chiedere",
     workspace: "Scrivere nella sua cartella di lavoro",
+    draft: "Creare una bozza su un servizio, senza inviarla",
+    draftDescription:
+      "Senza chiedere, solo con una funzione che il suo modulo dichiara come bozza. Ogni invio attende il suo accordo.",
+    draftIncluded: "Compreso in «Agire su un servizio».",
     external: "Agire su un servizio (inviare un’email, creare un ticket)",
     listening: "Avviare l’ascolto di una riunione (microfono e audio del computer)",
     triggers: "Attivatori",

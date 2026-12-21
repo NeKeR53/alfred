@@ -575,6 +575,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
                 "kernel": { "type": "boolean", "description": "Python seulement : la fonction tourne dans le noyau Python du module (`def main(input):` dans son fichier, état gardé entre deux appels) au lieu d’un processus neuf par appel. Facultatif (SDK.md, § 19)." },
                 "uses": { "type": "object", "properties": { "clients": { "type": "array", "items": { "type": "string" } } } },
                 "effect": { "enum": ["read", "write"], "description": "`read` : la fonction ne fait que lire (ses tests se lancent d’office, dans `check` et « Tout vérifier ») ; `write` : elle crée, modifie, envoie ou supprime (ses tests attendent l’accord de l’utilisateur). Toujours le préciser ; omis, gardé à la redéclaration." },
+                "draft": { "type": "boolean", "description": "Avec `effect: \"write\"` : `true` si la fonction ne fait que créer ou modifier un brouillon chez le service, sans rien envoyer ni publier. Un agent dont la fiche permet `brouillon` la lance alors sans carte d’accord. Jamais pour une fonction qui peut envoyer, même par une option d’entrée. Omis, gardé." },
                 "state": { "type": "string", "description": "Lecture : identifiant de l’état du module (`states` du module.json) que sa sortie alimente, une liste ou une valeur. Toute lecture d’un service alimente un état ou une entité. Omis, gardé à la redéclaration." },
                 "entity": { "type": "string", "description": "Type d’entité du module (`entities`) que la sortie met à jour : un objet, ou une liste d’objets (lecture d’un seul ticket, écriture qui rend le ticket modifié). Omis, gardé." },
                 "param": { "type": "string", "description": "Champ de l’entrée qui porte la sous-clé de l’état (`job` pour l’état d’un CI) ou l’identifiant de l’entité lue seule. Omis, gardé." },
@@ -3213,6 +3214,41 @@ mod tests {
         space.write_module(&manifest).unwrap();
         let output = crate::code_mode::call_as_agent(&state, CONVERSATION, "outils/saluer", json!({ "nom": "Zoé" })).await.unwrap();
         assert_eq!(output, json!({ "message": "Bonjour Zoé" }));
+
+        // AP-31 : `draft` va avec `effect: write` ; refusé à la déclaration, signalé par `check` s’il est écrit à la main.
+        let draft = |effect: Option<&str>, draft: Option<bool>| {
+            let mut args = json!({ "module": "outils", "id": "preparer", "description": "Prépare un brouillon.", "runtime": "bash" });
+            if let Some(effect) = effect {
+                args["effect"] = json!(effect);
+            }
+            if let Some(draft) = draft {
+                args["draft"] = json!(draft);
+            }
+            args
+        };
+        for effect in [None, Some("read")] {
+            let refused = call(&state, "declare_function", draft(effect, Some(true))).await.unwrap_err();
+            assert!(refused.contains("`effect: \"write\"`"), "{refused}");
+        }
+        let read = |id: &str| space.module("outils").unwrap().functions.into_iter().find(|function| function.id == id);
+        assert!(read("preparer").is_none(), "rien n’est écrit");
+        call(&state, "declare_function", draft(Some("write"), Some(true))).await.unwrap();
+        call(&state, "declare_function", draft(None, None)).await.unwrap();
+        assert!(read("preparer").unwrap().makes_draft(), "gardé à la redéclaration");
+        call(&state, "declare_function", draft(Some("read"), None)).await.unwrap();
+        assert!(!read("preparer").unwrap().draft, "une lecture n’est plus un brouillon");
+        let mut manifest = space.module("outils").unwrap();
+        manifest.functions.iter_mut().find(|function| function.id == "preparer").unwrap().draft = true;
+        space.write_module(&manifest).unwrap();
+        let checked = call(&state, "check", json!({ "module": "outils" })).await.unwrap();
+        assert!(checked["functions"].to_string().contains("`draft: true` va avec"), "{checked:#}");
+        assert!(!space.snapshot().unwrap().functions.iter().any(|function| function.draft), "la déclaration ne compte pas");
+        manifest.functions.retain(|function| function.id != "preparer");
+        space.write_module(&manifest).unwrap();
+        // Une version d’Alfred qui ne connaît pas un champ d’une fonction lit quand même le module.
+        let unknown: crate::space::FunctionDecl = serde_json::from_value(json!({ "id": "x", "effect": "write", "plusTard": true })).unwrap();
+        assert_eq!(unknown.effect, Some(crate::space::Effect::Write));
+        assert!(!serde_json::to_string(&unknown).unwrap().contains("draft"), "absent, il ne s’écrit pas : les empreintes restent");
 
         // Sans effet ni test, la déclaration le signale ; un test de lecture en échec empêche `check` d’être propre.
         assert!(declared["warning"].as_str().unwrap_or_default().contains("effect"), "{declared:#}");

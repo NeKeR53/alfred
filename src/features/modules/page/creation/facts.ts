@@ -120,7 +120,7 @@ export function functionsOf(
         id: fn.reference,
         name: fn.id,
         purpose: fn.description || t.functions.noDescription,
-        access: fn.effect === "read" ? t.functions.access.read : t.functions.access.write,
+        access: t.functions.access[fn.effect === "read" ? "read" : fn.draft ? "draft" : "write"],
         check: check.label,
         tone: check.tone,
         fn,

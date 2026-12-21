@@ -1678,7 +1678,6 @@
   "La recherche a échoué.": "The search failed.",
   "Le document n’a pas pu être lu.": "The document could not be read.",
   "Pas de réponse à la demande d’écoute : rien n’est enregistré. Le dire à l’utilisateur.": "No answer to the listening request: nothing is recorded. Tell the user.",
-  "Permission inconnue : « {unknown} » (espace, exterieur ou ecoute).": "Unknown permission: “{unknown}” (espace, exterieur or ecoute).",
   "Ton inconnu : info, success, warning ou error.": "Unknown tone: info, success, warning or error.",
   "Une tâche déléguée ne lance pas l’écoute sans la permission de sa fiche : rends `needs_information`, la coordinatrice demandera.": "A delegated task does not start listening without its card’s permission: return `needs_information`, the coordinator will ask.",
   "« {0} » appartient à un autre utilisateur de l’ordinateur : Alfred ne l’accorde pas à un agent.": "“{0}” belongs to another user of this computer: Alfred does not grant it to an agent.",
@@ -1795,5 +1794,8 @@
   "Sans demander, en plus : {list}": "Without asking, added: {list}",
   "Skills : {0}": "Skills: {0}",
   "Skills en moins : {list}": "Skills removed: {list}",
-  "Skills en plus : {list}": "Skills added: {list}"
+  "Skills en plus : {list}": "Skills added: {list}",
+  "créer ou modifier un brouillon chez un service (tout envoi attend votre accord)": "create or change a draft on a service (every sending waits for your consent)",
+  "Permission inconnue : « {unknown} » (espace, brouillon, exterieur ou ecoute).": "Unknown permission: “{unknown}” (espace, brouillon, exterieur or ecoute).",
+  "`draft: true` va avec `effect: \"write\"` : un brouillon est une écriture chez le service. Déclare `effect: \"write\"`, ou retire `draft`.": "`draft: true` goes with `effect: \"write\"`: a draft is a write on the service. Declare `effect: \"write\"`, or remove `draft`."
 }

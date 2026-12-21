@@ -19,6 +19,7 @@ export const agentPanel: typeof reference = {
       codexFullAuto: "Sin entorno aislado en autonomía total",
     },
     asksFirst: "Pregunta antes de actuar",
+    draftsFreely: "Borradores sin preguntar",
     autonomous: "Autónomo",
   },
   now: {
@@ -82,6 +83,7 @@ export const agentPanel: typeof reference = {
     readOnly: "lectura",
     readWrite: "lectura y escritura",
     servicesAsk: "Pregunta antes de actuar",
+    servicesDrafts: "Crea borradores sin preguntar, pregunta antes de enviar",
     servicesFree: "Actúa sin preguntar",
   },
   memory: {

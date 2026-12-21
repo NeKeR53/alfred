@@ -1678,7 +1678,6 @@
   "La recherche a échoué.": "Die Suche ist fehlgeschlagen.",
   "Le document n’a pas pu être lu.": "Das Dokument konnte nicht gelesen werden.",
   "Pas de réponse à la demande d’écoute : rien n’est enregistré. Le dire à l’utilisateur.": "Keine Antwort auf die Anfrage zum Zuhören: Es wird nichts aufgenommen. Sag es dem Benutzer.",
-  "Permission inconnue : « {unknown} » (espace, exterieur ou ecoute).": "Unbekannte Berechtigung: „{unknown}“ (espace, exterieur oder ecoute).",
   "Ton inconnu : info, success, warning ou error.": "Unbekannter Ton: info, success, warning oder error.",
   "Une tâche déléguée ne lance pas l’écoute sans la permission de sa fiche : rends `needs_information`, la coordinatrice demandera.": "Eine delegierte Aufgabe startet das Zuhören nicht ohne die Berechtigung ihrer Karte: Gib `needs_information` zurück, die Koordinatorin fragt nach.",
   "« {0} » appartient à un autre utilisateur de l’ordinateur : Alfred ne l’accorde pas à un agent.": "„{0}“ gehört einem anderen Benutzer dieses Computers: Alfred gewährt es keinem Agenten.",
@@ -1795,5 +1794,8 @@
   "Sans demander, en plus : {list}": "Ohne zu fragen, hinzugefügt: {list}",
   "Skills : {0}": "Skills: {0}",
   "Skills en moins : {list}": "Entfernte Skills: {list}",
-  "Skills en plus : {list}": "Zusätzliche Skills: {list}"
+  "Skills en plus : {list}": "Zusätzliche Skills: {list}",
+  "créer ou modifier un brouillon chez un service (tout envoi attend votre accord)": "bei einem Dienst einen Entwurf erstellen oder ändern (jedes Senden wartet auf Ihre Zustimmung)",
+  "Permission inconnue : « {unknown} » (espace, brouillon, exterieur ou ecoute).": "Unbekannte Berechtigung: „{unknown}“ (espace, brouillon, exterieur oder ecoute).",
+  "`draft: true` va avec `effect: \"write\"` : un brouillon est une écriture chez le service. Déclare `effect: \"write\"`, ou retire `draft`.": "`draft: true` gehört zu `effect: \"write\"`: Ein Entwurf ist ein Schreibzugriff beim Dienst. Geben Sie `effect: \"write\"` an oder entfernen Sie `draft`."
 }

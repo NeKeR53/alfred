@@ -123,7 +123,10 @@ fn labels_at(manifest: &Value, path: &str) -> Vec<String> {
             return match current {
                 Value::Array(items) => items
                     .iter()
-                    .filter(|item| filter.is_none_or(|(key, wanted)| item.get(key).and_then(Value::as_str) == Some(wanted)))
+                    .filter(|item| filter.is_none_or(|(key, wanted)| match item.get(key) {
+                        Some(Value::Bool(value)) => value.to_string() == wanted,
+                        value => value.and_then(Value::as_str) == Some(wanted),
+                    }))
                     .map(label_of)
                     .collect(),
                 Value::Null => Vec::new(),
@@ -274,6 +277,8 @@ mod tests {
         assert_eq!(labels_at(&manifest, "functions[runtime=python]"), ["lire"]);
         assert_eq!(labels_at(&manifest, "ai[capability=llm]"), ["Résumer"]);
         assert_eq!(labels_at(&manifest, "ai[capability=ocr]"), ["ocr"]);
+        let drafts = json!({ "functions": [{ "id": "envoyer" }, { "id": "creer-brouillon", "draft": true }] });
+        assert_eq!(labels_at(&drafts, "functions[draft=true]"), ["creer-brouillon"]);
         assert_eq!(labels_at(&manifest, "memory"), [""]);
         assert!(labels_at(&manifest, "skill").is_empty());
         assert!(labels_at(&manifest, "sync.tables").is_empty());

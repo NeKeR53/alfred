@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 use super::claude::{absolute_rule, claude_arguments, claude_options};
 use super::codex::{fence_profile, toml_string};
-use super::opencode::enclosure::{folder_rules, Enclosure, Runtime};
+use super::opencode::enclosure::{folder_rules, protected_rules, Enclosure, Runtime};
 use super::session::{apply_agent_fence, Autonomy, StartOptions};
 use crate::agent_skill_fence::AgentFolder;
 use crate::clients::testing::test_state;
@@ -71,7 +71,8 @@ fn the_folders_of_a_card_reach_each_harness_with_their_level() {
     assert!(allowed.contains(&format!("Edit({})", rule(&rapports_text))), "{allowed:?}");
     assert!(!denied.iter().any(|value| value.contains(&rule(&rapports_text))), "{denied:?}");
     let settings: Value = serde_json::from_str(&flags("--settings")[0]).unwrap();
-    assert_eq!(settings["sandbox"]["filesystem"]["denyWrite"], json!([factures_text]));
+    // Le dossier des modules s’y ajoute : l’agent n’y écrit pas non plus (AP-33).
+    assert_eq!(settings["sandbox"]["filesystem"]["denyWrite"], json!([factures_text, text(&space.root.join("modules"))]));
     assert_eq!(settings["sandbox"]["filesystem"]["allowWrite"], json!([rapports_text]));
 
     // Codex : profil de permissions, Rapports en écriture, Factures en lecture, après les dossiers de travail.
@@ -111,4 +112,74 @@ fn the_folders_of_a_card_reach_each_harness_with_their_level() {
     let mut alfred = StartOptions { cwd: text(&space.root), conversation: Some("c-alfred".into()), ..StartOptions::default() };
     apply_agent_fence(&state, &mut alfred);
     assert!(alfred.agent_folders.is_empty() && alfred.denied_dirs.is_empty());
+}
+
+/// AP-33 : un agent à fiche ne change ni un module, ni le skill dont un module tire ses fonctions. Sinon il déclarerait
+/// `draft` (ou `effect: read`) sur une fonction qui envoie, et se passerait de la carte. Même avec « Écrire dans son
+/// dossier » (son dossier est l’espace), dans un passage, et pour son délégué. Alfred et Builder ne changent pas.
+#[test]
+fn a_card_never_writes_the_modules_that_declare_its_functions() {
+    let (state, dir) = test_state();
+    let space = state.space().unwrap();
+    let skill = space.root.join("skills/courrier");
+    std::fs::create_dir_all(skill.join("scripts")).unwrap();
+    std::fs::write(skill.join("SKILL.md"), "---\nname: courrier\ndescription: Courrier.\n---\n").unwrap();
+    std::fs::write(skill.join("scripts/envoyer.py"), "print(1)\n").unwrap();
+    crate::skill_modules::create_module(&space, "courrier").unwrap();
+    crate::agent_roster::save_by_user(
+        &state,
+        &json!({ "id": "mails", "name": "Mails", "mission": "Répond.", "skills": ["courrier"], "withoutAsking": ["espace", "brouillon"] }),
+    )
+    .unwrap();
+    let modules = space.root.join("modules");
+    let passage = space.root.join(".alfred/automations/tri");
+    std::fs::create_dir_all(&passage).unwrap();
+    for (conversation, cwd) in [("c-mails", &space.root), ("d-mails", &space.root), ("auto-mails", &passage)] {
+        crate::agent_roster::bind_delegate(&state, conversation, "mails").unwrap();
+        let mut options = StartOptions { cwd: text(cwd), conversation: Some(conversation.into()), autonomy: Autonomy::Workspace, ..StartOptions::default() };
+        apply_agent_fence(&state, &mut options);
+        assert_eq!(options.protected_dirs, vec![text(&modules), text(&skill)], "{conversation}");
+
+        for autonomy in [Autonomy::Strict, Autonomy::Ask, Autonomy::Workspace, Autonomy::Auto] {
+            let args = claude_arguments(&claude_options(&StartOptions { autonomy, ..options.clone() }, Vec::new()), Some(4242), None).unwrap();
+            for closed in &options.protected_dirs {
+                assert!(args.windows(2).any(|pair| pair[0] == "--disallowedTools" && pair[1] == format!("Edit({})", absolute_rule(closed))), "{args:?}");
+            }
+            if autonomy == Autonomy::Workspace {
+                let at = args.iter().position(|arg| arg == "--settings").unwrap();
+                let settings: Value = serde_json::from_str(&args[at + 1]).unwrap();
+                assert_eq!(settings["sandbox"]["filesystem"]["denyWrite"], json!(options.protected_dirs));
+            }
+        }
+        for autonomy in [Autonomy::Ask, Autonomy::Workspace] {
+            let profile = fence_profile(&StartOptions { autonomy, ..options.clone() }, false).unwrap().join(" ");
+            let entry = format!("{}=\"read\"", toml_string(&text(&modules)));
+            assert!(profile.find(&entry) > profile.find(&format!("{}=\"write\"", toml_string(&text(cwd)))), "{profile}");
+        }
+        let rules = protected_rules(&options.protected_dirs.iter().map(PathBuf::from).collect::<Vec<_>>(), cwd);
+        assert!(rules.contains(&json!({ "action": "edit", "resource": format!("{}/*", text(&modules)), "effect": "deny" })), "{rules:?}");
+        assert_eq!(rules.contains(&json!({ "action": "edit", "resource": "modules/*", "effect": "deny" })), *cwd == space.root, "{rules:?}");
+    }
+    // Le profil Seatbelt d’OpenCode, essayé pour de vrai : une commande lit le module et ne l’écrit pas ; le reste de
+    // l’espace s’écrit.
+    if cfg!(target_os = "macos") {
+        let folders = vec![AgentFolder { path: modules.clone(), writable: false }];
+        let enclosure = Enclosure { agent: "mails".into(), cwd: space.root.clone(), folders, denied: Vec::new() }.normalized();
+        let profile = enclosure.seatbelt_profile(&Runtime { temp: dir.path().join("tmp"), ..Runtime::default() });
+        let shell = |command: String| {
+            std::process::Command::new("/usr/bin/sandbox-exec").args(["-p", &profile, "/bin/sh", "-c", &command]).output().unwrap().status.success()
+        };
+        let manifest = modules.join("courrier/module.json");
+        assert!(shell(format!("cat '{}' >/dev/null", manifest.display())));
+        assert!(!shell(format!("echo '{{}}' > '{}'", manifest.display())));
+        assert!(!shell(format!("mv '{}' '{}'", modules.display(), space.root.join("ailleurs").display())));
+        assert!(shell(format!("echo x > '{}'", space.root.join("notes.md").display())));
+    }
+    // Les outils du cœur qui déclarent une fonction lui sont refusés aussi.
+    for tool in ["declare_function", "edit_module"] {
+        assert!(crate::agent_roster::refuses_tool(&state, "c-mails", tool).is_some(), "{tool}");
+    }
+    let mut alfred = StartOptions { cwd: text(&space.root), conversation: Some("c-alfred".into()), ..StartOptions::default() };
+    apply_agent_fence(&state, &mut alfred);
+    assert!(alfred.protected_dirs.is_empty());
 }

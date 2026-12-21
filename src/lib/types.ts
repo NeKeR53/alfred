@@ -206,6 +206,8 @@ export interface ResolvedFunction {
   runtime: FunctionRuntime;
   /** Lecture ou écriture chez le service ; absent, la fonction compte comme une écriture. */
   effect?: FunctionEffect | null;
+  /** Écriture qui ne fait qu’un brouillon chez le service, sans rien envoyer (`draft` du manifeste, AP-31). */
+  draft?: boolean;
   /** État partagé du module que la sortie de cette lecture alimente (`states` du manifeste). */
   state?: string | null;
   /** Type d’entité du module que la sortie met à jour (`entities` du manifeste). */

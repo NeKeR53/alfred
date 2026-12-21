@@ -123,9 +123,10 @@ export function sandboxOf(
   }
 }
 
-/** L’agent agit chez un service sans demander (`exterieur`), sinon il demande avant d’agir. */
-export function actsFreely(agent: Pick<RosterAgent, "withoutAsking"> | undefined): boolean {
-  return Boolean(agent?.withoutAsking.includes("exterieur"));
+/** Ce que l’agent fait chez un service sans demander : tout (`exterieur`), des brouillons (`brouillon`), ou rien. */
+export function outsideLevel(agent: Pick<RosterAgent, "withoutAsking">): "free" | "drafts" | "asks" {
+  if (agent.withoutAsking.includes("exterieur")) return "free";
+  return agent.withoutAsking.includes("brouillon") ? "drafts" : "asks";
 }
 
 export interface SessionFill {

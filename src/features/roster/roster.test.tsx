@@ -231,6 +231,30 @@ describe("Réglages › Agent : vos agents", () => {
     expect(saved.capabilities).not.toContain("db");
   });
 
+  it("la case brouillon : seule, comprise dans « Agir chez un service », jamais donnée en la décochant", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    renderWithSocle(<AgentForm initial={veille} onClose={onClose} />);
+    const draft = () => screen.getByRole("checkbox", { name: /Créer un brouillon chez un service/ });
+    const outside = screen.getByRole("checkbox", { name: /Agir chez un service/ });
+    expect(draft()).toHaveProperty("checked", false);
+    // Agir chez un service : la case brouillon se montre cochée et ne se change plus.
+    await user.click(outside);
+    expect(draft()).toHaveProperty("checked", true);
+    expect(draft()).toHaveProperty("disabled", true);
+    expect(screen.getByText("Compris dans « Agir chez un service ».")).toBeTruthy();
+    await user.click(screen.getByRole("checkbox", { name: /Lancer l’écoute d’une réunion/ }));
+    // Décochée : le brouillon, jamais choisi, ne reste pas.
+    await user.click(outside);
+    expect(draft()).toHaveProperty("checked", false);
+    expect(draft()).toHaveProperty("disabled", false);
+    await user.click(draft());
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const saved = calls.find((call) => call.command === "roster.save")?.args as { withoutAsking: string[] };
+    expect([...saved.withoutAsking].sort()).toEqual(["brouillon", "ecoute"]);
+  });
+
   it("une fiche existante montre ses capacités cochées, pas celles d’office", () => {
     renderWithSocle(<AgentForm initial={{ ...veille, capabilities: ["documents"] }} onClose={() => {}} />);
     expect(screen.getByRole("checkbox", { name: "Documents" })).toHaveProperty("checked", true);

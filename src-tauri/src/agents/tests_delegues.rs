@@ -123,7 +123,7 @@ fn a_card_delegate_keeps_the_card_perimeter_on_every_harness() {
         // Capacités et permissions de la fiche : Documents seulement, écriture chez un service sur accord (AP-5).
         assert!(crate::agent_capabilities::refuses(&state, &child, "meeting_start").is_some());
         assert!(crate::agent_capabilities::refuses(&state, &child, "read_document").is_none());
-        assert_eq!(crate::agent_roster::acts_outside_freely(&state, &child), Some(false));
+        assert_eq!(crate::agent_roster::outside_permission(&state, &child), Some(crate::agent_roster::Outside::Asks));
         assert!(!crate::agent_roster::listens_freely(&state, &child));
         // Sa charte : un délégué de Veille, qui ne parle à personne.
         let charter = crate::agent_roster::bind(&state, &child, "veille").unwrap()["instructions"].as_str().unwrap().to_string();

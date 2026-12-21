@@ -45,7 +45,7 @@ export const creation: typeof reference = {
     description: "Klicken Sie auf eine Funktion, um sie zu testen.",
     testAll: "Funktionen testen",
     columns: { name: "Funktion", purpose: "Wozu sie dient", access: "Zugriff", check: "Prüfung" },
-    access: { read: "Lesen", write: "Schreiben" },
+    access: { read: "Lesen", write: "Schreiben", draft: "Entwurf" },
     states: {
       none: "Kein Test",
       toVerify: "Noch nicht getestet",

@@ -595,6 +595,11 @@ fn enclosed(launch: &Launch, agent: &str, server_dir: &Path) -> AppResult<Option
     let mut granted = folders(&options.skill_dirs, false);
     granted.extend(options.agent_folders.iter().cloned());
     granted.extend(folders(&options.work_dirs, true));
+    // Modules (AP-33) : dossiers en lecture seule du bac à sable. Sous Windows, un accès en lecture sous un dossier écrit
+    // ne retire rien : seules les règles de session y ferment l’outil d’écriture.
+    if cfg!(not(windows)) {
+        granted.extend(folders(&options.protected_dirs, false));
+    }
     // Les dossiers d’échange des conversations : la capture d’écran d’une page y arrive, et l’agent la relit.
     granted.push(AgentFolder { path: launch.state.data_dir.join("echanges"), writable: true });
     let (agent, cwd, denied) = (agent.to_owned(), PathBuf::from(&options.cwd), options.denied_dirs.iter().map(PathBuf::from).collect());
@@ -729,6 +734,7 @@ async fn open_session(
         }
     }
     // Dernières règles : rien ne les rouvre.
+    rules.extend(enclosure::protected_rules(&options.protected_dirs.iter().map(PathBuf::from).collect::<Vec<_>>(), cwd));
     rules.extend(enclosure::denied_rules(&options.denied_dirs.iter().map(PathBuf::from).collect::<Vec<_>>(), cwd));
     rules.extend(skill_denial(options));
     let id = match &options.resume_session_id {

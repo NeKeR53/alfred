@@ -103,6 +103,7 @@ Les identifiants sont en minuscules, chiffres et tirets, 64 caractères au plus.
   }]
   ```
 - `functions[].effect` : `read` (ne fait que lire chez le service ou dans la base) ou `write` (crée, modifie, envoie, supprime). Absent, la fonction compte comme une écriture.
+- `functions[].draft` : `true` seulement si la fonction crée ou modifie un brouillon chez le service **sans jamais rien envoyer** ni créer d’autre objet (un ticket n’est pas un brouillon). Va avec `effect: "write"`, sinon `check` le refuse. Un agent dont la fiche a la permission « Créer un brouillon chez un service » (`brouillon`) l’appelle alors sans carte d’accord. Alfred croit cette déclaration : ne la mets pas en cas de doute, ni sur une fonction qui envoie selon son entrée (fais deux fonctions).
 - `functions[].tests` : cas de test (voir « Tests d’une fonction »). Dans un connecteur (module `jira` qui détient le client `jira`), une lecture s’écrit par exemple :
 
   ```json

@@ -1678,7 +1678,6 @@
   "La recherche a échoué.": "La ricerca non è riuscita.",
   "Le document n’a pas pu être lu.": "Il documento non è stato letto.",
   "Pas de réponse à la demande d’écoute : rien n’est enregistré. Le dire à l’utilisateur.": "Nessuna risposta alla richiesta di ascolto: non viene registrato nulla. Dillo all’utente.",
-  "Permission inconnue : « {unknown} » (espace, exterieur ou ecoute).": "Permesso sconosciuto: «{unknown}» (espace, exterieur o ecoute).",
   "Ton inconnu : info, success, warning ou error.": "Tono sconosciuto: info, success, warning o error.",
   "Une tâche déléguée ne lance pas l’écoute sans la permission de sa fiche : rends `needs_information`, la coordinatrice demandera.": "Un compito delegato non avvia l’ascolto senza il permesso della sua scheda: restituisci `needs_information`, la coordinatrice chiederà.",
   "« {0} » appartient à un autre utilisateur de l’ordinateur : Alfred ne l’accorde pas à un agent.": "«{0}» appartiene a un altro utente del computer: Alfred non lo concede a un agente.",
@@ -1795,5 +1794,8 @@
   "Sans demander, en plus : {list}": "Senza chiedere, aggiunto: {list}",
   "Skills : {0}": "Skill: {0}",
   "Skills en moins : {list}": "Skill tolti: {list}",
-  "Skills en plus : {list}": "Skill aggiunti: {list}"
+  "Skills en plus : {list}": "Skill aggiunti: {list}",
+  "créer ou modifier un brouillon chez un service (tout envoi attend votre accord)": "creare o modificare una bozza su un servizio (ogni invio attende il suo accordo)",
+  "Permission inconnue : « {unknown} » (espace, brouillon, exterieur ou ecoute).": "Permesso sconosciuto: «{unknown}» (espace, brouillon, exterieur o ecoute).",
+  "`draft: true` va avec `effect: \"write\"` : un brouillon est une écriture chez le service. Déclare `effect: \"write\"`, ou retire `draft`.": "`draft: true` va con `effect: \"write\"`: una bozza è una scrittura sul servizio. Dichiari `effect: \"write\"` o tolga `draft`."
 }

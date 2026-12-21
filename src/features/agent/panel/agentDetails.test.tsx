@@ -81,6 +81,8 @@ const veille = {
   available: true,
   memorySource: "agent:veille",
 };
+/** Permissions de la fiche de Veille, propres à un test. */
+let veilleFree = veille.withoutAsking;
 
 const alfredData = {
   exchanges: {
@@ -110,6 +112,7 @@ let automations: unknown[];
 let creator: boolean;
 
 beforeEach(() => {
+  veilleFree = veille.withoutAsking;
   sessionStorage.clear();
   localStorage.clear();
   forgetDomainStores();
@@ -145,7 +148,13 @@ beforeEach(() => {
           truncated: false,
         };
       case "roster.list":
-        return { agents: [...builtInAgents().map((agent) => ({ ...agent, available: true })), veille], creator };
+        return {
+          agents: [
+            ...builtInAgents().map((agent) => ({ ...agent, available: true })),
+            { ...veille, withoutAsking: veilleFree },
+          ],
+          creator,
+        };
       case "roster.folders.list":
         return [{ path: "/Users/moi/Documents/Factures", label: "Factures", writable: false }];
       case "roster.panel": {
@@ -348,6 +357,19 @@ describe("panneau d’un agent (AP-17)", () => {
     expect(access).toHaveTextContent("gog");
     await waitFor(() => expect(access).toHaveTextContent("Factures (lecture)"));
     expect(access).toHaveTextContent("Demande avant d’agir");
+  });
+
+  it.each([
+    [["brouillon"], "Brouillons sans demander", "Crée des brouillons sans demander, demande avant d’envoyer"],
+    [["exterieur"], "Autonome", "Agit sans demander"],
+  ])("ce que la fiche permet chez un service : %j (AP-31)", async (free, badge, services) => {
+    veilleFree = free;
+    render(<Page />);
+    await findConversationTitle("Alfred");
+    await openAgent("veille-fil", "Veille");
+    expect(await region("Identité")).toHaveTextContent(badge);
+    expect(await region("Accès")).toHaveTextContent(services);
+    expect(await region("Accès")).not.toHaveTextContent("Demande avant d’agir");
   });
 
   it("une automatisation dont l’étape agent vise l’agent compte parmi ses déclencheurs (A-21)", async () => {

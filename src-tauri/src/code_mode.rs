@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
+use crate::agent_roster::Outside;
 use crate::app_db::AgentScope;
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::space::{Effect, ResolvedFunction};
@@ -324,6 +325,7 @@ fn api(state: &Arc<AppState>, conversation: &str, argv: &[String]) -> AppResult<
 fn write_note(function: &ResolvedFunction, scope: Option<&AgentScope>) -> &'static str {
     match (function.effect == Some(Effect::Read), scope.is_some()) {
         (true, _) => "",
+        (false, _) if function.draft => " (écriture, brouillon seulement : rien n’est envoyé)",
         (false, true) if scope.is_some_and(|scope| skill_of_page(function, scope)) => " (fonction du skill de la page)",
         (false, true) => " (écriture offerte par la page)",
         (false, false) => " (écriture : l’utilisateur l’accorde par une carte)",
@@ -845,6 +847,11 @@ async fn call_function(state: &Arc<AppState>, args: &Value) -> AppResult<Value> 
     }
     crate::ai_secret::guard_reference(state, &run.conversation, &function.reference)?;
     let write = !allowed(function, run.scope.as_ref());
+    // Un passage d’automatisation appelle toutes les fonctions sans carte (A-15). Une fiche « brouillon » y garde sa
+    // limite : le reste attend l’accord, là aussi (AP-32).
+    let drafts_only = function.effect != Some(Effect::Read)
+        && run.scope.as_ref().is_some_and(|scope| scope.module.starts_with("automatisation:"))
+        && crate::agent_roster::outside_permission(state, &run.conversation) == Some(Outside::Drafts);
     if write && run.scope.is_some() {
         return Err(AppError::new(format!(
             "« {} » est une écriture que la page n’offre pas à cette conversation : elle n’est pas lancée.",
@@ -854,7 +861,7 @@ async fn call_function(state: &Arc<AppState>, args: &Value) -> AppResult<Value> 
     count(&run, function.reference.clone())?;
     let input = args.get("input").cloned().filter(|input| !input.is_null()).unwrap_or_else(|| json!({}));
     let input = crate::agent_tools::with_fixed_input(run.scope.as_ref(), &function.reference, input);
-    if write {
+    if write || drafts_only {
         approve_write(state, &run, function, &input).await?;
     }
     let reference = function.reference.clone();
@@ -925,11 +932,14 @@ async fn ask_user(state: &AppState, conversation: &str, function: &ResolvedFunct
 /// Pourquoi une écriture passe sans carte d’accord ; `None` : la carte part.
 ///
 /// Agent de l’espace (AP-5, `outside` = `Some`) : sa fiche décide. Avec « agir chez un service », l’écriture passe ;
-/// sans elle, la carte part, même en « Autonomie totale » (la pastille la double si l’utilisateur est ailleurs). Un
-/// accord donné pour la conversation (« Toujours ici ») vaut pour tous. Alfred et Builder (`None`) suivent l’autonomie.
-fn write_without_card(outside: Option<bool>, full: bool, granted: bool) -> Option<String> {
-    if outside == Some(true) {
-        return Some("Écriture : permission « agir chez un service » de la fiche de l’agent".to_string());
+/// avec « brouillon », seulement si la fonction se déclare brouillon (`draft`, AP-31) ; sinon la carte part, même en
+/// « Autonomie totale » (la pastille la double si l’utilisateur est ailleurs). Un accord donné pour la conversation
+/// (« Toujours ici ») vaut pour tous. Alfred et Builder (`None`) suivent l’autonomie.
+fn write_without_card(outside: Option<Outside>, draft: bool, full: bool, granted: bool) -> Option<String> {
+    match outside {
+        Some(Outside::Free) => return Some("Écriture : permission « agir chez un service » de la fiche de l’agent".to_string()),
+        Some(Outside::Drafts) if draft => return Some("Écriture : brouillon chez un service, permis par la fiche de l’agent".to_string()),
+        _ => {}
     }
     // « Autonomie totale » : le harnais agit sans demander, Alfred non plus ; le Journal note pourquoi.
     if outside.is_none() && full {
@@ -950,9 +960,9 @@ pub(crate) async fn approve_for_agent(state: &AppState, conversation: &str, func
 }
 
 async fn approve(state: &AppState, conversation: &str, function: &ResolvedFunction, input: &Value, run: Option<&Run>) -> AppResult<()> {
-    let outside = crate::agent_roster::acts_outside_freely(state, conversation);
+    let outside = crate::agent_roster::outside_permission(state, conversation);
     let full = crate::consents::full(state, conversation);
-    if let Some(reason) = write_without_card(outside, full, granted(state, conversation, &function.reference)) {
+    if let Some(reason) = write_without_card(outside, function.draft, full, granted(state, conversation, &function.reference)) {
         crate::consents::record(state, conversation, &function.reference, &reason);
         return Ok(());
     }
@@ -1048,17 +1058,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_agent_without_the_outside_permission_always_gets_the_card() {
-        // Alfred et Builder : l’autonomie totale ou un accord pour la conversation suffit.
-        assert!(write_without_card(None, true, false).is_some());
-        assert!(write_without_card(None, false, true).is_some());
-        assert!(write_without_card(None, false, false).is_none());
-        // Agent sans « agir chez un service » : la carte, même en autonomie totale ; « Toujours ici » vaut accord.
-        assert!(write_without_card(Some(false), true, false).is_none());
-        assert!(write_without_card(Some(false), true, true).is_some());
-        // Agent avec la permission : l’écriture passe, le Journal le dit.
-        let reason = write_without_card(Some(true), false, false).unwrap();
-        assert!(reason.contains("agir chez un service"), "{reason}");
+    fn the_card_follows_the_permission_and_the_declaration() {
+        // Alfred et Builder : l’autonomie totale ou un accord pour la conversation suffit ; un brouillon n’y change rien.
+        for draft in [false, true] {
+            assert!(write_without_card(None, draft, true, false).is_some());
+            assert!(write_without_card(None, draft, false, true).is_some());
+            assert!(write_without_card(None, draft, false, false).is_none());
+        }
+        // Fiche sans permission : la carte, même pour un brouillon et en autonomie totale ; « Toujours ici » vaut accord.
+        for draft in [false, true] {
+            assert!(write_without_card(Some(Outside::Asks), draft, true, false).is_none());
+            assert!(write_without_card(Some(Outside::Asks), draft, true, true).is_some());
+        }
+        // « Brouillon » : la fonction qui se déclare brouillon passe, une autre garde sa carte ; le Journal le dit.
+        let reason = write_without_card(Some(Outside::Drafts), true, false, false).unwrap();
+        assert!(reason.contains("brouillon"), "{reason}");
+        assert!(write_without_card(Some(Outside::Drafts), false, true, false).is_none());
+        // « Agir chez un service » : tout passe.
+        for draft in [false, true] {
+            let reason = write_without_card(Some(Outside::Free), draft, false, false).unwrap();
+            assert!(reason.contains("agir chez un service"), "{reason}");
+        }
     }
 
     /// Une écriture attend l’accord : sans réponse ou refusée, rien n’est écrit ; « une fois » vaut pour cet appel,
@@ -1128,6 +1148,87 @@ mod tests {
         let journal = crate::functions::handle(&state, "journal.list", &json!({ "limit": 50 })).await;
         assert!(format!("{journal:?}").contains("Écriture : accord du mode « Autonomie totale »"));
         crate::consents::TEST_AUTONOMY.lock().unwrap().retain(|(conversation, _)| *conversation != "c3");
+    }
+
+    /// AP-31, AP-32 : la même règle pour une conversation, une tâche de fond, un délégué et un passage d’automatisation.
+    /// Personne ne répond aux cartes : ce qui s’exécute est passé sans carte.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_card_with_the_draft_permission_never_sends_without_the_user() {
+        use crate::space::{FunctionDecl, ModuleManifest};
+        let (state, dir) = crate::clients::testing::test_state();
+        let space = state.space().unwrap();
+        let mut manifest = ModuleManifest { id: "courrier".into(), name: "Courrier".into(), ..Default::default() };
+        std::fs::create_dir_all(space.module_dir("courrier").join("functions")).unwrap();
+        let marker = dir.path().join("service");
+        // « brouillon-envoye » : son nom ne compte pas, seule sa déclaration compte.
+        for (id, effect, draft) in [
+            ("preparer", Some(Effect::Write), true),
+            ("envoyer", Some(Effect::Write), false),
+            ("brouillon-envoye", Some(Effect::Write), false),
+            ("sans-effet", None, true),
+        ] {
+            manifest.functions.push(FunctionDecl { id: id.into(), runtime: crate::scripts::Runtime::Bash, effect, draft, ..Default::default() });
+            std::fs::write(
+                space.module_dir("courrier").join(format!("functions/{id}.sh")),
+                format!("cat >/dev/null\necho {id} >> '{}'\nprintf '{{\"ok\":true}}'\n", marker.display()),
+            )
+            .unwrap();
+        }
+        space.write_module(&manifest).unwrap();
+        for (id, free) in [("ap31-rien", json!([])), ("ap31-brouillon", json!(["brouillon"])), ("ap31-tout", json!(["exterieur"]))] {
+            crate::agent_roster::save_by_user(&state, &json!({ "id": id, "name": id, "mission": "Répond.", "withoutAsking": free })).unwrap();
+            for place in ["fil", "delegue", "passage"] {
+                crate::agent_roster::bind_delegate(&state, &format!("{id}-{place}"), id).unwrap();
+            }
+            let all = manifest.functions.iter().map(|function| format!("courrier/{}", function.id)).collect();
+            let passage = AgentScope { module: "automatisation:tri".into(), functions: all, ..AgentScope::default() };
+            crate::app_db::set_agent_scope(&state.app_db.lock().unwrap(), &format!("{id}-passage"), &passage).unwrap();
+        }
+        let passes = |conversation: String, id: &'static str| {
+            let (state, marker) = (state.clone(), marker.clone());
+            async move {
+                let _ = std::fs::remove_file(&marker);
+                let result = call_as_agent(&state, &conversation, &format!("courrier/{id}"), json!({})).await;
+                assert_eq!(result.is_ok(), marker.exists(), "{conversation} {id} : {result:?}");
+                result.is_ok()
+            }
+        };
+        for place in ["fil", "delegue", "passage"] {
+            assert!(passes(format!("ap31-brouillon-{place}"), "preparer").await, "{place} : le brouillon passe");
+            for id in ["envoyer", "brouillon-envoye", "sans-effet"] {
+                assert!(!passes(format!("ap31-brouillon-{place}"), id).await, "{place} : {id} attend l’accord");
+            }
+            assert!(passes(format!("ap31-tout-{place}"), "envoyer").await && passes(format!("ap31-tout-{place}"), "preparer").await);
+        }
+        for place in ["fil", "delegue"] {
+            assert!(!passes(format!("ap31-rien-{place}"), "preparer").await && !passes(format!("ap31-rien-{place}"), "envoyer").await);
+        }
+        // Une fiche sans permission garde ses passages d’avant (A-15) : aucun droit ne change.
+        assert!(passes("ap31-rien-passage".into(), "envoyer").await);
+        // Alfred ne change pas : un brouillon attend sa carte.
+        assert!(!passes("ap31-alfred".into(), "preparer").await);
+
+        // Tâche de fond (AP-14) : la même règle.
+        for (conversation, function, passes) in [
+            ("ap31-brouillon-fil", "preparer", true),
+            ("ap31-brouillon-fil", "envoyer", false),
+            ("ap31-rien-fil", "preparer", false),
+            ("ap31-tout-fil", "envoyer", true),
+        ] {
+            let snapshot = state.space().unwrap().snapshot().unwrap();
+            let function = snapshot.functions.iter().find(|found| found.id == function).unwrap();
+            assert_eq!(approve_for_agent(&state, conversation, function, &json!({})).await.is_ok(), passes, "{conversation} {}", function.id);
+        }
+        let journal = crate::functions::handle(&state, "journal.list", &json!({ "limit": 100 })).await;
+        assert!(format!("{journal:?}").contains("Écriture : brouillon chez un service, permis par la fiche de l’agent"));
+
+        // `alfred api` montre laquelle est un brouillon, à l’agent comme à son passage.
+        let snapshot = state.space().unwrap().snapshot().unwrap();
+        let note = |id: &str, scope| write_note(snapshot.functions.iter().find(|found| found.id == id).unwrap(), scope);
+        let passage = AgentScope { module: "automatisation:tri".into(), ..AgentScope::default() };
+        assert!(note("preparer", None).contains("brouillon seulement") && note("preparer", Some(&passage)).contains("brouillon seulement"));
+        assert!(!note("envoyer", None).contains("brouillon") && !note("sans-effet", None).contains("brouillon"));
     }
 
     #[test]

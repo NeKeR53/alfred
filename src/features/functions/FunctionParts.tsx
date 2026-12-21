@@ -80,7 +80,7 @@ function tagsOf(fn: ResolvedFunction, tests: FunctionTests | undefined, unused?:
   // Indicateur léger : aucune page du module ne l’appelle (elle reste offerte à l’agent).
   if (unused) tags.push({ label: t.unused, tone: "neutral" });
   if (isScript(fn)) tags.push({ label: RUNTIME_LABELS[fn.runtime], tone: "neutral" });
-  if (fn.effect !== "read") tags.push({ label: t.write, tone: "neutral" });
+  if (fn.effect !== "read") tags.push({ label: fn.draft ? t.draft : t.write, tone: "neutral" });
   const state = stateOf(fn);
   if (state === "missing") tags.push({ label: t.missing, tone: "pending" });
   else if (state === "broken") tags.push({ label: isScript(fn) ? t.noInterpreter : t.noCompile, tone: "danger" });

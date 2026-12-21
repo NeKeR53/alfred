@@ -64,6 +64,17 @@ function withChecked(list: Choice[], checked: readonly string[]): Choice[] {
   return [...list, ...checked.filter((id) => !list.some((item) => item.id === id)).map((id) => ({ id, label: id }))];
 }
 
+/** « Agir chez un service » comprend les brouillons : leur case se montre cochée, sans être un choix de plus. */
+function shownFree(chosen: string[]): string[] {
+  return chosen.includes("exterieur") ? [...new Set([...chosen, "brouillon"])] : chosen;
+}
+
+/** Tant que la case « brouillon » est comprise, le choix d’avant reste : décocher « Agir » ne la donne pas d’office. */
+function chosenFree(before: string[], shown: string[]): string[] {
+  const drafts = (before.includes("exterieur") ? before : shown).includes("brouillon");
+  return [...shown.filter((item) => item !== "brouillon"), ...(drafts ? ["brouillon"] : [])];
+}
+
 export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose: () => void }) {
   const t = useT();
   const f = t.roster.form;
@@ -75,6 +86,7 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
   const [provider, setProvider] = useState<string>(initial?.provider ?? DEFAULT);
   const [model, setModel] = useState(initial?.model ?? "");
   const [withoutAsking, setWithoutAsking] = useState<string[]>(initial?.withoutAsking ?? []);
+  const changeFree = (shown: string[]) => setWithoutAsking((before) => chosenFree(before, shown));
   const [triggers, setTriggers] = useState<string[]>(initial?.triggers ?? []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -211,8 +223,15 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
       {provider === DEFAULT ? null : (
         <TextInput label={f.model} value={model} onChange={setModel} description={f.modelDescription} />
       )}
-      <CheckboxGroup label={f.withoutAsking} value={withoutAsking} onChange={setWithoutAsking}>
+      <CheckboxGroup label={f.withoutAsking} value={shownFree(withoutAsking)} onChange={changeFree}>
         <Checkbox value="espace">{f.workspace}</Checkbox>
+        <Checkbox
+          value="brouillon"
+          isDisabled={withoutAsking.includes("exterieur")}
+          description={withoutAsking.includes("exterieur") ? f.draftIncluded : f.draftDescription}
+        >
+          {f.draft}
+        </Checkbox>
         <Checkbox value="exterieur">{f.external}</Checkbox>
         <Checkbox value="ecoute">{f.listening}</Checkbox>
       </CheckboxGroup>

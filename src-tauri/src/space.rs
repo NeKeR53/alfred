@@ -775,6 +775,10 @@ pub struct FunctionDecl {
     /// une écriture : ses tests ne se lancent jamais d’office.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effect: Option<Effect>,
+    /// Écriture qui ne fait que créer ou modifier un brouillon chez le service, sans rien envoyer (AP-31) : un agent dont
+    /// la fiche permet `brouillon` la lance sans carte d’accord. Va avec `effect: write` (`makes_draft`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub draft: bool,
     /// État nommé du module que la sortie de cette lecture alimente (`states`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
@@ -814,6 +818,12 @@ impl FunctionDecl {
     /// Fonction de connecteur : elle joint un service (`uses.clients`).
     pub fn is_connector(&self) -> bool {
         !self.uses.clients.is_empty()
+    }
+
+    /// Écriture déclarée « brouillon » (AP-31). Sans `effect: write`, la déclaration ne compte pas : `check` la signale,
+    /// et l’écriture garde sa carte.
+    pub fn makes_draft(&self) -> bool {
+        self.draft && self.effect == Some(Effect::Write)
     }
 }
 
@@ -1100,6 +1110,9 @@ pub struct ResolvedFunction {
     pub uses: Uses,
     pub runtime: Runtime,
     pub effect: Option<Effect>,
+    /// Écriture qui ne fait qu’un brouillon chez le service (`FunctionDecl::makes_draft`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub draft: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2242,6 +2255,7 @@ impl Space {
                     uses: function.uses.clone(),
                     runtime: function.runtime,
                     effect: function.effect,
+                    draft: function.makes_draft(),
                     state: function.state.clone(),
                     entity: function.entity.clone(),
                     param: function.param.clone(),

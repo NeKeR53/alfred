@@ -310,6 +310,10 @@ pub fn state_problems(space: &crate::space::Space, module: &str) -> Vec<Value> {
             }
         }
     }
+    // AP-31 : un brouillon est une écriture. Déclaré sans `effect: write`, il ne compte pas, et `check` le dit.
+    for function in manifest.functions.iter().filter(|function| function.draft && !function.makes_draft()) {
+        problems.push(json!({ "module": module, "function": function.id, "problem": crate::functions::draft_needs_write().message }));
+    }
     // Une écriture dit ce qu’elle change : sans cela, chaque appel ferait relire tous les états du module.
     if !manifest.states.is_empty() {
         for function in manifest.functions.iter().filter(|function| function.effect != Some(crate::space::Effect::Read)) {
@@ -363,6 +367,7 @@ mod tests {
             uses: Default::default(),
             runtime: Default::default(),
             effect,
+            draft: false,
             state: None,
             entity: None,
             param: None,

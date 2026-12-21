@@ -285,7 +285,7 @@ Raison : un assistant personnel ne doit pas faire redire les mêmes faits à cha
 - Les skills autorisés sont imposés par le harnais depuis le 2026-12-20, avec des limites par harnais (voir
   « Entrée par agent et skills imposés » plus bas).
 - Un message entre agents est marqué remis quand la coquille le prend : un dépôt en échec est notifié, pas rejoué.
-- `exterieur` : appliqué depuis AP-5 (voir plus haut).
+- `exterieur` : appliqué depuis AP-5 (voir plus haut) ; `brouillon`, le niveau d’en dessous, depuis AP-31.
 - Supprimer une fiche garde son carnet ; ses conversations reviennent à Alfred.
 - Non vérifié : la vraie application, Windows, un vrai harnais (charte reçue, outils filtrés, rapports).
 
@@ -1190,8 +1190,9 @@ recommandation.
   agent » ; une ligne dans `docs/espace/AGENTS.md` ; la description de `propose_agent`).
 - Alfred règle seul la technique : déclencheur `state` si le module publie un état des nouveaux mails, sinon `cron`
   toutes les 10 à 15 minutes ; tri par la consigne (quels mails comptent) ; contexte lu dans la mémoire ; brouillon
-  seulement par défaut (AP-5) : gardé dans la conversation du passage, avec une notification (`notify`). L’envoi
-  demande `exterieur` dans la fiche.
+  seulement par défaut (AP-5) : créé chez le service avec la permission `brouillon` si une fonction du module déclare
+  `draft` (AP-31), sinon gardé dans la conversation du passage ; avec une notification (`notify`). L’envoi demande
+  `exterieur` dans la fiche.
 - Questions : seulement celles qui changent le résultat, une à la fois, avec sa recommandation (quelle boîte en cas
   de doute, quels mails comptent, brouillon seulement ou envoi permis). Une demande précise n’en a aucune.
 - Puis `create_automation` (action `agent`, à valider) et `propose_agent` qui la nomme dans `triggers` : une seule
@@ -1260,8 +1261,7 @@ recommandation.
   validée, et la fiche ne la liste pas (A-25). Elle se valide à part. La consigne fait donc prendre l’action `agent`
   nommée dans `triggers`. *Fermé par AP-29 (A-33).*
 - Le brouillon reste chez Alfred (conversation du passage et notification). Déposer un brouillon dans la boîte est une
-  écriture chez le service : il faut `exterieur`, qui permet aussi l’envoi. Pas de permission « brouillon chez le
-  service sans envoi ».
+  écriture chez le service : il faut `exterieur`, qui permet aussi l’envoi. *Fermé par AP-31 (`brouillon`).*
 - La carte d’accord n’a que « Autoriser » et « Refuser » ; le détail se lit dans la conversation (la pastille montre le
   titre et « Voir »).
 - Non vérifié : un vrai harnais (Claude, Codex, OpenCode) qui suit la consigne et pose ses questions, la vraie
@@ -1439,6 +1439,59 @@ fichiers et mêmes tests.
 - Non vérifié : un vrai harnais (Claude, Codex, OpenCode) qui suit la règle de découpage et choisit le bon
   responsable ; la vraie application ; Windows.
 
+### AP-31. Permission `brouillon` : créer un brouillon chez un service, sans l’envoyer
+
+- Trois niveaux pour une écriture chez un service (AP-5) : demander (d’office) ; `brouillon` ; `exterieur`, qui
+  comprend les brouillons. `withoutAsking` porte `brouillon` ou `exterieur`, jamais les deux : le cœur retire
+  `brouillon` d’une fiche qui a `exterieur`. Une fiche existante garde ses droits ; rien n’est donné d’office.
+- La fonction le déclare : `draft: true` dans `functions[]`, avec `effect: "write"`. Un champ à part, pas une troisième
+  valeur d’`effect` : un ancien Alfred lit encore le module, ignore le champ et demande l’accord. `draft` sans
+  `effect: "write"` est une erreur de `check` et un refus de `declare_function`.
+- Le cœur décide (`code_mode.rs`, `write_without_card`) : pas de carte si la fiche a `brouillon` **et** si la fonction
+  est `draft`. Le nom et la description ne comptent jamais. Le Journal dit pourquoi. Même règle dans un fil, chez un
+  délégué, dans une tâche de fond et dans un passage. Alfred et Builder ne changent pas.
+- Dans la fiche : une case de plus sous « Sans demander ». Quand « Agir chez un service » est coché, elle se montre
+  cochée et ne se change plus. Décocher « Agir » ne laisse pas « brouillon » si l’utilisateur ne l’avait pas choisi.
+- « Prépare un brouillon » : la consigne d’Alfred propose `brouillon` si une fonction du module est `draft`, sinon le
+  brouillon reste dans la conversation. Elle ne propose jamais `exterieur` pour un brouillon.
+
+### AP-32. Un passage d’automatisation garde la limite `brouillon`
+
+- Un passage appelle les fonctions sans carte : l’automatisation validée vaut accord (A-15). Pour une fiche avec
+  `brouillon`, ce serait un envoi permis malgré la fiche. Toute écriture qui n’est pas un brouillon y attend donc
+  l’accord.
+- Les autres fiches gardent A-15 tel quel : aucun droit existant ne change. **À décider par l’utilisateur** : une fiche
+  sans permission reste, en passage, plus libre qu’une fiche `brouillon`.
+
+### AP-33. Un agent à fiche n’écrit pas dans les modules
+
+- Le trou : `draft` (comme `effect: "read"`) est une déclaration. Un agent qui écrit `modules/<module>/module.json`
+  pourrait déclarer « brouillon » une fonction qui envoie, puis l’appeler sans carte. Les outils du cœur
+  (`declare_function`, `edit_module`) lui sont déjà refusés (`CREATION_TOOLS`) ; ses outils de fichiers et ses
+  commandes ne l’étaient pas.
+- La clôture (`SkillFence.protected`) met en lecture seule `modules/` et les skills permis dont un module tire ses
+  fonctions, sur les trois harnais : `Edit` refusé et `denyWrite` (Claude Code), `read` (Codex), `edit` refusé et bac à
+  sable (OpenCode). Alfred et Builder n’ont pas de clôture : ils créent toujours les modules.
+- Une fonction gardée depuis un script (`keep`) est toujours déclarée `draft: false`.
+- Une automatisation à action script a la déclaration dans son empreinte : `draft` qui change la remet à valider.
+
+**Réalisé (AP-31 à AP-33, 2026-12-21).** Cœur : `space.rs`, `functions.rs`, `code_mode.rs`, `agent_roster.rs`,
+`agent_missions.rs`, `agent_skill_fence.rs`, `agents/*`. Coquille : formulaire de fiche, panneau de l’agent, étiquette
+« Écriture : brouillon » des fonctions, page Création. Essai : `tests_dossiers.rs` écrit pour de vrai sous Seatbelt.
+
+**Limites (AP-31 à AP-33).**
+
+- Alfred croit la déclaration du module : il ne peut pas prouver qu’une fonction `draft` n’envoie rien. L’auteur du
+  module en répond, et l’étiquette « Écriture : brouillon » la montre.
+- Un agent qui lance lui-même une commande (`gog gmail send`) passe par l’accord de son harnais, pas par cette règle
+  (limite d’AP-5).
+- La clôture des modules ne tient pas en « Autonomie totale », ni pour Codex sous Windows en mode Demander, ni pour les
+  commandes de Claude Code et d’OpenCode sous Windows. L’agent peut alors déjà lancer toute commande.
+- Une automatisation qui appelle une seule fonction n’a pas la déclaration dans son empreinte : l’utilisateur a validé
+  cet appel, `draft` n’y change rien.
+- Aucun module installé n’a encore de fonction `draft`.
+- Non vérifié : la vraie application, un vrai harnais, un vrai service, Windows.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -1456,6 +1509,7 @@ fichiers et mêmes tests.
 13. AP-18 à AP-21 : agent du domaine, proposition validée en un geste, mémoire lue pendant un passage.
 14. AP-27 à AP-30 : un agent par responsabilité, automatisations supervisées par leur responsable.
 15. AP-22 à AP-26 : délégués dans le périmètre de leur agent, seul Alfred confie, passage qui délègue.
+16. AP-31 à AP-33 : permission « brouillon chez un service, sans envoi ».
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

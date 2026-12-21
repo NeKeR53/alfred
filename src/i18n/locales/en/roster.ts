@@ -63,6 +63,10 @@ export const roster = {
     modelDescription: "Empty: the harness default model.",
     withoutAsking: "Without asking",
     workspace: "Write in its work folder",
+    draft: "Create a draft on a service, without sending it",
+    draftDescription:
+      "Without asking, only through a function its module declares as a draft. Every sending waits for your consent.",
+    draftIncluded: "Included in “Act on a service”.",
     external: "Act on a service (send an email, create a ticket)",
     listening: "Start listening to a meeting (microphone and computer sound)",
     triggers: "Triggers",

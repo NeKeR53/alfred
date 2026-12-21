@@ -41,6 +41,10 @@ pub struct SkillFence {
     pub modules: Vec<String>,
     /// Dossiers accordés par la fiche (AP-16, `agent_folders.rs`) qui existent encore.
     pub folders: Vec<AgentFolder>,
+    /// Dossiers où vit le code que l’agent appelle par `alfred run` : `modules/`, et les skills permis dont un module tire
+    /// ses fonctions. Lus, jamais écrits (AP-33) : sinon il déclarerait lui-même `draft` ou `effect: read` sur une
+    /// fonction qui envoie, et se passerait de la carte d’accord.
+    pub protected: Vec<PathBuf>,
 }
 
 /// Dossiers de skills des plugins des harnais, refusés en entier : un skill de plugin n’est jamais sur une fiche.
@@ -95,7 +99,11 @@ pub fn fence_of(space: &Space, skills: &[String], home: &Option<PathBuf>) -> Ski
         .map(|path| path.to_string_lossy().to_string())
         .collect();
     let modules = permitted.iter().flat_map(|skill| skill.modules.iter().cloned()).collect::<BTreeSet<_>>().into_iter().collect();
-    SkillFence { agent: String::new(), allowed, denied, scripts, modules, folders: Vec::new() }
+    let protected = std::iter::once(space.root.join(crate::space::MODULES_DIR))
+        .chain(permitted.iter().filter(|skill| !skill.modules.is_empty()).map(|skill| PathBuf::from(&skill.dir)))
+        .filter(|dir| dir.is_dir())
+        .collect();
+    SkillFence { agent: String::new(), allowed, denied, scripts, modules, folders: Vec::new(), protected }
 }
 
 /// Clôture de la conversation, si elle appartient à un agent à fiche validé. `None` pour Alfred, Builder, une

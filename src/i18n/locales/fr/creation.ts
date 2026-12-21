@@ -43,7 +43,7 @@ export const creation = {
     description: "Cliquez sur une fonction pour la tester.",
     testAll: "Tester les fonctions",
     columns: { name: "Fonction", purpose: "À quoi elle sert", access: "Accès", check: "Vérification" },
-    access: { read: "Lecture", write: "Écriture" },
+    access: { read: "Lecture", write: "Écriture", draft: "Brouillon" },
     states: {
       none: "Pas de test",
       toVerify: "Pas encore testée",

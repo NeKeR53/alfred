@@ -64,6 +64,10 @@ export const roster = {
     modelDescription: "Leer: das Standardmodell des Harness.",
     withoutAsking: "Ohne zu fragen",
     workspace: "In seinen Arbeitsordner schreiben",
+    draft: "Bei einem Dienst einen Entwurf erstellen, ohne ihn zu senden",
+    draftDescription:
+      "Ohne zu fragen, nur über eine Funktion, die ihr Modul als Entwurf ausweist. Jedes Senden wartet auf Ihre Zustimmung.",
+    draftIncluded: "In „Bei einem Dienst handeln“ enthalten.",
     external: "Bei einem Dienst handeln (E-Mail senden, Ticket anlegen)",
     listening: "Das Zuhören einer Besprechung starten (Mikrofon und Ton des Computers)",
     triggers: "Auslöser",

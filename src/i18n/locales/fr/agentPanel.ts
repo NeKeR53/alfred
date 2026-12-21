@@ -17,6 +17,7 @@ export const agentPanel = {
       codexFullAuto: "Sans bac à sable en autonomie totale",
     },
     asksFirst: "Demande avant d’agir",
+    draftsFreely: "Brouillons sans demander",
     autonomous: "Autonome",
   },
   now: {
@@ -79,6 +80,7 @@ export const agentPanel = {
     readOnly: "lecture",
     readWrite: "lecture et écriture",
     servicesAsk: "Demande avant d’agir",
+    servicesDrafts: "Crée des brouillons sans demander, demande avant d’envoyer",
     servicesFree: "Agit sans demander",
   },
   memory: {

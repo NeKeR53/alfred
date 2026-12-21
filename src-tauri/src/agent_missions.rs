@@ -18,7 +18,7 @@ use std::sync::Arc;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
-use crate::agent_roster::{ALFRED, LATERAL_LIMIT};
+use crate::agent_roster::{Outside, ALFRED, LATERAL_LIMIT};
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::space::Space;
 use crate::state::AppState;
@@ -145,11 +145,10 @@ pub fn message_for_alfred(state: &AppState, id: &str) -> Option<String> {
     let request = read(&open(&space).ok()?, id).ok()??;
     let target = crate::agent_roster::find(state, &request.to).ok().flatten()?;
     let definition = &target.definition;
-    let free = |item: &str| definition.without_asking.iter().any(|known| known == item);
-    let outside = if free("exterieur") {
-        "il agit chez un service sans demander"
-    } else {
-        "tout envoi ou changement chez un service attend l’accord de l’utilisateur"
+    let outside = match definition.outside() {
+        Outside::Free => "il agit chez un service sans demander",
+        Outside::Drafts => "il crée des brouillons chez un service sans demander ; tout envoi ou autre changement y attend l’accord de l’utilisateur",
+        Outside::Asks => "tout envoi ou changement chez un service attend l’accord de l’utilisateur",
     };
     Some(format!(
         "[Demande de mission de {from_name} ({from}), identifiant {id}]\nPour {to_name} ({to}) : {mission}\nRaison : {reason}\n\nCharte de {to_name} : « {charter} » ; {outside}.\n\nDécide seul. Dans les règles (la mission entre dans la charte de {to_name} et ne demande aucune action chez un service qu’il n’a pas le droit de faire sans accord) : `alfred decide_mission --request {id} --decision confier`. Hors des règles ou dans le doute : `alfred decide_mission --request {id} --decision demander` (l’utilisateur tranche dans la pastille). Contraire aux règles : `alfred decide_mission --request {id} --decision refuser --reason \"…\"`. Ne fais pas la mission toi-même.",
@@ -345,6 +344,23 @@ mod tests {
         // Les outils : `request_mission` pour un agent, `decide_mission` pour Alfred.
         assert_eq!(tools(&state, "c-veille")[0]["name"], "request_mission");
         assert_eq!(tools(&state, "c-alfred")[0]["name"], "decide_mission");
+    }
+
+    /// La charte transmise à Alfred dit ce que l’agent visé fait chez un service sans accord (AP-31).
+    #[test]
+    fn alfred_reads_what_the_agent_may_do_outside() {
+        let (state, _dir) = test_state();
+        agent(&state, "Veille", "Surveille les devis.", "c-veille");
+        for (id, free, expected) in [
+            ("rien", json!([]), "tout envoi ou changement chez un service attend l’accord"),
+            ("mails", json!(["brouillon"]), "il crée des brouillons chez un service sans demander ; tout envoi"),
+            ("libre", json!(["exterieur"]), "il agit chez un service sans demander"),
+        ] {
+            crate::agent_roster::save_by_user(&state, &json!({ "id": id, "name": id, "mission": "Répond.", "withoutAsking": free })).unwrap();
+            let request = ask(&state, "c-veille", id).unwrap();
+            let message = message_for_alfred(&state, &request).unwrap();
+            assert!(message.contains(expected), "{message}");
+        }
     }
 
     /// Dans les règles : la demande arrive dans le fil d’Alfred avec la charte de l’agent visé ; Alfred la confie, la

@@ -88,6 +88,11 @@ pub async fn call_unfed(state: &Arc<AppState>, reference: &str, input: Value, ca
     }
 }
 
+/// Une fonction `draft` est une écriture (AP-31) : la règle dite par `declare_function` et par `check`.
+pub fn draft_needs_write() -> AppError {
+    AppError::new("`draft: true` va avec `effect: \"write\"` : un brouillon est une écriture chez le service. Déclare `effect: \"write\"`, ou retire `draft`.")
+}
+
 fn declaration_for(manifest: &ModuleManifest, id: &str) -> AppResult<FunctionDecl> {
     manifest.functions.iter().find(|declared| declared.id == id).cloned().ok_or_else(|| AppError::new("Fonction inconnue."))
 }
@@ -229,6 +234,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 kernel: opt_arg::<bool>(args, "kernel")?.unwrap_or(false),
                 effect: opt_arg::<crate::space::Effect>(args, "effect")
                     .map_err(|_| AppError::new("Effet inconnu : `effect` vaut read ou write."))?,
+                draft: opt_arg::<bool>(args, "draft")?.unwrap_or(false),
                 // État ou entité que la sortie alimente (`states.rs`), et champ de l’entrée qui porte la sous-clé.
                 state: opt_arg::<String>(args, "state")?.filter(|value| !value.is_empty()),
                 entity: opt_arg::<String>(args, "entity")?.filter(|value| !value.is_empty()),
@@ -242,11 +248,20 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     .unwrap_or_default(),
             };
             let mut declaration = declaration;
+            let refuse_draft = |declared: &FunctionDecl| {
+                if declared.draft && !declared.makes_draft() {
+                    return Err(draft_needs_write());
+                }
+                Ok(())
+            };
             match manifest.functions.iter_mut().find(|declared| declared.id == id) {
                 Some(existing) => {
                     // Une redéclaration qui ne parle pas de l’effet, des tests ou des exemples les garde.
                     if args.get("effect").is_none() {
                         declaration.effect = existing.effect;
+                    }
+                    if args.get("draft").is_none() {
+                        declaration.draft = existing.draft && declaration.effect == Some(crate::space::Effect::Write);
                     }
                     if args.get("tests").is_none() {
                         declaration.tests = std::mem::take(&mut existing.tests);
@@ -266,9 +281,13 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                             *declared = kept.take();
                         }
                     }
+                    refuse_draft(&declaration)?;
                     *existing = declaration
                 }
-                None => manifest.functions.push(declaration),
+                None => {
+                    refuse_draft(&declaration)?;
+                    manifest.functions.push(declaration)
+                }
             }
             space.write_module(&manifest)?;
             let file = space.function_path(&module, &declaration_for(&manifest, &id)?);

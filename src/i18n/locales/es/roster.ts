@@ -64,6 +64,10 @@ export const roster = {
     modelDescription: "Vacío: el modelo por defecto del arnés.",
     withoutAsking: "Sin preguntar",
     workspace: "Escribir en su carpeta de trabajo",
+    draft: "Crear un borrador en un servicio, sin enviarlo",
+    draftDescription:
+      "Sin preguntar, solo mediante una función que su módulo declara como borrador. Todo envío espera su acuerdo.",
+    draftIncluded: "Incluido en «Actuar en un servicio».",
     external: "Actuar en un servicio (enviar un correo, crear un ticket)",
     listening: "Iniciar la escucha de una reunión (micrófono y sonido del ordenador)",
     triggers: "Disparadores",

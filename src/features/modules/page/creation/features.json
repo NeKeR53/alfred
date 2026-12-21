@@ -169,7 +169,7 @@
       "group": "links",
       "setting": "module",
       "calls": ["client(", "channels.", "useChannel(", "useTerminalConnection(", "loadTerminal("],
-      "manifest": ["clients"],
+      "manifest": ["clients", "functions[draft=true]"],
       "agent": {
         "tools": ["api", "run", "call", "runs"],
         "default": true

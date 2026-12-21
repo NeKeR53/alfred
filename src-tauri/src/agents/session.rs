@@ -146,6 +146,9 @@ pub struct StartOptions {
     /// Dossiers accordés par la fiche de l’agent (AP-16), lecture seule ou lecture-écriture.
     #[serde(skip)]
     pub agent_folders: Vec<crate::agent_skill_fence::AgentFolder>,
+    /// Dossiers des modules et de leurs skills : un agent à fiche les lit, sans y écrire (AP-33).
+    #[serde(skip)]
+    pub protected_dirs: Vec<String>,
 }
 
 /// Consignes du début d’une session Claude Code, avant celles d’une session neuve. Si celle-ci ne s’ouvre pas,
@@ -679,6 +682,7 @@ pub(super) fn apply_agent_fence(state: &AppState, options: &mut StartOptions) {
     let text = |dirs: &[PathBuf]| dirs.iter().map(|dir| dir.to_string_lossy().to_string()).collect::<Vec<_>>();
     options.skill_dirs = text(&fence.allowed);
     options.denied_dirs = text(&fence.denied);
+    options.protected_dirs = text(&fence.protected);
     options.fenced_agent = Some(fence.agent.clone());
     options.agent_folders = fence.folders.clone();
     options.skill_scripts = fence.scripts;

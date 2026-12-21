@@ -16,7 +16,7 @@ import type { Provider } from "../agent/harness";
 export const ALFRED_AGENT = "alfred";
 export const BUILDER_AGENT = "builder";
 
-export type FreeAction = "espace" | "exterieur" | "ecoute";
+export type FreeAction = "espace" | "brouillon" | "exterieur" | "ecoute";
 
 export interface RosterAgent {
   id: string;
@@ -28,8 +28,9 @@ export interface RosterAgent {
   model?: string | null;
   effort?: string | null;
   /**
-   * Ce qu’il fait sans demander : écrire dans son dossier (`espace`), agir chez un service (`exterieur`), lancer
-   * l’écoute d’une réunion (`ecoute`).
+   * Ce qu’il fait sans demander : écrire dans son dossier (`espace`), créer un brouillon chez un service sans
+   * l’envoyer (`brouillon`, AP-31), agir chez un service, brouillons compris (`exterieur`), lancer l’écoute d’une
+   * réunion (`ecoute`).
    */
   withoutAsking: FreeAction[];
   /** Capacités d’Alfred permises (AP-14, ids du catalogue) ; `null` pour Alfred et Builder, qui ont tout. */

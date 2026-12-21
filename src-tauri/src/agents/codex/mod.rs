@@ -912,7 +912,7 @@ pub(in crate::agents) fn toml_string(text: &str) -> String {
 /// action », où toute écriture demande), `read` pour ceux en lecture seule, après les dossiers de travail, pour qu’un
 /// dossier en lecture seule le reste même sous un dossier où l’agent écrit.
 pub(in crate::agents) fn fence_profile(options: &StartOptions, windows: bool) -> Option<Vec<String>> {
-    if options.one_shot || (options.denied_dirs.is_empty() && options.agent_folders.is_empty()) {
+    if options.one_shot || (options.denied_dirs.is_empty() && options.agent_folders.is_empty() && options.protected_dirs.is_empty()) {
         return None;
     }
     let writable: Vec<String> = match options.autonomy {
@@ -939,6 +939,8 @@ pub(in crate::agents) fn fence_profile(options: &StartOptions, windows: bool) ->
         .chain(writable.iter().map(|dir| format!("{}=\"write\"", toml_string(dir))))
         .chain(folder(true).map(|dir| format!("{}=\"write\"", toml_string(&dir))))
         .chain(folder(false).map(|dir| format!("{}=\"read\"", toml_string(&dir))))
+        // Modules et leurs skills (AP-33) : lus seulement, même sous le dossier de travail.
+        .chain(options.protected_dirs.iter().map(|dir| format!("{}=\"read\"", toml_string(dir))))
         .chain(options.denied_dirs.iter().map(|dir| format!("{}=\"none\"", toml_string(dir))))
         .collect();
     Some(

@@ -145,6 +145,7 @@ Raison : réutiliser les fonctions évite un second moteur d’exécution (le ca
 - **Il peut déléguer** (AP-25) : 5 tâches au plus par passage, à des délégués qui gardent ces limites, dans un sous-dossier de son dossier. Il les attend dans son tour (`task_status --wait`) ; ceux qui travaillent encore s’arrêtent à la fin du passage.
 - **Durée maximale** : 15 minutes par défaut, de 1 à 120. Au-delà, la coquille arrête la conversation ; le passage compte comme un échec.
 - **Un passage à la fois** par automatisation (A-8) : chaque passage a sa propre conversation.
+- Fiche avec la permission `brouillon` : ses écritures autres qu’un brouillon attendent l’accord, même pendant un passage (AP-32).
 
 Raison : une fonction est le seul moyen d’agir que l’utilisateur a déjà jugé utile ; tout le reste demande sa présence.
 

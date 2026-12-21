@@ -166,6 +166,13 @@ it("montre ce que le module fait avec un service, puis vérifie les lectures d�
   expect(runs[2]).toEqual({ function: "jira/commenter", test: "Commente", approved: true, target: "TEST-1" });
 });
 
+it("dit qu’une écriture ne fait qu’un brouillon (AP-31)", () => {
+  const draft = fn("preparer", { effect: "write", draft: true });
+  renderSections(() => useFunctionSections(jira, [{ key: "jira", label: "Jira", functions: [draft] }], undefined));
+  expect(screen.getByText("Écriture : brouillon")).toBeInTheDocument();
+  expect(screen.queryByText("Écriture")).not.toBeInTheDocument();
+});
+
 it("ne montre aucune section pour un groupe vide", () => {
   renderSections(() => useFunctionSections(jira, [{ key: "autres", label: "Autres fonctions", functions: [] }], []));
   expect(screen.queryByRole("heading", { name: /Autres fonctions/ })).toBeNull();

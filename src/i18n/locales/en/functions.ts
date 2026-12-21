@@ -18,6 +18,7 @@ export const functions: typeof reference = {
     fromSkill: (skill: string) => `Skill ${skill}`,
     fromAgent: "Kept by the agent",
     write: "Write",
+    draft: "Write: draft",
     missing: "Not written yet",
     noInterpreter: "Interpreter missing",
     noCompile: "Does not compile",

@@ -257,6 +257,12 @@ pub fn folder_rules(folders: &[AgentFolder], cwd: &Path) -> Vec<Value> {
         .collect()
 }
 
+/// Dossiers protégés d’un agent à fiche (modules, AP-33) : `edit` refusé, qui vaut aussi pour `write`. La lecture garde
+/// les règles de la session.
+pub fn protected_rules(protected: &[PathBuf], cwd: &Path) -> Vec<Value> {
+    protected.iter().flat_map(|dir| resources(dir, cwd)).map(|resource| rule("edit", &resource, "deny")).collect()
+}
+
 /// Dossiers refusés : `read` et `edit` refusés (chemin relatif et absolu), et la sortie vers eux (`external_directory`).
 /// À placer en dernier : OpenCode applique la dernière règle qui correspond.
 pub fn denied_rules(denied: &[PathBuf], cwd: &Path) -> Vec<Value> {

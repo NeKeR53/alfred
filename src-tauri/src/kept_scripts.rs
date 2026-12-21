@@ -753,6 +753,8 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
             "input": input,
             "output": shape_of(&result, 3, false),
             "effect": if writes { "write" } else { "read" },
+            // Un script gardé n’est jamais « brouillon » d’office, même s’il n’appelle que des brouillons (AP-31).
+            "draft": false,
             "uses": { "functions": called },
             "tests": tests,
         }),
@@ -1134,6 +1136,24 @@ mod tests {
         assert_eq!(declared.effect, Some(crate::space::Effect::Write));
         let file = std::fs::read_to_string(space.function_file("notes", "archiver-tout")).unwrap();
         assert!(file.contains("Il écrit") && file.contains("functions.call(\"notes/archiver\""), "{file}");
+        // AP-31 : un script qui n’appelle qu’un brouillon reste une écriture ordinaire ; se dire « brouillon » après
+        // coup remet le script à valider, et une nouvelle version l’oublie.
+        let mut notes = space.module("notes").unwrap();
+        notes.functions.push(FunctionDecl { id: "preparer".into(), effect: Some(crate::space::Effect::Write), draft: true, ..Default::default() });
+        space.write_module(&notes).unwrap();
+        let code = "await api.notes.preparer({ id: 1 });\nreturn 1;";
+        let id = record(&state, "conv", code, &json!({}), &Ok(json!({ "result": 1 })), &["notes/preparer".to_string()], 5).unwrap();
+        let run = load(&state, &id).unwrap();
+        let kept = || space.module("notes").unwrap().functions.into_iter().find(|f| f.id == "preparer-tout").unwrap();
+        save(&state, "conv", "notes/preparer-tout", KeepOptions { new: true, ..Default::default() }, &run).await.unwrap();
+        assert!(kept().effect == Some(crate::space::Effect::Write) && !kept().draft);
+        handle(&state, "functions.acceptKept", &json!({ "reference": "notes/preparer-tout" })).await.unwrap().unwrap();
+        let mut notes = space.module("notes").unwrap();
+        notes.functions.iter_mut().find(|f| f.id == "preparer-tout").unwrap().draft = true;
+        space.write_module(&notes).unwrap();
+        assert_eq!(status_of(&state, &space, "notes/preparer-tout"), Some("toValidate"));
+        save(&state, "conv", "notes/preparer-tout", KeepOptions::default(), &run).await.unwrap();
+        assert!(!kept().draft, "une nouvelle version n’est pas un brouillon");
         let failed = record(&state, "conv", code, &input, &Err(AppError::new("boum")), &[], 3).unwrap();
         assert!(save(&state, "conv", "x", KeepOptions::default(), &load(&state, &failed).unwrap()).await.is_err());
     }

@@ -56,10 +56,10 @@ import { useAgents } from "../store";
 import { historyOf, MAX_SESSION_BYTES, MAX_SESSION_TURNS, sessionHoursOf } from "../thread";
 import {
   type AgentPanelData,
-  actsFreely,
   agentPanelStore,
   type ExchangeLine,
   failed,
+  outsideLevel,
   sandboxOf,
   sessionFill,
   value,
@@ -151,11 +151,14 @@ function Identity({
       {card.mission ? <Text tone="muted">{card.mission}</Text> : null}
       <Stack direction="row" gap={8} wrap aria-label={p.identity.tags}>
         <Badge tone={sandboxTone}>{sandboxLabel}</Badge>
-        <Badge tone="neutral">{actsFreely(card) ? p.identity.autonomous : p.identity.asksFirst}</Badge>
+        <Badge tone="neutral">{p.identity[OUTSIDE_BADGE[outsideLevel(card)]]}</Badge>
       </Stack>
     </Stack>
   );
 }
+
+const OUTSIDE_BADGE = { free: "autonomous", drafts: "draftsFreely", asks: "asksFirst" } as const;
+const OUTSIDE_ACCESS = { free: "servicesFree", drafts: "servicesDrafts", asks: "servicesAsk" } as const;
 
 const TRIGGER_TONE: Record<string, StatusTone> = { error: "danger", running: "running", paused: "neutral" };
 
@@ -313,7 +316,7 @@ function accessSection(p: Labels, card: RosterAgent, folders: ReturnType<typeof 
   const services: DetailField = {
     id: "services",
     label: a.services,
-    value: actsFreely(card) ? a.servicesFree : a.servicesAsk,
+    value: a[OUTSIDE_ACCESS[outsideLevel(card)]],
   };
   const features = messages().creation.features.items as Record<string, { label: string }>;
   const capabilities = (card.capabilities ?? []).map((id) => features[id]?.label ?? id);

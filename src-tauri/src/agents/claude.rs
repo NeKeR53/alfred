@@ -77,6 +77,8 @@ pub(super) struct ClaudeOptions {
     /// Dossiers accordés en lecture seule par la fiche d’un agent (AP-16) : lus sans demande (`read_dirs`), `Edit`
     /// refusé (qui passe avant toute permission) et, sous bac à sable, écriture refusée aux commandes (`denyWrite`).
     pub read_only_dirs: Vec<String>,
+    /// Dossiers protégés d’un agent à fiche (modules, AP-33) : `Edit` refusé et `denyWrite`, sans les ouvrir en lecture.
+    pub protected_dirs: Vec<String>,
     /// Dossiers accordés en lecture et écriture par la fiche d’un agent (AP-16) : sous bac à sable, les commandes y
     /// écrivent (`allowWrite`).
     pub sandbox_write_dirs: Vec<String>,
@@ -181,8 +183,9 @@ pub(super) fn claude_arguments(
         }
         // Dossiers accordés à un agent (AP-16) : les commandes écrivent dans ceux en lecture et écriture, jamais dans ceux
         // en lecture seule (`sandbox.filesystem`, Claude Code 2.1.350).
-        if !options.sandbox_write_dirs.is_empty() || !options.read_only_dirs.is_empty() {
-            sandbox["filesystem"] = json!({ "allowWrite": options.sandbox_write_dirs, "denyWrite": options.read_only_dirs });
+        let closed = [options.read_only_dirs.clone(), options.protected_dirs.clone()].concat();
+        if !options.sandbox_write_dirs.is_empty() || !closed.is_empty() {
+            sandbox["filesystem"] = json!({ "allowWrite": options.sandbox_write_dirs, "denyWrite": closed });
         }
         args.extend(["--settings".to_string(), json!({ "sandbox": sandbox }).to_string()]);
     }
@@ -197,7 +200,7 @@ pub(super) fn claude_arguments(
     for dir in &options.write_dirs {
         args.extend(tools(dir, &["Read", "Glob", "Grep", "Edit"]));
     }
-    for dir in &options.read_only_dirs {
+    for dir in options.read_only_dirs.iter().chain(&options.protected_dirs) {
         args.extend(["--disallowedTools".to_string(), format!("Edit({})", absolute_rule(dir))]);
     }
     for dir in &options.denied_dirs {
@@ -881,6 +884,7 @@ pub(super) fn claude_options(options: &StartOptions, extra: Vec<String>) -> Clau
         write_dirs: [options.work_dirs.clone(), writable.clone()].concat(),
         denied_dirs: options.denied_dirs.clone(),
         read_only_dirs: read_only,
+        protected_dirs: options.protected_dirs.clone(),
         sandbox_write_dirs: writable,
     }
 }

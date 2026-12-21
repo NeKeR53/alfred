@@ -19,6 +19,7 @@ export const agentPanel: typeof reference = {
       codexFullAuto: "No sandbox in full autonomy",
     },
     asksFirst: "Asks before acting",
+    draftsFreely: "Drafts without asking",
     autonomous: "Autonomous",
   },
   now: {
@@ -81,6 +82,7 @@ export const agentPanel: typeof reference = {
     readOnly: "read",
     readWrite: "read and write",
     servicesAsk: "Asks before acting",
+    servicesDrafts: "Creates drafts without asking, asks before sending",
     servicesFree: "Acts without asking",
   },
   memory: {

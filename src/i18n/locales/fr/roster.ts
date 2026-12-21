@@ -64,6 +64,10 @@ export const roster = {
     modelDescription: "Vide : le modèle par défaut du harnais.",
     withoutAsking: "Sans demander",
     workspace: "Écrire dans son dossier de travail",
+    draft: "Créer un brouillon chez un service, sans l’envoyer",
+    draftDescription:
+      "Sans demander, seulement par une fonction que son module déclare « brouillon ». Tout envoi attend votre accord.",
+    draftIncluded: "Compris dans « Agir chez un service ».",
     external: "Agir chez un service (envoyer un mail, créer un ticket)",
     listening: "Lancer l’écoute d’une réunion (micro et son de l’ordinateur)",
     triggers: "Déclencheurs",

@@ -59,9 +59,9 @@ const MAX_MESSAGE: usize = 4_000;
 const MAX_NOTE: usize = 200 * 1024;
 const READ_PART: usize = 60_000;
 
-/// Ce qu’un agent peut faire sans demander : écrire dans son dossier de travail, agir chez un service, lancer l’écoute
-/// d’une réunion (micro et son du système, AP-14).
-const FREE_ACTIONS: [&str; 3] = ["espace", "exterieur", "ecoute"];
+/// Ce qu’un agent peut faire sans demander : écrire dans son dossier de travail, créer un brouillon chez un service
+/// (AP-31), agir chez un service, lancer l’écoute d’une réunion (micro et son du système, AP-14).
+const FREE_ACTIONS: [&str; 4] = ["espace", "brouillon", "exterieur", "ecoute"];
 const PROVIDERS: [&str; 3] = ["claude", "codex", "opencode"];
 
 /// Fiche d’un agent, telle qu’elle est rangée dans `agent.json` (les consignes à part, dans `instructions.md`).
@@ -80,7 +80,8 @@ pub struct Definition {
     pub model: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
-    /// `espace` : écrit dans son dossier de travail sans demander ; `exterieur` : agit chez un service sans demander ;
+    /// `espace` : écrit dans son dossier de travail sans demander ; `brouillon` : crée ou modifie un brouillon chez un
+    /// service sans demander ; `exterieur` : agit chez un service sans demander, brouillons compris ;
     /// `ecoute` : lance l’écoute d’une réunion sans demander.
     pub without_asking: Vec<String>,
     /// Capacités d’Alfred permises (AP-14, ids du catalogue des fonctionnalités). Absente (fiche d’avant AP-14) : les
@@ -106,6 +107,30 @@ pub struct Agent {
     /// Modification proposée par un agent pour une fiche validée (AP-20) : la fiche et ses consignes. La version
     /// validée reste en vigueur jusqu’à l’accord.
     pub draft: Option<(Definition, String)>,
+}
+
+/// Ce que la fiche d’un agent permet chez un service sans carte d’accord (AP-5, AP-31).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outside {
+    /// Rien : toute écriture attend l’accord.
+    Asks,
+    /// `brouillon` : seulement les fonctions qui déclarent `draft` ; le reste attend l’accord.
+    Drafts,
+    /// `exterieur` : tout, envoi compris.
+    Free,
+}
+
+impl Definition {
+    pub fn outside(&self) -> Outside {
+        let free = |wanted: &str| self.without_asking.iter().any(|item| item == wanted);
+        if free("exterieur") {
+            Outside::Free
+        } else if free("brouillon") {
+            Outside::Drafts
+        } else {
+            Outside::Asks
+        }
+    }
 }
 
 impl Agent {
@@ -353,19 +378,16 @@ pub fn agent_of(state: &AppState, conversation: &str) -> String {
         .unwrap_or_else(|| ALFRED.to_string())
 }
 
-/// Permission « agir chez un service » de l’agent d’une conversation (AP-5) : `None` pour Alfred et Builder, qui
-/// suivent l’autonomie de la conversation ; sinon, ce que dit sa fiche. Sans elle, toute écriture chez un service
-/// attend l’accord de l’utilisateur, même en « Autonomie totale ».
-pub fn acts_outside_freely(state: &AppState, conversation: &str) -> Option<bool> {
+/// Ce que l’agent d’une conversation fait chez un service sans demander (AP-5, AP-31) : `None` pour Alfred et Builder,
+/// qui suivent l’autonomie de la conversation ; sinon, ce que dit sa fiche validée. Hors de cette permission, toute
+/// écriture chez un service attend l’accord de l’utilisateur, même en « Autonomie totale ».
+pub fn outside_permission(state: &AppState, conversation: &str) -> Option<Outside> {
     let agent = agent_of(state, conversation);
     if agent == ALFRED || agent == BUILDER {
         return None;
     }
-    let free = find(state, &agent)
-        .ok()
-        .flatten()
-        .is_some_and(|found| found.valid && found.definition.without_asking.iter().any(|item| item == "exterieur"));
-    Some(free)
+    let found = find(state, &agent).ok().flatten().filter(|found| found.valid);
+    Some(found.map_or(Outside::Asks, |found| found.definition.outside()))
 }
 
 /// Permission « Lancer l’écoute d’une réunion » de l’agent de la conversation (AP-14). Alfred et Builder n’ont pas de
@@ -455,7 +477,7 @@ fn checked(state: &AppState, args: &Value, previous: Option<(&Definition, &str)>
         None => previous.map(|p| p.without_asking.clone()).unwrap_or_default(),
     };
     if let Some(unknown) = without_asking.iter().find(|item| !FREE_ACTIONS.contains(&item.as_str())) {
-        return Err(AppError::new(format!("Permission inconnue : « {unknown} » (espace, exterieur ou ecoute).")));
+        return Err(AppError::new(format!("Permission inconnue : « {unknown} » (espace, brouillon, exterieur ou ecoute).")));
     }
     let triggers: Vec<String> = match opt_arg::<Vec<String>>(args, "triggers")? {
         Some(list) => list,
@@ -482,6 +504,10 @@ fn checked(state: &AppState, args: &Value, previous: Option<(&Definition, &str)>
     };
     let mut free: Vec<String> = FREE_ACTIONS.iter().filter(|item| without_asking.iter().any(|x| x == *item)).map(|x| x.to_string()).collect();
     free.dedup();
+    // Agir chez un service comprend les brouillons : une seule des deux permissions reste dans la fiche.
+    if free.iter().any(|item| item == "exterieur") {
+        free.retain(|item| item != "brouillon");
+    }
     let definition = Definition { id, name, mission, skills: kept, provider, model, effort, without_asking: free, capabilities, triggers };
     Ok((definition, instructions))
 }
@@ -541,6 +567,7 @@ pub fn save_by_user(state: &AppState, args: &Value) -> AppResult<Value> {
 fn free_label(item: &str) -> String {
     match item {
         "espace" => crate::i18n::fr("écrire dans son dossier de travail").into(),
+        "brouillon" => crate::i18n::fr("créer ou modifier un brouillon chez un service (tout envoi attend votre accord)").into(),
         "exterieur" => crate::i18n::fr("agir chez un service (envoyer, créer, modifier)").into(),
         _ => crate::i18n::fr("lancer l’écoute d’une réunion").into(),
     }
@@ -602,7 +629,13 @@ fn change_lines(before: Option<(&Definition, &str)>, after: (&Definition, &str),
             None => crate::i18n::fr(format!("Consignes réécrites : « {} »", excerpt(now, 200))),
         });
     }
-    let old_free: Vec<String> = old.without_asking.iter().map(|item| free_label(item)).collect();
+    // « Agir chez un service » comprend les brouillons : la fiche élargie ne perd rien.
+    let old_free: Vec<String> = old
+        .without_asking
+        .iter()
+        .filter(|item| *item != "brouillon" || definition.outside() != Outside::Free)
+        .map(|item| free_label(item))
+        .collect();
     let now_triggers: Vec<String> = definition.triggers.iter().map(|id| names(id)).collect();
     let old_triggers: Vec<String> = old.triggers.iter().map(|id| names(id)).collect();
     let old_granted = crate::agent_capabilities::granted(old);
@@ -1112,7 +1145,10 @@ fn instructions_for(space: &Space, agent: &Agent, delegate: bool) -> String {
             .collect();
         format!("Tes skills : {}. Lis le SKILL.md d’un skill en entier avant de t’en servir. N’utilise aucun autre skill.", paths.join(", "))
     });
-    lines.push(if definition.without_asking.iter().any(|item| item == "exterieur") {
+    if definition.outside() == Outside::Drafts {
+        lines.push("Chez un service, tu crées et tu modifies des brouillons sans demander, seulement par une fonction marquée « brouillon seulement » dans `alfred api` ; dis ensuite où est le brouillon. Sans une telle fonction, garde le brouillon dans ta conversation. Tout le reste (envoyer, publier, créer un ticket, supprimer) attend l’accord. Dans un passage d’automatisation, personne ne regarde : arrête-toi au brouillon et mets le reste dans ton compte rendu.".to_string());
+    }
+    lines.push(if definition.outside() == Outside::Free {
         "Tu peux agir chez un service (envoyer un message, créer un ticket) sans demander ; dis ensuite ce que tu as fait.".to_string()
     } else if delegate {
         "Tout envoi ou changement chez un service (mail, ticket, message) attend l’accord de l’utilisateur, et un délégué ne le demande pas : prépare-le et mets-le dans ton rapport, ta coordinatrice le proposera. Une écriture chez un service attend de toute façon une carte d’accord d’Alfred.".to_string()
@@ -1458,7 +1494,7 @@ pub fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         tool("agents", "Liste les agents d’Alfred : identifiant, nom, mission, état (`valid`, ou `pending` : à valider par l’utilisateur) ; pour chaque fiche, ses consignes, skills, capacités, permissions et les automatisations qui la lancent (déclencheur, compte suivi, consigne). Avant de créer un agent, regarde si l’un d’eux couvre déjà le domaine.", json!({}), &[]),
         tool(
             "propose_agent",
-            "Propose un agent : nouvel agent, ou `id` d’un agent existant à étendre. Pour une tâche récurrente qui lit, juge ou rédige (« à chaque mail, prépare un brouillon ») : `alfred guide automatiser`. Si un agent couvre déjà le domaine (`alfred agents` : mission, comptes, automatisations), étends-le, jamais de doublon ; sinon un nouvel agent. Crée d’abord l’automatisation (`create_automation`, action `agent`), puis nomme-la dans `triggers`. Une carte d’accord montre tout à l’utilisateur : un seul « Autoriser » valide la fiche et ces automatisations ; refus ou silence : rien ne tourne. Tu ne valides rien toi-même. Un agent étendu garde sa version actuelle jusqu’à l’accord. Fiche : `name`, `mission` (une phrase), `instructions` (ses consignes, en Markdown), `skills` (skills de l’espace qu’il peut utiliser), `provider`/`model`/`effort` facultatifs, `withoutAsking` (`espace` : écrire dans son dossier sans demander ; `exterieur` : agir chez un service sans demander ; `ecoute` : lancer l’écoute d’une réunion sans demander), `capabilities` (capacités d’Alfred qu’il peut utiliser : réunions, documents, recherche… ; `alfred guide capacites` les liste), `triggers` (automatisations agentiques qui le lancent).",
+            "Propose un agent : nouvel agent, ou `id` d’un agent existant à étendre. Pour une tâche récurrente qui lit, juge ou rédige (« à chaque mail, prépare un brouillon ») : `alfred guide automatiser`. Si un agent couvre déjà le domaine (`alfred agents` : mission, comptes, automatisations), étends-le, jamais de doublon ; sinon un nouvel agent. Crée d’abord l’automatisation (`create_automation`, action `agent`), puis nomme-la dans `triggers`. Une carte d’accord montre tout à l’utilisateur : un seul « Autoriser » valide la fiche et ces automatisations ; refus ou silence : rien ne tourne. Tu ne valides rien toi-même. Un agent étendu garde sa version actuelle jusqu’à l’accord. Fiche : `name`, `mission` (une phrase), `instructions` (ses consignes, en Markdown), `skills` (skills de l’espace qu’il peut utiliser), `provider`/`model`/`effort` facultatifs, `withoutAsking` (`espace` : écrire dans son dossier sans demander ; `brouillon` : créer un brouillon chez un service sans demander, l’envoi attend l’accord (il faut une fonction marquée « brouillon seulement » dans `alfred api`) ; `exterieur` : agir chez un service sans demander, envoi compris, seulement si l’utilisateur le veut ; `ecoute` : lancer l’écoute d’une réunion sans demander), `capabilities` (capacités d’Alfred qu’il peut utiliser : réunions, documents, recherche… ; `alfred guide capacites` les liste), `triggers` (automatisations agentiques qui le lancent).",
             json!({
                 "id": { "type": "string" }, "name": { "type": "string" }, "mission": { "type": "string" },
                 "instructions": { "type": "string" }, "skills": { "type": "array", "items": { "type": "string" } },
@@ -1738,17 +1774,55 @@ mod tests {
     fn the_outside_permission_comes_from_the_card_of_the_agent() {
         let (state, _dir) = test_state();
         // Alfred (et Builder) suivent l’autonomie de la conversation.
-        assert_eq!(acts_outside_freely(&state, "c-alfred"), None);
+        assert_eq!(outside_permission(&state, "c-alfred"), None);
         let careful = new_agent(&state, "Prudent");
         bind(&state, "c-prudent", &careful).unwrap();
-        assert_eq!(acts_outside_freely(&state, "c-prudent"), Some(false));
+        assert_eq!(outside_permission(&state, "c-prudent"), Some(Outside::Asks));
         let saved = save_by_user(
             &state,
             &json!({ "name": "Libre", "mission": "Répond aux tickets.", "withoutAsking": ["exterieur"] }),
         )
         .unwrap();
         bind(&state, "c-libre", saved["id"].as_str().unwrap()).unwrap();
-        assert_eq!(acts_outside_freely(&state, "c-libre"), Some(true));
+        assert_eq!(outside_permission(&state, "c-libre"), Some(Outside::Free));
+    }
+
+    /// AP-31 : la permission « brouillon » se lit dans la fiche, la charte et la carte ; « agir chez un service » la
+    /// comprend, et une fiche retouchée à la main la perd jusqu’à l’accord.
+    #[test]
+    fn the_draft_permission_is_the_level_between_asking_and_acting() {
+        let (state, _dir) = test_state();
+        let card = |free: Value| json!({ "id": "mails", "name": "Mails", "mission": "Prépare les réponses.", "withoutAsking": free });
+        save_by_user(&state, &card(json!(["brouillon"]))).unwrap();
+        let charter = bind(&state, "c-mails", "mails").unwrap()["instructions"].as_str().unwrap().to_string();
+        assert_eq!(outside_permission(&state, "c-mails"), Some(Outside::Drafts));
+        assert!(charter.contains("tu crées et tu modifies des brouillons sans demander") && charter.contains("attend l’accord de l’utilisateur"), "{charter}");
+        let find_mails = || find(&state, "mails").unwrap().unwrap();
+        let before = find_mails();
+        let lines = change_lines(None, (&before.definition, ""), &|id| id.to_string()).join("\n");
+        assert!(lines.contains("brouillon chez un service (tout envoi attend votre accord)"), "{lines}");
+
+        // Les deux cochées : une seule reste, la plus large ; la carte n’annonce pas une perte.
+        let mut both = card(json!(["brouillon", "exterieur"]));
+        both["existing"] = json!(true);
+        save_by_user(&state, &both).unwrap();
+        let after = find_mails();
+        assert_eq!(after.definition.without_asking, vec!["exterieur"]);
+        let lines = change_lines(Some((&before.definition, "")), (&after.definition, ""), &|id| id.to_string()).join("\n");
+        assert!(lines.contains("en plus : agir chez un service") && !lines.contains("en moins"), "{lines}");
+        let lines = change_lines(Some((&after.definition, "")), (&before.definition, ""), &|id| id.to_string()).join("\n");
+        assert!(lines.contains("en plus : créer ou modifier un brouillon") && lines.contains("en moins : agir chez un service"), "{lines}");
+
+        // Un agent qui écrit `brouillon` dans sa propre fiche n’obtient rien.
+        let mut none = card(json!([]));
+        none["existing"] = json!(true);
+        save_by_user(&state, &none).unwrap();
+        assert_eq!(outside_permission(&state, "c-mails"), Some(Outside::Asks));
+        let file = agent_dir(&state.space().unwrap(), "mails").join(FILE);
+        let mut written: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        written["withoutAsking"] = json!(["brouillon"]);
+        std::fs::write(&file, written.to_string()).unwrap();
+        assert_eq!(outside_permission(&state, "c-mails"), Some(Outside::Asks));
     }
 
     #[test]
