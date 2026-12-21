@@ -228,6 +228,15 @@ it("chaque agent a ses tâches, une fois ; ce que mène un agent n’est pas une
   ]);
 });
 
+it("un agent en échec porte l’anneau rouge jusqu’à ce que l’échec soit vu ; Alfred jamais (AP-65)", async () => {
+  roster = [{ id: "alfred", name: "Alfred", alerts: 1 }, { ...mails, alerts: 2 }, jira];
+  activities = { activities: [], shown: true, workers: [], rested: [jira] };
+  render(<PillWindow />);
+  expect(await screen.findByRole("button", { name: "Mails, en échec" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Jira" })).toBeInTheDocument();
+  expect(within(bottom()).queryByRole("button", { name: /en échec/ })).not.toBeInTheDocument();
+});
+
 it("un avatar par agent qui travaille ou a travaillé ; la barre n’en dit rien, un clic montre ses tâches (AP-58)", async () => {
   roster = [{ id: "alfred", name: "Alfred" }, mails, jira, { id: "calme", name: "Calme" }];
   activities = {

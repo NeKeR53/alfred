@@ -29,6 +29,8 @@ export interface PillAgent {
   id: string;
   name: string;
   icon?: string | null;
+  /** Son travail a échoué, et l’utilisateur ne l’a pas encore vu : anneau rouge (AP-65). */
+  failed?: boolean;
   tasks: AgentTask[];
 }
 
@@ -47,7 +49,7 @@ export function teamOf(view: ActivitiesView, roster: readonly PillCard[], alfred
   const seen: PillCard[] = [
     ...workers,
     ...rested.filter((agent) => !workers.some((worker) => worker.id === agent.id)),
-    ...roster.filter((card) => activities.some((activity) => activity.source === card.name)),
+    ...roster.filter((card) => card.alerts || activities.some((activity) => activity.source === card.name)),
   ];
   const rank = (id: string) => {
     const at = roster.findIndex((card) => card.id === id);
@@ -77,7 +79,8 @@ export function teamOf(view: ActivitiesView, roster: readonly PillCard[], alfred
           stoppable: activity.stoppable,
         });
     }
-    return { id, name, icon: roster.find((card) => card.id === id)?.icon ?? icon ?? null, tasks };
+    const known = roster.find((card) => card.id === id);
+    return { id, name, icon: known?.icon ?? icon ?? null, ...(known?.alerts ? { failed: true } : {}), tasks };
   };
   const agents = cards.map((card) => withTasks(card, (activity) => activity.source === card.name));
   const alfred = withTasks({ id: ALFRED_AGENT, name: alfredName }, () => true);
@@ -165,6 +168,7 @@ export function AgentFaces({
         id: agent.id,
         name: agent.name,
         isWorking: agent.tasks.length > 0,
+        isFailed: agent.failed === true,
         icon: <AgentIcon id={agent.id} {...(agent.icon ? { icon: agent.icon } : {})} size={14} />,
       }))}
       selectedId={selectedId}

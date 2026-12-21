@@ -1943,6 +1943,15 @@ Modifie AP-51 et A-32.
 - **Limite.** Un agent qui raconte sa panne sans `--failed` reste un compte rendu : la consigne du passage le lui
   demande, rien ne peut le deviner à coup sûr.
 
+### AP-65. L’agent en panne porte un anneau rouge
+
+Demande (2026-12-21) : « l’icône en mode erreur », puis « Agent seulement » (socle-ui 7.7.0, D-717).
+
+- Dans la pastille, un agent dont une automatisation a échoué porte un anneau rouge fixe. Pendant un nouvel essai,
+  l’anneau qui tourne passe devant. L’avatar d’Alfred ne change pas.
+- L’anneau suit le compteur du menu (`alerts` de `roster.list`) : ouvrir l’agent ou la page Activité l’efface.
+- Il ne fait pas paraître la pastille à lui seul : la carte d’échec le fait.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -1980,6 +1989,7 @@ Modifie AP-51 et A-32.
 33. AP-60 : la pastille est fine.
 34. AP-61 : « Fermer » ferme le message, pas la pastille.
 35. AP-62 et AP-63 : Alfred se tait pendant un appel ; un agent qui n’y arrive pas rend une erreur.
+37. AP-65 : l’agent en panne porte un anneau rouge.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

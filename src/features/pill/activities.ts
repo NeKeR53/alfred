@@ -44,6 +44,8 @@ export interface PillCard {
   id: string;
   name: string;
   icon?: string | null;
+  /** Automatisations en échec que l’utilisateur n’a pas encore vues (`roster.list`, A-32). */
+  alerts?: number;
 }
 
 export interface ActivitiesView {
