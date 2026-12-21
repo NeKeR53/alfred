@@ -1,6 +1,7 @@
 /** Labels for Alfred’s agents (`roster`), in English. Reference: `../fr/roster.ts`. */
 export const roster = {
-  alfredMission: "The main agent: it answers the bubble, helps day to day and hands big tasks to the other agents.",
+  alfredMission:
+    "The main agent: it hands each request to the agent in charge, and offers to create one when it is missing.",
   builderMission: "Builds pages and modules: it knows Alfred’s SDK and drives the build tools.",
   agent: "Agent",
   talkTo: (name: string) => `Talk to ${name}`,
@@ -37,49 +38,33 @@ export const roster = {
   form: {
     newTitle: "New agent",
     editTitle: (name: string) => `Edit ${name}`,
-    description: "Saving counts as approval: the agent can work as soon as it is saved.",
     name: "Name",
     namePlaceholder: "Customer watch",
     mission: "Mission",
-    missionDescription: "In one sentence: what it does for you.",
     instructions: "Instructions",
-    instructionsDescription: "How it works: tone, rules, what it must avoid.",
     skills: "Allowed skills",
     skillsPlaceholder: "Search for a skill",
     skillsSections: { active: "Active", space: "In the workspace", local: "On this computer" },
     skillsLoading: "Reading the skills…",
     skillsNone: "No skill in the workspace or on this computer.",
     skillsFailed: (reason: string) => `The skills could not be read: ${reason}`,
-    skillsRule:
-      "Choose from all your skills, in the workspace or on this computer, without importing them. Only these skills are allowed: the harness refuses the others and plugin skills. A change applies from its next session.",
-    skillsLimitOpencode:
-      "OpenCode runs in a system sandbox: it reads and writes only the granted folders, commands included. On Linux, bubblewrap is required. On Windows, its commands run through PowerShell, and a network drive or another account’s folder cannot be granted to it.",
-    skillsLimitCodex:
-      "On Windows, Codex refuses the other skills to commands only with “Write in its work folder”. Without it, only the instructions stop it.",
+    limitCodex: "On Windows, tick “Write in its work folder”: without it, Codex does not guarantee these limits.",
+    advanced: "Advanced options",
     capabilities: "Alfred’s capabilities",
-    capabilitiesRule:
-      "Only these capabilities are allowed: Alfred refuses the others (meetings, documents, search…). Memory and exchanges between agents stay open to all.",
     provider: "Harness",
     providerDefault: "Default",
     model: "Model",
-    modelDescription: "Empty: the harness default model.",
     withoutAsking: "Without asking",
     workspace: "Write in its work folder",
     draft: "Create a draft on a service, without sending it",
-    draftDescription:
-      "Without asking, only through a function its module declares as a draft. Every sending waits for your consent.",
-    draftIncluded: "Included in “Act on a service”.",
     external: "Act on a service (send an email, create a ticket)",
     listening: "Start listening to a meeting (microphone and computer sound)",
-    triggers: "Triggers",
-    triggersDescription: "Automations that start it. They are created in Activity.",
+    triggers: "Automations",
     triggersLoading: "Reading the automations…",
-    triggersNone: "No automation starts a conversation with the agent.",
+    triggersNone: "No automation.",
     triggersFailed: (reason: string) => `The automations could not be read: ${reason}`,
     folders: "Folders",
     foldersOf: (name: string) => `Folders of ${name}`,
-    foldersDescription:
-      "Folders on this computer it reads besides its workspace, kept on this computer (never in the workspace). A change applies from its next session.",
     foldersLoading: "Reading the folders…",
     foldersFailed: (reason: string) => `The folders could not be read: ${reason}. They stay as they are.`,
     foldersNone: "No folder: it reads only its workspace.",
@@ -89,8 +74,6 @@ export const roster = {
     readWrite: "Read and write",
     allowWrite: (label: string) => `Allow writing in ${label}`,
     removeFolder: (label: string) => `Remove ${label}`,
-    foldersLimitCodex:
-      "On Windows, Codex enforces the folders only with “Write in its working folder”. Without this box, only the instructions limit its commands.",
     save: "Save",
     cancel: "Cancel",
     saved: (name: string) => `${name} is saved`,

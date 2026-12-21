@@ -1,7 +1,7 @@
 /** Texte der Agenten von Alfred (`roster`), auf Deutsch. Referenz: `../fr/roster.ts`. */
 export const roster = {
   alfredMission:
-    "Der Hauptagent: Er antwortet in der Blase, hilft im Alltag und gibt große Aufgaben an die anderen Agenten ab.",
+    "Der Hauptagent: Er gibt jede Anfrage an den zuständigen Agenten weiter und schlägt vor, einen anzulegen, wenn er fehlt.",
   builderMission: "Baut Seiten und Module: Er kennt das SDK von Alfred und steuert die Bauwerkzeuge.",
   agent: "Agent",
   talkTo: (name: string) => `Mit ${name} sprechen`,
@@ -38,49 +38,34 @@ export const roster = {
   form: {
     newTitle: "Neuer Agent",
     editTitle: (name: string) => `${name} bearbeiten`,
-    description: "Speichern gilt als Zustimmung: Der Agent kann arbeiten, sobald er gespeichert ist.",
     name: "Name",
     namePlaceholder: "Kundenbeobachtung",
     mission: "Aufgabe",
-    missionDescription: "In einem Satz: was er für Sie tut.",
     instructions: "Anweisungen",
-    instructionsDescription: "Wie er arbeitet: Ton, Regeln, was er vermeiden soll.",
     skills: "Erlaubte Skills",
     skillsPlaceholder: "Skill suchen",
     skillsSections: { active: "Aktiv", space: "Im Arbeitsbereich", local: "Auf diesem Computer" },
     skillsLoading: "Skills werden gelesen…",
     skillsNone: "Kein Skill im Arbeitsbereich oder auf diesem Computer.",
     skillsFailed: (reason: string) => `Die Skills konnten nicht gelesen werden: ${reason}`,
-    skillsRule:
-      "Wählen Sie aus allen Ihren Skills, im Arbeitsbereich oder auf diesem Computer, ohne sie zu importieren. Nur diese Skills sind erlaubt: Der Harness verweigert die anderen und die der Plugins. Eine Änderung gilt ab seiner nächsten Sitzung.",
-    skillsLimitOpencode:
-      "OpenCode läuft in einer Sandbox des Systems: Er liest und schreibt nur die freigegebenen Ordner, Befehle eingeschlossen. Unter Linux ist bubblewrap nötig. Unter Windows laufen seine Befehle über PowerShell, und ein Netzlaufwerk oder der Ordner eines anderen Kontos kann ihm nicht freigegeben werden.",
-    skillsLimitCodex:
-      "Unter Windows verweigert Codex die anderen Skills für Befehle nur mit „In seinen Arbeitsordner schreiben“. Ohne diese Option halten es nur die Anweisungen davon ab.",
+    limitCodex:
+      "Aktivieren Sie unter Windows „In seinen Arbeitsordner schreiben“: Ohne dieses Kästchen garantiert Codex diese Grenzen nicht.",
+    advanced: "Erweiterte Optionen",
     capabilities: "Fähigkeiten von Alfred",
-    capabilitiesRule:
-      "Nur diese Fähigkeiten sind erlaubt: Alfred verweigert die anderen (Besprechungen, Dokumente, Suche…). Das Gedächtnis und der Austausch zwischen Agenten bleiben allen offen.",
     provider: "Harness",
     providerDefault: "Standard",
     model: "Modell",
-    modelDescription: "Leer: das Standardmodell des Harness.",
     withoutAsking: "Ohne zu fragen",
     workspace: "In seinen Arbeitsordner schreiben",
     draft: "Bei einem Dienst einen Entwurf erstellen, ohne ihn zu senden",
-    draftDescription:
-      "Ohne zu fragen, nur über eine Funktion, die ihr Modul als Entwurf ausweist. Jedes Senden wartet auf Ihre Zustimmung.",
-    draftIncluded: "In „Bei einem Dienst handeln“ enthalten.",
     external: "Bei einem Dienst handeln (E-Mail senden, Ticket anlegen)",
     listening: "Das Zuhören einer Besprechung starten (Mikrofon und Ton des Computers)",
-    triggers: "Auslöser",
-    triggersDescription: "Automatisierungen, die ihn starten. Sie werden unter Aktivität angelegt.",
+    triggers: "Automatisierungen",
     triggersLoading: "Automatisierungen werden gelesen…",
-    triggersNone: "Keine Automatisierung startet eine Unterhaltung mit dem Agenten.",
+    triggersNone: "Keine Automatisierung.",
     triggersFailed: (reason: string) => `Die Automatisierungen konnten nicht gelesen werden: ${reason}`,
     folders: "Ordner",
     foldersOf: (name: string) => `Ordner von ${name}`,
-    foldersDescription:
-      "Ordner auf diesem Computer, die es neben seinem Arbeitsbereich liest, auf diesem Computer gespeichert (nie im Arbeitsbereich). Eine Änderung gilt ab seiner nächsten Sitzung.",
     foldersLoading: "Ordner werden gelesen…",
     foldersFailed: (reason: string) => `Die Ordner konnten nicht gelesen werden: ${reason}. Sie bleiben, wie sie sind.`,
     foldersNone: "Kein Ordner: Es liest nur seinen Arbeitsbereich.",
@@ -90,8 +75,6 @@ export const roster = {
     readWrite: "Lesen und schreiben",
     allowWrite: (label: string) => `Schreiben in ${label} erlauben`,
     removeFolder: (label: string) => `${label} entfernen`,
-    foldersLimitCodex:
-      "Unter Windows setzt Codex die Ordner nur mit „In seinen Arbeitsordner schreiben“ durch. Ohne dieses Kästchen begrenzen nur die Anweisungen seine Befehle.",
     save: "Speichern",
     cancel: "Abbrechen",
     saved: (name: string) => `${name} wurde gespeichert`,

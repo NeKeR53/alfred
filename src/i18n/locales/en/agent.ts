@@ -444,7 +444,6 @@ export const agent: typeof reference = {
       ].join(" "),
     closedReason: (reason: "stale" | "long" | "fresh") =>
       reason === "long" ? "Session too long" : reason === "fresh" ? "New topic" : "Session expired",
-    history: "History",
     pastTitle: (agent: string) => `Earlier exchange, outside ${agent}’s thread`,
     pastDescription: "This exchange stays readable. To continue, write in the thread.",
     backToThread: "Back to the thread",

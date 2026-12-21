@@ -17,6 +17,8 @@ mod generated;
 pub(crate) mod enclosure;
 #[cfg(windows)]
 pub(crate) mod enclosure_windows;
+#[cfg(any(windows, test))]
+mod program;
 mod mapping;
 mod pool;
 mod server;
@@ -609,11 +611,18 @@ fn enclosed(launch: &Launch, agent: &str, server_dir: &Path) -> AppResult<Option
         let key = enclosure.key();
         let mut writable = vec![enclosure::real(server_dir)];
         writable.extend(enclosure::opencode_dirs(&crate::dispatch::home_dir()).iter().map(|dir| enclosure::real(dir)));
-        #[cfg_attr(not(windows), allow(unused_mut))]
-        let mut programs: Vec<PathBuf> = launch.program.parent().map(enclosure::real).into_iter().collect();
-        // Windows : la CLI `alfred` (l’exécutable d’Alfred et son script) tourne aussi sous le jeton de l’agent.
+        #[cfg(not(windows))]
+        let (program, programs) = (launch.program.clone(), launch.program.parent().map(enclosure::real).into_iter().collect());
+        // Windows : le vrai programme derrière le raccourci de l’installateur, et la CLI `alfred` (l’exécutable d’Alfred
+        // et son script), qui tourne aussi sous le jeton de l’agent.
         #[cfg(windows)]
-        programs.extend(std::env::current_exe().ok().and_then(|exe| exe.parent().map(enclosure::real)).into_iter().chain(crate::agent_cli::install(&launch.state).ok()));
+        let (program, programs) = {
+            let target = program::target(&launch.program);
+            let mut programs = program::folders(&launch.program, &target);
+            programs.extend(std::env::current_exe().ok().and_then(|exe| exe.parent().map(enclosure::real)).into_iter().chain(crate::agent_cli::install(&launch.state).ok()));
+            programs.retain(|dir| !program::open_to_all(dir));
+            (target, programs)
+        };
         let runtime = Runtime { writable, programs, temp: enclosure::real(server_dir).join("tmp").join(&key) };
         let sandbox = enclosure::sandbox(&enclosure, &runtime)?;
         // Windows : les accès du SID de l’agent, posés avant le serveur ; un dossier qui ne peut pas être accordé arrête
@@ -626,7 +635,7 @@ fn enclosed(launch: &Launch, agent: &str, server_dir: &Path) -> AppResult<Option
             let noted = server_dir.join("enclos").join(format!("{}.json", enclosure::agent_sid(agent)));
             enclosure_windows::prepare(&noted, agent, &enclosure.acl_plan(&runtime)).map_err(AppError::new)?;
         }
-        Ok(sandbox.map(|sandbox| Enclosed { key, sandbox, runtime }))
+        Ok(sandbox.map(|sandbox| Enclosed { key, program, sandbox, runtime }))
     })
 }
 

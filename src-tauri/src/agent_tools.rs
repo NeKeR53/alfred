@@ -1703,6 +1703,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
         }
         // Proposition d’un agent (AP-20) : une carte d’accord, appliquée par le cœur.
         if name == "propose_agent" {
+            crate::agent_roster::check_complete(state, args)?;
             return crate::agent_roster::propose_with_card(state, conversation, args).await;
         }
         if let Some(result) = crate::agent_roster::call(state, conversation, name, args) {

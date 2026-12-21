@@ -167,7 +167,7 @@ impl Agent {
 
 fn built_in(id: &str) -> Option<Agent> {
     let (name, mission) = match id {
-        ALFRED => ("Alfred", "L’agent principal : il répond à la pastille, aide au quotidien et confie les grosses tâches aux autres agents."),
+        ALFRED => ("Alfred", "L’agent principal : il confie chaque demande à l’agent de son métier, et propose d’en créer un quand il manque."),
         BUILDER => ("Builder", "Construit pages et modules : il connaît le SDK d’Alfred et pilote les outils de construction."),
         _ => return None,
     };
@@ -482,6 +482,9 @@ fn checked(state: &AppState, args: &Value, previous: Option<(&Definition, &str)>
         Some(list) => list,
         None => previous.map(|p| p.triggers.clone()).unwrap_or_default(),
     };
+    // Une automatisation agentique dont il est le responsable choisi le lance aussi : sinon elle tournerait sous Alfred.
+    let owned = crate::automations::agent_automations_owned_by(state, &id)?;
+    let triggers: Vec<String> = triggers.iter().cloned().chain(owned.into_iter().filter(|id| !triggers.contains(id))).collect();
     if !triggers.is_empty() {
         let known = crate::automations::agent_automations(state)?;
         if let Some(unknown) = triggers.iter().find(|id| !known.iter().any(|(known, _)| known == *id)) {
@@ -876,6 +879,26 @@ fn refuse(state: &AppState, prepared: &Prepared) -> AppResult<()> {
     drop(db);
     state.emit(CHANGED, Value::Null);
     Ok(())
+}
+
+/// Champs qu’un nouvel agent doit recevoir : ce qui n’est pas donné ne se devine pas, et l’agent serait incomplet.
+const SETUP: [&str; 4] = ["instructions", "skills", "capabilities", "withoutAsking"];
+
+/// Nouvel agent proposé sans tous ses réglages : refusé, avec ce qui manque. Une extension garde ceux de l’agent.
+pub fn check_complete(state: &AppState, args: &Value) -> AppResult<()> {
+    let id = opt_arg::<String>(args, "id")?.or(opt_arg::<String>(args, "name")?.map(|name| crate::space::slug(&name)));
+    let known = match id {
+        Some(id) => valid_id(&id) && find(state, &id)?.is_some(),
+        None => false,
+    };
+    let missing: Vec<&str> = SETUP.into_iter().filter(|field| args.get(field).is_none_or(Value::is_null)).collect();
+    if known || missing.is_empty() {
+        return Ok(());
+    }
+    Err(AppError::new(format!(
+        "Fiche incomplète, il manque : {}. Donne chaque réglage de ce nouvel agent (une liste vide si c’est voulu) : ses consignes, les skills de sa mission, ses capacités, ce qu’il fait sans demander.",
+        missing.join(", ")
+    )))
 }
 
 /// `propose_agent` : prépare la proposition, puis la montre à l’utilisateur en une carte d’accord (dans la
@@ -1560,7 +1583,7 @@ pub fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         tool("agents", "Liste les agents d’Alfred : identifiant, nom, mission, état (`valid`, ou `pending` : à valider par l’utilisateur) ; pour chaque fiche, ses consignes, skills, capacités, permissions et les automatisations qui la lancent (déclencheur, compte suivi, consigne). Avant de créer un agent, regarde si l’un d’eux couvre déjà le domaine.", json!({}), &[]),
         tool(
             "propose_agent",
-            "Propose un agent : nouvel agent, ou `id` d’un agent existant à étendre. Pour une tâche récurrente qui lit, juge ou rédige (« à chaque mail, prépare un brouillon ») : `alfred guide automatiser`. Si un agent couvre déjà le domaine (`alfred agents` : mission, comptes, automatisations), étends-le, jamais de doublon ; sinon un nouvel agent. Crée d’abord l’automatisation (`create_automation`, action `agent`), puis nomme-la dans `triggers`. Une carte d’accord montre tout à l’utilisateur : un seul « Autoriser » valide la fiche et ces automatisations ; refus ou silence : rien ne tourne. Tu ne valides rien toi-même. Un agent étendu garde sa version actuelle jusqu’à l’accord. Fiche : `name`, `mission` (une phrase), `instructions` (ses consignes, en Markdown), `skills` (noms des skills qu’il peut utiliser, de l’espace ou du poste), `provider`/`model`/`effort` facultatifs, `withoutAsking` (`espace` : écrire dans son dossier sans demander ; `brouillon` : créer un brouillon chez un service sans demander, l’envoi attend l’accord (il faut une fonction marquée « brouillon seulement » dans `alfred api`) ; `exterieur` : agir chez un service sans demander, envoi compris, seulement si l’utilisateur le veut ; `ecoute` : lancer l’écoute d’une réunion sans demander), `capabilities` (capacités d’Alfred qu’il peut utiliser : réunions, documents, recherche… ; `alfred guide capacites` les liste), `triggers` (automatisations agentiques qui le lancent).",
+            "Propose un agent : nouvel agent, ou `id` d’un agent existant à étendre. Pour une tâche récurrente qui lit, juge ou rédige (« à chaque mail, prépare un brouillon ») : `alfred guide automatiser`. Si un agent couvre déjà le domaine (`alfred agents` : mission, comptes, automatisations), étends-le, jamais de doublon ; sinon un nouvel agent. Crée d’abord l’automatisation (`create_automation`, action `agent`), puis nomme-la dans `triggers` (celles dont il est `owner` y sont mises d’office). Règle tout : un nouvel agent exige `instructions`, `skills`, `capabilities` et `withoutAsking`. Une carte d’accord montre tout à l’utilisateur : un seul « Autoriser » valide la fiche et ces automatisations ; refus ou silence : rien ne tourne. Tu ne valides rien toi-même. Un agent étendu garde sa version actuelle jusqu’à l’accord. Fiche : `name`, `mission` (une phrase), `instructions` (ses consignes, en Markdown), `skills` (noms des skills qu’il peut utiliser, de l’espace ou du poste), `provider`/`model`/`effort` facultatifs, `withoutAsking` (`espace` : écrire dans son dossier sans demander ; `brouillon` : créer un brouillon chez un service sans demander, l’envoi attend l’accord (il faut une fonction marquée « brouillon seulement » dans `alfred api`) ; `exterieur` : agir chez un service sans demander, envoi compris, seulement si l’utilisateur le veut ; `ecoute` : lancer l’écoute d’une réunion sans demander), `capabilities` (capacités d’Alfred qu’il peut utiliser : réunions, documents, recherche… ; `alfred guide capacites` les liste), `triggers` (automatisations agentiques qui le lancent).",
             json!({
                 "id": { "type": "string" }, "name": { "type": "string" }, "mission": { "type": "string" },
                 "instructions": { "type": "string" }, "skills": { "type": "array", "items": { "type": "string" } },
@@ -2272,6 +2295,28 @@ mod tests {
         let compta = usable(&state, "compta").unwrap();
         assert_eq!(compta.definition.mission, "Range les factures.");
         assert!(compta.definition.without_asking.is_empty() && compta.draft.is_none());
+    }
+
+    /// Alfred ne propose pas un agent à moitié réglé (AP-42).
+    #[tokio::test]
+    async fn a_new_agent_is_fully_set_up() {
+        let (state, _dir) = test_state();
+        // Des réglages manquent : l’outil les nomme, rien n’est écrit.
+        let bare = json!({ "name": "Mails", "mission": "Trie les mails.", "instructions": "Trie." });
+        let refused = crate::agent_tools::run_tool(&state, "c-solo", "propose_agent", &bare).await.unwrap_err();
+        assert!(refused.message.contains("skills, capabilities, withoutAsking"), "{}", refused.message);
+        assert!(find(&state, "mails").unwrap().is_none());
+        // Automatisation confiée à l’agent par son seul responsable : la fiche la prend, elle tournera sous lui.
+        let automation = mail_automation(&state, "Relevé des mails");
+        crate::automations::agent_save(&state, &json!({ "id": automation, "owner": "mails" })).unwrap();
+        let full = json!({ "name": "Mails", "mission": "Trie les mails.", "instructions": "Trie.", "skills": [], "capabilities": [], "withoutAsking": [] });
+        check_complete(&state, &full).unwrap();
+        let prepared = prepare(&state, &full).unwrap();
+        assert_eq!(prepared.automations.len(), 1);
+        apply(&state, &prepared).unwrap();
+        assert_eq!(triggered_agent(&state, &automation).as_deref(), Some("mails"));
+        // Un agent connu s’étend sans tout redire.
+        check_complete(&state, &json!({ "id": "mails", "mission": "Trie et classe." })).unwrap();
     }
 
     /// L’agent ne valide jamais seul : il n’a aucun outil pour cela, une proposition sans carte reste à valider, et

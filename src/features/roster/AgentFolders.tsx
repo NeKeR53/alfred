@@ -95,9 +95,11 @@ export function AgentFolders({
       <Text as="h3" weight="medium">
         {f.folders}
       </Text>
-      <Text size="meta" tone={state.status === "error" ? "danger" : "muted"}>
-        {help ?? f.foldersDescription}
-      </Text>
+      {help ? (
+        <Text size="meta" tone={state.status === "error" ? "danger" : "muted"}>
+          {help}
+        </Text>
+      ) : null}
       {folders.length > 0 ? (
         <List
           label={f.foldersOf(name.trim() || f.newTitle)}

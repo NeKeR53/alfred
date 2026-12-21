@@ -5,14 +5,14 @@
  *
  * - **Fil** : la conversation marquée `thread` de l’agent. Au premier passage, la conversation la plus récente de
  *   l’agent (ni de page, ni d’automatisation, ni tâche déléguée) devient son fil ; sans elle, un fil neuf. Rien n’est
- *   supprimé ni archivé : les autres conversations de l’agent forment son historique, dans sa page.
+ *   supprimé ni archivé, mais les autres conversations de l’agent ne sont pas listées chez lui (AP-42).
  * - **Session neuve** au message suivant quand le dernier échange est trop ancien (péremption, 6 h par défaut), quand
  *   la session devient trop longue (40 tours, ou 150 Ko de messages), ou quand l’agent l’a demandé (`fresh_start`).
  *   Elle reçoit un relevé borné (résumés du carnet, mémoire, derniers messages), jamais l’ancienne conversation.
  *
  * Ce fichier ne contient que des règles pures ; le magasin (`store.ts`) les applique.
  */
-import { ALFRED_AGENT, agentOfConversation, type RosterAgent } from "../roster/store";
+import { ALFRED_AGENT } from "../roster/store";
 import type { Conversation, ConversationHeader, Turn } from "./model";
 import { replayedHistory, utf8Length } from "./model";
 
@@ -68,24 +68,6 @@ export function threadOf(
     .filter(isThreadCandidate)
     .sort((left, right) => right.updatedAt - left.updatedAt || right.createdAt - left.createdAt)[0];
   return adopt ? { adopt } : {};
-}
-
-/**
- * Historique de l’agent dans sa page : ses autres conversations (anciennes conversations, tâches confiées, passages
- * d’automatisation), la plus récente d’abord. Une conversation d’un agent retiré revient à Alfred, comme ailleurs.
- */
-export function historyOf(
-  headers: readonly ConversationHeader[],
-  agent: string,
-  working: readonly Pick<RosterAgent, "id">[],
-  threadId: string | undefined,
-): ConversationHeader[] {
-  return headers
-    .filter(
-      (header) =>
-        header.id !== threadId && header.started && !header.archived && agentOfConversation(header, working) === agent,
-    )
-    .sort((left, right) => right.createdAt - left.createdAt);
 }
 
 /** Agent dont `id` est le fil, sinon `undefined` (ancienne conversation, page, tâche). */

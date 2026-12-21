@@ -238,7 +238,7 @@ describe("page Agent", () => {
     expect(native.invoke).toHaveBeenCalledWith("agentWorkspace.gitSummary", { path: "/espace" });
   });
 
-  it("fenêtre principale : le panneau de détail garde les modifications, sans la liste des conversations", async () => {
+  it("fenêtre principale : le panneau de détail d’Alfred n’a ni liste de conversations, ni dossier de travail", async () => {
     render(
       <>
         <MainAgentPage />
@@ -249,9 +249,9 @@ describe("page Agent", () => {
     );
     await findConversationTitle("Alfred");
     const panel = screen.getByLabelText("Détail");
-    // Le panneau de l’agent (AP-17) : les modifications se déplient sur leur ligne.
-    fireEvent.click(await within(panel).findByRole("button", { name: "Modifications et dossier" }));
-    expect(await within(panel).findByRole("region", { name: "Modifications et dossier" })).toBeInTheDocument();
+    // Une seule conversation par agent (AP-42) ; le dossier et ses modifications sont chez Builder (agentDetails.test.tsx).
+    await within(panel).findByRole("region", { name: "Travaux en cours" });
+    expect(within(panel).queryByRole("button", { name: "Modifications et dossier" })).toBeNull();
     expect(within(panel).queryByRole("region", { name: "Conversations" })).toBeNull();
   });
 

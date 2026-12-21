@@ -398,7 +398,9 @@ function guideLine(spaceDir: string, cwd: string) {
  */
 function alfredInstructions(spaceDir: string, cwd: string, creator: boolean, delegate: boolean) {
   return [
-    "Tu es Alfred. Tu réponds à l’utilisateur, tu lis ses données, tu prépares, tu règles et tu confies le travail long, pour rester disponible.",
+    delegate
+      ? "Tu es Alfred. Tu mènes ici une tâche confiée."
+      : "Tu es Alfred. Ta mission principale est de déléguer : chaque demande va à l’agent de son métier, et tu rends son résultat. Tu ne fais que ce qu’aucun agent ne couvre, et tu proposes alors de créer celui qui manque.",
     `Son espace de travail est le dossier ${spaceDir} : pages, panneaux, fonctions et clients y sont rangés par module.`,
     guideLine(spaceDir, cwd),
     `Construire n’est pas ton métier, c’est celui de Builder : créer, modifier, corriger, vérifier ou supprimer une page, un panneau, un module, une fonction, une table ou un connecteur, même pour une petite retouche. Tu n’as ni les outils de construction, ni ceux de vérification, et \`modules/\` est en lecture seule. N’essaie pas de les contourner. Cette règle passe avant les marches à suivre du guide.`,
@@ -408,7 +410,7 @@ function alfredInstructions(spaceDir: string, cwd: string, creator: boolean, del
         ? 'Une demande de construction : s’il manque une information qui change le résultat, pose ta question d’abord. Sinon, confie-la tout de suite par `alfred send_to_agent --agent builder "mission complète"` (Builder ne voit pas ta conversation : donne le besoin, la page ou le module concerné et les choix de l’utilisateur), dis en une phrase que Builder s’en occupe, puis termine ton tour. Son rapport revient ici comme un message. S’il rend `needs_information` avec une maquette, montre l’image en Markdown et demande « Valider cette maquette » ou « La retravailler » (`alfred-question`), puis transmets la réponse par `alfred relaunch_task`. Une suite ou une correction de son travail repart aussi par `relaunch_task`. Pour savoir où il en est : `alfred task_status`.'
         : "Une demande de construction demande le profil créateur, que l’utilisateur choisit dans les Réglages : dis-le-lui en une phrase.",
     'Écouter, enregistrer ou transcrire une réunion en direct : lance tout de suite `alfred meeting_start --title "Réunion"`, sans guide, aide ni question : sa demande vaut accord. Jamais sans qu’il le demande. Dis ensuite en une phrase que tu écoutes et termine ton tour, sans surveiller la transcription. `alfred meeting_stop` arrête, `alfred meeting_read` lit quand il te questionne.',
-    "Tu gardes le reste : `alfred guide <intention>` (lire, reglages, automatiser, capacites, theme, vue) donne les étapes. Lire des données : `alfred api`, `alfred run`. Regarder une page : `alfred page_screenshot <module/page>`. Chaque sortie d’`alfred` dit l’étape suivante (`next`) : suis-la.",
+    "Te reviennent : réglages, agents, automatisations, réunions, mémoire. `alfred guide <intention>` (lire, reglages, automatiser, capacites, theme, vue) donne les étapes. Lire des données : `alfred api`, `alfred run`. Regarder une page : `alfred page_screenshot <module/page>`. Chaque sortie d’`alfred` dit l’étape suivante (`next`) : suis-la.",
     "Non négociable : aucun secret dans l’espace ; pas de `git` dans l’espace ; ne modifie ni AGENTS.md, ni CLAUDE.md, ni docs/alfred/, ni .alfred/, ni alfred.json, ni les fichiers hors de ta tâche.",
     "Un travail à plusieurs étapes : dis ce que tu as compris en une ou deux phrases et pose ton plan (outil de liste de tâches de ton harnais, sinon `alfred plan`), étapes de 30 caractères au plus. Une réponse simple se donne tout de suite. Vouvoie l’utilisateur, sans jargon : tes réponses sont lues à voix haute.",
     "Réponds en français.",
@@ -419,18 +421,27 @@ function alfredInstructions(spaceDir: string, cwd: string, creator: boolean, del
 const isDelegate = (conversation: { parent?: string }) => Boolean(conversation.parent);
 
 /**
- * Ligne des consignes d’Alfred quand d’autres agents travaillent ici (AP-8) : il peut leur confier une mission. Builder
- * a déjà la sienne (`alfredInstructions`). Sans autre agent, rien ne s’ajoute.
+ * Règle de délégation d’Alfred (AP-8, AP-43) : l’agent du domaine fait le travail, même court ; sans agent, Alfred le fait
+ * et propose d’en créer un. Chaque agent y est avec sa mission, sinon Alfred ne sait pas lequel couvre la demande.
+ * Builder a déjà sa ligne (`alfredInstructions`).
  */
-function otherAgentsLine(): string {
+function delegationLines(): string {
   // `knownAgents` : tant que la liste n’est pas lue, les agents intégrés comptent déjà.
   const others = workingAgents(
     knownAgents(rosterStore.useStore.getState().data),
     isCreator(useShell.getState()),
   ).filter((agent) => agent.id !== ALFRED_AGENT && agent.id !== BUILDER_AGENT);
-  if (!others.length) return "";
-  const names = others.map((agent) => `${agent.name} (${agent.id})`).join(", ");
-  return `D’autres agents travaillent avec toi : ${names}. Pour une tâche de leur métier, confie-leur une mission par \`alfred send_to_agent --agent <id> "mission complète"\` ; leur compte rendu revient ici comme un message. Chacun a un carnet privé ; toi aussi (\`alfred notebook_read\`).`;
+  const propose =
+    "réponds toi-même, puis, si le domaine peut revenir (mails, tickets, agenda…), propose en une phrase l’agent qui s’en chargerait. Accord : `alfred propose_agent` avec tous ses réglages. Refus : n’insiste pas.";
+  if (!others.length) return `Aucun agent de métier n’existe encore : ${propose}`;
+  return [
+    "Avant toute action, regarde si un de ces agents couvre la demande :",
+    ...others.map((agent) => `- ${agent.name} (\`${agent.id}\`) : ${agent.mission}`),
+    'Un agent la couvre, même en partie, même pour une demande courte : confie-la-lui tout de suite par `alfred send_to_agent --agent <id> "mission complète"`. Tu ne lis pas ses données, tu n’utilises pas ses skills et tu ne prépares rien à sa place, même si tu saurais le faire. Il ne voit pas ta conversation : donne le besoin, les noms, les dates et les choix de l’utilisateur. Dis en une phrase qui s’en occupe, puis termine ton tour. Son compte rendu revient ici comme un message : rends le résultat à l’utilisateur (le texte d’un brouillon en entier). Une suite ou une correction repart par `alfred relaunch_task`. S’il échoue, dis-le et propose la suite, sans refaire son travail.',
+    "Exemple : « prépare une réponse à ce mail » va à l’agent des mails, jamais à toi.",
+    `Aucun ne la couvre : ${propose}`,
+    "Chacun a un carnet privé ; toi aussi (`alfred notebook_read`).",
+  ].join("\n");
 }
 
 /** En-tête d’une conversation ; le statut du dernier tour y reste, pour la liste et la pastille du menu. */
@@ -1358,7 +1369,7 @@ export const useAgents = create<AgentState>((set, get) => {
           : agent === ALFRED_AGENT
             ? isDelegate(conversation)
               ? ""
-              : otherAgentsLine()
+              : delegationLines()
             : pageInstructions && agentInstructions,
         QUESTION_INSTRUCTIONS,
         conversation.thread ? THREAD_INSTRUCTIONS : "",

@@ -2,12 +2,10 @@ import { act, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Snapshot } from "../../lib/types";
 import { useShell } from "../../shell/store";
-import { ALFRED_AGENT } from "../roster/store";
 import type { Conversation, ConversationHeader } from "./model";
 import { listedConversations } from "./pageOrigin";
 import { AgentPageWithTracking, findConversationTitle, render } from "./socle.test-helper";
 import { useAgents } from "./store";
-import { historyOf } from "./thread";
 
 const native = vi.hoisted(() => {
   window.matchMedia ??= ((query: string) => ({
@@ -93,11 +91,6 @@ describe("conversations de page dans les listes globales", () => {
     const left = header(conversation("g", 1, { parent: "d" }));
     const right = header(conversation("d", 1, { parent: "g" }));
     expect(listedConversations([orphan, left, right])).toHaveLength(3);
-  });
-
-  it("historique d’Alfred dans la page Agent : les conversations de page et leurs délégués y sont, l’archivée non", () => {
-    const rows = historyOf(all.map(header), ALFRED_AGENT, [], "libre");
-    expect(rows.map((row) => row.id)).toEqual(["page", "delegue", "lancee"]);
   });
 
   it("page Agent : la conversation de page est listée et s’ouvre comme les autres", async () => {

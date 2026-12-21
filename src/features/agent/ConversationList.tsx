@@ -407,46 +407,6 @@ export function useConversationTasks(
 }
 
 /**
- * Conversations d’un agent (AP-15) : les autres que son fil, dans l’ordre donné (`historyOf`), chacune avec son état ou l’heure
- * de sa dernière activité. Un clic l’ouvre.
- */
-export function HistoryTree({
-  history,
-  known,
-  activeId,
-  onOpen,
-}: {
-  history: readonly ConversationHeader[];
-  known: readonly ConversationHeader[];
-  activeId: string | null;
-  onOpen: (id: string) => unknown;
-}) {
-  const t = useT();
-  const runtime = useAgents((state) => state.runtime);
-  const today = useToday();
-  const states = new Map(history.map((header) => [header.id, rowState(conversationState(header, runtime[header.id]))]));
-  const tree = conversationTree(history, (header) => states.get(header.id) ?? "idle", known);
-  const toNode = (node: ConversationNode): TreeNode => ({
-    id: node.header.id,
-    label: node.delegateOf ? t.agent.tree.withRole(node.label, node.delegateOf) : node.label,
-    meta: conversationMeta(node, today),
-    ...(node.delegates.length ? { children: node.delegates.map(toNode) } : {}),
-  });
-  return (
-    <TreeView
-      aria-label={t.agent.thread.history}
-      nodes={tree.map(toNode)}
-      selectionMode="single"
-      selectedIds={activeId ? [activeId] : []}
-      onSelectionChange={(ids) => {
-        const [picked] = ids;
-        if (picked && picked !== activeId) void onOpen(String(picked));
-      }}
-    />
-  );
-}
-
-/**
  * Suivi des conversations dans le panneau de droite, repris de `AgentList` de OneApp : toutes les conversations, la
  * plus récemment créée d’abord, chacune avec son état (ou, en veille, l’heure de sa dernière activité) et « Archiver »
  * au survol ; les délégués sous leur coordinatrice, comme dans le menu de gauche (`TreeView`, D-260 de socle-ui) ;

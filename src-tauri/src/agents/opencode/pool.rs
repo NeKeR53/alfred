@@ -2,7 +2,7 @@
 //! attendre un démarrage ni le chargement des fournisseurs. Les réglages de processus sont des drapeaux
 //! d’environnement ; le jeton de la CLI `alfred` va dans l’environnement de chaque session.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use super::enclosure::{Runtime, Sandbox};
@@ -27,6 +27,8 @@ impl Pooled for Server {
 pub(super) struct Enclosed {
     /// Empreinte de la clôture (`Enclosure::key`), dans la clé du pool.
     pub key: String,
+    /// Programme à lancer : le vrai, derrière le raccourci d’un installateur (`program.rs`).
+    pub program: PathBuf,
     pub sandbox: Sandbox,
     /// Dossiers que le serveur écrit pour lui-même, créés avant son lancement.
     pub runtime: Runtime,
@@ -35,6 +37,7 @@ pub(super) struct Enclosed {
 /// Emprunte le serveur de ces réglages, et le lance s’il ne tourne pas. `dir` : son dossier à lui, stable ; chaque
 /// session donne le sien à sa création. Un serveur clos n’est partagé qu’entre les sessions de la même clôture.
 pub(super) async fn borrow(program: &Path, dir: &Path, flags: Vec<&'static str>, enclosed: Option<&Enclosed>) -> AppResult<Lease> {
+    let program = enclosed.map_or(program, |enclosed| enclosed.program.as_path());
     let mut key: Vec<String> = flags.iter().map(|flag| flag.to_string()).collect();
     if let Some(enclosed) = enclosed {
         key.push(format!("enclos={}", enclosed.key));

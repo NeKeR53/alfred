@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vite
 import type { AppInfo, Snapshot } from "../../lib/types";
 import { clearPerformanceMonitor, readMonitor } from "../../shell/performance/performanceMonitor";
 import { useShell } from "../../shell/store";
+import { builtInAgents, type RosterAgent, rosterStore } from "../roster/store";
 import { createSession, type HarnessEvent, type HarnessSession, type SessionOptions } from "./harness";
 import { MAX_INSTRUCTIONS_BYTES, outgoingText, type UserMessage, utf8Length } from "./model";
 import {
@@ -307,6 +308,30 @@ describe("conversation d’agent · un tour", () => {
     useAgents.getState().update(delegate, { parent: plain });
     await useAgents.getState().send(delegate, message("Ajoute une page Factures"));
     expect(sessions.at(-1)!.options.instructions).toContain("rends `needs_information`");
+  });
+
+  it("Alfred délègue à l’agent du domaine, et propose d’en créer un quand il manque (AP-43)", async () => {
+    const mails = {
+      ...builtInAgents()[0],
+      id: "mails",
+      name: "Mails",
+      mission: "Lit les mails et prépare les réponses.",
+      builtIn: false,
+    };
+    const instructions = async (agents: RosterAgent[]) => {
+      rosterStore.useStore.setState({ data: { agents: [...builtInAgents(), ...agents], creator: false } });
+      await useAgents.getState().send(start(), message("Prépare une réponse à ce mail"));
+      return sessions.at(-1)!.options.instructions ?? "";
+    };
+    const covered = await instructions([mails]);
+    expect(covered).toContain("Ta mission principale est de déléguer");
+    // La mission de l’agent est là : sans elle, Alfred ne sait pas qui couvre la demande.
+    expect(covered).toContain("- Mails (`mails`) : Lit les mails et prépare les réponses.");
+    expect(covered).toContain("tu ne prépares rien à sa place");
+    const alone = await instructions([]);
+    expect(alone).toContain("Aucun agent de métier n’existe encore");
+    expect(alone).toContain("`alfred propose_agent`");
+    rosterStore.useStore.setState({ data: undefined });
   });
 
   it("crée le tour, le remplit des événements du harnais, puis en fait un commit enregistré", async () => {

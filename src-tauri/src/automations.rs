@@ -699,6 +699,17 @@ pub fn agent_automations(state: &AppState) -> AppResult<Vec<(String, String)>> {
         .collect())
 }
 
+/// Automatisations agentiques (hors page) dont `agent` est le responsable choisi (A-27).
+pub fn agent_automations_owned_by(state: &AppState, agent: &str) -> AppResult<Vec<String>> {
+    let space = state.space()?;
+    let db = lock_db(state)?;
+    Ok(load_all(&db, &space_key(&space))?
+        .into_iter()
+        .filter(|automation| matches!(automation.action, Action::Agent { page: None, .. }) && automation.owner.as_deref() == Some(agent))
+        .map(|automation| automation.id)
+        .collect())
+}
+
 fn load_all(db: &Connection, space: &str) -> AppResult<Vec<Automation>> {
     let mut statement = db.prepare(&format!("SELECT {COLUMNS} FROM automations WHERE space = ?1 ORDER BY name, id"))?;
     let rows = statement.query_map(params![space], from_row)?;
@@ -2507,6 +2518,8 @@ pub fn agent_save(state: &AppState, args: &Value) -> AppResult<Value> {
     // montrera dans la même carte que sa fiche. Une page absente ou sans agent reste refusée.
     let pending_agent =
         automation.action.agent_run().and_then(|run| run.agent).filter(|agent| *agent != crate::agent_roster::BUILDER).map(str::to_string);
+    // Action agentique confiée à un agent responsable : c’est sa fiche, par `propose_agent`, qui la prend.
+    let to_claim = matches!(automation.action, Action::Agent { page: None, .. }) && automation.owner.is_some();
     if let Some(problem) = page_problem(&db, &space, &automation) {
         if pending_agent.is_none() {
             return Err(AppError::new(problem));
@@ -2531,7 +2544,7 @@ pub fn agent_save(state: &AppState, args: &Value) -> AppResult<Value> {
     Ok(json!({
         "id": automation.id,
         "status": status,
-        "next": if status == "toValidate" && pending_agent.is_some() {
+        "next": if status == "toValidate" && (pending_agent.is_some() || to_claim) {
             "Elle lance un agent à fiche : `alfred propose_agent` (cet agent, nouveau ou étendu) la montre dans la même carte que sa fiche ; un « Autoriser » valide le tout. Sinon, elle attend dans la page Activité, une fois l’agent validé."
         } else if status == "toValidate" {
             "Dis à l’utilisateur que l’automatisation l’attend dans la page Activité : il la valide et l’active lui-même. Tu ne peux ni la valider, ni l’activer, ni lire son secret. Pour un script, toute modification de son fichier la remet aussi à valider."

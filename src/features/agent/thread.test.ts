@@ -12,7 +12,6 @@ import type { Conversation, ConversationHeader, Turn } from "./model";
 import {
   DEFAULT_SESSION_HOURS,
   freshSessionText,
-  historyOf,
   MAX_DIGEST,
   MAX_SESSION_TURNS,
   RECENT_BYTES,
@@ -87,20 +86,6 @@ describe("fil d’un agent", () => {
       "b",
     );
     expect(threadOf([], "alfred")).toEqual({});
-  });
-
-  it("l’historique garde toutes les autres conversations de l’agent, sans le fil ni les archivées : rien ne se perd", () => {
-    const headers = [
-      header("fil", 9, { thread: true }),
-      header("a", 1),
-      header("pastille", 3),
-      header("echanges", 4, { agent: "veille" }),
-      header("auto", 5, { origin: { reference: "auto/x", title: "Auto" } }),
-      header("archivee", 6, { archived: true }),
-    ];
-    // Une fiche retirée (Veille absente des agents au travail) : ses conversations reviennent à Alfred.
-    expect(historyOf(headers, "alfred", [], "fil").map(({ id }) => id)).toEqual(["auto", "echanges", "pastille", "a"]);
-    expect(historyOf(headers, "veille", [{ id: "veille" }], undefined).map(({ id }) => id)).toEqual(["echanges"]);
   });
 });
 

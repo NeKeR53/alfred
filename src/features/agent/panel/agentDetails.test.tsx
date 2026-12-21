@@ -4,7 +4,6 @@
  * jetons seulement fiables, panne dite à sa place même repliée, service muet.
  */
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Snapshot } from "../../../lib/types";
 import { forgetDomainStores } from "../../../shell/domainStore";
@@ -287,13 +286,12 @@ describe("panneau d’un agent (AP-17)", () => {
     await findConversationTitle("Alfred");
     await waitFor(() => expect(topics()).toContain("Mémoire14 notes"));
     await waitFor(async () => expect(await region("Automatisations")).toHaveTextContent("Point du matin"));
-    expect(regionNames()).toEqual(["Alfred", "Travaux en cours", "Conversations", "Automatisations"]);
+    expect(regionNames()).toEqual(["Alfred", "Travaux en cours", "Automatisations"]);
     expect(topics()).toEqual([
       "Mémoire14 notes",
       "Activité sur 7 jours46 tours",
       expect.stringMatching(/^Session\d+ %$/),
       "AccèsDemander hors de ses dossiers",
-      "Modifications et dossier",
     ]);
     const identity = await region("Alfred");
     expect(identity).toHaveTextContent("Claude Code");
@@ -323,29 +321,17 @@ describe("panneau d’un agent (AP-17)", () => {
     expect(access).toHaveTextContent("Accès complet");
     expect(access).toHaveTextContent("Demande avant d’agir");
     expect(await unfold("Mémoire")).toHaveTextContent("Paul préfère un appel.");
-    expect(await region("Conversations")).toHaveTextContent("Factures de novembre");
     // L’état se dit en mots (D-706) : ni point ni pastille de couleur.
     expect(panel().querySelector("[data-section-indicator]")).toBeNull();
     expect(panel().querySelector(".socle-badge")).toBeNull();
   });
 
-  it("les conversations de l’agent sont visibles d’office, celles en cours d’abord (AP-40)", async () => {
-    // Douze échanges passés ; le plus ancien pose une question : il est en tête, avec les cinq plus récents.
-    for (let index = 1; index <= 12; index += 1)
-      database[`v${index}`] = stored(`v${index}`, `Relance ${index}`, NOW - index * 100_000, { agent: "veille" });
-    Object.assign(database.v12, { lastStatus: "done", pendingQuestion: "Quel client ?" });
+  it("ni conversations passées ni dossier de travail : l’agent n’a qu’une conversation, la sienne (AP-42)", async () => {
     render(<Page />);
     await findConversationTitle("Alfred");
-    await openAgent("veille-fil", "Veille");
-    const section = await region("Conversations");
-    expect(within(section).getAllByRole("row")[0]).toHaveTextContent("Relance 12");
-    expect(within(section).getAllByRole("row")).toHaveLength(6);
-    // Celles d’un autre agent n’y sont pas.
-    expect(within(section).queryByText("Factures de novembre")).toBeNull();
-    await userEvent.click(within(section).getByRole("button", { name: /Tout voir/ }));
-    expect(within(section).getAllByRole("row")).toHaveLength(12);
-    await userEvent.click(within(section).getByText("Relance 1"));
-    await waitFor(() => expect(useAgents.getState().activeId).toBe("v1"));
+    expect(regionNames()).not.toContain("Conversations");
+    expect(panel()).not.toHaveTextContent("Factures de novembre");
+    expect(topics().join()).not.toContain("Modifications et dossier");
   });
 
   it("un sujet vide n’est pas montré ; les jetons absents si le chiffre n’est pas fiable", async () => {
@@ -502,23 +488,22 @@ describe("panneau d’un agent (AP-17)", () => {
     expect(section).toHaveTextContent("En pause");
   });
 
-  it("le dépli est gardé ; Git n’est lu qu’une fois les modifications dépliées, ouvertes d’office pour Builder", async () => {
+  it("le dépli est gardé ; le dossier et Git ne servent qu’à Builder, ouverts d’office", async () => {
     const gitReads = () => native.invoke.mock.calls.filter(([name]) => name === "agentWorkspace.gitSummary").length;
     const view = render(<Page />);
     await findConversationTitle("Alfred");
-    expect(regionNames()).not.toContain("Modifications et dossier");
     const before = gitReads();
-    expect(await unfold("Modifications et dossier")).toHaveTextContent("Dossier de travail");
-    await waitFor(() => expect(gitReads()).toBeGreaterThan(before));
+    expect(await unfold("Accès")).toHaveTextContent("Demande avant d’agir");
     // Le panneau se ferme (AppShell le démonte), puis se rouvre : le dépli tient.
     view.unmount();
     render(<Page />);
     await findConversationTitle("Alfred");
-    expect(await region("Modifications et dossier")).toBeInTheDocument();
-    fireEvent.click(await topic(/^Modifications et dossier/));
+    expect(await region("Accès")).toBeInTheDocument();
+    fireEvent.click(await topic(/^Accès/));
 
     await openAgent("builder", "Builder");
     expect(await region("Modifications et dossier")).toHaveTextContent("Dossier de travail");
+    await waitFor(() => expect(gitReads()).toBeGreaterThan(before));
     expect(regionNames()).not.toContain("Automatisations");
   });
 

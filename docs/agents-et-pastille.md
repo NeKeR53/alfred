@@ -1109,13 +1109,12 @@ le texte d’un échec est rouge.
    (« Vous attend », « Au travail », « Disponible »), « harnais · modèle », **mission** ; « Fiche » ouvre Réglages › Agent.
 2. **Travaux en cours** : questions `ask_user` en attente (« Voir »), activités (AP-10, « Arrêter »), réponse en cours,
    étape du plan avec son avancement (tout le plan au dépli), missions encore ouvertes, tâches de fond. Rien : il le dit.
-   Puis ses **conversations**, visibles d’office (AP-40).
 3. **Automatisations** dont l’agent répond ou qui le lancent (A-21, A-25, A-27), par prochain passage : heure, nom, jour
    ou état. Échec lisible sans déplier ; déclencheur, dernier passage, responsable et « Reprendre avec » au dépli. Cinq
    d’emblée, et toutes celles en échec ; « Tout voir » pour les autres. Absentes pour Builder.
 4. **Le reste**, une ligne par sujet, son résumé à droite, son contenu au dépli : modifications (Builder, ouvertes
    d’office), missions et échanges finis (échecs comptés sur la ligne), mémoire et carnet, activité
-   sur 7 jours, session et « Repartir à neuf » (`freshStart`), accès, modifications et dossier. Les **jetons seulement si
+   sur 7 jours, session et « Repartir à neuf » (`freshStart`), accès. Les **jetons seulement si
    le compte est fiable** (décision d’Alexandre) : chaque tour de la période porte ceux de son harnais (Claude Code,
    Codex ; OpenCode pas encore relevé).
 
@@ -1618,7 +1617,7 @@ s’affiche sans être dit ; après une minute de micro ouvert ou de réunion, l
 Demande (2026-12-21) : voir les conversations d’un agent sans passer par « Historique » ; donner à un agent un skill
 activé qui n’est pas dans l’espace.
 
-- **Conversations.** Le panneau de l’agent les montre dans un bloc visible d’office, après « Travaux en cours » : d’abord
+- **Conversations** (retiré par AP-42). Le panneau de l’agent les montre dans un bloc visible d’office, après « Travaux en cours » : d’abord
   toutes celles qui travaillent, attendent ou ne sont pas lues, puis les 5 dernières au repos ; « Tout voir » montre les
   autres. Ce bloc remplace la ligne repliée « Conversations passées ». Rien de plus n’est lu : les en-têtes sont déjà en
   mémoire.
@@ -1643,6 +1642,34 @@ Demande (2026-12-21) : « il écoute mais je dois cliquer pour envoyer, alors qu
   garde son second appui.
 - Cause non confirmée : appui vraiment court, ou relâchement annoncé trop tôt par Windows. Les deux cas passent par ici.
 
+### AP-42. Un agent : une conversation, une fiche courte, tous ses réglages
+
+Demande (2026-12-21) : « quand je clique sur un agent, une seule conversation » ; une fiche sans texte inutile ; des
+agents créés complets ; les mêmes automatisations partout.
+
+- **Conversation.** Le fil de l’agent est la seule conversation à l’écran. Le panneau ne liste ni les autres, ni
+  l’historique. « Modifications et dossier » ne reste que chez Builder.
+- **Fiche.** Aucun texte d’explication sous les champs. Capacités et dossiers sont dans « Options avancées ». Une limite
+  réelle (Codex) garde son avertissement.
+- **Automatisations.** Le panneau et la fiche lisent la même règle (`automationsOf.ts`) : responsable, déclencheur ou
+  étape agent. Avant, la fiche ne lisait que ses déclencheurs et disait « aucune ». Une automatisation agentique dont
+  l’agent est responsable le lance aussi ; avant, elle partait sous Alfred.
+- **Création.** `propose_agent` refuse un nouvel agent sans consignes, skills, capacités et « sans demander » : Alfred dit
+  chacun, même vide (`check_complete`).
+- **OpenCode.** Sous Windows, la clôture ouvre le vrai programme derrière un raccourci (WinGet, scoop, bun, npm :
+  `program.rs`). Un serveur qui ne démarre pas dit son code de sortie et ses dernières lignes. Il n’y a pas de repli sans
+  clôture. Cause sur le poste d’Alexandre : probable, non confirmée.
+
+### AP-43. Alfred délègue d’abord
+
+Demande (2026-12-21) : « sa mission principale c’est de déléguer ; faire lui-même seulement si aucun agent n’existe, et
+proposer d’en créer un ».
+
+- Les consignes d’Alfred donnent chaque agent avec sa mission. Si l’un couvre la demande, même courte, Alfred la lui
+  confie, ne prépare rien à sa place, puis rend son résultat.
+- Aucun agent ne la couvre : Alfred répond, puis propose l’agent du domaine si celui-ci peut revenir.
+- Limite : c’est une consigne au modèle, pas un refus du cœur.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -1666,6 +1693,7 @@ Demande (2026-12-21) : « il écoute mais je dois cliquer pour envoyer, alors qu
 19. AP-37 et AP-38 : agents et automatisations créés par Alfred seul ; une demande dite a toujours sa réponse dite.
 20. AP-40 : conversations d’un agent dès son ouverture, skills du poste sur sa fiche.
 21. AP-41 : après un appui court, la dictée part au silence.
+22. AP-42 et AP-43 : une conversation par agent, fiche courte, création complète ; Alfred délègue d’abord.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

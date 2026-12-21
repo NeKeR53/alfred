@@ -1,7 +1,6 @@
 /** Textos de los agentes de Alfred (`roster`), en español. Referencia: `../fr/roster.ts`. */
 export const roster = {
-  alfredMission:
-    "El agente principal: responde a la burbuja, ayuda en el día a día y confía las tareas grandes a los demás agentes.",
+  alfredMission: "El agente principal: confía cada petición al agente de ese oficio y propone crear uno cuando falta.",
   builderMission: "Construye páginas y módulos: conoce el SDK de Alfred y maneja las herramientas de construcción.",
   agent: "Agente",
   talkTo: (name: string) => `Hablar con ${name}`,
@@ -38,49 +37,34 @@ export const roster = {
   form: {
     newTitle: "Nuevo agente",
     editTitle: (name: string) => `Modificar ${name}`,
-    description: "Guardar vale como aprobación: el agente puede trabajar en cuanto se guarda.",
     name: "Nombre",
     namePlaceholder: "Vigilancia de clientes",
     mission: "Misión",
-    missionDescription: "En una frase: lo que hace por usted.",
     instructions: "Instrucciones",
-    instructionsDescription: "Cómo trabaja: tono, reglas, lo que debe evitar.",
     skills: "Skills permitidos",
     skillsPlaceholder: "Buscar un skill",
     skillsSections: { active: "Activos", space: "En el espacio", local: "En este equipo" },
     skillsLoading: "Leyendo los skills…",
     skillsNone: "Ningún skill en el espacio ni en este equipo.",
     skillsFailed: (reason: string) => `No se pudieron leer los skills: ${reason}`,
-    skillsRule:
-      "Elija entre todos sus skills, del espacio o de este equipo, sin importarlos. Solo se permiten estos skills: el harness rechaza los demás y los de los plugins. Un cambio se aplica desde su próxima sesión.",
-    skillsLimitOpencode:
-      "OpenCode se ejecuta en un sandbox del sistema: solo lee y escribe las carpetas concedidas, comandos incluidos. En Linux, hace falta bubblewrap. En Windows, sus comandos pasan por PowerShell, y no se le puede conceder una unidad de red ni la carpeta de otra cuenta.",
-    skillsLimitCodex:
-      "En Windows, Codex solo rechaza los demás skills a los comandos con «Escribir en su carpeta de trabajo». Sin esta opción, solo las instrucciones se lo impiden.",
+    limitCodex:
+      "En Windows, marque «Escribir en su carpeta de trabajo»: sin esta casilla, Codex no garantiza estos límites.",
+    advanced: "Opciones avanzadas",
     capabilities: "Capacidades de Alfred",
-    capabilitiesRule:
-      "Solo se le permiten estas capacidades: Alfred rechaza las demás (reuniones, documentos, búsqueda…). La memoria y los intercambios entre agentes siguen abiertos a todos.",
     provider: "Arnés",
     providerDefault: "Por defecto",
     model: "Modelo",
-    modelDescription: "Vacío: el modelo por defecto del arnés.",
     withoutAsking: "Sin preguntar",
     workspace: "Escribir en su carpeta de trabajo",
     draft: "Crear un borrador en un servicio, sin enviarlo",
-    draftDescription:
-      "Sin preguntar, solo mediante una función que su módulo declara como borrador. Todo envío espera su acuerdo.",
-    draftIncluded: "Incluido en «Actuar en un servicio».",
     external: "Actuar en un servicio (enviar un correo, crear un ticket)",
     listening: "Iniciar la escucha de una reunión (micrófono y sonido del ordenador)",
-    triggers: "Disparadores",
-    triggersDescription: "Automatizaciones que lo lanzan. Se crean en Actividad.",
+    triggers: "Automatizaciones",
     triggersLoading: "Leyendo las automatizaciones…",
-    triggersNone: "Ninguna automatización lanza una conversación con el agente.",
+    triggersNone: "Ninguna automatización.",
     triggersFailed: (reason: string) => `No se pudieron leer las automatizaciones: ${reason}`,
     folders: "Carpetas",
     foldersOf: (name: string) => `Carpetas de ${name}`,
-    foldersDescription:
-      "Carpetas del ordenador que lee además de su espacio, guardadas en este ordenador (nunca en el espacio). Un cambio vale desde su próxima sesión.",
     foldersLoading: "Leyendo las carpetas…",
     foldersFailed: (reason: string) => `No se pudieron leer las carpetas: ${reason}. Se quedan como están.`,
     foldersNone: "Ninguna carpeta: solo lee su espacio.",
@@ -90,8 +74,6 @@ export const roster = {
     readWrite: "Lectura y escritura",
     allowWrite: (label: string) => `Permitir escribir en ${label}`,
     removeFolder: (label: string) => `Quitar ${label}`,
-    foldersLimitCodex:
-      "En Windows, Codex solo impone las carpetas con «Escribir en su carpeta de trabajo». Sin esta casilla, solo las consignas limitan sus comandos.",
     save: "Guardar",
     cancel: "Cancelar",
     saved: (name: string) => `${name} se ha guardado`,

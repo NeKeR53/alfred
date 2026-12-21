@@ -8,7 +8,6 @@ export const agentPanel: typeof reference = {
   notRead: "Not read",
   more: (name: string) => `More about ${name}`,
   states: { waiting: "Waiting for you", working: "Working", idle: "Available" },
-  conversations: { title: "Conversations" },
   identity: {
     model: "Model",
     defaultHarness: "Default harness",

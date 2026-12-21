@@ -1233,7 +1233,6 @@
   "Onglet {id} ajouté à la page {page}": "Pestaña {id} añadida a la página {page}",
   "Onglet {tab} déplacé vers {to}": "Pestaña {tab} movida a {to}",
   "OpenCode a refusé la demande d’Alfred.": "OpenCode ha rechazado la solicitud de Alfred.",
-  "OpenCode n’a pas démarré son serveur local. Vérifiez son installation (version 2.1 ou plus).": "OpenCode no ha arrancado su servidor local. Compruebe su instalación (versión 2.1 o superior).",
   "OpenCode ne prépare plus de réponse à orienter.": "OpenCode ya no está preparando ninguna respuesta que orientar.",
   "OpenCode prépare déjà une réponse dans cette session.": "OpenCode ya está preparando una respuesta en esta sesión.",
   "Opération de compteur inconnue : {op}": "Operación de contador desconocida: {op}",
@@ -1816,5 +1815,11 @@
   "Son du système non enregistré ({reason}) : seul le micro l’est. {0}": "Audio del sistema no grabado ({reason}): solo se graba el micrófono. {0}",
   "Vérifiez la sortie choisie dans Paramètres Windows → Système → Son.": "Compruebe la salida elegida en Configuración de Windows → Sistema → Sonido.",
   "Vérifiez qu’un micro est branché et choisi comme entrée (Réglages du système → Son), et qu’Alfred y a accès (Réglages du système → Confidentialité et sécurité → Micro).": "Compruebe que hay un micrófono conectado y elegido como entrada (Ajustes del Sistema → Sonido) y que Alfred tiene acceso a él (Ajustes del Sistema → Privacidad y seguridad → Micrófono).",
-  "Vérifiez qu’un micro est branché et choisi par défaut (Paramètres Windows → Système → Son), et que les applications de bureau y ont accès (Paramètres Windows → Confidentialité et sécurité → Microphone).": "Compruebe que hay un micrófono conectado y elegido como predeterminado (Configuración de Windows → Sistema → Sonido) y que las aplicaciones de escritorio tienen acceso a él (Configuración de Windows → Privacidad y seguridad → Micrófono)."
+  "Vérifiez qu’un micro est branché et choisi par défaut (Paramètres Windows → Système → Son), et que les applications de bureau y ont accès (Paramètres Windows → Confidentialité et sécurité → Microphone).": "Compruebe que hay un micrófono conectado y elegido como predeterminado (Configuración de Windows → Sistema → Sonido) y que las aplicaciones de escritorio tienen acceso a él (Configuración de Windows → Privacidad y seguridad → Micrófono).",
+  "arrêté avec le code {code}": "detenido con el código {code}",
+  "arrêté par le système": "detenido por el sistema",
+  "aucune réponse en 30 secondes": "sin respuesta en 30 segundos",
+  "Fiche incomplète, il manque : {0}. Donne chaque réglage de ce nouvel agent (une liste vide si c’est voulu) : ses consignes, les skills de sa mission, ses capacités, ce qu’il fait sans demander.": "Ficha incompleta, falta: {0}. Indique cada ajuste de este nuevo agente (una lista vacía si es intencionado): sus instrucciones, los skills de su misión, sus capacidades, lo que hace sin preguntar.",
+  "OpenCode n’a pas démarré son serveur local : {reason}.": "OpenCode no ha arrancado su servidor local: {reason}.",
+  "OpenCode n’a pas démarré son serveur local : {reason}. OpenCode dit : {said}": "OpenCode no ha arrancado su servidor local: {reason}. OpenCode dice: {said}"
 }

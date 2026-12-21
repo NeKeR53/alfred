@@ -17,7 +17,6 @@ import { invoke, onNativeEvent } from "../../lib/native";
 import { agentEntries } from "../../shell/agentZone";
 import { useShell } from "../../shell/store";
 import type { ConversationHeader } from "../agent/model";
-import { historyOf } from "../agent/thread";
 import { pressRowAction, renderSections, renderWithSocle } from "../space/sections.test-helper";
 import { AgentForm } from "./AgentForm";
 import { useRosterSection } from "./RosterSettings";
@@ -51,14 +50,14 @@ const header = (id: string, agent?: string) =>
   }) as unknown as ConversationHeader;
 
 const history = (headers: ConversationHeader[], agent: string, creator: boolean, extra: RosterAgent[] = [veille]) =>
-  historyOf(headers, agent, workingAgents([...builtInAgents(), ...extra], creator), undefined).map(
-    ({ title }) => title,
-  );
+  headers
+    .filter((item) => agentOfConversation(item, workingAgents([...builtInAgents(), ...extra], creator)) === agent)
+    .map(({ title }) => title);
 
 describe("conversations rangées par agent", () => {
-  it("une conversation sans agent reste à Alfred ; une fiche validée a son historique", () => {
+  it("une conversation sans agent reste à Alfred ; une fiche validée a les siennes", () => {
     const headers = [header("c1"), header("c2", "veille"), header("c3")];
-    expect(history(headers, "alfred", false)).toEqual(["Conversation c3", "Conversation c1"]);
+    expect(history(headers, "alfred", false)).toEqual(["Conversation c1", "Conversation c3"]);
     expect(history(headers, "veille", false)).toEqual(["Conversation c2"]);
   });
 
@@ -252,6 +251,7 @@ describe("Réglages › Agent : vos agents", () => {
     const onClose = vi.fn();
     renderWithSocle(<AgentForm onClose={onClose} />);
     // Les capacités viennent du catalogue : là tout de suite, même quand skills et automatisations ne répondent pas.
+    await user.click(screen.getByRole("button", { name: "Options avancées" }));
     expect(screen.getByText("Capacités d’Alfred")).toBeTruthy();
     expect(screen.getByRole("checkbox", { name: "Base de données" })).toHaveProperty("checked", true);
     const meetings = screen.getByRole("checkbox", { name: "Réunions" });
@@ -281,7 +281,6 @@ describe("Réglages › Agent : vos agents", () => {
     await user.click(outside);
     expect(draft()).toHaveProperty("checked", true);
     expect(draft()).toHaveProperty("disabled", true);
-    expect(screen.getByText("Compris dans « Agir chez un service ».")).toBeTruthy();
     await user.click(screen.getByRole("checkbox", { name: /Lancer l’écoute d’une réunion/ }));
     // Décochée : le brouillon, jamais choisi, ne reste pas.
     await user.click(outside);
@@ -294,8 +293,50 @@ describe("Réglages › Agent : vos agents", () => {
     expect([...saved.withoutAsking].sort()).toEqual(["brouillon", "ecoute"]);
   });
 
-  it("une fiche existante montre ses capacités cochées, pas celles d’office", () => {
+  it("la fiche ne porte ni phrase d’accueil ni texte d’explication (AP-42)", () => {
+    renderWithSocle(<AgentForm initial={{ ...veille, provider: "opencode" }} onClose={() => {}} />);
+    expect(
+      screen.queryByText(/vaut accord|En une phrase|Comment il travaille|Choisissez parmi|bac à sable/),
+    ).toBeNull();
+    // Capacités et dossiers : repliés.
+    expect(screen.queryByText("Capacités d’Alfred")).toBeNull();
+  });
+
+  it("les automatisations de l’agent sont celles de son panneau ; celle qu’il répond est prise par la fiche", async () => {
+    const other = vi.mocked(invoke).getMockImplementation();
+    const item = (id: string, name: string, action: unknown, owner: string) => ({ id, name, action, owner });
+    const agent = { kind: "agent", instruction: "x", maxMinutes: 10 };
+    vi.mocked(invoke).mockImplementation(async (command, args) =>
+      command === "automations.list"
+        ? {
+            automations: [
+              item("releve", "Relève des mails", agent, "veille"),
+              item(
+                "etape",
+                "Tri du soir",
+                { kind: "steps", steps: [{ agent: { id: "veille", instruction: "x" } }] },
+                "veille",
+              ),
+              item("autre", "Point du matin", agent, "alfred"),
+            ],
+          }
+        : other?.(command, args),
+    );
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    renderWithSocle(<AgentForm initial={{ ...veille, triggers: [] }} onClose={onClose} />);
+    expect(await screen.findByRole("checkbox", { name: "Relève des mails" })).toHaveProperty("checked", true);
+    expect(screen.getByRole("checkbox", { name: "Tri du soir" })).toHaveProperty("checked", true);
+    expect(screen.getByRole("checkbox", { name: "Point du matin" })).toHaveProperty("checked", false);
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    // Une étape agent n’est pas un déclencheur de fiche ; l’automatisation agentique, si.
+    expect(calls.find((call) => call.command === "roster.save")?.args).toMatchObject({ triggers: ["releve"] });
+  });
+
+  it("une fiche existante montre ses capacités cochées, pas celles d’office", async () => {
     renderWithSocle(<AgentForm initial={{ ...veille, capabilities: ["documents"] }} onClose={() => {}} />);
+    await userEvent.click(screen.getByRole("button", { name: "Options avancées" }));
     expect(screen.getByRole("checkbox", { name: "Documents" })).toHaveProperty("checked", true);
     expect(screen.getByRole("checkbox", { name: "Base de données" })).toHaveProperty("checked", false);
   });

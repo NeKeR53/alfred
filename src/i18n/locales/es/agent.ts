@@ -449,7 +449,6 @@ export const agent: typeof reference = {
       ].join(" "),
     closedReason: (reason: "stale" | "long" | "fresh") =>
       reason === "long" ? "Sesión demasiado larga" : reason === "fresh" ? "Tema nuevo" : "Sesión caducada",
-    history: "Historial",
     pastTitle: (agent: string) => `Intercambio anterior al hilo de ${agent}`,
     pastDescription: "Este intercambio sigue legible. Para continuar, escriba en el hilo.",
     backToThread: "Volver al hilo",

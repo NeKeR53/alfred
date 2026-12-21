@@ -3,6 +3,8 @@
  * Qui il est, sa mission, ses travaux en cours, ses automatisations ; puis le reste, une ligne par sujet, à déplier.
  *
  * L’état se dit en mots, sans point ni pastille ; une panne se dit à sa place, jamais une absence, même sujet replié.
+ * Un agent a une seule conversation à l’écran, son fil : le panneau ne liste ni les autres ni leur historique (AP-42).
+ * Le dossier et ses modifications ne servent qu’à Builder.
  * Chemin de chargement : `agentPanelData.ts`. Le panneau n’est monté qu’ouvert (AppShell), et un sujet replié n’est pas
  * monté : Git n’est lu qu’une fois les modifications dépliées.
  */
@@ -27,7 +29,6 @@ import { onNativeEvent } from "../../../lib/native";
 import { useRetain } from "../../../shell/domainStore";
 import { notify } from "../../../shell/notifications";
 import { isCreator, useShell } from "../../../shell/store";
-import type { AutomationItem } from "../../automations/api";
 import { type Automation, fromSpace } from "../../automations/model";
 import { automationsStore } from "../../automations/store";
 import { resumeWithAgent } from "../../automations/supervision";
@@ -35,6 +36,7 @@ import { asView, type PillActivity, stopActivity } from "../../pill/activities";
 import { pillWaitingStore } from "../../pill/waiting";
 import { folderLabel, useAgentFolders } from "../../roster/AgentFolders";
 import { AgentIcon } from "../../roster/agentIcon";
+import { automationsOf } from "../../roster/automationsOf";
 import { openAgentCard } from "../../roster/editRequest";
 import {
   ALFRED_AGENT,
@@ -46,14 +48,7 @@ import {
   rosterStore,
   workingAgents,
 } from "../../roster/store";
-import {
-  changesValue,
-  HistoryTree,
-  useConversationTasks,
-  useSpaceChanges,
-  useToday,
-  useWorkspaceGit,
-} from "../ConversationList";
+import { changesValue, useConversationTasks, useSpaceChanges, useToday, useWorkspaceGit } from "../ConversationList";
 import { conversationLabel } from "../conversationTree";
 import { PROVIDER_LABEL } from "../harness/types";
 import { formatDateTimeShort } from "../lib/delivery";
@@ -62,7 +57,7 @@ import { listedConversations } from "../pageOrigin";
 import { useShowsPlanInPanel } from "../planPanel";
 import { useAgents } from "../store";
 import { conversationState } from "../summary";
-import { historyOf, MAX_SESSION_TURNS, sessionHoursOf } from "../thread";
+import { MAX_SESSION_TURNS, sessionHoursOf } from "../thread";
 import {
   type AgentPanelData,
   agentPanelStore,
@@ -175,34 +170,6 @@ function triggerItem(
       </Stack>
     ),
   };
-}
-
-/** Agent que lance l’étape agent d’une action déterministe (A-21) : Alfred sans `id` ; `null` sans étape agent ou pour une page. */
-function stepAgentOf(item: AutomationItem): string | null {
-  if (item.action.kind !== "steps") return null;
-  const agent = item.action.steps.at(-1)?.agent;
-  if (!agent || agent.page) return null;
-  return agent.id ?? ALFRED_AGENT;
-}
-
-/**
- * Automatisations du panneau : celles dont il est responsable (A-27, le cœur le dit dans `owner`), puis celles qui le
- * lancent (déclencheurs de sa fiche, étape agent qui le vise, A-21 et A-25). Sans `owner` (cœur d’avant A-27) : pour
- * Alfred, les automatisations agentiques qu’aucune fiche ne réclame.
- */
-function triggerItemsOf(
-  card: RosterAgent,
-  agents: readonly RosterAgent[],
-  automations: readonly AutomationItem[],
-): AutomationItem[] {
-  if (card.id === BUILDER_AGENT) return [];
-  const claimed = new Set(agents.flatMap((agent) => agent.triggers));
-  const launches = (item: AutomationItem) =>
-    card.id === ALFRED_AGENT
-      ? (item.action.kind === "agent" && !item.action.page && !claimed.has(item.id)) ||
-        stepAgentOf(item) === ALFRED_AGENT
-      : card.triggers.includes(item.id) || stepAgentOf(item) === card.id;
-  return automations.filter((item) => item.owner === card.id || launches(item));
 }
 
 const EXCHANGE_STATUS: Record<string, keyof Labels["exchanges"]["statuses"]> = {
@@ -330,43 +297,6 @@ function coreTopic(
   return built ? [{ ...topic, ...built }] : [];
 }
 
-/** Conversations au repos montrées d’emblée, au plus. Celles qui travaillent ou attendent y sont toutes. */
-const SHOWN_CONVERSATIONS = 5;
-
-/**
- * Conversations de l’agent dès l’ouverture du panneau (AP-40) : celles qui travaillent, attendent, ont échoué ou ne sont
- * pas lues, puis les plus récentes ; « Tout voir » montre les autres.
- */
-function Conversations({
-  history,
-  known,
-  activeId,
-  onOpen,
-}: {
-  history: readonly ConversationHeader[];
-  known: readonly ConversationHeader[];
-  activeId: string | null;
-  onOpen: (id: string) => unknown;
-}) {
-  const t = useT();
-  const runtime = useAgents((state) => state.runtime);
-  const [all, setAll] = useState(false);
-  const isIdle = (header: ConversationHeader) => conversationState(header, runtime[header.id]) === "idle";
-  const active = history.filter((header) => !isIdle(header));
-  const idle = history.filter(isIdle);
-  const shown = [...active, ...(all ? idle : idle.slice(0, SHOWN_CONVERSATIONS))];
-  return (
-    <ProfilePanel.Section title={t.agentPanel.conversations.title}>
-      <HistoryTree history={shown} known={known} activeId={activeId} onOpen={onOpen} />
-      {shown.length < history.length ? (
-        <Text>
-          <Link onPress={() => setAll(true)}>{t.common.seeAll(String(history.length))}</Link>
-        </Text>
-      ) : null}
-    </ProfilePanel.Section>
-  );
-}
-
 /** Session du fil : depuis quand, sa règle, et « Repartir à neuf ». */
 function Session({
   since,
@@ -473,7 +403,7 @@ export function AgentDetails() {
   );
   useRetain(automationsStore);
   const triggerItems = automationsStore.useStore(
-    useShallow((state) => triggerItemsOf(card, agents, state.data?.automations ?? [])),
+    useShallow((state) => automationsOf(card, agents, state.data?.automations ?? [])),
   );
   const automationsError = automationsStore.useStore((state) => (state.data ? undefined : state.error));
   const sessionHours = useAgentPreferences((state) => sessionHoursOf(state.values.sessionHours));
@@ -576,7 +506,6 @@ export function AgentDetails() {
     : percent >= 90
       ? p.session.nearlyFull
       : p.session.fillText(fill?.turns ?? 0, percent);
-  const history = historyOf(headers, agentId, working, threadId);
 
   // Le reste : une ligne par sujet, son résumé à droite.
   const more: ProfileMoreItem[] = [
@@ -698,9 +627,6 @@ export function AgentDetails() {
         />
       ),
     },
-    ...(conversation && !builder
-      ? [{ id: "changes", label: p.changes.title, content: <Changes id={conversation.id} /> }]
-      : []),
   ];
 
   return (
@@ -734,10 +660,6 @@ export function AgentDetails() {
             )
           ) : null}
         </ProfilePanel.Section>
-        {history.length ? (
-          // Une instance par agent : « Tout voir » chez l’un ne vaut pas chez l’autre.
-          <Conversations key={card.id} history={history} known={headers} activeId={activeId} onOpen={open} />
-        ) : null}
         {builder ? null : (
           <ProfilePanel.Section title={p.triggers.title}>
             {automationsError ? (

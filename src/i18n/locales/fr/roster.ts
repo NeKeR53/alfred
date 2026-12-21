@@ -1,7 +1,7 @@
 /** Libellés des agents d’Alfred (`roster`), en français : la référence des autres langues (`../<langue>/roster.ts`). */
 export const roster = {
   alfredMission:
-    "L’agent principal : il répond à la pastille, aide au quotidien et confie les grosses tâches aux autres agents.",
+    "L’agent principal : il confie chaque demande à l’agent de son métier, et propose d’en créer un quand il manque.",
   builderMission: "Construit pages et modules : il connaît le SDK d’Alfred et pilote les outils de construction.",
   agent: "Agent",
   talkTo: (name: string) => `Parler à ${name}`,
@@ -38,49 +38,34 @@ export const roster = {
   form: {
     newTitle: "Nouvel agent",
     editTitle: (name: string) => `Modifier ${name}`,
-    description: "Votre geste vaut accord : l’agent peut travailler dès l’enregistrement.",
     name: "Nom",
     namePlaceholder: "Veille clients",
     mission: "Mission",
-    missionDescription: "En une phrase : ce qu’il fait pour vous.",
     instructions: "Consignes",
-    instructionsDescription: "Comment il travaille : ton, règles, ce qu’il doit éviter.",
     skills: "Skills autorisés",
     skillsPlaceholder: "Chercher un skill",
     skillsSections: { active: "Actifs", space: "Dans l’espace", local: "Sur ce poste" },
     skillsLoading: "Lecture des skills…",
     skillsNone: "Aucun skill dans l’espace ni sur ce poste.",
     skillsFailed: (reason: string) => `Les skills n’ont pas pu être lus : ${reason}`,
-    skillsRule:
-      "Choisissez parmi tous vos skills, de l’espace ou de ce poste, sans les importer. Seuls ces skills lui sont permis : le harnais refuse les autres et ceux des plugins. Un changement vaut dès sa prochaine session.",
-    skillsLimitOpencode:
-      "OpenCode tourne dans un bac à sable du système : il ne lit et n’écrit que les dossiers accordés, commandes comprises. Sous Linux, il faut bubblewrap. Sous Windows, ses commandes passent par PowerShell, et un lecteur réseau ou le dossier d’un autre compte ne peut pas lui être accordé.",
-    skillsLimitCodex:
-      "Sous Windows, Codex ne refuse les autres skills aux commandes qu’avec « Écrire dans son dossier de travail ». Sans cette case, seules les consignes l’en empêchent.",
+    limitCodex:
+      "Sous Windows, cochez « Écrire dans son dossier de travail » : sans cette case, Codex ne garantit pas ces limites.",
+    advanced: "Options avancées",
     capabilities: "Capacités d’Alfred",
-    capabilitiesRule:
-      "Seules ces capacités lui sont permises : Alfred refuse les autres (réunions, documents, recherche…). La mémoire et les échanges entre agents restent ouverts à tous.",
     provider: "Harnais",
     providerDefault: "Par défaut",
     model: "Modèle",
-    modelDescription: "Vide : le modèle par défaut du harnais.",
     withoutAsking: "Sans demander",
     workspace: "Écrire dans son dossier de travail",
     draft: "Créer un brouillon chez un service, sans l’envoyer",
-    draftDescription:
-      "Sans demander, seulement par une fonction que son module déclare « brouillon ». Tout envoi attend votre accord.",
-    draftIncluded: "Compris dans « Agir chez un service ».",
     external: "Agir chez un service (envoyer un mail, créer un ticket)",
     listening: "Lancer l’écoute d’une réunion (micro et son de l’ordinateur)",
-    triggers: "Déclencheurs",
-    triggersDescription: "Automatisations qui le lancent. Elles se créent dans Activité.",
+    triggers: "Automatisations",
     triggersLoading: "Lecture des automatisations…",
-    triggersNone: "Aucune automatisation ne lance de conversation avec l’agent.",
+    triggersNone: "Aucune automatisation.",
     triggersFailed: (reason: string) => `Les automatisations n’ont pas pu être lues : ${reason}`,
     folders: "Dossiers",
     foldersOf: (name: string) => `Dossiers de ${name}`,
-    foldersDescription:
-      "Dossiers de l’ordinateur qu’il lit en plus de son espace, gardés sur cet ordinateur (jamais dans l’espace). Un changement vaut dès sa prochaine session.",
     foldersLoading: "Lecture des dossiers…",
     foldersFailed: (reason: string) => `Les dossiers n’ont pas pu être lus : ${reason}. Ils restent tels quels.`,
     foldersNone: "Aucun dossier : il ne lit que son espace.",
@@ -90,8 +75,6 @@ export const roster = {
     readWrite: "Lecture et écriture",
     allowWrite: (label: string) => `Permettre l’écriture dans ${label}`,
     removeFolder: (label: string) => `Retirer ${label}`,
-    foldersLimitCodex:
-      "Sous Windows, Codex n’impose les dossiers qu’avec « Écrire dans son dossier de travail ». Sans cette case, seules les consignes bornent ses commandes.",
     save: "Enregistrer",
     cancel: "Annuler",
     saved: (name: string) => `${name} est enregistré`,

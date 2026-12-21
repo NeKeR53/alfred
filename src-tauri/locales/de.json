@@ -1233,7 +1233,6 @@
   "Onglet {id} ajouté à la page {page}": "Reiter {id} zur Seite {page} hinzugefügt",
   "Onglet {tab} déplacé vers {to}": "Reiter {tab} nach {to} verschoben",
   "OpenCode a refusé la demande d’Alfred.": "OpenCode hat die Anfrage von Alfred abgelehnt.",
-  "OpenCode n’a pas démarré son serveur local. Vérifiez son installation (version 2.1 ou plus).": "OpenCode hat seinen lokalen Server nicht gestartet. Prüfen Sie seine Installation (Version 2.1 oder höher).",
   "OpenCode ne prépare plus de réponse à orienter.": "OpenCode bereitet keine Antwort mehr vor, die sich lenken ließe.",
   "OpenCode prépare déjà une réponse dans cette session.": "OpenCode bereitet in dieser Sitzung bereits eine Antwort vor.",
   "Opération de compteur inconnue : {op}": "Unbekannte Zähleroperation: {op}",
@@ -1816,5 +1815,11 @@
   "Son du système non enregistré ({reason}) : seul le micro l’est. {0}": "Systemton nicht aufgenommen ({reason}): nur das Mikrofon wird aufgenommen. {0}",
   "Vérifiez la sortie choisie dans Paramètres Windows → Système → Son.": "Prüfen Sie die gewählte Ausgabe unter Windows-Einstellungen → System → Sound.",
   "Vérifiez qu’un micro est branché et choisi comme entrée (Réglages du système → Son), et qu’Alfred y a accès (Réglages du système → Confidentialité et sécurité → Micro).": "Prüfen Sie, ob ein Mikrofon angeschlossen und als Eingang gewählt ist (Systemeinstellungen → Ton) und ob Alfred darauf zugreifen darf (Systemeinstellungen → Datenschutz & Sicherheit → Mikrofon).",
-  "Vérifiez qu’un micro est branché et choisi par défaut (Paramètres Windows → Système → Son), et que les applications de bureau y ont accès (Paramètres Windows → Confidentialité et sécurité → Microphone).": "Prüfen Sie, ob ein Mikrofon angeschlossen und als Standard gewählt ist (Windows-Einstellungen → System → Sound) und ob Desktop-Apps darauf zugreifen dürfen (Windows-Einstellungen → Datenschutz und Sicherheit → Mikrofon)."
+  "Vérifiez qu’un micro est branché et choisi par défaut (Paramètres Windows → Système → Son), et que les applications de bureau y ont accès (Paramètres Windows → Confidentialité et sécurité → Microphone).": "Prüfen Sie, ob ein Mikrofon angeschlossen und als Standard gewählt ist (Windows-Einstellungen → System → Sound) und ob Desktop-Apps darauf zugreifen dürfen (Windows-Einstellungen → Datenschutz und Sicherheit → Mikrofon).",
+  "arrêté avec le code {code}": "mit Code {code} beendet",
+  "arrêté par le système": "vom System beendet",
+  "aucune réponse en 30 secondes": "keine Antwort in 30 Sekunden",
+  "Fiche incomplète, il manque : {0}. Donne chaque réglage de ce nouvel agent (une liste vide si c’est voulu) : ses consignes, les skills de sa mission, ses capacités, ce qu’il fait sans demander.": "Unvollständige Karte, es fehlt: {0}. Geben Sie jede Einstellung dieses neuen Agenten an (eine leere Liste, wenn gewollt): seine Anweisungen, die Skills seiner Aufgabe, seine Fähigkeiten, was er ohne zu fragen tut.",
+  "OpenCode n’a pas démarré son serveur local : {reason}.": "OpenCode hat seinen lokalen Server nicht gestartet: {reason}.",
+  "OpenCode n’a pas démarré son serveur local : {reason}. OpenCode dit : {said}": "OpenCode hat seinen lokalen Server nicht gestartet: {reason}. OpenCode sagt: {said}"
 }

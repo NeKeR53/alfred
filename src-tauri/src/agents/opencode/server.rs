@@ -6,9 +6,9 @@ use super::generated::Client;
 use crate::error::AppError;
 use crate::process_tree::OwnedProcess;
 use std::io::{BufRead, BufReader};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::{path::Path, process::Stdio, time::{Duration, Instant}};
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
@@ -21,7 +21,7 @@ pub(super) struct Server {
     /// Client du flux SSE, sans délai global.
     pub stream: Client,
     process: OwnedProcess,
-    exited: std::sync::Arc<AtomicBool>,
+    exited: Arc<AtomicBool>,
     stopped: AtomicBool,
     /// Dossiers déjà ouverts sur ce serveur, avec l’heure : OpenCode charge les fournisseurs de chacun à sa première
     /// lecture (`models_on`).
@@ -31,9 +31,10 @@ pub(super) struct Server {
 /// Processus du serveur lancé, avant l’appairage.
 struct Launched {
     process: OwnedProcess,
-    stdout: Box<dyn std::io::Read + Send>,
-    /// Attend la fin du processus.
-    wait: Box<dyn FnOnce() + Send>,
+    /// Sortie standard, puis sortie d’erreur si elle n’est pas dans la première.
+    outputs: Vec<Box<dyn std::io::Read + Send>>,
+    /// Attend la fin du processus et rend son code de sortie.
+    wait: Box<dyn FnOnce() -> Option<i64> + Send>,
     base_url: String,
 }
 
@@ -62,16 +63,15 @@ fn direct(program: &Path, cwd: &str, env: Vec<(&'static str, String)>, password:
         .env("OPENCODE_SERVER_PASSWORD", password)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        .stderr(Stdio::piped());
     let (mut child, process) = crate::process_tree::spawn(&mut command)
         .map_err(|error| AppError::new(format!("Impossible de lancer opencode : {error}")))?;
     let stdout = child.stdout.take().ok_or_else(unavailable)?;
+    let stderr = child.stderr.take().ok_or_else(unavailable)?;
     Ok(Launched {
         process,
-        stdout: Box::new(stdout),
-        wait: Box::new(move || {
-            let _ = child.wait();
-        }),
+        outputs: vec![Box::new(stdout), Box::new(stderr)],
+        wait: Box::new(move || child.wait().ok()?.code().map(i64::from)),
         base_url: format!("http://127.0.0.1:{port}"),
     })
 }
@@ -102,7 +102,7 @@ fn restricted(program: &Path, cwd: &str, env: Vec<(&'static str, String)>, passw
         command_line: windows::command_line(program, &args),
         cwd: Path::new(cwd),
         env: variables,
-        merge_errors: false,
+        merge_errors: true,
     };
     let spawned = windows::spawn(launch);
     drop(token);
@@ -111,10 +111,8 @@ fn restricted(program: &Path, cwd: &str, env: Vec<(&'static str, String)>, passw
     let handle = spawned.process;
     Ok(Launched {
         process,
-        stdout: Box::new(spawned.stdout),
-        wait: Box::new(move || {
-            windows::wait(&handle);
-        }),
+        outputs: vec![Box::new(spawned.stdout)],
+        wait: Box::new(move || Some(i64::from(windows::wait(&handle)))),
         base_url: format!("http://127.0.0.1:{port}"),
     })
 }
@@ -165,6 +163,37 @@ fn http(secret: &str, timeout: Option<Duration>) -> Result<reqwest013::Client, A
     builder.build().map_err(|_| unavailable())
 }
 
+/// Garde les dernières lignes dites par le serveur, bornées.
+fn keep_line(said: &Mutex<VecDeque<String>>, line: String) {
+    const LINES: usize = 6;
+    if let Ok(mut said) = said.lock() {
+        if !line.is_empty() {
+            said.push_back(line.chars().take(300).collect());
+            if said.len() > LINES {
+                said.pop_front();
+            }
+        }
+    }
+}
+
+/// Le serveur n’a pas démarré : ce qui s’est passé, et ce qu’OpenCode en a dit. `code` : `None` s’il tournait encore,
+/// `Some(None)` s’il a été tué.
+fn not_started(code: Option<Option<i64>>, said: &str) -> AppError {
+    let reason = match code {
+        None => crate::i18n::fr("aucune réponse en 30 secondes").to_string(),
+        Some(None) => crate::i18n::fr("arrêté par le système").to_string(),
+        // Codes NTSTATUS de Windows : lisibles en hexadécimal.
+        Some(Some(code)) => {
+            let code = if code > 0xFFFF { format!("0x{code:08X}") } else { code.to_string() };
+            crate::i18n::fr(format!("arrêté avec le code {code}"))
+        }
+    };
+    if said.is_empty() {
+        return AppError::new(format!("OpenCode n’a pas démarré son serveur local : {reason}."));
+    }
+    AppError::new(format!("OpenCode n’a pas démarré son serveur local : {reason}. OpenCode dit : {said}"))
+}
+
 impl Server {
     /// Lance le serveur avec `env` (réglages communs à ses sessions) et l'appaire. Avec `sandbox`, le serveur et tout ce
     /// qu’il lance restent dans le bac à sable de la clôture (`enclosure.rs`).
@@ -176,27 +205,34 @@ impl Server {
     ) -> Result<Self, AppError> {
         let password = random_secret();
         let launched = launch(program, cwd, env, &password, sandbox).await?;
-        let stdout = launched.stdout;
-        let (ready_sender, ready) = tokio::sync::oneshot::channel::<bool>();
-        // La sortie standard est lue jusqu’au bout, pour que le serveur ne se bloque jamais.
-        std::thread::spawn(move || {
-            let mut sender = Some(ready_sender);
-            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                if line.contains("listening") {
-                    if let Some(sender) = sender.take() {
-                        let _ = sender.send(true);
+        let (ready_sender, mut ready) = tokio::sync::mpsc::unbounded_channel::<()>();
+        let said = Arc::new(Mutex::new(VecDeque::new()));
+        // Les sorties sont lues jusqu’au bout, pour que le serveur ne se bloque jamais. Leurs dernières lignes disent
+        // pourquoi un serveur n’a pas démarré.
+        for output in launched.outputs {
+            let (sender, said) = (ready_sender.clone(), said.clone());
+            std::thread::spawn(move || {
+                for line in BufReader::new(output).split(b'\n').map_while(Result::ok) {
+                    let line = String::from_utf8_lossy(&line).trim().to_owned();
+                    if line.contains("listening") {
+                        let _ = sender.send(());
                     }
+                    keep_line(&said, line);
                 }
-            }
-        });
-        let exited = std::sync::Arc::new(AtomicBool::new(false));
+            });
+        }
+        // Toutes les sorties fermées (serveur mort) : l’attente finit aussitôt.
+        drop(ready_sender);
+        let exited = Arc::new(AtomicBool::new(false));
         let flag = exited.clone();
         let wait = launched.wait;
+        let (code_sender, code) = tokio::sync::oneshot::channel::<Option<i64>>();
         std::thread::spawn(move || {
-            wait();
+            let code = wait();
             flag.store(true, Ordering::SeqCst);
+            let _ = code_sender.send(code);
         });
-        let ready = tokio::time::timeout(STARTUP_TIMEOUT, ready).await.ok().and_then(Result::ok).unwrap_or(false);
+        let ready = matches!(tokio::time::timeout(STARTUP_TIMEOUT, ready.recv()).await, Ok(Some(())));
         let base_url = launched.base_url;
         let mut server = Self {
             api: Client::new_with_client(&base_url, http(&password, None)?),
@@ -208,10 +244,12 @@ impl Server {
             opened: Mutex::default(),
         };
         if !ready {
+            // Mort de lui-même : son code de sortie. Encore là : il n’a rien dit à temps.
+            let code = tokio::time::timeout(Duration::from_secs(1), code).await.ok().and_then(Result::ok);
             server.stop();
-            return Err(AppError::new(
-                "OpenCode n’a pas démarré son serveur local. Vérifiez son installation (version 2.1 ou plus).",
-            ));
+            let said = said.lock().map(|lines| lines.iter().cloned().collect::<Vec<_>>().join("\n")).unwrap_or_default().replace(&password, "***");
+            log::warn!("opencode serve non démarré ({}, bac à sable : {}) : fin {code:?}, sortie : {said}", program.display(), sandbox.is_some());
+            return Err(not_started(code, &said));
         }
         if let Err(error) = server.pair(&password).await {
             server.stop();
@@ -269,5 +307,25 @@ impl Server {
             Ok(mut opened) => *opened.entry(cwd.to_owned()).or_insert_with(Instant::now),
             Err(_) => Instant::now(),
         }
+    }
+}
+
+#[cfg(test)]
+#[cfg(unix)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// Un serveur qui meurt au démarrage : l’erreur dit son code et ses derniers mots, tout de suite, sans le mot de passe.
+    #[tokio::test]
+    async fn a_server_that_dies_says_why() {
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("opencode");
+        std::fs::write(&program, "#!/bin/sh\necho \"EPERM $OPENCODE_SERVER_PASSWORD\" >&2\nexit 3\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let started = Instant::now();
+        let error = Server::start(&program, &dir.path().to_string_lossy(), Vec::new(), None).await.unwrap_err();
+        assert!(error.message.contains("arrêté avec le code 3") && error.message.contains("EPERM ***"), "{}", error.message);
+        assert!(started.elapsed() < Duration::from_secs(10));
     }
 }

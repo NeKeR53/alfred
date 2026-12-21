@@ -447,7 +447,6 @@ export const agent = {
       ].join(" "),
     closedReason: (reason: "stale" | "long" | "fresh"): string =>
       reason === "long" ? "Session trop longue" : reason === "fresh" ? "Sujet nouveau" : "Session périmée",
-    history: "Historique",
     pastTitle: (agent: string) =>
       `Échange antérieur au fil ${/^[aeiouyéèêàâîôûh]/i.test(agent) ? "d’" : "de "}${agent}`,
     pastDescription: "Cet échange reste lisible. Pour continuer, écrivez dans le fil.",
