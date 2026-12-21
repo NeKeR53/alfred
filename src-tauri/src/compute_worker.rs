@@ -122,12 +122,11 @@ pub fn threads() -> usize {
     (std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get) / 2).clamp(4, 8)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
     /// Réponses, échec, arrêt, chargement refusé (faux processus).
-    #[cfg(unix)]
     #[test]
     fn the_worker_answers_and_its_failures_are_told() {
         let dir = tempfile::tempdir().unwrap();

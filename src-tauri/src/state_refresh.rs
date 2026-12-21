@@ -334,7 +334,7 @@ fn input_for(target: &StateTarget, param: Option<&str>) -> Map<String, Value> {
 }
 
 /// Lance ce qui est dû : un passage de la boucle. Rend les lectures lancées (les tests les attendent).
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub fn tick(state: &Arc<AppState>) -> Vec<tokio::task::JoinHandle<()>> {
     pass(state).0
 }
@@ -695,13 +695,13 @@ pub fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppR
     Some(result.map_err(|error: AppError| error))
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn is_tracked(key: &str) -> bool {
     registry().statuses.contains_key(key)
 }
 
 /// Redémarrage d’Alfred, pour les tests : plus d’abonnement ni de rafraîchissement dans cet espace.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn drop_registry_for_tests(root: &str) {
     let mut registry = registry();
     registry.subscriptions.retain(|_, subscription| subscription.target.scope.space != root);

@@ -1278,7 +1278,7 @@ pub async fn ask_and_wait(state: &AppState, question: Question, wait: Duration) 
 }
 
 /// Question posée par l’étape « Demander à l’utilisateur » de l’automatisation `automation`, pour les tests.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub fn queued_for(automation: &str) -> Option<Question> {
     pill().queue.iter().find(|question| question.automation.as_deref() == Some(automation)).cloned()
 }

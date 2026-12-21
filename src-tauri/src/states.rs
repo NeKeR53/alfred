@@ -854,12 +854,12 @@ pub(crate) fn drop_memory_for_tests(root: &str) {
     store.total = store.entries.values().map(|stored| stored.size).sum();
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn publish_for_tests(state: &std::sync::Arc<AppState>, args: &Value) -> Value {
     publish(state, args).unwrap()
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn read_for_tests(state: &AppState, args: &Value) -> Value {
     read(state, args).unwrap()
 }

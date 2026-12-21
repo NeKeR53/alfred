@@ -2981,6 +2981,7 @@ mod tests {
         (state, space)
     }
 
+    #[cfg(unix)]
     async fn serve(state: &Arc<AppState>) -> u16 {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -3612,6 +3613,7 @@ mod tests {
 
     /// L’interface simulée : elle répond à chaque demande de passage agentique (« done », avec un compte rendu), aux
     /// notifications et aux appels uniques au modèle, et garde ce qu’on lui a demandé.
+    #[cfg(unix)]
     fn simulated_ui(state: &Arc<AppState>) -> Arc<std::sync::Mutex<Vec<(String, Value)>>> {
         let asked = Arc::new(std::sync::Mutex::new(Vec::<(String, Value)>::new()));
         let mut events = state.events.subscribe();
@@ -3634,6 +3636,7 @@ mod tests {
         asked
     }
 
+    #[cfg(unix)]
     async fn wait_for_run(state: &AppState, space: &Space, id: &str, count: usize) -> Vec<Value> {
         for _ in 0..100 {
             let done: Vec<Value> = journal(state, space)
@@ -3839,15 +3842,18 @@ mod tests {
         listed["automations"].as_array().unwrap().iter().find(|item| item["id"] == json!(id)).unwrap().clone()
     }
 
+    #[cfg(unix)]
     fn reports(state: &AppState, space: &Space, id: &str) -> Vec<Value> {
         let db = state.app_db.lock().unwrap();
         supervision::read_reports_for_test(&db, &space_key(space), id)
     }
 
+    #[cfg(unix)]
     fn agent_requests(asked: &Arc<std::sync::Mutex<Vec<(String, Value)>>>) -> Vec<Value> {
         asked.lock().unwrap().iter().filter(|(name, _)| name == "automation:agent").map(|(_, payload)| payload.clone()).collect()
     }
 
+    #[cfg(unix)]
     async fn wait_until(mut done: impl FnMut() -> bool) {
         for _ in 0..100 {
             if done() {
@@ -4077,6 +4083,7 @@ mod tests {
         assert_eq!(row["proposal"], Value::Null);
     }
 
+    #[cfg(unix)]
     async fn ask_and_answer(state: &Arc<AppState>, id: &str, choice: Option<usize>) -> Value {
         let run = tokio::spawn({
             let (state, id) = (state.clone(), id.to_string());
