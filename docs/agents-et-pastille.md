@@ -1572,6 +1572,7 @@ Causes trouvées dans le code, et corrections :
 
 Échap, « Arrêter la voix » et une nouvelle dictée coupent toujours la phrase en cours. Limites : un tour en erreur
 s’affiche sans être dit ; après une minute de micro ouvert ou de réunion, la réponse reste écrite seulement.
+
 ### AP-39. La pastille montre tout, sur la longueur
 
 - Demande (2026-12-21) : « Je veux une pastille qui par défaut affiche toutes les infos que je veux. Donc pas de replier
