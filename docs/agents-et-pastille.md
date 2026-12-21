@@ -460,7 +460,8 @@ X états. »
   c’est impossible ; l’activité reste alors.
 - Pastille compacte en bas de l’écran tant qu’une activité tourne : la principale (l’écoute d’abord, puis la plus
   récente), son signe (le flux du son pour l’écoute) et « +n ». Un clic la déplie en liste. Une question, la dictée ou
-  une réponse passent devant ; l’activité revient ensuite.
+  une réponse passent devant ; l’activité revient ensuite. L’écoute d’une réunion, elle, reste visible sous la réflexion,
+  la réponse ou la question (pas pendant la dictée ni la saisie) : un micro ouvert se voit toujours.
 - Réglage dans Réglages › Arrière-plan › Pastille : ne pas montrer les activités. Le menu de l’icône les liste aussi.
 
 Raison : voir ce qu’Alfred fait sans ouvrir sa fenêtre, et pouvoir l’arrêter.
@@ -885,6 +886,20 @@ pas ».
 - L’enregistreur part dès que le micro répond. Le son du système, le transcripteur et la séparation des voix se
   préparent pendant que le son s’écrit. `notice` dit ce qui manque, avec le geste à faire.
 - Une ligne des consignes d’Alfred donne la commande : un seul appel, sans guide.
+- Le reste du parcours (2026-12-21, « il tourne en boucle », « je parle, pas d’animation », « encore déformée ») :
+  - La réponse de `meeting_start` ne disait pas de finir le tour : l’agent relisait la transcription, et la pastille
+    restait sur « Alfred réfléchit… », qui cachait l’écoute. La consigne le dit, `meeting_read` aussi.
+  - Le micro de la dictée s’ouvrait après le chargement du modèle (120 s au plus), sous « Je vous écoute… ». Il s’ouvre
+    d’abord ; la transcription attend le modèle (`voice::listen_start`, `watch_press`). La transcription ne retient plus
+    le micro : un nouvel appui l’ouvre tout de suite.
+  - Micro muet : dictée fermée avec sa raison après 4 s sans échantillon, ou à la fin si tout est silence parfait. En
+    réunion, 3 s sans échantillon : avis, réouverture du micro par défaut toutes les 5 s, son du système enregistré
+    pendant ce temps (`capture::Opened::reopen_mic`). La pastille montre « Le micro ne donne aucun son ».
+  - PowerShell et `alfred.cmd` retirent les guillemets du JSON : `ask_user --choices '["A","B"]'` était refusé, et
+    l’agent le relançait. Une liste se lit aussi sans guillemets, ou en répétant l’option (`agent_cli::list_value`).
+  - Fenêtre : chaque taille partait dans sa propre tâche, sans ordre. Une seule file les applique, la dernière demande
+    compte (`pill::change_windows`). `scripts/socle-check.mjs` refuse de lancer ou construire avec une socle-ui trop vieille.
+  - Non vérifié : Windows, un vrai micro, un vrai Codex.
 - Reste : une écriture (`alfred run`) attend toujours son accord dans la commande, donc 10 s seulement avec Codex.
 
 **Limites (AP-14).**

@@ -18,6 +18,9 @@ pnpm install
 pnpm tauri dev
 ```
 
+`pnpm dev` et `pnpm build` refusent une socle-ui plus ancienne que celle du dépôt, et donnent ces commandes : `git pull`
+seul ne la met pas à jour.
+
 L’interface est servie sur `http://localhost:14730` et le backend écoute sur le port `14731`. En développement, un
 navigateur ouvert sur `http://localhost:14730` passe par le même backend (pont HTTP réservé au développement).
 

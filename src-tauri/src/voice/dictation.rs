@@ -229,6 +229,11 @@ impl LocalDictation {
         }
     }
 
+    /// Le fichier du modèle est-il là ? Dit tout de suite, sans rien charger.
+    pub fn check(&self) -> Result<(), VoiceError> {
+        if self.model.is_file() { Ok(()) } else { Err(VoiceError::ModelMissing(self.model.clone())) }
+    }
+
     /// Charge le modèle s'il ne l'est pas encore.
     pub async fn warm_up(&self) -> Result<(), VoiceError> {
         self.ready().await.map(|_| ())
@@ -243,9 +248,7 @@ impl LocalDictation {
             return Ok(Arc::clone(worker));
         }
         *slot = None;
-        if !self.model.is_file() {
-            return Err(VoiceError::ModelMissing(self.model.clone()));
-        }
+        self.check()?;
         let cpu_only = self.cpu_only.load(Ordering::SeqCst);
         let started = match Worker::start(&self.launch, &self.model, cpu_only).await {
             Err(Failure::Crashed(reason)) if !cpu_only => {
@@ -323,8 +326,14 @@ pub(super) fn clean_transcript(text: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
+
+    /// Un processus dont le modèle met `seconds` secondes à se charger.
+    #[cfg(unix)]
+    pub fn slow(dir: &std::path::Path, seconds: u32) -> LocalDictation {
+        fake(dir, &format!("time.sleep({seconds})"), "say(kind='text', id=request['id'], text='%s %d' % (request['language'], request['samples']))")
+    }
 
     #[test]
     fn annotations_are_removed() {

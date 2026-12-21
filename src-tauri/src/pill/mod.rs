@@ -369,6 +369,22 @@ impl Pill {
         Effect::Send { conversation: None, text, question: None, contexts: vec![pill_context()] }
     }
 
+    /// Les mots d’une dictée finie. Une autre dictée ou une saisie a pu commencer pendant leur transcription (`true`) :
+    /// ils partent quand même, et la pastille garde ce que l’utilisateur fait maintenant.
+    fn route_said(&mut self, text: &str, generation: u64) -> (Effect, bool) {
+        if self.generation == generation {
+            return (self.route(text), false);
+        }
+        let (phase, current) = (self.phase.clone(), self.generation);
+        if text.trim().is_empty() {
+            return (Effect::None, true);
+        }
+        let effect = self.route(text);
+        self.phase = phase;
+        self.generation = current;
+        (effect, true)
+    }
+
     /// « Autorise » ou « refuse », dit à la voix, pour une carte d’accord doublée.
     fn spoken_approval(&mut self, question: &Question, approval: &questions::Approval, text: &str) -> Effect {
         let said = text.to_lowercase();
@@ -683,19 +699,33 @@ fn refresh_windows(_state: &AppState) {
 /// Ouvre ou ferme les fenêtres voulues. La pastille compacte reste tant qu’une activité se montre (AP-10).
 fn show_windows(pill_window: bool, overlay: bool, focus: bool) {
     let pill_window = pill_window || (!overlay && activities::shown());
+    change_windows(windows::Change { shown: Some((pill_window, overlay)), focus, size: None });
+}
+
+/// Une seule tâche touche les fenêtres, dans l’ordre des demandes. Une tâche par demande les croisait : une ancienne
+/// petite taille s’appliquait après la grande et la carte restait coupée, ou une fermeture suivait l’ouverture.
+fn change_windows(change: windows::Change) {
+    static WANTED: Mutex<windows::Change> = Mutex::new(windows::Change { shown: None, focus: false, size: None });
+    static RUNNING: Mutex<bool> = Mutex::new(false);
     let Some(app) = APP.get().cloned() else { return };
+    WANTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).merge(change);
+    if std::mem::replace(&mut *RUNNING.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), true) {
+        return;
+    }
     // Hors du fil des événements : construire une fenêtre depuis le gestionnaire du raccourci bloquerait Windows.
     background(async move {
-        if overlay {
-            windows::close_pill(&app);
-            windows::show_overlay(&app);
-        } else {
-            windows::close_overlay(&app);
-            if pill_window {
-                windows::show_pill(&app, focus);
-            } else {
-                windows::close_pill(&app);
-            }
+        loop {
+            let change = {
+                // Le verrou de la tâche couvre la lecture : une demande arrivée ici est vue, ou lance la suivante.
+                let mut running = RUNNING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                let change = std::mem::take(&mut *WANTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
+                if change.is_empty() {
+                    *running = false;
+                    return;
+                }
+                change
+            };
+            windows::apply(&app, change).await;
         }
     });
 }
@@ -820,29 +850,55 @@ fn send_dictation(state: &Arc<AppState>) {
         }
         pill.phase = Phase::Thinking;
     }
+    let generation = pill().generation;
     publish(state, false);
     let state = state.clone();
     background(async move {
-        let stopped = {
+        // Le verrou ne couvre que le micro : pendant une transcription longue, un nouvel appui l’ouvre tout de suite.
+        let heard = {
             let _voice = voice_lock().lock().await;
-            crate::voice::listen_stop(&state, crate::voice::PILL_OWNER).await
+            crate::voice::listen_end(&state, crate::voice::PILL_OWNER).await
         };
-        match stopped {
-            Ok(result) => {
-                let text = result["text"].as_str().unwrap_or_default().to_string();
-                let mut effect = pill().route(&text);
+        let said = match heard {
+            Ok(heard) => heard.text().await,
+            Err(error) => Err(error),
+        };
+        match said {
+            Ok(text) => {
+                let (mut effect, newer) = pill().route_said(&text, generation);
                 voice_request(&mut effect);
-                run(&state, effect).await;
+                match effect {
+                    // La réponse de ces mots-là viendra en compte rendu, quand la pastille sera libre.
+                    Effect::Send { conversation, text, question, contexts } if newer => {
+                        publish(&state, false);
+                        send(&state, generation, conversation, text, question, contexts).await;
+                    }
+                    _ => run(&state, effect).await,
+                }
             }
             // Le micro n’a pas pu s’ouvrir : la panne est déjà dite par l’appui.
             Err(_) if matches!(pill().phase, Phase::Failed { .. }) => {}
             Err(error) => {
-                let generation = pill().generation;
                 pill().failed(generation, None, &error.message, None);
                 publish(&state, false);
             }
         }
     });
+}
+
+/// La dictée ne peut pas aboutir (modèle qui ne se charge pas, micro muet) : le micro se ferme, la pastille le dit.
+pub(crate) async fn listening_failed(state: &Arc<AppState>, message: &str) {
+    let _voice = voice_lock().lock().await;
+    let generation = {
+        let pill = pill();
+        if pill.phase != Phase::Listening {
+            return;
+        }
+        pill.generation
+    };
+    let _ = crate::voice::listen_cancel(state, crate::voice::PILL_OWNER).await;
+    pill().failed(generation, None, message, None);
+    publish(state, false);
 }
 
 /// La pastille s’ouvre en saisie au clavier ; la voix d’Alfred et le micro se ferment.
@@ -1363,9 +1419,7 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
         "pill.resize" => {
             let width: f64 = arg(args, "width")?;
             let height: f64 = arg(args, "height")?;
-            if let Some(app) = APP.get().cloned() {
-                background(async move { windows::resize_pill(&app, width, height) });
-            }
+            change_windows(windows::Change { size: Some((width, height)), ..Default::default() });
             return Ok(Value::Null);
         }
         "pill.focus" => {
@@ -1591,6 +1645,28 @@ mod tests {
         assert_eq!(pill.view("").waiting, vec!["c2".to_string()], "une question en cours d’envoi n’attend plus");
         pill.delivered(&first.id);
         assert_eq!(pill.queue.len(), 1);
+    }
+
+    /// Une seconde dictée commence pendant la transcription de la première : les mots partent, le micro reste montré,
+    /// et la réponse de la première ne remplace pas la seconde.
+    #[test]
+    fn words_transcribed_late_do_not_take_the_place_of_a_new_dictation() {
+        let mut pill = Pill::default();
+        pill.start_listening();
+        let first = pill.generation;
+        pill.phase = Phase::Thinking;
+        pill.start_listening();
+        let (effect, newer) = pill.route_said("ouvre le suivi", first);
+        assert!(newer && matches!(&effect, Effect::Send { text, .. } if text == "ouvre le suivi"), "{effect:?}");
+        assert_eq!(pill.phase, Phase::Listening);
+        pill.replied(first, "c1", "C’est ouvert.", now_ms());
+        assert_eq!(pill.phase, Phase::Listening);
+        assert_eq!(pill.route_said("", first), (Effect::None, true));
+        assert_eq!(pill.phase, Phase::Listening);
+        // Sans rien de nouveau, comme avant.
+        let current = pill.generation;
+        assert!(!pill.route_said("ouvre le suivi", current).1);
+        assert_eq!(pill.phase, Phase::Thinking);
     }
 
     #[test]
