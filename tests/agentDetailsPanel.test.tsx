@@ -19,11 +19,11 @@ it("fermé au premier lancement, monté à l’ouverture, ouverture gardée", as
   expect(await screen.findByText("Que puis-je faire pour vous ?")).toBeVisible();
 
   // Fermé : rien n’est monté, rien n’est lu.
-  expect(screen.queryByRole("region", { name: "Identité" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Fiche" })).not.toBeInTheDocument();
   expect(backend.commandsCalled()).not.toContain("roster.panel");
 
   await user.click(screen.getByRole("button", { name: "Afficher Panneau de droite" }));
-  expect(await screen.findByRole("region", { name: "Identité" })).toBeVisible();
+  expect(await screen.findByRole("button", { name: "Fiche" })).toBeVisible();
   await waitFor(() => expect(backend.commandsCalled().filter((command) => command === "roster.panel")).toHaveLength(1));
   expect(localStorage.getItem("alfred.agents.detailsOpen")).toBe("true");
 });

@@ -249,7 +249,8 @@ describe("page Agent", () => {
     );
     await findConversationTitle("Alfred");
     const panel = screen.getByLabelText("Détail");
-    // Le panneau de l’agent (AP-17) : les modifications passent dans un repli, en bas.
+    // Le panneau de l’agent (AP-17) : les modifications sont dans la vue « Historique ».
+    fireEvent.click(await within(panel).findByRole("tab", { name: "Historique" }));
     expect(await within(panel).findByRole("region", { name: "Modifications et dossier" })).toBeInTheDocument();
     expect(within(panel).queryByRole("region", { name: "Conversations" })).toBeNull();
   });
@@ -467,13 +468,8 @@ describe("page Agent", () => {
     expect(dialog).toHaveTextContent("cat a.txt");
     fireEvent.click(within(dialog).getAllByRole("button", { name: "Fermer" })[0] as HTMLElement);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    // Panneau de l’agent (AP-17) : ce qui tourne en arrière-plan vient tôt ; les modifications, repliées, en bas.
-    const regions = within(screen.getByLabelText("Détail"))
-      .getAllByRole("region")
-      .map((node) => node.getAttribute("aria-label") ?? node.textContent);
-    expect(regions.findIndex((name) => name?.startsWith("Tâches"))).toBeLessThan(
-      regions.findIndex((name) => name?.startsWith("Modifications")),
-    );
+    // Panneau de l’agent (AP-17) : ce qui tourne en arrière-plan suit l’en-tête, dans la première vue.
+    expect(within(screen.getByLabelText("Détail")).getAllByRole("region").indexOf(section)).toBe(1);
     // Sans arrêt possible (Codex), pas de bouton.
     expect(within(section).queryByRole("button", { name: "Arrêter sleep 60" })).toBeNull();
     fireEvent.click(within(section).getByRole("button", { name: "Arrêter npm run dev" }));
@@ -492,9 +488,7 @@ describe("page Agent", () => {
       </aside>,
     );
     await findConversationTitle("Alfred");
-    expect(
-      await within(screen.getByLabelText("Détail")).findByRole("region", { name: "Modifications et dossier" }),
-    ).toBeInTheDocument();
+    expect(await within(screen.getByLabelText("Détail")).findByRole("tab", { name: "En cours" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Plan" })).toBeNull();
   });
 

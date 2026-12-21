@@ -152,7 +152,7 @@ export function GitSummaryPill({ git }: { git: GitChanges }) {
 }
 
 /** Valeur d’une ligne de modifications : lignes ajoutées et retirées, sinon le nombre de fichiers. */
-function changesValue(files: number, lines?: { added: number; removed: number }) {
+export function changesValue(files: number, lines?: { added: number; removed: number }) {
   return lines ? <DiffStat {...lines} /> : messages().agent.git.files(files);
 }
 
@@ -199,11 +199,10 @@ function useMissingLines(conversation?: Conversation) {
  * Fichiers de l’espace modifiés par la conversation ouverte, tour après tour : chaque tour les relève entre ses deux
  * photos de l’espace (ou, pour un tour plus ancien, dans son commit).
  */
-function SpaceChanges({ conversation }: { conversation: Conversation }) {
-  const t = useT();
+export function useSpaceChanges(conversation: Conversation): ReactNode | undefined {
   const recovered = useMissingLines(conversation);
   const files = [...new Set(conversation.turns.flatMap((turn) => turn.changedFiles ?? []))];
-  if (!files.length) return null;
+  if (!files.length) return undefined;
   // Lignes cumulées sur tous les tours ; sans aucun compte (binaires, historique illisible), le nombre de fichiers.
   const counted = conversation.turns.flatMap((turn) =>
     Object.values(turn.changedLines ?? (turn.commit ? recovered[turn.commit] : undefined) ?? {}),
@@ -212,9 +211,13 @@ function SpaceChanges({ conversation }: { conversation: Conversation }) {
     (sum, counts) => ({ added: sum.added + counts.added, removed: sum.removed + counts.removed }),
     { added: 0, removed: 0 },
   );
-  return (
-    <PropertyRow label={t.agent.git.byAgent} value={changesValue(files.length, counted.length ? totals : undefined)} />
-  );
+  return changesValue(files.length, counted.length ? totals : undefined);
+}
+
+function SpaceChanges({ conversation }: { conversation: Conversation }) {
+  const t = useT();
+  const changes = useSpaceChanges(conversation);
+  return changes ? <PropertyRow label={t.agent.git.byAgent} value={changes} /> : null;
 }
 
 /**

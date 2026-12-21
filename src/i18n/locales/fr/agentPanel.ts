@@ -3,12 +3,12 @@ const plural = (count: number, one: string, many: string) => (count > 1 ? many :
 /** Panneau de droite d’un agent (AP-17) : ses sections, dans l’ordre du panneau. */
 export const agentPanel = {
   failed: (reason: string) => `Section non lue : ${reason}`,
+  views: { current: "En cours", profile: "Profil" },
+  history: { title: "Conversations passées" },
   identity: {
-    title: "Identité",
     defaultHarness: "Harnais par défaut",
     defaultModel: "modèle par défaut",
     card: "Fiche",
-    tags: "État de l’agent",
     sandboxActive: "Bac à sable actif",
     sandboxOpen: "Accès complet",
     sandboxLimited: {
@@ -16,28 +16,22 @@ export const agentPanel = {
       codexWindowsAsk: "Sans bac à sable sous Windows",
       codexFullAuto: "Sans bac à sable en autonomie totale",
     },
-    asksFirst: "Demande avant d’agir",
-    draftsFreely: "Brouillons sans demander",
-    autonomous: "Autonome",
   },
   now: {
     title: "Maintenant",
+    nothing: "Rien en cours pour le moment.",
     question: "Question",
     waitingIn: (where: string) => `Vous attend dans ${where}`,
     inThread: "le fil",
     see: "Voir",
     stop: "Arrêter",
     notStopped: "Activité non arrêtée",
-    questionsWaiting: (count: number) => `${count} ${plural(count, "question en attente", "questions en attente")}`,
-    activitiesRunning: (count: number) => `${count} ${plural(count, "activité en cours", "activités en cours")}`,
   },
   triggers: {
     title: "Automatisations",
     next: (when: string) => `Prochain passage ${when}`,
     last: (when: string) => `Dernier passage ${when}`,
     statuses: { ok: "Réussi", error: "Échec", running: "En cours", paused: "En pause", none: "Pas encore lancé" },
-    failedCount: (count: number) => (count > 1 ? `${count} automatisations en échec` : "Dernier passage en échec"),
-    runningCount: (count: number) => `${count} ${plural(count, "automatisation en cours", "automatisations en cours")}`,
     owner: (agent: string) => `Responsable : ${agent}`,
   },
   exchanges: {
@@ -52,9 +46,6 @@ export const agentPanel = {
       information: (peer: string, out: boolean) => (out ? `Information à ${peer}` : `Information de ${peer}`),
       answer: (peer: string, out: boolean) => (out ? `Réponse à ${peer}` : `Réponse de ${peer}`),
     },
-    toDecide: (count: number) => `${count} ${plural(count, "demande à décider", "demandes à décider")}`,
-    failedCount: (count: number) => `${count} ${plural(count, "mission en échec", "missions en échec")}`,
-    runningCount: (count: number) => `${count} ${plural(count, "mission en cours", "missions en cours")}`,
     statuses: {
       running: "En cours",
       waiting: "En attente",
@@ -71,7 +62,6 @@ export const agentPanel = {
     capabilities: "Capacités",
     folders: "Dossiers",
     services: "Services",
-    everything: "Tout",
     everythingScope: "Skills, capacités, dossiers et services",
     none: "Aucun",
     foldersNone: "Son espace seulement",
@@ -85,10 +75,8 @@ export const agentPanel = {
   },
   memory: {
     title: "Mémoire",
-    notebook: "Carnet",
     notes: (count: number) => `${count} ${plural(count, "note", "notes")}`,
     lastNote: "Dernière note",
-    written: "Écrit",
     open: "Ouvrir le carnet",
     modalTitle: (name: string) => `Carnet de ${name}`,
     modalDescription: "Lecture seule : l’agent écrit seul dans son carnet.",
@@ -100,10 +88,7 @@ export const agentPanel = {
   session: {
     title: "Session",
     since: "Depuis",
-    turns: "Tours",
-    fill: "Remplissage avant la prochaine session",
-    fillText: (turns: number, maxTurns: number, kb: number, maxKb: number) =>
-      `${turns} ${plural(turns, "tour", "tours")} sur ${maxTurns} · ${kb} Ko sur ${maxKb} Ko`,
+    fillText: (turns: number, percent: number) => `${turns} ${plural(turns, "tour", "tours")} · pleine à ${percent} %`,
     rule: (hours: number, maxTurns: number) => `Nouvelle session après ${hours} h sans échange ou ${maxTurns} tours`,
     pending: "Session neuve au prochain message",
     freshStart: "Repartir à neuf",
@@ -117,7 +102,6 @@ export const agentPanel = {
     work: "Travail",
     turns: "Tours",
     errors: "Erreurs",
-    errorsCount: (count: number) => `${count} ${plural(count, "erreur", "erreurs")} sur la période`,
     tokens: "Jetons",
   },
   changes: {

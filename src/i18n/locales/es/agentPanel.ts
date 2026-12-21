@@ -5,12 +5,12 @@ const plural = (count: number, one: string, many: string) => (count === 1 ? one 
 /** Libellés du panneau d’un agent en espagnol. Mêmes clés et arguments que `../fr/agentPanel.ts`. */
 export const agentPanel: typeof reference = {
   failed: (reason: string) => `Sección no leída: ${reason}`,
+  views: { current: "En curso", profile: "Perfil" },
+  history: { title: "Conversaciones anteriores" },
   identity: {
-    title: "Identidad",
     defaultHarness: "Arnés por defecto",
     defaultModel: "modelo por defecto",
     card: "Ficha",
-    tags: "Estado del agente",
     sandboxActive: "Entorno aislado activo",
     sandboxOpen: "Acceso completo",
     sandboxLimited: {
@@ -18,29 +18,22 @@ export const agentPanel: typeof reference = {
       codexWindowsAsk: "Sin entorno aislado en Windows",
       codexFullAuto: "Sin entorno aislado en autonomía total",
     },
-    asksFirst: "Pregunta antes de actuar",
-    draftsFreely: "Borradores sin preguntar",
-    autonomous: "Autónomo",
   },
   now: {
     title: "Ahora",
+    nothing: "Nada en curso por ahora.",
     question: "Pregunta",
     waitingIn: (where: string) => `Le espera en ${where}`,
     inThread: "el hilo",
     see: "Ver",
     stop: "Detener",
     notStopped: "Actividad no detenida",
-    questionsWaiting: (count: number) => `${count} ${plural(count, "pregunta en espera", "preguntas en espera")}`,
-    activitiesRunning: (count: number) => `${count} ${plural(count, "actividad en curso", "actividades en curso")}`,
   },
   triggers: {
     title: "Automatizaciones",
     next: (when: string) => `Próxima ejecución ${when}`,
     last: (when: string) => `Última ejecución ${when}`,
     statuses: { ok: "Correcta", error: "Error", running: "En curso", paused: "En pausa", none: "Aún no ejecutada" },
-    failedCount: (count: number) => (count > 1 ? `${count} automatizaciones con error` : "Última ejecución con error"),
-    runningCount: (count: number) =>
-      `${count} ${plural(count, "automatización en curso", "automatizaciones en curso")}`,
     owner: (agent: string) => `Responsable: ${agent}`,
   },
   exchanges: {
@@ -55,9 +48,6 @@ export const agentPanel: typeof reference = {
       information: (peer: string, out: boolean) => (out ? `Información a ${peer}` : `Información de ${peer}`),
       answer: (peer: string, out: boolean) => (out ? `Respuesta a ${peer}` : `Respuesta de ${peer}`),
     },
-    toDecide: (count: number) => `${count} ${plural(count, "solicitud por decidir", "solicitudes por decidir")}`,
-    failedCount: (count: number) => `${count} ${plural(count, "misión con error", "misiones con error")}`,
-    runningCount: (count: number) => `${count} ${plural(count, "misión en curso", "misiones en curso")}`,
     statuses: {
       running: "En curso",
       waiting: "En espera",
@@ -74,7 +64,6 @@ export const agentPanel: typeof reference = {
     capabilities: "Capacidades",
     folders: "Carpetas",
     services: "Servicios",
-    everything: "Todo",
     everythingScope: "Skills, capacidades, carpetas y servicios",
     none: "Ninguno",
     foldersNone: "Solo su espacio",
@@ -88,10 +77,8 @@ export const agentPanel: typeof reference = {
   },
   memory: {
     title: "Memoria",
-    notebook: "Cuaderno",
     notes: (count: number) => `${count} ${plural(count, "nota", "notas")}`,
     lastNote: "Última nota",
-    written: "Escrita",
     open: "Abrir el cuaderno",
     modalTitle: (name: string) => `Cuaderno de ${name}`,
     modalDescription: "Solo lectura: solo el agente escribe en su cuaderno.",
@@ -103,10 +90,8 @@ export const agentPanel: typeof reference = {
   session: {
     title: "Sesión",
     since: "Desde",
-    turns: "Turnos",
-    fill: "Llenado antes de la próxima sesión",
-    fillText: (turns: number, maxTurns: number, kb: number, maxKb: number) =>
-      `${turns} ${plural(turns, "turno", "turnos")} de ${maxTurns} · ${kb} kB de ${maxKb} kB`,
+    fillText: (turns: number, percent: number) =>
+      `${turns} ${plural(turns, "turno", "turnos")} · llena al ${percent} %`,
     rule: (hours: number, maxTurns: number) => `Nueva sesión tras ${hours} h sin intercambio o ${maxTurns} turnos`,
     pending: "Sesión nueva en el próximo mensaje",
     freshStart: "Empezar de cero",
@@ -120,7 +105,6 @@ export const agentPanel: typeof reference = {
     work: "Trabajo",
     turns: "Turnos",
     errors: "Errores",
-    errorsCount: (count: number) => `${count} ${plural(count, "error", "errores")} en el período`,
     tokens: "Tokens",
   },
   changes: {

@@ -1,6 +1,7 @@
 /**
- * Panneau de droite d’un agent (AP-17) : sections dans l’ordre, section vide absente, repli gardé, Builder avec ses
- * modifications visibles, jetons seulement fiables, panne d’une section dite dans la section, service muet.
+ * Panneau de droite d’un agent (AP-17) : en-tête à l’accent, vues et leurs sections dans l’ordre, section vide absente,
+ * vue gardée, aucun point ni pastille d’état, Builder avec ses modifications en cours, jetons seulement fiables, panne
+ * d’une section dite dans la section, service muet.
  */
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -215,25 +216,13 @@ function Page() {
 }
 
 const panel = () => screen.getByLabelText("Détail");
-/** Texte lu d’un titre : sans le point ni le nombre de l’indicateur (`aria-hidden`, D-698). */
-const visibleName = (element: HTMLElement) => {
-  const copy = element.cloneNode(true) as HTMLElement;
-  for (const hidden of copy.querySelectorAll("[aria-hidden='true'], [aria-hidden='']")) hidden.remove();
-  return copy.textContent?.trim() ?? "";
-};
 const regionNames = () =>
   within(panel())
     .getAllByRole("region")
-    .map((region) => {
-      const title = document.getElementById(region.getAttribute("aria-labelledby") ?? "");
-      return title ? visibleName(title) : (region.getAttribute("aria-label") ?? "");
-    });
+    .map((region) => document.getElementById(region.getAttribute("aria-labelledby") ?? "")?.textContent ?? "");
 const region = (name: string | RegExp) => within(panel()).findByRole("region", { name });
-/** Bouton qui replie une section : celui du titre, avec `aria-expanded`. */
-const toggleOf = (section: HTMLElement) =>
-  within(section)
-    .getAllByRole("button")
-    .find((button) => button.hasAttribute("aria-expanded")) as HTMLElement;
+/** Affiche une vue du panneau : « En cours », « Profil » ou « Historique ». */
+const showView = async (name: string) => fireEvent.click(await within(panel()).findByRole("tab", { name }));
 
 async function openAgent(id: string, title: string) {
   await act(() => useAgents.getState().open(id));
@@ -241,7 +230,7 @@ async function openAgent(id: string, title: string) {
 }
 
 describe("panneau d’un agent (AP-17)", () => {
-  it("Alfred : toutes les sections, dans l’ordre, avec leurs données", async () => {
+  it("Alfred : l’en-tête, puis les sections de chaque vue, dans l’ordre, avec leurs données", async () => {
     panels.alfred = alfredData;
     waiting = ["alfred"];
     activities = [
@@ -283,22 +272,20 @@ describe("panneau d’un agent (AP-17)", () => {
     await waitFor(() => expect(regionNames()).toContain("Maintenant"));
     await waitFor(() => expect(regionNames()).toContain("Automatisations"));
     expect(regionNames()).toEqual([
-      "Identité",
+      "Alfred",
       "Maintenant",
       "Automatisations",
       "Missions et échanges",
-      "Accès",
-      "Mémoire",
-      "Session",
       "Activité sur 7 jours",
-      "Historique",
-      "Modifications et dossier",
     ]);
-    const identity = await region("Identité");
-    expect(identity).toHaveTextContent("Alfred");
-    expect(identity).toHaveTextContent("Accès complet");
-    expect(identity).toHaveTextContent("Demande avant d’agir");
+    const identity = await region("Alfred");
+    expect(identity).toHaveTextContent("Claude Code");
     expect(within(identity).getByRole("button", { name: "Fiche" })).toBeInTheDocument();
+    expect(within(identity).getByRole("meter", { name: "Session" })).toHaveAttribute(
+      "aria-valuetext",
+      expect.stringContaining("1 tour"),
+    );
+    expect(within(identity).getByRole("button", { name: "Repartir à neuf" })).toBeInTheDocument();
     const now = await region("Maintenant");
     expect(now).toHaveTextContent("Vous attend dans le fil");
     expect(within(now).getByRole("button", { name: /Voir/ })).toBeInTheDocument();
@@ -306,36 +293,33 @@ describe("panneau d’un agent (AP-17)", () => {
     expect(within(now).getByRole("button", { name: /Arrêter/ })).toBeInTheDocument();
     const triggers = await region("Automatisations");
     expect(triggers).toHaveTextContent("Point du matin");
+    // L’échec se lit sans déplier la ligne.
     expect(triggers).toHaveTextContent("Échec");
+    expect(triggers).toHaveTextContent("Le service n’a pas répondu.");
     expect(await region("Missions et échanges")).toHaveTextContent("Mission confiée à Veille");
-    expect(await region("Accès")).toHaveTextContent("Tout");
-    const memory = await region("Mémoire");
-    expect(memory).toHaveTextContent("14 notes");
-    expect(memory).toHaveTextContent("Paul préfère un appel.");
-    const session = await region("Session");
-    expect(session).toHaveTextContent("1 tour sur 40");
-    expect(within(session).getByRole("button", { name: "Repartir à neuf" })).toBeInTheDocument();
     const activity = await region("Activité sur 7 jours");
     expect(activity).toHaveTextContent("46");
     expect(activity).toHaveTextContent("Jetons");
-    expect(await region("Historique")).toHaveTextContent("Factures de novembre");
+    // L’état se dit en mots (D-703) : ni point ni pastille de couleur.
+    const noIndicator = () => {
+      expect(panel().querySelector("[data-section-indicator]")).toBeNull();
+      expect(panel().querySelector(".socle-badge")).toBeNull();
+    };
+    noIndicator();
 
-    // État des sections (D-698) : un point à gauche du titre, lu par les lecteurs d’écran ; rien à droite du titre.
-    const nowToggle = toggleOf(now);
-    expect(nowToggle).toHaveAccessibleName("Maintenant");
-    expect(nowToggle).toHaveAccessibleDescription("1 question en attente");
-    expect(nowToggle.firstElementChild).toHaveAttribute("data-section-indicator", "warning");
-    expect(within(nowToggle).getByText("1")).toHaveAttribute("aria-hidden", "true");
-    expect(toggleOf(triggers)).toHaveAccessibleDescription("Dernier passage en échec");
-    expect(toggleOf(triggers).firstElementChild).toHaveAttribute("data-section-indicator", "danger");
-    // Une section sans état garde la colonne vide : les titres restent alignés.
-    const accessToggle = toggleOf(await region("Accès"));
-    expect(accessToggle.firstElementChild).toHaveAttribute("data-section-indicator", "");
-    expect(accessToggle).not.toHaveAttribute("aria-describedby");
-    for (const section of within(panel()).getAllByRole("region")) {
-      const headerRow = toggleOf(section).closest("h3")?.parentElement as HTMLElement;
-      expect(headerRow.querySelector(".socle-badge")).toBeNull();
-    }
+    await showView("Profil");
+    expect(regionNames()).toEqual(["Alfred", "Accès", "Mémoire"]);
+    expect(await region("Accès")).toHaveTextContent("Accès complet");
+    expect(await region("Accès")).toHaveTextContent("Demande avant d’agir");
+    const memory = await region("Mémoire");
+    expect(memory).toHaveTextContent("14 notes");
+    expect(memory).toHaveTextContent("Paul préfère un appel.");
+    noIndicator();
+
+    await showView("Historique");
+    expect(regionNames()).toEqual(["Alfred", "Session", "Conversations passées", "Modifications et dossier"]);
+    expect(await region("Conversations passées")).toHaveTextContent("Factures de novembre");
+    noIndicator();
   });
 
   it("une section vide n’est pas montrée ; les jetons absents si le chiffre n’est pas fiable", async () => {
@@ -348,11 +332,11 @@ describe("panneau d’un agent (AP-17)", () => {
     expect(activity).not.toHaveTextContent("Jetons");
     // Rien qui l’attend, aucun échange, carnet vide, pas d’historique : ces sections n’existent pas.
     const names = regionNames();
-    for (const absent of ["Maintenant", "Missions et échanges", "Mémoire", "Historique"])
-      expect(names).not.toContain(absent);
+    for (const absent of ["Maintenant", "Missions et échanges"]) expect(names).not.toContain(absent);
     // Fiche : harnais, modèle, bac à sable de Claude en « Écrire dans son dossier », accès de sa fiche.
-    const identity = await region("Identité");
-    expect(identity).toHaveTextContent("Claude Code · sonnet");
+    expect(await region("Veille")).toHaveTextContent("Claude Code · sonnet");
+    await showView("Profil");
+    expect(regionNames()).not.toContain("Mémoire");
     const access = await region("Accès");
     expect(access).toHaveTextContent("gog");
     await waitFor(() => expect(access).toHaveTextContent("Factures (lecture)"));
@@ -360,14 +344,14 @@ describe("panneau d’un agent (AP-17)", () => {
   });
 
   it.each([
-    [["brouillon"], "Brouillons sans demander", "Crée des brouillons sans demander, demande avant d’envoyer"],
-    [["exterieur"], "Autonome", "Agit sans demander"],
-  ])("ce que la fiche permet chez un service : %j (AP-31)", async (free, badge, services) => {
+    [["brouillon"], "Crée des brouillons sans demander, demande avant d’envoyer"],
+    [["exterieur"], "Agit sans demander"],
+  ])("ce que la fiche permet chez un service : %j (AP-31)", async (free, services) => {
     veilleFree = free;
     render(<Page />);
     await findConversationTitle("Alfred");
     await openAgent("veille-fil", "Veille");
-    expect(await region("Identité")).toHaveTextContent(badge);
+    await showView("Profil");
     expect(await region("Accès")).toHaveTextContent(services);
     expect(await region("Accès")).not.toHaveTextContent("Demande avant d’agir");
   });
@@ -451,26 +435,30 @@ describe("panneau d’un agent (AP-17)", () => {
     await waitFor(() => expect(native.invoke).toHaveBeenCalledWith("automations.seen", { owner: "veille" }));
   });
 
-  it("le repli d’une section est gardé ; les modifications sont repliées, sauf pour Builder", async () => {
+  it("la vue choisie est gardée ; Git n’est lu que dans la vue des modifications, « En cours » pour Builder", async () => {
+    const gitReads = () => native.invoke.mock.calls.filter(([name]) => name === "agentWorkspace.gitSummary").length;
     const view = render(<Page />);
     await findConversationTitle("Alfred");
-    const changes = await region("Modifications et dossier");
-    expect(toggleOf(changes)).toHaveAttribute("aria-expanded", "false");
-    const access = await region("Accès");
-    expect(toggleOf(access)).toHaveAttribute("aria-expanded", "true");
-    fireEvent.click(toggleOf(access));
-    await waitFor(() => expect(toggleOf(access)).toHaveAttribute("aria-expanded", "false"));
+    expect(regionNames()).not.toContain("Modifications et dossier");
+    await showView("Historique");
+    expect(await region("Modifications et dossier")).toHaveTextContent("Dossier de travail");
+    expect(gitReads()).toBeGreaterThan(0);
     // Le panneau se ferme (AppShell le démonte), puis se rouvre : le choix tient.
     view.unmount();
     render(<Page />);
     await findConversationTitle("Alfred");
-    await waitFor(async () => expect(toggleOf(await region("Accès"))).toHaveAttribute("aria-expanded", "false"));
+    expect(await within(panel()).findByRole("tab", { name: "Historique" })).toHaveAttribute("aria-selected", "true");
 
+    await showView("En cours");
     await openAgent("builder", "Builder");
-    const builderChanges = await region("Modifications et dossier");
-    expect(toggleOf(builderChanges)).toHaveAttribute("aria-expanded", "true");
-    expect(builderChanges).toHaveTextContent("Dossier de travail");
+    expect(await region("Modifications et dossier")).toHaveTextContent("Dossier de travail");
     expect(regionNames()).not.toContain("Automatisations");
+  });
+
+  it("rien en cours : la vue le dit", async () => {
+    render(<Page />);
+    await findConversationTitle("Alfred");
+    expect(await within(panel()).findByText("Rien en cours pour le moment.")).toBeInTheDocument();
   });
 
   it("une partie en panne se dit dans sa section, les autres s’affichent", async () => {
@@ -480,6 +468,7 @@ describe("panneau d’un agent (AP-17)", () => {
     const exchanges = await region("Missions et échanges");
     await waitFor(() => expect(exchanges).toHaveTextContent("Section non lue : base de l’espace illisible"));
     expect(within(exchanges).getByRole("alert")).toBeInTheDocument();
+    await showView("Profil");
     expect(await region("Mémoire")).toHaveTextContent("14 notes");
   });
 
@@ -488,18 +477,19 @@ describe("panneau d’un agent (AP-17)", () => {
     const started = performance.now();
     render(<Page />);
     await findConversationTitle("Alfred");
-    const identity = await region("Identité");
-    expect(identity).toHaveTextContent("Alfred");
+    expect(await region("Alfred")).toHaveTextContent("Repartir à neuf");
     expect(performance.now() - started).toBeLessThan(5_000);
-    for (const name of ["Missions et échanges", "Mémoire", "Activité sur 7 jours"])
+    for (const name of ["Missions et échanges", "Activité sur 7 jours"])
       expect(await region(name)).toHaveTextContent("Chargement…");
-    expect(await region("Session")).toHaveTextContent("Repartir à neuf");
+    await showView("Profil");
+    expect(await region("Mémoire")).toHaveTextContent("Chargement…");
+    expect(await region("Accès")).toHaveTextContent("Accès complet");
   });
 
   it("« Repartir à neuf » demande une session neuve au prochain message", async () => {
     render(<Page />);
     await findConversationTitle("Alfred");
-    const session = await region("Session");
+    const session = await region("Alfred");
     fireEvent.click(within(session).getByRole("button", { name: "Repartir à neuf" }));
     await waitFor(() =>
       expect(useAgents.getState().loaded.alfred?.freshStart?.reason).toBe("Demandé par l’utilisateur"),
