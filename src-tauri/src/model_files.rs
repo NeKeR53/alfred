@@ -411,7 +411,8 @@ fn request_failure(failure: &reqwest::Error, what: &str, host: &str) -> String {
         return status_failure(status, what, host);
     }
     if certificate_refused(failure) {
-        return certificate_failure(host);
+        let detail = certificate_diagnostic(failure).map(|cause| format!(" Cause TLS : {cause}.")).unwrap_or_default();
+        return format!("{}{detail}", certificate_failure(host));
     }
     if failure.is_timeout() {
         return crate::i18n::fr(format!("{host} ne répond pas (délai dépassé)."));
@@ -423,7 +424,26 @@ fn request_failure(failure: &reqwest::Error, what: &str, host: &str) -> String {
 }
 
 pub(crate) fn certificate_failure(host: &str) -> String {
-    crate::i18n::fr(format!("le certificat de {host} est refusé : il n’est pas reconnu par le système de cet ordinateur. Installez le certificat de l’entreprise dans le trousseau (Mac) ou le magasin de certificats (Windows)."))
+    crate::i18n::fr(format!("le certificat de {host} est refusé par le client HTTPS d’Alfred."))
+}
+
+/// Une cause TLS issue de la chaîne d'erreurs, sans URL, chemin ni jeton d'accès.
+/// La dernière erreur pertinente est la plus proche de l'échec de vérification.
+fn certificate_diagnostic(error: &(dyn std::error::Error + 'static)) -> Option<String> {
+    let mut current = Some(error);
+    let mut detail = None;
+    while let Some(failure) = current {
+        let text = failure.to_string();
+        let lower = text.to_ascii_lowercase();
+        if (lower.contains("certificate") || lower.contains("unknownissuer") || lower.contains("certificat"))
+            && text.len() <= 180
+            && !["://", "@", "?", "=", "&", "%", "#", "\\", "\n", "\r"].iter().any(|unsafe_part| text.contains(*unsafe_part))
+        {
+            detail = Some(text);
+        }
+        current = failure.source();
+    }
+    detail
 }
 
 fn unreachable_failure(host: &str) -> String {
@@ -440,6 +460,10 @@ pub(crate) fn certificate_refused(error: &(dyn std::error::Error + 'static)) -> 
         current = failure.source();
     }
     false
+}
+
+fn request_host(url: &url::Url) -> String {
+    host(url.as_str())
 }
 
 /// La liste des fichiers d’un modèle (`/api/models/<dépôt>/revision/main`), réduite à ce qu’Alfred lit.
@@ -672,7 +696,7 @@ impl Client<'_> {
                 .map_err(|_| crate::i18n::fr("le jeton contient des caractères interdits.").to_string())?;
             request = request.header(reqwest::header::AUTHORIZATION, value);
         }
-        request.send().await.map_err(|failure| request_failure(&failure, what, &self.host))
+        request.send().await.map_err(|failure| request_failure(&failure, what, &request_host(url)))
     }
 
     /// GET en suivant au plus 10 redirections. `Ok(Err(statut))` : la source refuse.
@@ -1029,6 +1053,22 @@ mod tests {
         assert!(normalize_endpoint("hf.exemple.fr").is_err());
         assert!(normalize_endpoint("https://moi:secret@hf.exemple.fr").is_err());
         assert!(normalize_endpoint("https://hf.exemple.fr/?token=x").is_err());
+    }
+
+    #[test]
+    fn certificate_diagnostic_names_the_tls_cause_without_exposing_addresses() {
+        let unknown = std::io::Error::other("invalid peer certificate: UnknownIssuer");
+        assert_eq!(certificate_diagnostic(&unknown).as_deref(), Some("invalid peer certificate: UnknownIssuer"));
+        let with_url = std::io::Error::other("certificate failure at https://hf.exemple.fr/?token=secret");
+        assert_eq!(certificate_diagnostic(&with_url), None);
+        let with_token = std::io::Error::other("certificate failure token=secret");
+        assert_eq!(certificate_diagnostic(&with_token), None);
+    }
+
+    #[test]
+    fn download_failure_names_the_actual_redirect_host() {
+        let redirect = url::Url::parse("https://storage.exemple.fr/blob?token=secret").unwrap();
+        assert_eq!(request_host(&redirect), "storage.exemple.fr");
     }
 
     #[test]
