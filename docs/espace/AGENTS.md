@@ -82,7 +82,7 @@ L’espace de travail est l’application de l’utilisateur ; il peut en avoir 
 
 ## 2. Méthode et index
 
-Construire est le métier de Builder.
+Builder construit.
 
 **La méthode, pour chaque demande.**
 1. Choisis l’intention de la demande et lance `alfred guide <intention>` : étapes, commandes exactes, exemple entier. Une demande qui en couvre deux (une page qui lit un service) : la marche principale (`page`), qui renvoie à l’autre.
