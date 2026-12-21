@@ -116,9 +116,11 @@ export function sandboxOf(
       if (autonomy === "auto") return { state: "limited", reason: "codexFullAuto" };
       if (autonomy === "ask" && platform === "windows") return { state: "limited", reason: "codexWindowsAsk" };
       return { state: "active" };
-    // OpenCode : clôture du système partout (Seatbelt, bubblewrap, jeton restreint) ; sans elle, la session ne s’ouvre
-    // pas.
+    // OpenCode : clôture du système (Seatbelt, bubblewrap) ; sous Windows, le jeton restreint ne sert que dans les modes
+    // qui bornent l’écriture (AP-68).
     default:
+      if (platform === "windows" && (autonomy === "ask" || autonomy === "auto"))
+        return { state: "limited", reason: "codexWindowsAsk" };
       return { state: "active" };
   }
 }

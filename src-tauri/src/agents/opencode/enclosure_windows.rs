@@ -907,6 +907,7 @@ mod tests {
             cwd: work.clone(),
             folders: vec![crate::agent_skill_fence::AgentFolder { path: read_only.clone(), writable: false }],
             denied: vec![denied.clone()],
+            open: false,
         };
         let plan = enclosure.acl_plan(&runtime);
         let noted = root.join("note.json");
@@ -1063,6 +1064,7 @@ mod tests {
             cwd: work.clone(),
             folders: vec![crate::agent_skill_fence::AgentFolder { path: read_only.clone(), writable: false }],
             denied: vec![denied.clone()],
+            open: false,
         };
         let plan = enclosure.acl_plan(runtime);
         let noted = base.join("note.json");

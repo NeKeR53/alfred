@@ -151,8 +151,8 @@ function ConversationOptions({
 
 /**
  * Agent de la conversation (AP-6), avant le premier message : Alfred, Builder (profil créateur) ou un agent validé de
- * l’espace. Fixé une fois la conversation lancée. Choisir un agent reprend son harnais et son modèle s’il en a, et
- * « Seulement dans son dossier » s’il écrit sans demander. Sans autre agent que Alfred, la puce n’existe pas.
+ * l’espace. Fixé une fois la conversation lancée. Choisir un agent reprend son harnais et son modèle s’il en a ; le
+ * mode reste celui d’Alfred (AP-68). Sans autre agent que Alfred, la puce n’existe pas.
  */
 function RosterChoice({ conversation, disabled }: { conversation: Conversation; disabled: boolean }) {
   const t = useT();
@@ -182,7 +182,6 @@ function RosterChoice({ conversation, disabled }: { conversation: Conversation; 
           ...(agent?.provider
             ? { provider: agent.provider, model: agent.model ?? undefined, effort: agent.effort ?? undefined }
             : {}),
-          ...(agent?.withoutAsking.includes("espace") ? { autonomy: "workspace" as Autonomy } : {}),
         });
       }}
     />

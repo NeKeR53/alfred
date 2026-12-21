@@ -445,7 +445,7 @@ pub(super) fn track_task(tasks: &mut HashMap<String, AgentTask>, message: &Value
 #[derive(Debug, PartialEq)]
 enum Decision {
     Allow,
-    Deny(&'static str),
+    Deny(String),
     Ask,
 }
 
@@ -455,14 +455,14 @@ fn decide(tool: &str, autonomy: Autonomy, one_shot: bool) -> Decision {
         return Decision::Allow;
     }
     if tool == "AskUserQuestion" {
-        return Decision::Deny("Pose ta question directement dans ta réponse : l’utilisateur te répondra dans la conversation.");
+        return Decision::Deny("Pose ta question directement dans ta réponse : l’utilisateur te répondra dans la conversation.".into());
     }
     if one_shot {
-        return Decision::Deny("Aucun outil n’est disponible pour cet appel.");
+        return Decision::Deny("Aucun outil n’est disponible pour cet appel.".into());
     }
     match autonomy {
         Autonomy::Auto => Decision::Allow,
-        Autonomy::Workspace => Decision::Deny("Refusé : en mode espace de travail, tu n’agis que dans ton dossier de travail."),
+        Autonomy::Workspace => Decision::Deny("Refusé : en mode espace de travail, tu n’agis que dans ton dossier de travail.".into()),
         Autonomy::Ask | Autonomy::Strict => Decision::Ask,
     }
 }
@@ -492,6 +492,8 @@ struct Inner {
     autonomy: Autonomy,
     one_shot: bool,
     granted: crate::harness_commands::Granted,
+    conversation: Option<String>,
+    limits: super::unattended::Limits,
     cwd: String,
     state: Mutex<State>,
     process: Mutex<Option<std::sync::Weak<LineProcess>>>,
@@ -747,6 +749,27 @@ impl Inner {
         }
     }
 
+    /// Dans un passage d’automatisation, personne ne répond à une carte : le cœur répond (AP-68).
+    fn unattended(&self, tool: &str, input: &Value) -> Decision {
+        use super::unattended::Request;
+        let decision = decide(tool, self.autonomy, self.one_shot);
+        if self.one_shot || matches!(tool, PLAN_TOOL | "AskUserQuestion") {
+            return decision;
+        }
+        let paths: Vec<String> = ["file_path", "notebook_path", "path"].iter().filter_map(|key| text(&input[*key]).map(str::to_owned)).collect();
+        let request = match tool {
+            "Bash" | "PowerShell" => Request::Command { command: input["command"].as_str().unwrap_or_default(), cwd: Path::new(&self.cwd) },
+            "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => Request::Write(&paths),
+            "Read" | "Glob" | "Grep" => Request::Read(&paths),
+            tool => Request::Other(tool),
+        };
+        match super::unattended::answer(self.sink.state(), self.conversation.as_deref(), self.autonomy, &self.limits, request) {
+            Some(Ok(())) => Decision::Allow,
+            Some(Err(reason)) => Decision::Deny(reason),
+            None => decision,
+        }
+    }
+
     fn handle_control(&self, request_id: &str, request: &Value) {
         if request["subtype"] != "can_use_tool" {
             let _ = self.write(&json!({ "type": "control_response", "response": { "subtype": "error", "request_id": request_id, "error": "Requête non prise en charge par Alfred." } }));
@@ -767,7 +790,7 @@ impl Inner {
                 crate::harness_commands::is_alfred_command(command, shell)
                     || crate::harness_commands::is_granted_command(command, shell, &self.granted, Path::new(&self.cwd))
             });
-        let decision = if known { Decision::Allow } else { decide(tool, self.autonomy, self.one_shot) };
+        let decision = if known { Decision::Allow } else { self.unattended(tool, &input) };
         match decision {
             Decision::Allow => {
                 let _ = self.respond(request_id, json!({ "behavior": "allow", "updatedInput": input }));
@@ -937,6 +960,8 @@ impl Claude {
         let inner = Arc::new(Inner {
             sink: launch.sink.clone(),
             granted: options.granted(),
+            conversation: options.conversation.clone(),
+            limits: super::unattended::Limits::of(options),
             cwd: options.cwd.clone(),
             autonomy: options.autonomy,
             one_shot: options.one_shot,

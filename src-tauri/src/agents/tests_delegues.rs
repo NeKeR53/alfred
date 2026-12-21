@@ -142,7 +142,8 @@ fn a_card_delegate_keeps_the_card_perimeter_on_every_harness() {
     assert!(charter.contains("`alfred delegate` lance tes propres délégués") && charter.contains("ne parlent à aucun agent"), "{charter}");
 }
 
-/// L’autonomie du délégué ne dépasse jamais celle de sa coordinatrice : celle de sa session, sinon celle de sa fiche.
+/// L’autonomie du délégué ne dépasse jamais celle de sa coordinatrice : celle de sa session, sinon celle
+/// de sa conversation, sinon le mode par défaut.
 #[test]
 fn a_card_delegate_is_never_more_autonomous_than_its_coordinator() {
     let (state, _dir) = test_state();
@@ -157,7 +158,7 @@ fn a_card_delegate_is_never_more_autonomous_than_its_coordinator() {
     delegation::call(&state, "c-compta-stricte", "delegate", &one).unwrap().unwrap();
     let all = claim(&state, None, &[], &[]).unwrap();
     let autonomy = |coordinator: &str| all.iter().find(|task| task["coordinator"] == coordinator).unwrap()["autonomy"].clone();
-    assert_eq!(autonomy("c-compta"), "workspace", "« Écrire dans son dossier » : comme sa fiche");
+    assert_eq!(autonomy("c-compta"), "ask", "le mode d’Alfred : la fiche n’enlève rien (AP-68)");
     assert_eq!(autonomy("c-compta-stricte"), "strict", "« Accord à chaque action » : le délégué aussi");
     crate::consents::TEST_AUTONOMY.lock().unwrap().retain(|(conversation, _)| *conversation != "c-compta-stricte");
     // Une fiche qui ne peut plus travailler : son délégué ne part pas, plutôt que de partir sans elle.
@@ -281,7 +282,7 @@ async fn an_automation_run_delegates_within_its_limits() {
 
     let ready = claimed(&state, "auto-tri");
     assert_eq!(ready.len(), 5);
-    assert!(ready.iter().all(|task| task["autonomy"] == "workspace"));
+    assert!(ready.iter().all(|task| task["autonomy"] == "ask"), "le mode du passage (AP-68)");
     for (i, task) in ready.iter().enumerate() {
         attach(&state, task["id"].as_str().unwrap(), &format!("d-tri-{i}")).unwrap();
     }

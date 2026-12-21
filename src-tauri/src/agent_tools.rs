@@ -843,7 +843,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
                         "input": { "type": "object" },
                         "instruction": { "type": "string", "description": "Agent : la consigne." },
                         "maxMinutes": { "type": "integer", "minimum": 1, "maximum": 120 },
-                        "conversation": { "type": "string", "description": "Agent : identifiant d’une conversation existante (en mode « Seulement dans son dossier ») qui reçoit chaque passage, au lieu d’une conversation neuve. Seulement si l’utilisateur l’a demandé." },
+                        "conversation": { "type": "string", "description": "Agent : identifiant d’une conversation existante (celle d’une page : en mode « Seulement dans son dossier ») qui reçoit chaque passage, au lieu d’une conversation neuve. Seulement si l’utilisateur l’a demandé." },
                         "page": {
                             "type": "object",
                             "description": "Agent : l’agent de cette page (« module/page ») tient la conversation, réglé comme elle. Avec `conversation`, une conversation de cette page ; sinon une conversation neuve de la page, sur `document` (identifiant que la page donne à ses conversations, et titre) s’il est donné.",

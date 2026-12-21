@@ -25,7 +25,7 @@ import { loadPageChoice } from "../agent/pageChoices";
 import { declaredModel, modelSummary, pageAgentModelOf } from "../agent/pageModel";
 import { useAgentPreferences } from "../agent/panel/agentPreferences";
 import { useAgents, waitForTurn } from "../agent/store";
-import { openThread } from "../agent/threadActions";
+import { openThread, runAutonomy } from "../agent/threadActions";
 import { secretRefused } from "../aiModels/secret";
 
 /** Page dont l’agent tient une conversation neuve d’automatisation. */
@@ -288,12 +288,14 @@ async function runPageAgent(request: AgentRunRequest, page: AgentRunPage, wait: 
 export async function runAgentRequest(request: AgentRunRequest, wait: Wait = sleep): Promise<AgentRunAnswer> {
   if (request.existing) return runInExisting(request, wait);
   if (request.page) return runPageAgent(request, request.page, wait);
+  // Le mode se lit dans les fils : la liste d’abord, sans quoi une limite posée sur l’agent serait ignorée.
+  if (!useAgents.getState().ready) await useAgents.getState().load();
   const conversation = useAgents.getState().create({
     id: request.conversation,
     title: messages().automations.conversationTitle(request.name),
     cwd: request.cwd,
-    // Seulement dans son dossier : ailleurs, le harnais refuse sans demander (personne ne regarde).
-    autonomy: "workspace",
+    // Le mode d’Alfred (AP-68). Personne ne regarde : le cœur répond aux demandes d’accord du harnais.
+    autonomy: runAutonomy(request.agent),
     origin: {
       reference: `automation:${request.automation}`,
       title: messages().automations.conversationOrigin(request.name),

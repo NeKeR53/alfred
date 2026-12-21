@@ -1,7 +1,7 @@
 /**
  * Ouvrir le fil d’un agent (AP-15) : le menu, la palette, la page Agent, la pastille, les messages entre agents et les
  * automatisations d’un agent y écrivent tous. Le fil est trouvé (`thread`), sinon adopté (la conversation la plus
- * récente de l’agent), sinon créé avec le harnais et l’autonomie de sa fiche. Rien n’est supprimé ni archivé.
+ * récente de l’agent), sinon créé avec le harnais de sa fiche et le mode d’Alfred (AP-68). Rien n’est supprimé ni archivé.
  */
 import { useShell } from "../../shell/store";
 import { ALFRED_AGENT, BUILDER_AGENT, knownAgents, rosterStore } from "../roster/store";
@@ -20,7 +20,31 @@ export interface ThreadHint {
   effort?: string | null;
 }
 
-/** Crée le fil de `agent`, avec le harnais et l’autonomie de sa fiche. */
+/**
+ * Mode d’Alfred, donc de tout agent, de ses délégués et de ses passages (AP-68) : celui de son fil, sinon celui d’une
+ * conversation neuve. Une limite posée sur le seul fil d’Alfred ne vaut pas pour les autres. Même règle dans le cœur
+ * (`agent_roster::default_autonomy`).
+ */
+export function alfredAutonomy(): Autonomy {
+  const { headers, defaults } = useAgents.getState();
+  const mode = threadOf(headers, ALFRED_AGENT).thread?.autonomy;
+  return mode === "ask" || mode === "auto" ? mode : defaults.autonomy;
+}
+
+/**
+ * Mode d’un passage de `agent` : celui d’Alfred, sauf si l’utilisateur a limité le fil de l’agent (« Seulement dans son
+ * dossier », « Accord à chaque action »). Personne ne répond pendant un passage : un accord à chaque action y devient
+ * « Seulement dans son dossier ».
+ */
+export function runAutonomy(agent: string | null | undefined): Autonomy {
+  const { headers } = useAgents.getState();
+  const limit = agent && agent !== ALFRED_AGENT ? threadOf(headers, agent).thread?.autonomy : undefined;
+  if (limit === "workspace" || limit === "strict") return "workspace";
+  const mode = alfredAutonomy();
+  return mode === "strict" ? "workspace" : mode;
+}
+
+/** Crée le fil de `agent`, avec le harnais de sa fiche et le mode d’Alfred. */
 function createThread(agent: string, hint: ThreadHint): string {
   const card = knownAgents(rosterStore.useStore.getState().data).find((known) => known.id === agent);
   const name =
@@ -33,7 +57,7 @@ function createThread(agent: string, hint: ThreadHint): string {
     ...(harness?.provider
       ? { provider: harness.provider, model: harness.model ?? undefined, effort: harness.effort ?? undefined }
       : {}),
-    ...(card?.withoutAsking.includes("espace") ? { autonomy: "workspace" as Autonomy } : {}),
+    autonomy: agent === ALFRED_AGENT ? undefined : alfredAutonomy(),
   }).id;
 }
 

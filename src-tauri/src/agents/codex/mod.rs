@@ -521,6 +521,8 @@ struct State {
     tasks: HashMap<String, AgentTask>,
     /// Tour en cours de chaque sous-agent, pour l’interrompre seul.
     child_turns: HashMap<String, String>,
+    /// Fichiers de chaque modification en cours, par élément du fil.
+    file_changes: HashMap<String, Vec<String>>,
     /// Jetons du tour en cours (AP-17) : somme des `last` de `thread/tokenUsage/updated`, un par appel du modèle.
     usage: Option<(u64, u64)>,
 }
@@ -617,6 +619,17 @@ impl Inner {
             return;
         }
         let params = &message["params"];
+        // Fichiers d’une modification, sous-agents compris : la demande d’accord ne cite que l’élément (AP-68).
+        if let (Some(id), "fileChange") = (params["item"]["id"].as_str(), params["item"]["type"].as_str().unwrap_or_default()) {
+            let paths = params["item"]["changes"].as_array().into_iter().flatten().filter_map(|change| change["path"].as_str().map(str::to_owned));
+            if let Ok(mut state) = self.state.lock() {
+                if method == "item/completed" {
+                    state.file_changes.remove(id);
+                } else {
+                    state.file_changes.insert(id.to_owned(), paths.collect());
+                }
+            }
+        }
         // Fil d’un sous-agent : il partage la connexion, pas la conversation. Le processus sert aussi d’autres
         // conversations : tant que le nôtre n’est pas ouvert, aucun fil n’est à nous.
         if let Some(thread) = params["threadId"].as_str() {
@@ -759,6 +772,23 @@ impl Inner {
         self.emit(HarnessEvent::status(SessionStatus::Idle));
     }
 
+    /// Réponse du cœur à une demande d’accord dans un passage d’automatisation ; `None` : quelqu’un peut répondre.
+    fn unattended(&self, method: &str, params: &Value) -> Option<Result<(), String>> {
+        use crate::agents::unattended::{answer, Limits, Request};
+        if self.options.one_shot {
+            return None;
+        }
+        let paths: Vec<String>;
+        let cwd = params["cwd"].as_str().unwrap_or(&self.options.cwd).to_owned();
+        let request = if method == "item/commandExecution/requestApproval" {
+            Request::Command { command: params["command"].as_str().unwrap_or_default(), cwd: std::path::Path::new(&cwd) }
+        } else {
+            paths = params["itemId"].as_str().and_then(|item| self.state.lock().ok()?.file_changes.get(item).cloned()).unwrap_or_default();
+            Request::Write(&paths)
+        };
+        answer(self.sink.state(), self.options.conversation.as_deref(), self.options.autonomy, &Limits::of(&self.options), request)
+    }
+
     /// Requête du CLI vers Alfred : une demande d’accord devient une carte, ou une décision selon le mode ; le reste
     /// n’est pas pris en charge.
     fn server_request(&self, rpc: &Rpc, method: &str, message: &Value) {
@@ -801,6 +831,21 @@ impl Inner {
             self.emit(HarnessEvent::error("Le CLI demande une interaction non prise en charge. Reprenez la tâche dans le CLI."));
             return;
         };
+        // Passage d’automatisation : personne ne répond à une carte, le cœur répond (AP-68).
+        if let Some(verdict) = self.unattended(method, params) {
+            let decision = if verdict.is_ok() { "accept" } else { "decline" };
+            let _ = rpc.write(&json!({ "id": id, "result": { "decision": decision } }));
+            if let Err(reason) = verdict {
+                // Codex ne transmet pas de raison : elle se lit dans le fil.
+                let item = params["itemId"].as_str().unwrap_or("demande");
+                self.emit(HarnessEvent::Activity(
+                    Activity::new(format!("refus-{item}"), ActivityKind::Command, title, ActivityStatus::Failed)
+                        .detail(Some(detail).filter(|detail| !detail.is_empty()))
+                        .content(Some(reason)),
+                ));
+            }
+            return;
+        }
         let decision = match (self.options.one_shot, self.options.autonomy) {
             (true, _) | (_, Autonomy::Workspace) => Some("decline"),
             (_, Autonomy::Auto) => Some("accept"),

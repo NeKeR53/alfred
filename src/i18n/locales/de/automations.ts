@@ -144,8 +144,9 @@ export const automations: typeof reference = {
   choose: "Auswählen…",
   loading: "Wird geladen…",
   notOnlyFolder: (title: string) => `${title} (Modus: nicht nur sein Ordner)`,
+  asksEachAction: (title: string) => `${title} (Modus: immer fragen)`,
   targetDescription:
-    "Nur eine Unterhaltung im Modus „Nur in seinem Ordner“. Ein Wechsel der Unterhaltung erfordert eine neue Freigabe der Automatisierung.",
+    "Eine bestehende Unterhaltung: Der Durchlauf nutzt ihren Modus. „Immer fragen“ passt nicht, weil niemand antwortet. Ein Wechsel der Unterhaltung erfordert eine neue Freigabe der Automatisierung.",
   trigger: "Auslöser",
   cronOption: "Zeitplan",
   cronDescription: "Zu festen Zeiten, in Ortszeit.",
@@ -208,7 +209,7 @@ export const automations: typeof reference = {
   stepInstructionDescription:
     "Der Agent erhält auch die Daten des Schritts. Er ruft die Funktionen des Arbeitsbereichs auf und schreibt in seinen Ordner, sonst nichts, und stellt keine Fragen.",
   stepConversationDescription:
-    "Bei jedem Durchlauf eine neue Unterhaltung, oder eine bestehende Unterhaltung dieses Agenten im Modus „Nur in seinem Ordner“.",
+    "Bei jedem Durchlauf eine neue Unterhaltung, oder eine bestehende Unterhaltung dieses Agenten in ihrem Modus.",
   stepAgentData: "Daten für den Agenten (JSON)",
   stepAgentDataDescription:
     'Sie gehen als Kontext mit. "$prev.mail" oder "$steps.1.items" wird durch den gelesenen Wert ersetzt. Leer: die Ausgabe des vorigen Schritts.',

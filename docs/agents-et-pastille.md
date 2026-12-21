@@ -1298,9 +1298,8 @@ l’autonomie de la conversation. Trou confirmé.
 - **Modèle secret**, pour toute coordinatrice, Alfred compris : sur un modèle secret, aucun délégué sur un modèle
   public. Refusé au lot, et vérifié encore au départ de la tâche (la coordinatrice a pu changer de modèle). Raison : ce
   qu’elle confie peut venir d’un module secret.
-- **Autonomie** : celle de la tâche, bornée à celle de la coordinatrice (sa session ouverte, sinon sa fiche : `workspace`
-  avec « Écrire dans son dossier », sinon `ask`). Ordre : `strict` < `ask` < `workspace` < `auto`. Alfred garde la
-  règle d’avant (S11) : ses délégués sont en `workspace` hors « Autonomie totale ».
+- **Autonomie** : celle de la coordinatrice (AP-68), qu’elle soit Alfred ou un agent à fiche : sa session ouverte, sinon
+  sa conversation enregistrée, sinon le mode par défaut.
 - **Mémoire** : lecture commune (`memory_read`, `memory_search`). **Carnet** de l’agent : lecture seulement. Raison :
   des délégués en parallèle qui écrivent les mêmes notes se gênent, et le carnet est la mémoire de l’agent, qu’il
   tient lui-même. Ce qu’il faut retenir va dans le rapport.
@@ -2005,6 +2004,39 @@ sortaient du bac à sable. La commande propre d’un skill (`olk list`) y restai
   sable. Sinon le contenu d’un mail pourrait faire écrire puis lancer n’importe quoi, sans personne devant l’écran.
 - Pareil pour Codex, Claude Code et OpenCode. Une conversation déjà ouverte garde ses règles jusqu’à sa fermeture.
 
+### AP-68. Un agent s’exécute comme Alfred
+
+Demande (2026-12-21) : « je ne vois pas pourquoi Alfred a le droit de faire quelque chose qu’un autre n’a pas le droit de
+faire, alors que l’agent mail, je lui ai donné explicitement le droit ». Remplace le mode de AP-22 et AP-25, la règle du
+mode de A-15, et lève la « limite voulue » de AP-67.
+
+La case « Écrire dans son dossier » d’une fiche posait le mode « Seulement dans son dossier », avec un bac à sable
+qu’Alfred n’a pas. Un droit accordé enlevait donc des capacités. Les passages exigeaient ce mode. Leur périmètre faisait
+aussi oublier la fiche : ni ses skills, ni leurs commandes, ni ses dossiers n’y valaient.
+
+- **Même mode** : le fil d’un agent, ses délégués et ses passages prennent le mode d’Alfred (`alfredAutonomy`,
+  `default_autonomy`). Une limite que l’utilisateur pose sur le fil d’un agent (« Seulement dans son dossier », « Toujours
+  demander ») reste, et vaut pour ses délégués et ses passages.
+- **Ce qui borne un agent** : les skills et les capacités de sa fiche, ses dossiers, ses accords avant un envoi par une
+  fonction, et ce mode choisi à la main. Pages et modules gardent leurs règles.
+- **Passage sans personne** (`agents/unattended.rs`) : là où le harnais demande un accord, le cœur répond tout de suite. La
+  demande passe, sauf si elle touche un skill non coché, un dossier en lecture seule ou `modules/`. Un refus dit la
+  commande et sa raison, à l’agent et dans le compte rendu du passage.
+- **Conversation existante** visée par une automatisation : tous les modes, sauf « Toujours demander ».
+- **OpenCode** : hors des deux modes limités, le bac à sable ne garde que les refus de la fiche. Sous Windows, le jeton
+  restreint ne sait pas le faire : seules les règles de session y restent.
+- **Agents déjà créés** : à la première ouverture de l’espace, « Seulement dans son dossier » devient une fois le mode
+  d’Alfred, sur une fiche avec la case « Écrire dans son dossier », pour un délégué et pour un passage. Rien ne distingue
+  là un mode posé d’office d’un mode choisi : il compte comme posé d’office. Sans la case, il est gardé.
+- **Vérifié** avec les vrais Claude Code, OpenCode et Codex 0.178 sous macOS (`tests_reel`, `*_passage` ; Codex avec un
+  modèle local simulé) : une commande qui écrit hors du dossier passe sans carte, un skill non coché reste fermé.
+- **Limites.** Sous Windows, Codex est en accès complet, comme Alfred : un skill non coché et un dossier en lecture seule
+  n’y tiennent que par la consigne. Dans un passage, le contrôle lit la commande, pas ce qu’écrit le programme lancé.
+
+| Risque accepté | Protection proposée, non faite |
+| --- | --- |
+| Un mail piégé, lu par un agent sans personne devant l’écran, peut lui faire lancer une commande. L’utilisateur en est averti. | Après la lecture d’un contenu extérieur dans un passage, les seules commandes qui ne viennent ni d’un skill coché ni de l’espace attendraient une carte dans la pastille. Le tri et les réponses ne changeraient pas. |
+
 ### AP-69. La barre est toujours là
 
 Demande (2026-12-21) : une pastille qui reste visible, que seul un raccourci masque. Modifie AP-2, AP-10, AP-58 et AP-61.
@@ -2111,6 +2143,7 @@ demandée à la voix. Modifie AP-62.
 36. AP-64 : « Alfred réfléchit… » seulement quand Alfred travaille.
 37. AP-65 : l’agent en panne porte un anneau rouge.
 38. AP-66 et AP-67 : tout ce qui se dit s’écrit, tout ce qui tourne s’arrête ; un skill accordé s’exécute là où il doit.
+39. AP-68 : un agent, ses délégués et ses passages s’exécutent comme Alfred.
 40. AP-69 : la barre est toujours là.
 41. AP-70 : l’écoute s’anime dès le départ.
 42. AP-71 : un raccourci fait une seule chose.

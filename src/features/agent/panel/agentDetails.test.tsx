@@ -568,6 +568,9 @@ describe("bac à sable selon harnais, autonomie et système", () => {
     expect(sandboxOf("veille", "codex", "ask", "windows")).toEqual({ state: "limited", reason: "codexWindowsAsk" });
     expect(sandboxOf("veille", "codex", "ask", "macos")).toEqual({ state: "active" });
     expect(sandboxOf("veille", "codex", "auto", "linux")).toEqual({ state: "limited", reason: "codexFullAuto" });
-    expect(sandboxOf("veille", "opencode", "auto", "windows")).toEqual({ state: "active" });
+    expect(sandboxOf("veille", "opencode", "auto", "macos")).toEqual({ state: "active" });
+    // Windows : le jeton restreint ne sert que dans les modes qui bornent l’écriture (AP-68).
+    expect(sandboxOf("veille", "opencode", "workspace", "windows")).toEqual({ state: "active" });
+    expect(sandboxOf("veille", "opencode", "ask", "windows")).toEqual({ state: "limited", reason: "codexWindowsAsk" });
   });
 });

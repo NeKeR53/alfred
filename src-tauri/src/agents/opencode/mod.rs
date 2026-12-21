@@ -190,6 +190,8 @@ pub struct OpenCode {
     environment: types::SessionEnvironmentBody,
     sink: Sink,
     autonomy: Autonomy,
+    conversation: Option<String>,
+    limits: crate::agents::unattended::Limits,
     one_shot: bool,
     running: watch::Sender<bool>,
     send_lock: Mutex<()>,
@@ -248,6 +250,8 @@ impl OpenCode {
             sink: launch.sink.clone(),
             autonomy: options.autonomy,
             one_shot: options.one_shot,
+            conversation: options.conversation.clone(),
+            limits: crate::agents::unattended::Limits::of(options),
             running: watch::channel(false).0,
             send_lock: Mutex::new(()),
             state: StdMutex::new(State::default()),
@@ -372,16 +376,21 @@ impl OpenCode {
     fn on_permission(self: &Arc<Self>, data: &Value) {
         let Some(request) = mapping::permission_request(data) else { return };
         let asker = data["sessionID"].as_str().unwrap_or(&self.id).to_owned();
-        let decision = match (self.one_shot, self.autonomy) {
-            (true, _) | (_, Autonomy::Workspace) => Some("reject"),
-            (_, Autonomy::Auto) => Some("once"),
-            _ => None,
+        // Passage d’automatisation : personne ne répond à une carte, le cœur répond (AP-68).
+        let (decision, reason) = match self.unattended(data) {
+            Some(Ok(())) => (Some("once"), None),
+            Some(Err(reason)) => (Some("reject"), Some(reason)),
+            None => match (self.one_shot, self.autonomy) {
+                (true, _) | (_, Autonomy::Workspace) => (Some("reject"), None),
+                (_, Autonomy::Auto) => (Some("once"), None),
+                _ => (None, None),
+            },
         };
         match decision {
             Some(decision) => {
                 let session = self.clone();
                 tauri::async_runtime::spawn(async move {
-                    let _ = session.reply(&asker, &request.id, decision).await;
+                    let _ = session.decide(&asker, &request.id, decision, reason).await;
                 });
             }
             None => {
@@ -393,8 +402,42 @@ impl OpenCode {
         }
     }
 
+    /// Réponse du cœur à une demande d’accord dans un passage d’automatisation ; `None` : quelqu’un peut répondre.
+    fn unattended(&self, data: &Value) -> Option<Result<(), String>> {
+        use crate::agents::unattended::{answer, Request};
+        if self.one_shot {
+            return None;
+        }
+        // `external_directory` cite un dossier et son contenu (`/chemin/*`).
+        let resources: Vec<String> = data["resources"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|resource| resource.as_str().map(|text| text.trim_end_matches('*').trim_end_matches(['/', '\\'])))
+            .map(|text| if Path::new(text).is_absolute() { text.to_owned() } else { Path::new(&self.cwd).join(text).to_string_lossy().to_string() })
+            .collect();
+        let command = data["resources"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join("\n");
+        let action = data["action"].as_str().unwrap_or("outil");
+        let request = match action {
+            "shell" | "bash" => Request::Command { command: &command, cwd: Path::new(&self.cwd) },
+            "edit" | "write" | "patch" | "apply_patch" => Request::Write(&resources),
+            "external_directory" | "read" | "glob" | "grep" => Request::Read(&resources),
+            action => Request::Other(action),
+        };
+        answer(self.sink.state(), self.conversation.as_deref(), self.autonomy, &self.limits, request)
+    }
+
     async fn reply(&self, session: &str, id: &str, decision: &str) -> AppResult<()> {
-        let reply: types::SessionPermissionReplyBody = body(json!({ "decision": decision }))?;
+        self.decide(session, id, decision, None).await
+    }
+
+    /// Répond à une demande d’accord ; `reason` va à l’agent avec un refus.
+    async fn decide(&self, session: &str, id: &str, decision: &str, reason: Option<String>) -> AppResult<()> {
+        let mut reply = json!({ "decision": decision });
+        if let Some(reason) = reason {
+            reply["message"] = json!(reason);
+        }
+        let reply: types::SessionPermissionReplyBody = body(reply)?;
         self.server.api.session_permission_reply(&typed(session)?, &typed(id)?, &reply).await.map_err(api_error)?;
         if let Ok(mut state) = self.state.lock() {
             state.permissions.remove(id);
@@ -595,7 +638,15 @@ pub use pool::addresses;
 /// règles de session bornent alors les outils d’OpenCode, pas ses commandes.
 fn enclosed(launch: &Launch, agent: &str, server_dir: &Path) -> AppResult<Option<Enclosed>> {
     let options = &launch.options;
-    let mut granted = folders(&options.skill_dirs, false);
+    // Limite choisie à la main (« Écrire dans son dossier », « Accord à chaque action ») : l’agent n’écrit que là où sa
+    // fiche le dit. Sinon il écrit comme Alfred, et le bac à sable ne garde que les refus de la fiche (AP-68). Le jeton
+    // restreint de Windows ne sait pas faire cela : les règles de session y restent seules.
+    let open = !matches!(options.autonomy, Autonomy::Workspace | Autonomy::Strict);
+    if open && cfg!(windows) {
+        return Ok(None);
+    }
+    // Un skill coché peut écrire chez lui (son cache, son environnement) quand l’agent n’est pas borné.
+    let mut granted = if open { Vec::new() } else { folders(&options.skill_dirs, false) };
     granted.extend(options.agent_folders.iter().cloned());
     granted.extend(folders(&options.work_dirs, true));
     // Modules (AP-33) : dossiers en lecture seule du bac à sable. Sous Windows, un accès en lecture sous un dossier écrit
@@ -608,7 +659,7 @@ fn enclosed(launch: &Launch, agent: &str, server_dir: &Path) -> AppResult<Option
     let (agent, cwd, denied) = (agent.to_owned(), PathBuf::from(&options.cwd), options.denied_dirs.iter().map(PathBuf::from).collect());
     // Liens résolus sur le disque : le fil d’exécution est cédé aux autres tâches.
     crate::blocking::run(|| {
-        let enclosure = Enclosure { agent, cwd, folders: granted, denied }.normalized();
+        let enclosure = Enclosure { agent, cwd, folders: granted, denied, open }.normalized();
         let key = enclosure.key();
         let mut writable = vec![enclosure::real(server_dir)];
         writable.extend(enclosure::opencode_dirs(&crate::dispatch::home_dir()).iter().map(|dir| enclosure::real(dir)));

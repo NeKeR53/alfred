@@ -56,6 +56,39 @@ fn list(db: &rusqlite::Connection, space: &str) -> AppResult<Vec<Value>> {
     Ok(rows.filter_map(Result::ok).filter_map(|text| serde_json::from_str(&text).ok()).collect())
 }
 
+/// Limite « Écrire dans son dossier » posée d’office, avant AP-68, par la case « Écrire dans son dossier » d’une fiche, un
+/// passage d’automatisation ou une délégation : ces conversations prennent une fois le mode d’Alfred, sans recréer
+/// l’agent. Rien ne distingue, sur une fiche avec cette case, le mode posé d’office de celui choisi à la main : il compte
+/// comme posé d’office. Sans la case, seul l’utilisateur a pu le choisir : il reste, comme celui d’une page. Ensuite,
+/// tout « Écrire dans son dossier » est un choix de l’utilisateur.
+fn lift_imposed_limits(state: &AppState, space: &str) -> AppResult<()> {
+    let marker = format!("agents.modeOfAlfred:{space}");
+    if app_db::get_setting(&*db(state)?, &marker)?.is_some() {
+        return Ok(());
+    }
+    // Fiches illisibles : rien n’est marqué, l’essai suivant reprend.
+    let free: Vec<String> = crate::agent_roster::all(state)?
+        .into_iter()
+        .filter(|agent| !agent.built_in && agent.definition.without_asking.iter().any(|item| item == "espace"))
+        .map(|agent| agent.definition.id)
+        .collect();
+    let delegates = crate::agents::delegation::delegate_conversations(state)?;
+    let mode = crate::agent_roster::default_autonomy(state);
+    let mut db = db(state)?;
+    let write = db.transaction()?;
+    write.execute(
+        "UPDATE conversations
+         SET data = json_set(data, '$.autonomy', ?2), header = CASE WHEN header IS NULL THEN NULL ELSE json_set(header, '$.autonomy', ?2) END
+         WHERE space = ?1 AND json_extract(data, '$.autonomy') = 'workspace' AND COALESCE(json_extract(data, '$.origin.agent'), 0) = 0
+           AND json_extract(data, '$.module') IS NULL
+           AND (json_extract(data, '$.agent') IN (SELECT value FROM json_each(?3)) OR id IN (SELECT value FROM json_each(?4)) OR id LIKE 'auto-%')",
+        params![space, mode, json!(free).to_string(), json!(delegates).to_string()],
+    )?;
+    app_db::set_setting(&write, &marker, &json!(true))?;
+    write.commit()?;
+    Ok(())
+}
+
 fn space_key(state: &AppState) -> AppResult<String> {
     Ok(state.space()?.root.to_string_lossy().to_string())
 }
@@ -265,6 +298,9 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
     Some(match command {
         "conversations.list" => crate::blocking::run(|| {
             let space = space_key(state)?;
+            if let Err(error) = lift_imposed_limits(state, &space) {
+                log::warn!("mode des conversations d’agents non repris : {}", error.message);
+            }
             Ok(Value::Array(list(&*db(state)?, &space)?))
         }),
         "conversations.get" => crate::blocking::run(|| {

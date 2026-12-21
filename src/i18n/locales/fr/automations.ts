@@ -146,8 +146,9 @@ export const automations = {
   choose: "Choisir…",
   loading: "Chargement…",
   notOnlyFolder: (title: string) => `${title} (mode : pas seulement son dossier)`,
+  asksEachAction: (title: string) => `${title} (mode : toujours demander)`,
   targetDescription:
-    "Seulement une conversation en mode « Seulement dans son dossier ». Changer de conversation remet l’automatisation à valider.",
+    "Une conversation existante : le passage prend son mode. « Toujours demander » ne convient pas, personne n’y répond. Changer de conversation remet l’automatisation à valider.",
   trigger: "Déclencheur",
   cronOption: "Planning",
   cronDescription: "À heures fixes, en heure locale.",
@@ -207,7 +208,7 @@ export const automations = {
   stepInstructionDescription:
     "L’agent reçoit aussi les données de l’étape. Il appelle les fonctions de l’espace et écrit dans son dossier, rien d’autre, et ne pose pas de question.",
   stepConversationDescription:
-    "Une nouvelle conversation à chaque passage, ou une conversation existante de cet agent, en mode « Seulement dans son dossier ».",
+    "Une nouvelle conversation à chaque passage, ou une conversation existante de cet agent, dans son mode.",
   stepAgentData: "Données pour l’agent (JSON)",
   stepAgentDataDescription:
     'Elles partent en contexte. "$prev.mail" ou "$steps.1.items" est remplacé par la valeur lue. Vide : la sortie de l’étape précédente.',

@@ -1180,7 +1180,6 @@ pub fn bind(state: &AppState, conversation: &str, agent: &str) -> AppResult<Valu
     drop(db);
     let space = state.space()?;
     let definition = &found.definition;
-    let autonomy = if definition.without_asking.iter().any(|item| item == "espace") { "workspace" } else { "ask" };
     let delegate = crate::agents::delegation::is_delegate_conversation(state, conversation);
     let mut instructions = instructions_for(&space, &found, delegate);
     if !found.built_in {
@@ -1195,8 +1194,31 @@ pub fn bind(state: &AppState, conversation: &str, agent: &str) -> AppResult<Valu
         "provider": definition.provider,
         "model": definition.model,
         "effort": definition.effort,
-        "autonomy": if found.built_in { Value::Null } else { json!(autonomy) },
     }))
+}
+
+/// Mode d’Alfred, donc de tout agent (AP-68) : celui de son fil, sinon celui d’une conversation neuve (`agents.defaults`,
+/// réglage de la coquille). Une limite posée sur le seul fil d’Alfred ne vaut pas pour les autres. Même règle dans
+/// `alfredAutonomy` (`threadActions.ts`).
+pub fn default_autonomy(state: &AppState) -> String {
+    let thread: Option<String> = state.space().ok().and_then(|space| {
+        let db = lock_db(state).ok()?;
+        db.query_row(
+            "SELECT json_extract(data, '$.autonomy') FROM conversations
+             WHERE space = ?1 AND json_extract(data, '$.thread') = 1 AND COALESCE(json_extract(data, '$.agent'), 'alfred') = 'alfred'
+               AND COALESCE(json_extract(data, '$.archived'), 0) = 0
+             ORDER BY updated_at DESC LIMIT 1",
+            [space.root.to_string_lossy()],
+            |row| row.get(0),
+        )
+        .ok()
+        .flatten()
+    });
+    if let Some(thread) = thread.filter(|mode| matches!(mode.as_str(), "ask" | "auto")) {
+        return thread;
+    }
+    let saved = lock_db(state).ok().and_then(|db| crate::app_db::get_setting(&db, "agents.defaults").ok().flatten());
+    saved.and_then(|saved| saved["autonomy"].as_str().map(str::to_owned)).unwrap_or_else(|| "ask".into())
 }
 
 /// Rattache le délégué d’une tâche à l’agent qui la mène (AP-22), par le cœur et avant sa première session : sa fiche
@@ -2115,7 +2137,7 @@ mod tests {
         let text = bound["instructions"].as_str().unwrap();
         assert!(text.starts_with("Tu es Veille, un agent d’Alfred. Ta mission : Suit les relances clients."), "{text}");
         assert!(text.contains("Sois bref.") && text.contains("attend l’accord de l’utilisateur"), "{text}");
-        assert_eq!(bound["autonomy"], "ask");
+        assert!(bound.get("autonomy").is_none(), "le mode est celui d’Alfred, pas celui de la fiche (AP-68)");
         // Un agent de l’espace ne construit pas.
         assert!(refuses_tool(&state, "conv-2", "place_page").is_some());
         assert!(refuses_tool(&state, "conv-2", "memory_search").is_none());

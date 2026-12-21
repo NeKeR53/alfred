@@ -348,6 +348,10 @@ pub struct Sink {
 }
 
 impl Sink {
+    pub fn state(&self) -> &AppState {
+        &self.state
+    }
+
     pub fn emit(&self, event: HarnessEvent) {
         if let HarnessEvent::Activity(activity) = &event {
             if self.plan_calls.lock().is_ok_and(|mut calls| !calls.shows(activity)) {
@@ -734,8 +738,10 @@ fn forget(state: &AppState, handle: &str) {
 
 /// Conversation tenue à un module (page, page agent, ou Alfred sur un module par `agentModules.bind`, `only` ou non) :
 /// seuls les skills de ce module, ni ceux de l’espace ni ceux du harnais ; ses skills, ses scripts et ses dossiers
-/// accordés sans demande ; et sans le guide de l’espace quand le module est bâti sur un skill.
-fn apply_scope(state: &AppState, options: &mut StartOptions, scope: Option<&crate::app_db::AgentScope>) {
+/// accordés sans demande ; et sans le guide de l’espace quand le module est bâti sur un skill. Le périmètre d’un passage
+/// d’automatisation n’est pas celui d’un module (AP-68) : l’agent y garde sa fiche, Alfred ses skills.
+pub(super) fn apply_scope(state: &AppState, options: &mut StartOptions, scope: Option<&crate::app_db::AgentScope>) {
+    let scope = scope.filter(|scope| !super::unattended::is_run_scope(scope));
     options.page_skills_only = !options.one_shot && scope.is_some();
     options.without_space_guide = options.page_skills_only && scope.is_some_and(|scope| skill_based(state, &scope.module));
     if let (true, Some(scope)) = (options.page_skills_only, scope) {

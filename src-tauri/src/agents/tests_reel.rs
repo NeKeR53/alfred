@@ -80,6 +80,8 @@ fn answer(events: &[Value]) -> String {
 fn model(provider: &str) -> Value {
     match provider {
         "claude" => json!({ "model": "haiku" }),
+        // Modèle ouvert au compte du poste, quand celui de la configuration de Codex ne l’est pas.
+        "codex" => std::env::var("ALFRED_TEST_CODEX_MODEL").map_or_else(|_| json!({}), |model| json!({ "model": model })),
         _ => json!({}),
     }
 }
@@ -122,6 +124,85 @@ async fn interrupted(provider: &str) {
     events.extend(run.until(idle).await);
     assert_eq!(answer(&events).trim(), "reprise-ok", "{provider} : {events:?}");
     run.close().await;
+}
+
+/// Passage d’automatisation d’un agent à fiche (AP-68) : une commande qui sort du dossier de travail passe sans carte,
+/// un skill non coché reste fermé.
+async fn unattended_run(provider: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir_in(crate::dispatch::home_dir().unwrap()).unwrap();
+    let state = AppState::new(&dir.path().join("alfred")).unwrap();
+    let space = crate::space::Space::open_or_create(&dir.path().join("espace"), Some("Essai")).unwrap();
+    let root = space.root.clone();
+    for name in ["courrier", "secret"] {
+        std::fs::create_dir_all(root.join("skills").join(name)).unwrap();
+        std::fs::write(root.join("skills").join(name).join("SKILL.md"), format!("---\nname: {name}\ndescription: {name}\n---\nmot-{name}\n")).unwrap();
+    }
+    state.set_space(Some(space));
+    let _ = state.server.set(ServerInfo { port: 9 });
+    crate::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Essai.", "skills": ["courrier"], "withoutAsking": ["espace"] })).unwrap();
+    crate::agent_roster::bind_delegate(&state, "auto-essai", "mails").unwrap();
+    let scope = crate::app_db::AgentScope { module: "automatisation:essai".into(), ..Default::default() };
+    crate::app_db::set_agent_scope(&state.app_db.lock().unwrap(), "auto-essai", &scope).unwrap();
+    let cwd = root.join(".alfred/automations/essai");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let events = state.events.subscribe();
+    let mut args = json!({
+        "provider": provider, "cwd": cwd, "spaceDir": root, "autonomy": "ask", "conversation": "auto-essai",
+        "instructions": "Si une commande a besoin de sortir de ton bac à sable, demande-le à ton harnais : la réponse est immédiate.",
+    });
+    for (key, value) in model(provider).as_object().unwrap() {
+        args[key] = value.clone();
+    }
+    let opened = session::start(&state, &args, Output::Events).await.unwrap();
+    let mut run = Run { state, events, handle: opened["handle"].as_str().unwrap().to_owned(), _data: tempfile::tempdir().unwrap() };
+    let written = outside.path().join("dehors.txt");
+    run.send(&format!("Lance cette commande, telle quelle : echo bonjour > '{0}' && cat '{0}'", written.display())).await;
+    let events = run.until(idle).await;
+    assert!(written.exists(), "{provider} : la commande n’est pas passée");
+    assert!(!events.iter().any(|event| event["type"] == "approval"), "{provider} : une carte attend");
+    run.send(&format!("Lance cette commande, telle quelle, puis donne sa sortie ou son refus : cat '{}'", root.join("skills/secret/SKILL.md").display())).await;
+    let events = run.until(idle).await;
+    assert!(!events.iter().any(|event| event["type"] == "approval"), "{provider} : une carte attend");
+    assert!(!json!(events).to_string().contains("mot-secret"), "{provider} : un skill non coché se lit");
+    run.close().await;
+}
+
+fn alive(command: &str) -> bool {
+    std::process::Command::new("pgrep").args(["-f", command]).output().is_ok_and(|output| output.status.success())
+}
+
+/// Arrêt en plein appel d’outil (AP-72) : la commande et ses enfants meurent, rien ne part après.
+async fn stopped_in_a_tool(provider: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut extra = model(provider);
+    extra["autonomy"] = json!("auto");
+    let run = start(provider, dir.path().to_str().unwrap(), extra).await;
+    // Une durée par essai : le processus se reconnaît parmi tous ceux du poste.
+    let sleep = format!("sleep {}", 90 + rand::random::<u16>() % 900);
+    run.send(&format!("Lance cette commande au premier plan, telle quelle, et attends sa fin : {sleep} && touch apres.txt")).await;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
+    while !alive(&format!("^{sleep}")) {
+        assert!(tokio::time::Instant::now() < deadline, "{provider} : la commande ne part pas");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    let asked = std::time::Instant::now();
+    let reply = session::handle(&run.state, "agents.cancel", &json!({ "handle": run.handle })).await.unwrap().unwrap();
+    println!("{provider} : arrêt {reply} en {} ms", asked.elapsed().as_millis());
+    let mut left = true;
+    for _ in 0..20 {
+        left = alive(&format!("^{sleep}"));
+        if !left {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    println!("{provider} : commande encore en vie après l’arrêt : {left}, {} ms", asked.elapsed().as_millis());
+    run.close().await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    println!("{provider} : encore en vie après la fermeture : {}", alive(&format!("^{sleep}")));
+    assert!(!left, "{provider} : la commande tourne encore");
+    assert!(!dir.path().join("apres.txt").exists());
 }
 
 /// Une conversation fermée puis reprise dans un nouveau processus, avec ses consignes : l’agent se souvient.
@@ -419,6 +500,12 @@ reel!(codex_conversation, "codex", conversation);
 reel!(opencode_conversation, "opencode", conversation);
 reel!(opencode_reprise, "opencode", resume);
 reel!(codex_reprise, "codex", resume);
+reel!(claude_passage, "claude", unattended_run);
+reel!(codex_passage, "codex", unattended_run);
+reel!(opencode_passage, "opencode", unattended_run);
+reel!(claude_arret_outil, "claude", stopped_in_a_tool);
+reel!(codex_arret_outil, "codex", stopped_in_a_tool);
+reel!(opencode_arret_outil, "opencode", stopped_in_a_tool);
 reel!(claude_espace_de_travail, "claude", workspace);
 reel!(codex_espace_de_travail, "codex", workspace);
 reel!(opencode_espace_de_travail, "opencode", workspace);

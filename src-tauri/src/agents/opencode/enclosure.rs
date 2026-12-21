@@ -34,6 +34,8 @@ pub struct Enclosure {
     pub folders: Vec<AgentFolder>,
     /// Dossiers refusés : ni lus, ni écrits, même par une commande.
     pub denied: Vec<PathBuf>,
+    /// L’agent écrit partout sauf dans ses dossiers en lecture seule et refusés, comme Alfred (AP-68).
+    pub open: bool,
 }
 
 /// Ce dont le serveur a besoin pour lui-même, accordé en plus de la clôture.
@@ -119,9 +121,12 @@ impl Enclosure {
         let paths = |dirs: &mut dyn Iterator<Item = &PathBuf>| -> String {
             dirs.map(|dir| format!(" (subpath {})", sbpl_string(dir))).collect()
         };
-        let mut profile = String::from("(version 1)\n(allow default)\n(deny file-write*)\n");
-        let writable = self.writable(runtime);
-        profile.push_str(&format!("(allow file-write* (subpath \"/dev\"){})\n", paths(&mut writable.iter())));
+        let mut profile = String::from("(version 1)\n(allow default)\n");
+        if !self.open {
+            let writable = self.writable(runtime);
+            profile.push_str("(deny file-write*)\n");
+            profile.push_str(&format!("(allow file-write* (subpath \"/dev\"){})\n", paths(&mut writable.iter())));
+        }
         let read_only = paths(&mut self.read_only());
         if !read_only.is_empty() {
             profile.push_str(&format!("(deny file-write*{read_only})\n"));
@@ -140,7 +145,7 @@ impl Enclosure {
     pub fn bwrap_args(&self, runtime: &Runtime) -> Vec<String> {
         let text = |path: &Path| path.to_string_lossy().to_string();
         let mut args: Vec<String> =
-            ["--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"].map(String::from).to_vec();
+            ["--die-with-parent", if self.open { "--bind" } else { "--ro-bind" }, "/", "/", "--dev", "/dev", "--proc", "/proc"].map(String::from).to_vec();
         for dir in self.writable(runtime) {
             args.extend(["--bind".into(), text(&dir), text(&dir)]);
         }
@@ -329,6 +334,7 @@ mod tests {
                 AgentFolder { path: "/Users/a/Rapports".into(), writable: true },
             ],
             denied: vec!["/espace/skills/secret".into(), "/Users/a/.claude/skills".into()],
+            open: false,
         };
         let runtime = Runtime {
             writable: vec!["/Users/a/.local/share/opencode".into()],

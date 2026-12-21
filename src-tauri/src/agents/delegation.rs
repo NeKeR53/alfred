@@ -209,6 +209,15 @@ pub fn is_delegate_conversation(state: &AppState, conversation: &str) -> bool {
     state.try_space().and_then(|space| open(&space).ok()).is_some_and(|db| is_delegate(&db, conversation).unwrap_or(false))
 }
 
+/// Conversations des délégués de l’espace, sauf les fils d’agents et les tâches portées par un module.
+pub fn delegate_conversations(state: &AppState) -> AppResult<Vec<String>> {
+    let db = open(&state.space()?)?;
+    let mut statement =
+        db.prepare("SELECT conversation FROM _alfred_agent_tasks WHERE conversation IS NOT NULL AND in_thread = 0 AND module IS NULL")?;
+    let rows = statement.query_map([], |row| row.get(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 /// Coordinatrice qui a confié sa tâche à cette conversation ; pour le fil d’un agent, seulement tant que la mission
 /// travaille.
 pub fn coordinator_of(state: &AppState, conversation: &str) -> Option<String> {
@@ -287,7 +296,7 @@ fn ensure_coordinator(state: &AppState, conversation: &str) -> AppResult<()> {
         return Err(AppError::new("Un agent délégué ne délègue jamais : fais la tâche toi-même, ou rends `needs_information`."));
     }
     let cwd = crate::agents::session::cwd_of(state, conversation).unwrap_or_else(|| space.root.to_string_lossy().to_string());
-    // Un passage d’automatisation tourne « Seulement dans son dossier » (A-15) : ses délégués aussi.
+    // Un passage d’automatisation ne donne pas « complet » : ses délégués prennent son mode (AP-68).
     let max_mode = if crate::consents::full(state, conversation) && !passage { "complet" } else { "espace-de-travail" };
     set_coordinator(state, conversation, true, &cwd, max_mode)?;
     state.emit("agent:coordinator", json!({ "conversation": conversation, "maxMode": max_mode }));
@@ -653,25 +662,27 @@ fn end_passage_tasks(db: &Connection, coordinator: &str, reason: &str) -> AppRes
     Ok(stopped)
 }
 
-/// Autonomie du délégué d’un agent à fiche : celle de sa tâche, bornée à celle de sa coordinatrice (session ouverte,
-/// sinon ce que permet la fiche : « Écrire dans son dossier » ou une demande).
-fn capped_autonomy(state: &AppState, coordinator: &str, agent: &str, asked: &'static str) -> &'static str {
+/// Mode d’exécution d’un délégué : celui de sa coordinatrice (AP-68), lu dans sa session, sinon dans sa conversation
+/// enregistrée, sinon le mode par défaut. Une limite que l’utilisateur a choisie (« Écrire dans son dossier », « Accord à
+/// chaque action ») suit donc aussi. Une page et un module gardent le leur : `None`.
+fn inherited_autonomy(state: &AppState, coordinator: &str) -> Option<&'static str> {
     use crate::agents::session::Autonomy;
-    let rank = |autonomy: &str| ["strict", "ask", "workspace", "auto"].iter().position(|known| *known == autonomy).unwrap_or(0);
-    let bound = match crate::consents::autonomy(state, coordinator) {
-        Some(Autonomy::Strict) => "strict",
-        Some(Autonomy::Ask) => "ask",
-        Some(Autonomy::Workspace) => "workspace",
-        Some(Autonomy::Auto) => "auto",
-        None => {
-            let free = crate::agent_roster::find(state, agent)
-                .ok()
-                .flatten()
-                .is_some_and(|found| found.definition.without_asking.iter().any(|item| item == "espace"));
-            if free { "workspace" } else { "ask" }
-        }
-    };
-    if rank(asked) <= rank(bound) { asked } else { bound }
+    if crate::agent_tools::scope_of(state, coordinator).is_some_and(|scope| !super::unattended::is_run_scope(&scope)) {
+        return None;
+    }
+    if let Some(live) = crate::consents::autonomy(state, coordinator) {
+        return Some(match live {
+            Autonomy::Strict => "strict",
+            Autonomy::Ask => "ask",
+            Autonomy::Workspace => "workspace",
+            Autonomy::Auto => "auto",
+        });
+    }
+    let stored: Option<String> = state.app_db.lock().ok().and_then(|db| {
+        db.query_row("SELECT json_extract(data, '$.autonomy') FROM conversations WHERE id = ?1", [coordinator], |row| row.get(0)).ok().flatten()
+    });
+    let stored = stored.unwrap_or_else(|| crate::agent_roster::default_autonomy(state));
+    Some(["strict", "workspace", "auto"].into_iter().find(|known| *known == stored).unwrap_or("ask"))
 }
 
 /// `delegate` : valide tout le lot, puis l’enregistre ; les tâches sans dépendance sont prêtes à partir.
@@ -1155,10 +1166,14 @@ fn claim_with(
             task["rules"] = json!(crate::agent_roster::mission_rules(&agent));
         }
         let asked = autonomy_of(task["mode"].as_str().unwrap_or_default());
-        // Délégué d’un agent à fiche (AP-22) : jamais plus d’autonomie que sa coordinatrice.
-        task["autonomy"] = json!(match task["agent"].as_str() {
-            Some(agent) if crate::agent_roster::agent_of(state, &coordinator) == agent => capped_autonomy(state, &coordinator, agent, asked),
-            _ => asked,
+        // Même mode que sa coordinatrice (AP-68) ; un module garde le sien.
+        let inherited = if module.is_none() { inherited_autonomy(state, &coordinator) } else { None };
+        let own = task["agent"].as_str().is_some_and(|agent| crate::agent_roster::agent_of(state, &coordinator) == agent);
+        task["autonomy"] = json!(match inherited {
+            // « complet », déjà borné par celui de la coordinatrice au moment du lot, sauf pour l’agent à fiche.
+            Some(_) if asked == "auto" && !own => asked,
+            Some(inherited) => inherited,
+            None => asked,
         });
         task["launch"] = json!(if resume {
             "resume"
@@ -2098,7 +2113,7 @@ mod tests {
         assert!(is_coordinator(&state, "utilisateur"));
         let ready = claim(&state, None, &[], &[]).unwrap();
         assert_eq!(ready.len(), 2, "deux modules indépendants partent ensemble");
-        assert!(ready.iter().all(|task| task["autonomy"] == "workspace"), "hors Autonomie totale : espace de travail");
+        assert!(ready.iter().all(|task| task["autonomy"] == "ask"), "le mode de sa coordinatrice (AP-68)");
         // Le délégué ne délègue jamais, et n’a pas les commandes de délégation.
         attach(&state, ready[0]["id"].as_str().unwrap(), "delegue-notes").unwrap();
         assert!(!may_delegate(&state, "delegue-notes"));
@@ -2161,7 +2176,7 @@ mod tests {
         let ready = claim(&state, None, &[], &[]).unwrap();
         assert_eq!(ready.len(), 1);
         assert_eq!(ready[0]["key"], "api");
-        assert_eq!(ready[0]["autonomy"], "workspace");
+        assert_eq!(ready[0]["autonomy"], "ask", "le mode de sa coordinatrice (AP-68)");
         assert!(ready[0]["cwd"].as_str().unwrap().ends_with("back"));
         attach(&state, ready[0]["id"].as_str().unwrap(), "delegue-api").unwrap();
         assert!(set_coordinator(&state, "delegue-api", true, &cwd, "complet").is_err(), "un délégué ne délègue pas");

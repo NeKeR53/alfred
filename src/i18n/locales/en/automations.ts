@@ -143,8 +143,9 @@ export const automations: typeof reference = {
   choose: "Choose…",
   loading: "Loading…",
   notOnlyFolder: (title: string) => `${title} (mode: not only its folder)`,
+  asksEachAction: (title: string) => `${title} (mode: always ask)`,
   targetDescription:
-    "Only a conversation in “Only in its folder” mode. Changing the conversation puts the automation back up for approval.",
+    "An existing conversation: the run uses its mode. “Always ask” does not work, since nobody answers. Changing the conversation puts the automation back up for approval.",
   trigger: "Trigger",
   cronOption: "Schedule",
   cronDescription: "At fixed times, in local time.",
@@ -204,7 +205,7 @@ export const automations: typeof reference = {
   stepInstructionDescription:
     "The agent also receives the step data. It calls the workspace functions and writes in its folder, nothing else, and asks no questions.",
   stepConversationDescription:
-    "A new conversation on each run, or an existing conversation of this agent, in “Only in its folder” mode.",
+    "A new conversation on each run, or an existing conversation of this agent, in its own mode.",
   stepAgentData: "Data for the agent (JSON)",
   stepAgentDataDescription:
     'Sent as context. "$prev.mail" or "$steps.1.items" is replaced by the value read. Empty: the output of the previous step.',

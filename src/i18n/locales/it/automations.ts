@@ -143,8 +143,9 @@ export const automations: typeof reference = {
   choose: "Scegli…",
   loading: "Caricamento…",
   notOnlyFolder: (title: string) => `${title} (modalità: non solo la sua cartella)`,
+  asksEachAction: (title: string) => `${title} (modalità: chiedere sempre)`,
   targetDescription:
-    "Solo una conversazione in modalità «Solo nella sua cartella». Cambiare conversazione rimette l’automazione in attesa di convalida.",
+    "Una conversazione esistente: l’esecuzione usa la sua modalità. «Chiedere sempre» non va bene, perché nessuno risponde. Cambiare conversazione rimette l’automazione in attesa di convalida.",
   trigger: "Attivatore",
   cronOption: "Pianificazione",
   cronDescription: "A orari fissi, nell’ora locale.",
@@ -205,7 +206,7 @@ export const automations: typeof reference = {
   stepInstructionDescription:
     "L’agente riceve anche i dati del passaggio. Chiama le funzioni dello spazio e scrive nella sua cartella, nient’altro, e non fa domande.",
   stepConversationDescription:
-    "Una nuova conversazione a ogni esecuzione, o una conversazione esistente di questo agente, in modalità «Solo nella sua cartella».",
+    "Una nuova conversazione a ogni esecuzione, o una conversazione esistente di questo agente, nella sua modalità.",
   stepAgentData: "Dati per l’agente (JSON)",
   stepAgentDataDescription:
     'Vengono passati come contesto. "$prev.mail" o "$steps.1.items" è sostituito dal valore letto. Vuoto: l’output del passaggio precedente.',

@@ -58,7 +58,7 @@ import { useShowsPlanInPanel } from "../planPanel";
 import { useAgents } from "../store";
 import { conversationState } from "../summary";
 import { MAX_SESSION_TURNS, sessionHoursOf } from "../thread";
-import { openThread } from "../threadActions";
+import { alfredAutonomy, openThread } from "../threadActions";
 import {
   type AgentPanelData,
   agentPanelStore,
@@ -121,7 +121,7 @@ function settingsOf(card: RosterAgent, thread: ConversationHeader | undefined) {
   return {
     provider: thread?.provider ?? card.provider ?? undefined,
     model: thread?.model ?? card.model ?? undefined,
-    autonomy: thread?.autonomy ?? (card.withoutAsking.includes("espace") ? ("workspace" as const) : ("ask" as const)),
+    autonomy: thread?.autonomy ?? alfredAutonomy(),
   };
 }
 

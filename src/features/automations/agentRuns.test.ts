@@ -12,6 +12,7 @@ const cancelled: string[] = [];
 let finish: ((turn: unknown) => void) | undefined;
 const loaded: Record<string, { archived: boolean; turns: Array<{ id: string }> }> = {};
 const listeners = new Set<(state: { loaded: typeof loaded }) => void>();
+const headers: Array<Record<string, unknown>> = [];
 const queued: string[] = [];
 let sentOptions: unknown;
 const runtime: Record<string, { status: string; queued: unknown[] }> = {};
@@ -26,7 +27,8 @@ vi.mock("../agent/store", () => ({
       loaded,
       runtime,
       ready: true,
-      defaults: { provider: "claude", models: {} },
+      headers,
+      defaults: { provider: "claude", autonomy: "ask", models: {} },
       ensureLoaded: async () => undefined,
       unqueue: (_id: string, queuedId: string) => {
         const index = queued.indexOf(queuedId);
@@ -92,6 +94,7 @@ const request: AgentRunRequest = {
 
 beforeEach(() => {
   queued.length = 0;
+  headers.length = 0;
   for (const key of Object.keys(loaded)) delete loaded[key];
   vi.mocked(invoke).mockReset();
   vi.mocked(invoke).mockResolvedValue(null);
@@ -111,7 +114,7 @@ it("ouvre une conversation neuve, marquée par l’automatisation, et rend son d
     id: "auto-1",
     title: "Relances · automatisation",
     cwd: "/espace/.alfred/automations/relances",
-    autonomy: "workspace",
+    autonomy: "ask",
     origin: { reference: "automation:relances", title: "l’automatisation « Relances »" },
   });
   expect(sent[0]?.message.text).toBe(request.text);
@@ -119,6 +122,23 @@ it("ouvre une conversation neuve, marquée par l’automatisation, et rend son d
   expect(JSON.parse(sent[0]?.message.contexts[0]?.text ?? "null")).toEqual(request.context);
   finish?.({ status: "done", text: "Trois relances envoyées." });
   expect(await running).toEqual({ conversation: "auto-1", status: "done", text: "Trois relances envoyées." });
+});
+
+it("un passage prend le mode d’Alfred, sauf si l’utilisateur a limité l’agent (AP-68)", async () => {
+  const now = async () => undefined;
+  const modeOf = async (...threads: Array<Record<string, unknown>>) => {
+    headers.splice(0, headers.length, ...threads.map((thread) => ({ thread: true, turns: [], ...thread })));
+    created.length = 0;
+    await runAgentRequest({ ...request, agent: "mails" }, now);
+    return created[0]?.autonomy;
+  };
+  expect(await modeOf()).toBe("ask");
+  expect(await modeOf({ id: "a", autonomy: "auto" })).toBe("auto");
+  expect(await modeOf({ id: "a", autonomy: "workspace" })).toBe("ask");
+  expect(await modeOf({ id: "a", autonomy: "auto" }, { id: "m", agent: "mails", autonomy: "workspace" })).toBe(
+    "workspace",
+  );
+  expect(await modeOf({ id: "m", agent: "mails", autonomy: "strict" })).toBe("workspace");
 });
 
 it("arrête la conversation à la durée maximale", async () => {
@@ -278,7 +298,7 @@ it("étape agent (A-21) : la conversation est celle de l’agent nommé, avec le
     never,
   );
   await vi.waitFor(() => expect(sent).toHaveLength(1));
-  expect(created[0]).toMatchObject({ id: "auto-1", agent: "mails", autonomy: "workspace" });
+  expect(created[0]).toMatchObject({ id: "auto-1", agent: "mails", autonomy: "ask" });
   expect(sent[0]?.message.contexts[0]?.title).toBe("Données de l’automatisation");
   expect(JSON.parse(sent[0]?.message.contexts[0]?.text ?? "null")).toEqual({ mail: { sujet: "Facture" } });
   finish?.({ status: "done", text: "Réponse prête." });

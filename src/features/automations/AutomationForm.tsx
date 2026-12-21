@@ -662,8 +662,8 @@ export function AutomationForm({
                         { id: NONE, label: t.newConversationOption },
                         ...stepConversations(conversations, step.agent, step.conversation).map((choice) => ({
                           id: choice.id,
-                          label: choice.autonomy === "workspace" ? choice.title : t.notOnlyFolder(choice.title),
-                          isDisabled: choice.autonomy !== "workspace" && choice.id !== step.conversation,
+                          label: choice.autonomy === "strict" ? t.asksEachAction(choice.title) : choice.title,
+                          isDisabled: choice.autonomy === "strict" && choice.id !== step.conversation,
                         })),
                       ]}
                       value={step.conversation}
@@ -862,11 +862,17 @@ export function AutomationForm({
                   (choice) =>
                     agentOf === "space" || (choice.origin?.agent === true && choice.origin.reference === pageRef),
                 )
-                .map((choice) => ({
-                  id: choice.id,
-                  label: choice.autonomy === "workspace" ? choice.title : t.notOnlyFolder(choice.title),
-                  isDisabled: choice.autonomy !== "workspace" && choice.id !== conversation,
-                }))}
+                .map((choice) => {
+                  // Une page garde ses règles ; ailleurs, seul « Accord à chaque action » ne peut pas avancer seul.
+                  const page = agentOf === "page";
+                  const refused = page ? choice.autonomy !== "workspace" : choice.autonomy === "strict";
+                  const label = page ? t.notOnlyFolder : t.asksEachAction;
+                  return {
+                    id: choice.id,
+                    label: refused ? label(choice.title) : choice.title,
+                    isDisabled: refused && choice.id !== conversation,
+                  };
+                })}
               value={conversation}
               onChange={setConversation}
               description={agentOf === "page" ? t.targetPageDescription : t.targetDescription}

@@ -14,6 +14,7 @@ mod pool;
 mod process;
 pub mod session;
 mod task_output;
+pub mod unattended;
 pub mod watches;
 pub mod window;
 #[cfg(test)]
@@ -22,6 +23,8 @@ mod tests_codex;
 mod tests_delegues;
 #[cfg(test)]
 mod tests_dossiers;
+#[cfg(test)]
+mod tests_politique;
 #[cfg(test)]
 mod tests_mesure;
 #[cfg(test)]

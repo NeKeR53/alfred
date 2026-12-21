@@ -98,7 +98,7 @@ fn the_folders_of_a_card_reach_each_harness_with_their_level() {
     // Le profil Seatbelt ne sert pas sous Windows : le jeton restreint de l’agent y fait ce travail
     // (`enclosure_windows`, testé à part).
     if cfg!(not(windows)) {
-        let enclosure = Enclosure { agent: "veille".into(), cwd: space.root.clone(), folders: options.agent_folders.clone(), denied: Vec::new() }.normalized();
+        let enclosure = Enclosure { agent: "veille".into(), cwd: space.root.clone(), folders: options.agent_folders.clone(), denied: Vec::new(), open: false }.normalized();
         let profile = enclosure.seatbelt_profile(&Runtime { temp: dir.path().join("tmp"), ..Runtime::default() });
         assert!(profile.contains(&format!("(deny file-write* (subpath \"{factures_text}\"))")), "{profile}");
         assert!(profile.contains(&format!("(subpath \"{rapports_text}\")")), "{profile}");
@@ -164,7 +164,7 @@ fn a_card_never_writes_the_modules_that_declare_its_functions() {
     // l’espace s’écrit.
     if cfg!(target_os = "macos") {
         let folders = vec![AgentFolder { path: modules.clone(), writable: false }];
-        let enclosure = Enclosure { agent: "mails".into(), cwd: space.root.clone(), folders, denied: Vec::new() }.normalized();
+        let enclosure = Enclosure { agent: "mails".into(), cwd: space.root.clone(), folders, denied: Vec::new(), open: false }.normalized();
         let profile = enclosure.seatbelt_profile(&Runtime { temp: dir.path().join("tmp"), ..Runtime::default() });
         let shell = |command: String| {
             std::process::Command::new("/usr/bin/sandbox-exec").args(["-p", &profile, "/bin/sh", "-c", &command]).output().unwrap().status.success()
