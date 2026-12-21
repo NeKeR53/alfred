@@ -19,9 +19,11 @@ Oui, l’idée a un sens. Le gain est réel : un routage direct retire un tour c
 après le compte rendu. Mais **Laya ne sait pas router** : 46 % de bonnes réponses, et aucun seuil de confiance ne le
 rend sûr. Les actions d’affichage se traitent déjà par des règles, sans IA ; il faut seulement les étendre.
 
-La voie qui marche : un **aiguilleur** = un appel court au petit modèle du harnais d’Alfred, sans outils, gardé chaud.
-Mesuré avec Claude Code et Haiku : 87 % de bonnes réponses, 0,55 s par demande (1,5 s à froid), 0,0003 $ par demande.
-En cas de doute, il répond « alfred », et la demande suit le chemin d’aujourd’hui.
+La voie qui marche : un **aiguilleur local** = Qwen3-VL-4B, le modèle qu’Alfred télécharge déjà pour lire les images,
+calculé par le llama.cpp déjà embarqué (`crates/llamavl-sys`). Mesuré : 87 % de bonnes réponses, **80 ms** par demande,
+gratuit, sans réseau. C’est aussi juste que Haiku (87 %, 0,55 s, distant). Pour la précision, l’aiguilleur route
+seulement quand Qwen et bge-m3 sont d’accord : 32 demandes sur 54 routées, 2 erreurs. Sinon, la demande suit le chemin
+d’aujourd’hui (agent d’Alfred).
 
 Avant de construire l’aiguilleur, trois gains simples sont à prendre, sans nouveau modèle (§ 6, étape 1).
 
@@ -132,7 +134,28 @@ facultatif). La demande est comparée à chaque fiche (« nom : mission. Skills 
 - Temps : 5 ms par demande (ggml, Metal), 37 ms (processeur) ; chargement 1,4 s.
 - Des exemples (les autres demandes du jeu, « un de moins ») n’aident pas : 26 / 54 au mieux. Le jeu est trop petit.
 
-bge-m3 est sûr seulement sur une petite part des demandes. C’est un raccourci possible, pas un aiguilleur.
+bge-m3 est sûr seulement sur une petite part des demandes. Seul, c’est un raccourci, pas un aiguilleur. Il sert de
+contrôle à Qwen (ci-dessous).
+
+### Un petit modèle de langue local : Qwen3-VL-4B
+
+Ajouté après une première lecture d’Alexandre. Le modèle est déjà sur le Mac : Alfred le télécharge pour la
+compréhension des images (Réglages › Général, Q4_K_M, 2,5 Go). Alfred le calcule déjà par llama.cpp, dans un processus
+à part (`vision.rs`, `--vision-worker`, Metal, Vulkan ou processeur).
+
+- **Banc.** `llama-server` (Homebrew) sur la carte du Mac, texte seul. Le prompt système donne les 7 fiches et
+  « alfred ». Une grammaire force la réponse : un identifiant de la liste, rien d’autre. Le prompt système reste en
+  cache : seule la demande est calculée.
+- **Justesse : 47 / 54 (87 %)**, comme Haiku.
+- **Temps : 80 ms** médian, 126 ms au plus, sur Metal. Non mesuré sous Windows.
+- **Ses erreurs :** il pousse vers Agenda. 4 demandes d’Alfred y vont (« prépare ma semaine », « fais le point sur ma
+  journée », « rappelle-moi de sortir les poubelles », la demande Boris + ticket). Plus 2 mails pris pour de l’agenda,
+  et « publie ON sur le topic » donné à Code.
+- **Confiance** (probabilité du premier jeton) : à ≥ 0,95, 37 routées, 4 fausses. Mieux que Laya, pas assez seule.
+- **Qwen et bge-m3 d’accord** (même agent) : **32 routées sur 54, 2 fausses** (« qui m’a écrit pendant la réunion » →
+  Agenda ; « prépare ma semaine » → Agenda). 9 demandes d’Alfred sur 10 restent chez Alfred. Coût : 80 + 5 ms.
+- **Gemma 4 26B** (aussi sur le Mac, 17 Go) : réponses invalides avec `llama-server` (format de sortie), donc non
+  retenu. Trop lourd de toute façon pour un PC de bureau.
 
 ## 3. Les actions d’affichage
 
@@ -176,7 +199,7 @@ règles :
 | **bge-m3** | 5 ms (Mac) ; 37 ms (processeur) | 68 % ; 0 faute sur 28 % des demandes (marge ≥ 0,06) | nul (2,3 Go, facultatif) | indépendant | les deux |
 | **Petit modèle du harnais, appel à froid** (`claude -p --model haiku`, sans outils ni réglages) | 1,56 s médian, 1,84 s au 95e centile ; dont 0,67 s d’API | **87 %** (47 / 54) | 0,0003 $ par demande | Claude mesuré ; Codex et OpenCode non mesurés | les deux ; démarrage du CLI plus lent sous Windows |
 | **Petit modèle du harnais, processus gardé chaud** (`stream-json`) | **0,55 s** médian, 0,57 s au plus | identique (même modèle) | identique | idem | idem |
-| **Petit LLM local** (Qwen 0.5 à 3B, GGUF) | non mesuré ; estimé 0,3 à 1 s sur Mac, plusieurs secondes sur un PC sans carte | non mesuré | nul, mais un modèle de plus (0,5 à 2 Go) | indépendant | Windows sans carte : trop lent |
+| **Qwen3-VL-4B local** (déjà téléchargé pour les images) | **80 ms** (Metal) ; Windows non mesuré | **87 %** ; Qwen + bge-m3 d’accord : 2 fautes sur 32 routées | nul (2,5 Go, déjà là si les images sont activées) | indépendant | Mac mesuré ; Windows : Vulkan, ou processeur plus lent |
 | **Rien : améliorer le prompt d’Alfred** | un tour d’Alfred reste un tour (modèle principal, consignes longues) | celle d’aujourd’hui | celui d’aujourd’hui | totale | les deux |
 
 Erreurs de Haiku sur 54 :
@@ -235,8 +258,9 @@ Notes :
 
 1. Ne pas utiliser Laya pour router. Il garde son rôle : des décisions fermées sur un contenu, dans les pages.
 2. Actions d’affichage : étendre les règles de la pastille.
-3. Routage : un aiguilleur = le petit modèle du harnais d’Alfred, prompt court, sans outils, processus gardé chaud,
-   repli sur Alfred au moindre doute.
+3. Routage : un aiguilleur local = Qwen3-VL-4B (le modèle des images, par le llama.cpp déjà embarqué), réponse
+   forcée par une grammaire, contrôlé par bge-m3. Il route seulement si les deux donnent le même agent ; sinon,
+   repli sur Alfred.
 4. D’abord mesurer et prendre les gains simples : ils profitent à toutes les demandes, routées ou non.
 
 ### Plan par étapes
@@ -259,8 +283,9 @@ du jeu d’essai. Rien de visuel.
 - Entrée : le texte de la pastille ; les fiches valides (nom, mission, skills et leur description courte) ; les
   exemples corrigés.
 - Sortie : un identifiant d’agent ou « alfred ».
-- Moteur, dans l’ordre : le service de la capacité « Décisions » s’il est réglé ; sinon le petit modèle du harnais
-  d’Alfred, processus gardé chaud.
+- Moteur : Qwen3-VL-4B dans le processus de llama.cpp d’Alfred, gardé chaud tant que la pastille sert, prompt
+  système en cache ; bge-m3 en contrôle. Sans ces modèles installés : pas d’aiguilleur, le chemin d’aujourd’hui
+  (ou, si Alexandre l’accepte, le petit modèle du harnais : Haiku 0,55 s).
 - Repli sur Alfred : « alfred », identifiant inconnu, agent non validé ou en panne, plus de 1,5 s, panne du harnais.
   Une panne se voit une fois (règle des erreurs d’Alfred) ; elle n’est jamais prise pour « aucun agent ».
 - La demande part dans le fil de l’agent avec la marque AP-83 ; une ligne « Confié à … » dans le fil d’Alfred.
@@ -270,8 +295,8 @@ du jeu d’essai. Rien de visuel.
 **Étape 4 : correction et retour.** « Non, c’est pour … » ; exemples appris ; la réponse de l’agent dite de la voix
 d’Alfred. **Maquette d’abord** (voir ci-dessous).
 
-**Étape 5, plus tard, si les mesures le justifient :** raccourci bge-m3 quand le modèle est installé et la marge
-≥ 0,06 (5 ms au lieu de 0,55 s, sur environ un quart des demandes).
+**Étape 5 : affiner la précision.** Exemples corrigés dans le prompt de Qwen ; règle « plusieurs domaines ou demande
+de planning global → Alfred » ; mesurer sous Windows (Vulkan et processeur).
 
 ### Ce qui demande une maquette
 
@@ -283,8 +308,8 @@ Les étapes 1, 2 et 3 n’ont rien de visuel, sauf l’état « → Mails » de 
 
 ## Questions pour Alexandre
 
-1. L’aiguilleur appelle un second modèle, distant (Haiku ou l’équivalent du harnais), à chaque demande : 0,0003 $ et
-   0,55 s. Les options locales mesurées ne sont pas assez justes. D’accord ?
+1. L’aiguilleur local demande Qwen3-VL-4B (2,5 Go) et bge-m3 (2,3 Go), tous deux facultatifs aujourd’hui. Faut-il
+   les proposer ensemble au premier usage de la pastille ? Et, sans eux, accepter Haiku (distant, 0,55 s) en repli ?
 2. Après un routage direct, la réponse de l’agent est-elle dite telle quelle de la voix d’Alfred, ou Alfred la
    reformule-t-il (un tour de plus) ?
 3. La correction : « non, c’est pour Agenda » à la voix suffit-il, ou faut-il aussi un geste au clavier ?
