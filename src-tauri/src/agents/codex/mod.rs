@@ -717,7 +717,7 @@ impl Inner {
     /// Fin d’un tour ; `failure` porte le motif d’un échec (vide s’il n’est pas connu).
     fn finish_turn(&self, rpc: &Rpc, turn: Option<&str>, failure: Option<String>) {
         let mut stopped = Vec::new();
-        let mut usage = None;
+        let usage;
         let last_error = {
             let Ok(mut state) = self.state.lock() else { return };
             if let Some(turn) = turn {

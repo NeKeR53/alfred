@@ -1094,60 +1094,28 @@ Décision du 2026-12-20 (délégation : tranché sans question, selon la recomma
 `docs/maquettes/panneau-agent.html`.
 
 **Ce qu’il montre.** Le panneau de droite de la page Agent parle de l’agent affiché (son fil ou un échange de son
-historique), dans un `Drawer` de socle-ui. Chaque section se replie et le choix est gardé (`Drawer`) ; une section
-vide est absente. Dans l’ordre :
+historique).
 
-1. **Identité** : icône, nom, « harnais · modèle · autonomie », mission en une phrase ; deux pastilles : le bac à
-   sable (« Bac à sable actif », ou sa limite pour ce harnais, ce système et cette autonomie ; « Accès complet » pour
-   Alfred et Builder) et la règle d’action (« Agit sans demander » ou « Demande avant d’agir ») ; « Fiche » ouvre
-   Réglages › Agent sur le formulaire de la fiche.
-2. **Maintenant** : questions `ask_user` en attente (« Voir » ouvre la conversation) et activités en cours (AP-10,
-   « Arrêter »). Suivent, quand la conversation ouverte en a, son **plan** et ses **tâches de fond** : ce qui tourne
-   en ce moment (choix : ils gardent leurs sections d’avant, juste après « Maintenant »).
-3. **Déclencheurs** : les automatisations de la fiche, et celles dont l’étape agent le vise (A-21, A-25 de
-   `docs/automatisations.md`) ; pour Alfred : les automatisations agentiques qu’aucune fiche ne réclame, et les étapes
-   agent sans agent nommé. Prochain passage et dernier résultat. Un échec est en rouge, dans la pastille de la ligne et par le
-   point à gauche du titre de la section ; le dépli donne le planning, le prochain passage et l’erreur.
-4. **Missions et échanges** : missions reçues (délégation, `send_to_agent`), demandes de mission (AP-16) et
-   questions, informations, réponses avec les autres agents, avec leur état ; texte au dépli. Pour Alfred : les
-   missions qu’il a confiées, à qui, et les demandes reçues. 8 lignes au plus.
-5. **Accès** : skills, capacités, dossiers et leur niveau, règle des services. Alfred et Builder : une ligne,
-   « Tout ».
-6. **Mémoire** : nombre de notes du carnet, date et extrait de la dernière ; « Ouvrir le carnet » le montre en
-   lecture seule (modale, Markdown).
-7. **Session** : depuis quand, tours, remplissage avant la prochaine session (barre : le plus haut de 40 tours et
-   150 Ko, AP-15), règle « Nouvelle session après 6 h… » ; « Repartir à neuf » pose `freshStart` (session neuve au
-   prochain message, AP-15).
-8. **Activité sur 7 jours** : temps de travail, tours, erreurs ; les **jetons seulement si le compte est fiable**
-   (décision d’Alexandre) : chaque tour de la période porte ceux rapportés par son harnais. Sinon la ligne est
-   absente, jamais « 0 ». Claude Code : `result.usage` (entrée, cache compris, et sortie) ; Codex :
-   `thread/tokenUsage/updated`, `tokenUsage.last` additionné sur le tour ; OpenCode : pas encore relevé (son pilote
-   était pris par une autre session), donc la ligne est absente pour ses tours.
-9. **Historique**, puis le repli **« Modifications et dossier »** (modifications, dossier de travail, non
-   commitées) : en bas, replié par défaut sauf pour Builder (décision d’Alexandre). Replié, il ne lit pas Git.
+**Refonte du 2026-12-21 (socle-ui 4.4.0, `ProfilePanel`, D-703).** Demande d’Alexandre : de la couleur, l’accent bien
+présent, pas de panneau de type détail, aucun indicateur de couleur. Elle remplace le `Drawer` à douze sections et les
+points d’état de D-698 dans ce panneau. L’état se dit en mots ; seul le texte d’un échec est rouge.
 
-**État des sections : un point à gauche du titre (2026-12-20, socle-ui 4.1.0, D-698).** Demande d’Alexandre : plus
-de pastille ni de texte d’état à droite du titre d’une section. L’état d’une section est un petit point coloré à
-gauche de son titre (`indicator` du `Drawer`), centré sur la ligne du titre. Le `Drawer` garde la colonne du point
-devant chaque titre (`sectionIndicators`) : les titres sont alignés entre eux, le point tombe sur la colonne des
-libellés des lignes, et rien ne bouge quand un point apparaît ou disparaît. Le point dit, aux lecteurs d’écran, ce
-qu’il signale (description du bouton du titre) ; le nom de la section reste son titre. Un nombre discret suit le
-titre seulement quand il compte section repliée. Points posés :
+1. **En-tête**, plein de la couleur d’accent de l’espace : icône (reprise en grand dans le fond), nom, « harnais · modèle ·
+   autonomie », mission ; « Fiche » ouvre Réglages › Agent sur sa fiche. Dessous, la **session** : tours, remplissage
+   (le plus haut de 40 tours et 150 Ko, AP-15) et « Repartir à neuf » (`freshStart`).
+2. Vue **« En cours »** : questions `ask_user` en attente, sur fond teinté (« Voir »), et activités (AP-10,
+   « Arrêter ») ; plan et tâches de fond de la conversation ouverte ; pour Builder, ses modifications ;
+   automatisations dont l’agent répond ou qui le lancent (A-21, A-25, A-27 ; planning, prochain passage et
+   « Reprendre avec » au dépli, échec lisible sans déplier) ; missions et échanges (8 lignes au plus) ; activité sur
+   7 jours en grands chiffres. Les **jetons seulement si le compte est fiable** (décision d’Alexandre) : chaque tour de
+   la période porte ceux de son harnais (Claude Code, Codex ; OpenCode pas encore relevé). Rien en cours : la vue le dit.
+3. Vue **« Profil »** : accès (bac à sable ou sa limite, règle des services, skills, capacités, dossiers) ; mémoire
+   (nombre de notes, dernière note, « Ouvrir le carnet » en lecture seule).
+4. Vue **« Historique »** : début et règle de la session, conversations passées, modifications et dossier de travail.
 
-| Section | Point (ton) | Libellé lu | Nombre |
-|---|---|---|---|
-| Maintenant | questions en attente (attention), sinon activités en cours (en cours) | « 1 question en attente », « 2 activités en cours » | questions |
-| Plan | plan fini (succès), sinon étapes à faire (en cours) | « 2 sur 5 » | non |
-| Tâches en arrière-plan | tâches en cours (en cours) | « 2 en cours » | oui |
-| Déclencheurs | échec (danger), sinon passage en cours (en cours) | « Dernier passage en échec », « 2 déclencheurs en échec » | non |
-| Missions et échanges | demande à décider (attention), sinon échec (danger), sinon mission en cours (en cours) | « 1 demande à décider » | demandes |
-| Session | session neuve demandée (info), sinon remplie à 90 % (attention) | « Session neuve au prochain message », « Session presque pleine » | non |
-| Activité sur 7 jours | erreurs sur la période (attention) | « 2 erreurs sur la période » | non |
-
-Identité, Accès, Mémoire, Historique et le repli des modifications n’ont pas d’état : leur titre garde la colonne
-vide. Le compte de l’historique et celui des déclencheurs, qui étaient des pastilles, sont retirés : les lignes les
-donnent. Le panneau des conversations d’un module (`ConversationList`) suit la même règle : « à traiter » ou « au
-travail » en point à gauche, avec le nombre.
+Une section vide est absente. La vue choisie est gardée d’un agent à l’autre. Seule la vue affichée est montée : Git
+n’est lu que dans celle qui montre les modifications. Le panneau des conversations d’un module (`ConversationList`)
+garde son `Drawer` et ses points (D-698).
 
 **Panneau fermé par défaut.** Comme dans T3 Code, le panneau de l’agent est fermé au premier lancement ; le bouton
 d’affichage de la barre du haut l’ouvre, et l’ouverture choisie est gardée dans cette fenêtre
@@ -1185,7 +1153,12 @@ de Builder et de la fiche Veille ; question « Voir » et activité « Arrêter 
 son prochain passage ; carnet ouvert en lecture ; « Fiche » ouvre le formulaire de Veille ; service muet : sections du
 cœur en « Chargement… », les autres affichées ; service en panne : « Section non lue : … » dans ses deux sections.
 
-**Vérifié (point à gauche, D-698).** Vitest : point à gauche du titre, libellé lu en description, nom de section
+**Vérifié (refonte D-703).** Vitest : en-tête, sections de chaque vue, aucun point ni pastille, vue gardée, Git lu dans la
+seule vue des modifications, panne et cœur muet. Chrome AI, faux cœur, 1440 × 1000 : Alfred, Builder et Veille, clair,
+sombre et accent orange, service muet, service en panne ; dépli, « Repartir à neuf », carnet et « Fiche » cliqués. Non
+vérifié : vrai cœur, Windows.
+
+**Vérifié (point à gauche, D-698, avant la refonte).** Vitest : point à gauche du titre, libellé lu en description, nom de section
 inchangé, colonne vide gardée sans état, aucune pastille dans la ligne d’un titre ; budgets de rendu inchangés
 (`RENDER_BUDGETS=write` ne baisse rien) ; stories du socle `IndicateurDeSection` et `SansIndicateur` (Chromium).
 Chrome AI, faux cœur, 1440 × 1000 : pour Veille et Alfred, tous les titres à x = 1065, points à x = 1052 (colonne des

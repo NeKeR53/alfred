@@ -42,6 +42,8 @@ pub const APM_VERSION: &str = "0.40.1";
 const PROJECT: &str = "apm";
 const STAGE: &str = "apm-stage";
 const PREVIOUS: &str = "apm-previous";
+/// Le projet remplacé par une installation, le temps de l’échange : ce n’est pas une version d’avant.
+const REPLACED: &str = "apm-replaced";
 /// Mises à jour en attente d’accord, et date de la dernière vérification.
 const UPDATES_FILE: &str = "apm-updates.json";
 /// Une commande d’APM qui ne finit pas (réseau bloqué) est arrêtée.
@@ -554,6 +556,9 @@ pub struct Package {
     /// Tag qui a donné la version (`v1.2.0`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tag: Option<String>,
+    /// Référence écrite au verrou : la plage qui a choisi la version, sinon le tag exact.
+    #[serde(skip)]
+    pub locked: Option<String>,
     /// Empreinte de chaque fichier posé (chemin relatif au projet → `sha256:…`).
     #[serde(skip)]
     pub hashes: BTreeMap<String, String>,
@@ -596,6 +601,7 @@ pub fn packages(dir: &Path) -> AppResult<Vec<Package>> {
             .flatten()
             .filter_map(|(path, hash)| Some((path.as_str()?.to_string(), hash.as_str()?.to_string())))
             .collect();
+        let locked = text(dependency, "constraint").or_else(|| text(dependency, "resolved_ref")).filter(|text| !text.is_empty());
         found.push(Package {
             key,
             commit: text(dependency, "resolved_commit").unwrap_or_default(),
@@ -605,7 +611,8 @@ pub fn packages(dir: &Path) -> AppResult<Vec<Package>> {
             // `version` du verrou n’est la version du tag que pour une plage (`constraint`) ; sinon c’est celle
             // qu’écrit le paquet dans son propre `apm.yml` (vérifié avec APM 0.40.1). La version vient donc du tag.
             version: tag_of(dependency).as_deref().and_then(semver).map(|[major, minor, patch]| format!("{major}.{minor}.{patch}")),
-            reference: text(dependency, "constraint").or_else(|| text(dependency, "resolved_ref")).filter(|text| !text.is_empty()),
+            reference: locked.clone(),
+            locked,
             tag: tag_of(dependency),
             hashes,
         });
@@ -754,56 +761,95 @@ pub fn retarget(space: &Space) -> AppResult<()> {
     Ok(())
 }
 
-/// Écrit le verrou sans le paquet `key` : APM le résoudra de nouveau à la prochaine installation.
-fn forget_in_lock(project: &Path, key: &str) -> AppResult<()> {
-    let lock = project.join("apm.lock.yaml");
-    let Ok(source) = fs::read_to_string(&lock) else { return Ok(()) };
-    let mut value: serde_yaml_ng::Value =
-        serde_yaml_ng::from_str(&source).map_err(|error| AppError::new(format!("Verrou d’APM illisible : {error}")))?;
-    if let Some(list) = value.get_mut("dependencies").and_then(|deps| deps.as_sequence_mut()) {
-        list.retain(|dependency| {
-            let repo = text(dependency, "repo_url").unwrap_or_default();
-            let full = match text(dependency, "virtual_path") {
-                Some(path) if !path.is_empty() => format!("{repo}/{path}"),
-                _ => repo,
-            };
-            full != key
-        });
+/// `apm install` complet, où les paquets autres que `moving` restent à la version du verrou. APM résout de nouveau un
+/// paquet dont le verrou tient un tag exact et apm.yml une plage : sa référence du verrou reprend donc sa place dans
+/// apm.yml le temps de l’installation.
+fn install_locked(state: &AppState, project: &Path, moving: Option<&str>) -> AppResult<Run> {
+    let manifest = project.join("apm.yml");
+    let held: Vec<Package> = packages(project)?
+        .into_iter()
+        .filter(|package| Some(package.key.as_str()) != moving && package.version.is_some() && package.reference != package.locked)
+        .collect();
+    for package in &held {
+        set_ref(&manifest, &package.key, package.locked.as_deref())?;
     }
-    let json: Value = serde_yaml_ng::from_value(value).map_err(|error| AppError::new(error.to_string()))?;
-    fs::write(lock, serde_json::to_string_pretty(&json)?)?;
-    Ok(())
+    let result = run(state, project, &["install", "--no-frozen"]);
+    for package in &held {
+        set_ref(&manifest, &package.key, package.reference.as_deref())?;
+    }
+    result
 }
 
 /// Après l’installation d’un paquet : il vise son dernier tag sémantique, s’il en a, puis la plage que demande sa
 /// politique (Bloquée : ce tag exact ; sinon `^<version>`). Sans tag, il reste sur la branche par défaut.
+///
+/// La version se résout dans un projet à part : dans le projet, APM refuse d’écraser les fichiers qu’il vient de poser
+/// depuis la branche dès qu’ils diffèrent du tag (« conflicts with unmanaged file », APM 0.40.1). Un échec ne touche
+/// donc pas au projet.
 fn pin_to_latest_tag(state: &AppState, space: &Space, key: &str) -> AppResult<()> {
-    let project = project_dir(space);
-    let manifest = project.join("apm.yml");
-    let (saved_manifest, saved_lock) = (fs::read(&manifest)?, fs::read(project.join("apm.lock.yaml")).ok());
-    let restore = || {
-        crate::best_effort::write(&manifest, &saved_manifest);
-        if let Some(lock) = &saved_lock {
-            crate::best_effort::write(&project.join("apm.lock.yaml"), lock);
+    let staged = space.local_dir().join(STAGE);
+    let pinned = pin_in(state, space, &staged, key).and_then(|pinned| {
+        if !pinned {
+            return Ok(());
         }
-    };
-    if !set_ref(&manifest, key, Some(">=0.0.0"))? {
-        return Ok(());
+        carry_skills(&project_dir(space), &staged, key)?;
+        // Une installation n’est pas une mise à jour : la version d’avant reste celle d’avant.
+        swap_in(space, &staged, REPLACED)?;
+        crate::best_effort::remove_dir_all(&space.local_dir().join(REPLACED));
+        Ok(())
+    });
+    if staged.exists() {
+        crate::best_effort::remove_dir_all(&staged);
     }
-    forget_in_lock(&project, key)?;
-    let latest = run(state, &project, &["install", "--no-frozen"])?;
-    let package = packages(&project)?.into_iter().find(|package| package.key == key);
+    pinned
+}
+
+/// Fixe le paquet dans le projet à part `staged`. Rend `false` s’il n’a pas de tag sémantique.
+fn pin_in(state: &AppState, space: &Space, staged: &Path, key: &str) -> AppResult<bool> {
+    prepare(&project_dir(space), staged, Some(key))?;
+    let manifest = staged.join("apm.yml");
+    if !set_ref(&manifest, key, Some(">=0.0.0"))? {
+        return Ok(false);
+    }
+    let latest = install_locked(state, staged, Some(key))?;
+    let package = packages(staged)?.into_iter().find(|package| package.key == key);
     let Some(package) = package.filter(|package| latest.ok && package.version.is_some()) else {
-        // Pas de tag sémantique : la branche par défaut, telle qu’installée.
-        restore();
-        return Ok(());
+        // Pas de tag sémantique : la branche par défaut, telle qu’installée. Une autre cause se lit dans le journal.
+        log::info!("« {key} » reste sur sa branche : {}", plain(&latest.output));
+        return Ok(false);
     };
     let reference = wanted_ref(&package, package_policy(space, &package)).unwrap_or_default();
     set_ref(&manifest, key, Some(&reference))?;
-    let pinned = run(state, &project, &["install", "--no-frozen"])?;
+    let pinned = install_locked(state, staged, Some(key))?;
     if !pinned.ok {
-        restore();
         return Err(failure(&format!("« {key} » : la version {} n’a pas pu être fixée", package.version.unwrap_or_default()), &pinned));
+    }
+    Ok(true)
+}
+
+/// Un projet refait à part repose chaque skill depuis sa source. Ceux des autres paquets que `key` y reprennent leur
+/// dossier du projet, avec ce que l’utilisateur a changé ou ajouté sur place.
+fn carry_skills(project: &Path, staged: &Path, key: &str) -> AppResult<()> {
+    let own: BTreeSet<String> = packages(project)?
+        .into_iter()
+        .chain(packages(staged)?)
+        .filter(|package| package.key == key)
+        .flat_map(|package| package.skills)
+        .collect();
+    let (from, to) = (skills_root_of(project), skills_root_of(staged));
+    if !from.is_dir() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(&from)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() || entry.file_name().to_str().is_some_and(|name| own.contains(name)) {
+            continue;
+        }
+        let target = to.join(entry.file_name());
+        if target.exists() {
+            fs::remove_dir_all(&target)?;
+        }
+        crate::backups::copy_dir(&entry.path(), &target)?;
     }
     Ok(())
 }
@@ -838,6 +884,7 @@ fn install(state: &AppState, space: &Space, source: &str, skills: &[String]) -> 
     let source = checked_source(source)?;
     let dir = project_dir(space);
     ensure_project(&dir)?;
+    receipt_or_log(valid_receipt(&space_home(space), &dir).map(|_| ()));
     let before: BTreeSet<String> = installed_names(space);
     let packages_before: BTreeSet<String> = packages(&dir)?.into_iter().map(|package| package.key).collect();
     let mut args = vec!["install", source.as_str()];
@@ -890,11 +937,12 @@ pub fn remove(state: &AppState, space: &Space, name: &str) -> AppResult<()> {
     let _work = exclusive();
     let package = package_of(space, name).ok_or_else(|| AppError::new(format!("Le skill « {name} » ne vient pas d’APM.")))?;
     let dir = project_dir(space);
+    receipt_or_log(valid_receipt(&space_home(space), &dir).map(|_| ()));
     let result = if package.skills.len() <= 1 {
         run(state, &dir, &["uninstall", &package.key])?
     } else {
         drop_skill(&dir.join("apm.yml"), &package.key, name)?;
-        run(state, &dir, &["install", "--no-frozen"])?
+        install_locked(state, &dir, None)?
     };
     if !result.ok {
         return Err(failure(&format!("Retrait de « {name} » impossible"), &result));
@@ -1304,29 +1352,109 @@ fn apply(state: &AppState, space: &Space, key: &str, major: Option<&str>) -> App
     if let Some(version) = major {
         set_ref(&staged.join("apm.yml"), key, Some(&format!("^{version}")))?;
     }
-    let result = run(state, &staged, &["install", "--no-frozen"])?;
+    let result = install_locked(state, &staged, Some(key))?;
     if !result.ok {
         crate::best_effort::remove_dir_all(&staged);
         return Err(failure(&format!("Mise à jour de « {key} » impossible"), &result));
     }
-    swap_in(space, &staged)
+    carry_skills(&project, &staged, key)?;
+    swap_in(space, &staged, PREVIOUS)
 }
 
-/// Le projet préparé devient le projet ; l’ancien devient la version d’avant.
-fn swap_in(space: &Space, staged: &Path) -> AppResult<()> {
+// Reçus d’APM (0.40.1) : pour chaque dossier de projet, `<maison>/deployment-receipts/<clé>.json` dit quels fichiers il
+// y a posés. Le reçu est lié au chemin du dossier et à l’identité écrite dans `.apm-local/installation` ; s’il ne
+// correspond pas, APM refuse toute installation (« Invalid local materialization evidence »). Sans reçu, il refuse une
+// installation complète à côté d’un skill changé sur place. Le reçu suit donc le dossier quand Alfred le déplace.
+
+/// Reçu rangé dans un dossier de projet, le temps qu’il change de place.
+const RECEIPT: &str = "alfred-receipt.json";
+
+/// Chemin d’un dossier comme APM l’écrit dans un reçu : résolu, avec des `/`.
+fn receipt_root(dir: &Path) -> AppResult<String> {
+    Ok(with_slashes(&crate::folders::plain(&fs::canonicalize(dir)?).to_string_lossy()))
+}
+
+/// Sous Windows, `\` devient `/` ; ailleurs, `\` est un caractère de nom comme un autre.
+fn with_slashes(path: &str) -> String {
+    if cfg!(windows) { path.replace('\\', "/") } else { path.to_string() }
+}
+
+/// Fichier du reçu d’un dossier : la clé d’APM, l’empreinte du chemin (écrit comme sur le poste) et de la portée.
+fn receipt_file(home: &Path, root: &str) -> PathBuf {
+    let native = if cfg!(windows) { root.replace('/', "\\") } else { root.to_string() };
+    home.join("deployment-receipts").join(format!("{:x}.json", Sha256::digest(format!("{native}|project"))))
+}
+
+/// Retire le reçu du projet s’il est d’un autre dossier (un échange fait par un Alfred d’avant). Rend celui qui reste.
+fn valid_receipt(home: &Path, dir: &Path) -> AppResult<Option<PathBuf>> {
+    let file = receipt_file(home, &receipt_root(dir)?);
+    let Some(source) = crate::best_effort::read_if_exists(&file)? else { return Ok(None) };
+    let identity = crate::best_effort::read_if_exists(&dir.join(".apm-local").join("installation"))?;
+    let receipt: Value = serde_json::from_str(&source).unwrap_or_default();
+    if identity.is_some_and(|identity| receipt["installation"] == identity.trim()) {
+        return Ok(Some(file));
+    }
+    fs::remove_file(&file)?;
+    Ok(None)
+}
+
+/// Range le reçu d’un dossier dans ce dossier, avant de le déplacer.
+fn pack_receipt(home: &Path, dir: &Path) -> AppResult<()> {
+    if let Some(file) = valid_receipt(home, dir)? {
+        fs::copy(&file, dir.join(RECEIPT))?;
+        fs::remove_file(&file)?;
+    }
+    Ok(())
+}
+
+/// Remet le reçu d’un dossier déplacé, à son nouveau chemin.
+fn unpack_receipt(home: &Path, dir: &Path) -> AppResult<()> {
+    let packed = dir.join(RECEIPT);
+    let Some(source) = crate::best_effort::read_if_exists(&packed)? else { return Ok(()) };
+    let mut receipt: Value = serde_json::from_str(&source)?;
+    let root = receipt_root(dir)?;
+    let before = receipt["root"].as_str().unwrap_or_default().to_string();
+    for path in receipt["destinations"].as_object_mut().into_iter().flat_map(|paths| paths.values_mut()) {
+        if let Some(rest) = path.as_str().map(with_slashes).and_then(|path| path.strip_prefix(&before).map(str::to_string)) {
+            // Le chemin garde l’écriture qu’APM lui a donnée (séparateurs du poste).
+            let native = cfg!(windows) && path.as_str().is_some_and(|path| path.contains('\\'));
+            let moved = format!("{root}{rest}");
+            *path = Value::String(if native { moved.replace('/', "\\") } else { moved });
+        }
+    }
+    receipt["root"] = Value::String(root.clone());
+    fs::write(receipt_file(home, &root), serde_json::to_string(&receipt)?)?;
+    fs::remove_file(&packed)?;
+    Ok(())
+}
+
+/// Un reçu qui ne suit pas n’empêche pas l’échange : APM repart alors sans reçu.
+fn receipt_or_log(result: AppResult<()>) {
+    if let Err(error) = result {
+        log::warn!("reçu d’APM non suivi : {}", error.message);
+    }
+}
+
+/// Le projet préparé devient le projet ; l’ancien est rangé dans `aside` (`PREVIOUS` : la version d’avant).
+fn swap_in(space: &Space, staged: &Path, aside: &str) -> AppResult<()> {
     let project = project_dir(space);
-    let previous = space.local_dir().join(PREVIOUS);
+    let previous = space.local_dir().join(aside);
+    let home = space_home(space);
     if previous.exists() {
         fs::remove_dir_all(&previous)?;
     }
-    fs::rename(&project, &previous)?;
-    if let Err(error) = fs::rename(staged, &project) {
-        if let Err(undo) = fs::rename(&previous, &project) {
-            log::error!("projet APM non remis en place : il est dans {} ({undo})", previous.display());
-        }
-        return Err(error.into());
-    }
-    Ok(())
+    receipt_or_log(pack_receipt(&home, &project));
+    receipt_or_log(pack_receipt(&home, staged));
+    let swapped = fs::rename(&project, &previous).and_then(|()| {
+        fs::rename(staged, &project).inspect_err(|_| {
+            if let Err(undo) = fs::rename(&previous, &project) {
+                log::error!("projet APM non remis en place : il est dans {} ({undo})", previous.display());
+            }
+        })
+    });
+    // Échange fait ou défait : le dossier en place retrouve son reçu.
+    receipt_or_log(unpack_receipt(&home, &project));
+    Ok(swapped?)
 }
 
 /// Revient à la version d’avant (et garde l’actuelle comme version d’avant : un second retour l’annule).
@@ -1340,9 +1468,12 @@ fn rollback(state: &AppState, space: &Space) -> AppResult<()> {
     if swap.exists() {
         fs::remove_dir_all(&swap)?;
     }
+    let home = space_home(space);
+    receipt_or_log(pack_receipt(&home, &project));
     fs::rename(&project, &swap)?;
     fs::rename(&previous, &project)?;
     fs::rename(&swap, &previous)?;
+    receipt_or_log(unpack_receipt(&home, &project));
     // Un skill en Automatique passe en Manuelle : la version écartée ne revient pas à la vérification suivante.
     for package in packages(&project)? {
         for skill in &package.skills {
@@ -1628,7 +1759,7 @@ pub mod testing {
 
     /// Le verrou est écrit en JSON : c’est aussi du YAML.
     const FAKE: &str = r#"
-import hashlib, json, os, shutil, sys
+import hashlib, json, os, pathlib, shutil, sys, uuid
 REMOTE = "@REMOTE@"
 args = sys.argv[1:]
 home = os.environ["APM_HOME"]
@@ -1652,39 +1783,54 @@ def resolve(entry):
         if not fits:
             print("[x] No tags on " + repo + " satisfy '" + ref + "'"); sys.exit(1)
         best = max(fits, key=ver)
-        return known[best], {"resolved_ref": ref, "constraint": ref, "resolved_tag": best, "version": best.lstrip("v")}
+        return known[best], {"resolved_ref": best, "constraint": ref, "resolved_tag": best, "version": best.lstrip("v")}
     if ref in known:
         return known[ref], {"resolved_ref": ref, "version": "9.9.9"}
     return head(repo), {"version": "9.9.9"}
-def deploy(entry, lock):
+def differs(src, target):
+    for root, _, found in os.walk(src):
+        for file in found:
+            there = os.path.join(target, os.path.relpath(os.path.join(root, file), src))
+            if os.path.exists(there) and sha(there) != sha(os.path.join(root, file)):
+                return True
+    return False
+def plan(entry, was, managed):
     repo, skills = entry["git"], entry.get("skills") or []
-    commit, extra = resolve(entry)
-    if entry.get("commit"):
-        commit = entry["commit"]; extra = entry.get("extra", extra)
+    if was:
+        commit, extra = was["resolved_commit"], {k: was[k] for k in ("resolved_ref", "constraint", "resolved_tag", "version") if k in was}
+    else:
+        commit, extra = resolve(entry)
     source = os.path.join(REMOTE, repo, "versions", commit, "skills")
     names = skills or sorted(os.listdir(source))
-    files, hashes = [], {}
     for name in names:
-        src = os.path.join(source, name)
-        for root, _, found in os.walk(src):
+        for root, _, found in os.walk(os.path.join(source, name)):
             for file in found:
                 text = open(os.path.join(root, file), encoding="utf-8", errors="ignore").read()
                 if "\u202e" in text:
                     print("[!] 1 critical security finding(s) -- hidden characters detected")
                     print("[x] Installation failed. No install transaction changes were committed.")
                     sys.exit(1)
+    # Comme APM 0.40.1 : un fichier absent du verrou et différent n’est jamais écrasé. Le skill est laissé de côté ;
+    # si aucun skill du paquet ne passe, l’installation échoue.
+    refused = [n for n in names if n not in managed and differs(os.path.join(source, n), os.path.join(".agents", "skills", n))]
+    if refused and len(refused) == len(names):
+        print("[x] Installation refused: skill '" + refused[0] + "' conflicts with unmanaged file"); sys.exit(1)
+    return entry, commit, extra, source, [n for n in names if n not in refused]
+def deploy(entry, commit, extra, source, names):
+    files, hashes = [], {}
+    for name in names:
         target = os.path.join(".agents", "skills", name)
         if os.path.exists(target):
             shutil.rmtree(target)
-        shutil.copytree(src, target)
+        shutil.copytree(os.path.join(source, name), target)
         for root, _, found in os.walk(target):
             for file in found:
                 rel = os.path.join(root, file).replace(os.sep, "/")
                 files.append(rel); hashes[rel] = sha(os.path.join(root, file))
-    row = {"repo_url": repo, "resolved_commit": commit, "deployed_files": [".agents/skills/" + n for n in names] + files,
+    row = {"repo_url": entry["git"], "resolved_commit": commit, "deployed_files": [".agents/skills/" + n for n in names] + files,
            "deployed_file_hashes": hashes, "discovered_via": entry.get("marketplace"), "marketplace_plugin_name": entry.get("plugin")}
     row.update(extra)
-    lock.append(row)
+    return row
 def read_manifest():
     # apm.yml lu ligne à ligne : celui qu’écrit ce faux, ou celui que réécrit Alfred (autre indentation).
     deps, current, in_skills = [], None, False
@@ -1718,24 +1864,56 @@ def write_manifest(deps):
             lines.append("      skills:")
             lines += ["        - " + s for s in entry["skills"]]
     open("apm.yml", "w", encoding="utf-8").write("\n".join(lines) + "\n")
-def sync(deps, update):
+def held(entry, was, update, only):
+    # Comme APM 0.40.1 : un paquet nommé (install <source>, uninstall) ne fait pas bouger les autres. Une installation
+    # complète garde un paquet dont le verrou a une plage ; un tag exact au verrou, face à une autre référence dans
+    # apm.yml, est résolu de nouveau.
+    if not was or update:
+        return None
+    ref = entry.get("ref")
+    if (only is not None and entry["git"] != only) or not ref or ref == was.get("resolved_ref"):
+        return was
+    return was if was.get("constraint") and ref[0] in "^>" else None
+def receipt():
+    # Comme APM 0.40.1 : un reçu par dossier de projet, dans sa maison, lié à l’identité écrite dans le projet.
+    root = os.path.realpath(os.getcwd()).replace(os.sep, "/")
+    key = hashlib.sha256((str(pathlib.Path(root)) + "|project").encode()).hexdigest()
+    return root, os.path.join(home, "deployment-receipts", key + ".json"), os.path.join(".apm-local", "installation")
+def sync(deps, update, only=None):
+    root, proof, identity = receipt()
+    installation = open(identity).read().strip() if os.path.exists(identity) else None
+    proven = installation is not None and os.path.exists(proof)
+    if proven:
+        data = load(proof, {})
+        if data["root"] != root or data["installation"] != installation or not all(d.startswith(root + "/") for d in data["destinations"].values()):
+            print("[x] Invalid local materialization evidence at " + proof + ": installation binding does not match"); sys.exit(1)
     old = {d["repo_url"]: d for d in load("apm.lock.yaml", {"dependencies": []})["dependencies"]}
-    lock = []
-    for entry in deps:
-        entry = dict(entry)
-        if not update and entry["git"] in old and old[entry["git"]].get("resolved_ref") == (entry.get("ref") or old[entry["git"]].get("resolved_ref")):
-            entry["commit"] = old[entry["git"]]["resolved_commit"]
-            entry["extra"] = {k: old[entry["git"]][k] for k in ("resolved_ref", "constraint", "resolved_tag", "version") if k in old[entry["git"]]}
-        deploy(entry, lock)
-    if os.path.exists(".agents"):
-        shutil.rmtree(".agents")
-    final = []
-    for entry in deps:
-        entry = dict(entry)
-        if not update and entry["git"] in old and old[entry["git"]].get("resolved_ref") == (entry.get("ref") or old[entry["git"]].get("resolved_ref")):
-            entry["commit"] = old[entry["git"]]["resolved_commit"]
-            entry["extra"] = {k: old[entry["git"]][k] for k in ("resolved_ref", "constraint", "resolved_tag", "version") if k in old[entry["git"]]}
-        deploy(entry, final)
+    managed = {f.split("/")[2] for d in old.values() for f in d["deployed_files"]}
+    plans = [plan(entry, held(entry, old.get(entry["git"]), update, only), managed) for entry in deps]
+    known = {path: digest for d in old.values() for path, digest in d["deployed_file_hashes"].items()}
+    kept = {}
+    for name in managed:
+        folder = os.path.join(".agents", "skills", name)
+        for where, _, found in os.walk(folder):
+            for file in found:
+                path = os.path.join(where, file)
+                if known.get(path.replace(os.sep, "/")) != sha(path):
+                    kept[path] = open(path, "rb").read()
+    if only is None and not proven and any(path.replace(os.sep, "/") in known for path in kept):
+        print("[x] Installation failed: a modified file has no trustworthy evidence"); sys.exit(1)
+    for name in managed:
+        shutil.rmtree(os.path.join(".agents", "skills", name), ignore_errors=True)
+    final = [deploy(*step) for step in plans]
+    installation = installation or uuid.uuid4().hex
+    for path in (proof, identity):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+    open(identity, "w").write(installation)
+    paths = [path for row in final for path in row["deployed_file_hashes"]]
+    json.dump({"version": 1, "root": root, "scope": "project", "installation": installation, "destinations": {path: root + "/" + path for path in paths}}, open(proof, "w"))
+    # Comme APM 0.40.1 : un fichier changé ou ajouté sur place est gardé, le verrou dit l’empreinte d’origine.
+    for path, content in kept.items():
+        if os.path.isdir(os.path.dirname(path)):
+            open(path, "wb").write(content)
     json.dump({"lockfile_version": "4", "dependencies": final}, open("apm.lock.yaml", "w", encoding="utf-8"))
     write_manifest(deps)
 if args[0] == "--version":
@@ -1743,7 +1921,7 @@ if args[0] == "--version":
 elif args[0] == "install":
     rest = [a for a in args[1:] if a not in ("--update", "--no-frozen")]
     update = "--update" in args
-    deps = read_manifest()
+    deps, only = read_manifest(), None
     if rest:
         source, skills = rest[0], [rest[i + 1] for i, a in enumerate(rest) if a == "--skill"]
         entry = {"git": source, "skills": skills}
@@ -1761,10 +1939,11 @@ elif args[0] == "install":
             same[0]["skills"] = sorted(set(same[0]["skills"] + skills)) if skills and same[0]["skills"] else []
         else:
             deps.append(entry)
-    sync(deps, update)
+        only = entry["git"]
+    sync(deps, update, only)
     print("[*] Installed")
 elif args[0] == "uninstall":
-    sync([d for d in read_manifest() if d["git"] != args[1]], False)
+    sync([d for d in read_manifest() if d["git"] != args[1]], False, args[1])
     print("[*] Uninstall complete")
 elif args[0] == "marketplace":
     path = os.path.join(home, "marketplaces.json")
@@ -2161,6 +2340,134 @@ mod tests {
             crate::app_db::read_journal(&db, &space.root.to_string_lossy(), Some("skills"), 10).unwrap()
         };
         assert!(format!("{journal:?}").contains("Nouvelle version majeure acceptée (1.1.0 → 2.0.0)"), "{journal:?}");
+    }
+
+    /// Un paquet dont la branche par défaut a avancé depuis son dernier tag : APM refuse d’écraser les fichiers qu’il
+    /// vient de poser depuis la branche. Tous ses skills arrivent pourtant à la version du tag, rattachés au paquet.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_branch_ahead_of_its_tag_still_installs_every_skill_at_the_tag() {
+        let Some((state, _dir, remote)) = setup() else { return };
+        let space = state.space().unwrap();
+        let skill = |name: &str, text: &str| format!("---\nname: {name}\ndescription: {text}\n---\n");
+        let (same, tagged, ahead) = (skill("pareil", "x"), skill("change", "tag"), skill("change", "main"));
+        publish(&remote, "a/avance", "c1", &[("pareil", &[("SKILL.md", same.as_str())]), ("change", &[("SKILL.md", tagged.as_str())])]);
+        tag(&remote, "a/avance", "v1.3.2", "c1");
+        publish(&remote, "a/avance", "c-main", &[("pareil", &[("SKILL.md", same.as_str())]), ("change", &[("SKILL.md", ahead.as_str())])]);
+
+        invoke(&state, "skillsApm.install", json!({ "source": "a/avance" })).await.unwrap();
+        let package = packages(&project_dir(&space)).unwrap().remove(0);
+        assert_eq!((package.version.as_deref(), package.reference.as_deref()), (Some("1.3.2"), Some("^1.3.2")));
+        assert_eq!(package.skills, ["change", "pareil"], "aucun skill sans paquet");
+        assert!(std::fs::read_to_string(skill_dir(&space.root, "change").unwrap().join("SKILL.md")).unwrap().contains("tag"));
+        // Une installation n’est pas une mise à jour : pas de version d’avant, pas de dossier de travail laissé.
+        for left in [PREVIOUS, STAGE, REPLACED] {
+            assert!(!space.local_dir().join(left).exists(), "{left}");
+        }
+    }
+
+    /// Le verrou tient un tag exact, apm.yml suit une plage : une installation complète d’APM résout de nouveau ce
+    /// paquet. Ni la mise à jour d’un autre, ni son installation, ni le retrait d’un skill ne le font monter sans accord.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn accepting_one_package_never_moves_another() {
+        let Some((state, _dir, remote)) = setup() else { return };
+        let space = state.space().unwrap();
+        let version = |key: &str| packages(&project_dir(&space)).unwrap().into_iter().find(|package| package.key == key).unwrap().version.unwrap();
+        let release = |repo: &str, names: [&str; 2], number: &str| {
+            let text = format!("---\nname: x\ndescription: {number}\n---\n");
+            let files = [("SKILL.md", text.as_str())];
+            publish(&remote, repo, number, &[(names[0], &files), (names[1], &files)]);
+            tag(&remote, repo, &format!("v{number}"), number);
+        };
+        release("a/guide", ["guide", "guide-bis"], "1.0.0");
+        release("a/notes", ["notes", "notes-bis"], "1.0.0");
+        invoke(&state, "skillsApm.install", json!({ "source": "a/guide", "skills": ["guide", "guide-bis"] })).await.unwrap();
+        // Le verrou d’un paquet installé à un tag exact : pas de plage.
+        let lock = project_dir(&space).join("apm.lock.yaml");
+        let mut value: Value = serde_json::from_str(&std::fs::read_to_string(&lock).unwrap()).unwrap();
+        for field in ["constraint", "resolved_tag"] {
+            value["dependencies"][0].as_object_mut().unwrap().remove(field).unwrap();
+        }
+        std::fs::write(&lock, value.to_string()).unwrap();
+        release("a/guide", ["guide", "guide-bis"], "1.1.0");
+        let range = || manifest_refs(&project_dir(&space).join("apm.yml"))["a/guide"].clone();
+        assert_eq!(range().as_deref(), Some("^1.0.0"));
+
+        invoke(&state, "skillsApm.install", json!({ "source": "a/notes", "skills": ["notes", "notes-bis"] })).await.unwrap();
+        assert_eq!(version("a/guide"), "1.0.0", "installer un autre paquet");
+        release("a/notes", ["notes", "notes-bis"], "1.1.0");
+        let checked = invoke(&state, "skillsApm.checkUpdates", json!({})).await.unwrap();
+        assert_eq!(checked["pending"].as_array().unwrap().len(), 2, "{checked}");
+        invoke(&state, "skillsApm.acceptUpdate", json!({ "package": "a/notes" })).await.unwrap();
+        assert_eq!((version("a/notes").as_str(), version("a/guide").as_str()), ("1.1.0", "1.0.0"), "accepter un autre paquet");
+        invoke(&state, "skills.remove", json!({ "name": "notes" })).await.unwrap();
+        assert_eq!(version("a/guide"), "1.0.0", "retirer un skill d’un autre paquet");
+        // La plage suivie reste celle de la politique, et l’accord fait bien monter le paquet.
+        assert_eq!(range().as_deref(), Some("^1.0.0"));
+        invoke(&state, "skillsApm.acceptUpdate", json!({ "package": "a/guide" })).await.unwrap();
+        assert_eq!(version("a/guide"), "1.1.0");
+    }
+
+    /// Installer ou mettre à jour un paquet refait le projet à part : un skill d’un autre paquet, modifié sur place,
+    /// garde ses changements et ses fichiers ajoutés.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_skill_changed_in_place_survives_the_work_on_another_package() {
+        let Some((state, _dir, remote)) = setup() else { return };
+        let space = state.space().unwrap();
+        publish(&remote, "a/guide", "g1", &[("guide", &[("SKILL.md", "---\nname: guide\ndescription: v1\n---\n")])]);
+        invoke(&state, "skillsApm.install", json!({ "source": "a/guide" })).await.unwrap();
+        let guide = skill_dir(&space.root, "guide").unwrap();
+        std::fs::write(guide.join("SKILL.md"), "à moi").unwrap();
+        std::fs::write(guide.join("ajout.md"), "ajouté").unwrap();
+        publish(&remote, "a/notes", "n1", &[("notes", &[("SKILL.md", "---\nname: notes\ndescription: v1\n---\n")])]);
+        tag(&remote, "a/notes", "v1.0.0", "n1");
+        invoke(&state, "skillsApm.install", json!({ "source": "a/notes" })).await.unwrap();
+        assert_eq!(std::fs::read_to_string(guide.join("SKILL.md")).unwrap(), "à moi", "installer un autre paquet");
+        publish(&remote, "a/notes", "n2", &[("notes", &[("SKILL.md", "---\nname: notes\ndescription: v2\n---\n")])]);
+        tag(&remote, "a/notes", "v1.1.0", "n2");
+        invoke(&state, "skillsApm.checkUpdates", json!({})).await.unwrap();
+        invoke(&state, "skillsApm.acceptUpdate", json!({ "package": "a/notes" })).await.unwrap();
+        assert!(std::fs::read_to_string(skill_dir(&space.root, "notes").unwrap().join("SKILL.md")).unwrap().contains("v2"));
+        assert_eq!(std::fs::read_to_string(guide.join("SKILL.md")).unwrap(), "à moi");
+        assert_eq!(std::fs::read_to_string(guide.join("ajout.md")).unwrap(), "ajouté");
+    }
+
+    /// APM lie ses reçus au dossier du projet : ils suivent l’échange de dossiers d’une mise à jour et d’un retour
+    /// arrière, sinon toute installation suivante est refusée. Un reçu périmé, laissé par un Alfred d’avant, est retiré.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn apm_still_works_after_an_update_and_a_rollback() {
+        let Some((state, _dir, remote)) = setup() else { return };
+        let space = state.space().unwrap();
+        let release = |repo: &str, names: &[&str], number: &str| {
+            let text = format!("---\nname: x\ndescription: {number}\n---\n");
+            let files = [("SKILL.md", text.as_str())];
+            let skills: Vec<(&str, &[(&str, &str)])> = names.iter().map(|name| (*name, &files[..])).collect();
+            publish(&remote, repo, number, &skills);
+            tag(&remote, repo, &format!("v{number}"), number);
+        };
+        for (repo, names) in [("a/guide", &["guide"][..]), ("a/duo", &["un", "deux", "trois"]), ("a/apres", &["apres"]), ("a/retour", &["retour"]), ("a/ancien", &["ancien"])] {
+            release(repo, names, "1.0.0");
+        }
+        let install = |source: &'static str| {
+            let state = state.clone();
+            async move { invoke(&state, "skillsApm.install", json!({ "source": source })).await.unwrap_or_else(|error| panic!("{source} : {}", error.message)) }
+        };
+        install("a/guide").await;
+        invoke(&state, "skillsApm.install", json!({ "source": "a/duo", "skills": ["un", "deux", "trois"] })).await.unwrap();
+        let mine = || skill_dir(&space.root, "guide").unwrap().join("SKILL.md");
+        std::fs::write(mine(), "à moi").unwrap();
+        release("a/duo", &["un", "deux", "trois"], "1.1.0");
+        invoke(&state, "skillsApm.checkUpdates", json!({})).await.unwrap();
+        invoke(&state, "skillsApm.acceptUpdate", json!({ "package": "a/duo" })).await.unwrap();
+        // Retirer un skill relance une installation complète, à côté d’un skill changé sur place.
+        invoke(&state, "skills.remove", json!({ "name": "un" })).await.unwrap();
+        install("a/apres").await;
+        invoke(&state, "skillsApm.rollback", json!({})).await.unwrap();
+        invoke(&state, "skills.remove", json!({ "name": "deux" })).await.unwrap();
+        install("a/retour").await;
+        assert_eq!(std::fs::read_to_string(mine()).unwrap(), "à moi");
+        // Un Alfred d’avant échangeait les dossiers sans les reçus : l’identité du projet n’est plus celle du reçu.
+        std::fs::write(project_dir(&space).join(".apm-local/installation"), "0".repeat(32)).unwrap();
+        install("a/ancien").await;
     }
 
     #[tokio::test(flavor = "multi_thread")]

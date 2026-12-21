@@ -245,10 +245,10 @@ pub struct OptionsFile {
 impl OptionsFile {
     pub fn write(name: &str, content: &Value) -> AppResult<Self> {
         let dir = std::env::temp_dir().join(format!("alfred-cli-{}", uuid::Uuid::new_v4().simple()));
-        let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-        builder.create(&dir)?;
+        std::os::unix::fs::DirBuilderExt::mode(&mut std::fs::DirBuilder::new(), 0o700).create(&dir)?;
+        #[cfg(not(unix))]
+        std::fs::create_dir(&dir)?;
         // Dès ici, une erreur efface le dossier.
         let file = Self { path: dir.join(name), dir };
         let mut options = std::fs::OpenOptions::new();

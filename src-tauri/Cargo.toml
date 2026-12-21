@@ -23,7 +23,9 @@ verify = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+
 # Vérifie l’archive d’ONNX Runtime téléchargée pour Windows (`build.rs`).
+[target.'cfg(windows)'.build-dependencies]
 sha2 = "0.10"
 
 [dependencies]

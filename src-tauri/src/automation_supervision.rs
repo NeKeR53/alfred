@@ -683,7 +683,7 @@ pub fn seen(state: &AppState, space: &Space, owner: Option<&str>) -> AppResult<V
     Ok(json!({ "cleared": cleared }))
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(super) fn read_reports_for_test(db: &Connection, space: &str, automation: &str) -> Vec<Value> {
     read_reports(db, space, Some(automation), None, None, 100).unwrap()
 }

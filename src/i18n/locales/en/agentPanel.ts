@@ -5,12 +5,12 @@ const plural = (count: number, one: string, many: string) => (count === 1 ? one 
 /** Libellés du panneau d’un agent en anglais. Mêmes clés et arguments que `../fr/agentPanel.ts`. */
 export const agentPanel: typeof reference = {
   failed: (reason: string) => `Section not read: ${reason}`,
+  views: { current: "Current", profile: "Profile" },
+  history: { title: "Past conversations" },
   identity: {
-    title: "Identity",
     defaultHarness: "Default harness",
     defaultModel: "default model",
     card: "Profile",
-    tags: "Agent status",
     sandboxActive: "Sandbox on",
     sandboxOpen: "Full access",
     sandboxLimited: {
@@ -18,28 +18,22 @@ export const agentPanel: typeof reference = {
       codexWindowsAsk: "No sandbox on Windows",
       codexFullAuto: "No sandbox in full autonomy",
     },
-    asksFirst: "Asks before acting",
-    draftsFreely: "Drafts without asking",
-    autonomous: "Autonomous",
   },
   now: {
     title: "Now",
+    nothing: "Nothing in progress right now.",
     question: "Question",
     waitingIn: (where: string) => `Waiting for you in ${where}`,
     inThread: "the thread",
     see: "View",
     stop: "Stop",
     notStopped: "Activity not stopped",
-    questionsWaiting: (count: number) => `${count} ${plural(count, "question waiting", "questions waiting")}`,
-    activitiesRunning: (count: number) => `${count} ${plural(count, "activity running", "activities running")}`,
   },
   triggers: {
     title: "Automations",
     next: (when: string) => `Next run ${when}`,
     last: (when: string) => `Last run ${when}`,
     statuses: { ok: "Succeeded", error: "Failed", running: "Running", paused: "Paused", none: "Not run yet" },
-    failedCount: (count: number) => (count > 1 ? `${count} automations failed` : "Last run failed"),
-    runningCount: (count: number) => `${count} ${plural(count, "automation running", "automations running")}`,
     owner: (agent: string) => `Owner: ${agent}`,
   },
   exchanges: {
@@ -54,9 +48,6 @@ export const agentPanel: typeof reference = {
       information: (peer: string, out: boolean) => (out ? `Information to ${peer}` : `Information from ${peer}`),
       answer: (peer: string, out: boolean) => (out ? `Answer to ${peer}` : `Answer from ${peer}`),
     },
-    toDecide: (count: number) => `${count} ${plural(count, "request to decide", "requests to decide")}`,
-    failedCount: (count: number) => `${count} ${plural(count, "mission failed", "missions failed")}`,
-    runningCount: (count: number) => `${count} ${plural(count, "mission running", "missions running")}`,
     statuses: {
       running: "Running",
       waiting: "Waiting",
@@ -73,7 +64,6 @@ export const agentPanel: typeof reference = {
     capabilities: "Capabilities",
     folders: "Folders",
     services: "Services",
-    everything: "Everything",
     everythingScope: "Skills, capabilities, folders and services",
     none: "None",
     foldersNone: "Its workspace only",
@@ -87,10 +77,8 @@ export const agentPanel: typeof reference = {
   },
   memory: {
     title: "Memory",
-    notebook: "Notebook",
     notes: (count: number) => `${count} ${plural(count, "note", "notes")}`,
     lastNote: "Last note",
-    written: "Written",
     open: "Open the notebook",
     modalTitle: (name: string) => `${name}’s notebook`,
     modalDescription: "Read only: only the agent writes in its notebook.",
@@ -102,10 +90,7 @@ export const agentPanel: typeof reference = {
   session: {
     title: "Session",
     since: "Since",
-    turns: "Turns",
-    fill: "Fill before the next session",
-    fillText: (turns: number, maxTurns: number, kb: number, maxKb: number) =>
-      `${turns} ${plural(turns, "turn", "turns")} of ${maxTurns} · ${kb} kB of ${maxKb} kB`,
+    fillText: (turns: number, percent: number) => `${turns} ${plural(turns, "turn", "turns")} · ${percent}% full`,
     rule: (hours: number, maxTurns: number) => `New session after ${hours} h without exchange or ${maxTurns} turns`,
     pending: "New session at the next message",
     freshStart: "Start fresh",
@@ -119,7 +104,6 @@ export const agentPanel: typeof reference = {
     work: "Work",
     turns: "Turns",
     errors: "Errors",
-    errorsCount: (count: number) => `${count} ${plural(count, "error", "errors")} in the period`,
     tokens: "Tokens",
   },
   changes: {
