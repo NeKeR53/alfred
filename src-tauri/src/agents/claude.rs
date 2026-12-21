@@ -943,7 +943,7 @@ pub(super) fn claude_options(options: &StartOptions, extra: Vec<String>) -> Clau
         ]
         .concat(),
         without_project: options.without_space_guide,
-        without_skills: options.page_skills_only,
+        without_skills: options.given_skills_only,
         without_skill_tool: options.hands_off,
         read_dirs: [options.skill_dirs.clone(), read_only.clone()].concat(),
         write_dirs: [options.work_dirs.clone(), writable.clone()].concat(),

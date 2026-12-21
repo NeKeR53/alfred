@@ -127,11 +127,11 @@ pub struct StartOptions {
     /// dossier et de ses parents. Fixé par le cœur au lancement, jamais par l’interface.
     #[serde(skip)]
     pub without_space_guide: bool,
-    /// Conversation lancée par une page (elle a un périmètre) : seuls les skills de son module lui sont donnés, par
-    /// ses consignes. Le harnais ne lui montre aucun des siens (personnels, de plugins, de l’espace) et la liste des
-    /// skills de l’espace n’est pas ajoutée. Fixé par le cœur, jamais par l’interface.
+    /// Conversation lancée par une page (skills de son module), ou d’un agent à fiche (skills cochés) : seuls ceux-là lui
+    /// sont donnés, par ses consignes. Le harnais ne lui montre aucun des siens (personnels, de plugins, de l’espace) et
+    /// la liste des skills de l’espace n’est pas ajoutée. Fixé par le cœur, jamais par l’interface.
     #[serde(skip)]
-    pub page_skills_only: bool,
+    pub given_skills_only: bool,
     /// Conversation où Alfred parle à l’utilisateur (AP-45, AP-82) : le harnais ne lui propose pas ses propres skills ;
     /// ses consignes disent lesquels sont à un agent et lesquels il peut suivre. Fixé par le cœur.
     #[serde(skip)]
@@ -270,7 +270,7 @@ impl StartOptions {
     /// unique, ni une page agent (sans `space_dir`) ne la reçoivent.
     fn add_skills(&mut self) {
         // Une conversation de page s’en tient aux skills de son module : pas la liste de ceux de l’espace.
-        let (Some(space), Some(_), false, false) = (&self.space_dir, &self.conversation, self.one_shot, self.page_skills_only) else {
+        let (Some(space), Some(_), false, false) = (&self.space_dir, &self.conversation, self.one_shot, self.given_skills_only) else {
             return;
         };
         let entrusted: Vec<(String, String)> = self
@@ -757,25 +757,25 @@ fn forget(state: &AppState, handle: &str) {
 /// d’automatisation n’est pas celui d’un module (AP-68) : l’agent y garde sa fiche, Alfred ses skills.
 pub(super) fn apply_scope(state: &AppState, options: &mut StartOptions, scope: Option<&crate::app_db::AgentScope>) {
     let scope = scope.filter(|scope| !super::unattended::is_run_scope(scope));
-    options.page_skills_only = !options.one_shot && scope.is_some();
-    options.without_space_guide = options.page_skills_only && scope.is_some_and(|scope| skill_based(state, &scope.module));
-    if let (true, Some(scope)) = (options.page_skills_only, scope) {
+    options.given_skills_only = !options.one_shot && scope.is_some();
+    options.without_space_guide = options.given_skills_only && scope.is_some_and(|scope| skill_based(state, &scope.module));
+    if let (true, Some(scope)) = (options.given_skills_only, scope) {
         options.allow_page_skills(state, &scope.module);
     }
 }
 
 /// Conversation d’un agent à fiche (AP-6) : seuls ses skills permis, imposés par le harnais comme pour une page
-/// (`page_skills_only`) ; leurs dossiers se lisent, leurs scripts et les CLI de leurs modules se lancent sans demande,
+/// (`given_skills_only`) ; leurs dossiers se lisent, leurs scripts et les CLI de leurs modules se lancent sans demande,
 /// les autres dossiers de skills sont refusés. Relue à chaque session : un skill retiré vaut dès la suivante.
 pub(super) fn apply_agent_fence(state: &AppState, options: &mut StartOptions) {
-    if options.one_shot || options.page_skills_only {
+    if options.one_shot || options.given_skills_only {
         return;
     }
     let Some(fence) = options.conversation.as_deref().and_then(|conversation| crate::agent_skill_fence::skill_fence(state, conversation))
     else {
         return;
     };
-    options.page_skills_only = true;
+    options.given_skills_only = true;
     let text = |dirs: &[PathBuf]| dirs.iter().map(|dir| dir.to_string_lossy().to_string()).collect::<Vec<_>>();
     options.skill_dirs = text(&fence.allowed);
     options.denied_dirs = text(&fence.denied);
@@ -800,7 +800,7 @@ pub(super) fn apply_agent_fence(state: &AppState, options: &mut StartOptions) {
 /// Alfred ne construit pas (AP-35) : `modules/` lui est en lecture seule, comme à un agent à fiche (AP-33). En
 /// « Autonomie totale », le harnais refuse son outil d’écriture ; une commande n’est bornée que sous bac à sable.
 pub(super) fn apply_builder_rule(state: &AppState, options: &mut StartOptions) {
-    if options.one_shot || options.page_skills_only {
+    if options.one_shot || options.given_skills_only {
         return;
     }
     let Some(conversation) = options.conversation.as_deref() else { return };
@@ -1396,14 +1396,14 @@ mod tests {
         assert!(!scope.only);
         let mut options = StartOptions { conversation: Some("c1".into()), ..StartOptions::default() };
         apply_scope(&state, &mut options, Some(&scope));
-        assert!(options.page_skills_only && options.without_space_guide);
+        assert!(options.given_skills_only && options.without_space_guide);
         assert!(options.skill_dirs.iter().any(|dir| dir.ends_with("meteo")), "{:?}", options.skill_dirs);
         assert!(options.skill_scripts.iter().any(|script| script.ends_with("outil.py")), "{:?}", options.skill_scripts);
         assert_eq!(options.work_dirs.len(), 1);
         // Une conversation libre d’Alfred garde tout.
         let mut free = StartOptions::default();
         apply_scope(&state, &mut free, None);
-        assert!(!free.page_skills_only && !free.without_space_guide && free.skill_dirs.is_empty());
+        assert!(!free.given_skills_only && !free.without_space_guide && free.skill_dirs.is_empty());
     }
 }
 

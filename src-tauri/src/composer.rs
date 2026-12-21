@@ -60,7 +60,7 @@ pub async fn handle(
             let kind: String = arg(args, "kind")?;
             let query: String = arg(args, "query")?;
             // Conversation d’une page : `$` et `/` ne proposent que les skills de son module, comme l’agent les voit
-            // (`agents::session`, `page_skills_only`) ; ni les commandes ni les skills du harnais.
+            // (`agents::session`, `given_skills_only`) ; ni les commandes ni les skills du harnais.
             // Conversation d’Alfred sur un module (`module`, fixé par Ctrl+N) : de même, avant même sa première session.
             let conversation: Option<String> = crate::error::opt_arg(args, "conversation")?;
             let module: Option<String> = crate::error::opt_arg::<String>(args, "module")?.filter(|module| crate::space::valid_id(module));

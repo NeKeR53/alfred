@@ -77,11 +77,6 @@ fn turn_end(params: &Value) -> (Option<String>, Option<String>) {
     (turn["id"].as_str().map(str::to_owned), failed.then(|| reason.unwrap_or_default()))
 }
 
-/// Politique d’approbation, bac à sable du fil et bac à sable du tour pour une autonomie.
-///
-/// Sous Windows, comme dans OneApp : aucune demande d’accord et jamais `workspace-write` en mode demandé, qui y prépare
-/// des droits sur les dossiers avant chaque démarrage et rend Codex très lent ; le mode espace de travail le garde,
-/// car c’est lui qui borne l’agent à son dossier.
 /// Conversation de page en « Accord à chaque action », avec des dossiers accordés à son module : elle y écrit sans
 /// demande, dans le bac à sable de Codex, et nulle part ailleurs (ni le dossier du module, ni `/tmp`). Une demande de
 /// sortir du bac à sable reste une carte, sauf la CLI `alfred`. Sous Windows, le mode garde sa politique habituelle.
@@ -97,6 +92,11 @@ fn page_policy(options: &StartOptions, windows: bool) -> Option<(Value, Value, V
     ))
 }
 
+/// Politique d’approbation, bac à sable du fil et bac à sable du tour pour une autonomie.
+///
+/// Sous Windows, comme dans OneApp : aucune demande d’accord et jamais `workspace-write` en mode demandé, qui y prépare
+/// des droits sur les dossiers avant chaque démarrage et rend Codex très lent ; le mode espace de travail le garde,
+/// car c’est lui qui borne l’agent à son dossier.
 pub(super) fn policy(autonomy: Autonomy, roots: &[String], read_only: bool, windows: bool) -> (Value, Value, Value) {
     let read_only_policy = || (json!("never"), json!("read-only"), json!({ "type": "readOnly" }));
     let full = || (json!("never"), json!("danger-full-access"), json!({ "type": "dangerFullAccess" }));
@@ -1092,7 +1092,7 @@ pub(in crate::agents) fn fence_profile(options: &StartOptions, windows: bool) ->
 fn process_config(options: &StartOptions) -> Vec<String> {
     // Un worker d’Alfred (AP-35) garde ses skills ; seul son profil de permissions le borne, comme un agent à fiche.
     // Alfred lui-même confie (AP-45) : la liste des skills ne lui est pas montrée.
-    let hidden: &[&str] = if options.page_skills_only {
+    let hidden: &[&str] = if options.given_skills_only {
         &["skills.include_instructions=false", "skills.bundled.enabled=false"]
     } else if options.hands_off {
         &["skills.include_instructions=false"]
@@ -1547,7 +1547,7 @@ mod tests {
         let options = StartOptions {
             cwd: cwd.clone(),
             autonomy: Autonomy::Workspace,
-            page_skills_only: true,
+            given_skills_only: true,
             skill_dirs: text(&fence.allowed),
             denied_dirs: text(&fence.denied),
             skill_scripts: fence.scripts.clone(),
@@ -1575,7 +1575,7 @@ mod tests {
     /// Conversation de page : Codex ne montre aucun de ses skills (liste et skills livrés) ; une autre garde les siens.
     #[test]
     fn a_page_conversation_sees_no_codex_skill() {
-        let page = StartOptions { page_skills_only: true, ..StartOptions::default() };
+        let page = StartOptions { given_skills_only: true, ..StartOptions::default() };
         assert_eq!(
             process_config(&page),
             ["-c", "skills.include_instructions=false", "-c", "skills.bundled.enabled=false"].map(String::from)

@@ -125,7 +125,7 @@ fn folders(dirs: &[String], writable: bool) -> Vec<AgentFolder> {
 /// le retire de la liste des outils). Ceux du module ou de la fiche arrivent par les consignes.
 fn skill_denial(options: &StartOptions) -> Option<Value> {
     // Alfred confie le travail (AP-45) : l’outil `skill` lui est fermé aussi.
-    (options.page_skills_only || options.hands_off).then(|| rule("skill", "deny"))
+    (options.given_skills_only || options.hands_off).then(|| rule("skill", "deny"))
 }
 
 fn rule(action: &str, effect: &str) -> Value {
@@ -223,7 +223,7 @@ impl OpenCode {
             // OpenCode cherche AGENTS.md et CLAUDE.md du dossier vers ses parents, sauf sans configuration de projet.
             flags.push("OPENCODE_DISABLE_PROJECT_CONFIG");
         }
-        if options.page_skills_only {
+        if options.given_skills_only {
             // Les skills de ~/.claude/skills ne se chargent pas ; les autres sont refusés par la règle `skill`.
             flags.push("OPENCODE_DISABLE_CLAUDE_CODE_SKILLS");
         }
@@ -650,7 +650,7 @@ pub fn shutdown() {
 #[cfg(test)]
 pub use pool::addresses;
 
-/// Clôture d’un agent à fiche et bac à sable de son serveur. `None` là où le système n’en a pas encore (Windows) : les
+/// Clôture d’un agent à fiche et bac à sable de son serveur. `None` sous Windows pour un agent sans mode limité : les
 /// règles de session bornent alors les outils d’OpenCode, pas ses commandes.
 fn enclosed(launch: &Launch, agent: &str, server_dir: &Path) -> AppResult<Option<Enclosed>> {
     let options = &launch.options;
@@ -1072,7 +1072,7 @@ mod tests {
     /// Conversation de page : tous les skills d’OpenCode sont refusés ; une autre conversation garde les siens.
     #[test]
     fn a_page_conversation_denies_every_opencode_skill() {
-        let page = StartOptions { page_skills_only: true, ..StartOptions::default() };
+        let page = StartOptions { given_skills_only: true, ..StartOptions::default() };
         assert_eq!(skill_denial(&page), Some(json!({ "action": "skill", "resource": "*", "effect": "deny" })));
         assert!(skill_denial(&StartOptions { hands_off: true, ..StartOptions::default() }).is_some());
         assert_eq!(skill_denial(&StartOptions::default()), None);

@@ -72,10 +72,10 @@ fn a_run_keeps_what_the_card_grants() {
     assert_eq!(run.fenced_agent, thread.fenced_agent);
     // Un passage d’Alfred lui-même garde ses skills ; une page reste tenue à son module.
     passage(&state, "auto-alfred");
-    assert!(!options(&state, "auto-alfred", Autonomy::Ask).page_skills_only);
+    assert!(!options(&state, "auto-alfred", Autonomy::Ask).given_skills_only);
     let page = AgentScope { module: "notes".into(), ..Default::default() };
     crate::app_db::set_agent_scope(&state.app_db.lock().unwrap(), "page", &page).unwrap();
-    assert!(options(&state, "page", Autonomy::Ask).page_skills_only);
+    assert!(options(&state, "page", Autonomy::Ask).given_skills_only);
 }
 
 /// La même politique effective pour Alfred, l’agent, son délégué et son passage, sur chaque harnais et chaque système.
