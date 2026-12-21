@@ -398,7 +398,6 @@ export function useConversationTasks(
     ) : null;
   const section = active
     ? tasksSection(activeTasks, taskClock, {
-        activities: runtime[active.id]?.taskActivities,
         onStop: stop,
         onOpen: (taskId) => setOpened({ conversation: active.id, taskId }),
       })

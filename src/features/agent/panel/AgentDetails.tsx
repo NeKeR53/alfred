@@ -58,7 +58,7 @@ import { useShowsPlanInPanel } from "../planPanel";
 import { useAgents } from "../store";
 import { conversationState } from "../summary";
 import { MAX_SESSION_TURNS, sessionHoursOf } from "../thread";
-import { alfredAutonomy, openThread } from "../threadActions";
+import { alfredAutonomy } from "../threadActions";
 import {
   type AgentPanelData,
   agentPanelStore,
@@ -430,11 +430,6 @@ export function AgentDetails() {
       },
       (error: unknown) => notify({ title: p.now.notStopped, description: errorMessage(error), tone: "error" }),
     );
-  const stopAnswer = (id: string) =>
-    void useAgents
-      .getState()
-      .stop(id)
-      .catch((error: unknown) => notify({ title: p.now.notStopped, description: errorMessage(error), tone: "error" }));
   const questionAction = (action: Promise<unknown>) =>
     void action.catch((error: unknown) =>
       notify({ title: p.now.questionGone, description: errorMessage(error), tone: "error" }),
@@ -443,11 +438,6 @@ export function AgentDetails() {
   const threadState = useAgents((state) =>
     threadHeader ? conversationState(threadHeader, state.runtime[threadHeader.id]) : "idle",
   );
-  // La demande à laquelle il répond, quand aucune activité ne la dit déjà.
-  const request = useAgents((state) => {
-    const turn = threadId ? state.loaded[threadId]?.turns.at(-1) : undefined;
-    return turn?.status === "running" ? turn.user.text : undefined;
-  });
   // Le plan vaut pour la réponse qui l’a posé : l’agent arrêté ou en veille, un ancien plan n’est plus un travail.
   const planLive = useAgents((state) => {
     const runtime = activeId ? state.runtime[activeId] : undefined;
@@ -461,7 +451,8 @@ export function AgentDetails() {
   const missions = value(data?.exchanges)?.items ?? [];
   const missionsError = failed(data?.exchanges) ?? (data ? undefined : storeError);
 
-  // Travaux en cours : ce qui attend l’utilisateur, ses activités, son plan, ses missions ouvertes.
+  // Travaux en cours : ce qui attend l’utilisateur, ses activités, son plan, ses missions ouvertes. Pas de ligne « Répond
+  // dans le fil » : l’arrêt de la réponse est dans la barre de saisie.
   const works: ProfileItem[] = [
     ...questions.map((asked) => ({
       id: `question-${asked.id}`,
@@ -482,16 +473,6 @@ export function AgentDetails() {
       meta: activity.detail ?? p.now.since(clock.format(activity.startedAt)),
       ...(activity.stoppable ? { action: { label: p.now.stop, onPress: () => stop(activity.id) } } : {}),
     })),
-    ...(threadState === "working" && !running.length
-      ? [
-          {
-            id: "answer",
-            title: p.now.answering,
-            ...(request ? { meta: request.slice(0, 120) } : {}),
-            ...(threadId ? { action: { label: p.now.stop, onPress: () => stopAnswer(threadId) } } : {}),
-          },
-        ]
-      : []),
     ...(plan && step
       ? [
           {
@@ -503,25 +484,10 @@ export function AgentDetails() {
           },
         ]
       : []),
-    ...missions.filter(isOpenMission).map((line) => ({
-      ...exchangeItem(p, line),
-      // Confiée à un autre agent : « Voir » ouvre son fil, où elle se mène (AP-46).
-      ...(line.kind === "missionConfided"
-        ? {
-            action: {
-              label: p.now.see,
-              onPress: () =>
-                void openThread(line.peer).catch((error: unknown) =>
-                  notify({
-                    title: t.shell.agentZone.notOpened,
-                    description: errorMessage(error),
-                    tone: "error",
-                  }),
-                ),
-            },
-          }
-        : {}),
-    })),
+    // Seulement son propre travail : une mission confiée à un autre agent se suit chez lui, pas ici.
+    ...missions
+      .filter((line) => isOpenMission(line) && line.kind !== "missionConfided")
+      .map((line) => exchangeItem(p, line)),
   ];
   const tasksRunning = Boolean(tasks?.indicator);
 

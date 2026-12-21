@@ -312,8 +312,8 @@ describe("panneau d’un agent (AP-17)", () => {
     expect(native.invoke).toHaveBeenCalledWith("pill.forget", { question: "q1" });
     expect(now).toHaveTextContent("Je relis les nouveaux tickets");
     expect(within(now).getByRole("button", { name: /Arrêter/ })).toBeInTheDocument();
-    // La mission confiée, encore ouverte, est un travail en cours.
-    expect(now).toHaveTextContent("Trier les mails de la semaine.Mission confiée à Veille · En cours");
+    // Une mission confiée à un autre agent se suit chez lui : elle n’est pas un travail d’Alfred.
+    expect(now).not.toHaveTextContent("Trier les mails de la semaine.");
     const triggers = await region("Automatisations");
     expect(triggers).toHaveTextContent("Point du matin");
     // L’échec se lit sans déplier la ligne.

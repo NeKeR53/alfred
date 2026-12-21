@@ -22,7 +22,6 @@ export const agentPanel = {
   now: {
     title: "Travaux en cours",
     nothing: "Rien en cours.",
-    answering: "Répond dans le fil",
     since: (time: string) => `Depuis ${time}`,
     step: (index: number, total: number) => `Étape ${index} sur ${total}`,
     waitingInPill: "Vous attend dans la pastille",

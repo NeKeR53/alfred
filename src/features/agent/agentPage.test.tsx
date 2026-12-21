@@ -476,10 +476,11 @@ describe("page Agent", () => {
     expect(rows.map((row) => row.textContent?.replace(/\d+ s$/, ""))).toEqual([
       "npm run dev1 min ",
       "sleep 601 min ",
-      "Relire le moduleExécuté cat a.txt",
+      // Une ligne par tâche : ni étape dessous, ni icône (D-719).
+      "Relire le module",
     ]);
     // La ligne ouvre une modale : le déroulé n’est jamais dans le panneau.
-    fireEvent.click(within(section).getByRole("button", { name: "Relire le module, Exécuté cat a.txt" }));
+    fireEvent.click(within(section).getByRole("button", { name: "Relire le module" }));
     const dialog = screen.getByRole("dialog", { name: "Relire le module" });
     expect(within(dialog).getByRole("button", { name: "Mission" })).toBeInTheDocument();
     expect(dialog).toHaveTextContent("cat a.txt");

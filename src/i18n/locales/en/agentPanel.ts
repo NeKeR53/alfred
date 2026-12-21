@@ -24,7 +24,6 @@ export const agentPanel: typeof reference = {
   now: {
     title: "Current work",
     nothing: "Nothing in progress.",
-    answering: "Answering in the thread",
     since: (time: string) => `Since ${time}`,
     step: (index: number, total: number) => `Step ${index} of ${total}`,
     waitingInPill: "Waiting for you in the pill",

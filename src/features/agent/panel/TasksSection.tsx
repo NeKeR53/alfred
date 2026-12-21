@@ -1,13 +1,11 @@
 import { useEffect, useState } from "react";
 import { type BackgroundTask, BackgroundTasks, type DetailSection, type FinishedBackgroundTask } from "socle-ui";
 import { messages } from "../../../i18n";
-import { activityItems } from "../Activities";
 import { conversationLabel } from "../conversationTree";
-import type { AgentTask, TaskActivity } from "../harness";
+import type { AgentTask } from "../harness";
 import { PROVIDER_LABEL } from "../harness/types";
 import type { ConversationHeader } from "../model";
 import type { ConversationState } from "../summary";
-import { turnActivity } from "./TaskModal";
 
 /**
  * Délégués d’une coordinatrice, comme tâches de fond de sa conversation : en cours tant que leur conversation
@@ -88,30 +86,18 @@ export function useTaskClock(tasks: readonly AgentTask[]) {
 /** Tâches finies listées : les plus récentes ; le compte les dit toutes. */
 export const SHOWN_FINISHED = 50;
 
-/** Étape en cours d’un sous-agent : son dernier outil encore ouvert, sinon son dernier outil. */
-export function taskStep(task: AgentTask, activities: readonly TaskActivity[] = []): string | undefined {
-  if (task.status !== "running") return undefined;
-  const last = [...activities].reverse().find((activity) => activity.status === "running") ?? activities.at(-1);
-  if (!last) return undefined;
-  const item = activityItems(turnActivity(task, last)).at(-1);
-  return item && [item.verb, item.object].filter(Boolean).join(" ");
-}
-
 /**
  * Section « Tâches en arrière-plan » du panneau de la conversation : commandes de fond, sous-agents et commandes
- * longues. Une tâche en cours dit sa durée et son étape, s’arrête quand l’agent sait l’arrêter seule, et s’ouvre dans
- * une modale ; les tâches finies se déplient depuis leur compte. Rien tant qu’aucune tâche n’a été vue.
+ * longues. Une tâche en cours tient sur une ligne : son titre et sa durée, sans étape ni icône. Elle s’arrête quand
+ * l’agent sait l’arrêter seule, et s’ouvre dans une modale ; les tâches finies se déplient depuis leur compte. Rien tant qu’aucune tâche n’a été vue.
  */
 export function tasksSection(
   tasks: readonly AgentTask[],
   now: number,
   {
-    activities = {},
     onStop,
     onOpen,
   }: {
-    /** Outils de chaque sous-agent (`ConversationRuntime.taskActivities`). */
-    activities?: Readonly<Record<string, TaskActivity[]>>;
     /** Arrête une tâche ; l’échec se dit. */
     onStop: (taskId: string) => Promise<void>;
     /** Ouvre la modale d’une tâche. */
@@ -129,7 +115,6 @@ export function tasksSection(
   });
   const items: BackgroundTask[] = running.map((task) => ({
     ...common(task),
-    step: taskStep(task, activities[task.taskId]),
     ...(task.stoppable ? { onStop: () => onStop(task.taskId) } : {}),
   }));
   const history: FinishedBackgroundTask[] = finished.slice(0, SHOWN_FINISHED).map((task) => ({

@@ -24,7 +24,6 @@ export const agentPanel: typeof reference = {
   now: {
     title: "Lavori in corso",
     nothing: "Niente in corso.",
-    answering: "Risponde nel filo",
     since: (time: string) => `Dalle ${time}`,
     step: (index: number, total: number) => `Passo ${index} di ${total}`,
     waitingInPill: "Ti aspetta nella pastiglia",
