@@ -514,17 +514,36 @@ pub fn remove(state: &AppState, space: &Space, name: &str) -> AppResult<()> {
 /// Un skill classique (sans module) s’utilise comme partout : l’agent lit son `SKILL.md` et lance ses scripts. Un skill
 /// avec un module passe par lui : ses fonctions s’appellent par Alfred (`alfred run`, `api.<module>.<fonction>`), qui
 /// garde les comptes, les accords et le journal ; l’agent ne lance pas ses scripts.
-pub fn instructions(space_dir: &Path) -> Option<String> {
+///
+/// `entrusted` : skills confiés à un agent (nom, agent), pour Alfred et ses workers (AP-82) : nommés avec leur agent, sans
+/// chemin. `brief` : descriptions courtes, pour Alfred, qui confie le plus souvent.
+pub fn instructions(space_dir: &Path, entrusted: &[(String, String)], brief: bool) -> Option<String> {
     let space = Space { root: space_dir.to_path_buf() };
-    let active: Vec<Skill> = active_skills(&space).ok()?.into_iter().take(MAX_IN_INSTRUCTIONS).collect();
+    let mut active: Vec<Skill> = active_skills(&space).ok()?;
+    active.retain(|skill| !entrusted.iter().any(|(name, _)| *name == skill.name));
+    active.truncate(MAX_IN_INSTRUCTIONS);
+    let theirs = (!entrusted.is_empty()).then(|| {
+        let lines: Vec<String> = entrusted.iter().map(|(skill, agent)| format!("- {skill} → {agent}")).collect();
+        format!(
+            "Skills confiés à un agent : leur travail lui revient, même court. Ne lance ni leurs commandes, ni leurs scripts : le cœur les refuse.\n{}",
+            lines.join("\n")
+        )
+    });
     if active.is_empty() {
-        return None;
+        return theirs;
     }
+    let described = |description: &str| {
+        if brief && description.chars().count() > 120 {
+            format!("{}…", description.chars().take(120).collect::<String>().trim_end())
+        } else {
+            description.to_string()
+        }
+    };
     let lines: Vec<String> = active
         .iter()
         .map(|skill| {
             let head = match &skill.description {
-                Some(description) => format!("- {} : {} ({})", skill.name, description, skill.path),
+                Some(description) => format!("- {} : {} ({})", skill.name, described(description), skill.path),
                 None => format!("- {} ({})", skill.name, skill.path),
             };
             match skill.modules.first() {
@@ -538,33 +557,11 @@ pub fn instructions(space_dir: &Path) -> Option<String> {
     } else {
         ""
     };
-    Some(format!(
+    let usable = format!(
         "Skills actifs de l’espace de travail. Chacun est un dossier : des consignes (SKILL.md), des scripts, des références, des fichiers. Quand une demande correspond à l’un d’eux, lis d’abord son SKILL.md en entier, une seule fois dans la conversation, puis suis-le ; ses chemins relatifs partent de son dossier. Ne modifie jamais un skill (ni son SKILL.md, ni ses fichiers) : il appartient à son auteur, et ce qu’Alfred y ajoute va dans le module. Une page faite à partir d’un skill va dans le module de ce skill, créé au besoin : `alfred place_page \"…\" --skill <nom>`.{through_module}\n{}",
         lines.join("\n")
-    ))
-}
-
-/// Skills actifs pour Alfred, qui les confie sans s’en servir (AP-45) : leurs noms et à quoi ils servent, sans chemin.
-pub fn names_to_entrust(space_dir: &Path) -> Option<String> {
-    let space = Space { root: space_dir.to_path_buf() };
-    let lines: Vec<String> = active_skills(&space)
-        .ok()?
-        .into_iter()
-        .take(MAX_IN_INSTRUCTIONS)
-        .map(|skill| match skill.description {
-            Some(description) if description.chars().count() > 120 => {
-                format!("- {} : {}…", skill.name, description.chars().take(120).collect::<String>().trim_end())
-            }
-            Some(description) => format!("- {} : {description}", skill.name),
-            None => format!("- {}", skill.name),
-        })
-        .collect();
-    (!lines.is_empty()).then(|| {
-        format!(
-            "Skills de l’espace de travail. Tu ne t’en sers pas : tes agents et tes workers les ont. Nomme-les dans la fiche d’un agent, ou dans une mission si l’utilisateur demande ce skill.\n{}",
-            lines.join("\n")
-        )
-    })
+    );
+    Some(theirs.map_or(usable.clone(), |theirs| format!("{usable}\n\n{theirs}")))
 }
 
 /// « module » d’un skill dans les consignes : le module et les fonctions qu’il apporte au skill.
@@ -593,11 +590,9 @@ const SCRIPT_DEPTH: usize = 4;
 /// Scripts des skills actifs SANS module (chemins absolus) : un agent de l’espace les lance sans carte d’accord,
 /// comme un skill classique. Un skill avec module n’y est pas : l’agent passe par le module. Seuls les fichiers déjà
 /// là au lancement de la session comptent (`.py`, `.sh`, `.ps1`), pas un dossier entier.
-pub fn classic_scripts(space_dir: &Path) -> Vec<String> {
-    let space = Space { root: space_dir.to_path_buf() };
-    let Ok(skills) = active_skills(&space) else { return Vec::new() };
+fn classic_scripts(skills: &[Skill]) -> Vec<String> {
     let mut scripts = Vec::new();
-    for skill in skills.iter().filter(|skill| skill.modules.is_empty()) {
+    for skill in skills {
         let mut found = Vec::new();
         collect_scripts(Path::new(&skill.dir), 0, &mut found);
         found.sort();
@@ -713,12 +708,13 @@ pub fn programs_of(name: &str, dir: &Path) -> Vec<String> {
     found
 }
 
-/// Ce qu’ouvrent les skills actifs sans module à une conversation sans fiche : scripts, commandes et dossiers.
-pub fn classic_grants(space_dir: &Path) -> crate::harness_commands::Granted {
+/// Ce qu’ouvrent les skills actifs sans module à une conversation sans fiche : scripts, commandes et dossiers. Ceux qui
+/// sont confiés à un agent n’ouvrent rien (AP-82).
+pub fn classic_grants(space_dir: &Path, entrusted: &[(String, String)]) -> crate::harness_commands::Granted {
     let space = Space { root: space_dir.to_path_buf() };
-    let classic: Vec<Skill> = active_skills(&space).unwrap_or_default().into_iter().filter(|skill| skill.modules.is_empty()).collect();
+    let classic: Vec<Skill> = active_skills(&space).unwrap_or_default().into_iter().filter(|skill| skill.modules.is_empty() && !entrusted.iter().any(|(name, _)| *name == skill.name)).collect();
     crate::harness_commands::Granted {
-        scripts: classic_scripts(space_dir),
+        scripts: classic_scripts(&classic),
         programs: classic.iter().flat_map(|skill| programs_of(&skill.name, Path::new(&skill.dir))).collect(),
         homes: classic.into_iter().map(|skill| skill.dir).collect(),
     }
@@ -903,12 +899,12 @@ mod tests {
     #[test]
     fn instructions_list_only_the_active_skills() {
         let (_dir, space) = space();
-        assert_eq!(instructions(&space.root), None, "aucun skill : rien");
+        assert_eq!(instructions(&space.root, &[], false), None, "aucun skill : rien");
         write_skill(&space.root.join("skills/relire"), "relire", "Relit un texte");
         write_skill(&space.root.join("skills/pptx"), "pptx", "Crée des présentations");
-        assert_eq!(instructions(&space.root), None, "aucun skill actif : rien");
+        assert_eq!(instructions(&space.root, &[], false), None, "aucun skill actif : rien");
         set_active(&space, "pptx", true).unwrap();
-        let text = instructions(&space.root).unwrap();
+        let text = instructions(&space.root, &[], false).unwrap();
         let path = space.root.join("skills").join("pptx").join(SKILL_FILE);
         assert!(text.contains(&format!("- pptx : Crée des présentations ({})", path.display())), "{text}");
         assert!(!text.contains("relire"));
@@ -934,14 +930,14 @@ mod tests {
         set_active(&space, "carnet", true).unwrap();
         crate::skill_modules::create_module(&space, "carnet").unwrap();
 
-        let text = instructions(&space.root).unwrap();
+        let text = instructions(&space.root, &[], false).unwrap();
         assert!(text.contains("lis d’abord son SKILL.md"), "{text}");
         assert!(text.contains("module « carnet » : `api.carnet.<fonction>` (ajouter, run), pas ses scripts."), "{text}");
         assert!(text.contains("ne lance pas ses scripts toi-même"), "{text}");
         assert!(!text.lines().find(|line| line.starts_with("- relire")).unwrap().contains("module"), "{text}");
 
         // Seuls les scripts des skills sans module se lancent sans carte ; ni un dossier caché, ni un autre fichier.
-        let scripts = classic_scripts(&space.root);
+        let scripts = classic_grants(&space.root, &[]).scripts;
         let scripts_dir = space.root.join("skills").join("relire").join("scripts");
         let relire = scripts_dir.join("relire.py").to_string_lossy().to_string();
         let run = scripts_dir.join("run.sh").to_string_lossy().to_string();

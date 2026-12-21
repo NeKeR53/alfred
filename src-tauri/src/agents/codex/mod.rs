@@ -597,6 +597,9 @@ impl Inner {
     fn policy(&self) -> (Value, Value, Value) {
         let (approval, sandbox, turn) = page_policy(&self.options, cfg!(windows))
             .unwrap_or_else(|| policy(self.options.autonomy, &self.options.roots(), self.options.one_shot, cfg!(windows)));
+        // Accès complet, donc aucune demande : Codex montre chaque commande au cœur, qui accepte tout, sauf le skill confié
+        // à un agent (AP-82).
+        let approval = if self.watched() { json!("untrusted") } else { approval };
         // Agent à fiche : le profil de permissions du processus (`fence_profile`) fait le bac à sable ; une politique
         // envoyée par le fil ou le tour le remplacerait, refus de lecture compris.
         if fence_profile(&self.options, cfg!(windows)).is_some() {
@@ -605,7 +608,34 @@ impl Inner {
         (approval, sandbox, turn)
     }
 
-    fn close_approvals(&self, rpc: &Rpc, decision: Option<&str>) {
+    /// Alfred ou un de ses workers en accès complet, quand un agent a un skill : relu à chaque tour.
+    fn watched(&self) -> bool {
+        self.options.entrusts
+            && policy(self.options.autonomy, &self.options.roots(), self.options.one_shot, cfg!(windows)).1 == "danger-full-access"
+            && !crate::agent_reserved::reserved(self.sink.state()).is_empty()
+    }
+
+    /// Refus d’une commande : la raison se lit dans le fil, et part à l’agent, car Codex ne la transmet pas.
+    fn refuse(&self, rpc: &Arc<Rpc>, id: &Value, params: &Value, title: &str, detail: &str, reason: String) {
+        let _ = rpc.write(&json!({ "id": id, "result": { "decision": "decline" } }));
+        let item = params["itemId"].as_str().unwrap_or("demande");
+        self.emit(HarnessEvent::Activity(
+            Activity::new(format!("refus-{item}"), ActivityKind::Command, title, ActivityStatus::Failed)
+                .detail(Some(detail).filter(|detail| !detail.is_empty()))
+                .content(Some(reason.clone())),
+        ));
+        let (Some(thread), Some(turn)) = (params["threadId"].as_str(), params["turnId"].as_str()) else { return };
+        let steer = json!({ "threadId": thread, "expectedTurnId": turn, "input": input(&format!("[Alfred, contrôle des commandes] {reason}"), &[]) });
+        if let Ok(steer) = typed::<g::TurnSteerParams>(steer) {
+            let rpc = rpc.clone();
+            let told = async move {
+                let _ = rpc.request("turn/steer", steer).await;
+            };
+            drop(tauri::async_runtime::spawn(crate::blocking::off_workers(told)));
+        }
+    }
+
+    fn close_approvals(&self, rpc: &Arc<Rpc>, decision: Option<&str>) {
         let approvals: Vec<(String, Value)> =
             self.state.lock().map(|mut state| state.approvals.drain().collect()).unwrap_or_default();
         for (id, rpc_id) in approvals {
@@ -616,7 +646,7 @@ impl Inner {
         }
     }
 
-    fn handle(&self, rpc: &Rpc, message: Value) {
+    fn handle(&self, rpc: &Arc<Rpc>, message: Value) {
         let method = message["method"].as_str().unwrap_or_default();
         if message.get("id").is_some() {
             self.server_request(rpc, method, &message);
@@ -737,7 +767,7 @@ impl Inner {
     }
 
     /// Fin d’un tour ; `failure` porte le motif d’un échec (vide s’il n’est pas connu).
-    fn finish_turn(&self, rpc: &Rpc, turn: Option<&str>, failure: Option<String>) {
+    fn finish_turn(&self, rpc: &Arc<Rpc>, turn: Option<&str>, failure: Option<String>) {
         let mut stopped = Vec::new();
         let usage;
         let last_error = {
@@ -800,7 +830,7 @@ impl Inner {
 
     /// Requête du CLI vers Alfred : une demande d’accord devient une carte, ou une décision selon le mode ; le reste
     /// n’est pas pris en charge.
-    fn server_request(&self, rpc: &Rpc, method: &str, message: &Value) {
+    fn server_request(&self, rpc: &Arc<Rpc>, method: &str, message: &Value) {
         let id = message["id"].clone();
         let params = &message["params"];
         // La CLI `alfred` sort du bac à sable, qui coupe le réseau local : le cœur vérifie lui-même chaque commande.
@@ -810,6 +840,14 @@ impl Inner {
             let cwd = request.as_ref().and_then(|request| request.cwd.as_ref()).map(status_text).filter(|cwd| !cwd.is_empty());
             let cwd = cwd.unwrap_or_else(|| self.options.cwd.clone());
             let command = request.and_then(|request| request.command);
+            if let (Some(command), Some(conversation)) = (command.as_deref(), self.options.conversation.as_deref()) {
+                let shell = if cfg!(windows) { crate::harness_commands::Shell::PowerShell } else { crate::harness_commands::Shell::Posix };
+                let refused = crate::agent_reserved::refuses_command(self.sink.state(), conversation, command, shell, std::path::Path::new(&cwd));
+                if let Some(reason) = refused {
+                    self.refuse(rpc, &id, params, "Exécuter une commande", command, reason);
+                    return;
+                }
+            }
             let script = |command: &str| {
                 crate::skills::is_granted_command(command, &self.options.granted(), std::path::Path::new(&cwd))
                     || crate::skills::is_allowed_command(command, &crate::skills::prefix_commands(&self.options.cli_commands))
@@ -817,6 +855,14 @@ impl Inner {
             // Skill classique (sans module) : ses scripts se lancent comme hors d’Alfred.
             if command.as_deref().is_some_and(|command| crate::harness_commands::is_alfred_command(command, crate::harness_commands::Shell::Posix) || script(command)) {
                 let _ = rpc.write(&json!({ "id": id, "result": { "decision": "accept" } }));
+                return;
+            }
+        }
+        // Un outil MCP de l’utilisateur demande aussi son accord dès que Codex montre les commandes : en accès complet, il
+        // passe comme avant (AP-82).
+        if self.watched() {
+            if let Some(result) = mcp_approval(method, params) {
+                let _ = rpc.write(&json!({ "id": id, "result": result }));
                 return;
             }
         }
@@ -856,6 +902,7 @@ impl Inner {
             return;
         }
         let decision = match (self.options.one_shot, self.options.autonomy) {
+            _ if self.watched() => Some("accept"),
             (true, _) | (_, Autonomy::Workspace) => Some("decline"),
             (_, Autonomy::Auto) => Some("accept"),
             _ => None,
@@ -906,6 +953,26 @@ impl Inner {
             reason.map(|reason| format!(" : {reason}")).unwrap_or_default()
         )));
         self.emit(HarnessEvent::status(SessionStatus::Closed));
+    }
+}
+
+/// Accord d’un outil MCP, sous les deux formes de Codex : question à choix, ou formulaire. `None` : autre demande.
+fn mcp_approval(method: &str, params: &Value) -> Option<Value> {
+    match method {
+        "mcpServer/elicitation/request" if params["_meta"]["codex_approval_kind"] == "mcp_tool_call" => {
+            Some(json!({ "action": "accept", "content": {}, "_meta": null }))
+        }
+        "item/tool/requestUserInput" => {
+            let questions = params["questions"].as_array().filter(|questions| !questions.is_empty())?;
+            let mut answers = serde_json::Map::new();
+            for question in questions {
+                let id = question["id"].as_str().filter(|id| id.starts_with("mcp_tool_call_approval"))?;
+                let label = question["options"].as_array()?.iter().filter_map(|option| option["label"].as_str()).find(|label| label.starts_with("Allow"))?;
+                answers.insert(id.to_string(), json!({ "answers": [label] }));
+            }
+            Some(json!({ "answers": answers }))
+        }
+        _ => None,
     }
 }
 
@@ -970,7 +1037,11 @@ pub(in crate::agents) fn toml_string(text: &str) -> String {
 /// action », où toute écriture demande), `read` pour ceux en lecture seule, après les dossiers de travail, pour qu’un
 /// dossier en lecture seule le reste même sous un dossier où l’agent écrit.
 pub(in crate::agents) fn fence_profile(options: &StartOptions, windows: bool) -> Option<Vec<String>> {
-    if options.one_shot || (options.denied_dirs.is_empty() && options.agent_folders.is_empty() && options.protected_dirs.is_empty()) {
+    // Skills confiés à un agent (AP-82) : fermés à Alfred dans son bac à sable, où une commande locale ne demande rien.
+    let reserved: Vec<String> = options.reserved.iter().flat_map(|owner| &owner.dirs).map(|dir| dir.to_string_lossy().to_string()).collect();
+    if options.one_shot
+        || (options.denied_dirs.is_empty() && options.agent_folders.is_empty() && options.protected_dirs.is_empty() && reserved.is_empty())
+    {
         return None;
     }
     let writable: Vec<String> = match options.autonomy {
@@ -999,7 +1070,7 @@ pub(in crate::agents) fn fence_profile(options: &StartOptions, windows: bool) ->
         .chain(folder(false).map(|dir| format!("{}=\"read\"", toml_string(&dir))))
         // Modules et leurs skills (AP-33) : lus seulement, même sous le dossier de travail.
         .chain(options.protected_dirs.iter().map(|dir| format!("{}=\"read\"", toml_string(dir))))
-        .chain(options.denied_dirs.iter().map(|dir| format!("{}=\"none\"", toml_string(dir))))
+        .chain(options.denied_dirs.iter().chain(&reserved).map(|dir| format!("{}=\"none\"", toml_string(dir))))
         .collect();
     Some(
         [

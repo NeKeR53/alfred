@@ -178,7 +178,8 @@ fn cites(text: &str, path: &str) -> bool {
     })
 }
 
-fn mentions(command: &str, dir: &Path, cwd: &Path, windows: bool) -> bool {
+/// La commande cite-t-elle ce dossier, sous une de ses écritures ?
+pub fn mentions(command: &str, dir: &Path, cwd: &Path, windows: bool) -> bool {
     let text = plain(command, windows);
     if spellings(dir, cwd, windows).iter().any(|spelling| cites(&text, spelling)) {
         return true;

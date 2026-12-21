@@ -2175,7 +2175,7 @@ mod tests {
         assert_eq!(pdf["active"], false);
         assert!(pdf["dir"].as_str().unwrap().contains(".alfred"), "{pdf}");
         invoke(&state, "skills.setActive", json!({ "name": "pdf", "active": true })).await.unwrap();
-        assert!(crate::skills::instructions(&space.root).unwrap().contains("- pdf : Lit les PDF."));
+        assert!(crate::skills::instructions(&space.root, &[], false).unwrap().contains("- pdf : Lit les PDF."));
 
         // Retirer un skill d’un paquet qui en a deux : le second reste ; puis le dernier emporte le paquet.
         invoke(&state, "skills.remove", json!({ "name": "pdf" })).await.unwrap();

@@ -315,13 +315,14 @@ describe("conversation d’agent · un tour", () => {
     expect(sessions.at(-1)!.options.instructions).toContain("rends `needs_information`");
   });
 
-  it("Alfred délègue à l’agent du domaine, sinon à un worker, et ne travaille jamais lui-même (AP-43, AP-45)", async () => {
+  it("Alfred délègue à l’agent du domaine, sinon fait une petite tâche ou lance un worker (AP-43, AP-45, AP-82)", async () => {
     const mails = {
       ...builtInAgents()[0],
       id: "mails",
       name: "Mails",
       mission: "Lit les mails et prépare les réponses.",
       builtIn: false,
+      skills: ["olk"],
     };
     const instructions = async (agents: RosterAgent[]) => {
       rosterStore.useStore.setState({ data: { agents: [...builtInAgents(), ...agents], creator: false } });
@@ -329,15 +330,21 @@ describe("conversation d’agent · un tour", () => {
       return sessions.at(-1)!.options.instructions ?? "";
     };
     const covered = await instructions([mails]);
-    expect(covered).toContain("Ta mission principale est de déléguer");
+    expect(covered).toContain("Ta mission principale est de diriger");
     // La mission de l’agent est là : sans elle, Alfred ne sait pas qui couvre la demande.
-    expect(covered).toContain("- Mails (`mails`) : Lit les mails et prépare les réponses.");
-    expect(covered).toContain("Tu ne fais jamais le travail toi-même");
-    expect(covered).not.toContain("alfred run");
+    expect(covered).toContain("- Mails (`mails`) : Lit les mails et prépare les réponses. Skills : olk.");
+    // L’agent passe avant Alfred, qui passe avant le worker.
+    const order = [
+      "Un skill donné à un agent est à lui",
+      "Aucun ne la couvre : fais-la toi-même si elle est courte",
+      "lance un worker",
+    ];
+    const places = order.map((text) => covered.indexOf(text));
+    expect(places.every((place, index) => place > (places[index - 1] ?? 0))).toBe(true);
     const alone = await instructions([]);
     expect(alone).toContain("Aucun agent de métier n’existe encore");
     expect(alone).toContain("lance un worker");
-    expect(alone).not.toContain("réponds toi-même");
+    expect(alone).toContain("fais-la toi-même si elle est courte");
     expect(alone).toContain("`alfred propose_agent`");
     rosterStore.useStore.setState({ data: undefined });
   });

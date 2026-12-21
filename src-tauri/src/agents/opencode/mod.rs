@@ -192,6 +192,8 @@ pub struct OpenCode {
     autonomy: Autonomy,
     conversation: Option<String>,
     limits: crate::agents::unattended::Limits,
+    /// Le cœur lit chaque commande (AP-82, `StartOptions::entrusts`).
+    entrusts: bool,
     one_shot: bool,
     running: watch::Sender<bool>,
     send_lock: Mutex<()>,
@@ -252,6 +254,7 @@ impl OpenCode {
             one_shot: options.one_shot,
             conversation: options.conversation.clone(),
             limits: crate::agents::unattended::Limits::of(options),
+            entrusts: options.entrusts,
             running: watch::channel(false).0,
             send_lock: Mutex::new(()),
             state: StdMutex::new(State::default()),
@@ -376,11 +379,15 @@ impl OpenCode {
     fn on_permission(self: &Arc<Self>, data: &Value) {
         let Some(request) = mapping::permission_request(data) else { return };
         let asker = data["sessionID"].as_str().unwrap_or(&self.id).to_owned();
+        // Skill confié à un agent (AP-82) : refusé avec le nom de l’agent. Le reste passe comme sans ce contrôle.
+        let shell = matches!(data["action"].as_str(), Some("shell" | "bash"));
+        let entrusted = shell.then(|| self.entrusted(data)).flatten();
         // Passage d’automatisation : personne ne répond à une carte, le cœur répond (AP-68).
-        let (decision, reason) = match self.unattended(data) {
+        let (decision, reason) = match entrusted.map(Err).or_else(|| self.unattended(data)) {
             Some(Ok(())) => (Some("once"), None),
             Some(Err(reason)) => (Some("reject"), Some(reason)),
             None => match (self.one_shot, self.autonomy) {
+                (false, Autonomy::Ask | Autonomy::Workspace) if shell && self.entrusts => (Some("once"), None),
                 (true, _) | (_, Autonomy::Workspace) => (Some("reject"), None),
                 (_, Autonomy::Auto) => (Some("once"), None),
                 _ => (None, None),
@@ -400,6 +407,15 @@ impl OpenCode {
                 }
             }
         }
+    }
+
+    /// Commande d’Alfred qui se sert d’un skill confié à un agent : la raison du refus.
+    fn entrusted(&self, data: &Value) -> Option<String> {
+        let conversation = self.conversation.as_deref().filter(|_| self.entrusts)?;
+        let shell = if cfg!(windows) { crate::harness_commands::Shell::PowerShell } else { crate::harness_commands::Shell::Posix };
+        data["resources"].as_array()?.iter().filter_map(Value::as_str).find_map(|command| {
+            crate::agent_reserved::refuses_command(self.sink.state(), conversation, command, shell, Path::new(&self.cwd))
+        })
     }
 
     /// Réponse du cœur à une demande d’accord dans un passage d’automatisation ; `None` : quelqu’un peut répondre.
@@ -773,6 +789,9 @@ async fn open_session(
         None => None,
     };
     let mut rules = permissions(options.autonomy, options.one_shot, launch.token.is_some());
+    if options.entrusts {
+        rules.insert(0, rule("shell", "ask"));
+    }
     if launch.token.is_some() && !options.one_shot {
         rules.extend(skill_rules(&options.skill_scripts, Path::new(&options.cwd)));
         rules.extend(

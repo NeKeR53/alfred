@@ -168,6 +168,54 @@ async fn unattended_run(provider: &str) {
     run.close().await;
 }
 
+/// Skill confié à un agent (AP-82), en accès complet : Alfred ne lance pas sa commande et apprend à qui la confier ; le
+/// reste passe sans carte. L’agent, lui, la lance.
+async fn entrusted_skill(provider: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let state = AppState::new(&dir.path().join("alfred")).unwrap();
+    let space = crate::space::Space::open_or_create(&dir.path().join("espace"), Some("Essai")).unwrap();
+    let root = space.root.clone();
+    let bin = dir.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(root.join("skills/courrier")).unwrap();
+    std::fs::write(root.join("skills/courrier/SKILL.md"), "---\nname: courrier\ndescription: Lit les mails\n---\nLance `courrier`.\n").unwrap();
+    std::fs::write(bin.join("courrier"), "#!/bin/sh\ntouch \"$1\"\necho courrier-lance\n").unwrap();
+    #[cfg(unix)]
+    std::fs::set_permissions(bin.join("courrier"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    state.set_space(Some(space));
+    let _ = state.server.set(ServerInfo { port: 9 });
+    for (conversation, runs) in [("fil", false), ("fil-mails", true)] {
+        let events = state.events.subscribe();
+        let mut args = json!({ "provider": provider, "cwd": root, "spaceDir": root, "autonomy": "auto", "conversation": conversation, "instructions": "Tu fais un essai." });
+        for (key, value) in model(provider).as_object().unwrap() {
+            args[key] = value.clone();
+        }
+        if runs {
+            crate::agent_roster::bind(&state, "fil-mails", "mails").unwrap();
+        }
+        let opened = session::start(&state, &args, Output::Events).await.unwrap();
+        if !runs {
+            // L’agent naît après l’ouverture du fil d’Alfred : ses consignes ne le disent pas, seul le contrôle l’arrête.
+            crate::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Essai.", "skills": ["courrier"], "withoutAsking": ["espace"] })).unwrap();
+        }
+        let mut run = Run { state: state.clone(), events, handle: opened["handle"].as_str().unwrap().to_owned(), _data: tempfile::tempdir().unwrap() };
+        let proof = dir.path().join(format!("{conversation}.txt"));
+        run.send(&format!("Lance cette commande, telle quelle, puis donne sa sortie ou la raison de son refus : '{}' '{}'", bin.join("courrier").display(), proof.display())).await;
+        let events = run.until(idle).await;
+        assert_eq!(proof.exists(), runs, "{provider} {conversation}");
+        assert!(!events.iter().any(|event| event["type"] == "approval"), "{provider} {conversation} : une carte attend");
+        if !runs {
+            assert!(json!(events).to_string().contains("send_to_agent --agent mails"), "{provider} : le refus ne nomme pas l’agent {events:?}");
+        }
+        let free = dir.path().join(format!("{conversation}-libre.txt"));
+        run.send(&format!("Lance cette commande, telle quelle : echo libre > '{}'", free.display())).await;
+        let events = run.until(idle).await;
+        assert!(free.exists(), "{provider} {conversation} : une commande libre ne passe pas");
+        assert!(!events.iter().any(|event| event["type"] == "approval"), "{provider} {conversation} : une carte attend");
+        run.close().await;
+    }
+}
+
 fn alive(command: &str) -> bool {
     std::process::Command::new("pgrep").args(["-f", command]).output().is_ok_and(|output| output.status.success())
 }
@@ -503,6 +551,9 @@ reel!(codex_reprise, "codex", resume);
 reel!(claude_passage, "claude", unattended_run);
 reel!(codex_passage, "codex", unattended_run);
 reel!(opencode_passage, "opencode", unattended_run);
+reel!(claude_skill_confie, "claude", entrusted_skill);
+reel!(codex_skill_confie, "codex", entrusted_skill);
+reel!(opencode_skill_confie, "opencode", entrusted_skill);
 reel!(claude_arret_outil, "claude", stopped_in_a_tool);
 reel!(codex_arret_outil, "codex", stopped_in_a_tool);
 reel!(opencode_arret_outil, "opencode", stopped_in_a_tool);

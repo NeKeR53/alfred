@@ -770,7 +770,24 @@ impl Inner {
         }
     }
 
+    /// Commande d’Alfred qui se sert d’un skill confié à un agent (AP-82) : la raison du refus.
+    fn entrusted(&self, shell: crate::harness_commands::Shell, input: &Value) -> Option<String> {
+        let conversation = self.conversation.as_deref().filter(|_| !self.one_shot)?;
+        crate::agent_reserved::refuses_command(self.sink.state(), conversation, input["command"].as_str()?, shell, Path::new(&self.cwd))
+    }
+
     fn handle_control(&self, request_id: &str, request: &Value) {
+        // Avant chaque commande d’Alfred (`ENTRUST_HOOK`), même en « Autonomie totale », où rien n’est demandé.
+        if request["subtype"] == "hook_callback" {
+            let input = &request["input"];
+            let shell = if input["tool_name"] == "PowerShell" { crate::harness_commands::Shell::PowerShell } else { crate::harness_commands::Shell::Posix };
+            let answer = match self.entrusted(shell, &input["tool_input"]) {
+                Some(reason) => json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason } }),
+                None => json!({}),
+            };
+            let _ = self.respond(request_id, answer);
+            return;
+        }
         if request["subtype"] != "can_use_tool" {
             let _ = self.write(&json!({ "type": "control_response", "response": { "subtype": "error", "request_id": request_id, "error": "Requête non prise en charge par Alfred." } }));
             return;
@@ -785,6 +802,10 @@ impl Inner {
             "PowerShell" => Some(crate::harness_commands::Shell::PowerShell),
             _ => None,
         };
+        if let Some(reason) = shell.and_then(|shell| self.entrusted(shell, &input)) {
+            let _ = self.respond(request_id, json!({ "behavior": "deny", "message": reason }));
+            return;
+        }
         let known = !self.one_shot
             && shell.zip(input["command"].as_str()).is_some_and(|(shell, command)| {
                 crate::harness_commands::is_alfred_command(command, shell)
@@ -887,6 +908,9 @@ impl Inner {
     }
 }
 
+/// Contrôle que Claude Code demande avant chaque commande d’Alfred ou d’un de ses workers (AP-82).
+const ENTRUST_HOOK: &str = "alfred-skills-confies";
+
 /// Options du CLI pour une session : `extra` s’ajoute aux dossiers ouverts (le dossier d’échange de la conversation).
 /// Les dossiers accordés par la fiche d’un agent (AP-16) y entrent chacun à son niveau : ouverts (`--add-dir`), lus sans
 /// demande ; écrits sans demande s’ils sont en lecture et écriture, `Edit` refusé et `denyWrite` sinon.
@@ -983,6 +1007,10 @@ impl Claude {
         )?;
         if let Ok(mut slot) = inner.process.lock() {
             *slot = Some(Arc::downgrade(&process));
+        }
+        if options.entrusts {
+            let hooks = json!({ "PreToolUse": [{ "matcher": "Bash|PowerShell", "hookCallbackIds": [ENTRUST_HOOK] }] });
+            process.write(&json!({ "type": "control_request", "request_id": ENTRUST_HOOK, "request": { "subtype": "initialize", "hooks": hooks } }))?;
         }
         // Le CLI n’annonce sa session qu’au premier message : il est prêt dès qu’il est lancé.
         launch.sink.emit(HarnessEvent::status(SessionStatus::Ready));

@@ -111,7 +111,7 @@ pub struct StartOptions {
     /// harnais et le modèle doivent l’être (`ai_secret`). Le module d’une conversation, lui, se lit dans son périmètre.
     pub module: Option<String>,
     /// Scripts des skills actifs sans module (chemins absolus), lus au lancement : l’agent les lance sans carte
-    /// d’accord, comme un skill classique (`skills::classic_scripts`). Jamais ceux d’un skill qui a un module.
+    /// d’accord, comme un skill classique (`skills::classic_grants`). Jamais ceux d’un skill qui a un module.
     #[serde(skip)]
     pub skill_scripts: Vec<String>,
     /// Commandes propres aux skills accordés (`olk`), et leurs dossiers : lancées sans demande, hors du bac à sable (AP-67).
@@ -132,10 +132,17 @@ pub struct StartOptions {
     /// skills de l’espace n’est pas ajoutée. Fixé par le cœur, jamais par l’interface.
     #[serde(skip)]
     pub page_skills_only: bool,
-    /// Conversation où Alfred parle à l’utilisateur (AP-45) : il confie, il ne se sert d’aucun skill. Les consignes ne
-    /// donnent que leurs noms, et le harnais ne lui propose pas les siens. Fixé par le cœur.
+    /// Conversation où Alfred parle à l’utilisateur (AP-45, AP-82) : le harnais ne lui propose pas ses propres skills ;
+    /// ses consignes disent lesquels sont à un agent et lesquels il peut suivre. Fixé par le cœur.
     #[serde(skip)]
     pub hands_off: bool,
+    /// Conversation d’Alfred ou d’un de ses workers (AP-82) : le cœur y lit chaque commande, et refuse celle d’un skill
+    /// confié à un agent (`agent_reserved`). Fixé par le cœur.
+    #[serde(skip)]
+    pub entrusts: bool,
+    /// Skills confiés à un agent, à l’ouverture de la session. Leurs dossiers se ferment dans le bac à sable de Codex.
+    #[serde(skip)]
+    pub reserved: Vec<crate::agent_reserved::Reserved>,
     /// Dossiers des skills d’une conversation de page (`skill_modules::agent_skills`) : l’agent les lit sans demande,
     /// sans pouvoir y écrire. Leurs scripts sont dans `skill_scripts`.
     #[serde(skip)]
@@ -266,16 +273,17 @@ impl StartOptions {
         let (Some(space), Some(_), false, false) = (&self.space_dir, &self.conversation, self.one_shot, self.page_skills_only) else {
             return;
         };
-        let skills = if self.hands_off {
-            crate::skills::names_to_entrust(Path::new(space))
-        } else {
-            let granted = crate::skills::classic_grants(Path::new(space));
-            self.skill_scripts = granted.scripts;
-            self.skill_programs = granted.programs;
-            self.skill_homes = granted.homes;
-            self.skill_scripts.extend(self.space_scripts(Path::new(space)));
-            crate::skills::instructions(Path::new(space))
-        };
+        let entrusted: Vec<(String, String)> = self
+            .reserved
+            .iter()
+            .flat_map(|owner| owner.skills.iter().map(move |skill| (skill.clone(), format!("{} (`{}`)", owner.name, owner.agent))))
+            .collect();
+        let granted = crate::skills::classic_grants(Path::new(space), &entrusted);
+        self.skill_scripts = granted.scripts;
+        self.skill_programs = granted.programs;
+        self.skill_homes = granted.homes;
+        self.skill_scripts.extend(self.space_scripts(Path::new(space)));
+        let skills = crate::skills::instructions(Path::new(space), &entrusted, self.hands_off);
         if let Some(skills) = skills {
             self.instructions = Some(match self.instructions.take() {
                 Some(text) => format!("{text}\n\n{skills}"),
@@ -838,6 +846,11 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
     apply_builder_rule(state, &mut options);
     options.hands_off = !options.one_shot
         && options.conversation.as_deref().is_some_and(|conversation| crate::agent_roster::hands_off(state, conversation));
+    options.entrusts = !options.one_shot
+        && options.conversation.as_deref().is_some_and(|conversation| crate::agent_reserved::applies(state, conversation));
+    if options.entrusts {
+        options.reserved = crate::agent_reserved::reserved(state);
+    }
     options.merge_history(provider);
     options.add_skills();
     if sessions().lock().map_err(|_| gone())?.len() >= MAX_SESSIONS {
@@ -1167,12 +1180,18 @@ mod tests {
         assert!(text.starts_with("Tu es Alfred.\n\nSkills actifs"), "{text}");
         assert!(text.contains(&skill.join("SKILL.md").to_string_lossy().to_string()));
 
-        // Alfred confie (AP-45) : il connaît le nom des skills, pas leur chemin, et n’en lance aucun script.
-        let mut entrusting = StartOptions { hands_off: true, ..options(Some("Tu es Alfred."), false) };
+        // Alfred suit un skill libre pour une petite tâche ; celui d’un agent n’a que son nom et son agent (AP-82).
+        std::fs::create_dir_all(skill.join("scripts")).unwrap();
+        std::fs::write(skill.join("scripts/faire.py"), "print(1)\n").unwrap();
+        let mut free = StartOptions { hands_off: true, ..options(Some("Tu es Alfred."), false) };
+        free.add_skills();
+        assert!(free.instructions.unwrap().contains("- pptx : Crée des présentations (") && free.skill_scripts.len() == 1);
+        let owner = crate::agent_reserved::Reserved { agent: "docs".into(), name: "Documents".into(), skills: vec!["pptx".into()], ..Default::default() };
+        let mut entrusting = StartOptions { hands_off: true, reserved: vec![owner], ..options(Some("Tu es Alfred."), false) };
         entrusting.add_skills();
         let text = entrusting.instructions.unwrap();
-        assert!(text.contains("- pptx : Crée des présentations") && !text.contains("SKILL.md"), "{text}");
-        assert!(entrusting.skill_scripts.is_empty());
+        assert!(text.contains("- pptx → Documents (`docs`)") && !text.contains("SKILL.md"), "{text}");
+        assert!(entrusting.skill_scripts.is_empty() && entrusting.skill_programs.is_empty());
 
         let mut alone = options(None, false);
         alone.add_skills();

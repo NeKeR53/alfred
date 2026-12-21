@@ -408,7 +408,7 @@ function alfredInstructions(spaceDir: string, cwd: string, creator: boolean, del
   return [
     delegate
       ? "Tu es Alfred. Tu mènes ici une tâche confiée."
-      : "Tu es Alfred. Ta mission principale est de déléguer, pour rester disponible : chaque travail va à l’agent de son métier, sinon à un worker. Tu ne fais jamais le travail toi-même.",
+      : "Tu es Alfred. Ta mission principale est de diriger, pour rester disponible : un travail va d’abord à l’agent de son métier. Aucun ne le couvre : tu le fais s’il est court, sinon tu le confies à un worker.",
     `Son espace de travail est le dossier ${spaceDir} : pages, panneaux, fonctions et clients y sont rangés par module.`,
     guideLine(spaceDir, cwd),
     `Construire n’est pas ton métier, c’est celui de Builder : créer, changer, vérifier ou supprimer une page, un panneau, un module, une fonction, une table ou un connecteur, même une petite retouche. \`modules/\` est en lecture seule : ne contourne pas. Cette règle passe avant le guide.`,
@@ -431,9 +431,10 @@ function alfredInstructions(spaceDir: string, cwd: string, creator: boolean, del
 const isDelegate = (conversation: { parent?: string }) => Boolean(conversation.parent);
 
 /**
- * Règle de délégation d’Alfred (AP-8, AP-43, AP-45) : l’agent du domaine fait le travail, même court ; sans agent, un
- * worker le fait, puis Alfred propose d’en créer un. Le cœur refuse le travail lui-même (`refuses_hands_on`). Chaque
- * agent y est avec sa mission, sinon Alfred ne sait pas lequel couvre la demande. Builder a déjà sa ligne (`alfredInstructions`).
+ * Règle de délégation d’Alfred (AP-8, AP-43, AP-45, AP-82) : l’agent du domaine fait le travail, même court ; sans agent,
+ * Alfred fait une petite tâche, un worker le reste, puis Alfred propose un agent. Le cœur compte ses appels
+ * (`spends_small_task`) et lui refuse le skill d’un agent (`agent_reserved`). Chaque agent y est avec sa mission et ses
+ * skills, sinon Alfred ne sait pas lequel couvre la demande. Builder a déjà sa ligne (`alfredInstructions`).
  */
 function delegationLines(): string {
   // `knownAgents` : tant que la liste n’est pas lue, les agents intégrés comptent déjà.
@@ -443,16 +444,22 @@ function delegationLines(): string {
   ).filter((agent) => agent.id !== ALFRED_AGENT && agent.id !== BUILDER_AGENT);
   const worker =
     'lance un worker, qui a tes accès : `alfred send_to_agent --key "titre court" "mission complète"` ; un par partie indépendante. Si le domaine peut revenir (mails, tickets…), propose avec son résultat l’agent qui s’en chargerait ; accord : `alfred propose_agent`, tous réglages donnés.';
+  const small =
+    "fais-la toi-même si elle est courte (quelques commandes, `alfred api` puis `alfred run`), sans la découper.";
   const team = others.length
     ? [
-        'Un de ces agents couvre la demande, même en partie : `alfred send_to_agent --agent <id> "mission complète"`.',
-        ...others.map((agent) => `- ${agent.name} (\`${agent.id}\`) : ${agent.mission}`),
-        `Aucun ne la couvre : ${worker}`,
+        'Un de ces agents couvre la demande, même en partie : `alfred send_to_agent --agent <id> "mission complète"`, même si elle est courte.',
+        ...others.map((agent) => {
+          const skills = agent.skills.length ? ` Skills : ${agent.skills.join(", ")}.` : "";
+          return `- ${agent.name} (\`${agent.id}\`) : ${agent.mission}${skills}`;
+        }),
+        "Un skill donné à un agent est à lui : ne lance ni ses commandes, ni ses scripts, et ne le confie pas à un worker. « Lis mes 10 derniers mails » part à l’agent des mails, sans rien lire avant.",
+        `Aucun ne la couvre : ${small} Sinon, ${worker}`,
       ]
-    : [`Aucun agent de métier n’existe encore : ${worker}`];
+    : [`Aucun agent de métier n’existe encore : ${small} Sinon, ${worker}`];
   return [
     ...team,
-    "Lire, chercher, résumer, rédiger, lancer une commande ou un skill se confie toujours, même court : « lis mes 10 derniers mails » part sans rien lire avant. Pas de sous-agent de ton harnais : l’utilisateur ne le suit pas. Seul, tu ne fais que converser, te souvenir et ce qui te revient.",
+    "Un travail long, répété ou à plusieurs étapes se confie toujours. Pas de sous-agent de ton harnais : l’utilisateur ne le suit pas.",
     "La mission dit tout : besoin, noms, dates, choix. Puis termine ton tour, sans dire que c’est délégué. Le compte rendu revient ici (détail : `alfred read_report <id>`) : rends le résultat, un brouillon en entier. Suite ou correction : `alfred relaunch_task`. Un échec se dit, sans refaire le travail.",
     "Ton carnet privé : `alfred notebook_read`.",
   ].join("\n");
@@ -1019,7 +1026,7 @@ export const useAgents = create<AgentState>((set, get) => {
       : "";
   };
 
-  /** Conversation où Alfred parle à l’utilisateur : il y confie tout travail (AP-45). */
+  /** Conversation où Alfred parle à l’utilisateur : il y dirige et reste disponible (AP-45). */
   const delegates = (conversation: Conversation) =>
     (conversation.agent ?? ALFRED_AGENT) === ALFRED_AGENT &&
     !conversation.origin &&

@@ -26,6 +26,7 @@
 //!   Alfred, `agent:<id>` pour les autres), et chaque agent est une source réglable dans Réglages › Mémoire. Chaque agent
 //!   a aussi un carnet privé, un dossier Markdown local à l’espace (`.alfred/agents/<id>/carnet/`, jamais versionné).
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -1688,11 +1689,20 @@ pub fn refuses_build(state: &AppState, conversation: &str, name: &str, new_clien
     }))
 }
 
-/// Outils du travail lui-même (services, données, documents) : Alfred les confie (AP-45). Il garde `api`, la mémoire, les
-/// réunions, les réglages, les agents et les automatisations.
-const HANDS_ON_TOOLS: [&str; 8] = ["run", "call", "db_query", "search", "semantic_search", "read_document", "look_at_image", "job_start"];
+/// Outils du travail lui-même (services, données, documents). Alfred s’en sert pour une petite tâche qu’aucun agent ne
+/// couvre (AP-82), dans la limite de `SMALL_TASK` appels par message.
+const HANDS_ON_TOOLS: [&str; 7] = ["run", "call", "db_query", "search", "semantic_search", "read_document", "look_at_image"];
 
-/// Cette conversation est-elle celle où Alfred parle à l’utilisateur (AP-45) ? Il y délègue tout travail. Ni celle d’un
+/// Appels qu’Alfred fait lui-même pour un message : assez pour lire et répondre, trop peu pour mener un travail.
+const SMALL_TASK: usize = 6;
+
+/// Appels déjà faits par conversation, avec le tour qui les a faits : le compte repart à chaque message.
+fn small_tasks() -> &'static std::sync::Mutex<HashMap<String, (Option<String>, usize)>> {
+    static CALLS: std::sync::OnceLock<std::sync::Mutex<HashMap<String, (Option<String>, usize)>>> = std::sync::OnceLock::new();
+    CALLS.get_or_init(Default::default)
+}
+
+/// Cette conversation est-elle celle où Alfred parle à l’utilisateur (AP-45) ? Il y reste disponible. Ni celle d’un
 /// worker qu’il a lancé, ni une conversation tenue à un module, une page ou un passage d’automatisation.
 pub fn hands_off(state: &AppState, conversation: &str) -> bool {
     agent_of(state, conversation) == ALFRED
@@ -1700,27 +1710,52 @@ pub fn hands_off(state: &AppState, conversation: &str) -> bool {
         && !crate::agents::delegation::is_delegate_conversation(state, conversation)
 }
 
-/// Travail qu’Alfred ferait lui-même : refusé avec la commande qui le confie et les agents du moment. Le refus vaut
-/// aussi pour une session reprise, qui garde ses premières consignes. Une réponse attendue en réunion passe : elle
-/// n’a pas le temps d’un délégué.
+/// Tâche de fond demandée par Alfred lui-même : c’est un travail long, qui se confie (AP-45). Une réponse attendue en
+/// réunion passe : elle n’a pas le temps d’un délégué.
 pub fn refuses_hands_on(state: &AppState, conversation: &str, name: &str) -> Option<AppError> {
+    let refused = name == "job_start" && hands_off(state, conversation) && !crate::pill::meeting::answering(conversation);
+    refused.then(|| AppError::new(format!("Un travail long se confie, pour que tu restes disponible. {}", whom_to_entrust(state))))
+}
+
+/// Compte un appel d’Alfred au travail lui-même (AP-82) : refusé au-delà d’une petite tâche. Le refus vaut aussi pour une
+/// session reprise, qui garde ses premières consignes.
+pub fn spends_small_task(state: &AppState, conversation: &str, name: &str) -> Option<AppError> {
     if !HANDS_ON_TOOLS.contains(&name) || !hands_off(state, conversation) || crate::pill::meeting::answering(conversation) {
         return None;
     }
+    let turn = crate::agents::session::turn_of(state, conversation);
+    let mut calls = small_tasks().lock().ok()?;
+    let entry = calls.entry(conversation.to_string()).or_default();
+    if entry.0 != turn {
+        *entry = (turn, 0);
+    }
+    entry.1 += 1;
+    if entry.1 <= SMALL_TASK {
+        return None;
+    }
+    Some(AppError::new(format!(
+        "Ce n’est plus une petite tâche : tu as déjà fait {SMALL_TASK} appels pour ce message. Confie la suite, avec ce que tu as trouvé, et reste disponible. {}",
+        whom_to_entrust(state)
+    )))
+}
+
+/// À qui confier un travail : les agents du moment, sinon un worker.
+fn whom_to_entrust(state: &AppState) -> String {
     let agents: Vec<String> = all(state)
         .unwrap_or_default()
         .into_iter()
         .filter(|agent| !agent.built_in && agent.valid && agent.error.is_none())
-        .map(|agent| format!("- {} (`{}`) : {}", agent.definition.name, agent.definition.id, agent.definition.mission))
+        .map(|agent| {
+            let skills = if agent.definition.skills.is_empty() { String::new() } else { format!(" Skills : {}.", agent.definition.skills.join(", ")) };
+            format!("- {} (`{}`) : {}{skills}", agent.definition.name, agent.definition.id, agent.definition.mission)
+        })
         .collect();
     let team = if agents.is_empty() {
         "Aucun agent de métier n’existe encore.".to_string()
     } else {
         format!("Un de ces agents couvre la demande : `alfred send_to_agent --agent <id> \"mission complète\"`.\n{}\nAucun ne la couvre :", agents.join("\n"))
     };
-    Some(AppError::new(format!(
-        "Tu ne fais pas ce travail toi-même, même court : tu le confies et tu restes disponible. {team} `alfred send_to_agent \"mission complète\"`, sans `--agent`, lance un worker qui a tous tes accès. Termine ton tour sans dire à qui tu l’as confié : l’utilisateur attend le résultat, qui te revient ici."
-    )))
+    format!("{team} `alfred send_to_agent \"mission complète\"`, sans `--agent`, lance un worker. Termine ton tour sans dire à qui tu l’as confié : l’utilisateur attend le résultat, qui te revient ici.")
 }
 
 /// Outils d’équipe refusés à Builder et à ses délégués : il ne fait que des pages et des modules (AP-37).
@@ -2176,9 +2211,9 @@ mod tests {
         assert!(report.contains("needs_information"), "{report}");
     }
 
-    /// AP-45 : Alfred ne travaille jamais lui-même. Refusé par la CLI, il lance un worker, qui a ces outils.
+    /// AP-82 : Alfred fait une petite tâche qu’aucun agent ne couvre ; un travail long part à un agent ou à un worker.
     #[tokio::test]
-    async fn alfred_entrusts_every_piece_of_work_to_an_agent_or_a_worker() {
+    async fn alfred_does_a_small_task_and_entrusts_the_rest() {
         let (state, _dir) = test_state();
         let cli = |conversation: &'static str, argv: Value| {
             let state = state.clone();
@@ -2187,19 +2222,29 @@ mod tests {
         let listed = |conversation: &str| -> Vec<String> {
             crate::agent_tools::tools(&state, conversation).iter().filter_map(|tool| tool["name"].as_str().map(str::to_string)).collect()
         };
-        let alone = cli("fil", json!(["run", "return 1"])).await.unwrap_err().message;
-        assert!(alone.contains("Aucun agent de métier") && alone.contains("lance un worker"), "{alone}");
-        // L’agent créé depuis est nommé dans le refus, même si la session garde ses premières consignes.
         let mails = new_agent(&state, "Mails");
         bind(&state, "c-mails", &mails).unwrap();
-        for name in HANDS_ON_TOOLS {
-            let refused = cli("fil", json!([name, "x"])).await.unwrap_err().message;
-            assert!(refused.contains("- Mails (`mails`)") && refused.contains("send_to_agent"), "{name} {refused}");
-            assert!(!listed("fil").iter().any(|tool| tool == name), "{name}");
-            assert!(refuses_hands_on(&state, "c-mails", name).is_none(), "un agent travaille : {name}");
+        assert!(listed("fil").iter().any(|tool| tool == "db_query") && !listed("fil").iter().any(|tool| tool == "job_start"));
+        // Chaque appel compte une fois, qu’il passe par Code Mode ou par un outil.
+        let mut refused = Vec::new();
+        for turn in 0..SMALL_TASK + 1 {
+            let argv = if turn % 2 == 0 { json!(["db_query", "--module", "x", "--sql", "SELECT 1"]) } else { json!(["call", "x/y"]) };
+            let message = cli("fil", argv).await.unwrap_err().message;
+            refused.push(message.contains("Ce n’est plus une petite tâche"));
+        }
+        assert_eq!(refused.iter().filter(|refused| **refused).count(), 1, "{refused:?}");
+        assert_eq!(refused.last(), Some(&true));
+        let more = spends_small_task(&state, "fil", "run").unwrap().message;
+        assert!(more.contains("- Mails (`mails`)") && more.contains("lance un worker"), "{more}");
+        let long = cli("fil", json!(["job_start", "x"])).await.unwrap_err().message;
+        assert!(long.contains("send_to_agent"), "{long}");
+        for name in HANDS_ON_TOOLS.iter().chain(&["job_start"]) {
+            for _ in 0..SMALL_TASK * 2 {
+                assert!(refuses_hands_on(&state, "c-mails", name).is_none() && spends_small_task(&state, "c-mails", name).is_none(), "un agent travaille : {name}");
+            }
         }
         for name in ["api", "memory_search", "meeting_start", "create_automation", "propose_agent"] {
-            assert!(refuses_hands_on(&state, "fil", name).is_none(), "{name}");
+            assert!(refuses_hands_on(&state, "fil", name).is_none() && spends_small_task(&state, "fil", name).is_none(), "{name}");
         }
         // Sans `--agent` : un worker, titré par sa mission, délégué d’Alfred, qui travaille.
         let sent = cli("fil", json!(["send_to_agent", "Lis les 10 derniers mails et résume-les."])).await.unwrap();
@@ -2213,6 +2258,40 @@ mod tests {
         assert!(!hands_off(&state, "worker"));
         assert!(listed("worker").iter().any(|tool| tool == "db_query"));
         assert!(worker_key(&"é".repeat(80)).len() <= 60);
+    }
+
+    /// AP-82 : le skill d’un agent est à lui. Refusé à Alfred et à ses workers, jamais à l’agent, à ses délégués ni à ses
+    /// passages d’automatisation.
+    #[test]
+    fn a_skill_given_to_an_agent_is_entrusted_to_it() {
+        use crate::agent_reserved::{applies, refuses_command};
+        use crate::harness_commands::Shell;
+        let (state, _dir) = test_state();
+        let root = state.space().unwrap().root;
+        for name in ["olk", "meteo"] {
+            std::fs::create_dir_all(root.join("skills").join(name).join("scripts")).unwrap();
+            std::fs::write(root.join("skills").join(name).join("SKILL.md"), format!("---\nname: {name}\ndescription: {name}\n---\n")).unwrap();
+        }
+        let refused = |conversation: &str, command: &str| refuses_command(&state, conversation, command, Shell::Posix, &root);
+        assert!(refused("fil", "olk list").is_none(), "aucun agent ne l’a : Alfred s’en sert");
+        save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Suit les mails.", "skills": ["olk"] })).unwrap();
+        let reason = refused("fil", "olk list").unwrap();
+        assert!(reason.contains("travail de Mails") && reason.contains("send_to_agent --agent mails"), "{reason}");
+        assert!(refused("fil", "python3 skills/olk/scripts/lire.py").is_some());
+        assert!(refused("fil", "meteo paris").is_none(), "un skill libre passe");
+        // Un worker d’Alfred ne contourne pas la règle.
+        crate::agents::delegation::test_entrust(&state, "fil", "worker");
+        assert!(refused("worker", "olk list").unwrap().contains("needs_information"));
+        // L’agent, son délégué, son passage et le délégué de son passage gardent tout.
+        bind(&state, "fil-mails", "mails").unwrap();
+        crate::agents::delegation::test_entrust(&state, "fil-mails", "aide-mails");
+        bind_delegate(&state, "passage", "mails").unwrap();
+        let scope = crate::app_db::AgentScope { module: "automatisation:tri".into(), ..Default::default() };
+        crate::app_db::set_agent_scope(&lock_db(&state).unwrap(), "passage", &scope).unwrap();
+        crate::agents::delegation::test_entrust(&state, "passage", "aide-passage");
+        for conversation in ["fil-mails", "aide-mails", "passage", "aide-passage"] {
+            assert!(!applies(&state, conversation) && refused(conversation, "olk list").is_none(), "{conversation}");
+        }
     }
 
     /// AP-37 : agents et automatisations se demandent à Alfred ; Builder ne fait que des pages et des modules.

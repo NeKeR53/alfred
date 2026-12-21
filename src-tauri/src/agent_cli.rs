@@ -213,6 +213,10 @@ pub async fn handle(state: &Arc<AppState>, conversation: &str, body: &Value) -> 
     if let Some(refused) = crate::agent_roster::refuses_hands_on(state, conversation, &command) {
         return Err(refused);
     }
+    // Une petite tâche passe (AP-82) ; les outils qui ne sont pas de Code Mode sont comptés dans `run_tool`.
+    if let Some(refused) = matches!(command.as_str(), "run" | "call").then(|| crate::agent_roster::spends_small_task(state, conversation, &command)).flatten() {
+        return Err(refused);
+    }
     // `alfred api` et `alfred run` portent la capacité « Services en ligne » : un agent à fiche sans elle ne les a pas.
     if crate::code_mode::COMMANDS.iter().any(|(name, _, _)| *name == command) && crate::agent_tools::scope_of(state, conversation).is_none() {
         if let Some(refused) = crate::agent_capabilities::refuses(state, conversation, &command) {
@@ -512,7 +516,7 @@ fn short_help(state: &AppState, conversation: &str) -> String {
         "alfred <commande> [valeurs] [--option valeur]   (--json '{…}' accepté)".to_string(),
         "D’abord : `alfred guide <intention>` donne les étapes et les commandes exactes ; `alfred guide` liste les intentions.".to_string(),
         if hands_off {
-            "Tout travail se confie, même court : `alfred send_to_agent --agent <id> \"mission\"`, ou sans `--agent` pour un worker.".to_string()
+            "Un travail se confie à l’agent de son métier : `alfred send_to_agent --agent <id> \"mission\"`. Aucun ne le couvre : fais-le s’il est court (`alfred api`, puis `alfred run`), sinon sans `--agent`, pour un worker.".to_string()
         } else {
             "Lire des données : `alfred api` (fonctions, ou modules s’il y en a beaucoup ; `alfred api --cherche \"mots\"` trouve les plus proches), puis un seul `alfred run` pour tous les appels.".to_string()
         },

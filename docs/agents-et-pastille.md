@@ -1687,6 +1687,8 @@ activé ». Remplace, pour ce cas, la carte d’accord d’AP-20 et le « naît 
 
 ### AP-45. Alfred ne fait jamais le travail lui-même
 
+**Remplacé en partie par AP-82** : Alfred fait une petite tâche qu’aucun agent ne couvre.
+
 Demande (2026-12-21) : « je demande de lire mes 10 derniers mails, il le fait alors qu’il doit passer par un sous-agent » ;
 « soit il lance des workers, soit il lance un agent qui existe déjà ». Remplace, dans AP-43, « aucun agent : Alfred répond ».
 
@@ -2144,6 +2146,36 @@ capacité de l’arrêter, c’est débile ». Complète AP-66. Aucun composant 
 - **Limite.** La planification déclarée par un module (`schedules`) appelle une fonction, sans agent : elle n’a pas
   d’arrêt.
 
+### AP-82. Alfred dirige, fait une petite tâche, et laisse à un agent son skill
+
+Demandes (2026-12-21) : « soit il dirige un agent, soit il demande à en créer un, soit il va le faire lui-même, mais il ne
+doit pas faire beaucoup de sous-tâches » ; « pourquoi Alfred a ces droits alors qu’il ne devrait pas ? ». Modifie AP-45.
+
+- **Ordre.** L’agent du métier d’abord, même pour un travail court. Aucun ne couvre la demande : Alfred la fait si elle est
+  courte. Longue, répétée ou à plusieurs étapes : un worker, ou il propose un agent.
+- **Petite tâche** (`spends_small_task`). Six appels par message à `run`, `call`, `db_query`, `search`, `semantic_search`,
+  `read_document` et `look_at_image`. Au-delà, le refus dit de confier la suite, avec les agents du moment. `job_start`
+  reste refusé. Alfred peut suivre un skill de l’espace qui n’est à aucun agent.
+- **Le skill d’un agent est à lui** (`agent_reserved.rs`). Un skill coché sur une fiche validée est refusé à Alfred et à ses
+  workers : sa commande (`olk …`), ses scripts, son dossier dans une commande, les fonctions de son module. Le refus nomme
+  l’agent et donne la commande qui confie. La liste se relit à chaque commande : un agent créé à l’instant compte.
+- **L’agent n’y perd rien.** Ni lui, ni ses délégués, ni ses passages d’automatisation n’ont ce contrôle.
+- **Pareil dans les trois harnais**, en « Autonomie totale » aussi :
+
+| Harnais | Où le cœur lit la commande | Ce que lit le modèle |
+| --- | --- | --- |
+| Claude Code | Contrôle avant chaque commande (`PreToolUse`) | Le refus et l’agent |
+| OpenCode | Demande d’accord de chaque commande, réponse immédiate | Le refus et l’agent |
+| Codex, accès complet (Windows, « Autonomie totale ») | Politique `untrusted`, le cœur accepte tout le reste | Le refus, puis un message qui nomme l’agent |
+| Codex, bac à sable (macOS, « Demander ») | Demande de sortie du bac à sable ; dossier du skill fermé | Pareil |
+
+- **Limites.** Le cœur lit la commande, pas ce que fait un programme : un script écrit par Alfred qui appellerait `olk` n’est
+  retenu que par ses consignes. Dans le bac à sable de Codex sous macOS, une commande qui ne demande pas à en sortir n’est
+  pas lue ; elle n’a pas de réseau. Une automatisation confiée à Alfred lui-même garde les skills, comme avant. Une réponse
+  attendue en réunion (AP-13) n’a pas ce contrôle.
+- **Vérifié** avec les vrais Claude Code, OpenCode et Codex 0.178 sous macOS (`tests_reel`, `*_skill_confie`), Codex sur un
+  faux modèle.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -2191,6 +2223,7 @@ capacité de l’arrêter, c’est débile ». Complète AP-66. Aucun composant 
 43. AP-72 : en appel, ou pendant un autre son, Alfred montre seulement.
 44. AP-80 : « Arrêter » Alfred arrête tout ce qu’il a lancé.
 45. AP-81 : un agent qu’on voit tourner s’arrête de là où on le voit.
+46. AP-82 : Alfred dirige, fait une petite tâche, et laisse à un agent son skill.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

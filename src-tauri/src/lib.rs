@@ -77,6 +77,7 @@ mod module_features;
 mod agent_pages;
 mod agent_roster;
 mod agent_sessions;
+mod agent_reserved;
 mod agent_skill_fence;
 mod conversation_views;
 mod agent_tools;
