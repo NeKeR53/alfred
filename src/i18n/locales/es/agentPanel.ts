@@ -5,9 +5,12 @@ const plural = (count: number, one: string, many: string) => (count === 1 ? one 
 /** Libellés du panneau d’un agent en espagnol. Mêmes clés et arguments que `../fr/agentPanel.ts`. */
 export const agentPanel: typeof reference = {
   failed: (reason: string) => `Sección no leída: ${reason}`,
-  views: { current: "En curso", profile: "Perfil" },
+  notRead: "No leído",
+  more: (name: string) => `Más sobre ${name}`,
+  states: { waiting: "Le espera", working: "Trabajando", idle: "Disponible" },
   history: { title: "Conversaciones anteriores" },
   identity: {
+    model: "Modelo",
     defaultHarness: "Arnés por defecto",
     defaultModel: "modelo por defecto",
     card: "Ficha",
@@ -20,8 +23,11 @@ export const agentPanel: typeof reference = {
     },
   },
   now: {
-    title: "Ahora",
-    nothing: "Nada en curso por ahora.",
+    title: "Trabajos en curso",
+    nothing: "Nada en curso.",
+    answering: "Responde en el hilo",
+    since: (time: string) => `Desde las ${time}`,
+    step: (index: number, total: number) => `Paso ${index} de ${total}`,
     question: "Pregunta",
     waitingIn: (where: string) => `Le espera en ${where}`,
     inThread: "el hilo",
@@ -31,13 +37,14 @@ export const agentPanel: typeof reference = {
   },
   triggers: {
     title: "Automatizaciones",
-    next: (when: string) => `Próxima ejecución ${when}`,
+    empty: "Ninguna automatización.",
     last: (when: string) => `Última ejecución ${when}`,
-    statuses: { ok: "Correcta", error: "Error", running: "En curso", paused: "En pausa", none: "Aún no ejecutada" },
+    statuses: { error: "Error", running: "En curso", paused: "En pausa" },
     owner: (agent: string) => `Responsable: ${agent}`,
   },
   exchanges: {
     title: "Misiones e intercambios",
+    failedCount: (count: number) => `${count} ${plural(count, "misión fallida", "misiones fallidas")}`,
     kinds: {
       missionReceived: (peer: string) => `Misión de ${peer}`,
       missionConfided: (peer: string) => `Misión confiada a ${peer}`,
@@ -89,6 +96,8 @@ export const agentPanel: typeof reference = {
   },
   session: {
     title: "Sesión",
+    percent: (value: number) => `${value} %`,
+    renewed: "Nueva en el próximo mensaje",
     since: "Desde",
     fillText: (turns: number, percent: number) =>
       `${turns} ${plural(turns, "turno", "turnos")} · llena al ${percent} %`,
@@ -102,6 +111,7 @@ export const agentPanel: typeof reference = {
   },
   activity: {
     title: (days: number) => `Actividad en ${days} días`,
+    turnsCount: (count: number) => `${count} ${plural(count, "turno", "turnos")}`,
     work: "Trabajo",
     turns: "Turnos",
     errors: "Errores",

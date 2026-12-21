@@ -23,6 +23,8 @@ use crate::voice::audio::{downmix, Resampler, SAMPLE_RATE};
 
 /// Sans permission, Core Audio peut bloquer l’ouverture d’un flux : on n’attend pas plus.
 const START_TIMEOUT: Duration = Duration::from_secs(8);
+/// Entre deux essais de réouverture d’un micro perdu.
+const RETRY_EVERY: Duration = Duration::from_secs(5);
 /// Retard toléré du son du système sur le micro.
 const MAX_SYSTEM_BACKLOG: usize = SAMPLE_RATE as usize;
 
@@ -38,6 +40,14 @@ pub struct Opened {
     opened_at: Instant,
     /// Erreurs des flux pendant l’enregistrement.
     pub errors: Arc<Mutex<Vec<String>>>,
+    /// Le micro ouvert : de quoi le fermer, et son fil. Remplacés par une réouverture.
+    mic_stream: Option<(std_mpsc::Sender<()>, std::thread::JoinHandle<()>)>,
+    /// Réouverture en cours du micro, et le début du dernier essai.
+    reopening: Option<Opening>,
+    tried_at: Option<Instant>,
+    /// Le micro que rend la réouverture d’un essai.
+    #[cfg(test)]
+    pub next_mic: Option<Queue>,
     /// Lâchés, ils ferment les flux.
     stops: Vec<std_mpsc::Sender<()>>,
     /// Fils à attendre à la fermeture. Un son du système qui ne répond pas n’y est pas : il se ferme seul.
@@ -63,7 +73,42 @@ impl Opened {
         Some(answer)
     }
 
+    /// Le micro ne donne plus rien (casque débranché, micro par défaut changé) : rouvre le micro par défaut, sans
+    /// attendre. Appelée à chaque passage, elle essaie toutes les [`RETRY_EVERY`] et rend `true` quand il revient.
+    pub fn reopen_mic(&mut self) -> bool {
+        // Un test n’ouvre jamais le vrai micro du poste.
+        #[cfg(test)]
+        if self.mic_stream.is_none() {
+            return self.next_mic.take().map(|queue| self.mic = queue).is_some();
+        }
+        if let Some((answer, stop, thread)) = self.reopening.take() {
+            match answer.try_recv() {
+                Ok(Ok(queue)) => {
+                    self.mic = queue;
+                    // L’ancien flux se ferme avec son émetteur ; son fil, peut-être bloqué, n’est pas attendu.
+                    self.mic_stream = Some((stop, thread));
+                    return true;
+                }
+                Err(std_mpsc::TryRecvError::Empty) if self.tried_at.is_some_and(|at| at.elapsed() < START_TIMEOUT) => {
+                    self.reopening = Some((answer, stop, thread));
+                    return false;
+                }
+                Ok(Err(_)) | Err(_) => {}
+            }
+        }
+        if self.tried_at.is_none_or(|at| at.elapsed() >= RETRY_EVERY) {
+            self.tried_at = Some(Instant::now());
+            let errors = self.errors.clone();
+            self.reopening = open_on_thread("alfred-meeting-mic", move |queue| open_mic(queue, errors)).ok();
+        }
+        false
+    }
+
     pub fn stop(self) {
+        if let Some((stop, thread)) = self.mic_stream {
+            drop(stop);
+            let _ = thread.join();
+        }
         drop(self.stops);
         for thread in self.threads {
             let _ = thread.join();
@@ -73,7 +118,7 @@ impl Opened {
     /// Des flux de test : aucun appareil ne s’ouvre.
     #[cfg(test)]
     pub fn fake(mic: Queue, system: std_mpsc::Receiver<Result<Queue, String>>) -> Self {
-        Self { mic, system: Some(system), opened_at: Instant::now(), errors: Arc::default(), stops: Vec::new(), threads: Vec::new(), system_thread: None }
+        Self { mic, system: Some(system), opened_at: Instant::now(), errors: Arc::default(), mic_stream: None, reopening: None, tried_at: None, next_mic: None, stops: Vec::new(), threads: Vec::new(), system_thread: None }
     }
 }
 
@@ -104,16 +149,19 @@ fn open_on_thread(name: &str, open: impl FnOnce(Queue) -> Result<cpal::Stream, S
     Ok((answer, stop, thread))
 }
 
+/// Le micro par défaut du moment.
+fn open_mic(queue: Queue, errors: Arc<Mutex<Vec<String>>>) -> Result<cpal::Stream, String> {
+    let device = cpal::default_host().default_input_device().ok_or_else(|| crate::i18n::fr("aucun micro").to_string())?;
+    let config = device.default_input_config().map_err(|error| error.to_string())?;
+    open_stream(&device, config, queue, errors, "micro")
+}
+
 /// Ouvre le micro, puis, si `system`, le son du système. Le micro est indispensable : l’enregistrement commence dès
 /// qu’il répond. Le son du système non : il s’ouvre pendant ce temps, et sa lenteur ne retarde ni n’accuse le micro.
 pub fn open(system: bool) -> Result<Opened, String> {
     let errors: Arc<Mutex<Vec<String>>> = Arc::default();
     let stream_errors = errors.clone();
-    let (answer, mic_stop, mic_thread) = open_on_thread("alfred-meeting-mic", move |queue| {
-        let device = cpal::default_host().default_input_device().ok_or_else(|| crate::i18n::fr("aucun micro").to_string())?;
-        let config = device.default_input_config().map_err(|error| error.to_string())?;
-        open_stream(&device, config, queue, stream_errors, "micro")
-    })?;
+    let (answer, mic_stop, mic_thread) = open_on_thread("alfred-meeting-mic", move |queue| open_mic(queue, stream_errors))?;
     let mic = match answer.recv_timeout(START_TIMEOUT) {
         Ok(Ok(mic)) => mic,
         Ok(Err(error)) => return Err(crate::i18n::fr(format!("le micro ne s’ouvre pas : {error}"))),
@@ -124,8 +172,13 @@ pub fn open(system: bool) -> Result<Opened, String> {
         system: None,
         opened_at: Instant::now(),
         errors: errors.clone(),
-        stops: vec![mic_stop],
-        threads: vec![mic_thread],
+        mic_stream: Some((mic_stop, mic_thread)),
+        reopening: None,
+        tried_at: None,
+        #[cfg(test)]
+        next_mic: None,
+        stops: Vec::new(),
+        threads: Vec::new(),
         system_thread: None,
     };
     let opening = if system {
@@ -244,6 +297,12 @@ pub fn drain(mic: &Queue, system: Option<&Queue>) -> (Vec<f32>, Vec<f32>) {
         }
     }
     (mic, other)
+}
+
+/// Micro perdu : le son du système donne la cadence, le micro est un silence. Rend (micro, système).
+pub fn drain_without_mic(system: Option<&Queue>) -> (Vec<f32>, Vec<f32>) {
+    let other: Vec<f32> = system.and_then(|system| system.lock().ok().map(|mut queue| queue.drain(..).collect())).unwrap_or_default();
+    (vec![0.0; other.len()], other)
 }
 
 /// Le mélange des deux pistes.

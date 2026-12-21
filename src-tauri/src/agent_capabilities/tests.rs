@@ -77,6 +77,9 @@ async fn alfred_starts_listening_without_a_card() {
     answer("ecoute-alfred", Some("deny"));
     let reply = run(&state, "ecoute-alfred", "meeting_start", json!({ "title": "Point direct" })).await.unwrap();
     assert_eq!(reply["meeting"]["id"], "essai-point-direct", "{reply}");
+    // Sans cette consigne, l’agent relisait la transcription en boucle et la pastille restait sur « réfléchit ».
+    let next = reply["next"].as_str().unwrap();
+    assert!(next.contains("termine ton tour") && next.contains("Ne la lis pas en boucle"), "{next}");
     assert_eq!(started("Point direct"), 1);
     assert!(listening(&state, "Point direct").await.is_some(), "la pastille montre l’écoute");
     run(&state, "ecoute-alfred", "meeting_stop", json!({})).await.unwrap();

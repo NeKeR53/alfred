@@ -1,7 +1,7 @@
 /**
- * Panneau de droite d’un agent (AP-17) : en-tête à l’accent, vues et leurs sections dans l’ordre, section vide absente,
- * vue gardée, aucun point ni pastille d’état, Builder avec ses modifications en cours, jetons seulement fiables, panne
- * d’une section dite dans la section, service muet.
+ * Panneau de droite d’un agent (AP-17), un condensé : mission, travaux en cours, automatisations, puis le reste en lignes
+ * à déplier. Sujet vide absent, dépli gardé, aucun point ni pastille d’état, Builder avec ses modifications ouvertes,
+ * jetons seulement fiables, panne dite à sa place même repliée, service muet.
  */
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -219,10 +219,26 @@ const panel = () => screen.getByLabelText("Détail");
 const regionNames = () =>
   within(panel())
     .getAllByRole("region")
-    .map((region) => document.getElementById(region.getAttribute("aria-labelledby") ?? "")?.textContent ?? "");
+    .map(
+      (region) =>
+        region.getAttribute("aria-label") ??
+        document.getElementById(region.getAttribute("aria-labelledby") ?? "")?.textContent ??
+        "",
+    );
 const region = (name: string | RegExp) => within(panel()).findByRole("region", { name });
-/** Affiche une vue du panneau : « En cours », « Profil » ou « Historique ». */
-const showView = async (name: string) => fireEvent.click(await within(panel()).findByRole("tab", { name }));
+/** Les lignes du reste, dans l’ordre : sujet et résumé. */
+const topics = () =>
+  within(within(panel()).getByRole("list", { name: /^Plus sur/ }))
+    .getAllByRole("button")
+    .filter((button) => button.hasAttribute("aria-expanded"))
+    .map((button) => button.textContent);
+const topic = (name: RegExp) => within(panel()).findByRole("button", { name });
+/** Déplie un sujet du reste, puis donne son contenu. */
+const unfold = async (name: string) => {
+  const row = await topic(new RegExp(`^${name}`));
+  if (row.getAttribute("aria-expanded") !== "true") fireEvent.click(row);
+  return region(name);
+};
 
 async function openAgent(id: string, title: string) {
   await act(() => useAgents.getState().open(id));
@@ -230,7 +246,7 @@ async function openAgent(id: string, title: string) {
 }
 
 describe("panneau d’un agent (AP-17)", () => {
-  it("Alfred : l’en-tête, puis les sections de chaque vue, dans l’ordre, avec leurs données", async () => {
+  it("Alfred : l’en-tête et sa mission, les travaux, les automatisations, puis le reste, dans l’ordre", async () => {
     panels.alfred = alfredData;
     waiting = ["alfred"];
     activities = [
@@ -268,15 +284,16 @@ describe("panneau d’un agent (AP-17)", () => {
     ];
     render(<Page />);
     await findConversationTitle("Alfred");
-    await region("Activité sur 7 jours");
-    await waitFor(() => expect(regionNames()).toContain("Maintenant"));
-    await waitFor(() => expect(regionNames()).toContain("Automatisations"));
-    expect(regionNames()).toEqual([
-      "Alfred",
-      "Maintenant",
-      "Automatisations",
-      "Missions et échanges",
-      "Activité sur 7 jours",
+    await waitFor(() => expect(topics()).toContain("Mémoire14 notes"));
+    await waitFor(async () => expect(await region("Automatisations")).toHaveTextContent("Point du matin"));
+    expect(regionNames()).toEqual(["Alfred", "Travaux en cours", "Automatisations"]);
+    expect(topics()).toEqual([
+      "Conversations passées1",
+      "Mémoire14 notes",
+      "Activité sur 7 jours46 tours",
+      expect.stringMatching(/^Session\d+ %$/),
+      "AccèsDemander hors de ses dossiers",
+      "Modifications et dossier",
     ]);
     const identity = await region("Alfred");
     expect(identity).toHaveTextContent("Claude Code");
@@ -285,59 +302,47 @@ describe("panneau d’un agent (AP-17)", () => {
       "aria-valuetext",
       expect.stringContaining("1 tour"),
     );
-    expect(within(identity).getByRole("button", { name: "Repartir à neuf" })).toBeInTheDocument();
-    const now = await region("Maintenant");
+    // L’état se dit en mots : une question l’emporte sur le travail en cours.
+    expect(identity).toHaveTextContent("Vous attend");
+    const now = await region("Travaux en cours");
     expect(now).toHaveTextContent("Vous attend dans le fil");
     expect(within(now).getByRole("button", { name: /Voir/ })).toBeInTheDocument();
     expect(now).toHaveTextContent("Je relis les nouveaux tickets");
     expect(within(now).getByRole("button", { name: /Arrêter/ })).toBeInTheDocument();
+    // La mission confiée, encore ouverte, est un travail en cours.
+    expect(now).toHaveTextContent("Trier les mails de la semaine.Mission confiée à Veille · En cours");
     const triggers = await region("Automatisations");
     expect(triggers).toHaveTextContent("Point du matin");
     // L’échec se lit sans déplier la ligne.
     expect(triggers).toHaveTextContent("Échec");
     expect(triggers).toHaveTextContent("Le service n’a pas répondu.");
-    expect(await region("Missions et échanges")).toHaveTextContent("Mission confiée à Veille");
-    const activity = await region("Activité sur 7 jours");
+    const activity = await unfold("Activité sur 7 jours");
     expect(activity).toHaveTextContent("46");
     expect(activity).toHaveTextContent("Jetons");
-    // L’état se dit en mots (D-703) : ni point ni pastille de couleur.
-    const noIndicator = () => {
-      expect(panel().querySelector("[data-section-indicator]")).toBeNull();
-      expect(panel().querySelector(".socle-badge")).toBeNull();
-    };
-    noIndicator();
-
-    await showView("Profil");
-    expect(regionNames()).toEqual(["Alfred", "Accès", "Mémoire"]);
-    expect(await region("Accès")).toHaveTextContent("Accès complet");
-    expect(await region("Accès")).toHaveTextContent("Demande avant d’agir");
-    const memory = await region("Mémoire");
-    expect(memory).toHaveTextContent("14 notes");
-    expect(memory).toHaveTextContent("Paul préfère un appel.");
-    noIndicator();
-
-    await showView("Historique");
-    expect(regionNames()).toEqual(["Alfred", "Session", "Conversations passées", "Modifications et dossier"]);
-    expect(await region("Conversations passées")).toHaveTextContent("Factures de novembre");
-    noIndicator();
+    const access = await unfold("Accès");
+    expect(access).toHaveTextContent("Accès complet");
+    expect(access).toHaveTextContent("Demande avant d’agir");
+    expect(await unfold("Mémoire")).toHaveTextContent("Paul préfère un appel.");
+    expect(await unfold("Conversations passées")).toHaveTextContent("Factures de novembre");
+    // L’état se dit en mots (D-706) : ni point ni pastille de couleur.
+    expect(panel().querySelector("[data-section-indicator]")).toBeNull();
+    expect(panel().querySelector(".socle-badge")).toBeNull();
   });
 
-  it("une section vide n’est pas montrée ; les jetons absents si le chiffre n’est pas fiable", async () => {
+  it("un sujet vide n’est pas montré ; les jetons absents si le chiffre n’est pas fiable", async () => {
     panels.veille = { activity: { days: 7, turns: 3, errors: 0, workMs: 60_000, tokens: null } };
     render(<Page />);
     await findConversationTitle("Alfred");
     await openAgent("veille-fil", "Veille");
-    const activity = await region("Activité sur 7 jours");
+    const activity = await unfold("Activité sur 7 jours");
     expect(activity).toHaveTextContent("Tours");
     expect(activity).not.toHaveTextContent("Jetons");
-    // Rien qui l’attend, aucun échange, carnet vide, pas d’historique : ces sections n’existent pas.
-    const names = regionNames();
-    for (const absent of ["Maintenant", "Missions et échanges"]) expect(names).not.toContain(absent);
+    for (const absent of ["Missions et échanges", "Mémoire", "Conversations passées"])
+      expect(topics().join("|")).not.toContain(absent);
     // Fiche : harnais, modèle, bac à sable de Claude en « Écrire dans son dossier », accès de sa fiche.
     expect(await region("Veille")).toHaveTextContent("Claude Code · sonnet");
-    await showView("Profil");
-    expect(regionNames()).not.toContain("Mémoire");
-    const access = await region("Accès");
+    expect(await region("Veille")).toHaveTextContent(veille.mission);
+    const access = await unfold("Accès");
     expect(access).toHaveTextContent("gog");
     await waitFor(() => expect(access).toHaveTextContent("Factures (lecture)"));
     expect(access).toHaveTextContent("Demande avant d’agir");
@@ -351,8 +356,7 @@ describe("panneau d’un agent (AP-17)", () => {
     render(<Page />);
     await findConversationTitle("Alfred");
     await openAgent("veille-fil", "Veille");
-    await showView("Profil");
-    expect(await region("Accès")).toHaveTextContent(services);
+    expect(await unfold("Accès")).toHaveTextContent(services);
     expect(await region("Accès")).not.toHaveTextContent("Demande avant d’agir");
   });
 
@@ -389,6 +393,7 @@ describe("panneau d’un agent (AP-17)", () => {
     ];
     render(<Page />);
     await findConversationTitle("Alfred");
+    await waitFor(async () => expect(await region("Automatisations")).toHaveTextContent("Tri du soir"));
     // Alfred : l’étape sans agent nommé est la sienne.
     const ofAlfred = await region("Automatisations");
     expect(ofAlfred).toHaveTextContent("Tri du soir");
@@ -428,48 +433,94 @@ describe("panneau d’un agent (AP-17)", () => {
     await openAgent("veille-fil", "Veille");
     await waitFor(async () => expect(await region("Automatisations")).toHaveTextContent("Tickets depuis les mails"));
     const section = await region("Automatisations");
-    // La ligne s’ouvre (PropertyRow à détails), le lien « Reprendre avec » est dedans.
+    // La ligne s’ouvre sur place, le lien « Reprendre avec » est dedans.
     fireEvent.click(within(section).getByRole("button", { name: /Tickets depuis les mails/ }));
     fireEvent.click(await within(section).findByRole("button", { name: "Reprendre avec Veille" }));
     await waitFor(() => expect(native.invoke).toHaveBeenCalledWith("automations.report", { id: "tickets" }));
     await waitFor(() => expect(native.invoke).toHaveBeenCalledWith("automations.seen", { owner: "veille" }));
   });
 
-  it("la vue choisie est gardée ; Git n’est lu que dans la vue des modifications, « En cours » pour Builder", async () => {
+  it("les automatisations suivent leur prochain passage ; en pause ou sans heure, elles ferment la marche", async () => {
+    const at = (id: string, name: string, next: number | null, patch: object = {}) => ({
+      id,
+      name,
+      action: { kind: "agent", instruction: "Fais.", maxMinutes: 5 },
+      summary: "",
+      trigger: { kind: "cron", cron: "0 8 * * *" },
+      enabled: true,
+      status: "active",
+      problem: null,
+      createdBy: "user",
+      running: false,
+      lastRunAt: null,
+      lastStatus: null,
+      lastError: null,
+      lastTrigger: null,
+      lastConversation: null,
+      nextRunAt: next === null ? null : new Date(next).toISOString(),
+      scriptFile: null,
+      url: null,
+      ...patch,
+    });
+    automations = [
+      at("p", "Pause", NOW + 1_000, { status: "paused", enabled: false }),
+      at("c", "Trois", NOW + 3 * 86_400_000),
+      at("a", "Un", NOW + 60_000),
+      at("b", "Deux", NOW + 120_000),
+      at("d", "Quatre", NOW + 4 * 86_400_000),
+      at("e", "Cinq", NOW + 5 * 86_400_000),
+    ];
+    render(<Page />);
+    await findConversationTitle("Alfred");
+    const section = await region("Automatisations");
+    const names = () =>
+      within(section)
+        .queryAllByRole("listitem")
+        .map((row) => /Un|Deux|Trois|Quatre|Cinq|Pause/.exec(row.textContent ?? "")?.[0]);
+    await waitFor(() => expect(names()).toEqual(["Un", "Deux", "Trois", "Quatre", "Cinq"]));
+    fireEvent.click(within(section).getByRole("button", { name: /^Tout voir/ }));
+    expect(names()).toEqual(["Un", "Deux", "Trois", "Quatre", "Cinq", "Pause"]);
+    expect(section).toHaveTextContent("En pause");
+  });
+
+  it("le dépli est gardé ; Git n’est lu qu’une fois les modifications dépliées, ouvertes d’office pour Builder", async () => {
     const gitReads = () => native.invoke.mock.calls.filter(([name]) => name === "agentWorkspace.gitSummary").length;
     const view = render(<Page />);
     await findConversationTitle("Alfred");
     expect(regionNames()).not.toContain("Modifications et dossier");
-    await showView("Historique");
-    expect(await region("Modifications et dossier")).toHaveTextContent("Dossier de travail");
-    expect(gitReads()).toBeGreaterThan(0);
-    // Le panneau se ferme (AppShell le démonte), puis se rouvre : le choix tient.
+    const before = gitReads();
+    expect(await unfold("Modifications et dossier")).toHaveTextContent("Dossier de travail");
+    await waitFor(() => expect(gitReads()).toBeGreaterThan(before));
+    // Le panneau se ferme (AppShell le démonte), puis se rouvre : le dépli tient.
     view.unmount();
     render(<Page />);
     await findConversationTitle("Alfred");
-    expect(await within(panel()).findByRole("tab", { name: "Historique" })).toHaveAttribute("aria-selected", "true");
+    expect(await region("Modifications et dossier")).toBeInTheDocument();
+    fireEvent.click(await topic(/^Modifications et dossier/));
 
-    await showView("En cours");
     await openAgent("builder", "Builder");
     expect(await region("Modifications et dossier")).toHaveTextContent("Dossier de travail");
     expect(regionNames()).not.toContain("Automatisations");
   });
 
-  it("rien en cours : la vue le dit", async () => {
+  it("rien en cours, aucune automatisation : le panneau le dit", async () => {
     render(<Page />);
     await findConversationTitle("Alfred");
-    expect(await within(panel()).findByText("Rien en cours pour le moment.")).toBeInTheDocument();
+    expect(await within(panel()).findByText("Rien en cours.")).toBeInTheDocument();
+    expect(await within(panel()).findByText("Aucune automatisation.")).toBeInTheDocument();
+    expect(await region("Alfred")).toHaveTextContent("Disponible");
   });
 
-  it("une partie en panne se dit dans sa section, les autres s’affichent", async () => {
+  it("une partie en panne se dit à sa place, même repliée ; les autres s’affichent", async () => {
     panels.alfred = { ...alfredData, exchanges: { error: "base de l’espace illisible" } };
     render(<Page />);
     await findConversationTitle("Alfred");
-    const exchanges = await region("Missions et échanges");
-    await waitFor(() => expect(exchanges).toHaveTextContent("Section non lue : base de l’espace illisible"));
-    expect(within(exchanges).getByRole("alert")).toBeInTheDocument();
-    await showView("Profil");
-    expect(await region("Mémoire")).toHaveTextContent("14 notes");
+    const works = await region("Travaux en cours");
+    await waitFor(() => expect(works).toHaveTextContent("Section non lue : base de l’espace illisible"));
+    expect(works).not.toHaveTextContent("Rien en cours.");
+    expect(await topic(/^Missions et échanges/)).toHaveTextContent("Non lu");
+    expect(within(await unfold("Missions et échanges")).getByRole("alert")).toBeInTheDocument();
+    expect(await topic(/^Mémoire/)).toHaveTextContent("14 notes");
   });
 
   it("un cœur qui ne répond jamais : le panneau s’affiche quand même, les parties du cœur disent leur lecture", async () => {
@@ -477,19 +528,18 @@ describe("panneau d’un agent (AP-17)", () => {
     const started = performance.now();
     render(<Page />);
     await findConversationTitle("Alfred");
-    expect(await region("Alfred")).toHaveTextContent("Repartir à neuf");
+    expect(await region("Alfred")).toHaveTextContent("Claude Code");
     expect(performance.now() - started).toBeLessThan(5_000);
-    for (const name of ["Missions et échanges", "Activité sur 7 jours"])
-      expect(await region(name)).toHaveTextContent("Chargement…");
-    await showView("Profil");
-    expect(await region("Mémoire")).toHaveTextContent("Chargement…");
-    expect(await region("Accès")).toHaveTextContent("Accès complet");
+    expect(await region("Travaux en cours")).toHaveTextContent("Chargement…");
+    for (const name of [/^Missions et échanges/, /^Activité sur 7 jours/, /^Mémoire/])
+      expect(await topic(name)).toHaveTextContent("Chargement…");
+    expect(await unfold("Accès")).toHaveTextContent("Accès complet");
   });
 
   it("« Repartir à neuf » demande une session neuve au prochain message", async () => {
     render(<Page />);
     await findConversationTitle("Alfred");
-    const session = await region("Alfred");
+    const session = await unfold("Session");
     fireEvent.click(within(session).getByRole("button", { name: "Repartir à neuf" }));
     await waitFor(() =>
       expect(useAgents.getState().loaded.alfred?.freshStart?.reason).toBe("Demandé par l’utilisateur"),

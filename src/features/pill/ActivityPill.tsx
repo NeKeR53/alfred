@@ -1,9 +1,9 @@
 /**
  * Activités en arrière-plan dans la pastille (AP-10, AP-39) : tant qu’au moins une activité tourne, la pastille les
  * montre toutes, une ligne large chacune : signe, libellé, précision, durée, avancement, « Arrêter » et « Ouvrir ». Rien
- * à déplier. Une question, la dictée ou une réponse passent devant : la fenêtre de la pastille ne rend ce composant que
- * lorsqu’elle n’a rien d’autre à montrer. Tout vient de socle-ui (`FloatingPill`, état `activity`) ; rien n’est coupé
- * ici, le cœur refuse un libellé trop long.
+ * à déplier. Une question, la dictée ou une réponse passent devant ; seule l’écoute d’une réunion reste visible dessous
+ * (`listeningOnly`), sauf pendant la dictée et la saisie. Tout vient de socle-ui (`FloatingPill`, état `activity`) ;
+ * rien n’est coupé ici, le cœur refuse un libellé trop long.
  */
 import { type FloatingActivity, FloatingPill } from "socle-ui";
 import { useT } from "../../i18n";
@@ -33,11 +33,14 @@ function Activities({
   name,
   activities,
   labels,
+  withAgents,
   onAction,
 }: {
   name: string;
   activities: PillActivity[];
   labels: { stop: string; open: string };
+  /** Les agents au travail, sauf si la surface du dessus les montre déjà. */
+  withAgents: boolean;
   onAction: (id: string, action: string) => void;
 }) {
   const levels = useActivities((state) => state.levels);
@@ -50,7 +53,7 @@ function Activities({
   return (
     <FloatingPill
       name={name}
-      agents={agents}
+      {...(withAgents ? { agents } : {})}
       state={{ kind: "activity", activities: lines, onActivityAction: onAction }}
       onDismiss={() => void hideActivities().catch((error: unknown) => console.warn("Activités non cachées :", error))}
     />
@@ -67,7 +70,8 @@ async function runAction(id: string, action: string, stopFailed: string): Promis
   return !answer.stopped || answer.message ? (answer.message ?? stopFailed) : null;
 }
 
-export function ActivityPill() {
+/** `listeningOnly` : la pastille montre déjà autre chose, seule l’écoute d’une réunion reste visible dessous. */
+export function ActivityPill({ listeningOnly = false }: { listeningOnly?: boolean }) {
   const p = useT().pill;
   const activities = useActivities((state) => state.view.activities);
   const shown = useActivities((state) => state.view.shown);
@@ -83,7 +87,8 @@ export function ActivityPill() {
         onDismiss={() => setNotice(null)}
       />
     );
-  if (!shown || activities.length === 0) return null;
+  const lines = listeningOnly ? activities.filter((activity) => activity.kind === "listening") : activities;
+  if (!shown || lines.length === 0) return null;
 
   const stopFailed = p.activities.stopFailed;
   const onAction = (id: string, action: string) =>
@@ -92,5 +97,13 @@ export function ActivityPill() {
       (error: unknown) => setNotice(errorMessage(error)),
     );
 
-  return <Activities name={p.name} activities={activities} labels={p.activities} onAction={onAction} />;
+  return (
+    <Activities
+      name={p.name}
+      activities={lines}
+      labels={p.activities}
+      withAgents={!listeningOnly}
+      onAction={onAction}
+    />
+  );
 }

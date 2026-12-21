@@ -3,9 +3,12 @@ const plural = (count: number, one: string, many: string) => (count > 1 ? many :
 /** Panneau de droite d’un agent (AP-17) : ses sections, dans l’ordre du panneau. */
 export const agentPanel = {
   failed: (reason: string) => `Section non lue : ${reason}`,
-  views: { current: "En cours", profile: "Profil" },
+  notRead: "Non lu",
+  more: (name: string) => `Plus sur ${name}`,
+  states: { waiting: "Vous attend", working: "Au travail", idle: "Disponible" },
   history: { title: "Conversations passées" },
   identity: {
+    model: "Modèle",
     defaultHarness: "Harnais par défaut",
     defaultModel: "modèle par défaut",
     card: "Fiche",
@@ -18,8 +21,11 @@ export const agentPanel = {
     },
   },
   now: {
-    title: "Maintenant",
-    nothing: "Rien en cours pour le moment.",
+    title: "Travaux en cours",
+    nothing: "Rien en cours.",
+    answering: "Répond dans le fil",
+    since: (time: string) => `Depuis ${time}`,
+    step: (index: number, total: number) => `Étape ${index} sur ${total}`,
     question: "Question",
     waitingIn: (where: string) => `Vous attend dans ${where}`,
     inThread: "le fil",
@@ -29,13 +35,14 @@ export const agentPanel = {
   },
   triggers: {
     title: "Automatisations",
-    next: (when: string) => `Prochain passage ${when}`,
+    empty: "Aucune automatisation.",
     last: (when: string) => `Dernier passage ${when}`,
-    statuses: { ok: "Réussi", error: "Échec", running: "En cours", paused: "En pause", none: "Pas encore lancé" },
+    statuses: { error: "Échec", running: "En cours", paused: "En pause" },
     owner: (agent: string) => `Responsable : ${agent}`,
   },
   exchanges: {
     title: "Missions et échanges",
+    failedCount: (count: number) => `${count} ${plural(count, "mission en échec", "missions en échec")}`,
     kinds: {
       missionReceived: (peer: string) => `Mission de ${peer}`,
       missionConfided: (peer: string) => `Mission confiée à ${peer}`,
@@ -87,6 +94,8 @@ export const agentPanel = {
   },
   session: {
     title: "Session",
+    percent: (value: number) => `${value} %`,
+    renewed: "Neuve au prochain message",
     since: "Depuis",
     fillText: (turns: number, percent: number) => `${turns} ${plural(turns, "tour", "tours")} · pleine à ${percent} %`,
     rule: (hours: number, maxTurns: number) => `Nouvelle session après ${hours} h sans échange ou ${maxTurns} tours`,
@@ -99,6 +108,7 @@ export const agentPanel = {
   },
   activity: {
     title: (days: number) => `Activité sur ${days} jours`,
+    turnsCount: (count: number) => `${count} ${plural(count, "tour", "tours")}`,
     work: "Travail",
     turns: "Tours",
     errors: "Erreurs",

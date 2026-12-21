@@ -461,7 +461,8 @@ X états. »
   c’est impossible ; l’activité reste alors.
 - Pastille compacte en bas de l’écran tant qu’une activité tourne : la principale (l’écoute d’abord, puis la plus
   récente), son signe (le flux du son pour l’écoute) et « +n ». Un clic la déplie en liste. Une question, la dictée ou
-  une réponse passent devant ; l’activité revient ensuite.
+  une réponse passent devant ; l’activité revient ensuite. L’écoute d’une réunion, elle, reste visible sous la réflexion,
+  la réponse ou la question (pas pendant la dictée ni la saisie) : un micro ouvert se voit toujours.
 - Réglage dans Réglages › Arrière-plan › Pastille : ne pas montrer les activités. Le menu de l’icône les liste aussi.
 
 Raison : voir ce qu’Alfred fait sans ouvrir sa fenêtre, et pouvoir l’arrêter.
@@ -886,6 +887,20 @@ pas ».
 - L’enregistreur part dès que le micro répond. Le son du système, le transcripteur et la séparation des voix se
   préparent pendant que le son s’écrit. `notice` dit ce qui manque, avec le geste à faire.
 - Une ligne des consignes d’Alfred donne la commande : un seul appel, sans guide.
+- Le reste du parcours (2026-12-21, « il tourne en boucle », « je parle, pas d’animation », « encore déformée ») :
+  - La réponse de `meeting_start` ne disait pas de finir le tour : l’agent relisait la transcription, et la pastille
+    restait sur « Alfred réfléchit… », qui cachait l’écoute. La consigne le dit, `meeting_read` aussi.
+  - Le micro de la dictée s’ouvrait après le chargement du modèle (120 s au plus), sous « Je vous écoute… ». Il s’ouvre
+    d’abord ; la transcription attend le modèle (`voice::listen_start`, `watch_press`). La transcription ne retient plus
+    le micro : un nouvel appui l’ouvre tout de suite.
+  - Micro muet : dictée fermée avec sa raison après 4 s sans échantillon, ou à la fin si tout est silence parfait. En
+    réunion, 3 s sans échantillon : avis, réouverture du micro par défaut toutes les 5 s, son du système enregistré
+    pendant ce temps (`capture::Opened::reopen_mic`). La pastille montre « Le micro ne donne aucun son ».
+  - PowerShell et `alfred.cmd` retirent les guillemets du JSON : `ask_user --choices '["A","B"]'` était refusé, et
+    l’agent le relançait. Une liste se lit aussi sans guillemets, ou en répétant l’option (`agent_cli::list_value`).
+  - Fenêtre : chaque taille partait dans sa propre tâche, sans ordre. Une seule file les applique, la dernière demande
+    compte (`pill::change_windows`). `scripts/socle-check.mjs` refuse de lancer ou construire avec une socle-ui trop vieille.
+  - Non vérifié : Windows, un vrai micro, un vrai Codex.
 - Reste : une écriture (`alfred run`) attend toujours son accord dans la commande, donc 10 s seulement avec Codex.
 
 **Limites (AP-14).**
@@ -1082,26 +1097,29 @@ Décision du 2026-12-20 (délégation : tranché sans question, selon la recomma
 **Ce qu’il montre.** Le panneau de droite de la page Agent parle de l’agent affiché (son fil ou un échange de son
 historique).
 
-**Refonte du 2026-12-21 (socle-ui 4.4.0, `ProfilePanel`, D-703).** Demande d’Alexandre : de la couleur, l’accent bien
-présent, pas de panneau de type détail, aucun indicateur de couleur. Elle remplace le `Drawer` à douze sections et les
-points d’état de D-698 dans ce panneau. L’état se dit en mots ; seul le texte d’un échec est rouge.
+**Refonte du 2026-12-21 (socle-ui 6.0.0, `ProfilePanel`, D-706).** Demande d’Alexandre : « un header de l’agent, les
+travaux en cours, les automatisations, la mission, un condensé d’information », « sobre mais ponctué de couleur », sans
+panneau de type détail ni indicateur de couleur. Elle remplace le `Drawer` à douze sections, les points d’état de D-698
+dans ce panneau, et une première refonte à onglets et en-tête plein d’accent (D-703), jugée moche. Fond neutre ;
+l’accent ponctue l’anneau, l’icône, l’état, les heures, l’avancement et l’action attendue. L’état se dit en mots ; seul
+le texte d’un échec est rouge.
 
-1. **En-tête**, plein de la couleur d’accent de l’espace : icône (reprise en grand dans le fond), nom, « harnais · modèle ·
-   autonomie », mission ; « Fiche » ouvre Réglages › Agent sur sa fiche. Dessous, la **session** : tours, remplissage
-   (le plus haut de 40 tours et 150 Ko, AP-15) et « Repartir à neuf » (`freshStart`).
-2. Vue **« En cours »** : questions `ask_user` en attente, sur fond teinté (« Voir »), et activités (AP-10,
-   « Arrêter ») ; plan et tâches de fond de la conversation ouverte ; pour Builder, ses modifications ;
-   automatisations dont l’agent répond ou qui le lancent (A-21, A-25, A-27 ; planning, prochain passage et
-   « Reprendre avec » au dépli, échec lisible sans déplier) ; missions et échanges (8 lignes au plus) ; activité sur
-   7 jours en grands chiffres. Les **jetons seulement si le compte est fiable** (décision d’Alexandre) : chaque tour de
-   la période porte ceux de son harnais (Claude Code, Codex ; OpenCode pas encore relevé). Rien en cours : la vue le dit.
-3. Vue **« Profil »** : accès (bac à sable ou sa limite, règle des services, skills, capacités, dossiers) ; mémoire
-   (nombre de notes, dernière note, « Ouvrir le carnet » en lecture seule).
-4. Vue **« Historique »** : début et règle de la session, conversations passées, modifications et dossier de travail.
+1. **En-tête** : icône dans l’anneau de la session (remplissage, le plus haut de 40 tours et 150 Ko, AP-15), nom, état
+   (« Vous attend », « Au travail », « Disponible »), « harnais · modèle », **mission** ; « Fiche » ouvre Réglages › Agent.
+2. **Travaux en cours** : questions `ask_user` en attente (« Voir »), activités (AP-10, « Arrêter »), réponse en cours,
+   étape du plan avec son avancement (tout le plan au dépli), missions encore ouvertes, tâches de fond. Rien : il le dit.
+3. **Automatisations** dont l’agent répond ou qui le lancent (A-21, A-25, A-27), par prochain passage : heure, nom, jour
+   ou état. Échec lisible sans déplier ; déclencheur, dernier passage, responsable et « Reprendre avec » au dépli. Cinq
+   d’emblée, et toutes celles en échec ; « Tout voir » pour les autres. Absentes pour Builder.
+4. **Le reste**, une ligne par sujet, son résumé à droite, son contenu au dépli : modifications (Builder, ouvertes
+   d’office), conversations passées, missions et échanges finis (échecs comptés sur la ligne), mémoire et carnet, activité
+   sur 7 jours, session et « Repartir à neuf » (`freshStart`), accès, modifications et dossier. Les **jetons seulement si
+   le compte est fiable** (décision d’Alexandre) : chaque tour de la période porte ceux de son harnais (Claude Code,
+   Codex ; OpenCode pas encore relevé).
 
-Une section vide est absente. La vue choisie est gardée d’un agent à l’autre. Seule la vue affichée est montée : Git
-n’est lu que dans celle qui montre les modifications. Le panneau des conversations d’un module (`ConversationList`)
-garde son `Drawer` et ses points (D-698).
+Un sujet vide est absent. Un sujet en panne dit « Non lu » même replié. Le dépli est gardé d’un agent à l’autre. Un sujet
+replié n’est pas monté : Git n’est lu qu’une fois les modifications dépliées. Le panneau des conversations d’un module
+(`ConversationList`) garde son `Drawer` et ses points (D-698).
 
 **Panneau fermé par défaut.** Comme dans T3 Code, le panneau de l’agent est fermé au premier lancement ; le bouton
 d’affichage de la barre du haut l’ouvre, et l’ouverture choisie est gardée dans cette fenêtre
@@ -1139,10 +1157,10 @@ de Builder et de la fiche Veille ; question « Voir » et activité « Arrêter 
 son prochain passage ; carnet ouvert en lecture ; « Fiche » ouvre le formulaire de Veille ; service muet : sections du
 cœur en « Chargement… », les autres affichées ; service en panne : « Section non lue : … » dans ses deux sections.
 
-**Vérifié (refonte D-703).** Vitest : en-tête, sections de chaque vue, aucun point ni pastille, vue gardée, Git lu dans la
-seule vue des modifications, panne et cœur muet. Chrome AI, faux cœur, 1440 × 1000 : Alfred, Builder et Veille, clair,
-sombre et accent orange, service muet, service en panne ; dépli, « Repartir à neuf », carnet et « Fiche » cliqués. Non
-vérifié : vrai cœur, Windows.
+**Vérifié (refonte D-706).** Vitest : ordre des blocs, travaux, automatisations par heure, sujets vides absents, dépli
+gardé, Git lu au dépli, panne dite repliée, cœur muet. Chrome AI, faux cœur, 1440 × 1000 : Alfred, Builder et Veille,
+clair, sombre et accent orange, rien en cours, service muet, service en panne ; déplis, « Repartir à neuf », carnet et
+« Fiche » cliqués. Non vérifié : vrai cœur, Windows.
 
 **Vérifié (point à gauche, D-698, avant la refonte).** Vitest : point à gauche du titre, libellé lu en description, nom de section
 inchangé, colonne vide gardée sans état, aucune pastille dans la ligne d’un titre ; budgets de rendu inchangés
@@ -1584,6 +1602,7 @@ s’affiche sans être dit ; après une minute de micro ouvert ou de réunion, l
 - Les autres agents au travail (AP-36) sont dans la ligne, après Alfred, plus au-dessus.
 - Une question seule : « Alfred réfléchit… » ne s’empile plus dessous.
 - Pastille : 880 px au plus. Carte : 640 px. La fenêtre accepte 912 px, marges comprises.
+- Sans ombre portée (socle-ui 5.0.1, D-705) : la fenêtre la coupait en un fond flou sous la pastille.
 
 ### AP-40. Relâcher Alt+Espace n’oblige jamais à cliquer
 

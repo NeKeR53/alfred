@@ -163,6 +163,26 @@ it("une question ou la dictée passent devant ; l’activité revient ensuite", 
   expect(await screen.findByText("J’écoute la réunion")).toBeInTheDocument();
 });
 
+it("l’écoute d’une réunion reste visible, avec ses niveaux, pendant qu’Alfred réfléchit, répond ou questionne", async () => {
+  render(<PillWindow />);
+  expect(await screen.findByText("J’écoute la réunion")).toBeInTheDocument();
+
+  act(() => native.emit("pill:state", { ...pill, phase: { kind: "thinking" } }));
+  expect(await screen.findByText("Alfred réfléchit…")).toBeInTheDocument();
+  expect(screen.getByText("J’écoute la réunion")).toBeInTheDocument();
+  act(() => native.emit("pill:levels", { id: "meeting:m1", rms: 0.1 }));
+  expect(useActivities.getState().levels).toHaveLength(1);
+
+  act(() => native.emit("pill:state", { ...pill, phase: { kind: "reply", text: "J’écoute." } }));
+  expect(await screen.findByText("J’écoute.")).toBeInTheDocument();
+  expect(screen.getByText("J’écoute la réunion")).toBeInTheDocument();
+
+  // Une autre activité attend que la pastille soit libre.
+  act(() => native.emit("pill:activities", { activities: [reading], shown: true }));
+  await waitFor(() => expect(screen.queryByText("J’écoute la réunion")).not.toBeInTheDocument());
+  expect(screen.queryByText("Je lis les tickets du sprint")).not.toBeInTheDocument();
+});
+
 it("le réglage éteint ou Échap (shown faux) ne montrent pas la pastille, même avec des activités", async () => {
   activities = { activities: [listening], shown: false };
   render(<PillWindow />);

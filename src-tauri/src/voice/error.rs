@@ -19,6 +19,9 @@ pub enum VoiceError {
     Transcription(String),
     #[error("micro indisponible : {0}")]
     Capture(String),
+    /// Micro ouvert, mais aucun son n'en sort (coupé, débranché, ou refusé par le système).
+    #[error("le micro ne donne aucun son")]
+    Mute,
     #[error("synthèse vocale impossible : {0}")]
     Speech(String),
     #[error("aucune écoute en cours")]

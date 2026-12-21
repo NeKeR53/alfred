@@ -94,6 +94,9 @@ fn voice_error_texts(value: &str, program: &str) -> [String; 8] {
 }
 
 fn voice_error(error: VoiceError) -> AppError {
+    if matches!(error, VoiceError::Mute) {
+        return mute_error();
+    }
     let text = error.to_string();
     let mut chars = text.chars();
     let first = chars
@@ -101,6 +104,11 @@ fn voice_error(error: VoiceError) -> AppError {
         .map(|c| c.to_uppercase().collect::<String>())
         .unwrap_or_default();
     AppError::new(format!("{first}{}.", chars.as_str().trim_end_matches('.')))
+}
+
+/// Le micro est ouvert mais ne donne rien : la panne, et le geste à faire.
+fn mute_error() -> AppError {
+    AppError::new(format!("Le micro ne donne aucun son. {}", crate::meetings::capture::mic_help()))
 }
 
 /// La voix d’Alfred : l’échantillon cloné par Qwen3-TTS.
@@ -376,7 +384,14 @@ fn describe(owner: &str) -> String {
     }
 }
 
-/// Ouvre le micro pour `who`. Le premier usage lance le processus de dictée et attend que le modèle soit chargé.
+/// Un micro ouvert donne du son tout de suite ; un casque Bluetooth met deux ou trois secondes à passer en appel.
+const MUTE_AFTER: Duration = Duration::from_secs(4);
+
+/// Numéro de l’appui en cours : la veille d’un appui fini ne touche pas au suivant.
+static PRESS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Ouvre le micro pour `who`, tout de suite : le modèle de dictée se charge pendant que l’utilisateur parle, et la
+/// transcription l’attend. Seule l’absence du modèle, connue sans rien charger, empêche l’ouverture.
 pub(crate) async fn listen_start(state: &Arc<AppState>, who: &str) -> AppResult<Value> {
     if !effective_config(state)?.dictation {
         return Err(AppError::new(DICTATION_BLOCKED));
@@ -392,8 +407,8 @@ pub(crate) async fn listen_start(state: &Arc<AppState>, who: &str) -> AppResult<
         None => {}
     }
     let engine = engine(state).await?;
-    engine.warm_up().await.map_err(voice_error)?;
-    // Une autre écoute a pu s’ouvrir pendant le chargement du modèle.
+    engine.check_dictation().map_err(voice_error)?;
+    // Une autre écoute a pu s’ouvrir pendant la construction du moteur.
     {
         let mut slot = voice()
             .owner
@@ -413,7 +428,56 @@ pub(crate) async fn listen_start(state: &Arc<AppState>, who: &str) -> AppResult<
         set_owner(None);
         return Err(voice_error(error));
     }
+    let press = PRESS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    crate::blocking::spawn(watch_press(state.clone(), engine, who.to_string(), press));
     Ok(Value::Null)
+}
+
+/// Veille un appui : le modèle qui ne se charge pas et le micro muet se disent pendant l’écoute, pas après.
+async fn watch_press(state: Arc<AppState>, engine: Arc<VoiceEngine>, who: String, press: u64) {
+    let current = || PRESS.load(std::sync::atomic::Ordering::SeqCst) == press && owner().as_deref() == Some(who.as_str());
+    // Une tâche à part : relâcher la touche ne coupe pas le chargement, que la transcription attend.
+    let warming = crate::blocking::spawn({
+        let engine = engine.clone();
+        async move { engine.warm_up().await }
+    });
+    let loading = async {
+        match warming.await.unwrap_or(Ok(())) {
+            Ok(()) | Err(VoiceError::Closed) => std::future::pending().await,
+            // Une page l’apprend par sa transcription en direct, qui échoue de même.
+            Err(_) if who != PILL_OWNER => std::future::pending().await,
+            Err(error) => voice_error(error),
+        }
+    };
+    let mute = async {
+        tokio::time::sleep(MUTE_AFTER).await;
+        if engine.hears().await == Some(false) { Some(mute_error()) } else { None }
+    };
+    tokio::pin!(loading, mute);
+    let mut listened = false;
+    let mut poll = tokio::time::interval(Duration::from_millis(250));
+    let error = loop {
+        tokio::select! {
+            error = &mut loading => break error,
+            heard = &mut mute, if !listened => match heard {
+                Some(error) => break error,
+                None => listened = true,
+            },
+            _ = poll.tick() => if !current() { return },
+        }
+    };
+    if !current() {
+        return;
+    }
+    log::warn!("Dictée : {}", error.message);
+    if who == PILL_OWNER {
+        crate::pill::listening_failed(&state, &error.message).await;
+    } else {
+        // La page garde son écoute : elle la ferme elle-même, et la panne se dit.
+        let mut value = json!({ "type": "error", "message": error.message });
+        crate::i18n::translate_fields(&mut value, &["message"]);
+        state.emit(EVENT, value);
+    }
 }
 
 fn ensure_owner(who: &str) -> AppResult<()> {
@@ -436,12 +500,30 @@ pub(crate) async fn listen_sink(state: &Arc<AppState>, who: &str) -> Option<capt
 }
 
 pub(crate) async fn listen_stop(state: &Arc<AppState>, who: &str) -> AppResult<Value> {
+    let text = listen_end(state, who).await?.text().await?;
+    Ok(json!({ "text": text }))
+}
+
+/// Le son d’un appui fini, micro déjà fermé.
+pub(crate) struct Heard {
+    engine: Arc<VoiceEngine>,
+    samples: Vec<f32>,
+}
+
+impl Heard {
+    /// Le texte dit ; attend le chargement du modèle s’il n’est pas fini.
+    pub(crate) async fn text(self) -> AppResult<String> {
+        self.engine.finish(self.samples).await.map_err(voice_error)
+    }
+}
+
+/// Ferme le micro et le rend, sans attendre la transcription.
+pub(crate) async fn listen_end(state: &Arc<AppState>, who: &str) -> AppResult<Heard> {
     ensure_owner(who)?;
     let engine = engine(state).await?;
-    let result = engine.release().await;
+    let samples = engine.end_listening().await;
     set_owner(None);
-    let text = result.map_err(voice_error)?;
-    Ok(json!({ "text": text }))
+    Ok(Heard { engine, samples: samples.map_err(voice_error)? })
 }
 
 pub(crate) async fn listen_cancel(state: &Arc<AppState>, who: &str) -> AppResult<Value> {
@@ -481,7 +563,8 @@ impl Stream {
 }
 
 /// Ouvre le micro pour `who`, en continu (AP-12). Comme [`listen_start`] : dictée permise, micro libre ou déjà à
-/// `who` (son appui en cours est alors fermé sans transcription), modèle chargé.
+/// `who` (son appui en cours est alors fermé sans transcription). Le modèle se charge micro ouvert ; la première
+/// phrase attend sa transcription.
 pub(crate) async fn stream_open(state: &Arc<AppState>, who: &str) -> AppResult<Stream> {
     if !effective_config(state)?.dictation {
         return Err(AppError::new(DICTATION_BLOCKED));
@@ -490,7 +573,7 @@ pub(crate) async fn stream_open(state: &Arc<AppState>, who: &str) -> AppResult<S
         return Err(AppError::new(format!("Le micro est déjà utilisé par {}.", describe(&current))));
     }
     let engine = engine(state).await?;
-    engine.warm_up().await.map_err(voice_error)?;
+    engine.check_dictation().map_err(voice_error)?;
     {
         let mut slot = voice().owner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         match slot.as_deref() {
@@ -501,7 +584,11 @@ pub(crate) async fn stream_open(state: &Arc<AppState>, who: &str) -> AppResult<S
         }
     }
     match engine.open_stream().await {
-        Ok(sink) => Ok(Stream { engine, sink, who: who.to_string() }),
+        Ok(sink) => {
+            let loading = engine.clone();
+            crate::blocking::spawn(async move { loading.warm_up().await });
+            Ok(Stream { engine, sink, who: who.to_string() })
+        }
         Err(error) => {
             set_owner(None);
             Err(voice_error(error))

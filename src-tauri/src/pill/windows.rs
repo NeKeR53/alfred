@@ -22,6 +22,69 @@ pub const OVERLAY: &str = "calque";
 /// Entrée de la pastille et du calque (`pill.html`, `src/features/pill/main.tsx`).
 pub const ENTRY: &str = "pill.html";
 
+/// Ce que la pastille demande à ses fenêtres. Des demandes qui s’accumulent n’en font qu’une : la dernière compte.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Change {
+    /// (pastille, calque) voulus ; `None` : inchangé.
+    pub shown: Option<(bool, bool)>,
+    /// La pastille prend le clavier.
+    pub focus: bool,
+    /// Taille du contenu.
+    pub size: Option<(f64, f64)>,
+}
+
+impl Change {
+    pub fn merge(&mut self, newer: Change) {
+        if let Some(shown) = newer.shown {
+            // La demande de clavier d’une pastille refermée depuis ne vaut plus.
+            self.focus = shown.0 && (self.focus || newer.focus);
+            // Fermée puis rouverte sans que rien n’ait été fait : la même fenêtre, sa dernière taille compte.
+            self.shown = Some(shown);
+        }
+        self.size = newer.size.or(self.size);
+    }
+
+    pub fn is_empty(&self) -> bool {
+        *self == Change::default()
+    }
+}
+
+/// Fait la demande. Une fenêtre détruite garde son nom un court moment : la rouvrir attend qu’il soit libre, sinon la
+/// pastille ne revient pas.
+pub async fn apply(app: &AppHandle, change: Change) {
+    match change.shown {
+        Some((_, true)) => {
+            close(app, PILL).await;
+            show_overlay(app);
+        }
+        Some((true, false)) => {
+            close(app, OVERLAY).await;
+            show_pill(app, change.focus);
+        }
+        Some((false, false)) => {
+            close(app, OVERLAY).await;
+            close(app, PILL).await;
+        }
+        None => {}
+    }
+    if let Some((width, height)) = change.size {
+        resize_pill(app, width, height);
+    }
+}
+
+/// Détruit la fenêtre et attend que son nom soit libre, une seconde au plus.
+async fn close(app: &AppHandle, label: &str) {
+    let Some(window) = app.get_webview_window(label) else { return };
+    let _ = window.destroy();
+    for _ in 0..50 {
+        if app.get_webview_window(label).is_none() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    log::warn!("Fenêtre « {label} » toujours là une seconde après sa fermeture");
+}
+
 /// Taille d’ouverture de la pastille, avant que son contenu ne la mesure.
 pub const PILL_SIZE: (f64, f64) = (600.0, 64.0);
 /// Écart entre le bas de la pastille et le bas de la zone utile de l’écran (au-dessus du Dock ou de la barre des
@@ -229,12 +292,6 @@ pub fn resize_pill(app: &AppHandle, width: f64, height: f64) {
     }
 }
 
-pub fn close_pill(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window(PILL) {
-        let _ = window.destroy();
-    }
-}
-
 /// Ouvre le calque plein écran sur l’écran actif.
 pub fn show_overlay(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(OVERLAY) {
@@ -255,12 +312,6 @@ pub fn show_overlay(app: &AppHandle) {
     }
 }
 
-pub fn close_overlay(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window(OVERLAY) {
-        let _ = window.destroy();
-    }
-}
-
 /// Une fenêtre d’Alfred a-t-elle le focus ? Sinon, l’utilisateur est ailleurs : la pastille double les cartes
 /// d’accord (AP-5).
 pub fn alfred_focused(app: &AppHandle) -> bool {
@@ -272,6 +323,22 @@ pub fn alfred_focused(app: &AppHandle) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Les demandes qui s’accumulent : la dernière taille et la dernière ouverture comptent, pas l’ordre des tâches.
+    #[test]
+    fn the_last_window_request_wins() {
+        let mut wanted = Change::default();
+        assert!(wanted.is_empty());
+        wanted.merge(Change { size: Some((200.0, 72.0)), ..Change::default() });
+        wanted.merge(Change { shown: Some((true, false)), focus: true, size: None });
+        wanted.merge(Change { size: Some((472.0, 250.0)), ..Change::default() });
+        assert_eq!(wanted, Change { shown: Some((true, false)), focus: true, size: Some((472.0, 250.0)) });
+        // Un état redit sans focus ne retire pas le clavier demandé.
+        wanted.merge(Change { shown: Some((true, false)), ..Change::default() });
+        assert!(wanted.focus);
+        wanted.merge(Change { shown: Some((false, false)), ..Change::default() });
+        assert_eq!((wanted.shown, wanted.focus), (Some((false, false)), false));
+    }
 
     #[test]
     fn the_pill_is_a_floating_window_that_does_not_take_the_focus() {
