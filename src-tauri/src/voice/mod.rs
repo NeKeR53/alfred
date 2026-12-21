@@ -429,7 +429,7 @@ pub(crate) async fn listen_start(state: &Arc<AppState>, who: &str) -> AppResult<
         return Err(voice_error(error));
     }
     let press = PRESS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
-    tokio::spawn(watch_press(state.clone(), engine, who.to_string(), press));
+    crate::blocking::spawn(watch_press(state.clone(), engine, who.to_string(), press));
     Ok(Value::Null)
 }
 
@@ -437,7 +437,7 @@ pub(crate) async fn listen_start(state: &Arc<AppState>, who: &str) -> AppResult<
 async fn watch_press(state: Arc<AppState>, engine: Arc<VoiceEngine>, who: String, press: u64) {
     let current = || PRESS.load(std::sync::atomic::Ordering::SeqCst) == press && owner().as_deref() == Some(who.as_str());
     // Une tâche à part : relâcher la touche ne coupe pas le chargement, que la transcription attend.
-    let warming = tokio::spawn({
+    let warming = crate::blocking::spawn({
         let engine = engine.clone();
         async move { engine.warm_up().await }
     });
@@ -578,7 +578,7 @@ pub(crate) async fn stream_open(state: &Arc<AppState>, who: &str) -> AppResult<S
     match engine.open_stream().await {
         Ok(sink) => {
             let loading = engine.clone();
-            tokio::spawn(async move { loading.warm_up().await });
+            crate::blocking::spawn(async move { loading.warm_up().await });
             Ok(Stream { engine, sink, who: who.to_string() })
         }
         Err(error) => {

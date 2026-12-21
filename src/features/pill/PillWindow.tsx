@@ -12,6 +12,7 @@ import { soclePlatform } from "../../shell/socle";
 import { stopSpeaking } from "../voice/api";
 import { ActivityPill } from "./ActivityPill";
 import { useActivities } from "./activities";
+import { useWorkingAgents } from "./agents";
 import {
   answerAction,
   answerChoice,
@@ -31,9 +32,8 @@ import {
   submitText,
   undoAction,
 } from "./api";
-import { cardBody, fitsLine, MessageSurface, needsCard } from "./MessageSurface";
+import { cardBody, fitsLine, MessageSurface } from "./MessageSurface";
 import { usePill } from "./store";
-import { Workers } from "./Workers";
 
 /** Action « Arrêter la voix » de la pastille (AP-11). */
 const SILENCE = "silence";
@@ -308,6 +308,7 @@ export function PillWindow() {
   const levels = usePill((state) => state.levels);
   const transcript = usePill((state) => state.transcript);
   const speaking = usePill((state) => state.speaking);
+  const agents = useWorkingAgents();
   const [text, setText] = useState("");
   const root = useRef<HTMLElement>(null);
   const sent = useRef("");
@@ -354,10 +355,12 @@ export function PillWindow() {
 
   const shortcut = view.shortcut ? formatShortcut(view.shortcut, soclePlatform() === "macos", names) : "";
   const silence = speaking ? { id: SILENCE, label: t.voice.stopVoice } : null;
-  const state = pillState(view, error, { levels, transcript, text, setText, shortcut, silence }, p);
   const meeting = meetingCard(view);
   // Pendant « Répondre en réunion », la question d’un agent attend derrière.
   const question = view.phase.kind === "meeting" ? null : view.question;
+  // Alfred attend la réponse : « Alfred réfléchit… » sous la question ne dirait rien et prendrait de la hauteur (AP-39).
+  const waits = question !== null && view.phase.kind === "thinking" && !error;
+  const state = waits ? null : pillState(view, error, { levels, transcript, text, setText, shortcut, silence }, p);
   const onAction = (id: string) => {
     if (id === MEETING_SAY) {
       void sayMeetingReply().catch((error: unknown) => usePill.setState({ error: errorMessage(error) }));
@@ -393,10 +396,10 @@ export function PillWindow() {
       {meeting ? <MeetingCard phase={meeting} onAction={onAction} /> : null}
       {question ? <QuestionCard question={question} pending={view.pending} /> : null}
       {report ? <ReportCard text={report.text} pending={view.pending} onAction={onAction} /> : null}
-      {state && thinking && !needsCard(state) ? <Workers /> : null}
       {state ? (
         <MessageSurface
           state={state}
+          {...(thinking ? { agents } : {})}
           title={messageTitle(view, error, p)}
           pending={question || meeting ? 0 : view.pending}
           onAction={onAction}

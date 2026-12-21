@@ -2,7 +2,7 @@
  * Activités en arrière-plan dans la pastille (AP-10, `docs/agents-et-pastille.md`) : ce qu’Alfred fait sans attendre
  * l’utilisateur. Le cœur tient la liste (`src-tauri/src/pill/activities.rs`) ; la fenêtre de la pastille la montre
  * (`pill.activities.state`, événement `pill:activities`). Les niveaux du son d’une écoute arrivent à part
- * (`pill:levels`, 10 fois par seconde) et ne sont lus que par la pastille compacte : la carte d’une question ne se
+ * (`pill:levels`, 10 fois par seconde) et ne sont lus que par la pastille d’activité : la carte d’une question ne se
  * redessine pas à chaque niveau.
  */
 import type { FloatingActivityKind } from "socle-ui";
@@ -35,7 +35,7 @@ export interface PillWorker {
 export interface ActivitiesView {
   /** La principale d’abord. */
   activities: PillActivity[];
-  /** La pastille compacte doit paraître : réglage allumé, pas cachée par Échap. */
+  /** La pastille doit paraître : réglage allumé, pas cachée par Échap. */
   shown: boolean;
   /** Agents au travail, chacun une fois. */
   workers?: PillWorker[];
@@ -69,11 +69,8 @@ interface ActivitiesStore {
   view: ActivitiesView;
   /** Niveaux récents de l’écoute principale, de 0 à 1. */
   levels: number[];
-  /** La liste dépliée (clic sur la pastille) ; repliée par Échap, « Replier » ou la fin des activités. */
-  expanded: boolean;
   /** Un « Arrêter » refusé : dit dans la pastille, l’activité reste. */
   notice: string | null;
-  setExpanded: (expanded: boolean) => void;
   setNotice: (notice: string | null) => void;
   bind: () => () => void;
 }
@@ -81,9 +78,7 @@ interface ActivitiesStore {
 export const useActivities = create<ActivitiesStore>((set, get) => ({
   view: NO_ACTIVITIES,
   levels: [],
-  expanded: false,
   notice: null,
-  setExpanded: (expanded) => set({ expanded }),
   setNotice: (notice) => set({ notice }),
   bind: () => {
     let fresh = false;
@@ -95,9 +90,9 @@ export const useActivities = create<ActivitiesStore>((set, get) => ({
       const previous = get().view.activities[0];
       set({
         view,
-        // Une autre écoute principale repart de zéro ; plus d’activité : la liste se replie.
+        // Une autre écoute principale repart de zéro ; plus d’activité : l’avis d’arrêt refusé s’en va.
         ...(main?.id !== previous?.id ? { levels: [] } : {}),
-        ...(view.activities.length === 0 ? { expanded: false, notice: null } : {}),
+        ...(view.activities.length === 0 ? { notice: null } : {}),
       });
     };
     const stopState = onNativeEvent("pill:activities", apply);

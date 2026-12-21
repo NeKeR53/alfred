@@ -1,5 +1,5 @@
 /**
- * Activités en arrière-plan dans la pastille (AP-10) : la pastille compacte, la liste dépliée avec « Arrêter » et
+ * Activités en arrière-plan dans la pastille (AP-10) : toutes visibles d’office, avec « Arrêter » et
  * « Ouvrir », un arrêt refusé dit dans la pastille, la question qui passe devant, Échap, un cœur qui ne répond jamais,
  * et les niveaux du son qui ne redessinent pas toute la fenêtre.
  */
@@ -17,7 +17,7 @@ const native = vi.hoisted(() => {
   };
 });
 
-/** Rendus des composants qui traduisent : la fenêtre de la pastille et `ActivityPill`, pas la pastille compacte. */
+/** Rendus des composants qui traduisent : la fenêtre de la pastille et `ActivityPill`, pas les lignes d’activité. */
 const renders = vi.hoisted(() => ({ count: 0 }));
 
 vi.mock("../../lib/native", () => ({
@@ -83,7 +83,7 @@ beforeEach(() => {
   native.handlers.clear();
   renders.count = 0;
   usePill.setState({ view: CLOSED_VIEW, error: null, levels: [], transcript: "", selected: null });
-  useActivities.setState({ view: NO_ACTIVITIES, levels: [], expanded: false, notice: null });
+  useActivities.setState({ view: NO_ACTIVITIES, levels: [], notice: null });
   pill = { ...CLOSED_VIEW, shortcut: "Alt+Space" };
   activities = { activities: [listening, reading], shown: true };
   stopAnswer = { stopped: true, message: null };
@@ -103,7 +103,7 @@ beforeEach(() => {
 
 const sent = (command: string) => calls.filter((call) => call.command === command).map((call) => call.args);
 
-it("sans activité, rien ne se monte ; une activité annoncée par le cœur fait paraître la pastille compacte", async () => {
+it("sans activité, rien ne se monte ; une activité annoncée par le cœur fait paraître la pastille", async () => {
   activities = { activities: [], shown: true };
   render(<PillWindow />);
   await waitFor(() => expect(sent("pill.activities.state")).toHaveLength(1));
@@ -111,23 +111,18 @@ it("sans activité, rien ne se monte ; une activité annoncée par le cœur fait
 
   act(() => native.emit("pill:activities", { activities: [reading], shown: true }));
   expect(await screen.findByText("Je lis les tickets du sprint")).toBeInTheDocument();
-  // Une seule activité : pas de « +n ».
-  expect(screen.queryByText("+1")).not.toBeInTheDocument();
+  expect(screen.getByText("12 sur 40 · Depuis 5 min")).toBeInTheDocument();
 });
 
-it("la pastille compacte montre l’écoute d’abord et « +n », puis se déplie en liste avec Arrêter et Ouvrir", async () => {
+it("la pastille montre toutes les activités d’office, avec leurs infos, Arrêter et Ouvrir, sans rien à déplier", async () => {
   const user = userEvent.setup();
   render(<PillWindow />);
-  const compact = await screen.findByRole("button", { name: /J’écoute la réunion · Voir les activités en cours/ });
-  expect(screen.getByText("+1")).toBeInTheDocument();
-  expect(screen.queryByText("Je lis les tickets du sprint")).not.toBeInTheDocument();
-
-  await user.click(compact);
-  const list = await screen.findByRole("region", { name: /2 activités en cours/ });
+  const list = await screen.findByRole("list", { name: "2 activités en cours" });
   expect(within(list).getByText("J’écoute la réunion")).toBeInTheDocument();
   expect(within(list).getByText("Je lis les tickets du sprint")).toBeInTheDocument();
-  // La précision et la durée partagent la deuxième ligne.
   expect(within(list).getByText("12 sur 40 · Depuis 5 min")).toBeInTheDocument();
+  expect(within(list).getByText("30 %")).toBeInTheDocument();
+  expect(document.querySelector("[aria-expanded]")).toBeNull();
 
   const rows = within(list).getAllByRole("listitem");
   await user.click(within(rows[1]).getByRole("button", { name: "Ouvrir" }));
@@ -138,9 +133,6 @@ it("la pastille compacte montre l’écoute d’abord et « +n », puis se dépl
   act(() => native.emit("pill:activities", { activities: [reading], shown: true }));
   await waitFor(() => expect(within(list).queryByText("J’écoute la réunion")).not.toBeInTheDocument());
 
-  // « Replier » revient à la pastille compacte.
-  await user.click(within(list).getByRole("button", { name: "Replier" }));
-  expect(await screen.findByRole("button", { name: /Je lis les tickets du sprint/ })).toBeInTheDocument();
   // Plus d’activité : la pastille disparaît.
   act(() => native.emit("pill:activities", { activities: [], shown: false }));
   await waitFor(() => expect(screen.queryByText("Je lis les tickets du sprint")).not.toBeInTheDocument());
@@ -150,13 +142,12 @@ it("un arrêt impossible se dit dans la pastille, et l’activité reste", async
   stopAnswer = { stopped: false, message: "Cette activité n’a pas pu être arrêtée d’ici : Aucune réunion en cours." };
   const user = userEvent.setup();
   render(<PillWindow />);
-  await user.click(await screen.findByRole("button", { name: /J’écoute la réunion/ }));
-  const list = await screen.findByRole("region", { name: /2 activités en cours/ });
+  const list = await screen.findByRole("list", { name: "2 activités en cours" });
   await user.click(within(within(list).getAllByRole("listitem")[0]).getByRole("button", { name: "Arrêter" }));
   expect(await screen.findByText(/n’a pas pu être arrêtée d’ici : Aucune réunion en cours/)).toBeInTheDocument();
 
   await user.click(screen.getByRole("button", { name: "Fermer" }));
-  // L’activité reste, la liste revient.
+  // L’activité reste.
   expect(await screen.findByText("J’écoute la réunion")).toBeInTheDocument();
 });
 
@@ -228,7 +219,7 @@ it("la fenêtre s’affiche quand le cœur ne répond jamais ; une lecture en pa
   expect(await screen.findByText("cœur injoignable")).toBeInTheDocument();
 });
 
-it("les niveaux du son ne redessinent que la pastille compacte, jamais la fenêtre ni la liste", async () => {
+it("les niveaux du son ne redessinent que les lignes d’activité, jamais la fenêtre", async () => {
   render(<PillWindow />);
   expect(await screen.findByText("J’écoute la réunion")).toBeInTheDocument();
   const before = renders.count;

@@ -16,7 +16,6 @@ export const pill = {
   work: {
     step: (position: number, total: number) => `Step ${position} of ${total}`,
     works: (agent: string) => `${agent} is working`,
-    workers: "Agents at work",
   },
   card: {
     answer: "Here is my answer.",
