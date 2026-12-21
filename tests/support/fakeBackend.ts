@@ -1043,7 +1043,11 @@ export class FakeBackend {
         pending: Math.max(0, this.pillWaiting.length - 1),
         preview: null,
         shortcut: "Alt+Space",
-        waiting: [...this.pillWaiting],
+        waiting: this.pillWaiting.map((conversation, index) => ({
+          id: `q${index}`,
+          conversation,
+          question: "Quel dossier ?",
+        })),
       };
     },
     // Conversation vocale continue (AP-12) : bornes du cœur (400 ms à 3 s, 10 s à 10 min ou jamais).

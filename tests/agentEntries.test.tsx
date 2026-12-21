@@ -161,7 +161,7 @@ it("les échecs pas encore vus des automatisations s’ajoutent au compteur de l
       { id: "alfred", name: "Alfred" },
       { id: "veille", name: "Veille", alerts: 2 },
     ],
-    ["c-inconnue"],
+    [{ conversation: "c-inconnue" }],
   );
   expect(alfred).toMatchObject({ questions: 1 });
   expect(alfred?.alerts).toBeUndefined();

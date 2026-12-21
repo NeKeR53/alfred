@@ -84,8 +84,8 @@ export interface PillView {
   shortcut: string;
   /** Dictée mains libres (AP-34) : le micro reste ouvert sans tenir la touche. */
   handsFree?: boolean;
-  /** Conversation de chaque question `ask_user` en attente : le menu de gauche en compte les questions par agent. */
-  waiting?: string[];
+  /** Questions `ask_user` en attente : le menu de gauche les compte par agent, le panneau de l’agent les nomme. */
+  waiting?: { id: string; conversation: string; question: string }[];
 }
 
 /** Identifiant de l’action « Montre-moi » (`questions.rs`). */
@@ -114,6 +114,10 @@ export const answerAction = (question: string, action: string, item?: string | n
 export const showItem = (question: string, item: string) => invoke<PillView>("pill.show", { question, item });
 export const previewAction = (action: "approve" | "change" | "decline" | "close") =>
   invoke<PillView>("pill.preview", { action });
+/** Ramène la carte d’une question en attente, même fermée par Échap. */
+export const revealQuestion = (question: string) => invoke<PillView>("pill.reveal", { question });
+/** La question n’attend plus ; l’agent n’est pas relancé. */
+export const forgetQuestion = (question: string) => invoke<PillView>("pill.forget", { question });
 export const undoAction = (id: string) => invoke<PillView>("pill.undo", { id });
 export const openConversation = (conversation?: string) =>
   invoke<PillView>("pill.open", conversation ? { conversation } : {});

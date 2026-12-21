@@ -10,7 +10,14 @@ import { invoke } from "../../lib/native";
 import { createDomainStore } from "../../shell/domainStore";
 import type { PillView } from "./api";
 
-export const pillWaitingStore = createDomainStore<string[]>({
+/** Une question en attente dans la pastille. */
+export interface WaitingQuestion {
+  id: string;
+  conversation: string;
+  question: string;
+}
+
+export const pillWaitingStore = createDomainStore<WaitingQuestion[]>({
   name: "pill-waiting",
   read: async () => {
     const view = await invoke<PillView | null>("pill.state");

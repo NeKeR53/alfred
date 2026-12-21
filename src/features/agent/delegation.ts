@@ -23,6 +23,10 @@
  * conversation du délégué). Une précision part dans la conversation du délégué sans interrompre sa réponse ; son tour
  * attendu se prolonge jusqu’à la fin de la précision, si bien que la tâche ne rend qu’un rapport. Le rapport d’une
  * tâche arrêtée est ignoré par Rust : la coordinatrice n’est pas relancée.
+ *
+ * Un agent n’a qu’un fil (AP-46) : la mission qu’Alfred lui confie (`thread`) y arrive comme un message, attend son
+ * tour derrière ce qui s’y fait déjà, et l’utilisateur la lit là. La tâche suit ses propres tours (`mission-<tâche>:`),
+ * jamais ceux de l’utilisateur ; l’arrêter n’arrête qu’eux. Un délégué sans agent (worker) garde sa conversation.
  */
 
 import { messages } from "../../i18n";
@@ -34,8 +38,17 @@ import { notify } from "../../shell/notifications";
 import { isSpokenRequest, spokenContext } from "../voice/spokenRequest";
 import type { Autonomy, Provider } from "./harness";
 import { INTERFACE_ID, releaseOrphans } from "./harness/native";
-import { lastAssistantText, requestTurn, TASK_TURN, type Turn } from "./model";
+import {
+  finalQuestion,
+  lastAssistantText,
+  MISSION_TURN,
+  requestTurn,
+  splitReport,
+  TASK_TURN,
+  type Turn,
+} from "./model";
 import { useAgents, waitForTurn } from "./store";
+import { ensureThread } from "./threadActions";
 
 interface ClaimedTask {
   id: string;
@@ -64,6 +77,10 @@ interface ClaimedTask {
   secret?: boolean;
   /** Agent d’Alfred qui mène la tâche (`send_to_agent`, AP-8) : la conversation du délégué est la sienne. */
   agent?: string | null;
+  /** Mission menée dans le fil unique de l’agent (AP-46), avec les règles qui partent avec elle. */
+  thread?: boolean;
+  agentName?: string;
+  rules?: string;
 }
 
 /** Consigne de fin d’un délégué : le contrat de retour que la coordinatrice reçoit. */
@@ -175,7 +192,203 @@ async function runTurn(task: ClaimedTask, conversation: string, text: string) {
   }
 }
 
+/** Fin d’une mission menée dans un fil : l’utilisateur y lit la réponse, Alfred reçoit le bloc. */
+export const MISSION_REPORT = [
+  "Réponds d’abord en clair : c’est ce que l’utilisateur lit dans ton fil.",
+  "Puis finis ta réponse par un bloc de code de langage alfred-report, que seul Alfred lit :",
+  '{ "status": "success" | "partial" | "failed" | "needs_information", "summary": "600 caractères au plus", "artifacts": ["chemins relatifs à ton dossier de travail"], "questions": ["ce qu’il te manque"] }',
+].join("\n");
+
+/** Début de l’identifiant de tous les messages d’une mission dans le fil de son agent. */
+const missionId = (taskId: string) => `${MISSION_TURN}${taskId}:`;
+
+/** Missions suivies ici : leur fil, et de quoi cesser d’attendre quand la coordinatrice les arrête. */
+const missions = new Map<string, { thread: string; stop: () => void }>();
+
+/** Messages de la mission encore dans la file, et son dernier tour. */
+function missionState(taskId: string, thread: string) {
+  const { loaded, runtime } = useAgents.getState();
+  const prefix = missionId(taskId);
+  return {
+    queued: (runtime[thread]?.queued ?? []).filter((item) => item.id.startsWith(prefix)),
+    turn: (loaded[thread]?.turns ?? []).filter((turn) => turn.id.startsWith(prefix)).at(-1),
+  };
+}
+
+/** Se résout quand la mission n’est plus ni en file ni dans le fil : l’utilisateur a retiré le message. */
+function removedFromQueue(taskId: string, thread: string) {
+  let release = () => {};
+  const removed = new Promise<undefined>((resolve) => {
+    const gone = () => {
+      const { queued, turn } = missionState(taskId, thread);
+      return !queued.length && !turn;
+    };
+    release = useAgents.subscribe((state, before) => {
+      if (state.runtime[thread]?.queued === before.runtime[thread]?.queued || !gone()) return;
+      // Un message qui part quitte la file, puis devient aussitôt un tour : on regarde après ce passage.
+      queueMicrotask(() => gone() && resolve(undefined));
+    });
+  });
+  return { removed, release };
+}
+
+/**
+ * Attend la fin de la mission dans le fil. D’autres tours peuvent finir avant le sien, et un message de l’utilisateur
+ * glissé dans sa réponse la prolonge : la fin de cette réponse vaut pour les deux (AP-38). `undefined` : retirée de la
+ * file par l’utilisateur.
+ */
+async function missionTurn(taskId: string, thread: string, removed: Promise<undefined>): Promise<Turn | undefined> {
+  for (;;) {
+    const ended = await Promise.race([waitForTurn(thread), removed]);
+    const { queued, turn } = missionState(taskId, thread);
+    if (!ended) return undefined;
+    if (queued.length) {
+      // Après un arrêt ou une erreur, la file attend l’utilisateur : une mission, elle, part quand même.
+      if (ended.status !== "done" && useAgents.getState().runtime[thread]?.status === "idle")
+        await useAgents.getState().sendQueuedNow(thread, queued[0].id);
+      continue;
+    }
+    if (turn && turn.status !== "running") return turn.id === ended.id ? turn : ended;
+  }
+}
+
+/** Compte rendu d’une mission menée dans un fil. Sans bloc lisible, la réponse elle-même en tient lieu. */
+function missionContract(turn: Turn | undefined) {
+  if (!turn)
+    return { contract: { status: "cancelled", summary: "L’utilisateur a retiré la mission de la file." }, message: "" };
+  const { text, report } = splitReport(lastAssistantText(turn));
+  if (turn.status === "cancelled")
+    return {
+      contract: { status: "cancelled", summary: "L’utilisateur a arrêté la mission dans le fil de l’agent." },
+      message: text,
+    };
+  if (turn.status === "error")
+    return { contract: { status: "failed", summary: turn.error ?? "Tour interrompu." }, message: text };
+  const question = finalQuestion(text);
+  if (question)
+    return {
+      contract: { status: "needs_information", summary: text.slice(0, 600), questions: [question] },
+      message: text,
+    };
+  const read = report === undefined ? undefined : readContract(report);
+  if (read?.summary) return { contract: read, message: text };
+  return text
+    ? { contract: { status: "partial", summary: text.slice(0, 600) }, message: text }
+    : { contract: { status: "failed", summary: "L’agent n’a rien répondu." }, message: "" };
+}
+
+/** Message d’une mission dans le fil : ce que l’utilisateur lit, et les règles, pour l’agent seul. */
+function missionMessage(task: ClaimedTask, text: string, goal?: string) {
+  const rules = [task.rules, goal ? `Mission d’origine : ${goal}` : "", MISSION_REPORT].filter(Boolean).join("\n\n");
+  return {
+    text,
+    attachments: [],
+    contexts: [{ id: crypto.randomUUID(), title: `Mission « ${task.key} »`, text: rules, hidden: true }],
+    mission: {
+      task: task.id,
+      coordinator: task.coordinator,
+      from: "Alfred",
+      to: task.agentName ?? task.agent ?? "",
+    },
+  };
+}
+
+/** Mène la mission dans le fil jusqu’à son compte rendu ; `text` absent : elle y est déjà, en file ou en cours. */
+async function runMission(task: ClaimedTask, thread: string, text?: string, goal?: string) {
+  const { removed, release } = removedFromQueue(task.id, thread);
+  const stopped = new Promise<"stopped">((resolve) => {
+    missions.set(task.id, { thread, stop: () => resolve("stopped") });
+  });
+  const done = missionTurn(task.id, thread, removed);
+  listening.set(task.id, thread);
+  try {
+    const store = useAgents.getState();
+    if (text !== undefined)
+      await store.send(thread, missionMessage(task, text, goal), { messageId: `${missionId(task.id)}${Date.now()}` });
+    else {
+      const [waiting] = missionState(task.id, thread).queued;
+      if (waiting && (store.runtime[thread]?.status ?? "idle") === "idle")
+        await store.sendQueuedNow(thread, waiting.id);
+    }
+    const turn = await Promise.race([done, stopped]);
+    listening.delete(task.id);
+    // Arrêtée par la coordinatrice : elle n’attend pas de rapport.
+    if (turn === "stopped") return;
+    const { contract, message } = missionContract(turn);
+    await reportTask(task, contract, message);
+  } finally {
+    release();
+    listening.delete(task.id);
+    missions.delete(task.id);
+  }
+}
+
+/** Dépose la mission dans le fil unique de l’agent (AP-46). */
+async function startMission(task: ClaimedTask) {
+  const thread = await ensureThread(task.agent ?? undefined, {
+    name: task.agentName,
+    provider: task.provider,
+    model: task.model,
+    effort: task.effort,
+  });
+  await useAgents.getState().ensureLoaded(thread);
+  const conversation = useAgents.getState().loaded[thread];
+  try {
+    if (!conversation) throw new Error(useAgents.getState().loadError ?? "Le fil de l’agent est illisible.");
+    await invoke("agents.tasks.attach", {
+      id: task.id,
+      conversation: thread,
+      thread: true,
+      provider: conversation.provider,
+      model: conversation.model ?? null,
+    });
+  } catch (error) {
+    // Refus du cœur (modèle secret) ou fil illisible : Alfred l’apprend, au lieu d’attendre pour rien.
+    await reportTask(task, { status: "failed", summary: errorMessage(error).slice(0, 600) }, "");
+    return;
+  }
+  const { coordinator } = task;
+  if (useAgents.getState().loaded[coordinator] && !useAgents.getState().loaded[coordinator].coordinator)
+    useAgents.getState().update(coordinator, { coordinator: true });
+  await runMission(task, thread, task.goal);
+}
+
+/** Reprend une mission coupée avant son compte rendu, dans le fil : elle a pu finir, ou attendre encore son tour. */
+async function resumeMission(task: ClaimedTask, thread: string) {
+  const { queued, turn } = missionState(task.id, thread);
+  if (queued.length || turn?.status === "running") return runMission(task, thread);
+  if (turn?.status === "done" && lastAssistantText(turn)) {
+    const { contract, message } = missionContract(turn);
+    return reportTask(task, contract, message);
+  }
+  const extra = task.message ? `\n\n${task.message}` : "";
+  return turn
+    ? runMission(task, thread, `${RESUME_MESSAGE}${extra}`, task.goal)
+    : runMission(task, thread, `${task.goal}${extra}`);
+}
+
+/** Précision ou arrêt d’une mission menée dans un fil : seuls ses propres tours sont touchés. */
+async function runMissionAction(task: ClaimedTask, thread: string) {
+  const store = useAgents.getState();
+  const { queued } = missionState(task.id, thread);
+  const last = store.loaded[thread]?.turns.at(-1);
+  const answering = last?.status === "running" && last.id.startsWith(missionId(task.id));
+  if (task.launch === "message") {
+    // Pendant un autre travail, la précision suit la mission dans la file au lieu de se glisser dans cette réponse.
+    await store.send(thread, missionMessage(task, task.message ?? ""), {
+      ...(answering ? { now: true, keepReply: true } : {}),
+      messageId: `${missionId(task.id)}${Date.now()}`,
+    });
+    return;
+  }
+  if (task.launch !== "stop") return;
+  missions.get(task.id)?.stop();
+  for (const item of queued) store.unqueue(thread, item.id);
+  if (answering) await store.cancel(thread);
+}
+
 async function startTask(task: ClaimedTask) {
+  if (task.thread) return startMission(task);
   const store = useAgents.getState();
   const coordinator = store.loaded[task.coordinator];
   const conversation = store.create({
@@ -224,6 +437,7 @@ async function resumeTask(task: ClaimedTask) {
     );
     return;
   }
+  if (task.thread) return resumeMission(task, id);
   const last = conversation.turns.at(-1);
   const finished = last && last.status === "done" ? lastAssistantText(last) : "";
   const contract = finished ? readContract(finished) : undefined;
@@ -257,6 +471,7 @@ async function continueTask(task: ClaimedTask) {
     : /^(Précision|Question) de la coordinatrice : /.test(task.message)
       ? task.message
       : `Précision de la coordinatrice : ${task.message}`;
+  if (task.thread) return runMission(task, id, task.message ?? RELAUNCH_MESSAGE, task.goal);
   await runTurn(task, id, `${text}\n\n${RETURN_CONTRACT}`);
 }
 
@@ -272,6 +487,7 @@ async function runAction(task: ClaimedTask) {
       await invoke("agents.tasks.defer", { id: task.id, text: task.message ?? "" });
       return;
     }
+    if (task.thread) return runMissionAction(task, conversation);
     await store.send(
       conversation,
       { text: `${task.message ?? ""}\n\n${RETURN_CONTRACT}`, attachments: [], contexts: [] },
@@ -281,7 +497,8 @@ async function runAction(task: ClaimedTask) {
   }
   await store.ensureLoaded(conversation);
   if (!useAgents.getState().loaded[conversation]) return;
-  if (task.launch === "stop") await store.cancel(conversation);
+  if (task.thread) await runMissionAction(task, conversation);
+  else if (task.launch === "stop") await store.cancel(conversation);
   else if (!useAgents.getState().loaded[conversation]?.archived) await store.archive(conversation);
 }
 

@@ -24,6 +24,9 @@ const KEPT: i64 = 500;
 /// Traces rendues au plus par une lecture.
 const MAX_READ: usize = 200;
 
+/// Celui qui fait un travail sans agent de métier : un délégué d’Alfred.
+pub const WORKER: &str = "worker";
+
 /// Nature d’une trace, celle que la vue montre (`AgentMessage` de socle-ui).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -32,6 +35,8 @@ pub enum Kind {
     Answer,
     MissionRequest,
     MissionReport,
+    /// Travail qu’Alfred confie, à un agent ou à un worker (AP-46).
+    Mission,
 }
 
 impl Kind {
@@ -42,6 +47,7 @@ impl Kind {
             Kind::Answer => "answer",
             Kind::MissionRequest => "missionRequest",
             Kind::MissionReport => "missionReport",
+            Kind::Mission => "mission",
         }
     }
 }
@@ -90,7 +96,7 @@ pub fn list(state: &AppState, limit: usize) -> AppResult<Vec<Value>> {
         .into_iter()
         .map(|agent| (agent.definition.id.clone(), agent.definition.name))
         .collect();
-    let name = |id: &str| names.get(id).cloned().unwrap_or_else(|| id.to_string());
+    let name = |id: &str| names.get(id).cloned().unwrap_or_else(|| if id == WORKER { crate::i18n::tr("Worker") } else { id.to_string() });
     let mut statement = db.prepare(
         "SELECT id, at, kind, from_agent, to_agent, text FROM (
            SELECT * FROM _alfred_agent_traces ORDER BY at DESC LIMIT ?1) ORDER BY at",

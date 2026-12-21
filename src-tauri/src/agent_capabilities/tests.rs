@@ -191,7 +191,9 @@ async fn a_card_agent_only_has_its_checked_capabilities_and_alfred_has_all() {
         crate::agent_tools::tools(&state, conversation).iter().filter_map(|tool| tool["name"].as_str().map(str::to_string)).collect()
     };
     // Alfred : toutes les capacités.
-    let alfred = names("alfred-1");
+    // Le travail lui-même se confie (AP-45) : c’est son worker qui en a les outils.
+    crate::agents::delegation::test_entrust(&state, "alfred-1", "worker-1");
+    let alfred = [names("alfred-1"), names("worker-1")].concat();
     for tool in TOOL_NAMES.iter().chain(&["db_query", "look_at_image", "memory_search"]) {
         assert!(alfred.iter().any(|name| name == tool), "Alfred n’a pas {tool}");
     }
@@ -242,6 +244,7 @@ async fn each_tool_calls_the_service_the_sdk_already_uses() {
     use crate::space::{FunctionDecl, IndexDecl, ModuleManifest};
     let (state, dir) = test_state();
     let space = state.space().unwrap();
+    crate::agents::delegation::test_entrust(&state, "alfred-1", "outils");
 
     // Documents : la lecture des documents des modules (`documents::extract_text`), par un chemin.
     let docx = dir.path().join("Contrat.docx");

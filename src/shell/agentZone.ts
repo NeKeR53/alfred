@@ -17,7 +17,7 @@ import { useAgents } from "../features/agent/store";
 import { CONVERSATION_STATE_LABEL, type ConversationState, conversationState } from "../features/agent/summary";
 import { openThread } from "../features/agent/threadActions";
 import { markFailuresSeen } from "../features/automations/supervision";
-import { pillWaitingStore } from "../features/pill/waiting";
+import { pillWaitingStore, type WaitingQuestion } from "../features/pill/waiting";
 import {
   ALFRED_AGENT,
   agentOfConversation,
@@ -46,7 +46,7 @@ export function agentEntries(
   headers: readonly ConversationHeader[],
   stateOf: (header: ConversationHeader) => ConversationState,
   agents: readonly (Pick<RosterAgent, "id" | "name"> & { alerts?: number })[],
-  waiting: readonly string[] = [],
+  waiting: readonly Pick<WaitingQuestion, "conversation">[] = [],
 ): AgentEntry[] {
   const alfred = agents.find((agent) => agent.id === ALFRED_AGENT) ?? { id: ALFRED_AGENT, name: "Alfred" };
   const all = [alfred, ...agents.filter((agent) => agent.id !== ALFRED_AGENT)];
@@ -60,7 +60,7 @@ export function agentEntries(
       : agent.id === BUILDER_AGENT
         ? { icon: "builder" as const }
         : {}),
-    questions: waiting.filter((conversation) => agentOf(conversation) === agent.id).length,
+    questions: waiting.filter(({ conversation }) => agentOf(conversation) === agent.id).length,
     ...(agent.alerts ? { alerts: agent.alerts } : {}),
     working: headers.some(
       (header) =>

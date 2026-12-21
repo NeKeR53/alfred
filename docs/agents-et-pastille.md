@@ -958,7 +958,8 @@ Les anciennes conversations « Pastille » et « Échanges avec … » restent d
 **Ce qui garde sa conversation.** Les automatisations, même déclenchées par la fiche d’un agent, et les tâches
 déléguées. Raison : le cœur leur réserve un identifiant (`auto-…`), un périmètre (A-15) et une dernière conversation
 (`last_conversation`) ; les fondre dans le fil mêlerait leurs passages et leurs accords à la discussion. Elles
-apparaissent dans l’historique de l’agent.
+apparaissent dans l’historique de l’agent. Remplacé par AP-46 pour une mission confiée à un agent : elle va dans son
+fil. Les passages d’automatisation gardent leur conversation.
 
 **Sessions derrière le fil.** Le fil reste entier à l’écran. Derrière, le message suivant ouvre une session neuve du
 harnais quand :
@@ -1687,6 +1688,54 @@ activé ». Remplace, pour ce cas, la carte d’accord d’AP-20 et le « naît 
   demande arrive, pas qui l’a inspirée : un mail lu par Alfred dans cette conversation reste un risque, tenu par une
   consigne.
 
+### AP-45. Alfred ne fait jamais le travail lui-même
+
+Demande (2026-12-21) : « je demande de lire mes 10 derniers mails, il le fait alors qu’il doit passer par un sous-agent » ;
+« soit il lance des workers, soit il lance un agent qui existe déjà ». Remplace, dans AP-43, « aucun agent : Alfred répond ».
+
+- **Causes.** AP-43 disait « aucun agent : réponds toi-même ». `delegate` et le guide des conversations disaient de ne
+  pas déléguer un petit travail ni une lecture. Une session reprise gardait les consignes de son début, donc ni la règle
+  ni les agents créés depuis. Rien ne bloquait.
+- **Règle.** Agent du métier, sinon **worker** : `alfred send_to_agent "mission"` sans `--agent` lance un délégué
+  d’Alfred, avec ses accès, son harnais, son modèle et son autonomie. Alfred propose ensuite l’agent si le domaine revient.
+- **Refus du cœur** (`refuses_hands_on`). Dans la conversation d’Alfred avec l’utilisateur : `run`, `call`, `db_query`,
+  `search`, `semantic_search`, `read_document`, `look_at_image`, `job_start`. Le refus donne la commande et les agents du
+  moment. Alfred garde `api`, la mémoire, les réunions, les réglages, les agents et les automatisations.
+- **Skills.** Alfred en voit les noms, pour les confier. L’outil de skills de son harnais est fermé.
+- **Session reprise.** La règle et la liste des agents partent avec le message suivant, une fois par changement.
+- **Exception.** Une réponse attendue en réunion (AP-13) : un délégué rendrait son compte rendu trop tard.
+- **Limites.** Une commande du système (`gog`, `curl`) lancée par le harnais n’est retenue que par la consigne. Un worker
+  ouvre une session de harnais : le premier résultat arrive quelques secondes plus tard.
+
+### AP-46. Un agent, un seul fil, d’où que vienne la demande
+
+Demande (2026-12-21) : « un seul fil de conversation, peu importe d’où ça vient » ; « ça délègue, ça tourne, je ne vois
+rien ». Remplace, dans AP-15, « une tâche confiée garde sa conversation » pour les missions confiées à un agent.
+
+- **Mission.** `send_to_agent --agent` dépose la mission dans le fil de l’agent, comme un message : « Alfred → Mails ·
+  Consigne ». Elle attend son tour si l’agent travaille. Le fil garde ses règles de session (AP-15), son harnais, ses
+  droits et son carnet : il n’est pas un délégué. Aucune conversation « … · délégué » n’est créée.
+- **Compte rendu.** L’agent répond en clair dans son fil, puis finit par un bloc `alfred-report`, caché à l’écran.
+  Sans bloc, sa réponse revient quand même à Alfred. Une question revient en `needs_information`.
+- **Suivi.** Le fil d’Alfred montre le départ et le retour (traces) ; le nom de l’agent ouvre son fil. Le panneau
+  d’Alfred liste la mission ouverte, « Voir » ouvre le fil.
+- **Arrêt.** Arrêter ou archiver la mission ne touche que ses propres tours, jamais ce que l’utilisateur a demandé dans
+  le même fil. Un fil ne s’archive pas.
+- **Builder.** L’accord sur une maquette vaut dans le fil d’Alfred comme dans celui de Builder.
+- **Ce qui garde sa conversation.** Un worker (il n’est pas un agent, donc sans fil) ; le délégué d’un agent ; un travail
+  tenu à un module ; un passage d’automatisation, borné à son dossier (A-15), dont le compte rendu va au responsable.
+- **Modèle secret.** Alfred sur un modèle secret ne confie rien à un fil sur un modèle public (contrôlé à l’envoi).
+
+### AP-47. Le panneau ne montre que ce qui est vrai maintenant
+
+Demande (2026-12-21) : « Alfred est arrêté et j’ai travaux en cours » ; « Voir ne fait rien » ; « un ancien plan toujours là ».
+
+- **Plan.** Il ne se montre que pendant la réponse qui l’a posé.
+- **Question.** Elle vit dans la pastille, pas dans le fil. Le panneau montre son texte. « Voir » ramène sa carte, même
+  fermée par Échap (`pill.reveal`). « Retirer la question » l’enlève (`pill.forget`).
+- **Réponse arrêtée.** Les questions qu’elle a posées partent avec elle (`pill.withdraw`) ; les plus anciennes restent.
+- **Mission rendue avec une question.** Elle est finie : elle quitte les travaux en cours.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -1712,6 +1761,8 @@ activé ». Remplace, pour ce cas, la carte d’accord d’AP-20 et le « naît 
 21. AP-41 : après un appui court, la dictée part au silence.
 22. AP-42 et AP-43 : une conversation par agent, fiche courte, création complète ; Alfred délègue d’abord.
 23. AP-44 : nouvel agent avec tous les droits, actif dès que l’utilisateur le demande.
+24. AP-45 : Alfred confie tout travail, à un agent ou à un worker ; le cœur lui refuse de le faire.
+25. AP-46 et AP-47 : missions dans le fil unique de l’agent ; panneau sans plan ni question périmés.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

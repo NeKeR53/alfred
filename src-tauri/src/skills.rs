@@ -544,6 +544,29 @@ pub fn instructions(space_dir: &Path) -> Option<String> {
     ))
 }
 
+/// Skills actifs pour Alfred, qui les confie sans s’en servir (AP-45) : leurs noms et à quoi ils servent, sans chemin.
+pub fn names_to_entrust(space_dir: &Path) -> Option<String> {
+    let space = Space { root: space_dir.to_path_buf() };
+    let lines: Vec<String> = active_skills(&space)
+        .ok()?
+        .into_iter()
+        .take(MAX_IN_INSTRUCTIONS)
+        .map(|skill| match skill.description {
+            Some(description) if description.chars().count() > 120 => {
+                format!("- {} : {}…", skill.name, description.chars().take(120).collect::<String>().trim_end())
+            }
+            Some(description) => format!("- {} : {description}", skill.name),
+            None => format!("- {}", skill.name),
+        })
+        .collect();
+    (!lines.is_empty()).then(|| {
+        format!(
+            "Skills de l’espace de travail. Tu ne t’en sers pas : tes agents et tes workers les ont. Nomme-les dans la fiche d’un agent, ou dans une mission si l’utilisateur demande ce skill.\n{}",
+            lines.join("\n")
+        )
+    })
+}
+
 /// « module » d’un skill dans les consignes : le module et les fonctions qu’il apporte au skill.
 fn module_line(space: &Space, module: &str) -> String {
     let functions: Vec<String> = space

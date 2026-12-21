@@ -209,6 +209,10 @@ pub async fn handle(state: &Arc<AppState>, conversation: &str, body: &Value) -> 
     if rest.iter().any(|value| value == "--help" || value == "-h") {
         return Ok(Value::String(command_help(state, conversation, &command)?));
     }
+    // Alfred confie le travail (AP-45) : le refus dit comment, au lieu de « Commande inconnue ».
+    if let Some(refused) = crate::agent_roster::refuses_hands_on(state, conversation, &command) {
+        return Err(refused);
+    }
     // `alfred api` et `alfred run` portent la capacité « Services en ligne » : un agent à fiche sans elle ne les a pas.
     if crate::code_mode::COMMANDS.iter().any(|(name, _, _)| *name == command) && crate::agent_tools::scope_of(state, conversation).is_none() {
         if let Some(refused) = crate::agent_capabilities::refuses(state, conversation, &command) {
@@ -503,10 +507,15 @@ fn summary(description: &str, limit: usize) -> String {
 }
 
 fn short_help(state: &AppState, conversation: &str) -> String {
+    let hands_off = crate::agent_roster::hands_off(state, conversation);
     let mut lines = vec![
         "alfred <commande> [valeurs] [--option valeur]   (--json '{…}' accepté)".to_string(),
         "D’abord : `alfred guide <intention>` donne les étapes et les commandes exactes ; `alfred guide` liste les intentions.".to_string(),
-        "Lire des données : `alfred api` (fonctions, ou modules s’il y en a beaucoup ; `alfred api --cherche \"mots\"` trouve les plus proches), puis un seul `alfred run` pour tous les appels.".to_string(),
+        if hands_off {
+            "Tout travail se confie, même court : `alfred send_to_agent --agent <id> \"mission\"`, ou sans `--agent` pour un worker.".to_string()
+        } else {
+            "Lire des données : `alfred api` (fonctions, ou modules s’il y en a beaucoup ; `alfred api --cherche \"mots\"` trouve les plus proches), puis un seul `alfred run` pour tous les appels.".to_string()
+        },
         String::new(),
     ];
     // Les commandes d’un groupe (`group`, les agents) tiennent sur une ligne : leurs noms ; `alfred help <commande>`
@@ -533,6 +542,9 @@ fn short_help(state: &AppState, conversation: &str) -> String {
         }
     }
     for (name, _, description) in OWN_COMMANDS.iter().chain(crate::code_mode::COMMANDS) {
+        if crate::agent_roster::refuses_hands_on(state, conversation, name).is_some() {
+            continue;
+        }
         lines.push(format!("  {name:<18} {}", summary(description, 84)));
     }
     lines.join("\n")

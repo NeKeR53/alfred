@@ -1185,6 +1185,20 @@ fn builder_mission_lines(space: &Space) -> Vec<String> {
     ]
 }
 
+/// Règles d’une mission qu’Alfred confie dans le fil de l’agent (AP-46) : elles partent avec le message, car le fil
+/// garde ses consignes de tous les jours.
+pub fn mission_rules(agent: &str) -> String {
+    let mut lines = vec![
+        "Alfred te confie cette mission pour l’utilisateur. Tu la mènes dans ton fil, que l’utilisateur peut lire et où il peut te répondre ; Alfred reçoit ton compte rendu.",
+        "Fais la mission toi-même, dans ce tour : ne la confie pas avec `alfred delegate`.",
+    ];
+    if agent == BUILDER {
+        lines.push("Nouvelle page ou changement de structure : montre d’abord la maquette (`alfred mockup`), puis finis ton tour par `needs_information`, avec le chemin complet de l’image et tes choix en une phrase dans `summary`. Alfred demande l’accord et te relance avec la réponse. Cette règle passe avant « Personne ne répond » du guide.");
+        lines.push("Pose ton plan au début et avance-le à chaque étape : l’utilisateur le suit dans la pastille. Étapes courtes, 30 caractères au plus.");
+    }
+    lines.join("\n")
+}
+
 /// Ce que tout agent hors Alfred apprend de son carnet et des autres agents.
 fn shared_lines(space: &Space, agent: &str) -> Vec<String> {
     let mut lines = vec![
@@ -1603,6 +1617,41 @@ pub fn refuses_build(state: &AppState, conversation: &str, name: &str, new_clien
     }))
 }
 
+/// Outils du travail lui-même (services, données, documents) : Alfred les confie (AP-45). Il garde `api`, la mémoire, les
+/// réunions, les réglages, les agents et les automatisations.
+const HANDS_ON_TOOLS: [&str; 8] = ["run", "call", "db_query", "search", "semantic_search", "read_document", "look_at_image", "job_start"];
+
+/// Cette conversation est-elle celle où Alfred parle à l’utilisateur (AP-45) ? Il y délègue tout travail. Ni celle d’un
+/// worker qu’il a lancé, ni une conversation tenue à un module, une page ou un passage d’automatisation.
+pub fn hands_off(state: &AppState, conversation: &str) -> bool {
+    agent_of(state, conversation) == ALFRED
+        && crate::agent_tools::scope_of(state, conversation).is_none()
+        && !crate::agents::delegation::is_delegate_conversation(state, conversation)
+}
+
+/// Travail qu’Alfred ferait lui-même : refusé avec la commande qui le confie et les agents du moment. Le refus vaut
+/// aussi pour une session reprise, qui garde ses premières consignes. Une réponse attendue en réunion passe : elle
+/// n’a pas le temps d’un délégué.
+pub fn refuses_hands_on(state: &AppState, conversation: &str, name: &str) -> Option<AppError> {
+    if !HANDS_ON_TOOLS.contains(&name) || !hands_off(state, conversation) || crate::pill::meeting::answering(conversation) {
+        return None;
+    }
+    let agents: Vec<String> = all(state)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|agent| !agent.built_in && agent.valid && agent.error.is_none())
+        .map(|agent| format!("- {} (`{}`) : {}", agent.definition.name, agent.definition.id, agent.definition.mission))
+        .collect();
+    let team = if agents.is_empty() {
+        "Aucun agent de métier n’existe encore.".to_string()
+    } else {
+        format!("Un de ces agents couvre la demande : `alfred send_to_agent --agent <id> \"mission complète\"`.\n{}\nAucun ne la couvre :", agents.join("\n"))
+    };
+    Some(AppError::new(format!(
+        "Tu ne fais pas ce travail toi-même, même court : tu le confies et tu restes disponible. {team} `alfred send_to_agent \"mission complète\"`, sans `--agent`, lance un worker qui a tous tes accès. Dis en une phrase que c’est en cours, puis termine ton tour : le compte rendu te revient ici."
+    )))
+}
+
 /// Outils d’équipe refusés à Builder et à ses délégués : il ne fait que des pages et des modules (AP-37).
 const TEAM_TOOLS: [&str; 3] = ["propose_agent", "create_automation", "remove_automation"];
 
@@ -1658,9 +1707,9 @@ pub fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
     if agent == ALFRED && !delegate {
         list.push(tool(
             "send_to_agent",
-            "Confie une mission à un agent (`alfred agents` les liste) : il la mène dans sa propre conversation, et son compte rendu revient ici comme un message. `mission` : l’objectif complet (l’agent ne voit pas cette conversation). Termine ton tour ensuite.",
-            json!({ "agent": { "type": "string" }, "mission": { "type": "string" }, "key": { "type": "string" } }),
-            &["agent", "mission"],
+            "Confie une mission, même courte : elle avance dans sa propre conversation, et son compte rendu revient ici comme un message. `agent` : l’agent du métier (`alfred agents` les liste) ; omis, un worker temporaire avec tes accès (services, skills, données). `mission` : l’objectif complet (il ne voit pas cette conversation). `key` : titre court montré à l’utilisateur (« Lire les mails »). `module`, pour un worker seulement : un module qui a son propre modèle (erreur `module-model`). Plusieurs parties indépendantes : une commande par partie. Termine ton tour ensuite.",
+            json!({ "mission": { "type": "string" }, "agent": { "type": "string" }, "key": { "type": "string" }, "module": { "type": "string" } }),
+            &["mission"],
         ));
     }
     if agent != ALFRED && !delegate {
@@ -1730,12 +1779,15 @@ fn list_for_agent(state: &AppState) -> AppResult<Value> {
     Ok(json!({ "agents": agents }))
 }
 
-/// Mission confiée par Alfred : une tâche de la délégation, menée par l’agent visé dans sa conversation.
+/// Mission confiée par Alfred : une tâche de la délégation, menée par l’agent visé dans sa conversation, ou par un
+/// worker (délégué d’Alfred, AP-45) si aucun agent n’est nommé.
 pub(crate) fn send_to_agent(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
     if agent_of(state, conversation) != ALFRED {
         return Err(AppError::new("Seul Alfred confie des missions ; entre agents, `ask_agent` et `tell_agent`."));
     }
-    let target: String = arg(args, "agent")?;
+    let Some(target) = opt_arg::<String>(args, "agent")?.filter(|agent| !agent.trim().is_empty()) else {
+        return send_to_worker(state, conversation, args);
+    };
     if target == ALFRED {
         return Err(AppError::new("Un agent ne s’écrit pas à lui-même."));
     }
@@ -1752,6 +1804,35 @@ pub(crate) fn send_to_agent(state: &AppState, conversation: &str, args: &Value) 
                 "Mission confiée à {}. Son compte rendu reviendra ici comme un message : termine ton tour.",
                 agent.definition.name
             ));
+            value
+        }),
+        None => Err(AppError::new("La délégation est indisponible.")),
+    }
+}
+
+/// Titre d’un worker sans `key` : le début de sa mission, dans la limite d’une clé de tâche (60 octets).
+fn worker_key(mission: &str) -> String {
+    let mut key: String = mission.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(48).collect();
+    while key.len() > 60 {
+        key.pop();
+    }
+    key.trim_end().to_string()
+}
+
+/// Worker : un délégué d’Alfred, avec ses accès, son harnais et son autonomie.
+fn send_to_worker(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
+    let mission = trimmed(&arg::<String>(args, "mission")?);
+    let key = opt_arg::<String>(args, "key")?
+        .map(|key| key.trim().to_string())
+        .filter(|key| !key.is_empty())
+        .unwrap_or_else(|| worker_key(&mission));
+    let mut task = json!({ "key": key, "goal": mission, "mode": crate::agents::delegation::widest_mode(state, conversation) });
+    if let Some(module) = opt_arg::<String>(args, "module")? {
+        task["module"] = json!(module);
+    }
+    match crate::agents::delegation::call(state, conversation, "delegate", &json!({ "tasks": [task] })) {
+        Some(result) => result.map(|mut value| {
+            value["next"] = json!("Worker lancé. Son compte rendu reviendra ici comme un message : dis en une phrase que c’est en cours, puis termine ton tour.");
             value
         }),
         None => Err(AppError::new("La délégation est indisponible.")),
@@ -2000,8 +2081,8 @@ mod tests {
                 assert!(listed(builder).iter().any(|tool| tool == name), "{builder} {name}");
             }
         }
-        // Lire, chercher, regarder une page et ajouter un compte restent à Alfred ; un nouveau service, non.
-        for name in ["db_query", "page_screenshot", "memory_search", "declare_client"] {
+        // Sa mémoire, regarder une page et ajouter un compte restent à Alfred ; un nouveau service, non.
+        for name in ["page_screenshot", "memory_search", "declare_client"] {
             assert!(refuses_build(&state, "fil", name, false).is_none(), "{name}");
         }
         assert!(refuses_build(&state, "fil", "declare_client", true).is_some());
@@ -2009,6 +2090,45 @@ mod tests {
         assert!(refused.contains("send_to_agent --agent builder"), "{refused}");
         let report = crate::agent_tools::run_tool(&state, "aide-alfred", "place_page", &json!({ "title": "X" })).await.unwrap_err().message;
         assert!(report.contains("needs_information"), "{report}");
+    }
+
+    /// AP-45 : Alfred ne travaille jamais lui-même. Refusé par la CLI, il lance un worker, qui a ces outils.
+    #[tokio::test]
+    async fn alfred_entrusts_every_piece_of_work_to_an_agent_or_a_worker() {
+        let (state, _dir) = test_state();
+        let cli = |conversation: &'static str, argv: Value| {
+            let state = state.clone();
+            async move { crate::agent_cli::handle(&state, conversation, &json!({ "argv": argv })).await }
+        };
+        let listed = |conversation: &str| -> Vec<String> {
+            crate::agent_tools::tools(&state, conversation).iter().filter_map(|tool| tool["name"].as_str().map(str::to_string)).collect()
+        };
+        let alone = cli("fil", json!(["run", "return 1"])).await.unwrap_err().message;
+        assert!(alone.contains("Aucun agent de métier") && alone.contains("lance un worker"), "{alone}");
+        // L’agent créé depuis est nommé dans le refus, même si la session garde ses premières consignes.
+        let mails = new_agent(&state, "Mails");
+        bind(&state, "c-mails", &mails).unwrap();
+        for name in HANDS_ON_TOOLS {
+            let refused = cli("fil", json!([name, "x"])).await.unwrap_err().message;
+            assert!(refused.contains("- Mails (`mails`)") && refused.contains("send_to_agent"), "{name} {refused}");
+            assert!(!listed("fil").iter().any(|tool| tool == name), "{name}");
+            assert!(refuses_hands_on(&state, "c-mails", name).is_none(), "un agent travaille : {name}");
+        }
+        for name in ["api", "memory_search", "meeting_start", "create_automation", "propose_agent"] {
+            assert!(refuses_hands_on(&state, "fil", name).is_none(), "{name}");
+        }
+        // Sans `--agent` : un worker, titré par sa mission, délégué d’Alfred, qui travaille.
+        let sent = cli("fil", json!(["send_to_agent", "Lis les 10 derniers mails et résume-les."])).await.unwrap();
+        assert!(sent["next"].as_str().unwrap().contains("Worker lancé"), "{sent}");
+        let claimed = crate::agents::delegation::claim(&state, None, &[], &[]).unwrap();
+        assert_eq!(claimed.len(), 1);
+        assert!(claimed[0]["agent"].is_null(), "{claimed:?}");
+        assert_eq!(claimed[0]["goal"], "Lis les 10 derniers mails et résume-les.");
+        assert_eq!(claimed[0]["key"], "Lis les 10 derniers mails et résume-les.");
+        crate::agents::delegation::attach(&state, claimed[0]["id"].as_str().unwrap(), "worker").unwrap();
+        assert!(!hands_off(&state, "worker"));
+        assert!(listed("worker").iter().any(|tool| tool == "db_query"));
+        assert!(worker_key(&"é".repeat(80)).len() <= 60);
     }
 
     /// AP-37 : agents et automatisations se demandent à Alfred ; Builder ne fait que des pages et des modules.

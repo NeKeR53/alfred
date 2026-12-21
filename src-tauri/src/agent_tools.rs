@@ -252,7 +252,9 @@ pub(crate) async fn run_tool(state: &Shared, conversation: &str, name: &str, arg
     // Alfred confie la construction à Builder (AP-35) : refusé ici, le chemin des agents ; les contrôles internes d’Alfred
     // appellent `call_tool`.
     let new_client = name == "declare_client" && crate::creator_access::new_client(state, arguments);
-    let refused = crate::agent_roster::refuses_build(state, conversation, name, new_client);
+    let refused = crate::agent_roster::refuses_build(state, conversation, name, new_client)
+        // Le travail lui-même se confie aussi (AP-45).
+        .or_else(|| crate::agent_roster::refuses_hands_on(state, conversation, name));
     // Créer demande le droit d’écrire dans un marketplace ; demandé avant le verrou, car il peut attendre le réseau.
     let allowed = crate::creator_access::require_for_tool(state, name, arguments).await.and_then(|()| refused.map_or(Ok(()), Err));
     // Un agent appelle souvent plusieurs outils à la fois : ceux qui réécrivent un manifeste passent un par un, sinon
@@ -1190,6 +1192,8 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         list.extend(crate::agent_folders::tools(state, conversation));
         // Capacités d’Alfred (AP-14) : réunions, documents, recherche, notifications, tâches de fond.
         list.extend(crate::agent_capabilities::tools());
+        // Alfred confie le travail (AP-45) : ces outils sont à ses agents et à ses workers.
+        list.retain(|tool| tool["name"].as_str().is_none_or(|name| crate::agent_roster::refuses_hands_on(state, conversation, name).is_none()));
         // Un seul fil par agent (AP-15) : l’agent demande une session neuve pour un sujet nouveau.
         list.extend(crate::agent_sessions::tools(state, conversation));
         // Questions dans la pastille (AP-3) : pas pour une tâche déléguée, que personne ne regarde.

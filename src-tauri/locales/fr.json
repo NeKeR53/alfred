@@ -450,6 +450,7 @@
   "Cette conversation est trop volumineuse pour être enregistrée.",
   "Cette conversation n’a encore rien délégué.",
   "Cette conversation n’a pas été lancée par ce module.",
+  "Cette conversation n’est pas le fil d’un agent.",
   "Cette conversation ne répartit pas le travail : l’utilisateur doit la désigner coordinatrice.",
   "cette conversation tourne sur un modèle public, son rapport reste dans la conversation du délégué.",
   "Cette demande d’accord n’est plus en attente.",
@@ -479,6 +480,7 @@
   "Cette tâche de fond n’existe pas.",
   "Cette tâche est déjà terminée.",
   "Cette tâche est finie : relance-la avec `relaunch_task` et ta consigne (`instruction`).",
+  "Cette tâche n’a pas d’agent : elle n’a pas de fil.",
   "Cette tâche n’appartient pas à cette conversation.",
   "Cette tâche n’existe pas.",
   "Cette tâche ne s’arrête pas seule, ou elle est déjà terminée.",
@@ -1100,6 +1102,7 @@
   "La tâche « {0} » vise le module « {module} », absent de l’espace : `alfred api` liste les modules.",
   "La tâche « {0} » vise un dossier introuvable.",
   "La tâche a dépassé {MAX_STEPS} étapes sans se terminer.",
+  "La tâche ne part pas : {refused}",
   "la transcription",
   "la valeur",
   "La valeur d’un champ",
@@ -1726,6 +1729,7 @@
   "Trop de sources : {0} pour {MAX_SOURCES} au plus.",
   "Tu as déjà {mine} activités en cours ({MAX_PER_CONVERSATION} au plus) : termine celles qui sont finies (`activity_end`) avant d’en ouvrir une autre.",
   "Tu as déjà {mine} questions en attente dans la pastille : attends leurs réponses.",
+  "Tu ne fais pas ce travail toi-même, même court : tu le confies et tu restes disponible. {team} `alfred send_to_agent \"mission complète\"`, sans `--agent`, lance un worker qui a tous tes accès. Dis en une phrase que c’est en cours, puis termine ton tour : le compte rendu te revient ici.",
   "Type « {0} » invalide pour « {1} ».",
   "Type d’entrée du coffre inconnu : « {kind} ».",
   "Type de cible inconnu : « {kind} ». Attendu : module, section ou page.",
@@ -1825,5 +1829,6 @@
   "wav manquant",
   "Webhook désigné par « module/identifiant » attendu : « {hook} ».",
   "Windows refuse d’ouvrir le bureau à l’agent ({error}).",
-  "Windows refuse de lancer le processus (erreur {error})."
+  "Windows refuse de lancer le processus (erreur {error}).",
+  "Worker"
 ]

@@ -33,6 +33,7 @@ import { type Automation, fromSpace } from "../../automations/model";
 import { automationsStore } from "../../automations/store";
 import { resumeWithAgent } from "../../automations/supervision";
 import { asView, type PillActivity, stopActivity } from "../../pill/activities";
+import { forgetQuestion, revealQuestion } from "../../pill/api";
 import { pillWaitingStore } from "../../pill/waiting";
 import { folderLabel, useAgentFolders } from "../../roster/AgentFolders";
 import { AgentIcon } from "../../roster/agentIcon";
@@ -49,7 +50,6 @@ import {
   workingAgents,
 } from "../../roster/store";
 import { changesValue, useConversationTasks, useSpaceChanges, useToday, useWorkspaceGit } from "../ConversationList";
-import { conversationLabel } from "../conversationTree";
 import { PROVIDER_LABEL } from "../harness/types";
 import { formatDateTimeShort } from "../lib/delivery";
 import type { Conversation, ConversationHeader } from "../model";
@@ -58,6 +58,7 @@ import { useShowsPlanInPanel } from "../planPanel";
 import { useAgents } from "../store";
 import { conversationState } from "../summary";
 import { MAX_SESSION_TURNS, sessionHoursOf } from "../thread";
+import { openThread } from "../threadActions";
 import {
   type AgentPanelData,
   agentPanelStore,
@@ -188,9 +189,14 @@ const EXCHANGE_STATUS: Record<string, keyof Labels["exchanges"]["statuses"]> = {
   asked: "pending",
 };
 
-/** Une mission encore ouverte compte parmi les travaux en cours. */
+/**
+ * Une mission encore ouverte compte parmi les travaux en cours. Rendue avec une question (`needs_information`), elle est
+ * finie : Alfred a la question et la pose.
+ */
 const isOpenMission = (line: ExchangeLine) =>
-  Boolean(line.status) && ["waiting", "running", "pending"].includes(EXCHANGE_STATUS[line.status ?? ""] ?? "");
+  Boolean(line.status) &&
+  line.status !== "needs_information" &&
+  ["waiting", "running", "pending"].includes(EXCHANGE_STATUS[line.status ?? ""] ?? "");
 
 function exchangeItem(p: Labels, line: ExchangeLine): ProfileItem {
   const kinds = p.exchanges.kinds;
@@ -386,7 +392,7 @@ export function AgentDetails() {
   };
   // États partagés lus par sélection : seule une ligne de cet agent qui change redessine le panneau.
   const questions = pillWaitingStore.useStore(
-    useShallow((state) => (state.data ?? []).filter((id) => ownerOf(id) === agentId)),
+    useShallow((state) => (state.data ?? []).filter(({ conversation }) => ownerOf(conversation) === agentId)),
   );
   // Activités en cours : lues avec le panneau (pas de lecture de plus au démarrage), puis suivies par leur événement.
   const [liveActivities, setLiveActivities] = useState<PillActivity[] | undefined>(undefined);
@@ -420,6 +426,10 @@ export function AgentDetails() {
       },
       (error: unknown) => notify({ title: p.now.notStopped, description: errorMessage(error), tone: "error" }),
     );
+  const questionAction = (action: Promise<unknown>) =>
+    void action.catch((error: unknown) =>
+      notify({ title: p.now.questionGone, description: errorMessage(error), tone: "error" }),
+    );
   const today = useToday();
   const threadState = useAgents((state) =>
     threadHeader ? conversationState(threadHeader, state.runtime[threadHeader.id]) : "idle",
@@ -429,8 +439,13 @@ export function AgentDetails() {
     const turn = threadId ? state.loaded[threadId]?.turns.at(-1) : undefined;
     return turn?.status === "running" ? turn.user.text : undefined;
   });
-  const plan = planSection(conversation?.plan);
-  const steps = conversation?.plan ?? [];
+  // Le plan vaut pour la réponse qui l’a posé : l’agent arrêté ou en veille, un ancien plan n’est plus un travail.
+  const planLive = useAgents((state) => {
+    const runtime = activeId ? state.runtime[activeId] : undefined;
+    return Boolean(runtime?.planLive) && runtime?.status !== "idle";
+  });
+  const steps = (planLive && conversation?.plan) || [];
+  const plan = planSection(steps);
   const doneSteps = steps.filter((step) => step.status === "completed").length;
   const step =
     steps.find((candidate) => candidate.status === "inProgress") ?? steps.find((s) => s.status === "pending");
@@ -439,16 +454,19 @@ export function AgentDetails() {
 
   // Travaux en cours : ce qui attend l’utilisateur, ses activités, son plan, ses missions ouvertes.
   const works: ProfileItem[] = [
-    ...questions.map((id, index) => {
-      const header = headers.find((candidate) => candidate.id === id);
-      return {
-        id: `question-${id}-${index}`,
-        title: p.now.question,
-        meta: p.now.waitingIn(header && !header.thread ? conversationLabel(header) : p.now.inThread),
-        isPending: true,
-        action: { label: p.now.see, onPress: () => void useAgents.getState().show(id) },
-      };
-    }),
+    ...questions.map((asked) => ({
+      id: `question-${asked.id}`,
+      title: asked.question,
+      meta: p.now.waitingInPill,
+      isPending: true,
+      // La carte est dans la pastille, parfois fermée par Échap : « Voir » la ramène.
+      action: { label: p.now.see, onPress: () => questionAction(revealQuestion(asked.id)) },
+      details: (
+        <Text size="meta">
+          <Link onPress={() => questionAction(forgetQuestion(asked.id))}>{p.now.withdraw}</Link>
+        </Text>
+      ),
+    })),
     ...running.map((activity) => ({
       id: `activity-${activity.id}`,
       title: activity.label,
@@ -469,7 +487,25 @@ export function AgentDetails() {
           },
         ]
       : []),
-    ...missions.filter(isOpenMission).map((line) => exchangeItem(p, line)),
+    ...missions.filter(isOpenMission).map((line) => ({
+      ...exchangeItem(p, line),
+      // Confiée à un autre agent : « Voir » ouvre son fil, où elle se mène (AP-46).
+      ...(line.kind === "missionConfided"
+        ? {
+            action: {
+              label: p.now.see,
+              onPress: () =>
+                void openThread(line.peer).catch((error: unknown) =>
+                  notify({
+                    title: t.shell.agentZone.notOpened,
+                    description: errorMessage(error),
+                    tone: "error",
+                  }),
+                ),
+            },
+          }
+        : {}),
+    })),
   ];
   const tasksRunning = Boolean(tasks?.indicator);
 
@@ -509,7 +545,6 @@ export function AgentDetails() {
 
   // Le reste : une ligne par sujet, son résumé à droite.
   const more: ProfileMoreItem[] = [
-    ...(plan && !step ? [{ id: "plan", label: plan.title, meta: plan.indicator?.label, content: plan.content }] : []),
     ...(tasks && !tasksRunning ? [{ id: "tasks", label: tasks.title, content: tasks.content }] : []),
     ...(conversation && builder
       ? [

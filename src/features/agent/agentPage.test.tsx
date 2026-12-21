@@ -273,6 +273,17 @@ describe("page Agent", () => {
     );
     await findConversationTitle("Alfred");
     const panel = screen.getByLabelText("Détail");
+    const runs = (status: "responding" | "idle") =>
+      act(() =>
+        useAgents.setState((state) => ({
+          runtime: { ...state.runtime, c1: { status, approvals: [], questions: [], queued: [], planLive: true } },
+        })),
+      );
+    // L’agent est en veille : le plan d’une réponse passée n’est pas un travail en cours, ni un sujet du reste.
+    await within(panel).findByRole("region", { name: "Travaux en cours" });
+    expect(panel).not.toHaveTextContent("Créer la page");
+    expect(within(panel).queryByRole("button", { name: /^Plan/ })).toBeNull();
+    runs("responding");
     // Le plan est un travail en cours : son étape du moment, le reste au dépli.
     const section = await within(panel).findByRole("region", { name: "Travaux en cours" });
     const regions = within(panel).getAllByRole("region");
@@ -286,6 +297,12 @@ describe("page Agent", () => {
       ["Créer la page", "En cours"],
       ["Vérifier la page", "À faire"],
     ]);
+
+    // Arrêté avant la fin de son plan : il ne reste pas affiché.
+    runs("idle");
+    expect(section).not.toHaveTextContent("Créer la page");
+    runs("responding");
+    expect(section).toHaveTextContent("Créer la page");
 
     act(() =>
       useAgents.setState((state) => ({
@@ -302,8 +319,7 @@ describe("page Agent", () => {
         },
       })),
     );
-    // Terminé, il quitte les travaux en cours et rejoint le reste.
-    expect(await within(panel).findByRole("button", { name: /^Plan.*3 sur 3/ })).toBeInTheDocument();
+    // Terminé, il quitte les travaux en cours.
     expect(section).not.toHaveTextContent("Créer la page");
   });
 

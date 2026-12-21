@@ -529,7 +529,10 @@ export function ConversationList({
       ),
     },
   ];
-  const plan = planSection(active?.plan);
+  // Le plan vaut pour la réponse qui l’a posé : ensuite, il n’est plus d’actualité.
+  const activeRuntime = active && runtime[active.id];
+  const planLive = Boolean(activeRuntime?.planLive) && activeRuntime?.status !== "idle";
+  const plan = planLive ? planSection(active?.plan) : undefined;
   const detailSections: DetailSection[] = active
     ? [
         ...(plan ? [plan] : []),

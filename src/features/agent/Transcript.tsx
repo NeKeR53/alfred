@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronUp, Undo2 } from "lucide-react";
 import { memo, type ReactNode, useState } from "react";
 import {
+  AgentMessage,
   Alert,
   AttachmentChip,
   AttachmentList,
@@ -43,6 +44,7 @@ import {
   type ConversationRuntime,
   isNotice,
   type QueuedMessage,
+  splitReport,
   type Turn,
   type TurnItem,
   type UserMessage,
@@ -177,7 +179,7 @@ const AssistantEntry = memo(function AssistantEntry({
   onFork?: () => void;
 }) {
   const t = useT();
-  const shown = withoutAgentQuestion(content);
+  const shown = withoutAgentQuestion(splitReport(content).text);
   const citedImages = referencedLocalImages(shown);
   const citedFiles = referencedLocalFiles(shown);
   return (
@@ -509,6 +511,7 @@ const UserEntry = memo(function UserEntry({
   onFork?: () => void;
 }) {
   const t = useT();
+  const { mission } = turn.user;
   const delivery = turnDelivery(turn);
   // Pas encore pris par le modèle (envoi, ou reçu par le harnais qui le donnera à la prochaine étape) ou non envoyé :
   // l’état reste visible sous la bulle.
@@ -518,6 +521,20 @@ const UserEntry = memo(function UserEntry({
       : delivery.status === "failed"
         ? "failed"
         : undefined;
+  // Une mission n’est pas un message de l’utilisateur : la ligne dit qui la confie, et mène à son fil (AP-46).
+  if (mission)
+    return (
+      <AgentMessage
+        from={mission.from}
+        to={mission.to}
+        nature="task"
+        text={turn.user.text}
+        time={formatDateTimeShort(turn.startedAt)}
+        dateTime={new Date(turn.startedAt).toISOString()}
+        defaultExpanded
+        onOpenFrom={() => void useAgents.getState().show(mission.coordinator)}
+      />
+    );
   return (
     <UserBubble
       message={turn.user}

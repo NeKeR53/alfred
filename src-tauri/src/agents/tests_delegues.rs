@@ -369,3 +369,63 @@ async fn the_delegates_of_a_run_stop_when_it_reaches_its_maximum_duration() {
     let stops = claim(&state, None, &[], &[]).unwrap();
     assert_eq!(stops.iter().filter(|task| task["launch"] == "stop").count(), 2, "la coquille arrête les deux délégués : {stops:?}");
 }
+
+/// AP-46 : une mission d’Alfred se mène dans le fil unique de l’agent. Le fil garde ses droits, ne s’archive pas, et
+/// une interruption de session ne coupe pas la mission que l’interface suit.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mission_runs_in_the_single_thread_of_its_agent() {
+    let (state, _dir) = test_state();
+    veille(&state);
+    let command = |name: &'static str, args: Value| {
+        let state = state.clone();
+        async move { delegation::handle(&state, name, &args).await.unwrap() }
+    };
+    let send = |mission: &str| {
+        crate::agent_roster::send_to_agent(&state, "fil-alfred", &json!({ "agent": "veille", "mission": mission, "key": mission })).unwrap()
+    };
+    let status = |id: &str| -> String {
+        crate::space_db::open(&state.space().unwrap())
+            .unwrap()
+            .query_row("SELECT status FROM _alfred_agent_tasks WHERE id = ?1", [id], |row| row.get(0))
+            .unwrap()
+    };
+
+    send("Relances");
+    let task = claimed(&state, "fil-alfred").remove(0);
+    let id = task["id"].as_str().unwrap().to_string();
+    assert_eq!((&task["thread"], &task["agentName"], &task["launch"]), (&json!(true), &json!("Veille"), &json!("start")), "{task}");
+    assert!(task["rules"].as_str().unwrap().contains("dans ton fil"), "{task}");
+    // Le départ se lit dans le fil d’Alfred.
+    let traces = crate::agent_traces::list(&state, 10).unwrap();
+    assert_eq!((&traces[0]["kind"], &traces[0]["toName"]), (&json!("mission"), &json!("Veille")), "{traces:?}");
+
+    command("agents.tasks.attach", json!({ "id": id, "conversation": "fil-veille", "thread": true, "provider": "codex" })).await.unwrap();
+    // Le fil reste celui de l’agent : il parle, demande, tient son carnet.
+    assert!(!delegation::is_delegate_conversation(&state, "fil-veille") && !delegation::runs_for_another(&state, "fil-veille"));
+    assert_eq!(crate::agent_roster::agent_of(&state, "fil-veille"), "veille");
+    assert_eq!(delegation::coordinator_of(&state, "fil-veille").as_deref(), Some("fil-alfred"));
+
+    // Le fil change de session derrière la mission : l’interface la suit, elle continue.
+    delegation::session_closed(&state, "fil-veille");
+    assert_eq!(status(&id), "interrupted");
+    assert!(claim(&state, None, std::slice::from_ref(&id), &[]).unwrap().is_empty());
+    assert_eq!(status(&id), "running");
+
+    // Finie, elle ne tient plus le fil ; une relance y revient.
+    report(&state, &id, &json!({ "status": "success", "summary": "Fait." }), "Fait.").unwrap();
+    assert_eq!(delegation::coordinator_of(&state, "fil-veille"), None);
+    delegation::relaunch(&state, "fil-alfred", &id, Some("Encore Durand."), false).unwrap();
+    let again = claimed(&state, "fil-alfred").remove(0);
+    assert_eq!((&again["launch"], &again["thread"], &again["conversation"]), (&json!("continue"), &json!(true), &json!("fil-veille")));
+
+    // Arrêter Alfred arrête la mission seule : le fil n’est ni rendu à interrompre en entier, ni archivé.
+    assert!(delegation::stop(&state, "fil-alfred").unwrap().is_empty());
+    let stop = claim(&state, None, &[], &[]).unwrap();
+    assert_eq!((&stop[0]["launch"], &stop[0]["thread"]), (&json!("stop"), &json!(true)), "{stop:?}");
+    delegation::archive_task(&state, "fil-alfred", &id).unwrap();
+    assert!(claim(&state, None, &[], &[]).unwrap().is_empty(), "aucun archivage du fil");
+
+    // Un worker n’a pas de fil : il garde sa conversation.
+    crate::agent_roster::send_to_agent(&state, "fil-alfred", &json!({ "mission": "Lis les mails." })).unwrap();
+    assert_eq!(claimed(&state, "fil-alfred")[0]["thread"], false);
+}

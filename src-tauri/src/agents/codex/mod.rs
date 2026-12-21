@@ -961,11 +961,16 @@ pub(in crate::agents) fn fence_profile(options: &StartOptions, windows: bool) ->
 /// Un agent à fiche y ajoute son profil de permissions (`fence_profile`) : les conversations qui ont les mêmes
 /// réglages partagent leur processus.
 fn process_config(options: &StartOptions) -> Vec<String> {
-    // Alfred (AP-35) garde ses skills ; seul son profil de permissions le borne, comme un agent à fiche.
-    if !options.page_skills_only {
-        return fence_profile(options, cfg!(windows)).unwrap_or_default();
-    }
-    let mut config: Vec<String> = ["skills.include_instructions=false", "skills.bundled.enabled=false"]
+    // Un worker d’Alfred (AP-35) garde ses skills ; seul son profil de permissions le borne, comme un agent à fiche.
+    // Alfred lui-même confie (AP-45) : la liste des skills ne lui est pas montrée.
+    let hidden: &[&str] = if options.page_skills_only {
+        &["skills.include_instructions=false", "skills.bundled.enabled=false"]
+    } else if options.hands_off {
+        &["skills.include_instructions=false"]
+    } else {
+        &[]
+    };
+    let mut config: Vec<String> = hidden
         .iter()
         .flat_map(|value| ["-c".to_string(), value.to_string()])
         .collect();
@@ -1411,6 +1416,9 @@ mod tests {
             process_config(&page),
             ["-c", "skills.include_instructions=false", "-c", "skills.bundled.enabled=false"].map(String::from)
         );
+        // Alfred confie (AP-45) : la liste des skills ne lui est pas montrée.
+        let alfred = StartOptions { hands_off: true, ..StartOptions::default() };
+        assert_eq!(process_config(&alfred), ["-c", "skills.include_instructions=false"].map(String::from));
         assert!(process_config(&StartOptions::default()).is_empty());
     }
 

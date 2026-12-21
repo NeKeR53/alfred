@@ -1825,5 +1825,10 @@
   "Automatisation « {0} » active, à votre demande": "Automazione «{0}» attiva, come richiesto",
   "Elle se change ou se met en pause dans la page Activité.": "Si modifica o si mette in pausa nella pagina Attività.",
   "Sa fiche se change dans Réglages › Agents.": "La sua scheda si modifica in Impostazioni › Agenti.",
-  "Fiche incomplète, il manque : {0}. Donne à ce nouvel agent ses consignes et les skills de sa mission (une liste vide si c’est voulu).": "Scheda incompleta, manca: {0}. Dai a questo nuovo agente le sue istruzioni e gli skill della sua missione (un elenco vuoto se è voluto)."
+  "Fiche incomplète, il manque : {0}. Donne à ce nouvel agent ses consignes et les skills de sa mission (une liste vide si c’est voulu).": "Scheda incompleta, manca: {0}. Dai a questo nuovo agente le sue istruzioni e gli skill della sua missione (un elenco vuoto se è voluto).",
+  "Cette conversation n’est pas le fil d’un agent.": "Questa conversazione non è il filo di un agente.",
+  "Cette tâche n’a pas d’agent : elle n’a pas de fil.": "Questa attività non ha un agente, quindi non ha un filo.",
+  "La tâche ne part pas : {refused}": "L’attività non parte: {refused}",
+  "Tu ne fais pas ce travail toi-même, même court : tu le confies et tu restes disponible. {team} `alfred send_to_agent \"mission complète\"`, sans `--agent`, lance un worker qui a tous tes accès. Dis en une phrase que c’est en cours, puis termine ton tour : le compte rendu te revient ici.": "Non fai questo lavoro da solo, anche se è breve: lo affidi e resti disponibile. {team} `alfred send_to_agent \"missione completa\"`, senza `--agent`, avvia un worker con tutti i tuoi accessi. Di’ in una frase che è in corso, poi termina il turno: il resoconto torna qui.",
+  "Worker": "Worker"
 }

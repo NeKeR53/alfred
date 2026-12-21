@@ -57,6 +57,7 @@ import {
   type QueuedMessage,
   replayedHistory,
   requestTurn,
+  splitReport,
   type Turn,
   type TurnItem,
   type UserMessage,
@@ -400,19 +401,21 @@ function alfredInstructions(spaceDir: string, cwd: string, creator: boolean, del
   return [
     delegate
       ? "Tu es Alfred. Tu mènes ici une tâche confiée."
-      : "Tu es Alfred. Ta mission principale est de déléguer : chaque demande va à l’agent de son métier, et tu rends son résultat. Tu ne fais que ce qu’aucun agent ne couvre, et tu proposes alors de créer celui qui manque.",
+      : "Tu es Alfred. Ta mission principale est de déléguer, pour rester disponible : chaque travail va à l’agent de son métier, sinon à un worker. Tu ne fais jamais le travail toi-même.",
     `Son espace de travail est le dossier ${spaceDir} : pages, panneaux, fonctions et clients y sont rangés par module.`,
     guideLine(spaceDir, cwd),
-    `Construire n’est pas ton métier, c’est celui de Builder : créer, modifier, corriger, vérifier ou supprimer une page, un panneau, un module, une fonction, une table ou un connecteur, même pour une petite retouche. Tu n’as ni les outils de construction, ni ceux de vérification, et \`modules/\` est en lecture seule. N’essaie pas de les contourner. Cette règle passe avant les marches à suivre du guide.`,
+    `Construire n’est pas ton métier, c’est celui de Builder : créer, changer, vérifier ou supprimer une page, un panneau, un module, une fonction, une table ou un connecteur, même une petite retouche. \`modules/\` est en lecture seule : ne contourne pas. Cette règle passe avant le guide.`,
     delegate
       ? "Tu mènes une tâche confiée : si elle demande de construire, rends `needs_information` et dis-le."
       : creator
-        ? 'Une demande de construction : s’il manque une information qui change le résultat, pose ta question d’abord. Sinon, confie-la tout de suite par `alfred send_to_agent --agent builder "mission complète"` (Builder ne voit pas ta conversation : donne le besoin, la page ou le module concerné et les choix de l’utilisateur), dis en une phrase que Builder s’en occupe, puis termine ton tour. Son rapport revient ici comme un message. S’il rend `needs_information` avec une maquette, montre l’image en Markdown et demande « Valider cette maquette » ou « La retravailler » (`alfred-question`), puis transmets la réponse par `alfred relaunch_task`. Une suite ou une correction de son travail repart aussi par `relaunch_task`. Pour savoir où il en est : `alfred task_status`.'
+        ? 'Une demande de construction : s’il manque une information qui change le résultat, pose ta question d’abord. Sinon, confie-la tout de suite par `alfred send_to_agent --agent builder "mission complète"` (avec la page ou le module concerné). S’il rend `needs_information` avec une maquette, montre l’image en Markdown et demande « Valider cette maquette » ou « La retravailler » (`alfred-question`), puis transmets la réponse par `alfred relaunch_task`. Où il en est : `alfred task_status`.'
         : "Une demande de construction demande le profil créateur, que l’utilisateur choisit dans les Réglages : dis-le-lui en une phrase.",
-    'Écouter, enregistrer ou transcrire une réunion en direct : lance tout de suite `alfred meeting_start --title "Réunion"`, sans guide, aide ni question : sa demande vaut accord. Jamais sans qu’il le demande. Dis ensuite en une phrase que tu écoutes et termine ton tour, sans surveiller la transcription. `alfred meeting_stop` arrête, `alfred meeting_read` lit quand il te questionne.',
-    "Te reviennent : réglages, agents, automatisations, réunions, mémoire. `alfred guide <intention>` (lire, reglages, automatiser, capacites, theme, vue) donne les étapes. Lire des données : `alfred api`, `alfred run`. Regarder une page : `alfred page_screenshot <module/page>`. Chaque sortie d’`alfred` dit l’étape suivante (`next`) : suis-la.",
+    'Écouter ou transcrire une réunion en direct : lance tout de suite `alfred meeting_start --title "Réunion"`, sans guide ni question : sa demande vaut accord. Jamais sans demande. Dis que tu écoutes et termine ton tour. `alfred meeting_stop` arrête, `alfred meeting_read` lit quand il te questionne.',
+    delegate
+      ? "`alfred guide <intention>` (lire, capacites) donne les étapes. Lire des données : `alfred api`, `alfred run`. Erreur `module-model` : rends `needs_information` et nomme le module. Regarder une page : `alfred page_screenshot <module/page>`. Suis le `next` de chaque sortie d’`alfred`."
+      : "Te reviennent : réglages, agents, automatisations, réunions, mémoire. `alfred guide <intention>` (reglages, automatiser, capacites, theme, vue) donne les étapes. Regarder une page : `alfred page_screenshot <module/page>`. Suis le `next` de chaque sortie d’`alfred`.",
     "Non négociable : aucun secret dans l’espace ; pas de `git` dans l’espace ; ne modifie ni AGENTS.md, ni CLAUDE.md, ni docs/alfred/, ni .alfred/, ni alfred.json, ni les fichiers hors de ta tâche.",
-    "Un travail à plusieurs étapes : dis ce que tu as compris en une ou deux phrases et pose ton plan (outil de liste de tâches de ton harnais, sinon `alfred plan`), étapes de 30 caractères au plus. Une réponse simple se donne tout de suite. Vouvoie l’utilisateur, sans jargon : tes réponses sont lues à voix haute.",
+    "Un travail à plusieurs étapes : pose ton plan (liste de tâches de ton harnais, sinon `alfred plan`), étapes de 30 caractères au plus. Vouvoie l’utilisateur, sans jargon : tes réponses sont lues à voix haute.",
     "Réponds en français.",
   ].join("\n");
 }
@@ -421,9 +424,9 @@ function alfredInstructions(spaceDir: string, cwd: string, creator: boolean, del
 const isDelegate = (conversation: { parent?: string }) => Boolean(conversation.parent);
 
 /**
- * Règle de délégation d’Alfred (AP-8, AP-43) : l’agent du domaine fait le travail, même court ; sans agent, Alfred le fait
- * et propose d’en créer un. Chaque agent y est avec sa mission, sinon Alfred ne sait pas lequel couvre la demande.
- * Builder a déjà sa ligne (`alfredInstructions`).
+ * Règle de délégation d’Alfred (AP-8, AP-43, AP-45) : l’agent du domaine fait le travail, même court ; sans agent, un
+ * worker le fait, puis Alfred propose d’en créer un. Le cœur refuse le travail lui-même (`refuses_hands_on`). Chaque
+ * agent y est avec sa mission, sinon Alfred ne sait pas lequel couvre la demande. Builder a déjà sa ligne (`alfredInstructions`).
  */
 function delegationLines(): string {
   // `knownAgents` : tant que la liste n’est pas lue, les agents intégrés comptent déjà.
@@ -431,16 +434,20 @@ function delegationLines(): string {
     knownAgents(rosterStore.useStore.getState().data),
     isCreator(useShell.getState()),
   ).filter((agent) => agent.id !== ALFRED_AGENT && agent.id !== BUILDER_AGENT);
-  const propose =
-    "réponds toi-même, puis, si le domaine peut revenir (mails, tickets, agenda…), propose en une phrase l’agent qui s’en chargerait. Accord : `alfred propose_agent` avec tous ses réglages. Refus : n’insiste pas.";
-  if (!others.length) return `Aucun agent de métier n’existe encore : ${propose}`;
+  const worker =
+    'lance un worker, qui a tes accès : `alfred send_to_agent --key "titre court" "mission complète"` ; un par partie indépendante. Si le domaine peut revenir (mails, tickets…), propose avec son résultat l’agent qui s’en chargerait ; accord : `alfred propose_agent`, tous réglages donnés.';
+  const team = others.length
+    ? [
+        'Un de ces agents couvre la demande, même en partie : `alfred send_to_agent --agent <id> "mission complète"`.',
+        ...others.map((agent) => `- ${agent.name} (\`${agent.id}\`) : ${agent.mission}`),
+        `Aucun ne la couvre : ${worker}`,
+      ]
+    : [`Aucun agent de métier n’existe encore : ${worker}`];
   return [
-    "Avant toute action, regarde si un de ces agents couvre la demande :",
-    ...others.map((agent) => `- ${agent.name} (\`${agent.id}\`) : ${agent.mission}`),
-    'Un agent la couvre, même en partie, même pour une demande courte : confie-la-lui tout de suite par `alfred send_to_agent --agent <id> "mission complète"`. Tu ne lis pas ses données, tu n’utilises pas ses skills et tu ne prépares rien à sa place, même si tu saurais le faire. Il ne voit pas ta conversation : donne le besoin, les noms, les dates et les choix de l’utilisateur. Dis en une phrase qui s’en occupe, puis termine ton tour. Son compte rendu revient ici comme un message : rends le résultat à l’utilisateur (le texte d’un brouillon en entier). Une suite ou une correction repart par `alfred relaunch_task`. S’il échoue, dis-le et propose la suite, sans refaire son travail.',
-    "Exemple : « prépare une réponse à ce mail » va à l’agent des mails, jamais à toi.",
-    `Aucun ne la couvre : ${propose}`,
-    "Chacun a un carnet privé ; toi aussi (`alfred notebook_read`).",
+    ...team,
+    "Lire, chercher, résumer, rédiger, lancer une commande ou un skill se confie toujours, même court : « lis mes 10 derniers mails » part sans rien lire avant. Pas de sous-agent de ton harnais : l’utilisateur ne le suit pas. Seul, tu ne fais que converser, te souvenir et ce qui te revient.",
+    "La mission dit tout : besoin, noms, dates, choix. Dis en une phrase que c’est en cours et termine ton tour. Le compte rendu revient ici (détail : `alfred read_report <id>`) : rends le résultat, un brouillon en entier. Suite ou correction : `alfred relaunch_task`. Un échec se dit, sans refaire le travail.",
+    "Ton carnet privé : `alfred notebook_read`.",
   ].join("\n");
 }
 
@@ -683,6 +690,8 @@ export const useAgents = create<AgentState>((set, get) => {
   const reportToPill = (id: string, turn: Turn, question: string | undefined) => {
     const conversation = current(id);
     if (!conversation || conversation.parent || conversation.archived || turn.status === "cancelled") return;
+    // Une mission : Alfred en reçoit le compte rendu et le dit.
+    if (turn.user.mission) return;
     if (turn.id.startsWith(PILL_TURN) || requestTurn(conversation.turns)?.id.startsWith(AUTOMATION_TURN)) return;
     if (isViewed(id) && document.hasFocus()) return;
     const text = question || lastAssistantText(turn) || turn.error;
@@ -730,7 +739,7 @@ export const useAgents = create<AgentState>((set, get) => {
         turns: [...latest.turns.slice(0, -1), finished],
         updatedAt: Date.now(),
         unread: !viewed,
-        preview: plainText(lastAssistantText(finished)).slice(0, 200) || latest.preview,
+        preview: plainText(splitReport(lastAssistantText(finished)).text).slice(0, 200) || latest.preview,
         pendingQuestion: question,
       };
     });
@@ -967,6 +976,28 @@ export const useAgents = create<AgentState>((set, get) => {
     fail: failSilent,
   });
 
+  /** Règle de délégation que connaît la session ouverte de chaque conversation d’Alfred. */
+  const knownTeam = new Map<string, string>();
+
+  /** Conversation où Alfred parle à l’utilisateur : il y confie tout travail (AP-45). */
+  const delegates = (conversation: Conversation) =>
+    (conversation.agent ?? ALFRED_AGENT) === ALFRED_AGENT &&
+    !conversation.origin &&
+    !conversation.module &&
+    !isDelegate(conversation);
+
+  /**
+   * Texte du message, avec la règle de délégation si la session ne l’a pas : une session reprise garde les consignes de
+   * son début (`keep_first_instructions`), et un agent créé depuis n’y est pas. Elle ne part qu’une fois par changement.
+   */
+  const withTeam = (id: string, userMessage: UserMessage): string => {
+    const conversation = current(id);
+    const team = delegationLines();
+    if (!conversation || !delegates(conversation) || knownTeam.get(id) === team) return outgoingText(userMessage);
+    knownTeam.set(id, team);
+    return `${outgoingText(userMessage)}\n\n<contexte titre="Consigne d’Alfred à jour : elle remplace la précédente">\n${team}\n</contexte>`;
+  };
+
   /** Une reprise refusée par le CLI : la session est remplacée par une neuve qui rejoue l’historique. */
   const restartFresh = async (id: string, refusal: string) => {
     await dropSession(id);
@@ -977,7 +1008,7 @@ export const useAgents = create<AgentState>((set, get) => {
     patchTurn(id, (latest) => ({ ...latest, delivery: "sending" }));
     try {
       const session = await ensureSession(conversation, turn.id, refusal);
-      await session.send(outgoingText(turn.user), turn.user.attachments, turn.id);
+      await session.send(withTeam(id, turn.user), turn.user.attachments, turn.id);
     } catch (error) {
       failDelivery(id, turn.id, error);
       await finishTurn(id, "error");
@@ -988,6 +1019,8 @@ export const useAgents = create<AgentState>((set, get) => {
   const failDelivery = (id: string, turnId: string, error: unknown) => {
     // Comme `fail` de OneApp : le CLI qui n’a pas pu démarrer ou recevoir le message est fermé.
     stopSession(id);
+    // Le message portait peut-être la règle de délégation : elle repart avec le suivant.
+    knownTeam.delete(id);
     patchConversation(id, (conversation) => ({
       ...conversation,
       turns: conversation.turns.map((turn) =>
@@ -1265,7 +1298,7 @@ export const useAgents = create<AgentState>((set, get) => {
       // Le message quitte la file à l’accusé du harnais ; d’ici là, il se montre « en cours d’envoi ».
       setQueue(id, (items) => items.map((item) => (item.id === queuedId ? { ...item, sending: true } : item)));
       try {
-        await live.steer(outgoingText(queued.message), queued.message.attachments, queued.id);
+        await live.steer(withTeam(id, queued.message), queued.message.attachments, queued.id);
         if (!get().runtime[id]?.queued.some((item) => item.id === queuedId)) return;
         if (sessions.get(id)?.session !== live) {
           // La session s’est fermée pendant l’envoi (erreur, arrêt) : le message reste dans la file, prêt à repartir,
@@ -1472,8 +1505,10 @@ export const useAgents = create<AgentState>((set, get) => {
     }
     const shell = useShell.getState();
     const sessionText = sessionInstructions(conversation, pageInstructions, agentInstructions);
-    const open = (resumeSessionId: string | undefined, history?: string) =>
-      createSession({
+    const opened = { fresh: false, team: delegationLines() };
+    const open = (resumeSessionId: string | undefined, history?: string) => {
+      opened.fresh = resumeSessionId === undefined;
+      return createSession({
         provider: conversation.provider,
         cwd: conversation.cwd,
         // Une page agent n’ouvre pas tout l’espace à son harnais : seulement son dossier de travail.
@@ -1488,6 +1523,7 @@ export const useAgents = create<AgentState>((set, get) => {
         title: conversation.title,
         onEvent: onEvent(conversation.id, generation),
       });
+    };
     let session: HarnessSession | undefined;
     let refused = refusal;
     let shortened = false;
@@ -1545,6 +1581,8 @@ export const useAgents = create<AgentState>((set, get) => {
       throw new Error(messages().agent.store.sendStopped);
     }
     sessions.set(conversation.id, { session, signature: wanted });
+    // Une session neuve vient de recevoir la règle du jour ; une session reprise garde ce qu’elle savait.
+    if (opened.fresh) knownTeam.set(conversation.id, opened.team);
     const t = messages().agent.store;
     if (refused !== undefined) {
       // L’ancienne session n’est oubliée qu’une fois la neuve ouverte ; un harnais a pu déjà donner le nouvel identifiant.
@@ -1712,7 +1750,7 @@ export const useAgents = create<AgentState>((set, get) => {
       const session = await opening;
       // Arrêté pendant l’ouverture : le message ne part pas.
       if (current(id)?.turns.at(-1)?.id !== turn.id || current(id)?.turns.at(-1)?.status !== "running") return;
-      await timeStep("send", session.send(outgoingText(userMessage), userMessage.attachments, turn.id));
+      await timeStep("send", session.send(withTeam(id, userMessage), userMessage.attachments, turn.id));
     } catch (error) {
       if (current(id)?.turns.at(-1)?.id !== turn.id || current(id)?.turns.at(-1)?.status !== "running") return;
       failDelivery(id, turn.id, error);
@@ -2243,7 +2281,13 @@ export const useAgents = create<AgentState>((set, get) => {
 
     async cancel(id) {
       // Le tour est arrêté tout de suite à l’écran, sans attendre la confirmation du CLI.
-      const running = current(id)?.turns.at(-1)?.status === "running";
+      const turn = current(id)?.turns.at(-1);
+      const running = turn?.status === "running";
+      // Les questions que la réponse arrêtée a posées dans la pastille n’attendent plus.
+      if (running)
+        void invoke("pill.withdraw", { conversation: id, since: turn.startedAt }).catch((error: unknown) =>
+          console.warn("Questions de la réponse arrêtée non retirées :", error),
+        );
       interruptSession(id);
       if (running) await finishTurn(id, "cancelled");
     },

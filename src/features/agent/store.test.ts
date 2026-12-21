@@ -310,7 +310,7 @@ describe("conversation d’agent · un tour", () => {
     expect(sessions.at(-1)!.options.instructions).toContain("rends `needs_information`");
   });
 
-  it("Alfred délègue à l’agent du domaine, et propose d’en créer un quand il manque (AP-43)", async () => {
+  it("Alfred délègue à l’agent du domaine, sinon à un worker, et ne travaille jamais lui-même (AP-43, AP-45)", async () => {
     const mails = {
       ...builtInAgents()[0],
       id: "mails",
@@ -327,10 +327,37 @@ describe("conversation d’agent · un tour", () => {
     expect(covered).toContain("Ta mission principale est de déléguer");
     // La mission de l’agent est là : sans elle, Alfred ne sait pas qui couvre la demande.
     expect(covered).toContain("- Mails (`mails`) : Lit les mails et prépare les réponses.");
-    expect(covered).toContain("tu ne prépares rien à sa place");
+    expect(covered).toContain("Tu ne fais jamais le travail toi-même");
+    expect(covered).not.toContain("alfred run");
     const alone = await instructions([]);
     expect(alone).toContain("Aucun agent de métier n’existe encore");
+    expect(alone).toContain("lance un worker");
+    expect(alone).not.toContain("réponds toi-même");
     expect(alone).toContain("`alfred propose_agent`");
+    rosterStore.useStore.setState({ data: undefined });
+  });
+
+  it("une session déjà ouverte apprend l’agent créé depuis, une seule fois (AP-45)", async () => {
+    const mails = { ...builtInAgents()[0], id: "mails", name: "Mails", mission: "Lit les mails.", builtIn: false };
+    rosterStore.useStore.setState({ data: { agents: builtInAgents(), creator: false } });
+    const id = start();
+    const sent = () => vi.mocked(sessions.at(-1)!.session.send).mock.calls.map(([text]) => text);
+    const finish = () => sessions.at(-1)!.options.onEvent({ type: "status", status: "idle" } as never);
+    await useAgents.getState().send(id, message("Bonjour"));
+    // Session neuve : la règle est dans ses consignes, le message part tel quel.
+    expect(sent()).toEqual(["Bonjour"]);
+    finish();
+    await vi.waitFor(() => expect(lastTurn(id).status).not.toBe("running"));
+    rosterStore.useStore.setState({ data: { agents: [...builtInAgents(), mails], creator: false } });
+    await useAgents.getState().send(id, message("Lis mes 10 derniers mails"));
+    await vi.waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toMatch(/^Lis mes 10 derniers mails\n/);
+    expect(sent()[1]).toContain("- Mails (`mails`) : Lit les mails.");
+    finish();
+    await vi.waitFor(() => expect(lastTurn(id).status).not.toBe("running"));
+    await useAgents.getState().send(id, message("Merci"));
+    await vi.waitFor(() => expect(sent()).toHaveLength(3));
+    expect(sent()[2]).toBe("Merci");
     rosterStore.useStore.setState({ data: undefined });
   });
 

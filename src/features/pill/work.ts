@@ -114,7 +114,10 @@ function sendEnd({ step: _step, ...payload }: WorkPayload) {
 
 /** Le travail d’une conversation à montrer, ou `null`. */
 function workOf(id: string, conversation: Conversation, state: ConversationRuntime): WorkPayload | null {
-  const turn = conversation.turns.at(-1)?.id;
+  const last = conversation.turns.at(-1);
+  const turn = last?.id;
+  // Une mission menée dans le fil (AP-46) se montre dans l’activité de celui qui l’a confiée.
+  const coordinator = conversation.parent ?? last?.user?.mission?.coordinator;
   // Un passage d’automatisation a déjà son activité, tenue par le cœur.
   if (turn?.startsWith(AUTOMATION_TURN)) return null;
   const fromPill = turn?.startsWith(PILL_TURN) === true;
@@ -124,7 +127,7 @@ function workOf(id: string, conversation: Conversation, state: ConversationRunti
     conversation: id,
     worker,
     step: stepOf(conversation, state, worker.name),
-    ...(conversation.parent ? { coordinator: conversation.parent } : {}),
+    ...(coordinator ? { coordinator } : {}),
     ...(fromPill ? { pill: true } : {}),
   };
 }

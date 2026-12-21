@@ -76,10 +76,10 @@ describe("conversations rangées par agent", () => {
     const headers = [header("c1"), header("c2", "veille"), header("c3", "veille")];
     const working = workingAgents([...builtInAgents(), veille], false);
     const result = agentEntries(headers, (conversation) => (conversation.id === "c3" ? "working" : "idle"), working, [
-      "c2",
-      "c3",
-      "c1",
-      "inconnue",
+      { conversation: "c2" },
+      { conversation: "c3" },
+      { conversation: "c1" },
+      { conversation: "inconnue" },
     ]);
     const of = (id: string) => result.find((entry) => entry.id === id);
     // Une question d’une conversation inconnue revient à Alfred, comme la conversation elle-même.

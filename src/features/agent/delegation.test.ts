@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => {
     cancel: vi.fn(async () => undefined),
     archive: vi.fn(async () => undefined),
     unqueue: vi.fn(),
+    sendQueuedNow: vi.fn(async () => undefined),
   };
   const waitForTurn = vi.fn(async (): Promise<Record<string, unknown>> => ({ status: "done", items: [] }));
   return { invoke: vi.fn(), agents, waitForTurn };
@@ -23,9 +24,10 @@ vi.mock("../../lib/native", async (importOriginal) => ({
   invoke: mocks.invoke,
 }));
 vi.mock("./store", () => ({
-  useAgents: { getState: () => mocks.agents },
+  useAgents: { getState: () => mocks.agents, subscribe: () => () => undefined },
   waitForTurn: mocks.waitForTurn,
 }));
+vi.mock("./threadActions", () => ({ ensureThread: async (agent: string) => `fil-${agent}` }));
 
 import { useNotifications } from "../../shell/notifications";
 import { RELAUNCH_MESSAGE, RESUME_MESSAGE, RETURN_CONTRACT, runReadyTasks, stopDelegates } from "./delegation";
@@ -362,5 +364,131 @@ describe("arrêt des délégués d’une coordinatrice", () => {
     expect(useNotifications.getState().items).toContainEqual(
       expect.objectContaining({ title: "Délégués non arrêtés", description: "Base indisponible", tone: "error" }),
     );
+  });
+});
+
+/** Fil de l’agent Mails, tel que le magasin le tient : ce qui y est déposé attend, puis devient un tour. */
+function mailsThread(turns: Record<string, unknown>[] = []) {
+  const thread = { id: "fil-mails", provider: "codex", archived: false, turns } as (typeof mocks.agents.loaded)[string];
+  mocks.agents.loaded["fil-mails"] = thread;
+  const waiters: ((value: Record<string, unknown>) => void)[] = [];
+  mocks.waitForTurn.mockImplementation(() => new Promise((resolve) => waiters.push(resolve)));
+  return {
+    thread,
+    /** Le tour `id` finit : ceux qui attendent la fin d’un tour l’apprennent. */
+    end: async (id: string, content: string, status = "done") => {
+      const ended = { ...turn(status, content), id };
+      thread.turns = [...(thread.turns ?? []).filter((known) => known.id !== id), ended];
+      mocks.agents.runtime = {};
+      for (const resolve of waiters.splice(0)) resolve(ended);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    },
+  };
+}
+
+const report = (contract: Record<string, unknown>) =>
+  `Voici vos mails.\n\n\`\`\`alfred-report\n${JSON.stringify(contract)}\n\`\`\``;
+
+const mission = { agent: "mails", agentName: "Mails", thread: true, rules: "Règles de la mission", key: "mails" };
+
+/** Lance les tâches réclamées et rend les appels faits à Rust, sans attendre leur fin. */
+function run(task: Record<string, unknown>) {
+  const calls: [string, Record<string, unknown>][] = [];
+  let claims = [{ ...claimed({ provider: "claude" }), ...mission, ...task }];
+  mocks.invoke.mockImplementation(async (command: string, args: Record<string, unknown>) => {
+    calls.push([command, args]);
+    if (command === "agents.tasks.claim") return claims.splice(0);
+    if (command === "agents.tasks.report") return { coordinator: "coord", message: "Rapport" };
+    return null;
+  });
+  return {
+    calls,
+    reports: () => calls.filter(([command]) => command === "agents.tasks.report").map(([, args]) => args),
+    done: runReadyTasks(),
+    again: (action: Record<string, unknown>) => {
+      claims = [{ ...claimed({}), ...mission, ...task, ...action }];
+      return runReadyTasks();
+    },
+  };
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("mission dans le fil unique de l’agent (AP-46)", () => {
+  it("arrive comme un message du fil, sans autre conversation, et rend compte à la fin de son propre tour", async () => {
+    const fil = mailsThread();
+    const { calls, reports, done } = run({ id: "m1", goal: "Lis les 10 derniers mails." });
+    await settle();
+    expect(mocks.agents.create).not.toHaveBeenCalled();
+    expect(calls).toContainEqual([
+      "agents.tasks.attach",
+      { id: "m1", conversation: "fil-mails", thread: true, provider: "codex", model: null },
+    ]);
+    const [id, message, options] = mocks.agents.send.mock.calls[0] as [
+      string,
+      Record<string, unknown>,
+      { messageId: string },
+    ];
+    expect(id).toBe("fil-mails");
+    expect(message).toMatchObject({
+      text: "Lis les 10 derniers mails.",
+      mission: { task: "m1", coordinator: "coord", from: "Alfred", to: "Mails" },
+      contexts: [{ hidden: true, text: expect.stringContaining("Règles de la mission") }],
+    });
+    // Un tour de l’utilisateur finit d’abord : la mission attend encore dans la file.
+    mocks.agents.runtime = { "fil-mails": { queued: [{ id: options.messageId }] } };
+    fil.thread.turns = [{ ...turn("done"), id: "à moi" }];
+    await settle();
+    expect(reports()).toEqual([]);
+    await fil.end(options.messageId, report({ status: "success", summary: "10 mails lus." }));
+    await done;
+    expect(reports()).toEqual([
+      { id: "m1", contract: { status: "success", summary: "10 mails lus." }, text: "Voici vos mails." },
+    ]);
+  });
+
+  it("sans bloc lisible, la réponse elle-même revient ; une question revient comme telle", async () => {
+    for (const [content, contract] of [
+      ["Trois mails importants.", { status: "partial", summary: "Trois mails importants." }],
+      [
+        'Lequel ?\n```alfred-question\n{"question":"Quel compte ?"}\n```',
+        { status: "needs_information", questions: ["Quel compte ?"] },
+      ],
+    ] as const) {
+      mocks.agents.send.mockClear();
+      const fil = mailsThread();
+      const { reports, done } = run({ id: crypto.randomUUID() });
+      await settle();
+      const [, , options] = mocks.agents.send.mock.calls[0] as [string, unknown, { messageId: string }];
+      await fil.end(options.messageId, content);
+      await done;
+      expect(reports()[0]?.contract).toMatchObject(contract);
+    }
+  });
+
+  it("arrêtée par Alfred pendant un autre travail, elle quitte la file sans couper ce travail", async () => {
+    mailsThread([{ ...turn("running"), id: "à moi" }]);
+    const { reports, done, again } = run({ id: "m2" });
+    await settle();
+    const [, , options] = mocks.agents.send.mock.calls[0] as [string, unknown, { messageId: string }];
+    mocks.agents.runtime = { "fil-mails": { queued: [{ id: options.messageId }] } };
+    await again({ launch: "stop", conversation: "fil-mails" });
+    await done;
+    expect(mocks.agents.unqueue).toHaveBeenCalledWith("fil-mails", options.messageId);
+    expect(mocks.agents.cancel).not.toHaveBeenCalled();
+    expect(mocks.agents.archive).not.toHaveBeenCalled();
+    expect(reports()).toEqual([]);
+  });
+
+  it("finie pendant un rechargement, son compte rendu part sans la relancer", async () => {
+    const contract = { status: "success", summary: "Lu." };
+    mailsThread([
+      { ...turn("done", report(contract)), id: "mission-m3:1" },
+      { ...turn("done", "Autre"), id: "à moi" },
+    ]);
+    const { reports, done } = run({ id: "m3", launch: "resume", conversation: "fil-mails" });
+    await done;
+    expect(mocks.agents.send.mock.calls.filter(([id]) => id === "fil-mails")).toEqual([]);
+    expect(reports()[0]?.contract).toEqual(contract);
   });
 });

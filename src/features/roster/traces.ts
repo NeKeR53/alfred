@@ -12,7 +12,7 @@ import { invoke } from "../../lib/native";
 import { createDomainStore } from "../../shell/domainStore";
 import type { Turn } from "../agent/model";
 
-export type TraceKind = "question" | "information" | "answer" | "missionRequest" | "missionReport";
+export type TraceKind = "question" | "information" | "answer" | "missionRequest" | "missionReport" | "mission";
 
 export interface AgentTrace {
   id: string;

@@ -43,6 +43,16 @@ export interface UserMessage {
   references?: (ComposerReference | ComposerReferenceMention)[];
   /** Demande dictée : la réponse de l’agent est lue à voix haute (Réglages › Voix). */
   spoken?: boolean;
+  /** Mission confiée par un autre agent dans ce fil (AP-46) : qui l’a confiée, et la tâche que ce tour mène. */
+  mission?: MessageMission;
+}
+
+export interface MessageMission {
+  task: string;
+  /** Conversation qui a confié la mission. */
+  coordinator: string;
+  from: string;
+  to: string;
 }
 
 export type TurnItem =
@@ -433,6 +443,8 @@ export function lastAssistantText(turn: Turn | undefined): string {
 export const TASK_TURN = "task:";
 export const AUTOMATION_TURN = "automation-";
 export const PILL_TURN = "pill-";
+/** Mission confiée par un autre agent, menée dans le fil (AP-46). */
+export const MISSION_TURN = "mission-";
 /** Début de l’identifiant du contexte joint à une relance « verify obligatoire ». */
 export const VERIFY_CONTEXT = "verify-";
 
@@ -447,6 +459,16 @@ export function requestTurn(turns: readonly Turn[]): Turn | undefined {
       (turn) =>
         !turn.id.startsWith(TASK_TURN) && !turn.user.contexts.some((context) => context.id.startsWith(VERIFY_CONTEXT)),
     );
+}
+
+/** Compte rendu d’une mission menée dans le fil : lu par Alfred, retiré du texte affiché. */
+const REPORT_BLOCK = /\n?```alfred-report[ \t]*\n([\s\S]*?)\n?```[ \t]*$/;
+
+/** Le texte sans le compte rendu de mission qui le finit, et ce compte rendu en JSON. */
+export function splitReport(content: string): { text: string; report?: string } {
+  const trimmed = content.trimEnd();
+  const match = REPORT_BLOCK.exec(trimmed);
+  return match ? { text: trimmed.slice(0, match.index).trimEnd(), report: match[1] } : { text: content };
 }
 
 /** Langage du bloc de code par lequel l’agent pose une question bloquante ; le relevé le retire et en fait une carte. */
@@ -682,7 +704,13 @@ function validUserMessage(value: unknown): boolean {
     Array.isArray(value.contexts) &&
     value.contexts.every((context) => isObject(context) && isString(context.title) && isString(context.text)) &&
     optional(value.references, Array.isArray) &&
-    optional(value.spoken, (flag) => typeof flag === "boolean")
+    optional(value.spoken, (flag) => typeof flag === "boolean") &&
+    optional(
+      value.mission,
+      (mission) =>
+        isObject(mission) &&
+        [mission.task, mission.coordinator, mission.from, mission.to].every((field) => isString(field)),
+    )
   );
 }
 

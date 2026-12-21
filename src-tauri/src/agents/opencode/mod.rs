@@ -124,7 +124,8 @@ fn folders(dirs: &[String], writable: bool) -> Vec<AgentFolder> {
 /// Conversation de page ou d’agent à fiche : aucun skill d’OpenCode (outil `skill`, tous les noms ; OpenCode 2.5.1
 /// le retire de la liste des outils). Ceux du module ou de la fiche arrivent par les consignes.
 fn skill_denial(options: &StartOptions) -> Option<Value> {
-    options.page_skills_only.then(|| rule("skill", "deny"))
+    // Alfred confie le travail (AP-45) : l’outil `skill` lui est fermé aussi.
+    (options.page_skills_only || options.hands_off).then(|| rule("skill", "deny"))
 }
 
 fn rule(action: &str, effect: &str) -> Value {
@@ -1002,6 +1003,7 @@ mod tests {
     fn a_page_conversation_denies_every_opencode_skill() {
         let page = StartOptions { page_skills_only: true, ..StartOptions::default() };
         assert_eq!(skill_denial(&page), Some(json!({ "action": "skill", "resource": "*", "effect": "deny" })));
+        assert!(skill_denial(&StartOptions { hands_off: true, ..StartOptions::default() }).is_some());
         assert_eq!(skill_denial(&StartOptions::default()), None);
         // Agent à fiche : les dossiers de skills hors de sa fiche sont refusés à la lecture et à l’écriture, par leur
         // chemin relatif au dossier de la session (forme d’OpenCode 2.5.1 à l’intérieur) comme par l’absolu.

@@ -373,6 +373,39 @@ fn replies() -> std::sync::MutexGuard<'static, HashMap<String, (Reply, i64)>> {
     REPLIES.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+fn asking() -> std::sync::MutexGuard<'static, HashMap<String, usize>> {
+    static ASKING: OnceLock<Mutex<HashMap<String, usize>>> = OnceLock::new();
+    ASKING.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Une réponse est-elle attendue de cette conversation, en réunion ? Alfred cherche alors lui-même : un délégué
+/// rendrait son compte rendu trop tard (AP-45).
+pub fn answering(conversation: &str) -> bool {
+    asking().contains_key(conversation)
+}
+
+/// Marque la conversation tant que sa réponse est attendue, quelle qu’en soit l’issue.
+struct Answering(String);
+
+impl Answering {
+    fn of(conversation: &str) -> Self {
+        *asking().entry(conversation.to_string()).or_default() += 1;
+        Self(conversation.to_string())
+    }
+}
+
+impl Drop for Answering {
+    fn drop(&mut self) {
+        let mut asking = asking();
+        if let Some(count) = asking.get_mut(&self.0) {
+            *count -= 1;
+            if *count == 0 {
+                asking.remove(&self.0);
+            }
+        }
+    }
+}
+
 /// La réponse donnée par `meeting_reply` depuis `since`, retirée.
 fn take(conversation: &str, since: i64) -> Option<Reply> {
     let (reply, at) = replies().remove(conversation)?;
@@ -416,7 +449,7 @@ fn context(recent: &Recent) -> Value {
     json!({
         "title": CONTEXT_TITLE,
         "text": format!(
-            "L’utilisateur est en réunion{title}, enregistrée par Alfred. Voici les 90 dernières secondes de la transcription (`?` : voix sans nom ; « Alfred » : toi). Repère la dernière question posée à l’utilisateur ou à Alfred, cherche la réponse (mémoire, outils), puis donne-la par `alfred meeting_reply` : la question en quelques mots, la réponse en deux ou trois phrases ({MAX_ANSWER} caractères au plus), dans la langue de la réunion. Alfred la dira à voix haute dans la réunion, en son nom, si l’utilisateur appuie sur « Dire » : parle comme Alfred, jamais à la place de l’utilisateur. Sans question claire ou sans réponse sûre, n’appelle pas `meeting_reply` et dis pourquoi en une phrase.\n\n{}",
+            "L’utilisateur est en réunion{title}, enregistrée par Alfred. Voici les 90 dernières secondes de la transcription (`?` : voix sans nom ; « Alfred » : toi). Repère la dernière question posée à l’utilisateur ou à Alfred, cherche la réponse toi-même, sans la confier (mémoire, `alfred api`, `alfred run`), puis donne-la par `alfred meeting_reply` : la question en quelques mots, la réponse en deux ou trois phrases ({MAX_ANSWER} caractères au plus), dans la langue de la réunion. Alfred la dira à voix haute dans la réunion, en son nom, si l’utilisateur appuie sur « Dire » : parle comme Alfred, jamais à la place de l’utilisateur. Sans question claire ou sans réponse sûre, n’appelle pas `meeting_reply` et dis pourquoi en une phrase.\n\n{}",
             recent.transcript
         ),
     })
@@ -470,6 +503,7 @@ impl Io for AlfredIo {
                 crate::blocking::run(move || super::pill_conversation(&state))?
             };
             let started = now_ms();
+            let _answering = Answering::of(&conversation);
             let text = crate::i18n::tr("Réponds à la question posée en réunion.");
             let answer = super::ask_agent(&state, &conversation, true, text, vec![context(&recent)]).await?;
             let used = answer["conversation"].as_str().unwrap_or(&conversation).to_string();

@@ -66,6 +66,13 @@ fn judged_in(state: &AppState, conversation: &str) -> String {
         .unwrap_or_else(|| conversation.to_string())
 }
 
+/// Où se note une maquette ou un mot de l’utilisateur : là où il la juge, et la conversation même. Builder mène la
+/// mission dans son fil (AP-46), où l’utilisateur peut aussi répondre.
+fn noted_in(state: &AppState, conversation: &str) -> Vec<String> {
+    let judged = judged_in(state, conversation);
+    if judged == conversation { vec![judged] } else { vec![judged, conversation.to_string()] }
+}
+
 /// La conversation part avec ses maquettes.
 pub fn forget(db: &Connection, conversation: &str) -> AppResult<()> {
     db.execute("DELETE FROM mockup_gates WHERE conversation = ?1", params![conversation])?;
@@ -75,18 +82,28 @@ pub fn forget(db: &Connection, conversation: &str) -> AppResult<()> {
 /// Une maquette sans défaut vient d’être montrée : elle attend l’avis de l’utilisateur, même si une version d’avant
 /// avait son accord.
 pub fn shown(state: &AppState, conversation: &str, title: &str) -> AppResult<()> {
-    with_gate(state, &judged_in(state, conversation), |gate| {
-        gate.mockups.retain(|mockup| !same(&mockup.title, title));
-        gate.mockups.push(Mockup { title: title.to_string(), accepted: false, words: Vec::new() });
-        let extra = gate.mockups.len().saturating_sub(MAX_MOCKUPS);
-        gate.mockups.drain(..extra);
-    })
+    for place in noted_in(state, conversation) {
+        with_gate(state, &place, |gate| {
+            gate.mockups.retain(|mockup| !same(&mockup.title, title));
+            gate.mockups.push(Mockup { title: title.to_string(), accepted: false, words: Vec::new() });
+            let extra = gate.mockups.len().saturating_sub(MAX_MOCKUPS);
+            gate.mockups.drain(..extra);
+        })?;
+    }
+    Ok(())
 }
 
 /// L’utilisateur a écrit `text` : un choix de la carte vaut pour la dernière maquette montrée.
 pub fn said(state: &AppState, conversation: &str, text: &str) -> AppResult<()> {
     let text = normal(text);
-    with_gate(state, &judged_in(state, conversation), |gate| {
+    for place in noted_in(state, conversation) {
+        said_in(state, &place, &text)?;
+    }
+    Ok(())
+}
+
+fn said_in(state: &AppState, conversation: &str, text: &str) -> AppResult<()> {
+    with_gate(state, conversation, |gate| {
         gate.present = true;
         if text.starts_with(&normal(REWORK)) {
             if let Some(last) = gate.mockups.last_mut() {
@@ -102,7 +119,7 @@ pub fn said(state: &AppState, conversation: &str, text: &str) -> AppResult<()> {
             return;
         }
         for mockup in &mut gate.mockups {
-            mockup.words.push(text.clone());
+            mockup.words.push(text.to_string());
             let extra = mockup.words.len().saturating_sub(MAX_WORDS);
             mockup.words.drain(..extra);
         }
@@ -113,8 +130,16 @@ pub fn said(state: &AppState, conversation: &str, text: &str) -> AppResult<()> {
 /// panneau montré avec sa page). `approval` : les mots de l’utilisateur qui valent accord.
 pub fn require(state: &AppState, conversation: &str, page: &str, mockup: Option<&str>, approval: Option<&str>) -> AppResult<()> {
     let judged = judged_in(state, conversation);
-    let entrusted = judged != conversation;
-    let conversation = judged.as_str();
+    let refused = require_in(state, &judged, judged != conversation, page, mockup, approval);
+    // L’utilisateur a pu répondre dans le fil de Builder plutôt qu’à Alfred.
+    let answered_there = |gate: &mut Gate| gate.present && gate.mockups.iter().any(|found| same(&found.title, mockup.unwrap_or(page)));
+    if refused.is_err() && judged != conversation && with_gate(state, conversation, answered_there)? && require_in(state, conversation, true, page, mockup, approval).is_ok() {
+        return Ok(());
+    }
+    refused
+}
+
+fn require_in(state: &AppState, conversation: &str, entrusted: bool, page: &str, mockup: Option<&str>, approval: Option<&str>) -> AppResult<()> {
     let unattended = crate::agents::delegation::runs_for_another(state, conversation);
     let title = mockup.unwrap_or(page);
     let approval = approval.map(normal).filter(|words| !words.is_empty());
@@ -243,6 +268,19 @@ mod tests {
         shown(&state, "builder-1", "Builds").unwrap();
         assert!(refusal().contains("n’est pas acceptée"));
         said(&state, "alfred", APPROVE).unwrap();
+        require(&state, "builder-1", "Builds", None, None).unwrap();
+    }
+
+    /// L’accord peut aussi se donner dans le fil de Builder, pendant la mission ou après (AP-46).
+    #[test]
+    fn l_accord_se_donne_aussi_dans_le_fil_de_builder() {
+        let (state, _dir) = crate::clients::testing::test_state();
+        crate::agents::delegation::test_entrust(&state, "alfred", "builder-1");
+        crate::agent_roster::bind_for_test(&state, "builder-1", crate::agent_roster::BUILDER);
+        said(&state, "alfred", "Crée une page Builds").unwrap();
+        shown(&state, "builder-1", "Builds").unwrap();
+        assert!(require(&state, "builder-1", "Builds", None, None).is_err());
+        said(&state, "builder-1", APPROVE).unwrap();
         require(&state, "builder-1", "Builds", None, None).unwrap();
     }
 

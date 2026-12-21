@@ -66,6 +66,8 @@ pub(super) struct ClaudeOptions {
     /// Aucun skill ni commande du harnais (personnels, de plugins, du projet) : `--disable-slash-commands`, et l’outil
     /// `Skill` refusé. Les skills permis arrivent par les consignes.
     pub without_skills: bool,
+    /// Alfred confie le travail (AP-45) : l’outil `Skill` est refusé, les commandes `/` de l’utilisateur restent.
+    pub without_skill_tool: bool,
     /// Dossiers que l’agent lit sans demande (skills d’une conversation de page) : `Read`, `Glob`, `Grep`, sans écrire.
     pub read_dirs: Vec<String>,
     /// Dossiers où l’agent lit et écrit sans demande (dossiers accordés au module d’une page).
@@ -168,6 +170,8 @@ pub(super) fn claude_arguments(
     }
     if options.without_skills {
         args.extend(["--disable-slash-commands".to_string(), "--disallowedTools".to_string(), "Skill".to_string()]);
+    } else if options.without_skill_tool {
+        args.extend(["--disallowedTools".to_string(), "Skill".to_string()]);
     }
     for dir in &options.add_dirs {
         args.extend(["--add-dir".to_string(), checked_dir(dir)?.to_string()]);
@@ -880,6 +884,7 @@ pub(super) fn claude_options(options: &StartOptions, extra: Vec<String>) -> Clau
         .concat(),
         without_project: options.without_space_guide,
         without_skills: options.page_skills_only,
+        without_skill_tool: options.hands_off,
         read_dirs: [options.skill_dirs.clone(), read_only.clone()].concat(),
         write_dirs: [options.work_dirs.clone(), writable.clone()].concat(),
         denied_dirs: options.denied_dirs.clone(),
@@ -1183,6 +1188,10 @@ mod tests {
         let args = claude_arguments(&ClaudeOptions { without_skills: true, ..ClaudeOptions::default() }, None, None).unwrap();
         assert!(args.iter().any(|value| value == "--disable-slash-commands"), "{args:?}");
         assert!(args.windows(2).any(|pair| pair[0] == "--disallowedTools" && pair[1] == "Skill"), "{args:?}");
+        // Alfred confie (AP-45) : l’outil `Skill` est refusé, les commandes `/` de l’utilisateur restent.
+        let alfred = claude_arguments(&ClaudeOptions { without_skill_tool: true, ..ClaudeOptions::default() }, None, None).unwrap();
+        assert!(alfred.windows(2).any(|pair| pair[0] == "--disallowedTools" && pair[1] == "Skill"), "{alfred:?}");
+        assert!(!alfred.iter().any(|value| value == "--disable-slash-commands"), "{alfred:?}");
         let free = claude_arguments(&ClaudeOptions::default(), None, None).unwrap();
         assert!(!free.iter().any(|value| value == "--disable-slash-commands" || value == "--disallowedTools"), "{free:?}");
     }

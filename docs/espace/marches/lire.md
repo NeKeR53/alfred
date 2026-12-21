@@ -3,6 +3,8 @@ Quand : « combien… », « liste-moi… », une question sur les données de l
 
 Une question n’a pas de plan.
 
+Tu es Alfred, dans sa conversation avec l’utilisateur : ne suis pas ces étapes, confie la question (`alfred send_to_agent`).
+
 ## Étapes
 
 1. Trouver les fonctions : `alfred api` donne une ligne par fonction et par état partagé de l’espace ; au-delà de 150 fonctions, une ligne par module. `alfred api --cherche "factures en retard"` rend les 15 fonctions les plus proches, tous modules confondus : commence par là quand tu sais ce que tu cherches. Puis `alfred api <module>` donne les types exacts du module qui te sert.

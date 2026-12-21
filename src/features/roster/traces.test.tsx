@@ -103,8 +103,11 @@ describe("traces des échanges entre agents (AP-16)", () => {
         ]}
       />,
     );
-    const lines = screen.getAllByRole("button", { name: /Veille/ });
-    expect(lines.length).toBeGreaterThanOrEqual(2);
+    // Le nom d’un agent mène à son fil ; la ligne elle-même se déplie.
+    expect(screen.getAllByRole("button", { name: "Ouvrir Veille" })).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "Ouvrir Alfred" })).toBeNull();
+    const lines = screen.getAllByRole("button", { name: /^Veille → /, expanded: false });
+    expect(lines).toHaveLength(2);
     // Repliée : le texte ne se lit qu’au dépli.
     expect(screen.queryByText("Le client X a-t-il payé ?")).toBeNull();
     // Rangées entre les tours : la question après le premier tour, la demande de mission après le second.

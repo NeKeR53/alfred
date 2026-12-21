@@ -107,7 +107,7 @@ const alfredData = {
 let database: Record<string, Conversation>;
 let panels: Record<string, unknown>;
 let panelHang: boolean;
-let waiting: string[];
+let waiting: { id: string; conversation: string; question: string }[];
 let activities: unknown[];
 let automations: unknown[];
 let creator: boolean;
@@ -248,7 +248,7 @@ async function openAgent(id: string, title: string) {
 describe("panneau d’un agent (AP-17)", () => {
   it("Alfred : l’en-tête et sa mission, les travaux, les automatisations, puis le reste, dans l’ordre", async () => {
     panels.alfred = alfredData;
-    waiting = ["alfred"];
+    waiting = [{ id: "q1", conversation: "alfred", question: "Quel projet Jira ?" }];
     activities = [
       {
         id: "a1",
@@ -303,8 +303,13 @@ describe("panneau d’un agent (AP-17)", () => {
     // L’état se dit en mots : une question l’emporte sur le travail en cours.
     expect(identity).toHaveTextContent("Vous attend");
     const now = await region("Travaux en cours");
-    expect(now).toHaveTextContent("Vous attend dans le fil");
-    expect(within(now).getByRole("button", { name: /Voir/ })).toBeInTheDocument();
+    expect(now).toHaveTextContent("Quel projet Jira ?Vous attend dans la pastille");
+    // « Voir » ramène la carte dans la pastille ; « Retirer la question » l’enlève.
+    fireEvent.click(within(now).getAllByRole("button", { name: /Voir/ })[0]!);
+    expect(native.invoke).toHaveBeenCalledWith("pill.reveal", { question: "q1" });
+    fireEvent.click(within(now).getByRole("button", { name: /^Quel projet Jira/ }));
+    fireEvent.click(within(now).getByRole("button", { name: "Retirer la question" }));
+    expect(native.invoke).toHaveBeenCalledWith("pill.forget", { question: "q1" });
     expect(now).toHaveTextContent("Je relis les nouveaux tickets");
     expect(within(now).getByRole("button", { name: /Arrêter/ })).toBeInTheDocument();
     // La mission confiée, encore ouverte, est un travail en cours.

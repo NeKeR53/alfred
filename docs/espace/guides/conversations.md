@@ -31,6 +31,8 @@ Avant chaque session, Alfred relit `module.json`, l’accord de l’utilisateur 
 
 Toute conversation ouverte par l’utilisateur peut répartir son travail entre des agents délégués : elle devient **coordinatrice** à son premier `delegate`, sans que l’utilisateur la marque (une conversation lancée par une page ne le peut que si la page l’a lancée avec `coordinator: true`).
 
+**Alfred confie tout travail, même court** (lire des mails, chercher, résumer, appeler un service) : `alfred send_to_agent --agent <id> "mission"` à l’agent du métier, sinon `alfred send_to_agent "mission"` à un worker. `run`, `call`, `db_query`, `search`, `semantic_search`, `read_document`, `look_at_image` et `job_start` lui sont refusés dans sa conversation. La règle qui suit vaut pour les autres agents.
+
 **Quand déléguer :** l’utilisateur demande plusieurs modules (« crée-moi trois modules ») : délègue, un délégué par module, même petits ; plus généralement, plusieurs parties indépendantes qui ne touchent pas les mêmes fichiers. **Quand ne pas déléguer :** une seule tâche ; un petit travail (quelques commandes) ; des parties qui modifient les mêmes fichiers ou dépendent fortement l’une de l’autre ; une lecture de données (`alfred run` suffit). Chaque délégué coûte une conversation entière : en cas de doute, fais-le toi-même. **Un délégué ne délègue jamais.**
 
 Une coordinatrice a sept commandes de plus. Elle n’agit que sur ses propres tâches :

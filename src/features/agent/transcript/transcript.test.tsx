@@ -329,6 +329,33 @@ describe("relevé", () => {
     expect(sent).not.toHaveAttribute("data-delivery");
   });
 
+  it("dit qui confie une mission, mène à son fil, et cache le compte rendu lu par Alfred (AP-46)", () => {
+    const show = vi.fn(async () => undefined);
+    useAgents.setState({ show });
+    const mission = turn("mission-m1:1", {
+      user: {
+        text: "Lis les 10 derniers mails.",
+        attachments: [],
+        contexts: [{ id: "r", title: "Mission", text: "Règles", hidden: true }],
+        mission: { task: "m1", coordinator: "alfred", from: "Alfred", to: "Mails" },
+      },
+      items: [
+        {
+          kind: "message",
+          id: "m",
+          content: 'Trois mails.\n\n```alfred-report\n{"status":"success","summary":"x"}\n```',
+        },
+      ],
+    });
+    render(<Transcript conversation={conversation([mission])} runtime={idle} />);
+    expect(screen.getByRole("button", { name: /^Alfred → Mails · Consigne/ })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Lis les 10 derniers mails.")).toBeInTheDocument();
+    expect(screen.getByText("Trois mails.")).toBeInTheDocument();
+    expect(screen.queryByText(/success|Règles/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Ouvrir Alfred" }));
+    expect(show).toHaveBeenCalledWith("alfred");
+  });
+
   it("ne redessine pas la bulle d’un message relancé, comme OneApp", () => {
     render(
       <Transcript

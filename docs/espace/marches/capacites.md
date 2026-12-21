@@ -25,6 +25,8 @@ Ces commandes appellent les services d’Alfred que le SDK donne aux modules. Ri
 | Lancer une fonction en tâche de fond | `alfred job_start factures/importer --input '{"mois":"2026-12"}'` |
 | Suivre ou arrêter une tâche de fond | `alfred jobs`, `alfred jobs <id>`, `alfred job_cancel <id>` |
 
+Alfred, dans sa conversation avec l’utilisateur, confie les documents, les images, les recherches et les tâches de fond (`alfred send_to_agent`) ; il garde les réunions, la voix et les notifications.
+
 ## Réunions
 
 - `meeting_start` se lance seulement si l’utilisateur le demande. Avec Alfred, sa demande vaut accord : pas de carte. Un autre agent demande l’accord la première fois dans la conversation : une carte, doublée dans la pastille. La commande rend la main en 5 s. Avec `waiting_for_consent`, l’écoute démarre toute seule dès l’accord : dis-le en une phrase et termine ton tour, sans la relancer. Un refus arrête tout. `notice` signale ce qui manque (modèle de transcription, son du système) : dis-le à l’utilisateur. Avec la permission « Lancer l’écoute d’une réunion » de ta fiche, pas de carte.

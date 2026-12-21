@@ -127,6 +127,10 @@ pub struct StartOptions {
     /// skills de l’espace n’est pas ajoutée. Fixé par le cœur, jamais par l’interface.
     #[serde(skip)]
     pub page_skills_only: bool,
+    /// Conversation où Alfred parle à l’utilisateur (AP-45) : il confie, il ne se sert d’aucun skill. Les consignes ne
+    /// donnent que leurs noms, et le harnais ne lui propose pas les siens. Fixé par le cœur.
+    #[serde(skip)]
+    pub hands_off: bool,
     /// Dossiers des skills d’une conversation de page (`skill_modules::agent_skills`) : l’agent les lit sans demande,
     /// sans pouvoir y écrire. Leurs scripts sont dans `skill_scripts`.
     #[serde(skip)]
@@ -257,8 +261,13 @@ impl StartOptions {
         let (Some(space), Some(_), false, false) = (&self.space_dir, &self.conversation, self.one_shot, self.page_skills_only) else {
             return;
         };
-        self.skill_scripts = crate::skills::classic_scripts(Path::new(space));
-        if let Some(skills) = crate::skills::instructions(Path::new(space)) {
+        let skills = if self.hands_off {
+            crate::skills::names_to_entrust(Path::new(space))
+        } else {
+            self.skill_scripts = crate::skills::classic_scripts(Path::new(space));
+            crate::skills::instructions(Path::new(space))
+        };
+        if let Some(skills) = skills {
             self.instructions = Some(match self.instructions.take() {
                 Some(text) => format!("{text}\n\n{skills}"),
                 None => skills,
@@ -785,6 +794,8 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
     apply_scope(state, &mut options, scope.as_ref());
     apply_agent_fence(state, &mut options);
     apply_builder_rule(state, &mut options);
+    options.hands_off = !options.one_shot
+        && options.conversation.as_deref().is_some_and(|conversation| crate::agent_roster::hands_off(state, conversation));
     options.merge_history(provider);
     options.add_skills();
     if sessions().lock().map_err(|_| gone())?.len() >= MAX_SESSIONS {
@@ -1107,6 +1118,13 @@ mod tests {
         let text = active.instructions.unwrap();
         assert!(text.starts_with("Tu es Alfred.\n\nSkills actifs"), "{text}");
         assert!(text.contains(&skill.join("SKILL.md").to_string_lossy().to_string()));
+
+        // Alfred confie (AP-45) : il connaît le nom des skills, pas leur chemin, et n’en lance aucun script.
+        let mut entrusting = StartOptions { hands_off: true, ..options(Some("Tu es Alfred."), false) };
+        entrusting.add_skills();
+        let text = entrusting.instructions.unwrap();
+        assert!(text.contains("- pptx : Crée des présentations") && !text.contains("SKILL.md"), "{text}");
+        assert!(entrusting.skill_scripts.is_empty());
 
         let mut alone = options(None, false);
         alone.add_skills();

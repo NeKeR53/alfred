@@ -177,9 +177,17 @@ pub struct View {
     pub shortcut: String,
     /// Dictée mains libres (AP-34) : le micro reste ouvert sans tenir la touche.
     pub hands_free: bool,
-    /// Conversation de chaque question `ask_user` qui attend une réponse (pas les doubles des cartes d’accord, qui
-    /// dépendent du focus) : le menu de gauche en tire le nombre de questions de chaque agent (AP-6).
-    pub waiting: Vec<String>,
+    /// Chaque question `ask_user` qui attend une réponse (pas les doubles des cartes d’accord, qui dépendent du
+    /// focus) : le menu de gauche en tire le nombre de questions de chaque agent (AP-6), le panneau de l’agent son texte.
+    pub waiting: Vec<Waiting>,
+}
+
+/// Question en attente, telle que le menu et le panneau de l’agent la nomment.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Waiting {
+    pub id: String,
+    pub conversation: String,
+    pub question: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -236,9 +244,32 @@ impl Pill {
                 .queue
                 .iter()
                 .filter(|question| !self.answering.contains(&question.id) && question.approval.is_none() && question.automation.is_none())
-                .map(|question| question.conversation.clone())
+                .map(|question| Waiting { id: question.id.clone(), conversation: question.conversation.clone(), question: question.question.clone() })
                 .collect(),
         }
+    }
+
+    /// « Voir » une question en attente : sa carte revient, devant les autres, même fermée par Échap.
+    pub fn reveal(&mut self, id: &str) -> AppResult<()> {
+        self.question(id)?;
+        self.queue.sort_by_key(|question| question.id != id);
+        self.card_hidden = false;
+        self.preview = None;
+        if matches!(self.phase, Phase::Reply { .. } | Phase::LongReply { .. } | Phase::Report { .. } | Phase::Failed { .. } | Phase::Confirmed { undo: None, .. }) {
+            self.phase = Phase::Closed;
+        }
+        Ok(())
+    }
+
+    /// L’utilisateur a arrêté la réponse commencée à `since` : les questions qu’elle a posées n’ont plus d’objet.
+    pub fn withdraw(&mut self, conversation: &str, since: i64) -> bool {
+        let gone: Vec<String> = self
+            .persisted()
+            .into_iter()
+            .filter(|question| question.conversation == conversation && question.asked_at >= since && !self.answering.contains(&question.id))
+            .map(|question| question.id)
+            .collect();
+        gone.iter().fold(false, |changed, id| self.forget(id) || changed)
     }
 
     /// L’agent travaille à la demande en cours.
@@ -1549,6 +1580,23 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
             let item: String = arg(args, "item")?;
             pill().show(&question, &item)?
         }
+        "pill.reveal" => {
+            pill().reveal(&arg::<String>(args, "question")?)?;
+            publish(state, true);
+            return Ok(view_value());
+        }
+        // « Retirer » une question du panneau de l’agent : elle n’attend plus, l’agent n’est pas relancé.
+        "pill.forget" => {
+            pill().forget(&arg::<String>(args, "question")?);
+            Effect::None
+        }
+        "pill.withdraw" => {
+            let (conversation, since) = (arg::<String>(args, "conversation")?, arg::<i64>(args, "since")?);
+            if !pill().withdraw(&conversation, since) {
+                return Ok(Value::Null);
+            }
+            Effect::None
+        }
         "pill.preview" => {
             let action: String = arg(args, "action")?;
             let mut pill = pill();
@@ -1699,7 +1747,8 @@ mod tests {
         assert_eq!(view.question.as_ref().unwrap().id, first.id);
         assert_eq!(view.pending, 1, "« +1 » dans la pastille");
         // Le menu de gauche compte les questions par conversation (AP-6).
-        assert_eq!(view.waiting, vec!["c1".to_string(), "c2".to_string()]);
+        let waiting = |pill: &Pill| pill.view("").waiting.into_iter().map(|asked| asked.conversation).collect::<Vec<_>>();
+        assert_eq!(waiting(&pill), ["c1", "c2"]);
         assert_eq!(pill.windows(), (true, false));
 
         // Échap : la pastille se ferme, la question reste en attente et revient au prochain raccourci.
@@ -1714,9 +1763,27 @@ mod tests {
         assert!(matches!(&effect, Effect::Send { conversation: Some(c), question: Some(q), .. } if c == "c1" && *q == first.id));
         assert_eq!(pill.view("").question.unwrap().id, second.id);
         assert_eq!(pill.view("").pending, 0);
-        assert_eq!(pill.view("").waiting, vec!["c2".to_string()], "une question en cours d’envoi n’attend plus");
+        assert_eq!(waiting(&pill), ["c2"], "une question en cours d’envoi n’attend plus");
         pill.delivered(&first.id);
         assert_eq!(pill.queue.len(), 1);
+    }
+
+    /// « Voir » ramène une question fermée par Échap, devant les autres ; arrêter une réponse retire les siennes.
+    #[test]
+    fn a_hidden_question_comes_back_and_a_stopped_answer_takes_its_questions_away() {
+        let mut pill = Pill::default();
+        let (first, second) = (tickets(), question(json!({ "question": "Et celui-ci ?", "actions": ["Oui"] }), "c2"));
+        pill.enqueue(first.clone()).unwrap();
+        pill.enqueue(second.clone()).unwrap();
+        pill.dismiss();
+        assert!(pill.view("").question.is_none());
+        pill.reveal(&second.id).unwrap();
+        assert_eq!(pill.view("").question.unwrap().id, second.id);
+        assert!(pill.windows().0, "la fenêtre revient");
+        assert!(!pill.withdraw("c2", second.asked_at + 1), "posée avant la réponse arrêtée : elle attend toujours");
+        assert!(pill.withdraw("c2", second.asked_at));
+        assert_eq!(pill.view("").waiting.len(), 1);
+        assert!(pill.reveal(&second.id).is_err());
     }
 
     /// AP-41 : après un appui court, la phrase part au silence ; sans parole, la pastille se ferme sans rien envoyer.

@@ -1825,5 +1825,10 @@
   "Automatisation « {0} » active, à votre demande": "Automatisierung „{0}“ aktiv, wie gewünscht",
   "Elle se change ou se met en pause dans la page Activité.": "Auf der Seite „Aktivität“ lässt sie sich ändern oder anhalten.",
   "Sa fiche se change dans Réglages › Agents.": "Die Karte lässt sich unter Einstellungen › Agenten ändern.",
-  "Fiche incomplète, il manque : {0}. Donne à ce nouvel agent ses consignes et les skills de sa mission (une liste vide si c’est voulu).": "Unvollständige Karte, es fehlt: {0}. Gib diesem neuen Agenten seine Anweisungen und die Skills für seine Aufgabe (eine leere Liste, wenn gewollt)."
+  "Fiche incomplète, il manque : {0}. Donne à ce nouvel agent ses consignes et les skills de sa mission (une liste vide si c’est voulu).": "Unvollständige Karte, es fehlt: {0}. Gib diesem neuen Agenten seine Anweisungen und die Skills für seine Aufgabe (eine leere Liste, wenn gewollt).",
+  "Cette conversation n’est pas le fil d’un agent.": "Diese Unterhaltung ist nicht der Verlauf eines Agenten.",
+  "Cette tâche n’a pas d’agent : elle n’a pas de fil.": "Diese Aufgabe hat keinen Agenten und daher keinen Verlauf.",
+  "La tâche ne part pas : {refused}": "Die Aufgabe startet nicht: {refused}",
+  "Tu ne fais pas ce travail toi-même, même court : tu le confies et tu restes disponible. {team} `alfred send_to_agent \"mission complète\"`, sans `--agent`, lance un worker qui a tous tes accès. Dis en une phrase que c’est en cours, puis termine ton tour : le compte rendu te revient ici.": "Diese Arbeit machst du nicht selbst, auch wenn sie kurz ist: Du gibst sie weiter und bleibst verfügbar. {team} `alfred send_to_agent \"vollständiger Auftrag\"` ohne `--agent` startet einen Worker mit all deinen Zugängen. Sag in einem Satz, dass es läuft, und beende dann deinen Zug: Der Bericht kommt hier zu dir zurück.",
+  "Worker": "Worker"
 }

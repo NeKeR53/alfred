@@ -4,7 +4,12 @@
  * Alfred.
  */
 import { AgentMessage, type AgentMessageNature } from "socle-ui";
+import { messages } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
+import { notify } from "../../shell/notifications";
 import { formatDateTimeShort } from "../agent/lib/delivery";
+import { openThread } from "../agent/threadActions";
+import { ALFRED_AGENT } from "./store";
 import type { AgentTrace, TraceKind } from "./traces";
 
 const NATURE: Record<TraceKind, AgentMessageNature> = {
@@ -13,7 +18,16 @@ const NATURE: Record<TraceKind, AgentMessageNature> = {
   answer: "answer",
   missionRequest: "task",
   missionReport: "answer",
+  mission: "task",
 };
+
+/** Le nom d’un autre agent mène à son fil ; un worker n’en a pas, Alfred y est déjà. */
+const opensThread = (agent: string) => agent !== ALFRED_AGENT && agent !== "worker";
+
+const open = (agent: string) =>
+  void openThread(agent).catch((error: unknown) =>
+    notify({ title: messages().shell.agentZone.notOpened, description: errorMessage(error), tone: "error" }),
+  );
 
 export function TraceLine({ trace }: { trace: AgentTrace }) {
   return (
@@ -24,6 +38,8 @@ export function TraceLine({ trace }: { trace: AgentTrace }) {
       emphasis={trace.from === "alfred" ? "to" : "from"}
       nature={NATURE[trace.kind] ?? "info"}
       text={trace.text}
+      {...(opensThread(trace.from) ? { onOpenFrom: () => open(trace.from) } : {})}
+      {...(opensThread(trace.to) ? { onOpenTo: () => open(trace.to) } : {})}
       time={formatDateTimeShort(trace.at)}
       dateTime={new Date(trace.at).toISOString()}
       defaultExpanded={false}
