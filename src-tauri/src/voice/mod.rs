@@ -908,6 +908,8 @@ pub async fn handle(
         "voice.listen.start" => listen_start(state, AGENT_OWNER).await,
         "voice.listen.stop" => listen_stop(state, AGENT_OWNER).await,
         "voice.listen.cancel" => listen_cancel(state, AGENT_OWNER).await,
+        // Notification lue à voix haute : jamais par-dessus une réponse d’Alfred (AP-38).
+        "voice.speak" if args["notification"] == true && reply::yields_notification() => Ok(json!({ "interrupted": false })),
         "voice.speak" => match arg::<String>(args, "text") {
             Ok(text) => speak(state, &text).await,
             Err(error) => Err(error),

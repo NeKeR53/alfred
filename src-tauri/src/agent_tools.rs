@@ -1183,6 +1183,8 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         list.retain(|tool| tool["name"].as_str().is_none_or(|name| crate::agent_roster::refuses_tool(state, conversation, name).is_none()));
         list.retain(|tool| tool["name"].as_str().is_none_or(|name| crate::agent_roster::refuses_build(state, conversation, name, false).is_none()));
         list.extend(crate::agent_roster::tools(state, conversation));
+        // Agents et automatisations : le métier d’Alfred, pas de Builder (AP-37).
+        list.retain(|tool| tool["name"].as_str().is_none_or(|name| crate::agent_roster::refuses_team(state, conversation, name).is_none()));
         // Demande de mission et dossiers accordés (AP-16).
         list.extend(crate::agent_missions::tools(state, conversation));
         list.extend(crate::agent_folders::tools(state, conversation));
@@ -1687,6 +1689,9 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
     let scope = scope_of(state, conversation);
     if scope.is_none() {
         if let Some(refused) = crate::agent_roster::refuses_tool(state, conversation, name) {
+            return Err(refused);
+        }
+        if let Some(refused) = crate::agent_roster::refuses_team(state, conversation, name) {
             return Err(refused);
         }
         if let Some(refused) = crate::agent_capabilities::refuses(state, conversation, name) {

@@ -1,7 +1,7 @@
 # Faire tourner une action toute seule
 Quand : « tous les matins », « chaque heure », « quand X arrive », « préviens-moi si… », « lance ceci quand un service appelle ».
 
-L’action est une fonction qui existe déjà (sinon `alfred guide fonction` d’abord). Rien ne tourne quand Alfred est fermé : dis-le.
+L’action est une fonction qui existe déjà (sinon `alfred guide fonction` d’abord). Rien ne tourne quand Alfred est fermé : dis-le. Métier d’Alfred, pas de Builder.
 
 ## Étapes
 

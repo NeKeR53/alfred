@@ -634,8 +634,10 @@ mod tests {
         let state = crate::state::AppState::new(root.path()).unwrap();
         // Les marches de construction sont celles de Builder (AP-35).
         crate::agent_roster::bind_for_test(&state, "essai", crate::agent_roster::BUILDER);
-        let mut commands: Vec<String> = crate::agent_tools::tools(&state, "essai")
+        // Celle des automatisations est celle d’Alfred (AP-37) : les commandes des deux agents comptent.
+        let mut commands: Vec<String> = ["essai", "fil"]
             .iter()
+            .flat_map(|conversation| crate::agent_tools::tools(&state, conversation))
             .filter_map(|tool| tool["name"].as_str().map(str::to_string))
             .collect();
         commands.extend(["api", "run", "runs", "guide"].map(str::to_string));

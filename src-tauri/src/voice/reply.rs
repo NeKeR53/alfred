@@ -300,6 +300,33 @@ pub async fn say_aloud(state: &Arc<AppState>, phrase: &str) -> AppResult<bool> {
     spoken.map(|_| true)
 }
 
+/// Dit la phrase quand son tour vient (AP-38) : une réponse n’en coupe pas une autre et ne parle ni par-dessus une
+/// dictée, ni pendant « Répondre en réunion ». La conversation vocale en cours la dit elle-même, entre deux écoutes.
+pub async fn say_in_turn(state: &Arc<AppState>, phrase: &str) -> AppResult<bool> {
+    static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _turn = TURN.lock().await;
+    let busy = || super::owner().is_some() || crate::pill::meeting::active();
+    let waiting = std::time::Instant::now();
+    loop {
+        if crate::pill::live::announce(phrase) {
+            return Ok(true);
+        }
+        if !busy() {
+            return say_aloud(state, phrase).await;
+        }
+        if waiting.elapsed() >= MAX_WAIT_FOR_SILENCE {
+            log::warn!("Réponse non dite : le micro ou la réunion n’a pas laissé la place à la voix.");
+            return Ok(false);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+}
+
+/// Une notification se tait pendant une réponse d’Alfred, une dictée ou une réunion : elle les couperait.
+pub fn yields_notification() -> bool {
+    speaking() || super::owner().is_some() || crate::pill::meeting::active() || crate::pill::live::active()
+}
+
 /// Dit la phrase de la conversation vocale continue (AP-12) : la voix active suffit, la conversation a été lancée pour
 /// être dite. `started` est prévenu quand la voix se fait entendre. Une coupure (interruption, « Arrêter la voix »)
 /// n’est pas une panne.
@@ -325,20 +352,7 @@ pub async fn speak_turn(state: &Arc<AppState>, args: &Value) -> AppResult<Value>
     let Some(phrase) = phrase(&conversation, since, &text, question.as_deref()) else {
         return Ok(json!({ "phrase": null, "spoken": false }));
     };
-    // Conversation vocale en cours : elle dit la phrase elle-même, entre deux écoutes.
-    if crate::pill::live::announce(&phrase) {
-        return Ok(json!({ "phrase": phrase, "spoken": true }));
-    }
-    // Un compte rendu arrive quand il veut : il ne parle ni par-dessus une dictée, ni pendant « Répondre en réunion ».
-    let busy = || super::owner().is_some() || crate::pill::meeting::active();
-    let waiting = std::time::Instant::now();
-    while busy() && waiting.elapsed() < MAX_WAIT_FOR_SILENCE {
-        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-    }
-    if busy() {
-        return Ok(json!({ "phrase": phrase, "spoken": false }));
-    }
-    let spoken = say_aloud(state, &phrase).await?;
+    let spoken = say_in_turn(state, &phrase).await?;
     Ok(json!({ "phrase": phrase, "spoken": spoken }))
 }
 
@@ -403,6 +417,14 @@ mod tests {
         ] {
             assert!(check(bad).is_err(), "« {bad} » doit être refusé");
         }
+    }
+
+    #[test]
+    fn a_notification_never_cuts_a_reply() {
+        SPEAKING.store(true, Ordering::Relaxed);
+        let yields = yields_notification();
+        SPEAKING.store(false, Ordering::Relaxed);
+        assert!(yields);
     }
 
     #[test]

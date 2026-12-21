@@ -866,18 +866,14 @@ fn send_dictation(state: &Arc<AppState>) {
         match said {
             Ok(text) => {
                 let (mut effect, newer) = pill().route_said(&text, generation);
+                voice_request(&mut effect);
                 match effect {
                     // La réponse de ces mots-là viendra en compte rendu, quand la pastille sera libre.
                     Effect::Send { conversation, text, question, contexts } if newer => {
                         publish(&state, false);
                         send(&state, generation, conversation, text, question, contexts).await;
                     }
-                    _ => {
-                        if !newer {
-                            voice_request(&mut effect, pill().generation);
-                        }
-                        run(&state, effect).await;
-                    }
+                    _ => run(&state, effect).await,
                 }
             }
             // Le micro n’a pas pu s’ouvrir : la panne est déjà dite par l’appui.
@@ -928,19 +924,21 @@ fn voice_lock() -> &'static tokio::sync::Mutex<()> {
     LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
 }
 
-/// Demande dont la réponse se dit à voix haute (AP-11) : son numéro de demande.
-static VOICED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
 /// La demande part à la voix (ou tapée, si le réglage le veut) : l’agent apprend qu’il doit donner sa phrase à dire
 /// (`alfred say`), et sa réponse sera dite.
-fn voice_request(effect: &mut Effect, generation: u64) {
+fn voice_request(effect: &mut Effect) {
     if let Effect::Send { contexts, .. } = effect {
         contexts.push(json!({
             "title": crate::voice::reply::SPOKEN_CONTEXT_TITLE,
             "text": crate::voice::reply::spoken_context_text(),
         }));
-        VOICED.store(generation, std::sync::atomic::Ordering::Relaxed);
     }
+}
+
+/// La demande porte la consigne vocale : sa réponse se dit (AP-38). Chaque demande porte la sienne : la suivante ne
+/// rend pas la première muette.
+fn voiced(contexts: &[Value]) -> bool {
+    contexts.iter().any(|context| context["title"] == crate::voice::reply::SPOKEN_CONTEXT_TITLE)
 }
 
 /// La question `ask_user` qu’une conversation a posée depuis `since` : la voix la dit (AP-11).
@@ -958,21 +956,12 @@ impl Pill {
     }
 }
 
-/// Dit la réponse de l’agent, si la demande est partie à la voix et que la pastille n’a pas été fermée depuis.
+/// Dit la réponse d’une demande partie à la voix, même si la pastille a été fermée ou reprise par une autre demande
+/// depuis (AP-38) : son compte rendu paraît, la voix le dit aussi, à son tour.
 async fn speak_reply(state: &Arc<AppState>, generation: u64, conversation: &str, text: &str, started: i64) {
-    if VOICED.load(std::sync::atomic::Ordering::Relaxed) != generation {
-        return;
-    }
     let question = asked_since(conversation, started);
     let Some(phrase) = crate::voice::reply::phrase(conversation, started, text, question.as_deref()) else { return };
-    let current = {
-        let pill = pill();
-        pill.generation == generation && pill.dismissed != Some(generation)
-    };
-    if !current {
-        return;
-    }
-    if let Err(error) = crate::voice::reply::say_aloud(state, &phrase).await {
+    if let Err(error) = crate::voice::reply::say_in_turn(state, &phrase).await {
         log::warn!("Réponse de la pastille non dite : {}", error.message);
         let failed = {
             let mut pill = pill();
@@ -1130,6 +1119,7 @@ async fn send(
         },
     };
     let started = now_ms();
+    let voiced = voiced(&contexts);
     match ask_agent(state, &conversation, pastille, text, contexts).await {
         Ok(answer) => {
             let used = answer["conversation"].as_str().unwrap_or(&conversation).to_string();
@@ -1151,7 +1141,7 @@ async fn send(
             }
             publish(state, false);
             schedule_close(state, generation);
-            if status == "done" {
+            if status == "done" && voiced {
                 speak_reply(state, generation, &used, answer["text"].as_str().unwrap_or_default(), started).await;
             }
         }
@@ -1468,7 +1458,7 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
             let mut effect = pill().route(&text);
             // Tapée, la demande n’est dite que si le réglage le veut (Réglages › Voix, AP-11).
             if crate::voice::reply::reads_typed(state) {
-                voice_request(&mut effect, pill().generation);
+                voice_request(&mut effect);
             }
             effect
         }
@@ -1929,10 +1919,13 @@ mod tests {
         let mut pill = Pill::default();
         pill.start_listening();
         let mut effect = pill.route("Quelle heure est-il à Tokyo ?");
-        voice_request(&mut effect, pill.generation);
+        if let Effect::Send { contexts, .. } = &effect {
+            assert!(!voiced(contexts), "une demande tapée ne se dit pas");
+        }
+        voice_request(&mut effect);
         let Effect::Send { contexts, .. } = &effect else { panic!("{effect:?}") };
-        assert!(contexts.iter().any(|context| context["title"] == crate::voice::reply::SPOKEN_CONTEXT_TITLE));
-        assert_eq!(VOICED.load(std::sync::atomic::Ordering::Relaxed), pill.generation);
+        // La consigne part avec la demande : une autre demande, ou « Fermer », ne la rend pas muette.
+        assert!(voiced(contexts));
         // Une question posée par la conversation pendant la demande : la voix dit la question, pas le contenu montré.
         let mut asked = question(
             json!({ "question": "J’ai préparé une réponse à Paul. Je l’envoie ?", "items": [{ "title": "Réponse à Paul", "show": { "label": "Mail", "body": "Bonjour Paul, c’est noté pour jeudi. Cordialement." } }] }),

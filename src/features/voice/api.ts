@@ -111,6 +111,9 @@ export const stopListening = () => invoke<{ text: string }>("voice.listen.stop")
 export const cancelListening = () => invoke<void>("voice.listen.cancel");
 /** Lit `text` (une nouvelle lecture coupe la précédente) ; se résout à la fin de la lecture. */
 export const speak = (text: string) => invoke<{ interrupted: boolean }>("voice.speak", { text });
+/** Lit une notification ; le cœur la tait si Alfred parle déjà, si le micro est ouvert ou pendant une réunion. */
+export const speakNotification = (text: string) =>
+  invoke<{ interrupted: boolean }>("voice.speak", { text, notification: true });
 export const stopSpeaking = () => invoke<void>("voice.speak.stop");
 /**
  * Réponse à une demande dictée (AP-11) : le cœur dit seulement l’utile, la phrase donnée par l’agent (`alfred say`) ou
