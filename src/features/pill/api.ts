@@ -123,6 +123,9 @@ export const readPill = () => invoke<PillView>("pill.state");
 export const onPillState = (handler: (view: PillView) => void) =>
   onNativeEvent("pill:state", (payload) => handler(payload as PillView));
 
+/** Cette fenêtre a perdu des événements du cœur, l’état de la pastille peut-être compris. */
+export const onPillLag = (handler: () => void) => onNativeEvent("events:lagged", handler);
+
 export const resizePill = (width: number, height: number) => invoke<void>("pill.resize", { width, height });
 export const focusPill = () => invoke<void>("pill.focus");
 export const dismissPill = () => invoke<PillView>("pill.dismiss");

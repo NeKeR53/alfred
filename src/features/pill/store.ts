@@ -6,7 +6,7 @@
 import { create } from "zustand";
 import { errorMessage } from "../../lib/errors";
 import { onVoiceEvent } from "../voice/api";
-import { CLOSED_VIEW, onPillState, type PillView, readPill } from "./api";
+import { CLOSED_VIEW, onPillLag, onPillState, type PillView, readPill } from "./api";
 
 /** Barres du flux de la voix (D-689 de socle-ui). */
 const LEVELS = 9;
@@ -70,14 +70,21 @@ export const usePill = create<PillStore>((set, get) => ({
       if (event.type === "level") set({ levels: [...get().levels, levelOf(event.rms)].slice(-LEVELS) });
       else if (event.type === "partial" || event.type === "final") set({ transcript: event.text });
     });
-    readPill().then(
-      // Un événement arrivé pendant la lecture est plus récent : il garde la main.
-      (view) => {
-        if (!fresh) apply(view);
-      },
-      (error: unknown) => set({ error: errorMessage(error) }),
-    );
+    const read = () => {
+      fresh = false;
+      readPill().then(
+        // Un événement arrivé pendant la lecture est plus récent : il garde la main.
+        (view) => {
+          if (!fresh) apply(view);
+        },
+        (error: unknown) => set({ error: errorMessage(error) }),
+      );
+    };
+    // Un état perdu laisserait la barre sur « réfléchit » pendant qu’elle écoute (AP-64).
+    const stopLag = onPillLag(read);
+    read();
     return () => {
+      stopLag();
       stopState();
       stopVoice();
     };

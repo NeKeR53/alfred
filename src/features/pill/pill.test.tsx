@@ -81,6 +81,16 @@ it("fermée, la pastille ne montre rien ; elle prend l’état que le cœur anno
   expect(await screen.findByText("Le ticket PROJ-12 est fermé.")).toBeInTheDocument();
 });
 
+it("une fenêtre qui a perdu des événements relit l’état : elle ne reste pas sur « réfléchit » (AP-64)", async () => {
+  render(<PillWindow />);
+  act(() => native.emit("pill:state", { ...view, phase: { kind: "thinking" } }));
+  expect(await screen.findByText("Alfred réfléchit…")).toBeInTheDocument();
+  view = { ...view, phase: { kind: "listening" } };
+  act(() => native.emit("events:lagged", { missed: 3 }));
+  expect(await screen.findByRole("img", { name: "Écoute en cours" })).toBeInTheDocument();
+  expect(screen.queryByText("Alfred réfléchit…")).not.toBeInTheDocument();
+});
+
 it("en dictée mains libres, « Envoyer » finit la dictée ; touche tenue, le bouton n’est pas là (AP-34)", async () => {
   const user = userEvent.setup();
   view = { ...view, shortcut: "Alt+D", phase: { kind: "listening" } };

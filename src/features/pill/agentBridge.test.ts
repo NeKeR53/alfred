@@ -20,6 +20,9 @@ const store = vi.hoisted(() => ({
   messageId: undefined as string | undefined,
   /** Un message glissé dans la réponse clôt le tour de la pastille : la réponse finit dans un autre tour. */
   steered: false,
+  /** Messages en attente dans la file, et ceux que la pastille en fait partir. */
+  queued: [] as Array<{ id: string }>,
+  relaunched: [] as string[],
   threads: [] as string[],
   thread: "fil-alfred",
 }));
@@ -39,7 +42,12 @@ vi.mock("../agent/store", () => ({
       loaded: store.loaded,
       headers: store.headers,
       loadError: store.loadError,
-      runtime: {},
+      runtime: { [store.thread]: { queued: store.queued } },
+      sendQueuedNow: async (_id: string, queuedId: string) => {
+        store.relaunched.push(queuedId);
+        store.queued.length = 0;
+        queueMicrotask(() => store.finish?.({ id: queuedId, status: "done", text: "C’est fait." }));
+      },
       ready: true,
       ensureLoaded: async () => {
         if (store.loadError) delete store.loaded[store.thread];
@@ -59,6 +67,11 @@ vi.mock("../agent/store", () => ({
         store.messageId = options?.messageId;
         // Le tour se termine une fois le message parti.
         if (store.steered) store.loaded[id].turns = [{ id: options?.messageId, status: "done" }];
+        if (store.queued.length > 0) {
+          store.queued[0] = { id: options?.messageId ?? "" };
+          queueMicrotask(() => store.finish?.({ id: "tour-en-panne", status: "error", text: "" }));
+          return;
+        }
         const ended = store.steered ? "message-suivant" : options?.messageId;
         queueMicrotask(() => store.finish?.({ id: ended, status: "done", text: "C’est fait." }));
       },
@@ -89,6 +102,8 @@ beforeEach(() => {
   store.loadError = undefined;
   store.threads.length = 0;
   store.steered = false;
+  store.queued.length = 0;
+  store.relaunched.length = 0;
 });
 
 const request = { requestId: "r1", text: "Ferme le ticket PROJ-12", contexts: [{ title: "Pastille", text: "Court." }] };
@@ -107,6 +122,14 @@ it("envoie le message de la pastille dans le fil d’Alfred et rend la réponse,
   expect(store.messageId).toBe("pill-r1");
   // L’identifiant du fil revient au cœur, qui le garde à la place de l’ancienne conversation « Pastille ».
   expect(answer).toEqual({ conversation: "fil-alfred", status: "done", text: "C’est fait." });
+});
+
+it("le message resté dans la file après une panne part quand même : la pastille ne réfléchit pas pour rien (AP-64)", async () => {
+  store.queued.push({ id: "attente" });
+  store.loaded["fil-alfred"] = { id: "fil-alfred", archived: false, turns: [] };
+  const answer = await runPillRequest({ ...request, requestId: "r9", conversation: "pastille-1", pastille: true });
+  expect(store.relaunched).toEqual(["pill-r9"]);
+  expect(answer).toMatchObject({ status: "done", text: "C’est fait." });
 });
 
 it("une ancienne conversation « Pastille », même archivée, ne reçoit plus rien : le fil d’Alfred la remplace", async () => {

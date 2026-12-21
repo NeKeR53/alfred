@@ -347,6 +347,17 @@ impl Pill {
         matches!(self.phase, Phase::Thinking | Phase::Live { stage: live::Stage::Thinking, .. })
     }
 
+    /// Un autre agent travaille à la demande : Alfred ne réfléchit plus, sa barre attend, au repos. La réponse se
+    /// montrera quand même. Rend `true` si la pastille a changé.
+    fn hand_over(&mut self) -> bool {
+        if self.phase != Phase::Thinking {
+            return false;
+        }
+        self.phase = Phase::Closed;
+        self.resting = true;
+        true
+    }
+
     /// Fenêtres voulues : (pastille, calque).
     pub fn windows(&self) -> (bool, bool) {
         let overlay = self.preview.is_some();
@@ -680,6 +691,19 @@ impl Pill {
         };
     }
 
+    /// Un autre agent a répondu à ce que l’utilisateur lui a dit : sa réponse paraît à son nom (AP-64). Une question posée
+    /// depuis parle pour elle.
+    fn reported(&mut self, conversation: &str, agent: &str, name: &str, text: &str, started: i64) {
+        // Le nouvel état de la pastille n’a plus à attendre : la barre peut encore dire « réfléchit ».
+        self.hand_over();
+        let text = shown_text(text);
+        if text.is_empty() || self.queue.iter().any(|question| question.conversation == conversation && question.asked_at >= started) {
+            return;
+        }
+        let agent = activities::Worker { id: agent.to_string(), name: name.to_string(), icon: None };
+        self.told(Report { conversation: conversation.to_string(), text, title: None, agent: Some(agent), failed: false });
+    }
+
     /// Garde un compte rendu à montrer. Une question en attente de la même conversation parle déjà pour elle.
     pub fn report(&mut self, conversation: &str, text: &str) {
         if self.queue.iter().any(|question| question.conversation == conversation) {
@@ -814,17 +838,24 @@ fn sync_escape(hands_free: bool) {
 }
 
 /// Montre l’état : événement vers les fenêtres, fenêtres ouvertes ou fermées, questions gardées.
+///
+/// L’état se lit et part sous le même verrou : sans lui, un appelant retardé (Échap pris au système, base) envoyait son
+/// ancien état après le nouveau, et la barre disait « Alfred réfléchit… » pendant qu’elle écoutait (AP-64).
 fn publish(state: &AppState, focus: bool) {
-    let (view, (pill_window, overlay), kept) = {
-        let mut pill = pill();
-        pill.next_report();
-        (pill.view(&shortcut_text(&pill)), pill.windows(), pill.persisted())
+    static ORDER: Mutex<()> = Mutex::new(());
+    let (hands_free, kept) = {
+        let _order = ORDER.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let (view, (pill_window, overlay), kept) = {
+            let mut pill = pill();
+            pill.next_report();
+            (pill.view(&shortcut_text(&pill)), pill.windows(), pill.persisted())
+        };
+        state.emit(STATE_EVENT, serde_json::to_value(&view).unwrap_or(Value::Null));
+        show_windows(pill_window, overlay, focus);
+        (view.hands_free, kept)
     };
-    sync_escape(view.hands_free);
+    sync_escape(hands_free);
     persist_questions(state, serde_json::to_value(&kept).unwrap_or(Value::Null));
-    let payload = serde_json::to_value(&view).unwrap_or(Value::Null);
-    state.emit(STATE_EVENT, payload);
-    show_windows(pill_window, overlay, focus);
 }
 
 /// Garde les questions en attente, seulement quand elles changent : un appui sur le raccourci (fil des événements)
@@ -851,14 +882,24 @@ fn work_entrusted(conversation: &str) {
     if !ours {
         return;
     }
-    {
-        let mut pill = pill();
-        if pill.phase != Phase::Thinking {
-            return;
-        }
-        pill.phase = Phase::Closed;
+    let changed = pill().hand_over();
+    if changed {
+        publish(&state, false);
     }
-    publish(&state, false);
+}
+
+/// Celui qui mène cette conversation (identifiant, nom), si ce n’est pas Alfred : un agent, ou un worker (AP-64).
+fn other_leader(state: &AppState, conversation: &str) -> Option<(String, String)> {
+    let agent = match conversation.strip_prefix(tell::AGENT_TARGET) {
+        Some(agent) => agent.to_string(),
+        None => crate::agent_roster::agent_of(state, conversation),
+    };
+    if agent != crate::agent_roster::ALFRED {
+        let name = crate::agent_roster::find(state, &agent).ok().flatten().map(|found| found.definition.name);
+        return Some((agent.clone(), name.unwrap_or(agent)));
+    }
+    crate::agents::delegation::is_delegate_conversation(state, conversation)
+        .then(|| (crate::agent_traces::WORKER.to_string(), crate::i18n::tr("Worker")))
 }
 
 /// L’utilisateur a posé la pastille : sa place est retenue, et l’ordre des étages suit la moitié de l’écran (AP-58).
@@ -1228,8 +1269,10 @@ fn spoken(conversation: &str, started: i64, text: &str, entrusts: bool) -> Optio
 
 /// Dit la réponse d’une demande partie à la voix, même si la pastille a été fermée ou reprise par une autre demande
 /// depuis (AP-38) : son compte rendu paraît, la voix le dit aussi, à son tour.
-async fn speak_reply(state: &Arc<AppState>, generation: u64, conversation: &str, text: &str, started: i64, entrusts: bool) {
+/// `from` : l’agent qui répond, si ce n’est pas Alfred ; la phrase le nomme (AP-64).
+async fn speak_reply(state: &Arc<AppState>, generation: u64, conversation: &str, text: &str, started: i64, entrusts: bool, from: Option<&str>) {
     let Some(phrase) = spoken(conversation, started, text, entrusts) else { return };
+    let phrase = tell::named(from, &phrase);
     if let Err(error) = crate::voice::reply::say_in_turn(state, &phrase, true).await {
         log::warn!("Réponse de la pastille non dite : {}", error.message);
         let failed = {
@@ -1357,6 +1400,10 @@ fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dyn std::futu
                 });
             }
             Effect::Send { conversation, text, question, contexts, said } => {
+                // La réponse va à l’agent qui a posé la question : c’est lui qui travaille, pas Alfred (AP-64).
+                if conversation.as_deref().is_some_and(|id| crate::blocking::run(|| other_leader(state, id)).is_some()) {
+                    pill().hand_over();
+                }
                 publish(state, false);
                 let generation = pill().generation;
                 let state = state.clone();
@@ -1401,12 +1448,21 @@ async fn send(
             if entrusts {
                 text = "";
             }
+            // Un autre agent a répondu : son nom paraît et se dit, et le fil d’Alfred en garde la trace (AP-64).
+            let other = crate::blocking::run(|| other_leader(state, &used));
+            if let (Some((agent, _)), "done", false) = (&other, status, text.trim().is_empty()) {
+                crate::blocking::run(|| {
+                    crate::agent_traces::record(state, crate::agent_traces::Kind::Answer, agent, crate::agent_roster::ALFRED, text);
+                });
+            }
             {
                 let mut pill = pill();
                 if let Some(question) = &question {
                     pill.delivered(question);
                 }
-                if status == "done" {
+                if let (Some((agent, name)), "done") = (&other, status) {
+                    pill.reported(&used, agent, name, text, started);
+                } else if status == "done" {
                     pill.replied(generation, &used, text, started);
                 } else {
                     let message = answer["error"]
@@ -1419,7 +1475,8 @@ async fn send(
             publish(state, false);
             schedule_read(state, generation);
             if status == "done" && voiced {
-                speak_reply(state, generation, &used, text, started, entrusts).await;
+                let from = other.as_ref().map(|(_, name)| name.as_str());
+                speak_reply(state, generation, &used, text, started, entrusts, from).await;
             }
         }
         Err(error) => {
@@ -1502,6 +1559,13 @@ async fn live_request(state: &Arc<AppState>, text: &str) -> AppResult<Option<Str
             crate::blocking::run(move || pill_conversation(&state))?
         }
     };
+    if crate::blocking::run(|| other_leader(state, &conversation)).is_some() {
+        // Un autre agent travaille : le micro se rouvre tout de suite, sa réponse sera annoncée entre deux phrases (AP-64).
+        let state = state.clone();
+        let generation = pill().generation;
+        background(async move { send(&state, generation, Some(conversation), text, question, contexts, said).await });
+        return Ok(None);
+    }
     let started = now_ms();
     let answer = ask_agent(state, &conversation, pastille, text, contexts, said).await;
     let answer = match answer {
@@ -2042,6 +2106,46 @@ mod tests {
         assert_eq!(waiting(&pill), ["c2"], "une question en cours d’envoi n’attend plus");
         pill.delivered(&first.id);
         assert_eq!(pill.queue.len(), 1);
+    }
+
+    /// AP-64 : la réponse à la question d’un autre agent le fait travailler, lui ; la barre d’Alfred attend.
+    #[test]
+    fn alfred_does_not_think_while_another_agent_works() {
+        let mut pill = Pill::default();
+        let asked = question(json!({ "question": "Lequel ?", "choices": ["A", "B"] }), "fil-mails");
+        pill.enqueue(asked.clone()).unwrap();
+        pill.answer(&asked.id, Answer::Choice("1".into()));
+        assert!(pill.hand_over());
+        assert_eq!(pill.phase, Phase::Closed);
+        assert_eq!(pill.windows(), (true, false), "la barre reste, au repos");
+        pill.delivered(&asked.id);
+        pill.reported("fil-mails", "mails", "Mails", "C’est trié.", now_ms());
+        pill.next_report();
+        assert!(
+            matches!(&pill.phase, Phase::Report { report } if report.text == "C’est trié." && report.agent.as_ref().is_some_and(|agent| agent.name == "Mails")),
+            "sa réponse se montre à son nom"
+        );
+        // Une dictée commencée entre-temps garde la place.
+        pill.start_listening();
+        assert!(!pill.hand_over());
+        assert_eq!(pill.phase, Phase::Listening);
+    }
+
+    #[test]
+    fn the_agent_who_asked_is_the_one_who_works() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(&dir.path().join("donnees")).unwrap();
+        let leader = |conversation: &str| other_leader(&state, conversation).map(|(id, _)| id);
+        assert_eq!(leader("fil-alfred"), None);
+        assert_eq!(leader("agent:alfred"), None);
+        assert_eq!(leader("agent:mails").as_deref(), Some("mails"));
+        state
+            .app_db
+            .lock()
+            .unwrap()
+            .execute("INSERT INTO agent_bindings (conversation, agent) VALUES ('fil-mails', 'mails')", [])
+            .unwrap();
+        assert_eq!(leader("fil-mails").as_deref(), Some("mails"));
     }
 
     /// AP-61 : « Fermer » sur un message ne ferme que lui ; Échap ferme la pastille.

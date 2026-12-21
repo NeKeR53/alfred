@@ -89,11 +89,18 @@ fn say_later(state: Arc<AppState>, phrase: String) {
     });
 }
 
+/// La phrase avec le nom de l’agent devant, s’il n’y est pas déjà (AP-64). Trop longue avec lui, elle se dit sans.
+pub fn named(name: Option<&str>, phrase: &str) -> String {
+    name.filter(|name| !phrase.to_lowercase().contains(&name.to_lowercase()))
+        .and_then(|name| reply::check(&format!("{name} : {phrase}")).ok())
+        .unwrap_or_else(|| phrase.to_string())
+}
+
 /// La phrase à dire : celle de l’agent, sinon le titre et le texte s’ils tiennent, sinon le titre. Le nom de l’agent
 /// vient d’abord : l’utilisateur sait d’où vient la nouvelle.
 pub fn phrase(name: Option<&str>, title: &str, body: Option<&str>, say: Option<&str>) -> Option<String> {
     if let Some(say) = say {
-        return Some(say.to_string());
+        return Some(named(name, say));
     }
     let title = title.trim().trim_end_matches(['.', ' ']);
     let from = name.map(|name| format!("{name} : ")).unwrap_or_default();
@@ -162,7 +169,9 @@ mod tests {
         // Un texte long ou à puces reste à lire : la voix dit le titre.
         assert_eq!(phrase(Some("Mails"), "3 mails attendent une réponse.", Some(&"mot ".repeat(90)), None).unwrap(), "Mails : 3 mails attendent une réponse.");
         assert_eq!(phrase(None, "Relevé fait", Some("- un\n- deux"), None).unwrap(), "Relevé fait.");
-        assert_eq!(phrase(Some("Mails"), "x", None, Some("Paul attend votre réponse.")).unwrap(), "Paul attend votre réponse.");
+        assert_eq!(phrase(Some("Mails"), "x", None, Some("Paul attend votre réponse.")).unwrap(), "Mails : Paul attend votre réponse.");
+        assert_eq!(named(Some("Mails"), "Mails a trié la boîte."), "Mails a trié la boîte.");
+        assert_eq!(named(None, "C’est fait."), "C’est fait.");
     }
 
     /// Un travail de fond qui a un retour : une carte de la pastille qui mène au fil de l’agent, et une trace chez Alfred.

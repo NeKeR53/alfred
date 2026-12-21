@@ -1943,6 +1943,22 @@ Modifie AP-51 et A-32.
 - **Limite.** Un agent qui raconte sa panne sans `--failed` reste un compte rendu : la consigne du passage le lui
   demande, rien ne peut le deviner à coup sûr.
 
+### AP-64. « Alfred réfléchit… » seulement quand Alfred travaille
+
+Demande (2026-12-21) : « Alfred réfléchit alors qu’il ne fait rien, c’est un autre agent qui travaille ».
+
+Puis : « pas d’animation mais ça écoute quand même » ; « rien dans le flux d’Alfred, mais j’ai eu une réponse vocale, je
+ne sais pas d’où ça vient ».
+
+- **Réponse à la question d’un autre agent.** Elle part dans la conversation de cet agent. La barre d’Alfred passe au repos
+  dès l’envoi ; l’avatar de l’agent tourne. En conversation vocale continue, le micro se rouvre tout de suite. Vaut aussi
+  pour un worker.
+- **Sa réponse se reconnaît.** La carte porte son nom, la voix le dit (« Mails : … »), une trace reste dans le fil d’Alfred.
+  La voix nomme aussi l’agent quand il donne lui-même la phrase à dire (AP-51).
+- **États dans l’ordre.** Un ancien état pouvait arriver après le nouveau (`publish`) : la barre disait « réfléchit » pendant
+  l’écoute. L’état se lit et part maintenant sous un même verrou. Une fenêtre qui a perdu des événements relit l’état.
+- **File arrêtée.** Une demande dite pendant un tour qui finit en panne ou par un arrêt part quand même.
+
 ### AP-65. L’agent en panne porte un anneau rouge
 
 Demande (2026-12-21) : « l’icône en mode erreur », puis « Agent seulement » (socle-ui 7.7.0, D-717).
@@ -1989,6 +2005,7 @@ Demande (2026-12-21) : « l’icône en mode erreur », puis « Agent seulement 
 33. AP-60 : la pastille est fine.
 34. AP-61 : « Fermer » ferme le message, pas la pastille.
 35. AP-62 et AP-63 : Alfred se tait pendant un appel ; un agent qui n’y arrive pas rend une erreur.
+36. AP-64 : « Alfred réfléchit… » seulement quand Alfred travaille.
 37. AP-65 : l’agent en panne porte un anneau rouge.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).

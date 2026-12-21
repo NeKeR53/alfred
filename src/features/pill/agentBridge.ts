@@ -89,6 +89,14 @@ export async function runPillRequest(request: PillAgentRequest): Promise<PillAge
       if (turn.id === messageId) return turn;
       const own = useAgents.getState().loaded[id]?.turns.find((item) => item.id === messageId);
       if (own && own.status !== "running") return turn;
+      // Après une erreur ou un arrêt, la file attend un geste de l’utilisateur. Ici il a déjà parlé, et la pastille
+      // attend : sans cet envoi, elle dirait « Alfred réfléchit… » sans que rien ne parte (AP-64).
+      if (turn.status !== "done" && useAgents.getState().runtime[id]?.queued.some((item) => item.id === messageId))
+        // Sans attendre : son tour peut finir avant que l’envoi ne rende la main.
+        void useAgents
+          .getState()
+          .sendQueuedNow(id, messageId, { keepReply: true })
+          .catch((error: unknown) => console.warn("Message de la pastille non relancé :", error));
     }
   })();
   await useAgents.getState().send(
