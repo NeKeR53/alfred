@@ -154,3 +154,27 @@ it("un arrêt refusé par le cœur se dit dans la pastille ; « Fermer » retire
   expect(screen.getByRole("button", { name: "Terminer" })).toBeEnabled();
   expect(calls).not.toContain("pill.dismiss");
 });
+
+/** Barres de la voix qui ondulent d’elles-mêmes (socle-ui, sans niveaux). */
+const waving = () => pill().querySelectorAll(".socle-voice-bar[data-idle]").length;
+
+it.each([
+  ["touche tenue", { ...CLOSED_VIEW, phase: { kind: "listening" } } as PillView],
+  ["mains libres", { ...CLOSED_VIEW, phase: { kind: "listening" }, handsFree: true } as PillView],
+  ["en continu", live("listening")],
+])("l’écoute s’anime dès le départ, avant le premier niveau du micro : %s (AP-70)", async (_, view) => {
+  render(<PillWindow />);
+  for (let turn = 0; turn < 2; turn += 1) {
+    act(() => native.emit("pill:state", view));
+    // Micro qui s’ouvre, modèle qui se charge : l’écoute se voit déjà.
+    expect(pill()).toHaveAttribute("data-state", "listening");
+    expect(screen.getByRole("img", { name: "Écoute en cours" })).toBeInTheDocument();
+    expect(waving()).toBeGreaterThan(0);
+    // Puis les barres suivent la voix.
+    act(() => native.emit("voice:event", { type: "level", rms: 0.1 }));
+    expect(waving()).toBe(0);
+    expect(pill().querySelector('.socle-voice-bar[style*="0.71"]')).not.toBeNull();
+    // La réécoute repart de même.
+    act(() => native.emit("pill:state", { ...CLOSED_VIEW, phase: { kind: "thinking" } }));
+  }
+});

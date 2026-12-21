@@ -2023,6 +2023,16 @@ Le dessin ne change pas.
 - « Montrer ce qu’Alfred fait en arrière-plan », éteint, laisse la barre au repos sans activité ni avatar.
 - **Limite.** Pendant que le calque « Montre-moi » est ouvert, la barre lui laisse encore la place.
 
+### AP-70. L’écoute s’anime dès le départ
+
+Demande (2026-12-21) : « ça écoute mais sans animation ».
+
+- **Cause.** Le micro met un instant à donner son premier niveau (il s’ouvre, le modèle se charge). La fenêtre donnait
+  alors une liste de niveaux vide : la barre restait figée, bien qu’elle écoute.
+- **Maintenant**, tant qu’aucun niveau n’est arrivé, la barre prend l’ondulation prévue par socle-ui. Les niveaux du micro
+  prennent la suite. Vaut pour la touche tenue, les mains libres et la conversation à la voix, à chaque réécoute.
+- L’autre cause connue, un ancien état arrivé après le nouveau, est corrigée par AP-64.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -2064,6 +2074,7 @@ Le dessin ne change pas.
 37. AP-65 : l’agent en panne porte un anneau rouge.
 38. AP-66 et AP-67 : tout ce qui se dit s’écrit, tout ce qui tourne s’arrête ; un skill accordé s’exécute là où il doit.
 39. AP-69 : la barre est toujours là.
+40. AP-70 : l’écoute s’anime dès le départ.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

@@ -243,13 +243,15 @@ function barState(
 ): FloatingPillState {
   const idle: FloatingPillState = { kind: "idle", message: p.idle };
   const phase = view.phase;
+  // Le micro met un instant à donner son premier niveau : d’ici là, les barres ondulent au lieu de rester figées (AP-70).
+  const flow = extra.levels.length > 0 ? { levels: extra.levels } : {};
   const cancel = { id: MEETING_CANCEL, label: p.meeting.cancel, icon: <X aria-hidden="true" /> };
   const end = { id: END_LIVE, label: p.live.end, icon: <X aria-hidden="true" /> };
   switch (phase.kind) {
     case "listening":
       return {
         kind: "listening",
-        levels: extra.levels,
+        ...flow,
         ...(view.handsFree
           ? {
               actions: [
@@ -276,7 +278,7 @@ function barState(
       return view.question ? idle : { kind: "thinking", label: view.plan ?? p.thinking };
     case "live": {
       // Conversation vocale continue (AP-12) : « Terminer » à chaque étape ; ce qu’Alfred dit se lit au-dessus.
-      if (phase.stage === "listening") return { kind: "listening", levels: extra.levels, actions: [end] };
+      if (phase.stage === "listening") return { kind: "listening", ...flow, actions: [end] };
       if (phase.stage === "speaking") return { kind: "speaking", actions: [end] };
       return { kind: "thinking", label: view.plan ?? p.thinking, actions: [end] };
     }
