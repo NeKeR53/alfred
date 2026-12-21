@@ -1055,6 +1055,7 @@
   "La partie « {name} » de `multipart` porte `value` (texte) ou `file` (identifiant d’un fichier du module).",
   "la pastille",
   "La pastille est indisponible.",
+  "La petite ligne du contenu (`show.caption`)",
   "La phrase à dire est vide : dis en une phrase ce que tu as fait ou trouvé.",
   "La phrase à dire se lit à voix haute : sans Markdown, code, lien, chemin ni liste. Dis seulement l’utile, en mots simples.",
   "La phrase à dire tient en une ou deux phrases ({count} ici) : reformule plus court.",

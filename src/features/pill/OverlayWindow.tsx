@@ -1,21 +1,18 @@
 /**
- * Calque « Montre-moi » (AP-4) : plein écran, le système floute ce qui est derrière (effet natif de la fenêtre) ; la
- * feuille montre le contenu préparé par l’agent, ses passages repris de la mémoire surlignés (`Mark`) et leurs
- * sources ; la pastille d’action en bas : l’action de l’élément (« Envoyer »), Modifier, Annuler. Échap revient à la
- * carte. Pendant une dictée, la pastille du calque écoute. Une maquette ou une capture (`image`, AP-57) se lit en
- * arrière-plan : la feuille et ses boutons s’affichent sans l’attendre.
+ * Calque des contenus (AP-4, AP-90) : plein écran, le système floute ce qui est derrière (effet natif de la fenêtre).
+ * Chaque contenu préparé par l’agent a sa fenêtre, toujours le même cadre et sans bouton : côte à côte s’ils se lisent
+ * ensemble, sinon l’un après l’autre. L’utilisateur dit ou écrit la suite ; la vraie pastille reste, nette, par-dessus.
+ * Les passages repris de la mémoire sont surlignés (`Mark`), avec leurs sources. Une maquette ou une capture (`image`,
+ * AP-57) se lit en arrière-plan : la feuille s’affiche sans l’attendre.
  */
 import { type ReactNode, useEffect } from "react";
-import { FloatingPill, type FloatingPillState, Mark, PreviewOverlay, Stack, Text } from "socle-ui";
+import { Mark, PreviewOverlay, type PreviewSheet, Stack, Text } from "socle-ui";
 import { useT } from "../../i18n";
 import { loadConversationImage } from "../agent/lib/chatImages";
 import { useLoadedImages } from "../agent/transcript/LoadedImage";
-import { type PillShow, previewAction, sendDictation } from "./api";
-import { ALFRED_FACE, FormattedText } from "./MessageSurface";
+import { closePreview, type PillShow, showInFront } from "./api";
+import { FormattedText } from "./MessageSurface";
 import { usePill } from "./store";
-
-/** « Envoyer » pendant la dictée mains libres (AP-34). */
-const SEND = "send";
 
 /** Une ligne du corps, découpée autour des passages surlignés qu’elle contient et qui n’ont pas encore servi. */
 function markedLine(line: string, marks: NonNullable<PillShow["marks"]>, used: Set<string>, key: number): ReactNode[] {
@@ -54,77 +51,61 @@ export function markedBody(show: PillShow): ReactNode[][] {
 /** Une image se cite par son chemin complet : aucun dossier de départ. */
 const loadImage = (path: string) => loadConversationImage("", path);
 
+/** Passages surlignés : du texte simple (un mail). Sinon, mis en forme : un plan, un ticket (AP-56). */
+function SheetBody({ show }: { show: PillShow }) {
+  if (!show.marks?.length) return show.body ? <FormattedText text={show.body} /> : null;
+  return (
+    <Stack gap={12}>
+      {markedBody(show).map((line, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: les lignes du corps ne changent pas d’ordre.
+        <Text key={index}>{line}</Text>
+      ))}
+    </Stack>
+  );
+}
+
+const refused = (error: unknown) => console.warn("Calque inchangé :", error);
+const close = () => void closePreview().catch(refused);
+const bringToFront = (item: string) => void showInFront(item).catch(refused);
+
 export function OverlayWindow() {
   const p = useT().pill;
   const view = usePill((state) => state.view);
-  const levels = usePill((state) => state.levels);
-  const transcript = usePill((state) => state.transcript);
 
   useEffect(() => usePill.getState().bind(), []);
 
-  const preview = view.preview;
-  const item =
-    preview && view.question?.id === preview.question
-      ? view.question.items.find((candidate) => candidate.id === preview.item)
-      : undefined;
-  const show = item?.show;
-  const image = show?.image;
-  const { source } = useLoadedImages(image ? [image] : [], loadImage);
-  if (!show) return null;
-  const action = show.action;
-  const state: FloatingPillState =
-    view.phase.kind === "listening"
-      ? {
-          kind: "listening",
-          levels,
-          transcript,
-          placeholder: p.listening,
-          ...(view.handsFree ? { actions: [{ id: SEND, label: p.send }] } : {}),
-        }
-      : {
-          // Alfred attend l’avis de l’utilisateur, même si son tour n’est pas fini : les boutons restent là.
-          kind: "ask",
-          message: action ? p.preview.ask(action.label) : p.preview.noAction,
-          actions: [
-            ...(action ? [{ id: "approve", label: action.label, isPrimary: true }] : []),
-            { id: "change", label: p.preview.change },
-            { id: "decline", label: action ? p.preview.cancel : p.close },
-          ],
-          ...(action ? { hint: p.preview.hint(action.label) } : {}),
-        };
-  const onAction = (id: string) => {
-    if (id === SEND) void sendDictation();
-    else if (id === "decline" && !action) void previewAction("close");
-    else void previewAction(id as "approve" | "change" | "decline");
-  };
+  const { preview, question } = view;
+  const contents =
+    preview && question?.id === preview.question
+      ? question.items.flatMap(({ id, show }) => (show ? [{ id, show }] : []))
+      : [];
+  const { source } = useLoadedImages(
+    contents.flatMap(({ show }) => (show.image ? [show.image] : [])),
+    loadImage,
+  );
+  if (!preview || contents.length === 0) return null;
+  const sheets = contents.map(({ id, show }): PreviewSheet => {
+    // À qui, sur quoi : dit avant un envoi, même si l’agent a donné une petite ligne.
+    const caption = [show.caption, ...(show.fields ?? []).map((field) => p.preview.field(field.label, field.value))]
+      .filter(Boolean)
+      .join(" · ");
+    return {
+      id,
+      title: show.label,
+      ...(caption ? { caption } : {}),
+      ...(show.image ? { image: { alt: show.label, ...source(show.image) } } : {}),
+      ...(show.sources?.length ? { sources: { label: p.preview.sources, items: show.sources } } : {}),
+      children: <SheetBody show={show} />,
+    };
+  });
   return (
     <PreviewOverlay
-      label={show.label}
-      {...(show.fields?.length ? { fields: show.fields } : {})}
-      {...(image ? { image: { alt: show.label, ...source(image) } } : {})}
-      {...(show.sources?.length ? { sources: { label: p.preview.sources, items: show.sources } } : {})}
-      pill={
-        <FloatingPill
-          name={p.name}
-          state={{ ...ALFRED_FACE, ...state }}
-          onAction={onAction}
-          onDismiss={() => void previewAction("close")}
-        />
-      }
-      onDismiss={() => void previewAction("close")}
-    >
-      {/* Passages surlignés : du texte simple (un mail). Sinon, mis en forme : un plan, un ticket (AP-56). */}
-      {show.marks?.length ? (
-        <Stack gap={8}>
-          {markedBody(show).map((line, index) => (
-            // Les lignes ne bougent pas pendant que le calque est ouvert : leur rang suffit.
-            // biome-ignore lint/suspicious/noArrayIndexKey: contenu figé, sans réordonnancement.
-            <Text key={index}>{line}</Text>
-          ))}
-        </Stack>
-      ) : show.body ? (
-        <FormattedText text={show.body.replace(/([^\n])\n(?=[^\n])/g, "$1  \n")} />
-      ) : null}
-    </PreviewOverlay>
+      sheets={sheets}
+      frontId={preview.item}
+      arrangement={question?.together ? "row" : "stack"}
+      clearEdge={view.below ? "top" : "bottom"}
+      onBrowse={bringToFront}
+      onDismiss={close}
+    />
   );
 }

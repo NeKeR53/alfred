@@ -300,6 +300,12 @@ function heardText(view: PillView, transcript: string, p: Labels): string {
   return phase.stage === "listening" ? transcript || p.live.listening : (phase.text ?? "");
 }
 
+/** Un envoi attend l’accord : la demande se lit au-dessus de la barre, tant que l’utilisateur ne parle pas. */
+function shownRequest(view: PillView, asked: PillQuestion): Message | null {
+  const waits = view.phase.kind === "closed" && asked.items.some((item) => item.show?.action);
+  return waits ? { message: asked.question } : null;
+}
+
 /** Ce qu’Alfred répond, au-dessus de la barre ; `null` : rien à dire, ou une carte le dit. */
 function answerState(
   view: PillView,
@@ -467,14 +473,17 @@ export function PillWindow() {
   }, [showsWork, setChosen]);
   const meeting = meetingCard(view);
   // Pendant « Répondre en réunion », la question d’un agent attend derrière.
-  const question = view.phase.kind === "meeting" ? null : view.question;
+  const asked = view.phase.kind === "meeting" ? null : view.question;
+  // Ses contenus sont au centre de l’écran (AP-90) : sa carte et ses boutons s’effacent, seule sa demande se lit ici.
+  const isShown = asked !== null && view.preview?.question === asked.id;
+  const question = isShown ? null : asked;
   // Une question passe devant le résultat, qui revient après la réponse : une seule carte à la fois.
-  const report = view.phase.kind === "report" && !question && !error ? view.phase : null;
+  const report = view.phase.kind === "report" && !asked && !error ? view.phase : null;
   const broken = error ?? notice;
   const answer =
-    question && view.phase.kind === "report" && !broken
+    asked && view.phase.kind === "report" && !broken
       ? null
-      : answerState(view, broken, speaking, t.voice.stopVoice, p);
+      : (answerState(view, broken, speaking, t.voice.stopVoice, p) ?? (isShown ? shownRequest(view, asked) : null));
   const bar = barState(view, { levels, text, setText }, p);
   const heard = broken ? "" : heardText(view, transcript, p);
   const thinks = bar.kind === "thinking";

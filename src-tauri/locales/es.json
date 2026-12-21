@@ -1055,6 +1055,7 @@
   "La partie « {name} » de `multipart` porte `value` (texte) ou `file` (identifiant d’un fichier du module).": "La parte «{name}» de `multipart` lleva `value` (texto) o `file` (identificador de un archivo del módulo).",
   "la pastille": "la burbuja",
   "La pastille est indisponible.": "La pastilla no está disponible.",
+  "La petite ligne du contenu (`show.caption`)": "La línea pequeña del contenido (`show.caption`)",
   "La phrase à dire est vide : dis en une phrase ce que tu as fait ou trouvé.": "La frase que decir está vacía: di en una frase lo que has hecho o encontrado.",
   "La phrase à dire se lit à voix haute : sans Markdown, code, lien, chemin ni liste. Dis seulement l’utile, en mots simples.": "La frase que decir se lee en voz alta: sin Markdown, código, enlace, ruta ni lista. Di solo lo útil, con palabras sencillas.",
   "La phrase à dire tient en une ou deux phrases ({count} ici) : reformule plus court.": "La frase que decir cabe en una o dos frases ({count} aquí): reformúlala más corta.",

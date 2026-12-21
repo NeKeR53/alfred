@@ -150,6 +150,8 @@ Raison : la pastille doit se lire d’un coup d’œil. Les numéros servent la 
 
 ### AP-4. « Montre-moi » : le calque flouté
 
+(Les boutons du calque et la place de la pastille sont remplacés par AP-90.)
+
 - Un élément peut porter un contenu à montrer (un mail préparé, un texte, un ticket). « Montre-moi » ouvre un calque
   plein écran sur l’écran actif : tout ce qui est derrière est flouté par l’effet du système (macOS : vibrancy ;
   Windows : Acrylic), le contenu s’affiche au centre, avec ses sources reprises de la mémoire.
@@ -2053,7 +2055,7 @@ Le dessin ne change pas.
 - **Masquée, elle revient** pour une réponse, un résultat, une panne, une question, une dictée ou une saisie. Elle reste
   ensuite jusqu’au raccourci. Une activité de fond seule ne la ramène pas.
 - « Montrer ce qu’Alfred fait en arrière-plan », éteint, laisse la barre au repos sans activité ni avatar.
-- **Limite.** Pendant que le calque « Montre-moi » est ouvert, la barre lui laisse encore la place.
+- Pendant que des contenus sont montrés au centre, la barre reste là, nette, au-dessus du fond flouté (AP-90).
 
 ### AP-70. L’écoute s’anime dès le départ
 
@@ -2176,6 +2178,30 @@ doit pas faire beaucoup de sous-tâches » ; « pourquoi Alfred a ces droits alo
 - **Vérifié** avec les vrais Claude Code, OpenCode et Codex 0.178 sous macOS (`tests_reel`, `*_skill_confie`), Codex sur un
   faux modèle.
 
+### AP-90. Les contenus au centre, une fenêtre chacun
+
+Demandes (2026-12-21) : « Je ne veux pas d’action dans ce que tu me montres, les actions c’est après vocalement ou par
+clavier » ; « Je veux un affichage hyper générique ». Rendu validé sur maquette. Modifie AP-4, AP-56, AP-57 et AP-69.
+
+- **Un seul cadre** pour tout : petite ligne (`caption`), titre, contenu. Un mail, un ticket, un agenda, une image.
+- **Un contenu, une fenêtre.** Un mail et sa réponse sont deux fenêtres.
+- **Côte à côte** (`together`) : 2 fenêtres, 3 dès 1 920 px de large. Le reste passe derrière. Sans `together`, les contenus
+  forment une pile : un devant, les autres sur les côtés.
+- **Aucun bouton.** La suite se dit ou s’écrit : « envoie », « modifie : … », « annule », « suivant », « précédent »,
+  « montre-moi le 2 », « montre-moi l’agenda », « ferme ». Au clavier : flèches, Page haut et bas, Échap. Un clic sur une
+  fenêtre de derrière la met devant ; un clic sur le fond ferme.
+- **La pastille reste**, nette, au-dessus du fond flouté. La question d’un envoi (« Je l’envoie ? ») se lit au-dessus de la barre.
+- **Sans rien à demander** (phrase sans « ? », sans action), le contenu s’ouvre tout seul, et le fermer termine. Avec une
+  question, le fermer ramène la carte : rien n’est envoyé ni refusé.
+- **« Envoie »** vise le contenu de devant ; côte à côte, le seul qui a une action. Deux envois prêts côte à côte : Alfred ne
+  devine pas lequel.
+- **Dans le code.** `PreviewOverlay` avec `sheets` (socle-ui 7.8.0, D-718), `OverlayWindow.tsx`, `Question::meant`,
+  `Question::browse` et `interpret_browse` (`pill/questions.rs`). La pastille passe au-dessus du calque par son niveau de
+  fenêtre (macOS) ou en se remettant devant (Windows).
+- **Limites.** Une demande donnée à Alfred ferme les contenus pendant qu’il travaille. Une pastille posée au milieu de
+  l’écran peut recouvrir un contenu. Le flou, l’ordre des fenêtres et le clavier restent à essayer dans la vraie
+  application, sous macOS et Windows.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -2224,6 +2250,7 @@ doit pas faire beaucoup de sous-tâches » ; « pourquoi Alfred a ces droits alo
 44. AP-80 : « Arrêter » Alfred arrête tout ce qu’il a lancé.
 45. AP-81 : un agent qu’on voit tourner s’arrête de là où on le voit.
 46. AP-82 : Alfred dirige, fait une petite tâche, et laisse à un agent son skill.
+47. AP-90 : les contenus au centre, une fenêtre chacun, sans bouton.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

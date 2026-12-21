@@ -13,7 +13,7 @@ import { accentColor } from "../../runtime/accent";
 import { useAppearanceStore } from "../../shell/appearance";
 import { rootErrorOptions } from "../../shell/rootErrors";
 import { soclePlatform, socleStorageKey } from "../../shell/socle";
-import { previewAction } from "./api";
+import { closePreview } from "./api";
 import { OverlayWindow } from "./OverlayWindow";
 import { PillWindow } from "./PillWindow";
 import { escapePill } from "./store";
@@ -73,7 +73,7 @@ void useAppearanceStore.getState().load();
 window.addEventListener("keydown", (event) => {
   if (event.key !== "Escape" || event.defaultPrevented) return;
   if (role === "pill") escapePill();
-  else void previewAction("close").catch((error: unknown) => console.warn("Calque non fermé :", error));
+  else void closePreview().catch((error: unknown) => console.warn("Calque non fermé :", error));
 });
 
 const root = document.getElementById("root");

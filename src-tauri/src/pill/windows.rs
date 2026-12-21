@@ -7,7 +7,8 @@
 //!   n’importe où et la pose où il veut (AP-50) : elle y reste, et y revient à la prochaine ouverture, sur cet écran.
 //!   Posée dans la moitié haute, elle grandit vers le bas et l’ordre s’inverse (AP-58).
 //! - **Calque** : plein écran sur l’écran actif, transparent, avec l’effet de flou du système (macOS : `hudWindow` ;
-//!   Windows : Acrylic). Il prend le focus : Échap et les touches y répondent.
+//!   Windows : Acrylic). Il prend le focus : Échap et les touches y répondent. La pastille reste, nette, par-dessus
+//!   (AP-90) : un niveau plus haut sous macOS ; remise devant à l’ouverture et à chaque activation du calque sous Windows.
 //! - Les deux ne sont montées qu’à l’ouverture et détruites à la fermeture (AGENTS.md : ne jamais monter ce qui est
 //!   caché). Elles chargent `pill.html`, une entrée légère, sans la coquille.
 //! - Elles reprennent les arguments de WebView2 de la fenêtre principale (GPU, WebRTC) : toutes les vues du processus
@@ -56,17 +57,19 @@ impl Change {
 /// pastille ne revient pas.
 pub async fn apply(app: &AppHandle, change: Change) {
     match change.shown {
-        Some((_, true)) => {
-            close(app, PILL).await;
-            show_overlay(app);
-        }
-        Some((true, false)) => {
-            close(app, OVERLAY).await;
-            show_pill(app, change.focus);
-        }
-        Some((false, false)) => {
-            close(app, OVERLAY).await;
-            close(app, PILL).await;
+        Some((pill, overlay)) => {
+            if overlay {
+                show_overlay(app);
+            } else {
+                close(app, OVERLAY).await;
+            }
+            // Après le calque, qui prend le clavier : la saisie dans la pastille le reprend.
+            if pill {
+                show_pill(app, change.focus);
+                raise_pill(app);
+            } else {
+                close(app, PILL).await;
+            }
         }
         None => {}
     }
@@ -468,6 +471,7 @@ pub fn show_pill(app: &AppHandle, focus: bool) {
     match builder.build() {
         Ok(window) => {
             crate::webview::harden(&window);
+            float_above_overlay(&window);
             DRAGGED.store(false, Ordering::Relaxed);
             // En pixels : sur un écran d’une autre échelle, la place logique du constructeur tombe à côté.
             place(&window, width, height);
@@ -486,6 +490,52 @@ pub fn show_pill(app: &AppHandle, focus: bool) {
         Err(error) => log::error!("Pastille impossible à ouvrir : {error}"),
     }
 }
+
+/// macOS : la pastille un niveau au-dessus du calque. Activer le calque ne la couvre pas.
+#[cfg(target_os = "macos")]
+fn float_above_overlay(window: &tauri::WebviewWindow) {
+    use objc2::{msg_send, runtime::AnyObject};
+    /// `NSFloatingWindowLevel`, celui de `always_on_top`, plus un.
+    const LEVEL: isize = 4;
+    let pill = window.clone();
+    let done = window.run_on_main_thread(move || {
+        let Ok(handle) = pill.ns_window() else { return };
+        let handle = handle.cast::<AnyObject>();
+        if handle.is_null() {
+            return;
+        }
+        // SAFETY : fenêtre AppKit vivante (tenue par `pill`), sur le fil principal ; `setLevel:` prend un `NSInteger`.
+        unsafe {
+            let _: () = msg_send![handle, setLevel: LEVEL];
+        }
+    });
+    if let Err(error) = done {
+        log::warn!("Pastille sans niveau à elle : {error}");
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn float_above_overlay(_window: &tauri::WebviewWindow) {}
+
+/// Windows : remet la pastille devant le calque, sans prendre le clavier. Activée, une fenêtre passe devant ses égales.
+#[cfg(windows)]
+fn raise_pill(app: &AppHandle) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SetWindowPos, HWND_TOPMOST, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    };
+    if app.get_webview_window(OVERLAY).is_none() {
+        return;
+    }
+    let Some(handle) = app.get_webview_window(PILL).and_then(|window| window.hwnd().ok()) else { return };
+    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
+    // SAFETY : la poignée vient de la fenêtre ouverte ; une fenêtre détruite entre-temps donne une erreur, sans effet.
+    if unsafe { SetWindowPos(handle.0 as _, HWND_TOPMOST, 0, 0, 0, 0, flags) } == 0 {
+        log::warn!("Pastille non remise devant : {}", std::io::Error::last_os_error());
+    }
+}
+
+#[cfg(not(windows))]
+fn raise_pill(_app: &AppHandle) {}
 
 /// Donne le clavier à la pastille (saisie, réponse au clavier).
 pub fn focus_pill(app: &AppHandle) {
@@ -545,10 +595,10 @@ fn set_bounds(window: &tauri::WebviewWindow, position: PhysicalPosition<i32>, si
     let _ = window.set_position(position);
 }
 
-/// Ouvre le calque plein écran sur l’écran actif.
+/// Ouvre le calque plein écran sur l’écran actif. Déjà ouvert, il ne reprend pas le clavier : l’utilisateur écrit
+/// peut-être dans la pastille.
 pub fn show_overlay(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window(OVERLAY) {
-        let _ = window.set_focus();
+    if app.get_webview_window(OVERLAY).is_some() {
         return;
     }
     let mut builder = builder(app, &overlay_spec());
@@ -561,6 +611,12 @@ pub fn show_overlay(app: &AppHandle) {
     match builder.build() {
         Ok(window) => {
             crate::webview::harden(&window);
+            let handle = app.clone();
+            window.on_window_event(move |event| {
+                if matches!(event, tauri::WindowEvent::Focused(true)) {
+                    raise_pill(&handle);
+                }
+            });
             let _ = window.show();
             let _ = window.set_focus();
         }

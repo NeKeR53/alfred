@@ -11,7 +11,10 @@ export interface PillStatus {
 }
 
 export interface PillShow {
+  /** Titre de la fenêtre. */
   label: string;
+  /** Petite ligne au-dessus du titre : de qui, quand (AP-90). */
+  caption?: string;
   fields?: { label: string; value: string }[];
   /** Vide si `image` est donnée. */
   body: string;
@@ -37,6 +40,8 @@ export interface PillQuestion {
   context?: string;
   question: string;
   items: PillItem[];
+  /** Les contenus se lisent ensemble, côte à côte ; sinon l’un après l’autre (AP-90). */
+  together?: boolean;
   choices: { id: string; label: string; description?: string }[];
   actions: { id: string; label: string; primary?: boolean }[];
   /** Carte d’accord d’Alfred doublée dans la pastille (AP-5). */
@@ -137,8 +142,10 @@ export const answerChoice = (question: string, choice: string) => invoke<PillVie
 export const answerAction = (question: string, action: string, item?: string | null) =>
   invoke<PillView>("pill.answer", { question, action, ...(item ? { item } : {}) });
 export const showItem = (question: string, item: string) => invoke<PillView>("pill.show", { question, item });
-export const previewAction = (action: "approve" | "change" | "decline" | "close") =>
-  invoke<PillView>("pill.preview", { action });
+/** Ferme les contenus montrés au centre ; une question qui attend encore garde sa carte. */
+export const closePreview = () => invoke<PillView>("pill.preview", { action: "close" });
+/** Met un autre contenu devant (AP-90). */
+export const showInFront = (item: string) => invoke<PillView>("pill.preview", { action: "front", item });
 /** Ramène la carte d’une question en attente, même fermée par Échap. */
 export const revealQuestion = (question: string) => invoke<PillView>("pill.reveal", { question });
 /** La question n’attend plus ; l’agent n’est pas relancé. */

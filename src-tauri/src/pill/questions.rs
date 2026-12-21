@@ -7,6 +7,8 @@
 //! - Un dépassement est **refusé** avec sa raison : l’agent reformule. Rien n’est jamais coupé, une phrase coupée
 //!   peut changer de sens ; le détail va dans « Montre-moi » (`show`).
 //! - La réponse revient à l’agent comme un message de sa conversation (`answer_text`).
+//! - Les contenus se montrent au centre de l’écran, une fenêtre chacun, sans bouton (AP-90) : côte à côte (`together`)
+//!   ou l’un après l’autre.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -24,6 +26,7 @@ pub const MAX_ACTIONS: usize = 3;
 pub const MAX_LABEL: usize = 20;
 const MAX_CHOICE_DESCRIPTION: usize = 30;
 const MAX_SHOW_LABEL: usize = 80;
+const MAX_CAPTION: usize = 80;
 const MAX_FIELDS: usize = 8;
 const MAX_FIELD_VALUE: usize = 200;
 const MAX_BODY: usize = 20_000;
@@ -78,6 +81,9 @@ pub struct ShowAction {
 #[serde(rename_all = "camelCase")]
 pub struct Show {
     pub label: String,
+    /// Petite ligne au-dessus du titre : de qui, quand (AP-90).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fields: Vec<Field>,
     /// Vide seulement avec une image.
@@ -158,6 +164,9 @@ pub struct Question {
     pub question: String,
     #[serde(default)]
     pub items: Vec<Item>,
+    /// Les contenus se lisent ensemble, côte à côte ; sinon l’un après l’autre (AP-90).
+    #[serde(default)]
+    pub together: bool,
     #[serde(default)]
     pub choices: Vec<Choice>,
     #[serde(default)]
@@ -175,6 +184,51 @@ impl Question {
     /// L’élément `id`, et son rang (à partir de 1).
     pub fn item(&self, id: &str) -> Option<(usize, &Item)> {
         self.items.iter().enumerate().find(|(_, item)| item.id == id).map(|(index, item)| (index + 1, item))
+    }
+
+    /// Les éléments qui ont un contenu : une fenêtre chacun.
+    fn contents(&self) -> impl Iterator<Item = &Item> {
+        self.items.iter().filter(|item| item.show.is_some())
+    }
+
+    /// Rien que des contenus à lire : ils s’ouvrent au centre, sans passer par une carte.
+    pub fn only_shows(&self) -> bool {
+        self.actions.is_empty() && !self.items.is_empty() && self.items.iter().all(|item| item.show.is_some())
+    }
+
+    /// L’agent attend une réponse. Sinon il montre seulement : la fenêtre fermée, il n’y a plus rien à demander.
+    pub fn awaits(&self) -> bool {
+        !self.only_shows()
+            || self.question.trim_end().ends_with(['?', '？'])
+            || self.contents().any(|item| item.show.as_ref().is_some_and(|show| show.action.is_some()))
+    }
+
+    /// Le contenu dont « envoie » ou « modifie » parle : celui de devant ; côte à côte, le seul qui a une action.
+    /// `None` : plusieurs en ont une, Alfred ne devine pas lequel.
+    pub fn meant<'a>(&'a self, front: &'a str) -> Option<&'a str> {
+        if !self.together {
+            return Some(front);
+        }
+        let mut acting = self.contents().filter(|item| item.show.as_ref().is_some_and(|show| show.action.is_some()));
+        match (acting.next(), acting.next()) {
+            (None, _) => Some(front),
+            (Some(only), None) => Some(&only.id),
+            _ => None,
+        }
+    }
+
+    /// Le contenu à mettre devant.
+    pub fn browse(&self, front: &str, to: &Browse) -> Option<&str> {
+        let contents: Vec<&Item> = self.contents().collect();
+        let at = contents.iter().position(|item| item.id == front).unwrap_or(0);
+        let count = contents.len();
+        let index = match to {
+            _ if count == 0 => return None,
+            Browse::Next => (at + 1) % count,
+            Browse::Previous => (at + count - 1) % count,
+            Browse::Item(id) => contents.iter().position(|item| item.id == *id)?,
+        };
+        Some(&contents[index].id)
     }
 }
 
@@ -256,6 +310,7 @@ fn show_of(value: &Value) -> AppResult<Show> {
         return Err(AppError::new("`show` est un objet : { label, body, image?, fields?, marks?, sources?, action? }."));
     }
     let label = bounded(str_field(value, "label").unwrap_or_default(), i18n::fr("Le nom du contenu (`show.label`)"), MAX_SHOW_LABEL)?;
+    let caption = optional(str_field(value, "caption"), i18n::fr("La petite ligne du contenu (`show.caption`)"), MAX_CAPTION)?;
     let image = str_field(value, "image").map(|path| path.trim().to_string()).filter(|path| !path.is_empty());
     let body = str_field(value, "body").unwrap_or_default();
     let body = match &image {
@@ -310,7 +365,7 @@ fn show_of(value: &Value) -> AppResult<Show> {
             done: optional(str_field(action, "done"), i18n::fr("Le message après l’action (`show.action.done`)"), MAX_DONE)?,
         }),
     };
-    Ok(Show { label, fields, body, image, mockup: None, marks, sources, action })
+    Ok(Show { label, caption, fields, body, image, mockup: None, marks, sources, action })
 }
 
 /// Lit et vérifie les arguments de `ask_user`. Rien n’est coupé : tout dépassement est refusé avec sa raison.
@@ -423,6 +478,7 @@ pub fn parse(args: &Value, conversation: &str, agent: &str, now: i64) -> AppResu
         context,
         question,
         items,
+        together: args.get("together").and_then(Value::as_bool).unwrap_or(false),
         choices,
         actions,
         approval: None,
@@ -434,7 +490,8 @@ pub fn parse(args: &Value, conversation: &str, agent: &str, now: i64) -> AppResu
 /// Définition de l’outil `ask_user` pour la CLI `alfred`.
 pub fn tool() -> Value {
     let show = json!({ "type": "object", "required": ["label"], "properties": {
-                    "label": { "type": "string" },
+                    "label": { "type": "string", "description": "Titre de la fenêtre." },
+                    "caption": { "type": "string", "maxLength": MAX_CAPTION, "description": "Petite ligne au-dessus du titre : « Claire Fournier, aujourd’hui à 16:52 », « Ta réponse à Claire, pas encore envoyée »." },
                     "image": { "type": "string", "description": "Chemin complet d’une image à juger : la `capture` d’une maquette, une capture d’écran. `body` est alors facultatif." },
                     "fields": { "type": "array", "items": { "type": "object", "properties": { "label": { "type": "string" }, "value": { "type": "string" } } } },
                     "body": { "type": "string" },
@@ -452,7 +509,7 @@ pub fn tool() -> Value {
         // Une ligne de l’aide courte pour la pastille : `ask_user` et les activités (AP-10).
         "group": "pastille",
         "description": format!(
-            "Pose une question courte à l’utilisateur dans la pastille d’Alfred, en bas de son écran, sans qu’il ouvre la fenêtre. La réponse arrive plus tard dans cette conversation, comme un message : termine ton tour juste après. En ligne de commande, les choix se répètent, sans JSON : `alfred ask_user \"Question ?\" --choices \"Oui\" --choices \"Non\"` ; avec `items`, `actions` ou `show`, écris l’objet dans un fichier et passe `--json @fichier`. Une question à la fois ; les suivantes attendent. Au choix : des éléments numérotés (`items`, {MAX_ITEMS} au plus : titre ≤ {MAX_TITLE}, détail ≤ {MAX_DETAIL}, étiquette d’état ≤ {MAX_LABEL}) ou des choix courts (`choices`, {MAX_CHOICES} au plus, ≤ {MAX_LABEL} caractères), et des boutons (`actions`, {MAX_ACTIONS} au plus, ≤ {MAX_LABEL} caractères, des verbes : « Lance le 1 », « Plus tard »). Question ≤ {MAX_QUESTION} caractères, sans répéter ton nom. Un texte trop long est refusé : reformule, ne coupe pas. Le détail d’un élément va dans `show` : un contenu montré en grand (« Montre-moi ») avec `label`, `fields` (« À », « Objet »), `body`, `marks` (passages du corps repris de la mémoire, avec leur source), `sources`, et `action` (`label` « Envoyer », `irreversible`, `done` « Envoyé à Paul »). Pour montrer un mail, un ticket ou un document, même sans rien à valider, pose une question avec un seul élément et son `show`, sans `actions` : il s’ouvre au centre de l’écran, sur fond flouté. Une maquette ou une capture se montre en grand par `show.image`, son chemin complet ; pour une maquette (`alfred mockup`), omets `action` : Alfred met « Valider », et l’accord permet `place_page`. Tout envoi ou changement chez un service (mail, ticket, message) se propose ainsi et attend l’accord : n’agis qu’après la réponse « Accord : … »."
+            "Pose une question courte à l’utilisateur dans la pastille d’Alfred, en bas de son écran, sans qu’il ouvre la fenêtre. La réponse arrive plus tard dans cette conversation, comme un message : termine ton tour juste après. En ligne de commande, les choix se répètent, sans JSON : `alfred ask_user \"Question ?\" --choices \"Oui\" --choices \"Non\"` ; avec `items`, `actions` ou `show`, écris l’objet dans un fichier et passe `--json @fichier`. Une question à la fois ; les suivantes attendent. Au choix : des éléments numérotés (`items`, {MAX_ITEMS} au plus : titre ≤ {MAX_TITLE}, détail ≤ {MAX_DETAIL}, étiquette d’état ≤ {MAX_LABEL}) ou des choix courts (`choices`, {MAX_CHOICES} au plus, ≤ {MAX_LABEL} caractères), et des boutons (`actions`, {MAX_ACTIONS} au plus, ≤ {MAX_LABEL} caractères, des verbes : « Lance le 1 », « Plus tard »). Question ≤ {MAX_QUESTION} caractères, sans répéter ton nom. Un texte trop long est refusé : reformule, ne coupe pas. Le détail d’un élément va dans `show` : un contenu montré en grand (« Montre-moi ») avec `label` (son titre), `caption` (de qui, quand), `fields` (« À », « Objet »), `body`, `marks` (passages du corps repris de la mémoire, avec leur source), `sources`, et `action` (`label` « Envoyer », `irreversible`, `done` « Envoyé à Paul »). Pour montrer un mail, un ticket ou un document, même sans rien à valider, pose une question sans `actions`, avec un élément et son `show` par contenu : chacun a sa fenêtre au centre de l’écran, sur fond flouté, sans bouton ; l’utilisateur dit ou écrit la suite. Un contenu par fenêtre : un mail et ta réponse sont deux éléments. `together` les pose côte à côte (le mail et ta réponse, un mail et l’agenda) ; sans lui, ils se parcourent avec « suivant ». L’utilisateur demande un contenu de plus : redonne aussi ceux qu’il regardait. Rien à demander : une phrase sans « ? ». Une maquette ou une capture se montre en grand par `show.image`, son chemin complet ; pour une maquette (`alfred mockup`), omets `action` : Alfred met « Valider », et l’accord permet `place_page`. Tout envoi ou changement chez un service (mail, ticket, message) se propose ainsi et attend l’accord : n’agis qu’après la réponse « Accord : … »."
         ),
         "inputSchema": { "type": "object", "required": ["question"], "additionalProperties": false, "properties": {
             "question": { "type": "string", "maxLength": MAX_QUESTION },
@@ -465,6 +522,7 @@ pub fn tool() -> Value {
                     "label": { "type": "string", "maxLength": MAX_LABEL },
                     "tone": { "enum": ["neutral", "info", "success", "warning", "danger"] } } }] },
                 "show": show } } },
+            "together": { "type": "boolean", "description": "Contenus à lire ensemble : côte à côte. Sinon, l’un après l’autre." },
             "choices": { "type": "array", "maxItems": MAX_CHOICES, "items": { "oneOf": [
                 { "type": "string" },
                 { "type": "object", "required": ["label"], "properties": {
@@ -682,9 +740,71 @@ pub fn interpret(text: &str, question: &Question) -> Spoken {
     }
 }
 
+/// Où aller parmi les contenus montrés.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Browse {
+    Next,
+    Previous,
+    Item(String),
+}
+
+/// « Suivant », « ferme », « montre-moi le 2 », « montre-moi le calendrier », dit devant les contenus de `question`.
+/// Un nom que rien ne porte n’est pas compris ici : l’agent ira chercher ce contenu.
+pub fn interpret_browse(text: &str, question: &Question) -> Option<SpokenPreview> {
+    let said = words(text);
+    let has = |known: &[&str]| said.iter().any(|word| known.contains(&word.as_str()));
+    let short = said.len() <= 3;
+    if short && has(&["ferme", "fermer", "fermez", "close"]) {
+        return Some(SpokenPreview::Close);
+    }
+    // Un accord attendu ne se confond pas avec « c’est bon ».
+    let phrase = said.join(" ");
+    if !question.awaits() && ["c est bon", "merci", "ok", "ok merci", "thanks", "thank you", "that s all"].contains(&phrase.as_str()) {
+        return Some(SpokenPreview::Close);
+    }
+    let contents: Vec<&Item> = question.contents().collect();
+    if contents.len() < 2 {
+        return None;
+    }
+    if short && has(&["suivant", "suivante", "next"]) {
+        return Some(SpokenPreview::Browse(Browse::Next));
+    }
+    if short && has(&["précédent", "précédente", "precedent", "precedente", "previous"]) {
+        return Some(SpokenPreview::Browse(Browse::Previous));
+    }
+    if !has(&["montre", "montrez", "affiche", "affichez", "voir", "show"]) {
+        return None;
+    }
+    let named: Vec<&str> = said
+        .iter()
+        .map(String::as_str)
+        .filter(|word| !matches!(*word, "montre" | "montrez" | "affiche" | "affichez" | "voir" | "show" | "moi" | "me" | "le" | "la" | "les" | "l" | "the" | "numéro" | "numero" | "number"))
+        .collect();
+    let to = |item: &Item| Some(SpokenPreview::Browse(Browse::Item(item.id.clone())));
+    if let [word] = named.as_slice() {
+        if let Some(item) = rank_of(word).and_then(|rank| question.items.get(rank - 1)).filter(|item| item.show.is_some()) {
+            return to(item);
+        }
+    }
+    let mut found = contents.iter().filter(|item| {
+        let label = item.show.as_ref().map(|show| show.label.as_str()).unwrap_or_default();
+        let title = words(&format!("{} {label}", item.title));
+        !named.is_empty() && named.iter().all(|word| title.iter().any(|known| known == word))
+    });
+    // Deux contenus portent ce nom : l’agent demandera lequel.
+    match (found.next(), found.next()) {
+        (Some(item), None) => to(item),
+        _ => None,
+    }
+}
+
 /// Ce que des mots dits pendant « Montre-moi » veulent dire.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SpokenPreview {
+    /// Un autre contenu devant : « suivant », « montre-moi le calendrier ».
+    Browse(Browse),
+    /// « Ferme ».
+    Close,
     Approve,
     Decline,
     Change(String),

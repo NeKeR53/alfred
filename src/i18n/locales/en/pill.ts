@@ -34,11 +34,7 @@ export const pill = {
     hint: "or say “allow”",
   },
   preview: {
-    ask: (action: string) => `${action}?`,
-    hint: (action: string) => `or say “${action.toLowerCase()}”`,
-    noAction: "Nothing to send: close or ask for a change.",
-    change: "Edit",
-    cancel: "Cancel",
+    field: (label: string, value: string) => `${label}: ${value}`,
     sources: "Taken from memory",
   },
   live: {

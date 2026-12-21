@@ -331,17 +331,14 @@ impl Pill {
         generation == self.generation && self.dismissed != Some(generation)
     }
 
-    /// Un mail, un ticket ou une maquette à voir : le contenu s’ouvre tout de suite au centre de l’écran, sur fond flouté
-    /// (AP-58). Pas pendant que l’utilisateur parle ou écrit, ni quand plusieurs contenus attendent un choix.
+    /// Des mails, des tickets, une maquette à voir : ils s’ouvrent tout de suite au centre de l’écran, une fenêtre chacun,
+    /// sur fond flouté (AP-58, AP-90). Pas pendant que l’utilisateur parle ou écrit, ni quand la question a des boutons.
     fn show_at_once(&mut self, id: &str) {
         if self.preview.is_some() || matches!(self.phase, Phase::Listening | Phase::Typing { .. } | Phase::Live { .. } | Phase::Meeting { .. }) {
             return;
         }
-        let Some(question) = self.shown().filter(|question| question.id == id && question.actions.is_empty()) else { return };
-        let [item] = question.items.as_slice() else { return };
-        if item.show.is_none() {
-            return;
-        }
+        let Some(question) = self.shown().filter(|question| question.id == id && question.only_shows()) else { return };
+        let Some(item) = question.items.first() else { return };
         self.preview = Some((question.id.clone(), item.id.clone()));
         if !matches!(self.phase, Phase::Confirmed { undo: Some(_), .. }) {
             self.phase = Phase::Closed;
@@ -363,10 +360,26 @@ impl Pill {
         true
     }
 
-    /// Fenêtres voulues : (pastille, calque).
+    /// Fenêtres voulues : (pastille, calque). La pastille reste, nette, par-dessus le calque (AP-90).
     pub fn windows(&self) -> (bool, bool) {
-        let overlay = self.preview.is_some();
-        (!overlay && !self.hidden, overlay)
+        (!self.hidden, self.preview.is_some())
+    }
+
+    /// Les contenus se ferment. L’agent ne demandait rien : c’est fini. Il attend une réponse : la question reste.
+    fn close_preview(&mut self) {
+        let Some((question, _)) = self.preview.take() else { return };
+        if self.question(&question).is_ok_and(|question| !question.awaits()) {
+            self.forget(&question);
+        }
+    }
+
+    /// Un autre contenu passe devant.
+    fn browse(&mut self, to: &questions::Browse) {
+        let Some((question, front)) = self.preview.clone() else { return };
+        let next = self.question(&question).ok().and_then(|question| question.browse(&front, to)).map(str::to_string);
+        if let Some(item) = next {
+            self.preview = Some((question, item));
+        }
     }
 
     /// Un contenu à montrer, une écoute ou une saisie ramène la pastille masquée (AP-69). `true` : elle revient.
@@ -451,8 +464,18 @@ impl Pill {
     pub fn dismiss(&mut self) {
         self.dismissed = Some(self.generation);
         self.card_hidden = true;
-        self.preview = None;
+        self.close_preview();
         self.phase = Phase::Closed;
+    }
+
+    /// Échap devant des contenus : d’abord ce qu’on dit ou écrit à leur sujet, puis les contenus (AP-90).
+    fn step_back(&mut self) {
+        if self.preview.is_some() && self.phase != Phase::Closed {
+            self.dismissed = Some(self.generation);
+            self.phase = Phase::Closed;
+        } else {
+            self.dismiss();
+        }
     }
 
     /// « Fermer » sur un message ou une carte : lui seul s’en va, la barre reste (AP-61). Une écoute, une saisie ou une
@@ -486,13 +509,32 @@ impl Pill {
             let (question, item) = (question.clone(), item.clone());
             return self.answer(&question, Answer::Change { item, text });
         }
-        if let Some((question_id, item_id)) = self.preview.clone() {
+        if let Some((question_id, front)) = self.preview.clone() {
+            let browsed = self.question(&question_id).ok().and_then(|question| questions::interpret_browse(&text, question));
+            match browsed {
+                Some(SpokenPreview::Browse(to)) => {
+                    self.browse(&to);
+                    self.phase = Phase::Closed;
+                    return Effect::None;
+                }
+                Some(SpokenPreview::Close) => {
+                    self.close_preview();
+                    self.phase = Phase::Closed;
+                    return Effect::None;
+                }
+                _ => {}
+            }
+            let meant = self.question(&question_id).ok().and_then(|question| question.meant(&front)).map(str::to_string);
+            let Some(item_id) = meant else {
+                self.preview = None;
+                return self.answer(&question_id, Answer::Words(text));
+            };
             let label = self.question(&question_id).ok().and_then(|question| question.item(&item_id)).and_then(|(_, item)| {
                 item.show.as_ref().and_then(|show| show.action.as_ref()).map(|action| action.label.clone())
             });
             return match questions::interpret_preview(&text, label.as_deref()) {
                 SpokenPreview::Approve if label.is_some() => self.approve(&question_id, &item_id),
-                SpokenPreview::Approve | SpokenPreview::Free => {
+                SpokenPreview::Approve | SpokenPreview::Free | SpokenPreview::Browse(_) | SpokenPreview::Close => {
                     self.preview = None;
                     self.answer(&question_id, Answer::Words(text))
                 }
@@ -828,7 +870,7 @@ fn pill_context() -> Value {
     json!({
         "title": "Pastille",
         "text": format!(
-            "Message dit dans la pastille d’Alfred, en bas de l’écran de l’utilisateur. Réponds en une phrase courte ({SHORT_REPLY} caractères au plus), lisible d’un coup d’œil. Exception : l’utilisateur demande un contenu (ses mails, une liste, un résumé, un texte). Donne-le alors en entier, sans renvoyer à une conversation : la pastille le montre et le fait défiler. Pour une question ou un choix : `alfred ask_user`. Pour montrer un contenu préparé ou proposer une action chez un service (mail, ticket, message) : `ask_user` avec `show` et son `action`, puis attends l’accord."
+            "Message dit dans la pastille d’Alfred, en bas de l’écran de l’utilisateur. Réponds en une phrase courte ({SHORT_REPLY} caractères au plus), lisible d’un coup d’œil. Exception : l’utilisateur demande un contenu. Un mail, un ticket, un agenda, un document, ou ce qu’il demande de montrer : `ask_user` avec un élément et son `show` par contenu, qui s’ouvrent au centre de l’écran ; `together` s’ils se lisent ensemble. Une liste ou un résumé à lire vite : donne-le en entier, sans renvoyer à une conversation, la pastille le fait défiler. Pour une question ou un choix : `alfred ask_user`. Pour montrer un contenu préparé ou proposer une action chez un service (mail, ticket, message) : `ask_user` avec `show` et son `action`, puis attends l’accord."
         ),
     })
 }
@@ -1880,6 +1922,7 @@ pub fn mirror_approval(
         context: None,
         question: title.to_string(),
         items: Vec::new(),
+        together: false,
         choices: Vec::new(),
         actions: Vec::new(),
         approval: Some(questions::Approval {
@@ -1963,7 +2006,7 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
                 return Ok(view_value());
             }
             let listening = pill().phase == Phase::Listening;
-            pill().dismiss();
+            pill().step_back();
             activities::dismissed(state);
             // Échap et « Fermer » coupent aussi la voix d’Alfred (AP-11).
             crate::voice::reply::stop().await;
@@ -2029,22 +2072,14 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
         "pill.preview" => {
             let action: String = arg(args, "action")?;
             let mut pill = pill();
-            let Some((question, item)) = pill.preview.clone() else { return Ok(view_value()) };
             match action.as_str() {
-                "approve" => pill.approve(&question, &item),
-                "decline" => {
-                    pill.preview = None;
-                    pill.answer(&question, Answer::Decline(item))
-                }
-                "change" => {
-                    pill.preview = None;
-                    pill.phase = Phase::Typing { change: Some((question, item)) };
-                    drop(pill);
-                    publish(state, true);
-                    return Ok(view_value());
+                // Une flèche, ou un clic sur une fenêtre de derrière.
+                "front" => {
+                    pill.browse(&questions::Browse::Item(arg(args, "item")?));
+                    Effect::None
                 }
                 "close" => {
-                    pill.preview = None;
+                    pill.close_preview();
                     Effect::None
                 }
                 other => return Err(AppError::new(format!("Action inconnue : « {other} »."))),
@@ -2456,6 +2491,8 @@ mod tests {
             Effect::Send { conversation: None, text, question: None, contexts, .. } => {
                 assert!(text.contains("mardi"));
                 assert!(contexts[0]["text"].as_str().unwrap().contains("ask_user"));
+                // Un contenu demandé s’ouvre au centre, une fenêtre chacun (AP-90).
+                assert!(contexts[0]["text"].as_str().unwrap().contains("`together`"));
             }
             other => panic!("{other:?}"),
         }
@@ -2468,11 +2505,89 @@ mod tests {
         pill.enqueue(asked.clone()).unwrap();
         assert!(matches!(pill.route("montre-moi le 2"), Effect::None));
         assert_eq!(pill.preview, Some((asked.id.clone(), "2".into())));
-        assert_eq!(pill.windows(), (false, true), "le calque remplace la pastille");
+        assert_eq!(pill.windows(), (true, true), "la pastille reste par-dessus le calque");
         // « Envoie » pendant le calque : l’accord, annulable 5 s.
         assert_eq!(pill.route("envoie"), Effect::Delay { id: asked.id.clone() });
         assert!(pill.preview.is_none());
         assert!(matches!(&pill.phase, Phase::Confirmed { message: Some(m), undo: Some(_) } if m == "Envoyé à Paul"));
+    }
+
+    fn letter() -> Value {
+        json!({ "title": "Mail de Claire", "show": { "label": "Devis 2026-118", "caption": "Claire Fournier, 16:52", "body": "Bonjour," } })
+    }
+
+    fn reply_ready(done: &str) -> Value {
+        json!({ "title": "Ta réponse", "show": { "label": "Re : Devis", "body": "C’est d’accord.", "action": { "label": "Envoyer", "done": done } } })
+    }
+
+    /// AP-90 : le mail et la réponse ont chacun leur fenêtre ; « envoie » vaut pour la réponse, la seule qui part.
+    #[test]
+    fn a_mail_and_its_reply_are_two_contents_and_send_means_the_reply() {
+        let mut pill = Pill::default();
+        let asked = question(json!({ "question": "Je l’envoie ?", "together": true, "items": [letter(), reply_ready("Envoyé à Claire")] }), "c1");
+        pill.enqueue(asked.clone()).unwrap();
+        pill.show_at_once(&asked.id);
+        assert_eq!(pill.preview, Some((asked.id.clone(), "1".into())), "les contenus s’ouvrent sans carte");
+        assert_eq!(pill.windows(), (true, true), "la pastille reste par-dessus");
+        let view = serde_json::to_value(pill.view("")).unwrap();
+        assert_eq!(view["question"]["together"], true);
+        assert_eq!(view["question"]["items"][0]["show"]["caption"], "Claire Fournier, 16:52");
+        assert_eq!(pill.route("envoie"), Effect::Delay { id: asked.id.clone() });
+        assert!(matches!(&pill.pending_undo, Some((_, _, Answer::Approve(item))) if item == "2"));
+
+        // Deux réponses prêtes côte à côte : Alfred ne devine pas laquelle part.
+        let mut pill = Pill::default();
+        let both = question(json!({ "question": "Je les envoie ?", "together": true, "items": [reply_ready("a"), reply_ready("b")] }), "c1");
+        pill.enqueue(both.clone()).unwrap();
+        pill.show_at_once(&both.id);
+        assert!(matches!(pill.route("envoie"), Effect::Send { text, .. } if text.contains("envoie")));
+        assert!(pill.pending_undo.is_none());
+    }
+
+    /// AP-90 : « suivant », « montre-moi l’agenda », puis « ferme ». Rien n’était demandé : rien n’attend plus.
+    #[test]
+    fn contents_are_browsed_and_closed_by_voice() {
+        let mut pill = Pill::default();
+        let ticket = |title: &str| json!({ "title": title, "show": { "label": title, "body": "…" } });
+        let asked = question(json!({ "question": "Tes tickets en retard.", "items": [ticket("PORT-214"), ticket("Agenda"), ticket("PORT-187")] }), "c1");
+        pill.enqueue(asked.clone()).unwrap();
+        pill.show_at_once(&asked.id);
+        let front = |pill: &Pill| pill.preview.clone().map(|(_, item)| item).unwrap_or_default();
+        for (said, item) in [("Suivant", "2"), ("le suivant", "3"), ("suivant", "1"), ("précédent", "3"), ("montre-moi l’agenda", "2"), ("Montre-moi le 1", "1")] {
+            pill.start_listening();
+            assert_eq!(pill.route(said), Effect::None, "{said}");
+            assert_eq!((front(&pill).as_str(), pill.phase.clone()), (item, Phase::Closed), "{said}");
+        }
+        // Échap pendant la dictée n’enlève que la dictée ; ensuite, les contenus.
+        pill.start_listening();
+        pill.step_back();
+        assert_eq!(pill.windows(), (true, true));
+        assert_eq!(pill.route("ferme"), Effect::None);
+        assert_eq!(pill.windows(), (true, false));
+        assert!(pill.queue.is_empty(), "rien à demander : rien n’attend");
+
+        // Un contenu que rien ne porte : l’agent va le chercher, l’écran se libère pendant ce temps.
+        pill.enqueue(asked.clone()).unwrap();
+        pill.show_at_once(&asked.id);
+        assert!(matches!(pill.route("montre-moi ma journée de demain"), Effect::Send { conversation: Some(c), .. } if c == "c1"));
+        assert_eq!(pill.windows(), (true, false));
+    }
+
+    /// Une réponse attendue ne se perd pas en fermant ; des boutons ou un élément sans contenu gardent la carte.
+    #[test]
+    fn closing_contents_keeps_a_question_that_waits() {
+        let mut pill = Pill::default();
+        let asked = question(json!({ "question": "Laquelle je garde ?", "items": [letter(), letter()] }), "c1");
+        pill.enqueue(asked.clone()).unwrap();
+        pill.show_at_once(&asked.id);
+        assert!(!matches!(questions::interpret_browse("c’est bon", &asked), Some(SpokenPreview::Close)), "« c’est bon » peut être un accord");
+        pill.close_preview();
+        assert_eq!(pill.shown().map(|question| question.id.clone()), Some(asked.id.clone()));
+        let mut pill = Pill::default();
+        pill.enqueue(tickets()).unwrap();
+        let id = pill.queue[0].id.clone();
+        pill.show_at_once(&id);
+        assert!(pill.preview.is_none(), "la carte montre les boutons");
     }
 
     #[test]

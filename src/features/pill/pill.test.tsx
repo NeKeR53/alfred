@@ -270,35 +270,78 @@ it("s’affiche tout de suite quand le cœur ne répond jamais, et dit une lectu
   expect(await screen.findByText("cœur injoignable")).toBeInTheDocument();
 });
 
-it("le calque montre le contenu, ses passages repris de la mémoire, et l’action demandée", async () => {
-  const show = {
-    label: "Courriel à Léa",
-    fields: [{ label: "À", value: "lea@example.com" }],
-    body: "Bonjour Léa,\nLa réunion est jeudi à 10 h.\nBonne journée",
+/** Les contenus d’une question, ouverts au centre. */
+function showContents(items: PillQuestion["items"], more: Partial<PillQuestion> = {}) {
+  view = {
+    ...CLOSED_VIEW,
+    question: question({ items, actions: [], ...more }),
+    preview: { question: "q1", item: items[0]?.id ?? "" },
+  };
+}
+
+const LETTER = {
+  id: "1",
+  title: "Mail de Léa",
+  show: {
+    label: "Réunion de jeudi",
+    caption: "Léa Martin, 16:52",
+    body: "Bonjour,\nLa réunion est jeudi à 10 h.",
     marks: [{ text: "jeudi à 10 h", source: "Agenda" }],
     sources: ["Agenda"],
+  },
+};
+const REPLY = {
+  id: "2",
+  title: "Ta réponse",
+  show: {
+    label: "Re : Réunion de jeudi",
+    fields: [{ label: "À", value: "lea@example.com" }],
+    body: "C’est noté.",
     action: { label: "Envoyer" },
-  };
-  view = {
-    ...view,
-    question: question({ items: [{ id: "1", title: "Réponse à Léa", show }], actions: [] }),
-    preview: { question: "q1", item: "1" },
-  };
-  const user = userEvent.setup();
+  },
+};
+const front = () =>
+  [...document.querySelectorAll('[data-place="front"]')].map((sheet) => sheet.getAttribute("aria-label"));
+
+it("un mail et sa réponse ont chacun leur fenêtre, côte à côte, sans aucun bouton (AP-90)", async () => {
+  showContents([LETTER, REPLY], { together: true });
   render(<OverlayWindow />);
-  expect(await screen.findByText("lea@example.com")).toBeInTheDocument();
-  expect(screen.getByText("jeudi à 10 h")).toBeInTheDocument();
-  expect(screen.getByText("Envoyer ?")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Envoyer" }));
-  await user.click(screen.getByRole("button", { name: "Modifier" }));
-  await user.click(screen.getByRole("button", { name: "Annuler" }));
+  const letter = await screen.findByRole("article", { name: "Réunion de jeudi" });
+  expect(within(letter).getByText("Léa Martin, 16:52")).toBeInTheDocument();
+  expect(within(letter).getByText("jeudi à 10 h").closest("mark")).not.toBeNull();
+  expect(within(letter).getByText(/Agenda/, { selector: "p" })).toBeInTheDocument();
+  const reply = screen.getByRole("article", { name: "Re : Réunion de jeudi" });
+  expect(within(reply).getByText("À : lea@example.com")).toBeInTheDocument();
+  expect(front()).toEqual(["Réunion de jeudi", "Re : Réunion de jeudi"]);
+  expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  await userEvent.setup().keyboard("{Escape}");
+  await waitFor(() => expect(answers().at(-1)).toEqual({ command: "pill.preview", args: { action: "close" } }));
+});
+
+it("sans « ensemble », les contenus se parcourent un par un aux flèches (AP-90)", async () => {
+  showContents([LETTER, REPLY, { ...LETTER, id: "3", show: { ...LETTER.show, label: "Autre mail" } }]);
+  render(<OverlayWindow />);
+  await screen.findByRole("article", { name: "Réunion de jeudi" });
+  expect(front()).toEqual(["Réunion de jeudi"]);
+  await userEvent.setup().keyboard("{ArrowRight}");
   await waitFor(() =>
-    expect(answers().map((call) => call.args)).toEqual([
-      { action: "approve" },
-      { action: "change" },
-      { action: "decline" },
-    ]),
+    expect(answers().at(-1)).toEqual({ command: "pill.preview", args: { action: "front", item: "2" } }),
   );
+});
+
+it("la pastille reste sous les contenus : ni carte ni bouton, seule la demande d’envoi se lit (AP-90)", async () => {
+  showContents([LETTER, REPLY], { together: true, question: "Je l’envoie ?" });
+  const { unmount } = render(<PillWindow />);
+  expect(await screen.findByText("Je l’envoie ?")).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Alfred" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Montre-moi|Envoyer|Modifier|Annuler/ })).not.toBeInTheDocument();
+  unmount();
+  // Rien à envoyer : rien au-dessus de la barre.
+  showContents([LETTER], { question: "Le mail de Léa." });
+  render(<PillWindow />);
+  await waitFor(() => expect(answers().length + calls.length).toBeGreaterThan(0));
+  await screen.findByRole("region", { name: "Alfred" });
+  expect(screen.queryByText("Le mail de Léa.")).not.toBeInTheDocument();
 });
 
 it("le corps du calque garde ses lignes et surligne chaque passage une seule fois", () => {
@@ -312,7 +355,7 @@ it("le corps du calque garde ses lignes et surligne chaque passage une seule foi
   expect(lines[1]).toHaveLength(3);
 });
 
-it("un plan ou un ticket se lit mis en forme dans le calque, avec son propre bouton (AP-56)", async () => {
+it("un plan ou un ticket se lit mis en forme dans le calque (AP-56)", async () => {
   const show = {
     label: "Plan",
     fields: [{ label: "Projet", value: "Portail" }],
@@ -327,7 +370,6 @@ it("un plan ou un ticket se lit mis en forme dans le calque, avec son propre bou
   render(<OverlayWindow />);
   expect(await screen.findAllByRole("listitem")).toHaveLength(2);
   expect(screen.getByRole("heading", { name: "Étapes" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Valider" })).toBeInTheDocument();
 });
 
 /** Une maquette à juger (AP-57), et la lecture de son image. */
@@ -347,18 +389,15 @@ function showMockup(path: string, read: () => Promise<unknown>) {
 
 const PIXEL = "data:image/png;base64,iVBORw0KGgo=";
 
-it("une maquette se montre en grand et se valide dans le calque (AP-57)", async () => {
+it("une maquette se montre en grand dans le calque (AP-57)", async () => {
   showMockup("/captures/capture-1.png", async () => ({ dataUrl: PIXEL }));
   expect(await screen.findByRole("img", { name: "Maquette : Builds" })).toHaveAttribute("src", PIXEL);
   expect(calls.find((call) => call.command === "files.readImage")?.args).toEqual({ path: "/captures/capture-1.png" });
-  await userEvent.setup().click(screen.getByRole("button", { name: "Valider" }));
-  expect(calls.at(-1)?.args).toEqual({ action: "approve" });
 });
 
-it("l’image ne répond jamais : le calque et ses boutons s’affichent quand même", async () => {
+it("l’image ne répond jamais : la fenêtre du contenu s’affiche quand même", async () => {
   showMockup("/captures/capture-2.png", () => new Promise(() => undefined));
-  expect(await screen.findByRole("button", { name: "Valider" })).toBeEnabled();
-  expect(screen.getByRole("button", { name: "Modifier" })).toBeEnabled();
+  expect(await screen.findByRole("article", { name: "Maquette : Builds" })).toBeInTheDocument();
   expect(screen.queryByRole("img", { name: "Maquette : Builds" })).not.toBeInTheDocument();
 });
 
@@ -369,7 +408,6 @@ it("l’image illisible se dit dans la feuille, et « Réessayer » la relit", a
     return { dataUrl: PIXEL };
   });
   const retry = await screen.findByRole("button", { name: /Réessayer/ });
-  expect(screen.getByRole("button", { name: "Valider" })).toBeEnabled();
   broken = false;
   await userEvent.setup().click(retry);
   expect(await screen.findByRole("img", { name: "Maquette : Builds" })).toHaveAttribute("src", PIXEL);
@@ -378,5 +416,5 @@ it("l’image illisible se dit dans la feuille, et « Réessayer » la relit", a
 it("sans contenu à montrer, le calque ne montre rien", async () => {
   render(<OverlayWindow />);
   await waitFor(() => expect(calls.some((call) => call.command === "pill.state")).toBe(true));
-  expect(screen.queryByRole("button", { name: "Modifier" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("article")).not.toBeInTheDocument();
 });

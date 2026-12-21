@@ -34,11 +34,7 @@ export const pill = {
     hint: "ou dites « autorise »",
   },
   preview: {
-    ask: (action: string) => `${action} ?`,
-    hint: (action: string) => `ou dites « ${action.toLowerCase()} »`,
-    noAction: "Rien à envoyer : fermez ou demandez une modification.",
-    change: "Modifier",
-    cancel: "Annuler",
+    field: (label: string, value: string) => `${label} : ${value}`,
     sources: "Repris de la mémoire",
   },
   live: {

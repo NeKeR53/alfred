@@ -34,11 +34,7 @@ export const pill = {
     hint: "oppure dica «consenti»",
   },
   preview: {
-    ask: (action: string) => `${action}?`,
-    hint: (action: string) => `oppure dica «${action.toLowerCase()}»`,
-    noAction: "Niente da inviare: chiuda o chieda una modifica.",
-    change: "Modifica",
-    cancel: "Annulla",
+    field: (label: string, value: string) => `${label}: ${value}`,
     sources: "Ripreso dalla memoria",
   },
   live: {
