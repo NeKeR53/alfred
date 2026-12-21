@@ -1,8 +1,8 @@
 /**
  * Activités en arrière-plan dans la pastille (AP-10) : tant qu’au moins une activité tourne, une pastille compacte
  * montre la principale (signe du genre, flux du son pour l’écoute) et « +n ». Un clic la déplie en liste de toutes
- * les activités, avec « Arrêter » et « Ouvrir ». Une question, la dictée ou une réponse passent devant : la fenêtre
- * de la pastille ne rend ce composant que lorsqu’elle n’a rien d’autre à montrer. Tout vient de socle-ui
+ * les activités, avec « Arrêter » et « Ouvrir ». Une question, la dictée ou une réponse passent devant ; seule
+ * l’écoute d’une réunion reste visible dessous (`listeningOnly`), sauf pendant la dictée et la saisie. Tout vient de socle-ui
  * (`FloatingPill` état `activity`, `FloatingActivityList`) ; rien n’est coupé ici, le cœur refuse un libellé trop long.
  */
 import { type FloatingActivity, FloatingActivityList, FloatingPill } from "socle-ui";
@@ -57,7 +57,8 @@ async function runAction(id: string, action: string, stopFailed: string): Promis
   return !answer.stopped || answer.message ? (answer.message ?? stopFailed) : null;
 }
 
-export function ActivityPill() {
+/** `listeningOnly` : la pastille montre déjà autre chose, seule l’écoute d’une réunion reste visible dessous. */
+export function ActivityPill({ listeningOnly = false }: { listeningOnly?: boolean }) {
   const p = useT().pill;
   const activities = useActivities((state) => state.view.activities);
   const shown = useActivities((state) => state.view.shown);
@@ -76,7 +77,7 @@ export function ActivityPill() {
       />
     );
   const main = activities[0];
-  if (!shown || !main) return null;
+  if (!shown || !main || (listeningOnly && main.kind !== "listening")) return null;
 
   const stopFailed = p.activities.stopFailed;
   const onAction = (id: string, action: string) =>
@@ -87,7 +88,7 @@ export function ActivityPill() {
 
   return (
     <>
-      <Workers />
+      {listeningOnly ? null : <Workers />}
       {expanded ? (
         <FloatingActivityList
           name={p.name}

@@ -48,6 +48,9 @@ const SILENCE_LIVE = "silenceLive";
 const MEETING_SAY = "meetingSay";
 const MEETING_CANCEL = "meetingCancel";
 
+/** Le micro ou le clavier sert à l’utilisateur : l’écoute de la réunion laisse la place. */
+const TALKING: ReadonlySet<PillView["phase"]["kind"]> = new Set(["listening", "live", "typing", "meeting"]);
+
 /** Marge autour du contenu : l’ombre de la surface flottante reste dans la fenêtre. */
 const MARGIN = 16;
 
@@ -383,6 +386,7 @@ export function PillWindow() {
   const report = view.phase.kind === "report" && !question && !error ? view.phase : null;
   const thinking = view.phase.kind === "thinking" || view.phase.kind === "live";
   const idle = !question && !meeting && !report && !state;
+  const talking = TALKING.has(view.phase.kind);
 
   return (
     <Stack rootRef={root} align="center" justify="end" gap={8} padding={MARGIN} data-test="pastille">
@@ -399,8 +403,9 @@ export function PillWindow() {
           onDismiss={() => void (view.phase.kind === "meeting" ? cancelMeetingReply() : dismissPill())}
         />
       ) : null}
-      {/* Activités en arrière-plan (AP-10) : seulement quand ni question, ni dictée, ni réponse ne passent devant. */}
-      {idle ? <ActivityPill /> : null}
+      {/* Activités en arrière-plan (AP-10) : quand rien ne passe devant. L’écoute d’une réunion, elle, reste sous la
+          réflexion, la réponse ou la question : sans elle, un micro ouvert ne se verrait plus. */}
+      {idle || !talking ? <ActivityPill listeningOnly={!idle} /> : null}
     </Stack>
   );
 }

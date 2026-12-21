@@ -141,7 +141,7 @@ pub fn tools() -> Vec<Value> {
     vec![
         tool(
             "meeting_start",
-            "Lance l’écoute d’une réunion : Alfred enregistre le micro et le son du système, et transcrit en direct, comme la page Réunions. Seulement si l’utilisateur le demande. Avec Alfred, l’écoute démarre tout de suite, sans carte ; un autre agent demande l’accord la première fois dans la conversation (carte, doublée dans la pastille), sauf permission « ecoute » de sa fiche. Rend la main en 5 s : l’écoute démarre alors seule, dès l’accord s’il en faut un. La pastille montre « J’écoute la réunion » tant que l’écoute tourne. Lire en cours : `meeting_read` ; arrêter : `meeting_stop`. Guide : `alfred guide capacites`.",
+            "Lance l’écoute d’une réunion : Alfred enregistre le micro et le son du système, et transcrit en direct, comme la page Réunions. Seulement si l’utilisateur le demande. Avec Alfred, l’écoute démarre tout de suite, sans carte ; un autre agent demande l’accord la première fois dans la conversation (carte, doublée dans la pastille), sauf permission « ecoute » de sa fiche. Rend la main en 5 s : l’écoute démarre alors seule, dès l’accord s’il en faut un. La pastille montre « J’écoute la réunion » tant que l’écoute tourne : dis-le en une phrase et termine ton tour, sans surveiller la transcription. Lire en cours : `meeting_read` ; arrêter : `meeting_stop`. Guide : `alfred guide capacites`.",
             json!({
                 "title": { "type": "string", "description": "Titre de la réunion ; omis, « Réunion » et la date." },
                 "people": { "type": "array", "items": { "type": "string" }, "description": "Voix connues des personnes présentes (identifiants des voix nommées) : seules elles sont reconnues." },
@@ -160,7 +160,7 @@ pub fn tools() -> Vec<Value> {
         ),
         tool(
             "meeting_read",
-            "Lit une réunion : état, compte rendu s’il y en a un, et transcription avec le nom des voix. Sans `id` : celle qui s’enregistre, sinon la plus récente. Pendant l’écoute, la transcription arrive au fil de l’eau : relis plus tard pour la suite. Long texte : par morceaux de 30 000 caractères (`offset`, `next`).",
+            "Lit une réunion : état, compte rendu s’il y en a un, et transcription avec le nom des voix. Sans `id` : celle qui s’enregistre, sinon la plus récente. Pendant l’écoute, elle rend ce qui est déjà transcrit : lis une fois, à la demande de l’utilisateur, jamais en boucle. Long texte : par morceaux de 30 000 caractères (`offset`, `next`).",
             json!({
                 "id": { "type": "string", "description": "Identifiant de la réunion (`meetings`)." },
                 "offset": { "type": "integer", "minimum": 0, "description": "Caractère de départ dans la transcription." },
@@ -445,7 +445,7 @@ async fn meeting_start(state: &Shared, conversation: &str, args: &Value) -> AppR
             }))
         }
     };
-    let next = "L’écoute tourne ; la pastille le montre. `alfred meeting_read` lit la transcription au fil de l’eau, `alfred meeting_stop` arrête.";
+    let next = "L’écoute tourne ; la pastille le montre. Dis-le à l’utilisateur en une phrase et termine ton tour : la transcription s’écrit sans toi. Ne la lis pas en boucle ; `alfred meeting_read` la lit quand l’utilisateur te pose une question sur la réunion, `alfred meeting_stop` arrête à sa demande.";
     Ok(json!({
         "meeting": brief(&started),
         "next": match started["notice"].as_str() {
@@ -500,6 +500,8 @@ async fn meeting_read(state: &Shared, args: &Value) -> AppResult<Value> {
     read["transcript"] = json!(text);
     if let Some(next) = next {
         read["next"] = json!(format!("Suite : `alfred meeting_read {id} --offset {next}`."));
+    } else if read["recording"] == json!(true) {
+        read["next"] = json!("La réunion continue. Réponds à l’utilisateur avec ce qui est déjà transcrit et termine ton tour ; n’attends pas la suite et ne relis pas en boucle.");
     }
     Ok(read)
 }

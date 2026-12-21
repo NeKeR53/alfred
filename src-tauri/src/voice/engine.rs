@@ -119,6 +119,16 @@ impl VoiceEngine {
         }
     }
 
+    /// La dictée peut-elle servir (modèle présent) ? Sans attendre son chargement : le micro s'ouvre avant.
+    pub fn check_dictation(&self) -> Result<(), VoiceError> {
+        self.dictation.as_ref().map_or(Ok(()), |dictation| dictation.check())
+    }
+
+    /// L'appui en cours a-t-il reçu du son ? `None` : aucun appui.
+    pub async fn hears(&self) -> Option<bool> {
+        self.listening.lock().await.as_ref().map(|listening| listening.sink.len() > 0)
+    }
+
     /// Moteur sur des backends fournis. À appeler depuis un runtime tokio (la file de
     /// parole y démarre sa tâche).
     pub fn with_backends(backends: Backends, partial_interval: Duration) -> Self {
@@ -176,17 +186,29 @@ impl VoiceEngine {
 
     /// Ferme le micro et rend la transcription finale (vide pour un appui trop bref).
     /// Elle est aussi publiée en [`VoiceEvent::Final`].
+    #[cfg(test)]
     pub async fn release(&self) -> Result<String, VoiceError> {
+        let samples = self.end_listening().await?;
+        self.finish(samples).await
+    }
+
+    /// Ferme le micro et rend le son de l'appui : le micro est libre avant la transcription. Un micro qui n'a donné
+    /// que du silence parfait est en panne (coupé, ou refusé par le système) : personne ne se tait à ce point.
+    pub async fn end_listening(&self) -> Result<Vec<f32>, VoiceError> {
         let listening = self.listening.lock().await.take();
         let Some(listening) = listening else {
             return Err(VoiceError::NotListening);
         };
         let samples = stop_listening(listening).await;
-        let text = if samples.len() < MIN_FINAL_SAMPLES {
-            String::new()
-        } else {
-            self.transcriber.transcribe(samples).await?
-        };
+        if samples.len() >= MIN_FINAL_SAMPLES && samples.iter().all(|sample| sample.abs() < 1e-6) {
+            return Err(VoiceError::Mute);
+        }
+        Ok(samples)
+    }
+
+    /// Transcrit le son d'un appui fini et publie [`VoiceEvent::Final`].
+    pub async fn finish(&self, samples: Vec<f32>) -> Result<String, VoiceError> {
+        let text = self.transcribe(samples).await?;
         let _ = self.events.send(VoiceEvent::Final { text: text.clone() });
         Ok(text)
     }
@@ -565,6 +587,53 @@ mod tests {
                 VoiceEvent::SpeechFinished { interrupted: true },
             ]
         );
+    }
+
+    /// Le modèle se charge pendant que l'on parle : le micro donne déjà ses niveaux, et rien de ce qui est dit n'est perdu.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_microphone_opens_while_the_model_is_loading() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut f = fixture(Duration::ZERO);
+        let dictation = Arc::new(super::super::dictation::tests::slow(dir.path(), 2));
+        let engine = {
+            let mut engine = VoiceEngine::with_backends(
+                Backends { source: f.source.clone(), transcriber: dictation.clone(), speaker: f.speaker.clone() },
+                Duration::from_millis(700),
+            );
+            engine.dictation = Some(dictation);
+            Arc::new(engine)
+        };
+        f.events = engine.subscribe();
+        let started = std::time::Instant::now();
+        engine.check_dictation().unwrap();
+        engine.press().await.unwrap();
+        let loading = tokio::spawn({
+            let engine = engine.clone();
+            async move { engine.warm_up().await }
+        });
+        assert_eq!(engine.hears().await, Some(false));
+        f.source.push(&[0.2; 16_000]);
+        assert!(started.elapsed() < Duration::from_secs(1), "le micro n'attend pas le modèle");
+        assert_eq!(engine.hears().await, Some(true));
+        assert!(drain(&mut f.events).iter().any(|event| matches!(event, VoiceEvent::Level { .. })));
+        assert_eq!(engine.release().await.unwrap(), "fr 16000");
+        assert!(started.elapsed() >= Duration::from_secs(2));
+        loading.await.unwrap().unwrap();
+        engine.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_microphone_that_gives_only_silence_is_a_failure() {
+        let f = fixture(Duration::ZERO);
+        f.engine.press().await.unwrap();
+        f.source.push(&[0.0; 16_000]);
+        assert!(matches!(f.engine.release().await, Err(VoiceError::Mute)));
+        assert!(f.transcriber.calls.lock().unwrap().is_empty());
+        // Une pièce calme n'est jamais un silence parfait.
+        f.engine.press().await.unwrap();
+        f.source.push(&[0.0001; 16_000]);
+        assert_eq!(f.engine.release().await.unwrap(), "16000 échantillons");
     }
 
     #[tokio::test]

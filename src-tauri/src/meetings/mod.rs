@@ -769,6 +769,11 @@ const PREPARE_WAIT: Duration = Duration::from_secs(60);
 /// Une panne connue tout de suite (modèle absent, pas de son du système) part avec la réponse du démarrage.
 const KNOWN_WAIT: Duration = Duration::from_millis(1_500);
 
+/// Sans aucun échantillon du micro depuis ce délai, il est perdu (casque débranché, micro par défaut changé).
+const MIC_LOST: Duration = Duration::from_secs(3);
+/// Un silence parfait aussi long vient d’un micro coupé ou refusé par le système, pas d’une pièce calme.
+const MIC_SILENT: u64 = SAMPLE_RATE * 10;
+
 /// Une réunion qui commence.
 struct NewRecording {
     title: String,
@@ -926,6 +931,7 @@ fn record(
     let mut system: Option<capture::Queue> = None;
     let mut settled = Some(settled);
     let mut silent_system = 0u64;
+    let (mut mic_at, mut mic_lost, mut mic_heard, mut silent_mic) = (Instant::now(), false, true, 0u64);
     let result = loop {
         std::thread::sleep(Duration::from_millis(100));
         let stopping = stop.load(Ordering::SeqCst);
@@ -939,6 +945,28 @@ fn record(
             }
         }
         let (mut mic, mut other) = capture::drain(&opened.mic, system.as_ref());
+        // Un micro perdu n’arrête pas la réunion : le reste s’enregistre, l’utilisateur le sait, et il se rouvre seul.
+        if !mic.is_empty() {
+            mic_at = Instant::now();
+            if mic_lost {
+                mic_lost = false;
+                log::info!("Réunion {id} : le micro est revenu");
+            }
+        } else if mic_at.elapsed() >= MIC_LOST {
+            if !mic_lost {
+                mic_lost = true;
+                log::warn!("Réunion {id} : le micro ne donne plus de son");
+                add_notice(state, id, &crate::i18n::fr(format!("Le micro a cessé de donner du son pendant l’écoute : Alfred le rouvre dès qu’il répond. {}", capture::mic_help())));
+            }
+            opened.reopen_mic();
+            (mic, other) = capture::drain_without_mic(system.as_ref());
+        }
+        silent_mic = if capture::rms(&mic) < 1e-6 { silent_mic + mic.len() as u64 } else { 0 };
+        let heard = !mic_lost && silent_mic < MIC_SILENT;
+        if heard != mic_heard {
+            mic_heard = heard;
+            crate::pill::activities::meeting_mic(state, id, heard);
+        }
         // AP-13 : coupe demandée par la pastille, et silence à la place de la voix d’Alfred.
         control.tick(&mut chunker, total, &mut mic, &mut other, &mut |item| {
             let _ = chunks.send(item);

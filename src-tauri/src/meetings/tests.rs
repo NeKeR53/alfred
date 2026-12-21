@@ -532,6 +532,44 @@ async fn a_missing_model_or_system_sound_is_told_with_the_answer_while_the_micro
     assert_eq!(done["durationMs"], 2_000, "{done}");
 }
 
+/// Le casque se débranche en réunion : le son du système continue de s’écrire, l’utilisateur l’apprend, et le micro
+/// rouvert reprend. Avant, plus rien n’était écrit ni animé, sans un mot.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lost_microphone_is_told_and_reopened_while_the_system_sound_goes_on() {
+    let (_dir, state) = state();
+    let (mic, system, back) = (capture::Queue::default(), capture::Queue::default(), capture::Queue::default());
+    mic.lock().unwrap().extend(tone(0.5));
+    let (ready, answer) = std::sync::mpsc::channel();
+    ready.send(Ok(system.clone())).unwrap();
+    let mut opened = capture::Opened::fake(mic, answer);
+    opened.next_mic = Some(back.clone());
+    let id = "20261221-100000-aaaaaa";
+    std::fs::create_dir_all(dir(&state, id)).unwrap();
+    store::create(&db(&state).unwrap(), &store::NewMeeting { id, title: "Casque", source: "record", status: "recording", language: "fr", model: "large-v3-turbo" }).unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let recorder = {
+        let (state, stop) = (state.clone(), stop.clone());
+        std::thread::spawn(move || {
+            let (sender, _receiver) = mpsc::unbounded_channel();
+            let (settled, _known) = tokio::sync::oneshot::channel();
+            record(&state, id, opened, &stop, &sender, &alfred::Control::default(), settled)
+        })
+    };
+    tokio::time::sleep(MIC_LOST - Duration::from_secs(1)).await;
+    let notice = || store::get(&db(&state).unwrap(), id).unwrap()["notice"].as_str().unwrap_or_default().to_string();
+    assert_eq!(notice(), "", "un court silence n’est pas une panne");
+    system.lock().unwrap().extend(tone(1.0));
+    tokio::time::sleep(Duration::from_millis(1_800)).await;
+    assert!(notice().contains("Le micro a cessé") && notice().contains(capture::mic_help()), "{}", notice());
+    // Rouvert : ce qu’il donne s’écrit de nouveau.
+    back.lock().unwrap().extend(tone(2.0));
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    stop.store(true, Ordering::SeqCst);
+    recorder.join().unwrap().unwrap();
+    let written = store::get(&db(&state).unwrap(), id).unwrap()["durationMs"].as_i64().unwrap();
+    assert!(written >= 3_400, "micro, son du système, puis micro rouvert : {written} ms");
+}
+
 /// Faux transcripteur qui échoue toujours.
 struct Broken;
 

@@ -637,6 +637,19 @@ pub fn meeting_conversation(state: &AppState, meeting: &str, conversation: &str)
     }
 }
 
+/// Le micro de l’écoute ne donne plus de son (`false`), ou est revenu : la pastille le dit à la place des barres plates.
+pub fn meeting_mic(state: &AppState, meeting: &str, heard: bool) {
+    let label = crate::i18n::tr(if heard { "J’écoute la réunion" } else { "Le micro ne donne aucun son" });
+    let found = {
+        let mut registry = registry();
+        let id = registry.find_owner(&Owner::Meeting(meeting.to_string())).map(|activity| activity.id.clone());
+        id.and_then(|id| registry.list.iter_mut().find(|activity| activity.id == id)).map(|activity| activity.label = label)
+    };
+    if found.is_some() {
+        changed(state);
+    }
+}
+
 /// L’enregistrement s’est arrêté (bouton, panne, fin) : l’écoute se ferme.
 pub fn meeting_ended(state: &AppState, meeting: &str) {
     end_owner(state, &Owner::Meeting(meeting.to_string()));

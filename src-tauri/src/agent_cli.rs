@@ -311,8 +311,49 @@ fn typed_value(schema: &Value, raw: &str, stdin: Option<&str>) -> AppResult<Valu
             "false" | "non" | "0" => Value::Bool(false),
             other => return Err(AppError::new(format!("Booléen attendu (true ou false), reçu « {other} »."))),
         },
+        Some("array") => list_value(schema, raw)?,
+        Some("object") => serde_json::from_str(raw).or_else(|_| if raw.trim_start().starts_with('{') { Err(unquoted_json()) } else { Ok(Value::String(raw.to_string())) })?,
         _ => serde_json::from_str(raw).unwrap_or_else(|_| Value::String(raw.to_string())),
     })
+}
+
+/// PowerShell et cmd retirent les guillemets d’un JSON donné en argument : l’agent apprend la forme qui passe, au lieu
+/// de relancer la même commande.
+fn unquoted_json() -> AppError {
+    AppError::new("JSON illisible : le terminal a retiré ses guillemets. Écris l’objet complet dans un fichier et passe `--json @fichier`.")
+}
+
+/// Une liste : en JSON, ou des mots sans guillemets (`[a, b]`, `a, b`, une seule valeur), tels qu’ils arrivent de
+/// PowerShell et cmd. Une option de liste se répète aussi (`--choices Oui --choices Non`).
+fn list_value(schema: &Value, raw: &str) -> AppResult<Value> {
+    match serde_json::from_str::<Value>(raw) {
+        Ok(Value::Array(values)) => return Ok(Value::Array(values)),
+        Ok(object @ Value::Object(_)) => return Ok(json!([object])),
+        _ => {}
+    }
+    let text = raw.trim();
+    let text = text.strip_prefix('[').unwrap_or(text);
+    let text = text.strip_suffix(']').unwrap_or(text);
+    if text.trim_start().starts_with('{') {
+        return Err(unquoted_json());
+    }
+    let numbers = matches!(schema["items"]["type"].as_str(), Some("integer" | "number" | "boolean"));
+    Ok(text
+        .split(',')
+        .map(|value| value.trim().trim_matches(['"', '\\']).trim())
+        .filter(|value| !value.is_empty())
+        .map(|value| if numbers { serde_json::from_str(value).unwrap_or_else(|_| json!(value)) } else { json!(value) })
+        .collect())
+}
+
+/// Range la valeur d’une option ; celle d’une liste s’ajoute aux précédentes.
+fn put(flags: &mut Map<String, Value>, property: String, value: Value) {
+    match (flags.get_mut(&property), value) {
+        (Some(Value::Array(known)), Value::Array(more)) => known.extend(more),
+        (_, value) => {
+            flags.insert(property, value);
+        }
+    }
 }
 
 /// Arguments d’une commande d’après le schéma de son outil : `--nom valeur`, `--nom=valeur`, `--drapeau`, des
@@ -324,14 +365,22 @@ pub(crate) fn parse_args(tool: &Value, argv: &[String], stdin: Option<&str>, cwd
     let mut args = Map::new();
     let mut flags = Map::new();
     let mut positional = Vec::new();
+    // La liste qui vient d’être donnée : `--choices Oui Non`, une fois les valeurs sans nom déjà toutes données.
+    let mut list: Option<String> = None;
     let mut index = 0;
     while index < argv.len() {
         let token = &argv[index];
         index += 1;
         let Some(flag) = token.strip_prefix("--").filter(|flag| !flag.is_empty()) else {
-            positional.push(token.clone());
+            match &list {
+                Some(property) if !order.is_empty() && positional.len() >= order.len() => {
+                    put(&mut flags, property.clone(), json!([token]));
+                }
+                _ => positional.push(token.clone()),
+            }
             continue;
         };
+        list = None;
         let (flag, inline) = match flag.split_once('=') {
             Some((flag, value)) => (flag, Some(value.to_string())),
             None => (flag, None),
@@ -379,15 +428,25 @@ pub(crate) fn parse_args(tool: &Value, argv: &[String], stdin: Option<&str>, cwd
                 _ => Value::Bool(true),
             },
             None => {
-                let raw = argv
+                let mut raw = argv
                     .get(index)
                     .ok_or_else(|| AppError::new(format!("--{flag} attend une valeur.")))?
                     .clone();
                 index += 1;
+                // Sans ses guillemets, une liste arrive coupée à chaque espace : elle se recolle jusqu’à son crochet.
+                if kind_of(schema) == Some("array") && raw.starts_with('[') && serde_json::from_str::<Value>(&raw).is_err() {
+                    while !raw.ends_with(']') && argv.get(index).is_some_and(|next| !next.starts_with("--")) {
+                        raw = format!("{raw} {}", argv[index]);
+                        index += 1;
+                    }
+                }
                 typed_value(schema, &raw, stdin)?
             }
         };
-        flags.insert(property, value);
+        if value.is_array() {
+            list = Some(property.clone());
+        }
+        put(&mut flags, property, value);
     }
     // `alfred plan "Étape 1" "Étape 2" --current 1` : chaque valeur sans nom est une étape. Sans JSON, la commande
     // passe telle quelle sous sh, PowerShell et cmd.
@@ -682,6 +741,33 @@ mod tests {
         assert_eq!(parse_args(&plan, &argv(&["--done"]), None, None).unwrap(), json!({ "done": true }));
         let parsed = parse_args(&plan, &argv(&["--steps", r#"[{"text":"a","status":"pending"}]"#]), None, None).unwrap();
         assert_eq!(parsed["steps"][0]["text"], "a");
+    }
+
+    /// PowerShell et `alfred.cmd` retirent les guillemets du JSON : la commande d’un agent passe quand même, ou dit
+    /// comment l’écrire. Sans quoi il la relance en boucle.
+    #[test]
+    fn a_list_survives_a_shell_that_strips_the_quotes() {
+        let argv = |values: &[&str]| values.iter().map(|value| value.to_string()).collect::<Vec<_>>();
+        let ask = json!({ "name": "ask_user", "inputSchema": { "type": "object", "required": ["question"], "properties": {
+            "question": { "type": "string" }, "items": { "type": "array", "items": { "type": "object" } },
+            "choices": { "type": "array", "items": { "oneOf": [] } }, "ranks": { "type": "array", "items": { "type": "integer" } },
+        } } });
+        let choices = |values: &[&str]| parse_args(&ask, &argv(values), None, None).unwrap()["choices"].clone();
+        let wanted = json!(["France Inter", "RTL"]);
+        assert_eq!(choices(&["Q ?", "--choices", r#"["France Inter","RTL"]"#]), wanted);
+        assert_eq!(choices(&["Q ?", "--choices", "[France", "Inter,RTL]"]), wanted);
+        assert_eq!(choices(&["Q ?", "--choices", "[France", "Inter,", "RTL]"]), wanted);
+        assert_eq!(choices(&["Q ?", "--choices", r#"[\"France Inter\",\"RTL\"]"#]), wanted);
+        assert_eq!(choices(&["Q ?", "--choices", "France Inter, RTL"]), wanted);
+        assert_eq!(choices(&["Q ?", "--choices", "France Inter", "--choices", "RTL"]), wanted);
+        assert_eq!(choices(&["Q ?", "--choices", "France Inter", "RTL"]), wanted);
+        // La question peut suivre la liste.
+        let parsed = parse_args(&ask, &argv(&["--choices", "Oui", "Q ?"]), None, None).unwrap();
+        assert_eq!(parsed, json!({ "question": "Q ?", "choices": ["Oui"] }));
+        let parsed = parse_args(&ask, &argv(&["Q ?", "--ranks", "1,2"]), None, None).unwrap();
+        assert_eq!(parsed["ranks"], json!([1, 2]));
+        let refused = parse_args(&ask, &argv(&["Q ?", "--items", "[{title:Un", "mail}]"]), None, None).unwrap_err();
+        assert!(refused.message.contains("--json @fichier"), "{}", refused.message);
     }
 
     /// De bout en bout par le pont : l’aide est courte, une commande a son détail, une page se place avec des
