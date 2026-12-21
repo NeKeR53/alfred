@@ -1553,11 +1553,11 @@ moi » ; « Alfred n’a pas les outils pour construire les modules ni les véri
 ### AP-36. La pastille montre le travail jusqu’au bout
 
 - Tant qu’un agent travaille, la pastille reste, avec l’étape de son plan (`pill.work`, tenu par la coquille :
-  `src/features/pill/work.ts`). Les avatars des agents au travail sont au-dessus. Une conversation regardée n’est pas
+  `src/features/pill/work.ts`). Les agents au travail sont dans la pastille du haut (AP-39). Une conversation regardée n’est pas
   doublée.
 - Un travail fini hors de la pastille paraît seul, en carte de compte rendu (`pill.report`), jusqu’à « Fermer ». Une
   réponse arrivée après la fermeture de la pastille n’est plus perdue.
-- Une réponse trop longue pour une ligne (80 caractères, AP-39) passe en carte : la pastille ne grossit pas. Socle-ui 4.3.0 (D-701) : la
+- Une réponse trop longue pour une ligne (45 caractères, AP-39) passe en carte : la pastille ne grossit pas. Socle-ui 4.3.0 (D-701) : la
   surface garde sa largeur, la fenêtre s’y adapte.
 - La conversation continue (AP-12) dure jusqu’à ce que l’utilisateur la coupe : arrêt sans parole sur « Jamais » par
   défaut.
@@ -1591,16 +1591,23 @@ Causes trouvées dans le code, et corrections :
 Échap, « Arrêter la voix » et une nouvelle dictée coupent toujours la phrase en cours. Limites : un tour en erreur
 s’affiche sans être dit ; après une minute de micro ouvert ou de réunion, la réponse reste écrite seulement.
 
-### AP-39. La pastille montre tout, sur la longueur
+### AP-39. La pastille montre tout, sur deux étages
 
-- Demande (2026-12-21) : « Je veux une pastille qui par défaut affiche toutes les infos que je veux. Donc pas de replier
-  déplier. Et utilise plus la longueur que la hauteur. »
-- Socle-ui 5.0.0 (D-704). Chaque activité tient sur une ligne : signe, libellé, précision, durée, avancement, « Arrêter »,
-  « Ouvrir ». Toutes sont visibles. La pastille compacte, « +n » et la liste dépliée d’AP-10 n’existent plus.
+- Demandes (2026-12-21) : « Je veux une pastille qui par défaut affiche toutes les infos que je veux. Donc pas de replier
+  déplier. » ; « Je dis pas sur toute une ligne. Les agents en cours pastille en haut. » ; « si je lui parle ça va
+  masquer l’activité en cours ». Maquette A choisie parmi trois. Socle-ui 7.0.0 (D-707).
+- **En bas**, Alfred : son activité sur deux lignes courtes (libellé ; précision, avancement, durée), « Arrêter » et
+  « Ouvrir » en icônes.
+- **En haut**, une petite pastille : les autres agents au travail et les autres activités, un mot chacun.
+- **Rien n’est masqué.** Pendant un échange (dictée, saisie, réflexion, réponse, question, compte rendu, réponse en
+  réunion), la place du bas est prise : l’activité d’Alfred monte en haut avec son signe, les niveaux du micro compris.
+  Elle redescend à la fin.
+- Un clic en haut montre une activité et ses boutons. Pendant un échange, elle s’ajoute ; un second clic la referme.
+- Un délégué sans activité à lui se montre par son nom, sans clic.
 - Échap cache les activités jusqu’à la prochaine nouvelle.
-- Les autres agents au travail (AP-36) sont dans la ligne, après Alfred, plus au-dessus.
-- Une question seule : « Alfred réfléchit… » ne s’empile plus dessous.
-- Pastille : 880 px au plus. Carte : 640 px. La fenêtre accepte 912 px, marges comprises.
+- Une question seule : « Alfred réfléchit… » ne s’empile plus dessous. L’avatar dit qui parle ; un autre agent
+  qu’Alfred se nomme au-dessus de sa question. Quatre choix tiennent sur deux rangées.
+- Pastilles : 480 px au plus. Carte : 380 px. La fenêtre accepte 512 px, marges comprises.
 - Sans ombre portée (socle-ui 5.0.1, D-705) : la fenêtre la coupait en un fond flou sous la pastille.
 
 ## Ordre de réalisation

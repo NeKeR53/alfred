@@ -2,14 +2,14 @@
  * Un message de la pastille : une ligne quand il y tient, sinon une carte (`FloatingCard` de socle-ui). Une réponse, une
  * erreur ou un avis long ne font jamais une grosse pastille. Rien ne décide de la largeur ici : socle-ui la tient.
  */
-import { type FloatingAction, type FloatingAgent, FloatingCard, FloatingPill, type FloatingPillState } from "socle-ui";
+import { type FloatingAction, FloatingCard, FloatingPill, type FloatingPillState } from "socle-ui";
 import { useT } from "../../i18n";
 
 /**
  * Caractères qui tiennent sur une ligne de la pastille avec des boutons à droite. La même limite sans bouton : « Arrêter
  * la voix » apparaît quand la voix commence, la réponse ne doit pas changer de forme à ce moment.
  */
-const LINE = 80;
+const LINE = 45;
 /** Texte d’une carte au plus (D-695 de socle-ui). */
 const MAX_BODY = 300;
 
@@ -47,7 +47,6 @@ export function needsCard(state: FloatingPillState): boolean {
 export function MessageSurface({
   state,
   title,
-  agents,
   pending = 0,
   onAction,
   onDismiss,
@@ -55,8 +54,6 @@ export function MessageSurface({
   state: FloatingPillState;
   /** Titre de la carte quand le message ne tient pas sur une ligne : la demande, ou ce qui se passe. */
   title: string;
-  /** Autres agents au travail, dans la ligne de la pastille. */
-  agents?: FloatingAgent[];
   pending?: number;
   onAction: (id: string) => void;
   onDismiss: () => void;
@@ -66,23 +63,13 @@ export function MessageSurface({
   // La carte porte déjà son bouton « Fermer ».
   const actions = message?.actions.filter((action) => action.label !== p.close) ?? [];
   if (!message)
-    return (
-      <FloatingPill
-        name={p.name}
-        state={state}
-        {...(agents ? { agents } : {})}
-        pending={pending}
-        onAction={onAction}
-        onDismiss={onDismiss}
-      />
-    );
+    return <FloatingPill name={p.name} state={state} pending={pending} onAction={onAction} onDismiss={onDismiss} />;
   return (
     <FloatingCard
       name={p.name}
       question={title}
       body={cardBody(message.text)}
       {...(actions.length > 0 ? { actions, onAction } : {})}
-      voiceHint={false}
       pending={pending}
       onClose={onDismiss}
     />

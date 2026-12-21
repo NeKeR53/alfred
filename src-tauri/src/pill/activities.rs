@@ -162,7 +162,7 @@ pub struct View {
     pub activities: Vec<ActivityView>,
     /// Le réglage les montre et l’utilisateur ne les a pas cachées (Échap) depuis la dernière nouvelle activité.
     pub shown: bool,
-    /// Agents au travail, chacun une fois : leurs avatars se montrent au-dessus de la pastille.
+    /// Agents au travail, chacun une fois : ils se montrent dans la pastille du haut.
     pub workers: Vec<Worker>,
 }
 

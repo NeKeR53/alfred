@@ -12,7 +12,6 @@ import { soclePlatform } from "../../shell/socle";
 import { stopSpeaking } from "../voice/api";
 import { ActivityPill } from "./ActivityPill";
 import { useActivities } from "./activities";
-import { useWorkingAgents } from "./agents";
 import {
   answerAction,
   answerChoice,
@@ -48,9 +47,6 @@ const SILENCE_LIVE = "silenceLive";
 const MEETING_SAY = "meetingSay";
 const MEETING_CANCEL = "meetingCancel";
 
-/** Le micro ou le clavier sert à l’utilisateur : l’écoute de la réunion laisse la place. */
-const TALKING: ReadonlySet<PillView["phase"]["kind"]> = new Set(["listening", "live", "typing", "meeting"]);
-
 /** Marge autour du contenu : la surface et son contour de focus restent dans la fenêtre. */
 const MARGIN = 16;
 
@@ -78,7 +74,7 @@ function QuestionCard({ question, pending }: { question: PillQuestion; pending: 
     return (
       <FloatingCard
         name={question.agent}
-        context={p.approval.context}
+        context={question.agent === p.name ? p.approval.context : `${question.agent} · ${p.approval.context}`}
         question={question.question}
         actions={[...options, { id: "__see", label: p.approval.see }]}
         onAction={(id) =>
@@ -90,6 +86,8 @@ function QuestionCard({ question, pending }: { question: PillQuestion; pending: 
       />
     );
   }
+  // L’avatar dit qui parle ; un autre agent qu’Alfred se nomme aussi.
+  const context = [question.agent === p.name ? "" : question.agent, question.context].filter(Boolean).join(" · ");
   const shows = question.items.some((item) => item.show);
   const target = showTarget(question, selected);
   const actions = [
@@ -113,7 +111,7 @@ function QuestionCard({ question, pending }: { question: PillQuestion; pending: 
   return (
     <FloatingCard
       name={question.agent}
-      {...(question.context ? { context: question.context } : {})}
+      {...(context ? { context } : {})}
       question={question.question}
       {...(items.length > 0 ? { items, selectedId: selected, onSelect } : {})}
       {...(question.choices.length > 0
@@ -156,7 +154,6 @@ function MeetingCard({ phase, onAction }: { phase: MeetingPhase; onAction: (id: 
             onAction,
           }
         : {})}
-      voiceHint={false}
       onClose={() => onAction(MEETING_CANCEL)}
     />
   );
@@ -180,7 +177,6 @@ function ReportCard({ text, pending, onAction }: { text: string; pending: number
       body={cardBody(text)}
       actions={[{ id: "open", label: p.open, isPrimary: true }]}
       onAction={onAction}
-      voiceHint={false}
       pending={pending}
       onClose={() => onAction("close")}
     />
@@ -308,13 +304,11 @@ export function PillWindow() {
   const levels = usePill((state) => state.levels);
   const transcript = usePill((state) => state.transcript);
   const speaking = usePill((state) => state.speaking);
-  const agents = useWorkingAgents();
   const [text, setText] = useState("");
   const root = useRef<HTMLElement>(null);
   const sent = useRef("");
 
   useEffect(() => usePill.getState().bind(), []);
-  // Les activités se suivent ici, pas dans `ActivityPill` : les agents au travail se montrent aussi pendant la réflexion.
   useEffect(() => useActivities.getState().bind(), []);
 
   // La fenêtre prend la taille du contenu : largeur du plus large bloc, hauteur de la colonne, marges comprises.
@@ -387,28 +381,24 @@ export function PillWindow() {
 
   // Une question passe devant le compte rendu, qui revient après la réponse : une seule carte à la fois.
   const report = view.phase.kind === "report" && !question && !error ? view.phase : null;
-  const thinking = view.phase.kind === "thinking" || view.phase.kind === "live";
   const idle = !question && !meeting && !report && !state;
-  const talking = TALKING.has(view.phase.kind);
 
   return (
     <Stack rootRef={root} align="center" justify="end" gap={8} padding={MARGIN} data-test="pastille">
+      {/* Ce qui tourne reste visible pendant un échange, en haut (AP-39) ; la clé oublie le choix d’un échange à l’autre. */}
+      <ActivityPill key={idle ? "idle" : "busy"} busy={!idle} />
       {meeting ? <MeetingCard phase={meeting} onAction={onAction} /> : null}
       {question ? <QuestionCard question={question} pending={view.pending} /> : null}
       {report ? <ReportCard text={report.text} pending={view.pending} onAction={onAction} /> : null}
       {state ? (
         <MessageSurface
           state={state}
-          {...(thinking ? { agents } : {})}
           title={messageTitle(view, error, p)}
           pending={question || meeting ? 0 : view.pending}
           onAction={onAction}
           onDismiss={() => void (view.phase.kind === "meeting" ? cancelMeetingReply() : dismissPill())}
         />
       ) : null}
-      {/* Activités en arrière-plan (AP-10) : quand rien ne passe devant. L’écoute d’une réunion, elle, reste sous la
-          réflexion, la réponse ou la question : sans elle, un micro ouvert ne se verrait plus. */}
-      {idle || !talking ? <ActivityPill listeningOnly={!idle} /> : null}
     </Stack>
   );
 }

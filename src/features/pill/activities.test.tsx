@@ -1,7 +1,7 @@
 /**
- * Activités en arrière-plan dans la pastille (AP-10) : toutes visibles d’office, avec « Arrêter » et
- * « Ouvrir », un arrêt refusé dit dans la pastille, la question qui passe devant, Échap, un cœur qui ne répond jamais,
- * et les niveaux du son qui ne redessinent pas toute la fenêtre.
+ * Activités en arrière-plan dans la pastille (AP-10, AP-39) : celle d’Alfred en bas avec « Arrêter » et
+ * « Ouvrir », les autres en haut, rien de masqué pendant un échange, un arrêt refusé dit dans la pastille, Échap, un
+ * cœur qui ne répond jamais, et les niveaux du son qui ne redessinent pas toute la fenêtre.
  */
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -45,8 +45,9 @@ vi.mock("../../i18n", async (original) => {
 });
 
 import { invoke } from "../../lib/native";
+import { unitsOf } from "./ActivityPill";
 import { type ActivitiesView, NO_ACTIVITIES, type PillActivity, useActivities } from "./activities";
-import { CLOSED_VIEW, type PillView } from "./api";
+import { CLOSED_VIEW, type PillPhase, type PillView } from "./api";
 import { PillWindow } from "./PillWindow";
 import { usePill } from "./store";
 
@@ -101,6 +102,9 @@ beforeEach(() => {
   });
 });
 
+const top = () => screen.getByRole("region", { name: "Agents au travail" });
+const bottom = () => screen.getByRole("region", { name: "Alfred" });
+
 const sent = (command: string) => calls.filter((call) => call.command === command).map((call) => call.args);
 
 it("sans activité, rien ne se monte ; une activité annoncée par le cœur fait paraître la pastille", async () => {
@@ -111,39 +115,41 @@ it("sans activité, rien ne se monte ; une activité annoncée par le cœur fait
 
   act(() => native.emit("pill:activities", { activities: [reading], shown: true }));
   expect(await screen.findByText("Je lis les tickets du sprint")).toBeInTheDocument();
-  expect(screen.getByText("12 sur 40 · Depuis 5 min")).toBeInTheDocument();
+  expect(screen.getByText("12 sur 40 · 30 % · Depuis 5 min")).toBeInTheDocument();
 });
 
-it("la pastille montre toutes les activités d’office, avec leurs infos, Arrêter et Ouvrir, sans rien à déplier", async () => {
+it("l’activité principale est en bas, les autres en haut ; un clic en haut les échange", async () => {
   const user = userEvent.setup();
   render(<PillWindow />);
-  const list = await screen.findByRole("list", { name: "2 activités en cours" });
-  expect(within(list).getByText("J’écoute la réunion")).toBeInTheDocument();
-  expect(within(list).getByText("Je lis les tickets du sprint")).toBeInTheDocument();
-  expect(within(list).getByText("12 sur 40 · Depuis 5 min")).toBeInTheDocument();
-  expect(within(list).getByText("30 %")).toBeInTheDocument();
+  expect(
+    await within(await screen.findByRole("region", { name: "Alfred" })).findByText("J’écoute la réunion"),
+  ).toBeInTheDocument();
+  expect(within(top()).getByText("Je lis les tickets du sprint")).toBeInTheDocument();
+  expect(within(top()).getByText("30 %")).toBeInTheDocument();
   expect(document.querySelector("[aria-expanded]")).toBeNull();
 
-  const rows = within(list).getAllByRole("listitem");
-  await user.click(within(rows[1]).getByRole("button", { name: "Ouvrir" }));
-  await user.click(within(rows[0]).getByRole("button", { name: "Arrêter" }));
+  await user.click(within(bottom()).getByRole("button", { name: "Arrêter" }));
   await waitFor(() => expect(sent("pill.activities.stop")).toEqual([{ id: "meeting:m1" }]));
-  expect(sent("pill.activities.open")).toEqual([{ id: "a2" }]);
-  // Arrêtée, le cœur la retire : la liste suit.
-  act(() => native.emit("pill:activities", { activities: [reading], shown: true }));
-  await waitFor(() => expect(within(list).queryByText("J’écoute la réunion")).not.toBeInTheDocument());
 
-  // Plus d’activité : la pastille disparaît.
+  await user.click(within(top()).getByRole("button", { name: /Je lis les tickets/ }));
+  expect(within(bottom()).getByText("12 sur 40 · 30 % · Depuis 5 min")).toBeInTheDocument();
+  expect(within(top()).getByText("J’écoute la réunion")).toBeInTheDocument();
+  await user.click(within(bottom()).getByRole("button", { name: "Ouvrir" }));
+  expect(sent("pill.activities.open")).toEqual([{ id: "a2" }]);
+
+  // Finie, l’activité choisie laisse la place à celle d’Alfred ; plus rien : la pastille disparaît.
+  act(() => native.emit("pill:activities", { activities: [listening], shown: true }));
+  await waitFor(() => expect(within(bottom()).getByText("J’écoute la réunion")).toBeInTheDocument());
+  expect(screen.queryByRole("region", { name: "Agents au travail" })).not.toBeInTheDocument();
   act(() => native.emit("pill:activities", { activities: [], shown: false }));
-  await waitFor(() => expect(screen.queryByText("Je lis les tickets du sprint")).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Alfred" })).not.toBeInTheDocument());
 });
 
 it("un arrêt impossible se dit dans la pastille, et l’activité reste", async () => {
   stopAnswer = { stopped: false, message: "Cette activité n’a pas pu être arrêtée d’ici : Aucune réunion en cours." };
   const user = userEvent.setup();
   render(<PillWindow />);
-  const list = await screen.findByRole("list", { name: "2 activités en cours" });
-  await user.click(within(within(list).getAllByRole("listitem")[0]).getByRole("button", { name: "Arrêter" }));
+  await user.click(await screen.findByRole("button", { name: "Arrêter" }));
   expect(await screen.findByText(/n’a pas pu être arrêtée d’ici : Aucune réunion en cours/)).toBeInTheDocument();
 
   await user.click(screen.getByRole("button", { name: "Fermer" }));
@@ -151,36 +157,58 @@ it("un arrêt impossible se dit dans la pastille, et l’activité reste", async
   expect(await screen.findByText("J’écoute la réunion")).toBeInTheDocument();
 });
 
-it("une question ou la dictée passent devant ; l’activité revient ensuite", async () => {
+it("rien n’est masqué quand on parle à Alfred : son activité monte en haut, puis redescend", async () => {
+  const user = userEvent.setup();
   render(<PillWindow />);
   expect(await screen.findByText("J’écoute la réunion")).toBeInTheDocument();
-
-  act(() => native.emit("pill:state", { ...pill, phase: { kind: "listening" } }));
-  expect(await screen.findByText("Je vous écoute…")).toBeInTheDocument();
-  expect(screen.queryByText("J’écoute la réunion")).not.toBeInTheDocument();
-
-  act(() => native.emit("pill:state", { ...pill, phase: { kind: "closed" } }));
-  expect(await screen.findByText("J’écoute la réunion")).toBeInTheDocument();
-});
-
-it("l’écoute d’une réunion reste visible, avec ses niveaux, pendant qu’Alfred réfléchit, répond ou questionne", async () => {
-  render(<PillWindow />);
-  expect(await screen.findByText("J’écoute la réunion")).toBeInTheDocument();
-
-  act(() => native.emit("pill:state", { ...pill, phase: { kind: "thinking" } }));
-  expect(await screen.findByText("Alfred réfléchit…")).toBeInTheDocument();
-  expect(screen.getByText("J’écoute la réunion")).toBeInTheDocument();
+  const question = {
+    id: "q1",
+    conversation: "c1",
+    agent: "Builder",
+    question: "Je publie ?",
+    items: [],
+    choices: [{ id: "oui", label: "Oui" }],
+    actions: [],
+    askedAt: 1,
+  };
+  const exchanges: [PillPhase, string, Partial<PillView>?][] = [
+    [{ kind: "listening" }, "Je vous écoute…"],
+    [{ kind: "thinking" }, "Alfred réfléchit…"],
+    [{ kind: "reply", text: "C’est noté." }, "C’est noté."],
+    [{ kind: "thinking" }, "Je publie ?", { question }],
+  ];
+  for (const [phase, shown, extra] of exchanges) {
+    act(() => native.emit("pill:state", { ...pill, ...extra, phase }));
+    expect(await screen.findByText(shown)).toBeInTheDocument();
+    expect(within(top()).getByText("J’écoute la réunion")).toBeInTheDocument();
+    expect(within(top()).getByText("Je lis les tickets du sprint")).toBeInTheDocument();
+  }
+  // Un autre agent qu’Alfred se nomme dans sa carte.
+  expect(screen.getByText("Builder")).toBeInTheDocument();
   act(() => native.emit("pill:levels", { id: "meeting:m1", rms: 0.1 }));
   expect(useActivities.getState().levels).toHaveLength(1);
 
-  act(() => native.emit("pill:state", { ...pill, phase: { kind: "reply", text: "J’écoute." } }));
-  expect(await screen.findByText("J’écoute.")).toBeInTheDocument();
-  expect(screen.getByText("J’écoute la réunion")).toBeInTheDocument();
+  // Pendant l’échange, un clic montre l’activité et ses boutons sans fermer l’échange ; un second la referme.
+  expect(screen.queryByRole("button", { name: "Arrêter" })).not.toBeInTheDocument();
+  await user.click(within(top()).getByRole("button", { name: /J’écoute la réunion/ }));
+  expect(screen.getByText("Je publie ?")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Arrêter" }));
+  expect(sent("pill.activities.stop")).toEqual([{ id: "meeting:m1" }]);
+  await user.click(within(top()).getByRole("button", { name: /J’écoute la réunion/ }));
+  expect(screen.queryByRole("button", { name: "Arrêter" })).not.toBeInTheDocument();
 
-  // Une autre activité attend que la pastille soit libre.
-  act(() => native.emit("pill:activities", { activities: [reading], shown: true }));
-  await waitFor(() => expect(screen.queryByText("J’écoute la réunion")).not.toBeInTheDocument());
-  expect(screen.queryByText("Je lis les tickets du sprint")).not.toBeInTheDocument();
+  act(() => native.emit("pill:state", { ...pill, phase: { kind: "closed" } }));
+  await waitFor(() => expect(within(bottom()).getByText("J’écoute la réunion")).toBeInTheDocument());
+  expect(within(top()).queryByText("J’écoute la réunion")).not.toBeInTheDocument();
+});
+
+it("Alfred d’abord, puis les agents qui ont une activité, puis les délégués sans activité ; chacun une fois", () => {
+  const builder = { id: "builder", name: "Builder" };
+  const scout = { id: "scout", name: "Scout" };
+  const built: PillActivity = { ...reading, id: "a3", source: "Builder" };
+  const units = unitsOf([built, listening], [{ id: "alfred", name: "Alfred" }, builder, scout]);
+  expect(units.map((unit) => unit.id)).toEqual(["meeting:m1", "a3", "agent:scout"]);
+  expect(units[1]?.worker).toEqual(builder);
 });
 
 it("le réglage éteint ou Échap (shown faux) ne montrent pas la pastille, même avec des activités", async () => {
@@ -219,7 +247,7 @@ it("la fenêtre s’affiche quand le cœur ne répond jamais ; une lecture en pa
   expect(await screen.findByText("cœur injoignable")).toBeInTheDocument();
 });
 
-it("les niveaux du son ne redessinent que les lignes d’activité, jamais la fenêtre", async () => {
+it("les niveaux du son ne redessinent que les activités, jamais la fenêtre", async () => {
   render(<PillWindow />);
   expect(await screen.findByText("J’écoute la réunion")).toBeInTheDocument();
   const before = renders.count;
