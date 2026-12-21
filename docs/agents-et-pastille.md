@@ -1554,6 +1554,7 @@ moi » ; « Alfred n’a pas les outils pour construire les modules ni les véri
 - Les autres agents au travail (AP-36) sont dans la ligne, après Alfred, plus au-dessus.
 - Une question seule : « Alfred réfléchit… » ne s’empile plus dessous.
 - Pastille : 880 px au plus. Carte : 640 px. La fenêtre accepte 912 px, marges comprises.
+- Sans ombre portée (socle-ui 5.0.1, D-705) : la fenêtre la coupait en un fond flou sous la pastille.
 
 ## Ordre de réalisation
 

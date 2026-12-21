@@ -48,7 +48,7 @@ const SILENCE_LIVE = "silenceLive";
 const MEETING_SAY = "meetingSay";
 const MEETING_CANCEL = "meetingCancel";
 
-/** Marge autour du contenu : l’ombre de la surface flottante reste dans la fenêtre. */
+/** Marge autour du contenu : la surface et son contour de focus restent dans la fenêtre. */
 const MARGIN = 16;
 
 /** L’élément que « Montre-moi » ouvrirait : celui choisi, ou le seul qui a un contenu. */
