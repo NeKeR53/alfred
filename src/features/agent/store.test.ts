@@ -333,6 +333,10 @@ describe("conversation d’agent · un tour", () => {
     expect(covered).toContain("Ta mission principale est de diriger");
     // La mission de l’agent est là : sans elle, Alfred ne sait pas qui couvre la demande.
     expect(covered).toContain("- Mails (`mails`) : Lit les mails et prépare les réponses. Skills : olk.");
+    // Ce que ses skills savent faire décide, pas son nom (AP-85) : « lis mon calendrier » va à Mails, élargi.
+    const able = await instructions([{ ...mails, covers: ["olk (Lit les mails Outlook et l’agenda.)"] }]);
+    expect(able).toContain("Skills : olk (Lit les mails Outlook et l’agenda.).");
+    expect(able).toContain("alfred widen_agent --id <id>");
     // L’agent passe avant Alfred, qui passe avant le worker.
     const order = [
       "Un skill donné à un agent est à lui",

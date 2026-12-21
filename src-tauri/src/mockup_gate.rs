@@ -236,6 +236,7 @@ pub async fn handle(state: &std::sync::Arc<AppState>, command: &str, args: &Valu
     Some((|| {
         let conversation: String = arg(args, "conversation")?;
         let text: String = arg(args, "text")?;
+        crate::agent_requests::said(&conversation, &text);
         said(state, &conversation, &text)?;
         Ok(json!(null))
     })())

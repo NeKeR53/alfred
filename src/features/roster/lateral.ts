@@ -3,8 +3,8 @@
  * plafond par paire (`agent_roster.rs`, `ask_agent`, `tell_agent`). La coquille les dépose comme des messages :
  *
  * - la réponse à une question, dans la conversation qui l’a posée (encore ouverte), sinon dans le fil de l’agent ;
- * - une question ou une information, dans le fil de l’agent visé (AP-15), rattaché par `roster.lateral.attach`. Les
- *   anciennes conversations « Échanges avec … » restent dans l’historique de l’agent.
+ * - une question ou une information, dans le fil de l’agent visé (AP-15). Les anciennes conversations « Échanges
+ *   avec … » restent dans l’historique de l’agent.
  *
  * Le message attend son tour si la conversation travaille (file de la conversation). Seule la fenêtre principale
  * dépose : deux fenêtres déposeraient deux fois.
@@ -26,7 +26,7 @@ export interface LateralMessage {
   /** Agent qui écrit, et son nom. */
   peer: string;
   peerName: string;
-  /** Conversation où déposer : celle de la question pour une réponse, sinon celle des échanges ; absente : à créer. */
+  /** Conversation où déposer : celle de la question pour une réponse ; absente, le fil de l’agent. */
   conversation: string | null;
   reply: boolean;
   text: string;
@@ -56,8 +56,6 @@ export async function deliver(message: LateralMessage): Promise<void> {
       effort: message.effort,
     });
     await useAgents.getState().ensureLoaded(target);
-    if (target !== message.conversation)
-      await invoke("roster.lateral.attach", { agent: message.agent, peer: message.peer, conversation: target });
   }
   await useAgents
     .getState()

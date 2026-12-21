@@ -112,3 +112,53 @@ Lus dans le code. Aucun n’a été joué avec un vrai harnais.
 | Automatisation de Mails avec `olk` | `run_agent` ouvre une conversation neuve, liée à Mails, en `workspace`. Personne ne répond aux cartes. Une sortie du bac à sable est refusée d’office. | Écart (2) |
 | Stop | `cancel` arrête le tour affiché. Les missions confiées et leurs délégués continuent. Un passage s’arrête depuis le fil de son agent (AP-66). | Écart |
 | Panne | Un agent qui échoue le déclare. Le passage est noté en échec, montré une fois, sans voix (AP-63, AP-65). Un refus du bac à sable reste sans raison lisible. | Partiel |
+
+## 5. Corrections faites
+
+Vérifiées par les tests du cœur et de l’interface. Les numéros AP renvoient à `docs/agents-et-pastille.md`.
+
+| Écart | Correction | Décision |
+| --- | --- | --- |
+| 1, 2 | Un agent, ses délégués et ses passages prennent le mode d’Alfred. | AP-68 |
+| Stop | « Arrêter » coupe missions, workers et leurs suites. | AP-80, AP-81 |
+| Skill d’un agent | Refusé à Alfred et à ses workers. Petite tâche permise à Alfred. | AP-82 |
+| 3, 4 | La demande se juge au tour en cours, plus à la conversation. | AP-83 |
+| 5 | Un nouveau droit demande les mots de l’utilisateur, sinon une carte. | AP-83 |
+| 6 | Le carnet garde `scripts/<nom>.ts`. | AP-84 |
+| 7, 9 | Alfred voit ce que les skills savent faire, et toutes les automatisations d’un agent. | AP-85 |
+| 8 | `widen_agent` élargit, renomme et annule, sans toucher aux droits. Doublon refusé. | AP-85 |
+| 10 | Conversations d’échanges et `roster.lateral.attach` retirées. | AP-83 |
+| 11 | Un agent illisible n’est plus pris pour Alfred. | AP-83 |
+| 12, 13, 15 | Refus et commentaires corrigés. | — |
+| 14 | `page_skills_only` devient `given_skills_only`. | — |
+| 16 | Décisions remplacées marquées, résumé en tête. | — |
+
+## 6. Matrice des droits après correction
+
+`oui` : sans carte. `mode` : comme le mode d’Alfred (section 2, « Ce que chaque autonomie permet »), sauf limite posée par
+l’utilisateur sur le fil.
+
+| | Alfred | Agent | Délégué, worker | Automatisation |
+| --- | --- | --- | --- | --- |
+| Réseau, shell, fichiers | mode | mode | mode de celui qui le lance | mode ; le cœur répond aux demandes d’accord |
+| Script et CLI d’un skill | skills qui ne sont à aucun agent | skills de sa fiche | agent : comme lui ; worker : comme Alfred | skills de sa fiche |
+| Commande `alfred` | tout, sauf construire ; six appels de travail par message | capacités de sa fiche | capacités, sans parler ni créer | fonctions, mémoire en lecture, `notify`, `ask_user` |
+| Élargir ou renommer un agent | oui, pendant une demande de l’utilisateur | non | non | non |
+| Donner un droit à un agent | mots de l’utilisateur, sinon carte | non | non | non |
+| Envoi par une fonction | carte, sauf Autonomie totale | carte, sauf droit `exterieur` | comme son agent, sans carte possible | comme son agent |
+| Envoi par la CLI d’un skill | consigne seulement | consigne seulement | consigne seulement | consigne seulement |
+| Mémoire commune | lit et note | lit et note à la demande | lit | lit |
+| Carnet, scripts compris | le sien | le sien | lit celui de l’agent | lit celui de l’agent |
+
+Différences entre harnais qui restent :
+
+- **Codex, macOS** : hors accès complet, un bac à sable sans réseau ; en sortir demande un accord.
+- **Codex, Windows** : accès complet. Un skill non coché n’y est retenu que par la consigne.
+- **OpenCode, Windows** : sans mode limité, seules les règles de session bornent ses outils.
+
+Reste ouvert :
+
+- Un envoi par la CLI d’un skill (`olk send`) n’est retenu que par la consigne.
+- Une automatisation ne s’arrête pas encore depuis le panneau de droite d’un agent : il faut d’abord une maquette.
+- Un mail piégé lu pendant un passage agit avec les droits de l’agent.
+- Non vérifié : vrai Codex avec un vrai modèle, vrai `olk`, Windows réel.

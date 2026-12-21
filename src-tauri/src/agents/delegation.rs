@@ -1,9 +1,9 @@
 //! Délégation entre agents (S11) : une conversation **coordinatrice** répartit son travail entre d’autres agents.
 //!
-//! - Une conversation devient coordinatrice parce que l’utilisateur la marque dans la page Agent, ou parce qu’une
-//!   page la lance avec `coordinator: true`. Elle reçoit les outils `delegate`, `task_status`, `read_report`,
-//!   `relaunch_task`, `add_to_task`, `stop_task` et `archive_task` ; ses délégués ne les ont jamais. Elle n’agit que
-//!   sur ses propres tâches.
+//! - Une conversation ouverte par l’utilisateur devient coordinatrice à son premier `delegate` (`ensure_coordinator`) ;
+//!   l’utilisateur peut aussi la marquer, et une page la lance avec `coordinator: true`. Elle reçoit les outils
+//!   `delegate`, `task_status`, `read_report`, `relaunch_task`, `add_to_task`, `stop_task` et `archive_task` ; ses
+//!   délégués ne les ont jamais. Elle n’agit que sur ses propres tâches.
 //! - `delegate` reçoit de 1 à 50 tâches (objectif, dossier, mode, dépendances acycliques, harnais, modèle et effort).
 //!   Le lot est validé en entier avant tout lancement ; un `requestId` déjà vu rend la même réponse.
 //! - Un délégué reprend le harnais, le modèle et l’effort de la coordinatrice, sauf ce que sa tâche précise
@@ -29,7 +29,7 @@
 //!   rend son tour annulé sans la relancer ; le résultat de l’outil lui suffit.
 //! - Périmètre (AP-22 à AP-26, `docs/agents-et-pastille.md`) : le délégué d’un agent à fiche est cet agent, rattaché
 //!   par le cœur (`attach`) : skills, dossiers, capacités, permissions et carnet de sa fiche, harnais et modèle de sa
-//!   coordinatrice, autonomie bornée à la sienne. Seul Alfred confie une tâche à un autre agent (`agent`). Un délégué
+//!   coordinatrice, et son autonomie (AP-68). Seul Alfred confie une tâche à un autre agent (`agent`). Un délégué
 //!   ne parle à aucun agent, ne crée ni agent ni automatisation et n’écrit ni mémoire ni carnet (`refuses_delegate`).
 //!   Un passage d’automatisation délègue au plus `MAX_PASSAGE_TASKS` tâches, dans son périmètre ; il les attend
 //!   (`task_status` avec `wait`) et elles s’arrêtent avec lui (`passage_ended`).
@@ -70,7 +70,7 @@ const MAX_WAIT_SECONDS: u64 = 90;
 const ENDED_WITH_PASSAGE: &str = "Arrêtée à la fin du passage de l’automatisation.";
 /// Outils fermés à un délégué, à l’appel comme dans sa liste (AP-24) : il ne parle à aucun agent, ne change ni
 /// l’équipe ni les automatisations et n’écrit ni mémoire commune ni carnet. `ask_user` lui est refusé à part.
-pub const DELEGATE_FORBIDDEN: [&str; 13] = [
+pub const DELEGATE_FORBIDDEN: [&str; 14] = [
     "ask_agent",
     "tell_agent",
     "request_mission",
@@ -78,6 +78,7 @@ pub const DELEGATE_FORBIDDEN: [&str; 13] = [
     "decide_mission",
     "delegate",
     "propose_agent",
+    "widen_agent",
     "create_automation",
     "remove_automation",
     "request_folder",

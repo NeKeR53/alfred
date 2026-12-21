@@ -40,9 +40,10 @@ Une automatisation ne part d’elle-même que si :
 2. elle est **active**.
 
 - Créée ou modifiée par l’utilisateur dans la page : son geste vaut validation ; elle est active d’office à la création (interrupteur « Active » dans le formulaire).
-- Créée ou modifiée par l’agent (`create_automation`) : « à valider » et en pause. L’utilisateur clique « Valider et activer ». Si l’agent renvoie la même définition, rien ne change.
+- Demandée à Alfred par l’utilisateur, dans le tour en cours : active tout de suite (AP-44 et AP-83 de `docs/agents-et-pastille.md`).
+- Créée ou modifiée autrement par un agent (`create_automation`) : « à valider » et en pause. L’utilisateur clique « Valider et activer ». Si l’agent renvoie la même définition, rien ne change.
 - Proposée avec un agent (`propose_agent`, AP-20 de `docs/agents-et-pastille.md`) : la carte d’accord du cœur la montre (déclencheur, consigne) avec la fiche. L’« Autoriser » de l’utilisateur la valide et l’active dans l’état montré, si elle est nommée dans les `triggers` de la fiche ; changée entre la carte et la réponse, elle reste à valider. Une automatisation déjà active ou en pause n’est pas touchée.
-- L’agent n’a aucun outil pour valider, activer, lire le secret, ni supprimer une automatisation de l’utilisateur.
+- Hors de ce cas, l’agent n’a aucun outil pour valider, activer, lire le secret, ni supprimer une automatisation de l’utilisateur.
 - « Exécuter maintenant » marche aussi en pause (geste de l’utilisateur), jamais sans validation.
 
 Raison : même logique que les clients (empreinte, revalidation à chaque modification). Différence voulue : pour un client, l’agent peut valider ; ici non, car une automatisation exécute du code sans personne devant l’écran.
@@ -94,7 +95,7 @@ Raison : Alfred n’installe aucun service système. Un service macOS (launchd) 
 
 ### A-10. Agent
 
-Commandes de la CLI `alfred` : `create_automation` (créer ou modifier ; naît à valider), `list_automations`, `remove_automation` (seulement celles qu’il a créées). Une création affiche une notification « Automatisation … à valider ». `read_journal` accepte `kind: "automation"`. Instructions : `docs/espace/AGENTS.md` (section 2).
+Commandes de la CLI `alfred` : `create_automation` (créer ou modifier ; active si l’utilisateur vient de la demander à Alfred, sinon à valider, A-3), `list_automations`, `remove_automation` (seulement celles qu’il a créées). Une création affiche une notification « Automatisation … à valider ». `read_journal` accepte `kind: "automation"`. Instructions : `docs/espace/AGENTS.md` (section 2).
 
 ### A-11. Interface
 
@@ -134,12 +135,14 @@ Raison : réutiliser les fonctions évite un second moteur d’exécution (le ca
 - Message : la consigne fixe, suivie des règles du passage sans surveillance (A-15) ; les données du déclencheur partent en contexte (« Données du déclencheur »).
 - Sa sortie : `{ conversation, message }` (le dernier message de l’agent).
 - Une interface ouverte plus tard retrouve une demande en attente (`ui.waiting`). La fenêtre principale ou celle des agents lance ces conversations (jamais une fenêtre de page).
-- Le harnais et le modèle sont ceux réglés par défaut pour l’agent.
+- Le harnais et le modèle sont ceux réglés par défaut pour l’agent. Le mode est celui d’Alfred, ou la limite posée par l’utilisateur sur le fil de l’agent (AP-68).
 
 ### A-15. Ce que l’agent fait sans demander, quand personne ne regarde
 
+(Modifié par AP-68 : un agent à fiche garde ses skills, leurs commandes et ses dossiers, avec le mode de son fil. Le cœur répond aux demandes d’accord, `agents/unattended.rs`.)
+
 - **Il peut** : appeler toutes les fonctions de l’espace (`call_function` et leurs outils `fn__…`), attendre un événement (`wait_for_event`), lire et écrire dans son dossier de travail.
-- **Il ne peut pas** : changer la structure de l’espace (pages, modules, clients, accords, automatisations), lire la base des modules, écrire ou lancer quoi que ce soit hors de son dossier. Le périmètre MCP le refuse (module `automatisation:<id>` qui ne correspond à aucun module), et le mode « espace de travail » du harnais refuse sans demander ce qui sort du dossier.
+- **Il ne peut pas** : changer la structure de l’espace (pages, modules, clients, accords, automatisations), lire la base des modules. Le périmètre de la commande `alfred` le refuse (module `automatisation:<id>` qui ne correspond à aucun module). Le cœur refuse aussi un skill non coché, l’écriture dans un dossier en lecture seule et `modules/`.
 - **Il lit aussi la mémoire et prévient** (AP-21) : `memory_search`, `memory_read` et `notify` (pour un agent à fiche, si sa fiche a la capacité `notifications`). Il n’écrit pas dans la mémoire.
 - **Il ne pose pas de question** : la consigne le lui dit. Une question ou une demande d’accord restée sans réponse finit à la durée maximale.
 - **Il peut déléguer** (AP-25) : 5 tâches au plus par passage, à des délégués qui gardent ces limites, dans un sous-dossier de son dossier. Il les attend dans son tour (`task_status --wait`) ; ceux qui travaillent encore s’arrêtent à la fin du passage.

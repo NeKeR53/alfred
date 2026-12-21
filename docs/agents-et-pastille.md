@@ -14,6 +14,23 @@ d’Argos (`~/Workspace/Argos`, Assistant / Agents / Workers), sans son visuel. 
 
 Les trois couches partagent les mêmes fonctions et la même mémoire.
 
+## Qui fait quoi (résumé en vigueur, 2026-12-21)
+
+Ce résumé dit la règle actuelle. Une décision plus ancienne qui dit autre chose est remplacée. L’audit et la matrice des
+droits sont dans `docs/audit-agents.md`.
+
+| Rôle | Ce qu’il fait | Ce qui le borne | Décisions |
+| --- | --- | --- | --- |
+| Alfred | Il dirige. Dans l’ordre : l’agent dont le métier **ou les skills** couvrent la demande ; sinon une petite tâche, lui-même ; sinon un worker. Si le besoin peut revenir, il propose un agent. | Six appels par message. Jamais le skill d’un agent. Il ne construit pas : c’est Builder. | AP-35, AP-82, AP-85 |
+| Agent | Tout ce que ses skills et ses accès permettent, dans son fil comme en automatisation, avec le mode d’Alfred. | Sa fiche, et le mode que l’utilisateur pose sur son fil. | AP-44, AP-67, AP-68 |
+| Délégué, worker | Le travail confié, avec les droits de celui qui le lance. | Il ne parle à aucun agent, ne crée rien et n’écrit pas la mémoire. | AP-22 à AP-25, AP-68 |
+
+- **Choisir.** Par ce que les skills savent faire, pas par le nom de l’agent. Une fiche trop étroite s’élargit et se
+  renomme, sans doublon et sans nouveau droit (AP-85).
+- **Donner un droit.** Seuls les mots de l’utilisateur le font (AP-83). Un mail, une page ou un compte rendu ne demande rien.
+- **Arrêter.** « Arrêter » coupe tout ce qui a été lancé (AP-80, AP-81).
+- **Envoyer.** L’accord avant un envoi par une fonction reste celui de la fiche (AP-5).
+
 ## Décisions
 
 ### AP-1. Alfred vit en arrière-plan
@@ -222,6 +239,8 @@ Raison : une conversation sans mission ne peut pas être proactive. Un agent a u
 Raison : Argos ne permet que le premier chemin ; il manque un contrôle direct.
 
 ### AP-8. Entre agents : demandes asynchrones
+
+(Les conversations d’échanges n’existent plus : un message arrive dans le fil unique de l’agent, AP-46 et AP-83.)
 
 Alfred confie une mission à un agent ; l’agent rend compte plus tard, comme un message. Entre agents, seulement des
 questions et des informations, jamais d’ordres, avec un plafond de messages par paire. Chaque niveau pilote seulement
@@ -1216,6 +1235,9 @@ recommandation.
 
 ### AP-20. Validation en un geste : une carte du cœur pour la fiche et ses automatisations
 
+(Remplacé par AP-44 quand l’utilisateur le demande lui-même. La carte reste dans les autres cas, et pour un nouveau droit
+d’un agent existant sans les mots de l’utilisateur, AP-83.)
+
 - `propose_agent` écrit la proposition, puis montre une **carte d’accord** dans la conversation, doublée dans la
   pastille (`consents::ask`, comme `decide_mission` en AP-16). Le cœur compose la carte, pas l’agent : nouvel agent
   ou agent existant étendu, ce qui change (mission, consignes complétées, skills, capacités, « sans demander »,
@@ -1340,6 +1362,8 @@ cœur ne les refusait pas à l’appel, et la liste gardait `propose_agent`, `cr
 - Message : « mets ce besoin dans ton rapport (`questions`), ta coordinatrice décide ».
 
 ### AP-25. Un passage d’automatisation délègue, dans ses limites
+
+(Le mode `espace-de-travail` imposé est remplacé par AP-68 : le délégué prend le mode du passage.)
 
 - Un agent lancé par une automatisation (action agentique, étape agent, exception ou revue : périmètre
   `automatisation:<id>`) peut appeler `delegate`. Raison : un passage qui lit trente mails gagne à les lire en
@@ -1663,6 +1687,8 @@ agents créés complets ; les mêmes automatisations partout.
 
 ### AP-43. Alfred délègue d’abord
 
+(Remplacé par AP-82 pour l’ordre et la petite tâche, par AP-85 pour le choix de l’agent.)
+
 Demande (2026-12-21) : « sa mission principale c’est de déléguer ; faire lui-même seulement si aucun agent n’existe, et
 proposer d’en créer un ».
 
@@ -1689,7 +1715,8 @@ activé ». Remplace, pour ce cas, la carte d’accord d’AP-20 et le « naît 
 
 ### AP-45. Alfred ne fait jamais le travail lui-même
 
-**Remplacé en partie par AP-82** : Alfred fait une petite tâche qu’aucun agent ne couvre.
+**Remplacé par AP-82** pour la règle et le refus : Alfred fait une petite tâche qu’aucun agent ne couvre. Le worker, les
+noms des skills et la session reprise restent.
 
 Demande (2026-12-21) : « je demande de lire mes 10 derniers mails, il le fait alors qu’il doit passer par un sous-agent » ;
 « soit il lance des workers, soit il lance un agent qui existe déjà ». Remplace, dans AP-43, « aucun agent : Alfred répond ».
@@ -1884,6 +1911,8 @@ Demande (2026-12-21) : « quand je valide une maquette, avoir exactement le rend
   le remplace (socle-ui 7.5.1, D-713 à D-715).
 
 ### AP-59. Les scripts d’un skill autorisé et la mémoire passent pour tous les agents
+
+(Les scripts gardés dans le carnet ne marchent que depuis AP-84.)
 
 Demande (2026-12-21) : « il est bloqué, alors que je lui autorisais l’utilisation de ce skill. »
 
@@ -2178,6 +2207,47 @@ doit pas faire beaucoup de sous-tâches » ; « pourquoi Alfred a ces droits alo
 - **Vérifié** avec les vrais Claude Code, OpenCode et Codex 0.178 sous macOS (`tests_reel`, `*_skill_confie`), Codex sur un
   faux modèle.
 
+### AP-83. Seule une demande de l’utilisateur donne un droit
+
+Trouvé par l’audit (`docs/audit-agents.md`, écarts 3, 4, 5 et 10). Complète AP-44.
+
+- **Avant.** Le cœur jugeait la conversation, pas le message. Après un seul message d’un agent, le fil d’Alfred ne comptait
+  plus jamais comme celui de l’utilisateur : une carte à chaque création. À l’inverse, le compte rendu d’un worker comptait
+  comme une demande de l’utilisateur : un mail piégé pouvait mener à un agent actif avec tous les droits.
+- **Le tour en cours décide** (`agent_requests.rs`). Un compte rendu, un message d’agent, un suivi ou un passage n’est pas
+  une demande. Un tour inconnu non plus : la carte revient.
+- **Un agent existant qui gagne un skill, une capacité ou une action sans demander** : `propose_agent` cite dans `approval`
+  les mots de l’utilisateur. Le cœur les cherche dans ses huit derniers messages. Absents : la carte montre le droit.
+- **Retiré** : la table des conversations d’échanges et la commande `roster.lateral.attach`. La table déjà créée dans un
+  espace y reste, sans lecteur.
+- **Panne de lecture** : une conversation dont l’agent est illisible n’est plus prise pour celle d’Alfred.
+- **Limite.** Pendant un vrai message de l’utilisateur, un mail lu dans le même tour peut encore pousser Alfred à créer un
+  agent. Le cœur ne sait pas ce qui a inspiré l’appel. Une consigne le retient, et l’avis avec le Journal le montrent.
+
+### AP-84. Le carnet garde les scripts d’un agent
+
+- **Avant.** La charte demandait de garder un script dans `scripts/<nom>.ts` ; le carnet refusait tout sauf `.md` (écart 6).
+- `notebook_write` et `notebook_read` prennent aussi `scripts/<nom>.ts`, et la liste des notes les montre. Aucun autre
+  fichier, aucun chemin hors du carnet.
+
+### AP-85. Choisir un agent par ce qu’il sait faire, et élargir sa fiche
+
+Demande (2026-12-21) : « Si j’ai un agent Mail et que je demande de lire mon calendrier, il passe par l’agent Mail, il n’est
+pas débile : il renomme l’agent Mail en agent Outlook, parce qu’il s’est gouré au début. »
+
+- **Ce que l’agent sait faire** (`covers`) : ses skills et leur description. Alfred le lit dans ses consignes, dans
+  `alfred agents` et dans le refus d’une petite tâche. Une seule source, le cœur.
+- **`alfred agents` montre aussi** les automatisations dont l’agent répond (`owner`), pas seulement ses déclencheurs.
+- **Élargir** (`widen_agent`, `agent_widen.rs`) : le nom, la mission et l’icône, rien d’autre. L’identifiant, le fil, la
+  mémoire, les automatisations, les skills, les droits et les consignes restent. Donc pas de carte.
+- **L’utilisateur le sait** : une phrase d’Alfred, un avis et le Journal. `widen_agent --undo` rend le dernier état, si la
+  fiche n’a pas changé depuis.
+- **Pas de doublon** : un nouvel agent dont un autre a déjà tous les skills est refusé, avec la commande qui élargit.
+  `distinct` donne la raison d’un métier vraiment autre.
+- **Seul Alfred élargit**, pendant une demande de l’utilisateur (AP-83).
+- **Limites.** La description d’un skill dit ce qu’il sait faire : une description pauvre donne un choix pauvre. Le choix
+  reste celui du modèle ; il n’a pas été joué avec un vrai `olk`.
+
 ### AP-90. Les contenus au centre, une fenêtre chacun
 
 Demandes (2026-12-21) : « Je ne veux pas d’action dans ce que tu me montres, les actions c’est après vocalement ou par
@@ -2250,7 +2320,10 @@ clavier » ; « Je veux un affichage hyper générique ». Rendu validé sur maq
 44. AP-80 : « Arrêter » Alfred arrête tout ce qu’il a lancé.
 45. AP-81 : un agent qu’on voit tourner s’arrête de là où on le voit.
 46. AP-82 : Alfred dirige, fait une petite tâche, et laisse à un agent son skill.
-47. AP-90 : les contenus au centre, une fenêtre chacun, sans bouton.
+47. AP-83 : seule une demande de l’utilisateur donne un droit.
+48. AP-84 : le carnet garde les scripts d’un agent.
+49. AP-85 : un agent choisi par ce qu’il sait faire ; fiche élargie et renommée, sans doublon.
+50. AP-90 : les contenus au centre, une fenêtre chacun, sans bouton.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

@@ -25,6 +25,8 @@ export interface RosterAgent {
   icon?: string | null;
   instructions: string;
   skills: string[];
+  /** Ce que ses skills savent faire (AP-85), dit par le cœur : Alfred choisit un agent par capacité réelle. */
+  covers?: string[];
   provider?: Provider | null;
   model?: string | null;
   effort?: string | null;

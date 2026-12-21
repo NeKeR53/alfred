@@ -393,7 +393,7 @@ describe("Réglages › Agent : vos agents", () => {
 });
 
 describe("messages entre agents", () => {
-  it("une question part dans le fil de l’agent visé, créé avec le harnais du message, rattaché par le cœur", async () => {
+  it("une question part dans le fil de l’agent visé, créé avec le harnais du message", async () => {
     const { useAgents } = await import("../agent/store");
     const { deliverPending } = await import("./lateral");
     const calls: Array<{ command: string; args: unknown }> = [];
@@ -413,7 +413,6 @@ describe("messages entre agents", () => {
             provider: "codex",
           },
         ];
-      if (command === "roster.lateral.attach") return null;
       throw new Error(`Commande inattendue : ${command}`);
     });
     const create = vi.fn(() => ({ id: "conv-echanges" }) as never);
@@ -425,11 +424,8 @@ describe("messages entre agents", () => {
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({ agent: "veille", thread: true, title: "Veille", provider: "codex" }),
     );
-    expect(calls.find((call) => call.command === "roster.lateral.attach")?.args).toEqual({
-      agent: "veille",
-      peer: "compta",
-      conversation: "conv-echanges",
-    });
+    // Le fil n’est jamais noté comme une conversation d’échanges (AP-83) : l’utilisateur y parle aussi.
+    expect(calls.map((call) => call.command)).toEqual(["roster.lateral.claim"]);
     expect(send).toHaveBeenCalledWith(
       "conv-echanges",
       expect.objectContaining({ text: expect.stringContaining("Le client X") }),
