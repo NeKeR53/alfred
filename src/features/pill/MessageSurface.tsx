@@ -30,13 +30,16 @@ export function fitsPill(text: string): boolean {
 export function cardText(text: string): { body: string } | { content: ReactNode } {
   const whole = text.trim();
   if (length(whole) <= MAX_BODY && !whole.includes("\n")) return { body: whole };
-  return {
-    content: (
-      <Suspense fallback={<Text>{whole}</Text>}>
-        <LongText text={whole} />
-      </Suspense>
-    ),
-  };
+  return { content: <FormattedText text={whole} /> };
+}
+
+/** Texte mis en forme (liste, titre, tableau) ; brut le temps de charger la mise en forme. */
+export function FormattedText({ text }: { text: string }) {
+  return (
+    <Suspense fallback={<Text>{text}</Text>}>
+      <LongText text={text} />
+    </Suspense>
+  );
 }
 
 /** Le message d’un état et ses boutons ; `null` : l’état reste une pastille (écoute, saisie, délai d’annulation). */

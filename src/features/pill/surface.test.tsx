@@ -194,6 +194,18 @@ it("le compte rendu paraît seul : « Ouvrir » sa conversation, « Fermer », e
   expect(sent("pill.open")).toEqual([{ conversation: "c9" }]);
   expect(sent("pill.dismiss")).toHaveLength(1);
 
+  // Le résultat d’une automatisation : Alfred le porte, l’agent est nommé (AP-56).
+  await show({
+    kind: "report",
+    conversation: "agent:mails",
+    title: "Paul attend une réponse",
+    text: "Le devis du portail.",
+    agent: { id: "mails", name: "Mails" },
+  });
+  const told = await screen.findByRole("region", { name: "Paul attend une réponse" });
+  expect(within(told).getByText("Mails · Compte rendu")).toBeInTheDocument();
+  expect(told.querySelector(".lucide-concierge-bell")).not.toBeNull();
+
   // Un long compte rendu se lit entier dans la carte (AP-54).
   await show({ kind: "report", conversation: "c9", text: `Tes mails :\n\n- ${LONG}\n- Dernier mail` });
   expect(await screen.findByText("Dernier mail")).toBeInTheDocument();

@@ -1782,7 +1782,7 @@ Windows » ; « je veux qu’Alfred me parle pour me rendre compte ». Modifie A
 - **Un travail de fond ne parle pas à l’utilisateur.** Il appelle `alfred notify` une fois, à la fin, avec une phrase à
   dire (`--say`). Rien de neuf : il ne dit rien.
 - **Alfred** le dit à voix haute, à son tour : jamais par-dessus une réunion ou une dictée. Il le montre dans une carte de
-  la pastille, au nom de l’agent ; « Ouvrir » mène au fil. Une trace reste dans le fil d’Alfred (`pill/tell.rs`).
+  la pastille, en nommant l’agent ; « Ouvrir » mène au fil. Une trace reste dans le fil d’Alfred (`pill/tell.rs`).
 - **Automatisation sans agent.** `shell.notify` suit le même chemin, au nom de son responsable.
 - **Échec.** Alfred dit le premier échec, pas les suivants tant qu’il n’est pas vu. « Me prévenir quand elle agit » : dit
   aussi, sauf si le passage a déjà parlé.
@@ -1835,6 +1835,17 @@ Demande (2026-12-21) : les restrictions étaient incompréhensibles ; maquette v
 - **Avec Alfred** : il pose les questions utiles, une à la fois (sur quoi, quand, envoyer seul ou non), et remplit la
   fiche (`docs/espace/marches/automatiser.md`).
 
+### AP-56. Le résultat d’une automatisation passe par Alfred
+
+Demande (2026-12-21) : « l’agent mail qui a une automatisation, un résultat, il l’envoie vers Alfred pour communication. »
+
+- **La carte est celle d’Alfred** : son avatar, l’agent nommé au-dessus (« Mails · Compte rendu »). Vaut aussi pour les
+  questions, les accords et le calque « Montre-moi ».
+- **Tout contenu se valide pareil** : un mail, un ticket, un plan. L’agent donne les champs, le texte et le nom du
+  bouton (« Envoyer », « Créer le ticket », « Valider »). Le calque met en forme listes, titres et tableaux.
+- **Alfred connaît le résultat** (4 000 caractères), même si son fil n’a jamais été ouvert : « réponds-lui » dit ensuite
+  à la pastille a un sens. Les traces se lisent dès le démarrage des agents, en arrière-plan.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -1865,6 +1876,7 @@ Demande (2026-12-21) : les restrictions étaient incompréhensibles ; maquette v
 26. AP-48 à AP-53 : tout dans le fil, sous-agents, pastille avec les agents, retours dits par Alfred, icône du métier, brouillon d’un passage validé dans la pastille.
 27. AP-54 : réponse entière de l’agent à Alfred, lue dans la pastille.
 28. AP-55 : fiche visible en entier, limites claires, création guidée.
+29. AP-56 : le résultat d’une automatisation passe par Alfred, qui le porte.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

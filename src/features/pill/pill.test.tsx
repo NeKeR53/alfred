@@ -292,6 +292,24 @@ it("le corps du calque garde ses lignes et surligne chaque passage une seule foi
   expect(lines[1]).toHaveLength(3);
 });
 
+it("un plan ou un ticket se lit mis en forme dans le calque, avec son propre bouton (AP-56)", async () => {
+  const show = {
+    label: "Plan",
+    fields: [{ label: "Projet", value: "Portail" }],
+    body: "## Étapes\n\n1. Lire les tickets\n2. Écrire la page",
+    action: { label: "Valider" },
+  };
+  view = {
+    ...CLOSED_VIEW,
+    question: question({ items: [{ id: "1", title: "Plan", show }], actions: [] }),
+    preview: { question: "q1", item: "1" },
+  };
+  render(<OverlayWindow />);
+  expect(await screen.findAllByRole("listitem")).toHaveLength(2);
+  expect(screen.getByRole("heading", { name: "Étapes" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Valider" })).toBeInTheDocument();
+});
+
 it("sans contenu à montrer, le calque ne montre rien", async () => {
   render(<OverlayWindow />);
   await waitFor(() => expect(calls.some((call) => call.command === "pill.state")).toBe(true));

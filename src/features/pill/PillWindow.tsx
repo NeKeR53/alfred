@@ -9,8 +9,6 @@ import { FloatingCard, type FloatingCardItem, type FloatingPillState, formatShor
 import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { soclePlatform } from "../../shell/socle";
-import { AGENT_HUE, AgentIcon } from "../roster/agentIcon";
-import { ALFRED_AGENT } from "../roster/ids";
 import { stopSpeaking } from "../voice/api";
 import { ActivityPill } from "./ActivityPill";
 import { useActivities } from "./activities";
@@ -65,20 +63,13 @@ export function showTarget(question: PillQuestion, selected: string | null): str
   return shown.length === 1 ? (shown[0]?.id ?? null) : null;
 }
 
-/** Avatar de celui qui parle, par le nom que le cœur donne : le même qu’à l’étage des agents. */
-function useFace(name: string) {
-  const alfred = useT().pill.name;
-  const agent = useActivities((state) => state.roster.find((known) => known.name === name));
-  if (name === alfred || agent?.id === ALFRED_AGENT) return ALFRED_FACE;
-  if (!agent) return {};
-  return { icon: <AgentIcon id={agent.id} icon={agent.icon} size={14} />, hue: AGENT_HUE };
-}
-
+/**
+ * Question ou accord : c’est Alfred qui parle à l’utilisateur, pour l’agent nommé au-dessus (AP-56).
+ */
 function QuestionCard({ question, pending }: { question: PillQuestion; pending: number }) {
   const p = useT().pill;
   const selected = usePill((state) => (state.selected?.question === question.id ? state.selected.item : null));
   const select = usePill((state) => state.select);
-  const face = useFace(question.agent);
   if (question.approval) {
     const labels = { allow: p.approval.allow, allowAlways: p.approval.allowAlways, deny: p.approval.deny };
     // Trois boutons au plus : Autoriser, Refuser, Voir. « Toujours ici » reste dans la conversation (Voir).
@@ -91,8 +82,8 @@ function QuestionCard({ question, pending }: { question: PillQuestion; pending: 
       }));
     return (
       <FloatingCard
-        name={question.agent}
-        {...face}
+        name={p.name}
+        {...ALFRED_FACE}
         context={question.agent === p.name ? p.approval.context : `${question.agent} · ${p.approval.context}`}
         question={question.question}
         actions={[...options, { id: "__see", label: p.approval.see }]}
@@ -105,7 +96,7 @@ function QuestionCard({ question, pending }: { question: PillQuestion; pending: 
       />
     );
   }
-  // L’avatar dit qui parle ; un autre agent qu’Alfred se nomme aussi.
+  // Alfred parle ; l’agent dont vient la question se nomme au-dessus.
   const context = [question.agent === p.name ? "" : question.agent, question.context].filter(Boolean).join(" · ");
   const shows = question.items.some((item) => item.show);
   const target = showTarget(question, selected);
@@ -129,8 +120,8 @@ function QuestionCard({ question, pending }: { question: PillQuestion; pending: 
   };
   return (
     <FloatingCard
-      name={question.agent}
-      {...face}
+      name={p.name}
+      {...ALFRED_FACE}
       {...(context ? { context } : {})}
       question={question.question}
       {...(items.length > 0 ? { items, selectedId: selected, onSelect } : {})}
@@ -190,8 +181,8 @@ function meetingCard(view: PillView): MeetingPhase | null {
 type ReportPhase = Extract<PillView["phase"], { kind: "report" }>;
 
 /**
- * Compte rendu d’un travail fini hors de la pastille : la carte paraît seule, et reste jusqu’à « Fermer ». Alfred y parle
- * au nom de l’agent qui a la nouvelle (AP-51).
+ * Compte rendu d’un travail fini hors de la pastille : la carte paraît seule, et reste jusqu’à « Fermer ». Alfred la
+ * porte, et nomme l’agent qui la lui a donnée (AP-51, AP-56).
  */
 function ReportCard({
   report,
@@ -203,11 +194,10 @@ function ReportCard({
   onAction: (id: string) => void;
 }) {
   const p = useT().pill;
-  const face = useFace(report.agent?.name ?? p.name);
   return (
     <FloatingCard
-      name={report.agent?.name ?? p.name}
-      {...face}
+      name={p.name}
+      {...ALFRED_FACE}
       context={report.agent ? `${report.agent.name} · ${p.card.reportContext}` : p.card.reportContext}
       question={report.title ?? p.card.report}
       {...(report.text ? cardText(report.text) : {})}

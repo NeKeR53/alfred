@@ -18,6 +18,7 @@ import {
 import { useT } from "../../i18n";
 import { soclePlatform } from "../../shell/socle";
 import { type PillShow, previewAction, sendDictation } from "./api";
+import { ALFRED_FACE, FormattedText } from "./MessageSurface";
 import { usePill } from "./store";
 
 /** « Envoyer » pendant la dictée mains libres (AP-34). */
@@ -108,17 +109,27 @@ export function OverlayWindow() {
       {...(show.fields?.length ? { fields: show.fields } : {})}
       {...(show.sources?.length ? { sources: { label: p.preview.sources, items: show.sources } } : {})}
       pill={
-        <FloatingPill name={p.name} state={state} onAction={onAction} onDismiss={() => void previewAction("close")} />
+        <FloatingPill
+          name={p.name}
+          state={{ ...ALFRED_FACE, ...state }}
+          onAction={onAction}
+          onDismiss={() => void previewAction("close")}
+        />
       }
       onDismiss={() => void previewAction("close")}
     >
-      <Stack gap={8}>
-        {markedBody(show).map((line, index) => (
-          // Les lignes ne bougent pas pendant que le calque est ouvert : leur rang suffit.
-          // biome-ignore lint/suspicious/noArrayIndexKey: contenu figé, sans réordonnancement.
-          <Text key={index}>{line}</Text>
-        ))}
-      </Stack>
+      {/* Passages surlignés : du texte simple (un mail). Sinon, mis en forme : un plan, un ticket (AP-56). */}
+      {show.marks?.length ? (
+        <Stack gap={8}>
+          {markedBody(show).map((line, index) => (
+            // Les lignes ne bougent pas pendant que le calque est ouvert : leur rang suffit.
+            // biome-ignore lint/suspicious/noArrayIndexKey: contenu figé, sans réordonnancement.
+            <Text key={index}>{line}</Text>
+          ))}
+        </Stack>
+      ) : (
+        <FormattedText text={show.body.replace(/([^\n])\n(?=[^\n])/g, "$1  \n")} />
+      )}
     </PreviewOverlay>
   );
 }

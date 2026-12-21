@@ -3,6 +3,7 @@ import type { AppInfo, Snapshot } from "../../lib/types";
 import { clearPerformanceMonitor, readMonitor } from "../../shell/performance/performanceMonitor";
 import { useShell } from "../../shell/store";
 import { builtInAgents, type RosterAgent, rosterStore } from "../roster/store";
+import { tracesStore } from "../roster/traces";
 import { createSession, type HarnessEvent, type HarnessSession, type SessionOptions } from "./harness";
 import { MAX_INSTRUCTIONS_BYTES, outgoingText, type UserMessage, utf8Length } from "./model";
 import {
@@ -2603,6 +2604,35 @@ describe("fil d’un agent · sessions (AP-15)", () => {
     expect(first.session.send).toHaveBeenLastCalledWith("Deux", [], lastTurn(id).id);
     expect(notices(id)).toEqual([]);
     expect(called("roster.session.close")).toEqual([]);
+  });
+
+  it("Alfred reçoit le résultat d’une automatisation, sans que son fil ait été ouvert (AP-56)", async () => {
+    const id = start({ thread: true });
+    await answeredTurn(id, "Un", "Réponse un.");
+    const base = native.invoke.getMockImplementation()!;
+    const text = `Paul attend une réponse\n\n${"détail ".repeat(100)}fin.`;
+    native.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) =>
+      command === "roster.traces"
+        ? [
+            {
+              id: "t1",
+              at: Date.now() + 1,
+              kind: "information",
+              from: "mails",
+              fromName: "Mails",
+              to: "alfred",
+              toName: "Alfred",
+              text,
+            },
+          ]
+        : base(command, args),
+    );
+    // Le résultat est arrivé pendant que l’utilisateur ne regardait rien.
+    await tracesStore.refresh();
+    await useAgents.getState().send(id, message("Réponds-lui"));
+    const sent = String(sessions[0]!.session.send.mock.calls.at(-1)?.[0]);
+    expect(sent).toContain("- Mails : Paul attend une réponse");
+    expect(sent).toContain("fin.");
   });
 
   it("péremption : une session neuve reçoit résumés, mémoire et derniers messages ; le relevé va au carnet ; un repère dans le fil", async () => {

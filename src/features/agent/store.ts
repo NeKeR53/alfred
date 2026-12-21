@@ -1004,7 +1004,7 @@ export const useAgents = create<AgentState>((set, get) => {
         ? (tracesStore.useStore.getState().data ?? [])
             .filter((trace) => trace.kind === "information" && trace.to === ALFRED_AGENT && trace.at > since)
             .slice(-5)
-            .map((trace) => `- ${trace.fromName} : ${trace.text.slice(0, 400)}`)
+            .map((trace) => `- ${trace.fromName} : ${trace.text.slice(0, 4000)}`)
             .join("\n")
         : "";
     const news = [backgroundNews(get().headers, agent, since), told].filter(Boolean).join("\n");
@@ -1823,6 +1823,8 @@ export const useAgents = create<AgentState>((set, get) => {
     // Seule la fenêtre principale relance les suivis et lance les délégués : deux fenêtres relanceraient deux fois. Une
     // fenêtre secondaire est un miroir (`agentsWindow.ts`), et ne passe pas ici.
     if (!isSecondaryWindow()) {
+      // Résultats que les agents passent à Alfred : il les connaît même si son fil n’a jamais été ouvert (AP-56).
+      tracesStore.retain();
       // Suivis : une conversation qui attendait un événement de module est relancée quand il arrive.
       void import("./watches").then(({ bindAgentWatches }) => bindAgentWatches());
       // Délégation : les tâches prêtes des coordinatrices partent dans leurs propres conversations.
