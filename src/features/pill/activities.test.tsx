@@ -70,7 +70,7 @@ let calls: { command: string; args: unknown }[];
 beforeEach(() => {
   native.handlers.clear();
   usePill.setState({ view: CLOSED_VIEW, error: null, levels: [], transcript: "", selected: null });
-  useActivities.setState({ view: NO_ACTIVITIES, notice: null, roster: [] });
+  useActivities.setState({ view: NO_ACTIVITIES, notice: null, roster: [], chosen: null });
   roster = [];
   pill = { ...CLOSED_VIEW, shortcut: "Alt+Space" };
   activities = { activities: [listening, reading], shown: true };
@@ -89,7 +89,7 @@ beforeEach(() => {
       return { agents: roster };
     }
     if (command === "pill.activities.stop" || command === "pill.activities.stopTask") return stopAnswer;
-    if (command === "pill.activities.open" || command === "pill.activities.hide") return activities;
+    if (command === "pill.activities.open") return activities;
     return pill;
   });
 });
@@ -99,11 +99,12 @@ const bottom = () => screen.getByRole("region", { name: "Alfred" });
 
 const sent = (command: string) => calls.filter((call) => call.command === command).map((call) => call.args);
 
-it("sans activité, rien ne se monte ; une activité annoncée par le cœur fait paraître la pastille", async () => {
+it("sans activité, la barre est seule, au repos ; une activité annoncée par le cœur la prolonge", async () => {
   activities = { activities: [], shown: true };
   render(<PillWindow />);
   await waitFor(() => expect(sent("pill.activities.state")).toHaveLength(1));
-  expect(screen.queryByRole("region", { name: "Alfred" })).not.toBeInTheDocument();
+  expect(bottom()).toHaveAttribute("data-state", "idle");
+  expect(within(bottom()).queryByRole("group")).not.toBeInTheDocument();
 
   act(() => native.emit("pill:activities", { activities: [reading], shown: true }));
   expect(await screen.findByText("Je lis les tickets du sprint")).toBeInTheDocument();
@@ -138,12 +139,13 @@ it("ce qu’Alfred fait prolonge sa barre, avec « Arrêter » ; un clic sur son
   await user.click(face);
   expect(tasks).not.toBeInTheDocument();
 
-  // Plus rien à montrer : la pastille s’en va, et revient repliée.
+  // Plus rien à montrer : la barre reste, seule, et ses tâches reviennent repliées.
   await user.click(face);
   act(() => native.emit("pill:activities", { activities: [], shown: false }));
-  await waitFor(() => expect(screen.queryByRole("region", { name: "Alfred" })).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Tâches de Alfred" })).not.toBeInTheDocument());
+  expect(bottom()).toHaveAttribute("data-state", "idle");
   act(() => native.emit("pill:activities", { activities: [listening], shown: true }));
-  expect(await screen.findByRole("region", { name: "Alfred" })).toBeInTheDocument();
+  expect(await screen.findByText("J’écoute la réunion")).toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Tâches de Alfred" })).not.toBeInTheDocument();
 });
 
@@ -329,11 +331,28 @@ it("prise hors d’un bouton, la pastille se déplace ; un clic, ou un bouton te
   expect(sent("pill.drag")).toHaveLength(1);
 });
 
-it("le réglage éteint ou Échap (shown faux) ne montrent pas la pastille, même avec des activités", async () => {
-  activities = { activities: [listening], shown: false };
+it("réglage éteint (shown faux) : la barre au repos ne montre ni activité ni agent", async () => {
+  activities = { activities: [listening], shown: false, workers: [{ ...mails, tasks: [task] }] };
   render(<PillWindow />);
   await waitFor(() => expect(sent("pill.activities.state")).toHaveLength(1));
+  expect(bottom()).toHaveAttribute("data-state", "idle");
   expect(screen.queryByText("J’écoute la réunion")).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Agents" })).not.toBeInTheDocument();
+});
+
+it("Échap ferme les tâches ouvertes, jamais la barre ni l’activité ; au repos il ne fait rien (AP-69)", async () => {
+  const user = userEvent.setup();
+  render(<PillWindow />);
+  const face = await screen.findByRole("button", { name: "Tâches de Alfred" });
+  await user.click(face);
+  expect(screen.getByRole("region", { name: "Tâches de Alfred" })).toBeInTheDocument();
+  face.focus();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("region", { name: "Tâches de Alfred" })).not.toBeInTheDocument();
+  calls = [];
+  await user.keyboard("{Escape}");
+  expect(within(bottom()).getByText("J’écoute la réunion")).toBeInTheDocument();
+  expect(calls).toEqual([]);
 });
 
 it("la fenêtre s’affiche quand le cœur ne répond jamais ; une lecture en panne se dit au lieu d’une absence", async () => {

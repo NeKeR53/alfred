@@ -112,10 +112,10 @@ it("« Arrêter la voix » coupe Alfred sans finir la conversation ; « Terminer
   expect(calls).toContain("pill.live.stop");
   // Le cœur ferme la pastille quand la conversation finit.
   act(() => native.emit("pill:state", { ...CLOSED_VIEW, shortcut: "Alt+Space" }));
-  await waitFor(() => expect(screen.queryByRole("region", { name: "Alfred" })).not.toBeInTheDocument());
+  await waitFor(() => expect(pill()).toHaveAttribute("data-state", "idle"));
 });
 
-it("Échap ferme la pastille, ce qui finit la conversation côté cœur", async () => {
+it("Échap finit la conversation côté cœur", async () => {
   const user = userEvent.setup();
   render(<PillWindow />);
   act(() => native.emit("pill:state", live("listening")));

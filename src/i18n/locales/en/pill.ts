@@ -82,6 +82,11 @@ export const pill = {
         label: "Talk continuously",
         description: "The voice conversation starts; a second press or Esc ends it.",
       },
+      bar: {
+        label: "Show or hide the bubble",
+        description:
+          "The bubble stays on screen unless you hide it here. An answer, a question or another shortcut brings it back. Esc does not hide it.",
+      },
       meeting: {
         label: "Answer in a meeting",
         description:
@@ -92,10 +97,9 @@ export const pill = {
   settings: {
     title: "Bubble",
     description:
-      "Talk to Alfred without opening its window: a bubble appears at the bottom of the screen. Its keys are set in “Shortcuts”.",
+      "Talk to Alfred without opening its window: a bubble stays at the bottom of the screen. Its keys are set in “Shortcuts”.",
     showActivities: "Show what Alfred is doing in the background",
-    showActivitiesDescription:
-      "Listening to a meeting, reading, waiting: the bubble stays at the bottom of the screen while it lasts. Esc hides it until the next activity.",
+    showActivitiesDescription: "Listening to a meeting, reading, waiting: the bubble shows it while it lasts.",
     activitiesNotRead: "The activities setting could not be read",
     live: "Voice conversation",
     liveDescription:

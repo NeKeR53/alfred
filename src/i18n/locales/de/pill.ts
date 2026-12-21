@@ -83,6 +83,11 @@ export const pill = {
         label: "Fortlaufend sprechen",
         description: "Das Sprachgespräch beginnt; ein zweiter Druck oder Esc beendet es.",
       },
+      bar: {
+        label: "Blase ein- oder ausblenden",
+        description:
+          "Die Blase bleibt auf dem Bildschirm, außer Sie blenden sie hier aus. Eine Antwort, eine Frage oder ein anderes Tastenkürzel holt sie zurück. Esc blendet sie nicht aus.",
+      },
       meeting: {
         label: "In der Besprechung antworten",
         description:
@@ -93,10 +98,9 @@ export const pill = {
   settings: {
     title: "Blase",
     description:
-      "Sprechen Sie mit Alfred, ohne sein Fenster zu öffnen: Unten auf dem Bildschirm erscheint eine Blase. Ihre Tasten stellen Sie unter „Tastenkürzel“ ein.",
+      "Sprechen Sie mit Alfred, ohne sein Fenster zu öffnen: Unten auf dem Bildschirm bleibt eine Blase. Ihre Tasten stellen Sie unter „Tastenkürzel“ ein.",
     showActivities: "Zeigen, was Alfred im Hintergrund tut",
-    showActivitiesDescription:
-      "Einem Meeting zuhören, lesen, warten: Die Blase bleibt unten am Bildschirm, solange es dauert. Esc blendet sie bis zur nächsten Aktivität aus.",
+    showActivitiesDescription: "Einem Meeting zuhören, lesen, warten: Die Blase zeigt es, solange es dauert.",
     activitiesNotRead: "Die Einstellung der Aktivitäten konnte nicht gelesen werden",
     live: "Sprachgespräch",
     liveDescription:

@@ -51,7 +51,7 @@ export interface PillCard {
 export interface ActivitiesView {
   /** La principale d’abord. */
   activities: PillActivity[];
-  /** La pastille doit paraître : réglage allumé, pas cachée par Échap. */
+  /** Les montrer au repos : réglage allumé, et de quoi montrer. */
   shown: boolean;
   /** Agents au travail, chacun une fois. */
   workers?: PillWorker[];
@@ -80,7 +80,6 @@ export const stopActivity = (id: string) =>
 export const stopTask = (conversation: string) =>
   invoke<{ stopped: boolean; message?: string | null }>("pill.activities.stopTask", { conversation });
 export const openActivity = (id: string) => invoke<ActivitiesView>("pill.activities.open", { id });
-export const hideActivities = () => invoke<ActivitiesView>("pill.activities.hide");
 export const readActivitiesSetting = () => invoke<{ show: boolean }>("pill.activities.settings");
 export const saveActivitiesSetting = (show: boolean) => invoke<{ show: boolean }>("pill.activities.setShow", { show });
 
@@ -91,6 +90,9 @@ interface ActivitiesStore {
   /** Un « Arrêter » refusé : dit dans la pastille, l’activité reste. */
   notice: string | null;
   setNotice: (notice: string | null) => void;
+  /** Agent, ou Alfred, dont les tâches se lisent. */
+  chosen: string | null;
+  choose: (agent: string | null) => void;
   bind: () => () => void;
 }
 
@@ -99,6 +101,8 @@ export const useActivities = create<ActivitiesStore>((set) => ({
   roster: [],
   notice: null,
   setNotice: (notice) => set({ notice }),
+  chosen: null,
+  choose: (chosen) => set({ chosen }),
   bind: () => {
     let fresh = false;
     const apply = (value: unknown) => {

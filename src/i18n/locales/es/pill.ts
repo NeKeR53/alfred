@@ -82,6 +82,11 @@ export const pill = {
         label: "Hablar sin parar",
         description: "Empieza la conversación por voz; otra pulsación o Esc la termina.",
       },
+      bar: {
+        label: "Mostrar u ocultar la burbuja",
+        description:
+          "La burbuja sigue en pantalla salvo que la oculte aquí. Una respuesta, una pregunta u otro atajo la hace volver. Esc no la oculta.",
+      },
       meeting: {
         label: "Responder en la reunión",
         description:
@@ -92,10 +97,9 @@ export const pill = {
   settings: {
     title: "Burbuja",
     description:
-      "Hable con Alfred sin abrir su ventana: aparece una burbuja en la parte inferior de la pantalla. Sus teclas se ajustan en «Atajos».",
+      "Hable con Alfred sin abrir su ventana: una burbuja permanece en la parte inferior de la pantalla. Sus teclas se ajustan en «Atajos».",
     showActivities: "Mostrar lo que Alfred hace en segundo plano",
-    showActivitiesDescription:
-      "Escuchar una reunión, leer, esperar: la burbuja se queda en la parte inferior de la pantalla mientras dura. Esc la oculta hasta la próxima actividad.",
+    showActivitiesDescription: "Escuchar una reunión, leer, esperar: la burbuja lo muestra mientras dura.",
     activitiesNotRead: "No se ha podido leer el ajuste de las actividades",
     live: "Conversación por voz",
     liveDescription:

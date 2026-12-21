@@ -159,7 +159,7 @@ pub struct ActivityView {
 #[serde(rename_all = "camelCase")]
 pub struct View {
     pub activities: Vec<ActivityView>,
-    /// Le réglage les montre et l’utilisateur ne les a pas cachées (Échap) depuis la dernière nouvelle activité.
+    /// Le réglage les montre, et il y a de quoi montrer.
     pub shown: bool,
     /// Agents au travail, chacun une fois, avec leurs tâches : ils se montrent dans l’étage du haut.
     pub workers: Vec<Busy>,
@@ -281,10 +281,8 @@ pub struct Registry {
     plans: std::collections::HashMap<String, (String, PlanStep)>,
     /// Par coordinatrice : ses tâches finies et en tout.
     delegated: std::collections::HashMap<String, (usize, usize)>,
-    /// Échap sur la pastille d’activité : cachée jusqu’à la prochaine nouvelle activité.
-    hidden: bool,
-    /// La pastille paraissait au dernier changement : elle ne s’en va pas seule. Un agent a fini, Alfred n’a pas
-    /// encore rendu le résultat : elle reste jusqu’à ce que l’utilisateur ferme (AP-58).
+    /// Le travail se montrait au dernier changement : il ne s’en va pas seul. Un agent a fini, Alfred n’a pas
+    /// encore rendu le résultat : son avatar reste jusqu’à ce que l’utilisateur ferme (AP-58).
     showing: bool,
 }
 
@@ -366,7 +364,6 @@ impl Registry {
             touched_at: now,
             open: new.open,
         });
-        self.hidden = false;
         Ok(id)
     }
 
@@ -499,10 +496,6 @@ impl Registry {
         self.show_delegation(coordinator)
     }
 
-    pub fn hide(&mut self) {
-        self.hidden = true;
-    }
-
     /// La principale d’abord : une écoute (on doit savoir que le micro est ouvert), puis la plus récente.
     fn sorted(&self) -> Vec<&Activity> {
         let mut list: Vec<&Activity> = self.list.iter().collect();
@@ -529,7 +522,7 @@ impl Registry {
                     open: activity.open.clone(),
                 })
                 .collect(),
-            shown: show && !self.hidden && (!self.list.is_empty() || (self.showing && !(self.workers.is_empty() && self.seen.is_empty()))),
+            shown: show && (!self.list.is_empty() || (self.showing && !(self.workers.is_empty() && self.seen.is_empty()))),
             workers: self.busy(),
             rested: self
                 .seen
@@ -593,11 +586,6 @@ fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
-/// Les activités paraissent-elles dans la pastille ? Lu par `publish` pour ouvrir ou fermer sa fenêtre.
-pub fn shown() -> bool {
-    registry().view(SHOW.load(Ordering::Relaxed)).shown
-}
-
 /// La vue des activités, comme `pill.activities.state` : lue aussi par le panneau d’un agent (`roster.panel`).
 pub(crate) fn view_value() -> Value {
     serde_json::to_value(registry().view(SHOW.load(Ordering::Relaxed))).unwrap_or(Value::Null)
@@ -609,7 +597,7 @@ fn menu_cache() -> &'static Mutex<Vec<(String, String)>> {
     MENU.get_or_init(Default::default)
 }
 
-/// Montre le changement : événement vers les fenêtres, fenêtre de la pastille, menu de l’icône.
+/// Montre le changement : événement vers les fenêtres, menu de l’icône.
 fn changed(state: &AppState) {
     {
         // Regarder Alfred retire l’activité d’un agent, pas son travail : la pastille ouverte ne disparaît pas.
@@ -617,7 +605,6 @@ fn changed(state: &AppState) {
         registry.showing = registry.view(SHOW.load(Ordering::Relaxed)).shown;
     }
     state.emit(EVENT, view_value());
-    super::refresh_windows(state);
     let lines = registry().menu_lines();
     let refresh = menu_cache().lock().map(|mut known| {
         let differs = *known != lines;
@@ -629,7 +616,7 @@ fn changed(state: &AppState) {
     }
 }
 
-/// L’utilisateur a fermé la réponse : sans rien en cours, la pastille s’en va avec elle (AP-58).
+/// L’utilisateur a fermé la réponse : sans rien en cours, les avatars au repos s’en vont avec elle (AP-58).
 pub fn dismissed(state: &AppState) {
     {
         let mut registry = registry();
@@ -1119,12 +1106,6 @@ pub async fn command(state: &Arc<AppState>, command: &str, args: &Value) -> AppR
             turn_ended(state, &arg::<String>(args, "conversation")?);
             Ok(Value::Null)
         }
-        "pill.activities.hide" => {
-            registry().hide();
-            super::stop_resting(state);
-            changed(state);
-            Ok(view_value())
-        }
         "pill.activities.stop" => stop(state, &arg::<String>(args, "id")?).await,
         "pill.activities.stopTask" => stop_task(state, &arg::<String>(args, "conversation")?).await,
         "pill.activities.open" => open(state, &arg::<String>(args, "id")?),
@@ -1250,17 +1231,6 @@ mod tests {
         assert!(registry.end(&id, Some("c1")).unwrap_err().message.contains("finie"));
     }
 
-    #[test]
-    fn escape_hides_the_activity_pill_until_a_new_activity() {
-        let mut registry = Registry::default();
-        registry.start(agent("Je lis", "c1"), 0).unwrap();
-        registry.hide();
-        assert!(!registry.view(true).shown);
-        assert_eq!(registry.view(true).activities.len(), 1, "la liste garde l’activité (menu de l’icône)");
-        registry.start(agent("J’écris", "c1"), 0).unwrap();
-        assert!(registry.view(true).shown, "une nouvelle activité revient");
-    }
-
     /// L’activité retirée (l’utilisateur regarde le fil), l’agent travaille encore : la pastille ouverte reste (AP-58).
     #[test]
     fn the_open_pill_stays_while_an_agent_works() {
@@ -1282,8 +1252,6 @@ mod tests {
         assert!(registry.view(true).shown, "déjà ouverte, elle reste");
         registry.workers.clear();
         assert!(registry.view(true).shown, "l’agent a fini, son résultat arrive : elle reste");
-        registry.hide();
-        assert!(!registry.view(true).shown, "Échap la cache");
     }
 
     #[test]

@@ -102,8 +102,8 @@ export interface PillView {
   align?: "start" | "center" | "end";
   /** Dictée mains libres (AP-34) : le micro reste ouvert sans tenir la touche. */
   handsFree?: boolean;
-  /** Un message a été fermé : la barre reste, au repos, jusqu’à Échap (AP-61). */
-  resting?: boolean;
+  /** Masquée par son raccourci (AP-69) ; sinon la barre est toujours là, au repos. */
+  hidden?: boolean;
   /** Questions `ask_user` en attente : le menu de gauche les compte par agent, le panneau de l’agent les nomme. */
   waiting?: { id: string; conversation: string; question: string }[];
 }
@@ -160,7 +160,7 @@ export interface ShortcutStatus {
 }
 
 /** Raccourcis globaux de la pastille, dans l’ordre des Réglages (`src-tauri/src/pill/shortcut.rs`). */
-export const PILL_SHORTCUT_IDS = ["pill", "dictate", "write", "live", "meeting"] as const;
+export const PILL_SHORTCUT_IDS = ["pill", "dictate", "write", "live", "bar", "meeting"] as const;
 export type PillShortcutId = (typeof PILL_SHORTCUT_IDS)[number];
 export type PillShortcuts = Record<PillShortcutId, ShortcutStatus>;
 

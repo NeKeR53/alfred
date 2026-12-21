@@ -51,6 +51,8 @@ pub const OPEN_EVENT: &str = "pill:open";
 
 const CONVERSATION_SETTING: &str = "pill.conversation";
 const QUESTIONS_SETTING: &str = "pill.questions";
+/// L’utilisateur a masqué la pastille par son raccourci (AP-69).
+const HIDDEN_SETTING: &str = "pill.hidden";
 /// Une réponse plus longue ne tient pas dans la pastille : elle se lit dans sa carte (AP-54).
 pub const SHORT_REPLY: usize = 140;
 /// Délai d’« Annuler » après un accord (D-688 de socle-ui).
@@ -181,8 +183,8 @@ pub struct Pill {
     hands_free: bool,
     /// La pastille a été fermée pendant cette demande : sa réponse ne la rouvre pas.
     dismissed: Option<u64>,
-    /// L’utilisateur a fermé un message ou une carte, pas la pastille : sa barre reste, au repos (AP-61).
-    resting: bool,
+    /// L’utilisateur a masqué la pastille par son raccourci (AP-69) : sa barre est là tant que ce n’est pas le cas.
+    hidden: bool,
     /// La demande en cours, telle que dite ou tapée : la carte d’une réponse longue la rappelle.
     asked: Option<String>,
     /// Comptes rendus qui attendent que la pastille soit libre.
@@ -219,8 +221,8 @@ pub struct View {
     pub align: windows::Side,
     /// Dictée mains libres (AP-34) : le micro reste ouvert sans tenir la touche.
     pub hands_free: bool,
-    /// La barre reste, au repos, après la fermeture d’un message (AP-61).
-    pub resting: bool,
+    /// Masquée par son raccourci (AP-69) ; sinon la barre est toujours là, au repos.
+    pub hidden: bool,
     /// Chaque question `ask_user` qui attend une réponse (pas les doubles des cartes d’accord, qui dépendent du
     /// focus) : le menu de gauche en tire le nombre de questions de chaque agent (AP-6), le panneau de l’agent son texte.
     pub waiting: Vec<Waiting>,
@@ -287,7 +289,7 @@ impl Pill {
             width: windows::pill_width(),
             align: windows::side(),
             hands_free: self.is_hands_free(),
-            resting: self.resting,
+            hidden: self.hidden,
             waiting: self
                 .queue
                 .iter()
@@ -354,14 +356,30 @@ impl Pill {
             return false;
         }
         self.phase = Phase::Closed;
-        self.resting = true;
         true
     }
 
     /// Fenêtres voulues : (pastille, calque).
     pub fn windows(&self) -> (bool, bool) {
         let overlay = self.preview.is_some();
-        (!overlay && (self.phase != Phase::Closed || self.shown().is_some() || self.resting), overlay)
+        (!overlay && !self.hidden, overlay)
+    }
+
+    /// Un contenu à montrer, une écoute ou une saisie ramène la pastille masquée (AP-69). `true` : elle revient.
+    fn bring_back(&mut self) -> bool {
+        let content = self.phase != Phase::Closed || self.shown().is_some() || self.preview.is_some();
+        content && std::mem::take(&mut self.hidden)
+    }
+
+    /// Le raccourci « Afficher ou masquer la pastille » : masquée, tout ce qui est ouvert se ferme aussi.
+    fn toggle_bar(&mut self) {
+        if self.hidden {
+            self.hidden = false;
+            self.card_hidden = false;
+        } else {
+            self.dismiss();
+            self.hidden = true;
+        }
     }
 
     fn question(&self, id: &str) -> AppResult<&Question> {
@@ -425,19 +443,17 @@ impl Pill {
         self.phase = Phase::Typing { change: None };
     }
 
-    /// Échap : tout se ferme ; les questions restent en attente.
+    /// Échap : tout ce qui est ouvert se ferme, pas la barre (AP-69) ; les questions restent en attente.
     pub fn dismiss(&mut self) {
         self.dismissed = Some(self.generation);
         self.card_hidden = true;
         self.preview = None;
         self.phase = Phase::Closed;
-        self.resting = false;
     }
 
     /// « Fermer » sur un message ou une carte : lui seul s’en va, la barre reste (AP-61). Une écoute, une saisie ou une
     /// réflexion en cours continue ; une question fermée attend, et revient au prochain raccourci.
     fn close(&mut self, surface: Surface) {
-        self.resting = true;
         match surface {
             Surface::Message => {
                 if matches!(
@@ -843,17 +859,22 @@ fn sync_escape(hands_free: bool) {
 /// ancien état après le nouveau, et la barre disait « Alfred réfléchit… » pendant qu’elle écoutait (AP-64).
 fn publish(state: &AppState, focus: bool) {
     static ORDER: Mutex<()> = Mutex::new(());
+    let back;
     let (hands_free, kept) = {
         let _order = ORDER.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let (view, (pill_window, overlay), kept) = {
             let mut pill = pill();
             pill.next_report();
+            back = pill.bring_back();
             (pill.view(&shortcut_text(&pill)), pill.windows(), pill.persisted())
         };
         state.emit(STATE_EVENT, serde_json::to_value(&view).unwrap_or(Value::Null));
         show_windows(pill_window, overlay, focus);
         (view.hands_free, kept)
     };
+    if back {
+        keep_hidden();
+    }
     sync_escape(hands_free);
     persist_questions(state, serde_json::to_value(&kept).unwrap_or(Value::Null));
 }
@@ -924,23 +945,48 @@ fn keep_anchor(anchor: windows::Anchor) {
     }
 }
 
-/// Échap sur la barre au repos : elle s’en va (AP-61).
-fn stop_resting(state: &AppState) {
-    let rested = std::mem::take(&mut pill().resting);
-    if rested {
-        publish(state, false);
+/// Affiche ou masque la pastille (AP-69). Masquée, elle ne laisse rien tourner derrière elle : conversation vocale,
+/// réponse en réunion, micro et voix s’arrêtent, comme avec Échap.
+fn toggle_bar(state: &Arc<AppState>) {
+    // Arrêtées avant : leur dernière étape ne ramène pas la pastille.
+    let hides = !pill().hidden;
+    if hides {
+        stop_running();
+        cancel_listening(state);
     }
+    pill().toggle_bar();
+    publish(state, false);
+    keep_hidden();
 }
 
-/// Les activités ont changé (AP-10) : la fenêtre de la pastille paraît ou se ferme, sans redire l’état de la pastille.
-fn refresh_windows(_state: &AppState) {
-    let (pill_window, overlay) = pill().windows();
-    show_windows(pill_window, overlay, false);
+/// Retient si la pastille est masquée, hors du fil des raccourcis. La valeur se lit au moment d’écrire : deux appuis
+/// proches gardent le dernier.
+fn keep_hidden() {
+    static WRITING: Mutex<()> = Mutex::new(());
+    let Some(state) = shared() else { return };
+    background(async move {
+        let kept = crate::blocking::run(|| {
+            let _writing = WRITING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let hidden = pill().hidden;
+            state.app_db.lock().map(|db| store_hidden(&db, hidden))
+        });
+        if let Ok(Err(error)) = kept {
+            log::warn!("Pastille masquée ou non, choix non retenu : {}", error.message);
+        }
+    });
 }
 
-/// Ouvre ou ferme les fenêtres voulues. La pastille compacte reste tant qu’une activité se montre (AP-10).
+fn store_hidden(db: &rusqlite::Connection, hidden: bool) -> AppResult<()> {
+    crate::app_db::set_setting(db, HIDDEN_SETTING, &json!(hidden))
+}
+
+/// La pastille était-elle masquée à la dernière fermeture d’Alfred ? Jamais dit, ou illisible : elle est là.
+fn stored_hidden(db: &rusqlite::Connection) -> bool {
+    crate::app_db::get_setting(db, HIDDEN_SETTING).ok().flatten().and_then(|value| value.as_bool()).unwrap_or(false)
+}
+
+/// Ouvre ou ferme les fenêtres voulues.
 fn show_windows(pill_window: bool, overlay: bool, focus: bool) {
-    let pill_window = pill_window || (!overlay && activities::shown());
     change_windows(windows::Change { shown: Some((pill_window, overlay)), focus, size: None });
 }
 
@@ -998,6 +1044,7 @@ pub fn install(app: &AppHandle, state: &Arc<AppState>) {
             }
             let anchor = crate::app_db::get_setting(&db, windows::ANCHOR_SETTING).ok().flatten();
             windows::set_anchor(anchor.and_then(|value| serde_json::from_value(value).ok()));
+            pill().hidden = stored_hidden(&db);
             crate::app_db::get_setting(&db, QUESTIONS_SETTING).ok().flatten()
         }
         Err(_) => None,
@@ -1010,6 +1057,8 @@ pub fn install(app: &AppHandle, state: &Arc<AppState>) {
     }
     shortcut::apply(app);
     activities::install(state);
+    // La barre est là dès le démarrage, sauf si l’utilisateur l’a masquée (AP-69).
+    publish(state, false);
 }
 
 /// Événement d’un raccourci global (plugin `global-shortcut`).
@@ -1020,6 +1069,7 @@ pub fn on_shortcut(slot: shortcut::Slot, pressed: bool) {
         // Un appui pendant la conversation vocale ou la réponse en réunion les finit d’abord, comme la pastille.
         shortcut::Slot::Write if pressed && !stop_running() => write(&state),
         shortcut::Slot::Live if pressed && !stop_running() => live::start(&state),
+        shortcut::Slot::Bar if pressed => toggle_bar(&state),
         // « Répondre en réunion » (AP-13) : un appui lance la recherche, un second l’annule.
         shortcut::Slot::Meeting if pressed => {
             if pill().is_hands_free() {
@@ -2096,7 +2146,7 @@ mod tests {
     #[test]
     fn one_question_at_a_time_the_others_wait() {
         let mut pill = Pill::default();
-        assert_eq!(pill.windows(), (false, false), "rien n’attend : aucune fenêtre");
+        assert_eq!(pill.windows(), (true, false), "rien n’attend : la barre est là, au repos");
         let first = tickets();
         let second = question(json!({ "question": "Et celui-ci ?", "actions": ["Oui"] }), "c2");
         assert_eq!(pill.enqueue(first.clone()).unwrap(), 1);
@@ -2109,9 +2159,10 @@ mod tests {
         assert_eq!(waiting(&pill), ["c1", "c2"]);
         assert_eq!(pill.windows(), (true, false));
 
-        // Échap : la pastille se ferme, la question reste en attente et revient au prochain raccourci.
+        // Échap : la question se ferme et reste en attente ; elle revient au prochain raccourci. La barre reste.
         pill.dismiss();
-        assert_eq!(pill.windows(), (false, false));
+        assert!(pill.view("").question.is_none());
+        assert_eq!(pill.windows(), (true, false));
         assert_eq!(pill.queue.len(), 2);
         pill.start_listening();
         assert_eq!(pill.view("").question.unwrap().id, first.id);
@@ -2166,7 +2217,7 @@ mod tests {
         assert_eq!(leader("fil-mails").as_deref(), Some("mails"));
     }
 
-    /// AP-61 : « Fermer » sur un message ne ferme que lui ; Échap ferme la pastille.
+    /// AP-61, AP-69 : « Fermer » sur un message ne ferme que lui ; Échap ferme tout ce qui est ouvert, jamais la barre.
     #[test]
     fn closing_a_message_keeps_the_bar() {
         let mut pill = Pill::default();
@@ -2175,7 +2226,6 @@ mod tests {
         assert!(matches!(pill.phase, Phase::Failed { .. }), "rien entendu");
         pill.close(Surface::Message);
         assert_eq!(pill.phase, Phase::Closed);
-        assert!(pill.view("").resting);
         assert_eq!(pill.windows(), (true, false), "la barre reste");
 
         // Une question fermée pendant la réflexion : elle attend, et la réponse paraît quand même.
@@ -2193,7 +2243,69 @@ mod tests {
         assert_eq!(pill.phase, Phase::Reply { text: "C’est trié.".into() });
 
         pill.dismiss();
-        assert_eq!(pill.windows(), (false, false), "Échap ferme tout");
+        assert_eq!(pill.phase, Phase::Closed);
+        assert_eq!(pill.windows(), (true, false), "Échap ferme la réponse, pas la barre");
+        pill.dismiss();
+        assert_eq!(pill.windows(), (true, false), "au repos, Échap ne fait rien");
+    }
+
+    /// AP-69 : seul le raccourci masque la barre ; un contenu, une dictée ou une saisie la ramène.
+    #[test]
+    fn only_the_shortcut_hides_the_bar_and_new_content_brings_it_back() {
+        let hidden = || {
+            let mut pill = Pill::default();
+            pill.start_listening();
+            pill.toggle_bar();
+            assert_eq!((pill.phase.clone(), pill.windows()), (Phase::Closed, (false, false)), "masquée, rien ne reste ouvert");
+            assert!(!pill.bring_back(), "sans rien de nouveau, elle reste masquée");
+            assert!(pill.view("").hidden);
+            pill
+        };
+        let mut again = hidden();
+        again.toggle_bar();
+        assert_eq!(again.windows(), (true, false), "un second appui l’affiche");
+
+        let news: [fn(&mut Pill); 4] = [
+            |pill| pill.start_listening(),
+            |pill| pill.start_typing(),
+            |pill| pill.phase = Phase::Live { stage: live::Stage::Listening, text: None },
+            |pill| {
+                pill.enqueue(tickets()).unwrap();
+            },
+        ];
+        for arrives in news {
+            let mut pill = hidden();
+            arrives(&mut pill);
+            assert!(pill.bring_back());
+            assert_eq!(pill.windows(), (true, false));
+            pill.dismiss();
+            assert_eq!(pill.windows(), (true, false), "revenue, elle reste jusqu’au raccourci");
+        }
+
+        // Une question fermée en masquant la pastille attend : elle ne la ramène pas, la réafficher la montre.
+        let mut pill = Pill::default();
+        pill.enqueue(tickets()).unwrap();
+        pill.toggle_bar();
+        assert!(!pill.bring_back());
+        pill.toggle_bar();
+        assert!(pill.view("").question.is_some());
+    }
+
+    #[test]
+    fn the_hidden_bar_stays_hidden_after_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let hidden = |write: Option<bool>| {
+            let state = AppState::new(&dir.path().join("donnees")).unwrap();
+            let db = state.app_db.lock().unwrap();
+            let read = stored_hidden(&db);
+            if let Some(write) = write {
+                store_hidden(&db, write).unwrap();
+            }
+            read
+        };
+        assert!(!hidden(Some(true)), "première ouverture : la barre est là");
+        assert!(hidden(Some(false)));
+        assert!(!hidden(None));
     }
 
     /// « Voir » ramène une question fermée par Échap, devant les autres ; arrêter une réponse retire les siennes.

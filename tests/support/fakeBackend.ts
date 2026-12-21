@@ -157,9 +157,14 @@ export class FakeBackend {
   meetingMicHang = false;
   /** Répondre en réunion (AP-13, `pill/meeting.rs`) : son raccourci et le parcours en cours. */
   pillShortcuts = Object.fromEntries(
-    Object.entries({ pill: "Alt+Space", dictate: "", write: "", live: "", meeting: "Alt+Shift+Space" }).map(
-      ([id, keys]) => [id, { shortcut: keys, default: keys, active: keys !== "", error: null as string | null }],
-    ),
+    Object.entries({
+      pill: "Alt+Space",
+      dictate: "",
+      write: "",
+      live: "",
+      bar: "Alt+Shift+P",
+      meeting: "Alt+Shift+Space",
+    }).map(([id, keys]) => [id, { shortcut: keys, default: keys, active: keys !== "", error: null as string | null }]),
   );
   meetingActive = false;
   /** Messages entre agents en attente (`roster.lateral.claim`). */

@@ -69,10 +69,18 @@ beforeEach(() => {
 const READS = new Set(["pill.state", "pill.resize", "pill.activities.state", "roster.list"]);
 const answers = () => calls.filter((call) => !READS.has(call.command));
 
-it("fermée, la pastille ne montre rien ; elle prend l’état que le cœur annonce ensuite", async () => {
+it("la barre est là dès le démarrage, au repos ; elle prend l’état que le cœur annonce ensuite (AP-69)", async () => {
   render(<PillWindow />);
+  // Sans attendre le cœur.
+  const bar = screen.getByRole("region", { name: "Alfred" });
+  expect(bar).toHaveAttribute("data-state", "idle");
   await waitFor(() => expect(calls.some((call) => call.command === "pill.state")).toBe(true));
+
+  // Masquée par son raccourci, elle ne montre plus rien ; affichée, elle revient.
+  act(() => native.emit("pill:state", { ...view, hidden: true }));
   expect(screen.queryByRole("region", { name: "Alfred" })).not.toBeInTheDocument();
+  act(() => native.emit("pill:state", { ...view, hidden: false }));
+  expect(screen.getByRole("region", { name: "Alfred" })).toHaveAttribute("data-state", "idle");
 
   act(() => native.emit("pill:state", { ...view, phase: { kind: "thinking" } }));
   expect(await screen.findByText("Alfred réfléchit…")).toBeInTheDocument();

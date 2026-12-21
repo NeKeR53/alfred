@@ -3,6 +3,7 @@
 //! - `pill` (Alt+Espace, ⌥ Espace sous macOS) : maintenu, il dicte ; après un appui court, le micro reste ouvert et
 //!   la phrase part au silence (AP-41) ; un double appui lance la conversation vocale continue (AP-12), qu’un appui suivant arrête.
 //! - `meeting` (Alt+Maj+Espace) : « Répondre en réunion » (AP-13).
+//! - `bar` (Alt+Maj+P) : afficher ou masquer la pastille (AP-69).
 //! - `dictate`, `write`, `live` : une touche par action, sans raccourci au départ (AP-34).
 //! - Écrits comme socle-ui les écrit (« Mod+Shift+Space »), gardés dans la base d’Alfred. Une chaîne vide coupe.
 //! - Un raccourci déjà pris par une autre app (Raycast, Handy) ne s’enregistre pas : l’erreur est gardée et dite dans
@@ -40,12 +41,17 @@ pub enum Slot {
     Write,
     /// Parler en continu (AP-34).
     Live,
+    /// Afficher ou masquer la pastille (AP-69).
+    Bar,
     /// Répondre en réunion (AP-13).
     Meeting,
 }
 
+/// Nombre de raccourcis.
+const COUNT: usize = Slot::ALL.len();
+
 impl Slot {
-    pub const ALL: [Slot; 5] = [Slot::Pill, Slot::Dictate, Slot::Write, Slot::Live, Slot::Meeting];
+    pub const ALL: [Slot; 6] = [Slot::Pill, Slot::Dictate, Slot::Write, Slot::Live, Slot::Bar, Slot::Meeting];
 
     /// Son nom pour l’interface.
     pub fn id(self) -> &'static str {
@@ -54,6 +60,7 @@ impl Slot {
             Slot::Dictate => "dictate",
             Slot::Write => "write",
             Slot::Live => "live",
+            Slot::Bar => "bar",
             Slot::Meeting => "meeting",
         }
     }
@@ -71,6 +78,7 @@ impl Slot {
             Slot::Dictate => "pill.dictateShortcut",
             Slot::Write => "pill.writeShortcut",
             Slot::Live => "pill.liveShortcut",
+            Slot::Bar => "pill.barShortcut",
             Slot::Meeting => "pill.meetingShortcut",
         }
     }
@@ -79,6 +87,7 @@ impl Slot {
     pub fn default_shortcut(self) -> &'static str {
         match self {
             Slot::Pill => "Alt+Space",
+            Slot::Bar => "Alt+Shift+P",
             Slot::Meeting => "Alt+Shift+Space",
             Slot::Dictate | Slot::Write | Slot::Live => "",
         }
@@ -98,7 +107,7 @@ impl Registered {
     const EMPTY: Registered = Registered { wanted: String::new(), active: None, error: None };
 }
 
-static STATE: Mutex<[Registered; 5]> = Mutex::new([Registered::EMPTY; 5]);
+static STATE: Mutex<[Registered; COUNT]> = Mutex::new([Registered::EMPTY; COUNT]);
 /// Un seul changement à la fois auprès du système ; la valeur est le numéro de la pause en cours (`None` : aucune).
 static APPLYING: Mutex<Pause> = Mutex::new(Pause { current: None, last: 0 });
 
@@ -107,7 +116,7 @@ struct Pause {
     last: u64,
 }
 
-fn state() -> MutexGuard<'static, [Registered; 5]> {
+fn state() -> MutexGuard<'static, [Registered; COUNT]> {
     STATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
@@ -274,7 +283,7 @@ fn release_all<R: Runtime>(app: &AppHandle<R>) {
         let _ = app.global_shortcut().unregister(shortcut);
     }
     // Un raccourci rendu ne dira pas son relâchement : aucun appui ne reste en cours.
-    *presses() = [Press::NONE; 5];
+    *presses() = [Press::NONE; COUNT];
 }
 
 fn take<R: Runtime>(app: &AppHandle<R>, wanted: &str) -> (Option<Shortcut>, Option<String>) {
@@ -327,9 +336,9 @@ impl Press {
     const NONE: Press = Press { down: None, tapped: None, swallow: false };
 }
 
-static PRESSES: Mutex<[Press; 5]> = Mutex::new([Press::NONE; 5]);
+static PRESSES: Mutex<[Press; COUNT]> = Mutex::new([Press::NONE; COUNT]);
 
-fn presses() -> MutexGuard<'static, [Press; 5]> {
+fn presses() -> MutexGuard<'static, [Press; COUNT]> {
     PRESSES.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 

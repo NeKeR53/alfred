@@ -27,6 +27,7 @@ const pillDefaults = (): PillShortcuts => ({
   dictate: status(""),
   write: status(""),
   live: status(""),
+  bar: status("Alt+Shift+P"),
   meeting: status("Alt+Shift+Space"),
 });
 

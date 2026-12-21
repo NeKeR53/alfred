@@ -88,7 +88,7 @@ vrai besoin apparaît.
   clavier).
 - La pastille est une fenêtre à part : transparente, sans bordure, toujours au premier plan, sans icône dans le Dock
   ni la barre des tâches, et elle ne vole pas le focus pendant la dictée.
-- Elle se ferme d’elle-même quand rien n’attend (Échap la ferme aussi).
+- Elle est toujours là ; seul son raccourci la masque (AP-69).
 - Ce que tu dis part dans une conversation « Pastille » de l’agent Alfred, visible ensuite dans la page Agent.
 
 Raison : parler à Alfred sans quitter ce qu’on fait, sans ouvrir la grande fenêtre.
@@ -495,8 +495,7 @@ Raison : voir ce qu’Alfred fait sans ouvrir sa fenêtre, et pouvoir l’arrêt
   passé leur durée.
 - Pastille : `src/features/pill/ActivityPill.tsx`, magasin à part (`src/features/pill/activities.ts`). Seule la
   pastille compacte lit les niveaux : ni la fenêtre ni la liste ne se redessinent à chaque niveau (test). La fenêtre
-  de la pastille s’ouvre tant qu’une activité se montre, sans prendre le focus. Échap replie la liste, puis cache les
-  activités jusqu’à la prochaine nouvelle. Un arrêt refusé se dit dans la pastille (« Cette activité n’a pas pu être
+  de la pastille est toujours là (AP-69). Échap replie la liste. Un arrêt refusé se dit dans la pastille (« Cette activité n’a pas pu être
   arrêtée d’ici : … »).
 - Réglage `pill.showActivities` (allumé par défaut), interrupteur « Montrer ce qu’Alfred fait en arrière-plan ».
   Menu de l’icône : « En cours », puis une ligne par activité ; un clic l’ouvre.
@@ -1607,7 +1606,7 @@ s’affiche sans être dit ; après une minute de micro ouvert ou de réunion, l
   Elle redescend à la fin.
 - Un clic en haut montre une activité et ses boutons. Pendant un échange, elle s’ajoute ; un second clic la referme.
 - Un délégué sans activité à lui se montre par son nom, sans clic.
-- Échap cache les activités jusqu’à la prochaine nouvelle.
+- Échap ne cache plus les activités (AP-69).
 - Une question seule : « Alfred réfléchit… » ne s’empile plus dessous. L’avatar dit qui parle ; un autre agent
   qu’Alfred se nomme au-dessus de sa question. Quatre choix tiennent sur deux rangées.
 - Pastilles : 480 px au plus. Carte : 380 px. La fenêtre accepte 512 px, marges comprises.
@@ -1874,7 +1873,7 @@ Demande (2026-12-21) : « quand je valide une maquette, avoir exactement le rend
 - **Un seul signe de travail** : l’anneau autour de l’avatar. Celui d’Alfred s’arrête dès qu’il a confié le travail.
 - **Pas d’annonce** : un tour qui n’a fait que confier le travail ne montre et ne dit rien. Le résultat arrive seul.
 - **Elle ne bouge pas et ne disparaît pas seule.** Son bord fixe est celui de la moitié d’écran où elle est posée ; en
-  haut, la pile s’inverse. Ouverte, elle reste jusqu’à Échap (AP-61).
+  haut, la pile s’inverse. Elle reste jusqu’à son raccourci (AP-69).
 - **Icône d’un agent** : elle arrive avec son travail (`pill.work`), prise dans la liste du menu. La liste lue par la
   pastille la met à jour ; lente, en panne ou incomplète, elle ne la remplace jamais par le robot.
 - **Largeur** : voir AP-60. Aucune barre de défilement.
@@ -1909,9 +1908,9 @@ Puis, sur le rendu : « plus large mais même hauteur oui ». Remplace la moiti�
 Demande (2026-12-21) : « quand j'appuie sur la croix ça ferme toute la pastille », après une dictée non entendue.
 
 - « Fermer » sur une réponse, un résultat, une panne ou une question ne ferme que cette surface (`pill.close`). La barre
-  reste, au repos (`resting`). La voix se tait.
+  reste, au repos. La voix se tait.
 - Une réflexion, une écoute ou une conversation vocale en cours continue. Une question fermée attend toujours.
-- Échap, quand la pastille a le focus, ferme la barre (`pill.dismiss`). « Ouvrir » la ferme aussi, comme avant.
+- Échap et « Ouvrir » ne ferment plus la barre non plus (AP-69).
 
 ### AP-62. Alfred se tait quand l’utilisateur est en appel
 
@@ -2008,6 +2007,22 @@ sortaient du bac à sable. La commande propre d’un skill (`olk list`) y restai
   sable. Sinon le contenu d’un mail pourrait faire écrire puis lancer n’importe quoi, sans personne devant l’écran.
 - Pareil pour Codex, Claude Code et OpenCode. Une conversation déjà ouverte garde ses règles jusqu’à sa fermeture.
 
+### AP-69. La barre est toujours là
+
+Demande (2026-12-21) : une pastille qui reste visible, que seul un raccourci masque. Modifie AP-2, AP-10, AP-58 et AP-61.
+Le dessin ne change pas.
+
+- **Dès le démarrage**, la barre est là, au repos. Les questions en attente ne surgissent pas : elles reviennent au
+  premier raccourci.
+- **Échap** ferme tout ce qui est ouvert (réponse, question, tâches d’un agent, écoute, conversation à la voix), jamais la
+  barre. Au repos, il ne fait rien.
+- **« Afficher ou masquer la pastille »** (Alt+Maj+P, `pill.barShortcut`) est le seul moyen de la masquer. Masquer arrête
+  aussi le micro, la voix, la conversation à la voix et la réponse en réunion. Le choix est gardé (`pill.hidden`).
+- **Masquée, elle revient** pour une réponse, un résultat, une panne, une question, une dictée ou une saisie. Elle reste
+  ensuite jusqu’au raccourci. Une activité de fond seule ne la ramène pas.
+- « Montrer ce qu’Alfred fait en arrière-plan », éteint, laisse la barre au repos sans activité ni avatar.
+- **Limite.** Pendant que le calque « Montre-moi » est ouvert, la barre lui laisse encore la place.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -2048,6 +2063,7 @@ sortaient du bac à sable. La commande propre d’un skill (`olk list`) y restai
 36. AP-64 : « Alfred réfléchit… » seulement quand Alfred travaille.
 37. AP-65 : l’agent en panne porte un anneau rouge.
 38. AP-66 et AP-67 : tout ce qui se dit s’écrit, tout ce qui tourne s’arrête ; un skill accordé s’exécute là où il doit.
+39. AP-69 : la barre est toujours là.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

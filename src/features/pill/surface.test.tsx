@@ -293,7 +293,7 @@ it("un cœur qui ne répond jamais ne fige ni la carte du compte rendu ni ses bo
   expect(screen.getByRole("button", { name: "Ouvrir" })).toBeEnabled();
 });
 
-it("« Fermer » sur « Je n’ai rien entendu » ne ferme que le message : la barre reste, Échap la ferme", async () => {
+it("« Fermer » sur « Je n’ai rien entendu » ne ferme que le message : la barre reste", async () => {
   const user = userEvent.setup();
   render(<PillWindow />);
   await show({ kind: "failed", message: "Je n’ai rien entendu." });
@@ -301,11 +301,9 @@ it("« Fermer » sur « Je n’ai rien entendu » ne ferme que le message : la b
   await user.click(within(message).getByRole("button", { name: "Fermer" }));
   expect(sent("pill.close")).toEqual([{ surface: "message" }]);
   expect(sent("pill.dismiss")).toHaveLength(0);
-  await show({ kind: "closed" }, { resting: true });
+  await show({ kind: "closed" });
   expect(screen.queryByText("Je n’ai rien entendu.")).not.toBeInTheDocument();
   expect(screen.getByRole("region", { name: "Alfred" })).toHaveAttribute("data-state", "idle");
-  await show({ kind: "closed" });
-  expect(screen.queryByRole("region", { name: "Alfred" })).not.toBeInTheDocument();
 });
 
 it("fermer la carte d’une question garde la barre", async () => {

@@ -6,7 +6,8 @@
 import { create } from "zustand";
 import { errorMessage } from "../../lib/errors";
 import { onVoiceEvent } from "../voice/api";
-import { CLOSED_VIEW, onPillLag, onPillState, type PillView, readPill } from "./api";
+import { useActivities } from "./activities";
+import { CLOSED_VIEW, cancelMeetingReply, dismissPill, onPillLag, onPillState, type PillView, readPill } from "./api";
 
 /** Barres du flux de la voix (D-689 de socle-ui). */
 const LEVELS = 9;
@@ -35,6 +36,18 @@ export function levelOf(rms: number): number {
 /** Le micro écoute : dictée, ou écoute de la conversation vocale continue (AP-12). */
 function hearing(view: PillView): boolean {
   return view.phase.kind === "listening" || (view.phase.kind === "live" && view.phase.stage === "listening");
+}
+
+/** Échap ferme tout ce qui est ouvert, jamais la barre (AP-69) : au repos, il ne fait rien. */
+export function escapePill(): void {
+  const { view, error } = usePill.getState();
+  const { notice, setNotice, choose } = useActivities.getState();
+  const refused = (failure: unknown) => usePill.setState({ error: errorMessage(failure) });
+  choose(null);
+  if (!error && notice) setNotice(null);
+  else if (view.phase.kind === "meeting") void cancelMeetingReply().catch(refused);
+  else if (view.phase.kind !== "closed" || view.question) void dismissPill().catch(refused);
+  else if (error) usePill.setState({ error: null });
 }
 
 export const usePill = create<PillStore>((set, get) => ({

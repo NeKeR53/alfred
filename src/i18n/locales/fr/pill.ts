@@ -83,6 +83,11 @@ export const pill = {
         label: "Parler en continu",
         description: "La conversation à la voix commence ; un second appui ou Échap la finit.",
       },
+      bar: {
+        label: "Afficher ou masquer la pastille",
+        description:
+          "La pastille reste à l’écran, sauf si vous la masquez ici. Une réponse, une question ou un autre raccourci la fait revenir. Échap ne la masque pas.",
+      },
       meeting: {
         label: "Répondre en réunion",
         description:
@@ -93,10 +98,9 @@ export const pill = {
   settings: {
     title: "Pastille",
     description:
-      "Parlez à Alfred sans ouvrir sa fenêtre : une pastille apparaît en bas de l’écran. Ses touches se règlent dans « Raccourcis ».",
+      "Parlez à Alfred sans ouvrir sa fenêtre : une pastille reste en bas de l’écran. Ses touches se règlent dans « Raccourcis ».",
     showActivities: "Montrer ce qu’Alfred fait en arrière-plan",
-    showActivitiesDescription:
-      "Écouter une réunion, lire, attendre : la pastille reste en bas de l’écran tant que cela dure. Échap la cache jusqu’à la prochaine activité.",
+    showActivitiesDescription: "Écouter une réunion, lire, attendre : la pastille le montre tant que cela dure.",
     activitiesNotRead: "Le réglage des activités n’a pas pu être lu",
     live: "Conversation à la voix",
     liveDescription:

@@ -13,11 +13,10 @@ import { accentColor } from "../../runtime/accent";
 import { useAppearanceStore } from "../../shell/appearance";
 import { rootErrorOptions } from "../../shell/rootErrors";
 import { soclePlatform, socleStorageKey } from "../../shell/socle";
-import { hideActivities, useActivities } from "./activities";
-import { dismissPill, previewAction } from "./api";
+import { previewAction } from "./api";
 import { OverlayWindow } from "./OverlayWindow";
 import { PillWindow } from "./PillWindow";
-import { usePill } from "./store";
+import { escapePill } from "./store";
 
 declare global {
   interface Window {
@@ -70,19 +69,11 @@ const role = floatingRole();
 void useAppearanceStore.getState().load();
 
 // Échap ferme aussi quand le focus n’est dans aucun composant (fenêtre tout juste activée) : la carte, la pastille et
-// le calque traitent d’abord la touche eux-mêmes.
+// le calque traitent d’abord la touche eux-mêmes. La barre reste (AP-69).
 window.addEventListener("keydown", (event) => {
   if (event.key !== "Escape" || event.defaultPrevented) return;
-  // Seule l’activité se montre (AP-10) : Échap la cache jusqu’à la prochaine activité.
-  const { view } = usePill.getState();
-  const activities = useActivities.getState();
-  if (role === "pill" && view.phase.kind === "closed" && !view.question && activities.view.shown) {
-    void hideActivities().catch((error: unknown) => console.warn("Activités non cachées :", error));
-    return;
-  }
-  void (role === "overlay" ? previewAction("close") : dismissPill()).catch((error: unknown) =>
-    console.warn("Pastille non fermée :", error),
-  );
+  if (role === "pill") escapePill();
+  else void previewAction("close").catch((error: unknown) => console.warn("Calque non fermé :", error));
 });
 
 const root = document.getElementById("root");

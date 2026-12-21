@@ -20,14 +20,13 @@ import { errorMessage } from "../../lib/errors";
 import { ALFRED_AGENT } from "../roster/ids";
 import { stopSpeaking } from "../voice/api";
 import { AgentFaces, AgentTasks, backgroundOf, teamOf, WORKER_AGENT } from "./ActivityPill";
-import { hideActivities, openActivity, stopActivity, stopTask, useActivities } from "./activities";
+import { openActivity, stopActivity, stopTask, useActivities } from "./activities";
 import {
   answerAction,
   answerChoice,
   answerItem,
   cancelMeetingReply,
   closeSurface,
-  dismissPill,
   dragPill,
   openAgent,
   openConversation,
@@ -45,7 +44,7 @@ import {
   writeInstead,
 } from "./api";
 import { ALFRED_FACE, cardText, FailureText, fitsPill, type Message, MessageSurface } from "./MessageSurface";
-import { usePill } from "./store";
+import { escapePill, usePill } from "./store";
 
 const OPEN = "open";
 const CLOSE = "close";
@@ -379,8 +378,8 @@ export function PillWindow() {
   const roster = useActivities((state) => state.roster);
   const notice = useActivities((state) => state.notice);
   const [text, setText] = useState("");
-  /** Agent, ou Alfred, dont les tâches se lisent. */
-  const [chosen, setChosen] = useState<string | null>(null);
+  const chosen = useActivities((state) => state.chosen);
+  const setChosen = useActivities((state) => state.choose);
   const root = useRef<HTMLDivElement>(null);
   const sent = useRef("");
 
@@ -455,13 +454,13 @@ export function PillWindow() {
 
   const { agents, alfred, own } = teamOf(activities, roster, p.name);
   const isClosed = view.phase.kind === "closed" && !view.question && !error;
-  const isOpen =
-    !isClosed ||
-    view.resting === true ||
-    notice !== null ||
-    (activities.shown && (agents.length > 0 || alfred.tasks.length > 0));
-  // Cachée, la pastille oublie l’agent choisi : elle ne revient pas dépliée.
-  if (!isOpen && chosen !== null) setChosen(null);
+  const isOpen = !isClosed || view.hidden !== true || notice !== null;
+  // Au repos, le travail en arrière-plan ne se montre que si le réglage le veut (AP-10).
+  const showsWork = isOpen && (activities.shown || !isClosed || notice !== null);
+  // Sans travail à montrer, la pastille oublie l’agent choisi : ses tâches ne reviennent pas dépliées.
+  useEffect(() => {
+    if (!showsWork) setChosen(null);
+  }, [showsWork, setChosen]);
   const meeting = meetingCard(view);
   // Pendant « Répondre en réunion », la question d’un agent attend derrière.
   const question = view.phase.kind === "meeting" ? null : view.question;
@@ -475,23 +474,17 @@ export function PillWindow() {
   const bar = barState(view, { levels, text, setText }, p);
   const heard = broken ? "" : heardText(view, transcript, p);
   const thinks = bar.kind === "thinking";
-  const background = backgroundOf(own, { works: p.work.works(p.name), thinks, labels: p.activities });
+  const background = backgroundOf(showsWork ? own : [], { works: p.work.works(p.name), thinks, labels: p.activities });
   // L’anneau d’Alfred s’arrête dès qu’il a confié le travail : il attend, comme l’utilisateur (AP-58).
   const isWorking =
     thinks ||
     background?.kind === "working" ||
-    (alfred.tasks.length > 0 &&
+    (showsWork &&
+      alfred.tasks.length > 0 &&
       own.every((activity) => activity.kind === "working") &&
       agents.every((agent) => agent.tasks.length === 0));
   const shown = chosen === ALFRED_AGENT ? alfred : agents.find((agent) => agent.id === chosen);
 
-  const dismiss = () => {
-    if (!error && notice) useActivities.getState().setNotice(null);
-    else if (view.phase.kind === "meeting") void cancelMeetingReply().catch(say);
-    // Seules les activités se montrent : Échap les cache jusqu’à la prochaine (AP-10).
-    else if (isClosed) void hideActivities().catch((error: unknown) => console.warn("Activités non cachées :", error));
-    else void dismissPill();
-  };
   /** « Fermer » d’un message : lui seul s’en va, la barre reste (AP-61). */
   const closeMessage = () => {
     if (error || notice) {
@@ -551,11 +544,11 @@ export function PillWindow() {
           pending={question || meeting ? 0 : view.pending}
           onAction={onAction}
           onClose={closeMessage}
-          onDismiss={dismiss}
+          onDismiss={escapePill}
         />
       ) : null}
       {heard ? <FloatingAnswer name={p.typingLabel} message={heard} isLive /> : null}
-      {isOpen && shown ? (
+      {showsWork && shown ? (
         <AgentTasks
           agent={shown}
           onStop={(task) =>
@@ -568,7 +561,7 @@ export function PillWindow() {
           onClose={() => setChosen(null)}
         />
       ) : null}
-      {isOpen && agents.length > 0 ? <AgentFaces agents={agents} selectedId={chosen} onSelect={choose} /> : null}
+      {showsWork && agents.length > 0 ? <AgentFaces agents={agents} selectedId={chosen} onSelect={choose} /> : null}
       {isOpen ? (
         <FloatingPill
           name={p.name}
@@ -580,11 +573,11 @@ export function PillWindow() {
                 onBackgroundAction: () => void halt(stopActivity(background.id), p.activities.stopFailed),
               }
             : {})}
-          {...(alfred.tasks.length > 0
+          {...(showsWork && alfred.tasks.length > 0
             ? { onFace: () => choose(ALFRED_AGENT), isFaceSelected: chosen === ALFRED_AGENT }
             : {})}
           onAction={onAction}
-          onDismiss={dismiss}
+          onDismiss={escapePill}
         />
       ) : null}
     </FloatingWindow>
