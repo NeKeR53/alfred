@@ -1793,6 +1793,7 @@
   "Un skill « {name} » est déjà dans l’espace de travail.": "Uno skill «{name}» è già nello spazio di lavoro.",
   "Un travail long se confie, pour que tu restes disponible. {0}": "Un lavoro lungo si affida, così resti disponibile. {0}",
   "Un webhook ne peut déclencher qu’une fonction de son propre module.": "Un webhook può attivare solo una funzione del proprio modulo.",
+  "Un worker est un sous-agent de ton harnais (Agent, spawn_agent, sous-agent) : lance-le ici, en arrière-plan, avec la mission complète. Il a tes droits, l’utilisateur le voit et l’arrête avec toi, et son résultat te revient dans cette conversation. Puis termine ton tour.": "Un worker è un sottoagente del tuo harness (Agent, spawn_agent, sottoagente): avvialo qui, in background, con la missione completa. Ha i tuoi diritti, l’utente lo vede e lo ferma con te, e il suo risultato torna in questa conversazione. Poi termina il tuo turno.",
   "Une action d’entrée a un identifiant, un libellé et une icône Lucide.": "Un’azione di voce ha un identificativo, un’etichetta e un’icona Lucide.",
   "Une adresse ouverte par une page ne contient pas d’identifiants.": "Un indirizzo aperto da una pagina non contiene credenziali.",
   "Une conversation lancée par une page ne crée pas de fonction.": "Una conversazione avviata da una pagina non crea funzioni.",

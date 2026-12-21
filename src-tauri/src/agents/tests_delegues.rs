@@ -137,9 +137,9 @@ fn a_card_delegate_keeps_the_card_perimeter_on_every_harness() {
         let refused = delegation::call(&state, "c-veille-claude", "delegate", &json!({ "tasks": [task] })).unwrap().unwrap_err();
         assert!(refused.message.contains("Retire"), "{field} : {}", refused.message);
     }
-    // La charte de la coordinatrice dit quand déléguer, et que ses délégués ne parlent à personne.
+    // La charte dit que ses workers sont des sous-agents de son harnais (AP-87), qui ne parlent à aucun agent.
     let charter = crate::agent_roster::bind(&state, "c-veille-claude", "veille").unwrap()["instructions"].as_str().unwrap().to_string();
-    assert!(charter.contains("`alfred delegate` lance tes propres délégués") && charter.contains("ne parlent à aucun agent"), "{charter}");
+    assert!(charter.contains("lance des sous-agents de ton harnais") && charter.contains("`ask_agent`, `tell_agent`"), "{charter}");
 }
 
 /// L’autonomie du délégué ne dépasse jamais celle de sa coordinatrice : celle de sa session, sinon celle
@@ -202,6 +202,10 @@ fn only_alfred_entrusts_a_task_to_another_agent() {
         assert!(refused.message.contains("request_mission") && refused.message.contains(agent), "{}", refused.message);
     }
     let own = json!({ "tasks": [{ "key": "tri", "goal": "Trie", "agent": "mails" }] });
+    // Son worker est un sous-agent natif (AP-87) ; seule une conversation marquée « Répartir le travail » délègue encore.
+    let refused = delegation::call(&state, "c-mails", "delegate", &own).unwrap().unwrap_err().message;
+    assert!(refused.contains("sous-agent de ton harnais"), "{refused}");
+    delegation::set_coordinator(&state, "c-mails", true, &state.space().unwrap().root.to_string_lossy(), "espace-de-travail").unwrap();
     delegation::call(&state, "c-mails", "delegate", &own).unwrap().unwrap();
     let entrusted = json!({ "tasks": [{ "key": "ticket", "goal": "Ouvre un ticket", "agent": "jira" }] });
     delegation::call(&state, "c-alfred", "delegate", &entrusted).unwrap().unwrap();
@@ -234,6 +238,7 @@ async fn a_delegate_is_refused_every_tool_that_talks_to_agents() {
     crate::agent_roster::bind(&state, "c-mails", "mails").unwrap();
     let one = json!({ "tasks": [{ "key": "a", "goal": "x" }] });
     for (parent, child) in [("c-alfred", "d-alfred"), ("c-mails", "d-mails")] {
+        delegation::set_coordinator(&state, parent, true, &state.space().unwrap().root.to_string_lossy(), "espace-de-travail").unwrap();
         delegation::call(&state, parent, "delegate", &one).unwrap().unwrap();
         attach(&state, claimed(&state, parent)[0]["id"].as_str().unwrap(), child).unwrap();
         let args = json!({ "agent": "jira", "question": "?", "text": "!", "mission": "m", "reason": "r", "request": "x",
@@ -426,9 +431,8 @@ async fn a_mission_runs_in_the_single_thread_of_its_agent() {
     delegation::archive_task(&state, "fil-alfred", &id).unwrap();
     assert!(claim(&state, None, &[], &[]).unwrap().is_empty(), "aucun archivage du fil");
 
-    // Un worker n’a pas de fil : il garde sa conversation.
-    crate::agent_roster::send_to_agent(&state, "fil-alfred", &json!({ "mission": "Lis les mails." })).unwrap();
-    assert_eq!(claimed(&state, "fil-alfred")[0]["thread"], false);
+    // Un worker n’a plus de conversation : c’est un sous-agent natif (AP-87).
+    assert!(crate::agent_roster::send_to_agent(&state, "fil-alfred", &json!({ "mission": "Lis les mails." })).is_err());
 }
 
 /// Arrêter Alfred arrête toute la chaîne (AP-80) : la mission, les délégués que l’agent a lancés pour elle, même quand

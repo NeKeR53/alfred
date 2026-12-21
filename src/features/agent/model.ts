@@ -445,19 +445,23 @@ export const AUTOMATION_TURN = "automation-";
 export const PILL_TURN = "pill-";
 /** Mission confiée par un autre agent, menée dans le fil (AP-46). */
 export const MISSION_TURN = "mission-";
+/** Réponse que le harnais donne seul quand un sous-agent natif finit après la réponse qui l’a lancé (AP-87). */
+export const WORKER_TURN = "worker-";
 /** Début de l’identifiant du contexte joint à une relance « verify obligatoire ». */
 export const VERIFY_CONTEXT = "verify-";
 
 /**
  * Le tour qui porte la demande à laquelle l’agent travaille : ni une relance « verify obligatoire », ni le rapport d’un
- * travail confié, qui ne font que la prolonger.
+ * travail confié, ni la réponse à un sous-agent qui finit, qui ne font que la prolonger.
  */
 export function requestTurn(turns: readonly Turn[]): Turn | undefined {
   return [...turns]
     .reverse()
     .find(
       (turn) =>
-        !turn.id.startsWith(TASK_TURN) && !turn.user.contexts.some((context) => context.id.startsWith(VERIFY_CONTEXT)),
+        !turn.id.startsWith(TASK_TURN) &&
+        !turn.id.startsWith(WORKER_TURN) &&
+        !turn.user.contexts.some((context) => context.id.startsWith(VERIFY_CONTEXT)),
     );
 }
 

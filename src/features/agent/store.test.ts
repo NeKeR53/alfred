@@ -5,7 +5,7 @@ import { useShell } from "../../shell/store";
 import { builtInAgents, type RosterAgent, rosterStore } from "../roster/store";
 import { tracesStore } from "../roster/traces";
 import { createSession, type HarnessEvent, type HarnessSession, type SessionOptions } from "./harness";
-import { MAX_INSTRUCTIONS_BYTES, outgoingText, type UserMessage, utf8Length } from "./model";
+import { MAX_INSTRUCTIONS_BYTES, outgoingText, requestTurn, type UserMessage, utf8Length, WORKER_TURN } from "./model";
 import {
   checkAgentSilence,
   flushAgentUpdates,
@@ -2070,6 +2070,28 @@ describe("lot 3 · sessions", () => {
     await useAgents.getState().send(id, message("Deux"));
     expect(sessions).toHaveLength(2);
     expect(sessions[1].options.resumeSessionId).toBe("thr_1");
+  });
+
+  it("la réponse du harnais à un sous-agent qui finit après le tour a son propre tour (AP-87)", async () => {
+    const id = start();
+    const first = await answeredTurn(id, "Un", "Lancé.");
+    // Sans sous-agent, un reste d’une réponse finie n’ouvre rien.
+    first.emit({ type: "message", itemId: "reste", content: "Reste." });
+    flushAgentUpdates();
+    expect(useAgents.getState().loaded[id].turns).toHaveLength(1);
+    const task = { type: "task", taskId: "a1", kind: "agent", title: "Recherche", background: true, startedAt: 1 };
+    first.emit({ ...task, status: "running" } as HarnessEvent);
+    first.emit({ ...task, status: "completed", endedAt: Date.now(), result: "girafe" } as HarnessEvent);
+    first.emit({ type: "message", itemId: "fin", content: "Le sous-agent a trouvé : girafe." });
+    flushAgentUpdates();
+    const turns = useAgents.getState().loaded[id].turns;
+    expect(turns).toHaveLength(2);
+    expect(turns[1].id.startsWith(WORKER_TURN)).toBe(true);
+    expect(turns[1].user.text).toContain("Recherche");
+    expect(turns[1].items).toMatchObject([{ kind: "message", content: "Le sous-agent a trouvé : girafe." }]);
+    first.emit({ type: "status", status: "idle" });
+    await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
+    expect(requestTurn(useAgents.getState().loaded[id].turns)?.user.text).toBe("Un");
   });
 
   it("garde la session dont un sous-agent natif travaille encore", async () => {

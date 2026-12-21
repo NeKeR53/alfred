@@ -113,6 +113,9 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     // Tour de la coordinatrice qui a confié la tâche : arrêter Alfred suit la chaîne par lui (AP-80). Absent : la
     // tâche n’est rattachée à aucune mission.
     ("_alfred_agent_tasks", "asked_in", "TEXT"),
+    // Coordinatrice marquée par l’utilisateur ou par une page (`agents.coordinator.set`), et non devenue coordinatrice à
+    // sa première mission : seule elle lance encore des workers en conversations à part (AP-87).
+    ("_alfred_agent_coordinators", "marked", "INTEGER NOT NULL DEFAULT 0"),
 ];
 
 fn open(space: &Space) -> AppResult<Connection> {
@@ -167,6 +170,10 @@ fn is_delegate(db: &Connection, conversation: &str) -> AppResult<bool> {
 /// Marque (ou démarque) une conversation coordinatrice. `cwd` est son dossier de travail : les dossiers des tâches
 /// en sont des sous-dossiers, sauf dossier accordé au module. `max_mode` borne le mode de ses délégués.
 pub fn set_coordinator(state: &AppState, conversation: &str, on: bool, cwd: &str, max_mode: &str) -> AppResult<()> {
+    record_coordinator(state, conversation, on, cwd, max_mode, true)
+}
+
+fn record_coordinator(state: &AppState, conversation: &str, on: bool, cwd: &str, max_mode: &str, marked: bool) -> AppResult<()> {
     let db = open(&state.space()?)?;
     if !on {
         db.execute("DELETE FROM _alfred_agent_coordinators WHERE conversation = ?1", [conversation])?;
@@ -182,9 +189,10 @@ pub fn set_coordinator(state: &AppState, conversation: &str, on: bool, cwd: &str
         return Err(AppError::new("Le dossier de la coordinatrice est introuvable."));
     }
     db.execute(
-        "INSERT INTO _alfred_agent_coordinators (conversation, cwd, max_mode, since) VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT (conversation) DO UPDATE SET cwd = excluded.cwd, max_mode = excluded.max_mode",
-        params![conversation, cwd, max_mode, now_ms()],
+        "INSERT INTO _alfred_agent_coordinators (conversation, cwd, max_mode, since, marked) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (conversation) DO UPDATE SET cwd = excluded.cwd, max_mode = excluded.max_mode,
+           marked = max(marked, excluded.marked)",
+        params![conversation, cwd, max_mode, now_ms(), marked],
     )?;
     Ok(())
 }
@@ -302,7 +310,7 @@ fn ensure_coordinator(state: &AppState, conversation: &str) -> AppResult<()> {
     let cwd = crate::agents::session::cwd_of(state, conversation).unwrap_or_else(|| space.root.to_string_lossy().to_string());
     // Un passage d’automatisation ne donne pas « complet » : ses délégués prennent son mode (AP-68).
     let max_mode = if crate::consents::full(state, conversation) && !passage { "complet" } else { "espace-de-travail" };
-    set_coordinator(state, conversation, true, &cwd, max_mode)?;
+    record_coordinator(state, conversation, true, &cwd, max_mode, false)?;
     state.emit("agent:coordinator", json!({ "conversation": conversation, "maxMode": max_mode }));
     Ok(())
 }
@@ -315,16 +323,6 @@ pub fn is_coordinator(state: &AppState, conversation: &str) -> bool {
             .flatten()
             .is_some()
     })
-}
-
-/// Mode le plus large qu’une conversation peut donner à son délégué : « complet » en « Autonomie totale », sauf si elle
-/// est déjà coordinatrice avec une borne plus étroite.
-pub fn widest_mode(state: &AppState, conversation: &str) -> &'static str {
-    let bound: Option<String> = state.try_space().and_then(|space| open(&space).ok()).and_then(|db| {
-        db.query_row("SELECT max_mode FROM _alfred_agent_coordinators WHERE conversation = ?1", [conversation], |row| row.get(0)).ok()
-    });
-    let wide = crate::consents::full(state, conversation) && bound.is_none_or(|mode| mode == "complet");
-    if wide { "complet" } else { "espace-de-travail" }
 }
 
 /// Garde le harnais de la coordinatrice : ses tâches le reprennent même quand sa session est fermée.
@@ -693,9 +691,9 @@ fn inherited_autonomy(state: &AppState, coordinator: &str) -> Option<&'static st
 pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<Value> {
     let space = state.space()?;
     let db = open(&space)?;
-    let (root, max_mode): (String, String) = db
-        .query_row("SELECT cwd, max_mode FROM _alfred_agent_coordinators WHERE conversation = ?1", [coordinator], |row| {
-            Ok((row.get(0)?, row.get(1)?))
+    let (root, max_mode, marked): (String, String, bool) = db
+        .query_row("SELECT cwd, max_mode, marked FROM _alfred_agent_coordinators WHERE conversation = ?1", [coordinator], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
         })
         .optional()?
         .ok_or_else(|| AppError::new("Cette conversation ne répartit pas le travail : l’utilisateur doit la désigner coordinatrice."))?;
@@ -747,6 +745,14 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
     let perimeter = Perimeter::of(state, coordinator, scope.as_ref());
     for task in &tasks {
         perimeter.check(task)?;
+    }
+    // Dans le fil d’Alfred ou d’un agent, un worker est un sous-agent natif (AP-87). Restent, en attendant le choix
+    // d’Alexandre : la mission à un autre agent, le travail sur un module qui a son modèle, les pages, les passages et
+    // la conversation que l’utilisateur a marquée « Répartir le travail ».
+    if scope.is_none() && !marked {
+        if let Some(task) = tasks.iter().find(|task| perimeter.entrusted(task).is_none() && task.module.is_none()) {
+            return Err(AppError::new(format!("« {} » : {}", task.key, crate::agent_roster::WORKER_IS_NATIVE)));
+        }
     }
     if let Some(passage) = &perimeter.passage {
         let used: i64 = db.query_row(
@@ -2165,13 +2171,18 @@ mod tests {
         assert_eq!(launched(&claim(&state, None, &[], &[]).unwrap()[0]), (Some("claude"), Some("opus"), Some("max"), true));
     }
 
-    /// Une conversation ouverte par l’utilisateur délègue sans être marquée : elle devient coordinatrice à son premier
-    /// `delegate`, bornée à son autonomie. Un délégué ou une conversation de page ne le peut pas.
+    /// Une conversation ouverte par l’utilisateur ne lance plus de worker à part : c’est un sous-agent natif (AP-87).
+    /// Marquée « Répartir le travail », elle délègue encore, bornée à son autonomie. Un délégué ou une conversation de
+    /// page ne le peut pas.
     #[test]
-    fn a_user_conversation_delegates_without_being_marked() {
+    fn a_user_conversation_delegates_only_once_marked() {
         let (state, _dir, _work) = setup();
         assert!(may_delegate(&state, "utilisateur"));
         let two = json!({ "tasks": [{ "key": "notes", "goal": "Module notes" }, { "key": "contacts", "goal": "Module contacts" }] });
+        let refused = call(&state, "utilisateur", "delegate", &two).unwrap().unwrap_err().message;
+        assert!(refused.contains("sous-agent de ton harnais"), "{refused}");
+        assert!(claim(&state, None, &[], &[]).unwrap().is_empty());
+        set_coordinator(&state, "utilisateur", true, &state.space().unwrap().root.to_string_lossy(), "espace-de-travail").unwrap();
         let delegated = call(&state, "utilisateur", "delegate", &two).unwrap().unwrap();
         assert_eq!(delegated["tasks"].as_array().map(Vec::len), Some(2), "{delegated}");
         assert!(is_coordinator(&state, "utilisateur"));
@@ -2191,6 +2202,7 @@ mod tests {
         // En « Autonomie totale », les délégués peuvent l’être aussi.
         crate::consents::TEST_AUTONOMY.lock().unwrap().push(("totale", crate::agents::session::Autonomy::Auto));
         let full = json!({ "tasks": [{ "key": "a", "goal": "x", "mode": "complet" }] });
+        set_coordinator(&state, "totale", true, &state.space().unwrap().root.to_string_lossy(), "complet").unwrap();
         assert!(call(&state, "totale", "delegate", &full).unwrap().is_ok());
         crate::consents::TEST_AUTONOMY.lock().unwrap().retain(|(conversation, _)| *conversation != "totale");
     }
@@ -2202,6 +2214,7 @@ mod tests {
         let (state, _dir, _work) = setup();
         let coordinator = format!("pastille-{}", uuid::Uuid::new_v4().simple());
         let two = json!({ "tasks": [{ "key": "notes", "goal": "Module notes" }, { "key": "contacts", "goal": "Module contacts" }] });
+        set_coordinator(&state, &coordinator, true, &state.space().unwrap().root.to_string_lossy(), "espace-de-travail").unwrap();
         call(&state, &coordinator, "delegate", &two).unwrap().unwrap();
         assert_eq!(progress(&state).unwrap(), vec![(coordinator.clone(), 0, 2)]);
         let shown = |coordinator: &str| crate::pill::activities::test_find_delegation(coordinator);
@@ -2631,6 +2644,8 @@ mod tests {
             { "key": "export", "goal": "Exporter les notes", "module": "notes", "provider": "codex", "model": "gpt-5" },
             { "key": "libre", "goal": "Autre chose" },
         ] });
+        // « libre » n’a pas de module : un worker à part, que seule une conversation marquée lance encore (AP-87).
+        set_coordinator(&state, "utilisateur", true, &state.space().unwrap().root.to_string_lossy(), "espace-de-travail").unwrap();
         call(&state, "utilisateur", "delegate", &batch).unwrap().unwrap();
         remember_harness(&db, "utilisateur", &harness(Some("claude"), Some("opus"), Some("max"))).unwrap();
         let ready = claim(&state, None, &[], &[]).unwrap();

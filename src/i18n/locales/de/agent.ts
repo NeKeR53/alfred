@@ -89,6 +89,7 @@ export const agent: typeof reference = {
     answer: "Antworten",
     systemAwaitsAnswer: (title: string) => `${title}: Ich warte auf Ihre Antwort`,
     systemAwaitsApproval: (title: string) => `${title}: Ich warte auf Ihre Freigabe`,
+    workerDone: (title: string) => `Der Subagent „${title}“ ist fertig.`,
     systemError: (title: string) => `${title}: Ich habe wegen eines Fehlers angehalten`,
     verifyGateTitle: "Pflichtprüfung",
     verifyGateText: "Alfred schickt den Agenten zurück: Eine geänderte Seite muss `alfred verify` bestehen.",

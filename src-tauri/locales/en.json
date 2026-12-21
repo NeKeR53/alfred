@@ -1793,6 +1793,7 @@
   "Un skill « {name} » est déjà dans l’espace de travail.": "A skill “{name}” is already in the workspace.",
   "Un travail long se confie, pour que tu restes disponible. {0}": "Long work is handed over, so that you stay available. {0}",
   "Un webhook ne peut déclencher qu’une fonction de son propre module.": "A webhook can trigger only a function of its own module.",
+  "Un worker est un sous-agent de ton harnais (Agent, spawn_agent, sous-agent) : lance-le ici, en arrière-plan, avec la mission complète. Il a tes droits, l’utilisateur le voit et l’arrête avec toi, et son résultat te revient dans cette conversation. Puis termine ton tour.": "A worker is a sub-agent of your harness (Agent, spawn_agent, subagent): launch it here, in the background, with the full mission. It has your rights, the user sees it and stops it with you, and its result comes back to this conversation. Then end your turn.",
   "Une action d’entrée a un identifiant, un libellé et une icône Lucide.": "An entry action has an ID, a label and a Lucide icon.",
   "Une adresse ouverte par une page ne contient pas d’identifiants.": "An address opened by a page contains no credentials.",
   "Une conversation lancée par une page ne crée pas de fonction.": "A conversation started by a page does not create functions.",

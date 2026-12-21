@@ -146,6 +146,8 @@ Raison : réutiliser les fonctions évite un second moteur d’exécution (le ca
 - **Il lit aussi la mémoire et prévient** (AP-21) : `memory_search`, `memory_read` et `notify` (pour un agent à fiche, si sa fiche a la capacité `notifications`). Il n’écrit pas dans la mémoire.
 - **Il ne pose pas de question** : la consigne le lui dit. Une question ou une demande d’accord restée sans réponse finit à la durée maximale.
 - **Il peut déléguer** (AP-25) : 5 tâches au plus par passage, à des délégués qui gardent ces limites, dans un sous-dossier de son dossier. Il les attend dans son tour (`task_status --wait`) ; ceux qui travaillent encore s’arrêtent à la fin du passage.
+- **Il peut lancer des sous-agents de son harnais** (AP-87) : ils ont ses droits et s’arrêtent avec le passage, au plus tard
+  à sa durée maximale. La limite de 5 tâches ne les compte pas.
 - **Durée maximale** : 15 minutes par défaut, de 1 à 120. Au-delà, la coquille arrête la conversation ; le passage compte comme un échec.
 - **Un passage à la fois** par automatisation (A-8) : chaque passage a sa propre conversation.
 - Fiche avec la permission `brouillon` : ses écritures autres qu’un brouillon attendent l’accord, même pendant un passage (AP-32).

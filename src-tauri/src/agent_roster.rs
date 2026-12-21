@@ -1378,7 +1378,7 @@ fn instructions_for(space: &Space, agent: &Agent, delegate: bool) -> String {
     if delegate {
         lines.extend(delegate_lines(space, agent));
     } else {
-        lines.push("Travail en parallèle : pour des parties indépendantes de ta mission, ou plusieurs demandes sans lien, `alfred delegate` lance tes propres délégués (sans `agent`). Ils ont ton périmètre (skills, dossiers, capacités, accords), jamais plus, et ne parlent à aucun agent. Si ton harnais lance ses propres sous-agents (Agent, spawn_agent, sessions filles), dis-leur de n’utiliser aucune commande `alfred` qui parle à un agent ou en crée (`ask_agent`, `tell_agent`, `request_mission`, `delegate`, `propose_agent`, `create_automation`) : seul toi le fais.".into());
+        lines.push("Travail en parallèle : pour des parties indépendantes de ta mission, ou plusieurs demandes sans lien, lance des sous-agents de ton harnais (Agent, spawn_agent, sous-agent), en arrière-plan : ce sont tes workers. Ils ont tes droits, l’utilisateur les voit et les arrête avec toi, et leur résultat te revient ici. Dis-leur de n’utiliser aucune commande `alfred` qui parle à un agent ou en crée (`ask_agent`, `tell_agent`, `request_mission`, `delegate`, `propose_agent`, `create_automation`) : seul toi le fais.".into());
         lines.extend(shared_lines(space, &definition.id));
     }
     lines.push("Vouvoie l’utilisateur, sans jargon : tes réponses peuvent être lues à voix haute. Réponds en français.".into());
@@ -1749,6 +1749,10 @@ pub fn spends_small_task(state: &AppState, conversation: &str, name: &str) -> Op
     if !HANDS_ON_TOOLS.contains(&name) || !hands_off(state, conversation) || crate::pill::meeting::answering(conversation) {
         return None;
     }
+    // Un sous-agent natif porte le jeton de sa conversation : pendant qu’il travaille, l’appel est sans doute le sien.
+    if crate::agents::session::workers_of(state, conversation) > 0 {
+        return None;
+    }
     let turn = crate::agents::session::turn_of(state, conversation);
     let mut calls = small_tasks().lock().ok()?;
     let entry = calls.entry(conversation.to_string()).or_default();
@@ -1799,7 +1803,7 @@ fn whom_to_entrust(state: &AppState) -> String {
     } else {
         format!("Un de ces agents couvre la demande, par sa mission ou par ses skills : `alfred send_to_agent --agent <id> \"mission complète\"`.\n{}\nAucun ne la couvre :", agents.join("\n"))
     };
-    format!("{team} `alfred send_to_agent \"mission complète\"`, sans `--agent`, lance un worker. Termine ton tour sans dire à qui tu l’as confié : l’utilisateur attend le résultat, qui te revient ici.")
+    format!("{team} {WORKER_IS_NATIVE}")
 }
 
 /// Outils d’équipe refusés à Builder et à ses délégués : il ne fait que des pages et des modules (AP-37).
@@ -1869,9 +1873,9 @@ pub fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ));
         list.push(tool(
             "send_to_agent",
-            "Confie une mission, même courte : elle avance dans sa propre conversation, et son compte rendu revient ici comme un message. `agent` : l’agent du métier (`alfred agents` les liste) ; omis, un worker temporaire avec tes accès (services, skills, données). `mission` : l’objectif complet (il ne voit pas cette conversation). `key` : titre court montré à l’utilisateur (« Lire les mails »). `module`, pour un worker seulement : un module qui a son propre modèle (erreur `module-model`). Plusieurs parties indépendantes : une commande par partie. Termine ton tour ensuite.",
-            json!({ "mission": { "type": "string" }, "agent": { "type": "string" }, "key": { "type": "string" }, "module": { "type": "string" } }),
-            &["mission"],
+            "Confie une mission à un agent, même courte : elle avance dans son fil, et son compte rendu revient ici comme un message. `agent` : l’agent du métier (`alfred agents` les liste). `mission` : l’objectif complet (il ne voit pas cette conversation). `key` : titre court montré à l’utilisateur (« Lire les mails »). Sans agent qui couvre la demande, un worker est un sous-agent de ton harnais, lancé ici ; le travail sur un module qui a son propre modèle (erreur `module-model`) passe par `alfred delegate` avec `module`. Termine ton tour ensuite.",
+            json!({ "mission": { "type": "string" }, "agent": { "type": "string" }, "key": { "type": "string" } }),
+            &["mission", "agent"],
         ));
     }
     if agent != ALFRED && !delegate {
@@ -1954,14 +1958,14 @@ fn list_for_agent(state: &AppState) -> AppResult<Value> {
     Ok(json!({ "agents": agents }))
 }
 
-/// Mission confiée par Alfred : une tâche de la délégation, menée par l’agent visé dans sa conversation, ou par un
-/// worker (délégué d’Alfred, AP-45) si aucun agent n’est nommé.
+/// Mission confiée par Alfred : une tâche de la délégation, menée par l’agent visé dans sa conversation. Un worker
+/// n’est plus une conversation : c’est un sous-agent natif du harnais (AP-87).
 pub(crate) fn send_to_agent(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
     if agent_of(state, conversation) != ALFRED {
         return Err(AppError::new("Seul Alfred confie des missions ; entre agents, `ask_agent` et `tell_agent`."));
     }
     let Some(target) = opt_arg::<String>(args, "agent")?.filter(|agent| !agent.trim().is_empty()) else {
-        return send_to_worker(state, conversation, args);
+        return Err(AppError::new(WORKER_IS_NATIVE));
     };
     if target == ALFRED {
         return Err(AppError::new("Un agent ne s’écrit pas à lui-même."));
@@ -1985,34 +1989,8 @@ pub(crate) fn send_to_agent(state: &AppState, conversation: &str, args: &Value) 
     }
 }
 
-/// Titre d’un worker sans `key` : le début de sa mission, dans la limite d’une clé de tâche (60 octets).
-fn worker_key(mission: &str) -> String {
-    let mut key: String = mission.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(48).collect();
-    while key.len() > 60 {
-        key.pop();
-    }
-    key.trim_end().to_string()
-}
-
-/// Worker : un délégué d’Alfred, avec ses accès, son harnais et son autonomie.
-fn send_to_worker(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
-    let mission = trimmed(&arg::<String>(args, "mission")?);
-    let key = opt_arg::<String>(args, "key")?
-        .map(|key| key.trim().to_string())
-        .filter(|key| !key.is_empty())
-        .unwrap_or_else(|| worker_key(&mission));
-    let mut task = json!({ "key": key, "goal": mission, "mode": crate::agents::delegation::widest_mode(state, conversation) });
-    if let Some(module) = opt_arg::<String>(args, "module")? {
-        task["module"] = json!(module);
-    }
-    match crate::agents::delegation::call(state, conversation, "delegate", &json!({ "tasks": [task] })) {
-        Some(result) => result.map(|mut value| {
-            value["next"] = json!("Worker lancé. Son compte rendu reviendra ici comme un message : termine ton tour sans annoncer que tu l’as confié.");
-            value
-        }),
-        None => Err(AppError::new("La délégation est indisponible.")),
-    }
-}
+/// Un worker : un sous-agent natif, lancé dans la conversation (AP-87).
+pub const WORKER_IS_NATIVE: &str = "Un worker est un sous-agent de ton harnais (Agent, spawn_agent, sous-agent) : lance-le ici, en arrière-plan, avec la mission complète. Il a tes droits, l’utilisateur le voit et l’arrête avec toi, et son résultat te revient dans cette conversation. Puis termine ton tour.";
 
 /// Appel d’un outil des agents ; `None` si ce n’en est pas un.
 pub fn call(state: &AppState, conversation: &str, name: &str, args: &Value) -> Option<AppResult<Value>> {
@@ -2286,7 +2264,7 @@ mod tests {
         assert_eq!(refused.iter().filter(|refused| **refused).count(), 1, "{refused:?}");
         assert_eq!(refused.last(), Some(&true));
         let more = spends_small_task(&state, "fil", "run").unwrap().message;
-        assert!(more.contains("- Mails (`mails`)") && more.contains("lance un worker"), "{more}");
+        assert!(more.contains("- Mails (`mails`)") && more.contains("sous-agent de ton harnais"), "{more}");
         let long = cli("fil", json!(["job_start", "x"])).await.unwrap_err().message;
         assert!(long.contains("send_to_agent"), "{long}");
         for name in HANDS_ON_TOOLS.iter().chain(&["job_start"]) {
@@ -2297,18 +2275,10 @@ mod tests {
         for name in ["api", "memory_search", "meeting_start", "create_automation", "propose_agent"] {
             assert!(refuses_hands_on(&state, "fil", name).is_none() && spends_small_task(&state, "fil", name).is_none(), "{name}");
         }
-        // Sans `--agent` : un worker, titré par sa mission, délégué d’Alfred, qui travaille.
-        let sent = cli("fil", json!(["send_to_agent", "Lis les 10 derniers mails et résume-les."])).await.unwrap();
-        assert!(sent["next"].as_str().unwrap().contains("Worker lancé"), "{sent}");
-        let claimed = crate::agents::delegation::claim(&state, None, &[], &[]).unwrap();
-        assert_eq!(claimed.len(), 1);
-        assert!(claimed[0]["agent"].is_null(), "{claimed:?}");
-        assert_eq!(claimed[0]["goal"], "Lis les 10 derniers mails et résume-les.");
-        assert_eq!(claimed[0]["key"], "Lis les 10 derniers mails et résume-les.");
-        crate::agents::delegation::attach(&state, claimed[0]["id"].as_str().unwrap(), "worker").unwrap();
-        assert!(!hands_off(&state, "worker"));
-        assert!(listed("worker").iter().any(|tool| tool == "db_query"));
-        assert!(worker_key(&"é".repeat(80)).len() <= 60);
+        // Sans `--agent` : plus de conversation à part, le worker est un sous-agent natif (AP-87).
+        let refused = cli("fil", json!(["send_to_agent", "Lis les 10 derniers mails et résume-les."])).await.unwrap_err().message;
+        assert!(refused.contains("sous-agent de ton harnais"), "{refused}");
+        assert!(crate::agents::delegation::claim(&state, None, &[], &[]).unwrap().is_empty());
     }
 
     /// AP-82 : le skill d’un agent est à lui. Refusé à Alfred et à ses workers, jamais à l’agent, à ses délégués ni à ses

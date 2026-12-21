@@ -372,6 +372,8 @@ pub struct Sink {
     plan_calls: Arc<Mutex<PlanCalls>>,
     /// Ce que l’agent lit dehors, et les commandes qui en viendraient (AP-86).
     watch: Option<Arc<crate::agent_outside::Watch>>,
+    /// Sous-agents natifs au travail : les workers de la conversation (AP-87).
+    workers: Arc<Mutex<std::collections::HashSet<String>>>,
 }
 
 impl Sink {
@@ -399,6 +401,17 @@ impl Sink {
     pub fn emit(&self, event: HarnessEvent) {
         if let (Some(watch), HarnessEvent::Activity(activity) | HarnessEvent::TaskActivity { activity, .. }) = (&self.watch, &event) {
             watch.observe(activity);
+        }
+        if let HarnessEvent::Task(task) = &event {
+            if task.kind == super::event::TaskKind::Agent {
+                if let Ok(mut workers) = self.workers.lock() {
+                    if task.status.finished() {
+                        workers.remove(&task.task_id);
+                    } else {
+                        workers.insert(task.task_id.clone());
+                    }
+                }
+            }
         }
         if let HarnessEvent::Activity(activity) = &event {
             if self.plan_calls.lock().is_ok_and(|mut calls| !calls.shows(activity)) {
@@ -579,6 +592,11 @@ pub fn autonomy_of(state: &AppState, conversation: &str) -> Option<Autonomy> {
 /// session.
 pub fn harness_of(state: &AppState, conversation: &str) -> Option<Harness> {
     entry_of(state, conversation).map(|entry| entry.harness.clone())
+}
+
+/// Sous-agents natifs de la conversation encore au travail : ses workers (AP-87).
+pub fn workers_of(state: &AppState, conversation: &str) -> usize {
+    entry_of(state, conversation).and_then(|entry| entry.sink.workers.lock().ok().map(|workers| workers.len())).unwrap_or(0)
 }
 
 /// Tour de la conversation auquel l’agent travaille (`TASK_TURN`, `MISSION_TURN`… de la coquille) ; `None` sans session.
@@ -921,6 +939,7 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
         handle: handle.clone(),
         plan_calls: Default::default(),
         watch: crate::agent_outside::Watch::of(state, &options).map(Arc::new),
+        workers: Default::default(),
     };
     let own_sink = sink.clone();
     let autonomy = options.autonomy;

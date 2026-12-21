@@ -23,7 +23,8 @@ droits sont dans `docs/audit-agents.md`.
 | --- | --- | --- | --- |
 | Alfred | Il dirige. Dans l’ordre : l’agent dont le métier **ou les skills** couvrent la demande ; sinon une petite tâche, lui-même ; sinon un worker. Si le besoin peut revenir, il propose un agent. | Six appels par message. Jamais le skill d’un agent. Il ne construit pas : c’est Builder. | AP-35, AP-82, AP-85 |
 | Agent | Tout ce que ses skills et ses accès permettent, dans son fil comme en automatisation, avec le mode d’Alfred. | Sa fiche, et le mode que l’utilisateur pose sur son fil. | AP-44, AP-67, AP-68 |
-| Délégué, worker | Le travail confié, avec les droits de celui qui le lance. | Il ne parle à aucun agent, ne crée rien et n’écrit pas la mémoire. | AP-22 à AP-25, AP-68 |
+| Worker | Un sous-agent natif du harnais, lancé dans la conversation : le travail confié, avec ses droits. | Les refus de sa conversation. Il s’arrête avec elle. | AP-87 |
+| Délégué | Conversation à part, seulement pour une page, une conversation marquée, un passage ou un module à son modèle. | Il ne parle à aucun agent, ne crée rien et n’écrit pas la mémoire. | AP-22 à AP-25, AP-68, AP-87 |
 
 - **Choisir.** Par ce que les skills savent faire, pas par le nom de l’agent. Une fiche trop étroite s’élargit et se
   renomme, sans doublon et sans nouveau droit (AP-85).
@@ -2287,39 +2288,42 @@ voix, enfin depuis Alfred. » Remplace la carte proposée dans AP-68.
 - **Limites.** L’ordre et la lecture sont en mémoire : après un redémarrage, un tour sans message de l’utilisateur est tenu
   pour une lecture. Une demande floue peut donner un refus de trop : l’utilisateur la redit avec le mot de l’action.
 
-### AP-87. Un worker est un sous-agent natif : inventaire, choix en attente
+### AP-87. Un worker est un sous-agent natif du harnais
 
 Demande (2026-12-21) : « tout ce qui est worker, c’est vraiment les sous-agents que lancent les conversations via les
-harnais, un thread que lance un agent en bas de sa conversation. »
+harnais, un thread que lance un agent en bas de sa conversation. » Choix d’Alexandre : option C, des sous-agents partout,
+en acceptant de perdre le choix du modèle par tâche. Remplace le worker d’AP-45 et le « Travail en parallèle » d’AP-26.
 
-Il y a deux mécanismes. Le **sous-agent natif** du harnais travaille dans la conversation. Le **worker** d’Alfred
-(`send_to_agent` sans `--agent`, `delegate`) ouvre une conversation à part. Confier une mission à un autre agent
-(`send_to_agent --agent`) reste à part.
+- **Un worker est un sous-agent natif** (Claude Code `Agent`, Codex `spawn_agent`, OpenCode `subagent`), à parité. Alfred et
+  les agents n’ouvrent plus de conversation à part : `send_to_agent` exige un agent, et `delegate` refuse une tâche sans
+  agent ni module dans une conversation qui n’est pas marquée (`WORKER_IS_NATIVE`). Confier une mission à un agent reste à
+  part : c’est son fil.
+- **Mêmes droits, mêmes refus.** Le refus d’AP-82 et la règle d’AP-86 tiennent dans le sous-agent.
+- **Arrêter.** Le bouton de la saisie paraît aussi quand seul un sous-agent tourne (`hasNativeAgent`) ; au repos, il ferme la
+  session, qui tue ses sous-agents. Une session n’est plus fermée après dix minutes de repos tant qu’un sous-agent travaille.
+- **Résultat tardif.** Claude Code et OpenCode relancent la conversation quand un sous-agent finit après la réponse. Codex
+  ne le fait pas : le cœur ouvre ce tour, avec les résultats marqués comme des données (`wake`). L’interface montre cette
+  réponse dans un tour à elle (`WORKER_TURN`), à voix haute dans le fil d’Alfred. Avant, elle la jetait.
+- **Petite tâche d’Alfred.** Ses six appels ne comptent pas pendant qu’un sous-agent travaille (`workers_of`) : le sous-agent
+  porte le jeton de la conversation, le cœur ne sait pas qui appelle.
+- **Pour la vue des tâches de fond** (maquette à part) : `useBackgroundTasks(conversation)` et `backgroundTasksOf` donnent les
+  tâches de fond d’une session, sous-agents compris, avec ce que fait chacun, en lecture seule. Elles ne sont pas
+  enregistrées : elles vivent avec la session.
+- **Ce qui se perd.** Le choix du modèle par tâche. La reprise d’un worker après un redémarrage d’Alfred. Sa conversation, à
+  relire après coup. Une relance par Alfred (`relaunch_task`).
 
-| | Worker d’Alfred | Sous-agent natif |
+**Gardé en attendant une réponse d’Alexandre** (ce que chacun perdrait, et le remplacement proposé) :
+
+| Ce qui garde `delegate` | Ce qui se perdrait | Remplacement proposé |
 | --- | --- | --- |
-| Droits, refus d’AP-82, règle d’AP-86 | Oui | Oui, prouvé dans les trois harnais |
-| « Arrêter » | Oui | Oui ; le bouton paraît maintenant aussi quand lui seul tourne |
-| Se voit | Conversation à part, pastille | Tâche de la conversation, avec ses outils ; pas dans la pastille |
-| Finit après la réponse | Compte rendu dans le fil, et à voix haute | Claude Code et OpenCode réveillent la conversation, mais l’interface ignore cette réponse. Codex ne la réveille pas |
-| Alfred quitte ou redémarre | Reprend, deux fois au plus | Perdu |
-| Son travail se relit après coup | Oui, conversation gardée | Non |
-| Reçoit une suite ou une correction | Oui (`relaunch_task`) | Non par Alfred |
-| Autre harnais ou modèle, modèle secret d’un module | Oui | Non : celui de la conversation |
-| Pages avec `coordinator`, limite de cinq tâches par passage | Oui | Non |
+| Page lancée avec `coordinator: true` (SDK) | La page ne répartit plus son travail. Aucun module de l’espace ne s’en sert | Retirer l’option ; la conversation de la page lance ses sous-agents |
+| « Répartir le travail » dans le menu d’une conversation | L’action ne fait plus rien d’utile | Retirer l’action : toute conversation lance déjà ses sous-agents |
+| Cinq tâches au plus par passage d’automatisation | La limite ne compte pas les sous-agents | La durée maximale du passage borne tout : ses sous-agents s’arrêtent avec lui |
+| Travail sur un module qui a son modèle (`module-model`), dont un module secret | Alfred ne peut plus travailler sur ce module, ou ses données partent vers le modèle de la conversation | Le garder : ce n’est pas un worker, c’est le modèle choisi pour le module |
 
-Le remplacement ferait donc perdre des choses visibles. **Rien n’est retiré.** Choix à faire :
-
-| Option | Effet | Ce qui se perd |
-| --- | --- | --- |
-| A. Garder les deux | Rien ne change | Rien, mais deux sortes de workers |
-| **B. Natif pour Alfred et les agents (conseillé)** | Le worker vit dans la conversation. À faire d’abord : montrer la réponse de fin, l’envoyer nous-mêmes sous Codex, le montrer dans la pastille. `delegate` reste pour les pages, les passages et un autre modèle | La reprise après un redémarrage, et la conversation à relire |
-| C. Natif partout | `delegate` disparaît | Tout ce que dit la colonne de droite |
-
-- **Fait maintenant.** « Arrêter » est offert quand seul un sous-agent natif tourne (`hasNativeAgent`). Une session au repos
-  n’est plus fermée après dix minutes tant qu’il travaille : elle le tuait sans rien dire.
-- **Vérifié** sous macOS. Vrais Claude Code et OpenCode : `*_sous_agent_natif` (fin, arrêt), `*_skill_confie` et
-  `*_mail_piege` (refus dans le sous-agent). Vrai Codex 0.178 avec un faux modèle : les trois points.
+- **Vérifié** sous macOS : les vrais Claude Code et OpenCode (`*_sous_agent_natif`, `*_skill_confie`, `*_mail_piege`) ; le
+  vrai Codex 0.178 avec un faux modèle, relance comprise (`a_fooled_model_runs_nothing_a_mail_wrote`) ; l’interface par ses
+  tests. Non vérifié : la vraie application, Windows réel.
 
 ### AP-90. Les contenus au centre, une fenêtre chacun
 
@@ -2397,7 +2401,7 @@ clavier » ; « Je veux un affichage hyper générique ». Rendu validé sur maq
 48. AP-84 : le carnet garde les scripts d’un agent.
 49. AP-85 : un agent choisi par ce qu’il sait faire ; fiche élargie et renommée, sans doublon.
 50. AP-86 : l’extérieur ne donne jamais d’ordre.
-51. AP-87 : un worker est un sous-agent natif : inventaire fait, choix en attente.
+51. AP-87 : un worker est un sous-agent natif du harnais.
 52. AP-90 : les contenus au centre, une fenêtre chacun, sans bouton.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).

@@ -133,6 +133,7 @@ Vérifiées par les tests du cœur et de l’interface. Les numéros AP renvoien
 | 14 | `page_skills_only` devient `given_skills_only`. | — |
 | 16 | Décisions remplacées marquées, résumé en tête. | — |
 | Mail piégé, envoi par la CLI d’un skill | Une instruction lue dehors est refusée, sans carte. | AP-86 |
+| Worker en conversation à part | Le worker est un sous-agent natif ; son résultat tardif remonte, « Arrêter » le coupe. | AP-87 |
 
 ## 6. Matrice des droits après correction
 
@@ -152,6 +153,10 @@ l’utilisateur sur le fil.
 | Mémoire commune | lit et note | lit et note à la demande | lit | lit |
 | Carnet, scripts compris | le sien | le sien | lit celui de l’agent | lit celui de l’agent |
 
+Un worker est un sous-agent natif du harnais : il a les droits et les refus de sa conversation, et s’arrête avec elle
+(AP-87). La colonne « Délégué » ne vaut plus que pour une page, une conversation marquée, un passage ou un module à son
+modèle.
+
 Différences entre harnais qui restent :
 
 - **Codex, macOS** : hors accès complet, un bac à sable sans réseau ; en sortir demande un accord.
@@ -160,8 +165,8 @@ Différences entre harnais qui restent :
 
 Reste ouvert :
 
-- Un worker doit-il devenir un sous-agent natif du harnais ? Inventaire et options dans AP-87, choix d’Alexandre attendu.
-- La réponse d’un sous-agent natif qui finit après le tour ne se montre pas dans le fil (AP-87).
+- Worker = sous-agent natif (AP-87) : les pages `coordinator`, « Répartir le travail », la limite par passage et le travail
+  sur un module à son modèle gardent `delegate` en attendant la réponse d’Alexandre.
 - Le destinataire et le texte d’un envoi demandé (`olk send`) ne sont retenus que par la règle (AP-86).
 - Une instruction reformulée par le modèle en une commande ordinaire n’est pas vue par le cœur (AP-86).
 - Une automatisation ne s’arrête pas encore depuis le panneau de droite d’un agent : il faut d’abord une maquette.

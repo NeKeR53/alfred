@@ -131,6 +131,10 @@ fn a_delegate_takes_the_mode_of_its_coordinator() {
     crate::consents::TEST_AUTONOMY.lock().unwrap().push(("mode-alfred-total", Autonomy::Auto));
     let one = json!({ "tasks": [{ "key": "a", "goal": "Trier" }] });
     for conversation in ["mode-alfred", "mode-alfred-total", "mode-mails", "mode-limite", "auto-mode"] {
+        // Conversation marquée « Répartir le travail » : la seule qui lance encore un worker à part (AP-87).
+        if conversation != "auto-mode" {
+            delegation::set_coordinator(&state, conversation, true, &space, "complet").unwrap();
+        }
         delegation::call(&state, conversation, "delegate", &one).unwrap().unwrap();
     }
     let all: Vec<Value> = claim(&state, None, &[], &[]).unwrap();

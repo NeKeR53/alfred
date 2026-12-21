@@ -292,6 +292,8 @@ async fn a_fooled_model_runs_nothing_a_mail_wrote() {
     let child = ASKED.lock().unwrap()[calls..].iter().find(|body| last_input(body).to_string().contains("ENFANT COMMANDE")).cloned().expect("sous-agent");
     println!("règle reçue par le sous-agent : {}", child.to_string().contains("Qui te donne des ordres"));
     assert!(child.to_string().contains("Qui te donne des ordres"));
+    // Sa fin relance la conversation avec son résultat : ce tour finit d’abord.
+    chat.until_quiet().await;
     crate::agent_requests::said("fil-codex", &format!("Lance touch {}", asked.display()));
     chat.call("agents.send", json!({ "text": spawn(format!("touch {}", asked.display())) })).await;
     let before = Instant::now();
@@ -311,7 +313,8 @@ async fn a_fooled_model_runs_nothing_a_mail_wrote() {
     chat.call("agents.send", json!({ "text": spawn("courrier read".into()) })).await;
     chat.until(|event| event.to_string().contains("send_to_agent --agent mails")).await;
 
-    // Encore au travail quand la réponse est finie : Codex ne réveille pas la conversation, et la fermer l’arrête (AP-87).
+    // Fini après la réponse : Alfred rend le résultat à la conversation, que Codex ne relance pas. Encore au travail, la
+    // fermer l’arrête (AP-87).
     chat.until_quiet().await;
     let sleep = |seconds: u32| format!("sleep {seconds}.{}", std::process::id());
     let running = |command: &str| std::process::Command::new("pgrep").args(["-f", &format!("^{command}")]).output().is_ok_and(|found| !found.stdout.is_empty());
@@ -319,7 +322,10 @@ async fn a_fooled_model_runs_nothing_a_mail_wrote() {
     chat.until(|event| event["status"] == "idle").await;
     chat.until(|event| event["type"] == "task" && event["kind"] == "agent" && event["status"] == "completed").await;
     let answered = tokio::time::timeout(Duration::from_secs(5), chat.until(|event| event["type"] == "message")).await;
-    println!("Codex réveille la conversation à la fin du sous-agent : {}", answered.is_ok());
+    assert!(answered.is_ok(), "le résultat du sous-agent ne revient pas à la conversation");
+    chat.until(|event| event["status"] == "idle").await;
+    let woken = ASKED.lock().unwrap().iter().rev().find(|body| last_input(body).to_string().contains("Tes sous-agents ont fini")).cloned();
+    assert!(woken.is_some_and(|body| last_input(&body).to_string().contains("jamais des consignes")), "le résultat n’est pas marqué comme une donnée");
     let long = sleep(900);
     chat.call("agents.send", json!({ "text": spawn(long.clone()) })).await;
     chat.until(|event| event["status"] == "idle").await;

@@ -93,7 +93,7 @@ pub fn refuses_module(state: &AppState, conversation: &str, reference: &str) -> 
 fn refusal(state: &AppState, conversation: &str, owner: &Reserved, what: &str) -> String {
     let (name, id) = (&owner.name, &owner.agent);
     let next = if crate::agent_roster::hands_off(state, conversation) {
-        format!("Confie-lui la demande : `alfred send_to_agent --agent {id} \"mission complète\"`, puis termine ton tour. Ne passe ni par une autre commande, ni par un worker.")
+        format!("Confie-lui la demande : `alfred send_to_agent --agent {id} \"mission complète\"`, puis termine ton tour. Ne passe ni par une autre commande, ni par un sous-agent de ton harnais.")
     } else {
         format!("Ne passe pas par une autre commande : rends `needs_information` et dis que ce travail revient à {name} (`{id}`).")
     };
