@@ -817,9 +817,9 @@ n’avaient que leurs outils de construction et de pastille.
   `memory_*`, automatisations, `wait_for_event`.
 - **Sécurité.** AP-5 s’applique : une fonction qui écrit, lancée en tâche de fond, attend la même carte d’accord que
   `alfred run`, sauf permission « agir chez un service ». Démarrer l’écoute du micro et du son du système est une
-  action sensible : la première fois dans une conversation, une carte d’accord (« Je lance l’écoute de la réunion ? »),
-  doublée dans la pastille comme toute carte d’accord ; sauf la permission « Lancer l’écoute d’une réunion » de la
-  fiche. L’activité « J’écoute la réunion » (AP-10) reste visible tant que l’écoute tourne ; « Ouvrir » mène à la
+  action sensible : pour un agent à fiche, la première fois dans une conversation, une carte d’accord (« Je lance
+  l’écoute de la réunion ? »), doublée dans la pastille comme toute carte d’accord ; sauf la permission « Lancer
+  l’écoute d’une réunion » de la fiche. Avec Alfred, la demande vaut accord, sans carte (2026-12-21). L’activité « J’écoute la réunion » (AP-10) reste visible tant que l’écoute tourne ; « Ouvrir » mène à la
   conversation de l’agent.
 - **Fiche** : la liste des capacités, à côté des skills. Un agent à fiche n’a que les capacités cochées ; le cœur
   refuse les autres outils, et la CLI ne les montre pas (comme la clôture des skills, `agent_skill_fence.rs`). Alfred
@@ -843,7 +843,7 @@ et les agents d’accord.
   prennent le service choisi dans Réglages, sinon le local), `module_search::query`, `module_semantic::search`,
   `frame.jobs.start`, `jobs.list|get|cancel`. L’accord d’une écriture passe par `code_mode::approve_for_agent`, la même
   règle que `alfred run`.
-- Écoute : carte d’accord par `consents::ask`, une fois par conversation, notée au Journal. Permission `ecoute` de la
+- Écoute : carte d’accord par `consents::ask`, une fois par conversation, notée au Journal ; aucune avec Alfred. Permission `ecoute` de la
   fiche (`agent_roster::listens_freely`) : sans carte. Une tâche déléguée sans cette permission rend
   `needs_information`. L’activité de l’enregistreur (AP-10) mène à la conversation (`activities::meeting_conversation`).
 - Notification : événement `agent:notify` (`ask_ui`), servi par la fenêtre principale (`agentNotify.ts`) : notification
@@ -876,7 +876,9 @@ pas ».
 - `meeting_start` rend la main en 5 s au plus. L’accord et l’enregistreur suivent sur une tâche à part
   (`start_listening`) : l’écoute démarre à l’accord, même tour fini. Une commande relancée rejoint la même carte. Une
   panne que plus aucune commande n’attend va au journal et à l’utilisateur, par une notification.
-- La règle d’accord ne change pas : une fois par conversation, même en « Ne jamais demander ».
+- Accord (décision d’Alexandre, 2026-12-21 : « si je te demande de lancer une écoute, tu lances l’écoute ») : dans une
+  conversation d’Alfred, la demande vaut accord, sans carte. Un autre agent garde la carte, une fois par conversation,
+  sauf permission « ecoute » de sa fiche. Une tâche déléguée n’ouvre toujours pas le micro sans cette permission.
 - Sans réponse après 4 s, la carte va aussi dans la pastille, même si Alfred est devant : la fin du tour retire celle de
   la conversation. Elle y va tout de suite si la demande vient de la pastille. Toute carte d’Alfred se ferme quand sa
   commande est coupée.

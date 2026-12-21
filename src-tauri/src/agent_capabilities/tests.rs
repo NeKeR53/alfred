@@ -62,9 +62,30 @@ async fn run(state: &Shared, conversation: &str, name: &str, args: Value) -> App
     crate::agent_tools::run_tool(state, conversation, name, &args).await
 }
 
+/// Une conversation d’un agent dont la fiche n’a pas la permission « ecoute » : il demande l’accord.
+fn asking(state: &Shared, conversations: &[&str]) {
+    save_by_user(state, &json!({ "name": "Greffier", "mission": "Prend les notes.", "capabilities": ["meetings"] })).unwrap();
+    for conversation in conversations {
+        bind(state, conversation, "greffier").unwrap();
+    }
+}
+
+/// Alfred : la demande de l’utilisateur vaut accord. Aucune carte, même si elle serait refusée.
+#[tokio::test(flavor = "multi_thread")]
+async fn alfred_starts_listening_without_a_card() {
+    let (state, _dir) = test_state();
+    answer("ecoute-alfred", Some("deny"));
+    let reply = run(&state, "ecoute-alfred", "meeting_start", json!({ "title": "Point direct" })).await.unwrap();
+    assert_eq!(reply["meeting"]["id"], "essai-point-direct", "{reply}");
+    assert_eq!(started("Point direct"), 1);
+    assert!(listening(&state, "Point direct").await.is_some(), "la pastille montre l’écoute");
+    run(&state, "ecoute-alfred", "meeting_stop", json!({})).await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn listening_waits_for_the_consent_once_per_conversation_and_its_activity_lives_while_it_runs() {
     let (state, _dir) = test_state();
+    asking(&state, &["ecoute-1", "ecoute-2"]);
     let start = |conversation: &'static str| {
         let state = state.clone();
         async move { run(&state, conversation, "meeting_start", json!({ "title": "Point budget" })).await }
@@ -105,6 +126,7 @@ async fn listening_waits_for_the_consent_once_per_conversation_and_its_activity_
 #[tokio::test(flavor = "multi_thread")]
 async fn a_late_consent_still_starts_the_recording_after_the_command_has_returned() {
     let (state, _dir) = test_state();
+    asking(&state, &["ecoute-lente"]);
     let start = || run(&state, "ecoute-lente", "meeting_start", json!({ "title": "Point lent" }));
     answer("ecoute-lente", Some(crate::agents::session::TEST_WAITS));
     let asked = std::time::Instant::now();
@@ -132,6 +154,7 @@ async fn a_late_consent_still_starts_the_recording_after_the_command_has_returne
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failure_after_the_command_is_gone_reaches_the_user() {
     let (state, _dir) = test_state();
+    asking(&state, &["ecoute-refusee", "ecoute-panne"]);
     let mut events = state.events.subscribe();
     let ask = |conversation: &'static str, title: &'static str, choice: &'static str| {
         let state = state.clone();

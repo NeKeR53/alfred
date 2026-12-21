@@ -11,8 +11,8 @@
 //!   `default`) ; les outils des autres sont retirés de la CLI et refusés par le cœur. Les capacités `always` (mémoire,
 //!   agents) sont à tous. Alfred et Builder ont tout.
 //! - **Accords** : AP-5 pour une fonction qui écrit lancée en tâche de fond (la carte de Code Mode) ; l’écoute du micro
-//!   et du son du système demande l’accord la première fois dans une conversation, sauf permission « ecoute » de la
-//!   fiche. La carte est doublée dans la pastille.
+//!   et du son du système part sans carte quand l’utilisateur la demande à Alfred ; un autre agent demande l’accord la
+//!   première fois dans une conversation, sauf permission « ecoute » de sa fiche. La carte est doublée dans la pastille.
 
 use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
@@ -141,7 +141,7 @@ pub fn tools() -> Vec<Value> {
     vec![
         tool(
             "meeting_start",
-            "Lance l’écoute d’une réunion : Alfred enregistre le micro et le son du système, et transcrit en direct, comme la page Réunions. La première fois dans la conversation, l’utilisateur donne son accord (carte, doublée dans la pastille), sauf permission « ecoute » de ta fiche. Rend la main en 5 s : sans réponse d’ici là, l’écoute démarre seule dès l’accord. La pastille montre « J’écoute la réunion » tant que l’écoute tourne. Lire en cours : `meeting_read` ; arrêter : `meeting_stop`. Guide : `alfred guide capacites`.",
+            "Lance l’écoute d’une réunion : Alfred enregistre le micro et le son du système, et transcrit en direct, comme la page Réunions. Seulement si l’utilisateur le demande. Avec Alfred, l’écoute démarre tout de suite, sans carte ; un autre agent demande l’accord la première fois dans la conversation (carte, doublée dans la pastille), sauf permission « ecoute » de sa fiche. Rend la main en 5 s : l’écoute démarre alors seule, dès l’accord s’il en faut un. La pastille montre « J’écoute la réunion » tant que l’écoute tourne. Lire en cours : `meeting_read` ; arrêter : `meeting_stop`. Guide : `alfred guide capacites`.",
             json!({
                 "title": { "type": "string", "description": "Titre de la réunion ; omis, « Réunion » et la date." },
                 "people": { "type": "array", "items": { "type": "string" }, "description": "Voix connues des personnes présentes (identifiants des voix nommées) : seules elles sont reconnues." },
@@ -303,8 +303,9 @@ enum Consent {
     Barred(AppError),
 }
 
-/// L’écoute du micro et du son du système : accord de l’utilisateur la première fois dans la conversation, quelle que
-/// soit l’autonomie, sauf permission « ecoute » de la fiche.
+/// L’écoute du micro et du son du système. Dans une conversation d’Alfred, la demande de l’utilisateur vaut accord :
+/// pas de carte. Un autre agent demande la première fois dans la conversation, quelle que soit l’autonomie, sauf
+/// permission « ecoute » de sa fiche. Une tâche déléguée n’ouvre jamais le micro sans cette permission.
 async fn consent_to_listen(state: &AppState, conversation: &str) -> Consent {
     if listening_granted().lock().is_ok_and(|granted| granted.contains(conversation)) {
         return Consent::Given;
@@ -317,6 +318,10 @@ async fn consent_to_listen(state: &AppState, conversation: &str) -> Consent {
         return Consent::Barred(AppError::new(
             "Une tâche déléguée ne lance pas l’écoute sans la permission de sa fiche : rends `needs_information`, la coordinatrice demandera.",
         ));
+    }
+    if crate::agent_roster::agent_of(state, conversation) == ALFRED {
+        crate::consents::record(state, conversation, "meeting_start", "Écoute : lancée par Alfred dans la conversation, sans carte d’accord");
+        return Consent::Given;
     }
     let title = crate::i18n::tr("Je lance l’écoute de la réunion ?");
     let detail = crate::i18n::tr("Alfred enregistre le micro et le son de l’ordinateur, et transcrit la réunion. La pastille le montre tant que l’écoute tourne.");

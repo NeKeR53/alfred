@@ -391,7 +391,7 @@ pub fn outside_permission(state: &AppState, conversation: &str) -> Option<Outsid
 }
 
 /// Permission « Lancer l’écoute d’une réunion » de l’agent de la conversation (AP-14). Alfred et Builder n’ont pas de
-/// fiche : ils demandent la première fois dans une conversation.
+/// fiche : Alfred écoute à la demande de l’utilisateur (`agent_capabilities`), Builder demande.
 pub fn listens_freely(state: &AppState, conversation: &str) -> bool {
     let agent = agent_of(state, conversation);
     agent != ALFRED
