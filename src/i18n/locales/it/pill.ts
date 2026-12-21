@@ -23,6 +23,7 @@ export const pill = {
     answer: "Ecco la mia risposta.",
     failed: "Non sono riuscito a finire.",
     report: "Il lavoro è finito.",
+    failure: "Non riuscito",
   },
   approval: {
     context: "Serve un consenso",

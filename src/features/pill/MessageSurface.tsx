@@ -3,7 +3,7 @@
  * ou en plusieurs paragraphes, il passe en carte (`FloatingCard`).
  */
 import { lazy, type ReactNode, Suspense } from "react";
-import { type FloatingAction, FloatingAnswer, FloatingCard, type FloatingUndo, Text } from "socle-ui";
+import { Badge, type FloatingAction, FloatingAnswer, FloatingCard, type FloatingUndo, Stack, Text } from "socle-ui";
 import { useT } from "../../i18n";
 import { AgentIcon } from "../roster/agentIcon";
 import { ALFRED_AGENT } from "../roster/ids";
@@ -39,6 +39,16 @@ export function FormattedText({ text }: { text: string }) {
     <Suspense fallback={<Text>{text}</Text>}>
       <LongText text={text} />
     </Suspense>
+  );
+}
+
+/** Un travail en échec : l’état d’abord, puis la cause (AP-63). */
+export function FailureText({ cause, label }: { cause: string; label: string }) {
+  return (
+    <Stack gap={4}>
+      <Badge tone="danger">{label}</Badge>
+      {cause ? <FormattedText text={cause} /> : null}
+    </Stack>
   );
 }
 

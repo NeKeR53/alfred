@@ -1,0 +1,269 @@
+//! Une autre application utilise-t-elle le micro, ou joue-t-elle du son ? (AP-62) Alfred se tait alors et montre
+//! seulement ce qu’il a à dire : l’utilisateur est en appel, ou écoute quelque chose.
+//!
+//! Rien n’est écouté ni enregistré : seul l’état des flux est lu, sans permission.
+//!
+//! - macOS 14 et plus : les processus audio de CoreAudio (entrée ou sortie en marche).
+//! - Windows : les sessions audio actives de chaque périphérique ; pour le son, leur niveau, car une application peut
+//!   garder une session active sans rien jouer.
+//! - Ailleurs, ou si le système ne répond pas : rien n’est détecté, Alfred parle comme avant.
+//!
+//! Alfred et ses propres processus (sa voix, ses agents) ne comptent pas.
+
+use std::time::Duration;
+
+/// Attente au plus de la réponse du système : CoreAudio peut se bloquer.
+#[cfg(not(test))]
+const MAX_WAIT: Duration = Duration::from_secs(3);
+/// Relevés du niveau du son sous Windows : une voix a des silences courts.
+#[cfg(windows)]
+const SOUND_CHECKS: u32 = 10;
+#[cfg(windows)]
+const SOUND_EVERY: Duration = Duration::from_millis(100);
+/// Niveau (0 à 1) au-dessus duquel une session joue vraiment du son.
+#[cfg(windows)]
+const AUDIBLE: f32 = 0.001;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Elsewhere {
+    /// Une autre application a le micro ouvert : un appel, une dictée.
+    pub mic: bool,
+    /// Une autre application joue du son.
+    pub sound: bool,
+}
+
+impl Elsewhere {
+    /// Alfred doit-il se taire ? Micro pris : toujours, sa voix entrerait dans l’appel. Son seul : sauf si l’utilisateur
+    /// vient de lui parler et attend sa réponse.
+    pub fn silences(self, asked: bool) -> bool {
+        self.mic || (self.sound && !asked)
+    }
+}
+
+/// L’état du moment, lu hors du fil principal.
+#[cfg(not(test))]
+pub async fn now() -> Elsewhere {
+    match tokio::time::timeout(MAX_WAIT, tokio::task::spawn_blocking(read)).await {
+        Ok(Ok(found)) => found,
+        _ => {
+            log::warn!("Micro et son des autres applications non lus : Alfred parle comme d’habitude.");
+            Elsewhere::default()
+        }
+    }
+}
+
+/// Dans les tests, ce que [`tests::pretend`] a posé : le son de la machine de test ne change pas leur résultat.
+#[cfg(test)]
+pub async fn now() -> Elsewhere {
+    *tests::PRETEND.lock().unwrap()
+}
+
+/// Garde les processus qui ne sont pas à Alfred.
+#[cfg(any(target_os = "macos", windows))]
+fn others(pids: Vec<u32>) -> bool {
+    if pids.is_empty() {
+        return false;
+    }
+    let ours = crate::process_tree::ours(&pids);
+    pids.iter().any(|pid| !ours.contains(pid))
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn read() -> Elsewhere {
+    Elsewhere::default()
+}
+
+#[cfg(target_os = "macos")]
+fn read() -> Elsewhere {
+    let running = macos::processes();
+    let using = |pick: fn(&macos::Process) -> bool| others(running.iter().filter(|p| pick(p)).map(|p| p.pid).collect());
+    Elsewhere { mic: using(|process| process.input), sound: using(|process| process.output) }
+}
+
+#[cfg(target_os = "macos")]
+mod macos {
+    use std::ffi::c_void;
+
+    #[repr(C)]
+    struct Address {
+        selector: u32,
+        scope: u32,
+        element: u32,
+    }
+
+    #[link(name = "CoreAudio", kind = "framework")]
+    unsafe extern "C" {
+        fn AudioObjectGetPropertyDataSize(object: u32, address: *const Address, qualifier_size: u32, qualifier: *const c_void, size: *mut u32) -> i32;
+        fn AudioObjectGetPropertyData(object: u32, address: *const Address, qualifier_size: u32, qualifier: *const c_void, size: *mut u32, data: *mut c_void) -> i32;
+    }
+
+    const fn code(text: &[u8; 4]) -> u32 {
+        u32::from_be_bytes(*text)
+    }
+
+    const SYSTEM_OBJECT: u32 = 1;
+    const PROCESSES: u32 = code(b"prs#");
+    const PID: u32 = code(b"ppid");
+    const RUNNING_INPUT: u32 = code(b"piri");
+    const RUNNING_OUTPUT: u32 = code(b"piro");
+
+    pub(super) struct Process {
+        pub pid: u32,
+        pub input: bool,
+        pub output: bool,
+    }
+
+    /// Une propriété faite d’entiers de 32 bits ; vide si le système ne la connaît pas (avant macOS 14).
+    fn values(object: u32, selector: u32) -> Vec<u32> {
+        let address = Address { selector, scope: code(b"glob"), element: 0 };
+        let mut size = 0u32;
+        // SAFETY : adresse et taille valides pendant l’appel.
+        if unsafe { AudioObjectGetPropertyDataSize(object, &address, 0, std::ptr::null(), &mut size) } != 0 {
+            return Vec::new();
+        }
+        let mut found = vec![0u32; size as usize / 4];
+        let mut size = (found.len() * 4) as u32;
+        // SAFETY : le tampon a la taille annoncée ; le système rend la taille écrite, jamais plus grande.
+        if unsafe { AudioObjectGetPropertyData(object, &address, 0, std::ptr::null(), &mut size, found.as_mut_ptr().cast()) } != 0 {
+            return Vec::new();
+        }
+        found.truncate(size as usize / 4);
+        found
+    }
+
+    pub(super) fn processes() -> Vec<Process> {
+        let on = |object, selector| values(object, selector).first().is_some_and(|value| *value != 0);
+        values(SYSTEM_OBJECT, PROCESSES)
+            .into_iter()
+            .filter_map(|object| {
+                let pid = *values(object, PID).first()?;
+                Some(Process { pid, input: on(object, RUNNING_INPUT), output: on(object, RUNNING_OUTPUT) })
+            })
+            .collect()
+    }
+}
+
+#[cfg(windows)]
+fn read() -> Elsewhere {
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+    // SAFETY : COM ouvert et refermé sur ce fil ; les objets de `sessions` sont rendus avant la fermeture.
+    unsafe {
+        let opened = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+        let found = sessions().unwrap_or_else(|error| {
+            log::warn!("Sessions audio de Windows non lues : {error}");
+            Elsewhere::default()
+        });
+        if opened {
+            CoUninitialize();
+        }
+        found
+    }
+}
+
+#[cfg(windows)]
+unsafe fn sessions() -> windows::core::Result<Elsewhere> {
+    use windows::core::Interface;
+    use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
+    use windows::Win32::Media::Audio::{
+        eCapture, eRender, AudioSessionStateActive, EDataFlow, IAudioSessionControl, IAudioSessionControl2, IAudioSessionManager2,
+        IMMDeviceEnumerator, MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
+    };
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
+
+    let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+    // Les sessions actives d’un sens, avec leur processus. Un périphérique qui refuse ne cache pas les autres.
+    let active = |flow: EDataFlow| -> windows::core::Result<Vec<(u32, IAudioSessionControl)>> {
+        let mut found = Vec::new();
+        let endpoints = devices.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE)?;
+        for index in 0..endpoints.GetCount()? {
+            let one = || -> windows::core::Result<Vec<(u32, IAudioSessionControl)>> {
+                let manager: IAudioSessionManager2 = endpoints.Item(index)?.Activate(CLSCTX_ALL, None)?;
+                let list = manager.GetSessionEnumerator()?;
+                let mut sessions = Vec::new();
+                for rank in 0..list.GetCount()? {
+                    let session = list.GetSession(rank)?;
+                    if session.GetState()? != AudioSessionStateActive {
+                        continue;
+                    }
+                    // 0 : les sons du système.
+                    let pid = session.cast::<IAudioSessionControl2>()?.GetProcessId().unwrap_or(0);
+                    if pid != 0 {
+                        sessions.push((pid, session));
+                    }
+                }
+                Ok(sessions)
+            };
+            match one() {
+                Ok(sessions) => found.extend(sessions),
+                Err(error) => log::debug!("Périphérique audio non lu : {error}"),
+            }
+        }
+        Ok(found)
+    };
+    let mic = others(active(eCapture)?.iter().map(|(pid, _)| *pid).collect());
+    // Micro pris : Alfred se tait déjà, le niveau du son n’apprend rien de plus.
+    if mic {
+        return Ok(Elsewhere { mic, sound: false });
+    }
+    let playing = active(eRender)?;
+    let ours = crate::process_tree::ours(&playing.iter().map(|(pid, _)| *pid).collect::<Vec<_>>());
+    let meters: Vec<IAudioMeterInformation> =
+        playing.iter().filter(|(pid, _)| !ours.contains(pid)).filter_map(|(_, session)| session.cast().ok()).collect();
+    if meters.is_empty() {
+        return Ok(Elsewhere::default());
+    }
+    for _ in 0..SOUND_CHECKS {
+        if meters.iter().any(|meter| meter.GetPeakValue().is_ok_and(|peak| peak > AUDIBLE)) {
+            return Ok(Elsewhere { mic, sound: true });
+        }
+        std::thread::sleep(SOUND_EVERY);
+    }
+    Ok(Elsewhere::default())
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    pub(crate) static PRETEND: std::sync::Mutex<Elsewhere> = std::sync::Mutex::new(Elsewhere { mic: false, sound: false });
+
+    #[test]
+    fn a_call_always_silences_alfred_and_sound_only_what_was_not_asked() {
+        let (call, music) = (Elsewhere { mic: true, sound: false }, Elsewhere { mic: false, sound: true });
+        assert!(call.silences(false) && call.silences(true));
+        assert!(music.silences(false) && !music.silences(true));
+        assert!(!Elsewhere::default().silences(false));
+    }
+
+    #[test]
+    fn reading_the_system_never_panics() {
+        // Quelle que soit la machine : une réponse, jamais une panique ni une longue attente.
+        let started = std::time::Instant::now();
+        let _ = read();
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    /// Un lecteur lancé par Alfred ne compte pas : c’est la forme de sa propre voix.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_player_is_seen_by_the_system() {
+        let mut player = std::process::Command::new("/usr/bin/afplay").args(["-v", "0", "/System/Library/Sounds/Submarine.aiff"]).spawn().unwrap();
+        let pid = player.id();
+        let mut seen = false;
+        for _ in 0..40 {
+            if macos::processes().iter().any(|process| process.pid == pid && process.output) {
+                seen = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let mine = !others(vec![pid]);
+        let _ = player.kill();
+        let _ = player.wait();
+        // Une machine sans sortie audio (CI) ne joue rien.
+        if cpal::traits::HostTrait::default_output_device(&cpal::default_host()).is_some() {
+            assert!(seen, "CoreAudio dit quel processus joue du son");
+        }
+        assert!(mine, "un processus d’Alfred n’est pas une autre application");
+    }
+}

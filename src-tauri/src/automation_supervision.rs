@@ -372,7 +372,17 @@ pub fn report_for_user(state: &AppState, space: &Space, id: &str, report: Option
 // Après un passage : alertes (A-32) et exception confiée au responsable (A-28)
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Après le passage : un échec prévient toujours l’utilisateur ; « Me prévenir quand elle agit » le prévient d’une
+/// Le passage d’avant celui de ce compte rendu a-t-il échoué ?
+fn failed_before(db: &Connection, space: &str, automation: &str, report: i64) -> bool {
+    db.query_row(
+        "SELECT status = 'error' FROM automation_reports WHERE space = ?1 AND automation = ?2 AND id < ?3 ORDER BY id DESC LIMIT 1",
+        params![space, automation, report],
+        |row| row.get(0),
+    )
+    .unwrap_or(false)
+}
+
+/// Après le passage : le premier échec d’une panne prévient toujours l’utilisateur ; « Me prévenir quand elle agit » le prévient d’une
 /// action ; une exception réveille le responsable si elle lui est confiée. Un passage normal ne lance aucun tour.
 pub(super) fn after_run(state: &Arc<AppState>, space: &Space, automation: &Automation, result: &AppResult<Value>, trace: &Trace, report: Report) {
     let key = space_key(space);
@@ -390,18 +400,20 @@ pub(super) fn after_run(state: &Arc<AppState>, space: &Space, automation: &Autom
             }),
         );
     };
-    // Alfred le dit (AP-51), sauf si le passage a déjà parlé, ou si l’échec dure : il ne se répète pas à chaque passage.
+    // Alfred dit une action (AP-51), sauf si le passage a déjà parlé. Il montre un échec sans le dire, une fois tant qu’il
+    // dure (AP-63) : le compteur de l’agent et l’Historique gardent les suivants.
     let spoke = [Some(automation.id.as_str()), report.value["conversation"].as_str()]
         .into_iter()
         .flatten()
         .fold(false, |spoke, run| crate::pill::tell::take_told(run) || spoke);
-    let tell = |title: String, body: Option<String>| {
+    let tell = |title: String, body: Option<String>, failed: bool| {
         crate::pill::tell::tell(
             state,
             crate::pill::tell::Told {
                 agent: &report.owner,
                 title: &crate::i18n::translate(&title),
                 body: body.as_deref(),
+                failed,
                 ..Default::default()
             },
         );
@@ -417,9 +429,11 @@ pub(super) fn after_run(state: &Arc<AppState>, space: &Space, automation: &Autom
                 .ok()
                 .flatten()
                 .unwrap_or(false)
+                    // La panne dure : la voir ne la fait pas revenir au passage suivant (AP-63).
+                    || failed_before(&db, &key, &automation.id, report.id)
             });
             if !known {
-                tell(crate::i18n::fr(format!("L’automatisation « {} » a échoué", automation.name)), Some(crate::i18n::translate(&error.message)));
+                tell(crate::i18n::fr(format!("L’automatisation « {} » a échoué", automation.name)), Some(crate::i18n::translate(&error.message)), true);
             }
             let flagged = lock_db(state).and_then(|db| {
                 db.execute("UPDATE automations SET unseen_failure = '1' WHERE space = ?1 AND id = ?2", params![key, automation.id])?;
@@ -429,11 +443,13 @@ pub(super) fn after_run(state: &Arc<AppState>, space: &Space, automation: &Autom
                 log::warn!("échec de l’automatisation {} non signalé : {}", automation.id, error.message);
             }
             state.emit(crate::agent_roster::CHANGED, Value::Null);
-            alert("failure", Some(&error.message));
+            if !known {
+                alert("failure", Some(&error.message));
+            }
         }
         Ok(_) if automation.supervision.notify && trace.acted && !trace.unanswered => {
             if !spoke {
-                tell(crate::i18n::fr(format!("L’automatisation « {} » a agi", automation.name)), None);
+                tell(crate::i18n::fr(format!("L’automatisation « {} » a agi", automation.name)), None, false);
             }
             alert("acted", None);
         }

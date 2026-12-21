@@ -302,7 +302,10 @@ pub async fn say_aloud(state: &Arc<AppState>, phrase: &str) -> AppResult<bool> {
 
 /// Dit la phrase quand son tour vient (AP-38) : une réponse n’en coupe pas une autre et ne parle ni par-dessus une
 /// dictée, ni pendant « Répondre en réunion ». La conversation vocale en cours la dit elle-même, entre deux écoutes.
-pub async fn say_in_turn(state: &Arc<AppState>, phrase: &str) -> AppResult<bool> {
+///
+/// `asked` : l’utilisateur vient de parler à Alfred et attend sa réponse. Un retour de fond, lui, se tait aussi pendant
+/// qu’une autre application joue du son (AP-62). Rend `false` si rien n’est dit : le texte reste affiché.
+pub async fn say_in_turn(state: &Arc<AppState>, phrase: &str, asked: bool) -> AppResult<bool> {
     static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _turn = TURN.lock().await;
     let busy = || super::owner().is_some() || crate::pill::meeting::active();
@@ -312,6 +315,13 @@ pub async fn say_in_turn(state: &Arc<AppState>, phrase: &str) -> AppResult<bool>
             return Ok(true);
         }
         if !busy() {
+            if silenced(asked).await {
+                return Ok(false);
+            }
+            // Le micro d’Alfred a pu s’ouvrir pendant la lecture du système.
+            if busy() {
+                continue;
+            }
             return say_aloud(state, phrase).await;
         }
         if waiting.elapsed() >= MAX_WAIT_FOR_SILENCE {
@@ -320,6 +330,21 @@ pub async fn say_in_turn(state: &Arc<AppState>, phrase: &str) -> AppResult<bool>
         }
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
     }
+}
+
+/// L’utilisateur est en appel, ou écoute autre chose : Alfred montre sans parler (AP-62). Une réunion qu’Alfred enregistre
+/// fait taire ses retours de fond aussi, même sans application d’appel.
+pub async fn silenced(asked: bool) -> bool {
+    if !asked && crate::meetings::alfred::recording() {
+        log::info!("Alfred se tait : une réunion s’enregistre.");
+        return true;
+    }
+    let elsewhere = super::elsewhere::now().await;
+    let silent = elsewhere.silences(asked);
+    if silent {
+        log::info!("Alfred se tait : {}.", if elsewhere.mic { "une autre application utilise le micro" } else { "une autre application joue du son" });
+    }
+    silent
 }
 
 /// Une notification se tait pendant une réponse d’Alfred, une dictée ou une réunion : elle les couperait.
@@ -352,7 +377,7 @@ pub async fn speak_turn(state: &Arc<AppState>, args: &Value) -> AppResult<Value>
     let Some(phrase) = phrase(&conversation, since, &text, question.as_deref()) else {
         return Ok(json!({ "phrase": null, "spoken": false }));
     };
-    let spoken = say_in_turn(state, &phrase).await?;
+    let spoken = say_in_turn(state, &phrase, true).await?;
     Ok(json!({ "phrase": phrase, "spoken": spoken }))
 }
 
@@ -425,6 +450,19 @@ mod tests {
         let yields = yields_notification();
         SPEAKING.store(false, Ordering::Relaxed);
         assert!(yields);
+    }
+
+    #[tokio::test]
+    async fn a_call_in_another_app_silences_alfred() {
+        use crate::voice::elsewhere::{tests::PRETEND, Elsewhere};
+        *PRETEND.lock().unwrap() = Elsewhere { mic: false, sound: true };
+        let music = (silenced(false).await, silenced(true).await);
+        *PRETEND.lock().unwrap() = Elsewhere { mic: true, sound: false };
+        let call = (silenced(false).await, silenced(true).await);
+        *PRETEND.lock().unwrap() = Elsewhere::default();
+        assert_eq!(music, (true, false), "de la musique : un retour de fond se tait, une réponse attendue se dit");
+        assert_eq!(call, (true, true), "un appel : Alfred ne parle jamais par-dessus");
+        assert!(!silenced(true).await);
     }
 
     #[test]

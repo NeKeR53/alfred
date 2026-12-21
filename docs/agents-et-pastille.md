@@ -1911,6 +1911,36 @@ Demande (2026-12-21) : « quand j'appuie sur la croix ça ferme toute la pastill
 - Une réflexion, une écoute ou une conversation vocale en cours continue. Une question fermée attend toujours.
 - Échap, quand la pastille a le focus, ferme la barre (`pill.dismiss`). « Ouvrir » la ferme aussi, comme avant.
 
+### AP-62. Alfred se tait quand l’utilisateur est en appel
+
+Demande (2026-12-21) : « j’ai des notifs toutes les 15 minutes, je suis en audio, il me parle ».
+
+- **Micro ouvert par une autre application** (appel, dictée) : Alfred ne dit rien, même une réponse attendue ; sa voix
+  entrerait dans l’appel. Tout reste montré dans la pastille.
+- **Son joué par une autre application** : les retours de fond et les notifications ne se disent pas. La réponse à une
+  demande faite à la voix se dit toujours.
+- **Réunion qu’Alfred enregistre** : les retours de fond ne se disent pas.
+- « Répondre en réunion » et la conversation vocale continue ne changent pas : l’utilisateur les a lancées.
+- **Détection** (`voice/elsewhere.rs`), lue juste avant de parler, sans permission ni écoute : processus audio de
+  CoreAudio (macOS 14 et plus), sessions audio actives de Windows, avec leur niveau pour le son. Alfred et ses processus
+  ne comptent pas. Système muet : Alfred parle comme avant.
+- **Limites.** Une phrase commencée n’est pas coupée si un appel commence pendant. Une application qui garde le micro
+  ouvert en permanence fait taire Alfred tant qu’elle tourne ; le journal en dit la raison. Une page d’Alfred qui joue
+  du son sous macOS compte comme une autre application.
+
+### AP-63. Un agent qui n’y arrive pas rend une erreur
+
+Demande (2026-12-21) : « un agent n’arrive pas à faire son travail, il renvoie une erreur et visuellement j’ai une
+erreur, plutôt que du texte ». Avant, son passage comptait comme réussi : Alfred redisait la nouvelle à chaque passage.
+Modifie AP-51 et A-32.
+
+- L’agent appelle `alfred notify "<cause>" --failed`. Le passage est noté en échec, avec cette cause.
+- La pastille montre une carte avec « Échec » et la cause. Alfred ne dit plus aucun échec d’automatisation.
+- Une panne qui dure se montre une fois. Elle revient après un passage réussi. Le compteur de l’agent dans le menu et
+  l’Historique gardent les passages suivants.
+- **Limite.** Un agent qui raconte sa panne sans `--failed` reste un compte rendu : la consigne du passage le lui
+  demande, rien ne peut le deviner à coup sûr.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -1947,6 +1977,7 @@ Demande (2026-12-21) : « quand j'appuie sur la croix ça ferme toute la pastill
 32. AP-59 : scripts des skills autorisés et mémoire, sous Windows avec Codex.
 33. AP-60 : la pastille est fine.
 34. AP-61 : « Fermer » ferme le message, pas la pastille.
+35. AP-62 et AP-63 : Alfred se tait pendant un appel ; un agent qui n’y arrive pas rend une erreur.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

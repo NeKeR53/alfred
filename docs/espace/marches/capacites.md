@@ -23,6 +23,7 @@ Ces commandes appellent les services d’Alfred que le SDK donne aux modules. Ri
 | Dire une phrase à voix haute | `alfred say "C’est fait."` |
 | Prévenir l’utilisateur | `alfred notify "Import terminé" --body "42 factures" --tone success` |
 | Dans un passage : faire dire un retour par Alfred | `alfred notify "Paul attend une réponse" --body "Devis du portail" --say "Paul attend votre réponse sur le devis."` |
+| Dans un passage : dire que le travail n’a pas pu se faire | `alfred notify "Connexion à la messagerie refusée" --failed` |
 | Lancer une fonction en tâche de fond | `alfred job_start factures/importer --input '{"mois":"2026-12"}'` |
 | Suivre ou arrêter une tâche de fond | `alfred jobs`, `alfred jobs <id>`, `alfred job_cancel <id>` |
 

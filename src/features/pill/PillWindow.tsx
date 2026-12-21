@@ -44,7 +44,7 @@ import {
   undoAction,
   writeInstead,
 } from "./api";
-import { ALFRED_FACE, cardText, fitsPill, type Message, MessageSurface } from "./MessageSurface";
+import { ALFRED_FACE, cardText, FailureText, fitsPill, type Message, MessageSurface } from "./MessageSurface";
 import { usePill } from "./store";
 
 const OPEN = "open";
@@ -214,7 +214,11 @@ function ReportCard({
       hasFace={false}
       {...(report.agent ? { context: report.agent.name } : {})}
       question={alone ? report.text : (report.title ?? p.card.report)}
-      {...(report.text && !alone ? cardText(report.text) : {})}
+      {...(report.failed
+        ? { content: <FailureText cause={report.text} label={p.card.failure} /> }
+        : report.text && !alone
+          ? cardText(report.text)
+          : {})}
       actions={[{ id: OPEN, label: p.open, icon: <ArrowUpRight aria-hidden="true" /> }]}
       onAction={onAction}
       pending={pending}
@@ -346,7 +350,8 @@ function answerState(
   }
 }
 
-const isPlainReport = (report: ReportPhase) => !report.title && !report.agent && fitsPill(report.text);
+const isPlainReport = (report: ReportPhase) =>
+  !report.failed && !report.title && !report.agent && fitsPill(report.text);
 
 /** Une commande refusée se dit dans la pastille. */
 const say = (error: unknown) => usePill.setState({ error: errorMessage(error) });

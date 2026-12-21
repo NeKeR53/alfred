@@ -208,6 +208,19 @@ it("un résultat court se lit comme une réponse ; celui d’un agent le nomme, 
   const told = await screen.findByRole("region", { name: "Paul attend une réponse" });
   expect(within(told).getByText("Mails")).toBeInTheDocument();
 
+  // Un travail en échec se montre comme une erreur, avec sa cause (AP-63).
+  await show({
+    kind: "report",
+    conversation: "agent:mails",
+    title: "L’automatisation « Relevé » a échoué",
+    text: "Connexion à la messagerie refusée.",
+    agent: { id: "mails", name: "Mails" },
+    failed: true,
+  });
+  const broken = await screen.findByRole("region", { name: "L’automatisation « Relevé » a échoué" });
+  expect(within(broken).getByText("Échec")).toBeInTheDocument();
+  expect(await within(broken).findByText("Connexion à la messagerie refusée.")).toBeInTheDocument();
+
   // Un long compte rendu se lit entier dans la carte (AP-54).
   await show({ kind: "report", conversation: "c9", text: `Tes mails :\n\n- ${LONG}\n- Dernier mail` });
   expect(await screen.findByText("Dernier mail")).toBeInTheDocument();

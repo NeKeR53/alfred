@@ -92,6 +92,18 @@ fn clean(path: &std::path::Path, previous: &[(u32, u32)]) {
     write_registry(path, &kept);
 }
 
+/// Ceux de `pids` qui sont Alfred ou un de ses descendants. Liste des processus illisible : Alfred seul.
+pub(crate) fn ours(pids: &[u32]) -> HashSet<u32> {
+    let parents = parent_map().unwrap_or_default();
+    descendants_of(std::process::id(), pids, &parents)
+}
+
+fn descendants_of(me: u32, pids: &[u32], parents: &HashMap<u32, u32>) -> HashSet<u32> {
+    // Windows réutilise les numéros : la remontée est bornée, une boucle ne la retient pas.
+    let is_ours = |pid: u32| std::iter::successors(Some(pid), |pid| parents.get(pid).copied()).take(32).any(|pid| pid == me);
+    pids.iter().copied().filter(|pid| is_ours(*pid)).collect()
+}
+
 fn track(pid: u32) {
     let Some(path) = REGISTRY.get() else { return };
     let _guard = REGISTRY_LOCK.lock();
@@ -321,6 +333,13 @@ mod tests {
         assert_eq!(tree, vec![11, 12, 13]);
         assert_eq!(owned_tree(20, &parents), None);
         assert_eq!(owned_tree(99, &parents), None);
+    }
+
+    #[test]
+    fn alfred_et_ses_descendants_sont_a_lui() {
+        // 30 et 31 se renvoient l’un à l’autre (numéro réutilisé sous Windows).
+        let parents = HashMap::from([(5, 1), (10, 5), (11, 10), (20, 1), (30, 31), (31, 30)]);
+        assert_eq!(descendants_of(5, &[5, 11, 20, 30, 99], &parents), HashSet::from([5, 11]));
     }
 
     #[cfg(not(windows))]

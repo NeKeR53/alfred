@@ -139,6 +139,9 @@ pub struct Report {
     /// L’agent qui l’a trouvée ; absent : Alfred.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<activities::Worker>,
+    /// Le travail n’a pas pu se faire (AP-63) : la carte montre une erreur, `text` en est la cause.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub failed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -688,7 +691,7 @@ impl Pill {
         }
         // Le dernier compte rendu d’une conversation remplace celui qui n’a pas encore été montré.
         self.reports.retain(|known| known.conversation != conversation || known.title.is_some());
-        self.told(Report { conversation: conversation.to_string(), text: shown, title: None, agent: None });
+        self.told(Report { conversation: conversation.to_string(), text: shown, title: None, agent: None, failed: false });
     }
 
     /// Ce qu’un travail de fond a à dire (AP-51) : chaque nouvelle compte, aucune n’en remplace une autre.
@@ -1227,7 +1230,7 @@ fn spoken(conversation: &str, started: i64, text: &str, entrusts: bool) -> Optio
 /// depuis (AP-38) : son compte rendu paraît, la voix le dit aussi, à son tour.
 async fn speak_reply(state: &Arc<AppState>, generation: u64, conversation: &str, text: &str, started: i64, entrusts: bool) {
     let Some(phrase) = spoken(conversation, started, text, entrusts) else { return };
-    if let Err(error) = crate::voice::reply::say_in_turn(state, &phrase).await {
+    if let Err(error) = crate::voice::reply::say_in_turn(state, &phrase, true).await {
         log::warn!("Réponse de la pastille non dite : {}", error.message);
         let failed = {
             let mut pill = pill();
@@ -1987,7 +1990,7 @@ mod tests {
     use super::*;
 
     fn plain(conversation: &str, text: &str) -> Report {
-        Report { conversation: conversation.into(), text: text.into(), title: None, agent: None }
+        Report { conversation: conversation.into(), text: text.into(), title: None, agent: None, failed: false }
     }
 
     fn question(args: Value, conversation: &str) -> Question {

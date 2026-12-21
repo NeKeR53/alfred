@@ -216,6 +216,7 @@ pub fn tools() -> Vec<Value> {
                 "body": { "type": "string", "description": "Détail en une ou deux phrases." },
                 "say": { "type": "string", "maxLength": crate::voice::reply::MAX_SPOKEN, "description": "Dans un passage : la phrase qu’Alfred dit, sans lien ni liste. Omise : le titre et le détail, s’ils sont courts." },
                 "tone": { "enum": ["info", "success", "warning", "error"], "description": "`info` par défaut." },
+                "failed": { "type": "boolean", "description": "Tu n’as pas pu faire ton travail ; `title` dit la cause. Dans un passage, il est noté en échec et montré comme une erreur, sans voix. Jamais pour une mauvaise nouvelle trouvée en travaillant." },
             }),
             &["title"],
         ),
@@ -658,7 +659,8 @@ async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<V
     if title.trim().is_empty() || title.chars().count() > 120 {
         return Err(AppError::new("Donne un titre de 120 caractères au plus."));
     }
-    let tone = opt_arg::<String>(args, "tone")?.unwrap_or_else(|| "info".into());
+    let failed = opt_arg::<bool>(args, "failed")?.unwrap_or(false);
+    let tone = opt_arg::<String>(args, "tone")?.unwrap_or_else(|| if failed { "error" } else { "info" }.into());
     if !["info", "success", "warning", "error"].contains(&tone.as_str()) {
         return Err(AppError::new("Ton inconnu : info, success, warning ou error."));
     }
@@ -668,6 +670,12 @@ async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<V
     let say = opt_arg::<String>(args, "say")?.map(|say| crate::voice::reply::check(&say)).transpose()?;
     // Un travail de fond ne parle pas à l’utilisateur : Alfred vient le dire et le montrer (AP-51).
     if let Some(passage) = crate::pill::tell::passage_of(state, conversation) {
+        // Le travail n’a pas pu se faire : le passage échoue avec cette cause, et l’alerte d’échec la montre (AP-63).
+        if failed {
+            let cause = body.as_deref().map(str::trim).map_or_else(|| title.trim().to_string(), |body| format!("{}\n\n{body}", title.trim()));
+            crate::pill::tell::declare_failure(conversation, cause);
+            return Ok(crate::pill::tell::failure_answer());
+        }
         crate::pill::tell::tell(
             state,
             crate::pill::tell::Told {
@@ -676,6 +684,7 @@ async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<V
                 body: body.as_deref().map(str::trim),
                 say: say.as_deref(),
                 run: Some(&passage),
+                failed: false,
             },
         );
         return Ok(crate::pill::tell::answer());

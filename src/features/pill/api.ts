@@ -53,7 +53,15 @@ export type PillPhase =
   /** Réponse entière d’Alfred (AP-54) : elle se lit et défile dans la carte. */
   | { kind: "longReply"; conversation: string; text: string }
   /** Compte rendu d’un travail fini hors de la pastille : elle paraît seule et reste jusqu’à « Fermer ». */
-  | { kind: "report"; conversation: string; text: string; title?: string; agent?: { id: string; name: string } }
+  | {
+      kind: "report";
+      conversation: string;
+      text: string;
+      title?: string;
+      agent?: { id: string; name: string };
+      /** Le travail n’a pas pu se faire : la carte montre une erreur, `text` en est la cause (AP-63). */
+      failed?: boolean;
+    }
   | { kind: "failed"; message: string; conversation?: string }
   /** Conversation vocale continue (AP-12) : ce qui a été entendu (réflexion) ou ce qui est dit (voix). */
   | { kind: "live"; stage: LiveStage; text?: string }

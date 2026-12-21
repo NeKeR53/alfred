@@ -1644,7 +1644,7 @@ async fn call_capability(
             let owner = supervision::owner_of(automation, &supervision::trigger_owners(state));
             crate::pill::tell::tell(
                 state,
-                crate::pill::tell::Told { agent: &owner, title: &title, body: body.as_deref(), say: None, run: Some(&automation.id) },
+                crate::pill::tell::Told { agent: &owner, title: &title, body: body.as_deref(), say: None, run: Some(&automation.id), failed: false },
             );
             let payload = json!({ "title": title, "body": body, "tone": tone, "source": automation.name, "told": true });
             let shown = state.ask_ui("agent:notify", payload, NOTIFY_WAIT).await?;
@@ -1839,7 +1839,12 @@ fn conversation_problem(state: &AppState, space: &Space, id: &str, run: AgentRun
 
 /// Issue d’un passage agentique rendue par la coquille.
 fn agent_outcome(answer: AppResult<Value>, conversation: &str, max_minutes: u32) -> AppResult<Value> {
+    // AP-63 : l’agent a dit qu’il n’a pas pu faire son travail. Son tour est fini, le passage a échoué.
+    let declared = crate::pill::tell::take_failure(conversation);
     let answer = answer?;
+    if let Some(cause) = declared {
+        return Err(AppError::new(cause));
+    }
     let text = answer["text"].as_str().unwrap_or_default().to_string();
     match answer["status"].as_str() {
         Some("done") => Ok(json!({ "conversation": conversation, "message": text })),
@@ -3659,6 +3664,60 @@ mod tests {
         assert!(!plain.fingerprint(&space).contains("conversation"));
     }
 
+
+    /// AP-63 : un agent qui n’a pas pu faire son travail le déclare. Le passage échoue avec sa cause ; Alfred le montre une
+    /// fois tant que la panne dure, même vue, et de nouveau après un passage réussi.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_agent_that_cannot_work_fails_its_run_and_is_shown_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, _space) = setup(dir.path());
+        let broken = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let alerts = Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+        let mut events = state.events.subscribe();
+        tokio::spawn({
+            let (state, broken, alerts) = (state.clone(), broken.clone(), alerts.clone());
+            async move {
+                while let Ok(event) = events.recv().await {
+                    if event.name == "automation:alert" {
+                        alerts.lock().unwrap().push(event.payload.clone());
+                    }
+                    if event.name != "automation:agent" {
+                        continue;
+                    }
+                    if broken.load(std::sync::atomic::Ordering::SeqCst) {
+                        let conversation = event.payload["conversation"].as_str().unwrap();
+                        let answer = crate::agent_tools::run_tool(&state, conversation, "notify", &json!({ "title": "Connexion à la messagerie refusée.", "failed": true })).await.unwrap();
+                        assert_eq!(answer["failed"], true, "{answer}");
+                    }
+                    let id = event.payload["requestId"].as_str().unwrap().to_string();
+                    let _ = state.resolve_ui(&id, Ok(json!({ "status": "done", "text": "Fini." })));
+                }
+            }
+        });
+        let created = call(&state, "automations.save", json!({
+            "name": "Relevé AP-63", "action": { "kind": "agent", "instruction": "Relève les mails.", "maxMinutes": 5 }, "trigger": { "kind": "script" }
+        })).await.unwrap();
+        let id = created["id"].as_str().unwrap().to_string();
+        let run = || call(&state, "automations.runNow", json!({ "id": id }));
+
+        let first = run().await.unwrap();
+        assert_eq!(first["ok"], false, "{first}");
+        assert!(first["error"].as_str().unwrap().contains("Connexion à la messagerie refusée."), "{first}");
+        wait_until(|| alerts.lock().unwrap().len() == 1).await;
+        assert_eq!(alerts.lock().unwrap()[0]["kind"], "failure");
+
+        call(&state, "automations.seen", json!({})).await.unwrap();
+        assert_eq!(run().await.unwrap()["ok"], false);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(alerts.lock().unwrap().len(), 1, "la même panne ne revient pas à chaque passage");
+
+        broken.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(run().await.unwrap()["ok"], true);
+        call(&state, "automations.seen", json!({})).await.unwrap();
+        broken.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(run().await.unwrap()["ok"], false);
+        wait_until(|| alerts.lock().unwrap().len() == 2).await;
+    }
 
     /// L’interface simulée : elle répond à chaque demande de passage agentique (« done », avec un compte rendu), aux
     /// notifications et aux appels uniques au modèle, et garde ce qu’on lui a demandé.

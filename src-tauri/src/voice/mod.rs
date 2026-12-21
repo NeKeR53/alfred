@@ -9,6 +9,7 @@ pub(crate) mod audio;
 mod capture;
 mod config;
 pub(crate) mod dictation;
+pub(crate) mod elsewhere;
 mod engine;
 mod error;
 pub(crate) mod meeting_mic;
@@ -927,8 +928,8 @@ pub async fn handle(
         "voice.listen.start" => listen_start(state, AGENT_OWNER).await,
         "voice.listen.stop" => listen_stop(state, AGENT_OWNER).await,
         "voice.listen.cancel" => listen_cancel(state, AGENT_OWNER).await,
-        // Notification lue à voix haute : jamais par-dessus une réponse d’Alfred (AP-38).
-        "voice.speak" if args["notification"] == true && reply::yields_notification() => Ok(json!({ "interrupted": false })),
+        // Notification lue à voix haute : jamais par-dessus une réponse d’Alfred (AP-38), ni pendant un appel (AP-62).
+        "voice.speak" if args["notification"] == true && (reply::yields_notification() || reply::silenced(false).await) => Ok(json!({ "interrupted": false })),
         "voice.speak" => match arg::<String>(args, "text") {
             Ok(text) => speak(state, &text).await,
             Err(error) => Err(error),

@@ -4,8 +4,11 @@
 //! `alfred notify`. Alfred le dit à voix haute, à son tour (jamais par-dessus une réunion ou une dictée), le montre
 //! dans une carte de la pastille avec « Ouvrir », et en garde une trace dans son fil : il sait de quoi il a parlé.
 //! Rien à signaler : personne ne dit rien.
+//!
+//! L’utilisateur est en appel, ou écoute autre chose : Alfred montre sans parler (AP-62). Un agent qui n’a pas pu faire
+//! son travail le déclare (`alfred notify --failed`) : le passage échoue, Alfred montre une erreur sans la dire (AP-63).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::json;
@@ -29,6 +32,23 @@ pub struct Told<'a> {
     pub say: Option<&'a str>,
     /// Automatisation ou conversation du passage : elle a parlé, l’alerte de fin ne le redit pas.
     pub run: Option<&'a str>,
+    /// Une panne : montrée comme une erreur, jamais dite (AP-63).
+    pub failed: bool,
+}
+
+fn failures() -> std::sync::MutexGuard<'static, HashMap<String, String>> {
+    static FAILURES: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    FAILURES.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// L’agent de ce passage déclare qu’il n’a pas pu faire son travail : le passage échouera avec cette cause (AP-63).
+pub fn declare_failure(conversation: &str, cause: String) {
+    failures().insert(conversation.to_string(), cause);
+}
+
+/// La panne déclarée pendant le passage, donnée une fois.
+pub fn take_failure(conversation: &str) -> Option<String> {
+    failures().remove(conversation)
 }
 
 fn told() -> std::sync::MutexGuard<'static, HashSet<String>> {
@@ -63,7 +83,7 @@ pub fn asked(state: &AppState, agent: &str, name: &str, run: &str, question: &st
 
 fn say_later(state: Arc<AppState>, phrase: String) {
     super::background(async move {
-        if let Err(error) = reply::say_in_turn(&state, &phrase).await {
+        if let Err(error) = reply::say_in_turn(&state, &phrase, false).await {
             log::warn!("Retour d’un travail de fond non dit : {}", error.message);
         }
     });
@@ -88,7 +108,7 @@ pub fn phrase(name: Option<&str>, title: &str, body: Option<&str>, say: Option<&
 
 /// Alfred le dit, le montre et s’en souvient.
 pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) {
-    let Told { agent, title, body, say, run } = told_by;
+    let Told { agent, title, body, say, run, failed } = told_by;
     if let Some(run) = run {
         told().insert(run.to_string());
     }
@@ -107,10 +127,11 @@ pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) {
         title: Some(title.to_string()),
         text: body.unwrap_or_default().to_string(),
         agent: name.clone().map(|name| super::activities::Worker { id: agent.to_string(), name }),
+        failed,
     });
     super::publish(state, false);
-    // Sans fenêtre (tests), Alfred n’a pas de voix.
-    if super::APP.get().is_none() {
+    // Sans fenêtre (tests), Alfred n’a pas de voix ; une panne se lit, elle ne se dit pas.
+    if failed || super::APP.get().is_none() {
         return;
     }
     let Some(phrase) = phrase(name.as_deref(), title, body, say) else { return };
@@ -118,7 +139,12 @@ pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) {
 }
 
 /// Consigne d’un passage sans l’utilisateur : comment lui faire dire un retour.
-pub const HOW_TO_TELL: &str = "Si l’utilisateur doit savoir quelque chose (un résultat demandé, une décision à prendre, un problème), appelle une seule fois, à la fin, `alfred notify \"<titre court>\" --body \"<l’essentiel>\" --say \"<une phrase à dire>\"` : Alfred vient le lui dire à voix haute et le lui montrer. Une action à valider (envoyer la réponse que tu as préparée) : à la place, `alfred ask_user` avec l’élément à montrer (`show` : destinataire, texte entier, `action` « Envoyer »), puis termine ton tour ; tu recevras la réponse dans ton fil. Rien de neuf : n’appelle ni l’un ni l’autre.";
+pub const HOW_TO_TELL: &str = "Si l’utilisateur doit savoir quelque chose (un résultat demandé, une décision à prendre, un problème), appelle une seule fois, à la fin, `alfred notify \"<titre court>\" --body \"<l’essentiel>\" --say \"<une phrase à dire>\"` : Alfred vient le lui dire à voix haute et le lui montrer. Une action à valider (envoyer la réponse que tu as préparée) : à la place, `alfred ask_user` avec l’élément à montrer (`show` : destinataire, texte entier, `action` « Envoyer »), puis termine ton tour ; tu recevras la réponse dans ton fil. Rien de neuf : n’appelle ni l’un ni l’autre. Tu n’as pas pu faire ton travail (connexion refusée, script introuvable, accès manquant) : n’écris pas de compte rendu, appelle `alfred notify \"<la cause en une phrase>\" --failed`, puis termine ton tour : Alfred le montre comme une erreur, une seule fois tant que ça dure.";
+
+/// Ce que `notify --failed` rend à un agent de fond.
+pub fn failure_answer() -> serde_json::Value {
+    json!({ "shown": true, "failed": true, "next": "Le passage est noté en échec avec cette cause. Termine ton tour, sans rien ajouter." })
+}
 
 /// Ce que `notify` rend à un agent de fond.
 pub fn answer() -> serde_json::Value {

@@ -333,6 +333,8 @@ données ; superviser une automatisation sans être sur le chemin de chaque pass
 
 ### A-32. Alertes : un échec prévient toujours
 
+*Modifié par AP-63 (2026-12-21) : une panne qui dure prévient une fois, pas à chaque passage ; elle se montre sans voix.*
+
 - Un passage en échec émet `automation:alert` : notification d’Alfred (« Ouvrir » → son Historique, dans le toast ;
   « Reprendre avec <agent> » en plus dans la cloche, Socle ne montrant qu’une action par toast, D-155) et du système. L’échec reste compté jusqu’à ce que l’utilisateur le voie (`unseen_failure`) : compteur
   sur l’entrée du responsable dans le menu (`alerts` de `roster.list`, ajouté aux questions). Ouvrir la page Activité
