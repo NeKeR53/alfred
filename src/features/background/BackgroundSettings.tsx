@@ -2,35 +2,18 @@
  * Réglages › Arrière-plan (AP-1, `docs/agents-et-pastille.md`) : garder Alfred ouvert quand on ferme sa fenêtre, et
  * l’ouvrir à l’ouverture de session. Chaque interrupteur s’applique tout de suite ; si le cœur refuse, il revient à sa
  * valeur et un message le dit (SettingsPage, D-204). La dernière valeur connue s’affiche d’abord, puis se met à jour.
- * Section « Pastille » (AP-2) : le raccourci global qui l’ouvre, pris par le système dès qu’il est changé, et (AP-10)
- * l’interrupteur qui montre ou non les activités en arrière-plan dans la pastille, et (AP-13) le raccourci « Répondre en
- * réunion ». Section « Conversation à la voix » (AP-12) : silence de fin de phrase, délai d’arrêt, interruption par la
+ * Section « Pastille » (AP-10) : l’interrupteur qui montre ou non les activités en arrière-plan dans la pastille ; ses
+ * raccourcis se règlent dans Réglages › Raccourcis (AP-34). Section « Conversation à la voix » (AP-12) : silence de fin de phrase, délai d’arrêt, interruption par la
  * voix.
  */
 import { useEffect, useState } from "react";
-import { Alert, type SettingsSection, Stack } from "socle-ui";
+import { Alert, type SettingsSection } from "socle-ui";
 import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
 import { useLastKnown } from "../../shell/lastKnown";
-import { shortcutOwner, useShortcuts } from "../../shell/shortcuts";
 import { readActivitiesSetting, saveActivitiesSetting } from "../pill/activities";
-import {
-  type LiveSettings,
-  readLiveSettings,
-  readMeetingShortcut,
-  readShortcut,
-  type ShortcutStatus,
-  saveLiveSettings,
-  saveMeetingShortcut,
-  saveShortcut,
-} from "../pill/api";
-
-/** Les deux raccourcis globaux de la pastille : la pastille (AP-2) et « Répondre en réunion » (AP-13). */
-const SHORTCUT_SLOTS = {
-  pill: { key: "pastille-raccourci", read: readShortcut, save: saveShortcut },
-  meeting: { key: "pastille-raccourci-reunion", read: readMeetingShortcut, save: saveMeetingShortcut },
-} as const;
+import { type LiveSettings, readLiveSettings, saveLiveSettings } from "../pill/api";
 
 /** Silences de fin de phrase et délais d’arrêt proposés (AP-12) ; le cœur borne toute autre valeur. */
 const LIVE_SILENCES = ["600", "800", "900", "1200", "1600"] as const;
@@ -76,34 +59,6 @@ export function useBackgroundSettings() {
   };
 
   return { settings, error, reload: load, update };
-}
-
-/** Un raccourci de la pastille, lu à l’ouverture de la rubrique ; la dernière valeur connue s’affiche d’abord. */
-export function usePillShortcut(slot: keyof typeof SHORTCUT_SLOTS = "pill") {
-  const { key, read, save: write } = SHORTCUT_SLOTS[slot];
-  const [status, setStatus] = useLastKnown<ShortcutStatus | undefined>(key, undefined);
-  const [error, setError] = useState<string>();
-
-  const load = async () => {
-    try {
-      setStatus(await read());
-      setError(undefined);
-    } catch (failure) {
-      setError(errorMessage(failure));
-    }
-  };
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: lu une fois à l’ouverture de la rubrique ; « Réessayer » relit.
-  useEffect(() => {
-    void load();
-  }, []);
-
-  /** Rejette si le cœur refuse : le raccourci affiché revient alors à sa valeur. Retiré : la pastille ne s’ouvre plus. */
-  const save = async (shortcut: string | null) => {
-    setStatus(await write(shortcut ?? ""));
-  };
-
-  return { status, error, reload: load, save };
 }
 
 /** Montrer ou non les activités en arrière-plan dans la pastille (AP-10) ; la dernière valeur connue s’affiche d’abord. */
@@ -216,87 +171,16 @@ function useLiveSection(): SettingsSection {
   };
 }
 
-/** Section « Pastille » : son raccourci global, pourquoi il n’est pas actif, et les activités en arrière-plan. */
+/** Section « Pastille » : les activités en arrière-plan. Ses raccourcis sont dans Réglages › Raccourcis (AP-34). */
 function usePillSection(): SettingsSection {
   const t = useT();
   const p = t.pill.settings;
-  const custom = useShortcuts((state) => state.custom);
-  const { status, error, reload, save } = usePillShortcut();
-  const meeting = usePillShortcut("meeting");
   const activities = usePillActivitiesSetting();
-  const notActive = status?.error ?? null;
-  const meetingNotActive = meeting.status?.error ?? null;
-  // Chaque panne se dit : aucune ne cache l’autre.
-  const alerts = [
-    error ? (
-      <Alert
-        key="shortcut"
-        tone="danger"
-        title={p.notRead}
-        action={{ label: t.common.retry, onPress: () => void reload() }}
-      >
-        {error}
-      </Alert>
-    ) : notActive ? (
-      <Alert key="shortcut" tone="warning" title={p.notTaken}>
-        {notActive}
-      </Alert>
-    ) : null,
-    meeting.error ? (
-      <Alert
-        key="meeting"
-        tone="danger"
-        title={p.meetingNotRead}
-        action={{ label: t.common.retry, onPress: () => void meeting.reload() }}
-      >
-        {meeting.error}
-      </Alert>
-    ) : meetingNotActive ? (
-      <Alert key="meeting" tone="warning" title={p.meetingNotTaken}>
-        {meetingNotActive}
-      </Alert>
-    ) : null,
-    activities.error ? (
-      <Alert
-        key="activities"
-        tone="danger"
-        title={p.activitiesNotRead}
-        action={{ label: t.common.retry, onPress: () => void activities.reload() }}
-      >
-        {activities.error}
-      </Alert>
-    ) : null,
-  ].filter((alert) => alert !== null);
   return {
     id: "pill",
     title: p.title,
     description: p.description,
     settings: [
-      {
-        id: "pillShortcut",
-        type: "shortcut",
-        label: p.shortcut,
-        description: p.shortcutDescription,
-        value: status ? status.shortcut || null : null,
-        defaultValue: status?.default ?? "Alt+Space",
-        isDisabled: !status,
-        // Pris par le système, il ne doit pas voler un raccourci de l’app, ni celui de « Répondre en réunion ».
-        usedBy: (wanted: string) =>
-          wanted === meeting.status?.shortcut ? p.meetingShortcut : (shortcutOwner(wanted, null, custom) ?? null),
-        onChange: (wanted: string | null) => save(wanted),
-      },
-      {
-        id: "pillMeetingShortcut",
-        type: "shortcut",
-        label: p.meetingShortcut,
-        description: p.meetingShortcutDescription,
-        value: meeting.status ? meeting.status.shortcut || null : null,
-        defaultValue: meeting.status?.default ?? "Alt+Shift+Space",
-        isDisabled: !meeting.status,
-        usedBy: (wanted: string) =>
-          wanted === status?.shortcut ? p.shortcut : (shortcutOwner(wanted, null, custom) ?? null),
-        onChange: (wanted: string | null) => meeting.save(wanted),
-      },
       {
         id: "pillActivities",
         type: "switch",
@@ -307,7 +191,15 @@ function usePillSection(): SettingsSection {
         onChange: (show: boolean) => activities.save(show),
       },
     ],
-    content: alerts.length === 0 ? undefined : alerts.length === 1 ? alerts[0] : <Stack gap={8}>{alerts}</Stack>,
+    content: activities.error ? (
+      <Alert
+        tone="danger"
+        title={p.activitiesNotRead}
+        action={{ label: t.common.retry, onPress: () => void activities.reload() }}
+      >
+        {activities.error}
+      </Alert>
+    ) : undefined,
   };
 }
 

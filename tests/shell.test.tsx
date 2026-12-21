@@ -183,10 +183,10 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   await user.click(within(nav()).getByRole("button", { name: "Préférences du suivi" }));
   expect(await within(settings).findByTitle("Préférences du suivi")).toBeInTheDocument();
 
-  // La recherche réduit la barre latérale (« Modèles d’IA » choisit aussi le modèle de la voix) ; Échap ferme la
+  // La recherche réduit la barre latérale (« Raccourcis » a les touches de la voix, « Modèles d’IA » son modèle) ; Échap ferme la
   // fenêtre et rend la page Agent.
   await user.type(nav().querySelector("input") as HTMLInputElement, "voix");
-  await waitFor(() => expect(categories()).toEqual(["Voix et dictée", "Modèles d’IA"]));
+  await waitFor(() => expect(categories()).toEqual(["Raccourcis", "Voix et dictée", "Modèles d’IA"]));
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Réglages" })).not.toBeInTheDocument());
   expect(screen.getByText("Que puis-je faire pour vous ?")).toBeVisible();

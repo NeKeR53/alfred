@@ -10,6 +10,7 @@ export const pill = {
   longReply: "Alfred answered in the conversation.",
   open: "Open",
   close: "Close",
+  send: "Send",
   showMe: "Show me",
   conversationTitle: "Bubble",
   approval: {
@@ -48,19 +49,38 @@ export const pill = {
     open: "Open",
     stopFailed: "The activity could not be stopped.",
   },
+  shortcuts: {
+    title: "Bubble and voice",
+    description: "Anywhere on the computer, even when Alfred is hidden. Click a shortcut, then press the keys.",
+    notRead: "The bubble shortcuts could not be read",
+    notActive: (label: string) => `The “${label}” shortcut is not active`,
+    actions: {
+      pill: {
+        label: "Open the bubble",
+        description:
+          "Hold: dictate, then release to send. Short press: type. Double press: talk continuously. Esc closes.",
+      },
+      dictate: {
+        label: "Dictate to Alfred",
+        description:
+          "Hold: speak, then release to send. Short press: the microphone stays open, a second press sends. Esc cancels.",
+      },
+      write: { label: "Write to Alfred", description: "The bubble opens, ready for typing." },
+      live: {
+        label: "Talk continuously",
+        description: "The voice conversation starts; a second press or Esc ends it.",
+      },
+      meeting: {
+        label: "Answer in a meeting",
+        description:
+          "During a meeting recorded by Alfred: he finds the question asked and prepares a short answer. “Say it” plays it in the meeting, in his voice and in his own name. A second press or Esc cancels.",
+      },
+    },
+  },
   settings: {
     title: "Bubble",
-    description: "Talk to Alfred without opening its window: a bubble appears at the bottom of the screen.",
-    shortcut: "Bubble shortcut",
-    shortcutDescription:
-      "Hold: dictate, then release to send. Short press: type. Double press: talk continuously. Esc closes.",
-    notTaken: "The shortcut is not active",
-    notRead: "The shortcut could not be read",
-    meetingShortcut: "Answer in a meeting",
-    meetingShortcutDescription:
-      "During a meeting recorded by Alfred: he finds the question asked and prepares a short answer. “Say it” plays it in the meeting, in his voice and in his own name. A second press or Esc cancels.",
-    meetingNotTaken: "The “Answer in a meeting” shortcut is not active",
-    meetingNotRead: "The “Answer in a meeting” shortcut could not be read",
+    description:
+      "Talk to Alfred without opening its window: a bubble appears at the bottom of the screen. Its keys are set in “Shortcuts”.",
     showActivities: "Show what Alfred is doing in the background",
     showActivitiesDescription:
       "Listening to a meeting, reading, waiting: the bubble stays at the bottom of the screen while it lasts. Esc hides it until the next activity.",

@@ -569,7 +569,7 @@ export const fr = {
         "source des modèles",
       ],
       memory: ["mémoire", "journal", "souvenir", "consolidation", "synthèse", "oublier", "pause"],
-      shortcuts: ["raccourci", "clavier", "touche", "dictée", "palette"],
+      shortcuts: ["raccourci", "clavier", "touche", "dictée", "palette", "pastille", "voix", "réunion", "micro"],
       access: ["accès accordés", "autorisation", "permission", "dossiers du poste", "dossier"],
       plugins: [
         "plugins",

@@ -322,18 +322,15 @@ pub fn run() {
                 )
                 .build(),
         )
-        // Raccourci global de la pastille (AP-2) : maintenu, il dicte ; un appui court ouvre la saisie au clavier.
+        // Raccourcis globaux de la pastille (AP-2, AP-13, AP-34), réglables dans Réglages › Raccourcis.
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|_app, shortcut, event| {
                     let pressed = event.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed;
-                    if pill::shortcut::is_ours(shortcut) {
-                        pill::on_shortcut(pressed);
-                    } else if pressed && pill::shortcut::is_slot(pill::shortcut::Slot::Meeting, shortcut) {
-                        // « Répondre en réunion » (AP-13) : un appui lance, un second annule.
-                        pill::on_meeting_shortcut();
+                    if let Some(slot) = pill::shortcut::slot_of(shortcut) {
+                        pill::on_shortcut(slot, pressed);
                     } else if pressed && pill::shortcut::is_escape(shortcut) {
-                        // Échap pendant la conversation vocale continue (AP-12) ou la réponse en réunion (AP-13).
+                        // Échap pendant la conversation vocale (AP-12), la réponse en réunion (AP-13) ou la dictée mains libres.
                         pill::on_escape();
                     }
                 })

@@ -10,6 +10,7 @@ export const pill = {
   longReply: "Alfred ha respondido en la conversación.",
   open: "Abrir",
   close: "Cerrar",
+  send: "Enviar",
   showMe: "Muéstramelo",
   conversationTitle: "Burbuja",
   approval: {
@@ -48,19 +49,38 @@ export const pill = {
     open: "Abrir",
     stopFailed: "No se ha podido detener la actividad.",
   },
+  shortcuts: {
+    title: "Burbuja y voz",
+    description: "En todo el ordenador, incluso con Alfred oculto. Haga clic en un atajo y pulse las teclas.",
+    notRead: "No se han podido leer los atajos de la burbuja",
+    notActive: (label: string) => `El atajo «${label}» no está activo`,
+    actions: {
+      pill: {
+        label: "Abrir la burbuja",
+        description:
+          "Mantenido: dicte y suelte para enviar. Pulsación corta: escriba. Doble pulsación: hable sin parar. Esc cierra.",
+      },
+      dictate: {
+        label: "Dictar a Alfred",
+        description:
+          "Mantenido: hable y suelte para enviar. Pulsación corta: el micrófono sigue abierto, otra pulsación envía. Esc cancela.",
+      },
+      write: { label: "Escribir a Alfred", description: "La burbuja se abre, lista para escribir." },
+      live: {
+        label: "Hablar sin parar",
+        description: "Empieza la conversación por voz; otra pulsación o Esc la termina.",
+      },
+      meeting: {
+        label: "Responder en la reunión",
+        description:
+          "Durante una reunión grabada por Alfred: detecta la pregunta hecha y prepara una respuesta corta. «Decir» la hace oír en la reunión, con su voz y en su nombre. Una segunda pulsación o Esc cancela.",
+      },
+    },
+  },
   settings: {
     title: "Burbuja",
-    description: "Hable con Alfred sin abrir su ventana: aparece una burbuja en la parte inferior de la pantalla.",
-    shortcut: "Atajo de la burbuja",
-    shortcutDescription:
-      "Mantenido: dicte y suelte para enviar. Pulsación corta: escriba. Doble pulsación: hable sin parar. Esc cierra.",
-    notTaken: "El atajo no está activo",
-    notRead: "No se ha podido leer el atajo",
-    meetingShortcut: "Responder en la reunión",
-    meetingShortcutDescription:
-      "Durante una reunión grabada por Alfred: detecta la pregunta hecha y prepara una respuesta corta. «Decir» la hace oír en la reunión, con su voz y en su nombre. Una segunda pulsación o Esc cancela.",
-    meetingNotTaken: "El atajo «Responder en la reunión» no está activo",
-    meetingNotRead: "No se ha podido leer el atajo «Responder en la reunión»",
+    description:
+      "Hable con Alfred sin abrir su ventana: aparece una burbuja en la parte inferior de la pantalla. Sus teclas se ajustan en «Atajos».",
     showActivities: "Mostrar lo que Alfred hace en segundo plano",
     showActivitiesDescription:
       "Escuchar una reunión, leer, esperar: la burbuja se queda en la parte inferior de la pantalla mientras dura. Esc la oculta hasta la próxima actividad.",

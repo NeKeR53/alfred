@@ -1,14 +1,19 @@
-//! Raccourci global de la pastille (AP-2) : maintenu, il dicte ; un appui court ouvre la saisie au clavier ; un double
-//! appui lance la conversation vocale continue (AP-12), qu’un appui suivant arrête.
+//! Raccourcis globaux de la pastille, tous réglables dans Réglages › Raccourcis (AP-2, AP-13, AP-34).
 //!
-//! - Défaut : Alt+Espace (⌥ Espace sous macOS). Écrit comme socle-ui l’écrit (« Mod+Shift+Space »). Réglable dans Réglages › Vous › Arrière-plan, gardé dans la base
-//!   d’Alfred (`pill.shortcut`). Une chaîne vide le coupe.
+//! - `pill` (Alt+Espace, ⌥ Espace sous macOS) : maintenu, il dicte ; un appui court ouvre la saisie au clavier ; un
+//!   double appui lance la conversation vocale continue (AP-12), qu’un appui suivant arrête.
+//! - `meeting` (Alt+Maj+Espace) : « Répondre en réunion » (AP-13).
+//! - `dictate`, `write`, `live` : une touche par action, sans raccourci au départ (AP-34).
+//! - Écrits comme socle-ui les écrit (« Mod+Shift+Space »), gardés dans la base d’Alfred. Une chaîne vide coupe.
 //! - Un raccourci déjà pris par une autre app (Raycast, Handy) ne s’enregistre pas : l’erreur est gardée et dite dans
 //!   les réglages, sans arrêter Alfred.
 //! - L’appui et le relâchement arrivent par le plugin `global-shortcut` ; un appui répété par le clavier (touche tenue)
 //!   ne relance rien.
+//! - Prendre ou rendre un raccourci passe par le fil principal, qui lit aussi `STATE` à chaque appui : `STATE` n’est
+//!   jamais tenu pendant cet appel, sinon les deux s’attendraient.
 
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Runtime};
@@ -16,15 +21,69 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
 use crate::error::{AppError, AppResult};
 
-pub const SETTING: &str = "pill.shortcut";
-pub const DEFAULT: &str = "Alt+Space";
-/// Raccourci « Répondre en réunion » (AP-13) : un appui lance la recherche, un second l’annule.
-pub const MEETING_SETTING: &str = "pill.meetingShortcut";
-pub const MEETING_DEFAULT: &str = "Alt+Shift+Space";
 /// En deçà, un appui est court : la pastille s’ouvre en saisie au clavier, sans dicter.
 pub const HOLD_MS: u128 = 350;
 /// Un deuxième appui moins de ce temps après un appui court : double appui (AP-12).
 pub const DOUBLE_MS: u128 = 400;
+/// Une saisie de touches laissée ouverte (fenêtre fermée, interface en panne) rend les raccourcis après ce délai.
+pub const PAUSE_MAX: Duration = Duration::from_secs(30);
+
+/// Les raccourcis globaux de la pastille.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Slot {
+    /// Dictée, saisie, conversation vocale selon le geste (AP-2, AP-12).
+    #[default]
+    Pill,
+    /// Dicter : maintenu, ou un appui pour commencer et un autre pour envoyer (AP-34).
+    Dictate,
+    /// Écrire à Alfred (AP-34).
+    Write,
+    /// Parler en continu (AP-34).
+    Live,
+    /// Répondre en réunion (AP-13).
+    Meeting,
+}
+
+impl Slot {
+    pub const ALL: [Slot; 5] = [Slot::Pill, Slot::Dictate, Slot::Write, Slot::Live, Slot::Meeting];
+
+    /// Son nom pour l’interface.
+    pub fn id(self) -> &'static str {
+        match self {
+            Slot::Pill => "pill",
+            Slot::Dictate => "dictate",
+            Slot::Write => "write",
+            Slot::Live => "live",
+            Slot::Meeting => "meeting",
+        }
+    }
+
+    pub fn from_id(id: &str) -> AppResult<Slot> {
+        Slot::ALL
+            .into_iter()
+            .find(|slot| slot.id() == id)
+            .ok_or_else(|| AppError::new(format!("Raccourci inconnu : « {id} ».")))
+    }
+
+    pub fn setting(self) -> &'static str {
+        match self {
+            Slot::Pill => "pill.shortcut",
+            Slot::Dictate => "pill.dictateShortcut",
+            Slot::Write => "pill.writeShortcut",
+            Slot::Live => "pill.liveShortcut",
+            Slot::Meeting => "pill.meetingShortcut",
+        }
+    }
+
+    /// Vide : pas de raccourci tant que l’utilisateur n’en choisit pas.
+    pub fn default_shortcut(self) -> &'static str {
+        match self {
+            Slot::Pill => "Alt+Space",
+            Slot::Meeting => "Alt+Shift+Space",
+            Slot::Dictate | Slot::Write | Slot::Live => "",
+        }
+    }
+}
 
 struct Registered {
     /// Le raccourci voulu (forme canonique), vide s’il est coupé.
@@ -35,46 +94,25 @@ struct Registered {
     error: Option<String>,
 }
 
-static REGISTERED: Mutex<Registered> = Mutex::new(Registered { wanted: String::new(), active: None, error: None });
-static MEETING: Mutex<Registered> = Mutex::new(Registered { wanted: String::new(), active: None, error: None });
-
-/// Les deux raccourcis globaux de la pastille.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Slot {
-    /// Dictée, saisie, conversation vocale (AP-2, AP-12).
-    Pill,
-    /// Répondre en réunion (AP-13).
-    Meeting,
+impl Registered {
+    const EMPTY: Registered = Registered { wanted: String::new(), active: None, error: None };
 }
 
-impl Slot {
-    fn registered(self) -> &'static Mutex<Registered> {
-        match self {
-            Slot::Pill => &REGISTERED,
-            Slot::Meeting => &MEETING,
-        }
-    }
+static STATE: Mutex<[Registered; 5]> = Mutex::new([Registered::EMPTY; 5]);
+/// Un seul changement à la fois auprès du système ; la valeur est le numéro de la pause en cours (`None` : aucune).
+static APPLYING: Mutex<Pause> = Mutex::new(Pause { current: None, last: 0 });
 
-    fn other(self) -> Slot {
-        match self {
-            Slot::Pill => Slot::Meeting,
-            Slot::Meeting => Slot::Pill,
-        }
-    }
+struct Pause {
+    current: Option<u64>,
+    last: u64,
+}
 
-    pub fn setting(self) -> &'static str {
-        match self {
-            Slot::Pill => SETTING,
-            Slot::Meeting => MEETING_SETTING,
-        }
-    }
+fn state() -> MutexGuard<'static, [Registered; 5]> {
+    STATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
-    pub fn default_shortcut(self) -> &'static str {
-        match self {
-            Slot::Pill => DEFAULT,
-            Slot::Meeting => MEETING_DEFAULT,
-        }
-    }
+fn applying() -> MutexGuard<'static, Pause> {
+    APPLYING.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Touches reconnues, sous leur nom canonique.
@@ -98,6 +136,12 @@ fn key_name(key: &str) -> Option<String> {
         "backquote" | "`" => "Backquote",
         "minus" | "-" => "Minus",
         "equal" | "=" => "Equal",
+        "home" => "Home",
+        "end" => "End",
+        "pageup" => "PageUp",
+        "pagedown" => "PageDown",
+        "insert" => "Insert",
+        "delete" => "Delete",
         _ => "",
     };
     if !named.is_empty() {
@@ -114,8 +158,8 @@ fn key_name(key: &str) -> Option<String> {
 }
 
 /// Forme canonique d’un raccourci, celle de socle-ui (`shortcutFromEvent`, D-463) : modificateurs dans l’ordre Mod
-/// (⌘ sous macOS, Ctrl ailleurs), Ctrl, Alt, Shift, puis une touche. Au moins un modificateur : une touche seule
-/// gênerait toute saisie.
+/// (⌘ sous macOS, Ctrl ailleurs), Ctrl, Alt, Shift, puis une touche. Au moins un modificateur, sauf pour une touche de
+/// fonction : une autre touche seule gênerait toute saisie.
 pub fn normalize(input: &str) -> AppResult<String> {
     let parts: Vec<&str> = input.split('+').map(str::trim).filter(|part| !part.is_empty()).collect();
     let refused = || {
@@ -135,10 +179,11 @@ pub fn normalize(input: &str) -> AppResult<String> {
         };
         flags[index] = true;
     }
-    if !flags.iter().any(|flag| *flag) {
+    let key = key_name(key).ok_or_else(refused)?;
+    let function_key = key.len() > 1 && key.starts_with('F');
+    if !function_key && !flags.iter().any(|flag| *flag) {
         return Err(refused());
     }
-    let key = key_name(key).ok_or_else(refused)?;
     let names = ["Mod", "Ctrl", "Alt", "Shift"];
     let mut canonical: Vec<String> = names.iter().zip(flags).filter(|(_, on)| *on).map(|(name, _)| name.to_string()).collect();
     canonical.push(key);
@@ -152,13 +197,8 @@ pub fn to_hotkey(canonical: &str) -> String {
     canonical.split('+').map(|part| if part == "Mod" { "CmdOrCtrl" } else { part }).collect::<Vec<_>>().join("+")
 }
 
-/// Le raccourci gardé : absent, le défaut ; vide, coupé ; illisible, le défaut.
-pub fn stored(value: Option<&Value>) -> String {
-    stored_for(Slot::Pill, value)
-}
-
 /// Le raccourci gardé d’un emplacement : absent, son défaut ; vide, coupé ; illisible, son défaut.
-pub fn stored_for(slot: Slot, value: Option<&Value>) -> String {
+pub fn stored(slot: Slot, value: Option<&Value>) -> String {
     let default = slot.default_shortcut();
     match value.and_then(Value::as_str) {
         Some("") => String::new(),
@@ -167,72 +207,109 @@ pub fn stored_for(slot: Slot, value: Option<&Value>) -> String {
     }
 }
 
-/// État pour les réglages : le raccourci voulu, le défaut, et pourquoi le système l’a refusé.
-pub fn status() -> Value {
-    status_of(Slot::Pill)
+/// Le raccourci voulu d’un emplacement, vide s’il est coupé.
+pub fn wanted(slot: Slot) -> String {
+    state()[slot as usize].wanted.clone()
 }
 
-pub fn status_of(slot: Slot) -> Value {
-    let registered = slot.registered().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    json!({
-        "shortcut": registered.wanted,
-        "default": slot.default_shortcut(),
-        "active": registered.active.is_some(),
-        "error": registered.error.as_deref().map(crate::i18n::translate),
-    })
+/// Tous les raccourcis pour les réglages : le voulu, le défaut, et pourquoi le système l’a refusé.
+pub fn statuses() -> Value {
+    let state = state();
+    Slot::ALL
+        .into_iter()
+        .map(|slot| {
+            let registered = &state[slot as usize];
+            let status = json!({
+                "shortcut": registered.wanted,
+                "default": slot.default_shortcut(),
+                "active": registered.active.is_some(),
+                "error": registered.error.as_deref().map(crate::i18n::translate),
+            });
+            (slot.id().to_string(), status)
+        })
+        .collect::<serde_json::Map<_, _>>()
+        .into()
 }
 
-/// Le raccourci reçu est-il celui de la pastille ?
-pub fn is_ours(shortcut: &Shortcut) -> bool {
-    is_slot(Slot::Pill, shortcut)
+/// L’emplacement du raccourci reçu.
+pub fn slot_of(shortcut: &Shortcut) -> Option<Slot> {
+    let state = state();
+    Slot::ALL.into_iter().find(|slot| state[*slot as usize].active.is_some_and(|active| active.id() == shortcut.id()))
 }
 
-/// Le raccourci reçu est-il celui de cet emplacement ?
-pub fn is_slot(slot: Slot, shortcut: &Shortcut) -> bool {
-    slot.registered()
-        .lock()
-        .ok()
-        .and_then(|registered| registered.active)
-        .is_some_and(|active| active.id() == shortcut.id())
-}
-
-/// Le raccourci voulu par l’autre emplacement est-il déjà `wanted` ? Deux gestes ne partagent pas une touche.
+/// Un autre emplacement veut-il déjà `wanted` ? Deux actions ne partagent pas une touche.
 pub fn taken_by_other(slot: Slot, wanted: &str) -> bool {
-    !wanted.is_empty() && slot.other().registered().lock().is_ok_and(|registered| registered.wanted == wanted)
+    let state = state();
+    !wanted.is_empty() && Slot::ALL.into_iter().any(|other| other != slot && state[other as usize].wanted == wanted)
 }
 
-/// Remplace le raccourci enregistré auprès du système. Le voulu est gardé même s’il est refusé, avec la raison.
-pub fn apply<R: Runtime>(app: &AppHandle<R>, wanted: &str) {
-    apply_to(Slot::Pill, app, wanted);
+/// Le raccourci voulu, sans rien prendre au système : avant [`apply`], et pour les tests.
+pub fn remember(slot: Slot, wanted: &str) {
+    state()[slot as usize].wanted = wanted.to_string();
 }
 
-/// Comme [`apply`], pour un emplacement.
-pub fn apply_to<R: Runtime>(slot: Slot, app: &AppHandle<R>, wanted: &str) {
-    let mut registered = slot.registered().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if let Some(previous) = registered.active.take() {
-        let _ = app.global_shortcut().unregister(previous);
+/// Prend au système les raccourcis voulus, à la place des précédents, et finit la pause. Un refus est gardé avec sa
+/// raison.
+pub fn apply<R: Runtime>(app: &AppHandle<R>) {
+    let mut pause = applying();
+    pause.current = None;
+    take_all(app);
+}
+
+fn take_all<R: Runtime>(app: &AppHandle<R>) {
+    // Tous rendus d’abord : une touche peut passer d’une action à l’autre.
+    release_all(app);
+    for slot in Slot::ALL {
+        let wanted = wanted(slot);
+        let (active, error) = if wanted.is_empty() { (None, None) } else { take(app, &wanted) };
+        let mut state = state();
+        state[slot as usize].active = active;
+        state[slot as usize].error = error;
     }
-    registered.wanted = wanted.to_string();
-    registered.error = None;
-    if wanted.is_empty() {
+}
+
+fn release_all<R: Runtime>(app: &AppHandle<R>) {
+    let active: Vec<Shortcut> = state().iter_mut().filter_map(|registered| registered.active.take()).collect();
+    for shortcut in active {
+        let _ = app.global_shortcut().unregister(shortcut);
+    }
+    // Un raccourci rendu ne dira pas son relâchement : aucun appui ne reste en cours.
+    *presses() = [Press::NONE; 5];
+}
+
+fn take<R: Runtime>(app: &AppHandle<R>, wanted: &str) -> (Option<Shortcut>, Option<String>) {
+    let Ok(shortcut) = to_hotkey(wanted).parse::<Shortcut>() else {
+        return (None, Some(crate::i18n::tr(&format!("Raccourci invalide : « {wanted} »."))));
+    };
+    match app.global_shortcut().register(shortcut) {
+        Ok(()) => (Some(shortcut), None),
+        Err(error) => (
+            None,
+            Some(crate::i18n::tr(&format!(
+                "Le raccourci {wanted} n’a pas pu être pris : une autre app l’utilise peut-être ({error})."
+            ))),
+        ),
+    }
+}
+
+/// Pendant qu’on saisit des touches dans les Réglages, les raccourcis sont rendus au système : sinon la combinaison
+/// pressée lancerait son action au lieu d’être lue. Rend le numéro de la pause, à finir par [`resume`].
+pub fn pause<R: Runtime>(app: &AppHandle<R>) -> u64 {
+    let mut pause = applying();
+    pause.last += 1;
+    pause.current = Some(pause.last);
+    release_all(app);
+    pause.last
+}
+
+/// Finit la pause (`only` : seulement si c’est encore celle-là). Sans pause en cours, rien ne change.
+pub fn resume<R: Runtime>(app: &AppHandle<R>, only: Option<u64>) {
+    let mut pause = applying();
+    if pause.current.is_none() || (only.is_some() && pause.current != only) {
         return;
     }
-    match to_hotkey(wanted).parse::<Shortcut>() {
-        Ok(shortcut) => match app.global_shortcut().register(shortcut) {
-            Ok(()) => registered.active = Some(shortcut),
-            Err(error) => {
-                registered.error = Some(crate::i18n::tr(&format!(
-                    "Le raccourci {wanted} n’a pas pu être pris : une autre app l’utilise peut-être ({error})."
-                )))
-            }
-        },
-        Err(_) => registered.error = Some(crate::i18n::tr(&format!("Raccourci invalide : « {wanted} »."))),
-    }
-}
-
-/// Le raccourci voulu (hors application : pour les tests et le pont de développement).
-pub fn remember_for(slot: Slot, wanted: &str) {
-    slot.registered().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).wanted = wanted.to_string();
+    pause.current = None;
+    take_all(app);
 }
 
 /// Ce que le raccourci retient d’un appui à l’autre.
@@ -246,7 +323,15 @@ struct Press {
     swallow: bool,
 }
 
-static PRESS: Mutex<Press> = Mutex::new(Press { down: None, tapped: None, swallow: false });
+impl Press {
+    const NONE: Press = Press { down: None, tapped: None, swallow: false };
+}
+
+static PRESSES: Mutex<[Press; 5]> = Mutex::new([Press::NONE; 5]);
+
+fn presses() -> MutexGuard<'static, [Press; 5]> {
+    PRESSES.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 /// Ce que fait un événement du raccourci.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -263,15 +348,20 @@ pub enum Gesture {
     Ignore,
 }
 
-/// Classe un événement d’après l’appui en cours.
-pub fn gesture(pressed: bool, now: std::time::Instant) -> Gesture {
-    let mut press = PRESS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    classify(&mut press, pressed, now)
+/// Classe un événement d’après l’appui en cours. Seul le raccourci de la pastille connaît le double appui.
+pub fn gesture(slot: Slot, pressed: bool, now: std::time::Instant) -> Gesture {
+    let mut presses = presses();
+    let press = &mut presses[slot as usize];
+    let gesture = classify(press, pressed, now);
+    if slot != Slot::Pill {
+        press.tapped = None;
+    }
+    gesture
 }
 
 /// Le relâchement de l’appui en cours ne fera rien.
-pub fn swallow_release() {
-    PRESS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).swallow = true;
+pub fn swallow_release(slot: Slot) {
+    presses()[slot as usize].swallow = true;
 }
 
 fn classify(press: &mut Press, pressed: bool, now: std::time::Instant) -> Gesture {
@@ -302,14 +392,16 @@ fn classify(press: &mut Press, pressed: bool, now: std::time::Instant) -> Gestur
     }
 }
 
-/// Échap global pendant la conversation vocale (AP-12) : la pastille n’a pas le focus pendant l’écoute, Échap doit
-/// pourtant la finir. Pris à son début, rendu à sa fin ; un refus du système est noté sans rien arrêter.
+/// Échap global pendant la conversation vocale (AP-12), la réponse en réunion (AP-13) et la dictée mains libres
+/// (AP-34) : la pastille n’a pas le focus, Échap doit pourtant finir. Pris au début, rendu à la fin ; un refus du
+/// système est noté sans rien arrêter.
 static ESCAPE: Mutex<Option<Shortcut>> = Mutex::new(None);
 
 pub fn escape(on: bool) {
     let Some(app) = super::APP.get() else { return };
-    let mut held = ESCAPE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if let Some(previous) = held.take() {
+    let held = || ESCAPE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let previous = held().take();
+    if let Some(previous) = previous {
         let _ = app.global_shortcut().unregister(previous);
     }
     if !on {
@@ -317,14 +409,14 @@ pub fn escape(on: bool) {
     }
     match "Escape".parse::<Shortcut>() {
         Ok(shortcut) => match app.global_shortcut().register(shortcut) {
-            Ok(()) => *held = Some(shortcut),
-            Err(error) => log::warn!("Échap de la conversation vocale non pris : {error}"),
+            Ok(()) => *held() = Some(shortcut),
+            Err(error) => log::warn!("Échap de la pastille non pris : {error}"),
         },
         Err(error) => log::warn!("Échap illisible : {error}"),
     }
 }
 
-/// Le raccourci reçu est-il l’Échap de la conversation vocale ?
+/// Le raccourci reçu est-il l’Échap de la pastille ?
 pub fn is_escape(shortcut: &Shortcut) -> bool {
     ESCAPE.lock().ok().and_then(|held| *held).is_some_and(|held| held.id() == shortcut.id())
 }
@@ -341,23 +433,48 @@ mod tests {
         assert_eq!(normalize("Shift+Cmd+k").unwrap(), "Mod+Shift+K");
         assert_eq!(normalize("Mod+Shift+Space").unwrap(), "Mod+Shift+Space", "la forme de socle-ui passe telle quelle");
         assert_eq!(normalize("ctrl+alt+F5").unwrap(), "Ctrl+Alt+F5");
+        assert_eq!(normalize("F8").unwrap(), "F8", "une touche de fonction suffit");
+        assert_eq!(normalize("Alt+PageUp").unwrap(), "Alt+PageUp");
         assert_eq!(to_hotkey("Mod+Shift+Space"), "CmdOrCtrl+Shift+Space");
-        for refused in ["", "Space", "K", "Alt+", "Alt+Espace+Q", "Hyper+K", "Alt+Délai"] {
+        for refused in ["", "Space", "K", "F", "F25", "Alt+", "Alt+Espace+Q", "Hyper+K", "Alt+Délai"] {
             assert!(normalize(refused).is_err(), "{refused}");
         }
     }
 
     #[test]
     fn the_stored_shortcut_falls_back_to_the_default() {
-        assert_eq!(stored_for(Slot::Meeting, None), MEETING_DEFAULT, "« Répondre en réunion » a son propre défaut");
-        assert_eq!(stored_for(Slot::Meeting, Some(&json!(""))), "");
-        assert_ne!(MEETING_DEFAULT, DEFAULT, "deux gestes ne partagent pas une touche");
-        assert_eq!(normalize(MEETING_DEFAULT).unwrap(), MEETING_DEFAULT);
-        assert_eq!(stored(None), DEFAULT);
-        assert_eq!(stored(Some(&json!("Mod+Shift+D"))), "Mod+Shift+D");
-        assert_eq!(stored(Some(&json!(""))), "", "une chaîne vide coupe le raccourci");
-        assert_eq!(stored(Some(&json!("n’importe quoi"))), DEFAULT);
-        assert_eq!(stored(Some(&json!(42))), DEFAULT);
+        for slot in Slot::ALL {
+            let default = slot.default_shortcut();
+            assert_eq!(stored(slot, None), default);
+            assert_eq!(stored(slot, Some(&json!("Mod+Shift+D"))), "Mod+Shift+D");
+            assert_eq!(stored(slot, Some(&json!(""))), "", "une chaîne vide coupe le raccourci");
+            assert_eq!(stored(slot, Some(&json!("n’importe quoi"))), default);
+            assert_eq!(stored(slot, Some(&json!(42))), default);
+            assert_eq!(Slot::from_id(slot.id()).unwrap(), slot);
+            if !default.is_empty() {
+                assert_eq!(normalize(default).unwrap(), default);
+            }
+        }
+        assert_ne!(Slot::Meeting.default_shortcut(), Slot::Pill.default_shortcut(), "deux actions ne partagent pas une touche");
+        assert!(Slot::from_id("autre").is_err());
+    }
+
+    #[test]
+    fn the_slot_order_is_the_state_order() {
+        for (index, slot) in Slot::ALL.into_iter().enumerate() {
+            assert_eq!(slot as usize, index);
+        }
+    }
+
+    #[test]
+    fn only_the_bubble_shortcut_knows_the_double_press() {
+        let base = Instant::now();
+        let at = |ms: u64| base + Duration::from_millis(ms);
+        assert_eq!(gesture(Slot::Dictate, true, at(0)), Gesture::Start);
+        assert_eq!(gesture(Slot::Dictate, false, at(100)), Gesture::Tap);
+        assert_eq!(gesture(Slot::Dictate, true, at(250)), Gesture::Start, "deux appuis rapides : commencer, puis envoyer");
+        swallow_release(Slot::Dictate);
+        assert_eq!(gesture(Slot::Dictate, false, at(900)), Gesture::Ignore);
     }
 
     #[test]

@@ -81,6 +81,17 @@ it("fermée, la pastille ne montre rien ; elle prend l’état que le cœur anno
   expect(await screen.findByText("Le ticket PROJ-12 est fermé.")).toBeInTheDocument();
 });
 
+it("en dictée mains libres, « Envoyer » finit la dictée ; touche tenue, le bouton n’est pas là (AP-34)", async () => {
+  const user = userEvent.setup();
+  view = { ...view, shortcut: "Alt+D", phase: { kind: "listening" } };
+  render(<PillWindow />);
+  expect(await screen.findByText("Je vous écoute…")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Envoyer" })).not.toBeInTheDocument();
+  act(() => native.emit("pill:state", { ...view, handsFree: true }));
+  await user.click(await screen.findByRole("button", { name: "Envoyer" }));
+  expect(answers().map((call) => call.command)).toEqual(["pill.send"]);
+});
+
 it("en écoute, la pastille montre la transcription en direct et les niveaux du micro", async () => {
   view = { ...view, phase: { kind: "listening" } };
   render(<PillWindow />);

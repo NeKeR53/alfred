@@ -130,6 +130,10 @@ pub struct Pill {
     pub preview: Option<(String, String)>,
     /// Numéro de la dernière demande de l’utilisateur ; une réponse d’agent plus ancienne ne remplace rien.
     pub generation: u64,
+    /// Le raccourci qui a ouvert la dernière dictée : la pastille le rappelle.
+    dictated_by: shortcut::Slot,
+    /// Un appui court sur « Dicter » garde le micro ouvert (AP-34) ; vrai seulement pendant l’écoute.
+    hands_free: bool,
     /// La pastille a été fermée pendant cette demande : sa réponse ne la rouvre pas.
     dismissed: Option<u64>,
     /// Accord annulable en attente de son délai : identifiant (celui de la question), réponse à envoyer.
@@ -146,6 +150,8 @@ pub struct View {
     pub pending: usize,
     pub preview: Option<Preview>,
     pub shortcut: String,
+    /// Dictée mains libres (AP-34) : le micro reste ouvert sans tenir la touche.
+    pub hands_free: bool,
     /// Conversation de chaque question `ask_user` qui attend une réponse (pas les doubles des cartes d’accord, qui
     /// dépendent du focus) : le menu de gauche en tire le nombre de questions de chaque agent (AP-6).
     pub waiting: Vec<String>,
@@ -198,6 +204,7 @@ impl Pill {
             pending,
             preview: self.preview.as_ref().map(|(question, item)| Preview { question: question.clone(), item: item.clone() }),
             shortcut: shortcut.to_string(),
+            hands_free: self.is_hands_free(),
             waiting: self
                 .queue
                 .iter()
@@ -240,10 +247,21 @@ impl Pill {
 
     /// Le raccourci est appuyé : la dictée commence, la question en attente revient.
     pub fn start_listening(&mut self) {
+        self.hands_free = false;
         self.generation += 1;
         self.dismissed = None;
         self.card_hidden = false;
         self.phase = Phase::Listening;
+    }
+
+    /// Appui court sur le raccourci « Dicter » (AP-34) : le micro reste ouvert, un autre appui envoie.
+    pub fn keep_listening(&mut self) {
+        self.hands_free = self.phase == Phase::Listening;
+    }
+
+    /// La dictée tourne-t-elle sans touche tenue ?
+    pub fn is_hands_free(&self) -> bool {
+        self.hands_free && self.phase == Phase::Listening
     }
 
     /// Appui court, ou « Parler à Alfred » : saisie au clavier.
@@ -533,16 +551,32 @@ fn pill() -> std::sync::MutexGuard<'static, Pill> {
     PILL.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn shortcut_text() -> String {
-    shortcut::status()["shortcut"].as_str().unwrap_or_default().to_string()
+/// Le raccourci que la pastille rappelle : celui qui a ouvert la dictée.
+fn shortcut_text(pill: &Pill) -> String {
+    shortcut::wanted(pill.dictated_by)
+}
+
+/// Pendant la dictée mains libres (AP-34), Échap est pris pour tout le système ; la conversation vocale et la réponse
+/// en réunion le tiennent elles-mêmes.
+fn sync_escape(hands_free: bool) {
+    static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if HELD.swap(hands_free, std::sync::atomic::Ordering::Relaxed) == hands_free {
+        return;
+    }
+    if hands_free {
+        shortcut::escape(true);
+    } else if !live::active() && !meeting::active() {
+        shortcut::escape(false);
+    }
 }
 
 /// Montre l’état : événement vers les fenêtres, fenêtres ouvertes ou fermées, questions gardées.
 fn publish(state: &AppState, focus: bool) {
     let (view, (pill_window, overlay), kept) = {
         let pill = pill();
-        (pill.view(&shortcut_text()), pill.windows(), pill.persisted())
+        (pill.view(&shortcut_text(&pill)), pill.windows(), pill.persisted())
     };
+    sync_escape(view.hands_free);
     persist_questions(state, serde_json::to_value(&kept).unwrap_or(Value::Null));
     let payload = serde_json::to_value(&view).unwrap_or(Value::Null);
     state.emit(STATE_EVENT, payload);
@@ -609,50 +643,78 @@ where
 pub fn install(app: &AppHandle, state: &Arc<AppState>) {
     let _ = APP.set(app.clone());
     let _ = STATE.set(Arc::downgrade(state));
-    let (stored_questions, stored_shortcut) = match state.app_db.lock() {
-        Ok(db) => (
-            crate::app_db::get_setting(&db, QUESTIONS_SETTING).ok().flatten(),
-            crate::app_db::get_setting(&db, shortcut::SETTING).ok().flatten(),
-        ),
-        Err(_) => (None, None),
+    let stored_questions = match state.app_db.lock() {
+        Ok(db) => {
+            for slot in shortcut::Slot::ALL {
+                let stored = crate::app_db::get_setting(&db, slot.setting()).ok().flatten();
+                shortcut::remember(slot, &shortcut::stored(slot, stored.as_ref()));
+            }
+            crate::app_db::get_setting(&db, QUESTIONS_SETTING).ok().flatten()
+        }
+        Err(_) => None,
     };
-    let stored_meeting = state.app_db.lock().ok().and_then(|db| crate::app_db::get_setting(&db, shortcut::MEETING_SETTING).ok().flatten());
     if let Some(kept) = stored_questions.and_then(|value| serde_json::from_value::<Vec<Question>>(value).ok()) {
         let mut pill = pill();
         pill.queue = kept;
         // Au démarrage, les questions attendent : elles reviennent au premier raccourci, sans surgir.
         pill.card_hidden = true;
     }
-    shortcut::apply(app, &shortcut::stored(stored_shortcut.as_ref()));
-    shortcut::apply_to(shortcut::Slot::Meeting, app, &shortcut::stored_for(shortcut::Slot::Meeting, stored_meeting.as_ref()));
+    shortcut::apply(app);
     activities::install(state);
 }
 
-/// Événement du raccourci global (plugin `global-shortcut`).
-pub fn on_shortcut(pressed: bool) {
+/// Événement d’un raccourci global (plugin `global-shortcut`).
+pub fn on_shortcut(slot: shortcut::Slot, pressed: bool) {
     let Some(state) = shared() else { return };
-    let gesture = shortcut::gesture(pressed, std::time::Instant::now());
-    // Pendant « Répondre en réunion » (AP-13), un appui sur le raccourci de la pastille l’annule d’abord.
-    if meeting::active() {
-        if matches!(gesture, shortcut::Gesture::Start | shortcut::Gesture::DoubleTap) {
-            shortcut::swallow_release();
-            meeting::stop();
+    match slot {
+        shortcut::Slot::Pill | shortcut::Slot::Dictate => on_talk(&state, slot, pressed),
+        // Un appui pendant la conversation vocale ou la réponse en réunion les finit d’abord, comme la pastille.
+        shortcut::Slot::Write if pressed && !stop_running() => write(&state),
+        shortcut::Slot::Live if pressed && !stop_running() => live::start(&state),
+        // « Répondre en réunion » (AP-13) : un appui lance la recherche, un second l’annule.
+        shortcut::Slot::Meeting if pressed => {
+            if pill().is_hands_free() {
+                cancel_listening(&state);
+            }
+            meeting::toggle(&state);
+        }
+        _ => {}
+    }
+}
+
+/// Finit la réponse en réunion (AP-13) ou la conversation vocale (AP-12), si l’une tourne.
+fn stop_running() -> bool {
+    meeting::stop() || live::stop()
+}
+
+/// Les deux raccourcis qui dictent : celui de la pastille (AP-2), et « Dicter » (AP-34), qu’un appui court garde ouvert.
+fn on_talk(state: &Arc<AppState>, slot: shortcut::Slot, pressed: bool) {
+    let gesture = shortcut::gesture(slot, pressed, std::time::Instant::now());
+    let down = matches!(gesture, shortcut::Gesture::Start | shortcut::Gesture::DoubleTap);
+    // Pendant « Répondre en réunion » ou la conversation vocale, un appui les finit ; son relâchement ne fait rien.
+    if meeting::active() || live::active() {
+        if down {
+            shortcut::swallow_release(slot);
+            stop_running();
         }
         return;
     }
-    // Pendant la conversation vocale, un appui la finit (AP-12) ; son relâchement ne fait rien.
-    if live::active() {
-        if matches!(gesture, shortcut::Gesture::Start | shortcut::Gesture::DoubleTap) {
-            shortcut::swallow_release();
-            live::stop();
-        }
+    // Dictée mains libres : un appui l’envoie.
+    if down && pill().is_hands_free() {
+        shortcut::swallow_release(slot);
+        send_dictation(state);
         return;
     }
     match gesture {
-        shortcut::Gesture::DoubleTap => live::start(&state),
+        shortcut::Gesture::DoubleTap => live::start(state),
         shortcut::Gesture::Start => {
-            pill().start_listening();
-            publish(&state, false);
+            {
+                let mut pill = pill();
+                pill.dictated_by = slot;
+                pill.start_listening();
+            }
+            publish(state, false);
+            let state = state.clone();
             background(async move {
                 // Une nouvelle dictée coupe la voix d’Alfred tout de suite (AP-11).
                 crate::voice::reply::stop().await;
@@ -664,45 +726,65 @@ pub fn on_shortcut(pressed: bool) {
                 }
             });
         }
-        shortcut::Gesture::Hold => {
-            if pill().phase != Phase::Listening {
-                return;
-            }
-            pill().phase = Phase::Thinking;
-            publish(&state, false);
-            background(async move {
-                let stopped = {
-                    let _voice = voice_lock().lock().await;
-                    crate::voice::listen_stop(&state, crate::voice::PILL_OWNER).await
-                };
-                match stopped {
-                    Ok(result) => {
-                        let text = result["text"].as_str().unwrap_or_default().to_string();
-                        let mut effect = pill().route(&text);
-                        voice_request(&mut effect, pill().generation);
-                        run(&state, effect).await;
-                    }
-                    // Le micro n’a pas pu s’ouvrir : la panne est déjà dite par l’appui.
-                    Err(_) if matches!(pill().phase, Phase::Failed { .. }) => {}
-                    Err(error) => {
-                        let generation = pill().generation;
-                        pill().failed(generation, None, &error.message, None);
-                        publish(&state, false);
-                    }
-                }
-            });
+        shortcut::Gesture::Hold => send_dictation(state),
+        shortcut::Gesture::Tap if slot == shortcut::Slot::Dictate => {
+            pill().keep_listening();
+            publish(state, false);
         }
-        shortcut::Gesture::Tap => {
-            pill().start_typing();
-            publish(&state, true);
-            background(async move {
-                crate::voice::reply::stop().await;
-                let _voice = voice_lock().lock().await;
-                let _ = crate::voice::listen_cancel(&state, crate::voice::PILL_OWNER).await;
-            });
-        }
+        shortcut::Gesture::Tap => write(state),
         shortcut::Gesture::Ignore => {}
     }
+}
+
+/// Finit la dictée et envoie ce qui a été dit.
+fn send_dictation(state: &Arc<AppState>) {
+    {
+        let mut pill = pill();
+        if pill.phase != Phase::Listening {
+            return;
+        }
+        pill.phase = Phase::Thinking;
+    }
+    publish(state, false);
+    let state = state.clone();
+    background(async move {
+        let stopped = {
+            let _voice = voice_lock().lock().await;
+            crate::voice::listen_stop(&state, crate::voice::PILL_OWNER).await
+        };
+        match stopped {
+            Ok(result) => {
+                let text = result["text"].as_str().unwrap_or_default().to_string();
+                let mut effect = pill().route(&text);
+                voice_request(&mut effect, pill().generation);
+                run(&state, effect).await;
+            }
+            // Le micro n’a pas pu s’ouvrir : la panne est déjà dite par l’appui.
+            Err(_) if matches!(pill().phase, Phase::Failed { .. }) => {}
+            Err(error) => {
+                let generation = pill().generation;
+                pill().failed(generation, None, &error.message, None);
+                publish(&state, false);
+            }
+        }
+    });
+}
+
+/// La pastille s’ouvre en saisie au clavier ; la voix d’Alfred et le micro se ferment.
+fn write(state: &Arc<AppState>) {
+    pill().start_typing();
+    publish(state, true);
+    cancel_listening(state);
+}
+
+/// Ferme le micro de la pastille sans rien envoyer, et coupe la voix d’Alfred.
+fn cancel_listening(state: &Arc<AppState>) {
+    let state = state.clone();
+    background(async move {
+        crate::voice::reply::stop().await;
+        let _voice = voice_lock().lock().await;
+        let _ = crate::voice::listen_cancel(&state, crate::voice::PILL_OWNER).await;
+    });
 }
 
 /// Le démarrage et l’arrêt du micro se suivent : un relâchement attend que l’appui ait fini d’ouvrir le micro.
@@ -771,17 +853,24 @@ async fn speak_reply(state: &Arc<AppState>, generation: u64, conversation: &str,
     }
 }
 
-/// Raccourci « Répondre en réunion » (AP-13) : un appui lance la recherche, un second l’annule.
-pub fn on_meeting_shortcut() {
-    if let Some(state) = shared() {
-        meeting::toggle(&state);
-    }
-}
-
-/// Échap pris pour tout le système (AP-12, AP-13) : la conversation vocale ou la réponse en réunion s’arrête.
+/// Échap pris pour tout le système (AP-12, AP-13, AP-34) : la conversation vocale, la réponse en réunion ou la dictée
+/// mains libres s’arrête.
 pub fn on_escape() {
     live::stop();
     meeting::stop();
+    let Some(state) = shared() else { return };
+    let dictating = {
+        let mut pill = pill();
+        let dictating = pill.is_hands_free();
+        if dictating {
+            pill.dismiss();
+        }
+        dictating
+    };
+    if dictating {
+        publish(&state, false);
+        cancel_listening(&state);
+    }
 }
 
 /// La pastille montre l’étape de « Répondre en réunion ».
@@ -1183,14 +1272,15 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
     if command.starts_with("pill.live.") {
         return Some(live::command(state, command, args).await);
     }
-    if command.starts_with("pill.meeting.") && !command.starts_with("pill.meetingShortcut.") {
+    if command.starts_with("pill.meeting.") {
         return Some(meeting::command(state, command, args).await);
     }
     Some(command_result(state, command, args).await)
 }
 
 fn view_value() -> Value {
-    serde_json::to_value(pill().view(&shortcut_text())).unwrap_or(Value::Null)
+    let pill = pill();
+    serde_json::to_value(pill.view(&shortcut_text(&pill))).unwrap_or(Value::Null)
 }
 
 async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
@@ -1295,15 +1385,19 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
             pill().dismiss();
             Effect::Open { conversation }
         }
-        "pill.shortcut.get" => return Ok(shortcut::status()),
-        "pill.meetingShortcut.get" => return Ok(shortcut::status_of(shortcut::Slot::Meeting)),
-        "pill.shortcut.set" | "pill.meetingShortcut.set" => {
-            let slot = if command == "pill.shortcut.set" { shortcut::Slot::Pill } else { shortcut::Slot::Meeting };
+        // « Envoyer » pendant la dictée mains libres (AP-34).
+        "pill.send" => {
+            send_dictation(state);
+            return Ok(view_value());
+        }
+        "pill.shortcuts.get" => return Ok(shortcut::statuses()),
+        "pill.shortcuts.set" => {
+            let slot = shortcut::Slot::from_id(&arg::<String>(args, "id")?)?;
             let wanted: String = arg(args, "shortcut")?;
             let wanted = if wanted.trim().is_empty() { String::new() } else { shortcut::normalize(&wanted)? };
             if shortcut::taken_by_other(slot, &wanted) {
                 return Err(AppError::new(format!(
-                    "Le raccourci {wanted} sert déjà à l’autre geste de la pastille : choisissez-en un autre."
+                    "Le raccourci {wanted} sert déjà à une autre action de la pastille : choisissez-en un autre."
                 )));
             }
             crate::blocking::run(|| -> AppResult<()> {
@@ -1311,11 +1405,27 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
                 crate::app_db::set_setting(&db, slot.setting(), &json!(wanted))?;
                 Ok(())
             })?;
-            match APP.get() {
-                Some(app) => shortcut::apply_to(slot, app, &wanted),
-                None => shortcut::remember_for(slot, &wanted),
+            shortcut::remember(slot, &wanted);
+            if let Some(app) = APP.get() {
+                crate::blocking::run(|| shortcut::apply(app));
             }
-            return Ok(shortcut::status_of(slot));
+            return Ok(shortcut::statuses());
+        }
+        "pill.shortcuts.pause" => {
+            let paused: bool = arg(args, "paused")?;
+            if let Some(app) = APP.get() {
+                if paused {
+                    let number = crate::blocking::run(|| shortcut::pause(app));
+                    let app = app.clone();
+                    background(async move {
+                        tokio::time::sleep(shortcut::PAUSE_MAX).await;
+                        shortcut::resume(&app, Some(number));
+                    });
+                } else {
+                    crate::blocking::run(|| shortcut::resume(app, None));
+                }
+            }
+            return Ok(Value::Null);
         }
         command => return Err(AppError::new(format!("Commande inconnue : {command}"))),
     };
@@ -1379,6 +1489,22 @@ mod tests {
         assert_eq!(pill.view("").waiting, vec!["c2".to_string()], "une question en cours d’envoi n’attend plus");
         pill.delivered(&first.id);
         assert_eq!(pill.queue.len(), 1);
+    }
+
+    #[test]
+    fn a_hands_free_dictation_lasts_while_it_listens() {
+        let mut pill = Pill::default();
+        pill.keep_listening();
+        assert!(!pill.is_hands_free(), "le micro n’est pas ouvert");
+        pill.start_listening();
+        assert!(!pill.view("").hands_free, "touche tenue");
+        pill.keep_listening();
+        assert!(pill.view("").hands_free);
+        // Une panne, Échap ou une nouvelle dictée la finissent.
+        pill.failed(pill.generation, None, "Micro refusé.", None);
+        assert!(!pill.view("").hands_free);
+        pill.start_listening();
+        assert!(!pill.view("").hands_free);
     }
 
     #[test]

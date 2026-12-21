@@ -10,6 +10,7 @@ export const pill = {
   longReply: "Alfred ha risposto nella conversazione.",
   open: "Apri",
   close: "Chiudi",
+  send: "Invia",
   showMe: "Mostrami",
   conversationTitle: "Bolla",
   approval: {
@@ -48,19 +49,39 @@ export const pill = {
     open: "Apri",
     stopFailed: "Non è stato possibile fermare l’attività.",
   },
+  shortcuts: {
+    title: "Bolla e voce",
+    description:
+      "Ovunque sul computer, anche quando Alfred è nascosto. Faccia clic su una scorciatoia, poi prema i tasti.",
+    notRead: "Impossibile leggere le scorciatoie della bolla",
+    notActive: (label: string) => `La scorciatoia «${label}» non è attiva`,
+    actions: {
+      pill: {
+        label: "Aprire la bolla",
+        description:
+          "Tenuta premuta: detti, poi rilasci per inviare. Pressione breve: scriva. Doppia pressione: parli di continuo. Esc chiude.",
+      },
+      dictate: {
+        label: "Dettare ad Alfred",
+        description:
+          "Tenuta premuta: parli, poi rilasci per inviare. Pressione breve: il microfono resta aperto, una seconda pressione invia. Esc annulla.",
+      },
+      write: { label: "Scrivere ad Alfred", description: "La bolla si apre, pronta per la digitazione." },
+      live: {
+        label: "Parlare di continuo",
+        description: "La conversazione a voce inizia; una seconda pressione o Esc la termina.",
+      },
+      meeting: {
+        label: "Rispondi in riunione",
+        description:
+          "Durante una riunione registrata da Alfred: individua la domanda posta e prepara una risposta breve. «Di’» la fa sentire nella riunione, con la sua voce e a suo nome. Una seconda pressione o Esc annulla.",
+      },
+    },
+  },
   settings: {
     title: "Bolla",
-    description: "Parli con Alfred senza aprire la sua finestra: una bolla compare in fondo allo schermo.",
-    shortcut: "Scorciatoia della bolla",
-    shortcutDescription:
-      "Tenuta premuta: detti, poi rilasci per inviare. Pressione breve: scriva. Doppia pressione: parli di continuo. Esc chiude.",
-    notTaken: "La scorciatoia non è attiva",
-    notRead: "Impossibile leggere la scorciatoia",
-    meetingShortcut: "Rispondi in riunione",
-    meetingShortcutDescription:
-      "Durante una riunione registrata da Alfred: individua la domanda posta e prepara una risposta breve. «Di’» la fa sentire nella riunione, con la sua voce e a suo nome. Una seconda pressione o Esc annulla.",
-    meetingNotTaken: "La scorciatoia «Rispondi in riunione» non è attiva",
-    meetingNotRead: "Non è stato possibile leggere la scorciatoia «Rispondi in riunione»",
+    description:
+      "Parli con Alfred senza aprire la sua finestra: una bolla compare in fondo allo schermo. I suoi tasti si impostano in «Scorciatoie».",
     showActivities: "Mostra cosa fa Alfred in background",
     showActivitiesDescription:
       "Ascoltare una riunione, leggere, attendere: la bolla resta in fondo allo schermo finché dura. Esc la nasconde fino alla prossima attività.",

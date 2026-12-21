@@ -558,7 +558,7 @@ export const it: AlfredMessages = {
         "fonte dei modelli",
       ],
       memory: ["memoria", "diario", "ricordo", "consolidamento", "sintesi", "dimenticare", "pausa"],
-      shortcuts: ["scorciatoia", "tastiera", "tasto", "dettatura", "palette"],
+      shortcuts: ["scorciatoia", "tastiera", "tasto", "dettatura", "palette", "bolla", "voce", "riunione", "microfono"],
       access: ["accessi concessi", "autorizzazione", "permesso", "cartelle del computer", "cartella"],
       plugins: [
         "plugin",

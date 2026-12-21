@@ -98,7 +98,7 @@ Raison : parler à Alfred sans quitter ce qu’on fait, sans ouvrir la grande fe
   `pill.shortcut` au format de socle-ui (« Mod+Shift+K ») ; vide = coupé, illisible = défaut. Appui : la dictée
   commence tout de suite (la voix d’Alfred, propriétaire « la pastille »). Relâché après 350 ms : la dictée part.
   Relâché avant : la dictée est annulée et la pastille passe en saisie. Une répétition du clavier est ignorée.
-- Réglages › Arrière-plan › Pastille : réglage `shortcut` de socle-ui, effet immédiat, « Rétablir » remet Alt+Espace.
+- Réglages › Raccourcis › Pastille et voix (déplacé par AP-34, avant dans Arrière-plan) : réglage `shortcut` de socle-ui, effet immédiat, « Rétablir » remet Alt+Espace.
   Un raccourci déjà pris par une action d’Alfred est refusé en la nommant ; un raccourci que le système refuse est dit
   dans un encart (« Le raccourci n’est pas actif »), avec la raison.
 - Fenêtres (`src-tauri/src/pill/windows.rs`) : « pastille » et « calque », créées à l’ouverture et détruites quand
@@ -193,8 +193,7 @@ Raison : même logique que les automatisations (A-3) et les clients.
   navigateur avec le faux cœur.
 - macOS : Tauri n’offre pas de fenêtre non activante (`NSPanel`). La pastille s’ouvre sans prendre le focus, mais un
   clic dedans active Alfred. Échap et les touches 1 à 9 ne marchent que si la pastille a le focus (saisie, clic).
-- L’enregistreur de raccourcis de socle-ui veut Mod ou Ctrl : Alt+Espace ne se saisit pas, « Rétablir » le remet. Sous
-  Windows, Alt+Espace ouvre aussi le menu système des fenêtres : à vérifier.
+- Alt+Espace se saisit depuis socle-ui 4.2.0 (AP-34). Sous Windows, Alt+Espace ouvre aussi le menu système des fenêtres : à vérifier.
 - L’accord d’AP-5 couvre les fonctions de l’espace (`alfred run`). Un agent qui lance lui-même une CLI ou un skill
   chez un service ne passe que par l’accord de son harnais.
 - La réponse vocale à une question n’est comprise qu’en français et en anglais (rangs de 1 à 9).
@@ -771,7 +770,7 @@ d’abord, puis la voix sur accord : rien ne part dans la réunion sans « Dire 
   `voice:meetingMic`. Voix : opération `route` du processus Qwen (seconde sortie, panne de la sortie = panne de la
   phrase), reprise de la route après un redémarrage du processus.
 - Interface : carte « Question en réunion » (socle-ui 3.18.0, D-695 : `body`, `bodyLabel` de `FloatingCard`),
-  « Je cherche… », voix avec « Annuler », fin, panne avec « Ouvrir ». Réglages › Arrière-plan : second raccourci.
+  « Je cherche… », voix avec « Annuler », fin, panne avec « Ouvrir ». Réglages › Raccourcis : second raccourci (AP-34).
   Réglages › Voix : rubrique « Micro de réunion » (état détecté, interrupteur, encart d’installation selon le système,
   encart de panne), dernière valeur connue, mise à jour poussée par le cœur. Notification persistante « La réunion ne
   vous entend plus » (et du système), puis « La réunion vous entend de nouveau ». Textes dans les cinq langues.
@@ -1492,6 +1491,36 @@ fichiers et mêmes tests.
 - Aucun module installé n’a encore de fonction `draft`.
 - Non vérifié : la vraie application, un vrai harnais, un vrai service, Windows.
 
+### AP-34. Une touche par action, au choix
+
+Demande (2026-12-21) : « un ensemble de raccourcis qu’on puisse modifier, surtout sur la partie vocale via la pastille ».
+
+- Réglages › Raccourcis réunit tout. D’abord « Pastille et voix » (partout sur l’ordinateur), puis les raccourcis de la
+  fenêtre d’Alfred. Arrière-plan ne garde que les réglages de la pastille qui ne sont pas des touches.
+- Cinq actions : ouvrir la pastille (Alt+Espace, les trois gestes d’AP-2 et AP-12), dicter, écrire, parler en continu,
+  répondre en réunion (Alt+Maj+Espace). Dicter, écrire et parler en continu n’ont pas de touche au départ : le
+  comportement d’avant ne change pas.
+- « Dicter » : maintenu, relâcher envoie. Un appui court garde le micro ouvert ; un second appui, ou « Envoyer » dans la
+  pastille, envoie. Échap annule, même sans le focus.
+- « Écrire » et « Parler en continu » : un appui pendant une conversation vocale ou une réponse en réunion la finit.
+- Une touche ne sert qu’à une action, fenêtre et pastille confondues : le refus nomme l’autre action.
+- Pendant la saisie d’une combinaison, le cœur rend tous les raccourcis au système, sinon la touche agirait au lieu
+  d’être lue. Ils reviennent à la fin de la saisie, au plus tard après 30 s.
+
+**Réalisé (2026-12-21).** Cœur : `pill/shortcut.rs` (cinq emplacements, `pill.shortcuts.get|set|pause`), `pill/mod.rs`
+(dictée mains libres, `pill.send`). Coquille : `src/features/pill/shortcutSection.tsx`. Socle-ui 4.2.0 (D-700) :
+`isGlobal` et `onRecordingChange` de la ligne `shortcut`. Les réglages déjà gardés servent tels quels.
+
+Chargement : la rubrique s’affiche tout de suite, avec la dernière valeur connue ; une seule commande lit les cinq
+raccourcis dans la mémoire du cœur. Aucun réseau. Une panne se dit dans la section, les autres raccourcis restent
+réglables.
+
+**Limites.**
+
+- macOS prend une touche par sa place sur le clavier, pas par sa lettre. Sur un clavier AZERTY, A, Q, Z, W, M et la
+  ponctuation peuvent répondre à une autre touche que celle affichée. Les autres lettres et Espace n’ont pas ce défaut.
+- Non vérifié : la vraie application (prise des touches par le système, micro), Windows.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -1510,6 +1539,7 @@ fichiers et mêmes tests.
 14. AP-27 à AP-30 : un agent par responsabilité, automatisations supervisées par leur responsable.
 15. AP-22 à AP-26 : délégués dans le périmètre de leur agent, seul Alfred confie, passage qui délègue.
 16. AP-31 à AP-33 : permission « brouillon chez un service, sans envoi ».
+17. AP-34 : une touche par action de la pastille, dans Réglages › Raccourcis.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

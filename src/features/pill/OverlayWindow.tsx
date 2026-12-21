@@ -17,8 +17,11 @@ import {
 } from "socle-ui";
 import { useT } from "../../i18n";
 import { soclePlatform } from "../../shell/socle";
-import { type PillShow, previewAction } from "./api";
+import { type PillShow, previewAction, sendDictation } from "./api";
 import { usePill } from "./store";
+
+/** « Envoyer » pendant la dictée mains libres (AP-34). */
+const SEND = "send";
 
 /** Une ligne du corps, découpée autour des passages surlignés qu’elle contient et qui n’ont pas encore servi. */
 function markedLine(line: string, marks: NonNullable<PillShow["marks"]>, used: Set<string>, key: number): ReactNode[] {
@@ -80,6 +83,7 @@ export function OverlayWindow() {
           transcript,
           placeholder: p.listening,
           ...(shortcut ? { shortcut } : {}),
+          ...(view.handsFree ? { actions: [{ id: SEND, label: p.send }] } : {}),
         }
       : view.phase.kind === "thinking"
         ? { kind: "thinking", label: p.thinking }
@@ -94,7 +98,8 @@ export function OverlayWindow() {
             ...(action ? { hint: p.preview.hint(action.label) } : {}),
           };
   const onAction = (id: string) => {
-    if (id === "decline" && !action) void previewAction("close");
+    if (id === SEND) void sendDictation();
+    else if (id === "decline" && !action) void previewAction("close");
     else void previewAction(id as "approve" | "change" | "decline");
   };
   return (

@@ -4,17 +4,38 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("../lib/native");
 
+import type { PillShortcuts } from "../features/pill/api";
 import { renderSections } from "../features/space/sections.test-helper";
 import { invoke } from "../lib/native";
+import { forgetLastKnown } from "./lastKnown";
 import { useShortcutSections } from "./ShortcutSettings";
 import { isMac, shortcutOf, shortcutOwner, useShortcut, useShortcuts } from "./shortcuts";
 
 let stored: unknown;
 let refuse: boolean;
+let pill: PillShortcuts | Error;
+let pillCalls: { command: string; args: unknown }[];
+
+const status = (keys: string, error: string | null = null) => ({
+  shortcut: keys,
+  default: keys,
+  active: keys !== "" && !error,
+  error,
+});
+const pillDefaults = (): PillShortcuts => ({
+  pill: status("Alt+Space"),
+  dictate: status(""),
+  write: status(""),
+  live: status(""),
+  meeting: status("Alt+Shift+Space"),
+});
 
 beforeEach(() => {
   stored = null;
   refuse = false;
+  pill = pillDefaults();
+  pillCalls = [];
+  forgetLastKnown();
   useShortcuts.setState({ custom: {}, loaded: false });
   vi.mocked(invoke).mockImplementation(async (command, args) => {
     if (command === "settings.get") return stored as never;
@@ -22,6 +43,17 @@ beforeEach(() => {
       if (refuse) throw new Error("disque plein");
       stored = (args as { value: unknown }).value;
       return null as never;
+    }
+    if (command.startsWith("pill.shortcuts.")) {
+      pillCalls.push({ command, args });
+      if (command === "pill.shortcuts.pause") return null as never;
+      if (pill instanceof Error) throw pill;
+      if (command === "pill.shortcuts.set") {
+        if (refuse) throw new Error("disque plein");
+        const { id, shortcut } = args as { id: keyof PillShortcuts; shortcut: string };
+        pill = { ...pill, [id]: { ...pill[id], shortcut, active: shortcut !== "" } };
+      }
+      return pill as never;
     }
     throw new Error(`Commande inattendue : ${command}`);
   });
@@ -90,4 +122,101 @@ it("Réglages › Raccourcis : on appuie sur les touches, un conflit est refusé
   await waitFor(() => expect(stored).toEqual({ dictation: "Mod+Shift+J" }));
   await user.click(screen.getByRole("button", { name: "Rétablir le raccourci par défaut de Dictée" }));
   await waitFor(() => expect(stored).toBeNull());
+});
+
+const pillButton = (label: string) =>
+  screen.getByRole("button", { name: new RegExp(`Changer le raccourci : ${label}`) });
+const pillSaves = () => pillCalls.filter((call) => call.command === "pill.shortcuts.set").map((call) => call.args);
+const pauses = () =>
+  pillCalls
+    .filter((call) => call.command === "pill.shortcuts.pause")
+    .map((call) => (call.args as { paused: boolean }).paused);
+
+it("montre les raccourcis de la pastille, et donne sa touche à une action qui n’en a pas (AP-34)", async () => {
+  const user = userEvent.setup();
+  renderSections(useShortcutSections, "Raccourcis");
+  await waitFor(() => expect(pillButton("Dicter à Alfred")).toBeEnabled());
+  expect(pillButton("Ouvrir la pastille")).toHaveTextContent("⌥SPACE");
+  for (const label of ["Dicter à Alfred", "Écrire à Alfred", "Parler en continu"])
+    expect(pillButton(label)).toHaveTextContent("Aucun");
+
+  await user.click(pillButton("Dicter à Alfred"));
+  // Pendant la saisie, le cœur rend les raccourcis au système : la touche pressée se lit au lieu d’agir.
+  await waitFor(() => expect(pauses()).toEqual([true]));
+  press({ key: "\u00a0", code: "Space", altKey: true });
+  expect(await screen.findByText(/Déjà pris par « Ouvrir la pastille »/)).toBeVisible();
+  press({ key: "k", code: "KeyK", metaKey: true });
+  expect(await screen.findByText(/Déjà pris par « Palette de commandes »/)).toBeVisible();
+  expect(pillSaves()).toEqual([]);
+  press({ key: "∂", code: "KeyD", altKey: true });
+  await waitFor(() => expect(pillSaves()).toEqual([{ id: "dictate", shortcut: "Alt+D" }]));
+  await waitFor(() => expect(pauses()).toEqual([true, false]));
+  expect(pillButton("Dicter à Alfred")).toHaveTextContent("⌥D");
+});
+
+it("saisit de nouveau ⌥ Espace, et retire un raccourci de la pastille", async () => {
+  pill = { ...pillDefaults(), pill: { ...status("Alt+Space"), shortcut: "Mod+Shift+K" } };
+  const user = userEvent.setup();
+  renderSections(useShortcutSections, "Raccourcis");
+  await waitFor(() => expect(pillButton("Ouvrir la pastille")).toBeEnabled());
+  await user.click(pillButton("Ouvrir la pastille"));
+  press({ key: "\u00a0", code: "Space", altKey: true });
+  await waitFor(() => expect(pillSaves()).toEqual([{ id: "pill", shortcut: "Alt+Space" }]));
+  await user.click(pillButton("Répondre en réunion"));
+  press({ key: "Backspace", code: "Backspace" });
+  await waitFor(() => expect(pillSaves().at(-1)).toEqual({ id: "meeting", shortcut: "" }));
+  await waitFor(() => expect(pillButton("Répondre en réunion")).toHaveTextContent("Aucun"));
+});
+
+it("un raccourci de la fenêtre ne prend pas la touche d’une action de la pastille", async () => {
+  pill = { ...pillDefaults(), live: { ...status(""), shortcut: "Mod+Shift+L", active: true } };
+  const user = userEvent.setup();
+  renderSections(useShortcutSections, "Raccourcis");
+  await waitFor(() => expect(pillButton("Parler en continu")).toHaveTextContent("⌘⇧L"));
+  await user.click(screen.getByRole("button", { name: /Changer le raccourci : Dictée/ }));
+  press({ key: "L", code: "KeyL", shiftKey: true, metaKey: true });
+  expect(await screen.findByText(/Déjà pris par « Parler en continu »/)).toBeVisible();
+  expect(stored).toBeNull();
+});
+
+it("un refus du cœur rend l’ancien raccourci de la pastille", async () => {
+  refuse = true;
+  const user = userEvent.setup();
+  renderSections(useShortcutSections, "Raccourcis");
+  await waitFor(() => expect(pillButton("Écrire à Alfred")).toBeEnabled());
+  await user.click(pillButton("Écrire à Alfred"));
+  press({ key: "e", code: "KeyE", altKey: true });
+  await waitFor(() => expect(pillSaves()).toHaveLength(1));
+  await waitFor(() => expect(pillButton("Écrire à Alfred")).toHaveTextContent("Aucun"));
+});
+
+it("dit chaque raccourci que le système a refusé, et le laisse réglable", async () => {
+  const reason = "une autre app l’utilise peut-être";
+  pill = { ...pillDefaults(), pill: status("Alt+Space", reason), meeting: status("Alt+Shift+Space", reason) };
+  renderSections(useShortcutSections, "Raccourcis");
+  expect(await screen.findByText("Le raccourci « Ouvrir la pastille » n’est pas actif")).toBeVisible();
+  expect(screen.getByText("Le raccourci « Répondre en réunion » n’est pas actif")).toBeVisible();
+  expect(pillButton("Ouvrir la pastille")).toBeEnabled();
+});
+
+it("dit que les raccourcis de la pastille n’ont pas pu être lus, garde les autres, et relit sur Réessayer", async () => {
+  pill = new Error("base indisponible");
+  const user = userEvent.setup();
+  renderSections(useShortcutSections, "Raccourcis");
+  expect(await screen.findByText("base indisponible")).toBeVisible();
+  expect(pillButton("Ouvrir la pastille")).toBeDisabled();
+  expect(screen.getByRole("button", { name: /Changer le raccourci : Dictée/ })).toBeEnabled();
+  pill = pillDefaults();
+  await user.click(screen.getByRole("button", { name: "Réessayer" }));
+  await waitFor(() => expect(pillButton("Ouvrir la pastille")).toBeEnabled());
+  expect(screen.queryByText("base indisponible")).not.toBeInTheDocument();
+});
+
+it("la rubrique s’affiche tout de suite quand le cœur ne répond jamais", () => {
+  vi.mocked(invoke).mockImplementation(() => new Promise(() => undefined));
+  const started = performance.now();
+  renderSections(useShortcutSections, "Raccourcis");
+  expect(pillButton("Ouvrir la pastille")).toBeDisabled();
+  expect(screen.getByRole("button", { name: /Changer le raccourci : Dictée/ })).toBeEnabled();
+  expect(performance.now() - started).toBeLessThan(1000);
 });

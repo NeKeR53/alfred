@@ -10,6 +10,7 @@ export const pill = {
   longReply: "Alfred hat im Gespräch geantwortet.",
   open: "Öffnen",
   close: "Schließen",
+  send: "Senden",
   showMe: "Zeig es mir",
   conversationTitle: "Blase",
   approval: {
@@ -48,19 +49,39 @@ export const pill = {
     open: "Öffnen",
     stopFailed: "Die Aktivität konnte nicht gestoppt werden.",
   },
+  shortcuts: {
+    title: "Blase und Stimme",
+    description:
+      "Überall auf dem Computer, auch wenn Alfred ausgeblendet ist. Klicken Sie auf ein Kürzel und drücken Sie dann die Tasten.",
+    notRead: "Die Tastenkürzel der Blase konnten nicht gelesen werden",
+    notActive: (label: string) => `Das Tastenkürzel „${label}“ ist nicht aktiv`,
+    actions: {
+      pill: {
+        label: "Blase öffnen",
+        description:
+          "Gedrückt halten: diktieren, loslassen zum Senden. Kurz drücken: schreiben. Zweimal drücken: fortlaufend sprechen. Esc schließt.",
+      },
+      dictate: {
+        label: "Alfred diktieren",
+        description:
+          "Gedrückt halten: sprechen, loslassen zum Senden. Kurz drücken: Das Mikrofon bleibt offen, ein zweiter Druck sendet. Esc bricht ab.",
+      },
+      write: { label: "Alfred schreiben", description: "Die Blase öffnet sich, bereit zum Tippen." },
+      live: {
+        label: "Fortlaufend sprechen",
+        description: "Das Sprachgespräch beginnt; ein zweiter Druck oder Esc beendet es.",
+      },
+      meeting: {
+        label: "In der Besprechung antworten",
+        description:
+          "Während einer von Alfred aufgezeichneten Besprechung: Er erkennt die gestellte Frage und bereitet eine kurze Antwort vor. „Sagen“ spielt sie in der Besprechung ab, mit seiner Stimme und in seinem Namen. Ein zweiter Druck oder Esc bricht ab.",
+      },
+    },
+  },
   settings: {
     title: "Blase",
-    description: "Sprechen Sie mit Alfred, ohne sein Fenster zu öffnen: Unten auf dem Bildschirm erscheint eine Blase.",
-    shortcut: "Tastenkürzel der Blase",
-    shortcutDescription:
-      "Gedrückt halten: diktieren, loslassen zum Senden. Kurz drücken: schreiben. Zweimal drücken: fortlaufend sprechen. Esc schließt.",
-    notTaken: "Das Tastenkürzel ist nicht aktiv",
-    notRead: "Das Tastenkürzel konnte nicht gelesen werden",
-    meetingShortcut: "In der Besprechung antworten",
-    meetingShortcutDescription:
-      "Während einer von Alfred aufgezeichneten Besprechung: Er erkennt die gestellte Frage und bereitet eine kurze Antwort vor. „Sagen“ spielt sie in der Besprechung ab, mit seiner Stimme und in seinem Namen. Ein zweiter Druck oder Esc bricht ab.",
-    meetingNotTaken: "Das Tastenkürzel „In der Besprechung antworten“ ist nicht aktiv",
-    meetingNotRead: "Das Tastenkürzel „In der Besprechung antworten“ konnte nicht gelesen werden",
+    description:
+      "Sprechen Sie mit Alfred, ohne sein Fenster zu öffnen: Unten auf dem Bildschirm erscheint eine Blase. Ihre Tasten stellen Sie unter „Tastenkürzel“ ein.",
     showActivities: "Zeigen, was Alfred im Hintergrund tut",
     showActivitiesDescription:
       "Einem Meeting zuhören, lesen, warten: Die Blase bleibt unten am Bildschirm, solange es dauert. Esc blendet sie bis zur nächsten Aktivität aus.",

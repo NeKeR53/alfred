@@ -156,7 +156,11 @@ export class FakeBackend {
   };
   meetingMicHang = false;
   /** Répondre en réunion (AP-13, `pill/meeting.rs`) : son raccourci et le parcours en cours. */
-  meetingShortcut = { shortcut: "Alt+Shift+Space", default: "Alt+Shift+Space", active: true, error: null };
+  pillShortcuts = Object.fromEntries(
+    Object.entries({ pill: "Alt+Space", dictate: "", write: "", live: "", meeting: "Alt+Shift+Space" }).map(
+      ([id, keys]) => [id, { shortcut: keys, default: keys, active: keys !== "", error: null as string | null }],
+    ),
+  );
   meetingActive = false;
   /** Messages entre agents en attente (`roster.lateral.claim`). */
   lateral: Json[] = [];
@@ -1076,11 +1080,16 @@ export class FakeBackend {
       return { active: false, stopped };
     },
     "pill.meeting.state": () => ({ active: this.meetingActive, recording: false, latency: null }),
-    "pill.meetingShortcut.get": () => ({ ...this.meetingShortcut }),
-    "pill.meetingShortcut.set": (args) => {
-      this.meetingShortcut = { ...this.meetingShortcut, shortcut: String((args as { shortcut: string }).shortcut) };
-      return { ...this.meetingShortcut };
+    // Raccourcis globaux de la pastille (AP-34) : tous lus en une commande.
+    "pill.shortcuts.get": () => clone(this.pillShortcuts),
+    "pill.shortcuts.set": (args) => {
+      const { id, shortcut } = args as { id: string; shortcut: string };
+      const previous = this.pillShortcuts[id];
+      if (!previous) throw new Error(`Raccourci inconnu : « ${id} ».`);
+      this.pillShortcuts[id] = { ...previous, shortcut, active: shortcut !== "" };
+      return clone(this.pillShortcuts);
     },
+    "pill.shortcuts.pause": () => null,
     "voice.meetingMic.state": () =>
       this.meetingMicHang ? new Promise(() => undefined) : clone(this.meetingMic as unknown as Json),
     "voice.meetingMic.set": (args) => {

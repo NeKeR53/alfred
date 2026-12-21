@@ -558,7 +558,7 @@ export const es: AlfredMessages = {
         "origen de los modelos",
       ],
       memory: ["memoria", "diario", "recuerdo", "consolidación", "resumen", "olvidar", "pausa"],
-      shortcuts: ["atajo", "teclado", "tecla", "dictado", "paleta"],
+      shortcuts: ["atajo", "teclado", "tecla", "dictado", "paleta", "burbuja", "voz", "reunión", "micrófono"],
       access: ["accesos concedidos", "autorización", "permiso", "carpetas del equipo", "carpeta"],
       plugins: [
         "plugins",

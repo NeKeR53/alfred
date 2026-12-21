@@ -31,6 +31,7 @@ import {
   resizePill,
   SHOW_ACTION,
   sayMeetingReply,
+  sendDictation,
   showItem,
   silenceLive,
   stopLive,
@@ -43,6 +44,8 @@ import { usePill } from "./store";
 const SILENCE = "silence";
 /** Action « Terminer » de la conversation vocale continue (AP-12). */
 const END_LIVE = "endLive";
+/** « Envoyer » pendant la dictée mains libres (AP-34). */
+const SEND = "send";
 /** « Arrêter la voix » pendant la conversation vocale : la pastille réécoute (AP-12). */
 const SILENCE_LIVE = "silenceLive";
 
@@ -195,6 +198,7 @@ function pillState(
         transcript: extra.transcript,
         placeholder: p.listening,
         ...(extra.shortcut ? { shortcut: extra.shortcut } : {}),
+        ...(view.handsFree ? { actions: [{ id: SEND, label: p.send }] } : {}),
       };
     case "typing":
       return {
@@ -320,6 +324,8 @@ export function PillWindow() {
       void sayMeetingReply().catch((error: unknown) => usePill.setState({ error: errorMessage(error) }));
     } else if (id === MEETING_CANCEL) {
       void cancelMeetingReply().catch((error: unknown) => usePill.setState({ error: errorMessage(error) }));
+    } else if (id === SEND) {
+      void sendDictation().catch((error: unknown) => usePill.setState({ error: errorMessage(error) }));
     } else if (id === END_LIVE) {
       void stopLive().catch((error: unknown) => usePill.setState({ error: errorMessage(error) }));
     } else if (id === SILENCE_LIVE) {

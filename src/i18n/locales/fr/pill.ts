@@ -10,6 +10,7 @@ export const pill = {
   longReply: "Alfred a répondu dans la conversation.",
   open: "Ouvrir",
   close: "Fermer",
+  send: "Envoyer",
   showMe: "Montre-moi",
   conversationTitle: "Pastille",
   approval: {
@@ -48,19 +49,39 @@ export const pill = {
     open: "Ouvrir",
     stopFailed: "L’activité n’a pas pu être arrêtée.",
   },
+  shortcuts: {
+    title: "Pastille et voix",
+    description:
+      "Partout sur l’ordinateur, même quand Alfred est caché. Cliquez sur un raccourci, puis appuyez sur les touches.",
+    notRead: "Les raccourcis de la pastille n’ont pas pu être lus",
+    notActive: (label: string) => `Le raccourci « ${label} » n’est pas actif`,
+    actions: {
+      pill: {
+        label: "Ouvrir la pastille",
+        description:
+          "Maintenu : dictez, puis relâchez pour envoyer. Appui court : écrivez. Double appui : parlez en continu. Échap ferme.",
+      },
+      dictate: {
+        label: "Dicter à Alfred",
+        description:
+          "Maintenu : parlez, puis relâchez pour envoyer. Appui court : le micro reste ouvert, un second appui envoie. Échap annule.",
+      },
+      write: { label: "Écrire à Alfred", description: "La pastille s’ouvre, prête pour la saisie au clavier." },
+      live: {
+        label: "Parler en continu",
+        description: "La conversation à la voix commence ; un second appui ou Échap la finit.",
+      },
+      meeting: {
+        label: "Répondre en réunion",
+        description:
+          "Pendant une réunion enregistrée par Alfred : il repère la question posée et prépare une réponse courte. « Dire » la fait entendre dans la réunion, à sa voix et en son nom. Un second appui ou Échap annule.",
+      },
+    },
+  },
   settings: {
     title: "Pastille",
-    description: "Parlez à Alfred sans ouvrir sa fenêtre : une pastille apparaît en bas de l’écran.",
-    shortcut: "Raccourci de la pastille",
-    shortcutDescription:
-      "Maintenu : dictez, puis relâchez pour envoyer. Appui court : écrivez. Double appui : parlez en continu. Échap ferme.",
-    notTaken: "Le raccourci n’est pas actif",
-    notRead: "Le raccourci n’a pas pu être lu",
-    meetingShortcut: "Répondre en réunion",
-    meetingShortcutDescription:
-      "Pendant une réunion enregistrée par Alfred : il repère la question posée et prépare une réponse courte. « Dire » la fait entendre dans la réunion, à sa voix et en son nom. Un second appui ou Échap annule.",
-    meetingNotTaken: "Le raccourci « Répondre en réunion » n’est pas actif",
-    meetingNotRead: "Le raccourci « Répondre en réunion » n’a pas pu être lu",
+    description:
+      "Parlez à Alfred sans ouvrir sa fenêtre : une pastille apparaît en bas de l’écran. Ses touches se règlent dans « Raccourcis ».",
     showActivities: "Montrer ce qu’Alfred fait en arrière-plan",
     showActivitiesDescription:
       "Écouter une réunion, lire, attendre : la pastille reste en bas de l’écran tant que cela dure. Échap la cache jusqu’à la prochaine activité.",

@@ -74,8 +74,10 @@ export interface PillView {
   /** Questions qui attendent derrière celle affichée. */
   pending: number;
   preview: { question: string; item: string } | null;
-  /** Raccourci de la pastille, forme de socle-ui (« Alt+Space »), vide s’il est coupé. */
+  /** Raccourci qui a ouvert la dictée, forme de socle-ui (« Alt+Space »), vide s’il est coupé. */
   shortcut: string;
+  /** Dictée mains libres (AP-34) : le micro reste ouvert sans tenir la touche. */
+  handsFree?: boolean;
   /** Conversation de chaque question `ask_user` en attente : le menu de gauche en compte les questions par agent. */
   waiting?: string[];
 }
@@ -117,12 +119,18 @@ export interface ShortcutStatus {
   error: string | null;
 }
 
-export const readShortcut = () => invoke<ShortcutStatus>("pill.shortcut.get");
-export const saveShortcut = (shortcut: string) => invoke<ShortcutStatus>("pill.shortcut.set", { shortcut });
-/** Raccourci « Répondre en réunion » (AP-13). */
-export const readMeetingShortcut = () => invoke<ShortcutStatus>("pill.meetingShortcut.get");
-export const saveMeetingShortcut = (shortcut: string) =>
-  invoke<ShortcutStatus>("pill.meetingShortcut.set", { shortcut });
+/** Raccourcis globaux de la pastille, dans l’ordre des Réglages (`src-tauri/src/pill/shortcut.rs`). */
+export const PILL_SHORTCUT_IDS = ["pill", "dictate", "write", "live", "meeting"] as const;
+export type PillShortcutId = (typeof PILL_SHORTCUT_IDS)[number];
+export type PillShortcuts = Record<PillShortcutId, ShortcutStatus>;
+
+export const readPillShortcuts = () => invoke<PillShortcuts>("pill.shortcuts.get");
+export const savePillShortcut = (id: PillShortcutId, shortcut: string) =>
+  invoke<PillShortcuts>("pill.shortcuts.set", { id, shortcut });
+/** Rend les raccourcis globaux au système pendant la saisie des touches, puis les reprend. */
+export const pausePillShortcuts = (paused: boolean) => invoke<void>("pill.shortcuts.pause", { paused });
+/** Envoie la dictée mains libres (AP-34). */
+export const sendDictation = () => invoke<PillView>("pill.send");
 
 /** Répondre en réunion (AP-13, `src-tauri/src/pill/meeting.rs`). */
 export const startMeetingReply = () => invoke<{ active: boolean }>("pill.meeting.start");

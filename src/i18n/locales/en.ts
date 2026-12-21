@@ -556,7 +556,7 @@ export const en: AlfredMessages = {
         "model source",
       ],
       memory: ["memory", "journal", "recall", "consolidation", "summary", "forget", "pause"],
-      shortcuts: ["shortcut", "keyboard", "key", "dictation", "palette"],
+      shortcuts: ["shortcut", "keyboard", "key", "dictation", "palette", "bubble", "voice", "meeting", "microphone"],
       access: ["granted access", "authorization", "permission", "computer folders", "folder"],
       plugins: [
         "plugins",
