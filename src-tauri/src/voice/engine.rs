@@ -613,11 +613,11 @@ mod tests {
             async move { engine.warm_up().await }
         });
         assert_eq!(engine.hears().await, Some(false));
-        f.source.push(&[0.2; 16_000]);
+        f.source.push(&[0.2; 32_000]);
         assert!(started.elapsed() < Duration::from_secs(1), "le micro n'attend pas le modèle");
         assert_eq!(engine.hears().await, Some(true));
         assert!(drain(&mut f.events).iter().any(|event| matches!(event, VoiceEvent::Level { .. })));
-        assert_eq!(engine.release().await.unwrap(), "fr 16000");
+        assert_eq!(engine.release().await.unwrap(), "fr 32000");
         assert!(started.elapsed() >= Duration::from_secs(2));
         loading.await.unwrap().unwrap();
         engine.shutdown().await;

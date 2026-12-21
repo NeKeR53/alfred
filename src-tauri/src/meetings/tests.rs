@@ -476,8 +476,7 @@ async fn recorded(
     system: Result<capture::Queue, String>,
     transcriber: impl std::future::Future<Output = AppResult<Arc<dyn Transcriber>>> + Send + 'static,
 ) -> (Value, Duration, Value) {
-    static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    let _one = ONE.lock().await;
+    let _one = ONE_RECORDING.lock().await;
     let mic = capture::Queue::default();
     mic.lock().unwrap().extend(tone(seconds));
     let (ready, answer) = std::sync::mpsc::channel();

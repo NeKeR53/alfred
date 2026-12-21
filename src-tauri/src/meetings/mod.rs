@@ -774,6 +774,11 @@ const MIC_LOST: Duration = Duration::from_secs(3);
 /// Un silence parfait aussi long vient d’un micro coupé ou refusé par le système, pas d’une pièce calme.
 const MIC_SILENT: u64 = SAMPLE_RATE * 10;
 
+/// L’enregistrement en cours est unique dans le processus : les essais qui en lancent ou en arrêtent un passent un par
+/// un, sinon l’un arrête celui de l’autre.
+#[cfg(test)]
+pub(crate) static ONE_RECORDING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Une réunion qui commence.
 struct NewRecording {
     title: String,

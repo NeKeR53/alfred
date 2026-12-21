@@ -1129,6 +1129,7 @@ mod tests {
 
     #[test]
     fn a_meeting_shows_while_it_records_and_stops_from_the_pill() {
+        let _one = crate::meetings::ONE_RECORDING.blocking_lock();
         let dir = tempfile::tempdir().unwrap();
         let state = AppState::new(&dir.path().join("data")).unwrap();
         let meeting = format!("m-{}", uuid::Uuid::new_v4().simple());
@@ -1145,6 +1146,11 @@ mod tests {
         assert_eq!(answer["stopped"], false);
         assert!(answer["message"].as_str().unwrap().contains("Aucune réunion"), "{answer}");
         assert!(registry().get(&found.id).is_some(), "une erreur n’est jamais une absence");
+        // Micro perdu, puis revenu : la pastille le dit à la place de « J’écoute la réunion ».
+        meeting_mic(&state, &meeting, false);
+        assert_eq!(registry().find_owner(&owner).unwrap().label, crate::i18n::tr("Le micro ne donne aucun son"));
+        meeting_mic(&state, &meeting, true);
+        assert_eq!(registry().find_owner(&owner).unwrap().label, crate::i18n::tr("J’écoute la réunion"));
         meeting_ended(&state, &meeting);
         assert!(registry().find_owner(&owner).is_none(), "l’enregistrement arrêté ferme l’écoute");
     }
