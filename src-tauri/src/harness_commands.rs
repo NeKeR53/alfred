@@ -376,6 +376,19 @@ mod tests {
         assert!(windows("'C:\\Program Files\\Git\\bin\\bash.exe' -lc 'python \"/c/Users/Alex D/.claude/skills/mails/scripts/lire.py\"'"));
     }
 
+    /// Sans enveloppe, sous Windows : les barres inverses du chemin restent.
+    #[test]
+    fn a_bare_windows_command_keeps_its_path() {
+        let script = r"C:\espace\skills\meteo\scripts\run.py".to_string();
+        let runs = |command: &str| {
+            let (shell, line) = unwrapped(command, Shell::PowerShell);
+            runs_script_in(shell, &line, &[script.clone()], r"C:\espace", HOME, true)
+        };
+        assert!(runs(&format!("python3 {script} --texte bonjour")));
+        assert!(!runs(&format!("python3 {script}; Remove-Item x")));
+        assert!(!runs(&format!("python3 {script} $(whoami)")));
+    }
+
     #[test]
     fn nothing_else_runs_with_it() {
         let shell = r"'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe' -Command";

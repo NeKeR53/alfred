@@ -693,7 +693,9 @@ pub fn script_commands(scripts: &[String], cwd: &Path) -> Vec<String> {
 /// les harnais qui posent la question commande par commande (Codex).
 pub fn is_script_command(command: &str, scripts: &[String], cwd: &Path) -> bool {
     use crate::harness_commands::{is_script_command, Shell};
-    is_script_command(command, Shell::Posix, scripts, cwd)
+    // Sans enveloppe, Codex lance la commande dans le shell du système : sous Windows, `\` y est un caractère du chemin.
+    let shell = if cfg!(windows) { Shell::PowerShell } else { Shell::Posix };
+    is_script_command(command, shell, scripts, cwd)
 }
 
 /// Règles « commande » et « commande * » d’une liste de préfixes (outils en ligne de commande d’un module).

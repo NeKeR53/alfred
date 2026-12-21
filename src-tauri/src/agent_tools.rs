@@ -4175,7 +4175,7 @@ mod tests {
         let queued = crate::pill::queued(posed["asked"].as_str().unwrap()).unwrap();
         let show = queued.items[0].show.as_ref().unwrap();
         assert_eq!((show.mockup.as_deref(), show.action.as_ref().map(|action| action.label.as_str())), (Some("Builds"), Some("Valider")));
-        assert!(call(&state, "ask_user", card("/tmp/absente.png")).await.unwrap_err().contains("introuvable"));
+        assert!(call(&state, "ask_user", card(&dir.path().join("absente.png").to_string_lossy())).await.unwrap_err().contains("introuvable"));
         assert!(call(&state, "ask_user", card("absente.png")).await.unwrap_err().contains("chemin complet"));
         assert_eq!(asked.lock().unwrap().len(), 1);
         let id = asked.lock().unwrap()[0]["mockup"]["id"].as_str().unwrap().to_string();
