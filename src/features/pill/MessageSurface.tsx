@@ -5,16 +5,18 @@
 import { type FloatingAction, FloatingCard, FloatingPill, type FloatingPillState } from "socle-ui";
 import { useT } from "../../i18n";
 
-/** Caractères qui tiennent sur une ligne de la pastille, seule ou avec des boutons à droite. */
-const LINE = 64;
-const LINE_WITH_ACTIONS = 45;
+/**
+ * Caractères qui tiennent sur une ligne de la pastille avec des boutons à droite. La même limite sans bouton : « Arrêter
+ * la voix » apparaît quand la voix commence, la réponse ne doit pas changer de forme à ce moment.
+ */
+const LINE = 45;
 /** Texte d’une carte au plus (D-695 de socle-ui). */
 const MAX_BODY = 300;
 
 const length = (text: string) => [...text].length;
 
-export function fitsLine(text: string, hasActions: boolean): boolean {
-  return !text.includes("\n") && length(text) <= (hasActions ? LINE_WITH_ACTIONS : LINE);
+export function fitsLine(text: string): boolean {
+  return !text.includes("\n") && length(text) <= LINE;
 }
 
 /** Le texte d’une carte : entier s’il tient, sinon ses premières phrases entières ; sans phrase courte, des mots entiers. */
@@ -39,7 +41,7 @@ function messageOf(state: FloatingPillState): { text: string; actions: readonly 
 /** Vrai quand cet état se montre en carte. */
 export function needsCard(state: FloatingPillState): boolean {
   const message = messageOf(state);
-  return message !== null && !fitsLine(message.text, message.actions.length > 0);
+  return message !== null && !fitsLine(message.text);
 }
 
 export function MessageSurface({

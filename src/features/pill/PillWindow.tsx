@@ -240,7 +240,7 @@ function pillState(
       if (phase.stage === "listening")
         return { kind: "listening", levels: extra.levels, placeholder: p.live.listening, actions: [end] };
       if (phase.stage === "thinking") {
-        const heard = phase.text && fitsLine(phase.text, true) ? phase.text : p.thinking;
+        const heard = phase.text && fitsLine(phase.text) ? phase.text : p.thinking;
         return { kind: "thinking", label: view.plan ?? heard, actions: [end] };
       }
       return {

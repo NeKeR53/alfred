@@ -165,10 +165,9 @@ it("une erreur, un avis et la voix en continu suivent la même règle, avec leur
 });
 
 it("mesure le texte en caractères et garde 300 caractères au plus, en phrases entières", () => {
-  expect(fitsLine("é".repeat(64), false)).toBe(true);
-  expect(fitsLine("é".repeat(65), false)).toBe(false);
-  expect(fitsLine("é".repeat(46), true)).toBe(false);
-  expect(fitsLine("deux\nlignes", false)).toBe(false);
+  expect(fitsLine("é".repeat(45))).toBe(true);
+  expect(fitsLine("é".repeat(46))).toBe(false);
+  expect(fitsLine("deux\nlignes")).toBe(false);
   expect(cardBody(LONG)).toBe(LONG);
   expect(cardBody(`${"Une phrase. ".repeat(40)}Fin.`)).toMatch(/^(Une phrase\. )+Une phrase\.$/);
   const words = cardBody("mot ".repeat(200));
