@@ -109,7 +109,7 @@ it("garde les autres harnais visibles et inactifs quand le harnais est fixé", a
   expect(within(menu()).queryByRole("menuitemradio", { name: "GPT" })).toBeNull();
   const codex = screen.getByRole("menuitem", { name: /Codex/ });
   expect(codex).toHaveAttribute("aria-disabled", "true");
-  expect(codex).toHaveTextContent("Nouvelle conversation pour changer d’agent.");
+  expect(codex).toHaveTextContent("Nouvelle conversation pour changer de harnais.");
   await userEvent.click(codex);
   expect(onChange).not.toHaveBeenCalled();
 });

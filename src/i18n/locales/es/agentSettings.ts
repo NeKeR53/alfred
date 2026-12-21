@@ -60,7 +60,7 @@ export const agentSettings: typeof reference = {
     label: "Modelo",
     chooseShown: "Elegir los modelos mostrados…",
     listUnavailable: (error: string) =>
-      `Lista de modelos no disponible: ${error} Compruebe que el agente está instalado y con la sesión iniciada.`,
+      `Lista de modelos no disponible: ${error} Compruebe que el arnés está instalado y con la sesión iniciada.`,
   },
   effort: { label: "Razonamiento", default: "Razonamiento predeterminado" },
   shownModels: {
@@ -77,18 +77,18 @@ export const agentSettings: typeof reference = {
   shownCount: (shown: number, total: number) =>
     `${shown} ${plural(shown, "modelo mostrado", "modelos mostrados")} de ${total}`,
   chooseShownOf: (provider: string) => `Elegir los modelos mostrados de ${provider}`,
-  harnesses: "Agentes instalados",
+  harnesses: "Arneses",
   harnessesDescription:
-    "Los agentes instalados en este ordenador. La instalación y el inicio de sesión se hacen en un terminal.",
-  checkAgain: "Volver a comprobar los agentes",
-  noAgentTitle: "Ningún agente instalado",
+    "Los programas que hacen funcionar sus agentes: Claude Code, Codex, OpenCode. La instalación y el inicio de sesión se hacen en un terminal.",
+  checkAgain: "Volver a comprobar los arneses",
+  noAgentTitle: "Ningún arnés instalado",
   noAgentDescription:
-    "Instale Claude Code, Codex u OpenCode en este equipo e inicie sesión en un terminal. Luego vuelva a comprobar: el agente aparecerá aquí y en el menú.",
+    "Instale Claude Code, Codex u OpenCode en este equipo e inicie sesión en un terminal. Luego vuelva a comprobar: el arnés aparecerá aquí y en el menú.",
   notSaved: "No se ha guardado el ajuste de los agentes",
   defaults: "Por defecto",
   defaultsDescription: "El modelo y el razonamiento de partida. Cada conversación puede cambiarlos.",
   conversations: "Conversaciones",
-  conversationsDescription: "El agente que responde cuando usted abre una conversación.",
+  conversationsDescription: "El arnés y el modelo que responden cuando usted abre una conversación.",
   titling: "Título de las conversaciones",
   titlingDescription: "El modelo que da un título a cada conversación.",
   pageModel: "Páginas y funciones",

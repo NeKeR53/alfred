@@ -87,9 +87,12 @@ export function useRosterSection(): SettingsSection {
         !agent.error && agent.status === "valid" && change
           ? { label: s.changeProposed, tone: "warning" as const }
           : null,
-        agent.builtIn ? { label: s.builtIn, tone: "neutral" as const } : null,
         agent.id === BUILDER_AGENT ? { label: s.creatorOnly, tone: "info" as const } : null,
-      ].filter((tag) => tag !== null);
+        agent.builtIn ? { label: s.builtIn, tone: "neutral" as const } : null,
+      ]
+        .filter((tag) => tag !== null)
+        // Un seul état, le plus important, dans la colonne d’état : il ne change pas la hauteur de la ligne.
+        .slice(0, 1);
       return {
         id: `agent-${agent.id}`,
         type: "item",
@@ -138,6 +141,7 @@ export function useRosterSection(): SettingsSection {
     title: s.title,
     description: s.description,
     actions: [{ id: "create", label: s.create, icon: icon(Plus), onPress: () => setEditing("new") }],
+    statusColumn: true,
     settings: rows,
     content: (
       <>

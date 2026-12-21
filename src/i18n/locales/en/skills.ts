@@ -98,20 +98,7 @@ export const skills: typeof reference = {
   skillsToTakeHint: "Their names, separated by commas. Empty: all the repository’s skills.",
   addTitle: "Add skills",
   addDescription: "Skills downloaded by APM, from a marketplace or a git repository. They arrive inactive.",
-  columns: { name: "Name", active: "Active", origin: "Origin", status: "Status" },
-  activate: (name: string) => `Enable ${name}`,
-  title: "Skills",
-  description:
-    "The workspace’s active skills are given to the agent: it reads their SKILL.md when a request calls for it.",
   importSkill: "Import a skill…",
-  openInPlugins: "Open in Plugins",
-  unreadable: (failure: string) => `The skills could not be read: ${failure}`,
-  emptySpace: "No skill in the workspace. Import one, or a skill from this computer below.",
-  spaceTable: "Workspace skills",
-  localTitle: "Skills on this computer",
-  localDescription:
-    "Those that Claude Code, Codex or OpenCode already find on this computer. Import them to manage them here.",
-  localUnreadable: "Unreadable for now.",
-  localEmpty: "No skill found on this computer.",
   import: "Import",
+  importName: (name: string) => `Import ${name}`,
 };

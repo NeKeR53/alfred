@@ -60,7 +60,7 @@ export const agentSettings: typeof reference = {
     label: "Modello",
     chooseShown: "Scegli i modelli mostrati…",
     listUnavailable: (error: string) =>
-      `Elenco dei modelli non disponibile: ${error} Verifica che l’agente sia installato e connesso.`,
+      `Elenco dei modelli non disponibile: ${error} Verifica che l’harness sia installato e connesso.`,
   },
   effort: { label: "Ragionamento", default: "Ragionamento predefinito" },
   shownModels: {
@@ -77,17 +77,18 @@ export const agentSettings: typeof reference = {
   shownCount: (shown: number, total: number) =>
     `${shown} ${plural(shown, "modello mostrato", "modelli mostrati")} su ${total}`,
   chooseShownOf: (provider: string) => `Scegli i modelli mostrati di ${provider}`,
-  harnesses: "Agenti installati",
-  harnessesDescription: "Gli agenti installati su questo computer. Installazione e accesso si fanno in un terminale.",
-  checkAgain: "Verifica di nuovo gli agenti",
-  noAgentTitle: "Nessun agente installato",
+  harnesses: "Harness",
+  harnessesDescription:
+    "I programmi che fanno funzionare i tuoi agenti: Claude Code, Codex, OpenCode. Installazione e accesso si fanno in un terminale.",
+  checkAgain: "Verifica di nuovo gli harness",
+  noAgentTitle: "Nessun harness installato",
   noAgentDescription:
-    "Installa Claude Code, Codex o OpenCode su questo computer, poi accedi da un terminale. Verifica di nuovo: l’agente comparirà qui e nel menu.",
+    "Installa Claude Code, Codex o OpenCode su questo computer, poi accedi da un terminale. Verifica di nuovo: l’harness comparirà qui e nel menu.",
   notSaved: "L’impostazione degli agenti non è stata salvata",
   defaults: "Predefiniti",
   defaultsDescription: "Il modello e il ragionamento di partenza. Ogni conversazione può cambiarli.",
   conversations: "Conversazioni",
-  conversationsDescription: "L’agente che risponde quando apri una conversazione.",
+  conversationsDescription: "L’harness e il modello che rispondono quando apri una conversazione.",
   titling: "Titolo delle conversazioni",
   titlingDescription: "Il modello che dà un titolo a ogni conversazione.",
   pageModel: "Pagine e funzioni",

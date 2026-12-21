@@ -200,7 +200,7 @@ it("sans agent installé : deux lignes et le lien d’installation, sans rien in
   await createSpace(user);
   await user.click(screen.getByRole("button", { name: "Plus tard" }));
   await skipMemory(user);
-  expect(await screen.findByText("Aucun agent n’est installé : Claude Code, Codex ou OpenCode.")).toBeVisible();
+  expect(await screen.findByText("Aucun harnais n’est installé : Claude Code, Codex ou OpenCode.")).toBeVisible();
   expect(screen.getByRole("button", { name: /Comment l’installer/ })).toBeVisible();
   expect(
     backend.commandsCalled().filter((command) => command.startsWith("agents.") && command !== "agents.probe"),

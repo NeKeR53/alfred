@@ -125,7 +125,7 @@ export const agent: typeof reference = {
     notSecret: (model: string, reason: string) => `${model}, ${reason}, is not a secret model`,
     replacedBy: (absent: string, harness: string) => `${absent}: ${harness} replaces it`,
     notInstalled: (harness: string, reason: string) => `${harness}, ${reason}, is not installed`,
-    noOtherHarness: (absent: string) => `${absent}, and no other agent either`,
+    noOtherHarness: (absent: string) => `${absent}, and no other harness either`,
   },
   journal: {
     pageModelSilent: (page: string, error: string, agent: string) =>
@@ -310,8 +310,8 @@ export const agent: typeof reference = {
     modelList: "Model list",
     model: "Agent model",
     modelLabel: (name: string) => `${name}: agent model`,
-    otherHarnesses: "Other agents",
-    harnessLocked: "Start a new conversation to change agent.",
+    otherHarnesses: "Other harnesses",
+    harnessLocked: "Start a new conversation to change harness.",
     chooseShown: "Choose the models shown…",
     effort: "Reasoning",
     effortLabel: (effort: string) => `${effort}: reasoning`,

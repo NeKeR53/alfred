@@ -262,12 +262,13 @@ function themeRow(
     };
   }
   const label = themeDisplayName(theme, names);
-  const tags = [
-    ...(theme.name === active ? [{ label: t.appearance.inUse, tone: "success" as const }] : []),
-    ...(entry.issues.length
-      ? [{ label: t.appearance.ignoredValues(entry.issues.length), tone: "warning" as const }]
-      : []),
-  ];
+  // Un seul état, dans la colonne d’état ; les valeurs ignorées se lisent aussi dans la description.
+  const tags =
+    theme.name === active
+      ? [{ label: t.appearance.inUse, tone: "success" as const }]
+      : entry.issues.length
+        ? [{ label: t.appearance.ignoredValues(entry.issues.length), tone: "warning" as const }]
+        : [];
   return {
     id: `theme:${theme.name}`,
     type: "item" as const,
@@ -436,6 +437,7 @@ export function useAppearanceSections(): SettingsSection[] {
     {
       id: "themes",
       title: t.appearance.themesTitle,
+      statusColumn: true,
       description: themesFolder ? t.appearance.themesDescription(themesFolder) : t.appearance.themesDescriptionShort,
       isLoading: userThemes === undefined && !themesError,
       actions: [

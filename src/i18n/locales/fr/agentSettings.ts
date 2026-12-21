@@ -59,7 +59,7 @@ export const agentSettings = {
     label: "Modèle",
     chooseShown: "Choisir les modèles affichés…",
     listUnavailable: (error: string) =>
-      `Liste des modèles indisponible : ${error} Vérifiez que l’agent est installé et connecté.`,
+      `Liste des modèles indisponible : ${error} Vérifiez que le harnais est installé et connecté.`,
   },
   effort: { label: "Raisonnement", default: "Raisonnement par défaut" },
   shownModels: {
@@ -75,17 +75,18 @@ export const agentSettings = {
   },
   shownCount: (shown: number, total: number) => `${shown} modèles affichés sur ${total}`,
   chooseShownOf: (provider: string) => `Choisir les modèles affichés de ${provider}`,
-  harnesses: "Agents installés",
-  harnessesDescription: "Les agents installés sur cet ordinateur. Installation et connexion se font dans un terminal.",
-  checkAgain: "Vérifier de nouveau les agents",
-  noAgentTitle: "Aucun agent installé",
+  harnesses: "Harnais",
+  harnessesDescription:
+    "Les programmes qui font tourner vos agents : Claude Code, Codex, OpenCode. Installation et connexion se font dans un terminal.",
+  checkAgain: "Vérifier de nouveau les harnais",
+  noAgentTitle: "Aucun harnais installé",
   noAgentDescription:
-    "Installez Claude Code, Codex ou OpenCode sur ce poste, puis connectez-vous-y dans un terminal. Vérifiez ensuite de nouveau : l’agent apparaîtra ici et dans le menu.",
+    "Installez Claude Code, Codex ou OpenCode sur ce poste, puis connectez-vous-y dans un terminal. Vérifiez ensuite de nouveau : le harnais apparaîtra ici et dans le menu.",
   notSaved: "Le réglage des agents n’a pas été enregistré",
   defaults: "Par défaut",
   defaultsDescription: "Le modèle et le raisonnement de départ. Chaque conversation peut les changer.",
   conversations: "Conversations",
-  conversationsDescription: "L’agent qui répond quand vous ouvrez une conversation.",
+  conversationsDescription: "Le harnais et le modèle qui répondent quand vous ouvrez une conversation.",
   titling: "Titre des conversations",
   titlingDescription: "Le modèle qui donne un titre à chaque conversation.",
   pageModel: "Pages et fonctions",

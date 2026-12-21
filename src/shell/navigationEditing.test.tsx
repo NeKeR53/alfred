@@ -10,7 +10,7 @@ import type { ResolvedPage, ResolvedSection, Snapshot } from "../lib/types";
 import { AppShell } from "./AppShell";
 import { useMenuZones } from "./menuZones";
 import { applyLayoutChange } from "./navigationEditing";
-import { type FullLayout, project, SETTINGS_SECTION, setModuleHidden } from "./navigationLayout";
+import { type FullLayout, project, SETTINGS_SECTION, setModuleHidden, setPageHidden } from "./navigationLayout";
 import { useNotifications } from "./notifications";
 import { useShell } from "./store";
 
@@ -323,6 +323,68 @@ describe("réorganisation de la navigation", () => {
     expect(sidebarLabels()).toEqual(["Suivi", "Clients", "Compta"]);
     await waitFor(() => expect(lastLayoutCall()?.message).toBe("Réaffichage de la section Clients"));
     expect(lastLayoutCall()?.layout.overrides).toEqual({});
+  });
+
+  it("une relecture partie avant l’écriture ne réaffiche pas la page masquée ; elle est refaite ensuite", async () => {
+    const stale = structuredClone(backend);
+    const plain = mockedInvoke.getMockImplementation()!;
+    let answerRead!: (snapshot: Snapshot) => void;
+    let write!: () => void;
+    let reads = 0;
+    mockedInvoke.mockImplementation(async (command: string, args?: unknown) => {
+      if (command === "space.snapshot" && ++reads === 1)
+        return new Promise<Snapshot>((resolve) => {
+          answerRead = resolve;
+        });
+      if (command === "space.updateLayout") await new Promise<void>((resolve) => (write = resolve));
+      return plain(command, args as never);
+    });
+    const hidden = () => useShell.getState().snapshot?.sections[0].pages[1].hidden;
+
+    const reading = useShell.getState().refresh();
+    await waitFor(() => expect(reads).toBe(1));
+    const done = applyLayoutChange((current) => setPageHidden(current, "suivi/notes", true));
+    expect(hidden()).toBe(true);
+    await waitFor(() => expect(write).toBeDefined());
+    // La réponse en retard porte l’état d’avant le geste : elle ne s’affiche pas.
+    answerRead(stale);
+    await reading;
+    expect(hidden()).toBe(true);
+    write();
+    expect(await done).toBe(true);
+    expect(hidden()).toBe(true);
+    // La relecture écartée est refaite, et montre ce que le cœur a écrit.
+    await waitFor(() => expect(reads).toBe(2));
+    expect(hidden()).toBe(true);
+  });
+
+  it("une relecture arrivée juste après l’écriture, mais partie avant, ne s’affiche pas non plus", async () => {
+    const stale = structuredClone(backend);
+    const plain = mockedInvoke.getMockImplementation()!;
+    let answerRead: ((snapshot: Snapshot) => void) | undefined;
+    mockedInvoke.mockImplementation(async (command: string, args?: unknown) =>
+      command === "space.snapshot"
+        ? new Promise<Snapshot>((resolve) => {
+            answerRead = resolve;
+          })
+        : plain(command, args as never),
+    );
+    const reading = useShell.getState().refresh();
+    await waitFor(() => expect(answerRead).toBeDefined());
+    await applyLayoutChange((current) => setPageHidden(current, "suivi/notes", true));
+    answerRead?.(stale);
+    await reading;
+    expect(useShell.getState().snapshot?.sections[0].pages[1].hidden).toBe(true);
+  });
+
+  it("masquer une page garde une étiquette par ligne, dans la colonne d’état", async () => {
+    const user = userEvent.setup();
+    renderShell(true);
+    act(() => useShell.getState().setView({ kind: "settings" }));
+    await pressRowAction(user, "Notes", "Masquer la page Notes");
+    const tag = await screen.findByText("Masquée");
+    // L’étiquette est à côté du texte, pas dessous : la ligne garde sa hauteur.
+    expect(tag.closest("[data-status-cell]")).not.toBeNull();
   });
 
   it("masque un module entier ; l’ordre du menu le dit désactivé et mène à sa fiche, sans le réactiver", async () => {

@@ -161,6 +161,7 @@ export function useVersionSections(moduleId: string): SettingsSection[] {
     sections.push({
       id: "publications",
       title: c.publishedOn,
+      statusColumn: true,
       emptyMessage: c.notPublished,
       settings: (module.publications ?? []).map((publication, index) => ({
         id: `publication-${index}`,

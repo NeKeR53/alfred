@@ -11,7 +11,7 @@
  * manque) ; un marketplace injoignable laisse la liste des skills de l’espace telle quelle ; la fiche lit le SKILL.md et les fichiers du skill choisi, à part, sans retenir la liste. Une fiche
  * qui change de skill garde l’ancienne jusqu’à la nouvelle ; une lecture abandonnée est ignorée.
  */
-import { Blocks, Download, PackagePlus, Power, RefreshCw, Trash2, Undo2 } from "lucide-react";
+import { Blocks, Download, FolderInput, PackagePlus, Power, RefreshCw, Trash2, Undo2 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { type Action, ListPage, type ListPageColumn, Modal, Select, Stack, Text } from "socle-ui";
 import { Markdown } from "socle-ui/markdown";
@@ -33,7 +33,9 @@ import {
   useApm,
 } from "../../skills/apm";
 import {
+  chooseAndImportSkill,
   createSkillModule,
+  importLocalSkill,
   removeSkill,
   SKILL_STATUS,
   type SkillRow,
@@ -62,6 +64,9 @@ function size(t: AlfredMessages, bytes: number): string {
   const mega = new Intl.NumberFormat(t.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   return `${mega.format(bytes / 1_000_000)} ${units.mega}`;
 }
+
+/** Un skill du poste s’importe tant que l’espace n’en a pas du même nom. */
+const canImport = (row: SkillRow) => row.local && !row.skill.inSpace;
 
 /** Actions d’un skill, communes à la ligne et à la fiche. */
 function skillActions(t: AlfredMessages, row: SkillRow, withRemove: boolean): Action[] {
@@ -92,6 +97,12 @@ function skillActions(t: AlfredMessages, row: SkillRow, withRemove: boolean): Ac
               icon: <Power {...icon} />,
               primary: true,
               onPress: () => toggleSkill(skill),
+            },
+            {
+              id: "import",
+              label: t.skills.import,
+              icon: <Download {...icon} />,
+              onPress: () => importLocalSkill(skill),
             },
           ]),
       { id: "copy", label: s.copyPath, kind: "copy", copyValue: skill.path },
@@ -265,10 +276,30 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
   const columns: ListPageColumn<SkillRow>[] = [
     { id: "name", label: t.modules.marketplaces.name },
     { id: "description", label: t.modules.catalog.description },
-    { id: "origin", label: s.origin },
-    // Une version se lit comme un nombre : alignée à droite, comme dans Modules.
-    { id: "version", label: t.modules.dialogs.version, type: "number", sortable: false },
-    { id: "update", label: s.update, type: "status", statuses: updateStatuses(rows) },
+    { id: "origin", label: s.origin, priority: 1 },
+    // Version et mise à jour : seulement s’il y en a une à montrer. Sinon, la place va à la description, et
+    // l’interrupteur reste visible sans défilement. Une version se lit comme un nombre, et se masque la première.
+    ...(rows?.some((row) => row.version)
+      ? [
+          {
+            id: "version",
+            label: t.modules.dialogs.version,
+            type: "number",
+            sortable: false,
+            priority: 2,
+          } satisfies ListPageColumn<SkillRow>,
+        ]
+      : []),
+    ...(rows?.some((row) => row.update)
+      ? [
+          {
+            id: "update",
+            label: s.update,
+            type: "status",
+            statuses: updateStatuses(rows),
+          } satisfies ListPageColumn<SkillRow>,
+        ]
+      : []),
     {
       id: "active",
       label: s.active,
@@ -281,6 +312,25 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
         isDisabled: (row) => row.local && row.skill.inSpace,
       },
     },
+    // Toujours visible, pas seulement au survol : importer un skill du poste absent de l’espace.
+    ...(rows?.some(canImport)
+      ? [
+          {
+            id: "import",
+            label: t.skills.import,
+            iconActions: (row) =>
+              canImport(row)
+                ? [
+                    {
+                      label: t.skills.importName(row.name),
+                      icon: <Download {...icon} />,
+                      onPress: () => importLocalSkill(row.skill),
+                    },
+                  ]
+                : [],
+          } satisfies ListPageColumn<SkillRow>,
+        ]
+      : []),
   ];
   const origins = [...new Set((rows ?? []).map((row) => row.origin))].map((origin) => ({ id: origin, label: origin }));
 
@@ -308,6 +358,12 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
           icon: <PackagePlus {...icon} />,
           primary: true,
           onPress: () => setAdding(true),
+        },
+        {
+          id: "import",
+          label: t.skills.importSkill,
+          icon: <FolderInput {...icon} />,
+          onPress: () => chooseAndImportSkill(),
         },
         ...(apm?.installed
           ? [

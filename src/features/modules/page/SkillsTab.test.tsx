@@ -12,9 +12,9 @@ vi.hoisted(() => {
   })) as unknown as typeof window.matchMedia;
 });
 
-import { render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import { SocleProvider } from "socle-ui";
-import { invoke, onNativeEvent } from "../../../lib/native";
+import { invoke, onNativeEvent, pickFolder } from "../../../lib/native";
 import { useShell } from "../../../shell/store";
 import { type SkillsList, useSkills } from "../../skills/store";
 import { useModulesPage } from "./open";
@@ -81,6 +81,7 @@ beforeEach(() => {
         complete: true,
       };
     if (command === "skills.setActive" || command === "skills.setLocalActive") return null;
+    if (command === "skills.import") return { name: String(args.path).split("/").at(-1) };
     throw new Error(`Commande inattendue : ${command}`);
   });
 });
@@ -175,6 +176,37 @@ it("propose d’ouvrir le module d’un skill qui en a déjà un, et refuse de r
   expect(within(card).getByRole("button", { name: "Ouvrir le module" })).toBeInTheDocument();
   await user.click(within(card).getByRole("button", { name: "Plus d'actions" }));
   expect(await screen.findByRole("menuitem", { name: /Retirer de l’espace/ })).toHaveAttribute("aria-disabled", "true");
+});
+
+it("importe un skill du poste depuis sa fiche, et un dossier choisi depuis la page", async () => {
+  const user = userEvent.setup();
+  vi.mocked(pickFolder).mockResolvedValue("/Users/lea/skills/traduire");
+  useModulesPage.setState({ tab: "skills", skills: "local:/Users/lea/.claude/skills/relire" });
+  renderTab();
+  const card = await screen.findByRole("dialog", { name: "relire" });
+  await user.click(await within(card).findByRole("button", { name: "Importer" }));
+  const imports = () => calls.filter((call) => call.command === "skills.import").map((call) => call.args);
+  await waitFor(() => expect(imports()).toEqual([{ path: "/Users/lea/.claude/skills/relire" }]));
+
+  act(() => useModulesPage.setState({ skills: null }));
+  // La même action est visible sur la ligne du skill ; un skill de l’espace n’en a pas.
+  const grid = await screen.findByRole("grid", { name: /^Skills/ });
+  await user.click(
+    within(within(grid).getByRole("row", { name: /relire/ })).getByRole("button", { name: "Importer relire" }),
+  );
+  await waitFor(() => expect(imports()).toHaveLength(2));
+  expect(within(within(grid).getByRole("row", { name: /pptx-maison/ })).queryByRole("button")).toBeNull();
+  await user.click(await screen.findByRole("button", { name: "Importer un skill…" }));
+  await waitFor(() => expect(imports()).toContainEqual({ path: "/Users/lea/skills/traduire" }));
+});
+
+it("ne propose pas d’importer un skill du poste déjà dans l’espace", async () => {
+  if (list !== "hang") list.local[0]!.inSpace = true;
+  useModulesPage.setState({ tab: "skills", skills: "local:/Users/lea/.claude/skills/relire" });
+  renderTab();
+  const card = await screen.findByRole("dialog", { name: "relire" });
+  expect(await within(card).findByRole("button", { name: /Copier/ })).toBeInTheDocument();
+  expect(within(card).queryByRole("button", { name: "Importer" })).toBeNull();
 });
 
 it("s’affiche tout de suite quand la lecture des skills ne répond jamais", async () => {

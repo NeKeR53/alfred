@@ -1,4 +1,6 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useEffect, useState } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("../../lib/native");
@@ -14,6 +16,7 @@ vi.hoisted(() => {
 import { SETTINGS_SECTION } from "../../shell/navigationLayout";
 import { SettingsModal } from "../../shell/SettingsModal";
 import { useShell } from "../../shell/store";
+import type { BuiltInTab } from "../../shell/types";
 import { useModulesPage } from "../modules/page/open";
 import { openMarketplaces, openModuleSettings, openSettings } from "./open";
 import { settingsTabs } from "./tabs";
@@ -116,4 +119,75 @@ it("ouvre la rubrique demandée ; les réglages d’un module ont leur page dans
   expect(useModulesPage.getState().tab).toBe("catalog");
   expect(useShell.getState().view).toEqual({ kind: "settings" });
   expect(useShell.getState().activeTab[SETTINGS_SECTION]).toBe("plugins:catalog");
+});
+
+/** Deux rubriques à crochet et une pleine, longues dans le menu ; `mounts` compte les montages des crochets. */
+function liveTabs(mounts: string[]): BuiltInTab[] {
+  const rubric = (id: string, label: string): BuiltInTab => ({
+    id,
+    label,
+    useSections: () => {
+      const [value, setValue] = useState(false);
+      useEffect(() => {
+        mounts.push(id);
+      }, []);
+      return [
+        {
+          id: "commune",
+          title: `Section ${label}`,
+          settings: [
+            { id: "ligne", type: "switch", label: `Interrupteur ${label}`, value, onChange: setValue },
+            { id: "texte", type: "text", label: "Nom", value: "", validate: () => "Refusé.", onChange: () => {} },
+          ],
+        },
+      ];
+    },
+  });
+  return [
+    rubric("un", "Premier"),
+    rubric("deux", "Deuxième"),
+    { id: "pleine", label: "Pleine", content: () => <p>Contenu plein</p> },
+  ];
+}
+
+it("garde le menu et sa recherche d’une rubrique à l’autre ; seuls les crochets de la rubrique se remontent", async () => {
+  const user = userEvent.setup();
+  const mounts: string[] = [];
+  render(<SettingsModal tabs={liveTabs(mounts)} pages={[]} onClose={() => {}} />);
+  const menu = screen.getByRole("navigation", { name: "Rubriques des réglages" });
+  menu.scrollTop = 120;
+  await user.type(within(menu).getByRole("combobox"), "e");
+  // Un titre n’apparaît jamais avec les sections d’une autre rubrique, à aucun changement du DOM.
+  const seen = new Set<string>();
+  const region = () => {
+    const title = screen.queryByRole("heading", { level: 2, name: /Premier|Deuxième|Pleine/ })?.textContent;
+    const section = screen.queryByRole("heading", { level: 3 })?.textContent;
+    seen.add(`${title} : ${section ?? "-"}`);
+  };
+  const observer = new MutationObserver(region);
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  await user.click(within(menu).getByRole("button", { name: "Deuxième" }));
+  expect(await screen.findByRole("heading", { name: "Section Deuxième" })).toBeInTheDocument();
+  await user.click(within(menu).getByRole("button", { name: "Pleine" }));
+  expect(await screen.findByText("Contenu plein")).toBeInTheDocument();
+  await user.click(within(menu).getByRole("button", { name: "Premier" }));
+  await waitFor(() => expect(screen.getByRole("heading", { name: "Section Premier" })).toBeInTheDocument());
+  observer.disconnect();
+  expect([...seen].sort()).toEqual(["Deuxième : Section Deuxième", "Pleine : -", "Premier : Section Premier"]);
+  // Le même menu, à la même place, avec sa recherche.
+  expect(screen.getByRole("navigation", { name: "Rubriques des réglages" })).toBe(menu);
+  expect(menu.scrollTop).toBe(120);
+  expect(within(menu).getByRole("combobox")).toHaveValue("e");
+  expect(mounts).toEqual(["un", "deux", "un"]);
+});
+
+it("met à jour la rubrique ouverte, et ne passe pas une saisie d’une rubrique à l’autre", async () => {
+  const user = userEvent.setup();
+  render(<SettingsModal tabs={liveTabs([])} pages={[]} onClose={() => {}} />);
+  await user.click(screen.getByRole("switch", { name: "Interrupteur Premier" }));
+  await waitFor(() => expect(screen.getByRole("switch", { name: "Interrupteur Premier" })).toBeChecked());
+  await user.type(screen.getByRole("textbox", { name: "Nom" }), "brouillon");
+  act(() => useShell.getState().setActiveTab(SETTINGS_SECTION, "deux"));
+  expect(screen.getByRole("switch", { name: "Interrupteur Deuxième" })).not.toBeChecked();
+  expect(screen.getByRole("textbox", { name: "Nom" })).toHaveValue("");
 });
