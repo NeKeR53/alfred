@@ -1771,6 +1771,9 @@ clic. Maquette A choisie. Modifie AP-36 et AP-39. Composants de socle-ui 7.1.1 (
 - **Déplacement.** Prise hors d’un bouton ou d’un champ, au-delà de 4 px, elle suit la main (`pill.drag`). Sa place se
   garde en part d’écran (`pill.anchor`) : elle vaut pour un autre écran et une autre hauteur.
 
+- **Texte dicté** : il s’écrit au fil de la voix, au raccourci comme en conversation vocale continue. Une passe à la
+  fois sur toute la phrase, à la cadence de la dictée ; la transcription entière la remplace à la fin.
+
 ### AP-51. Alfred vient dire et montrer les retours de fond
 
 Demande (2026-12-21) : « il a fait le relevé de mails, mais Alfred n’en rend pas compte ; j’ai juste une notification

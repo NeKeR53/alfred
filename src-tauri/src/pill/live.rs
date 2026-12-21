@@ -19,6 +19,7 @@
 //! avec un faux agent et une fausse voix.
 
 use std::future::Future;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -112,6 +113,10 @@ pub trait Io: Send + Sync {
     /// Échantillons du micro arrivés depuis le dernier relevé.
     fn take(&self) -> Vec<f32>;
     fn transcribe(&self, samples: Vec<f32>) -> impl Future<Output = AppResult<String>> + Send;
+    /// Montre ce qui est dit pendant la phrase, d’après l’audio déjà pris ; rend la main quand la suite peut partir.
+    fn partial(&self, _samples: Vec<f32>) -> impl Future<Output = ()> + Send {
+        async {}
+    }
     /// Dit le texte à l’agent ; rend la phrase à dire (ou rien).
     fn ask(&self, text: String) -> impl Future<Output = AppResult<Option<String>>> + Send;
     /// Dit la phrase et rend la main à la fin (ou à la coupure) ; `started` est prévenu quand la voix se fait entendre.
@@ -163,6 +168,10 @@ fn elapsed_ms(since: Instant) -> u64 {
     since.elapsed().as_millis() as u64
 }
 
+/// Son gardé avant le début d’une phrase (0,5 s) et phrase minimale (0,6 s) pour en montrer le texte.
+const LEAD_SAMPLES: usize = 8_000;
+const MIN_SHOWN_SAMPLES: usize = 9_600;
+
 /// Ce qui finit une écoute.
 enum Heard {
     Utterance(Vec<f32>),
@@ -177,15 +186,23 @@ pub async fn converse<I: Io>(io: &I, settings: &Settings, mut stop: watch::Recei
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let _ = io.take();
     let mut heard = Instant::now();
+    // L’utilisateur a coupé la voix : sa phrase est déjà commencée quand l’écoute reprend.
+    let mut talking = false;
     loop {
         io.show(Stage::Listening, None);
-        let mut talking = false;
+        // Le texte paraît pendant la phrase : une transcription à la fois, sur tout ce qui a été dit (AP-50).
+        let mut spoken: Vec<f32> = Vec::new();
+        let mut partial: Option<Pin<Box<dyn Future<Output = ()> + Send + '_>>> = None;
         // 1. Écoute jusqu’à la fin d’une phrase, ou jusqu’à une annonce (jamais pendant que l’utilisateur parle).
         let heard_now = 'listen: loop {
             tokio::select! {
                 biased;
                 _ = stopped(&mut stop) => return End::Stopped,
                 _ = tick.tick() => {}
+                _ = async { if let Some(running) = partial.as_mut() { running.await } }, if partial.is_some() => {
+                    partial = None;
+                    continue;
+                }
             }
             if !talking {
                 if let Some(phrase) = io.announcement() {
@@ -207,7 +224,16 @@ pub async fn converse<I: Io>(io: &I, settings: &Settings, mut stop: watch::Recei
                     VadEvent::Started => talking = true,
                 }
             }
+            spoken.extend_from_slice(&samples);
+            if !talking {
+                spoken.drain(..spoken.len().saturating_sub(LEAD_SAMPLES));
+            } else if partial.is_none() && spoken.len() >= MIN_SHOWN_SAMPLES {
+                partial = Some(Box::pin(io.partial(spoken.clone())));
+            }
         };
+        // Phrase finie : la transcription entière remplace celle en cours.
+        drop(partial);
+        talking = false;
         let ended = Instant::now();
         // Temps de transcription et de réponse ; rien à mesurer pour une annonce.
         let mut timings = None;
@@ -300,6 +326,7 @@ pub async fn converse<I: Io>(io: &I, settings: &Settings, mut stop: watch::Recei
             vad.reset();
             let _ = io.take();
         }
+        talking = interrupted;
     }
 }
 
@@ -371,6 +398,10 @@ impl Io for AlfredIo {
 
     fn transcribe(&self, samples: Vec<f32>) -> impl Future<Output = AppResult<String>> + Send {
         self.stream.transcribe(samples)
+    }
+
+    fn partial(&self, samples: Vec<f32>) -> impl Future<Output = ()> + Send {
+        self.stream.partial(&self.state, samples)
     }
 
     fn ask(&self, text: String) -> impl Future<Output = AppResult<Option<String>>> + Send {
@@ -538,6 +569,7 @@ mod tests {
         said: Mutex<Vec<String>>,
         shown: Mutex<Vec<(Stage, Option<String>)>>,
         latencies: Mutex<Vec<Latency>>,
+        partials: Mutex<Vec<usize>>,
         stop_wake: tokio::sync::Notify,
     }
 
@@ -560,6 +592,7 @@ mod tests {
                 said: Mutex::new(Vec::new()),
                 shown: Mutex::new(Vec::new()),
                 latencies: Mutex::new(Vec::new()),
+                partials: Mutex::new(Vec::new()),
                 stop_wake: tokio::sync::Notify::new(),
             }
         }
@@ -608,6 +641,11 @@ mod tests {
                 tokio::time::sleep(delay).await;
                 Ok(text)
             }
+        }
+
+        fn partial(&self, samples: Vec<f32>) -> impl Future<Output = ()> + Send {
+            self.partials.lock().unwrap().push(samples.len());
+            tokio::time::sleep(Duration::from_millis(700))
         }
 
         fn ask(&self, text: String) -> impl Future<Output = AppResult<Option<String>>> + Send {
@@ -694,6 +732,22 @@ mod tests {
         assert!((1_500..=1_550).contains(&latency.replied_ms), "{latency:?}");
         assert!((1_750..=1_800).contains(&latency.voice_ms), "{latency:?}");
         assert_eq!(fake.silenced.load(Ordering::Relaxed), 0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_words_show_while_the_sentence_is_spoken() {
+        let fake = Fake::new(scene(&[("silence", 2_000), ("voix", 4_000), ("silence", 6_000), ("voix", 800), ("silence", 3_000)]))
+            .transcripts(&["Lis mes dix derniers mails et dis-moi lesquels attendent une réponse", "stop"]);
+        let (_stop, receiver) = watch::channel(false);
+        assert_eq!(converse(&fake, &settings(), receiver).await, End::Phrase);
+        let partials = fake.partials.lock().unwrap().clone();
+        // Chaque passe reprend toute la phrase, plus longue qu’avant ; la phrase suivante repart de zéro.
+        let sentences: Vec<&[usize]> = partials.chunk_by(|before, after| after > before).collect();
+        assert_eq!(sentences.len(), 2, "{partials:?}");
+        // Une passe à la fois : 4 s de voix et 0,9 s de silence, une passe toutes les 0,7 s au plus vite.
+        assert!((4..=7).contains(&sentences[0].len()), "{partials:?}");
+        assert!(partials[0] < RATE, "le silence d’avant n’y est pas : {partials:?}");
+        assert_eq!(fake.asked.lock().unwrap().len(), 1, "seule la phrase entière part à Alfred");
     }
 
     #[tokio::test(start_paused = true)]

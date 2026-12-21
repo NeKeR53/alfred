@@ -120,6 +120,11 @@ impl VoiceEngine {
     }
 
     /// La dictée peut-elle servir (modèle présent) ? Sans attendre son chargement : le micro s'ouvre avant.
+    /// Cadence des partielles : plus lente chez un service distant.
+    pub fn partial_interval(&self) -> Duration {
+        self.partial_interval
+    }
+
     pub fn check_dictation(&self) -> Result<(), VoiceError> {
         self.dictation.as_ref().map_or(Ok(()), |dictation| dictation.check())
     }

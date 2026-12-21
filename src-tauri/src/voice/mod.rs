@@ -553,6 +553,17 @@ impl Stream {
         self.engine.transcribe(samples).await.map_err(voice_error)
     }
 
+    /// Transcrit la phrase en cours et la montre, puis attend la cadence des partielles de la dictée. Une panne ne se
+    /// dit pas ici : la transcription de la phrase entière la dira.
+    pub(crate) async fn partial(&self, state: &AppState, samples: Vec<f32>) {
+        match self.engine.transcribe(samples).await {
+            Ok(text) if !text.is_empty() => state.emit(EVENT, json!({ "type": "partial", "text": text })),
+            Ok(_) => {}
+            Err(error) => log::debug!("Texte de la phrase en cours non lu : {error}"),
+        }
+        tokio::time::sleep(self.engine.partial_interval()).await;
+    }
+
     /// Ferme le micro et le rend.
     pub(crate) async fn close(self) {
         self.engine.close_stream().await;
