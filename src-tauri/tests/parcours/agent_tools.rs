@@ -70,16 +70,22 @@ async fn un_agent_construit_un_module_jusqu_au_check_vert() {
         .unwrap();
     assert_eq!(anonymous.status(), 401);
 
-    // Alfred ne construit pas et ne lit pas les données lui-même : l’aide ne le propose pas, l’appel est refusé (AP-35, AP-45).
+    // Alfred ne construit pas : l’aide ne le propose pas, l’appel est refusé (AP-35). Il fait une petite tâche, puis confie la
+    // suite (AP-82).
     let mut alfred = Agent::new(&desk, "conversation-alfred");
     let help = alfred.cli(&["help"]).await.unwrap().as_str().unwrap().to_string();
-    for hidden in ["place_page", "declare_function", "db_query", "run"] {
+    for hidden in ["place_page", "declare_function", "job_start"] {
         assert!(!help.lines().any(|line| line.split_whitespace().next() == Some(hidden)), "{hidden} dans l’aide d’Alfred : {help}");
     }
     let refused = alfred.tool("place_page", json!({ "title": "Liste de courses" })).await.unwrap_err();
     assert!(refused.contains("hors de cette conversation"), "{refused}");
+    for _ in 0..6 {
+        // Aucun module encore : l’appel échoue de lui-même, mais il compte et n’est pas refusé à Alfred.
+        let own = alfred.tool("db_query", json!({ "sql": "SELECT 1" })).await.unwrap_err();
+        assert!(!own.contains("petite tâche"), "{own}");
+    }
     let refused = alfred.tool("db_query", json!({ "sql": "SELECT 1" })).await.unwrap_err();
-    assert!(refused.contains("Tu ne fais pas ce travail toi-même"), "{refused}");
+    assert!(refused.contains("Ce n’est plus une petite tâche"), "{refused}");
 
     // Builder construit.
     alfred_lib::testing::give_to_builder(&desk.state, "conversation-1");

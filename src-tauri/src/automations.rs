@@ -2655,6 +2655,7 @@ fn save(state: &AppState, args: &Value) -> AppResult<Value> {
 }
 
 /// Création ou modification par l’agent, sans demande directe de l’utilisateur : voir `save_from`.
+#[cfg(test)]
 pub fn agent_save(state: &AppState, args: &Value) -> AppResult<Value> {
     save_from(state, args, false)
 }
