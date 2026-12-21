@@ -132,7 +132,7 @@ fn a_card_never_writes_the_modules_that_declare_its_functions() {
     )
     .unwrap();
     let modules = space.root.join("modules");
-    let passage = space.root.join(".alfred/automations/tri");
+    let passage = space.root.join(".alfred").join("automations").join("tri");
     std::fs::create_dir_all(&passage).unwrap();
     for (conversation, cwd) in [("c-mails", &space.root), ("d-mails", &space.root), ("auto-mails", &passage)] {
         crate::agent_roster::bind_delegate(&state, conversation, "mails").unwrap();
