@@ -1,6 +1,6 @@
 /**
  * Affichage de la pastille : la fenêtre suit la largeur de son contenu, le plan se montre en direct, un texte long
- * passe en carte, le compte rendu paraît seul, et les agents au travail se voient au-dessus.
+ * passe en carte, le compte rendu paraît seul, et les agents au travail se voient dans la ligne.
  */
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -42,7 +42,7 @@ let hang: boolean;
 beforeEach(() => {
   native.handlers.clear();
   usePill.setState({ view: CLOSED_VIEW, error: null, levels: [], transcript: "", selected: null, speaking: false });
-  useActivities.setState({ view: NO_ACTIVITIES, levels: [], expanded: false, notice: null });
+  useActivities.setState({ view: NO_ACTIVITIES, levels: [], notice: null });
   calls = [];
   hang = false;
   vi.mocked(invoke).mockImplementation((command, args) => {
@@ -89,21 +89,23 @@ it("la fenêtre s’élargit après une petite pastille, même quand le bloc arr
       disconnect() {}
     },
   );
-  // jsdom ne mesure rien : la carte fait 440 px, une pastille 7 px par caractère, la colonne 60 px de haut.
+  // jsdom ne mesure rien : la carte fait 640 px, une pastille 7 px par caractère, la colonne 60 px de haut.
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-    const width = this.querySelector("button") && this.getAttribute("data-state") === null ? 440 : 0;
+    const width =
+      this.querySelector("button") && this.tagName === "SECTION" && this.getAttribute("data-state") === null ? 640 : 0;
     return { width: width || (this.textContent ?? "").length * 7, height: 60 } as DOMRect;
   });
   render(<PillWindow />);
   await work([alfred], "Je lis");
   await waitFor(() => expect(sent("pill.resize")).toHaveLength(1));
   const small = (sent("pill.resize")[0] as { width: number }).width;
-  expect(small).toBeLessThan(200);
+  // Une ligne : libellé, durée et « Arrêter », bien moins que la carte.
+  expect(small).toBeLessThan(300);
   // La pastille d’activité est entrée sans rendu de `PillWindow` : elle est suivie quand même.
   expect([...observed].some((element) => element.getAttribute("data-state") === "activity")).toBe(true);
 
   await show({ kind: "report", conversation: "c1", text: LONG });
-  await waitFor(() => expect(sent("pill.resize").at(-1)).toEqual({ width: 440 + 32, height: 60 }));
+  await waitFor(() => expect(sent("pill.resize").at(-1)).toEqual({ width: 640 + 32, height: 60 }));
   // Une mesure identique ne redemande rien au cœur.
   const count = sent("pill.resize").length;
   act(() => {
@@ -165,8 +167,8 @@ it("une erreur, un avis et la voix en continu suivent la même règle, avec leur
 });
 
 it("mesure le texte en caractères et garde 300 caractères au plus, en phrases entières", () => {
-  expect(fitsLine("é".repeat(45))).toBe(true);
-  expect(fitsLine("é".repeat(46))).toBe(false);
+  expect(fitsLine("é".repeat(80))).toBe(true);
+  expect(fitsLine("é".repeat(81))).toBe(false);
   expect(fitsLine("deux\nlignes")).toBe(false);
   expect(cardBody(LONG)).toBe(LONG);
   expect(cardBody(`${"Une phrase. ".repeat(40)}Fin.`)).toMatch(/^(Une phrase\. )+Une phrase\.$/);
@@ -210,7 +212,7 @@ it("le compte rendu paraît seul : « Ouvrir » sa conversation, « Fermer », e
   expect(screen.queryByRole("region", { name: "Le travail est fini." })).not.toBeInTheDocument();
 });
 
-it("les agents au travail se voient au-dessus de la pastille dès qu’un autre qu’Alfred travaille", async () => {
+it("les agents au travail se voient dans la ligne de la pastille dès qu’un autre qu’Alfred travaille", async () => {
   render(<PillWindow />);
   await work([alfred]);
   expect(await screen.findByText("Alfred travaille")).toBeInTheDocument();
@@ -219,14 +221,35 @@ it("les agents au travail se voient au-dessus de la pastille dès qu’un autre 
   await work([alfred, builder]);
   const group = await screen.findByRole("group", { name: "Agents au travail" });
   expect(within(group).getByRole("img", { name: "Builder" })).toBeInTheDocument();
-  expect(within(group).getByRole("img", { name: "Alfred" })).toBeInTheDocument();
-  expect(group.compareDocumentPosition(screen.getByText("Alfred travaille"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  // Alfred ouvre déjà la pastille : il n’est pas répété. Le groupe est dans la pastille, pas au-dessus.
+  expect(within(group).queryByRole("img", { name: "Alfred" })).not.toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Alfred" })).toContainElement(group);
 
   // Pendant la réflexion aussi ; à l’écoute, non.
   await show({ kind: "thinking" });
   expect(await screen.findByRole("group", { name: "Agents au travail" })).toBeInTheDocument();
   await show({ kind: "listening" });
   await waitFor(() => expect(screen.queryByRole("group", { name: "Agents au travail" })).not.toBeInTheDocument());
+});
+
+it("une question posée pendant la réflexion se montre seule, sans « Alfred réfléchit… » dessous", async () => {
+  render(<PillWindow />);
+  const question = {
+    id: "q1",
+    conversation: "c1",
+    agent: "Alfred",
+    question: "Quelle station ?",
+    items: [],
+    choices: [{ id: "fip", label: "FIP" }],
+    actions: [],
+    askedAt: 1,
+  };
+  await show({ kind: "thinking" }, { question });
+  expect(await screen.findByRole("region", { name: "Quelle station ?" })).toBeInTheDocument();
+  expect(screen.queryByText("Alfred réfléchit…")).not.toBeInTheDocument();
+  // Répondu : la réflexion revient.
+  await show({ kind: "thinking" });
+  expect(await screen.findByText("Alfred réfléchit…")).toBeInTheDocument();
 });
 
 it("un cœur qui ne répond jamais ne fige ni la carte du compte rendu ni ses boutons", async () => {
