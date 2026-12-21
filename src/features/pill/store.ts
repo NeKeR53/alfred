@@ -9,7 +9,7 @@ import { onVoiceEvent } from "../voice/api";
 import { CLOSED_VIEW, onPillState, type PillView, readPill } from "./api";
 
 /** Barres du flux de la voix (D-689 de socle-ui). */
-const LEVELS = 7;
+const LEVELS = 9;
 
 interface PillStore {
   view: PillView;

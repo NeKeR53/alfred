@@ -107,7 +107,7 @@ it("sans activité, rien ne se monte ; une activité annoncée par le cœur fait
 
   act(() => native.emit("pill:activities", { activities: [reading], shown: true }));
   expect(await screen.findByText("Je lis les tickets du sprint")).toBeInTheDocument();
-  expect(screen.getByText("12 sur 40 · 30 % · Depuis 5 min")).toBeInTheDocument();
+  expect(screen.getByText("12 sur 40")).toBeInTheDocument();
 });
 
 it("ce qu’Alfred fait prolonge sa barre, avec « Arrêter » ; un clic sur son avatar montre toutes ses tâches", async () => {
@@ -117,7 +117,7 @@ it("ce qu’Alfred fait prolonge sa barre, avec « Arrêter » ; un clic sur son
     name: "J’écoute la réunion",
   });
   // La barre reste libre pour parler : l’activité est à côté, jamais à la place.
-  expect(within(bottom()).getByText("Je vous écoute dès que vous parlez")).toBeInTheDocument();
+  expect(within(bottom()).getByRole("status", { name: "Je vous écoute dès que vous parlez" })).toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Agents" })).not.toBeInTheDocument();
   await user.click(within(own).getByRole("button", { name: "Arrêter" }));
   await waitFor(() => expect(sent("pill.activities.stop")).toEqual([{ id: "meeting:m1" }]));
@@ -172,8 +172,10 @@ it("rien n’est masqué quand on parle à Alfred : son activité reste au bout 
     actions: [],
     askedAt: 1,
   };
+  act(() => native.emit("pill:state", { ...pill, phase: { kind: "listening" } }));
+  expect(await screen.findByRole("img", { name: "Écoute en cours" })).toBeInTheDocument();
+  expect(within(bottom()).getByRole("group", { name: "J’écoute la réunion" })).toBeInTheDocument();
   const exchanges: [PillPhase, string, Partial<PillView>?][] = [
-    [{ kind: "listening" }, "Je vous écoute…"],
     [{ kind: "thinking" }, "Alfred réfléchit…"],
     [{ kind: "reply", text: "C’est noté." }, "C’est noté."],
     [{ kind: "thinking" }, "Je publie ?", { question }],
@@ -239,7 +241,7 @@ it("un avatar par agent qui travaille ou a travaillé ; la barre n’en dit rien
   const busy = await screen.findByRole("button", { name: "Mails, au travail" });
   expect(await screen.findByRole("button", { name: "Jira" })).toBeInTheDocument();
   expect(within(top()).getAllByRole("button")).toHaveLength(2);
-  expect(within(bottom()).getByText("Je vous écoute dès que vous parlez")).toBeInTheDocument();
+  expect(within(bottom()).getByRole("status", { name: "Je vous écoute dès que vous parlez" })).toBeInTheDocument();
   expect(within(bottom()).queryByText(/Mails/)).not.toBeInTheDocument();
   expect(bottom()).not.toHaveAttribute("data-working");
 
@@ -280,13 +282,14 @@ it("l’anneau d’Alfred tourne quand il réfléchit ou travaille lui-même, et
   await waitFor(() => expect(bottom()).toHaveAttribute("data-working"));
 });
 
-it("posée en haut de l’écran, la pile s’inverse ; sa largeur vient du cœur", async () => {
+it("posée en haut de l’écran, la pile s’inverse ; près d’un bord, la barre s’y aligne (AP-60)", async () => {
   const { container } = render(<PillWindow />);
   await screen.findByText("J’écoute la réunion");
   expect(container.querySelector('[data-grows="up"]')).not.toBeNull();
-  act(() => native.emit("pill:state", { ...pill, below: true, width: 960 }));
+  act(() => native.emit("pill:state", { ...pill, below: true, width: 448, align: "end" }));
+  expect(container.querySelector('[data-test="pastille"]')).toHaveClass("items-end");
   const pile = container.querySelector<HTMLElement>('[data-grows="down"]');
-  expect(pile?.style.getPropertyValue("--float-w")).toBe("960px");
+  expect(pile?.style.getPropertyValue("--float-w")).toBe("448px");
 });
 
 it("une liste d’agents lente ou en panne ne retient pas ceux qui travaillent", async () => {

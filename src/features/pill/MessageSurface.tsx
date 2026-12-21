@@ -1,9 +1,9 @@
 /**
- * Un message de la pastille : il va à la ligne à côté de l’avatar d’Alfred ; très long ou en plusieurs paragraphes, il
- * passe en carte (`FloatingCard` de socle-ui). La largeur est la même dans les deux cas : socle-ui la tient.
+ * Un message d’Alfred, au-dessus de sa barre : court, il prend juste sa place (`FloatingAnswer` de socle-ui) ; très long
+ * ou en plusieurs paragraphes, il passe en carte (`FloatingCard`).
  */
 import { lazy, type ReactNode, Suspense } from "react";
-import { type FloatingAction, FloatingCard, FloatingPill, type FloatingPillState, Text } from "socle-ui";
+import { type FloatingAction, FloatingAnswer, FloatingCard, type FloatingUndo, Text } from "socle-ui";
 import { useT } from "../../i18n";
 import { AgentIcon } from "../roster/agentIcon";
 import { ALFRED_AGENT } from "../roster/ids";
@@ -13,7 +13,7 @@ const LongText = lazy(() => import("./LongText"));
 /** Caractères d’un message qui reste dans la pastille : une phrase dite par Alfred y tient toujours (`MAX_SPOKEN`). */
 const SHORT = 200;
 /** Avatar d’Alfred : sa clochette, comme dans le menu. */
-export const ALFRED_FACE = { icon: <AgentIcon id={ALFRED_AGENT} size={15} /> } as const;
+export const ALFRED_FACE = { icon: <AgentIcon id={ALFRED_AGENT} size={13} /> } as const;
 /** Texte simple d’une carte au plus (D-695 de socle-ui) ; au-delà, il défile (D-711). */
 const MAX_BODY = 300;
 
@@ -42,30 +42,24 @@ export function FormattedText({ text }: { text: string }) {
   );
 }
 
-/** Le message d’un état et ses boutons ; `null` : l’état reste une pastille (écoute, saisie, délai d’annulation). */
-function messageOf(state: FloatingPillState): { text: string; actions: readonly FloatingAction[] } | null {
-  if (state.kind === "ask") return { text: state.message, actions: state.actions };
-  if (state.kind === "speaking" && state.message) return { text: state.message, actions: state.actions ?? [] };
-  if (state.kind === "done" && !state.undo) return { text: state.message, actions: [] };
-  return null;
-}
-
-/** Vrai quand cet état se montre en carte. */
-export function needsCard(state: FloatingPillState): boolean {
-  const message = messageOf(state);
-  return message !== null && !fitsPill(message.text);
+/** Ce qu’Alfred dit au-dessus de sa barre, et ses boutons. */
+export interface Message {
+  message: string;
+  isDone?: boolean;
+  undo?: FloatingUndo;
+  actions?: readonly FloatingAction[];
 }
 
 export function MessageSurface({
-  state,
+  message,
   title,
   label,
   pending = 0,
   onAction,
   onDismiss,
 }: {
-  state: FloatingPillState;
-  /** Titre de la carte quand le message ne tient pas dans la pastille : la demande, ou ce qui se passe. */
+  message: Message;
+  /** Titre de la carte quand le message est trop long pour une réponse courte : la demande, ou ce qui se passe. */
   title: string;
   /** Nom de la surface, distinct de la barre d’Alfred, pour un lecteur d’écran. */
   label: string;
@@ -74,25 +68,16 @@ export function MessageSurface({
   onDismiss: () => void;
 }) {
   const p = useT().pill;
-  const message = needsCard(state) ? messageOf(state) : null;
+  if (fitsPill(message.message))
+    return <FloatingAnswer name={label} {...message} pending={pending} onAction={onAction} onDismiss={onDismiss} />;
   // La carte porte déjà son bouton « Fermer », dans son en-tête comme les autres boutons à icône.
-  const actions = message?.actions.filter((action) => action.label !== p.close) ?? [];
-  if (!message)
-    return (
-      <FloatingPill
-        name={label}
-        state={{ ...ALFRED_FACE, ...state }}
-        pending={pending}
-        onAction={onAction}
-        onDismiss={onDismiss}
-      />
-    );
+  const actions = message.actions?.filter((action) => action.label !== p.close) ?? [];
   return (
     <FloatingCard
       name={p.name}
-      {...ALFRED_FACE}
+      hasFace={false}
       question={title}
-      {...cardText(message.text)}
+      {...cardText(message.message)}
       {...(actions.length > 0 ? { actions, onAction } : {})}
       pending={pending}
       onClose={onDismiss}

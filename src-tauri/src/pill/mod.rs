@@ -199,6 +199,8 @@ pub struct View {
     pub below: bool,
     /// Largeur de la pastille sur cet écran, la même pour tous ses étages.
     pub width: f64,
+    /// Côté où les surfaces s’alignent : la barre garde sa place près d’un bord de l’écran (AP-60).
+    pub align: windows::Side,
     /// Dictée mains libres (AP-34) : le micro reste ouvert sans tenir la touche.
     pub hands_free: bool,
     /// Chaque question `ask_user` qui attend une réponse (pas les doubles des cartes d’accord, qui dépendent du
@@ -265,6 +267,7 @@ impl Pill {
             shortcut: shortcut.to_string(),
             below: windows::grows_down(),
             width: windows::pill_width(),
+            align: windows::side(),
             hands_free: self.is_hands_free(),
             waiting: self
                 .queue
@@ -822,7 +825,7 @@ fn work_entrusted(conversation: &str) {
 
 /// L’utilisateur a posé la pastille : sa place est retenue, et l’ordre des étages suit la moitié de l’écran (AP-58).
 fn pill_moved(app: &AppHandle) {
-    let look = || (windows::grows_down(), windows::pill_width());
+    let look = || (windows::grows_down(), windows::pill_width(), windows::side());
     let before = look();
     // Une taille demandée pendant qu’il la tenait a déjà pris la place : elle se garde aussi.
     let _ = windows::moved(app);

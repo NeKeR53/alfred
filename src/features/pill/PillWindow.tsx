@@ -8,6 +8,7 @@ import { ArrowUp, ArrowUpRight, Keyboard, Square, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   type FloatingAction,
+  FloatingAnswer,
   FloatingCard,
   type FloatingCardItem,
   FloatingPill,
@@ -42,7 +43,7 @@ import {
   undoAction,
   writeInstead,
 } from "./api";
-import { ALFRED_FACE, cardText, fitsPill, MessageSurface } from "./MessageSurface";
+import { ALFRED_FACE, cardText, fitsPill, type Message, MessageSurface } from "./MessageSurface";
 import { usePill } from "./store";
 
 const OPEN = "open";
@@ -94,7 +95,7 @@ function QuestionCard({ question, pending }: { question: PillQuestion; pending: 
     return (
       <FloatingCard
         name={p.name}
-        {...ALFRED_FACE}
+        hasFace={false}
         context={question.agent === p.name ? p.approval.context : `${question.agent} · ${p.approval.context}`}
         question={question.question}
         actions={[...options, { id: "__see", label: p.approval.see }]}
@@ -132,7 +133,7 @@ function QuestionCard({ question, pending }: { question: PillQuestion; pending: 
   return (
     <FloatingCard
       name={p.name}
-      {...ALFRED_FACE}
+      hasFace={false}
       {...(context ? { context } : {})}
       question={question.question}
       {...(items.length > 0 ? { items, selectedId: selected, onSelect } : {})}
@@ -163,7 +164,7 @@ function MeetingCard({ phase, onAction }: { phase: MeetingPhase; onAction: (id: 
   return (
     <FloatingCard
       name={p.name}
-      {...ALFRED_FACE}
+      hasFace={false}
       context={p.meeting.context}
       question={phase.question ?? ""}
       body={phase.answer ?? ""}
@@ -209,7 +210,7 @@ function ReportCard({
   return (
     <FloatingCard
       name={p.name}
-      {...ALFRED_FACE}
+      hasFace={false}
       {...(report.agent ? { context: report.agent.name } : {})}
       question={alone ? report.text : (report.title ?? p.card.report)}
       {...(report.text && !alone ? cardText(report.text) : {})}
@@ -233,24 +234,22 @@ function messageTitle(view: PillView, broken: boolean, p: Labels): string {
 /** La barre d’Alfred : ce qu’on lui dit, et sa réflexion. Rien d’autre ne s’y écrit. */
 function barState(
   view: PillView,
-  extra: { levels: number[]; transcript: string; text: string; setText: (text: string) => void },
+  extra: { levels: number[]; text: string; setText: (text: string) => void },
   p: Labels,
 ): FloatingPillState {
   const idle: FloatingPillState = { kind: "idle", message: p.idle };
   const phase = view.phase;
-  const cancel = { id: MEETING_CANCEL, label: p.meeting.cancel };
-  const end = { id: END_LIVE, label: p.live.end };
-  const heard = { levels: extra.levels, transcript: extra.transcript };
+  const cancel = { id: MEETING_CANCEL, label: p.meeting.cancel, icon: <X aria-hidden="true" /> };
+  const end = { id: END_LIVE, label: p.live.end, icon: <X aria-hidden="true" /> };
   switch (phase.kind) {
     case "listening":
       return {
         kind: "listening",
-        ...heard,
-        placeholder: p.listening,
+        levels: extra.levels,
         ...(view.handsFree
           ? {
               actions: [
-                { id: SEND, label: p.send, icon: <ArrowUp aria-hidden="true" /> },
+                { id: SEND, label: p.send, icon: <ArrowUp aria-hidden="true" />, isPrimary: true },
                 { id: WRITE, label: p.write, icon: <Keyboard aria-hidden="true" /> },
               ],
             }
@@ -273,11 +272,9 @@ function barState(
       return view.question ? idle : { kind: "thinking", label: view.plan ?? p.thinking };
     case "live": {
       // Conversation vocale continue (AP-12) : « Terminer » à chaque étape ; ce qu’Alfred dit se lit au-dessus.
-      if (phase.stage === "listening")
-        return { kind: "listening", ...heard, placeholder: p.live.listening, actions: [end] };
+      if (phase.stage === "listening") return { kind: "listening", levels: extra.levels, actions: [end] };
       if (phase.stage === "speaking") return { kind: "speaking", actions: [end] };
-      const said = phase.text && fitsPill(phase.text) ? phase.text : p.thinking;
-      return { kind: "thinking", label: view.plan ?? said, actions: [end] };
+      return { kind: "thinking", label: view.plan ?? p.thinking, actions: [end] };
     }
     case "meeting":
       // Répondre en réunion (AP-13) : « Annuler » à chaque étape ; la carte porte la question et la réponse.
@@ -289,16 +286,31 @@ function barState(
   }
 }
 
+/** Les mots de l’utilisateur, au-dessus de la barre, qui garde sa taille pendant qu’il parle (AP-60). */
+function heardText(view: PillView, transcript: string, p: Labels): string {
+  const phase = view.phase;
+  if (phase.kind === "listening") return transcript;
+  if (phase.kind !== "live" || phase.stage === "speaking") return "";
+  return phase.stage === "listening" ? transcript || p.live.listening : (phase.text ?? "");
+}
+
 /** Ce qu’Alfred répond, au-dessus de la barre ; `null` : rien à dire, ou une carte le dit. */
-function answerState(view: PillView, broken: string | null, isSpeaking: boolean, silence: string, p: Labels) {
+function answerState(
+  view: PillView,
+  broken: string | null,
+  isSpeaking: boolean,
+  silence: string,
+  p: Labels,
+): Message | null {
   const close: FloatingAction = { id: CLOSE, label: p.close, icon: <X aria-hidden="true" /> };
   const open: FloatingAction = { id: OPEN, label: p.open, icon: <ArrowUpRight aria-hidden="true" /> };
   const quiet = (id: string): FloatingAction => ({
     id,
     label: silence,
     icon: <Square fill="currentColor" aria-hidden="true" />,
+    isPrimary: true,
   });
-  const say = (message: string, ...actions: FloatingAction[]): FloatingPillState => ({ kind: "ask", message, actions });
+  const say = (message: string, ...actions: FloatingAction[]): Message => ({ message, actions });
   if (broken) return say(broken, close);
   const phase = view.phase;
   switch (phase.kind) {
@@ -309,8 +321,8 @@ function answerState(view: PillView, broken: string | null, isSpeaking: boolean,
       return say(phase.message, ...(phase.conversation ? [open] : []), close);
     case "confirmed": {
       const undo = phase.undo;
-      const done: FloatingPillState = {
-        kind: "done",
+      const done: Message = {
+        isDone: true,
         message: phase.message ?? p.done,
         ...(undo ? { undo: { onUndo: () => void undoAction(undo.id), expiresAt: undo.expiresAt } } : {}),
       };
@@ -320,7 +332,7 @@ function answerState(view: PillView, broken: string | null, isSpeaking: boolean,
       return phase.stage === "speaking" && phase.text ? say(phase.text, quiet(SILENCE_LIVE)) : null;
     case "meeting": {
       if (phase.stage === "ready") return phase.message ? say(phase.message) : null;
-      const done: FloatingPillState = { kind: "done", message: p.meeting.done };
+      const done: Message = { isDone: true, message: p.meeting.done };
       if (phase.stage === "done") return done;
       if (phase.stage !== "failed") return null;
       return say(phase.message ?? p.meeting.failed, ...(phase.conversation ? [open] : []), close);
@@ -450,7 +462,8 @@ export function PillWindow() {
     question && view.phase.kind === "report" && !broken
       ? null
       : answerState(view, broken, speaking, t.voice.stopVoice, p);
-  const bar = barState(view, { levels, transcript, text, setText }, p);
+  const bar = barState(view, { levels, text, setText }, p);
+  const heard = broken ? "" : heardText(view, transcript, p);
   const thinks = bar.kind === "thinking";
   const background = backgroundOf(own, { works: p.work.works(p.name), thinks, labels: p.activities });
   // L’anneau d’Alfred s’arrête dès qu’il a confié le travail : il attend, comme l’utilisateur (AP-58).
@@ -497,6 +510,7 @@ export function PillWindow() {
     <FloatingWindow
       grows={view.below ? "down" : "up"}
       {...(view.width ? { width: view.width } : {})}
+      {...(view.align ? { align: view.align } : {})}
       rootRef={root}
       data-test="pastille"
     >
@@ -507,7 +521,7 @@ export function PillWindow() {
       ) : null}
       {answer ? (
         <MessageSurface
-          state={answer}
+          message={answer}
           title={messageTitle(view, broken !== null, p)}
           label={p.card.region}
           pending={question || meeting ? 0 : view.pending}
@@ -515,6 +529,7 @@ export function PillWindow() {
           onDismiss={dismiss}
         />
       ) : null}
+      {heard ? <FloatingAnswer name={p.typingLabel} message={heard} isLive /> : null}
       {isOpen && shown ? (
         <AgentTasks
           agent={shown}

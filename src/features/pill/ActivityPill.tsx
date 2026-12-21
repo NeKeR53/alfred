@@ -90,6 +90,7 @@ interface Labels {
 const stopAction = (labels: Labels): FloatingAction => ({
   id: "stop",
   label: labels.stop,
+  isPrimary: true,
   icon: <Square fill="currentColor" aria-hidden="true" />,
 });
 
@@ -163,7 +164,7 @@ export function AgentFaces({
         id: agent.id,
         name: agent.name,
         isWorking: agent.tasks.length > 0,
-        icon: <AgentIcon id={agent.id} {...(agent.icon ? { icon: agent.icon } : {})} size={17} />,
+        icon: <AgentIcon id={agent.id} {...(agent.icon ? { icon: agent.icon } : {})} size={14} />,
       }))}
       selectedId={selectedId}
       onSelect={onSelect}

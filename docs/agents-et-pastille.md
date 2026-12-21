@@ -1875,7 +1875,7 @@ Demande (2026-12-21) : « quand je valide une maquette, avoir exactement le rend
 - **Pas d’annonce** : un tour qui n’a fait que confier le travail ne montre et ne dit rien. Le résultat arrive seul.
 - **Elle ne bouge pas et ne disparaît pas seule.** Son bord fixe est celui de la moitié d’écran où elle est posée ; en
   haut, la pile s’inverse. Ouverte, elle reste jusqu’à « Fermer » ou Échap.
-- **Largeur** : la moitié de l’écran, de 480 à 1 200 px, la même dans tous les états. Aucune barre de défilement.
+- **Largeur** : voir AP-60. Aucune barre de défilement.
 - **Un mail, un ticket ou une maquette seul s’ouvre au centre**, sur fond flouté.
 - Le flou du bureau autour de chaque surface n’existe pas (effet de fenêtre entière seulement) : un halo court à l’accent
   le remplace (socle-ui 7.5.1, D-713 à D-715).
@@ -1889,6 +1889,18 @@ Demande (2026-12-21) : « il est bloqué, alors que je lui autorisais l’utilis
 - `harness_commands.rs` lit la commande sous son enveloppe (bash, zsh, PowerShell, cmd). Un script d’un skill autorisé
   passe, où que soit son dossier. Une commande enchaînée reste contrôlée.
 - Un agent range un script réutilisable dans son carnet (`scripts/<nom>.ts`) et le relance par `alfred run`.
+
+### AP-60. La pastille est fine
+
+Demande (2026-12-21) : « trop large », « trop haute », « regarde comment est faite celle d’Handy, plus fine et délicate ».
+Puis, sur le rendu : « plus large mais même hauteur oui ». Remplace la moitié d’écran d’AP-58 (socle-ui 7.6.0, D-716).
+
+- **Barre** : 40 px de haut, comme Handy, 280 px de large au repos. Elle s’allonge pour dire une activité, 560 px au plus.
+- **Au repos**, des points discrets à la place de la phrase. Pas de halo, avatars de 24 et 28 px, anneau fin.
+- **La dictée s’écrit au-dessus** : la barre garde sa taille pendant qu’on parle.
+- **Un texte à lire** fait 560 px au plus et grandit en hauteur.
+- **La fenêtre a la taille du contenu** : au repos, elle ne couvre pas le reste de l’écran.
+- **Près d’un bord de l’écran**, les surfaces s’alignent sur la barre : elle ne bouge pas quand une réponse s’ouvre.
 
 ## Ordre de réalisation
 
@@ -1924,6 +1936,7 @@ Demande (2026-12-21) : « il est bloqué, alors que je lui autorisais l’utilis
 30. AP-57 : une maquette se montre et se valide dans la pastille.
 31. AP-58 : la pastille suit le rendu validé.
 32. AP-59 : scripts des skills autorisés et mémoire, sous Windows avec Codex.
+33. AP-60 : la pastille est fine.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

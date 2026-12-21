@@ -85,7 +85,7 @@ it("en dictée mains libres, « Envoyer » finit la dictée ; touche tenue, le b
   const user = userEvent.setup();
   view = { ...view, shortcut: "Alt+D", phase: { kind: "listening" } };
   render(<PillWindow />);
-  expect(await screen.findByText("Je vous écoute…")).toBeInTheDocument();
+  expect(await screen.findByRole("img", { name: "Écoute en cours" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Envoyer" })).not.toBeInTheDocument();
   act(() => native.emit("pill:state", { ...view, handsFree: true }));
   await user.click(await screen.findByRole("button", { name: "Envoyer" }));
@@ -103,12 +103,14 @@ it("en dictée mains libres, « Écrire » passe à la saisie au clavier (AP-41)
 it("en écoute, la pastille montre la transcription en direct et les niveaux du micro", async () => {
   view = { ...view, phase: { kind: "listening" } };
   render(<PillWindow />);
-  expect(await screen.findByText("Je vous écoute…")).toBeInTheDocument();
+  expect(await screen.findByRole("img", { name: "Écoute en cours" })).toBeInTheDocument();
   act(() => {
     native.emit("voice:event", { type: "level", rms: 0.05 });
     native.emit("voice:event", { type: "partial", text: "Ferme le ticket" });
   });
+  // Les mots se lisent au-dessus : la barre garde sa taille (AP-60).
   expect(await screen.findByText("Ferme le ticket")).toBeInTheDocument();
+  expect(within(screen.getByRole("region", { name: "Alfred" })).queryByText("Ferme le ticket")).not.toBeInTheDocument();
   expect(usePill.getState().levels).toEqual([levelOf(0.05)]);
   // Une voix hors dictée (la page Agent) ne touche pas la pastille.
   act(() => native.emit("pill:state", { ...view, phase: { kind: "thinking" } }));

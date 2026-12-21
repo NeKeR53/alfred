@@ -88,8 +88,10 @@ export interface PillView {
   shortcut: string;
   /** La pastille est dans la moitié haute de l’écran : la barre où l’on parle est en haut, le reste dessous (AP-58). */
   below?: boolean;
-  /** Largeur de tous les étages, d’après l’écran. */
+  /** Largeur d’un texte à lire, plus petite sur un écran étroit. */
   width?: number;
+  /** Côté où les surfaces s’alignent : près d’un bord de l’écran, la barre garde sa place (AP-60). */
+  align?: "start" | "center" | "end";
   /** Dictée mains libres (AP-34) : le micro reste ouvert sans tenir la touche. */
   handsFree?: boolean;
   /** Questions `ask_user` en attente : le menu de gauche les compte par agent, le panneau de l’agent les nomme. */

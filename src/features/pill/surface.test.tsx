@@ -205,7 +205,6 @@ it("un résultat court se lit comme une réponse ; celui d’un agent le nomme, 
   });
   const told = await screen.findByRole("region", { name: "Paul attend une réponse" });
   expect(within(told).getByText("Mails")).toBeInTheDocument();
-  expect(told.querySelector(".lucide-concierge-bell")).not.toBeNull();
 
   // Un long compte rendu se lit entier dans la carte (AP-54).
   await show({ kind: "report", conversation: "c9", text: `Tes mails :\n\n- ${LONG}\n- Dernier mail` });

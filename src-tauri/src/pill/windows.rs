@@ -89,17 +89,18 @@ async fn close(app: &AppHandle, label: &str) {
 }
 
 /// Taille d’ouverture de la pastille, avant que son contenu ne la mesure.
-pub const PILL_SIZE: (f64, f64) = (432.0, 72.0);
+pub const PILL_SIZE: (f64, f64) = (REST + 2.0 * MARGIN, BAR);
 /// Écart entre le bas de la pastille et le bas de la zone utile de l’écran (au-dessus du Dock ou de la barre des
 /// tâches).
 const BOTTOM_GAP: f64 = 16.0;
 /// Marge de la fenêtre, de chaque côté de la pastille.
 const MARGIN: f64 = 16.0;
 /// Bornes de la taille demandée par le contenu : la pastille la plus large et ses marges.
-const MAX_PILL: (f64, f64) = (WIDTHS.1 + 2.0 * MARGIN, 720.0);
-/// Largeur de la pastille : la moitié de l’écran, entre ces bornes. 720 px sur un portable, 960 sur un écran 24 pouces.
-/// Elle ne change jamais pendant qu’on parle (AP-58).
-const WIDTHS: (f64, f64) = (480.0, 1200.0);
+const MAX_PILL: (f64, f64) = (WIDEST + 2.0 * MARGIN, 720.0);
+/// Largeur d’un texte à lire : réponse, tâches, carte. La barre, plus courte, s’allonge avec son contenu (AP-60).
+const WIDEST: f64 = 560.0;
+/// Largeur de la barre au repos.
+const REST: f64 = 280.0;
 const MIN_PILL: (f64, f64) = (120.0, 40.0);
 
 /// Ce qui distingue une fenêtre de l’autre : vérifié par les tests, appliqué par `builder`.
@@ -195,7 +196,41 @@ pub struct Anchor {
 }
 
 /// Hauteur de la barre où l’on parle, marges de la fenêtre comprises.
-const BAR: f64 = 84.0;
+const BAR: f64 = 72.0;
+
+/// Côté où les surfaces s’alignent. Posée près d’un bord de l’écran, la barre n’en bouge pas quand une réponse, plus
+/// large, s’ouvre au-dessus d’elle (AP-60).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Side {
+    Start,
+    Center,
+    End,
+}
+
+/// Du bord aligné de la fenêtre au milieu de la barre au repos.
+const TO_MIDDLE: f64 = REST / 2.0 + MARGIN;
+
+/// Le côté d’une barre dont le milieu est là.
+fn side_of(area: Area, middle: f64) -> Side {
+    let half = width_for(area) / 2.0 + MARGIN;
+    if middle - half < area.x {
+        Side::Start
+    } else if middle + half > area.x + area.width {
+        Side::End
+    } else {
+        Side::Center
+    }
+}
+
+/// Côté de la pastille sur son écran.
+pub fn side() -> Side {
+    let screen = SCREEN.lock().ok().and_then(|screen| *screen);
+    match (screen, anchor()) {
+        (Some((area, _)), Some(anchor)) => side_of(area, area.x + anchor.x * area.width),
+        _ => Side::Center,
+    }
+}
 
 /// Réglage qui garde la place choisie.
 pub const ANCHOR_SETTING: &str = "pill.anchor";
@@ -225,19 +260,29 @@ pub fn pill_position(area: Area, anchor: Option<Anchor>, width: f64, height: f64
         Some(anchor) => (area.x + anchor.x * area.width, area.y + anchor.y * area.height),
         None => (area.x + area.width / 2.0, area.y + area.height - BOTTOM_GAP),
     };
-    let x = (middle - width / 2.0).clamp(area.x, area.x + (area.width - width).max(0.0));
+    let left = match side_of(area, middle) {
+        Side::Start => middle - TO_MIDDLE,
+        Side::Center => middle - width / 2.0,
+        Side::End => middle + TO_MIDDLE - width,
+    };
+    let x = left.clamp(area.x, area.x + (area.width - width).max(0.0));
     let y = if anchor.is_some_and(|anchor| anchor.down) { edge } else { edge - height }.clamp(area.y, area.y + (area.height - height).max(0.0));
     (x.round(), y.round())
 }
 
-/// La place d’une pastille posée là, en parts de l’écran. `was_down` : le bord où est sa barre en ce moment. Le sens se
+/// La place d’une pastille posée là, en parts de l’écran. `was` : le bord et le côté où est sa barre en ce moment. Le sens se
 /// choisit d’après la barre, qui reste sous la main quand il change.
-pub fn anchor_at(area: Area, x: f64, y: f64, width: f64, height: f64, was_down: bool) -> Anchor {
-    let top = if was_down { y } else { y + height - BAR };
+pub fn anchor_at(area: Area, x: f64, y: f64, width: f64, height: f64, was: (bool, Side)) -> Anchor {
+    let middle = match was.1 {
+        Side::Start => x + TO_MIDDLE,
+        Side::Center => x + width / 2.0,
+        Side::End => x + width - TO_MIDDLE,
+    };
+    let top = if was.0 { y } else { y + height - BAR };
     let down = top + BAR / 2.0 < area.y + area.height / 2.0;
     let edge = if down { top } else { top + BAR };
     Anchor {
-        x: ((x + width / 2.0 - area.x) / area.width.max(1.0)).clamp(0.0, 1.0),
+        x: ((middle - area.x) / area.width.max(1.0)).clamp(0.0, 1.0),
         y: ((edge - area.y) / area.height.max(1.0)).clamp(0.0, 1.0),
         down,
         screen: Some((area.x, area.y)),
@@ -311,7 +356,7 @@ fn follow_hand(window: &tauri::WebviewWindow) -> Option<Anchor> {
     let scale = monitor.scale_factor();
     let area = area_of(&monitor);
     let at = position.to_logical::<f64>(scale);
-    let anchor = anchor_at(area, at.x, at.y, placed.size.0, placed.size.1, grows_down());
+    let anchor = anchor_at(area, at.x, at.y, placed.size.0, placed.size.1, (grows_down(), side()));
     set_anchor(Some(anchor));
     if let Ok(mut screen) = SCREEN.lock() {
         *screen = Some((area, scale));
@@ -330,13 +375,13 @@ pub fn moved(app: &AppHandle) -> Option<Anchor> {
 }
 
 fn width_for(area: Area) -> f64 {
-    // La moitié de l’écran : le texte tient sur peu de lignes. Jamais plus large que l’écran, marges comprises.
-    (area.width / 2.0).round().clamp(WIDTHS.0, WIDTHS.1).min((area.width - 2.0 * MARGIN).max(MIN_PILL.0))
+    // Jamais plus large que l’écran, marges comprises.
+    WIDEST.min((area.width - 2.0 * MARGIN).max(MIN_PILL.0))
 }
 
-/// Largeur de la pastille sur son écran, sans les marges.
+/// Largeur d’un texte à lire sur son écran, sans les marges.
 pub fn pill_width() -> f64 {
-    SCREEN.lock().ok().and_then(|screen| *screen).map_or(WIDTHS.0, |(area, _)| width_for(area))
+    SCREEN.lock().ok().and_then(|screen| *screen).map_or(WIDEST, |(area, _)| width_for(area))
 }
 
 /// Taille demandée par le contenu, bornée.
@@ -414,7 +459,7 @@ pub fn show_pill(app: &AppHandle, focus: bool) {
     if let Ok(mut known) = SCREEN.lock() {
         *known = screen;
     }
-    let (width, height) = (pill_width() + 2.0 * MARGIN, PILL_SIZE.1);
+    let (width, height) = PILL_SIZE;
     let mut builder = builder(app, &pill_spec(focus)).inner_size(width, height);
     if let Some((area, _)) = screen {
         let (x, y) = pill_position(area, anchor(), width, height);
@@ -615,9 +660,9 @@ mod tests {
         let left = Area { x: -1920.0, y: 0.0, width: 1920.0, height: 1080.0 };
         assert_eq!(pill_position(left, None, 600.0, 64.0), (-1260.0, 1000.0));
         assert_eq!(clamp_size(10.0, 5000.0), (120.0, 720.0));
-        // La largeur suit l’écran : portable, 24 pouces, très grand, petit.
+        // Un texte à lire a la même largeur partout, sauf sur un écran plus étroit que lui.
         let wide = |width: f64| width_for(Area { width, ..screen });
-        assert_eq!([1440.0, 1920.0, 3840.0, 1024.0, 800.0, 480.0].map(wide), [720.0, 960.0, 1200.0, 512.0, 480.0, 448.0]);
+        assert_eq!([1440.0, 3840.0, 480.0].map(wide), [560.0, 560.0, 448.0]);
         // La pastille la plus large de socle-ui tient avec ses marges.
         assert_eq!(clamp_size(432.0, 72.0), (432.0, 72.0));
         assert_eq!(clamp_size(f64::NAN, -1.0), PILL_SIZE);
@@ -627,15 +672,37 @@ mod tests {
     #[test]
     fn the_pill_stays_where_the_user_put_it() {
         let screen = Area { x: 0.0, y: 25.0, width: 1440.0, height: 820.0 };
-        let anchor = anchor_at(screen, 900.0, 600.0, 432.0, 84.0, false);
+        let anchor = anchor_at(screen, 900.0, 600.0, 432.0, 72.0, (false, Side::Center));
         assert!(!anchor.down && anchor.screen == Some((0.0, 25.0)));
-        assert_eq!(pill_position(screen, Some(anchor), 432.0, 84.0), (900.0, 600.0));
-        assert_eq!(pill_position(screen, Some(anchor), 432.0, 300.0), (900.0, 384.0), "le bas ne bouge pas");
-        assert_eq!(pill_position(screen, Some(anchor), 432.0, 84.0), (900.0, 600.0), "elle revient au même point");
+        assert_eq!(pill_position(screen, Some(anchor), 432.0, 72.0), (900.0, 600.0));
+        assert_eq!(pill_position(screen, Some(anchor), 432.0, 300.0), (900.0, 372.0), "le bas ne bouge pas");
+        assert_eq!(pill_position(screen, Some(anchor), 432.0, 72.0), (900.0, 600.0), "elle revient au même point");
         let small = Area { x: 0.0, y: 0.0, width: 1000.0, height: 600.0 };
-        assert_eq!(pill_position(small, Some(anchor), 432.0, 84.0).0, 559.0);
-        let edge = anchor_at(screen, 1400.0, 830.0, 432.0, 84.0, false);
-        assert_eq!(pill_position(screen, Some(edge), 432.0, 84.0), (1008.0, 761.0), "elle revient entière");
+        assert_eq!(pill_position(small, Some(anchor), 432.0, 72.0).0, 499.0, "près du bord droit, son côté droit reste en place");
+        let edge = anchor_at(screen, 1400.0, 830.0, 432.0, 72.0, (false, Side::Center));
+        assert_eq!(pill_position(screen, Some(edge), 432.0, 72.0), (1008.0, 773.0), "elle revient entière");
+    }
+
+    /// Posée près d’un bord, la barre ne bouge pas quand une réponse s’ouvre, et sa place se relit pareil.
+    #[test]
+    fn near_a_side_the_bar_keeps_its_place() {
+        let screen = Area { x: 0.0, y: 0.0, width: 1440.0, height: 900.0 };
+        let (rest, wide) = (REST + 2.0 * MARGIN, WIDEST + 2.0 * MARGIN);
+        for (x, side) in [(4.0, Side::Start), (564.0, Side::Center), (1120.0, Side::End)] {
+            let anchor = anchor_at(screen, x, 700.0, rest, BAR, (false, side));
+            assert_eq!(side_of(screen, anchor.x * screen.width), side);
+            assert_eq!(pill_position(screen, Some(anchor), rest, BAR), (x, 700.0));
+            // Ouverte en grand : le bord aligné reste où il est.
+            let (left, _) = pill_position(screen, Some(anchor), wide, 200.0);
+            let bar = match side {
+                Side::Start => left,
+                Side::Center => left + (wide - rest) / 2.0,
+                Side::End => left + wide - rest,
+            };
+            assert_eq!(bar, x, "{side:?}");
+            let again = anchor_at(screen, left, 572.0, wide, 200.0, (false, side));
+            assert!((again.x - anchor.x).abs() < 0.001, "{side:?}");
+        }
     }
 
     /// Posée dans la moitié haute, la pastille grandit vers le bas ; la barre reste sous la main quand le sens change.
@@ -643,14 +710,14 @@ mod tests {
     fn at_the_top_of_the_screen_the_pill_grows_downwards() {
         let screen = Area { x: 0.0, y: 0.0, width: 1440.0, height: 900.0 };
         // Fenêtre de 300 px dont la barre, en bas, est à 100 px du haut de l’écran.
-        let up = anchor_at(screen, 500.0, -116.0, 432.0, 300.0, false);
+        let up = anchor_at(screen, 500.0, -128.0, 432.0, 300.0, (false, Side::Center));
         assert!(up.down);
         assert_eq!(pill_position(screen, Some(up), 432.0, 300.0), (500.0, 100.0));
-        assert_eq!(pill_position(screen, Some(up), 432.0, 84.0), (500.0, 100.0), "le haut ne bouge pas");
+        assert_eq!(pill_position(screen, Some(up), 432.0, 72.0), (500.0, 100.0), "le haut ne bouge pas");
         // Reprise et posée en bas : la barre, en haut de la fenêtre, passe en bas sans bouger.
-        let back = anchor_at(screen, 500.0, 700.0, 432.0, 300.0, true);
+        let back = anchor_at(screen, 500.0, 700.0, 432.0, 300.0, (true, Side::Center));
         assert!(!back.down);
-        assert_eq!(pill_position(screen, Some(back), 432.0, 84.0), (500.0, 700.0));
+        assert_eq!(pill_position(screen, Some(back), 432.0, 72.0), (500.0, 700.0));
     }
 
     /// Les déplacements faits par Alfred ne passent pas pour ceux de l’utilisateur ; une place d’avant AP-58 se relit.
