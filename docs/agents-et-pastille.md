@@ -1860,6 +1860,36 @@ Demande (2026-12-21) : « Oui, ajoute le champ image pour valider les maquettes.
 - Les mots dits ou tapés dans la pastille sont aussi notés : un « oui, vas-y » se cite dans `--approval`.
 - Builder rend sa maquette à Alfred (`needs_information`) ; Alfred la montre, puis relance Builder.
 
+### AP-58. La pastille suit le rendu validé
+
+Demande (2026-12-21) : « quand je valide une maquette, avoir exactement le rendu ». Rendu validé le même jour, variante
+« Teintée », avec une demande en plus : utiliser la largeur de l’écran. Il remplace la première maquette.
+
+- **La barre d’Alfred ne sert qu’à parler** : écoute, saisie, réflexion, sinon « Je vous écoute dès que vous parlez ».
+  Réponses, questions, résultats et tâches sont au-dessus. Aucun nom d’agent n’y paraît.
+- **Ce qu’Alfred fait en arrière-plan prolonge sa barre à droite** : « J’écoute la réunion », la durée, « Arrêter ».
+  Pendant un échange, seule la durée reste. Un clic sur son avatar montre toutes ses tâches.
+- **Les agents flottent au-dessus**, sans barre : ceux qui travaillent, et ceux qui ont travaillé depuis l’ouverture. Un
+  clic montre leurs tâches, avec « Ouvrir » et « Arrêter ».
+- **Un seul signe de travail** : l’anneau autour de l’avatar. Celui d’Alfred s’arrête dès qu’il a confié le travail.
+- **Pas d’annonce** : un tour qui n’a fait que confier le travail ne montre et ne dit rien. Le résultat arrive seul.
+- **Elle ne bouge pas et ne disparaît pas seule.** Son bord fixe est celui de la moitié d’écran où elle est posée ; en
+  haut, la pile s’inverse. Ouverte, elle reste jusqu’à « Fermer » ou Échap.
+- **Largeur** : la moitié de l’écran, de 480 à 1 200 px, la même dans tous les états. Aucune barre de défilement.
+- **Un mail, un ticket ou une maquette seul s’ouvre au centre**, sur fond flouté.
+- Le flou du bureau autour de chaque surface n’existe pas (effet de fenêtre entière seulement) : un halo court à l’accent
+  le remplace (socle-ui 7.5.1, D-713 à D-715).
+
+### AP-59. Les scripts d’un skill autorisé et la mémoire passent pour tous les agents
+
+Demande (2026-12-21) : « il est bloqué, alors que je lui autorisais l’utilisation de ce skill. »
+
+- Cause : Codex enveloppe chaque commande dans PowerShell sous Windows. Alfred ne la reconnaissait pas et la refusait sans
+  rien dire. La même cause bloquait `alfred memory_search`.
+- `harness_commands.rs` lit la commande sous son enveloppe (bash, zsh, PowerShell, cmd). Un script d’un skill autorisé
+  passe, où que soit son dossier. Une commande enchaînée reste contrôlée.
+- Un agent range un script réutilisable dans son carnet (`scripts/<nom>.ts`) et le relance par `alfred run`.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -1892,6 +1922,8 @@ Demande (2026-12-21) : « Oui, ajoute le champ image pour valider les maquettes.
 28. AP-55 : fiche visible en entier, limites claires, création guidée.
 29. AP-56 : le résultat d’une automatisation passe par Alfred, qui le porte.
 30. AP-57 : une maquette se montre et se valide dans la pastille.
+31. AP-58 : la pastille suit le rendu validé.
+32. AP-59 : scripts des skills autorisés et mémoire, sous Windows avec Codex.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

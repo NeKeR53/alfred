@@ -849,6 +849,7 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
         ids.insert(task.key.clone(), id);
     }
     state.emit("agent:tasks", json!({ "coordinator": coordinator }));
+    crate::pill::activities::entrusted(coordinator);
     // Le départ se voit dans le fil d’Alfred : à qui, et quoi (AP-46).
     if perimeter.entrusts {
         for task in &tasks {
@@ -1524,6 +1525,7 @@ pub fn relaunch(state: &AppState, coordinator: &str, id: &str, extra: Option<&st
         params![id, coordinator, extra, in_place, now_ms()],
     )?;
     state.emit("agent:tasks", json!({ "coordinator": coordinator }));
+    crate::pill::activities::entrusted(coordinator);
     Ok(json!({
         "relaunched": id,
         "conversation": if in_place || thread { "same" } else { "new" },

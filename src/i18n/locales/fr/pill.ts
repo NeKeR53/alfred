@@ -1,6 +1,7 @@
 /** Libellés de la pastille d’Alfred (AP-2 à AP-5), en français : la référence des autres langues (`../<langue>/pill.ts`). */
 export const pill = {
   name: "Alfred",
+  idle: "Je vous écoute dès que vous parlez",
   listening: "Je vous écoute…",
   typingPlaceholder: "Demandez à Alfred…",
   typingLabel: "Message pour Alfred",
@@ -16,13 +17,12 @@ export const pill = {
   work: {
     step: (position: number, total: number) => `Étape ${position} sur ${total}`,
     works: (agent: string) => `${agent} travaille`,
-    many: (count: number) => (count > 1 ? `${count} agents travaillent` : "Un agent travaille"),
   },
   card: {
+    region: "Réponse d’Alfred",
     answer: "Voici ma réponse.",
     failed: "Je n’ai pas pu finir.",
     report: "Le travail est fini.",
-    reportContext: "Compte rendu",
   },
   approval: {
     context: "Accord demandé",

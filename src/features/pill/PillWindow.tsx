@@ -1,17 +1,25 @@
 /**
- * Fenêtre de la pastille (AP-2, AP-3, AP-50) : les agents en haut, puis la carte de la question en attente ou ce
- * qu’Alfred dit, écoute ou fait. Une seule largeur dans tous les états. La fenêtre suit la hauteur de son contenu, ancrée
- * par le bas ; l’utilisateur la prend n’importe où, hors d’un bouton ou d’un champ, et la pose où il veut. Tout vient de
- * socle-ui (`FloatingCard`, `FloatingPill`). Pendant la réflexion, l’étape du plan remplace « Alfred réfléchit… ».
+ * Fenêtre de la pastille (AP-2, AP-3, AP-58). La barre d’Alfred ne sert qu’à parler : elle écoute, on y écrit, il
+ * réfléchit, sinon elle attend. Tout le reste est au-dessus : sa réponse, une question, un résultat, les tâches d’un
+ * agent, puis les avatars. Posée en haut de l’écran, la pile s’inverse. La fenêtre suit la hauteur de son contenu, du
+ * côté qui ne bouge pas ; l’utilisateur la prend n’importe où, hors d’un bouton ou d’un champ. Tout vient de socle-ui.
  */
+import { ArrowUp, ArrowUpRight, Keyboard, Square, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { FloatingCard, type FloatingCardItem, type FloatingPillState, formatShortcut, Stack, useSocle } from "socle-ui";
+import {
+  type FloatingAction,
+  FloatingCard,
+  type FloatingCardItem,
+  FloatingPill,
+  type FloatingPillState,
+  FloatingWindow,
+} from "socle-ui";
 import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { soclePlatform } from "../../shell/socle";
+import { ALFRED_AGENT } from "../roster/ids";
 import { stopSpeaking } from "../voice/api";
-import { ActivityPill } from "./ActivityPill";
-import { useActivities } from "./activities";
+import { AgentFaces, AgentTasks, backgroundOf, teamOf, WORKER_AGENT } from "./ActivityPill";
+import { hideActivities, openActivity, stopActivity, stopTask, useActivities } from "./activities";
 import {
   answerAction,
   answerChoice,
@@ -19,6 +27,7 @@ import {
   cancelMeetingReply,
   dismissPill,
   dragPill,
+  openAgent,
   openConversation,
   type PillQuestion,
   type PillView,
@@ -36,6 +45,8 @@ import {
 import { ALFRED_FACE, cardText, fitsPill, MessageSurface } from "./MessageSurface";
 import { usePill } from "./store";
 
+const OPEN = "open";
+const CLOSE = "close";
 /** Action « Arrêter la voix » de la pastille (AP-11). */
 const SILENCE = "silence";
 /** Action « Terminer » de la conversation vocale continue (AP-12). */
@@ -181,8 +192,8 @@ function meetingCard(view: PillView): MeetingPhase | null {
 type ReportPhase = Extract<PillView["phase"], { kind: "report" }>;
 
 /**
- * Compte rendu d’un travail fini hors de la pastille : la carte paraît seule, et reste jusqu’à « Fermer ». Alfred la
- * porte, et nomme l’agent qui la lui a donnée (AP-51, AP-56).
+ * Résultat d’un travail fini hors de la pastille : il reste jusqu’à « Fermer ». Alfred le porte, et nomme l’agent qui
+ * le lui a donné (AP-51, AP-56). Court et sans titre, le résultat est le titre.
  */
 function ReportCard({
   report,
@@ -194,60 +205,53 @@ function ReportCard({
   onAction: (id: string) => void;
 }) {
   const p = useT().pill;
+  const alone = !report.title && fitsPill(report.text);
   return (
     <FloatingCard
       name={p.name}
       {...ALFRED_FACE}
-      context={report.agent ? `${report.agent.name} · ${p.card.reportContext}` : p.card.reportContext}
-      question={report.title ?? p.card.report}
-      {...(report.text ? cardText(report.text) : {})}
-      actions={[{ id: "open", label: p.open, isPrimary: true }]}
+      {...(report.agent ? { context: report.agent.name } : {})}
+      question={alone ? report.text : (report.title ?? p.card.report)}
+      {...(report.text && !alone ? cardText(report.text) : {})}
+      actions={[{ id: OPEN, label: p.open, icon: <ArrowUpRight aria-hidden="true" /> }]}
       onAction={onAction}
       pending={pending}
-      onClose={() => onAction("close")}
+      onClose={() => onAction(CLOSE)}
     />
   );
 }
 
+type Labels = ReturnType<typeof useT>["pill"];
+
 /** Titre d’un message qui passe en carte : la panne se nomme, une réponse rappelle la demande. */
-function messageTitle(view: PillView, error: string | null, p: ReturnType<typeof useT>["pill"]): string {
-  if (error || view.phase.kind === "failed" || view.phase.kind === "meeting") return p.card.failed;
+function messageTitle(view: PillView, broken: boolean, p: Labels): string {
+  if (broken || view.phase.kind === "failed" || view.phase.kind === "meeting") return p.card.failed;
+  if (view.phase.kind === "report") return p.card.report;
   return view.asked ?? p.card.answer;
 }
 
-/** État de la pastille d’une ligne ; `null` : rien à montrer sous la carte. */
-function pillState(
+/** La barre d’Alfred : ce qu’on lui dit, et sa réflexion. Rien d’autre ne s’y écrit. */
+function barState(
   view: PillView,
-  error: string | null,
-  extra: {
-    levels: number[];
-    transcript: string;
-    text: string;
-    setText: (text: string) => void;
-    shortcut: string;
-    /** Alfred dit sa réponse : « Arrêter la voix » (AP-11). */
-    silence: { id: string; label: string } | null;
-  },
-  p: ReturnType<typeof useT>["pill"],
-): FloatingPillState | null {
-  if (error) return { kind: "ask", message: error, actions: [{ id: "close", label: p.close }] };
+  extra: { levels: number[]; transcript: string; text: string; setText: (text: string) => void },
+  p: Labels,
+): FloatingPillState {
+  const idle: FloatingPillState = { kind: "idle", message: p.idle };
   const phase = view.phase;
+  const cancel = { id: MEETING_CANCEL, label: p.meeting.cancel };
+  const end = { id: END_LIVE, label: p.live.end };
+  const heard = { levels: extra.levels, transcript: extra.transcript };
   switch (phase.kind) {
-    case "closed":
-    case "report":
-      return null;
     case "listening":
       return {
         kind: "listening",
-        levels: extra.levels,
-        transcript: extra.transcript,
+        ...heard,
         placeholder: p.listening,
-        ...(extra.shortcut ? { shortcut: extra.shortcut } : {}),
         ...(view.handsFree
           ? {
               actions: [
-                { id: SEND, label: p.send },
-                { id: WRITE, label: p.write },
+                { id: SEND, label: p.send, icon: <ArrowUp aria-hidden="true" /> },
+                { id: WRITE, label: p.write, icon: <Keyboard aria-hidden="true" /> },
               ],
             }
           : {}),
@@ -265,86 +269,101 @@ function pillState(
         label: p.typingLabel,
       };
     case "thinking":
-      return { kind: "thinking", label: view.plan ?? p.thinking };
+      // Alfred attend la réponse à sa question : il ne réfléchit plus (AP-39).
+      return view.question ? idle : { kind: "thinking", label: view.plan ?? p.thinking };
     case "live": {
-      // Conversation vocale continue (AP-12) : « Terminer » à chaque étape ; la voix se coupe sans finir.
-      const end = { id: END_LIVE, label: p.live.end };
+      // Conversation vocale continue (AP-12) : « Terminer » à chaque étape ; ce qu’Alfred dit se lit au-dessus.
       if (phase.stage === "listening")
-        return {
-          kind: "listening",
-          levels: extra.levels,
-          transcript: extra.transcript,
-          placeholder: p.live.listening,
-          actions: [end],
-        };
-      if (phase.stage === "thinking") {
-        const heard = phase.text && fitsPill(phase.text) ? phase.text : p.thinking;
-        return { kind: "thinking", label: view.plan ?? heard, actions: [end] };
-      }
-      return {
-        kind: "speaking",
-        ...(phase.text ? { message: phase.text } : {}),
-        actions: [{ id: SILENCE_LIVE, label: p.live.stopVoice }, end],
-      };
+        return { kind: "listening", ...heard, placeholder: p.live.listening, actions: [end] };
+      if (phase.stage === "speaking") return { kind: "speaking", actions: [end] };
+      const said = phase.text && fitsPill(phase.text) ? phase.text : p.thinking;
+      return { kind: "thinking", label: view.plan ?? said, actions: [end] };
     }
-    case "meeting": {
+    case "meeting":
       // Répondre en réunion (AP-13) : « Annuler » à chaque étape ; la carte porte la question et la réponse.
-      const cancel = { id: MEETING_CANCEL, label: p.meeting.cancel };
       if (phase.stage === "searching") return { kind: "thinking", label: p.meeting.searching, actions: [cancel] };
-      if (phase.stage === "ready") return phase.message ? { kind: "ask", message: phase.message, actions: [] } : null;
       if (phase.stage === "speaking") return { kind: "speaking", message: p.meeting.speaking, actions: [cancel] };
-      if (phase.stage === "done") return { kind: "done", message: p.meeting.done };
-      return {
-        kind: "ask",
-        message: phase.message ?? p.meeting.failed,
-        actions: [
-          ...(phase.conversation ? [{ id: "open", label: p.open }] : []),
-          { id: MEETING_CANCEL, label: p.close },
-        ],
-      };
-    }
+      return idle;
+    default:
+      return idle;
+  }
+}
+
+/** Ce qu’Alfred répond, au-dessus de la barre ; `null` : rien à dire, ou une carte le dit. */
+function answerState(view: PillView, broken: string | null, isSpeaking: boolean, silence: string, p: Labels) {
+  const close: FloatingAction = { id: CLOSE, label: p.close, icon: <X aria-hidden="true" /> };
+  const open: FloatingAction = { id: OPEN, label: p.open, icon: <ArrowUpRight aria-hidden="true" /> };
+  const quiet = (id: string): FloatingAction => ({
+    id,
+    label: silence,
+    icon: <Square fill="currentColor" aria-hidden="true" />,
+  });
+  const say = (message: string, ...actions: FloatingAction[]): FloatingPillState => ({ kind: "ask", message, actions });
+  if (broken) return say(broken, close);
+  const phase = view.phase;
+  switch (phase.kind) {
     case "reply":
-      return extra.silence
-        ? { kind: "ask", message: phase.text, actions: [extra.silence] }
-        : { kind: "done", message: phase.text };
     case "longReply":
-      return {
-        kind: "ask",
-        message: phase.text,
-        actions: [
-          { id: "open", label: p.open, isPrimary: true },
-          ...(extra.silence ? [extra.silence] : []),
-          { id: "close", label: p.close },
-        ],
-      };
+      return say(phase.text, ...(isSpeaking ? [quiet(SILENCE)] : []), open, close);
     case "failed":
-      return {
-        kind: "ask",
-        message: phase.message,
-        actions: [...(phase.conversation ? [{ id: "open", label: p.open }] : []), { id: "close", label: p.close }],
-      };
+      return say(phase.message, ...(phase.conversation ? [open] : []), close);
     case "confirmed": {
       const undo = phase.undo;
-      return {
+      const done: FloatingPillState = {
         kind: "done",
         message: phase.message ?? p.done,
         ...(undo ? { undo: { onUndo: () => void undoAction(undo.id), expiresAt: undo.expiresAt } } : {}),
       };
+      return done;
     }
+    case "live":
+      return phase.stage === "speaking" && phase.text ? say(phase.text, quiet(SILENCE_LIVE)) : null;
+    case "meeting": {
+      if (phase.stage === "ready") return phase.message ? say(phase.message) : null;
+      const done: FloatingPillState = { kind: "done", message: p.meeting.done };
+      if (phase.stage === "done") return done;
+      if (phase.stage !== "failed") return null;
+      return say(phase.message ?? p.meeting.failed, ...(phase.conversation ? [open] : []), close);
+    }
+    case "report":
+      // Un résultat court et sans auteur se lit comme une réponse.
+      return isPlainReport(phase) ? say(phase.text, open, close) : null;
+    default:
+      return null;
+  }
+}
+
+const isPlainReport = (report: ReportPhase) => !report.title && !report.agent && fitsPill(report.text);
+
+/** Une commande refusée se dit dans la pastille. */
+const say = (error: unknown) => usePill.setState({ error: errorMessage(error) });
+
+/** « Arrêter » : un refus se dit, l’activité reste. */
+async function halt(stop: Promise<{ stopped: boolean; message?: string | null }>, refused: string) {
+  const { setNotice } = useActivities.getState();
+  try {
+    const answer = await stop;
+    if (answer && (!answer.stopped || answer.message)) setNotice(answer.message || refused);
+  } catch (error) {
+    setNotice(errorMessage(error));
   }
 }
 
 export function PillWindow() {
   const t = useT();
   const p = t.pill;
-  const { messages: names } = useSocle();
   const view = usePill((state) => state.view);
   const error = usePill((state) => state.error);
   const levels = usePill((state) => state.levels);
   const transcript = usePill((state) => state.transcript);
   const speaking = usePill((state) => state.speaking);
+  const activities = useActivities((state) => state.view);
+  const roster = useActivities((state) => state.roster);
+  const notice = useActivities((state) => state.notice);
   const [text, setText] = useState("");
-  const root = useRef<HTMLElement>(null);
+  /** Agent, ou Alfred, dont les tâches se lisent. */
+  const [chosen, setChosen] = useState<string | null>(null);
+  const root = useRef<HTMLDivElement>(null);
   const sent = useRef("");
 
   useEffect(() => usePill.getState().bind(), []);
@@ -416,60 +435,118 @@ export function PillWindow() {
     };
   }, []);
 
-  const shortcut = view.shortcut ? formatShortcut(view.shortcut, soclePlatform() === "macos", names) : "";
-  const silence = speaking ? { id: SILENCE, label: t.voice.stopVoice } : null;
+  const { agents, alfred, own } = teamOf(activities, roster, p.name);
+  const isClosed = view.phase.kind === "closed" && !view.question && !error;
+  const isOpen = !isClosed || notice !== null || (activities.shown && (agents.length > 0 || alfred.tasks.length > 0));
+  // Cachée, la pastille oublie l’agent choisi : elle ne revient pas dépliée.
+  if (!isOpen && chosen !== null) setChosen(null);
   const meeting = meetingCard(view);
   // Pendant « Répondre en réunion », la question d’un agent attend derrière.
   const question = view.phase.kind === "meeting" ? null : view.question;
-  // Alfred attend la réponse : « Alfred réfléchit… » sous la question ne dirait rien et prendrait de la hauteur (AP-39).
-  const waits = question !== null && view.phase.kind === "thinking" && !error;
-  const state = waits ? null : pillState(view, error, { levels, transcript, text, setText, shortcut, silence }, p);
+  // Une question passe devant le résultat, qui revient après la réponse : une seule carte à la fois.
+  const report = view.phase.kind === "report" && !question && !error ? view.phase : null;
+  const broken = error ?? notice;
+  const answer =
+    question && view.phase.kind === "report" && !broken
+      ? null
+      : answerState(view, broken, speaking, t.voice.stopVoice, p);
+  const bar = barState(view, { levels, transcript, text, setText }, p);
+  const thinks = bar.kind === "thinking";
+  const background = backgroundOf(own, { works: p.work.works(p.name), thinks, labels: p.activities });
+  // L’anneau d’Alfred s’arrête dès qu’il a confié le travail : il attend, comme l’utilisateur (AP-58).
+  const isWorking =
+    thinks ||
+    background?.kind === "working" ||
+    (alfred.tasks.length > 0 &&
+      own.every((activity) => activity.kind === "working") &&
+      agents.every((agent) => agent.tasks.length === 0));
+  const shown = chosen === ALFRED_AGENT ? alfred : agents.find((agent) => agent.id === chosen);
+
+  const dismiss = () => {
+    if (!error && notice) useActivities.getState().setNotice(null);
+    else if (view.phase.kind === "meeting") void cancelMeetingReply().catch(say);
+    // Seules les activités se montrent : Échap les cache jusqu’à la prochaine (AP-10).
+    else if (isClosed) void hideActivities().catch((error: unknown) => console.warn("Activités non cachées :", error));
+    else void dismissPill();
+  };
   const onAction = (id: string) => {
-    if (id === MEETING_SAY) {
-      void sayMeetingReply().catch((error: unknown) => usePill.setState({ error: errorMessage(error) }));
-    } else if (id === MEETING_CANCEL) {
-      void cancelMeetingReply().catch((error: unknown) => usePill.setState({ error: errorMessage(error) }));
-    } else if (id === SEND) {
-      void sendDictation().catch((error: unknown) => usePill.setState({ error: errorMessage(error) }));
-    } else if (id === WRITE) {
-      void writeInstead().catch((error: unknown) => usePill.setState({ error: errorMessage(error) }));
-    } else if (id === END_LIVE) {
-      void stopLive().catch((error: unknown) => usePill.setState({ error: errorMessage(error) }));
-    } else if (id === SILENCE_LIVE) {
+    if (id === MEETING_SAY) void sayMeetingReply().catch(say);
+    else if (id === MEETING_CANCEL) void cancelMeetingReply().catch(say);
+    else if (id === SEND) void sendDictation().catch(say);
+    else if (id === WRITE) void writeInstead().catch(say);
+    else if (id === END_LIVE) void stopLive().catch(say);
+    else if (id === SILENCE_LIVE) {
       void silenceLive().catch((error: unknown) => console.warn("Voix non coupée :", error));
     } else if (id === SILENCE) {
       usePill.setState({ speaking: false });
       void stopSpeaking().catch((error: unknown) => console.warn("Voix non coupée :", error));
-    } else if (id === "open") {
-      const phase = view.phase;
-      const conversation =
-        phase.kind === "longReply" || phase.kind === "report" || phase.kind === "failed" || phase.kind === "meeting"
-          ? (phase.conversation ?? undefined)
-          : undefined;
+    } else if (id === OPEN) {
+      const conversation = "conversation" in view.phase ? view.phase.conversation : undefined;
       void openConversation(conversation);
-    } else void dismissPill();
+    } else dismiss();
+  };
+  const choose = (id: string) => setChosen(chosen === id ? null : id);
+  const openTasks = () => {
+    const task = shown?.tasks[0];
+    if (shown && shown.id !== ALFRED_AGENT && shown.id !== WORKER_AGENT) void openAgent(shown.id).catch(say);
+    else if (task?.activity) void openActivity(task.activity).catch(say);
+    else void openConversation(task?.conversation).catch(say);
   };
 
-  // Une question passe devant le compte rendu, qui revient après la réponse : une seule carte à la fois.
-  const report = view.phase.kind === "report" && !question && !error ? view.phase : null;
-  const idle = !question && !meeting && !report && !state;
-
   return (
-    <Stack rootRef={root} align="center" justify="end" gap={8} padding={MARGIN} data-test="pastille">
-      {/* Ce qui tourne reste visible pendant un échange, en haut (AP-39) ; la clé oublie le choix d’un échange à l’autre. */}
-      <ActivityPill key={idle ? "idle" : "busy"} busy={!idle} />
+    <FloatingWindow
+      grows={view.below ? "down" : "up"}
+      {...(view.width ? { width: view.width } : {})}
+      rootRef={root}
+      data-test="pastille"
+    >
       {meeting ? <MeetingCard phase={meeting} onAction={onAction} /> : null}
       {question ? <QuestionCard question={question} pending={view.pending} /> : null}
-      {report ? <ReportCard report={report} pending={view.pending} onAction={onAction} /> : null}
-      {state ? (
+      {report && !isPlainReport(report) ? (
+        <ReportCard report={report} pending={view.pending} onAction={onAction} />
+      ) : null}
+      {answer ? (
         <MessageSurface
-          state={state}
-          title={messageTitle(view, error, p)}
+          state={answer}
+          title={messageTitle(view, broken !== null, p)}
+          label={p.card.region}
           pending={question || meeting ? 0 : view.pending}
           onAction={onAction}
-          onDismiss={() => void (view.phase.kind === "meeting" ? cancelMeetingReply() : dismissPill())}
+          onDismiss={dismiss}
         />
       ) : null}
-    </Stack>
+      {isOpen && shown ? (
+        <AgentTasks
+          agent={shown}
+          onStop={(task) =>
+            void halt(
+              task.activity ? stopActivity(task.activity) : stopTask(task.conversation),
+              p.activities.stopFailed,
+            )
+          }
+          onOpen={openTasks}
+          onClose={() => setChosen(null)}
+        />
+      ) : null}
+      {isOpen && agents.length > 0 ? <AgentFaces agents={agents} selectedId={chosen} onSelect={choose} /> : null}
+      {isOpen ? (
+        <FloatingPill
+          name={p.name}
+          state={{ ...ALFRED_FACE, ...bar }}
+          isWorking={isWorking}
+          {...(background
+            ? {
+                background,
+                onBackgroundAction: () => void halt(stopActivity(background.id), p.activities.stopFailed),
+              }
+            : {})}
+          {...(alfred.tasks.length > 0
+            ? { onFace: () => choose(ALFRED_AGENT), isFaceSelected: chosen === ALFRED_AGENT }
+            : {})}
+          onAction={onAction}
+          onDismiss={dismiss}
+        />
+      ) : null}
+    </FloatingWindow>
   );
 }

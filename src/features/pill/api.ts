@@ -86,6 +86,10 @@ export interface PillView {
   plan?: string;
   /** Raccourci qui a ouvert la dictée, forme de socle-ui (« Alt+Space »), vide s’il est coupé. */
   shortcut: string;
+  /** La pastille est dans la moitié haute de l’écran : la barre où l’on parle est en haut, le reste dessous (AP-58). */
+  below?: boolean;
+  /** Largeur de tous les étages, d’après l’écran. */
+  width?: number;
   /** Dictée mains libres (AP-34) : le micro reste ouvert sans tenir la touche. */
   handsFree?: boolean;
   /** Questions `ask_user` en attente : le menu de gauche les compte par agent, le panneau de l’agent les nomme. */

@@ -6,15 +6,14 @@
 //!   (70), un avancement facultatif (0 à 1), un propriétaire, une heure de début et ce qu’« Arrêter » et « Ouvrir »
 //!   font.
 //! - **Sources** : les agents par les outils `activity_start`, `activity_update`, `activity_end` (8 par conversation) ;
-//!   le cœur pour ce qu’il sait déjà : l’enregistrement d’une réunion (avec les niveaux du son), les tâches déléguées
+//!   le cœur pour ce qu’il sait déjà : l’enregistrement d’une réunion, les tâches déléguées
 //!   d’une coordinatrice, les passages agentiques des automatisations.
 //! - **Pas d’activité fantôme** : une activité suit son propriétaire. Celle d’un tour d’agent se ferme à la fin du
 //!   tour ; celle d’une conversation, à la fermeture de sa session ou sans nouvelles pendant son délai ; celles du cœur,
 //!   quand la réunion s’arrête, que les tâches finissent ou que le passage rend la main.
 //! - **Arrêter** arrête vraiment la chose (réunion, tâches, tour d’agent) ; si ce n’est pas possible, la réponse le dit.
 //! - État à part de celui de la pastille (`pill.activities.state`, événement `pill:activities`) : un avancement ne
-//!   redessine pas la carte d’une question. Les niveaux du son passent par `pill:levels`, lus seulement par le signe
-//!   de l’écoute.
+//!   redessine pas la carte d’une question.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -28,8 +27,6 @@ use crate::state::AppState;
 
 /// Ce que les fenêtres écoutent : la liste des activités.
 pub const EVENT: &str = "pill:activities";
-/// Niveaux du son d’une écoute, 10 fois par seconde.
-pub const LEVELS_EVENT: &str = "pill:levels";
 /// Demande à la coquille : prévenir le cœur à la fin du tour de cette conversation (`pill.activities.turnEnded`).
 pub const TURN_WATCH_EVENT: &str = "pill:turnWatch";
 /// Demande à la coquille : arrêter le tour de cette conversation, et dire s’il tournait.
@@ -166,6 +163,9 @@ pub struct View {
     pub shown: bool,
     /// Agents au travail, chacun une fois, avec leurs tâches : ils se montrent dans l’étage du haut.
     pub workers: Vec<Busy>,
+    /// Agents qui ont travaillé depuis l’ouverture d’Alfred et n’ont plus rien en cours. Ceux qui n’ont rien fait ne se
+    /// montrent pas (AP-58).
+    pub rested: Vec<Worker>,
 }
 
 /// Un agent au travail et ce qu’il fait (AP-50).
@@ -272,12 +272,17 @@ pub struct Registry {
     list: Vec<Activity>,
     /// Par conversation au travail : son agent.
     workers: std::collections::BTreeMap<String, (Worker, Task)>,
+    /// Chaque agent qui a travaillé depuis l’ouverture d’Alfred, dans l’ordre.
+    seen: Vec<Worker>,
     /// Par coordinatrice : la conversation du délégué et l’étape de son plan.
     plans: std::collections::HashMap<String, (String, PlanStep)>,
     /// Par coordinatrice : ses tâches finies et en tout.
     delegated: std::collections::HashMap<String, (usize, usize)>,
     /// Échap sur la pastille d’activité : cachée jusqu’à la prochaine nouvelle activité.
     hidden: bool,
+    /// La pastille paraissait au dernier changement : elle ne s’en va pas seule. Un agent a fini, Alfred n’a pas
+    /// encore rendu le résultat : elle reste jusqu’à ce que l’utilisateur ferme (AP-58).
+    showing: bool,
 }
 
 /// Libellé court : non vide, une ligne, 40 caractères au plus. Refusé avec la raison, jamais coupé.
@@ -496,12 +501,19 @@ impl Registry {
     }
 
     /// La principale d’abord : une écoute (on doit savoir que le micro est ouvert), puis la plus récente.
-    pub fn view(&self, show: bool) -> View {
+    fn sorted(&self) -> Vec<&Activity> {
         let mut list: Vec<&Activity> = self.list.iter().collect();
         list.sort_by_key(|activity| (activity.kind != Kind::Listening, std::cmp::Reverse(activity.started_at)));
+        list
+    }
+
+    pub fn view(&self, show: bool) -> View {
         View {
-            activities: list
+            activities: self
+                .sorted()
                 .into_iter()
+                // La barre d’Alfred montre déjà la conversation à la voix ; les avatars, le travail confié (AP-58).
+                .filter(|activity| !matches!(activity.owner, Owner::Live | Owner::Delegation(_)))
                 .map(|activity| ActivityView {
                     id: activity.id.clone(),
                     kind: activity.kind,
@@ -514,8 +526,14 @@ impl Registry {
                     open: activity.open.clone(),
                 })
                 .collect(),
-            shown: show && !self.hidden && !self.list.is_empty(),
+            shown: show && !self.hidden && (!self.list.is_empty() || (self.showing && !(self.workers.is_empty() && self.seen.is_empty()))),
             workers: self.busy(),
+            rested: self
+                .seen
+                .iter()
+                .filter(|worker| !self.workers.values().any(|(busy, _)| busy.id == worker.id))
+                .cloned()
+                .collect(),
         }
     }
 
@@ -537,6 +555,12 @@ impl Registry {
     /// Note le travail de la conversation ; `true` si ce que montre son agent change.
     fn set_busy(&mut self, work: &Work, now: i64) -> bool {
         let Some(step) = &work.step else { return self.workers.remove(&work.conversation).is_some() };
+        match self.seen.iter_mut().find(|worker| worker.id == work.worker.id) {
+            Some(known) => known.clone_from(&work.worker),
+            // Un worker n’est pas un agent : sa tâche finie, il n’a plus rien à montrer.
+            None if work.worker.id == crate::agent_traces::WORKER => {}
+            None => self.seen.push(work.worker.clone()),
+        }
         let started_at = self.workers.get(&work.conversation).map_or(now, |(_, task)| task.started_at);
         let task = Task {
             conversation: work.conversation.clone(),
@@ -553,7 +577,7 @@ impl Registry {
 
     /// Libellés et identifiants : ce que le menu de l’icône montre (il ne se refait que s’ils changent).
     fn menu_lines(&self) -> Vec<(String, String)> {
-        self.view(true).activities.into_iter().map(|activity| (activity.id, activity.label)).collect()
+        self.sorted().into_iter().map(|activity| (activity.id.clone(), activity.label.clone())).collect()
     }
 }
 
@@ -584,6 +608,11 @@ fn menu_cache() -> &'static Mutex<Vec<(String, String)>> {
 
 /// Montre le changement : événement vers les fenêtres, fenêtre de la pastille, menu de l’icône.
 fn changed(state: &AppState) {
+    {
+        // Regarder Alfred retire l’activité d’un agent, pas son travail : la pastille ouverte ne disparaît pas.
+        let mut registry = registry();
+        registry.showing = registry.view(SHOW.load(Ordering::Relaxed)).shown;
+    }
     state.emit(EVENT, view_value());
     super::refresh_windows(state);
     let lines = registry().menu_lines();
@@ -595,6 +624,18 @@ fn changed(state: &AppState) {
     if refresh.unwrap_or(true) {
         crate::background::refresh_menu();
     }
+}
+
+/// L’utilisateur a fermé la réponse : sans rien en cours, la pastille s’en va avec elle (AP-58).
+pub fn dismissed(state: &AppState) {
+    {
+        let mut registry = registry();
+        if !registry.list.is_empty() || !registry.workers.is_empty() {
+            return;
+        }
+        registry.showing = false;
+    }
+    changed(state);
 }
 
 fn shared() -> Option<Arc<AppState>> {
@@ -718,20 +759,6 @@ pub fn meeting_ended(state: &AppState, meeting: &str) {
     end_owner(state, &Owner::Meeting(meeting.to_string()));
 }
 
-/// Niveaux du son de l’enregistrement (RMS du micro et du système) : vers le signe de l’écoute, si elle se montre.
-pub fn meeting_level(state: &AppState, meeting: &str, mic: f32, system: f32) {
-    let id = {
-        let registry = registry();
-        if !SHOW.load(Ordering::Relaxed) || registry.hidden {
-            return;
-        }
-        registry.find_owner(&Owner::Meeting(meeting.to_string())).map(|activity| activity.id.clone())
-    };
-    if let Some(id) = id {
-        state.emit(LEVELS_EVENT, json!({ "id": id, "rms": mic.max(system) }));
-    }
-}
-
 /// La conversation vocale continue commence (AP-12) : « Conversation à la voix », le micro ouvert se voit dans le
 /// menu de l’icône et la liste des activités.
 pub fn live_started(state: &AppState) {
@@ -757,7 +784,11 @@ pub fn live_ended(state: &AppState) {
 
 /// Travail d’un agent suivi par la coquille : `step` absent, il a fini. Un délégué se montre dans l’activité de sa
 /// coordinatrice ; un agent dans son fil a la sienne. Rien ne se redessine si rien n’a changé.
-pub fn work(state: &AppState, work: Work) {
+pub fn work(state: &AppState, mut work: Work) {
+    if work.coordinator.is_some() && work.worker.id == crate::agent_roster::ALFRED {
+        // Alfred ne fait pas ce travail lui-même : un worker le mène, avec son propre avatar (AP-58).
+        work.worker = Worker { id: crate::agent_traces::WORKER.to_string(), name: crate::i18n::tr("Worker") };
+    }
     let touched = {
         let mut registry = registry();
         let mut touched = registry.set_busy(&work, now_ms());
@@ -776,6 +807,28 @@ pub fn work(state: &AppState, work: Work) {
 /// Tâches en cours d’un agent, pour qu’Alfred dise ce qu’il fait (AP-50).
 pub fn tasks_of(agent: &str) -> Vec<Task> {
     registry().busy().into_iter().find(|busy| busy.worker.id == agent).map(|busy| busy.tasks).unwrap_or_default()
+}
+
+/// Dernière tâche confiée par chaque coordinatrice (millisecondes).
+fn entrusted_at() -> &'static Mutex<std::collections::HashMap<String, i64>> {
+    static ENTRUSTED: OnceLock<Mutex<std::collections::HashMap<String, i64>>> = OnceLock::new();
+    ENTRUSTED.get_or_init(Default::default)
+}
+
+/// `coordinator` vient de confier ou de relancer une tâche.
+pub fn entrusted(coordinator: &str) {
+    if let Ok(mut entrusted) = entrusted_at().lock() {
+        entrusted.insert(coordinator.to_string(), now_ms());
+    }
+    super::work_entrusted(coordinator);
+}
+
+/// « C’est confié à Mails » : la fin courte d’un tour commencé à `since` qui a confié le travail. L’utilisateur attend le
+/// résultat, pas cette annonce (AP-58) : elle ne se montre ni ne se dit. Une vraie réponse, longue, se garde.
+pub fn only_entrusts(conversation: &str, since: i64, text: &str) -> bool {
+    let text = text.trim();
+    let short = text.chars().count() <= super::SHORT_REPLY && !text.contains('\n') && !text.ends_with('?');
+    short && entrusted_at().lock().is_ok_and(|entrusted| entrusted.get(conversation).is_some_and(|at| *at >= since))
 }
 
 /// Tâches déléguées en cours, par coordinatrice : (coordinatrice, finies, en tout).
@@ -1204,6 +1257,31 @@ mod tests {
         assert!(registry.view(true).shown, "une nouvelle activité revient");
     }
 
+    /// L’activité retirée (l’utilisateur regarde le fil), l’agent travaille encore : la pastille ouverte reste (AP-58).
+    #[test]
+    fn the_open_pill_stays_while_an_agent_works() {
+        let mut registry = Registry::default();
+        let step = || Some(PlanStep { label: "Je lis".into(), detail: None, progress: None });
+        let work = Work {
+            conversation: "c1".into(),
+            coordinator: None,
+            worker: Worker { id: "mails".into(), name: "Mails".into() },
+            title: None,
+            quiet: true,
+            step: step(),
+        };
+        registry.set_busy(&work, 0);
+        assert!(!registry.view(true).shown, "une tâche à l’écran n’ouvre pas la pastille");
+        registry.set_work("c1", "Mails", step(), 0);
+        registry.showing = registry.view(true).shown;
+        registry.set_work("c1", "Mails", None, 1);
+        assert!(registry.view(true).shown, "déjà ouverte, elle reste");
+        registry.workers.clear();
+        assert!(registry.view(true).shown, "l’agent a fini, son résultat arrive : elle reste");
+        registry.hide();
+        assert!(!registry.view(true).shown, "Échap la cache");
+    }
+
     #[test]
     fn a_meeting_shows_while_it_records_and_stops_from_the_pill() {
         let _one = crate::meetings::ONE_RECORDING.blocking_lock();
@@ -1254,7 +1332,9 @@ mod tests {
         assert_eq!(tasks, [("Lire les mails", "2/2 · Trier", 10), ("Trouver le contrat", "Je cherche", 20)]);
         assert!(!view.shown && view.activities.is_empty(), "une tâche à l’écran n’ouvre pas la pastille");
         assert!(registry.set_busy(&work("a", "", None), 40) && registry.set_busy(&work("b", "", None), 40));
-        assert!(registry.view(true).workers.is_empty());
+        let view = registry.view(true);
+        assert!(view.workers.is_empty());
+        assert_eq!(view.rested.iter().map(|worker| worker.id.as_str()).collect::<Vec<_>>(), ["mails"], "il a travaillé : il reste");
     }
 
     #[test]

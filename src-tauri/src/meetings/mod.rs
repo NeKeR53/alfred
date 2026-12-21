@@ -1013,7 +1013,6 @@ fn record(
             let _ = chunks.send(chunk.into());
         }
         live::emit(state, LEVEL, json!({ "id": id, "mic": capture::rms(&mic), "system": capture::rms(&other), "elapsedMs": total * 1000 / SAMPLE_RATE }));
-        crate::pill::activities::meeting_level(state, id, capture::rms(&mic), capture::rms(&other));
         let errors = opened.errors.lock().map(|errors| errors.clone()).unwrap_or_default();
         if errors.len() > last_reported_error {
             last_reported_error = errors.len();

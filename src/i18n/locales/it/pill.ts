@@ -1,6 +1,7 @@
 /** Testi della bolla di Alfred (AP-2 a AP-5), in italiano. Riferimento: `../fr/pill.ts`. */
 export const pill = {
   name: "Alfred",
+  idle: "La ascolto appena parla",
   listening: "La ascolto…",
   typingPlaceholder: "Chieda ad Alfred…",
   typingLabel: "Messaggio per Alfred",
@@ -16,13 +17,12 @@ export const pill = {
   work: {
     step: (position: number, total: number) => `Passo ${position} di ${total}`,
     works: (agent: string) => `${agent} sta lavorando`,
-    many: (count: number) => (count > 1 ? `${count} agenti al lavoro` : "Un agente al lavoro"),
   },
   card: {
+    region: "Risposta di Alfred",
     answer: "Ecco la mia risposta.",
     failed: "Non sono riuscito a finire.",
     report: "Il lavoro è finito.",
-    reportContext: "Resoconto",
   },
   approval: {
     context: "Serve un consenso",

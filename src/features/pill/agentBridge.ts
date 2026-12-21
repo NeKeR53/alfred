@@ -42,6 +42,8 @@ export interface PillAgentAnswer {
   conversation: string;
   status: "done" | "error" | "cancelled" | "gone";
   text: string;
+  /** Début du tour qui a répondu : le cœur sait si ce tour n’a fait que confier le travail (AP-58). */
+  startedAt?: number;
   error?: string;
 }
 
@@ -100,7 +102,13 @@ export async function runPillRequest(request: PillAgentRequest): Promise<PillAge
   );
   const turn = await ours;
   const status = turn.status === "error" ? "error" : turn.status === "cancelled" ? "cancelled" : "done";
-  return { conversation: id, status, text: lastAssistantText(turn), ...(turn.error ? { error: turn.error } : {}) };
+  return {
+    conversation: id,
+    status,
+    text: lastAssistantText(turn),
+    startedAt: turn.startedAt,
+    ...(turn.error ? { error: turn.error } : {}),
+  };
 }
 
 const handled = new Set<string>();

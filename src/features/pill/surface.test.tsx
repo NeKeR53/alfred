@@ -42,7 +42,7 @@ let hang: boolean;
 beforeEach(() => {
   native.handlers.clear();
   usePill.setState({ view: CLOSED_VIEW, error: null, levels: [], transcript: "", selected: null, speaking: false });
-  useActivities.setState({ view: NO_ACTIVITIES, levels: [], notice: null });
+  useActivities.setState({ view: NO_ACTIVITIES, notice: null });
   calls = [];
   hang = false;
   vi.mocked(invoke).mockImplementation((command, args) => {
@@ -74,7 +74,7 @@ const LONG =
 const alfred = { id: "alfred", name: "Alfred" };
 const builder = { id: "builder", name: "Builder" };
 
-it("la fenêtre s’élargit après une petite pastille, même quand le bloc arrive sans rendu de la fenêtre", async () => {
+it("la fenêtre prend la taille de son contenu, et ne redemande rien pour une mesure identique", async () => {
   const resized = new Set<() => void>();
   const observed = new Set<Element>();
   vi.stubGlobal(
@@ -100,10 +100,8 @@ it("la fenêtre s’élargit après une petite pastille, même quand le bloc arr
   await work([alfred], "Je lis");
   await waitFor(() => expect(sent("pill.resize")).toHaveLength(1));
   const small = (sent("pill.resize")[0] as { width: number }).width;
-  // Une ligne : libellé, durée et « Arrêter », bien moins que la carte.
-  expect(small).toBeLessThan(300);
-  // La pastille d’activité est entrée sans rendu de `PillWindow` : elle est suivie quand même.
-  expect([...observed].some((element) => element.getAttribute("data-state") === "activity")).toBe(true);
+  expect(small).toBeLessThan(640);
+  expect([...observed].some((element) => element.getAttribute("data-state") === "idle")).toBe(true);
 
   await show({ kind: "report", conversation: "c1", text: LONG });
   await waitFor(() => expect(sent("pill.resize").at(-1)).toEqual({ width: 640 + 32, height: 60 }));
@@ -129,12 +127,17 @@ it("pendant la réflexion, l’étape du plan remplace « Alfred réfléchit… 
 it("une réponse courte reste une pastille ; une longue passe en carte, sous la demande rappelée", async () => {
   render(<PillWindow />);
   await show({ kind: "reply", text: "Il est 18 h 42 à Tokyo." }, { asked: "Quelle heure à Tokyo ?" });
-  expect(await screen.findByRole("region", { name: "Alfred" })).toHaveAttribute("data-state", "done");
+  // La réponse est au-dessus ; la barre du bas reste libre pour parler.
+  const answer = await screen.findByRole("region", { name: "Réponse d’Alfred" });
+  expect(within(answer).getByText("Il est 18 h 42 à Tokyo.")).toBeInTheDocument();
+  const bar = screen.getByRole("region", { name: "Alfred" });
+  expect(bar).toHaveAttribute("data-state", "idle");
+  expect(answer.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
   await show({ kind: "reply", text: LONG }, { asked: "Où en est PROJ-12 ?" });
   const card = await screen.findByRole("region", { name: "Où en est PROJ-12 ?" });
   expect(within(card).getByText(LONG)).toBeInTheDocument();
-  expect(screen.queryByRole("region", { name: "Alfred" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Réponse d’Alfred" })).not.toBeInTheDocument();
   expect(screen.queryByText("Répondre à la voix")).not.toBeInTheDocument();
   // Sans demande connue, la carte a son titre.
   await show({ kind: "reply", text: LONG });
@@ -156,7 +159,7 @@ it("une erreur, un avis et la voix en continu suivent la même règle, avec leur
   const live = await screen.findByRole("region", { name: "Où en est PROJ-12 ?" });
   expect(within(live).getByText(LONG)).toBeInTheDocument();
   await user.click(within(live).getByRole("button", { name: "Arrêter la voix" }));
-  await user.click(within(live).getByRole("button", { name: "Terminer" }));
+  await user.click(screen.getByRole("button", { name: "Terminer" }));
   expect(sent("pill.live.silence")).toHaveLength(1);
   expect(sent("pill.live.stop")).toHaveLength(1);
 
@@ -176,18 +179,16 @@ it("mesure le texte en caractères ; au-delà de 300, ou en plusieurs lignes, le
   expect(cardText("deux\nlignes")).toHaveProperty("content");
 });
 
-it("le compte rendu paraît seul : « Ouvrir » sa conversation, « Fermer », et une question passe devant", async () => {
+it("un résultat court se lit comme une réponse ; celui d’un agent le nomme, et une question passe devant", async () => {
   const user = userEvent.setup();
   render(<PillWindow />);
   await work([alfred, builder]);
   await show({ kind: "report", conversation: "c9", text: "La page Builds est prête." });
-  const report = await screen.findByRole("region", { name: "Le travail est fini." });
+  const report = await screen.findByRole("region", { name: "Réponse d’Alfred" });
   expect(within(report).getByText("La page Builds est prête.")).toBeInTheDocument();
-  expect(within(report).getByText(/Compte rendu/)).toBeInTheDocument();
-  // Pas de pastille sous la carte ; ce qui tourne encore est au-dessus (AP-39).
-  expect(screen.queryByRole("region", { name: "Alfred" })).not.toBeInTheDocument();
+  expect(screen.queryByText(/Compte rendu|Le travail est fini/)).not.toBeInTheDocument();
+  // Celui qui travaille encore est là, entre la réponse et la barre.
   const top = screen.getByRole("region", { name: "Agents" });
-  expect(within(top).getByRole("button", { name: /^Alfred travaille/ })).toBeInTheDocument();
   expect(within(top).getByRole("button", { name: /^Builder/ })).toBeInTheDocument();
   await user.click(within(report).getByRole("button", { name: "Ouvrir" }));
   await user.click(within(report).getByRole("button", { name: "Fermer" }));
@@ -203,7 +204,7 @@ it("le compte rendu paraît seul : « Ouvrir » sa conversation, « Fermer », e
     agent: { id: "mails", name: "Mails" },
   });
   const told = await screen.findByRole("region", { name: "Paul attend une réponse" });
-  expect(within(told).getByText("Mails · Compte rendu")).toBeInTheDocument();
+  expect(within(told).getByText("Mails")).toBeInTheDocument();
   expect(told.querySelector(".lucide-concierge-bell")).not.toBeNull();
 
   // Un long compte rendu se lit entier dans la carte (AP-54).
@@ -227,27 +228,21 @@ it("le compte rendu paraît seul : « Ouvrir » sa conversation, « Fermer », e
     },
   );
   expect(await screen.findByRole("region", { name: "Je publie ?" })).toBeInTheDocument();
-  expect(screen.queryByRole("region", { name: "Le travail est fini." })).not.toBeInTheDocument();
+  expect(screen.queryByText("Prête.")).not.toBeInTheDocument();
 });
 
-it("les autres agents au travail se voient dans la pastille du haut, au repos comme pendant un échange", async () => {
+it("les agents au travail se voient au repos comme pendant un échange, jamais dans la barre", async () => {
   render(<PillWindow />);
   await work([alfred]);
-  expect(await screen.findByText("Alfred travaille")).toBeInTheDocument();
+  expect(await screen.findByRole("region", { name: "Alfred" })).toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Agents" })).not.toBeInTheDocument();
-
   await work([alfred, builder]);
-  const top = await screen.findByRole("region", { name: "Agents" });
-  expect(within(top).getByRole("button", { name: /^Builder/ })).toBeInTheDocument();
-  // Au repos, l’activité d’Alfred est en bas : elle n’est pas répétée en haut.
-  expect(within(top).queryByRole("button", { name: /^Alfred travaille/ })).not.toBeInTheDocument();
-  expect(within(screen.getByRole("region", { name: "Alfred" })).getByText("Alfred travaille")).toBeInTheDocument();
-
-  for (const kind of ["thinking", "listening"] as const) {
+  for (const kind of ["closed", "thinking", "listening"] as const) {
     await show({ kind });
-    const busy = await screen.findByRole("region", { name: "Agents" });
-    await waitFor(() => expect(within(busy).getByRole("button", { name: /^Alfred travaille/ })).toBeInTheDocument());
-    expect(within(busy).getByRole("button", { name: /^Builder/ })).toBeInTheDocument();
+    const top = await screen.findByRole("region", { name: "Agents" });
+    expect(within(top).getAllByRole("button")).toHaveLength(1);
+    expect(within(top).getByRole("button", { name: /^Builder/ })).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Alfred" })).queryByText(/Builder|travaille/)).toBeNull();
   }
 });
 

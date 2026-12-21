@@ -1,6 +1,7 @@
 /** Textos de la burbuja de Alfred (AP-2 a AP-5), en español. Referencia: `../fr/pill.ts`. */
 export const pill = {
   name: "Alfred",
+  idle: "Le escucho en cuanto hable",
   listening: "Le escucho…",
   typingPlaceholder: "Pregunte a Alfred…",
   typingLabel: "Mensaje para Alfred",
@@ -16,13 +17,12 @@ export const pill = {
   work: {
     step: (position: number, total: number) => `Paso ${position} de ${total}`,
     works: (agent: string) => `${agent} está trabajando`,
-    many: (count: number) => (count > 1 ? `${count} agentes trabajan` : "Un agente trabaja"),
   },
   card: {
+    region: "Respuesta de Alfred",
     answer: "Esta es mi respuesta.",
     failed: "No he podido terminar.",
     report: "El trabajo está terminado.",
-    reportContext: "Informe",
   },
   approval: {
     context: "Se pide permiso",

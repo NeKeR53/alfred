@@ -171,6 +171,8 @@ pub struct Pill {
     asked: Option<String>,
     /// Comptes rendus qui attendent que la pastille soit libre.
     reports: std::collections::VecDeque<Report>,
+    /// La réponse courte affichée a eu le temps d’être lue : un compte rendu peut la remplacer (AP-58).
+    reply_read: bool,
     /// Étape du plan de l’agent pendant cette demande (« 2/4 · Écrire la page »).
     plan: Option<String>,
     /// Accord annulable en attente de son délai : identifiant (celui de la question), réponse à envoyer.
@@ -193,6 +195,10 @@ pub struct View {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plan: Option<String>,
     pub shortcut: String,
+    /// La pastille est dans la moitié haute de l’écran : la barre où l’on parle est en haut, le reste dessous (AP-58).
+    pub below: bool,
+    /// Largeur de la pastille sur cet écran, la même pour tous ses étages.
+    pub width: f64,
     /// Dictée mains libres (AP-34) : le micro reste ouvert sans tenir la touche.
     pub hands_free: bool,
     /// Chaque question `ask_user` qui attend une réponse (pas les doubles des cartes d’accord, qui dépendent du
@@ -257,6 +263,8 @@ impl Pill {
             asked: self.asked.clone(),
             plan: self.plan.clone().filter(|_| self.thinks()),
             shortcut: shortcut.to_string(),
+            below: windows::grows_down(),
+            width: windows::pill_width(),
             hands_free: self.is_hands_free(),
             waiting: self
                 .queue
@@ -288,6 +296,28 @@ impl Pill {
             .map(|question| question.id)
             .collect();
         gone.iter().fold(false, |changed, id| self.forget(id) || changed)
+    }
+
+    /// L’utilisateur attend encore la réponse à cette demande dans la pastille.
+    fn waits_for(&self, generation: u64) -> bool {
+        generation == self.generation && self.dismissed != Some(generation)
+    }
+
+    /// Un mail, un ticket ou une maquette à voir : le contenu s’ouvre tout de suite au centre de l’écran, sur fond flouté
+    /// (AP-58). Pas pendant que l’utilisateur parle ou écrit, ni quand plusieurs contenus attendent un choix.
+    fn show_at_once(&mut self, id: &str) {
+        if self.preview.is_some() || matches!(self.phase, Phase::Listening | Phase::Typing { .. } | Phase::Live { .. } | Phase::Meeting { .. }) {
+            return;
+        }
+        let Some(question) = self.shown().filter(|question| question.id == id && question.actions.is_empty()) else { return };
+        let [item] = question.items.as_slice() else { return };
+        if item.show.is_none() {
+            return;
+        }
+        self.preview = Some((question.id.clone(), item.id.clone()));
+        if !matches!(self.phase, Phase::Confirmed { undo: Some(_), .. }) {
+            self.phase = Phase::Closed;
+        }
     }
 
     /// L’agent travaille à la demande en cours.
@@ -592,7 +622,7 @@ impl Pill {
     /// La réponse de l’agent est arrivée. `started` : quand la demande est partie ; une question posée depuis par la
     /// même conversation parle pour elle.
     pub fn replied(&mut self, generation: u64, conversation: &str, text: &str, started: i64) {
-        if generation != self.generation || self.dismissed == Some(generation) {
+        if !self.waits_for(generation) {
             // Fermée ou occupée depuis : la réponse n’est pas perdue, elle paraît dès que la pastille est libre.
             self.report(conversation, text);
             return;
@@ -602,6 +632,7 @@ impl Pill {
         self.phase = if asked || text.is_empty() {
             if matches!(self.phase, Phase::Thinking) { Phase::Closed } else { self.phase.clone() }
         } else if text.chars().count() <= SHORT_REPLY && !text.contains('\n') {
+            self.reply_read = false;
             Phase::Reply { text: text.to_string() }
         } else {
             Phase::LongReply { conversation: conversation.to_string(), text: shown_text(text) }
@@ -632,7 +663,8 @@ impl Pill {
 
     /// Pastille libre : le compte rendu suivant paraît.
     fn next_report(&mut self) {
-        if self.phase != Phase::Closed || self.preview.is_some() || self.shown().is_some() {
+        let free = self.phase == Phase::Closed || (self.reply_read && matches!(self.phase, Phase::Reply { .. }));
+        if !free || self.preview.is_some() || self.shown().is_some() {
             return;
         }
         if let Some(report) = self.reports.pop_front() {
@@ -767,6 +799,37 @@ fn persist_questions(state: &AppState, kept: Value) {
     }
     if let Ok(db) = state.app_db.lock() {
         let _ = crate::app_db::set_setting(&db, QUESTIONS_SETTING, &kept);
+    }
+}
+
+/// La conversation de la pastille a confié le travail : Alfred ne réfléchit plus, il attend (AP-58). Ce qu’il répondrait
+/// encore dans ce tour se montre quand même.
+fn work_entrusted(conversation: &str) {
+    let Some(state) = shared() else { return };
+    let ours = pill().phase == Phase::Thinking && pill_conversation(&state).is_ok_and(|id| id == conversation);
+    if !ours {
+        return;
+    }
+    {
+        let mut pill = pill();
+        if pill.phase != Phase::Thinking {
+            return;
+        }
+        pill.phase = Phase::Closed;
+    }
+    publish(&state, false);
+}
+
+/// L’utilisateur a posé la pastille : sa place est retenue, et l’ordre des étages suit la moitié de l’écran (AP-58).
+fn pill_moved(app: &AppHandle) {
+    let look = || (windows::grows_down(), windows::pill_width());
+    let before = look();
+    // Une taille demandée pendant qu’il la tenait a déjà pris la place : elle se garde aussi.
+    let _ = windows::moved(app);
+    let Some(anchor) = windows::anchor() else { return };
+    keep_anchor(anchor);
+    if let Some(state) = shared().filter(|_| before != look()) {
+        publish(&state, false);
     }
 }
 
@@ -1107,11 +1170,17 @@ impl Pill {
     }
 }
 
+/// Ce que dit Alfred à la fin du tour. Le travail confié ne s’annonce pas : seule une question posée se dit (AP-58).
+fn spoken(conversation: &str, started: i64, text: &str, entrusts: bool) -> Option<String> {
+    let question = asked_since(conversation, started);
+    let phrase = crate::voice::reply::phrase(conversation, started, text, question.as_deref());
+    if entrusts { question } else { phrase }
+}
+
 /// Dit la réponse d’une demande partie à la voix, même si la pastille a été fermée ou reprise par une autre demande
 /// depuis (AP-38) : son compte rendu paraît, la voix le dit aussi, à son tour.
-async fn speak_reply(state: &Arc<AppState>, generation: u64, conversation: &str, text: &str, started: i64) {
-    let question = asked_since(conversation, started);
-    let Some(phrase) = crate::voice::reply::phrase(conversation, started, text, question.as_deref()) else { return };
+async fn speak_reply(state: &Arc<AppState>, generation: u64, conversation: &str, text: &str, started: i64, entrusts: bool) {
+    let Some(phrase) = spoken(conversation, started, text, entrusts) else { return };
     if let Err(error) = crate::voice::reply::say_in_turn(state, &phrase).await {
         log::warn!("Réponse de la pastille non dite : {}", error.message);
         let failed = {
@@ -1275,13 +1344,21 @@ async fn send(
         Ok(answer) => {
             let used = answer["conversation"].as_str().unwrap_or(&conversation).to_string();
             let status = answer["status"].as_str().unwrap_or("done");
+            // Le tour a pu commencer après la demande (il attendait le précédent) : son début compte.
+            let since = answer["startedAt"].as_i64().unwrap_or(started).max(started);
+            let mut text = answer["text"].as_str().unwrap_or_default();
+            // « C’est confié à Mails » : rien ne se montre ni ne se dit, le résultat viendra (AP-58).
+            let entrusts = status == "done" && activities::only_entrusts(&used, since, text);
+            if entrusts {
+                text = "";
+            }
             {
                 let mut pill = pill();
                 if let Some(question) = &question {
                     pill.delivered(question);
                 }
                 if status == "done" {
-                    pill.replied(generation, &used, answer["text"].as_str().unwrap_or_default(), started);
+                    pill.replied(generation, &used, text, started);
                 } else {
                     let message = answer["error"]
                         .as_str()
@@ -1291,9 +1368,9 @@ async fn send(
                 }
             }
             publish(state, false);
-            schedule_close(state, generation);
+            schedule_read(state, generation);
             if status == "done" && voiced {
-                speak_reply(state, generation, &used, answer["text"].as_str().unwrap_or_default(), started).await;
+                speak_reply(state, generation, &used, text, started, entrusts).await;
             }
         }
         Err(error) => {
@@ -1399,8 +1476,8 @@ async fn live_request(state: &Arc<AppState>, text: &str) -> AppResult<Option<Str
         return Err(AppError::new(message));
     }
     let reply = answer["text"].as_str().unwrap_or_default();
-    let question = asked_since(&used, started);
-    Ok(crate::voice::reply::phrase(&used, started, reply, question.as_deref()))
+    let since = answer["startedAt"].as_i64().unwrap_or(started).max(started);
+    Ok(spoken(&used, started, reply, activities::only_entrusts(&used, since, reply)))
 }
 
 /// La pastille montre l’étape de la conversation vocale.
@@ -1440,8 +1517,9 @@ fn open_target(target: &str) -> Value {
     }
 }
 
-/// Une réponse courte s’efface d’elle-même.
-fn schedule_close(state: &Arc<AppState>, generation: u64) {
+/// Une réponse courte reste jusqu’à « Fermer » ou la demande suivante (AP-58). Une fois lue, un compte rendu qui attend
+/// peut prendre sa place.
+fn schedule_read(state: &Arc<AppState>, generation: u64) {
     if !matches!(pill().phase, Phase::Reply { .. }) {
         return;
     }
@@ -1455,15 +1533,14 @@ fn schedule_close(state: &Arc<AppState>, generation: u64) {
             }
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
-        let closed = {
+        let waits = {
             let mut pill = pill();
-            let still = pill.generation == generation && matches!(pill.phase, Phase::Reply { .. });
-            if still {
-                pill.phase = Phase::Closed;
+            if pill.generation == generation && matches!(pill.phase, Phase::Reply { .. }) {
+                pill.reply_read = true;
             }
-            still
+            pill.reply_read && !pill.reports.is_empty()
         };
-        if closed {
+        if waits {
             publish(&state, false);
         }
     });
@@ -1502,7 +1579,15 @@ pub fn ask(state: &AppState, conversation: &str, args: &Value) -> AppResult<Valu
     crate::blocking::run(|| check_images(state, &mut question))?;
     let id = question.id.clone();
     let text = question.question.clone();
-    let waiting = pill().enqueue(question)?;
+    let waiting = {
+        let mut pill = pill();
+        let waiting = pill.enqueue(question)?;
+        // Un passage d’automatisation ne couvre pas l’écran sans prévenir : sa carte a « Montre-moi ».
+        if passage.is_none() {
+            pill.show_at_once(&id);
+        }
+        waiting
+    };
     publish(state, false);
     if let Some(passage) = passage {
         tell::asked(state, &agent_id, &agent, &passage, &text);
@@ -1661,6 +1746,7 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
             }
             let listening = pill().phase == Phase::Listening;
             pill().dismiss();
+            activities::dismissed(state);
             // Échap et « Fermer » coupent aussi la voix d’Alfred (AP-11).
             crate::voice::reply::stop().await;
             if listening {
@@ -1782,7 +1868,11 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
         "pill.report" => {
             let conversation: String = arg(args, "conversation")?;
             let text: String = arg(args, "text")?;
-            pill().report(&conversation, &text);
+            let since = opt_arg::<i64>(args, "since")?.unwrap_or(i64::MAX);
+            // Alfred a confié le travail : rien n’est fini, l’agent rendra le résultat (AP-58).
+            if !activities::only_entrusts(&conversation, since, &text) {
+                pill().report(&conversation, &text);
+            }
             Effect::None
         }
         // « Envoyer » pendant la dictée mains libres (AP-34).
@@ -2079,6 +2169,25 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert!(pill.pending_undo.is_none(), "pas d’« Annuler » pour une action irréversible");
+    }
+
+    /// « C’est confié à Mails » ne se montre pas ; la réponse d’un autre tour, pendant que Mails travaille, se montre.
+    #[test]
+    fn entrusting_work_is_never_a_reply() {
+        let fil = "fil-confie";
+        let before = now_ms();
+        assert!(!activities::only_entrusts(fil, before, "Il est 18 h."), "rien n’est confié");
+        activities::entrusted(fil);
+        assert!(activities::only_entrusts(fil, before, "C’est délégué à l’agent Mails."));
+        assert_eq!(spoken(fil, before, "", true), None, "rien à dire non plus");
+        assert!(!activities::only_entrusts(fil, before, "Lesquels, ceux de Paul ?"), "une question se montre");
+        assert!(!activities::only_entrusts(fil, before, "Paul a répondu.\n\nMails lit le reste."), "un contenu se montre");
+        assert!(!activities::only_entrusts(fil, now_ms() + 1, "Il est 18 h."), "le tour suivant répond");
+        let mut pill = Pill::default();
+        pill.start_listening();
+        pill.route("Lis mes mails.");
+        pill.replied(pill.generation, fil, "", before);
+        assert_eq!(pill.phase, Phase::Closed, "l’avatar de Mails tourne, la barre attend");
     }
 
     #[test]

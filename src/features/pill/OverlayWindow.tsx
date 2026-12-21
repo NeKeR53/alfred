@@ -6,18 +6,8 @@
  * arrière-plan : la feuille et ses boutons s’affichent sans l’attendre.
  */
 import { type ReactNode, useEffect } from "react";
-import {
-  FloatingPill,
-  type FloatingPillState,
-  formatShortcut,
-  Mark,
-  PreviewOverlay,
-  Stack,
-  Text,
-  useSocle,
-} from "socle-ui";
+import { FloatingPill, type FloatingPillState, Mark, PreviewOverlay, Stack, Text } from "socle-ui";
 import { useT } from "../../i18n";
-import { soclePlatform } from "../../shell/socle";
 import { loadConversationImage } from "../agent/lib/chatImages";
 import { useLoadedImages } from "../agent/transcript/LoadedImage";
 import { type PillShow, previewAction, sendDictation } from "./api";
@@ -66,7 +56,6 @@ const loadImage = (path: string) => loadConversationImage("", path);
 
 export function OverlayWindow() {
   const p = useT().pill;
-  const { messages: names } = useSocle();
   const view = usePill((state) => state.view);
   const levels = usePill((state) => state.levels);
   const transcript = usePill((state) => state.transcript);
@@ -83,7 +72,6 @@ export function OverlayWindow() {
   const { source } = useLoadedImages(image ? [image] : [], loadImage);
   if (!show) return null;
   const action = show.action;
-  const shortcut = view.shortcut ? formatShortcut(view.shortcut, soclePlatform() === "macos", names) : "";
   const state: FloatingPillState =
     view.phase.kind === "listening"
       ? {
@@ -91,21 +79,19 @@ export function OverlayWindow() {
           levels,
           transcript,
           placeholder: p.listening,
-          ...(shortcut ? { shortcut } : {}),
           ...(view.handsFree ? { actions: [{ id: SEND, label: p.send }] } : {}),
         }
-      : view.phase.kind === "thinking"
-        ? { kind: "thinking", label: p.thinking }
-        : {
-            kind: "ask",
-            message: action ? p.preview.ask(action.label) : p.preview.noAction,
-            actions: [
-              ...(action ? [{ id: "approve", label: action.label, isPrimary: true }] : []),
-              { id: "change", label: p.preview.change },
-              { id: "decline", label: action ? p.preview.cancel : p.close },
-            ],
-            ...(action ? { hint: p.preview.hint(action.label) } : {}),
-          };
+      : {
+          // Alfred attend l’avis de l’utilisateur, même si son tour n’est pas fini : les boutons restent là.
+          kind: "ask",
+          message: action ? p.preview.ask(action.label) : p.preview.noAction,
+          actions: [
+            ...(action ? [{ id: "approve", label: action.label, isPrimary: true }] : []),
+            { id: "change", label: p.preview.change },
+            { id: "decline", label: action ? p.preview.cancel : p.close },
+          ],
+          ...(action ? { hint: p.preview.hint(action.label) } : {}),
+        };
   const onAction = (id: string) => {
     if (id === SEND) void sendDictation();
     else if (id === "decline" && !action) void previewAction("close");

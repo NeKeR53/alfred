@@ -9,7 +9,6 @@ import type { FloatingActivityKind } from "socle-ui";
 import { create } from "zustand";
 import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent } from "../../lib/native";
-import { levelOf } from "./store";
 
 export interface PillActivity {
   id: string;
@@ -56,9 +55,11 @@ export interface ActivitiesView {
   shown: boolean;
   /** Agents au travail, chacun une fois. */
   workers?: PillWorker[];
+  /** Agents qui ont travaillé depuis l’ouverture d’Alfred et n’ont plus rien en cours. */
+  rested?: PillCard[];
 }
 
-export const NO_ACTIVITIES: ActivitiesView = { activities: [], shown: false, workers: [] };
+export const NO_ACTIVITIES: ActivitiesView = { activities: [], shown: false, workers: [], rested: [] };
 
 /** Une réponse illisible (cœur d’une autre version) n’est pas une liste vide déguisée : elle est écartée. */
 export function asView(value: unknown): ActivitiesView | null {
@@ -68,6 +69,7 @@ export function asView(value: unknown): ActivitiesView | null {
     activities: view.activities,
     shown: view.shown === true,
     workers: Array.isArray(view.workers) ? view.workers : [],
+    rested: Array.isArray(view.rested) ? view.rested : [],
   };
 }
 
@@ -82,25 +84,19 @@ export const hideActivities = () => invoke<ActivitiesView>("pill.activities.hide
 export const readActivitiesSetting = () => invoke<{ show: boolean }>("pill.activities.settings");
 export const saveActivitiesSetting = (show: boolean) => invoke<{ show: boolean }>("pill.activities.setShow", { show });
 
-/** Barres du flux du son (D-689 de socle-ui). */
-const LEVELS = 7;
-
 interface ActivitiesStore {
   view: ActivitiesView;
   /** Agents qui peuvent travailler ici (`roster.list`), Alfred compris ; vide tant que la liste n’est pas lue. */
   roster: PillCard[];
-  /** Niveaux récents de l’écoute principale, de 0 à 1. */
-  levels: number[];
   /** Un « Arrêter » refusé : dit dans la pastille, l’activité reste. */
   notice: string | null;
   setNotice: (notice: string | null) => void;
   bind: () => () => void;
 }
 
-export const useActivities = create<ActivitiesStore>((set, get) => ({
+export const useActivities = create<ActivitiesStore>((set) => ({
   view: NO_ACTIVITIES,
   roster: [],
-  levels: [],
   notice: null,
   setNotice: (notice) => set({ notice }),
   bind: () => {
@@ -109,21 +105,10 @@ export const useActivities = create<ActivitiesStore>((set, get) => ({
       const view = asView(value);
       if (!view) return;
       fresh = true;
-      const main = view.activities[0];
-      const previous = get().view.activities[0];
-      set({
-        view,
-        // Une autre écoute principale repart de zéro ; plus d’activité : l’avis d’arrêt refusé s’en va.
-        ...(main?.id !== previous?.id ? { levels: [] } : {}),
-        ...(view.activities.length === 0 ? { notice: null } : {}),
-      });
+      // Plus d’activité : l’avis d’arrêt refusé s’en va.
+      set({ view, ...(view.activities.length === 0 ? { notice: null } : {}) });
     };
     const stopState = onNativeEvent("pill:activities", apply);
-    const stopLevels = onNativeEvent("pill:levels", (payload) => {
-      const { id, rms } = payload as { id: string; rms: number };
-      if (get().view.activities[0]?.id !== id) return;
-      set({ levels: [...get().levels, levelOf(rms)].slice(-LEVELS) });
-    });
     // Sans le magasin de la coquille, que la pastille ne charge pas. En panne, les avatars connus restent.
     const readRoster = () =>
       void invoke<{ agents?: (PillCard & { available?: boolean })[] } | null>("roster.list").then(
@@ -146,7 +131,6 @@ export const useActivities = create<ActivitiesStore>((set, get) => ({
     );
     return () => {
       stopState();
-      stopLevels();
       for (const stop of stopRoster) stop();
     };
   },

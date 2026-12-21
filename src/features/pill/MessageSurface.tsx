@@ -5,7 +5,7 @@
 import { lazy, type ReactNode, Suspense } from "react";
 import { type FloatingAction, FloatingCard, FloatingPill, type FloatingPillState, Text } from "socle-ui";
 import { useT } from "../../i18n";
-import { AGENT_HUE, AgentIcon } from "../roster/agentIcon";
+import { AgentIcon } from "../roster/agentIcon";
 import { ALFRED_AGENT } from "../roster/ids";
 
 const LongText = lazy(() => import("./LongText"));
@@ -13,7 +13,7 @@ const LongText = lazy(() => import("./LongText"));
 /** Caractères d’un message qui reste dans la pastille : une phrase dite par Alfred y tient toujours (`MAX_SPOKEN`). */
 const SHORT = 200;
 /** Avatar d’Alfred : sa clochette, comme dans le menu. */
-export const ALFRED_FACE = { icon: <AgentIcon id={ALFRED_AGENT} size={14} />, hue: AGENT_HUE } as const;
+export const ALFRED_FACE = { icon: <AgentIcon id={ALFRED_AGENT} size={15} /> } as const;
 /** Texte simple d’une carte au plus (D-695 de socle-ui) ; au-delà, il défile (D-711). */
 const MAX_BODY = 300;
 
@@ -59,6 +59,7 @@ export function needsCard(state: FloatingPillState): boolean {
 export function MessageSurface({
   state,
   title,
+  label,
   pending = 0,
   onAction,
   onDismiss,
@@ -66,18 +67,20 @@ export function MessageSurface({
   state: FloatingPillState;
   /** Titre de la carte quand le message ne tient pas dans la pastille : la demande, ou ce qui se passe. */
   title: string;
+  /** Nom de la surface, distinct de la barre d’Alfred, pour un lecteur d’écran. */
+  label: string;
   pending?: number;
   onAction: (id: string) => void;
   onDismiss: () => void;
 }) {
   const p = useT().pill;
   const message = needsCard(state) ? messageOf(state) : null;
-  // La carte porte déjà son bouton « Fermer ».
+  // La carte porte déjà son bouton « Fermer », dans son en-tête comme les autres boutons à icône.
   const actions = message?.actions.filter((action) => action.label !== p.close) ?? [];
   if (!message)
     return (
       <FloatingPill
-        name={p.name}
+        name={label}
         state={{ ...ALFRED_FACE, ...state }}
         pending={pending}
         onAction={onAction}

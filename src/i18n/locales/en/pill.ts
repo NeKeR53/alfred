@@ -1,6 +1,7 @@
 /** Labels for Alfred’s bubble (AP-2 to AP-5), in English. Reference: `../fr/pill.ts`. */
 export const pill = {
   name: "Alfred",
+  idle: "I’m listening whenever you speak",
   listening: "I’m listening…",
   typingPlaceholder: "Ask Alfred…",
   typingLabel: "Message for Alfred",
@@ -16,13 +17,12 @@ export const pill = {
   work: {
     step: (position: number, total: number) => `Step ${position} of ${total}`,
     works: (agent: string) => `${agent} is working`,
-    many: (count: number) => (count > 1 ? `${count} agents are working` : "An agent is working"),
   },
   card: {
+    region: "Alfred’s answer",
     answer: "Here is my answer.",
     failed: "I could not finish.",
     report: "The work is done.",
-    reportContext: "Report",
   },
   approval: {
     context: "Approval needed",

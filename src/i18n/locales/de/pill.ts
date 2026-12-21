@@ -1,6 +1,7 @@
 /** Texte der Blase von Alfred (AP-2 bis AP-5), auf Deutsch. Referenz: `../fr/pill.ts`. */
 export const pill = {
   name: "Alfred",
+  idle: "Ich höre zu, sobald Sie sprechen",
   listening: "Ich höre zu…",
   typingPlaceholder: "Fragen Sie Alfred…",
   typingLabel: "Nachricht an Alfred",
@@ -16,13 +17,12 @@ export const pill = {
   work: {
     step: (position: number, total: number) => `Schritt ${position} von ${total}`,
     works: (agent: string) => `${agent} arbeitet`,
-    many: (count: number) => (count > 1 ? `${count} Agenten arbeiten` : "Ein Agent arbeitet"),
   },
   card: {
+    region: "Antwort von Alfred",
     answer: "Hier ist meine Antwort.",
     failed: "Ich konnte es nicht abschließen.",
     report: "Die Arbeit ist fertig.",
-    reportContext: "Bericht",
   },
   approval: {
     context: "Zustimmung nötig",

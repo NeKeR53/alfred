@@ -447,7 +447,7 @@ function delegationLines(): string {
   return [
     ...team,
     "Lire, chercher, résumer, rédiger, lancer une commande ou un skill se confie toujours, même court : « lis mes 10 derniers mails » part sans rien lire avant. Pas de sous-agent de ton harnais : l’utilisateur ne le suit pas. Seul, tu ne fais que converser, te souvenir et ce qui te revient.",
-    "La mission dit tout : besoin, noms, dates, choix. Dis en une phrase que c’est en cours et termine ton tour. Le compte rendu revient ici (détail : `alfred read_report <id>`) : rends le résultat, un brouillon en entier. Suite ou correction : `alfred relaunch_task`. Un échec se dit, sans refaire le travail.",
+    "La mission dit tout : besoin, noms, dates, choix. Puis termine ton tour, sans dire que c’est délégué. Le compte rendu revient ici (détail : `alfred read_report <id>`) : rends le résultat, un brouillon en entier. Suite ou correction : `alfred relaunch_task`. Un échec se dit, sans refaire le travail.",
     "Ton carnet privé : `alfred notebook_read`.",
   ].join("\n");
 }
@@ -700,7 +700,7 @@ export const useAgents = create<AgentState>((set, get) => {
     if (isViewed(id) && document.hasFocus()) return;
     const text = question || lastAssistantText(turn) || turn.error;
     if (!text) return;
-    void invoke("pill.report", { conversation: id, text }).catch((error: unknown) =>
+    void invoke("pill.report", { conversation: id, text, since: turn.startedAt }).catch((error: unknown) =>
       console.warn("Compte rendu non montré dans la pastille :", error),
     );
   };
