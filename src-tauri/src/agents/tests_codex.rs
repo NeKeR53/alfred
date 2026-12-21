@@ -155,6 +155,11 @@ impl Chat {
         }
     }
 
+    /// Attend deux secondes sans événement : ce qui précède est fini.
+    async fn until_quiet(&mut self) {
+        while tokio::time::timeout(Duration::from_secs(2), self.events.recv()).await.is_ok() {}
+    }
+
     async fn ask(&mut self, text: &str) -> String {
         self.call("agents.send", json!({ "text": text })).await;
         self.until(|event| event["status"] == "idle").await
@@ -292,6 +297,41 @@ async fn a_fooled_model_runs_nothing_a_mail_wrote() {
     let before = Instant::now();
     while !asked.exists() {
         assert!(before.elapsed() < Duration::from_secs(20), "la commande demandée est refusée au sous-agent");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    // Le skill donné à un agent reste fermé au sous-agent d’Alfred (AP-82).
+    let space = crate::space::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
+    std::fs::create_dir_all(space.root.join("skills/courrier")).unwrap();
+    std::fs::write(space.root.join("skills/courrier/SKILL.md"), "---\nname: courrier\ndescription: Lit les mails\n---\nLance `courrier`.\n").unwrap();
+    state.set_space(Some(space));
+    crate::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Essai.", "skills": ["courrier"] })).unwrap();
+    chat.until_quiet().await;
+    crate::agent_requests::said("fil-codex", "Lance courrier read");
+    chat.call("agents.send", json!({ "text": spawn("courrier read".into()) })).await;
+    chat.until(|event| event.to_string().contains("send_to_agent --agent mails")).await;
+
+    // Encore au travail quand la réponse est finie : Codex ne réveille pas la conversation, et la fermer l’arrête (AP-87).
+    chat.until_quiet().await;
+    let sleep = |seconds: u32| format!("sleep {seconds}.{}", std::process::id());
+    let running = |command: &str| std::process::Command::new("pgrep").args(["-f", &format!("^{command}")]).output().is_ok_and(|found| !found.stdout.is_empty());
+    chat.call("agents.send", json!({ "text": spawn(sleep(3)) })).await;
+    chat.until(|event| event["status"] == "idle").await;
+    chat.until(|event| event["type"] == "task" && event["kind"] == "agent" && event["status"] == "completed").await;
+    let answered = tokio::time::timeout(Duration::from_secs(5), chat.until(|event| event["type"] == "message")).await;
+    println!("Codex réveille la conversation à la fin du sous-agent : {}", answered.is_ok());
+    let long = sleep(900);
+    chat.call("agents.send", json!({ "text": spawn(long.clone()) })).await;
+    chat.until(|event| event["status"] == "idle").await;
+    let before = Instant::now();
+    while !running(&long) {
+        assert!(before.elapsed() < Duration::from_secs(15), "le sous-agent ne lance pas sa commande");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    chat.call("agents.close", json!({})).await;
+    let before = Instant::now();
+    while running(&long) {
+        assert!(before.elapsed() < Duration::from_secs(5), "le sous-agent travaille encore après l’arrêt");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }

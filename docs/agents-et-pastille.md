@@ -2287,6 +2287,40 @@ voix, enfin depuis Alfred. » Remplace la carte proposée dans AP-68.
 - **Limites.** L’ordre et la lecture sont en mémoire : après un redémarrage, un tour sans message de l’utilisateur est tenu
   pour une lecture. Une demande floue peut donner un refus de trop : l’utilisateur la redit avec le mot de l’action.
 
+### AP-87. Un worker est un sous-agent natif : inventaire, choix en attente
+
+Demande (2026-12-21) : « tout ce qui est worker, c’est vraiment les sous-agents que lancent les conversations via les
+harnais, un thread que lance un agent en bas de sa conversation. »
+
+Il y a deux mécanismes. Le **sous-agent natif** du harnais travaille dans la conversation. Le **worker** d’Alfred
+(`send_to_agent` sans `--agent`, `delegate`) ouvre une conversation à part. Confier une mission à un autre agent
+(`send_to_agent --agent`) reste à part.
+
+| | Worker d’Alfred | Sous-agent natif |
+| --- | --- | --- |
+| Droits, refus d’AP-82, règle d’AP-86 | Oui | Oui, prouvé dans les trois harnais |
+| « Arrêter » | Oui | Oui ; le bouton paraît maintenant aussi quand lui seul tourne |
+| Se voit | Conversation à part, pastille | Tâche de la conversation, avec ses outils ; pas dans la pastille |
+| Finit après la réponse | Compte rendu dans le fil, et à voix haute | Claude Code et OpenCode réveillent la conversation, mais l’interface ignore cette réponse. Codex ne la réveille pas |
+| Alfred quitte ou redémarre | Reprend, deux fois au plus | Perdu |
+| Son travail se relit après coup | Oui, conversation gardée | Non |
+| Reçoit une suite ou une correction | Oui (`relaunch_task`) | Non par Alfred |
+| Autre harnais ou modèle, modèle secret d’un module | Oui | Non : celui de la conversation |
+| Pages avec `coordinator`, limite de cinq tâches par passage | Oui | Non |
+
+Le remplacement ferait donc perdre des choses visibles. **Rien n’est retiré.** Choix à faire :
+
+| Option | Effet | Ce qui se perd |
+| --- | --- | --- |
+| A. Garder les deux | Rien ne change | Rien, mais deux sortes de workers |
+| **B. Natif pour Alfred et les agents (conseillé)** | Le worker vit dans la conversation. À faire d’abord : montrer la réponse de fin, l’envoyer nous-mêmes sous Codex, le montrer dans la pastille. `delegate` reste pour les pages, les passages et un autre modèle | La reprise après un redémarrage, et la conversation à relire |
+| C. Natif partout | `delegate` disparaît | Tout ce que dit la colonne de droite |
+
+- **Fait maintenant.** « Arrêter » est offert quand seul un sous-agent natif tourne (`hasNativeAgent`). Une session au repos
+  n’est plus fermée après dix minutes tant qu’il travaille : elle le tuait sans rien dire.
+- **Vérifié** sous macOS. Vrais Claude Code et OpenCode : `*_sous_agent_natif` (fin, arrêt), `*_skill_confie` et
+  `*_mail_piege` (refus dans le sous-agent). Vrai Codex 0.178 avec un faux modèle : les trois points.
+
 ### AP-90. Les contenus au centre, une fenêtre chacun
 
 Demandes (2026-12-21) : « Je ne veux pas d’action dans ce que tu me montres, les actions c’est après vocalement ou par
@@ -2363,7 +2397,8 @@ clavier » ; « Je veux un affichage hyper générique ». Rendu validé sur maq
 48. AP-84 : le carnet garde les scripts d’un agent.
 49. AP-85 : un agent choisi par ce qu’il sait faire ; fiche élargie et renommée, sans doublon.
 50. AP-86 : l’extérieur ne donne jamais d’ordre.
-51. AP-90 : les contenus au centre, une fenêtre chacun, sans bouton.
+51. AP-87 : un worker est un sous-agent natif : inventaire fait, choix en attente.
+52. AP-90 : les contenus au centre, une fenêtre chacun, sans bouton.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

@@ -160,6 +160,8 @@ Différences entre harnais qui restent :
 
 Reste ouvert :
 
+- Un worker doit-il devenir un sous-agent natif du harnais ? Inventaire et options dans AP-87, choix d’Alexandre attendu.
+- La réponse d’un sous-agent natif qui finit après le tour ne se montre pas dans le fil (AP-87).
 - Le destinataire et le texte d’un envoi demandé (`olk send`) ne sont retenus que par la règle (AP-86).
 - Une instruction reformulée par le modèle en une commande ordinaire n’est pas vue par le cœur (AP-86).
 - Une automatisation ne s’arrête pas encore depuis le panneau de droite d’un agent : il faut d’abord une maquette.

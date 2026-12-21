@@ -2072,6 +2072,16 @@ describe("lot 3 · sessions", () => {
     expect(sessions[1].options.resumeSessionId).toBe("thr_1");
   });
 
+  it("garde la session dont un sous-agent natif travaille encore", async () => {
+    const id = start();
+    const first = await answeredTurn(id, "Un", "Lancé.");
+    const task = { type: "task", taskId: "a1", kind: "agent", title: "Recherche", background: true, startedAt: 1 };
+    first.emit({ ...task, status: "running" } as HarnessEvent);
+    expect(await releaseIdleAgentSessions(10 * 60_000, Date.now() + 20 * 60_000)).toBe(0);
+    first.emit({ ...task, status: "completed" } as HarnessEvent);
+    expect(await releaseIdleAgentSessions(10 * 60_000, Date.now() + 20 * 60_000)).toBe(1);
+  });
+
   it("donne à chaque session la consigne du bloc de question", async () => {
     const id = start();
     await useAgents.getState().send(id, message("Bonjour"));

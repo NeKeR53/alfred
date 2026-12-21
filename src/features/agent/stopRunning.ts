@@ -3,7 +3,7 @@
  * d’automatisation. Le bouton « Arrêter » de la saisie l’arrête alors, comme il arrête une réponse.
  */
 import { isAutomationRun } from "./backgroundWork";
-import type { Conversation, ConversationHeader } from "./model";
+import { type Conversation, type ConversationHeader, hasNativeAgent } from "./model";
 import type { RunningPassage } from "./passages";
 import { stopPassage, stopWork } from "./stopWork";
 import { useAgents } from "./store";
@@ -33,7 +33,9 @@ export function useStopRunning(
   passages: readonly RunningPassage[],
 ): (() => Promise<unknown>) | undefined {
   const id = thread?.thread ? thread.id : undefined;
-  const entrusted = useAgents((state) => (id ? hasEntrustedWork(state.headers, state.loaded, id) : false));
+  const entrusted = useAgents((state) =>
+    id ? hasEntrustedWork(state.headers, state.loaded, id) || hasNativeAgent(state.runtime[id]) : false,
+  );
   if (!id) return undefined;
   if (entrusted) return () => useAgents.getState().stop(id);
   const runs = work.filter((header) => isAutomationRun(header) && header.lastStatus === "running");

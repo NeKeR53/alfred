@@ -28,7 +28,7 @@ beforeEach(() => {
   native.invoke.mockReset();
   native.invoke.mockResolvedValue({ stopped: true });
   stop.mockClear();
-  useAgents.setState({ headers: [], loaded: {}, stop } as never);
+  useAgents.setState({ headers: [], loaded: {}, runtime: {}, stop } as never);
 });
 
 it("seuls des passages tournent : « Arrêter » les arrête (AP-81)", async () => {
@@ -45,6 +45,18 @@ it("un worker tourne : il s’arrête, les automatisations continuent (AP-80)", 
   await running([run])?.();
   expect(stop).toHaveBeenCalledWith("fil");
   expect(native.invoke).not.toHaveBeenCalled();
+});
+
+it("seul un sous-agent natif tourne encore : il s’arrête avec son fil (AP-87)", async () => {
+  const tasks = (kind: string, status: string) => ({ runtime: { fil: { tasks: { t: { kind, status } } } } }) as never;
+  useAgents.setState(tasks("agent", "running"));
+  await running([], [])?.();
+  expect(stop).toHaveBeenCalledWith("fil");
+  useAgents.setState(tasks("agent", "completed"));
+  expect(running([], [])).toBeUndefined();
+  // Une commande de fond a son propre bouton.
+  useAgents.setState(tasks("command", "running"));
+  expect(running([], [])).toBeUndefined();
 });
 
 it("rien ne tourne, ou la conversation n’est pas un fil : pas d’arrêt offert", () => {

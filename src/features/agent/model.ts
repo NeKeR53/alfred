@@ -817,3 +817,7 @@ export function validateConversation(value: unknown): Conversation {
   }
   return conversation;
 }
+
+/** Un sous-agent natif du harnais encore au travail, même quand la réponse qui l’a lancé est finie (AP-87). */
+export const hasNativeAgent = (runtime: Pick<ConversationRuntime, "tasks"> | undefined): boolean =>
+  Object.values(runtime?.tasks ?? {}).some((task) => task.kind === "agent" && task.status === "running");

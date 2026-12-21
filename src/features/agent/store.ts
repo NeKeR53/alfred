@@ -45,6 +45,7 @@ import {
   compactForStorage,
   conversationTitle,
   finalQuestion,
+  hasNativeAgent,
   INSTRUCTIONS_SCOPE,
   InvalidConversationError,
   lastAssistantText,
@@ -1871,7 +1872,7 @@ export const useAgents = create<AgentState>((set, get) => {
 
   /**
    * Ferme le CLI des conversations au repos depuis `idleMs` ; leur prochain message rouvre une session. Une
-   * conversation au travail, qui attend une réponse ou dont la file n’est pas vide garde la sienne.
+   * conversation au travail, qui attend une réponse, dont la file n’est pas vide ou dont un sous-agent travaille garde la sienne.
    */
   const releaseIdleSessions = async (idleMs: number, now = Date.now()) => {
     const idle = [...sessions.keys()].filter((id) => {
@@ -1883,6 +1884,7 @@ export const useAgents = create<AgentState>((set, get) => {
         !runtime.approvals.length &&
         !runtime.questions.length &&
         !runtime.queued.length &&
+        !hasNativeAgent(runtime) &&
         conversation.turns.at(-1)?.status !== "running" &&
         now - conversation.updatedAt >= idleMs
       );
