@@ -26,20 +26,32 @@ export interface PillActivity {
   open?: { kind: "conversation" | "page"; target: string };
 }
 
+/** Un agent au travail. */
+export interface PillWorker {
+  id: string;
+  name: string;
+}
+
 export interface ActivitiesView {
   /** La principale d’abord. */
   activities: PillActivity[];
   /** La pastille compacte doit paraître : réglage allumé, pas cachée par Échap. */
   shown: boolean;
+  /** Agents au travail, chacun une fois. */
+  workers?: PillWorker[];
 }
 
-export const NO_ACTIVITIES: ActivitiesView = { activities: [], shown: false };
+export const NO_ACTIVITIES: ActivitiesView = { activities: [], shown: false, workers: [] };
 
 /** Une réponse illisible (cœur d’une autre version) n’est pas une liste vide déguisée : elle est écartée. */
 export function asView(value: unknown): ActivitiesView | null {
   const view = value as Partial<ActivitiesView> | null;
   if (!view || !Array.isArray(view.activities)) return null;
-  return { activities: view.activities, shown: view.shown === true };
+  return {
+    activities: view.activities,
+    shown: view.shown === true,
+    workers: Array.isArray(view.workers) ? view.workers : [],
+  };
 }
 
 export const readActivities = () => invoke<ActivitiesView>("pill.activities.state");

@@ -180,12 +180,17 @@ async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Va
         }
         "space.updateLayout" => {
             let space = state.space()?;
+            let layout = opt_arg::<crate::space::Layout>(&args, "layout")?;
+            if layout.is_some() {
+                space.persist_menu()?;
+            }
+            // Une relecture de l’espace écrit aussi le menu calculé : sans verrou, elle remettait le masquage d’avant.
+            let writing = crate::menu::write_lock();
             let mut manifest = space.manifest()?;
             let before = manifest.layout.clone();
-            if let Some(layout) = opt_arg::<crate::space::Layout>(&args, "layout")? {
+            if let Some(layout) = layout {
                 // Les pages de l’utilisateur ne se changent que par `space.menu.*` : la coquille ne les renvoie pas.
-                space.persist_menu()?;
-                let stored = space.manifest()?.layout;
+                let stored = manifest.layout.clone();
                 manifest.layout =
                     crate::space::Layout { menu: stored.menu, menu_templates: stored.menu_templates, ..layout };
             }
@@ -196,6 +201,7 @@ async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Va
                 manifest.accent = opt_arg(&args, "accent")?;
             }
             space.write_manifest(&manifest)?;
+            drop(writing);
             space.apply_placements(&before)?;
             state.emit("space:changed", Value::Null);
             ui_snapshot(&state, &space)

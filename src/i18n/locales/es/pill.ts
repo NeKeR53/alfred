@@ -13,6 +13,17 @@ export const pill = {
   send: "Enviar",
   showMe: "Muéstramelo",
   conversationTitle: "Burbuja",
+  work: {
+    step: (position: number, total: number) => `Paso ${position} de ${total}`,
+    works: (agent: string) => `${agent} está trabajando`,
+    workers: "Agentes trabajando",
+  },
+  card: {
+    answer: "Esta es mi respuesta.",
+    failed: "No he podido terminar.",
+    report: "El trabajo está terminado.",
+    reportContext: "Informe",
+  },
   approval: {
     context: "Se pide permiso",
     allow: "Permitir",

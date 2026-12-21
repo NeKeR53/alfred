@@ -204,6 +204,32 @@ pub fn is_delegate_conversation(state: &AppState, conversation: &str) -> bool {
     state.try_space().and_then(|space| open(&space).ok()).is_some_and(|db| is_delegate(&db, conversation).unwrap_or(false))
 }
 
+/// Coordinatrice qui a confié sa tâche à cette conversation.
+pub fn coordinator_of(state: &AppState, conversation: &str) -> Option<String> {
+    let db = open(&state.try_space()?).ok()?;
+    db.query_row(
+        "SELECT coordinator FROM _alfred_agent_tasks WHERE conversation = ?1 ORDER BY created_at DESC LIMIT 1",
+        [conversation],
+        |row| row.get(0),
+    )
+    .optional()
+    .ok()
+    .flatten()
+}
+
+/// Pour les tests des autres domaines : `conversation` mène une tâche de `coordinator`.
+#[cfg(test)]
+pub fn test_entrust(state: &AppState, coordinator: &str, conversation: &str) {
+    open(&state.space().unwrap())
+        .unwrap()
+        .execute(
+            "INSERT INTO _alfred_agent_tasks (id, coordinator, key, goal, cwd, mode, depends, status, conversation, position, created_at, updated_at)
+             VALUES (?2, ?1, 'page', 'Une page', '', 'espace-de-travail', '[]', 'running', ?2, 0, 0, 0)",
+            [coordinator, conversation],
+        )
+        .unwrap();
+}
+
 /// Refus d’un outil à un délégué (AP-24), à l’appel : la liste ne le montre pas non plus (`hide_from_delegate`).
 pub fn refuses_delegate(state: &AppState, conversation: &str, name: &str) -> Option<AppError> {
     if !DELEGATE_FORBIDDEN.contains(&name) || !is_delegate_conversation(state, conversation) {

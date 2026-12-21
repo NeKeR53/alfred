@@ -250,7 +250,15 @@ function scheduleRefresh() {
 let snapshotSequence = 0;
 let snapshotApplied = 0;
 const snapshotRequest = () => ++snapshotSequence;
+/** Gestes affichés mais pas encore écrits par le cœur : une relecture montrerait l’état d’avant. */
+let pendingGestures = 0;
+/** Une relecture est arrivée pendant un geste : elle est refaite à la fin. */
+let missedRead = false;
 function snapshotArrives(request: number): boolean {
+  if (pendingGestures > 0) {
+    missedRead = true;
+    return false;
+  }
   if (request < snapshotApplied) return false;
   snapshotApplied = request;
   return true;
@@ -259,6 +267,22 @@ function snapshotArrives(request: number): boolean {
 const snapshotReplaced = () => {
   snapshotApplied = ++snapshotSequence;
 };
+
+/**
+ * Un geste de l’utilisateur s’affiche avant que le cœur l’ait écrit (masquer une page, réordonner). Une relecture
+ * partie avant l’écriture remettait l’ancien état : la page masquée revenait. Tant que `release` n’est pas appelé,
+ * aucune relecture ne s’affiche ; ensuite, seules celles parties après l’écriture. La relecture écartée est refaite.
+ */
+export function holdSnapshot(): () => void {
+  pendingGestures += 1;
+  return () => {
+    pendingGestures -= 1;
+    snapshotReplaced();
+    if (pendingGestures > 0 || !missedRead) return;
+    missedRead = false;
+    scheduleRefresh();
+  };
+}
 
 /** Relit l’espace sans recharger les pages (données d’exemple, instances). */
 function rereadSnapshot() {

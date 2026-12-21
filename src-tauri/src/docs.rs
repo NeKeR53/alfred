@@ -632,6 +632,8 @@ mod tests {
         let space = Space::open_or_create(&root.path().join("espace"), Some("Essai")).unwrap();
         materialize(&space).unwrap();
         let state = crate::state::AppState::new(root.path()).unwrap();
+        // Les marches de construction sont celles de Builder (AP-35).
+        crate::agent_roster::bind_for_test(&state, "essai", crate::agent_roster::BUILDER);
         let mut commands: Vec<String> = crate::agent_tools::tools(&state, "essai")
             .iter()
             .filter_map(|tool| tool["name"].as_str().map(str::to_string))

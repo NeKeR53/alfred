@@ -17,6 +17,7 @@ import { invoke } from "../../../../lib/native";
 import type { ModuleSummary } from "../../../../lib/types";
 import { setComposerDraft } from "../../../agent/drafts";
 import { useAgents } from "../../../agent/store";
+import { BUILDER_AGENT } from "../../../roster/store";
 import catalog from "./features.json";
 
 export type FeatureGroup = "data" | "knowledge" | "ai" | "links" | "automation";
@@ -149,14 +150,16 @@ export const useModuleFeatures = create<FeaturesState>((set, get) => ({
 }));
 
 /**
- * Ouvre une conversation de création neuve, comme Ctrl+N : l’agent garde les consignes de l’espace et peut construire.
+ * Ouvre une conversation de création neuve, comme Ctrl+N : avec Builder, qui construit.
  * Une conversation liée au module ne le pourrait pas (`agentModules.bind` : « Tu ne construis rien »). La demande
  * nomme le module et son dossier ; elle attend dans la saisie, l’utilisateur la relit et l’envoie.
  */
 export async function askToBuild(text: string): Promise<void> {
   const agents = useAgents.getState();
   if (!agents.ready) await agents.load();
-  const conversation = useAgents.getState().create();
+  // Construire est le métier de Builder (AP-35) : la conversation est la sienne. La page Création demande déjà le profil
+  // créateur.
+  const conversation = useAgents.getState().create({ agent: BUILDER_AGENT });
   setComposerDraft(conversation.id, { text });
   await useAgents.getState().show(conversation.id);
 }

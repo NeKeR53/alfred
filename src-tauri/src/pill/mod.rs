@@ -56,7 +56,10 @@ pub const UNDO_MS: i64 = 5_000;
 /// Une réponse courte reste ce temps, puis la pastille se ferme.
 const REPLY_MS: u64 = 6_000;
 /// Un tour d’agent peut être long : au-delà, la pastille dit que la coquille n’a pas répondu.
-const AGENT_WAIT: Duration = Duration::from_secs(15 * 60);
+const AGENT_WAIT: Duration = Duration::from_secs(60 * 60);
+/// Un compte rendu plus long se résume (texte d’une carte de socle-ui, D-695).
+const MAX_REPORT: usize = 300;
+const MAX_REPORTS: usize = 10;
 const MAX_QUEUE: usize = 20;
 const MAX_PER_CONVERSATION: usize = 5;
 /// Texte tapé ou dit, au plus.
@@ -83,6 +86,11 @@ pub enum Phase {
     },
     LongReply {
         conversation: String,
+    },
+    /// Compte rendu d’un travail fini sans la pastille : elle paraît seule et reste jusqu’à « Fermer ».
+    Report {
+        conversation: String,
+        text: String,
     },
     Failed {
         message: String,
@@ -136,6 +144,12 @@ pub struct Pill {
     hands_free: bool,
     /// La pastille a été fermée pendant cette demande : sa réponse ne la rouvre pas.
     dismissed: Option<u64>,
+    /// La demande en cours, telle que dite ou tapée : la carte d’une réponse longue la rappelle.
+    asked: Option<String>,
+    /// Comptes rendus qui attendent que la pastille soit libre : conversation, texte court.
+    reports: std::collections::VecDeque<(String, String)>,
+    /// Étape du plan de l’agent pendant cette demande (« 2/4 · Écrire la page »).
+    plan: Option<String>,
     /// Accord annulable en attente de son délai : identifiant (celui de la question), réponse à envoyer.
     pending_undo: Option<(String, Question, Answer)>,
 }
@@ -149,6 +163,12 @@ pub struct View {
     /// Questions qui attendent derrière celle affichée.
     pub pending: usize,
     pub preview: Option<Preview>,
+    /// La demande à laquelle Alfred répond, si elle tient dans une carte.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asked: Option<String>,
+    /// Étape en cours du plan de l’agent, pendant qu’il réfléchit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plan: Option<String>,
     pub shortcut: String,
     /// Dictée mains libres (AP-34) : le micro reste ouvert sans tenir la touche.
     pub hands_free: bool,
@@ -203,6 +223,8 @@ impl Pill {
             question: shown,
             pending,
             preview: self.preview.as_ref().map(|(question, item)| Preview { question: question.clone(), item: item.clone() }),
+            asked: self.asked.clone(),
+            plan: self.plan.clone().filter(|_| self.thinks()),
             shortcut: shortcut.to_string(),
             hands_free: self.is_hands_free(),
             waiting: self
@@ -212,6 +234,11 @@ impl Pill {
                 .map(|question| question.conversation.clone())
                 .collect(),
         }
+    }
+
+    /// L’agent travaille à la demande en cours.
+    fn thinks(&self) -> bool {
+        matches!(self.phase, Phase::Thinking | Phase::Live { stage: live::Stage::Thinking, .. })
     }
 
     /// Fenêtres voulues : (pastille, calque).
@@ -288,6 +315,8 @@ impl Pill {
             return Effect::None;
         }
         let text: String = text.chars().take(MAX_TEXT).collect();
+        self.plan = None;
+        self.asked = None;
         if let Phase::Typing { change: Some((question, item)) } = &self.phase {
             let (question, item) = (question.clone(), item.clone());
             return self.answer(&question, Answer::Change { item, text });
@@ -336,6 +365,7 @@ impl Pill {
             };
         }
         self.phase = Phase::Thinking;
+        self.asked = Some(text.clone()).filter(|text| text.chars().count() <= questions::MAX_QUESTION && !text.contains('\n'));
         Effect::Send { conversation: None, text, question: None, contexts: vec![pill_context()] }
     }
 
@@ -475,6 +505,8 @@ impl Pill {
     /// même conversation parle pour elle.
     pub fn replied(&mut self, generation: u64, conversation: &str, text: &str, started: i64) {
         if generation != self.generation || self.dismissed == Some(generation) {
+            // Fermée ou occupée depuis : la réponse n’est pas perdue, elle paraît dès que la pastille est libre.
+            self.report(conversation, text);
             return;
         }
         let asked = self.queue.iter().any(|question| question.conversation == conversation && question.asked_at >= started);
@@ -486,6 +518,36 @@ impl Pill {
         } else {
             Phase::LongReply { conversation: conversation.to_string() }
         };
+    }
+
+    /// Garde un compte rendu à montrer. Une question en attente de la même conversation parle déjà pour elle.
+    pub fn report(&mut self, conversation: &str, text: &str) {
+        if self.queue.iter().any(|question| question.conversation == conversation) {
+            return;
+        }
+        let text = text.trim();
+        let short = text.chars().count() <= MAX_REPORT && !text.contains('\n');
+        let shown = if short { Some(text.to_string()).filter(|text| !text.is_empty()) } else { crate::voice::reply::fallback(text) };
+        let Some(shown) = shown else { return };
+        // Le dernier compte rendu d’une conversation remplace celui qui n’a pas encore été montré.
+        self.reports.retain(|(known, _)| known != conversation);
+        self.reports.push_back((conversation.to_string(), shown));
+        while self.reports.len() > MAX_REPORTS {
+            self.reports.pop_front();
+        }
+    }
+
+    /// Pastille libre : le compte rendu suivant paraît.
+    fn next_report(&mut self) {
+        if self.phase != Phase::Closed || self.preview.is_some() || self.shown().is_some() {
+            return;
+        }
+        if let Some((conversation, text)) = self.reports.pop_front() {
+            self.generation += 1;
+            self.dismissed = None;
+            self.asked = None;
+            self.phase = Phase::Report { conversation, text };
+        }
     }
 
     /// L’envoi a échoué : la question revient, la panne est dite.
@@ -573,7 +635,8 @@ fn sync_escape(hands_free: bool) {
 /// Montre l’état : événement vers les fenêtres, fenêtres ouvertes ou fermées, questions gardées.
 fn publish(state: &AppState, focus: bool) {
     let (view, (pill_window, overlay), kept) = {
-        let pill = pill();
+        let mut pill = pill();
+        pill.next_report();
         (pill.view(&shortcut_text(&pill)), pill.windows(), pill.persisted())
     };
     sync_escape(view.hands_free);
@@ -1385,6 +1448,34 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
             pill().dismiss();
             Effect::Open { conversation }
         }
+        // Un agent au travail, suivi par la coquille : la demande de la pastille, un fil, ou une tâche confiée.
+        "pill.work" => {
+            let conversation: String = arg(args, "conversation")?;
+            let coordinator: Option<String> = opt_arg(args, "coordinator")?;
+            let worker: activities::Worker = arg(args, "worker")?;
+            let step = opt_arg::<activities::PlanStep>(args, "step")?.map(activities::PlanStep::checked).transpose()?;
+            if opt_arg::<bool>(args, "pill")?.unwrap_or(false) {
+                let plan = step.as_ref().filter(|step| step.progress.is_some()).map(|step| step.label.clone());
+                let changed = {
+                    let mut pill = pill();
+                    let changed = pill.plan != plan;
+                    pill.plan = plan;
+                    changed && pill.thinks()
+                };
+                if changed {
+                    publish(state, false);
+                }
+            }
+            activities::work(state, &conversation, coordinator.as_deref(), worker, step);
+            return Ok(Value::Null);
+        }
+        // Un travail a fini hors de la pastille : elle montre le compte rendu d’elle-même.
+        "pill.report" => {
+            let conversation: String = arg(args, "conversation")?;
+            let text: String = arg(args, "text")?;
+            pill().report(&conversation, &text);
+            Effect::None
+        }
         // « Envoyer » pendant la dictée mains libres (AP-34).
         "pill.send" => {
             send_dictation(state);
@@ -1623,6 +1714,12 @@ mod tests {
         assert_eq!(pill.phase, Phase::Reply { text: "Il est 18 h 42 à Tokyo.".into() });
         pill.replied(generation, "pastille-1", &"mot ".repeat(60), now_ms());
         assert_eq!(pill.phase, Phase::LongReply { conversation: "pastille-1".into() });
+        // La carte rappelle la demande ; le plan ne se montre que pendant la réflexion.
+        assert_eq!(pill.view("").asked.as_deref(), Some("Quelle heure est-il à Tokyo ?"));
+        pill.plan = Some("1/2 · Chercher".into());
+        assert_eq!(pill.view("").plan, None);
+        pill.phase = Phase::Thinking;
+        assert_eq!(pill.view("").plan.as_deref(), Some("1/2 · Chercher"));
         // Une réponse d’une demande plus ancienne ne remplace rien ; fermée par Échap, la pastille ne se rouvre pas.
         pill.start_listening();
         pill.replied(generation, "pastille-1", "Vieux", now_ms());
@@ -1631,6 +1728,15 @@ mod tests {
         pill.dismiss();
         pill.replied(current, "pastille-1", "Réponse", now_ms());
         assert_eq!(pill.phase, Phase::Closed);
+        // Rien n’est perdu : libre, la pastille montre d’elle-même la dernière réponse, jusqu’à « Fermer ».
+        pill.next_report();
+        assert_eq!(pill.phase, Phase::Report { conversation: "pastille-1".into(), text: "Réponse".into() });
+        pill.report("c2", "La page **Builds** est prête.\n\n- liste\n- détail");
+        pill.next_report();
+        assert!(matches!(&pill.phase, Phase::Report { text, .. } if text == "Réponse"), "un compte rendu à la fois");
+        pill.dismiss();
+        pill.next_report();
+        assert_eq!(pill.phase, Phase::Report { conversation: "c2".into(), text: "La page Builds est prête.".into() });
         // Une question posée pendant le tour parle pour lui.
         let mut pill = Pill::default();
         pill.start_listening();

@@ -249,8 +249,12 @@ fn write_lock() -> &'static tokio::sync::Mutex<()> {
 /// au journal. C’est le chemin commun de la CLI `alfred` (`agent_cli.rs`).
 pub(crate) async fn run_tool(state: &Shared, conversation: &str, name: &str, arguments: &Value) -> AppResult<Value> {
     let started = std::time::Instant::now();
+    // Alfred confie la construction à Builder (AP-35) : refusé ici, le chemin des agents ; les contrôles internes d’Alfred
+    // appellent `call_tool`.
+    let new_client = name == "declare_client" && crate::creator_access::new_client(state, arguments);
+    let refused = crate::agent_roster::refuses_build(state, conversation, name, new_client);
     // Créer demande le droit d’écrire dans un marketplace ; demandé avant le verrou, car il peut attendre le réseau.
-    let allowed = crate::creator_access::require_for_tool(state, name, arguments).await;
+    let allowed = crate::creator_access::require_for_tool(state, name, arguments).await.and_then(|()| refused.map_or(Ok(()), Err));
     // Un agent appelle souvent plusieurs outils à la fois : ceux qui réécrivent un manifeste passent un par un, sinon
     // deux lectures-écritures du même fichier se croisent et l’une perd l’autre.
     let _serialized = if WRITING_TOOLS.contains(&name) { Some(write_lock().lock().await) } else { None };
@@ -321,9 +325,20 @@ fn pending_layouts() -> &'static std::sync::Mutex<std::collections::HashMap<Stri
     LAYOUTS.get_or_init(Default::default)
 }
 
-/// Empreinte du code du module à la dernière capture de `verify`, par page : `--review` juge cette capture-là.
-fn verified_captures() -> &'static std::sync::Mutex<std::collections::HashMap<String, String>> {
-    static CAPTURES: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, String>>> = std::sync::OnceLock::new();
+/// Dernier contrôle de `verify` sur une page : `--review` juge cette capture-là, sans tout refaire.
+#[derive(Clone)]
+struct Controlled {
+    /// Code de la page contrôlé (`verify_gate::page_code`).
+    code: String,
+    captured: bool,
+    /// Phrase du contrôle, quand tout y est passé.
+    summary: Option<String>,
+    /// Contrôles de suite en échec sur ce même code.
+    failures: u8,
+}
+
+fn verified_captures() -> &'static std::sync::Mutex<std::collections::HashMap<String, Controlled>> {
+    static CAPTURES: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, Controlled>>> = std::sync::OnceLock::new();
     CAPTURES.get_or_init(Default::default)
 }
 
@@ -1166,6 +1181,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
     // Agents (AP-6 à AP-9) : liste, fiche à valider, carnet, mission et échanges. Un agent de l’espace ne construit pas.
     if scope.is_none() {
         list.retain(|tool| tool["name"].as_str().is_none_or(|name| crate::agent_roster::refuses_tool(state, conversation, name).is_none()));
+        list.retain(|tool| tool["name"].as_str().is_none_or(|name| crate::agent_roster::refuses_build(state, conversation, name, false).is_none()));
         list.extend(crate::agent_roster::tools(state, conversation));
         // Demande de mission et dossiers accordés (AP-16).
         list.extend(crate::agent_missions::tools(state, conversation));
@@ -2567,6 +2583,62 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
             let reference = page_reference(&snapshot, args)?;
             let page = find_page(&snapshot, &reference).ok_or_else(|| unknown_page(&snapshot, &reference))?;
             let module = page.module.clone();
+            // `--review` juge le dernier contrôle : le code de la page ne doit pas avoir changé depuis. Contrôlée, la
+            // page n’est ni recapturée ni réessayée : seules les réponses manquaient.
+            let review = args.get("review").filter(|review| !review.is_null());
+            let review_key = format!("{}::{reference}", space.root.to_string_lossy());
+            let last = verified_captures().lock().ok().and_then(|captures| captures.get(&review_key).cloned());
+            if let (Some(review), None) = (review, &page.agent) {
+                let code = crate::verify_gate::page_code(&space, &snapshot, page);
+                let Some(last) = last.as_ref().filter(|last| last.captured && last.code == code) else {
+                    return Ok(json!({
+                        "page": reference,
+                        "verified": false,
+                        "report": "Non vérifié : l’auto-revue porte sur une capture plus ancienne que le code de la page.",
+                        "next": format!("Relance `alfred verify {reference}` sans `review` : regarde la nouvelle capture, puis réponds à son `selfReview.answer`."),
+                    }));
+                };
+                let no = match crate::page_recipes::read_review(review) {
+                    Ok(no) => no,
+                    Err(problem) => {
+                        return Ok(json!({
+                            "page": reference,
+                            "verified": false,
+                            "report": "Non vérifié : auto-revue incomplète.",
+                            "problem": problem,
+                            "answer": crate::page_recipes::answer_template(),
+                            "next": format!("Relance `alfred verify {reference} --review '{{…}}'` avec une réponse à chaque critère de `answer`."),
+                        }));
+                    }
+                };
+                let Some(summary) = &last.summary else {
+                    return Ok(json!({
+                        "page": reference,
+                        "verified": false,
+                        "controlled": false,
+                        "report": "Non vérifié : le dernier contrôle de cette page est en échec, l’auto-revue ne le remplace pas.",
+                        "next": format!("Corrige ce que ce contrôle signalait, puis relance `alfred verify {reference}` sans `review`. Rien à corriger dans le code : ne relance pas, dis-le dans ton compte rendu."),
+                    }));
+                };
+                let verified = no.is_empty();
+                let summary = if verified {
+                    format!("{summary} ; auto-revue : {} critères à oui", crate::page_recipes::CRITERION_IDS.len() + 1)
+                } else {
+                    format!("{summary} ; auto-revue : {} critère(s) à non ({})", no.len(), no.join(" ; "))
+                };
+                crate::verify_gate::record(&space, &reference, &code, if verified { crate::verify_gate::Outcome::Verified } else { crate::verify_gate::Outcome::Failed });
+                return Ok(json!({
+                    "page": reference,
+                    "verified": verified,
+                    "controlled": true,
+                    "report": format!("{} : {summary}.", if verified { "Vérifié" } else { "Contrôlé" }),
+                    "next": if verified {
+                        format!("C’est vérifié, ne relance plus `verify` sur cette page : cite dans ton compte rendu « Vérifié : {summary}. »")
+                    } else {
+                        format!("Corrige les critères à « non » d’un coup, relance `alfred verify {reference}`, regarde la nouvelle capture, puis `--review` à nouveau. Si un « non » reste, dis-le dans ton compte rendu : « Contrôlé : {summary}. »")
+                    },
+                }));
+            }
             let mut report = Box::pin(call_tool(state, conversation, "check", &json!({ "module": module }))).await?;
             compact_check(&mut report);
             if let Some(object) = report.as_object_mut() {
@@ -2580,40 +2652,10 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                 } else {
                     "Non vérifié : `check` signale des erreurs dans la déclaration de la page agent ou dans son module."
                 };
-                crate::verify_gate::record(&space, &reference, &crate::space::code_fingerprint(&space.module_dir(&module)), clean);
+                crate::verify_gate::record(&space, &reference, &crate::verify_gate::page_code(&space, &snapshot, page), if clean { crate::verify_gate::Outcome::Verified } else { crate::verify_gate::Outcome::Failed });
                 return Ok(json!({ "page": reference, "verified": clean, "check": report, "report": summary, "next": if clean { "Essaie chaque fonction offerte avec `alfred run`, puis cite `report` dans ton compte rendu." } else { "Corrige `agent` dans module.json, puis relance `alfred verify`." } }));
             }
-            // `--review` juge la dernière capture : le code du module ne doit pas avoir changé depuis.
-            let review = args.get("review").filter(|review| !review.is_null());
-            let fingerprint = crate::space::code_fingerprint(&space.module_dir(&module));
-            let review_key = format!("{}::{reference}", space.root.to_string_lossy());
-            let review_no = match review {
-                None => None,
-                Some(review) => {
-                    let captured_code = verified_captures().lock().ok().and_then(|captures| captures.get(&review_key).cloned());
-                    if captured_code.as_deref() != Some(fingerprint.as_str()) {
-                        return Ok(json!({
-                            "page": reference,
-                            "verified": false,
-                            "report": "Non vérifié : l’auto-revue porte sur une capture plus ancienne que le code de la page.",
-                            "next": format!("Relance `alfred verify {reference}` sans `review` : regarde la nouvelle capture, puis réponds à son `selfReview.answer`."),
-                        }));
-                    }
-                    match crate::page_recipes::read_review(review) {
-                        Ok(no) => Some(no),
-                        Err(problem) => {
-                            return Ok(json!({
-                                "page": reference,
-                                "verified": false,
-                                "report": "Non vérifié : auto-revue incomplète.",
-                                "problem": problem,
-                                "answer": crate::page_recipes::answer_template(),
-                                "next": format!("Relance `alfred verify {reference} --review '{{…}}'` avec une réponse à chaque critère de `answer`."),
-                            }));
-                        }
-                    }
-                }
-            };
+            let code = crate::verify_gate::page_code(&space, &snapshot, page);
             // Seule compte la console de cet essai : une erreur plus ancienne (un clic de l’utilisateur, un essai
             // d’hier) n’est pas un défaut de la page telle qu’elle est maintenant.
             let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_millis() as u64);
@@ -2635,7 +2677,10 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                 .ask_ui("agent:pageLogs", json!({ "page": reference, "levels": ["error", "warn"], "limit": 20, "since": since }), Duration::from_secs(5))
                 .await
                 .unwrap_or(Value::Array(Vec::new()));
-            let has_logs = logs.as_array().is_some_and(|entries| !entries.is_empty());
+            // Une erreur de console est un défaut. Une alerte (souvent d’une librairie) se montre et se dit, sans refuser :
+            // l’agent tournait en boucle sur une alerte qu’il ne pouvait pas corriger.
+            let count = |error: bool| logs.as_array().into_iter().flatten().filter(|entry| (entry["level"] != "warn") == error).count();
+            let (has_logs, warnings) = (count(true) > 0, count(false));
             // Seul compte ce qui touche la page : ses erreurs et celles du code du module (`files`, migrations,
             // structure). Un test de lecture sans compte relié, ou une autre page, se signale à part (`elsewhere`).
             let about_page = |field: &str| {
@@ -2675,8 +2720,6 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                 Err(error) => (format!("action principale non essayée ({})", error.message), false, Value::Null),
             };
             let controlled = clean && captured && !has_logs && !press_failed;
-            let review_ok = review_no.as_ref().is_some_and(Vec::is_empty);
-            let verified = controlled && review_ok;
             let check_line = match (clean, elsewhere.is_empty()) {
                 (true, true) => "`check` sans erreur".to_string(),
                 (true, false) => format!("`check` sans erreur pour cette page (à part, hors de la page : {})", elsewhere.join(", ")),
@@ -2684,39 +2727,29 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
             };
             let mut summary = match (&capture_error, has_logs) {
                 (Some(reason), _) => format!("{check_line} ; capture impossible ({reason}) : la page n’est pas vérifiée à l’écran"),
-                (None, true) => format!("{check_line} ; capture prise, mais la console a des erreurs ou des alertes"),
+                (None, true) => format!("{check_line} ; capture prise, mais la console a des erreurs"),
+                (None, false) if warnings > 0 => format!("{check_line} ; capture prise, console sans erreur ({warnings} alerte(s))"),
                 (None, false) => format!("{check_line} ; capture prise, console sans erreur"),
             };
             summary.push_str(&format!(" ; {press_line}"));
-            match &review_no {
-                Some(no) if no.is_empty() => summary.push_str(&format!(" ; auto-revue : {} critères à oui", crate::page_recipes::CRITERION_IDS.len() + 1)),
-                Some(no) => summary.push_str(&format!(" ; auto-revue : {} critère(s) à non ({})", no.len(), no.join(" ; "))),
-                None => {}
+            // « Contrôlé » attend encore l’auto-revue ; une capture impossible ne se corrige pas dans le code.
+            let blocked = clean && !has_logs && !press_failed && capture_error.is_some();
+            let outcome = if blocked { crate::verify_gate::Outcome::Blocked } else { crate::verify_gate::Outcome::Failed };
+            crate::verify_gate::record(&space, &reference, &code, outcome);
+            let failures = if controlled { 0 } else { last.filter(|last| last.code == code).map_or(0, |last| last.failures).saturating_add(1) };
+            if let Ok(mut captures) = verified_captures().lock() {
+                captures.insert(review_key, Controlled { code, captured, summary: controlled.then(|| summary.clone()), failures });
             }
-            crate::verify_gate::record(&space, &reference, &fingerprint, verified);
-            let prefix = if verified {
-                "Vérifié : "
-            } else if controlled {
-                "Contrôlé : "
-            } else {
-                "Non vérifié : "
-            };
-            let next = if verified {
-                format!("C’est vérifié : cite dans ton compte rendu « Vérifié : {summary}. »")
-            } else if controlled && review_no.is_none() {
-                format!("Contrôlé n’est pas vérifié. Regarde la capture (`capture`) et juge chaque critère de `selfReview.answer`, `objet-principal` compris. Corrige tous les « non » d’un coup puis relance `alfred verify {reference}`. Quand tu les crois tous à oui, relance `alfred verify {reference} --review '{{\"recette\":{{\"ok\":true,\"pourquoi\":\"…\"}},…}}'`.")
-            } else if controlled {
-                format!("Corrige les critères à « non » d’un coup, relance `alfred verify {reference}`, regarde la nouvelle capture, puis `--review` à nouveau. Si un « non » reste, dis-le dans ton compte rendu : « Contrôlé : {summary}. »")
+            let prefix = if controlled { "Contrôlé : " } else { "Non vérifié : " };
+            let next = if controlled {
+                format!("Contrôlé n’est pas vérifié. Regarde la capture (`capture`) et juge chaque critère de `selfReview.answer`, `objet-principal` compris. Des « non » : corrige-les d’un coup puis relance `alfred verify {reference}`. Tout à oui : ne relance pas le contrôle, envoie seulement tes réponses par `alfred verify {reference} --review '{{\"recette\":{{\"ok\":true,\"pourquoi\":\"…\"}},…}}'`.")
             } else if capture_error.is_some() && clean {
                 format!("Ne dis pas que la page est vérifiée à l’écran. Dis-le dans ton compte rendu : « {summary}. » Ne relance pas la capture.")
+            } else if failures > 1 {
+                format!("Même échec, code inchangé : ne relance plus `verify` tel quel. Corrige le code d’abord. Rien à corriger dans le code (compte ou service absent) : termine et dis-le dans ton compte rendu : « Non vérifié : {summary}. »")
             } else {
                 format!("Corrige d’un coup ce que signalent `check`, `press` et `logs` dans les fichiers de ta tâche, puis relance `alfred verify {reference}` une fois. Si ça reste en échec, dis-le dans ton compte rendu : « Non vérifié : {summary}. »")
             };
-            if captured && review_no.is_none() {
-                if let Ok(mut captures) = verified_captures().lock() {
-                    captures.insert(review_key, fingerprint);
-                }
-            }
             if let Some(review) = details.get_mut("selfReview").and_then(Value::as_object_mut) {
                 let plan = crate::page_recipes::plan_of(&space, &reference).flatten();
                 review.insert("mainObject".to_string(), json!(crate::page_recipes::main_object_criterion(plan.as_ref())));
@@ -2732,7 +2765,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
             }
             let mut result = json!({
                 "page": reference,
-                "verified": verified,
+                "verified": false,
                 "controlled": controlled,
                 "check": report,
                 "screenshot": details,
@@ -2740,7 +2773,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                 "report": format!("{prefix}{summary}."),
                 "next": next,
             });
-            if has_logs {
+            if has_logs || warnings > 0 {
                 result["logs"] = logs;
             }
             if let Some(reason) = capture_error {
@@ -2898,7 +2931,9 @@ mod tests {
     const SECRET: &str = "s3cr3t-banque-ZZZ";
 
     /// L’utilisateur a accepté la maquette de chaque page que ces tests placent (le verrou : `mockup_gate.rs`).
+    /// Ces tests construisent : leur conversation est celle de Builder (AP-35), sauf si un agent la tient déjà.
     fn accept_mockup(state: &Shared, conversation: &str, name: &str, arguments: &Value) {
+        crate::agent_roster::bind_for_test(state, conversation, crate::agent_roster::BUILDER);
         if let ("place_page", Some(title)) = (name, arguments["title"].as_str()) {
             crate::mockup_gate::accept(state, conversation, title);
         }
@@ -2929,6 +2964,7 @@ mod tests {
 
     /// Commandes proposées à la conversation de test (ce que montre `alfred help`).
     fn listed(state: &Shared, conversation: &str) -> Vec<Value> {
+        crate::agent_roster::bind_for_test(state, conversation, crate::agent_roster::BUILDER);
         tools(state, conversation)
     }
 
@@ -4162,6 +4198,7 @@ mod tests {
                         "agent:pageLogs" if mode == 1 => {
                             Ok(json!([{ "level": "error", "text": "ReferenceError: supprimerRapportLus is not defined" }]))
                         }
+                        "agent:pageLogs" if mode == 4 => Ok(json!([{ "level": "warn", "text": "An aria-label prop is required" }])),
                         "agent:pageLogs" => Ok(json!([])),
                         "agent:pagePress" if mode == 3 => Ok(json!({
                             "page": event.payload["page"], "pressed": "Publier", "intercepted": [], "errors": ["Publication refusée"], "runtimeError": null,
@@ -4212,14 +4249,14 @@ mod tests {
         }
         let mut with_no = answers.clone();
         with_no.insert("hierarchie".to_string(), json!({ "ok": false, "pourquoi": "deux titres de même taille" }));
-        let refused = call(&state, "verify", json!({ "page": reference, "review": with_no })).await.unwrap();
-        let details = &refused["details"];
+        // Seules les réponses manquaient : ni nouvelle capture ni nouvel essai.
+        let details = &call(&state, "verify", json!({ "page": reference, "review": with_no })).await.unwrap();
+        assert!(details.get("screenshot").is_none() && details.get(IMAGE_KEY).is_none(), "{details:#}");
         assert_eq!(details["verified"], json!(false), "{details:#}");
         assert!(details["report"].as_str().unwrap().contains("1 critère(s) à non (hierarchie"), "{details:#}");
 
         // Tout à oui : vérifié.
-        let verified = call(&state, "verify", json!({ "page": reference, "review": answers })).await.unwrap();
-        let details = &verified["details"];
+        let details = &call(&state, "verify", json!({ "page": reference, "review": answers })).await.unwrap();
         assert_eq!(details["verified"], json!(true), "{details:#}");
         assert!(details["report"].as_str().unwrap().starts_with("Vérifié : `check` sans erreur ; capture prise"), "{details:#}");
         assert!(details["report"].as_str().unwrap().contains("auto-revue : 9 critères à oui"), "{details:#}");
@@ -4237,12 +4274,26 @@ mod tests {
         assert_eq!(details["controlled"], json!(false), "{details:#}");
         assert!(details["report"].as_str().unwrap().contains("Publication refusée"), "{details:#}");
 
+        // Une auto-revue ne passe pas par-dessus un contrôle en échec ; le même échec sur le même code dit d’arrêter.
+        let refused = call(&state, "verify", json!({ "page": reference, "review": answers })).await.unwrap();
+        assert_eq!(refused["verified"], json!(false));
+        assert!(refused["report"].as_str().unwrap().contains("en échec"), "{refused:#}");
+        let again = call(&state, "verify", json!({ "page": reference })).await.unwrap();
+        assert!(again["details"]["next"].as_str().unwrap().starts_with("Même échec, code inchangé"), "{again:#}");
+
         mode.store(1, std::sync::atomic::Ordering::SeqCst);
         let logged = call(&state, "verify", json!({ "page": reference })).await.unwrap();
         let details = &logged["details"];
         assert_eq!(details["verified"], json!(false));
         assert!(details["logs"][0]["text"].as_str().unwrap().contains("ReferenceError"), "{details:#}");
-        assert!(details["next"].as_str().unwrap().contains(&format!("`alfred verify {reference}`")), "{details:#}");
+        assert_eq!(details["controlled"], json!(false), "{details:#}");
+
+        // Une alerte de console se dit, sans refuser la page.
+        mode.store(4, std::sync::atomic::Ordering::SeqCst);
+        let warned = call(&state, "verify", json!({ "page": reference })).await.unwrap();
+        let details = &warned["details"];
+        assert_eq!(details["controlled"], json!(true), "{details:#}");
+        assert!(details["report"].as_str().unwrap().contains("1 alerte(s)") && details["logs"][0]["level"] == "warn", "{details:#}");
 
         mode.store(2, std::sync::atomic::Ordering::SeqCst);
         let hidden = call(&state, "verify", json!({ "page": reference })).await.unwrap();

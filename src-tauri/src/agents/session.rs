@@ -696,6 +696,23 @@ pub(super) fn apply_agent_fence(state: &AppState, options: &mut StartOptions) {
     }
 }
 
+/// Alfred ne construit pas (AP-35) : `modules/` lui est en lecture seule, comme à un agent à fiche (AP-33). En
+/// « Autonomie totale », le harnais refuse son outil d’écriture ; une commande n’est bornée que sous bac à sable.
+pub(super) fn apply_builder_rule(state: &AppState, options: &mut StartOptions) {
+    if options.one_shot || options.page_skills_only {
+        return;
+    }
+    let Some(conversation) = options.conversation.as_deref() else { return };
+    if crate::agent_roster::builds(state, conversation) {
+        return;
+    }
+    let Ok(space) = state.space() else { return };
+    let modules = space.root.join(crate::space::MODULES_DIR);
+    if modules.is_dir() {
+        options.protected_dirs = vec![modules.to_string_lossy().to_string()];
+    }
+}
+
 /// Ouvre une session et rend sa poignée.
 pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppResult<Value> {
     let mut provider: Provider = arg(args, "provider")?;
@@ -725,6 +742,7 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
     crate::ai_secret::check_start(state, provider.id(), options.model.as_deref(), &modules)?;
     apply_scope(state, &mut options, scope.as_ref());
     apply_agent_fence(state, &mut options);
+    apply_builder_rule(state, &mut options);
     options.merge_history(provider);
     options.add_skills();
     if sessions().lock().map_err(|_| gone())?.len() >= MAX_SESSIONS {

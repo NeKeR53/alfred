@@ -37,21 +37,28 @@ function hiddenModuleOf(snapshot: Snapshot, module: string): ModuleSummary | und
 
 const moduleName = (module: ModuleSummary) => module.name || module.id;
 
-/** Étiquettes d’une ligne : masquée (par elle-même ou par son module), en lecture seule. */
+/**
+ * État d’une ligne, dans la colonne d’état (`statusColumn`) : masquée (par elle-même ou par son module), en lecture
+ * seule, sinon son nombre d’onglets. Un seul, sur la ligne du nom : masquer une page ne change pas la hauteur de la
+ * ligne et ne décale rien.
+ */
 function tagsOf(
   t: AlfredMessages,
   owner: ModuleSummary | undefined,
   hidden: boolean,
   readOnly: boolean | undefined,
+  tabs?: string,
 ): SettingTag[] {
-  return [
+  const tags: SettingTag[] = [
     ...(owner
       ? [{ label: t.navigationSettings.moduleDisabled(moduleName(owner)), tone: "neutral" as const }]
       : hidden
         ? [{ label: t.navigationSettings.hidden, tone: "neutral" as const }]
         : []),
     ...(readOnly ? [{ label: t.navigationSettings.readOnly, tone: "neutral" as const }] : []),
+    ...(tabs ? [{ label: tabs, tone: "neutral" as const }] : []),
   ];
+  return tags.slice(0, 1);
 }
 
 /** Actions d’une ligne : l’affichage d’abord (l’icône visible), puis monter, descendre, renommer, l’historique. */
@@ -187,8 +194,13 @@ export function useNavigationSections(): SettingsSection[] {
       id: `section:${section.id}`,
       type: "item",
       label: section.label,
-      description: only ? undefined : t.navigationSettings.tabCount(section.pages.length),
-      tags: tagsOf(t, owner, hidden, only?.readOnly),
+      tags: tagsOf(
+        t,
+        owner,
+        hidden,
+        only?.readOnly,
+        only ? undefined : t.navigationSettings.tabCount(section.pages.length),
+      ),
       actions: rowActions({
         t,
         subject: t.navigationSettings.sectionSubject(section.label),
@@ -222,6 +234,7 @@ export function useNavigationSections(): SettingsSection[] {
       id: "sections",
       title: t.navigationSettings.sectionsTitle,
       description: t.navigationSettings.sectionsDescription,
+      statusColumn: true,
       settings: sectionRows,
       emptyMessage: t.navigationSettings.sectionsEmpty,
       content: history ? <PageHistoryDialog page={history} onClose={() => setHistory(undefined)} /> : undefined,
@@ -231,12 +244,14 @@ export function useNavigationSections(): SettingsSection[] {
       .map((section) => ({
         id: `tabs:${section.id}`,
         title: t.navigationSettings.tabsTitle(section.label),
+        statusColumn: true,
         settings: pageRows(t, snapshot, section.id, section.pages, renamePageOf, setHistory),
       })),
     {
       id: "settings-pages",
       title: t.navigationSettings.settingsPagesTitle,
       description: t.navigationSettings.settingsPagesDescription,
+      statusColumn: true,
       settings: pageRows(t, snapshot, SETTINGS_SECTION, settingsPages, renamePageOf, setHistory),
       emptyMessage: t.navigationSettings.settingsPagesEmpty,
     },

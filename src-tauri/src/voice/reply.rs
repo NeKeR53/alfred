@@ -29,6 +29,9 @@ pub const MAX_SPOKEN: usize = 200;
 /// Phrases dites, au plus, dans la phrase de `say`.
 const MAX_SENTENCES: usize = 2;
 
+/// Attente au plus que le micro se ferme avant de dire une réponse.
+const MAX_WAIT_FOR_SILENCE: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// Consigne jointe à une demande faite à la voix (pastille ; la page Agent a la même, `spokenRequest.ts`).
 pub const SPOKEN_CONTEXT_TITLE: &str = "Demande vocale";
 pub fn spoken_context_text() -> String {
@@ -322,6 +325,19 @@ pub async fn speak_turn(state: &Arc<AppState>, args: &Value) -> AppResult<Value>
     let Some(phrase) = phrase(&conversation, since, &text, question.as_deref()) else {
         return Ok(json!({ "phrase": null, "spoken": false }));
     };
+    // Conversation vocale en cours : elle dit la phrase elle-même, entre deux écoutes.
+    if crate::pill::live::announce(&phrase) {
+        return Ok(json!({ "phrase": phrase, "spoken": true }));
+    }
+    // Un compte rendu arrive quand il veut : il ne parle ni par-dessus une dictée, ni pendant « Répondre en réunion ».
+    let busy = || super::owner().is_some() || crate::pill::meeting::active();
+    let waiting = std::time::Instant::now();
+    while busy() && waiting.elapsed() < MAX_WAIT_FOR_SILENCE {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    if busy() {
+        return Ok(json!({ "phrase": phrase, "spoken": false }));
+    }
     let spoken = say_aloud(state, &phrase).await?;
     Ok(json!({ "phrase": phrase, "spoken": spoken }))
 }

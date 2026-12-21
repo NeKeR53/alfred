@@ -1104,6 +1104,17 @@ fn delegate_lines(space: &Space, agent: &Agent) -> Vec<String> {
     ]
 }
 
+/// Ce que Builder apprend quand Alfred lui confie une construction : personne ne lui répond ici, Alfred fait le lien.
+fn builder_mission_lines(space: &Space) -> Vec<String> {
+    vec![
+        "Alfred t’a confié cette mission pour l’utilisateur. L’utilisateur lit Alfred, pas toi : ce qu’il doit savoir ou décider va dans ton rapport.".into(),
+        "Nouvelle page ou changement de structure : montre d’abord la maquette (`alfred mockup`), puis finis ton tour par `needs_information`, avec le chemin complet de l’image et tes choix en une phrase dans `summary`. Alfred demande l’accord et te relance avec la réponse. Cette règle passe avant « Personne ne répond » du guide.".into(),
+        "Pose ton plan au début et avance-le à chaque étape : l’utilisateur le suit dans la pastille. Étapes courtes, 30 caractères au plus.".into(),
+        format!("Mémoire commune d’Alfred : `alfred memory_read`, `alfred memory_search`. Ton carnet : `alfred notebook_read`, en lecture ({}). Ce qu’il faut retenir va dans ton rapport.", notebook_dir(space, BUILDER).display()),
+        "Tu ne parles à aucun agent, tu n’en crées aucun et tu ne crées aucune automatisation : ce besoin va dans ton rapport (`questions`), Alfred s’en charge.".into(),
+    ]
+}
+
 /// Ce que tout agent hors Alfred apprend de son carnet et des autres agents.
 fn shared_lines(space: &Space, agent: &str) -> Vec<String> {
     let mut lines = vec![
@@ -1123,7 +1134,7 @@ fn shared_lines(space: &Space, agent: &str) -> Vec<String> {
 fn instructions_for(space: &Space, agent: &Agent, delegate: bool) -> String {
     let definition = &agent.definition;
     if definition.id == BUILDER {
-        return shared_lines(space, BUILDER).join("\n");
+        return if delegate { builder_mission_lines(space) } else { shared_lines(space, BUILDER) }.join("\n");
     }
     let mut lines = vec![
         format!("Tu es {}, un agent d’Alfred. Ta mission : {}", definition.name, definition.mission),
@@ -1478,6 +1489,42 @@ pub fn refuses_tool(state: &AppState, conversation: &str, name: &str) -> Option<
     let agent = agent_of(state, conversation);
     (agent != ALFRED && agent != BUILDER)
         .then(|| AppError::new("Un agent de l’espace ne construit ni page ni module : demande-le à Alfred ou à Builder."))
+}
+
+/// Pour les tests des autres domaines : `conversation` est tenue par `agent`.
+#[cfg(test)]
+pub fn bind_for_test(state: &AppState, conversation: &str, agent: &str) {
+    lock_db(state).unwrap().execute("INSERT OR IGNORE INTO agent_bindings (conversation, agent) VALUES (?1, ?2)", params![conversation, agent]).unwrap();
+}
+
+/// Outils qui vérifient ou montrent une page en construction : ceux de Builder, avec `CREATION_TOOLS`.
+const CHECKING_TOOLS: [&str; 4] = ["check", "verify", "page_logs", "show_examples"];
+
+/// Cette conversation construit-elle pages et modules (AP-35) ? Builder, et les délégués qu’il lance. Alfred confie :
+/// ni lui ni ses délégués n’ont ces outils, et `modules/` leur est en lecture seule (`session::apply_builder_rule`).
+pub fn builds(state: &AppState, conversation: &str) -> bool {
+    match agent_of(state, conversation).as_str() {
+        BUILDER => true,
+        ALFRED => crate::agents::delegation::coordinator_of(state, conversation)
+            .is_some_and(|coordinator| agent_of(state, &coordinator) == BUILDER),
+        _ => false,
+    }
+}
+
+/// Outil de construction ou de vérification demandé par Alfred, ou par un de ses délégués : refusé avec la marche à
+/// suivre. Un agent à fiche est refusé par `refuses_tool` ; une conversation tenue à un module, par son périmètre.
+pub fn refuses_build(state: &AppState, conversation: &str, name: &str, new_client: bool) -> Option<AppError> {
+    let building = crate::creator_access::CREATION_TOOLS.contains(&name) || CHECKING_TOOLS.contains(&name) || (name == "declare_client" && new_client);
+    if !building || agent_of(state, conversation) != ALFRED || builds(state, conversation) || crate::agent_tools::scope_of(state, conversation).is_some() {
+        return None;
+    }
+    Some(AppError::new(if crate::agents::delegation::is_delegate_conversation(state, conversation) {
+        "Construire et vérifier une page ou un module est le métier de Builder. Arrête-toi et rends `needs_information` : la coordinatrice confie cette partie à Builder."
+    } else if is_creator(state) {
+        "Construire et vérifier une page ou un module est le métier de Builder, pas le tien. Confie-lui la demande : `alfred send_to_agent --agent builder \"mission complète\"`, dis-le à l’utilisateur en une phrase, puis termine ton tour. Son compte rendu te revient."
+    } else {
+        "Construire et vérifier une page ou un module est le métier de Builder, qui demande le profil créateur. Dis à l’utilisateur de le choisir dans les Réglages."
+    }))
 }
 
 /// Les outils des agents forment un groupe : une seule ligne dans l’aide courte de la CLI (`alfred help`).
@@ -1840,6 +1887,38 @@ mod tests {
         assert!(refuses_tool(&state, "conv-2", "place_page").is_some());
         assert!(refuses_tool(&state, "conv-2", "memory_search").is_none());
         assert!(refuses_tool(&state, "autre", "place_page").is_none());
+    }
+
+    /// AP-35 : Alfred ne construit ni ne vérifie ; il confie à Builder. Un délégué suit celui qui l’a lancé.
+    #[tokio::test]
+    async fn alfred_neither_builds_nor_verifies_and_is_sent_to_builder() {
+        let (state, _dir) = test_state();
+        crate::app_db::set_setting(&lock_db(&state).unwrap(), crate::creator_access::PROFILE_SETTING, &json!("creator")).unwrap();
+        bind(&state, "builder-1", BUILDER).unwrap();
+        crate::agents::delegation::test_entrust(&state, "builder-1", "aide-builder");
+        crate::agents::delegation::test_entrust(&state, "fil", "aide-alfred");
+        let listed = |conversation: &str| -> Vec<String> {
+            crate::agent_tools::tools(&state, conversation).iter().filter_map(|tool| tool["name"].as_str().map(str::to_string)).collect()
+        };
+        for name in crate::creator_access::CREATION_TOOLS.iter().chain(&CHECKING_TOOLS) {
+            for alfred in ["fil", "aide-alfred"] {
+                assert!(refuses_build(&state, alfred, name, false).is_some(), "{alfred} {name}");
+                assert!(!listed(alfred).iter().any(|tool| tool == name), "{alfred} {name}");
+            }
+            for builder in ["builder-1", "aide-builder"] {
+                assert!(refuses_build(&state, builder, name, false).is_none(), "{builder} {name}");
+                assert!(listed(builder).iter().any(|tool| tool == name), "{builder} {name}");
+            }
+        }
+        // Lire, chercher, regarder une page et ajouter un compte restent à Alfred ; un nouveau service, non.
+        for name in ["db_query", "page_screenshot", "memory_search", "declare_client"] {
+            assert!(refuses_build(&state, "fil", name, false).is_none(), "{name}");
+        }
+        assert!(refuses_build(&state, "fil", "declare_client", true).is_some());
+        let refused = crate::agent_tools::run_tool(&state, "fil", "verify", &json!({ "page": "a/b" })).await.unwrap_err().message;
+        assert!(refused.contains("send_to_agent --agent builder"), "{refused}");
+        let report = crate::agent_tools::run_tool(&state, "aide-alfred", "place_page", &json!({ "title": "X" })).await.unwrap_err().message;
+        assert!(report.contains("needs_information"), "{report}");
     }
 
     #[test]

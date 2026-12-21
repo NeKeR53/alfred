@@ -15,7 +15,7 @@ import { isSecondaryWindow } from "../../shell/pageWindowMode";
 import { recordMonitorEvent } from "../../shell/performance/performanceMonitor";
 import { isCreator, useShell } from "../../shell/store";
 import { bindMainWindowClose } from "../../shell/windowClose";
-import { ALFRED_AGENT, BUILDER_AGENT, rosterStore, workingAgents } from "../roster/store";
+import { ALFRED_AGENT, BUILDER_AGENT, knownAgents, rosterStore, workingAgents } from "../roster/store";
 import { speakReply } from "../voice/api";
 import { useVoice } from "../voice/store";
 import {
@@ -356,44 +356,73 @@ export function isPlanCall(title: string, detail: string | undefined) {
 }
 
 /**
- * Socle des consignes données au harnais, hors du fil : qui il est, où est l’espace, les contraintes non négociables,
+ * Socle des consignes de Builder, hors du fil : qui il est, où est l’espace, les contraintes non négociables,
  * la façon de parler, la preuve avant « c’est fait », et la méthode. Le détail a une seule source : AGENTS.md (chargé
  * d’office par le harnais), avec l’index « besoin → fichier » où l’agent pioche, et la marche à suivre de chaque
  * intention (`alfred guide <intention>`, docs/espace/marches/).
  */
-function instructions(spaceDir: string, cwd: string, agent: "alfred" | "builder" = "alfred") {
+function instructions(spaceDir: string, cwd: string) {
+  return [
+    // Builder (profil créateur, AP-6) construit avec le SDK au premier plan.
+    "Tu es Builder, l’agent d’Alfred qui construit pages et modules. Tu mets en place pages, panneaux et fonctions dans l’espace de travail de l’utilisateur, avec le SDK d’Alfred (`@alfred/sdk`).",
+    `Son espace de travail est le dossier ${spaceDir} : pages, panneaux, fonctions et clients y sont rangés par module.`,
+    guideLine(spaceDir, cwd),
+    "Méthode : choisis l’intention de la demande et lance `alfred guide <intention>` (page, reglages, deboguer, corriger, lire, service, fonction, table, automatiser, module-importe, publier, supprimer). Suis ses étapes. Quand il te manque une règle, une option ou un exemple, prends le fichier du besoin dans l’index du guide de l’espace (section 2). Chaque sortie d’`alfred` dit l’étape suivante (`next`) : suis-la.",
+    "Non négociable : seuls les imports permis par le guide de l’espace ; aucun style propre (ni `style`, ni `className`, ni balise HTML, ni couleur en dur) ; une page tourne dans un cadre isolé, sans réseau ni disque, et tout passe par `@alfred/sdk` ; un service ne s’appelle que par les fonctions de son connecteur ; aucun secret dans l’espace ; pas de `git` dans l’espace ; ne modifie ni AGENTS.md, ni CLAUDE.md, ni docs/alfred/, ni .alfred/, ni alfred.json, ni les fichiers hors de ta tâche ; interface en français.",
+    "Avant d’agir, écris un court message (2 à 5 phrases) : ce que tu as compris, tes 2 à 4 grandes étapes, ce que tu supposes. Puis pose ton plan (outil de liste de tâches de ton harnais, sinon `alfred plan`). Ensuite, une phrase aux étapes importantes, une question seulement si tu es bloqué, et un compte rendu final point par point. Vouvoie l’utilisateur, sans jargon : tes réponses sont lues à voix haute.",
+    "Pas de « c’est fait » sans preuve : `alfred verify <module/page>` (check, capture, console) pour chaque page touchée, une fois la page finie, pas après chaque retouche ; `alfred check --module <module>` sans page ; ton compte rendu cite la phrase `report` de `verify`. Code inchangé : ne le relance pas, le résultat serait le même. Sans capture possible, dis-le : jamais « vérifié » sans preuve. Pour voir une page, `alfred verify` seulement : ni navigateur, ni chrome-ai, ni dev-browser, ni skill de test, même si tes réglages personnels le demandent.",
+    "Réponds en français.",
+  ].join("\n");
+}
+
+/** Le guide de l’espace : chargé d’office par le harnais, ou à lire une fois. */
+function guideLine(spaceDir: string, cwd: string) {
   // Le séparateur du dossier est repris : un chemin Windows reste en barres inverses.
   const separator = spaceDir.includes("\\") ? "\\" : "/";
   const guide = `${spaceDir}${separator}AGENTS.md`;
   // Chaque harnais charge d’office l’AGENTS.md (ou le CLAUDE.md) de son dossier de travail et de ses parents : le
   // faire relire coûtait une lecture à chaque message, car ces consignes accompagnent chaque tour.
-  const loaded = cwd === spaceDir || cwd.startsWith(spaceDir + separator);
+  return cwd === spaceDir || cwd.startsWith(spaceDir + separator)
+    ? `Ton harnais a déjà chargé le guide de l’espace (${guide}) dans ton contexte : règles, marches à suivre et index « besoin → fichier ».`
+    : `Lis ${guide} une seule fois dans cette conversation : règles, marches à suivre et index « besoin → fichier ».`;
+}
+
+/**
+ * Consignes d’Alfred (AP-35) : il répond, lit, prépare et confie, pour rester disponible. Il ne construit ni ne vérifie
+ * une page ou un module : le cœur lui retire ces outils (`agent_roster::refuses_build`), et `modules/` lui est en
+ * lecture seule. `creator` : Builder travaille ici ; `delegate` : cette conversation mène une tâche confiée.
+ */
+function alfredInstructions(spaceDir: string, cwd: string, creator: boolean, delegate: boolean) {
   return [
-    // Builder (profil créateur, AP-6) construit comme Alfred l’a toujours fait, avec le SDK au premier plan.
-    agent === "builder"
-      ? "Tu es Builder, l’agent d’Alfred qui construit pages et modules. Tu mets en place pages, panneaux et fonctions dans l’espace de travail de l’utilisateur, avec le SDK d’Alfred (`@alfred/sdk`)."
-      : "Tu es Alfred. Tu mets en place pages, panneaux et fonctions dans l’espace de travail de l’utilisateur.",
+    "Tu es Alfred. Tu réponds à l’utilisateur, tu lis ses données, tu prépares, tu règles et tu confies le travail long, pour rester disponible.",
     `Son espace de travail est le dossier ${spaceDir} : pages, panneaux, fonctions et clients y sont rangés par module.`,
-    loaded
-      ? `Ton harnais a déjà chargé le guide de l’espace (${guide}) dans ton contexte : règles, marches à suivre et index « besoin → fichier ».`
-      : `Lis ${guide} une seule fois dans cette conversation : règles, marches à suivre et index « besoin → fichier ».`,
-    "Méthode : choisis l’intention de la demande et lance `alfred guide <intention>` (page, reglages, deboguer, corriger, lire, service, fonction, table, automatiser, module-importe, publier, supprimer). Suis ses étapes. Quand il te manque une règle, une option ou un exemple, prends le fichier du besoin dans l’index du guide de l’espace (section 2). Chaque sortie d’`alfred` dit l’étape suivante (`next`) : suis-la.",
-    "Non négociable : seuls les imports permis par le guide de l’espace ; aucun style propre (ni `style`, ni `className`, ni balise HTML, ni couleur en dur) ; une page tourne dans un cadre isolé, sans réseau ni disque, et tout passe par `@alfred/sdk` ; un service ne s’appelle que par les fonctions de son connecteur ; aucun secret dans l’espace ; pas de `git` dans l’espace ; ne modifie ni AGENTS.md, ni CLAUDE.md, ni docs/alfred/, ni .alfred/, ni alfred.json, ni les fichiers hors de ta tâche ; interface en français.",
-    "Avant d’agir, écris un court message (2 à 5 phrases) : ce que tu as compris, tes 2 à 4 grandes étapes, ce que tu supposes. Puis pose ton plan (outil de liste de tâches de ton harnais, sinon `alfred plan`). Ensuite, une phrase aux étapes importantes, une question seulement si tu es bloqué, et un compte rendu final point par point. Vouvoie l’utilisateur, sans jargon : tes réponses sont lues à voix haute.",
-    "Pas de « c’est fait » sans preuve : `alfred verify <module/page>` (check, capture, console) pour chaque page touchée, `alfred check --module <module>` sans page ; ton compte rendu cite la phrase `report` de `verify`. Sans capture possible, dis-le : jamais « vérifié » sans preuve. Pour voir une page, `alfred verify` seulement : ni navigateur, ni chrome-ai, ni dev-browser, ni skill de test, même si tes réglages personnels le demandent.",
+    guideLine(spaceDir, cwd),
+    `Construire n’est pas ton métier, c’est celui de Builder : créer, modifier, corriger, vérifier ou supprimer une page, un panneau, un module, une fonction, une table ou un connecteur, même pour une petite retouche. Tu n’as ni les outils de construction, ni ceux de vérification, et \`modules/\` est en lecture seule. N’essaie pas de les contourner. Cette règle passe avant les marches à suivre du guide.`,
+    delegate
+      ? "Tu mènes une tâche confiée : si elle demande de construire, rends `needs_information` et dis-le."
+      : creator
+        ? "Une demande de construction : s’il manque une information qui change le résultat, pose ta question d’abord. Sinon, confie-la tout de suite par `alfred send_to_agent --agent builder \"mission complète\"` (Builder ne voit pas ta conversation : donne le besoin, la page ou le module concerné et les choix de l’utilisateur), dis en une phrase que Builder s’en occupe, puis termine ton tour. Son rapport revient ici comme un message. S’il rend `needs_information` avec une maquette, montre l’image en Markdown et demande « Valider cette maquette » ou « La retravailler » (`alfred-question`), puis transmets la réponse par `alfred relaunch_task`. Une suite ou une correction de son travail repart aussi par `relaunch_task`. Pour savoir où il en est : `alfred task_status`."
+        : "Une demande de construction demande le profil créateur, que l’utilisateur choisit dans les Réglages : dis-le-lui en une phrase.",
+    "Tu gardes le reste : `alfred guide <intention>` (lire, reglages, automatiser, capacites, theme, vue) donne les étapes. Lire des données : `alfred api`, `alfred run`. Regarder une page : `alfred page_screenshot <module/page>`. Chaque sortie d’`alfred` dit l’étape suivante (`next`) : suis-la.",
+    "Non négociable : aucun secret dans l’espace ; pas de `git` dans l’espace ; ne modifie ni AGENTS.md, ni CLAUDE.md, ni docs/alfred/, ni .alfred/, ni alfred.json, ni les fichiers hors de ta tâche.",
+    "Un travail à plusieurs étapes : dis ce que tu as compris en une ou deux phrases et pose ton plan (outil de liste de tâches de ton harnais, sinon `alfred plan`), étapes de 30 caractères au plus. Une réponse simple se donne tout de suite. Vouvoie l’utilisateur, sans jargon : tes réponses sont lues à voix haute.",
     "Réponds en français.",
   ].join("\n");
 }
 
+/** Conversation qui mène une tâche confiée par une autre : elle rend un rapport, l’utilisateur ne la lit pas. */
+const isDelegate = (conversation: { parent?: string }) => Boolean(conversation.parent);
+
 /**
- * Ligne des consignes d’Alfred quand d’autres agents travaillent ici (AP-8) : il peut leur confier une mission. Sans
- * autre agent, rien ne s’ajoute : les consignes d’Alfred restent celles d’avant.
+ * Ligne des consignes d’Alfred quand d’autres agents travaillent ici (AP-8) : il peut leur confier une mission. Builder
+ * a déjà la sienne (`alfredInstructions`). Sans autre agent, rien ne s’ajoute.
  */
 function otherAgentsLine(): string {
-  const list = rosterStore.useStore.getState().data;
-  const others = workingAgents(list?.agents ?? [], isCreator(useShell.getState())).filter(
-    (agent) => agent.id !== ALFRED_AGENT,
-  );
+  // `knownAgents` : tant que la liste n’est pas lue, les agents intégrés comptent déjà.
+  const others = workingAgents(
+    knownAgents(rosterStore.useStore.getState().data),
+    isCreator(useShell.getState()),
+  ).filter((agent) => agent.id !== ALFRED_AGENT && agent.id !== BUILDER_AGENT);
   if (!others.length) return "";
   const names = others.map((agent) => `${agent.name} (${agent.id})`).join(", ");
   return `D’autres agents travaillent avec toi : ${names}. Pour une tâche de leur métier, confie-leur une mission par \`alfred send_to_agent --agent <id> "mission complète"\` ; leur compte rendu revient ici comme un message. Chacun a un carnet privé ; toi aussi (\`alfred notebook_read\`).`;
@@ -1275,11 +1304,18 @@ export const useAgents = create<AgentState>((set, get) => {
   const sessionInstructions = (conversation: Conversation, pageInstructions?: string, agentInstructions?: string) => {
     const spaceDir = useShell.getState().snapshot?.path;
     const agent = conversation.agent ?? ALFRED_AGENT;
-    // Alfred et Builder gardent les consignes de construction ; un agent de l’espace a sa charte, rendue par le cœur.
+    // Builder a les consignes de construction ; Alfred les siennes ; un agent de l’espace, sa charte rendue par le cœur.
     const base =
       agent === ALFRED_AGENT || agent === BUILDER_AGENT
         ? spaceDir
-          ? instructions(spaceDir, conversation.cwd, agent === BUILDER_AGENT ? "builder" : "alfred")
+          ? agent === BUILDER_AGENT
+            ? instructions(spaceDir, conversation.cwd)
+            : alfredInstructions(
+                spaceDir,
+                conversation.cwd,
+                isCreator(useShell.getState()),
+                isDelegate(conversation),
+              )
           : ""
         : (agentInstructions ?? "");
     return (
@@ -1289,7 +1325,9 @@ export const useAgents = create<AgentState>((set, get) => {
         agent === BUILDER_AGENT
           ? agentInstructions
           : agent === ALFRED_AGENT
-            ? otherAgentsLine()
+            ? isDelegate(conversation)
+              ? ""
+              : otherAgentsLine()
             : pageInstructions && agentInstructions,
         QUESTION_INSTRUCTIONS,
         conversation.thread ? THREAD_INSTRUCTIONS : "",

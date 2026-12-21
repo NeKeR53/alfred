@@ -48,6 +48,8 @@ export type PillPhase =
   | { kind: "thinking" }
   | { kind: "reply"; text: string }
   | { kind: "longReply"; conversation: string }
+  /** Compte rendu d’un travail fini hors de la pastille : elle paraît seule et reste jusqu’à « Fermer ». */
+  | { kind: "report"; conversation: string; text: string }
   | { kind: "failed"; message: string; conversation?: string }
   /** Conversation vocale continue (AP-12) : ce qui a été entendu (réflexion) ou ce qui est dit (voix). */
   | { kind: "live"; stage: LiveStage; text?: string }
@@ -74,6 +76,10 @@ export interface PillView {
   /** Questions qui attendent derrière celle affichée. */
   pending: number;
   preview: { question: string; item: string } | null;
+  /** La demande à laquelle Alfred répond, si elle tient dans une carte. */
+  asked?: string;
+  /** Étape en cours du plan de l’agent, pendant qu’il réfléchit (« 2/4 · Écrire la page »). */
+  plan?: string;
   /** Raccourci qui a ouvert la dictée, forme de socle-ui (« Alt+Space »), vide s’il est coupé. */
   shortcut: string;
   /** Dictée mains libres (AP-34) : le micro reste ouvert sans tenir la touche. */

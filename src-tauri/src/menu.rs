@@ -93,6 +93,13 @@ pub struct PendingMenu {
     pub hidden: Vec<String>,
 }
 
+/// Une écriture d’`alfred.json` à la fois, de la lecture à l’écriture, entre les gestes de l’utilisateur et le menu
+/// calculé par une relecture.
+pub(crate) fn write_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Onglet demandé à la création d’une page ou d’un onglet.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -549,6 +556,7 @@ impl Space {
     /// Écrit le menu calculé quand il diffère de celui du disque (espace d’avant, modèles nouveaux). Renvoie vrai
     /// s’il a changé.
     pub fn persist_menu(&self) -> AppResult<bool> {
+        let _writing = write_lock();
         let snapshot = self.snapshot()?;
         let Some(pending) = snapshot.pending_menu else { return Ok(false) };
         let mut manifest = self.manifest()?;

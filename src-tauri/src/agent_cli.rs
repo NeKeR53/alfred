@@ -698,6 +698,7 @@ mod tests {
         let space = crate::space::Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
         state.set_space(Some(space));
         state.agent_tokens.lock().unwrap().insert("jeton".into(), "conversation".into());
+        crate::agent_roster::bind_for_test(&state, "conversation", crate::agent_roster::BUILDER);
         let url = format!("http://127.0.0.1:{port}/sdk");
         let cli = |argv: &[&str], token: &str| {
             let body = json!({ "argv": argv, "stdin": null, "cwd": null });

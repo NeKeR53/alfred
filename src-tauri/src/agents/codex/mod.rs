@@ -961,8 +961,9 @@ pub(in crate::agents) fn fence_profile(options: &StartOptions, windows: bool) ->
 /// Un agent à fiche y ajoute son profil de permissions (`fence_profile`) : les conversations qui ont les mêmes
 /// réglages partagent leur processus.
 fn process_config(options: &StartOptions) -> Vec<String> {
+    // Alfred (AP-35) garde ses skills ; seul son profil de permissions le borne, comme un agent à fiche.
     if !options.page_skills_only {
-        return Vec::new();
+        return fence_profile(options, cfg!(windows)).unwrap_or_default();
     }
     let mut config: Vec<String> = ["skills.include_instructions=false", "skills.bundled.enabled=false"]
         .iter()

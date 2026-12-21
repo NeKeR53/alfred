@@ -9,8 +9,8 @@
 //!   demande vocale (AP-11).
 //! - **Voix** : la phrase utile de la réponse (AP-11) est dite, puis l’écoute reprend. Parler pendant qu’Alfred parle
 //!   coupe sa voix, seulement au casque (`voice::output`) : sans annulation d’écho, le micro entendrait Alfred.
-//! - **Fin** : « c’est bon », « merci Alfred » (cinq langues), Échap, le raccourci, « Terminer », ou un silence de
-//!   30 s (réglable).
+//! - **Fin** : « c’est bon », « merci Alfred » (cinq langues), Échap, le raccourci ou « Terminer ». Elle ne finit pas
+//!   seule : ni un silence (sauf délai choisi dans les Réglages), ni un agent en panne ne la coupent.
 //! - **Toujours visible** : la pastille montre l’écoute, la réflexion ou la voix ; une activité « Conversation à la
 //!   voix » (AP-10) dit le micro ouvert dans le menu de l’icône. Rien n’est enregistré : l’audio ne vit que le temps
 //!   d’une phrase.
@@ -33,6 +33,8 @@ use crate::voice::vad::{Endpointer, Endpointing, VadEvent};
 
 /// Réglages gardés dans la base d’Alfred.
 pub const SETTING: &str = "pill.live";
+/// Dans le réglage gardé : l’utilisateur a choisi lui-même le délai d’arrêt.
+const IDLE_CHOSEN: &str = "idleChosen";
 /// Relevé du micro.
 const TICK: Duration = Duration::from_millis(50);
 /// Un micro qui ne donne plus rien pendant ce temps est en panne.
@@ -52,7 +54,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { end_silence_ms: 900, idle_seconds: 30, barge_in: true }
+        Self { end_silence_ms: 900, idle_seconds: 0, barge_in: true }
     }
 }
 
@@ -120,6 +122,10 @@ pub trait Io: Send + Sync {
     fn headset(&self) -> bool;
     fn show(&self, stage: Stage, text: Option<&str>);
     fn measured(&self, _latency: Latency) {}
+    /// Une phrase à dire sans qu’on ait parlé : le compte rendu d’une mission confiée pendant la conversation.
+    fn announcement(&self) -> Option<String> {
+        None
+    }
 }
 
 /// Phrases qui finissent la conversation, dites seules (ou au bout de quelques mots : « ok, c’est bon »).
@@ -157,6 +163,12 @@ fn elapsed_ms(since: Instant) -> u64 {
     since.elapsed().as_millis() as u64
 }
 
+/// Ce qui finit une écoute.
+enum Heard {
+    Utterance(Vec<f32>),
+    Announcement(String),
+}
+
 /// La conversation : écoute, envoi, voix, réécoute, jusqu’à une fin.
 pub async fn converse<I: Io>(io: &I, settings: &Settings, mut stop: watch::Receiver<bool>) -> End {
     let settings = settings.clamped();
@@ -167,12 +179,18 @@ pub async fn converse<I: Io>(io: &I, settings: &Settings, mut stop: watch::Recei
     let mut heard = Instant::now();
     loop {
         io.show(Stage::Listening, None);
-        // 1. Écoute jusqu’à la fin d’une phrase.
-        let utterance = 'listen: loop {
+        let mut talking = false;
+        // 1. Écoute jusqu’à la fin d’une phrase, ou jusqu’à une annonce (jamais pendant que l’utilisateur parle).
+        let heard_now = 'listen: loop {
             tokio::select! {
                 biased;
                 _ = stopped(&mut stop) => return End::Stopped,
                 _ = tick.tick() => {}
+            }
+            if !talking {
+                if let Some(phrase) = io.announcement() {
+                    break 'listen Heard::Announcement(phrase);
+                }
             }
             let samples = io.take();
             if samples.is_empty() {
@@ -184,45 +202,55 @@ pub async fn converse<I: Io>(io: &I, settings: &Settings, mut stop: watch::Recei
             heard = Instant::now();
             for event in vad.push(&samples) {
                 match event {
-                    VadEvent::Utterance(audio) => break 'listen audio,
+                    VadEvent::Utterance(audio) => break 'listen Heard::Utterance(audio),
                     VadEvent::Idle => return End::Idle,
-                    VadEvent::Started => {}
+                    VadEvent::Started => talking = true,
                 }
             }
         };
         let ended = Instant::now();
-        io.show(Stage::Thinking, None);
-        // 2. Transcription.
-        let text = tokio::select! {
-            biased;
-            _ = stopped(&mut stop) => return End::Stopped,
-            text = io.transcribe(utterance) => text,
+        // Temps de transcription et de réponse ; rien à mesurer pour une annonce.
+        let mut timings = None;
+        let phrase = match heard_now {
+            Heard::Announcement(phrase) => {
+                vad.reset();
+                Some(phrase)
+            }
+            Heard::Utterance(utterance) => {
+                io.show(Stage::Thinking, None);
+                // 2. Transcription.
+                let text = tokio::select! {
+                    biased;
+                    _ = stopped(&mut stop) => return End::Stopped,
+                    text = io.transcribe(utterance) => text,
+                };
+                let text = match text {
+                    Ok(text) => text.trim().to_string(),
+                    Err(error) => return End::Failed(error.message),
+                };
+                vad.reset();
+                if text.is_empty() {
+                    let _ = io.take();
+                    continue;
+                }
+                if is_end_phrase(&text) {
+                    return End::Phrase;
+                }
+                let transcribed_ms = elapsed_ms(ended);
+                io.show(Stage::Thinking, Some(&text));
+                // 3. L’agent. Une panne se dit, et la conversation continue : seul l’utilisateur la coupe.
+                let phrase = tokio::select! {
+                    biased;
+                    _ = stopped(&mut stop) => return End::Stopped,
+                    phrase = io.ask(text) => phrase,
+                };
+                timings = Some((transcribed_ms, elapsed_ms(ended)));
+                phrase.unwrap_or_else(|error| {
+                    log::warn!("Conversation vocale, demande sans réponse : {}", error.message);
+                    Some(crate::i18n::tr("Je n’ai pas pu répondre. Vous pouvez réessayer."))
+                })
+            }
         };
-        let text = match text {
-            Ok(text) => text.trim().to_string(),
-            Err(error) => return End::Failed(error.message),
-        };
-        vad.reset();
-        if text.is_empty() {
-            let _ = io.take();
-            continue;
-        }
-        if is_end_phrase(&text) {
-            return End::Phrase;
-        }
-        let transcribed_ms = elapsed_ms(ended);
-        io.show(Stage::Thinking, Some(&text));
-        // 3. L’agent.
-        let phrase = tokio::select! {
-            biased;
-            _ = stopped(&mut stop) => return End::Stopped,
-            phrase = io.ask(text) => phrase,
-        };
-        let phrase = match phrase {
-            Ok(phrase) => phrase,
-            Err(error) => return End::Failed(error.message),
-        };
-        let replied_ms = elapsed_ms(ended);
         // Ce que le micro a pris pendant la réflexion ne compte pas.
         let _ = io.take();
         heard = Instant::now();
@@ -250,7 +278,9 @@ pub async fn converse<I: Io>(io: &I, settings: &Settings, mut stop: watch::Recei
                 }
                 _ = &mut voice, if !voiced => {
                     voiced = true;
-                    io.measured(Latency { transcribed_ms, replied_ms, voice_ms: elapsed_ms(ended) });
+                    if let Some((transcribed_ms, replied_ms)) = timings {
+                        io.measured(Latency { transcribed_ms, replied_ms, voice_ms: elapsed_ms(ended) });
+                    }
                 }
                 _ = tick.tick() => {
                     let samples = io.take();
@@ -300,7 +330,32 @@ fn last_latency() -> &'static Mutex<Option<Latency>> {
 
 pub fn load(state: &AppState) -> Settings {
     let stored = state.app_db.lock().ok().and_then(|db| crate::app_db::get_setting(&db, SETTING).ok().flatten());
-    stored.and_then(|value| serde_json::from_value::<Settings>(value).ok()).unwrap_or_default().clamped()
+    settings_of(stored)
+}
+
+/// Un délai d’arrêt ne vaut que s’il a été choisi : les réglages d’avant gardaient l’ancien défaut (30 s) avec les autres.
+fn settings_of(stored: Option<Value>) -> Settings {
+    let chosen = stored.as_ref().is_some_and(|value| value[IDLE_CHOSEN] == json!(true));
+    let mut settings = stored.and_then(|value| serde_json::from_value::<Settings>(value).ok()).unwrap_or_default();
+    if !chosen {
+        settings.idle_seconds = 0;
+    }
+    settings.clamped()
+}
+
+/// Phrases à dire dès que l’utilisateur se tait, pendant la conversation.
+fn announcements() -> std::sync::MutexGuard<'static, std::collections::VecDeque<String>> {
+    static WAITING: Mutex<std::collections::VecDeque<String>> = Mutex::new(std::collections::VecDeque::new());
+    WAITING.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Fait dire la phrase par la conversation en cours ; `false` s’il n’y en a pas.
+pub fn announce(phrase: &str) -> bool {
+    let slot = running();
+    if slot.is_some() {
+        announcements().push_back(phrase.to_string());
+    }
+    slot.is_some()
 }
 
 /// Le micro, la voix et l’agent d’Alfred.
@@ -349,6 +404,10 @@ impl Io for AlfredIo {
         );
         *last_latency().lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(latency);
     }
+
+    fn announcement(&self) -> Option<String> {
+        announcements().pop_front()
+    }
 }
 
 /// Démarre la conversation vocale ; sans effet si elle tourne déjà.
@@ -359,6 +418,7 @@ pub fn start(state: &Arc<AppState>) {
         if slot.is_some() {
             return;
         }
+        announcements().clear();
         *slot = Some(Running { stop: sender });
     }
     super::live_show(state, Stage::Listening, None);
@@ -436,9 +496,12 @@ pub async fn command(state: &Arc<AppState>, command: &str, args: &Value) -> AppR
                 settings.barge_in = value;
             }
             let settings = settings.clamped();
+            // Zéro : jamais. Un autre délai vient forcément d’un choix (`load` écarte l’ancien défaut).
+            let mut stored = serde_json::to_value(settings)?;
+            stored[IDLE_CHOSEN] = json!(settings.idle_seconds != 0);
             crate::blocking::run(|| -> AppResult<()> {
                 let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-                crate::app_db::set_setting(&db, SETTING, &serde_json::to_value(settings)?)
+                crate::app_db::set_setting(&db, SETTING, &stored)
             })?;
             Ok(serde_json::to_value(settings)?)
         }
@@ -808,7 +871,8 @@ mod tests {
         }
         let (_stop, receiver) = watch::channel(false);
         let end = converse(&Broken(Fake::new(scene(&[("voix", 900), ("silence", 2_000)])).transcripts(&["Bonjour"])), &settings(), receiver).await;
-        assert_eq!(end, End::Failed("L’agent ne répond pas.".into()));
+        // La panne est dite, puis Alfred réécoute : seul le silence réglé finit la conversation.
+        assert_eq!(end, End::Idle);
     }
 
     #[tokio::test(start_paused = true)]
@@ -841,7 +905,13 @@ mod tests {
 
     #[test]
     fn settings_stay_within_bounds() {
-        assert_eq!(Settings::default(), Settings { end_silence_ms: 900, idle_seconds: 30, barge_in: true });
+        assert_eq!(Settings::default(), Settings { end_silence_ms: 900, idle_seconds: 0, barge_in: true });
+        // L’ancien défaut gardé avec un autre réglage ne coupe plus la conversation ; un délai choisi, si.
+        let old = json!({ "endSilenceMs": 1_200, "idleSeconds": 30, "bargeIn": true });
+        assert_eq!(settings_of(Some(old.clone())), Settings { end_silence_ms: 1_200, idle_seconds: 0, barge_in: true });
+        let mut chosen = old;
+        chosen[IDLE_CHOSEN] = json!(true);
+        assert_eq!(settings_of(Some(chosen)).idle_seconds, 30);
         let wild = Settings { end_silence_ms: 50, idle_seconds: 5, barge_in: false }.clamped();
         assert_eq!((wild.end_silence_ms, wild.idle_seconds), (400, 10));
         assert_eq!(Settings { idle_seconds: 0, ..Settings::default() }.clamped().idle_seconds, 0, "jamais");

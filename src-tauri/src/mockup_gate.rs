@@ -7,7 +7,8 @@
 //! `approval`, et doit se trouver dans ses messages. Une nouvelle version de la maquette redemande un accord.
 //!
 //! Personne ne répond dans une tâche déléguée ou une conversation lancée par une page : le verrou ne s’applique pas
-//! tant que l’utilisateur n’y a rien écrit.
+//! tant que l’utilisateur n’y a rien écrit. Exception : Builder, à qui Alfred confie une page. Sa maquette et l’accord
+//! se gardent dans la conversation d’Alfred, où l’utilisateur répond.
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -54,6 +55,17 @@ fn with_gate<T>(state: &AppState, conversation: &str, change: impl FnOnce(&mut G
     Ok(result)
 }
 
+/// Conversation où l’utilisateur juge la maquette : celle d’Alfred quand il a confié la page à Builder.
+fn judged_in(state: &AppState, conversation: &str) -> String {
+    use crate::agents::delegation;
+    if crate::agent_roster::agent_of(state, conversation) != crate::agent_roster::BUILDER {
+        return conversation.to_string();
+    }
+    delegation::coordinator_of(state, conversation)
+        .filter(|coordinator| !delegation::runs_for_another(state, coordinator))
+        .unwrap_or_else(|| conversation.to_string())
+}
+
 /// La conversation part avec ses maquettes.
 pub fn forget(db: &Connection, conversation: &str) -> AppResult<()> {
     db.execute("DELETE FROM mockup_gates WHERE conversation = ?1", params![conversation])?;
@@ -63,7 +75,7 @@ pub fn forget(db: &Connection, conversation: &str) -> AppResult<()> {
 /// Une maquette sans défaut vient d’être montrée : elle attend l’avis de l’utilisateur, même si une version d’avant
 /// avait son accord.
 pub fn shown(state: &AppState, conversation: &str, title: &str) -> AppResult<()> {
-    with_gate(state, conversation, |gate| {
+    with_gate(state, &judged_in(state, conversation), |gate| {
         gate.mockups.retain(|mockup| !same(&mockup.title, title));
         gate.mockups.push(Mockup { title: title.to_string(), accepted: false, words: Vec::new() });
         let extra = gate.mockups.len().saturating_sub(MAX_MOCKUPS);
@@ -74,7 +86,7 @@ pub fn shown(state: &AppState, conversation: &str, title: &str) -> AppResult<()>
 /// L’utilisateur a écrit `text` : un choix de la carte vaut pour la dernière maquette montrée.
 pub fn said(state: &AppState, conversation: &str, text: &str) -> AppResult<()> {
     let text = normal(text);
-    with_gate(state, conversation, |gate| {
+    with_gate(state, &judged_in(state, conversation), |gate| {
         gate.present = true;
         if text.starts_with(&normal(REWORK)) {
             if let Some(last) = gate.mockups.last_mut() {
@@ -100,6 +112,9 @@ pub fn said(state: &AppState, conversation: &str, text: &str) -> AppResult<()> {
 /// Refuse `place_page` sans maquette acceptée. `mockup` : le titre de la maquette, s’il n’est pas celui de la page (un
 /// panneau montré avec sa page). `approval` : les mots de l’utilisateur qui valent accord.
 pub fn require(state: &AppState, conversation: &str, page: &str, mockup: Option<&str>, approval: Option<&str>) -> AppResult<()> {
+    let judged = judged_in(state, conversation);
+    let entrusted = judged != conversation;
+    let conversation = judged.as_str();
     let unattended = crate::agents::delegation::runs_for_another(state, conversation);
     let title = mockup.unwrap_or(page);
     let approval = approval.map(normal).filter(|words| !words.is_empty());
@@ -107,7 +122,11 @@ pub fn require(state: &AppState, conversation: &str, page: &str, mockup: Option<
         if unattended && !gate.present {
             return Ok(());
         }
-        let ask = format!("demande « {APPROVE} » ou « {REWORK} » (`alfred-question`), et termine ton tour");
+        let ask = if entrusted {
+            "rends `needs_information` avec le chemin de l’image dans `summary` : Alfred la montre à l’utilisateur, puis te relance avec sa réponse".to_string()
+        } else {
+            format!("demande « {APPROVE} » ou « {REWORK} » (`alfred-question`), et termine ton tour")
+        };
         let Some(found) = gate.mockups.iter_mut().find(|found| same(&found.title, title)) else {
             return Err(AppError::new(format!(
                 "Page non créée : l’utilisateur n’a pas vu de maquette « {title} ». Montre-la (`alfred mockup \"{title}\" --code -`), {ask}. Si une autre maquette la montre déjà : `--mockup \"<titre de la maquette>\"`."
@@ -210,6 +229,21 @@ mod tests {
         assert!(require(&state, "c", "Builds", None, None).is_err());
         assert!(require(&state, "c", "Builds", None, Some("c’est parfait")).is_err());
         require(&state, "c", "Builds", None, Some("oui, vas-y")).unwrap();
+    }
+
+    /// Alfred confie une page à Builder : la maquette de Builder attend l’accord donné dans la conversation d’Alfred.
+    #[test]
+    fn la_maquette_de_builder_attend_l_accord_donne_a_alfred() {
+        let (state, _dir) = crate::clients::testing::test_state();
+        crate::agents::delegation::test_entrust(&state, "alfred", "builder-1");
+        crate::agent_roster::bind_for_test(&state, "builder-1", crate::agent_roster::BUILDER);
+        said(&state, "alfred", "Crée une page Builds").unwrap();
+        let refusal = || require(&state, "builder-1", "Builds", None, None).unwrap_err().message;
+        assert!(refusal().contains("needs_information"), "{}", refusal());
+        shown(&state, "builder-1", "Builds").unwrap();
+        assert!(refusal().contains("n’est pas acceptée"));
+        said(&state, "alfred", APPROVE).unwrap();
+        require(&state, "builder-1", "Builds", None, None).unwrap();
     }
 
     #[test]

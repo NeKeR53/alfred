@@ -34,7 +34,7 @@ import {
   shift,
 } from "./navigationLayout";
 import { notify } from "./notifications";
-import { useShell } from "./store";
+import { holdSnapshot, useShell } from "./store";
 
 // ---------------------------------------------------------------------------------------------------------------
 // Annonces aux lecteurs d’écran
@@ -80,6 +80,7 @@ export function applyLayoutChange(build: (snapshot: Snapshot) => LayoutChange | 
   if (change.announce) announce(change.announce);
   const startedAt = epoch;
   inFlight += 1;
+  const release = holdSnapshot();
   const run = queue.then(async () => {
     try {
       if (startedAt !== epoch) return false;
@@ -96,6 +97,7 @@ export function applyLayoutChange(build: (snapshot: Snapshot) => LayoutChange | 
       }
     } finally {
       inFlight -= 1;
+      release();
     }
   });
   queue = run.catch(() => undefined);
@@ -115,9 +117,11 @@ export function deletePage(reference: string): Promise<boolean> {
       settingsPages: without(previous.settingsPages),
     },
   });
+  const release = holdSnapshot();
   const run = queue.then(async () => {
     try {
-      await invoke("space.deletePage", { reference });
+      // La page supprimée ne revient pas par une relecture partie avant.
+      await invoke("space.deletePage", { reference }).finally(release);
       const text = messages().shell.navigation;
       announce(text.pageDeletedAnnounce(found.page.title));
       notify({ tone: "success", title: text.pageDeleted(found.page.title), description: text.undoable });

@@ -86,6 +86,8 @@ pub enum Owner {
     Conversation { conversation: String, minutes: u32 },
     /// L’enregistrement d’une réunion.
     Meeting(String),
+    /// Le travail d’un agent dans son fil, suivi par la coquille : fermée à la fin du tour.
+    Work(String),
     /// Les tâches déléguées d’une coordinatrice.
     Delegation(String),
     /// Un passage agentique d’automatisation, dans cette conversation.
@@ -98,7 +100,7 @@ impl Owner {
     /// La conversation d’agent dont l’activité dépend, s’il y en a une.
     fn conversation(&self) -> Option<&str> {
         match self {
-            Owner::Turn(conversation) | Owner::Conversation { conversation, .. } => Some(conversation),
+            Owner::Turn(conversation) | Owner::Work(conversation) | Owner::Conversation { conversation, .. } => Some(conversation),
             Owner::Automation { conversation, .. } => Some(conversation),
             Owner::Delegation(coordinator) => Some(coordinator),
             Owner::Meeting(_) | Owner::Live => None,
@@ -160,6 +162,15 @@ pub struct View {
     pub activities: Vec<ActivityView>,
     /// Le réglage les montre et l’utilisateur ne les a pas cachées (Échap) depuis la dernière nouvelle activité.
     pub shown: bool,
+    /// Agents au travail, chacun une fois : leurs avatars se montrent au-dessus de la pastille.
+    pub workers: Vec<Worker>,
+}
+
+/// Un agent au travail.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Worker {
+    pub id: String,
+    pub name: String,
 }
 
 /// Une activité à créer.
@@ -184,9 +195,51 @@ pub struct Patch {
     pub progress: Option<Option<f64>>,
 }
 
+/// Étape en cours du plan d’un agent, mise en mots par la coquille (dans la langue de l’utilisateur).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanStep {
+    /// « 2/4 · Écrire la page » : libellé d’une activité.
+    pub label: String,
+    /// L’étape en entier, si elle tient dans la précision.
+    #[serde(default)]
+    pub detail: Option<String>,
+    /// Part des étapes faites, de 0 à 1 ; absente sans plan : le libellé dit seulement qu’il travaille.
+    #[serde(default)]
+    pub progress: Option<f64>,
+}
+
+impl PlanStep {
+    pub fn checked(self) -> AppResult<Self> {
+        Ok(Self {
+            label: check_label(&self.label)?,
+            detail: self.detail.as_deref().map(check_detail).transpose()?.flatten(),
+            progress: self.progress.map(check_progress).transpose()?,
+        })
+    }
+}
+
+/// Ce que montre l’activité d’une coordinatrice : le plan de son délégué s’il est seul, sinon le compte des tâches.
+fn delegation_look(done: usize, total: usize, plan: Option<&PlanStep>) -> (String, Option<String>, Option<f64>) {
+    match plan.filter(|_| total == 1) {
+        Some(plan) => (plan.label.clone(), plan.detail.clone(), plan.progress),
+        None => (
+            crate::i18n::tr("Je mène des tâches déléguées"),
+            Some(crate::i18n::translate(&crate::i18n::fr(format!("{done} sur {total} finies")))),
+            (total > 0).then(|| done as f64 / total as f64),
+        ),
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Registry {
     list: Vec<Activity>,
+    /// Par conversation au travail : son agent.
+    workers: std::collections::BTreeMap<String, Worker>,
+    /// Par coordinatrice : la conversation du délégué et l’étape de son plan.
+    plans: std::collections::HashMap<String, (String, PlanStep)>,
+    /// Par coordinatrice : ses tâches finies et en tout.
+    delegated: std::collections::HashMap<String, (usize, usize)>,
     /// Échap sur la pastille d’activité : cachée jusqu’à la prochaine nouvelle activité.
     hidden: bool,
 }
@@ -334,7 +387,7 @@ impl Registry {
             Owner::Conversation { conversation, minutes } => {
                 now - activity.touched_at > i64::from(*minutes) * 60_000 || !alive(conversation)
             }
-            Owner::Turn(conversation) => now - activity.touched_at > TURN_SAFETY_MS || !alive(conversation),
+            Owner::Turn(conversation) | Owner::Work(conversation) => now - activity.touched_at > TURN_SAFETY_MS || !alive(conversation),
             _ => false,
         })
     }
@@ -345,6 +398,61 @@ impl Registry {
 
     pub fn find_owner(&self, owner: &Owner) -> Option<&Activity> {
         self.list.iter().find(|activity| activity.owner == *owner)
+    }
+
+    /// Le travail d’un agent dans son fil : ouvre, met à jour ou ferme (`None`) son activité ; `true` si elle change.
+    fn set_work(&mut self, conversation: &str, source: &str, step: Option<PlanStep>, now: i64) -> bool {
+        let owner = Owner::Work(conversation.to_string());
+        let Some(step) = step else { return self.end_where(|activity| activity.owner == owner) > 0 };
+        match self.find_owner(&owner).map(|activity| activity.id.clone()) {
+            Some(id) => {
+                let patch = Patch { label: Some(step.label), detail: Some(step.detail), progress: Some(step.progress), ..Patch::default() };
+                self.update(&id, None, patch, now).is_ok()
+            }
+            None => self
+                .start(
+                    New {
+                        kind: Kind::Working,
+                        label: step.label,
+                        detail: step.detail,
+                        progress: step.progress,
+                        owner,
+                        source: source.to_string(),
+                        open: Some(Open::Conversation(conversation.to_string())),
+                    },
+                    now,
+                )
+                .is_ok(),
+        }
+    }
+
+    /// Remet l’activité d’une coordinatrice d’après ses tâches et le plan de son délégué ; `true` si elle change.
+    fn show_delegation(&mut self, coordinator: &str) -> bool {
+        let Some((done, total)) = self.delegated.get(coordinator).copied() else { return false };
+        let (label, detail, progress) = delegation_look(done, total, self.plans.get(coordinator).map(|(_, plan)| plan));
+        let owner = Owner::Delegation(coordinator.to_string());
+        let Some(known) = self.find_owner(&owner) else { return false };
+        if known.label == label && known.detail == detail && known.progress == progress {
+            return false;
+        }
+        let id = known.id.clone();
+        let patch = Patch { label: Some(label), detail: Some(detail), progress: Some(progress), ..Patch::default() };
+        self.update(&id, None, patch, now_ms()).is_ok()
+    }
+
+    /// Le plan du délégué `conversation` a avancé, ou n’est plus suivi (`None`).
+    fn set_plan(&mut self, coordinator: &str, conversation: &str, plan: Option<PlanStep>) -> bool {
+        match plan {
+            Some(plan) => {
+                self.plans.insert(coordinator.to_string(), (conversation.to_string(), plan));
+            }
+            // La fin du tour d’un délégué n’efface pas le plan d’un autre.
+            None if self.plans.get(coordinator).is_some_and(|(known, _)| known == conversation) => {
+                self.plans.remove(coordinator);
+            }
+            None => return false,
+        }
+        self.show_delegation(coordinator)
     }
 
     pub fn hide(&mut self) {
@@ -371,6 +479,12 @@ impl Registry {
                 })
                 .collect(),
             shown: show && !self.hidden && !self.list.is_empty(),
+            workers: self.workers.values().fold(Vec::new(), |mut known: Vec<Worker>, worker| {
+                if !known.contains(worker) {
+                    known.push(worker.clone());
+                }
+                known
+            }),
         }
     }
 
@@ -438,8 +552,14 @@ pub fn install(state: &Arc<AppState>) {
         loop {
             tokio::time::sleep(SWEEP_EVERY).await;
             let Some(state) = weak.upgrade() else { return };
-            let closed = registry().sweep(now_ms(), |conversation| crate::agents::session::harness_of(&state, conversation).is_some());
-            if closed > 0 {
+            let alive = |conversation: &str| crate::agents::session::harness_of(&state, conversation).is_some();
+            let gone = {
+                let mut registry = registry();
+                let before = registry.workers.len();
+                registry.workers.retain(|conversation, _| alive(conversation));
+                registry.sweep(now_ms(), alive) > 0 || registry.workers.len() != before
+            };
+            if gone {
                 changed(&state);
             }
         }
@@ -559,6 +679,27 @@ pub fn live_ended(state: &AppState) {
     end_owner(state, &Owner::Live);
 }
 
+/// Travail d’un agent suivi par la coquille : `step` absent, il a fini. Un délégué se montre dans l’activité de sa
+/// coordinatrice ; un agent dans son fil a la sienne. Rien ne se redessine si rien n’a changé.
+pub fn work(state: &AppState, conversation: &str, coordinator: Option<&str>, worker: Worker, step: Option<PlanStep>) {
+    let touched = {
+        let mut registry = registry();
+        let source = worker.name.clone();
+        let mut touched = match &step {
+            Some(_) => registry.workers.insert(conversation.to_string(), worker.clone()).as_ref() != Some(&worker),
+            None => registry.workers.remove(conversation).is_some(),
+        };
+        touched |= match coordinator {
+            Some(coordinator) => registry.set_plan(coordinator, conversation, step.filter(|step| step.progress.is_some())),
+            None => registry.set_work(conversation, &source, step, now_ms()),
+        };
+        touched
+    };
+    if touched {
+        changed(state);
+    }
+}
+
 /// Tâches déléguées en cours, par coordinatrice : (coordinatrice, finies, en tout).
 pub type DelegationProgress = Vec<(String, usize, usize)>;
 
@@ -569,23 +710,18 @@ pub fn sync_delegation(state: &AppState, working: DelegationProgress) {
         let mut registry = registry();
         let current: Vec<String> = working.iter().map(|(coordinator, _, _)| coordinator.clone()).collect();
         touched |= registry.end_where(|activity| matches!(&activity.owner, Owner::Delegation(owner) if !current.contains(owner))) > 0;
+        registry.plans.retain(|coordinator, _| current.contains(coordinator));
+        registry.delegated = working.iter().map(|(coordinator, done, total)| (coordinator.clone(), (*done, *total))).collect();
         for (coordinator, done, total) in working {
             let owner = Owner::Delegation(coordinator.clone());
-            let detail = crate::i18n::translate(&crate::i18n::fr(format!("{done} sur {total} finies")));
-            let progress = (total > 0).then(|| done as f64 / total as f64);
+            let (label, detail, progress) = delegation_look(done, total, registry.plans.get(&coordinator).map(|(_, plan)| plan));
             match registry.find_owner(&owner).map(|activity| activity.id.clone()) {
-                Some(id) => {
-                    let same = registry.get(&id).is_some_and(|known| known.detail.as_deref() == Some(detail.as_str()));
-                    if !same {
-                        let patch = Patch { detail: Some(Some(detail)), progress: Some(progress), ..Patch::default() };
-                        touched |= registry.update(&id, None, patch, now_ms()).is_ok();
-                    }
-                }
+                Some(_) => touched |= registry.show_delegation(&coordinator),
                 None => {
                     let new = New {
                         kind: Kind::Working,
-                        label: crate::i18n::tr("Je mène des tâches déléguées"),
-                        detail: Some(detail),
+                        label,
+                        detail,
                         progress,
                         owner,
                         source: "Alfred".into(),
@@ -764,7 +900,10 @@ async fn stop(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
         let registry = registry();
         let activity = registry.get(id).ok_or_else(|| AppError::new("Cette activité est déjà finie."))?;
         match &activity.owner {
-            Owner::Turn(conversation) | Owner::Conversation { conversation, .. } | Owner::Automation { conversation, .. } => {
+            Owner::Turn(conversation)
+            | Owner::Work(conversation)
+            | Owner::Conversation { conversation, .. }
+            | Owner::Automation { conversation, .. } => {
                 Stop::Interrupt(conversation.clone())
             }
             Owner::Meeting(_) => Stop::Meeting,
@@ -995,6 +1134,27 @@ mod tests {
         assert!(registry().get(&found.id).is_some(), "une erreur n’est jamais une absence");
         meeting_ended(&state, &meeting);
         assert!(registry().find_owner(&owner).is_none(), "l’enregistrement arrêté ferme l’écoute");
+    }
+
+    #[test]
+    fn the_plan_of_the_only_delegate_shows_in_the_activity() {
+        let mut registry = Registry::default();
+        registry.start(New { owner: Owner::Delegation("c1".into()), ..agent("Je mène des tâches déléguées", "c1") }, 0).unwrap();
+        registry.delegated.insert("c1".into(), (0, 1));
+        let step = |label: &str| Some(PlanStep { label: label.into(), detail: None, progress: Some(0.25) });
+        assert!(registry.set_plan("c1", "builder-1", step("2/4 · Écrire la page")));
+        assert!(!registry.set_plan("c1", "builder-1", step("2/4 · Écrire la page")), "rien de neuf : rien à redessiner");
+        let shown = registry.find_owner(&Owner::Delegation("c1".into())).unwrap();
+        assert_eq!((shown.label.as_str(), shown.progress), ("2/4 · Écrire la page", Some(0.25)));
+        // Le travail d’Alfred dans son fil a sa propre activité, qui se ferme avec lui.
+        assert!(registry.set_work("c1", "Alfred", Some(PlanStep { label: "Je travaille".into(), detail: None, progress: None }), 0));
+        assert_eq!(registry.find_owner(&Owner::Work("c1".into())).unwrap().label, "Je travaille");
+        assert!(registry.set_work("c1", "Alfred", None, 0) && !registry.set_work("c1", "Alfred", None, 0));
+        // Un autre délégué qui finit n’efface rien ; plusieurs tâches : le compte revient.
+        assert!(!registry.set_plan("c1", "autre", None));
+        registry.delegated.insert("c1".into(), (1, 2));
+        assert!(registry.show_delegation("c1"));
+        assert_eq!(registry.find_owner(&Owner::Delegation("c1".into())).unwrap().detail.as_deref(), Some("1 sur 2 finies"));
     }
 
     #[test]

@@ -14,6 +14,8 @@ import type { ResolvedPage } from "../../lib/types";
 import { type AppScreenshot, inspectApp, screenshotApp } from "../../shell/appScreenshot";
 import { notify } from "../../shell/notifications";
 import { isSecondaryWindow } from "../../shell/pageWindowMode";
+import { isCreator, useShell } from "../../shell/store";
+import { BUILDER_AGENT } from "../roster/store";
 import { flushComposerDrafts, setComposerDraft, useComposerDrafts } from "./drafts";
 import { saveBlob } from "./files";
 import { pageBrief } from "./pageBrief";
@@ -114,6 +116,8 @@ export function UiFixTool({ page }: { page: ResolvedPage; container: RefObject<H
       if (!agents.ready) await agents.load();
       const conversation = useAgents.getState().create({
         title: u.conversationTitle(page.title),
+        // Corriger une page est le métier de Builder (AP-35).
+        ...(isCreator(useShell.getState()) ? { agent: BUILDER_AGENT } : {}),
         origin: { reference: page.reference, title: page.title },
       });
       const [attachment, brief] = await Promise.all([

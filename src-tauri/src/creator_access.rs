@@ -309,7 +309,7 @@ pub async fn require_for_tool(state: &Arc<AppState>, tool: &str, args: &Value) -
     Ok(())
 }
 
-fn new_client(state: &AppState, args: &Value) -> bool {
+pub(crate) fn new_client(state: &AppState, args: &Value) -> bool {
     let id = args["client"]["id"].as_str().unwrap_or_default();
     let known: Option<PathBuf> = state.try_space().map(|space| crate::clients::client_path(&space, id));
     !known.is_some_and(|path| path.is_file())
