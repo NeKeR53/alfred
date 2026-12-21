@@ -86,7 +86,7 @@ async fn close(app: &AppHandle, label: &str) {
 }
 
 /// Taille d’ouverture de la pastille, avant que son contenu ne la mesure.
-pub const PILL_SIZE: (f64, f64) = (600.0, 64.0);
+pub const PILL_SIZE: (f64, f64) = (512.0, 64.0);
 /// Écart entre le bas de la pastille et le bas de la zone utile de l’écran (au-dessus du Dock ou de la barre des
 /// tâches).
 const BOTTOM_GAP: f64 = 16.0;
