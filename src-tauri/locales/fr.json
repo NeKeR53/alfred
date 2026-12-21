@@ -578,6 +578,7 @@
   "Créer des modules est bloqué : aucun de vos marketplaces ne vous donne le droit d’écrire.",
   "Créer des modules est bloqué : vos marketplaces n’ont pas répondu, votre droit d’écrire n’a pas pu être vérifié.",
   "créer ou modifier un brouillon chez un service (tout envoi attend votre accord)",
+  "Créer un agent ou une automatisation est le métier d’Alfred, pas le tien : tu ne fais que des pages et des modules. Dis à l’utilisateur en une phrase de le demander à Alfred, et finis ta partie.",
   "data : JSON illisible ({error}).",
   "data : un objet JSON, par exemple `{{ \"file\": \"deck.pptx\" }}`.",
   "data dépasse {0} Ko : passe un chemin de fichier plutôt que son contenu.",

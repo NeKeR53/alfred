@@ -268,6 +268,8 @@ describe("conversation d’agent · un tour", () => {
     // La méthode : la marche à suivre de l’intention, puis l’index « besoin → fichier » ; le reste n’est pas recopié.
     expect(live.options.instructions).toContain("lance `alfred guide <intention>`");
     expect(live.options.instructions).toContain("prends le fichier du besoin dans l’index");
+    // Agents et automatisations : Alfred, pas Builder (AP-37) ; le cœur le dit dans ses propres consignes.
+    expect(live.options.instructions).not.toContain("automatiser");
     expect(live.options.instructions).not.toContain("(1) l’interface s’affiche tout de suite");
     // L’agent annonce ce qu’il va faire, puis pose un plan, même sans outil de liste de tâches (`alfred plan`).
     expect(live.options.instructions).toContain("ce que tu as compris");
@@ -483,6 +485,35 @@ describe("conversation d’agent · un tour", () => {
     sessions[0].emit({ type: "status", status: "idle" });
     await vi.waitFor(() => expect(called("voice.reply.speak")).toHaveLength(1));
     expect(called("voice.reply.speak")[0]).toMatchObject({ conversation: id, text: "La page est prête." });
+  });
+
+  it("une demande dictée garde sa réponse à voix haute quand un autre message la suit (AP-38)", async () => {
+    // Un message attend dans la file : la réponse dictée se dit avant qu’il parte.
+    const id = start();
+    await useAgents.getState().send(id, { ...message("Quelle heure est-il ?"), spoken: true });
+    await useAgents.getState().send(id, message("Deux"));
+    sessions[0].emit({ type: "message", itemId: "m1", content: "Il est midi.", replace: true });
+    sessions[0].emit({ type: "status", status: "idle" });
+    await vi.waitFor(() => expect(conversation(id).turns).toHaveLength(2));
+    expect(called("voice.reply.speak")).toMatchObject([{ conversation: id, text: "Il est midi." }]);
+    // Le message suivant est tapé : il ne se dit pas.
+    sessions[0].emit({ type: "message", itemId: "m2", content: "Fait.", replace: true });
+    sessions[0].emit({ type: "status", status: "idle" });
+    await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
+    await vi.waitFor(() => expect(called("agents.verifyGate.gate")).toHaveLength(1));
+    expect(called("voice.reply.speak")).toHaveLength(1);
+  });
+
+  it("un message tapé glissé dans une réponse dictée ne la rend pas muette (AP-38)", async () => {
+    const id = start();
+    await useAgents.getState().send(id, { ...message("Cherche les tickets"), spoken: true });
+    sessions[0].emit({ type: "status", status: "responding" });
+    await useAgents.getState().send(id, message("Seulement les urgents"), { now: true });
+    expect(sessions[0].session.steer).toHaveBeenCalled();
+    sessions[0].emit({ type: "message", itemId: "m1", content: "Deux tickets urgents.", replace: true });
+    sessions[0].emit({ type: "status", status: "idle" });
+    await vi.waitFor(() => expect(called("voice.reply.speak")).toHaveLength(1));
+    expect(called("voice.reply.speak")[0]).toMatchObject({ text: "Deux tickets urgents." });
   });
 
   it("met en file un message écrit pendant que l’agent répond et l’envoie à la fin du tour", async () => {

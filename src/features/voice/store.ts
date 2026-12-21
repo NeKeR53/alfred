@@ -15,6 +15,7 @@ import {
   setVoiceEnabled,
   setVoicePreferences,
   speak,
+  speakNotification,
   startListening,
   stopListening,
   stopSpeaking,
@@ -208,7 +209,12 @@ export const useVoice = create<VoiceState>((set, get) => ({
     const status = get().status ?? (await get().refresh());
     const { speaking, dictation } = get();
     if (!status?.enabled || !status.readNotifications || speaking || dictation !== "idle") return;
-    await get().read(text);
+    bindVoiceEvents();
+    try {
+      await speakNotification(text);
+    } catch (error) {
+      notify({ title: messages().voice.errors.reading, description: message(error), tone: "error" });
+    }
   },
 }));
 

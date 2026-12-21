@@ -1124,6 +1124,11 @@ fn shared_lines(space: &Space, agent: &str) -> Vec<String> {
         "Un travail qui relève d’un autre agent ne s’ordonne pas : `alfred request_mission --agent <id> --mission \"…\" --reason \"…\"` le demande à Alfred, qui le confie ou le soumet à l’utilisateur. Sa décision arrive plus tard, comme un message.".into(),
         "Automatisations dont tu es responsable : chaque passage te laisse un compte rendu (déclencheur, étapes, décision et certitude, ce qui a été créé), sans te lancer. `alfred automation_reports` les lit : sers-t’en pour répondre à « pourquoi ce ticket ? » ou pour juger une automatisation.".into(),
     ];
+    if agent == BUILDER {
+        // Builder ne répond d’aucune automatisation et ne crée pas d’agent (AP-37).
+        lines.pop();
+        lines.push("Tu ne fais que des pages et des modules. Créer ou changer un agent ou une automatisation est le métier d’Alfred : dis à l’utilisateur en une phrase de le demander à Alfred.".into());
+    }
     if inbox_has_messages(space, agent) {
         lines.push("Des informations d’autres agents t’attendent dans ton carnet (`alfred notebook_read --path inbox.md`).".into());
     }
@@ -1527,6 +1532,20 @@ pub fn refuses_build(state: &AppState, conversation: &str, name: &str, new_clien
     }))
 }
 
+/// Outils d’équipe refusés à Builder et à ses délégués : il ne fait que des pages et des modules (AP-37).
+const TEAM_TOOLS: [&str; 3] = ["propose_agent", "create_automation", "remove_automation"];
+
+/// Agent ou automatisation demandé à Builder : refusé, avec le chemin vers Alfred. Un délégué l’est déjà par
+/// `delegation::refuses_delegate`, qui le renvoie à son rapport.
+pub fn refuses_team(state: &AppState, conversation: &str, name: &str) -> Option<AppError> {
+    if !TEAM_TOOLS.contains(&name) || !builds(state, conversation) || crate::agent_tools::scope_of(state, conversation).is_some() {
+        return None;
+    }
+    Some(AppError::new(crate::i18n::fr(
+        "Créer un agent ou une automatisation est le métier d’Alfred, pas le tien : tu ne fais que des pages et des modules. Dis à l’utilisateur en une phrase de le demander à Alfred, et finis ta partie.",
+    )))
+}
+
 /// Les outils des agents forment un groupe : une seule ligne dans l’aide courte de la CLI (`alfred help`).
 fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
     json!({ "name": name, "description": description, "group": "agents",
@@ -1919,6 +1938,31 @@ mod tests {
         assert!(refused.contains("send_to_agent --agent builder"), "{refused}");
         let report = crate::agent_tools::run_tool(&state, "aide-alfred", "place_page", &json!({ "title": "X" })).await.unwrap_err().message;
         assert!(report.contains("needs_information"), "{report}");
+    }
+
+    /// AP-37 : agents et automatisations se demandent à Alfred ; Builder ne fait que des pages et des modules.
+    #[tokio::test]
+    async fn builder_creates_neither_agent_nor_automation() {
+        let (state, _dir) = test_state();
+        crate::app_db::set_setting(&lock_db(&state).unwrap(), crate::creator_access::PROFILE_SETTING, &json!("creator")).unwrap();
+        let bound = bind(&state, "builder-1", BUILDER).unwrap();
+        assert!(bound["instructions"].as_str().unwrap().contains("est le métier d’Alfred"), "{bound}");
+        crate::agents::delegation::test_entrust(&state, "builder-1", "aide-builder");
+        let listed = |conversation: &str| -> Vec<String> {
+            crate::agent_tools::tools(&state, conversation).iter().filter_map(|tool| tool["name"].as_str().map(str::to_string)).collect()
+        };
+        for name in TEAM_TOOLS {
+            assert!(listed("fil").iter().any(|tool| tool == name), "Alfred garde {name}");
+            assert!(refuses_team(&state, "fil", name).is_none(), "{name}");
+            for builder in ["builder-1", "aide-builder"] {
+                assert!(!listed(builder).iter().any(|tool| tool == name), "{builder} {name}");
+                assert!(crate::agent_tools::run_tool(&state, builder, name, &json!({ "name": "Veille", "mission": "Suivre." })).await.is_err(), "{builder} {name}");
+            }
+        }
+        let refused = crate::agent_tools::run_tool(&state, "builder-1", "propose_agent", &json!({ "name": "Veille", "mission": "Suivre." })).await.unwrap_err();
+        assert!(refused.message.contains("métier d’Alfred"), "{}", refused.message);
+        assert!(all(&state).unwrap().iter().all(|agent| agent.built_in), "rien n’est créé");
+        assert!(listed("builder-1").iter().any(|tool| tool == "list_automations"), "il lit encore les automatisations d’un module");
     }
 
     #[test]
