@@ -31,7 +31,14 @@ vi.mock("./store", () => ({
 vi.mock("./threadActions", () => ({ ensureThread: async (agent: string) => `fil-${agent}` }));
 
 import { useNotifications } from "../../shell/notifications";
-import { RELAUNCH_MESSAGE, RESUME_MESSAGE, RETURN_CONTRACT, runReadyTasks, stopDelegates } from "./delegation";
+import {
+  RELAUNCH_MESSAGE,
+  RESUME_MESSAGE,
+  RETURN_CONTRACT,
+  runReadyTasks,
+  stopDelegates,
+  stopEntrusted,
+} from "./delegation";
 import { listModels } from "./harness";
 import { INTERFACE_ID } from "./harness/native";
 import { modelChoiceLabel } from "./panel/agentPreferences";
@@ -350,7 +357,9 @@ describe("la coordinatrice pilote ses délégués", () => {
 
 describe("arrêt des délégués d’une coordinatrice", () => {
   it("arrête chaque délégué que Rust rend encore au travail", async () => {
-    mocks.invoke.mockImplementation(async (command: string) => (command === "agents.tasks.stop" ? ["d1", "d2"] : null));
+    mocks.invoke.mockImplementation(async (command: string) =>
+      command === "agents.tasks.stop" ? { running: ["d1", "d2"], turns: [], tasks: ["t1", "t2"] } : null,
+    );
     await stopDelegates("coord");
     expect(mocks.agents.cancel.mock.calls).toEqual([["d1"], ["d2"]]);
   });
@@ -366,6 +375,80 @@ describe("arrêt des délégués d’une coordinatrice", () => {
     expect(useNotifications.getState().items).toContainEqual(
       expect.objectContaining({ title: "Délégués non arrêtés", description: "Base indisponible", tone: "error" }),
     );
+  });
+});
+
+describe("« Arrêter » Alfred arrête tout ce qu’il a confié (AP-80)", () => {
+  it("la mission en cours dans le fil d’un agent s’arrête, ce que l’utilisateur y attend reste", async () => {
+    mailsThread([{ ...turn("running"), id: "mission-s1:1" }]);
+    mocks.agents.runtime = {
+      "fil-mails": { status: "responding", queued: [{ id: "à moi" }, { id: "task:s2:1" }] },
+      coord: { status: "idle", queued: [{ id: "task:s1:1" }, { id: "ma question" }] },
+    };
+    mocks.invoke.mockImplementation(async (command: string) =>
+      command === "agents.tasks.stop"
+        ? {
+            running: ["worker"],
+            turns: [
+              { conversation: "coord", turn: "task:s1:" },
+              { conversation: "fil-mails", turn: "mission-s1:" },
+              { conversation: "fil-mails", turn: "task:s2:" },
+            ],
+            tasks: ["s1", "s2"],
+          }
+        : null,
+    );
+    await stopEntrusted("coord");
+    expect(mocks.agents.cancel.mock.calls.flat().sort()).toEqual(["fil-mails", "worker"]);
+    expect(mocks.agents.unqueue.mock.calls).toEqual([
+      ["coord", "task:s1:1"],
+      ["fil-mails", "task:s2:1"],
+    ]);
+  });
+
+  it("un tour de l’utilisateur dans le fil de l’agent n’est pas coupé", async () => {
+    mailsThread([
+      { ...turn("done"), id: "mission-s3:1" },
+      { ...turn("running"), id: "à moi" },
+    ]);
+    mocks.invoke.mockResolvedValue({
+      running: [],
+      turns: [{ conversation: "fil-mails", turn: "mission-s3:" }],
+      tasks: ["s3"],
+    });
+    await stopEntrusted("coord");
+    expect(mocks.agents.cancel).not.toHaveBeenCalled();
+  });
+
+  it("un compte rendu déjà en route quand l’arrêt arrive ne relance pas Alfred", async () => {
+    mocks.agents.loaded.coord = { ...mocks.agents.loaded.coord, archived: false, turns: [] };
+    let rendre: (value: unknown) => void = () => undefined;
+    let claims = [{ ...claimed({}), id: "s4" }];
+    mocks.invoke.mockImplementation(async (command: string) => {
+      if (command === "agents.tasks.claim") return claims.splice(0);
+      if (command === "agents.tasks.report") return new Promise((resolve) => (rendre = resolve));
+      return command === "agents.tasks.stop" ? { running: [], turns: [], tasks: ["s4"] } : null;
+    });
+    const done = runReadyTasks();
+    await settle();
+    await stopEntrusted("coord");
+    rendre({ coordinator: "coord", message: "Rapport" });
+    await done;
+    expect(mocks.agents.send).not.toHaveBeenCalledWith("coord", expect.anything(), expect.anything());
+    // Relancée ensuite, la tâche rend compte comme avant.
+    claims = [{ ...claimed({}), id: "s4" }];
+    const again = runReadyTasks();
+    await settle();
+    rendre({ coordinator: "coord", message: "Rapport" });
+    await again;
+    expect(mocks.agents.send).toHaveBeenCalledWith("coord", expect.anything(), expect.anything());
+  });
+
+  it("un délégué qui refuse de s’arrêter se dit, les autres s’arrêtent quand même", async () => {
+    mocks.invoke.mockResolvedValue({ running: ["d1", "d2"], turns: [], tasks: [] });
+    mocks.agents.cancel.mockRejectedValueOnce(new Error("Refusé"));
+    await expect(stopEntrusted("coord")).rejects.toThrow("Refusé");
+    expect(mocks.agents.cancel).toHaveBeenCalledTimes(2);
   });
 });
 

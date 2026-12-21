@@ -360,7 +360,7 @@ export function Composer({
   const t = useT();
   const c = t.agent.composer;
   const send = useAgents((state) => state.send);
-  const cancel = useAgents((state) => state.cancel);
+  const stop = useAgents((state) => state.stop);
   const unqueue = useAgents((state) => state.unqueue);
   const sendQueuedNow = useAgents((state) => state.sendQueuedNow);
   const retry = useAgents((state) => state.retry);
@@ -647,7 +647,9 @@ export function Composer({
         runningPlaceholder={dictating}
         triggers={triggers}
         isRunning={responding}
-        onStop={() => void cancel(conversationId)}
+        onStop={() =>
+          void stop(conversationId).catch((error) => failure(messages().agent.list.delegatesNotStopped, error))
+        }
         canResume={canResume}
         onResume={() => void retry(conversationId).catch((error) => failure(t.agent.transcript.notSent, error))}
         isPending={attaching}

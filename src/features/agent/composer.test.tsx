@@ -320,15 +320,15 @@ describe("envoi", () => {
   });
 
   it("pendant une réponse : Échap arrête l’agent, Entrée envoie maintenant, Ctrl+Entrée met en file", async () => {
-    const cancel = vi.fn(async () => undefined);
+    const stop = vi.fn(async () => undefined);
     const send = vi.fn(async () => undefined);
-    useAgents.setState({ cancel, send } as never);
+    useAgents.setState({ stop, send } as never);
     const user = userEvent.setup();
     render(<Composer conversation={conversation("a")} responding />);
     const input = await editor();
     await user.click(input);
     await user.keyboard("{Escape}");
-    expect(cancel).toHaveBeenCalledWith("a");
+    expect(stop).toHaveBeenCalledWith("a");
     await user.keyboard("Tout de suite{Enter}");
     await waitFor(() =>
       expect(send).toHaveBeenLastCalledWith("a", expect.objectContaining({ text: "Tout de suite" }), { now: true }),

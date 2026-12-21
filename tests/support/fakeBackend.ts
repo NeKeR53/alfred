@@ -547,6 +547,7 @@ export class FakeBackend {
       return { interrupted: false };
     },
     "voice.speak.stop": () => null,
+    "voice.hush": () => null,
     // Réponse à une demande dictée (AP-11, `voice/reply.rs`) : la phrase de `say`, ou un filet simplifié — le premier
     // paragraphe en prose courte, sinon « J’ai répondu dans la conversation. ». Le vrai filet est testé côté Rust.
     "voice.reply.speak": (args) => {
@@ -721,7 +722,7 @@ export class FakeBackend {
     "agents.watches.cancel": () => null,
     "agents.watches.delivered": () => null,
     "agents.watches.cancelConversation": () => null,
-    "agents.tasks.stop": () => [],
+    "agents.tasks.stop": () => ({ running: [], turns: [], tasks: [] }),
     "agents.tasks.links": () => ({ delegates: [], coordinators: [] }),
     "agents.coordinator.set": () => null,
     "agents.skills": () => [],

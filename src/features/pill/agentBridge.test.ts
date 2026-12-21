@@ -24,6 +24,8 @@ const store = vi.hoisted(() => ({
   queued: [] as Array<{ id: string }>,
   relaunched: [] as string[],
   threads: [] as string[],
+  stopped: [] as string[],
+  cancelled: [] as string[],
   thread: "fil-alfred",
 }));
 
@@ -49,6 +51,8 @@ vi.mock("../agent/store", () => ({
         queueMicrotask(() => store.finish?.({ id: queuedId, status: "done", text: "C’est fait." }));
       },
       ready: true,
+      stop: async (id: string) => void store.stopped.push(id),
+      cancel: async (id: string) => void store.cancelled.push(id),
       ensureLoaded: async () => {
         if (store.loadError) delete store.loaded[store.thread];
       },
@@ -91,7 +95,8 @@ const noted = vi.hoisted(() => [] as unknown[][]);
 vi.mock("../agent/userWords", () => ({ noteUserWords: (...args: unknown[]) => noted.push(args) }));
 vi.mock("./work", () => ({ bindWork: () => () => undefined }));
 
-import { runPillRequest } from "./agentBridge";
+import { invoke } from "../../lib/native";
+import { runPillRequest, runPillStop } from "./agentBridge";
 
 beforeEach(() => {
   store.created.length = 0;
@@ -176,4 +181,21 @@ it("un message glissé dans la réponse ne laisse pas la pastille sans réponse 
   store.steered = true;
   const answer = await runPillRequest({ ...request, requestId: "r9", conversation: "pastille-1", pastille: true });
   expect(answer).toMatchObject({ status: "done", text: "C’est fait." });
+});
+
+it("« Arrêter » dans la pastille arrête l’agent et tout ce qu’il a confié, voix comprise (AP-80)", async () => {
+  await runPillStop({ requestId: "s1", conversation: "fil-alfred" });
+  expect(store.stopped).toEqual(["fil-alfred"]);
+  vi.mocked(invoke).mockImplementation(async (command: string) =>
+    command === "agents.tasks.stop" ? { running: ["worker"], turns: [], tasks: ["t1"] } : null,
+  );
+  await runPillStop({ requestId: "s2", coordinator: "fil-alfred" });
+  expect(store.cancelled).toEqual(["worker"]);
+  expect(invoke).toHaveBeenCalledWith("voice.hush");
+  // Un refus du cœur revient à la pastille, qui le dit.
+  vi.mocked(invoke).mockImplementation(async (command: string) => {
+    if (command === "agents.tasks.stop") throw new Error("Base indisponible");
+    return null;
+  });
+  await expect(runPillStop({ requestId: "s3", coordinator: "fil-alfred" })).rejects.toThrow("Base indisponible");
 });

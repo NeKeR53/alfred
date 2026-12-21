@@ -124,6 +124,9 @@ const running = new Set<string>();
 /** Tâches dont cette interface attend le tour du délégué (et pas encore le rapport) : elles reçoivent une précision. */
 const listening = new Map<string, string>();
 
+/** Tâches arrêtées par l’utilisateur (AP-80) : leur compte rendu en route ne relance pas la coordinatrice. */
+const stopped = new Set<string>();
+
 /** Contrat de retour d’un tour fini du délégué. */
 function contractOf(turn: Turn) {
   const message = lastAssistantText(turn);
@@ -142,7 +145,7 @@ function contractOf(turn: Turn) {
 async function notifyCoordinator(coordinator: string, message: string, taskId: string) {
   await useAgents.getState().ensureLoaded(coordinator);
   const conversation = useAgents.getState().loaded[coordinator];
-  if (conversation?.archived !== false) return;
+  if (conversation?.archived !== false || stopped.has(taskId)) return;
   // Alfred rend compte de vive voix de ce qu’il a confié, même demandé au clavier (AP-51).
   const alfred = conversation.thread === true && (conversation.agent ?? ALFRED_AGENT) === ALFRED_AGENT;
   const spoken = alfred || isSpokenRequest(requestTurn(conversation.turns)?.user);
@@ -176,6 +179,8 @@ async function reportTask(task: ClaimedTask, contract: Record<string, unknown>, 
  * fait le rapport.
  */
 async function runTurn(task: ClaimedTask, conversation: string, text: string) {
+  // Arrêtée pendant que sa conversation s’ouvrait : son message ne part pas.
+  if (stopped.has(task.id)) return;
   const done = waitForTurn(conversation);
   listening.set(task.id, conversation);
   try {
@@ -301,8 +306,9 @@ function missionMessage(task: ClaimedTask, text: string, goal?: string) {
 
 /** Mène la mission dans le fil jusqu’à son compte rendu ; `text` absent : elle y est déjà, en file ou en cours. */
 async function runMission(task: ClaimedTask, thread: string, text?: string, goal?: string) {
+  if (stopped.has(task.id)) return;
   const { removed, release } = removedFromQueue(task.id, thread);
-  const stopped = new Promise<"stopped">((resolve) => {
+  const halted = new Promise<"stopped">((resolve) => {
     missions.set(task.id, { thread, stop: () => resolve("stopped") });
   });
   const done = missionTurn(task.id, thread, removed);
@@ -316,7 +322,7 @@ async function runMission(task: ClaimedTask, thread: string, text?: string, goal
       if (waiting && (store.runtime[thread]?.status ?? "idle") === "idle")
         await store.sendQueuedNow(thread, waiting.id);
     }
-    const turn = await Promise.race([done, stopped]);
+    const turn = await Promise.race([done, halted]);
     listening.delete(task.id);
     // Arrêtée par la coordinatrice : elle n’attend pas de rapport.
     if (turn === "stopped") return;
@@ -535,6 +541,8 @@ async function runAction(task: ClaimedTask) {
 async function runTask(task: ClaimedTask) {
   if (running.has(task.id)) return;
   running.add(task.id);
+  // Relancée, elle compte de nouveau.
+  if (task.launch !== "report") stopped.delete(task.id);
   try {
     if (task.launch === "report") await notifyCoordinator(task.coordinator, task.message ?? "", task.id);
     else if (task.launch === "resume") await resumeTask(task);
@@ -595,19 +603,46 @@ export async function setCoordinator(
   useAgents.getState().update(conversationId, { coordinator: on || undefined });
 }
 
-/** La coordinatrice est arrêtée ou archivée : ses tâches non finies sont annulées et ses délégués arrêtés. */
-export async function stopDelegates(coordinatorId: string) {
-  let running: string[] | null;
-  try {
-    running = await invoke<string[] | null>("agents.tasks.stop", { coordinator: coordinatorId });
-  } catch (error) {
-    // Un arrêt refusé ne passe pas pour « aucun délégué » : ils tournent encore, l’utilisateur le sait.
-    notify({ title: messages().agent.list.delegatesNotStopped, description: errorMessage(error), tone: "error" });
-    return;
+/** Ce que le cœur a arrêté (`delegation.rs`, `Stopped`). `turn` : début de l’identifiant des tours à couper. */
+interface Stopped {
+  running: string[];
+  turns: { conversation: string; turn: string }[];
+  tasks: string[];
+}
+
+/**
+ * Arrête tout ce que la conversation a confié (AP-80) : ses délégués, ses missions, et ce qu’elles ont confié à leur
+ * tour. Ce qui attendait à cause d’eux quitte les files ; un compte rendu tardif ne relance personne. Rejette si un
+ * arrêt est refusé, après avoir arrêté tout le reste.
+ */
+export async function stopEntrusted(coordinatorId: string) {
+  const result = await invoke<Stopped | null>("agents.tasks.stop", { coordinator: coordinatorId });
+  if (!result) return;
+  const store = useAgents.getState();
+  for (const task of result.tasks) {
+    stopped.add(task);
+    missions.get(task)?.stop();
   }
-  for (const conversation of running ?? [])
-    await useAgents
-      .getState()
-      .cancel(conversation)
-      .catch(() => undefined);
+  const turns = new Map<string, string[]>();
+  for (const { conversation, turn } of result.turns)
+    turns.set(conversation, [...(turns.get(conversation) ?? []), turn]);
+  const cut = new Set(result.running);
+  for (const [conversation, prefixes] of turns) {
+    const concerns = (id: string) => prefixes.some((prefix) => id.startsWith(prefix));
+    for (const item of store.runtime[conversation]?.queued ?? [])
+      if (concerns(item.id)) store.unqueue(conversation, item.id);
+    const last = store.loaded[conversation]?.turns?.at(-1);
+    if (last?.status === "running" && concerns(last.id)) cut.add(conversation);
+  }
+  const refused = (await Promise.allSettled([...cut].map((conversation) => store.cancel(conversation)))).find(
+    (outcome) => outcome.status === "rejected",
+  );
+  if (refused) throw refused.reason;
+}
+
+/** La coordinatrice est archivée : ce qu’elle a confié s’arrête. Un arrêt refusé se dit : les délégués tournent encore. */
+export async function stopDelegates(coordinatorId: string) {
+  await stopEntrusted(coordinatorId).catch((error: unknown) =>
+    notify({ title: messages().agent.list.delegatesNotStopped, description: errorMessage(error), tone: "error" }),
+  );
 }

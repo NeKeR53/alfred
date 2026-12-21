@@ -497,6 +497,8 @@ struct Entry {
     harness: Harness,
     /// Interface qui a ouvert la session (`StartOptions::owner`).
     owner: Option<String>,
+    /// Tour en cours, ou le dernier : ce que l’agent confie retient d’où vient la demande (AP-80).
+    turn: Mutex<Option<String>>,
 }
 
 /// Session ouverte pour `conversation`, retrouvée par le jeton de ses outils.
@@ -530,6 +532,11 @@ pub fn autonomy_of(state: &AppState, conversation: &str) -> Option<Autonomy> {
 /// session.
 pub fn harness_of(state: &AppState, conversation: &str) -> Option<Harness> {
     entry_of(state, conversation).map(|entry| entry.harness.clone())
+}
+
+/// Tour de la conversation auquel l’agent travaille (`TASK_TURN`, `MISSION_TURN`… de la coquille) ; `None` sans session.
+pub fn turn_of(state: &AppState, conversation: &str) -> Option<String> {
+    entry_of(state, conversation).and_then(|entry| entry.turn.lock().ok()?.clone())
 }
 
 /// Interface qui tient la session ouverte pour `conversation` ; `None` sans session ou sans interface connue.
@@ -890,7 +897,7 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
     sessions()
         .lock()
         .map_err(|_| gone())?
-        .insert(handle.clone(), Arc::new(Entry { driver, token, sink: own_sink, autonomy, cwd, harness, owner }));
+        .insert(handle.clone(), Arc::new(Entry { driver, token, sink: own_sink, autonomy, cwd, harness, owner, turn: Mutex::new(None) }));
     Ok(json!({ "handle": handle, "sessionId": session_id }))
 }
 
@@ -923,6 +930,12 @@ async fn send(args: &Value, steer: bool) -> AppResult<Value> {
     let files = files_of(args)?;
     let client_id: Option<String> = crate::error::opt_arg(args, "clientId")?;
     let entry = entry(&handle)?;
+    // Un message glissé dans la réponse n’ouvre pas de tour : la demande d’origine reste la première.
+    if !steer {
+        if let Ok(mut turn) = entry.turn.lock() {
+            turn.clone_from(&client_id);
+        }
+    }
     match (&entry.driver, steer) {
         (Driver::Claude(claude), false) => claude.send(&text, &files, client_id.as_deref()),
         (Driver::Codex(codex), false) => codex.send(&text, &files, client_id.as_deref()).await,

@@ -2103,6 +2103,23 @@ demandée à la voix. Modifie AP-62.
 - **Limites.** macOS ne dit pas le niveau du son : une application qui garde sa sortie ouverte sans rien jouer fait taire
   Alfred. Une page d’Alfred qui joue du son sous macOS compte comme une autre application. Le journal dit la raison.
 
+### AP-80. « Arrêter » Alfred arrête tout ce qu’il a lancé
+
+Demande (2026-12-21) : « j’ai mis stop et j’ai encore des trucs qui se font, je ne peux même pas contrôler Alfred ».
+Complète AP-46 et AP-66. Aucun élément visuel ne change.
+
+- **Un arrêt, toute la chaîne** (`stop`, `stopEntrusted`, `delegation::stop`). Le bouton de la saisie, Échap dans la saisie
+  et « Arrêter » dans la pastille coupent la réponse, ses missions, ses workers, et ce que ces missions ont confié à leur
+  tour, même si la mission a déjà rendu son compte rendu.
+- **Rien ne repart.** Les comptes rendus en attente quittent la file. Un compte rendu en route au moment de l’arrêt est
+  ignoré ; il reste lisible par `task_status`.
+- **La voix se coupe**, avec les phrases qui attendaient leur tour (`voice.hush`).
+- **Ce qui continue** : les automatisations, les suivis programmés, et ce que l’utilisateur a demandé lui-même à un agent
+  dans son fil (AP-46). Chaque tâche garde le tour qui l’a demandée (`asked_in`) : c’est lui qui dit à quelle mission elle
+  appartient. Une tâche lancée avant cette version n’en a pas : elle s’arrête depuis le fil de son agent.
+- **Arrêter un agent** arrête de même ses propres délégués. Arrêter un worker ne coupe pas la voix d’Alfred.
+- **Un arrêt refusé se dit** : notification dans la page, phrase dans la pastille. Tout le reste est arrêté quand même.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -2148,6 +2165,7 @@ demandée à la voix. Modifie AP-62.
 41. AP-70 : l’écoute s’anime dès le départ.
 42. AP-71 : un raccourci fait une seule chose.
 43. AP-72 : en appel, ou pendant un autre son, Alfred montre seulement.
+44. AP-80 : « Arrêter » Alfred arrête tout ce qu’il a lancé.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

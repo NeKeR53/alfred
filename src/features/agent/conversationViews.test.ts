@@ -127,6 +127,33 @@ describe("conversation Alfred liée à un module", () => {
   });
 });
 
+describe("« Arrêter » (AP-80)", () => {
+  it("coupe la réponse, la voix d’un fil, et tout ce que la conversation a confié", async () => {
+    const id = start();
+    useAgents.getState().update(id, { thread: true });
+    void useAgents.getState().send(id, { text: "Lis mes mails", attachments: [], contexts: [] });
+    await vi.waitFor(() => expect(conversation(id).turns.at(-1)?.status).toBe("running"));
+    await useAgents.getState().stop(id);
+    expect(conversation(id).turns.at(-1)?.status).toBe("cancelled");
+    expect(commands).toContainEqual(["agents.tasks.stop", { coordinator: id }]);
+    expect(commands.some(([command]) => command === "voice.hush")).toBe(true);
+  });
+
+  it("arrêter un worker ne coupe pas la voix d’Alfred ; un refus se dit, la réponse coupée quand même", async () => {
+    const id = start();
+    void useAgents.getState().send(id, { text: "Lis mes mails", attachments: [], contexts: [] });
+    await vi.waitFor(() => expect(conversation(id).turns.at(-1)?.status).toBe("running"));
+    native.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
+      commands.push([command, args]);
+      if (command === "agents.tasks.stop") throw new Error("Base indisponible");
+      return null;
+    });
+    await expect(useAgents.getState().stop(id)).rejects.toThrow("Base indisponible");
+    expect(conversation(id).turns.at(-1)?.status).toBe("cancelled");
+    expect(commands.some(([command]) => command === "voice.hush")).toBe(false);
+  });
+});
+
 describe("lien de vue dans un message", () => {
   const follow = (id: string, title: string, target: string) => followViewLink(id, viewHref(title, target));
 

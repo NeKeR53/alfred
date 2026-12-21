@@ -109,6 +109,9 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("_alfred_agent_tasks", "passage_done", "INTEGER NOT NULL DEFAULT 0"),
     // Mission menée dans le fil unique de son agent (AP-46) : `conversation` est ce fil, pas celle d’un délégué.
     ("_alfred_agent_tasks", "in_thread", "INTEGER NOT NULL DEFAULT 0"),
+    // Tour de la coordinatrice qui a confié la tâche : arrêter Alfred suit la chaîne par lui (AP-80). Absent : la
+    // tâche n’est rattachée à aucune mission.
+    ("_alfred_agent_tasks", "asked_in", "TEXT"),
 ];
 
 fn open(space: &Space) -> AppResult<Connection> {
@@ -826,6 +829,7 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
         |row| row.get(0),
     )?;
     let now = now_ms();
+    let asked_in = super::session::turn_of(state, coordinator);
     let mut ids: BTreeMap<String, String> = BTreeMap::new();
     for (offset, &i) in order.iter().enumerate() {
         let task = &tasks[i];
@@ -835,8 +839,8 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
         let harness = &chosen[i];
         db.execute(
             "INSERT INTO _alfred_agent_tasks (id, coordinator, request_id, key, goal, cwd, mode, depends, provider, model,
-               status, position, created_at, updated_at, effort, module, agent, passage)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14, ?15, ?16, ?17)",
+               status, position, created_at, updated_at, effort, module, agent, passage, asked_in)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14, ?15, ?16, ?17, ?18)",
             params![
                 id,
                 coordinator,
@@ -855,6 +859,7 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
                 task.module,
                 perimeter.agent.as_deref().or(perimeter.entrusted(task)),
                 perimeter.passage,
+                asked_in,
             ],
         )?;
         ids.insert(task.key.clone(), id);
@@ -1669,30 +1674,86 @@ pub fn defer(state: &AppState, id: &str, text: &str) -> AppResult<()> {
     Ok(())
 }
 
-/// La coordinatrice est arrêtée ou archivée : ses tâches non finies sont annulées. Rend les conversations des
-/// délégués en cours, que la coquille arrête.
-pub fn stop(state: &AppState, coordinator: &str) -> AppResult<Vec<String>> {
-    let db = open(&state.space()?)?;
-    let mut statement = db.prepare(
-        "SELECT conversation FROM _alfred_agent_tasks
-         WHERE coordinator = ?1 AND status = 'running' AND conversation IS NOT NULL AND in_thread = 0",
-    )?;
-    let running: Vec<String> = statement.query_map([coordinator], |row| row.get(0))?.collect::<Result<_, _>>()?;
-    // Une mission dans un fil : seul son tour s’arrête, pas ce que l’utilisateur y a demandé d’autre (AP-46).
-    let mut statement = db.prepare(
-        "SELECT id FROM _alfred_agent_tasks WHERE coordinator = ?1 AND status IN ('running', 'interrupted') AND in_thread = 1",
-    )?;
-    let missions: Vec<String> = statement.query_map([coordinator], |row| row.get(0))?.collect::<Result<_, _>>()?;
-    for id in missions {
-        stop_one(&db, coordinator, &id)?;
+/// Ce qu’un arrêt a coupé : les conversations de délégués à interrompre, et les tours à couper dans les fils (`turn` :
+/// début de l’identifiant). `tasks` : toutes les tâches de la chaîne, dont un compte rendu tardif ne relance personne.
+#[derive(Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Stopped {
+    pub running: Vec<String>,
+    pub turns: Vec<StoppedTurn>,
+    pub tasks: Vec<String>,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct StoppedTurn {
+    pub conversation: String,
+    pub turn: String,
+}
+
+/// La coordinatrice est arrêtée ou archivée (AP-80) : tout ce qu’elle a confié s’arrête avec elle, et ce que ses
+/// missions ont confié à leur tour. Une mission peut avoir rendu son compte rendu et laisser un délégué au travail : la
+/// chaîne se suit donc aussi par les tâches finies. Ne sont pas touchés : les passages d’automatisation, et ce que
+/// l’utilisateur a demandé lui-même à un agent dans son fil (AP-46).
+pub fn stop(state: &AppState, coordinator: &str) -> AppResult<Stopped> {
+    struct Known {
+        id: String,
+        coordinator: String,
+        working: bool,
+        running: bool,
+        conversation: Option<String>,
+        thread: bool,
+        asked_in: Option<String>,
     }
-    db.execute(
-        "UPDATE _alfred_agent_tasks SET status = 'cancelled', summary = coalesce(summary, 'Arrêtée avec la coordinatrice.')
-         WHERE coordinator = ?1 AND status IN ('waiting', 'ready', 'running', 'interrupted')",
-        [coordinator],
-    )?;
+    let mut db = open(&state.space()?)?;
+    let db = db.transaction()?;
+    let known: Vec<Known> = {
+        let mut statement = db.prepare(
+            "SELECT id, coordinator, status, conversation, in_thread, asked_in FROM _alfred_agent_tasks WHERE passage IS NULL",
+        )?;
+        let rows = statement.query_map([], |row| {
+            let status: String = row.get(2)?;
+            Ok(Known {
+                id: row.get(0)?,
+                coordinator: row.get(1)?,
+                working: WORKING.contains(&status.as_str()),
+                running: status == "running",
+                conversation: row.get(3)?,
+                thread: row.get(4)?,
+                asked_in: row.get(5)?,
+            })
+        })?;
+        rows.collect::<Result<_, _>>()?
+    };
+    let mut stopped = Stopped::default();
+    let mut chain: Vec<&Known> = known.iter().filter(|task| task.coordinator == coordinator).collect();
+    let mut seen: HashSet<&str> = chain.iter().map(|task| task.id.as_str()).collect();
+    while let Some(task) = chain.pop() {
+        // Les tours que cette tâche a ouverts : son compte rendu chez sa coordinatrice, sa mission dans un fil.
+        let mut opened = vec![StoppedTurn { conversation: task.coordinator.clone(), turn: format!("task:{}:", task.id) }];
+        if let (true, Some(thread)) = (task.thread, &task.conversation) {
+            opened.push(StoppedTurn { conversation: thread.clone(), turn: format!("mission-{}:", task.id) });
+        }
+        for next in &known {
+            let asked = |turn: &StoppedTurn| {
+                next.coordinator == turn.conversation && next.asked_in.as_deref().is_some_and(|id| id.starts_with(&turn.turn))
+            };
+            if !seen.contains(next.id.as_str()) && opened.iter().any(asked) {
+                seen.insert(&next.id);
+                chain.push(next);
+            }
+        }
+        if task.working {
+            stop_one(&db, &task.coordinator, &task.id)?;
+        }
+        if let (true, false, Some(conversation)) = (task.running, task.thread, &task.conversation) {
+            stopped.running.push(conversation.clone());
+        }
+        stopped.turns.append(&mut opened);
+        stopped.tasks.push(task.id.clone());
+    }
+    db.commit()?;
     state.emit("agent:tasks", json!({ "coordinator": coordinator }));
-    Ok(running)
+    Ok(stopped)
 }
 
 /// Délégués d’une coordinatrice et coordinatrice d’un délégué, pour la liste des conversations.
@@ -1953,7 +2014,7 @@ fn commands(state: &AppState, command: &str, args: &Value) -> Option<AppResult<V
             let full: String = opt_arg(args, "text")?.unwrap_or_default();
             report(state, &arg::<String>(args, "id")?, &args["contract"], &full)
         })(),
-        "agents.tasks.stop" => arg::<String>(args, "coordinator").and_then(|coordinator| stop(state, &coordinator)).map(Value::from),
+        "agents.tasks.stop" => arg::<String>(args, "coordinator").and_then(|coordinator| stop(state, &coordinator)).and_then(|stopped| Ok(serde_json::to_value(stopped)?)),
         "agents.tasks.links" => links(state),
         "agents.tasks.list" => arg::<String>(args, "coordinator")
             .and_then(|coordinator| tasks_of(&open(&state.space()?)?, &coordinator))
@@ -2209,7 +2270,7 @@ mod tests {
         assert!(read_report(&state, "autre", ready[0]["id"].as_str().unwrap(), 0).is_err());
         // Arrêter la coordinatrice annule le reste et rend les délégués en cours.
         attach(&state, again[0]["id"].as_str().unwrap(), "delegue-ecran").unwrap();
-        assert_eq!(stop(&state, "coord").unwrap(), vec!["delegue-ecran".to_string()]);
+        assert_eq!(stop(&state, "coord").unwrap().running, ["delegue-ecran"]);
     }
 
     fn status_of(state: &AppState, id: &str) -> (String, Option<String>) {

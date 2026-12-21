@@ -18,11 +18,13 @@ import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { isSecondaryWindow } from "../../shell/pageWindowMode";
 import { useShell } from "../../shell/store";
+import { stopEntrusted } from "../agent/delegation";
 import { lastAssistantText, PILL_TURN } from "../agent/model";
 import { useAgents, waitForTurn } from "../agent/store";
 import { ensureThread, openThread } from "../agent/threadActions";
 import { noteUserWords } from "../agent/userWords";
 import { letOwnerClaimFirst, openConversation, runsHere } from "../automations/agentRuns";
+import { hush } from "../voice/api";
 import { threadTarget } from "./waiting";
 import { bindWork } from "./work";
 
@@ -155,13 +157,13 @@ export interface PillStopRequest {
 export async function runPillStop(request: PillStopRequest) {
   const agents = useAgents.getState();
   if (request.coordinator) {
+    void hush().catch((error: unknown) => console.warn("Voix non coupée à l’arrêt des tâches :", error));
     // Pas `stopDelegates` : un refus doit revenir à la pastille, pas finir en notification dans la coquille.
-    const running = await invoke<string[] | null>("agents.tasks.stop", { coordinator: request.coordinator });
-    for (const conversation of running ?? []) await agents.cancel(conversation);
+    await stopEntrusted(request.coordinator);
     return true;
   }
   if (!request.conversation) throw new Error(messages().pill.activities.stopFailed);
-  await agents.cancel(request.conversation);
+  await agents.stop(request.conversation);
   return true;
 }
 

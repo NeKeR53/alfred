@@ -411,6 +411,15 @@ fn log_silence(found: super::elsewhere::Elsewhere) {
     log::info!("Alfred se tait : {}.", if found.mic { "une autre application utilise le micro" } else { "une autre application joue du son" });
 }
 
+/// Arrêts d’Alfred : une phrase qui attendait son tour avant l’un d’eux ne se dit plus.
+static HUSHED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// « Arrêter » Alfred (AP-80) : la voix se coupe, et les phrases en attente avec elle.
+pub async fn hush() {
+    HUSHED.fetch_add(1, Ordering::SeqCst);
+    stop().await;
+}
+
 /// Dit la phrase quand son tour vient (AP-38) : une réponse n’en coupe pas une autre et ne parle ni par-dessus une
 /// dictée, ni pendant « Répondre en réunion ». La conversation vocale en cours la dit elle-même, entre deux écoutes.
 ///
@@ -418,10 +427,14 @@ fn log_silence(found: super::elsewhere::Elsewhere) {
 /// une réunion qu’Alfred enregistre (AP-62). Rend `false` si rien n’est dit : le texte reste affiché.
 pub async fn say_in_turn(state: &Arc<AppState>, phrase: &str, asked: bool, speaker: &Speaker) -> AppResult<bool> {
     static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let hushed = HUSHED.load(Ordering::SeqCst);
     let _turn = TURN.lock().await;
     let busy = || super::owner().is_some() || crate::pill::meeting::active();
     let waiting = std::time::Instant::now();
     loop {
+        if HUSHED.load(Ordering::SeqCst) != hushed {
+            return Ok(false);
+        }
         if crate::pill::live::announce(phrase) {
             remember_speaker(phrase, speaker.clone());
             return Ok(true);

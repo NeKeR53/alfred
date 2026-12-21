@@ -17,7 +17,7 @@ import { isCreator, useShell } from "../../shell/store";
 import { bindMainWindowClose } from "../../shell/windowClose";
 import { ALFRED_AGENT, BUILDER_AGENT, knownAgents, rosterStore, workingAgents } from "../roster/store";
 import { tracesStore } from "../roster/traces";
-import { speakReply } from "../voice/api";
+import { hush, speakReply } from "../voice/api";
 import { spokenContext } from "../voice/spokenRequest";
 import { backgroundNews, isAutomationRun, splitContract, threadShowing } from "./backgroundWork";
 import {
@@ -235,7 +235,13 @@ interface AgentState {
   unqueue: (id: string, queuedId: string) => UserMessage | undefined;
   /** Change le texte d’un message de la file, modifié en place dans le relevé ; vide, il est refusé. */
   editQueued: (id: string, queuedId: string, text: string) => void;
+  /** Coupe la réponse en cours, et elle seule. Le bouton « Arrêter » appelle `stop`. */
   cancel: (id: string) => Promise<void>;
+  /**
+   * « Arrêter » de l’utilisateur (AP-80) : la réponse, la voix, et tout ce que l’agent a confié pour elle. Rejette si
+   * une partie n’a pas pu s’arrêter ; la réponse, elle, est déjà coupée.
+   */
+  stop: (id: string) => Promise<void>;
   /** Arrête une seule tâche de l’agent (commande de fond, sous-agent) ; rejette si le harnais ne sait pas le faire. */
   stopTask: (id: string, taskId: string) => Promise<void>;
   /** Fin de la sortie d’une commande de fond, tant que la session de la conversation est ouverte. */
@@ -2328,6 +2334,17 @@ export const useAgents = create<AgentState>((set, get) => {
         );
       interruptSession(id);
       if (running) await finishTurn(id, "cancelled");
+    },
+
+    async stop(id) {
+      // Seul un fil parle : arrêter un worker ne coupe pas la phrase d’Alfred.
+      if (current(id)?.thread)
+        void hush().catch((error: unknown) => console.warn("Voix non coupée à l’arrêt de l’agent :", error));
+      const [, entrusted] = await Promise.allSettled([
+        get().cancel(id),
+        import("./delegation").then(({ stopEntrusted }) => stopEntrusted(id)),
+      ]);
+      if (entrusted.status === "rejected") throw entrusted.reason;
     },
 
     async stopTask(id, taskId) {

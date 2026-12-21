@@ -925,6 +925,11 @@ pub async fn handle(
             Err(error) => Err(error),
         },
         "voice.speak.stop" => stop_speaking().await,
+        // Alfred est arrêté : rien de ce qu’il allait dire ne se dit (AP-80).
+        "voice.hush" => {
+            reply::hush().await;
+            Ok(Value::Null)
+        }
         // Réponse à une demande dictée : seulement l’utile (AP-11, `reply.rs`).
         "voice.reply.speak" => reply::speak_turn(state, args).await,
         "frame.voice.listen.start" => match page_owner(state, args, true).await {

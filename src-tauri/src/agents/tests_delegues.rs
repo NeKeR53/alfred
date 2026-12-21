@@ -420,7 +420,7 @@ async fn a_mission_runs_in_the_single_thread_of_its_agent() {
     assert_eq!((&again["launch"], &again["thread"], &again["conversation"]), (&json!("continue"), &json!(true), &json!("fil-veille")));
 
     // Arrêter Alfred arrête la mission seule : le fil n’est ni rendu à interrompre en entier, ni archivé.
-    assert!(delegation::stop(&state, "fil-alfred").unwrap().is_empty());
+    assert!(delegation::stop(&state, "fil-alfred").unwrap().running.is_empty());
     let stop = claim(&state, None, &[], &[]).unwrap();
     assert_eq!((&stop[0]["launch"], &stop[0]["thread"]), (&json!("stop"), &json!(true)), "{stop:?}");
     delegation::archive_task(&state, "fil-alfred", &id).unwrap();
@@ -429,4 +429,43 @@ async fn a_mission_runs_in_the_single_thread_of_its_agent() {
     // Un worker n’a pas de fil : il garde sa conversation.
     crate::agent_roster::send_to_agent(&state, "fil-alfred", &json!({ "mission": "Lis les mails." })).unwrap();
     assert_eq!(claimed(&state, "fil-alfred")[0]["thread"], false);
+}
+
+/// Arrêter Alfred arrête toute la chaîne (AP-80) : la mission, les délégués que l’agent a lancés pour elle, même quand
+/// elle a déjà rendu son compte rendu, et leurs suites. Ce que l’utilisateur a demandé lui-même à l’agent continue.
+#[tokio::test]
+async fn stopping_alfred_stops_the_whole_chain_and_nothing_else() {
+    let (state, _dir) = test_state();
+    veille(&state);
+    let sql = |query: &str| crate::space_db::open(&state.space().unwrap()).unwrap().execute(query, []).unwrap();
+    crate::agent_roster::send_to_agent(&state, "fil-alfred", &json!({ "agent": "veille", "mission": "Relances", "key": "relances" })).unwrap();
+    let mission = claimed(&state, "fil-alfred").remove(0)["id"].as_str().unwrap().to_string();
+    delegation::handle(&state, "agents.tasks.attach", &json!({ "id": mission, "conversation": "fil-veille", "thread": true, "provider": "codex" }))
+        .await
+        .unwrap()
+        .unwrap();
+    // La mission a rendu compte, un de ses délégués travaille encore ; sa suite et la demande de l’utilisateur aussi.
+    let task = |id: &str, asked_in: &str| {
+        sql(&format!(
+            "INSERT INTO _alfred_agent_tasks (id, coordinator, key, goal, cwd, mode, depends, status, conversation, position, created_at, updated_at, asked_in)
+             VALUES ('{id}', 'fil-veille', '{id}', 'x', '', 'espace-de-travail', '[]', 'running', 'conv-{id}', 0, 0, 0, '{asked_in}')"
+        ))
+    };
+    task("premier", &format!("mission-{mission}:1"));
+    task("suite", "task:premier:2");
+    task("direct", "message-de-l-utilisateur");
+    report(&state, &mission, &json!({ "status": "partial", "summary": "En cours." }), "En cours.").unwrap();
+
+    let stopped = delegation::stop(&state, "fil-alfred").unwrap();
+    let mut running = stopped.running.clone();
+    running.sort();
+    assert_eq!(running, ["conv-premier", "conv-suite"]);
+    assert!(stopped.turns.iter().any(|turn| turn.conversation == "fil-veille" && turn.turn == format!("mission-{mission}:")));
+    assert!(stopped.turns.iter().any(|turn| turn.conversation == "fil-veille" && turn.turn == "task:suite:"));
+    assert!(!stopped.tasks.contains(&"direct".to_string()));
+    // Un compte rendu arrivé après l’arrêt ne relance personne.
+    let late = report(&state, "premier", &json!({ "status": "success", "summary": "Fini." }), "Fini.").unwrap();
+    assert_eq!((&late["ignored"], &late["message"]), (&json!(true), &Value::Null), "{late}");
+    // L’arrêt de l’agent, lui, arrête aussi ce que l’utilisateur lui a demandé.
+    assert_eq!(delegation::stop(&state, "fil-veille").unwrap().running, ["conv-direct"]);
 }

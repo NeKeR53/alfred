@@ -115,6 +115,8 @@ export const speak = (text: string) => invoke<{ interrupted: boolean }>("voice.s
 export const speakNotification = (text: string) =>
   invoke<{ interrupted: boolean }>("voice.speak", { text, notification: true });
 export const stopSpeaking = () => invoke<void>("voice.speak.stop");
+/** Alfred est arrêté (AP-80) : la voix se coupe, et ce qu’il allait dire ne se dit plus. */
+export const hush = () => invoke<void>("voice.hush");
 /**
  * Réponse à une demande dictée (AP-11) : le cœur dit seulement l’utile, la phrase donnée par l’agent (`alfred say`) ou
  * un résumé sûr de `text`, jamais un brouillon ni du code. `since` : début du tour. Se résout à la fin de la lecture.

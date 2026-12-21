@@ -248,6 +248,7 @@ const FORWARDED = new Set([
   "unqueue",
   "editQueued",
   "cancel",
+  "stop",
   "stopTask",
   "taskOutput",
   "show",
