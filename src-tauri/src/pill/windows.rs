@@ -1,7 +1,7 @@
 //! Fenêtres de la pastille (AP-2) et du calque « Montre-moi » (AP-4).
 //!
 //! - **Pastille** : transparente, sans bordure ni ombre, toujours au premier plan, hors de la barre des tâches, sur
-//!   tous les bureaux, en bas au centre de l’écran actif (celui du pointeur). Elle s’ouvre **sans prendre le focus** :
+//!   tous les bureaux (sous macOS, aussi par-dessus une app en plein écran), en bas au centre de l’écran actif (celui du pointeur). Elle s’ouvre **sans prendre le focus** :
 //!   la dictée ne le vole pas à l’app en cours. Seule la saisie au clavier le lui donne. Sa taille suit son contenu
 //!   (`pill.resize`) : la barre où l’on parle garde sa place, le reste grandit de l’autre côté. L’utilisateur la prend
 //!   n’importe où et la pose où il veut (AP-50) : elle y reste, et y revient à la prochaine ouverture, sur cet écran.
@@ -9,6 +9,9 @@
 //! - **Calque** : plein écran sur l’écran actif, transparent, avec l’effet de flou du système (macOS : `hudWindow` ;
 //!   Windows : Acrylic). Il prend le focus : Échap et les touches y répondent. La pastille reste, nette, par-dessus
 //!   (AP-90) : un niveau plus haut sous macOS ; remise devant à l’ouverture et à chaque activation du calque sous Windows.
+//! - macOS : les deux sont des panneaux qui n’activent pas Alfred (`NSPanel`), sur tous les espaces, plein écran
+//!   compris. Une fenêtre ordinaire d’une app ordinaire n’entre pas dans l’espace d’une autre app en plein écran : la
+//!   dictée partait, mais la pastille restait invisible (mesuré sous macOS 27).
 //! - Les deux ne sont montées qu’à l’ouverture et détruites à la fermeture (AGENTS.md : ne jamais monter ce qui est
 //!   caché). Elles chargent `pill.html`, une entrée légère, sans la coquille.
 //! - Elles reprennent les arguments de WebView2 de la fenêtre principale (GPU, WebRTC) : toutes les vues du processus
@@ -119,6 +122,8 @@ pub struct Spec {
     pub resizable: bool,
     pub shadow: bool,
     pub all_workspaces: bool,
+    /// Visible aussi par-dessus une app en plein écran (macOS : panneau, `fullScreenAuxiliary`).
+    pub above_full_screen: bool,
     pub effects: Vec<Effect>,
 }
 
@@ -135,6 +140,7 @@ pub fn pill_spec(focused: bool) -> Spec {
         resizable: false,
         shadow: false,
         all_workspaces: true,
+        above_full_screen: true,
         effects: Vec::new(),
     }
 }
@@ -152,6 +158,7 @@ pub fn overlay_spec() -> Spec {
         resizable: false,
         shadow: false,
         all_workspaces: true,
+        above_full_screen: true,
         effects: blur_effects(),
     }
 }
@@ -471,7 +478,8 @@ pub fn show_pill(app: &AppHandle, focus: bool) {
     match builder.build() {
         Ok(window) => {
             crate::webview::harden(&window);
-            float_above_overlay(&window);
+            // Un niveau au-dessus du calque : activer le calque ne couvre pas la pastille.
+            float(&window, &pill_spec(focus), Some(PILL_LEVEL));
             DRAGGED.store(false, Ordering::Relaxed);
             // En pixels : sur un écran d’une autre échelle, la place logique du constructeur tombe à côté.
             place(&window, width, height);
@@ -491,31 +499,103 @@ pub fn show_pill(app: &AppHandle, focus: bool) {
     }
 }
 
-/// macOS : la pastille un niveau au-dessus du calque. Activer le calque ne la couvre pas.
+/// `NSFloatingWindowLevel`, celui de `always_on_top`, plus un : la pastille passe au-dessus du calque.
+const PILL_LEVEL: isize = 4;
+/// `NSWindowStyleMaskNonactivatingPanel` : un clic ou le clavier sur le panneau n’active pas Alfred.
+pub const NONACTIVATING_PANEL: usize = 1 << 7;
+
+/// Comportement d’espace d’un panneau flottant (`NSWindowCollectionBehavior`) : sur tous les espaces
+/// (`CanJoinAllSpaces`), y compris celui d’une app en plein écran (`FullScreenAuxiliary`). Retire ce qui les contredit :
+/// `MoveToActiveSpace`, `FullScreenPrimary`, `FullScreenNone`.
+pub fn floating_behavior(current: usize) -> usize {
+    const CAN_JOIN_ALL_SPACES: usize = 1 << 0;
+    const MOVE_TO_ACTIVE_SPACE: usize = 1 << 1;
+    const FULL_SCREEN_PRIMARY: usize = 1 << 7;
+    const FULL_SCREEN_AUXILIARY: usize = 1 << 8;
+    const FULL_SCREEN_NONE: usize = 1 << 9;
+    (current & !(MOVE_TO_ACTIVE_SPACE | FULL_SCREEN_PRIMARY | FULL_SCREEN_NONE)) | CAN_JOIN_ALL_SPACES | FULL_SCREEN_AUXILIARY
+}
+
+/// macOS : une fenêtre flottante devient un panneau qui n’active pas Alfred, visible sur tous les espaces, plein écran
+/// compris (`above_full_screen`), et prend son niveau (`level`). À faire avant `show`.
+///
+/// Une fenêtre ordinaire d’une app ordinaire n’entre jamais dans l’espace d’une autre app en plein écran, même avec
+/// `FullScreenAuxiliary` ; un `NSPanel` non activant, si. La fenêtre de tao devient donc une sous-classe de `NSPanel`
+/// (comme `tauri-nspanel`), de même taille : les variables de `TaoWindow` (un booléen) restent en place.
 #[cfg(target_os = "macos")]
-fn float_above_overlay(window: &tauri::WebviewWindow) {
+fn float(window: &tauri::WebviewWindow, spec: &Spec, level: Option<isize>) {
     use objc2::{msg_send, runtime::AnyObject};
-    /// `NSFloatingWindowLevel`, celui de `always_on_top`, plus un.
-    const LEVEL: isize = 4;
-    let pill = window.clone();
+    let above_full_screen = spec.above_full_screen;
+    let floating = window.clone();
     let done = window.run_on_main_thread(move || {
-        let Ok(handle) = pill.ns_window() else { return };
+        let Ok(handle) = floating.ns_window() else { return };
         let handle = handle.cast::<AnyObject>();
         if handle.is_null() {
             return;
         }
-        // SAFETY : fenêtre AppKit vivante (tenue par `pill`), sur le fil principal ; `setLevel:` prend un `NSInteger`.
+        // SAFETY : fenêtre AppKit vivante (tenue par `floating`), sur le fil principal. La classe du panneau hérite de
+        // `NSPanel`, sous-classe de `NSWindow` sans variable de plus : l’objet garde sa taille et ses variables.
         unsafe {
-            let _: () = msg_send![handle, setLevel: LEVEL];
+            let window = &*handle;
+            let panel = if above_full_screen { panel_class(window.class().instance_size()) } else { None };
+            if let Some(panel) = panel {
+                AnyObject::set_class(window, panel);
+                let mask: usize = msg_send![window, styleMask];
+                let _: () = msg_send![window, setStyleMask: mask | NONACTIVATING_PANEL];
+                // Un panneau se cache d’office quand son app perd la main : la pastille reste.
+                let _: () = msg_send![window, setHidesOnDeactivate: false];
+                let behavior: usize = msg_send![window, collectionBehavior];
+                let _: () = msg_send![window, setCollectionBehavior: floating_behavior(behavior)];
+            }
+            if let Some(level) = level {
+                let _: () = msg_send![window, setLevel: level];
+            }
         }
     });
     if let Err(error) = done {
-        log::warn!("Pastille sans niveau à elle : {error}");
+        log::warn!("Fenêtre flottante sans panneau ni niveau : {error}");
     }
 }
 
+/// La classe des panneaux flottants : un `NSPanel` qui peut prendre le clavier (saisie dans la pastille, Échap du
+/// calque), comme la fenêtre de tao avant lui. Elle a la taille d’objet de la fenêtre de tao (`size`) : changer la
+/// classe d’un objet vers une classe d’une autre taille est interdit. Des variables de remplissage comblent l’écart
+/// (`TaoWindow` ajoute un booléen à `NSWindow`). `None` : écart impossible à combler, la fenêtre reste ordinaire.
+#[cfg(target_os = "macos")]
+fn panel_class(size: usize) -> Option<&'static objc2::runtime::AnyClass> {
+    use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
+    use objc2::{class, sel};
+    static CLASSES: Mutex<Vec<&'static AnyClass>> = Mutex::new(Vec::new());
+    extern "C-unwind" fn can_become_key(_this: &AnyObject, _cmd: Sel) -> Bool {
+        Bool::YES
+    }
+    let mut classes = CLASSES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(known) = classes.iter().find(|class| class.instance_size() == size) {
+        return Some(known);
+    }
+    let panel = class!(NSPanel);
+    let padding = size.checked_sub(panel.instance_size()).filter(|gap| gap % 8 == 0)? / 8;
+    let name = std::ffi::CString::new(format!("AlfredFloatingPanel{size}")).ok()?;
+    let mut builder = ClassBuilder::new(&name, panel)?;
+    for index in 0..padding {
+        let ivar = std::ffi::CString::new(format!("_alfredPadding{index}")).ok()?;
+        builder.add_ivar::<u64>(&ivar);
+    }
+    // SAFETY : `canBecomeKeyWindow` rend un BOOL et ne prend pas d’argument.
+    unsafe {
+        builder.add_method(sel!(canBecomeKeyWindow), can_become_key as extern "C-unwind" fn(_, _) -> _);
+    }
+    let class = builder.register();
+    if class.instance_size() != size {
+        log::warn!("Panneau flottant de {} octets au lieu de {size}", class.instance_size());
+        return None;
+    }
+    classes.push(class);
+    Some(class)
+}
+
 #[cfg(not(target_os = "macos"))]
-fn float_above_overlay(_window: &tauri::WebviewWindow) {}
+fn float(_window: &tauri::WebviewWindow, _spec: &Spec, _level: Option<isize>) {}
 
 /// Windows : remet la pastille devant le calque, sans prendre le clavier. Activée, une fenêtre passe devant ses égales.
 #[cfg(windows)]
@@ -611,6 +691,7 @@ pub fn show_overlay(app: &AppHandle) {
     match builder.build() {
         Ok(window) => {
             crate::webview::harden(&window);
+            float(&window, &overlay_spec(), None);
             let handle = app.clone();
             window.on_window_event(move |event| {
                 if matches!(event, tauri::WindowEvent::Focused(true)) {
@@ -659,6 +740,7 @@ mod tests {
         assert!(pill.transparent && !pill.decorations && pill.always_on_top && pill.skip_taskbar);
         assert!(!pill.focused, "la dictée ne vole pas le focus");
         assert!(!pill.resizable && !pill.shadow && pill.all_workspaces);
+        assert!(pill.above_full_screen, "visible aussi par-dessus une app en plein écran");
         assert!(pill.effects.is_empty(), "la pastille dessine sa propre surface sombre");
         assert!(pill_spec(true).focused, "la saisie au clavier prend le focus");
     }
@@ -669,10 +751,27 @@ mod tests {
         assert_eq!(overlay.label, "calque");
         assert!(overlay.transparent && !overlay.decorations && overlay.always_on_top && overlay.skip_taskbar);
         assert!(overlay.focused);
+        assert!(overlay.above_full_screen, "« Montre-moi » se voit aussi par-dessus une app en plein écran");
         #[cfg(target_os = "macos")]
         assert_eq!(overlay.effects, vec![Effect::HudWindow]);
         #[cfg(windows)]
         assert_eq!(overlay.effects, vec![Effect::Acrylic]);
+    }
+
+    /// macOS : la dictée partait, mais la pastille restait invisible par-dessus une app en plein écran. Une fenêtre
+    /// ordinaire n’y entre pas : seul un panneau non activant, sur tous les espaces et `FullScreenAuxiliary`, s’y montre.
+    #[test]
+    fn floating_windows_join_every_space_even_a_full_screen_app() {
+        let can_join_all_spaces = 1 << 0;
+        let full_screen_auxiliary = 1 << 8;
+        for current in [0, 1 << 1, 1 << 7, 1 << 9, (1 << 4) | (1 << 7)] {
+            let behavior = floating_behavior(current);
+            assert_eq!(behavior & can_join_all_spaces, can_join_all_spaces, "{current:#b}");
+            assert_eq!(behavior & full_screen_auxiliary, full_screen_auxiliary, "{current:#b}");
+            assert_eq!(behavior & ((1 << 1) | (1 << 7) | (1 << 9)), 0, "rien qui contredise : {current:#b}");
+        }
+        assert_eq!(floating_behavior(1 << 4) & (1 << 4), 1 << 4, "le reste est gardé");
+        assert_eq!(NONACTIVATING_PANEL, 1 << 7);
     }
 
     /// Comme les fenêtres de page : les arguments de WebView2 de la fenêtre principale (GPU, WebRTC), dans les deux
