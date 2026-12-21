@@ -9,6 +9,7 @@
  *   réponse est refusée avec la raison, rien n’est envoyé ailleurs.
  *
  * Le message attend son tour dans la file si l’agent travaille ; la coquille rend le dernier message de son tour.
+ * Un message glissé dans la réponse clôt le tour de la pastille : la fin de cette réponse vaut pour les deux (AP-38).
  * La durée maximale est tenue par le cœur (`ask_ui`).
  */
 import { messages } from "../../i18n";
@@ -77,6 +78,8 @@ export async function runPillRequest(request: PillAgentRequest): Promise<PillAge
     for (;;) {
       const turn = await waitForTurn(id);
       if (turn.id === messageId) return turn;
+      const own = useAgents.getState().loaded[id]?.turns.find((item) => item.id === messageId);
+      if (own && own.status !== "running") return turn;
     }
   })();
   await useAgents.getState().send(

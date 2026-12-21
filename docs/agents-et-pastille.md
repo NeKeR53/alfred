@@ -557,8 +557,8 @@ fait perdre du temps et peut dire à voix haute ce qui ne devait que se montrer.
   page Agent par la saisie (`src/features/voice/spokenRequest.ts`, même texte). Elle demande `alfred say` et rappelle
   ce qui ne se lit jamais.
 - Pastille (`pill/mod.rs`) : une demande dite (raccourci maintenu), ou tapée si le réglage le veut, garde son numéro ;
-  à sa réponse, le cœur dit la phrase (voix active et « Lire les réponses aux demandes dictées » allumé), sauf si la
-  pastille a été fermée ou une autre demande partie entre-temps. Une panne de la voix est dite dans la pastille. La
+  à sa réponse, le cœur dit la phrase (voix active et « Lire les réponses aux demandes dictées » allumé), même pastille
+  fermée (AP-38). Une panne de la voix est dite dans la pastille. La
   réponse courte reste affichée tant qu’Alfred parle (une minute au plus), avec « Arrêter la voix ». Échap ou « Fermer »
   (`pill.dismiss`), l’appui du raccourci (nouvelle dictée ou saisie) coupent la voix.
 - Page Agent : la lecture au fil de l’eau est retirée (`liveReading.ts`). À la fin d’un tour dicté, la coquille appelle
@@ -1544,6 +1544,35 @@ moi » ; « Alfred n’a pas les outils pour construire les modules ni les véri
 - La conversation continue (AP-12) dure jusqu’à ce que l’utilisateur la coupe : arrêt sans parole sur « Jamais » par
   défaut.
 
+### AP-37. Alfred crée les agents, pas Builder
+
+Demande (2026-12-21) : « la création d’agent c’est pour Alfred pas pour Builder. Builder ne sait que faire des modules
+et pages ».
+
+- Builder et ses délégués n’ont plus `propose_agent`, `create_automation` ni `remove_automation`
+  (`agent_roster::refuses_team`) : absents de leur liste, refusés à l’appel, avec le chemin vers Alfred.
+- Ses consignes le disent. Il garde `list_automations` (lecture) et `declare_schedule`, `declare_webhook`, qui font
+  partie d’un module.
+
+### AP-38. Une demande dite a toujours sa réponse dite
+
+Demande (2026-12-21) : « Alfred ne parle pas tout le temps quand je lui envoie des vocaux ».
+
+Causes trouvées dans le code, et corrections :
+
+- **Pastille fermée ou reprise par une autre demande avant la réponse** : la voix se taisait, le compte rendu
+  paraissait en silence. La demande porte maintenant elle-même la consigne vocale (`pill::voiced`) : sa réponse se dit,
+  à son tour. Ceci remplace la règle d’AP-11 « sauf si la pastille a été fermée ou une autre demande partie ».
+- **Page Agent, message suivant dans la file ou glissé dans la réponse** : la réponse dictée n’était pas dite. Elle
+  l’est, et la suite d’une réponse dictée garde la voix.
+- **Pastille, message glissé dans sa réponse** : la pastille attendait un tour déjà clos, jusqu’à une heure.
+- **Notification lue à voix haute** : elle pouvait couper la réponse. Le cœur la tait si Alfred parle, si le micro est
+  ouvert, pendant une conversation vocale ou une réunion.
+- Deux réponses ne se coupent plus : elles se suivent (`reply::say_in_turn`), après la fin d’une dictée ou d’une réunion.
+
+Échap, « Arrêter la voix » et une nouvelle dictée coupent toujours la phrase en cours. Limites : un tour en erreur
+s’affiche sans être dit ; après une minute de micro ouvert ou de réunion, la réponse reste écrite seulement.
+
 ### AP-39. La pastille montre tout, sur la longueur
 
 - Demande (2026-12-21) : « Je veux une pastille qui par défaut affiche toutes les infos que je veux. Donc pas de replier
@@ -1576,6 +1605,7 @@ moi » ; « Alfred n’a pas les outils pour construire les modules ni les véri
 16. AP-31 à AP-33 : permission « brouillon chez un service, sans envoi ».
 17. AP-34 : une touche par action de la pastille, dans Réglages › Raccourcis.
 18. AP-35 et AP-36 : Alfred confie la construction à Builder ; la pastille montre le travail jusqu’au bout.
+19. AP-37 et AP-38 : agents et automatisations créés par Alfred seul ; une demande dite a toujours sa réponse dite.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

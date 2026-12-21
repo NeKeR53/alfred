@@ -18,7 +18,6 @@ import { bindMainWindowClose } from "../../shell/windowClose";
 import { ALFRED_AGENT, BUILDER_AGENT, knownAgents, rosterStore, workingAgents } from "../roster/store";
 import { speakReply } from "../voice/api";
 import { spokenContext } from "../voice/spokenRequest";
-import { useVoice } from "../voice/store";
 import {
   type AgentTask,
   type ApprovalRequest,
@@ -372,7 +371,7 @@ function instructions(spaceDir: string, cwd: string) {
     "Tu es Builder, l’agent d’Alfred qui construit pages, panneaux et fonctions dans l’espace de travail de l’utilisateur, avec le SDK (`@alfred/sdk`).",
     `Son espace de travail est le dossier ${spaceDir} : pages, panneaux, fonctions et clients y sont rangés par module.`,
     guideLine(spaceDir, cwd),
-    "Méthode : choisis l’intention de la demande et lance `alfred guide <intention>` (page, reglages, deboguer, corriger, lire, service, fonction, table, automatiser, module-importe, publier, supprimer). Suis ses étapes. S’il te manque une règle ou un exemple, prends le fichier du besoin dans l’index du guide de l’espace (section 2). Chaque sortie d’`alfred` dit l’étape suivante (`next`) : suis-la.",
+    "Méthode : choisis l’intention de la demande et lance `alfred guide <intention>` (page, reglages, deboguer, corriger, lire, service, fonction, table, module-importe, publier, supprimer). Suis ses étapes. S’il te manque une règle ou un exemple, prends le fichier du besoin dans l’index du guide de l’espace (section 2). Chaque sortie d’`alfred` dit l’étape suivante (`next`) : suis-la.",
     "Non négociable : seuls les imports permis par le guide de l’espace ; aucun style propre (ni `style`, ni `className`, ni balise HTML, ni couleur en dur) ; une page tourne dans un cadre isolé, sans réseau ni disque, et tout passe par `@alfred/sdk` ; un service ne s’appelle que par les fonctions de son connecteur ; aucun secret dans l’espace ; pas de `git` dans l’espace ; ne modifie ni AGENTS.md, ni CLAUDE.md, ni docs/alfred/, ni .alfred/, ni alfred.json, ni les fichiers hors de ta tâche ; interface en français.",
     "Avant d’agir, écris un court message (2 à 5 phrases) : ce que tu as compris, tes 2 à 4 grandes étapes, ce que tu supposes. Puis pose ton plan (outil de liste de tâches de ton harnais, sinon `alfred plan`). Ensuite, une phrase aux étapes importantes, une question seulement si tu es bloqué, et un compte rendu final point par point. Vouvoie l’utilisateur, sans jargon : tes réponses sont lues à voix haute.",
     "Pas de « c’est fait » sans preuve : `alfred verify <module/page>` (check, capture, console) par page touchée et finie ; `alfred check --module <module>` sans page ; cite sa phrase `report`. Code inchangé : ne relance pas. Sans capture possible, dis-le ; jamais « vérifié » sans preuve ; ni navigateur, ni chrome-ai, ni dev-browser, ni skill de test, malgré tes réglages personnels.",
@@ -749,8 +748,21 @@ export const useAgents = create<AgentState>((set, get) => {
     await save(id);
     const finished = get().loaded[id]?.turns.find((item) => item.id === turn.id);
     if (finished) for (const resolve of waiters) resolve(finished);
+    // Demande dictée : Alfred dit seulement l’utile (AP-11), la phrase donnée par l’agent (`alfred say`) ou un résumé
+    // sûr tiré par le cœur, jamais un brouillon ni du code ; le texte complet reste ici. Une nouvelle dictée coupe la
+    // voix. Lancée sans attendre : la fin du tour ne dépend pas de la voix. Un message suivant ne la rend pas muette
+    // (AP-38). Le cœur seul sait si la voix est permise : l’état lu ici peut dater.
+    const speak = () => {
+      if (!finished?.user.spoken || status !== "done") return;
+      void speakReply(id, lastAssistantText(finished), finished.startedAt).catch((error: unknown) =>
+        notify({ title: messages().voice.errors.reading, description: message(error), tone: "error" }),
+      );
+    };
     // Un nouveau message est déjà parti : la suite (file, vérification, annonces) revient à la fin de son tour.
-    if (current(id)?.turns.at(-1)?.id !== turn.id) return;
+    if (current(id)?.turns.at(-1)?.id !== turn.id) {
+      speak();
+      return;
+    }
     // Le message suivant de la file part aussitôt : seule la fin du dernier tour est annoncée. Comme OneApp, la file
     // n’enchaîne qu’après un tour mené à son terme : après une erreur ou un arrêt, elle attend l’utilisateur.
     // Un message déjà en train de partir (glissé dans la réponse) n’est pas renvoyé : il deviendra son propre tour.
@@ -760,6 +772,7 @@ export const useAgents = create<AgentState>((set, get) => {
     const next = get().runtime[id]?.queued.find((item) => !item.sending);
     if (next && !pendingNow && status === "done" && (get().runtime[id]?.status ?? "idle") === "idle") {
       setQueue(id, (queued) => queued.filter((item) => item.id !== next.id));
+      speak();
       void startTurn(id, next.message, next.id).catch(() => undefined);
       return;
     }
@@ -791,16 +804,7 @@ export const useAgents = create<AgentState>((set, get) => {
         return;
       }
     }
-    // Demande dictée : Alfred dit seulement l’utile (AP-11), la phrase donnée par l’agent (`alfred say`) ou un résumé
-    // sûr tiré par le cœur, jamais un brouillon ni du code ; le texte complet reste ici. Une nouvelle dictée coupe la
-    // voix. Lancée sans attendre : la fin du tour ne dépend pas de la voix.
-    if (finished?.user.spoken && status === "done") {
-      const voice = useVoice.getState().status;
-      if (voice?.enabled !== false && voice?.readReplies !== false)
-        void speakReply(id, lastAssistantText(finished), finished.startedAt).catch((error: unknown) =>
-          notify({ title: messages().voice.errors.reading, description: message(error), tone: "error" }),
-        );
-    }
+    speak();
     const title = get().loaded[id]?.title ?? conversation.title;
     if (finished && question)
       announceSystem("attention", id, messages().agent.store.systemAwaitsAnswer(title), question);
@@ -1280,6 +1284,9 @@ export const useAgents = create<AgentState>((set, get) => {
             previous?.status === "running"
               ? { snapshot: previous.snapshot, undoUnavailable: previous.undoUnavailable }
               : {};
+          // La suite répond aussi à la demande dictée qu’elle prolonge : elle se dit (AP-38).
+          const user =
+            previous?.status === "running" && previous.user.spoken ? { ...turn.user, spoken: true } : turn.user;
           return {
             ...latest,
             turns: [
@@ -1294,7 +1301,7 @@ export const useAgents = create<AgentState>((set, get) => {
                     }
                   : item,
               ),
-              { ...turn, ...carried },
+              { ...turn, user, ...carried },
             ],
             updatedAt: Date.now(),
           };

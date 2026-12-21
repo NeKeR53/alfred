@@ -13,11 +13,13 @@ vi.mock("../../lib/native", async (original) => ({
 const store = vi.hoisted(() => ({
   created: [] as Array<Record<string, unknown>>,
   sent: [] as Array<{ id: string; text: string; contexts: Array<{ id: string; title: string; text: string }> }>,
-  loaded: {} as Record<string, { id: string; archived: boolean }>,
+  loaded: {} as Record<string, { id: string; archived: boolean; turns?: Array<{ id?: string; status: string }> }>,
   headers: [] as Array<{ id: string }>,
   loadError: undefined as string | undefined,
   finish: undefined as ((turn: unknown) => void) | undefined,
   messageId: undefined as string | undefined,
+  /** Un message glissé dans la réponse clôt le tour de la pastille : la réponse finit dans un autre tour. */
+  steered: false,
   threads: [] as string[],
   thread: "fil-alfred",
 }));
@@ -56,7 +58,9 @@ vi.mock("../agent/store", () => ({
         store.sent.push({ id, text: message.text, contexts: message.contexts });
         store.messageId = options?.messageId;
         // Le tour se termine une fois le message parti.
-        queueMicrotask(() => store.finish?.({ id: options?.messageId, status: "done", text: "C’est fait." }));
+        if (store.steered) store.loaded[id].turns = [{ id: options?.messageId, status: "done" }];
+        const ended = store.steered ? "message-suivant" : options?.messageId;
+        queueMicrotask(() => store.finish?.({ id: ended, status: "done", text: "C’est fait." }));
       },
     }),
   },
@@ -82,6 +86,7 @@ beforeEach(() => {
   store.headers.length = 0;
   store.loadError = undefined;
   store.threads.length = 0;
+  store.steered = false;
 });
 
 const request = { requestId: "r1", text: "Ferme le ticket PROJ-12", contexts: [{ title: "Pastille", text: "Court." }] };
@@ -126,4 +131,10 @@ it("un fil listé mais illisible n’est jamais remplacé par un neuf : la panne
   );
   expect(store.created).toEqual([]);
   expect(store.sent).toEqual([]);
+});
+
+it("un message glissé dans la réponse ne laisse pas la pastille sans réponse (AP-38)", async () => {
+  store.steered = true;
+  const answer = await runPillRequest({ ...request, requestId: "r9", conversation: "pastille-1", pastille: true });
+  expect(answer).toMatchObject({ status: "done", text: "C’est fait." });
 });
