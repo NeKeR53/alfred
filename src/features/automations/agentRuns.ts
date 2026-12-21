@@ -18,7 +18,7 @@ import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { useShell } from "../../shell/store";
-import { type Conversation, lastAssistantText } from "../agent/model";
+import { AUTOMATION_TURN, type Conversation, lastAssistantText } from "../agent/model";
 import { moduleOf, moduleRule } from "../agent/moduleModel";
 import { loadPageChoice } from "../agent/pageChoices";
 import { declaredModel, modelSummary, pageAgentModelOf } from "../agent/pageModel";
@@ -106,7 +106,7 @@ async function runInExisting(request: AgentRunRequest, wait: Wait): Promise<Agen
   const conversation = useAgents.getState().loaded[id];
   if (!conversation) return gone(messages().automations.conversationDeleted);
   if (conversation.archived) return gone(messages().automations.conversationArchived);
-  const messageId = `automation-${request.requestId}`;
+  const messageId = `${AUTOMATION_TURN}${request.requestId}`;
   // Le périmètre A-15 est posé quand le tour de l’automatisation commence, et rendu à sa fin.
   let scoped = false;
   const scope = (on: boolean) =>
@@ -163,7 +163,14 @@ async function runNew(
   contexts = triggerContext(request.context, request.stepData),
 ): Promise<AgentRunAnswer> {
   const done = waitForTurn(conversation.id);
-  await useAgents.getState().send(conversation.id, { text: request.text, attachments: [], contexts });
+  // Le même identifiant que dans une conversation existante : la pastille reconnaît le passage, qui a déjà son activité.
+  await useAgents
+    .getState()
+    .send(
+      conversation.id,
+      { text: request.text, attachments: [], contexts },
+      { messageId: `${AUTOMATION_TURN}${request.requestId}` },
+    );
   const limit = wait(request.maxMinutes * 60_000).then(() => "timeout" as const);
   const outcome = await Promise.race([done, limit]);
   if (outcome === "timeout") {

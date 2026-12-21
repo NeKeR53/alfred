@@ -66,7 +66,11 @@ vi.mock("../agent/store", () => ({
     }),
 }));
 
-vi.mock("../agent/model", () => ({ lastAssistantText: (turn: { text: string }) => turn.text }));
+vi.mock("../agent/model", async (original) => ({
+  ...(await original<typeof import("../agent/model")>()),
+  lastAssistantText: (turn: { text: string }) => turn.text,
+}));
+vi.mock("./work", () => ({ bindWork: () => () => undefined }));
 
 import { runPillRequest } from "./agentBridge";
 

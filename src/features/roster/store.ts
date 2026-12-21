@@ -11,10 +11,9 @@ import { messages } from "../../i18n";
 import { invoke } from "../../lib/native";
 import { createDomainStore } from "../../shell/domainStore";
 import type { Provider } from "../agent/harness";
+import { ALFRED_AGENT, BUILDER_AGENT } from "./ids";
 
-/** Identifiant de l’agent principal : une conversation sans agent est la sienne. */
-export const ALFRED_AGENT = "alfred";
-export const BUILDER_AGENT = "builder";
+export { ALFRED_AGENT, BUILDER_AGENT };
 
 export type FreeAction = "espace" | "brouillon" | "exterieur" | "ecoute";
 

@@ -1,24 +1,17 @@
 /**
  * Fenêtre de la pastille (AP-2, AP-3) : la carte de la question en attente, au-dessus de la pastille d’une ligne
  * (écoute, saisie, réflexion, réponse). La fenêtre suit la taille de son contenu : le cœur la pose en bas au centre de
- * l’écran actif, ancrée par le bas. Tout vient de socle-ui (`FloatingCard`, `FloatingPill`) ; rien n’est coupé ici, le
- * cœur a refusé tout texte trop long.
+ * l’écran actif, ancrée par le bas. Tout vient de socle-ui (`FloatingCard`, `FloatingPill`) ; un texte qui ne tient pas
+ * sur une ligne passe en carte (`MessageSurface`). Pendant la réflexion, l’étape du plan remplace « Alfred réfléchit… ».
  */
 import { useEffect, useRef, useState } from "react";
-import {
-  FloatingCard,
-  type FloatingCardItem,
-  FloatingPill,
-  type FloatingPillState,
-  formatShortcut,
-  Stack,
-  useSocle,
-} from "socle-ui";
+import { FloatingCard, type FloatingCardItem, type FloatingPillState, formatShortcut, Stack, useSocle } from "socle-ui";
 import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { soclePlatform } from "../../shell/socle";
 import { stopSpeaking } from "../voice/api";
 import { ActivityPill } from "./ActivityPill";
+import { useActivities } from "./activities";
 import {
   answerAction,
   answerChoice,
@@ -38,7 +31,9 @@ import {
   submitText,
   undoAction,
 } from "./api";
+import { cardBody, fitsLine, MessageSurface, needsCard } from "./MessageSurface";
 import { usePill } from "./store";
+import { Workers } from "./Workers";
 
 /** Action « Arrêter la voix » de la pastille (AP-11). */
 const SILENCE = "silence";
@@ -171,6 +166,30 @@ function meetingCard(view: PillView): MeetingPhase | null {
   return phase.stage === "ready" || phase.stage === "speaking" ? phase : null;
 }
 
+/** Compte rendu d’un travail fini hors de la pastille : la carte paraît seule, et reste jusqu’à « Fermer ». */
+function ReportCard({ text, pending, onAction }: { text: string; pending: number; onAction: (id: string) => void }) {
+  const p = useT().pill;
+  return (
+    <FloatingCard
+      name={p.name}
+      context={p.card.reportContext}
+      question={p.card.report}
+      body={cardBody(text)}
+      actions={[{ id: "open", label: p.open, isPrimary: true }]}
+      onAction={onAction}
+      voiceHint={false}
+      pending={pending}
+      onClose={() => onAction("close")}
+    />
+  );
+}
+
+/** Titre d’un message qui passe en carte : la panne se nomme, une réponse rappelle la demande. */
+function messageTitle(view: PillView, error: string | null, p: ReturnType<typeof useT>["pill"]): string {
+  if (error || view.phase.kind === "failed" || view.phase.kind === "meeting") return p.card.failed;
+  return view.asked ?? p.card.answer;
+}
+
 /** État de la pastille d’une ligne ; `null` : rien à montrer sous la carte. */
 function pillState(
   view: PillView,
@@ -190,6 +209,7 @@ function pillState(
   const phase = view.phase;
   switch (phase.kind) {
     case "closed":
+    case "report":
       return null;
     case "listening":
       return {
@@ -213,13 +233,16 @@ function pillState(
         label: p.typingLabel,
       };
     case "thinking":
-      return { kind: "thinking", label: p.thinking };
+      return { kind: "thinking", label: view.plan ?? p.thinking };
     case "live": {
       // Conversation vocale continue (AP-12) : « Terminer » à chaque étape ; la voix se coupe sans finir.
       const end = { id: END_LIVE, label: p.live.end };
       if (phase.stage === "listening")
         return { kind: "listening", levels: extra.levels, placeholder: p.live.listening, actions: [end] };
-      if (phase.stage === "thinking") return { kind: "thinking", label: phase.text ?? p.thinking, actions: [end] };
+      if (phase.stage === "thinking") {
+        const heard = phase.text && fitsLine(phase.text, true) ? phase.text : p.thinking;
+        return { kind: "thinking", label: view.plan ?? heard, actions: [end] };
+      }
       return {
         kind: "speaking",
         ...(phase.text ? { message: phase.text } : {}),
@@ -287,6 +310,8 @@ export function PillWindow() {
   const sent = useRef("");
 
   useEffect(() => usePill.getState().bind(), []);
+  // Les activités se suivent ici, pas dans `ActivityPill` : les agents au travail se montrent aussi pendant la réflexion.
+  useEffect(() => useActivities.getState().bind(), []);
 
   // La fenêtre prend la taille du contenu : largeur du plus large bloc, hauteur de la colonne, marges comprises.
   useEffect(() => {
@@ -306,12 +331,23 @@ export function PillWindow() {
         console.warn("Taille de la pastille non changée :", error);
       });
     };
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    for (const block of Array.from(element.children)) observer.observe(block);
-    measure();
-    return () => observer.disconnect();
-  });
+    const sizes = new ResizeObserver(measure);
+    // Un bloc arrive aussi sans rendu de cette fenêtre (activité, agents au travail) : chacun est suivi dès qu’il entre,
+    // sinon son élargissement ne serait jamais mesuré et la fenêtre resterait étroite.
+    const follow = () => {
+      sizes.disconnect();
+      sizes.observe(element);
+      for (const block of Array.from(element.children)) sizes.observe(block);
+      measure();
+    };
+    const blocks = new MutationObserver(follow);
+    blocks.observe(element, { childList: true });
+    follow();
+    return () => {
+      blocks.disconnect();
+      sizes.disconnect();
+    };
+  }, []);
 
   const shortcut = view.shortcut ? formatShortcut(view.shortcut, soclePlatform() === "macos", names) : "";
   const silence = speaking ? { id: SILENCE, label: t.voice.stopVoice } : null;
@@ -336,28 +372,35 @@ export function PillWindow() {
     } else if (id === "open") {
       const phase = view.phase;
       const conversation =
-        phase.kind === "longReply" || phase.kind === "failed" || phase.kind === "meeting"
+        phase.kind === "longReply" || phase.kind === "report" || phase.kind === "failed" || phase.kind === "meeting"
           ? (phase.conversation ?? undefined)
           : undefined;
       void openConversation(conversation);
     } else void dismissPill();
   };
 
+  // Une question passe devant le compte rendu, qui revient après la réponse : une seule carte à la fois.
+  const report = view.phase.kind === "report" && !question && !error ? view.phase : null;
+  const thinking = view.phase.kind === "thinking" || view.phase.kind === "live";
+  const idle = !question && !meeting && !report && !state;
+
   return (
     <Stack rootRef={root} align="center" justify="end" gap={8} padding={MARGIN} data-test="pastille">
       {meeting ? <MeetingCard phase={meeting} onAction={onAction} /> : null}
       {question ? <QuestionCard question={question} pending={view.pending} /> : null}
+      {report ? <ReportCard text={report.text} pending={view.pending} onAction={onAction} /> : null}
+      {state && thinking && !needsCard(state) ? <Workers /> : null}
       {state ? (
-        <FloatingPill
-          name={p.name}
+        <MessageSurface
           state={state}
+          title={messageTitle(view, error, p)}
           pending={question || meeting ? 0 : view.pending}
           onAction={onAction}
           onDismiss={() => void (view.phase.kind === "meeting" ? cancelMeetingReply() : dismissPill())}
         />
       ) : null}
       {/* Activités en arrière-plan (AP-10) : seulement quand ni question, ni dictée, ni réponse ne passent devant. */}
-      {!question && !meeting && !state ? <ActivityPill /> : null}
+      {idle ? <ActivityPill /> : null}
     </Stack>
   );
 }

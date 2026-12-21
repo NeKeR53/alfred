@@ -5,11 +5,12 @@
  * de la pastille ne rend ce composant que lorsqu’elle n’a rien d’autre à montrer. Tout vient de socle-ui
  * (`FloatingPill` état `activity`, `FloatingActivityList`) ; rien n’est coupé ici, le cœur refuse un libellé trop long.
  */
-import { useEffect } from "react";
 import { type FloatingActivity, FloatingActivityList, FloatingPill } from "socle-ui";
 import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { hideActivities, openActivity, type PillActivity, stopActivity, useActivities } from "./activities";
+import { MessageSurface } from "./MessageSurface";
+import { Workers } from "./Workers";
 
 /** Une activité du cœur dans la forme de socle-ui ; les actions seulement pour la liste dépliée. */
 function floating(activity: PillActivity, actions?: { stop: string; open: string }): FloatingActivity {
@@ -65,13 +66,11 @@ export function ActivityPill() {
   const setExpanded = useActivities((state) => state.setExpanded);
   const setNotice = useActivities((state) => state.setNotice);
 
-  useEffect(() => useActivities.getState().bind(), []);
-
   if (notice)
     return (
-      <FloatingPill
-        name={p.name}
+      <MessageSurface
         state={{ kind: "ask", message: notice, actions: [{ id: "close", label: p.close }] }}
+        title={p.card.failed}
         onAction={() => setNotice(null)}
         onDismiss={() => setNotice(null)}
       />
@@ -86,14 +85,19 @@ export function ActivityPill() {
       (error: unknown) => setNotice(errorMessage(error)),
     );
 
-  if (expanded)
-    return (
-      <FloatingActivityList
-        name={p.name}
-        activities={activities.map((activity) => floating(activity, p.activities))}
-        onAction={(id, action) => void onAction(id, action)}
-        onClose={() => setExpanded(false)}
-      />
-    );
-  return <CompactActivity name={p.name} main={main} others={activities.length - 1} />;
+  return (
+    <>
+      <Workers />
+      {expanded ? (
+        <FloatingActivityList
+          name={p.name}
+          activities={activities.map((activity) => floating(activity, p.activities))}
+          onAction={(id, action) => void onAction(id, action)}
+          onClose={() => setExpanded(false)}
+        />
+      ) : (
+        <CompactActivity name={p.name} main={main} others={activities.length - 1} />
+      )}
+    </>
+  );
 }

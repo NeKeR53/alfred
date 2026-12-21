@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import type { AppInfo, Snapshot } from "../../lib/types";
 import { clearPerformanceMonitor, readMonitor } from "../../shell/performance/performanceMonitor";
 import { useShell } from "../../shell/store";
@@ -146,6 +146,81 @@ async function answeredTurn(id: string, text: string, reply: string) {
   await ended;
   return live;
 }
+
+describe("compte rendu dans la pastille (`pill.report`)", () => {
+  /** L’utilisateur est dans Alfred, ou ailleurs. */
+  const focus = (on: boolean) => vi.spyOn(document, "hasFocus").mockReturnValue(on);
+  afterEach(() => vi.restoreAllMocks());
+
+  /** Un tour mené à sa fin, enregistrement et annonces compris. */
+  async function turnTo(id: string, reply: string, options?: { messageId?: string }) {
+    await useAgents.getState().send(id, message("Fais-le"), options);
+    const live = sessions.at(-1)!;
+    if (reply) live.emit({ type: "message", itemId: "m1", content: reply, replace: true });
+    live.emit({ type: "status", status: "idle" });
+    await vi.waitFor(() => expect(called("agents.verifyGate.gate")).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+
+  it("un travail fini que l’utilisateur ne regarde pas rend sa dernière réponse", async () => {
+    focus(false);
+    const id = start();
+    await turnTo(id, "La page Builds est prête.");
+    expect(called("pill.report")).toEqual([{ conversation: id, text: "La page Builds est prête." }]);
+  });
+
+  it("rien quand la conversation est sous ses yeux ; une autre page affichée, le compte rendu part", async () => {
+    focus(true);
+    const id = start();
+    await turnTo(id, "Fait.");
+    expect(called("pill.report")).toEqual([]);
+    commands.length = 0;
+    useAgents.setState({ activeId: "autre" });
+    await turnTo(id, "Fait encore.");
+    expect(called("pill.report")).toEqual([{ conversation: id, text: "Fait encore." }]);
+  });
+
+  it("rien pour un délégué, une demande de la pastille ni un passage d’automatisation", async () => {
+    focus(false);
+    const delegate = start();
+    useAgents.getState().update(delegate, { parent: "coord" });
+    await turnTo(delegate, "Rapport");
+    for (const messageId of ["pill-r1", "automation-r2"]) {
+      commands.length = 0;
+      await turnTo(start(), "Fait.", { messageId });
+      expect(called("pill.report")).toEqual([]);
+    }
+    expect(called("pill.report")).toEqual([]);
+  });
+
+  it("rien pour un tour arrêté par l’utilisateur ; une panne sans réponse rend l’erreur", async () => {
+    focus(false);
+    const stopped = start();
+    await useAgents.getState().send(stopped, message("Fais-le"));
+    await useAgents.getState().cancel(stopped);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(called("pill.report")).toEqual([]);
+
+    const broken = start();
+    await useAgents.getState().send(broken, message("Fais-le"));
+    sessions.at(-1)!.emit({ type: "error", message: "Le CLI s’est arrêté." });
+    await vi.waitFor(() =>
+      expect(called("pill.report")).toEqual([{ conversation: broken, text: "Le CLI s’est arrêté." }]),
+    );
+  });
+
+  it("un cœur qui ne répond jamais au compte rendu ne retient pas le message suivant", async () => {
+    focus(false);
+    const base = native.invoke.getMockImplementation()!;
+    native.invoke.mockImplementation((command: string, args?: Record<string, unknown>) =>
+      command === "pill.report" ? new Promise(() => undefined) : base(command, args),
+    );
+    const id = start();
+    await turnTo(id, "Fait.");
+    await useAgents.getState().send(id, message("Encore"));
+    expect(sessions[0].session.send).toHaveBeenCalledTimes(2);
+  });
+});
 
 describe("conversation d’agent · un tour", () => {
   it("ne fait relire AGENTS.md que hors de l’espace, où le harnais ne l’a pas chargé", async () => {
@@ -352,6 +427,29 @@ describe("conversation d’agent · un tour", () => {
     // Vérifié : plus de relance.
     await vi.waitFor(() => expect(called("agents.verifyGate.gate")).toHaveLength(2));
     expect(conversation(id).turns).toHaveLength(2);
+  });
+
+  it("verify obligatoire après une demande dictée : la relance porte la voix, dite une seule fois, à la vraie fin", async () => {
+    const gates = ["Vérification obligatoire.", null];
+    const base = native.invoke.getMockImplementation()!;
+    native.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
+      if (command === "agents.verifyGate.gate") return { text: gates.shift() ?? null };
+      return base(command, args);
+    });
+    const id = start();
+    await useAgents.getState().send(id, { ...message("Crée la page"), spoken: true });
+    sessions[0].emit({ type: "message", itemId: "m1", content: "C’est fait.", replace: true });
+    sessions[0].emit({ type: "status", status: "idle" });
+    await vi.waitFor(() => expect(sessions[0].session.send).toHaveBeenCalledTimes(2));
+    expect(lastTurn(id).user).toMatchObject({
+      spoken: true,
+      contexts: [{ text: "Vérification obligatoire." }, { title: "Demande vocale", hidden: true }],
+    });
+    expect(called("voice.reply.speak")).toEqual([]);
+    sessions[0].emit({ type: "message", itemId: "m2", content: "La page est prête.", replace: true });
+    sessions[0].emit({ type: "status", status: "idle" });
+    await vi.waitFor(() => expect(called("voice.reply.speak")).toHaveLength(1));
+    expect(called("voice.reply.speak")[0]).toMatchObject({ conversation: id, text: "La page est prête." });
   });
 
   it("met en file un message écrit pendant que l’agent répond et l’envoie à la fin du tour", async () => {

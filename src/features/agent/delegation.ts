@@ -31,9 +31,10 @@ import { extractJson } from "../../lib/jsonSchema";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { notify } from "../../shell/notifications";
+import { isSpokenRequest, spokenContext } from "../voice/spokenRequest";
 import type { Autonomy, Provider } from "./harness";
 import { INTERFACE_ID, releaseOrphans } from "./harness/native";
-import { lastAssistantText, type Turn } from "./model";
+import { lastAssistantText, requestTurn, TASK_TURN, type Turn } from "./model";
 import { useAgents, waitForTurn } from "./store";
 
 interface ClaimedTask {
@@ -113,17 +114,25 @@ function contractOf(turn: Turn) {
   return { contract, message };
 }
 
-/** Dépose le rapport dans la coordinatrice, si elle n’est pas archivée. */
+/**
+ * Dépose le rapport dans la coordinatrice, si elle n’est pas archivée. Demandé à la voix, le travail a sa réponse à voix
+ * haute : le rapport porte la demande vocale, et la coquille dit la réponse de la coordinatrice à la fin de ce tour.
+ */
 async function notifyCoordinator(coordinator: string, message: string, taskId: string) {
   await useAgents.getState().ensureLoaded(coordinator);
-  if (useAgents.getState().loaded[coordinator]?.archived === false)
-    await useAgents
-      .getState()
-      .send(
-        coordinator,
-        { text: message, attachments: [], contexts: [] },
-        { messageId: `task:${taskId}:${Date.now()}` },
-      );
+  const conversation = useAgents.getState().loaded[coordinator];
+  if (conversation?.archived !== false) return;
+  const spoken = isSpokenRequest(requestTurn(conversation.turns)?.user);
+  await useAgents.getState().send(
+    coordinator,
+    {
+      text: message,
+      attachments: [],
+      contexts: spoken ? [spokenContext()] : [],
+      ...(spoken ? { spoken: true } : {}),
+    },
+    { messageId: `${TASK_TURN}${taskId}:${Date.now()}` },
+  );
 }
 
 /** Rend le contrat à Rust et relance la coordinatrice avec le rapport. */

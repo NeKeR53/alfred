@@ -178,6 +178,7 @@ describe("tâche interrompue (session du délégué fermée avant son rapport)",
 
   it("dépose dans la coordinatrice le rapport d’une tâche qui a épuisé ses reprises", async () => {
     mocks.agents.loaded.coord.archived = false;
+    mocks.agents.loaded.coord.turns = [turn("done")];
     const reports = await resume({ launch: "report", message: "Rapport de la tâche déléguée « documents » : failed." });
     expect(reports).toHaveLength(0);
     expect(mocks.agents.send).toHaveBeenCalledWith(
@@ -185,6 +186,40 @@ describe("tâche interrompue (session du délégué fermée avant son rapport)",
       { text: "Rapport de la tâche déléguée « documents » : failed.", attachments: [], contexts: [] },
       expect.objectContaining({ messageId: expect.stringMatching(/^task:/) }),
     );
+  });
+
+  it.each([
+    ["dictée dans la page Agent", { spoken: true, contexts: [] }],
+    ["dite à la pastille", { contexts: [{ id: "v", title: "Demande vocale", text: "…" }] }],
+  ])("un travail demandé à la voix (%s) a sa réponse à voix haute, même après un premier rapport", async (_, user) => {
+    const typed = { text: "", attachments: [], contexts: [] };
+    mocks.agents.loaded.coord.archived = false;
+    mocks.agents.loaded.coord.turns = [
+      { ...turn("done"), id: "ancien", user: typed },
+      { ...turn("done"), id: "demande", user: { ...typed, ...user } },
+      { ...turn("done"), id: "task:autre:1", user: typed },
+      { ...turn("done"), id: "relance", user: { ...typed, contexts: [{ id: "verify-1", title: "", text: "" }] } },
+    ];
+    await resume({ launch: "report", message: "Rapport" });
+    expect(mocks.agents.send).toHaveBeenCalledWith(
+      "coord",
+      expect.objectContaining({
+        spoken: true,
+        contexts: [expect.objectContaining({ title: "Demande vocale", hidden: true })],
+      }),
+      expect.anything(),
+    );
+  });
+
+  it("une demande tapée après une demande vocale garde un rapport muet", async () => {
+    const typed = { text: "", attachments: [], contexts: [] };
+    mocks.agents.loaded.coord.archived = false;
+    mocks.agents.loaded.coord.turns = [
+      { ...turn("done"), id: "voix", user: { ...typed, spoken: true } },
+      { ...turn("done"), id: "ecrit", user: typed },
+    ];
+    await resume({ launch: "report", message: "Rapport" });
+    expect(mocks.agents.send.mock.calls.at(-1)?.[1]).toEqual({ text: "Rapport", attachments: [], contexts: [] });
   });
 });
 
