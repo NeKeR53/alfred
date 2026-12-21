@@ -27,8 +27,8 @@ pub const PILL_SIZE: (f64, f64) = (600.0, 64.0);
 /// Écart entre le bas de la pastille et le bas de la zone utile de l’écran (au-dessus du Dock ou de la barre des
 /// tâches).
 const BOTTOM_GAP: f64 = 16.0;
-/// Bornes de la taille demandée par le contenu.
-const MAX_PILL: (f64, f64) = (640.0, 720.0);
+/// Bornes de la taille demandée par le contenu : 880 px de pastille (socle-ui, D-704) et 16 px de marge de chaque côté.
+const MAX_PILL: (f64, f64) = (912.0, 720.0);
 const MIN_PILL: (f64, f64) = (120.0, 40.0);
 
 /// Ce qui distingue une fenêtre de l’autre : vérifié par les tests, appliqué par `builder`.
@@ -337,6 +337,8 @@ mod tests {
         let left = Area { x: -1920.0, y: 0.0, width: 1920.0, height: 1080.0 };
         assert_eq!(pill_position(left, 600.0, 64.0), (-1260.0, 1000.0));
         assert_eq!(clamp_size(10.0, 5000.0), (120.0, 720.0));
+        // La pastille la plus large de socle-ui tient avec ses marges.
+        assert_eq!(clamp_size(912.0, 72.0), (912.0, 72.0));
         assert_eq!(clamp_size(f64::NAN, -1.0), PILL_SIZE);
     }
 }

@@ -1539,10 +1539,21 @@ moi » ; « Alfred n’a pas les outils pour construire les modules ni les véri
   doublée.
 - Un travail fini hors de la pastille paraît seul, en carte de compte rendu (`pill.report`), jusqu’à « Fermer ». Une
   réponse arrivée après la fermeture de la pastille n’est plus perdue.
-- Une réponse trop longue pour une ligne passe en carte : la pastille ne grossit pas. Socle-ui 4.3.0 (D-701) : la
+- Une réponse trop longue pour une ligne (80 caractères, AP-39) passe en carte : la pastille ne grossit pas. Socle-ui 4.3.0 (D-701) : la
   surface garde sa largeur, la fenêtre s’y adapte.
 - La conversation continue (AP-12) dure jusqu’à ce que l’utilisateur la coupe : arrêt sans parole sur « Jamais » par
   défaut.
+
+### AP-39. La pastille montre tout, sur la longueur
+
+- Demande (2026-12-21) : « Je veux une pastille qui par défaut affiche toutes les infos que je veux. Donc pas de replier
+  déplier. Et utilise plus la longueur que la hauteur. »
+- Socle-ui 5.0.0 (D-704). Chaque activité tient sur une ligne : signe, libellé, précision, durée, avancement, « Arrêter »,
+  « Ouvrir ». Toutes sont visibles. La pastille compacte, « +n » et la liste dépliée d’AP-10 n’existent plus.
+- Échap cache les activités jusqu’à la prochaine nouvelle.
+- Les autres agents au travail (AP-36) sont dans la ligne, après Alfred, plus au-dessus.
+- Une question seule : « Alfred réfléchit… » ne s’empile plus dessous.
+- Pastille : 880 px au plus. Carte : 640 px. La fenêtre accepte 912 px, marges comprises.
 
 ## Ordre de réalisation
 
