@@ -201,7 +201,7 @@ Raison : même logique que les automatisations (A-3) et les clients.
 
 ### AP-6. Des agents à la place des conversations à gauche
 
-- Un **agent** : un nom, une mission en une phrase, des consignes, les skills autorisés (parmi les installés), le
+- Un **agent** : un nom, une mission en une phrase, des consignes, les skills autorisés (de l’espace ou du poste, AP-40), le
   modèle, des déclencheurs facultatifs (rattachés aux automatisations existantes) et ce qu’il peut faire sans demander.
 - La page Agent montre à gauche la liste des agents ; sous chaque agent, ses conversations. *Remplacé par AP-15 : plus
   aucune conversation dans le menu, un fil par agent.*
@@ -329,7 +329,8 @@ Raison : un assistant personnel ne doit pas faire redire les mêmes faits à cha
   « sans demander » ; OpenCode : bubblewrap sous Linux, PowerShell et dossiers non accordables sous Windows). Un skill retiré
   est refusé dès la session suivante ; une session ouverte garde la clôture de son ouverture, et les consignes de sa
   première session (Claude) peuvent encore citer l’ancienne liste.
-- Fiche dans Réglages : les skills en cases à cocher, avec la règle « seuls ces skills sont permis ».
+- Fiche dans Réglages : les skills en cases à cocher (une liste à recherche depuis AP-40),
+  avec la règle « seuls ces skills sont permis ».
 - Tests : Rust, `an_agent_sees_only_its_permitted_skill`, `an_agent_with_one_permitted_skill_is_fenced_by_the_rules`
   (Claude), `..._by_a_permission_profile` (Codex), `a_page_conversation_denies_every_opencode_skill` et les tests de
   `agents/opencode/enclosure.rs` (OpenCode),
@@ -1108,11 +1109,12 @@ le texte d’un échec est rouge.
    (« Vous attend », « Au travail », « Disponible »), « harnais · modèle », **mission** ; « Fiche » ouvre Réglages › Agent.
 2. **Travaux en cours** : questions `ask_user` en attente (« Voir »), activités (AP-10, « Arrêter »), réponse en cours,
    étape du plan avec son avancement (tout le plan au dépli), missions encore ouvertes, tâches de fond. Rien : il le dit.
+   Puis ses **conversations**, visibles d’office (AP-40).
 3. **Automatisations** dont l’agent répond ou qui le lancent (A-21, A-25, A-27), par prochain passage : heure, nom, jour
    ou état. Échec lisible sans déplier ; déclencheur, dernier passage, responsable et « Reprendre avec » au dépli. Cinq
    d’emblée, et toutes celles en échec ; « Tout voir » pour les autres. Absentes pour Builder.
 4. **Le reste**, une ligne par sujet, son résumé à droite, son contenu au dépli : modifications (Builder, ouvertes
-   d’office), conversations passées, missions et échanges finis (échecs comptés sur la ligne), mémoire et carnet, activité
+   d’office), missions et échanges finis (échecs comptés sur la ligne), mémoire et carnet, activité
    sur 7 jours, session et « Repartir à neuf » (`freshStart`), accès, modifications et dossier. Les **jetons seulement si
    le compte est fiable** (décision d’Alexandre) : chaque tour de la période porte ceux de son harnais (Claude Code,
    Codex ; OpenCode pas encore relevé).
@@ -1604,6 +1606,24 @@ s’affiche sans être dit ; après une minute de micro ouvert ou de réunion, l
 - Pastille : 880 px au plus. Carte : 640 px. La fenêtre accepte 912 px, marges comprises.
 - Sans ombre portée (socle-ui 5.0.1, D-705) : la fenêtre la coupait en un fond flou sous la pastille.
 
+### AP-40. Les conversations d’un agent dès son ouverture, et tous les skills
+
+Demande (2026-12-21) : voir les conversations d’un agent sans passer par « Historique » ; donner à un agent un skill
+activé qui n’est pas dans l’espace.
+
+- **Conversations.** Le panneau de l’agent les montre dans un bloc visible d’office, après « Travaux en cours » : d’abord
+  toutes celles qui travaillent, attendent ou ne sont pas lues, puis les 5 dernières au repos ; « Tout voir » montre les
+  autres. Ce bloc remplace la ligne repliée « Conversations passées ». Rien de plus n’est lu : les en-têtes sont déjà en
+  mémoire.
+- **Skills.** La fiche propose les skills de l’espace et ceux du poste, sans import, les actifs d’abord (`ComboBox`
+  multiple, car la liste dépasse 10 choix). `propose_agent` les accepte aussi. La fiche garde le nom du skill ; un skill
+  de l’espace l’emporte sur un skill du poste du même nom (`skills::skills_named`).
+- **Clôture.** Un agent reste limité aux skills de sa fiche. Les dossiers se comparent une fois les liens suivis :
+  `~/.claude/skills` est souvent un lien vers `~/.agents/skills`, et refuser ce dernier fermait aussi le skill permis.
+- **Limites.** Les skills des plugins ne sont pas proposés. Une fiche partagée cite un nom : sur un poste sans ce skill,
+  l’agent ne l’a pas. Donner un skill du poste ajoute un refus par skill voisin à la commande de Claude Code : sous
+  Windows, un poste avec un très grand nombre de skills peut approcher la longueur maximale d’une commande (non mesuré).
+
 ### AP-41. Relâcher Alt+Espace n’oblige jamais à cliquer
 
 Demande (2026-12-21) : « il écoute mais je dois cliquer pour envoyer, alors que j’ai relâché Alt+Espace » (Windows).
@@ -1637,7 +1657,8 @@ Demande (2026-12-21) : « il écoute mais je dois cliquer pour envoyer, alors qu
 17. AP-34 : une touche par action de la pastille, dans Réglages › Raccourcis.
 18. AP-35 et AP-36 : Alfred confie la construction à Builder ; la pastille montre le travail jusqu’au bout.
 19. AP-37 et AP-38 : agents et automatisations créés par Alfred seul ; une demande dite a toujours sa réponse dite.
-20. AP-41 : après un appui court, la dictée part au silence.
+20. AP-40 : conversations d’un agent dès son ouverture, skills du poste sur sa fiche.
+21. AP-41 : après un appui court, la dictée part au silence.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

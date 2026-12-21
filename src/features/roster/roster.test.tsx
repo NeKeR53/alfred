@@ -189,7 +189,7 @@ describe("Réglages › Agent : vos agents", () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     renderWithSocle(<AgentForm onClose={onClose} />);
-    expect(screen.getByText("Lecture des skills de l’espace…")).toBeTruthy();
+    expect(screen.getByText("Lecture des skills…")).toBeTruthy();
     expect(screen.getByText("Lecture des automatisations…")).toBeTruthy();
     const save = screen.getByRole("button", { name: "Enregistrer" });
     expect(save.hasAttribute("disabled") || save.getAttribute("aria-disabled") === "true").toBe(true);
@@ -206,6 +206,45 @@ describe("Réglages › Agent : vos agents", () => {
       withoutAsking: ["espace"],
       triggers: [],
     });
+  });
+
+  it("la fiche propose tous les skills, de l’espace et du poste, les actifs d’abord (AP-40)", async () => {
+    const other = vi.mocked(invoke).getMockImplementation();
+    const local = (name: string, active: boolean) => ({
+      name,
+      dir: `/moi/.claude/skills/${name}`,
+      path: `/moi/.claude/skills/${name}/SKILL.md`,
+      active,
+      inSpace: false,
+      origin: "Claude Code",
+      folder: "~/.claude/skills",
+    });
+    vi.mocked(invoke).mockImplementation(async (command, args) =>
+      command === "skills.list"
+        ? {
+            space: [{ name: "meteo", dir: "/e/skills/meteo", path: "", active: false, inSpace: true }],
+            local: [local("atls", false), local("gog", true), local("meteo", false)],
+          }
+        : other?.(command, args),
+    );
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    renderWithSocle(<AgentForm initial={veille} onClose={onClose} />);
+    const field = await screen.findByRole("combobox", { name: /Skills autorisés/ });
+    await waitFor(() => expect(screen.queryByText("Lecture des skills…")).toBeNull());
+    await user.click(field);
+    await user.keyboard("{ArrowDown}");
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => /gog|meteo|atls/.exec(option.textContent ?? "")?.[0])).toEqual([
+      "gog",
+      "meteo",
+      "atls",
+    ]);
+    await user.click(options[0]);
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(calls.find((call) => call.command === "roster.save")?.args).toMatchObject({ skills: ["gog"] });
   });
 
   it("une nouvelle fiche coche les capacités d’office ; Réunions et l’écoute sans demander s’ajoutent, services muets", async () => {
