@@ -84,7 +84,8 @@ vrai besoin apparaît.
 
 - Raccourci global maintenu (défaut : Alt+Espace, réglable) : une pastille apparaît en bas au centre de l’écran actif
   et montre le flux de la voix. Relâcher envoie la dictée à Alfred.
-- Un appui court (sans maintien) ouvre la pastille en saisie au clavier.
+- Après un appui court (sans maintien), le micro reste ouvert et la phrase part au silence (AP-40 ; avant : saisie au
+  clavier).
 - La pastille est une fenêtre à part : transparente, sans bordure, toujours au premier plan, sans icône dans le Dock
   ni la barre des tâches, et elle ne vole pas le focus pendant la dictée.
 - Elle se ferme d’elle-même quand rien n’attend (Échap la ferme aussi).
@@ -97,7 +98,7 @@ Raison : parler à Alfred sans quitter ce qu’on fait, sans ouvrir la grande fe
 - Raccourci : `tauri-plugin-global-shortcut` 2 (`src-tauri/src/pill/shortcut.rs`). Défaut Alt+Espace, gardé sous
   `pill.shortcut` au format de socle-ui (« Mod+Shift+K ») ; vide = coupé, illisible = défaut. Appui : la dictée
   commence tout de suite (la voix d’Alfred, propriétaire « la pastille »). Relâché après 350 ms : la dictée part.
-  Relâché avant : la dictée est annulée et la pastille passe en saisie. Une répétition du clavier est ignorée.
+  Relâché avant : le micro reste ouvert (AP-40). Une répétition du clavier est ignorée.
 - Réglages › Raccourcis › Pastille et voix (déplacé par AP-34, avant dans Arrière-plan) : réglage `shortcut` de socle-ui, effet immédiat, « Rétablir » remet Alt+Espace.
   Un raccourci déjà pris par une action d’Alfred est refusé en la nommant ; un raccourci que le système refuse est dit
   dans un encart (« Le raccourci n’est pas actif »), avec la raison.
@@ -657,7 +658,7 @@ chaque tour doit repartir seul.
 - La phrase est dite à la fin du tour de l’agent (AP-11). Le réglage « Lire les réponses aux demandes dictées » ne
   s’applique pas : la conversation parle toujours, si la voix est active.
 - Pas de transcription en direct pendant l’écoute. L’aperçu et l’annulation de la dictée ne sont pas montrés.
-- Le premier appui d’un double appui ouvre un instant la dictée, puis la saisie.
+- Le premier appui d’un double appui ouvre un instant la dictée.
 - Non vérifié : un vrai micro, un vrai écho, la vraie voix, la vraie application, Windows.
 
 ### AP-13. Alfred répond en réunion
@@ -1584,6 +1585,18 @@ s’affiche sans être dit ; après une minute de micro ouvert ou de réunion, l
 - Une question seule : « Alfred réfléchit… » ne s’empile plus dessous.
 - Pastille : 880 px au plus. Carte : 640 px. La fenêtre accepte 912 px, marges comprises.
 
+### AP-40. Relâcher Alt+Espace n’oblige jamais à cliquer
+
+Demande (2026-12-21) : « il écoute mais je dois cliquer pour envoyer, alors que j’ai relâché Alt+Espace » (Windows).
+
+- Avant : un relâchement vu avant 350 ms fermait le micro et ouvrait le champ de saisie.
+- Maintenant : le micro reste ouvert. La phrase part après le silence réglé pour la conversation à la voix (900 ms par
+  défaut). Un nouvel appui ou « Envoyer » l’envoie avant ; « Écrire » passe au clavier ; Échap annule.
+- Personne ne parle pendant 8 s : le micro se ferme, rien ne part.
+- Maintenir puis relâcher envoie toujours. Le double appui lance toujours la conversation continue. « Dicter » (AP-34)
+  garde son second appui.
+- Cause non confirmée : appui vraiment court, ou relâchement annoncé trop tôt par Windows. Les deux cas passent par ici.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -1605,6 +1618,7 @@ s’affiche sans être dit ; après une minute de micro ouvert ou de réunion, l
 17. AP-34 : une touche par action de la pastille, dans Réglages › Raccourcis.
 18. AP-35 et AP-36 : Alfred confie la construction à Builder ; la pastille montre le travail jusqu’au bout.
 19. AP-37 et AP-38 : agents et automatisations créés par Alfred seul ; une demande dite a toujours sa réponse dite.
+20. AP-40 : après un appui court, la dictée part au silence.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

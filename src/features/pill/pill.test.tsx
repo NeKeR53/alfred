@@ -92,6 +92,14 @@ it("en dictée mains libres, « Envoyer » finit la dictée ; touche tenue, le b
   expect(answers().map((call) => call.command)).toEqual(["pill.send"]);
 });
 
+it("en dictée mains libres, « Écrire » passe à la saisie au clavier (AP-40)", async () => {
+  const user = userEvent.setup();
+  view = { ...view, phase: { kind: "listening" }, handsFree: true };
+  render(<PillWindow />);
+  await user.click(await screen.findByRole("button", { name: "Écrire" }));
+  expect(answers().map((call) => call.command)).toEqual(["pill.talk"]);
+});
+
 it("en écoute, la pastille montre la transcription en direct et les niveaux du micro", async () => {
   view = { ...view, phase: { kind: "listening" } };
   render(<PillWindow />);

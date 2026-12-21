@@ -100,6 +100,11 @@ impl CaptureSink {
             .clone()
     }
 
+    /// Copie des échantillons arrivés après les `from` premiers ; le tampon reste entier.
+    pub(crate) fn since(&self, from: usize) -> Vec<f32> {
+        self.inner.samples.lock().unwrap_or_else(PoisonError::into_inner).get(from..).unwrap_or_default().to_vec()
+    }
+
     pub(crate) fn len(&self) -> usize {
         self.inner
             .samples

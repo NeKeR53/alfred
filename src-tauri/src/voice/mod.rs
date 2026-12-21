@@ -427,6 +427,14 @@ fn ensure_owner(who: &str) -> AppResult<()> {
     }
 }
 
+/// Le son de la dictée de `who`, à suivre sans le vider ; `None` tant que son micro n’est pas ouvert.
+pub(crate) async fn listen_sink(state: &Arc<AppState>, who: &str) -> Option<capture::CaptureSink> {
+    if owner().as_deref() != Some(who) {
+        return None;
+    }
+    engine(state).await.ok()?.listening_sink().await
+}
+
 pub(crate) async fn listen_stop(state: &Arc<AppState>, who: &str) -> AppResult<Value> {
     ensure_owner(who)?;
     let engine = engine(state).await?;

@@ -11,6 +11,7 @@ export const pill = {
   open: "Öffnen",
   close: "Schließen",
   send: "Senden",
+  write: "Schreiben",
   showMe: "Zeig es mir",
   conversationTitle: "Blase",
   work: {
@@ -69,7 +70,7 @@ export const pill = {
       pill: {
         label: "Blase öffnen",
         description:
-          "Gedrückt halten: diktieren, loslassen zum Senden. Kurz drücken: schreiben. Zweimal drücken: fortlaufend sprechen. Esc schließt.",
+          "Gedrückt halten: diktieren, loslassen zum Senden. Kurz drücken: sprechen, bei einer Pause wird gesendet. Zweimal drücken: fortlaufend sprechen. Esc schließt.",
       },
       dictate: {
         label: "Alfred diktieren",
