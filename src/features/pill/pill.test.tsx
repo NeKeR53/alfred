@@ -310,6 +310,51 @@ it("un plan ou un ticket se lit mis en forme dans le calque, avec son propre bou
   expect(screen.getByRole("button", { name: "Valider" })).toBeInTheDocument();
 });
 
+/** Une maquette à juger (AP-57), et la lecture de son image. */
+function showMockup(path: string, read: () => Promise<unknown>) {
+  const show = { label: "Maquette : Builds", body: "", image: path, action: { label: "Valider" } };
+  view = {
+    ...CLOSED_VIEW,
+    question: question({ items: [{ id: "1", title: "Maquette : Builds", show }], actions: [] }),
+    preview: { question: "q1", item: "1" },
+  };
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    calls.push({ command, args });
+    return command === "files.readImage" ? read() : view;
+  });
+  render(<OverlayWindow />);
+}
+
+const PIXEL = "data:image/png;base64,iVBORw0KGgo=";
+
+it("une maquette se montre en grand et se valide dans le calque (AP-57)", async () => {
+  showMockup("/captures/capture-1.png", async () => ({ dataUrl: PIXEL }));
+  expect(await screen.findByRole("img", { name: "Maquette : Builds" })).toHaveAttribute("src", PIXEL);
+  expect(calls.find((call) => call.command === "files.readImage")?.args).toEqual({ path: "/captures/capture-1.png" });
+  await userEvent.setup().click(screen.getByRole("button", { name: "Valider" }));
+  expect(calls.at(-1)?.args).toEqual({ action: "approve" });
+});
+
+it("l’image ne répond jamais : le calque et ses boutons s’affichent quand même", async () => {
+  showMockup("/captures/capture-2.png", () => new Promise(() => undefined));
+  expect(await screen.findByRole("button", { name: "Valider" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Modifier" })).toBeEnabled();
+  expect(screen.queryByRole("img", { name: "Maquette : Builds" })).not.toBeInTheDocument();
+});
+
+it("l’image illisible se dit dans la feuille, et « Réessayer » la relit", async () => {
+  let broken = true;
+  showMockup("/captures/capture-3.png", async () => {
+    if (broken) throw new Error("Image introuvable");
+    return { dataUrl: PIXEL };
+  });
+  const retry = await screen.findByRole("button", { name: /Réessayer/ });
+  expect(screen.getByRole("button", { name: "Valider" })).toBeEnabled();
+  broken = false;
+  await userEvent.setup().click(retry);
+  expect(await screen.findByRole("img", { name: "Maquette : Builds" })).toHaveAttribute("src", PIXEL);
+});
+
 it("sans contenu à montrer, le calque ne montre rien", async () => {
   render(<OverlayWindow />);
   await waitFor(() => expect(calls.some((call) => call.command === "pill.state")).toBe(true));

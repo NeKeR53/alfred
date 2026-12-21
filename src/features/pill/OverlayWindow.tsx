@@ -2,7 +2,8 @@
  * Calque « Montre-moi » (AP-4) : plein écran, le système floute ce qui est derrière (effet natif de la fenêtre) ; la
  * feuille montre le contenu préparé par l’agent, ses passages repris de la mémoire surlignés (`Mark`) et leurs
  * sources ; la pastille d’action en bas : l’action de l’élément (« Envoyer »), Modifier, Annuler. Échap revient à la
- * carte. Pendant une dictée, la pastille du calque écoute.
+ * carte. Pendant une dictée, la pastille du calque écoute. Une maquette ou une capture (`image`, AP-57) se lit en
+ * arrière-plan : la feuille et ses boutons s’affichent sans l’attendre.
  */
 import { type ReactNode, useEffect } from "react";
 import {
@@ -17,6 +18,8 @@ import {
 } from "socle-ui";
 import { useT } from "../../i18n";
 import { soclePlatform } from "../../shell/socle";
+import { loadConversationImage } from "../agent/lib/chatImages";
+import { useLoadedImages } from "../agent/transcript/LoadedImage";
 import { type PillShow, previewAction, sendDictation } from "./api";
 import { ALFRED_FACE, FormattedText } from "./MessageSurface";
 import { usePill } from "./store";
@@ -58,6 +61,9 @@ export function markedBody(show: PillShow): ReactNode[][] {
     .map((line, index) => markedLine(line, show.marks ?? [], used, index));
 }
 
+/** Une image se cite par son chemin complet : aucun dossier de départ. */
+const loadImage = (path: string) => loadConversationImage("", path);
+
 export function OverlayWindow() {
   const p = useT().pill;
   const { messages: names } = useSocle();
@@ -73,6 +79,8 @@ export function OverlayWindow() {
       ? view.question.items.find((candidate) => candidate.id === preview.item)
       : undefined;
   const show = item?.show;
+  const image = show?.image;
+  const { source } = useLoadedImages(image ? [image] : [], loadImage);
   if (!show) return null;
   const action = show.action;
   const shortcut = view.shortcut ? formatShortcut(view.shortcut, soclePlatform() === "macos", names) : "";
@@ -107,6 +115,7 @@ export function OverlayWindow() {
     <PreviewOverlay
       label={show.label}
       {...(show.fields?.length ? { fields: show.fields } : {})}
+      {...(image ? { image: { alt: show.label, ...source(image) } } : {})}
       {...(show.sources?.length ? { sources: { label: p.preview.sources, items: show.sources } } : {})}
       pill={
         <FloatingPill
@@ -127,9 +136,9 @@ export function OverlayWindow() {
             <Text key={index}>{line}</Text>
           ))}
         </Stack>
-      ) : (
+      ) : show.body ? (
         <FormattedText text={show.body.replace(/([^\n])\n(?=[^\n])/g, "$1  \n")} />
-      )}
+      ) : null}
     </PreviewOverlay>
   );
 }

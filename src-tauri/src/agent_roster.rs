@@ -1226,7 +1226,7 @@ fn delegate_lines(space: &Space, agent: &Agent) -> Vec<String> {
 fn builder_mission_lines(space: &Space) -> Vec<String> {
     vec![
         "Alfred t’a confié cette mission pour l’utilisateur. L’utilisateur lit Alfred, pas toi : ce qu’il doit savoir ou décider va dans ton rapport.".into(),
-        "Nouvelle page ou changement de structure : montre d’abord la maquette (`alfred mockup`), puis finis ton tour par `needs_information`, avec le chemin complet de l’image et tes choix en une phrase dans `summary`. Alfred demande l’accord et te relance avec la réponse. Cette règle passe avant « Personne ne répond » du guide.".into(),
+        "Nouvelle page ou changement de structure : montre d’abord la maquette (`alfred mockup`), puis finis ton tour par `needs_information`, avec le chemin complet de l’image et tes choix en une phrase dans `summary`. Alfred montre l’image (`ask_user`, `show.image`), demande l’accord et te relance avec la réponse. Cette règle passe avant « Personne ne répond » du guide.".into(),
         "Pose ton plan au début et avance-le à chaque étape : l’utilisateur le suit dans la pastille. Étapes courtes, 30 caractères au plus.".into(),
         format!("Mémoire commune d’Alfred : `alfred memory_read`, `alfred memory_search`. Ton carnet : `alfred notebook_read`, en lecture ({}). Ce qu’il faut retenir va dans ton rapport.", notebook_dir(space, BUILDER).display()),
         "Tu ne parles à aucun agent, tu n’en crées aucun et tu ne crées aucune automatisation : ce besoin va dans ton rapport (`questions`), Alfred s’en charge.".into(),
@@ -1241,7 +1241,7 @@ pub fn mission_rules(agent: &str) -> String {
         "Fais la mission toi-même, dans ce tour : ne la confie pas avec `alfred delegate`.",
     ];
     if agent == BUILDER {
-        lines.push("Nouvelle page ou changement de structure : montre d’abord la maquette (`alfred mockup`), puis finis ton tour par `needs_information`, avec le chemin complet de l’image et tes choix en une phrase dans `summary`. Alfred demande l’accord et te relance avec la réponse. Cette règle passe avant « Personne ne répond » du guide.");
+        lines.push("Nouvelle page ou changement de structure : montre d’abord la maquette (`alfred mockup`), puis finis ton tour par `needs_information`, avec le chemin complet de l’image et tes choix en une phrase dans `summary`. Alfred montre l’image (`ask_user`, `show.image`), demande l’accord et te relance avec la réponse. Cette règle passe avant « Personne ne répond » du guide.");
         lines.push("Pose ton plan au début et avance-le à chaque étape : l’utilisateur le suit dans la pastille. Étapes courtes, 30 caractères au plus.");
     }
     lines.join("\n")

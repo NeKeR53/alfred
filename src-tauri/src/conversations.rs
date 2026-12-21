@@ -361,15 +361,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             let reference: String = arg(args, "path")?;
             let base: Option<String> = opt_arg(args, "base")?;
             let path = resolve_path(&reference, base.as_deref());
-            let mime = mime_of(&path);
-            if !mime.starts_with("image/") {
-                return Err(AppError::new("Ce fichier n’est pas une image affichable."));
-            }
-            let metadata = std::fs::metadata(&path)
-                .map_err(|_| AppError::new(format!("Image introuvable : {}", path.display())))?;
-            if metadata.len() > 8 * 1024 * 1024 {
-                return Err(AppError::new("Cette image est trop volumineuse pour être affichée."));
-            }
+            let mime = shown_image(&path)?;
             let encoded = base64::engine::general_purpose::STANDARD.encode(std::fs::read(&path)?);
             Ok(json!({ "dataUrl": format!("data:{mime};base64,{encoded}") }))
         }),
@@ -399,6 +391,29 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         }),
         _ => return None,
     })
+}
+
+/// Une image qu’Alfred peut afficher (format, présence, 8 Mo au plus) : son type.
+fn shown_image(path: &Path) -> AppResult<&'static str> {
+    let mime = mime_of(path);
+    if !mime.starts_with("image/") {
+        return Err(AppError::new("Ce fichier n’est pas une image affichable."));
+    }
+    let metadata = std::fs::metadata(path).map_err(|_| AppError::new(format!("Image introuvable : {}", path.display())))?;
+    if metadata.len() > 8 * 1024 * 1024 {
+        return Err(AppError::new("Cette image est trop volumineuse pour être affichée."));
+    }
+    Ok(mime)
+}
+
+/// Le chemin complet d’une image citée par un agent pour la pastille, si elle peut s’y afficher.
+pub(crate) fn image_to_show(reference: &str) -> AppResult<PathBuf> {
+    let path = resolve_path(reference.trim(), None);
+    if !path.is_absolute() {
+        return Err(AppError::new(format!("Image « {reference} » : donne son chemin complet.")));
+    }
+    shown_image(&path)?;
+    Ok(path)
 }
 
 /// Contenu d’un fichier cité, refusé au-delà de 20 Mo ou s’il s’agit d’un dossier.

@@ -13,7 +13,10 @@ export interface PillStatus {
 export interface PillShow {
   label: string;
   fields?: { label: string; value: string }[];
+  /** Vide si `image` est donnée. */
   body: string;
+  /** Image à juger, par son chemin complet : une maquette, une capture (AP-57). */
+  image?: string;
   marks?: { text: string; source?: string }[];
   sources?: string[];
   action?: { label: string; irreversible?: boolean; done?: string };

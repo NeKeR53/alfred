@@ -80,7 +80,14 @@ pub struct Show {
     pub label: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fields: Vec<Field>,
+    /// Vide seulement avec une image.
     pub body: String,
+    /// Image à juger, par son chemin complet : une maquette, une capture (AP-57).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+    /// Titre de la maquette que montre l’image : l’accord vaut alors pour elle (`mockup_gate.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mockup: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub marks: Vec<MarkSpan>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -246,10 +253,15 @@ fn array<'a>(args: &'a Value, key: &str) -> AppResult<Vec<&'a Value>> {
 
 fn show_of(value: &Value) -> AppResult<Show> {
     if !value.is_object() {
-        return Err(AppError::new("`show` est un objet : { label, body, fields?, marks?, sources?, action? }."));
+        return Err(AppError::new("`show` est un objet : { label, body, image?, fields?, marks?, sources?, action? }."));
     }
     let label = bounded(str_field(value, "label").unwrap_or_default(), i18n::fr("Le nom du contenu (`show.label`)"), MAX_SHOW_LABEL)?;
-    let body = required(str_field(value, "body").unwrap_or_default(), i18n::fr("Le corps du contenu (`show.body`)"))?;
+    let image = str_field(value, "image").map(|path| path.trim().to_string()).filter(|path| !path.is_empty());
+    let body = str_field(value, "body").unwrap_or_default();
+    let body = match &image {
+        Some(_) => body.trim().to_string(),
+        None => required(body, i18n::fr("Le corps du contenu (`show.body`)"))?,
+    };
     if length(&body) > MAX_BODY {
         return Err(too_long(i18n::fr("Le corps du contenu (`show.body`)"), &body.chars().take(60).collect::<String>(), MAX_BODY));
     }
@@ -298,7 +310,7 @@ fn show_of(value: &Value) -> AppResult<Show> {
             done: optional(str_field(action, "done"), i18n::fr("Le message après l’action (`show.action.done`)"), MAX_DONE)?,
         }),
     };
-    Ok(Show { label, fields, body, marks, sources, action })
+    Ok(Show { label, fields, body, image, mockup: None, marks, sources, action })
 }
 
 /// Lit et vérifie les arguments de `ask_user`. Rien n’est coupé : tout dépassement est refusé avec sa raison.
@@ -421,6 +433,15 @@ pub fn parse(args: &Value, conversation: &str, agent: &str, now: i64) -> AppResu
 
 /// Définition de l’outil `ask_user` pour la CLI `alfred`.
 pub fn tool() -> Value {
+    let show = json!({ "type": "object", "required": ["label"], "properties": {
+                    "label": { "type": "string" },
+                    "image": { "type": "string", "description": "Chemin complet d’une image à juger : la `capture` d’une maquette, une capture d’écran. `body` est alors facultatif." },
+                    "fields": { "type": "array", "items": { "type": "object", "properties": { "label": { "type": "string" }, "value": { "type": "string" } } } },
+                    "body": { "type": "string" },
+                    "marks": { "type": "array", "items": { "type": "object", "required": ["text"], "properties": { "text": { "type": "string" }, "source": { "type": "string" } } } },
+                    "sources": { "type": "array", "items": { "type": "string" } },
+                    "action": { "type": "object", "required": ["label"], "properties": {
+                        "label": { "type": "string", "maxLength": MAX_LABEL }, "irreversible": { "type": "boolean" }, "done": { "type": "string" } } } } });
     let action = json!({ "oneOf": [
         { "type": "string" },
         { "type": "object", "required": ["label"], "properties": {
@@ -431,7 +452,7 @@ pub fn tool() -> Value {
         // Une ligne de l’aide courte pour la pastille : `ask_user` et les activités (AP-10).
         "group": "pastille",
         "description": format!(
-            "Pose une question courte à l’utilisateur dans la pastille d’Alfred, en bas de son écran, sans qu’il ouvre la fenêtre. La réponse arrive plus tard dans cette conversation, comme un message : termine ton tour juste après. En ligne de commande, les choix se répètent, sans JSON : `alfred ask_user \"Question ?\" --choices \"Oui\" --choices \"Non\"` ; avec `items`, `actions` ou `show`, écris l’objet dans un fichier et passe `--json @fichier`. Une question à la fois ; les suivantes attendent. Au choix : des éléments numérotés (`items`, {MAX_ITEMS} au plus : titre ≤ {MAX_TITLE}, détail ≤ {MAX_DETAIL}, étiquette d’état ≤ {MAX_LABEL}) ou des choix courts (`choices`, {MAX_CHOICES} au plus, ≤ {MAX_LABEL} caractères), et des boutons (`actions`, {MAX_ACTIONS} au plus, ≤ {MAX_LABEL} caractères, des verbes : « Lance le 1 », « Plus tard »). Question ≤ {MAX_QUESTION} caractères, sans répéter ton nom. Un texte trop long est refusé : reformule, ne coupe pas. Le détail d’un élément va dans `show` : un contenu montré en grand (« Montre-moi ») avec `label`, `fields` (« À », « Objet »), `body`, `marks` (passages du corps repris de la mémoire, avec leur source), `sources`, et `action` (`label` « Envoyer », `irreversible`, `done` « Envoyé à Paul »). Tout envoi ou changement chez un service (mail, ticket, message) se propose ainsi et attend l’accord : n’agis qu’après la réponse « Accord : … »."
+            "Pose une question courte à l’utilisateur dans la pastille d’Alfred, en bas de son écran, sans qu’il ouvre la fenêtre. La réponse arrive plus tard dans cette conversation, comme un message : termine ton tour juste après. En ligne de commande, les choix se répètent, sans JSON : `alfred ask_user \"Question ?\" --choices \"Oui\" --choices \"Non\"` ; avec `items`, `actions` ou `show`, écris l’objet dans un fichier et passe `--json @fichier`. Une question à la fois ; les suivantes attendent. Au choix : des éléments numérotés (`items`, {MAX_ITEMS} au plus : titre ≤ {MAX_TITLE}, détail ≤ {MAX_DETAIL}, étiquette d’état ≤ {MAX_LABEL}) ou des choix courts (`choices`, {MAX_CHOICES} au plus, ≤ {MAX_LABEL} caractères), et des boutons (`actions`, {MAX_ACTIONS} au plus, ≤ {MAX_LABEL} caractères, des verbes : « Lance le 1 », « Plus tard »). Question ≤ {MAX_QUESTION} caractères, sans répéter ton nom. Un texte trop long est refusé : reformule, ne coupe pas. Le détail d’un élément va dans `show` : un contenu montré en grand (« Montre-moi ») avec `label`, `fields` (« À », « Objet »), `body`, `marks` (passages du corps repris de la mémoire, avec leur source), `sources`, et `action` (`label` « Envoyer », `irreversible`, `done` « Envoyé à Paul »). Une maquette ou une capture se montre en grand par `show.image`, son chemin complet ; pour une maquette (`alfred mockup`), omets `action` : Alfred met « Valider », et l’accord permet `place_page`. Tout envoi ou changement chez un service (mail, ticket, message) se propose ainsi et attend l’accord : n’agis qu’après la réponse « Accord : … »."
         ),
         "inputSchema": { "type": "object", "required": ["question"], "additionalProperties": false, "properties": {
             "question": { "type": "string", "maxLength": MAX_QUESTION },
@@ -443,14 +464,7 @@ pub fn tool() -> Value {
                 "status": { "oneOf": [{ "type": "string" }, { "type": "object", "required": ["label"], "properties": {
                     "label": { "type": "string", "maxLength": MAX_LABEL },
                     "tone": { "enum": ["neutral", "info", "success", "warning", "danger"] } } }] },
-                "show": { "type": "object", "required": ["label", "body"], "properties": {
-                    "label": { "type": "string" },
-                    "fields": { "type": "array", "items": { "type": "object", "properties": { "label": { "type": "string" }, "value": { "type": "string" } } } },
-                    "body": { "type": "string" },
-                    "marks": { "type": "array", "items": { "type": "object", "required": ["text"], "properties": { "text": { "type": "string" }, "source": { "type": "string" } } } },
-                    "sources": { "type": "array", "items": { "type": "string" } },
-                    "action": { "type": "object", "required": ["label"], "properties": {
-                        "label": { "type": "string", "maxLength": MAX_LABEL }, "irreversible": { "type": "boolean" }, "done": { "type": "string" } } } } } } } },
+                "show": show } } },
             "choices": { "type": "array", "maxItems": MAX_CHOICES, "items": { "oneOf": [
                 { "type": "string" },
                 { "type": "object", "required": ["label"], "properties": {
@@ -500,7 +514,10 @@ pub fn answer_text(question: &Question, answer: &Answer) -> String {
         Answer::Approve(id) => {
             let action = question.item(id).and_then(|(_, item)| item.show.as_ref()).and_then(|show| show.action.as_ref());
             let verb = action.map(|action| action.label.clone()).unwrap_or_else(|| "Envoyer".into());
-            format!("Accord : « {verb} » pour l’{}. Fais-le maintenant, tel que montré, puis dis-le en une phrase.", item(id))
+            match mockup_of(question, id) {
+                Some((_, title)) => format!("Accord : « {verb} » pour l’{}. La maquette « {title} » est acceptée : la page peut être créée, telle que montrée. Fais-la créer maintenant, puis dis-le en une phrase.", item(id)),
+                None => format!("Accord : « {verb} » pour l’{}. Fais-le maintenant, tel que montré, puis dis-le en une phrase.", item(id)),
+            }
         }
         Answer::Decline(id) => format!("l’utilisateur refuse l’action proposée pour l’{} : ne fais rien.", item(id)),
         Answer::Change { item: id, text } => format!("l’utilisateur veut modifier l’{} : « {text} ». Prépare la nouvelle version et repose la question.", item(id)),
@@ -513,6 +530,39 @@ pub fn answer_text(question: &Question, answer: &Answer) -> String {
         let mut chars = reply.chars();
         let first = chars.next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default();
         format!("{lead}{first}{}", chars.as_str())
+    }
+}
+
+/// La maquette que montre l’élément : son image et son titre.
+fn mockup_of<'a>(question: &'a Question, item: &str) -> Option<(&'a str, &'a str)> {
+    let show = question.item(item)?.1.show.as_ref()?;
+    Some((show.image.as_deref()?, show.mockup.as_deref()?))
+}
+
+/// Ce qu’une réponse dit au contrôle des maquettes (`mockup_gate.rs`) : les mots de l’utilisateur, tels quels, et son
+/// avis sur la maquette montrée.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Said {
+    pub words: Option<String>,
+    pub mockup: Option<(String, bool)>,
+}
+
+pub fn said(question: &Question, answer: &Answer) -> Said {
+    let judged = |id: &str, accepted: bool| mockup_of(question, id).map(|(image, _)| (image.to_string(), accepted));
+    match answer {
+        Answer::Approve(id) => Said { words: None, mockup: judged(id, true) },
+        Answer::Decline(id) => Said { words: None, mockup: judged(id, false) },
+        Answer::Change { item, text } => Said { words: Some(text.clone()), mockup: judged(item, false) },
+        Answer::Words(text) => Said { words: Some(text.clone()), mockup: None },
+        Answer::Choice(id) => Said {
+            words: question.choices.iter().find(|choice| choice.id == *id).map(|choice| choice.label.clone()),
+            mockup: None,
+        },
+        Answer::Action { id, .. } => Said {
+            words: question.actions.iter().find(|action| action.id == *id).map(|action| action.label.clone()),
+            mockup: None,
+        },
+        Answer::Item(_) => Said::default(),
     }
 }
 
@@ -536,6 +586,7 @@ pub fn shown_context(question: &Question, answer: &Answer) -> Vec<Value> {
             lines.extend(item.detail.clone());
             if let Some(show) = &item.show {
                 lines.extend(show.fields.iter().map(|field| format!("{} : {}", field.label, field.value)));
+                lines.extend(show.image.iter().map(|image| format!("Image : {image}")));
                 lines.push(String::new());
                 lines.push(show.body.clone());
             }
@@ -690,6 +741,28 @@ mod tests {
         assert_eq!(question.actions[1].id, "2");
         assert!(question.actions[0].primary);
         assert_eq!(question.question, "Je les ai lus. Je peux traiter le premier seul. Je lance le premier ?");
+    }
+
+    /// AP-57 : une maquette se montre par son image ; l’accord et le refus la jugent, elle seule.
+    #[test]
+    fn an_image_needs_no_body_and_its_answer_judges_the_mockup() {
+        let mut question = ask(json!({
+            "question": "Je construis la page ainsi ?",
+            "items": [{ "title": "Maquette : Builds", "show": { "label": "Maquette : Builds", "image": " /tmp/capture-1.png " } }],
+        }))
+        .unwrap();
+        let show = question.items[0].show.as_mut().unwrap();
+        assert_eq!((show.image.as_deref(), show.body.as_str()), (Some("/tmp/capture-1.png"), ""));
+        // Une image quelconque ne juge aucune maquette.
+        assert_eq!(said(&question, &Answer::Approve("1".into())), Said::default());
+        question.items[0].show.as_mut().unwrap().mockup = Some("Builds".into());
+        let judged = |accepted| Some(("/tmp/capture-1.png".to_string(), accepted));
+        assert_eq!(said(&question, &Answer::Approve("1".into())).mockup, judged(true));
+        assert_eq!(said(&question, &Answer::Decline("1".into())).mockup, judged(false));
+        let change = said(&question, &Answer::Change { item: "1".into(), text: "le journal en bas".into() });
+        assert_eq!((change.words.as_deref(), change.mockup), (Some("le journal en bas"), judged(false)));
+        let text = answer_text(&question, &Answer::Approve("1".into()));
+        assert!(text.contains("La maquette « Builds » est acceptée"), "{text}");
     }
 
     #[test]

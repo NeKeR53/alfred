@@ -21,6 +21,7 @@ import { useShell } from "../../shell/store";
 import { lastAssistantText, PILL_TURN } from "../agent/model";
 import { useAgents, waitForTurn } from "../agent/store";
 import { ensureThread, openThread } from "../agent/threadActions";
+import { noteUserWords } from "../agent/userWords";
 import { letOwnerClaimFirst, openConversation, runsHere } from "../automations/agentRuns";
 import { threadTarget } from "./waiting";
 import { bindWork } from "./work";
@@ -33,6 +34,8 @@ export interface PillAgentRequest {
   contexts: Array<{ title: string; text: string }>;
   /** Dit dans la pastille, hors d’une question : le fil d’Alfred (AP-15), quel que soit l’identifiant envoyé. */
   pastille: boolean;
+  /** Ce que l’utilisateur a dit ou choisi lui-même, sans la mise en forme du message. */
+  said?: string | null;
 }
 
 export interface PillAgentAnswer {
@@ -75,6 +78,7 @@ export async function runPillRequest(request: PillAgentRequest): Promise<PillAge
   const found = await target(request);
   if (typeof found !== "string") return found;
   const id = found;
+  if (request.said) noteUserWords(id, request.said);
   const messageId = `${PILL_TURN}${request.requestId}`;
   // Le tour attendu est le sien : un tour de l’utilisateur peut finir avant.
   const ours = (async () => {

@@ -74,6 +74,8 @@ vi.mock("../agent/model", async (original) => ({
   ...(await original<typeof import("../agent/model")>()),
   lastAssistantText: (turn: { text: string }) => turn.text,
 }));
+const noted = vi.hoisted(() => [] as unknown[][]);
+vi.mock("../agent/userWords", () => ({ noteUserWords: (...args: unknown[]) => noted.push(args) }));
 vi.mock("./work", () => ({ bindWork: () => () => undefined }));
 
 import { runPillRequest } from "./agentBridge";
@@ -128,6 +130,13 @@ it("la réponse à une question posée pendant une automatisation va dans le fil
   expect(store.threads).toEqual(["mails"]);
   expect(store.sent).toHaveLength(1);
   expect(store.created).toEqual([]);
+});
+
+it("les mots de l’utilisateur comptent pour l’accord d’une maquette, dans la conversation qui les reçoit (AP-57)", async () => {
+  await runPillRequest({ ...request, requestId: "r6", conversation: "pastille-1", pastille: true });
+  expect(noted).toEqual([]);
+  await runPillRequest({ ...request, requestId: "r7", conversation: "pastille-1", pastille: true, said: "Oui, vas-y" });
+  expect(noted).toEqual([["fil-alfred", "Oui, vas-y"]]);
 });
 
 it("un fil listé mais illisible n’est jamais remplacé par un neuf : la panne revient à la pastille", async () => {

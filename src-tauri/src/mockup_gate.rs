@@ -6,9 +6,14 @@
 //! jamais un message d’Alfred. Le choix « Valider cette maquette » l’accepte ; un accord dit autrement se cite dans
 //! `approval`, et doit se trouver dans ses messages. Une nouvelle version de la maquette redemande un accord.
 //!
+//! Dans la pastille (AP-57), l’utilisateur juge l’image même (`ask_user`, `show.image`) : son accord vaut pour la
+//! maquette de cette image (`judged_by_image`), où que l’agent qui pose la question travaille.
+//!
 //! Personne ne répond dans une tâche déléguée ou une conversation lancée par une page : le verrou ne s’applique pas
 //! tant que l’utilisateur n’y a rien écrit. Exception : Builder, à qui Alfred confie une page. Sa maquette et l’accord
 //! se gardent dans la conversation d’Alfred, où l’utilisateur répond.
+
+use std::path::Path;
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -38,6 +43,9 @@ struct Mockup {
     accepted: bool,
     /// Ce que l’utilisateur a écrit depuis qu’il la voit.
     words: Vec<String>,
+    /// Son image sur le disque : la pastille la montre et la juge par elle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    capture: Option<String>,
 }
 
 fn with_gate<T>(state: &AppState, conversation: &str, change: impl FnOnce(&mut Gate) -> T) -> AppResult<T> {
@@ -81,16 +89,59 @@ pub fn forget(db: &Connection, conversation: &str) -> AppResult<()> {
 
 /// Une maquette sans défaut vient d’être montrée : elle attend l’avis de l’utilisateur, même si une version d’avant
 /// avait son accord.
-pub fn shown(state: &AppState, conversation: &str, title: &str) -> AppResult<()> {
+pub fn shown(state: &AppState, conversation: &str, title: &str, capture: Option<&Path>) -> AppResult<()> {
+    let capture = capture.map(|path| path.to_string_lossy().into_owned());
     for place in noted_in(state, conversation) {
         with_gate(state, &place, |gate| {
             gate.mockups.retain(|mockup| !same(&mockup.title, title));
-            gate.mockups.push(Mockup { title: title.to_string(), accepted: false, words: Vec::new() });
+            gate.mockups.push(Mockup { title: title.to_string(), accepted: false, words: Vec::new(), capture: capture.clone() });
             let extra = gate.mockups.len().saturating_sub(MAX_MOCKUPS);
             gate.mockups.drain(..extra);
         })?;
     }
     Ok(())
+}
+
+/// Les conversations dont une maquette attend avec cette image, et son titre. Une version remplacée n’y est plus.
+fn holding(state: &AppState, image: &Path) -> AppResult<Vec<(String, String)>> {
+    let Some(name) = image.file_name().map(|name| name.to_string_lossy().into_owned()) else { return Ok(Vec::new()) };
+    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let mut statement = db.prepare("SELECT conversation, data FROM mockup_gates WHERE instr(data, ?1) > 0")?;
+    let rows = statement
+        .query_map(params![name], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut found = Vec::new();
+    for (conversation, data) in rows {
+        let gate: Gate = serde_json::from_str(&data)?;
+        if let Some(mockup) = gate.mockups.iter().find(|mockup| mockup.is_image(image)) {
+            found.push((conversation, mockup.title.clone()));
+        }
+    }
+    Ok(found)
+}
+
+/// Le titre de la maquette que cette image montre, s’il y en a une.
+pub fn title_of_image(state: &AppState, image: &Path) -> AppResult<Option<String>> {
+    Ok(holding(state, image)?.into_iter().next().map(|(_, title)| title))
+}
+
+/// L’utilisateur a jugé cette image dans la pastille : la maquette qu’elle montre est acceptée, ou à retravailler.
+pub fn judged_by_image(state: &AppState, image: &Path, accepted: bool) -> AppResult<()> {
+    for (conversation, _) in holding(state, image)? {
+        with_gate(state, &conversation, |gate| {
+            gate.present = true;
+            for mockup in gate.mockups.iter_mut().filter(|mockup| mockup.is_image(image)) {
+                mockup.accepted = accepted;
+            }
+        })?;
+    }
+    Ok(())
+}
+
+impl Mockup {
+    fn is_image(&self, image: &Path) -> bool {
+        self.capture.as_deref().is_some_and(|capture| Path::new(capture) == image)
+    }
 }
 
 /// L’utilisateur a écrit `text` : un choix de la carte vaut pour la dernière maquette montrée.
@@ -193,7 +244,7 @@ pub async fn handle(state: &std::sync::Arc<AppState>, command: &str, args: &Valu
 /// Pour les tests des autres domaines : la maquette de cette page est montrée et acceptée.
 #[cfg(test)]
 pub fn accept(state: &AppState, conversation: &str, title: &str) {
-    shown(state, conversation, title).unwrap();
+    shown(state, conversation, title, None).unwrap();
     said(state, conversation, APPROVE).unwrap();
 }
 
@@ -210,7 +261,7 @@ mod tests {
             .unwrap()
             .execute("INSERT INTO mockup_gates (conversation, data) VALUES ('c', '{ abîmé')", [])
             .unwrap();
-        assert!(shown(&state, "c", "Builds").is_err());
+        assert!(shown(&state, "c", "Builds", None).is_err());
         let kept: String =
             state.app_db.lock().unwrap().query_row("SELECT data FROM mockup_gates WHERE conversation = 'c'", [], |row| row.get(0)).unwrap();
         assert_eq!(kept, "{ abîmé");
@@ -228,7 +279,7 @@ mod tests {
 
         // Un oui d’avant la maquette ne vaut rien ; montrée, elle attend encore l’avis.
         said(&state, "c", "Valider cette maquette").unwrap();
-        shown(&state, "c", "Builds").unwrap();
+        shown(&state, "c", "Builds", None).unwrap();
         assert!(refused(&state, "Builds").contains("n’est pas acceptée"));
 
         said(&state, "c", "La retravailler").unwrap();
@@ -241,14 +292,14 @@ mod tests {
         assert!(refused(&state, "Factures").contains("« Factures »"));
 
         // Une nouvelle version redemande l’accord.
-        shown(&state, "c", "Builds").unwrap();
+        shown(&state, "c", "Builds", None).unwrap();
         assert!(refused(&state, "Builds").contains("n’est pas acceptée"));
     }
 
     #[test]
     fn un_accord_dit_autrement_se_cite_mot_pour_mot() {
         let (state, _dir) = crate::clients::testing::test_state();
-        shown(&state, "c", "Builds").unwrap();
+        shown(&state, "c", "Builds", None).unwrap();
         assert!(require(&state, "c", "Builds", None, Some("oui vas-y")).is_err(), "l’utilisateur n’a rien dit");
         said(&state, "c", "Oui,  vas-y comme ça").unwrap();
         assert!(require(&state, "c", "Builds", None, None).is_err());
@@ -265,7 +316,7 @@ mod tests {
         said(&state, "alfred", "Crée une page Builds").unwrap();
         let refusal = || require(&state, "builder-1", "Builds", None, None).unwrap_err().message;
         assert!(refusal().contains("needs_information"), "{}", refusal());
-        shown(&state, "builder-1", "Builds").unwrap();
+        shown(&state, "builder-1", "Builds", None).unwrap();
         assert!(refusal().contains("n’est pas acceptée"));
         said(&state, "alfred", APPROVE).unwrap();
         require(&state, "builder-1", "Builds", None, None).unwrap();
@@ -278,10 +329,34 @@ mod tests {
         crate::agents::delegation::test_entrust(&state, "alfred", "builder-1");
         crate::agent_roster::bind_for_test(&state, "builder-1", crate::agent_roster::BUILDER);
         said(&state, "alfred", "Crée une page Builds").unwrap();
-        shown(&state, "builder-1", "Builds").unwrap();
+        shown(&state, "builder-1", "Builds", None).unwrap();
         assert!(require(&state, "builder-1", "Builds", None, None).is_err());
         said(&state, "builder-1", APPROVE).unwrap();
         require(&state, "builder-1", "Builds", None, None).unwrap();
+    }
+
+    /// AP-57 : l’accord donné sur l’image, dans la pastille, vaut pour sa maquette seule, sans autre mot.
+    #[test]
+    fn l_image_jugee_dans_la_pastille_accepte_sa_maquette() {
+        let (state, _dir) = crate::clients::testing::test_state();
+        let (one, two) = (Path::new("/tmp/captures/capture-1.png"), Path::new("/tmp/captures/capture-2.png"));
+        crate::agents::delegation::test_entrust(&state, "alfred", "builder-1");
+        crate::agent_roster::bind_for_test(&state, "builder-1", crate::agent_roster::BUILDER);
+        said(&state, "alfred", "Crée une page Builds").unwrap();
+        shown(&state, "builder-1", "Builds", Some(one)).unwrap();
+        shown(&state, "builder-1", "Factures", Some(two)).unwrap();
+        assert_eq!(title_of_image(&state, one).unwrap().as_deref(), Some("Builds"));
+        assert_eq!(title_of_image(&state, Path::new("/ailleurs/capture-1.png")).unwrap(), None);
+        judged_by_image(&state, one, true).unwrap();
+        require(&state, "builder-1", "Builds", None, None).unwrap();
+        assert!(require(&state, "builder-1", "Factures", None, None).is_err(), "l’autre maquette attend encore");
+        judged_by_image(&state, one, false).unwrap();
+        assert!(require(&state, "builder-1", "Builds", None, None).is_err());
+
+        // Une nouvelle version : l’accord donné sur l’ancienne image ne vaut plus rien.
+        shown(&state, "builder-1", "Builds", Some(Path::new("/tmp/captures/capture-3.png"))).unwrap();
+        judged_by_image(&state, one, true).unwrap();
+        assert!(require(&state, "builder-1", "Builds", None, None).is_err());
     }
 
     #[test]

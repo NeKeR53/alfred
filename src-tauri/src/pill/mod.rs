@@ -220,7 +220,7 @@ pub struct Preview {
 pub enum Effect {
     None,
     /// Dire un texte à l’agent de cette conversation ; `question` : la question à retirer si l’envoi réussit.
-    Send { conversation: Option<String>, text: String, question: Option<String>, contexts: Vec<Value> },
+    Send { conversation: Option<String>, text: String, question: Option<String>, contexts: Vec<Value>, said: questions::Said },
     /// Répondre à une carte d’accord d’Alfred.
     Approval { id: String, option: String },
     /// Laisser courir le délai d’« Annuler ».
@@ -429,7 +429,8 @@ impl Pill {
         }
         self.phase = Phase::Thinking;
         self.asked = Some(text.clone()).filter(|text| text.chars().count() <= questions::MAX_QUESTION && !text.contains('\n'));
-        Effect::Send { conversation: None, text, question: None, contexts: vec![pill_context()] }
+        let said = questions::Said { words: Some(text.clone()), mockup: None };
+        Effect::Send { conversation: None, text, question: None, contexts: vec![pill_context()], said }
     }
 
     /// Les mots d’une dictée finie. Une autre dictée ou une saisie a pu commencer pendant leur transcription (`true`) :
@@ -511,6 +512,7 @@ impl Pill {
             text: questions::answer_text(&question, &answer),
             question: Some(question.id.clone()),
             contexts: questions::shown_context(&question, &answer),
+            said: questions::said(&question, &answer),
         }
     }
 
@@ -577,6 +579,7 @@ impl Pill {
                     text: questions::answer_text(&question, &answer),
                     question: Some(question.id.clone()),
                     contexts: questions::shown_context(&question, &answer),
+                    said: questions::said(&question, &answer),
                 }
             }
             other => {
@@ -1017,9 +1020,9 @@ fn send_dictation(state: &Arc<AppState>) {
                 voice_request(&mut effect);
                 match effect {
                     // La réponse de ces mots-là viendra en compte rendu, quand la pastille sera libre.
-                    Effect::Send { conversation, text, question, contexts } if newer => {
+                    Effect::Send { conversation, text, question, contexts, said } if newer => {
                         publish(&state, false);
-                        send(&state, generation, conversation, text, question, contexts).await;
+                        send(&state, generation, conversation, text, question, contexts, said).await;
                     }
                     _ => run(&state, effect).await,
                 }
@@ -1235,11 +1238,11 @@ fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dyn std::futu
                     run(&state, effect).await;
                 });
             }
-            Effect::Send { conversation, text, question, contexts } => {
+            Effect::Send { conversation, text, question, contexts, said } => {
                 publish(state, false);
                 let generation = pill().generation;
                 let state = state.clone();
-                background(async move { send(&state, generation, conversation, text, question, contexts).await });
+                background(async move { send(&state, generation, conversation, text, question, contexts, said).await });
             }
         }
     })
@@ -1253,6 +1256,7 @@ async fn send(
     text: String,
     question: Option<String>,
     contexts: Vec<Value>,
+    said: questions::Said,
 ) {
     let pastille = conversation.is_none();
     let conversation = match conversation {
@@ -1267,7 +1271,7 @@ async fn send(
     };
     let started = now_ms();
     let voiced = voiced(&contexts);
-    match ask_agent(state, &conversation, pastille, text, contexts).await {
+    match ask_agent(state, &conversation, pastille, text, contexts, said).await {
         Ok(answer) => {
             let used = answer["conversation"].as_str().unwrap_or(&conversation).to_string();
             let status = answer["status"].as_str().unwrap_or("done");
@@ -1301,8 +1305,26 @@ async fn send(
 
 /// Dit le texte à l’agent de `conversation` par la coquille et attend sa réponse. La coquille a pu recréer la
 /// conversation « Pastille » (supprimée ou archivée) : son nouvel identifiant est gardé.
-async fn ask_agent(state: &Arc<AppState>, conversation: &str, pastille: bool, text: String, contexts: Vec<Value>) -> AppResult<Value> {
+///
+/// `said` : l’avis donné sur une maquette est noté avant l’envoi, sinon l’agent créerait la page trop tôt et serait
+/// refusé. Les mots de l’utilisateur partent avec le message : la coquille connaît la conversation qui les reçoit.
+async fn ask_agent(
+    state: &Arc<AppState>,
+    conversation: &str,
+    pastille: bool,
+    text: String,
+    contexts: Vec<Value>,
+    said: questions::Said,
+) -> AppResult<Value> {
+    if let Some((image, accepted)) = &said.mockup {
+        let noted = crate::blocking::run(|| crate::mockup_gate::judged_by_image(state, std::path::Path::new(image), *accepted));
+        if let Err(error) = noted {
+            // La réponse part quand même : `place_page` redemandera l’accord.
+            log::warn!("Avis sur la maquette non noté : {}", error.message);
+        }
+    }
     let payload = json!({
+        "said": said.words,
         "conversation": conversation,
         "text": text,
         "contexts": contexts,
@@ -1338,7 +1360,7 @@ async fn live_request(state: &Arc<AppState>, text: &str) -> AppResult<Option<Str
         }
         effect
     };
-    let Effect::Send { conversation, text, question, mut contexts } = effect else {
+    let Effect::Send { conversation, text, question, mut contexts, said } = effect else {
         run(state, effect).await;
         return Ok(None);
     };
@@ -1355,7 +1377,7 @@ async fn live_request(state: &Arc<AppState>, text: &str) -> AppResult<Option<Str
         }
     };
     let started = now_ms();
-    let answer = ask_agent(state, &conversation, pastille, text, contexts).await;
+    let answer = ask_agent(state, &conversation, pastille, text, contexts, said).await;
     let answer = match answer {
         Ok(answer) => answer,
         Err(error) => {
@@ -1447,6 +1469,24 @@ fn schedule_close(state: &Arc<AppState>, generation: u64) {
     });
 }
 
+/// Les images à montrer (AP-57) : présentes et affichables, sinon l’agent l’apprend tout de suite. Celle d’une maquette
+/// se valide par « Valider » : son accord ouvre `place_page`. Un autre bouton (« Envoyer » une capture) garde son sens.
+fn check_images(state: &AppState, question: &mut Question) -> AppResult<()> {
+    for show in question.items.iter_mut().filter_map(|item| item.show.as_mut()) {
+        let Some(image) = &show.image else { continue };
+        let path = crate::conversations::image_to_show(image)?;
+        show.image = Some(path.to_string_lossy().into_owned());
+        let Some(title) = crate::mockup_gate::title_of_image(state, &path)? else { continue };
+        let validates = |label: &str| label.to_lowercase().starts_with("valid") || label == crate::i18n::tr("Valider");
+        if show.action.as_ref().is_none_or(|action| validates(&action.label)) {
+            let label = show.action.take().map(|action| action.label).unwrap_or_else(|| crate::i18n::tr("Valider"));
+            show.action = Some(questions::ShowAction { label, irreversible: false, done: None });
+            show.mockup = Some(title);
+        }
+    }
+    Ok(())
+}
+
 /// Outil `ask_user` : la question entre dans la file de la pastille ; la réponse reviendra comme un message.
 pub fn ask(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
     let agent_id = crate::agent_roster::agent_of(state, conversation);
@@ -1458,7 +1498,8 @@ pub fn ask(state: &AppState, conversation: &str, args: &Value) -> AppResult<Valu
     // Un passage finit avant la réponse : elle ira au fil de l’agent (AP-53).
     let passage = tell::passage_of(state, conversation);
     let target = passage.as_ref().map(|_| format!("{}{agent_id}", tell::AGENT_TARGET));
-    let question = questions::parse(args, target.as_deref().unwrap_or(conversation), &agent, now_ms())?;
+    let mut question = questions::parse(args, target.as_deref().unwrap_or(conversation), &agent, now_ms())?;
+    crate::blocking::run(|| check_images(state, &mut question))?;
     let id = question.id.clone();
     let text = question.question.clone();
     let waiting = pill().enqueue(question)?;
@@ -1488,6 +1529,15 @@ pub async fn ask_and_wait(state: &AppState, question: Question, wait: Duration) 
         publish(state, false);
     }
     Ok(answer)
+}
+
+/// Retire de la file la question `id` et la rend, pour les tests des autres domaines.
+#[cfg(test)]
+pub fn queued(id: &str) -> Option<Question> {
+    let mut pill = pill();
+    let question = pill.queue.iter().find(|question| question.id == id).cloned();
+    pill.forget(id);
+    question
 }
 
 /// Question posée par l’étape « Demander à l’utilisateur » de l’automatisation `automation`, pour les tests.
@@ -1956,7 +2006,7 @@ mod tests {
         pill.start_listening();
         let effect = pill.route("Réponds à Paul que la livraison glisse à mardi");
         match effect {
-            Effect::Send { conversation: None, text, question: None, contexts } => {
+            Effect::Send { conversation: None, text, question: None, contexts, .. } => {
                 assert!(text.contains("mardi"));
                 assert!(contexts[0]["text"].as_str().unwrap().contains("ask_user"));
             }

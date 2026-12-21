@@ -1846,6 +1846,20 @@ Demande (2026-12-21) : « l’agent mail qui a une automatisation, un résultat,
 - **Alfred connaît le résultat** (4 000 caractères), même si son fil n’a jamais été ouvert : « réponds-lui » dit ensuite
   à la pastille a un sens. Les traces se lisent dès le démarrage des agents, en arrière-plan.
 
+### AP-57. Une maquette se valide dans la pastille
+
+Demande (2026-12-21) : « Oui, ajoute le champ image pour valider les maquettes. »
+
+- `show.image` d’`ask_user` porte le chemin complet d’une image : une maquette, une capture. `body` est alors facultatif.
+  Alfred vérifie l’image à la pose (présente, affichable, 8 Mo au plus) et dit le refus à l’agent.
+- Le calque montre l’image dans une feuille large (socle-ui 7.3.0, D-712). Elle se lit en arrière-plan : les boutons sont
+  là avant elle. Un échec se dit dans la feuille, avec « Réessayer ».
+- **L’accord compte vraiment.** Le contrôle `mockup_gate.rs` garde le chemin de l’image de chaque maquette. « Valider »
+  accepte cette maquette, elle seule, où que travaille l’agent : Builder peut créer la page. « Modifier » et « Annuler » la
+  laissent à retravailler. Une nouvelle version redemande l’accord. « Annuler » dans les 5 s retire l’accord.
+- Les mots dits ou tapés dans la pastille sont aussi notés : un « oui, vas-y » se cite dans `--approval`.
+- Builder rend sa maquette à Alfred (`needs_information`) ; Alfred la montre, puis relance Builder.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -1877,6 +1891,7 @@ Demande (2026-12-21) : « l’agent mail qui a une automatisation, un résultat,
 27. AP-54 : réponse entière de l’agent à Alfred, lue dans la pastille.
 28. AP-55 : fiche visible en entier, limites claires, création guidée.
 29. AP-56 : le résultat d’une automatisation passe par Alfred, qui le porte.
+30. AP-57 : une maquette se montre et se valide dans la pastille.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
