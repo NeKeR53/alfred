@@ -323,7 +323,8 @@ it("le « + » ouvre l’agent du module avec la demande préremplie", async () 
   await user.click(await within(memory).findByRole("button", { name: "Ajouter : Mémoire" }, { timeout: 5000 }));
   await vi.waitFor(() => expect(showConversation).toHaveBeenCalledWith("conversation-1"));
   // Conversation de création (Ctrl+N), pas liée au module : celle-là n’a pas le droit de construire.
-  expect(create).toHaveBeenCalledWith();
+  // Construire est le métier de Builder (AP-35).
+  expect(create).toHaveBeenCalledWith({ agent: "builder" });
   expect(vi.mocked(setComposerDraft)).toHaveBeenCalledWith("conversation-1", {
     text: expect.stringMatching(
       /^Ajoute au module « Courrier » \(dossier modules\/courrier\) la fonctionnalité « Mémoire » d’Alfred : envoie ce qui compte/,

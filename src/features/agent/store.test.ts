@@ -182,23 +182,14 @@ describe("conversation d’agent · un tour", () => {
     expect(commands.filter(([command]) => command === "agentPages.guide")).toHaveLength(2);
   });
 
-  it("crée le tour, le remplit des événements du harnais, puis en fait un commit enregistré", async () => {
-    const id = start();
+  it("donne à Builder la méthode pour construire et vérifier", async () => {
+    const base = native.invoke.getMockImplementation()!;
+    native.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) =>
+      command === "roster.bind" ? { instructions: "Tu es Builder." } : base(command, args),
+    );
+    const id = start({ agent: "builder" });
     await useAgents.getState().send(id, message("Ajoute une page Factures"));
-
-    const [live] = sessions;
-    expect(live.options).toMatchObject({
-      provider: "codex",
-      cwd: "/espace",
-      spaceDir: "/espace",
-      conversation: id,
-      model: "gpt-5",
-      autonomy: "ask",
-      title: "Ajoute une page Factures",
-    });
-    // Le harnais charge déjà AGENTS.md : le faire relire coûtait une lecture à chaque message.
-    expect(live.options.instructions).toContain("déjà chargé le guide de l’espace (/espace/AGENTS.md)");
-    expect(live.options.instructions).not.toContain("Lis /espace/AGENTS.md");
+    const live = sessions.at(-1)!;
     // La méthode : la marche à suivre de l’intention, puis l’index « besoin → fichier » ; le reste n’est pas recopié.
     expect(live.options.instructions).toContain("lance `alfred guide <intention>`");
     expect(live.options.instructions).toContain("prends le fichier du besoin dans l’index");
@@ -217,6 +208,48 @@ describe("conversation d’agent · un tour", () => {
     // Les règles pour construire une page ne sont plus collées d’office : l’index les nomme (regles-page.md).
     expect(live.options.instructions).not.toContain("# Règles pour construire une page");
     expect(live.options.instructions?.length).toBeLessThan(3_500);
+  });
+
+  it("dit à Alfred de confier la construction à Builder, sans méthode pour construire (AP-35)", async () => {
+    useShell.setState({ profile: "creator", creatorAccess: null } as never);
+    const id = start();
+    await useAgents.getState().send(id, message("Ajoute une page Factures"));
+    const alfred = sessions.at(-1)!.options.instructions;
+    expect(alfred).toContain("Construire n’est pas ton métier, c’est celui de Builder");
+    expect(alfred).toContain("alfred send_to_agent --agent builder");
+    expect(alfred).toContain("`alfred plan`");
+    expect(alfred).not.toContain("alfred verify");
+    // Sans le profil créateur, Builder ne travaille pas ici : Alfred le dit au lieu de promettre.
+    useShell.setState({ profile: "user" } as never);
+    const plain = start();
+    await useAgents.getState().send(plain, message("Ajoute une page Factures"));
+    expect(sessions.at(-1)!.options.instructions).toContain("demande le profil créateur");
+    expect(sessions.at(-1)!.options.instructions).not.toContain("send_to_agent --agent builder");
+    // Un travail confié ne confie pas à son tour.
+    const delegate = start();
+    useAgents.getState().update(delegate, { parent: plain });
+    await useAgents.getState().send(delegate, message("Ajoute une page Factures"));
+    expect(sessions.at(-1)!.options.instructions).toContain("rends `needs_information`");
+  });
+
+  it("crée le tour, le remplit des événements du harnais, puis en fait un commit enregistré", async () => {
+    const id = start();
+    await useAgents.getState().send(id, message("Ajoute une page Factures"));
+
+    const [live] = sessions;
+    expect(live.options).toMatchObject({
+      provider: "codex",
+      cwd: "/espace",
+      spaceDir: "/espace",
+      conversation: id,
+      model: "gpt-5",
+      autonomy: "ask",
+      title: "Ajoute une page Factures",
+    });
+    // Le harnais charge déjà AGENTS.md : le faire relire coûtait une lecture à chaque message.
+    expect(live.options.instructions).toContain("déjà chargé le guide de l’espace (/espace/AGENTS.md)");
+    expect(live.options.instructions).not.toContain("Lis /espace/AGENTS.md");
+    expect(live.options.instructions?.length).toBeLessThan(4_500);
     expect(live.session.send).toHaveBeenCalledWith("Ajoute une page Factures", [], lastTurn(id).id);
     expect(conversation(id)).toMatchObject({ title: "Ajoute une page Factures", started: true });
     expect(lastTurn(id)).toMatchObject({ status: "running", items: [] });

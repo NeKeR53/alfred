@@ -1470,7 +1470,7 @@ fichiers et mêmes tests.
   commandes ne l’étaient pas.
 - La clôture (`SkillFence.protected`) met en lecture seule `modules/` et les skills permis dont un module tire ses
   fonctions, sur les trois harnais : `Edit` refusé et `denyWrite` (Claude Code), `read` (Codex), `edit` refusé et bac à
-  sable (OpenCode). Alfred et Builder n’ont pas de clôture : ils créent toujours les modules.
+  sable (OpenCode). Builder n’a pas de clôture : il crée les modules. Alfred les lit seulement (AP-35).
 - Une fonction gardée depuis un script (`keep`) est toujours déclarée `draft: false`.
 - Une automatisation à action script a la déclaration dans son empreinte : `draft` qui change la remet à valider.
 
@@ -1521,6 +1521,36 @@ réglables.
   ponctuation peuvent répondre à une autre touche que celle affichée. Les autres lettres et Espace n’ont pas ce défaut.
 - Non vérifié : la vraie application (prise des touches par le système, micro), Windows.
 
+### AP-35. Alfred confie la construction à Builder
+
+Demande (2026-12-21, essai sous Windows) : « il faudrait qu’il lance l’agent Builder […] il n’est plus disponible pour
+moi » ; « Alfred n’a pas les outils pour construire les modules ni les vérifier. Ce n’est pas sa mission ».
+
+- **Alfred ne construit pas et ne vérifie pas**, même pour une retouche. Le cœur le tient, pas une consigne :
+  - `agent_roster::builds` : seuls Builder et ses délégués construisent.
+  - `agent_tools` retire à Alfred les outils de construction et `check`, `verify`, `page_logs`, `show_examples`. Un appel
+    est refusé avec le geste à faire : confier à Builder.
+  - `modules/` est en lecture seule dans son bac à sable (`apply_builder_rule`).
+- Sans profil créateur, Builder ne travaille pas : Alfred dit de le choisir dans les Réglages.
+- « Corriger un élément » et la page Création ouvrent une conversation de Builder.
+- **`alfred verify` ne tourne plus en boucle** (`verify_gate.rs`) : la preuve d’une page tient quand une autre page
+  change ; une capture impossible (fenêtre masquée) ou un même échec sur un code inchangé ne relance pas ; `--review`
+  ne refait pas la capture ; une alerte de console se signale sans bloquer.
+- **Limite** : en « Ne jamais demander », un harnais sans bac à sable peut encore écrire dans `modules/` par une
+  commande.
+
+### AP-36. La pastille montre le travail jusqu’au bout
+
+- Tant qu’un agent travaille, la pastille reste, avec l’étape de son plan (`pill.work`, tenu par la coquille :
+  `src/features/pill/work.ts`). Les avatars des agents au travail sont au-dessus. Une conversation regardée n’est pas
+  doublée.
+- Un travail fini hors de la pastille paraît seul, en carte de compte rendu (`pill.report`), jusqu’à « Fermer ». Une
+  réponse arrivée après la fermeture de la pastille n’est plus perdue.
+- Une réponse trop longue pour une ligne passe en carte : la pastille ne grossit pas. Socle-ui 4.3.0 (D-701) : la
+  surface garde sa largeur, la fenêtre s’y adapte.
+- La conversation continue (AP-12) dure jusqu’à ce que l’utilisateur la coupe : arrêt sans parole sur « Jamais » par
+  défaut.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -1540,6 +1570,7 @@ réglables.
 15. AP-22 à AP-26 : délégués dans le périmètre de leur agent, seul Alfred confie, passage qui délègue.
 16. AP-31 à AP-33 : permission « brouillon chez un service, sans envoi ».
 17. AP-34 : une touche par action de la pastille, dans Réglages › Raccourcis.
+18. AP-35 et AP-36 : Alfred confie la construction à Builder ; la pastille montre le travail jusqu’au bout.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

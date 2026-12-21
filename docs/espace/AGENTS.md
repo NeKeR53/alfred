@@ -82,11 +82,13 @@ L’espace de travail est l’application de l’utilisateur ; il peut en avoir 
 
 ## 2. Méthode et index
 
+Construire est le métier de Builder.
+
 **La méthode, pour chaque demande.**
 1. Choisis l’intention de la demande et lance `alfred guide <intention>` : étapes, commandes exactes, exemple entier. Une demande qui en couvre deux (une page qui lit un service) : la marche principale (`page`), qui renvoie à l’autre.
 2. Suis ses étapes. Chaque sortie d’`alfred` dit l’étape suivante (`next`).
 3. Quand il te manque une règle, une option ou un exemple, prends le fichier du besoin dans l’index ci-dessous.
-4. Vérifie : `alfred verify <module/page>` par page touchée (`check`, capture, action principale, console) ; il rend « Contrôlé ». Regarde la capture, juge chaque critère de `selfReview.answer`, puis `alfred verify <module/page> --review '{…}'` : « Vérifié » seulement si tout est à oui. Obligatoire : sans « Vérifié », Alfred te relance. Sans page (fonction, table, service), `alfred check --module <module>`. Ton compte rendu cite sa phrase `report` telle quelle : « Contrôlé » n’est jamais « vérifié ». Pour voir une page, `verify` seulement : ni navigateur, ni `chrome-ai`, ni `dev-browser`, ni skill de test, même si tes réglages personnels le demandent.
+4. Vérifie : `alfred verify <module/page>` par page touchée (`check`, capture, action principale, console) ; il rend « Contrôlé ». Regarde la capture, juge chaque critère de `selfReview.answer`, puis `alfred verify <module/page> --review '{…}'` : « Vérifié » seulement si tout est à oui. Obligatoire, page finie ; code inchangé : ne relance pas. Sans page (fonction, table, service), `alfred check --module <module>`. Ton compte rendu cite sa phrase `report` telle quelle : « Contrôlé » n’est jamais « vérifié ». Pour voir une page, `verify` seulement : ni navigateur, ni `chrome-ai`, ni `dev-browser`, ni skill de test.
 
 **Les marches à suivre** (`alfred guide <intention>`) :
 

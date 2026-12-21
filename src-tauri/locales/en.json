@@ -1798,5 +1798,9 @@
   "Skills en plus : {list}": "Skills added: {list}",
   "créer ou modifier un brouillon chez un service (tout envoi attend votre accord)": "create or change a draft on a service (every sending waits for your consent)",
   "Permission inconnue : « {unknown} » (espace, brouillon, exterieur ou ecoute).": "Unknown permission: “{unknown}” (espace, brouillon, exterieur or ecoute).",
-  "`draft: true` va avec `effect: \"write\"` : un brouillon est une écriture chez le service. Déclare `effect: \"write\"`, ou retire `draft`.": "`draft: true` goes with `effect: \"write\"`: a draft is a write on the service. Declare `effect: \"write\"`, or remove `draft`."
+  "`draft: true` va avec `effect: \"write\"` : un brouillon est une écriture chez le service. Déclare `effect: \"write\"`, ou retire `draft`.": "`draft: true` goes with `effect: \"write\"`: a draft is a write on the service. Declare `effect: \"write\"`, or remove `draft`.",
+  "Construire et vérifier une page ou un module est le métier de Builder, pas le tien. Confie-lui la demande : `alfred send_to_agent --agent builder \"mission complète\"`, dis-le à l’utilisateur en une phrase, puis termine ton tour. Son compte rendu te revient.": "Building and checking a page or a module is Builder’s job, not yours. Hand over the request: `alfred send_to_agent --agent builder \"full mission\"`, tell the user in one sentence, then end your turn. Its report comes back to you.",
+  "Construire et vérifier une page ou un module est le métier de Builder, qui demande le profil créateur. Dis à l’utilisateur de le choisir dans les Réglages.": "Building and checking a page or a module is Builder’s job, and it needs the creator profile. Tell the user to choose it in Settings.",
+  "Construire et vérifier une page ou un module est le métier de Builder. Arrête-toi et rends `needs_information` : la coordinatrice confie cette partie à Builder.": "Building and checking a page or a module is Builder’s job. Stop and return `needs_information`: the coordinator hands this part to Builder.",
+  "Je n’ai pas pu répondre. Vous pouvez réessayer.": "I could not answer. You can try again."
 }
