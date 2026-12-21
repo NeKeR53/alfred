@@ -1,9 +1,9 @@
 /**
- * Fiche d’un agent (AP-6), en modale depuis Réglages › Agents : nom, mission en une phrase, consignes, skills
- * autorisés parmi ceux de l’espace et du poste, sans import (AP-40 ; seuls permis : le harnais refuse les autres,
- * `agent_skill_fence.rs`), harnais et modèle, ce qu’il fait sans demander et ses automatisations. Repliés dans « Options
- * avancées » : capacités d’Alfred permises (AP-14, `agent_capabilities.rs`) et dossiers du poste qu’il lit (AP-16,
- * `AgentFolders.tsx`). Des libellés, pas de texte d’explication (AP-42). Enregistrer vaut accord (`roster.save`).
+ * Fiche d’un agent (AP-6, AP-55), en modale depuis Réglages › Agents, dans l’ordre où on y pense : nom, icône, mission,
+ * consignes, skills (de l’espace et du poste, sans import, AP-40 ; `agent_skill_fence.rs` refuse les autres), accès aux
+ * capacités d’Alfred (AP-14), dossiers (AP-16, `AgentFolders.tsx`), automatisations, limites et modèle. Tout est
+ * visible, sans texte d’explication (AP-42). Un nouvel agent a tous les accès et aucune limite (AP-44). La mémoire n’est
+ * pas un choix : elle est à tout agent. Enregistrer vaut accord (`roster.save`).
  *
  * Chemin de chargement : la fiche s’affiche tout de suite avec les champs à saisir et les capacités (connues
  * d’avance : le catalogue) ; les skills et les automatisations se lisent en parallèle et remplissent leurs listes à
@@ -11,19 +11,7 @@
  * la fiche utilisable ; une liste en panne se dit sous son libellé, jamais comme une liste vide.
  */
 import { useEffect, useState } from "react";
-import {
-  Accordion,
-  Alert,
-  Button,
-  Checkbox,
-  CheckboxGroup,
-  ComboBox,
-  Modal,
-  Select,
-  Stack,
-  TextArea,
-  TextInput,
-} from "socle-ui";
+import { Alert, Button, ComboBox, IconPicker, Modal, Select, TextArea, TextInput } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
@@ -34,14 +22,14 @@ import { shownModelsOf, useAgentPreferences, useHarnessCatalog } from "../agent/
 import type { AutomationItem, AutomationsList } from "../automations/api";
 import type { Skill, SkillsList } from "../skills/store";
 import { AgentFolders, useAgentFolders } from "./AgentFolders";
+import { AGENT_ICONS, AgentIcon } from "./agentIcon";
 import { automationsOf, isAgentRun } from "./automationsOf";
 import { AGENT_CAPABILITIES, DEFAULT_CAPABILITIES } from "./capabilities";
-import type { FreeAction, RosterAgent } from "./store";
+import { guessIcon } from "./iconGuess";
+import { freeOf, LIMITS, limitsOf, nextLimits } from "./limits";
+import type { RosterAgent } from "./store";
 
 const DEFAULT = "default";
-
-/** Un nouvel agent a tous les droits (AP-44) ; « Agir chez un service » comprend les brouillons. */
-const ALL_FREE: FreeAction[] = ["espace", "exterieur", "ecoute"];
 
 type Loadable<T> = { status: "loading" } | { status: "ready"; value: T } | { status: "error"; error: string };
 
@@ -51,6 +39,8 @@ interface Choice {
   /** Skill : d’où il vient (son dossier sur le poste), et son groupe dans la liste. */
   description?: string;
   section?: string;
+  /** Automatisation liée à l’agent hors de sa fiche : elle se change dans Activité. */
+  isDisabled?: boolean;
 }
 
 /** Une liste lue à l’ouverture de la fiche ; la fermeture l’oublie. */
@@ -96,17 +86,6 @@ function withChecked(list: readonly Choice[], checked: readonly string[]): Choic
   return [...list, ...checked.filter((id) => !list.some((item) => item.id === id)).map((id) => ({ id, label: id }))];
 }
 
-/** « Agir chez un service » comprend les brouillons : leur case se montre cochée, sans être un choix de plus. */
-function shownFree(chosen: string[]): string[] {
-  return chosen.includes("exterieur") ? [...new Set([...chosen, "brouillon"])] : chosen;
-}
-
-/** Tant que la case « brouillon » est comprise, le choix d’avant reste : décocher « Agir » ne la donne pas d’office. */
-function chosenFree(before: string[], shown: string[]): string[] {
-  const drafts = (before.includes("exterieur") ? before : shown).includes("brouillon");
-  return [...shown.filter((item) => item !== "brouillon"), ...(drafts ? ["brouillon"] : [])];
-}
-
 /**
  * Modèle de l’agent, parmi ceux du harnais choisi que les Réglages affichent. Une liste lente ou en panne n’empêche pas
  * de garder le modèle de la fiche, ni d’en taper un.
@@ -147,7 +126,10 @@ function ModelField({
 export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose: () => void }) {
   const t = useT();
   const f = t.roster.form;
+  const features: Record<string, { label: string } | undefined> = t.creation.features.items;
+  const icons: Record<string, string> = f.icons;
   const [name, setName] = useState(initial?.name ?? "");
+  const [icon, setIcon] = useState<string>();
   const [mission, setMission] = useState(initial?.mission ?? "");
   const [instructions, setInstructions] = useState(initial?.instructions ?? "");
   const [skills, setSkills] = useState<string[]>(initial?.skills ?? []);
@@ -156,8 +138,8 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
   );
   const [provider, setProvider] = useState<string>(initial?.provider ?? DEFAULT);
   const [model, setModel] = useState(initial?.model ?? "");
-  const [withoutAsking, setWithoutAsking] = useState<string[]>(initial?.withoutAsking ?? ALL_FREE);
-  const changeFree = (shown: string[]) => setWithoutAsking((before) => chosenFree(before, shown));
+  // Un nouvel agent n’a aucune limite (AP-44).
+  const [limits, setLimits] = useState<string[]>(initial ? limitsOf(initial.withoutAsking) : []);
   const [triggers, setTriggers] = useState<string[]>(initial?.triggers ?? []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -174,6 +156,7 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
     [...linked, ...read.filter((item) => isAgentRun(item) && !linkedIds.includes(item.id))].map((item) => ({
       id: item.id,
       label: item.name,
+      isDisabled: linkedIds.includes(item.id),
     })),
     triggers,
   );
@@ -185,13 +168,15 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
     const card = {
       ...(initial ? { id: initial.id, existing: true } : {}),
       name: name.trim(),
+      // Pas choisie : le cœur garde la sienne, ou la tire du métier.
+      ...(icon ? { icon } : {}),
       mission: mission.trim(),
       instructions,
       skills,
       capabilities,
       provider: provider === DEFAULT ? null : (provider as Provider),
       model: provider === DEFAULT || !model.trim() ? null : model.trim(),
-      withoutAsking: withoutAsking as FreeAction[],
+      withoutAsking: freeOf(limits),
       // Une automatisation agentique dont il est responsable le lance : la fiche la prend, sinon elle tourne sous Alfred.
       triggers: [...new Set([...triggers, ...linked.filter(isAgentRun).map((item) => item.id)])],
       // Absent tant que la liste n’est pas lue et changée : le cœur garde alors les dossiers tels quels (AP-16).
@@ -246,6 +231,17 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
         </Alert>
       ) : null}
       <TextInput label={f.name} isRequired autoFocus value={name} onChange={setName} placeholder={f.namePlaceholder} />
+      <IconPicker
+        label={f.icon}
+        size="sm"
+        options={Object.keys(AGENT_ICONS).map((id) => ({
+          value: id,
+          label: icons[id] ?? id,
+          icon: <AgentIcon id="" icon={id} size={16} />,
+        }))}
+        value={icon ?? initial?.icon ?? guessIcon(name, mission)}
+        onChange={setIcon}
+      />
       <TextInput label={f.mission} isRequired value={mission} onChange={setMission} />
       <TextArea label={f.instructions} value={instructions} onChange={setInstructions} minRows={4} />
       <ComboBox
@@ -258,10 +254,40 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
         isLoading={skillChoices.status === "loading"}
         description={listHelp(skillChoices, f.skillsLoading, f.skillsNone, f.skillsFailed)}
       />
+      <ComboBox
+        label={f.capabilities}
+        selectionMode="multiple"
+        items={withChecked(
+          AGENT_CAPABILITIES.map((id) => ({ id, label: features[id]?.label ?? id })),
+          capabilities,
+        )}
+        value={capabilities}
+        onChange={setCapabilities}
+      />
+      <AgentFolders name={name} state={folders.state} draft={folders.draft} onChange={folders.edit} />
+      <ComboBox
+        label={f.triggers}
+        selectionMode="multiple"
+        items={automationChoices}
+        value={[...new Set([...linkedIds, ...triggers])]}
+        onChange={(chosen) => setTriggers(chosen.filter((id) => !linkedIds.includes(id)))}
+        isLoading={automations.status === "loading"}
+        description={listHelp(automations, f.triggersLoading, f.triggersNone, f.triggersFailed)}
+      />
+      <ComboBox
+        label={f.limits}
+        selectionMode="multiple"
+        items={LIMITS.map((id) => ({ id, ...f.limitItems[id] }))}
+        value={limits}
+        onChange={(chosen) => setLimits(nextLimits(limits, chosen))}
+        placeholder={f.limitsNone}
+      />
+      {/* Ce que ce harnais ne peut pas refuser aux commandes (AP-6) : dit, pas caché. */}
+      {provider === "codex" && limits.includes("espace") ? <Alert tone="warning">{f.limitCodex}</Alert> : null}
       <Select
         label={f.provider}
         options={[
-          { id: DEFAULT, label: f.providerDefault },
+          { id: DEFAULT, label: f.sameAsAlfred },
           ...ALL_PROVIDERS.map((id) => ({ id, label: PROVIDER_LABEL[id] })),
         ]}
         value={provider}
@@ -274,45 +300,6 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
       {provider === DEFAULT ? null : (
         <ModelField key={provider} provider={provider as Provider} value={model} onChange={setModel} />
       )}
-      {/* Ce que ce harnais ne peut pas refuser aux commandes (AP-6) : dit, pas caché. */}
-      {provider === "codex" && !withoutAsking.includes("espace") ? <Alert tone="warning">{f.limitCodex}</Alert> : null}
-      <CheckboxGroup label={f.withoutAsking} value={shownFree(withoutAsking)} onChange={changeFree}>
-        <Checkbox value="espace">{f.workspace}</Checkbox>
-        <Checkbox value="brouillon" isDisabled={withoutAsking.includes("exterieur")}>
-          {f.draft}
-        </Checkbox>
-        <Checkbox value="exterieur">{f.external}</Checkbox>
-        <Checkbox value="ecoute">{f.listening}</Checkbox>
-      </CheckboxGroup>
-      <CheckboxGroup
-        label={f.triggers}
-        value={[...new Set([...triggers, ...linkedIds])]}
-        onChange={(checked) => setTriggers(checked.filter((id) => !linkedIds.includes(id)))}
-        description={listHelp(
-          automations.status === "ready" ? { status: "ready", value: automationChoices } : automations,
-          f.triggersLoading,
-          f.triggersNone,
-          f.triggersFailed,
-        )}
-      >
-        {automationChoices.map((automation) => (
-          <Checkbox key={automation.id} value={automation.id} isDisabled={linkedIds.includes(automation.id)}>
-            {automation.label}
-          </Checkbox>
-        ))}
-      </CheckboxGroup>
-      <Accordion title={f.advanced}>
-        <Stack gap={16}>
-          <CheckboxGroup label={f.capabilities} value={capabilities} onChange={setCapabilities}>
-            {AGENT_CAPABILITIES.map((id) => (
-              <Checkbox key={id} value={id}>
-                {(t.creation.features.items as Record<string, { label: string }>)[id]?.label ?? id}
-              </Checkbox>
-            ))}
-          </CheckboxGroup>
-          <AgentFolders name={name} state={folders.state} draft={folders.draft} onChange={folders.edit} />
-        </Stack>
-      </Accordion>
     </Modal>
   );
 }

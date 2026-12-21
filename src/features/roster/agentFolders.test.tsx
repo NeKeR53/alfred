@@ -64,7 +64,6 @@ describe("fiche d’un agent : dossiers du poste", () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     renderWithSocle(<AgentForm initial={veille} onClose={onClose} />);
-    await userEvent.click(screen.getByRole("button", { name: "Options avancées" }));
     // La fiche est là tout de suite ; seule la rubrique attend.
     expect(screen.getByRole("textbox", { name: /Nom/ })).toHaveProperty("value", "Veille");
     expect(screen.getByText("Lecture des dossiers…")).toBeTruthy();
@@ -83,9 +82,8 @@ describe("fiche d’un agent : dossiers du poste", () => {
       return new Promise(() => {});
     });
     renderWithSocle(<AgentForm initial={veille} onClose={() => {}} />);
-    await userEvent.click(screen.getByRole("button", { name: "Options avancées" }));
     expect(await screen.findByText(/Les dossiers n’ont pas pu être lus : base verrouillée/)).toBeTruthy();
-    expect(screen.queryByText("Aucun dossier : il ne lit que son espace.")).toBeNull();
+    expect(screen.getByText("Son dossier")).toBeTruthy();
   });
 
   it("un dossier s’ajoute par le sélecteur en lecture seule ; l’écriture se donne sur sa ligne", async () => {
@@ -93,8 +91,8 @@ describe("fiche d’un agent : dossiers du poste", () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     renderWithSocle(<AgentForm onClose={onClose} />);
-    await userEvent.click(screen.getByRole("button", { name: "Options avancées" }));
-    expect(screen.getByText("Aucun dossier : il ne lit que son espace.")).toBeTruthy();
+    expect(screen.getByText("Son dossier")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retirer Son dossier" })).toBeNull();
     await user.type(screen.getByRole("textbox", { name: /Nom/ }), "Compta");
     await user.type(screen.getByRole("textbox", { name: /Mission/ }), "Range les factures.");
     await user.click(screen.getByRole("button", { name: "Ajouter un dossier" }));
@@ -119,7 +117,6 @@ describe("fiche d’un agent : dossiers du poste", () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     renderWithSocle(<AgentForm initial={veille} onClose={onClose} />);
-    await userEvent.click(screen.getByRole("button", { name: "Options avancées" }));
     const list = await screen.findByRole("grid", { name: "Dossiers de Veille" });
     expect(within(list).getByRole("switch", { name: "Permettre l’écriture dans Notes" })).toHaveProperty(
       "checked",
@@ -136,17 +133,15 @@ describe("fiche d’un agent : dossiers du poste", () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     renderWithSocle(<AgentForm initial={veille} onClose={onClose} />);
-    await userEvent.click(screen.getByRole("button", { name: "Options avancées" }));
     await screen.findByRole("grid", { name: "Dossiers de Veille" });
     await user.click(screen.getByRole("button", { name: "Enregistrer" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(saved()).not.toHaveProperty("folders");
   });
 
-  it("Codex sans « Écrire dans son dossier de travail » : la limite sous Windows se dit", async () => {
+  it("Codex avec « Demander avant d’écrire » : la limite sous Windows se dit", async () => {
     folders = [{ path: "/Users/a/Notes", label: "Notes", writable: false, grantedAt: "x", grantedBy: "user" }];
     renderWithSocle(<AgentForm initial={{ ...veille, provider: "codex" }} onClose={() => {}} />);
-    await userEvent.click(screen.getByRole("button", { name: "Options avancées" }));
-    expect(await screen.findByText(/Codex ne garantit pas ces limites/)).toBeTruthy();
+    expect(await screen.findByText(/Codex ne garantit pas la limite/)).toBeTruthy();
   });
 });

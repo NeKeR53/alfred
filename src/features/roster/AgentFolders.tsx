@@ -22,6 +22,9 @@ export interface FolderDraft {
 
 export type FoldersState = { status: "loading" } | { status: "ready" } | { status: "error"; error: string };
 
+/** Ligne du dossier de l’agent : aucun chemin du poste ne porte cet identifiant. */
+const OWN_FOLDER = "own";
+
 /** Nom montré d’un dossier : son dernier segment, comme le cœur. */
 export function folderLabel(path: string): string {
   return path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
@@ -82,13 +85,7 @@ export function AgentFolders({
   };
 
   const help =
-    state.status === "loading"
-      ? f.foldersLoading
-      : state.status === "error"
-        ? f.foldersFailed(state.error)
-        : folders.length === 0
-          ? f.foldersNone
-          : undefined;
+    state.status === "loading" ? f.foldersLoading : state.status === "error" ? f.foldersFailed(state.error) : undefined;
 
   return (
     <Stack gap={8} data-test="agent-folders">
@@ -100,29 +97,39 @@ export function AgentFolders({
           {help}
         </Text>
       ) : null}
-      {folders.length > 0 ? (
-        <List
-          label={f.foldersOf(name.trim() || f.newTitle)}
-          selectionMode="none"
-          items={folders.map((folder) => ({
+      <List
+        label={f.foldersOf(name.trim() || f.newTitle)}
+        selectionMode="none"
+        items={[
+          // Le sien, fourni d’office : il ne se retire pas.
+          { id: OWN_FOLDER, title: f.ownFolder },
+          ...folders.map((folder) => ({
             id: folder.path,
             title: folder.label,
             subtitle: folder.path,
             meta: folder.writable ? f.readWrite : f.readOnly,
-          }))}
-          itemAction={(item) => ({
-            icon: <Trash2 size={16} aria-hidden="true" />,
-            label: f.removeFolder(item.title),
-            onPress: () => onChange(folders.filter((folder) => folder.path !== item.id)),
-          })}
-          itemToggle={(item) => ({
-            label: f.allowWrite(item.title),
-            isSelected: folders.find((folder) => folder.path === item.id)?.writable ?? false,
-            onChange: (writable: boolean) =>
-              onChange(folders.map((folder) => (folder.path === item.id ? { ...folder, writable } : folder))),
-          })}
-        />
-      ) : null}
+          })),
+        ]}
+        itemAction={(item) =>
+          item.id === OWN_FOLDER
+            ? undefined
+            : {
+                icon: <Trash2 size={16} aria-hidden="true" />,
+                label: f.removeFolder(item.title),
+                onPress: () => onChange(folders.filter((folder) => folder.path !== item.id)),
+              }
+        }
+        itemToggle={(item) =>
+          item.id === OWN_FOLDER
+            ? undefined
+            : {
+                label: f.allowWrite(item.title),
+                isSelected: folders.find((folder) => folder.path === item.id)?.writable ?? false,
+                onChange: (writable: boolean) =>
+                  onChange(folders.map((folder) => (folder.path === item.id ? { ...folder, writable } : folder))),
+              }
+        }
+      />
       <Stack direction="row" justify="start">
         <Button
           icon={<FolderPlus size={16} aria-hidden="true" />}

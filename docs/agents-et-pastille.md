@@ -1817,6 +1817,21 @@ les dix mails reçus, ça la fout mal. »
   plus). Elle ne renvoie plus à la conversation. « Ouvrir » reste. Un compte rendu suit la même règle.
 - **La voix** dit seulement l’essentiel, comme avant.
 
+### AP-55. La fiche : tout est visible, les limites sont claires
+
+Demande (2026-12-21) : les restrictions étaient incompréhensibles ; maquette validée le même jour.
+
+- **Ordre** : nom, icône, mission, consignes, skills, accès à Alfred, dossiers, automatisations, limites, modèle. Plus
+  d’« Options avancées ».
+- **Limites** : sans limite, l’agent fait tout. Une limite s’ajoute comme un skill : demander avant d’envoyer, pour un
+  brouillon, avant d’écrire, avant d’écouter. Le cœur garde `withoutAsking` ; `limits.ts` en montre l’inverse.
+- **Accès à Alfred** : les capacités (AP-14) se choisissent comme les skills, toutes données d’office. La mémoire n’est
+  pas un choix. Git n’y est pas : l’agent l’a par son harnais.
+- **Icône** : devinée du métier pendant la saisie, comme le cœur ; un choix à la main l’emporte.
+- **Modèle** : « Celui d’Alfred » d’office.
+- **Avec Alfred** : il pose les questions utiles, une à la fois (sur quoi, quand, envoyer seul ou non), et remplit la
+  fiche (`docs/espace/marches/automatiser.md`).
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -1846,6 +1861,7 @@ les dix mails reçus, ça la fout mal. »
 25. AP-46 et AP-47 : missions dans le fil unique de l’agent ; panneau sans plan ni question périmés.
 26. AP-48 à AP-53 : tout dans le fil, sous-agents, pastille avec les agents, retours dits par Alfred, icône du métier, brouillon d’un passage validé dans la pastille.
 27. AP-54 : réponse entière de l’agent à Alfred, lue dans la pastille.
+28. AP-55 : fiche visible en entier, limites claires, création guidée.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
