@@ -157,6 +157,32 @@ compréhension des images (Réglages › Général, Q4_K_M, 2,5 Go). Alfred le c
 - **Gemma 4 26B** (aussi sur le Mac, 17 Go) : réponses invalides avec `llama-server` (format de sortie), donc non
   retenu. Trop lourd de toute façon pour un PC de bureau.
 
+### Modèles spécialisés dans la décision ou le routage (ajout du 2026-12-22)
+
+Alexandre a demandé des modèles faits pour décider, pas des généralistes. Mesurés sur les mêmes 54 demandes, sur le
+Mac (Metal ou MPS), dans un environnement Python jetable, effacé ensuite.
+
+| Modèle | Principe | Juste | Alfred gardés | Temps |
+| --- | --- | --- | --- | --- |
+| **Laya 0.5 (vega-U), lecteur Qwen3.5-0.8B, après apprentissage** sur 72 autres exemples | lecteur Qwen figé + moteur de décision de 14,3 M ; apprend des réponses confirmées | **45 / 54 (83 %)** ; agents 37 / 44 | 8 / 10 | 69 ms |
+| Laya 0.5, même lecteur, sans apprentissage | idem | 14 / 54 ; mais 51 demandes « à revoir » et les 3 décidées seules sont justes | — | 72 ms |
+| Arch-Router-1.5B (Katanemo, base Qwen2.5) | choisit une route décrite, ou « other » | 41 / 54 (76 %) ; agents 37 / 44 ; donne parfois un nom de skill | 4 / 10 | 86 ms |
+| bge-reranker-v2-m3 | note chaque paire demande + fiche | agents 39 / 44 (le meilleur classement) ; ne sait pas dire « aucun » | — | 70 ms |
+| GLiNER2.5-multi-Decide (Fastino, 287 M) | note une liste d’étiquettes en une passe | 31 / 54 (avec descriptions courtes) ; confiance basse partout | 0 / 10 | 102 ms |
+| mDeBERTa-v3 XNLI | classement zéro-shot par inférence | agents 12 / 44 | — | 15 ms |
+
+Lecture :
+
+- **Laya 0.5 appris est le meilleur modèle de décision mesuré** : presque aussi juste que Qwen3-VL-4B guidé par un
+  prompt (87 %), deux fois plus petit, et il apprend des corrections. Avec 72 exemples, sa calibration n’a pas encore
+  de bande (`band: None`) : il ne décide seul que 7 fois (0 erreur). Il en faut davantage pour qu’il ose plus.
+- Ses erreurs restantes : mails pris pour de l’agenda ou de la famille, « pipeline vert » → Maison, « derniers
+  commits » → Famille. Une partie viendrait de 9 exemples seulement par agent.
+- Il n’existe pas de version Rust : Alfred porte l’ancien Laya (0.4.35, encodeur seul). Laya 0.5 demande de porter
+  le lecteur Qwen3.5-0.8B (llama.cpp embarqué) et le moteur vega, ou de garder Python (exclu dans Alfred).
+- Non mesurés : Laya 0.5 avec le lecteur Qwen3.5-4B (8 Go), GLiDE (licence Fastino Community, à lire), Totem Router
+  8B. Jev est une API en ligne : écarté.
+
 ## 3. Les actions d’affichage
 
 ### Ce qui existe
@@ -295,7 +321,9 @@ du jeu d’essai. Rien de visuel.
 **Étape 4 : correction et retour.** « Non, c’est pour … » ; exemples appris ; la réponse de l’agent dite de la voix
 d’Alfred. **Maquette d’abord** (voir ci-dessous).
 
-**Étape 5 : affiner la précision.** Exemples corrigés dans le prompt de Qwen ; règle « plusieurs domaines ou demande
+**Étape 5 : affiner la précision.** Les corrections d’Alexandre deviennent des exemples. Avec quelques centaines
+d’exemples, essayer Laya 0.5 appris (83 % avec 72 exemples, 69 ms, s’abstient de lui-même) à la place ou en
+contrôle de Qwen ; il faut d’abord le porter en Rust. En attendant : exemples corrigés dans le prompt de Qwen ; règle « plusieurs domaines ou demande
 de planning global → Alfred » ; mesurer sous Windows (Vulkan et processeur).
 
 ### Ce qui demande une maquette
