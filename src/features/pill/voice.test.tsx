@@ -30,6 +30,7 @@ vi.mock("../../lib/native", () => ({
   },
 }));
 
+import { PLACE } from "../../../tests/support/pillPlace";
 import { invoke } from "../../lib/native";
 import { CLOSED_VIEW, type PillView } from "./api";
 import { PillWindow } from "./PillWindow";
@@ -42,7 +43,16 @@ let hang: boolean;
 
 beforeEach(() => {
   native.handlers.clear();
-  usePill.setState({ view: CLOSED_VIEW, error: null, levels: [], transcript: "", selected: null, speaking: false });
+  usePill.setState({
+    view: CLOSED_VIEW,
+    place: PLACE,
+    error: null,
+    level: undefined,
+    transcript: "",
+    speaking: false,
+    muted: null,
+    sheet: null,
+  });
   view = { ...CLOSED_VIEW, shortcut: "Alt+Space" };
   calls = [];
   hang = false;
@@ -66,7 +76,7 @@ it("la fenêtre ne lit rien elle-même ; « Arrêter la voix » paraît pendant 
   await user.click(await screen.findByRole("button", { name: "Arrêter la voix" }));
   expect(calls).toContain("voice.speak.stop");
   // Coupée : le bouton part tout de suite, la réponse reste affichée.
-  expect(screen.queryByRole("button", { name: "Arrêter la voix" })).not.toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Arrêter la voix" })).not.toBeInTheDocument());
   expect(screen.getByText("Il est 18 h 42 à Tokyo.")).toBeInTheDocument();
   // Aucune lecture n’est lancée par la fenêtre : c’est le cœur qui parle, après une demande dite.
   expect(calls.filter((command) => command.startsWith("voice.speak") && command !== "voice.speak.stop")).toEqual([]);

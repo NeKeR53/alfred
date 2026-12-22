@@ -618,7 +618,7 @@ function createdSectionNode(created: CreatedSection, zone: MenuZone | undefined,
 
 /**
  * Icônes des agents de la section Agents : un seul élément par icône, pour que leurs entrées (mémorisées) ne se
- * redessinent pas. Alfred a sa clochette, Builder son marteau, chaque fiche l’icône de son métier (AP-52).
+ * redessinent pas. Alfred a son smoking, Builder son marteau, chaque fiche l’icône de son métier (AP-52).
  */
 const entryIcons = new Map<string, ReactElement>();
 function agentEntryIcon(id: string, icon?: string, iconUrl?: string): ReactElement {

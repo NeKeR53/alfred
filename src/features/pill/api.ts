@@ -3,6 +3,7 @@
  * fenêtres de la pastille et du calque l’affichent (`pill.state`, événement `pill:state`) et lui disent ce que fait
  * l’utilisateur. Le raccourci global et le micro sont tenus par le cœur : une fenêtre qui charge encore ne perd rien.
  */
+import type { CompanionArea, CompanionPlace, CompanionSheet } from "socle-ui";
 import { invoke, onNativeEvent } from "../../lib/native";
 
 export interface PillStatus {
@@ -44,6 +45,8 @@ export interface PillQuestion {
   together?: boolean;
   choices: { id: string; label: string; description?: string }[];
   actions: { id: string; label: string; primary?: boolean }[];
+  /** L’objet de la demande : il dépasse de la bulle, et son genre est le geste joué au oui (AP-104). */
+  sheet?: CompanionSheet;
   /** Carte d’accord d’Alfred doublée dans la pastille (AP-5). */
   approval?: { id: string; detail: string; options: { id: string; kind: "allow" | "allowAlways" | "deny" }[] };
   askedAt: number;
@@ -57,7 +60,7 @@ export type PillPhase =
   | { kind: "reply"; text: string }
   /** Réponse entière d’Alfred (AP-54) : elle se lit et défile dans la carte. */
   | { kind: "longReply"; conversation: string; text: string }
-  /** Compte rendu d’un travail fini hors de la pastille : elle paraît seule et reste jusqu’à « Fermer ». */
+  /** Compte rendu d’un travail fini hors de la pastille : une ligne, puis l’anneau plein tant qu’il n’est pas lu. */
   | {
       kind: "report";
       conversation: string;
@@ -70,7 +73,7 @@ export type PillPhase =
   | { kind: "failed"; message: string; conversation?: string }
   /** Conversation vocale continue (AP-12) : `text` est l’entendu (réflexion), le dit (voix), le non-dit (écoute, AP-72). */
   | { kind: "live"; stage: LiveStage; text?: string }
-  /** Répondre en réunion (AP-13) : recherche, carte question et réponse, voix, fait ou panne. */
+  /** Répondre en réunion (AP-13) : recherche, bulle question et réponse, voix, fait ou panne. */
   | {
       kind: "meeting";
       stage: MeetingStage;
@@ -97,29 +100,28 @@ export interface PillView {
   asked?: string;
   /**
    * Les mots de la demande en cours, tant qu’elle attend sa réponse (AP-91). `agent` : l’agent qui l’a reçue, seulement
-   * quand l’aiguilleur la confie seul ou après une correction ; absent, Alfred s’en occupe.
+   * quand l’aiguilleur la confie seul ou après une correction ; absent, Alfred s’en occupe. `told` : déjà annoncé.
    */
-  sent?: { text: string; agent?: string };
+  sent?: { text: string; agent?: string; told?: boolean };
   /** Étape en cours du plan de l’agent, pendant qu’il réfléchit (« 2/4 · Écrire la page »). */
   plan?: string;
   /** Raccourci qui a ouvert la dictée, forme de socle-ui (« Alt+Space »), vide s’il est coupé. */
   shortcut: string;
-  /** La pastille est dans la moitié haute de l’écran : la barre où l’on parle est en haut, le reste dessous (AP-58). */
-  below?: boolean;
-  /** Largeur d’un texte à lire, plus petite sur un écran étroit. */
-  width?: number;
-  /** Côté où les surfaces s’alignent : près d’un bord de l’écran, la barre garde sa place (AP-60). */
-  align?: "start" | "center" | "end";
   /** Dictée mains libres (AP-34) : le micro reste ouvert sans tenir la touche. */
   handsFree?: boolean;
-  /** Masquée par son raccourci (AP-69) ; sinon la barre est toujours là, au repos. */
-  hidden?: boolean;
+  /** La ligne des agents est ouverte. */
+  agents?: boolean;
+  /** Le pointeur attend sur l’icône : la pastille dit ce que fait Alfred. */
+  hover?: boolean;
+  /** Le message se lit en entier, dans une bulle. */
+  opened?: boolean;
+  /** Le oui à cette question a pris effet : son geste se joue (AP-104). */
+  done?: { id: string; text?: string };
+  /** La nouvelle la plus récente qui attend dans l’icône. */
+  news?: PillPhase;
   /** Questions `ask_user` en attente : le menu de gauche les compte par agent, le panneau de l’agent les nomme. */
   waiting?: { id: string; conversation: string; question: string }[];
 }
-
-/** Identifiant de l’action « Montre-moi » (`questions.rs`). */
-export const SHOW_ACTION = "__show";
 
 export const CLOSED_VIEW: PillView = {
   phase: { kind: "closed" },
@@ -142,16 +144,32 @@ export const onMuted = (handler: (reason: Hush | null) => void) =>
 /** Cette fenêtre a perdu des événements du cœur, l’état de la pastille peut-être compris. */
 export const onPillLag = (handler: () => void) => onNativeEvent("events:lagged", handler);
 
-export const resizePill = (width: number, height: number) => invoke<void>("pill.resize", { width, height });
-export const focusPill = () => invoke<void>("pill.focus");
+/** Où est l’icône d’Alfred dans la fenêtre (AP-103). `visible` : la fenêtre est à l’écran, ses animations se voient. */
+export type PillPlace = CompanionPlace & { visible: boolean };
+export const readPlace = () => invoke<PillPlace | null>("pill.place");
+export const onPlace = (handler: (place: PillPlace) => void) =>
+  onNativeEvent("pill:place", (payload) => handler(payload as PillPlace));
+/** Où la souris agit ; ailleurs, les clics traversent la fenêtre. */
+export const setAreas = (areas: readonly CompanionArea[]) => invoke<void>("pill.areas", { areas });
+/** La pastille s’est repliée : le cœur cache la fenêtre. */
+export const pillRests = () => invoke<void>("pill.rest");
+/** L’accent de l’espace, pour l’anneau de l’icône. */
+export const setIconAccent = (color: string | undefined) => invoke<void>("pill.accent", color ? { color } : {});
+/** Clic sur Alfred : comme sur l’icône près de l’heure. */
+export const pressIcon = () => invoke<void>("pill.icon");
+/** Un message d’une ligne s’ouvre en entier. */
+export const readMessage = () => invoke<PillView>("pill.read");
 export const dismissPill = () => invoke<PillView>("pill.dismiss");
-/** « Fermer » d’un message ou d’une carte : lui seul s’en va, la barre reste (AP-61). `notice` : un avis tenu ici. */
-export const closeSurface = (surface: "message" | "question" | "notice") => invoke<PillView>("pill.close", { surface });
+/** « Fermer » d’un message ou d’une question : lui seul s’en va (AP-61). */
+export const closeSurface = (surface: "message" | "question") => invoke<PillView>("pill.close", { surface });
 export const submitText = (text: string) => invoke<PillView>("pill.submit", { text });
 export const answerItem = (question: string, item: string) => invoke<PillView>("pill.answer", { question, item });
 export const answerChoice = (question: string, choice: string) => invoke<PillView>("pill.answer", { question, choice });
-export const answerAction = (question: string, action: string, item?: string | null) =>
-  invoke<PillView>("pill.answer", { question, action, ...(item ? { item } : {}) });
+export const answerAction = (question: string, action: string) => invoke<PillView>("pill.answer", { question, action });
+/** L’accord pour l’action d’un contenu, donné dans la bulle (AP-104). */
+export const approveItem = (question: string, item: string) => invoke<PillView>("pill.approve", { question, item });
+/** « Autre chose » : ce qu’il faut changer s’écrit. */
+export const changeItem = (question: string, item: string) => invoke<PillView>("pill.change", { question, item });
 export const showItem = (question: string, item: string) => invoke<PillView>("pill.show", { question, item });
 /** Ferme les contenus montrés au centre ; une question qui attend encore garde sa carte. */
 export const closePreview = () => invoke<PillView>("pill.preview", { action: "close" });
@@ -167,9 +185,6 @@ export const openConversation = (conversation?: string) =>
 
 /** Ouvre le fil d’un agent dans la fenêtre d’Alfred (AP-50) ; même destination qu’un compte rendu d’agent. */
 export const openAgent = (agent: string) => openConversation(`agent:${agent}`);
-/** L’utilisateur prend la pastille : le cœur déplace sa fenêtre et retient sa place (AP-50). */
-export const dragPill = () => invoke<void>("pill.drag");
-
 export interface ShortcutStatus {
   shortcut: string;
   default: string;

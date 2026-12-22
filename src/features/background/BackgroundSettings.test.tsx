@@ -168,7 +168,7 @@ it("dit qu’un cœur en panne n’a rien laissé lire, et relit sur Réessayer"
   expect(screen.queryByText("Réglages de l’arrière-plan non lus")).not.toBeInTheDocument();
 });
 
-it("montre les activités dans la pastille par défaut, et les cache dès que l’interrupteur s’éteint", async () => {
+it("l’icône montre les activités par défaut, et plus dès que l’interrupteur s’éteint", async () => {
   const user = userEvent.setup();
   renderSections(useBackgroundSections);
   const toggle = await screen.findByRole("switch", { name: ACTIVITIES });

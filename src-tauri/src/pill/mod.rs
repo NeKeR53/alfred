@@ -388,7 +388,7 @@ impl Pill {
             preview: self.preview.as_ref().map(|(question, item)| Preview { question: question.clone(), item: item.clone() }),
             asked: self.asked.clone(),
             sent: self.sent().map(|sent| SentView {
-                told: sent.told,
+                told: sent.told || sent.to.is_empty(),
                 text: sent.text.clone(),
                 agent: match sent.to.as_slice() {
                     [only] => Some(only.name.clone()),

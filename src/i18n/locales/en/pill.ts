@@ -7,23 +7,33 @@ export const pill = {
   typingLabel: "Message for Alfred",
   changePlaceholder: "What should change?",
   thinking: "Alfred is thinking…",
-  done: "Noted.",
+  done: "Noted",
+  failed: "I could not finish",
+  report: "The work is done",
+  later: "Later",
+  other: "Something else",
+  /** « Mails s’en occupe ». */
+  handles: "is on it",
+  entrusted: "It’s been handed over",
+  /** « Mails n’a pas pu finir ». */
+  failedWork: "could not finish",
+  waiting: (count: number) => (count > 1 ? `${count} more questions waiting` : "1 more question waiting"),
   open: "Open",
   close: "Close",
   send: "Send",
   write: "Write",
-  showMe: "Show me",
   conversationTitle: "Bubble",
   work: {
     step: (position: number, total: number) => `Step ${position} of ${total}`,
     works: (agent: string) => `${agent} is working`,
   },
-  card: {
-    region: "Alfred’s answer",
-    answer: "Here is my answer.",
-    failed: "I could not finish.",
-    report: "The work is done.",
-    failure: "Failed",
+  /** À la suite du nom de l’agent : « Mails se repose ». */
+  agents: {
+    rests: "is resting",
+    works: "is working",
+    failed: "could not finish",
+    tasks: (count: number) => `is on ${count} tasks`,
+    working: (names: string) => `${names} are working`,
   },
   muted: {
     call: "I'm quiet: a call is in progress",
@@ -31,12 +41,10 @@ export const pill = {
     sound: "I'm quiet: sound is playing",
   },
   approval: {
-    context: "Approval needed",
     allow: "Allow",
     allowAlways: "Always here",
     deny: "Deny",
     see: "View",
-    hint: "or say “allow”",
   },
   preview: {
     field: (label: string, value: string) => `${label}: ${value}`,
@@ -45,21 +53,18 @@ export const pill = {
   live: {
     listening: "I’m listening. Say “that’s all” to finish.",
     end: "End",
-    stopVoice: "Stop the voice",
   },
   meeting: {
     context: "Meeting question",
-    answerLabel: "Prepared answer",
     searching: "Searching…",
     say: "Say it",
     cancel: "Cancel",
     speaking: "Alfred is speaking in the meeting…",
-    done: "Said in the meeting.",
-    failed: "Alfred has nothing to suggest.",
+    done: "Said in the meeting",
+    failed: "Alfred has nothing to suggest",
   },
   activities: {
     stop: "Stop",
-    open: "Open",
     stopFailed: "The activity could not be stopped.",
   },
   shortcuts: {
@@ -84,9 +89,8 @@ export const pill = {
         description: "The voice conversation starts; a second press or Esc ends it.",
       },
       bar: {
-        label: "Show or hide the bubble",
-        description:
-          "The bubble stays on screen unless you hide it here. An answer, a question or another shortcut brings it back. Esc does not hide it.",
+        label: "See the agents",
+        description: "The agents open beside Alfred’s icon, with what they are doing. A second press closes them.",
       },
       meeting: {
         label: "Answer in a meeting",
@@ -98,9 +102,10 @@ export const pill = {
   settings: {
     title: "Bubble",
     description:
-      "Talk to Alfred without opening its window: a bubble stays at the bottom of the screen. Its keys are set in “Shortcuts”.",
+      "Talk to Alfred without opening its window: it answers beside its icon, next to the clock. Its keys are set in “Shortcuts”.",
     showActivities: "Show what Alfred is doing in the background",
-    showActivitiesDescription: "Listening to a meeting, reading, waiting: the bubble shows it while it lasts.",
+    showActivitiesDescription:
+      "Listening to a meeting, reading, waiting: the ring around the icon turns while it lasts.",
     activitiesNotRead: "The activities setting could not be read",
     live: "Voice conversation",
     liveDescription:

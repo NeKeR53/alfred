@@ -12,7 +12,7 @@ import { useT } from "../../i18n";
 import { loadConversationImage } from "../agent/lib/chatImages";
 import { useLoadedImages } from "../agent/transcript/LoadedImage";
 import { closePreview, type PillShow, showInFront } from "./api";
-import { FormattedText } from "./MessageSurface";
+import { FormattedText } from "./FormattedText";
 import { usePill } from "./store";
 
 /** Une ligne du corps, découpée autour des passages surlignés qu’elle contient et qui n’ont pas encore servi. */
@@ -86,6 +86,7 @@ const bringToFront = (item: string) => void showInFront(item).catch(refused);
 export function OverlayWindow() {
   const p = useT().pill;
   const view = usePill((state) => state.view);
+  const place = usePill((state) => state.place);
 
   useEffect(() => usePill.getState().bind(), []);
 
@@ -125,7 +126,7 @@ export function OverlayWindow() {
       sheets={sheets}
       frontId={preview.item}
       arrangement={arrangementOf(sheets.length, question?.together === true)}
-      clearEdge={view.below ? "top" : "bottom"}
+      clearEdge={place?.side ?? "bottom"}
       onBrowse={bringToFront}
       onDismiss={close}
     />

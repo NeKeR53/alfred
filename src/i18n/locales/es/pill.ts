@@ -7,23 +7,33 @@ export const pill = {
   typingLabel: "Mensaje para Alfred",
   changePlaceholder: "¿Qué hay que cambiar?",
   thinking: "Alfred está pensando…",
-  done: "Anotado.",
+  done: "Anotado",
+  failed: "No he podido terminar",
+  report: "El trabajo está terminado",
+  later: "Más tarde",
+  other: "Otra cosa",
+  /** « Mails s’en occupe ». */
+  handles: "se encarga",
+  entrusted: "Está encargado",
+  /** « Mails n’a pas pu finir ». */
+  failedWork: "no ha podido terminar",
+  waiting: (count: number) => (count > 1 ? `${count} preguntas más esperan` : "1 pregunta más espera"),
   open: "Abrir",
   close: "Cerrar",
   send: "Enviar",
   write: "Escribir",
-  showMe: "Muéstramelo",
   conversationTitle: "Burbuja",
   work: {
     step: (position: number, total: number) => `Paso ${position} de ${total}`,
     works: (agent: string) => `${agent} está trabajando`,
   },
-  card: {
-    region: "Respuesta de Alfred",
-    answer: "Esta es mi respuesta.",
-    failed: "No he podido terminar.",
-    report: "El trabajo está terminado.",
-    failure: "Error",
+  /** À la suite du nom de l’agent : « Mails se repose ». */
+  agents: {
+    rests: "descansa",
+    works: "trabaja",
+    failed: "no ha podido terminar",
+    tasks: (count: number) => `lleva ${count} tareas`,
+    working: (names: string) => `${names} trabajan`,
   },
   muted: {
     call: "Me callo: hay una llamada en curso",
@@ -31,12 +41,10 @@ export const pill = {
     sound: "Me callo: sale sonido por los altavoces",
   },
   approval: {
-    context: "Se pide permiso",
     allow: "Permitir",
     allowAlways: "Siempre aquí",
     deny: "Rechazar",
     see: "Ver",
-    hint: "o diga «permite»",
   },
   preview: {
     field: (label: string, value: string) => `${label}: ${value}`,
@@ -45,21 +53,18 @@ export const pill = {
   live: {
     listening: "Le escucho. Diga «eso es todo» para terminar.",
     end: "Terminar",
-    stopVoice: "Detener la voz",
   },
   meeting: {
     context: "Pregunta en la reunión",
-    answerLabel: "Respuesta preparada",
     searching: "Buscando…",
     say: "Decir",
     cancel: "Cancelar",
     speaking: "Alfred está hablando en la reunión…",
-    done: "Dicho en la reunión.",
-    failed: "Alfred no tiene nada que proponer.",
+    done: "Dicho en la reunión",
+    failed: "Alfred no tiene nada que proponer",
   },
   activities: {
     stop: "Detener",
-    open: "Abrir",
     stopFailed: "No se ha podido detener la actividad.",
   },
   shortcuts: {
@@ -84,9 +89,8 @@ export const pill = {
         description: "Empieza la conversación por voz; otra pulsación o Esc la termina.",
       },
       bar: {
-        label: "Mostrar u ocultar la burbuja",
-        description:
-          "La burbuja sigue en pantalla salvo que la oculte aquí. Una respuesta, una pregunta u otro atajo la hace volver. Esc no la oculta.",
+        label: "Ver los agentes",
+        description: "Los agentes se abren junto al icono de Alfred, con lo que hacen. Otra pulsación los cierra.",
       },
       meeting: {
         label: "Responder en la reunión",
@@ -98,9 +102,9 @@ export const pill = {
   settings: {
     title: "Burbuja",
     description:
-      "Hable con Alfred sin abrir su ventana: una burbuja permanece en la parte inferior de la pantalla. Sus teclas se ajustan en «Atajos».",
+      "Hable con Alfred sin abrir su ventana: responde junto a su icono, al lado de la hora. Sus teclas se ajustan en «Atajos».",
     showActivities: "Mostrar lo que Alfred hace en segundo plano",
-    showActivitiesDescription: "Escuchar una reunión, leer, esperar: la burbuja lo muestra mientras dura.",
+    showActivitiesDescription: "Escuchar una reunión, leer, esperar: el anillo del icono gira mientras dura.",
     activitiesNotRead: "No se ha podido leer el ajuste de las actividades",
     live: "Conversación por voz",
     liveDescription:

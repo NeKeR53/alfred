@@ -29,6 +29,8 @@ if (typeof window !== "undefined") {
   Element.prototype.scrollIntoView ??= () => {};
   // La carte du SegmentedControl glisse (socle-ui 1.36.4).
   Element.prototype.getAnimations ??= () => [];
+  // Les gestes de la pastille (socle-ui 7.15.0) : rien ne bouge ici, leur fin vient de leur minuterie.
+  Element.prototype.animate ??= () => ({ cancel: () => {}, finished: Promise.resolve() }) as unknown as Animation;
 }
 
 // Chaque rendu de test est enveloppé dans `SocleProvider`, comme l’app (src/main.tsx) : confirmations, formulaires

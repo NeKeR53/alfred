@@ -413,7 +413,7 @@ Composer ces composants dans une `Page`, une `PageSection`, une `PageGrid`, une 
 
 <!-- socle-ui:catalogue:début : généré par scripts/gen-design-components.mjs depuis node_modules/socle-ui/ai/AI.md ; ne pas modifier à la main -->
 
-### Catalogue de socle-ui 7.14.4
+### Catalogue de socle-ui 7.15.0
 
 Tous les composants, motifs et gabarits de la version installée, avec leur rôle. Avant d’employer l’un d’eux, lire sa spec : ses options, ce qu’il exclut, son contenu.
 
@@ -446,6 +446,7 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 | `ColorPicker` | Composant | `ColorPicker` choisit une couleur dans un nuancier prédéfini : la couleur d'une étiquette, d'un projet, d'une catégorie d'agenda. | `docs/alfred/socle/specs/ColorPicker.md` |
 | `ComboBox` | Composant | Champ de formulaire qui propose une liste de choix pendant la saisie. On choisit un élément (choix simple) ou plusieurs (choix multiple, en étiquettes), dans une liste connue ou chargée par une API (D-140). La valeur choisie (un id, ou une liste d'ids) est enregistrée avec le formulaire. | `docs/alfred/socle/specs/ComboBox.md` |
 | `CommandPalette` | Composant | Aller vite à une action ou à un objet en tapant quelques lettres, de n'importe où dans l'app (Mod+K). | `docs/alfred/socle/specs/CommandPalette.md` |
+| `Companion` | Composant | L'assistant vit **près de l'heure** : une icône du système, et autour d'elle, dans une fenêtre transparente, tout ce qu'il dit, demande et montre. Au repos, seule l'icône reste. L'app dessine l'icône du système ; `Companion` dessine le reste. Remplace `FloatingWindow`, `FloatingDock` et leurs voisins dans une app qui a une icône près de l'heure. | `docs/alfred/socle/specs/Companion.md` |
 | `DataGrid` | Composant | Saisir et corriger des données en masse, comme dans un tableur : case active, plage, saisie dans la case, copier-coller avec un tableur, cases à cocher, annulation. | `docs/alfred/socle/specs/DataGrid.md` |
 | `DatePicker` | Composant | `DatePicker` saisit une date : une échéance, une date de livraison, une date de naissance ; ou une date et une heure (`granularity="minute"`, D-483) : le début d'une intervention. `DateRangePicker` saisit une période : du 3 au 24 novembre. | `docs/alfred/socle/specs/DatePicker.md` |
 | `DescriptionList` | Composant | Des paires libellé et valeur hors du panneau de détail : le détail d'une automatisation dans une modale. | `docs/alfred/socle/specs/DescriptionList.md` |
