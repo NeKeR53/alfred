@@ -170,10 +170,12 @@ objc2 = { version = "0.6", features = ["exception"] }
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_Threading", "Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_Security", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_System_Pipes", "Win32_Storage_FileSystem", "Win32_System_StationsAndDesktops", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_System_Threading", "Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_Security", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_System_Pipes", "Win32_Storage_FileSystem", "Win32_System_StationsAndDesktops", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm"] }
 # ONNX Runtime chargé à l’exécution (`onnx_runtime.rs`) : aucune bibliothèque C++ liée au build, qui marche ainsi avec
 # Visual Studio 2019. La DLL officielle de Microsoft est posée à côté de l’exécutable par `build.rs`.
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic"] }
-# Micro et son des autres applications (`voice/elsewhere.rs`, AP-62) : les sessions audio de Windows, en COM. Même version
-# que cpal.
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Devices_Properties", "Win32_UI_Shell_PropertiesSystem"] }
+# Icône d’Alfred près de l’heure (`pill/promotion.rs`, AP-103) : son réglage et le thème de la barre, au registre.
+winreg = "0.56"
+# Micro et son des autres applications (`voice/elsewhere.rs`, AP-62) : les sessions audio de Windows, en COM. Place libre
+# dans la barre des tâches (`pill/stage_windows.rs`, AP-103) : ses boutons, par UI Automation. Même version que cpal.
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Devices_Properties", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_Accessibility"] }

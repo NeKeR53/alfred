@@ -507,6 +507,7 @@ async fn check_muted(state: &Arc<AppState>) {
     let before = std::mem::replace(&mut *MUTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), reason);
     if before != reason {
         state.emit(MUTED_EVENT, json!({ "reason": reason }));
+        crate::pill::refresh_icon();
     }
 }
 
