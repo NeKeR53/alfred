@@ -794,7 +794,7 @@ describe("parité avec OneApp", () => {
     expect(screen.getByText("meteo.fr")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Recherché total/ }));
     expect(screen.queryByText("Prévisions")).toBeNull();
-    expect(screen.getByText("src/a.ts:12")).toBeInTheDocument();
+    expect(screen.getByText("a.ts:12")).toBeInTheDocument();
     // Une modification dit son fichier, sans compter ses lignes ; sans `onOpenFile`, il reste du texte.
     expect(screen.getByText("a.ts")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "a.ts" })).toBeNull();

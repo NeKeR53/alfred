@@ -1,16 +1,17 @@
 /**
  * Coquille d’Alfred sur `AppShell` et `Sidebar` de socle-ui.
  *
- * - Menu de gauche : une entrée par section (icône, compteur, menu « … »), les entrées de zone de ses pages en
- *   sous-pages, puis la section « Agents » : Alfred en haut, puis les autres agents, au même niveau (AP-15) ; en
+ * - Menu de gauche : la recherche (palette de commandes), une entrée par section (icône, compteur, menu « … »), les entrées de zone de ses pages en
+ *   sous-pages, puis, calée en bas, la section « Agents » : Alfred en haut, puis les autres agents, chacun dans un
+ *   carré à sa couleur, et un « + » qui crée une fiche (AP-15, AP-103) ; en
  *   pied, Création et Activité pour un créateur, l’espace de travail ouvert et le compte, qui ouvre les Réglages.
- * - Barre du haut : nom de la section, onglets de ses pages (vues fixes) puis onglets ouverts sur un élément
+ * - Barre du haut : nom de la section, ou carré et nom de l’agent puis sa fiche, onglets de ses pages (vues fixes) puis onglets ouverts sur un élément
  *   (`views.open`, fermables, D-021), actions de la page (`ActionBar` zone `topbar`),
  *   outils de la coquille et cloche du centre de notifications. Le mode « données d’exemple » se dit par un encart en
  *   haut de la page (D-253).
  * - Panneau de droite : le panneau déclaré par la page, ou la conversation d’agent qu’elle a lancée.
  */
-import { Activity, AppWindow, Bot, Boxes, MoreHorizontal, Settings2 } from "lucide-react";
+import { Activity, AppWindow, Boxes, MoreHorizontal, Plus } from "lucide-react";
 import {
   createRef,
   lazy,
@@ -39,8 +40,10 @@ import {
 import { type ActivityTab, activityViews, useActivityView } from "../features/activity/open";
 import { useActivityAttention } from "../features/activity/useTracked";
 import { ModulesView, useModulesFrame } from "../features/modules/page/ModulesPage";
+import { usePalette } from "../features/palette/store";
 import { useIsCreator } from "../features/profile/profile";
 import { agentIconOf } from "../features/roster/agentIcon";
+import { openAgentCard, openNewAgentCard } from "../features/roster/editRequest";
 import { ALFRED_AGENT } from "../features/roster/store";
 import { openModuleSettings } from "../features/settings/open";
 import { SetupGate } from "../features/setup/SetupGate";
@@ -74,6 +77,7 @@ import { closeView, type OpenedView, startOpenViews, useSectionViews, viewKey } 
 import { PageFrame } from "./PageFrame";
 import { openZoneEntry, runZoneAction } from "./PageZones";
 import { sectionHues } from "./sectionHues";
+import { useShortcutKeys } from "./shortcuts";
 import { useShell, type View } from "./store";
 import { activateTopBarAction, type TopBarActionDescriptor, useTopBarActionStore } from "./topBarActions";
 import type {
@@ -497,7 +501,11 @@ const FIXED_HUES = { agent: "steel", modules: "violet", activity: "blue" } as co
 
 type Rename = (title: string, initial: string, apply: (value: string) => void) => void;
 
-/** Une ligne de zone, en sous-page de la section : compteur, ou activité pour une entrée au travail. */
+/** Point d’une entrée sans compteur : au travail, ou réponse attendue. */
+const zoneIndicator = ({ badge, status }: Pick<ZoneRow, "badge" | "status">) =>
+  badge ? undefined : status === "running" ? "activity" : status === "waiting" ? "waiting" : undefined;
+
+/** Une ligne de zone, en sous-page de la section : compteur, ou point pour une entrée au travail ou en attente. */
 function zoneItem(id: string, row: ZoneRow, onAction: (action: string) => void) {
   const actions = (row.actions ?? []).slice(0, 2).map((action) => ({
     icon: <NamedIcon name={action.icon} size={14} />,
@@ -510,7 +518,7 @@ function zoneItem(id: string, row: ZoneRow, onAction: (action: string) => void) 
       id={id}
       label={row.label}
       count={row.badge ? row.badge : undefined}
-      indicator={!row.badge && (row.status === "running" || row.status === "waiting") ? "activity" : undefined}
+      indicator={zoneIndicator(row)}
       actions={actions.length ? actions : undefined}
     />
   );
@@ -605,9 +613,7 @@ function createdSectionNode(created: CreatedSection, zone: MenuZone | undefined,
             icon={<NamedIcon name={entry.icon ?? "dot"} size={16} />}
             label={entry.label}
             count={entry.badge ? entry.badge : undefined}
-            indicator={
-              !entry.badge && (entry.status === "running" || entry.status === "waiting") ? "activity" : undefined
-            }
+            indicator={zoneIndicator(entry)}
             actions={actions.length ? actions : undefined}
           />
         );
@@ -629,6 +635,23 @@ function agentEntryIcon(id: string, icon?: string, iconUrl?: string): ReactEleme
   entryIcons.set(key, known);
   return known;
 }
+
+/**
+ * Ce qu’un agent a à dire (AP-103) : le nombre de ses questions et de ses échecs pas encore vus (A-32), et l’anneau de
+ * son carré, plein quand il attend une réponse, qui tourne quand il travaille.
+ */
+function agentSigns(entry: AgentEntry) {
+  const count = entry.questions + (entry.alerts ?? 0);
+  return {
+    count: count > 0 ? count : undefined,
+    indicator: entry.questions > 0 ? ("waiting" as const) : entry.working ? ("activity" as const) : undefined,
+  };
+}
+
+/** Couleur du carré d’un agent. Alfred n’en a pas : son carré est à l’encre du texte (AP-103). */
+const agentHue = (entry: AgentEntry) => (entry.id === ALFRED_AGENT ? undefined : (entry.hue ?? FIXED_HUES.agent));
+
+const openPalette = () => usePalette.getState().setOpen(true);
 
 export function AppShell({
   agent,
@@ -685,6 +708,7 @@ export function AppShell({
   const badgeCounts = useBadges((state) => state.counts);
   const editor = useNavigationEditor();
   const spaces = useSpaceActions();
+  const paletteKeys = useShortcutKeys("palette");
   useEffect(() => startBadges(), []);
   useEffect(() => startMenuZones(), []);
   useEffect(() => startOpenViews(), []);
@@ -780,7 +804,7 @@ export function AppShell({
     <Sidebar.Item
       key={navId.modules}
       id={navId.modules}
-      icon={<Boxes size={16} aria-hidden="true" />}
+      icon={listIcon(Boxes)}
       hue={FIXED_HUES.modules}
       label={t.shell.creation}
       tabbar
@@ -791,7 +815,7 @@ export function AppShell({
     <Sidebar.Item
       key={navId.activity}
       id={navId.activity}
-      icon={<Activity size={16} aria-hidden="true" />}
+      icon={listIcon(Activity)}
       hue={FIXED_HUES.activity}
       label={t.shell.activity}
       tabbar
@@ -799,20 +823,13 @@ export function AppShell({
     />
   );
 
-  /**
-   * Questions qui attendent l’utilisateur et échecs pas encore vus de ses automatisations (A-32), sinon le point
-   * « En cours » : à droite de l’entrée d’un agent.
-   */
-  const agentBadge = (entry: AgentEntry) => {
-    const count = entry.questions + (entry.alerts ?? 0);
-    return count > 0 ? { count } : entry.working ? { indicator: "activity" as const } : {};
-  };
   const agents = agentZone?.agents ?? [];
 
   const sidebar = (
     <Sidebar
       selectedId={selectedId}
       onSelectionChange={select}
+      search={{ onPress: openPalette, shortcut: paletteKeys }}
       // Un tableau, pas un fragment : `Sidebar` lit ses entrées fixes une à une (clavier, barre d’onglets mobile).
       footer={creator ? [modulesItem, activityItem] : undefined}
       workspace={
@@ -844,32 +861,24 @@ export function AppShell({
         createdSectionNode(created, zones[sectionZone(created.module, created.id)], editor.rename),
       )}
       {/* Section « Agents » (AP-15) : Alfred toujours en haut, puis Builder et les fiches validées, tous au même niveau
-          que les pages (une icône, puis le nom). Un clic ouvre le fil de l’agent. */}
+          (AP-15). Calée en bas, chacun dans un carré à sa couleur ou avec son logo (AP-103). Un clic ouvre son fil. */}
       {agentAvailable === true && agents.length ? (
         <Sidebar.Section
           id="agents"
           title={t.shell.agentsSection}
-          actions={[
-            {
-              icon: <Settings2 size={14} aria-hidden="true" />,
-              label: t.shell.agentSettings,
-              onPress: () => {
-                const shell = useShell.getState();
-                shell.setView({ kind: "settings" });
-                shell.setActiveTab(SETTINGS_SECTION, "agents");
-              },
-            },
-          ]}
+          placement="bottom"
+          actions={[{ icon: listIcon(Plus), label: t.shell.newAgent, onPress: openNewAgentCard }]}
         >
           {agents.map((entry) => (
             <Sidebar.Item
               key={entry.id}
               id={navId.agent(entry.id)}
               icon={agentEntryIcon(entry.id, entry.icon, entry.iconUrl)}
-              hue={entry.hue ?? FIXED_HUES.agent}
+              tile={entry.iconUrl ? "logo" : "hue"}
+              hue={agentHue(entry)}
               label={entry.name}
               tabbar={entry.id === ALFRED_AGENT}
-              {...agentBadge(entry)}
+              {...agentSigns(entry)}
             />
           ))}
         </Sidebar.Section>
@@ -903,8 +912,17 @@ export function AppShell({
   const onActivity = effective.kind === "activity";
   const onSection = !onAgent && !onModules && !onActivity;
   // L’icône et la teinte de l’entrée ouverte, reprises avant le nom de la page (D-466).
-  const pageIcon = onAgent ? (
-    <Bot size={16} aria-hidden="true" />
+  const activeAgent = onAgent
+    ? (agents.find((entry) => entry.id === (agentZone?.activeAgent ?? ALFRED_AGENT)) ?? agents[0])
+    : undefined;
+  const pageIcon = activeAgent ? (
+    // Le carré de son entrée dans le menu, anneau compris (AP-103).
+    <Sidebar.Mark
+      icon={agentEntryIcon(activeAgent.id, activeAgent.icon, activeAgent.iconUrl)}
+      hue={agentHue(activeAgent)}
+      logo={Boolean(activeAgent.iconUrl)}
+      indicator={agentSigns(activeAgent).indicator}
+    />
   ) : onModules ? (
     <Boxes size={16} aria-hidden="true" />
   ) : onActivity ? (
@@ -913,7 +931,7 @@ export function AppShell({
     <SectionIcon section={shownSection} size={16} />
   ) : undefined;
   const pageHue = onAgent
-    ? FIXED_HUES.agent
+    ? undefined
     : onModules
       ? FIXED_HUES.modules
       : onActivity
@@ -925,6 +943,12 @@ export function AppShell({
         sidebar={sidebar}
         pageIcon={pageIcon}
         pageHue={pageHue}
+        // Sa fiche (Réglages › Agent), à côté de son nom : l’ancienne action « Réglages des agents » du titre (AP-103).
+        pageSettings={
+          activeAgent && agentAvailable
+            ? { onPress: () => openAgentCard(activeAgent.id), label: t.shell.agentCard(activeAgent.name) }
+            : undefined
+        }
         pageTitle={
           onAgent
             ? (agentAvailable && agentTitle) || t.shell.agent

@@ -17,7 +17,8 @@ export function searchFindings(output: string): Finding[] | undefined {
   const lines = output.split("\n").filter((line) => line.trim() && line !== "--");
   const found = lines.flatMap((line) => {
     const match = MATCH_LINE.exec(line);
-    return match ? [{ title: `${match[1]}:${match[2]}`, text: match[3].trim() }] : [];
+    // Le nom du fichier seul : son dossier cacherait le numéro de ligne.
+    return match ? [{ title: `${match[1].split(/[\\/]/).pop()}:${match[2]}`, text: match[3].trim() }] : [];
   });
   return found.length && found.length >= lines.length - 1 ? found : undefined;
 }
@@ -61,21 +62,19 @@ export function testChecks(output: string): { passed: number; failed: number } |
 
 const found = (passed: number, failed: number) => (passed + failed ? { passed, failed } : undefined);
 
+/** Une page dans la sortie d’une recherche : `{"title":"…","url":"…"}`. */
+const PAGE = (() => {
+  const text = String.raw`("(?:[^"\\\p{Cc}]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*")`;
+  return new RegExp(String.raw`\{"title":\s*${text},\s*"url":\s*${text}`, "gu");
+})();
+
 /** Pages d’une recherche web (`Links: [{title, url}]` de Claude Code) : leur titre et leur site. */
 export function webPages(output: string): Finding[] | undefined {
   const pages: Finding[] = [];
-  for (const [, json] of output.matchAll(/^Links: (\[.*\])$/gm)) {
-    try {
-      const links: unknown = JSON.parse(json);
-      if (!Array.isArray(links)) continue;
-      for (const link of links as { title?: unknown; url?: unknown }[]) {
-        if (typeof link?.title === "string" && typeof link.url === "string")
-          pages.push({ title: link.title, text: hostOf(link.url) });
-      }
-    } catch {
-      // Une liste coupée ne se lit pas : la sortie reste du texte.
-    }
-  }
+  // Page par page, pas la liste entière : une sortie coupée montre encore les pages reçues.
+  for (const [, list] of output.matchAll(/^Links: \[(.*)$/gm))
+    for (const [, title, url] of list.matchAll(PAGE))
+      pages.push({ title: JSON.parse(title) as string, text: hostOf(JSON.parse(url) as string) });
   return pages.length ? pages : undefined;
 }
 

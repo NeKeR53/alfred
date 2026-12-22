@@ -186,7 +186,9 @@ export function AgentChat({
       />
     ) : undefined;
   const responding = runtime.status !== "idle";
-  const queue = conversation && shown ? <ConversationQueue conversationId={conversation.id} /> : undefined;
+  // Montée seulement quand un message attend.
+  const waiting = runtime.queued.some((item) => !item.sending);
+  const queue = conversation && shown && waiting ? <ConversationQueue conversationId={conversation.id} /> : undefined;
   const options =
     conversation && shown ? <ConversationOptions conversation={conversation} responding={responding} /> : undefined;
   // Chargement, échec et conversation vide : l’emplacement vide du relevé de Socle.

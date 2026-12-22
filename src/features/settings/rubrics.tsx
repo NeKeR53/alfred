@@ -11,7 +11,7 @@ import type { RubricView } from "../../shell/types";
 import { useAccessSections } from "../access/AccessSettings";
 import { useAgentSections } from "../agentSettings/AgentSettings";
 import { useSecretModelsSection } from "../aiModels/secretSettings";
-import { usePalette } from "../palette/CommandPalette";
+import { usePalette } from "../palette/store";
 import { useProfileSection } from "../profile/ProfileSettings";
 import { useRosterSection } from "../roster/RosterSettings";
 import { useAppearanceSections } from "../space/AppearanceSettings";

@@ -3,8 +3,8 @@ import { numberedText, searchFindings, testChecks, webPages } from "./activityOu
 
 it("lit les lignes trouvées par une recherche, chemins Windows compris", () => {
   expect(searchFindings("src/a.ts:12:  const total = 1\nC:\\e\\b.ts:3:total()\n")).toEqual([
-    { title: "src/a.ts:12", text: "const total = 1" },
-    { title: "C:\\e\\b.ts:3", text: "total()" },
+    { title: "a.ts:12", text: "const total = 1" },
+    { title: "b.ts:3", text: "total()" },
   ]);
   expect(searchFindings("Found 2 files\nsrc/a.ts\nsrc/b.ts")).toBeUndefined();
   expect(searchFindings("")).toBeUndefined();
