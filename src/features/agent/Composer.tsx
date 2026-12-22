@@ -27,7 +27,7 @@ import { DictationButton } from "../voice/DictationButton";
 import { spokenContext } from "../voice/spokenRequest";
 import { useVoice } from "../voice/store";
 import { appliedAutonomy, chosenAutonomy } from "./autonomy";
-import { blankDraft, type ComposerDraft, hasDraft, useComposerDrafts } from "./drafts";
+import { blankDraft, type ComposerDraft, hasDraft, useComposerDrafts, useComposerLocked } from "./drafts";
 import {
   attachmentsFromPaths,
   isImage,
@@ -51,7 +51,6 @@ import { applyModuleAgent } from "./moduleAgent";
 import { rememberPageChoice } from "./pageChoices";
 import { AgentChoice } from "./panel/AgentChoice";
 import { ChoicePicker } from "./panel/ChoicePicker";
-import { QueueList } from "./QueueList";
 import { useAgents } from "./store";
 import { QUOTE_EVENT } from "./Transcript";
 import { noteUserWords } from "./userWords";
@@ -73,20 +72,16 @@ function failure(title: string, error: unknown) {
 }
 
 /**
- * Ligne sous la saisie, hors du cadre comme dans OneApp : à gauche l’état (résumé Git) et le rappel des raccourcis
- * pendant une réponse ; à droite le modèle et le raisonnement (modifiables pendant la réponse, comme dans OneApp, pour
- * le message suivant), l’autonomie, puis le dossier de travail.
+ * Rangée sous la saisie (zone `options` de `ChatPage`, D-746) : à gauche où l’agent travaille (dossier), à droite
+ * comment (agent, module, modèle, raisonnement, autonomie). Le modèle change aussi pendant la réponse, pour le message
+ * suivant.
  */
-function ConversationOptions({
-  conversation,
-  locked,
-  responding,
-}: {
-  conversation: Conversation;
-  locked: boolean;
-  responding: boolean;
-}) {
+export function ConversationOptions({ conversation, responding }: { conversation: Conversation; responding: boolean }) {
   const t = useT();
+  const locked = useComposerLocked(
+    conversation.id,
+    useAgents((state) => state.ready),
+  );
   const c = t.agent.composer;
   const update = useAgents((state) => state.update);
   const agents = knownAgents(rosterStore.useStore((state) => state.data));
@@ -101,7 +96,21 @@ function ConversationOptions({
       ? c.spaceFolder
       : (conversation.cwd.split(/[\\/]/).pop() ?? conversation.cwd);
   return (
-    <ChatOptions label={c.settings}>
+    <ChatOptions
+      label={c.settings}
+      start={
+        <ChatOptionButton
+          icon={<FolderOpen size={13} />}
+          label={folder}
+          aria-label={c.folderLabel(folder, conversation.cwd)}
+          isDisabled={locked || responding || !inTauri || started}
+          onPress={async () => {
+            const selected = await pickFolder(c.pickFolder);
+            if (selected) update(conversation.id, { cwd: selected });
+          }}
+        />
+      }
+    >
       {/* Le fil d’un agent (AP-15) appartient à cet agent : pas de choix. */}
       {conversation.origin || conversation.thread ? null : (
         <RosterChoice conversation={conversation} disabled={locked || responding || started} />
@@ -135,16 +144,6 @@ function ConversationOptions({
         disabled={locked || responding}
         align="end"
         onChange={(value) => update(conversation.id, chosenAutonomy(conversation, value as Autonomy, agents))}
-      />
-      <ChatOptionButton
-        icon={<FolderOpen size={13} />}
-        label={folder}
-        aria-label={c.folderLabel(folder, conversation.cwd)}
-        isDisabled={locked || responding || !inTauri || started}
-        onPress={async () => {
-          const selected = await pickFolder(c.pickFolder);
-          if (selected) update(conversation.id, { cwd: selected });
-        }}
       />
     </ChatOptions>
   );
@@ -334,7 +333,6 @@ export function Composer({
   conversation,
   responding,
   stopRunning,
-  compact = false,
   placeholder,
   onDraggingChange,
   quiet = false,
@@ -344,8 +342,6 @@ export function Composer({
   responding: boolean;
   /** L’agent ne répond pas, mais un travail tourne sous son fil : « Arrêter » l’arrête (AP-81). */
   stopRunning?: () => Promise<unknown>;
-  /** Panneau de droite : la saisie seule, sans les réglages de la conversation. */
-  compact?: boolean;
   /** Invite d’une conversation encore vide. */
   placeholder?: string;
   /** Saisie placée dans une page : elle ne prend pas le focus quand elle s’affiche. */
@@ -359,30 +355,22 @@ export function Composer({
   const c = t.agent.composer;
   const send = useAgents((state) => state.send);
   const stop = useAgents((state) => state.stop);
-  const unqueue = useAgents((state) => state.unqueue);
-  const sendQueuedNow = useAgents((state) => state.sendQueuedNow);
   const retry = useAgents((state) => state.retry);
-  const reorderQueued = useAgents((state) => state.reorderQueued);
-  const editQueued = useAgents((state) => state.editQueued);
   const agentsReady = useAgents((state) => state.ready);
   const lastStatus = useAgents((state) => state.loaded[conversation.id]?.turns.at(-1)?.status);
-  const queued = useAgents((state) => state.runtime[conversation.id]?.queued) ?? [];
   const conversationId = conversation.id;
   const spaceDir = useShell((state) => state.snapshot?.path ?? "");
   const cwd = conversation.cwd || spaceDir;
   const draft = useComposerDrafts((state) => state.drafts[conversationId] ?? blankDraft);
-  const draftsReady = useComposerDrafts((state) => state.ready);
-  const draftsLoadError = useComposerDrafts((state) => state.loadError);
-  const draftUnreadable = useComposerDrafts((state) => state.unreadable.includes(conversationId));
-  const { update, patch, clear, read, retry: retryDrafts, discardUnreadable } = draftActions();
-  // Comme OneApp : rien ne se saisit tant que les conversations et les brouillons ne sont pas prêts.
-  const locked = !agentsReady || !draftsReady || draftUnreadable;
+  const { update, patch, clear, read } = draftActions();
+  const locked = useComposerLocked(conversationId, agentsReady);
   // Le dépôt prévient toujours le dernier `onDraggingChange` reçu, sans rebrancher l’écoute.
   const setDragging = useEffectEvent((next: boolean) => onDraggingChange?.(next));
   const [pendingAttachments, setPendingAttachments] = useState(0);
   const attaching = pendingAttachments > 0;
   const dictation = useVoice((state) => state.dictation);
   const partial = useVoice((state) => state.partial);
+  const level = useVoice((state) => state.level);
   const composer = useRef<ChatComposerHandle>(null);
   /** Verrou immédiat : plusieurs Entrée avant le rendu suivant n’envoient qu’un message. */
   const sending = useRef(false);
@@ -617,6 +605,80 @@ export function Composer({
   const restingPlaceholder = dictating ?? (conversation.turns.length ? c.reply : (placeholder ?? c.placeholder));
 
   return (
+    <ChatComposer
+      ref={composer}
+      label={c.messageTo(conversation.title)}
+      value={live.text}
+      references={live.mentions}
+      onChange={type}
+      onSubmit={(text, mode, mentions) => void submit({ text, mentions }, undefined, mode === "queue")}
+      placeholder={restingPlaceholder}
+      // Un travail de fond ne retient pas les messages : l’invite reste celle du repos.
+      runningPlaceholder={responding ? dictating : restingPlaceholder}
+      triggers={triggers}
+      isRunning={responding || stopRunning !== undefined}
+      onStop={() =>
+        void (responding || !stopRunning ? stop(conversationId) : stopRunning()).catch((error) =>
+          failure(messages().agent.list.delegatesNotStopped, error),
+        )
+      }
+      canResume={canResume}
+      onResume={() => void retry(conversationId).catch((error) => failure(t.agent.transcript.notSent, error))}
+      isPending={attaching}
+      isDisabled={locked}
+      hasAttachments={pieces > 0}
+      onAddFiles={(files) => attach(() => saveBlobs(conversationId, files.slice(0, MAX_ATTACHMENTS)))}
+      onPasteLongText={(pasted) =>
+        update(conversationId, (previous) => ({
+          ...previous,
+          pastes: [
+            ...previous.pastes,
+            {
+              id: crypto.randomUUID(),
+              title: pasteTitle(previous.pastes.filter((item) => isPasteTitle(item.title)).length + 1),
+              text: pasted,
+            },
+          ],
+        }))
+      }
+      {...(dictation === "listening" ? { voice: { level, label: partial || c.listening } } : {})}
+      attachments={
+        pieces ? (
+          <AttachmentList>
+            {shownPastes.map((paste) => (
+              <AttachmentChip
+                key={paste.id}
+                kind="text"
+                name={paste.title}
+                text={paste.text}
+                onRemove={() => removePaste(paste.id)}
+              />
+            ))}
+            {draft.attachments.map((attachment) => (
+              <AttachmentChip
+                key={attachment.path}
+                kind={attachment.preview || isImage(attachment.path) ? "image" : "file"}
+                name={attachment.name}
+                src={attachment.preview}
+                onRemove={() => removeAttachment(attachment.path)}
+              />
+            ))}
+          </AttachmentList>
+        ) : null
+      }
+      trailing={<DictationButton onTranscript={(dictated) => void submit(undefined, dictated)} />}
+    />
+  );
+}
+
+/** Ce qui se lit au-dessus de la saisie : brouillon illisible, relances attendues (zone `alerts` de `ChatPage`). */
+export function ComposerNotices({ conversationId }: { conversationId: string }) {
+  const t = useT();
+  const c = t.agent.composer;
+  const draftsLoadError = useComposerDrafts((state) => state.loadError);
+  const draftUnreadable = useComposerDrafts((state) => state.unreadable.includes(conversationId));
+  const { retry: retryDrafts, discardUnreadable } = draftActions();
+  return (
     <>
       {draftsLoadError ? (
         <Alert tone="danger" action={{ label: t.common.retry, onPress: () => void retryDrafts() }}>
@@ -633,88 +695,6 @@ export function Composer({
         </Alert>
       ) : null}
       <WatchLines conversationId={conversationId} />
-      <ChatComposer
-        ref={composer}
-        label={c.messageTo(conversation.title)}
-        value={live.text}
-        references={live.mentions}
-        onChange={type}
-        onSubmit={(text, mode, mentions) => void submit({ text, mentions }, undefined, mode === "queue")}
-        placeholder={restingPlaceholder}
-        // Un travail de fond ne retient pas les messages : l’invite reste celle du repos.
-        runningPlaceholder={responding ? dictating : restingPlaceholder}
-        triggers={triggers}
-        isRunning={responding || stopRunning !== undefined}
-        onStop={() =>
-          void (responding || !stopRunning ? stop(conversationId) : stopRunning()).catch((error) =>
-            failure(messages().agent.list.delegatesNotStopped, error),
-          )
-        }
-        canResume={canResume}
-        onResume={() => void retry(conversationId).catch((error) => failure(t.agent.transcript.notSent, error))}
-        isPending={attaching}
-        isDisabled={locked}
-        hasAttachments={pieces > 0}
-        onAddFiles={(files) => attach(() => saveBlobs(conversationId, files.slice(0, MAX_ATTACHMENTS)))}
-        onPasteLongText={(pasted) =>
-          update(conversationId, (previous) => ({
-            ...previous,
-            pastes: [
-              ...previous.pastes,
-              {
-                id: crypto.randomUUID(),
-                title: pasteTitle(previous.pastes.filter((item) => isPasteTitle(item.title)).length + 1),
-                text: pasted,
-              },
-            ],
-          }))
-        }
-        queuePlacement="above"
-        queue={
-          <QueueList
-            queue={queued}
-            disabled={locked}
-            onChangeText={(item, text) => {
-              try {
-                editQueued(conversationId, item.id, text);
-              } catch (error) {
-                failure(c.notEdited, error);
-              }
-            }}
-            onRemove={(item) => unqueue(conversationId, item.id)}
-            onSendNow={(item) =>
-              void sendQueuedNow(conversationId, item.id).catch((error) => failure(t.agent.transcript.notSent, error))
-            }
-            onReorder={(ids) => reorderQueued(conversationId, ids)}
-          />
-        }
-        attachments={
-          pieces ? (
-            <AttachmentList>
-              {shownPastes.map((paste) => (
-                <AttachmentChip
-                  key={paste.id}
-                  kind="text"
-                  name={paste.title}
-                  text={paste.text}
-                  onRemove={() => removePaste(paste.id)}
-                />
-              ))}
-              {draft.attachments.map((attachment) => (
-                <AttachmentChip
-                  key={attachment.path}
-                  kind={attachment.preview || isImage(attachment.path) ? "image" : "file"}
-                  name={attachment.name}
-                  src={attachment.preview}
-                  onRemove={() => removeAttachment(attachment.path)}
-                />
-              ))}
-            </AttachmentList>
-          ) : null
-        }
-        trailing={<DictationButton onTranscript={(dictated) => void submit(undefined, dictated)} />}
-      />
-      {compact ? null : <ConversationOptions conversation={conversation} locked={locked} responding={responding} />}
     </>
   );
 }

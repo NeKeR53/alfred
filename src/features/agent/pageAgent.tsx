@@ -6,7 +6,7 @@
 
 import { ExternalLink, X } from "lucide-react";
 import { useEffect } from "react";
-import { Drawer } from "socle-ui";
+import { ChatDock, Drawer } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { extractJson, validateSchema } from "../../lib/jsonSchema";
@@ -15,7 +15,7 @@ import { declaredReference, type FrameIdentity, frameServices } from "../../shel
 import { useShell } from "../../shell/store";
 import { secretRefused } from "../aiModels/secret";
 import { AgentSlotView, createPageConversation, listPageConversations, openPageConversation } from "./agentSlot";
-import { Composer } from "./Composer";
+import { Composer, ComposerNotices } from "./Composer";
 import type { Autonomy, Provider } from "./harness";
 import { type ConversationRuntime, lastAssistantText } from "./model";
 import { moduleRule } from "./moduleModel";
@@ -23,6 +23,7 @@ import { oneShot } from "./oneShot";
 import { declaredModel, modelSummary, pageAgentModelOf, resolvePageModel } from "./pageModel";
 import { useAgentPreferences } from "./panel/agentPreferences";
 import { livePlan } from "./panel/PlanSteps";
+import { ConversationQueue } from "./QueueList";
 import { bindAgentQuestions, useAgents, waitForTurn } from "./store";
 import { conversationState } from "./summary";
 import { ConversationQuestion, Transcript } from "./Transcript";
@@ -237,6 +238,7 @@ export function AgentPanel({ conversationId, onClose }: { conversationId: string
   const runtime = useAgents((state) => state.runtime[conversationId]) ?? idle;
   const ensureLoaded = useAgents((state) => state.ensureLoaded);
   const show = useAgents((state) => state.show);
+  const retry = useAgents((state) => state.retry);
 
   useEffect(() => {
     void ensureLoaded(conversationId);
@@ -271,9 +273,14 @@ export function AgentPanel({ conversationId, onClose }: { conversationId: string
                 content: (
                   <>
                     <Transcript conversation={conversation} runtime={runtime} />
-                    {livePlan(conversation.plan, runtime)}
-                    <ConversationQuestion conversation={conversation} runtime={runtime} />
-                    <Composer conversation={conversation} responding={runtime.status !== "idle"} compact />
+                    <ComposerNotices conversationId={conversationId} />
+                    <ChatDock
+                      plan={livePlan(conversation, runtime, () => void retry(conversationId))}
+                      queue={<ConversationQueue conversationId={conversationId} />}
+                      question={<ConversationQuestion conversation={conversation} runtime={runtime} />}
+                    >
+                      <Composer conversation={conversation} responding={runtime.status !== "idle"} />
+                    </ChatDock>
                   </>
                 ),
               },

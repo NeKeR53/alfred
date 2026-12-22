@@ -329,7 +329,26 @@ export const agent: typeof reference = {
     theTool: "the tool",
     imagesOf: (tool: string) => `Images from ${tool}`,
     filesOf: (tool: string) => `Files from ${tool}`,
-    verbs: { ran: "Ran", read: "Read", edited: "Edited", searched: "Searched", listed: "Listed" },
+    verbs: {
+      ran: "Ran",
+      read: "Read",
+      edited: "Edited",
+      searched: "Searched",
+      listed: "Listed",
+      web: "Searched the web",
+      delegated: "Delegated",
+      viewed: "Viewed",
+    },
+    verbsNow: {
+      ran: "Running",
+      read: "Reading",
+      edited: "Editing",
+      searched: "Searching",
+      listed: "Listing",
+      web: "Searching the web",
+      delegated: "Delegating",
+      viewed: "Viewing",
+    },
   },
   drafts: {
     notSaved: "Draft not saved",
@@ -380,11 +399,6 @@ export const agent: typeof reference = {
     agentCaptures: "Agent captures",
     fullPage: (title: string) => `${title} · full page`,
     page: "Page",
-  },
-  question: {
-    pendingApproval: "Pending approval request",
-    pendingQuestion: "Pending agent question",
-    fold: "Collapse the question",
   },
   verification: {
     fields: {

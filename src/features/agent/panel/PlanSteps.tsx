@@ -10,7 +10,7 @@ import {
 } from "socle-ui";
 import { messages, useT } from "../../../i18n";
 import type { PlanStep } from "../harness";
-import type { ConversationRuntime } from "../model";
+import type { Conversation, ConversationRuntime } from "../model";
 
 const STEP_ICON: Record<PlanStep["status"], typeof Circle> = {
   pending: Circle,
@@ -59,12 +59,20 @@ const TRACKER_STATUS: Record<PlanStep["status"], PlanTrackerStep["status"]> = {
 };
 
 /**
- * Suivi du plan au-dessus de la saisie (`PlanTracker` de socle-ui, zone `plan` de `ChatPage`) : seulement pendant la
- * réponse qui l’a posé, et tant qu’il reste une étape. Sinon rien, pour que le pied garde sa forme ordinaire. Le plan
- * complet reste dans le panneau de la conversation.
+ * Suivi du plan posé sur la saisie (`PlanTracker` de socle-ui, zone `plan` de `ChatPage`) : seulement pendant la
+ * réponse qui l’a posé, et tant qu’il reste une étape. Une réponse arrêtée ou en erreur le laisse en pause, avec
+ * « Reprendre » (`onResume`) ; une réponse finie le retire.
  */
-export function livePlan(plan: readonly PlanStep[] | undefined, runtime: ConversationRuntime): ReactNode | undefined {
-  if (!plan?.length || runtime.status === "idle" || !runtime.planLive) return undefined;
+export function livePlan(
+  { plan, turns }: Pick<Conversation, "plan" | "turns">,
+  runtime: ConversationRuntime,
+  onResume: () => void,
+): ReactNode | undefined {
+  if (!plan?.length || !runtime.planLive) return undefined;
+  const ended = turns.at(-1)?.status;
+  const paused = runtime.status === "idle";
+  if (paused && ended !== "cancelled" && ended !== "error") return undefined;
   const steps = plan.map((step) => ({ label: step.text, status: TRACKER_STATUS[step.status] }));
-  return currentPlanStep(steps) < 0 ? undefined : <PlanTracker steps={steps} />;
+  if (currentPlanStep(steps) < 0) return undefined;
+  return <PlanTracker steps={steps} isPaused={paused} {...(paused ? { onResume } : {})} />;
 }

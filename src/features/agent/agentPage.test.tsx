@@ -313,7 +313,6 @@ describe("page Agent", () => {
       })),
     );
     const line = await screen.findByRole("button", { name: "Étape 2 sur 3 : Créer la page" });
-    expect(line).toHaveTextContent("2/3");
     expect(line).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("list", { name: "Étapes du plan" })).toBeNull();
     await user.hover(line);
@@ -322,7 +321,7 @@ describe("page Agent", () => {
       within(list)
         .getAllByRole("listitem")
         .map((item) => item.textContent),
-    ).toEqual(["1/3Lire le guide", "2/3Créer la page", "3/3Vérifier la page"]);
+    ).toEqual(["Lire le guide", "Créer la page", "Vérifier la page"]);
     await user.unhover(line);
     await waitFor(() => expect(screen.queryByRole("list", { name: "Étapes du plan" })).toBeNull());
 
@@ -342,9 +341,31 @@ describe("page Agent", () => {
         },
       })),
     );
-    expect(await screen.findByRole("button", { name: "Étape 3 sur 3 : Vérifier la page" })).toHaveTextContent("3/3");
+    expect(await screen.findByRole("button", { name: "Étape 3 sur 3 : Vérifier la page" })).toBeInTheDocument();
+
+    // Réponse arrêtée : le plan reste, en pause, et se reprend d’ici.
+    const last = (status: "cancelled" | "done") =>
+      act(() =>
+        useAgents.setState((state) => ({
+          loaded: {
+            ...state.loaded,
+            c1: { ...state.loaded.c1!, turns: state.loaded.c1!.turns.map((turn) => ({ ...turn, status })) },
+          },
+        })),
+      );
+    const retry = vi.fn(async () => undefined);
+    act(() => useAgents.setState({ retry } as never));
+    last("cancelled");
+    act(() =>
+      useAgents.setState((state) => ({
+        runtime: { ...state.runtime, c1: { status: "idle", approvals: [], questions: [], queued: [], planLive: true } },
+      })),
+    );
+    await user.click(await screen.findByRole("button", { name: /^Reprendre/ }));
+    expect(retry).toHaveBeenCalledWith("c1");
 
     // Réponse finie : la ligne s’en va.
+    last("done");
     act(() =>
       useAgents.setState((state) => ({
         runtime: { ...state.runtime, c1: { status: "idle", approvals: [], questions: [], queued: [], planLive: true } },

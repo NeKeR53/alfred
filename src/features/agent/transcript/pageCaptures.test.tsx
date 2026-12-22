@@ -128,7 +128,7 @@ describe("captures prises par l’agent", () => {
         runtime={idle}
       />,
     );
-    expect(screen.getByRole("button", { name: /A travaillé pendant/ })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: /^1 outil exécuté/ })).toHaveAttribute("aria-expanded", "false");
     // ImageGallery : un groupe « Captures de l’agent », une liste par page.
     const row = screen.getByRole("group", { name: "Captures de l’agent" });
     expect(within(row).getByRole("list", { name: "Tâches" })).toBeInTheDocument();

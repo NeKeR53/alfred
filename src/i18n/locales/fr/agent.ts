@@ -331,7 +331,27 @@ export const agent = {
     theTool: "l’outil",
     imagesOf: (tool: string) => `Images de ${tool}`,
     filesOf: (tool: string) => `Fichiers de ${tool}`,
-    verbs: { ran: "Exécuté", read: "Lu", edited: "Modifié", searched: "Recherché", listed: "Listé" },
+    verbs: {
+      ran: "Exécuté",
+      read: "Lu",
+      edited: "Modifié",
+      searched: "Recherché",
+      listed: "Listé",
+      web: "Cherché sur le Web",
+      delegated: "Confié",
+      viewed: "Regardé",
+    },
+    /** Verbe d’une action en cours, sur la ligne de travail. */
+    verbsNow: {
+      ran: "Lance",
+      read: "Lit",
+      edited: "Modifie",
+      searched: "Cherche",
+      listed: "Liste",
+      web: "Cherche sur le Web",
+      delegated: "Confie",
+      viewed: "Regarde",
+    },
   },
   drafts: {
     notSaved: "Brouillon non enregistré",
@@ -382,11 +402,6 @@ export const agent = {
     agentCaptures: "Captures de l’agent",
     fullPage: (title: string) => `${title} · page entière`,
     page: "Page",
-  },
-  question: {
-    pendingApproval: "Autorisation demandée en attente",
-    pendingQuestion: "Question de l’agent en attente",
-    fold: "Replier la question",
   },
   verification: {
     fields: {

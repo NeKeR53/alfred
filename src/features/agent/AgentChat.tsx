@@ -16,18 +16,21 @@ import {
 import { useShallow } from "zustand/react/shallow";
 import { useT } from "../../i18n";
 import { Row, Text } from "../../kit";
+import { errorMessage } from "../../lib/errors";
+import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { useAlfredRouting } from "../roster/routing";
 import { ALFRED_AGENT } from "../roster/store";
 import { useAlfredTraces } from "../roster/traces";
 import { backgroundWorkOf } from "./backgroundWork";
-import { Composer } from "./Composer";
+import { Composer, ComposerNotices, ConversationOptions } from "./Composer";
 import { PROVIDER_LABEL } from "./harness";
 import { type Conversation, type ConversationHeader, type ConversationRuntime, MAX_TITLE_LENGTH } from "./model";
 import { modelChoiceLabel, useHarnessCatalog } from "./panel/agentPreferences";
 import { livePlan } from "./panel/PlanSteps";
 import { useRunningPassages } from "./passages";
 import { usePlanInPanel } from "./planPanel";
+import { ConversationQueue } from "./QueueList";
 import { useStopRunning } from "./stopRunning";
 import { useAgents } from "./store";
 import { ConversationQuestion, Transcript } from "./Transcript";
@@ -141,7 +144,7 @@ export function AgentChat({
     </Row>
   );
   const notices =
-    saveError || alerts ? (
+    saveError || alerts || (conversation && shown) ? (
       <>
         {saveError ? (
           <Alert
@@ -155,12 +158,20 @@ export function AgentChat({
           </Alert>
         ) : null}
         {alerts}
+        {conversation && shown ? <ComposerNotices conversationId={conversation.id} /> : null}
       </>
     ) : undefined;
-  // Le plan de la réponse en cours : une ligne au-dessus de la question et de la saisie, tout le plan au survol ;
-  // rien quand un panneau de droite ouvert le montre déjà.
+  // Posés sur la saisie, dans cet ordre (D-742) : le plan de la réponse en cours (rien quand un panneau de droite ouvert
+  // le montre déjà), les messages en attente, la question de l’agent.
+  const retry = useAgents((state) => state.retry);
+  const onResume = () => {
+    if (conversation)
+      void retry(conversation.id).catch((error) =>
+        notify({ title: t.agent.transcript.notSent, description: errorMessage(error), tone: "error" }),
+      );
+  };
   const planInPanel = usePlanInPanel(conversation?.id);
-  const plan = conversation && shown && !planInPanel ? livePlan(conversation.plan, runtime) : undefined;
+  const plan = conversation && shown && !planInPanel ? livePlan(conversation, runtime, onResume) : undefined;
   const question =
     conversation && shown ? <ConversationQuestion conversation={conversation} runtime={runtime} /> : undefined;
   const composer =
@@ -176,6 +187,10 @@ export function AgentChat({
         dropWithin={embedded === "container" || quiet ? withinSurface : undefined}
       />
     ) : undefined;
+  const responding = runtime.status !== "idle";
+  const queue = conversation && shown ? <ConversationQueue conversationId={conversation.id} /> : undefined;
+  const options =
+    conversation && shown ? <ConversationOptions conversation={conversation} responding={responding} /> : undefined;
   // Chargement, échec et conversation vide : l’emplacement vide du relevé de Socle.
   const transcript =
     loading && !loadError ? (
@@ -229,10 +244,11 @@ export function AgentChat({
       // Le dépôt de fichiers arrive par le système (Tauri) : la saisie le signale, la page montre le cadre.
       isDraggingFiles={dragging}
       alerts={notices}
-      // Comme OneApp : la question de l’agent ou l’autorisation attendue se pose au-dessus de la saisie.
       {...(plan ? { plan } : {})}
+      queue={queue}
       question={question}
       composer={composer}
+      options={options}
       {...(aside ? { aside } : {})}
       {...(asideLabel ? { asideLabel } : {})}
     >

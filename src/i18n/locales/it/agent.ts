@@ -332,7 +332,26 @@ export const agent: typeof reference = {
     theTool: "lo strumento",
     imagesOf: (tool: string) => `Immagini di ${tool}`,
     filesOf: (tool: string) => `File di ${tool}`,
-    verbs: { ran: "Eseguito", read: "Letto", edited: "Modificato", searched: "Cercato", listed: "Elencato" },
+    verbs: {
+      ran: "Eseguito",
+      read: "Letto",
+      edited: "Modificato",
+      searched: "Cercato",
+      listed: "Elencato",
+      web: "Cercato sul Web",
+      delegated: "Affidato",
+      viewed: "Guardato",
+    },
+    verbsNow: {
+      ran: "Esegue",
+      read: "Legge",
+      edited: "Modifica",
+      searched: "Cerca",
+      listed: "Elenca",
+      web: "Cerca sul Web",
+      delegated: "Affida",
+      viewed: "Guarda",
+    },
   },
   drafts: {
     notSaved: "Bozza non salvata",
@@ -383,11 +402,6 @@ export const agent: typeof reference = {
     agentCaptures: "Catture dell’agente",
     fullPage: (title: string) => `${title} · pagina intera`,
     page: "Pagina",
-  },
-  question: {
-    pendingApproval: "Autorizzazione richiesta in attesa",
-    pendingQuestion: "Domanda dell’agente in attesa",
-    fold: "Comprimi la domanda",
   },
   verification: {
     fields: {
