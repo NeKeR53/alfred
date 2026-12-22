@@ -13,7 +13,7 @@ const LongText = lazy(() => import("./LongText"));
 /** Caractères d’un message qui reste dans la pastille : une phrase dite par Alfred y tient toujours (`MAX_SPOKEN`). */
 const SHORT = 200;
 /** Avatar d’Alfred : sa clochette, comme dans le menu. */
-export const ALFRED_FACE = { icon: <AgentIcon id={ALFRED_AGENT} size={13} /> } as const;
+export const ALFRED_FACE = { icon: <AgentIcon id={ALFRED_AGENT} size={14} /> } as const;
 /** Texte simple d’une carte au plus (D-695 de socle-ui) ; au-delà, il défile (D-711). */
 const MAX_BODY = 300;
 

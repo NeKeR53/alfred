@@ -471,12 +471,14 @@ export function PillWindow() {
   const { agents, alfred, own } = teamOf(activities, roster, p.name);
   const isClosed = view.phase.kind === "closed" && !view.question && !view.sent && !error;
   const isOpen = !isClosed || view.hidden !== true || notice !== null;
-  // Au repos, le travail en arrière-plan ne se montre que si le réglage le veut (AP-10).
+  // Au repos, ce qu’Alfred fait en arrière-plan ne se montre que si le réglage le veut (AP-10). Ses agents, eux, sont
+  // là dès que la barre est là (AP-98).
   const showsWork = isOpen && (activities.shown || !isClosed || notice !== null);
-  // Sans travail à montrer, la pastille oublie l’agent choisi : ses tâches ne reviennent pas dépliées.
+  // Barre masquée, ou Alfred sans travail à montrer : la pastille oublie le choix, ses tâches ne reviennent pas dépliées.
+  const keepsChoice = chosen === ALFRED_AGENT ? showsWork : isOpen;
   useEffect(() => {
-    if (!showsWork) setChosen(null);
-  }, [showsWork, setChosen]);
+    if (!keepsChoice) setChosen(null);
+  }, [keepsChoice, setChosen]);
   const meeting = meetingCard(view);
   // Pendant « Répondre en réunion », la question d’un agent attend derrière.
   const asked = view.phase.kind === "meeting" ? null : view.question;
@@ -574,7 +576,7 @@ export function PillWindow() {
           {...(view.sent?.agent ? { target: { name: view.sent.agent } } : {})}
         />
       ) : null}
-      {showsWork && shown ? (
+      {keepsChoice && shown ? (
         <AgentTasks
           agent={shown}
           onStop={(task) =>
@@ -587,9 +589,9 @@ export function PillWindow() {
           onClose={() => setChosen(null)}
         />
       ) : null}
-      {/* Les agents au-dessus du début de la barre (D-721). */}
+      {/* Tous les agents, au-dessus de l’avatar d’Alfred (D-727, AP-98). */}
       <FloatingDock>
-        {showsWork && agents.length > 0 ? <AgentFaces agents={agents} selectedId={chosen} onSelect={choose} /> : null}
+        {isOpen && agents.length > 0 ? <AgentFaces agents={agents} selectedId={chosen} onSelect={choose} /> : null}
         {isOpen ? (
           <FloatingPill
             name={p.name}

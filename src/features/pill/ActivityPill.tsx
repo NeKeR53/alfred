@@ -1,6 +1,6 @@
 /**
- * Qui travaille, dans la pastille (AP-58). Les avatars des agents flottent au-dessus d’Alfred : ceux qui travaillent, et
- * ceux qui ont travaillé depuis l’ouverture. Un anneau tourne autour de celui qui travaille ; un clic montre ses tâches
+ * Les agents, dans la pastille (AP-58, AP-98). Leurs avatars flottent au-dessus d’Alfred, tous et dès l’ouverture, dans
+ * l’ordre du menu ; ceux qui n’ont rien en cours sont atténués. Un anneau tourne autour de celui qui travaille ; un clic montre ses tâches
  * et ouvre son fil. Ce qu’Alfred fait lui-même en arrière-plan (écouter une réunion) prolonge sa barre à droite, et un
  * clic sur son avatar montre toutes ses tâches. Jamais « Mails travaille » dans la barre : l’avatar le dit.
  *
@@ -47,13 +47,16 @@ export interface PillTeam {
   own: PillActivity[];
 }
 
-/** Les agents qui travaillent ou ont travaillé : une activité menée par un agent est une de ses tâches. */
+/**
+ * Tous les agents de la liste, au travail ou non (AP-98), puis ceux qui travaillent sans y être (un worker) : une
+ * activité menée par un agent est une de ses tâches.
+ */
 export function teamOf(view: ActivitiesView, roster: readonly PillCard[], alfredName: string): PillTeam {
   const { activities, workers = [], rested = [] } = view;
   const seen: PillCard[] = [
     ...workers,
     ...rested.filter((agent) => !workers.some((worker) => worker.id === agent.id)),
-    ...roster.filter((card) => card.alerts || activities.some((activity) => activity.source === card.name)),
+    ...roster,
   ];
   const rank = (id: string) => {
     const at = roster.findIndex((card) => card.id === id);

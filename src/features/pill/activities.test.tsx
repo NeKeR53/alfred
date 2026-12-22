@@ -1,6 +1,6 @@
 /**
  * Qui travaille, dans la pastille (AP-58) : ce qu’Alfred fait prolonge sa barre à droite avec « Arrêter », toutes ses
- * tâches se lisent au clic sur son avatar ; un avatar par agent qui travaille ou a travaillé, avec ses tâches au clic ;
+ * tâches se lisent au clic sur son avatar ; un avatar par agent, dès l’ouverture (AP-98), avec ses tâches au clic ;
  * rien de masqué pendant un échange, un arrêt refusé dit dans la pastille, Échap, un cœur qui ne répond jamais.
  */
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -238,10 +238,11 @@ it("chaque agent a ses tâches, une fois ; ce que mène un agent n’est pas une
   );
   expect(own.map((activity) => activity.id)).toEqual(["meeting:m1"]);
   expect(alfred.tasks.map((one) => one.activity)).toEqual(["meeting:m1"]);
-  // Dans l’ordre du menu ; un agent qui n’a rien fait n’a pas d’avatar.
+  // Dans l’ordre du menu, même celui qui n’a rien fait ; puis ceux que la liste ne connaît pas.
   expect(agents.map((agent) => [agent.name, agent.tasks.map((one) => one.conversation)])).toEqual([
     ["Mails", ["c7"]],
     ["Jira", ["c9"]],
+    ["Calme", []],
     ["Neuf", []],
     ["Veille", []],
   ]);
@@ -256,7 +257,38 @@ it("un agent en échec porte l’anneau rouge jusqu’à ce que l’échec soit 
   expect(within(bottom()).queryByRole("button", { name: /en échec/ })).not.toBeInTheDocument();
 });
 
-it("un avatar par agent qui travaille ou a travaillé ; la barre n’en dit rien, un clic montre ses tâches (AP-58)", async () => {
+it("tous les agents se montrent dès l’ouverture, dans l’ordre du menu, et aucun ne change de place (AP-98)", async () => {
+  roster = [{ id: "alfred", name: "Alfred" }, mails, jira, { id: "calme", name: "Calme" }];
+  // Rien en cours, et le réglage des activités d’Alfred éteint : ses agents sont là quand même.
+  activities = { activities: [], shown: false };
+  const user = userEvent.setup();
+  render(<PillWindow />);
+  const names = () =>
+    within(top())
+      .getAllByRole("button")
+      .map((face) => face.getAttribute("aria-label"));
+  await screen.findByRole("button", { name: "Calme" });
+  expect(names()).toEqual(["Mails", "Jira", "Calme"]);
+  act(() =>
+    native.emit("pill:activities", { activities: [], shown: false, workers: [{ ...jira, tasks: [task] }], rested: [] }),
+  );
+  expect(names()).toEqual(["Mails", "Jira, au travail", "Calme"]);
+
+  // Un agent au repos se choisit aussi : ses tâches, et son fil par « Ouvrir ».
+  await user.click(screen.getByRole("button", { name: "Calme" }));
+  expect(screen.getByText("Aucune tâche en cours")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: /Ouvrir/ }));
+  expect(sent("pill.open")).toEqual([{ conversation: "agent:calme" }]);
+
+  // Barre masquée par son raccourci : les agents partent avec elle, et le choix s’oublie.
+  act(() => native.emit("pill:state", { ...pill, hidden: true }));
+  expect(screen.queryByRole("region", { name: "Agents" })).not.toBeInTheDocument();
+  act(() => native.emit("pill:state", pill));
+  expect(names()).toEqual(["Mails", "Jira, au travail", "Calme"]);
+  expect(screen.queryByText("Aucune tâche en cours")).not.toBeInTheDocument();
+});
+
+it("la barre ne dit rien du travail d’un agent, un clic montre ses tâches (AP-58)", async () => {
   roster = [{ id: "alfred", name: "Alfred" }, mails, jira, { id: "calme", name: "Calme" }];
   activities = {
     activities: [],
@@ -268,7 +300,7 @@ it("un avatar par agent qui travaille ou a travaillé ; la barre n’en dit rien
   render(<PillWindow />);
   const busy = await screen.findByRole("button", { name: "Mails, au travail" });
   expect(await screen.findByRole("button", { name: "Jira" })).toBeInTheDocument();
-  expect(within(top()).getAllByRole("button")).toHaveLength(2);
+  expect(within(top()).getAllByRole("button")).toHaveLength(3);
   expect(within(bottom()).getByRole("status", { name: "Je vous écoute dès que vous parlez" })).toBeInTheDocument();
   expect(within(bottom()).queryByText(/Mails/)).not.toBeInTheDocument();
   expect(bottom()).not.toHaveAttribute("data-working");
@@ -348,13 +380,13 @@ it("prise hors d’un bouton, la pastille se déplace ; un clic, ou un bouton te
   expect(sent("pill.drag")).toHaveLength(1);
 });
 
-it("réglage éteint (shown faux) : la barre au repos ne montre ni activité ni agent", async () => {
+it("réglage éteint (shown faux) : la barre au repos ne montre pas ce que fait Alfred ; ses agents restent (AP-98)", async () => {
   activities = { activities: [listening], shown: false, workers: [{ ...mails, tasks: [task] }] };
   render(<PillWindow />);
   await waitFor(() => expect(sent("pill.activities.state")).toHaveLength(1));
   expect(bottom()).toHaveAttribute("data-state", "idle");
   expect(screen.queryByText("J’écoute la réunion")).not.toBeInTheDocument();
-  expect(screen.queryByRole("region", { name: "Agents" })).not.toBeInTheDocument();
+  expect(within(top()).getByRole("button", { name: "Mails, au travail" })).toBeInTheDocument();
 });
 
 it("Échap ferme les tâches ouvertes, jamais la barre ni l’activité ; au repos il ne fait rien (AP-69)", async () => {

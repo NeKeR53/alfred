@@ -1931,7 +1931,7 @@ Demande (2026-12-21) : « quand je valide une maquette, avoir exactement le rend
   Réponses, questions, résultats et tâches sont au-dessus. Aucun nom d’agent n’y paraît.
 - **Ce qu’Alfred fait en arrière-plan prolonge sa barre à droite** : « J’écoute la réunion », la durée, « Arrêter ».
   Pendant un échange, seule la durée reste. Un clic sur son avatar montre toutes ses tâches.
-- **Les agents flottent au-dessus**, sans barre : ceux qui travaillent, et ceux qui ont travaillé depuis l’ouverture. Un
+- **Les agents flottent au-dessus**, sans barre : tous, dès l’ouverture (AP-98 ; avant, seulement ceux qui avaient travaillé). Un
   clic montre leurs tâches, avec « Ouvrir » et « Arrêter ».
 - **Un seul signe de travail** : l’anneau autour de l’avatar. Celui d’Alfred s’arrête dès qu’il a confié le travail.
 - **Pas d’annonce** : un tour qui n’a fait que confier le travail ne montre et ne dit rien. Le résultat arrive seul.
@@ -2770,6 +2770,18 @@ droits actuels. »
 - **Version.** Le fichier est relu à chaque passage : la version actuelle tourne.
 - **Responsable.** Sans `owner` ni étape agent, l’agent du script répond de l’automatisation.
 
+### AP-98. Tous les agents dès l’ouverture, au même avatar qu’Alfred
+
+Demande (2026-12-22) : « j’aimerais bien qu’on voie dès le début toutes les vignettes », « tu mets la même taille, assez
+grosse, et tu les rapproches », « j’ai changé la couleur dans Alfred, et la pastille n’a pas évolué tout de suite ».
+
+- **Tous les agents** se montrent avec la barre, dans l’ordre du menu ; ceux qui n’ont rien en cours sont atténués. Aucun ne
+  change de place. Sept par ligne ; au-delà, une ligne de plus au-dessus. La barre n’attend pas leur liste.
+- **Le réglage** « Montrer ce qu’Alfred fait en arrière-plan » ne masque que le travail d’Alfred, plus ses agents.
+- **Un agent au repos se choisit** : « Aucune tâche en cours », et « Ouvrir » mène à son fil.
+- **Même avatar** pour Alfred et ses agents, 28 px, à 6 px de la barre (socle-ui 7.14.4, D-727).
+- **La couleur** suit l’espace ouvert dès qu’elle change (`src/features/pill/accent.ts`, événement `storage`).
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -2831,6 +2843,7 @@ droits actuels. »
 57. AP-95 : la fiche sans « Limites » ; la case « Réunions » décide du micro.
 58. AP-96 : avec Codex, un agent a les droits de sa fiche.
 59. AP-97 : un script gardé tourne dans une automatisation, avec les droits de son agent.
+60. AP-98 : tous les agents dans la pastille dès l’ouverture, au même avatar qu’Alfred.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
