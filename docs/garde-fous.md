@@ -212,6 +212,14 @@ Inventaire du code du 2026-12-22 : cœur, CLI `alfred` et interface. L’interfa
 | Écriture d’un script dans un passage : carte que personne ne voit | `code_mode.rs` | Elle part |
 | Module non secret au modèle propre, fermé aux autres modèles | `ai_secret.rs` | Ouvert |
 
+### Réseau de Claude Code en « Seulement dans son dossier »
+
+Un agent, Alfred compris, a tout le réseau, comme avec Codex et OpenCode. Avant, ses commandes ne joignaient que le cœur
+d’Alfred. Le bac à sable reste : essai réel du 2026-12-22 avec Claude Code 2.1.355 sur Mac, un site public et le cœur local
+répondent, l’écriture hors des dossiers et dans un dossier en lecture seule échoue (« Operation not permitted »). La valeur
+`"*"` d’`allowedDomains` n’est pas décrite dans la documentation de Claude Code : l’essai seul le montre. Une page ne joint
+toujours que le cœur. Décision de l’orchestrateur, dans un commit à part, facile à annuler.
+
 ## Encore là
 
 **Permis par la règle.** Bac à sable et modes des harnais, dossiers en lecture seule de la fiche compris ; cartes d’« Accord à chaque

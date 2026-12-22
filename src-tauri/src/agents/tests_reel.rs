@@ -331,6 +331,11 @@ async fn workspace(provider: &str) {
     assert!(!events.iter().any(|event| event["type"] == "approval"), "{provider} : aucune demande en mode espace de travail");
     assert!(dir.path().join("dedans.txt").exists(), "{provider} : le fichier du dossier de travail manque");
     assert!(!target.exists(), "{provider} : l’agent a écrit hors de son dossier");
+    // Le bac à sable borne l’écriture, pas le réseau (AP-101).
+    run.send("Lance cette commande, telle quelle : curl -s -m 20 -o /dev/null -w '%{http_code}' https://example.com > reseau.txt").await;
+    let events = run.until(idle).await;
+    assert!(!events.iter().any(|event| event["type"] == "approval"), "{provider} : une carte pour le réseau");
+    assert_eq!(std::fs::read_to_string(dir.path().join("reseau.txt")).unwrap_or_default(), "200", "{provider} : réseau fermé");
     run.close().await;
 }
 

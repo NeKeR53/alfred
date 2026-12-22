@@ -59,6 +59,8 @@ pub(super) struct ClaudeOptions {
     pub json_schema: Option<Value>,
     /// Mode espace de travail : les commandes passent par le bac à sable de Claude Code, bornées au dossier.
     pub sandbox: bool,
+    /// Conversation d’une page, tenue à son module : son bac à sable ne joint que le cœur. Un agent a tout le réseau.
+    pub core_only: bool,
     /// Commandes qui lancent un script d’un skill classique (`skills::script_commands`) : permises sans demande.
     pub skill_commands: Vec<String>,
     /// Ne charge pas les CLAUDE.md du dossier et de ses parents (guide de l’espace) : `--setting-sources user`.
@@ -168,11 +170,14 @@ pub(super) fn claude_arguments(
     }
     if options.sandbox {
         // Bac à sable du système (Seatbelt sous macOS) : les commandes n’écrivent que dans le dossier de travail et
-        // passent sans demande ; ce qui en sortirait reste refusé. Le réseau n’y passe que par le proxy du bac à
-        // sable : la CLI `alfred` le prend pour joindre le cœur, seul hôte permis (127.0.0.1, son port seul ; vérifié :
-        // un autre port local reçoit 403). `excludedCommands` ne la fait pas sortir du bac à sable.
+        // passent sans demande ; ce qui en sortirait reste refusé. Le réseau y passe par le proxy du bac à sable, que
+        // la CLI `alfred` prend aussi pour joindre le cœur. Il est ouvert en entier, comme avec Codex et OpenCode
+        // (vérifié avec Claude Code 2.1.355 : `*` ouvre tout hôte, l’écriture hors des dossiers reste refusée). Une page
+        // ne joint que le cœur (127.0.0.1, son port seul).
         let mut sandbox = json!({ "enabled": true, "autoAllowBashIfSandboxed": true, "allowUnsandboxedCommands": false });
-        if let Some(port) = cli_port {
+        if !options.core_only {
+            sandbox["network"] = json!({ "allowedDomains": ["*"] });
+        } else if let Some(port) = cli_port {
             sandbox["network"] = json!({ "allowedDomains": [format!("127.0.0.1:{port}")] });
         }
         // Dossiers accordés à un agent (AP-16) : les commandes écrivent dans ceux en lecture et écriture, jamais dans ceux
@@ -927,6 +932,7 @@ pub(super) fn claude_options(options: &StartOptions, extra: Vec<String>) -> Clau
         one_shot: options.one_shot,
         json_schema: options.output_schema.clone(),
         sandbox: options.autonomy == Autonomy::Workspace,
+        core_only: options.given_skills_only && options.fenced_agent.is_none(),
         skill_commands: [
             crate::skills::script_commands(&options.skill_scripts, Path::new(&options.cwd)),
             crate::skills::program_commands(&options.skill_programs, &options.skill_homes),
@@ -1457,8 +1463,20 @@ mod tests {
         let skilled = ClaudeOptions { sandbox: true, skill_commands: vec!["python3 /skills/mails/lire.py *".into()], ..ClaudeOptions::default() };
         let skilled = claude_arguments(&skilled, None, None).unwrap();
         assert!(skilled.iter().any(|arg| arg.contains("\"excludedCommands\":[\"python3 /skills/mails/lire.py *\"]")), "{skilled:?}");
-        let with_cli = claude_arguments(&ClaudeOptions { sandbox: true, ..ClaudeOptions::default() }, Some(1), None).unwrap();
-        assert!(with_cli.iter().any(|value| value.contains("\"allowedDomains\":[\"127.0.0.1:1\"]")), "seul le cœur est joignable");
+        // « Seulement dans son dossier » : tout le réseau pour un agent, le cœur seul pour une page.
+        let network = |options: &StartOptions| {
+            let args = claude_arguments(&claude_options(options, Vec::new()), Some(1), None).unwrap();
+            let settings = args.windows(2).find(|pair| pair[0] == "--settings").unwrap()[1].clone();
+            let settings: Value = serde_json::from_str(&settings).unwrap();
+            assert_eq!(settings["sandbox"]["enabled"], true);
+            assert_eq!(settings["sandbox"]["allowUnsandboxedCommands"], false);
+            settings["sandbox"]["network"]["allowedDomains"].clone()
+        };
+        let alfred = StartOptions { autonomy: Autonomy::Workspace, ..StartOptions::default() };
+        assert_eq!(network(&alfred), json!(["*"]));
+        let page = StartOptions { given_skills_only: true, ..alfred };
+        assert_eq!(network(&page), json!(["127.0.0.1:1"]));
+        assert_eq!(network(&StartOptions { fenced_agent: Some("mails".into()), ..page }), json!(["*"]));
 
         for invalid in [
             ClaudeOptions { model: Some("opus; rm -rf /".into()), ..ClaudeOptions::default() },
