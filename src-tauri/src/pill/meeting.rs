@@ -428,10 +428,7 @@ pub fn tool() -> Value {
 }
 
 /// Outil `meeting_reply` : vérifie et garde la réponse de la conversation.
-pub fn agent_tool(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
-    if crate::agents::delegation::runs_for_another(state, conversation) {
-        return Err(AppError::new("Une tâche déléguée ne parle pas en réunion : la coordinatrice répond."));
-    }
+pub fn agent_tool(conversation: &str, args: &Value) -> AppResult<Value> {
     let question: String = arg(args, "question")?;
     let answer: String = arg(args, "answer")?;
     let reply = check(&question, &answer)?;

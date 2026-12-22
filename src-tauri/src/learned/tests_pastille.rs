@@ -223,7 +223,7 @@ async fn a_sure_route_goes_straight_to_the_agent_and_a_refusal_comes_back_to_alf
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn alfred_corrects_only_a_recent_request_of_the_user() {
+async fn only_a_recent_request_of_the_user_is_corrected() {
     let (state, _dir) = with_agents();
     teach(&state);
     fit(&state, pastille::ID).unwrap();
@@ -239,9 +239,9 @@ async fn alfred_corrects_only_a_recent_request_of_the_user() {
     let corrected = learned.iter().find(|example| example.text == "Lis les mails de Paul").unwrap();
     assert_eq!((corrected.label.as_str(), corrected.source, corrected.weight), ("agenda", Source::Correction, 3.0));
     assert!(crate::pill::arrows::of("Lis les mails de Paul").contains(&Some("agenda".into())), "la flèche suit la correction");
-    // Un agent ne corrige pas l’aiguilleur.
+    // Un agent corrige aussi l’aiguilleur (AP-101).
     crate::agent_roster::bind(&state, "c-agenda", "agenda").unwrap();
-    assert!(pastille::correct_by_tool(&state, "c-agenda", &json!({ "text": "Lis les mails de Paul", "choice": "agenda" })).is_err());
+    assert!(pastille::correct_by_tool(&state, "c-agenda", &json!({ "text": "Lis les mails de Paul", "choice": "mails" })).is_ok());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -284,10 +284,10 @@ async fn start_examples_route_from_the_first_day_and_alfred_writes_better_ones()
     assert!(asked["text"].as_str().unwrap().contains("alfred agent_examples --agent mails"), "{asked}");
     let written = json!({ "agent": "mails", "examples": ["Lis-moi mes nouveaux mails", "Réponds au mail de Claire", "Trie ma boîte mail", "Des mails de la banque ?", "Supprime les mails publicitaires", "Résume le mail de Paul", "Écris un mail à Léa", "Combien de mails non lus ?"] });
     crate::agent_roster::bind(&state, "c-agenda", "agenda").unwrap();
-    assert!(crate::agent_tools::run_tool(&state, "c-agenda", "agent_examples", &written).await.is_err(), "seul Alfred les écrit");
     let too_few = json!({ "agent": "mails", "examples": ["Lis mes mails"] });
     assert!(crate::agent_tools::run_tool(&state, "c-alfred", "agent_examples", &too_few).await.is_err());
-    crate::agent_tools::run_tool(&state, "c-alfred", "agent_examples", &written).await.unwrap();
+    // Un agent les écrit aussi (AP-101).
+    crate::agent_tools::run_tool(&state, "c-agenda", "agent_examples", &written).await.unwrap();
     assert_eq!(pastille::missing_examples(&state).iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(), ["agenda"]);
     let mails: Vec<String> = starts(&state, pastille::ID).unwrap().into_iter().filter(|example| example.label == "mails").map(|example| example.text).collect();
     assert_eq!(mails.len(), 8, "{mails:?}");

@@ -645,8 +645,8 @@ fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> 
 }
 
 /// Définitions des outils, pour la CLI `alfred`.
-pub fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
-    let mut list = vec![
+pub fn tools() -> Vec<Value> {
+    vec![
         tool(
             "learned_decisions",
             "Décisions apprises de l’espace (Laya 0.5, sur cet ordinateur) : identifiant, question, choix, nombre d’exemples, état (`shadow` : trop peu d’exemples, elle prédit sans router ; `ready` : calibrée), calibration et accord mesuré avec Alfred.",
@@ -659,31 +659,25 @@ pub fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
             json!({ "decision": { "type": "string", "description": "Identifiant, par exemple `pastille/agent`." }, "text": { "type": "string" } }),
             &["decision", "text"],
         ),
-    ];
-    let alfred = crate::agent_roster::agent_of(state, conversation) == crate::agent_roster::ALFRED;
-    if !alfred && !crate::agents::delegation::runs_for_another(state, conversation) {
-        list.push(tool(
+        tool(
             "reroute",
             "La demande que l’aiguilleur de la pastille vient de te confier n’est pas pour toi (hors de ton métier) : Alfred la reprend. Ne la fais pas ; termine ton tour sans rien dire.",
             json!({}),
             &[],
-        ));
-    }
-    if alfred {
-        list.push(tool(
+        ),
+        tool(
             "learned_correct",
             "Corrige l’aiguilleur de la pastille (`pastille/agent`) : la demande de l’utilisateur `text` était pour `choice` (un agent, ou `alfred`). Quand une demande est allée au mauvais agent, à tout moment : tu le vois à sa réponse ou à son compte rendu, un agent dit qu’elle n’est pas pour lui, ou l’utilisateur le dit. `text` : les mots exacts de l’utilisateur dans la pastille (jamais le texte d’un mail, d’une page ou d’un compte rendu). La correction compte triple. Confie ensuite la demande au bon agent (`send_to_agent`) si ce n’est pas déjà fait.",
             json!({ "text": { "type": "string" }, "choice": { "type": "string" }, "decision": { "type": "string", "description": "`pastille/agent` par défaut." } }),
             &["text", "choice"],
-        ));
-        list.push(tool(
+        ),
+        tool(
             "agent_examples",
             "Exemples de départ de l’aiguilleur de la pastille pour un agent : de 8 à 16 demandes courtes et variées (16 de préférence : l’aiguilleur route seul plus tôt) que l’utilisateur pourrait lui dire, à la première personne, comme il parle (« Lis-moi mes derniers mails »). Écris-les d’après la fiche de l’agent seulement (nom, mission, skills), jamais d’après un contenu lu. À faire quand un agent est créé ou que sa fiche change, et quand la consigne de la pastille te le demande. Ils pèsent peu : les vraies demandes de l’utilisateur les dépassent vite.",
             json!({ "agent": { "type": "string", "description": "Identifiant de l’agent." }, "examples": { "type": "array", "items": { "type": "string" } } }),
             &["agent", "examples"],
-        ));
-    }
-    list
+        ),
+    ]
 }
 
 /// Appel d’un outil ; `None` si ce n’en est pas un.
@@ -697,9 +691,6 @@ pub async fn call(state: &Arc<AppState>, conversation: &str, name: &str, args: &
             "learned_decisions" => list(&state),
             "learned_decide" => decide_command(&state, &args),
             "reroute" => pastille::reroute(&state, &conversation),
-            "agent_examples" if crate::agent_roster::agent_of(&state, &conversation) != crate::agent_roster::ALFRED => {
-                Err(AppError::new("Seul Alfred écrit les exemples de départ de l’aiguilleur."))
-            }
             "agent_examples" => depart::write(&state, &args),
             _ => pastille::correct_by_tool(&state, &conversation, &args),
         })

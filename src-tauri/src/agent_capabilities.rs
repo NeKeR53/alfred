@@ -7,9 +7,8 @@
 //! - **Aucun double** : chaque outil appelle la commande du cœur que le SDK appelle déjà (`meetings.record.start`,
 //!   `documents::extract_text`, `module_search::query`, `frame.jobs.start`…). Seule la désignation change : un chemin
 //!   au lieu d’un fichier du module, toutes les tables de l’espace au lieu de celles d’un module.
-//! - **Clôture** : un agent à fiche n’a que les capacités cochées sur sa fiche (`capabilities`, sinon celles marquées
-//!   `default`) ; les outils des autres sont retirés de la CLI et refusés par le cœur. Les capacités `always` (mémoire,
-//!   agents) sont à tous. Alfred et Builder ont tout.
+//! - **Aucune clôture** (AP-101) : toutes les capacités sont à tous les agents. Seule `meeting_start` se refuse, quand la
+//!   case « Réunions » de la fiche est décochée : elle allume le micro.
 //! - **Accords** : une fonction qui écrit, lancée en tâche de fond, suit la règle de Code Mode (carte en « Accord à chaque action » seulement) ; l’écoute du micro
 //!   et du son du système suit la case « Réunions » de la fiche (AP-95) : cochée, sans carte ; décochée, refusée. En
 //!   « Accord à chaque action », un autre agent qu’Alfred montre une carte, doublée dans la pastille.
@@ -25,7 +24,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::sync::watch;
 
-use crate::agent_roster::{ALFRED, BUILDER};
+use crate::agent_roster::ALFRED;
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::state::AppState;
 
@@ -49,8 +48,6 @@ pub const TOOL_NAMES: [&str; 13] = [
     "jobs",
     "job_cancel",
 ];
-/// Outils de la case « Réunions » : leur refus la nomme.
-const MEETING_TOOLS: [&str; 5] = ["meeting_start", "meeting_stop", "meetings", "meeting_read", "transcribe_audio"];
 /// Texte d’une transcription ou d’un document rendu en une fois ; la suite par `offset`.
 const PART: usize = 30_000;
 /// Un document plus gros n’est pas lu : il viendrait par morceaux sans fin.
@@ -72,7 +69,6 @@ struct Feature {
 
 #[derive(Debug, Deserialize)]
 struct AgentSide {
-    tools: Vec<String>,
     /// Une fiche sans liste de capacités (écrite avant AP-14) l’a d’office.
     #[serde(default)]
     default: bool,
@@ -101,46 +97,13 @@ pub fn granted(definition: &crate::agent_roster::Definition) -> Vec<String> {
     definition.capabilities.clone().unwrap_or_else(defaults)
 }
 
-/// Clôture d’une conversation : `None` pour Alfred et Builder (tout permis), sinon les capacités de la fiche.
-pub fn fence(state: &AppState, conversation: &str) -> Option<BTreeSet<String>> {
-    fence_of_agent(state, &crate::agent_roster::agent_of(state, conversation))
-}
-
-/// Capacités cochées sur la fiche d’un agent ; `None` : toutes (Alfred, Builder).
-fn fence_of_agent(state: &AppState, agent: &str) -> Option<BTreeSet<String>> {
-    if agent == ALFRED || agent == BUILDER {
-        return None;
-    }
-    // Fiche illisible ou absente : aucune capacité cochée, seules les capacités `always` restent.
-    let granted = crate::agent_roster::find(state, agent).ok().flatten().map(|found| granted(&found.definition)).unwrap_or_default();
-    Some(granted.into_iter().collect())
-}
-
-/// L’outil passe-t-il la clôture ? Un outil qu’aucune capacité ne cite (construction, pastille) n’est pas concerné.
-pub fn allows(fence: Option<&BTreeSet<String>>, tool: &str) -> bool {
-    let Some(fence) = fence else { return true };
-    let owners: Vec<&Feature> =
-        catalog().features.iter().filter(|f| f.agent.as_ref().is_some_and(|a| a.tools.iter().any(|t| t == tool))).collect();
-    owners.is_empty() || owners.iter().any(|f| f.agent.as_ref().is_some_and(|a| a.always) || fence.contains(&f.id))
-}
-
-/// Refus d’un outil hors des capacités de la fiche ; `None` s’il passe.
-pub fn refuses(state: &AppState, conversation: &str, tool: &str) -> Option<AppError> {
-    let fence = fence_of_agent(state, &crate::agent_roster::agent_of(state, conversation));
-    (!allows(fence.as_ref(), tool)).then(|| {
-        if matches!(tool, "api" | "call") {
-            return AppError::new(
-                "Cet agent n’a pas accès aux fonctions et aux données des modules : la case « Services en ligne » de sa fiche est décochée. L’utilisateur la coche dans Réglages › Agents, « Accès à Alfred ». Un script (`alfred run`) appelle quand même les fonctions des modules et les commandes de ses skills.",
-            );
-        }
-        if MEETING_TOOLS.contains(&tool) {
-            return AppError::new(format!(
-                "Cet agent n’a pas accès aux réunions (« {tool} ») : la case « Réunions » de sa fiche est décochée. L’utilisateur la coche dans Réglages › Agents, « Accès à Alfred ». Dis-le-lui, ou confie la demande à Alfred."
-            ));
-        }
-        AppError::new(format!(
-            "La fiche de cet agent ne lui donne pas la capacité de « {tool} » : demande-la à l’utilisateur (Réglages › Agents) ou confie la tâche à Alfred."
-        ))
+/// Refus de l’écoute quand la case « Réunions » est décochée : le seul refus d’Alfred à un agent (AP-101).
+fn microphone_off(state: &AppState, conversation: &str) -> Option<AppError> {
+    let agent = crate::agent_roster::agent_of(state, conversation);
+    (!crate::agent_roster::microphone(state, &agent)).then(|| {
+        AppError::new(
+            "L’écoute du micro (« meeting_start ») est coupée pour cet agent : la case « Réunions » de sa fiche est décochée. L’utilisateur la coche dans Réglages › Agents. Dis-le-lui, ou confie la demande à Alfred.",
+        )
     })
 }
 
@@ -330,8 +293,8 @@ enum Consent {
     Silent,
 }
 
-/// L’écoute du micro et du son du système. La case « Réunions » de la fiche vaut accord (AP-95) ; sans elle, `refuses` a
-/// déjà arrêté l’appel. Une tâche déléguée suit la case de son agent. « Accord à chaque action » : une carte la première
+/// L’écoute du micro et du son du système. La case « Réunions » de la fiche vaut accord (AP-95) ; sans elle,
+/// `meeting_start` a déjà refusé. Une tâche déléguée suit la case de son agent. « Accord à chaque action » : une carte la première
 /// fois dans la conversation, sauf pour Alfred, à qui l’utilisateur le demande.
 async fn consent_to_listen(state: &AppState, conversation: &str) -> Consent {
     if listening_granted().lock().is_ok_and(|granted| granted.contains(conversation)) {
@@ -422,6 +385,9 @@ async fn listen(state: Shared, conversation: String, fields: Value, progress: wa
 }
 
 async fn meeting_start(state: &Shared, conversation: &str, args: &Value) -> AppResult<Value> {
+    if let Some(refused) = microphone_off(state, conversation) {
+        return Err(refused);
+    }
     let mut fields = serde_json::Map::new();
     if let Some(title) = opt_arg::<String>(args, "title")? {
         fields.insert("title".into(), json!(title));

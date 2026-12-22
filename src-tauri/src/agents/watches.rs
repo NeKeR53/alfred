@@ -20,8 +20,6 @@ use crate::state::AppState;
 /// Échéance par défaut et maximale d’un suivi.
 const DEFAULT_MINUTES: i64 = 60;
 const MAX_MINUTES: i64 = 7 * 24 * 60;
-/// Suivis en attente par conversation.
-const MAX_PER_CONVERSATION: i64 = 20;
 
 fn open(space: &Space) -> AppResult<Connection> {
     let db = crate::space_db::open(space)?;
@@ -89,14 +87,6 @@ pub fn create(state: &AppState, conversation: &str, args: &Value) -> AppResult<V
         .unwrap_or_else(|| event.clone());
     let space = state.space()?;
     let db = open(&space)?;
-    let waiting: i64 = db.query_row(
-        "SELECT count(*) FROM _alfred_agent_watches WHERE conversation = ?1 AND status = 'waiting'",
-        [conversation],
-        |row| row.get(0),
-    )?;
-    if waiting >= MAX_PER_CONVERSATION {
-        return Err(AppError::new("Cette conversation attend déjà vingt événements : annulez-en un d’abord."));
-    }
     let id = uuid::Uuid::new_v4().to_string();
     let now = now_ms();
     db.execute(

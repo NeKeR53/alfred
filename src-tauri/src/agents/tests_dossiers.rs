@@ -114,7 +114,7 @@ fn the_folders_of_a_card_reach_each_harness_with_their_level() {
     assert_eq!(next.agent_folders, vec![AgentFolder { path: rapports, writable: true }]);
     let mut alfred = StartOptions { cwd: text(&space.root), conversation: Some("c-alfred".into()), ..StartOptions::default() };
     apply_agent_fence(&state, &mut alfred);
-    assert!(alfred.agent_folders.is_empty() && alfred.denied_dirs.is_empty());
+    assert!(alfred.agent_folders.is_empty());
 }
 
 /// Seuls son dossier, ses dossiers et ses skills bornent un agent (2026-12-22, `docs/garde-fous.md`) : il écrit les modules

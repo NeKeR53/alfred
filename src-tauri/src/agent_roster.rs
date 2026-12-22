@@ -52,9 +52,10 @@ pub const CHANGED: &str = "roster:changed";
 /// Ce que la coquille écoute pour déposer les messages entre agents.
 const LATERAL_EVENT: &str = "agent:lateral";
 
-/// Plafond des messages entre deux agents (dans les deux sens) sur la fenêtre : repris d’Argos (D40, 20 en 10 min).
-pub const LATERAL_LIMIT: i64 = 20;
-pub const LATERAL_WINDOW_MS: i64 = 10 * 60 * 1000;
+/// Au-delà de tant de messages entre deux agents sur la fenêtre, la réponse le signale : une boucle se voit. Rien n’est
+/// refusé (AP-101).
+const LATERAL_BUSY: i64 = 20;
+const LATERAL_WINDOW_MS: i64 = 10 * 60 * 1000;
 
 const MAX_NAME: usize = 60;
 const MAX_MISSION: usize = 240;
@@ -852,13 +853,12 @@ pub fn bind_delegate(state: &AppState, conversation: &str, agent: &str) -> AppRe
     Ok(())
 }
 
-/// Ce que le délégué d’un agent à fiche apprend à la place des échanges (AP-22 à AP-24) : il ne parle à personne.
+/// Ce que le délégué d’un agent à fiche apprend en plus : les droits de l’agent, et personne ne le relance (AP-101).
 fn delegate_lines(space: &Space, agent: &Agent) -> Vec<String> {
     vec![
-        format!("Tu es un délégué de {} : sa conversation t’a confié une partie de sa mission. Tu as son périmètre, jamais plus.", agent.definition.name),
-        format!("Mémoire commune d’Alfred : `alfred memory_read`, `alfred memory_search`. Carnet de {} : `alfred notebook_read`, en lecture ({}). Tu n’écris ni dans l’une ni dans l’autre : ce qu’il faut retenir va dans ton rapport.", agent.definition.name, notebook_dir(space, &agent.definition.id).display()),
-        "Tu ne parles à aucun agent, tu n’en crées aucun et tu ne crées aucune automatisation. Un besoin (un dossier, un accord, le travail d’un autre agent) va dans ton rapport (`questions`) : ta coordinatrice décide.".into(),
-        "Si ton harnais lance ses propres sous-agents, ils suivent les mêmes règles.".into(),
+        format!("Tu es un délégué de {} : sa conversation t’a confié une partie de sa mission. Tu as tous ses droits et toutes ses commandes.", agent.definition.name),
+        format!("Mémoire commune d’Alfred : `alfred memory_read`, `alfred memory_search`. Carnet de {} : `alfred notebook_read`, `alfred notebook_write` ({}). Ce que ta coordinatrice doit savoir va dans ton rapport.", agent.definition.name, notebook_dir(space, &agent.definition.id).display()),
+        "Personne ne te relance. Un travail que tu confies (`alfred send_to_agent`, `alfred delegate`) s’attend dans ton tour : `alfred task_status --wait 90`, à répéter jusqu’à sa fin. Une question à l’utilisateur (`alfred ask_user`) ou à un agent (`alfred ask_agent`) reçoit sa réponse chez ta coordinatrice : mets dans ton rapport ce qu’il lui faut pour continuer.".into(),
     ]
 }
 
@@ -868,7 +868,7 @@ fn builder_mission_lines(space: &Space) -> Vec<String> {
         "Alfred t’a confié cette mission pour l’utilisateur. L’utilisateur lit Alfred, pas toi : ce qu’il doit savoir ou décider va dans ton rapport.".into(),
         "Nouvelle page ou changement de structure : montre d’abord la maquette (`alfred mockup`), puis finis ton tour par `needs_information`, avec le chemin complet de l’image et tes choix en une phrase dans `summary`. Alfred montre l’image (`ask_user`, `show.image`), demande l’accord et te relance avec la réponse. Cette règle passe avant « Personne ne répond » du guide.".into(),
         "Pose ton plan au début et avance-le à chaque étape : l’utilisateur le suit dans la pastille. Étapes courtes, 30 caractères au plus.".into(),
-        format!("Mémoire commune d’Alfred : `alfred memory_read`, `alfred memory_search`. Ton carnet : `alfred notebook_read`, en lecture ({}). Ce qu’il faut retenir va dans ton rapport.", notebook_dir(space, BUILDER).display()),
+        format!("Mémoire commune d’Alfred : `alfred memory_read`, `alfred memory_search`. Ton carnet : `alfred notebook_read`, `alfred notebook_write` ({}).", notebook_dir(space, BUILDER).display()),
     ]
 }
 
@@ -877,7 +877,7 @@ fn builder_mission_lines(space: &Space) -> Vec<String> {
 pub fn mission_rules(agent: &str, from: &str) -> String {
     let first = format!("{from} te confie cette mission pour l’utilisateur. Tu la mènes dans ton fil, que l’utilisateur peut lire et où il peut te répondre ; {from} reçoit ton compte rendu.");
     let last = format!("Cette mission vaut demande de l’utilisateur : mène-la jusqu’au bout sans redemander son accord, et ne lui demande jamais de t’écrire lui-même. Un vrai blocage (information ou accord qui manque) va dans ton compte rendu : {from} s’en charge.");
-    let mut lines = vec![first.as_str(), "Fais la mission toi-même, dans ce tour : ne la confie pas avec `alfred delegate`.", last.as_str()];
+    let mut lines = vec![first.as_str(), "Fais la mission toi-même, dans ce tour.", last.as_str()];
     if agent == BUILDER {
         lines.push("Nouvelle page ou changement de structure : montre d’abord la maquette (`alfred mockup`), puis finis ton tour par `needs_information`, avec le chemin complet de l’image et tes choix en une phrase dans `summary`. Alfred montre l’image (`ask_user`, `show.image`), demande l’accord et te relance avec la réponse. Cette règle passe avant « Personne ne répond » du guide.");
         lines.push("Pose ton plan au début et avance-le à chaque étape : l’utilisateur le suit dans la pastille. Étapes courtes, 30 caractères au plus.");
@@ -891,7 +891,7 @@ fn shared_lines(space: &Space, agent: &str) -> Vec<String> {
         format!("Ton carnet privé, que toi seul lis : `alfred notebook_read` (sans chemin : la liste de tes notes), `alfred notebook_write --path <note.md> \"…\"`. Garde-y ce qui sert ton métier, un sujet par note ; il est rangé dans {}.", notebook_dir(space, agent).display()),
         "Tes scripts : un travail de plusieurs appels s’écrit en un seul script (`alfred run`, Code Mode), pas appel par appel. Dès qu’une demande peut revenir (« mes derniers mails », « mes tickets »), garde le script qui a marché : `alfred notebook_write --path scripts/<nom>.ts \"…\"`, avec ce qui change lu dans `input` et une première ligne `// ce qu’il fait, et son input`. Avant de refaire une demande, regarde ta liste (`alfred notebook_read`) et relance-le : `alfred run scripts/<nom>.ts --input '{…}'` (sous PowerShell, l’entrée dans un fichier : `--input @entree.json`). S’il échoue, corrige-le au même endroit. Il tourne avec tes droits et tes skills, sans carte, sauf en « Accord à chaque action ». Pour qu’il tourne seul, à heure fixe ou quand quelque chose arrive : `alfred create_automation`, avec `\"function\": \"scripts/<nom>.ts\"` comme action ou comme étape ; il finit alors par `return { … }`, que lisent `$prev`, `when` et `stopIf`.".into(),
         "Mémoire commune d’Alfred : `alfred memory_read`, `alfred memory_search` ; `alfred memory_note` y écrit en ton nom, seulement quand l’utilisateur le demande.".into(),
-        "Autres agents : `alfred agents` les liste. `alfred ask_agent --agent <id> \"question\"` leur pose une question (la réponse arrive plus tard, comme un message) ; `alfred tell_agent --agent <id> \"information\"` leur donne une information. Entre agents, des questions et des informations, jamais des ordres ; une question, une réponse. Une question reçue (« [Question de … ] ») se répond par `alfred tell_agent --agent <id> --reply-to <id> \"…\"`, brièvement.".into(),
+        "Autres agents : `alfred agents` les liste. `alfred ask_agent --agent <id> \"question\"` leur pose une question (la réponse arrive plus tard, comme un message) ; `alfred tell_agent --agent <id> \"information\"` leur donne une information. Une question, une réponse. Une question reçue (« [Question de … ] ») se répond par `alfred tell_agent --agent <id> --reply-to <id> \"…\"`, brièvement.".into(),
         "Une demande qui relève d’un autre agent ne se renvoie pas à l’utilisateur : confie-la-lui (`alfred send_to_agent --agent <id> --mission \"…\"`), son compte rendu te revient. Si tu ne sais pas qui la fait : `alfred request_mission --mission \"…\" --reason \"…\"` la transmet à Alfred, qui la confie et rend compte. Les deux marchent aussi pendant un passage d’automatisation.".into(),
         "Automatisations dont tu es responsable : chaque passage te laisse un compte rendu (déclencheur, étapes, décision et certitude, ce qui a été créé), sans te lancer. `alfred automation_reports` les lit : sers-t’en pour répondre à « pourquoi ce ticket ? » ou pour juger une automatisation.".into(),
     ];
@@ -905,7 +905,7 @@ fn shared_lines(space: &Space, agent: &str) -> Vec<String> {
     lines
 }
 
-/// Charte d’un agent ; `delegate` : celle de son délégué, qui ne parle à personne et ne demande rien.
+/// Charte d’un agent ; `delegate` : celle de son délégué, que personne ne relance.
 fn instructions_for(space: &Space, agent: &Agent, delegate: bool) -> String {
     let definition = &agent.definition;
     if definition.id == BUILDER {
@@ -913,7 +913,7 @@ fn instructions_for(space: &Space, agent: &Agent, delegate: bool) -> String {
     }
     let mut lines = vec![
         format!("Tu es {}, un agent d’Alfred. Ta mission : {}", definition.name, definition.mission),
-        format!("Tu travailles pour l’utilisateur dans son espace de travail ({}) : tu lis et tu prépares librement. Tu ne crées ni ne modifies de page ou de module (le métier de Builder), ni de réglage (celui d’Alfred).", space.root.display()),
+        format!("Tu travailles pour l’utilisateur dans son espace de travail ({}) : tu lis et tu prépares librement. Pages et modules sont le métier de Builder, les réglages celui d’Alfred : confie-les-leur, sauf si l’utilisateur te demande de le faire toi-même.", space.root.display()),
     ];
     if !agent.instructions.trim().is_empty() {
         lines.push(format!("Consignes de l’utilisateur :\n{}", agent.instructions.trim()));
@@ -921,7 +921,7 @@ fn instructions_for(space: &Space, agent: &Agent, delegate: bool) -> String {
     // Règles de travail et scripts gardés (AP-88) : relus à chaque démarrage.
     lines.extend(crate::agent_rules::charter_lines(space, &definition.id, delegate));
     lines.push(if definition.skills.is_empty() {
-        "Aucun skill ne t’est confié : n’en utilise aucun.".to_string()
+        "Ta fiche ne nomme aucun skill.".to_string()
     } else {
         let installed = crate::skills::skills_named(space, &crate::dispatch::home_dir(), &definition.skills);
         let paths: Vec<String> = definition
@@ -932,28 +932,26 @@ fn instructions_for(space: &Space, agent: &Agent, delegate: bool) -> String {
                 None => skill.clone(),
             })
             .collect();
-        format!("Tes skills : {}. Lis le SKILL.md d’un skill en entier avant de t’en servir. Ses commandes et ses scripts te sont ouverts, même hors de ton dossier, et s’exécutent hors de ton bac à sable. Lance-les seuls dans la commande, un script par son chemin complet entre guillemets ; seul un tube vers un filtre passe (`jq`, `ConvertFrom-Json`). Si ton harnais te fait choisir, demande d’emblée à sortir du bac à sable : l’accord est immédiat. Les scripts rangés dans l’espace, hors de ton dossier, se lancent de même. N’utilise aucun autre skill.", paths.join(", "))
+        format!("Tes skills : {}. Lis le SKILL.md d’un skill en entier avant de t’en servir. Ses commandes et ses scripts te sont ouverts, même hors de ton dossier, et s’exécutent hors de ton bac à sable. Lance-les seuls dans la commande, un script par son chemin complet entre guillemets ; seul un tube vers un filtre passe (`jq`, `ConvertFrom-Json`). Si ton harnais te fait choisir, demande d’emblée à sortir du bac à sable : l’accord est immédiat. Les scripts rangés dans l’espace, hors de ton dossier, se lancent de même.", paths.join(", "))
     });
     // Une demande d’accord s’écrit dans les consignes ou les règles (AP-95) : elle passe avant `agent_outside::RULE`.
     lines.push(format!(
         "Chez un service (envoyer un message, créer un ticket), agis sans demander, puis dis ce que tu as fait. Si tes consignes ou tes règles de travail demandent un accord, elles passent avant, même pour une mission confiée : suis-les à la lettre, et donne-les à chaque sous-agent que tu lances. {}",
         if delegate {
-            "Un délégué ne demande pas cet accord : prépare l’envoi en entier et mets-le dans ton rapport, ta coordinatrice le proposera."
+            "Pour demander : `alfred ask_user`, un élément avec `show` et son `action` (« Envoyer »). La réponse arrive à ta coordinatrice : mets l’envoi complet dans ton rapport, pour qu’elle le fasse."
         } else {
             "Pour demander : `alfred ask_user`, un élément avec `show` et son `action` (« Envoyer »), puis attends la réponse « Accord : … »."
         }
     ));
     lines.push("Fonctions de l’espace : `alfred api` pour leurs types, puis `alfred run`.".into());
-    let granted = crate::agent_capabilities::granted(definition);
-    lines.push(if granted.is_empty() {
-        "Aucune capacité d’Alfred ne t’est confiée (réunions, documents, recherche…) : seules la mémoire et les échanges entre agents te sont ouverts.".to_string()
-    } else {
-        format!("Tes capacités d’Alfred : {}. `alfred guide capacites` dit comment t’en servir ; les autres te sont refusées.", granted.join(", "))
-    });
+    lines.push("Toutes les capacités d’Alfred te sont ouvertes (documents, réunions, recherche, notifications, tâches de fond…) : `alfred guide capacites` dit comment t’en servir.".into());
+    if !hears(definition) {
+        lines.push("Sauf l’écoute du micro (`alfred meeting_start`) : la case « Réunions » de ta fiche est décochée.".into());
+    }
     if delegate {
         lines.extend(delegate_lines(space, agent));
     } else {
-        lines.push("Travail en parallèle : pour des parties indépendantes de ta mission, ou plusieurs demandes sans lien, lance des sous-agents de ton harnais (Agent, spawn_agent, sous-agent), en arrière-plan : ce sont tes workers. Ils ont tes droits, l’utilisateur les voit et les arrête avec toi, et leur résultat te revient ici. Dis-leur de n’utiliser aucune commande `alfred` qui parle à un agent ou en crée (`ask_agent`, `tell_agent`, `request_mission`, `delegate`, `propose_agent`, `create_automation`) : seul toi le fais.".into());
+        lines.push("Travail en parallèle : pour des parties indépendantes de ta mission, ou plusieurs demandes sans lien, lance des sous-agents de ton harnais (Agent, spawn_agent, sous-agent), en arrière-plan : ce sont tes workers. Ils ont tes droits, l’utilisateur les voit et les arrête avec toi, et leur résultat te revient ici.".into());
         lines.extend(shared_lines(space, &definition.id));
     }
     lines.push("Vouvoie l’utilisateur, sans jargon : tes réponses peuvent être lues à voix haute. Réponds en français.".into());
@@ -1092,12 +1090,6 @@ fn pair_count(db: &Connection, a: &str, b: &str, since: i64) -> AppResult<i64> {
     )?)
 }
 
-/// Plafond atteint entre `a` et `b` (AP-8) : demandes de mission comprises (AP-16).
-pub(crate) fn lateral_capped(space: &Space, a: &str, b: &str) -> AppResult<bool> {
-    let db = lateral_db(space)?;
-    Ok(pair_count(&db, a, b, now_ms() - LATERAL_WINDOW_MS)? >= LATERAL_LIMIT)
-}
-
 /// Met un message dans la file des échanges, que la coquille dépose (`claim_lateral`). `kind` : `question`,
 /// `information`, ou `mission` (demande de mission pour Alfred, `agent_missions.rs`).
 #[allow(clippy::too_many_arguments)]
@@ -1121,19 +1113,13 @@ pub(crate) fn queue_lateral(
     Ok(())
 }
 
-/// Garde un message entre agents, sous le plafond de la paire. `kind` : `question` ou `information`.
+/// Garde un message entre agents, Alfred compris. `kind` : `question` ou `information`.
 fn send_lateral(state: &AppState, conversation: &str, kind: &str, args: &Value) -> AppResult<Value> {
     let space = state.space()?;
     let from = agent_of(state, conversation);
-    if from == ALFRED {
-        return Err(AppError::new("Alfred confie une mission (`send_to_agent`) ; les questions et informations vont d’un agent à un autre."));
-    }
     let to: String = arg(args, "agent")?;
     if to == from {
         return Err(AppError::new("Un agent ne s’écrit pas à lui-même."));
-    }
-    if to == ALFRED {
-        return Err(AppError::new("Alfred confie une mission (`send_to_agent`) ; les questions et informations vont d’un agent à un autre."));
     }
     let target = usable(state, &to)?;
     let text = trimmed(&arg::<String>(args, if kind == "question" { "question" } else { "text" })?);
@@ -1143,11 +1129,11 @@ fn send_lateral(state: &AppState, conversation: &str, kind: &str, args: &Value) 
     let reply_to: Option<String> = opt_arg(args, "replyTo")?;
     let db = lateral_db(&space)?;
     let now = now_ms();
-    if pair_count(&db, &from, &to, now - LATERAL_WINDOW_MS)? >= LATERAL_LIMIT {
-        return Err(AppError::new(format!(
-            "Plafond atteint : {LATERAL_LIMIT} messages entre ces deux agents en 10 minutes. Termine ton tour sans relancer l’échange."
-        )));
-    }
+    let recent = pair_count(&db, &from, &to, now - LATERAL_WINDOW_MS)?;
+    let hint = (recent >= LATERAL_BUSY).then(|| format!("{recent} messages entre vous en 10 minutes : n’en ajoute que s’il le faut."));
+    // Un délégué finit avant la réponse : elle ira à la conversation en haut de la chaîne.
+    let root = crate::agents::delegation::root_coordinator(state, conversation);
+    let conversation = root.as_deref().unwrap_or(conversation);
     if let Some(reply_to) = &reply_to {
         let asked: Option<String> = db
             .query_row(
@@ -1178,7 +1164,10 @@ fn send_lateral(state: &AppState, conversation: &str, kind: &str, args: &Value) 
     state.emit(LATERAL_EVENT, json!({ "id": id }));
     Ok(json!({
         "id": id,
-        "next": if kind == "question" {
+        "hint": hint,
+        "next": if kind == "question" && root.is_some() {
+            format!("Question transmise à {}. Sa réponse arrivera à ta coordinatrice : finis ta tâche sans l’attendre.", target.definition.name)
+        } else if kind == "question" {
             format!("Question transmise à {}. Sa réponse arrivera plus tard, comme un message : termine ton tour.", target.definition.name)
         } else {
             format!("Information transmise à {}.", target.definition.name)
@@ -1246,6 +1235,17 @@ pub fn claim_lateral(state: &AppState) -> AppResult<Value> {
 // Outils des agents
 // ---------------------------------------------------------------------------------------------------------------
 
+/// La case « Réunions » de la fiche.
+fn hears(definition: &Definition) -> bool {
+    crate::agent_capabilities::granted(definition).iter().any(|capability| capability == "meetings")
+}
+
+/// L’agent peut-il allumer le micro (`meeting_start`) ? Alfred et Builder oui ; un agent à fiche, si sa case
+/// « Réunions » est cochée. C’est la seule case de la fiche qu’Alfred applique lui-même (AP-101).
+pub fn microphone(state: &AppState, agent: &str) -> bool {
+    agent == ALFRED || agent == BUILDER || find(state, agent).ok().flatten().is_some_and(|found| hears(&found.definition))
+}
+
 /// Pour les tests des autres domaines : `conversation` est tenue par `agent`.
 #[cfg(test)]
 pub fn bind_for_test(state: &AppState, conversation: &str, agent: &str) {
@@ -1306,11 +1306,9 @@ fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> 
             "inputSchema": { "type": "object", "properties": properties, "required": required } })
 }
 
-/// Outils des agents, pour une conversation ouverte par l’utilisateur (ni page, ni délégué pour les échanges).
-pub fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
-    let agent = agent_of(state, conversation);
-    let delegate = crate::agents::delegation::runs_for_another(state, conversation);
-    let mut list = vec![
+/// Outils des agents : les mêmes pour tous, délégué et passage d’automatisation compris (AP-101).
+pub fn tools() -> Vec<Value> {
+    vec![
         tool("agents", "Liste les agents d’Alfred : identifiant, nom, mission, état (`valid`, ou `unreadable` : fiche illisible), ses tâches en cours (`doing` : quoi, étape, depuis quand) ; pour chaque fiche, ses consignes, skills, capacités et les automatisations qui la lancent (déclencheur, compte suivi, consigne). Avant de créer un agent, regarde si l’un d’eux couvre déjà le domaine.", json!({}), &[]),
         tool(
             "propose_agent",
@@ -1338,9 +1336,7 @@ pub fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
             json!({ "path": { "type": "string" }, "text": { "type": "string" }, "append": { "type": "boolean" } }),
             &["path", "text"],
         ),
-    ];
-    if agent == ALFRED && !delegate {
-        list.push(tool(
+        tool(
             "widen_agent",
             "Élargit la mission d’un agent existant et le renomme, quand ses skills couvrent une demande que son nom ou sa mission ne disent pas (« Mails », dont le skill lit aussi l’agenda, devient « Outlook »). Seuls le nom, la mission et l’icône changent : ni skill, ni droit, ni consigne. Dis-le ensuite à l’utilisateur en une phrase. `undo` annule le dernier changement.",
             json!({
@@ -1348,34 +1344,26 @@ pub fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
                 "icon": { "enum": icon_names() }, "undo": { "type": "boolean" },
             }),
             &["id"],
-        ));
-    }
-    // Toute conversation qui n’est ni un délégué ni une page confie une mission à un agent, sans passer par Alfred
-    // (passage obligé retiré le 2026-12-22, `docs/garde-fous.md`). Un passage aussi.
-    if !delegate || crate::agent_tools::plain_passage_of(state, conversation) {
-        list.push(tool(
+        ),
+        tool(
             "send_to_agent",
-            "Confie une mission à un agent, même courte : elle avance dans son fil, et son compte rendu revient ici comme un message. `agent` : l’agent du métier (`alfred agents` les liste). `mission` : l’objectif complet (il ne voit pas cette conversation). `key` : titre court montré à l’utilisateur (« Lire les mails »). Sans agent qui couvre la demande, un worker est un sous-agent de ton harnais, lancé ici ; le travail sur un module qui a son propre modèle (erreur `module-model`) passe par `alfred delegate` avec `module`. Termine ton tour ensuite.",
+            "Confie une mission à un agent, même courte : elle avance dans son fil, et son compte rendu revient ici comme un message. `agent` : l’agent du métier (`alfred agents` les liste). `mission` : l’objectif complet (il ne voit pas cette conversation). `key` : titre court montré à l’utilisateur (« Lire les mails »). Sans agent qui couvre la demande, un worker est un sous-agent de ton harnais, lancé ici ; le travail sur un module secret (erreur `module-model`) passe par `alfred delegate` avec `module`. Termine ton tour ensuite.",
             json!({ "mission": { "type": "string" }, "agent": { "type": "string" }, "key": { "type": "string" } }),
             &["mission", "agent"],
-        ));
-    }
-    // Un passage d’automatisation parle aux agents comme son agent dans son fil (AP-93, AP-94).
-    if agent != ALFRED && (!delegate || crate::agent_tools::plain_passage_of(state, conversation)) {
-        list.push(tool(
+        ),
+        tool(
             "ask_agent",
-            "Pose une question à un autre agent (pas à Alfred). Sa réponse arrive plus tard dans cette conversation, comme un message. Pour lui confier un travail : `send_to_agent`.",
+            "Pose une question à un autre agent, ou à Alfred. Sa réponse arrive plus tard dans cette conversation, comme un message. Pour lui confier un travail : `send_to_agent`.",
             json!({ "agent": { "type": "string" }, "question": { "type": "string" } }),
             &["agent", "question"],
-        ));
-        list.push(tool(
+        ),
+        tool(
             "tell_agent",
             "Donne une information à un autre agent, ou répond à sa question (`replyTo` : l’identifiant de la question). Pour lui confier un travail : `send_to_agent`.",
             json!({ "agent": { "type": "string" }, "text": { "type": "string" }, "replyTo": { "type": "string" } }),
             &["agent", "text"],
-        ));
-    }
-    list
+        ),
+    ]
 }
 
 const TOOL_NAMES: [&str; 8] = ["agents", "propose_agent", "widen_agent", "notebook_read", "notebook_write", "send_to_agent", "ask_agent", "tell_agent"];
@@ -1451,7 +1439,9 @@ pub(crate) fn send_to_agent(state: &AppState, conversation: &str, args: &Value) 
         return Err(AppError::new("Un agent ne s’écrit pas à lui-même."));
     }
     if target == ALFRED {
-        return Err(AppError::new("Pour Alfred, `alfred request_mission` : il choisit l’agent et lui confie la demande."));
+        // Alfred reçoit une demande, qu’il confie ou mène.
+        let reason = format!("{} la confie à Alfred.", find(state, &from)?.map_or_else(|| from.clone(), |agent| agent.definition.name));
+        return crate::agent_missions::request_mission(state, conversation, &json!({ "mission": arg::<String>(args, "mission")?, "reason": reason }));
     }
     let agent = usable(state, &target)?;
     let mission = trimmed(&arg::<String>(args, "mission")?);
@@ -1460,8 +1450,9 @@ pub(crate) fn send_to_agent(state: &AppState, conversation: &str, args: &Value) 
         .filter(|key| !key.is_empty())
         .unwrap_or_else(|| format!("{} · {}", agent.definition.name, crate::hex::encode(&rand::random::<[u8; 2]>())));
     let task = json!({ "tasks": [{ "key": key, "goal": mission, "agent": target }] });
-    // Un passage attend ses tâches dans son tour : la suite de la délégation le lui dit.
-    let passage = crate::agent_tools::plain_passage_of(state, conversation);
+    // Un passage ou un délégué attend ses tâches dans son tour : la suite de la délégation le lui dit.
+    let passage = crate::agent_tools::plain_passage_of(state, conversation)
+        || crate::agents::delegation::is_delegate_conversation(state, conversation);
     match crate::agents::delegation::call(state, conversation, "delegate", &task) {
         Some(result) if passage => result,
         Some(result) => result.map(|mut value| {
@@ -1808,15 +1799,17 @@ mod tests {
     }
 
     #[test]
-    fn agents_exchange_questions_and_information_under_a_cap_per_pair() {
+    fn agents_exchange_questions_and_information_without_a_cap() {
         let (state, _dir) = test_state();
         let veille = new_agent(&state, "Veille");
         let compta = new_agent(&state, "Compta");
         bind(&state, "c-veille", &veille).unwrap();
         bind(&state, "c-compta", &compta).unwrap();
-        // Alfred confie, il ne questionne pas ; un agent n’écrit pas à Alfred.
-        assert!(send_lateral(&state, "c-alfred", "question", &json!({ "agent": veille, "question": "?" })).is_err());
-        assert!(send_lateral(&state, "c-veille", "question", &json!({ "agent": ALFRED, "question": "?" })).is_err());
+        // Alfred questionne un agent, un agent questionne Alfred.
+        send_lateral(&state, "c-alfred", "question", &json!({ "agent": veille, "question": "?" })).unwrap();
+        send_lateral(&state, "c-veille", "question", &json!({ "agent": ALFRED, "question": "?" })).unwrap();
+        let both = claim_lateral(&state).unwrap();
+        assert_eq!(both.as_array().unwrap().iter().map(|sent| sent["agent"].clone()).collect::<Vec<_>>(), [json!(veille), json!(ALFRED)]);
         let asked = send_lateral(&state, "c-veille", "question", &json!({ "agent": compta, "question": "Facture Durand payée ?" })).unwrap();
         let question = asked["id"].as_str().unwrap().to_string();
         let claimed = claim_lateral(&state).unwrap();
@@ -1835,16 +1828,17 @@ mod tests {
         // Une information suivante va aussi dans le fil.
         send_lateral(&state, "c-veille", "information", &json!({ "agent": compta, "text": "Durand a déménagé." })).unwrap();
         assert!(claim_lateral(&state).unwrap()[0]["conversation"].is_null());
-        // Plafond : 20 messages par paire en 10 minutes, dans les deux sens.
-        for index in 3..LATERAL_LIMIT {
-            send_lateral(&state, "c-veille", "information", &json!({ "agent": compta, "text": format!("info {index}") })).unwrap();
+        // Aucun plafond (AP-101) : au-delà de 20 messages par paire en 10 minutes, la réponse le signale, le message part.
+        for index in 3..LATERAL_BUSY {
+            let sent = send_lateral(&state, "c-veille", "information", &json!({ "agent": compta, "text": format!("info {index}") })).unwrap();
+            assert!(sent["hint"].is_null(), "{sent}");
         }
-        let capped = send_lateral(&state, "c-echanges", "information", &json!({ "agent": veille, "text": "encore" })).unwrap_err();
-        assert!(capped.message.contains("Plafond atteint"), "{}", capped.message);
+        let busy = send_lateral(&state, "c-echanges", "information", &json!({ "agent": veille, "text": "encore" })).unwrap();
+        assert!(busy["hint"].as_str().unwrap().contains("20 messages"), "{busy}");
         // Les messages plus vieux que la fenêtre ne comptent plus.
         let space = state.space().unwrap();
         lateral_db(&space).unwrap().execute("UPDATE _alfred_agent_lateral SET created_at = created_at - ?1", [LATERAL_WINDOW_MS + 1]).unwrap();
-        assert!(send_lateral(&state, "c-echanges", "information", &json!({ "agent": veille, "text": "encore" })).is_ok());
+        assert!(send_lateral(&state, "c-echanges", "information", &json!({ "agent": veille, "text": "encore" })).unwrap()["hint"].is_null());
     }
 
     #[test]
@@ -1857,10 +1851,8 @@ mod tests {
         // Un agent confie aussi une mission, sans passer par Alfred (2026-12-22) ; pas à lui-même.
         bind(&state, "c-veille", &veille).unwrap();
         assert!(send_to_agent(&state, "c-veille", &json!({ "agent": veille, "mission": "x" })).is_err());
-        let names: Vec<String> = tools(&state, "c-veille").iter().map(|tool| tool["name"].as_str().unwrap().to_string()).collect();
+        let names: Vec<String> = tools().iter().map(|tool| tool["name"].as_str().unwrap().to_string()).collect();
         assert!(names.contains(&"ask_agent".to_string()) && names.contains(&"send_to_agent".to_string()), "{names:?}");
-        let names: Vec<String> = tools(&state, "c-alfred").iter().map(|tool| tool["name"].as_str().unwrap().to_string()).collect();
-        assert!(names.contains(&"send_to_agent".to_string()) && !names.contains(&"ask_agent".to_string()), "{names:?}");
 
         let sent = send_to_agent(&state, "c-alfred", &json!({ "agent": veille, "mission": "Relance les clients en retard." })).unwrap();
         assert!(sent["next"].as_str().unwrap().contains("Mission confiée à Veille"), "{sent}");
@@ -2134,7 +2126,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn nothing_is_left_to_approve() {
         let (state, _dir) = test_state();
-        let names: Vec<String> = tools(&state, "c-solo").iter().map(|tool| tool["name"].as_str().unwrap().to_string()).collect();
+        let names: Vec<String> = tools().iter().map(|tool| tool["name"].as_str().unwrap().to_string()).collect();
         assert!(names.iter().all(|name| !name.contains("approve") && !name.contains("validate")), "{names:?}");
         assert!(!COMMANDS.contains(&"roster.approve") && !COMMANDS.contains(&"roster.decline"));
         let automation = mail_automation(&state, "Brouillon à chaque mail");

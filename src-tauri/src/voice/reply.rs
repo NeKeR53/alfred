@@ -569,10 +569,7 @@ pub fn tool() -> Value {
 }
 
 /// Outil `say` : vérifie et garde la phrase de la conversation.
-pub fn agent_tool(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
-    if crate::agents::delegation::runs_for_another(state, conversation) {
-        return Err(AppError::new("Une tâche déléguée ne parle pas à l’utilisateur : la coordinatrice lui répond."));
-    }
+pub fn agent_tool(conversation: &str, args: &Value) -> AppResult<Value> {
     let text: String = arg(args, "text")?;
     let phrase = check(&text)?;
     record(conversation, phrase.clone(), now_ms());

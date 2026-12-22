@@ -341,15 +341,20 @@ impl Registry {
         let progress = new.progress.map(check_progress).transpose()?;
         if new.owner.by_agent() {
             let conversation = new.owner.conversation().unwrap_or_default();
-            let mine = self.list.iter().filter(|known| known.owner.by_agent() && known.owner.conversation() == Some(conversation)).count();
-            if mine >= MAX_PER_CONVERSATION {
-                return Err(AppError::new(format!(
-                    "Tu as déjà {mine} activités en cours ({MAX_PER_CONVERSATION} au plus) : termine celles qui sont finies (`activity_end`) avant d’en ouvrir une autre."
-                )));
+            let mine = |known: &Activity| known.owner.by_agent() && known.owner.conversation() == Some(conversation);
+            // Aucun refus (AP-101) : à l’écran plein, la plus ancienne activité de l’agent laisse sa place.
+            if self.list.iter().filter(|known| mine(known)).count() >= MAX_PER_CONVERSATION {
+                if let Some(oldest) = self.list.iter().position(mine) {
+                    self.list.remove(oldest);
+                }
             }
         }
         if self.list.len() >= MAX_TOTAL {
-            return Err(AppError::new(format!("{MAX_TOTAL} activités sont déjà en cours dans la pastille.")));
+            let oldest = self.list.iter().position(|known| known.owner.by_agent());
+            let Some(oldest) = oldest else {
+                return Err(AppError::new(format!("{MAX_TOTAL} activités sont déjà en cours dans la pastille.")));
+            };
+            self.list.remove(oldest);
         }
         let id = format!("act-{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
         self.list.push(Activity {
@@ -918,7 +923,7 @@ pub fn tools() -> Vec<Value> {
             "name": "activity_start",
             "group": "pastille",
             "description": format!(
-                "Montre dans la pastille d’Alfred, en bas de l’écran, un travail que tu mènes en arrière-plan, pendant que l’utilisateur fait autre chose : « J’écoute la réunion », « Je lis vos mails non lus ». Crée tes états à la volée, plusieurs à la fois ({MAX_PER_CONVERSATION} au plus). Libellé ≤ {MAX_LABEL} caractères, à la première personne, au présent ; précision ≤ {MAX_DETAIL}. Un texte trop long est refusé : reformule, ne coupe pas. Par défaut, l’activité se ferme à la fin de ton tour ; `lasts: \"conversation\"` la garde après ton tour (travail de fond que tu suis), jusqu’à `activity_end`, la fermeture de ta session, ou {DEFAULT_MINUTES} minutes sans `activity_update` (`minutes` change ce délai, {MAX_MINUTES} au plus). L’utilisateur peut l’arrêter : ton tour est alors interrompu. Rend `activity`, l’identifiant à passer aux deux autres outils."
+                "Montre dans la pastille d’Alfred, en bas de l’écran, un travail que tu mènes en arrière-plan, pendant que l’utilisateur fait autre chose : « J’écoute la réunion », « Je lis vos mails non lus ». Crée tes états à la volée, plusieurs à la fois ({MAX_PER_CONVERSATION} à l’écran ; au-delà, la plus ancienne laisse sa place). Libellé ≤ {MAX_LABEL} caractères, à la première personne, au présent ; précision ≤ {MAX_DETAIL}. Un texte trop long est refusé : reformule, ne coupe pas. Par défaut, l’activité se ferme à la fin de ton tour ; `lasts: \"conversation\"` la garde après ton tour (travail de fond que tu suis), jusqu’à `activity_end`, la fermeture de ta session, ou {DEFAULT_MINUTES} minutes sans `activity_update` (`minutes` change ce délai, {MAX_MINUTES} au plus). L’utilisateur peut l’arrêter : ton tour est alors interrompu. Rend `activity`, l’identifiant à passer aux deux autres outils."
             ),
             "inputSchema": { "type": "object", "required": ["label", "kind"], "additionalProperties": false, "properties": {
                 "label": { "type": "string", "maxLength": MAX_LABEL },
@@ -1186,13 +1191,14 @@ mod tests {
     }
 
     #[test]
-    fn an_agent_has_eight_activities_at_most() {
+    fn a_ninth_activity_takes_the_place_of_the_oldest() {
         let mut registry = Registry::default();
         for i in 0..MAX_PER_CONVERSATION {
             registry.start(agent(&format!("Activité {i}"), "c1"), 0).unwrap();
         }
-        let refused = registry.start(agent("Une de trop", "c1"), 0).unwrap_err();
-        assert!(refused.message.contains("activity_end"), "{}", refused.message);
+        registry.start(agent("Une de plus", "c1"), 0).unwrap();
+        let labels: Vec<&str> = registry.list.iter().map(|known| known.label.as_str()).collect();
+        assert!(labels.len() == MAX_PER_CONVERSATION && !labels.contains(&"Activité 0") && labels.contains(&"Une de plus"), "{labels:?}");
         assert!(registry.start(agent("Autre conversation", "c2"), 0).is_ok());
         // Le cœur n’entre pas dans le plafond d’un agent.
         let meeting = New { owner: Owner::Meeting("m1".into()), ..agent("J’écoute la réunion", "c1") };

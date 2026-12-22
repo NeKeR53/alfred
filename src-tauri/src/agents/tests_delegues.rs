@@ -1,6 +1,6 @@
 //! Délégués d’un agent à fiche et d’un passage d’automatisation (AP-22 à AP-26, `docs/agents-et-pastille.md`) :
-//! le périmètre de la fiche jusqu’aux règles de chaque harnais, tout agent confie à un autre agent, un délégué ne
-//! parle à personne, un passage délègue dans ses limites et ses délégués s’arrêtent avec lui.
+//! les dossiers et les skills de la fiche jusqu’aux règles de chaque harnais, tout agent confie à un autre agent, un
+//! délégué délègue aussi, et ce qu’un délégué ou un passage a confié s’arrête avec lui.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use super::claude::{absolute_rule, claude_arguments, claude_options};
 use super::codex::{fence_profile, toml_string};
-use super::delegation::{self, attach, claim, report, DELEGATE_FORBIDDEN};
+use super::delegation::{self, attach, claim, report};
 use super::opencode::enclosure::folder_rules;
 use super::session::{apply_agent_fence, Autonomy, StartOptions};
 use crate::agent_skill_fence::AgentFolder;
@@ -71,8 +71,8 @@ fn veille(state: &AppState) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
 }
 
 /// Le délégué d’un agent à fiche est cet agent : ses skills, ses dossiers au même niveau, ses capacités, ses
-/// permissions, et le harnais et le modèle de sa coordinatrice, pour Claude, Codex et OpenCode. Il ne choisit ni
-/// harnais, ni modèle, ni module.
+/// permissions, et le harnais et le modèle de sa coordinatrice, pour Claude, Codex et OpenCode. Aucun skill ne lui est
+/// fermé (AP-101).
 #[test]
 fn a_card_delegate_keeps_the_card_perimeter_on_every_harness() {
     let (state, _dir) = test_state();
@@ -99,7 +99,7 @@ fn a_card_delegate_keeps_the_card_perimeter_on_every_harness() {
         folders.sort();
         assert_eq!(folders, vec![AgentFolder { path: factures.clone(), writable: false }, AgentFolder { path: rapports.clone(), writable: true }]);
         assert!(options.skill_dirs.contains(&text(&meteo)), "{:?}", options.skill_dirs);
-        assert!(options.denied_dirs.contains(&text(&secret)), "{:?}", options.denied_dirs);
+        assert!(!options.skill_dirs.contains(&text(&secret)), "la fiche ne nomme pas « secret » : rien ne le ferme non plus");
         match provider {
             "claude" => {
                 let args = claude_arguments(&claude_options(&options, Vec::new()), Some(4242), None).unwrap();
@@ -120,24 +120,21 @@ fn a_card_delegate_keeps_the_card_perimeter_on_every_harness() {
                 assert!(has(&factures_text, "deny") && has(&rapports_text, "allow"), "{rules:?}");
             }
         }
-        // Capacités de la fiche : Documents seulement. L’écoute suit la case « Réunions » de l’agent.
-        assert!(crate::agent_capabilities::refuses(&state, &child, "meeting_start").is_some());
-        assert!(crate::agent_capabilities::refuses(&state, &child, "read_document").is_none());
-        // Sa charte : un délégué de Veille, qui ne parle à personne.
+        // L’écoute du micro suit la case « Réunions » de l’agent.
+        assert!(!crate::agent_roster::microphone(&state, &crate::agent_roster::agent_of(&state, &child)));
+        // Sa charte : un délégué de Veille, avec tous ses droits.
         let charter = crate::agent_roster::bind(&state, &child, "veille").unwrap()["instructions"].as_str().unwrap().to_string();
         assert!(charter.contains("Tu es un délégué de Veille") && charter.contains("meteo"), "{charter}");
-        assert!(!charter.contains("ask_agent --agent") && !charter.contains("request_mission --agent"), "{charter}");
+        assert!(charter.contains("Tu as tous ses droits") && charter.contains("alfred ask_agent"), "{charter}");
     }
-    // Ni harnais, ni modèle, ni module choisis par la tâche.
-    for (field, value) in [("provider", "claude"), ("model", "sonnet"), ("module", "notes")] {
-        let mut task = json!({ "key": "x", "goal": "y" });
-        task[field] = json!(value);
-        let refused = delegation::call(&state, "c-veille-claude", "delegate", &json!({ "tasks": [task] })).unwrap().unwrap_err();
-        assert!(refused.message.contains("Retire"), "{field} : {}", refused.message);
-    }
-    // La charte dit que ses workers sont des sous-agents de son harnais (AP-87), qui ne parlent à aucun agent.
+    // La tâche choisit son harnais et son modèle, comme chez Alfred.
+    let chosen = json!({ "tasks": [{ "key": "x", "goal": "y", "provider": "claude", "model": "sonnet" }] });
+    delegation::call(&state, "c-veille-claude", "delegate", &chosen).unwrap().unwrap();
+    let task = claimed(&state, "c-veille-claude").remove(0);
+    assert_eq!((task["agent"].as_str(), task["model"].as_str()), (Some("veille"), Some("sonnet")), "{task}");
+    // La charte dit que ses workers sont des sous-agents de son harnais (AP-87), avec ses droits.
     let charter = crate::agent_roster::bind(&state, "c-veille-claude", "veille").unwrap()["instructions"].as_str().unwrap().to_string();
-    assert!(charter.contains("lance des sous-agents de ton harnais") && charter.contains("`ask_agent`, `tell_agent`"), "{charter}");
+    assert!(charter.contains("lance des sous-agents de ton harnais") && charter.contains("Ils ont tes droits"), "{charter}");
 }
 
 /// L’autonomie du délégué ne dépasse jamais celle de sa coordinatrice : celle de sa session, sinon celle
@@ -228,40 +225,46 @@ fn an_agent_entrusts_a_task_to_another_agent_directly() {
     assert_eq!(traces(), before + 2, "la mission confiée par Alfred en laisse un");
 }
 
-/// Un délégué, d’Alfred comme d’un agent à fiche, ne délègue pas et n’a pas de fil à lui : ces outils lui sont refusés à
-/// l’appel et absents de sa liste. Le reste lui est ouvert, comme à sa coordinatrice (garde-fous retirés le 2026-12-22).
+/// Un délégué, d’Alfred comme d’un agent à fiche, a les mêmes outils que sa coordinatrice et délègue à son tour
+/// (AP-101). Personne ne le relance : il attend ses tâches dans son tour, et elles s’arrêtent avec lui.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_delegate_has_the_tools_of_its_coordinator_but_no_thread_of_its_own() {
+async fn a_delegate_has_every_tool_and_what_it_entrusts_stops_with_it() {
     let (state, _dir) = test_state();
     crate::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Gère les mails." })).unwrap();
-    crate::agent_roster::save_by_user(&state, &json!({ "id": "jira", "name": "Jira", "mission": "Gère Jira." })).unwrap();
     crate::agent_roster::bind(&state, "c-mails", "mails").unwrap();
-    let one = json!({ "tasks": [{ "key": "a", "goal": "x" }] });
+    let names = |conversation: &str| -> Vec<String> {
+        crate::agent_tools::tools(&state, conversation).iter().filter_map(|tool| tool["name"].as_str().map(str::to_string)).collect()
+    };
+    let one = |key: &str| json!({ "tasks": [{ "key": key, "goal": "x" }] });
     for (parent, child) in [("c-alfred", "d-alfred"), ("c-mails", "d-mails")] {
-        delegation::set_coordinator(&state, parent, true, &state.space().unwrap().root.to_string_lossy(), "espace-de-travail").unwrap();
-        delegation::call(&state, parent, "delegate", &one).unwrap().unwrap();
-        attach(&state, claimed(&state, parent)[0]["id"].as_str().unwrap(), child).unwrap();
-        let args = json!({ "agent": "jira", "request": "x", "decision": "confier", "tasks": [{ "key": "b", "goal": "y" }] });
-        for name in DELEGATE_FORBIDDEN {
-            let refused = crate::agent_tools::call_tool(&state, child, name, &args).await.unwrap_err();
-            assert!(refused.message.contains("délégué"), "{child} · {name} : {}", refused.message);
-        }
-        let listed: Vec<String> =
-            crate::agent_tools::tools(&state, child).iter().filter_map(|tool| tool["name"].as_str().map(str::to_string)).collect();
-        assert!(DELEGATE_FORBIDDEN.iter().all(|name| !listed.iter().any(|tool| tool == name)), "{child} : {listed:?}");
-        for open in ["memory_note", "notebook_write", "create_automation"] {
-            assert!(listed.iter().any(|tool| tool == open), "{child} · {open} : {listed:?}");
-        }
+        delegation::set_coordinator(&state, parent, true, &text(&state.space().unwrap().root), "espace-de-travail").unwrap();
+        delegation::call(&state, parent, "delegate", &one("a")).unwrap().unwrap();
+        let task = claimed(&state, parent)[0]["id"].as_str().unwrap().to_string();
+        attach(&state, &task, child).unwrap();
+        assert_eq!(names(child), names(parent), "{child}");
         let noted = crate::agent_tools::call_tool(&state, child, "notebook_write", &json!({ "path": "suivi.md", "text": "Vu." })).await;
         assert!(noted.is_ok(), "{child} : {noted:?}");
+
+        // Il délègue : la réponse lui dit d’attendre dans son tour.
+        let sent = crate::agent_tools::call_tool(&state, child, "delegate", &one("b")).await.unwrap();
+        assert!(sent["next"].as_str().unwrap().contains("task_status --wait"), "{sent}");
+        let below = claimed(&state, child).remove(0);
+        let grandchild = format!("{child}-bis");
+        attach(&state, below["id"].as_str().unwrap(), &grandchild).unwrap();
+        assert_eq!(delegation::root_coordinator(&state, &grandchild).as_deref(), Some(parent), "l’utilisateur lit la conversation du haut");
+        // Sa tâche finie, celle qu’il a confiée s’arrête, et rien ne le relance.
+        report(&state, &task, &json!({ "status": "success", "summary": "Fait." }), "").unwrap();
+        let after = claim(&state, None, &[], &[]).unwrap();
+        assert!(after.iter().any(|task| task["launch"] == "stop" && task["conversation"] == grandchild.as_str()), "{after:?}");
+        assert!(!after.iter().any(|task| task["launch"] == "report" && task["coordinator"] == child), "{after:?}");
     }
 }
 
-/// Un passage d’automatisation délègue dans son périmètre (ni agent, ni harnais, ni mode complet), sans plafond de
-/// tâches (retiré le 2026-12-22). Ses délégués gardent le passage ; il les attend dans son tour, sans être relancé, et
+/// Un passage d’automatisation délègue comme un fil : harnais au choix, sans plafond de tâches ; un mode au-dessus du
+/// sien est ramené au sien (AP-101). Ses délégués gardent le passage ; il les attend dans son tour, sans être relancé, et
 /// ceux qui travaillent encore s’arrêtent avec lui.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_automation_run_delegates_within_its_limits() {
+async fn an_automation_run_delegates_like_a_thread() {
     let (state, _dir) = test_state();
     let scope = crate::app_db::AgentScope { module: "automatisation:tri".into(), ..Default::default() };
     crate::app_db::set_agent_scope(&state.app_db.lock().unwrap(), "auto-tri", &scope).unwrap();
@@ -269,14 +272,8 @@ async fn an_automation_run_delegates_within_its_limits() {
     let listed = crate::agent_tools::tools(&state, "auto-tri");
     assert!(listed.iter().any(|tool| tool["name"] == "delegate") && listed.iter().any(|tool| tool["name"] == "task_status"));
     let tasks = |keys: &[&str]| json!({ "tasks": keys.iter().map(|key| json!({ "key": key, "goal": format!("Trier {key}") })).collect::<Vec<_>>() });
-    for (bad, expected) in [
-        (json!({ "key": "a", "goal": "x", "provider": "claude" }), "Retire"),
-        (json!({ "key": "a", "goal": "x", "mode": "complet" }), "mode complet"),
-    ] {
-        let refused = crate::agent_tools::call_tool(&state, "auto-tri", "delegate", &json!({ "tasks": [bad] })).await.unwrap_err();
-        assert!(refused.message.contains(expected), "{}", refused.message);
-    }
-    let first = crate::agent_tools::call_tool(&state, "auto-tri", "delegate", &tasks(&["a", "b", "c"])).await.unwrap();
+    let chosen = json!({ "tasks": [{ "key": "a", "goal": "x", "provider": "claude" }, { "key": "b", "goal": "x", "mode": "complet" }, { "key": "c", "goal": "x" }] });
+    let first = crate::agent_tools::call_tool(&state, "auto-tri", "delegate", &chosen).await.unwrap();
     assert!(first["next"].as_str().unwrap().contains("task_status --wait"), "{first}");
     crate::agent_tools::call_tool(&state, "auto-tri", "delegate", &tasks(&["d", "e", "f"])).await.unwrap();
 
@@ -286,12 +283,11 @@ async fn an_automation_run_delegates_within_its_limits() {
     for (i, task) in ready.iter().enumerate() {
         attach(&state, task["id"].as_str().unwrap(), &format!("d-tri-{i}")).unwrap();
     }
-    // Le délégué garde le passage, avec les outils de son agent (garde-fou retiré le 2026-12-22), mais ne délègue pas.
+    // Le délégué garde le passage, avec les outils de son agent ; il délègue aussi (AP-101).
     assert_eq!(crate::agent_tools::scope_of(&state, "d-tri-0").unwrap().module, "automatisation:tri");
     let names: Vec<String> =
         crate::agent_tools::tools(&state, "d-tri-0").iter().filter_map(|tool| tool["name"].as_str().map(str::to_string)).collect();
-    assert!(!names.iter().any(|name| name == "delegate"), "{names:?}");
-    assert!(["create_automation", "memory_note"].iter().all(|open| names.iter().any(|name| name == open)), "{names:?}");
+    assert!(["create_automation", "memory_note", "delegate"].iter().all(|open| names.iter().any(|name| name == open)), "{names:?}");
     // Un rapport ne relance pas le passage : il attend ses délégués dans son tour.
     for task in &ready[..5] {
         let reported = report(&state, task["id"].as_str().unwrap(), &json!({ "status": "success", "summary": "Trié." }), "").unwrap();

@@ -69,7 +69,7 @@ export function conversationTree(
     const node = nodes.get(header.id);
     if (!node) continue;
     const coordinator = header.parent ? byId.get(header.parent) : undefined;
-    // Un délégué ne délègue jamais ; si cela arrivait, le petit-enfant resterait en haut plutôt qu’au troisième niveau.
+    // Ce qu’un délégué a confié reste en haut plutôt qu’au troisième niveau.
     if (coordinator && !coordinator.parent && coordinator.id !== header.id)
       nodes.get(coordinator.id)?.delegates.push(node);
     else {

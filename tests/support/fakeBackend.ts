@@ -894,7 +894,7 @@ export class FakeBackend {
     "webhooks.list": () => clone(this.webhooks),
     "schedules.list": () => clone(this.schedules),
     // Page Activité : l’entrée de la barre latérale lit ce qui tourne seul (vide ici).
-    "automations.list": () => ({ automations: [], functions: [], baseUrl: null, maxAgentMinutes: 120 }),
+    "automations.list": () => ({ automations: [], functions: [], baseUrl: null, maxAgentMinutes: 1440 }),
     // Ouvrir la page Activité marque vus les échecs des automatisations (A-32) : aucun ici.
     "automations.seen": () => ({ cleared: 0 }),
     "journal.recentRuns": () => ({}),

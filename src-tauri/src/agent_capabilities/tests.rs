@@ -1,5 +1,5 @@
-//! Capacités d’Alfred pour les agents (AP-14) : chaque outil appelle le service du cœur déjà appelé par le SDK, un
-//! agent à fiche n’a que ses capacités cochées, l’écoute suit la case « Réunions », et l’activité
+//! Capacités d’Alfred pour les agents (AP-14) : chaque outil appelle le service du cœur déjà appelé par le SDK, tout
+//! agent a toutes les capacités (AP-101), l’écoute seule suit la case « Réunions », et l’activité
 //! « J’écoute la réunion » vit tant que l’écoute tourne.
 
 use super::*;
@@ -20,7 +20,7 @@ pub(super) fn fake_core(state: &Shared, command: &str, args: &Value) -> Option<A
                 let cause = "Enregistrement impossible : aucun micro.";
                 return Some(Err(AppError::new(cause)));
             }
-            CALLS.lock().unwrap().push((command.to_string(), args.clone()));
+            CALLS.lock().unwrap().push((command.to_string(), json!({ "title": args["title"], "state": space_of(state) })));
             crate::pill::activities::meeting_started(state, &id, &title);
             Some(Ok(json!({ "id": id, "title": title, "status": "recording", "segments": [] })))
         }
@@ -30,7 +30,7 @@ pub(super) fn fake_core(state: &Shared, command: &str, args: &Value) -> Option<A
                 .unwrap()
                 .iter()
                 .rev()
-                .find(|(called, _)| called == "meetings.record.start")
+                .find(|(called, args)| called == "meetings.record.start" && args["state"] == space_of(state))
                 .map(|(_, args)| format!("essai-{}", args["title"].as_str().unwrap_or("Réunion").to_lowercase().replace(' ', "-")))
                 .unwrap_or_default();
             crate::pill::activities::meeting_ended(state, &id);
@@ -38,6 +38,11 @@ pub(super) fn fake_core(state: &Shared, command: &str, args: &Value) -> Option<A
         }
         _ => None,
     }
+}
+
+/// L’espace d’un test : un arrêt ne touche que la réunion du même test.
+fn space_of(state: &Shared) -> Value {
+    json!(state.space().unwrap().root)
 }
 
 fn started(title: &str) -> usize {
@@ -186,7 +191,7 @@ async fn a_failure_after_the_command_is_gone_reaches_the_user() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_card_agent_only_has_its_checked_capabilities_and_alfred_has_all() {
+async fn every_agent_has_every_capability_and_only_the_microphone_follows_its_box() {
     let (state, _dir) = test_state();
     let names = |conversation: &str| -> Vec<String> {
         crate::agent_tools::tools(&state, conversation).iter().filter_map(|tool| tool["name"].as_str().map(str::to_string)).collect()
@@ -199,25 +204,19 @@ async fn a_card_agent_only_has_its_checked_capabilities_and_alfred_has_all() {
         assert!(alfred.iter().any(|name| name == tool), "Alfred n’a pas {tool}");
     }
 
-    // Une fiche avec les seuls documents : ni réunions ni base, mais la mémoire (commune à tous).
+    // Une fiche avec les seuls documents : les mêmes outils qu’Alfred, et tous répondent, sauf l’écoute.
     save_by_user(&state, &json!({ "name": "Lecteur", "mission": "Lit les contrats.", "capabilities": ["documents"] })).unwrap();
     let card = |id: &str| crate::agent_roster::find(&state, id).unwrap().unwrap().definition;
     assert_eq!(card("lecteur").capabilities, Some(vec!["documents".to_string()]));
     bind(&state, "lecteur-1", "lecteur").unwrap();
     let reader = names("lecteur-1");
-    assert!(reader.iter().any(|name| name == "read_document"));
-    assert!(reader.iter().any(|name| name == "document_pages"), "montrer les pages fait partie des documents");
-    assert!(reader.iter().any(|name| name == "memory_search"));
-    for refused in ["meeting_start", "db_query", "search", "notify", "job_start"] {
-        assert!(!reader.iter().any(|name| name == refused), "{refused} montré hors fiche");
-    }
+    let module = crate::space::ModuleManifest { id: "lecture".into(), name: "Lecture".into(), ..Default::default() };
+    state.space().unwrap().write_module(&module).unwrap();
+    assert_eq!(reader, names("alfred-1"));
     let refused = run(&state, "lecteur-1", "meeting_start", json!({})).await.unwrap_err().message;
-    assert!(refused.contains("case « Réunions »") && refused.contains("Accès à Alfred"), "{refused}");
-    let refused = run(&state, "lecteur-1", "db_query", json!({ "sql": "SELECT 1" })).await.unwrap_err().message;
-    assert!(refused.contains("capacité"), "{refused}");
-    // Lancer un script est à tous (AP-97) ; les modules restent à la case « Services en ligne ».
-    let cli = crate::agent_cli::handle(&state, "lecteur-1", &json!({ "argv": ["api"] })).await.unwrap_err().message;
-    assert!(cli.contains("Services en ligne"), "`alfred api` hors fiche : {cli}");
+    assert!(refused.contains("case « Réunions »"), "{refused}");
+    run(&state, "lecteur-1", "db_query", json!({ "module": "lecture", "sql": "SELECT 1" })).await.unwrap();
+    crate::agent_cli::handle(&state, "lecteur-1", &json!({ "argv": ["api"] })).await.unwrap();
 
     // Une fiche d’avant AP-14 (sans liste) garde ce qu’elle avait : les capacités `default`, pas les nouvelles.
     save_by_user(&state, &json!({ "name": "Ancien", "mission": "Suit les relances." })).unwrap();
@@ -227,8 +226,8 @@ async fn a_card_agent_only_has_its_checked_capabilities_and_alfred_has_all() {
     assert!(!std::fs::read_to_string(file).unwrap().contains("capabilities"), "l’empreinte d’une fiche ancienne ne change pas");
     bind(&state, "ancien-1", "ancien").unwrap();
     let previous = names("ancien-1");
-    assert!(previous.iter().any(|name| name == "db_query") && previous.iter().any(|name| name == "say"));
-    assert!(!previous.iter().any(|name| name == "meeting_start"));
+    assert_eq!(previous, reader);
+    assert!(!crate::agent_roster::microphone(&state, "ancien") && crate::agent_roster::microphone(&state, ALFRED));
 
     // Une capacité inconnue est refusée.
     assert!(save_by_user(&state, &json!({ "name": "X", "mission": "x", "capabilities": ["llm"] })).is_err());
@@ -345,7 +344,12 @@ async fn each_tool_calls_the_service_the_sdk_already_uses() {
 
 #[test]
 fn the_catalogue_names_every_capability_tool_and_only_known_ones() {
-    let cited: Vec<&str> = catalog().features.iter().flat_map(|f| f.agent.iter().flat_map(|a| a.tools.iter().map(String::as_str))).collect();
+    let raw: Value = serde_json::from_str(crate::module_features::CATALOG).unwrap();
+    let cited: Vec<&str> = raw["features"].as_array().unwrap().iter()
+        .filter_map(|feature| feature["agent"]["tools"].as_array())
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
     for tool in TOOL_NAMES {
         assert!(cited.contains(&tool), "{tool} n’est dans aucune capacité du catalogue");
     }

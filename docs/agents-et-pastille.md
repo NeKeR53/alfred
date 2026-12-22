@@ -337,6 +337,7 @@ Raison : un assistant personnel ne doit pas faire redire les mêmes faits à cha
   garde le contexte du menu stable. Mesure (faux cœur, parcours des budgets) : démarrage 324 montés / 1335 rendus
   (budget 392 / 1569), Suivi 270 / 350 (295 / 523), Activité 297 / 390 (302 / 523), Réglages fermés 307 / 191
   (308 / 191), Marketplaces 378 / 249 (405 / 279). Aucun budget relevé.
+- *Remplacé par AP-101 (2026-12-22) : plus aucun skill fermé, avec aucun harnais. Ce qui suit dit l’état d’avant.*
 - Skills imposés : à chaque ouverture de session d’un agent à fiche, le cœur calcule sa clôture
   (`src-tauri/src/agent_skill_fence.rs`). Racines de skills : `skills/` de l’espace, skills installés par APM, ceux
   des modules et ceux des plugins (`~/.claude/plugins`, `CODEX_HOME/plugins`). Une racine sans skill permis est
@@ -369,7 +370,7 @@ Raison : un assistant personnel ne doit pas faire redire les mêmes faits à cha
   entrée).
 - Non vérifié : la vraie application, Windows sur un vrai poste, un vrai harnais Claude avec la clôture.
 
-**OpenCode à parité (AP-6, 2026-12-20).**
+**OpenCode à parité (AP-6, 2026-12-20).** *Les refus de lecture des skills sont retirés par AP-101 ; le bac à sable reste.*
 
 Alexandre tient à OpenCode autant qu’à Claude Code et Codex. Un agent à fiche sous OpenCode est maintenant clos par
 le système, et plus seulement par les règles d’OpenCode.
@@ -430,7 +431,7 @@ le système, et plus seulement par les règles d’OpenCode.
   dans le bac à sable (écriture ouverte ou fermée ; ACE de modification ou de lecture sous Windows). Le dossier d’un
   skill permis suit déjà ce chemin en lecture seule, le dossier des échanges en lecture-écriture : l’essai réel les
   vérifie. AP-16 n’a qu’à remplir `SkillFence.folders` depuis la fiche.
-- Vérifié avec le vrai OpenCode 2.5.1 sur ce Mac (`an_enclosed_agent_reads_only_its_folders`, vraie fiche, Autonomie
+- Vérifié avec le vrai OpenCode 2.5.1 sur ce Mac (essai d’alors ; depuis AP-101, `an_enclosed_agent_reads_every_skill_and_writes_only_in_its_folders`, vraie fiche, Autonomie
   totale, faux modèle) : le skill permis se lit ; l’autre skill de l’espace est refusé par la règle ; un skill
   personnel et un skill d’OpenCode (`~/.config/opencode/skills`) le sont par le bac à sable ; `cat` par le shell :
   « Operation not permitted » ; `grep` ne trouve que le skill permis ; l’outil `skill` n’est pas proposé au modèle ;
@@ -2804,6 +2805,25 @@ Pourtant je l’ai permis dans la fiche. » Règle d’Alexandre : « Zéro gard
 - **Erreurs.** Le code et `stderr` du programme, au script et au Journal. Un nom inconnu donne la ligne à écrire.
 - **Non vérifié.** Le vrai skill `olk`, Outlook, le Python du Microsoft Store.
 
+### AP-101. Zéro garde-fou dans Alfred
+
+Règle d’Alexandre (2026-12-22) : « Je te dis zéro garde-fou, juste je dis les skills que je veux utiliser, et après c’est les
+permissions du harnais. […] C’est le harnais qui décide, pas Alfred. »
+
+- **Outils.** Un agent, son délégué, son passage d’automatisation et sa revue ont la même liste qu’Alfred. Aucun refus à l’appel.
+- **Capacités de la fiche.** Elles ne ferment plus rien, sauf « Réunions » pour `meeting_start` (le micro).
+- **Skills non cochés.** Claude Code et OpenCode ne les ferment plus, comme Codex depuis AP-96. Ils ne sont pas proposés.
+- **Fichiers.** Les outils du cœur lisent tout chemin ; le harnais borne les siens.
+- **Délégation.** Un délégué délègue. Personne ne le relance : il attend ses tâches dans son tour, elles s’arrêtent avec lui, et ses
+  questions vont à la conversation du haut. Ni plafond de tâches, ni harnais imposé.
+- **Entre agents.** Questions, informations et missions sans plafond, Alfred compris. Au-delà de 20 messages en 10 minutes, la réponse
+  le signale.
+- **Scripts et automatisations.** Un script proche d’un autre est gardé, avec un conseil. Aucun plafond d’appels ni d’étapes. Un passage
+  écrit sans carte. Un agent supprime toute automatisation ; le Journal en garde le contenu. Durée maximale d’un agent : 24 h.
+- **Contre le retour.** `AGENTS.md` porte la règle ; `tests_sans_garde_fou.rs` la contrôle.
+
+Remplace AP-24, AP-25 (limites), la clôture d’AP-6 et d’AP-14, et les plafonds d’AP-16. Détail : `docs/garde-fous.md`.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -2866,6 +2886,8 @@ Pourtant je l’ai permis dans la fiche. » Règle d’Alexandre : « Zéro gard
 58. AP-96 : avec Codex, un agent a les droits de sa fiche.
 59. AP-97 : un script gardé tourne dans une automatisation, avec les droits de son agent.
 60. AP-98 : tous les agents dans la pastille dès l’ouverture, au même avatar qu’Alfred.
+61. AP-99 : un script lance la commande d’un skill comme le shell.
+62. AP-101 : zéro garde-fou dans Alfred, le harnais décide.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

@@ -84,3 +84,17 @@ performance ». Il exporte un rapport JSON.
   `alfred …` qui la portent, écrits dans `agent_capabilities.rs` en appelant le service du cœur déjà appelé par le SDK,
   jamais un double ; `default` si une fiche l’a d’office) ou `agentExcluded` (sa raison : seulement dans une page, déjà
   fait par le harnais, construction). `tests/agentCapabilities.test.ts` échoue pour une capacité sans l’un ni l’autre.
+
+## Zéro garde-fou pour les agents
+
+Règle d’Alexandre (2026-12-22) : « Zéro garde-fou ! C’est le harnais qui décide, pas Alfred. »
+
+- Alfred ne refuse, ne plafonne, ne retient ni ne relance rien de ce que fait un agent, un délégué, un script ou une
+  automatisation. Le bac à sable et le mode du harnais (Claude Code, Codex, OpenCode) décident seuls.
+- Un rôle, un métier ou un bon usage s’écrit en consigne, ou en `hint` joint à une réponse réussie. Jamais en erreur.
+- Une erreur dit un fait technique : fichier absent, JSON illisible, programme introuvable, durée dépassée. Jamais un droit.
+- Seules exceptions : les cartes d’« Accord à chaque action », la carte de `request_folder`, la case « Réunions » pour le
+  micro. Ce qui protège autre chose que l’agent (coffre, secrets, module secret, isolation d’une page) est listé dans
+  `docs/garde-fous.md`. N’en ajouter aucune sans demande d’Alexandre.
+- `src-tauri/src/agents/tests_sans_garde_fou.rs` essaie chaque outil, la CLI et un script gardé en « Ne jamais demander »,
+  dans un fil, un délégué, un passage et une revue. Un nouvel outil y ajoute son essai ; il échoue si Alfred refuse.

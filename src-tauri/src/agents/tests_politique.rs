@@ -67,7 +67,6 @@ fn a_run_keeps_what_the_card_grants() {
     assert!(thread.skill_programs.contains(&"olk".to_string()), "{:?}", thread.skill_programs);
     assert_eq!(run.granted(), thread.granted());
     assert_eq!(run.skill_dirs, thread.skill_dirs);
-    assert_eq!(run.denied_dirs, thread.denied_dirs, "les limites de la fiche y valent aussi");
     assert_eq!(run.fenced_agent, thread.fenced_agent);
     // Un passage d’Alfred lui-même garde ses skills ; une page reste tenue à son module.
     passage(&state, "auto-alfred");

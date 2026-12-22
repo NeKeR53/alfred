@@ -215,16 +215,17 @@ cet ordinateur, ou chez un service de confiance). Le code est dans `src-tauri/sr
 
 ### Travail confié au modèle du module
 
-Une conversation ne change jamais de modèle. Quand elle doit toucher un module qui a son propre modèle, elle confie le
-travail à un **délégué de ce module** (`src-tauri/src/agents/delegation.rs`, `ai_secret::guard_module`).
+Une conversation ne change jamais de modèle. Un module non secret s’atteint depuis n’importe quel modèle, même s’il a le
+sien (AP-101). Quand elle doit toucher un module **secret** qui a son propre modèle, elle confie le travail à un **délégué
+de ce module** (`src-tauri/src/agents/delegation.rs`, `ai_secret::guard_module`).
 
 - **Modèle propre d’un module** (`module_agent::module_harness`) : celui qu’impose `agent` de `module.json` (la
   session de ses conversations le prend de toute façon), sinon la préférence `agents.module.<module>`.
 - **Déclenchement** : une fonction (`alfred call`, `agentCode.call`), un état (`agentCode.state`) ou la base
-  (`db_query`) d’un module au modèle propre, appelés depuis une session sur un autre harnais ou un autre modèle, ne
-  s’exécutent pas. L’agent reçoit `detail.code = "module-model"` : « Ce module a son propre modèle (OpenCode · qwen3) :
-  confie ce travail par `delegate` avec `module: "<module>"` et un objectif complet. » Module secret : seule une
-  session sur un modèle secret passe ; sinon la même consigne si son modèle réglé est secret, sinon `ai-secret`. Une
+  (`db_query`) d’un module secret, appelés depuis une session sur un modèle public, ne s’exécutent pas. Si le modèle
+  réglé du module est secret, l’agent reçoit `detail.code = "module-model"` : « Ce module est secret et a son propre
+  modèle (OpenCode · qwen3) : confie ce travail par `delegate` avec `module: "<module>"` et un objectif complet. »
+  Sinon, `ai-secret`. Une
   conversation tenue à ce module (son délégué, ses pages) passe : sa session s’ouvre sur le modèle du module.
 - **Délégation par module** : une tâche de `delegate` avec `module` prend le harnais, le modèle et l’effort du module,
   avant ce que la tâche ou la coordinatrice précisent ; son délégué reçoit le périmètre du module (`AgentScope`, `only:

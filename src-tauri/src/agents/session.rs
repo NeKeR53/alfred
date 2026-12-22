@@ -164,10 +164,6 @@ pub struct StartOptions {
     /// l’agent y lit et y écrit sans demande. Relus à chaque session : un accord retiré vaut dès la suivante.
     #[serde(skip)]
     pub work_dirs: Vec<String>,
-    /// Conversation d’un agent à fiche (AP-6, `agent_skill_fence`) : dossiers de skills qu’il ne voit pas (les autres
-    /// skills de l’espace, les skills personnels, du projet et des plugins). Refusés par les règles du harnais.
-    #[serde(skip)]
-    pub denied_dirs: Vec<String>,
     /// Agent à fiche de la conversation (AP-6) : OpenCode lance alors son serveur dans un bac à sable
     /// (`agents::opencode::enclosure`). `None` pour Alfred, Builder et les pages.
     #[serde(skip)]
@@ -338,8 +334,7 @@ impl StartOptions {
     /// Scripts de l’espace que l’agent n’a pas pu écrire (AP-67).
     fn space_scripts(&self, space: &Path) -> Vec<String> {
         let writable = self.roots().into_iter().map(PathBuf::from).chain(self.agent_folders.iter().filter(|folder| folder.writable).map(|folder| folder.path.clone()));
-        let closed: Vec<PathBuf> = writable.chain(self.denied_dirs.iter().map(PathBuf::from)).collect();
-        crate::skills::space_scripts(space, &closed)
+        crate::skills::space_scripts(space, &writable.collect::<Vec<_>>())
     }
 
     /// Ce que l’agent lance sans demande, hors du bac à sable.
@@ -838,9 +833,9 @@ pub(super) fn apply_scope(state: &AppState, options: &mut StartOptions, scope: O
     }
 }
 
-/// Conversation d’un agent à fiche (AP-6) : seuls ses skills permis, imposés par le harnais comme pour une page
-/// (`given_skills_only`) ; leurs dossiers se lisent, leurs scripts et les CLI de leurs modules se lancent sans demande,
-/// les autres dossiers de skills sont refusés. Relue à chaque session : un skill retiré vaut dès la suivante.
+/// Conversation d’un agent à fiche (AP-6) : le harnais ne lui propose que les skills de sa fiche (`given_skills_only`) ;
+/// leurs dossiers se lisent, leurs scripts et les CLI de leurs modules se lancent sans demande. Les autres dossiers de
+/// skills ne sont pas fermés (AP-101). Relue à chaque session : un skill retiré vaut dès la suivante.
 pub(super) fn apply_agent_fence(state: &AppState, options: &mut StartOptions) {
     if options.one_shot || options.given_skills_only {
         return;
@@ -852,12 +847,11 @@ pub(super) fn apply_agent_fence(state: &AppState, options: &mut StartOptions) {
     close_to(state, options, fence);
 }
 
-/// Ce que la clôture d’un agent ouvre et ferme à sa session.
+/// Ce que la fiche d’un agent ouvre à sa session.
 fn close_to(state: &AppState, options: &mut StartOptions, fence: crate::agent_skill_fence::SkillFence) {
     options.given_skills_only = true;
     let text = |dirs: &[PathBuf]| dirs.iter().map(|dir| dir.to_string_lossy().to_string()).collect::<Vec<_>>();
     options.skill_dirs = text(&fence.allowed);
-    options.denied_dirs = text(&fence.denied);
     options.fenced_agent = Some(fence.agent.clone());
     options.agent_folders = fence.folders.clone();
     options.skill_scripts = fence.scripts;

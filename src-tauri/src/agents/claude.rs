@@ -70,10 +70,6 @@ pub(super) struct ClaudeOptions {
     pub read_dirs: Vec<String>,
     /// Dossiers où l’agent lit et écrit sans demande (dossiers accordés au module d’une page).
     pub write_dirs: Vec<String>,
-    /// Dossiers refusés (skills hors de la fiche d’un agent, AP-6) : `Read`, `Edit`, `Glob`, `Grep` refusés, ce qui
-    /// passe avant toute permission, en « Autonomie totale » aussi. Sous bac à sable, Claude Code ajoute les refus de
-    /// lecture à ceux du système : une commande ne les lit pas non plus.
-    pub denied_dirs: Vec<String>,
     /// Dossiers accordés en lecture seule par la fiche d’un agent (AP-16) : lus sans demande (`read_dirs`), `Edit`
     /// refusé (qui passe avant toute permission) et, sous bac à sable, écriture refusée aux commandes (`denyWrite`).
     pub read_only_dirs: Vec<String>,
@@ -205,10 +201,6 @@ pub(super) fn claude_arguments(
     }
     for dir in &options.read_only_dirs {
         args.extend(["--disallowedTools".to_string(), format!("Edit({})", absolute_rule(dir))]);
-    }
-    for dir in &options.denied_dirs {
-        let rule = absolute_rule(dir);
-        args.extend(["Read", "Glob", "Grep", "Edit"].iter().flat_map(|tool| ["--disallowedTools".to_string(), format!("{tool}({rule})")]));
     }
     if cli_port.is_some() {
         // La CLI `alfred` passe sans demande : chaque commande est vérifiée par le cœur.
@@ -945,7 +937,6 @@ pub(super) fn claude_options(options: &StartOptions, extra: Vec<String>) -> Clau
         without_skills: options.given_skills_only,
         read_dirs: [options.skill_dirs.clone(), read_only.clone()].concat(),
         write_dirs: [options.work_dirs.clone(), writable.clone()].concat(),
-        denied_dirs: options.denied_dirs.clone(),
         read_only_dirs: read_only,
         sandbox_write_dirs: writable,
     }
@@ -1373,10 +1364,10 @@ mod tests {
         assert!(!free.iter().any(|value| value == "--disable-slash-commands" || value == "--disallowedTools"), "{free:?}");
     }
 
-    /// Agent à fiche avec un seul skill permis (AP-6) : l’autre skill de l’espace et les skills personnels sont
-    /// refusés par les règles, l’outil `Skill` aussi ; le dossier et le script du skill permis passent sans demande.
+    /// Agent à fiche avec un seul skill coché : Claude Code ne propose aucun de ses skills ; le dossier et le script du
+    /// skill coché passent sans demande. Les autres dossiers de skills ne sont pas fermés (AP-101).
     #[test]
-    fn an_agent_with_one_permitted_skill_is_fenced_by_the_rules() {
+    fn an_agent_with_one_checked_skill_sees_only_that_one() {
         let dir = tempfile::tempdir().unwrap();
         let space = crate::space::Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
         for name in ["meteo", "secret"] {
@@ -1393,7 +1384,6 @@ mod tests {
         let options = ClaudeOptions {
             without_skills: true,
             read_dirs: text(&fence.allowed),
-            denied_dirs: text(&fence.denied),
             skill_commands: crate::skills::script_commands(&fence.scripts, &space.root),
             permission_mode: Some("bypassPermissions".into()),
             ..ClaudeOptions::default()
@@ -1404,18 +1394,11 @@ mod tests {
         let rule = |path: std::path::PathBuf| absolute_rule(&path.to_string_lossy());
         let skills = space.root.join("skills");
         let meteo = rule(skills.join("meteo"));
-        let secret = rule(skills.join("secret"));
-        let personal = rule(home.join(".claude").join("skills"));
         // Une règle cite un chemin avec `/` ou, sous Windows, `\` : la recherche vaut pour les deux.
         let cites = |rule: &str, path: &str| rule.replace('\\', "/").contains(path);
         assert!(args.iter().any(|value| value == "--disable-slash-commands"), "{args:?}");
-        assert!(denied.contains(&"Skill".to_string()), "{denied:?}");
-        for tool in ["Read", "Glob", "Grep", "Edit"] {
-            assert!(denied.contains(&format!("{tool}({secret})")), "{denied:?}");
-            assert!(denied.contains(&format!("{tool}({personal})")), "{denied:?}");
-        }
+        assert_eq!(denied, ["Skill"], "rien d’autre n’est refusé");
         assert!(allowed.contains(&format!("Read({meteo})")), "{allowed:?}");
-        assert!(!denied.iter().any(|rule| cites(rule, "skills/meteo")), "{denied:?}");
         let script = skills.join("meteo").join("scripts").join("run.py");
         assert!(allowed.contains(&format!("Bash(python3 {})", script.display())), "{allowed:?}");
         assert!(allowed.contains(&format!("Bash(python3 {})", script.display().to_string().replace('\\', "/"))), "{allowed:?}");

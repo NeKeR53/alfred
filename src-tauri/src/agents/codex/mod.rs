@@ -888,7 +888,7 @@ impl Inner {
             paths = params["itemId"].as_str().and_then(|item| self.state.lock().ok()?.file_changes.get(item).cloned()).unwrap_or_default();
             Request::Write(&paths)
         };
-        answer(self.sink.state(), self.options.conversation.as_deref(), self.options.autonomy, &Limits::folders(&self.options), request)
+        answer(self.sink.state(), self.options.conversation.as_deref(), self.options.autonomy, &Limits::of(&self.options), request)
     }
 
     /// Requête du CLI vers Alfred : une demande d’accord devient une carte, ou une décision selon le mode ; le reste
@@ -1645,14 +1645,13 @@ mod tests {
             autonomy: Autonomy::Workspace,
             given_skills_only: true,
             skill_dirs: text(&fence.allowed),
-            denied_dirs: text(&fence.denied),
             skill_scripts: fence.scripts.clone(),
             ..StartOptions::default()
         };
         let config = process_config(&options).join(" ");
         assert!(config.contains("skills.include_instructions=false"), "{config}");
         let secret = space.root.join("skills").join("secret").to_string_lossy().to_string();
-        assert!(!options.denied_dirs.is_empty() && !config.contains("permissions."), "{config}");
+        assert!(!config.contains("permissions."), "aucun skill fermé : {config}");
         let script = space.root.join("skills").join("meteo").join("scripts").join("run.py");
         assert!(crate::skills::is_granted_command(&format!("python3 {}", script.display()), &options.granted(), &space.root));
         assert!(!crate::skills::is_granted_command(&format!("python3 {secret}/scripts/run.py"), &options.granted(), &space.root));

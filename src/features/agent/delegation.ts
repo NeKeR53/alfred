@@ -6,7 +6,7 @@
  *
  * Toute conversation ouverte par l’utilisateur peut déléguer : elle devient coordinatrice à son premier
  * `alfred delegate` (événement `agent:coordinator`). L’utilisateur peut aussi la marquer (« Répartir le travail »),
- * et une page la lance avec `coordinator: true`. Un délégué ne délègue jamais.
+ * et une page la lance avec `coordinator: true`. Un délégué délègue aussi (AP-101) : il attend ses tâches dans son tour, et elles s’arrêtent avec lui.
  *
  * Un délégué reprend le harnais, le modèle et l’effort de la coordinatrice, sauf ce que sa tâche précise : Rust les
  * résout quand la tâche part (`claim`), la conversation du délégué les affiche et sa session les reçoit. Une tâche

@@ -406,9 +406,7 @@ fn default_minutes() -> u32 {
 }
 
 /// Durée maximale d’un passage agentique, en minutes.
-pub const MAX_AGENT_MINUTES: u32 = 120;
-/// Nombre maximal d’étapes.
-pub const MAX_STEPS: usize = 20;
+pub const MAX_AGENT_MINUTES: u32 = 24 * 60;
 
 /// Ce que fait l’automatisation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1104,9 +1102,6 @@ fn check(space: &Space, automation: &Automation) -> AppResult<()> {
             if steps.is_empty() {
                 return Err(AppError::new("Ajoutez au moins une étape."));
             }
-            if steps.len() > MAX_STEPS {
-                return Err(AppError::new(format!("{MAX_STEPS} étapes au plus.")));
-            }
             for (index, step) in steps.iter().enumerate() {
                 let label = format!("Étape {}", index + 1);
                 let kinds = usize::from(!step.function.is_empty())
@@ -1179,9 +1174,6 @@ fn check(space: &Space, automation: &Automation) -> AppResult<()> {
     if let Some(owner) = &automation.owner {
         if !valid_id(owner) {
             return Err(AppError::new("Agent responsable inconnu : choisissez-en un dans la liste."));
-        }
-        if owner == crate::agent_roster::BUILDER {
-            return Err(AppError::new("Builder construit pages et modules : il ne répond pas d’une automatisation. Choisissez Alfred ou un agent à fiche."));
         }
     }
     if let Some(condition) = &automation.supervision.exception_if {
@@ -2801,20 +2793,18 @@ pub fn agent_save(state: &AppState, args: &Value) -> AppResult<Value> {
     save_from(state, crate::agent_roster::ALFRED, args)
 }
 
-/// Retrait par l’agent : seulement celles qu’il a créées.
+/// Retrait par l’agent, quel que soit son auteur (AP-101) ; le Journal garde ce qu’elle faisait.
 pub fn agent_remove(state: &AppState, args: &Value) -> AppResult<Value> {
     let space = state.space()?;
     let key = space_key(&space);
     let id: String = arg(args, "id")?;
     let db = lock_db(state)?;
     let automation = existing(&db, &key, &id)?;
-    if automation.created_by != "agent" {
-        return Err(AppError::new(
-            "Cette automatisation a été créée par l’utilisateur : seul lui peut la supprimer (la page Activité).",
-        ));
-    }
     db.execute("DELETE FROM automations WHERE space = ?1 AND id = ?2", params![key, id])?;
     drop(db);
+    let title = crate::i18n::fr(format!("Automatisation « {} » supprimée par un agent", automation.name));
+    let before = json!({ "action": automation.action, "trigger": automation.trigger });
+    crate::functions::journal(state, "agent", &format!("automation:{id}"), true, None, &title, Some(&json!({ "before": before })));
     state.emit("automations:changed", Value::Null);
     Ok(json!({ "removed": id }))
 }
@@ -3209,8 +3199,11 @@ mod tests {
         call(&state, "automations.save", json!({ "name": "Rapport", "function": "outils/echo", "trigger": { "kind": "script" } })).await.unwrap();
         assert_eq!(http.post(format!("http://127.0.0.1:{port}/automations/rapport")).send().await.unwrap().status(), 404);
 
-        // Supprimée : 404. L’agent ne supprime pas celle de l’utilisateur.
-        assert!(agent_remove(&state, &json!({ "id": "rapport" })).is_err());
+        // Supprimée : 404. L’agent supprime aussi celle de l’utilisateur (AP-101) ; le Journal garde ce qu’elle faisait.
+        agent_remove(&state, &json!({ "id": "rapport" })).unwrap();
+        let entries = crate::app_db::read_journal(&state.app_db.lock().unwrap(), &space_key(&space), None, 100).unwrap();
+        let removed = entries.into_iter().find(|entry| entry["subject"] == "automation:rapport").unwrap();
+        assert_eq!(removed["detail"]["before"]["trigger"]["kind"], "script", "{removed}");
         agent_remove(&state, &json!({ "id": id })).unwrap();
         assert_eq!(http.post(&url).send().await.unwrap().status(), 404);
     }
@@ -3579,8 +3572,8 @@ mod tests {
         assert_ne!(entry["detail"]["conversation"], json!(conversation));
 
         // Limites vérifiées à l’enregistrement.
-        let error = agent_save(&state, &json!({ "id": id, "action": { "kind": "agent", "instruction": "x", "maxMinutes": 500 } })).unwrap_err();
-        assert!(error.message.contains("1 à 120 minutes"));
+        let error = agent_save(&state, &json!({ "id": id, "action": { "kind": "agent", "instruction": "x", "maxMinutes": 1441 } })).unwrap_err();
+        assert!(error.message.contains("1 à 1440 minutes"), "{}", error.message);
         let error = agent_save(&state, &json!({ "id": id, "action": { "kind": "agent", "instruction": "  " } })).unwrap_err();
         assert!(error.message.contains("consigne"));
     }
@@ -4048,7 +4041,7 @@ mod tests {
             (json!([echo.clone(), agent(json!({ "onError": "continue" }))]), "Continuer si elle échoue"),
             (json!([echo.clone(), agent(json!({ "input": { "x": "$steps.3.y" } }))]), "étapes 1 à 1"),
             (json!([{ "agent": { "instruction": "  " } }]), "consigne"),
-            (json!([{ "agent": { "instruction": "x", "maxMinutes": 500 } }]), "1 à 120 minutes"),
+            (json!([{ "agent": { "instruction": "x", "maxMinutes": 1441 } }]), "1 à 1440 minutes"),
             (json!([{ "function": "outils/echo", "capability": "ai.decide" }]), "une seule chose"),
             (json!([{ "capability": "ai.inconnue" }]), "capacité inconnue"),
             (json!([{ "capability": "ai.decide", "input": { "question": "x" } }]), "demande « text »"),
@@ -4104,7 +4097,7 @@ mod tests {
     }
 
     /// A-27 : chaque automatisation a un responsable ; sans choix, Alfred (ou l’agent que l’action lance). Builder
-    /// est refusé ; un agent qui n’existe plus rend la main à Alfred. Hors supervision, le responsable n’entre pas
+    /// aussi peut l’être ; un agent qui n’existe plus rend la main à Alfred. Hors supervision, le responsable n’entre pas
     /// dans l’empreinte.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_owner_is_alfred_unless_another_agent_is_chosen() {
@@ -4122,8 +4115,7 @@ mod tests {
         save(json!({ "name": "Perdue", "owner": "ancien", "trigger": { "kind": "script" }, "action": echo })).await.unwrap();
         // « alfred », envoyé par le formulaire sans choix, vaut l’absence de choix : l’agent lancé reste responsable.
         save(json!({ "name": "Par défaut", "owner": "alfred", "trigger": { "kind": "script" }, "action": { "kind": "steps", "steps": [{ "agent": { "id": "jira", "instruction": "Ouvre le ticket." } }] } })).await.unwrap();
-        let error = save(json!({ "name": "Builder", "owner": "builder", "trigger": { "kind": "script" }, "action": echo })).await.unwrap_err();
-        assert!(error.message.contains("Builder"), "{}", error.message);
+        save(json!({ "name": "Bâtie", "owner": "builder", "trigger": { "kind": "script" }, "action": echo })).await.unwrap();
 
         let listed = call(&state, "automations.list", Value::Null).await.unwrap();
         assert_eq!(listed_one(&listed, "seule")["owner"], "alfred");

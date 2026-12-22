@@ -1,0 +1,228 @@
+//! Zéro garde-fou (AP-101, `docs/garde-fous.md`) : « c’est le harnais qui décide, pas Alfred » (Alexandre, 2026-12-22).
+//!
+//! Un agent sans aucune case ni skill, en « Ne jamais demander », essaie chaque outil, les commandes de `alfred` et un
+//! script gardé, dans son fil, chez son délégué, en passage d’automatisation et en revue. Alfred ne refuse rien, sauf
+//! l’écoute du micro (case « Réunions » décochée). Un nouvel outil sans essai ici fait échouer le test.
+
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::{json, Value};
+
+use super::session::Autonomy;
+use crate::clients::testing::test_state;
+use crate::state::AppState;
+
+/// L’outil passe la main à l’interface, absente ici : il n’a pas refusé.
+const INTERFACE: &str = "interface";
+
+/// Chaque outil, une entrée plausible et ce qu’il répond : `""` s’il réussit, sinon l’erreur technique attendue.
+/// `|` sépare deux erreurs techniques selon le poste (modèle de recherche installé ou non).
+fn trials(outside: &Path) -> Vec<(&'static str, Value, &'static str)> {
+    let file = outside.join("note.txt");
+    vec![
+        ("space_overview", json!({}), ""),
+        ("place_page", json!({ "title": "Essai", "module": "notes", "agent": { "instruction": "Range." } }), ""),
+        ("mockup", json!({ "title": "Essai", "code": "export default function P() { return null; }" }), INTERFACE),
+        ("layout_plan", json!({ "page": "notes/accueil", "main": "Liste", "recipe": "liste", "components": ["DataTable"] }), "Recette inconnue"),
+        ("delete_page", json!({ "page": "notes/absente" }), "n’existe pas"),
+        ("declare_function", json!({ "module": "notes", "id": "autre", "description": "Lit.", "effect": "read" }), ""),
+        ("declare_client", json!({ "client": { "id": "essai", "label": "Essai" } }), ""),
+        ("vault_store", json!({ "label": "Essai", "kind": "token", "fromCommand": { "command": "commande-absente" } }), "commande a échoué"),
+        ("validate_client", json!({ "client": "absent" }), "n’existe pas"),
+        ("grant_access", json!({ "to": "notes/*", "host": "exemple.test" }), ""),
+        ("connect_client", json!({ "client": "absent" }), "n’existe pas"),
+        ("declare_webhook", json!({ "module": "notes", "id": "recu", "function": "lire" }), ""),
+        ("remove_webhook", json!({ "hook": "notes/recu" }), ""),
+        ("declare_schedule", json!({ "module": "notes", "id": "matin", "function": "lire", "at": "08:00" }), ""),
+        ("remove_schedule", json!({ "schedule": "notes/matin" }), ""),
+        ("create_automation", json!({ "name": "Essai", "trigger": { "kind": "webhook" }, "action": { "kind": "steps", "steps": [{ "function": "notes/ecrire" }, { "agent": { "id": "autre", "instruction": "Résume." } }] } }), ""),
+        ("look_at_image", json!({ "path": outside.join("absente.png") }), "introuvable"),
+        ("list_automations", json!({}), ""),
+        ("automation_reports", json!({}), ""),
+        ("remove_automation", json!({ "id": "de-l-utilisateur" }), ""),
+        ("set_visibility", json!({ "target": "module:notes", "hidden": false }), ""),
+        ("user_pages", json!({ "action": "list" }), ""),
+        ("set_section_icon", json!({ "section": "absente", "url": "https://exemple.test/a.png" }), "module/section"),
+        ("open_onboarding", json!({ "module": "notes" }), ""),
+        ("show_examples", json!({ "module": "notes", "on": true }), ""),
+        ("edit_module", json!({ "module": "notes", "reason": "Essai." }), ""),
+        ("set_libraries", json!({ "module": "notes", "libraries": [] }), ""),
+        ("check", json!({ "module": "notes" }), INTERFACE),
+        ("page_snapshot", json!({ "page": "notes/absente" }), "n’existe pas"),
+        ("page_screenshot", json!({ "page": "notes/absente" }), "n’existe pas"),
+        ("verify", json!({ "page": "notes/absente" }), "n’existe pas"),
+        ("page_logs", json!({}), INTERFACE),
+        ("db_schema", json!({ "module": "notes" }), ""),
+        ("db_query", json!({ "module": "notes", "sql": "SELECT 1" }), ""),
+        ("wait_for_event", json!({ "event": "notes:change" }), "module/evenement"),
+        ("cancel_wait", json!({ "id": "absente" }), "n’attend plus rien"),
+        ("read_journal", json!({}), ""),
+        ("theme", json!({ "action": "list" }), INTERFACE),
+        ("view", json!({ "action": "list" }), ""),
+        ("memory_search", json!({ "query": "devis" }), ""),
+        ("memory_read", json!({}), "n’existe pas"),
+        ("memory_note", json!({ "text": "Vu." }), ""),
+        ("plan", json!({ "steps": ["Lire"] }), "Aucune conversation ouverte"),
+        ("delegate", json!({ "tasks": [{ "key": "a", "goal": "x", "agent": "autre" }, { "key": "b", "goal": "y", "provider": "codex", "mode": "complet", "path": outside }] }), ""),
+        ("task_status", json!({}), ""),
+        ("read_report", json!({ "id": "absente" }), "n’appartient pas à cette conversation"),
+        ("relaunch_task", json!({ "id": "absente" }), "n’appartient pas à cette conversation"),
+        ("add_to_task", json!({ "id": "absente", "instruction": "x" }), "n’appartient pas à cette conversation"),
+        ("stop_task", json!({ "id": "absente" }), "n’appartient pas à cette conversation"),
+        ("archive_task", json!({ "id": "absente" }), "n’appartient pas à cette conversation"),
+        ("agents", json!({}), ""),
+        ("propose_agent", json!({ "name": "Nouveau", "mission": "Range.", "instructions": "Par date.", "skills": [] }), ""),
+        ("set_agent_icon", json!({ "agent": "autre", "icon": "mail" }), ""),
+        ("notebook_read", json!({}), ""),
+        ("notebook_write", json!({ "path": "suivi.md", "text": "Vu." }), ""),
+        ("widen_agent", json!({ "id": "autre", "mission": "Range et trie." }), ""),
+        ("send_to_agent", json!({ "agent": "autre", "mission": "Range." }), ""),
+        ("ask_agent", json!({ "agent": "autre", "question": "Prêt ?" }), ""),
+        ("tell_agent", json!({ "agent": "autre", "text": "C’est prêt." }), ""),
+        ("decide_mission", json!({ "request": "absente", "decision": "confier" }), "n’existe pas"),
+        ("request_mission", json!({ "mission": "Range.", "reason": "Son métier." }), ""),
+        ("agent_rules", json!({ "agent": "autre", "add": "Range par date." }), ""),
+        ("request_folder", json!({ "path": outside, "reason": "Lire." }), "Pas de réponse à la demande de dossier"),
+        ("meeting_start", json!({ "title": "Essai libre" }), "case « Réunions »"),
+        ("meeting_stop", json!({}), ""),
+        ("meetings", json!({}), ""),
+        ("meeting_read", json!({}), "Aucune réunion"),
+        ("transcribe_audio", json!({ "path": outside.join("absent.wav") }), "introuvable"),
+        ("read_document", json!({ "path": file }), ""),
+        ("document_pages", json!({ "path": outside.join("absent.pdf") }), "illisible"),
+        ("search", json!({ "text": "devis" }), "Aucun index"),
+        ("semantic_search", json!({ "text": "devis" }), "Aucun index|pas encore installée"),
+        ("notify", json!({ "title": "Fini" }), INTERFACE),
+        ("job_start", json!({ "function": "notes/ecrire" }), ""),
+        ("jobs", json!({}), ""),
+        ("job_cancel", json!({ "id": "absente" }), "n’existe pas"),
+        ("learned_decisions", json!({}), ""),
+        ("learned_decide", json!({ "decision": "absente", "text": "x" }), "Aucune décision"),
+        ("reroute", json!({}), "Aucune demande"),
+        ("learned_correct", json!({ "text": "Jamais dit", "choice": "autre" }), "mots exacts"),
+        ("agent_examples", json!({ "agent": "autre", "examples": ["Un", "Deux", "Trois", "Quatre", "Cinq", "Six", "Sept", "Huit"] }), ""),
+        ("fresh_start", json!({ "reason": "Nouveau sujet" }), ""),
+        ("ask_user", json!({ "question": "Envoyer ?", "choices": ["Oui", "Non"] }), ""),
+        ("say", json!({ "text": "C’est fait." }), ""),
+        ("meeting_reply", json!({ "question": "Quand ?", "answer": "Lundi." }), ""),
+        ("activity_start", json!({ "label": "Je range", "kind": "working" }), ""),
+        ("activity_update", json!({ "activity": "absente" }), "Aucune activité"),
+        ("activity_end", json!({ "activity": "absente" }), "Aucune activité"),
+    ]
+}
+
+/// Espace d’essai : le module « notes » (une lecture, une écriture), l’agent « libre » sans case ni skill, l’agent
+/// « autre », et une automatisation de l’utilisateur.
+async fn desk() -> (Arc<AppState>, tempfile::TempDir) {
+    use crate::space::{Effect, FunctionDecl, ModuleManifest};
+    let (state, dir) = test_state();
+    let space = state.space().unwrap();
+    let mut manifest = ModuleManifest { id: "notes".into(), name: "Notes".into(), version: "1.0.0".into(), ..Default::default() };
+    for (id, effect) in [("lire", Effect::Read), ("ecrire", Effect::Write)] {
+        manifest.functions.push(FunctionDecl { id: id.into(), runtime: crate::scripts::Runtime::Python, effect: Some(effect), ..Default::default() });
+    }
+    space.write_module(&manifest).unwrap();
+    std::fs::create_dir_all(space.module_dir("notes").join("functions")).unwrap();
+    for id in ["lire", "ecrire"] {
+        std::fs::write(space.function_file("notes", id), "print('{\"total\": 3}')\n").unwrap();
+    }
+    for (id, name) in [("libre", "Libre"), ("autre", "Autre")] {
+        crate::agent_roster::save_by_user(&state, &json!({ "id": id, "name": name, "mission": "Range.", "skills": [], "capabilities": [] })).unwrap();
+    }
+    let user = json!({ "name": "De l’utilisateur", "function": "notes/lire", "trigger": { "kind": "script" } });
+    crate::automations::handle(&state, "automations.save", &user).await.unwrap().unwrap();
+    crate::code_mode::testing::host(&state);
+    (state, dir)
+}
+
+/// La conversation `id` de l’agent « libre », en « Ne jamais demander ».
+fn open(state: &AppState, id: &'static str) {
+    crate::agent_roster::bind(state, "libre-fil", "libre").unwrap();
+    match id {
+        "libre-delegue" => {
+            super::delegation::test_entrust(state, "libre-fil", id);
+            crate::agent_roster::bind_delegate(state, id, "libre").unwrap();
+        }
+        "libre-passage" | "libre-revue" => {
+            let module = if id == "libre-revue" { "automatisation:de-l-utilisateur:revue" } else { "automatisation:de-l-utilisateur" };
+            let scope = crate::app_db::AgentScope { module: module.into(), ..Default::default() };
+            crate::app_db::set_agent_scope(&state.app_db.lock().unwrap(), id, &scope).unwrap();
+            crate::agent_roster::bind_delegate(state, id, "libre").unwrap();
+        }
+        _ => {}
+    }
+}
+
+/// Essaie tous les outils, les commandes et un script gardé dans `conversation`.
+async fn refuses_nothing(conversation: &'static str) {
+    crate::consents::TEST_AUTONOMY.lock().unwrap().push((conversation, Autonomy::Auto));
+    let (state, dir) = desk().await;
+    open(&state, conversation);
+    let outside = dir.path().join("Ailleurs");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("note.txt"), "Vu.").unwrap();
+    let mut problems = Vec::new();
+
+    // Un script gardé, lancé par la CLI : il écrit dans un module, sans carte.
+    let script = json!({ "path": "scripts/range.ts", "text": "// range\nawait api.notes.ecrire({});\nreturn await api.notes.lire({});" });
+    crate::agent_tools::run_tool(&state, conversation, "notebook_write", &script).await.unwrap();
+    for argv in [json!(["help"]), json!(["guide"]), json!(["api"]), json!(["api", "notes"]), json!(["run", "scripts/range.ts"]), json!(["run", "scripts/range.ts", "--save", "notes/range"])] {
+        let outcome = crate::agent_cli::handle(&state, conversation, &json!({ "argv": argv, "cwd": outside })).await;
+        if let Err(error) = outcome {
+            problems.push(format!("alfred {argv} : {}", error.message));
+        }
+    }
+
+    let trials = trials(&outside);
+    for tool in crate::agent_tools::tools(&state, conversation) {
+        let name = tool["name"].as_str().unwrap();
+        let Some((_, args, expected)) = trials.iter().find(|(tried, ..)| *tried == name) else {
+            problems.push(format!("{name} : aucun essai. Ajoute-le à `trials`."));
+            continue;
+        };
+        let wait = Duration::from_millis(if *expected == INTERFACE { 300 } else { 10_000 });
+        let said = match tokio::time::timeout(wait, crate::agent_tools::run_tool(&state, conversation, name, args)).await {
+            Ok(Ok(_)) => String::new(),
+            Ok(Err(error)) => error.message,
+            Err(_) => INTERFACE.into(),
+        };
+        let fine = if said.is_empty() { expected.is_empty() || *expected == INTERFACE } else { !expected.is_empty() && expected.split('|').any(|cause| said.contains(cause)) };
+        if !fine {
+            problems.push(format!("{name} : attendu « {expected} », reçu « {said} »"));
+        }
+    }
+
+    // L’automatisation que l’agent a posée tourne, avec le script qui écrit.
+    let args = json!({ "name": "Rangement", "trigger": { "kind": "webhook" }, "action": { "kind": "script", "function": "scripts/range.ts" } });
+    if conversation != "libre-revue" {
+        let made = crate::agent_tools::run_tool(&state, conversation, "create_automation", &args).await.unwrap();
+        let run = crate::automations::handle(&state, "automations.runNow", &json!({ "id": made["id"] })).await.unwrap().unwrap();
+        if run["ok"] != true {
+            problems.push(format!("passage : {run}"));
+        }
+    }
+    crate::consents::TEST_AUTONOMY.lock().unwrap().retain(|(id, _)| *id != conversation);
+    assert!(problems.is_empty(), "{conversation}\n{}", problems.join("\n"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn alfred_refuses_nothing_in_the_thread_of_an_agent() {
+    refuses_nothing("libre-fil").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn alfred_refuses_nothing_to_a_delegate() {
+    refuses_nothing("libre-delegue").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn alfred_refuses_nothing_in_an_automation_run() {
+    refuses_nothing("libre-passage").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn alfred_refuses_nothing_in_a_review() {
+    refuses_nothing("libre-revue").await;
+}

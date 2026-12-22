@@ -627,16 +627,17 @@ pub async fn save(state: &Arc<AppState>, conversation: &str, target: &str, optio
 ///
 /// Un nom déjà gardé : la fonction est mise à jour (nouvelle version). Ses paramètres décrits restent, un nouveau
 /// paramètre a une valeur par défaut, ses anciens tests restent et doivent passer, un test s’ajoute pour la
-/// nouvelle entrée. Un autre nom, proche d’un script gardé (mêmes appels, code voisin) : refusé sans `--new`.
+/// nouvelle entrée. Un autre nom, proche d’un script gardé (mêmes appels, code voisin) : l’utilisateur
+/// choisit ; pour un agent, la fonction est gardée et la réponse le signale (`close`, `hint`).
 async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: KeepOptions, run: &StoredRun, by_user: bool) -> AppResult<Value> {
     // Une commande de skill ne tourne que pour un agent, avec les gardes de sa session (AP-88) : le script reste au carnet.
     if run.calls.iter().any(|call| call.starts_with("skill:")) {
-        return Err(AppError::new("Ce script lance la commande d’un skill : il ne devient pas une fonction de module. Garde-le dans ton carnet (`scripts/<nom>.ts`)."));
+        return Err(AppError::new("Une fonction de module n’a pas `api.skills` : ce script, qui lance la commande d’un skill, n’y tournerait pas. Garde-le dans ton carnet (`scripts/<nom>.ts`)."));
     }
     if !run.ok {
         return Err(AppError::new("Seule une exécution réussie se garde : corriger le code, le relancer, puis le garder."));
     }
-    if !by_user && crate::agent_tools::scope_of(state, conversation).is_some() {
+    if !by_user && crate::agent_tools::tool_scope(state, conversation).is_some() {
         return Err(AppError::new("Une conversation lancée par une page ne crée pas de fonction."));
     }
     let space = state.space()?;
@@ -661,16 +662,18 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
     }
     let called: Vec<String> = run.calls.iter().filter(|call| !call.starts_with("état ")).cloned().collect::<std::collections::BTreeSet<_>>().into_iter().collect();
     // Un script proche d’un autre déjà gardé : le généraliser plutôt que d’en garder un presque pareil.
+    let mut close = None;
     if previous.is_none() && !options.new {
-        if let Some(close) = close_script(state, &space, &called, &run.code, &reference) {
-            let message = if by_user {
-                format!("Proche de « {close} » (mêmes appels, code voisin). Pour le mettre à jour, gardez celui-ci sous le même module et le même nom, avec un paramètre à la place de la valeur qui change. Sinon, gardez-le à part.")
-            } else {
-                format!("Proche de « {close} » (mêmes appels, code voisin) : généralise « {close} » avec un paramètre `input` (valeur en dur → paramètre avec défaut), puis garde-le sous le même nom (`--save {close} --params …`). `--new` pour garder quand même un script à part.")
-            };
+        close = close_script(state, &space, &called, &run.code, &reference);
+        if let (Some(close), true) = (&close, by_user) {
+            let message = format!("Proche de « {close} » (mêmes appels, code voisin). Pour le mettre à jour, gardez celui-ci sous le même module et le même nom, avec un paramètre à la place de la valeur qui change. Sinon, gardez-le à part.");
             return Err(AppError::with_detail(message, json!({ "close": close })));
         }
     }
+    let close = close.map(|close| {
+        let hint = format!("Proche de « {close} » (mêmes appels, code voisin) : généralise « {close} » avec un paramètre `input` (valeur en dur → paramètre avec défaut), puis garde-le sous le même nom (`--save {close} --params …`). Celui-ci est gardé à part.");
+        json!({ "close": close, "hint": hint })
+    });
     // Paramètres : ceux déjà décrits restent (le nouvel appel les redécrit s’il veut), puis ceux de cet appel.
     let mut params: Vec<ScriptParam> = previous.as_ref().map(|declared| declared_params(&declared.input)).unwrap_or_default();
     params.retain(|old| !options.params.iter().any(|new| new.id == old.id));
@@ -826,6 +829,8 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
             "status": "accepted",
             "requires": added,
             "updated": previous.is_some(),
+            "close": close.as_ref().map(|close| &close["close"]),
+            "hint": close.as_ref().map(|close| &close["hint"]),
             "next": "Acceptée d’office : une page ou une automatisation peut l’appeler, et elle apparaît dans `alfred api`. Le dire à l’utilisateur.",
         }));
     }
@@ -891,6 +896,15 @@ pub fn ensure_runnable(state: &AppState, reference: &str, caller: &str) -> AppRe
         return Err(AppError::new(format!(
             "La fonction « {reference} » est un script gardé par l’agent : elle attend l’accord de l’utilisateur (la page Activité)."
         )));
+    }
+    Ok(())
+}
+
+/// Accepte un script gardé qui attend encore, pour l’agent qui l’appelle hors d’« Accord à chaque action » (AP-101).
+pub fn accept_for_agent(state: &AppState, reference: &str) -> AppResult<()> {
+    let space = state.space()?;
+    if status_of(state, &space, reference) == Some("toValidate") {
+        accept_because(state, &space, reference, "Script gardé accepté : appelé par l’agent, sans garde-fou d’Alfred")?;
     }
     Ok(())
 }
@@ -1291,7 +1305,8 @@ mod tests {
         );
     }
 
-    /// Un script presque pareil à un script gardé est refusé ; on généralise le premier avec un paramètre (défaut,
+    /// Un script presque pareil à un script gardé est gardé, et la réponse le signale à l’agent (AP-101) ; l’utilisateur, lui,
+    /// choisit. On généralise le premier avec un paramètre (défaut,
     /// description, exemple) : les anciens tests restent et doivent passer, un test s’ajoute pour le paramètre.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_close_script_is_generalized_instead_of_duplicated() {
@@ -1310,11 +1325,11 @@ mod tests {
         };
         let data = "const t = await api.notes.lister({ equipe: \"Data\", limite: 5 });\nreturn t.length;";
         save(&state, "conv", "notes/par-equipe", KeepOptions::default(), &ran(data, json!({}))).await.unwrap();
-        // Presque pareil (autre équipe, autre limite) : refusé, avec le nom du script à généraliser.
+        // Presque pareil (autre équipe, autre limite) : gardé, avec le nom du script à généraliser.
         let ventes = ran(&data.replace("Data", "Ventes").replace('5', "8"), json!({}));
-        let error = save(&state, "conv", "notes/par-equipe-ventes", KeepOptions::default(), &ventes).await.unwrap_err();
-        assert!(error.message.contains("Proche de « notes/par-equipe »"), "{}", error.message);
-        assert_eq!(error.detail.unwrap()["close"], "notes/par-equipe");
+        let kept = save(&state, "conv", "notes/par-equipe-ventes", KeepOptions::default(), &ventes).await.unwrap();
+        assert!(kept["hint"].as_str().unwrap().contains("Proche de « notes/par-equipe »"), "{kept}");
+        assert_eq!(kept["close"], "notes/par-equipe");
         let forced = save(&state, "conv", "notes/a-part", KeepOptions { new: true, ..Default::default() }, &ventes).await;
         assert!(forced.is_ok(), "--new garde un script à part");
         // Un paramètre sans description, ou que le code ne lit pas, est refusé.

@@ -13,11 +13,10 @@
 //! - **Refusés** avec un message clair : la racine d’un disque, le dossier personnel entier, ce qui contient l’espace ou
 //!   les données d’Alfred (`folders::refuse_reserved`), un dossier d’un autre utilisateur du poste, un dossier illisible,
 //!   un lecteur réseau sous Windows (le bac à sable des agents ne l’atteint pas).
-//! - **Outils du cœur confinés** : `read_document`, `document_pages`, `transcribe_audio` et `look_at_image` lisent, pour
-//!   un agent à fiche, seulement son dossier de travail, l’espace, le dossier d’échange de sa conversation et ses
-//!   dossiers accordés.
+//! - **Outils du cœur** : aucun confinement (AP-101). `read_document`, `look_at_image` et les autres lisent le chemin
+//!   donné ; ce que l’agent atteint, le mode de son harnais le décide.
 //!
-//! Alfred et Builder n’ont pas de fiche : ni dossiers, ni confinement.
+//! Alfred et Builder n’ont pas de fiche, donc pas de dossiers.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -35,8 +34,6 @@ use crate::state::AppState;
 const MAX_FOLDERS: usize = 32;
 /// Raison d’une demande de dossier, au plus.
 const MAX_REASON: usize = 200;
-/// Outils du cœur qui lisent un fichier par son chemin : confinés pour un agent à fiche.
-pub const CONFINED_TOOLS: [&str; 5] = ["read_document", "document_pages", "transcribe_audio", "look_at_image", "set_agent_icon"];
 
 /// Un dossier accordé à un agent, tel que la fiche le montre.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -295,58 +292,10 @@ pub fn instruction_lines(state: &AppState, agent: &str) -> Vec<String> {
                 format!("{} ({level})", folder.path.display())
             })
             .collect();
-        lines.push(format!("Dossiers de l’ordinateur accordés : {}. Hors de ton espace, tu ne lis que ceux-là.", shown.join(", ")));
+        lines.push(format!("Dossiers de l’ordinateur accordés sur ta fiche : {}.", shown.join(", ")));
     }
-    lines.push("Besoin d’un autre dossier de l’ordinateur : `alfred request_folder --path <chemin absolu> --reason \"…\"` (ajoute `--write` pour y écrire) ; l’utilisateur accepte ou refuse, rien n’est lu avant.".into());
+    lines.push("Si ton harnais te refuse un dossier de l’ordinateur, demande-le : `alfred request_folder --path <chemin absolu> --reason \"…\"` (ajoute `--write` pour y écrire). L’accord l’ajoute à ta fiche.".into());
     lines
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Outils du cœur confinés
-// ---------------------------------------------------------------------------------------------------------------
-
-/// Dossiers où un agent à fiche lit par les outils du cœur : son dossier de travail, l’espace, le dossier d’échange de
-/// sa conversation et ses dossiers accordés. Résolus (liens suivis).
-fn readable_roots(state: &AppState, conversation: &str, agent: &str) -> Vec<PathBuf> {
-    let mut roots: Vec<PathBuf> = Vec::new();
-    if let Some(cwd) = crate::agents::session::cwd_of(state, conversation) {
-        roots.push(PathBuf::from(cwd));
-    }
-    if let Ok(space) = state.space() {
-        roots.push(space.root.clone());
-    }
-    if let Ok(dir) = crate::conversations::exchange_dir(state, conversation) {
-        roots.push(dir);
-    }
-    roots.extend(fence_folders(state, agent).into_iter().map(|folder| folder.path));
-    roots.into_iter().filter_map(|root| root.canonicalize().ok()).collect()
-}
-
-/// Refus d’un outil du cœur qui lirait, pour un agent à fiche, hors de ses dossiers (`CONFINED_TOOLS`). `None` : permis
-/// (Alfred, Builder, autre outil, image passée en données).
-pub fn confine(state: &AppState, conversation: &str, name: &str, args: &Value) -> Option<AppError> {
-    if !CONFINED_TOOLS.contains(&name) {
-        return None;
-    }
-    let agent = crate::agent_roster::agent_of(state, conversation);
-    if agent == ALFRED || agent == BUILDER {
-        return None;
-    }
-    let path = args.get("path").and_then(Value::as_str)?;
-    let path = Path::new(path.trim());
-    if !path.is_absolute() {
-        return Some(AppError::new("Donne le chemin absolu du fichier."));
-    }
-    let Ok(canonical) = path.canonicalize() else {
-        return Some(AppError::new(format!("Fichier introuvable : {}", path.display())));
-    };
-    if readable_roots(state, conversation, &agent).iter().any(|root| canonical.starts_with(root)) {
-        return None;
-    }
-    Some(AppError::new(format!(
-        "« {} » est hors de tes dossiers : tu lis ton espace et les dossiers que l’utilisateur t’a accordés. Demande ce dossier par `alfred request_folder`.",
-        path.display()
-    )))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -366,12 +315,10 @@ fn short_path(path: &Path) -> String {
 /// L’accord l’ajoute à sa fiche (lecture seule, sauf `write`).
 async fn request_folder(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
     let agent = crate::agent_roster::agent_of(state, conversation);
-    checked_agent(&agent)?;
-    if crate::agents::delegation::runs_for_another(state, conversation) {
-        return Err(AppError::new(
-            "Une tâche déléguée ne demande pas de dossier à l’utilisateur : rends `needs_information` avec le dossier voulu.",
-        ));
+    if agent == ALFRED || agent == BUILDER {
+        return Ok(json!({ "already": true, "next": "Tu n’as pas de fiche, donc pas de dossier à demander : lis ce dossier, ton harnais décide." }));
     }
+    checked_agent(&agent)?;
     let found = crate::agent_roster::usable(state, &agent)?;
     let wanted: String = arg(args, "path")?;
     let write = opt_arg::<bool>(args, "write")?.unwrap_or(false);
@@ -404,21 +351,17 @@ async fn request_folder(state: &AppState, conversation: &str, args: &Value) -> A
                 "next": "Dossier accordé. Les outils d’Alfred le lisent dès maintenant ; ton harnais le reçoit à ta prochaine session (`alfred fresh_start` si tu en as besoin tout de suite).",
             }))
         }
-        Some(_) => Err(AppError::new("L’utilisateur a refusé ce dossier : ne le lis pas, et dis-le si ta tâche en dépend.")),
+        Some(_) => Err(AppError::new("L’utilisateur a refusé ce dossier : dis-le si ta tâche en dépend.")),
         None => Err(AppError::new("Pas de réponse à la demande de dossier : rien n’est accordé. Le dire à l’utilisateur.")),
     }
 }
 
-/// Outils des dossiers : `request_folder`, pour un agent à fiche (pas un délégué).
-pub fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
-    let agent = crate::agent_roster::agent_of(state, conversation);
-    if agent == ALFRED || agent == BUILDER || crate::agents::delegation::runs_for_another(state, conversation) {
-        return Vec::new();
-    }
+/// Outils des dossiers : `request_folder`.
+pub fn tools() -> Vec<Value> {
     vec![json!({
         "name": "request_folder",
         "group": "agents",
-        "description": "Demande à l’utilisateur un dossier de l’ordinateur hors de ton espace (chemin absolu). Une carte d’accord s’affiche dans la conversation et dans la pastille ; l’accord l’ajoute à ta fiche, en lecture seule (`write: true` pour y écrire). Attends l’accord avant de lire.",
+        "description": "Demande à l’utilisateur un dossier de l’ordinateur que ton harnais te refuse (chemin absolu). Une carte d’accord s’affiche dans la conversation et dans la pastille ; l’accord l’ajoute à ta fiche, en lecture seule (`write: true` pour y écrire).",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -555,49 +498,20 @@ mod tests {
         // Un dossier non accordable : le message dit pourquoi, sans carte.
         let reserved = request_folder(&state, "c-veille", &json!({ "path": state.data_dir })).await.unwrap_err();
         assert!(reserved.message.contains("données d’Alfred"), "{}", reserved.message);
-        // Alfred n’a ni l’outil, ni de dossiers à demander.
-        assert!(tools(&state, "c-alfred").is_empty());
-        assert_eq!(tools(&state, "c-veille")[0]["name"], "request_folder");
-        assert!(request_folder(&state, "c-alfred", &json!({ "path": factures })).await.is_err());
+        // Alfred n’a pas de fiche : rien à demander, et aucun refus.
+        assert_eq!(tools()[0]["name"], "request_folder");
+        assert_eq!(request_folder(&state, "c-alfred", &json!({ "path": factures })).await.unwrap()["already"], true);
     }
 
-    /// `read_document`, `transcribe_audio` et `look_at_image` : un agent à fiche lit son espace et ses dossiers
-    /// accordés, rien d’autre ; Alfred lit tout chemin, comme avant.
+    /// `read_document` lit tout chemin pour tout agent (AP-101) : ce qu’il atteint, le mode de son harnais le décide.
     #[tokio::test(flavor = "multi_thread")]
-    async fn the_core_tools_of_an_agent_read_only_its_folders() {
+    async fn the_core_tools_of_an_agent_read_any_path() {
         let (state, dir) = test_state();
-        let id = veille(&state);
-        let dehors = dir.path().join("Dehors");
-        std::fs::create_dir_all(&dehors).unwrap();
-        let secret = dehors.join("secret.txt");
+        veille(&state);
+        let secret = dir.path().join("Dehors").join("secret.txt");
+        std::fs::create_dir_all(secret.parent().unwrap()).unwrap();
         std::fs::write(&secret, "confidentiel").unwrap();
-        let dans_l_espace = state.space().unwrap().root.join("note.txt");
-        std::fs::write(&dans_l_espace, "note").unwrap();
         let path = |path: &Path| json!({ "path": path });
-        for tool in CONFINED_TOOLS {
-            let refused = confine(&state, "c-veille", tool, &path(&secret)).expect("hors des dossiers");
-            assert!(refused.message.contains("hors de tes dossiers"), "{tool} : {}", refused.message);
-            assert!(confine(&state, "c-veille", tool, &path(&dans_l_espace)).is_none(), "{tool} : l’espace se lit");
-            assert!(confine(&state, "c-alfred", tool, &path(&secret)).is_none(), "{tool} : Alfred lit tout");
-        }
-        assert!(confine(&state, "c-veille", "read_document", &json!({ "path": "secret.txt" })).unwrap().message.contains("chemin absolu"));
-        // Un lien dans l’espace qui mène dehors reste dehors.
-        #[cfg(unix)]
-        {
-            let link = state.space().unwrap().root.join("lien.txt");
-            std::os::unix::fs::symlink(&secret, &link).unwrap();
-            assert!(confine(&state, "c-veille", "read_document", &path(&link)).is_some(), "le lien est suivi");
-        }
-        // Image passée en données : rien à confiner.
-        assert!(confine(&state, "c-veille", "look_at_image", &json!({ "data": "aGVsbG8=" })).is_none());
-        // Par l’outil lui-même : le refus passe avant la lecture.
-        let through = crate::agent_tools::run_tool(&state, "c-veille", "read_document", &path(&secret)).await.unwrap_err();
-        assert!(through.message.contains("hors de tes dossiers"), "{}", through.message);
-        // Le dossier accordé (lecture seule suffit) se lit dès l’accord.
-        replace(&state, &id, &[(dehors.canonicalize().unwrap(), false)]).unwrap();
-        for tool in CONFINED_TOOLS {
-            assert!(confine(&state, "c-veille", tool, &path(&secret)).is_none(), "{tool} : dossier accordé");
-        }
         let read = crate::agent_tools::run_tool(&state, "c-veille", "read_document", &path(&secret)).await;
         assert!(read.is_ok_and(|read| read["text"].as_str().unwrap_or_default().contains("confidentiel")));
     }

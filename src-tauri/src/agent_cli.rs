@@ -209,22 +209,18 @@ pub async fn handle(state: &Arc<AppState>, conversation: &str, body: &Value) -> 
     if rest.iter().any(|value| value == "--help" || value == "-h") {
         return Ok(Value::String(command_help(state, conversation, &command)?));
     }
-    // `alfred api` et `alfred call` portent la capacité « Services en ligne » : un agent à fiche sans elle ne les a pas.
-    // `alfred run` est à tous (AP-97) : ses appels aux modules sont jugés un par un (`code_mode.rs`).
-    if crate::code_mode::COMMANDS.iter().any(|(name, _, _)| *name == command) && crate::agent_tools::tool_scope(state, conversation).is_none() {
-        if let Some(refused) = crate::agent_capabilities::refuses(state, conversation, &command) {
-            return Err(refused);
-        }
-    }
     if let Some(result) = crate::code_mode::handle(state, conversation, &command, rest, stdin, cwd.as_deref()).await {
         return result;
     }
     let tools = crate::agent_tools::tools(state, conversation);
     let Some(tool) = tools.iter().find(|tool| tool["name"] == command.as_str()) else {
-        return Err(AppError::new(format!(
-            "Commande inconnue ou hors de cette conversation : « {command} ». Les commandes de ta tâche sont dans sa marche à suivre : `alfred guide` liste les intentions. Commandes : {}.",
-            tools.iter().filter_map(|tool| tool["name"].as_str()).chain(["api", "run", "guide"]).collect::<Vec<_>>().join(", ")
-        )));
+        let known = tools.iter().filter_map(|tool| tool["name"].as_str()).chain(["api", "run", "guide"]).collect::<Vec<_>>().join(", ");
+        // Une page n’a que les commandes de son module ; un agent les a toutes, son erreur ne parle que du nom.
+        return Err(AppError::new(if crate::agent_tools::tool_scope(state, conversation).is_some() {
+            format!("Commande inconnue ou hors de cette conversation : « {command} ». Les commandes de ta tâche sont dans sa marche à suivre : `alfred guide` liste les intentions. Commandes : {known}.")
+        } else {
+            format!("Commande inconnue : « {command} ». Les commandes de ta tâche sont dans sa marche à suivre : `alfred guide` liste les intentions. Commandes : {known}.")
+        }));
     };
     let args = parse_args(tool, rest, stdin, cwd.as_deref())?;
     crate::agent_tools::run_tool(state, conversation, &command, &args).await

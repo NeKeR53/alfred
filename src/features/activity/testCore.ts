@@ -155,7 +155,7 @@ export function resetCore() {
     if (core.failing[command]) throw new Error(core.failing[command]);
     switch (command) {
       case "automations.list":
-        return { automations: core.automations, functions: [], baseUrl: null, maxAgentMinutes: 120 };
+        return { automations: core.automations, functions: [], baseUrl: null, maxAgentMinutes: 1440 };
       case "schedules.list":
         return core.schedules;
       case "webhooks.list":

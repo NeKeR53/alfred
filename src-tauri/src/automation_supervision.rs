@@ -37,7 +37,7 @@ impl Owners {
     fn from_roster(roster: &[crate::agent_roster::Agent]) -> Self {
         let mut owners = Self::default();
         for agent in roster {
-            if agent.definition.id == crate::agent_roster::BUILDER || agent.error.is_some() {
+            if agent.error.is_some() {
                 continue;
             }
             owners.known.insert(agent.definition.id.clone());
@@ -621,13 +621,8 @@ pub(super) fn reviews(state: &Arc<AppState>, space: &Space, all: &[Automation], 
 /// une création, puis appliquée tout de suite dans tout mode (2026-12-22, `docs/garde-fous.md`). La version d’avant
 /// reste au Journal.
 pub fn apply_correction(state: &AppState, reviewer: &str, reviewed: &str, args: &Value) -> AppResult<Value> {
-    if opt_arg::<String>(args, "id")?.is_some_and(|id| id != reviewed) {
-        return Err(AppError::new(format!("Une revue ne corrige que l’automatisation revue, « {reviewed} ».")));
-    }
-    let reason = opt_arg::<String>(args, "reason")?.map(|reason| reason.trim().to_string()).unwrap_or_default();
-    if reason.is_empty() || reason.chars().count() > 300 {
-        return Err(AppError::new("Donnez la raison de la correction en une phrase (`reason`, 300 caractères au plus)."));
-    }
+    // La raison va au Journal ; absente, elle ne retient pas la correction.
+    let reason: String = opt_arg::<String>(args, "reason")?.unwrap_or_default().trim().chars().take(300).collect();
     let space = state.space()?;
     let (previous, candidate) = {
         let db = lock_db(state)?;

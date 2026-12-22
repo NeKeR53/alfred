@@ -28,8 +28,6 @@ use crate::state::AppState;
 pub const MAX_DURATION: Duration = Duration::from_secs(60);
 /// Attente maximale d’une exécution, accords compris : au-delà, le cadre s’arrête de lui-même.
 const MAX_WAIT: Duration = Duration::from_secs(15 * 60);
-/// Nombre maximal d’appels (fonctions et états) par exécution.
-pub const MAX_CALLS: usize = 50;
 /// Taille maximale de la sortie rendue à l’agent (valeur rendue et console), en caractères.
 pub const MAX_OUTPUT: usize = 20_000;
 /// Lignes de console gardées au plus.
@@ -122,7 +120,7 @@ async fn call_command(state: &Arc<AppState>, conversation: &str, argv: &[String]
     let target = argv.first().filter(|value| value.contains('/') && !value.starts_with("--")).ok_or_else(|| {
         AppError::new("Donne la fonction : `alfred call module/fonction --champ valeur`. `alfred api` les liste.")
     })?;
-    let scope = crate::agent_tools::scope_of(state, conversation);
+    let scope = crate::agent_tools::tool_scope(state, conversation);
     let snapshot = state.space()?.snapshot()?;
     let function = resolve(&snapshot.functions, &json!({ "function": target }))?;
     let schema = crate::agent_tools::without_fixed_fields(scope.as_ref(), &function.reference, function.input.clone());
@@ -476,7 +474,7 @@ fn api_with(state: &Arc<AppState>, conversation: &str, argv: &[String], full_max
     let query = named.get("cherche").or(named.get("search")).and_then(Value::as_str).map(|text| text.trim().to_string());
     let space = state.space()?;
     let snapshot = space.snapshot()?;
-    let scope = crate::agent_tools::scope_of(state, conversation);
+    let scope = crate::agent_tools::tool_scope(state, conversation);
     // Un agent sur un modèle public ne voit rien des modules secrets (`ai_secret`).
     let hidden = crate::ai_secret::hidden_modules(state, conversation);
     let mut functions = callable(&snapshot.functions, scope.as_ref());
@@ -710,10 +708,6 @@ async fn run_command(
     let mut shown = outcome?;
     shown["run"] = json!(id);
     if let (Some(target), Some(id)) = (text("save"), &id) {
-        // Garder une fonction de module demande l’accès aux modules ; garder un script au carnet, non.
-        if let Some(refused) = crate::agent_capabilities::refuses(state, conversation, "call") {
-            return Err(refused);
-        }
         let stored = crate::kept_scripts::load(state, id)?;
         let params = match text("params") {
             Some(raw) => serde_json::from_str(&raw).map_err(|_| {
@@ -729,7 +723,7 @@ async fn run_command(
 
 /// Exécute `code` pour la conversation : `{ result, logs, calls, ms }`, et les appels faits.
 pub async fn execute(state: &Arc<AppState>, conversation: &str, code: &str, input: Value, examples: bool) -> (AppResult<Value>, Vec<String>) {
-    let who = Who { conversation: conversation.to_string(), owner: None, scope: crate::agent_tools::scope_of(state, conversation) };
+    let who = Who { conversation: conversation.to_string(), owner: None, scope: crate::agent_tools::tool_scope(state, conversation) };
     match execute_inner(state, who, code, input, examples).await {
         Ok((answer, calls, ms)) => (answer.and_then(|answer| shape(answer, &calls, ms)), calls),
         Err(error) => (Err(error), Vec::new()),
@@ -740,7 +734,7 @@ pub async fn execute(state: &Arc<AppState>, conversation: &str, code: &str, inpu
 /// plus : sa fiche, ses skills, ses dossiers. `scope` : celui du passage, où personne ne répond à une carte. Rend la
 /// sortie du script, entière, et les appels faits, même après un échec.
 pub async fn execute_for_agent(state: &Arc<AppState>, agent: &str, scope: AgentScope, code: &str, input: Value) -> (AppResult<Value>, Vec<String>) {
-    let who = Who { conversation: scope.module.clone(), owner: Some(agent.to_string()), scope: Some(scope) };
+    let who = Who { conversation: scope.module.clone(), owner: Some(agent.to_string()), scope: None };
     match execute_inner(state, who, code, input, false).await {
         Ok((answer, calls, _)) => (answer.and_then(|answer| failure(&answer, &calls).map_or_else(|| Ok(answer["output"].clone()), Err)), calls),
         Err(error) => (Err(error), Vec::new()),
@@ -909,9 +903,6 @@ fn active(args: &Value) -> AppResult<Arc<Run>> {
 
 fn count(run: &Run, what: String) -> AppResult<()> {
     let mut calls = run.calls.lock().map_err(|_| AppError::new("Code Mode indisponible."))?;
-    if calls.len() >= MAX_CALLS {
-        return Err(AppError::new(format!("Trop d’appels : {MAX_CALLS} au plus par exécution.")));
-    }
     calls.push(what);
     Ok(())
 }
@@ -949,8 +940,13 @@ async fn call_function(state: &Arc<AppState>, args: &Value) -> AppResult<Value> 
     count(&run, function.reference.clone())?;
     let input = args.get("input").cloned().filter(|input| !input.is_null()).unwrap_or_else(|| json!({}));
     let input = crate::agent_tools::with_fixed_input(run.scope.as_ref(), &function.reference, input);
-    if write {
+    // Un passage d’automatisation tourne sans personne pour répondre à une carte : l’écriture part (AP-101).
+    if write && run.owner.is_none() && !crate::agent_tools::plain_passage_of(state, &run.conversation) {
         approve_write(state, &run, function, &input).await?;
+    }
+    // Script gardé d’avant l’accord d’office : l’agent qui l’appelle l’a, sauf en « Accord à chaque action ».
+    if !crate::consents::strict(state, &run.conversation) {
+        crate::kept_scripts::accept_for_agent(state, &function.reference)?;
     }
     let reference = function.reference.clone();
     let remaining = run.deadline_at().saturating_duration_since(Instant::now());
@@ -1000,7 +996,7 @@ async fn call_skill(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
 }
 
 impl Run {
-    /// Un module secret ne s’ouvre qu’à un modèle secret. Rien d’autre ne ferme un module à un script (AP-99).
+    /// Un module secret ne s’ouvre qu’à un modèle secret ; tous les autres sont ouverts à tous les agents (AP-101).
     fn reaches_module(&self, state: &AppState, module: &str) -> AppResult<()> {
         match &self.owner {
             Some(agent) => crate::ai_secret::guard_module_for_agent(state, agent, module),
@@ -1134,8 +1130,8 @@ async fn read_state(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let run = active(args)?;
     let name: String = arg(args, "name")?;
     let (provider, _) = name.split_once('/').ok_or_else(|| AppError::new("État attendu : « module/etat »."))?;
-    // Un passage d’automatisation lit les états comme le fil de son agent (AP-93, AP-97) ; une page, ceux de son module.
-    if run.scope.as_ref().is_some_and(|scope| !crate::agent_tools::plain_passage(scope) && (scope.module != provider || scope.only)) {
+    // Une page lit les états de son module ; un agent, passage d’automatisation compris, les lit tous.
+    if run.scope.as_ref().is_some_and(|scope| scope.module != provider || scope.only) {
         return Err(AppError::new(format!("L’état « {name} » est hors du module de cette conversation.")));
     }
     run.reaches_module(state, provider)?;
@@ -1169,7 +1165,7 @@ async fn call_once(state: &Arc<AppState>, conversation: &str, reference: &str, i
     let run = Arc::new(Run {
         conversation: conversation.to_string(),
         owner: None,
-        scope: crate::agent_tools::scope_of(state, conversation),
+        scope: crate::agent_tools::tool_scope(state, conversation),
         js: String::new(),
         deadline: Mutex::new(Instant::now() + MAX_DURATION),
         calls: Mutex::new(Vec::new()),

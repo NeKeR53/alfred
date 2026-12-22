@@ -234,10 +234,10 @@ async fn a_passage_runs_the_skills_of_the_agent_and_no_other() {
     assert!(refused["ok"] == false && refused["error"].as_str().unwrap().contains("introuvable"), "{refused}");
 }
 
-/// Un script lit et écrit un module, que la fiche ait « Services en ligne » ou non (AP-99). Un module secret reste fermé à un
-/// modèle public.
+/// Les modules sont ouverts à tout agent, quelle que soit sa fiche (AP-101), en conversation comme en passage. Un module
+/// secret reste fermé à un modèle public.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_script_reaches_a_module_whatever_its_sheet() {
+async fn a_script_reaches_every_module_but_a_secret_one() {
     use crate::space::{Effect, FunctionDecl, ModuleManifest};
     let (state, _dir) = desk("garde-module", "olkmodule");
     let space = state.space().unwrap();

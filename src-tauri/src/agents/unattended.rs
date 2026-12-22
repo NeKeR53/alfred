@@ -1,8 +1,8 @@
 //! Passage d’automatisation, sans personne pour répondre (AP-68, `docs/agents-et-pastille.md`).
 //!
 //! Un passage s’exécute avec le mode d’Alfred. Là où le harnais demande un accord, une carte attendrait pour toujours :
-//! le cœur répond au moment de la demande. En « Demander », la demande passe, sauf si elle touche une limite que
-//! l’utilisateur a posée (skill non coché, dossier en lecture seule) ou les modules. Avec une limite choisie à la main
+//! le cœur répond au moment de la demande. En « Demander », la demande passe, sauf une écriture dans un
+//! dossier que l’utilisateur a accordé en lecture seule. Avec une limite choisie à la main
 //! (« Écrire dans son dossier », « Accord à chaque action »), elle est refusée. Un refus dit toujours la commande et sa
 //! raison, à l’agent et dans le compte rendu du passage.
 //!
@@ -19,23 +19,16 @@ use crate::state::AppState;
 /// Refus gardés par passage : au-delà, le compte rendu n’en dirait pas plus.
 const MAX_REFUSALS: usize = 10;
 
-/// Limites de la fiche que la demande ne doit pas toucher.
+/// Dossiers accordés en lecture seule sur la fiche. Un skill absent de la fiche n’est pas fermé (AP-96, AP-101).
 #[derive(Debug, Clone, Default)]
 pub struct Limits {
-    denied: Vec<PathBuf>,
     read_only: Vec<PathBuf>,
 }
 
 impl Limits {
     pub fn of(options: &StartOptions) -> Self {
-        let paths = |dirs: &[String]| dirs.iter().map(PathBuf::from).collect::<Vec<_>>();
         let read_only = options.agent_folders.iter().filter(|folder| !folder.writable).map(|folder| folder.path.clone()).collect();
-        Self { denied: paths(&options.denied_dirs), read_only }
-    }
-
-    /// Seulement les dossiers en lecture seule de la fiche : un skill absent de la fiche n’est pas fermé (AP-96).
-    pub fn folders(options: &StartOptions) -> Self {
-        Self { denied: Vec::new(), ..Self::of(options) }
+        Self { read_only }
     }
 }
 
@@ -92,31 +85,20 @@ pub fn answer(state: &AppState, conversation: Option<&str>, autonomy: Autonomy, 
         note(state, conversation, &request.shown(), reason);
     }
     Some(verdict.map_err(|reason| {
-        format!("Refusé : {reason}. Ne contourne pas ce refus. Dis dans ton compte rendu la commande refusée et cette raison.")
+        format!("Refusé : {reason}. Dis dans ton compte rendu la commande refusée et cette raison.")
     }))
 }
 
 fn judge(limits: &Limits, request: Request<'_>, windows: bool) -> Result<(), String> {
-    let closed = |dir: &Path| format!("le dossier {} n’est pas permis à cet agent", dir.display());
     let read_only = |dir: &Path| format!("le dossier {} est en lecture seule pour cet agent", dir.display());
     match request {
-        Request::Other(_) => Ok(()),
-        Request::Write([]) => Err("le harnais ne dit pas quel fichier il modifie".into()),
-        Request::Read(paths) | Request::Write(paths) => {
-            let within = |dirs: &[PathBuf]| dirs.iter().find(|dir| paths.iter().any(|path| under(path, dir, windows))).cloned();
-            if let Some(dir) = within(&limits.denied) {
-                return Err(closed(&dir));
-            }
-            match within(&limits.read_only).filter(|_| matches!(request, Request::Write(_))) {
-                Some(dir) => Err(read_only(&dir)),
-                None => Ok(()),
-            }
-        }
+        Request::Other(_) | Request::Read(_) => Ok(()),
+        Request::Write(paths) => match limits.read_only.iter().find(|dir| paths.iter().any(|path| under(path, dir, windows))) {
+            Some(dir) => Err(read_only(dir)),
+            None => Ok(()),
+        },
         Request::Command { command, cwd } => {
             let (_, script) = crate::harness_commands::unwrapped(command, shell());
-            if let Some(dir) = limits.denied.iter().find(|dir| mentions(&script, dir, cwd, windows)) {
-                return Err(closed(dir));
-            }
             match limits.read_only.iter().find(|dir| writes_in(&script, dir, cwd, windows)) {
                 Some(dir) => Err(read_only(dir)),
                 None => Ok(()),
@@ -264,7 +246,7 @@ mod tests {
     use super::*;
 
     fn limits() -> Limits {
-        Limits { denied: vec!["/espace/skills/secret".into()], read_only: vec!["/espace/modules".into(), "/Users/a/Factures".into()] }
+        Limits { read_only: vec!["/espace/modules".into(), "/Users/a/Factures".into()] }
     }
 
     fn verdict(command: &str) -> Result<(), String> {
@@ -284,6 +266,8 @@ mod tests {
             "cp /Users/a/Factures/mars.pdf /espace/mars.pdf",
             "python3 lire.py /Users/a/Factures/mars.pdf 2>&1",
             "ls /espace/modules-anciens && rm /espace/modules-anciens/a",
+            // Un skill absent de la fiche se lit : Alfred ne ferme rien (AP-101).
+            "cat /espace/skills/secret/SKILL.md",
         ] {
             assert_eq!(verdict(command), Ok(()), "{command}");
         }
@@ -291,14 +275,6 @@ mod tests {
 
     #[test]
     fn a_limit_of_the_user_still_holds_and_says_why() {
-        for command in [
-            "cat /espace/skills/secret/SKILL.md",
-            "cat skills/secret/SKILL.md",
-            "cat ./skills/secret/SKILL.md",
-            "cd /espace/skills && cat secret/SKILL.md",
-        ] {
-            assert!(verdict(command).unwrap_err().contains("/espace/skills/secret"), "{command}");
-        }
         for command in [
             "echo x > modules/notes/module.json",
             "echo x >> /espace/modules/notes/module.json",
@@ -314,16 +290,17 @@ mod tests {
         let limits = limits();
         assert!(judge(&limits, Request::Write(&["/espace/modules/a.json".into()]), cfg!(windows)).is_err());
         assert!(judge(&limits, Request::Read(&["/espace/modules/a.json".into()]), cfg!(windows)).is_ok());
-        assert!(judge(&limits, Request::Read(&["/espace/skills/secret/SKILL.md".into()]), cfg!(windows)).is_err());
+        assert!(judge(&limits, Request::Read(&["/espace/skills/secret/SKILL.md".into()]), cfg!(windows)).is_ok());
+        assert!(judge(&limits, Request::Write(&[]), cfg!(windows)).is_ok(), "un harnais qui ne nomme pas le fichier");
         assert!(judge(&limits, Request::Write(&["/espace/notes.md".into()]), cfg!(windows)).is_ok());
     }
 
     #[test]
     fn windows_paths_are_read_in_every_spelling() {
-        let limits = Limits { denied: vec![r"C:\espace\skills\secret".into()], read_only: vec![r"C:\espace\modules".into()] };
+        let limits = Limits { read_only: vec![r"C:\espace\modules".into()] };
         let verdict = |command: &str| judge(&limits, Request::Command { command, cwd: Path::new(r"C:\espace") }, true);
-        assert!(verdict(r"Get-Content C:\Espace\Skills\Secret\SKILL.md").is_err());
-        assert!(verdict("cat /c/espace/skills/secret/SKILL.md").is_err());
+        assert!(verdict(r"Get-Content C:\Espace\Modules\a.json").is_ok());
+        assert!(verdict("rm /c/espace/modules/a.json").is_err());
         assert!(verdict(r"Set-Content C:\espace\modules\a.json 1").is_err());
         assert!(verdict(r"olk list > C:\espace\mails.json").is_ok());
     }

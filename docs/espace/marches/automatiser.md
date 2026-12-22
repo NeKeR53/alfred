@@ -43,7 +43,7 @@ Découpe par responsabilité, pas par source : l’agent de la décision ou du s
 3. Questions : seulement celles qui changent le résultat, une à la fois, avec ta recommandation (`ask_user`), en sautant ce que tu sais : sur quoi (compte, dossiers, ce qui compte) ; quand ; « il envoie seul, ou il demande avant ? ». Demande précise : aucune. Skills, icône, accès et modèle : ton choix, sans demander.
 4. `alfred create_automation` avec l’action `agent` ou une étape agent et `owner`, puis `alfred propose_agent` : nouvel agent, tout réglé (`name`, `mission` avec les comptes, `instructions`, `skills`, `triggers`, `icon` de son métier), ou agent existant (`id`, mission ou consignes complétées, `triggers` avec l’automatisation ajoutée, skills et capacités en plus si besoin).
 5. L’utilisateur l’a demandé, ou a dit oui à ta proposition : l’agent et ses automatisations sont actifs tout de suite, dans tout mode. Rien n’est à valider : ne le demande pas.
-6. Compte rendu selon la réponse (`next`) : actif, refusé (rien n’a changé) ou en attente dans les Réglages.
+6. Compte rendu selon la réponse (`next`) : actif, ou ce qui manque pour qu’il le soit.
 
 ## Pour aller plus loin
 

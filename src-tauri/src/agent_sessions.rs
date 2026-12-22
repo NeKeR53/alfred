@@ -217,12 +217,8 @@ where
 // Outil et commandes
 // ---------------------------------------------------------------------------------------------------------------
 
-/// `fresh_start`, pour une conversation ouverte par l’utilisateur ou par un agent ; pas pour une tâche déléguée, qui
-/// n’a pas de fil.
-pub fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
-    if crate::agents::delegation::runs_for_another(state, conversation) {
-        return Vec::new();
-    }
+/// `fresh_start`.
+pub fn tools() -> Vec<Value> {
     vec![json!({
         "name": "fresh_start",
         "description": "Tu as un seul fil avec l’utilisateur ; Alfred change de session derrière lui. Quand une demande ouvre un sujet sans lien avec ce qui précède, appelle `fresh_start` avec `reason` (le sujet nouveau, en quelques mots) et `summary` (ce qui précède, utile plus tard : décisions, faits, ce qui reste à faire ; 4 000 caractères au plus). Le résumé va dans ton carnet (`sessions.md`) ; la demande suivante partira dans une session neuve avec ce résumé et ta mémoire, sans l’ancienne conversation. Réponds ensuite à la demande en cours.",
@@ -355,7 +351,7 @@ mod tests {
     #[test]
     fn fresh_start_is_offered_to_the_thread_and_answers_only_its_name() {
         let (state, _dir) = test_state();
-        assert_eq!(tools(&state, "c-alfred")[0]["name"], "fresh_start");
+        assert_eq!(tools()[0]["name"], "fresh_start");
         assert!(call(&state, "c-alfred", "notebook_read", &json!({})).is_none());
         assert!(call(&state, "c-alfred", "fresh_start", &json!({ "reason": "Nouveau sujet" })).unwrap().is_ok());
     }

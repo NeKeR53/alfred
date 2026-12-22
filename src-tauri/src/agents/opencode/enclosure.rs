@@ -1,7 +1,7 @@
 //! Clôture du serveur OpenCode d’un agent à fiche (AP-6, `docs/agents-et-pastille.md`) : ce qu’il lit et écrit est
 //! imposé par le système, et plus seulement par les règles d’OpenCode, qu’une commande du shell contourne.
 //!
-//! - Les règles de session (`folder_rules`, `denied_rules`) refusent tout de suite, avec un message clair, ce que
+//! - Les règles de session (`folder_rules`) refusent tout de suite, avec un message clair, ce que
 //!   l’outil d’OpenCode sait borner. Vérifié avec OpenCode 2.5.1 : la ressource de `read` et `edit` est le chemin
 //!   relatif au dossier de la session quand le fichier y est, absolu sinon ; `write` demande `edit` ; il n’y a pas
 //!   d’outil `list` ; la ressource de `glob` et `grep` est leur motif, pas leur dossier : seul le bac à sable les borne.
@@ -32,7 +32,8 @@ pub struct Enclosure {
     pub cwd: PathBuf,
     /// Dossiers accordés : skills permis (lecture seule), dossiers de la fiche (AP-16), dossier des échanges.
     pub folders: Vec<AgentFolder>,
-    /// Dossiers refusés : ni lus, ni écrits, même par une commande.
+    /// Dossiers refusés : ni lus, ni écrits, même par une commande. Alfred n’en ferme plus aucun (AP-101) ; le mécanisme
+    /// reste pour retirer sous Windows les refus posés sur le disque par une version d’avant.
     pub denied: Vec<PathBuf>,
     /// L’agent écrit partout sauf dans ses dossiers en lecture seule et refusés, comme Alfred (AP-68).
     pub open: bool,
@@ -262,20 +263,6 @@ pub fn folder_rules(folders: &[AgentFolder], cwd: &Path) -> Vec<Value> {
         .collect()
 }
 
-/// Dossiers refusés : `read` et `edit` refusés (chemin relatif et absolu), et la sortie vers eux (`external_directory`).
-/// À placer en dernier : OpenCode applique la dernière règle qui correspond.
-pub fn denied_rules(denied: &[PathBuf], cwd: &Path) -> Vec<Value> {
-    denied
-        .iter()
-        .flat_map(|dir| {
-            let resources = resources(dir, cwd);
-            ["external_directory", "read", "edit"]
-                .into_iter()
-                .flat_map(move |action| resources.clone().into_iter().map(move |resource| rule(action, &resource, "deny")))
-        })
-        .collect()
-}
-
 /// Comment lancer le serveur d’une clôture sur ce poste.
 #[derive(Debug, Clone)]
 pub enum Sandbox {
@@ -336,22 +323,6 @@ mod tests {
             temp: "/data/opencode/tmp/x".into(),
         };
         (enclosure, runtime)
-    }
-
-    /// Règles vérifiées avec le vrai OpenCode 2.5.1 (`tests_opencode::an_enclosed_agent_reads_only_its_folders`) :
-    /// relatif dans le dossier de la session, absolu ailleurs, `edit` pour toute écriture.
-    #[test]
-    fn denied_folders_become_rules_on_relative_and_absolute_paths() {
-        let (enclosure, _) = enclosure();
-        let rules = denied_rules(&enclosure.denied, &enclosure.cwd);
-        for resource in ["skills/secret", "skills/secret/*", "/espace/skills/secret/*", "/Users/a/.claude/skills/*"] {
-            for action in ["read", "edit", "external_directory"] {
-                assert!(rules.contains(&rule(action, resource, "deny")), "{action} {resource} : {rules:?}");
-            }
-        }
-        // Un dossier hors du dossier de la session n’a pas de forme relative.
-        assert!(!rules.iter().any(|rule| rule["resource"].as_str().unwrap().starts_with("Users")));
-        assert!(!rules.iter().any(|rule| ["write", "list", "glob", "grep"].contains(&rule["action"].as_str().unwrap())));
     }
 
     /// Dossiers de la fiche (AP-16) : lus sans demande, écrits seulement en lecture-écriture.

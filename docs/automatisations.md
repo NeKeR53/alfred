@@ -212,7 +212,7 @@ Décidé le 2026-12-20, par délégation (demande d’Alexandre : « toutes les 
 - **`when`** comme les autres étapes : faux, l’étape est passée, aucune conversation ne s’ouvre, le passage réussit.
 - **Données** : son `input` (références `$prev`, `$steps.N`, `$event` remplacées) part en contexte, sous « Données de l’automatisation », avec `event`. Une entrée vide donne la sortie de l’étape précédente (`prev`) : le cas courant marche sans référence. La consigne reste fixe (pas d’interpolation, comme A-12).
 - **Même chemin que l’action agentique** (pas de second moteur) : Rust prépare le passage et la coquille le lance (`automation:agent`, A-14) ; mêmes limites sans surveillance (A-15, périmètre `automatisation:<id>`) ; même activité dans la pastille (AP-10) ; même Journal (A-16) : la ligne de l’étape et celle du passage portent `detail.conversation`, et « Ouvrir la dernière conversation » la retrouve. Un agent à fiche tient la conversation (`Conversation.agent`), avec sa charte et ses skills.
-- **Vérifié à l’enregistrement** : agent inconnu ou illisible, Builder, étape agent qui n’est pas la dernière, référence vers une étape à venir, consigne vide, durée hors de 1 à 120 minutes. Une fiche retirée ou illisible plus tard rend l’automatisation « À corriger », avec la raison ; au passage, l’étape échoue avec le même message.
+- **Vérifié à l’enregistrement** : agent inconnu ou illisible, étape agent qui n’est pas la dernière, référence vers une étape à venir, consigne vide, durée hors de 1 à 1440 minutes (24 h). Une fiche retirée ou illisible plus tard rend l’automatisation « À corriger », avec la raison ; au passage, l’étape échoue avec le même message.
 
 ### A-22. Étape capacité d’Alfred : sans script
 

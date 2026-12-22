@@ -67,8 +67,6 @@ const AGENT_WAIT: Duration = Duration::from_secs(60 * 60);
 /// Ce qu’une carte montre au plus d’une réponse ; la suite se lit dans la conversation.
 const MAX_SHOWN: usize = 12_000;
 const MAX_REPORTS: usize = 10;
-const MAX_QUEUE: usize = 20;
-const MAX_PER_CONVERSATION: usize = 5;
 /// Texte tapé ou dit, au plus.
 const MAX_TEXT: usize = 4_000;
 /// Relevé du micro pendant la dictée mains libres (AP-41).
@@ -531,19 +529,8 @@ impl Pill {
             .ok_or_else(|| AppError::new("Cette question n’attend plus de réponse."))
     }
 
-    /// Une question de plus. Une conversation n’en garde que quelques-unes en attente.
+    /// Une question de plus. Aucun plafond (AP-101) : elles attendent leur tour.
     pub fn enqueue(&mut self, question: Question) -> AppResult<usize> {
-        if self.queue.len() >= MAX_QUEUE {
-            return Err(AppError::new(format!(
-                "{MAX_QUEUE} questions attendent déjà dans la pastille : attends les réponses avant d’en poser d’autres."
-            )));
-        }
-        let mine = self.queue.iter().filter(|asked| asked.conversation == question.conversation).count();
-        if question.approval.is_none() && mine >= MAX_PER_CONVERSATION {
-            return Err(AppError::new(format!(
-                "Tu as déjà {mine} questions en attente dans la pastille : attends leurs réponses."
-            )));
-        }
         self.queue.push(question);
         self.card_hidden = false;
         Ok(self.waiting())
@@ -2162,7 +2149,9 @@ pub fn ask(state: &AppState, conversation: &str, args: &Value) -> AppResult<Valu
         .unwrap_or_else(|| "Alfred".to_string());
     // Un passage finit avant la réponse : elle ira au fil de l’agent (AP-53).
     let passage = tell::passage_of(state, conversation);
-    let target = passage.as_ref().map(|_| format!("{}{agent_id}", tell::AGENT_TARGET));
+    // Un délégué finit aussi avant la réponse : elle ira à la conversation que l’utilisateur lit, en haut de la chaîne.
+    let coordinator = passage.is_none().then(|| crate::agents::delegation::root_coordinator(state, conversation)).flatten();
+    let target = passage.as_ref().map(|_| format!("{}{agent_id}", tell::AGENT_TARGET)).or_else(|| coordinator.clone());
     let mut question = questions::parse(args, target.as_deref().unwrap_or(conversation), &agent, now_ms())?;
     crate::blocking::run(|| check_images(state, &mut question))?;
     let id = question.id.clone();
@@ -2181,7 +2170,9 @@ pub fn ask(state: &AppState, conversation: &str, args: &Value) -> AppResult<Valu
         tell::asked(state, &agent_id, &agent, &passage, &text);
         return Ok(json!({ "asked": id, "waiting": waiting, "next": "Alfred pose la question à l’utilisateur. La réponse arrivera dans ton fil, avec ce que tu as montré : termine ton tour sans l’attendre." }));
     }
-    let next = if waiting > 1 {
+    let next = if coordinator.is_some() {
+        "Question posée dans la pastille. La réponse arrivera à ta coordinatrice : finis ta tâche sans l’attendre, avec ce qu’il lui faut pour continuer dans ton rapport.".to_string()
+    } else if waiting > 1 {
         format!("Question posée dans la pastille ; {} autres passent avant. La réponse arrivera comme un message dans cette conversation : termine ton tour sans l’attendre.", waiting - 1)
     } else {
         "Question posée dans la pastille. La réponse arrivera comme un message dans cette conversation : termine ton tour sans l’attendre.".to_string()
@@ -2872,14 +2863,12 @@ mod tests {
     }
 
     #[test]
-    fn the_queue_is_bounded_per_conversation() {
+    fn the_queue_has_no_cap() {
         let mut pill = Pill::default();
-        for _ in 0..MAX_PER_CONVERSATION {
+        for _ in 0..30 {
             pill.enqueue(question(json!({ "question": "Q ?", "actions": ["Oui"] }), "c1")).unwrap();
         }
-        let refused = pill.enqueue(question(json!({ "question": "Q ?", "actions": ["Oui"] }), "c1")).unwrap_err();
-        assert!(refused.message.contains("attends leurs réponses"), "{}", refused.message);
-        assert!(pill.enqueue(question(json!({ "question": "Q ?", "actions": ["Oui"] }), "c2")).is_ok());
+        assert_eq!(pill.queue.len(), 30);
     }
 
     #[test]

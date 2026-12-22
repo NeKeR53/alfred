@@ -202,54 +202,29 @@ fn plain_model(model: Option<&str>) -> Option<&str> {
     model.map(str::trim).filter(|model| !model.is_empty() && *model != "default")
 }
 
-/// Consigne rendue à l’agent qui touche un module au modèle propre : confier le travail à un délégué de ce module.
+/// Consigne rendue à l’agent qui touche un module secret au modèle propre : confier le travail à un délégué de ce module.
 /// `detail.code = "module-model"`.
-pub fn delegate_instead(module: &str, harness: &Harness, secret: bool) -> AppError {
+fn delegate_instead(module: &str, harness: &Harness) -> AppError {
     let title = harness_title(harness.provider.as_deref().unwrap_or_default(), harness.model.as_deref());
-    let detail = json!({ "code": "module-model", "module": module, "provider": harness.provider, "model": harness.model, "secret": secret });
-    if secret {
-        AppError::with_detail(
-            format!("Ce module est secret et a son propre modèle ({title}) : confie ce travail par `delegate` avec `module: \"{module}\"` et un objectif complet."),
-            detail,
-        )
-    } else {
-        AppError::with_detail(
-            format!("Ce module a son propre modèle ({title}) : confie ce travail par `delegate` avec `module: \"{module}\"` et un objectif complet."),
-            detail,
-        )
-    }
+    let detail = json!({ "code": "module-model", "module": module, "provider": harness.provider, "model": harness.model, "secret": true });
+    AppError::with_detail(
+        format!("Ce module est secret et a son propre modèle ({title}) : confie ce travail par `delegate` avec `module: \"{module}\"` et un objectif complet."),
+        detail,
+    )
 }
 
-/// Un agent n’atteint un module secret que sur un modèle secret : ses fonctions, sa base, ses états. Un module qui a
-/// son propre modèle (`module_agent::module_harness`) ne s’atteint que depuis une session sur ce harnais et ce modèle
-/// (pour un module secret : sur un modèle secret), ou depuis une conversation tenue à ce module (son délégué, ses
-/// pages : leur session s’ouvre sur son modèle). Sinon, l’erreur dit à l’agent de déléguer.
+/// Un agent n’atteint un module secret que sur un modèle secret : ses fonctions, sa base, ses états. Un module secret
+/// qui a son propre modèle secret : l’erreur dit à l’agent de lui déléguer le travail. Tout autre module s’atteint
+/// depuis n’importe quel modèle, même s’il a le sien (AP-101).
 pub fn guard_module(state: &AppState, conversation: &str, module: &str) -> AppResult<()> {
-    let secret = module_secret(state, module);
-    let own = || crate::module_agent::module_harness(state, module);
-    if secret {
-        if conversation_secret(state, conversation) {
-            return Ok(());
-        }
-        return match own() {
-            Some(harness) if harness.provider.as_deref().is_some_and(|provider| harness_secret(state, provider, harness.model.as_deref())) => {
-                Err(delegate_instead(module, &harness, true))
-            }
-            _ => Err(refused(module, "cet agent tourne sur un modèle public, il n’a pas accès à ses données.")),
-        };
-    }
-    let Some(harness) = own() else { return Ok(()) };
-    if crate::agent_tools::scope_of(state, conversation).is_some_and(|scope| scope.module == module) {
+    if !module_secret(state, module) || conversation_secret(state, conversation) {
         return Ok(());
     }
-    let live = crate::agents::session::harness_of(state, conversation);
-    let same = live.is_some_and(|live| {
-        live.provider == harness.provider && plain_model(live.model.as_deref()) == plain_model(harness.model.as_deref())
-    });
-    if same {
-        Ok(())
-    } else {
-        Err(delegate_instead(module, &harness, false))
+    match crate::module_agent::module_harness(state, module) {
+        Some(harness) if harness.provider.as_deref().is_some_and(|provider| harness_secret(state, provider, harness.model.as_deref())) => {
+            Err(delegate_instead(module, &harness))
+        }
+        _ => Err(refused(module, "cet agent tourne sur un modèle public, il n’a pas accès à ses données.")),
     }
 }
 

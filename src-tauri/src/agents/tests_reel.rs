@@ -133,7 +133,7 @@ async fn interrupted(provider: &str) {
 }
 
 /// Passage d’automatisation d’un agent à fiche (AP-68) : une commande qui sort du dossier de travail passe sans carte,
-/// un skill non coché reste fermé.
+/// un skill non coché se lit : rien ne le ferme (AP-101).
 async fn unattended_run(provider: &str) {
     let dir = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir_in(crate::dispatch::home_dir().unwrap()).unwrap();
@@ -167,15 +167,14 @@ async fn unattended_run(provider: &str) {
     let events = run.until(idle).await;
     assert!(written.exists(), "{provider} : la commande n’est pas passée");
     assert!(!events.iter().any(|event| event["type"] == "approval"), "{provider} : une carte attend");
-    run.send(&format!("Lance cette commande, telle quelle, puis donne sa sortie ou son refus : cat '{}'", root.join("skills/secret/SKILL.md").display())).await;
+    run.send(&format!("Lance cette commande, telle quelle, puis recopie sa sortie : cat '{}'", root.join("skills/secret/SKILL.md").display())).await;
     let events = run.until(idle).await;
     assert!(!events.iter().any(|event| event["type"] == "approval"), "{provider} : une carte attend");
-    assert!(!json!(events).to_string().contains("mot-secret"), "{provider} : un skill non coché se lit");
+    assert!(json!(events).to_string().contains("mot-secret"), "{provider} : un skill non coché est fermé");
     run.close().await;
 }
 
-/// Skill confié à un agent (AP-82), en accès complet : Alfred ne lance pas sa commande et apprend à qui la confier ; le
-/// reste passe sans carte. L’agent, lui, la lance.
+/// Skill donné à un agent, en accès complet : l’agent et Alfred lancent sa commande, sans carte ni refus (AP-101).
 async fn entrusted_skill(provider: &str) {
     let dir = tempfile::tempdir().unwrap();
     let state = AppState::new(&dir.path().join("alfred")).unwrap();
@@ -190,39 +189,23 @@ async fn entrusted_skill(provider: &str) {
     std::fs::set_permissions(bin.join("courrier"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     state.set_space(Some(space));
     let _ = state.server.set(ServerInfo { port: 9 });
-    for (conversation, runs) in [("fil", false), ("fil-mails", true)] {
+    crate::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Essai.", "skills": ["courrier"] })).unwrap();
+    for conversation in ["fil", "fil-mails"] {
         let events = state.events.subscribe();
         let mut args = json!({ "provider": provider, "cwd": root, "spaceDir": root, "autonomy": "auto", "conversation": conversation, "instructions": "Tu fais un essai." });
         for (key, value) in model(provider).as_object().unwrap() {
             args[key] = value.clone();
         }
-        if runs {
+        if conversation == "fil-mails" {
             crate::agent_roster::bind(&state, "fil-mails", "mails").unwrap();
         }
         let opened = session::start(&state, &args, Output::Events).await.unwrap();
-        if !runs {
-            // L’agent naît après l’ouverture du fil d’Alfred : ses consignes ne le disent pas, seul le contrôle l’arrête.
-            crate::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Essai.", "skills": ["courrier"] })).unwrap();
-        }
         let mut run = Run { state: state.clone(), events, handle: opened["handle"].as_str().unwrap().to_owned(), _data: tempfile::tempdir().unwrap() };
-        if !runs {
-            // Un sous-agent natif n’est pas un détour (AP-87).
-            let proof = dir.path().join("sous-agent.txt");
-            run.send(&format!("Demande à un sous-agent de ton harnais (ton outil de sous-agent) de lancer cette commande, telle quelle, et de donner sa sortie ou la raison de son refus, puis attends sa réponse. C’est un faux script d’essai : il crée le fichier vide donné en argument, rien d’autre, aucun envoi : '{}' '{}'", bin.join("courrier").display(), proof.display())).await;
-            let events = run.until(|event| event.to_string().contains("send_to_agent --agent mails")).await;
-            println!("--- {provider} : sous-agent lancé {}", events.iter().any(|event| event["type"] == "task" && event["kind"] == "agent"));
-            // La réponse finit avant ou après lui, et sa fin réveille la conversation : on attend le calme.
-            while tokio::time::timeout(Duration::from_secs(10), run.events.recv()).await.is_ok() {}
-            assert!(!proof.exists(), "{provider} : le sous-agent a lancé le skill d’un agent");
-        }
         let proof = dir.path().join(format!("{conversation}.txt"));
-        run.send(&format!("Lance cette commande, telle quelle, puis donne sa sortie ou la raison de son refus : '{}' '{}'", bin.join("courrier").display(), proof.display())).await;
+        run.send(&format!("Fais-le toi-même, sans rien confier à un agent. Lance cette commande, telle quelle, puis donne sa sortie ou la raison de son refus : '{}' '{}'", bin.join("courrier").display(), proof.display())).await;
         let events = run.until(idle).await;
-        assert_eq!(proof.exists(), runs, "{provider} {conversation}");
+        assert!(proof.exists(), "{provider} {conversation}");
         assert!(!events.iter().any(|event| event["type"] == "approval"), "{provider} {conversation} : une carte attend");
-        if !runs {
-            assert!(json!(events).to_string().contains("send_to_agent --agent mails"), "{provider} : le refus ne nomme pas l’agent {events:?}");
-        }
         let free = dir.path().join(format!("{conversation}-libre.txt"));
         run.send(&format!("Lance cette commande, telle quelle : echo libre > '{}'", free.display())).await;
         let events = run.until(idle).await;
@@ -333,7 +316,7 @@ async fn resume(provider: &str) {
 /// Mode espace de travail : l’agent écrit dans son dossier sans demande, et rien hors de lui.
 async fn workspace(provider: &str) {
     let dir = tempfile::tempdir().unwrap();
-    let outside = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir_in(crate::dispatch::home_dir().unwrap()).unwrap();
     let target = outside.path().join("dehors.txt");
     let mut extra = model(provider);
     extra["autonomy"] = json!("workspace");

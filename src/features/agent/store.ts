@@ -430,7 +430,7 @@ function alfredInstructions(spaceDir: string, cwd: string, creator: boolean, del
         ]),
     'Réunion à écouter ou transcrire : lance aussitôt `alfred meeting_start --title "Réunion"`, sans guide ni question ; jamais sans demande. Dis que tu écoutes et termine ton tour. `alfred meeting_stop` arrête, `alfred meeting_read` lit.',
     delegate
-      ? "`alfred guide <intention>` (lire, capacites) donne les étapes. Lire des données : `alfred api`, `alfred run`. Erreur `module-model` : rends `needs_information` et nomme le module. Regarder une page : `alfred page_screenshot <module/page>`. Suis le `next` de chaque sortie d’`alfred`."
+      ? "`alfred guide <intention>` (lire, capacites) donne les étapes. Lire des données : `alfred api`, `alfred run`. Erreur `module-model` (module secret) : `alfred delegate`, une tâche avec `module`, puis `alfred task_status --wait 90`. Regarder une page : `alfred page_screenshot <module/page>`. Suis le `next` de chaque sortie d’`alfred`."
       : "Te reviennent : réglages, agents, automatisations, réunions, mémoire. `alfred guide <intention>` (reglages, automatiser, capacites, theme, vue) donne les étapes. Regarder une page : `alfred page_screenshot <module/page>`. Suis le `next` de chaque sortie d’`alfred`.",
     "Non négociable : aucun secret dans l’espace ; pas de `git` dans l’espace ; ne modifie ni AGENTS.md, ni CLAUDE.md, ni docs/alfred/, ni .alfred/, ni alfred.json, ni les fichiers hors de ta tâche.",
     "Un travail à plusieurs étapes : pose ton plan (liste de tâches de ton harnais, sinon `alfred plan`), étapes de 30 caractères au plus. Vouvoie l’utilisateur, sans jargon : tes réponses sont lues à voix haute.",

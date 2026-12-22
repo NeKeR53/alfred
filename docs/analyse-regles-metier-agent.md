@@ -54,7 +54,7 @@ Alfred a **déjà** un Code Mode (`src-tauri/src/code_mode.rs`) :
 - Le code tourne dans un cadre invisible, **sans réseau ni disque**. Il parle seulement au cœur : appeler une fonction,
   lire un état partagé (`code_mode.rs:1-13`).
 - Une lecture part tout de suite. Une écriture demande une carte, sauf droit `exterieur` ou « Autonomie totale ».
-  Limites : 60 s, 50 appels (`code_mode.rs:28-37`).
+  Limite : 60 s (`code_mode.rs`). Le plafond de 50 appels est retiré le 2026-12-22 (AP-101).
 - Chaque exécution est gardée 7 jours (`kept_scripts.rs`). `--save module/nom` en fait une vraie fonction de module,
   « à valider » (`consents.rs:7`).
 - La charte dit à l’agent : garder un script qui revient dans `scripts/<nom>.ts`, regarder sa liste avant de refaire

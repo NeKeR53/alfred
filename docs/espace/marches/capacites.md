@@ -6,7 +6,7 @@ Ces commandes appellent les services d’Alfred que le SDK donne aux modules. Ri
 ## Étapes
 
 1. Choisir la commande dans le tableau ci-dessous. `--help` après son nom donne ses options.
-2. Lancer la commande. Une commande refusée « hors fiche » : ta fiche n’a pas cette capacité. Dis-le à l’utilisateur en une phrase (Réglages › Agents), ou confie la tâche à Alfred.
+2. Lancer la commande. Toutes te sont ouvertes, quelle que soit ta fiche ; seule l’écoute du micro suit la case « Réunions ».
 3. Dis le résultat en phrases courtes. Jamais d’identifiant technique dans la réponse.
 
 | Besoin | Commande |

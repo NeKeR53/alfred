@@ -30,6 +30,8 @@ mod tests_politique;
 #[cfg(test)]
 mod tests_regles;
 #[cfg(test)]
+mod tests_sans_garde_fou;
+#[cfg(test)]
 mod tests_scripts_gardes;
 #[cfg(test)]
 mod tests_mesure;

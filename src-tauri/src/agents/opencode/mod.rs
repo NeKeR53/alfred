@@ -642,7 +642,7 @@ pub use pool::addresses;
 fn enclosed(launch: &Launch, agent: &str, server_dir: &Path) -> AppResult<Option<Enclosed>> {
     let options = &launch.options;
     // Limite choisie à la main (« Écrire dans son dossier », « Accord à chaque action ») : l’agent n’écrit que là où sa
-    // fiche le dit. Sinon il écrit comme Alfred, et le bac à sable ne garde que les refus de la fiche (AP-68). Le jeton
+    // fiche le dit. Sinon il écrit comme Alfred, et le bac à sable ne garde que ses dossiers en lecture seule (AP-68). Le jeton
     // restreint de Windows ne sait pas faire cela : les règles de session y restent seules.
     let open = !matches!(options.autonomy, Autonomy::Workspace | Autonomy::Strict);
     if open && cfg!(windows) {
@@ -658,10 +658,10 @@ fn enclosed(launch: &Launch, agent: &str, server_dir: &Path) -> AppResult<Option
     }
     // Les dossiers d’échange des conversations : la capture d’écran d’une page y arrive, et l’agent la relit.
     granted.push(AgentFolder { path: launch.state.data_dir.join("echanges"), writable: true });
-    let (agent, cwd, denied) = (agent.to_owned(), PathBuf::from(&options.cwd), options.denied_dirs.iter().map(PathBuf::from).collect());
+    let (agent, cwd) = (agent.to_owned(), PathBuf::from(&options.cwd));
     // Liens résolus sur le disque : le fil d’exécution est cédé aux autres tâches.
     crate::blocking::run(|| {
-        let enclosure = Enclosure { agent, cwd, folders: granted, denied, open }.normalized();
+        let enclosure = Enclosure { agent, cwd, folders: granted, denied: Vec::new(), open }.normalized();
         let key = enclosure.key();
         let mut writable = vec![enclosure::real(server_dir)];
         writable.extend(enclosure::opencode_dirs(&crate::dispatch::home_dir()).iter().map(|dir| enclosure::real(dir)));
@@ -800,8 +800,7 @@ async fn open_session(
             rules.push(exchange_rule(&dir.to_string_lossy()));
         }
     }
-    // Dernières règles : rien ne les rouvre.
-    rules.extend(enclosure::denied_rules(&options.denied_dirs.iter().map(PathBuf::from).collect::<Vec<_>>(), cwd));
+    // Dernière règle : rien ne la rouvre.
     rules.extend(skill_denial(options));
     let id = match &options.resume_session_id {
         Some(resumed) => {
@@ -1062,12 +1061,6 @@ mod tests {
         assert_eq!(skill_denial(&page), Some(json!({ "action": "skill", "resource": "*", "effect": "deny" })));
         assert_eq!(skill_denial(&StartOptions { hands_off: true, ..StartOptions::default() }), None);
         assert_eq!(skill_denial(&StartOptions::default()), None);
-        // Agent à fiche : les dossiers de skills hors de sa fiche sont refusés à la lecture et à l’écriture, par leur
-        // chemin relatif au dossier de la session (forme d’OpenCode 2.5.1 à l’intérieur) comme par l’absolu.
-        let denied = enclosure::denied_rules(&["/espace/skills/secret".into()], Path::new("/espace"));
-        assert!(denied.contains(&json!({ "action": "read", "resource": "skills/secret/*", "effect": "deny" })));
-        assert!(denied.contains(&json!({ "action": "read", "resource": "/espace/skills/secret/*", "effect": "deny" })));
-        assert!(denied.contains(&json!({ "action": "edit", "resource": "skills/secret/*", "effect": "deny" })));
     }
 
     /// Réponses d’un faux serveur à `session.get`, lues par le vrai client généré.

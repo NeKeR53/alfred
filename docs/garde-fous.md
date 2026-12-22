@@ -13,12 +13,14 @@ son périmètre. » Décision : AP-93 de `docs/agents-et-pastille.md`.
 
 - Le harnais (Claude Code, Codex, OpenCode) garde ses protections : son bac à sable et ses modes d’accord. Alfred les
   règle ; il n’en ajoute pas.
-- Alfred règle le bac à sable selon la fiche : les dossiers et les skills de l’agent. C’est la frontière de l’agent. Le
+- Alfred règle le bac à sable selon les dossiers de la fiche. Le
   bac à sable d’OpenCode, écrit par Alfred faute d’en avoir un, reste : « je ne veux pas que tu me retires le bac à sable ».
 - Créé = actif. Un agent, une automatisation ou une correction marche dès qu’elle est écrite, quel que soit celui qui
   l’écrit (Alexandre, Alfred, Builder, un agent, un délégué, un passage), avec les trois harnais et dans les trois modes
   d’autonomie.
 - Un rôle (Alfred confie, Builder construit, un agent fait son métier) est une consigne, jamais un refus.
+- **Quatrième réponse, la même en plus net (AP-101) :** « Je te dis zéro garde-fou, juste je dis les skills que je veux utiliser, et
+  après c’est les permissions du harnais. […] C’est le harnais qui décide, pas Alfred. » La fiche nomme les skills ; elle ne ferme rien.
 - Règle pour la suite : aucun nouveau garde-fou dans Alfred sans demande d’Alexandre.
 
 ## Refus réels relevés
@@ -186,24 +188,47 @@ ajoutée à la lecture suivante. Agents d’Alexandre, lus le 2026-12-22 sans ri
 | iMessage | Non | Vers le numéro d’Alexandre : sans demander. Tout autre destinataire : message complet, puis accord | Inchangé ; ses consignes passent avant |
 | Telegram | Non | N’écrit qu’au chat autorisé d’Alexandre | Inchangé : il répond sans accord |
 
-## Encore là, à signaler
+## Retirés, troisième passage (AP-101)
 
-Ni frontière de la fiche, ni réglage du harnais. Gardés parce qu’ils évitent une boucle, protègent un secret ou suivent une
-demande d’Alexandre. Aucun n’a gêné un travail dans l’historique, sauf l’isolation des tables (4 refus, justes).
+Inventaire du code du 2026-12-22 : cœur, CLI `alfred` et interface. L’interface n’avait aucun refus à un agent.
 
-| Garde-fou | Où | Raison |
+| Garde-fou retiré | Où (avant) | Après |
 | --- | --- | --- |
-| 20 messages en 10 minutes par paire d’agents | `agent_roster.rs`, `agent_missions.rs` | Boucle entre deux agents |
-| Un délégué ne délègue pas | `agents/delegation.rs` | Cascade sans fin |
-| Dossiers interdits : racine, dossier personnel, données d’Alfred | `folders.rs` | Données hors de l’espace, secrets |
-| `request_folder` : carte pour un dossier hors de l’espace | `agent_folders.rs` | Alexandre donne la frontière |
-| Tables d’un module : seulement les siennes | `space_db.rs` | Intégrité des données |
-| Accès d’un module à une ressource sensible ; secrets hors du texte | `permissions.rs`, `secret_refs.rs` | Modules venus d’ailleurs |
-| Client d’un service à valider (`validate_client`) | `clients.rs` | Adresse qui reçoit un secret |
-| Droit de créer : écriture dans un marketplace | `creator_access.rs` | Demande d’Alexandre du 2026-12-17 |
-| Un script gardé doit réussir ses anciens essais | `kept_scripts.rs` | Qualité ; l’erreur dit l’essai qui échoue |
-| Commande comprise en entier en « Libre dans ses dossiers » | `harness_commands.rs` | Sens du mode choisi |
-| Skills, capacités et dossiers de la fiche | `agent_skill_fence.rs`, `agent_capabilities.rs`, `agent_folders.rs` | Frontière choisie par Alexandre ; tout est coché par défaut |
+| Capacités non cochées : outil caché et refusé | `agent_capabilities.rs`, `agent_cli.rs`, `code_mode.rs` | Tout est ouvert ; « Réunions » décide encore du micro |
+| Skills non cochés fermés (Claude Code, OpenCode) | `agent_skill_fence.rs`, `claude.rs`, `enclosure.rs` | Non proposés, jamais fermés |
+| `read_document`, `look_at_image`, `transcribe_audio` bornés à l’espace et aux dossiers | `agent_folders.rs` | Tout chemin |
+| Un délégué ne délègue pas, ne pose pas de question, n’a pas d’activité | `delegation.rs`, `agent_tools.rs` | Mêmes outils que sa coordinatrice |
+| Un passage ou une fiche ne choisit ni harnais, ni modèle, ni module, ni agent | `delegation.rs` (`Perimeter::check`) | Au choix. Un mode au-dessus du sien est ramené au sien |
+| Un worker hors d’une conversation marquée, refusé | `delegation.rs` | Il part ; la réponse conseille un sous-agent natif |
+| 50 tâches par lot, 50 appels par script, étapes d’une automatisation | `delegation.rs`, `code_mode.rs`, `automations.rs` | Aucun plafond |
+| Agent d’automatisation : 120 minutes au plus | `automations.rs` | 24 h : une durée, pas un droit |
+| 20 messages en 10 minutes par paire d’agents | `agent_roster.rs`, `agent_missions.rs` | Un `hint` ; le message part |
+| Alfred ne questionne pas, un agent n’écrit pas à Alfred, seul Alfred décide d’une mission | `agent_roster.rs`, `agent_missions.rs` | Ouvert à tous |
+| Un agent n’écrit que ses règles ; seul Alfred corrige l’aiguilleur et ses exemples | `agent_rules.rs`, `learned/` | Ouvert à tous |
+| Revue : seulement corriger son automatisation, avec une raison | `agent_tools.rs`, `automation_supervision.rs` | Tous les outils ; sans raison aussi |
+| Automatisation de l’utilisateur non supprimable par un agent ; Builder non responsable | `automations.rs` | Permis ; le Journal garde le contenu supprimé |
+| Script proche d’un script gardé, refusé ; `--save` refusé à un agent sans la case | `kept_scripts.rs`, `code_mode.rs` | Gardé, avec un `hint` |
+| 5 questions par conversation, 20 en tout ; 20 attentes d’événement ; 8 activités dans la pastille | `pill/`, `watches.rs` | Aucun plafond ; la 9ᵉ activité remplace la plus ancienne |
+| Écriture d’un script dans un passage : carte que personne ne voit | `code_mode.rs` | Elle part |
+| Module non secret au modèle propre, fermé aux autres modèles | `ai_secret.rs` | Ouvert |
+
+## Encore là
+
+**Permis par la règle.** Bac à sable et modes des harnais, dossiers en lecture seule de la fiche compris ; cartes d’« Accord à chaque
+action » ; carte de `request_folder` ; case « Réunions » pour le micro ; erreurs techniques (60 s par script, fichier absent, essai d’un
+script gardé en échec).
+
+**Protègent autre chose que l’autonomie d’un agent.** Gardés, avec une recommandation :
+
+| Protection | Où | Recommandation |
+| --- | --- | --- |
+| Module marqué secret fermé à un modèle public | `ai_secret.rs` | Garder : les données partiraient chez un fournisseur |
+| Coffre, secrets hors du texte, jetons du pont local | `secret_refs.rs`, coffre | Garder : un secret lu par un modèle est perdu |
+| Page tenue à son module, tables d’un module, accès d’un module à une ressource | `agent_tools.rs`, `space_db.rs`, `permissions.rs` | Garder : une page peut venir d’un marketplace |
+| Builder et construction liés au profil créateur | `creator_access.rs` | Garder : demande d’Alexandre du 2026-12-17 |
+| Module installé en lecture seule jusqu’à `edit_module` | `agent_tools.rs` | Garder : un appel suffit, et la mise à jour sait quoi garder |
+| Racine, dossier personnel et données d’Alfred non accordables à une fiche | `folders.rs` | Garder : contient le coffre et la base |
+| 32 sessions, 32 dossiers par fiche, longueur des textes de la pastille et de `say` | `agents/`, `pill/` | Garder : limites de la machine et de l’écran |
 
 ## Signalent sans bloquer
 

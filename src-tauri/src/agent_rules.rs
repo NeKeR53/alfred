@@ -94,16 +94,14 @@ fn script_index(notebook: &Path) -> Vec<String> {
 
 pub fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
     let alfred = agent_of(state, conversation) == ALFRED;
-    let mut properties = json!({
+    let properties = json!({
+        "agent": { "type": "string", "description": "L’agent dont ce sont les règles (`alfred agents`) ; toi par défaut." },
         "add": { "type": "string", "description": "Une règle, dans les mots de l’utilisateur." },
         "remove": { "type": "string", "description": "Retire la règle qui contient ce texte." },
         "text": { "type": "string", "description": "Remplace toutes les règles (Markdown, une règle par ligne)." },
         "undo": { "type": "boolean", "description": "Rend les règles d’avant le dernier changement." },
     });
-    if alfred {
-        properties["agent"] = json!({ "type": "string", "description": "L’agent dont ce sont les règles (`alfred agents`)." });
-    }
-    let whose = if alfred { "d’un agent (`agent`)" } else { "tes règles de travail" };
+    let whose = if alfred { "les règles de travail d’un agent (`agent`)" } else { "tes règles de travail, ou celles d’un autre agent (`agent`)" };
     vec![json!({
         "name": "agent_rules",
         "group": "agents",
@@ -124,9 +122,8 @@ fn run(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
     let caller = agent_of(state, conversation);
     let asked: Option<String> = opt_arg(args, "agent")?;
     let agent = match (caller.as_str(), asked) {
-        (ALFRED, Some(agent)) => agent,
+        (_, Some(agent)) => agent,
         (ALFRED, None) => return Err(AppError::new("Donne l’agent dont ce sont les règles : `--agent <id>` (`alfred agents` les liste).")),
-        (_, Some(agent)) if agent != caller => return Err(AppError::new("Tu ne lis et n’écris que tes propres règles.")),
         _ => caller.clone(),
     };
     if agent == ALFRED || agent == BUILDER {
@@ -189,7 +186,7 @@ fn run(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
     crate::functions::journal(state, "agent", &format!("agent:{agent}"), true, None, &title, Some(&json!({ "by": caller, "before": now, "after": next })));
     state.emit(CHANGED, Value::Null);
     state.emit("agent:notice", json!({ "title": crate::i18n::tr(&title), "description": crate::i18n::tr("Actives dès maintenant. Pour revenir en arrière, demandez-le à l’agent.") }));
-    let undo_command = if caller == ALFRED { format!("alfred agent_rules --agent {agent} --undo") } else { "alfred agent_rules --undo".to_string() };
+    let undo_command = if caller != agent { format!("alfred agent_rules --agent {agent} --undo") } else { "alfred agent_rules --undo".to_string() };
     Ok(json!({
         "agent": agent,
         "status": if undo { "undone" } else { "saved" },
@@ -277,16 +274,18 @@ mod tests {
         assert!(call(&state, "regles-1-jira", "agent_rules", &json!({ "undo": true })).unwrap().is_err());
     }
 
-    /// Alfred écrit les règles d’un agent pendant une demande de l’utilisateur ; un agent n’écrit que les siennes.
+    /// Alfred écrit les règles d’un agent pendant une demande de l’utilisateur ; un agent aussi (AP-101).
     #[test]
-    fn alfred_writes_the_rules_of_an_agent_and_an_agent_only_its_own() {
+    fn any_agent_writes_the_rules_of_another() {
         let (state, _dir) = test_state();
         let jira = agent(&state, "Jira", "regles-2-jira");
         agent(&state, "Mails", "regles-2-mails");
         assert!(call(&state, "regles-2-alfred", "agent_rules", &json!({ "add": "Titre en majuscules." })).unwrap().is_err(), "sans agent");
         call(&state, "regles-2-alfred", "agent_rules", &json!({ "agent": jira, "add": "Titre en majuscules." })).unwrap().unwrap();
         assert!(read(&state.space().unwrap(), &jira).contains("majuscules"));
-        assert!(call(&state, "regles-2-mails", "agent_rules", &json!({ "agent": jira, "add": "x" })).unwrap().is_err());
+        call(&state, "regles-2-mails", "agent_rules", &json!({ "agent": jira, "add": "Lien du mail en commentaire." })).unwrap().unwrap();
+        assert!(read(&state.space().unwrap(), &jira).contains("Lien du mail"));
+        call(&state, "regles-2-mails", "agent_rules", &json!({ "agent": jira, "remove": "Lien du mail" })).unwrap().unwrap();
         assert!(call(&state, "regles-2-alfred", "agent_rules", &json!({ "agent": "builder", "add": "x" })).unwrap().is_err());
         // Retirer.
         call(&state, "regles-2-alfred", "agent_rules", &json!({ "agent": jira, "remove": "majuscules" })).unwrap().unwrap();

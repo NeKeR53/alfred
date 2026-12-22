@@ -476,13 +476,10 @@ fn choice_id(definition: &Definition, choice: &str) -> Option<String> {
         .map(|(id, _, _)| id.clone())
 }
 
-/// `learned_correct` : Alfred corrige la route d’une demande récente de la pastille, à tout moment, y compris après
+/// `learned_correct` : Alfred (ou un agent) corrige la route d’une demande récente de la pastille, à tout moment, y compris après
 /// le compte rendu d’un agent (AP-93). Seuls les mots d’une demande récente de la pastille deviennent un exemple :
 /// un contenu lu n’en devient jamais un.
 pub fn correct_by_tool(state: &Arc<AppState>, conversation: &str, args: &Value) -> AppResult<Value> {
-    if crate::agent_roster::agent_of(state, conversation) != crate::agent_roster::ALFRED {
-        return Err(AppError::new("Seul Alfred corrige l’aiguilleur."));
-    }
     let decision = super::text_arg(args, "decision")?.unwrap_or_else(|| ID.to_string());
     if decision != ID {
         return Err(AppError::new(format!("Seule la décision « {ID} » se corrige ainsi.")));

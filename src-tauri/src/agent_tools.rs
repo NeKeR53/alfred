@@ -24,18 +24,17 @@ pub(crate) fn scope_of(state: &AppState, conversation: &str) -> Option<AgentScop
     state.app_db.lock().ok().and_then(|db| app_db::agent_scope(&db, conversation).ok().flatten())
 }
 
-/// Passage d’une automatisation, hors revue (A-29) : l’agent y a les outils de son fil, bornés par sa fiche, et plus
-/// seulement ceux du passage (garde-fou retiré le 2026-12-22, `docs/garde-fous.md`).
+/// Passage d’une automatisation, revue comprise (A-29) : l’agent y a tous les outils de son fil (AP-101).
 pub(crate) fn plain_passage(scope: &AgentScope) -> bool {
-    scope.module.starts_with("automatisation:") && crate::automations::reviewed(&scope.module).is_none()
+    scope.module.starts_with("automatisation:")
 }
 
-/// La conversation est-elle un passage d’automatisation (hors revue) ? Il a les outils de son agent (AP-93).
+/// La conversation est-elle un passage d’automatisation ? Il a les outils de son agent (AP-93).
 pub(crate) fn plain_passage_of(state: &AppState, conversation: &str) -> bool {
     scope_of(state, conversation).is_some_and(|scope| plain_passage(&scope))
 }
 
-/// Périmètre qui borne les outils : une page, un module, ou la revue d’une automatisation. `None` pour un passage.
+/// Périmètre qui borne les outils : une page ou un module. `None` pour un agent, passage d’automatisation compris.
 pub(crate) fn tool_scope(state: &AppState, conversation: &str) -> Option<AgentScope> {
     scope_of(state, conversation).filter(|scope| !plain_passage(scope))
 }
@@ -64,10 +63,6 @@ const IMAGE_KEY: &str = crate::agent_cli::IMAGE_KEY;
 const AGENT_PAGE_NOTE: &str = "Page agent : Alfred la dessine lui-même avec la page Agent, il n’y a rien à capturer. `alfred verify` contrôle sa déclaration.";
 
 const SCOPED_TOOLS: [&str; 7] = ["check", "db_schema", "db_query", "wait_for_event", "cancel_wait", "plan", "view"];
-
-/// Outils de plus de la revue d’une automatisation (AP-21, A-29) : lire la mémoire, prévenir l’utilisateur, lui montrer
-/// une action à valider (AP-53), lire les comptes rendus des passages (A-28). Un passage a ceux de son agent.
-const PASSAGE_TOOLS: [&str; 5] = ["memory_search", "memory_read", "notify", "ask_user", "automation_reports"];
 
 /// Fonction offerte à un agent lancé par une page : son nom, et les entrées que le modèle ne peut pas changer.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1173,59 +1168,38 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
     ];
     let scope = tool_scope(state, conversation);
     if let Some(scope) = &scope {
-        // La revue d’une automatisation lit aussi la mémoire et prévient l’utilisateur (AP-21).
-        let passage = scope.module.starts_with("automatisation:");
-        // A-29 : la revue d’une automatisation peut proposer sa correction.
-        let review = crate::automations::reviewed(&scope.module).is_some();
-        list.retain(|tool| {
-            tool["name"].as_str().is_some_and(|name| {
-                scoped_tool(scope, name) || (passage && PASSAGE_TOOLS.contains(&name)) || (review && name == "create_automation")
-            })
-        });
-        if passage && crate::agent_capabilities::refuses(state, conversation, "notify").is_none() {
-            list.extend(crate::agent_capabilities::tools().into_iter().filter(|tool| tool["name"] == "notify"));
-        }
+        list.retain(|tool| tool["name"].as_str().is_some_and(|name| scoped_tool(scope, name)));
     }
-    // Une conversation ouverte par l’utilisateur (ou une coordinatrice de page) répartit son travail entre d’autres
-    // agents ; ses délégués n’ont jamais ces outils.
+    // Toute conversation répartit son travail entre d’autres agents, délégué compris ; une page, si son module l’a
+    // lancée coordinatrice.
     if crate::agents::delegation::may_delegate(state, conversation) {
         list.extend(crate::agents::delegation::tools());
     }
-    // Agents (AP-6 à AP-9) : liste, fiche, carnet, mission et échanges. Construire est le métier de Builder par
-    // consigne, plus par refus (garde-fous d’Alfred retirés le 2026-12-22).
+    // Hors d’une page, tout agent a la même liste : fil, passage d’automatisation, revue ou tâche déléguée. Alfred n’y
+    // retire et n’y refuse rien (AP-101) : le mode du harnais décide.
     if scope.is_none() {
-        list.extend(crate::agent_roster::tools(state, conversation));
+        list.extend(crate::agent_roster::tools());
         // Demande de mission et dossiers accordés (AP-16).
-        list.extend(crate::agent_missions::tools(state, conversation));
+        list.extend(crate::agent_missions::tools());
         // Règles de travail d’un agent (AP-88).
         list.extend(crate::agent_rules::tools(state, conversation));
-        list.extend(crate::agent_folders::tools(state, conversation));
+        list.extend(crate::agent_folders::tools());
         // Capacités d’Alfred (AP-14) : réunions, documents, recherche, notifications, tâches de fond.
         list.extend(crate::agent_capabilities::tools());
         // Décisions apprises (AP-91) : les lister et s’en servir ; Alfred corrige l’aiguilleur, un agent lui rend
         // une demande qui n’est pas pour lui.
-        list.extend(crate::learned::tools(state, conversation));
+        list.extend(crate::learned::tools());
         // Un seul fil par agent (AP-15) : l’agent demande une session neuve pour un sujet nouveau.
-        list.extend(crate::agent_sessions::tools(state, conversation));
-        // Un passage montre une action à valider (AP-53).
-        if crate::pill::tell::passage_of(state, conversation).is_some() {
-            list.push(crate::pill::questions::tool());
-        }
-        // Questions dans la pastille (AP-3) : pas pour une tâche déléguée, que personne ne regarde.
-        if !crate::agents::delegation::runs_for_another(state, conversation) {
-            list.push(crate::pill::questions::tool());
-            // Phrase dite à voix haute quand l’utilisateur a parlé (AP-11).
-            list.push(crate::voice::reply::tool());
-            // Réponse préparée pour une question posée en réunion (AP-13).
-            list.push(crate::pill::meeting::tool());
-            // Activités en arrière-plan dans la pastille (AP-10), créées à la volée par l’agent.
-            list.extend(crate::pill::activities::tools());
-        }
-        // Un agent à fiche n’a que les capacités cochées : les outils des autres ne lui sont pas montrés.
-        let fence = crate::agent_capabilities::fence(state, conversation);
-        list.retain(|tool| tool["name"].as_str().is_none_or(|name| crate::agent_capabilities::allows(fence.as_ref(), name)));
+        list.extend(crate::agent_sessions::tools());
+        // Questions dans la pastille (AP-3).
+        list.push(crate::pill::questions::tool());
+        // Phrase dite à voix haute quand l’utilisateur a parlé (AP-11).
+        list.push(crate::voice::reply::tool());
+        // Réponse préparée pour une question posée en réunion (AP-13).
+        list.push(crate::pill::meeting::tool());
+        // Activités en arrière-plan dans la pastille (AP-10), créées à la volée par l’agent.
+        list.extend(crate::pill::activities::tools());
     }
-    crate::agents::delegation::hide_from_delegate(state, conversation, &mut list);
     list
 }
 
@@ -1653,7 +1627,6 @@ fn client_problems(listed: Value, used: &std::collections::HashSet<String>, full
 pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, args: &Value) -> AppResult<Value> {
     // Un agent sur un modèle public n’atteint aucun module secret (`ai_secret`) : ni par ses arguments, ni dans ce
     // qu’un outil rend de toute l’espace (journal, journaux des pages).
-    // La base d’un module au modèle propre se lit depuis son modèle : sinon, l’erreur dit de déléguer.
     if name == "db_query" {
         if let Some(module) = args.get("module").and_then(Value::as_str) {
             crate::ai_secret::guard_module(state, conversation, module)?;
@@ -1698,22 +1671,11 @@ fn without_hidden(hidden: &std::collections::BTreeSet<String>, mut result: Value
 
 async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args: &Value) -> AppResult<Value> {
     let space = state.space()?;
-    // Un délégué ne délègue pas et n’a pas de fil à lui : refusé à l’appel.
-    if let Some(refused) = crate::agents::delegation::refuses_delegate(state, conversation, name) {
-        return Err(refused);
-    }
     if let Some(result) = crate::agents::delegation::call_waiting(state, conversation, name, args).await {
         return result;
     }
     let scope = tool_scope(state, conversation);
     if scope.is_none() {
-        if let Some(refused) = crate::agent_capabilities::refuses(state, conversation, name) {
-            return Err(refused);
-        }
-        // Un agent à fiche ne lit par les outils du cœur que ses dossiers (AP-16).
-        if let Some(refused) = crate::agent_folders::confine(state, conversation, name, args) {
-            return Err(refused);
-        }
         // Apparence d’un agent (D-722) : à la demande, sans carte.
         if name == "set_agent_icon" {
             return crate::agent_roster::look::set_agent_icon(state, args, true).await;
@@ -1747,35 +1709,27 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                 scope.module
             ))
         };
-        // Un passage sans surveillance d’une automatisation (A-15, AP-21) lit aussi la mémoire et prévient
-        // l’utilisateur ; il n’y écrit rien. Les capacités d’un agent à fiche restent celles de sa fiche.
-        if let (Some(reviewed), "create_automation") = (crate::automations::reviewed(&scope.module), name) {
-            // A-29 : la correction s’applique tout de suite (2026-12-22).
-            return crate::automations::apply_correction(state, &crate::agent_roster::agent_of(state, conversation), reviewed, args);
+        if !scoped_tool(scope, name) {
+            return Err(out_of_scope());
         }
-        if scope.module.starts_with("automatisation:") && PASSAGE_TOOLS.contains(&name) {
-            if let Some(refused) = crate::agent_capabilities::refuses(state, conversation, name) {
-                return Err(refused);
-            }
-            if name == "notify" {
-                if let Some(result) = crate::agent_capabilities::call(state, conversation, name, args).await {
-                    return result;
+        let module_arg = || opt_arg::<String>(args, "module").ok().flatten();
+        match name {
+            "check" | "db_schema" | "db_query" => {
+                // Le module visé est celui de la conversation, quel que soit celui que l’agent indique.
+                if module_arg().is_some_and(|module| module != scope.module) {
+                    return Err(out_of_scope());
                 }
             }
-        } else {
-            if !scoped_tool(scope, name) {
-                return Err(out_of_scope());
-            }
-            let module_arg = || opt_arg::<String>(args, "module").ok().flatten();
-            match name {
-                "check" | "db_schema" | "db_query" => {
-                    // Le module visé est celui de la conversation, quel que soit celui que l’agent indique.
-                    if module_arg().is_some_and(|module| module != scope.module) {
-                        return Err(out_of_scope());
-                    }
-                }
-                "wait_for_event" | "cancel_wait" | "plan" | "view" => {}
-                _ => return Err(out_of_scope()),
+            "wait_for_event" | "cancel_wait" | "plan" | "view" => {}
+            _ => return Err(out_of_scope()),
+        }
+    }
+    // A-29 : la revue d’une automatisation corrige celle-ci tout de suite ; toute autre se crée comme ailleurs.
+    if name == "create_automation" {
+        let run = scope_of(state, conversation);
+        if let Some(reviewed) = run.as_ref().and_then(|scope| crate::automations::reviewed(&scope.module)) {
+            if opt_arg::<String>(args, "id")?.is_none_or(|id| id == reviewed) {
+                return crate::automations::apply_correction(state, &crate::agent_roster::agent_of(state, conversation), reviewed, args);
             }
         }
     }
@@ -1796,23 +1750,10 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
     match name {
         "theme" => crate::user_themes::agent_tool(state, args).await,
         "view" => crate::conversation_views::agent_tool(state, conversation, args).await,
-        "ask_user" => {
-            // Un passage montre une action à valider (AP-53) ; un délégué, même d’un passage, ne parle à personne.
-            let passage = crate::pill::tell::passage_of(state, conversation).is_some()
-                && !crate::agents::delegation::is_delegate_conversation(state, conversation);
-            if !passage && crate::agents::delegation::runs_for_another(state, conversation) {
-                return Err(AppError::new(
-                    "Une tâche déléguée ne pose pas de question à l’utilisateur : rends `needs_information` avec ta question.",
-                ));
-            }
-            crate::pill::ask(state, conversation, args)
-        }
-        "say" => crate::voice::reply::agent_tool(state, conversation, args),
-        "meeting_reply" => crate::pill::meeting::agent_tool(state, conversation, args),
+        "ask_user" => crate::pill::ask(state, conversation, args),
+        "say" => crate::voice::reply::agent_tool(conversation, args),
+        "meeting_reply" => crate::pill::meeting::agent_tool(conversation, args),
         "activity_start" | "activity_update" | "activity_end" => {
-            if crate::agents::delegation::runs_for_another(state, conversation) {
-                return Err(AppError::new("Une tâche déléguée ne se montre pas dans la pastille : la coordinatrice y montre ses tâches."));
-            }
             let agent_id = crate::agent_roster::agent_of(state, conversation);
             let source = crate::agent_roster::find(state, &agent_id)
                 .ok()
