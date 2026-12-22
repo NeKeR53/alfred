@@ -3,7 +3,7 @@
  *
  * - Menu de gauche : la recherche (palette de commandes), une entrée par section (icône, compteur, menu « … »), les entrées de zone de ses pages en
  *   sous-pages, puis, calée en bas, la section « Agents » : Alfred en haut, puis les autres agents, chacun dans un
- *   carré à sa couleur, et un « + » qui crée une fiche (AP-15, AP-103) ; en
+ *   carré à sa couleur, et un « + » qui crée une fiche (AP-15, AP-107) ; en
  *   pied, Création et Activité pour un créateur, l’espace de travail ouvert et le compte, qui ouvre les Réglages.
  * - Barre du haut : nom de la section, ou carré et nom de l’agent puis sa fiche, onglets de ses pages (vues fixes) puis onglets ouverts sur un élément
  *   (`views.open`, fermables, D-021), actions de la page (`ActionBar` zone `topbar`),
@@ -638,7 +638,7 @@ function agentEntryIcon(id: string, icon?: string, iconUrl?: string): ReactEleme
 }
 
 /**
- * Ce qu’un agent a à dire (AP-103) : le nombre de ses questions et de ses échecs pas encore vus (A-32), et l’anneau de
+ * Ce qu’un agent a à dire (AP-107) : le nombre de ses questions et de ses échecs pas encore vus (A-32), et l’anneau de
  * son carré, plein quand il attend une réponse, qui tourne quand il travaille.
  */
 function agentSigns(entry: AgentEntry) {
@@ -649,7 +649,7 @@ function agentSigns(entry: AgentEntry) {
   };
 }
 
-/** Couleur du carré d’un agent. Alfred n’en a pas : son carré est à l’encre du texte (AP-103). */
+/** Couleur du carré d’un agent. Alfred n’en a pas : son carré est à l’encre du texte (AP-107). */
 const agentHue = (entry: AgentEntry) => (entry.id === ALFRED_AGENT ? undefined : (entry.hue ?? FIXED_HUES.agent));
 
 const openPalette = () => usePalette.getState().setOpen(true);
@@ -867,7 +867,7 @@ export function AppShell({
         createdSectionNode(created, zones[sectionZone(created.module, created.id)], editor.rename),
       )}
       {/* Section « Agents » (AP-15) : Alfred toujours en haut, puis Builder et les fiches validées, tous au même niveau
-          (AP-15). Calée en bas, chacun dans un carré à sa couleur ou avec son logo (AP-103). Un clic ouvre son fil. */}
+          (AP-15). Calée en bas, chacun dans un carré à sa couleur ou avec son logo (AP-107). Un clic ouvre son fil. */}
       {agentAvailable === true && agents.length ? (
         <Sidebar.Section
           id="agents"
@@ -923,7 +923,7 @@ export function AppShell({
     ? (agents.find((entry) => entry.id === (agentZone?.activeAgent ?? ALFRED_AGENT)) ?? agents[0])
     : undefined;
   const pageIcon = activeAgent ? (
-    // Le carré de son entrée dans le menu, anneau compris (AP-103).
+    // Le carré de son entrée dans le menu, anneau compris (AP-107).
     <Sidebar.Mark
       icon={agentEntryIcon(activeAgent.id, activeAgent.icon, activeAgent.iconUrl)}
       hue={agentHue(activeAgent)}
@@ -952,7 +952,7 @@ export function AppShell({
         sidebar={sidebar}
         pageIcon={pageIcon}
         pageHue={pageHue}
-        // Sa fiche (Réglages › Agent), à côté de son nom : l’ancienne action « Réglages des agents » du titre (AP-103).
+        // Sa fiche (Réglages › Agent), à côté de son nom : l’ancienne action « Réglages des agents » du titre (AP-107).
         pageSettings={
           activeAgent && agentAvailable
             ? { onPress: () => openAgentCard(activeAgent.id), label: t.shell.agentCard(activeAgent.name) }

@@ -957,7 +957,7 @@ gère sa conversation et sa mémoire.
 toutes au même niveau et sur la même colonne que les pages : Alfred toujours en haut (clochette), puis Builder pour
 le profil créateur (marteau), puis les fiches validées (icône d’agent). Ni sous-pages, ni dépliage, ni trait, ni
 retrait. À droite de chaque entrée : le nombre de questions qui attendent (`ask_user`), sinon le point « en cours ».
-Le titre de la section porte « Réglages des agents » (Réglages › Agent). *Remplacé par AP-103 : le titre porte « + ».*
+Le titre de la section porte « Réglages des agents » (Réglages › Agent). *Remplacé par AP-107 : le titre porte « + ».*
 
 Retirés : « Nouvelle conversation », le « + » par agent, le tri (et sa préférence `shell.agentOrder`), l’entrée
 « Agent » du pied. Ctrl+N devient « Parler à Alfred ». La palette propose « Parler à Builder », « Parler à Veille »…
@@ -2900,21 +2900,6 @@ qui bloque. » Elle corrige AP-101, où un skill non coché restait ouvert.
   dans son dossier », avec et sans fiche), `tests_outils.rs` (outils
   reçus par le modèle avec les trois harnais, dans un fil, une tâche confiée et un passage).
 
-### AP-103. La bande de gauche : recherche en haut, agents en bas
-
-Maquette validée par Alexandre le 2026-12-22. Le socle porte le dessin (D-760 à D-768) ; Alfred donne le contenu.
-
-- **Recherche.** En haut de la bande. Elle ouvre la palette et montre son raccourci s’il y a la place (pas sur Mac, à côté des feux). Raccourci retiré : rien n’est montré.
-- **Agents en bas.** La section reste au pied de la bande, les pages défilent au-dessus. Chaque agent a son carré : son logo, sinon son
-  icône sur sa teinte. Alfred n’a pas de teinte.
-- **« + ».** Au titre de la section. Il ouvre une fiche vide (Réglages › Agent). Il remplace « Réglages des agents ». *Depuis AP-105, il ouvre « Nouvel agent ».*
-- **Signes.** À droite : le nombre de questions et d’échecs non vus. Autour du carré, un anneau : plein si une question attend, il tourne
-  si l’agent travaille.
-- **Barre du haut.** Sur la page d’un agent : son carré, son nom, puis le bouton qui ouvre sa fiche. Alfred et Builder n’ont pas de
-  formulaire : la rubrique s’ouvre seule, comme avant (AP-17).
-- **Repliée.** Une colonne d’icônes de 52 px, avec les mêmes entrées dans le même ordre.
-- **Où.** `src/shell/AppShell.tsx`, `src/features/roster/editRequest.ts`, `src/features/palette/store.ts`.
-
 ### AP-105. Les pages d’Alfred au socle 8
 
 Règle d’Alexandre du 2026-12-22 : aucun titre répété, aucun sous-titre, aucun texte de remplissage, aucun état inutile, un visuel avant
@@ -2926,7 +2911,7 @@ un texte. Le socle porte les formes (D-805 à D-815) ; Alfred retire les phrases
 - **Tableaux simples.** Sans en-têtes de colonnes. « Accès accordés » garde les siens : ils trient.
 - **Mesures.** Chaque graphique porte son chiffre et son évolution.
 - **Nouvel agent.** Le « + » ouvre une question, avec cinq réponses toutes prêtes et une saisie. La demande part dans le fil d’Alfred, qui
-  crée l’agent. « Remplir la fiche » ouvre la fiche vide, comme avant (corrige AP-103).
+  crée l’agent. « Remplir la fiche » ouvre la fiche vide, comme avant (corrige AP-107).
 - **Modules déjà écrits.** Leur `description` passe dans le « ? », ou au pied d’une liste, et la console de la page le dit. Aucun module
   n’est à modifier pour marcher.
 - **Où.** `src/features/activity`, `src/features/settings`, `src/features/roster/NewAgentPage.tsx`, `src/runtime/socleCompat.tsx`.
@@ -2945,6 +2930,21 @@ Maquette validée par Alexandre le 2026-12-22. Le socle porte le dessin (D-740 �
 - **Voix.** L’onde suit le niveau réel du micro.
 - **Clavier.** Entrée envoie maintenant ; ⌘/Ctrl + Entrée met en file. Rien ne change.
 - **Où.** `src/features/agent/` : `Activities.tsx`, `lib/activityOutput.ts`, `Transcript.tsx`, `Composer.tsx`, `QueueList.tsx`, `AgentChat.tsx`.
+
+### AP-107. La bande de gauche : recherche en haut, agents en bas
+
+Maquette validée par Alexandre le 2026-12-22. Le socle porte le dessin (D-760 à D-768) ; Alfred donne le contenu.
+
+- **Recherche.** En haut de la bande. Elle ouvre la palette et montre son raccourci s’il y a la place (pas sur Mac, à côté des feux). Raccourci retiré : rien n’est montré.
+- **Agents en bas.** La section reste au pied de la bande, les pages défilent au-dessus. Chaque agent a son carré : son logo, sinon son
+  icône sur sa teinte. Alfred n’a pas de teinte.
+- **« + ».** Au titre de la section. Il ouvre une fiche vide (Réglages › Agent). Il remplace « Réglages des agents ». *Depuis AP-105, il ouvre « Nouvel agent ».*
+- **Signes.** À droite : le nombre de questions et d’échecs non vus. Autour du carré, un anneau : plein si une question attend, il tourne
+  si l’agent travaille.
+- **Barre du haut.** Sur la page d’un agent : son carré, son nom, puis le bouton qui ouvre sa fiche. Alfred et Builder n’ont pas de
+  formulaire : la rubrique s’ouvre seule, comme avant (AP-17).
+- **Repliée.** Une colonne d’icônes de 52 px, avec les mêmes entrées dans le même ordre.
+- **Où.** `src/shell/AppShell.tsx`, `src/features/roster/editRequest.ts`, `src/features/palette/store.ts`.
 
 ## Ordre de réalisation
 
@@ -3012,9 +3012,9 @@ Maquette validée par Alexandre le 2026-12-22. Le socle porte le dessin (D-740 �
 62. AP-101 : zéro garde-fou dans Alfred, le harnais décide.
 63. AP-100 : la fiche dit les skills, les modules, les autorisations et le micro.
 64. AP-102 : la fiche règle le harnais : skills, outils et serveurs MCP.
-65. AP-103 : la bande de gauche : recherche en haut, agents en bas.
-66. AP-105 : les pages d’Alfred au socle 8 ; un agent se crée par une question.
-67. AP-106 : la conversation : travail sur une ligne, plan, file et question sur la saisie.
+65. AP-105 : les pages d’Alfred au socle 8 ; un agent se crée par une question.
+66. AP-106 : la conversation : travail sur une ligne, plan, file et question sur la saisie.
+67. AP-107 : la bande de gauche : recherche en haut, agents en bas.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

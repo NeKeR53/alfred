@@ -152,7 +152,7 @@ it("« + » au titre de la section ouvre « Nouvel agent » ; un clic envoie la 
   expect(send.mock.calls[0]?.[0]).toBe(useAgents.getState().activeId);
 });
 
-it("« Remplir la fiche » ouvre le formulaire complet, vide (AP-103, AP-105)", async () => {
+it("« Remplir la fiche » ouvre le formulaire complet, vide (AP-107, AP-105)", async () => {
   setup("Fiche vide");
   const user = userEvent.setup();
   render(<App />);
@@ -164,7 +164,7 @@ it("« Remplir la fiche » ouvre le formulaire complet, vide (AP-103, AP-105)", 
   expect(await screen.findByRole("dialog", { name: "Nouvel agent" }, { timeout: 5000 })).toBeVisible();
 });
 
-it("la barre du haut montre le carré de l’agent, son nom, et ouvre sa fiche à côté (AP-103)", async () => {
+it("la barre du haut montre le carré de l’agent, son nom, et ouvre sa fiche à côté (AP-107)", async () => {
   const backend = setup("Fiche");
   backend.roster = [veille];
   render(<App />);
@@ -178,7 +178,7 @@ it("la barre du haut montre le carré de l’agent, son nom, et ouvre sa fiche �
   expect(await screen.findByRole("dialog", { name: /Veille/ }, { timeout: 5000 })).toBeVisible();
 });
 
-it("la recherche du menu ouvre la palette ; son raccourci retiré n’est plus montré (AP-103)", async () => {
+it("la recherche du menu ouvre la palette ; son raccourci retiré n’est plus montré (AP-107)", async () => {
   setup("Recherche");
   render(<App />);
 

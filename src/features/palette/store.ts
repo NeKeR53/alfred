@@ -1,5 +1,5 @@
 /**
- * État de la palette de commandes, à part de son contenu : la recherche du menu l’ouvre (AP-103) sans dépendre de ce
+ * État de la palette de commandes, à part de son contenu : la recherche du menu l’ouvre (AP-107) sans dépendre de ce
  * que la palette charge.
  */
 import { create } from "zustand";
