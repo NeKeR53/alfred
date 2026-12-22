@@ -66,7 +66,7 @@ export function bindAgentWatches() {
   void deliverWatches().catch(() => undefined);
 }
 
-function useWatches(conversationId: string): AgentWatch[] {
+export function useWatches(conversationId: string): AgentWatch[] {
   const [watches, setWatches] = useState<AgentWatch[]>([]);
   useEffect(() => {
     let alive = true;
@@ -90,10 +90,8 @@ const time = (ms: number) =>
   new Date(ms).toLocaleString(intlLocale(), { weekday: "short", hour: "2-digit", minute: "2-digit" });
 
 /** « Relance à la fin de … · au plus tard … », au-dessus de la saisie : un `Alert` par relance, qu’on peut annuler. */
-export function WatchLines({ conversationId }: { conversationId: string }) {
+export function WatchLines({ watches }: { watches: AgentWatch[] }) {
   const t = useT();
-  const watches = useWatches(conversationId);
-  if (!watches.length) return null;
   return (
     <Stack gap="sm">
       {watches.map((watch) => (
