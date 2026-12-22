@@ -17,7 +17,8 @@ export function searchFindings(output: string): Finding[] | undefined {
   const lines = output.split("\n").filter((line) => line.trim() && line !== "--");
   const found = lines.flatMap((line) => {
     const match = MATCH_LINE.exec(line);
-    return match ? [{ title: `${match[1]}:${match[2]}`, text: match[3].trim() }] : [];
+    // Le nom du fichier seul : son dossier cacherait le numéro de ligne.
+    return match ? [{ title: `${match[1].split(/[\\/]/).pop()}:${match[2]}`, text: match[3].trim() }] : [];
   });
   return found.length && found.length >= lines.length - 1 ? found : undefined;
 }
