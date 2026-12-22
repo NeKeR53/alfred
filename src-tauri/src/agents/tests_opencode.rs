@@ -276,12 +276,12 @@ fn resident_mb(port: &str) -> u64 {
         / 1024
 }
 
-/// Agent à fiche avec un seul skill, dans le bac à sable d’OpenCode : tous les skills se lisent (AP-101), par ses outils et
-/// ses commandes ; l’outil `skill` n’est pas proposé ; il n’écrit que dans ses dossiers. Sans aucune demande d’accord.
+/// Agent à fiche avec un seul skill, dans le bac à sable d’OpenCode : l’outil `skill` donne le skill coché et refuse les
+/// autres ; leurs fichiers sont fermés à ses outils et à ses commandes (AP-102) ; il n’écrit que dans ses dossiers. Sans aucune demande d’accord.
 #[cfg(target_os = "macos")]
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "lance le vrai opencode du poste"]
-async fn an_enclosed_agent_reads_every_skill_and_writes_only_in_its_folders() {
+async fn an_enclosed_agent_has_only_its_skills_and_writes_only_in_its_folders() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let model = format!("http://{}/v1", listener.local_addr().unwrap());
     let app = axum::Router::new().route("/v1/chat/completions", axum::routing::post(completion));
@@ -323,28 +323,28 @@ async fn an_enclosed_agent_reads_every_skill_and_writes_only_in_its_folders() {
     let call = |tool: &str, input: Value| format!("APPEL {}", json!({ "tool": tool, "input": input }));
     let path = |dir: &std::path::Path, file: &str| dir.join(file).to_string_lossy().to_string();
 
-    // Tous les skills se lisent (AP-101) : la fiche nomme les siens, rien ne ferme les autres. Hors de l’espace, le mode
-    // « Seulement dans son dossier » d’OpenCode refuse l’outil `read` (`external_directory`) ; la commande passe.
+    // Le skill coché se lit ; les autres sont refusés par OpenCode, et leurs commandes par le bac à sable.
     let read = chat.ask(&call("read", json!({ "path": path(&meteo, "SKILL.md") }))).await;
     assert!(read.contains("CONTENU-METEO"), "{read}");
     for other in [&secret, &perso, &config] {
         let read = chat.ask(&call("read", json!({ "path": path(other, "SKILL.md") }))).await;
-        if other == &secret {
-            assert!(read.contains("CONTENU-SECRET"), "{read}");
-        } else {
-            assert!(read.contains("external_directory"), "{read}");
-        }
+        // Refus de sa règle, ou de son bac à sable hors de l’espace.
+        let refused = read.contains("permission.rejected") || read.contains("Unable to read");
+        assert!(refused && !read.contains("CONTENU-"), "{read}");
         let shell = chat.ask(&call("shell", json!({ "command": format!("cat '{}'; echo code=$?", path(other, "SKILL.md")) }))).await;
-        assert!(shell.contains("CONTENU-") && shell.contains("code=0"), "{shell}");
+        assert!(!shell.contains("CONTENU-") && shell.contains("Operation not permitted"), "{shell}");
     }
-    // `grep` et `glob` aussi.
+    // `grep` ne lit que le skill coché.
     let found = chat.ask(&call("grep", json!({ "pattern": "CONTENU", "path": skills.to_string_lossy() }))).await;
-    assert!(found.contains("CONTENU-METEO") && found.contains("CONTENU-SECRET"), "{found}");
-    // L’outil `skill` n’est pas proposé au modèle.
-    assert!(TOOLS.lock().unwrap().contains(&"read".to_string()));
-    assert!(!TOOLS.lock().unwrap().contains(&"skill".to_string()), "{:?}", TOOLS.lock().unwrap());
-    let refused = chat.ask(&call("skill", json!({ "id": "cfg" }))).await;
-    assert!(!refused.contains("CONTENU-CFG"), "{refused}");
+    assert!(found.contains("CONTENU-METEO") && !found.contains("CONTENU-SECRET"), "{found}");
+    // L’outil `skill` d’OpenCode ouvre le skill coché, et lui seul.
+    let given = chat.ask(&call("skill", json!({ "id": "meteo" }))).await;
+    assert!(given.contains("CONTENU-METEO"), "{given}");
+    for id in ["cfg", "perso", "secret"] {
+        let refused = chat.ask(&call("skill", json!({ "id": id }))).await;
+        assert!(!refused.contains("CONTENU-"), "{refused}");
+        println!("skill {id} : {refused}");
+    }
 
     // Écriture : dans son dossier et le dossier des échanges, pas dans un skill (lecture seule) ni ailleurs.
     let exchange = state.data_dir.join("echanges").join("c-veille");
@@ -379,7 +379,7 @@ async fn an_enclosed_agent_reads_every_skill_and_writes_only_in_its_folders() {
     let mut again = Chat::open_as(&state, "c-veille", &cwd, None, "workspace").await;
     assert_eq!(super::opencode::addresses().len(), 2);
     let read = again.ask(&call("read", json!({ "path": path(&secret, "SKILL.md") }))).await;
-    assert!(read.contains("CONTENU-SECRET"), "{read}");
+    assert!(read.contains("permission.rejected"), "{read}");
     for chat in [&chat, &again, &alfred] {
         chat.call("agents.close", json!({})).await;
     }

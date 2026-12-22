@@ -3,6 +3,9 @@
 //! Un agent sans aucune case ni skill, en « Ne jamais demander », essaie chaque outil, les commandes de `alfred` et un
 //! script gardé, dans son fil, chez son délégué, en passage d’automatisation et en revue. Alfred ne refuse rien, sauf
 //! l’écoute du micro (case « Accès au micro » décochée). Un nouvel outil sans essai ici fait échouer le test.
+//!
+//! Ce test interdit un refus d’Alfred, pas un réglage du harnais : la fiche règle le harnais, qui retire les skills non
+//! cochés et borne les dossiers (AP-102, essais réels `*_fiche` de `tests_reel.rs`).
 
 use std::path::Path;
 use std::sync::Arc;

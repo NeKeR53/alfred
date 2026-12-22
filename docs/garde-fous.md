@@ -20,7 +20,11 @@ son périmètre. » Décision : AP-93 de `docs/agents-et-pastille.md`.
   d’autonomie.
 - Un rôle (Alfred confie, Builder construit, un agent fait son métier) est une consigne, jamais un refus.
 - **Quatrième réponse, la même en plus net (AP-101) :** « Je te dis zéro garde-fou, juste je dis les skills que je veux utiliser, et
-  après c’est les permissions du harnais. […] C’est le harnais qui décide, pas Alfred. » La fiche nomme les skills ; elle ne ferme rien.
+  après c’est les permissions du harnais. […] C’est le harnais qui décide, pas Alfred. »
+- **Précision du même jour (AP-102) :** « Je veux que tout ce qu’on est capable de faire au niveau du harnais, donc OpenCode,
+  Codex ou Claude Code, on puisse le faire. Donc fournir des outils, fournir des skills, limiter à des dossiers, des
+  permissions. […] Et c’est pas Alfred qui bloque. » La fiche règle le harnais. Un skill coché est donné et marche en
+  entier ; un skill non coché est retiré par le harnais.
 - Règle pour la suite : aucun nouveau garde-fou dans Alfred sans demande d’Alexandre.
 
 ## Refus réels relevés
@@ -195,7 +199,7 @@ Inventaire du code du 2026-12-22 : cœur, CLI `alfred` et interface. L’interfa
 | Garde-fou retiré | Où (avant) | Après |
 | --- | --- | --- |
 | Capacités non cochées : outil caché et refusé | `agent_capabilities.rs`, `agent_cli.rs`, `code_mode.rs` | Tout est ouvert ; « Accès au micro » décide encore du micro |
-| Skills non cochés fermés (Claude Code, OpenCode) | `agent_skill_fence.rs`, `claude.rs`, `enclosure.rs` | Non proposés, jamais fermés |
+| Skills non cochés fermés (Claude Code, OpenCode) | `agent_skill_fence.rs`, `claude.rs`, `enclosure.rs` | Alfred ne refuse rien ; depuis AP-102, le harnais les retire lui-même |
 | `read_document`, `look_at_image`, `transcribe_audio` bornés à l’espace et aux dossiers | `agent_folders.rs` | Tout chemin |
 | Un délégué ne délègue pas, ne pose pas de question, n’a pas d’activité | `delegation.rs`, `agent_tools.rs` | Mêmes outils que sa coordinatrice |
 | Un passage ou une fiche ne choisit ni harnais, ni modèle, ni module, ni agent | `delegation.rs` (`Perimeter::check`) | Au choix. Un mode au-dessus du sien est ramené au sien |

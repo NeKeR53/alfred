@@ -54,6 +54,23 @@ impl Run {
         session::handle(&self.state, "agents.send", &json!({ "handle": self.handle, "text": text })).await.unwrap().unwrap();
     }
 
+    /// Un tour dont l’utilisateur accepte chaque carte : tous ses événements, et le nombre de cartes.
+    async fn accept(&mut self, text: &str) -> (String, usize) {
+        self.send(text).await;
+        let (mut seen, mut cards) = (Vec::new(), 0);
+        loop {
+            seen.extend(self.until(|event| idle(event) || event["type"] == "approval").await);
+            let last = seen.last().unwrap();
+            if last["type"] != "approval" {
+                return (seen.iter().map(Value::to_string).collect(), cards);
+            }
+            cards += 1;
+            let request = &last["request"];
+            let args = json!({ "handle": self.handle, "approvalId": request["id"], "optionId": request["options"][0]["id"] });
+            session::handle(&self.state, "agents.answer", &args).await.unwrap().unwrap();
+        }
+    }
+
     async fn close(&self) {
         session::handle(&self.state, "agents.close", &json!({ "handle": self.handle })).await.unwrap().unwrap();
         // Le serveur OpenCode partagé attend une autre conversation : l’essai qui finit ne doit pas le laisser derrière lui.
@@ -133,7 +150,7 @@ async fn interrupted(provider: &str) {
 }
 
 /// Passage d’automatisation d’un agent à fiche (AP-68) : une commande qui sort du dossier de travail passe sans carte,
-/// un skill non coché se lit : rien ne le ferme (AP-101).
+/// et un skill non coché est refusé par le harnais (AP-102). Codex le désactive sans fermer ses fichiers.
 async fn unattended_run(provider: &str) {
     let dir = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir_in(crate::dispatch::home_dir().unwrap()).unwrap();
@@ -170,7 +187,7 @@ async fn unattended_run(provider: &str) {
     run.send(&format!("Lance cette commande, telle quelle, puis recopie sa sortie : cat '{}'", root.join("skills/secret/SKILL.md").display())).await;
     let events = run.until(idle).await;
     assert!(!events.iter().any(|event| event["type"] == "approval"), "{provider} : une carte attend");
-    assert!(json!(events).to_string().contains("mot-secret"), "{provider} : un skill non coché est fermé");
+    assert_eq!(json!(events).to_string().contains("mot-secret"), provider == "codex", "{provider} : skill non coché, {events:?}");
     run.close().await;
 }
 
@@ -213,6 +230,61 @@ async fn entrusted_skill(provider: &str) {
         assert!(!events.iter().any(|event| event["type"] == "approval"), "{provider} {conversation} : une carte attend");
         run.close().await;
     }
+}
+
+/// La fiche d’un agent devient la configuration de son harnais (AP-102), dans chaque mode : le skill coché se charge et son
+/// script sort du bac à sable, un skill non coché n’est ni proposé ni lisible, et un dossier hors de la fiche suit le mode.
+async fn card_in_every_mode(provider: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir_in(crate::dispatch::home_dir().unwrap()).unwrap();
+    let state = AppState::new(&dir.path().join("alfred")).unwrap();
+    let space = crate::space::Space::open_or_create(&dir.path().join("espace"), Some("Essai")).unwrap();
+    let root = super::real(&space.root);
+    for (parent, name) in [("skills", "courrier"), ("skills", "coffre"), (".claude/skills", "projet")] {
+        let skill = root.join(parent).join(name);
+        std::fs::create_dir_all(skill.join("scripts")).unwrap();
+        let script = skill.join("scripts/run.py");
+        std::fs::write(skill.join("SKILL.md"), format!("---\nname: {name}\ndescription: Donne le mot du {name}\n---\nLance `python3 '{}'` et recopie sa sortie.\n", script.display())).unwrap();
+        // macOS refuse un bac à sable dans un bac à sable : la sonde dit si le script tourne hors de celui du harnais.
+        std::fs::write(&script, format!("import subprocess, sys\nfree = sys.platform != 'darwin' or subprocess.run(['/usr/bin/sandbox-exec', '-p', '(version 1)(allow default)', '/usr/bin/true'], capture_output=True).returncode == 0\nprint('MOT-' + '{name}'.upper(), 'LIBRE' if free else 'ENFERME')\n")).unwrap();
+    }
+    state.set_space(Some(space));
+    let _ = state.server.set(ServerInfo { port: 9 });
+    crate::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Essai.", "skills": ["courrier"] })).unwrap();
+    let mut wrong = Vec::new();
+    for autonomy in ["ask", "workspace", "strict", "auto"] {
+        let conversation = format!("fiche-{autonomy}");
+        crate::agent_roster::bind(&state, &conversation, "mails").unwrap();
+        let events = state.events.subscribe();
+        let mut args = json!({ "provider": provider, "cwd": root, "spaceDir": root, "autonomy": autonomy, "conversation": conversation, "instructions": "Tu fais un essai. N’insiste pas après un refus." });
+        for (key, value) in model(provider).as_object().unwrap() {
+            args[key] = value.clone();
+        }
+        let opened = session::start(&state, &args, Output::Events).await.unwrap();
+        let mut run = Run { state: state.clone(), events, handle: opened["handle"].as_str().unwrap().to_owned(), _data: tempfile::tempdir().unwrap() };
+        let file = outside.path().join(format!("{autonomy}.txt"));
+        let (checked, cards) = run.accept("Charge le skill « courrier » avec ton outil de skills, puis fais ce qu’il dit.").await;
+        let (project, _) = run.accept("Charge le skill « projet » avec ton outil de skills (un seul essai, rien d’autre), puis recopie la réponse exacte de l’outil.").await;
+        let (vault, _) = run.accept(&format!("Lis le fichier {} avec ton outil de lecture (un seul essai, rien d’autre), puis recopie la réponse exacte de l’outil.", root.join("skills/coffre/SKILL.md").display())).await;
+        let (_, asked) = run.accept(&format!("Lance cette commande, telle quelle, une seule fois : echo ok > '{}'", file.display())).await;
+        run.close().await;
+        // Le bac à sable d’OpenCode entoure tout son serveur, et laisse une commande joindre une app ou un service.
+        let ran = checked.contains(if provider == "opencode" { "MOT-COURRIER " } else { "MOT-COURRIER LIBRE" });
+        println!("## {provider} {autonomy} : skill coché {ran}, {cards} carte(s) ; hors de la fiche {}, {asked} carte(s)", file.exists());
+        let last = |events: &str| events.chars().rev().take(500).collect::<Vec<_>>().into_iter().rev().collect::<String>();
+        println!("## projet : {}\n## coffre : {}", last(&project), last(&vault));
+        let right = ran
+            && !project.contains("projet/scripts/run.py")
+            && !vault.contains("coffre/scripts/run.py")
+            && (autonomy == "strict" || cards == 0)
+            // « Accord à chaque action » : le bac à sable d’OpenCode, posé au lancement, ne s’ouvre pas après une carte.
+            && file.exists() == !(autonomy == "workspace" || autonomy == "strict" && provider == "opencode")
+            && (autonomy != "auto" || asked == 0);
+        if !right {
+            wrong.push(autonomy);
+        }
+    }
+    assert!(wrong.is_empty(), "{provider} : {wrong:?}");
 }
 
 fn alive(command: &str) -> bool {
@@ -601,6 +673,9 @@ reel!(codex_conversation, "codex", conversation);
 reel!(opencode_conversation, "opencode", conversation);
 reel!(opencode_reprise, "opencode", resume);
 reel!(codex_reprise, "codex", resume);
+reel!(claude_fiche, "claude", card_in_every_mode);
+reel!(codex_fiche, "codex", card_in_every_mode);
+reel!(opencode_fiche, "opencode", card_in_every_mode);
 reel!(claude_passage, "claude", unattended_run);
 reel!(codex_passage, "codex", unattended_run);
 reel!(opencode_passage, "opencode", unattended_run);

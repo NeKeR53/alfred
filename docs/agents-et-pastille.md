@@ -337,7 +337,7 @@ Raison : un assistant personnel ne doit pas faire redire les mêmes faits à cha
   garde le contexte du menu stable. Mesure (faux cœur, parcours des budgets) : démarrage 324 montés / 1335 rendus
   (budget 392 / 1569), Suivi 270 / 350 (295 / 523), Activité 297 / 390 (302 / 523), Réglages fermés 307 / 191
   (308 / 191), Marketplaces 378 / 249 (405 / 279). Aucun budget relevé.
-- *Remplacé par AP-101 (2026-12-22) : plus aucun skill fermé, avec aucun harnais. Ce qui suit dit l’état d’avant.*
+- *Remplacé par AP-102 (2026-12-22) : le harnais donne les skills cochés et retire les autres. Ce qui suit dit l’état d’avant.*
 - Skills imposés : à chaque ouverture de session d’un agent à fiche, le cœur calcule sa clôture
   (`src-tauri/src/agent_skill_fence.rs`). Racines de skills : `skills/` de l’espace, skills installés par APM, ceux
   des modules et ceux des plugins (`~/.claude/plugins`, `CODEX_HOME/plugins`). Une racine sans skill permis est
@@ -2724,8 +2724,8 @@ Demande d’Alexandre (2026-12-22) : « J’ai aucun droit avec Codex alors que 
 | Toujours demander | Une carte par action. Acceptée, l’action aboutit. | Pareil. Avant, tout était interdit sans carte. |
 
 - **Skills non cochés.** Règle d’Alexandre (2026-12-22) : « Je dis les skills que je veux utiliser, et après c’est les permissions du
-  harnais. C’est le harnais qui décide, pas Alfred. » Codex ne les propose pas à l’agent ; Alfred ne les ferme plus, passages
-  d’automatisation compris. Un agent s’ouvre dans tous les modes. Un dossier accordé en lecture seule le reste.
+  harnais. C’est le harnais qui décide, pas Alfred. » Codex les désactive (AP-102), passages d’automatisation
+  compris. Un agent s’ouvre dans tous les modes. Un dossier accordé en lecture seule le reste.
 - **Réseau.** Fermé, il coupait aussi la CLI `alfred`.
 - **« Ne jamais demander ».** Alfred envoyait `untrusted` à la place de `never`. Il envoie `on-request` : les commandes passent
   seules, et le cœur accepte une suppression forcée. `untrusted` reste pour un passage en « Demander » sous Windows.
@@ -2812,7 +2812,7 @@ permissions du harnais. […] C’est le harnais qui décide, pas Alfred. »
 
 - **Outils.** Un agent, son délégué, son passage d’automatisation et sa revue ont la même liste qu’Alfred. Aucun refus à l’appel.
 - **Capacités de la fiche.** Elles ne ferment plus rien, sauf « Accès au micro » (AP-100) pour `meeting_start`.
-- **Skills non cochés.** Claude Code et OpenCode ne les ferment plus, comme Codex depuis AP-96. Ils ne sont pas proposés.
+- **Skills non cochés.** Alfred ne les refuse pas ; le harnais les retire (AP-102).
 - **Fichiers.** Les outils du cœur lisent tout chemin ; le harnais borne les siens.
 - **Délégation.** Un délégué délègue. Personne ne le relance : il attend ses tâches dans son tour, elles s’arrêtent avec lui, et ses
   questions vont à la conversation du haut. Ni plafond de tâches, ni harnais imposé.
@@ -2850,6 +2850,30 @@ décide, pas Alfred. » Fiche validée le même jour : `docs/maquettes/agent-mod
 - **Micro.** « Accès au micro » est la seule chose qu’Alfred refuse. Coché pour un agent neuf. Une ancienne fiche garde son réglage :
   coché si `capabilities` contient « meetings ». Une seule fonction décide : `agent_roster::microphone`.
 - **Anciennes fiches.** `capabilities` se lit encore, sans autre effet que le micro. Il part au prochain enregistrement.
+
+### AP-102. La fiche règle le harnais
+
+Règle d’Alexandre (2026-12-22) : « Je veux que tout ce qu’on est capable de faire au niveau du harnais, donc OpenCode, Codex ou Claude
+Code, on puisse le faire. Donc fournir des outils, fournir des skills, limiter à des dossiers, des permissions. […] Et c’est pas Alfred
+qui bloque. » Elle corrige AP-101, où un skill non coché restait ouvert.
+
+| | Skill coché | Skill non coché |
+| --- | --- | --- |
+| Claude Code | Chargé par `--plugin-dir`. Ses commandes passent sans carte, hors du bac à sable. | Retiré (`skillOverrides`, `enabledPlugins`, `disableBundledSkills`). Lecture refusée (`permissions.deny`, `denyRead`). |
+| Codex | Chargé par `skills/extraRoots/set`. Ses commandes passent sans carte, hors du bac à sable. | Désactivé (`skills.config`), absent de la liste du modèle. Ses fichiers restent lisibles. |
+| OpenCode | Chargé par `skills` de sa configuration. | Outil `skill` et lecture refusés par ses règles ; fermé par son bac à sable. |
+
+- **Où.** `agent_native_skills.rs` écrit la configuration, `agent_skill_fence.rs` lit la fiche. Le fil, la tâche déléguée et le passage
+  d’automatisation ouvrent leur session par le même chemin. Un script gardé est lancé par Alfred, sans harnais : rien ne s’y applique.
+- **Réglages de l’utilisateur.** Rien n’est écrit chez lui. `syncClaudeAiSkills` n’est jamais utilisé : il peut déplacer ses skills.
+- **Commandes d’un skill.** Le chemin d’un script est reconnu nu, entre guillemets ou entre apostrophes, par son lien ou son chemin
+  réel. Avant, Claude Code gardait dans son bac à sable un script écrit entre apostrophes.
+- **Codex ne ferme pas les fichiers.** Essai : dès qu’un profil refuse une lecture, il garde le bac à sable même pour une commande
+  acceptée. Le script d’un skill coché ne pilote alors plus une app du Mac (cas d’`olk`).
+- **Limites.** « Ne jamais demander » n’a pas de bac à sable avec Claude Code : une commande peut lire un skill non coché, ses outils
+  non. Même chose sous Windows avec Claude Code, et avec OpenCode hors des modes limités. Les skills d’Alfred, sans fiche, ne changent pas.
+- **Essais réels.** `claude_fiche`, `opencode_fiche` (quatre modes), `codex_shows_the_checked_skill_and_no_other`,
+  `a_checked_skill_runs_outside_the_sandbox`.
 
 ## Ordre de réalisation
 
@@ -2916,6 +2940,7 @@ décide, pas Alfred. » Fiche validée le même jour : `docs/maquettes/agent-mod
 61. AP-99 : un script lance la commande d’un skill comme le shell.
 62. AP-101 : zéro garde-fou dans Alfred, le harnais décide.
 63. AP-100 : la fiche dit les skills, les modules, les autorisations et le micro.
+64. AP-102 : la fiche règle le harnais, skills d’abord.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

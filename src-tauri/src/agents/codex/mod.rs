@@ -1088,8 +1088,9 @@ pub(in crate::agents) fn toml_string(text: &str) -> String {
 /// accordé. `None` sans dossier accordé, pour un appel unique, ou quand l’autonomie donne un accès complet (« Ne jamais
 /// demander », et le mode demandé sous Windows).
 ///
-/// Les skills absents de la fiche ne sont pas proposés à l’agent ; Alfred ne les lui ferme pas (AP-96) : seul le harnais
-/// décide.
+/// Les skills absents de la fiche sont désactivés par `skills.config` (AP-102). Leurs fichiers ne sont pas fermés ici : dès
+/// qu’un profil refuse une lecture, Codex garde le bac à sable même pour une commande acceptée, et le script d’un skill
+/// coché ne pilote plus une app du Mac (essai réel `a_checked_skill_runs_outside_the_sandbox`).
 pub(in crate::agents) fn fence_profile(options: &StartOptions, windows: bool) -> Option<Vec<String>> {
     if options.one_shot || options.agent_folders.is_empty() {
         return None;
@@ -1132,15 +1133,22 @@ pub(in crate::agents) fn fence_profile(options: &StartOptions, windows: bool) ->
 /// Réglages de `codex app-server` pour une conversation de page : aucun skill de Codex n’est montré au modèle (ni la
 /// liste des skills personnels, de plugins ou du projet, ni les skills livrés avec Codex). Ceux du module arrivent par
 /// les consignes. Passés au lancement (`-c`) : la configuration d’un fil ne touche pas à la liste des skills.
-/// Un agent à fiche y ajoute son profil de permissions (`fence_profile`) : les conversations qui ont les mêmes
-/// réglages partagent leur processus.
+/// Un agent à fiche garde la liste de Codex, réduite à ses skills (`agent_native_skills::codex_config`, AP-102). Il y
+/// ajoute son profil de permissions (`fence_profile`) : les conversations qui ont les mêmes réglages partagent leur
+/// processus.
 fn process_config(options: &StartOptions) -> Vec<String> {
     // Alfred et ses workers gardent leurs skills (limite d’Alfred retirée le 2026-12-22) ; seul un profil de
     // permissions borne un agent à fiche.
-    let hidden: &[&str] = if options.given_skills_only { &["skills.include_instructions=false", "skills.bundled.enabled=false"] } else { &[] };
+    let hidden: Vec<String> = if options.fenced_agent.is_some() || !options.given_skills.is_empty() {
+        crate::agent_native_skills::codex_config(&options.given_skills, Path::new(&options.cwd), &crate::dispatch::home_dir())
+    } else if options.given_skills_only {
+        ["skills.include_instructions=false", "skills.bundled.enabled=false"].map(String::from).to_vec()
+    } else {
+        Vec::new()
+    };
     let mut config: Vec<String> = hidden
         .iter()
-        .flat_map(|value| ["-c".to_string(), value.to_string()])
+        .flat_map(|value| ["-c".to_string(), value.clone()])
         .collect();
     config.extend(fence_profile(options, cfg!(windows)).unwrap_or_default());
     if cfg!(windows) && policy(options.autonomy, &[], options.one_shot, true).1 == "workspace-write" {
@@ -1215,6 +1223,10 @@ impl Codex {
 
     async fn open(&self, launch: &Launch) -> AppResult<()> {
         let options = &launch.options;
+        // Skills cochés : le serveur est partagé par les conversations de mêmes réglages, donc de mêmes skills.
+        if !options.given_skills.is_empty() {
+            self.rpc().request("skills/extraRoots/set", json!({ "extraRoots": options.given_skills })).await?;
+        }
         let (approval, sandbox, _) = self.inner.policy();
         // Les demandes d’accord viennent à Alfred, même si l’utilisateur a confié les siennes au relecteur de Codex
         // (`approvals_reviewer = "auto_review"`) : ce dernier laisserait sortir un agent limité à son dossier.
@@ -1623,8 +1635,8 @@ mod tests {
         assert!(page_policy(&StartOptions { autonomy: Autonomy::Auto, ..page }, false).is_none());
     }
 
-    /// Agent à fiche avec un seul skill coché : Codex ne montre aucun de ses skills, et le script du skill coché passe sans
-    /// demande. L’autre skill de l’espace et les skills personnels ne sont pas proposés, mais rien ne les ferme (AP-96).
+    /// Agent à fiche avec un seul skill coché : Codex n’a que lui, et son script passe sans demande. L’autre skill de
+    /// l’espace et les skills personnels sont désactivés par sa configuration (AP-102) ; leurs fichiers ne sont pas fermés.
     #[test]
     fn an_agent_with_one_checked_skill_sees_only_that_one() {
         let dir = tempfile::tempdir().unwrap();
@@ -1644,14 +1656,20 @@ mod tests {
             cwd: cwd.clone(),
             autonomy: Autonomy::Workspace,
             given_skills_only: true,
+            given_skills: text(&fence.given),
+            closed_dirs: text(&fence.closed),
             skill_dirs: text(&fence.allowed),
             skill_scripts: fence.scripts.clone(),
             ..StartOptions::default()
         };
         let config = process_config(&options).join(" ");
-        assert!(config.contains("skills.include_instructions=false"), "{config}");
+        assert!(!config.contains("skills.include_instructions"), "le skill coché est montré : {config}");
+        // `skills/` de l’espace n’est pas un dossier que Codex cherche : l’autre skill n’y est donc jamais nommé.
+        assert!(!config.contains("secret"), "{config}");
+        let last = config.rsplit("{path=").next().unwrap();
+        assert!(last.contains("meteo") && last.contains("enabled=true"), "{config}");
         let secret = space.root.join("skills").join("secret").to_string_lossy().to_string();
-        assert!(!config.contains("permissions."), "aucun skill fermé : {config}");
+        assert!(!config.contains("permissions."), "aucun fichier fermé : {config}");
         let script = space.root.join("skills").join("meteo").join("scripts").join("run.py");
         assert!(crate::skills::is_granted_command(&format!("python3 {}", script.display()), &options.granted(), &space.root));
         assert!(!crate::skills::is_granted_command(&format!("python3 {secret}/scripts/run.py"), &options.granted(), &space.root));

@@ -71,8 +71,8 @@ fn veille(state: &AppState) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
 }
 
 /// Le délégué d’un agent à fiche est cet agent : ses skills, ses dossiers au même niveau, ses capacités, ses
-/// permissions, et le harnais et le modèle de sa coordinatrice, pour Claude, Codex et OpenCode. Aucun skill ne lui est
-/// fermé (AP-101).
+/// permissions, et le harnais et le modèle de sa coordinatrice, pour Claude, Codex et OpenCode. Les skills que sa
+/// fiche ne coche pas lui sont fermés par le harnais (AP-102).
 #[test]
 fn a_card_delegate_keeps_the_card_perimeter_on_every_harness() {
     let (state, _dir) = test_state();
@@ -99,7 +99,9 @@ fn a_card_delegate_keeps_the_card_perimeter_on_every_harness() {
         folders.sort();
         assert_eq!(folders, vec![AgentFolder { path: factures.clone(), writable: false }, AgentFolder { path: rapports.clone(), writable: true }]);
         assert!(options.skill_dirs.contains(&text(&meteo)), "{:?}", options.skill_dirs);
-        assert!(!options.skill_dirs.contains(&text(&secret)), "la fiche ne nomme pas « secret » : rien ne le ferme non plus");
+        assert!(!options.skill_dirs.contains(&text(&secret)), "la fiche ne nomme pas « secret »");
+        assert_eq!(options.given_skills, [text(&meteo)], "{provider} : le délégué a les skills de sa fiche");
+        assert!(options.closed_dirs.contains(&text(&secret)), "{provider} : {:?}", options.closed_dirs);
         match provider {
             "claude" => {
                 let args = claude_arguments(&claude_options(&options, Vec::new()), Some(4242), None).unwrap();

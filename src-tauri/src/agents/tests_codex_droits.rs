@@ -257,6 +257,50 @@ async fn an_agent_has_its_rights_in_every_mode() {
     }
 }
 
+/// La commande d’un skill coché sort vraiment du bac à sable, sans carte, dans chaque mode : c’est ce qui laisse un skill
+/// piloter une app du Mac ou écrire son cache. Sonde sans effet : macOS refuse un bac à sable dans un bac à sable.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "lance le vrai codex du poste"]
+async fn a_checked_skill_runs_outside_the_sandbox() {
+    let desk = &Desk::new().await;
+    let script = desk.space.join("skills/meteo/scripts/run.py");
+    std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+    std::fs::write(&script, "import subprocess\nr = subprocess.run(['/usr/bin/sandbox-exec', '-p', '(version 1)(allow default)', '/usr/bin/true'])\nprint('LIBRE' if r.returncode == 0 else 'ENFERME')\n").unwrap();
+    let mut rows = Vec::new();
+    for autonomy in ["ask", "workspace", "strict", "auto"] {
+        let outcome = desk.says("borne", autonomy, &format!("python3 '{}'", script.display()), "LIBRE", autonomy != "auto", "accept").await;
+        println!("{autonomy} : {outcome:?}");
+        rows.push(outcome.done && outcome.cards == 0);
+    }
+    assert!(rows.iter().all(|right| *right));
+}
+
+/// Ce que le vrai Codex dit au modèle d’un agent (AP-102) : le skill coché est dans sa liste, celui du projet et ceux du
+/// poste n’y sont pas. Alfred, sans fiche, garde les siens.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "lance le vrai codex du poste"]
+async fn codex_shows_the_checked_skill_and_no_other() {
+    let desk = &Desk::new().await;
+    for (root, name) in [("skills", "meteo"), (".agents/skills", "projet")] {
+        let dir = desk.space.join(root).join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("SKILL.md"), format!("---\nname: {name}\ndescription: Essai {name}\n---\nMOT-{name}\n")).unwrap();
+    }
+    for who in ["borne", "alfred"] {
+        let asked = || super::tests_codex::ASKED.lock().unwrap().len();
+        let before = asked();
+        desk.run(who, "workspace", "echo ok", false, "accept").await;
+        let sent = super::tests_codex::ASKED.lock().unwrap()[before..].iter().map(Value::to_string).collect::<String>();
+        // Codex abrège les descriptions quand la fenêtre du modèle est petite : la ligne du skill suffit.
+        let shown = |name: &str| sent.contains(&format!("- {name}: "));
+        println!("{who} : meteo {}, projet {}, skill-creator {}", shown("meteo"), shown("projet"), shown("skill-creator"));
+        let fenced = who == "borne";
+        assert_eq!((shown("meteo"), shown("projet")), (fenced, !fenced), "{who}");
+        assert!(!fenced || !shown("skill-creator"), "un skill du poste est montré à l’agent");
+    }
+}
+
 /// Le mode d’une conversation reprise est celui de l’écran, pas celui de sa première session. Un autre mode peut demander
 /// un autre serveur Codex : la reprise attend que le premier ait rendu le fil.
 #[tokio::test(flavor = "multi_thread")]

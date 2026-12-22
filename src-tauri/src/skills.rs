@@ -650,8 +650,15 @@ fn script_interpreters(path: &Path) -> Option<&'static [&'static str]> {
 fn script_spellings(script: &str, cwd: &Path) -> Vec<String> {
     let slashed = |text: &str| if cfg!(windows) { text.replace('\\', "/") } else { text.to_string() };
     let mut spellings = vec![script.to_string()];
-    if slashed(script) != script {
-        spellings.push(slashed(script));
+    // Un skill est souvent un lien : le harnais annonce alors le chemin réel de son dossier.
+    let resolved = crate::agents::real(Path::new(script)).to_string_lossy().into_owned();
+    if resolved != script {
+        spellings.push(resolved);
+    }
+    for spelling in spellings.clone() {
+        if slashed(&spelling) != spelling {
+            spellings.push(slashed(&spelling));
+        }
     }
     if let Ok(relative) = Path::new(script).strip_prefix(cwd) {
         let native = relative.to_string_lossy().to_string();
@@ -673,11 +680,15 @@ pub fn script_commands(scripts: &[String], cwd: &Path) -> Vec<String> {
     for script in scripts {
         let Some(interpreters) = script_interpreters(Path::new(script)) else { continue };
         for spelling in script_spellings(script, cwd) {
-            let quoted = if spelling.contains(' ') { format!("\"{spelling}\"") } else { spelling.clone() };
-            for interpreter in interpreters.iter() {
-                let base = if interpreter.is_empty() { quoted.clone() } else { format!("{interpreter} {quoted}") };
-                commands.push(format!("{base} *"));
-                commands.push(base);
+            // Le modèle écrit le chemin nu ou entre guillemets, et Claude Code compare la commande telle quelle (AP-102) :
+            // sans la bonne forme, le script d’un skill coché resterait dans le bac à sable.
+            let bare = (!spelling.contains(' ')).then(|| spelling.clone());
+            for quoted in bare.into_iter().chain([format!("\"{spelling}\""), format!("'{spelling}'")]) {
+                for interpreter in interpreters.iter() {
+                    let base = if interpreter.is_empty() { quoted.clone() } else { format!("{interpreter} {quoted}") };
+                    commands.push(format!("{base} *"));
+                    commands.push(base);
+                }
             }
         }
     }

@@ -137,8 +137,9 @@ pub struct StartOptions {
     #[serde(skip)]
     pub without_space_guide: bool,
     /// Conversation lancée par une page (skills de son module), ou d’un agent à fiche (skills cochés) : seuls ceux-là lui
-    /// sont donnés, par ses consignes. Le harnais ne lui montre aucun des siens (personnels, de plugins, de l’espace) et
-    /// la liste des skills de l’espace n’est pas ajoutée. Fixé par le cœur, jamais par l’interface.
+    /// sont donnés. Ceux d’une page viennent par ses consignes, ceux d’une fiche par le harnais (`given_skills`). Le
+    /// harnais ne lui montre aucun des siens (personnels, de plugins, de l’espace) et la liste des skills de l’espace
+    /// n’est pas ajoutée. Fixé par le cœur, jamais par l’interface.
     #[serde(skip)]
     pub given_skills_only: bool,
     /// Conversation où Alfred parle à l’utilisateur (AP-45, AP-82) : ses consignes disent quels skills sont à un agent.
@@ -160,6 +161,13 @@ pub struct StartOptions {
     /// sans pouvoir y écrire. Leurs scripts sont dans `skill_scripts`.
     #[serde(skip)]
     pub skill_dirs: Vec<String>,
+    /// Skills cochés sur la fiche de l’agent : le harnais les charge depuis leur dossier (AP-102).
+    #[serde(skip)]
+    pub given_skills: Vec<String>,
+    /// Dossiers des skills non cochés, que Claude Code et OpenCode ferment à la lecture. Codex désactive ces
+    /// skills sans fermer leurs fichiers (`codex::fence_profile` dit pourquoi).
+    #[serde(skip)]
+    pub closed_dirs: Vec<String>,
     /// Dossiers du poste accordés au module d’une conversation de page (`folders.rs`, choisis par l’utilisateur) :
     /// l’agent y lit et y écrit sans demande. Relus à chaque session : un accord retiré vaut dès la suivante.
     #[serde(skip)]
@@ -808,8 +816,19 @@ pub fn write_prompt(state: &AppState, handle: &str, prompt: &str) -> AppResult<P
     Ok(path)
 }
 
+/// Réglages d’une session Claude Code (`--settings`), retirés avec elle.
+pub fn write_settings(state: &AppState, handle: &str, settings: &str) -> AppResult<PathBuf> {
+    let path = prompt_file(state, handle).with_extension("settings.json");
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(&path, settings)?;
+    Ok(path)
+}
+
 fn forget(state: &AppState, handle: &str) {
     crate::best_effort::remove_file(&prompt_file(state, handle));
+    crate::best_effort::remove_file(&prompt_file(state, handle).with_extension("settings.json"));
     let removed = sessions().lock().ok().and_then(|mut sessions| sessions.remove(handle));
     let conversation = removed
         .and_then(|entry| entry.token.clone())
@@ -833,9 +852,9 @@ pub(super) fn apply_scope(state: &AppState, options: &mut StartOptions, scope: O
     }
 }
 
-/// Conversation d’un agent à fiche (AP-6) : le harnais ne lui propose que les skills de sa fiche (`given_skills_only`) ;
-/// leurs dossiers se lisent, leurs scripts et les CLI de leurs modules se lancent sans demande. Les autres dossiers de
-/// skills ne sont pas fermés (AP-101). Relue à chaque session : un skill retiré vaut dès la suivante.
+/// Conversation d’un agent à fiche (AP-6) : le harnais ne lui donne que les skills de sa fiche (`given_skills_only`) ;
+/// leurs dossiers se lisent, leurs scripts et les CLI de leurs modules se lancent sans demande. Les autres skills sont
+/// retirés et fermés par la configuration du harnais (AP-102). Relue à chaque session : un skill retiré vaut dès la suivante.
 pub(super) fn apply_agent_fence(state: &AppState, options: &mut StartOptions) {
     if options.one_shot || options.given_skills_only {
         return;
@@ -852,6 +871,8 @@ fn close_to(state: &AppState, options: &mut StartOptions, fence: crate::agent_sk
     options.given_skills_only = true;
     let text = |dirs: &[PathBuf]| dirs.iter().map(|dir| dir.to_string_lossy().to_string()).collect::<Vec<_>>();
     options.skill_dirs = text(&fence.allowed);
+    options.given_skills = text(&fence.given);
+    options.closed_dirs = text(&fence.closed);
     options.fenced_agent = Some(fence.agent.clone());
     options.agent_folders = fence.folders.clone();
     options.skill_scripts = fence.scripts;

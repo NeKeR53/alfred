@@ -266,7 +266,7 @@ mod tests {
             "cp /Users/a/Factures/mars.pdf /espace/mars.pdf",
             "python3 lire.py /Users/a/Factures/mars.pdf 2>&1",
             "ls /espace/modules-anciens && rm /espace/modules-anciens/a",
-            // Un skill absent de la fiche se lit : Alfred ne ferme rien (AP-101).
+            // Un skill absent de la fiche se lit : c’est au harnais de le fermer (AP-102), pas à Alfred.
             "cat /espace/skills/secret/SKILL.md",
         ] {
             assert_eq!(verdict(command), Ok(()), "{command}");

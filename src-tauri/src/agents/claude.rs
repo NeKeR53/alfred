@@ -13,7 +13,7 @@ use super::event::{
     plan_from_todos, AgentTask, DeliveryState, HarnessEvent, OptionKind, SessionStatus, TaskKind, TaskStatus,
 };
 use super::process::{unavailable, LineProcess};
-use super::session::{attached_list, message_text, write_prompt, Autonomy, InputFile, Launch, Model, Sink, StartOptions};
+use super::session::{attached_list, message_text, write_prompt, write_settings, Autonomy, InputFile, Launch, Model, Sink, StartOptions};
 use super::{checked_dir, command, simple_value};
 use crate::error::{AppError, AppResult};
 
@@ -68,6 +68,12 @@ pub(super) struct ClaudeOptions {
     /// Aucun skill ni commande du harnais (personnels, de plugins, du projet) : `--disable-slash-commands`, et l’outil
     /// `Skill` refusé. Les skills permis arrivent par les consignes.
     pub without_skills: bool,
+    /// Skills de la fiche d’un agent, que Claude Code charge depuis leur dossier (`--plugin-dir`, AP-102).
+    pub given_skills: Vec<String>,
+    /// Réglages passés par `--settings` : ils retirent les autres skills (`agent_native_skills::claude_settings`).
+    pub settings: serde_json::Map<String, Value>,
+    /// Skills non cochés : règles `Read` et `Edit` refusées, et `denyRead` sous bac à sable.
+    pub closed_dirs: Vec<String>,
     /// Dossiers que l’agent lit sans demande (skills d’une conversation de page) : `Read`, `Glob`, `Grep`, sans écrire.
     pub read_dirs: Vec<String>,
     /// Dossiers où l’agent lit et écrit sans demande (dossiers accordés au module d’une page).
@@ -165,6 +171,19 @@ pub(super) fn claude_arguments(
     if options.without_skills {
         args.extend(["--disable-slash-commands".to_string(), "--disallowedTools".to_string(), "Skill".to_string()]);
     }
+    for dir in &options.given_skills {
+        args.extend(["--plugin-dir".to_string(), checked_dir(dir)?.to_string()]);
+    }
+    let mut settings = options.settings.clone();
+    // Un agent à fiche a ses règles dans ses réglages, écrits dans un fichier : la ligne de commande de Windows (32 Kio) ne
+    // tiendrait pas toutes les formes des commandes de ses skills.
+    let commands_in_settings = !options.given_skills.is_empty();
+    if commands_in_settings || !options.closed_dirs.is_empty() {
+        let deny: Vec<String> = options.closed_dirs.iter().map(|dir| absolute_rule(dir)).flat_map(|rule| [format!("Read({rule})"), format!("Edit({rule})")]).collect();
+        let commands = options.skill_commands.iter().filter(|_| commands_in_settings && cli_port.is_some());
+        let allow: Vec<String> = commands.map(|command| format!("Bash({command})")).collect();
+        settings.insert("permissions".into(), json!({ "allow": allow, "deny": deny }));
+    }
     for dir in &options.add_dirs {
         args.extend(["--add-dir".to_string(), checked_dir(dir)?.to_string()]);
     }
@@ -183,15 +202,18 @@ pub(super) fn claude_arguments(
         // Dossiers accordés à un agent (AP-16) : les commandes écrivent dans ceux en lecture et écriture, jamais dans ceux
         // en lecture seule (`sandbox.filesystem`, Claude Code 2.1.350).
         let closed = options.read_only_dirs.clone();
-        if !options.sandbox_write_dirs.is_empty() || !closed.is_empty() {
-            sandbox["filesystem"] = json!({ "allowWrite": options.sandbox_write_dirs, "denyWrite": closed });
+        if !options.sandbox_write_dirs.is_empty() || !closed.is_empty() || !options.closed_dirs.is_empty() {
+            sandbox["filesystem"] = json!({ "allowWrite": options.sandbox_write_dirs, "denyWrite": closed, "denyRead": options.closed_dirs });
         }
         // Le script d’un skill permis joint son service (mails, tickets) : lancé hors du bac à sable, comme sous Codex
         // (AP-59). Vérifié avec Claude Code : sans cette liste, son réseau est coupé.
         if !options.skill_commands.is_empty() {
             sandbox["excludedCommands"] = json!(options.skill_commands);
         }
-        args.extend(["--settings".to_string(), json!({ "sandbox": sandbox }).to_string()]);
+        settings.insert("sandbox".into(), sandbox);
+    }
+    if !settings.is_empty() {
+        args.extend(["--settings".to_string(), Value::Object(settings).to_string()]);
     }
     let tools = |dir: &String, tools: &[&str]| -> Vec<String> {
         let rule = absolute_rule(dir);
@@ -212,7 +234,7 @@ pub(super) fn claude_arguments(
         args.extend(["--allowedTools".to_string(), "Bash(alfred:*)".to_string()]);
         // Skills classiques (sans module) : leurs scripts se lancent comme hors d’Alfred. Un skill avec module n’y
         // est pas : l’agent passe par `alfred`. Rien d’autre n’est permis.
-        for command in &options.skill_commands {
+        for command in options.skill_commands.iter().filter(|_| !commands_in_settings) {
             args.extend(["--allowedTools".to_string(), format!("Bash({command})")]);
         }
     }
@@ -940,7 +962,15 @@ pub(super) fn claude_options(options: &StartOptions, extra: Vec<String>) -> Clau
         ]
         .concat(),
         without_project: options.without_space_guide,
-        without_skills: options.given_skills_only,
+        without_skills: options.given_skills_only && options.given_skills.is_empty(),
+        settings: if options.given_skills.is_empty() {
+            Default::default()
+        } else {
+            let settings = crate::agent_native_skills::claude_settings(Path::new(&options.cwd), &crate::dispatch::home_dir());
+            settings.as_object().cloned().unwrap_or_default()
+        },
+        given_skills: options.given_skills.clone(),
+        closed_dirs: options.closed_dirs.clone(),
         read_dirs: [options.skill_dirs.clone(), read_only.clone()].concat(),
         write_dirs: [options.work_dirs.clone(), writable.clone()].concat(),
         read_only_dirs: read_only,
@@ -964,9 +994,16 @@ impl Claude {
                 roots.push(dir.to_string_lossy().to_string());
             }
         }
-        let claude = claude_options(options, roots);
+        // Réglages, plugins et skills du poste lus sur le disque : le fil d’exécution est cédé aux autres tâches.
+        let claude = crate::blocking::run(|| claude_options(options, roots));
+        let mut arguments = claude_arguments(&claude, launch.token.as_ref().map(|_| launch.port), prompt.as_deref())?;
+        // Un poste a des centaines de skills : la ligne de commande de Windows (32 Kio) ne les tiendrait pas.
+        if let Some(at) = arguments.iter().position(|argument| argument == "--settings").filter(|_| options.fenced_agent.is_some()) {
+            let file = write_settings(&launch.state, &launch.handle, &arguments[at + 1])?;
+            arguments[at + 1] = file.to_string_lossy().into_owned();
+        }
         let mut command = command(&launch.program, Some(&options.cwd));
-        command.args(claude_arguments(&claude, launch.token.as_ref().map(|_| launch.port), prompt.as_deref())?);
+        command.args(arguments);
         if let Some(token) = &launch.token {
             command.envs(crate::agent_cli::harness_env(&launch.state, launch.port, token));
         }
@@ -1370,8 +1407,8 @@ mod tests {
         assert!(!free.iter().any(|value| value == "--disable-slash-commands" || value == "--disallowedTools"), "{free:?}");
     }
 
-    /// Agent à fiche avec un seul skill coché : Claude Code ne propose aucun de ses skills ; le dossier et le script du
-    /// skill coché passent sans demande. Les autres dossiers de skills ne sont pas fermés (AP-101).
+    /// Agent à fiche avec un seul skill coché : Claude Code le charge, et son dossier et son script passent sans demande.
+    /// Les autres skills sont retirés et fermés par ses réglages (AP-102).
     #[test]
     fn an_agent_with_one_checked_skill_sees_only_that_one() {
         let dir = tempfile::tempdir().unwrap();
@@ -1387,8 +1424,11 @@ mod tests {
         let fence = crate::agent_skill_fence::fence_of(&space, &["meteo".into()], &Some(home.clone()));
         let text = |dirs: &[std::path::PathBuf]| dirs.iter().map(|dir| dir.to_string_lossy().to_string()).collect::<Vec<_>>();
         // Comme `Claude::start` avec les options de `session::apply_agent_fence`.
+        let settings = crate::agent_native_skills::claude_settings(&space.root, &Some(home.clone()));
         let options = ClaudeOptions {
-            without_skills: true,
+            given_skills: text(&fence.given),
+            closed_dirs: text(&fence.closed),
+            settings: settings.as_object().cloned().unwrap(),
             read_dirs: text(&fence.allowed),
             skill_commands: crate::skills::script_commands(&fence.scripts, &space.root),
             permission_mode: Some("bypassPermissions".into()),
@@ -1402,13 +1442,23 @@ mod tests {
         let meteo = rule(skills.join("meteo"));
         // Une règle cite un chemin avec `/` ou, sous Windows, `\` : la recherche vaut pour les deux.
         let cites = |rule: &str, path: &str| rule.replace('\\', "/").contains(path);
-        assert!(args.iter().any(|value| value == "--disable-slash-commands"), "{args:?}");
-        assert_eq!(denied, ["Skill"], "rien d’autre n’est refusé");
+        assert!(!args.iter().any(|value| value == "--disable-slash-commands"), "le skill coché resterait absent : {args:?}");
+        assert!(denied.is_empty(), "les refus sont dans les réglages : {denied:?}");
+        assert_eq!(rules("--plugin-dir"), text(&fence.given));
+        assert_eq!(rules("--settings").len(), 1, "une seule fois : la dernière effacerait les autres");
+        let settings: Value = serde_json::from_str(&rules("--settings")[0]).unwrap();
+        let listed = |key: &str| -> Vec<String> { settings["permissions"][key].as_array().unwrap().iter().filter_map(Value::as_str).map(str::to_owned).collect() };
+        let (closed, commands) = (listed("deny"), listed("allow"));
+        assert!(closed.iter().any(|rule| rule.starts_with("Read(") && cites(rule, "skills/secret")), "{closed:?}");
+        assert!(!closed.iter().any(|rule| cites(rule, "skills/meteo")), "{closed:?}");
         assert!(allowed.contains(&format!("Read({meteo})")), "{allowed:?}");
         let script = skills.join("meteo").join("scripts").join("run.py");
-        assert!(allowed.contains(&format!("Bash(python3 {})", script.display())), "{allowed:?}");
-        assert!(allowed.contains(&format!("Bash(python3 {})", script.display().to_string().replace('\\', "/"))), "{allowed:?}");
-        assert!(!allowed.iter().any(|rule| cites(rule, "skills/secret")), "{allowed:?}");
+        // Le chemin nu ou entre guillemets : Claude Code compare la commande telle que le modèle l’écrit.
+        let path = script.display().to_string();
+        for form in [path.clone(), path.replace('\\', "/"), format!("'{path}'"), format!("\"{path}\"")] {
+            assert!(commands.contains(&format!("Bash(python3 {form})")), "{form} : {commands:?}");
+        }
+        assert!(!allowed.iter().chain(&commands).any(|rule| cites(rule, "skills/secret")), "{commands:?}");
     }
 
     #[test]

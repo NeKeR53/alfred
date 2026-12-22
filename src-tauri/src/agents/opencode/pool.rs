@@ -35,16 +35,20 @@ pub(super) struct Enclosed {
 }
 
 /// Emprunte le serveur de ces réglages, et le lance s’il ne tourne pas. `dir` : son dossier à lui, stable ; chaque
-/// session donne le sien à sa création. Un serveur clos n’est partagé qu’entre les sessions de la même clôture.
-pub(super) async fn borrow(program: &Path, dir: &Path, flags: Vec<&'static str>, enclosed: Option<&Enclosed>) -> AppResult<Lease> {
+/// session donne le sien à sa création. `skills` : dossiers de skills chargés en plus de ceux qu’il trouve. Un serveur clos n’est partagé qu’entre les sessions de la même clôture.
+pub(super) async fn borrow(program: &Path, dir: &Path, flags: Vec<&'static str>, skills: &[String], enclosed: Option<&Enclosed>) -> AppResult<Lease> {
     let program = enclosed.map_or(program, |enclosed| enclosed.program.as_path());
     let mut key: Vec<String> = flags.iter().map(|flag| flag.to_string()).collect();
     if let Some(enclosed) = enclosed {
         key.push(format!("enclos={}", enclosed.key));
     }
+    key.extend(skills.iter().map(|skill| format!("skill={skill}")));
     POOL.borrow((program.to_owned(), key), async || {
         tokio::fs::create_dir_all(dir).await?;
         let mut env: Vec<(&'static str, String)> = flags.into_iter().map(|flag| (flag, "1".to_string())).collect();
+        if !skills.is_empty() {
+            env.push(("OPENCODE_CONFIG_CONTENT", with_skills(std::env::var("OPENCODE_CONFIG_CONTENT").ok().as_deref(), skills)));
+        }
         if let Some(enclosed) = enclosed {
             for dir in enclosed.runtime.writable.iter().chain([&enclosed.runtime.temp]) {
                 tokio::fs::create_dir_all(dir).await?;
@@ -55,6 +59,15 @@ pub(super) async fn borrow(program: &Path, dir: &Path, flags: Vec<&'static str>,
         Server::start(program, &dir.to_string_lossy(), env, enclosed.map(|enclosed| &enclosed.sandbox)).await
     })
     .await
+}
+
+/// Configuration en ligne d’OpenCode, avec ces skills. Celle que l’utilisateur a déjà dans son environnement est gardée.
+fn with_skills(user: Option<&str>, skills: &[String]) -> String {
+    let mut config = user.and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok()).filter(|value| value.is_object()).unwrap_or_else(|| serde_json::json!({}));
+    let mut all = config["skills"].as_array().cloned().unwrap_or_default();
+    all.extend(skills.iter().map(|skill| serde_json::json!(skill)));
+    config["skills"] = all.into();
+    config.to_string()
 }
 
 /// Arrête tous les serveurs, empruntés ou non, à la fermeture d’Alfred.

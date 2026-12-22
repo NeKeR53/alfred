@@ -121,11 +121,15 @@ fn folders(dirs: &[String], writable: bool) -> Vec<AgentFolder> {
     dirs.iter().map(|dir| AgentFolder { path: PathBuf::from(dir), writable }).collect()
 }
 
-/// Conversation de page ou d’agent à fiche : aucun skill d’OpenCode (outil `skill`, tous les noms ; OpenCode 2.5.1
-/// le retire de la liste des outils). Ceux du module ou de la fiche arrivent par les consignes.
-fn skill_denial(options: &StartOptions) -> Option<Value> {
-    // Alfred garde l’outil `skill` (limite d’Alfred retirée le 2026-12-22).
-    options.given_skills_only.then(|| rule("skill", "deny"))
+/// Conversation de page : aucun skill d’OpenCode (outil `skill`, tous les noms ; OpenCode le retire de la liste des
+/// outils), ceux du module arrivent par les consignes. Agent à fiche : l’outil ne montre et n’ouvre que les skills cochés
+/// (AP-102). Alfred garde les siens.
+fn skill_rules_of(options: &StartOptions) -> Vec<Value> {
+    if options.given_skills_only {
+        crate::agent_native_skills::opencode_rules(&options.given_skills)
+    } else {
+        Vec::new()
+    }
 }
 
 fn rule(action: &str, effect: &str) -> Value {
@@ -233,13 +237,13 @@ impl OpenCode {
             _ => None,
         };
         let environment = session_environment(&launch, enclosed.as_ref().map(|enclosed| enclosed.runtime.temp.as_path()))?;
-        let mut server = pool::borrow(&launch.program, &dir, flags.clone(), enclosed.as_ref()).await?;
+        let mut server = pool::borrow(&launch.program, &dir, flags.clone(), &options.given_skills, enclosed.as_ref()).await?;
         let mut opened = open_session(&server, &launch, &environment).await;
         // Réglage refusé par un serveur lancé il y a un moment : un compte ajouté depuis peut lui manquer. Un serveur
         // neuf tranche ; les conversations en cours gardent l’ancien.
         if server.reused && opened.as_ref().is_err_and(|error| error.detail.is_some()) {
             server.retire();
-            server = pool::borrow(&launch.program, &dir, flags, enclosed.as_ref()).await?;
+            server = pool::borrow(&launch.program, &dir, flags, &options.given_skills, enclosed.as_ref()).await?;
             opened = open_session(&server, &launch, &environment).await;
         }
         let id = opened?;
@@ -642,8 +646,9 @@ pub use pool::addresses;
 fn enclosed(launch: &Launch, agent: &str, server_dir: &Path) -> AppResult<Option<Enclosed>> {
     let options = &launch.options;
     // Limite choisie à la main (« Écrire dans son dossier », « Accord à chaque action ») : l’agent n’écrit que là où sa
-    // fiche le dit. Sinon il écrit comme Alfred, et le bac à sable ne garde que ses dossiers en lecture seule (AP-68). Le jeton
-    // restreint de Windows ne sait pas faire cela : les règles de session y restent seules.
+    // fiche le dit. Sinon il écrit comme Alfred, et le bac à sable ne garde que ses dossiers en lecture seule (AP-68) et les
+    // skills non cochés (AP-102). Le jeton restreint de Windows ne sait pas faire cela : les règles de session y restent
+    // seules.
     let open = !matches!(options.autonomy, Autonomy::Workspace | Autonomy::Strict);
     if open && cfg!(windows) {
         return Ok(None);
@@ -659,9 +664,10 @@ fn enclosed(launch: &Launch, agent: &str, server_dir: &Path) -> AppResult<Option
     // Les dossiers d’échange des conversations : la capture d’écran d’une page y arrive, et l’agent la relit.
     granted.push(AgentFolder { path: launch.state.data_dir.join("echanges"), writable: true });
     let (agent, cwd) = (agent.to_owned(), PathBuf::from(&options.cwd));
+    let closed = options.closed_dirs.iter().map(PathBuf::from).collect();
     // Liens résolus sur le disque : le fil d’exécution est cédé aux autres tâches.
     crate::blocking::run(|| {
-        let enclosure = Enclosure { agent, cwd, folders: granted, denied: Vec::new(), open }.normalized();
+        let enclosure = Enclosure { agent, cwd, folders: granted, denied: closed, open }.normalized();
         let key = enclosure.key();
         let mut writable = vec![enclosure::real(server_dir)];
         writable.extend(enclosure::opencode_dirs(&crate::dispatch::home_dir()).iter().map(|dir| enclosure::real(dir)));
@@ -800,8 +806,9 @@ async fn open_session(
             rules.push(exchange_rule(&dir.to_string_lossy()));
         }
     }
-    // Dernière règle : rien ne la rouvre.
-    rules.extend(skill_denial(options));
+    // Dernières règles : rien ne les rouvre.
+    rules.extend(enclosure::closed_rules(&options.closed_dirs.iter().map(PathBuf::from).collect::<Vec<_>>(), cwd));
+    rules.extend(skill_rules_of(options));
     let id = match &options.resume_session_id {
         Some(resumed) => {
             // Reprise : l’historique reste dans OpenCode ; la politique et le modèle courants remplacent les anciens.
@@ -1058,9 +1065,10 @@ mod tests {
     #[test]
     fn a_page_conversation_denies_every_opencode_skill() {
         let page = StartOptions { given_skills_only: true, ..StartOptions::default() };
-        assert_eq!(skill_denial(&page), Some(json!({ "action": "skill", "resource": "*", "effect": "deny" })));
-        assert_eq!(skill_denial(&StartOptions { hands_off: true, ..StartOptions::default() }), None);
-        assert_eq!(skill_denial(&StartOptions::default()), None);
+        assert_eq!(skill_rules_of(&page), vec![json!({ "action": "skill", "resource": "*", "effect": "deny" })]);
+        assert!(skill_rules_of(&StartOptions { hands_off: true, ..StartOptions::default() }).is_empty());
+        let agent = StartOptions { given_skills_only: true, given_skills: vec!["/espace/skills/meteo".into()], ..StartOptions::default() };
+        assert_eq!(skill_rules_of(&agent)[1], json!({ "action": "skill", "resource": "meteo", "effect": "allow" }));
     }
 
     /// Réponses d’un faux serveur à `session.get`, lues par le vrai client généré.

@@ -164,7 +164,7 @@ Différences entre harnais qui restent :
 - **Codex, macOS** : hors accès complet, un bac à sable avec réseau (AP-96) ; en sortir demande un accord.
 - **Codex, Windows** : accès complet en « Ne jamais demander » et « Demander ». Les deux autres modes ont
   un bac à sable (AP-96).
-- **Codex, partout** : un skill non coché n’est pas proposé, mais pas fermé non plus (AP-96).
+- **Codex, partout** : un skill non coché est désactivé et absent de sa liste, mais ses fichiers restent lisibles (AP-102).
 - **OpenCode, Windows** : sans mode limité, seules les règles de session bornent ses outils.
 
 Reste ouvert :

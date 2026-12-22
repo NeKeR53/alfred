@@ -91,6 +91,10 @@ Règle d’Alexandre (2026-12-22) : « Zéro garde-fou ! C’est le harnais qui 
 
 - Alfred ne refuse, ne plafonne, ne retient ni ne relance rien de ce que fait un agent, un délégué, un script ou une
   automatisation. Le bac à sable et le mode du harnais (Claude Code, Codex, OpenCode) décident seuls.
+- La fiche règle le harnais (AP-102) : skills, dossiers et permissions deviennent sa configuration native
+  (`agent_native_skills.rs`, options de lancement, bac à sable). Le harnais donne ce qui est coché, retire le reste et
+  refuse avec son propre message. C’est permis et voulu ; un contrôle fait par Alfred (hook, CLI `alfred`, carte) ne
+  l’est pas. Un réglage qu’un des trois harnais ne sait pas appliquer n’est pas mis en place.
 - Un rôle, un métier ou un bon usage s’écrit en consigne, ou en `hint` joint à une réponse réussie. Jamais en erreur.
 - Une erreur dit un fait technique : fichier absent, JSON illisible, programme introuvable, durée dépassée. Jamais un droit.
 - Seules exceptions : les cartes d’« Accord à chaque action », la carte de `request_folder`, la case « Accès au micro » pour le

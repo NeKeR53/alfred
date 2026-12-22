@@ -16,7 +16,7 @@ use crate::state::{AppState, ServerInfo};
 
 static CALLS: AtomicUsize = AtomicUsize::new(0);
 /// Requêtes reçues par le faux modèle.
-static ASKED: std::sync::Mutex<Vec<Value>> = std::sync::Mutex::new(Vec::new());
+pub(super) static ASKED: std::sync::Mutex<Vec<Value>> = std::sync::Mutex::new(Vec::new());
 
 /// Arrête les serveurs de l’essai, même s’il échoue.
 pub(super) struct Servers;
