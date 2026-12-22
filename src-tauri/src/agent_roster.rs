@@ -36,6 +36,8 @@ use crate::state::AppState;
 
 #[path = "agent_widen.rs"]
 mod widen;
+#[path = "agent_look.rs"]
+pub mod look;
 
 pub const ALFRED: &str = "alfred";
 pub const BUILDER: &str = "builder";
@@ -75,6 +77,9 @@ pub struct Definition {
     /// Icône de son métier (`agentIcons.json`) ; absente : tirée de son nom et de sa mission (`Definition::icon`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// Couleur de l’agent (D-722), une teinte d’identité de socle-ui ; absente : la couleur de l’app.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hue: Option<String>,
     /// Skills que l’agent peut utiliser, par leur nom : ceux de l’espace, puis ceux du poste (`skills::skills_named`).
     pub skills: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -139,7 +144,8 @@ fn icon_names() -> Vec<&'static str> {
 impl Definition {
     /// Icône de l’agent (AP-52) : celle de la fiche, sinon celle de son métier, lue dans son nom puis sa mission.
     pub fn icon(&self) -> &str {
-        if let Some(icon) = &self.icon {
+        // Une image (D-722) se lit à part (`iconUrl`) : l’icône reste celle du métier, montrée si l’image manque.
+        if let Some(icon) = self.icon.as_deref().filter(|icon| !look::is_image(icon)) {
             return icon;
         }
         [&self.name, &self.mission]
@@ -176,6 +182,7 @@ impl Agent {
             "name": self.definition.name,
             "mission": self.definition.mission,
             "icon": self.definition.icon(),
+            "hue": self.definition.hue,
             "instructions": self.instructions,
             "skills": self.definition.skills,
             "provider": self.definition.provider,
@@ -459,8 +466,18 @@ fn checked(state: &AppState, args: &Value, previous: Option<(&Definition, &str)>
         })
     };
     let icon = pick("icon", previous.map(|p| &p.icon))?;
-    if icon.as_deref().is_some_and(|icon| !icon_names().contains(&icon)) {
-        return Err(AppError::new(format!("Icône inconnue : choisis parmi {}.", icon_names().join(", "))));
+    // Une image de la fiche disparue du dossier n’empêche pas de l’enregistrer : l’agent reprend l’icône de son métier.
+    let icon = match icon {
+        Some(kept) if args.get("icon").is_none() && look::checked_icon(space, &id, &kept).is_err() => None,
+        Some(chosen) => {
+            look::checked_icon(space, &id, &chosen)?;
+            Some(chosen)
+        }
+        None => None,
+    };
+    let hue = pick("hue", previous.map(|p| &p.hue))?;
+    if let Some(hue) = hue.as_deref() {
+        look::checked_hue(hue)?;
     }
     let provider = pick("provider", previous.map(|p| &p.provider))?;
     if provider.as_deref().is_some_and(|provider| !PROVIDERS.contains(&provider)) {
@@ -510,7 +527,7 @@ fn checked(state: &AppState, args: &Value, previous: Option<(&Definition, &str)>
     if free.iter().any(|item| item == "exterieur") {
         free.retain(|item| item != "brouillon");
     }
-    let definition = Definition { id, name, mission, icon, skills: kept, provider, model, effort, without_asking: free, capabilities, triggers };
+    let definition = Definition { id, name, mission, icon, hue, skills: kept, provider, model, effort, without_asking: free, capabilities, triggers };
     Ok((definition, instructions))
 }
 
@@ -687,7 +704,7 @@ fn change_lines(before: Option<(&Definition, &str)>, after: (&Definition, &str),
         &|list| crate::i18n::fr(format!("Lancé aussi par : {list}")),
         &|list| crate::i18n::fr(format!("Plus lancé par : {list}")),
     );
-    if old.icon() != definition.icon() {
+    if old.icon() != definition.icon() || (&old.icon, &old.hue) != (&definition.icon, &definition.hue) {
         lines.push(crate::i18n::fr("Icône changée").into());
     }
     if (&old.provider, &old.model, &old.effort) != (&definition.provider, &definition.model, &definition.effort) {
@@ -1379,6 +1396,7 @@ pub fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
             }),
             &["name", "mission"],
         ),
+        look::tool(),
         tool(
             "notebook_read",
             "Lit ton carnet privé (notes de ton métier, que toi seul lis). Sans `path` : la liste de tes notes. `inbox.md` garde les informations des autres agents.",
@@ -1553,8 +1571,9 @@ pub fn call(state: &AppState, conversation: &str, name: &str, args: &Value) -> O
 // Commandes de la coquille
 // ---------------------------------------------------------------------------------------------------------------
 
-const COMMANDS: [&str; 5] = [
+const COMMANDS: [&str; 6] = [
     "roster.list",
+    "roster.setLook",
     "roster.save",
     "roster.remove",
     "roster.bind",
@@ -1565,6 +1584,16 @@ const COMMANDS: [&str; 5] = [
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
     if !COMMANDS.contains(&command) {
         return None;
+    }
+    // Apparence d’un agent depuis sa fiche (D-722) : le logo se télécharge d’abord, la fiche s’écrit ensuite.
+    if command == "roster.setLook" {
+        let run = async {
+            let id = arg::<String>(args, "id")?;
+            let change = look::change_from(args, true).await?;
+            let worker = state.clone();
+            crate::vault::blocking(move || look::apply(&worker, &id, change)).await
+        };
+        return Some(run.await);
     }
     let (worker, command, args) = (state.clone(), command.to_string(), args.clone());
     Some(crate::vault::blocking(move || run(&worker, &command, &args)).await)
@@ -1578,10 +1607,15 @@ fn run(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
             // A-32 : passages en échec que l’utilisateur n’a pas encore vus, comptés sur l’entrée du responsable.
             let alerts = crate::automations::unseen_failures(state, &roster);
             let covers = covers(state, &roster);
+            let space = state.try_space();
             let agents: Vec<Value> = roster
                 .iter()
                 .map(|agent| {
                     let mut view = agent.view(creator);
+                    // Logo ou image de l’agent (D-722), prêt à afficher : la coquille ne lit jamais d’image distante.
+                    if let Some(url) = space.as_ref().and_then(|space| look::image_url(space, &agent.definition)) {
+                        view["iconUrl"] = json!(url);
+                    }
                     view["covers"] = json!(covers.get(&agent.definition.id).cloned().unwrap_or_default());
                     if let Some(count) = alerts.get(&agent.definition.id) {
                         view["alerts"] = json!(count);

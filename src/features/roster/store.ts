@@ -7,6 +7,7 @@
  * d’abord) ; la réponse ajoute les fiches de l’espace. Une panne garde la dernière liste lue et se dit dans les
  * Réglages, jamais comme une liste vide.
  */
+import type { Hue } from "socle-ui";
 import { messages } from "../../i18n";
 import { invoke } from "../../lib/native";
 import { createDomainStore } from "../../shell/domainStore";
@@ -23,6 +24,10 @@ export interface RosterAgent {
   mission: string;
   /** Icône de son métier (`agentIcon.tsx`), toujours donnée par le cœur (AP-52). */
   icon?: string | null;
+  /** Son logo ou son image (D-722), en adresse `data:` ; absente : l’icône `icon`. */
+  iconUrl?: string | null;
+  /** Sa couleur (D-722), une teinte d’identité de socle-ui ; absente : celle de l’app. */
+  hue?: Hue | null;
   instructions: string;
   skills: string[];
   /** Ce que ses skills savent faire (AP-85), dit par le cœur : Alfred choisit un agent par capacité réelle. */

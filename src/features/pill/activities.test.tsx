@@ -31,7 +31,7 @@ vi.mock("../../lib/native", () => ({
 }));
 
 import { invoke } from "../../lib/native";
-import { teamOf } from "./ActivityPill";
+import { AgentFaces, teamOf } from "./ActivityPill";
 import { type ActivitiesView, NO_ACTIVITIES, type PillActivity, type PillCard, useActivities } from "./activities";
 import { CLOSED_VIEW, type PillPhase, type PillView } from "./api";
 import { PillWindow } from "./PillWindow";
@@ -201,6 +201,23 @@ const task = {
   step: "Mail 6 sur 10",
   startedAt: NOW - 120_000,
 };
+
+it("l’avatar d’un agent porte son logo, ou sa couleur (D-722)", () => {
+  const iconUrl = "data:image/svg+xml;base64,PHN2Zy8+";
+  const { agents } = teamOf(
+    { activities: [], shown: true, workers: [{ ...mails, tasks: [task] }], rested: [jira] },
+    [
+      { ...mails, iconUrl },
+      { ...jira, hue: "green" },
+    ],
+    "Alfred",
+  );
+  const { container } = render(<AgentFaces agents={agents} selectedId={null} onSelect={() => {}} />);
+  const faces = [...container.querySelectorAll(".socle-avatar")];
+  expect(faces[0]?.querySelector("img")?.getAttribute("src")).toBe(iconUrl);
+  expect(faces[1]?.querySelector("img")).toBeNull();
+  expect(faces[1]?.getAttribute("style")).toContain("--hue-green");
+});
 
 it("chaque agent a ses tâches, une fois ; ce que mène un agent n’est pas une activité d’Alfred", () => {
   const led: PillActivity = { ...reading, id: "a3", source: "Jira", open: { kind: "conversation", target: "c9" } };

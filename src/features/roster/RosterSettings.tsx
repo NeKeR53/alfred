@@ -16,7 +16,7 @@ import { useRetain } from "../../shell/domainStore";
 import { notify } from "../../shell/notifications";
 import { isCreator, useShell } from "../../shell/store";
 import { AgentForm } from "./AgentForm";
-import { AgentIcon } from "./agentIcon";
+import { AgentLogoIcon } from "./agentLogo";
 import { useAgentCardRequest } from "./editRequest";
 import { BUILDER_AGENT, knownAgents, type RosterAgent, rosterStore } from "./store";
 
@@ -73,7 +73,7 @@ export function useRosterSection(): SettingsSection {
         type: "item",
         label: agent.name,
         description: agent.error ?? agent.mission,
-        icon: <AgentIcon id={agent.id} icon={agent.icon} size={16} />,
+        icon: <AgentLogoIcon id={agent.id} icon={agent.icon} iconUrl={agent.iconUrl} size={16} />,
         tags,
         actions: agent.builtIn
           ? []

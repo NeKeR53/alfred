@@ -36,7 +36,7 @@ import { asView, type PillActivity, stopActivity } from "../../pill/activities";
 import { forgetQuestion, revealQuestion } from "../../pill/api";
 import { pillWaitingStore, threadTarget } from "../../pill/waiting";
 import { folderLabel, useAgentFolders } from "../../roster/AgentFolders";
-import { AgentIcon } from "../../roster/agentIcon";
+import { AgentLogoIcon } from "../../roster/agentLogo";
 import { automationsOf } from "../../roster/automationsOf";
 import { openAgentCard } from "../../roster/editRequest";
 import {
@@ -613,7 +613,7 @@ export function AgentDetails() {
     <>
       <ProfilePanel
         name={card.name}
-        icon={<AgentIcon id={card.id} icon={card.icon} size={24} />}
+        icon={<AgentLogoIcon id={card.id} icon={card.icon} iconUrl={card.iconUrl} size={24} />}
         status={
           questions.length || threadState === "attention"
             ? p.states.waiting

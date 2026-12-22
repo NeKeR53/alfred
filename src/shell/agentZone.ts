@@ -44,7 +44,7 @@ const BUSY: readonly ConversationState[] = ["working", "waiting"];
 export function agentEntries(
   headers: readonly ConversationHeader[],
   stateOf: (header: ConversationHeader) => ConversationState,
-  agents: readonly (Pick<RosterAgent, "id" | "name" | "icon"> & { alerts?: number })[],
+  agents: readonly (Pick<RosterAgent, "id" | "name" | "icon" | "iconUrl" | "hue"> & { alerts?: number })[],
   waiting: readonly Pick<WaitingQuestion, "conversation">[] = [],
 ): AgentEntry[] {
   const alfred = agents.find((agent) => agent.id === ALFRED_AGENT) ?? { id: ALFRED_AGENT, name: "Alfred" };
@@ -56,6 +56,8 @@ export function agentEntries(
     id: agent.id,
     name: agent.name,
     ...(agent.icon ? { icon: agent.icon } : {}),
+    ...("iconUrl" in agent && agent.iconUrl ? { iconUrl: agent.iconUrl } : {}),
+    ...("hue" in agent && agent.hue ? { hue: agent.hue } : {}),
     questions: waiting.filter(({ conversation }) => agentOf(conversation) === agent.id).length,
     ...(agent.alerts ? { alerts: agent.alerts } : {}),
     working: headers.some(

@@ -1841,6 +1841,14 @@ Windows » ; « je veux qu’Alfred me parle pour me rendre compte ». Modifie A
 - `icon` dans la fiche, choisie par Alfred (`propose_agent`) ou à la main. Absente : tirée du nom, puis de la mission.
 - Une seule liste, lue par le cœur et l’interface : `src/features/roster/agentIcons.json`.
 - Elle se montre partout : menu, fil, panneau, Réglages, pastille.
+- **Logo et couleur** (D-722, maquette validée par Alexandre le 2026-12-22). `alfred set_agent_icon --agent <id>` :
+  `--brand Telegram` (Simple Icons, en couleur de marque), `--url`, `--path` (image donnée, dans les dossiers de
+  l’agent), `--icon` (la liste) ou `--hue` (une teinte de socle-ui). Alfred ou tout agent, à la demande, sans carte ;
+  dans la fiche aussi. L’image est vérifiée et nettoyée comme le logo d’une section, puis rangée dans
+  `agents/<id>/icon.svg` ; un échec ne change rien. Alfred et Builder gardent la leur. Un logo porte ses couleurs :
+  la couleur ne vaut que pour une icône de la liste.
+- **Chargement** : `roster.list` donne le logo en adresse `data:` (`iconUrl`), lu sur le disque ; aucun écran n’attend
+  le réseau. Seul le changement télécharge (10 s au plus). Image absente ou illisible : l’icône du métier.
 
 ### AP-53. Un brouillon préparé en tâche de fond se valide dans la pastille
 

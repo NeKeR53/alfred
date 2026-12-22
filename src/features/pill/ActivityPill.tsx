@@ -9,7 +9,7 @@
  * n’efface pas cette icône.
  */
 import { Square } from "lucide-react";
-import { type FloatingAction, type FloatingActivity, FloatingAgents, FloatingTasks } from "socle-ui";
+import { type FloatingAction, type FloatingActivity, FloatingAgents, FloatingTasks, type Hue } from "socle-ui";
 import { useT } from "../../i18n";
 import { AgentIcon } from "../roster/agentIcon";
 import { ALFRED_AGENT } from "../roster/ids";
@@ -29,6 +29,10 @@ export interface PillAgent {
   id: string;
   name: string;
   icon?: string | null;
+  /** Son logo (D-722), en adresse `data:`. */
+  iconUrl?: string | null;
+  /** Sa couleur (D-722). */
+  hue?: Hue | null;
   /** Son travail a échoué, et l’utilisateur ne l’a pas encore vu : anneau rouge (AP-65). */
   failed?: boolean;
   tasks: AgentTask[];
@@ -80,7 +84,15 @@ export function teamOf(view: ActivitiesView, roster: readonly PillCard[], alfred
         });
     }
     const known = roster.find((card) => card.id === id);
-    return { id, name, icon: known?.icon ?? icon ?? null, ...(known?.alerts ? { failed: true } : {}), tasks };
+    return {
+      id,
+      name,
+      icon: known?.icon ?? icon ?? null,
+      ...(known?.iconUrl ? { iconUrl: known.iconUrl } : {}),
+      ...(known?.hue ? { hue: known.hue } : {}),
+      ...(known?.alerts ? { failed: true } : {}),
+      tasks,
+    };
   };
   const agents = cards.map((card) => withTasks(card, (activity) => activity.source === card.name));
   const alfred = withTasks({ id: ALFRED_AGENT, name: alfredName }, () => true);
@@ -170,6 +182,9 @@ export function AgentFaces({
         isWorking: agent.tasks.length > 0,
         isFailed: agent.failed === true,
         icon: <AgentIcon id={agent.id} {...(agent.icon ? { icon: agent.icon } : {})} size={14} />,
+        // Logo ou couleur de l’agent (D-722) : socle-ui les dessine dans l’avatar.
+        ...(agent.iconUrl ? { logo: agent.iconUrl } : {}),
+        ...(agent.hue ? { hue: agent.hue } : {}),
       }))}
       selectedId={selectedId}
       onSelect={onSelect}

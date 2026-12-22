@@ -1714,6 +1714,10 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
         if let Some(refused) = crate::agent_folders::confine(state, conversation, name, args) {
             return Err(refused);
         }
+        // Apparence d’un agent (D-722) : à la demande, sans carte.
+        if name == "set_agent_icon" {
+            return crate::agent_roster::look::set_agent_icon(state, args, true).await;
+        }
         if let Some(result) = crate::agent_roster::call(state, conversation, name, args) {
             return result;
         }

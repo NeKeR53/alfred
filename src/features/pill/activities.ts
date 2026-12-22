@@ -5,7 +5,7 @@
  * (`pill:levels`, 10 fois par seconde) et ne sont lus que par la pastille d’activité : la carte d’une question ne se
  * redessine pas à chaque niveau.
  */
-import type { FloatingActivityKind } from "socle-ui";
+import type { FloatingActivityKind, Hue } from "socle-ui";
 import { create } from "zustand";
 import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent } from "../../lib/native";
@@ -44,6 +44,10 @@ export interface PillCard {
   id: string;
   name: string;
   icon?: string | null;
+  /** Son logo ou son image (D-722), en adresse `data:` (`roster.list`). */
+  iconUrl?: string | null;
+  /** Sa couleur (D-722), une teinte d’identité de socle-ui. */
+  hue?: Hue | null;
   /** Automatisations en échec que l’utilisateur n’a pas encore vues (`roster.list`, A-32). */
   alerts?: number;
 }

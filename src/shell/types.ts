@@ -68,6 +68,10 @@ export interface AgentEntry {
   name: string;
   /** Icône de son métier, donnée par le cœur (AP-52) ; Alfred et Builder ont la leur. */
   icon?: string;
+  /** Son logo ou son image (D-722), en adresse `data:`. */
+  iconUrl?: string;
+  /** Sa couleur (D-722) ; absente : celle des agents. */
+  hue?: Hue;
   /** Questions de ses conversations qui attendent l’utilisateur (`ask_user`). */
   questions: number;
   /** Passages en échec des automatisations dont il est responsable, pas encore vus (A-32). */

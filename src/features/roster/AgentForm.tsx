@@ -11,7 +11,23 @@
  * la fiche utilisable ; une liste en panne se dit sous son libellé, jamais comme une liste vide.
  */
 import { useEffect, useState } from "react";
-import { Alert, Button, ComboBox, IconPicker, Modal, Select, TextArea, TextInput } from "socle-ui";
+import {
+  Alert,
+  Avatar,
+  Button,
+  ComboBox,
+  FileUpload,
+  type Hue,
+  HuePicker,
+  IconPicker,
+  Modal,
+  SegmentedControl,
+  Select,
+  Stack,
+  Text,
+  TextArea,
+  TextInput,
+} from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
@@ -35,6 +51,19 @@ import { freeOf, LIMITS, limitsOf, nextLimits } from "./limits";
 import type { RosterAgent } from "./store";
 
 const DEFAULT = "default";
+
+/** D’où vient l’icône de l’agent (D-722) : la liste, le logo d’une marque, ou une image donnée. */
+type IconSource = "icon" | "logo" | "image";
+/** Taille maximale d’une image d’agent (`section_icons::MAX_BYTES`). */
+const MAX_IMAGE = 256 * 1024;
+
+const readDataUrl = (file: File) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error ?? new Error(file.name));
+    reader.readAsDataURL(file);
+  });
 
 type Loadable<T> = { status: "loading" } | { status: "ready"; value: T } | { status: "error"; error: string };
 
@@ -135,6 +164,10 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
   const icons: Record<string, string> = f.icons;
   const [name, setName] = useState(initial?.name ?? "");
   const [icon, setIcon] = useState<string>();
+  const [source, setSource] = useState<IconSource>(initial?.iconUrl ? "logo" : "icon");
+  const [brand, setBrand] = useState("");
+  const [image, setImage] = useState<{ name: string; size: number; data: string }>();
+  const [hue, setHue] = useState<Hue | null>(initial?.hue ?? null);
   const [mission, setMission] = useState(initial?.mission ?? "");
   const [instructions, setInstructions] = useState(initial?.instructions ?? "");
   const [skills, setSkills] = useState<string[]>(initial?.skills ?? []);
@@ -146,8 +179,13 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
   // Un nouvel agent n’a aucune limite (AP-44).
   const [limits, setLimits] = useState<string[]>(initial ? limitsOf(initial.withoutAsking) : []);
   const [triggers, setTriggers] = useState<string[]>(initial?.triggers ?? []);
+  // Nouvel agent déjà enregistré, dont le logo a échoué : un second essai change sa fiche au lieu de le recréer.
+  const [savedId, setSavedId] = useState(initial?.id);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const listIcon = initial?.icon ?? guessIcon(name, mission);
+  const shownName = name.trim() || f.newTitle;
+  const shownLogo = source === "icon" ? undefined : (source === "image" && image?.data) || initial?.iconUrl;
   const skillChoices = useList(readSkills);
   const automations = useList(readAutomations);
   const read = automations.status === "ready" ? automations.value : [];
@@ -171,10 +209,11 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
     setBusy(true);
     setError(undefined);
     const card = {
-      ...(initial ? { id: initial.id, existing: true } : {}),
+      ...(savedId ? { id: savedId, existing: true } : {}),
       name: name.trim(),
-      // Pas choisie : le cœur garde la sienne, ou la tire du métier.
-      ...(icon ? { icon } : {}),
+      // Pas choisie : le cœur garde la sienne (logo compris), ou la tire du métier.
+      ...(source === "icon" && icon ? { icon } : {}),
+      hue,
       mission: mission.trim(),
       instructions,
       skills,
@@ -187,8 +226,19 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
       // Absent tant que la liste n’est pas lue et changée : le cœur garde alors les dossiers tels quels (AP-16).
       ...(folders.toSave ? { folders: folders.toSave } : {}),
     };
+    // Logo, image, ou retour à une icône de la liste (D-722) : après l’enregistrement, qui donne l’identifiant.
+    const look =
+      source === "logo" && brand.trim()
+        ? { brand: brand.trim() }
+        : source === "image" && image
+          ? { data: image.data }
+          : source === "icon" && initial?.iconUrl
+            ? { icon: icon ?? listIcon }
+            : null;
     const attempt = async () => {
-      await invoke("roster.save", card);
+      const saved = await invoke<{ id: string }>("roster.save", card);
+      setSavedId(saved.id);
+      if (look) await invoke("roster.setLook", { id: saved.id, ...look });
       notify({ title: f.saved(card.name), tone: "success" });
       onClose();
     };
@@ -222,7 +272,11 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
           <Button
             variant="primary"
             isPending={busy}
-            isDisabled={!name.trim() || !mission.trim()}
+            isDisabled={
+              !name.trim() ||
+              !mission.trim() ||
+              (!initial?.iconUrl && ((source === "logo" && !brand.trim()) || (source === "image" && !image)))
+            }
             onPress={() => void submit()}
           >
             {f.save}
@@ -235,18 +289,72 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
           {error}
         </Alert>
       ) : null}
+      {/* Aperçu : l’agent tel que la pastille le montre. Un logo de marque pas encore cherché garde celui d’avant. */}
+      <Stack direction="row" gap={12} align="center">
+        <Avatar
+          name={shownName}
+          size="lg"
+          icon={<AgentIcon id="" icon={icon ?? listIcon} size={20} />}
+          {...(hue ? { hue } : {})}
+          {...(shownLogo ? { logo: shownLogo } : {})}
+        />
+        <Text weight="strong">{shownName}</Text>
+      </Stack>
       <TextInput label={f.name} isRequired autoFocus value={name} onChange={setName} placeholder={f.namePlaceholder} />
-      <IconPicker
+      <SegmentedControl
         label={f.icon}
-        size="sm"
-        options={Object.keys(AGENT_ICONS).map((id) => ({
-          value: id,
-          label: icons[id] ?? id,
-          icon: <AgentIcon id="" icon={id} size={16} />,
-        }))}
-        value={icon ?? initial?.icon ?? guessIcon(name, mission)}
-        onChange={setIcon}
+        options={[
+          { value: "icon", label: f.iconSources.icon },
+          { value: "logo", label: f.iconSources.logo },
+          { value: "image", label: f.iconSources.image },
+        ]}
+        value={source}
+        onChange={(value) => setSource(value as IconSource)}
       />
+      {source === "icon" ? (
+        <>
+          <IconPicker
+            label={f.icon}
+            hideLabel
+            size="sm"
+            options={Object.keys(AGENT_ICONS).map((id) => ({
+              value: id,
+              label: icons[id] ?? id,
+              icon: <AgentIcon id="" icon={id} size={16} />,
+            }))}
+            value={icon ?? listIcon}
+            onChange={setIcon}
+          />
+          <HuePicker label={f.hue} size="sm" value={hue} onChange={setHue} />
+        </>
+      ) : source === "logo" ? (
+        <TextInput
+          label={f.brand}
+          isRequired={!initial?.iconUrl}
+          value={brand}
+          onChange={setBrand}
+          placeholder={initial?.name}
+          description={f.brandHelp}
+        />
+      ) : (
+        <FileUpload
+          label={f.iconSources.image}
+          isRequired={!initial?.iconUrl}
+          accept={[".svg", ".png", ".webp", ".ico"]}
+          maxSize={MAX_IMAGE}
+          onAdd={(files) => {
+            const file = files[0];
+            if (!file) return;
+            readDataUrl(file).then(
+              (data) => setImage({ name: file.name, size: file.size, data }),
+              (failure: unknown) => setError(errorMessage(failure)),
+            );
+          }}
+          {...(image
+            ? { files: [{ id: "image", name: image.name, size: image.size }], onRemove: () => setImage(undefined) }
+            : {})}
+        />
+      )}
       <TextInput label={f.mission} isRequired value={mission} onChange={setMission} />
       <TextArea label={f.instructions} value={instructions} onChange={setInstructions} minRows={4} />
       <ComboBox

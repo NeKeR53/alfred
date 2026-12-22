@@ -66,6 +66,15 @@ const history = (headers: ConversationHeader[], agent: string, creator: boolean,
     .map(({ title }) => title);
 
 describe("conversations rangées par agent", () => {
+  it("l’entrée du menu porte le logo et la couleur de l’agent (D-722)", () => {
+    const iconUrl = "data:image/svg+xml;base64,PHN2Zy8+";
+    const [, entry] = agentEntries([], () => "idle", [
+      { id: "alfred", name: "Alfred" },
+      { ...veille, iconUrl, hue: "green" },
+    ]);
+    expect(entry).toMatchObject({ iconUrl, hue: "green" });
+  });
+
   it("une conversation sans agent reste à Alfred ; une fiche validée a les siennes", () => {
     const headers = [header("c1"), header("c2", "veille"), header("c3")];
     expect(history(headers, "alfred", false)).toEqual(["Conversation c1", "Conversation c3"]);
@@ -265,6 +274,73 @@ describe("Réglages › Agent : vos agents", () => {
     await user.click(screen.getByRole("button", { name: "Enregistrer" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(calls.find((call) => call.command === "roster.save")?.args).toMatchObject({ icon: "users" });
+  });
+
+  it("un nouvel agent prend le logo d’une marque ; un logo refusé se dit, et le second essai ne le recrée pas", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    const answer = vi.mocked(invoke).getMockImplementation();
+    let refused = true;
+    vi.mocked(invoke).mockImplementation(async (command, args = {}) => {
+      if (command !== "roster.setLook") return answer?.(command, args);
+      calls.push({ command, args });
+      if (refused) throw new Error("Pas de logo « Telegrame »");
+      return { agent: "veille" };
+    });
+    renderWithSocle(<AgentForm onClose={onClose} />);
+    await user.type(screen.getByRole("textbox", { name: /Nom/ }), "Telegram");
+    await user.type(screen.getByRole("textbox", { name: /Mission/ }), "Répond dans Telegram.");
+    await user.click(screen.getByRole("radio", { name: "Logo de marque" }));
+    // Un logo porte ses couleurs : ni liste d’icônes, ni couleur.
+    expect(screen.queryByRole("radiogroup", { name: "Couleur" })).toBeNull();
+    const save = () => screen.getByRole("button", { name: "Enregistrer" });
+    expect(save().hasAttribute("disabled") || save().getAttribute("aria-disabled") === "true").toBe(true);
+    const brand = screen.getByRole("textbox", { name: /Marque/ });
+    await user.type(brand, "Telegrame");
+    await user.click(save());
+    expect((await screen.findAllByText(/Pas de logo « Telegrame »/)).length).toBeGreaterThan(0);
+    expect(onClose).not.toHaveBeenCalled();
+    refused = false;
+    await user.clear(brand);
+    await user.type(brand, "Telegram");
+    await user.click(save());
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const saves = calls.filter((call) => call.command === "roster.save").map((call) => call.args);
+    expect(saves[0]).not.toHaveProperty("existing");
+    expect(saves[1]).toMatchObject({ id: "veille", existing: true });
+    expect(calls.filter((call) => call.command === "roster.setLook").at(-1)?.args).toEqual({
+      id: "veille",
+      brand: "Telegram",
+    });
+  });
+
+  it("une fiche au logo le garde ; revenir à une icône le retire, avec la couleur choisie", async () => {
+    const user = userEvent.setup();
+    const logo = { ...veille, icon: "newspaper", iconUrl: "data:image/svg+xml;base64,PHN2Zy8+" };
+    vi.mocked(invoke).mockImplementation(async (command, args = {}) => {
+      calls.push({ command, args });
+      if (command === "roster.save" || command === "roster.setLook") return { id: "veille" };
+      return new Promise(() => {});
+    });
+    const onClose = vi.fn();
+    const first = renderWithSocle(<AgentForm initial={logo} onClose={onClose} />);
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(calls.some((call) => call.command === "roster.setLook")).toBe(false);
+    expect(calls.find((call) => call.command === "roster.save")?.args).not.toHaveProperty("icon");
+    first.unmount();
+    calls.length = 0;
+    renderWithSocle(<AgentForm initial={logo} onClose={() => {}} />);
+    await user.click(screen.getByRole("radio", { name: "Icône" }));
+    await user.click(screen.getByRole("radio", { name: "Vert" }));
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    await waitFor(() =>
+      expect(calls.find((call) => call.command === "roster.setLook")?.args).toEqual({
+        id: "veille",
+        icon: "newspaper",
+      }),
+    );
+    expect(calls.find((call) => call.command === "roster.save")?.args).toMatchObject({ hue: "green" });
   });
 
   it("chaque limite est l’inverse d’un droit ; « même pour un brouillon » comprend l’envoi", () => {

@@ -28,6 +28,10 @@ export const roster = {
     namePlaceholder: "Vigilancia de clientes",
     mission: "Misión",
     icon: "Icono",
+    iconSources: { icon: "Icono", logo: "Logo de marca", image: "Imagen" },
+    brand: "Marca",
+    brandHelp: "Alfred busca el logo oficial, lo comprueba y lo guarda en la carpeta del agente.",
+    hue: "Color",
     icons: {
       mail: "Correo",
       ticket: "Ticket",

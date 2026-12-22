@@ -36,7 +36,7 @@ const MAX_FOLDERS: usize = 32;
 /// Raison d’une demande de dossier, au plus.
 const MAX_REASON: usize = 200;
 /// Outils du cœur qui lisent un fichier par son chemin : confinés pour un agent à fiche.
-pub const CONFINED_TOOLS: [&str; 4] = ["read_document", "document_pages", "transcribe_audio", "look_at_image"];
+pub const CONFINED_TOOLS: [&str; 5] = ["read_document", "document_pages", "transcribe_audio", "look_at_image", "set_agent_icon"];
 
 /// Un dossier accordé à un agent, tel que la fiche le montre.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

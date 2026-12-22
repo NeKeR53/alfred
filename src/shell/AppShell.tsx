@@ -621,7 +621,9 @@ function createdSectionNode(created: CreatedSection, zone: MenuZone | undefined,
  * redessinent pas. Alfred a sa clochette, Builder son marteau, chaque fiche l’icône de son métier (AP-52).
  */
 const entryIcons = new Map<string, ReactElement>();
-function agentEntryIcon(id: string, icon?: string): ReactElement {
+function agentEntryIcon(id: string, icon?: string, iconUrl?: string): ReactElement {
+  // Un logo (D-722) : celui d’une entrée de page, qui retombe sur l’icône par défaut s’il ne se lit pas.
+  if (iconUrl) return <SectionIcon section={{ iconUrl, icon: null }} size={16} />;
   const key = `${id}:${icon ?? ""}`;
   const known = entryIcons.get(key) ?? listIcon(agentIconOf(id, icon));
   entryIcons.set(key, known);
@@ -863,8 +865,8 @@ export function AppShell({
             <Sidebar.Item
               key={entry.id}
               id={navId.agent(entry.id)}
-              icon={agentEntryIcon(entry.id, entry.icon)}
-              hue={FIXED_HUES.agent}
+              icon={agentEntryIcon(entry.id, entry.icon, entry.iconUrl)}
+              hue={entry.hue ?? FIXED_HUES.agent}
               label={entry.name}
               tabbar={entry.id === ALFRED_AGENT}
               {...agentBadge(entry)}
