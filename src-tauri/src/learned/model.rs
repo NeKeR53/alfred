@@ -51,7 +51,7 @@ fn model_error(detail: impl std::fmt::Display) -> AppError {
 }
 
 pub fn missing_model() -> AppError {
-    model_error("le modèle n’est pas installé (Laya 0.5, à télécharger dans Réglages)")
+    model_error("le modèle n’est pas installé (Laya 0.5, téléchargé en arrière-plan au premier usage de la pastille)")
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -361,8 +361,44 @@ pub fn status(state: &AppState) -> Value {
     })
 }
 
+/// Attente au démarrage d’Alfred avant le téléchargement de fond : le démarrage passe d’abord.
+const STARTUP_DELAY: Duration = Duration::from_secs(20);
+
+/// Télécharge le modèle s’il manque, en arrière-plan, une fois par lancement d’Alfred : au premier usage de la
+/// pastille, ou au démarrage si la pastille est active. Écart voulu au « téléchargé à la demande » des autres modèles
+/// (`docs/modeles.md`), demandé par Alexandre : l’aiguilleur doit servir sans manipulation. Un modèle installé n’est
+/// jamais mis à jour tout seul. Une panne se montre une fois et ne bloque rien : Alfred traite les demandes comme avant.
+pub fn ensure(state: &Arc<AppState>) {
+    static TRIED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if cfg!(test) || installed(state).is_some() || lock().downloading.is_some() || TRIED.swap(true, std::sync::atomic::Ordering::AcqRel) {
+        return;
+    }
+    log::info!("Aiguilleur de la pastille : modèle absent, téléchargement en arrière-plan ({MODEL_SIZE_MB} Mo)");
+    if let Err(error) = fetch_all(state.clone(), true) {
+        log::warn!("{}", error.message);
+    }
+}
+
+/// [`ensure`] quelques secondes après le démarrage d’Alfred.
+pub fn ensure_after_startup(state: &Arc<AppState>) {
+    if cfg!(test) {
+        return;
+    }
+    let state = Arc::downgrade(state);
+    let _ = std::thread::Builder::new().name("learned-download".into()).spawn(move || {
+        std::thread::sleep(STARTUP_DELAY);
+        if let Some(state) = state.upgrade() {
+            ensure(&state);
+        }
+    });
+}
+
 /// Télécharge le lecteur puis le moteur, fichier par fichier, vérifiés par la source.
 pub fn download(state: Arc<AppState>) -> AppResult<()> {
+    fetch_all(state, false)
+}
+
+fn fetch_all(state: Arc<AppState>, automatic: bool) -> AppResult<()> {
     {
         let mut current = lock();
         if current.downloading.is_some() {
@@ -400,6 +436,26 @@ pub fn download(state: Arc<AppState>) -> AppResult<()> {
         }
         drop(current);
         state.emit("learned:changed", Value::Null);
+        match result {
+            Ok(_) => {
+                log::info!("Aiguilleur de la pastille : modèle téléchargé ({MODEL_SIZE_MB} Mo)");
+                // Les exemples de départ s’apprennent tout de suite ; le processus se charge pour la première demande.
+                super::schedule_fit(&state, super::pastille::ID);
+                preload(&state);
+            }
+            Err(error) if automatic => {
+                let title = crate::i18n::fr(format!(
+                    "L’aiguilleur de la pastille n’a pas pu télécharger son modèle : {}. Alfred traite vos demandes comme avant ; nouvel essai au prochain lancement.",
+                    error.message
+                ));
+                let title = crate::i18n::tr(&title);
+                crate::pill::tell::tell(
+                    &state,
+                    crate::pill::tell::Told { agent: crate::agent_roster::ALFRED, title: &title, body: None, say: None, run: None, failed: true },
+                );
+            }
+            Err(_) => {}
+        }
     });
     Ok(())
 }

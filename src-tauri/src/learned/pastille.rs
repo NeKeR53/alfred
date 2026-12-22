@@ -7,7 +7,7 @@
 //!   cette liste, jamais autre chose : l’aiguilleur n’a aucun outil.
 //! - **Délai** : la pastille n’attend pas plus de [`WAIT`]. Modèle absent, froid, en panne ou trop lent : le chemin
 //!   d’Alfred. Une panne se dit une fois dans le journal et n’est jamais prise pour « aucun agent ».
-//! - **Exemples** : seulement les mots de l’utilisateur (AP-86). Le choix final d’Alfred sur une demande de la
+//! - **Exemples** : seulement les mots de l’utilisateur, par construction. Le choix final d’Alfred sur une demande de la
 //!   pastille (un seul agent confié : cet agent ; aucun ou plusieurs : `alfred`), ou une correction.
 //! - **Corrections** : `learned_correct` (Alfred, pendant une demande de l’utilisateur) ; le texte doit être une
 //!   demande récente de la pastille, mot pour mot. La tâche de l’agent qui l’avait reçue s’arrête, la demande repart
@@ -175,9 +175,29 @@ async fn choose(state: &Arc<AppState>, text: &str) -> Option<Target> {
     // La sortie est vérifiée contre les agents du moment : un agent retiré entre-temps ne reçoit rien.
     let state = state.clone();
     let choice = decided.choice.clone();
-    let agent = crate::blocking::run(move || crate::agent_roster::routable(&state).ok()?.into_iter().find(|agent| agent.id == choice))?;
+    let agent = crate::blocking::run(move || {
+        let agents = crate::agent_roster::routable(&state).ok()?;
+        let agent = agents.iter().find(|agent| agent.id == choice)?;
+        trusted(&state, &agents, agent).then(|| Target { id: agent.id.clone(), name: agent.name.clone() })
+    })?;
     log::info!("Aiguilleur de la pastille : confiée à {} ({:.0} %, {} ms)", agent.name, decided.confidence * 100.0, decided.ms);
-    Some(Target { id: agent.id, name: agent.name })
+    Some(agent)
+}
+
+/// Vrais exemples d’un agent au-delà desquels l’aiguilleur lui confie seul une demande, même sans exemples écrits
+/// par Alfred.
+const TRUSTED_REAL: usize = 5;
+
+/// L’aiguilleur ne confie seul une demande à un agent que s’il a appris de vraies phrases pour lui : les exemples de
+/// départ écrits par Alfred pour sa fiche du moment, ou assez de vrais exemples. Le repli tiré de la fiche sert à
+/// apprendre ce qui est à Alfred, jamais à router seul (mesuré : il confond le style de la fiche avec le sujet).
+fn trusted(state: &AppState, agents: &[crate::agent_roster::Routable], agent: &crate::agent_roster::Routable) -> bool {
+    let Ok(store) = super::store(state, ID) else { return false };
+    if !super::depart::missing(&store, agents).iter().any(|missing| missing.id == agent.id) {
+        return true;
+    }
+    let real = store.examples().map(|all| super::store::current(&all).iter().filter(|example| example.label == agent.id).count()).unwrap_or(0);
+    real >= TRUSTED_REAL
 }
 
 /// La consigne jointe à une demande confiée seule à un agent.
@@ -190,7 +210,19 @@ pub fn routed_context() -> Value {
 
 /// La consigne jointe à une demande traitée par Alfred : les dernières demandes et où elles sont allées, pour qu’il
 /// corrige l’aiguilleur avec les mots exacts de l’utilisateur.
-pub fn alfred_context(rerouted_from: Option<&str>) -> Option<Value> {
+/// Les agents dont Alfred n’a pas encore écrit les exemples de départ pour leur fiche du moment : (identifiant, texte
+/// de la fiche). Deux au plus par tour, pour ne pas alourdir sa consigne.
+pub fn missing_examples(state: &AppState) -> Vec<(String, String)> {
+    let Ok(agents) = crate::agent_roster::routable(state) else { return Vec::new() };
+    let Ok(store) = super::store(state, ID) else { return Vec::new() };
+    super::depart::missing(&store, &agents)
+        .into_iter()
+        .take(2)
+        .map(|agent| (agent.id.clone(), option_text(&agent.name, &agent.mission, &agent.skills)))
+        .collect()
+}
+
+pub fn alfred_context(rerouted_from: Option<&str>, missing: &[(String, String)]) -> Option<Value> {
     let since = now_ms() - RECENT_MS;
     let lines: Vec<String> = memory()
         .recent
@@ -214,6 +246,11 @@ pub fn alfred_context(rerouted_from: Option<&str>) -> Option<Value> {
         text.push_str(&format!(
             "Dernières demandes de la pastille :\n{}\nSi l’une d’elles est allée au mauvais agent (tu le vois à sa réponse, ou l’utilisateur le dit), corrige l’aiguilleur toi-même, sans rien demander à l’utilisateur : appelle `alfred learned_correct --text \"<ses mots exacts de cette demande>\" --choice <agent ou alfred>` : la tâche de l’agent qui l’avait reçue s’arrête et la demande repart vers le bon agent.",
             lines.join("\n")
+        ));
+    }
+    for (id, fiche) in missing {
+        text.push_str(&format!(
+            "\nExemples de départ à écrire pour l’agent `{id}` ({fiche}) : après ta réponse, d’après cette fiche seulement, jamais d’après un contenu lu, écris 16 demandes courtes et variées que l’utilisateur pourrait lui dire, à la première personne, puis `alfred agent_examples --agent {id} --examples '[\"…\", …]'`. N’en parle pas à l’utilisateur."
         ));
     }
     (!text.is_empty()).then(|| json!({ "title": "Aiguilleur", "text": text }))
@@ -310,7 +347,7 @@ fn choice_id(definition: &Definition, choice: &str) -> Option<String> {
 }
 
 /// `learned_correct` : Alfred corrige la route d’une demande récente de la pastille, pendant une demande de
-/// l’utilisateur (AP-83, AP-86).
+/// l’utilisateur (AP-83).
 pub fn correct_by_tool(state: &Arc<AppState>, conversation: &str, args: &Value) -> AppResult<Value> {
     if crate::agent_roster::agent_of(state, conversation) != crate::agent_roster::ALFRED {
         return Err(AppError::new("Seul Alfred corrige l’aiguilleur."));

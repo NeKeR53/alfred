@@ -13,10 +13,14 @@ use super::vega::{EngineAnswer, Question};
 use super::*;
 use crate::clients::testing::test_state;
 
-/// Traits d’une demande : un motif par sujet (mails, agenda, le reste), et un peu de bruit propre au texte.
+/// Traits d’une demande : un motif par sujet (mails, agenda, le reste), et un peu de bruit propre au texte. Comme le
+/// vrai lecteur, qui lit le sens, une demande générale ou pour plusieurs domaines du jeu de départ d’Alfred est « le
+/// reste », même si elle nomme des rendez-vous.
 fn features(text: &str) -> Vec<f32> {
     let lower = text.to_lowercase();
-    let topic = if lower.contains("mail") {
+    let topic = if depart::ALFRED_EXAMPLES.contains(&text) {
+        2
+    } else if lower.contains("mail") {
         0
     } else if lower.contains("agenda") || lower.contains("réunion") || lower.contains("rendez-vous") {
         1
@@ -28,7 +32,9 @@ fn features(text: &str) -> Vec<f32> {
         .map(|index| {
             seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
             let noise = ((seed >> 33) as f32 / (1u64 << 31) as f32 - 0.5) * 0.2;
-            let signal = if index / 64 == topic { 1.0 } else { 0.0 };
+            // Le sens occupe une bonne part des traits, comme chez le vrai lecteur : sinon la tête, qui ramène chaque
+            // trait à la même échelle, ne verrait presque que du bruit.
+            let signal = if index / 512 == topic { 1.0 } else { 0.0 };
             signal + noise
         })
         .collect()
@@ -243,13 +249,45 @@ async fn changed_choices_relearn_only_this_head_and_keep_the_examples() {
     assert_eq!(decided.route, "review", "{decided:?}");
     assert!(decided.reason.contains("choix changés"), "{}", decided.reason);
     let report = fit(&state, pastille::ID).unwrap();
-    assert_eq!((report.examples, report.set_aside), (30, 0));
+    assert_eq!((report.examples - report.start, report.set_aside), (30, 0));
     // Agenda retiré : ses exemples restent dans le fichier, écartés ; ils reviendraient avec lui.
     crate::agent_roster::remove(&state, "agenda").unwrap();
     let report = fit(&state, pastille::ID).unwrap();
-    assert_eq!((report.examples, report.set_aside), (20, 10), "{report:?}");
+    assert_eq!((report.examples - report.start, report.set_aside), (20, 10), "{report:?}");
+    assert!(report.start > depart::ALFRED_EXAMPLES.len(), "les exemples de départ d’Agenda partent avec lui : {report:?}");
     assert_eq!(store(&state, pastille::ID).unwrap().examples().unwrap().len(), 30);
     let listed = list(&state).unwrap();
     assert_eq!(listed["decisions"][0]["id"], "pastille/agent");
     assert_eq!(listed["decisions"][0]["setAside"], 10);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn start_examples_route_from_the_first_day_and_alfred_writes_better_ones() {
+    let (state, _dir) = with_agents();
+    let report = fit(&state, pastille::ID).unwrap();
+    assert!(!report.shadow && report.served && report.examples == report.start, "{report:?}");
+    let decided = decide(&state, pastille::ID, "Lis les mails de Paul").unwrap();
+    assert_eq!((decided.choice.as_str(), decided.route), ("mails", "auto"), "{decided:?}");
+    assert_eq!(decide(&state, pastille::ID, "Une blague, vite").unwrap().choice, "alfred");
+    assert!(examples(&state).is_empty(), "les exemples de départ ne sont jamais rangés avec les vrais");
+    assert_eq!(pastille::route(&state, "Lis les mails de Paul").await, None, "le repli de la fiche ne route jamais seul");
+
+    // Alfred écrit les exemples de Mails d’après sa fiche ; sa consigne de pastille le lui demande.
+    let missing = pastille::missing_examples(&state);
+    assert_eq!(missing.len(), 2, "{missing:?}");
+    let asked = pastille::alfred_context(None, &missing).unwrap();
+    assert!(asked["text"].as_str().unwrap().contains("alfred agent_examples --agent mails"), "{asked}");
+    let written = json!({ "agent": "mails", "examples": ["Lis-moi mes nouveaux mails", "Réponds au mail de Claire", "Trie ma boîte mail", "Des mails de la banque ?", "Supprime les mails publicitaires", "Résume le mail de Paul", "Écris un mail à Léa", "Combien de mails non lus ?"] });
+    crate::agent_roster::bind(&state, "c-agenda", "agenda").unwrap();
+    assert!(crate::agent_tools::run_tool(&state, "c-agenda", "agent_examples", &written).await.is_err(), "seul Alfred les écrit");
+    let too_few = json!({ "agent": "mails", "examples": ["Lis mes mails"] });
+    assert!(crate::agent_tools::run_tool(&state, "c-alfred", "agent_examples", &too_few).await.is_err());
+    crate::agent_tools::run_tool(&state, "c-alfred", "agent_examples", &written).await.unwrap();
+    assert_eq!(pastille::missing_examples(&state).iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(), ["agenda"]);
+    let mails: Vec<String> = starts(&state, pastille::ID).unwrap().into_iter().filter(|example| example.label == "mails").map(|example| example.text).collect();
+    assert_eq!(mails.len(), 8, "{mails:?}");
+    let refit = fit(&state, pastille::ID).unwrap();
+    assert_ne!(refit.start_key, report.start_key, "de nouveaux exemples de départ : la tête réapprend");
+    assert_eq!(pastille::route(&state, "Lis les mails de Paul").await.map(|target| target.id), Some("mails".into()), "exemples écrits par Alfred : la demande part seule");
+}
+

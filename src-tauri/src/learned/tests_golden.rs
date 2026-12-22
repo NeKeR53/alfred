@@ -217,3 +217,109 @@ fn bench_annex_a() {
         println!("  {error}");
     }
 }
+
+/// Une tête apprise comme `fit` : exemples dans l’ordre, poids, partage, validation croisée, calibration.
+fn train_like_fit(laya: &mut model::Laya, question: &vega::Question, examples: &[(String, String, f32)]) -> (head::Head, Option<calibrate::Calibration>, String) {
+    let labels = question.labels.clone();
+    let reads: Vec<model::Read> = examples.iter().map(|(text, _, _)| laya.read(text, question).unwrap()).collect();
+    let x: Vec<Vec<f32>> = reads.iter().map(|read| read.features.clone()).collect();
+    let y: Vec<usize> = examples.iter().map(|(_, label, _)| labels.iter().position(|known| known == label).unwrap()).collect();
+    let w: Vec<f32> = examples.iter().map(|(_, _, weight)| *weight).collect();
+    let (fit_rows, cal_rows) = calibrate::split(&y);
+    let pick = |rows: &[usize]| -> (Vec<Vec<f32>>, Vec<usize>, Vec<f32>) { (rows.iter().map(|i| x[*i].clone()).collect(), rows.iter().map(|i| y[*i]).collect(), rows.iter().map(|i| w[*i]).collect()) };
+    let (fx, fy, fw) = pick(&fit_rows);
+    let head = head::Head::fit(&labels, &fx, &fy, &fw).unwrap();
+    let cv = head::cross_validate(&labels, &fx, &fy, &fw, 5).unwrap().map(|(accuracy, _)| accuracy);
+    let engine = fit_rows.iter().filter(|i| vega::argmax(&reads[**i].engine.probs) == y[**i]).count() as f64 / fit_rows.len() as f64;
+    let rows: Vec<(Vec<f64>, usize)> = cal_rows.iter().map(|i| (head.predict(&x[*i]).unwrap(), y[*i])).collect();
+    let calibration = calibrate::calibrate(&labels, &rows);
+    let served = cv.is_some_and(|cv| cv > (1.0 / labels.len() as f64).max(engine));
+    let summary = format!(
+        "{} exemples ({} / {} lignes), validation croisée {:?}, moteur seul {engine:.3}, servie {served}, ligne {}",
+        examples.len(),
+        fit_rows.len(),
+        cal_rows.len(),
+        cv.map(|cv| (cv * 1000.0).round() / 1000.0),
+        calibration.as_ref().map_or("—".into(), |c| format!("{:.3} ({})", c.band.threshold, if c.band.reachable { "atteinte" } else { "hors d’atteinte" }))
+    );
+    (head, calibration, summary)
+}
+
+fn evaluate(laya: &mut model::Laya, question: &vega::Question, head: &head::Head, calibration: Option<&calibrate::Calibration>, test: &[(String, String)], verbose: bool) -> String {
+    let labels = &question.labels;
+    let (mut correct, mut auto, mut wrong) = (0, 0, 0);
+    for (text, want) in test {
+        let read = laya.read(text, question).unwrap();
+        let answer = calibrate::route(head.predict(&read.features).unwrap(), None, None, calibration);
+        let choice = &labels[answer.choice];
+        correct += usize::from(choice == want);
+        if answer.auto {
+            auto += 1;
+            wrong += usize::from(choice != want);
+        }
+        if verbose || (answer.auto && choice != want) {
+            println!("  « {text} » → {choice} {} ({:.2}){}", if answer.auto { "seule" } else { "à revoir" }, answer.confidence, if choice == want { String::new() } else { format!(" — attendu {want}") });
+        }
+    }
+    format!("{correct}/{} justes ; {auto} routées seules ({wrong} fausses)", test.len())
+}
+
+fn routable_of(agent: &Value) -> crate::agent_roster::Routable {
+    crate::agent_roster::Routable {
+        id: agent["id"].as_str().unwrap().into(),
+        name: agent["name"].as_str().unwrap().into(),
+        mission: agent["mission"].as_str().unwrap().into(),
+        skills: agent["skills"].as_array().unwrap().iter().map(|skill| skill.as_str().unwrap().to_string()).collect(),
+    }
+}
+
+fn question_for(agents: &[crate::agent_roster::Routable]) -> vega::Question {
+    let mut choices: Vec<(String, String)> = agents.iter().map(|agent| (agent.id.clone(), pastille::option_text(&agent.name, &agent.mission, &agent.skills))).collect();
+    choices.push(("alfred".into(), "Alfred : une petite question, une demande floue, une demande pour plusieurs agents, ou créer un agent.".into()));
+    vega::Question::choice("Quel agent doit traiter cette demande ? Réponds alfred si aucun agent ne la couvre, si elle concerne plusieurs agents ou si elle est floue.", &choices)
+}
+
+/// Les exemples de départ seuls (sans les 72 exemples) : repli tiré des fiches, puis exemples écrits comme Alfred les
+/// écrirait ; sur l’annexe A et sur l’espace réel d’Alexandre (un seul agent, Gmail).
+#[test]
+#[ignore]
+fn bench_start_examples() {
+    let Some(mut laya) = laya() else { panic!("ALFRED_LAYA_GGUF et ALFRED_LAYA_ENGINE") };
+    let fixture: Value = serde_json::from_str(include_str!("essai_aiguilleur.json")).unwrap();
+    let rows = |value: &Value| -> Vec<(String, String)> { value.as_array().unwrap().iter().map(|row| (row[0].as_str().unwrap().to_string(), row[1].as_str().unwrap().to_string())).collect() };
+    let weight = store::Source::Depart.weight();
+    let starts = |agents: &[crate::agent_roster::Routable], written: Option<&Value>| -> Vec<(String, String, f32)> {
+        let mut all: Vec<(String, String, f32)> = depart::ALFRED_EXAMPLES.iter().map(|text| (text.to_string(), "alfred".to_string(), weight)).collect();
+        for agent in agents {
+            let texts: Vec<String> = match written {
+                Some(written) => written[&agent.id].as_array().unwrap().iter().map(|text| text.as_str().unwrap().to_string()).collect(),
+                None => depart::from_fiche(agent),
+            };
+            all.extend(texts.into_iter().map(|text| (text, agent.id.clone(), weight)));
+        }
+        all
+    };
+    let annex: Vec<crate::agent_roster::Routable> = fixture["agents"].as_array().unwrap().iter().map(routable_of).collect();
+    let question = question_for(&annex);
+    let test = rows(&fixture["test"]);
+    for (name, written) in [("annexe A, repli des fiches", None), ("annexe A, exemples écrits par Alfred", Some(&fixture["depart"]))] {
+        let (head, calibration, summary) = train_like_fit(&mut laya, &question, &starts(&annex, written));
+        println!("{name} : {summary}");
+        println!("  essai : {}", evaluate(&mut laya, &question, &head, calibration.as_ref(), &test, false));
+    }
+    let gmail = [routable_of(&fixture["alexandre"]["agent"])];
+    let question = question_for(&gmail);
+    let test = rows(&fixture["alexandre"]["test"]);
+    let all: Vec<Value> = fixture["alexandre"]["depart"].as_array().unwrap().clone();
+    let ten = serde_json::json!({ "courrier": all[..10] });
+    let sixteen = serde_json::json!({ "courrier": all });
+    for (name, written) in [("Alexandre, repli de la fiche", None), ("Alexandre, 10 exemples écrits par Alfred", Some(&ten)), ("Alexandre, 16 exemples écrits par Alfred", Some(&sixteen))] {
+        let examples = starts(&gmail, written);
+        let (head, calibration, summary) = train_like_fit(&mut laya, &question, &examples);
+        println!("{name} : {summary}");
+        if written.is_none() {
+            println!("  repli : {:?}", depart::from_fiche(&gmail[0]));
+        }
+        println!("  essai : {}", evaluate(&mut laya, &question, &head, calibration.as_ref(), &test, true));
+    }
+}

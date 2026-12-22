@@ -7,6 +7,7 @@
 //! - `tete.json` : la tête apprise, la question exacte sur laquelle elle a appris, sa calibration et son rapport.
 //! - `lectures.jsonl` : les traits déjà lus, par question et texte ; réécrit à chaque apprentissage.
 //! - `mesures.json` : accord avec Alfred (mode ombre compris), routes seules, corrections.
+//! - `depart.json` : les exemples de départ écrits par Alfred, par choix, avec l’empreinte de la fiche lue.
 
 use std::collections::HashMap;
 use std::io::Write;
@@ -21,25 +22,40 @@ use super::model::{decode_f32, encode_f32, Asked};
 use super::vega::EngineAnswer;
 use crate::error::{AppError, AppResult};
 
-/// D’où vient un exemple. Seuls les mots de l’utilisateur en font un (AP-86) : sa demande, rangée par Alfred, ou sa
-/// correction.
+/// D’où vient un exemple : les mots de l’utilisateur (sa demande, rangée par Alfred, ou sa correction), ou un exemple
+/// de départ.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Source {
     /// Le choix final d’Alfred sur une demande de l’utilisateur (un agent, ou lui-même).
     Alfred,
-    /// L’utilisateur a corrigé la route (« non, c’est pour Agenda »).
+    /// Alfred a corrigé la route : son choix contredit l’aiguilleur, un agent a rendu la demande, ou l’utilisateur l’a
+    /// dit (« non, c’est pour Agenda »).
     Correction,
+    /// Exemple de départ, écrit par Alfred d’après la fiche d’un choix (jamais tiré d’un contenu lu), ou livré avec
+    /// Alfred. Jamais rangé dans `exemples.jsonl` : recalculé à chaque apprentissage (`depart.rs`).
+    Depart,
 }
 
 impl Source {
-    /// Poids d’un exemple dans l’apprentissage : une correction compte triple.
+    /// Poids d’un exemple dans l’apprentissage : une correction compte triple ; un exemple de départ peu, pour que
+    /// les vrais exemples le dépassent vite.
     pub fn weight(self) -> f32 {
         match self {
             Source::Alfred => 1.0,
             Source::Correction => 3.0,
+            Source::Depart => 0.3,
         }
     }
+}
+
+/// Exemples de départ écrits par Alfred pour un choix, valables pour une fiche précise (son empreinte).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Written {
+    /// Empreinte du texte du choix lu par le modèle (nom, mission, skills) quand Alfred les a écrits.
+    pub fiche: String,
+    pub examples: Vec<String>,
+    pub at: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -84,6 +100,12 @@ pub struct Report {
     pub examples: usize,
     /// Exemples dont le choix n’existe plus : gardés, écartés.
     pub set_aside: usize,
+    /// Exemples de départ parmi `examples` (`depart.rs`).
+    #[serde(default)]
+    pub start: usize,
+    /// Empreinte des exemples de départ appris : s’ils changent, la tête réapprend.
+    #[serde(default)]
+    pub start_key: String,
     pub fit_rows: usize,
     pub calibration_rows: usize,
     /// Précision de la tête en validation croisée (5 plis) sur ses lignes d’apprentissage.
@@ -292,6 +314,15 @@ impl Store {
             text.push('\n');
         }
         self.write_atomic("lectures.jsonl", text.as_bytes())
+    }
+
+    /// Exemples de départ écrits par Alfred, par choix (`depart.json`).
+    pub fn written(&self) -> HashMap<String, Written> {
+        std::fs::read_to_string(self.file("depart.json")).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+    }
+
+    pub fn save_written(&self, written: &HashMap<String, Written>) -> AppResult<()> {
+        self.write_atomic("depart.json", &serde_json::to_vec_pretty(written)?)
     }
 
     pub fn measures(&self) -> Measures {

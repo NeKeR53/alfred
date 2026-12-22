@@ -1120,7 +1120,12 @@ pub fn install(app: &AppHandle, state: &Arc<AppState>) {
     shortcut::apply(app);
     activities::install(state);
     // La barre est là dès le démarrage, sauf si l’utilisateur l’a masquée (AP-69).
+    let shown = !pill().hidden;
     publish(state, false);
+    // L’aiguilleur télécharge son modèle s’il manque (AP-91).
+    if shown {
+        crate::learned::model::ensure_after_startup(state);
+    }
 }
 
 /// Événement d’un raccourci global (plugin `global-shortcut`).
@@ -1128,6 +1133,7 @@ pub fn on_shortcut(slot: shortcut::Slot, pressed: bool) {
     let Some(state) = shared() else { return };
     // L’aiguilleur se charge pendant que l’utilisateur parle ou écrit (AP-91) : sa demande ne l’attendra pas.
     if pressed && matches!(slot, shortcut::Slot::Pill | shortcut::Slot::Write) {
+        crate::learned::model::ensure(&state);
         crate::learned::model::preload(&state);
     }
     match slot {
@@ -1589,7 +1595,8 @@ async fn send_to_alfred(
     let voiced = voiced(&contexts);
     let learns = pastille && question.is_none();
     if learns {
-        contexts.extend(crate::learned::pastille::alfred_context(rerouted.as_deref()));
+        let missing = crate::blocking::run(|| crate::learned::pastille::missing_examples(state));
+        contexts.extend(crate::learned::pastille::alfred_context(rerouted.as_deref(), &missing));
         crate::learned::pastille::sent_to_alfred(&conversation, &text, started, rerouted.is_some());
     }
     let answer = ask_agent(state, &conversation, pastille, text, contexts, said).await;

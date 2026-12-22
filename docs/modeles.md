@@ -9,6 +9,7 @@ Plusieurs fonctions d’Alfred calculent sur l’ordinateur avec un modèle tél
 | Dictée (Réglages → Voix) | `handy-computer/*-gguf` et `ggerganov/whisper.cpp`, un fichier par modèle | 74 Mo à 2,9 Go | Alfred |
 | Voix d’Alfred (Réglages → Voix) | `Serveurperso/Qwen3-TTS-GGUF` (0.6B 8 bits et son codec) | 1,2 Go | Alfred |
 | Lecture des images, OCR (Réglages → Général) | `PaddlePaddle/PP-OCRv6_small_det_onnx` et `PaddlePaddle/PP-OCRv6_small_rec_onnx` | 30 Mo | Alfred |
+| Aiguilleur de la pastille, décisions apprises (AP-91) | `ggml-org/Qwen3.5-0.8B-GGUF` (Q8_0) et `nandakishorm/vega-U` (Laya 0.5) | 858 Mo | Alfred, **tout seul** (voir ci-dessous) |
 | Compréhension des images (Réglages → Général) | `Qwen/Qwen3-VL-4B-Instruct-GGUF` (conseillé), `ggml-org/Qwen2.5-VL-7B-Instruct-GGUF`, `ggml-org/Qwen2.5-VL-3B-Instruct-GGUF` : modèle Q4_K_M et projecteur d’images f16 | 3,1 à 5,6 Go | Alfred |
 
 Tous passent par la même **source des modèles** (ci-dessous) : Hugging Face, ou le miroir de l’entreprise.
@@ -176,6 +177,16 @@ Sur Mac, Laya calcule dans Alfred avec candle (Metal). Sous Windows x64, il calc
 graphique par Vulkan, sinon sur le processeur. Après une panne, il passe au cran suivant, et pour finir à candle dans
 Alfred. Écart avec le paquet Python : 0,007 au plus sur la carte graphique, 0,00005 sur le processeur (test de référence,
 Mac).
+
+### Aiguilleur de la pastille : Laya 0.5, téléchargé tout seul
+
+Écart voulu à « téléchargé à la demande », demandé par Alexandre (2026-12-22) : l’aiguilleur doit servir sans
+manipulation. Quand le modèle manque, Alfred le télécharge en arrière-plan, une fois par lancement : au premier usage de
+la pastille, ou 20 s après le démarrage si la pastille est affichée (`learned/model.rs`, `ensure`). Un modèle installé
+n’est jamais mis à jour tout seul. Une panne se montre une fois dans la pastille, comme une erreur, et ne bloque rien :
+Alfred traite les demandes comme avant, et réessaie au lancement suivant. Même source, même empreinte et même cache que
+les autres modèles. Mesuré sur le Mac d’Alexandre : 858 Mo en 18 s (environ 48 Mo/s) ; compter 1 à 2 min sur une
+connexion à 100 Mbit/s. La ligne de Réglages viendra avec la maquette (`docs/maquettes/aiguilleur.html`).
 
 ### Voix d’Alfred : Qwen3-TTS
 

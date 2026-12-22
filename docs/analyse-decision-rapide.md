@@ -367,6 +367,22 @@ d’Alfred et s’abstient de lui-même. Il est porté en Rust, sans Python (`sr
 - Le premier chargement, disque froid, prend 5,3 s : le modèle se précharge à l’appui du raccourci, et l’aiguilleur
   ne route pas tant qu’il est froid.
 
+### Exemples de départ (2026-12-22)
+
+Sans aucun vrai exemple, l’aiguilleur apprend sur des exemples de départ (`learned/depart.rs`) : un jeu fixe pour
+Alfred, et pour chaque agent des demandes écrites par Alfred d’après sa fiche.
+
+| Jeu | Justes | Routées seules | Erreurs seules |
+|---|---|---|---|
+| Annexe A, 10 exemples écrits par agent | 46/54 | 23 | 0 |
+| Annexe A, repli des fiches (sans modèle de langue) | 23/54 | 40, dont 22 fausses vers Alfred et 1 vers un agent | voir ci-dessous |
+| Gmail seul, 10 exemples écrits | 12/12 | 8 | 0 |
+| Gmail seul, 16 exemples écrits | 11/12 | 8 | 0 |
+
+Le repli tiré des fiches apprend le style plus que le sujet : une phrase de fiche va à l’agent, une phrase dite va à
+Alfred. Il ne route donc jamais seul vers un agent ; il ne sert qu’à reconnaître ce qui est à Alfred. Avec 16 exemples
+écrits, « Lis-moi mes derniers mails » part seule chez Gmail (0,92) ; avec 10, elle reste à revoir (0,81).
+
 ## Questions pour Alexandre
 
 1. L’aiguilleur local demande Qwen3-VL-4B (2,5 Go) et bge-m3 (2,3 Go), tous deux facultatifs aujourd’hui. Faut-il
