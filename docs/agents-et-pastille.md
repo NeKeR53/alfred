@@ -1027,6 +1027,8 @@ envoi (photo de l’espace). Non vérifié : la vraie application, Windows, un v
 
 ### AP-16. Missions demandées, traces des échanges, dossiers par agent
 
+*Modifié par AP-94 : un passage d’automatisation demande aussi ; l’agent visé est facultatif ; Alfred confie.*
+
 Décision du 2026-12-20 (délégation : tranché sans question, selon la recommandation).
 
 **Demander une mission (`request_mission`).** Un agent à fiche ne donne pas d’ordre à un autre (AP-8). S’il pense
@@ -2581,6 +2583,45 @@ agent puisse évoluer dans son contexte, son périmètre. » Suit le retrait d�
     pour un agent de métier, bac à sable d’OpenCode, script modifié à revalider, correction de revue sous accord,
     accès sensibles et secrets, maquette avant une page.
 
+### AP-94. Un passage d’automatisation transmet une demande à Alfred
+
+Constat (2026-12-22, base d’Alexandre) : l’agent Telegram relève les messages par l’automatisation « Répondre aux
+messages Telegram ». Le message « Ok donne les dix derniers mail » arrive dans un passage. L’agent répond sur Telegram :
+« Les mails relèvent de l’agent Mails, demandez-lui depuis Alfred ». Les commandes `alfred agents` et
+`alfred notebook_read` sont refusées (« Commande inconnue ou hors de cette conversation »). Causes :
+
+- l’Alfred installé (construit à 02:52) date d’avant AP-93 (commit `eb94f10`, 03:01) : un passage n’avait que
+  mémoire en lecture, `notify`, `ask_user` et comptes rendus ;
+- même après AP-93, `request_mission`, `ask_agent` et `tell_agent` restaient cachés à un passage : leur liste excluait
+  toute conversation à périmètre (`runs_for_another`), passage compris ;
+- `request_mission` exigeait le nom de l’agent visé, et Alfred visé était refusé ;
+- la consigne du passage ne disait pas de transmettre une demande à Alfred, et celle de l’automatisation disait
+  « dis-le en une phrase ».
+
+Décision :
+
+- **Passage.** Un passage d’automatisation (hors revue A-29) a `request_mission`, `ask_agent` et `tell_agent`, comme
+  son agent dans son fil (`agent_tools::plain_passage_of`). La consigne du passage le dit : une demande qui relève
+  d’un autre agent part à Alfred par `request_mission` ; l’agent ne renvoie pas l’utilisateur vers un autre agent.
+- **Agent visé facultatif.** Sans `--agent`, ou avec `--agent alfred`, Alfred choisit l’agent qui couvre la demande,
+  ou le crée selon ses règles, puis `decide_mission --decision confier --agent <id>`. `--agent` sur `decide_mission`
+  remplace aussi un agent qui couvre mal ; ni Alfred ni le demandeur.
+- **Alfred confie.** Le message de la demande dit qu’elle vaut demande de l’utilisateur (AP-93) : confier.
+  `demander` seulement en « Accord à chaque action », `refuser` seulement si l’utilisateur a dit non. Au retour du
+  compte rendu, Alfred rend compte ; si la demande est venue par un canal du demandeur (Telegram), il lui confie
+  aussi la réponse à renvoyer (`send_to_agent`).
+- **Pas de réponse au passage.** Une demande d’un passage ne reçoit pas « Mission confiée » : le passage a fini, et
+  la réponse le relancerait pour rien (colonne `from_conversation` vide).
+
+**Vérifié.** Rust : demande d’un passage sans agent, Alfred qui choisit, refus de confier sans agent ou au demandeur,
+mission partie, passage non relancé (`agent_missions.rs`). Parcours `cargo test --test parcours` : le passage de
+l’automatisation de Telegram transmet la demande par la CLI, Alfred la reçoit dans son fil et la confie à Courrier,
+le compte rendu revient, pour Claude Code, Codex et OpenCode.
+
+**Limites (AP-94).** Pas essayé avec le vrai Telegram ni sous Windows. La consigne propre de l’automatisation
+d’Alexandre (« Ce qui relève d’un autre agent : dis-le en une phrase ») est dans ses données : elle reste à réécrire.
+Le choix de `demander` ou `refuser` reste une consigne, pas une règle du cœur (`docs/garde-fous.md`, missions entre
+agents).
 
 ## Ordre de réalisation
 

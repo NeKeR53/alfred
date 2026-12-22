@@ -1296,7 +1296,7 @@ fn shared_lines(space: &Space, agent: &str) -> Vec<String> {
         format!("Tes scripts : un travail de plusieurs appels s’écrit en un seul script (`alfred run`, Code Mode), pas appel par appel. Dès qu’une demande peut revenir (« mes derniers mails », « mes tickets »), garde le script qui a marché : `alfred notebook_write --path scripts/<nom>.ts \"…\"`, avec ce qui change lu dans `input` et une première ligne `// ce qu’il fait, et son input`. Avant de refaire une demande, regarde ta liste (`alfred notebook_read`) et relance-le : `alfred run {}/scripts/<nom>.ts --input '{{…}}'`. S’il échoue, corrige-le au même endroit. Il garde les mêmes accords qu’un appel : une écriture chez un service attend toujours le sien.", notebook_dir(space, agent).display()),
         "Mémoire commune d’Alfred : `alfred memory_read`, `alfred memory_search` ; `alfred memory_note` y écrit en ton nom, seulement quand l’utilisateur le demande.".into(),
         "Autres agents : `alfred agents` les liste. `alfred ask_agent --agent <id> \"question\"` leur pose une question (la réponse arrive plus tard, comme un message) ; `alfred tell_agent --agent <id> \"information\"` leur donne une information. Entre agents, des questions et des informations, jamais des ordres ; une question, une réponse. Une question reçue (« [Question de … ] ») se répond par `alfred tell_agent --agent <id> --reply-to <id> \"…\"`, brièvement.".into(),
-        "Un travail qui relève d’un autre agent ne s’ordonne pas : `alfred request_mission --agent <id> --mission \"…\" --reason \"…\"` le demande à Alfred, qui le confie ou le soumet à l’utilisateur. Sa décision arrive plus tard, comme un message.".into(),
+        "Une demande qui relève d’un autre agent (ou dont tu ne sais pas qui la fait) ne s’ordonne pas et ne se renvoie pas à l’utilisateur : `alfred request_mission --mission \"…\" --reason \"…\"` la transmet à Alfred, qui la confie au bon agent et rend compte ; ajoute `--agent <id>` si tu sais lequel. Elle marche aussi pendant un passage d’automatisation.".into(),
         "Automatisations dont tu es responsable : chaque passage te laisse un compte rendu (déclencheur, étapes, décision et certitude, ce qui a été créé), sans te lancer. `alfred automation_reports` les lit : sers-t’en pour répondre à « pourquoi ce ticket ? » ou pour juger une automatisation.".into(),
     ];
     if agent == BUILDER {
@@ -1885,7 +1885,8 @@ pub fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
             &["mission", "agent"],
         ));
     }
-    if agent != ALFRED && !delegate {
+    // Un passage d’automatisation parle aux agents comme son agent dans son fil (AP-93, AP-94).
+    if agent != ALFRED && (!delegate || crate::agent_tools::plain_passage_of(state, conversation)) {
         list.push(tool(
             "ask_agent",
             "Pose une question à un autre agent (pas à Alfred). Sa réponse arrive plus tard dans cette conversation, comme un message. Questions seulement, jamais d’ordre.",

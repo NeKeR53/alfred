@@ -273,3 +273,77 @@ async fn alfred_confie_la_creation_d_un_module_a_builder_dans_les_trois_harnais(
         assert_ne!(done["status"], json!("running"), "{provider} : le compte rendu n’est pas arrivé : {done}");
     }
 }
+
+/// AP-94 : le passage de l’automatisation d’un agent (Telegram, qui relève les messages) transmet à Alfred une demande
+/// de l’utilisateur qui relève d’un autre agent, sans le nommer. Alfred la reçoit dans son fil, choisit Courrier et lui
+/// confie la mission ; le compte rendu lui revient. Pareil dans les trois harnais (Claude Code, Codex, OpenCode).
+#[tokio::test(flavor = "multi_thread")]
+async fn un_passage_transmet_une_demande_a_alfred_qui_la_confie_dans_les_trois_harnais() {
+    let desk = Desk::open("Maison").await;
+    let space = desk.space.to_string_lossy().to_string();
+    desk.invoke("roster.save", json!({ "id": "telegram", "name": "Telegram", "mission": "Répond aux messages Telegram de l’utilisateur." })).await;
+    desk.invoke("roster.save", json!({ "id": "courrier", "name": "Courrier", "mission": "Lit, trie et résume les mails." })).await;
+    for provider in ["claude", "codex", "opencode"] {
+        // Le passage tourne dans le fil de Telegram, avec le périmètre d’une automatisation (A-15).
+        let passage = format!("telegram-{provider}");
+        let saved = desk
+            .invoke("automations.save", json!({
+                "name": format!("Répondre aux messages Telegram ({provider})"), "owner": "telegram", "trigger": { "kind": "script" },
+                "action": { "kind": "agent", "instruction": "Réponds au message Telegram reçu.", "conversation": passage },
+            }))
+            .await;
+        let automation = saved["id"].as_str().unwrap().to_string();
+        let _ = desk.try_invoke("automations.validate", json!({ "id": automation })).await;
+        desk.invoke("roster.bind", json!({ "conversation": passage, "agent": "telegram" })).await;
+        desk.invoke("automations.agentScope", json!({ "conversation": passage, "on": true, "automation": automation })).await;
+
+        let telegram = Agent::new(&desk, &passage);
+        let help = telegram.cli(&["help", "request_mission"]).await.unwrap_or_else(|error| panic!("{provider} : request_mission absent du passage : {error}"));
+        assert!(help.to_string().contains("request_mission"), "{provider} : {help}");
+        let asked = telegram
+            .cli(&["request_mission", "--mission", "Alexandre demande sur Telegram : « donne les dix derniers mails ».", "--reason", "Demande reçue sur Telegram ; les mails ne sont pas mon métier."])
+            .await
+            .unwrap_or_else(|error| panic!("{provider} : demande refusée au passage : {error}"));
+        let request = asked["id"].as_str().unwrap().to_string();
+        assert!(asked["next"].as_str().unwrap_or_default().contains("Alfred"), "{provider} : {asked}");
+        desk.invoke("automations.agentScope", json!({ "conversation": passage, "on": false })).await;
+
+        // La demande arrive dans le fil d’Alfred.
+        let claimed = desk.invoke("roster.lateral.claim", json!({})).await;
+        let message = claimed
+            .as_array()
+            .and_then(|messages| messages.iter().find(|message| message["text"].as_str().is_some_and(|text| text.contains(&request))))
+            .unwrap_or_else(|| panic!("{provider} : rien pour Alfred : {claimed}"))
+            .clone();
+        assert_eq!(message["agent"], json!("alfred"), "{provider} : {message}");
+        assert!(message["text"].as_str().unwrap().contains("dix derniers mails"), "{provider} : {message}");
+
+        // Alfred choisit Courrier et lui confie la mission, sans carte ni refus.
+        let coordinator = format!("alfred-{provider}");
+        desk.invoke("agents.coordinator.set", json!({ "conversation": coordinator, "on": true, "cwd": space })).await;
+        let alfred = Agent::new(&desk, &coordinator);
+        let decided = alfred
+            .cli(&["decide_mission", "--request", &request, "--decision", "confier", "--agent", "courrier"])
+            .await
+            .unwrap_or_else(|error| panic!("{provider} : Alfred ne confie pas : {error}"));
+        assert_eq!(decided["status"], json!("accepted"), "{provider} : {decided}");
+
+        // La mission part dans le fil de Courrier, avec le harnais du fil, et le compte rendu revient à Alfred.
+        let claimed = desk.invoke("agents.tasks.claim", json!({})).await;
+        let task = claimed
+            .as_array()
+            .and_then(|tasks| tasks.iter().find(|task| task.to_string().contains("dix derniers mails")))
+            .unwrap_or_else(|| panic!("{provider} : la mission n’est pas à prendre : {claimed}"))
+            .clone();
+        assert_eq!(task["agent"], json!("courrier"), "{provider} : {task}");
+        let id = task["id"].as_str().unwrap().to_string();
+        desk.invoke("agents.tasks.attach", json!({ "id": id, "conversation": format!("courrier-{provider}"), "thread": true, "provider": provider })).await;
+        desk.invoke("agents.tasks.report", json!({ "id": id, "contract": { "status": "success", "summary": "Dix mails résumés." }, "text": "Dix mails résumés." })).await;
+        let tasks = desk.invoke("agents.tasks.list", json!({ "coordinator": coordinator })).await;
+        let done = tasks.as_array().unwrap().iter().find(|known| known["id"] == json!(id)).cloned().unwrap_or_else(|| panic!("{provider} : {tasks}"));
+        assert_ne!(done["status"], json!("running"), "{provider} : le compte rendu n’est pas arrivé : {done}");
+        // Le passage fini n’est pas relancé par la réponse d’Alfred.
+        let after = desk.invoke("roster.lateral.claim", json!({})).await;
+        assert!(!after.to_string().contains(&passage), "{provider} : {after}");
+    }
+}

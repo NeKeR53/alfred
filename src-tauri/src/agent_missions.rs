@@ -12,6 +12,10 @@
 //! - Refusées d’office, sans déranger Alfred : un agent inconnu, à valider, Alfred lui-même, soi-même, et au-delà du
 //!   plafond des échanges de la paire (20 messages en 10 minutes, demandes comprises).
 //! - Chaque demande laisse une trace dans le fil d’Alfred (`agent_traces.rs`).
+//! - AP-94 : un passage d’automatisation demande aussi (le canal Telegram d’un agent transmet une demande de
+//!   l’utilisateur). L’agent visé est facultatif : sans lui, Alfred choisit l’agent qui convient, ou le crée.
+//!   Une mission demandée vaut demande de l’utilisateur (AP-93) : Alfred la confie et rend compte. Un passage fini
+//!   ne reçoit pas la réponse d’Alfred : elle le relancerait pour rien.
 
 use std::sync::Arc;
 
@@ -43,6 +47,9 @@ fn open(space: &Space) -> AppResult<Connection> {
 struct Request {
     id: String,
     from: String,
+    /// Vide pour une demande d’un passage d’automatisation : personne à qui répondre (AP-94).
+    from_conversation: String,
+    /// Vide : Alfred choisit l’agent (AP-94).
     to: String,
     mission: String,
     reason: String,
@@ -53,16 +60,17 @@ struct Request {
 fn read(db: &Connection, id: &str) -> AppResult<Option<Request>> {
     Ok(db
         .query_row(
-            "SELECT id, from_agent, to_agent, mission, reason, status FROM _alfred_agent_missions WHERE id = ?1",
+            "SELECT id, from_agent, from_conversation, to_agent, mission, reason, status FROM _alfred_agent_missions WHERE id = ?1",
             [id],
             |row| {
                 Ok(Request {
                     id: row.get(0)?,
                     from: row.get(1)?,
-                    to: row.get(2)?,
-                    mission: row.get(3)?,
-                    reason: row.get(4)?,
-                    status: row.get(5)?,
+                    from_conversation: row.get(2)?,
+                    to: row.get(3)?,
+                    mission: row.get(4)?,
+                    reason: row.get(5)?,
+                    status: row.get(6)?,
                 })
             },
         )
@@ -85,20 +93,20 @@ fn name_of(state: &AppState, id: &str) -> String {
     crate::agent_roster::find(state, id).ok().flatten().map(|agent| agent.definition.name).unwrap_or_else(|| id.to_string())
 }
 
-/// `request_mission` : un agent demande à Alfred de confier une mission à un autre agent.
+/// `request_mission` : un agent demande à Alfred de confier une mission à un autre agent, nommé ou choisi par Alfred.
 fn request_mission(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
     let from = crate::agent_roster::agent_of(state, conversation);
     if from == ALFRED {
         return Err(AppError::new("Alfred confie lui-même ses missions : `send_to_agent`."));
     }
-    let to: String = arg(args, "agent")?;
-    if to == from {
+    // `alfred` ou rien : Alfred choisit l’agent qui convient (AP-94).
+    let to = opt_arg::<String>(args, "agent")?.map(|agent| agent.trim().to_string()).filter(|agent| !agent.is_empty() && agent != ALFRED);
+    if to.as_deref() == Some(from.as_str()) {
         return Err(AppError::new("Un agent ne se demande pas de mission à lui-même : fais ce travail."));
     }
-    if to == ALFRED {
-        return Err(AppError::new("Alfred ne se confie pas de mission : pose-lui ta question dans ton compte rendu."));
-    }
-    let target = crate::agent_roster::usable(state, &to)?;
+    let target = to.as_deref().map(|to| crate::agent_roster::usable(state, to)).transpose()?;
+    let to = to.unwrap_or_default();
+    let target_name = target.as_ref().map(|target| target.definition.name.clone());
     let mission = trimmed(&arg::<String>(args, "mission")?);
     if mission.is_empty() || mission.chars().count() > MAX_MISSION {
         return Err(AppError::new("La mission demandée compte de 1 à 4 000 caractères."));
@@ -108,41 +116,54 @@ fn request_mission(state: &AppState, conversation: &str, args: &Value) -> AppRes
         return Err(AppError::new("La raison d’une demande de mission compte de 1 à 1 000 caractères."));
     }
     let space = state.space()?;
-    if crate::agent_roster::lateral_capped(&space, &from, &to)? {
+    if crate::agent_roster::lateral_capped(&space, &from, if to.is_empty() { ALFRED } else { &to })? {
         return Err(AppError::new(format!(
             "Plafond atteint : {LATERAL_LIMIT} messages entre ces deux agents en 10 minutes, demandes de mission comprises. Termine ton tour sans relancer."
         )));
     }
     let id = uuid::Uuid::new_v4().to_string();
+    // Un passage d’automatisation finit son tour : la réponse d’Alfred ne doit pas le relancer.
+    let passage = crate::agent_tools::plain_passage_of(state, conversation);
     open(&space)?.execute(
         "INSERT INTO _alfred_agent_missions (id, from_agent, from_conversation, to_agent, mission, reason, status, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pending', ?7)",
-        params![id, from, conversation, to, mission, reason, chrono::Utc::now().timestamp_millis()],
+        params![id, from, if passage { "" } else { conversation }, to, mission, reason, chrono::Utc::now().timestamp_millis()],
     )?;
     // Dans la file des échanges (plafond de la paire), déposée dans le fil d’Alfred.
-    crate::agent_roster::queue_lateral(state, &id, &from, conversation, &to, "mission", &mission, None)?;
+    crate::agent_roster::queue_lateral(state, &id, &from, conversation, if to.is_empty() { ALFRED } else { &to }, "mission", &mission, None)?;
+    let whom = target_name.clone().unwrap_or_else(|| "l’agent qui convient".to_string());
     crate::agent_traces::record(
         state,
         crate::agent_traces::Kind::MissionRequest,
         &from,
         ALFRED,
-        &format!("Pour {} : {mission}\nRaison : {reason}", target.definition.name),
+        &format!("Pour {whom} : {mission}\nRaison : {reason}"),
     );
-    let summary = crate::i18n::fr(format!("{from} → {ALFRED} : demande de mission pour {to}"));
+    // Sans agent nommé : « pour alfred », qui choisira.
+    let summary = crate::i18n::fr(format!("{from} → {ALFRED} : demande de mission pour {to}", to = if to.is_empty() { ALFRED } else { &to }));
     crate::functions::journal(state, "agent", &format!("agent:{from}"), true, None, &summary, None);
-    Ok(json!({
-        "id": id,
-        "next": format!(
-            "Demande transmise à Alfred : il confiera la mission à {} ou la soumettra à l’utilisateur. Sa décision arrivera plus tard, comme un message : termine ton tour, sans faire ce travail toi-même.",
-            target.definition.name
-        ),
-    }))
+    let next = if passage {
+        format!("Demande transmise à Alfred : il la confie à {whom} et rend compte à l’utilisateur. Ne fais pas ce travail toi-même ; dis dans ta réponse qu’Alfred s’en charge, puis termine ton tour.")
+    } else {
+        format!("Demande transmise à Alfred : il la confie à {whom} et rend compte. Sa décision arrivera plus tard, comme un message : termine ton tour, sans faire ce travail toi-même.")
+    };
+    Ok(json!({ "id": id, "next": next }))
 }
 
 /// Message déposé dans le fil d’Alfred pour la demande `id` : la demande, la charte de l’agent visé, et la règle.
 pub fn message_for_alfred(state: &AppState, id: &str) -> Option<String> {
     let space = state.space().ok()?;
     let request = read(&open(&space).ok()?, id).ok()??;
+    if request.to.is_empty() {
+        // AP-94 : Alfred choisit l’agent, ou le crée selon ses règles.
+        return Some(format!(
+            "[Demande de mission de {from_name} ({from}), identifiant {id}]\n{mission}\nRaison : {reason}\n\nC’est une demande de l’utilisateur (AP-93). Choisis l’agent qui la couvre (`alfred agents`) ; s’il n’existe pas, crée-le selon tes règles. Puis `alfred decide_mission --request {id} --decision confier --agent <id>`. Ne fais pas la mission toi-même. {REPORT}",
+            from_name = name_of(state, &request.from),
+            from = request.from,
+            mission = request.mission,
+            reason = request.reason,
+        ));
+    }
     let target = crate::agent_roster::find(state, &request.to).ok().flatten()?;
     let definition = &target.definition;
     let outside = match definition.outside() {
@@ -151,7 +172,7 @@ pub fn message_for_alfred(state: &AppState, id: &str) -> Option<String> {
         Outside::Asks => "tout envoi ou changement chez un service attend l’accord de l’utilisateur",
     };
     Some(format!(
-        "[Demande de mission de {from_name} ({from}), identifiant {id}]\nPour {to_name} ({to}) : {mission}\nRaison : {reason}\n\nCharte de {to_name} : « {charter} » ; {outside}.\n\nDécide seul. Dans les règles (la mission entre dans la charte de {to_name} et ne demande aucune action chez un service qu’il n’a pas le droit de faire sans accord) : `alfred decide_mission --request {id} --decision confier`. Hors des règles ou dans le doute : `alfred decide_mission --request {id} --decision demander` (l’utilisateur tranche dans la pastille). Contraire aux règles : `alfred decide_mission --request {id} --decision refuser --reason \"…\"`. Ne fais pas la mission toi-même.",
+        "[Demande de mission de {from_name} ({from}), identifiant {id}]\nPour {to_name} ({to}) : {mission}\nRaison : {reason}\n\nCharte de {to_name} : « {charter} » ; {outside}.\n\nC’est une demande de l’utilisateur (AP-93) : confie-la, `alfred decide_mission --request {id} --decision confier` (`--agent <id>` si un autre agent la couvre mieux). `--decision demander` seulement si ta conversation est en « Accord à chaque action » (l’utilisateur tranche dans la pastille) ; `--decision refuser --reason \"…\"` seulement si l’utilisateur a dit de ne pas le faire. Ne fais pas la mission toi-même. {REPORT}",
         from_name = name_of(state, &request.from),
         from = request.from,
         to_name = definition.name,
@@ -162,8 +183,18 @@ pub fn message_for_alfred(state: &AppState, id: &str) -> Option<String> {
     ))
 }
 
-/// Réponse d’Alfred au demandeur, déposée dans la conversation qui a demandé.
+/// Confier sans agent nommé (AP-94).
+const NO_AGENT: &str = "Cette demande ne nomme pas d’agent : choisis-le (`alfred agents`, ou crée-le) et donne-le par `--agent <id>`.";
+
+/// Ce qu’Alfred fait au retour du compte rendu (AP-94).
+const REPORT: &str = "Quand son compte rendu revient, rends compte à l’utilisateur ; si la demande est venue par un canal du demandeur (Telegram, iMessage…), confie-lui aussi la réponse à y renvoyer (`send_to_agent`).";
+
+/// Réponse d’Alfred au demandeur, déposée dans la conversation qui a demandé. Un passage d’automatisation n’en reçoit
+/// pas : il a fini, et la réponse le relancerait pour rien (AP-94).
 fn answer_requester(state: &AppState, request: &Request, text: &str) -> AppResult<()> {
+    if request.from_conversation.is_empty() {
+        return Ok(());
+    }
     let id = uuid::Uuid::new_v4().to_string();
     crate::agent_roster::queue_lateral(state, &id, ALFRED, "", &request.from, "information", text, Some(&request.id))
 }
@@ -173,6 +204,9 @@ fn confide(state: &AppState, conversation: &str, request: &Request, mission: Opt
     let space = state.space()?;
     let db = open(&space)?;
     let mission = mission.map(|text| trimmed(&text)).filter(|text| !text.is_empty()).unwrap_or_else(|| request.mission.clone());
+    if request.to.is_empty() {
+        return Err(AppError::new(NO_AGENT));
+    }
     let sent = crate::agent_roster::send_to_agent(state, conversation, &json!({ "agent": request.to, "mission": mission }))?;
     set_status(&db, &request.id, "accepted", Some(if by_user { "user" } else { "alfred" }))?;
     let to_name = name_of(state, &request.to);
@@ -198,6 +232,8 @@ async fn decide_mission(state: &AppState, conversation: &str, args: &Value) -> A
     if crate::agent_roster::agent_of(state, conversation) != ALFRED || crate::agents::delegation::runs_for_another(state, conversation) {
         return Err(AppError::new("Seul Alfred décide des demandes de mission."));
     }
+    // Agent choisi par Alfred : celui que la demande ne nommait pas, ou un autre qui la couvre mieux (AP-94).
+    let chosen = opt_arg::<String>(args, "agent")?.map(|agent| agent.trim().to_string()).filter(|agent| !agent.is_empty());
     let id: String = arg(args, "request")?;
     let decision: String = arg(args, "decision")?;
     if !DECISIONS.contains(&decision.as_str()) {
@@ -207,9 +243,20 @@ async fn decide_mission(state: &AppState, conversation: &str, args: &Value) -> A
     let mission: Option<String> = opt_arg(args, "mission")?;
     let space = state.space()?;
     let db = open(&space)?;
-    let request = read(&db, &id)?.ok_or_else(|| AppError::new("Cette demande de mission n’existe pas."))?;
+    let mut request = read(&db, &id)?.ok_or_else(|| AppError::new("Cette demande de mission n’existe pas."))?;
     if request.status != "pending" {
         return Err(AppError::new("Cette demande de mission est déjà décidée ou posée à l’utilisateur."));
+    }
+    if let Some(chosen) = chosen {
+        if chosen == ALFRED || chosen == request.from {
+            return Err(AppError::new("Confie la mission à un autre agent que toi et que le demandeur."));
+        }
+        crate::agent_roster::usable(state, &chosen)?;
+        db.execute("UPDATE _alfred_agent_missions SET to_agent = ?2 WHERE id = ?1", params![request.id, chosen])?;
+        request.to = chosen;
+    }
+    if request.to.is_empty() && decision != "refuser" {
+        return Err(AppError::new(NO_AGENT));
     }
     match decision.as_str() {
         "confier" => confide(state, conversation, &request, mission, false),
@@ -253,18 +300,21 @@ fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> 
             "inputSchema": { "type": "object", "properties": properties, "required": required } })
 }
 
-/// `request_mission` pour un agent (pas Alfred, pas un délégué) ; `decide_mission` pour Alfred (pas un délégué).
+/// `request_mission` pour un agent (pas Alfred, pas un délégué), passage d’automatisation compris (AP-94) ;
+/// `decide_mission` pour Alfred (pas un délégué).
 pub fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
-    if crate::agents::delegation::runs_for_another(state, conversation) {
+    let passage = crate::agent_tools::plain_passage_of(state, conversation);
+    if crate::agents::delegation::runs_for_another(state, conversation) && !passage {
         return Vec::new();
     }
     if crate::agent_roster::agent_of(state, conversation) == ALFRED {
         return vec![tool(
             "decide_mission",
-            "Décide d’une demande de mission d’un agent (« [Demande de mission de … ] ») : `confier` (dans les règles : la mission part à l’agent visé), `demander` (hors des règles ou dans le doute : l’utilisateur tranche dans la pastille), `refuser` (avec `reason`). `mission` reformule la mission confiée si besoin.",
+            "Décide d’une demande de mission d’un agent (« [Demande de mission de … ] »), qui vaut demande de l’utilisateur : `confier` (la mission part à l’agent ; `agent` le choisit quand la demande n’en nomme pas, ou en nomme un qui couvre mal), `demander` (seulement en « Accord à chaque action » : l’utilisateur tranche dans la pastille), `refuser` (avec `reason`, seulement si l’utilisateur a dit non). `mission` reformule la mission confiée si besoin.",
             json!({
                 "request": { "type": "string" },
                 "decision": { "enum": DECISIONS },
+                "agent": { "type": "string", "description": "Agent qui reçoit la mission (`alfred agents`)." },
                 "reason": { "type": "string" },
                 "mission": { "type": "string" },
             }),
@@ -273,13 +323,13 @@ pub fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
     }
     vec![tool(
         "request_mission",
-        "Demande à Alfred de confier une mission à un autre agent, quand un travail relève de lui : tu ne peux pas le lui ordonner. Alfred la confie ou la soumet à l’utilisateur ; sa décision arrive plus tard, comme un message.",
+        "Transmet à Alfred une demande qui relève d’un autre agent (une demande de l’utilisateur reçue par ton canal comprise) : Alfred la confie à l’agent qui convient et rend compte. Sans `agent`, Alfred le choisit. Marche aussi pendant un passage d’automatisation.",
         json!({
-            "agent": { "type": "string", "description": "Agent visé (`alfred agents`)." },
-            "mission": { "type": "string", "description": "L’objectif complet : l’agent visé ne voit pas ta conversation." },
-            "reason": { "type": "string", "description": "Pourquoi cette mission relève de lui." },
+            "agent": { "type": "string", "description": "Agent visé (`alfred agents`), si tu le sais ; sinon Alfred le choisit." },
+            "mission": { "type": "string", "description": "L’objectif complet, avec les mots de l’utilisateur s’il l’a demandé : l’agent visé ne voit pas ta conversation." },
+            "reason": { "type": "string", "description": "Pourquoi elle relève d’un autre agent (ou d’où vient la demande)." },
         }),
-        &["agent", "mission", "reason"],
+        &["mission", "reason"],
     )]
 }
 
@@ -321,8 +371,8 @@ mod tests {
         Ok(asked["id"].as_str().unwrap().to_string())
     }
 
-    /// Refusées d’office, sans déranger Alfred : Alfred qui demande, Alfred visé, soi-même, un agent inconnu ou à
-    /// valider, une demande sans raison, et au-delà du plafond de la paire.
+    /// Refusées d’office, sans déranger Alfred : Alfred qui demande, soi-même, un agent inconnu ou à valider, une
+    /// demande sans raison, et au-delà du plafond de la paire. Alfred visé veut dire « Alfred choisit » (AP-94).
     #[test]
     fn a_request_outside_the_rules_is_refused_at_once() {
         let (state, _dir) = test_state();
@@ -330,12 +380,14 @@ mod tests {
         let compta = agent(&state, "Compta", "Tient la comptabilité et relance les impayés.", "c-compta");
         let proposed = crate::agent_roster::propose(&state, "c-alfred", &json!({ "name": "Brouillon", "mission": "Pas validé." })).unwrap();
         assert!(ask(&state, "c-alfred", &compta).unwrap_err().message.contains("Alfred confie lui-même"));
-        assert!(ask(&state, "c-veille", ALFRED).is_err());
         assert!(ask(&state, "c-veille", &veille).is_err());
         assert!(ask(&state, "c-veille", "inconnu").unwrap_err().message.contains("n’existe pas"));
         assert!(ask(&state, "c-veille", proposed["id"].as_str().unwrap()).unwrap_err().message.contains("attend l’accord"));
         assert!(request_mission(&state, "c-veille", &json!({ "agent": compta, "mission": "x", "reason": " " })).is_err());
         assert!(crate::agent_roster::claim_lateral(&state).unwrap().as_array().unwrap().is_empty(), "rien pour Alfred");
+        let chosen = ask(&state, "c-veille", ALFRED).unwrap();
+        assert_eq!(read(&open(&state.space().unwrap()).unwrap(), &chosen).unwrap().unwrap().to, "", "Alfred choisira");
+        crate::agent_roster::claim_lateral(&state).unwrap();
         // Plafond de la paire : les questions et les demandes comptent ensemble.
         for _ in 0..LATERAL_LIMIT {
             ask(&state, "c-veille", &compta).unwrap();
@@ -433,5 +485,37 @@ mod tests {
         let declined = decide_mission(&state, "c-alfred", &json!({ "request": refused, "decision": "demander" })).await.unwrap();
         assert_eq!(declined["status"], "declined");
         answer("c-alfred", None);
+    }
+
+    /// AP-94 : le passage d’une automatisation d’un agent (Telegram) transmet une demande sans nommer d’agent. Alfred la
+    /// reçoit dans son fil, choisit l’agent et la confie ; le passage fini ne reçoit pas de réponse.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_passage_hands_a_request_to_alfred_who_picks_the_agent() {
+        let (state, _dir) = test_state();
+        let telegram = agent(&state, "Telegram", "Répond aux messages Telegram.", "auto-telegram");
+        let courrier = agent(&state, "Courrier", "Lit et trie les mails.", "c-courrier");
+        crate::app_db::set_agent_scope(
+            &state.app_db.lock().unwrap(),
+            "auto-telegram",
+            &crate::app_db::AgentScope { module: "automatisation:repondre-telegram".into(), ..Default::default() },
+        )
+        .unwrap();
+        let names: Vec<String> = tools(&state, "auto-telegram").iter().map(|tool| tool["name"].as_str().unwrap().to_string()).collect();
+        assert_eq!(names, ["request_mission"], "le passage demande comme son agent");
+        let asked = request_mission(&state, "auto-telegram", &json!({ "mission": "Donne les dix derniers mails à Alexandre.", "reason": "Demande reçue sur Telegram." })).unwrap();
+        assert!(asked["next"].as_str().unwrap().contains("Alfred s’en charge"), "{asked}");
+        let id = asked["id"].as_str().unwrap().to_string();
+        let claimed = crate::agent_roster::claim_lateral(&state).unwrap();
+        assert_eq!(claimed[0]["agent"], ALFRED);
+        let message = claimed[0]["text"].as_str().unwrap();
+        assert!(message.contains("dix derniers mails") && message.contains("--agent <id>") && message.contains("Telegram"), "{message}");
+        // Sans agent choisi, rien ne part.
+        assert!(decide_mission(&state, "c-alfred", &json!({ "request": id, "decision": "confier" })).await.is_err());
+        assert!(decide_mission(&state, "c-alfred", &json!({ "request": id, "decision": "confier", "agent": telegram })).await.is_err(), "pas au demandeur");
+        let decided = decide_mission(&state, "c-alfred", &json!({ "request": id, "decision": "confier", "agent": courrier })).await.unwrap();
+        assert_eq!(decided["status"], "accepted");
+        let tasks = crate::agents::delegation::claim(&state, None, &[], &[]).unwrap();
+        assert_eq!(tasks[0]["agent"], courrier);
+        assert!(crate::agent_roster::claim_lateral(&state).unwrap().as_array().unwrap().is_empty(), "le passage fini n’est pas relancé");
     }
 }

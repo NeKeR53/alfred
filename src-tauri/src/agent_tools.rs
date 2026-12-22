@@ -30,6 +30,11 @@ fn plain_passage(scope: &AgentScope) -> bool {
     scope.module.starts_with("automatisation:") && crate::automations::reviewed(&scope.module).is_none()
 }
 
+/// La conversation est-elle un passage d’automatisation (hors revue) ? Il a les outils de son agent (AP-93).
+pub(crate) fn plain_passage_of(state: &AppState, conversation: &str) -> bool {
+    scope_of(state, conversation).is_some_and(|scope| plain_passage(&scope))
+}
+
 /// Périmètre qui borne les outils : une page, un module, ou la revue d’une automatisation. `None` pour un passage.
 pub(crate) fn tool_scope(state: &AppState, conversation: &str) -> Option<AgentScope> {
     scope_of(state, conversation).filter(|scope| !plain_passage(scope))
