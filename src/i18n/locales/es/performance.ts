@@ -40,7 +40,6 @@ export const performance: typeof reference = {
   listeners: "Escuchadores de eventos",
   blocked: "Hilo bloqueado, último minuto",
   reactRender: (duration: string) => `Renderizado React: ${duration}`,
-  heapChartTitle: "Memoria JS (MB)",
   heapChart: "Memoria JS usada",
   domChartTitle: "Nodos DOM y escuchadores",
   domChart: "Nodos DOM y escuchadores de eventos",
@@ -52,7 +51,7 @@ export const performance: typeof reference = {
   blockedChart: "Tiempo bloqueado por fotogramas largos, por segundo",
   blockedSeries: "Hilo bloqueado",
   navigations: "Navegaciones",
-  navigationsDescription: "Tiempo entre el clic en el menú y el primer fotograma de la página elegida.",
+  navigationsHint: "Tiempo entre el clic en el menú y el primer fotograma de la página elegida.",
   noNavigation: "Ninguna navegación",
   noNavigationDescription: "Cambie de página en el menú.",
   columns: {
@@ -88,33 +87,30 @@ export const performance: typeof reference = {
   rendersNotTrackedText:
     "El seguimiento de los renderizados se instala antes de React: una herramienta de desarrollo de React ya presente lo sustituye.",
   slowRenders: "Renderizados lentos",
-  slowRendersDescription:
+  slowRendersHint:
     "Confirmaciones de React de más de 16 ms: un fotograma perdido a 60 fps. Los componentes más costosos de cada una.",
   noSlowRender: "Ningún renderizado lento",
   noSlowRenderDescription: "Todos los renderizados caben en un fotograma.",
   byComponent: "Por componente",
-  byComponentDescription:
+  byComponentHint:
     "Desde la apertura o la puesta a cero. «Vivos»: montajes menos desmontajes; un número que sube en cada ida y vuelta es una fuga.",
   noSocleComponent: "Ningún componente de socle-ui seguido",
   noRender: "Ningún renderizado seguido",
   socleNamesAtBuild: "Los nombres del socle solo se conocen en una build (pnpm tauri build).",
   rendersByComponent: "Renderizados por componente",
   longFrames: "Fotogramas largos",
-  longFramesDescription: "Fotogramas de más de 50 ms: scripts, estilos y maquetación que los retuvieron.",
-  longTasksDescription: "Tareas de más de 50 ms. El detalle por script solo existe en WebView2 (Windows).",
+  longFramesHint: "Fotogramas de más de 50 ms: scripts, estilos y maquetación que los retuvieron.",
+  longTasksHint: "Tareas de más de 50 ms. El detalle por script solo existe en WebView2 (Windows).",
   noLongFrame: "Ningún fotograma largo",
   slowInteractions: "Interacciones lentas",
-  slowInteractionsDescription:
+  slowInteractionsHint:
     "Clics y pulsaciones de más de 100 ms. «Visualización»: estilos, maquetación y pintura hasta el fotograma; una visualización larga indica un CSS costoso.",
   noSlowInteraction: "Ninguna interacción lenta",
   loads: "Cargas y peticiones",
-  loadsDescription: "Primer contenido de cada página, inicio y peticiones lentas.",
   noEvent: "Ningún evento",
   audit: "Análisis de la visualización",
-  auditDone: (time: string, duration: string) =>
-    `Análisis de las ${time}, en ${duration} ms: lo que le cuesta al motor de renderizado en cada fotograma.`,
-  auditIntro:
-    "Desenfoques, filtros, sombras, animaciones, fuentes y escala de la pantalla: lo que pesa más en Windows.",
+  auditDone: (time: string) => `a las ${time}`,
+  auditHint: "Desenfoques, filtros, sombras, animaciones, fuentes y escala de la pantalla: lo que pesa más en Windows.",
   rerunAudit: "Volver a analizar",
   runAudit: "Analizar la visualización",
   noAudit: "Todavía ningún análisis",
@@ -123,7 +119,7 @@ export const performance: typeof reference = {
   normal: "Normal",
   examples: (note: string, examples: string) => `${note} Ejemplos: ${examples}.`,
   listenersByType: "Escuchadores por tipo",
-  listenersByTypeDescription:
+  listenersByTypeHint:
     "Escuchadores activos añadidos desde la apertura de la ventana; un tipo que sube en cada navegación tiene una fuga.",
   noListener: "Ningún escuchador seguido",
   saveReport: "Exportar el informe de rendimiento",

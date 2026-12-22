@@ -64,8 +64,6 @@ export const voice: typeof reference = {
   models: "Modelli della voce",
   modelsDescription: "Il modello della dettatura e la voce di Alfred si scelgono in Modelli di IA.",
   chooseModels: "Scegli i modelli…",
-  voiceDescription:
-    "Dettatura nella pagina Agente, lettura delle risposte e voce offerta alle pagine dello spazio di lavoro.",
   enable: "Attiva la voce",
   enableDescription:
     "Attiva, la voce di Alfred si carica all’avvio (≈ 3 GB di memoria) per rispondere senza attesa. Disattivata, non gira nulla.",
@@ -83,11 +81,9 @@ export const voice: typeof reference = {
   stop: "Ferma",
   listen: "Ascolta una prova",
   qwenMissing: "La voce di Alfred non è installata: nel frattempo parla la voce di sistema.",
-  notificationsDescription: "Le notifiche inviate dalle pagine e dalle funzioni dello spazio di lavoro.",
   readNotifications: "Leggi le notifiche ad alta voce",
   readNotificationsDescription:
     "Il titolo e il testo di ogni notifica vengono letti, tranne durante una dettatura o un’altra lettura.",
-  agentDescription: "La voce nella pagina Agente e nella bolla.",
   readReplies: "Leggi le risposte alle richieste dettate",
   readRepliesDescription:
     "Alfred dice solo l’utile, in una o due frasi: mai una bozza, una tabella o del codice. Il testo completo resta nella conversazione. Riaprire il microfono o Esc interrompe la voce.",

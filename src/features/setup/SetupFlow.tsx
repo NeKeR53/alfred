@@ -519,14 +519,15 @@ export function SetupFlow({
   /** Étape d’un compte : le choisir (ou en connecter un nouveau), et le tester. */
   const accountView = (need: NeedPlan) => {
     const list = options(need.key);
+    // Un compte demandé par un autre module que celui qu’on configure : dire lequel s’en sert.
     const purpose =
       need.module === setup.module
-        ? helpOf(need.key) || t.purpose(setup.name)
+        ? undefined
         : t.dependencyPurpose(modules.find((item) => item.id === need.module)?.name ?? need.module, setup.name);
     if (view.view === "wizard") {
       const editing = view.editing;
       return (
-        <PageSection title={editing ? t.yourAccount(need.label) : t.connectYours(need.label)} description={purpose}>
+        <PageSection title={editing ? t.yourAccount(need.label) : t.connectYours(need.label)} hint={purpose}>
           <AccountWizard
             key={`${need.key}:${editing ? keyOf(editing) : "nouveau"}`}
             plan={need}
@@ -552,7 +553,7 @@ export function SetupFlow({
       );
     }
     return (
-      <PageSection title={t.whichToUse(need.label)} description={purpose}>
+      <PageSection title={t.whichToUse(need.label)} hint={purpose ?? helpOf(need.key)}>
         {cards(need, list, currentOption(need, list, chosen[need.key]))}
       </PageSection>
     );

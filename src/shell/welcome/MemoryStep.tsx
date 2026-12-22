@@ -93,7 +93,7 @@ export function MemoryStep({ footer }: { footer: ReactNode }) {
           {t.welcome.memoryLater}
         </Text>
         <Separator />
-        <PageSection title={t.welcome.memoryFolder} description={t.welcome.memoryFolderDescription}>
+        <PageSection title={t.welcome.memoryFolder}>
           <Stack gap="xs">
             <Code>{overview?.folder ?? "…"}</Code>
             <Row>
@@ -104,7 +104,7 @@ export function MemoryStep({ footer }: { footer: ReactNode }) {
           </Stack>
         </PageSection>
         <Separator />
-        <PageSection title={t.welcome.consolidation} description={t.welcome.consolidationDescription}>
+        <PageSection title={t.welcome.consolidation} hint={t.welcome.consolidationHint}>
           <Stack gap="xs">
             <Text>{describeMemoryModel(model)}</Text>
             <Row>

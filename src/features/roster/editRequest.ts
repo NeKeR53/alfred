@@ -3,7 +3,7 @@
  * formulaire. Alfred et Builder n’ont pas de formulaire : la rubrique s’ouvre seule. La demande attend que la liste
  * des agents soit lue (`useRosterSection`), puis s’efface.
  *
- * « + » du menu (AP-103) : la même rubrique, avec une fiche vide.
+ * « Remplir la fiche », sur la page « Nouvel agent » (AP-105) : la même rubrique, avec une fiche vide.
  */
 import { create } from "zustand";
 import { openSettings } from "../settings/open";

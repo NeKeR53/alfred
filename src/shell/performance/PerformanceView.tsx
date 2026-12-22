@@ -235,6 +235,7 @@ function LiveView({ snapshot, range }: { snapshot: MonitorSnapshot; range: strin
           trend: value.delta > 0 ? ("up" as const) : ("down" as const),
         }
       : undefined;
+  const heapTrend = rising(heapDrift, mb);
 
   return (
     <>
@@ -247,6 +248,7 @@ function LiveView({ snapshot, range }: { snapshot: MonitorSnapshot; range: strin
       <PageSection title={t.measuresTitle} joined>
         <Table
           label={t.measuresTitle}
+          headers="hidden"
           columns={[
             { id: "measure", label: t.measure },
             { id: "value", label: t.value, align: "end" },
@@ -258,7 +260,7 @@ function LiveView({ snapshot, range }: { snapshot: MonitorSnapshot; range: strin
               measure: t.heap,
               value:
                 current?.heapBytes !== undefined ? mb(current.heapBytes) : capabilities.memory ? "—" : t.unavailable,
-              change: rising(heapDrift, mb)?.text ?? "",
+              change: heapTrend?.text ?? "",
             },
             {
               id: "dom",
@@ -278,9 +280,15 @@ function LiveView({ snapshot, range }: { snapshot: MonitorSnapshot; range: strin
         />
       </PageSection>
       <PageGrid columns={2}>
-        <PageSection title={t.heapChartTitle}>
+        <PageSection title={t.heap}>
           <Chart
             type="line"
+            figure={{
+              value: current?.heapBytes === undefined ? "—" : mb(current.heapBytes),
+              delta: heapTrend?.text,
+              tone: heapTrend?.tone,
+              better: "down",
+            }}
             size="sm"
             label={t.heapChart}
             categories={categories}
@@ -314,6 +322,7 @@ function LiveView({ snapshot, range }: { snapshot: MonitorSnapshot; range: strin
             type="line"
             size="sm"
             label={t.renderChart}
+            figure={{ value: ms(Math.max(0, ...points.map(({ maxRender }) => maxRender))), better: "down" }}
             categories={categories}
             series={[{ id: "render", label: t.renderSeries, values: points.map(({ maxRender }) => maxRender) }]}
             formatValue={(value) => `${decimal.format(value)} ms`}
@@ -324,6 +333,7 @@ function LiveView({ snapshot, range }: { snapshot: MonitorSnapshot; range: strin
             type="line"
             size="sm"
             label={t.blockedChart}
+            figure={{ value: ms(Math.max(0, ...points.map(({ maxBlocked }) => maxBlocked))), better: "down" }}
             categories={categories}
             series={[{ id: "blocked", label: t.blockedSeries, values: points.map(({ maxBlocked }) => maxBlocked) }]}
             formatValue={(value) => `${decimal.format(value)} ms`}
@@ -333,11 +343,12 @@ function LiveView({ snapshot, range }: { snapshot: MonitorSnapshot; range: strin
       <PageSection
         title={t.navigations}
         joined
-        description={t.navigationsDescription}
+        hint={t.navigationsHint}
         empty={navigations.length ? undefined : { title: t.noNavigation, description: t.noNavigationDescription }}
       >
         <Table
           label={t.navigations}
+          headers="hidden"
           storageId="performance-navigations"
           density="compact"
           selectionMode="none"
@@ -414,7 +425,7 @@ function ComponentsView({ snapshot, origin }: { snapshot: MonitorSnapshot; origi
       <PageSection
         title={t.slowRenders}
         joined
-        description={t.slowRendersDescription}
+        hint={t.slowRendersHint}
         empty={commits.length ? undefined : { title: t.noSlowRender, description: t.noSlowRenderDescription }}
       >
         <Table
@@ -442,7 +453,7 @@ function ComponentsView({ snapshot, origin }: { snapshot: MonitorSnapshot; origi
       <PageSection
         title={t.byComponent}
         joined
-        description={t.byComponentDescription}
+        hint={t.byComponentHint}
         empty={
           rows.length
             ? undefined
@@ -489,7 +500,7 @@ function EventsView({ snapshot }: { snapshot: MonitorSnapshot }) {
       <PageSection
         title={t.longFrames}
         joined
-        description={snapshot.capabilities.longFrames ? t.longFramesDescription : t.longTasksDescription}
+        hint={snapshot.capabilities.longFrames ? t.longFramesHint : t.longTasksHint}
         empty={frames.length ? undefined : { title: t.noLongFrame }}
       >
         <Table
@@ -523,7 +534,7 @@ function EventsView({ snapshot }: { snapshot: MonitorSnapshot }) {
       <PageSection
         title={t.slowInteractions}
         joined
-        description={t.slowInteractionsDescription}
+        hint={t.slowInteractionsHint}
         empty={interactions.length ? undefined : { title: t.noSlowInteraction }}
       >
         <Table
@@ -554,14 +565,10 @@ function EventsView({ snapshot }: { snapshot: MonitorSnapshot }) {
           }))}
         />
       </PageSection>
-      <PageSection
-        title={t.loads}
-        joined
-        description={t.loadsDescription}
-        empty={others.length ? undefined : { title: t.noEvent }}
-      >
+      <PageSection title={t.loads} joined empty={others.length ? undefined : { title: t.noEvent }}>
         <Table
           label={t.loads}
+          headers="hidden"
           storageId="performance-events"
           density="compact"
           selectionMode="none"
@@ -600,11 +607,8 @@ function RenderingView({
       <PageSection
         title={t.audit}
         joined
-        description={
-          audit
-            ? t.auditDone(timeOf(audit.scannedAt - performance.timeOrigin), integer.format(audit.durationMs))
-            : t.auditIntro
-        }
+        hint={t.auditHint}
+        meta={audit ? t.auditDone(timeOf(audit.scannedAt - performance.timeOrigin)) : undefined}
         actions={[
           {
             id: "audit",
@@ -624,6 +628,7 @@ function RenderingView({
       >
         <Table
           label={t.audit}
+          headers="hidden"
           storageId="performance-rendering"
           selectionMode="none"
           columns={[
@@ -650,7 +655,7 @@ function RenderingView({
       <PageSection
         title={t.listenersByType}
         joined
-        description={t.listenersByTypeDescription}
+        hint={t.listenersByTypeHint}
         empty={listeners.length ? undefined : { title: t.noListener }}
       >
         <Table

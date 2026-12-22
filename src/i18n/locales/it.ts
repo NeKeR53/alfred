@@ -244,10 +244,9 @@ export const it: AlfredMessages = {
     memoryLater:
       "Potrai escludere un modulo, mettere in pausa la memoria o dimenticare tutto in Impostazioni › Memoria.",
     memoryFolder: "Cartella",
-    memoryFolderDescription: "File di testo tuoi, che puoi leggere e modificare.",
     changeFolder: "Cambia cartella…",
     consolidation: "Consolidamento",
-    consolidationDescription: "Una volta al giorno, riordino i giorni passati: sintesi, decisioni, azioni e schede.",
+    consolidationHint: "Una volta al giorno, riordino i giorni passati: sintesi, decisioni, azioni e schede.",
     chooseConsolidationModel: "Scegli il modello di consolidamento…",
     checking: "Verifica…",
     unknownState: "Stato sconosciuto",
@@ -256,7 +255,7 @@ export const it: AlfredMessages = {
     installedConnected: "Installato e collegato",
     installed: "Installato",
     agent: "Agente",
-    agentDescription: "Mi appoggio a un agente di codice installato su questo computer per scrivere le tue pagine.",
+    agentHint: "Mi appoggio a un agente di codice installato su questo computer per scrivere le tue pagine.",
     checkAgain: "Verifica di nuovo",
     codeAgents: "Agenti di codice",
     connectIn: (name: string) => `Accedi a ${name} in un terminale perché io possa usarlo.`,
@@ -264,7 +263,6 @@ export const it: AlfredMessages = {
     installHint: "Installane uno poi accedi in un terminale; lo rileverò da solo.",
     howToInstall: "Come installarlo",
     appearance: "Aspetto",
-    appearanceDescription: "Si applica subito.",
     accentNotChanged: "Il colore di accento non è stato cambiato",
     modelSourceHelp:
       "Se la tua azienda non permette di raggiungere Hugging Face, indica qui l’indirizzo del suo mirror e, se serve, un token. Lo userò per scaricare i modelli locali.",
@@ -272,7 +270,6 @@ export const it: AlfredMessages = {
     editModelSource: "Modifica la fonte dei modelli…",
     companyNetwork: "Rete aziendale (facoltativa)",
     voice: "Voce",
-    voiceDescription: "Dettare le tue richieste e sentirmi rispondere.",
     voiceLater: "Facoltativa: attivala quando vuoi, in Impostazioni › Voce. Ora non viene scaricato nulla.",
   },
 
@@ -496,7 +493,6 @@ export const it: AlfredMessages = {
     title: "Impostazioni",
     profile: {
       title: "Profilo",
-      description: "Ciò che vede in Alfred.",
       user: "Utente",
       userDescription: "Alfred e le pagine dei suoi moduli.",
       creator: "Creatore",
@@ -575,7 +571,6 @@ export const it: AlfredMessages = {
       ],
     },
     activity: {
-      description: "Ciò che lavora per lei e ciò che richiede un gesto.",
       summary: (fail: number, run: number, ok: number) =>
         [fail ? `${fail} non riusciti` : "", run ? `${run} in corso` : "", `${ok} a posto`].filter(Boolean).join(" · "),
       attention: "Da controllare",

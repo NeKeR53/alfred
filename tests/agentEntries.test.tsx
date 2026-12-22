@@ -8,7 +8,7 @@
 import "./support/dom";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, it } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import { useHarnesses } from "../src/features/agent/harness";
 import { useAgents } from "../src/features/agent/store";
@@ -136,12 +136,30 @@ it("les pages, puis la section Agents : Alfred en haut, puis les autres agents a
   expect(within(navigation).queryByText("Factures")).toBeNull();
 });
 
-it("« + » au titre de la section, visible sans survol, ouvre une fiche vide (AP-103)", async () => {
+it("« + » au titre de la section ouvre « Nouvel agent » ; un clic envoie la demande à Alfred, dans son fil (AP-105)", async () => {
   setup("Plus");
+  const send = vi.spyOn(useAgents.getState(), "send");
+  const user = userEvent.setup();
   render(<App />);
 
   const tree = await agentsTree();
-  await userEvent.setup().click(within(tree).getByRole("button", { name: "Nouvel agent" }));
+  await user.click(within(tree).getByRole("button", { name: "Nouvel agent" }));
+  expect(await screen.findByText("Que doit-il faire ?", undefined, { timeout: 5000 })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Suivre mes factures" }));
+  await waitFor(() => expect(useShell.getState().view).toEqual({ kind: "agent" }));
+  await waitFor(() => expect(send).toHaveBeenCalled());
+  expect(send.mock.calls[0]?.[1].text).toBe("Crée un agent. Ce qu’il doit faire : Suivre mes factures");
+  expect(send.mock.calls[0]?.[0]).toBe(useAgents.getState().openId);
+});
+
+it("« Remplir la fiche » ouvre le formulaire complet, vide (AP-103, AP-105)", async () => {
+  setup("Fiche vide");
+  const user = userEvent.setup();
+  render(<App />);
+
+  const tree = await agentsTree();
+  await user.click(within(tree).getByRole("button", { name: "Nouvel agent" }));
+  await user.click(await screen.findByRole("button", { name: /Remplir la fiche/ }, { timeout: 5000 }));
   expect(useShell.getState().view).toEqual({ kind: "settings" });
   expect(await screen.findByRole("dialog", { name: "Nouvel agent" }, { timeout: 5000 })).toBeVisible();
 });

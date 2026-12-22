@@ -19,7 +19,7 @@
  */
 import { ShieldCheck, SquareArrowOutUpRight } from "lucide-react";
 import { useEffect, useState } from "react";
-import { type Action, Badge, DetailPage, List, Table } from "socle-ui";
+import { type Action, Alert, Badge, DetailPage, List, Table } from "socle-ui";
 import { useT } from "../../../../i18n";
 import { errorMessage } from "../../../../lib/errors";
 import { onNativeEvent } from "../../../../lib/native";
@@ -67,10 +67,14 @@ function FunctionsSection({ module, onTest }: { module: ModuleSummary; onTest: (
   };
   return (
     <>
+      {rows.length && testsError && !tests ? (
+        <Alert tone="warning" action={{ label: t.features.retry, onPress: () => void readCreatorStatus() }}>
+          {testsError}
+        </Alert>
+      ) : null}
       <DetailPage.Section
         title={f.title}
         joined
-        description={rows.length ? (testsError && !tests ? testsError : f.description) : undefined}
         actions={
           tested.length
             ? [{ id: "test-all", label: f.testAll, icon: <ShieldCheck {...icon} />, onPress: () => onTest(tested) }]
@@ -80,6 +84,7 @@ function FunctionsSection({ module, onTest }: { module: ModuleSummary; onTest: (
       >
         <Table<FunctionFact>
           label={f.label}
+          headers="hidden"
           rows={rows}
           columns={[
             { id: "name", label: f.columns.name, width: 220 },
@@ -100,7 +105,7 @@ function FunctionsSection({ module, onTest }: { module: ModuleSummary; onTest: (
         />
       </DetailPage.Section>
       {refused.length > 0 && skill ? (
-        <DetailPage.Section title={f.leftovers(skill.name)} description={f.leftoversHint} joined>
+        <DetailPage.Section title={f.leftovers(skill.name)} joined>
           <List
             label={f.leftovers(skill.name)}
             selectionMode="none"
@@ -159,6 +164,7 @@ function VersionSection({ module, overview }: { module: ModuleSummary; overview:
       >
         <Table<PublicationRow>
           label={v.label}
+          headers="hidden"
           rows={rows}
           selectionMode="none"
           columns={[
@@ -269,11 +275,11 @@ function Page({ module }: { module: ModuleSummary }) {
         <DetailPage.Section
           title={c.automations.title}
           joined
-          description={automations.length ? c.automations.description : undefined}
           empty={automations.length ? undefined : { title: c.automations.empty }}
         >
           <Table
             label={c.automations.label}
+            headers="hidden"
             rows={automations}
             selectionMode="none"
             columns={[

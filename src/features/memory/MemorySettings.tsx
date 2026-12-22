@@ -310,7 +310,8 @@ export function useMemorySections(): SettingsSection[] {
     {
       id: "memory",
       title: m.title,
-      description: overview ? `${describeMemory(overview)} ${m.description}` : m.description,
+      hint: m.description,
+      description: overview ? describeMemory(overview) : undefined,
       isLoading: !overview,
       statusColumn: true,
       settings: main,
@@ -327,7 +328,7 @@ export function useMemorySections(): SettingsSection[] {
       id: "memory-sources",
       advanced: true,
       title: m.sourcesTitle,
-      description: m.sourcesDescription,
+      hint: m.sourcesDescription,
       isLoading: !overview,
       settings: perSource,
       emptyMessage: m.sourcesEmpty,
@@ -337,7 +338,7 @@ export function useMemorySections(): SettingsSection[] {
       id: "memory-model",
       advanced: true,
       title: m.consolidationTitle,
-      description: m.consolidationDescription,
+      hint: m.consolidationDescription,
       statusColumn: true,
       settings: [
         {

@@ -111,6 +111,8 @@ export type View =
   | { kind: "agent" }
   | { kind: "modules" }
   | { kind: "activity" }
+  /** « Nouvel agent », ouvert par le « + » de la section Agents (AP-105). */
+  | { kind: "newAgent" }
   | { kind: "section"; id: string }
   | { kind: "settings" };
 export type Theme = "light" | "dark";

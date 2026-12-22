@@ -23,7 +23,6 @@ export function useProfileSection(): SettingsSection {
   return {
     id: "profile",
     title: m.title,
-    description: m.description,
     actions: allowed
       ? undefined
       : [{ id: "recheck", label: m.recheck, icon: <ShieldCheck size={16} aria-hidden="true" />, onPress: checkAccess }],

@@ -8,7 +8,6 @@ export const roster = {
   listFailed: "No se pudo leer la lista de agentes",
   settings: {
     title: "Sus agentes",
-    description: "Cada agente tiene una misión, instrucciones y sus skills.",
     create: "Crear un agente",
     builtIn: "Incluido",
     unreadable: "Ficha ilegible",
@@ -20,6 +19,23 @@ export const roster = {
     removeTitle: (name: string) => `¿Eliminar ${name}?`,
     removeMessage:
       "Su ficha y sus consignas se retiran del espacio. Su cuaderno se queda, y sus conversaciones pasan a Alfred.",
+  },
+  /** « Nouvel agent » (AP-105) : la création par la conversation. */
+  start: {
+    label: "Nuevo agente",
+    question: "¿Qué debe hacer?",
+    placeholder: "O dígalo con sus palabras",
+    fill: "Rellenar la ficha",
+    failed: "La petición no se ha enviado",
+    /** Le message envoyé à Alfred. */
+    request: (wish: string) => `Crea un agente. Lo que debe hacer: ${wish}`,
+    wishes: {
+      mail: "Ordenar mis correos cada mañana",
+      meetings: "Preparar mis reuniones",
+      watch: "Vigilar un tema o un sitio web",
+      invoices: "Seguir mis facturas",
+      press: "Hacerme una revista de prensa",
+    },
   },
   form: {
     newTitle: "Nuevo agente",

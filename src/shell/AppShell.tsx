@@ -43,7 +43,7 @@ import { ModulesView, useModulesFrame } from "../features/modules/page/ModulesPa
 import { usePalette } from "../features/palette/store";
 import { useIsCreator } from "../features/profile/profile";
 import { agentIconOf } from "../features/roster/agentIcon";
-import { openAgentCard, openNewAgentCard } from "../features/roster/editRequest";
+import { openAgentCard } from "../features/roster/editRequest";
 import { ALFRED_AGENT } from "../features/roster/store";
 import { openModuleSettings } from "../features/settings/open";
 import { SetupGate } from "../features/setup/SetupGate";
@@ -102,6 +102,7 @@ import { useViewTiming } from "./performance/navigationTiming";
 
 // Pages et modale chargées à leur ouverture : le bundle du démarrage ne les porte pas.
 const ActivityPage = lazy(() => import("../features/activity/ActivityPage").then((m) => ({ default: m.ActivityPage })));
+const NewAgentPage = lazy(() => import("../features/roster/NewAgentPage"));
 const SettingsModal = lazy(() => import("./SettingsModal").then((m) => ({ default: m.SettingsModal })));
 /**
  * La cloche, un seul élément pour toute l’app : la coquille la repasse à chaque rendu sans la redessiner (budgets de
@@ -729,7 +730,9 @@ export function AppShell({
   const creatorOnly = !creator && (wanted.kind === "modules" || wanted.kind === "activity");
   const asked: View = creatorOnly ? { kind: "agent" } : wanted;
   const effective: View =
-    asked.kind === "agent" && agentAvailable === false && fallback ? { kind: "section", id: fallback.id } : asked;
+    (asked.kind === "agent" || asked.kind === "newAgent") && agentAvailable === false && fallback
+      ? { kind: "section", id: fallback.id }
+      : asked;
   const shownSection =
     effective.kind === "section" ? allSections.find((section) => section.id === effective.id) : undefined;
   // Le seul onglet de la section affichée : changer de rubrique dans les Réglages ne redessine pas la coquille.
@@ -761,6 +764,9 @@ export function AppShell({
         : navId.entry(opened.zone, opened.id);
   } else if (effective.kind === "modules") {
     selectedId = navId.modules;
+  } else if (effective.kind === "newAgent") {
+    // L’agent n’existe pas encore : aucune entrée du menu n’est la sienne.
+    selectedId = "";
   }
 
   const select = (id: string) => {
@@ -867,7 +873,7 @@ export function AppShell({
           id="agents"
           title={t.shell.agentsSection}
           placement="bottom"
-          actions={[{ icon: listIcon(Plus), label: t.shell.newAgent, onPress: openNewAgentCard }]}
+          actions={[{ icon: listIcon(Plus), label: t.shell.newAgent, onPress: () => setView({ kind: "newAgent" }) }]}
         >
           {agents.map((entry) => (
             <Sidebar.Item
@@ -910,7 +916,8 @@ export function AppShell({
   const onAgent = effective.kind === "agent";
   const onModules = effective.kind === "modules";
   const onActivity = effective.kind === "activity";
-  const onSection = !onAgent && !onModules && !onActivity;
+  const onNewAgent = effective.kind === "newAgent";
+  const onSection = !onAgent && !onModules && !onActivity && !onNewAgent;
   // L’icône et la teinte de l’entrée ouverte, reprises avant le nom de la page (D-466).
   const activeAgent = onAgent
     ? (agents.find((entry) => entry.id === (agentZone?.activeAgent ?? ALFRED_AGENT)) ?? agents[0])
@@ -927,6 +934,8 @@ export function AppShell({
     <Boxes size={16} aria-hidden="true" />
   ) : onActivity ? (
     <Activity size={16} aria-hidden="true" />
+  ) : onNewAgent ? (
+    <Plus size={16} aria-hidden="true" />
   ) : shownSection ? (
     <SectionIcon section={shownSection} size={16} />
   ) : undefined;
@@ -956,7 +965,9 @@ export function AppShell({
               ? t.shell.creation
               : onActivity
                 ? t.shell.activity
-                : frame.pageTitle
+                : onNewAgent
+                  ? t.shell.newAgent
+                  : frame.pageTitle
         }
         views={onModules ? modulesFrame.views : onActivity ? activityViews(t) : onSection ? frame.views : undefined}
         activeView={
@@ -993,14 +1004,16 @@ export function AppShell({
               ? "modules"
               : onActivity
                 ? "activity"
-                : (frame.panelKey ?? `section:${shownSection?.id ?? ""}`),
+                : onNewAgent
+                  ? "newAgent"
+                  : (frame.panelKey ?? `section:${shownSection?.id ?? ""}`),
           detail: onAgent
             ? agentAvailable
               ? agentDetail
               : undefined
             : onModules
               ? modulesFrame.detail
-              : onActivity
+              : onActivity || onNewAgent
                 ? undefined
                 : frame.detail,
           ...detailOpen(onSection ? frame : onModules ? modulesFrame : onAgent ? agentDetailOpen : undefined),
@@ -1016,6 +1029,11 @@ export function AppShell({
               {onActivity ? (
                 <Suspense fallback={null}>
                   <ActivityPage />
+                </Suspense>
+              ) : null}
+              {onNewAgent ? (
+                <Suspense fallback={null}>
+                  <NewAgentPage />
                 </Suspense>
               ) : null}
               {/* Toujours monté : les pages gardées d’une section survivent à un passage par l’Agent. */}

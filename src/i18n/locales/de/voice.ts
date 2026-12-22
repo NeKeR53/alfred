@@ -65,8 +65,6 @@ export const voice: typeof reference = {
   models: "Modelle der Stimme",
   modelsDescription: "Das Diktiermodell und die Stimme von Alfred werden unter KI-Modelle gewählt.",
   chooseModels: "Modelle wählen…",
-  voiceDescription:
-    "Diktat auf der Agentenseite, Vorlesen der Antworten und eine Stimme für die Seiten des Arbeitsbereichs.",
   enable: "Stimme aktivieren",
   enableDescription:
     "Aktiviert, lädt die Stimme von Alfred beim Start (≈ 3 GB Arbeitsspeicher), um ohne Wartezeit zu antworten. Deaktiviert, läuft nichts.",
@@ -84,12 +82,9 @@ export const voice: typeof reference = {
   stop: "Anhalten",
   listen: "Probe anhören",
   qwenMissing: "Die Stimme von Alfred ist nicht installiert: In der Zwischenzeit spricht die Systemstimme.",
-  notificationsDescription:
-    "Benachrichtigungen, die von den Seiten und Funktionen des Arbeitsbereichs gesendet werden.",
   readNotifications: "Benachrichtigungen vorlesen",
   readNotificationsDescription:
     "Titel und Text jeder Benachrichtigung werden vorgelesen, außer während eines Diktats oder eines anderen Vorlesens.",
-  agentDescription: "Die Stimme auf der Agentenseite und in der Blase.",
   readReplies: "Antworten auf diktierte Anfragen vorlesen",
   readRepliesDescription:
     "Alfred sagt nur das Nützliche, in ein oder zwei Sätzen: nie einen Entwurf, eine Tabelle oder Code. Der vollständige Text bleibt in der Unterhaltung. Erneutes Öffnen des Mikrofons oder Esc beendet die Stimme.",

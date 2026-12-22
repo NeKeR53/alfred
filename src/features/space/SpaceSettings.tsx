@@ -395,7 +395,7 @@ function useHistorySection(snapshot: Snapshot | null): SettingsSection {
   return {
     id: "history",
     title: t.space.historyTitle,
-    description: t.space.historyDescription(SETTINGS_FILE),
+    hint: t.space.historyDescription(SETTINGS_FILE),
     // « Tout voir » n’existe qu’au-delà des derniers commits : sans action, la barre d’actions n’est pas montée.
     actions:
       items.length > RECENT
@@ -446,6 +446,7 @@ function useHistorySection(snapshot: Snapshot | null): SettingsSection {
           >
             <Table
               label={t.space.historyTitle}
+              headers="hidden"
               columns={historyColumns(t)}
               rows={rows}
               density="compact"

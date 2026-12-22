@@ -19,7 +19,7 @@ import { type AlfredMessages, useT } from "../../../i18n";
 import { intlLocale } from "../../../i18n/format";
 import { errorMessage } from "../../../lib/errors";
 import { notify } from "../../../shell/notifications";
-import { AddSkillsDialog, apmLine } from "../../skills/AddSkillsDialog";
+import { AddSkillsDialog } from "../../skills/AddSkillsDialog";
 import {
   type ApmStatus,
   type ApmUpdate,
@@ -340,13 +340,14 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
   const main = (
     <ListPage<SkillRow>
       title={t.modules.creator.tabs.dependencies}
-      description={apm ? (apm.installed ? apmLine(apm) : t.modules.creator.noApm) : undefined}
       storageId="plugins/skills"
       rows={rows}
       columns={columns}
       itemName={s.itemName}
       // Pas de pied qui compte : le nombre se voit dans le tableau (D-665).
       count={false}
+      // Sans APM, rien ne s’installe ni ne se met à jour : le dire ici. Sa version se lit dans « Ajouter ».
+      summary={[apm && !apm.installed ? t.modules.creator.noApm : null]}
       filters={[{ id: "origin", label: s.origin, allLabel: s.allOrigins, options: origins }]}
       search={{ label: s.search }}
       selectedId={null}

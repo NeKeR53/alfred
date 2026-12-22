@@ -574,8 +574,6 @@ export const modules = {
     usedBy: "Utilisé par",
     status: "État",
     tested: "Dernier test",
-    description:
-      "Le coffre et les comptes des services, pour tous les modules. Les secrets restent dans le trousseau de ce poste.",
     itemName: { one: "compte ou clé", other: "comptes et clés" },
     allTypes: "Tous les types",
     module: "Module",

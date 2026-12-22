@@ -246,10 +246,9 @@ export const de: AlfredMessages = {
     memoryLater:
       "Unter Einstellungen › Gedächtnis können Sie ein Modul ausschließen, das Gedächtnis pausieren oder alles vergessen.",
     memoryFolder: "Ordner",
-    memoryFolderDescription: "Eigene Textdateien, die Sie lesen und bearbeiten können.",
     changeFolder: "Ordner wechseln…",
     consolidation: "Konsolidierung",
-    consolidationDescription:
+    consolidationHint:
       "Einmal am Tag ordne ich die vergangenen Tage: Zusammenfassungen, Entscheidungen, Aufgaben und Notizen.",
     chooseConsolidationModel: "Modell für die Konsolidierung wählen…",
     checking: "Wird geprüft…",
@@ -259,7 +258,7 @@ export const de: AlfredMessages = {
     installedConnected: "Installiert und verbunden",
     installed: "Installiert",
     agent: "Agent",
-    agentDescription:
+    agentHint:
       "Ich stütze mich auf einen auf diesem Computer installierten Coding-Agenten, um Ihre Seiten zu schreiben.",
     checkAgain: "Erneut prüfen",
     codeAgents: "Coding-Agenten",
@@ -268,7 +267,6 @@ export const de: AlfredMessages = {
     installHint: "Installieren Sie eines und melden Sie sich in einem Terminal an; ich erkenne es von selbst.",
     howToInstall: "So wird er installiert",
     appearance: "Darstellung",
-    appearanceDescription: "Gilt sofort.",
     accentNotChanged: "Die Akzentfarbe wurde nicht geändert",
     modelSourceHelp:
       "Wenn Ihr Unternehmen keinen Zugriff auf Hugging Face erlaubt, geben Sie hier die Adresse seines Spiegels und bei Bedarf ein Token an. Ich verwende sie, um lokale Modelle herunterzuladen.",
@@ -276,7 +274,6 @@ export const de: AlfredMessages = {
     editModelSource: "Modellquelle ändern…",
     companyNetwork: "Unternehmensnetzwerk (optional)",
     voice: "Stimme",
-    voiceDescription: "Ihre Anfragen diktieren und meine Antworten hören.",
     voiceLater:
       "Optional: Schalten Sie sie ein, wann Sie wollen, unter Einstellungen › Stimme. Jetzt wird nichts heruntergeladen.",
   },
@@ -504,7 +501,6 @@ export const de: AlfredMessages = {
     title: "Einstellungen",
     profile: {
       title: "Profil",
-      description: "Was Sie in Alfred sehen.",
       user: "Benutzer",
       userDescription: "Alfred und die Seiten Ihrer Module.",
       creator: "Ersteller",
@@ -593,7 +589,6 @@ export const de: AlfredMessages = {
       ],
     },
     activity: {
-      description: "Was für Sie läuft und was einen Handgriff braucht.",
       summary: (fail: number, run: number, ok: number) =>
         [fail ? `${fail} fehlgeschlagen` : "", run ? `${run} laufen` : "", `${ok} in Ordnung`]
           .filter(Boolean)

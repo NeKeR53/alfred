@@ -251,11 +251,9 @@ export const fr = {
     memoryModules: "Modules à mémoriser",
     memoryLater: "Vous pourrez exclure un module, mettre la mémoire en pause ou tout oublier dans Réglages › Mémoire.",
     memoryFolder: "Dossier",
-    memoryFolderDescription: "Des fichiers texte à vous, que vous pouvez lire et modifier.",
     changeFolder: "Changer de dossier…",
     consolidation: "Consolidation",
-    consolidationDescription:
-      "Une fois par jour, je range les journées passées : synthèses, décisions, actions et fiches.",
+    consolidationHint: "Une fois par jour, je range les journées passées : synthèses, décisions, actions et fiches.",
     chooseConsolidationModel: "Choisir le modèle de consolidation…",
     // Réglages de base
     checking: "Vérification…",
@@ -265,7 +263,7 @@ export const fr = {
     installedConnected: "Installé et connecté",
     installed: "Installé",
     agent: "Agent",
-    agentDescription: "Je m’appuie sur un agent de code installé sur cet ordinateur pour écrire vos pages.",
+    agentHint: "Je m’appuie sur un agent de code installé sur cet ordinateur pour écrire vos pages.",
     checkAgain: "Vérifier à nouveau",
     codeAgents: "Agents de code",
     connectIn: (name: string) => `Connectez-vous à ${name} dans un terminal pour que je puisse l’utiliser.`,
@@ -273,7 +271,6 @@ export const fr = {
     installHint: "Installez-en un puis connectez-vous dans un terminal ; je le détecterai tout seul.",
     howToInstall: "Comment l’installer",
     appearance: "Apparence",
-    appearanceDescription: "S’applique tout de suite.",
     accentNotChanged: "La couleur d’accent n’a pas été changée",
     modelSourceHelp:
       "Si votre entreprise ne laisse pas joindre Hugging Face, indiquez ici l’adresse de son miroir et, au besoin, un jeton. Je l’utiliserai pour télécharger les modèles locaux.",
@@ -281,7 +278,6 @@ export const fr = {
     editModelSource: "Modifier la source des modèles…",
     companyNetwork: "Réseau d’entreprise (facultatif)",
     voice: "Voix",
-    voiceDescription: "Dicter vos demandes et m’entendre répondre.",
     voiceLater:
       "Facultatif : vous l’activerez quand vous voudrez, dans Réglages › Voix. Rien n’est téléchargé maintenant.",
   },
@@ -507,7 +503,6 @@ export const fr = {
     title: "Réglages",
     profile: {
       title: "Profil",
-      description: "Ce que vous voyez dans Alfred.",
       user: "Utilisateur",
       userDescription: "Alfred et les pages de vos modules.",
       creator: "Créateur",
@@ -586,7 +581,6 @@ export const fr = {
       ],
     },
     activity: {
-      description: "Ce qui tourne pour vous, et ce qui demande un geste.",
       summary: (fail: number, run: number, ok: number) =>
         [fail ? `${fail} en échec` : "", run ? `${run} en cours` : "", `${ok} en ordre`].filter(Boolean).join(" · "),
       attention: "À regarder",

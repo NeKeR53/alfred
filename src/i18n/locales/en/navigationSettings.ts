@@ -27,7 +27,6 @@ export const navigationSettings: typeof reference = {
   sectionsEmpty: "No sections. Ask the agent to create a page.",
   tabsTitle: (label: string) => `Tabs of “${label}”`,
   settingsPagesTitle: "Settings pages",
-  settingsPagesDescription: "Workspace pages placed in Settings, after the built-in sections.",
   settingsPagesEmpty: "No pages.",
   pageHistory: {
     change: "Change",

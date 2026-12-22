@@ -233,7 +233,7 @@ export function useNavigationSections(): SettingsSection[] {
     {
       id: "sections",
       title: t.navigationSettings.sectionsTitle,
-      description: t.navigationSettings.sectionsDescription,
+      hint: t.navigationSettings.sectionsDescription,
       statusColumn: true,
       settings: sectionRows,
       emptyMessage: t.navigationSettings.sectionsEmpty,
@@ -250,7 +250,6 @@ export function useNavigationSections(): SettingsSection[] {
     {
       id: "settings-pages",
       title: t.navigationSettings.settingsPagesTitle,
-      description: t.navigationSettings.settingsPagesDescription,
       statusColumn: true,
       settings: pageRows(t, snapshot, SETTINGS_SECTION, settingsPages, renamePageOf, setHistory),
       emptyMessage: t.navigationSettings.settingsPagesEmpty,

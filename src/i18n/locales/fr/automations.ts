@@ -49,7 +49,6 @@ export const automations = {
   // Section de la fiche d’un module (`ModuleAutomations.tsx`).
   title: "Automatisations",
   notRead: (error: string) => `Les automatisations n’ont pas pu être lues. ${error}`,
-  sectionDescription: "Ce que le module lance de lui-même, tant qu’Alfred est ouvert.",
   followInActivity: "Suivre dans Activité",
   running: "en cours",
   failedAt: (when: string) => `échec à ${when}`,

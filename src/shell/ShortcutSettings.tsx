@@ -18,7 +18,7 @@ export function useShortcutSections(): SettingsSection[] {
     {
       id: "shortcuts",
       title: t.shortcuts.title,
-      description: t.shortcuts.description,
+      hint: t.shortcuts.description,
       settings: SHORTCUT_IDS.map((id) => {
         const { keys } = SHORTCUTS[id];
         const { label, description } = shortcutText(id);

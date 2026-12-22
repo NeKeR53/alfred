@@ -84,7 +84,6 @@ export const agentSettings = {
     "Installez Claude Code, Codex ou OpenCode sur ce poste, puis connectez-vous-y dans un terminal. Vérifiez ensuite de nouveau : le harnais apparaîtra ici et dans le menu.",
   notSaved: "Le réglage des agents n’a pas été enregistré",
   defaults: "Par défaut",
-  defaultsDescription: "Le modèle et le raisonnement de départ. Chaque conversation peut les changer.",
   conversations: "Conversations",
   conversationsDescription: "Le harnais et le modèle qui répondent quand vous ouvrez une conversation.",
   titling: "Titre des conversations",

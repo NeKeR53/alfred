@@ -243,10 +243,9 @@ export const es: AlfredMessages = {
     memoryModules: "Módulos que recordar",
     memoryLater: "Podrá excluir un módulo, pausar la memoria u olvidarlo todo en Ajustes › Memoria.",
     memoryFolder: "Carpeta",
-    memoryFolderDescription: "Archivos de texto suyos, que puede leer y modificar.",
     changeFolder: "Cambiar de carpeta…",
     consolidation: "Consolidación",
-    consolidationDescription: "Una vez al día, ordeno los días pasados: resúmenes, decisiones, acciones y fichas.",
+    consolidationHint: "Una vez al día, ordeno los días pasados: resúmenes, decisiones, acciones y fichas.",
     chooseConsolidationModel: "Elegir el modelo de consolidación…",
     checking: "Comprobando…",
     unknownState: "Estado desconocido",
@@ -255,7 +254,7 @@ export const es: AlfredMessages = {
     installedConnected: "Instalado y conectado",
     installed: "Instalado",
     agent: "Agente",
-    agentDescription: "Me apoyo en un agente de código instalado en este ordenador para escribir sus páginas.",
+    agentHint: "Me apoyo en un agente de código instalado en este ordenador para escribir sus páginas.",
     checkAgain: "Volver a comprobar",
     codeAgents: "Agentes de código",
     connectIn: (name: string) => `Inicie sesión en ${name} en un terminal para que pueda usarlo.`,
@@ -263,7 +262,6 @@ export const es: AlfredMessages = {
     installHint: "Instale uno e inicie sesión en un terminal; lo detectaré solo.",
     howToInstall: "Cómo instalarlo",
     appearance: "Apariencia",
-    appearanceDescription: "Se aplica al instante.",
     accentNotChanged: "El color de acento no se ha cambiado",
     modelSourceHelp:
       "Si su empresa no permite acceder a Hugging Face, indique aquí la dirección de su réplica y, si hace falta, un token. La usaré para descargar los modelos locales.",
@@ -271,7 +269,6 @@ export const es: AlfredMessages = {
     editModelSource: "Cambiar el origen de los modelos…",
     companyNetwork: "Red de empresa (opcional)",
     voice: "Voz",
-    voiceDescription: "Dictar sus peticiones y oír mis respuestas.",
     voiceLater: "Opcional: actívela cuando quiera, en Ajustes › Voz. Ahora no se descarga nada.",
   },
 
@@ -496,7 +493,6 @@ export const es: AlfredMessages = {
     title: "Ajustes",
     profile: {
       title: "Perfil",
-      description: "Lo que ve en Alfred.",
       user: "Usuario",
       userDescription: "Alfred y las páginas de sus módulos.",
       creator: "Creador",
@@ -575,7 +571,6 @@ export const es: AlfredMessages = {
       ],
     },
     activity: {
-      description: "Lo que funciona para usted y lo que necesita un gesto.",
       summary: (fail: number, run: number, ok: number) =>
         [fail ? `${fail} con error` : "", run ? `${run} en curso` : "", `${ok} en orden`].filter(Boolean).join(" · "),
       attention: "Para revisar",

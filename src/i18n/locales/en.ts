@@ -242,10 +242,9 @@ export const en: AlfredMessages = {
     memoryModules: "Modules to remember",
     memoryLater: "You can exclude a module, pause the memory or forget everything in Settings › Memory.",
     memoryFolder: "Folder",
-    memoryFolderDescription: "Text files of your own, that you can read and edit.",
     changeFolder: "Change folder…",
     consolidation: "Consolidation",
-    consolidationDescription: "Once a day, I tidy up past days: summaries, decisions, actions and notes.",
+    consolidationHint: "Once a day, I tidy up past days: summaries, decisions, actions and notes.",
     chooseConsolidationModel: "Choose the consolidation model…",
     checking: "Checking…",
     unknownState: "Unknown state",
@@ -254,7 +253,7 @@ export const en: AlfredMessages = {
     installedConnected: "Installed and connected",
     installed: "Installed",
     agent: "Agent",
-    agentDescription: "I rely on a coding agent installed on this computer to write your pages.",
+    agentHint: "I rely on a coding agent installed on this computer to write your pages.",
     checkAgain: "Check again",
     codeAgents: "Coding agents",
     connectIn: (name: string) => `Sign in to ${name} in a terminal so that I can use it.`,
@@ -262,7 +261,6 @@ export const en: AlfredMessages = {
     installHint: "Install one, then sign in from a terminal; I will detect it on my own.",
     howToInstall: "How to install it",
     appearance: "Appearance",
-    appearanceDescription: "Applies at once.",
     accentNotChanged: "The accent color was not changed",
     modelSourceHelp:
       "If your company does not allow access to Hugging Face, enter its mirror address here and, if needed, a token. I will use it to download local models.",
@@ -270,7 +268,6 @@ export const en: AlfredMessages = {
     editModelSource: "Change the model source…",
     companyNetwork: "Company network (optional)",
     voice: "Voice",
-    voiceDescription: "Dictate your requests and hear my answers.",
     voiceLater: "Optional: turn it on whenever you like, in Settings › Voice. Nothing is downloaded now.",
   },
 
@@ -494,7 +491,6 @@ export const en: AlfredMessages = {
     title: "Settings",
     profile: {
       title: "Profile",
-      description: "What you see in Alfred.",
       user: "User",
       userDescription: "Alfred and your modules’ pages.",
       creator: "Creator",
@@ -573,7 +569,6 @@ export const en: AlfredMessages = {
       ],
     },
     activity: {
-      description: "What runs for you, and what needs a hand.",
       summary: (fail: number, run: number, ok: number) =>
         [fail ? `${fail} failed` : "", run ? `${run} running` : "", `${ok} fine`].filter(Boolean).join(" · "),
       attention: "Needs a look",

@@ -48,7 +48,6 @@ export const automations: typeof reference = {
 
   title: "Automations",
   notRead: (error: string) => `The automations could not be read. ${error}`,
-  sectionDescription: "What the module runs on its own, while Alfred is open.",
   followInActivity: "Follow in Activity",
   running: "running",
   failedAt: (when: string) => `failed at ${when}`,

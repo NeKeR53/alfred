@@ -44,7 +44,9 @@ export default defineConfig({
       // trois entrées de socle-ui partagent leurs morceaux communs (un seul `SocleProvider`).
       external: (id, importer) => {
         if (!importer) return false;
-        const generated = importer.includes("/src/runtime/generated/");
+        // `socleCompat` fait partie de l’entrée `socle` : son socle est celui du paquet, pas la carte d’imports (une boucle).
+        const generated =
+          importer.includes("/src/runtime/generated/") || importer.endsWith("/src/runtime/socleCompat.tsx");
         if (
           [
             "react",

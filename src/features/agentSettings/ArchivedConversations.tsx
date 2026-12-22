@@ -110,7 +110,7 @@ export function useArchivedSection(): SettingsSection {
   return {
     id: "archived",
     title: archived.length ? t.titleWithCount(archived.length) : t.title,
-    description: t.description,
+    hint: t.description,
     actions: [
       {
         id: "remove-all",

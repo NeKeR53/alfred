@@ -63,8 +63,6 @@ export const voice = {
   models: "Modèles de la voix",
   modelsDescription: "Le modèle de la dictée et la voix d’Alfred se choisissent dans Modèles d’IA.",
   chooseModels: "Choisir les modèles…",
-  voiceDescription:
-    "Dictée dans la page Agent, lecture des réponses, et voix offerte aux pages de l’espace de travail.",
   enable: "Activer la voix",
   enableDescription:
     "Activée, la voix d’Alfred se charge au démarrage (≈ 3 Go de mémoire) pour répondre sans attendre. Coupée, rien ne tourne.",
@@ -81,11 +79,9 @@ export const voice = {
   stop: "Arrêter",
   listen: "Écouter un essai",
   qwenMissing: "La voix d’Alfred n’est pas installée : en attendant, la voix du système parle.",
-  notificationsDescription: "Les notifications envoyées par les pages et les fonctions de l’espace de travail.",
   readNotifications: "Lire les notifications à voix haute",
   readNotificationsDescription:
     "Le titre et le texte de chaque notification sont lus, sauf pendant une dictée ou une autre lecture.",
-  agentDescription: "La voix dans la page Agent et la pastille.",
   readReplies: "Lire les réponses aux demandes dictées",
   readRepliesDescription:
     "Alfred dit seulement l’utile, en une ou deux phrases : jamais un brouillon, un tableau ni du code. Le texte complet reste dans la conversation. Rouvrir le micro ou Échap coupe la voix.",

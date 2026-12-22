@@ -38,7 +38,7 @@ export function useRosterSection(): SettingsSection {
     useAgentCardRequest.setState({ agent: null });
     if (agent && !agent.builtIn) setEditing(agent);
   }, [requested, list]);
-  // « + » du menu (AP-103) : une fiche vide, sans attendre la liste.
+  // « Remplir la fiche » de « Nouvel agent » (AP-105) : une fiche vide, sans attendre la liste.
   const creating = useAgentCardRequest((state) => state.creating);
   useEffect(() => {
     if (!creating) return;
@@ -94,7 +94,6 @@ export function useRosterSection(): SettingsSection {
   return {
     id: "roster",
     title: s.title,
-    description: s.description,
     actions: [{ id: "create", label: s.create, icon: icon(Plus), onPress: () => setEditing("new") }],
     statusColumn: true,
     settings: rows,

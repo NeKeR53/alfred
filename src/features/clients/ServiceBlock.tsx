@@ -74,7 +74,7 @@ export function serviceSection({
     return {
       id,
       title: label,
-      description: purpose,
+      hint: purpose,
       actions: template
         ? [
             {
@@ -107,7 +107,8 @@ export function serviceSection({
   return {
     id,
     title: label,
-    description: [count, purpose].filter(Boolean).join(" · ") || undefined,
+    hint: purpose,
+    description: count,
     actions: client.simple
       ? undefined
       : [
