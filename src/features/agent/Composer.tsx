@@ -54,7 +54,7 @@ import { ChoicePicker } from "./panel/ChoicePicker";
 import { useAgents } from "./store";
 import { QUOTE_EVENT } from "./Transcript";
 import { noteUserWords } from "./userWords";
-import { WatchLines } from "./watches";
+import { useWatches, WatchLines } from "./watches";
 
 const AUTONOMIES: Autonomy[] = ["ask", "auto", "strict", "workspace"];
 
@@ -678,6 +678,7 @@ export function ComposerNotices({ conversationId }: { conversationId: string }) 
   const draftsLoadError = useComposerDrafts((state) => state.loadError);
   const draftUnreadable = useComposerDrafts((state) => state.unreadable.includes(conversationId));
   const { retry: retryDrafts, discardUnreadable } = draftActions();
+  const watches = useWatches(conversationId);
   return (
     <>
       {draftsLoadError ? (
@@ -694,7 +695,7 @@ export function ComposerNotices({ conversationId }: { conversationId: string }) 
           </Link>
         </Alert>
       ) : null}
-      <WatchLines conversationId={conversationId} />
+      {watches.length ? <WatchLines watches={watches} /> : null}
     </>
   );
 }
