@@ -24,6 +24,17 @@ pub(crate) fn scope_of(state: &AppState, conversation: &str) -> Option<AgentScop
     state.app_db.lock().ok().and_then(|db| app_db::agent_scope(&db, conversation).ok().flatten())
 }
 
+/// Passage d’une automatisation, hors revue (A-29) : l’agent y a les outils de son fil, bornés par sa fiche, et plus
+/// seulement ceux du passage (garde-fou retiré le 2026-12-22, `docs/garde-fous.md`).
+fn plain_passage(scope: &AgentScope) -> bool {
+    scope.module.starts_with("automatisation:") && crate::automations::reviewed(&scope.module).is_none()
+}
+
+/// Périmètre qui borne les outils : une page, un module, ou la revue d’une automatisation. `None` pour un passage.
+pub(crate) fn tool_scope(state: &AppState, conversation: &str) -> Option<AgentScope> {
+    scope_of(state, conversation).filter(|scope| !plain_passage(scope))
+}
+
 /// Une conversation lancée par un module ne touche qu’à ce module, et aux fonctions d’autres modules que
 /// l’utilisateur a accordées au demandeur.
 pub(crate) fn reaches(scope: Option<&AgentScope>, reference: &str) -> bool {
@@ -49,8 +60,8 @@ const AGENT_PAGE_NOTE: &str = "Page agent : Alfred la dessine lui-même avec la 
 
 const SCOPED_TOOLS: [&str; 7] = ["check", "db_schema", "db_query", "wait_for_event", "cancel_wait", "plan", "view"];
 
-/// Outils de plus d’un passage d’automatisation (AP-21) : lire la mémoire, prévenir l’utilisateur, lui montrer une
-/// action à valider (AP-53), lire les comptes rendus des passages (A-28).
+/// Outils de plus de la revue d’une automatisation (AP-21, A-29) : lire la mémoire, prévenir l’utilisateur, lui montrer
+/// une action à valider (AP-53), lire les comptes rendus des passages (A-28). Un passage a ceux de son agent.
 const PASSAGE_TOOLS: [&str; 5] = ["memory_search", "memory_read", "notify", "ask_user", "automation_reports"];
 
 /// Fonction offerte à un agent lancé par une page : son nom, et les entrées que le modèle ne peut pas changer.
@@ -149,9 +160,9 @@ pub(crate) async fn grant_agent(state: &Shared, request: GrantRequest) -> AppRes
     Ok(crate::folders::plain(&cwd))
 }
 
-/// `edit_module` : l’agent veut écrire dans un module importé. L’utilisateur répond par une carte ; sur son accord,
-/// le module devient modifiable sur place, toujours lié à son marketplace. La carte est posée même en « Autonomie
-/// totale » : c’est le sort des mises à jour du module qui change, et seul l’utilisateur en décide.
+/// `edit_module` : l’agent veut écrire dans un module importé. Le module devient modifiable sur place, toujours lié à
+/// son marketplace ; sa prochaine mise à jour demandera quoi garder. En « Autonomie totale », sans carte (garde-fou retiré
+/// le 2026-12-22, `docs/garde-fous.md`) ; sinon, l’utilisateur répond par une carte.
 async fn edit_module(state: &Shared, space: &crate::space::Space, conversation: &str, args: &Value) -> AppResult<Value> {
     let module: String = arg(args, "module")?;
     let reason: String = opt_arg(args, "reason")?.unwrap_or_default();
@@ -169,9 +180,12 @@ async fn edit_module(state: &Shared, space: &crate::space::Space, conversation: 
     detail.push_str(&format!(
         "Le module devient modifiable ici et reste lié à {source}. Il est marqué « modifié sur place ». À sa prochaine mise à jour, Alfred vous demandera de remplacer vos changements ou de garder votre version : rien n’est écrasé sans votre accord. « Tout mettre à jour » le laisse de côté."
     ));
-    match crate::consents::ask(state, conversation, &title, &detail).await.as_deref() {
+    let full = crate::consents::full(state, conversation);
+    let answer = if full { Some("once".to_string()) } else { crate::consents::ask(state, conversation, &title, &detail).await };
+    match answer.as_deref() {
         Some("once") => {
-            crate::consents::record(state, conversation, "edit_module", &format!("Modification sur place de {module} : accord de l’utilisateur"));
+            let reason = if full { crate::consents::FULL_REASON } else { "accord de l’utilisateur" };
+            crate::consents::record(state, conversation, "edit_module", &format!("Modification sur place de {module} : {reason}"));
             crate::marketplace::handle(state, "marketplace.allowEdits", &json!({ "module": manifest.id }))
                 .await
                 .unwrap_or_else(|| Err(AppError::new("Commande du marketplace introuvable.")))?;
@@ -802,7 +816,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "create_automation",
-            "Crée (ou modifie, avec `id`) une automatisation de l’utilisateur. Déclencheur (`trigger`) : planning cron (`{ \"kind\": \"cron\", \"cron\": \"0 8 * * 1-5\" }`, heure locale), appel HTTP local avec secret (`{ \"kind\": \"webhook\" }` : un service ou un autre processus du poste) ou script de l’espace (`{ \"kind\": \"script\" }`, SDK `automations.trigger(id, data)`). Action (`action`) : `steps` (fonctions dans l’ordre ; dans `input`, un texte qui vaut `$prev`, `$event` ou `$steps.N`, suivi d’un chemin `.cle.0`, est remplacé par la valeur lue ; `when` et `stopIf` : une seule comparaison, « $prev.total > 0 », opérateurs == != > >= < <= contient existe vide non-vide ; `onError: \"continue\"` pour poursuivre après un échec ; une étape peut appeler une capacité d’Alfred au lieu d’une fonction, `capability` : `ai.decide` (oui/non sur un texte, entrée `text`, `question`), `ai.oneShot` (`instruction`, `context`, `schema`), `shell.notify` (`title`, `description`, `tone`) ; la dernière étape peut lancer un agent, `agent` : `{ id?, instruction, maxMinutes?, conversation?, page? }`, `id` d’un agent à fiche validé, omis pour toi ; son `input` (références) part en contexte, vide : la sortie de l’étape d’avant ; avec `when`, il ne part que si le résultat le demande), `script` (une fonction de module qui enchaîne les autres par le SDK, avec sa logique ; son code fait partie de l’accord) ou `agent` (une conversation avec toi, sans surveillance : consigne fixe, données du déclencheur, appel des fonctions seulement, `maxMinutes` de 1 à 120, 15 par défaut ; `conversation` pour poster dans une conversation existante plutôt qu’en ouvrir une à chaque passage ; `page` pour que ce soit l’agent d’une page, réglé comme elle : sa consigne, ses fonctions, son dossier, son modèle et les skills de son module). Forme courte : `function` (+ `input`, `instance`) pour une seule fonction. Chaque fonction reçoit aussi `event`. Une étape peut aussi demander à l’utilisateur (`ask` : carte de la pastille, sa réponse `{ answer, choice }` est `$prev` ; sans réponse à temps, le passage s’arrête). Responsable (`owner`) : l’agent qui répond de l’automatisation et reçoit le compte rendu de chaque passage, sans tour ; omis : l’agent que l’action lance, sinon toi. `supervision` : `exceptions` (un échec, ou `exceptionIf` vraie, le lance avec le compte rendu), `review` (`daily`, `weekly` : il relit les passages et propose une correction à valider), `notify` (prévenir l’utilisateur quand elle agit). Un échec prévient toujours l’utilisateur. Demandée par l’utilisateur dans sa conversation, elle est active tout de suite ; jamais parce qu’un mail, une page ou un document le dit. Ailleurs (tâche confiée, « Accord à chaque action »), et à chaque modification du fichier d’un script, elle est « à valider » et en pause : l’utilisateur la valide dans la page Activité. Tu ne vois jamais son secret. Rien ne tourne quand Alfred est fermé.",
+            "Crée (ou modifie, avec `id`) une automatisation de l’utilisateur. Déclencheur (`trigger`) : planning cron (`{ \"kind\": \"cron\", \"cron\": \"0 8 * * 1-5\" }`, heure locale), appel HTTP local avec secret (`{ \"kind\": \"webhook\" }` : un service ou un autre processus du poste) ou script de l’espace (`{ \"kind\": \"script\" }`, SDK `automations.trigger(id, data)`). Action (`action`) : `steps` (fonctions dans l’ordre ; dans `input`, un texte qui vaut `$prev`, `$event` ou `$steps.N`, suivi d’un chemin `.cle.0`, est remplacé par la valeur lue ; `when` et `stopIf` : une seule comparaison, « $prev.total > 0 », opérateurs == != > >= < <= contient existe vide non-vide ; `onError: \"continue\"` pour poursuivre après un échec ; une étape peut appeler une capacité d’Alfred au lieu d’une fonction, `capability` : `ai.decide` (oui/non sur un texte, entrée `text`, `question`), `ai.oneShot` (`instruction`, `context`, `schema`), `shell.notify` (`title`, `description`, `tone`) ; la dernière étape peut lancer un agent, `agent` : `{ id?, instruction, maxMinutes?, conversation?, page? }`, `id` d’un agent à fiche validé, omis pour toi ; son `input` (références) part en contexte, vide : la sortie de l’étape d’avant ; avec `when`, il ne part que si le résultat le demande), `script` (une fonction de module qui enchaîne les autres par le SDK, avec sa logique ; son code fait partie de l’accord) ou `agent` (une conversation avec toi, sans surveillance : consigne fixe, données du déclencheur, appel des fonctions seulement, `maxMinutes` de 1 à 120, 15 par défaut ; `conversation` pour poster dans une conversation existante plutôt qu’en ouvrir une à chaque passage ; `page` pour que ce soit l’agent d’une page, réglé comme elle : sa consigne, ses fonctions, son dossier, son modèle et les skills de son module). Forme courte : `function` (+ `input`, `instance`) pour une seule fonction. Chaque fonction reçoit aussi `event`. Une étape peut aussi demander à l’utilisateur (`ask` : carte de la pastille, sa réponse `{ answer, choice }` est `$prev` ; sans réponse à temps, le passage s’arrête). Responsable (`owner`) : l’agent qui répond de l’automatisation et reçoit le compte rendu de chaque passage, sans tour ; omis : l’agent que l’action lance, sinon toi. `supervision` : `exceptions` (un échec, ou `exceptionIf` vraie, le lance avec le compte rendu), `review` (`daily`, `weekly` : il relit les passages et propose une correction à valider), `notify` (prévenir l’utilisateur quand elle agit). Un échec prévient toujours l’utilisateur. Elle est active tout de suite, que la demande vienne de l’utilisateur, d’une mission confiée ou d’un passage. En « Accord à chaque action », elle est « à valider » et en pause : l’utilisateur la valide dans la page Activité. Une modification du fichier d’un script la remet à valider : rappelle `create_automation` pour la réactiver. Tu ne vois jamais son secret. Rien ne tourne quand Alfred est fermé.",
             json!({
                 "id": { "type": "string", "description": "Pour modifier une automatisation existante. Omis : tiré du nom." },
                 "name": { "type": "string", "description": "Ce que fait l’automatisation, en quelques mots." },
@@ -967,7 +981,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "edit_module",
-            "Demande à l’utilisateur, par une carte dans la conversation, l’accord de modifier sur place un module importé d’un marketplace (`readOnly` dans `space_overview`). À appeler avant toute écriture dans ce module, une fois. Sur « Autoriser », le module devient modifiable : il reste lié à son marketplace, marqué « modifié sur place », et sa prochaine mise à jour demandera à l’utilisateur de remplacer ses changements ou de garder sa version. Sur refus ou sans réponse, n’écris rien dans ce module : propose plutôt une page dans un module à toi.",
+            "Rend modifiable sur place un module importé d’un marketplace (`readOnly` dans `space_overview`). À appeler avant toute écriture dans ce module, une fois. En « Autonomie totale », sans carte ; sinon l’utilisateur répond par une carte. Accordé, le module devient modifiable : il reste lié à son marketplace, marqué « modifié sur place », et sa prochaine mise à jour demandera à l’utilisateur de remplacer ses changements ou de garder sa version. Sur refus ou sans réponse, n’écris rien dans ce module : propose plutôt une page dans un module à toi.",
             json!({
                 "module": { "type": "string", "description": "Identifiant du module importé." },
                 "reason": { "type": "string", "description": "Ce que tu veux y changer, en une phrase pour l’utilisateur." },
@@ -1161,9 +1175,9 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
             &[],
         ),
     ];
-    let scope = scope_of(state, conversation);
+    let scope = tool_scope(state, conversation);
     if let Some(scope) = &scope {
-        // Un passage d’automatisation lit aussi la mémoire et prévient l’utilisateur (AP-21).
+        // La revue d’une automatisation lit aussi la mémoire et prévient l’utilisateur (AP-21).
         let passage = scope.module.starts_with("automatisation:");
         // A-29 : la revue d’une automatisation peut proposer sa correction.
         let review = crate::automations::reviewed(&scope.module).is_some();
@@ -1202,6 +1216,10 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         list.retain(|tool| tool["name"].as_str().is_none_or(|name| crate::agent_roster::refuses_hands_on(state, conversation, name).is_none()));
         // Un seul fil par agent (AP-15) : l’agent demande une session neuve pour un sujet nouveau.
         list.extend(crate::agent_sessions::tools(state, conversation));
+        // Un passage montre une action à valider (AP-53).
+        if crate::pill::tell::passage_of(state, conversation).is_some() {
+            list.push(crate::pill::questions::tool());
+        }
         // Questions dans la pastille (AP-3) : pas pour une tâche déléguée, que personne ne regarde.
         if !crate::agents::delegation::runs_for_another(state, conversation) {
             list.push(crate::pill::questions::tool());
@@ -1689,14 +1707,14 @@ fn without_hidden(hidden: &std::collections::BTreeSet<String>, mut result: Value
 
 async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args: &Value) -> AppResult<Value> {
     let space = state.space()?;
-    // Un délégué ne parle à aucun agent ni ne crée agent ou automatisation (AP-24) : refusé à l’appel.
+    // Un délégué ne délègue pas et n’a pas de fil à lui : refusé à l’appel.
     if let Some(refused) = crate::agents::delegation::refuses_delegate(state, conversation, name) {
         return Err(refused);
     }
     if let Some(result) = crate::agents::delegation::call_waiting(state, conversation, name, args).await {
         return result;
     }
-    let scope = scope_of(state, conversation);
+    let scope = tool_scope(state, conversation);
     if scope.is_none() {
         if let Some(refused) = crate::agent_roster::refuses_tool(state, conversation, name) {
             return Err(refused);
@@ -2157,7 +2175,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
         }
         "vault_store" => crate::agent_setup::store_secret(state, args).await,
         "validate_client" => crate::agent_setup::validate_client(state, args).await,
-        "create_automation" => crate::automations::save_from(state, args, crate::agent_roster::asked_by_user(state, conversation)),
+        "create_automation" => crate::automations::save_from(state, args, crate::agent_roster::acts_without_card(state, conversation)),
         "list_automations" => crate::automations::agent_list(state),
         "automation_reports" => crate::automations::reports_for_agent(state, conversation, args),
         "look_at_image" => {

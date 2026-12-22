@@ -5,14 +5,15 @@
 //! et l’icône changent : identifiant, fil, mémoire, automatisations, skills, capacités, dossiers, accords et consignes
 //! restent. Aucun droit n’est donné, donc aucune carte ; le dernier changement s’annule.
 //!
-//! Seulement pendant que l’utilisateur demande quelque chose (AP-83) : jamais sur la foi d’un compte rendu ou d’un message.
+//! Pendant une demande comme pendant une mission confiée (garde-fou retiré le 2026-12-22, `docs/garde-fous.md`), sauf
+//! en « Accord à chaque action ».
 
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::{
-    asked_by_user, built_in, checked_mission, checked_name, icon_names, lock_db, set_approval, set_draft, space_key, usable, write_files,
+    acts_without_card, built_in, checked_mission, checked_name, icon_names, lock_db, set_approval, set_draft, space_key, usable, write_files,
     fingerprint, all, Definition, ALFRED, CHANGED,
 };
 use crate::error::{arg, opt_arg, AppError, AppResult};
@@ -51,9 +52,9 @@ pub(super) fn forget(db: &rusqlite::Connection, space: &Space, id: &str) -> AppR
 
 /// `widen_agent` : élargit, renomme, ou annule le dernier changement (`undo`).
 pub fn widen(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
-    if !asked_by_user(state, conversation) {
+    if !acts_without_card(state, conversation) {
         return Err(AppError::new(
-            "La fiche d’un agent ne s’élargit que pendant une demande de l’utilisateur, dans une conversation qui n’attend pas un accord à chaque action. Propose-le-lui en une phrase.",
+            "En « Accord à chaque action », la fiche d’un agent ne s’élargit pas seule : propose-le à l’utilisateur en une phrase.",
         ));
     }
     let id: String = arg(args, "id")?;
@@ -206,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_request_of_the_user_widens_and_a_name_stays_unique() {
+    fn a_mission_widens_too_and_a_name_stays_unique() {
         let (state, _dir) = test_state();
         olk(&state);
         save_by_user(&state, &json!({ "id": "agenda", "name": "Agenda", "mission": "Tient l’agenda." })).unwrap();
@@ -214,14 +215,13 @@ mod tests {
         assert!(rename("fil", "agenda").unwrap_err().message.contains("s’appelle déjà"));
         assert!(rename("fil", "Alfred").is_err() && rename("fil", " ").is_err());
         assert!(widen(&state, "fil", &json!({ "id": ALFRED, "name": "Chef" })).is_err());
-        // Le compte rendu d’un worker, ou un agent, ne renomme personne.
+        // Le compte rendu d’un worker vaut demande ; « Accord à chaque action » garde la main à l’utilisateur.
         crate::agent_requests::TEST_TURNS.lock().unwrap().push(("fil-rapport", "task:t1:1"));
-        bind(&state, "fil-mails-2", "mails").unwrap();
-        crate::agents::delegation::test_entrust(&state, "fil", "worker-elargi");
-        for conversation in ["fil-rapport", "fil-mails-2", "worker-elargi"] {
-            assert!(rename(conversation, "Outlook").is_err(), "{conversation}");
-        }
+        crate::consents::TEST_AUTONOMY.lock().unwrap().push(("fil-strict", crate::agents::session::Autonomy::Strict));
+        assert!(rename("fil-strict", "Outlook").is_err());
         assert_eq!(mails(&state).definition.name, "Mails");
+        rename("fil-rapport", "Outlook").unwrap();
+        assert_eq!(mails(&state).definition.name, "Outlook");
     }
 
     /// Une proposition de droits qui attend n’est ni activée ni perdue.

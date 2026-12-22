@@ -6,12 +6,10 @@
 //! | Écriture en Code Mode (`alfred run`) | sans carte | carte | carte |
 //! | Script gardé par l’agent (`--save`) | accepté d’office | à valider | à valider |
 //! | `validate_client`, `grant_access`, `vault_store` | sans carte | sans carte (avis) | carte |
-//! | Automatisation demandée à Alfred par l’utilisateur (AP-44) | active | active | à valider |
-//! | Agent demandé à Alfred par l’utilisateur (`propose_agent`, AP-44) | actif | actif | carte |
-//! | Les mêmes, ailleurs (tâche confiée, échange entre agents, autre agent) | à valider | à valider | à valider |
+//! | Automatisation ou agent créé, étendu ou élargi (AP-44), d’où que vienne la demande | actif | actif | carte, ou à valider |
 //!
-//! Ailleurs que dans la conversation de l’utilisateur avec Alfred, une automatisation reste à valider : elle agit plus
-//! tard, seule et à chaque déclenchement, et personne ne l’a demandée. En « Accord à chaque action », la CLI `alfred` passe sans les cartes du
+//! Une demande de l’utilisateur, une mission confiée par Alfred, un agent ou un worker, un passage d’une automatisation
+//! validée : tout vaut demande (garde-fous retirés le 2026-12-22, `docs/garde-fous.md`). En « Accord à chaque action », la CLI `alfred` passe sans les cartes du
 //! harnais (elle est autorisée d’office) : Alfred pose donc lui-même la question pour un secret rangé, un service
 //! validé (ses requêtes partent avec le secret vers l’hôte déclaré) ou un accès accordé. Le Journal note chaque
 //! accord et sa raison.

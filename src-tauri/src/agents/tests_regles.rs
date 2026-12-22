@@ -122,7 +122,6 @@ async fn rules_kept_by_the_agent(provider: &str) {
         }
         let opened = session::start(&state, &args, Output::Events).await.unwrap_or_else(|error| panic!("{provider} : {error}"));
         let handle = opened["handle"].as_str().unwrap().to_owned();
-        crate::agent_requests::said(conversation, order);
         session::handle(&state, "agents.send", &json!({ "handle": handle, "text": order, "clientId": uuid::Uuid::new_v4().to_string() })).await.unwrap().unwrap();
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(300);
         let mut text = String::new();

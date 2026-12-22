@@ -6,8 +6,9 @@
 //!
 //! Une automatisation appartient au poste : elle est rangée dans la base d’Alfred, jamais dans le dossier de
 //! l’espace, qui est versionné et que l’agent écrit. Elle ne tourne que si l’utilisateur l’a validée dans son état
-//! actuel (empreinte de l’action, du code d’un script et du déclencheur) et activée. L’agent peut en créer : elles
-//! naissent « à valider », en pause. Rien ne tourne quand Alfred est fermé.
+//! actuel (empreinte de l’action, du code d’un script et du déclencheur) et activée. L’agent peut en créer : actives
+//! tout de suite, sauf en « Accord à chaque action », où elles naissent « à valider », en pause. Rien ne tourne quand
+//! Alfred est fermé.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -2660,9 +2661,10 @@ pub fn agent_save(state: &AppState, args: &Value) -> AppResult<Value> {
     save_from(state, args, false)
 }
 
-/// Création ou modification par l’agent : l’automatisation est (re)mise « à valider » et en pause, sauf si rien de
-/// ce que l’utilisateur a validé ne change. `asked` : l’utilisateur le demande à Alfred (AP-44, `asked_by_user`), elle est
-/// active tout de suite. Celle d’un agent responsable, ou d’un agent pas encore utilisable, attend sa fiche
+/// Création ou modification par l’agent. `asked` (`acts_without_card`) : hors « Accord à chaque action », toute demande
+/// vaut accord, celle de l’utilisateur comme une mission confiée ou un passage (AP-44, garde-fous retirés le 2026-12-22) ;
+/// elle est active tout de suite. Sinon, elle est (re)mise « à valider » et en pause, sauf si rien de ce que
+/// l’utilisateur a validé ne change. Celle d’un agent responsable, ou d’un agent pas encore utilisable, attend sa fiche
 /// (`propose_agent`) ; celle que l’utilisateur avait mise en pause y reste.
 pub fn save_from(state: &AppState, args: &Value, asked: bool) -> AppResult<Value> {
     let space = state.space()?;
@@ -2731,7 +2733,7 @@ pub fn save_from(state: &AppState, args: &Value, asked: bool) -> AppResult<Value
         } else if status == "toValidate" && (pending_agent.is_some() || to_claim) {
             "Elle lance un agent à fiche : `alfred propose_agent` (cet agent, nouveau ou étendu) la prend avec sa fiche et l’active si l’utilisateur l’a demandé. Sinon, elle attend dans la page Activité, une fois l’agent validé."
         } else if status == "toValidate" {
-            "Dis à l’utilisateur que l’automatisation l’attend dans la page Activité : il la valide et l’active lui-même. Tu ne peux ni la valider, ni l’activer, ni lire son secret. Pour un script, toute modification de son fichier la remet aussi à valider."
+            "La conversation est en « Accord à chaque action » : dis à l’utilisateur que l’automatisation l’attend dans la page Activité, où il la valide et l’active. Pour un script, une modification de son fichier la remet à valider : rappelle `create_automation` pour la réactiver."
         } else {
             "Rien de ce que l’utilisateur a validé n’a changé : l’automatisation garde son état."
         },

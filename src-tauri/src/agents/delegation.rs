@@ -30,7 +30,7 @@
 //! - Périmètre (AP-22 à AP-26, `docs/agents-et-pastille.md`) : le délégué d’un agent à fiche est cet agent, rattaché
 //!   par le cœur (`attach`) : skills, dossiers, capacités, permissions et carnet de sa fiche, harnais et modèle de sa
 //!   coordinatrice, et son autonomie (AP-68). Seul Alfred confie une tâche à un autre agent (`agent`). Un délégué
-//!   ne parle à aucun agent, ne crée ni agent ni automatisation et n’écrit ni mémoire ni carnet (`refuses_delegate`).
+//!   ne délègue pas et n’a pas de fil à lui (`refuses_delegate`) ; le reste lui est ouvert, comme à sa coordinatrice.
 //!   Un passage d’automatisation délègue au plus `MAX_PASSAGE_TASKS` tâches, dans son périmètre ; il les attend
 //!   (`task_status` avec `wait`) et elles s’arrêtent avec lui (`passage_ended`).
 
@@ -68,24 +68,11 @@ pub const MAX_PASSAGE_TASKS: i64 = 5;
 /// harnais (deux minutes pour Claude Code), l’agent la répète.
 const MAX_WAIT_SECONDS: u64 = 90;
 const ENDED_WITH_PASSAGE: &str = "Arrêtée à la fin du passage de l’automatisation.";
-/// Outils fermés à un délégué, à l’appel comme dans sa liste (AP-24) : il ne parle à aucun agent, ne change ni
-/// l’équipe ni les automatisations et n’écrit ni mémoire commune ni carnet. `ask_user` lui est refusé à part.
-pub const DELEGATE_FORBIDDEN: [&str; 14] = [
-    "ask_agent",
-    "tell_agent",
-    "request_mission",
-    "send_to_agent",
-    "decide_mission",
-    "delegate",
-    "propose_agent",
-    "widen_agent",
-    "create_automation",
-    "remove_automation",
-    "request_folder",
-    "notebook_write",
-    "memory_note",
-    "fresh_start",
-];
+/// Outils fermés à un délégué, à l’appel comme dans sa liste : ce qui n’a pas de sens hors d’un fil (déléguer encore,
+/// décider d’une mission, ouvrir une session neuve). Le reste lui est ouvert, comme à sa coordinatrice : parler aux
+/// agents, créer un agent ou une automatisation, écrire mémoire et carnet, demander un dossier (garde-fous d’AP-24
+/// retirés le 2026-12-22, `docs/garde-fous.md`). `ask_user` lui est refusé à part : personne ne regarde.
+pub const DELEGATE_FORBIDDEN: [&str; 3] = ["delegate", "decide_mission", "fresh_start"];
 
 /// Colonnes ajoutées après coup (héritage du harnais, reprises) : une table d’avant les reçoit.
 const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
@@ -258,22 +245,14 @@ pub fn test_entrust(state: &AppState, coordinator: &str, conversation: &str) {
         .unwrap();
 }
 
-/// Refus d’un outil à un délégué (AP-24), à l’appel : la liste ne le montre pas non plus (`hide_from_delegate`).
+/// Refus d’un outil à un délégué, à l’appel : la liste ne le montre pas non plus (`hide_from_delegate`).
 pub fn refuses_delegate(state: &AppState, conversation: &str, name: &str) -> Option<AppError> {
     if !DELEGATE_FORBIDDEN.contains(&name) || !is_delegate_conversation(state, conversation) {
         return None;
     }
     let message = match name {
         "delegate" => crate::i18n::fr("Un agent délégué ne délègue jamais : fais la tâche toi-même, ou rends `needs_information`."),
-        "notebook_write" | "memory_note" => crate::i18n::fr(
-            "Un délégué lit la mémoire et le carnet sans y écrire : mets ce qu’il faut retenir dans ton rapport, ta coordinatrice décide.",
-        ),
-        "request_folder" => crate::i18n::fr(
-            "Un délégué ne demande pas de dossier : dis dans ton rapport (`questions`) le dossier qui te manque, ta coordinatrice le demandera.",
-        ),
-        _ => crate::i18n::fr(
-            "Un délégué ne parle à aucun agent et ne crée ni agent ni automatisation : mets ce besoin dans ton rapport (`questions`), ta coordinatrice décide.",
-        ),
+        _ => crate::i18n::fr("Un délégué n’a pas de fil à lui : ni mission à décider, ni session neuve. Mets ce besoin dans ton rapport."),
     };
     Some(AppError::new(message))
 }
@@ -308,8 +287,8 @@ fn ensure_coordinator(state: &AppState, conversation: &str) -> AppResult<()> {
         return Err(AppError::new("Un agent délégué ne délègue jamais : fais la tâche toi-même, ou rends `needs_information`."));
     }
     let cwd = crate::agents::session::cwd_of(state, conversation).unwrap_or_else(|| space.root.to_string_lossy().to_string());
-    // Un passage d’automatisation ne donne pas « complet » : ses délégués prennent son mode (AP-68).
-    let max_mode = if crate::consents::full(state, conversation) && !passage { "complet" } else { "espace-de-travail" };
+    // Ses délégués prennent son mode, passage compris (AP-68 ; plafond du passage retiré le 2026-12-22).
+    let max_mode = if crate::consents::full(state, conversation) { "complet" } else { "espace-de-travail" };
     record_coordinator(state, conversation, true, &cwd, max_mode, false)?;
     state.emit("agent:coordinator", json!({ "conversation": conversation, "maxMode": max_mode }));
     Ok(())
@@ -1796,7 +1775,7 @@ pub fn tools() -> Vec<Value> {
     vec![
         tool(
             "delegate",
-            "Confie de 1 à 50 tâches à d’autres agents. Chaque tâche : `key` unique, `goal` (objectif complet : le délégué ne voit pas cette conversation ; n’y nomme un skill que si l’utilisateur a demandé explicitement de faire la tâche avec ce skill, sans recopier son contenu ni son chemin), `path` (sous-dossier de ton dossier) ou `folder` ({ id, path } d’un dossier accordé au module), `mode` (« espace-de-travail » par défaut, ou « complet »), `dependsOn` (clés du lot), `provider`, `model` et `effort` facultatifs (par défaut : ceux de ta conversation), `module` (travail sur un module qui a son propre modèle ou qui est secret : le délégué prend le harnais, le modèle et l’effort du module et n’atteint que ce module ; une erreur `module-model` te le demande). Le lot est validé en entier ; une tâche part quand ses dépendances ont réussi. `requestId` rend la même réponse si tu répètes la demande. Termine ton tour ensuite : tu seras relancé avec chaque rapport. À utiliser pour plusieurs parties indépendantes (plusieurs modules), ou pour le travail d’un module qui a son propre modèle ; sinon, pas pour une seule tâche ni un petit travail. Alfred, lui, confie avec `send_to_agent` : il suffit pour une tâche. Seul Alfred confie une tâche à un autre agent (`agent`) ; un agent à fiche ne lance que ses propres délégués, dans son périmètre (sans `provider`, `model`, `module` ni `agent`). Un délégué ne parle à aucun agent. Un passage d’automatisation confie 5 tâches au plus et les attend (`task_status --wait`).",
+            "Confie de 1 à 50 tâches à d’autres agents. Chaque tâche : `key` unique, `goal` (objectif complet : le délégué ne voit pas cette conversation ; n’y nomme un skill que si l’utilisateur a demandé explicitement de faire la tâche avec ce skill, sans recopier son contenu ni son chemin), `path` (sous-dossier de ton dossier) ou `folder` ({ id, path } d’un dossier accordé au module), `mode` (« espace-de-travail » par défaut, ou « complet »), `dependsOn` (clés du lot), `provider`, `model` et `effort` facultatifs (par défaut : ceux de ta conversation), `module` (travail sur un module qui a son propre modèle ou qui est secret : le délégué prend le harnais, le modèle et l’effort du module et n’atteint que ce module ; une erreur `module-model` te le demande). Le lot est validé en entier ; une tâche part quand ses dépendances ont réussi. `requestId` rend la même réponse si tu répètes la demande. Termine ton tour ensuite : tu seras relancé avec chaque rapport. À utiliser pour plusieurs parties indépendantes (plusieurs modules), ou pour le travail d’un module qui a son propre modèle ; sinon, pas pour une seule tâche ni un petit travail. Alfred, lui, confie avec `send_to_agent` : il suffit pour une tâche. Seul Alfred confie une tâche à un autre agent (`agent`) ; un agent à fiche ne lance que ses propres délégués, dans son périmètre (sans `provider`, `model`, `module` ni `agent`). Un délégué ne délègue pas. Un passage d’automatisation confie 5 tâches au plus et les attend (`task_status --wait`).",
             json!({
                 "requestId": { "type": "string" },
                 "tasks": { "type": "array", "minItems": 1, "maxItems": 50, "items": { "type": "object",

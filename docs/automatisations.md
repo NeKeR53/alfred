@@ -40,8 +40,8 @@ Une automatisation ne part d’elle-même que si :
 2. elle est **active**.
 
 - Créée ou modifiée par l’utilisateur dans la page : son geste vaut validation ; elle est active d’office à la création (interrupteur « Active » dans le formulaire).
-- Demandée à Alfred par l’utilisateur, dans le tour en cours : active tout de suite (AP-44 et AP-83 de `docs/agents-et-pastille.md`).
-- Créée ou modifiée autrement par un agent (`create_automation`) : « à valider » et en pause. L’utilisateur clique « Valider et activer ». Si l’agent renvoie la même définition, rien ne change.
+- Créée ou modifiée par un agent (`create_automation`), pour une demande de l’utilisateur, une mission confiée ou un passage : active tout de suite (AP-44 et AP-93 de `docs/agents-et-pastille.md`). Un script dont le fichier change revient à valider ; l’agent le réactive en rappelant `create_automation`.
+- En « Accord à chaque action » : « à valider » et en pause. L’utilisateur clique « Valider et activer ». Si l’agent renvoie la même définition, rien ne change.
 - Proposée avec un agent (`propose_agent`, AP-20 de `docs/agents-et-pastille.md`) : la carte d’accord du cœur la montre (déclencheur, consigne) avec la fiche. L’« Autoriser » de l’utilisateur la valide et l’active dans l’état montré, si elle est nommée dans les `triggers` de la fiche ; changée entre la carte et la réponse, elle reste à valider. Une automatisation déjà active ou en pause n’est pas touchée.
 - Hors de ce cas, l’agent n’a aucun outil pour valider, activer, lire le secret, ni supprimer une automatisation de l’utilisateur.
 - « Exécuter maintenant » marche aussi en pause (geste de l’utilisateur), jamais sans validation.
@@ -95,7 +95,7 @@ Raison : Alfred n’installe aucun service système. Un service macOS (launchd) 
 
 ### A-10. Agent
 
-Commandes de la CLI `alfred` : `create_automation` (créer ou modifier ; active si l’utilisateur vient de la demander à Alfred, sinon à valider, A-3), `list_automations`, `remove_automation` (seulement celles qu’il a créées). Une création affiche une notification « Automatisation … à valider ». `read_journal` accepte `kind: "automation"`. Instructions : `docs/espace/AGENTS.md` (section 2).
+Commandes de la CLI `alfred` : `create_automation` (créer ou modifier ; active, sauf en « Accord à chaque action », A-3), `list_automations`, `remove_automation` (seulement celles qu’il a créées). Une création affiche une notification « Automatisation … à valider ». `read_journal` accepte `kind: "automation"`. Instructions : `docs/espace/AGENTS.md` (section 2).
 
 ### A-11. Interface
 
@@ -139,7 +139,7 @@ Raison : réutiliser les fonctions évite un second moteur d’exécution (le ca
 
 ### A-15. Ce que l’agent fait sans demander, quand personne ne regarde
 
-(Modifié par AP-68 : un agent à fiche garde ses skills, leurs commandes et ses dossiers, avec le mode de son fil. Le cœur répond aux demandes d’accord, `agents/unattended.rs`.)
+(Modifié par AP-68 : un agent à fiche garde ses skills, leurs commandes et ses dossiers, avec le mode de son fil. Le cœur répond aux demandes d’accord, `agents/unattended.rs`. Modifié par AP-93 : le passage a tous les outils `alfred` de son agent, mémoire en écriture et automatisations comprises ; ce qui suit sur « il ne peut pas » et la mémoire est l’historique.)
 
 - **Il peut** : appeler toutes les fonctions de l’espace (`call_function` et leurs outils `fn__…`), attendre un événement (`wait_for_event`), lire et écrire dans son dossier de travail.
 - **Il ne peut pas** : changer la structure de l’espace (pages, modules, clients, accords, automatisations), lire la base des modules. Le périmètre de la commande `alfred` le refuse (module `automatisation:<id>` qui ne correspond à aucun module). Le cœur refuse aussi un skill non coché, l’écriture dans un dossier en lecture seule et `modules/`.

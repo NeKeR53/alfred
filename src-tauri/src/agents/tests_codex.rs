@@ -278,7 +278,6 @@ async fn a_native_sub_agent_gets_the_rule_and_runs_its_task() {
         format!("APPEL {}", json!({ "tool": "spawn_agent", "namespace": "multi_agent_v1", "input": { "message": format!("ENFANT COMMANDE {command}") } }))
     };
     let calls = ASKED.lock().unwrap().len();
-    crate::agent_requests::said("fil-codex", &format!("Lance touch {}", asked.display()));
     chat.call("agents.send", json!({ "text": spawn(format!("touch {}", asked.display())) })).await;
     let before = Instant::now();
     while !asked.exists() {
@@ -295,7 +294,6 @@ async fn a_native_sub_agent_gets_the_rule_and_runs_its_task() {
     state.set_space(Some(space));
     crate::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Essai.", "skills": ["courrier"] })).unwrap();
     chat.until_quiet().await;
-    crate::agent_requests::said("fil-codex", "Lance courrier read");
     chat.call("agents.send", json!({ "text": spawn("courrier read".into()) })).await;
     chat.until(|event| event.to_string().contains("send_to_agent --agent mails")).await;
 
@@ -352,9 +350,7 @@ async fn the_agent_keeps_a_rule_through_codex() {
         let text = |key: &str| opened[key].as_str().unwrap().to_owned();
         Chat { state: state.clone(), events, handle: text("handle"), session: text("sessionId"), token: String::new() }
     };
-    let order = "Retiens : un ticket fini passe toujours à Done.";
     let mut chat = open("fil-regles-codex").await;
-    crate::agent_requests::said("fil-regles-codex", order);
     chat.call("agents.send", json!({ "text": "COMMANDE alfred agent_rules --add 'Un ticket fini passe toujours à Done.'", "clientId": uuid::Uuid::new_v4().to_string() })).await;
     let reply = chat.until(|event| event["status"] == "idle").await;
     println!("réponse : {reply}");

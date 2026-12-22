@@ -228,10 +228,10 @@ fn only_alfred_entrusts_a_task_to_another_agent() {
     assert_eq!(traces(), before + 1, "la mission confiée par Alfred en laisse un");
 }
 
-/// Un délégué, d’Alfred comme d’un agent à fiche, ne parle à aucun agent, ne crée ni agent ni automatisation,
-/// n’écrit ni mémoire ni carnet : chaque outil lui est refusé à l’appel, et n’est pas dans sa liste.
+/// Un délégué, d’Alfred comme d’un agent à fiche, ne délègue pas et n’a pas de fil à lui : ces outils lui sont refusés à
+/// l’appel et absents de sa liste. Le reste lui est ouvert, comme à sa coordinatrice (garde-fous retirés le 2026-12-22).
 #[tokio::test(flavor = "multi_thread")]
-async fn a_delegate_is_refused_every_tool_that_talks_to_agents() {
+async fn a_delegate_has_the_tools_of_its_coordinator_but_no_thread_of_its_own() {
     let (state, _dir) = test_state();
     crate::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Gère les mails." })).unwrap();
     crate::agent_roster::save_by_user(&state, &json!({ "id": "jira", "name": "Jira", "mission": "Gère Jira." })).unwrap();
@@ -241,8 +241,7 @@ async fn a_delegate_is_refused_every_tool_that_talks_to_agents() {
         delegation::set_coordinator(&state, parent, true, &state.space().unwrap().root.to_string_lossy(), "espace-de-travail").unwrap();
         delegation::call(&state, parent, "delegate", &one).unwrap().unwrap();
         attach(&state, claimed(&state, parent)[0]["id"].as_str().unwrap(), child).unwrap();
-        let args = json!({ "agent": "jira", "question": "?", "text": "!", "mission": "m", "reason": "r", "request": "x",
-                           "decision": "confier", "name": "N", "path": "/tmp", "tasks": [{ "key": "b", "goal": "y" }] });
+        let args = json!({ "agent": "jira", "request": "x", "decision": "confier", "tasks": [{ "key": "b", "goal": "y" }] });
         for name in DELEGATE_FORBIDDEN {
             let refused = crate::agent_tools::call_tool(&state, child, name, &args).await.unwrap_err();
             assert!(refused.message.contains("délégué"), "{child} · {name} : {}", refused.message);
@@ -250,11 +249,12 @@ async fn a_delegate_is_refused_every_tool_that_talks_to_agents() {
         let listed: Vec<String> =
             crate::agent_tools::tools(&state, child).iter().filter_map(|tool| tool["name"].as_str().map(str::to_string)).collect();
         assert!(DELEGATE_FORBIDDEN.iter().all(|name| !listed.iter().any(|tool| tool == name)), "{child} : {listed:?}");
+        for open in ["memory_note", "notebook_write", "create_automation"] {
+            assert!(listed.iter().any(|tool| tool == open), "{child} · {open} : {listed:?}");
+        }
+        let noted = crate::agent_tools::call_tool(&state, child, "notebook_write", &json!({ "path": "suivi.md", "text": "Vu." })).await;
+        assert!(noted.is_ok(), "{child} : {noted:?}");
     }
-    // La coordinatrice, elle, garde ses échanges.
-    let listed: Vec<String> =
-        crate::agent_tools::tools(&state, "c-mails").iter().filter_map(|tool| tool["name"].as_str().map(str::to_string)).collect();
-    assert!(listed.iter().any(|tool| tool == "ask_agent") && listed.iter().any(|tool| tool == "request_mission"), "{listed:?}");
 }
 
 /// Un passage d’automatisation délègue : 5 tâches au plus, dans son périmètre (ni agent, ni harnais, ni mode
@@ -291,11 +291,12 @@ async fn an_automation_run_delegates_within_its_limits() {
     for (i, task) in ready.iter().enumerate() {
         attach(&state, task["id"].as_str().unwrap(), &format!("d-tri-{i}")).unwrap();
     }
-    // Le délégué garde le périmètre du passage (A-15) : pas de structure, pas de délégation.
+    // Le délégué garde le passage, avec les outils de son agent (garde-fou retiré le 2026-12-22), mais ne délègue pas.
     assert_eq!(crate::agent_tools::scope_of(&state, "d-tri-0").unwrap().module, "automatisation:tri");
     let names: Vec<String> =
         crate::agent_tools::tools(&state, "d-tri-0").iter().filter_map(|tool| tool["name"].as_str().map(str::to_string)).collect();
-    assert!(!names.iter().any(|name| ["delegate", "create_automation", "memory_note", "space_overview"].contains(&name.as_str())), "{names:?}");
+    assert!(!names.iter().any(|name| name == "delegate"), "{names:?}");
+    assert!(["create_automation", "memory_note"].iter().all(|open| names.iter().any(|name| name == open)), "{names:?}");
     // Un rapport ne relance pas le passage : il attend ses délégués dans son tour.
     for task in &ready[..4] {
         let reported = report(&state, task["id"].as_str().unwrap(), &json!({ "status": "success", "summary": "Trié." }), "").unwrap();

@@ -14,7 +14,7 @@ d’Argos (`~/Workspace/Argos`, Assistant / Agents / Workers), sans son visuel. 
 
 Les trois couches partagent les mêmes fonctions et la même mémoire.
 
-## Qui fait quoi (résumé en vigueur, 2026-12-21)
+## Qui fait quoi (résumé en vigueur, 2026-12-22)
 
 Ce résumé dit la règle actuelle. Une décision plus ancienne qui dit autre chose est remplacée. L’audit et la matrice des
 droits sont dans `docs/audit-agents.md`.
@@ -24,14 +24,17 @@ droits sont dans `docs/audit-agents.md`.
 | Alfred | Il dirige. Dans l’ordre : l’agent dont le métier **ou les skills** couvrent la demande ; sinon une petite tâche, lui-même ; sinon un worker. Si le besoin peut revenir, il propose un agent. | Six appels par message. Jamais le skill d’un agent. Il ne construit pas : c’est Builder. | AP-35, AP-82, AP-85 |
 | Agent | Tout ce que ses skills et ses accès permettent, dans son fil comme en automatisation, avec le mode d’Alfred. | Sa fiche, et le mode que l’utilisateur pose sur son fil. | AP-44, AP-67, AP-68 |
 | Worker | Un sous-agent natif du harnais, lancé dans la conversation : le travail confié, avec ses droits. | Les refus de sa conversation. Il s’arrête avec elle. | AP-87 |
-| Délégué | Conversation à part, seulement pour une page, une conversation marquée, un passage ou un module à son modèle. | Il ne parle à aucun agent, ne crée rien et n’écrit pas la mémoire. | AP-22 à AP-25, AP-68, AP-87 |
+| Délégué | Conversation à part, seulement pour une page, une conversation marquée, un passage ou un module à son modèle. | Les outils de sa coordinatrice, sauf déléguer encore. | AP-22, AP-25, AP-68, AP-87, AP-93 |
 
 - **Choisir.** Par ce que les skills savent faire, pas par le nom de l’agent. Une fiche trop étroite s’élargit et se
   renomme, sans doublon et sans nouveau droit (AP-85).
 - **Donner un ordre.** L’utilisateur le fait : son message, la mission qu’Alfred ou un agent transmet, l’automatisation
   qu’il a validée. Une mission confiée vaut demande de l’utilisateur. Alfred ne renvoie jamais l’utilisateur vers un
   agent : il confie et rend compte. (AP-86 est retiré le 2026-12-22.)
-- **Donner un droit.** Seuls les mots de l’utilisateur le font (AP-83).
+- **Donner un droit, créer un agent ou une automatisation.** Toute demande le fait : l’utilisateur, une mission
+  confiée, un passage. Seule l’autonomie « Accord à chaque action » montre une carte (AP-93).
+- **Garde-fous.** Un agent est libre dans son périmètre. La liste de ce qui refuse encore, et pourquoi :
+  `docs/garde-fous.md`.
 - **Arrêter.** « Arrêter » coupe tout ce qui a été lancé (AP-80, AP-81).
 - **Envoyer.** L’accord avant un envoi par une fonction reste celui de la fiche (AP-5).
 
@@ -1271,6 +1274,8 @@ d’un agent existant sans les mots de l’utilisateur, AP-83.)
 
 ### AP-21. Un passage d’automatisation lit la mémoire et prévient
 
+*Modifié par AP-93 : un passage a les outils de son agent, mémoire en écriture comprise.*
+
 - Le périmètre d’un passage (`automatisation:<id>`, A-15) ajoute `memory_search`, `memory_read` et `notify`. Raison :
   « prépare un brouillon avec ce que tu sais de moi » demande la mémoire, et l’utilisateur doit savoir qu’un brouillon
   l’attend. `memory_note` reste refusé (pas d’écriture sans personne, comme A-22), et la structure de l’espace aussi.
@@ -1350,6 +1355,8 @@ une tâche à un autre agent à fiche et contourner AP-8. Trou confirmé.
 - Une page, un passage d’automatisation et Builder ne confient pas non plus de tâche à un agent.
 
 ### AP-24. Un délégué ne parle à aucun agent
+
+*Remplacé par AP-93 : un délégué a les outils de sa coordinatrice ; il ne délègue pas et n’a pas de fil à lui.*
 
 Ce que faisait le code : la liste d’un délégué n’avait pas `ask_agent`, `tell_agent`, `send_to_agent`,
 `request_mission`, `decide_mission` ni `request_folder`, et la CLI refusait ce qui n’est pas dans la liste. Mais le
@@ -1702,6 +1709,8 @@ proposer d’en créer un ».
 - Limite : c’est une consigne au modèle, pas un refus du cœur.
 
 ### AP-44. Tous les droits par défaut, actif dès la demande
+
+*Modifié par AP-93 : « l’accord reste » ne vaut plus qu’en « Accord à chaque action ».*
 
 Demande (2026-12-21) : « par défaut l’agent a le droit de tout faire » ; « si c’est le user qui demande c’est par défaut
 activé ». Remplace, pour ce cas, la carte d’accord d’AP-20 et le « naît à valider » des automatisations.
@@ -2225,6 +2234,8 @@ doit pas faire beaucoup de sous-tâches » ; « pourquoi Alfred a ces droits alo
 
 ### AP-83. Seule une demande de l’utilisateur donne un droit
 
+*Remplacé par AP-93 : toute demande donne un droit, sans citer l’utilisateur ; seule « Accord à chaque action » garde la carte.*
+
 Trouvé par l’audit (`docs/audit-agents.md`, écarts 3, 4, 5 et 10). Complète AP-44.
 
 - **Avant.** Le cœur jugeait la conversation, pas le message. Après un seul message d’un agent, le fil d’Alfred ne comptait
@@ -2246,6 +2257,8 @@ Trouvé par l’audit (`docs/audit-agents.md`, écarts 3, 4, 5 et 10). Complète
   fichier, aucun chemin hors du carnet.
 
 ### AP-85. Choisir un agent par ce qu’il sait faire, et élargir sa fiche
+
+*Modifié par AP-93 : `widen_agent` marche aussi pendant une mission confiée.*
 
 Demande (2026-12-21) : « Si j’ai un agent Mail et que je demande de lire mon calendrier, il passe par l’agent Mail, il n’est
 pas débile : il renomme l’agent Mail en agent Outlook, parce qu’il s’est gouré au début. »
@@ -2417,6 +2430,8 @@ Demande (2026-12-22) : « si Alfred montre 10 photos, ou un PowerPoint, ça ne r
 
 ### AP-88. Les règles de travail d’un agent, par-dessus un skill générique
 
+*Modifié par AP-93 : une règle se garde aussi pendant une mission, un passage ou chez un délégué.*
+
 Demande (2026-12-21) : « Les skills sont très génériques. Je gère mes tickets de telle manière, je les formate ainsi, pour un
 ticket fini je le passe à tel état. » Analyse : `docs/analyse-regles-metier-agent.md`.
 
@@ -2526,6 +2541,28 @@ d’Alfred. Le routage n’est que le premier usage d’un mécanisme commun de 
 - **Non vérifié** : Windows (Vulkan ou processeur), le vrai harnais (Claude Code, Codex, OpenCode) qui appelle `reroute`,
   `learned_correct` et `agent_examples`, la vraie app, le téléchargement tout seul dans la vraie app. Le mode vocal continu (`live_request`) ne passe pas par l’aiguilleur. Le visuel
   (« → Mails », ligne de Réglages) attend la maquette.
+
+### AP-93. Un agent est libre dans son périmètre
+
+Demande (2026-12-22) : « Il y a trop de garde-fous qui empêchent de faire les choses proprement. Je veux juste que chaque
+agent puisse évoluer dans son contexte, son périmètre. » Suit le retrait d’AP-86. Inventaire complet : `docs/garde-fous.md`.
+
+- **Principe.** Dans son périmètre (ses skills, son dossier, ses automatisations, ses outils), un agent n’a ni refus, ni
+  carte, ni question. Une mission confiée par Alfred, un agent ou un worker vaut demande de l’utilisateur. L’autonomie
+  choisie est respectée. Un refus reste seulement s’il protège quelque chose de réel et qu’Alexandre l’a voulu.
+- **Retiré.**
+  - Créer ou étendre un agent, créer une automatisation : actif pour toute demande, plus seulement pour un message de
+    l’utilisateur à Alfred (`acts_without_card` remplace `asked_by_user`). Fin de « l’accord reste » d’AP-44.
+  - Un nouveau droit d’un agent existant ne demande plus les mots de l’utilisateur (AP-83, paramètre `approval`).
+  - `widen_agent` et `agent_rules` marchent aussi pendant une mission, un passage ou chez un délégué.
+  - Un délégué a les outils de sa coordinatrice : parler aux agents, créer, écrire mémoire et carnet, demander un
+    dossier. Il ne délègue pas et n’a pas de fil à lui (`delegate`, `decide_mission`, `fresh_start`).
+  - Un passage d’automatisation a les outils de son agent, plus seulement mémoire en lecture, `notify` et `ask_user`
+    (AP-21, A-15). La revue (A-29) garde son périmètre.
+  - Les délégués d’un passage prennent son mode : « complet » en Autonomie totale.
+  - `edit_module` : sans carte en Autonomie totale.
+- **Gardé.** « Accord à chaque action » montre toujours ses cartes. Le reste, et les questions pour Alexandre :
+  `docs/garde-fous.md`.
 
 ## Ordre de réalisation
 

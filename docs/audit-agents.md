@@ -137,6 +137,8 @@ Vérifiées par les tests du cœur et de l’interface. Les numéros AP renvoien
 
 ## 6. Matrice des droits après correction
 
+*Modifiée par AP-93 (2026-12-22) : création, droits et outils des délégués et des passages. Inventaire à jour : `docs/garde-fous.md`.*
+
 `oui` : sans carte. `mode` : comme le mode d’Alfred (section 2, « Ce que chaque autonomie permet »), sauf limite posée par
 l’utilisateur sur le fil.
 
