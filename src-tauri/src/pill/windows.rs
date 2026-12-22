@@ -528,8 +528,11 @@ pub fn show_pill(app: &AppHandle, focus: bool) {
     }
 }
 
-/// `NSFloatingWindowLevel`, celui de `always_on_top`, plus un : la pastille passe au-dessus du calque.
-const PILL_LEVEL: isize = 4;
+/// Niveau du calque : celui que tao donne à `always_on_top` (5, et pas le 3 de `NSFloatingWindowLevel`). Alfred le pose
+/// lui-même : l’écart avec la pastille ne dépend pas de tao.
+const OVERLAY_LEVEL: isize = 5;
+/// La pastille passe au-dessus du calque.
+const PILL_LEVEL: isize = OVERLAY_LEVEL + 1;
 
 /// Comportement d’espace d’un panneau flottant (`NSWindowCollectionBehavior`) : sur tous les espaces
 /// (`CanJoinAllSpaces`), y compris celui d’une app en plein écran (`FullScreenAuxiliary`). Retire ce qui les contredit :
@@ -797,7 +800,7 @@ pub fn show_overlay(app: &AppHandle) {
     match build(app, &overlay_spec(), screen.map(|(at, _)| at), screen.map(|(_, size)| size)) {
         Ok(window) => {
             crate::webview::harden(&window);
-            float(&window, &overlay_spec(), None);
+            float(&window, &overlay_spec(), Some(OVERLAY_LEVEL));
             let handle = app.clone();
             window.on_window_event(move |event| {
                 if matches!(event, tauri::WindowEvent::Focused(true)) {
