@@ -2915,6 +2915,21 @@ Maquette validée par Alexandre le 2026-12-22. Le socle porte le dessin (D-760 �
 - **Repliée.** Une colonne d’icônes de 52 px, avec les mêmes entrées dans le même ordre.
 - **Où.** `src/shell/AppShell.tsx`, `src/features/roster/editRequest.ts`, `src/features/palette/store.ts`.
 
+### AP-106. La conversation : le travail sur une ligne, tout le reste sur la saisie
+
+Maquette validée par Alexandre le 2026-12-22. Le socle porte le dessin (D-740 à D-749) ; Alfred donne le contenu.
+
+- **Travail.** Une ligne par suite d’outils, pour 3 outils comme pour 70 : une icône et un nombre par sorte, les échecs en rouge, la
+  durée. En cours : l’action du moment, au présent. Un tour sans outil n’a pas de ligne.
+- **Détail d’un outil.** Il s’ouvre sous sa ligne, dans la conversation, jamais à droite : lignes trouvées, texte lu, essais en carrés,
+  pages web. Une modification de fichier montre un lien, jamais ses lignes (aucune différence Git).
+- **Sur la saisie.** Dans cet ordre : le plan, les messages en attente, la question ou l’accord. Le plan s’agrandit au survol. Réponse
+  arrêtée ou en erreur : le plan est en pause, avec « Reprendre ».
+- **Repères.** Un trait par demande, à gauche. Le survol en donne la liste ; un clic y remonte.
+- **Voix.** L’onde suit le niveau réel du micro.
+- **Clavier.** Entrée envoie maintenant ; ⌘/Ctrl + Entrée met en file. Rien ne change.
+- **Où.** `src/features/agent/` : `Activities.tsx`, `lib/activityOutput.ts`, `Transcript.tsx`, `Composer.tsx`, `QueueList.tsx`, `AgentChat.tsx`.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -2982,6 +2997,7 @@ Maquette validée par Alexandre le 2026-12-22. Le socle porte le dessin (D-760 �
 63. AP-100 : la fiche dit les skills, les modules, les autorisations et le micro.
 64. AP-102 : la fiche règle le harnais : skills, outils et serveurs MCP.
 65. AP-103 : la bande de gauche : recherche en haut, agents en bas.
+66. AP-106 : la conversation : travail sur une ligne, plan, file et question sur la saisie.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
