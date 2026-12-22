@@ -61,6 +61,11 @@ export const aiModels = {
   readFailed: "Les modèles d’IA n’ont pas pu être lus",
   download: (retry: boolean, size: string) => `${retry ? "Réessayer" : "Télécharger"} (${size})`,
   downloadNotStarted: "Le téléchargement du modèle n’a pas commencé",
+  learned: {
+    label: "Décisions apprises · Laya 0.5",
+    description: (size: string) => `Apprend de vos choix à quel agent va une demande. Sur cet ordinateur · ${size}`,
+    readFailed: (error: string) => `L’état du modèle n’a pas pu être lu : ${error}`,
+  },
   featuresTitle: "Par fonctionnalité",
   featuresDescription: "Chacune suit le réglage par défaut, ou a le sien : un seul modèle, téléchargé s’il manque.",
   localStateFailed: "L’état des modèles locaux n’a pas pu être lu",

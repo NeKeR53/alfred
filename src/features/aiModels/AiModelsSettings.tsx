@@ -13,11 +13,14 @@ import type { AiSetupStep } from "../setup/api";
 import { formatSize } from "../space/BackupsSection";
 import {
   type AiProviders,
+  downloadLearnedModel,
   downloadLocalModel,
   type FeatureStatus,
+  type LearnedModel,
   type LocalModels,
   type ModuleProviders,
   providerName,
+  readLearnedModel,
   readLocalModels,
   readModuleProviders,
   readProviders,
@@ -135,6 +138,68 @@ function featureTag(feature: FeatureStatus, local: LocalModels | undefined, prov
     : { label: t.toDownload, tone: "warning" };
 }
 
+/**
+ * Ligne « Décisions apprises · Laya 0.5 », sous « Décisions » : le modèle de l’aiguilleur de la pastille (AP-91). Il se
+ * télécharge seul en arrière-plan (`learned/model.rs`) ; « Télécharger » le lance tout de suite, ou le reprend.
+ */
+function learnedRow(
+  learned: LearnedModel | undefined,
+  error: string | undefined,
+  download: () => void,
+): Setting | null {
+  const t = messages().aiModels;
+  if (!learned) {
+    if (!error) return null;
+    return {
+      id: "feature-learned",
+      type: "item",
+      label: t.learned.label,
+      ...featureTile("decisions"),
+      description: t.learned.readFailed(error),
+    };
+  }
+  const size = learned.sizeMb * 1024 * 1024;
+  const progress =
+    learned.status === "downloading"
+      ? learned.total
+        ? t.progress(formatSize(learned.received ?? 0), formatSize(learned.total))
+        : t.downloadingNow
+      : learned.error
+        ? t.downloadFailed(learned.error)
+        : (learned.damaged ?? "");
+  const tag: Tag =
+    learned.status === "downloading"
+      ? { label: t.tags.downloading, tone: "info" }
+      : learned.status === "ready"
+        ? { label: t.tags.ready, tone: "success" }
+        : { label: t.tags.toDownload, tone: "warning" };
+  return {
+    id: "feature-learned",
+    type: "item",
+    label: t.learned.label,
+    ...featureTile("decisions"),
+    description: `${t.learned.description(formatSize(size))}${progress ? ` · ${progress}` : ""}`,
+    tags: [tag],
+    actions:
+      learned.status === "missing" || learned.status === "damaged"
+        ? [
+            {
+              id: "download",
+              label: t.download(Boolean(learned.error || learned.damaged), formatSize(size)),
+              onPress: download,
+            },
+          ]
+        : [],
+  };
+}
+
+/** La ligne du modèle de l’aiguilleur, juste sous « Décisions » : une seconde option de cette fonctionnalité. */
+function withLearned(rows: Setting[], learned: Setting | null): Setting[] {
+  const at = rows.findIndex((row) => row.id === "feature-decisions");
+  if (!learned || at < 0) return rows;
+  return [...rows.slice(0, at + 1), learned, ...rows.slice(at + 1)];
+}
+
 /** Pourquoi un module utilise ce qu’il utilise. */
 function describeStep(step: AiSetupStep): string {
   const t = messages().aiModels.step;
@@ -179,7 +244,8 @@ function useAiModels(only?: string): RubricView {
   const [providers, setProviders] = useLastKnown<AiProviders | undefined>("ia/fournisseurs", undefined);
   const [locals, setLocals] = useLastKnown<LocalModels[] | undefined>("ia/modeles-locaux", undefined);
   const [modules, setModules] = useLastKnown<ModuleProviders["modules"] | undefined>("ia/modules", undefined);
-  const [errors, setErrors] = useState<{ providers?: string; locals?: string; modules?: string }>({});
+  const [learned, setLearned] = useLastKnown<LearnedModel | undefined>("ia/decisions-apprises", undefined);
+  const [errors, setErrors] = useState<{ providers?: string; locals?: string; modules?: string; learned?: string }>({});
   const openForm = useOpenForm();
   const t = useT();
   const m = t.aiModels;
@@ -211,11 +277,21 @@ function useAiModels(only?: string): RubricView {
       setErrors((current) => ({ ...current, modules: message }));
     }
   }, [setModules]);
+  const loadLearned = useCallback(async () => {
+    try {
+      setLearned(await readLearnedModel());
+      setErrors((current) => ({ ...current, learned: undefined }));
+    } catch (failure) {
+      const message = errorMessage(failure);
+      setErrors((current) => ({ ...current, learned: message }));
+    }
+  }, [setLearned]);
   const loadAll = useCallback(() => {
     void loadProviders();
     void loadLocals();
     void loadModules();
-  }, [loadProviders, loadLocals, loadModules]);
+    void loadLearned();
+  }, [loadProviders, loadLocals, loadModules, loadLearned]);
 
   useEffect(() => {
     loadAll();
@@ -235,12 +311,14 @@ function useAiModels(only?: string): RubricView {
         }
         loadAll();
       }),
+      // Le modèle de l’aiguilleur : son état seul, relu à chaque annonce (avancement compris).
+      onNativeEvent("learned:changed", () => void loadLearned()),
       onCoreCatchUp(loadAll),
     ];
     return () => {
       for (const stop of stops) stop?.();
     };
-  }, [loadAll, setLocals]);
+  }, [loadAll, loadLearned, setLocals]);
 
   /** Une action des modales : l’échec se dit en message, puis tout se relit. */
   const run = (work: () => Promise<unknown>, failure: string) => {
@@ -346,7 +424,10 @@ function useAiModels(only?: string): RubricView {
     description: m.featuresDescription,
     statusColumn: true,
     isLoading: !providers && !errors.providers,
-    settings: featureRows,
+    settings: withLearned(
+      featureRows,
+      learnedRow(learned, errors.learned, () => run(downloadLearnedModel, m.downloadNotStarted)),
+    ),
     content: errors.locals ? (
       <Alert tone="warning" title={m.localStateFailed}>
         {errors.locals}

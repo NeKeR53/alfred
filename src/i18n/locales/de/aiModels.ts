@@ -63,6 +63,12 @@ export const aiModels: typeof reference = {
   readFailed: "Die KI-Modelle konnten nicht gelesen werden",
   download: (retry: boolean, size: string) => `${retry ? "Erneut versuchen" : "Herunterladen"} (${size})`,
   downloadNotStarted: "Der Download des Modells hat nicht begonnen",
+  learned: {
+    label: "Gelernte Entscheidungen · Laya 0.5",
+    description: (size: string) =>
+      `Lernt aus Ihren Entscheidungen, an welchen Agenten eine Anfrage geht. Auf diesem Computer · ${size}`,
+    readFailed: (error: string) => `Der Zustand des Modells konnte nicht gelesen werden: ${error}`,
+  },
   featuresTitle: "Pro Funktion",
   featuresDescription:
     "Jede folgt der Standardeinstellung oder hat ihre eigene: ein einziges Modell, heruntergeladen, wenn es fehlt.",

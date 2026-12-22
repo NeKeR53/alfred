@@ -116,6 +116,20 @@ export const downloadLocalModel = (capability: string, model: string) =>
 export const removeLocalModel = (capability: string, model: string) =>
   invoke<LocalModels>("ai.removeLocalModel", { capability, model });
 
+/** Modèle des décisions apprises (Laya 0.5), qui choisit l’agent d’une demande de la pastille : `learned/model.rs`. */
+export interface LearnedModel {
+  model: string;
+  sizeMb: number;
+  status: "missing" | "downloading" | "ready" | "damaged";
+  received: number | null;
+  total: number | null;
+  error: string | null;
+  damaged: string | null;
+}
+
+export const readLearnedModel = () => invoke<LearnedModel>("learned.model");
+export const downloadLearnedModel = () => invoke<LearnedModel>("learned.download");
+
 /** Hôte d’une adresse, pour les phrases. */
 export function hostOf(address: string): string {
   try {

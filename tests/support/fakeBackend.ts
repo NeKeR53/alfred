@@ -101,6 +101,15 @@ export class FakeBackend {
   readonly calls: Call[] = [];
   /** Commandes que le faux ne connaît pas : un test les vérifie vides, pour que le faux reste honnête. */
   readonly unknown: string[] = [];
+  learned: {
+    model: string;
+    sizeMb: number;
+    status: "missing" | "downloading" | "ready" | "damaged";
+    received: number | null;
+    total: number | null;
+    error: string | null;
+    damaged: string | null;
+  } = { model: "laya-0.5", sizeMb: 858, status: "missing", received: null, total: null, error: null, damaged: null };
   readonly events: Array<{ name: string; payload: unknown }> = [];
   readonly settings = new Map<string, unknown>();
   /** Thèmes de l’utilisateur, par nom de fichier (sans `.json`) : leur contenu JSON. */
@@ -806,6 +815,12 @@ export class FakeBackend {
       error: null,
       damaged: null,
     }),
+    // Modèle de l’aiguilleur de la pastille (AP-91) : pas encore téléchargé.
+    "learned.model": () => ({ ...this.learned }),
+    "learned.download": () => {
+      this.learned = { ...this.learned, status: "downloading", received: 0, total: 858 * 1024 * 1024 };
+      return { ...this.learned };
+    },
     "ocr.model": () => ({
       model: "PaddlePaddle PP-OCRv6 small",
       sizeMb: 30,

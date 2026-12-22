@@ -63,6 +63,12 @@ export const aiModels: typeof reference = {
   readFailed: "No se han podido leer los modelos de IA",
   download: (retry: boolean, size: string) => `${retry ? "Reintentar" : "Descargar"} (${size})`,
   downloadNotStarted: "La descarga del modelo no ha empezado",
+  learned: {
+    label: "Decisiones aprendidas · Laya 0.5",
+    description: (size: string) =>
+      `Aprende de sus elecciones a qué agente va una petición. En este ordenador · ${size}`,
+    readFailed: (error: string) => `No se ha podido leer el estado del modelo: ${error}`,
+  },
   featuresTitle: "Por función",
   featuresDescription: "Cada una sigue el ajuste predeterminado o tiene el suyo: un solo modelo, descargado si falta.",
   localStateFailed: "No se ha podido leer el estado de los modelos locales",

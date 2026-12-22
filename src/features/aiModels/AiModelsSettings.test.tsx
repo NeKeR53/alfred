@@ -17,7 +17,7 @@ import { forgetLastKnown } from "../../shell/lastKnown";
 import type { AiSetupStep } from "../setup/api";
 import { pressRowAction, renderSections } from "../space/sections.test-helper";
 import { useAiModelsRubric, useAiModelsSections } from "./AiModelsSettings";
-import type { AiProviders, FeatureStatus, LocalModels, ModuleProviders } from "./api";
+import type { AiProviders, FeatureStatus, LearnedModel, LocalModels, ModuleProviders } from "./api";
 
 function feature(capability: string, extra: Partial<FeatureStatus> = {}): FeatureStatus {
   return {
@@ -62,6 +62,7 @@ let providers: AiProviders;
 let locals: LocalModels[];
 let modules: ModuleProviders["modules"];
 let calls: { command: string; args: Record<string, unknown> }[];
+let learned: LearnedModel;
 
 beforeEach(() => {
   forgetLastKnown();
@@ -92,6 +93,15 @@ beforeEach(() => {
     }),
   ];
   modules = [];
+  learned = {
+    model: "laya-0.5",
+    sizeMb: 858,
+    status: "missing",
+    received: null,
+    total: null,
+    error: null,
+    damaged: null,
+  };
   vi.mocked(onNativeEvent).mockImplementation(() => () => {});
   vi.mocked(invoke).mockImplementation(async (command, args) => {
     calls.push({ command, args: (args ?? {}) as Record<string, unknown> });
@@ -126,6 +136,11 @@ beforeEach(() => {
         return locals[1];
       case "ai.setModuleProvider":
         return { steps: [] };
+      case "learned.model":
+        return learned;
+      case "learned.download":
+        learned = { ...learned, status: "downloading", received: 0, total: 858 * 1024 * 1024 };
+        return learned;
       default:
         throw new Error(`Commande inattendue : ${command}`);
     }
@@ -184,6 +199,45 @@ it("suit l’avancement d’un téléchargement par les annonces du cœur, sans 
   act(() => announce?.({ capability: "transcription", downloading: null }));
   await waitFor(() => expect(reads()).toBe(before + 1));
   expect(await screen.findByText("Suit le réglage par défaut · Local · Whisper turbo")).toBeInTheDocument();
+});
+
+it("les décisions apprises (Laya 0.5) ont leur ligne sous « Décisions » : état, téléchargement, avancement", async () => {
+  let announce: (() => void) | undefined;
+  vi.mocked(onNativeEvent).mockImplementation((event, handler) => {
+    if (event === "learned:changed") announce = () => handler(null);
+    return () => {};
+  });
+  providers.providers.splice(1, 0, feature("decisions"));
+  const user = userEvent.setup();
+  renderSections(useAiModelsSections, "Modèles d’IA");
+  const description = "Apprend de vos choix à quel agent va une demande. Sur cet ordinateur · 858 Mo";
+  expect(await screen.findByText(description)).toBeInTheDocument();
+  const labels = screen.getAllByText(/^(Décisions|Décisions apprises · Laya 0\.5|Transcription de la parole)$/);
+  expect(labels.map((label) => label.textContent)).toEqual([
+    "Décisions",
+    "Décisions apprises · Laya 0.5",
+    "Transcription de la parole",
+  ]);
+  await pressRowAction(user, "Décisions apprises · Laya 0.5", "Télécharger (858 Mo)");
+  await waitFor(() => expect(calls.some((call) => call.command === "learned.download")).toBe(true));
+  learned = { ...learned, received: 429 * 1024 * 1024 };
+  act(() => announce?.());
+  expect(await screen.findByText(`${description} · Téléchargement : 429 Mo sur 858 Mo.`)).toBeInTheDocument();
+  learned = { ...learned, status: "ready", received: null, total: null };
+  act(() => announce?.());
+  expect(await screen.findByText(description)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Télécharger \(858 Mo\)/ })).not.toBeInTheDocument();
+});
+
+it("l’état des décisions apprises illisible se dit dans leur ligne, jamais comme une absence", async () => {
+  const answer = vi.mocked(invoke).getMockImplementation();
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === "learned.model") throw new Error("le cœur a refusé");
+    return answer?.(command, args);
+  });
+  providers.providers.splice(1, 0, feature("decisions"));
+  renderSections(useAiModelsSections, "Modèles d’IA");
+  expect(await screen.findByText("L’état du modèle n’a pas pu être lu : le cœur a refusé")).toBeInTheDocument();
 });
 
 it("passe une fonctionnalité de Local à une API : fournisseur et clé, liste des modèles, essai, puis rangement", async () => {

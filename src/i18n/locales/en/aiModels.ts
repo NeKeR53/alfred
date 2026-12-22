@@ -62,6 +62,11 @@ export const aiModels: typeof reference = {
   readFailed: "The AI models could not be read",
   download: (retry: boolean, size: string) => `${retry ? "Retry" : "Download"} (${size})`,
   downloadNotStarted: "The model download did not start",
+  learned: {
+    label: "Learned decisions · Laya 0.5",
+    description: (size: string) => `Learns from your choices which agent a request goes to. On this computer · ${size}`,
+    readFailed: (error: string) => `The model state could not be read: ${error}`,
+  },
   featuresTitle: "By feature",
   featuresDescription: "Each follows the default setting, or has its own: a single model, downloaded if missing.",
   localStateFailed: "The status of local models could not be read",

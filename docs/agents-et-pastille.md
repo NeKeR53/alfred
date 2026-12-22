@@ -2470,7 +2470,7 @@ ticket fini je le passe à tel état. » Analyse : `docs/analyse-regles-metier-a
 
 Demande (2026-12-21, 2026-12-22) : une demande de la pastille sûre d’aller à un agent y part tout de suite, sans tour
 d’Alfred. Le routage n’est que le premier usage d’un mécanisme commun de **décisions apprises**. Analyse :
-`docs/analyse-decision-rapide.md`. Maquette : `docs/maquettes/aiguilleur.html` (en attente de validation).
+`docs/analyse-decision-rapide.md`. Maquette : `docs/maquettes/aiguilleur.html`, validée par Alexandre le 2026-12-22.
 
 - **Le modèle** (`src-tauri/src/learned/`). Laya 0.5 porté en Rust : le lecteur Qwen3.5-0.8B (GGUF Q8_0, 834 Mo) par le
   llama.cpp déjà embarqué (`crates/llamavl-sys`, API `vr_*` qui lit les couches 13 et 19), le moteur vega-U (14,3 M
@@ -2548,8 +2548,17 @@ d’Alfred. Le routage n’est que le premier usage d’un mécanisme commun de 
   jamais (la pastille passe chez Alfred en moins de 2,5 s), et un vrai modèle (tests ignorés `tests_golden`, à lancer
   avec `ALFRED_LAYA_GGUF` et `ALFRED_LAYA_ENGINE`).
 - **Non vérifié** : Windows (Vulkan ou processeur), le vrai harnais (Claude Code, Codex, OpenCode) qui appelle `reroute`,
-  `learned_correct` et `agent_examples`, la vraie app, le téléchargement tout seul dans la vraie app. Le mode vocal continu (`live_request`) ne passe pas par l’aiguilleur. Le visuel
-  (« → Mails », ligne de Réglages) attend la maquette.
+  `learned_correct` et `agent_examples`, la vraie app, le téléchargement tout seul dans la vraie app. Le mode vocal
+  continu (`live_request`) ne passe pas par l’aiguilleur.
+- **Réglages, fait.** Réglages › Modèles d’IA, sous « Décisions » : la ligne « Décisions apprises · Laya 0.5 », avec la
+  même tuile. Sous-titre « Apprend de vos choix à quel agent va une demande. Sur cet ordinateur · 858 Mo », puis
+  l’avancement ou l’erreur. État : À télécharger, Téléchargement, Prêt. « Télécharger (858 Mo) » dans ses actions quand
+  le modèle manque ou est abîmé. Lecture par `learned.model`, relue à chaque `learned:changed` ; un échec de lecture se
+  dit dans la ligne. Le téléchargement tout seul reste (60f3e78).
+- **Pastille, hors design.** « → Mails » en petit à droite des mots de l’utilisateur, quand l’aiguilleur confie la
+  demande ; la flèche suit une correction (« → Agenda ») ; aucune flèche sans certitude. `FloatingAnswer` (socle-ui
+  7.11.0, et encore 7.13.0) n’a pas de place pour une destination : rien de local, la flèche attend `/design propose`
+  (une option facultative de `FloatingAnswer`, par exemple `target: { name }`). Le cœur ne l’envoie pas encore.
 
 ### AP-93. Un agent est libre dans son périmètre
 
@@ -2681,7 +2690,8 @@ agents).
 52. AP-90 : les contenus au centre, une fenêtre chacun, sans bouton.
 53. AP-88 : les règles de travail d’un agent, par-dessus un skill générique.
 54. AP-89 : la pastille montre pourquoi Alfred se tait.
-55. AP-91 : un aiguilleur local qui apprend d’Alfred, premier usage des décisions apprises (cœur fait, visuel en attente de la maquette).
+55. AP-91 : un aiguilleur local qui apprend d’Alfred, premier usage des décisions apprises (cœur et Réglages faits ;
+    flèche de la pastille hors design, en attente de socle-ui).
 56. AP-92 : une suite se montre en présentation.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
