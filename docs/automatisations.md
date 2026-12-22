@@ -125,6 +125,11 @@ Raison : Alexandre veut « pas de if/else/switch case, mais pas loin ». Une com
 
 Raison : réutiliser les fonctions évite un second moteur d’exécution (le cadre des fonctions TypeScript, le pont des scripts, l’environnement Python par module).
 
+**Ajout (2026-12-22, AP-97) : le script gardé d’un agent.** `function` accepte aussi « <agent>/scripts/<nom>.ts », comme
+action et comme étape. L’agent écrit « scripts/<nom>.ts » ; Alfred ajoute l’agent. Il n’y a pas de second moteur : le script
+tourne en Code Mode (`agent_scripts.rs`, `code_mode::execute_for_agent`), avec la fiche de son agent. Détail : AP-97 de
+`docs/agents-et-pastille.md`.
+
 ### A-14. Action agentique : une conversation neuve, lancée par la coquille
 
 - Rust prépare le passage : un identifiant de conversation neuf (`auto-…`), son **périmètre**, son dossier de travail (`.alfred/automations/<id>/` dans l’espace, hors git). Il demande ensuite à la coquille de la lancer (`automation:agent`) et attend son issue.

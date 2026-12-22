@@ -58,7 +58,7 @@ pub fn trigger_owners(state: &AppState) -> Owners {
 }
 
 /// Responsable en vigueur : celui choisi, sinon l’agent que l’action lance, sinon la fiche qui la prend pour
-/// déclencheur, sinon Alfred. Un agent qui n’existe plus rend la main à Alfred.
+/// déclencheur, sinon l’agent dont elle lance un script gardé (AP-97), sinon Alfred. Un agent qui n’existe plus rend la main à Alfred.
 pub fn owner_of(automation: &Automation, owners: &Owners) -> String {
     let launched = automation.action.agent_run().and_then(|run| run.agent);
     let chosen = automation
@@ -66,7 +66,8 @@ pub fn owner_of(automation: &Automation, owners: &Owners) -> String {
         .as_deref()
         .or(launched)
         .map(str::to_string)
-        .or_else(|| owners.triggers.get(&automation.id).cloned());
+        .or_else(|| owners.triggers.get(&automation.id).cloned())
+        .or_else(|| automation.action.script_agent().map(str::to_string));
     match chosen {
         Some(owner) if owners.known.contains(&owner) => owner,
         _ => crate::agent_roster::ALFRED.to_string(),
@@ -619,7 +620,7 @@ pub(super) fn reviews(state: &Arc<AppState>, space: &Space, all: &[Automation], 
 /// Correction de la revue (outil `create_automation` dans le périmètre `automatisation:<id>:revue`) : vérifiée comme
 /// une création, puis appliquée tout de suite dans tout mode (2026-12-22, `docs/garde-fous.md`). La version d’avant
 /// reste au Journal.
-pub fn apply_correction(state: &AppState, reviewed: &str, args: &Value) -> AppResult<Value> {
+pub fn apply_correction(state: &AppState, reviewer: &str, reviewed: &str, args: &Value) -> AppResult<Value> {
     if opt_arg::<String>(args, "id")?.is_some_and(|id| id != reviewed) {
         return Err(AppError::new(format!("Une revue ne corrige que l’automatisation revue, « {reviewed} ».")));
     }
@@ -631,7 +632,8 @@ pub fn apply_correction(state: &AppState, reviewed: &str, args: &Value) -> AppRe
     let (previous, candidate) = {
         let db = lock_db(state)?;
         let previous = existing(&db, &space_key(&space), reviewed)?;
-        let candidate = from_args(args, Some(&previous), "agent", &[])?;
+        let mut candidate = from_args(args, Some(&previous), "agent", &[])?;
+        candidate.action.qualify_scripts(&space, reviewer);
         (previous, candidate)
     };
     if candidate.fingerprint(&space) == previous.fingerprint(&space) && candidate.name == previous.name && candidate.supervision == previous.supervision {

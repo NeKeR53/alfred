@@ -88,9 +88,13 @@ struct Chat {
 
 impl Chat {
     async fn open(state: &Arc<AppState>, conversation: &str, cwd: &std::path::Path, resume: Option<&str>) -> Self {
+        Self::open_as(state, conversation, cwd, resume, "auto").await
+    }
+
+    async fn open_as(state: &Arc<AppState>, conversation: &str, cwd: &std::path::Path, resume: Option<&str>, autonomy: &str) -> Self {
         let events = state.events.subscribe();
         let args = json!({
-            "provider": "opencode", "cwd": cwd, "conversation": conversation, "model": "faux/m", "autonomy": "auto",
+            "provider": "opencode", "cwd": cwd, "conversation": conversation, "model": "faux/m", "autonomy": autonomy,
             "resumeSessionId": resume,
         });
         let before = Instant::now();
@@ -378,5 +382,71 @@ async fn an_enclosed_agent_reads_only_its_folders() {
     assert!(read.contains("permission.rejected"), "{read}");
     for chat in [&chat, &again, &alfred] {
         chat.call("agents.close", json!({})).await;
+    }
+}
+
+/// AP-97 : un agent d’OpenCode, sans « Services en ligne », garde un script, le lance et le met dans une automatisation, par
+/// la vraie CLI `alfred`, dans chaque mode d’accord, depuis l’espace et depuis le dossier d’un passage. Puis le passage tourne.
+/// `cargo build && ALFRED_TEST_EXE=$PWD/target/debug/alfred cargo test --lib agents::tests_opencode::a_kept -- --ignored --nocapture`.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "lance le vrai opencode du poste et la CLI alfred"]
+async fn a_kept_script_runs_and_enters_an_automation() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let model = format!("http://{}/v1", listener.local_addr().unwrap());
+    let app = axum::Router::new().route("/v1/chat/completions", axum::routing::post(completion));
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let dir = tempfile::tempdir().unwrap();
+    let _servers = Servers;
+    let root = dir.path().canonicalize().unwrap();
+    // Node et opencode se cherchent dans le PATH du shell de connexion, lu avant de changer HOME.
+    assert!(super::resolve_program("node").is_some());
+    for name in ["XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"] {
+        std::env::set_var(name, root.join(name));
+    }
+    std::env::set_var("HOME", root.join("home"));
+    let provider = json!({
+        "npm": "@ai-sdk/openai-compatible", "name": "Faux", "options": { "baseURL": model, "apiKey": "x" },
+        "models": { "m": { "name": "m", "limit": { "context": 100_000, "output": 4000 } } },
+    });
+    std::env::set_var("OPENCODE_CONFIG_CONTENT", json!({ "provider": { "faux": provider } }).to_string());
+    let state = AppState::new(&root.join("data")).unwrap();
+    let space = crate::space::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
+    let skill = space.root.join("skills/outlookessai/scripts");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(skill.join("../SKILL.md"), "---\nname: outlookessai\ndescription: Mails.\n---\n").unwrap();
+    std::fs::write(skill.join("compteessai.py"), "import json, sys\nprint(json.dumps({'total': int(sys.argv[1])}))\n").unwrap();
+    let cwd = space.root.clone();
+    let passage = cwd.join(".alfred/automations/essai");
+    std::fs::create_dir_all(&passage).unwrap();
+    state.set_space(Some(space));
+    crate::server::start(state.clone()).await.unwrap();
+    crate::code_mode::testing::host(&state);
+    crate::agent_roster::save_by_user(
+        &state,
+        &json!({ "id": "outlook", "name": "Outlook", "mission": "Lit les mails.", "skills": ["outlookessai"], "provider": "opencode", "capabilities": ["automations"] }),
+    )
+    .unwrap();
+    let shell = |command: String| format!("APPEL {}", json!({ "tool": "shell", "input": { "command": command } }));
+    for (from, folder) in [("espace", &cwd), ("passage", &passage)] {
+        for mode in ["auto", "ask", "workspace", "strict"] {
+            let conversation = format!("c-{from}-{mode}");
+            crate::agent_roster::bind(&state, &conversation, "outlook").unwrap();
+            let mut chat = Chat::open_as(&state, &conversation, folder, None, mode).await;
+            let kept = chat.ask(&shell("alfred notebook_write --path scripts/releve.ts 'return (await api.skills.compteessai([input.n])).json;'".into())).await;
+            assert!(kept.contains("saved"), "{conversation} : {kept}");
+            let ran = chat.ask(&shell("alfred run scripts/releve.ts --input '{\"n\": 3}'".into())).await;
+            assert!(ran.contains("total") && ran.contains('3'), "{conversation} : {ran}");
+            let action = json!({ "name": conversation, "trigger": { "kind": "webhook" }, "action": { "kind": "steps", "steps": [
+                { "function": "scripts/releve.ts", "input": { "n": 2 } },
+                { "function": "scripts/releve.ts", "input": { "n": 5 }, "when": "$prev.total > 1" }
+            ] } });
+            let made = chat.ask(&shell(format!("alfred create_automation --json '{action}'"))).await;
+            assert!(made.contains("active"), "{conversation} : {made}");
+            chat.call("agents.close", json!({})).await;
+            let done = crate::automations::handle(&state, "automations.runNow", &json!({ "id": conversation })).await.unwrap().unwrap();
+            assert_eq!(done["output"]["total"], 5, "{conversation} : {done}");
+            println!("{conversation} : gardé, lancé, automatisé, passage réussi");
+        }
     }
 }

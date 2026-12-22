@@ -26,7 +26,7 @@ pub(crate) fn scope_of(state: &AppState, conversation: &str) -> Option<AgentScop
 
 /// Passage d’une automatisation, hors revue (A-29) : l’agent y a les outils de son fil, bornés par sa fiche, et plus
 /// seulement ceux du passage (garde-fou retiré le 2026-12-22, `docs/garde-fous.md`).
-fn plain_passage(scope: &AgentScope) -> bool {
+pub(crate) fn plain_passage(scope: &AgentScope) -> bool {
     scope.module.starts_with("automatisation:") && crate::automations::reviewed(&scope.module).is_none()
 }
 
@@ -812,7 +812,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "create_automation",
-            "Crée (ou modifie, avec `id`) une automatisation de l’utilisateur. Déclencheur (`trigger`) : planning cron (`{ \"kind\": \"cron\", \"cron\": \"0 8 * * 1-5\" }`, heure locale), appel HTTP local avec secret (`{ \"kind\": \"webhook\" }` : un service ou un autre processus du poste) ou script de l’espace (`{ \"kind\": \"script\" }`, SDK `automations.trigger(id, data)`). Action (`action`) : `steps` (fonctions dans l’ordre ; dans `input`, un texte qui vaut `$prev`, `$event` ou `$steps.N`, suivi d’un chemin `.cle.0`, est remplacé par la valeur lue ; `when` et `stopIf` : une seule comparaison, « $prev.total > 0 », opérateurs == != > >= < <= contient existe vide non-vide ; `onError: \"continue\"` pour poursuivre après un échec ; une étape peut appeler une capacité d’Alfred au lieu d’une fonction, `capability` : `ai.decide` (oui/non sur un texte, entrée `text`, `question`), `ai.oneShot` (`instruction`, `context`, `schema`), `shell.notify` (`title`, `description`, `tone`) ; la dernière étape peut lancer un agent, `agent` : `{ id?, instruction, maxMinutes?, conversation?, page? }`, `id` d’un agent à fiche, omis pour toi ; son `input` (références) part en contexte, vide : la sortie de l’étape d’avant ; avec `when`, il ne part que si le résultat le demande), `script` (une fonction de module qui enchaîne les autres par le SDK, avec sa logique) ou `agent` (une conversation avec toi, sans surveillance : consigne fixe, données du déclencheur, appel des fonctions seulement, `maxMinutes` de 1 à 120, 15 par défaut ; `conversation` pour poster dans une conversation existante plutôt qu’en ouvrir une à chaque passage ; `page` pour que ce soit l’agent d’une page, réglé comme elle : sa consigne, ses fonctions, son dossier, son modèle et les skills de son module). Forme courte : `function` (+ `input`, `instance`) pour une seule fonction. Chaque fonction reçoit aussi `event`. Une étape peut aussi demander à l’utilisateur (`ask` : carte de la pastille, sa réponse `{ answer, choice }` est `$prev` ; sans réponse à temps, le passage s’arrête). Responsable (`owner`) : l’agent qui répond de l’automatisation et reçoit le compte rendu de chaque passage, sans tour ; omis : l’agent que l’action lance, sinon toi. `supervision` : `exceptions` (un échec, ou `exceptionIf` vraie, le lance avec le compte rendu), `review` (`daily`, `weekly` : il relit les passages et applique sa correction), `notify` (prévenir l’utilisateur quand elle agit). Un échec prévient toujours l’utilisateur. Elle est active tout de suite, dans tout mode, que la demande vienne de l’utilisateur, d’une mission confiée ou d’un passage ; une modification aussi. Ne demande jamais de la valider. Tu ne vois jamais son secret. Rien ne tourne quand Alfred est fermé.",
+            "Crée (ou modifie, avec `id`) une automatisation de l’utilisateur. Déclencheur (`trigger`) : planning cron (`{ \"kind\": \"cron\", \"cron\": \"0 8 * * 1-5\" }`, heure locale), appel HTTP local avec secret (`{ \"kind\": \"webhook\" }` : un service ou un autre processus du poste) ou script de l’espace (`{ \"kind\": \"script\" }`, SDK `automations.trigger(id, data)`). Action (`action`) : `steps` (fonctions dans l’ordre, ou scripts gardés de ton carnet, `\"function\": \"scripts/<nom>.ts\"` ; dans `input`, un texte qui vaut `$prev`, `$event` ou `$steps.N`, suivi d’un chemin `.cle.0`, est remplacé par la valeur lue ; `when` et `stopIf` : une seule comparaison, « $prev.total > 0 », opérateurs == != > >= < <= contient existe vide non-vide ; `onError: \"continue\"` pour poursuivre après un échec ; une étape peut appeler une capacité d’Alfred au lieu d’une fonction, `capability` : `ai.decide` (oui/non sur un texte, entrée `text`, `question`), `ai.oneShot` (`instruction`, `context`, `schema`), `shell.notify` (`title`, `description`, `tone`) ; la dernière étape peut lancer un agent, `agent` : `{ id?, instruction, maxMinutes?, conversation?, page? }`, `id` d’un agent à fiche, omis pour toi ; son `input` (références) part en contexte, vide : la sortie de l’étape d’avant ; avec `when`, il ne part que si le résultat le demande), `script` (une fonction de module qui enchaîne les autres par le SDK, ou un script gardé, avec sa logique) ou `agent` (une conversation avec toi, sans surveillance : consigne fixe, données du déclencheur, appel des fonctions seulement, `maxMinutes` de 1 à 120, 15 par défaut ; `conversation` pour poster dans une conversation existante plutôt qu’en ouvrir une à chaque passage ; `page` pour que ce soit l’agent d’une page, réglé comme elle : sa consigne, ses fonctions, son dossier, son modèle et les skills de son module). Forme courte : `function` (+ `input`, `instance`) pour une seule fonction ou un seul script gardé. Chacun reçoit aussi `event`. Un script gardé (`scripts/<nom>.ts` ; celui d’un autre agent : `<agent>/scripts/<nom>.ts`) tourne sans modèle, avec les droits et les skills de son agent, 60 s au plus ; ce qu’il rend par `return { … }` est `$prev` ; sa version du moment tourne à chaque passage. Pour un relevé suivi d’un jugement : le script en première étape, puis l’étape `agent` avec `when`. Une étape peut aussi demander à l’utilisateur (`ask` : carte de la pastille, sa réponse `{ answer, choice }` est `$prev` ; sans réponse à temps, le passage s’arrête). Responsable (`owner`) : l’agent qui répond de l’automatisation et reçoit le compte rendu de chaque passage, sans tour ; omis : l’agent que l’action lance, sinon toi. `supervision` : `exceptions` (un échec, ou `exceptionIf` vraie, le lance avec le compte rendu), `review` (`daily`, `weekly` : il relit les passages et applique sa correction), `notify` (prévenir l’utilisateur quand elle agit). Un échec prévient toujours l’utilisateur. Elle est active tout de suite, dans tout mode, que la demande vienne de l’utilisateur, d’une mission confiée ou d’un passage ; une modification aussi. Ne demande jamais de la valider. Tu ne vois jamais son secret. Rien ne tourne quand Alfred est fermé.",
             json!({
                 "id": { "type": "string", "description": "Pour modifier une automatisation existante. Omis : tiré du nom." },
                 "name": { "type": "string", "description": "Ce que fait l’automatisation, en quelques mots." },
@@ -822,7 +822,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
                     "properties": {
                         "kind": { "enum": ["steps", "script", "agent"] },
                         "steps": { "type": "array", "maxItems": 20, "items": { "type": "object", "properties": {
-                            "function": { "type": "string" },
+                            "function": { "type": "string", "description": "« module/fonction », ou ton script gardé « scripts/<nom>.ts »." },
                             "capability": { "enum": ["ai.decide", "ai.oneShot", "shell.notify"], "description": "Capacité d’Alfred appelée à la place d’une fonction." },
                             "ask": {
                                 "type": "object",
@@ -850,7 +850,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
                             "input": { "type": "object" }, "instance": { "type": "string" },
                             "when": { "type": "string" }, "stopIf": { "type": "string" }, "onError": { "enum": ["stop", "continue"] },
                         } } },
-                        "function": { "type": "string", "description": "Script : « module/fonction »." },
+                        "function": { "type": "string", "description": "Script : « module/fonction », ou ton script gardé « scripts/<nom>.ts »." },
                         "input": { "type": "object" },
                         "instruction": { "type": "string", "description": "Agent : la consigne." },
                         "maxMinutes": { "type": "integer", "minimum": 1, "maximum": 120 },
@@ -1751,7 +1751,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
         // l’utilisateur ; il n’y écrit rien. Les capacités d’un agent à fiche restent celles de sa fiche.
         if let (Some(reviewed), "create_automation") = (crate::automations::reviewed(&scope.module), name) {
             // A-29 : la correction s’applique tout de suite (2026-12-22).
-            return crate::automations::apply_correction(state, reviewed, args);
+            return crate::automations::apply_correction(state, &crate::agent_roster::agent_of(state, conversation), reviewed, args);
         }
         if scope.module.starts_with("automatisation:") && PASSAGE_TOOLS.contains(&name) {
             if let Some(refused) = crate::agent_capabilities::refuses(state, conversation, name) {
@@ -2156,7 +2156,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
         }
         "vault_store" => crate::agent_setup::store_secret(state, args).await,
         "validate_client" => crate::agent_setup::validate_client(state, args).await,
-        "create_automation" => crate::automations::save_from(state, args),
+        "create_automation" => crate::automations::save_from(state, &crate::agent_roster::agent_of(state, conversation), args),
         "list_automations" => crate::automations::agent_list(state),
         "automation_reports" => crate::automations::reports_for_agent(state, conversation, args),
         "look_at_image" => {

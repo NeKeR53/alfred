@@ -128,14 +128,18 @@ pub fn fence_of(space: &Space, skills: &[String], home: &Option<PathBuf>) -> Ski
 /// conversation sans agent, ou une fiche qui ne peut pas travailler (retirée, illisible) : la coquille ne l’a alors
 /// pas rattachée et la conversation est revenue à Alfred.
 pub fn skill_fence(state: &AppState, conversation: &str) -> Option<SkillFence> {
-    let agent = crate::agent_roster::agent_of(state, conversation);
+    skill_fence_of(state, &crate::agent_roster::agent_of(state, conversation))
+}
+
+/// Clôture d’un agent, sans conversation (son script gardé dans une automatisation, AP-97).
+pub fn skill_fence_of(state: &AppState, agent: &str) -> Option<SkillFence> {
     if agent == ALFRED || agent == BUILDER {
         return None;
     }
-    let found = crate::agent_roster::usable(state, &agent).ok()?;
+    let found = crate::agent_roster::usable(state, agent).ok()?;
     let space = state.space().ok()?;
-    let folders = crate::agent_folders::fence_folders(state, &agent);
-    Some(SkillFence { agent, folders, ..fence_of(&space, &found.definition.skills, &crate::dispatch::home_dir()) })
+    let folders = crate::agent_folders::fence_folders(state, agent);
+    Some(SkillFence { agent: agent.to_string(), folders, ..fence_of(&space, &found.definition.skills, &crate::dispatch::home_dir()) })
 }
 
 #[cfg(test)]

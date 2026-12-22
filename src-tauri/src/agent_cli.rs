@@ -209,7 +209,8 @@ pub async fn handle(state: &Arc<AppState>, conversation: &str, body: &Value) -> 
     if rest.iter().any(|value| value == "--help" || value == "-h") {
         return Ok(Value::String(command_help(state, conversation, &command)?));
     }
-    // `alfred api` et `alfred run` portent la capacité « Services en ligne » : un agent à fiche sans elle ne les a pas.
+    // `alfred api` et `alfred call` portent la capacité « Services en ligne » : un agent à fiche sans elle ne les a pas.
+    // `alfred run` est à tous (AP-97) : ses appels aux modules sont jugés un par un (`code_mode.rs`).
     if crate::code_mode::COMMANDS.iter().any(|(name, _, _)| *name == command) && crate::agent_tools::tool_scope(state, conversation).is_none() {
         if let Some(refused) = crate::agent_capabilities::refuses(state, conversation, &command) {
             return Err(refused);
@@ -323,6 +324,37 @@ fn unquoted_json() -> AppError {
     AppError::new("JSON illisible : le terminal a retiré ses guillemets. Écris l’objet complet dans un fichier et passe `--json @fichier`.")
 }
 
+/// Entrée donnée en option (`--input`) : du JSON, `-` (entrée standard) ou `@fichier`. Un objet simple passe aussi sans
+/// ses guillemets (`{n:3,depuis:2026-12-01}`), tel qu’il arrive de PowerShell et cmd ; une valeur ambiguë est refusée,
+/// jamais devinée.
+pub(crate) fn json_input(raw: &str, stdin: Option<&str>, cwd: Option<&Path>) -> AppResult<Value> {
+    let unreadable = || AppError::new("`--input` attend du JSON. Le terminal a pu retirer ses guillemets (PowerShell, cmd) : écris l’objet dans un fichier et passe `--input @fichier`.");
+    let text = if raw == "-" {
+        stdin.ok_or_else(|| AppError::new("`-` lit l’entrée standard, qui est vide."))?.to_string()
+    } else if let Some(file) = raw.strip_prefix('@') {
+        let path = cwd.map(|cwd| cwd.join(file)).unwrap_or_else(|| PathBuf::from(file));
+        std::fs::read_to_string(&path).map_err(|error| AppError::new(format!("Lecture de {} impossible : {error}", path.display())))?
+    } else {
+        raw.to_string()
+    };
+    let text = text.trim_start_matches('\u{feff}').trim();
+    if let Ok(value) = serde_json::from_str(text).or_else(|_| serde_json::from_str(&text.replace("\\\"", "\""))) {
+        return Ok(value);
+    }
+    let inner = text.strip_prefix('{').and_then(|text| text.strip_suffix('}')).ok_or_else(unreadable)?;
+    let mut object = Map::new();
+    for pair in inner.split(',') {
+        let (key, value) = pair.split_once(':').ok_or_else(unreadable)?;
+        let (key, value) = (key.trim(), value.trim());
+        let plain = |text: &str| !text.is_empty() && !text.contains([':', '{', '}', '[', ']', '"', '\'', '\\']) && !text.contains(char::is_whitespace);
+        if !plain(key) || !plain(value) {
+            return Err(unreadable());
+        }
+        object.insert(key.to_string(), serde_json::from_str(value).unwrap_or_else(|_| json!(value)));
+    }
+    Ok(Value::Object(object))
+}
+
 /// Une liste : en JSON, ou des mots sans guillemets (`[a, b]`, `a, b`, une seule valeur), tels qu’ils arrivent de
 /// PowerShell et cmd. Une option de liste se répète aussi (`--choices Oui --choices Non`).
 fn list_value(schema: &Value, raw: &str) -> AppResult<Value> {
@@ -401,8 +433,9 @@ pub(crate) fn parse_args(tool: &Value, argv: &[String], stdin: Option<&str>, cwd
             } else {
                 raw
             };
-            match serde_json::from_str::<Value>(&text) {
+            match serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')) {
                 Ok(Value::Object(object)) => args.extend(object),
+                Err(_) if text.trim_start().starts_with('{') && !text.contains('"') => return Err(unquoted_json()),
                 _ => return Err(AppError::new("`--json` attend un objet JSON.")),
             }
             continue;
@@ -461,6 +494,8 @@ pub(crate) fn parse_args(tool: &Value, argv: &[String], stdin: Option<&str>, cwd
     if name == "view" && positional.len() == 2 && !flags.contains_key("view") && !args.contains_key("view") {
         flags.insert("view".into(), Value::String(positional.pop().unwrap_or_default()));
     }
+    // `alfred notebook_write --path scripts/a.ts "…"` : une valeur sans nom prend la première place encore libre.
+    let order: Vec<String> = order.into_iter().filter(|property| !flags.contains_key(property)).collect();
     if positional.len() > order.len() {
         return Err(AppError::new(format!(
             "Trop d’arguments sans nom pour `{name}` ({}). Usage : {}. Une valeur qui contient des espaces se met entre guillemets ; les autres passent en `--option valeur`.",
@@ -776,6 +811,44 @@ mod tests {
         assert_eq!(parsed["ranks"], json!([1, 2]));
         let refused = parse_args(&ask, &argv(&["Q ?", "--items", "[{title:Un", "mail}]"]), None, None).unwrap_err();
         assert!(refused.message.contains("--json @fichier"), "{}", refused.message);
+    }
+
+    /// La forme que donnent les consignes : le chemin en option, le texte sans nom.
+    #[test]
+    fn a_plain_value_takes_the_first_free_place() {
+        let argv = |values: &[&str]| values.iter().map(|value| value.to_string()).collect::<Vec<_>>();
+        let write = json!({ "name": "notebook_write", "inputSchema": { "type": "object", "required": ["path", "text"], "properties": {
+            "path": { "type": "string" }, "text": { "type": "string" }, "append": { "type": "boolean" },
+        } } });
+        let wanted = json!({ "path": "scripts/a.ts", "text": "return 1;" });
+        for values in [
+            &["--path", "scripts/a.ts", "return 1;"][..],
+            &["return 1;", "--path", "scripts/a.ts"],
+            &["scripts/a.ts", "return 1;"],
+            &["scripts/a.ts", "--text", "return 1;"],
+        ] {
+            assert_eq!(parse_args(&write, &argv(values), None, None).unwrap(), wanted, "{values:?}");
+        }
+        assert!(parse_args(&write, &argv(&["--path", "a.ts", "--text", "b", "c"]), None, None).is_err());
+        let refused = parse_args(&write, &argv(&["--json", "{path:a.ts,text:b}"]), None, None).unwrap_err();
+        assert!(refused.message.contains("--json @fichier"), "{}", refused.message);
+    }
+
+    #[test]
+    fn an_input_survives_powershell() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("entree.json"), "\u{feff}{ \"n\": 3 }").unwrap();
+        let read = |raw: &str| json_input(raw, Some("{\"n\":4}"), Some(dir.path()));
+        assert_eq!(read(r#"{"n": 3}"#).unwrap(), json!({ "n": 3 }));
+        assert_eq!(read(r#"{\"n\": 3}"#).unwrap(), json!({ "n": 3 }));
+        assert_eq!(read("{n: 3, depuis: 2026-12-01, tout: true}").unwrap(), json!({ "n": 3, "depuis": "2026-12-01", "tout": true }));
+        assert_eq!(read("@entree.json").unwrap(), json!({ "n": 3 }));
+        assert_eq!(read("-").unwrap(), json!({ "n": 4 }));
+        assert_eq!(read("[1,2]").unwrap(), json!([1, 2]));
+        for ambiguous in ["{objet: Bonjour, note: a:b}", "{nom: Jean Paul}", "{a:}", "{a:{b:1}}", "{n: 3", "{a:1,b}"] {
+            let error = read(ambiguous).unwrap_err();
+            assert!(error.message.contains("--input @fichier"), "{ambiguous} : {}", error.message);
+        }
     }
 
     /// De bout en bout par le pont : l’aide est courte, une commande a son détail, une page se place avec des

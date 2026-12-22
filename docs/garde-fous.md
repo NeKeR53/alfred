@@ -58,6 +58,10 @@ Refus vus mais justes, hors de la frontière : l’accès de macOS à `chat.db` 
 le passage Telegram qui « n’a pas le droit de lire votre messagerie » (les mails ne sont pas dans ses skills ; une autre
 session lui fait confier la demande à Alfred).
 
+Refus d’un script gardé, corrigé le 2026-12-22 (AP-97) : `alfred run` exigeait « Services en ligne », même pour un script
+qui n’appelle que des skills ; un passage ne lisait aucun état partagé. La case de la fiche juge maintenant chaque appel à
+un module, pas le lancement du script.
+
 ## Retirés, premier passage (`eb94f10`, `4bbf986`)
 
 Ce tableau dit l’état après ce passage. Le second passage, plus bas, va plus loin.

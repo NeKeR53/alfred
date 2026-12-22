@@ -44,8 +44,8 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     (
         "run",
-        "alfred run <fichier.ts | -> [--input '{…}'] [--examples] [--again <id>] [--save module/nom] [--description …] [--params '[…]'] [--new]",
-        "Code Mode. Exécute du TypeScript qui enchaîne des lectures : `await api.module.fonction(entrée)`, `await api.call(\"module/fonction\", entrée)`, `await api.states.get(\"module/etat\", { params })`, `await api.skills.<commande>([\"arg\", …], { stdin })` (la commande d’un skill qui t’est permis, lancée par le cœur avec les mêmes règles que dans ton shell ; rend `{ code, stdout, stderr, json }`). Le code est le corps d’une fonction asynchrone : `await`, `return` et `console.log` permis, `input` vaut `--input`, pas d’import. Il tourne sans réseau ni disque. Rend `result` (la valeur rendue), `logs` et `calls`. Une lecture part tout de suite ; une écriture (fonction qui n’est pas `effect: read`) part aussi tout de suite, sauf en « Accord à chaque action » : là, elle attend l’accord de l’utilisateur, par une carte dans la conversation (90 s au plus, sinon rien n’est écrit) ; il peut l’accorder pour toute la conversation. Si tes consignes ou tes règles disent de demander avant un envoi, suis-les : Alfred ne le fait pas pour toi. Limites : 60 s, 50 appels, 20 000 caractères de sortie. `--examples` : les fonctions de connecteur rendent leurs données d’exemple, sans joindre le service. Écrire le code dans un fichier, ou `alfred run - <<'EOF'` … `EOF` (une commande `alfred` seule passe sans demande d’accord). Chaque exécution est gardée 7 jours (`alfred runs`) : `--again <id>` la relance (avec son entrée, ou `--input`). `--save module/nom` garde une exécution réussie comme vraie fonction du module (une écriture si elle a écrit) (`--save nom` : dans le module le plus appelé, sinon `mes-scripts`) ; acceptée tout de suite ; en « Accord à chaque action », une écriture attend une fois l’accord de l’utilisateur. Avant de garder, généraliser : chaque valeur en dur (identifiant, date, seuil, nom de projet, filtre) devient un paramètre lu dans `input`, déclaré par `--params '[{\"id\":\"equipe\",\"description\":\"Équipe suivie\",\"default\":\"Data\",\"example\":\"Ventes\"}]'` : description et défaut obligatoires (le défaut vaut quand l’appelant ne le donne pas). Un script proche d’un script gardé (mêmes appels, code voisin) est refusé : généraliser celui-là et le garder sous son nom. `--save` sur un nom déjà gardé met la fonction à jour : ses paramètres restent, un nouveau champ d’entrée a un défaut, ses anciens tests restent et doivent passer, un test s’ajoute pour les nouveaux paramètres. `--new` : garder à part un script vraiment différent.",
+        "alfred run <fichier.ts | scripts/nom.ts | -> [--input '{…}' | @fichier] [--examples] [--again <id>] [--save module/nom] [--description …] [--params '[…]'] [--new]",
+        "Code Mode. Exécute du TypeScript qui enchaîne des lectures : `await api.module.fonction(entrée)`, `await api.call(\"module/fonction\", entrée)`, `await api.states.get(\"module/etat\", { params })`, `await api.skills.<commande>([\"arg\", …], { stdin })` (la commande d’un skill qui t’est permis, lancée par le cœur avec les mêmes règles que dans ton shell ; rend `{ code, stdout, stderr, json }`). Le code est le corps d’une fonction asynchrone : `await`, `return` et `console.log` permis, `input` vaut `--input` (sous PowerShell, qui retire les guillemets d’un JSON : `--input @fichier.json`), pas d’import. `scripts/<nom>.ts` : un script de ton carnet, d’où que tu lances la commande. Il tourne sans réseau ni disque. Rend `result` (la valeur rendue), `logs` et `calls`. Une lecture part tout de suite ; une écriture (fonction qui n’est pas `effect: read`) part aussi tout de suite, sauf en « Accord à chaque action » : là, elle attend l’accord de l’utilisateur, par une carte dans la conversation (90 s au plus, sinon rien n’est écrit) ; il peut l’accorder pour toute la conversation. Si tes consignes ou tes règles disent de demander avant un envoi, suis-les : Alfred ne le fait pas pour toi. Limites : 60 s, 50 appels, 20 000 caractères de sortie. `--examples` : les fonctions de connecteur rendent leurs données d’exemple, sans joindre le service. Écrire le code dans un fichier, ou `alfred run - <<'EOF'` … `EOF` (une commande `alfred` seule passe sans demande d’accord). Chaque exécution est gardée 7 jours (`alfred runs`) : `--again <id>` la relance (avec son entrée, ou `--input`). `--save module/nom` garde une exécution réussie comme vraie fonction du module (une écriture si elle a écrit) (`--save nom` : dans le module le plus appelé, sinon `mes-scripts`) ; acceptée tout de suite ; en « Accord à chaque action », une écriture attend une fois l’accord de l’utilisateur. Avant de garder, généraliser : chaque valeur en dur (identifiant, date, seuil, nom de projet, filtre) devient un paramètre lu dans `input`, déclaré par `--params '[{\"id\":\"equipe\",\"description\":\"Équipe suivie\",\"default\":\"Data\",\"example\":\"Ventes\"}]'` : description et défaut obligatoires (le défaut vaut quand l’appelant ne le donne pas). Un script proche d’un script gardé (mêmes appels, code voisin) est refusé : généraliser celui-là et le garder sous son nom. `--save` sur un nom déjà gardé met la fonction à jour : ses paramètres restent, un nouveau champ d’entrée a un défaut, ses anciens tests restent et doivent passer, un test s’ajoute pour les nouveaux paramètres. `--new` : garder à part un script vraiment différent.",
     ),
     (
         "call",
@@ -58,6 +58,9 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
 /// Exécution en cours : ce que ses requêtes peuvent faire, et ce qu’elles ont fait.
 struct Run {
     conversation: String,
+    /// Agent dont une automatisation lance le script gardé (AP-97) : ses droits se lisent sur sa fiche, sans conversation
+    /// ouverte. `None` : ceux de la conversation.
+    owner: Option<String>,
     scope: Option<AgentScope>,
     js: String,
     /// Échéance : repoussée du temps passé à attendre un accord.
@@ -611,7 +614,23 @@ fn api_with(state: &Arc<AppState>, conversation: &str, argv: &[String], full_max
 // --- Exécution -----------------------------------------------------------------------------------------------
 
 /// Source à exécuter : un fichier (relatif au dossier de l’agent) ou l’entrée standard.
-fn source(positional: &[String], stdin: Option<&str>, cwd: Option<&Path>) -> AppResult<String> {
+/// Morceaux d’un objet donné à `--input`, jusqu’à son accolade.
+fn cut_input(argv: &[String], first: &str) -> String {
+    let start = argv.iter().position(|token| token == "--input").map_or(argv.len(), |at| at + 1);
+    let mut whole = String::new();
+    for token in argv.iter().skip(start) {
+        if !whole.is_empty() {
+            whole.push(' ');
+        }
+        whole.push_str(token);
+        if token.ends_with('}') {
+            return whole;
+        }
+    }
+    first.to_string()
+}
+
+fn source(state: &AppState, conversation: &str, positional: &[String], stdin: Option<&str>, cwd: Option<&Path>) -> AppResult<String> {
     match positional.first().map(String::as_str) {
         None | Some("-") => stdin
             .map(str::to_string)
@@ -619,6 +638,15 @@ fn source(positional: &[String], stdin: Option<&str>, cwd: Option<&Path>) -> App
             .ok_or_else(|| AppError::new("Donne le code : `alfred run fichier.ts`, ou `alfred run -` avec le code sur l’entrée standard.")),
         Some(file) => {
             let path = cwd.map(|cwd| cwd.join(file)).unwrap_or_else(|| Path::new(file).to_path_buf());
+            // `alfred run scripts/a.ts` : le script du carnet de l’agent, d’où que parte la commande. Un chemin Windows
+            // entier perd ses barres obliques inverses dans un shell `sh`.
+            let named = file.replace('\\', "/");
+            if !path.is_file() && named.trim_start_matches("./").starts_with("scripts/") {
+                let space = state.space()?;
+                let agent = crate::agent_roster::agent_of(state, conversation);
+                let kept = crate::agent_scripts::file(&space, &crate::agent_scripts::qualify(&space, &agent, &named))?;
+                return std::fs::read_to_string(&kept).map_err(|error| AppError::new(format!("Lecture de {} impossible : {error}", kept.display())));
+            }
             std::fs::read_to_string(&path).map_err(|error| AppError::new(format!("Lecture de {} impossible : {error}", path.display())))
         }
     }
@@ -655,7 +683,11 @@ async fn run_command(
     let (positional, named) = options_with(argv, &["input", "again", "save", "description", "params"], &["examples", "new"])?;
     let text = |name: &str| named.get(name).and_then(Value::as_str).map(str::to_string);
     let input = match text("input") {
-        Some(raw) => Some(serde_json::from_str(&raw).map_err(|_| AppError::new("`--input` attend du JSON."))?),
+        Some(raw) => {
+            // Sans ses guillemets, un objet arrive coupé à chaque espace, après le fichier : il se recolle.
+            let rest = if raw.starts_with('{') && !raw.ends_with('}') { cut_input(argv, &raw) } else { raw };
+            Some(crate::agent_cli::json_input(&rest, stdin, cwd)?)
+        }
         None => None,
     };
     let (code, input) = match text("again") {
@@ -666,7 +698,7 @@ async fn run_command(
             let stored = crate::kept_scripts::load(state, &id)?;
             (stored.code, input.unwrap_or(stored.input))
         }
-        None => (source(&positional, stdin, cwd)?, input.unwrap_or_else(|| json!({}))),
+        None => (source(state, conversation, &positional, stdin, cwd)?, input.unwrap_or_else(|| json!({}))),
     };
     let examples = named.contains_key("examples");
     let started = std::time::Instant::now();
@@ -678,6 +710,10 @@ async fn run_command(
     let mut shown = outcome?;
     shown["run"] = json!(id);
     if let (Some(target), Some(id)) = (text("save"), &id) {
+        // Garder une fonction de module demande l’accès aux modules ; garder un script au carnet, non.
+        if let Some(refused) = crate::agent_capabilities::refuses(state, conversation, "call") {
+            return Err(refused);
+        }
         let stored = crate::kept_scripts::load(state, id)?;
         let params = match text("params") {
             Some(raw) => serde_json::from_str(&raw).map_err(|_| {
@@ -693,20 +729,57 @@ async fn run_command(
 
 /// Exécute `code` pour la conversation : `{ result, logs, calls, ms }`, et les appels faits.
 pub async fn execute(state: &Arc<AppState>, conversation: &str, code: &str, input: Value, examples: bool) -> (AppResult<Value>, Vec<String>) {
-    match execute_inner(state, conversation, code, input, examples).await {
-        Ok((outcome, calls)) => (outcome, calls),
+    let who = Who { conversation: conversation.to_string(), owner: None, scope: crate::agent_tools::scope_of(state, conversation) };
+    match execute_inner(state, who, code, input, examples).await {
+        Ok((answer, calls, ms)) => (answer.and_then(|answer| shape(answer, &calls, ms)), calls),
         Err(error) => (Err(error), Vec::new()),
     }
 }
 
-async fn execute_inner(state: &Arc<AppState>, conversation: &str, code: &str, input: Value, examples: bool) -> AppResult<(AppResult<Value>, Vec<String>)> {
+/// Exécute le script gardé d’un agent dans un passage d’automatisation (AP-97), avec les droits de cet agent et rien de
+/// plus : sa fiche, ses skills, ses dossiers. `scope` : celui du passage, où personne ne répond à une carte. Rend la
+/// sortie du script, entière, et les appels faits, même après un échec.
+pub async fn execute_for_agent(state: &Arc<AppState>, agent: &str, scope: AgentScope, code: &str, input: Value) -> (AppResult<Value>, Vec<String>) {
+    let who = Who { conversation: scope.module.clone(), owner: Some(agent.to_string()), scope: Some(scope) };
+    match execute_inner(state, who, code, input, false).await {
+        Ok((answer, calls, _)) => (answer.and_then(|answer| failure(&answer, &calls).map_or_else(|| Ok(answer["output"].clone()), Err)), calls),
+        Err(error) => (Err(error), Vec::new()),
+    }
+}
+
+fn allowed_time(_run: &str) -> Duration {
+    #[cfg(test)]
+    if TEST_SHORT.lock().is_ok_and(|short| short.iter().any(|known| known == _run)) {
+        return Duration::from_millis(500);
+    }
+    MAX_DURATION
+}
+
+/// Exécutions à la durée écourtée dans les tests.
+#[cfg(test)]
+pub static TEST_SHORT: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Pour qui tourne une exécution.
+struct Who {
+    conversation: String,
+    owner: Option<String>,
+    scope: Option<AgentScope>,
+}
+
+/// Réponse brute du cadre, appels faits et durée.
+type Ran = (AppResult<Value>, Vec<String>, u64);
+
+async fn execute_inner(state: &Arc<AppState>, who: Who, code: &str, input: Value, examples: bool) -> AppResult<Ran> {
     let js = wrap(code)?;
     let id = uuid::Uuid::new_v4().simple().to_string();
+    let conversation = who.conversation.clone();
+    let owner = who.owner.clone();
     let run = Arc::new(Run {
-        conversation: conversation.to_string(),
-        scope: crate::agent_tools::scope_of(state, conversation),
+        conversation: who.conversation,
+        owner: who.owner,
+        scope: who.scope,
         js,
-        deadline: Mutex::new(Instant::now() + MAX_DURATION),
+        deadline: Mutex::new(Instant::now() + allowed_time(&conversation)),
         calls: Mutex::new(Vec::new()),
         examples,
     });
@@ -733,25 +806,31 @@ async fn execute_inner(state: &Arc<AppState>, conversation: &str, code: &str, in
     };
     let ms = started.elapsed().as_millis() as u64;
     let calls = run.calls.lock().map(|calls| calls.clone()).unwrap_or_default();
-    let outcome = answer.and_then(|answer| shape(answer, &calls, ms));
-    let summary = match &outcome {
-        Ok(_) => format!("Code Mode : {} appel(s) en {ms} ms", calls.len()),
-        Err(error) => format!("Code Mode, échec : {}", error.message),
+    let failed = match &answer {
+        Ok(answer) => failure(answer, &calls),
+        Err(error) => Some(AppError::new(error.message.clone())),
+    };
+    let summary = match &failed {
+        None => format!("Code Mode : {} appel(s) en {ms} ms", calls.len()),
+        Some(error) => format!("Code Mode, échec : {}", error.message),
     };
     crate::functions::journal(
         state,
         "agent",
         "alfred run",
-        outcome.is_ok(),
+        failed.is_none(),
         Some(ms),
         &summary,
-        Some(&json!({ "conversation": conversation, "calls": calls })),
+        Some(&match owner {
+            Some(owner) => json!({ "agent": owner, "run": conversation, "calls": calls }),
+            None => json!({ "conversation": conversation, "calls": calls }),
+        }),
     );
-    Ok((outcome, calls))
+    Ok((answer, calls, ms))
 }
 
-/// Réponse du cadre `{ output, logs, error }` : la sortie rendue à l’agent, bornée.
-fn shape(answer: Value, calls: &[String], ms: u64) -> AppResult<Value> {
+/// Lignes de console gardées pour l’agent.
+fn logs_of(answer: &Value) -> Vec<String> {
     let mut logs: Vec<String> = answer["logs"]
         .as_array()
         .into_iter()
@@ -765,10 +844,22 @@ fn shape(answer: Value, calls: &[String], ms: u64) -> AppResult<Value> {
     if answer["logs"].as_array().is_some_and(|all| all.len() > MAX_LOG_LINES) {
         logs.push(format!("… console coupée à {MAX_LOG_LINES} lignes."));
     }
-    if let Some(error) = answer.get("error").filter(|error| !error.is_null()) {
-        let message = error["message"].as_str().unwrap_or("Le code a échoué.").to_string();
-        return Err(AppError::with_detail(format!("Le code a échoué : {message}"), json!({ "logs": logs, "calls": calls, "stack": error["stack"] })));
+    logs
+}
+
+/// L’erreur du code, si le cadre en rapporte une.
+fn failure(answer: &Value, calls: &[String]) -> Option<AppError> {
+    let error = answer.get("error").filter(|error| !error.is_null())?;
+    let message = error["message"].as_str().unwrap_or("Le code a échoué.");
+    Some(AppError::with_detail(format!("Le code a échoué : {message}"), json!({ "logs": logs_of(answer), "calls": calls, "stack": error["stack"] })))
+}
+
+/// Réponse du cadre `{ output, logs, error }` : la sortie rendue à l’agent, bornée.
+fn shape(answer: Value, calls: &[String], ms: u64) -> AppResult<Value> {
+    if let Some(error) = failure(&answer, calls) {
+        return Err(error);
     }
+    let logs = logs_of(&answer);
     let result = answer.get("output").cloned().unwrap_or(Value::Null);
     let mut shown = json!({ "result": result, "logs": logs, "calls": calls.len(), "ms": ms });
     let size = serde_json::to_string(&shown).map(|text| text.chars().count()).unwrap_or_default();
@@ -847,7 +938,7 @@ async fn call_function(state: &Arc<AppState>, args: &Value) -> AppResult<Value> 
             function.reference
         )));
     }
-    crate::ai_secret::guard_reference(state, &run.conversation, &function.reference)?;
+    run.reaches_module(state, &function.module)?;
     let write = !allowed(function, run.scope.as_ref());
     if write && run.scope.is_some() {
         return Err(AppError::new(format!(
@@ -875,9 +966,12 @@ async fn call_skill(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let program: String = arg(args, "skill")?;
     let words: Vec<String> = opt_arg(args, "args")?.unwrap_or_default();
     let stdin: Option<String> = opt_arg(args, "stdin")?;
-    let gate = crate::agents::session::skill_gate(state, &run.conversation).ok_or_else(|| {
-        AppError::new("Les commandes de skill ne passent par Code Mode que dans la conversation d’un agent ouverte : lance-la dans ton shell.")
-    })?;
+    let gate = match &run.owner {
+        Some(agent) => crate::agents::session::agent_skill_gate(state, agent)?,
+        None => crate::agents::session::skill_gate(state, &run.conversation).ok_or_else(|| {
+            AppError::new("Les commandes de skill ne passent par Code Mode que dans la conversation d’un agent ouverte : lance-la dans ton shell.")
+        })?,
+    };
     let checked = crate::code_mode_skills::check(&gate, &program, &words)?;
     count(&run, format!("skill:{program}"))?;
     let remaining = run.deadline_at().saturating_duration_since(Instant::now());
@@ -890,6 +984,25 @@ async fn call_skill(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
 }
 
 impl Run {
+    /// Les données de ce module sont-elles ouvertes à l’agent ? Sa fiche donne « Services en ligne », et un module secret
+    /// ne s’ouvre qu’à un modèle secret. `alfred run`, lui, est à tous : un script peut n’appeler que des skills (AP-97).
+    fn reaches_module(&self, state: &AppState, module: &str) -> AppResult<()> {
+        let refused = match &self.owner {
+            Some(agent) => crate::agent_capabilities::refuses_agent(state, agent, "call"),
+            None if crate::agent_tools::tool_scope(state, &self.conversation).is_none() => {
+                crate::agent_capabilities::refuses(state, &self.conversation, "call")
+            }
+            None => None,
+        };
+        if let Some(refused) = refused {
+            return Err(refused);
+        }
+        match &self.owner {
+            Some(agent) => crate::ai_secret::guard_module_for_agent(state, agent, module),
+            None => crate::ai_secret::guard_module(state, &self.conversation, module),
+        }
+    }
+
     fn deadline_at(&self) -> Instant {
         self.deadline.lock().map(|deadline| *deadline).unwrap_or_else(|_| Instant::now())
     }
@@ -1016,10 +1129,11 @@ async fn read_state(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let run = active(args)?;
     let name: String = arg(args, "name")?;
     let (provider, _) = name.split_once('/').ok_or_else(|| AppError::new("État attendu : « module/etat »."))?;
-    if run.scope.as_ref().is_some_and(|scope| scope.module != provider || scope.only) {
+    // Un passage d’automatisation lit les états comme le fil de son agent (AP-93, AP-97) ; une page, ceux de son module.
+    if run.scope.as_ref().is_some_and(|scope| !crate::agent_tools::plain_passage(scope) && (scope.module != provider || scope.only)) {
         return Err(AppError::new(format!("L’état « {name} » est hors du module de cette conversation.")));
     }
-    crate::ai_secret::guard_module(state, &run.conversation, provider)?;
+    run.reaches_module(state, provider)?;
     count(&run, format!("état {name}"))?;
     let subject = crate::permissions::Subject {
         kind: "function".into(),
@@ -1033,7 +1147,6 @@ async fn read_state(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
             request[field] = value;
         }
     }
-    let _ = &run.conversation;
     crate::states::handle(state, "frame.states.get", &request)
         .await
         .unwrap_or_else(|| Err(AppError::new("Lecture d’état indisponible.")))
@@ -1050,6 +1163,7 @@ async fn call_once(state: &Arc<AppState>, conversation: &str, reference: &str, i
     let id = uuid::Uuid::new_v4().simple().to_string();
     let run = Arc::new(Run {
         conversation: conversation.to_string(),
+        owner: None,
         scope: crate::agent_tools::scope_of(state, conversation),
         js: String::new(),
         deadline: Mutex::new(Instant::now() + MAX_DURATION),
@@ -1059,6 +1173,82 @@ async fn call_once(state: &Arc<AppState>, conversation: &str, reference: &str, i
     runs().lock().map_err(|_| AppError::new("Code Mode indisponible."))?.insert(id.clone(), run);
     let _registered = Registered(id.clone());
     call_function(state, &json!({ "run": id, "function": reference, "input": input })).await
+}
+
+/// Le cadre invisible, joué par Node dans les tests : le vrai code tourne, ses requêtes vont au cœur.
+#[cfg(test)]
+pub mod testing {
+    use super::*;
+
+    const HOST: &str = r#"
+import { createInterface } from "node:readline";
+const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
+const say = (message) => process.stdout.write(JSON.stringify(message) + "\n");
+const { file, input } = JSON.parse((await lines.next()).value);
+const waiting = new Map();
+let next = 0;
+const ask = (method, body) => new Promise((resolve, reject) => { waiting.set(++next, { resolve, reject }); say({ id: next, method, body }); });
+(async () => { for await (const line of lines) { const { id, ok, error } = JSON.parse(line); const { resolve, reject } = waiting.get(id); error === undefined ? resolve(ok) : reject(new Error(error)); } })();
+const call = (body) => ask("agentCode.call", body);
+const skills = new Proxy({}, { get: (_, skill) => (args = [], options = {}) => call({ skill, args: [args].flat().map(String), stdin: options.stdin }) });
+const states = { get: (name, options = {}) => ask("agentCode.state", { name, ...options }) };
+const api = new Proxy({}, { get: (_, module) => module === "then" ? undefined : module === "call" ? (reference, input) => call({ function: reference, input }) : module === "states" ? states : module === "skills" ? skills : new Proxy({}, { get: (__, name) => (input) => call({ module, name, input }) }) });
+try {
+  const { default: code } = await import(file);
+  say({ result: { output: (await code(api, input)) ?? null, logs: [] } });
+} catch (error) { say({ result: { logs: [], error: { message: error.message } } }); }
+process.exit(0);
+"#;
+
+    /// Répond aux demandes « agent:code » de `state` jusqu’à la fin du test.
+    pub fn host(state: &Arc<AppState>) {
+        let (mut events, weak) = (state.events.subscribe(), Arc::downgrade(state));
+        tokio::spawn(async move {
+            while let Ok(event) = events.recv().await {
+                let Some(state) = weak.upgrade() else { break };
+                if event.name == "agent:code" {
+                    tokio::spawn(async move {
+                        let id = event.payload["requestId"].as_str().unwrap_or_default().to_string();
+                        let result = play(&state, &event.payload).await.unwrap_or_else(|error| panic!("Node : {error}"));
+                        let _ = state.resolve_ui(&id, Ok(result));
+                    });
+                }
+            }
+        });
+    }
+
+    async fn play(state: &Arc<AppState>, payload: &Value) -> std::io::Result<Value> {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let run = payload["run"].as_str().unwrap_or_default().to_string();
+        let dir = tempfile::tempdir()?;
+        std::fs::write(dir.path().join("host.mjs"), HOST)?;
+        std::fs::write(dir.path().join("code.mjs"), script(&run).unwrap_or_default())?;
+        let node = crate::agents::resolve_program("node").ok_or_else(|| std::io::Error::other("introuvable"))?;
+        let mut child = tokio::process::Command::new(node)
+            .arg(dir.path().join("host.mjs"))
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()?;
+        let mut stdin = child.stdin.take().expect("entrée");
+        let mut lines = BufReader::new(child.stdout.take().expect("sortie")).lines();
+        stdin.write_all(format!("{}\n", json!({ "file": "./code.mjs", "input": payload["input"] })).as_bytes()).await?;
+        while let Some(line) = lines.next_line().await? {
+            let message: Value = serde_json::from_str(&line)?;
+            if let Some(result) = message.get("result") {
+                return Ok(result.clone());
+            }
+            let mut body = message["body"].clone();
+            body["run"] = json!(run);
+            let answer = handle_command(state, message["method"].as_str().unwrap_or_default(), &body).await.expect("commande");
+            let line = match answer {
+                Ok(value) => json!({ "id": message["id"], "ok": value }),
+                Err(error) => json!({ "id": message["id"], "error": error.message }),
+            };
+            stdin.write_all(format!("{line}\n").as_bytes()).await?;
+        }
+        Err(std::io::Error::other("arrêté sans réponse"))
+    }
 }
 
 #[cfg(test)]

@@ -26,6 +26,7 @@ Ces commandes appellent les services d’Alfred que le SDK donne aux modules. Ri
 | Dans un passage : faire dire un retour par Alfred | `alfred notify "Paul attend une réponse" --body "Devis du portail" --say "Paul attend votre réponse sur le devis."` |
 | Dans un passage : dire que le travail n’a pas pu se faire | `alfred notify "Connexion à la messagerie refusée" --failed` |
 | Lancer une fonction en tâche de fond | `alfred job_start factures/importer --input '{"mois":"2026-12"}'` |
+| Lancer ton script gardé, ou le mettre dans une automatisation | `alfred run scripts/<nom>.ts --input '{…}'` ; `alfred guide automatiser` |
 | Suivre ou arrêter une tâche de fond | `alfred jobs`, `alfred jobs <id>`, `alfred job_cancel <id>` |
 
 Alfred, dans sa conversation avec l’utilisateur, confie les documents, les images, les recherches et les tâches de fond (`alfred send_to_agent`) ; il garde les réunions, la voix et les notifications.

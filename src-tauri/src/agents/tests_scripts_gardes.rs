@@ -1,0 +1,275 @@
+//! Un script gardé (`scripts/<nom>.ts`, AP-84) lancé par une automatisation, et les refus qu’il rencontrait (AP-97,
+//! `docs/agents-et-pastille.md`). Le cadre invisible est joué par le test : il fait les appels du script au cœur.
+
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+
+use crate::clients::testing::test_state;
+use crate::state::AppState;
+
+/// Agent « outlook » : un skill dont la commande est `command`, et la liste de capacités donnée.
+fn agent(state: &AppState, conversation: &str, command: &str, capabilities: Value) {
+    let skill = state.space().unwrap().root.join("skills").join(command);
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(skill.join("SKILL.md"), format!("---\nname: {command}\ndescription: Mails.\n---\n`{command} list`.\n")).unwrap();
+    crate::agent_roster::save_by_user(
+        state,
+        &json!({ "id": "outlook", "name": "Outlook", "mission": "Lit les mails.", "skills": [command], "capabilities": capabilities }),
+    )
+    .unwrap();
+    crate::agent_roster::bind(state, conversation, "outlook").unwrap();
+}
+
+async fn keep(state: &Arc<AppState>, conversation: &str, name: &str, code: &str) {
+    crate::agent_tools::run_tool(state, conversation, "notebook_write", &json!({ "path": format!("scripts/{name}.ts"), "text": code })).await.unwrap();
+}
+
+/// Refus 1 : `create_automation` n’accepte qu’une fonction de module.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_puts_its_kept_script_in_an_automation() {
+    let (state, _dir) = test_state();
+    agent(&state, "garde-cree", "olkcree", json!(["automations"]));
+    keep(&state, "garde-cree", "releve", "// relève\nreturn { total: 1 };").await;
+    for (name, action) in [
+        ("Script", json!({ "kind": "script", "function": "scripts/releve.ts" })),
+        ("Étapes", json!({ "kind": "steps", "steps": [
+            { "function": "scripts/releve.ts" },
+            { "agent": { "id": "outlook", "instruction": "Résume." }, "when": "$prev.total > 0" }
+        ] })),
+    ] {
+        let made = crate::agent_tools::run_tool(
+            &state,
+            "garde-cree",
+            "create_automation",
+            &json!({ "name": name, "trigger": { "kind": "cron", "cron": "0 8 * * *" }, "action": action }),
+        )
+        .await
+        .unwrap_or_else(|error| panic!("{name} : {}", error.message));
+        assert_eq!(made["status"], "active", "{name} : {made}");
+    }
+}
+
+/// Refus 2 : un agent dont la fiche n’a pas « Services en ligne » garde un script, mais ne peut pas le lancer.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_runs_its_kept_script_whatever_its_sheet() {
+    let (state, _dir) = test_state();
+    agent(&state, "garde-lance", "olklance", json!(["automations"]));
+    keep(&state, "garde-lance", "releve", "// relève\nreturn 1;").await;
+    // Sans interface, l’exécution n’aboutit pas : seul le refus compte ici. `--input` illisible s’arrête avant le cadre.
+    let refused = crate::agent_cli::handle(&state, "garde-lance", &json!({ "argv": ["run", "-", "--input", "{"], "stdin": "return 1;" })).await.unwrap_err();
+    assert!(refused.message.contains("attend du JSON"), "{}", refused.message);
+
+    // Par son nom court, d’où que parte la commande ; l’entrée arrive de PowerShell sans guillemets, coupée aux espaces.
+    crate::code_mode::testing::host(&state);
+    keep(&state, "garde-lance", "double", "return { total: input.n * 2, depuis: input.depuis };").await;
+    let elsewhere = tempfile::tempdir().unwrap();
+    for argv in [
+        json!(["run", "scripts/double.ts", "--input", "{\"n\": 3, \"depuis\": \"hier\"}"]),
+        json!(["run", "scripts/double.ts", "--input", "{n:", "3,", "depuis:", "hier}"]),
+        json!(["run", "scripts\\double.ts", "--input", "{n:3,depuis:hier}"]),
+    ] {
+        let ran = crate::agent_cli::handle(&state, "garde-lance", &json!({ "argv": argv, "cwd": elsewhere.path() })).await;
+        let ran = ran.unwrap_or_else(|error| panic!("{argv} : {}", error.message));
+        assert_eq!(ran["result"], json!({ "total": 6, "depuis": "hier" }), "{argv} : {ran}");
+    }
+    let absent = crate::agent_cli::handle(&state, "garde-lance", &json!({ "argv": ["run", "scripts/absent.ts"], "cwd": elsewhere.path() })).await.unwrap_err();
+    assert!(absent.message.contains("scripts/double.ts"), "{}", absent.message);
+}
+
+/// Pose une automatisation comme l’agent, puis lance un passage comme la page Activité.
+async fn automate(state: &Arc<AppState>, conversation: &str, name: &str, action: Value) -> Value {
+    let args = json!({ "name": name, "trigger": { "kind": "webhook" }, "action": action });
+    let made = crate::agent_tools::run_tool(state, conversation, "create_automation", &args).await.unwrap_or_else(|error| panic!("{name} : {}", error.message));
+    assert_eq!(made["status"], "active", "{made}");
+    json!({ "id": made["id"] })
+}
+
+async fn pass(state: &Arc<AppState>, id: &Value) -> Value {
+    crate::automations::handle(state, "automations.runNow", id).await.unwrap().unwrap()
+}
+
+async fn listed(state: &Arc<AppState>, id: &Value) -> Value {
+    let all = crate::automations::handle(state, "automations.list", &Value::Null).await.unwrap().unwrap();
+    all["automations"].as_array().unwrap().iter().find(|line| line["id"] == id["id"]).unwrap().clone()
+}
+
+/// Espace, agent sans « Services en ligne », et le cadre joué par Node.
+fn desk(conversation: &str, command: &str) -> (Arc<AppState>, tempfile::TempDir) {
+    let (state, dir) = test_state();
+    agent(&state, conversation, command, json!(["automations"]));
+    crate::code_mode::testing::host(&state);
+    (state, dir)
+}
+
+/// Le script tourne avec son entrée, `$prev` lit sa sortie, `when` et `stopIf` la jugent.
+#[tokio::test(flavor = "multi_thread")]
+async fn steps_read_the_output_of_a_kept_script() {
+    let (state, _dir) = desk("garde-suite", "olksuite");
+    keep(&state, "garde-suite", "releve", "// relève\nreturn { total: input.n, vu: input.event ?? null };").await;
+    let steps = |n: u32, stop: &str| {
+        json!({ "kind": "steps", "steps": [
+            { "function": "scripts/releve.ts", "input": { "n": n }, "stopIf": stop },
+            { "function": "scripts/releve.ts", "input": { "n": "$prev.total" }, "when": "$prev.total > 0" }
+        ] })
+    };
+    let runs = automate(&state, "garde-suite", "Tourne", steps(2, "$prev.total == 0")).await;
+    let done = pass(&state, &runs).await;
+    assert_eq!((&done["ok"], &done["output"]["total"]), (&json!(true), &json!(2)), "{done}");
+    let stops = automate(&state, "garde-suite", "Arrête", steps(0, "$prev.total == 0")).await;
+    assert_eq!(pass(&state, &stops).await["output"]["total"], 0);
+    let skipped = automate(&state, "garde-suite", "Passe", steps(0, "$prev.total > 9")).await;
+    assert_eq!(pass(&state, &skipped).await["output"]["total"], 0, "la deuxième étape ne part pas");
+
+    // La page montre le script avec l’affichage des fonctions ; son agent répond de l’automatisation.
+    let line = listed(&state, &runs).await;
+    assert_eq!(line["action"]["steps"][0]["function"], "outlook/scripts/releve.ts");
+    assert_eq!(line["owner"], "outlook");
+    let all = crate::automations::handle(&state, "automations.list", &Value::Null).await.unwrap().unwrap();
+    let offered = all["functions"].as_array().unwrap().iter().find(|line| line["reference"] == "outlook/scripts/releve.ts").unwrap().clone();
+    assert_eq!((&offered["moduleName"], &offered["description"]), (&json!("Outlook"), &json!("relève")));
+
+    // `kind: script`, nommé par le chemin complet que donnent les consignes de l’agent.
+    let full = crate::agent_roster::notebook_dir(&state.space().unwrap(), "outlook").join("scripts").join("releve.ts");
+    let whole = automate(&state, "garde-suite", "Entier", json!({ "kind": "script", "function": full.to_string_lossy(), "input": { "n": 7 } })).await;
+    let done = pass(&state, &whole).await;
+    assert_eq!(done["output"]["total"], 7, "{done}");
+    assert!(listed(&state, &whole).await["scriptFile"].as_str().unwrap().ends_with("releve.ts"));
+}
+
+/// Le script change : la version actuelle tourne. Il est renommé, son agent est supprimé : l’erreur le dit, dans la page
+/// et au passage.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_current_version_runs_and_a_missing_script_says_so() {
+    let (state, _dir) = desk("garde-change", "olkchange");
+    keep(&state, "garde-change", "releve", "return { total: 1 };").await;
+    let id = automate(&state, "garde-change", "Relève", json!({ "kind": "script", "function": "scripts/releve.ts" })).await;
+    assert_eq!(pass(&state, &id).await["output"]["total"], 1);
+    keep(&state, "garde-change", "releve", "return { total: 2 };").await;
+    assert_eq!(listed(&state, &id).await["status"], "active");
+    assert_eq!(pass(&state, &id).await["output"]["total"], 2);
+
+    let scripts = crate::agent_roster::notebook_dir(&state.space().unwrap(), "outlook").join("scripts");
+    std::fs::rename(scripts.join("releve.ts"), scripts.join("autre.ts")).unwrap();
+    let line = listed(&state, &id).await;
+    assert_eq!(line["status"], "invalid");
+    assert!(line["problem"].as_str().unwrap().contains("retiré, renommé") && line["problem"].as_str().unwrap().contains("scripts/autre.ts"), "{line}");
+    let failed = pass(&state, &id).await;
+    assert!(failed["ok"] == false && failed["error"].as_str().unwrap().contains("introuvable dans le carnet"), "{failed}");
+    let refused = crate::agent_tools::run_tool(
+        &state,
+        "garde-change",
+        "create_automation",
+        &json!({ "name": "Absent", "trigger": { "kind": "webhook" }, "function": "scripts/absent.ts" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(refused.message.contains("scripts/absent.ts"), "{}", refused.message);
+
+    std::fs::rename(scripts.join("autre.ts"), scripts.join("releve.ts")).unwrap();
+    assert_eq!(listed(&state, &id).await["status"], "active");
+    crate::agent_roster::remove(&state, "outlook").unwrap();
+    let line = listed(&state, &id).await;
+    assert!(line["status"] == "invalid" && line["problem"].as_str().unwrap().contains("n’existe plus"), "{line}");
+    assert!(pass(&state, &id).await["error"].as_str().unwrap().contains("n’existe plus"));
+}
+
+/// Texte au lieu d’un objet, rien, code en panne : le passage échoue et dit pourquoi. Une condition n’est jamais fausse en
+/// silence. Un texte JSON, lui, se lit.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_script_without_a_readable_output_fails_loudly() {
+    let (state, _dir) = desk("garde-texte", "olktexte");
+    for (name, code, expected) in [
+        ("texte", "return 'trois mails';", "pas un objet JSON"),
+        ("rien", "await null;", "n’a rien rendu"),
+        ("panne", "throw new Error('boîte fermée');", "boîte fermée"),
+        ("syntaxe", "return (;", "ne se compile pas"),
+    ] {
+        keep(&state, "garde-texte", name, code).await;
+        let file = format!("scripts/{name}.ts");
+        let id = automate(&state, "garde-texte", name, json!({ "kind": "steps", "steps": [
+            { "function": file },
+            { "function": file, "when": "$prev.total > 0" }
+        ] }))
+        .await;
+        let failed = pass(&state, &id).await;
+        assert!(failed["ok"] == false && failed["error"].as_str().unwrap().contains(expected), "{name} : {failed}");
+    }
+    keep(&state, "garde-texte", "json", "return '{\"total\": 4}\\n';").await;
+    let id = automate(&state, "garde-texte", "json", json!({ "kind": "steps", "steps": [{ "function": "scripts/json.ts", "stopIf": "$prev.total > 3" }] })).await;
+    assert_eq!(pass(&state, &id).await["output"]["total"], 4);
+}
+
+/// Un script qui ne finit pas s’arrête à la durée maximale, et le passage le dit.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_script_that_never_ends_stops_at_the_deadline() {
+    let (state, _dir) = desk("garde-lent", "olklent");
+    keep(&state, "garde-lent", "lent", "await new Promise((done) => setTimeout(done, 120000));").await;
+    let id = automate(&state, "garde-lent", "Lent", json!({ "kind": "script", "function": "scripts/lent.ts" })).await;
+    crate::code_mode::TEST_SHORT.lock().unwrap().push("automatisation:lent".into());
+    let failed = pass(&state, &id).await;
+    assert!(failed["ok"] == false && failed["error"].as_str().unwrap().contains("Durée maximale dépassée"), "{failed}");
+}
+
+/// Dans un passage, sans session ouverte, le script lance la commande d’un skill coché, et rien d’autre. Un skill fait de
+/// scripts, sans commande installée, marche aussi (macOS et Windows).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_passage_runs_the_skills_of_the_agent_and_no_other() {
+    let (state, _dir) = desk("garde-skill", "olkskill");
+    let scripts = state.space().unwrap().root.join("skills/olkskill/scripts");
+    std::fs::create_dir_all(&scripts).unwrap();
+    std::fs::write(scripts.join("liregarde.py"), "import json, sys\nprint(json.dumps({'total': len(sys.argv) - 1, 'mot': sys.argv[1]}, ensure_ascii=False))\n").unwrap();
+    keep(&state, "garde-skill", "mails", "const vu = await api.skills.liregarde(['déjà vu', '2']);\nif (vu.code !== 0) throw new Error(vu.stderr);\nreturn vu.json;").await;
+    let id = automate(&state, "garde-skill", "Mails", json!({ "kind": "script", "function": "scripts/mails.ts" })).await;
+    let done = pass(&state, &id).await;
+    assert_eq!(done["output"], json!({ "total": 2, "mot": "déjà vu" }), "{done}");
+
+    // Un skill non coché, ou retiré de la fiche ensuite : refusé.
+    let other = state.space().unwrap().root.join("skills/atlsgarde");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("SKILL.md"), "---\nname: atlsgarde\ndescription: Tickets.\n---\n").unwrap();
+    keep(&state, "garde-skill", "tickets", "return await api.skills.atlsgarde(['get']);").await;
+    let id = automate(&state, "garde-skill", "Tickets", json!({ "kind": "script", "function": "scripts/tickets.ts" })).await;
+    let refused = pass(&state, &id).await;
+    assert!(refused["ok"] == false && refused["error"].as_str().unwrap().contains("n’est pas la commande d’un skill"), "{refused}");
+}
+
+/// Les modules restent fermés à un agent sans « Services en ligne », en conversation comme en passage ; ouverts avec.
+/// Un module secret reste fermé à un modèle public.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_script_reaches_a_module_only_as_its_agent_does() {
+    use crate::space::{Effect, FunctionDecl, ModuleManifest};
+    let (state, _dir) = desk("garde-module", "olkmodule");
+    let space = state.space().unwrap();
+    let mut manifest = ModuleManifest { id: "notes".into(), name: "Notes".into(), ..Default::default() };
+    for (id, effect) in [("lire", Effect::Read), ("ecrire", Effect::Write)] {
+        manifest.functions.push(FunctionDecl { id: id.into(), runtime: crate::scripts::Runtime::Python, effect: Some(effect), ..Default::default() });
+    }
+    manifest.functions[0].state = Some("total".into());
+    manifest.states.push(crate::space::StateDecl { id: "total".into(), schema: json!({ "type": "object" }), ..Default::default() });
+    space.write_module(&manifest).unwrap();
+    std::fs::create_dir_all(space.module_dir("notes").join("functions")).unwrap();
+    for id in ["lire", "ecrire"] {
+        std::fs::write(space.function_file("notes", id), "print('{\"total\": 3}')\n").unwrap();
+    }
+    keep(&state, "garde-module", "notes", "await api.notes.ecrire({});\nreturn await api.notes.lire({});").await;
+    let id = automate(&state, "garde-module", "Notes", json!({ "kind": "script", "function": "scripts/notes.ts" })).await;
+    let refused = pass(&state, &id).await;
+    assert!(refused["error"].as_str().unwrap().contains("Services en ligne"), "{refused}");
+    let run = json!({ "argv": ["run", "-"], "stdin": "return await api.notes.lire({});" });
+    assert!(crate::agent_cli::handle(&state, "garde-module", &run).await.unwrap_err().message.contains("Services en ligne"));
+
+    crate::agent_roster::save_by_user(&state, &json!({ "id": "outlook", "existing": true, "name": "Outlook", "mission": "Lit.", "capabilities": ["automations", "clients"] })).unwrap();
+    let done = pass(&state, &id).await;
+    assert_eq!(done["output"]["total"], 3, "{done}");
+    assert_eq!(crate::agent_cli::handle(&state, "garde-module", &run).await.unwrap()["result"]["total"], 3);
+
+    // Un passage lit aussi un état partagé, comme le fil de l’agent : l’appel d’avant l’a rempli.
+    keep(&state, "garde-module", "etat", "return { vu: await api.states.get('notes/total') };").await;
+    let read = automate(&state, "garde-module", "État", json!({ "kind": "script", "function": "scripts/etat.ts" })).await;
+    let done = pass(&state, &read).await;
+    assert!(done["ok"] == true && done["output"]["vu"].to_string().contains('3'), "{done}");
+
+    crate::app_db::set_setting(&state.app_db.lock().unwrap(), "ai.secret.module.notes", &json!(true)).unwrap();
+    assert!(pass(&state, &id).await["error"].as_str().unwrap().contains("secret"));
+}

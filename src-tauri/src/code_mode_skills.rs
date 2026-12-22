@@ -42,6 +42,8 @@ pub fn gate_of(watch: &Watch) -> Gate {
 pub struct Checked {
     pub program: String,
     pub path: PathBuf,
+    /// Arguments du programme avant ceux de l’agent : le script d’un skill, et les options de son interpréteur.
+    pub before: Vec<String>,
     pub args: Vec<String>,
     pub line: String,
 }
@@ -62,8 +64,54 @@ pub fn check(gate: &Gate, program: &str, args: &[String]) -> AppResult<Checked> 
     if !crate::harness_commands::is_granted_command(&line, gate.shell, &gate.granted, &gate.cwd) {
         return Err(AppError::new(format!("« {program} » ne se lance pas ainsi depuis ton shell : Code Mode ne le lance pas non plus.")));
     }
-    let path = resolve(program).ok_or_else(|| AppError::new(format!("La commande « {program} » est introuvable sur ce poste.")))?;
-    Ok(Checked { program: program.to_string(), path, args: args.to_vec(), line })
+    let (path, before) = match resolve(program) {
+        Some(path) => (path, Vec::new()),
+        None => skill_script(gate, program)?.ok_or_else(|| AppError::new(format!("La commande « {program} » est introuvable sur ce poste.")))?,
+    };
+    Ok(Checked { program: program.to_string(), path, before, args: args.to_vec(), line })
+}
+
+/// Un skill fait de scripts (`scripts/lire.py`) n’installe aucune commande : `lire` désigne alors ce script, que l’agent
+/// lance déjà dans son shell. Rend le programme à lancer et ses premiers arguments.
+fn skill_script(gate: &Gate, program: &str) -> AppResult<Option<(PathBuf, Vec<String>)>> {
+    use crate::scripts::Runtime;
+    let named: Vec<&Path> = gate
+        .granted
+        .scripts
+        .iter()
+        .map(Path::new)
+        .filter(|path| path.is_file() && path.file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| stem.eq_ignore_ascii_case(program)))
+        // Le même skill sous deux chemins (lien) compte une fois.
+        .fold(Vec::new(), |mut kept: Vec<&Path>, path| {
+            if !kept.iter().any(|known| crate::agents::real(known) == crate::agents::real(path)) {
+                kept.push(path);
+            }
+            kept
+        });
+    let script = match named.as_slice() {
+        [] => return Ok(None),
+        [script] => *script,
+        several => {
+            let paths = several.iter().map(|path| path.display().to_string()).collect::<Vec<_>>().join(", ");
+            return Err(AppError::new(format!("Plusieurs scripts de tes skills s’appellent « {program} » : {paths}. Lance celui que tu veux dans ton shell.")));
+        }
+    };
+    let file = script.to_string_lossy().to_string();
+    let with = |runtime: Runtime| -> AppResult<Option<(PathBuf, Vec<String>)>> {
+        let found = crate::scripts::interpreter(runtime).ok_or_else(|| AppError::new(runtime.missing_message()))?;
+        Ok(Some((found.program, found.args.iter().cloned().chain([file.clone()]).collect())))
+    };
+    match script.extension().and_then(|extension| extension.to_str()).unwrap_or_default() {
+        "py" => with(Runtime::Python),
+        "sh" => with(Runtime::Bash),
+        "ps1" => with(Runtime::Pwsh),
+        "js" | "mjs" | "cjs" => match crate::agents::resolve_program("node") {
+            Some(node) => Ok(Some((node, vec![file]))),
+            None => Err(AppError::new("Node.js n’est pas installé sur ce poste : ce script de skill ne se lance pas.")),
+        },
+        "bat" | "cmd" if cfg!(windows) => Ok(Some((script.to_path_buf(), Vec::new()))),
+        _ => Ok(None),
+    }
 }
 
 /// La ligne que l’agent aurait écrite dans son shell, citée pour lui.
@@ -109,6 +157,9 @@ pub async fn execute(checked: &Checked, cwd: &Path, stdin: Option<&str>, timeout
     let cwd = cwd.is_dir().then(|| cwd.to_string_lossy().to_string());
     let mut command = tokio::process::Command::from(crate::agents::command(&checked.path, cwd.as_deref()));
     command
+        // Un script Python écrit ses accents en UTF-8, sous Windows aussi.
+        .env("PYTHONUTF8", "1")
+        .args(&checked.before)
         .args(&checked.args)
         .stdin(if stdin.is_some() { std::process::Stdio::piped() } else { std::process::Stdio::null() })
         .stdout(std::process::Stdio::piped())
@@ -188,6 +239,7 @@ mod tests {
         let checked = Checked {
             program: "atlsfaux".into(),
             path: program,
+            before: Vec::new(),
             args: words(&["issue", "transition", "A-1", "Done ; id"]),
             line: String::new(),
         };
@@ -202,7 +254,7 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn a_skill_command_stops_at_the_deadline() {
-        let checked = Checked { program: "sleep".into(), path: "/bin/sleep".into(), args: words(&["30"]), line: String::new() };
+        let checked = Checked { program: "sleep".into(), path: "/bin/sleep".into(), before: Vec::new(), args: words(&["30"]), line: String::new() };
         let started = std::time::Instant::now();
         let refused = execute(&checked, Path::new("/"), None, Duration::from_millis(300)).await.unwrap_err();
         assert!(refused.message.contains("n’a pas fini à temps") && started.elapsed() < Duration::from_secs(5));

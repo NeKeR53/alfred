@@ -252,7 +252,7 @@ pub enum OnError {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Step {
-    /// `module/fonction`.
+    /// `module/fonction`, ou le script gardé d’un agent, `<agent>/scripts/<nom>.ts` (AP-97).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub function: String,
     /// Capacité d’Alfred appelée à la place d’une fonction (`ai.decide`…, voir `CAPABILITIES`).
@@ -417,7 +417,7 @@ pub enum Action {
     /// Déterministe : des fonctions, dans l’ordre.
     Steps { steps: Vec<Step> },
     /// Un script : une fonction de module (TypeScript, Python, bash, PowerShell) qui enchaîne les autres par le
-    /// SDK. Son code fait partie de ce que l’utilisateur valide.
+    /// SDK. Son code fait partie de ce que l’utilisateur valide. Ou le script gardé d’un agent (AP-97).
     Script {
         function: String,
         #[serde(default = "empty_object")]
@@ -482,6 +482,29 @@ enum Purpose {
 }
 
 impl Action {
+    /// Écrit en toutes lettres les scripts gardés que nomme l’agent `caller` : « scripts/<nom>.ts » devient
+    /// « <agent>/scripts/<nom>.ts » (AP-97).
+    fn qualify_scripts(&mut self, space: &Space, caller: &str) {
+        let named: Vec<&mut String> = match self {
+            Self::Steps { steps } => steps.iter_mut().map(|step| &mut step.function).collect(),
+            Self::Script { function, .. } => vec![function],
+            Self::Agent { .. } => Vec::new(),
+        };
+        for reference in named {
+            *reference = crate::agent_scripts::qualify(space, caller, reference);
+        }
+    }
+
+    /// Agent du premier script gardé lancé (AP-97) : il répond de l’automatisation si personne d’autre ne le fait.
+    fn script_agent(&self) -> Option<&str> {
+        let owner = |reference: &str| -> Option<usize> { crate::agent_scripts::parse(reference).map(|(agent, _)| agent.len()) };
+        match self {
+            Self::Steps { steps } => steps.iter().find_map(|step| owner(&step.function).map(|end| &step.function[..end])),
+            Self::Script { function, .. } => owner(function).map(|end| &function[..end]),
+            Self::Agent { .. } => None,
+        }
+    }
+
     /// L’agent que lance l’action, s’il y en a un.
     fn agent_run(&self) -> Option<AgentRun<'_>> {
         match self {
@@ -557,6 +580,11 @@ pub struct Automation {
 /// Empreinte du code d’un script : son fichier et sa déclaration. Elle dit si l’utilisateur a validé cette version-là
 /// (carte, « Accord à chaque action »).
 fn code_hash(space: &Space, reference: &str) -> String {
+    if crate::agent_scripts::parse(reference).is_some() {
+        // Script gardé d’un agent (AP-97) : son fichier seul ; la version actuelle tourne, sans accord à redonner.
+        let code = crate::agent_scripts::file(space, reference).ok().and_then(|file| std::fs::read(file).ok());
+        return code.map_or_else(|| "absent".into(), |code| crate::hex::encode(&Sha256::digest(&code)));
+    }
     let Some((module, function)) = reference.split_once('/') else { return "absent".into() };
     let declaration = space
         .module(module)
@@ -996,8 +1024,13 @@ fn holds(condition: &Condition, context: &Context) -> bool {
 
 /// Ce qui empêche la fonction de partir, ou `None`.
 fn function_problem(space: &Space, reference: &str) -> Option<String> {
+    if crate::agent_scripts::parse(reference).is_some() {
+        return crate::agent_scripts::problem(space, reference);
+    }
     let Some((module, function)) = reference.split_once('/').filter(|(m, f)| valid_id(m) && valid_id(f)) else {
-        return Some(format!("Fonction désignée par « module/fonction » attendue : « {reference} »."));
+        return Some(format!(
+            "Fonction « module/fonction », ou script gardé d’un agent « <agent>/scripts/<nom>.ts », attendu : « {reference} »."
+        ));
     };
     let Ok(manifest) = space.module(module) else {
         return Some(format!("Le module « {module} » n’existe pas dans l’espace de travail."));
@@ -1030,6 +1063,11 @@ fn check_input(input: &Value, step_index: usize, label: &str) -> AppResult<()> {
 /// Agent visé : pourquoi il ne peut pas recevoir de passage (page absente, sans agent, à corriger ; agent à fiche
 /// inconnu ou illisible).
 fn page_problem(db: &Connection, space: &Space, automation: &Automation) -> Option<String> {
+    // Script gardé (AP-97) : la fiche de son agent doit se lire, ses droits en viennent.
+    let scripts = automation.action.script_agent().filter(|agent| !crate::agent_roster::built_in_id(agent));
+    if let Some(problem) = scripts.and_then(|agent| crate::agent_roster::automation_problem(db, space, agent)) {
+        return Some(problem);
+    }
     let run = automation.action.agent_run()?;
     if let Some(agent) = run.agent {
         // Étape agent (A-21) : l’agent à fiche visé, validé dans son état actuel.
@@ -1110,6 +1148,9 @@ fn check(space: &Space, automation: &Automation) -> AppResult<()> {
                     return Err(AppError::new(format!("{label} : {problem}")));
                 }
                 check_input(&step.input, index, &label)?;
+                if step.instance.is_some() && crate::agent_scripts::parse(&step.function).is_some() {
+                    return Err(AppError::new(format!("{label} : un script gardé n’a pas de compte ; passez-le dans son entrée.")));
+                }
                 if step.instance.is_some() && step.function.is_empty() {
                     return Err(AppError::new(format!("{label} : un compte se choisit seulement pour une fonction.")));
                 }
@@ -1503,12 +1544,15 @@ async fn run_steps(
                 result
             }
         } else {
-            let module = step.function.split('/').next().unwrap_or_default().to_string();
-            if secret.is_none() && crate::blocking::run(|| crate::ai_secret::module_secret(state, &module)) {
-                secret = Some(module);
-            }
             let input = input_for(&trace.context, &step.input, step.instance.as_ref());
-            crate::functions::call(state, &step.function, input, "automatisation").await
+            let (result, modules) = call_step(state, space, automation, &step.function, input).await;
+            if secret.is_none() {
+                secret = crate::blocking::run(|| modules.into_iter().find(|module| crate::ai_secret::module_secret(state, module)));
+            }
+            result.and_then(|output| match unreadable(automation, index, &output) {
+                Some(problem) => Err(AppError::new(problem)),
+                None => Ok(output),
+            })
         };
         if used.is_some() {
             conversation.clone_from(&used);
@@ -1558,6 +1602,53 @@ async fn run_steps(
         }
     }
     Ok(trace.context.prev.clone())
+}
+
+/// Lance la fonction d’une étape, ou le script gardé d’un agent (AP-97), avec les droits de cet agent. Rend aussi les
+/// modules lus : ceux d’un script ne se connaissent qu’après lui.
+async fn call_step(state: &Arc<AppState>, space: &Space, automation: &Automation, reference: &str, input: Value) -> (AppResult<Value>, Vec<String>) {
+    if crate::agent_scripts::parse(reference).is_some() {
+        return Box::pin(crate::agent_scripts::run(state, space, reference, space_scope(space, &automation.id), input)).await;
+    }
+    let module = reference.split('/').next().unwrap_or_default().to_string();
+    (crate::functions::call(state, reference, input, "automatisation").await, vec![module])
+}
+
+/// Un script gardé a rendu un texte ou rien, alors que l’automatisation lit un champ de sa sortie (« $prev.total ») :
+/// la condition serait fausse sans le dire. `index` : l’étape qui vient de tourner.
+fn unreadable(automation: &Automation, index: usize, output: &Value) -> Option<String> {
+    let reference = match &automation.action {
+        Action::Steps { steps } => &steps.get(index)?.function,
+        Action::Script { function, .. } => function,
+        Action::Agent { .. } => return None,
+    };
+    crate::agent_scripts::parse(reference)?;
+    if output.is_object() || output.is_array() {
+        return None;
+    }
+    let mut read: Vec<String> = Vec::new();
+    let condition = |text: &Option<String>| text.as_deref().and_then(|text| text.split_whitespace().next()).map(str::to_string);
+    let own = format!("$steps.{}.", index + 1);
+    if let Action::Steps { steps } = &automation.action {
+        read.extend(condition(&steps[index].stop_if));
+        for (rank, step) in steps.iter().enumerate().skip(index + 1) {
+            let mut found: Vec<String> = condition(&step.when).into_iter().collect();
+            references(&step.input, &mut found);
+            if let Some(ask) = &step.ask {
+                references(&json!([ask.question, ask.show]), &mut found);
+            }
+            // `$prev` ne vaut cette sortie que pour l’étape suivante, sauf si celle-ci est passée : seule la suivante est sûre.
+            read.extend(found.into_iter().filter(|text| rank == index + 1 || text.starts_with(&own)));
+        }
+    }
+    let last = !matches!(&automation.action, Action::Steps { steps } if index + 1 < steps.len());
+    read.extend(condition(&automation.supervision.exception_if).filter(|text| last || text.starts_with(&own)));
+    let field = read.into_iter().find(|text| text.starts_with("$prev.") || text.starts_with(&own))?;
+    Some(if output.is_null() {
+        crate::i18n::fr(format!("Le script n’a rien rendu : « {field} » est illisible. Finissez-le par « return {{ … }} » avec ce champ."))
+    } else {
+        crate::i18n::fr(format!("Le script a rendu un texte ou une valeur seule, pas un objet JSON : « {field} » est illisible. Finissez-le par « return {{ … }} » avec ce champ."))
+    })
 }
 
 /// Étape « Demander à l’utilisateur » (A-30) : la carte d’AP-3 entre dans la file de la pastille, par le même
@@ -2119,7 +2210,11 @@ pub async fn run(
         }
         (Action::Script { function, input }, _) => {
             let context = Context { event, ..Context::default() };
-            let result = crate::functions::call(state, function, input_for(&context, input, None), "automatisation").await;
+            let (result, _) = call_step(state, &opened, automation, function, input_for(&context, input, None)).await;
+            let result = result.and_then(|output| match unreadable(automation, 0, &output) {
+                Some(problem) => Err(AppError::new(problem)),
+                None => Ok(output),
+            });
             trace.context = context;
             (result, None)
         }
@@ -2414,6 +2509,9 @@ fn status_of(state: &AppState, space: &Space, automation: &Automation) -> (&'sta
 
 fn script_file(space: &Space, automation: &Automation) -> Option<String> {
     let Action::Script { function, .. } = &automation.action else { return None };
+    if crate::agent_scripts::parse(function).is_some() {
+        return crate::agent_scripts::file(space, function).ok().map(|file| file.to_string_lossy().to_string());
+    }
     let (module, name) = function.split_once('/')?;
     Some(space.function_file(module, name).to_string_lossy().to_string())
 }
@@ -2506,6 +2604,7 @@ async fn catalog(state: &Arc<AppState>, space: &Space) -> Vec<Value> {
             }));
         }
     }
+    items.extend(crate::agent_scripts::catalog(state, space));
     items
 }
 
@@ -2540,7 +2639,7 @@ fn from_args(args: &Value, previous: Option<&Automation>, created_by: &str, take
     let action = match (args.get("action").filter(|value| !value.is_null()), opt_arg::<String>(args, "function")?) {
         (Some(value), _) => serde_json::from_value::<Action>(value.clone()).map_err(|error| {
             AppError::new(format!(
-                "Action invalide ({error}) : {{ \"kind\": \"steps\", \"steps\": [{{ \"function\": \"module/fonction\", \"input\": {{}} }}] }}, {{ \"kind\": \"script\", \"function\": \"module/fonction\" }} ou {{ \"kind\": \"agent\", \"instruction\": \"…\", \"maxMinutes\": 15 }}."
+                "Action invalide ({error}) : {{ \"kind\": \"steps\", \"steps\": [{{ \"function\": \"module/fonction\", \"input\": {{}} }}] }}, {{ \"kind\": \"script\", \"function\": \"module/fonction\" ou \"scripts/<nom>.ts\" }} ou {{ \"kind\": \"agent\", \"instruction\": \"…\", \"maxMinutes\": 15 }}."
             ))
         })?,
         (None, Some(function)) => {
@@ -2642,7 +2741,8 @@ fn save(state: &AppState, args: &Value) -> AppResult<Value> {
 /// `docs/garde-fous.md`). Aucune carte, aucun état « à valider ». Celle que l’utilisateur avait mise en pause y reste.
 /// Une étape agent peut viser un agent pas encore créé (A-33) : elle est enregistrée, et son état dit ce qui manque
 /// tant que la fiche n’existe pas.
-pub fn save_from(state: &AppState, args: &Value) -> AppResult<Value> {
+/// `caller` : l’agent qui la crée ; « scripts/<nom>.ts » est son script gardé (AP-97).
+pub fn save_from(state: &AppState, caller: &str, args: &Value) -> AppResult<Value> {
     let space = state.space()?;
     let key = space_key(&space);
     let db = lock_db(state)?;
@@ -2653,6 +2753,7 @@ pub fn save_from(state: &AppState, args: &Value) -> AppResult<Value> {
     };
     let taken: Vec<String> = load_all(&db, &key)?.into_iter().map(|automation| automation.id).collect();
     let mut automation = from_args(args, previous.as_ref(), "agent", &taken)?;
+    automation.action.qualify_scripts(&space, caller);
     check(&space, &automation)?;
     let aims_agent = automation.action.agent_run().and_then(|run| run.agent).is_some_and(|agent| agent != crate::agent_roster::BUILDER);
     if let Some(problem) = page_problem(&db, &space, &automation).filter(|_| !aims_agent) {
@@ -2691,7 +2792,7 @@ pub fn save_from(state: &AppState, args: &Value) -> AppResult<Value> {
 /// Création ou modification par un agent, pour les tests.
 #[cfg(test)]
 pub fn agent_save(state: &AppState, args: &Value) -> AppResult<Value> {
-    save_from(state, args)
+    save_from(state, crate::agent_roster::ALFRED, args)
 }
 
 /// Retrait par l’agent : seulement celles qu’il a créées.

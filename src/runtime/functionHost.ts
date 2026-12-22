@@ -39,6 +39,21 @@ function logText(value: unknown): string {
   }
 }
 
+/** La sortie d’un script, telle que le cœur la reçoit. Une valeur que JSON ne porte pas est une erreur, dite ici. */
+function asJson(output: unknown): unknown {
+  if (output === undefined) return null;
+  let text: string | undefined;
+  try {
+    text = JSON.stringify(output);
+  } catch (error) {
+    throw new Error(
+      `La sortie du script n’est pas du JSON : ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  if (text === undefined) throw new Error(`La sortie du script n’est pas du JSON (${typeof output}).`);
+  return JSON.parse(text);
+}
+
 /**
  * API de Code Mode : `api.module.fonction(entrée)`, `api.call("module/fonction", entrée)`,
  * `api.states.get("module/etat", { params, key })`, `api.skills.commande(["arg"], { stdin })`. Chaque appel est une
@@ -100,7 +115,7 @@ if (codeKey) {
           default: (api: unknown, input: unknown) => unknown;
         };
         const output = await code.default(codeApi(), run.input ?? {});
-        emitToShell("result", { output: output === undefined ? null : output, logs });
+        emitToShell("result", { output: asJson(output), logs });
       } catch (error) {
         const known = error as { message?: string; stack?: string; alfredDiagnostics?: unknown };
         emitToShell("result", {

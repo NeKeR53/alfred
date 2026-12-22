@@ -253,6 +253,20 @@ pub fn guard_module(state: &AppState, conversation: &str, module: &str) -> AppRe
     }
 }
 
+/// Comme [`guard_module`], pour le script gardé d’un agent qu’une automatisation lance (AP-97) : le modèle réglé sur sa
+/// fiche dit s’il atteint un module secret. Aucun modèle ne lit les données pendant le script : le modèle propre d’un
+/// module ne compte pas ici.
+pub fn guard_module_for_agent(state: &AppState, agent: &str, module: &str) -> AppResult<()> {
+    if !module_secret(state, module) {
+        return Ok(());
+    }
+    let definition = crate::agent_roster::usable(state, agent)?.definition;
+    if definition.provider.as_deref().is_some_and(|provider| harness_secret(state, provider, definition.model.as_deref())) {
+        return Ok(());
+    }
+    Err(refused(module, "l’agent de ce script tourne sur un modèle public, son script n’a pas accès à ses données."))
+}
+
 /// Comme [`guard_module`], pour une fonction (« module/fonction »).
 pub fn guard_reference(state: &AppState, conversation: &str, reference: &str) -> AppResult<()> {
     match reference.split_once('/') {

@@ -867,7 +867,7 @@ et les agents d’accord.
   `the_catalogue_names_every_capability_tool_and_only_known_ones` contrôle l’autre sens.
 - Cœur : `src-tauri/src/agent_capabilities.rs`. Il lit le catalogue (`module_features::CATALOG`), décrit les 12 outils
   ajoutés, les appelle et pose la clôture des capacités. `agent_tools.rs` les ajoute à la liste et les refuse hors
-  fiche ; `agent_cli.rs` refuse aussi `alfred api|run|call|runs` sans « Services en ligne ».
+  fiche ; `agent_cli.rs` refuse aussi `alfred api|call` sans « Services en ligne » (`run` et `runs` sont à tous depuis AP-97).
 - Services réutilisés : `meetings.record.start|stop`, `meetings.list|search|get|transcript|recording|import`,
   `documents::extract_text` et `documents::ocr_file` (lecteurs `ocr::reader_any` et `vision::describer_any`, qui
   prennent le service choisi dans Réglages, sinon le local), `module_search::query`, `module_semantic::search`,
@@ -2711,6 +2711,37 @@ Décision d’Alexandre (2026-12-22) : le champ « Limites » part. L’accord a
 
 Remplace AP-31, la partie « Limites » d’AP-55 et la fin d’AP-5. Détail : `docs/garde-fous.md`.
 
+### AP-97. Un script gardé tourne dans une automatisation
+
+Demande (2026-12-22) : « Create Automation exige une fonction de module pour exécuter un script. Il ne prend pas en charge
+un script conservé avec l’agent, avec la condition when. De plus, l’exécution des scripts conservés est refusée par les
+droits actuels. »
+
+- **Impasse.** `create_automation` n’acceptait que « module/fonction ». Un script qui lance la commande d’un skill ne
+  devient pas une fonction de module (AP-88). Il n’avait donc aucune place dans une automatisation.
+- **Droits.** Trois refus trouvés, tous corrigés. Lequel Alexandre a vu n’est pas établi.
+  1. `alfred run` demandait la case « Services en ligne ». Un agent sans elle écrivait un script et ne pouvait pas le
+     lancer. `run` et `runs` sont maintenant à tous ; la case juge chaque appel du script à un module.
+  2. Dans un passage, `api.states.get` était refusé (« hors du module de cette conversation »).
+  3. Un skill fait de scripts (`scripts/lire.py`) était permis, puis « introuvable sur ce poste » : `api.skills.lire` le lance.
+- **Mode « Ne jamais demander », OpenCode, Windows** (le cas d’Alexandre). OpenCode n’y refuse rien : aucune règle de refus
+  hors des dossiers fermés de la fiche, aucun bac à sable, et la fiche ne plafonne pas le mode (AP-68). Le refus 1 venait du
+  cœur et ne dépendait pas du mode. Trois écueils de la commande sont aussi corrigés :
+  1. `alfred notebook_write --path scripts/<nom>.ts "…"`, la forme des consignes, échouait (« Argument « text » invalide »).
+  2. PowerShell retire les guillemets de `--input '{"n":3}'` : un objet simple passe, une valeur ambiguë est refusée et donne
+     la forme sûre (`--input @fichier`).
+  3. `alfred run scripts/<nom>.ts` trouve le script du carnet, d’où que parte la commande : plus de chemin Windows à citer.
+- **Forme.** Le champ `function` nomme le script : « scripts/<nom>.ts » pour l’agent qui crée, gardé sous la forme
+  « <agent>/scripts/<nom>.ts ». Il vaut pour l’action `script` et pour une étape. `input`, `event`, `$prev`, `when`, `stopIf`
+  et `onError` marchent comme pour une fonction. La page Automatisations le montre comme une fonction.
+- **Droits du passage.** Ceux de la fiche de l’agent qui possède le script, relus à chaque passage : skills et capacités.
+  Un module secret reste fermé à un agent au modèle public. Aucune carte : personne ne répond dans un passage.
+- **Erreurs dites.** Script absent ou renommé, agent supprimé : l’automatisation est « invalide » et donne la raison. Échec,
+  60 s dépassées, sortie qui n’est pas du JSON : le passage échoue. Un texte ou rien, quand une condition lit un champ, est
+  aussi un échec : la condition ne devient pas fausse en silence.
+- **Version.** Le fichier est relu à chaque passage : la version actuelle tourne.
+- **Responsable.** Sans `owner` ni étape agent, l’agent du script répond de l’automatisation.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -2770,6 +2801,7 @@ Remplace AP-31, la partie « Limites » d’AP-55 et la fin d’AP-5. Détail : 
 55. AP-91 : un aiguilleur local qui apprend d’Alfred, premier usage des décisions apprises (fait, à essayer en vrai).
 56. AP-92 : une suite se montre en présentation.
 57. AP-95 : la fiche sans « Limites » ; la case « Réunions » décide du micro.
+59. AP-97 : un script gardé tourne dans une automatisation, avec les droits de son agent.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

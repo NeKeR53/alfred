@@ -106,6 +106,8 @@
           "propose_agent",
           "notebook_read",
           "notebook_write",
+          "run",
+          "runs",
           "agent_rules",
           "send_to_agent",
           "ask_agent",
@@ -181,7 +183,7 @@
       "calls": ["client(", "channels.", "useChannel(", "useTerminalConnection(", "loadTerminal("],
       "manifest": ["clients", "functions[draft=true]"],
       "agent": {
-        "tools": ["api", "run", "call", "runs"],
+        "tools": ["api", "call"],
         "default": true
       }
     },

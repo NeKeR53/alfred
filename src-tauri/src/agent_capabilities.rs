@@ -103,12 +103,16 @@ pub fn granted(definition: &crate::agent_roster::Definition) -> Vec<String> {
 
 /// Clôture d’une conversation : `None` pour Alfred et Builder (tout permis), sinon les capacités de la fiche.
 pub fn fence(state: &AppState, conversation: &str) -> Option<BTreeSet<String>> {
-    let agent = crate::agent_roster::agent_of(state, conversation);
+    fence_of_agent(state, &crate::agent_roster::agent_of(state, conversation))
+}
+
+/// Capacités cochées sur la fiche d’un agent ; `None` : toutes (Alfred, Builder).
+fn fence_of_agent(state: &AppState, agent: &str) -> Option<BTreeSet<String>> {
     if agent == ALFRED || agent == BUILDER {
         return None;
     }
     // Fiche illisible ou absente : aucune capacité cochée, seules les capacités `always` restent.
-    let granted = crate::agent_roster::find(state, &agent).ok().flatten().map(|found| granted(&found.definition)).unwrap_or_default();
+    let granted = crate::agent_roster::find(state, agent).ok().flatten().map(|found| granted(&found.definition)).unwrap_or_default();
     Some(granted.into_iter().collect())
 }
 
@@ -122,8 +126,18 @@ pub fn allows(fence: Option<&BTreeSet<String>>, tool: &str) -> bool {
 
 /// Refus d’un outil hors des capacités de la fiche ; `None` s’il passe.
 pub fn refuses(state: &AppState, conversation: &str, tool: &str) -> Option<AppError> {
-    let fence = fence(state, conversation);
+    refuses_agent(state, &crate::agent_roster::agent_of(state, conversation), tool)
+}
+
+/// Comme [`refuses`], pour un agent sans conversation (son script gardé dans une automatisation, AP-97).
+pub fn refuses_agent(state: &AppState, agent: &str, tool: &str) -> Option<AppError> {
+    let fence = fence_of_agent(state, agent);
     (!allows(fence.as_ref(), tool)).then(|| {
+        if matches!(tool, "api" | "call") {
+            return AppError::new(
+                "Cet agent n’a pas accès aux fonctions et aux données des modules : la case « Services en ligne » de sa fiche est décochée. L’utilisateur la coche dans Réglages › Agents, « Accès à Alfred ». Les commandes de ses skills passent toujours, dans son shell et dans ses scripts (`api.skills`).",
+            );
+        }
         if MEETING_TOOLS.contains(&tool) {
             return AppError::new(format!(
                 "Cet agent n’a pas accès aux réunions (« {tool} ») : la case « Réunions » de sa fiche est décochée. L’utilisateur la coche dans Réglages › Agents, « Accès à Alfred ». Dis-le-lui, ou confie la demande à Alfred."

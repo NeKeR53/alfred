@@ -176,6 +176,11 @@ impl Agent {
     }
 }
 
+/// Alfred ou Builder : fournis d’office, sans dossier dans l’espace.
+pub(crate) fn built_in_id(id: &str) -> bool {
+    id == ALFRED || id == BUILDER
+}
+
 fn built_in(id: &str) -> Option<Agent> {
     let (name, mission) = match id {
         ALFRED => ("Alfred", "L’agent principal : il confie chaque demande à l’agent de son métier, et propose d’en créer un quand il manque."),
@@ -211,7 +216,7 @@ pub fn memory_source(agent: &str) -> String {
 // Fiches dans l’espace
 // ---------------------------------------------------------------------------------------------------------------
 
-fn agent_dir(space: &Space, id: &str) -> PathBuf {
+pub(crate) fn agent_dir(space: &Space, id: &str) -> PathBuf {
     space.root.join(DIR).join(id)
 }
 
@@ -863,7 +868,7 @@ pub fn mission_rules(agent: &str, from: &str) -> String {
 fn shared_lines(space: &Space, agent: &str) -> Vec<String> {
     let mut lines = vec![
         format!("Ton carnet privé, que toi seul lis : `alfred notebook_read` (sans chemin : la liste de tes notes), `alfred notebook_write --path <note.md> \"…\"`. Garde-y ce qui sert ton métier, un sujet par note ; il est rangé dans {}.", notebook_dir(space, agent).display()),
-        format!("Tes scripts : un travail de plusieurs appels s’écrit en un seul script (`alfred run`, Code Mode), pas appel par appel. Dès qu’une demande peut revenir (« mes derniers mails », « mes tickets »), garde le script qui a marché : `alfred notebook_write --path scripts/<nom>.ts \"…\"`, avec ce qui change lu dans `input` et une première ligne `// ce qu’il fait, et son input`. Avant de refaire une demande, regarde ta liste (`alfred notebook_read`) et relance-le : `alfred run {}/scripts/<nom>.ts --input '{{…}}'`. S’il échoue, corrige-le au même endroit. Il garde les mêmes accords qu’un appel : une écriture chez un service attend toujours le sien.", notebook_dir(space, agent).display()),
+        "Tes scripts : un travail de plusieurs appels s’écrit en un seul script (`alfred run`, Code Mode), pas appel par appel. Dès qu’une demande peut revenir (« mes derniers mails », « mes tickets »), garde le script qui a marché : `alfred notebook_write --path scripts/<nom>.ts \"…\"`, avec ce qui change lu dans `input` et une première ligne `// ce qu’il fait, et son input`. Avant de refaire une demande, regarde ta liste (`alfred notebook_read`) et relance-le : `alfred run scripts/<nom>.ts --input '{…}'` (sous PowerShell, l’entrée dans un fichier : `--input @entree.json`). S’il échoue, corrige-le au même endroit. Il tourne avec tes droits et tes skills, sans carte, sauf en « Accord à chaque action ». Pour qu’il tourne seul, à heure fixe ou quand quelque chose arrive : `alfred create_automation`, avec `\"function\": \"scripts/<nom>.ts\"` comme action ou comme étape ; il finit alors par `return { … }`, que lisent `$prev`, `when` et `stopIf`.".into(),
         "Mémoire commune d’Alfred : `alfred memory_read`, `alfred memory_search` ; `alfred memory_note` y écrit en ton nom, seulement quand l’utilisateur le demande.".into(),
         "Autres agents : `alfred agents` les liste. `alfred ask_agent --agent <id> \"question\"` leur pose une question (la réponse arrive plus tard, comme un message) ; `alfred tell_agent --agent <id> \"information\"` leur donne une information. Entre agents, des questions et des informations, jamais des ordres ; une question, une réponse. Une question reçue (« [Question de … ] ») se répond par `alfred tell_agent --agent <id> --reply-to <id> \"…\"`, brièvement.".into(),
         "Une demande qui relève d’un autre agent ne se renvoie pas à l’utilisateur : confie-la-lui (`alfred send_to_agent --agent <id> --mission \"…\"`), son compte rendu te revient. Si tu ne sais pas qui la fait : `alfred request_mission --mission \"…\" --reason \"…\"` la transmet à Alfred, qui la confie et rend compte. Les deux marchent aussi pendant un passage d’automatisation.".into(),

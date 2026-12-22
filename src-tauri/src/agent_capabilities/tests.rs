@@ -215,8 +215,9 @@ async fn a_card_agent_only_has_its_checked_capabilities_and_alfred_has_all() {
     assert!(refused.contains("case « Réunions »") && refused.contains("Accès à Alfred"), "{refused}");
     let refused = run(&state, "lecteur-1", "db_query", json!({ "sql": "SELECT 1" })).await.unwrap_err().message;
     assert!(refused.contains("capacité"), "{refused}");
-    let cli = crate::agent_cli::handle(&state, "lecteur-1", &json!({ "argv": ["run", "return 1"] })).await.unwrap_err().message;
-    assert!(cli.contains("capacité"), "`alfred run` hors fiche : {cli}");
+    // Lancer un script est à tous (AP-97) ; les modules restent à la case « Services en ligne ».
+    let cli = crate::agent_cli::handle(&state, "lecteur-1", &json!({ "argv": ["api"] })).await.unwrap_err().message;
+    assert!(cli.contains("Services en ligne"), "`alfred api` hors fiche : {cli}");
 
     // Une fiche d’avant AP-14 (sans liste) garde ce qu’elle avait : les capacités `default`, pas les nouvelles.
     save_by_user(&state, &json!({ "name": "Ancien", "mission": "Suit les relances." })).unwrap();

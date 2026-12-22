@@ -595,6 +595,21 @@ pub fn skill_gate(state: &AppState, conversation: &str) -> Option<crate::code_mo
     Some(crate::code_mode_skills::gate_of(&watch))
 }
 
+/// Les mêmes gardes pour le script gardé d’un agent, lancé par une automatisation sans session (AP-97) : les skills de sa
+/// fiche, relus à chaque passage, comme à l’ouverture d’une session dans le dossier de l’espace.
+pub fn agent_skill_gate(state: &AppState, agent: &str) -> AppResult<crate::code_mode_skills::Gate> {
+    crate::agent_roster::usable(state, agent)?;
+    let space = state.space()?;
+    let root = space.root.to_string_lossy().to_string();
+    let mut options = StartOptions { cwd: root.clone(), space_dir: Some(root), conversation: Some(String::new()), watched: true, ..StartOptions::default() };
+    match crate::agent_skill_fence::skill_fence_of(state, agent) {
+        Some(fence) => close_to(state, &mut options, fence),
+        None => options.add_skills(),
+    }
+    let watch = crate::agent_outside::Watch::of(state, &options).ok_or_else(|| AppError::new("Les skills de l’agent sont illisibles."))?;
+    Ok(crate::code_mode_skills::gate_of(&watch))
+}
+
 /// Tour de la conversation auquel l’agent travaille (`TASK_TURN`, `MISSION_TURN`… de la coquille) ; `None` sans session.
 pub fn turn_of(state: &AppState, conversation: &str) -> Option<String> {
     entry_of(state, conversation).and_then(|entry| entry.turn.lock().ok()?.clone())
@@ -828,6 +843,11 @@ pub(super) fn apply_agent_fence(state: &AppState, options: &mut StartOptions) {
     else {
         return;
     };
+    close_to(state, options, fence);
+}
+
+/// Ce que la clôture d’un agent ouvre et ferme à sa session.
+fn close_to(state: &AppState, options: &mut StartOptions, fence: crate::agent_skill_fence::SkillFence) {
     options.given_skills_only = true;
     let text = |dirs: &[PathBuf]| dirs.iter().map(|dir| dir.to_string_lossy().to_string()).collect::<Vec<_>>();
     options.skill_dirs = text(&fence.allowed);
