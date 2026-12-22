@@ -318,7 +318,7 @@ it("un mail et sa réponse ont chacun leur fenêtre, côte à côte, sans aucun 
   await waitFor(() => expect(answers().at(-1)).toEqual({ command: "pill.preview", args: { action: "close" } }));
 });
 
-it("sans « ensemble », les contenus se parcourent un par un aux flèches (AP-90)", async () => {
+it("sans « ensemble », les contenus se parcourent un par un aux flèches (AP-90, AP-92)", async () => {
   showContents([LETTER, REPLY, { ...LETTER, id: "3", show: { ...LETTER.show, label: "Autre mail" } }]);
   render(<OverlayWindow />);
   await screen.findByRole("article", { name: "Réunion de jeudi" });
@@ -327,6 +327,42 @@ it("sans « ensemble », les contenus se parcourent un par un aux flèches (AP-9
   await waitFor(() =>
     expect(answers().at(-1)).toEqual({ command: "pill.preview", args: { action: "front", item: "2" } }),
   );
+});
+
+it("une suite de 20 photos passe en présentation : « 1 / 20 », la bande des numéros, les images de la bande sont lues (AP-92)", async () => {
+  const photos = Array.from({ length: 20 }, (_, index) => ({
+    id: String(index + 1),
+    title: `Photo ${index + 1}`,
+    show: { label: `Photo ${index + 1}`, body: "", image: `/photos/${index + 1}.jpg` },
+  }));
+  showContents(photos);
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    calls.push({ command, args });
+    return command === "files.readImage" ? { dataUrl: PIXEL } : view;
+  });
+  render(<OverlayWindow />);
+  expect(await screen.findByRole("figure", { name: "Photo 1" })).toBeInTheDocument();
+  expect(screen.getByText("1 / 20")).toBeInTheDocument();
+  expect(document.querySelectorAll(".socle-present-thumb")).toHaveLength(13);
+  expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  await waitFor(() => expect(calls.filter((call) => call.command === "files.readImage")).toHaveLength(13));
+  await userEvent.setup().keyboard("{End}");
+  await waitFor(() =>
+    expect(answers().at(-1)).toEqual({ command: "pill.preview", args: { action: "front", item: "20" } }),
+  );
+});
+
+it("trois contenus à lire ensemble restent côte à côte ; quatre passent en présentation (AP-92)", async () => {
+  const mail = (id: string) => ({ ...LETTER, id, show: { ...LETTER.show, label: `Mail ${id}` } });
+  showContents([mail("1"), mail("2"), mail("3")], { together: true });
+  const { unmount } = render(<OverlayWindow />);
+  await screen.findByRole("article", { name: "Mail 1" });
+  expect(document.querySelector('[data-arrangement="row"]')).not.toBeNull();
+  unmount();
+  showContents([mail("1"), mail("2"), mail("3"), mail("4")], { together: true });
+  render(<OverlayWindow />);
+  expect(await screen.findByText("1 / 4")).toBeInTheDocument();
+  expect(screen.getByRole("article", { name: "Mail 1" })).toBeInTheDocument();
 });
 
 it("la pastille reste sous les contenus : ni carte ni bouton, seule la demande d’envoi se lit (AP-90)", async () => {

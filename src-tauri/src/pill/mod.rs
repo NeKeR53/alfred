@@ -373,13 +373,15 @@ impl Pill {
         }
     }
 
-    /// Un autre contenu passe devant.
-    fn browse(&mut self, to: &questions::Browse) {
-        let Some((question, front)) = self.preview.clone() else { return };
+    /// Un autre contenu passe devant. `false` : on était déjà au bout (pas de boucle, AP-92).
+    fn browse(&mut self, to: &questions::Browse) -> bool {
+        let Some((question, front)) = self.preview.clone() else { return false };
         let next = self.question(&question).ok().and_then(|question| question.browse(&front, to)).map(str::to_string);
+        let moved = next.as_ref().is_some_and(|item| *item != front);
         if let Some(item) = next {
             self.preview = Some((question, item));
         }
+        moved
     }
 
     /// Un contenu à montrer, une écoute ou une saisie ramène la pastille masquée (AP-69). `true` : elle revient.
@@ -513,8 +515,13 @@ impl Pill {
             let browsed = self.question(&question_id).ok().and_then(|question| questions::interpret_browse(&text, question));
             match browsed {
                 Some(SpokenPreview::Browse(to)) => {
-                    self.browse(&to);
-                    self.phase = Phase::Closed;
+                    let moved = self.browse(&to);
+                    // Au bout, Alfred le dit ; rien ne boucle.
+                    self.phase = match to {
+                        questions::Browse::Next if !moved => Phase::Reply { text: crate::i18n::tr("C’était le dernier.") },
+                        questions::Browse::Previous if !moved => Phase::Reply { text: crate::i18n::tr("C’était le premier.") },
+                        _ => Phase::Closed,
+                    };
                     return Effect::None;
                 }
                 Some(SpokenPreview::Close) => {
@@ -870,7 +877,7 @@ fn pill_context() -> Value {
     json!({
         "title": "Pastille",
         "text": format!(
-            "Message dit dans la pastille d’Alfred, en bas de l’écran de l’utilisateur. Réponds en une phrase courte ({SHORT_REPLY} caractères au plus), lisible d’un coup d’œil. Exception : l’utilisateur demande un contenu. Un mail, un ticket, un agenda, un document, ou ce qu’il demande de montrer : `ask_user` avec un élément et son `show` par contenu, qui s’ouvrent au centre de l’écran ; `together` s’ils se lisent ensemble. Une liste ou un résumé à lire vite : donne-le en entier, sans renvoyer à une conversation, la pastille le fait défiler. Pour une question ou un choix : `alfred ask_user`. Pour montrer un contenu préparé ou proposer une action chez un service (mail, ticket, message) : `ask_user` avec `show` et son `action`, puis attends l’accord."
+            "Message dit dans la pastille d’Alfred, en bas de l’écran de l’utilisateur. Réponds en une phrase courte ({SHORT_REPLY} caractères au plus), lisible d’un coup d’œil. Exception : l’utilisateur demande un contenu. Un mail, un ticket, un agenda, un document, ou ce qu’il demande de montrer : `ask_user` avec un élément et son `show` par contenu, qui s’ouvrent au centre de l’écran ; `together` s’ils se lisent ensemble. Des photos, des diapositives, plus de 3 contenus : un élément par photo ou par page, montrés en présentation. Une liste ou un résumé à lire vite : donne-le en entier, sans renvoyer à une conversation, la pastille le fait défiler. Pour une question ou un choix : `alfred ask_user`. Pour montrer un contenu préparé ou proposer une action chez un service (mail, ticket, message) : `ask_user` avec `show` et son `action`, puis attends l’accord."
         ),
     })
 }
@@ -2675,10 +2682,22 @@ mod tests {
         pill.enqueue(asked.clone()).unwrap();
         pill.show_at_once(&asked.id);
         let front = |pill: &Pill| pill.preview.clone().map(|(_, item)| item).unwrap_or_default();
-        for (said, item) in [("Suivant", "2"), ("le suivant", "3"), ("suivant", "1"), ("précédent", "3"), ("montre-moi l’agenda", "2"), ("Montre-moi le 1", "1")] {
+        // Pas de boucle (AP-92) : au bout, on y reste, et Alfred le dit.
+        let last = Phase::Reply { text: "C’était le dernier.".into() };
+        let first = Phase::Reply { text: "C’était le premier.".into() };
+        for (said, item, phase) in [
+            ("Suivant", "2", Phase::Closed),
+            ("le suivant", "3", Phase::Closed),
+            ("suivant", "3", last),
+            ("précédent", "2", Phase::Closed),
+            ("montre-moi l’agenda", "2", Phase::Closed),
+            ("Montre-moi le 1", "1", Phase::Closed),
+            ("précédent", "1", first),
+            ("la dernière", "3", Phase::Closed),
+        ] {
             pill.start_listening();
             assert_eq!(pill.route(said), Effect::None, "{said}");
-            assert_eq!((front(&pill).as_str(), pill.phase.clone()), (item, Phase::Closed), "{said}");
+            assert_eq!((front(&pill).as_str(), pill.phase.clone()), (item, phase), "{said}");
         }
         // Échap pendant la dictée n’enlève que la dictée ; ensuite, les contenus.
         pill.start_listening();

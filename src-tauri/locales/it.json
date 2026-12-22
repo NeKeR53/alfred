@@ -1,4 +1,6 @@
 {
+  "C’était le dernier.": "Era l’ultimo.",
+  "C’était le premier.": "Era il primo.",
   " (avec {0})": " (con {0})",
   " (chaque jour à {at})": " (ogni giorno alle {at})",
   " (toutes les {minutes} min)": " (ogni {minutes} min)",
@@ -1777,7 +1779,7 @@
   "Trop d’appels de fonctions en cours : une fonction s’appelle peut-être en boucle.": "Troppe chiamate di funzioni in corso: forse una funzione si chiama in loop.",
   "Trop d’arguments : {MAX_ARGS} au plus.": "Troppi argomenti: al massimo {MAX_ARGS}.",
   "Trop d’arguments sans nom pour `{name}` ({0}). Usage : {1}. Une valeur qui contient des espaces se met entre guillemets ; les autres passent en `--option valeur`.": "Troppi argomenti senza nome per `{name}` ({0}). Uso: {1}. Un valore che contiene spazi va tra virgolette; gli altri passano come `--option valeur`.",
-  "Trop d’éléments : {0} pour {MAX_ITEMS} au plus. Garde les plus importants ; la suite dans une autre question.": "Troppi elementi: {0} per {MAX_ITEMS} al massimo. Tieni i più importanti; il resto in un’altra domanda.",
+  "Trop d’éléments : {0} pour {max_items} au plus. Garde les plus importants ; la suite dans une autre question.": "Troppi elementi: {0} per {max_items} al massimo. Tieni i più importanti; il resto in un’altra domanda.",
   "Trop d’objets Python vivants pour ce module ({MAX_OBJECTS} au plus) : libérez ceux qui ne servent plus avec dispose().": "Troppi oggetti Python attivi per questo modulo (al massimo {MAX_OBJECTS}): libera quelli che non servono più con dispose().",
   "Trop de boutons : {0} pour {MAX_ACTIONS} au plus.": "Troppi pulsanti: {0} per {MAX_ACTIONS} al massimo.",
   "Trop de boutons : {0} pour {room} au plus, car « Montre-moi » en prend un quand un élément a un contenu.": "Troppi pulsanti: {0} per {room} al massimo, perché «Mostrami» ne occupa uno quando un elemento ha un contenuto.",

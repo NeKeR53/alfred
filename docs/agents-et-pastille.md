@@ -2347,7 +2347,7 @@ clavier » ; « Je veux un affichage hyper générique ». Rendu validé sur maq
 - **Un seul cadre** pour tout : petite ligne (`caption`), titre, contenu. Un mail, un ticket, un agenda, une image.
 - **Un contenu, une fenêtre.** Un mail et sa réponse sont deux fenêtres.
 - **Côte à côte** (`together`) : 2 fenêtres, 3 dès 1 920 px de large. Le reste passe derrière. Sans `together`, les contenus
-  forment une pile : un devant, les autres sur les côtés.
+  forment une pile : un devant, les autres sur les côtés. (La pile est remplacée par la présentation, AP-92.)
 - **Aucun bouton.** La suite se dit ou s’écrit : « envoie », « modifie : … », « annule », « suivant », « précédent »,
   « montre-moi le 2 », « montre-moi l’agenda », « ferme ». Au clavier : flèches, Page haut et bas, Échap. Un clic sur une
   fenêtre de derrière la met devant ; un clic sur le fond ferme.
@@ -2362,6 +2362,39 @@ clavier » ; « Je veux un affichage hyper générique ». Rendu validé sur maq
 - **Limites.** Une demande donnée à Alfred ferme les contenus pendant qu’il travaille. Une pastille posée au milieu de
   l’écran peut recouvrir un contenu. Le flou, l’ordre des fenêtres et le clavier restent à essayer dans la vraie
   application, sous macOS et Windows.
+
+### AP-92. Une suite se montre en présentation
+
+Demande (2026-12-22) : « si Alfred montre 10 photos, ou un PowerPoint, ça ne rentre pas ». Variante A de la maquette
+(`output/pastille-presentation/`) : « ok pour A ». Modifie AP-90.
+
+- **Règle.** Un contenu : une fenêtre. 2 ou 3 contenus à lire ensemble (`together`) : côte à côte. Tout le reste, une suite
+  sans `together` ou plus de 3 contenus : présentation. La pile d’AP-90 disparaît.
+- **Présentation.** Un élément en grand ; une photo seule se montre nue, un contenu à lire garde sa fenêtre. En haut, la
+  bande des vignettes numérotées (13 au plus, elle glisse). Dessous, l’étiquette : « 4 / 10 », le titre, la petite ligne.
+  Aucun bouton. La pastille reste nette, le fond flouté.
+- **Jusqu’à 50 contenus** dans un `ask_user` sans bouton dont chaque élément porte `show` (`MAX_SHOWS`). Une carte à
+  boutons garde 4 éléments.
+- **Pas de boucle.** Au bout, « suivant » reste sur le dernier ; Alfred dit « C’était le dernier. » (ou « le premier »).
+- **À la voix, par des règles, sans tour d’agent** (`interpret_browse`, étape 2 de `docs/analyse-decision-rapide.md`) :
+
+| Dit | Effet |
+| --- | --- |
+| « suivant », « passe au suivant », « mail suivant », « d’après » | le suivant |
+| « précédent », « reviens », « le mail d’avant » | le précédent |
+| « la 4 », « la slide 4 », « la photo 12 », « la quatrième », « diapo numéro 11 » | ce numéro |
+| « va au premier », « au début », « la dernière » | une borne |
+| « la photo de Boris », « celui de Jenkins », « le mail de Sophie » | le seul contenu dont le titre ou la petite ligne porte ces mots |
+| « ferme », « ferme ça », « cache les mails », « c’est bon » (si rien n’est attendu) | fermer |
+
+- Le reste va à l’agent : un nom que rien ne porte à l’écran (« le dernier mail de Paul »), deux contenus qui portent le même
+  nom, une vraie demande (« passe au suivant et réponds-lui », « agrandis le mail »).
+- **Au clavier** : flèches, Début, Fin, un numéro puis Entrée, Échap ; un clic sur une vignette la met devant.
+- **Lecture des images** : seules celles des 13 vignettes de la bande, autour de celle de devant.
+- **Dans le code.** `PreviewOverlay` avec `arrangement="present"` (socle-ui 7.10.0, D-720), `arrangementOf` dans
+  `OverlayWindow.tsx`, `Browse::First` et `Browse::Last`, `MAX_SHOWS` (`pill/questions.rs`).
+- **Limites.** Les diapositives d’un PowerPoint doivent encore être rendues en images par l’agent avant `ask_user` : la
+  commande qui le fait est l’étape suivante. Non essayé dans la vraie application, sous macOS et Windows.
 
 ### AP-88. Les règles de travail d’un agent, par-dessus un skill générique
 
@@ -2508,6 +2541,7 @@ d’Alfred. Le routage n’est que le premier usage d’un mécanisme commun de 
 53. AP-88 : les règles de travail d’un agent, par-dessus un skill générique.
 54. AP-89 : la pastille montre pourquoi Alfred se tait (cœur fait, visuel en attente de la maquette).
 55. AP-91 : un aiguilleur local qui apprend d’Alfred, premier usage des décisions apprises (cœur fait, visuel en attente de la maquette).
+56. AP-92 : une suite se montre en présentation.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

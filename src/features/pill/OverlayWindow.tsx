@@ -1,7 +1,8 @@
 /**
  * Calque des contenus (AP-4, AP-90) : plein écran, le système floute ce qui est derrière (effet natif de la fenêtre).
  * Chaque contenu préparé par l’agent a sa fenêtre, toujours le même cadre et sans bouton : côte à côte s’ils se lisent
- * ensemble, sinon l’un après l’autre. L’utilisateur dit ou écrit la suite ; la vraie pastille reste, nette, par-dessus.
+ * ensemble (3 au plus), sinon en présentation : un élément en grand, la bande des numéros, « 4 / 10 » (AP-92).
+ * L’utilisateur dit ou écrit la suite ; la vraie pastille reste, nette, par-dessus.
  * Les passages repris de la mémoire sont surlignés (`Mark`), avec leurs sources. Une maquette ou une capture (`image`,
  * AP-57) se lit en arrière-plan : la feuille s’affiche sans l’attendre.
  */
@@ -64,6 +65,20 @@ function SheetBody({ show }: { show: PillShow }) {
   );
 }
 
+/** Côte à côte au plus : au-delà, ou sans « ensemble », la suite passe en présentation (AP-92). */
+const MAX_TOGETHER = 3;
+/** Images lues : celles des 13 vignettes de la bande, autour de celle de devant ; les autres quand on s’en approche. */
+const STRIP = 13;
+
+/** La première vignette de la bande, comme socle-ui la place. */
+const stripStart = (count: number, front: number) =>
+  Math.max(0, Math.min(front - Math.floor(STRIP / 2), count - STRIP));
+
+function arrangementOf(count: number, together: boolean): "row" | "stack" | "present" {
+  if (count === 1) return "stack";
+  return together && count <= MAX_TOGETHER ? "row" : "present";
+}
+
 const refused = (error: unknown) => console.warn("Calque inchangé :", error);
 const close = () => void closePreview().catch(refused);
 const bringToFront = (item: string) => void showInFront(item).catch(refused);
@@ -79,8 +94,14 @@ export function OverlayWindow() {
     preview && question?.id === preview.question
       ? question.items.flatMap(({ id, show }) => (show ? [{ id, show }] : []))
       : [];
+  const frontIndex = Math.max(
+    0,
+    contents.findIndex(({ id }) => id === preview?.item),
+  );
   const { source } = useLoadedImages(
-    contents.flatMap(({ show }) => (show.image ? [show.image] : [])),
+    contents
+      .slice(stripStart(contents.length, frontIndex), stripStart(contents.length, frontIndex) + STRIP)
+      .flatMap(({ show }) => (show.image ? [show.image] : [])),
     loadImage,
   );
   if (!preview || contents.length === 0) return null;
@@ -95,14 +116,15 @@ export function OverlayWindow() {
       ...(caption ? { caption } : {}),
       ...(show.image ? { image: { alt: show.label, ...source(show.image) } } : {}),
       ...(show.sources?.length ? { sources: { label: p.preview.sources, items: show.sources } } : {}),
-      children: <SheetBody show={show} />,
+      // Une image seule, sans texte : elle se montre nue en présentation.
+      ...(show.body || show.marks?.length ? { children: <SheetBody show={show} /> } : {}),
     };
   });
   return (
     <PreviewOverlay
       sheets={sheets}
       frontId={preview.item}
-      arrangement={question?.together ? "row" : "stack"}
+      arrangement={arrangementOf(sheets.length, question?.together === true)}
       clearEdge={view.below ? "top" : "bottom"}
       onBrowse={bringToFront}
       onDismiss={close}

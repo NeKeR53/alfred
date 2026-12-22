@@ -21,6 +21,8 @@ pub const MAX_CONTEXT: usize = 40;
 pub const MAX_TITLE: usize = 50;
 pub const MAX_DETAIL: usize = 70;
 pub const MAX_ITEMS: usize = 4;
+/// Une suite à lire, sans bouton (photos, diapositives, AP-92) : elle se montre en présentation.
+pub const MAX_SHOWS: usize = 50;
 pub const MAX_CHOICES: usize = 4;
 pub const MAX_ACTIONS: usize = 3;
 pub const MAX_LABEL: usize = 20;
@@ -222,10 +224,13 @@ impl Question {
         let contents: Vec<&Item> = self.contents().collect();
         let at = contents.iter().position(|item| item.id == front).unwrap_or(0);
         let count = contents.len();
+        // Pas de boucle : au bout, on y reste (AP-92).
         let index = match to {
             _ if count == 0 => return None,
-            Browse::Next => (at + 1) % count,
-            Browse::Previous => (at + count - 1) % count,
+            Browse::Next => (at + 1).min(count - 1),
+            Browse::Previous => at.saturating_sub(1),
+            Browse::First => 0,
+            Browse::Last => count - 1,
             Browse::Item(id) => contents.iter().position(|item| item.id == *id)?,
         };
         Some(&contents[index].id)
@@ -378,9 +383,12 @@ pub fn parse(args: &Value, conversation: &str, agent: &str, now: i64) -> AppResu
     if !items.is_empty() && !choices.is_empty() {
         return Err(AppError::new("Des éléments (`items`) ou des choix (`choices`), pas les deux."));
     }
-    if items.len() > MAX_ITEMS {
+    // Une suite de contenus à lire, sans bouton, va jusqu’à 50 ; une carte à boutons garde 4 éléments.
+    let series = actions.is_empty() && !items.is_empty() && items.iter().all(|item| item.get("show").is_some_and(|show| !show.is_null()));
+    let max_items = if series { MAX_SHOWS } else { MAX_ITEMS };
+    if items.len() > max_items {
         return Err(AppError::new(format!(
-            "Trop d’éléments : {} pour {MAX_ITEMS} au plus. Garde les plus importants ; la suite dans une autre question.",
+            "Trop d’éléments : {} pour {max_items} au plus. Garde les plus importants ; la suite dans une autre question.",
             items.len()
         )));
     }
@@ -509,12 +517,12 @@ pub fn tool() -> Value {
         // Une ligne de l’aide courte pour la pastille : `ask_user` et les activités (AP-10).
         "group": "pastille",
         "description": format!(
-            "Pose une question courte à l’utilisateur dans la pastille d’Alfred, en bas de son écran, sans qu’il ouvre la fenêtre. La réponse arrive plus tard dans cette conversation, comme un message : termine ton tour juste après. En ligne de commande, les choix se répètent, sans JSON : `alfred ask_user \"Question ?\" --choices \"Oui\" --choices \"Non\"` ; avec `items`, `actions` ou `show`, écris l’objet dans un fichier et passe `--json @fichier`. Une question à la fois ; les suivantes attendent. Au choix : des éléments numérotés (`items`, {MAX_ITEMS} au plus : titre ≤ {MAX_TITLE}, détail ≤ {MAX_DETAIL}, étiquette d’état ≤ {MAX_LABEL}) ou des choix courts (`choices`, {MAX_CHOICES} au plus, ≤ {MAX_LABEL} caractères), et des boutons (`actions`, {MAX_ACTIONS} au plus, ≤ {MAX_LABEL} caractères, des verbes : « Lance le 1 », « Plus tard »). Question ≤ {MAX_QUESTION} caractères, sans répéter ton nom. Un texte trop long est refusé : reformule, ne coupe pas. Le détail d’un élément va dans `show` : un contenu montré en grand (« Montre-moi ») avec `label` (son titre), `caption` (de qui, quand), `fields` (« À », « Objet »), `body`, `marks` (passages du corps repris de la mémoire, avec leur source), `sources`, et `action` (`label` « Envoyer », `irreversible`, `done` « Envoyé à Paul »). Pour montrer un mail, un ticket ou un document, même sans rien à valider, pose une question sans `actions`, avec un élément et son `show` par contenu : chacun a sa fenêtre au centre de l’écran, sur fond flouté, sans bouton ; l’utilisateur dit ou écrit la suite. Un contenu par fenêtre : un mail et ta réponse sont deux éléments. `together` les pose côte à côte (le mail et ta réponse, un mail et l’agenda) ; sans lui, ils se parcourent avec « suivant ». L’utilisateur demande un contenu de plus : redonne aussi ceux qu’il regardait. Rien à demander : une phrase sans « ? ». Une maquette ou une capture se montre en grand par `show.image`, son chemin complet ; pour une maquette (`alfred mockup`), omets `action` : Alfred met « Valider », et l’accord permet `place_page`. Tout envoi ou changement chez un service (mail, ticket, message) se propose ainsi et attend l’accord : n’agis qu’après la réponse « Accord : … »."
+            "Pose une question courte à l’utilisateur dans la pastille d’Alfred, en bas de son écran, sans qu’il ouvre la fenêtre. La réponse arrive plus tard dans cette conversation, comme un message : termine ton tour juste après. En ligne de commande, les choix se répètent, sans JSON : `alfred ask_user \"Question ?\" --choices \"Oui\" --choices \"Non\"` ; avec `items`, `actions` ou `show`, écris l’objet dans un fichier et passe `--json @fichier`. Une question à la fois ; les suivantes attendent. Au choix : des éléments numérotés (`items`, {MAX_ITEMS} au plus : titre ≤ {MAX_TITLE}, détail ≤ {MAX_DETAIL}, étiquette d’état ≤ {MAX_LABEL}) ou des choix courts (`choices`, {MAX_CHOICES} au plus, ≤ {MAX_LABEL} caractères), et des boutons (`actions`, {MAX_ACTIONS} au plus, ≤ {MAX_LABEL} caractères, des verbes : « Lance le 1 », « Plus tard »). Question ≤ {MAX_QUESTION} caractères, sans répéter ton nom. Un texte trop long est refusé : reformule, ne coupe pas. Le détail d’un élément va dans `show` : un contenu montré en grand (« Montre-moi ») avec `label` (son titre), `caption` (de qui, quand), `fields` (« À », « Objet »), `body`, `marks` (passages du corps repris de la mémoire, avec leur source), `sources`, et `action` (`label` « Envoyer », `irreversible`, `done` « Envoyé à Paul »). Pour montrer un mail, un ticket ou un document, même sans rien à valider, pose une question sans `actions`, avec un élément et son `show` par contenu : chacun a sa fenêtre au centre de l’écran, sur fond flouté, sans bouton ; l’utilisateur dit ou écrit la suite. Un contenu par fenêtre : un mail et ta réponse sont deux éléments. `together` les pose côte à côte (le mail et ta réponse, un mail et l’agenda ; 3 au plus). Une suite (des photos, les pages d’un document, plus de 3 contenus) : un élément par photo ou par page, {MAX_SHOWS} au plus, sans `together` ; Alfred la montre en présentation, un élément en grand, et l’utilisateur dit « suivant », « la 4 », « la photo de Boris ». L’utilisateur demande un contenu de plus : redonne aussi ceux qu’il regardait. Rien à demander : une phrase sans « ? ». Une maquette ou une capture se montre en grand par `show.image`, son chemin complet ; pour une maquette (`alfred mockup`), omets `action` : Alfred met « Valider », et l’accord permet `place_page`. Tout envoi ou changement chez un service (mail, ticket, message) se propose ainsi et attend l’accord : n’agis qu’après la réponse « Accord : … »."
         ),
         "inputSchema": { "type": "object", "required": ["question"], "additionalProperties": false, "properties": {
             "question": { "type": "string", "maxLength": MAX_QUESTION },
             "context": { "type": "string", "maxLength": MAX_CONTEXT, "description": "Après ton nom dans la carte : « 2 nouveaux tickets »." },
-            "items": { "type": "array", "maxItems": MAX_ITEMS, "items": { "type": "object", "required": ["title"], "properties": {
+            "items": { "type": "array", "maxItems": MAX_SHOWS, "description": format!("{MAX_ITEMS} au plus ; jusqu’à {MAX_SHOWS} si tous portent `show` et qu’il n’y a pas de boutons (une suite à parcourir)."), "items": { "type": "object", "required": ["title"], "properties": {
                 "id": { "type": "string" },
                 "title": { "type": "string", "maxLength": MAX_TITLE },
                 "detail": { "type": "string", "maxLength": MAX_DETAIL },
@@ -745,55 +753,79 @@ pub fn interpret(text: &str, question: &Question) -> Spoken {
 pub enum Browse {
     Next,
     Previous,
+    First,
+    Last,
     Item(String),
 }
 
-/// « Suivant », « ferme », « montre-moi le 2 », « montre-moi le calendrier », dit devant les contenus de `question`.
-/// Un nom que rien ne porte n’est pas compris ici : l’agent ira chercher ce contenu.
+/// Mots qui ne disent rien de l’élément voulu : verbes d’affichage, articles, noms de genre (« le mail », « la slide »).
+const FILLERS: &[&str] = &[
+    "affiche", "affichez", "afficher", "montre", "montrez", "montrer", "ouvre", "ouvrez", "ouvrir", "va", "allez", "aller",
+    "passe", "passez", "passer", "voir", "vois", "moi", "me", "m", "au", "aux", "à", "a", "le", "la", "les", "l", "un", "une",
+    "celui", "celle", "ceux", "de", "du", "des", "d", "ça", "ca", "numéro", "numero", "n", "no", "mail", "mails", "message",
+    "messages", "photo", "photos", "image", "images", "slide", "slides", "diapo", "diapos", "diapositive", "diapositives",
+    "page", "pages", "ticket", "tickets", "élément", "éléments", "element", "contenu", "show", "open", "go", "to", "the",
+    "number", "please", "stp", "svp",
+];
+const NEXT: &[&str] = &["suivant", "suivante", "après", "apres", "next"];
+const PREVIOUS: &[&str] = &["précédent", "précédente", "precedent", "precedente", "avant", "reviens", "revenir", "retour", "previous", "back"];
+const FIRST: &[&str] = &["premier", "première", "premiere", "début", "debut", "first", "start"];
+const LAST: &[&str] = &["dernier", "dernière", "derniere", "fin", "last", "end"];
+const CLOSE: &[&str] = &["ferme", "fermer", "fermez", "cache", "cacher", "cachez", "close", "hide"];
+
+/// « Suivant », « la 4 », « la photo de Boris », « la dernière », « ferme », dit devant les contenus de `question`
+/// (AP-90, AP-92). Ce qui n’est pas à l’écran, ou une vraie demande, n’est pas compris ici : l’agent s’en charge.
 pub fn interpret_browse(text: &str, question: &Question) -> Option<SpokenPreview> {
     let said = words(text);
-    let has = |known: &[&str]| said.iter().any(|word| known.contains(&word.as_str()));
-    let short = said.len() <= 3;
-    if short && has(&["ferme", "fermer", "fermez", "close"]) {
-        return Some(SpokenPreview::Close);
+    if said.is_empty() || said.len() > 8 {
+        return None;
     }
-    // Un accord attendu ne se confond pas avec « c’est bon ».
     let phrase = said.join(" ");
+    // Un accord attendu ne se confond pas avec « c’est bon ».
     if !question.awaits() && ["c est bon", "merci", "ok", "ok merci", "thanks", "thank you", "that s all"].contains(&phrase.as_str()) {
         return Some(SpokenPreview::Close);
+    }
+    let is = |word: &str, known: &[&str]| known.contains(&word);
+    let rest: Vec<&str> = said.iter().map(String::as_str).filter(|word| !is(word, FILLERS)).collect();
+    // « Ferme ça », « cache les mails » : rien d’autre que fermer.
+    if rest.iter().any(|word| is(word, CLOSE)) {
+        return rest.iter().all(|word| is(word, CLOSE)).then_some(SpokenPreview::Close);
     }
     let contents: Vec<&Item> = question.contents().collect();
     if contents.len() < 2 {
         return None;
     }
-    if short && has(&["suivant", "suivante", "next"]) {
-        return Some(SpokenPreview::Browse(Browse::Next));
-    }
-    if short && has(&["précédent", "précédente", "precedent", "precedente", "previous"]) {
-        return Some(SpokenPreview::Browse(Browse::Previous));
-    }
-    if !has(&["montre", "montrez", "affiche", "affichez", "voir", "show"]) {
-        return None;
-    }
-    let named: Vec<&str> = said
-        .iter()
-        .map(String::as_str)
-        .filter(|word| !matches!(*word, "montre" | "montrez" | "affiche" | "affichez" | "voir" | "show" | "moi" | "me" | "le" | "la" | "les" | "l" | "the" | "numéro" | "numero" | "number"))
-        .collect();
     let to = |item: &Item| Some(SpokenPreview::Browse(Browse::Item(item.id.clone())));
+    let named: Vec<&str> = rest.iter().copied().filter(|word| ![NEXT, PREVIOUS, FIRST, LAST].iter().any(|known| is(word, known))).collect();
+    if named.is_empty() {
+        // Seulement des mots de place : « passe au suivant », « reviens au début ».
+        let has = |known: &[&str]| rest.iter().any(|word| is(word, known));
+        return match (has(NEXT), has(PREVIOUS), has(FIRST), has(LAST)) {
+            (true, false, false, false) => Some(SpokenPreview::Browse(Browse::Next)),
+            (false, _, true, false) => Some(SpokenPreview::Browse(Browse::First)),
+            (false, false, false, true) => Some(SpokenPreview::Browse(Browse::Last)),
+            (false, true, false, false) => Some(SpokenPreview::Browse(Browse::Previous)),
+            _ => None,
+        };
+    }
+    // « La 4 », « la quatrième », « diapo numéro 11 ».
     if let [word] = named.as_slice() {
-        if let Some(item) = rank_of(word).and_then(|rank| question.items.get(rank - 1)).filter(|item| item.show.is_some()) {
-            return to(item);
+        let rank = word.parse::<usize>().ok().or_else(|| rank_of(word));
+        if let Some(rank) = rank {
+            return question.items.get(rank.wrapping_sub(1)).filter(|item| item.show.is_some()).and_then(to);
         }
     }
+    // « La photo de Boris », « celui de Jenkins » : tous les mots dans le titre ou la petite ligne d’un seul contenu.
     let mut found = contents.iter().filter(|item| {
-        let label = item.show.as_ref().map(|show| show.label.as_str()).unwrap_or_default();
-        let title = words(&format!("{} {label}", item.title));
-        !named.is_empty() && named.iter().all(|word| title.iter().any(|known| known == word))
+        let show = item.show.as_ref();
+        let label = show.map(|show| show.label.as_str()).unwrap_or_default();
+        let caption = show.and_then(|show| show.caption.as_deref()).unwrap_or_default();
+        let known = words(&format!("{} {label} {caption}", item.title));
+        named.iter().all(|word| known.iter().any(|known| known == word))
     });
-    // Deux contenus portent ce nom : l’agent demandera lequel.
     match (found.next(), found.next()) {
         (Some(item), None) => to(item),
+        // Deux contenus portent ce nom : l’agent demandera lequel.
         _ => None,
     }
 }
@@ -973,4 +1005,89 @@ mod tests {
         assert_eq!(interpret_preview("Modifie : mets mardi 24", Some("Envoyer")), SpokenPreview::Change("mets mardi 24".into()));
         assert_eq!(interpret_preview("envoie-le plutôt à Marie demain", Some("Envoyer")), SpokenPreview::Free);
     }
+
+    /// Cinq mails montrés, comme dans le jeu d’essai de la décision rapide (annexe A) : expéditeur dans la petite ligne.
+    fn five_mails() -> Question {
+        let mail = |who: &str, subject: &str| json!({ "title": who, "show": { "label": subject, "caption": format!("{who}, ce matin"), "body": "…" } });
+        ask(json!({ "question": "Tes mails de la boîte pro.", "items": [
+            mail("Boris", "Planning de janvier"), mail("Claire", "Devis 2026-118"), mail("Jenkins", "Build cassé sur main"),
+            mail("Marc", "Jeudi ?"), mail("Sophie", "Facture de mars"),
+        ] }))
+        .unwrap()
+    }
+
+    /// AP-92 : les phrases d’affichage du jeu d’essai se lisent par des règles, sans tour d’agent.
+    #[test]
+    fn display_phrases_of_the_test_set_are_read_by_rules() {
+        let mails = five_mails();
+        let item = |id: &str| Some(SpokenPreview::Browse(Browse::Item(id.into())));
+        for (said, expected) in [
+            ("Affiche le suivant", Some(SpokenPreview::Browse(Browse::Next))),
+            ("Mail suivant", Some(SpokenPreview::Browse(Browse::Next))),
+            ("Passe au suivant", Some(SpokenPreview::Browse(Browse::Next))),
+            ("Reviens au précédent", Some(SpokenPreview::Browse(Browse::Previous))),
+            ("Montre-moi le mail d’avant", Some(SpokenPreview::Browse(Browse::Previous))),
+            ("Affiche le dernier mail de Boris", item("1")),
+            ("Ouvre celui de Jenkins", item("3")),
+            ("Montre le mail de Sophie", item("5")),
+            ("Va au premier", Some(SpokenPreview::Browse(Browse::First))),
+            ("Ferme ça", Some(SpokenPreview::Close)),
+            ("Cache les mails", Some(SpokenPreview::Close)),
+            ("Agrandis le mail", None),
+            // Ce qui n’est pas à l’écran, ou une vraie demande, va à l’agent.
+            ("Affiche le dernier mail de Paul", None),
+            ("Réponds à Marc que je suis d’accord pour jeudi", None),
+            ("Passe au suivant et réponds-lui", None),
+        ] {
+            assert_eq!(interpret_browse(said, &mails), expected, "{said}");
+        }
+    }
+
+    /// AP-92 : une suite de photos ou de diapositives se parcourt par son numéro, ses bornes ou un mot de son titre.
+    #[test]
+    fn a_long_series_is_browsed_by_number_bounds_and_title() {
+        let titles = ["Le chalet au matin", "Boris au sommet", "Le lac de Roy", "Pique-nique", "Le budget 2027"];
+        let mut items: Vec<Value> = titles.iter().map(|title| json!({ "title": title, "show": { "label": title, "image": "/tmp/x.png" } })).collect();
+        items.extend((6..=12).map(|n| json!({ "title": format!("Photo {n}"), "show": { "label": format!("Photo {n}"), "image": "/tmp/x.png" } })));
+        let series = ask(json!({ "question": "Les photos du week-end.", "items": items })).unwrap();
+        let item = |id: &str| Some(SpokenPreview::Browse(Browse::Item(id.into())));
+        for (said, expected) in [
+            ("la 4", item("4")),
+            ("la slide 4", item("4")),
+            ("montre-moi la photo 12", item("12")),
+            ("la quatrième", item("4")),
+            ("diapo numéro 11", item("11")),
+            ("la photo de Boris", item("2")),
+            ("la slide du budget", item("5")),
+            ("la dernière", Some(SpokenPreview::Browse(Browse::Last))),
+            ("reviens au début", Some(SpokenPreview::Browse(Browse::First))),
+            ("la 13", None),
+            ("la photo de Paul", None),
+        ] {
+            assert_eq!(interpret_browse(said, &series), expected, "{said}");
+        }
+    }
+
+    /// AP-92 : pas de boucle ; au bout, on y reste.
+    #[test]
+    fn browsing_stops_at_both_ends() {
+        let mails = five_mails();
+        assert_eq!(mails.browse("5", &Browse::Next), Some("5"));
+        assert_eq!(mails.browse("1", &Browse::Previous), Some("1"));
+        assert_eq!(mails.browse("3", &Browse::First), Some("1"));
+        assert_eq!(mails.browse("3", &Browse::Last), Some("5"));
+        assert_eq!(mails.browse("3", &Browse::Next), Some("4"));
+    }
+
+    /// AP-92 : une suite à lire va jusqu’à 50 contenus ; une carte à boutons garde 4 éléments.
+    #[test]
+    fn a_series_holds_fifty_contents_and_a_card_four_items() {
+        let shows = |n: usize| (0..n).map(|i| json!({ "title": format!("P{i}"), "show": { "label": format!("P{i}"), "body": "…" } })).collect::<Vec<_>>();
+        assert_eq!(ask(json!({ "question": "Les photos.", "items": shows(MAX_SHOWS) })).unwrap().items.len(), MAX_SHOWS);
+        assert!(ask(json!({ "question": "Les photos.", "items": shows(MAX_SHOWS + 1) })).unwrap_err().to_string().contains("50"));
+        let plain = (0..5).map(|i| json!({ "title": format!("T{i}") })).collect::<Vec<_>>();
+        assert!(ask(json!({ "question": "Lequel ?", "items": plain })).is_err());
+        assert!(ask(json!({ "question": "Lequel ?", "items": shows(5), "actions": ["Lance le 1"] })).is_err(), "des boutons : une carte");
+    }
+
 }

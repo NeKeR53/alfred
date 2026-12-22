@@ -305,6 +305,10 @@ Notes :
 **Étape 2 : étendre les règles d’affichage.** Ordinaux, synonymes, mots vides, expéditeur (§ 3). Un test par phrase
 du jeu d’essai. Rien de visuel.
 
+**Réalisé avec AP-92 (2026-12-22)** : les 12 phrases d’affichage du jeu d’essai se lisent par des règles
+(`interpret_browse`, test `display_phrases_of_the_test_set_are_read_by_rules`), plus les numéros, les bornes et le
+titre d’une suite de photos ou de diapositives (`docs/agents-et-pastille.md`, AP-92).
+
 **Étape 3 : l’aiguilleur.**
 
 - Entrée : le texte de la pastille ; les fiches valides (nom, mission, skills et leur description courte) ; les
