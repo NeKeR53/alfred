@@ -30,13 +30,17 @@ pub async fn off_workers<F: Future>(future: F) -> F::Output {
     std::future::poll_fn(move |context| run(|| future.as_mut().poll(context))).await
 }
 
-/// `tokio::spawn` pour une tâche de fond qui lit le disque, SQLite ou git.
+/// `tokio::spawn` pour une tâche de fond qui lit le disque, SQLite ou git. Appelable aussi hors du runtime (fil
+/// ordinaire, raccourci global, démarrage) : la tâche part alors sur celui de l’application, au lieu de paniquer.
 pub fn spawn<F>(future: F) -> tokio::task::JoinHandle<F::Output>
 where
     F: Future + Send + 'static,
     F::Output: Send + 'static,
 {
-    tokio::spawn(off_workers(future))
+    match Handle::try_current() {
+        Ok(handle) => handle.spawn(off_workers(future)),
+        Err(_) => tauri::async_runtime::handle().inner().spawn(off_workers(future)),
+    }
 }
 
 /// Rassemble des annonces en rafale : la première part tout de suite, les suivantes au plus une fois par `every`, et
@@ -108,6 +112,15 @@ mod tests {
         burst.notify();
         tokio::time::sleep(Duration::from_millis(400)).await;
         assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), first + 1, "un changement isolé est annoncé");
+    }
+
+    /// Le téléchargement du modèle de l’aiguilleur part d’un fil ordinaire (2026-12-22 : Alfred plantait 20 s après son
+    /// ouverture).
+    #[test]
+    fn a_background_task_starts_from_an_ordinary_thread() {
+        let (done, received) = std::sync::mpsc::channel();
+        std::thread::spawn(move || drop(spawn(async move { done.send(7).unwrap() }))).join().unwrap();
+        assert_eq!(received.recv_timeout(Duration::from_secs(10)).unwrap(), 7);
     }
 
     /// À un seul fil d’exécution (la plupart des tests), tout s’exécute sur place, sans erreur.
