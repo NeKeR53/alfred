@@ -1,0 +1,53 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Aiguilleur de la pastille — maquette</title><style>
+*{box-sizing:border-box}body{margin:0;padding:16px 20px;font:13px/1.4 Inter,system-ui;color:#1d2230;background:#fff;max-width:1100px}
+h2{font-size:17px;margin:4px 0 2px}h3{font-size:14px;margin:22px 0 4px}p{margin:0 0 8px;color:#5b6272}
+.scr{position:relative;width:100%;aspect-ratio:16/9;border-radius:10px;overflow:hidden;background:linear-gradient(135deg,#5b7fa6,#8fa9c4 45%,#c9b79c)}
+.win{position:absolute;inset:8% 12% 16%;background:#f7f7f5;border-radius:6px;opacity:.9}
+.z{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding-bottom:24px;gap:8px}
+.desk{border-radius:12px;padding:20px 8px 14px;display:flex;flex-direction:column;align-items:center;gap:8px;background:linear-gradient(135deg,#5b7fa6,#8fa9c4 45%,#c9b79c)}
+.desk,.z{--a:#7d9dda;--bg:color-mix(in oklab,var(--a) 22%,#262932);--ln:color-mix(in oklab,var(--a) 40%,#ffffff30);--t2:#c3c8d6;color:#f4f5f8;font-size:13px}
+.p{height:40px;border-radius:20px;background:var(--bg);border:1px solid var(--ln);display:flex;align-items:center;gap:9px;padding:0 8px;max-width:100%;white-space:nowrap}
+.c{width:560px;max-width:100%;border-radius:16px;background:var(--bg);border:1px solid var(--ln);padding:8px 8px 9px 12px;display:flex;gap:8px;align-items:flex-start}
+.c .g{padding-top:2px}.g{flex:1;min-width:0}.d{color:var(--t2);font-size:12px}.b{font-weight:600}
+.to{display:inline-flex;align-items:center;gap:4px;color:var(--t2);font-size:12px;white-space:nowrap;padding-top:3px}
+.to svg{width:12px;height:12px}
+.av{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;flex:none;position:relative;background:var(--a);color:#111}
+svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;width:13px;height:13px;flex:none}
+.top{display:flex;gap:10px;width:280px;justify-content:flex-start}.top .av{width:28px;height:28px;background:color-mix(in oklab,var(--a) 40%,#353945);color:#fff;border:1px solid var(--ln)}.top .off{background:#5d6470;opacity:.85}
+.run::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:2px solid #0b0d1340;border-top-color:#dfe8fb;border-right-color:#dfe8fb}
+.ic{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;flex:none;color:var(--t2)}
+.w{display:flex;gap:3px;align-items:center;height:18px;justify-content:center}.w i{width:3px;border-radius:3px;background:var(--a)}.w.r i{height:3px!important;background:#ffffff70}
+.new{display:inline-block;font-size:11px;font-weight:600;color:#7a4b00;background:#ffe7b8;border-radius:4px;padding:0 5px;margin-left:6px;vertical-align:1px}
+.set{border:1px solid #e3e5ea;border-radius:10px;padding:10px 12px;display:flex;align-items:center;gap:10px;max-width:640px}
+.set .tile{width:28px;height:28px;border-radius:7px;background:#fde2ef;color:#b0306b;display:grid;place-items:center}.set .g b{display:block;font-weight:600}.set .g span{color:#5b6272;font-size:12px}
+.tag{font-size:11px;font-weight:600;border-radius:4px;padding:1px 6px;background:#fff1d6;color:#8a5a00}
+</style></head><body>
+<h2>Aiguilleur de la pastille (AP-91) — maquette à valider</h2>
+<p>Seul change le petit « → Mails » à droite de vos mots. Vous ne corrigez jamais : quand l’aiguilleur doute, Alfred choisit, et son choix corrige l’aiguilleur. Le reste est la pastille validée (FloatingPill v9), avatars des agents à gauche, au-dessus du début de la barre. <span class="new">nouveau</span> marque ce qui change.</p>
+<div class="scr"><div class="win"></div><div class="z" id="z1"></div></div>
+<div id="o"></div>
+<script>
+const P={mail:'<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/>',cal:'<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',tic:'<path d="M2 9a3 3 0 0 1 0 6v3h20v-3a3 3 0 0 1 0-6V6H2z"/>',bell:'<path d="M3 20h18M20 17a8 8 0 1 0-16 0zM12 9V5M10 5h4"/>',open:'<path d="M7 17 17 7M8 7h9v9"/>',x:'<path d="M18 6 6 18M6 6l12 12"/>',arrow:'<path d="M5 12h14M13 6l6 6-6 6"/>',brain:'<path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/>'};
+const v=k=>`<svg viewBox="0 0 24 24" aria-hidden="true">${P[k]}</svg>`,ic=k=>`<span class="ic">${v(k)}</span>`;
+const w=(r='')=>`<span class="w ${r}">${[6,11,16,9,13,7,10,14,6].map(h=>`<i style="height:${h}px"></i>`).join('')}</span>`;
+const al=(c='')=>`<span class="av ${c}">${v('bell')}</span>`;
+const ag=(mail,cal)=>`<div class="top">${mail===null?'':`<span class="av ${mail?'run':'off'}">${v('mail')}</span>`}${cal===null||cal===undefined?'':`<span class="av ${cal?'run':'off'}">${v('cal')}</span>`}<span class="av off">${v('tic')}</span></div>`;
+const pill=(h,s='')=>`<div class="p" style="${s}">${h}</div>`,rest=pill(al()+`<span class="g">${w('r')}</span><span style="width:24px"></span>`,'width:280px');
+const talk=pill(al()+`<span class="g">${w()}</span><span style="width:24px"></span>`,'width:280px');
+const card=h=>`<div class="c">${h}</div>`;
+const to=n=>`<span class="to">${v('arrow')}${n}</span>`;
+const said=(t,n)=>card(`<span class="g">${t}</span>${n?to(n):''}`);
+const rows=[
+['1. Vous parlez','Comme aujourd’hui : vos mots au-dessus de la barre.',said('Lis-moi mes derniers mails')+ag(0,null)+talk],
+['2. Confié tout de suite à Mails <span class="new">nouveau</span>','L’aiguilleur est sûr de lui : la demande va droit à Mails, sans tour d’Alfred. Vos mots restent, avec « → Mails » en petit à droite. L’anneau d’Alfred ne tourne pas ; celui de Mails tourne.',said('Lis-moi mes derniers mails','Mails')+ag(1,null)+rest],
+['3. La réponse','Comme une réponse d’agent aujourd’hui (AP-64) : son nom d’abord, dite par la voix d’Alfred.',card(`<span class="g"><span class="b">Mails</span> : deux mails attendent une réponse, Paul pour le devis, Martin pour son contrat.</span>${ic('open')}${ic('x')}`)+ag(0,null)+rest],
+['4. Sans certitude : Alfred choisit','Comme aujourd’hui : vos mots sans flèche, l’anneau d’Alfred tourne. Alfred confie la demande à Agenda. Son choix devient un exemple ; s’il contredit l’aiguilleur, il le corrige, avec un poids triple. Vous n’avez rien à faire.',said('Quand est mon prochain rendez-vous ?')+ag(0,0)+pill(al('run')+`<span class="g">${w('r')}</span><span style="width:24px"></span>`,'width:280px')],
+['5. Un agent dit « pas pour moi » <span class="new">nouveau</span>','L’aiguilleur avait confié la demande à Mails. Mails répond qu’elle n’est pas pour lui. Alfred la reprend, la confie à Agenda et corrige l’aiguilleur. La flèche suit : « → Agenda ». Si vous le dites vous-même (« non, c’est pour Agenda »), Alfred fait pareil, mais ce n’est jamais nécessaire.',said('Quand est mon prochain rendez-vous ?','Agenda')+ag(0,1)+rest],
+];
+o.innerHTML=rows.map(([h,p,b])=>`<h3>${h}</h3>${p?`<p>${p}</p>`:''}<div class="desk">${b}</div>`).join('')+
+`<h3>6. Réglages › Modèles d’IA, ligne « Décisions » <span class="new">nouveau</span></h3><p>Le modèle se télécharge comme les autres, avec votre accord. Une seconde option sous « Décisions », dans la ligne existante (aucun composant nouveau) :</p>
+<div class="set"><span class="tile">${v('brain')}</span><span class="g"><b>Décisions apprises · Laya 0.5</b><span>Apprend de vos choix à quel agent va une demande. Sur cet ordinateur · 858 Mo</span></span><span class="tag">À télécharger</span></div>
+<p style="margin-top:8px">Les mesures (accord avec Alfred, mode ombre, routes seules, corrections d’Alfred) se lisent dans le Journal et par Alfred ; aucun écran nouveau.</p>`;
+z1.innerHTML=said('Lis-moi mes derniers mails','Mails')+ag(1,null)+rest;
+const f=()=>document.querySelectorAll('.z').forEach(z=>z.style.transform=`scale(${z.parentNode.clientWidth/1920})`);f();new ResizeObserver(f).observe(document.body);
+</script></body></html>

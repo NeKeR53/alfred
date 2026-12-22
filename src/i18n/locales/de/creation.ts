@@ -160,6 +160,11 @@ export const creation: typeof reference = {
         help: "Ein kleines lokales Modell wählt zwischen Optionen, ohne Netzwerk.",
         what: "trifft einfache Entscheidungen lokal (ai.decide).",
       },
+      learned: {
+        label: "Gelernte Entscheidungen",
+        help: "Alfred lernt aus Ihren Entscheidungen, selbst zu entscheiden, auf diesem Computer: Die Seite oder Funktion nutzt eine gelernte Entscheidung des Bereichs (ai.decide mit decision).",
+        what: "nutzt eine gelernte Entscheidung des Bereichs (ai.decide mit decision, ai.learnedDecisions).",
+      },
       voice: {
         label: "Stimme",
         help: "Alfred liest einen Text vor oder hört dem Benutzer zu.",

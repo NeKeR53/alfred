@@ -1197,6 +1197,9 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         list.extend(crate::agent_folders::tools(state, conversation));
         // Capacités d’Alfred (AP-14) : réunions, documents, recherche, notifications, tâches de fond.
         list.extend(crate::agent_capabilities::tools());
+        // Décisions apprises (AP-91) : les lister et s’en servir ; Alfred corrige l’aiguilleur, un agent lui rend
+        // une demande qui n’est pas pour lui.
+        list.extend(crate::learned::tools(state, conversation));
         // Alfred confie un travail long (AP-45) : les tâches de fond sont à ses agents et à ses workers.
         list.retain(|tool| tool["name"].as_str().is_none_or(|name| crate::agent_roster::refuses_hands_on(state, conversation, name).is_none()));
         // Un seul fil par agent (AP-15) : l’agent demande une session neuve pour un sujet nouveau.
@@ -1727,6 +1730,9 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
             return result;
         }
         if let Some(result) = crate::agent_capabilities::call(state, conversation, name, args).await {
+            return result;
+        }
+        if let Some(result) = crate::learned::call(state, conversation, name, args).await {
             return result;
         }
         if let Some(result) = crate::agent_sessions::call(state, conversation, name, args) {

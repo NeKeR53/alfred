@@ -1,6 +1,7 @@
 # Décision rapide avant l’agent d’Alfred
 
-Analyse du 2026-12-21. Aucun code n’est changé. Le code cité est celui de `main` à `20c2aef`.
+Analyse du 2026-12-21. Aucun code n’est changé. Le code cité est celui de `main` à `20c2aef`. Suite du 2026-12-22 :
+Alexandre a choisi Laya 0.5 appris, porté en Rust (§ 7 ; réalisé en AP-91, `docs/agents-et-pastille.md`).
 
 ## Le besoin
 
@@ -333,6 +334,34 @@ de planning global → Alfred » ; mesurer sous Windows (Vulkan et processeur).
 - La ligne « Confié à … » dans le fil d’Alfred, si elle ne reprend pas un bloc existant.
 
 Les étapes 1, 2 et 3 n’ont rien de visuel, sauf l’état « → Mails » de l’étape 3.
+
+## 7. Laya 0.5 porté en Rust (2026-12-22)
+
+Alexandre a choisi Laya 0.5 appris (§ 2, « Modèles spécialisés ») plutôt que Qwen3-VL-4B : il apprend des choix
+d’Alfred et s’abstient de lui-même. Il est porté en Rust, sans Python (`src-tauri/src/learned/`).
+
+- **Lecteur** : Qwen3.5-0.8B en GGUF Q8_0 (834 Mo), par le llama.cpp embarqué. Le BF16 (1,56 Go) lit un peu plus vite
+  sur Metal (51 ms contre 63 ms) mais pèse le double.
+- **Moteur** : vega-U (66 Mo), réécrit en Rust. **Tête et calibration** : réécrites d’après vegaml 0.20.8.
+- **Accord avec Python** (`tests_golden`) : mêmes jetons ; probabilités du moteur à 2·10⁻³ près ; tête et calibration
+  à 10⁻⁵ près, température exacte.
+- **Annexe A** (72 exemples, 54 demandes d’essai) :
+
+| Mesure | Metal | Processeur |
+|---|---|---|
+| Justes | 45/54 (83 %) | 45/54 (83 %) |
+| Routées seules | 4, 0 fausse | 6, 0 fausse |
+| Validation croisée | 0,61 | 0,63 |
+| Lecture (médiane) | 63 ms | 320 ms (Mac chargé) |
+| Froid (chargement, puis 1re lecture) | 0,4 s, 0,6 s | 0,8 s, 0,8 s |
+| 72 lectures pour apprendre | 4,5 s | 22,5 s |
+
+- Sans apprentissage : 9/54. Mode ombre à 40 exemples : 31/54. Actions d’affichage routées seules : 0/12.
+- La validation croisée Python valait 0,72 : les plis sont tirés par un autre générateur ; la tête elle-même est la même.
+- La ligne de confiance sûre (0,99) reste hors d’atteinte avec 18 lignes de calibration : peu de demandes partent
+  seules au début. Elles augmentent avec les exemples d’Alfred.
+- Le premier chargement, disque froid, prend 5,3 s : le modèle se précharge à l’appui du raccourci, et l’aiguilleur
+  ne route pas tant qu’il est froid.
 
 ## Questions pour Alexandre
 

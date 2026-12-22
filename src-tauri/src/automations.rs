@@ -388,7 +388,7 @@ impl Step {
 /// Capacités d’Alfred qu’une étape appelle sans script (A-22) : le nom du SDK, les seuls champs transmis, et ceux
 /// qui sont requis. Chacune appelle le service du cœur que le SDK appelle déjà ; aucune n’écrit chez un service.
 pub const CAPABILITIES: &[(&str, &[&str], &[&str])] = &[
-    ("ai.decide", &["text", "question", "type", "choices", "questions", "preset"], &["text"]),
+    ("ai.decide", &["text", "question", "type", "choices", "questions", "preset", "decision"], &["text"]),
     ("ai.oneShot", &["instruction", "context", "schema"], &["instruction", "schema"]),
     ("shell.notify", &["title", "description", "tone"], &["title"]),
 ];

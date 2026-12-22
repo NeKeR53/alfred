@@ -1,5 +1,6 @@
-// API d'Alfred autour de llama.cpp et libmtmd : comprendre une image (Qwen2.5-VL). Seuls ces symboles sortent de la
-// bibliothèque (Mac : `ld -r`, Windows : DLL).
+// API d'Alfred autour de llama.cpp et libmtmd : comprendre une image (Qwen-VL, `vl_*`) et lire un texte pour en
+// tirer les états cachés de quelques couches (`vr_*`, le lecteur des décisions apprises). Seuls ces symboles sortent
+// de la bibliothèque (Mac : `ld -r`, Windows : DLL).
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
@@ -20,7 +21,7 @@ extern "C" {
 #endif
 
 // Version de cette API : la liaison Rust la vérifie.
-#define VL_ABI_VERSION 1
+#define VL_ABI_VERSION 2
 
 VL_API int vl_abi_version(void);
 
@@ -41,8 +42,32 @@ VL_API char * vl_ask(void * vl, const uint8_t * rgb, uint32_t width, uint32_t he
 VL_API void vl_string_free(char * text);
 VL_API void vl_free(void * vl);
 
-// Dernière erreur du fil appelant.
+// Dernière erreur du fil appelant (vl_* et vr_*).
 VL_API const char * vl_last_error(void);
+
+// --- Lecteur : un modèle de langue (GGUF) lu sans génération, pour les états cachés de quelques couches.
+
+// Charge le modèle. `n_ctx` : jetons au plus par lecture. Rend NULL en cas d'échec (vl_last_error).
+VL_API void * vr_init(const char * model_path, bool cpu_only, int n_threads, int n_ctx);
+
+// Où se fait le calcul : « Metal », « Vulkan0 », « CPU ».
+VL_API const char * vr_device(const void * vr);
+
+// Largeur des états cachés, nombre de couches, jetons au plus par lecture.
+VL_API int vr_n_embd(const void * vr);
+VL_API int vr_n_layer(const void * vr);
+VL_API int vr_n_ctx(const void * vr);
+
+// Découpe `text` en jetons, sans jeton spécial ajouté ni interprété. Rend le nombre de jetons ; s'il dépasse
+// `max_tokens`, son opposé (rien n'est écrit au-delà).
+VL_API int vr_tokenize(const void * vr, const char * text, int text_len, int32_t * tokens, int max_tokens);
+
+// Lit `tokens` d'une traite (mémoire vidée avant) et copie, pour chaque couche de `layers` (indices à partir de 0),
+// la sortie de la couche (flux résiduel, avant la normalisation finale) de chaque jeton : `out` reçoit
+// n_layers × n_tokens × n_embd flottants, couche après couche. Rend 0, ou -1 en cas d'échec (vl_last_error).
+VL_API int vr_read(void * vr, const int32_t * tokens, int n_tokens, const int32_t * layers, int n_layers, float * out);
+
+VL_API void vr_free(void * vr);
 
 #ifdef __cplusplus
 }

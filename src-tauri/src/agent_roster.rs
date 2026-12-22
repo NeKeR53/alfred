@@ -1790,6 +1790,30 @@ fn covers(state: &AppState, agents: &[Agent]) -> HashMap<String, Vec<String>> {
     agents.iter().map(|agent| (agent.definition.id.clone(), agent.definition.skills.iter().map(told).collect())).collect()
 }
 
+/// Un agent à qui confier une demande : identifiant, nom, mission, et ce que couvrent ses skills.
+pub struct Routable {
+    pub id: String,
+    pub name: String,
+    pub mission: String,
+    pub skills: Vec<String>,
+}
+
+/// Les agents de métier valides, prêts à recevoir une demande (l’aiguilleur de la pastille, AP-91).
+pub fn routable(state: &AppState) -> AppResult<Vec<Routable>> {
+    let roster = all(state)?;
+    let covers = covers(state, &roster);
+    Ok(roster
+        .iter()
+        .filter(|agent| !agent.built_in && agent.valid && agent.error.is_none())
+        .map(|agent| Routable {
+            id: agent.definition.id.clone(),
+            name: agent.definition.name.clone(),
+            mission: agent.definition.mission.clone(),
+            skills: covers.get(&agent.definition.id).cloned().unwrap_or_default(),
+        })
+        .collect())
+}
+
 /// À qui confier un travail : les agents du moment, sinon un worker.
 fn whom_to_entrust(state: &AppState) -> String {
     let roster = all(state).unwrap_or_default();

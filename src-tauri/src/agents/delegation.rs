@@ -876,6 +876,10 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
     // Le départ se voit dans le fil d’Alfred : à qui, et quoi (AP-46).
     if perimeter.entrusts {
         for task in &tasks {
+            // Le choix d’Alfred sur une demande de la pastille apprend à l’aiguilleur (AP-91).
+            if let Some(agent) = perimeter.entrusted(task) {
+                crate::learned::pastille::entrusted(coordinator, agent);
+            }
             let to = perimeter.entrusted(task).unwrap_or(crate::agent_traces::WORKER);
             crate::agent_traces::record(state, crate::agent_traces::Kind::Mission, crate::agent_roster::ALFRED, to, &format!("« {} »\n{}", task.key, task.goal));
         }

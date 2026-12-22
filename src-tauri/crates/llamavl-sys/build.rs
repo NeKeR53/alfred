@@ -1,4 +1,4 @@
-//! Compile llama.cpp, libmtmd et l'API `vl_*` d'Alfred. Mac : un objet statique qui n'exporte que `vl_*`. Windows x64 :
+//! Compile llama.cpp, libmtmd et l'API `vl_*` / `vr_*` d'Alfred. Mac : un objet statique qui n'exporte que ces symboles. Windows x64 :
 //! `vl-vulkan.dll` et `vl-cpu.dll`. Ailleurs : rien, la compréhension des images en local est indisponible
 //! (`available()` rend faux).
 
@@ -45,11 +45,12 @@ fn macos(arch: &str) {
     let built = config(&out.join("cmake")).define("GGML_METAL", on).define("GGML_METAL_EMBED_LIBRARY", on).build();
     let libs = built.join("build").join("lib");
     let names = ["libvl.a", "libmtmd.a", "libllama.a", "libggml.a", "libggml-cpu.a", "libggml-metal.a", "libggml-base.a"];
-    // Un seul objet, où seuls les symboles vl_* restent visibles : le ggml de la voix et celui de la dictée restent à part.
+    // Un seul objet, où seuls les symboles vl_* et vr_* restent visibles : le ggml de la voix et celui de la dictée
+    // restent à part.
     let object = out.join("vl.o");
     let mut ld = Command::new("ld");
     ld.args(["-r", "-arch", if metal { "arm64" } else { "x86_64" }, "-platform_version", "macos", "11.0", "11.0"]);
-    ld.args(["-all_load", "-exported_symbol", "_vl_*"]);
+    ld.args(["-all_load", "-exported_symbol", "_vl_*", "-exported_symbol", "_vr_*"]);
     ld.args(names.iter().map(|name| libs.join(name)).filter(|lib| lib.is_file()));
     // Bibliothèques des dépendances de libmtmd (empreinte SHA-256 des images…).
     ld.arg(built.join("build").join("llama").join("vendor").join("hash").join("libvendor-hash.a"));

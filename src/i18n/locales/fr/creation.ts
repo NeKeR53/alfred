@@ -158,6 +158,11 @@ export const creation = {
         help: "Un petit modèle local choisit parmi des options, sans réseau.",
         what: "prend des décisions simples en local (ai.decide).",
       },
+      learned: {
+        label: "Décisions apprises",
+        help: "Alfred apprend de vos choix à trancher seul, sur cet ordinateur : la page ou la fonction utilise une décision apprise de l’espace (ai.decide avec decision).",
+        what: "utilise une décision apprise de l’espace (ai.decide avec decision, ai.learnedDecisions).",
+      },
       voice: {
         label: "Voix",
         help: "Alfred lit un texte à voix haute ou écoute l’utilisateur.",

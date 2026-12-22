@@ -1,0 +1,505 @@
+//! La tête apprise de Laya 0.5 (`vegaml.ttt.TTTHead`) : une ACP puis une régression logistique sur les traits figés du
+//! lecteur, apprises sur les exemples d’une décision. Une matrice-vecteur par décision.
+//!
+//! Comme le paquet : standardisation, ACP à `k = min(128, n − 1)` axes, logistique multinomiale par 400 pas de
+//! gradient (pas 1, L2 0,01), validation croisée stratifiée à 5 plis. Écarts voulus : l’ACP passe par la matrice de
+//! Gram (n × n) plutôt que par une SVD de n × 6 144 (même sous-espace, signes des axes indifférents) ; les plis sont
+//! tirés par un mélange déterministe à nous (pas le générateur de numpy) ; chaque exemple a un poids (1 par défaut, plus
+//! pour une correction d’Alexandre), appliqué au gradient de la logistique.
+
+use serde::{Deserialize, Serialize};
+
+pub const PCA_AXES: usize = 128;
+const L2: f32 = 1e-2;
+const ITERATIONS: usize = 400;
+const STEP: f32 = 1.0;
+
+/// Une tête apprise, prête à servir.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Head {
+    pub labels: Vec<String>,
+    pub width: usize,
+    pub axes: usize,
+    pub mu: Vec<f32>,
+    pub sd: Vec<f32>,
+    pub c: Vec<f32>,
+    /// `[largeur][axes]`, à plat.
+    pub p: Vec<f32>,
+    pub s: Vec<f32>,
+    /// `[axes][options]`, à plat.
+    pub w: Vec<f32>,
+    pub b: Vec<f32>,
+}
+
+fn softmax_rows(z: &mut [f32], columns: usize) {
+    for row in z.chunks_exact_mut(columns) {
+        let max = row.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        let mut sum = 0.0;
+        for value in row.iter_mut() {
+            *value = (*value - max).exp();
+            sum += *value;
+        }
+        for value in row.iter_mut() {
+            *value /= sum;
+        }
+    }
+}
+
+/// Logistique multinomiale par descente de gradient, depuis zéro (`_fit`). `z` : `[n][k]`.
+fn logistic(z: &[f32], n: usize, k: usize, y: &[usize], weights: &[f32], classes: usize) -> (Vec<f32>, Vec<f32>) {
+    let mut w = vec![0f32; k * classes];
+    let mut b = vec![0f32; classes];
+    let mean_weight = weights.iter().sum::<f32>() / n.max(1) as f32;
+    let scale: Vec<f32> = weights.iter().map(|weight| weight / mean_weight.max(1e-12) / n as f32).collect();
+    let mut logits = vec![0f32; n * classes];
+    let mut gradient = vec![0f32; k * classes];
+    for _ in 0..ITERATIONS {
+        for i in 0..n {
+            let row = &z[i * k..(i + 1) * k];
+            let out = &mut logits[i * classes..(i + 1) * classes];
+            out.copy_from_slice(&b);
+            for (j, value) in row.iter().enumerate() {
+                if *value != 0.0 {
+                    for (o, weight) in out.iter_mut().zip(&w[j * classes..(j + 1) * classes]) {
+                        *o += value * weight;
+                    }
+                }
+            }
+        }
+        softmax_rows(&mut logits, classes);
+        // G = (P − Y) · poids / n
+        for i in 0..n {
+            logits[i * classes + y[i]] -= 1.0;
+            for value in &mut logits[i * classes..(i + 1) * classes] {
+                *value *= scale[i];
+            }
+        }
+        gradient.fill(0.0);
+        for i in 0..n {
+            let g = &logits[i * classes..(i + 1) * classes];
+            for (j, value) in z[i * k..(i + 1) * k].iter().enumerate() {
+                for (out, gv) in gradient[j * classes..(j + 1) * classes].iter_mut().zip(g) {
+                    *out += value * gv;
+                }
+            }
+        }
+        for (weight, grad) in w.iter_mut().zip(&gradient) {
+            *weight -= STEP * (grad + L2 * *weight);
+        }
+        for class in 0..classes {
+            b[class] -= STEP * (0..n).map(|i| logits[i * classes + class]).sum::<f32>();
+        }
+    }
+    (w, b)
+}
+
+impl Head {
+    /// Apprend une tête sur `x` (`[n][largeur]`), les indices d’option `y` et leurs poids.
+    pub fn fit(labels: &[String], x: &[Vec<f32>], y: &[usize], weights: &[f32]) -> Result<Self, String> {
+        let n = x.len();
+        let width = x.first().map_or(0, Vec::len);
+        if n < 2 || width == 0 || y.len() != n || weights.len() != n || x.iter().any(|row| row.len() != width) {
+            return Err("exemples insuffisants ou de tailles différentes".into());
+        }
+        if y.iter().any(|label| *label >= labels.len()) {
+            return Err("un exemple porte une option inconnue".into());
+        }
+        // Standardisation (écart type de population, + 1e-6).
+        let mut mu = vec![0f64; width];
+        for row in x {
+            for (m, v) in mu.iter_mut().zip(row) {
+                *m += f64::from(*v);
+            }
+        }
+        mu.iter_mut().for_each(|m| *m /= n as f64);
+        let mut var = vec![0f64; width];
+        for row in x {
+            for ((acc, v), m) in var.iter_mut().zip(row).zip(&mu) {
+                let d = f64::from(*v) - m;
+                *acc += d * d;
+            }
+        }
+        let sd: Vec<f32> = var.iter().map(|v| ((v / n as f64).sqrt() + 1e-6) as f32).collect();
+        let mu: Vec<f32> = mu.iter().map(|m| *m as f32).collect();
+        let z: Vec<Vec<f32>> = x.iter().map(|row| row.iter().zip(&mu).zip(&sd).map(|((v, m), s)| (v - m) / s).collect()).collect();
+        let mut c = vec![0f64; width];
+        for row in &z {
+            for (acc, v) in c.iter_mut().zip(row) {
+                *acc += f64::from(*v);
+            }
+        }
+        let c: Vec<f32> = c.iter().map(|v| (*v / n as f64) as f32).collect();
+        let zc: Vec<Vec<f64>> = z.iter().map(|row| row.iter().zip(&c).map(|(v, m)| f64::from(v - m)).collect()).collect();
+        // ACP par la matrice de Gram : Zc Zcᵀ = U Λ Uᵀ ; projection Zp = U √Λ ; axes P = Zcᵀ U / √Λ.
+        let mut gram = vec![vec![0f64; n]; n];
+        for i in 0..n {
+            for j in 0..=i {
+                let dot: f64 = zc[i].iter().zip(&zc[j]).map(|(a, b)| a * b).sum();
+                gram[i][j] = dot;
+                gram[j][i] = dot;
+            }
+        }
+        let (values, vectors) = symmetric_eigen(gram);
+        let axes = PCA_AXES.min((n.min(width) - 1).max(2)).min(n);
+        let top = values.iter().copied().fold(0.0f64, f64::max).max(1e-300);
+        let mut zp = vec![0f32; n * axes];
+        let mut p = vec![0f32; width * axes];
+        for axis in 0..axes {
+            let lambda = values[axis].max(0.0);
+            let sigma = lambda.sqrt();
+            for i in 0..n {
+                zp[i * axes + axis] = (sigma * vectors[i][axis]) as f32;
+            }
+            // Un axe sans variance ne porte rien : sa colonne reste nulle (sa logistique aussi).
+            if lambda > top * 1e-12 {
+                for (dim, out) in (0..width).map(|dim| (dim, dim * axes + axis)) {
+                    let projected: f64 = (0..n).map(|i| zc[i][dim] * vectors[i][axis]).sum::<f64>() / sigma;
+                    p[out] = projected as f32;
+                }
+            }
+        }
+        let mut s = vec![0f32; axes];
+        for axis in 0..axes {
+            let mean = (0..n).map(|i| f64::from(zp[i * axes + axis])).sum::<f64>() / n as f64;
+            let var = (0..n).map(|i| (f64::from(zp[i * axes + axis]) - mean).powi(2)).sum::<f64>() / n as f64;
+            s[axis] = (var.sqrt() + 1e-6) as f32;
+        }
+        for i in 0..n {
+            for axis in 0..axes {
+                zp[i * axes + axis] /= s[axis];
+            }
+        }
+        let (w, b) = logistic(&zp, n, axes, y, weights, labels.len());
+        Ok(Self { labels: labels.to_vec(), width, axes, mu, sd, c, p, s, w, b })
+    }
+
+    /// Probabilités de chaque option, dans l’ordre de `labels`.
+    pub fn predict(&self, x: &[f32]) -> Result<Vec<f64>, String> {
+        if x.len() != self.width {
+            return Err("traits de taille inattendue pour cette tête".into());
+        }
+        let z: Vec<f32> = x.iter().zip(&self.mu).zip(&self.sd).zip(&self.c).map(|(((v, m), s), c)| (v - m) / s - c).collect();
+        let mut zp = vec![0f32; self.axes];
+        for (dim, value) in z.iter().enumerate() {
+            if *value != 0.0 {
+                for (out, axis) in zp.iter_mut().zip(&self.p[dim * self.axes..(dim + 1) * self.axes]) {
+                    *out += value * axis;
+                }
+            }
+        }
+        let classes = self.labels.len();
+        let mut logits = self.b.clone();
+        for (axis, value) in zp.iter().enumerate() {
+            let value = value / self.s[axis];
+            for (o, weight) in logits.iter_mut().zip(&self.w[axis * classes..(axis + 1) * classes]) {
+                *o += value * weight;
+            }
+        }
+        softmax_rows(&mut logits, classes);
+        Ok(logits.into_iter().map(f64::from).collect())
+    }
+}
+
+/// Mélange déterministe (SplitMix64, graine fixe) : les mêmes exemples donnent toujours les mêmes plis.
+fn shuffled(len: usize, seed: u64) -> Vec<usize> {
+    let mut state = seed;
+    let mut next = || {
+        state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    };
+    let mut order: Vec<usize> = (0..len).collect();
+    for i in (1..len).rev() {
+        let j = (next() % (i as u64 + 1)) as usize;
+        order.swap(i, j);
+    }
+    order
+}
+
+/// Validation croisée stratifiée (`cross_val_accuracy`) : chaque exemple jugé par une tête qui ne l’a pas vu. Rend la
+/// justesse et les exemples jugés avec leur prédiction ; `None` s’il y a trop peu d’exemples pour juger.
+pub fn cross_validate(labels: &[String], x: &[Vec<f32>], y: &[usize], weights: &[f32], folds: usize) -> Result<Option<(f64, Vec<(usize, usize)>)>, String> {
+    if y.len() < 2 * folds {
+        return Ok(None);
+    }
+    let mut by_class: Vec<Vec<usize>> = vec![Vec::new(); labels.len()];
+    for (index, label) in y.iter().enumerate() {
+        by_class[*label].push(index);
+    }
+    let kept: Vec<usize> = (0..labels.len()).filter(|class| by_class[*class].len() >= folds).collect();
+    if kept.len() < 2 {
+        return Ok(None);
+    }
+    let mut fold_of = vec![usize::MAX; y.len()];
+    for class in &kept {
+        let members = &by_class[*class];
+        for (rank, member) in shuffled(members.len(), *class as u64).into_iter().enumerate() {
+            fold_of[members[member]] = rank % folds;
+        }
+    }
+    let mut scored = Vec::new();
+    for fold in 0..folds {
+        let train: Vec<usize> = (0..y.len()).filter(|i| fold_of[*i] != usize::MAX && fold_of[*i] != fold).collect();
+        let test: Vec<usize> = (0..y.len()).filter(|i| fold_of[*i] == fold).collect();
+        let distinct: std::collections::HashSet<usize> = train.iter().map(|i| y[*i]).collect();
+        if train.is_empty() || distinct.len() < 2 {
+            continue;
+        }
+        let head = Head::fit(
+            labels,
+            &train.iter().map(|i| x[*i].clone()).collect::<Vec<_>>(),
+            &train.iter().map(|i| y[*i]).collect::<Vec<_>>(),
+            &train.iter().map(|i| weights[*i]).collect::<Vec<_>>(),
+        )?;
+        for i in test {
+            scored.push((i, crate::learned::vega::argmax(&head.predict(&x[i])?)));
+        }
+    }
+    if scored.is_empty() {
+        return Ok(None);
+    }
+    let hits = scored.iter().filter(|(i, guess)| y[*i] == *guess).count();
+    Ok(Some((hits as f64 / scored.len() as f64, scored)))
+}
+
+/// Valeurs et vecteurs propres d’une matrice symétrique (Householder puis QL implicite, d’après JAMA, domaine public),
+/// valeurs décroissantes ; `vectors[i][axe]`.
+pub fn symmetric_eigen(matrix: Vec<Vec<f64>>) -> (Vec<f64>, Vec<Vec<f64>>) {
+    let n = matrix.len();
+    if n == 0 {
+        return (Vec::new(), Vec::new());
+    }
+    let mut v = matrix;
+    let mut d = vec![0f64; n];
+    let mut e = vec![0f64; n];
+    tred2(n, &mut v, &mut d, &mut e);
+    tql2(n, &mut v, &mut d, &mut e);
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|a, b| d[*b].partial_cmp(&d[*a]).unwrap_or(std::cmp::Ordering::Equal));
+    let values = order.iter().map(|i| d[*i]).collect();
+    let vectors = (0..n).map(|row| order.iter().map(|col| v[row][*col]).collect()).collect();
+    (values, vectors)
+}
+
+fn tred2(n: usize, v: &mut [Vec<f64>], d: &mut [f64], e: &mut [f64]) {
+    for j in 0..n {
+        d[j] = v[n - 1][j];
+    }
+    for i in (1..n).rev() {
+        let mut scale = 0.0;
+        let mut h = 0.0;
+        for value in d.iter().take(i) {
+            scale += value.abs();
+        }
+        if scale == 0.0 {
+            e[i] = d[i - 1];
+            for j in 0..i {
+                d[j] = v[i - 1][j];
+                v[i][j] = 0.0;
+                v[j][i] = 0.0;
+            }
+        } else {
+            for value in d.iter_mut().take(i) {
+                *value /= scale;
+                h += *value * *value;
+            }
+            let mut f = d[i - 1];
+            let mut g = h.sqrt();
+            if f > 0.0 {
+                g = -g;
+            }
+            e[i] = scale * g;
+            h -= f * g;
+            d[i - 1] = f - g;
+            for value in e.iter_mut().take(i) {
+                *value = 0.0;
+            }
+            for j in 0..i {
+                f = d[j];
+                v[j][i] = f;
+                g = e[j] + v[j][j] * f;
+                for k in (j + 1)..i {
+                    g += v[k][j] * d[k];
+                    e[k] += v[k][j] * f;
+                }
+                e[j] = g;
+            }
+            f = 0.0;
+            for j in 0..i {
+                e[j] /= h;
+                f += e[j] * d[j];
+            }
+            let hh = f / (h + h);
+            for j in 0..i {
+                e[j] -= hh * d[j];
+            }
+            for j in 0..i {
+                f = d[j];
+                g = e[j];
+                for k in j..i {
+                    v[k][j] -= f * e[k] + g * d[k];
+                }
+                d[j] = v[i - 1][j];
+                v[i][j] = 0.0;
+            }
+        }
+        d[i] = h;
+    }
+    for i in 0..n - 1 {
+        v[n - 1][i] = v[i][i];
+        v[i][i] = 1.0;
+        let h = d[i + 1];
+        if h != 0.0 {
+            for k in 0..=i {
+                d[k] = v[k][i + 1] / h;
+            }
+            for j in 0..=i {
+                let mut g = 0.0;
+                for k in 0..=i {
+                    g += v[k][i + 1] * v[k][j];
+                }
+                for k in 0..=i {
+                    v[k][j] -= g * d[k];
+                }
+            }
+        }
+        for row in v.iter_mut().take(i + 1) {
+            row[i + 1] = 0.0;
+        }
+    }
+    for j in 0..n {
+        d[j] = v[n - 1][j];
+        v[n - 1][j] = 0.0;
+    }
+    v[n - 1][n - 1] = 1.0;
+    e[0] = 0.0;
+}
+
+fn tql2(n: usize, v: &mut [Vec<f64>], d: &mut [f64], e: &mut [f64]) {
+    for i in 1..n {
+        e[i - 1] = e[i];
+    }
+    e[n - 1] = 0.0;
+    let mut f = 0.0f64;
+    let mut tst1 = 0.0f64;
+    let eps = f64::EPSILON;
+    for l in 0..n {
+        tst1 = tst1.max(d[l].abs() + e[l].abs());
+        let mut m = l;
+        while m < n {
+            if e[m].abs() <= eps * tst1 {
+                break;
+            }
+            m += 1;
+        }
+        let m = m.min(n - 1);
+        if m > l {
+            let mut iterations = 0;
+            loop {
+                iterations += 1;
+                let mut g = d[l];
+                let mut p = (d[l + 1] - g) / (2.0 * e[l]);
+                let mut r = p.hypot(1.0);
+                if p < 0.0 {
+                    r = -r;
+                }
+                d[l] = e[l] / (p + r);
+                d[l + 1] = e[l] * (p + r);
+                let dl1 = d[l + 1];
+                let mut h = g - d[l];
+                for value in d.iter_mut().skip(l + 2) {
+                    *value -= h;
+                }
+                f += h;
+                p = d[m];
+                let mut c = 1.0;
+                let mut c2 = c;
+                let mut c3 = c;
+                let el1 = e[l + 1];
+                let mut s = 0.0;
+                let mut s2 = 0.0;
+                for i in (l..m).rev() {
+                    c3 = c2;
+                    c2 = c;
+                    s2 = s;
+                    g = c * e[i];
+                    h = c * p;
+                    r = p.hypot(e[i]);
+                    e[i + 1] = s * r;
+                    s = e[i] / r;
+                    c = p / r;
+                    p = c * d[i] - s * g;
+                    d[i + 1] = h + s * (c * g + s * d[i]);
+                    for row in v.iter_mut() {
+                        h = row[i + 1];
+                        row[i + 1] = s * row[i] + c * h;
+                        row[i] = c * row[i] - s * h;
+                    }
+                }
+                p = -s * s2 * c3 * el1 * e[l] / dl1;
+                e[l] = s * p;
+                d[l] = c * p;
+                if e[l].abs() <= eps * tst1 || iterations > 60 {
+                    break;
+                }
+            }
+        }
+        d[l] += f;
+        e[l] = 0.0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn eigen_decomposes_a_symmetric_matrix() {
+        let n = 7;
+        let mut a = vec![vec![0f64; n]; n];
+        for i in 0..n {
+            for j in 0..=i {
+                let value = ((i * 7 + j * 3) % 11) as f64 - 5.0 + if i == j { 2.0 } else { 0.0 };
+                a[i][j] = value;
+                a[j][i] = value;
+            }
+        }
+        let (values, vectors) = symmetric_eigen(a.clone());
+        for axis in 0..n {
+            for i in 0..n {
+                let av: f64 = (0..n).map(|j| a[i][j] * vectors[j][axis]).sum();
+                assert!((av - values[axis] * vectors[i][axis]).abs() < 1e-9, "A v ≠ λ v");
+            }
+            for other in 0..n {
+                let dot: f64 = (0..n).map(|i| vectors[i][axis] * vectors[i][other]).sum();
+                assert!((dot - if axis == other { 1.0 } else { 0.0 }).abs() < 1e-9, "vecteurs non orthonormés");
+            }
+        }
+        assert!(values.windows(2).all(|pair| pair[0] >= pair[1]));
+    }
+
+    #[test]
+    fn a_head_learns_separable_classes() {
+        let labels: Vec<String> = ["a", "b", "c"].iter().map(|s| s.to_string()).collect();
+        let mut x = Vec::new();
+        let mut y = Vec::new();
+        for i in 0..30 {
+            let class = i % 3;
+            let mut row = vec![0f32; 12];
+            row[class * 4] = 1.0 + (i as f32) * 0.01;
+            row[11] = (i as f32 * 0.37).sin();
+            x.push(row);
+            y.push(class);
+        }
+        let weights = vec![1.0; x.len()];
+        let head = Head::fit(&labels, &x, &y, &weights).unwrap();
+        for (row, class) in x.iter().zip(&y) {
+            assert_eq!(crate::learned::vega::argmax(&head.predict(row).unwrap()), *class);
+        }
+        let (accuracy, scored) = cross_validate(&labels, &x, &y, &weights, 5).unwrap().unwrap();
+        assert_eq!(scored.len(), 30);
+        assert!(accuracy > 0.9);
+    }
+}

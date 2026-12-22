@@ -1,5 +1,6 @@
-//! Compréhension des images (Qwen2.5-VL) par llama.cpp et libmtmd : charge un modèle et son projecteur d'images, puis
-//! répond à une question sur une image.
+//! llama.cpp et libmtmd pour Alfred : la compréhension des images ([`Vision`] : un modèle et son projecteur d'images,
+//! une question sur une image) et le lecteur des décisions apprises ([`Reader`] : un texte lu d'une traite, les états
+//! cachés de quelques couches, sans génération).
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::path::Path;
@@ -10,7 +11,7 @@ pub fn available() -> bool {
 }
 
 /// `VL_ABI_VERSION` de `vl/vl.h`.
-const ABI: c_int = 1;
+const ABI: c_int = 2;
 
 macro_rules! api {
     ($($name:ident: fn($($arg:ty),*) $(-> $ret:ty)?;)*) => {
@@ -56,6 +57,14 @@ api! {
     vl_string_free: fn(*mut c_char);
     vl_free: fn(*mut c_void);
     vl_last_error: fn() -> *const c_char;
+    vr_init: fn(*const c_char, bool, c_int, c_int) -> *mut c_void;
+    vr_device: fn(*const c_void) -> *const c_char;
+    vr_n_embd: fn(*const c_void) -> c_int;
+    vr_n_layer: fn(*const c_void) -> c_int;
+    vr_n_ctx: fn(*const c_void) -> c_int;
+    vr_tokenize: fn(*const c_void, *const c_char, c_int, *mut i32, c_int) -> c_int;
+    vr_read: fn(*mut c_void, *const i32, c_int, *const i32, c_int, *mut f32) -> c_int;
+    vr_free: fn(*mut c_void);
 }
 
 /// `vl-vulkan.dll`, puis `vl-cpu.dll` : dans `vl/` à côté de l'exécutable (installeur), sinon au dossier du build. La
@@ -189,5 +198,109 @@ impl Drop for Vision {
     fn drop(&mut self) {
         // SAFETY : contexte rendu par vl_init, libéré une fois.
         unsafe { (self.api.vl_free)(self.context) };
+    }
+}
+
+/// Réglages du lecteur.
+#[derive(Clone, Copy, Debug)]
+pub struct ReaderOptions {
+    /// Sans carte graphique.
+    pub cpu_only: bool,
+    pub threads: i32,
+    /// Jetons au plus par lecture.
+    pub context: i32,
+}
+
+/// Un modèle de langue lu sans génération : un texte entre, les sorties de quelques couches en sortent (le flux
+/// résiduel de chaque jeton, avant la normalisation finale). Un seul fil l'emploie à la fois.
+pub struct Reader {
+    api: Api,
+    context: *mut c_void,
+}
+
+// SAFETY : comme `Vision`, un seul fil à la fois (`Reader` n'est pas `Sync`).
+unsafe impl Send for Reader {}
+
+impl Reader {
+    /// Charge le modèle (GGUF), sur la carte graphique si possible.
+    pub fn load(model: &Path, options: ReaderOptions) -> Result<Self, String> {
+        let api = load(options.cpu_only)?;
+        // SAFETY : fonction sans argument.
+        let abi = unsafe { (api.vl_abi_version)() };
+        if abi != ABI {
+            return Err(format!("bibliothèque de llama.cpp à l'ABI {abi}"));
+        }
+        let model = c_string(model.to_str().ok_or("chemin de modèle illisible")?)?;
+        // SAFETY : chemin valide jusqu'au retour.
+        let context = unsafe { (api.vr_init)(model.as_ptr(), options.cpu_only, options.threads, options.context) };
+        if context.is_null() {
+            return Err(api.last_error());
+        }
+        Ok(Self { api, context })
+    }
+
+    /// Où se fait le calcul : « Metal », « Vulkan0 », « CPU ».
+    pub fn device(&self) -> String {
+        // SAFETY : chaîne gardée par le contexte.
+        unsafe { CStr::from_ptr((self.api.vr_device)(self.context)) }.to_string_lossy().into_owned()
+    }
+
+    /// Largeur des états cachés.
+    pub fn width(&self) -> usize {
+        // SAFETY : contexte valide.
+        unsafe { (self.api.vr_n_embd)(self.context) }.max(0) as usize
+    }
+
+    /// Nombre de couches du modèle.
+    pub fn layers(&self) -> usize {
+        // SAFETY : contexte valide.
+        unsafe { (self.api.vr_n_layer)(self.context) }.max(0) as usize
+    }
+
+    /// Jetons au plus par lecture.
+    pub fn context(&self) -> usize {
+        // SAFETY : contexte valide.
+        unsafe { (self.api.vr_n_ctx)(self.context) }.max(0) as usize
+    }
+
+    /// Les jetons d'un texte, sans jeton spécial ajouté ni interprété.
+    pub fn tokenize(&self, text: &str) -> Result<Vec<i32>, String> {
+        let length = c_int::try_from(text.len()).map_err(|_| "texte trop long".to_string())?;
+        let mut tokens = vec![0i32; text.len() + 8];
+        for _ in 0..2 {
+            let capacity = c_int::try_from(tokens.len()).map_err(|_| "texte trop long".to_string())?;
+            // SAFETY : le texte n'a pas besoin de zéro final (longueur donnée) ; le tampon fait `capacity` jetons.
+            let count = unsafe { (self.api.vr_tokenize)(self.context, text.as_ptr().cast(), length, tokens.as_mut_ptr(), capacity) };
+            if count >= 0 {
+                tokens.truncate(count as usize);
+                return Ok(tokens);
+            }
+            tokens.resize((-count) as usize, 0);
+        }
+        Err("découpage en jetons impossible".into())
+    }
+
+    /// Lit `tokens` d'une traite et rend, pour chaque couche de `layers` (indices à partir de 0), la sortie de chaque
+    /// jeton : `layers.len()` × `tokens.len()` × [`Reader::width`] flottants, couche après couche.
+    pub fn read(&mut self, tokens: &[i32], layers: &[i32]) -> Result<Vec<f32>, String> {
+        if tokens.is_empty() || tokens.len() > self.context() {
+            return Err(format!("{} jetons : la lecture en prend de 1 à {}", tokens.len(), self.context()));
+        }
+        let mut out = vec![0f32; layers.len() * tokens.len() * self.width()];
+        // SAFETY : tampons valides jusqu'au retour ; `out` a la taille que vr_read écrit.
+        let status = unsafe {
+            (self.api.vr_read)(self.context, tokens.as_ptr(), tokens.len() as c_int, layers.as_ptr(), layers.len() as c_int, out.as_mut_ptr())
+        };
+        if status != 0 {
+            return Err(self.api.last_error());
+        }
+        Ok(out)
+    }
+}
+
+impl Drop for Reader {
+    fn drop(&mut self) {
+        // SAFETY : contexte rendu par vr_init, libéré une fois.
+        unsafe { (self.api.vr_free)(self.context) };
     }
 }

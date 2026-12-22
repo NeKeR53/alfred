@@ -2016,6 +2016,39 @@ export interface Decisions {
   truncated: boolean;
 }
 
+export interface DecideLearnedOptions {
+  /** Identifiant d’une décision apprise de l’espace (`pastille/agent`) : ses choix et ses exemples sont les siens. */
+  decision: string;
+  text: DecisionText;
+}
+
+/** Réponse d’une décision apprise. Décider n’apprend rien. */
+export interface LearnedDecision {
+  decision: string;
+  /** Toujours un des choix de la décision. */
+  choice: string;
+  probabilities: Record<string, number>;
+  confidence: number;
+  /** `auto` : le choix vaut de lui-même ; `review` : à revoir (abstention, trop peu d’exemples, choix changés). */
+  route: "auto" | "review";
+  abstain: boolean;
+  reason: string;
+  examples: number;
+  minExamples: number;
+  /** Trop peu d’exemples : la décision prédit sans être sûre (mode ombre). */
+  shadow: boolean;
+}
+
+/** Une décision apprise de l’espace : sa question, ses choix, ses exemples et son état. */
+export interface LearnedDecisionInfo {
+  id: string;
+  question: string;
+  choices: Array<{ id: string; name: string }>;
+  examples: number;
+  minExamples: number;
+  status: "model-missing" | "shadow" | "learning" | "relearning" | "ready";
+}
+
 /** Les choix sous forme de liste, pour garder leur ordre jusqu’au modèle. */
 function orderedChoices(choices: unknown): unknown {
   if (Array.isArray(choices) || choices === null || typeof choices !== "object") return choices;
@@ -2066,7 +2099,11 @@ export interface AgentStartOptions {
  */
 function decide(options: DecideOptions): Promise<Decision>;
 function decide(options: DecideManyOptions): Promise<Decisions>;
-function decide(options: DecideOptions | DecideManyOptions): Promise<Decision | Decisions> {
+/** Décision apprise : `decision` nomme une décision de l’espace (`ai.learnedDecisions`), qui choisit parmi ses choix. */
+function decide(options: DecideLearnedOptions): Promise<LearnedDecision>;
+function decide(
+  options: DecideOptions | DecideManyOptions | DecideLearnedOptions,
+): Promise<Decision | Decisions | LearnedDecision> {
   const params: Record<string, unknown> = { ...options };
   if ("choices" in options) params.choices = orderedChoices(options.choices);
   if ("questions" in options && options.questions)
@@ -2083,6 +2120,10 @@ export const ai = {
     return request<Output>("ai.oneShot", options);
   },
   decide,
+  /** Décisions apprises de l’espace (Laya 0.5, sur cet ordinateur), à utiliser par `ai.decide({ decision, text })`. */
+  learnedDecisions(): Promise<{ decisions: LearnedDecisionInfo[] }> {
+    return request("ai.learnedDecisions", {});
+  },
   /**
    * Lance une conversation d’agent, affichée dans le panneau de droite de la page. La promesse se résout à la fin
    * du premier tour, avec le dernier message de l’agent et, si un schéma est fourni, son résultat structuré.

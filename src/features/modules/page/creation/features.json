@@ -134,6 +134,15 @@
       "agentExcluded": "Trancher (oui ou non, un choix) est le travail de l’agent lui-même."
     },
     {
+      "id": "learned",
+      "group": "ai",
+      "calls": ["ai.learnedDecisions("],
+      "agent": {
+        "tools": ["learned_decisions", "learned_decide"],
+        "always": true
+      }
+    },
+    {
       "id": "voice",
       "group": "ai",
       "setting": "module",

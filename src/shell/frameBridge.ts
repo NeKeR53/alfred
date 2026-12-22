@@ -942,9 +942,11 @@ export async function handleFrameRequest(
       return invoke("frame.vision.status", { subject });
     case "ai.decide":
       return invoke("frame.ai.decide", {
-        ...pick(params, ["text", "question", "type", "choices", "questions", "preset"]),
+        ...pick(params, ["text", "question", "type", "choices", "questions", "preset", "decision"]),
         subject,
       });
+    case "ai.learnedDecisions":
+      return invoke("frame.ai.learnedDecisions", { subject });
     case "search.query":
       return invoke("frame.search.query", {
         ...pick(params, ["index", "text", "limit", "offset", "raw", "prefix"]),

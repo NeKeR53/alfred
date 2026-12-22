@@ -2390,6 +2390,67 @@ ticket fini je le passe à tel état. » Analyse : `docs/analyse-regles-metier-a
 - **Non vérifié** : le vrai `atls`, Windows, un `alfred run` qui appelle `api.skills` dans la vraie app (le cadre de
   Code Mode vit dans la fenêtre d’Alfred).
 
+### AP-91. Un aiguilleur local qui apprend d’Alfred
+
+Demande (2026-12-21, 2026-12-22) : une demande de la pastille sûre d’aller à un agent y part tout de suite, sans tour
+d’Alfred. Le routage n’est que le premier usage d’un mécanisme commun de **décisions apprises**. Analyse :
+`docs/analyse-decision-rapide.md`. Maquette : `docs/maquettes/aiguilleur.html` (en attente de validation).
+
+- **Le modèle** (`src-tauri/src/learned/`). Laya 0.5 porté en Rust : le lecteur Qwen3.5-0.8B (GGUF Q8_0, 834 Mo) par le
+  llama.cpp déjà embarqué (`crates/llamavl-sys`, API `vr_*` qui lit les couches 13 et 19), le moteur vega-U (14,3 M
+  paramètres, 66 Mo), la tête apprise (ACP puis régression logistique pondérée) et la calibration conforme (température,
+  `qhat` à α = 0,1, bande de Wilson à 95 %). Le lecteur et le moteur se chargent une fois, dans un processus à part
+  (`--learned-worker`), libéré après 10 min sans usage. Le modèle se télécharge par `learned.download`, avec l’accord de
+  l’utilisateur. Sans lui, rien ne change.
+- **Une décision apprise** a un identifiant (`pastille/agent` ; plus tard `messagerie/tri`), une question, ses choix, ses
+  exemples, sa tête et sa calibration, rangés à part dans `<espace>/.alfred/decisions/<domaine>-<nom>/` : exemples
+  (`exemples.jsonl`, ajout seul), tête (`tete.json`), lectures gardées, mesures. Local, jamais versionné : ce sont des
+  données privées.
+- **Le parcours de la pastille.** Les règles d’affichage passent d’abord. Ensuite, l’aiguilleur choisit parmi les agents
+  valides (nom, mission, skills et leur description, comme `covers`) et « alfred ». Il attend 400 ms au plus ; froid, en
+  panne ou trop lent, il ne route pas. S’il est sûr (route `auto`) d’un agent autre qu’Alfred, la demande entre dans le
+  fil unique de cet agent avec la marque de demande de l’utilisateur (AP-83). Le fil d’Alfred garde la trace « Confié à
+  X par l’aiguilleur ». La réponse est dite de la voix d’Alfred, nom de l’agent d’abord. Dans tous les autres cas
+  (doute, « alfred », trop peu d’exemples, modèle absent, panne), un tour d’Alfred, comme avant.
+- **Alfred corrige, pas l’utilisateur** (2026-12-22 : « s’il n’est pas sûr, Alfred prend la main, il fait le choix et il
+  corrige »). Le choix final d’Alfred devient un exemple : l’agent auquel il a confié la demande, sinon « alfred ». S’il
+  contredit l’aiguilleur, il compte comme une correction (poids 3). Un agent qui reçoit une demande pas pour lui appelle
+  `alfred reroute` : la demande revient chez Alfred, qui la confie au bon agent, et son choix corrige l’aiguilleur.
+  `alfred learned_correct` (Alfred seul) corrige une demande récente : la tâche du mauvais agent s’arrête et la demande
+  repart. Si l’utilisateur dit « non, c’est pour Agenda », Alfred s’en sert ; ce n’est jamais nécessaire.
+- **AP-86.** Seuls les mots de l’utilisateur deviennent des exemples : le texte de sa demande, avec le choix d’Alfred.
+  Jamais un compte rendu, un message d’agent, un mail ni un contenu montré. `learned_correct` exige un tour de
+  l’utilisateur et une demande récente de la pastille. L’aiguilleur n’a aucun outil : sa sortie est un identifiant fermé,
+  vérifié contre la liste des agents. Une mauvaise route ne fait rien d’irréversible : l’agent suit ses règles
+  habituelles (cartes, accord).
+- **L’apprentissage** tourne en fond, un à la fois par décision. Sous le minimum de Laya (54 exemples pour 8 choix, 25
+  pour 3), **mode ombre** : l’aiguilleur prédit, l’accord avec Alfred se mesure, rien ne part seul. Au-delà, la tête sert
+  seulement si sa validation croisée bat le moteur seul et le hasard ; la calibration dit quand elle est sûre.
+- **Choix changés.** Un agent ajouté ou retiré change les choix : seule cette tête réapprend ; en attendant, tout passe
+  par Alfred. Les exemples d’un choix retiré restent dans le fichier, mis de côté (`setAside`) : ils resservent si le
+  choix revient. Les exemples gardés : les 500 derniers par décision.
+- **Utiliser une décision apprise** : un service du cœur (identifiant + texte → choix, probabilités, abstention, route
+  `auto` ou `review`). Outils d’agent, mêmes droits pour Alfred, les agents et les workers : `learned_decisions` (liste :
+  identifiant, question, choix, nombre d’exemples, état de la calibration) et `learned_decide`. Dans les modules,
+  `ai.decide({ decision, text })` passe par le même service et `ai.learnedDecisions()` liste les décisions (catalogue :
+  `learned`). Utiliser n’apprend jamais. Une décision absente est une erreur claire ; trop peu d’exemples ou un modèle
+  absent donnent une abstention (`review`), jamais un faux choix.
+- **Plus tard (structure seulement).** Une décision créée par un module (`ai.decide` qui apprend de ses propres
+  exemples) ou par un agent. `Definition.owner` porte aujourd’hui `Alfred` seul ; un propriétaire `Module` ou `Agent`
+  ajoutera ses choix et ses exemples, dans le même rangement, avec les mêmes règles d’AP-86.
+- **Mesures** (jeu de l’annexe A de l’analyse, 72 exemples appris, 54 demandes d’essai, Mac M-series, Q8_0) :
+  45/54 justes (83 %), 4 routées seules sur Metal (6 sur processeur), 0 erreur parmi elles. Sans apprentissage : 9/54.
+  Mode ombre à 40 exemples : 31/54 d’accord. Une lecture : 63 ms (médiane, Metal), 320 ms (processeur, Mac chargé).
+  Froid : chargement 0,4 s puis première lecture à 0,6 s, disque en cache ; 5,3 s au tout premier chargement. Le
+  modèle se précharge à l’appui du raccourci. Les 12 actions d’affichage ne partent jamais seules (0/12). Accord avec
+  la référence Python (vegaml 0.20.8) : moteur à 2·10⁻³ près, tête et calibration à 10⁻⁵ près (`tests_golden`).
+- **Vérifié** sous macOS : tests du cœur avec un faux modèle (`learned::tests_pastille`), dont un modèle qui ne répond
+  jamais (la pastille passe chez Alfred en moins de 2,5 s), et un vrai modèle (tests ignorés `tests_golden`, à lancer
+  avec `ALFRED_LAYA_GGUF` et `ALFRED_LAYA_ENGINE`).
+- **Non vérifié** : Windows (Vulkan ou processeur), le vrai harnais (Claude Code, Codex, OpenCode) qui appelle `reroute`
+  et `learned_correct`, la vraie app. Le mode vocal continu (`live_request`) ne passe pas par l’aiguilleur. Le visuel
+  (« → Mails », ligne de Réglages) attend la maquette.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -2446,6 +2507,7 @@ ticket fini je le passe à tel état. » Analyse : `docs/analyse-regles-metier-a
 52. AP-90 : les contenus au centre, une fenêtre chacun, sans bouton.
 53. AP-88 : les règles de travail d’un agent, par-dessus un skill générique.
 54. AP-89 : la pastille montre pourquoi Alfred se tait (cœur fait, visuel en attente de la maquette).
+55. AP-91 : un aiguilleur local qui apprend d’Alfred, premier usage des décisions apprises (cœur fait, visuel en attente de la maquette).
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
@@ -2453,3 +2515,5 @@ La pastille et le calque flouté passent d’abord par socle-ui (`/design propos
 
 - Les effets de flou natifs se vérifient sur la vraie machine ; WebView2 (Windows) reste à mesurer.
 - Le raccourci global peut entrer en conflit avec une autre app (Handy, Raycast) : il est réglable.
+- L’aiguilleur (AP-91) route peu au début : il lui faut 54 exemples pour 8 choix, puis une calibration sûre. Sur
+  processeur seul, une lecture prend environ 320 ms, près du délai de 400 ms.

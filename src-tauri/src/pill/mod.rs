@@ -1072,7 +1072,7 @@ fn change_windows(change: windows::Change) {
     });
 }
 
-fn shared() -> Option<Arc<AppState>> {
+pub(crate) fn shared() -> Option<Arc<AppState>> {
     STATE.get().and_then(Weak::upgrade)
 }
 
@@ -1119,6 +1119,10 @@ pub fn install(app: &AppHandle, state: &Arc<AppState>) {
 /// Événement d’un raccourci global (plugin `global-shortcut`).
 pub fn on_shortcut(slot: shortcut::Slot, pressed: bool) {
     let Some(state) = shared() else { return };
+    // L’aiguilleur se charge pendant que l’utilisateur parle ou écrit (AP-91) : sa demande ne l’attendra pas.
+    if pressed && matches!(slot, shortcut::Slot::Pill | shortcut::Slot::Write) {
+        crate::learned::model::preload(&state);
+    }
     match slot {
         shortcut::Slot::Pill | shortcut::Slot::Dictate => on_talk(&state, slot, pressed),
         // Chaque raccourci fait toujours la même chose (AP-71) : ce qui tourne lui laisse la place.
@@ -1530,7 +1534,7 @@ fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dyn std::futu
 }
 
 /// Dit le texte à l’agent par la coquille, puis montre sa réponse.
-async fn send(
+pub(crate) async fn send(
     state: &Arc<AppState>,
     generation: u64,
     conversation: Option<String>,
@@ -1538,6 +1542,30 @@ async fn send(
     question: Option<String>,
     contexts: Vec<Value>,
     said: questions::Said,
+) {
+    let pastille = conversation.is_none();
+    // Une demande libre de la pastille passe d’abord par l’aiguilleur (AP-91) : sûr de lui, il la confie seule à
+    // l’agent qui la couvre ; sinon, ou au-delà d’un court délai, Alfred la prend comme avant.
+    if pastille && question.is_none() {
+        if let Some(target) = crate::learned::pastille::route(state, &text).await {
+            return send_routed(state, generation, text, contexts, said, target).await;
+        }
+    }
+    send_to_alfred(state, generation, conversation, text, question, contexts, said, None).await
+}
+
+/// La demande va chez Alfred (ou chez l’agent qui a posé la question). Une demande libre de la pastille note le choix
+/// final d’Alfred pour l’aiguilleur ; `rerouted` : un agent a dit qu’elle n’était pas pour lui.
+#[allow(clippy::too_many_arguments)]
+async fn send_to_alfred(
+    state: &Arc<AppState>,
+    generation: u64,
+    conversation: Option<String>,
+    text: String,
+    question: Option<String>,
+    mut contexts: Vec<Value>,
+    said: questions::Said,
+    rerouted: Option<String>,
 ) {
     let pastille = conversation.is_none();
     let conversation = match conversation {
@@ -1552,7 +1580,19 @@ async fn send(
     };
     let started = now_ms();
     let voiced = voiced(&contexts);
-    match ask_agent(state, &conversation, pastille, text, contexts, said).await {
+    let learns = pastille && question.is_none();
+    if learns {
+        contexts.extend(crate::learned::pastille::alfred_context(rerouted.as_deref()));
+        crate::learned::pastille::sent_to_alfred(&conversation, &text, started, rerouted.is_some());
+    }
+    let answer = ask_agent(state, &conversation, pastille, text, contexts, said).await;
+    if learns {
+        let done = answer.as_ref().is_ok_and(|answer| answer["status"].as_str().unwrap_or("done") == "done");
+        let used = answer.as_ref().ok().and_then(|answer| answer["conversation"].as_str()).unwrap_or(&conversation).to_string();
+        let asked_in = conversation.clone();
+        crate::blocking::run(|| crate::learned::pastille::alfred_finished(state, &asked_in, &used, done));
+    }
+    match answer {
         Ok(answer) => {
             let used = answer["conversation"].as_str().unwrap_or(&conversation).to_string();
             let status = answer["status"].as_str().unwrap_or("done");
@@ -1600,6 +1640,88 @@ async fn send(
             publish(state, false);
         }
     }
+}
+
+/// La demande part seule dans le fil de l’agent choisi par l’aiguilleur (AP-91), avec la marque « demande de
+/// l’utilisateur » (AP-83 : un tour de la pastille, ses mots notés). Le fil d’Alfred garde « Confié à … » ; la réponse
+/// paraît et se dit comme celle d’un agent (AP-64), par la voix d’Alfred. Si l’agent dit qu’elle n’est pas pour lui,
+/// Alfred la reprend, et son choix vaut correction.
+async fn send_routed(
+    state: &Arc<AppState>,
+    generation: u64,
+    text: String,
+    mut contexts: Vec<Value>,
+    said: questions::Said,
+    target: crate::learned::pastille::Target,
+) {
+    let kept_contexts = contexts.clone();
+    let kept_said = said.clone();
+    {
+        let (state, agent, name, text) = (state.clone(), target.id.clone(), target.name.clone(), text.clone());
+        crate::blocking::run(move || {
+            crate::learned::routed(&state, crate::learned::pastille::ID);
+            crate::agent_traces::record(
+                &state,
+                crate::agent_traces::Kind::Mission,
+                crate::agent_roster::ALFRED,
+                &agent,
+                &crate::i18n::fr(format!("Confié à {name} par l’aiguilleur de la pastille : « {text} »")),
+            );
+        });
+    }
+    crate::learned::pastille::routed_to(&target.id, &text);
+    contexts.push(crate::learned::pastille::routed_context());
+    let conversation = format!("{}{}", tell::AGENT_TARGET, target.id);
+    let started = now_ms();
+    let voiced = voiced(&contexts);
+    let answer = ask_agent(state, &conversation, false, text.clone(), contexts, said).await;
+    if crate::learned::pastille::routed_finished(&target.id) {
+        log::info!("Aiguilleur : {} rend la demande, Alfred la reprend", target.name);
+        return Box::pin(send_to_alfred(state, generation, None, text, None, kept_contexts, kept_said, Some(target.name))).await;
+    }
+    match answer {
+        Ok(answer) => {
+            let used = answer["conversation"].as_str().unwrap_or(&conversation).to_string();
+            let status = answer["status"].as_str().unwrap_or("done");
+            let text = answer["text"].as_str().unwrap_or_default();
+            if status == "done" && !text.trim().is_empty() {
+                crate::blocking::run(|| {
+                    crate::agent_traces::record(state, crate::agent_traces::Kind::Answer, &target.id, crate::agent_roster::ALFRED, text);
+                });
+            }
+            {
+                let mut pill = pill();
+                if status == "done" {
+                    pill.reported(&used, &target.id, &target.name, text, started);
+                } else {
+                    let message = answer["error"]
+                        .as_str()
+                        .map(str::to_string)
+                        .unwrap_or_else(|| crate::i18n::tr("L’agent n’a pas fini sa réponse."));
+                    pill.failed(generation, None, &message, Some(used.clone()));
+                }
+            }
+            publish(state, false);
+            schedule_read(state, generation);
+            if status == "done" && voiced {
+                speak_reply(state, generation, &used, text, started, false, Some(&target.name)).await;
+            }
+        }
+        Err(error) => {
+            pill().failed(generation, None, &error.message, None);
+            publish(state, false);
+        }
+    }
+}
+
+/// Une demande corrigée repart seule vers le bon agent (`learned_correct`), en arrière-plan.
+pub(crate) fn send_routed_later(state: &Arc<AppState>, text: String, target: crate::learned::pastille::Target) {
+    let state = state.clone();
+    background(async move {
+        let generation = pill().generation;
+        let said = questions::Said { words: Some(text.clone()), mockup: None };
+        send_routed(&state, generation, text, vec![pill_context()], said, target).await;
+    });
 }
 
 /// Dit le texte à l’agent de `conversation` par la coquille et attend sa réponse. La coquille a pu recréer la

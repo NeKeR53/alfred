@@ -54,6 +54,7 @@ mod harness_commands;
 mod hex;
 mod jobs;
 mod kept_scripts;
+mod learned;
 mod libraries;
 #[cfg(test)]
 mod loading_ratchet;
@@ -283,6 +284,14 @@ pub const DECIDE_WORKER_FLAG: &str = decisions::WORKER_FLAG;
 /// Processus des décisions : rend le code de sortie.
 pub fn decide_worker_main(args: Vec<std::ffi::OsString>) -> i32 {
     decisions::worker_main(args)
+}
+
+/// Argument qui fait de l’exécutable le processus des décisions apprises (`learned/model.rs`).
+pub const LEARNED_WORKER_FLAG: &str = learned::model::WORKER_FLAG;
+
+/// Processus des décisions apprises : rend le code de sortie.
+pub fn learned_worker_main(args: Vec<std::ffi::OsString>) -> i32 {
+    learned::model::worker_main(args)
 }
 
 /// Argument qui fait de l’exécutable le processus de la voix d’Alfred (`voice/speech_worker.rs`).

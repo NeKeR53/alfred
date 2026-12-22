@@ -1,5 +1,6 @@
 // API d'Alfred autour de llama.cpp et libmtmd (voir vl.h). Gabarit de conversation de Qwen2.5-VL (ChatML) écrit ici :
-// sans llama-common, et le même que celui du modèle.
+// sans llama-common, et le même que celui du modèle. Le lecteur (`vr_*`) prend les sorties des couches par le rappel
+// d'évaluation de llama.cpp (`cb_eval`), sous leur nom de graphe `l_out-<couche>`.
 #define VL_BUILD
 #include "vl.h"
 
@@ -8,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "ggml-backend.h"
 #include "llama.h"
 #include "mtmd.h"
 #include "mtmd-helper.h"
@@ -60,6 +62,58 @@ bool decode_token(Vl & vl, llama_batch_ext * batch, llama_token token, llama_pos
     llama_batch_ext_set_pos(batch, idx, &pos);
     llama_batch_ext_set_output_logits(batch, idx, true);
     return llama_process(vl.ctx, LLAMA_PROCESS_TYPE_DECODE, batch) == 0;
+}
+
+// Le lecteur : modèle, contexte, et les couches à copier pendant une lecture.
+struct Vr {
+    llama_model *       model = nullptr;
+    llama_context *     ctx   = nullptr;
+    const llama_vocab * vocab = nullptr;
+    std::string         device;
+    int                 n_ctx   = 0;
+    int                 n_batch = 0;
+    int                 n_embd  = 0;
+
+    // Lecture en cours : le nom de graphe de chaque couche voulue, sa sortie, et combien de jetons y sont déjà copiés.
+    bool                     reading = false;
+    std::vector<std::string> names;
+    std::vector<float *>     targets;
+    std::vector<int>         filled;
+    int                      n_tokens = 0;
+    bool                     broken   = false;
+
+    ~Vr() {
+        if (ctx) llama_free(ctx);
+        if (model) llama_model_free(model);
+    }
+};
+
+// Rappel de llama.cpp : demande (`ask`) puis remise de chaque tenseur calculé. Seules les sorties des couches voulues
+// sont demandées ; elles arrivent un morceau de lecture (ubatch) après l'autre, dans l'ordre des jetons.
+bool vr_observe(struct ggml_tensor * t, bool ask, void * user) {
+    auto & vr = *static_cast<Vr *>(user);
+    if (!vr.reading) return ask ? false : true;
+    const char * name = ggml_get_name(t);
+    size_t which = vr.names.size();
+    for (size_t i = 0; i < vr.names.size(); i++) {
+        if (vr.names[i] == name) { which = i; break; }
+    }
+    if (ask) return which < vr.names.size();
+    if (which == vr.names.size()) return true;
+    const int64_t rows = t->ne[1];
+    if (t->type != GGML_TYPE_F32 || t->ne[0] != vr.n_embd || t->ne[2] != 1 || t->ne[3] != 1 ||
+        vr.filled[which] + rows > vr.n_tokens || !ggml_is_contiguous(t)) {
+        vr.broken = true;
+        return true;
+    }
+    float * into = vr.targets[which] + (size_t) vr.filled[which] * (size_t) vr.n_embd;
+    if (ggml_backend_buffer_is_host(t->buffer)) {
+        std::memcpy(into, t->data, ggml_nbytes(t));
+    } else {
+        ggml_backend_tensor_get(t, into, 0, ggml_nbytes(t));
+    }
+    vr.filled[which] += (int) rows;
+    return true;
 }
 
 } // namespace
@@ -217,5 +271,118 @@ char * vl_ask(void * handle, const uint8_t * rgb, uint32_t width, uint32_t heigh
 void vl_string_free(char * text) { std::free(text); }
 
 void vl_free(void * vl) { delete static_cast<Vl *>(vl); }
+
+void * vr_init(const char * model_path, bool cpu_only, int n_threads, int n_ctx) {
+    static bool started = false;
+    if (!started) {
+        llama_log_set(quiet_log, nullptr);
+        llama_backend_init();
+        started = true;
+    }
+    auto * vr = new Vr();
+    std::string gpu = cpu_only ? "" : gpu_name();
+    vr->device = gpu.empty() ? "CPU" : gpu;
+
+    llama_model_params mp = llama_model_default_params();
+    mp.n_gpu_layers = gpu.empty() ? 0 : -1;
+    vr->model = llama_model_load_from_file(model_path, mp);
+    if (!vr->model) {
+        fail("le modèle de lecture n'a pas pu être chargé");
+        delete vr;
+        return nullptr;
+    }
+    vr->vocab = llama_model_get_vocab(vr->model);
+    vr->n_embd = llama_model_n_embd(vr->model);
+
+    llama_context_params cp = llama_context_default_params();
+    cp.n_ctx = n_ctx > 0 ? n_ctx : 2048;
+    // Une lecture tient d'ordinaire en un seul morceau : le modèle lit tout le texte d'un coup.
+    cp.n_batch = cp.n_ctx;
+    cp.n_ubatch = cp.n_ctx < 1024 ? cp.n_ctx : 1024;
+    cp.n_seq_max = 1;
+    cp.n_threads = n_threads;
+    cp.n_threads_batch = n_threads;
+    cp.no_perf = true;
+    cp.cb_eval = vr_observe;
+    cp.cb_eval_user_data = vr;
+    if (gpu.empty()) cp.offload_kqv = false;
+    vr->ctx = llama_init_from_model(vr->model, cp);
+    if (!vr->ctx) {
+        fail("le contexte du modèle de lecture n'a pas pu être créé (mémoire ?)");
+        delete vr;
+        return nullptr;
+    }
+    vr->n_ctx = (int) cp.n_ctx;
+    vr->n_batch = (int) cp.n_batch;
+    return vr;
+}
+
+const char * vr_device(const void * vr) { return static_cast<const Vr *>(vr)->device.c_str(); }
+int vr_n_embd(const void * vr) { return static_cast<const Vr *>(vr)->n_embd; }
+int vr_n_layer(const void * vr) { return llama_model_n_layer(static_cast<const Vr *>(vr)->model); }
+int vr_n_ctx(const void * vr) { return static_cast<const Vr *>(vr)->n_ctx; }
+
+int vr_tokenize(const void * handle, const char * text, int text_len, int32_t * tokens, int max_tokens) {
+    const auto & vr = *static_cast<const Vr *>(handle);
+    return llama_tokenize(vr.vocab, text, text_len, tokens, max_tokens, /* add_special */ false, /* parse_special */ false);
+}
+
+int vr_read(void * handle, const int32_t * tokens, int n_tokens, const int32_t * layers, int n_layers, float * out) {
+    auto & vr = *static_cast<Vr *>(handle);
+    if (n_tokens <= 0 || n_tokens > vr.n_ctx) {
+        fail("texte vide ou plus long que le contexte du lecteur");
+        return -1;
+    }
+    const int n_layer = llama_model_n_layer(vr.model);
+    vr.names.clear();
+    vr.targets.clear();
+    vr.filled.assign((size_t) n_layers, 0);
+    for (int i = 0; i < n_layers; i++) {
+        if (layers[i] < 0 || layers[i] >= n_layer) {
+            fail("couche hors du modèle");
+            return -1;
+        }
+        vr.names.push_back("l_out-" + std::to_string(layers[i]));
+        vr.targets.push_back(out + (size_t) i * (size_t) n_tokens * (size_t) vr.n_embd);
+    }
+    vr.n_tokens = n_tokens;
+    vr.broken = false;
+    llama_memory_clear(llama_get_memory(vr.ctx), true);
+    llama_batch_ext * batch = llama_batch_ext_init(vr.ctx);
+    vr.reading = true;
+    bool ok = true;
+    for (int start = 0; start < n_tokens && ok; start += vr.n_batch) {
+        const int end = start + vr.n_batch < n_tokens ? start + vr.n_batch : n_tokens;
+        llama_batch_ext_clear(batch);
+        for (int i = start; i < end; i++) {
+            int32_t idx = llama_batch_ext_add_token(batch, 0, tokens[i]);
+            if (idx < 0) { ok = false; break; }
+            llama_pos pos = i;
+            llama_batch_ext_set_pos(batch, idx, &pos);
+            // Une sortie au moins : la dernière ; les couches voulues sont calculées pour tous les jetons.
+            if (i == end - 1) llama_batch_ext_set_output_logits(batch, idx, true);
+        }
+        if (ok) ok = llama_process(vr.ctx, LLAMA_PROCESS_TYPE_DECODE, batch) == 0;
+    }
+    vr.reading = false;
+    llama_batch_ext_free(batch);
+    if (!ok) {
+        fail("la lecture du texte a échoué");
+        return -1;
+    }
+    if (vr.broken) {
+        fail("sortie de couche inattendue (type ou taille)");
+        return -1;
+    }
+    for (int i = 0; i < n_layers; i++) {
+        if (vr.filled[(size_t) i] != n_tokens) {
+            fail("une couche demandée n'a pas été vue pendant la lecture");
+            return -1;
+        }
+    }
+    return 0;
+}
+
+void vr_free(void * vr) { delete static_cast<Vr *>(vr); }
 
 } // extern "C"
