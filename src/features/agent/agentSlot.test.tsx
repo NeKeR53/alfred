@@ -172,6 +172,10 @@ function surface(root: HTMLElement) {
   };
 }
 
+/** La liste des modèles, vide ici, arrive après l’affichage : « Sonnet » devient « sonnet ». La comparaison l’attend. */
+const modelsRead = (root: HTMLElement) =>
+  waitFor(() => expect(surface(root).options).toContain("sonnet : modèle de l’agent"));
+
 describe("conversation placée dans une page", () => {
   it("parité : même relevé, mêmes actions au survol, même saisie que la page Agent", async () => {
     const page = render(<AgentPage />);
@@ -180,6 +184,7 @@ describe("conversation placée dans une page", () => {
     await waitFor(() =>
       expect(within(page.container).getByRole("textbox", { name: /^Message à/ })).toBeInTheDocument(),
     );
+    await modelsRead(page.container);
     const reference = surface(page.container);
     page.unmount();
     for (const fill of [true, false]) {
@@ -188,6 +193,7 @@ describe("conversation placée dans une page", () => {
       await waitFor(() =>
         expect(within(placed.container).getByRole("textbox", { name: /^Message à/ })).toBeInTheDocument(),
       );
+      await modelsRead(placed.container);
       expect(surface(placed.container)).toEqual(reference);
       placed.unmount();
     }
