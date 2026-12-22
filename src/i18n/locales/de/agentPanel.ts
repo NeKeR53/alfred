@@ -114,7 +114,4 @@ export const agentPanel: typeof reference = {
     errors: "Fehler",
     tokens: "Tokens",
   },
-  changes: {
-    title: "Änderungen und Ordner",
-  },
 };

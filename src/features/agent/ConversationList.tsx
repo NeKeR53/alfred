@@ -1,21 +1,9 @@
 import { Archive, FileText } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import {
-  type Action,
-  type DetailSection,
-  DiffStat,
-  Drawer,
-  PropertyRow,
-  Stack,
-  Text,
-  type TreeNode,
-  TreeView,
-} from "socle-ui";
-import { messages, useT } from "../../i18n";
+import { type Action, type DetailSection, Drawer, type TreeNode, TreeView } from "socle-ui";
+import { useT } from "../../i18n";
 import { intlLocale } from "../../i18n/format";
 import { errorMessage } from "../../lib/errors";
-import { invoke } from "../../lib/native";
-import type { Commit, FileLines } from "../../lib/types";
 import { notify } from "../../shell/notifications";
 import {
   type ConversationNode,
@@ -64,196 +52,6 @@ function lastActivity(at: number, today: string) {
   return date.toDateString() === today
     ? date.toLocaleTimeString(intlLocale(), { hour: "2-digit", minute: "2-digit" })
     : date.toLocaleDateString(intlLocale(), { day: "numeric", month: "short" });
-}
-
-/** État Git d’un dépôt, lu par `agentWorkspace.gitSummary` (repris de `agent_local_git_summary` de OneApp). */
-export interface GitSummary {
-  root: string;
-  files: Array<{ path: string; state: string }>;
-  additions: number | null;
-  deletions: number | null;
-  truncated: boolean;
-}
-
-type GitGroup = { name: string; path: string; summary?: GitSummary; error?: boolean };
-export type GitChanges = { loading: boolean; groups: GitGroup[] };
-
-const emptyGit: GitChanges = { loading: false, groups: [] };
-const loadingGit: GitChanges = { loading: true, groups: [] };
-
-/** Lectures de Git en cours, par dossier : la page et le panneau de suivi qui montrent le même état en font une. */
-const readingGit = new Map<string, Promise<GitSummary>>();
-
-function readGit(path: string): Promise<GitSummary> {
-  const running = readingGit.get(path);
-  if (running) return running;
-  const started = invoke<GitSummary>("agentWorkspace.gitSummary", { path }).finally(() => readingGit.delete(path));
-  readingGit.set(path, started);
-  return started;
-}
-
-/**
- * État Git du dossier de travail de la conversation, repris de `useAgentGitChanges` de OneApp : relu au changement de
- * conversation et à chaque fin de tour.
- */
-export function useWorkspaceGit(conversation?: Conversation): GitChanges {
-  const [state, setState] = useState<GitChanges & { scope?: string }>(emptyGit);
-  const id = conversation?.id;
-  const cwd = conversation?.cwd ?? "";
-  const completedTurnId = [...(conversation?.turns ?? [])].reverse().find((turn) => turn.endedAt !== undefined)?.id;
-  const scope = `${id}:${cwd}`;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: relire Git à la fin d’un tour ou au changement de conversation.
-  useEffect(() => {
-    if (!id || !cwd) return;
-    let cancelled = false;
-    setState((previous) => (previous.scope === scope ? previous : { scope, ...loadingGit }));
-    const target = { name: conversation?.title ?? "", path: cwd };
-    readGit(cwd).then(
-      (summary) => !cancelled && setState({ scope, loading: false, groups: [{ ...target, summary }] }),
-      () => !cancelled && setState({ scope, loading: false, groups: [{ ...target, error: true }] }),
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [scope, completedTurnId]);
-  if (!id || !cwd) return emptyGit;
-  return state.scope === scope ? state : loadingGit;
-}
-
-/** Totaux de la pastille sous la saisie, sur l’ensemble des dépôts lus. */
-function gitTotals(git: GitChanges) {
-  const changed = git.groups.filter((group) => group.summary?.files.length);
-  const lineTotals =
-    changed.length > 0 && changed.every((group) => group.summary?.additions != null && group.summary.deletions != null);
-  return {
-    count: git.groups.reduce((sum, group) => sum + (group.summary?.files.length ?? 0), 0),
-    additions: lineTotals ? changed.reduce((sum, group) => sum + (group.summary?.additions ?? 0), 0) : undefined,
-    deletions: lineTotals ? changed.reduce((sum, group) => sum + (group.summary?.deletions ?? 0), 0) : undefined,
-    incomplete: git.groups.some((group) => group.error || group.summary?.truncated),
-  };
-}
-
-/** Résumé compact des changements Git sous la saisie, repris de `AgentGitSummaryPill` de OneApp. */
-export function GitSummaryPill({ git }: { git: GitChanges }) {
-  const t = useT();
-  const { count, additions, deletions, incomplete } = gitTotals(git);
-  if (!count) return null;
-  return (
-    <Stack as="span" direction="row" gap={4} align="baseline" role="status">
-      {t.agent.git.changedFiles(count)}
-      {additions !== undefined && deletions !== undefined ? <DiffStat added={additions} removed={deletions} /> : null}
-      {incomplete ? (
-        <Text as="span" tone="muted">
-          {t.agent.git.partialShort}
-        </Text>
-      ) : null}
-    </Stack>
-  );
-}
-
-/** Valeur d’une ligne de modifications : lignes ajoutées et retirées, sinon le nombre de fichiers. */
-export function changesValue(files: number, lines?: { added: number; removed: number }) {
-  return lines ? <DiffStat {...lines} /> : messages().agent.git.files(files);
-}
-
-type TurnLines = Record<string, FileLines>;
-
-/**
- * Lignes des tours d’avant les photos, quand Alfred commitait chaque tour : relues dans l’historique de l’espace à
- * partir du commit de chaque tour.
- */
-function useMissingLines(conversation?: Conversation) {
-  const missing = (conversation?.turns ?? []).flatMap((turn) =>
-    turn.commit && !turn.changedLines ? [turn.commit] : [],
-  );
-  const key = missing.join(",");
-  const [found, setFound] = useState<Record<string, TurnLines>>({});
-  useEffect(() => {
-    if (!key) return;
-    let cancelled = false;
-    invoke<Commit[]>("space.commits", { ids: key.split(",") })
-      .then((commits) => {
-        if (cancelled) return;
-        const entries = commits.map((commit): [string, TurnLines] => [
-          commit.id,
-          Object.fromEntries(
-            commit.files.flatMap((file, index) => {
-              const lines = commit.lines?.[index];
-              return lines ? [[file, lines]] : [];
-            }),
-          ),
-        ]);
-        setFound((current) => ({ ...current, ...Object.fromEntries(entries) }));
-      })
-      .catch(() => {
-        // Sans historique lisible, ces tours gardent le seul nombre de fichiers.
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [key]);
-  return found;
-}
-
-/**
- * Fichiers de l’espace modifiés par la conversation ouverte, tour après tour : chaque tour les relève entre ses deux
- * photos de l’espace (ou, pour un tour plus ancien, dans son commit).
- */
-export function useSpaceChanges(conversation: Conversation): ReactNode | undefined {
-  const recovered = useMissingLines(conversation);
-  const files = [...new Set(conversation.turns.flatMap((turn) => turn.changedFiles ?? []))];
-  if (!files.length) return undefined;
-  // Lignes cumulées sur tous les tours ; sans aucun compte (binaires, historique illisible), le nombre de fichiers.
-  const counted = conversation.turns.flatMap((turn) =>
-    Object.values(turn.changedLines ?? (turn.commit ? recovered[turn.commit] : undefined) ?? {}),
-  );
-  const totals = counted.reduce(
-    (sum, counts) => ({ added: sum.added + counts.added, removed: sum.removed + counts.removed }),
-    { added: 0, removed: 0 },
-  );
-  return changesValue(files.length, counted.length ? totals : undefined);
-}
-
-function SpaceChanges({ conversation }: { conversation: Conversation }) {
-  const t = useT();
-  const changes = useSpaceChanges(conversation);
-  return changes ? <PropertyRow label={t.agent.git.byAgent} value={changes} /> : null;
-}
-
-/**
- * Carte « Modifications » : l’état Git du dossier de travail (ce qui n’est pas encore commité), comme dans OneApp,
- * puis ce que les tours de la conversation ont changé dans l’espace (sans commit).
- */
-export function ChangedFiles({ conversation, git }: { conversation: Conversation; git: GitChanges }) {
-  const t = useT();
-  const changed = git.groups.filter((group) => group.summary?.files.length);
-  const unavailable = git.groups.filter((group) => group.error).length;
-  const pending = git.loading
-    ? t.agent.git.reading
-    : changed.length
-      ? undefined
-      : unavailable
-        ? t.agent.git.unavailable(unavailable)
-        : t.agent.git.none;
-  return (
-    <>
-      <PropertyRow label={t.agent.git.workFolder} value={conversation.cwd} />
-      {pending !== undefined ? <PropertyRow label={t.agent.git.uncommitted} value={pending} /> : null}
-      {changed.map(({ path, summary }) => (
-        <PropertyRow
-          key={path}
-          label={t.agent.git.uncommitted}
-          value={changesValue(
-            summary?.files.length ?? 0,
-            summary?.additions != null && summary.deletions != null
-              ? { added: summary.additions, removed: summary.deletions }
-              : undefined,
-          )}
-        />
-      ))}
-      <SpaceChanges conversation={conversation} />
-    </>
-  );
 }
 
 /**
@@ -408,15 +206,13 @@ export function useConversationTasks(
 /**
  * Suivi des conversations dans le panneau de droite, repris de `AgentList` de OneApp : toutes les conversations, la
  * plus récemment créée d’abord, chacune avec son état (ou, en veille, l’heure de sa dernière activité) et « Archiver »
- * au survol ; les délégués sous leur coordinatrice, comme dans le menu de gauche (`TreeView`, D-260 de socle-ui) ;
- * puis l’état Git du dossier de travail de la conversation ouverte.
+ * au survol ; les délégués sous leur coordinatrice, comme dans le menu de gauche (`TreeView`, D-260 de socle-ui).
  */
 export function ConversationList({
   conversations,
   known = conversations,
   activeId,
   active,
-  git = emptyGit,
   onArchive,
   onOpen,
   rowActions,
@@ -430,8 +226,6 @@ export function ConversationList({
   known?: readonly ConversationHeader[];
   activeId: string | null;
   active?: Conversation;
-  /** État Git du dossier de travail de la conversation ouverte, lu par la page (`useWorkspaceGit`). */
-  git?: GitChanges;
   /** Chaque conversation s’archive depuis sa ligne, même au travail, comme les agents de OneApp. */
   onArchive?: (header: ConversationHeader) => void;
   /** Ouvre une conversation de la liste ; absent, la page Agent l’affiche. */
@@ -535,12 +329,7 @@ export function ConversationList({
   const detailSections: DetailSection[] = active
     ? [
         ...(plan ? [plan] : []),
-        {
-          id: "conversation-changes",
-          title: t.agent.list.changes,
-          content: <ChangedFiles conversation={active} git={git} />,
-        },
-        // Ce que l’agent a lancé en arrière-plan vient après ce qu’il prévoit et ce qu’il a changé.
+        // Ce que l’agent a lancé en arrière-plan vient après ce qu’il prévoit.
         ...(tasks ? [tasks] : []),
       ]
     : [];

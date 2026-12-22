@@ -1,5 +1,4 @@
-import { ChevronDown, ChevronUp, Undo2 } from "lucide-react";
-import { memo, type ReactNode, useEffect, useState } from "react";
+import { memo, type ReactNode, useEffect } from "react";
 import {
   AgentMessage,
   AgentReport,
@@ -7,26 +6,21 @@ import {
   AttachmentChip,
   AttachmentList,
   BackgroundTasks,
-  Button,
   ChatMessage,
   ChatTranscript,
-  DiffStat,
   ErrorBoundary,
   ImageViewerScope,
   isLongPaste,
-  Link,
   MentionText,
   MessageActions,
   Text as SocleText,
   Stack,
-  useConfirm,
   WorkStatus,
   WorkSummary,
 } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
-import { useShell } from "../../shell/store";
 import { knownAgents, rosterStore } from "../roster/store";
 import { TraceLine } from "../roster/TraceLine";
 import { type AgentTrace, placeTraces } from "../roster/traces";
@@ -56,7 +50,7 @@ import {
 import { PlacementCard } from "./PlacementCard";
 import type { RunningPassage } from "./passages";
 import { stopPassage, stopWork } from "./stopWork";
-import { undoable, useAgents } from "./store";
+import { useAgents } from "./store";
 import { AgentMarkdown } from "./transcript/AgentMarkdown";
 import { AgentQuestionCard } from "./transcript/AgentQuestionCard";
 import { agentQuestion, withoutAgentQuestion } from "./transcript/agentQuestions";
@@ -71,9 +65,9 @@ import { noteUserWords } from "./userWords";
 /*
  * Relevé d’une conversation, repris de `ChatTranscript` de OneApp : le message de l’utilisateur en bulle à droite,
  * puis le travail de l’agent replié derrière son résumé (« A travaillé pendant 12 s · 3 outils appelés ») et sa
- * réponse finale en clair, les images et fichiers du tour. Le bilan des fichiers modifiés, avec « Annuler cette
- * modification », ne vient qu’à la fin d’une suite de messages enchaînés et couvre toute la suite. La question de
- * l’agent ou l’autorisation attendue se pose dans une carte au-dessus de la saisie.
+ * réponse finale en clair, les images et fichiers du tour. Aucune différence Git, ni ici, ni sous la saisie, ni
+ * dans le panneau (demande d’Alexandre, 2026-12-22). La question de l’agent ou l’autorisation attendue se pose dans une
+ * carte au-dessus de la saisie.
  */
 
 /** Événement qui demande à la saisie d’une conversation d’ajouter une citation (« Citer dans la réponse »). */
@@ -256,7 +250,7 @@ export function runningLabel(turn: Turn, runtime: ConversationRuntime): string {
 
 /**
  * Libellé du travail en cours, avec le nombre d’appels d’outils du tour : l’utilisateur voit l’effort de l’agent
- * pendant qu’il travaille, pas seulement dans le bilan.
+ * pendant qu’il travaille, pas seulement dans le résumé.
  */
 export function workingLabel(turn: Turn, runtime: ConversationRuntime): string {
   const label = runningLabel(turn, runtime);
@@ -264,190 +258,9 @@ export function workingLabel(turn: Turn, runtime: ConversationRuntime): string {
   return count ? messages().agent.transcript.withToolCalls(label, count) : label;
 }
 
-type ChangedFile = { path: string; added: number | null; removed: number | null };
-
-/**
- * Délai au-delà duquel un message ne continue plus le précédent. Un message mis en file ou glissé dans la réponse
- * part dès la fin du tour d’avant ; un message envoyé juste après sa fin continue aussi la suite.
- */
-export const CHAINED_TURN_GAP = 2 * 60_000;
-
-/** Suites de tours enchaînés : chaque tour parti moins de `CHAINED_TURN_GAP` après la fin du précédent le continue. */
-export function turnSequences(turns: readonly Turn[]): Turn[][] {
-  const sequences: Turn[][] = [];
-  for (const turn of turns) {
-    const sequence = sequences.at(-1);
-    const previous = sequence?.at(-1);
-    const chained =
-      previous !== undefined &&
-      (previous.endedAt === undefined || turn.startedAt - previous.endedAt <= CHAINED_TURN_GAP);
-    if (sequence && chained) sequence.push(turn);
-    else sequences.push([turn]);
-  }
-  return sequences;
-}
-
 /** La conversation en a fini : l’agent ne répond plus, aucun tour ne tourne, aucun message n’attend dans la file. */
 function conversationSettled(conversation: Conversation, runtime: ConversationRuntime): boolean {
   return runtime.status === "idle" && !runtime.queued.length && conversation.turns.at(-1)?.status !== "running";
-}
-
-/**
- * Bilans des modifications, rangés sous le dernier tour de chaque suite : une suite qui continue n’en a pas encore,
- * pour que rien ne marque une fin entre deux messages qui s’enchaînent. Y figurent les tours annulables (deux photos de
- * l’espace, ou un commit d’avant les photos), et ceux qui ont travaillé sans pouvoir être annulés (espace sans git).
- */
-function changeSummaries(turns: readonly Turn[], settled: boolean): Map<string, Turn[]> {
-  const summaries = new Map<string, Turn[]>();
-  const sequences = turnSequences(turns);
-  sequences.forEach((sequence, index) => {
-    if (index === sequences.length - 1 && !settled) return;
-    const changed = sequence.filter(
-      (turn) =>
-        undoable(turn) ||
-        (turn.undoUnavailable && turn.items.some((item) => item.kind === "activity" && !isNotice(item))),
-    );
-    const last = sequence.at(-1);
-    if (changed.length && last) summaries.set(last.id, changed);
-  });
-  return summaries;
-}
-
-/**
- * Fichiers modifiés par un ou plusieurs tours, dans l’ordre où ils l’ont été, avec leurs lignes ajoutées et retirées
- * cumulées quand elles sont connues pour chaque tour qui les a touchés.
- */
-export function changedFilesOf(turns: Turn | readonly Turn[]): ChangedFile[] {
-  const files = new Map<string, ChangedFile>();
-  for (const turn of Array.isArray(turns) ? turns : [turns as Turn]) {
-    for (const path of turn.changedFiles ?? []) {
-      const lines = turn.changedLines?.[path];
-      const known = files.get(path);
-      if (!known) files.set(path, { path, added: lines?.added ?? null, removed: lines?.removed ?? null });
-      else
-        files.set(path, {
-          path,
-          added: known.added === null || !lines ? null : known.added + lines.added,
-          removed: known.removed === null || !lines ? null : known.removed + lines.removed,
-        });
-    }
-  }
-  return [...files.values()];
-}
-
-/** Bilans de `summaries`, où chaque suite inchangée reprend le tableau de `previous` ; `previous` s’il n’y a rien de neuf. */
-function stableSummaries(previous: Map<string, Turn[]>, summaries: Map<string, Turn[]>): Map<string, Turn[]> {
-  const stable = new Map<string, Turn[]>();
-  let same = previous.size === summaries.size;
-  for (const [id, turns] of summaries) {
-    const known = previous.get(id);
-    const kept =
-      known && known.length === turns.length && known.every((turn, index) => turn === turns[index]) ? known : turns;
-    if (kept !== known) same = false;
-    stable.set(id, kept);
-  }
-  return same ? previous : stable;
-}
-
-/**
- * Garde le même tableau tant que la suite garde les mêmes tours : les tours terminés ne sont pas redessinés. Les
- * bilans précédents sont un état, mis à jour pendant l’affichage quand ils changent (état dérivé, sans ref).
- */
-function useStableSummaries(summaries: Map<string, Turn[]>): Map<string, Turn[]> {
-  const [previous, setPrevious] = useState(() => new Map<string, Turn[]>());
-  const stable = stableSummaries(previous, summaries);
-  if (stable !== previous) setPrevious(stable);
-  return stable;
-}
-
-/**
- * Bilan des fichiers de l’espace modifiés par une suite de tours, repris de `ChangeSummary` de OneApp : nombre de
- * fichiers, total « +a −r », trois fichiers puis « Afficher N de plus », chemins cliquables, « — » si inconnu ; avec
- * l’annulation propre à Alfred, qui défait toute la suite.
- */
-function ChangeSummary({ conversationId, turns }: { conversationId: string; turns: Turn[] }) {
-  const t = useT();
-  const undoTurns = useAgents((state) => state.undoTurns);
-  const spacePath = useShell((state) => state.snapshot?.path);
-  const confirm = useConfirm();
-  const [expanded, setExpanded] = useState(false);
-  const files = changedFilesOf(turns);
-  const visible = expanded ? files : files.slice(0, 3);
-  const complete = files.length > 0 && files.every((file) => file.added !== null && file.removed !== null);
-  const added = files.reduce((sum, file) => sum + (file.added ?? 0), 0);
-  const removed = files.reduce((sum, file) => sum + (file.removed ?? 0), 0);
-  // Un tour sans photo (espace sans git) ne s’annule pas : la carte le dit, sans action.
-  const blocked = turns.find((turn) => !undoable(turn))?.undoUnavailable;
-  // Les chemins des fichiers sont relatifs à l’espace.
-  const openFile = (path: string) => void followLink(path, spacePath ?? "");
-  const undo = async () => {
-    const accepted = await confirm({
-      title: t.agent.transcript.undoTitle,
-      message: t.agent.transcript.undoMessage(turns.length > 1),
-      confirmLabel: t.agent.transcript.undoConfirm,
-    });
-    if (!accepted) return;
-    try {
-      await undoTurns(
-        conversationId,
-        turns.map((turn) => turn.id),
-      );
-    } catch (error) {
-      notify({
-        title: t.agent.transcript.undoFailed,
-        description: errorMessage(error),
-        tone: "error",
-      });
-    }
-  };
-  return (
-    <Stack as="section" aria-label={t.agent.transcript.changesLabel}>
-      {/* Pas de carte (`coquille.json`, « jamais de cartes ») : un titre, l’annulation à côté, puis les fichiers. */}
-      <Stack gap={8}>
-        <Stack direction="row" justify="between" align="center" gap={12}>
-          <SocleText as="h3">
-            {files.length
-              ? t.agent.transcript.changedFiles(files.length)
-              : blocked
-                ? t.agent.transcript.undoFailed
-                : t.agent.transcript.workspaceChanged}
-          </SocleText>
-          {blocked ? null : (
-            <Button size="sm" variant="subtle" icon={<Undo2 size={14} />} onPress={() => void undo()}>
-              {t.agent.transcript.undoAction}
-            </Button>
-          )}
-        </Stack>
-        {blocked}
-        {complete ? <DiffStat added={added} removed={removed} /> : null}
-        {files.length ? (
-          // Un fichier par ligne, avec ses compteurs.
-          <Stack as="ul" aria-label={t.agent.transcript.changedFilesList}>
-            {visible.map(({ path, added: fileAdded, removed: fileRemoved }) => (
-              <Stack as="li" key={path} direction="row" align="baseline" justify="between" gap={12} padding={{ y: 4 }}>
-                <Link onPress={() => openFile(path)}>{path}</Link>
-                {fileAdded === null || fileRemoved === null ? (
-                  "—"
-                ) : (
-                  <DiffStat added={fileAdded} removed={fileRemoved} />
-                )}
-              </Stack>
-            ))}
-          </Stack>
-        ) : null}
-        {files.length > 3 ? (
-          <Button
-            size="sm"
-            variant="subtle"
-            icon={expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-            onPress={() => setExpanded(!expanded)}
-          >
-            {expanded ? t.agent.transcript.showLess : t.agent.transcript.showMore(files.length - 3)}
-          </Button>
-        ) : null}
-      </Stack>
-    </Stack>
-  );
 }
 
 /**
@@ -588,14 +401,11 @@ const TurnView = memo(function TurnView({
   onRetry,
   resend,
   fork,
-  changes,
 }: {
   conversationId: string;
   cwd: string;
   turn: Turn;
   last: boolean;
-  /** Tours de la suite qui finit ici et qui ont modifié l’espace : leur bilan se montre sous ce tour. */
-  changes?: Turn[];
   /** État du travail en cours, pour le dernier tour pendant une réponse. */
   working?: string;
   onQuote: (text: string) => void;
@@ -665,7 +475,6 @@ const TurnView = memo(function TurnView({
           {turn.error}
         </Alert>
       ) : null}
-      {changes ? <ChangeSummary conversationId={conversationId} turns={changes} /> : null}
     </>
   );
 });
@@ -942,10 +751,8 @@ export function Transcript({
   };
   const working =
     lastTurn?.status === "running" && runtime.status !== "idle" ? workingLabel(lastTurn, runtime) : undefined;
-  // Le bilan ne vient qu’à la fin d’une suite de messages : tant que l’agent répond ou qu’un message attend, rien ne
-  // marque de fin.
+  // Tant que l’agent répond ou qu’un message attend, aucune fin n’est annoncée.
   const settled = conversationSettled(conversation, runtime);
-  const summaries = useStableSummaries(changeSummaries(turns, settled));
 
   // Chaque élément du fil est un enfant direct du relevé, à clé stable : traces, tours, envois en cours, cartes de
   // placement. Les fournisseurs l’entourent.
@@ -973,7 +780,6 @@ export function Transcript({
         onRetry={onRetry}
         resend={resend}
         fork={fork}
-        changes={summaries.get(turn.id)}
       />,
     );
     for (const aside of placed?.after.get(turn.id) ?? []) pushAside(aside);

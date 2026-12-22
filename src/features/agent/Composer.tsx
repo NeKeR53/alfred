@@ -1,5 +1,5 @@
 import { BookMarked, File, Folder, FolderOpen, Terminal } from "lucide-react";
-import { type ReactNode, startTransition, useEffect, useEffectEvent, useRef, useState } from "react";
+import { startTransition, useEffect, useEffectEvent, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
   Alert,
@@ -80,12 +80,10 @@ function ConversationOptions({
   conversation,
   locked,
   responding,
-  status,
 }: {
   conversation: Conversation;
   locked: boolean;
   responding: boolean;
-  status?: ReactNode;
 }) {
   const t = useT();
   const c = t.agent.composer;
@@ -101,7 +99,7 @@ function ConversationOptions({
       ? c.spaceFolder
       : (conversation.cwd.split(/[\\/]/).pop() ?? conversation.cwd);
   return (
-    <ChatOptions label={c.settings} start={status}>
+    <ChatOptions label={c.settings}>
       {/* Le fil d’un agent (AP-15) appartient à cet agent : pas de choix. */}
       {conversation.origin || conversation.thread ? null : (
         <RosterChoice conversation={conversation} disabled={locked || responding || started} />
@@ -335,7 +333,6 @@ export function Composer({
   responding,
   stopRunning,
   compact = false,
-  status,
   placeholder,
   onDraggingChange,
   quiet = false,
@@ -347,11 +344,6 @@ export function Composer({
   stopRunning?: () => Promise<unknown>;
   /** Panneau de droite : la saisie seule, sans les réglages de la conversation. */
   compact?: boolean;
-  /**
-   * État affiché à gauche, sur la ligne du choix du modèle (résumé des fichiers modifiés), comme dans OneApp ; masqué
-   * pendant une réponse et tant qu’un message attend dans la file.
-   */
-  status?: ReactNode;
   /** Invite d’une conversation encore vide. */
   placeholder?: string;
   /** Saisie placée dans une page : elle ne prend pas le focus quand elle s’affiche. */
@@ -373,9 +365,6 @@ export function Composer({
   const agentsReady = useAgents((state) => state.ready);
   const lastStatus = useAgents((state) => state.loaded[conversation.id]?.turns.at(-1)?.status);
   const queued = useAgents((state) => state.runtime[conversation.id]?.queued) ?? [];
-  // Le résumé des fichiers modifiés est un état de fin : il attend que l’agent ait fini et que la file soit vide, pour
-  // que rien ne marque une fin entre deux messages qui s’enchaînent.
-  const shownStatus = responding || lastStatus === "running" || queued.length ? undefined : status;
   const conversationId = conversation.id;
   const spaceDir = useShell((state) => state.snapshot?.path ?? "");
   const cwd = conversation.cwd || spaceDir;
@@ -723,13 +712,7 @@ export function Composer({
         }
         trailing={<DictationButton onTranscript={(dictated) => void submit(undefined, dictated)} />}
       />
-      {compact ? (
-        shownStatus ? (
-          <ChatOptions start={shownStatus} />
-        ) : null
-      ) : (
-        <ConversationOptions conversation={conversation} locked={locked} responding={responding} status={shownStatus} />
-      )}
+      {compact ? null : <ConversationOptions conversation={conversation} locked={locked} responding={responding} />}
     </>
   );
 }

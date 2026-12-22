@@ -11,7 +11,7 @@ import { isCreator, useShell } from "../../shell/store";
 import { ALFRED_AGENT, agentOfConversation, knownAgents, rosterStore, workingAgents } from "../roster/store";
 import { AgentChat } from "./AgentChat";
 import { openAgentsWindow } from "./agentsWindow";
-import { type ConversationGroup, ConversationList, useWorkspaceGit } from "./ConversationList";
+import { type ConversationGroup, ConversationList } from "./ConversationList";
 import { ConversationViewPanel } from "./ConversationViewPanel";
 import { shownView } from "./conversationViews";
 import { setCoordinator } from "./delegation";
@@ -83,7 +83,6 @@ function ConversationDetails() {
   const activeId = useAgents((state) => state.activeId);
   const conversation = useAgents((state) => (state.activeId ? state.loaded[state.activeId] : undefined));
   const visible = listedConversations(headers);
-  const git = useWorkspaceGit(conversation);
   const archiveConversation = useArchiveConversation();
   return (
     <ConversationList
@@ -91,7 +90,6 @@ function ConversationDetails() {
       known={headers}
       activeId={activeId}
       active={conversation}
-      git={git}
       onArchive={(header) => archiveConversation(header.id, header.title)}
       groupOf={groupOf}
     />
@@ -235,7 +233,6 @@ export function AgentPage({ detached = false }: { detached?: boolean } = {}) {
   // affichées restent ; la panne se dit dans un encart, au-dessus de la saisie, comme dans une fenêtre de page.
   const startupError = useShell((state) => (detached ? state.startupError : null));
   const [renaming, setRenaming] = useState(false);
-  const git = useWorkspaceGit(conversation);
 
   /** Sans état d’erreur dans le magasin, l’échec reste signalé par une notification. */
   const reportLoad = (error: unknown) => {
@@ -282,7 +279,6 @@ export function AgentPage({ detached = false }: { detached?: boolean } = {}) {
         actions={actions}
         // Fenêtre principale : le nom et les actions sont dans la barre du haut (AppShell), sans second en-tête.
         header={detached}
-        git={git}
         loading={!ready}
         loadError={Boolean(loadError)}
         onRetryLoad={() => void load().catch(reportLoad)}

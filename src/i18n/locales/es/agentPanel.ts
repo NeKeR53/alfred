@@ -115,7 +115,4 @@ export const agentPanel: typeof reference = {
     errors: "Errores",
     tokens: "Tokens",
   },
-  changes: {
-    title: "Cambios y carpeta",
-  },
 };

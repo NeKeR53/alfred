@@ -110,7 +110,6 @@ beforeEach(() => {
     "frame.agents.mine": () => own,
     "frame.agents.define": () => ({ autonomy: "strict" }),
     "agentPages.prepare": () => ({ cwd: "/docs", autonomy: "strict", problem: null }),
-    "agentWorkspace.gitSummary": () => ({ root: "/docs", files: [], additions: 0, deletions: 0, truncated: false }),
   };
   native.invoke.mockReset();
   native.invoke.mockImplementation(

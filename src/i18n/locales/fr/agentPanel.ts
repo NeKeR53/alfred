@@ -112,7 +112,4 @@ export const agentPanel = {
     errors: "Erreurs",
     tokens: "Jetons",
   },
-  changes: {
-    title: "Modifications et dossier",
-  },
 };

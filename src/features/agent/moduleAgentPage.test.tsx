@@ -141,7 +141,6 @@ beforeEach(() => {
     "agentPages.prepare": () => ({ cwd: "/docs", autonomy: "strict", problem: null }),
     "agentPages.authorize": () => ({ cwd: "/docs", autonomy: "strict", instructions: "Consigne de la page" }),
     "space.turnStart": () => ({ tree: "t" }),
-    "agentWorkspace.gitSummary": () => ({ root: "/docs", files: [], additions: 0, deletions: 0, truncated: false }),
   };
   native.invoke.mockReset();
   native.invoke.mockImplementation(
@@ -198,7 +197,6 @@ describe("page agent d’un module", () => {
     useHarnesses.setState({ probes: {} });
     answers["agentPages.prepare"] = never;
     answers["settings.get"] = (args) => (String(args.key).startsWith("agents.page") ? never() : null);
-    answers["agentWorkspace.gitSummary"] = never;
     render(<ModuleAgentPage page={agentPage({ suggestions: ["Quel est le plan ?"] })} shown />);
     expect(await screen.findByRole("button", { name: "Quel est le plan ?" })).toBeEnabled();
     const field = await composer();

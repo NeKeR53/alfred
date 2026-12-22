@@ -25,9 +25,7 @@ import { mentionReferences } from "../lib/composerReferences";
 import { type Conversation, type ConversationRuntime, noticeItem, type Turn } from "../model";
 import { useAgents } from "../store";
 import {
-  CHAINED_TURN_GAP,
   ConversationQuestion,
-  changedFilesOf,
   finalMessage,
   isLongChatText,
   producedFiles,
@@ -35,7 +33,6 @@ import {
   QUOTE_EVENT,
   Transcript,
   turnDelivery,
-  turnSequences,
 } from "../Transcript";
 import { AgentQuestionCard } from "./AgentQuestionCard";
 import { agentQuestion, withoutAgentQuestion } from "./agentQuestions";
@@ -166,35 +163,6 @@ describe("présentation d’un tour", () => {
     });
     expect(producedImages(produced)).toEqual(["/tmp/a.png"]);
     expect(producedFiles(produced)).toEqual(["/tmp/r.pdf"]);
-  });
-
-  it("découpe les tours en suites enchaînées et cumule leurs fichiers", () => {
-    const sequences = turnSequences([
-      turn("a", { startedAt: 0, endedAt: 10 }),
-      turn("b", { startedAt: 10 + CHAINED_TURN_GAP, endedAt: 200_000 }),
-      turn("c", { startedAt: 200_001 + CHAINED_TURN_GAP }),
-    ]);
-    expect(sequences.map((sequence) => sequence.map((item) => item.id))).toEqual([["a", "b"], ["c"]]);
-    expect(
-      changedFilesOf([
-        turn("a", { changedFiles: ["x.md", "y.png"], changedLines: { "x.md": { added: 1, removed: 2 } } }),
-        turn("b", { changedFiles: ["x.md", "y.png"], changedLines: { "x.md": { added: 3, removed: 0 } } }),
-      ]),
-    ).toEqual([
-      { path: "x.md", added: 4, removed: 2 },
-      { path: "y.png", added: null, removed: null },
-    ]);
-  });
-
-  it("donne les lignes de chaque fichier modifié, ou rien quand elles sont inconnues", () => {
-    expect(
-      changedFilesOf(
-        turn("t", { changedFiles: ["a.ts", "b.png"], changedLines: { "a.ts": { added: 3, removed: 1 } } }),
-      ),
-    ).toEqual([
-      { path: "a.ts", added: 3, removed: 1 },
-      { path: "b.png", added: null, removed: null },
-    ]);
   });
 
   it("reconnaît un long message, le modèle et l’activité arrêtée", () => {
@@ -558,139 +526,24 @@ describe("relevé", () => {
     expect(await within(images).findByRole("button", { name: "Agrandir photo.png" })).toBeInTheDocument();
   });
 
-  it("détaille le bilan des modifications par fichier", () => {
+  it("ne montre aucune différence Git sous les réponses : ni fichiers modifiés, ni lignes, ni refus d’annuler", () => {
     render(
       <Transcript
         conversation={conversation([
           turn("t1", {
-            commit: "abc",
-            changedFiles: ["src/a.ts", "img/b.png", "c.md", "d.md"],
+            snapshot: { before: "debut1", after: "fin1" },
+            changedFiles: ["src/a.ts"],
             changedLines: { "src/a.ts": { added: 3, removed: 1 } },
           }),
+          turn("t2", { startedAt: 3_609_000, endedAt: 3_620_000, undoUnavailable: "Pas de dépôt git." }),
         ])}
         runtime={idle}
       />,
     );
-    const summary = screen.getByRole("region", { name: "Bilan des modifications" });
-    expect(within(summary).getByText("4 fichiers de l’espace de travail modifiés")).toBeInTheDocument();
-    expect(within(summary).getAllByText("—")).toHaveLength(2);
-    expect(within(summary).getByRole("button", { name: "src/a.ts" })).toBeInTheDocument();
-    fireEvent.click(within(summary).getByRole("button", { name: "Afficher 1 fichier de plus" }));
-    expect(within(summary).getByRole("button", { name: "d.md" })).toBeInTheDocument();
-  });
-
-  it("deux tours enchaînés : un seul bilan, à la fin, qui regroupe leurs fichiers et les annule ensemble", async () => {
-    const undoTurns = vi.fn(async () => undefined);
-    useAgents.setState({ undoTurns } as never);
-    render(
-      <Transcript
-        conversation={conversation([
-          turn("t1", {
-            startedAt: 1_000,
-            endedAt: 5_000,
-            snapshot: { before: "debut1", after: "fin1" },
-            changedFiles: ["a.md", "b.md"],
-            changedLines: { "a.md": { added: 2, removed: 1 }, "b.md": { added: 1, removed: 0 } },
-          }),
-          // Parti de la file dès la fin du précédent.
-          turn("t2", {
-            startedAt: 5_010,
-            endedAt: 9_000,
-            snapshot: { before: "debut2", after: "fin2" },
-            changedFiles: ["a.md", "c.md"],
-            changedLines: { "a.md": { added: 3, removed: 0 }, "c.md": { added: 4, removed: 4 } },
-          }),
-        ])}
-        runtime={idle}
-      />,
-    );
-    const summaries = screen.getAllByRole("region", { name: "Bilan des modifications" });
-    expect(summaries).toHaveLength(1);
-    const [summary] = summaries;
-    // Sous la réponse du second tour, pas entre les deux messages.
-    expect(
-      screen.getByText("Réponse t2").compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(within(summary).getByText("3 fichiers de l’espace de travail modifiés")).toBeInTheDocument();
-    expect(within(summary).getByText("+10")).toBeInTheDocument();
-    expect(within(summary).getByText("−5")).toBeInTheDocument();
-    fireEvent.click(within(summary).getByRole("button", { name: "Annuler cette modification" }));
-    expect(await screen.findByText(/modifiés par ces messages reprennent leur état d’avant/)).toBeInTheDocument();
-    expect(screen.getByText(/Rien n’est commité/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Annuler la modification" }));
-    await waitFor(() => expect(undoTurns).toHaveBeenCalledWith("c1", ["t1", "t2"]));
-  });
-
-  it("dans un espace sans git, le bilan dit pourquoi le tour ne s’annule pas, sans action", () => {
-    const reason = "L’espace de travail n’est pas un dépôt git : Alfred ne peut pas annuler ce que l’agent y modifie.";
-    render(
-      <Transcript
-        conversation={conversation([
-          turn("t1", {
-            undoUnavailable: reason,
-            items: [
-              { kind: "activity", id: "a1", activityKind: "file", title: "Écrit page.tsx", status: "completed" },
-              { kind: "message", id: "t1-m", content: "Réponse t1" },
-            ],
-          }),
-          // Un tour sans outil n’a rien pu modifier : pas de bilan.
-          turn("t2", { startedAt: 3_609_000, endedAt: 3_620_000, undoUnavailable: reason }),
-        ])}
-        runtime={idle}
-      />,
-    );
-    const [summary, ...others] = screen.getAllByRole("region", { name: "Bilan des modifications" });
-    expect(others).toHaveLength(0);
-    expect(within(summary).getByRole("heading").textContent).toBe("Annulation impossible");
-    expect(within(summary).getByText(reason)).toBeInTheDocument();
-    expect(within(summary).queryByRole("button", { name: "Annuler cette modification" })).toBeNull();
-  });
-
-  it("pas de bilan tant que l’agent répond ou qu’un message attend, même pour le tour déjà fini de la suite", () => {
-    const first = turn("t1", { startedAt: 1_000, endedAt: 5_000, commit: "c1", changedFiles: ["a.md"] });
-    const view = render(
-      <Transcript
-        conversation={conversation([
-          first,
-          turn("t2", { startedAt: 5_010, endedAt: undefined, status: "running", items: [] }),
-        ])}
-        runtime={{ ...idle, status: "responding" }}
-      />,
-    );
-    expect(screen.queryByRole("region", { name: "Bilan des modifications" })).toBeNull();
-    // Le second tour est fini, mais un troisième message attend dans la file.
-    view.rerender(
-      <Transcript
-        conversation={conversation([first, turn("t2", { startedAt: 5_010, endedAt: 9_000 })])}
-        runtime={{ ...idle, queued: [{ id: "q", message: { text: "Puis", attachments: [], contexts: [] } }] }}
-      />,
-    );
-    expect(screen.queryByRole("region", { name: "Bilan des modifications" })).toBeNull();
-    expect(screen.queryByText("Exécution arrêtée · Travail non terminé")).toBeNull();
-  });
-
-  it("une conversation rouverte montre un bilan à la fin de chaque suite", () => {
-    render(
-      <Transcript
-        conversation={conversation([
-          turn("t1", { startedAt: 1_000, endedAt: 5_000, commit: "c1", changedFiles: ["a.md"] }),
-          turn("t2", { startedAt: 6_000, endedAt: 9_000 }),
-          // Une heure plus tard : une autre suite.
-          turn("t3", { startedAt: 3_609_000, endedAt: 3_620_000, commit: "c3", changedFiles: ["b.md", "c.md"] }),
-          turn("t4", { startedAt: 3_621_000, endedAt: 3_630_000, commit: "c4", changedFiles: ["c.md"] }),
-        ])}
-        runtime={idle}
-      />,
-    );
-    const summaries = screen.getAllByRole("region", { name: "Bilan des modifications" });
-    expect(summaries.map((summary) => within(summary).getByRole("heading").textContent)).toEqual([
-      "1 fichier de l’espace de travail modifié",
-      "2 fichiers de l’espace de travail modifiés",
-    ]);
-    const follows = (text: string, node: Element) =>
-      Boolean(screen.getByText(text).compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(follows("Réponse t2", summaries[0]) && !follows("Demande t3", summaries[0])).toBe(true);
-    expect(follows("Réponse t4", summaries[1])).toBe(true);
+    expect(screen.getByText("Réponse t1")).toBeInTheDocument();
+    expect(screen.queryByText(/src\/a\.ts/)).toBeNull();
+    expect(screen.queryByText(/[+−]\d/)).toBeNull();
+    expect(screen.queryByText(/Pas de dépôt git/)).toBeNull();
   });
 });
 
@@ -735,8 +588,9 @@ describe("activités", () => {
     const summary = screen.getByRole("button", { name: "3 outils exécutés · 1 arrêté" });
     expect(summary).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(summary);
-    // Les chemins s’ouvrent d’un clic (onObjectPress) ; la commande arrêtée le dit.
-    fireEvent.click(screen.getByRole("button", { name: /^page\.tsx/ }));
+    // Les chemins s’ouvrent d’un clic (onObjectPress) ; la commande arrêtée le dit. Une édition ne
+    // compte pas ses lignes.
+    fireEvent.click(screen.getByRole("button", { name: "page.tsx" }));
     expect(open).toHaveBeenCalledWith("src/page.tsx");
     fireEvent.click(screen.getByRole("button", { name: "notes/plan.md" }));
     expect(open).toHaveBeenCalledWith("notes/plan.md");
@@ -889,8 +743,8 @@ describe("parité avec OneApp", () => {
     fireEvent.click(search);
     expect(search).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("météo Lyon")).toBeInTheDocument();
-    // Les lignes d’une modification restent du texte, sans chemin à ouvrir.
-    expect(screen.getByText("a.ts +2 −1")).toBeInTheDocument();
+    // Une modification dit son fichier, sans compter ses lignes ; sans `onOpenFile`, il reste du texte.
+    expect(screen.getByText("a.ts")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "a.ts" })).toBeNull();
   });
 

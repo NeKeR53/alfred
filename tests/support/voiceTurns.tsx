@@ -30,8 +30,8 @@ export async function finishTurn(user: User) {
   const card = await screen.findByRole("form", { name: "Emplacement de la nouvelle page" });
   await user.click(within(card).getByRole("radio", { name: "Nouvelle entrée du menu de gauche" }));
   await user.click(within(card).getByRole("button", { name: "Placer la page" }));
-  // Des messages qui s’enchaînent n’ont qu’un bilan, à la fin de la suite.
-  await waitFor(() => expect(screen.getAllByRole("region", { name: "Bilan des modifications" })).toHaveLength(1));
+  // Le tour est fini : l’arrêt a rendu sa place à l’envoi.
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Arrêter" })).toBeNull());
 }
 
 export const replies = (backend: FakeBackend) => backend.calls.filter((call) => call.command === "voice.reply.speak");

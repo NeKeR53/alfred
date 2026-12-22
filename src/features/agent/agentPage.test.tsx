@@ -9,7 +9,7 @@ import { ConversationTracking } from "./AgentPage";
 // Le panneau de l’agent (`lazy()` dans AgentPage) déjà chargé : sur le runner Windows de la CI, sa première
 // transformation par Vitest dépassait l’attente de `findByRole`. Le panneau se monte toujours par son `Suspense`.
 import "./panel/AgentDetails";
-import { compareConversations, type GitSummary } from "./ConversationList";
+import { compareConversations } from "./ConversationList";
 import type { AgentTask } from "./harness";
 import type { Conversation, ConversationHeader } from "./model";
 import { useAgentPreferences } from "./panel/agentPreferences";
@@ -63,13 +63,11 @@ function stored(id: string, title: string, at: number, patch: Partial<Conversati
 
 const realLoad = useAgents.getState().load;
 let database: Record<string, Conversation>;
-let git: GitSummary | Error;
 let settings: Record<string, unknown>;
 
 beforeEach(() => {
   sessionStorage.clear();
   database = { c1: stored("c1", "Factures", 2_000) };
-  git = { root: "/espace", files: [], additions: 0, deletions: 0, truncated: false };
   settings = {};
   native.invoke.mockReset();
   native.invoke.mockImplementation(async (command: string, args: Record<string, unknown> = {}) => {
@@ -81,10 +79,6 @@ beforeEach(() => {
     if (command === "settings.get") return settings[args.key as string] ?? null;
     if (command === "settings.getMany")
       return Object.fromEntries((args.keys as string[]).map((key) => [key, settings[key] ?? null]));
-    if (command === "agentWorkspace.gitSummary") {
-      if (git instanceof Error) throw git;
-      return git;
-    }
     return null;
   });
   useNotifications.setState({ items: [], toasts: [] });
@@ -98,14 +92,6 @@ beforeEach(() => {
     status: "idle",
   });
 });
-
-/**
- * Pastille Git de la saisie : une région `status` qui a du texte. Le relevé de Socle a aussi sa région d’annonce, vide
- * tant qu’aucune réponse ne se termine.
- */
-const gitPill = () =>
-  screen.queryAllByRole("status").find((status) => status.title || status.textContent?.includes("modifié"));
-const findGitPill = () => waitFor(() => gitPill() ?? Promise.reject(new Error("Pas de pastille Git")));
 
 /** La page Agent et, ouvert, son panneau de détail (AppShell ne monte le panneau qu’ouvert). */
 function AgentPageAndPanel({ panel }: { panel: boolean }) {
@@ -211,31 +197,13 @@ describe("page Agent", () => {
     );
   });
 
-  it("montre l’état Git du dossier de travail sous la saisie et dans la carte « Modifications »", async () => {
-    git = {
-      root: "/espace",
-      files: [
-        { path: "a.txt", state: "modifié" },
-        { path: "b.txt", state: "nouveau" },
-      ],
-      additions: 1200,
-      deletions: 3,
-      truncated: false,
-    };
+  it("ne lit ni ne montre l’état Git : ni pastille sous la saisie, ni carte « Modifications »", async () => {
     render(<AgentPageWithTracking />);
     await findConversationTitle("Factures");
-    const pill = await findGitPill();
-    expect(pill).toHaveTextContent("2 fichiers modifiés");
-    // DiffStat : compteurs visibles, et la phrase lue par le lecteur d’écran.
-    expect(pill).toHaveTextContent("+1200−3");
-    expect(pill).toHaveTextContent("1200 lignes ajoutées, 3 retirées");
-    const card = within(screen.getByLabelText("Suivi des conversations")).getByRole("region", {
-      name: "Modifications",
-    });
-    // Lignes de propriété : le dossier lu, puis ce qui n’est pas encore enregistré (DiffStat).
-    expect(card).toHaveTextContent("Dossier de travail/espace");
-    expect(card).toHaveTextContent("Non commitées+1200−3");
-    expect(native.invoke).toHaveBeenCalledWith("agentWorkspace.gitSummary", { path: "/espace" });
+    const tracking = within(screen.getByLabelText("Suivi des conversations"));
+    await tracking.findByRole("region", { name: "Conversations" });
+    expect(tracking.queryByRole("region", { name: "Modifications" })).toBeNull();
+    expect(native.invoke.mock.calls.filter(([command]) => /git/i.test(command))).toEqual([]);
   });
 
   it("fenêtre principale : le panneau de détail d’Alfred n’a ni liste de conversations, ni dossier de travail", async () => {
@@ -249,7 +217,7 @@ describe("page Agent", () => {
     );
     await findConversationTitle("Alfred");
     const panel = screen.getByLabelText("Détail");
-    // Une seule conversation par agent (AP-42) ; le dossier et ses modifications sont chez Builder (agentDetails.test.tsx).
+    // Une seule conversation par agent (AP-42).
     await within(panel).findByRole("region", { name: "Travaux en cours" });
     expect(within(panel).queryByRole("button", { name: "Modifications et dossier" })).toBeNull();
     expect(within(panel).queryByRole("region", { name: "Conversations" })).toBeNull();
@@ -513,112 +481,9 @@ describe("page Agent", () => {
     expect(screen.queryByText(/^Étape \d/)).toBeNull();
   });
 
-  it("une conversation rouverte montre le bilan à la fin de chaque suite de messages, jamais entre deux", async () => {
-    const at = 1_000_000;
-    const done = (id: string, startedAt: number, endedAt: number, files?: string[]) => ({
-      id,
-      user: { text: `Demande ${id}`, attachments: [], contexts: [] },
-      items: [{ kind: "message" as const, id: `${id}-m`, content: `Réponse ${id}` }],
-      status: "done" as const,
-      startedAt,
-      endedAt,
-      ...(files ? { commit: `commit-${id}`, changedFiles: files } : {}),
-    });
-    database = {
-      c1: stored("c1", "Factures", at, {
-        turns: [
-          done("t1", at, at + 4_000, ["a.md"]),
-          // Envoyé pendant la réponse : parti de la file aussitôt après.
-          done("t2", at + 4_010, at + 9_000, ["b.md"]),
-          // Le lendemain : une autre suite.
-          done("t3", at + 86_400_000, at + 86_410_000, ["c.md"]),
-        ],
-      }),
-    };
-    render(<AgentPageWithTracking />);
-    await screen.findByText("Réponse t3");
-    const summaries = screen.getAllByRole("region", { name: "Bilan des modifications" });
-    expect(summaries.map((summary) => within(summary).getByRole("heading").textContent)).toEqual([
-      "2 fichiers de l’espace de travail modifiés",
-      "1 fichier de l’espace de travail modifié",
-    ]);
-    // Le premier bilan suit la réponse du deuxième message, pas celle du premier.
-    expect(screen.getByText("Réponse t2").compareDocumentPosition(summaries[0])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-  });
-
-  it("pendant une réponse, ni bilan ni pastille Git ne marquent une fin", async () => {
-    git = {
-      root: "/espace",
-      files: [{ path: "a.txt", state: "modifié" }],
-      additions: 1,
-      deletions: 0,
-      truncated: false,
-    };
-    database = {
-      c1: stored("c1", "Factures", 2_000, {
-        turns: [
-          {
-            id: "t1",
-            user: { text: "Ajoute", attachments: [], contexts: [] },
-            items: [{ kind: "message", id: "m1", content: "Fait." }],
-            status: "done",
-            startedAt: 2_000,
-            endedAt: 3_000,
-            commit: "c-1",
-            changedFiles: ["a.txt"],
-          },
-        ],
-      }),
-    };
-    render(<AgentPageWithTracking />);
-    expect(await screen.findByRole("region", { name: "Bilan des modifications" })).toBeInTheDocument();
-    expect(await screen.findByText("1 fichier modifié")).toBeInTheDocument();
-    // Un deuxième message part juste après : l’agent répond.
-    act(() =>
-      useAgents.setState((state) => {
-        const current = state.loaded.c1;
-        return {
-          loaded: {
-            ...state.loaded,
-            c1: {
-              ...current,
-              turns: [
-                ...current.turns,
-                {
-                  id: "t2",
-                  user: { text: "Et ceci", attachments: [], contexts: [] },
-                  items: [],
-                  status: "running",
-                  startedAt: 3_500,
-                },
-              ],
-            },
-          },
-          runtime: { ...state.runtime, c1: { status: "responding", approvals: [], questions: [], queued: [] } },
-        };
-      }),
-    );
-    await waitFor(() => expect(screen.queryByRole("region", { name: "Bilan des modifications" })).toBeNull());
-    expect(screen.queryByText("1 fichier modifié")).toBeNull();
-  });
-
-  it("signale un dépôt illisible, sans pastille", async () => {
-    git = new Error("Ce dossier n’est pas un dépôt Git.");
-    render(<AgentPageWithTracking />);
-    expect(await screen.findByText("1 dépôt indisponible.")).toBeInTheDocument();
-    expect(gitPill()).toBeUndefined();
-  });
-
-  it("comme OneApp : pas de suppression dans la barre, origine et date au-dessus du relevé, pastille Git sur la ligne du modèle", async () => {
+  it("comme OneApp : pas de suppression dans la barre, origine et date au-dessus du relevé", async () => {
     database = {
       c1: stored("c1", "Factures", 2_000, { origin: { reference: "compta/factures", title: "Factures du mois" } }),
-    };
-    git = {
-      root: "/espace",
-      files: [{ path: "a.txt", state: "modifié" }],
-      additions: 1,
-      deletions: 0,
-      truncated: false,
     };
     render(<AgentPageWithTracking />);
     // Une conversation de page ne s’ouvre plus d’elle-même au démarrage (AP-17) : le fil d’Alfred d’abord.
@@ -629,8 +494,6 @@ describe("page Agent", () => {
     expect(
       within(screen.getByRole("region", { name: "Conversation de Factures" })).getByText(/^Depuis Factures du mois · /),
     ).toBeInTheDocument();
-    const pill = await findGitPill();
-    expect(pill.closest('[role="group"][aria-label="Réglages de la conversation"]')).not.toBeNull();
   });
 
   it("le suivi liste toutes les conversations comme OneApp : état ou heure, archiver au survol", async () => {

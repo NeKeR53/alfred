@@ -8,6 +8,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 import { App } from "../src/App";
 import { render } from "../src/features/agent/socle.test-helper";
+import { useAgents } from "../src/features/agent/store";
 import { useNotifications } from "../src/shell/notifications";
 import { FakeBackend } from "./support/fakeBackend";
 import { builtModules } from "./support/fixtures";
@@ -78,9 +79,7 @@ it("message, activités, accord, carte de placement, fin de tour enregistrée, p
   expect(await screen.findByText("cuisine/recettes")).toBeVisible();
   const navigation = getNavigation();
   expect(await within(navigation).findByRole("row", { name: "Cuisine" })).toBeVisible();
-  const summary = await screen.findByRole("region", { name: "Bilan des modifications" });
-  expect(within(summary).getByText("2 fichiers de l’espace de travail modifiés")).toBeVisible();
-  expect(backend.lastCall("space.turnChanges")).toEqual({ before: "t1", after: "t2" });
+  await waitFor(() => expect(backend.lastCall("space.turnChanges")).toEqual({ before: "t1", after: "t2" }));
   expect(backend.photos.get("t2")?.files).toEqual([
     "modules/cuisine/module.json",
     "modules/cuisine/pages/recettes.tsx",
@@ -92,13 +91,13 @@ it("message, activités, accord, carte de placement, fin de tour enregistrée, p
     expect(saved.turns[0]?.snapshot).toEqual({ before: "t1", after: "t2" });
   });
 
-  // Annuler ce tour : confirmation, l’espace reprend sa photo du début, l’entrée disparaît du menu.
-  await user.click(within(summary).getByRole("button", { name: "Annuler cette modification" }));
-  const confirm = await screen.findByRole("alertdialog");
-  await user.click(within(confirm).getByRole("button", { name: "Annuler la modification" }));
+  // Le fil ne montre pas les fichiers modifiés. Annuler ce tour (`undoTurn`) : l’espace reprend sa photo du début,
+  // l’entrée disparaît du menu.
+  expect(screen.queryByText(/modules\/cuisine\/pages\/recettes\.tsx/)).not.toBeInTheDocument();
+  const [thread] = Object.values(useAgents.getState().loaded);
+  await useAgents.getState().undoTurn(thread.id, thread.turns[0].id);
   await waitFor(() => expect(backend.lastCall("space.undoTurn")).toEqual({ before: "t1", after: "t2" }));
   await waitFor(() => expect(within(navigation).queryByRole("row", { name: "Cuisine" })).not.toBeInTheDocument());
-  expect(screen.queryByRole("region", { name: "Bilan des modifications" })).not.toBeInTheDocument();
   await waitFor(() =>
     expect(useNotifications.getState().items.some((item) => item.title === "Modification annulée")).toBe(true),
   );

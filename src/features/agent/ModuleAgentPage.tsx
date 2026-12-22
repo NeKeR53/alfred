@@ -19,7 +19,7 @@ import { useShortcut } from "../../shell/shortcuts";
 import { useShell } from "../../shell/store";
 import { AgentChat } from "./AgentChat";
 import { useArchiveConversation } from "./AgentPage";
-import { ConversationList, useWorkspaceGit } from "./ConversationList";
+import { ConversationList } from "./ConversationList";
 import { type Autonomy, type Provider, useInstalledProviders } from "./harness";
 import type { ConversationHeader } from "./model";
 import { useModuleRule } from "./moduleModel";
@@ -109,7 +109,6 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
   const saved = usePageChoice(reference);
   const installed = useInstalledProviders();
   const rule = useModuleRule(page.module);
-  const git = useWorkspaceGit(shown ? conversation : undefined);
   const rename = useRenameConversation(conversation);
   const [prepared, setPrepared] = useState<Prepared | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -269,7 +268,6 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
         conversation={conversation}
         title={title}
         header={false}
-        git={git}
         loading={!ready || (Boolean(id) && !conversation)}
         loadError={Boolean(loadError)}
         onRetryLoad={() => void load().catch(reportLoad)}
@@ -315,7 +313,6 @@ export function ModuleAgentDetail({ page }: { page: ResolvedPage }) {
   const { headers, id, conversation } = useCurrent(page.reference);
   const showPageConversation = useShell((state) => state.showPageConversation);
   const archive = useArchiveConversation();
-  const git = useWorkspaceGit(conversation);
   const mine = pageConversations(headers, page.reference);
   const [limit, setLimit] = useState(SHOWN_CONVERSATIONS);
   const shown = mine.filter((header, index) => index < limit || header.id === id);
@@ -325,7 +322,6 @@ export function ModuleAgentDetail({ page }: { page: ResolvedPage }) {
       known={headers}
       activeId={id ?? null}
       active={conversation}
-      git={git}
       title={
         mine.length > shown.length
           ? t.agent.modulePage.lastConversations(shown.length, mine.length)

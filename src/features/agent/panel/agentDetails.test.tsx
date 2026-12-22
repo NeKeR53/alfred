@@ -139,14 +139,6 @@ beforeEach(() => {
         return structuredClone(database[args.id as string] ?? null);
       case "settings.getMany":
         return Object.fromEntries((args.keys as string[]).map((key) => [key, null]));
-      case "agentWorkspace.gitSummary":
-        return {
-          root: "/espace",
-          files: [{ path: "a.txt", state: "modifié" }],
-          additions: 3,
-          deletions: 1,
-          truncated: false,
-        };
       case "roster.list":
         return {
           agents: [
@@ -500,11 +492,10 @@ describe("panneau d’un agent (AP-17)", () => {
     expect(section).toHaveTextContent("En pause");
   });
 
-  it("le dépli est gardé ; le dossier et Git ne servent qu’à Builder, ouverts d’office", async () => {
+  it("le dépli est gardé ; aucun agent, Builder compris, ne montre ses modifications ni ne lit Git", async () => {
     const gitReads = () => native.invoke.mock.calls.filter(([name]) => name === "agentWorkspace.gitSummary").length;
     const view = render(<Page />);
     await findConversationTitle("Alfred");
-    const before = gitReads();
     expect(await unfold("Accès")).toHaveTextContent("Demande avant d’agir");
     // Le panneau se ferme (AppShell le démonte), puis se rouvre : le dépli tient.
     view.unmount();
@@ -514,8 +505,9 @@ describe("panneau d’un agent (AP-17)", () => {
     fireEvent.click(await topic(/^Accès/));
 
     await openAgent("builder", "Builder");
-    expect(await region("Modifications et dossier")).toHaveTextContent("Dossier de travail");
-    await waitFor(() => expect(gitReads()).toBeGreaterThan(before));
+    expect(topics().join()).not.toMatch(/Modifications/);
+    expect(regionNames().join()).not.toMatch(/Modifications/);
+    expect(gitReads()).toBe(0);
     expect(regionNames()).not.toContain("Automatisations");
   });
 

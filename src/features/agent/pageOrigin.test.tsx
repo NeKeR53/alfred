@@ -70,8 +70,6 @@ beforeEach(() => {
   native.invoke.mockImplementation(async (command: string, args: Record<string, unknown> = {}) => {
     if (command === "conversations.list") return [...all].sort((a, b) => b.updatedAt - a.updatedAt).map(header);
     if (command === "conversations.get") return structuredClone(all.find((item) => item.id === args.id) ?? null);
-    if (command === "agentWorkspace.gitSummary")
-      return { root: "/espace", files: [], additions: 0, deletions: 0, truncated: false };
     return null;
   });
   useShell.setState({

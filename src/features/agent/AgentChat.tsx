@@ -21,7 +21,6 @@ import { ALFRED_AGENT } from "../roster/store";
 import { useAlfredTraces } from "../roster/traces";
 import { backgroundWorkOf } from "./backgroundWork";
 import { Composer } from "./Composer";
-import { GitSummaryPill, type useWorkspaceGit } from "./ConversationList";
 import { PROVIDER_LABEL } from "./harness";
 import { type Conversation, type ConversationHeader, type ConversationRuntime, MAX_TITLE_LENGTH } from "./model";
 import { modelChoiceLabel, useHarnessCatalog } from "./panel/agentPreferences";
@@ -40,7 +39,6 @@ export function AgentChat({
   title,
   actions = [],
   header = true,
-  git,
   loading,
   loadError,
   onRetryLoad,
@@ -62,7 +60,6 @@ export function AgentChat({
   actions?: Action[];
   /** Faux : le titre et les actions sont déjà dans la barre du haut ; la page n’a pas de barre d’outils. */
   header?: boolean;
-  git: ReturnType<typeof useWorkspaceGit>;
   loading: boolean;
   loadError: boolean;
   onRetryLoad: () => void;
@@ -170,7 +167,6 @@ export function AgentChat({
         conversation={conversation}
         responding={runtime.status !== "idle"}
         stopRunning={stopRunning}
-        status={<GitSummaryPill git={git} />}
         placeholder={placeholder}
         onDraggingChange={setDragging}
         // Dans une page, la saisie ne prend ni le focus à l’affichage, ni les fichiers déposés ailleurs.

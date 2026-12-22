@@ -473,14 +473,7 @@ export class FakeBackend {
   }
 
   readonly handlers: Record<string, (args: Json) => unknown> = {
-    // Dossier de travail d’une conversation : dépôt propre, ouvertures sans effet.
-    "agentWorkspace.gitSummary": (args) => ({
-      root: String(args.path),
-      files: [],
-      additions: 0,
-      deletions: 0,
-      truncated: false,
-    }),
+    // Dossier de travail d’une conversation : ouvertures sans effet.
     "agentWorkspace.openEditor": () => null,
     "agentWorkspace.openExplorer": () => null,
     "badges.list": () => (this.space ? { ...this.badges } : {}),

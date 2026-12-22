@@ -4,9 +4,9 @@
  *
  * L’état se dit en mots, sans point ni pastille ; une panne se dit à sa place, jamais une absence, même sujet replié.
  * Un agent a une seule conversation à l’écran, son fil : le panneau ne liste ni les autres ni leur historique (AP-42).
- * Le dossier et ses modifications ne servent qu’à Builder.
+ * Aucune différence Git, pour aucun agent (demande d’Alexandre, 2026-12-22).
  * Chemin de chargement : `agentPanelData.ts`. Le panneau n’est monté qu’ouvert (AppShell), et un sujet replié n’est pas
- * monté : Git n’est lu qu’une fois les modifications dépliées.
+ * monté.
  */
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
@@ -49,10 +49,10 @@ import {
   rosterStore,
   workingAgents,
 } from "../../roster/store";
-import { changesValue, useConversationTasks, useSpaceChanges, useToday, useWorkspaceGit } from "../ConversationList";
+import { useConversationTasks, useToday } from "../ConversationList";
 import { PROVIDER_LABEL } from "../harness/types";
 import { formatDateTimeShort } from "../lib/delivery";
-import type { Conversation, ConversationHeader } from "../model";
+import type { ConversationHeader } from "../model";
 import { listedConversations } from "../pageOrigin";
 import { useShowsPlanInPanel } from "../planPanel";
 import { useAgents } from "../store";
@@ -210,39 +210,6 @@ function exchangeItem(p: Labels, line: ExchangeLine): ProfileItem {
     title: line.text,
     meta: status ? `${kind} · ${p.exchanges.statuses[status]}` : kind,
   };
-}
-
-/** Dossier de travail et modifications de la conversation ouverte. Git n’est lu qu’une fois la vue affichée. */
-function Changes({ id }: { id: string }) {
-  const conversation = useAgents((state) => state.loaded[id]);
-  return conversation ? <ChangesSection conversation={conversation} /> : null;
-}
-
-function ChangesSection({ conversation }: { conversation: Conversation }) {
-  const t = useT();
-  const g = t.agent.git;
-  const git = useWorkspaceGit(conversation);
-  const byAgent = useSpaceChanges(conversation);
-  const changed = git.groups.filter((group) => group.summary?.files.length);
-  const unavailable = git.groups.filter((group) => group.error).length;
-  const pending = git.loading ? g.reading : unavailable ? g.unavailable(unavailable) : g.none;
-  const items: ProfileItem[] = [
-    { id: "folder", title: g.workFolder, meta: conversation.cwd },
-    ...(changed.length
-      ? changed.map(({ path, summary }) => ({
-          id: `git-${path}`,
-          title: g.uncommitted,
-          description: changesValue(
-            summary?.files.length ?? 0,
-            summary?.additions != null && summary.deletions != null
-              ? { added: summary.additions, removed: summary.deletions }
-              : undefined,
-          ),
-        }))
-      : [{ id: "git", title: g.uncommitted, meta: pending }]),
-    ...(byAgent ? [{ id: "by-agent", title: g.byAgent, description: byAgent }] : []),
-  ];
-  return <ProfilePanel.Items items={items} />;
 }
 
 /** Ce que l’agent peut atteindre, et ce qu’il fait sans demander. */
@@ -534,16 +501,6 @@ export function AgentDetails() {
   // Le reste : une ligne par sujet, son résumé à droite.
   const more: ProfileMoreItem[] = [
     ...(tasks && !tasksRunning ? [{ id: "tasks", label: tasks.title, content: tasks.content }] : []),
-    ...(conversation && builder
-      ? [
-          {
-            id: "changes-builder",
-            label: p.changes.title,
-            isDefaultOpen: true,
-            content: <Changes id={conversation.id} />,
-          },
-        ]
-      : []),
     ...coreTopic({ id: "exchanges", label: p.exchanges.title }, p, data, storeError, "exchanges", () => {
       const past = missions.filter((line) => !isOpenMission(line));
       const failures = past.filter((line) => line.status && EXCHANGE_STATUS[line.status] === "failed").length;

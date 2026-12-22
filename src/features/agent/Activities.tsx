@@ -140,9 +140,6 @@ const actionVerb = (action: ActivityAction) =>
   messages().agent.activity.verbs[ACTION_VERB[action.type as keyof typeof ACTION_VERB] ?? "listed"];
 const actionFile = (action: ActivityAction) =>
   action.type === "read" || action.type === "edit" ? action.path?.split(/[\\/]/).pop() || action.path : action.path;
-const actionLines = (action: ActivityAction) =>
-  action.added !== undefined && action.removed !== undefined ? ` +${action.added} −${action.removed}` : "";
-
 /** « Read src/page.tsx », « Modifié notes.md » : le chemin du titre. */
 const FILE_TITLE = /^(Read|Lire|Lecture de|Edited|Modified|Modifié)\s+(\S+)(.*)$/i;
 
@@ -164,7 +161,7 @@ export function activityItems(activity: Activity, onOpenFile?: (path: string) =>
               ? "list"
               : "edit",
       verb: actionVerb(action),
-      object: [action.query, actionFile(action)].filter(Boolean).join(" ") + actionLines(action),
+      object: [action.query, actionFile(action)].filter(Boolean).join(" "),
       ...(openable ? { onObjectPress: () => onOpenFile(path) } : {}),
     };
   });

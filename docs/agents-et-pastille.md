@@ -1140,14 +1140,14 @@ le texte d’un échec est rouge.
 3. **Automatisations** dont l’agent répond ou qui le lancent (A-21, A-25, A-27), par prochain passage : heure, nom, jour
    ou état. Échec lisible sans déplier ; déclencheur, dernier passage, responsable et « Reprendre avec » au dépli. Cinq
    d’emblée, et toutes celles en échec ; « Tout voir » pour les autres. Absentes pour Builder.
-4. **Le reste**, une ligne par sujet, son résumé à droite, son contenu au dépli : modifications (Builder, ouvertes
-   d’office), missions et échanges finis (échecs comptés sur la ligne), mémoire et carnet, activité
+4. **Le reste**, une ligne par sujet, son résumé à droite, son contenu au dépli : missions et échanges finis (échecs comptés sur la ligne), mémoire et carnet, activité
    sur 7 jours, session et « Repartir à neuf » (`freshStart`), accès. Les **jetons seulement si
    le compte est fiable** (décision d’Alexandre) : chaque tour de la période porte ceux de son harnais (Claude Code,
    Codex ; OpenCode pas encore relevé).
 
 Un sujet vide est absent. Un sujet en panne dit « Non lu » même replié. Le dépli est gardé d’un agent à l’autre. Un sujet
-replié n’est pas monté : Git n’est lu qu’une fois les modifications dépliées. Le panneau des conversations d’un module
+replié n’est pas monté. Les modifications Git de Builder sont retirées le 2026-12-22, comme le bilan du fil et la
+pastille sous la saisie : Alexandre ne s’en sert pas. Le panneau des conversations d’un module
 (`ConversationList`) garde son `Drawer` et ses points (D-698).
 
 **Panneau fermé par défaut.** Comme dans T3 Code, le panneau de l’agent est fermé au premier lancement ; le bouton

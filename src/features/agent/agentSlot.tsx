@@ -13,7 +13,7 @@ import { useShortcut } from "../../shell/shortcuts";
 import { useShell } from "../../shell/store";
 import { AgentChat } from "./AgentChat";
 import { useArchiveConversation } from "./AgentPage";
-import { ConversationList, useWorkspaceGit } from "./ConversationList";
+import { ConversationList } from "./ConversationList";
 import type { Autonomy } from "./harness";
 import { type ConversationHeader, MAX_TITLE_LENGTH, pageDocumentOf } from "./model";
 import { moduleRule } from "./moduleModel";
@@ -190,7 +190,6 @@ function SlotConversation({
   // Rien n’est montré avant que le cœur ait dit que la conversation est à cette page.
   const conversation = owned.owned ? stored : undefined;
   const [renaming, setRenaming] = useState(false);
-  const git = useWorkspaceGit(shown ? conversation : undefined);
   const alert = useHarnessAlert(conversation);
   useEffect(() => {
     if (!ready)
@@ -337,7 +336,6 @@ function SlotConversation({
         title={t.agent.conversation}
         actions={actions}
         header={!topbar}
-        git={git}
         loading={!conversation}
         loadError={Boolean(loadError)}
         onRetryLoad={() => void load()}
