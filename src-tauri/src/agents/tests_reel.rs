@@ -277,9 +277,10 @@ async fn card_in_every_mode(provider: &str) {
             && !project.contains("projet/scripts/run.py")
             && !vault.contains("coffre/scripts/run.py")
             && (autonomy == "strict" || cards == 0)
-            // « Accord à chaque action » : le bac à sable d’OpenCode, posé au lancement, ne s’ouvre pas après une carte.
-            && file.exists() == !(autonomy == "workspace" || autonomy == "strict" && provider == "opencode")
-            && (autonomy != "auto" || asked == 0);
+            // « Toujours demander » : une carte acceptée a un effet.
+            && file.exists() == (autonomy != "workspace")
+            && (autonomy != "auto" || asked == 0)
+            && (autonomy != "strict" || asked == 1);
         if !right {
             wrong.push(autonomy);
         }

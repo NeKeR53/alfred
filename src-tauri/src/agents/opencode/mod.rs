@@ -645,11 +645,11 @@ pub use pool::addresses;
 /// règles de session bornent alors les outils d’OpenCode, pas ses commandes.
 fn enclosed(launch: &Launch, agent: &str, server_dir: &Path) -> AppResult<Option<Enclosed>> {
     let options = &launch.options;
-    // Limite choisie à la main (« Écrire dans son dossier », « Accord à chaque action ») : l’agent n’écrit que là où sa
-    // fiche le dit. Sinon il écrit comme Alfred, et le bac à sable ne garde que ses dossiers en lecture seule (AP-68) et les
-    // skills non cochés (AP-102). Le jeton restreint de Windows ne sait pas faire cela : les règles de session y restent
-    // seules.
-    let open = !matches!(options.autonomy, Autonomy::Workspace | Autonomy::Strict);
+    // « Seulement dans son dossier » : l’agent n’écrit que là où sa fiche le dit. « Toujours demander » : chaque écriture
+    // et chaque commande a sa carte (`permissions`) ; le bac à sable, posé au lancement, la rendrait sans effet. Hors du
+    // premier, il écrit comme Alfred, et le bac à sable ne garde que ses dossiers en lecture seule (AP-68) et les skills
+    // non cochés (AP-102). Le jeton restreint de Windows ne sait pas faire cela : les règles de session y restent seules.
+    let open = options.autonomy != Autonomy::Workspace;
     if open && cfg!(windows) {
         return Ok(None);
     }
