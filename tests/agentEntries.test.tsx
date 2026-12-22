@@ -149,7 +149,7 @@ it("« + » au titre de la section ouvre « Nouvel agent » ; un clic envoie la 
   await waitFor(() => expect(useShell.getState().view).toEqual({ kind: "agent" }));
   await waitFor(() => expect(send).toHaveBeenCalled());
   expect(send.mock.calls[0]?.[1].text).toBe("Crée un agent. Ce qu’il doit faire : Suivre mes factures");
-  expect(send.mock.calls[0]?.[0]).toBe(useAgents.getState().openId);
+  expect(send.mock.calls[0]?.[0]).toBe(useAgents.getState().activeId);
 });
 
 it("« Remplir la fiche » ouvre le formulaire complet, vide (AP-103, AP-105)", async () => {

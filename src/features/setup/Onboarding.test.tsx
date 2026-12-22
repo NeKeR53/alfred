@@ -636,7 +636,7 @@ it("après l’installation : chaque compte, puis les pages et leur place dans l
   const steps = await within(dialog).findByRole("list", { name: "Étapes de la configuration de Atlassian" });
   // Ni présentation ni aperçu final : les comptes, les pages, le récapitulatif.
   expect(stepTitles(steps)).toEqual(["Compte Jira", "Compte Bitbucket", "Vos pages", "Récapitulatif"]);
-  expect(within(dialog).getByText("Étape 1 sur 4")).toBeTruthy();
+  expect(within(steps).getAllByRole("listitem")[0]).toHaveAttribute("aria-current", "step");
   const jira = await within(dialog).findByRole("radiogroup", { name: "Compte Jira" });
   expect(within(jira).getByRole("radio", { name: choice("Jira Acme") })).toBeChecked();
   await user.click(within(dialog).getByRole("button", { name: "Continuer" }));

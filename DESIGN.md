@@ -232,13 +232,13 @@ La zone fixe la forme. La page ne choisit rien :
 ```tsx
 <ListPage
   title="Tâches"                       // au pluriel : ce qui est listé
-  description="Les tâches de l’équipe, par échéance."   // facultatif
   rows={taches.data}                   // undefined : premier chargement (squelettes)
   columns={COLONNES}                   // la première est le nom de l’élément
+  states={{ column: "etat" }}          // la barre d’états, qui filtre
   empty={{ title: "Aucune tâche", description: "Créez la première tâche de l’équipe." }}
   actions={[{ id: "nouvelle", label: "Nouvelle tâche", icon: <Plus size={16} />, primary: true, onPress: creer }]}
   rowActions={(tache) => [{ id: "modifier", label: "Modifier", icon: <Pencil size={16} />, onPress: () => modifier(tache) }]}
-  filters={[{ id: "etat", label: "État", allLabel: "Tous les états", options: ETATS_OPTIONS }]}
+  filters={[{ id: "equipe", label: "Équipe", allLabel: "Toutes les équipes", options: EQUIPES }]}
   selectedId={choisie}
   onSelect={(row) => choisir(row)}     // sélection : publier pour le panneau
   onOpen={(row) => void views.open({ id: row.id, label: row.titre })} // double-clic ou Entrée : un onglet par élément
@@ -252,7 +252,11 @@ La zone fixe la forme. La page ne choisit rien :
 
 | Option | Rôle |
 |---|---|
-| `title`, `description` | Nom et phrase de la liste. Pas d’en-tête : le titre affiché est celui de la barre du haut, la description ne s’affiche pas (D-561). |
+| `title` | Nom de la liste. Pas d’en-tête : le titre affiché est celui de la barre du haut (D-561). Pas de `description` : retirée du socle 8 (D-810). |
+| `states` | Barre d’états : `{ column, amount?, labels?, totals? }`. `column` : une colonne `status` ; `amount` : la colonne dont la somme fait la largeur (sans elle, le nombre de lignes). Elle filtre d’un clic : pas de filtre « État » en plus (D-809). |
+| `headers` | `"auto"` (défaut) : pas d’en-têtes jusqu’à quatre colonnes qui se comprennent seules ; `"visible"`, `"hidden"` (D-806). |
+| `rowNotice` | `(row) => { icon?, text, actions? }` : une proposition sous une ligne (D-808). |
+| `summary` | Trois phrases au plus au pied, après le compteur : « 2 en retard » (D-455). |
 | `rows` | Lignes, chacune avec un `id` texte. `undefined` pendant le premier chargement. |
 | `columns` | `{ id, label, value?, sortable?, type, statuses, currency, decimals, durationUnit }` : `id` est lu dans la ligne, sauf si `value(row)` est donné ; le `type` décide du format, de l’alignement, de la largeur et du tri (section 11). |
 | `layout`, `item` | `"list"` quand chaque élément se lit seul ; `"grid"` pour des vignettes, quand on reconnaît les éléments à leur image (recette `Catalog`) ; `item: { title, subtitle, meta, status }` nomme les colonnes de chaque pièce. |
@@ -347,7 +351,7 @@ Une page placée dans les Réglages (`{ "kind": "settings" }`) est une rubrique 
 
 ```tsx
 <Page>
-  <PageSection title="Lecture" description="Comment les messages s’affichent."
+  <PageSection title="Lecture"
     state={reglages.error && !reglages.data ? "error" : reglages.loading ? "loading" : "ready"} onRetry={reglages.reload}>
     <Stack gap="md">
       <Toggle isSelected={valeurs.apercu} onChange={(v) => enregistrer("apercu", v)} description="Une ligne du message sous l’objet.">
@@ -391,6 +395,14 @@ Composer ces composants dans une `Page`, une `PageSection`, une `PageGrid`, une 
 | Du Markdown à lire, à écrire | `Markdown` (`socle-ui/markdown`), `MarkdownEditor` ★ `label` (`socle-ui/markdown-editor`) | Jamais une `TextArea` pour du Markdown. |
 | L’état d’un élément | `Badge` (libellé), `BadgeDot` (point nommé) | Tons `StatusTone` ; dans un gabarit, le `type: "status"` d’une colonne ou d’un champ. |
 | Une valeur typée hors gabarit | `FormattedValue` | `value`, `type`. La page ne formate rien. |
+| Une évolution | `Chart` ★ `label` | Une seule série : `figure` (`value`, `delta`, `better`) écrit le chiffre dans le graphique, `reference` montre la période d’avant ; la section prend un `label`, sans titre. |
+| Un classement | `BarList` ★ `label` | `items: [{ id, label, value }]`, dix au plus ; `onOpen` ouvre l’élément. |
+| Une part d’un tout | `UnitGrid` ★ `label` | `value`, `total` : un carré par élément, 120 au plus. |
+| Ce qui compose un total | `Breakdown` ★ `label` | `items`, de la plus grande part à la plus petite. Dans un `Drawer` : `breakdown` d’une section. |
+| Où l’on en est entre deux dates | `DateScale` ★ `label` | `start`, `end`, `tone`. Dans un `Drawer` : `deadline` d’une section. |
+| Les états d’une collection | `states` de `ListPage` ; ailleurs, `StateBar` ★ `label` | Chaque part est large comme son nombre ou son montant, et filtre. Un seul état : pas de barre. |
+| Ce qui attend une réponse | `DecisionList` ★ `label` | Une ou deux `actions` à texte par ligne ; `done` dit la réponse donnée. |
+| Une création par une question | `StartPrompt`, au-dessus d’un `ChatComposer` | Trois à six `suggestions`. |
 | Des chiffres clés qui mènent quelque part | Une `Table` compacte, une ligne par chiffre, `onAction` vers la liste qu’il compte | Jamais de tuiles ni de cartes de chiffres. |
 | Un encart de message dans le contenu | `Alert` | Au-dessus de ce qu’il concerne ; une action au plus (D-355). |
 | Un avancement, un quota | `ProgressBar` ; `UsageRing` pour une jauge compacte | `label`, `value`, `max`. |
@@ -413,7 +425,7 @@ Composer ces composants dans une `Page`, une `PageSection`, une `PageGrid`, une 
 
 <!-- socle-ui:catalogue:début : généré par scripts/gen-design-components.mjs depuis node_modules/socle-ui/ai/AI.md ; ne pas modifier à la main -->
 
-### Catalogue de socle-ui 7.15.0
+### Catalogue de socle-ui 8.0.0
 
 Tous les composants, motifs et gabarits de la version installée, avec leur rôle. Avant d’employer l’un d’eux, lire sa spec : ses options, ce qu’il exclut, son contenu.
 
@@ -618,10 +630,10 @@ La promesse rend les valeurs, ou `null` si l’utilisateur ferme. `onSubmit` peu
 **`Page`, `PageSection` et `PageGrid`** : un tableau de bord, une synthèse, un éditeur.
 
 - `Page` : `toolbar` (contenu libre sur une ligne : `SearchInput`, `SegmentedControl` ou `Select` de période), `actions` (zone `toolbar`), `footer`, `width` (`full`, le défaut ; `text`, une colonne de 760 px, seulement pour un texte à lire : une note, une procédure), `fill` (le contenu prend la hauteur, pour un `LogViewer` ou un `Terminal` en `fill`), `state` (`ready`, `error` ; jamais `loading`, que `check` refuse : l’attente va sur chaque `PageSection`), `onRetry`, `isDraggingFiles` et `dropLabel` (dépôt de fichiers sur toute la page, avec `useFileDrop` : SDK.md, section 9).
-- `PageSection` : `title` (obligatoire), `description`, `actions` (zone `section`), `state` (`loading` seulement sans aucune valeur), `onRetry`, `empty: { title, description, action }`, `footer` (pied collé en bas : dernière exécution, durée, ou l’âge d’une donnée qui n’a pas pu être relue).
+- `PageSection` : `title` court, ou `label` seul quand le bloc se comprend sans titre (un graphique avec `figure`) ; `meta` (un fait court à côté du titre : « 7 jours ») ; `hint` (une explication, dans l’info-bulle d’un « ? ») ; `actions` (zone `section`), `state` (`loading` seulement sans aucune valeur), `onRetry`, `empty: { title, description, action }`, `footer` (pied collé en bas : dernière exécution, durée, ou l’âge d’une donnée qui n’a pas pu être relue).
 - `PageGrid` : `columns` (`2` par défaut, `3` ou `4`). Elle range ses enfants (`PageSection`) côte à côte, en colonnes égales, à 24 px ; les blocs d’une ligne ont la même hauteur. Une colonne garde 240 px au moins : panneau ouvert ou fenêtre étroite, la grille prend moins de colonnes, puis une seule. Elle va dans le contenu de la `Page`, ou dans une `PageSection` pour une rangée de `Card` ; jamais dans une `DetailPage`, un `Drawer` ou une autre `PageGrid`.
 - Les informations clés tiennent sur un écran : ce qui demande une action (en retard, à traiter) en haut, côte à côte ; le détail ensuite. Pas de longue pile de `PageSection`.
-- Pas de titre de page : il est dans la barre du haut. Pas de cartes décoratives ni de chiffres sans action. Pas de bloc de texte seul (« À savoir ») : une précision va dans la `description` du bloc qu’elle concerne.
+- Pas de titre de page : il est dans la barre du haut. Pas de cartes décoratives ni de chiffres sans action. Pas de bloc de texte seul (« À savoir »), pas de phrase sous un titre : une précision utile va dans le `hint` du bloc qu’elle concerne (D-810).
 
 **`ChatPage`** : un échange de questions et de réponses (avec l’IA, sur des documents), dans un onglet fixe à lui. Le relevé défile, la saisie reste en bas, les exemples vont dans l’état vide du relevé :
 
@@ -826,8 +838,7 @@ export default function Taches() {
         { id: "echeance", label: "Échéance", type: "date" },
         { id: "responsable", label: "Responsable" },
       ]}
-      filters={[{ id: "etat", label: "État", allLabel: "Tous les états",
-        options: Object.entries(ETATS).map(([id, { label }]) => ({ id, label })) }]}
+      states={{ column: "etat" }}
       empty={{ title: "Aucune tâche", description: "Créez la première tâche de l’équipe." }}
       actions={[{ id: "nouvelle", label: "Nouvelle tâche", icon: <Plus size={16} />, primary: true, onPress: () => saisir() }]}
       rowActions={(tache) => [
@@ -911,7 +922,7 @@ export default function Reglages() {
 
   return (
     <Page>
-      <PageSection title="Rappels" description="Quand Alfred vous rappelle une échéance."
+      <PageSection title="Rappels"
         state={reglages.error && !reglages.data ? "error" : reglages.loading ? "loading" : "ready"} onRetry={reglages.reload}>
         <Stack gap="md">
           <Select label="Rappel" width="md" options={RAPPELS} value={valeur("rappel") ?? "veille"} onChange={(id) => id && enregistrer("rappel", id)} />
@@ -954,7 +965,7 @@ export default function Semaine() {
           empty={enRetard.length ? undefined : { title: "Rien en retard" }}>
           <List label="Tâches en retard" selectionMode="none" items={elements(enRetard)} />
         </PageSection>
-        <PageSection title={`Bloquées (${bloquees.length})`} description="Elles attendent une réponse d’un autre service." state={bloc} onRetry={taches.reload}
+        <PageSection title={`Bloquées (${bloquees.length})`} hint="Elles attendent une réponse d’un autre service." state={bloc} onRetry={taches.reload}
           empty={bloquees.length ? undefined : { title: "Rien de bloqué" }}>
           <List label="Tâches bloquées" selectionMode="none" items={elements(bloquees)} />
         </PageSection>
@@ -1014,6 +1025,7 @@ Une page écrite avant socle-ui ne compile plus : `@alfred/ui` est refusée. La 
 - [ ] Le panneau lit `useSelection()` ; la page publie sa sélection ; le panneau n’existe pas sans sélection. Une écriture dans la base appelle `announceChange()` ; une écriture chez un service déclare `touches` ou `entity`.
 - [ ] Une donnée d’un service vient d’un état (`useAlfredState`) avec un `maxAge` métier ; aucune fonction appelée à l’ouverture ; une lecture en échec se voit dans son bloc.
 - [ ] Aucun `style`, `className`, balise HTML ni couleur en dur.
+- [ ] Aucun titre répété, aucune phrase sous un titre, aucun état inutile ; un visuel avant un texte.
 - [ ] Textes : `empty.title` nomme l’absence, libellés à l’infinitif, typographie française.
 - [ ] La capture finale (`page_screenshot`, une par page) et le dernier `check` (`review` : clair et sombre, panneau ouvert) montrent la page attendue. L’écran se comprend d’un coup d’œil : ni pile de blocs, ni colonne étroite, ni grand vide (guide `page.md`, étape 7 ter).
 

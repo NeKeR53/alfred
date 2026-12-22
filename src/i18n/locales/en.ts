@@ -158,9 +158,7 @@ export const en: AlfredMessages = {
     memoryIntro:
       "I can keep track of what you do here: meetings, minutes, documents. Everything stays in a folder of your own, and nothing is recorded without your consent.",
     basicsTitle: "A few settings",
-    basicsIntro: "Each one already has a sensible value: change only what matters to you.",
     readyTitle: "All set",
-    readyIntro: "Here is what we set up. You can change everything later in Settings.",
     readySpace: "Workspace",
     readyModules: "Modules",
     readyMemory: "Memory",
@@ -267,8 +265,6 @@ export const en: AlfredMessages = {
     modelSourceError: (error: string) => `The model source could not be read: ${error}`,
     editModelSource: "Change the model source…",
     companyNetwork: "Company network (optional)",
-    voice: "Voice",
-    voiceLater: "Optional: turn it on whenever you like, in Settings › Voice. Nothing is downloaded now.",
   },
 
   shell: {

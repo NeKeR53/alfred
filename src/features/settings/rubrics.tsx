@@ -21,12 +21,7 @@ const visible = (section: SettingsSection): SettingsSection => ({ ...section, ad
 
 /** Apparence : langue, mode, thème, densité, accent, taille du texte. Les thèmes personnels ont leur rubrique. */
 export function useAppearanceRubric(): SettingsSection[] {
-  const t = useT();
-  return useAppearanceSections()
-    .filter((section) => section.id !== "themes")
-    .map((section) =>
-      section.id === "appearance" ? { ...section, title: section.title ?? t.appearance.title } : section,
-    );
+  return useAppearanceSections().filter((section) => section.id !== "themes");
 }
 
 /** Thèmes personnels (Avancé) : les fichiers de thème gardés sur cet ordinateur. */

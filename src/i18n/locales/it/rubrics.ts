@@ -54,7 +54,6 @@ export const rubrics: typeof reference = {
   },
   start: {
     waiting: "Ciò che richiede un’azione",
-    waitingEmpty: "Niente richiede un’azione.",
     readFailed: "Non è stato possibile leggere i moduli",
     loading: "Lettura dello stato di Alfred",
     space: "Scegliere il Suo spazio di lavoro",

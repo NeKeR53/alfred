@@ -244,7 +244,8 @@ function LiveView({ snapshot, range }: { snapshot: MonitorSnapshot; range: strin
           {t.noRenderTimingsText}
         </Alert>
       ) : null}
-      {/* Pas de tuiles de chiffres (`coquille.json`, « jamais de cartes ») : les mesures du moment, une par ligne. */}
+      {/* Pas de tuiles de chiffres (`coquille.json`, « jamais de cartes ») : les mesures du moment, une par ligne.
+          La mémoire se lit sur son graphique. */}
       <PageSection title={t.measuresTitle} joined>
         <Table
           label={t.measuresTitle}
@@ -255,13 +256,6 @@ function LiveView({ snapshot, range }: { snapshot: MonitorSnapshot; range: strin
             { id: "change", label: t.change, grow: true },
           ]}
           rows={[
-            {
-              id: "heap",
-              measure: t.heap,
-              value:
-                current?.heapBytes !== undefined ? mb(current.heapBytes) : capabilities.memory ? "—" : t.unavailable,
-              change: heapTrend?.text ?? "",
-            },
             {
               id: "dom",
               measure: t.domNodes,
@@ -284,7 +278,8 @@ function LiveView({ snapshot, range }: { snapshot: MonitorSnapshot; range: strin
           <Chart
             type="line"
             figure={{
-              value: current?.heapBytes === undefined ? "—" : mb(current.heapBytes),
+              value:
+                current?.heapBytes !== undefined ? mb(current.heapBytes) : capabilities.memory ? "—" : t.unavailable,
               delta: heapTrend?.text,
               tone: heapTrend?.tone,
               better: "down",

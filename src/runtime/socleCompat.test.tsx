@@ -42,5 +42,7 @@ it("la description d’une liste passe à son pied, après le résumé du module
       />
     </SocleProvider>,
   );
-  expect(screen.getByRole("contentinfo")).toHaveTextContent(/1 urgent.*Les tickets de l’équipe\./);
+  expect(screen.getByText(/Les tickets de l’équipe\./).parentElement).toHaveTextContent(
+    /1 urgent.*Les tickets de l’équipe\./,
+  );
 });

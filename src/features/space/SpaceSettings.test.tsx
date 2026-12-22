@@ -197,7 +197,7 @@ it("renomme l’espace de travail, montre son dossier, règle l’apparence et r
   expect(lastCall("settings.set")).toEqual({ key: "appearance.theme", value: "dark" });
   // La phrase « Le reste du thème est fixé » a laissé la place au choix du thème, de la langue et de la taille.
   expect(
-    screen.getByText(/La langue, le thème et la taille du texte valent pour tous vos espaces/),
+    screen.getByRole("button", { name: /La langue, le thème et la taille du texte valent pour tous vos espaces/ }),
   ).toBeInTheDocument();
 
   await user.click(screen.getByRole("button", { name: /Couleur d’accent/ }));

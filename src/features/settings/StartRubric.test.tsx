@@ -161,7 +161,7 @@ it("un service qui ne répond jamais : l’écran s’affiche, l’étape attend
   expect(screen.queryByText("Mettre vos sauvegardes à l’abri")).not.toBeInTheDocument();
   // La progression attend les réponses : « 1 étape sur 1 faite » se lirait comme fini.
   expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
-  expect(screen.getByText("Ce qui attend un geste")).toBeInTheDocument();
+  expect(screen.queryByText("Ce qui attend un geste")).not.toBeInTheDocument();
 });
 
 it("une lecture en échec reste à faire et le dit", async () => {
@@ -212,15 +212,14 @@ it("« Ce qui attend un geste » : modules à terminer, mises à jour et partage
   await waitFor(() => expect(useShell.getState().activeTab[SETTINGS_SECTION]).toBe("module:gitlab"));
 });
 
-it("rien n’attend : « Rien n’attend un geste. »", () => {
+it("rien n’attend : pas de section vide", () => {
   useModules.setState({ overview: [overview("jira", "Jira")] });
   renderSections(useStartRubric, "Bien démarrer");
-  expect(screen.getByText("Rien n’attend un geste.")).toBeInTheDocument();
+  expect(screen.queryByText("Ce qui attend un geste")).not.toBeInTheDocument();
 });
 
 it("une lecture des modules en échec se dit, elle ne passe pas pour « rien n’attend »", async () => {
   useModules.setState({ overview: undefined, failures: { overview: "Espace illisible" } });
   renderSections(useStartRubric, "Bien démarrer");
   expect(await screen.findByText(/Les modules n’ont pas pu être lus : Espace illisible/)).toBeInTheDocument();
-  expect(screen.queryByText("Rien n’attend un geste.")).not.toBeInTheDocument();
 });

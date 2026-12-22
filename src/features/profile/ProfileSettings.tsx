@@ -22,7 +22,7 @@ export function useProfileSection(): SettingsSection {
   const creatorDescription = open ? m.creatorDescription : (creationBlocked(access, t) ?? m.checking);
   return {
     id: "profile",
-    title: m.title,
+    title: t.rubrics.labels.profile,
     actions: allowed
       ? undefined
       : [{ id: "recheck", label: m.recheck, icon: <ShieldCheck size={16} aria-hidden="true" />, onPress: checkAccess }],

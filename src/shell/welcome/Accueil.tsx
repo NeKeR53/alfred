@@ -131,7 +131,7 @@ function ReadyStep() {
   const memory = useMemory().overview;
 
   return (
-    <Frame title={t.welcome.readyTitle} intro={t.welcome.readyIntro}>
+    <Frame title={t.welcome.readyTitle}>
       <Stack gap="none">
         <PropertyRow
           label={t.welcome.readySpace}
@@ -293,7 +293,7 @@ export function Accueil() {
 
   if (step === "basics") {
     return (
-      <Frame title={t.welcome.basicsTitle} intro={t.welcome.basicsIntro} step="basics" onClose={onClose}>
+      <Frame title={t.welcome.basicsTitle} step="basics" onClose={onClose}>
         <BasicsStep
           footer={
             <Footer

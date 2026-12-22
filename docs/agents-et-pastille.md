@@ -2907,13 +2907,29 @@ Maquette validée par Alexandre le 2026-12-22. Le socle porte le dessin (D-760 �
 - **Recherche.** En haut de la bande. Elle ouvre la palette et montre son raccourci s’il y a la place (pas sur Mac, à côté des feux). Raccourci retiré : rien n’est montré.
 - **Agents en bas.** La section reste au pied de la bande, les pages défilent au-dessus. Chaque agent a son carré : son logo, sinon son
   icône sur sa teinte. Alfred n’a pas de teinte.
-- **« + ».** Au titre de la section. Il ouvre une fiche vide (Réglages › Agent). Il remplace « Réglages des agents ».
+- **« + ».** Au titre de la section. Il ouvre une fiche vide (Réglages › Agent). Il remplace « Réglages des agents ». *Depuis AP-105, il ouvre « Nouvel agent ».*
 - **Signes.** À droite : le nombre de questions et d’échecs non vus. Autour du carré, un anneau : plein si une question attend, il tourne
   si l’agent travaille.
 - **Barre du haut.** Sur la page d’un agent : son carré, son nom, puis le bouton qui ouvre sa fiche. Alfred et Builder n’ont pas de
   formulaire : la rubrique s’ouvre seule, comme avant (AP-17).
 - **Repliée.** Une colonne d’icônes de 52 px, avec les mêmes entrées dans le même ordre.
 - **Où.** `src/shell/AppShell.tsx`, `src/features/roster/editRequest.ts`, `src/features/palette/store.ts`.
+
+### AP-105. Les pages d’Alfred au socle 8
+
+Règle d’Alexandre du 2026-12-22 : aucun titre répété, aucun sous-titre, aucun texte de remplissage, aucun état inutile, un visuel avant
+un texte. Le socle porte les formes (D-805 à D-815) ; Alfred retire les phrases.
+
+- **Pages et Réglages.** Plus de phrase sous un titre. Une explication utile va dans le « ? » (`hint`) ; un fait court va à côté du
+  titre (`meta`). Les rubriques n’ont plus d’intro. Une section du même nom que sa rubrique n’écrit pas ce nom deux fois.
+- **Activité.** Une barre d’états filtre « Ce qui tourne seul ». Le rythme est au pied de chaque bloc.
+- **Tableaux simples.** Sans en-têtes de colonnes. « Accès accordés » garde les siens : ils trient.
+- **Mesures.** Chaque graphique porte son chiffre et son évolution.
+- **Nouvel agent.** Le « + » ouvre une question, avec cinq réponses toutes prêtes et une saisie. La demande part dans le fil d’Alfred, qui
+  crée l’agent. « Remplir la fiche » ouvre la fiche vide, comme avant (corrige AP-103).
+- **Modules déjà écrits.** Leur `description` passe dans le « ? », ou au pied d’une liste, et la console de la page le dit. Aucun module
+  n’est à modifier pour marcher.
+- **Où.** `src/features/activity`, `src/features/settings`, `src/features/roster/NewAgentPage.tsx`, `src/runtime/socleCompat.tsx`.
 
 ## Ordre de réalisation
 
@@ -2982,6 +2998,7 @@ Maquette validée par Alexandre le 2026-12-22. Le socle porte le dessin (D-760 �
 63. AP-100 : la fiche dit les skills, les modules, les autorisations et le micro.
 64. AP-102 : la fiche règle le harnais : skills, outils et serveurs MCP.
 65. AP-103 : la bande de gauche : recherche en haut, agents en bas.
+66. AP-105 : les pages d’Alfred au socle 8 ; un agent se crée par une question.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

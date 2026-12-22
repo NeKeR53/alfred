@@ -158,9 +158,7 @@ export const es: AlfredMessages = {
     memoryIntro:
       "Puedo guardar un registro de lo que hace aquí: reuniones, actas, documentos. Todo queda en una carpeta suya, y nada se anota sin su permiso.",
     basicsTitle: "Algunos ajustes",
-    basicsIntro: "Cada uno ya tiene un valor razonable: cambie solo lo que le importe.",
     readyTitle: "Todo listo",
-    readyIntro: "Esto es lo que hemos preparado. Todo se cambia después en Ajustes.",
     readySpace: "Espacio",
     readyModules: "Módulos",
     readyMemory: "Memoria",
@@ -268,8 +266,6 @@ export const es: AlfredMessages = {
     modelSourceError: (error: string) => `No se ha podido leer el origen de los modelos: ${error}`,
     editModelSource: "Cambiar el origen de los modelos…",
     companyNetwork: "Red de empresa (opcional)",
-    voice: "Voz",
-    voiceLater: "Opcional: actívela cuando quiera, en Ajustes › Voz. Ahora no se descarga nada.",
   },
 
   shell: {

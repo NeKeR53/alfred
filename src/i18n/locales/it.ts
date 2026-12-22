@@ -158,9 +158,7 @@ export const it: AlfredMessages = {
     memoryIntro:
       "Posso tenere traccia di ciò che fai qui: riunioni, verbali, documenti. Tutto resta in una cartella tua, e niente viene annotato senza il tuo consenso.",
     basicsTitle: "Alcune impostazioni",
-    basicsIntro: "Ognuna ha già un valore ragionevole: cambia solo ciò che ti interessa.",
     readyTitle: "È pronto",
-    readyIntro: "Ecco cosa abbiamo preparato. Tutto si cambia poi nelle Impostazioni.",
     readySpace: "Spazio",
     readyModules: "Moduli",
     readyMemory: "Memoria",
@@ -269,8 +267,6 @@ export const it: AlfredMessages = {
     modelSourceError: (error: string) => `Non è stato possibile leggere la fonte dei modelli: ${error}`,
     editModelSource: "Modifica la fonte dei modelli…",
     companyNetwork: "Rete aziendale (facoltativa)",
-    voice: "Voce",
-    voiceLater: "Facoltativa: attivala quando vuoi, in Impostazioni › Voce. Ora non viene scaricato nulla.",
   },
 
   shell: {

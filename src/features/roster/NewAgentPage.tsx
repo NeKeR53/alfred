@@ -9,7 +9,7 @@
  */
 import { CalendarDays, Mail, Newspaper, Radar, Receipt, SquarePen } from "lucide-react";
 import { useState } from "react";
-import { Alert, ChatComposer, ChatPage, ChatTranscript, StartPrompt } from "socle-ui";
+import { Alert, Button, ChatComposer, ChatPage, ChatTranscript, Stack, StartPrompt } from "socle-ui";
 import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
@@ -53,10 +53,6 @@ export default function NewAgentPage() {
 
   return (
     <ChatPage
-      actions={[
-        { id: "card", label: t.fill, icon: <SquarePen size={16} aria-hidden="true" />, onPress: openNewAgentCard },
-      ]}
-      actionsLabel={t.label}
       alerts={
         error ? (
           <Alert announce tone="danger" title={t.failed}>
@@ -77,12 +73,17 @@ export default function NewAgentPage() {
       <ChatTranscript
         label={t.label}
         empty={
-          <StartPrompt
-            title={t.question}
-            suggestions={STARTS.map((start) => ({ ...start, label: t.wishes[start.id] }))}
-            isDisabled={pending}
-            onSelect={(start) => void ask(start.label)}
-          />
+          <Stack gap={16} align="center">
+            <StartPrompt
+              title={t.question}
+              suggestions={STARTS.map((start) => ({ ...start, label: t.wishes[start.id] }))}
+              isDisabled={pending}
+              onSelect={(start) => void ask(start.label)}
+            />
+            <Button variant="subtle" icon={<SquarePen size={16} aria-hidden="true" />} onPress={openNewAgentCard}>
+              {t.fill}
+            </Button>
+          </Stack>
         }
       />
     </ChatPage>

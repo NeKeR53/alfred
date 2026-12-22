@@ -368,7 +368,8 @@ export function useAppearanceSections(): SettingsSection[] {
   return [
     {
       id: "appearance",
-      description: t.appearance.description,
+      title: t.appearance.title,
+      hint: t.appearance.description,
       settings: [
         {
           id: "language",

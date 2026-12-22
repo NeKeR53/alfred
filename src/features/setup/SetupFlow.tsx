@@ -202,12 +202,11 @@ export function SetupFlow({
   }, [atDone, module, grantRun]);
 
   /** La modale du parcours : les étapes et l’étape en cours, puis le pied (« Terminer plus tard », l’action). */
-  const frame = (body: ReactNode, footer?: ReactNode, description?: string) => (
+  const frame = (body: ReactNode, footer?: ReactNode) => (
     <Modal
       isOpen
       size="lg"
       title={title}
-      description={description}
       footer={footer}
       onOpenChange={(open) => {
         if (!open) onClose();
@@ -414,7 +413,7 @@ export function SetupFlow({
       steps={ids.map((id) => ({
         id,
         title: stepTitle(id),
-        ...(id === PAGES || id === DONE ? {} : { description: stepDone(id) ? t.ready : t.toDo }),
+        ...(id !== PAGES && id !== DONE && stepDone(id) ? { description: t.ready } : {}),
       }))}
       current={shown}
       onSelect={go}
@@ -690,6 +689,5 @@ export function SetupFlow({
       {index > 0 ? <Button onPress={previous}>{t.previous}</Button> : null}
       {action}
     </>,
-    t.stepOf(index + 1, ids.length),
   );
 }

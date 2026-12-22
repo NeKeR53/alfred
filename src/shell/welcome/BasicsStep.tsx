@@ -169,12 +169,6 @@ export function BasicsStep({ footer }: { footer: ReactNode }) {
         <Accordion title={t.welcome.companyNetwork}>
           <ModelSourceBlock />
         </Accordion>
-        <Separator />
-        <PageSection title={t.welcome.voice}>
-          <Text size="meta" tone="muted">
-            {t.welcome.voiceLater}
-          </Text>
-        </PageSection>
       </Stack>
       {footer}
     </>

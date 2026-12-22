@@ -159,9 +159,7 @@ export const de: AlfredMessages = {
     memoryIntro:
       "Ich kann festhalten, was Sie hier tun: Besprechungen, Protokolle, Dokumente. Alles bleibt in einem eigenen Ordner, und nichts wird ohne Ihre Zustimmung notiert.",
     basicsTitle: "Einige Einstellungen",
-    basicsIntro: "Jede hat bereits einen sinnvollen Wert: Ändern Sie nur, was Ihnen wichtig ist.",
     readyTitle: "Fertig",
-    readyIntro: "Das haben wir eingerichtet. Alles lässt sich später in den Einstellungen ändern.",
     readySpace: "Arbeitsbereich",
     readyModules: "Module",
     readyMemory: "Gedächtnis",
@@ -273,9 +271,6 @@ export const de: AlfredMessages = {
     modelSourceError: (error: string) => `Die Modellquelle konnte nicht gelesen werden: ${error}`,
     editModelSource: "Modellquelle ändern…",
     companyNetwork: "Unternehmensnetzwerk (optional)",
-    voice: "Stimme",
-    voiceLater:
-      "Optional: Schalten Sie sie ein, wann Sie wollen, unter Einstellungen › Stimme. Jetzt wird nichts heruntergeladen.",
   },
 
   shell: {

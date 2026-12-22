@@ -163,9 +163,7 @@ export const fr = {
     memoryIntro:
       "Je peux garder une trace de ce que vous faites ici : réunions, comptes rendus, documents. Tout reste dans un dossier à vous, et rien n’est noté sans votre accord.",
     basicsTitle: "Quelques réglages",
-    basicsIntro: "Chacun a déjà une valeur raisonnable : changez seulement ce qui vous importe.",
     readyTitle: "C’est prêt",
-    readyIntro: "Voici ce que nous avons mis en place. Tout se change ensuite dans les Réglages.",
     readySpace: "Espace",
     readyModules: "Modules",
     readyMemory: "Mémoire",
@@ -277,9 +275,6 @@ export const fr = {
     modelSourceError: (error: string) => `La source des modèles n’a pas pu être lue : ${error}`,
     editModelSource: "Modifier la source des modèles…",
     companyNetwork: "Réseau d’entreprise (facultatif)",
-    voice: "Voix",
-    voiceLater:
-      "Facultatif : vous l’activerez quand vous voudrez, dans Réglages › Voix. Rien n’est téléchargé maintenant.",
   },
 
   shell: {

@@ -55,7 +55,6 @@ export const rubrics = {
   },
   start: {
     waiting: "Ce qui attend un geste",
-    waitingEmpty: "Rien n’attend un geste.",
     readFailed: "Les modules n’ont pas pu être lus",
     loading: "Lecture de l’état d’Alfred",
     space: "Choisir votre espace de travail",

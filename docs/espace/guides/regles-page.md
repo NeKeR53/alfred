@@ -72,7 +72,7 @@ Aucun choix par défaut. La demande ne tranche pas : demande.
 - Collection à chercher, filtrer, ouvrir : `ListPage` sur toute la page, une ligne par élément (pas d'en-tête : son titre est celui de la barre du haut).
 - Panneau de droite : `Drawer` déclaratif, seul à la racine. Détail : `header` et `fields` de l'élément lu par `useSelection()`. Autre usage : son composant dans le `content` d'une section.
 - Questions et réponses : `ChatPage`.
-- Tableau de bord, synthèse : `Page` + `PageGrid` + `PageSection`.
+- Tableau de bord, synthèse : `Page` + `PageGrid` + `PageSection`. Un visuel avant un texte.
 - Réglages : `Page` sans `width` + `PageSection`. Des `Toggle`, `Select`, `TextInput` appliqués tout de suite (un texte à la sortie du champ). Pas de bouton « Enregistrer », pas de toast. Ni `FormPage` ni `SettingsPage`.
 - Élément ouvert en entier : `DetailPage` avec `back`.
 - Saisie courte (six champs au plus) : `useOpenForm` appelé par une `Action`. Saisie longue : `FormPage`.
@@ -89,6 +89,9 @@ Aucun choix par défaut. La demande ne tranche pas : demande.
 - Statut : `Badge`, ou colonne `type: "status"` avec un `StatusMap` partagé dans `lib/`.
 - Date, montant, durée, nombre : `type` de la colonne ou du champ, sinon `FormattedValue`. La page ne formate rien.
 - Personne : `Avatar`. Avancement, quota : `ProgressBar`. Identifiant, commande : `Code`.
+- Un nom s'écrit une fois : pas de phrase sous un titre. `PageSection` et `DetailPage.Section` : `title` court, ou `label` seul quand le bloc se comprend ; `meta`, un fait court (« 7 jours ») ; `hint`, une explication dans l'info-bulle d'un « ? ». La plupart n'ont ni l'un ni l'autre.
+- Évolution : `Chart` avec `figure` (une série). Classement : `BarList`. Part d'un tout : `UnitGrid`. Composition d'un total : `Breakdown`. Entre deux dates : `DateScale`. États d'une collection : `states` de `ListPage`, ou `StateBar`. Réponse attendue : `DecisionList`. Création par une question : `StartPrompt`.
+- `ListPage` jusqu'à quatre colonnes claires : pas d'en-têtes (`headers="auto"`, le défaut). Une petite `Table` qui se comprend seule : `headers="hidden"`.
 - Chiffre clé : une ligne d’un tableau ou d’une liste, avec ce qu’il compte à l’ouverture ; jamais une tuile.
 - Jamais `Text`, `Stack` ou `Row` pour bâtir un bloc ou montrer une valeur typée.
 - Chaque composant vient du catalogue de socle-ui. Ses options : sa spec, `docs/alfred/socle/specs/<composant>.md`.
@@ -144,6 +147,7 @@ Aucun choix par défaut. La demande ne tranche pas : demande.
 - Panneau de détail dont le module ne publie rien → `shell.publish(élément)` ; ou, si le panneau sert à autre chose, son vrai `role` (`assistant`, `tools`, `preview`, `activity`).
 - « Sélectionnez… » dans un panneau → `Drawer` vide sans texte.
 - Librairie que socle-ui couvre (diff, Markdown, pdf.js, arbre, grille) → le composant nommé par la remarque.
+- `description` d’une `PageSection`, d’une `DetailPage.Section` ou d’une `ListPage` : retirée du socle 8. Alfred la passe encore en `hint` (ou au pied de la liste) et l’écrit dans la console → retire-la, ou écris `hint` ou `meta`.
 - `Sparkline` sans `formatValue` → ajoute `formatValue`.
 - Ancien nom (`Switch`, `TextField`, `Dialog`), un avertissement → le nom actuel (`Toggle`, `TextInput`, `Modal`).
 - Écriture sans `touches` ni `entity` dans un module à états → déclare l'un des deux.

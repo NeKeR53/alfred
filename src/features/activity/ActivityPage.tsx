@@ -403,6 +403,7 @@ function Track() {
           id: "new",
           label: t.newAutomation,
           icon: <Plus size={16} aria-hidden="true" />,
+          primary: true,
           onPress: () => useActivityView.getState().set({ editing: "new" }),
         },
         {

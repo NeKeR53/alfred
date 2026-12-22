@@ -54,7 +54,6 @@ export const rubrics: typeof reference = {
   },
   start: {
     waiting: "What needs your attention",
-    waitingEmpty: "Nothing needs your attention.",
     readFailed: "The modules could not be read",
     loading: "Reading Alfred’s state",
     space: "Choose your workspace",
