@@ -2,17 +2,18 @@
  * Entrée des fenêtres flottantes (`pill.html`) : la pastille et le calque « Montre-moi ». Un bundle à part, sans la
  * coquille : la fenêtre s’ouvre vite et ne charge que ce qu’elle montre. Le cœur dit le rôle de la fenêtre par
  * `window.__ALFRED_FLOATING__` (script d’initialisation) ; `?role=overlay` le remplace hors de l’app, pour l’essai.
- * L’apparence est la dernière connue (cache partagé avec la fenêtre principale), puis celle du cœur.
+ * L’apparence est la dernière connue (cache partagé avec la fenêtre principale), puis celle du cœur. L’accent suit
+ * l’espace ouvert dès qu’il change (`accent.ts`).
  */
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { SocleProvider } from "socle-ui";
 import "socle-ui/base.css";
 import "socle-ui/styles.css";
-import { accentColor } from "../../runtime/accent";
 import { useAppearanceStore } from "../../shell/appearance";
 import { rootErrorOptions } from "../../shell/rootErrors";
 import { soclePlatform, socleStorageKey } from "../../shell/socle";
+import { useSpaceAccent } from "./accent";
 import { closePreview } from "./api";
 import { OverlayWindow } from "./OverlayWindow";
 import { PillWindow } from "./PillWindow";
@@ -30,25 +31,11 @@ export function floatingRole(): "pill" | "overlay" {
   return new URLSearchParams(window.location.search).get("role") === "overlay" ? "overlay" : "pill";
 }
 
-/**
- * Accent de l’espace ouvert, lu dans le dernier espace connu de la fenêtre principale (`alfred.start`, même origine) :
- * la pastille prend la couleur de l’app sans charger sa coquille. Illisible : l’accent du thème.
- */
-function lastAccent(): string | undefined {
-  try {
-    const cached = JSON.parse(localStorage.getItem("alfred.start") ?? "null") as { snapshot?: { accent?: unknown } };
-    return accentColor(typeof cached?.snapshot?.accent === "string" ? cached.snapshot.accent : undefined);
-  } catch (error) {
-    console.warn("Dernier espace connu illisible, accent du thème :", error);
-    return undefined;
-  }
-}
-
 function Root({ role }: { role: "pill" | "overlay" }) {
   const theme = useAppearanceStore((state) => state.theme);
   const locale = useAppearanceStore((state) => state.locale);
   const textScale = useAppearanceStore((state) => state.textScale);
-  const accent = lastAccent();
+  const accent = useSpaceAccent();
   return (
     <SocleProvider
       {...(accent ? { accent } : {})}

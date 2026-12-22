@@ -235,14 +235,18 @@ if (typeof window !== "undefined") {
     const changed: Partial<Cached> = {};
     if (next.locale && next.locale !== state.locale) changed.locale = next.locale;
     if (next.textScale !== undefined && next.textScale !== state.textScale) changed.textScale = next.textScale;
-    if (next.themeName && next.themeName !== state.themeName) {
+    // Un thème modifié garde son nom : ses couleurs se comparent aussi, dans un ordre fixe.
+    const edited = next.theme && state.theme && serializeTheme(next.theme) !== serializeTheme(state.theme);
+    if (next.themeName && (next.themeName !== state.themeName || edited)) {
       changed.themeName = next.themeName;
       changed.theme = next.theme;
     }
     if (Object.keys(changed).length === 0) return;
     useAppearanceStore.setState(changed);
     if (changed.locale) setInterfaceLocale(changed.locale);
-    if (changed.theme && !resolveTheme(changed.themeName ?? "", state.userThemes)) void state.reloadThemes();
+    // Thème de l’utilisateur nouveau ou modifié : la liste gardée ici ne l’a pas encore, elle est relue.
+    if (changed.theme && (edited || !resolveTheme(changed.themeName ?? "", state.userThemes)))
+      void state.reloadThemes();
   });
 }
 
