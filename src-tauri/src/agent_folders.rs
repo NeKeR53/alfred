@@ -13,8 +13,9 @@
 //! - **Refusés** avec un message clair : la racine d’un disque, le dossier personnel entier, ce qui contient l’espace ou
 //!   les données d’Alfred (`folders::refuse_reserved`), un dossier d’un autre utilisateur du poste, un dossier illisible,
 //!   un lecteur réseau sous Windows (le bac à sable des agents ne l’atteint pas).
-//! - **Outils du cœur confinés** : `read_document`, `transcribe_audio` et `look_at_image` lisent, pour un agent à fiche,
-//!   seulement son dossier de travail, l’espace, le dossier d’échange de sa conversation et ses dossiers accordés.
+//! - **Outils du cœur confinés** : `read_document`, `document_pages`, `transcribe_audio` et `look_at_image` lisent, pour
+//!   un agent à fiche, seulement son dossier de travail, l’espace, le dossier d’échange de sa conversation et ses
+//!   dossiers accordés.
 //!
 //! Alfred et Builder n’ont pas de fiche : ni dossiers, ni confinement.
 
@@ -35,7 +36,7 @@ const MAX_FOLDERS: usize = 32;
 /// Raison d’une demande de dossier, au plus.
 const MAX_REASON: usize = 200;
 /// Outils du cœur qui lisent un fichier par son chemin : confinés pour un agent à fiche.
-pub const CONFINED_TOOLS: [&str; 3] = ["read_document", "transcribe_audio", "look_at_image"];
+pub const CONFINED_TOOLS: [&str; 4] = ["read_document", "document_pages", "transcribe_audio", "look_at_image"];
 
 /// Un dossier accordé à un agent, tel que la fiche le montre.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

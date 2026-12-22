@@ -1722,7 +1722,7 @@ pub fn refuses_build(state: &AppState, conversation: &str, name: &str, new_clien
 
 /// Outils du travail lui-même (services, données, documents). Alfred s’en sert pour une petite tâche qu’aucun agent ne
 /// couvre (AP-82), dans la limite de `SMALL_TASK` appels par message.
-const HANDS_ON_TOOLS: [&str; 7] = ["run", "call", "db_query", "search", "semantic_search", "read_document", "look_at_image"];
+const HANDS_ON_TOOLS: [&str; 8] = ["run", "call", "db_query", "search", "semantic_search", "read_document", "document_pages", "look_at_image"];
 
 /// Appels qu’Alfred fait lui-même pour un message : assez pour lire et répondre, trop peu pour mener un travail.
 const SMALL_TASK: usize = 6;

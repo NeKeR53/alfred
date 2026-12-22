@@ -154,17 +154,22 @@ fn decode_image(bytes: &[u8]) -> AppResult<image::RgbImage> {
     Ok(image.to_rgb8())
 }
 
-fn open_pdf(bytes: Vec<u8>) -> AppResult<hayro::hayro_syntax::Pdf> {
+pub(crate) fn open_pdf(bytes: Vec<u8>) -> AppResult<hayro::hayro_syntax::Pdf> {
     hayro::hayro_syntax::Pdf::new(bytes).map_err(|error| AppError::new(format!("Ce PDF n’a pas pu être lu : {error:?}")))
 }
 
 /// Une page d’un PDF rendue en image, à 200 points par pouce sur fond blanc.
 fn render_page(pdf: &hayro::hayro_syntax::Pdf, index: usize) -> AppResult<image::RgbImage> {
+    render_page_at(pdf, index, PDF_DPI, PDF_MAX_SIDE)
+}
+
+/// Une page d’un PDF rendue en image sur fond blanc, à `dpi` points par pouce, sans dépasser `max_side` pixels.
+pub(crate) fn render_page_at(pdf: &hayro::hayro_syntax::Pdf, index: usize, dpi: f32, max_side: f32) -> AppResult<image::RgbImage> {
     use hayro::vello_cpu::color::palette::css::WHITE;
     let pages = pdf.pages();
     let page = pages.get(index).ok_or_else(|| AppError::new(format!("Ce PDF n’a pas de page {}.", index + 1)))?;
     let (width, height) = page.render_dimensions();
-    let scale = (PDF_DPI / 72.0).min(PDF_MAX_SIDE / width.max(height).max(1.0));
+    let scale = (dpi / 72.0).min(max_side / width.max(height).max(1.0));
     let cache = hayro::RenderCache::new();
     let pixmap = hayro::render(
         page,

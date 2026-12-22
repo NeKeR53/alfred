@@ -35,6 +35,7 @@ mod verify_gate;
 mod decisions;
 mod design_lint;
 mod dispatch;
+mod document_pages;
 mod documents;
 mod docs;
 mod error;

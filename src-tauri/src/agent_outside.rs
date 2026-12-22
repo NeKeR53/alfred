@@ -274,8 +274,8 @@ pub struct Watch {
 }
 
 /// Commandes d’`alfred` qui rendent un contenu venu d’ailleurs.
-pub const READING: [&str; 16] = [
-    "run", "call", "db_query", "search", "semantic_search", "read_document", "look_at_image", "meeting_read", "memory_search", "memory_read",
+pub const READING: [&str; 17] = [
+    "run", "call", "db_query", "search", "semantic_search", "read_document", "document_pages", "look_at_image", "meeting_read", "memory_search", "memory_read",
     "page_snapshot", "page_logs", "read_report", "task_status", "automation_reports", "wait_for_event",
 ];
 

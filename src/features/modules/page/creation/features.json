@@ -28,7 +28,7 @@
       "group": "data",
       "calls": ["documents.", "loadPdf(", "loadOffice("],
       "agent": {
-        "tools": ["read_document"]
+        "tools": ["read_document", "document_pages"]
       }
     },
     {

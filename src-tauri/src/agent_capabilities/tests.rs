@@ -205,6 +205,7 @@ async fn a_card_agent_only_has_its_checked_capabilities_and_alfred_has_all() {
     bind(&state, "lecteur-1", "lecteur").unwrap();
     let reader = names("lecteur-1");
     assert!(reader.iter().any(|name| name == "read_document"));
+    assert!(reader.iter().any(|name| name == "document_pages"), "montrer les pages fait partie des documents");
     assert!(reader.iter().any(|name| name == "memory_search"));
     for refused in ["meeting_start", "db_query", "search", "notify", "job_start"] {
         assert!(!reader.iter().any(|name| name == refused), "{refused} montré hors fiche");
@@ -253,6 +254,18 @@ async fn each_tool_calls_the_service_the_sdk_already_uses() {
     let read = run(&state, "outils", "read_document", json!({ "path": docx.to_string_lossy() })).await.unwrap();
     assert!(read["text"].as_str().unwrap().contains("Préavis de trois mois."), "{read}");
     assert!(run(&state, "outils", "read_document", json!({ "path": "relatif.pdf" })).await.unwrap_err().message.contains("absolu"));
+    // Pages en images (AP-92) : le rendu de hayro, déjà celui de l’OCR, à montrer en présentation.
+    let pdf = dir.path().join("Revue.pdf");
+    let pages: Vec<crate::documents::Block> =
+        serde_json::from_value(json!([{ "type": "heading", "text": "Un" }, { "type": "pageBreak" }, { "type": "heading", "text": "Deux" }])).unwrap();
+    std::fs::write(&pdf, crate::documents::render_pdf(None, &pages)).unwrap();
+    let shown = run(&state, "outils", "document_pages", json!({ "path": pdf.to_string_lossy() })).await.unwrap();
+    assert_eq!(shown["total"], 2, "{shown}");
+    assert!(Path::new(shown["pages"][1]["image"].as_str().unwrap()).is_file(), "{shown}");
+    assert!(shown["show"].as_str().unwrap().contains("show.image"), "{shown}");
+    let later = run(&state, "outils", "document_pages", json!({ "path": pdf.to_string_lossy(), "from": 2 })).await.unwrap();
+    assert_eq!(later["pages"][0]["page"], 2, "{later}");
+    assert!(run(&state, "outils", "document_pages", json!({ "path": "relatif.pdf" })).await.unwrap_err().message.contains("absolu"));
 
     // Recherche : l’index plein texte d’un module (`module_search::query`), tous modules confondus.
     let manifest = ModuleManifest {

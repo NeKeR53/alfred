@@ -34,13 +34,14 @@ type Shared = Arc<AppState>;
 /// Groupe des outils dans l’aide courte de la CLI : une seule ligne.
 const GROUP: &str = "capacites";
 /// Outils écrits ici : tous cités par le catalogue (test).
-pub const TOOL_NAMES: [&str; 12] = [
+pub const TOOL_NAMES: [&str; 13] = [
     "meeting_start",
     "meeting_stop",
     "meetings",
     "meeting_read",
     "transcribe_audio",
     "read_document",
+    "document_pages",
     "search",
     "semantic_search",
     "notify",
@@ -187,6 +188,15 @@ pub fn tools() -> Vec<Value> {
             &["path"],
         ),
         tool(
+            "document_pages",
+            "Rend les pages d’un PDF ou d’une présentation (pptx, ppt, odp, key) en images, pour les montrer à l’utilisateur en présentation dans la pastille (`ask_user`, une page par élément, `show.image`). 50 pages au plus par appel (`from` pour la suite). Une présentation passe par son PDF voisin du même nom, LibreOffice ou PowerPoint ; sans eux, un pptx rend le texte de chaque diapositive.",
+            json!({
+                "path": { "type": "string", "description": "Chemin absolu du fichier." },
+                "from": { "type": "integer", "minimum": 1, "description": "Première page rendue ; 1 par défaut." },
+            }),
+            &["path"],
+        ),
+        tool(
             "search",
             "Recherche plein texte dans les index des modules de l’espace (mots sans accents, début de mot), du plus pertinent au moins pertinent : module, index, clé de la ligne, extrait. Sans `module` : tous les modules. La ligne se lit ensuite par `db_query` ou `alfred run`.",
             json!({
@@ -258,6 +268,7 @@ pub async fn call(state: &Shared, conversation: &str, name: &str, args: &Value) 
         "meeting_read" => meeting_read(state, args).await,
         "transcribe_audio" => transcribe_audio(state, args).await,
         "read_document" => read_document(state, args).await,
+        "document_pages" => document_pages(args).await,
         "search" => search(state, args, false).await,
         "semantic_search" => search(state, args, true).await,
         "notify" => notify(state, conversation, args).await,
@@ -574,6 +585,22 @@ async fn read_document(state: &Shared, args: &Value) -> AppResult<Value> {
         read["next"] = json!(format!("Suite : `--offset {next}`."));
     }
     Ok(read)
+}
+
+/// Pages en images (`document_pages::pages`) : rendu et conversion prennent des secondes, hors des fils d’exécution.
+async fn document_pages(args: &Value) -> AppResult<Value> {
+    let path: String = arg(args, "path")?;
+    let from = opt_arg::<usize>(args, "from")?.unwrap_or(1).max(1) - 1;
+    let mut found = tokio::task::spawn_blocking(move || crate::document_pages::pages(Path::new(&path), from, &Default::default()))
+        .await
+        .unwrap_or_else(|_| Err(AppError::new("Les pages n’ont pas pu être rendues.")))?;
+    let images = found["pages"].as_array().is_some_and(|pages| pages.iter().all(|page| page.get("image").is_some()));
+    found["show"] = json!(if images {
+        "À montrer par `ask_user` : un élément par page, sans action, `show.image` = `image`, `show.label` = « Page n » ou le titre de la diapositive."
+    } else {
+        "À montrer par `ask_user` : un élément par diapositive, sans action, `show.label` = « Diapositive n », `show.body` = `text`."
+    });
+    Ok(found)
 }
 
 // --- Recherche ---------------------------------------------------------------------------------------------------

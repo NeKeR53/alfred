@@ -2392,9 +2392,19 @@ Demande (2026-12-22) : « si Alfred montre 10 photos, ou un PowerPoint, ça ne r
 - **Au clavier** : flèches, Début, Fin, un numéro puis Entrée, Échap ; un clic sur une vignette la met devant.
 - **Lecture des images** : seules celles des 13 vignettes de la bande, autour de celle de devant.
 - **Dans le code.** `PreviewOverlay` avec `arrangement="present"` (socle-ui 7.10.0, D-720), `arrangementOf` dans
-  `OverlayWindow.tsx`, `Browse::First` et `Browse::Last`, `MAX_SHOWS` (`pill/questions.rs`).
-- **Limites.** Les diapositives d’un PowerPoint doivent encore être rendues en images par l’agent avant `ask_user` : la
-  commande qui le fait est l’étape suivante. Non essayé dans la vraie application, sous macOS et Windows.
+  `OverlayWindow.tsx`, `Browse::First` et `Browse::Last`, `MAX_SHOWS` (`pill/questions.rs`), `document_pages.rs`.
+- **Pages d’un document en images** (`alfred document_pages <chemin> [--from n]`, `document_pages.rs`). Un PDF : chaque
+  page rendue par hayro, le moteur déjà embarqué pour l’OCR, à 150 points par pouce (1 600 pixels au plus). Une
+  présentation (pptx, ppt, odp, key) passe d’abord par un PDF, dans cet ordre : le PDF du même nom à côté (pas plus
+  ancien), LibreOffice sans fenêtre s’il est installé, PowerPoint par COM sans fenêtre sous Windows. Sans eux, un pptx
+  rend le texte de chaque diapositive, avec un avis qui le dit. 50 pages par appel ; chaque conversion arrêtée après
+  90 secondes ; images en cache dans le dossier temporaire, par fichier, taille et date. La réponse dit comment les
+  montrer (`show`). Capacité Documents : confinée aux dossiers d’un agent à fiche, permise à Alfred pour une petite
+  tâche.
+- **Pas de Keynote.** Sur Mac, Keynote piloté par AppleScript reste bloqué à l’ouverture d’un pptx (délai d’AppleEvent
+  dépassé, essai du 2026-12-22) : cette voie est retirée.
+- **Limites.** Non essayé dans la vraie application, ni sous Windows (PowerPoint par COM, LibreOffice). LibreOffice
+  n’est pas installé sur le Mac de l’essai : seuls le PDF, le PDF voisin et le texte ont été essayés.
 
 ### AP-88. Les règles de travail d’un agent, par-dessus un skill générique
 
