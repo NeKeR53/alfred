@@ -23,6 +23,8 @@ verify = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+# Compile `src/pill/float_panel.m` (macOS).
+cc = "1"
 
 # Vérifie l’archive d’ONNX Runtime téléchargée pour Windows (`build.rs`).
 [target.'cfg(windows)'.build-dependencies]
@@ -159,6 +161,10 @@ objc2 = "0.6"
 # Sur un Mac, les décisions locales calculent sur la carte graphique (Metal).
 candle-core = { version = "0.11", default-features = false, features = ["metal"] }
 candle-nn = { version = "0.11", default-features = false, features = ["metal"] }
+
+# `exception` : seulement pour les tests, où une panique déroule la pile. En release, elle ne rattrape rien.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2 = { version = "0.6", features = ["exception"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

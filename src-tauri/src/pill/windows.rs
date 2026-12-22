@@ -457,6 +457,39 @@ fn builder<'a>(app: &'a AppHandle, spec: &Spec) -> WebviewWindowBuilder<'a, taur
     builder
 }
 
+/// Crée la fenêtre, cachée, à cette place et à cette taille logiques.
+#[cfg(not(target_os = "macos"))]
+fn build(app: &AppHandle, spec: &Spec, at: Option<(f64, f64)>, size: Option<(f64, f64)>) -> tauri::Result<tauri::WebviewWindow> {
+    placed(builder(app, spec), at, size).build()
+}
+
+/// Crée la fenêtre, cachée, à cette place et à cette taille logiques. Tout se fait d’un trait sur le fil principal :
+/// aucune autre fenêtre ne peut prendre la classe du panneau préparée pour celle-ci.
+#[cfg(target_os = "macos")]
+fn build(app: &AppHandle, spec: &Spec, at: Option<(f64, f64)>, size: Option<(f64, f64)>) -> tauri::Result<tauri::WebviewWindow> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let (handle, spec) = (app.clone(), spec.clone());
+    app.run_on_main_thread(move || {
+        let _panel = spec.above_full_screen.then(NextWindowIsPanel::arm);
+        let _ = sender.send(placed(builder(&handle, &spec), at, size).build());
+    })?;
+    receiver.recv().unwrap_or_else(|_| Err(std::io::Error::other("le fil principal n’a pas répondu").into()))
+}
+
+fn placed<'a>(
+    mut builder: WebviewWindowBuilder<'a, tauri::Wry, AppHandle>,
+    at: Option<(f64, f64)>,
+    size: Option<(f64, f64)>,
+) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
+    if let Some((x, y)) = at {
+        builder = builder.position(x, y);
+    }
+    if let Some((width, height)) = size {
+        builder = builder.inner_size(width, height);
+    }
+    builder
+}
+
 /// Ouvre la pastille sur l’écran actif, ou la garde où elle est. `focus` : la saisie au clavier la demande.
 pub fn show_pill(app: &AppHandle, focus: bool) {
     if let Some(window) = app.get_webview_window(PILL) {
@@ -470,12 +503,8 @@ pub fn show_pill(app: &AppHandle, focus: bool) {
         *known = screen;
     }
     let (width, height) = PILL_SIZE;
-    let mut builder = builder(app, &pill_spec(focus)).inner_size(width, height);
-    if let Some((area, _)) = screen {
-        let (x, y) = pill_position(area, anchor(), width, height);
-        builder = builder.position(x, y);
-    }
-    match builder.build() {
+    let at = screen.map(|(area, _)| pill_position(area, anchor(), width, height));
+    match build(app, &pill_spec(focus), at, Some((width, height))) {
         Ok(window) => {
             crate::webview::harden(&window);
             // Un niveau au-dessus du calque : activer le calque ne couvre pas la pastille.
@@ -501,8 +530,6 @@ pub fn show_pill(app: &AppHandle, focus: bool) {
 
 /// `NSFloatingWindowLevel`, celui de `always_on_top`, plus un : la pastille passe au-dessus du calque.
 const PILL_LEVEL: isize = 4;
-/// `NSWindowStyleMaskNonactivatingPanel` : un clic ou le clavier sur le panneau n’active pas Alfred.
-pub const NONACTIVATING_PANEL: usize = 1 << 7;
 
 /// Comportement d’espace d’un panneau flottant (`NSWindowCollectionBehavior`) : sur tous les espaces
 /// (`CanJoinAllSpaces`), y compris celui d’une app en plein écran (`FullScreenAuxiliary`). Retire ce qui les contredit :
@@ -516,40 +543,28 @@ pub fn floating_behavior(current: usize) -> usize {
     (current & !(MOVE_TO_ACTIVE_SPACE | FULL_SCREEN_PRIMARY | FULL_SCREEN_NONE)) | CAN_JOIN_ALL_SPACES | FULL_SCREEN_AUXILIARY
 }
 
-/// macOS : une fenêtre flottante devient un panneau qui n’active pas Alfred, visible sur tous les espaces, plein écran
-/// compris (`above_full_screen`), et prend son niveau (`level`). À faire avant `show`.
+/// macOS : règle le panneau flottant (`above_full_screen`) : il n’active pas Alfred, se montre sur tous les espaces,
+/// plein écran compris, et prend son niveau (`level`). À faire avant `show`.
 ///
 /// Une fenêtre ordinaire d’une app ordinaire n’entre jamais dans l’espace d’une autre app en plein écran, même avec
-/// `FullScreenAuxiliary` ; un `NSPanel` non activant, si. La fenêtre de tao devient donc une sous-classe de `NSPanel`
-/// (comme `tauri-nspanel`), de même taille : les variables de `TaoWindow` (un booléen) restent en place.
+/// `FullScreenAuxiliary` ; un `NSPanel` non activant, si. La fenêtre naît donc panneau (`NextWindowIsPanel`).
+///
+/// Une exception d’AppKit se note et n’arrête pas Alfred (`float_panel.m`). Ce filet n’entoure que des appels AppKit :
+/// une exception qui traverse tao ou Tauri arrête toujours Alfred, et `panics.log` en donne la raison.
 #[cfg(target_os = "macos")]
 fn float(window: &tauri::WebviewWindow, spec: &Spec, level: Option<isize>) {
-    use objc2::{msg_send, runtime::AnyObject};
     let above_full_screen = spec.above_full_screen;
     let floating = window.clone();
     let done = window.run_on_main_thread(move || {
         let Ok(handle) = floating.ns_window() else { return };
-        let handle = handle.cast::<AnyObject>();
         if handle.is_null() {
             return;
         }
-        // SAFETY : fenêtre AppKit vivante (tenue par `floating`), sur le fil principal. La classe du panneau hérite de
-        // `NSPanel`, sous-classe de `NSWindow` sans variable de plus : l’objet garde sa taille et ses variables.
-        unsafe {
-            let window = &*handle;
-            let panel = if above_full_screen { panel_class(window.class().instance_size()) } else { None };
-            if let Some(panel) = panel {
-                AnyObject::set_class(window, panel);
-                let mask: usize = msg_send![window, styleMask];
-                let _: () = msg_send![window, setStyleMask: mask | NONACTIVATING_PANEL];
-                // Un panneau se cache d’office quand son app perd la main : la pastille reste.
-                let _: () = msg_send![window, setHidesOnDeactivate: false];
-                let behavior: usize = msg_send![window, collectionBehavior];
-                let _: () = msg_send![window, setCollectionBehavior: floating_behavior(behavior)];
-            }
-            if let Some(level) = level {
-                let _: () = msg_send![window, setLevel: level];
-            }
+        // SAFETY : fenêtre AppKit vivante (tenue par `floating`), sur le fil principal.
+        match unsafe { set_floating(handle, above_full_screen, level) } {
+            Ok(true) => {}
+            Ok(false) => log::warn!("Fenêtre flottante ordinaire : elle ne se verra pas par-dessus une app en plein écran"),
+            Err(exception) => log::error!("Fenêtre flottante mal réglée, exception d’AppKit : {exception}"),
         }
     });
     if let Err(error) = done {
@@ -557,10 +572,102 @@ fn float(window: &tauri::WebviewWindow, spec: &Spec, level: Option<isize>) {
     }
 }
 
+/// `Ok(false)` : un panneau était demandé, la fenêtre n’en est pas un. `Err` : nom et raison de l’exception.
+///
+/// # Safety
+/// `window` est une fenêtre AppKit vivante ; l’appel se fait sur le fil principal.
+#[cfg(target_os = "macos")]
+unsafe fn set_floating(window: *mut std::ffi::c_void, panel: bool, level: Option<isize>) -> Result<bool, String> {
+    use std::ffi::{c_char, c_int, c_void, CStr};
+    extern "C" {
+        fn alfred_float_panel(
+            window: *mut c_void,
+            panel: bool,
+            level: isize,
+            behavior: extern "C" fn(usize) -> usize,
+            reason: *mut c_char,
+            size: usize,
+        ) -> c_int;
+    }
+    extern "C" fn behavior(current: usize) -> usize {
+        floating_behavior(current)
+    }
+    let mut reason = [0 as c_char; 512];
+    // SAFETY : `reason` a la taille annoncée, et la fonction l’écrit avec son zéro final.
+    unsafe {
+        match alfred_float_panel(window, panel, level.unwrap_or(isize::MIN), behavior, reason.as_mut_ptr(), reason.len()) {
+            0 => Ok(true),
+            1 => Ok(false),
+            _ => Err(CStr::from_ptr(reason.as_ptr()).to_string_lossy().into_owned()),
+        }
+    }
+}
+
+/// Tant qu’il vit, la prochaine fenêtre de tao créée sur ce fil naît panneau (`panel_class`).
+///
+/// La classe se choisit à l’allocation, avant tout observateur. AppKit et WebKit observent une fenêtre dès sa création
+/// (KVO) : sa classe devient alors `NSKVONotifying_TaoWindow`. La remplacer après coup perdait ces observateurs ; leur
+/// retrait, à la fermeture, levait `NSRangeException` (« Cannot remove an observer ») dans la destruction de la fenêtre,
+/// et Alfred se fermait (2026-12-22).
+#[cfg(target_os = "macos")]
+struct NextWindowIsPanel;
+
+#[cfg(target_os = "macos")]
+thread_local! {
+    static NEXT_IS_PANEL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(target_os = "macos")]
+impl NextWindowIsPanel {
+    fn arm() -> Self {
+        // tao enregistre sa classe à sa première fenêtre : la fenêtre principale, créée au démarrage.
+        if let Some(window) = objc2::runtime::AnyClass::get(c"TaoWindow") {
+            allocate_panels_for(window);
+            NEXT_IS_PANEL.set(true);
+        }
+        Self
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for NextWindowIsPanel {
+    fn drop(&mut self) {
+        NEXT_IS_PANEL.set(false);
+    }
+}
+
+/// Donne à cette classe de fenêtre une allocation qui rend un panneau quand `NEXT_IS_PANEL` le demande, une fois ;
+/// sinon, celle d’AppKit.
+#[cfg(target_os = "macos")]
+fn allocate_panels_for(window: &'static objc2::runtime::AnyClass) {
+    use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
+    use objc2::{ffi, sel};
+    unsafe extern "C-unwind" fn allocate(class: &'static AnyClass, _cmd: Sel, zone: *mut std::ffi::c_void) -> *mut AnyObject {
+        let panel = if NEXT_IS_PANEL.replace(false) { panel_class(class.instance_size()) } else { None };
+        let class = panel.unwrap_or(class);
+        // SAFETY : l’allocation d’AppKit, héritée de `NSWindow` (ou de `NSPanel`), pour une classe de même taille.
+        unsafe {
+            let parent = class.superclass().expect("une fenêtre a une classe parente").metaclass();
+            let mut to = ffi::objc_super { receiver: (class as *const AnyClass).cast_mut().cast(), super_class: parent };
+            let send: unsafe extern "C-unwind" fn(*mut ffi::objc_super, Sel, *mut std::ffi::c_void) -> *mut AnyObject =
+                std::mem::transmute(ffi::objc_msgSendSuper as unsafe extern "C-unwind" fn());
+            send(&mut to, sel!(allocWithZone:), zone)
+        }
+    }
+    // SAFETY : même signature que `+[NSObject allocWithZone:]`. Déjà ajoutée, la méthode reste (`class_addMethod` rend non).
+    unsafe {
+        let method: Imp = std::mem::transmute(
+            allocate as unsafe extern "C-unwind" fn(&'static AnyClass, Sel, *mut std::ffi::c_void) -> *mut AnyObject,
+        );
+        let metaclass = (window.metaclass() as *const AnyClass).cast_mut();
+        ffi::class_addMethod(metaclass, sel!(allocWithZone:), method, c"@@:^v".as_ptr());
+    }
+}
+
 /// La classe des panneaux flottants : un `NSPanel` qui peut prendre le clavier (saisie dans la pastille, Échap du
-/// calque), comme la fenêtre de tao avant lui. Elle a la taille d’objet de la fenêtre de tao (`size`) : changer la
-/// classe d’un objet vers une classe d’une autre taille est interdit. Des variables de remplissage comblent l’écart
-/// (`TaoWindow` ajoute un booléen à `NSWindow`). `None` : écart impossible à combler, la fenêtre reste ordinaire.
+/// calque), comme la fenêtre de tao. Elle a la taille d’objet de la fenêtre de tao (`size`), dont le code lit et écrit
+/// ses variables au même endroit. Des variables de remplissage comblent l’écart (`TaoWindow` ajoute un booléen à
+/// `NSWindow`). `None` : écart impossible à combler, la fenêtre reste ordinaire.
 #[cfg(target_os = "macos")]
 fn panel_class(size: usize) -> Option<&'static objc2::runtime::AnyClass> {
     use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
@@ -681,14 +788,13 @@ pub fn show_overlay(app: &AppHandle) {
     if app.get_webview_window(OVERLAY).is_some() {
         return;
     }
-    let mut builder = builder(app, &overlay_spec());
     // Le contenu s’ouvre au centre de l’écran où est la pastille.
-    if let Some(monitor) = pill_monitor(app) {
+    let screen = pill_monitor(app).map(|monitor| {
         let scale = monitor.scale_factor();
         let (at, size) = (monitor.position().to_logical::<f64>(scale), monitor.size().to_logical::<f64>(scale));
-        builder = builder.position(at.x, at.y).inner_size(size.width, size.height);
-    }
-    match builder.build() {
+        ((at.x, at.y), (size.width, size.height))
+    });
+    match build(app, &overlay_spec(), screen.map(|(at, _)| at), screen.map(|(_, size)| size)) {
         Ok(window) => {
             crate::webview::harden(&window);
             float(&window, &overlay_spec(), None);
@@ -771,7 +877,44 @@ mod tests {
             assert_eq!(behavior & ((1 << 1) | (1 << 7) | (1 << 9)), 0, "rien qui contredise : {current:#b}");
         }
         assert_eq!(floating_behavior(1 << 4) & (1 << 4), 1 << 4, "le reste est gardé");
-        assert_eq!(NONACTIVATING_PANEL, 1 << 7);
+    }
+
+    /// macOS : la classe d’une fenêtre ne change plus après coup (ses observateurs étaient perdus, et sa fermeture
+    /// fermait Alfred). La fenêtre annoncée naît panneau ; les autres restent ordinaires.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_the_announced_window_is_born_a_panel() {
+        use objc2::runtime::{AnyClass, AnyObject, ClassBuilder};
+        use objc2::{class, msg_send};
+        let mut builder = ClassBuilder::new(c"AlfredTestWindow", class!(NSWindow)).unwrap();
+        builder.add_ivar::<u8>(c"_focusable");
+        let window: &'static AnyClass = builder.register();
+        allocate_panels_for(window);
+        // Allouée sans `init` : aucune fenêtre ne s’ouvre, et l’objet n’est pas rendu.
+        let allocate = || -> &'static AnyObject {
+            // SAFETY : `alloc` rend un objet neuf.
+            unsafe { &*{ let new: *mut AnyObject = msg_send![window, alloc]; new } }
+        };
+        assert_eq!(allocate().class(), window);
+        NEXT_IS_PANEL.set(true);
+        let panel = allocate().class();
+        assert_eq!(panel.superclass(), Some(class!(NSPanel)));
+        assert_eq!(panel.instance_size(), window.instance_size());
+        assert_eq!(allocate().class(), window, "une seule fenêtre par annonce");
+        assert!(!include_str!("windows.rs").contains(concat!("set_", "class(")), "jamais de classe changée après coup");
+    }
+
+    /// Une exception d’AppKit revient avec son nom et sa raison, sans traverser Rust.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_appkit_exception_is_reported_not_fatal() {
+        use objc2::{class, msg_send, runtime::AnyObject};
+        // Pas une fenêtre : `setLevel:` lève.
+        let error = unsafe {
+            let object: *mut AnyObject = msg_send![class!(NSObject), new];
+            set_floating(object.cast(), true, Some(PILL_LEVEL)).unwrap_err()
+        };
+        assert!(error.starts_with("NSInvalidArgumentException : ") && error.contains("setLevel:"), "{error}");
     }
 
     /// Comme les fenêtres de page : les arguments de WebView2 de la fenêtre principale (GPU, WebRTC), dans les deux
