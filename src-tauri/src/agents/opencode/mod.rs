@@ -231,11 +231,10 @@ impl OpenCode {
             flags.push("OPENCODE_DISABLE_CLAUDE_CODE_SKILLS");
         }
         let dir = launch.state.data_dir.join("opencode");
-        // Agent à fiche : son serveur à lui, dans le bac à sable de sa clôture (AP-6).
-        let enclosed = match (&options.fenced_agent, options.one_shot) {
-            (Some(agent), false) => enclosed(&launch, agent, &dir)?,
-            _ => None,
-        };
+        // Agent à fiche (AP-6), et toute conversation en « Seulement dans son dossier » : un serveur à lui, dans son bac à
+        // sable. Les règles d’OpenCode ne bornent pas une commande.
+        let fenced = options.fenced_agent.is_some() || options.autonomy == Autonomy::Workspace;
+        let enclosed = if fenced && !options.one_shot { enclosed(&launch, &dir)? } else { None };
         let environment = session_environment(&launch, enclosed.as_ref().map(|enclosed| enclosed.runtime.temp.as_path()))?;
         let mut server = pool::borrow(&launch.program, &dir, flags.clone(), &options.given_skills, enclosed.as_ref()).await?;
         let mut opened = open_session(&server, &launch, &environment).await;
@@ -641,9 +640,9 @@ pub fn shutdown() {
 #[cfg(test)]
 pub use pool::addresses;
 
-/// Clôture d’un agent à fiche et bac à sable de son serveur. `None` sous Windows pour un agent sans mode limité : les
+/// Clôture d’une conversation et bac à sable de son serveur. `None` sous Windows pour un agent sans mode limité : les
 /// règles de session bornent alors les outils d’OpenCode, pas ses commandes.
-fn enclosed(launch: &Launch, agent: &str, server_dir: &Path) -> AppResult<Option<Enclosed>> {
+fn enclosed(launch: &Launch, server_dir: &Path) -> AppResult<Option<Enclosed>> {
     let options = &launch.options;
     // « Seulement dans son dossier » : l’agent n’écrit que là où sa fiche le dit. « Toujours demander » : chaque écriture
     // et chaque commande a sa carte (`permissions`) ; le bac à sable, posé au lancement, la rendrait sans effet. Hors du
@@ -657,17 +656,22 @@ fn enclosed(launch: &Launch, agent: &str, server_dir: &Path) -> AppResult<Option
     let mut granted = if open { Vec::new() } else { folders(&options.skill_dirs, false) };
     granted.extend(options.agent_folders.iter().cloned());
     granted.extend(folders(&options.work_dirs, true));
-    // Modules (AP-33) : dossiers en lecture seule du bac à sable. Sous Windows, un accès en lecture sous un dossier écrit
-    // ne retire rien : seules les règles de session y ferment l’outil d’écriture.
-    if cfg!(not(windows)) {
+    // Sous Windows, le bac à sable ferme aussi la lecture hors de ses dossiers : sans fiche, Alfred garde celle de ses skills.
+    if cfg!(windows) && options.fenced_agent.is_none() {
+        granted.extend(folders(&options.skill_homes, false));
     }
     // Les dossiers d’échange des conversations : la capture d’écran d’une page y arrive, et l’agent la relit.
     granted.push(AgentFolder { path: launch.state.data_dir.join("echanges"), writable: true });
-    let (agent, cwd) = (agent.to_owned(), PathBuf::from(&options.cwd));
+    let (agent, cwd) = (options.fenced_agent.clone(), PathBuf::from(&options.cwd));
     let closed = options.closed_dirs.iter().map(PathBuf::from).collect();
     // Liens résolus sur le disque : le fil d’exécution est cédé aux autres tâches.
     crate::blocking::run(|| {
-        let enclosure = Enclosure { agent, cwd, folders: granted, denied: closed, open }.normalized();
+        // Créé avant d’être résolu : un chemin absent garde ses liens, et le bac à sable le fermerait au serveur.
+        std::fs::create_dir_all(server_dir)?;
+        let mut enclosure = Enclosure { agent: String::new(), cwd, folders: granted, denied: closed, open }.normalized();
+        // Sans fiche, un nom par clôture : sous Windows, ouvrir une conversation dans un dossier retire à ce nom les accès
+        // des autres dossiers.
+        enclosure.agent = agent.unwrap_or_else(|| format!("alfred-{}", enclosure.key()));
         let key = enclosure.key();
         let mut writable = vec![enclosure::real(server_dir)];
         writable.extend(enclosure::opencode_dirs(&crate::dispatch::home_dir()).iter().map(|dir| enclosure::real(dir)));

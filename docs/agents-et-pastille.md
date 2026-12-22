@@ -2874,12 +2874,17 @@ qui bloque. » Elle corrige AP-101, où un skill non coché restait ouvert.
   non. Même chose sous Windows avec Claude Code, et avec OpenCode hors des modes limités. Les skills d’Alfred, sans fiche, ne changent pas.
 - **OpenCode, « Toujours demander ».** Une carte acceptée a un effet : son bac à sable n’enferme plus l’écriture dans ce mode, où
   chaque écriture et chaque commande demande déjà. Un dossier en lecture seule le reste. Sous Windows, ce mode n’a plus de bac à sable.
+- **« Seulement dans son dossier », sans fiche.** Alfred, un worker et une page ont aussi leur bac à sable avec OpenCode. Avant, seul
+  un agent à fiche l’avait : une commande d’Alfred écrivait hors de son dossier. Claude Code et Codex le fermaient déjà. Le script
+  d’un skill y reste enfermé, comme pour un agent à fiche : OpenCode n’a qu’un bac à sable, celui de son serveur. Sous
+  Windows, il ne lit plus que ses dossiers et ses skills. Les autres modes ne changent pas.
 - **Réseau : pas de réglage.** Règle d’Alexandre : « Si l’un ne fait pas, on le met pas en place. » Sous Windows, Claude Code n’a pas de
   bac à sable, et celui d’OpenCode ne filtre pas le réseau. Sur Mac, les trois savent le couper (essais du 2026-12-22) : `deniedDomains:
   ["*"]` avec Claude Code, profil `network.enabled=false` avec Codex, Seatbelt limité au poste local et relais vers l’hôte du modèle avec
   OpenCode.
 - **Essais réels.** `claude_fiche`, `opencode_fiche` (quatre modes), `codex_shows_the_checked_skill_and_no_other`,
-  `a_checked_skill_runs_outside_the_sandbox`.
+  `a_checked_skill_runs_outside_the_sandbox`, `*_carte_decide` et `*_carte_decide_alfred` (carte acceptée, carte refusée, « Seulement
+  dans son dossier », avec et sans fiche).
 
 ## Ordre de réalisation
 

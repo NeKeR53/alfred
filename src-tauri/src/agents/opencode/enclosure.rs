@@ -1,4 +1,5 @@
-//! Clôture du serveur OpenCode d’un agent à fiche (AP-6, `docs/agents-et-pastille.md`) : ce qu’il lit et écrit est
+//! Clôture du serveur OpenCode d’un agent à fiche (AP-6, `docs/agents-et-pastille.md`), ou d’une conversation sans fiche
+//! en « Seulement dans son dossier » (AP-102) : ce qu’il lit et écrit est
 //! imposé par le système, et plus seulement par les règles d’OpenCode, qu’une commande du shell contourne.
 //!
 //! - Les règles de session (`folder_rules`, `closed_rules`) refusent tout de suite, avec un message clair, ce que
@@ -9,8 +10,8 @@
 //!   (`sandbox-exec`) ; Linux, bubblewrap ; Windows, jeton restreint avec un SID propre à l’agent et des ACE
 //!   (`enclosure_windows.rs`). Lecture et écriture refusées dans les dossiers refusés ; écriture seulement dans le
 //!   dossier de travail, les dossiers accordés en écriture et les dossiers d’OpenCode. Aucune demande d’accord.
-//! - Un serveur par clôture : la clé du pool est l’empreinte de la clôture (`Enclosure::key`). Alfred, Builder et les
-//!   pages gardent le serveur partagé, sans clôture.
+//! - Un serveur par clôture : la clé du pool est l’empreinte de la clôture (`Enclosure::key`). Dans les autres
+//!   modes, Alfred, Builder et les pages gardent le serveur partagé, sans clôture.
 //! - Sans bac à sable possible (bubblewrap absent, ACE impossible), la session ne s’ouvre pas et le dit : jamais de
 //!   repli silencieux sans clôture.
 
@@ -26,7 +27,8 @@ use crate::error::AppResult;
 /// Ce que l’agent touche, en chemins absolus.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 pub struct Enclosure {
-    /// Identifiant de l’agent : nom du SID sous Windows, stable d’une session à l’autre.
+    /// Identifiant de l’agent, ou nom tiré de la clôture sans fiche : nom du SID sous Windows, stable d’une session à
+    /// l’autre.
     pub agent: String,
     /// Dossier de travail des sessions de ce serveur : lu et écrit.
     pub cwd: PathBuf,

@@ -360,7 +360,7 @@ async fn an_enclosed_agent_has_only_its_skills_and_writes_only_in_its_folders() 
     let edit = chat.ask(&call("write", json!({ "path": path(&meteo, "ajout.txt"), "content": "x" }))).await;
     assert!(edit.contains("permission.rejected"), "{edit}");
 
-    // Un serveur par clôture : Alfred garde le serveur partagé, sans bac à sable.
+    // Un serveur par clôture : Alfred, dans ce mode, garde le serveur partagé, sans bac à sable.
     let enclosed = super::opencode::addresses();
     assert_eq!(enclosed.len(), 1);
     let before = Instant::now();
@@ -380,7 +380,24 @@ async fn an_enclosed_agent_has_only_its_skills_and_writes_only_in_its_folders() 
     assert_eq!(super::opencode::addresses().len(), 2);
     let read = again.ask(&call("read", json!({ "path": path(&secret, "SKILL.md") }))).await;
     assert!(read.contains("permission.rejected"), "{read}");
-    for chat in [&chat, &again, &alfred] {
+    // Alfred, sans fiche, en « Seulement dans son dossier » : enfermé lui aussi, avec tous ses skills. Un autre dossier de
+    // travail a son serveur, et ne change rien au premier.
+    let other = root.join("projet");
+    std::fs::create_dir_all(&other).unwrap();
+    let mut limited = Chat::open_as(&state, "c-limite", &cwd, None, "workspace").await;
+    let mut project = Chat::open_as(&state, "c-projet", &other, None, "workspace").await;
+    assert_eq!(super::opencode::addresses().len(), 4);
+    for (chat, mine, name) in [(&mut limited, &cwd, "limite"), (&mut project, &other, "projet")] {
+        let (inside, outside) = (path(mine, &format!("{name}.txt")), path(&outside, &format!("{name}.txt")));
+        let script = format!("echo a > '{inside}' && echo dossier=ok; echo b > '{outside}' || echo hors=refus; cat '{}'", path(&secret, "SKILL.md"));
+        let written = chat.ask(&call("shell", json!({ "command": script }))).await;
+        for expected in ["dossier=ok", "hors=refus", "CONTENU-SECRET"] {
+            assert!(written.contains(expected), "{name}, {expected} : {written}");
+        }
+        chat.ask(&call("write", json!({ "path": outside, "content": "x" }))).await;
+        assert!(std::path::Path::new(&inside).exists() && !std::path::Path::new(&outside).exists(), "{name}");
+    }
+    for chat in [&chat, &again, &alfred, &limited, &project] {
         chat.call("agents.close", json!({})).await;
     }
 }

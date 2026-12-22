@@ -23,7 +23,7 @@ impl Pooled for Server {
     }
 }
 
-/// Serveur clos d’un agent à fiche : un par clôture.
+/// Serveur clos : un par clôture.
 pub(super) struct Enclosed {
     /// Empreinte de la clôture (`Enclosure::key`), dans la clé du pool.
     pub key: String,

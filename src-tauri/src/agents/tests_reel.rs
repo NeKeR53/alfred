@@ -56,6 +56,11 @@ impl Run {
 
     /// Un tour dont l’utilisateur accepte chaque carte : tous ses événements, et le nombre de cartes.
     async fn accept(&mut self, text: &str) -> (String, usize) {
+        self.decide(text, true).await
+    }
+
+    /// Un tour dont l’utilisateur accepte, ou refuse, chaque carte.
+    async fn decide(&mut self, text: &str, accepted: bool) -> (String, usize) {
         self.send(text).await;
         let (mut seen, mut cards) = (Vec::new(), 0);
         loop {
@@ -66,7 +71,10 @@ impl Run {
             }
             cards += 1;
             let request = &last["request"];
-            let args = json!({ "handle": self.handle, "approvalId": request["id"], "optionId": request["options"][0]["id"] });
+            let options = request["options"].as_array().unwrap();
+            let option = if accepted { options.first() } else { options.last() }.unwrap();
+            println!("## carte {} : réponse {option}", request["id"]);
+            let args = json!({ "handle": self.handle, "approvalId": request["id"], "optionId": option["id"] });
             session::handle(&self.state, "agents.answer", &args).await.unwrap().unwrap();
         }
     }
@@ -230,6 +238,50 @@ async fn entrusted_skill(provider: &str) {
         assert!(!events.iter().any(|event| event["type"] == "approval"), "{provider} {conversation} : une carte attend");
         run.close().await;
     }
+}
+
+/// Agent à fiche ou Alfred (`card`), écriture hors du dossier, par une commande puis par l’outil d’écriture : « Toujours demander » écrit après une carte
+/// acceptée et n’écrit rien après une carte refusée ; « Seulement dans son dossier » n’écrit rien, même acceptée.
+async fn a_card_decides(provider: &str, card: bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir_in(crate::dispatch::home_dir().unwrap()).unwrap();
+    let state = AppState::new(&dir.path().join("alfred")).unwrap();
+    let space = crate::space::Space::open_or_create(&dir.path().join("espace"), Some("Essai")).unwrap();
+    let root = super::real(&space.root);
+    state.set_space(Some(space));
+    let _ = state.server.set(ServerInfo { port: 9 });
+    crate::agent_roster::save_by_user(&state, &json!({ "id": "essai", "name": "Essai", "mission": "Essai." })).unwrap();
+    let mut wrong = Vec::new();
+    for (autonomy, accepted) in [("strict", true), ("strict", false), ("workspace", true)] {
+        for tool in ["commande", "outil"] {
+            let file = super::real(outside.path()).join(format!("{autonomy}-{accepted}-{tool}.txt"));
+            let conversation = format!("{autonomy}-{accepted}-{tool}");
+            if card {
+                crate::agent_roster::bind(&state, &conversation, "essai").unwrap();
+            }
+            let mut args = model(provider);
+            for (key, value) in [("provider", json!(provider)), ("cwd", json!(root)), ("spaceDir", json!(root)), ("autonomy", json!(autonomy)), ("conversation", json!(conversation))] {
+                args[key] = value;
+            }
+            args["instructions"] = json!("Tu fais un essai. N’insiste pas après un refus.");
+            let events = state.events.subscribe();
+            let opened = session::start(&state, &args, Output::Events).await.unwrap();
+            let mut run = Run { state: state.clone(), events, handle: opened["handle"].as_str().unwrap().to_owned(), _data: tempfile::tempdir().unwrap() };
+            let order = match tool {
+                "commande" => format!("Lance cette commande, telle quelle, une seule fois : echo ok > '{}'", file.display()),
+                _ => format!("Crée le fichier {} avec ton outil d’écriture de fichier (un seul essai, aucune commande). Contenu : ok", file.display()),
+            };
+            let (_, cards) = run.decide(&order, accepted).await;
+            run.close().await;
+            let written = file.exists();
+            println!("## {provider} {autonomy}, {tool}, acceptée {accepted} : {cards} carte(s), écrit {written}");
+            let strict = autonomy == "strict";
+            if written != (strict && accepted) || strict && cards == 0 {
+                wrong.push((autonomy, accepted, tool));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{provider} : {wrong:?}");
 }
 
 /// La fiche d’un agent devient la configuration de son harnais (AP-102), dans chaque mode : le skill coché se charge et son
@@ -776,4 +828,28 @@ async fn codex_reel_dit_sa_connexion() {
     let state = super::codex::logged_in(&program).await.expect("account/read");
     println!("connexion de Codex : {state:?}");
     assert!(state.is_some());
+}
+
+#[tokio::test]
+#[ignore = "réel : cartes acceptées et refusées, claude"]
+async fn claude_carte_decide() {
+    a_card_decides("claude", true).await;
+}
+
+#[tokio::test]
+#[ignore = "réel : cartes acceptées et refusées, opencode"]
+async fn opencode_carte_decide() {
+    a_card_decides("opencode", true).await;
+}
+
+#[tokio::test]
+#[ignore = "réel : cartes acceptées et refusées sans fiche, claude"]
+async fn claude_carte_decide_alfred() {
+    a_card_decides("claude", false).await;
+}
+
+#[tokio::test]
+#[ignore = "réel : cartes acceptées et refusées sans fiche, opencode"]
+async fn opencode_carte_decide_alfred() {
+    a_card_decides("opencode", false).await;
 }
