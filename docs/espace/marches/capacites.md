@@ -55,5 +55,5 @@ Puis un compte rendu court : décisions, actions avec leur responsable, question
 
 ## Pour aller plus loin
 
-- Une tâche de fond lance une fonction faite pour cela : elle rend `{ state, done }` à chaque étape (`alfred guide fonction`). Une fonction qui écrit attend l’accord de l’utilisateur, comme `alfred run`.
+- Une tâche de fond lance une fonction faite pour cela : elle rend `{ state, done }` à chaque étape (`alfred guide fonction`). Une fonction qui écrit attend une carte en « Accord à chaque action » seulement, comme `alfred run`.
 - Les données des modules se lisent aussi par `alfred api` puis `alfred run` (`alfred guide lire`), et une table par `alfred db_query`.

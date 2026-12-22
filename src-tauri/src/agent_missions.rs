@@ -259,6 +259,8 @@ async fn decide_mission(state: &AppState, conversation: &str, args: &Value) -> A
         return Err(AppError::new(NO_AGENT));
     }
     match decision.as_str() {
+        // Hors d’« Accord à chaque action », aucune carte : une demande de mission vaut demande de l’utilisateur (AP-93).
+        "demander" if !crate::consents::strict(state, conversation) => confide(state, conversation, &request, mission, false),
         "confier" => confide(state, conversation, &request, mission, false),
         "refuser" => {
             if reason.is_empty() {
@@ -310,7 +312,7 @@ pub fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
     if crate::agent_roster::agent_of(state, conversation) == ALFRED {
         return vec![tool(
             "decide_mission",
-            "Décide d’une demande de mission d’un agent (« [Demande de mission de … ] »), qui vaut demande de l’utilisateur : `confier` (la mission part à l’agent ; `agent` le choisit quand la demande n’en nomme pas, ou en nomme un qui couvre mal), `demander` (seulement en « Accord à chaque action » : l’utilisateur tranche dans la pastille), `refuser` (avec `reason`, seulement si l’utilisateur a dit non). `mission` reformule la mission confiée si besoin.",
+            "Décide d’une demande de mission d’un agent (« [Demande de mission de … ] »), qui vaut demande de l’utilisateur : `confier` (la mission part à l’agent ; `agent` le choisit quand la demande n’en nomme pas, ou en nomme un qui couvre mal), `demander` (en « Accord à chaque action », l’utilisateur tranche par une carte ; dans un autre mode, la mission part comme avec `confier`), `refuser` (avec `reason`, seulement si l’utilisateur a dit non). `mission` reformule la mission confiée si besoin.",
             json!({
                 "request": { "type": "string" },
                 "decision": { "enum": DECISIONS },
@@ -463,7 +465,27 @@ mod tests {
         assert!(reply[0]["text"].as_str().unwrap().contains("hors de la charte de Compta."), "{reply}");
     }
 
-    /// Dans le doute, Alfred pose la demande à l’utilisateur : sans réponse elle reste en attente ; refusée, elle est
+    /// Hors d’« Accord à chaque action », « demander » confie la mission sans carte.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_doubtful_request_shows_no_card_outside_strict_mode() {
+        use crate::agents::session::Autonomy;
+        let (state, _dir) = test_state();
+        agent(&state, "Veille", "Surveille les devis.", "c-veille");
+        let compta = agent(&state, "Compta", "Tient la comptabilité.", "c-compta");
+        // Une carte serait refusée : la mission ne partirait pas.
+        answer("mission-libre", Some("deny"));
+        for autonomy in [Autonomy::Ask, Autonomy::Workspace, Autonomy::Auto] {
+            crate::consents::TEST_AUTONOMY.lock().unwrap().push(("mission-libre", autonomy));
+            let id = ask(&state, "c-veille", &compta).unwrap();
+            let decided = decide_mission(&state, "mission-libre", &json!({ "request": id, "decision": "demander" })).await.unwrap();
+            assert_eq!(decided["status"], "accepted", "{autonomy:?}");
+            assert_eq!(crate::agents::delegation::claim(&state, None, &[], &[]).unwrap().len(), 1, "{autonomy:?}");
+            crate::consents::TEST_AUTONOMY.lock().unwrap().retain(|(conversation, _)| *conversation != "mission-libre");
+        }
+        answer("mission-libre", None);
+    }
+
+    /// « Accord à chaque action » : dans le doute, Alfred pose la demande à l’utilisateur. Sans réponse elle reste en attente ; refusée, elle est
     /// refusée ; acceptée, la mission part.
     #[tokio::test(flavor = "multi_thread")]
     async fn alfred_puts_a_doubtful_request_to_the_user() {
@@ -471,18 +493,20 @@ mod tests {
         agent(&state, "Veille", "Surveille les devis.", "c-veille");
         let compta = agent(&state, "Compta", "Tient la comptabilité.", "c-compta");
         let id = ask(&state, "c-veille", &compta).unwrap();
+        crate::consents::TEST_AUTONOMY.lock().unwrap().push(("mission-stricte", crate::agents::session::Autonomy::Strict));
         let demander = json!({ "request": id, "decision": "demander" });
-        answer("c-alfred", None);
-        assert!(decide_mission(&state, "c-alfred", &demander).await.unwrap_err().message.contains("reste en attente"));
+        answer("mission-stricte", None);
+        assert!(decide_mission(&state, "mission-stricte", &demander).await.unwrap_err().message.contains("reste en attente"));
         assert_eq!(status(&state, &id), "pending");
-        answer("c-alfred", Some("once"));
-        assert_eq!(decide_mission(&state, "c-alfred", &demander).await.unwrap()["status"], "accepted");
+        answer("mission-stricte", Some("once"));
+        assert_eq!(decide_mission(&state, "mission-stricte", &demander).await.unwrap()["status"], "accepted");
         assert_eq!(crate::agents::delegation::claim(&state, None, &[], &[]).unwrap().len(), 1);
         let refused = ask(&state, "c-veille", &compta).unwrap();
-        answer("c-alfred", Some("deny"));
-        let declined = decide_mission(&state, "c-alfred", &json!({ "request": refused, "decision": "demander" })).await.unwrap();
+        answer("mission-stricte", Some("deny"));
+        let declined = decide_mission(&state, "mission-stricte", &json!({ "request": refused, "decision": "demander" })).await.unwrap();
         assert_eq!(declined["status"], "declined");
-        answer("c-alfred", None);
+        answer("mission-stricte", None);
+        crate::consents::TEST_AUTONOMY.lock().unwrap().retain(|(conversation, _)| *conversation != "mission-stricte");
     }
 
     /// AP-94 : le passage d’une automatisation d’un agent (Telegram) transmet une demande sans nommer d’agent. Alfred la

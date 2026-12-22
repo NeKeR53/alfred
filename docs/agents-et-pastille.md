@@ -167,7 +167,7 @@ Raison : la pastille doit se lire d’un coup d’œil. Les numéros servent la 
 - Réponse au clic, aux touches 1 à 9 (dans la carte), ou à la voix pendant que la carte est ouverte : « le premier »,
   « le 2 », « montre-moi le 2 », un bouton par son nom ; sinon la phrase part telle quelle. La réponse revient à
   l’agent comme un message, avec la question et l’élément choisis. Si l’envoi échoue, la question revient en tête.
-- Les cartes d’accord d’Alfred (écriture dans un module) sont doublées dans la pastille quand la fenêtre d’Alfred n’a
+- Les cartes d’accord d’Alfred sont doublées dans la pastille quand la fenêtre d’Alfred n’a
   pas le focus : Autoriser, Refuser, Voir (« Toujours ici » reste dans la conversation) ; ou « autorise » à la voix.
 - `ask_user` n’est ni une fonction du SDK, ni un champ de `module.json`, ni une capacité d’IA : il n’entre pas dans
   `features.json`. Il est décrit par le schéma de l’outil, que l’agent reçoit ; `docs/espace/AGENTS.md` est à sa
@@ -1040,7 +1040,7 @@ l’agent visé et ce qu’il fait sans demander. Alfred décide seul par `decid
 
 - `confier` : la mission est dans la mission de l’agent visé et ne demande aucune action extérieure sans accord ;
   elle part par `send_to_agent`, et le demandeur l’apprend ;
-- `demander` : un doute ; la carte « Je confie cette mission à Compta ? » s’affiche dans la conversation et dans la
+- `demander` : un doute, en « Accord à chaque action » seulement depuis AP-93 ; la carte « Je confie cette mission à Compta ? » s’affiche dans la conversation et dans la
   pastille (`consents::ask`), et le cœur applique la réponse (accord : confiée ; refus : refusée ; pas de réponse :
   la demande reste en attente) ;
 - `refuser` : hors des règles, avec une raison, que le demandeur reçoit.
@@ -2643,6 +2643,10 @@ agent puisse évoluer dans son contexte, son périmètre. » Suit le retrait d�
   de l’agent : montrer destinataires, objet et contenu, puis attendre l’accord, même pour une mission confiée. Le cœur ne la
   contrôle plus. Remplace la carte d’AP-5 en Autonomie totale, AP-32 (brouillon dans un passage) et AP-33 (`modules/` fermé).
   Un agent sans cette limite (iMessage, Telegram) ne change pas. Détail : `docs/garde-fous.md`.
+- **Plus de carte d’écriture en « Libre dans ses dossiers » (décision d’Alexandre, 2026-12-22).** Une fonction qui écrit chez
+  un service part sans carte dans tous les modes, sauf « Accord à chaque action », dans un fil, chez un délégué, en tâche de
+  fond et avec les trois harnais. Remplace la carte d’AP-5 et la fin d’AP-31. `decide_mission --decision demander` ne montre
+  une carte que dans ce mode aussi ; ailleurs, la mission part.
 
 ### AP-94. Un passage d’automatisation transmet une demande à Alfred
 

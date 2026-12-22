@@ -8,7 +8,7 @@ export const agentSettings: typeof reference = {
     ask: {
       label: "Chiedere fuori dalle sue cartelle",
       description:
-        "L’agente legge e scrive senza chiedere nella cartella dello spazio di lavoro e nella cartella di lavoro. Ti mostra una scheda di consenso per eseguire un comando, scrivere altrove o accedere alla rete.",
+        "L’agente legge e scrive senza chiedere nella cartella dello spazio di lavoro e nella cartella di lavoro. Ti mostra una scheda di consenso per eseguire un comando, scrivere altrove o accedere alla rete. Le funzioni dei tuoi moduli, invii compresi, partono senza scheda.",
     },
     auto: {
       label: "Non chiedere mai",

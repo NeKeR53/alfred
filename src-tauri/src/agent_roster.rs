@@ -115,9 +115,9 @@ pub struct Agent {
 /// Ce que la fiche d’un agent permet chez un service sans carte d’accord (AP-5, AP-31).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outside {
-    /// Rien : toute écriture attend l’accord.
+    /// Rien : la charte dit à l’agent de demander avant d’envoyer.
     Asks,
-    /// `brouillon` : seulement les fonctions qui déclarent `draft` ; le reste attend l’accord.
+    /// `brouillon` : sans demander, les fonctions qui déclarent `draft` ; pour le reste, la charte dit de demander.
     Drafts,
     /// `exterieur` : tout, envoi compris.
     Free,
@@ -381,8 +381,8 @@ const UNREADABLE: &str = "?";
 pub const ASK_BEFORE_SENDING: &str = "Règle de l’utilisateur, « Demander avant d’envoyer » : tout envoi ou changement chez un service (mail, message, ticket, publication) attend l’accord de l’utilisateur. Montre d’abord les destinataires (À, Cc, Cci), l’objet et le contenu exact, en entier. N’envoie que la version qu’il a acceptée ; toute retouche redemande son accord. Une mission confiée ne vaut pas cet accord : cette règle passe avant « sans redemander son accord ». Rien d’autre ne retient l’envoi : c’est à toi de la suivre, et de la donner à chaque sous-agent que tu lances. L’utilisateur l’enlève dans Réglages › Agents.";
 
 /// Ce que l’agent d’une conversation fait chez un service sans demander (AP-5, AP-31) : `None` pour Alfred et Builder,
-/// qui suivent l’autonomie de la conversation ; sinon, ce que dit sa fiche validée. Hors de cette permission, toute
-/// écriture chez un service attend l’accord de l’utilisateur, même en « Autonomie totale ».
+/// qui suivent l’autonomie de la conversation ; sinon, ce que dit sa fiche. Hors de cette permission, l’agent
+/// demande lui-même (`ASK_BEFORE_SENDING`) ; le cœur ne montre une carte qu’en « Accord à chaque action ».
 pub fn outside_permission(state: &AppState, conversation: &str) -> Option<Outside> {
     let agent = agent_of(state, conversation);
     if agent == ALFRED || agent == BUILDER {

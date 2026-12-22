@@ -977,7 +977,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "edit_module",
-            "Rend modifiable sur place un module importé d’un marketplace (`readOnly` dans `space_overview`). À appeler avant toute écriture dans ce module, une fois. En « Autonomie totale », sans carte ; sinon l’utilisateur répond par une carte. Accordé, le module devient modifiable : il reste lié à son marketplace, marqué « modifié sur place », et sa prochaine mise à jour demandera à l’utilisateur de remplacer ses changements ou de garder sa version. Sur refus ou sans réponse, n’écris rien dans ce module : propose plutôt une page dans un module à toi.",
+            "Rend modifiable sur place un module importé d’un marketplace (`readOnly` dans `space_overview`). À appeler avant toute écriture dans ce module, une fois. Sans carte, sauf en « Accord à chaque action » : l’utilisateur y répond par une carte. Accordé, le module devient modifiable : il reste lié à son marketplace, marqué « modifié sur place », et sa prochaine mise à jour demandera à l’utilisateur de remplacer ses changements ou de garder sa version. Sur refus ou sans réponse, n’écris rien dans ce module : propose plutôt une page dans un module à toi.",
             json!({
                 "module": { "type": "string", "description": "Identifiant du module importé." },
                 "reason": { "type": "string", "description": "Ce que tu veux y changer, en une phrase pour l’utilisateur." },
@@ -3010,7 +3010,7 @@ mod tests {
         run_tool(state, CONVERSATION, name, &arguments).await.map_err(|error| error.message)
     }
 
-    /// Un module importé ne s’écrit qu’après l’accord de l’utilisateur, donné sur une carte de la conversation :
+    /// « Accord à chaque action » : un module importé ne s’écrit qu’après l’accord de l’utilisateur, donné sur une carte :
     /// refusé, il reste en lecture seule ; accordé, il devient modifiable sur place, toujours lié à son marketplace.
     #[tokio::test]
     async fn an_imported_module_is_edited_only_after_consent() {
@@ -3277,8 +3277,11 @@ mod tests {
         let checked = call(&state, "check", json!({ "module": "outils" })).await.unwrap();
         assert!(!checked["functions"].to_string().contains("outils/saluer"), "{checked:#}");
 
-        // Sans `effect: read`, c’est une écriture : sans accord de l’utilisateur, Code Mode ne la lance pas.
-        let refused = crate::code_mode::call_as_agent(&state, CONVERSATION, "outils/saluer", json!({ "nom": "Zoé" })).await;
+        // Sans `effect: read`, c’est une écriture : en « Accord à chaque action », sans accord de l’utilisateur, Code Mode ne
+        // la lance pas.
+        crate::consents::TEST_AUTONOMY.lock().unwrap().push(("saluer-strict", crate::agents::session::Autonomy::Strict));
+        let refused = crate::code_mode::call_as_agent(&state, "saluer-strict", "outils/saluer", json!({ "nom": "Zoé" })).await;
+        crate::consents::TEST_AUTONOMY.lock().unwrap().retain(|(conversation, _)| *conversation != "saluer-strict");
         assert!(refused.unwrap_err().message.contains("rien n’a été écrit"));
         let mut manifest = space.module("outils").unwrap();
         manifest.functions[0].effect = Some(crate::space::Effect::Read);

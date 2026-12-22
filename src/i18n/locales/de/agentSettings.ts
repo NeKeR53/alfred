@@ -8,7 +8,7 @@ export const agentSettings: typeof reference = {
     ask: {
       label: "Außerhalb seiner Ordner fragen",
       description:
-        "Der Agent liest und schreibt ohne Nachfrage im Ordner des Arbeitsbereichs und im Arbeitsordner. Für einen Befehl, Schreiben an anderer Stelle oder Netzwerkzugriff zeigt er Ihnen eine Zustimmungskarte.",
+        "Der Agent liest und schreibt ohne Nachfrage im Ordner des Arbeitsbereichs und im Arbeitsordner. Für einen Befehl, Schreiben an anderer Stelle oder Netzwerkzugriff zeigt er Ihnen eine Zustimmungskarte. Die Funktionen Ihrer Module, auch das Senden, laufen ohne Karte.",
     },
     auto: {
       label: "Nie fragen",

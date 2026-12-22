@@ -658,10 +658,7 @@ fn inherited_autonomy(state: &AppState, coordinator: &str) -> Option<&'static st
             Autonomy::Auto => "auto",
         });
     }
-    let stored: Option<String> = state.app_db.lock().ok().and_then(|db| {
-        db.query_row("SELECT json_extract(data, '$.autonomy') FROM conversations WHERE id = ?1", [coordinator], |row| row.get(0)).ok().flatten()
-    });
-    let stored = stored.unwrap_or_else(|| crate::agent_roster::default_autonomy(state));
+    let stored = crate::consents::stored_autonomy(state, coordinator);
     Some(["strict", "workspace", "auto"].into_iter().find(|known| *known == stored).unwrap_or("ask"))
 }
 

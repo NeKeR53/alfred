@@ -162,7 +162,7 @@ pub fn page_guide(space: &Space, module: &str, functions: &[String]) -> Option<S
     let tools = match functions.first() {
         None => "Aucune fonction d’Alfred n’est offerte ici.".to_string(),
         Some(first) => format!(
-            "Fonctions d’Alfred offertes, et elles seules (toute autre est refusée) :\n{}\nAppelle-en une, dans tous les terminaux (sh, PowerShell, cmd) : `alfred call {first} --champ \"valeur\"` (une option par champ). `alfred run` en enchaîne plusieurs. Ne lance pas les scripts d’un skill toi-même : Alfred joint les comptes du module, demande l’accord avant une écriture et note l’appel au journal.",
+            "Fonctions d’Alfred offertes, et elles seules (toute autre est refusée) :\n{}\nAppelle-en une, dans tous les terminaux (sh, PowerShell, cmd) : `alfred call {first} --champ \"valeur\"` (une option par champ). `alfred run` en enchaîne plusieurs. Ne lance pas les scripts d’un skill toi-même : Alfred joint les comptes du module et note l’appel au journal.",
             lines.join("\n")
         ),
     };

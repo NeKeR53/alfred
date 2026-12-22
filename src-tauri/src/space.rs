@@ -821,7 +821,7 @@ impl FunctionDecl {
     }
 
     /// Écriture déclarée « brouillon » (AP-31). Sans `effect: write`, la déclaration ne compte pas : `check` la signale,
-    /// et l’écriture garde sa carte.
+    /// et l’écriture compte comme toute autre.
     pub fn makes_draft(&self) -> bool {
         self.draft && self.effect == Some(Effect::Write)
     }

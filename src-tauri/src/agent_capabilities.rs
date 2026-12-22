@@ -10,7 +10,7 @@
 //! - **Clôture** : un agent à fiche n’a que les capacités cochées sur sa fiche (`capabilities`, sinon celles marquées
 //!   `default`) ; les outils des autres sont retirés de la CLI et refusés par le cœur. Les capacités `always` (mémoire,
 //!   agents) sont à tous. Alfred et Builder ont tout.
-//! - **Accords** : AP-5 pour une fonction qui écrit lancée en tâche de fond (la carte de Code Mode) ; l’écoute du micro
+//! - **Accords** : une fonction qui écrit, lancée en tâche de fond, suit la règle de Code Mode (carte en « Accord à chaque action » seulement) ; l’écoute du micro
 //!   et du son du système part sans carte quand l’utilisateur la demande à Alfred ; un autre agent demande l’accord la
 //!   première fois dans une conversation, sauf permission « ecoute » de sa fiche. La carte est doublée dans la pastille.
 
@@ -232,7 +232,7 @@ pub fn tools() -> Vec<Value> {
         ),
         tool(
             "job_start",
-            "Lance une fonction de l’espace en tâche de fond (`module/fonction`, une fonction faite pour les tâches de fond : elle rend `{ state, done }` à chaque étape). Une fonction qui écrit attend l’accord de l’utilisateur, comme `alfred run`. Suivre : `jobs` ; arrêter : `job_cancel`.",
+            "Lance une fonction de l’espace en tâche de fond (`module/fonction`, une fonction faite pour les tâches de fond : elle rend `{ state, done }` à chaque étape). Une fonction qui écrit attend une carte en « Accord à chaque action » seulement, comme `alfred run`. Suivre : `jobs` ; arrêter : `job_cancel`.",
             json!({
                 "function": { "type": "string", "description": "« module/fonction »." },
                 "input": { "type": "object", "description": "Entrée de la fonction." },
@@ -744,7 +744,7 @@ async fn job_start(state: &Shared, conversation: &str, args: &Value) -> AppResul
         .ok_or_else(|| AppError::new(format!("La fonction « {reference} » n’existe pas : `alfred api` liste les fonctions.")))?;
     crate::ai_secret::guard_reference(state, conversation, &reference)?;
     let input = args.get("input").cloned().filter(|input| !input.is_null()).unwrap_or_else(|| json!({}));
-    // AP-5 : une fonction qui écrit attend la carte d’accord, comme dans `alfred run`.
+    // Une fonction qui écrit suit la même règle que dans `alfred run` : une carte en « Accord à chaque action » seulement.
     if function.effect != Some(crate::space::Effect::Read) {
         crate::code_mode::approve_for_agent(state, conversation, &function, &input).await?;
     }

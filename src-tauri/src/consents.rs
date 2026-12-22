@@ -3,8 +3,9 @@
 //!
 //! | Accord | « Autonomie totale » | « Libre dans ses dossiers » | « Accord à chaque action » |
 //! |---|---|---|---|
-//! | Écriture en Code Mode (`alfred run`) | sans carte | carte | carte |
-//! | Script gardé par l’agent (`--save`) | accepté d’office | accepté s’il lit ; accepté une première fois s’il écrit | comme à gauche |
+//! | Écriture en Code Mode (`alfred run`, `alfred call`) ou en tâche de fond (`job_start`) | sans carte | sans carte | carte, sauf permission de la fiche |
+//! | `decide_mission` (« demander ») | confiée sans carte | confiée sans carte | carte |
+//! | Script gardé par l’agent (`--save`) | accepté d’office | accepté d’office | à valider la première fois s’il écrit |
 //! | `edit_module` | sans carte | sans carte | carte |
 //! | `validate_client`, `grant_access`, `vault_store` | sans carte | sans carte (avis) | carte |
 //! | Automatisation ou agent créé, étendu ou élargi (correction d’une revue comprise), d’où que vienne la demande | actif | actif | actif |
@@ -36,7 +37,19 @@ pub fn full(state: &AppState, conversation: &str) -> bool {
 
 /// « Accord à chaque action » : Alfred demande aussi pour ses commandes sensibles.
 pub fn strict(state: &AppState, conversation: &str) -> bool {
-    autonomy(state, conversation) == Some(Autonomy::Strict)
+    match autonomy(state, conversation) {
+        Some(live) => live == Autonomy::Strict,
+        // Session fermée (« Arrêter »), exécution encore en cours : le mode choisi vaut toujours.
+        None => stored_autonomy(state, conversation) == "strict",
+    }
+}
+
+/// Autonomie enregistrée de la conversation, sinon celle par défaut : pour une conversation sans session ouverte.
+pub fn stored_autonomy(state: &AppState, conversation: &str) -> String {
+    let stored: Option<String> = state.app_db.lock().ok().and_then(|db| {
+        db.query_row("SELECT json_extract(data, '$.autonomy') FROM conversations WHERE id = ?1", [conversation], |row| row.get(0)).ok().flatten()
+    });
+    stored.unwrap_or_else(|| crate::agent_roster::default_autonomy(state))
 }
 
 /// Autonomie imposée dans les tests, par conversation.
@@ -48,8 +61,8 @@ pub fn record(state: &AppState, conversation: &str, subject: &str, reason: &str)
     crate::functions::journal(state, "agent", subject, true, None, reason, Some(&json!({ "conversation": conversation })));
 }
 
-/// Raison notée quand l’autonomie totale tient lieu d’accord.
-pub const FULL_REASON: &str = "accord du mode « Autonomie totale »";
+/// Raison notée pour une écriture sans carte, hors d’« Accord à chaque action ».
+pub const FREE_REASON: &str = "sans carte, l’autonomie de la conversation ne la demande pas";
 
 /// Commandes de la CLI qui demandent l’accord en « Accord à chaque action ».
 pub const STRICT_COMMANDS: [&str; 3] = ["validate_client", "grant_access", "vault_store"];

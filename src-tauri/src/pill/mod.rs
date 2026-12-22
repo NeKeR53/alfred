@@ -12,7 +12,7 @@
 //! - **« Montre-moi »** : le calque plein écran, flouté par le système, montre le contenu d’un élément. L’accord
 //!   d’une action annulable attend 5 s (« Annuler ») avant de partir vers l’agent : c’est ce minuteur, côté Alfred,
 //!   qui la rend définitive. Une action irréversible part au seul accord explicite.
-//! - **Accord des actions vers l’extérieur** (AP-5) : une carte d’accord d’Alfred (écriture chez un service) est
+//! - **Accord des actions vers l’extérieur** (AP-5) : une carte d’accord d’Alfred (« Accord à chaque action ») est
 //!   doublée dans la pastille quand aucune fenêtre d’Alfred n’a le focus ; répondre d’un côté ferme l’autre.
 //! - **Conversation vocale continue** (AP-12, `live.rs`) : son raccourci (Alt+Maj+C) ; on parle, Alfred répond à
 //!   voix haute, la pastille réécoute.
@@ -2232,7 +2232,7 @@ pub fn queued_for(automation: &str) -> Option<Question> {
     pill().queue.iter().find(|question| question.automation.as_deref() == Some(automation)).cloned()
 }
 
-/// Une carte d’accord d’Alfred (écriture chez un service, AP-5) : doublée dans la pastille si l’utilisateur n’est pas
+/// Une carte d’accord d’Alfred (« Accord à chaque action », dossier, écoute) : doublée dans la pastille si l’utilisateur n’est pas
 /// dans Alfred, ou s’il attend une réponse dans la pastille. `always` : même s’il est dans Alfred. Une carte déjà
 /// doublée ne l’est pas deux fois.
 pub fn mirror_approval(

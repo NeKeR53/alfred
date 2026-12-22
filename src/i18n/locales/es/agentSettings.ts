@@ -8,7 +8,7 @@ export const agentSettings: typeof reference = {
     ask: {
       label: "Preguntar fuera de sus carpetas",
       description:
-        "El agente lee y escribe sin preguntar en la carpeta del espacio de trabajo y en la carpeta de trabajo. Le presenta una tarjeta de consentimiento para ejecutar un comando, escribir en otro sitio o acceder a la red.",
+        "El agente lee y escribe sin preguntar en la carpeta del espacio de trabajo y en la carpeta de trabajo. Le presenta una tarjeta de consentimiento para ejecutar un comando, escribir en otro sitio o acceder a la red. Las funciones de sus módulos, envíos incluidos, se ejecutan sin tarjeta.",
     },
     auto: {
       label: "No preguntar nunca",

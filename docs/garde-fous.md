@@ -121,10 +121,26 @@ Effets sur ce qui existe déjà :
 
 ## Gardé par Alexandre : la carte d’« Accord à chaque action »
 
-Réponse du 2026-12-22 : « selon si tu choisis ce mode, oui ». Dans ce mode, Alfred garde ses cartes pour `edit_module`,
-`validate_client`, `grant_access`, `vault_store`, les écritures de Code Mode et la première version d’un script gardé qui
-écrit. Aucune pour un agent ou une automatisation. Le harnais montre ses propres accords. « Libre dans ses dossiers » garde
-aussi la carte d’une écriture de Code Mode chez un service : c’est le sens de ce mode, le même pour Alfred et les agents.
+Réponse du 2026-12-22 : « selon si tu choisis ce mode, oui ». Le harnais montre ses propres accords. Aucune carte pour un
+agent ou une automatisation créés.
+
+Décision suivante, le même jour : la carte d’une écriture chez un service part aussi de « Libre dans ses dossiers ». Seul
+« Accord à chaque action » garde les cartes de travail d’Alfred. La même règle vaut pour Alfred, les agents, les workers et
+les automatisations, avec Claude Code, Codex et OpenCode. Dans « Libre dans ses dossiers » restent les accords natifs du
+harnais pour ce qui sort des dossiers, et les bacs à sable.
+
+| Carte d’Alfred | Mode | Où |
+| --- | --- | --- |
+| Écriture d’une fonction (`alfred run`, `alfred call`, `job_start`), sauf permission « agir chez un service », ou « brouillon » pour un brouillon | « Accord à chaque action » | `code_mode.rs` |
+| `edit_module` | « Accord à chaque action » | `agent_tools.rs` |
+| `validate_client`, `grant_access`, `vault_store` | « Accord à chaque action » | `consents.rs` |
+| `decide_mission --decision demander` ; ailleurs, la mission part sans carte | « Accord à chaque action » | `agent_missions.rs` |
+| Première version d’un script gardé qui écrit : pas de carte, « Accepter » dans la page Activité | « Accord à chaque action » | `kept_scripts.rs` |
+| `request_folder` : un dossier hors de la fiche | Tous | `agent_folders.rs` |
+| `meeting_start` : micro et son de l’ordinateur, une fois par conversation, pour un agent sans la permission « Lancer l’écoute d’une réunion » ; jamais pour Alfred | Tous | `agent_capabilities.rs` |
+
+Les deux dernières ne gardent pas une action : elles donnent à l’agent un droit que sa fiche n’a pas. Elles restent, sauf avis
+contraire d’Alexandre.
 
 ## L’accord avant un envoi est une règle de l’agent
 
@@ -139,15 +155,15 @@ C’est pas forcément un truc à mettre dans Alfred. »
   OpenCode (`agent_roster::ASK_BEFORE_SENDING`).
 - **Celui qui ne la porte pas** envoie selon ses permissions et l’autonomie choisie.
 - **Nouvel agent.** Sans la règle. Alfred la met si l’utilisateur la demande.
-- **Limite.** C’est une consigne : plus rien ne retient un agent qui ne la suivrait pas, sauf les cartes de l’autonomie
-  choisie.
+- **Limite.** C’est une consigne : plus rien ne retient un agent qui ne la suivrait pas, sauf les cartes d’« Accord à chaque
+  action ».
 
 Contrôles codés retirés :
 
 | Contrôle | Où (avant) | Après |
 | --- | --- | --- |
 | Commande d’envoi d’un skill : carte, ou refus dans un passage, même en Autonomie totale | hook `PreToolUse` de Claude Code, accords de Codex et d’OpenCode, `Watch::asks`, `approve_send` | Supprimé ; règle dans la charte |
-| Écriture chez un service par Code Mode : carte même en Autonomie totale | `write_without_card` | L’autonomie choisie décide, comme pour Alfred |
+| Écriture chez un service par Code Mode : carte même en Autonomie totale | `write_without_card` | Carte en « Accord à chaque action » seulement, comme pour Alfred |
 | Passage d’un agent « brouillon » : carte pour le reste | `code_mode.rs` (AP-32) | Supprimé ; règle dans la charte |
 | Pages, fonctions et modules fermés, `modules/` en lecture seule | `refuses_tool`, `protected_dirs` | Supprimé. Les dossiers en lecture seule choisis par Alexandre restent |
 

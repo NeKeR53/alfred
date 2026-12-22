@@ -8,7 +8,7 @@ export const agentSettings: typeof reference = {
     ask: {
       label: "Ask outside its folders",
       description:
-        "The agent reads and writes without asking in the workspace folder and in the working folder. It shows you a consent card to run a command, write elsewhere or access the network.",
+        "The agent reads and writes without asking in the workspace folder and in the working folder. It shows you a consent card to run a command, write elsewhere or access the network. The functions of your modules, sending included, run without a card.",
     },
     auto: {
       label: "Never ask",

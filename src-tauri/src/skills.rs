@@ -553,7 +553,7 @@ pub fn instructions(space_dir: &Path, entrusted: &[(String, String)], brief: boo
         })
         .collect();
     let through_module = if active.iter().any(|skill| !skill.modules.is_empty()) {
-        " Un skill marqué « module » passe par son module : appelle ses fonctions par Alfred (`alfred run`, `return await api.<module>.<fonction>({…})`), qui joint ses comptes, demande l’accord avant une écriture et note l’appel au journal ; ne lance pas ses scripts toi-même. Les autres skills s’utilisent comme d’habitude."
+        " Un skill marqué « module » passe par son module : appelle ses fonctions par Alfred (`alfred run`, `return await api.<module>.<fonction>({…})`), qui joint ses comptes et note l’appel au journal ; ne lance pas ses scripts toi-même. Les autres skills s’utilisent comme d’habitude."
     } else {
         ""
     };

@@ -296,11 +296,14 @@ async fn each_tool_calls_the_service_the_sdk_already_uses() {
     assert!(missing.contains("introuvable"), "{missing}");
     assert!(run(&state, "outils", "meeting_read", json!({})).await.unwrap_err().message.contains("Aucune réunion"));
 
-    // Tâches de fond (`frame.jobs.start`) : une lecture part ; une écriture attend l’accord (AP-5).
+    // Tâches de fond (`frame.jobs.start`) : une lecture part ; en « Accord à chaque action », une écriture attend
+    // la carte. Les autres modes : `code_mode::tests`.
+    crate::consents::TEST_AUTONOMY.lock().unwrap().push(("outils", crate::agents::session::Autonomy::Strict));
     answer("outils", Some("deny"));
     let refused = run(&state, "outils", "job_start", json!({ "function": "notes/importer" })).await.unwrap_err().message;
     assert!(refused.contains("refusé"), "{refused}");
     answer("outils", None);
+    crate::consents::TEST_AUTONOMY.lock().unwrap().retain(|(conversation, _)| *conversation != "outils");
     let job = run(&state, "outils", "job_start", json!({ "function": "notes/compter", "title": "Compte" })).await.unwrap();
     let id = job["job"]["id"].as_str().unwrap().to_string();
     let listed = run(&state, "outils", "jobs", json!({})).await.unwrap();

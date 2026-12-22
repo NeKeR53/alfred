@@ -6,7 +6,7 @@ export const agentSettings = {
     ask: {
       label: "Demander hors de ses dossiers",
       description:
-        "L’agent lit et écrit sans demander dans le dossier de l’espace de travail et dans le dossier de travail. Il vous présente une carte d’accord pour lancer une commande, écrire ailleurs ou accéder au réseau.",
+        "L’agent lit et écrit sans demander dans le dossier de l’espace de travail et dans le dossier de travail. Il vous présente une carte d’accord pour lancer une commande, écrire ailleurs ou accéder au réseau. Les fonctions de vos modules, envois compris, partent sans carte.",
     },
     auto: {
       label: "Ne jamais demander",
