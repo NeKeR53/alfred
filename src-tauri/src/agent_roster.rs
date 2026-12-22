@@ -368,6 +368,11 @@ pub fn agent_of(state: &AppState, conversation: &str) -> String {
 /// Agent d’une conversation dont le lien n’a pas pu se lire : aucun agent n’a cet identifiant, il n’a donc aucun droit.
 const UNREADABLE: &str = "?";
 
+/// Règle « Demander avant d’envoyer » de la fiche (Réglages › Agents, limite `exterieur`) : l’agent la porte et la suit, le
+/// cœur ne la contrôle pas (réponse d’Alexandre du 2026-12-22 : « ça je l’indique dans l’agent »). Elle passe avant une
+/// mission confiée, qui vaut sinon demande de l’utilisateur (`agent_outside::RULE`).
+pub const ASK_BEFORE_SENDING: &str = "Règle de l’utilisateur, « Demander avant d’envoyer » : tout envoi ou changement chez un service (mail, message, ticket, publication) attend l’accord de l’utilisateur. Montre d’abord les destinataires (À, Cc, Cci), l’objet et le contenu exact, en entier. N’envoie que la version qu’il a acceptée ; toute retouche redemande son accord. Une mission confiée ne vaut pas cet accord : cette règle passe avant « sans redemander son accord ». Rien d’autre ne retient l’envoi : c’est à toi de la suivre, et de la donner à chaque sous-agent que tu lances. L’utilisateur l’enlève dans Réglages › Agents.";
+
 /// Ce que l’agent d’une conversation fait chez un service sans demander (AP-5, AP-31) : `None` pour Alfred et Builder,
 /// qui suivent l’autonomie de la conversation ; sinon, ce que dit sa fiche validée. Hors de cette permission, toute
 /// écriture chez un service attend l’accord de l’utilisateur, même en « Autonomie totale ».
@@ -378,6 +383,14 @@ pub fn outside_permission(state: &AppState, conversation: &str) -> Option<Outsid
     }
     let found = find(state, &agent).ok().flatten().filter(|found| found.error.is_none());
     Some(found.map_or(Outside::Asks, |found| found.definition.outside()))
+}
+
+/// Règle d’un sous-agent natif à son départ : qui donne les ordres et, si l’agent la porte, « Demander avant d’envoyer ». Il
+/// ne lit pas la charte.
+pub fn subagent_rule(state: &AppState, conversation: Option<&str>) -> String {
+    let careful = conversation.and_then(|conversation| outside_permission(state, conversation)).is_some_and(|outside| outside != Outside::Free);
+    let rule = crate::agent_outside::RULE;
+    if careful { format!("{rule}\n\n{ASK_BEFORE_SENDING} Tu es un sous-agent : prépare l’envoi en entier et rends-le à l’agent qui t’a lancé.") } else { rule.to_string() }
 }
 
 /// Permission « Lancer l’écoute d’une réunion » de l’agent de la conversation (AP-14). Alfred et Builder n’ont pas de
@@ -978,12 +991,10 @@ fn instructions_for(space: &Space, agent: &Agent, delegate: bool) -> String {
     if definition.outside() == Outside::Drafts {
         lines.push("Chez un service, tu crées et tu modifies des brouillons sans demander, seulement par une fonction marquée « brouillon seulement » dans `alfred api` ; dis ensuite où est le brouillon. Sans une telle fonction, garde le brouillon dans ta conversation. Tout le reste (envoyer, publier, créer un ticket, supprimer) attend l’accord. Dans un passage d’automatisation, personne ne regarde : arrête-toi au brouillon et mets le reste dans ton compte rendu.".to_string());
     }
-    lines.push(if definition.outside() == Outside::Free {
-        "Tu peux agir chez un service (envoyer un message, créer un ticket) sans demander ; dis ensuite ce que tu as fait.".to_string()
-    } else if delegate {
-        "Tout envoi ou changement chez un service (mail, ticket, message) attend l’accord de l’utilisateur, et un délégué ne le demande pas : prépare-le et mets-le dans ton rapport, ta coordinatrice le proposera. Une écriture chez un service attend de toute façon une carte d’accord d’Alfred.".to_string()
-    } else {
-        "Tout envoi ou changement chez un service (mail, ticket, message) attend l’accord de l’utilisateur : prépare-le, propose-le par `alfred ask_user` (un élément avec `show` et son `action`, « Envoyer »), puis attends la réponse « Accord : … » avant d’agir. Une écriture chez un service sans cet accord attend de toute façon une carte d’accord d’Alfred.".to_string()
+    lines.push(match definition.outside() {
+        Outside::Free => "Tu peux agir chez un service (envoyer un message, créer un ticket) sans demander ; dis ensuite ce que tu as fait. Si tes consignes ou tes règles de travail demandent un accord pour certains envois, suis-les : elles passent avant, même pour une mission confiée.".to_string(),
+        _ if delegate => format!("{ASK_BEFORE_SENDING} Un délégué ne demande pas cet accord : prépare l’envoi en entier et mets-le dans ton rapport, ta coordinatrice le proposera."),
+        _ => format!("{ASK_BEFORE_SENDING} Pour demander : `alfred ask_user`, un élément avec `show` et son `action` (« Envoyer »), puis attends la réponse « Accord : … »."),
     });
     lines.push("Fonctions de l’espace : `alfred api` pour leurs types, puis `alfred run`.".into());
     let granted = crate::agent_capabilities::granted(definition);
@@ -1288,18 +1299,6 @@ pub fn claim_lateral(state: &AppState) -> AppResult<Value> {
 // Outils des agents
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Déclarer ou changer une fonction, pour un agent à fiche sans « agir chez un service » : refusé. Il pourrait marquer
-/// « brouillon » une fonction qui envoie, et passer l’accord avant un envoi, règle d’Alexandre gardée (AP-5). Avec cette
-/// permission (tout agent l’a par défaut, AP-44), rien n’est refusé : construire est alors une consigne, pas un refus.
-pub fn refuses_tool(state: &AppState, conversation: &str, name: &str) -> Option<AppError> {
-    if !crate::creator_access::CREATION_TOOLS.contains(&name) || matches!(outside_permission(state, conversation), None | Some(Outside::Free)) {
-        return None;
-    }
-    Some(AppError::new(
-        "Permission manquante : ta fiche n’a pas « agir chez un service ». Sans elle, tu ne déclares ni ne changes de page, de fonction ou de module, car l’accord avant un envoi en dépend. Demande à l’utilisateur d’ajouter cette permission, ou à Alfred de confier ce travail à Builder (`alfred request_mission --agent builder`).",
-    ))
-}
-
 /// Pour les tests des autres domaines : `conversation` est tenue par `agent`.
 #[cfg(test)]
 pub fn bind_for_test(state: &AppState, conversation: &str, agent: &str) {
@@ -1368,7 +1367,7 @@ pub fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         tool("agents", "Liste les agents d’Alfred : identifiant, nom, mission, état (`valid`, ou `unreadable` : fiche illisible), ses tâches en cours (`doing` : quoi, étape, depuis quand) ; pour chaque fiche, ses consignes, skills, capacités, permissions et les automatisations qui la lancent (déclencheur, compte suivi, consigne). Avant de créer un agent, regarde si l’un d’eux couvre déjà le domaine.", json!({}), &[]),
         tool(
             "propose_agent",
-            "Propose un agent : nouvel agent, ou `id` d’un agent existant à étendre. Pour une tâche récurrente qui lit, juge ou rédige (« à chaque mail, prépare un brouillon ») : `alfred guide automatiser`. Si un agent couvre déjà le domaine (`alfred agents` : mission, comptes, automatisations), étends-le, jamais de doublon ; sinon un nouvel agent. Crée d’abord l’automatisation (`create_automation`, action `agent`), puis nomme-la dans `triggers` (celles dont il est `owner` y sont mises d’office). Questions utiles d’abord, une à la fois : sur quoi, quand, et s’il envoie seul ou demande avant ; pas celles dont tu connais la réponse. Règle le reste seul : un nouvel agent exige `instructions` et `skills` ; `withoutAsking` et `capabilities` omis : il a tous les droits, ne les réduis que si l’utilisateur le demande. L’agent est actif tout de suite (`status: active`), sans carte ni validation, quel que soit le mode ; ses automatisations le sont depuis leur création. Fiche : `name`, `mission` (une phrase), `instructions` (ses consignes, en Markdown), `skills` (noms des skills qu’il peut utiliser, de l’espace ou du poste), `provider`/`model`/`effort` facultatifs, `withoutAsking` (`espace` : écrire dans son dossier sans demander ; `brouillon` : créer un brouillon chez un service sans demander, l’envoi attend l’accord (il faut une fonction marquée « brouillon seulement » dans `alfred api`) ; `exterieur` : agir chez un service sans demander, envoi compris ; `ecoute` : lancer l’écoute d’une réunion sans demander), `capabilities` (capacités d’Alfred qu’il peut utiliser : réunions, documents, recherche… ; `alfred guide capacites` les liste), `triggers` (automatisations agentiques qui le lancent).",
+            "Propose un agent : nouvel agent, ou `id` d’un agent existant à étendre. Pour une tâche récurrente qui lit, juge ou rédige (« à chaque mail, prépare un brouillon ») : `alfred guide automatiser`. Si un agent couvre déjà le domaine (`alfred agents` : mission, comptes, automatisations), étends-le, jamais de doublon ; sinon un nouvel agent. Crée d’abord l’automatisation (`create_automation`, action `agent`), puis nomme-la dans `triggers` (celles dont il est `owner` y sont mises d’office). Questions utiles d’abord, une à la fois : sur quoi, quand, et s’il envoie seul ou demande avant ; pas celles dont tu connais la réponse. Règle le reste seul : un nouvel agent exige `instructions` et `skills` ; `withoutAsking` et `capabilities` omis : il a tous les droits, ne les réduis que si l’utilisateur le demande. L’agent est actif tout de suite (`status: active`), sans carte ni validation, quel que soit le mode ; ses automatisations le sont depuis leur création. Fiche : `name`, `mission` (une phrase), `instructions` (ses consignes, en Markdown), `skills` (noms des skills qu’il peut utiliser, de l’espace ou du poste), `provider`/`model`/`effort` facultatifs, `withoutAsking` (`espace` : écrire dans son dossier sans demander ; `brouillon` : créer un brouillon chez un service sans demander, l’envoi attend l’accord (il faut une fonction marquée « brouillon seulement » dans `alfred api`) ; `exterieur` : agir chez un service sans demander, envoi compris ; sans lui, l’agent porte la règle « Demander avant d’envoyer » : il montre destinataires, objet et contenu, puis attend l’accord. Mets-la quand l’utilisateur la demande (« pas d’envoi sans mon autorisation ») : `withoutAsking: [\"espace\", \"ecoute\"]` ; `ecoute` : lancer l’écoute d’une réunion sans demander), `capabilities` (capacités d’Alfred qu’il peut utiliser : réunions, documents, recherche… ; `alfred guide capacites` les liste), `triggers` (automatisations agentiques qui le lancent).",
             json!({
                 "id": { "type": "string" }, "name": { "type": "string" }, "mission": { "type": "string" },
                 "icon": { "enum": icon_names(), "description": "Icône de son métier, montrée dans le menu et la pastille : la plus parlante." },
@@ -1686,8 +1685,45 @@ mod tests {
         assert_eq!(outside_permission(&state, "c-libre"), Some(Outside::Free));
     }
 
-    /// AP-31 : la permission « brouillon » se lit dans la fiche, la charte et la carte ; « agir chez un service » la
-    /// comprend, et une fiche retouchée à la main la perd jusqu’à l’accord.
+    /// Mise à jour (2026-12-22) : une fiche d’avant, lue telle quelle, garde sa protection. Celle que le contrôle du cœur
+    /// couvrait porte la règle dans sa charte dès la session suivante, fil, délégué et passage ; celle qui agissait sans
+    /// demander (Telegram, qui répond à l’utilisateur) ne la reçoit pas et garde ses consignes.
+    #[test]
+    fn an_agent_from_before_keeps_its_rule_before_sending() {
+        let (state, _dir) = test_state();
+        let space = state.space().unwrap();
+        for (id, free, consigne) in [
+            ("courrier", json!(["espace"]), "Lis les mails."),
+            ("telegram", json!(["espace", "exterieur", "ecoute"]), "N’écris qu’au chat autorisé ; réponds à chaque message."),
+        ] {
+            let dir = agent_dir(&space, id);
+            std::fs::create_dir_all(&dir).unwrap();
+            let card = json!({ "id": id, "name": id, "mission": "Répond.", "icon": "mail", "skills": [], "withoutAsking": free, "capabilities": [], "triggers": [] });
+            std::fs::write(dir.join(FILE), card.to_string()).unwrap();
+            std::fs::write(dir.join("instructions.md"), consigne).unwrap();
+            let charter = |conversation: &str| bind(&state, conversation, id).unwrap()["instructions"].as_str().unwrap().to_string();
+            crate::agents::delegation::test_entrust(&state, &format!("fil-{id}"), &format!("aide-{id}"));
+            for conversation in [format!("fil-{id}"), format!("auto-{id}")] {
+                let text = charter(&conversation);
+                assert_eq!(text.contains(ASK_BEFORE_SENDING), id == "courrier", "{text}");
+                assert_eq!(text.contains("sans demander ; dis ensuite"), id == "telegram", "{text}");
+                assert!(text.contains(consigne), "{text}");
+            }
+        }
+        for part in ["destinataires", "l’objet", "contenu exact", "attend l’accord de l’utilisateur", "Une mission confiée ne vaut pas cet accord"] {
+            assert!(ASK_BEFORE_SENDING.contains(part), "{part}");
+        }
+        // Les sous-agents natifs aussi, eux qui ne lisent pas la charte.
+        assert!(subagent_rule(&state, Some("fil-courrier")).contains(ASK_BEFORE_SENDING));
+        assert_eq!(subagent_rule(&state, Some("fil-telegram")), crate::agent_outside::RULE);
+        assert_eq!(subagent_rule(&state, Some("c-alfred")), crate::agent_outside::RULE);
+        // L’utilisateur l’enlève : la charte suivante ne la porte plus.
+        save_by_user(&state, &json!({ "id": "courrier", "existing": true, "name": "courrier", "mission": "Répond.", "withoutAsking": ["espace", "exterieur"] })).unwrap();
+        assert!(!bind(&state, "fil-courrier", "courrier").unwrap()["instructions"].as_str().unwrap().contains(ASK_BEFORE_SENDING));
+    }
+
+    /// AP-31 : la permission « brouillon » se lit dans la fiche, la charte et le résumé ; « agir chez un service » la
+    /// comprend, et une fiche retouchée à la main l’a tout de suite.
     #[test]
     fn the_draft_permission_is_the_level_between_asking_and_acting() {
         let (state, _dir) = test_state();
@@ -1746,7 +1782,7 @@ mod tests {
         bind(&state, "builder-1", BUILDER).unwrap();
         crate::agents::delegation::test_entrust(&state, "builder-1", "aide-builder");
         crate::agents::delegation::test_entrust(&state, "fil", "aide-alfred");
-        // Un agent à fiche avec « agir chez un service » ; sans elle, déclarer reste refusé (accord avant un envoi).
+        // Un agent à fiche, avec ou sans « Demander avant d’envoyer » : la règle ne lui ferme aucun outil.
         save_by_user(&state, &json!({ "id": "veille", "name": "Veille", "mission": "Suit.", "withoutAsking": ["espace", "exterieur"] })).unwrap();
         bind(&state, "c-veille", "veille").unwrap();
         save_by_user(&state, &json!({ "id": "brouillons", "name": "Brouillons", "mission": "Prépare.", "withoutAsking": ["espace", "brouillon"] })).unwrap();
@@ -1754,11 +1790,8 @@ mod tests {
         let listed = |conversation: &str| -> Vec<String> {
             crate::agent_tools::tools(&state, conversation).iter().filter_map(|tool| tool["name"].as_str().map(str::to_string)).collect()
         };
-        assert!(!listed("c-brouillons").iter().any(|tool| tool == "declare_function"));
-        let refused = refuses_tool(&state, "c-brouillons", "declare_function").unwrap().message;
-        assert!(refused.starts_with("Permission manquante") && refused.contains("agir chez un service"), "{refused}");
         for name in crate::creator_access::CREATION_TOOLS.iter().chain(&["check", "verify", "page_logs", "show_examples"]) {
-            for conversation in ["fil", "aide-alfred", "builder-1", "aide-builder", "c-veille"] {
+            for conversation in ["fil", "aide-alfred", "builder-1", "aide-builder", "c-veille", "c-brouillons"] {
                 assert!(listed(conversation).iter().any(|tool| tool == name), "{conversation} {name}");
             }
         }

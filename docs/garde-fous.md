@@ -110,7 +110,7 @@ consigne quand la colonne le dit.
 | Automatisation qui attend l’accord de son agent (A-33) | Validée avec la carte de l’agent | « À corriger » tant que l’agent n’existe pas ; elle part seule dès qu’il existe |
 | Script d’automatisation modifié | Le passage suivant ne partait pas | Il part avec le nouveau code |
 | Correction de la revue (A-29) : « Appliquer », « Refuser » | `automations.applyProposal`, `automations.declineProposal` | Appliquée tout de suite ; la version d’avant est au Journal |
-| Script gardé d’un agent (`kept_scripts`), changé après son accord | Revenait à valider | Reste accepté. Voir l’exception 2 pour la première fois |
+| Script gardé d’un agent (`kept_scripts`), changé après son accord | Revenait à valider | Reste accepté. Un nouveau script est accepté tout de suite ; en « Accord à chaque action », celui qui écrit attend une fois |
 
 Effets sur ce qui existe déjà :
 
@@ -119,22 +119,47 @@ Effets sur ce qui existe déjà :
 - Ne sont pas des validations, et restent : une fiche incomplète (sans consigne ni skill), un planning illisible, une
   fonction absente. L’erreur dit quoi corriger.
 
-## Exceptions gardées par Alexandre
+## Gardé par Alexandre : la carte d’« Accord à chaque action »
 
-Réponse du 2026-12-22. Carte d’« Accord à chaque action », « selon si tu choisis ce mode, oui ». Accord avant un envoi : « oui,
-on garde ça. […] ça je l’indique dans l’agent. […] C’est pas forcément un truc à mettre dans Alfred ». L’accord avant un
-envoi suit donc la fiche de chaque agent, jamais une règle générale d’Alfred. C’est déjà le cas : il ne vaut que pour un
-agent dont la fiche n’a pas « agir chez un service ». La même règle écrite dans les consignes de l’agent reste une consigne :
-le cœur ne la contrôle pas.
+Réponse du 2026-12-22 : « selon si tu choisis ce mode, oui ». Dans ce mode, Alfred garde ses cartes pour `edit_module`,
+`validate_client`, `grant_access`, `vault_store`, les écritures de Code Mode et la première version d’un script gardé qui
+écrit. Aucune pour un agent ou une automatisation. Le harnais montre ses propres accords. « Libre dans ses dossiers » garde
+aussi la carte d’une écriture de Code Mode chez un service : c’est le sens de ce mode, le même pour Alfred et les agents.
 
-| N° | Exception | Ce qui reste |
+## L’accord avant un envoi est une règle de l’agent
+
+Réponse du 2026-12-22 : « oui, on garde ça. […] ça je l’indique dans l’agent : je lui dis pas d’envoi sans mon autorisation.
+C’est pas forcément un truc à mettre dans Alfred. »
+
+- **Où.** La limite « Demander avant d’envoyer » de la fiche (Réglages › Agents), visible et modifiable. Dans le fichier :
+  `withoutAsking` sans `exterieur`. L’utilisateur peut aussi le dire à l’agent, qui le garde dans ses règles de travail
+  (`alfred agent_rules`), ou l’écrire dans ses consignes, par exemple pour certains destinataires seulement.
+- **Ce que fait l’agent qui la porte.** Il montre destinataires, objet et contenu exact, puis attend l’accord. Toute retouche
+  redemande l’accord. Une mission confiée ne le remplace pas. Le texte est dans sa charte, le même pour Claude Code, Codex et
+  OpenCode (`agent_roster::ASK_BEFORE_SENDING`).
+- **Celui qui ne la porte pas** envoie selon ses permissions et l’autonomie choisie.
+- **Nouvel agent.** Sans la règle. Alfred la met si l’utilisateur la demande.
+- **Limite.** C’est une consigne : plus rien ne retient un agent qui ne la suivrait pas, sauf les cartes de l’autonomie
+  choisie.
+
+Contrôles codés retirés :
+
+| Contrôle | Où (avant) | Après |
 | --- | --- | --- |
-| 1 | « Accord à chaque action », choisi par Alexandre sur un fil | Cartes d’Alfred pour `edit_module`, `validate_client`, `grant_access`, `vault_store` et les écritures de Code Mode. Plus aucune pour un agent ou une automatisation. Le harnais montre ses propres accords |
-| 2 | Accord avant un envoi à l’extérieur (mail, ticket) quand la fiche n’a pas « agir chez un service » | Carte de Code Mode, surveillance des commandes d’envoi (`agent_outside.rs`), `modules/` en lecture seule et pas de déclaration de fonction pour cet agent, premier accord d’un script gardé qui écrit. Tout nouvel agent a la permission : il n’a aucune de ces cartes |
+| Commande d’envoi d’un skill : carte, ou refus dans un passage, même en Autonomie totale | hook `PreToolUse` de Claude Code, accords de Codex et d’OpenCode, `Watch::asks`, `approve_send` | Supprimé ; règle dans la charte |
+| Écriture chez un service par Code Mode : carte même en Autonomie totale | `write_without_card` | L’autonomie choisie décide, comme pour Alfred |
+| Passage d’un agent « brouillon » : carte pour le reste | `code_mode.rs` (AP-32) | Supprimé ; règle dans la charte |
+| Pages, fonctions et modules fermés, `modules/` en lecture seule | `refuses_tool`, `protected_dirs` | Supprimé. Les dossiers en lecture seule choisis par Alexandre restent |
 
-Limite de l’exception 2 : sans validation des fiches, un agent peut s’ajouter « agir chez un service » (par
-`propose_agent`, ou en changeant son `agent.json`). L’accord avant un envoi retient donc une erreur, plus un agent qui
-veut passer. C’est la suite directe de « on ne valide pas un agent ».
+**Mise à jour des agents existants.** Aucune protection perdue en silence : tout agent que le contrôle retenait est, par
+définition, un agent dont la fiche porte déjà cette limite. Il reçoit le texte complet dans sa charte dès sa session suivante.
+Rien n’est écrit dans les fiches. Agents d’Alexandre, lus le 2026-12-22 sans rien envoyer :
+
+| Agent | Règle sur la fiche | Ce que disent ses consignes | Effet |
+| --- | --- | --- | --- |
+| Gmail (`courrier`) | Oui | « Avant tout envoi, montre le message complet » et attends l’accord | Couvert deux fois |
+| iMessage | Non | Vers le numéro d’Alexandre : sans demander. Tout autre destinataire : message complet, puis accord | Inchangé ; ses consignes passent avant |
+| Telegram | Non | N’écrit qu’au chat autorisé d’Alexandre | Inchangé : il répond sans accord |
 
 ## Encore là, à signaler
 
@@ -164,9 +189,9 @@ demande d’Alexandre. Aucun n’a gêné un travail dans l’historique, sauf l
 
 | N° | Garde-fou | Première décision | Après « juste les garde-fous du harnais » |
 | --- | --- | --- | --- |
-| 1 | Envoi sans « agir chez un service » | Gardé | Gardé, réglé par la fiche de chaque agent (exception 2) |
+| 1 | Envoi sans « agir chez un service » | Gardé | Règle de l’agent, sur sa fiche ; contrôle codé retiré |
 | 2 | Dossiers hors de l’espace | Gardé | Gardé : frontière |
-| 3 | `modules/` en lecture seule pour un agent de métier | Gardé | Retiré, sauf pour un agent sans « agir chez un service » (exception 2) |
+| 3 | `modules/` en lecture seule pour un agent de métier | Gardé | Retiré |
 | 4 | Bac à sable d’OpenCode | Gardé | Gardé |
 | 5 | Script d’automatisation modifié à revalider | Gardé | Retiré |
 | 6 | Correction de la revue sous accord | Gardé | Retiré |

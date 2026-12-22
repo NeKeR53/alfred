@@ -68,7 +68,6 @@ fn a_run_keeps_what_the_card_grants() {
     assert_eq!(run.granted(), thread.granted());
     assert_eq!(run.skill_dirs, thread.skill_dirs);
     assert_eq!(run.denied_dirs, thread.denied_dirs, "les limites de la fiche y valent aussi");
-    assert_eq!(run.protected_dirs, thread.protected_dirs);
     assert_eq!(run.fenced_agent, thread.fenced_agent);
     // Un passage d’Alfred lui-même garde ses skills ; une page reste tenue à son module.
     passage(&state, "auto-alfred");
@@ -209,11 +208,13 @@ fn nobody_waits_for_a_card_in_a_run() {
     // Limite choisie à la main : refusé, avec la commande et la raison.
     let refused = ask("auto-carte", Autonomy::Workspace, command).unwrap().unwrap_err();
     assert!(refused.contains("Seulement dans son dossier"), "{refused}");
-    std::fs::create_dir_all(cwd.join("modules/notes")).unwrap();
-    let limited = options(&state, "auto-carte", Autonomy::Ask);
-    let module = answer(&state, Some("auto-carte"), Autonomy::Ask, &Limits::of(&limited), Request::Command { command: "rm -r modules/notes", cwd: &cwd });
+    // Dossier donné en lecture seule par la fiche : la frontière tient aussi dans un passage.
+    std::fs::create_dir_all(cwd.join("contrats/notes")).unwrap();
+    let mut limited = options(&state, "auto-carte", Autonomy::Ask);
+    limited.agent_folders.push(crate::agent_skill_fence::AgentFolder { path: cwd.join("contrats"), writable: false });
+    let module = answer(&state, Some("auto-carte"), Autonomy::Ask, &Limits::of(&limited), Request::Command { command: "rm -r contrats/notes", cwd: &cwd });
     assert!(module.unwrap().unwrap_err().contains("lecture seule"));
     let said = take("auto-carte").unwrap();
-    assert!(said.contains("uvx outlook-cli list") && said.contains("rm -r modules/notes"), "{said}");
+    assert!(said.contains("uvx outlook-cli list") && said.contains("rm -r contrats/notes"), "{said}");
     assert!(take("auto-carte").is_none(), "dit une seule fois");
 }

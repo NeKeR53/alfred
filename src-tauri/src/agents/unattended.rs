@@ -29,8 +29,7 @@ pub struct Limits {
 impl Limits {
     pub fn of(options: &StartOptions) -> Self {
         let paths = |dirs: &[String]| dirs.iter().map(PathBuf::from).collect::<Vec<_>>();
-        let mut read_only = paths(&options.protected_dirs);
-        read_only.extend(options.agent_folders.iter().filter(|folder| !folder.writable).map(|folder| folder.path.clone()));
+        let read_only = options.agent_folders.iter().filter(|folder| !folder.writable).map(|folder| folder.path.clone()).collect();
         Self { denied: paths(&options.denied_dirs), read_only }
     }
 }

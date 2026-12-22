@@ -30,7 +30,7 @@ Prends les noms exacts des fonctions et de leurs champs dans la sortie d’`alfr
 
 ## Garder le calcul
 
-Un calcul qui revient souvent, ou que l’utilisateur veut garder, devient une fonction : `alfred run --again <id> --save module/nom`. Une lecture est acceptée d’office. Une écriture attend une première acceptation (page Activité), sauf en « Autonomie totale ». Avant de garder, généralise : chaque valeur en dur (identifiant, date, seuil, nom de projet, filtre) devient un paramètre lu dans `input`, déclaré par `--params '[{"id":"equipe","description":"Équipe suivie","default":"Data","example":"Ventes"}]'` (description et défaut obligatoires). Un script proche d’un script gardé est refusé : généralise celui-là et garde-le sous son nom (nouvelle version ; ses anciens tests doivent passer). `--new` seulement pour un script vraiment différent. Une fonction écrite à la main : `alfred guide fonction`.
+Un calcul qui revient souvent, ou que l’utilisateur veut garder, devient une fonction : `alfred run --again <id> --save module/nom`. Elle est acceptée d’office ; en « Accord à chaque action », une écriture attend une première acceptation (page Activité). Avant de garder, généralise : chaque valeur en dur (identifiant, date, seuil, nom de projet, filtre) devient un paramètre lu dans `input`, déclaré par `--params '[{"id":"equipe","description":"Équipe suivie","default":"Data","example":"Ventes"}]'` (description et défaut obligatoires). Un script proche d’un script gardé est refusé : généralise celui-là et garde-le sous son nom (nouvelle version ; ses anciens tests doivent passer). `--new` seulement pour un script vraiment différent. Une fonction écrite à la main : `alfred guide fonction`.
 
 ## Pour aller plus loin
 

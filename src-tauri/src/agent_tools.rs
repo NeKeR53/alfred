@@ -1192,10 +1192,8 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         list.extend(crate::agents::delegation::tools());
     }
     // Agents (AP-6 à AP-9) : liste, fiche, carnet, mission et échanges. Construire est le métier de Builder par
-    // consigne, plus par refus (garde-fous d’Alfred retirés le 2026-12-22) ; seul un agent sans « agir chez un service »
-    // ne déclare rien, pour l’accord avant un envoi.
+    // consigne, plus par refus (garde-fous d’Alfred retirés le 2026-12-22).
     if scope.is_none() {
-        list.retain(|tool| tool["name"].as_str().is_none_or(|name| crate::agent_roster::refuses_tool(state, conversation, name).is_none()));
         list.extend(crate::agent_roster::tools(state, conversation));
         // Demande de mission et dossiers accordés (AP-16).
         list.extend(crate::agent_missions::tools(state, conversation));
@@ -1709,9 +1707,6 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
     }
     let scope = tool_scope(state, conversation);
     if scope.is_none() {
-        if let Some(refused) = crate::agent_roster::refuses_tool(state, conversation, name) {
-            return Err(refused);
-        }
         if let Some(refused) = crate::agent_capabilities::refuses(state, conversation, name) {
             return Err(refused);
         }

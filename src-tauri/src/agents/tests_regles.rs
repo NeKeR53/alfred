@@ -34,7 +34,7 @@ fn gate(state: &Arc<AppState>, conversation: &str) -> Gate {
     apply_agent_fence(state, &mut options);
     options.watched = true;
     let watch = crate::agent_outside::Watch::of(state, &options).expect("session surveillée");
-    gate_of(state.clone(), Arc::new(watch))
+    gate_of(&watch)
 }
 
 /// Faux programme d’un skill, cherché avant ceux du poste. Un nom par test : les tests tournent ensemble.
@@ -52,28 +52,22 @@ fn words(list: &[&str]) -> Vec<String> {
     list.iter().map(|word| word.to_string()).collect()
 }
 
-/// La commande du skill coché passe ; une autre commande non. Un envoi garde l’accord que la fiche demande, et seulement
-/// celui-là : avec « agir chez un service », aucune carte.
+/// La commande du skill coché passe, envoi compris ; une autre commande non. Avec ou sans « Demander avant d’envoyer » sur
+/// la fiche, le cœur ne juge plus l’envoi (2026-12-22) : la règle est dans la charte de l’agent, et seulement s’il la porte.
 #[test]
-fn the_skill_command_follows_the_rules_of_the_shell() {
-    let (state, _dir) = test_state();
-    let _bin = fake("atlsshell", "#!/bin/sh\necho ok\n");
-    jira(&state, "regles-shell", false, "atlsshell");
-    let gate = gate(&state, "regles-shell");
-    let read = check(&gate, "atlsshell", &words(&["issue", "get", "A-1"])).unwrap();
-    assert!(!read.asks, "une lecture n’attend rien");
-    assert!(check(&gate, "curl", &words(&["https://exemple.org"])).unwrap_err().message.contains("n’est pas la commande d’un skill"));
-    assert!(check(&gate, "olk", &words(&["send"])).is_err(), "skill non coché");
-    // La fiche demande un accord avant un envoi : la même carte que dans le shell.
-    assert!(check(&gate, "atlsshell", &words(&["message", "send", "A-1", "Fait"])).unwrap().asks);
-    // Avec « agir chez un service », l’envoi part sans carte, comme dans le shell.
-    let (state, _dir) = test_state();
-    jira(&state, "regles-libre", true, "atlsshell");
-    assert!(!check(&gate_of_free(&state), "atlsshell", &words(&["message", "send", "A-1", "Fait"])).unwrap().asks);
-}
-
-fn gate_of_free(state: &Arc<AppState>) -> Gate {
-    gate(state, "regles-libre")
+fn the_send_rule_lives_in_the_charter_and_not_in_the_core() {
+    for (conversation, free) in [("regles-shell", false), ("regles-libre", true)] {
+        let (state, _dir) = test_state();
+        let _bin = fake("atlsshell", "#!/bin/sh\necho ok\n");
+        jira(&state, conversation, free, "atlsshell");
+        let gate = gate(&state, conversation);
+        check(&gate, "atlsshell", &words(&["issue", "get", "A-1"])).unwrap();
+        check(&gate, "atlsshell", &words(&["message", "send", "A-1", "Fait"])).unwrap();
+        assert!(check(&gate, "curl", &words(&["https://exemple.org"])).unwrap_err().message.contains("n’est pas la commande d’un skill"));
+        assert!(check(&gate, "olk", &words(&["send"])).is_err(), "skill non coché");
+        let charter = crate::agent_roster::bind(&state, conversation, "jira").unwrap()["instructions"].as_str().unwrap().to_string();
+        assert_eq!(charter.contains(crate::agent_roster::ASK_BEFORE_SENDING), !free, "{charter}");
+    }
 }
 
 /// La commande admise tourne pour de bon, sans shell, dans le dossier de l’agent.

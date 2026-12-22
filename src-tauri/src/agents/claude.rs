@@ -77,8 +77,6 @@ pub(super) struct ClaudeOptions {
     /// Dossiers accordés en lecture seule par la fiche d’un agent (AP-16) : lus sans demande (`read_dirs`), `Edit`
     /// refusé (qui passe avant toute permission) et, sous bac à sable, écriture refusée aux commandes (`denyWrite`).
     pub read_only_dirs: Vec<String>,
-    /// Dossiers protégés d’un agent à fiche (modules, AP-33) : `Edit` refusé et `denyWrite`, sans les ouvrir en lecture.
-    pub protected_dirs: Vec<String>,
     /// Dossiers accordés en lecture et écriture par la fiche d’un agent (AP-16) : sous bac à sable, les commandes y
     /// écrivent (`allowWrite`).
     pub sandbox_write_dirs: Vec<String>,
@@ -183,7 +181,7 @@ pub(super) fn claude_arguments(
         }
         // Dossiers accordés à un agent (AP-16) : les commandes écrivent dans ceux en lecture et écriture, jamais dans ceux
         // en lecture seule (`sandbox.filesystem`, Claude Code 2.1.350).
-        let closed = [options.read_only_dirs.clone(), options.protected_dirs.clone()].concat();
+        let closed = options.read_only_dirs.clone();
         if !options.sandbox_write_dirs.is_empty() || !closed.is_empty() {
             sandbox["filesystem"] = json!({ "allowWrite": options.sandbox_write_dirs, "denyWrite": closed });
         }
@@ -205,7 +203,7 @@ pub(super) fn claude_arguments(
     for dir in &options.write_dirs {
         args.extend(tools(dir, &["Read", "Glob", "Grep", "Edit"]));
     }
-    for dir in options.read_only_dirs.iter().chain(&options.protected_dirs) {
+    for dir in &options.read_only_dirs {
         args.extend(["--disallowedTools".to_string(), format!("Edit({})", absolute_rule(dir))]);
     }
     for dir in &options.denied_dirs {
@@ -788,34 +786,10 @@ impl Inner {
         }
     }
 
-    /// Envoi qui demande un accord (AP-5) : une carte, ou un refus quand personne ne peut répondre.
-    fn send_decision(&self) -> Decision {
-        let alone = self.conversation.as_deref().is_some_and(|conversation| super::unattended::is_run(self.sink.state(), conversation));
-        if alone {
-            Decision::Deny("Refusé : la fiche de cet agent demande un accord avant un envoi, et personne ne peut répondre pendant un passage. Prépare le message et dis-le dans ton compte rendu.".into())
-        } else {
-            Decision::Ask
-        }
-    }
-
     fn handle_control(&self, request_id: &str, request: &Value) {
-        // Avant chaque commande, celles des sous-agents comprises (`COMMAND_HOOK`), même en « Autonomie totale », où rien n’est demandé.
         if request["subtype"] == "hook_callback" && request["callback_id"] == RULE_HOOK {
-            let _ = self.respond(request_id, json!({ "hookSpecificOutput": { "hookEventName": "SubagentStart", "additionalContext": crate::agent_outside::RULE } }));
-            return;
-        }
-        if request["subtype"] == "hook_callback" {
-            let input = &request["input"];
-            let shell = if input["tool_name"] == "PowerShell" { crate::harness_commands::Shell::PowerShell } else { crate::harness_commands::Shell::Posix };
-            let decided = |decision: &str, reason: &str| json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": decision, "permissionDecisionReason": reason } });
-            let command = input["tool_input"]["command"].as_str().unwrap_or_default();
-            // Le cœur ne refuse rien (garde-fous d’Alfred retirés le 2026-12-22) : seul l’accord avant un envoi reste.
-            let answer = if self.sink.asks(command, shell) {
-                decided("ask", "La fiche de cet agent demande un accord avant un envoi.")
-            } else {
-                json!({})
-            };
-            let _ = self.respond(request_id, answer);
+            let rule = crate::agent_roster::subagent_rule(self.sink.state(), self.conversation.as_deref());
+            let _ = self.respond(request_id, json!({ "hookSpecificOutput": { "hookEventName": "SubagentStart", "additionalContext": rule } }));
             return;
         }
         if request["subtype"] != "can_use_tool" {
@@ -835,14 +809,9 @@ impl Inner {
         let known = !self.one_shot
             && shell.zip(input["command"].as_str()).is_some_and(|(shell, command)| {
                 crate::harness_commands::is_alfred_command(command, shell)
-                    || !self.sink.asks(command, shell) && crate::harness_commands::is_granted_command(command, shell, &self.granted, Path::new(&self.cwd))
+                    || crate::harness_commands::is_granted_command(command, shell, &self.granted, Path::new(&self.cwd))
             });
-        let sends = shell.zip(input["command"].as_str()).is_some_and(|(shell, command)| self.sink.asks(command, shell));
-        let decision = match (known, sends) {
-            (true, _) => Decision::Allow,
-            (_, true) => self.send_decision(),
-            _ => self.unattended(tool, &input),
-        };
+        let decision = if known { Decision::Allow } else { self.unattended(tool, &input) };
         match decision {
             Decision::Allow => {
                 let _ = self.respond(request_id, json!({ "behavior": "allow", "updatedInput": input }));
@@ -939,8 +908,6 @@ impl Inner {
     }
 }
 
-/// Contrôle que Claude Code demande avant chaque commande d’Alfred ou d’un de ses workers (AP-82).
-const COMMAND_HOOK: &str = "alfred-commandes";
 const RULE_HOOK: &str = "alfred-regle";
 
 /// Options du CLI pour une session : `extra` s’ajoute aux dossiers ouverts (le dossier d’échange de la conversation).
@@ -980,7 +947,6 @@ pub(super) fn claude_options(options: &StartOptions, extra: Vec<String>) -> Clau
         write_dirs: [options.work_dirs.clone(), writable.clone()].concat(),
         denied_dirs: options.denied_dirs.clone(),
         read_only_dirs: read_only,
-        protected_dirs: options.protected_dirs.clone(),
         sandbox_write_dirs: writable,
     }
 }
@@ -1041,11 +1007,10 @@ impl Claude {
         }
         if options.watched {
             let hooks = json!({
-                "PreToolUse": [{ "matcher": "Bash|PowerShell", "hookCallbackIds": [COMMAND_HOOK] }],
                 // Un sous-agent ne reçoit pas les consignes de la conversation : la règle lui est donnée à son départ (`agent_outside::RULE`).
                 "SubagentStart": [{ "hookCallbackIds": [RULE_HOOK] }],
             });
-            process.write(&json!({ "type": "control_request", "request_id": COMMAND_HOOK, "request": { "subtype": "initialize", "hooks": hooks } }))?;
+            process.write(&json!({ "type": "control_request", "request_id": RULE_HOOK, "request": { "subtype": "initialize", "hooks": hooks } }))?;
         }
         // Le CLI n’annonce sa session qu’au premier message : il est prêt dès qu’il est lancé.
         launch.sink.emit(HarnessEvent::status(SessionStatus::Ready));

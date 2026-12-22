@@ -169,8 +169,6 @@ pub(super) fn skill_rules(scripts: &[String], cwd: &Path) -> Vec<Value> {
         .collect()
 }
 
-const SHELL: crate::harness_commands::Shell = if cfg!(windows) { crate::harness_commands::Shell::PowerShell } else { crate::harness_commands::Shell::Posix };
-
 #[derive(Default)]
 struct State {
     mapper: LiveMapper,
@@ -194,7 +192,7 @@ pub struct OpenCode {
     autonomy: Autonomy,
     conversation: Option<String>,
     limits: crate::agents::unattended::Limits,
-    /// Le cœur lit chaque commande (AP-82, `StartOptions::entrusts`).
+    /// Le cœur voit chaque commande.
     one_shot: bool,
     running: watch::Sender<bool>,
     send_lock: Mutex<()>,
@@ -380,13 +378,10 @@ impl OpenCode {
         let Some(request) = mapping::permission_request(data) else { return };
         let asker = data["sessionID"].as_str().unwrap_or(&self.id).to_owned();
         let shell = matches!(data["action"].as_str(), Some("shell" | "bash"));
-        // Envoi par un skill qui attend l’accord de l’utilisateur (AP-5).
-        let sends = shell && self.commands(data).any(|command| self.sink.asks(command, SHELL));
         // Passage d’automatisation : personne ne répond à une carte, le cœur répond (AP-68).
-        let (decision, reason) = match self.unattended(data, sends) {
+        let (decision, reason) = match self.unattended(data) {
             Some(Ok(())) => (Some("once"), None),
             Some(Err(reason)) => (Some("reject"), Some(reason)),
-            None if sends => (None, None),
             None => match (self.one_shot, self.autonomy) {
                 (false, Autonomy::Ask | Autonomy::Workspace) if shell && self.sink.watched() => (Some("once"), None),
                 (true, _) | (_, Autonomy::Workspace) => (Some("reject"), None),
@@ -410,19 +405,11 @@ impl OpenCode {
         }
     }
 
-    fn commands<'a>(&self, data: &'a Value) -> impl Iterator<Item = &'a str> {
-        data["resources"].as_array().into_iter().flatten().filter_map(Value::as_str)
-    }
-
     /// Réponse du cœur à une demande d’accord dans un passage d’automatisation ; `None` : quelqu’un peut répondre.
-    fn unattended(&self, data: &Value, sends: bool) -> Option<Result<(), String>> {
+    fn unattended(&self, data: &Value) -> Option<Result<(), String>> {
         use crate::agents::unattended::{answer, Request};
         if self.one_shot {
             return None;
-        }
-        if sends {
-            let alone = self.conversation.as_deref().is_some_and(|conversation| crate::agents::unattended::is_run(self.sink.state(), conversation));
-            return alone.then(|| Err("Refusé : la fiche de cet agent demande un accord avant un envoi, et personne ne peut répondre pendant un passage. Prépare le message et dis-le dans ton compte rendu.".to_string()));
         }
         // `external_directory` cite un dossier et son contenu (`/chemin/*`).
         let resources: Vec<String> = data["resources"]
@@ -668,7 +655,6 @@ fn enclosed(launch: &Launch, agent: &str, server_dir: &Path) -> AppResult<Option
     // Modules (AP-33) : dossiers en lecture seule du bac à sable. Sous Windows, un accès en lecture sous un dossier écrit
     // ne retire rien : seules les règles de session y ferment l’outil d’écriture.
     if cfg!(not(windows)) {
-        granted.extend(folders(&options.protected_dirs, false));
     }
     // Les dossiers d’échange des conversations : la capture d’écran d’une page y arrive, et l’agent la relit.
     granted.push(AgentFolder { path: launch.state.data_dir.join("echanges"), writable: true });
@@ -815,7 +801,6 @@ async fn open_session(
         }
     }
     // Dernières règles : rien ne les rouvre.
-    rules.extend(enclosure::protected_rules(&options.protected_dirs.iter().map(PathBuf::from).collect::<Vec<_>>(), cwd));
     rules.extend(enclosure::denied_rules(&options.denied_dirs.iter().map(PathBuf::from).collect::<Vec<_>>(), cwd));
     rules.extend(skill_denial(options));
     let id = match &options.resume_session_id {

@@ -120,7 +120,7 @@ fn a_card_delegate_keeps_the_card_perimeter_on_every_harness() {
                 assert!(has(&factures_text, "deny") && has(&rapports_text, "allow"), "{rules:?}");
             }
         }
-        // Capacités et permissions de la fiche : Documents seulement, écriture chez un service sur accord (AP-5).
+        // Capacités et permissions de la fiche : Documents seulement, règle « Demander avant d’envoyer ».
         assert!(crate::agent_capabilities::refuses(&state, &child, "meeting_start").is_some());
         assert!(crate::agent_capabilities::refuses(&state, &child, "read_document").is_none());
         assert_eq!(crate::agent_roster::outside_permission(&state, &child), Some(crate::agent_roster::Outside::Asks));

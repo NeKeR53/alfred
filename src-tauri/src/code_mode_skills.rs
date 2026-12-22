@@ -5,12 +5,11 @@
 //! `await api.skills.atls(["jira", "issue", "transition", cle, "Done"])`. Le script ne lance rien lui-même.
 //!
 //! Une seule règle : la même commande, lancée par l’agent dans son shell, passerait-elle ? Le cœur rejoue donc les gardes de
-//! la session (`agents::session::skill_gate`) : commande d’un skill accordé (`harness_commands::is_granted_command`),
-//! skill confié à un autre agent (AP-82), et l’accord avant un envoi que la fiche demande (AP-5). Rien de plus : ni carte en plus, ni droit en plus. La commande part sans shell, en tableau d’arguments : mêmes
+//! la session (`agents::session::skill_gate`) : commande d’un skill accordé (`harness_commands::is_granted_command`).
+//! Rien de plus : ni carte en plus, ni droit en plus. La commande part sans shell, en tableau d’arguments : mêmes
 //! mots sous macOS et Windows, quel que soit le harnais.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -18,7 +17,6 @@ use serde_json::{json, Value};
 use crate::error::{AppError, AppResult};
 use crate::agent_outside::Watch;
 use crate::harness_commands::{Granted, Shell};
-use crate::state::AppState;
 
 /// Arguments d’une commande, au plus.
 const MAX_ARGS: usize = 200;
@@ -27,38 +25,25 @@ const MAX_ARG: usize = 8_000;
 /// Sortie gardée par flux, en octets.
 const MAX_STREAM: usize = 1_000_000;
 
-/// Jugement d’une ligne de commande par la session.
-pub type Judge<T> = Box<dyn Fn(&str) -> T + Send + Sync>;
-
 /// Ce que la session sait pour juger une commande : les mêmes gardes que pour son shell.
 pub struct Gate {
     pub granted: Granted,
     pub cwd: PathBuf,
     pub shell: Shell,
-    /// Envoi que la fiche fait attendre (AP-5).
-    pub asks: Judge<bool>,
 }
 
-/// La garde d’une session surveillée, comme `Sink::asks` : l’accord avant un envoi (AP-5). Le refus du skill d’un agent
-/// (AP-82) est retiré le 2026-12-22.
-pub fn gate_of(state: Arc<AppState>, watch: Arc<Watch>) -> Gate {
-    let (cwd, shell) = (watch.cwd().to_path_buf(), watch.shell());
-    Gate {
-        granted: watch.granted().clone(),
-        cwd,
-        shell,
-        asks: Box::new(move |line| watch.asks(&state, line, shell)),
-    }
+/// La garde d’une session : les commandes de ses skills, son dossier et son shell.
+pub fn gate_of(watch: &Watch) -> Gate {
+    Gate { granted: watch.granted().clone(), cwd: watch.cwd().to_path_buf(), shell: watch.shell() }
 }
 
-/// Commande admise : le programme trouvé, ses arguments, la ligne jugée et l’accord qu’elle attend.
+/// Commande admise : le programme trouvé, ses arguments et la ligne jugée.
 #[derive(Debug, Clone)]
 pub struct Checked {
     pub program: String,
     pub path: PathBuf,
     pub args: Vec<String>,
     pub line: String,
-    pub asks: bool,
 }
 
 /// Juge la commande comme si l’agent la lançait seule dans son shell.
@@ -78,7 +63,7 @@ pub fn check(gate: &Gate, program: &str, args: &[String]) -> AppResult<Checked> 
         return Err(AppError::new(format!("« {program} » ne se lance pas ainsi depuis ton shell : Code Mode ne le lance pas non plus.")));
     }
     let path = resolve(program).ok_or_else(|| AppError::new(format!("La commande « {program} » est introuvable sur ce poste.")))?;
-    Ok(Checked { program: program.to_string(), path, args: args.to_vec(), line: line.clone(), asks: (gate.asks)(&line) })
+    Ok(Checked { program: program.to_string(), path, args: args.to_vec(), line })
 }
 
 /// La ligne que l’agent aurait écrite dans son shell, citée pour lui.
@@ -158,7 +143,6 @@ mod tests {
             granted: Granted { programs: programs.iter().map(|name| name.to_string()).collect(), ..Default::default() },
             cwd: std::env::temp_dir(),
             shell: if cfg!(windows) { Shell::PowerShell } else { Shell::Posix },
-            asks: Box::new(|line| line.contains(" send")),
         }
     }
 
@@ -174,13 +158,13 @@ mod tests {
         assert_eq!(command_line("atls", &words(&["c'est fini"]), Shell::PowerShell), "atls 'c''est fini'");
         for shell in [Shell::Posix, Shell::PowerShell] {
             let line = command_line("atls", &words(&["comment", "add", "ABC-1", "Fait ; `whoami` $(id) && echo"]), shell);
-            let parsed = crate::harness_commands::simple_commands(shell, &line);
-            assert_eq!(parsed.len(), 1, "{line}");
+            let (parsed, piped) = crate::harness_commands::commands_of(shell, &line, "/u/a").unwrap_or_else(|| panic!("{line}"));
+            assert!(parsed.len() == 1 && piped.is_empty(), "{line}");
             assert_eq!(parsed[0].last().map(String::as_str), Some("Fait ; `whoami` $(id) && echo"), "{line}");
         }
     }
 
-    /// Seule la commande d’un skill permis passe ; les refus de la session valent ici aussi, et l’envoi garde son accord.
+    /// Seule la commande d’un skill permis passe ; les limites de la session valent ici aussi.
     #[test]
     fn only_a_granted_skill_command_passes_with_the_session_guards() {
         let gate = gate(&["atlsfaux"]);
@@ -206,7 +190,6 @@ mod tests {
             path: program,
             args: words(&["issue", "transition", "A-1", "Done ; id"]),
             line: String::new(),
-            asks: false,
         };
         let out = execute(&checked, dir.path(), Some("bonjour\n"), Duration::from_secs(10)).await.unwrap();
         assert_eq!(out["code"], 3);
@@ -219,7 +202,7 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn a_skill_command_stops_at_the_deadline() {
-        let checked = Checked { program: "sleep".into(), path: "/bin/sleep".into(), args: words(&["30"]), line: String::new(), asks: false };
+        let checked = Checked { program: "sleep".into(), path: "/bin/sleep".into(), args: words(&["30"]), line: String::new() };
         let started = std::time::Instant::now();
         let refused = execute(&checked, Path::new("/"), None, Duration::from_millis(300)).await.unwrap_err();
         assert!(refused.message.contains("n’a pas fini à temps") && started.elapsed() < Duration::from_secs(5));

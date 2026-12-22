@@ -2609,8 +2609,12 @@ agent puisse évoluer dans son contexte, son périmètre. » Suit le retrait d�
     construction, de travail long ni de `delegate --agent`, plus de rappel au 7ᵉ appel, plus de limite de 5 tâches par
     passage (AP-25).
   - Maquette avant une page (AP-57) : plus de verrou sur `place_page` ; la consigne reste chez Builder et dans les guides.
-  - Restent le bac à sable du harnais, réglé par la fiche, et deux exceptions gardées par Alexandre : les autres
-    cartes d’« Accord à chaque action », et l’accord avant un envoi, réglé par la fiche de chaque agent. Liste : `docs/garde-fous.md`.
+  - Restent le bac à sable du harnais, réglé par la fiche, et les autres cartes d’« Accord à chaque action ».
+- **L’accord avant un envoi est une règle de l’agent (réponse d’Alexandre, 2026-12-22).** « Ça je l’indique dans l’agent : je
+  lui dis pas d’envoi sans mon autorisation. » La limite « Demander avant d’envoyer » de la fiche met la règle dans la charte
+  de l’agent : montrer destinataires, objet et contenu, puis attendre l’accord, même pour une mission confiée. Le cœur ne la
+  contrôle plus. Remplace la carte d’AP-5 en Autonomie totale, AP-32 (brouillon dans un passage) et AP-33 (`modules/` fermé).
+  Un agent sans cette limite (iMessage, Telegram) ne change pas. Détail : `docs/garde-fous.md`.
 
 ### AP-94. Un passage d’automatisation transmet une demande à Alfred
 

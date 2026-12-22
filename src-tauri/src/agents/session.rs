@@ -149,7 +149,7 @@ pub struct StartOptions {
     /// (`agent_reserved`). Rien n’est refusé. Fixé par le cœur.
     #[serde(skip)]
     pub entrusts: bool,
-    /// Le cœur lit chaque commande de skill de la session (AP-82, accord avant un envoi d’AP-5, `agent_outside`) : toute
+    /// Le cœur connaît les commandes de skill de la session (`agent_outside`), pour Code Mode et les passages : toute
     /// conversation, sauf un appel unique et une page. Fixé par le cœur.
     #[serde(skip)]
     pub watched: bool,
@@ -175,9 +175,6 @@ pub struct StartOptions {
     /// Dossiers accordés par la fiche de l’agent (AP-16), lecture seule ou lecture-écriture.
     #[serde(skip)]
     pub agent_folders: Vec<crate::agent_skill_fence::AgentFolder>,
-    /// Dossiers des modules et de leurs skills : un agent à fiche les lit, sans y écrire (AP-33).
-    #[serde(skip)]
-    pub protected_dirs: Vec<String>,
 }
 
 /// Consignes du début d’une session Claude Code, avant celles d’une session neuve. Si celle-ci ne s’ouvre pas,
@@ -380,7 +377,7 @@ pub struct Sink {
     handle: String,
     /// Appels à `alfred plan`, dont seul le plan se montre.
     plan_calls: Arc<Mutex<PlanCalls>>,
-    /// Ce que le cœur sait pour juger les commandes de skill de la session (AP-82, AP-5).
+    /// Ce que le cœur sait des commandes de skill de la session.
     watch: Option<Arc<crate::agent_outside::Watch>>,
     /// Sous-agents natifs au travail : les workers de la conversation (AP-87).
     workers: Arc<Mutex<std::collections::HashSet<String>>>,
@@ -390,11 +387,6 @@ impl Sink {
     /// Le cœur lit-il chaque commande de cette session, même là où le harnais ne demande rien ?
     pub fn watched(&self) -> bool {
         self.watch.is_some()
-    }
-
-    /// Envoi par la commande d’un skill qui attend l’accord de l’utilisateur (AP-5) : jamais accepté d’office.
-    pub fn asks(&self, command: &str, shell: crate::harness_commands::Shell) -> bool {
-        self.watch.as_ref().is_some_and(|watch| watch.asks(&self.state, command, shell))
     }
 
     pub fn state(&self) -> &AppState {
@@ -600,7 +592,7 @@ pub fn harness_of(state: &AppState, conversation: &str) -> Option<Harness> {
 pub fn skill_gate(state: &AppState, conversation: &str) -> Option<crate::code_mode_skills::Gate> {
     let entry = entry_of(state, conversation)?;
     let watch = entry.sink.watch.clone()?;
-    Some(crate::code_mode_skills::gate_of(entry.sink.state.clone(), watch))
+    Some(crate::code_mode_skills::gate_of(&watch))
 }
 
 /// Tour de la conversation auquel l’agent travaille (`TASK_TURN`, `MISSION_TURN`… de la coquille) ; `None` sans session.
@@ -840,12 +832,6 @@ pub(super) fn apply_agent_fence(state: &AppState, options: &mut StartOptions) {
     let text = |dirs: &[PathBuf]| dirs.iter().map(|dir| dir.to_string_lossy().to_string()).collect::<Vec<_>>();
     options.skill_dirs = text(&fence.allowed);
     options.denied_dirs = text(&fence.denied);
-    // `modules/` en lecture seule seulement pour un agent sans « agir chez un service » : sinon il marquerait
-    // « brouillon » une fonction qui envoie, et passerait l’accord avant un envoi (AP-33, AP-5). Avec cette permission,
-    // le harnais n’a pas de clôture de plus (2026-12-22).
-    let free = options.conversation.as_deref().and_then(|conversation| crate::agent_roster::outside_permission(state, conversation))
-        == Some(crate::agent_roster::Outside::Free);
-    options.protected_dirs = if free { Vec::new() } else { text(&fence.protected) };
     options.fenced_agent = Some(fence.agent.clone());
     options.agent_folders = fence.folders.clone();
     options.skill_scripts = fence.scripts;

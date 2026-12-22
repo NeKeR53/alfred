@@ -91,102 +91,15 @@ pub fn unwrapped(command: &str, shell: Shell) -> (Shell, String) {
     }
 }
 
-/// Mots qui précèdent un programme sans en être un.
-const BEFORE_A_PROGRAM: [&str; 18] =
-    ["sudo", "env", "exec", "nohup", "time", "eval", "builtin", "command", "do", "then", "else", "elif", "if", "while", "until", "!", "return", "in"];
-
-/// Toutes les commandes simples d’un script, pour REFUSER l’une d’elles : large, à l’inverse de `commands_of`, qui n’accepte
-/// que ce qu’il comprend en entier. Entre aussi dans `$(…)` et dans `bash -c "…"`.
-pub fn simple_commands(shell: Shell, script: &str) -> Vec<Vec<String>> {
-    let mut found = Vec::new();
-    collect_commands(shell, script, 0, &mut found);
-    found
-}
-
-fn collect_commands(shell: Shell, script: &str, depth: usize, found: &mut Vec<Vec<String>>) {
-    if depth > 4 {
-        return;
-    }
-    let power = shell == Shell::PowerShell;
-    let mut commands: Vec<Words> = vec![Vec::new()];
-    let mut inner: Vec<String> = Vec::new();
-    let mut word: Option<String> = None;
-    let mut chars = script.chars().peekable();
-    let push = |commands: &mut Vec<Words>, word: &mut Option<String>| commands.last_mut().into_iter().for_each(|words| words.extend(word.take()));
-    while let Some(c) = chars.next() {
-        match c {
-            '\'' => word.get_or_insert_default().extend(chars.by_ref().take_while(|c| *c != '\'')),
-            '"' => {
-                let mut text = String::new();
-                while let Some(c) = chars.next() {
-                    match c {
-                        '"' => break,
-                        '\\' if !power => text.extend(chars.next()),
-                        c => text.push(c),
-                    }
-                }
-                // Une substitution entre guillemets s’exécute.
-                for (at, _) in text.match_indices("$(") {
-                    inner.push(text[at + 2..].trim_end_matches(')').to_string());
-                }
-                if !power {
-                    inner.extend(text.split('`').skip(1).step_by(2).map(str::to_string));
-                }
-                word.get_or_insert_default().push_str(&text);
-            }
-            '\\' if !power => match chars.next() {
-                Some('\n') | None => {}
-                Some(c) => word.get_or_insert_default().push(c),
-            },
-            ' ' | '\t' => push(&mut commands, &mut word),
-            '`' if power => word.get_or_insert_default().extend(chars.next()),
-            ';' | '|' | '&' | '\n' | '\r' | '(' | ')' | '{' | '}' | '`' => {
-                push(&mut commands, &mut word);
-                commands.push(Vec::new());
-            }
-            c => word.get_or_insert_default().push(c),
-        }
-    }
-    push(&mut commands, &mut word);
-    for words in commands {
-        let start = words
-            .iter()
-            .position(|word| {
-                let assigned = word.split_once('=').is_some_and(|(name, _)| !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
-                !assigned && !BEFORE_A_PROGRAM.contains(&word.to_lowercase().as_str())
-            })
-            .unwrap_or(words.len());
-        let mut words = words[start..].to_vec();
-        // PowerShell : `$mails = olk list`.
-        if power && words.len() > 2 && words[0].starts_with('$') && words[1] == "=" {
-            words.drain(..2);
-        }
-        let Some(program) = words.first() else { continue };
-        let nested = match program_name(program).as_str() {
-            "bash" | "zsh" | "sh" | "dash" => words.iter().position(|word| word.starts_with('-') && !word.starts_with("--") && word.ends_with('c')).map(|at| (Shell::Posix, at)),
-            "powershell" | "pwsh" => words.iter().position(|word| matches!(word.to_lowercase().as_str(), "-command" | "-c")).map(|at| (Shell::PowerShell, at)),
-            "cmd" => words.iter().position(|word| matches!(word.to_lowercase().as_str(), "/c" | "/k")).map(|at| (Shell::PowerShell, at)),
-            _ => None,
-        };
-        match nested {
-            Some((shell, at)) => collect_commands(shell, &words[at + 1..].join(" "), depth + 1, found),
-            None => found.push(words),
-        }
-    }
-    for script in inner {
-        collect_commands(shell, &script, depth + 1, found);
-    }
-}
-
 /// Une commande simple : ses mots, sans rien que le shell exécuterait en plus.
-type Words = Vec<String>;
+pub(crate) type Words = Vec<String>;
 
 /// Sorties d’erreur jointes ou jetées : elles ne touchent à aucun fichier.
 const HARMLESS_REDIRECTIONS: [&str; 3] = ["2>&1", "2>/dev/null", "2>$null"];
 
 /// Découpe `script` en commandes qui se suivent (`&&`, `;`), puis les filtres que la dernière traverse (`|`). `None` dès
 /// qu’il y a autre chose : redirection vers un fichier, sous-commande, variable autre que le dossier de l’utilisateur.
-fn commands_of(shell: Shell, script: &str, home: &str) -> Option<(Vec<Words>, Vec<Words>)> {
+pub(crate) fn commands_of(shell: Shell, script: &str, home: &str) -> Option<(Vec<Words>, Vec<Words>)> {
     let power = shell == Shell::PowerShell;
     let mut commands: Vec<Words> = vec![Vec::new()];
     // Rang de la première commande après un tube.
