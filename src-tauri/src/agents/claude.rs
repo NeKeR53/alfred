@@ -1033,7 +1033,7 @@ impl Claude {
         if options.watched {
             let hooks = json!({
                 "PreToolUse": [{ "matcher": "Bash|PowerShell", "hookCallbackIds": [COMMAND_HOOK] }],
-                // Un sous-agent ne reçoit pas les consignes de la conversation : la règle lui est donnée à son départ (AP-86).
+                // Un sous-agent ne reçoit pas les consignes de la conversation : la règle lui est donnée à son départ (`agent_outside::RULE`).
                 "SubagentStart": [{ "hookCallbackIds": [RULE_HOOK] }],
             });
             process.write(&json!({ "type": "control_request", "request_id": COMMAND_HOOK, "request": { "subtype": "initialize", "hooks": hooks } }))?;

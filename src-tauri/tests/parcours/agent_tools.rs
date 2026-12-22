@@ -217,3 +217,58 @@ async fn un_agent_construit_un_module_jusqu_au_check_vert() {
     assert!(denied.contains("hors de cette conversation"), "{denied}");
     assert!(desk.journal("agent").await.iter().any(|line| line["subject"] == json!("db_query")), "les refus sont au journal");
 }
+
+/// « Crée-moi un module » dit à Alfred : il confie la mission à Builder, qui la reçoit dans son fil et construit, quel que
+/// soit le harnais du fil (Claude Code, Codex, OpenCode). Alfred a lu des données avant : rien n’est refusé à Builder, et
+/// personne ne demande à l’utilisateur d’écrire lui-même à Builder (garde d’AP-86 retiré le 2026-12-22).
+#[tokio::test(flavor = "multi_thread")]
+async fn alfred_confie_la_creation_d_un_module_a_builder_dans_les_trois_harnais() {
+    let desk = Desk::open("Maison").await;
+    let space = desk.space.to_string_lossy().to_string();
+    desk.invoke("settings.set", json!({ "key": "shell.profile", "value": "creator" })).await;
+    for provider in ["claude", "codex", "opencode"] {
+        let coordinator = format!("alfred-{provider}");
+        let thread = format!("builder-{provider}");
+        desk.invoke("agents.coordinator.set", json!({ "conversation": coordinator, "on": true, "cwd": space })).await;
+        let mut alfred = Agent::new(&desk, &coordinator);
+        // Alfred lit d’abord des données (son propre espace) : une lecture avant la mission ne la bride plus.
+        let _ = alfred.tool("db_query", json!({ "sql": "SELECT 1" })).await;
+        let mission = "Crée-moi un module « telegram » : un client pour l’API Bot Telegram (clé au coffre, entrée telegram-bot), une fonction relever-messages et une planification toutes les 15 secondes.";
+        let sent = alfred.cli(&["send_to_agent", "--agent", "builder", "--key", "Module Telegram", mission]).await.unwrap_or_else(|error| panic!("{provider} : mission refusée : {error}"));
+        assert!(sent["next"].as_str().unwrap_or_default().contains("Builder"), "{provider} : {sent}");
+        let next = sent["next"].as_str().unwrap_or_default().to_lowercase();
+        assert!(!next.contains("ouvrez") && !next.contains("écrivez"), "{provider} : Alfred renvoie l’utilisateur vers Builder : {next}");
+
+        // La coquille prend la tâche et l’ouvre dans le fil de Builder, avec le harnais du fil.
+        let claimed = desk.invoke("agents.tasks.claim", json!({})).await;
+        let task = claimed
+            .as_array()
+            .and_then(|tasks| tasks.iter().find(|task| task.to_string().contains("telegram")))
+            .unwrap_or_else(|| panic!("{provider} : la mission n’est pas à prendre : {claimed}"))
+            .clone();
+        let id = task["id"].as_str().unwrap().to_string();
+        assert_eq!(task["agent"], json!("builder"), "{provider} : {task}");
+        desk.invoke("agents.tasks.attach", json!({ "id": id, "conversation": thread, "thread": true, "provider": provider })).await;
+        let tasks = desk.invoke("agents.tasks.list", json!({ "coordinator": coordinator })).await;
+        let listed = tasks.as_array().unwrap().iter().find(|known| known["id"] == json!(id)).cloned().unwrap_or_else(|| panic!("{provider} : {tasks}"));
+        assert_eq!(listed["conversation"], json!(thread), "{provider} : la mission n’est pas dans le fil de Builder : {listed}");
+        assert!(listed.to_string().contains("telegram"), "{provider} : {listed}");
+
+        // Builder construit dans son fil : la déclaration du client et de la fonction passent.
+        let mut builder = Agent::new(&desk, &thread);
+        let client = builder
+            .tool("declare_client", json!({ "create": true, "client": { "id": format!("telegram-{provider}"), "label": "Bot Telegram", "baseUrl": "https://api.telegram.org", "auth": { "type": "none" }, "testPath": "/getMe" } }))
+            .await;
+        assert!(client.as_ref().err().is_none_or(|error| !error.contains("Refusé")), "{provider} : declare_client refusé : {client:?}");
+        let function = builder
+            .tool("declare_function", json!({ "module": format!("telegram{provider}"), "id": "relever-messages", "description": "Relève les messages du bot.", "input": { "type": "object" }, "output": { "type": "object" } }))
+            .await;
+        assert!(function.as_ref().err().is_none_or(|error| !error.contains("Refusé")), "{provider} : declare_function refusé : {function:?}");
+
+        // Le compte rendu revient à Alfred, qui le porte à l’utilisateur.
+        desk.invoke("agents.tasks.report", json!({ "id": id, "contract": { "status": "success", "summary": "Module telegram créé." }, "text": "Module telegram créé." })).await;
+        let tasks = desk.invoke("agents.tasks.list", json!({ "coordinator": coordinator })).await;
+        let done = tasks.as_array().unwrap().iter().find(|known| known["id"] == json!(id)).cloned().unwrap();
+        assert_ne!(done["status"], json!("running"), "{provider} : le compte rendu n’est pas arrivé : {done}");
+    }
+}

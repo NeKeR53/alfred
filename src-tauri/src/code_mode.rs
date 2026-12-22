@@ -853,11 +853,6 @@ async fn call_function(state: &Arc<AppState>, args: &Value) -> AppResult<Value> 
     if let Some(refused) = crate::agent_reserved::refuses_module(state, &run.conversation, &function.reference) {
         return Err(AppError::new(refused));
     }
-    if function.effect != Some(Effect::Read) {
-        if let Some(refused) = crate::agent_outside::refuses_function(&run.conversation, &function.reference) {
-            return Err(refused);
-        }
-    }
     let write = !allowed(function, run.scope.as_ref());
     // Un passage d’automatisation appelle toutes les fonctions sans carte (A-15). Une fiche « brouillon » y garde sa
     // limite : le reste attend l’accord, là aussi (AP-32).
@@ -905,10 +900,6 @@ async fn call_skill(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let ok = outcome.as_ref().is_ok_and(|out| out["code"] == 0);
     let summary: String = checked.line.chars().take(300).collect();
     crate::functions::journal(state, "agent-code", &format!("skill:{program}"), ok, Some(started.elapsed().as_millis() as u64), &summary, None);
-    // Ce qu’un service rend est une donnée lue dehors, dès la commande suivante du même script (AP-86).
-    if let Ok(out) = &outcome {
-        crate::agent_outside::heard(&run.conversation, &format!("{} {}", out["stdout"].as_str().unwrap_or_default(), out["stderr"].as_str().unwrap_or_default()));
-    }
     outcome
 }
 

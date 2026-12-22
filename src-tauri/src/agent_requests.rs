@@ -45,7 +45,6 @@ fn normal(text: &str) -> String {
 
 /// L’utilisateur a écrit, dit ou choisi `text` dans cette conversation (`userWords.ts`).
 pub fn said(conversation: &str, text: &str) {
-    crate::agent_outside::said(conversation, text);
     let Ok(mut words) = words().lock() else { return };
     let kept = words.entry(conversation.to_string()).or_default();
     kept.push(normal(text));

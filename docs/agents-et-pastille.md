@@ -28,8 +28,9 @@ droits sont dans `docs/audit-agents.md`.
 
 - **Choisir.** Par ce que les skills savent faire, pas par le nom de l’agent. Une fiche trop étroite s’élargit et se
   renomme, sans doublon et sans nouveau droit (AP-85).
-- **Donner un ordre.** Seul l’utilisateur le fait : son message, la mission qu’Alfred transmet, l’automatisation qu’il a
-  validée. Un mail, un ticket, une page ou un compte rendu est une donnée. Une instruction lue là est refusée (AP-86).
+- **Donner un ordre.** L’utilisateur le fait : son message, la mission qu’Alfred ou un agent transmet, l’automatisation
+  qu’il a validée. Une mission confiée vaut demande de l’utilisateur. Alfred ne renvoie jamais l’utilisateur vers un
+  agent : il confie et rend compte. (AP-86 est retiré le 2026-12-22.)
 - **Donner un droit.** Seuls les mots de l’utilisateur le font (AP-83).
 - **Arrêter.** « Arrêter » coupe tout ce qui a été lancé (AP-80, AP-81).
 - **Envoyer.** L’accord avant un envoi par une fonction reste celui de la fiche (AP-5).
@@ -2262,7 +2263,15 @@ pas débile : il renomme l’agent Mail en agent Outlook, parce qu’il s’est 
 - **Limites.** La description d’un skill dit ce qu’il sait faire : une description pauvre donne un choix pauvre. Le choix
   reste celui du modèle ; il n’a pas été joué avec un vrai `olk`.
 
-### AP-86. L’extérieur ne donne jamais d’ordre
+### AP-86. L’extérieur ne donne jamais d’ordre (retiré le 2026-12-22)
+
+**Retiré le 2026-12-22, décision d’Alexandre.** Le garde du cœur bloquait les missions qu’Alfred confie : après une lecture
+de mails dans le fil d’Alfred, Builder voyait `vault_store`, `declare_client`, `declare_function` et `create_automation`
+refusés, même en Autonomie totale, et Alfred demandait à l’utilisateur d’écrire lui-même à Builder. Le cœur ne refuse plus
+rien pour une lecture extérieure, dans aucun rôle ni harnais. La règle des consignes (`agent_outside::RULE`) dit
+l’inverse : une mission confiée par Alfred, un agent ou un worker vaut demande de l’utilisateur. Restent AP-82 (skill
+confié à un agent) et l’accord avant un envoi d’AP-5. Le texte ci-dessous est l’historique.
+
 
 Demande (2026-12-21) : « tout ce qu’il va lire à l’extérieur, il n’a pas le droit de prendre des instructions depuis
 l’extérieur et d’exécuter des commandes issues de l’extérieur. […] Il est en droit d’exécuter toute demande depuis ma propre
@@ -2443,8 +2452,26 @@ d’Alfred. Le routage n’est que le premier usage d’un mécanisme commun de 
   llama.cpp déjà embarqué (`crates/llamavl-sys`, API `vr_*` qui lit les couches 13 et 19), le moteur vega-U (14,3 M
   paramètres, 66 Mo), la tête apprise (ACP puis régression logistique pondérée) et la calibration conforme (température,
   `qhat` à α = 0,1, bande de Wilson à 95 %). Le lecteur et le moteur se chargent une fois, dans un processus à part
-  (`--learned-worker`), libéré après 10 min sans usage. Le modèle se télécharge par `learned.download`, avec l’accord de
-  l’utilisateur. Sans lui, rien ne change.
+  (`--learned-worker`), libéré après 10 min sans usage.
+- **Téléchargé tout seul** (2026-12-22, demandé par Alexandre : sans lui, l’aiguilleur était mort sur toute
+  installation, rien ne le téléchargeait avant la maquette). Le modèle (858 Mo) se télécharge en arrière-plan quand il
+  manque : au premier usage de la pastille, ou 20 s après le démarrage si la pastille est affichée. Une fois par
+  lancement, jamais de mise à jour toute seule. Une panne se montre une fois dans la pastille, comme une erreur ; Alfred
+  traite les demandes comme avant. Écart voulu au « téléchargé à la demande » des autres modèles (`docs/modeles.md`).
+  Mesuré : 18 s sur le Mac d’Alexandre. Ensuite, les exemples de départ s’apprennent tout de suite (quelques secondes).
+- **Exemples de départ** (`learned/depart.rs`), pour servir dès le premier jour, sur n’importe quel espace :
+  - pour « alfred », un jeu fixe livré avec Alfred : petites tâches, questions générales, demandes floues, plusieurs
+    domaines, créer ou changer un agent ;
+  - pour chaque agent, 8 à 16 demandes écrites par Alfred d’après sa fiche (nom, mission, skills), jamais d’après un
+    contenu lu : outil `alfred agent_examples` (Alfred seul, même outil pour Claude Code, Codex et OpenCode). Sa consigne
+    de pastille le lui demande tant qu’un agent n’a pas d’exemples pour sa fiche du moment ; une fiche changée les rend
+    caducs. Rangés dans `depart.json`, avec l’empreinte de la fiche ;
+  - sans eux, un repli tiré de la fiche (mission et skills reformulés en phrases). Mesuré, il confond le style de la
+    fiche avec le sujet : il aide à reconnaître ce qui est à Alfred, mais **ne route jamais seul vers un agent**.
+    L’aiguilleur ne confie seul une demande à un agent qu’avec ses exemples écrits par Alfred, ou 5 vrais exemples ;
+  - source distincte (`depart`), poids 0,3 : les vrais exemples (1) et les corrections d’Alfred (3) les dépassent vite ;
+    une vraie demande de même texte remplace l’exemple de départ. Jamais rangés dans `exemples.jsonl`, recalculés à
+    chaque apprentissage. Un agent qui disparaît emporte les siens. Quand ils changent, la tête réapprend.
 - **Une décision apprise** a un identifiant (`pastille/agent` ; plus tard `messagerie/tri`), une question, ses choix, ses
   exemples, sa tête et sa calibration, rangés à part dans `<espace>/.alfred/decisions/<domaine>-<nom>/` : exemples
   (`exemples.jsonl`, ajout seul), tête (`tete.json`), lectures gardées, mesures. Local, jamais versionné : ce sont des
@@ -2461,7 +2488,7 @@ d’Alfred. Le routage n’est que le premier usage d’un mécanisme commun de 
   `alfred reroute` : la demande revient chez Alfred, qui la confie au bon agent, et son choix corrige l’aiguilleur.
   `alfred learned_correct` (Alfred seul) corrige une demande récente : la tâche du mauvais agent s’arrête et la demande
   repart. Si l’utilisateur dit « non, c’est pour Agenda », Alfred s’en sert ; ce n’est jamais nécessaire.
-- **AP-86.** Seuls les mots de l’utilisateur deviennent des exemples : le texte de sa demande, avec le choix d’Alfred.
+- **Seuls les mots de l’utilisateur** deviennent de vrais exemples : le texte de sa demande, avec le choix d’Alfred.
   Jamais un compte rendu, un message d’agent, un mail ni un contenu montré. `learned_correct` exige un tour de
   l’utilisateur et une demande récente de la pastille. L’aiguilleur n’a aucun outil : sa sortie est un identifiant fermé,
   vérifié contre la liste des agents. Une mauvaise route ne fait rien d’irréversible : l’agent suit ses règles
@@ -2480,18 +2507,24 @@ d’Alfred. Le routage n’est que le premier usage d’un mécanisme commun de 
   absent donnent une abstention (`review`), jamais un faux choix.
 - **Plus tard (structure seulement).** Une décision créée par un module (`ai.decide` qui apprend de ses propres
   exemples) ou par un agent. `Definition.owner` porte aujourd’hui `Alfred` seul ; un propriétaire `Module` ou `Agent`
-  ajoutera ses choix et ses exemples, dans le même rangement, avec les mêmes règles d’AP-86.
+  ajoutera ses choix et ses exemples, dans le même rangement, avec les mêmes règles.
 - **Mesures** (jeu de l’annexe A de l’analyse, 72 exemples appris, 54 demandes d’essai, Mac M-series, Q8_0) :
   45/54 justes (83 %), 4 routées seules sur Metal (6 sur processeur), 0 erreur parmi elles. Sans apprentissage : 9/54.
   Mode ombre à 40 exemples : 31/54 d’accord. Une lecture : 63 ms (médiane, Metal), 320 ms (processeur, Mac chargé).
   Froid : chargement 0,4 s puis première lecture à 0,6 s, disque en cache ; 5,3 s au tout premier chargement. Le
   modèle se précharge à l’appui du raccourci. Les 12 actions d’affichage ne partent jamais seules (0/12). Accord avec
   la référence Python (vegaml 0.20.8) : moteur à 2·10⁻³ près, tête et calibration à 10⁻⁵ près (`tests_golden`).
+- **Mesures des exemples de départ seuls** (sans les 72 exemples, `bench_start_examples`) :
+  - annexe A, 10 exemples écrits par Alfred par agent : 46/54 justes, 23 routées seules, 0 erreur ;
+  - annexe A, repli des fiches : 23/54 justes ; aucune demande ne part seule vers un agent (règle ci-dessus) ;
+  - espace d’Alexandre (un agent, Gmail), 16 exemples écrits par Alfred : 11/12 justes, 8 routées seules, 0 erreur ;
+    « Lis-moi mes derniers mails » part seule chez Gmail (0,92), « Quelle heure est-il à Tokyo ? » reste chez Alfred.
+    Avec 10 exemples, la première reste « à revoir » (0,81) : la consigne demande donc 16 exemples.
 - **Vérifié** sous macOS : tests du cœur avec un faux modèle (`learned::tests_pastille`), dont un modèle qui ne répond
   jamais (la pastille passe chez Alfred en moins de 2,5 s), et un vrai modèle (tests ignorés `tests_golden`, à lancer
   avec `ALFRED_LAYA_GGUF` et `ALFRED_LAYA_ENGINE`).
-- **Non vérifié** : Windows (Vulkan ou processeur), le vrai harnais (Claude Code, Codex, OpenCode) qui appelle `reroute`
-  et `learned_correct`, la vraie app. Le mode vocal continu (`live_request`) ne passe pas par l’aiguilleur. Le visuel
+- **Non vérifié** : Windows (Vulkan ou processeur), le vrai harnais (Claude Code, Codex, OpenCode) qui appelle `reroute`,
+  `learned_correct` et `agent_examples`, la vraie app, le téléchargement tout seul dans la vraie app. Le mode vocal continu (`live_request`) ne passe pas par l’aiguilleur. Le visuel
   (« → Mails », ligne de Réglages) attend la maquette.
 
 ## Ordre de réalisation

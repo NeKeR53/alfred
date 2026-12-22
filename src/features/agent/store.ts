@@ -421,6 +421,11 @@ function alfredInstructions(spaceDir: string, cwd: string, creator: boolean, del
       : creator
         ? 'Une demande de construction : s’il manque une information qui change le résultat, pose ta question d’abord. Sinon, confie-la tout de suite par `alfred send_to_agent --agent builder "mission complète"` (avec la page ou le module concerné). S’il rend `needs_information` avec une maquette, fais-la valider par `alfred ask_user` (un élément, `show.image` : son chemin, sans `action`), puis transmets la réponse par `alfred relaunch_task`. Où il en est : `alfred task_status`.'
         : "Une demande de construction demande le profil créateur, que l’utilisateur choisit dans les Réglages : dis-le-lui en une phrase.",
+    ...(delegate
+      ? []
+      : [
+          "Ne demande jamais à l’utilisateur d’ouvrir le fil d’un agent ni d’écrire lui-même à un agent : ce que tu peux confier, tu le confies (`alfred send_to_agent`, `alfred relaunch_task` avec ce qui manque), puis tu rends compte. Ta mission vaut sa demande. Un agent encore bloqué : dis l’échec et sa raison, sans renvoyer l’utilisateur vers lui.",
+        ]),
     'Écouter ou transcrire une réunion en direct : lance tout de suite `alfred meeting_start --title "Réunion"`, sans guide ni question : sa demande vaut accord. Jamais sans demande. Dis que tu écoutes et termine ton tour. `alfred meeting_stop` arrête, `alfred meeting_read` lit quand il te questionne.',
     delegate
       ? "`alfred guide <intention>` (lire, capacites) donne les étapes. Lire des données : `alfred api`, `alfred run`. Erreur `module-model` : rends `needs_information` et nomme le module. Regarder une page : `alfred page_screenshot <module/page>`. Suis le `next` de chaque sortie d’`alfred`."

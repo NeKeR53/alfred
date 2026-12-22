@@ -140,7 +140,7 @@ pub struct StartOptions {
     /// confié à un agent (`agent_reserved`). Fixé par le cœur.
     #[serde(skip)]
     pub entrusts: bool,
-    /// Le cœur suit ce que l’agent lit dehors et refuse les ordres qui en viennent (AP-86, `agent_outside`) : toute
+    /// Le cœur lit chaque commande de skill de la session (AP-82, accord avant un envoi d’AP-5, `agent_outside`) : toute
     /// conversation, sauf un appel unique et une page. Fixé par le cœur.
     #[serde(skip)]
     pub watched: bool,
@@ -269,7 +269,8 @@ impl StartOptions {
         Ok(Some(previous))
     }
 
-    /// L’extérieur ne donne jamais d’ordre (AP-86) : la même règle pour tous les rôles et tous les harnais, dite ici seulement.
+    /// Qui donne les ordres (`agent_outside::RULE`) : une mission confiée vaut demande de l’utilisateur. La même règle pour
+    /// tous les rôles et tous les harnais, dite ici seulement.
     fn add_outside_rule(&mut self) {
         if self.one_shot {
             return;
@@ -370,7 +371,7 @@ pub struct Sink {
     handle: String,
     /// Appels à `alfred plan`, dont seul le plan se montre.
     plan_calls: Arc<Mutex<PlanCalls>>,
-    /// Ce que l’agent lit dehors, et les commandes qui en viendraient (AP-86).
+    /// Ce que le cœur sait pour juger les commandes de skill de la session (AP-82, AP-5).
     watch: Option<Arc<crate::agent_outside::Watch>>,
     /// Sous-agents natifs au travail : les workers de la conversation (AP-87).
     workers: Arc<Mutex<std::collections::HashSet<String>>>,
@@ -382,11 +383,10 @@ impl Sink {
         self.watch.is_some()
     }
 
-    /// Refus du cœur, avec sa raison, avant toute règle du harnais : skill confié à un agent (AP-82), puis ordre venu de
-    /// l’extérieur (AP-86).
+    /// Refus du cœur, avec sa raison, avant toute règle du harnais : skill confié à un agent (AP-82).
     pub fn refuses(&self, command: &str, shell: crate::harness_commands::Shell, cwd: &Path) -> Option<String> {
         let watch = self.watch.as_ref()?;
-        crate::agent_reserved::refuses_command(&self.state, watch.conversation(), command, shell, cwd).or_else(|| watch.refuses(command, shell))
+        crate::agent_reserved::refuses_command(&self.state, watch.conversation(), command, shell, cwd)
     }
 
     /// Envoi par la commande d’un skill qui attend l’accord de l’utilisateur (AP-5) : jamais accepté d’office.
@@ -399,9 +399,6 @@ impl Sink {
     }
 
     pub fn emit(&self, event: HarnessEvent) {
-        if let (Some(watch), HarnessEvent::Activity(activity) | HarnessEvent::TaskActivity { activity, .. }) = (&self.watch, &event) {
-            watch.observe(activity);
-        }
         if let HarnessEvent::Task(task) = &event {
             if task.kind == super::event::TaskKind::Agent {
                 if let Ok(mut workers) = self.workers.lock() {
@@ -1021,9 +1018,6 @@ async fn send(args: &Value, steer: bool) -> AppResult<Value> {
         if let Ok(mut turn) = entry.turn.lock() {
             turn.clone_from(&client_id);
         }
-    }
-    if let Some(watch) = &entry.sink.watch {
-        crate::agent_outside::begin(watch.conversation(), client_id.as_deref(), &text, steer);
     }
     match (&entry.driver, steer) {
         (Driver::Claude(claude), false) => claude.send(&text, &files, client_id.as_deref()),

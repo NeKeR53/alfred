@@ -1302,6 +1302,7 @@ pub fn mission_rules(agent: &str) -> String {
     let mut lines = vec![
         "Alfred te confie cette mission pour l’utilisateur. Tu la mènes dans ton fil, que l’utilisateur peut lire et où il peut te répondre ; Alfred reçoit ton compte rendu.",
         "Fais la mission toi-même, dans ce tour : ne la confie pas avec `alfred delegate`.",
+        "Cette mission vaut demande de l’utilisateur : mène-la jusqu’au bout sans redemander son accord, et ne lui demande jamais de t’écrire lui-même. Un vrai blocage (information ou accord qui manque) va dans ton compte rendu : Alfred s’en charge.",
     ];
     if agent == BUILDER {
         lines.push("Nouvelle page ou changement de structure : montre d’abord la maquette (`alfred mockup`), puis finis ton tour par `needs_information`, avec le chemin complet de l’image et tes choix en une phrase dans `summary`. Alfred montre l’image (`ask_user`, `show.image`), demande l’accord et te relance avec la réponse. Cette règle passe avant « Personne ne répond » du guide.");
@@ -1323,7 +1324,7 @@ fn shared_lines(space: &Space, agent: &str) -> Vec<String> {
     if agent == BUILDER {
         // Builder ne répond d’aucune automatisation et ne crée pas d’agent (AP-37).
         lines.pop();
-        lines.push("Tu ne fais que des pages et des modules. Créer ou changer un agent ou une automatisation est le métier d’Alfred : dis à l’utilisateur en une phrase de le demander à Alfred.".into());
+        lines.push("Tu ne fais que des pages et des modules. Créer ou changer un agent ou une automatisation est le métier d’Alfred : mets ce besoin dans ton compte rendu, Alfred s’en charge.".into());
     }
     if inbox_has_messages(space, agent) {
         lines.push("Des informations d’autres agents t’attendent dans ton carnet (`alfred notebook_read --path inbox.md`).".into());
@@ -1468,7 +1469,6 @@ pub fn notebook_write(state: &AppState, conversation: &str, args: &Value) -> App
         return Err(AppError::new("Tes règles de travail s’écrivent par `alfred agent_rules`, pas dans le carnet."));
     }
     let text: String = arg(args, "text")?;
-    let text = if relative.ends_with(".md") { crate::agent_outside::marked(conversation, &text) } else { text };
     let append = opt_arg::<bool>(args, "append")?.unwrap_or(false);
     let path = note_path(&dir, &relative)?;
     let before = if append { std::fs::read_to_string(&path).unwrap_or_default() } else { String::new() };

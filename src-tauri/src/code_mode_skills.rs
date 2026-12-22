@@ -6,8 +6,7 @@
 //!
 //! Une seule règle : la même commande, lancée par l’agent dans son shell, passerait-elle ? Le cœur rejoue donc les gardes de
 //! la session (`agents::session::skill_gate`) : commande d’un skill accordé (`harness_commands::is_granted_command`),
-//! skill confié à un autre agent (AP-82), ordre venu de l’extérieur (AP-86), et l’accord avant un envoi que la fiche demande
-//! (AP-5). Rien de plus : ni carte en plus, ni droit en plus. La commande part sans shell, en tableau d’arguments : mêmes
+//! skill confié à un autre agent (AP-82), et l’accord avant un envoi que la fiche demande (AP-5). Rien de plus : ni carte en plus, ni droit en plus. La commande part sans shell, en tableau d’arguments : mêmes
 //! mots sous macOS et Windows, quel que soit le harnais.
 
 use std::path::{Path, PathBuf};
@@ -36,24 +35,23 @@ pub struct Gate {
     pub granted: Granted,
     pub cwd: PathBuf,
     pub shell: Shell,
-    /// Refus du cœur, avec sa raison (AP-82, AP-86).
+    /// Refus du cœur, avec sa raison (AP-82).
     pub refuses: Judge<Option<String>>,
     /// Envoi que la fiche fait attendre (AP-5).
     pub asks: Judge<bool>,
 }
 
 /// Les gardes d’une session surveillée, dans l’ordre de `Sink::refuses` et `Sink::asks` : skill confié à un autre agent
-/// (AP-82), ordre venu de l’extérieur (AP-86), puis l’accord avant un envoi (AP-5).
+/// (AP-82), puis l’accord avant un envoi (AP-5).
 pub fn gate_of(state: Arc<AppState>, watch: Arc<Watch>) -> Gate {
     let (cwd, shell) = (watch.cwd().to_path_buf(), watch.shell());
-    let (refusing_state, refusing_watch, refuse_cwd) = (state.clone(), watch.clone(), cwd.clone());
+    let (refusing_state, conversation, refuse_cwd) = (state.clone(), watch.conversation().to_string(), cwd.clone());
     Gate {
         granted: watch.granted().clone(),
         cwd,
         shell,
         refuses: Box::new(move |line| {
-            crate::agent_reserved::refuses_command(&refusing_state, refusing_watch.conversation(), line, shell, &refuse_cwd)
-                .or_else(|| refusing_watch.refuses(line, shell))
+            crate::agent_reserved::refuses_command(&refusing_state, &conversation, line, shell, &refuse_cwd)
         }),
         asks: Box::new(move |line| watch.asks(&state, line, shell)),
     }

@@ -379,7 +379,7 @@ impl OpenCode {
     fn on_permission(self: &Arc<Self>, data: &Value) {
         let Some(request) = mapping::permission_request(data) else { return };
         let asker = data["sessionID"].as_str().unwrap_or(&self.id).to_owned();
-        // Skill confié à un agent (AP-82), ordre venu de l’extérieur (AP-86) : refusés avec leur raison. Le reste passe comme sans ce contrôle.
+        // Skill confié à un agent (AP-82) : refusé avec sa raison. Le reste passe comme sans ce contrôle.
         let shell = matches!(data["action"].as_str(), Some("shell" | "bash"));
         let refused = shell.then(|| self.refused(data)).flatten();
         // Envoi par un skill qui attend l’accord de l’utilisateur (AP-5).

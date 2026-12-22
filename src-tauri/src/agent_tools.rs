@@ -255,9 +255,7 @@ pub(crate) async fn run_tool(state: &Shared, conversation: &str, name: &str, arg
     let refused = crate::agent_roster::refuses_build(state, conversation, name, new_client)
         // Un travail long se confie aussi (AP-45) ; une petite tâche passe (AP-82).
         .or_else(|| crate::agent_roster::refuses_hands_on(state, conversation, name))
-        .or_else(|| crate::agent_roster::spends_small_task(state, conversation, name))
-        // Un contenu lu ne change ni l’équipe, ni les automatisations, ni la mémoire (AP-86).
-        .or_else(|| crate::agent_outside::refuses_tool(conversation, name, arguments));
+        .or_else(|| crate::agent_roster::spends_small_task(state, conversation, name));
     // Créer demande le droit d’écrire dans un marketplace ; demandé avant le verrou, car il peut attendre le réseau.
     let allowed = crate::creator_access::require_for_tool(state, name, arguments).await.and_then(|()| refused.map_or(Ok(()), Err));
     // Un agent appelle souvent plusieurs outils à la fois : ceux qui réécrivent un manifeste passent un par un, sinon
@@ -1827,7 +1825,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
             state,
             &crate::agent_roster::memory_source(&crate::agent_roster::agent_of(state, conversation)),
             "agent",
-            &crate::agent_outside::with_marked_text(conversation, args),
+            args,
         ),
         "space_overview" => {
             let clients = match crate::clients::handle(state, "clients.list", &Value::Null).await {
