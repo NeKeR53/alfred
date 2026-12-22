@@ -253,6 +253,245 @@ function functionSections(functions: AutomationFunction[]) {
   return [...byModule.values()];
 }
 
+/**
+ * Champs d’une étape. Un composant à part : une touche dans un champ ne redessine que ce champ, pas ceux de toutes les
+ * étapes (React Compiler ne garde rien dans le `map` du formulaire).
+ */
+function StepFields({
+  step,
+  index,
+  last,
+  removable,
+  inputError,
+  functions,
+  sections,
+  agentTargets,
+  agentsKnown,
+  conversations,
+  maxMinutes,
+  update,
+  remove,
+}: {
+  step: StepDraft;
+  index: number;
+  last: boolean;
+  removable: boolean;
+  inputError: string | undefined;
+  functions: AutomationFunction[];
+  sections: ReturnType<typeof functionSections>;
+  agentTargets: (current: string) => Array<{ id: string; label: string }>;
+  agentsKnown: boolean;
+  conversations: ConversationChoice[] | undefined;
+  maxMinutes: number;
+  update: (key: string, patch: Partial<StepDraft>) => void;
+  remove: (key: string) => void;
+}) {
+  const t = useT().automations;
+  const accounts = functions.find((fn) => fn.reference === step.function)?.instances ?? [];
+  const n = index + 1;
+  return (
+    <>
+      <Fieldset legend={t.step(n)}>
+        <Select
+          label={t.stepKind}
+          isRequired
+          options={[
+            { id: "function", label: t.stepKindFunction },
+            { id: "capability", label: t.stepKindCapability },
+            { id: "ask", label: t.stepKindAsk },
+            // A-21 : un seul agent, en dernier.
+            { id: "agent", label: t.stepKindAgent, isDisabled: !last && step.kind !== "agent" },
+          ]}
+          value={step.kind}
+          onChange={(id) =>
+            update(step.key, {
+              kind: (id ?? "function") as StepKind,
+              ...(id === "agent" ? { stopIf: "", continueOnError: false } : {}),
+            })
+          }
+          description={last ? undefined : t.stepKindAgentLast}
+        />
+        {step.kind === "function" ? (
+          <Select
+            label={t.function}
+            isRequired
+            options={sections}
+            value={step.function}
+            onChange={(id) => update(step.key, { function: id, instance: NONE })}
+            description={functions.length === 0 ? t.noFunction : undefined}
+          />
+        ) : null}
+        {step.kind === "function" && accounts.length > 0 ? (
+          <Select
+            label={t.account}
+            description={t.accountDescription}
+            options={[
+              { id: NONE, label: t.noAccount },
+              ...accounts.map((account) => ({ id: account.id, label: account.label })),
+            ]}
+            value={step.instance}
+            onChange={(id) => update(step.key, { instance: id ?? NONE })}
+          />
+        ) : null}
+        {step.kind === "capability" ? (
+          <Select
+            label={t.capability}
+            isRequired
+            options={STEP_CAPABILITIES.map((id) => ({ id, label: t.capabilities[id].label }))}
+            value={step.capability}
+            onChange={(id) => {
+              const example = id ? t.capabilities[id as (typeof STEP_CAPABILITIES)[number]]?.example : undefined;
+              // Une entrée encore vide reçoit l’exemple de la capacité : ses champs requis, prêts à remplir.
+              update(step.key, {
+                capability: id,
+                ...(example && step.input.trim().replace(/\s/g, "") === "{}" ? { input: example } : {}),
+              });
+            }}
+            description={
+              step.capability
+                ? t.capabilities[step.capability as (typeof STEP_CAPABILITIES)[number]]?.description
+                : t.capabilityDescription
+            }
+          />
+        ) : null}
+        {step.kind === "ask" ? (
+          <>
+            <TextInput
+              label={t.askQuestion}
+              isRequired
+              value={step.question}
+              onChange={(value) => update(step.key, { question: value })}
+              placeholder={t.askQuestionPlaceholder}
+              description={t.askQuestionDescription}
+            />
+            <TextArea
+              label={t.askChoices}
+              isRequired
+              value={step.choices}
+              onChange={(value) => update(step.key, { choices: value })}
+              minRows={2}
+              description={t.askChoicesDescription}
+            />
+            <TextInput
+              label={t.askShowLabel}
+              value={step.showLabel}
+              onChange={(value) => update(step.key, { showLabel: value })}
+            />
+            <TextArea
+              label={t.askShowBody}
+              value={step.showBody}
+              onChange={(value) => update(step.key, { showBody: value })}
+              minRows={2}
+              description={t.askShowDescription}
+            />
+            <NumberField
+              label={t.askMinutes}
+              unit={t.minutesUnit}
+              isRequired
+              minValue={1}
+              maxValue={MAX_ASK_MINUTES}
+              value={step.waitMinutes}
+              onChange={(value) => update(step.key, { waitMinutes: value })}
+              description={t.askMinutesDescription}
+            />
+          </>
+        ) : null}
+        {step.kind === "agent" ? (
+          <>
+            <Select
+              label={t.stepAgent}
+              isRequired
+              options={agentTargets(step.agent)}
+              value={step.agent}
+              onChange={(id) => update(step.key, { agent: id ?? ALFRED_AGENT, conversation: NONE })}
+              description={agentsKnown ? t.stepAgentDescription : t.agentsLoading}
+            />
+            <TextArea
+              label={t.instruction}
+              isRequired
+              value={step.instruction}
+              onChange={(value) => update(step.key, { instruction: value })}
+              minRows={3}
+              placeholder={t.stepInstructionPlaceholder}
+              description={t.stepInstructionDescription}
+            />
+            <NumberField
+              label={t.maxDuration}
+              unit={t.minutesUnit}
+              isRequired
+              minValue={1}
+              maxValue={maxMinutes}
+              value={step.minutes}
+              onChange={(value) => update(step.key, { minutes: value })}
+              description={step.conversation !== NONE ? t.maxDurationExisting : t.maxDurationNew}
+            />
+            <Select
+              label={t.conversation}
+              isRequired
+              placeholder={conversations ? t.choose : t.loading}
+              options={[
+                { id: NONE, label: t.newConversationOption },
+                ...stepConversations(conversations, step.agent, step.conversation).map((choice) => ({
+                  id: choice.id,
+                  label: choice.autonomy === "strict" ? t.asksEachAction(choice.title) : choice.title,
+                  isDisabled: choice.autonomy === "strict" && choice.id !== step.conversation,
+                })),
+              ]}
+              value={step.conversation}
+              onChange={(id) => update(step.key, { conversation: id ?? NONE })}
+              description={t.stepConversationDescription}
+            />
+          </>
+        ) : null}
+        {step.kind !== "ask" ? (
+          <TextArea
+            label={step.kind === "agent" ? t.stepAgentData : t.input}
+            value={step.input}
+            onChange={(value) => update(step.key, { input: value })}
+            minRows={2}
+            error={inputError}
+            description={
+              step.kind === "agent"
+                ? t.stepAgentDataDescription
+                : index === 0
+                  ? t.inputFirstDescription
+                  : t.inputNextDescription
+            }
+          />
+        ) : null}
+        <TextInput
+          label={t.when}
+          value={step.when}
+          onChange={(value) => update(step.key, { when: value })}
+          placeholder={index === 0 ? t.whenFirstPlaceholder : t.whenNextPlaceholder}
+          description={t.whenDescription}
+        />
+        {step.kind !== "agent" ? (
+          <TextInput
+            label={t.stopIf}
+            value={step.stopIf}
+            onChange={(value) => update(step.key, { stopIf: value })}
+            placeholder={t.stopIfPlaceholder}
+          />
+        ) : null}
+        {step.kind !== "agent" && step.kind !== "ask" ? (
+          <Checkbox
+            isSelected={step.continueOnError}
+            onChange={(value) => update(step.key, { continueOnError: value })}
+          >
+            {t.continueOnError}
+          </Checkbox>
+        ) : null}
+      </Fieldset>
+      {removable ? (
+        <Button size="sm" variant="subtle" onPress={() => remove(step.key)}>
+          {t.removeStep(n)}
+        </Button>
+      ) : null}
+    </>
+  );
+}
+
 export function AutomationForm({
   initial,
   preset,
@@ -378,6 +617,7 @@ export function AutomationForm({
 
   const update = (key: string, patch: Partial<StepDraft>) =>
     setSteps((current) => current.map((step) => (step.key === key ? { ...step, ...patch } : step)));
+  const remove = (key: string) => setSteps((current) => current.filter((other) => other.key !== key));
   const parsedSteps = steps.map((step) => parseInput(step.input));
 
   const built = ((): AutomationAction | undefined => {
@@ -513,217 +753,24 @@ export function AutomationForm({
         </RadioButtonGroup.Option>
       </RadioButtonGroup>
       {actionKind === "steps"
-        ? steps.map((step, index) => {
-            const accounts = functions.find((fn) => fn.reference === step.function)?.instances ?? [];
-            const n = index + 1;
-            const last = index === steps.length - 1;
-            return [
-              <Fieldset key={step.key} legend={t.step(n)}>
-                <Select
-                  label={t.stepKind}
-                  isRequired
-                  options={[
-                    { id: "function", label: t.stepKindFunction },
-                    { id: "capability", label: t.stepKindCapability },
-                    { id: "ask", label: t.stepKindAsk },
-                    // A-21 : un seul agent, en dernier.
-                    { id: "agent", label: t.stepKindAgent, isDisabled: !last && step.kind !== "agent" },
-                  ]}
-                  value={step.kind}
-                  onChange={(id) =>
-                    update(step.key, {
-                      kind: (id ?? "function") as StepKind,
-                      ...(id === "agent" ? { stopIf: "", continueOnError: false } : {}),
-                    })
-                  }
-                  description={last ? undefined : t.stepKindAgentLast}
-                />
-                {step.kind === "function" ? (
-                  <Select
-                    label={t.function}
-                    isRequired
-                    options={sections}
-                    value={step.function}
-                    onChange={(id) => update(step.key, { function: id, instance: NONE })}
-                    description={functions.length === 0 ? t.noFunction : undefined}
-                  />
-                ) : null}
-                {step.kind === "function" && accounts.length > 0 ? (
-                  <Select
-                    label={t.account}
-                    description={t.accountDescription}
-                    options={[
-                      { id: NONE, label: t.noAccount },
-                      ...accounts.map((account) => ({ id: account.id, label: account.label })),
-                    ]}
-                    value={step.instance}
-                    onChange={(id) => update(step.key, { instance: id ?? NONE })}
-                  />
-                ) : null}
-                {step.kind === "capability" ? (
-                  <Select
-                    label={t.capability}
-                    isRequired
-                    options={STEP_CAPABILITIES.map((id) => ({ id, label: t.capabilities[id].label }))}
-                    value={step.capability}
-                    onChange={(id) => {
-                      const example = id
-                        ? t.capabilities[id as (typeof STEP_CAPABILITIES)[number]]?.example
-                        : undefined;
-                      // Une entrée encore vide reçoit l’exemple de la capacité : ses champs requis, prêts à remplir.
-                      update(step.key, {
-                        capability: id,
-                        ...(example && step.input.trim().replace(/\s/g, "") === "{}" ? { input: example } : {}),
-                      });
-                    }}
-                    description={
-                      step.capability
-                        ? t.capabilities[step.capability as (typeof STEP_CAPABILITIES)[number]]?.description
-                        : t.capabilityDescription
-                    }
-                  />
-                ) : null}
-                {step.kind === "ask" ? (
-                  <>
-                    <TextInput
-                      label={t.askQuestion}
-                      isRequired
-                      value={step.question}
-                      onChange={(value) => update(step.key, { question: value })}
-                      placeholder={t.askQuestionPlaceholder}
-                      description={t.askQuestionDescription}
-                    />
-                    <TextArea
-                      label={t.askChoices}
-                      isRequired
-                      value={step.choices}
-                      onChange={(value) => update(step.key, { choices: value })}
-                      minRows={2}
-                      description={t.askChoicesDescription}
-                    />
-                    <TextInput
-                      label={t.askShowLabel}
-                      value={step.showLabel}
-                      onChange={(value) => update(step.key, { showLabel: value })}
-                    />
-                    <TextArea
-                      label={t.askShowBody}
-                      value={step.showBody}
-                      onChange={(value) => update(step.key, { showBody: value })}
-                      minRows={2}
-                      description={t.askShowDescription}
-                    />
-                    <NumberField
-                      label={t.askMinutes}
-                      unit={t.minutesUnit}
-                      isRequired
-                      minValue={1}
-                      maxValue={MAX_ASK_MINUTES}
-                      value={step.waitMinutes}
-                      onChange={(value) => update(step.key, { waitMinutes: value })}
-                      description={t.askMinutesDescription}
-                    />
-                  </>
-                ) : null}
-                {step.kind === "agent" ? (
-                  <>
-                    <Select
-                      label={t.stepAgent}
-                      isRequired
-                      options={agentTargets(step.agent)}
-                      value={step.agent}
-                      onChange={(id) => update(step.key, { agent: id ?? ALFRED_AGENT, conversation: NONE })}
-                      description={roster ? t.stepAgentDescription : t.agentsLoading}
-                    />
-                    <TextArea
-                      label={t.instruction}
-                      isRequired
-                      value={step.instruction}
-                      onChange={(value) => update(step.key, { instruction: value })}
-                      minRows={3}
-                      placeholder={t.stepInstructionPlaceholder}
-                      description={t.stepInstructionDescription}
-                    />
-                    <NumberField
-                      label={t.maxDuration}
-                      unit={t.minutesUnit}
-                      isRequired
-                      minValue={1}
-                      maxValue={maxMinutes}
-                      value={step.minutes}
-                      onChange={(value) => update(step.key, { minutes: value })}
-                      description={step.conversation !== NONE ? t.maxDurationExisting : t.maxDurationNew}
-                    />
-                    <Select
-                      label={t.conversation}
-                      isRequired
-                      placeholder={conversations ? t.choose : t.loading}
-                      options={[
-                        { id: NONE, label: t.newConversationOption },
-                        ...stepConversations(conversations, step.agent, step.conversation).map((choice) => ({
-                          id: choice.id,
-                          label: choice.autonomy === "strict" ? t.asksEachAction(choice.title) : choice.title,
-                          isDisabled: choice.autonomy === "strict" && choice.id !== step.conversation,
-                        })),
-                      ]}
-                      value={step.conversation}
-                      onChange={(id) => update(step.key, { conversation: id ?? NONE })}
-                      description={t.stepConversationDescription}
-                    />
-                  </>
-                ) : null}
-                {step.kind !== "ask" ? (
-                  <TextArea
-                    label={step.kind === "agent" ? t.stepAgentData : t.input}
-                    value={step.input}
-                    onChange={(value) => update(step.key, { input: value })}
-                    minRows={2}
-                    error={parsedSteps[index]?.error}
-                    description={
-                      step.kind === "agent"
-                        ? t.stepAgentDataDescription
-                        : index === 0
-                          ? t.inputFirstDescription
-                          : t.inputNextDescription
-                    }
-                  />
-                ) : null}
-                <TextInput
-                  label={t.when}
-                  value={step.when}
-                  onChange={(value) => update(step.key, { when: value })}
-                  placeholder={index === 0 ? t.whenFirstPlaceholder : t.whenNextPlaceholder}
-                  description={t.whenDescription}
-                />
-                {step.kind !== "agent" ? (
-                  <TextInput
-                    label={t.stopIf}
-                    value={step.stopIf}
-                    onChange={(value) => update(step.key, { stopIf: value })}
-                    placeholder={t.stopIfPlaceholder}
-                  />
-                ) : null}
-                {step.kind !== "agent" && step.kind !== "ask" ? (
-                  <Checkbox
-                    isSelected={step.continueOnError}
-                    onChange={(value) => update(step.key, { continueOnError: value })}
-                  >
-                    {t.continueOnError}
-                  </Checkbox>
-                ) : null}
-              </Fieldset>,
-              steps.length > 1 ? (
-                <Button
-                  key={`${step.key}-retirer`}
-                  size="sm"
-                  variant="subtle"
-                  onPress={() => setSteps((current) => current.filter((other) => other.key !== step.key))}
-                >
-                  {t.removeStep(n)}
-                </Button>
-              ) : null,
-            ];
-          })
+        ? steps.map((step, index) => (
+            <StepFields
+              key={step.key}
+              step={step}
+              index={index}
+              last={index === steps.length - 1}
+              removable={steps.length > 1}
+              inputError={parsedSteps[index]?.error}
+              functions={functions}
+              sections={sections}
+              agentTargets={agentTargets}
+              agentsKnown={Boolean(roster)}
+              conversations={conversations}
+              maxMinutes={maxMinutes}
+              update={update}
+              remove={remove}
+            />
+          ))
         : null}
       {actionKind === "steps" ? (
         <Button

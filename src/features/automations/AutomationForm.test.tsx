@@ -10,7 +10,7 @@ import { forgetDomainStores } from "../../shell/domainStore";
 import { useShell } from "../../shell/store";
 import { builtInAgents } from "../roster/store";
 import { AutomationForm } from "./AutomationForm";
-import type { AutomationItem } from "./api";
+import type { AutomationItem, AutomationStep } from "./api";
 
 HTMLDialogElement.prototype.showModal = function () {
   this.open = true;
@@ -143,8 +143,19 @@ async function choose(user: ReturnType<typeof userEvent.setup>, scope: HTMLEleme
   await user.click(await screen.findByRole("option", { name: option }));
 }
 
+/** Chaîne enregistrée : une fonction, une capacité d’Alfred, un agent à fiche en dernier. */
+const chain: AutomationStep[] = [
+  { function: "mail/lire", input: {} },
+  { capability: "ai.decide", input: { text: "$prev.sujet", question: "Ce mail est-il important ?" } },
+  {
+    agent: { id: "mails", instruction: "Réponds à ce mail.", maxMinutes: 15 },
+    input: {},
+    when: "$prev.answer == true",
+  },
+];
+
 it("enchaîne une fonction, une capacité d’Alfred et un agent à fiche, puis enregistre la chaîne (A-21, A-22)", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   render(<AutomationForm functions={functions} maxMinutes={120} onClose={() => undefined} />);
   await user.type(screen.getByRole("textbox", { name: /Nom/ }), "Mails importants");
   await choose(user, step(1), /Fonction$/, "lire");
@@ -168,6 +179,29 @@ it("enchaîne une fonction, une capacité d’Alfred et un agent à fiche, puis 
   await user.type(within(step(3)).getByRole("textbox", { name: /Lancer seulement si/ }), "$prev.answer == true");
   expect(within(step(3)).queryByRole("checkbox", { name: "Continuer si elle échoue" })).toBeNull();
 
+  await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+  expect(vi.mocked(invoke)).toHaveBeenCalledWith(
+    "automations.save",
+    expect.objectContaining({
+      name: "Mails importants",
+      action: {
+        kind: "steps",
+        steps: chain,
+      },
+    }),
+  );
+});
+
+it("une étape ajoutée ou retirée après coup laisse l’agent en dernier (A-21)", async () => {
+  const user = userEvent.setup({ delay: null });
+  render(
+    <AutomationForm
+      initial={item({ kind: "steps", steps: chain })}
+      functions={functions}
+      maxMinutes={120}
+      onClose={() => undefined}
+    />,
+  );
   // Une étape ajoutée après coup vient avant l’agent, qui reste le dernier.
   await user.click(screen.getByRole("button", { name: "Ajouter une étape" }));
   expect(within(step(4)).getByRole("textbox", { name: /Consigne/ })).toHaveValue("Réponds à ce mail.");
@@ -176,21 +210,7 @@ it("enchaîne une fonction, une capacité d’Alfred et un agent à fiche, puis 
   await user.click(screen.getByRole("button", { name: "Enregistrer" }));
   expect(vi.mocked(invoke)).toHaveBeenCalledWith(
     "automations.save",
-    expect.objectContaining({
-      name: "Mails importants",
-      action: {
-        kind: "steps",
-        steps: [
-          { function: "mail/lire", input: {} },
-          { capability: "ai.decide", input: { text: "$prev.sujet", question: "Ce mail est-il important ?" } },
-          {
-            agent: { id: "mails", instruction: "Réponds à ce mail.", maxMinutes: 15 },
-            input: {},
-            when: "$prev.answer == true",
-          },
-        ],
-      },
-    }),
+    expect.objectContaining({ action: { kind: "steps", steps: chain } }),
   );
 });
 
@@ -221,7 +241,7 @@ it("un cœur muet : le formulaire d’une étape agent s’affiche quand même e
 });
 
 it("choisit le responsable, lui confie les exceptions et la revue, et pose une question (A-27 à A-30)", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   render(<AutomationForm functions={functions} maxMinutes={120} onClose={() => undefined} />);
   await user.type(screen.getByRole("textbox", { name: /Nom/ }), "Ticket depuis un mail");
   await choose(user, step(1), /Ce que lance l’étape$/, "Une question à l’utilisateur");
@@ -253,7 +273,7 @@ it("choisit le responsable, lui confie les exceptions et la revue, et pose une q
 });
 
 it("sans choix, le responsable montré est Alfred, aucun n’est envoyé et rien n’est confié", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   render(<AutomationForm functions={functions} maxMinutes={120} onClose={() => undefined} />);
   await user.type(screen.getByRole("textbox", { name: /Nom/ }), "Relevé");
   await choose(user, step(1), /Fonction$/, "lire");
