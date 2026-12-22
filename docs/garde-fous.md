@@ -131,30 +131,33 @@ harnais pour ce qui sort des dossiers, et les bacs à sable.
 
 | Carte d’Alfred | Mode | Où |
 | --- | --- | --- |
-| Écriture d’une fonction (`alfred run`, `alfred call`, `job_start`), sauf permission « agir chez un service », ou « brouillon » pour un brouillon | « Accord à chaque action » | `code_mode.rs` |
+| Écriture d’une fonction (`alfred run`, `alfred call`, `job_start`) | « Accord à chaque action » | `code_mode.rs` |
 | `edit_module` | « Accord à chaque action » | `agent_tools.rs` |
 | `validate_client`, `grant_access`, `vault_store` | « Accord à chaque action » | `consents.rs` |
 | `decide_mission --decision demander` ; ailleurs, la mission part sans carte | « Accord à chaque action » | `agent_missions.rs` |
 | Première version d’un script gardé qui écrit : pas de carte, « Accepter » dans la page Activité | « Accord à chaque action » | `kept_scripts.rs` |
 | `request_folder` : un dossier hors de la fiche | Tous | `agent_folders.rs` |
-| `meeting_start` : micro et son de l’ordinateur, une fois par conversation, pour un agent sans la permission « Lancer l’écoute d’une réunion » ; jamais pour Alfred | Tous | `agent_capabilities.rs` |
+| `meeting_start` : micro et son de l’ordinateur, une fois par conversation ; jamais pour Alfred | « Accord à chaque action » | `agent_capabilities.rs` |
 
-Les deux dernières ne gardent pas une action : elles donnent à l’agent un droit que sa fiche n’a pas. Elles restent, sauf avis
-contraire d’Alexandre.
+`request_folder` ne garde pas une action : elle donne à l’agent un dossier que sa fiche n’a pas. Elle reste, sauf avis contraire
+d’Alexandre.
+
+**Micro (« OK micro », 2026-12-22).** La case « Réunions » de « Accès à Alfred » décide. Cochée : l’écoute part sans carte. Décochée :
+refus, avec le nom de la case. Une tâche déléguée suit la case de son agent. Alfred ne change pas. La pastille montre toujours
+l’écoute en cours.
 
 ## L’accord avant un envoi est une règle de l’agent
 
 Réponse du 2026-12-22 : « oui, on garde ça. […] ça je l’indique dans l’agent : je lui dis pas d’envoi sans mon autorisation.
 C’est pas forcément un truc à mettre dans Alfred. »
 
-- **Où.** La limite « Demander avant d’envoyer » de la fiche (Réglages › Agents), visible et modifiable. Dans le fichier :
-  `withoutAsking` sans `exterieur`. L’utilisateur peut aussi le dire à l’agent, qui le garde dans ses règles de travail
-  (`alfred agent_rules`), ou l’écrire dans ses consignes, par exemple pour certains destinataires seulement.
-- **Ce que fait l’agent qui la porte.** Il montre destinataires, objet et contenu exact, puis attend l’accord. Toute retouche
-  redemande l’accord. Une mission confiée ne le remplace pas. Le texte est dans sa charte, le même pour Claude Code, Codex et
-  OpenCode (`agent_roster::ASK_BEFORE_SENDING`).
+- **Où.** Dans les consignes de l’agent, ou dans ses règles de travail (`alfred agent_rules`). Nulle part ailleurs. Le champ
+  « Limites » de la fiche est retiré le 2026-12-22 (AP-95), avec `withoutAsking` dans le cœur. « Demander avant d’écrire » est le
+  mode d’autonomie.
+- **Ce que fait l’agent qui la porte.** Il suit la phrase écrite. Celle qu’Alfred reprend d’une ancienne fiche dit : montrer destinataires, objet et contenu exact, puis attendre l’accord. Sa charte dit que
+  consignes et règles passent avant, même pour une mission confiée. Le texte est le même pour Claude Code, Codex et OpenCode.
 - **Celui qui ne la porte pas** envoie selon ses permissions et l’autonomie choisie.
-- **Nouvel agent.** Sans la règle. Alfred la met si l’utilisateur la demande.
+- **Nouvel agent.** Sans la règle. Alfred l’écrit dans les consignes si l’utilisateur la demande.
 - **Limite.** C’est une consigne : plus rien ne retient un agent qui ne la suivrait pas, sauf les cartes d’« Accord à chaque
   action ».
 
@@ -167,13 +170,15 @@ Contrôles codés retirés :
 | Passage d’un agent « brouillon » : carte pour le reste | `code_mode.rs` (AP-32) | Supprimé ; règle dans la charte |
 | Pages, fonctions et modules fermés, `modules/` en lecture seule | `refuses_tool`, `protected_dirs` | Supprimé. Les dossiers en lecture seule choisis par Alexandre restent |
 
-**Mise à jour des agents existants.** Aucune protection perdue en silence : tout agent que le contrôle retenait est, par
-définition, un agent dont la fiche porte déjà cette limite. Il reçoit le texte complet dans sa charte dès sa session suivante.
-Rien n’est écrit dans les fiches. Agents d’Alexandre, lus le 2026-12-22 sans rien envoyer :
+**Reprise des anciennes fiches (AP-95).** Aucune consigne perdue. À la lecture, une fiche qui a encore `withoutAsking` sans
+`exterieur` reçoit la phrase en clair dans ses consignes, sauf si elles le disent déjà (`agent_old_limits.rs`). La lecture n’écrit
+rien. Le prochain enregistrement garde la phrase et retire l’ancien champ. L’utilisateur voit la phrase, la change ou la retire ; elle
+ne revient pas. Limite : un Alfred plus ancien qui enregistre la même fiche partagée remet l’ancien champ, vide ; la phrase est alors
+ajoutée à la lecture suivante. Agents d’Alexandre, lus le 2026-12-22 sans rien changer :
 
-| Agent | Règle sur la fiche | Ce que disent ses consignes | Effet |
+| Agent | Limite sur l’ancienne fiche | Ce que disent ses consignes | Effet |
 | --- | --- | --- | --- |
-| Gmail (`courrier`) | Oui | « Avant tout envoi, montre le message complet » et attends l’accord | Couvert deux fois |
+| Gmail (`courrier`) | Oui | « Avant tout envoi, montre le message complet » et attends l’accord | Rien à ajouter : ses consignes le disent déjà |
 | iMessage | Non | Vers le numéro d’Alexandre : sans demander. Tout autre destinataire : message complet, puis accord | Inchangé ; ses consignes passent avant |
 | Telegram | Non | N’écrit qu’au chat autorisé d’Alexandre | Inchangé : il répond sans accord |
 
@@ -205,7 +210,7 @@ demande d’Alexandre. Aucun n’a gêné un travail dans l’historique, sauf l
 
 | N° | Garde-fou | Première décision | Après « juste les garde-fous du harnais » |
 | --- | --- | --- | --- |
-| 1 | Envoi sans « agir chez un service » | Gardé | Règle de l’agent, sur sa fiche ; contrôle codé retiré |
+| 1 | Envoi sans « agir chez un service » | Gardé | Consigne de l’agent ; contrôle codé et champ « Limites » retirés |
 | 2 | Dossiers hors de l’espace | Gardé | Gardé : frontière |
 | 3 | `modules/` en lecture seule pour un agent de métier | Gardé | Retiré |
 | 4 | Bac à sable d’OpenCode | Gardé | Gardé |

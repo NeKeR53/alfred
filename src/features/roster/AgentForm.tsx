@@ -1,8 +1,9 @@
 /**
  * Fiche d’un agent (AP-6, AP-55), en modale depuis Réglages › Agents, dans l’ordre où on y pense : nom, icône, mission,
  * consignes, skills (de l’espace et du poste, sans import, AP-40 ; `agent_skill_fence.rs` refuse les autres), accès aux
- * capacités d’Alfred (AP-14), dossiers (AP-16, `AgentFolders.tsx`), automatisations, limites et modèle. Tout est
- * visible, sans texte d’explication (AP-42). Un nouvel agent a tous les accès et aucune limite (AP-44). La mémoire n’est
+ * capacités d’Alfred (AP-14), dossiers (AP-16, `AgentFolders.tsx`), automatisations et modèle. Tout est
+ * visible, sans texte d’explication (AP-42). Un nouvel agent a tous les accès (AP-44). Ni limite ni
+ * accord ici (AP-95) : une demande d’accord s’écrit dans les consignes, l’écriture suit l’autonomie. La mémoire n’est
  * pas un choix : elle est à tout agent. Enregistrer vaut accord (`roster.save`).
  *
  * Chemin de chargement : la fiche s’affiche tout de suite avec les champs à saisir et les capacités (connues
@@ -47,7 +48,6 @@ import { AGENT_ICONS, AgentIcon } from "./agentIcon";
 import { automationsOf, isAgentRun } from "./automationsOf";
 import { AGENT_CAPABILITIES, DEFAULT_CAPABILITIES } from "./capabilities";
 import { guessIcon } from "./iconGuess";
-import { freeOf, LIMITS, limitsOf, nextLimits } from "./limits";
 import type { RosterAgent } from "./store";
 
 const DEFAULT = "default";
@@ -176,8 +176,6 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
   );
   const [provider, setProvider] = useState<string>(initial?.provider ?? DEFAULT);
   const [model, setModel] = useState(initial?.model ?? "");
-  // Un nouvel agent n’a aucune limite (AP-44).
-  const [limits, setLimits] = useState<string[]>(initial ? limitsOf(initial.withoutAsking) : []);
   const [triggers, setTriggers] = useState<string[]>(initial?.triggers ?? []);
   // Nouvel agent déjà enregistré, dont le logo a échoué : un second essai change sa fiche au lieu de le recréer.
   const [savedId, setSavedId] = useState(initial?.id);
@@ -220,7 +218,6 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
       capabilities,
       provider: provider === DEFAULT ? null : (provider as Provider),
       model: provider === DEFAULT || !model.trim() ? null : model.trim(),
-      withoutAsking: freeOf(limits),
       // Une automatisation agentique dont il est responsable le lance : la fiche la prend, sinon elle tourne sous Alfred.
       triggers: [...new Set([...triggers, ...linked.filter(isAgentRun).map((item) => item.id)])],
       // Absent tant que la liste n’est pas lue et changée : le cœur garde alors les dossiers tels quels (AP-16).
@@ -387,16 +384,6 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
         isLoading={automations.status === "loading"}
         description={listHelp(automations, f.triggersLoading, f.triggersNone, f.triggersFailed)}
       />
-      <ComboBox
-        label={f.limits}
-        selectionMode="multiple"
-        items={LIMITS.map((id) => ({ id, ...f.limitItems[id] }))}
-        value={limits}
-        onChange={(chosen) => setLimits(nextLimits(limits, chosen))}
-        placeholder={f.limitsNone}
-      />
-      {/* Ce que ce harnais ne peut pas refuser aux commandes (AP-6) : dit, pas caché. */}
-      {provider === "codex" && limits.includes("espace") ? <Alert tone="warning">{f.limitCodex}</Alert> : null}
       <Select
         label={f.provider}
         options={[

@@ -2,8 +2,7 @@
 //! de l’utilisateur. Le garde d’AP-86, qui refusait des commandes après une lecture extérieure, est retiré le 2026-12-22.
 //!
 //! Le cœur garde aussi, par session, ce qu’il faut pour lancer une commande de skill depuis Code Mode (`Watch`) : dossier
-//! de travail, shell et commandes accordées. Il ne juge plus les envois (2026-12-22) : « Demander avant d’envoyer » est une
-//! règle de la fiche, que l’agent suit (`agent_roster::ASK_BEFORE_SENDING`).
+//! de travail, shell et commandes accordées. Il ne juge pas les envois : une demande d’accord s’écrit dans les consignes de l’agent (AP-95).
 
 use std::path::{Path, PathBuf};
 

@@ -788,7 +788,7 @@ impl Inner {
 
     fn handle_control(&self, request_id: &str, request: &Value) {
         if request["subtype"] == "hook_callback" && request["callback_id"] == RULE_HOOK {
-            let rule = crate::agent_roster::subagent_rule(self.sink.state(), self.conversation.as_deref());
+            let rule = crate::agent_outside::RULE;
             let _ = self.respond(request_id, json!({ "hookSpecificOutput": { "hookEventName": "SubagentStart", "additionalContext": rule } }));
             return;
         }

@@ -114,16 +114,17 @@ fn the_folders_of_a_card_reach_each_harness_with_their_level() {
     assert!(alfred.agent_folders.is_empty() && alfred.denied_dirs.is_empty());
 }
 
-/// « Demander avant d’envoyer » ne ferme plus rien (2026-12-22, `docs/garde-fous.md`) : un agent qui porte cette règle écrit
-/// les modules et a les outils de construction comme un autre. Seuls son dossier, ses dossiers et ses skills le bornent.
+/// Seuls son dossier, ses dossiers et ses skills bornent un agent (2026-12-22, `docs/garde-fous.md`) : il écrit les modules
+/// et a les outils de construction.
 #[test]
-fn the_send_rule_closes_no_folder_and_no_tool() {
+fn a_card_closes_no_module_and_no_tool() {
     let (state, _dir) = test_state();
     let space = state.space().unwrap();
     crate::app_db::set_setting(&state.app_db.lock().unwrap(), crate::creator_access::PROFILE_SETTING, &json!("creator")).unwrap();
     std::fs::create_dir_all(space.root.join("modules")).unwrap();
-    for (id, free) in [("prudent", json!(["espace"])), ("brouillons", json!(["espace", "brouillon"])), ("libre", json!(["espace", "exterieur"]))] {
-        crate::agent_roster::save_by_user(&state, &json!({ "id": id, "name": id, "mission": "Répond.", "withoutAsking": free })).unwrap();
+    {
+        let id = "prudent";
+        crate::agent_roster::save_by_user(&state, &json!({ "id": id, "name": id, "mission": "Répond." })).unwrap();
         crate::agent_roster::bind(&state, id, id).unwrap();
         let mut options = StartOptions { cwd: text(&space.root), conversation: Some(id.into()), autonomy: Autonomy::Workspace, ..StartOptions::default() };
         apply_agent_fence(&state, &mut options);

@@ -16,8 +16,6 @@ import { ALFRED_AGENT, BUILDER_AGENT } from "./ids";
 
 export { ALFRED_AGENT, BUILDER_AGENT };
 
-export type FreeAction = "espace" | "brouillon" | "exterieur" | "ecoute";
-
 export interface RosterAgent {
   id: string;
   name: string;
@@ -35,12 +33,6 @@ export interface RosterAgent {
   provider?: Provider | null;
   model?: string | null;
   effort?: string | null;
-  /**
-   * Ce qu’il fait sans demander : écrire dans son dossier (`espace`), créer un brouillon chez un service sans
-   * l’envoyer (`brouillon`, AP-31), agir chez un service, brouillons compris (`exterieur`), lancer l’écoute d’une
-   * réunion (`ecoute`).
-   */
-  withoutAsking: FreeAction[];
   /** Capacités d’Alfred permises (AP-14, ids du catalogue) ; `null` pour Alfred et Builder, qui ont tout. */
   capabilities?: string[] | null;
   /** Automatisations agentiques qui le lancent. */
@@ -67,7 +59,6 @@ export function builtInAgents(): RosterAgent[] {
   const base = {
     instructions: "",
     skills: [],
-    withoutAsking: [],
     triggers: [],
     builtIn: true,
     createdBy: "alfred" as const,

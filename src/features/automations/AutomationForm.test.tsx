@@ -57,7 +57,6 @@ const mails = {
   mission: "Traite les mails importants.",
   instructions: "",
   skills: [],
-  withoutAsking: [],
   triggers: [],
   builtIn: false,
   createdBy: "user",

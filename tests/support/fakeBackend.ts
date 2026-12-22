@@ -937,7 +937,7 @@ export class FakeBackend {
     "roster.list": () => {
       if (this.rosterHang) return new Promise(() => undefined);
       const creator = this.settings.get("shell.profile") === "creator" && this.creatorAccess.allowed;
-      const base = { instructions: "", skills: [], withoutAsking: [], triggers: [], builtIn: true };
+      const base = { instructions: "", skills: [], triggers: [], builtIn: true };
       return {
         creator,
         agents: [
@@ -973,7 +973,6 @@ export class FakeBackend {
       const card = {
         instructions: "",
         skills: [],
-        withoutAsking: [],
         triggers: [],
         ...args,
         id,

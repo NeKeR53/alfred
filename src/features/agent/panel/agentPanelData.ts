@@ -14,7 +14,7 @@
  */
 import { invoke } from "../../../lib/native";
 import { createDomainStore, storeFamily } from "../../../shell/domainStore";
-import { ALFRED_AGENT, BUILDER_AGENT, type RosterAgent } from "../../roster/store";
+import { ALFRED_AGENT, BUILDER_AGENT } from "../../roster/store";
 import type { Autonomy, Provider } from "../harness";
 import { type Conversation, replayedHistory, utf8Length } from "../model";
 import { MAX_SESSION_BYTES, MAX_SESSION_TURNS, sessionTurns } from "../thread";
@@ -123,12 +123,6 @@ export function sandboxOf(
         return { state: "limited", reason: "codexWindowsAsk" };
       return { state: "active" };
   }
-}
-
-/** Ce que l’agent fait chez un service sans demander : tout (`exterieur`), des brouillons (`brouillon`), ou rien. */
-export function outsideLevel(agent: Pick<RosterAgent, "withoutAsking">): "free" | "drafts" | "asks" {
-  if (agent.withoutAsking.includes("exterieur")) return "free";
-  return agent.withoutAsking.includes("brouillon") ? "drafts" : "asks";
 }
 
 export interface SessionFill {

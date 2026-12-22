@@ -26,7 +26,6 @@ const veille = {
   mission: "Surveille les clients.",
   instructions: "",
   skills: [],
-  withoutAsking: [],
   triggers: [],
   builtIn: false,
   createdBy: "user",

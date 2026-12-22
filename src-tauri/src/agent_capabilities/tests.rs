@@ -1,5 +1,5 @@
 //! Capacités d’Alfred pour les agents (AP-14) : chaque outil appelle le service du cœur déjà appelé par le SDK, un
-//! agent à fiche n’a que ses capacités cochées, l’écoute attend l’accord une fois par conversation, et l’activité
+//! agent à fiche n’a que ses capacités cochées, l’écoute suit la case « Réunions », et l’activité
 //! « J’écoute la réunion » vit tant que l’écoute tourne.
 
 use super::*;
@@ -62,11 +62,12 @@ async fn run(state: &Shared, conversation: &str, name: &str, args: Value) -> App
     crate::agent_tools::run_tool(state, conversation, name, &args).await
 }
 
-/// Une conversation d’un agent dont la fiche n’a pas la permission « ecoute » : il demande l’accord.
-fn asking(state: &Shared, conversations: &[&str]) {
+/// Conversations d’un agent en « Accord à chaque action » : il demande l’accord.
+fn asking(state: &Shared, conversations: &[&'static str]) {
     save_by_user(state, &json!({ "name": "Greffier", "mission": "Prend les notes.", "capabilities": ["meetings"] })).unwrap();
     for conversation in conversations {
         bind(state, conversation, "greffier").unwrap();
+        crate::consents::TEST_AUTONOMY.lock().unwrap().push((conversation, crate::agents::session::Autonomy::Strict));
     }
 }
 
@@ -86,7 +87,7 @@ async fn alfred_starts_listening_without_a_card() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn listening_waits_for_the_consent_once_per_conversation_and_its_activity_lives_while_it_runs() {
+async fn strict_listening_waits_for_the_consent_once_per_conversation_and_its_activity_lives_while_it_runs() {
     let (state, _dir) = test_state();
     asking(&state, &["ecoute-1", "ecoute-2"]);
     let start = |conversation: &'static str| {
@@ -211,7 +212,7 @@ async fn a_card_agent_only_has_its_checked_capabilities_and_alfred_has_all() {
         assert!(!reader.iter().any(|name| name == refused), "{refused} montré hors fiche");
     }
     let refused = run(&state, "lecteur-1", "meeting_start", json!({})).await.unwrap_err().message;
-    assert!(refused.contains("capacité"), "{refused}");
+    assert!(refused.contains("case « Réunions »") && refused.contains("Accès à Alfred"), "{refused}");
     let refused = run(&state, "lecteur-1", "db_query", json!({ "sql": "SELECT 1" })).await.unwrap_err().message;
     assert!(refused.contains("capacité"), "{refused}");
     let cli = crate::agent_cli::handle(&state, "lecteur-1", &json!({ "argv": ["run", "return 1"] })).await.unwrap_err().message;
@@ -231,13 +232,24 @@ async fn a_card_agent_only_has_its_checked_capabilities_and_alfred_has_all() {
     // Une capacité inconnue est refusée.
     assert!(save_by_user(&state, &json!({ "name": "X", "mission": "x", "capabilities": ["llm"] })).is_err());
 
-    // Réunions et permission « ecoute » : l’écoute part sans carte.
-    save_by_user(&state, &json!({ "name": "Scribe", "mission": "Prend les notes.", "capabilities": ["meetings"], "withoutAsking": ["ecoute"] })).unwrap();
+    // Case « Réunions » cochée (AP-95) : l’écoute part sans carte, même si elle serait refusée, dans le fil et chez un
+    // délégué de l’agent. Le délégué d’un agent sans la case est refusé, avec le nom de la case.
+    save_by_user(&state, &json!({ "name": "Scribe", "mission": "Prend les notes.", "capabilities": ["meetings"] })).unwrap();
     bind(&state, "scribe-1", "scribe").unwrap();
-    answer("scribe-1", None);
-    run(&state, "scribe-1", "meeting_start", json!({ "title": "Comite scribe" })).await.unwrap();
-    assert_eq!(started("Comite scribe"), 1);
-    run(&state, "scribe-1", "meeting_stop", json!({})).await.unwrap();
+    for (agent, thread, child) in [("scribe", "scribe-1", "aide-scribe"), ("lecteur", "lecteur-1", "aide-lecteur")] {
+        crate::agents::delegation::test_entrust(&state, thread, child);
+        crate::agent_roster::bind_delegate(&state, child, agent).unwrap();
+    }
+    for (count, conversation) in ["scribe-1", "aide-scribe"].into_iter().enumerate() {
+        answer(conversation, Some("deny"));
+        run(&state, conversation, "meeting_start", json!({ "title": "Comite scribe" })).await.unwrap();
+        assert_eq!(started("Comite scribe"), count + 1, "{conversation}");
+        assert!(listening(&state, "Comite scribe").await.is_some(), "la pastille montre l’écoute");
+        run(&state, conversation, "meeting_stop", json!({})).await.unwrap();
+    }
+    let refused = run(&state, "aide-lecteur", "meeting_start", json!({ "title": "Comite scribe" })).await.unwrap_err().message;
+    assert!(refused.contains("case « Réunions »"), "{refused}");
+    assert_eq!(started("Comite scribe"), 2);
 }
 
 #[tokio::test(flavor = "multi_thread")]

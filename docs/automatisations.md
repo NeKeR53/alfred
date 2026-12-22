@@ -147,7 +147,7 @@ Raison : réutiliser les fonctions évite un second moteur d’exécution (le ca
   à sa durée maximale.
 - **Durée maximale** : 15 minutes par défaut, de 1 à 120. Au-delà, la coquille arrête la conversation ; le passage compte comme un échec.
 - **Un passage à la fois** par automatisation (A-8) : chaque passage a sa propre conversation.
-- Agent avec la règle « Demander avant d’envoyer » : il la suit aussi pendant un passage, par `ask_user` (sa charte ; plus un contrôle du cœur depuis le 2026-12-22).
+- Agent dont les consignes demandent l’accord avant un envoi : il les suit aussi pendant un passage, par `ask_user` (sa charte ; plus un contrôle du cœur depuis le 2026-12-22).
 
 Raison : une fonction est le seul moyen d’agir que l’utilisateur a déjà jugé utile ; tout le reste demande sa présence.
 

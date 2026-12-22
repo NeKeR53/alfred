@@ -37,7 +37,7 @@ droits sont dans `docs/audit-agents.md`.
   se fait ; dehors, un refus dit ce qui manque. Le bac à sable reste. Builder fait aussi l’automatisation ou l’agent
   qu’on lui demande. La liste de ce qui refuse encore, et pourquoi : `docs/garde-fous.md`.
 - **Arrêter.** « Arrêter » coupe tout ce qui a été lancé (AP-80, AP-81).
-- **Envoyer.** L’accord avant un envoi par une fonction reste celui de la fiche (AP-5).
+- **Envoyer.** L’accord avant un envoi s’écrit dans les consignes ou les règles de l’agent (AP-95).
 
 ## Décisions
 
@@ -199,6 +199,8 @@ Raison : voir avant d’agir, sans perdre ce qu’on faisait.
 - Modifier : la pastille passe en saisie ; le texte part à l’agent comme une demande de changement de cet élément.
 
 ### AP-5. Une action vers l’extérieur attend l’accord
+
+*Remplacé par AP-93 et AP-95 : plus de carte hors d’« Accord à chaque action » ; l’accord avant un envoi est une consigne.*
 
 L’agent lit et prépare librement. Tout envoi ou changement chez un service (mail, ticket, message) passe par une
 proposition (`ask_user` avec l’action) et attend ton accord, sauf réglage contraire de l’agent.
@@ -907,6 +909,7 @@ pas ».
 - Accord (décision d’Alexandre, 2026-12-21 : « si je te demande de lancer une écoute, tu lances l’écoute ») : dans une
   conversation d’Alfred, la demande vaut accord, sans carte. Un autre agent garde la carte, une fois par conversation,
   sauf permission « ecoute » de sa fiche. Une tâche déléguée n’ouvre toujours pas le micro sans cette permission.
+  *Remplacé par AP-95 : la case « Réunions » décide, sans carte.*
 - Sans réponse après 4 s, la carte va aussi dans la pastille, même si Alfred est devant : la fin du tour retire celle de
   la conversation. Elle y va tout de suite si la demande vient de la pastille. Toute carte d’Alfred se ferme quand sa
   commande est coupée.
@@ -1489,6 +1492,8 @@ fichiers et mêmes tests.
 
 ### AP-31. Permission `brouillon` : créer un brouillon chez un service, sans l’envoyer
 
+*Remplacé par AP-95 : la permission n’existe plus ; « brouillon seulement » est une consigne. `draft` reste sur les fonctions.*
+
 - Trois niveaux pour une écriture chez un service (AP-5) : demander (d’office) ; `brouillon` ; `exterieur`, qui
   comprend les brouillons. `withoutAsking` porte `brouillon` ou `exterieur`, jamais les deux : le cœur retire
   `brouillon` d’une fiche qui a `exterieur`. Une fiche existante garde ses droits ; rien n’est donné d’office.
@@ -1876,6 +1881,8 @@ les dix mails reçus, ça la fout mal. »
 - **La voix** dit seulement l’essentiel, comme avant.
 
 ### AP-55. La fiche : tout est visible, les limites sont claires
+
+*Modifié par AP-95 : le champ « Limites » est retiré.*
 
 Demande (2026-12-21) : les restrictions étaient incompréhensibles ; maquette validée le même jour.
 
@@ -2688,6 +2695,22 @@ d’Alexandre (« Ce qui relève d’un autre agent : dis-le en une phrase ») e
 Le choix de `demander` ou `refuser` reste une consigne, pas une règle du cœur (`docs/garde-fous.md`, missions entre
 agents).
 
+### AP-95. La fiche sans « Limites »
+
+Décision d’Alexandre (2026-12-22) : le champ « Limites » part. L’accord avant un envoi se dit à l’agent. « OK micro » : la case
+« Réunions » suffit.
+
+- **Fiche.** Il reste dossiers, skills, « Accès à Alfred », automatisations et modèle. `withoutAsking` n’est plus écrit, ni proposé par
+  `propose_agent` ou `widen_agent`. Le panneau de l’agent ne montre plus la ligne « Services ».
+- **Anciennes fiches.** Elles se lisent sans erreur. Une limite avant un envoi ou un brouillon passe en clair dans les consignes, une
+  fois (`agent_old_limits.rs`). Rien n’est écrit avant le prochain enregistrement.
+- **Charte.** L’agent agit chez un service sans demander, sauf si ses consignes ou ses règles demandent l’accord. Elles passent avant,
+  même pour une mission confiée, et l’agent les transmet à ses sous-agents.
+- **Micro.** « Réunions » cochée : `meeting_start` part sans carte, tâche déléguée comprise. Décochée : refus qui nomme la case. En
+  « Accord à chaque action », la carte reste, une fois par conversation. Alfred ne change pas.
+
+Remplace AP-31, la partie « Limites » d’AP-55 et la fin d’AP-5. Détail : `docs/garde-fous.md`.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -2746,6 +2769,7 @@ agents).
 54. AP-89 : la pastille montre pourquoi Alfred se tait.
 55. AP-91 : un aiguilleur local qui apprend d’Alfred, premier usage des décisions apprises (fait, à essayer en vrai).
 56. AP-92 : une suite se montre en présentation.
+57. AP-95 : la fiche sans « Limites » ; la case « Réunions » décide du micro.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

@@ -3,9 +3,10 @@
 //!
 //! | Accord | « Autonomie totale » | « Libre dans ses dossiers » | « Accord à chaque action » |
 //! |---|---|---|---|
-//! | Écriture en Code Mode (`alfred run`, `alfred call`) ou en tâche de fond (`job_start`) | sans carte | sans carte | carte, sauf permission de la fiche |
+//! | Écriture en Code Mode (`alfred run`, `alfred call`) ou en tâche de fond (`job_start`) | sans carte | sans carte | carte |
 //! | `decide_mission` (« demander ») | confiée sans carte | confiée sans carte | carte |
 //! | Script gardé par l’agent (`--save`) | accepté d’office | accepté d’office | à valider la première fois s’il écrit |
+//! | `meeting_start` (un autre agent qu’Alfred) | sans carte | sans carte | carte, une fois par conversation |
 //! | `edit_module` | sans carte | sans carte | carte |
 //! | `validate_client`, `grant_access`, `vault_store` | sans carte | sans carte (avis) | carte |
 //! | Automatisation ou agent créé, étendu ou élargi (correction d’une revue comprise), d’où que vienne la demande | actif | actif | actif |

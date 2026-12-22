@@ -11,13 +11,12 @@ use crate::clients::testing::test_state;
 use crate::code_mode_skills::{check, gate_of, Gate};
 use crate::state::AppState;
 
-/// Agent « Jira », avec un skill de tickets coché (`name`) ; `free` : « agir chez un service » sur sa fiche.
-fn jira(state: &AppState, conversation: &str, free: bool, name: &str) {
+/// Agent « Jira », avec un skill de tickets coché (`name`).
+fn jira(state: &AppState, conversation: &str, name: &str) {
     let skill = state.space().unwrap().root.join("skills").join(name);
     std::fs::create_dir_all(&skill).unwrap();
     std::fs::write(skill.join("SKILL.md"), format!("---\nname: {name}\ndescription: Tickets Jira.\n---\n`{name} issue get <clé>`.\n")).unwrap();
-    let without: Vec<&str> = if free { vec!["espace", "exterieur"] } else { vec!["espace"] };
-    crate::agent_roster::save_by_user(state, &json!({ "id": "jira", "name": "Jira", "mission": "Gère les tickets.", "skills": [name], "withoutAsking": without })).unwrap();
+    crate::agent_roster::save_by_user(state, &json!({ "id": "jira", "name": "Jira", "mission": "Gère les tickets.", "skills": [name] })).unwrap();
     crate::agent_roster::bind(state, conversation, "jira").unwrap();
 }
 
@@ -52,22 +51,17 @@ fn words(list: &[&str]) -> Vec<String> {
     list.iter().map(|word| word.to_string()).collect()
 }
 
-/// La commande du skill coché passe, envoi compris ; une autre commande non. Avec ou sans « Demander avant d’envoyer » sur
-/// la fiche, le cœur ne juge plus l’envoi (2026-12-22) : la règle est dans la charte de l’agent, et seulement s’il la porte.
+/// La commande du skill coché passe, envoi compris ; une autre commande non. Le cœur ne juge pas l’envoi (2026-12-22).
 #[test]
-fn the_send_rule_lives_in_the_charter_and_not_in_the_core() {
-    for (conversation, free) in [("regles-shell", false), ("regles-libre", true)] {
-        let (state, _dir) = test_state();
-        let _bin = fake("atlsshell", "#!/bin/sh\necho ok\n");
-        jira(&state, conversation, free, "atlsshell");
-        let gate = gate(&state, conversation);
-        check(&gate, "atlsshell", &words(&["issue", "get", "A-1"])).unwrap();
-        check(&gate, "atlsshell", &words(&["message", "send", "A-1", "Fait"])).unwrap();
-        assert!(check(&gate, "curl", &words(&["https://exemple.org"])).unwrap_err().message.contains("n’est pas la commande d’un skill"));
-        assert!(check(&gate, "olk", &words(&["send"])).is_err(), "skill non coché");
-        let charter = crate::agent_roster::bind(&state, conversation, "jira").unwrap()["instructions"].as_str().unwrap().to_string();
-        assert_eq!(charter.contains(crate::agent_roster::ASK_BEFORE_SENDING), !free, "{charter}");
-    }
+fn a_checked_skill_sends_and_another_command_is_refused() {
+    let (state, _dir) = test_state();
+    let _bin = fake("atlsshell", "#!/bin/sh\necho ok\n");
+    jira(&state, "regles-shell", "atlsshell");
+    let gate = gate(&state, "regles-shell");
+    check(&gate, "atlsshell", &words(&["issue", "get", "A-1"])).unwrap();
+    check(&gate, "atlsshell", &words(&["message", "send", "A-1", "Fait"])).unwrap();
+    assert!(check(&gate, "curl", &words(&["https://exemple.org"])).unwrap_err().message.contains("n’est pas la commande d’un skill"));
+    assert!(check(&gate, "olk", &words(&["send"])).is_err(), "skill non coché");
 }
 
 /// La commande admise tourne pour de bon, sans shell, dans le dossier de l’agent.
@@ -76,7 +70,7 @@ fn the_send_rule_lives_in_the_charter_and_not_in_the_core() {
 async fn the_admitted_command_runs() {
     let (state, _dir) = test_state();
     let _bin = fake("atlslance", "#!/bin/sh\nprintf '{\"vu\":\"%s\"}' \"$*\"\n");
-    jira(&state, "regles-lance", true, "atlslance");
+    jira(&state, "regles-lance", "atlslance");
     let gate = gate(&state, "regles-lance");
     let checked = check(&gate, "atlslance", &words(&["issue", "transition", "A-1", "Done; rm -rf ~"])).unwrap();
     let out = crate::code_mode_skills::execute(&checked, &gate.cwd, None, std::time::Duration::from_secs(10)).await.unwrap();

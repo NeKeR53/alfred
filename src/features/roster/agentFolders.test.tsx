@@ -24,7 +24,6 @@ const veille: RosterAgent = {
   mission: "Surveille les clients.",
   instructions: "",
   skills: [],
-  withoutAsking: [],
   triggers: [],
   builtIn: false,
   createdBy: "user",
@@ -136,11 +135,5 @@ describe("fiche d’un agent : dossiers du poste", () => {
     await user.click(screen.getByRole("button", { name: "Enregistrer" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(saved()).not.toHaveProperty("folders");
-  });
-
-  it("Codex avec « Demander avant d’écrire » : la limite sous Windows se dit", async () => {
-    folders = [{ path: "/Users/a/Notes", label: "Notes", writable: false, grantedAt: "x", grantedBy: "user" }];
-    renderWithSocle(<AgentForm initial={{ ...veille, provider: "codex" }} onClose={() => {}} />);
-    expect(await screen.findByText(/Codex ne garantit pas la limite/)).toBeTruthy();
   });
 });

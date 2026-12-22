@@ -68,7 +68,6 @@ export const agentPanel: typeof reference = {
     skills: "Skills",
     capabilities: "Fähigkeiten",
     folders: "Ordner",
-    services: "Dienste",
     everythingScope: "Skills, Fähigkeiten, Ordner und Dienste",
     none: "Keine",
     foldersNone: "Nur sein Arbeitsbereich",
@@ -76,9 +75,6 @@ export const agentPanel: typeof reference = {
     foldersFailed: (reason: string) => `Nicht gelesen: ${reason}`,
     readOnly: "lesen",
     readWrite: "lesen und schreiben",
-    servicesAsk: "Fragt vor dem Handeln",
-    servicesDrafts: "Erstellt Entwürfe ohne zu fragen, fragt vor dem Senden",
-    servicesFree: "Handelt ohne zu fragen",
   },
   memory: {
     title: "Gedächtnis",

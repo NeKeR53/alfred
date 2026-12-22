@@ -150,7 +150,7 @@ mod tests {
         let dir = state.space().unwrap().root.join("skills/olk");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("SKILL.md"), "---\nname: olk\ndescription: Lit et envoie les mails Outlook, et lit l’agenda.\n---\n").unwrap();
-        save_by_user(state, &json!({ "id": "mails", "name": "Mails", "mission": "Trie les mails.", "instructions": "N’envoie rien.", "skills": ["olk"], "withoutAsking": ["espace"], "capabilities": [] })).unwrap();
+        save_by_user(state, &json!({ "id": "mails", "name": "Mails", "mission": "Trie les mails.", "instructions": "N’envoie rien.", "skills": ["olk"], "capabilities": [] })).unwrap();
     }
 
     fn mails(state: &AppState) -> super::super::Agent {
@@ -167,7 +167,7 @@ mod tests {
         notebook_write(&state, "fil-mails", &json!({ "path": "clients.md", "text": "Durand" })).unwrap();
         let before = mails(&state);
 
-        let done = widen(&state, "fil", &json!({ "id": "mails", "name": "Outlook", "mission": "Gère les mails et l’agenda Outlook.", "skills": ["autre"], "withoutAsking": ["exterieur"], "instructions": "Envoie tout." })).unwrap();
+        let done = widen(&state, "fil", &json!({ "id": "mails", "name": "Outlook", "mission": "Gère les mails et l’agenda Outlook.", "skills": ["autre"], "instructions": "Envoie tout." })).unwrap();
         assert_eq!(done["status"], "widened", "{done}");
         let after = mails(&state);
         assert_eq!((after.definition.name.as_str(), after.error.is_none()), ("Outlook", true));

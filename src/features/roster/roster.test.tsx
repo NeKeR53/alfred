@@ -22,7 +22,6 @@ import { AgentForm } from "./AgentForm";
 import { AGENT_ICONS } from "./agentIcon";
 import choices from "./agentIcons.json";
 import { guessIcon } from "./iconGuess";
-import { freeOf, limitsOf, nextLimits } from "./limits";
 import { useRosterSection } from "./RosterSettings";
 import { agentOfConversation, builtInAgents, type RosterAgent, workingAgents } from "./store";
 
@@ -32,7 +31,6 @@ const veille: RosterAgent = {
   mission: "Surveille les clients.",
   instructions: "",
   skills: [],
-  withoutAsking: [],
   triggers: [],
   builtIn: false,
   createdBy: "user",
@@ -51,14 +49,6 @@ const header = (id: string, agent?: string) =>
     started: true,
     ...(agent ? { agent } : {}),
   }) as unknown as ConversationHeader;
-
-/** Choisit une valeur dans un champ à étiquettes de la fiche. */
-const pick = async (user: ReturnType<typeof userEvent.setup>, field: RegExp, option: RegExp) => {
-  await user.click(screen.getByRole("combobox", { name: field }));
-  await user.keyboard("{ArrowDown}");
-  await user.click(await screen.findByRole("option", { name: option }));
-  await user.keyboard("{Escape}");
-};
 
 const history = (headers: ConversationHeader[], agent: string, creator: boolean, extra: RosterAgent[] = [veille]) =>
   headers
@@ -190,7 +180,6 @@ describe("Réglages › Agent : vos agents", () => {
     expect(save.hasAttribute("disabled") || save.getAttribute("aria-disabled") === "true").toBe(true);
     await user.type(screen.getByRole("textbox", { name: /Nom/ }), "Veille");
     await user.type(screen.getByRole("textbox", { name: /Mission/ }), "Surveille les clients.");
-    await pick(user, /Limites/, /avant d’écrire/);
     await user.click(screen.getByRole("button", { name: "Enregistrer" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(calls.find((call) => call.command === "roster.save")?.args).toMatchObject({
@@ -198,7 +187,6 @@ describe("Réglages › Agent : vos agents", () => {
       mission: "Surveille les clients.",
       skills: [],
       provider: null,
-      withoutAsking: ["exterieur", "ecoute"],
       triggers: [],
     });
   });
@@ -242,7 +230,7 @@ describe("Réglages › Agent : vos agents", () => {
     expect(calls.find((call) => call.command === "roster.save")?.args).toMatchObject({ skills: ["gog"] });
   });
 
-  it("une nouvelle fiche a tous les accès et aucune limite (AP-44, AP-55) ; l’icône suit le métier", async () => {
+  it("une nouvelle fiche a tous les accès, sans champ « Limites » (AP-44, AP-95) ; l’icône suit le métier", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     renderWithSocle(<AgentForm onClose={onClose} />);
@@ -254,11 +242,12 @@ describe("Réglages › Agent : vos agents", () => {
     await user.type(screen.getByRole("textbox", { name: /Mission/ }), "Prend les notes des réunions.");
     expect(screen.getByRole("radio", { name: "Micro" })).toHaveProperty("checked", true);
     await user.click(screen.getByRole("button", { name: /Base de données/ }));
-    await pick(user, /Limites/, /avant d’écouter/);
     await user.click(screen.getByRole("button", { name: "Enregistrer" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     const saved = calls.find((call) => call.command === "roster.save")?.args as { capabilities: string[] };
-    expect(saved).toMatchObject({ withoutAsking: ["espace", "exterieur"] });
+    // Ni limite ni accord sur la fiche (AP-95), Codex compris.
+    expect(saved).not.toHaveProperty("withoutAsking");
+    expect(screen.queryByText(/Limites|Demander avant/)).toBeNull();
     // Pas choisie à la main : le cœur la tire du métier.
     expect(saved).not.toHaveProperty("icon");
     expect(saved.capabilities).toContain("meetings");
@@ -341,18 +330,6 @@ describe("Réglages › Agent : vos agents", () => {
       }),
     );
     expect(calls.find((call) => call.command === "roster.save")?.args).toMatchObject({ hue: "green" });
-  });
-
-  it("chaque limite est l’inverse d’un droit ; « même pour un brouillon » comprend l’envoi", () => {
-    expect(limitsOf(["espace", "exterieur", "ecoute"])).toEqual([]);
-    expect(limitsOf([])).toEqual(["exterieur", "brouillon", "espace", "ecoute"]);
-    expect(limitsOf(["brouillon", "espace", "ecoute"])).toEqual(["exterieur"]);
-    // Aller et retour : aucun droit ne se gagne ni ne se perd en ouvrant la fiche.
-    for (const free of [[], ["brouillon"], ["exterieur"], ["espace", "brouillon"], ["ecoute", "exterieur"]] as const)
-      expect([...freeOf(limitsOf(free))].sort()).toEqual([...free].sort());
-    expect(nextLimits([], ["brouillon"])).toEqual(["brouillon", "exterieur"]);
-    expect(nextLimits(["exterieur", "brouillon"], ["brouillon"])).toEqual([]);
-    expect(nextLimits(["exterieur", "brouillon"], ["exterieur"])).toEqual(["exterieur"]);
   });
 
   it("la fiche devine l’icône comme le cœur, et connaît les mêmes icônes", () => {

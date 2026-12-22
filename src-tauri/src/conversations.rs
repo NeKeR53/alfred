@@ -59,7 +59,7 @@ fn list(db: &rusqlite::Connection, space: &str) -> AppResult<Vec<Value>> {
 /// Limite « Écrire dans son dossier » posée d’office, avant AP-68, par la case « Écrire dans son dossier » d’une fiche, un
 /// passage d’automatisation ou une délégation : ces conversations prennent une fois le mode d’Alfred, sans recréer
 /// l’agent. Rien ne distingue, sur une fiche avec cette case, le mode posé d’office de celui choisi à la main : il compte
-/// comme posé d’office. Sans la case, seul l’utilisateur a pu le choisir : il reste, comme celui d’une page. Ensuite,
+/// comme posé d’office. Sans la case, ou sur une fiche d’après AP-95 qui ne la connaît plus, seul l’utilisateur a pu le choisir : il reste, comme celui d’une page. Ensuite,
 /// tout « Écrire dans son dossier » est un choix de l’utilisateur.
 fn lift_imposed_limits(state: &AppState, space: &str) -> AppResult<()> {
     let marker = format!("agents.modeOfAlfred:{space}");
@@ -69,7 +69,7 @@ fn lift_imposed_limits(state: &AppState, space: &str) -> AppResult<()> {
     // Fiches illisibles : rien n’est marqué, l’essai suivant reprend.
     let free: Vec<String> = crate::agent_roster::all(state)?
         .into_iter()
-        .filter(|agent| !agent.built_in && agent.definition.without_asking.iter().any(|item| item == "espace"))
+        .filter(|agent| !agent.built_in && agent.definition.without_asking.as_ref().is_some_and(|free| free.iter().any(|item| item == "espace")))
         .map(|agent| agent.definition.id)
         .collect();
     let delegates = crate::agents::delegation::delegate_conversations(state)?;

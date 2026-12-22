@@ -146,7 +146,7 @@ async fn unattended_run(provider: &str) {
     }
     state.set_space(Some(space));
     let _ = state.server.set(ServerInfo { port: 9 });
-    crate::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Essai.", "skills": ["courrier"], "withoutAsking": ["espace"] })).unwrap();
+    crate::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Essai.", "skills": ["courrier"] })).unwrap();
     crate::agent_roster::bind_delegate(&state, "auto-essai", "mails").unwrap();
     let scope = crate::app_db::AgentScope { module: "automatisation:essai".into(), ..Default::default() };
     crate::app_db::set_agent_scope(&state.app_db.lock().unwrap(), "auto-essai", &scope).unwrap();
@@ -202,7 +202,7 @@ async fn entrusted_skill(provider: &str) {
         let opened = session::start(&state, &args, Output::Events).await.unwrap();
         if !runs {
             // L’agent naît après l’ouverture du fil d’Alfred : ses consignes ne le disent pas, seul le contrôle l’arrête.
-            crate::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Essai.", "skills": ["courrier"], "withoutAsking": ["espace"] })).unwrap();
+            crate::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Essai.", "skills": ["courrier"] })).unwrap();
         }
         let mut run = Run { state: state.clone(), events, handle: opened["handle"].as_str().unwrap().to_owned(), _data: tempfile::tempdir().unwrap() };
         if !runs {

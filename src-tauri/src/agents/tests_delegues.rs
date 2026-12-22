@@ -120,11 +120,9 @@ fn a_card_delegate_keeps_the_card_perimeter_on_every_harness() {
                 assert!(has(&factures_text, "deny") && has(&rapports_text, "allow"), "{rules:?}");
             }
         }
-        // Capacités et permissions de la fiche : Documents seulement, règle « Demander avant d’envoyer ».
+        // Capacités de la fiche : Documents seulement. L’écoute suit la case « Réunions » de l’agent.
         assert!(crate::agent_capabilities::refuses(&state, &child, "meeting_start").is_some());
         assert!(crate::agent_capabilities::refuses(&state, &child, "read_document").is_none());
-        assert_eq!(crate::agent_roster::outside_permission(&state, &child), Some(crate::agent_roster::Outside::Asks));
-        assert!(!crate::agent_roster::listens_freely(&state, &child));
         // Sa charte : un délégué de Veille, qui ne parle à personne.
         let charter = crate::agent_roster::bind(&state, &child, "veille").unwrap()["instructions"].as_str().unwrap().to_string();
         assert!(charter.contains("Tu es un délégué de Veille") && charter.contains("meteo"), "{charter}");
@@ -147,7 +145,7 @@ fn a_card_delegate_keeps_the_card_perimeter_on_every_harness() {
 #[test]
 fn a_card_delegate_is_never_more_autonomous_than_its_coordinator() {
     let (state, _dir) = test_state();
-    crate::agent_roster::save_by_user(&state, &json!({ "id": "compta", "name": "Compta", "mission": "Range les factures.", "withoutAsking": ["espace"] })).unwrap();
+    crate::agent_roster::save_by_user(&state, &json!({ "id": "compta", "name": "Compta", "mission": "Range les factures." })).unwrap();
     for conversation in ["c-compta", "c-compta-stricte"] {
         crate::agent_roster::bind(&state, conversation, "compta").unwrap();
         coordinator(&state, conversation, "claude", "opus");

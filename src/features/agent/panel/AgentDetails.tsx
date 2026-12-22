@@ -64,7 +64,6 @@ import {
   agentPanelStore,
   type ExchangeLine,
   failed,
-  outsideLevel,
   sandboxOf,
   sessionFill,
   value,
@@ -109,8 +108,6 @@ function Reading() {
     </Stack>
   );
 }
-
-const OUTSIDE_ACCESS = { free: "servicesFree", drafts: "servicesDrafts", asks: "servicesAsk" } as const;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Lignes et sections
@@ -212,7 +209,7 @@ function exchangeItem(p: Labels, line: ExchangeLine): ProfileItem {
   };
 }
 
-/** Ce que l’agent peut atteindre, et ce qu’il fait sans demander. */
+/** Ce que l’agent peut atteindre. */
 function Access({ card, sandbox, settings }: { card: RosterAgent; sandbox: string; settings: string }) {
   const p = useT().agentPanel;
   const a = p.access;
@@ -236,17 +233,11 @@ function Access({ card, sandbox, settings }: { card: RosterAgent; sandbox: strin
             ])
           : { meta: a.foldersNone };
   const model: ProfileItem = { id: "model", title: p.identity.model, meta: settings };
-  const services: ProfileItem = {
-    id: "services",
-    title: a.services,
-    meta: a[OUTSIDE_ACCESS[outsideLevel(card)]],
-  };
   const items: ProfileItem[] = card.builtIn
-    ? [{ id: "everything", title: sandbox, meta: a.everythingScope }, model, services]
+    ? [{ id: "everything", title: sandbox, meta: a.everythingScope }, model]
     : [
         { id: "sandbox", title: sandbox },
         model,
-        services,
         { id: "skills", title: a.skills, ...listed(skills) },
         { id: "capabilities", title: a.capabilities, ...listed(capabilities) },
         { id: "folders", title: a.folders, ...granted },

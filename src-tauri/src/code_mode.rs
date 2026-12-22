@@ -19,7 +19,6 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
-use crate::agent_roster::Outside;
 use crate::app_db::AgentScope;
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::space::{Effect, ResolvedFunction};
@@ -46,7 +45,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (
         "run",
         "alfred run <fichier.ts | -> [--input '{…}'] [--examples] [--again <id>] [--save module/nom] [--description …] [--params '[…]'] [--new]",
-        "Code Mode. Exécute du TypeScript qui enchaîne des lectures : `await api.module.fonction(entrée)`, `await api.call(\"module/fonction\", entrée)`, `await api.states.get(\"module/etat\", { params })`, `await api.skills.<commande>([\"arg\", …], { stdin })` (la commande d’un skill qui t’est permis, lancée par le cœur avec les mêmes règles que dans ton shell ; rend `{ code, stdout, stderr, json }`). Le code est le corps d’une fonction asynchrone : `await`, `return` et `console.log` permis, `input` vaut `--input`, pas d’import. Il tourne sans réseau ni disque. Rend `result` (la valeur rendue), `logs` et `calls`. Une lecture part tout de suite ; une écriture (fonction qui n’est pas `effect: read`) part aussi tout de suite, sauf en « Accord à chaque action » : là, elle attend l’accord de l’utilisateur, par une carte dans la conversation (90 s au plus, sinon rien n’est écrit) ; il peut l’accorder pour toute la conversation. Si ta fiche ou tes règles disent de demander avant un envoi, suis-les : Alfred ne le fait pas pour toi. Limites : 60 s, 50 appels, 20 000 caractères de sortie. `--examples` : les fonctions de connecteur rendent leurs données d’exemple, sans joindre le service. Écrire le code dans un fichier, ou `alfred run - <<'EOF'` … `EOF` (une commande `alfred` seule passe sans demande d’accord). Chaque exécution est gardée 7 jours (`alfred runs`) : `--again <id>` la relance (avec son entrée, ou `--input`). `--save module/nom` garde une exécution réussie comme vraie fonction du module (une écriture si elle a écrit) (`--save nom` : dans le module le plus appelé, sinon `mes-scripts`) ; acceptée tout de suite ; en « Accord à chaque action », une écriture attend une fois l’accord de l’utilisateur. Avant de garder, généraliser : chaque valeur en dur (identifiant, date, seuil, nom de projet, filtre) devient un paramètre lu dans `input`, déclaré par `--params '[{\"id\":\"equipe\",\"description\":\"Équipe suivie\",\"default\":\"Data\",\"example\":\"Ventes\"}]'` : description et défaut obligatoires (le défaut vaut quand l’appelant ne le donne pas). Un script proche d’un script gardé (mêmes appels, code voisin) est refusé : généraliser celui-là et le garder sous son nom. `--save` sur un nom déjà gardé met la fonction à jour : ses paramètres restent, un nouveau champ d’entrée a un défaut, ses anciens tests restent et doivent passer, un test s’ajoute pour les nouveaux paramètres. `--new` : garder à part un script vraiment différent.",
+        "Code Mode. Exécute du TypeScript qui enchaîne des lectures : `await api.module.fonction(entrée)`, `await api.call(\"module/fonction\", entrée)`, `await api.states.get(\"module/etat\", { params })`, `await api.skills.<commande>([\"arg\", …], { stdin })` (la commande d’un skill qui t’est permis, lancée par le cœur avec les mêmes règles que dans ton shell ; rend `{ code, stdout, stderr, json }`). Le code est le corps d’une fonction asynchrone : `await`, `return` et `console.log` permis, `input` vaut `--input`, pas d’import. Il tourne sans réseau ni disque. Rend `result` (la valeur rendue), `logs` et `calls`. Une lecture part tout de suite ; une écriture (fonction qui n’est pas `effect: read`) part aussi tout de suite, sauf en « Accord à chaque action » : là, elle attend l’accord de l’utilisateur, par une carte dans la conversation (90 s au plus, sinon rien n’est écrit) ; il peut l’accorder pour toute la conversation. Si tes consignes ou tes règles disent de demander avant un envoi, suis-les : Alfred ne le fait pas pour toi. Limites : 60 s, 50 appels, 20 000 caractères de sortie. `--examples` : les fonctions de connecteur rendent leurs données d’exemple, sans joindre le service. Écrire le code dans un fichier, ou `alfred run - <<'EOF'` … `EOF` (une commande `alfred` seule passe sans demande d’accord). Chaque exécution est gardée 7 jours (`alfred runs`) : `--again <id>` la relance (avec son entrée, ou `--input`). `--save module/nom` garde une exécution réussie comme vraie fonction du module (une écriture si elle a écrit) (`--save nom` : dans le module le plus appelé, sinon `mes-scripts`) ; acceptée tout de suite ; en « Accord à chaque action », une écriture attend une fois l’accord de l’utilisateur. Avant de garder, généraliser : chaque valeur en dur (identifiant, date, seuil, nom de projet, filtre) devient un paramètre lu dans `input`, déclaré par `--params '[{\"id\":\"equipe\",\"description\":\"Équipe suivie\",\"default\":\"Data\",\"example\":\"Ventes\"}]'` : description et défaut obligatoires (le défaut vaut quand l’appelant ne le donne pas). Un script proche d’un script gardé (mêmes appels, code voisin) est refusé : généraliser celui-là et le garder sous son nom. `--save` sur un nom déjà gardé met la fonction à jour : ses paramètres restent, un nouveau champ d’entrée a un défaut, ses anciens tests restent et doivent passer, un test s’ajoute pour les nouveaux paramètres. `--new` : garder à part un script vraiment différent.",
     ),
     (
         "call",
@@ -949,19 +948,9 @@ async fn ask_user(state: &AppState, conversation: &str, function: &ResolvedFunct
     .await
 }
 
-/// Pourquoi une écriture passe sans carte d’accord ; `None` : la carte part.
-///
-/// Agent de l’espace (`outside` = `Some`) : avec « agir chez un service », l’écriture passe dans tous les modes ; avec
-/// « brouillon », seulement si la fonction se déclare brouillon (`draft`, AP-31). Sinon l’autonomie décide, comme pour
-/// Alfred et Builder (`None`) : seul « Accord à chaque action » montre une carte. « Demander avant d’envoyer » est une
-/// règle que l’agent suit, plus un contrôle du cœur (2026-12-22). Un accord donné pour la conversation (« Toujours ici ») vaut pour tous.
-fn write_without_card(outside: Option<Outside>, draft: bool, asks: bool, granted: bool) -> Option<String> {
-    match outside {
-        Some(Outside::Free) => return Some("Écriture : permission « agir chez un service » de la fiche de l’agent".to_string()),
-        Some(Outside::Drafts) if draft => return Some("Écriture : brouillon chez un service, permis par la fiche de l’agent".to_string()),
-        _ => {}
-    }
-    // Hors d’« Accord à chaque action », Alfred ne demande rien ; le Journal note l’écriture.
+/// Pourquoi une écriture passe sans carte d’accord ; `None` : la carte part. Seul « Accord à chaque action » (`asks`) en
+/// montre une, sauf accord déjà donné pour la conversation (« Toujours ici »). La fiche d’un agent n’y change rien (AP-95).
+fn write_without_card(asks: bool, granted: bool) -> Option<String> {
     if !asks {
         return Some(format!("Écriture : {}", crate::consents::FREE_REASON));
     }
@@ -980,9 +969,8 @@ pub(crate) async fn approve_for_agent(state: &AppState, conversation: &str, func
 }
 
 async fn approve(state: &AppState, conversation: &str, function: &ResolvedFunction, input: &Value, run: Option<&Run>) -> AppResult<()> {
-    let outside = crate::agent_roster::outside_permission(state, conversation);
     let asks = crate::consents::strict(state, conversation);
-    if let Some(reason) = write_without_card(outside, function.draft, asks, granted(state, conversation, &function.reference)) {
+    if let Some(reason) = write_without_card(asks, granted(state, conversation, &function.reference)) {
         crate::consents::record(state, conversation, &function.reference, &reason);
         return Ok(());
     }
@@ -1079,27 +1067,9 @@ mod tests {
 
     #[test]
     fn only_the_strict_mode_shows_a_card() {
-        // Hors d’« Accord à chaque action », aucune carte : Alfred, Builder et tout agent, quelle que soit sa fiche.
-        for outside in [None, Some(Outside::Asks), Some(Outside::Drafts), Some(Outside::Free)] {
-            for draft in [false, true] {
-                assert!(write_without_card(outside, draft, false, false).is_some(), "{outside:?} {draft}");
-            }
-        }
-        // « Accord à chaque action » : la carte part, sauf accord déjà donné pour la conversation.
-        for outside in [None, Some(Outside::Asks)] {
-            for draft in [false, true] {
-                assert!(write_without_card(outside, draft, true, false).is_none(), "{outside:?} {draft}");
-                assert!(write_without_card(outside, draft, true, true).is_some(), "{outside:?} {draft}");
-            }
-        }
-        // Permission donnée par la fiche : « brouillon » pour une fonction qui se déclare brouillon, « agir » pour toutes.
-        let reason = write_without_card(Some(Outside::Drafts), true, true, false).unwrap();
-        assert!(reason.contains("brouillon"), "{reason}");
-        assert!(write_without_card(Some(Outside::Drafts), false, true, false).is_none());
-        for draft in [false, true] {
-            let reason = write_without_card(Some(Outside::Free), draft, true, false).unwrap();
-            assert!(reason.contains("agir chez un service"), "{reason}");
-        }
+        assert!(write_without_card(false, false).is_some() && write_without_card(false, true).is_some());
+        assert!(write_without_card(true, false).is_none());
+        assert!(write_without_card(true, true).is_some());
     }
 
     /// « Accord à chaque action » : une écriture attend l’accord : sans réponse ou refusée, rien n’est écrit ; « une fois » vaut pour cet appel,
@@ -1191,12 +1161,12 @@ mod tests {
         crate::consents::TEST_AUTONOMY.lock().unwrap().retain(|(conversation, _)| !conversation.starts_with("ecrit-"));
     }
 
-    /// AP-31, AP-32 : la même règle pour une conversation, une tâche de fond, un délégué et un passage d’automatisation.
+    /// La même règle pour une conversation, une tâche de fond, un délégué et un passage d’automatisation.
     /// En « Accord à chaque action », personne ne répond aux cartes : ce qui s’exécute est passé sans carte. Dans les autres
     /// modes, tout s’exécute.
     #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
-    async fn in_strict_mode_only_the_permission_of_the_card_spares_the_card() {
+    async fn every_agent_writes_without_a_card_outside_strict_mode() {
         use crate::space::{FunctionDecl, ModuleManifest};
         let (state, dir) = crate::clients::testing::test_state();
         let space = state.space().unwrap();
@@ -1218,15 +1188,13 @@ mod tests {
             .unwrap();
         }
         space.write_module(&manifest).unwrap();
-        for (id, free) in [("ap31-rien", json!([])), ("ap31-brouillon", json!(["brouillon"])), ("ap31-tout", json!(["exterieur"]))] {
-            crate::agent_roster::save_by_user(&state, &json!({ "id": id, "name": id, "mission": "Répond.", "withoutAsking": free })).unwrap();
-            for place in ["fil", "delegue", "passage"] {
-                crate::agent_roster::bind_delegate(&state, &format!("{id}-{place}"), id).unwrap();
-            }
-            let all = manifest.functions.iter().map(|function| format!("courrier/{}", function.id)).collect();
-            let passage = AgentScope { module: "automatisation:tri".into(), functions: all, ..AgentScope::default() };
-            crate::app_db::set_agent_scope(&state.app_db.lock().unwrap(), &format!("{id}-passage"), &passage).unwrap();
+        crate::agent_roster::save_by_user(&state, &json!({ "id": "ap31", "name": "ap31", "mission": "Répond." })).unwrap();
+        for place in ["ap31-fil", "ap31-delegue", "ap31-passage"] {
+            crate::agent_roster::bind_delegate(&state, place, "ap31").unwrap();
         }
+        let all = manifest.functions.iter().map(|function| format!("courrier/{}", function.id)).collect();
+        let passage = AgentScope { module: "automatisation:tri".into(), functions: all, ..AgentScope::default() };
+        crate::app_db::set_agent_scope(&state.app_db.lock().unwrap(), "ap31-passage", &passage).unwrap();
         let passes = |conversation: String, id: &'static str| {
             let (state, marker) = (state.clone(), marker.clone());
             async move {
@@ -1236,10 +1204,9 @@ mod tests {
                 result.is_ok()
             }
         };
-        // Alfred, un agent et un délégué, dans chaque autre mode : aucune carte, avec ou sans la règle de la fiche.
+        // Alfred, un agent et un délégué, dans chaque autre mode : aucune carte.
         use crate::agents::session::Autonomy;
-        const ASKED: [&str; 7] =
-            ["ap31-alfred", "ap31-rien-fil", "ap31-rien-delegue", "ap31-brouillon-fil", "ap31-brouillon-delegue", "ap31-tout-fil", "ap31-tout-delegue"];
+        const ASKED: [&str; 3] = ["ap31-alfred", "ap31-fil", "ap31-delegue"];
         let set = |autonomy: Autonomy| {
             let mut all = crate::consents::TEST_AUTONOMY.lock().unwrap();
             all.retain(|(conversation, _)| !ASKED.contains(conversation));
@@ -1259,35 +1226,16 @@ mod tests {
         }
 
         set(Autonomy::Strict);
-        for place in ["fil", "delegue", "passage"] {
-            assert!(passes(format!("ap31-brouillon-{place}"), "preparer").await, "{place} : le brouillon passe");
-            // Un passage appelle ses fonctions sans carte (A-15) : la règle est dans la charte de l’agent.
-            for id in ["envoyer", "brouillon-envoye", "sans-effet"] {
-                assert_eq!(passes(format!("ap31-brouillon-{place}"), id).await, place == "passage", "{place} : {id}");
+        for conversation in ASKED {
+            for id in ["preparer", "envoyer", "brouillon-envoye", "sans-effet"] {
+                assert!(!passes(conversation.into(), id).await, "{conversation} : {id} attend la carte");
             }
-            assert!(passes(format!("ap31-tout-{place}"), "envoyer").await && passes(format!("ap31-tout-{place}"), "preparer").await);
-        }
-        for place in ["fil", "delegue"] {
-            assert!(!passes(format!("ap31-rien-{place}"), "preparer").await && !passes(format!("ap31-rien-{place}"), "envoyer").await);
-        }
-        // Une fiche sans permission garde ses passages d’avant (A-15) : aucun droit ne change.
-        assert!(passes("ap31-rien-passage".into(), "envoyer").await);
-        // Alfred ne change pas : un brouillon attend sa carte.
-        assert!(!passes("ap31-alfred".into(), "preparer").await);
-
-        // Tâche de fond (AP-14) : la même règle.
-        for (conversation, function, passes) in [
-            ("ap31-brouillon-fil", "preparer", true),
-            ("ap31-brouillon-fil", "envoyer", false),
-            ("ap31-rien-fil", "preparer", false),
-            ("ap31-tout-fil", "envoyer", true),
-        ] {
             let snapshot = state.space().unwrap().snapshot().unwrap();
-            let function = snapshot.functions.iter().find(|found| found.id == function).unwrap();
-            assert_eq!(approve_for_agent(&state, conversation, function, &json!({})).await.is_ok(), passes, "{conversation} {}", function.id);
+            let sends = snapshot.functions.iter().find(|found| found.id == "envoyer").unwrap();
+            assert!(approve_for_agent(&state, conversation, sends, &json!({})).await.is_err(), "{conversation}");
         }
-        let journal = crate::functions::handle(&state, "journal.list", &json!({ "limit": 100 })).await;
-        assert!(format!("{journal:?}").contains("Écriture : brouillon chez un service, permis par la fiche de l’agent"));
+        // Un passage appelle ses fonctions sans carte (A-15).
+        assert!(passes("ap31-passage".into(), "envoyer").await);
 
         // `alfred api` montre laquelle est un brouillon, à l’agent comme à son passage.
         let snapshot = state.space().unwrap().snapshot().unwrap();

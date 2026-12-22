@@ -26,7 +26,7 @@ fn mails(state: &AppState) {
     std::fs::write(skill.join("scripts/envoyer.py"), "print(1)\n").unwrap();
     crate::agent_roster::save_by_user(
         state,
-        &json!({ "id": "mails", "name": "Mails", "mission": "Trie les mails.", "skills": ["olk"], "withoutAsking": ["espace"] }),
+        &json!({ "id": "mails", "name": "Mails", "mission": "Trie les mails.", "skills": ["olk"] }),
     )
     .unwrap();
 }
@@ -154,6 +154,13 @@ async fn existing_threads_take_the_mode_of_alfred_once() {
     mails(&state);
     crate::agent_roster::save_by_user(&state, &json!({ "id": "veille", "name": "Veille", "mission": "Lit la presse." })).unwrap();
     let space = text(&state.space().unwrap().root);
+    // Fiches d’avant AP-95 : la case « Écrire dans son dossier » y est encore écrite.
+    for (id, free) in [("mails", json!(["espace"])), ("veille", json!([]))] {
+        let file = state.space().unwrap().root.join("agents").join(id).join("agent.json");
+        let mut card: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        card["withoutAsking"] = free;
+        std::fs::write(&file, card.to_string()).unwrap();
+    }
     let put = |id: &str, data: Value| {
         let mut data = data;
         data["id"] = json!(id);

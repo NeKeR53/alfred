@@ -11,8 +11,8 @@
 //!   `default`) ; les outils des autres sont retirés de la CLI et refusés par le cœur. Les capacités `always` (mémoire,
 //!   agents) sont à tous. Alfred et Builder ont tout.
 //! - **Accords** : une fonction qui écrit, lancée en tâche de fond, suit la règle de Code Mode (carte en « Accord à chaque action » seulement) ; l’écoute du micro
-//!   et du son du système part sans carte quand l’utilisateur la demande à Alfred ; un autre agent demande l’accord la
-//!   première fois dans une conversation, sauf permission « ecoute » de sa fiche. La carte est doublée dans la pastille.
+//!   et du son du système suit la case « Réunions » de la fiche (AP-95) : cochée, sans carte ; décochée, refusée. En
+//!   « Accord à chaque action », un autre agent qu’Alfred montre une carte, doublée dans la pastille.
 
 use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
@@ -49,6 +49,8 @@ pub const TOOL_NAMES: [&str; 13] = [
     "jobs",
     "job_cancel",
 ];
+/// Outils de la case « Réunions » : leur refus la nomme.
+const MEETING_TOOLS: [&str; 5] = ["meeting_start", "meeting_stop", "meetings", "meeting_read", "transcribe_audio"];
 /// Texte d’une transcription ou d’un document rendu en une fois ; la suite par `offset`.
 const PART: usize = 30_000;
 /// Un document plus gros n’est pas lu : il viendrait par morceaux sans fin.
@@ -122,6 +124,11 @@ pub fn allows(fence: Option<&BTreeSet<String>>, tool: &str) -> bool {
 pub fn refuses(state: &AppState, conversation: &str, tool: &str) -> Option<AppError> {
     let fence = fence(state, conversation);
     (!allows(fence.as_ref(), tool)).then(|| {
+        if MEETING_TOOLS.contains(&tool) {
+            return AppError::new(format!(
+                "Cet agent n’a pas accès aux réunions (« {tool} ») : la case « Réunions » de sa fiche est décochée. L’utilisateur la coche dans Réglages › Agents, « Accès à Alfred ». Dis-le-lui, ou confie la demande à Alfred."
+            ));
+        }
         AppError::new(format!(
             "La fiche de cet agent ne lui donne pas la capacité de « {tool} » : demande-la à l’utilisateur (Réglages › Agents) ou confie la tâche à Alfred."
         ))
@@ -142,7 +149,7 @@ pub fn tools() -> Vec<Value> {
     vec![
         tool(
             "meeting_start",
-            "Lance l’écoute d’une réunion : Alfred enregistre le micro et le son du système, et transcrit en direct, comme la page Réunions. Seulement si l’utilisateur le demande. Avec Alfred, l’écoute démarre tout de suite, sans carte ; un autre agent demande l’accord la première fois dans la conversation (carte, doublée dans la pastille), sauf permission « ecoute » de sa fiche. Rend la main en 5 s : l’écoute démarre alors seule, dès l’accord s’il en faut un. La pastille montre « J’écoute la réunion » tant que l’écoute tourne : dis-le en une phrase et termine ton tour, sans surveiller la transcription. Lire en cours : `meeting_read` ; arrêter : `meeting_stop`. Guide : `alfred guide capacites`.",
+            "Lance l’écoute d’une réunion : Alfred enregistre le micro et le son du système, et transcrit en direct, comme la page Réunions. Seulement si l’utilisateur le demande. Sans carte, sauf pour un autre agent qu’Alfred en « Accord à chaque action » (carte, une fois par conversation). Rend la main en 5 s : l’écoute démarre alors seule, dès l’accord s’il en faut un. La pastille montre « J’écoute la réunion » tant que l’écoute tourne : dis-le en une phrase et termine ton tour, sans surveiller la transcription. Lire en cours : `meeting_read` ; arrêter : `meeting_stop`. Guide : `alfred guide capacites`.",
             json!({
                 "title": { "type": "string", "description": "Titre de la réunion ; omis, « Réunion » et la date." },
                 "people": { "type": "array", "items": { "type": "string" }, "description": "Voix connues des personnes présentes (identifiants des voix nommées) : seules elles sont reconnues." },
@@ -312,28 +319,19 @@ enum Consent {
     Refused,
     /// Personne n’a répondu à la carte.
     Silent,
-    /// La carte n’a pas à se montrer.
-    Barred(AppError),
 }
 
-/// L’écoute du micro et du son du système. Dans une conversation d’Alfred, la demande de l’utilisateur vaut accord :
-/// pas de carte. Un autre agent demande la première fois dans la conversation, quelle que soit l’autonomie, sauf
-/// permission « ecoute » de sa fiche. Une tâche déléguée n’ouvre jamais le micro sans cette permission.
+/// L’écoute du micro et du son du système. La case « Réunions » de la fiche vaut accord (AP-95) ; sans elle, `refuses` a
+/// déjà arrêté l’appel. Une tâche déléguée suit la case de son agent. « Accord à chaque action » : une carte la première
+/// fois dans la conversation, sauf pour Alfred, à qui l’utilisateur le demande.
 async fn consent_to_listen(state: &AppState, conversation: &str) -> Consent {
     if listening_granted().lock().is_ok_and(|granted| granted.contains(conversation)) {
         return Consent::Given;
     }
-    if crate::agent_roster::listens_freely(state, conversation) {
-        crate::consents::record(state, conversation, "meeting_start", "Écoute : permission « Lancer l’écoute d’une réunion » de la fiche de l’agent");
-        return Consent::Given;
-    }
-    if crate::agents::delegation::runs_for_another(state, conversation) {
-        return Consent::Barred(AppError::new(
-            "Une tâche déléguée ne lance pas l’écoute sans la permission de sa fiche : rends `needs_information`, la coordinatrice demandera.",
-        ));
-    }
-    if crate::agent_roster::agent_of(state, conversation) == ALFRED {
-        crate::consents::record(state, conversation, "meeting_start", "Écoute : lancée par Alfred dans la conversation, sans carte d’accord");
+    let alfred = crate::agent_roster::agent_of(state, conversation) == ALFRED;
+    if alfred || !crate::consents::strict(state, conversation) {
+        let reason = if alfred { "Écoute : lancée par Alfred dans la conversation, sans carte d’accord" } else { "Écoute : case « Réunions » de la fiche de l’agent" };
+        crate::consents::record(state, conversation, "meeting_start", reason);
         return Consent::Given;
     }
     let title = crate::i18n::tr("Je lance l’écoute de la réunion ?");
@@ -394,7 +392,6 @@ async fn listen(state: Shared, conversation: String, fields: Value, progress: wa
         }
         Consent::Refused => Err(AppError::new("L’utilisateur a refusé l’écoute : rien n’est enregistré.")),
         Consent::Silent => Err(AppError::new("Pas de réponse à la demande d’écoute : rien n’est enregistré. Le dire à l’utilisateur.")),
-        Consent::Barred(error) => Err(error),
     };
     let unheard = {
         let mut starts = starts();

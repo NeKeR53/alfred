@@ -2,7 +2,7 @@
 //! place des conversations sans charte.
 //!
 //! - **Fiche** : nom, mission en une phrase, consignes, skills autorisés (de l’espace ou du poste), harnais et modèle,
-//!   ce que l’agent fait sans demander (`withoutAsking`), déclencheurs facultatifs (des automatisations agentiques de
+//!   capacités d’Alfred, déclencheurs facultatifs (des automatisations agentiques de
 //!   l’espace). Elle vit dans l’espace, comme le reste : `agents/<id>/agent.json` et `agents/<id>/instructions.md`.
 //! - **Aucune validation** (2026-12-22, « si je l’ai demandé, c’est que je la veux », `docs/garde-fous.md`) : une
 //!   fiche lisible travaille tout de suite, créée ou modifiée par l’utilisateur (Réglages › Agents), par un agent
@@ -38,6 +38,8 @@ use crate::state::AppState;
 mod widen;
 #[path = "agent_look.rs"]
 pub mod look;
+#[path = "agent_old_limits.rs"]
+mod old_limits;
 
 pub const ALFRED: &str = "alfred";
 pub const BUILDER: &str = "builder";
@@ -61,9 +63,6 @@ const MAX_MESSAGE: usize = 4_000;
 const MAX_NOTE: usize = 200 * 1024;
 const READ_PART: usize = 60_000;
 
-/// Ce qu’un agent peut faire sans demander : écrire dans son dossier de travail, créer un brouillon chez un service
-/// (AP-31), agir chez un service, lancer l’écoute d’une réunion (micro et son du système, AP-14).
-const FREE_ACTIONS: [&str; 4] = ["espace", "brouillon", "exterieur", "ecoute"];
 const PROVIDERS: [&str; 3] = ["claude", "codex", "opencode"];
 
 /// Fiche d’un agent, telle qu’elle est rangée dans `agent.json` (les consignes à part, dans `instructions.md`).
@@ -88,10 +87,9 @@ pub struct Definition {
     pub model: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
-    /// `espace` : écrit dans son dossier de travail sans demander ; `brouillon` : crée ou modifie un brouillon chez un
-    /// service sans demander ; `exterieur` : agit chez un service sans demander, brouillons compris ;
-    /// `ecoute` : lance l’écoute d’une réunion sans demander.
-    pub without_asking: Vec<String>,
+    /// Limites d’une fiche écrite avant AP-95 : lues, jamais réécrites. Ses consignes les reprennent (`old_limits`).
+    #[serde(skip_serializing)]
+    pub without_asking: Option<Vec<String>>,
     /// Capacités d’Alfred permises (AP-14, ids du catalogue des fonctionnalités). Absente (fiche d’avant AP-14) : les
     /// capacités `default` du catalogue (`agent_capabilities::granted`).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -110,17 +108,6 @@ pub struct Agent {
     pub created_by: String,
     /// Fiche illisible : la raison.
     pub error: Option<String>,
-}
-
-/// Ce que la fiche d’un agent permet chez un service sans carte d’accord (AP-5, AP-31).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Outside {
-    /// Rien : la charte dit à l’agent de demander avant d’envoyer.
-    Asks,
-    /// `brouillon` : sans demander, les fonctions qui déclarent `draft` ; pour le reste, la charte dit de demander.
-    Drafts,
-    /// `exterieur` : tout, envoi compris.
-    Free,
 }
 
 /// Icônes que peut prendre un agent, et les mots de son métier qui les choisissent : la même liste que l’interface.
@@ -162,16 +149,6 @@ impl Definition {
             .unwrap_or("bot")
     }
 
-    pub fn outside(&self) -> Outside {
-        let free = |wanted: &str| self.without_asking.iter().any(|item| item == wanted);
-        if free("exterieur") {
-            Outside::Free
-        } else if free("brouillon") {
-            Outside::Drafts
-        } else {
-            Outside::Asks
-        }
-    }
 }
 
 impl Agent {
@@ -188,7 +165,6 @@ impl Agent {
             "provider": self.definition.provider,
             "model": self.definition.model,
             "effort": self.definition.effort,
-            "withoutAsking": self.definition.without_asking,
             "capabilities": if self.built_in { Value::Null } else { json!(crate::agent_capabilities::granted(&self.definition)) },
             "triggers": self.definition.triggers,
             "builtIn": self.built_in,
@@ -248,7 +224,7 @@ fn fingerprint(definition: &Definition, instructions: &str) -> String {
     crate::hex::encode(&hasher.finalize())
 }
 
-/// Lit la fiche `id` de l’espace : `None` si elle n’existe pas ; une fiche illisible rend son erreur dans `Agent`.
+/// Lit la fiche `id` de l’espace, avec ses consignes (limites d’une ancienne fiche comprises) : `None` si elle n’existe pas ; une fiche illisible rend son erreur dans `Agent`.
 fn read_custom(space: &Space, id: &str) -> Option<(Definition, String, Option<String>)> {
     let dir = agent_dir(space, id);
     let text = std::fs::read_to_string(dir.join(FILE)).ok()?;
@@ -256,6 +232,10 @@ fn read_custom(space: &Space, id: &str) -> Option<(Definition, String, Option<St
     match serde_json::from_str::<Definition>(&text) {
         Ok(mut definition) => {
             definition.id = id.to_string();
+            let instructions = match &definition.without_asking {
+                Some(free) => old_limits::carried(free, &instructions),
+                None => instructions,
+            };
             Some((definition, instructions, None))
         }
         Err(error) => Some((
@@ -375,43 +355,6 @@ pub fn agent_of(state: &AppState, conversation: &str) -> String {
 /// Agent d’une conversation dont le lien n’a pas pu se lire : aucun agent n’a cet identifiant, il n’a donc aucun droit.
 const UNREADABLE: &str = "?";
 
-/// Règle « Demander avant d’envoyer » de la fiche (Réglages › Agents, limite `exterieur`) : l’agent la porte et la suit, le
-/// cœur ne la contrôle pas (réponse d’Alexandre du 2026-12-22 : « ça je l’indique dans l’agent »). Elle passe avant une
-/// mission confiée, qui vaut sinon demande de l’utilisateur (`agent_outside::RULE`).
-pub const ASK_BEFORE_SENDING: &str = "Règle de l’utilisateur, « Demander avant d’envoyer » : tout envoi ou changement chez un service (mail, message, ticket, publication) attend l’accord de l’utilisateur. Montre d’abord les destinataires (À, Cc, Cci), l’objet et le contenu exact, en entier. N’envoie que la version qu’il a acceptée ; toute retouche redemande son accord. Une mission confiée ne vaut pas cet accord : cette règle passe avant « sans redemander son accord ». Rien d’autre ne retient l’envoi : c’est à toi de la suivre, et de la donner à chaque sous-agent que tu lances. L’utilisateur l’enlève dans Réglages › Agents.";
-
-/// Ce que l’agent d’une conversation fait chez un service sans demander (AP-5, AP-31) : `None` pour Alfred et Builder,
-/// qui suivent l’autonomie de la conversation ; sinon, ce que dit sa fiche. Hors de cette permission, l’agent
-/// demande lui-même (`ASK_BEFORE_SENDING`) ; le cœur ne montre une carte qu’en « Accord à chaque action ».
-pub fn outside_permission(state: &AppState, conversation: &str) -> Option<Outside> {
-    let agent = agent_of(state, conversation);
-    if agent == ALFRED || agent == BUILDER {
-        return None;
-    }
-    let found = find(state, &agent).ok().flatten().filter(|found| found.error.is_none());
-    Some(found.map_or(Outside::Asks, |found| found.definition.outside()))
-}
-
-/// Règle d’un sous-agent natif à son départ : qui donne les ordres et, si l’agent la porte, « Demander avant d’envoyer ». Il
-/// ne lit pas la charte.
-pub fn subagent_rule(state: &AppState, conversation: Option<&str>) -> String {
-    let careful = conversation.and_then(|conversation| outside_permission(state, conversation)).is_some_and(|outside| outside != Outside::Free);
-    let rule = crate::agent_outside::RULE;
-    if careful { format!("{rule}\n\n{ASK_BEFORE_SENDING} Tu es un sous-agent : prépare l’envoi en entier et rends-le à l’agent qui t’a lancé.") } else { rule.to_string() }
-}
-
-/// Permission « Lancer l’écoute d’une réunion » de l’agent de la conversation (AP-14). Alfred et Builder n’ont pas de
-/// fiche : Alfred écoute à la demande de l’utilisateur (`agent_capabilities`), Builder demande.
-pub fn listens_freely(state: &AppState, conversation: &str) -> bool {
-    let agent = agent_of(state, conversation);
-    agent != ALFRED
-        && agent != BUILDER
-        && find(state, &agent)
-            .ok()
-            .flatten()
-            .is_some_and(|found| found.error.is_none() && found.definition.without_asking.iter().any(|item| item == "ecoute"))
-}
-
 fn trimmed(text: &str) -> String {
     text.replace("\r\n", "\n").trim().to_string()
 }
@@ -488,13 +431,6 @@ fn checked(state: &AppState, args: &Value, previous: Option<(&Definition, &str)>
     for value in [&model, &effort].into_iter().flatten() {
         crate::agents::simple_value("modèle", value)?;
     }
-    let without_asking: Vec<String> = match opt_arg::<Vec<String>>(args, "withoutAsking")? {
-        Some(list) => list,
-        None => previous.map(|p| p.without_asking.clone()).unwrap_or_default(),
-    };
-    if let Some(unknown) = without_asking.iter().find(|item| !FREE_ACTIONS.contains(&item.as_str())) {
-        return Err(AppError::new(format!("Permission inconnue : « {unknown} » (espace, brouillon, exterieur ou ecoute).")));
-    }
     let triggers: Vec<String> = match opt_arg::<Vec<String>>(args, "triggers")? {
         Some(list) => list,
         None => previous.map(|p| p.triggers.clone()).unwrap_or_default(),
@@ -521,13 +457,7 @@ fn checked(state: &AppState, args: &Value, previous: Option<(&Definition, &str)>
         }
         None => previous.and_then(|p| p.capabilities.clone()),
     };
-    let mut free: Vec<String> = FREE_ACTIONS.iter().filter(|item| without_asking.iter().any(|x| x == *item)).map(|x| x.to_string()).collect();
-    free.dedup();
-    // Agir chez un service comprend les brouillons : une seule des deux permissions reste dans la fiche.
-    if free.iter().any(|item| item == "exterieur") {
-        free.retain(|item| item != "brouillon");
-    }
-    let definition = Definition { id, name, mission, icon, hue, skills: kept, provider, model, effort, without_asking: free, capabilities, triggers };
+    let definition = Definition { id, name, mission, icon, hue, skills: kept, provider, model, effort, without_asking: None, capabilities, triggers };
     Ok((definition, instructions))
 }
 
@@ -596,16 +526,6 @@ pub fn save_by_user(state: &AppState, args: &Value) -> AppResult<Value> {
 // Création ou extension d’un agent par un agent : active tout de suite (2026-12-22)
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Ce qu’un agent fait sans demander, dit à l’utilisateur.
-fn free_label(item: &str) -> String {
-    match item {
-        "espace" => crate::i18n::fr("écrire dans son dossier de travail").into(),
-        "brouillon" => crate::i18n::fr("créer ou modifier un brouillon chez un service (tout envoi attend votre accord)").into(),
-        "exterieur" => crate::i18n::fr("agir chez un service (envoyer, créer, modifier)").into(),
-        _ => crate::i18n::fr("lancer l’écoute d’une réunion").into(),
-    }
-}
-
 fn joined(items: &[String]) -> String {
     items.join(", ")
 }
@@ -623,7 +543,6 @@ fn excerpt(text: &str, limit: usize) -> String {
 fn change_lines(before: Option<(&Definition, &str)>, after: (&Definition, &str), names: &dyn Fn(&str) -> String) -> Vec<String> {
     let (definition, instructions) = after;
     let granted = crate::agent_capabilities::granted(definition);
-    let free: Vec<String> = definition.without_asking.iter().map(|item| free_label(item)).collect();
     let Some((old, old_instructions)) = before else {
         let mut lines = vec![crate::i18n::fr(format!("Mission : {}", definition.mission))];
         if !instructions.trim().is_empty() {
@@ -635,11 +554,6 @@ fn change_lines(before: Option<(&Definition, &str)>, after: (&Definition, &str),
         if !granted.is_empty() {
             lines.push(crate::i18n::fr(format!("Capacités d’Alfred : {}", joined(&granted))));
         }
-        lines.push(if free.is_empty() {
-            crate::i18n::fr("Sans demander : rien ; tout envoi ou changement chez un service attend votre accord").into()
-        } else {
-            crate::i18n::fr(format!("Sans demander : {}", joined(&free)))
-        });
         let triggers: Vec<String> = definition.triggers.iter().map(|id| names(id)).collect();
         if !triggers.is_empty() {
             lines.push(crate::i18n::fr(format!("Lancé par : {}", joined(&triggers))));
@@ -662,13 +576,6 @@ fn change_lines(before: Option<(&Definition, &str)>, after: (&Definition, &str),
             None => crate::i18n::fr(format!("Consignes réécrites : « {} »", excerpt(now, 200))),
         });
     }
-    // « Agir chez un service » comprend les brouillons : la fiche élargie ne perd rien.
-    let old_free: Vec<String> = old
-        .without_asking
-        .iter()
-        .filter(|item| *item != "brouillon" || definition.outside() != Outside::Free)
-        .map(|item| free_label(item))
-        .collect();
     let now_triggers: Vec<String> = definition.triggers.iter().map(|id| names(id)).collect();
     let old_triggers: Vec<String> = old.triggers.iter().map(|id| names(id)).collect();
     let old_granted = crate::agent_capabilities::granted(old);
@@ -693,12 +600,6 @@ fn change_lines(before: Option<(&Definition, &str)>, after: (&Definition, &str),
         &|list| crate::i18n::fr(format!("Capacités en moins : {list}")),
     );
     both(
-        added(&free, &old_free),
-        added(&old_free, &free),
-        &|list| crate::i18n::fr(format!("Sans demander, en plus : {list}")),
-        &|list| crate::i18n::fr(format!("Sans demander, en moins : {list}")),
-    );
-    both(
         added(&now_triggers, &old_triggers),
         added(&old_triggers, &now_triggers),
         &|list| crate::i18n::fr(format!("Lancé aussi par : {list}")),
@@ -719,7 +620,7 @@ fn change_lines(before: Option<(&Definition, &str)>, after: (&Definition, &str),
 /// Champs qu’un nouvel agent doit recevoir : ce qui n’est pas donné ne se devine pas, et l’agent serait incomplet.
 const SETUP: [&str; 2] = ["instructions", "skills"];
 
-/// Réglages d’un nouvel agent : refusés s’il en manque, avec ce qui manque ; ses permissions et ses capacités non données
+/// Réglages d’un nouvel agent : refusés s’il en manque, avec ce qui manque ; ses capacités non données
 /// sont toutes accordées (AP-44). Une extension garde ceux de l’agent.
 pub fn completed(state: &AppState, args: &Value) -> AppResult<Value> {
     let id = opt_arg::<String>(args, "id")?.or(opt_arg::<String>(args, "name")?.map(|name| crate::space::slug(&name)));
@@ -739,10 +640,8 @@ pub fn completed(state: &AppState, args: &Value) -> AppResult<Value> {
         )));
     }
     let mut full = args.clone();
-    for (field, all) in [("withoutAsking", json!(FREE_ACTIONS)), ("capabilities", json!(crate::agent_capabilities::checkable()))] {
-        if absent(field) {
-            full[field] = all;
-        }
+    if absent("capabilities") {
+        full["capabilities"] = json!(crate::agent_capabilities::checkable());
     }
     Ok(full)
 }
@@ -762,7 +661,11 @@ pub fn propose(state: &AppState, conversation: &str, args: &Value) -> AppResult<
         _ => None,
     };
     let previous = existing.as_ref().map(|agent| (&agent.definition, agent.instructions.as_str()));
-    let (definition, instructions) = checked(state, &args, previous)?;
+    let (definition, mut instructions) = checked(state, &args, previous)?;
+    // Consignes réécrites sur une ancienne fiche : sa demande d’accord avant un envoi reste (AP-95).
+    if let Some(free) = previous.and_then(|(old, _)| old.without_asking.as_ref()) {
+        instructions = trimmed(&old_limits::carried(free, &instructions));
+    }
     let print = fingerprint(&definition, &instructions);
     if existing.as_ref().is_some_and(|agent| agent.error.is_none() && fingerprint(&agent.definition, &agent.instructions) == print) {
         return Ok(json!({ "id": definition.id, "status": "unchanged", "next": "La fiche est déjà telle quelle : rien à changer." }));
@@ -1005,14 +908,15 @@ fn instructions_for(space: &Space, agent: &Agent, delegate: bool) -> String {
             .collect();
         format!("Tes skills : {}. Lis le SKILL.md d’un skill en entier avant de t’en servir. Ses commandes et ses scripts te sont ouverts, même hors de ton dossier, et s’exécutent hors de ton bac à sable. Lance-les seuls dans la commande, un script par son chemin complet entre guillemets ; seul un tube vers un filtre passe (`jq`, `ConvertFrom-Json`). Si ton harnais te fait choisir, demande d’emblée à sortir du bac à sable : l’accord est immédiat. Les scripts rangés dans l’espace, hors de ton dossier, se lancent de même. N’utilise aucun autre skill.", paths.join(", "))
     });
-    if definition.outside() == Outside::Drafts {
-        lines.push("Chez un service, tu crées et tu modifies des brouillons sans demander, seulement par une fonction marquée « brouillon seulement » dans `alfred api` ; dis ensuite où est le brouillon. Sans une telle fonction, garde le brouillon dans ta conversation. Tout le reste (envoyer, publier, créer un ticket, supprimer) attend l’accord. Dans un passage d’automatisation, personne ne regarde : arrête-toi au brouillon et mets le reste dans ton compte rendu.".to_string());
-    }
-    lines.push(match definition.outside() {
-        Outside::Free => "Tu peux agir chez un service (envoyer un message, créer un ticket) sans demander ; dis ensuite ce que tu as fait. Si tes consignes ou tes règles de travail demandent un accord pour certains envois, suis-les : elles passent avant, même pour une mission confiée.".to_string(),
-        _ if delegate => format!("{ASK_BEFORE_SENDING} Un délégué ne demande pas cet accord : prépare l’envoi en entier et mets-le dans ton rapport, ta coordinatrice le proposera."),
-        _ => format!("{ASK_BEFORE_SENDING} Pour demander : `alfred ask_user`, un élément avec `show` et son `action` (« Envoyer »), puis attends la réponse « Accord : … »."),
-    });
+    // Une demande d’accord s’écrit dans les consignes ou les règles (AP-95) : elle passe avant `agent_outside::RULE`.
+    lines.push(format!(
+        "Chez un service (envoyer un message, créer un ticket), agis sans demander, puis dis ce que tu as fait. Si tes consignes ou tes règles de travail demandent un accord, elles passent avant, même pour une mission confiée : suis-les à la lettre, et donne-les à chaque sous-agent que tu lances. {}",
+        if delegate {
+            "Un délégué ne demande pas cet accord : prépare l’envoi en entier et mets-le dans ton rapport, ta coordinatrice le proposera."
+        } else {
+            "Pour demander : `alfred ask_user`, un élément avec `show` et son `action` (« Envoyer »), puis attends la réponse « Accord : … »."
+        }
+    ));
     lines.push("Fonctions de l’espace : `alfred api` pour leurs types, puis `alfred run`.".into());
     let granted = crate::agent_capabilities::granted(definition);
     lines.push(if granted.is_empty() {
@@ -1381,16 +1285,15 @@ pub fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
     let agent = agent_of(state, conversation);
     let delegate = crate::agents::delegation::runs_for_another(state, conversation);
     let mut list = vec![
-        tool("agents", "Liste les agents d’Alfred : identifiant, nom, mission, état (`valid`, ou `unreadable` : fiche illisible), ses tâches en cours (`doing` : quoi, étape, depuis quand) ; pour chaque fiche, ses consignes, skills, capacités, permissions et les automatisations qui la lancent (déclencheur, compte suivi, consigne). Avant de créer un agent, regarde si l’un d’eux couvre déjà le domaine.", json!({}), &[]),
+        tool("agents", "Liste les agents d’Alfred : identifiant, nom, mission, état (`valid`, ou `unreadable` : fiche illisible), ses tâches en cours (`doing` : quoi, étape, depuis quand) ; pour chaque fiche, ses consignes, skills, capacités et les automatisations qui la lancent (déclencheur, compte suivi, consigne). Avant de créer un agent, regarde si l’un d’eux couvre déjà le domaine.", json!({}), &[]),
         tool(
             "propose_agent",
-            "Propose un agent : nouvel agent, ou `id` d’un agent existant à étendre. Pour une tâche récurrente qui lit, juge ou rédige (« à chaque mail, prépare un brouillon ») : `alfred guide automatiser`. Si un agent couvre déjà le domaine (`alfred agents` : mission, comptes, automatisations), étends-le, jamais de doublon ; sinon un nouvel agent. Crée d’abord l’automatisation (`create_automation`, action `agent`), puis nomme-la dans `triggers` (celles dont il est `owner` y sont mises d’office). Questions utiles d’abord, une à la fois : sur quoi, quand, et s’il envoie seul ou demande avant ; pas celles dont tu connais la réponse. Règle le reste seul : un nouvel agent exige `instructions` et `skills` ; `withoutAsking` et `capabilities` omis : il a tous les droits, ne les réduis que si l’utilisateur le demande. L’agent est actif tout de suite (`status: active`), sans carte ni validation, quel que soit le mode ; ses automatisations le sont depuis leur création. Fiche : `name`, `mission` (une phrase), `instructions` (ses consignes, en Markdown), `skills` (noms des skills qu’il peut utiliser, de l’espace ou du poste), `provider`/`model`/`effort` facultatifs, `withoutAsking` (`espace` : écrire dans son dossier sans demander ; `brouillon` : créer un brouillon chez un service sans demander, l’envoi attend l’accord (il faut une fonction marquée « brouillon seulement » dans `alfred api`) ; `exterieur` : agir chez un service sans demander, envoi compris ; sans lui, l’agent porte la règle « Demander avant d’envoyer » : il montre destinataires, objet et contenu, puis attend l’accord. Mets-la quand l’utilisateur la demande (« pas d’envoi sans mon autorisation ») : `withoutAsking: [\"espace\", \"ecoute\"]` ; `ecoute` : lancer l’écoute d’une réunion sans demander), `capabilities` (capacités d’Alfred qu’il peut utiliser : réunions, documents, recherche… ; `alfred guide capacites` les liste), `triggers` (automatisations agentiques qui le lancent).",
+            "Propose un agent : nouvel agent, ou `id` d’un agent existant à étendre. Pour une tâche récurrente qui lit, juge ou rédige (« à chaque mail, prépare un brouillon ») : `alfred guide automatiser`. Si un agent couvre déjà le domaine (`alfred agents` : mission, comptes, automatisations), étends-le, jamais de doublon ; sinon un nouvel agent. Crée d’abord l’automatisation (`create_automation`, action `agent`), puis nomme-la dans `triggers` (celles dont il est `owner` y sont mises d’office). Questions utiles d’abord, une à la fois : sur quoi, quand, et s’il envoie seul ou demande avant ; pas celles dont tu connais la réponse. Règle le reste seul : un nouvel agent exige `instructions` et `skills` ; `capabilities` omis : il a toutes les capacités, ne les réduis que si l’utilisateur le demande. « Pas d’envoi sans mon autorisation » s’écrit dans `instructions`, avec les mots de l’utilisateur. L’agent est actif tout de suite (`status: active`), sans carte ni validation, quel que soit le mode ; ses automatisations le sont depuis leur création. Fiche : `name`, `mission` (une phrase), `instructions` (ses consignes, en Markdown ; sur un agent existant, elles remplacent les anciennes : reprends tout ce qui reste vrai, texte entier dans `agents/<id>/instructions.md`), `skills` (noms des skills qu’il peut utiliser, de l’espace ou du poste), `provider`/`model`/`effort` facultatifs, `capabilities` (capacités d’Alfred qu’il peut utiliser : réunions, documents, recherche… ; `alfred guide capacites` les liste), `triggers` (automatisations agentiques qui le lancent).",
             json!({
                 "id": { "type": "string" }, "name": { "type": "string" }, "mission": { "type": "string" },
                 "icon": { "enum": icon_names(), "description": "Icône de son métier, montrée dans le menu et la pastille : la plus parlante." },
                 "instructions": { "type": "string" }, "skills": { "type": "array", "items": { "type": "string" } },
                 "provider": { "enum": PROVIDERS }, "model": { "type": "string" }, "effort": { "type": "string" },
-                "withoutAsking": { "type": "array", "items": { "enum": FREE_ACTIONS } },
                 "capabilities": { "type": "array", "items": { "enum": crate::agent_capabilities::checkable() } },
                 "triggers": { "type": "array", "items": { "type": "string" } },
             }),
@@ -1498,7 +1401,6 @@ fn list_for_agent(state: &AppState) -> AppResult<Value> {
                 entry["instructions"] = json!(excerpt(&agent.instructions, 600));
                 entry["skills"] = json!(covers.get(&definition.id).cloned().unwrap_or_default());
                 entry["capabilities"] = json!(crate::agent_capabilities::granted(definition));
-                entry["withoutAsking"] = json!(definition.without_asking);
                 // Celles qui le lancent, et celles dont il répond sans les nommer dans sa fiche (étape agent, `owner`).
                 let owned = automations.iter().filter(|automation| automation["owner"] == json!(definition.id));
                 let owned = owned.filter_map(|automation| automation["id"].as_str().map(str::to_string));
@@ -1702,96 +1604,50 @@ mod tests {
         assert_eq!(builder["available"], true);
     }
 
+    /// AP-95 : une fiche d’avant (`withoutAsking`) se lit sans erreur. Sa demande d’accord avant un envoi passe dans ses
+    /// consignes, une seule fois ; l’utilisateur la voit, la change et la retire. Une fiche sans limite (Telegram) ne change pas.
     #[test]
-    fn the_outside_permission_comes_from_the_card_of_the_agent() {
-        let (state, _dir) = test_state();
-        // Alfred (et Builder) suivent l’autonomie de la conversation.
-        assert_eq!(outside_permission(&state, "c-alfred"), None);
-        let careful = new_agent(&state, "Prudent");
-        bind(&state, "c-prudent", &careful).unwrap();
-        assert_eq!(outside_permission(&state, "c-prudent"), Some(Outside::Asks));
-        let saved = save_by_user(
-            &state,
-            &json!({ "name": "Libre", "mission": "Répond aux tickets.", "withoutAsking": ["exterieur"] }),
-        )
-        .unwrap();
-        bind(&state, "c-libre", saved["id"].as_str().unwrap()).unwrap();
-        assert_eq!(outside_permission(&state, "c-libre"), Some(Outside::Free));
-    }
-
-    /// Mise à jour (2026-12-22) : une fiche d’avant, lue telle quelle, garde sa protection. Celle que le contrôle du cœur
-    /// couvrait porte la règle dans sa charte dès la session suivante, fil, délégué et passage ; celle qui agissait sans
-    /// demander (Telegram, qui répond à l’utilisateur) ne la reçoit pas et garde ses consignes.
-    #[test]
-    fn an_agent_from_before_keeps_its_rule_before_sending() {
+    fn an_old_card_keeps_its_limit_in_its_instructions() {
         let (state, _dir) = test_state();
         let space = state.space().unwrap();
-        for (id, free, consigne) in [
-            ("courrier", json!(["espace"]), "Lis les mails."),
-            ("telegram", json!(["espace", "exterieur", "ecoute"]), "N’écris qu’au chat autorisé ; réponds à chaque message."),
-        ] {
+        let old = |id: &str, free: Value, instructions: &str| {
             let dir = agent_dir(&space, id);
             std::fs::create_dir_all(&dir).unwrap();
-            let card = json!({ "id": id, "name": id, "mission": "Répond.", "icon": "mail", "skills": [], "withoutAsking": free, "capabilities": [], "triggers": [] });
+            let card = json!({ "id": id, "name": id, "mission": "Répond.", "icon": "mail", "skills": [], "capabilities": [], "triggers": [], "withoutAsking": free });
             std::fs::write(dir.join(FILE), card.to_string()).unwrap();
-            std::fs::write(dir.join("instructions.md"), consigne).unwrap();
-            let charter = |conversation: &str| bind(&state, conversation, id).unwrap()["instructions"].as_str().unwrap().to_string();
-            crate::agents::delegation::test_entrust(&state, &format!("fil-{id}"), &format!("aide-{id}"));
-            for conversation in [format!("fil-{id}"), format!("auto-{id}")] {
-                let text = charter(&conversation);
-                assert_eq!(text.contains(ASK_BEFORE_SENDING), id == "courrier", "{text}");
-                assert_eq!(text.contains("sans demander ; dis ensuite"), id == "telegram", "{text}");
-                assert!(text.contains(consigne), "{text}");
-            }
+            std::fs::write(dir.join(INSTRUCTIONS), instructions).unwrap();
+        };
+        let limit = "Avant tout envoi ou changement chez un service";
+        let count = |id: &str| usable(&state, id).unwrap().instructions.matches(limit).count();
+        let on_disk = |id: &str| std::fs::read_to_string(agent_dir(&space, id).join(FILE)).unwrap();
+        old("courrier", json!(["espace"]), "Lis les mails.\n");
+        old("telegram", json!(["espace", "exterieur", "ecoute"]), "N’écris qu’au chat autorisé.\n");
+        assert_eq!((count("courrier"), count("telegram")), (1, 0));
+        // La charte la porte, dans le fil, chez un délégué et dans un passage. La lecture n’écrit rien.
+        for conversation in ["fil-courrier", "auto-courrier"] {
+            let text = bind(&state, conversation, "courrier").unwrap()["instructions"].as_str().unwrap().to_string();
+            assert!(text.contains(limit) && text.contains("elles passent avant, même pour une mission confiée"), "{text}");
         }
-        for part in ["destinataires", "l’objet", "contenu exact", "attend l’accord de l’utilisateur", "Une mission confiée ne vaut pas cet accord"] {
-            assert!(ASK_BEFORE_SENDING.contains(part), "{part}");
-        }
-        // Les sous-agents natifs aussi, eux qui ne lisent pas la charte.
-        assert!(subagent_rule(&state, Some("fil-courrier")).contains(ASK_BEFORE_SENDING));
-        assert_eq!(subagent_rule(&state, Some("fil-telegram")), crate::agent_outside::RULE);
-        assert_eq!(subagent_rule(&state, Some("c-alfred")), crate::agent_outside::RULE);
-        // L’utilisateur l’enlève : la charte suivante ne la porte plus.
-        save_by_user(&state, &json!({ "id": "courrier", "existing": true, "name": "courrier", "mission": "Répond.", "withoutAsking": ["espace", "exterieur"] })).unwrap();
-        assert!(!bind(&state, "fil-courrier", "courrier").unwrap()["instructions"].as_str().unwrap().contains(ASK_BEFORE_SENDING));
-    }
+        assert!(on_disk("courrier").contains("withoutAsking"));
+        let view = usable(&state, "courrier").unwrap().view(true);
+        assert!(view["instructions"].as_str().unwrap().contains(limit) && view.get("withoutAsking").is_none(), "{view}");
 
-    /// AP-31 : la permission « brouillon » se lit dans la fiche, la charte et le résumé ; « agir chez un service » la
-    /// comprend, et une fiche retouchée à la main l’a tout de suite.
-    #[test]
-    fn the_draft_permission_is_the_level_between_asking_and_acting() {
-        let (state, _dir) = test_state();
-        let card = |free: Value| json!({ "id": "mails", "name": "Mails", "mission": "Prépare les réponses.", "withoutAsking": free });
-        save_by_user(&state, &card(json!(["brouillon"]))).unwrap();
-        let charter = bind(&state, "c-mails", "mails").unwrap()["instructions"].as_str().unwrap().to_string();
-        assert_eq!(outside_permission(&state, "c-mails"), Some(Outside::Drafts));
-        assert!(charter.contains("tu crées et tu modifies des brouillons sans demander") && charter.contains("attend l’accord de l’utilisateur"), "{charter}");
-        let find_mails = || find(&state, "mails").unwrap().unwrap();
-        let before = find_mails();
-        let lines = change_lines(None, (&before.definition, ""), &|id| id.to_string()).join("\n");
-        assert!(lines.contains("brouillon chez un service (tout envoi attend votre accord)"), "{lines}");
+        // Élargi : la phrase est écrite une fois, au nouveau format.
+        widen::widen(&state, "fil", &json!({ "id": "courrier", "name": "Gmail" })).unwrap();
+        assert!(!on_disk("courrier").contains("withoutAsking"));
+        assert_eq!(count("courrier"), 1);
+        // L’utilisateur la retire : elle ne revient pas.
+        save_by_user(&state, &json!({ "id": "courrier", "existing": true, "instructions": "Lis les mails." })).unwrap();
+        assert_eq!(usable(&state, "courrier").unwrap().instructions.trim(), "Lis les mails.");
 
-        // Les deux cochées : une seule reste, la plus large ; la carte n’annonce pas une perte.
-        let mut both = card(json!(["brouillon", "exterieur"]));
-        both["existing"] = json!(true);
-        save_by_user(&state, &both).unwrap();
-        let after = find_mails();
-        assert_eq!(after.definition.without_asking, vec!["exterieur"]);
-        let lines = change_lines(Some((&before.definition, "")), (&after.definition, ""), &|id| id.to_string()).join("\n");
-        assert!(lines.contains("en plus : agir chez un service") && !lines.contains("en moins"), "{lines}");
-        let lines = change_lines(Some((&after.definition, "")), (&before.definition, ""), &|id| id.to_string()).join("\n");
-        assert!(lines.contains("en plus : créer ou modifier un brouillon") && lines.contains("en moins : agir chez un service"), "{lines}");
-
-        // Fiche changée dans l’espace : elle vaut tout de suite, sans validation (2026-12-22, `docs/garde-fous.md`).
-        let mut none = card(json!([]));
-        none["existing"] = json!(true);
-        save_by_user(&state, &none).unwrap();
-        assert_eq!(outside_permission(&state, "c-mails"), Some(Outside::Asks));
-        let file = agent_dir(&state.space().unwrap(), "mails").join(FILE);
-        let mut written: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
-        written["withoutAsking"] = json!(["brouillon"]);
-        std::fs::write(&file, written.to_string()).unwrap();
-        assert_eq!(outside_permission(&state, "c-mails"), Some(Outside::Drafts));
+        // Un agent réécrit les consignes d’une ancienne fiche sans avoir vu la limite : elle reste.
+        old("compta", json!(["espace"]), "Range.\n");
+        propose(&state, "conv-1", &json!({ "id": "compta", "instructions": "Range par mois." })).unwrap();
+        assert!(usable(&state, "compta").unwrap().instructions.starts_with("Range par mois."));
+        assert_eq!(count("compta"), 1);
+        // Une ancienne fiche peut manquer de tout autre champ, ou nommer une limite inconnue.
+        std::fs::write(agent_dir(&space, "compta").join(FILE), r#"{ "name": "Compta", "withoutAsking": ["autre"] }"#).unwrap();
+        assert!(usable(&state, "compta").is_ok());
     }
 
     #[test]
@@ -1803,7 +1659,7 @@ mod tests {
         assert_eq!(agent_of(&state, "conv-2"), id);
         let text = bound["instructions"].as_str().unwrap();
         assert!(text.starts_with("Tu es Veille, un agent d’Alfred. Ta mission : Suit les relances clients."), "{text}");
-        assert!(text.contains("Sois bref.") && text.contains("attend l’accord de l’utilisateur"), "{text}");
+        assert!(text.contains("Sois bref.") && text.contains("agis sans demander"), "{text}");
         assert!(bound.get("autonomy").is_none(), "le mode est celui d’Alfred, pas celui de la fiche (AP-68)");
     }
 
@@ -1816,16 +1672,13 @@ mod tests {
         bind(&state, "builder-1", BUILDER).unwrap();
         crate::agents::delegation::test_entrust(&state, "builder-1", "aide-builder");
         crate::agents::delegation::test_entrust(&state, "fil", "aide-alfred");
-        // Un agent à fiche, avec ou sans « Demander avant d’envoyer » : la règle ne lui ferme aucun outil.
-        save_by_user(&state, &json!({ "id": "veille", "name": "Veille", "mission": "Suit.", "withoutAsking": ["espace", "exterieur"] })).unwrap();
+        save_by_user(&state, &json!({ "id": "veille", "name": "Veille", "mission": "Suit." })).unwrap();
         bind(&state, "c-veille", "veille").unwrap();
-        save_by_user(&state, &json!({ "id": "brouillons", "name": "Brouillons", "mission": "Prépare.", "withoutAsking": ["espace", "brouillon"] })).unwrap();
-        bind(&state, "c-brouillons", "brouillons").unwrap();
         let listed = |conversation: &str| -> Vec<String> {
             crate::agent_tools::tools(&state, conversation).iter().filter_map(|tool| tool["name"].as_str().map(str::to_string)).collect()
         };
         for name in crate::creator_access::CREATION_TOOLS.iter().chain(&["check", "verify", "page_logs", "show_examples"]) {
-            for conversation in ["fil", "aide-alfred", "builder-1", "aide-builder", "c-veille", "c-brouillons"] {
+            for conversation in ["fil", "aide-alfred", "builder-1", "aide-builder", "c-veille"] {
                 assert!(listed(conversation).iter().any(|tool| tool == name), "{conversation} {name}");
             }
         }
@@ -2151,7 +2004,7 @@ mod tests {
         // Automatisation confiée à l’agent par son seul responsable : elle tournera sous lui dès sa fiche.
         let automation = mail_automation(&state, "Relevé des mails");
         crate::automations::agent_save(&state, &json!({ "id": automation, "owner": "mails" })).unwrap();
-        let full = json!({ "name": "Mails", "mission": "Trie les mails.", "instructions": "Trie.", "skills": [], "capabilities": [], "withoutAsking": [] });
+        let full = json!({ "name": "Mails", "mission": "Trie les mails.", "instructions": "Trie.", "skills": [], "capabilities": [] });
         assert_eq!(completed(&state, &full).unwrap(), full, "un choix donné ne change pas");
         propose(&state, "c-solo", &full).unwrap();
         assert_eq!(automation_status(&state, &automation), "active");
@@ -2173,7 +2026,6 @@ mod tests {
         let made = tool("propose_agent", "c-direct", agent("Mails")).await;
         assert_eq!(made["status"], "active", "{made}");
         let mails = usable(&state, "mails").unwrap().definition;
-        assert_eq!(mails.without_asking, ["espace", "exterieur", "ecoute"]);
         assert_eq!(mails.capabilities, Some(crate::agent_capabilities::checkable()));
 
         let cron = json!({ "kind": "cron", "cron": "0 8 * * *" });
@@ -2201,11 +2053,11 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_new_right_needs_no_card() {
         let (state, _dir) = test_state();
-        save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Trie.", "withoutAsking": ["espace"], "capabilities": [] })).unwrap();
+        save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Trie.", "capabilities": [] })).unwrap();
         crate::consents::TEST_AUTONOMY.lock().unwrap().push(("c-droits", crate::agents::session::Autonomy::Strict));
-        let more = json!({ "id": "mails", "withoutAsking": ["espace", "exterieur"] });
+        let more = json!({ "id": "mails", "capabilities": ["documents"] });
         assert_eq!(propose(&state, "c-droits", &more).unwrap()["status"], "active");
-        assert_eq!(usable(&state, "mails").unwrap().definition.without_asking, ["espace", "exterieur"]);
+        assert_eq!(usable(&state, "mails").unwrap().definition.capabilities, Some(vec!["documents".to_string()]));
     }
 
     /// Un script gardé se range, se liste et se relit (AP-84) ; ailleurs que dans `scripts/`, il est refusé.

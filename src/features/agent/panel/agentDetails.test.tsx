@@ -73,7 +73,6 @@ const veille = {
   provider: "claude",
   model: "sonnet",
   effort: null,
-  withoutAsking: ["espace"],
   capabilities: ["memory"],
   triggers: ["releve"],
   builtIn: false,
@@ -81,9 +80,6 @@ const veille = {
   available: true,
   memorySource: "agent:veille",
 };
-/** Permissions de la fiche de Veille, propres à un test. */
-let veilleFree = veille.withoutAsking;
-
 const alfredData = {
   exchanges: {
     items: [
@@ -112,7 +108,6 @@ let automations: unknown[];
 let creator: boolean;
 
 beforeEach(() => {
-  veilleFree = veille.withoutAsking;
   sessionStorage.clear();
   localStorage.clear();
   forgetDomainStores();
@@ -141,10 +136,7 @@ beforeEach(() => {
         return Object.fromEntries((args.keys as string[]).map((key) => [key, null]));
       case "roster.list":
         return {
-          agents: [
-            ...builtInAgents().map((agent) => ({ ...agent, available: true })),
-            { ...veille, withoutAsking: veilleFree },
-          ],
+          agents: [...builtInAgents().map((agent) => ({ ...agent, available: true })), veille],
           creator,
         };
       case "roster.folders.list":
@@ -315,7 +307,7 @@ describe("panneau d’un agent (AP-17)", () => {
     expect(activity).toHaveTextContent("Jetons");
     const access = await unfold("Accès");
     expect(access).toHaveTextContent("Accès complet");
-    expect(access).toHaveTextContent("Demande avant d’agir");
+    expect(access).not.toHaveTextContent(/[Dd]emande avant/);
     expect(await unfold("Mémoire")).toHaveTextContent("Paul préfère un appel.");
     // L’état se dit en mots (D-706) : ni point ni pastille de couleur.
     expect(panel().querySelector("[data-section-indicator]")).toBeNull();
@@ -354,19 +346,8 @@ describe("panneau d’un agent (AP-17)", () => {
     const access = await unfold("Accès");
     expect(access).toHaveTextContent("gog");
     await waitFor(() => expect(access).toHaveTextContent("Factures (lecture)"));
-    expect(access).toHaveTextContent("Demande avant d’agir");
-  });
-
-  it.each([
-    [["brouillon"], "Crée des brouillons sans demander, demande avant d’envoyer"],
-    [["exterieur"], "Agit sans demander"],
-  ])("ce que la fiche permet chez un service : %j (AP-31)", async (free, services) => {
-    veilleFree = free;
-    render(<Page />);
-    await findConversationTitle("Alfred");
-    await openAgent("veille-fil", "Veille");
-    expect(await unfold("Accès")).toHaveTextContent(services);
-    expect(await region("Accès")).not.toHaveTextContent("Demande avant d’agir");
+    // Plus de limite sur la fiche (AP-95) : un accord avant un envoi vit dans les consignes.
+    expect(access).not.toHaveTextContent(/[Dd]emande avant|[Ss]ans demander/);
   });
 
   it("une automatisation dont l’étape agent vise l’agent compte parmi ses déclencheurs (A-21)", async () => {
@@ -496,7 +477,7 @@ describe("panneau d’un agent (AP-17)", () => {
     const gitReads = () => native.invoke.mock.calls.filter(([name]) => name === "agentWorkspace.gitSummary").length;
     const view = render(<Page />);
     await findConversationTitle("Alfred");
-    expect(await unfold("Accès")).toHaveTextContent("Demande avant d’agir");
+    expect(await unfold("Accès")).not.toHaveTextContent(/[Dd]emande avant/);
     // Le panneau se ferme (AppShell le démonte), puis se rouvre : le dépli tient.
     view.unmount();
     render(<Page />);

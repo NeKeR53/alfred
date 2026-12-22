@@ -66,7 +66,6 @@ export const agentPanel = {
     skills: "Skills",
     capabilities: "Capacités",
     folders: "Dossiers",
-    services: "Services",
     everythingScope: "Skills, capacités, dossiers et services",
     none: "Aucun",
     foldersNone: "Son espace seulement",
@@ -74,9 +73,6 @@ export const agentPanel = {
     foldersFailed: (reason: string) => `Non lus : ${reason}`,
     readOnly: "lecture",
     readWrite: "lecture et écriture",
-    servicesAsk: "Demande avant d’agir",
-    servicesDrafts: "Crée des brouillons sans demander, demande avant d’envoyer",
-    servicesFree: "Agit sans demander",
   },
   memory: {
     title: "Mémoire",

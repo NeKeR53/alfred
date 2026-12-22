@@ -10,7 +10,7 @@ import { rosterStore } from "../roster/store";
 import { useAgents } from "./store";
 import { ensureThread } from "./threadActions";
 
-const mails = { id: "mails", name: "Mails", mission: "", instructions: "", skills: ["olk"], withoutAsking: ["espace"] };
+const mails = { id: "mails", name: "Mails", mission: "", instructions: "", skills: ["olk"] };
 
 beforeEach(() => {
   useAgents.setState({ headers: [], loaded: {}, ready: true });
