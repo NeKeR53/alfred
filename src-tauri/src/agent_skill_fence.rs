@@ -46,6 +46,8 @@ pub struct SkillFence {
     pub modules: Vec<String>,
     /// Dossiers accordés par la fiche (AP-16, `agent_folders.rs`) qui existent encore.
     pub folders: Vec<AgentFolder>,
+    /// Outils et serveurs MCP que la fiche retire (AP-102).
+    pub removed: crate::agent_native_tools::Removed,
 }
 
 /// Dossiers où l’espace et les harnais trouvent des skills, plugins compris. Seuls ceux qui existent.
@@ -131,7 +133,7 @@ pub fn fence_of(space: &Space, skills: &[String], home: &Option<PathBuf>) -> Ski
         .into_iter()
         .collect();
     let modules = permitted.iter().flat_map(|skill| skill.modules.iter().cloned()).collect::<BTreeSet<_>>().into_iter().collect();
-    SkillFence { agent: String::new(), allowed, given, closed, scripts, programs, homes, modules, folders: Vec::new() }
+    SkillFence { agent: String::new(), allowed, given, closed, scripts, programs, homes, modules, folders: Vec::new(), removed: Default::default() }
 }
 
 /// Clôture de la conversation, si elle appartient à un agent à fiche. `None` pour Alfred, Builder, une
@@ -149,7 +151,8 @@ pub fn skill_fence_of(state: &AppState, agent: &str) -> Option<SkillFence> {
     let found = crate::agent_roster::usable(state, agent).ok()?;
     let space = state.space().ok()?;
     let folders = crate::agent_folders::fence_folders(state, agent);
-    Some(SkillFence { agent: agent.to_string(), folders, ..fence_of(&space, &found.definition.skills, &crate::dispatch::home_dir()) })
+    let removed = crate::agent_native_tools::Removed { tools: found.definition.removed_tools.clone(), servers: found.definition.removed_servers.clone() };
+    Some(SkillFence { agent: agent.to_string(), folders, removed, ..fence_of(&space, &found.definition.skills, &crate::dispatch::home_dir()) })
 }
 
 #[cfg(test)]

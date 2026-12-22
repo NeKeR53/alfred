@@ -82,6 +82,10 @@ export const roster = {
         ? `„${names.join("“, „")}“ sind nicht mehr im Arbeitsbereich.`
         : `„${names[0]}“ ist nicht mehr im Arbeitsbereich.`,
     moduleSecret: "Geheim",
+    tools: "Werkzeuge",
+    toolNames: { web: "Websuche", subagents: "Subagenten" },
+    servers: "MCP-Server",
+    serversFailed: (reason: string) => `Die MCP-Server konnten nicht gelesen werden: ${reason}`,
     autonomy: "Berechtigungen",
     autonomyOfAlfred: "Die von Alfred",
     microphone: "Zugriff auf das Mikrofon",

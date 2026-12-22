@@ -86,6 +86,7 @@ mod agent_sessions;
 mod agent_outside;
 mod agent_reserved;
 mod agent_native_skills;
+mod agent_native_tools;
 mod agent_skill_fence;
 mod conversation_views;
 mod agent_tools;

@@ -168,6 +168,9 @@ pub struct StartOptions {
     /// skills sans fermer leurs fichiers (`codex::fence_profile` dit pourquoi).
     #[serde(skip)]
     pub closed_dirs: Vec<String>,
+    /// Outils et serveurs MCP retirés par la fiche de l’agent : le harnais les ôte de sa liste (AP-102).
+    #[serde(skip)]
+    pub removed: crate::agent_native_tools::Removed,
     /// Dossiers du poste accordés au module d’une conversation de page (`folders.rs`, choisis par l’utilisateur) :
     /// l’agent y lit et y écrit sans demande. Relus à chaque session : un accord retiré vaut dès la suivante.
     #[serde(skip)]
@@ -873,6 +876,7 @@ fn close_to(state: &AppState, options: &mut StartOptions, fence: crate::agent_sk
     options.skill_dirs = text(&fence.allowed);
     options.given_skills = text(&fence.given);
     options.closed_dirs = text(&fence.closed);
+    options.removed = fence.removed;
     options.fenced_agent = Some(fence.agent.clone());
     options.agent_folders = fence.folders.clone();
     options.skill_scripts = fence.scripts;
@@ -1173,6 +1177,21 @@ async fn models(args: &Value) -> AppResult<Value> {
     Ok(serde_json::to_value(models)?)
 }
 
+/// Serveurs MCP qu’un harnais donne à un agent dans ce dossier, par leur nom : la fiche dit lesquels retirer.
+async fn servers(args: &Value) -> AppResult<Value> {
+    let provider: Provider = arg(args, "provider")?;
+    let cwd: String = arg(args, "cwd")?;
+    super::checked_dir(&cwd)?;
+    let program = super::resolve_program(provider.program()).ok_or_else(|| super::missing(provider))?;
+    let mut servers = match provider {
+        Provider::Claude => claude::servers(&program, &cwd).await?,
+        Provider::Codex => codex::servers(&program, &cwd).await?,
+        Provider::Opencode => opencode::servers(&program, &cwd).await?,
+    };
+    servers.sort();
+    Ok(json!(servers))
+}
+
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
     Some(match command {
         "agents.start" => start(state, args, Output::Events).await,
@@ -1184,6 +1203,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         "agents.taskOutput" => task_output(args).await,
         "agents.close" => close(state, args).await,
         "agents.models" => models(args).await,
+        "agents.servers" => servers(args).await,
         _ => return None,
     })
 }

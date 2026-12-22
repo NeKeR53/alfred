@@ -82,6 +82,10 @@ export const roster = {
         ? `« ${names.join(" », « ")} » ne sont plus dans l’espace.`
         : `« ${names[0]} » n’est plus dans l’espace.`,
     moduleSecret: "Secret",
+    tools: "Outils",
+    toolNames: { web: "Recherche web", subagents: "Sous-agents" },
+    servers: "Serveurs MCP",
+    serversFailed: (reason: string) => `Les serveurs MCP n’ont pas pu être lus : ${reason}`,
     autonomy: "Autorisations",
     autonomyOfAlfred: "Celles d’Alfred",
     microphone: "Accès au micro",

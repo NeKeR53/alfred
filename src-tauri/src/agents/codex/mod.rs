@@ -1150,6 +1150,7 @@ fn process_config(options: &StartOptions) -> Vec<String> {
         .iter()
         .flat_map(|value| ["-c".to_string(), value.clone()])
         .collect();
+    config.extend(crate::agent_native_tools::codex_config(&options.removed).into_iter().flat_map(|value| ["-c".to_string(), value]));
     config.extend(fence_profile(options, cfg!(windows)).unwrap_or_default());
     if cfg!(windows) && policy(options.autonomy, &[], options.one_shot, true).1 == "workspace-write" {
         config.extend(windows_sandbox(user_config().as_ref()));
@@ -1197,8 +1198,13 @@ fn imposed(detail: &str) -> Option<AppError> {
 }
 
 impl Codex {
-    pub async fn start(launch: Launch) -> AppResult<Arc<Self>> {
+    pub async fn start(mut launch: Launch) -> AppResult<Arc<Self>> {
         launch.sink.emit(HarnessEvent::status(SessionStatus::Connecting));
+        // Un serveur retiré peut n’exister que dans un autre harnais, ou plus du tout.
+        if !launch.options.removed.servers.is_empty() {
+            let known = servers(&launch.program, &launch.options.cwd).await?;
+            launch.options.removed.servers.retain(|server| known.contains(server));
+        }
         let inner = Arc::new(Inner {
             sink: launch.sink.clone(),
             options: launch.options.clone(),
@@ -1489,6 +1495,14 @@ async fn utility<T>(program: &Path, cwd: &str, work: impl AsyncFnOnce(&Rpc) -> A
     let result = work(&rpc).await;
     rpc.terminate();
     result
+}
+
+/// Serveurs MCP de la configuration de Codex, celle du dossier comprise. Codex la rend entière, avec ses secrets : seuls
+/// les noms en sortent.
+pub async fn servers(program: &Path, cwd: &str) -> AppResult<Vec<String>> {
+    let read = utility(program, cwd, async |rpc: &Rpc| rpc.request("config/read", json!({ "cwd": cwd })).await).await?;
+    let known = read["config"]["mcp_servers"].as_object().into_iter().flatten();
+    Ok(known.filter(|(_, server)| server["enabled"] != false).map(|(name, _)| name.clone()).collect())
 }
 
 /// Catalogue des modèles du CLI installé.

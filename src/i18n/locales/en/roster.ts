@@ -82,6 +82,10 @@ export const roster = {
         ? `“${names.join("”, “")}” are no longer in the workspace.`
         : `“${names[0]}” is no longer in the workspace.`,
     moduleSecret: "Secret",
+    tools: "Tools",
+    toolNames: { web: "Web search", subagents: "Sub-agents" },
+    servers: "MCP servers",
+    serversFailed: (reason: string) => `The MCP servers could not be read: ${reason}`,
     autonomy: "Permissions",
     autonomyOfAlfred: "Alfred’s",
     microphone: "Microphone access",

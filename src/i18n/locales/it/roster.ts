@@ -80,6 +80,10 @@ export const roster = {
     modulesGone: (names: string[]) =>
       names.length > 1 ? `«${names.join("», «")}» non sono più nello spazio.` : `«${names[0]}» non è più nello spazio.`,
     moduleSecret: "Segreto",
+    tools: "Strumenti",
+    toolNames: { web: "Ricerca web", subagents: "Sotto-agenti" },
+    servers: "Server MCP",
+    serversFailed: (reason: string) => `Impossibile leggere i server MCP: ${reason}`,
     autonomy: "Autorizzazioni",
     autonomyOfAlfred: "Quelle di Alfred",
     microphone: "Accesso al microfono",

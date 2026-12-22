@@ -431,6 +431,65 @@ describe("Réglages › Agent : vos agents", () => {
     });
   });
 
+  describe("outils du harnais (AP-102)", () => {
+    const saved = () => calls.filter((call) => call.command === "roster.save").at(-1)?.args;
+    /** Le harnais donne ces serveurs, ne répond jamais, ou est en panne. */
+    const answer = (servers: (provider: string) => Promise<string[]>) => {
+      const other = vi.mocked(invoke).getMockImplementation();
+      vi.mocked(invoke).mockImplementation(async (command, args) =>
+        command === "agents.servers" ? servers((args as { provider: string }).provider) : other?.(command, args),
+      );
+    };
+    beforeEach(() => useShell.setState({ snapshot: { path: "/e", name: "E", modules: [] } as unknown as Snapshot }));
+
+    it("tout est donné d’office ; la fiche garde ce qu’on retire", async () => {
+      answer(async () => ["figma", "github"]);
+      const user = userEvent.setup();
+      const onClose = vi.fn();
+      renderWithSocle(<AgentForm initial={veille} onClose={onClose} />);
+      for (const name of ["Recherche web", "Sous-agents"])
+        expect(screen.getByRole("checkbox", { name })).toHaveProperty("checked", true);
+      await screen.findByRole("combobox", { name: /Serveurs MCP/ });
+      await user.click(screen.getByRole("checkbox", { name: "Recherche web" }));
+      await user.click(screen.getByRole("button", { name: /figma/ }));
+      await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(saved()).toMatchObject({ removedTools: ["web"], removedServers: ["figma"] });
+    });
+
+    it("sans serveur, le champ n’apparaît pas ; un serveur retiré reste à rendre", async () => {
+      const asked: string[] = [];
+      answer(async (provider) => {
+        asked.push(provider);
+        return [];
+      });
+      const { unmount } = renderWithSocle(<AgentForm initial={{ ...veille, provider: "codex" }} onClose={() => {}} />);
+      await waitFor(() => expect(asked).toEqual(["codex"]));
+      expect(screen.queryByRole("combobox", { name: /Serveurs MCP/ })).toBeNull();
+      unmount();
+      renderWithSocle(<AgentForm initial={{ ...veille, removedServers: ["figma"] }} onClose={() => {}} />);
+      expect(screen.getByRole("combobox", { name: /Serveurs MCP/ })).toBeTruthy();
+    });
+
+    it("un harnais qui ne répond jamais laisse la fiche utilisable ; une panne se dit", async () => {
+      answer(() => new Promise(() => {}));
+      const user = userEvent.setup();
+      const onClose = vi.fn();
+      const { unmount } = renderWithSocle(
+        <AgentForm initial={{ ...veille, removedServers: ["figma"] }} onClose={onClose} />,
+      );
+      await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(saved()).toMatchObject({ removedTools: [], removedServers: ["figma"] });
+      unmount();
+      answer(async () => {
+        throw new Error("harnais muet");
+      });
+      renderWithSocle(<AgentForm initial={veille} onClose={() => {}} />);
+      expect(await screen.findByText(/Les serveurs MCP n’ont pas pu être lus : harnais muet/)).toBeTruthy();
+    });
+  });
+
   describe("modules attachés (AP-100)", () => {
     const module = (id: string, name: string) => ({ id, name, code: "" }) as unknown as Snapshot["modules"][number];
     const saved = () => calls.find((call) => call.command === "roster.save")?.args;

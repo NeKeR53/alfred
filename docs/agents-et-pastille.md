@@ -2863,6 +2863,19 @@ qui bloque. » Elle corrige AP-101, où un skill non coché restait ouvert.
 | Codex | Chargé par `skills/extraRoots/set`. Ses commandes passent sans carte, hors du bac à sable. | Désactivé (`skills.config`), absent de la liste du modèle. Ses fichiers restent lisibles. |
 | OpenCode | Chargé par `skills` de sa configuration. | Outil `skill` et lecture refusés par ses règles ; fermé par son bac à sable. |
 
+| | Recherche web décochée | Sous-agents décochés | Serveur MCP retiré |
+| --- | --- | --- | --- |
+| Claude Code | `--disallowedTools WebSearch WebFetch` | `--disallowedTools Agent Task` | `--disallowedTools mcp__<nom>` |
+| Codex | `web_search="disabled"` | `features.multi_agent=false` | `mcp_servers.<nom>.enabled=false` |
+| OpenCode | Règles `webfetch`, `websearch` | Règles `subagent`, `task` | Règle `<nom>_*` |
+
+- **Outils.** Le modèle ne reçoit pas un outil retiré. La fiche garde ce qui est retiré (`removedTools`, `removedServers`) : une
+  ancienne fiche garde tout, et un serveur ajouté plus tard est donné. `agent_native_tools.rs` écrit la configuration.
+- **Serveurs MCP.** `agents.servers` lit ceux du harnais de l’agent, par leur nom. Le champ se cache s’il n’y en a pas. Une panne se
+  dit sous le champ. Codex ne démarre plus si on éteint un serveur qu’il ne connaît pas : Alfred ne nomme que les siens. Les serveurs
+  des plugins de Claude Code ne sont donnés à aucun agent à fiche.
+- **Pas offert.** Retirer un seul outil d’un serveur MCP : non prouvé avec OpenCode.
+- **Décocher la recherche web ne coupe pas le réseau.** Une commande joint encore un site.
 - **Où.** `agent_native_skills.rs` écrit la configuration, `agent_skill_fence.rs` lit la fiche. Le fil, la tâche déléguée et le passage
   d’automatisation ouvrent leur session par le même chemin. Un script gardé est lancé par Alfred, sans harnais : rien ne s’y applique.
 - **Réglages de l’utilisateur.** Rien n’est écrit chez lui. `syncClaudeAiSkills` n’est jamais utilisé : il peut déplacer ses skills.
@@ -2884,7 +2897,8 @@ qui bloque. » Elle corrige AP-101, où un skill non coché restait ouvert.
   OpenCode.
 - **Essais réels.** `claude_fiche`, `opencode_fiche` (quatre modes), `codex_shows_the_checked_skill_and_no_other`,
   `a_checked_skill_runs_outside_the_sandbox`, `*_carte_decide` et `*_carte_decide_alfred` (carte acceptée, carte refusée, « Seulement
-  dans son dossier », avec et sans fiche).
+  dans son dossier », avec et sans fiche), `tests_outils.rs` (outils
+  reçus par le modèle avec les trois harnais, dans un fil, une tâche confiée et un passage).
 
 ## Ordre de réalisation
 
@@ -2951,7 +2965,7 @@ qui bloque. » Elle corrige AP-101, où un skill non coché restait ouvert.
 61. AP-99 : un script lance la commande d’un skill comme le shell.
 62. AP-101 : zéro garde-fou dans Alfred, le harnais décide.
 63. AP-100 : la fiche dit les skills, les modules, les autorisations et le micro.
-64. AP-102 : la fiche règle le harnais, skills d’abord.
+64. AP-102 : la fiche règle le harnais : skills, outils et serveurs MCP.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

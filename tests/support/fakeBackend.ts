@@ -181,6 +181,8 @@ export class FakeBackend {
   /** Dossiers accordés par agent (AP-16, `agent_folders.rs`) ; `agentFoldersHang` laisse leur lecture sans réponse. */
   agentFolders: Record<string, Json[]> = {};
   agentFoldersHang = false;
+  /** Serveurs MCP du harnais (AP-102). */
+  mcpServers: string[] = [];
   /** Traces des échanges entre agents dans le fil d’Alfred (AP-16, `agent_traces.rs`). */
   traces: Json[] = [];
   /** Journal de l’aiguilleur (AP-91, `learned/journal.rs`) ; `routingHang` le laisse sans réponse. */
@@ -718,6 +720,7 @@ export class FakeBackend {
     },
     "agents.cancel": () => null,
     "agents.models": () => [],
+    "agents.servers": () => this.mcpServers,
     "agents.close": (args) => {
       this.agent.kill(String(args.handle));
       return null;

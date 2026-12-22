@@ -1,14 +1,15 @@
 /**
  * Fiche d’un agent (AP-6, AP-55), en modale depuis Réglages › Agents, dans l’ordre où on y pense : nom, icône, mission,
  * consignes, skills (de l’espace et du poste, sans import, AP-40) et modules (AP-100), dossiers (AP-16,
- * `AgentFolders.tsx`), autorisations et micro, automatisations, modèle. Les modules disent avec quoi il travaille, ils ne
+ * `AgentFolders.tsx`), outils et serveurs MCP du harnais (AP-102), autorisations et micro, automatisations, modèle. Les modules disent avec quoi il travaille, ils ne
  * ferment rien. Un skill non coché est fermé par le harnais. Les autorisations sont le mode du harnais, celui d’Alfred d’office. Tout est visible, sans texte
  * d’explication (AP-42). Une demande d’accord avant un envoi s’écrit dans les consignes (AP-95). Enregistrer vaut accord
  * (`roster.save`).
  *
  * Chemin de chargement : la fiche s’affiche tout de suite avec les champs à saisir et les modules (l’espace ouvert, déjà
  * en mémoire) ; les skills et les automatisations se lisent en parallèle et remplissent leurs listes à leur arrivée. Les
- * modèles se lisent quand un harnais est choisi, une fois par lancement. Une liste qui ne répond pas laisse le reste de
+ * modèles se lisent quand un harnais est choisi, une fois par lancement ; les serveurs MCP, à l’ouverture et au changement
+ * de harnais, dans un champ qui n’apparaît que s’il y en a. Une liste qui ne répond pas laisse le reste de
  * la fiche utilisable ; une liste en panne se dit sous son libellé, jamais comme une liste vide.
  */
 import { useEffect, useState } from "react";
@@ -17,6 +18,7 @@ import {
   Avatar,
   Button,
   Checkbox,
+  CheckboxGroup,
   ComboBox,
   FileUpload,
   type Hue,
@@ -35,13 +37,14 @@ import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { ALL_PROVIDERS, type Autonomy, PROVIDER_LABEL, type Provider } from "../agent/harness";
+import { ALL_PROVIDERS, type Autonomy, PROVIDER_LABEL, type Provider, usableProvider } from "../agent/harness";
 import {
   modelOptionLabel,
   shownModelsOf,
   useAgentPreferences,
   useHarnessCatalog,
 } from "../agent/panel/agentPreferences";
+import { useAgents } from "../agent/store";
 import { moduleSecret, useSecrets } from "../aiModels/secret";
 import type { AutomationItem, AutomationsList } from "../automations/api";
 import type { Skill, SkillsList } from "../skills/store";
@@ -49,9 +52,10 @@ import { AgentFolders, useAgentFolders } from "./AgentFolders";
 import { AGENT_ICONS, AgentIcon } from "./agentIcon";
 import { automationsOf, isAgentRun } from "./automationsOf";
 import { guessIcon } from "./iconGuess";
-import type { RosterAgent } from "./store";
+import type { HarnessTool, RosterAgent } from "./store";
 
 const DEFAULT = "default";
+const TOOLS: HarnessTool[] = ["web", "subagents"];
 const AUTONOMIES: Autonomy[] = ["auto", "ask", "strict", "workspace"];
 
 /** D’où vient l’icône de l’agent (D-722) : la liste, le logo d’une marque, ou une image donnée. */
@@ -159,6 +163,48 @@ function ModelField({
   );
 }
 
+/**
+ * Serveurs MCP que ce harnais donne à l’agent, tous d’office. La fiche garde ceux qu’on retire : un serveur ajouté plus
+ * tard est donné. Sans serveur, ou tant que la liste n’est pas lue, le champ n’apparaît pas, sauf si la fiche en retire.
+ */
+function ServersField({
+  provider,
+  removed,
+  onChange,
+}: {
+  provider: Provider;
+  removed: string[];
+  onChange: (removed: string[]) => void;
+}) {
+  const f = useT().roster.form;
+  const cwd = useShell((state) => state.snapshot?.path ?? state.info?.home ?? "");
+  const [servers, setServers] = useState<Loadable<string[]>>({ status: "loading" });
+  useEffect(() => {
+    if (!cwd) return;
+    let alive = true;
+    invoke<string[] | null>("agents.servers", { provider, cwd }).then(
+      (value) => alive && setServers({ status: "ready", value: value ?? [] }),
+      (error: unknown) => alive && setServers({ status: "error", error: errorMessage(error) }),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [provider, cwd]);
+  const all = [...new Set([...(servers.status === "ready" ? servers.value : []), ...removed])];
+  if (all.length === 0 && servers.status !== "error") return null;
+  return (
+    <ComboBox
+      label={f.servers}
+      selectionMode="multiple"
+      items={all.map((id) => ({ id, label: id }))}
+      value={all.filter((id) => !removed.includes(id))}
+      onChange={(given) => onChange(all.filter((id) => !given.includes(id)))}
+      isLoading={servers.status === "loading"}
+      description={servers.status === "error" ? f.serversFailed(servers.error) : undefined}
+    />
+  );
+}
+
 export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose: () => void }) {
   const t = useT();
   const f = t.roster.form;
@@ -173,6 +219,9 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
   const [instructions, setInstructions] = useState(initial?.instructions ?? "");
   const [skills, setSkills] = useState<string[]>(initial?.skills ?? []);
   const [modules, setModules] = useState<string[]>(initial?.modules ?? []);
+  const [removedTools, setRemovedTools] = useState<HarnessTool[]>(initial?.removedTools ?? []);
+  const [removedServers, setRemovedServers] = useState<string[]>(initial?.removedServers ?? []);
+  const alfredProvider = useAgents((state) => state.defaults.provider);
   const [autonomy, setAutonomy] = useState<string>(initial?.autonomy ?? DEFAULT);
   const [microphone, setMicrophone] = useState(initial?.microphone ?? !initial);
   const [provider, setProvider] = useState<string>(initial?.provider ?? DEFAULT);
@@ -214,6 +263,9 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
   }));
   const goneModules = installed ? modules.filter((id) => !installed.some((module) => module.id === id)) : [];
 
+  // « Celui d’Alfred » : le harnais qu’Alfred lance ici.
+  const harness = provider === DEFAULT ? usableProvider(alfredProvider) : (provider as Provider);
+
   const submit = async () => {
     setBusy(true);
     setError(undefined);
@@ -227,6 +279,8 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
       instructions,
       skills,
       modules,
+      removedTools,
+      removedServers,
       autonomy: autonomy === DEFAULT ? null : (autonomy as Autonomy),
       microphone,
       provider: provider === DEFAULT ? null : (provider as Provider),
@@ -392,6 +446,24 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
         description={goneModules.length ? f.modulesGone(goneModules) : undefined}
       />
       <AgentFolders name={name} state={folders.state} draft={folders.draft} onChange={folders.edit} />
+      <CheckboxGroup
+        label={f.tools}
+        orientation="horizontal"
+        value={TOOLS.filter((tool) => !removedTools.includes(tool))}
+        onChange={(given) => setRemovedTools(TOOLS.filter((tool) => !given.includes(tool)))}
+      >
+        {TOOLS.map((tool) => (
+          <Checkbox key={tool} value={tool}>
+            {f.toolNames[tool]}
+          </Checkbox>
+        ))}
+      </CheckboxGroup>
+      <ServersField
+        key={`servers-${harness}`}
+        provider={harness}
+        removed={removedServers}
+        onChange={setRemovedServers}
+      />
       <Select
         label={f.autonomy}
         options={[

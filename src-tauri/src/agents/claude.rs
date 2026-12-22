@@ -74,6 +74,8 @@ pub(super) struct ClaudeOptions {
     pub settings: serde_json::Map<String, Value>,
     /// Skills non cochés : règles `Read` et `Edit` refusées, et `denyRead` sous bac à sable.
     pub closed_dirs: Vec<String>,
+    /// Outils et serveurs MCP retirés par la fiche (`--disallowedTools`).
+    pub removed_tools: Vec<String>,
     /// Dossiers que l’agent lit sans demande (skills d’une conversation de page) : `Read`, `Glob`, `Grep`, sans écrire.
     pub read_dirs: Vec<String>,
     /// Dossiers où l’agent lit et écrit sans demande (dossiers accordés au module d’une page).
@@ -170,6 +172,9 @@ pub(super) fn claude_arguments(
     }
     if options.without_skills {
         args.extend(["--disable-slash-commands".to_string(), "--disallowedTools".to_string(), "Skill".to_string()]);
+    }
+    for tool in &options.removed_tools {
+        args.extend(["--disallowedTools".to_string(), tool.clone()]);
     }
     for dir in &options.given_skills {
         args.extend(["--plugin-dir".to_string(), checked_dir(dir)?.to_string()]);
@@ -963,7 +968,8 @@ pub(super) fn claude_options(options: &StartOptions, extra: Vec<String>) -> Clau
         .concat(),
         without_project: options.without_space_guide,
         without_skills: options.given_skills_only && options.given_skills.is_empty(),
-        settings: if options.given_skills.is_empty() {
+        // Sans skill coché aussi : les plugins, et leurs serveurs MCP, ne sont donnés à aucun agent à fiche.
+        settings: if options.fenced_agent.is_none() && options.given_skills.is_empty() {
             Default::default()
         } else {
             let settings = crate::agent_native_skills::claude_settings(Path::new(&options.cwd), &crate::dispatch::home_dir());
@@ -971,6 +977,7 @@ pub(super) fn claude_options(options: &StartOptions, extra: Vec<String>) -> Clau
         },
         given_skills: options.given_skills.clone(),
         closed_dirs: options.closed_dirs.clone(),
+        removed_tools: crate::agent_native_tools::claude_rules(&options.removed),
         read_dirs: [options.skill_dirs.clone(), read_only.clone()].concat(),
         write_dirs: [options.work_dirs.clone(), writable.clone()].concat(),
         read_only_dirs: read_only,
@@ -1213,12 +1220,11 @@ fn exact_model(model: &str) -> Option<&str> {
 /// Délai de lecture du catalogue : le CLI répond en une seconde, plus lentement sous Windows.
 const CATALOG_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
 
-/// Catalogue des modèles du compte, donné par Claude Code en réponse à `initialize` (celui de son menu `/model`) : chaque
-/// alias avec la version qu’il lance aujourd’hui. Aucun modèle n’est appelé.
-pub async fn models(program: &Path, cwd: &str) -> AppResult<Vec<Model>> {
-    let mut args = claude_arguments(&ClaudeOptions { one_shot: true, ..ClaudeOptions::default() }, None, None)?;
-    // Une lecture ne lance pas les hooks de l’utilisateur.
-    args.extend(["--settings".to_string(), json!({ "disableAllHooks": true }).to_string()]);
+/// Réponse de Claude Code à la demande `subtype`, dans un processus de service : aucun modèle n’est appelé, et une lecture ne
+/// lance pas les hooks de l’utilisateur. `None` : il s’est arrêté sans répondre ; le texte dit sa raison.
+async fn control(program: &Path, cwd: &str, mut options: ClaudeOptions, subtype: &str) -> AppResult<(Option<Value>, Option<String>)> {
+    options.settings.insert("disableAllHooks".into(), json!(true));
+    let args = claude_arguments(&options, None, None)?;
     let mut command = command(program, Some(cwd));
     command.args(args);
     let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
@@ -1227,29 +1233,55 @@ pub async fn models(program: &Path, cwd: &str) -> AppResult<Vec<Model>> {
         "claude",
         move |line| {
             if let Ok(message) = serde_json::from_str::<Value>(line) {
-                if message["type"] == "control_response" {
-                    let _ = sender.send(message["response"].clone());
+                if message["type"] == "control_response" && message["response"]["request_id"] == "alfred" {
+                    let _ = sender.send(message["response"]["response"].clone());
                 }
             }
         },
         |_| {},
     )?;
-    let asked = process.write(&json!({ "type": "control_request", "request_id": "alfred-modeles", "request": { "subtype": "initialize" } }));
+    let ask = |id: &str, subtype: &str| process.write(&json!({ "type": "control_request", "request_id": id, "request": { "subtype": subtype } }));
+    // Toute demande vient après `initialize`.
+    let asked = if subtype == "initialize" { Ok(()) } else { ask("alfred-debut", "initialize") }.and_then(|()| ask("alfred", subtype));
     let answer = match asked {
         Ok(()) => tokio::time::timeout(CATALOG_WAIT, receiver.recv()).await,
         Err(_) => Ok(None),
     };
     let reason = process.stderr_reason();
     process.terminate();
-    let models = match answer {
-        Ok(Some(response)) => catalog(&response["response"]["models"]),
-        Ok(None) => return Err(AppError::new(with_reason("Claude Code n’a pas donné la liste de ses modèles", reason.as_deref()))),
-        Err(_) => return Err(AppError::new("Claude Code n’a pas donné la liste de ses modèles à temps.")),
+    match answer {
+        Ok(answer) => Ok((answer, reason)),
+        Err(_) => Err(AppError::new("Claude Code n’a pas répondu à temps.")),
+    }
+}
+
+/// Catalogue des modèles du compte, donné par Claude Code en réponse à `initialize` (celui de son menu `/model`) : chaque
+/// alias avec la version qu’il lance aujourd’hui.
+pub async fn models(program: &Path, cwd: &str) -> AppResult<Vec<Model>> {
+    let (answer, reason) = control(program, cwd, ClaudeOptions { one_shot: true, ..ClaudeOptions::default() }, "initialize").await?;
+    let Some(answer) = answer else {
+        return Err(AppError::new(with_reason("Claude Code n’a pas donné la liste de ses modèles", reason.as_deref())));
     };
+    let models = catalog(&answer["models"]);
     if models.is_empty() {
         return Err(AppError::new("Cette version de Claude Code ne donne pas la liste de ses modèles."));
     }
     Ok(models)
+}
+
+/// Serveurs MCP de Claude Code dans ce dossier, sans ceux des plugins : un agent à fiche ne les a pas.
+pub async fn servers(program: &Path, cwd: &str) -> AppResult<Vec<String>> {
+    let settings = crate::blocking::run(|| crate::agent_native_skills::claude_settings(Path::new(cwd), &crate::dispatch::home_dir()));
+    // Les plugins seuls : les réglages de centaines de skills ne tiendraient pas sur la ligne de commande de Windows.
+    let plugins = [("enabledPlugins".to_string(), settings["enabledPlugins"].clone())].into_iter().filter(|(_, value)| value.is_object());
+    let options = ClaudeOptions { settings: plugins.collect(), ..ClaudeOptions::default() };
+    let (answer, reason) = control(program, cwd, options, "mcp_status").await?;
+    let listed = answer.as_ref().and_then(|answer| answer["mcpServers"].as_array());
+    let Some(listed) = listed else {
+        return Err(AppError::new(with_reason("Claude Code n’a pas donné la liste de ses serveurs MCP", reason.as_deref())));
+    };
+    let given = listed.iter().filter(|server| server["status"] != "disabled");
+    Ok(given.filter_map(|server| server["name"].as_str().map(str::to_owned)).collect())
 }
 
 /// Nom avec sa version, tel que le CLI l’écrit : `displayName` (« Opus 5.6 »), ou le début de la description quand le nom

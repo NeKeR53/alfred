@@ -36,6 +36,8 @@ mod tests_scripts_gardes;
 #[cfg(test)]
 mod tests_mesure;
 #[cfg(test)]
+mod tests_outils;
+#[cfg(test)]
 mod tests_opencode;
 #[cfg(test)]
 mod tests_reel;

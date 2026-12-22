@@ -104,6 +104,11 @@ pub struct Definition {
     /// « Accès au micro ». Toujours connu après la lecture (`read_custom`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub microphone: Option<bool>,
+    /// Outils (`agent_native_tools::TOOLS`) et serveurs MCP retirés à l’agent par son harnais (AP-102). Vides : il a tout.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub removed_tools: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub removed_servers: Vec<String>,
     /// Automatisations agentiques de l’espace qui le lancent.
     pub triggers: Vec<String>,
 }
@@ -178,6 +183,8 @@ impl Agent {
             "modules": if self.built_in { Value::Null } else { json!(self.definition.modules) },
             "autonomy": self.definition.autonomy,
             "microphone": if self.built_in { Value::Null } else { json!(self.definition.microphone.unwrap_or(false)) },
+            "removedTools": self.definition.removed_tools,
+            "removedServers": self.definition.removed_servers,
             "triggers": self.definition.triggers,
             "builtIn": self.built_in,
             "createdBy": self.created_by,
@@ -477,7 +484,17 @@ fn checked(state: &AppState, args: &Value, previous: Option<(&Definition, &str)>
     // Une fiche d’avant AP-100 dit son micro par la case « Réunions ».
     let former = opt_arg::<Vec<String>>(args, "capabilities")?.map(|list| list.iter().any(|id| id == "meetings"));
     let microphone = opt_arg::<bool>(args, "microphone")?.or(former).unwrap_or(previous.is_none_or(|p| p.microphone.unwrap_or(false)));
-    let definition = Definition { id, name, mission, icon, hue, skills: kept, provider, model, effort, without_asking: None, capabilities: None, modules, autonomy, microphone: Some(microphone), triggers };
+    let list = |key: &str, before: Option<&Vec<String>>| -> AppResult<Vec<String>> {
+        let wanted = opt_arg::<Vec<String>>(args, key)?.unwrap_or_else(|| before.cloned().unwrap_or_default());
+        let names = wanted.iter().map(|name| name.trim().to_string()).filter(|name| !name.is_empty());
+        Ok(names.collect::<std::collections::BTreeSet<_>>().into_iter().collect())
+    };
+    let removed_tools = list("removedTools", previous.map(|p| &p.removed_tools))?;
+    if removed_tools.iter().any(|tool| !crate::agent_native_tools::TOOLS.contains(&tool.as_str())) {
+        return Err(AppError::new("Outils inconnus : web ou subagents."));
+    }
+    let removed_servers = list("removedServers", previous.map(|p| &p.removed_servers))?;
+    let definition = Definition { id, name, mission, icon, hue, skills: kept, provider, model, effort, without_asking: None, capabilities: None, modules, autonomy, microphone: Some(microphone), removed_tools, removed_servers, triggers };
     Ok((definition, instructions))
 }
 
@@ -558,6 +575,15 @@ fn excerpt(text: &str, limit: usize) -> String {
     format!("{}…", text.chars().take(limit).collect::<String>().trim_end())
 }
 
+/// Outils et serveurs MCP qu’une fiche retire, tels que la fiche les nomme.
+fn removed_names(definition: &Definition) -> Vec<String> {
+    let tools = definition.removed_tools.iter().map(|tool| match tool.as_str() {
+        crate::agent_native_tools::WEB => crate::i18n::fr("Recherche web").to_string(),
+        _ => crate::i18n::fr("Sous-agents").to_string(),
+    });
+    tools.chain(definition.removed_servers.iter().cloned()).collect()
+}
+
 /// Ce que change une proposition, ligne par ligne, en français (traduit à l’affichage). Sans `before` : la fiche
 /// entière d’un nouvel agent. `names` donne le nom d’une automatisation.
 fn change_lines(before: Option<(&Definition, &str)>, after: (&Definition, &str), names: &dyn Fn(&str) -> String) -> Vec<String> {
@@ -575,6 +601,10 @@ fn change_lines(before: Option<(&Definition, &str)>, after: (&Definition, &str),
         }
         if let Some(mode) = definition.autonomy.as_deref().and_then(mode_label) {
             lines.push(crate::i18n::fr(format!("Autorisations : {mode}")));
+        }
+        let list = joined(&removed_names(definition));
+        if !list.is_empty() {
+            lines.push(crate::i18n::fr(format!("Outils en moins : {list}")));
         }
         let triggers: Vec<String> = definition.triggers.iter().map(|id| names(id)).collect();
         if !triggers.is_empty() {
@@ -619,6 +649,13 @@ fn change_lines(before: Option<(&Definition, &str)>, after: (&Definition, &str),
         added(&old.modules, &definition.modules),
         &|list| crate::i18n::fr(format!("Modules en plus : {list}")),
         &|list| crate::i18n::fr(format!("Modules en moins : {list}")),
+    );
+    let (then, now) = (removed_names(old), removed_names(definition));
+    both(
+        added(&then, &now),
+        added(&now, &then),
+        &|list| crate::i18n::fr(format!("Outils en plus : {list}")),
+        &|list| crate::i18n::fr(format!("Outils en moins : {list}")),
     );
     both(
         added(&now_triggers, &old_triggers),
@@ -1010,7 +1047,11 @@ fn instructions_for(space: &Space, agent: &Agent, delegate: bool) -> String {
     if delegate {
         lines.extend(delegate_lines(space, agent));
     } else {
-        lines.push("Travail en parallèle : pour des parties indépendantes de ta mission, ou plusieurs demandes sans lien, lance des sous-agents de ton harnais (Agent, spawn_agent, sous-agent), en arrière-plan : ce sont tes workers. Ils ont tes droits, l’utilisateur les voit et les arrête avec toi, et leur résultat te revient ici.".into());
+        if definition.removed_tools.iter().any(|tool| tool == crate::agent_native_tools::SUBAGENTS) {
+            lines.push("Tu n’as pas les sous-agents de ton harnais : ta fiche les retire. Fais le travail toi-même.".into());
+        } else {
+            lines.push("Travail en parallèle : pour des parties indépendantes de ta mission, ou plusieurs demandes sans lien, lance des sous-agents de ton harnais (Agent, spawn_agent, sous-agent), en arrière-plan : ce sont tes workers. Ils ont tes droits, l’utilisateur les voit et les arrête avec toi, et leur résultat te revient ici.".into());
+        }
         lines.extend(shared_lines(space, &definition.id));
     }
     lines.push("Vouvoie l’utilisateur, sans jargon : tes réponses peuvent être lues à voix haute. Réponds en français.".into());
@@ -1368,6 +1409,8 @@ pub fn tools() -> Vec<Value> {
                 "provider": { "enum": PROVIDERS }, "model": { "type": "string" }, "effort": { "type": "string" },
                 "autonomy": { "enum": ["auto", "ask", "strict", "workspace"] }, "microphone": { "type": "boolean" },
                 "modules": { "type": "array", "items": { "type": "string" } },
+                "removedTools": { "type": "array", "items": { "enum": crate::agent_native_tools::TOOLS }, "description": "Outils du harnais retirés à l’agent ; absent : il a tout." },
+                "removedServers": { "type": "array", "items": { "type": "string" }, "description": "Serveurs MCP du harnais retirés à l’agent, par leur nom." },
                 "triggers": { "type": "array", "items": { "type": "string" } },
             }),
             &["name", "mission"],
@@ -1472,6 +1515,8 @@ fn list_for_agent(state: &AppState) -> AppResult<Value> {
                 entry["modules"] = json!(definition.modules);
                 entry["autonomy"] = json!(definition.autonomy);
                 entry["microphone"] = json!(definition.microphone);
+                entry["removedTools"] = json!(definition.removed_tools);
+                entry["removedServers"] = json!(definition.removed_servers);
                 // Celles qui le lancent, et celles dont il répond sans les nommer dans sa fiche (étape agent, `owner`).
                 let owned = automations.iter().filter(|automation| automation["owner"] == json!(definition.id));
                 let owned = owned.filter_map(|automation| automation["id"].as_str().map(str::to_string));
@@ -1636,6 +1681,28 @@ mod tests {
         assert!(save_by_user(&state, &json!({ "id": "builder", "name": "B", "mission": "x" })).is_err());
         assert!(save_by_user(&state, &json!({ "name": "Deux", "mission": "Une.\nDeux." })).is_err());
         assert!(save_by_user(&state, &json!({ "name": "Skill", "mission": "x", "skills": ["inconnu"] })).is_err());
+    }
+
+    /// Outils et serveurs MCP retirés (AP-102) : gardés par une retouche qui n’en parle pas, dits à l’agent et à son harnais.
+    #[test]
+    fn a_card_removes_tools_of_the_harness() {
+        let (state, _dir) = test_state();
+        let id = new_agent(&state, "Veille");
+        let file = state.space().unwrap().root.join("agents").join(&id).join("agent.json");
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("removed"), "une fiche qui donne tout ne dit rien");
+        let charter = |conversation: &str| bind(&state, conversation, &id).unwrap()["instructions"].as_str().unwrap().to_string();
+        assert!(charter("conv-1").contains("lance des sous-agents de ton harnais"));
+        save_by_user(&state, &json!({ "id": id, "existing": true, "name": "Veille", "mission": "Suit.", "removedTools": ["web", "subagents"], "removedServers": ["figma"] })).unwrap();
+        propose(&state, "conv-1", &json!({ "id": id, "mission": "Suit et range." })).unwrap();
+        let kept = usable(&state, &id).unwrap().definition;
+        assert_eq!((kept.removed_tools, kept.removed_servers), (vec!["subagents".to_string(), "web".to_string()], vec!["figma".to_string()]));
+        let text = charter("conv-2");
+        assert!(text.contains("Tu n’as pas les sous-agents de ton harnais") && !text.contains("lance des sous-agents de ton harnais"), "{text}");
+        let fence = crate::agent_skill_fence::skill_fence_of(&state, &id).unwrap();
+        assert!(fence.removed.has("web") && fence.removed.servers == ["figma"]);
+        assert!(save_by_user(&state, &json!({ "name": "Autre", "mission": "x", "removedTools": ["bash"] })).is_err());
+        propose(&state, "conv-1", &json!({ "id": id, "removedTools": [], "removedServers": [] })).unwrap();
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("removed"));
     }
 
     /// Aucune validation d’agent (2026-12-22) : la fiche proposée par un agent travaille tout de suite, sa modification

@@ -16,6 +16,9 @@ import { ALFRED_AGENT, BUILDER_AGENT } from "./ids";
 
 export { ALFRED_AGENT, BUILDER_AGENT };
 
+/** Outils qu’une fiche peut retirer, avec les trois harnais (`agent_native_tools::TOOLS`). */
+export type HarnessTool = "web" | "subagents";
+
 export interface RosterAgent {
   id: string;
   name: string;
@@ -39,6 +42,10 @@ export interface RosterAgent {
   autonomy?: Autonomy | null;
   /** « Accès au micro » ; `null` pour Alfred et Builder, qui l’ont. */
   microphone?: boolean | null;
+  /** Outils que son harnais lui retire (AP-102) ; absents : il a tout. */
+  removedTools?: HarnessTool[];
+  /** Serveurs MCP que son harnais lui retire, par leur nom. */
+  removedServers?: string[];
   /** Automatisations agentiques qui le lancent. */
   triggers: string[];
   builtIn: boolean;

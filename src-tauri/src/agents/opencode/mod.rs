@@ -813,6 +813,7 @@ async fn open_session(
     // Dernières règles : rien ne les rouvre.
     rules.extend(enclosure::closed_rules(&options.closed_dirs.iter().map(PathBuf::from).collect::<Vec<_>>(), cwd));
     rules.extend(skill_rules_of(options));
+    rules.extend(crate::agent_native_tools::opencode_rules(&options.removed));
     let id = match &options.resume_session_id {
         Some(resumed) => {
             // Reprise : l’historique reste dans OpenCode ; la politique et le modèle courants remplacent les anciens.
@@ -981,11 +982,16 @@ const MODEL_POLL_FOR: Duration = Duration::from_secs(2);
 /// `cost` en liste…), et le type généré depuis l’OpenAPI vendu refusait toute la réponse ; la liste restait vide.
 /// Seuls l’identifiant, le fournisseur, le nom, l’état et les variantes sont lus.
 async fn read_models(server: &Server, cwd: &str) -> AppResult<Vec<Value>> {
+    read_list(server, "model", cwd).await
+}
+
+/// Liste `/api/<what>` d’un dossier, en JSON brut.
+async fn read_list(server: &Server, what: &str, cwd: &str) -> AppResult<Vec<Value>> {
     use generated::ClientInfo as _;
     let api = &server.api;
     let response = api
         .client()
-        .get(format!("{}/api/model", api.baseurl()))
+        .get(format!("{}/api/{what}", api.baseurl()))
         .header("api-version", generated::Client::api_version())
         .header("accept", "application/json")
         .query(&[("location[directory]", cwd)])
@@ -1026,6 +1032,22 @@ async fn models_on(server: &Server, cwd: &str, wanted: Option<(&str, &str)>) -> 
         }
         models = next;
     }
+}
+
+/// Serveurs MCP d’OpenCode dans ce dossier. Il les charge après son démarrage : une liste vide se relit jusqu’à
+/// `PLUGINS_WAIT`.
+pub async fn servers(program: &Path, cwd: &str) -> AppResult<Vec<String>> {
+    let server = Server::start(program, cwd, Vec::new(), None).await?;
+    let started = std::time::Instant::now();
+    let listed = loop {
+        match read_list(&server, "mcp", cwd).await {
+            Ok(listed) if listed.is_empty() && started.elapsed() < PLUGINS_WAIT => tokio::time::sleep(PLUGINS_POLL).await,
+            listed => break listed,
+        }
+    };
+    server.stop();
+    let given = listed?.into_iter().filter(|server| server["status"]["status"] != "disabled");
+    Ok(given.filter_map(|server| server["name"].as_str().map(str::to_owned)).collect())
 }
 
 /// Catalogue des modèles, lu sur un serveur de service sans outils.
