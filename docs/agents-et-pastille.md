@@ -2573,6 +2573,26 @@ d’Alfred. Le routage n’est que le premier usage d’un mécanisme commun de 
     qui finit le tour d’Alfred après `learned_correct` ne se montre ni ne se dit (comme AP-58).
   - Cœur : `sent: { text, agent? }` dans l’état de la pastille (`pill/mod.rs`, `Sent`), le même pour Claude Code, Codex et
     OpenCode : il suit les outils d’Alfred, pas le harnais. La flèche s’en va quand l’agent répond ou s’arrête.
+- **Fil d’Alfred, fait** (maquette `docs/maquettes/aiguilleur-fil/`, validée par Alexandre le 2026-12-22). Sous chaque
+  demande de la pastille, une ligne dit ce que l’aiguilleur a fait ; le détail s’ouvre au clic. Aucune action : Alfred
+  corrige, pas l’utilisateur.
+  - Confiée seule : « Aiguillé vers Mails · même choix qu’Alfred 14 fois sur 17 ». Les mots de l’utilisateur s’affichent
+    en bulle, à la place de la trace « Alfred → Mails ». Rendue à Alfred, la ligne va sous le tour où il la reprend.
+  - Alfred a choisi : « Alfred a choisi Agenda, exemple appris ». Corrigée : « Corrigé par Alfred : Agenda, pas Mails ».
+    À l’entraînement, sans modèle ou en panne : la ligne le dit.
+  - « Exemple gardé » dès qu’il est rangé, « exemple appris » quand un apprentissage l’a pris.
+  - **Taux** : les demandes où l’aiguilleur a proposé, puis où Alfred a choisi ou corrigé. Sous 50 : « 14 fois sur 17 ».
+    À 50 : le pourcentage des 50 dernières. Une demande confiée seule et jamais corrigée n’y entre pas ; elle est comptée
+    à part. Chaque ligne garde les comptes du moment de sa décision.
+  - **Journal** (`learned/journal.rs`) : `journal.json`, à côté des mesures, 500 demandes au plus. Une lecture finie après
+    les 400 ms complète sa ligne. Local : le dossier des décisions est fermé à git par son propre `.gitignore`, et ni les
+    sauvegardes ni la publication d’un module ne le prennent. Un fichier abîmé est mis de côté, jamais écrasé.
+  - **Chargement** : le fil s’affiche sans attendre ; `learned.journal` lit les 100 dernières lignes et l’état du modèle en
+    une commande, relue à chaque `learned:journal` et `learned:changed`. Muet : le fil et la trace restent. En panne : les
+    dernières lignes restent.
+  - **Comptes corrigés** : une demande rendue par un agent comptait deux corrections ; une demande renvoyée par
+    `learned_correct` comptait comme une route de l’aiguilleur, et sa trace le disait. Les anciens `mesures.json` ne sont
+    pas recalculés.
 
 ### AP-93. Un agent est libre dans son périmètre
 

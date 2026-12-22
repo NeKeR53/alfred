@@ -183,6 +183,9 @@ export class FakeBackend {
   agentFoldersHang = false;
   /** Traces des échanges entre agents dans le fil d’Alfred (AP-16, `agent_traces.rs`). */
   traces: Json[] = [];
+  /** Journal de l’aiguilleur (AP-91, `learned/journal.rs`) ; `routingHang` le laisse sans réponse. */
+  routing: Json[] = [];
+  routingHang = false;
   /**
    * Panneau d’un agent (AP-17, `agent_panel.rs`) : la réponse de `roster.panel` par agent (parties vides par défaut) ;
    * `agentPanelHang` la laisse sans réponse, `agentPanelError` la fait échouer.
@@ -1010,6 +1013,10 @@ export class FakeBackend {
       return clone(this.agentFolders[String(args.agent)] ?? []);
     },
     "roster.traces": () => clone(this.traces),
+    "learned.journal": () => {
+      if (this.routingHang) return new Promise(() => undefined);
+      return clone({ entries: this.routing, model: this.learned });
+    },
     "roster.panel": (args) => {
       if (this.agentPanelHang) return new Promise(() => undefined);
       if (this.agentPanelError) throw new Error(this.agentPanelError);

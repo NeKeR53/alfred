@@ -17,6 +17,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useT } from "../../i18n";
 import { Row, Text } from "../../kit";
 import { useShell } from "../../shell/store";
+import { useAlfredRouting } from "../roster/routing";
 import { ALFRED_AGENT } from "../roster/store";
 import { useAlfredTraces } from "../roster/traces";
 import { backgroundWorkOf } from "./backgroundWork";
@@ -95,9 +96,10 @@ export function AgentChat({
   const retrySave = useAgents((state) => state.retrySave);
   const [dragging, setDragging] = useState(false);
   // Le fil d’Alfred montre, entre ses tours, les échanges entre agents (AP-16) ; ils ne le réveillent pas.
-  const traces = useAlfredTraces(
-    Boolean(conversation?.thread) && (conversation?.agent ?? ALFRED_AGENT) === ALFRED_AGENT,
-  );
+  const alfredThread = Boolean(conversation?.thread) && (conversation?.agent ?? ALFRED_AGENT) === ALFRED_AGENT;
+  const traces = useAlfredTraces(alfredThread);
+  // Ce que l’aiguilleur a fait des demandes de la pastille (AP-91) ; le fil ne l’attend pas.
+  const routing = useAlfredRouting(alfredThread);
   // Ses passages d’automatisation et ses sous-agents se lisent dans son fil, à leur heure (AP-48).
   const threadAgent = conversation?.thread ? (conversation.agent ?? ALFRED_AGENT) : undefined;
   const work = useAgents(useShallow((state) => (threadAgent ? backgroundWorkOf(state.headers, threadAgent) : NO_WORK)));
@@ -200,6 +202,7 @@ export function AgentChat({
         conversation={conversation}
         runtime={runtime}
         traces={traces}
+        routing={routing}
         work={work}
         passages={passages}
         context={{

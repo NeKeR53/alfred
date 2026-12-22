@@ -21,6 +21,8 @@ import {
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
+import { RoutingLine } from "../roster/RoutingLine";
+import { placeRouting, type Routing } from "../roster/routing";
 import { knownAgents, rosterStore } from "../roster/store";
 import { TraceLine } from "../roster/TraceLine";
 import { type AgentTrace, placeTraces } from "../roster/traces";
@@ -396,6 +398,7 @@ const TurnView = memo(function TurnView({
   turn,
   last,
   working,
+  routing,
   onQuote,
   onOpenFile,
   onRetry,
@@ -408,6 +411,8 @@ const TurnView = memo(function TurnView({
   last: boolean;
   /** État du travail en cours, pour le dernier tour pendant une réponse. */
   working?: string;
+  /** Ce que l’aiguilleur a fait de cette demande de la pastille (AP-91). */
+  routing?: Routing;
   onQuote: (text: string) => void;
   onOpenFile: (path: string) => void;
   onRetry: () => void;
@@ -443,6 +448,7 @@ const TurnView = memo(function TurnView({
     <>
       {/* Comme OneApp : une relance reprend le même message, sa bulle n’est pas redessinée. */}
       {turn.retryOf ? null : <UserEntry turn={turn} cwd={cwd} onResend={onResend} onFork={onForkUser} />}
+      {routing ? <RoutingLine entry={routing} /> : null}
       {!completed ? (
         <>
           <Entries blocks={blocks} {...entryProps} />
@@ -679,18 +685,49 @@ const BackgroundEntry = memo(function BackgroundEntry({
   );
 });
 
-/** Ce qui se range entre les tours : un échange entre agents, ou un travail de fond. */
-type Aside = { id: string; at: number; trace?: AgentTrace; work?: ConversationHeader; open?: boolean };
+/**
+ * Une demande de la pastille partie seule chez un agent (AP-91) : elle n’a pas de tour dans le fil d’Alfred. Les mots
+ * de l’utilisateur s’y lisent quand même, avec ce que l’aiguilleur en a fait.
+ */
+const RoutedRequest = memo(function RoutedRequest({ entry, cwd }: { entry: Routing; cwd: string }) {
+  return (
+    <Stack gap={4}>
+      <UserBubble
+        message={{ text: entry.text, attachments: [], contexts: [] }}
+        cwd={cwd}
+        meta={<Time value={entry.at} />}
+        actions={<MessageActions content={entry.text} />}
+      />
+      <RoutingLine entry={entry} />
+    </Stack>
+  );
+});
+
+/** Ce qui se range entre les tours : un échange entre agents, un travail de fond, ou une demande partie seule. */
+type Aside = {
+  id: string;
+  at: number;
+  trace?: AgentTrace;
+  work?: ConversationHeader;
+  open?: boolean;
+  routed?: Routing;
+};
 
 const NO_WORK: readonly ConversationHeader[] = [];
 const NO_PASSAGES: readonly RunningPassage[] = [];
+const NO_ROUTING: readonly Routing[] = [];
 
 /** Une tâche d’un worker d’Alfred se lit dans son compte rendu : ses traces la répéteraient. */
-function asidesOf(traces: readonly AgentTrace[], work: readonly ConversationHeader[]): Aside[] {
+function asidesOf(
+  traces: readonly AgentTrace[],
+  work: readonly ConversationHeader[],
+  alone: readonly Routing[],
+): Aside[] {
   const shown = work.some((header) => header.parent)
     ? traces.filter((trace) => trace.from !== "worker" && trace.to !== "worker")
     : traces;
   return [
+    ...alone.map((routed) => ({ id: `routed:${routed.id}`, at: routed.at, routed })),
     ...shown.map((trace) => ({ id: trace.id, at: trace.at, trace })),
     ...work.map((header, index) => ({
       id: header.id,
@@ -712,6 +749,7 @@ export function Transcript({
   runtime,
   context,
   traces,
+  routing = NO_ROUTING,
   work = NO_WORK,
   passages = NO_PASSAGES,
 }: {
@@ -721,6 +759,8 @@ export function Transcript({
   context?: { modelLabel?: string };
   /** Traces des échanges entre agents, rangées entre les tours par l’heure (fil d’Alfred, AP-16). */
   traces?: readonly AgentTrace[];
+  /** Demandes de la pastille vues par l’aiguilleur (fil d’Alfred, AP-91). */
+  routing?: readonly Routing[];
   /** Travaux de fond de l’agent, à leur heure dans son fil (AP-48). */
   work?: readonly ConversationHeader[];
   /** Passages en cours sans conversation, à la fin du fil (AP-66). */
@@ -735,7 +775,13 @@ export function Transcript({
 
   // Tout le fil va au relevé, qui ne monte que l’écran et ses abords (socle-ui 4, D-697) : une longue conversation
   // s’ouvre aussi vite qu’une courte et se remonte jusqu’au début sans rien recharger.
-  const placed = traces?.length || work.length ? placeTraces(turns, asidesOf(traces ?? [], work)) : undefined;
+  const routed = routing.length ? placeRouting(turns, routing) : undefined;
+  // La ligne de l’aiguilleur prend la place de la trace « Alfred → Mails ».
+  const told = routed ? traces?.filter((trace) => !routed.traces.has(trace.id)) : traces;
+  const placed =
+    told?.length || work.length || routed?.alone.length
+      ? placeTraces(turns, asidesOf(told ?? [], work, routed?.alone ?? NO_ROUTING))
+      : undefined;
 
   const lastTurn = turns.at(-1);
 
@@ -757,7 +803,8 @@ export function Transcript({
   // Chaque élément du fil est un enfant direct du relevé, à clé stable : traces, tours, envois en cours, cartes de
   // placement. Les fournisseurs l’entourent.
   const entries: ReactNode[] = [];
-  const pushAside = ({ id, trace, work: header, open }: Aside) => {
+  const pushAside = ({ id, trace, work: header, open, routed: request }: Aside) => {
+    if (request) entries.push(<RoutedRequest key={id} entry={request} cwd={cwd} />);
     if (trace) entries.push(<TraceLine key={id} trace={trace} />);
     if (header)
       entries.push(
@@ -775,6 +822,7 @@ export function Transcript({
         turn={turn}
         last={last}
         working={last ? working : undefined}
+        routing={routed?.byTurn.get(turn.id)}
         onQuote={onQuote}
         onOpenFile={onOpenFile}
         onRetry={onRetry}
