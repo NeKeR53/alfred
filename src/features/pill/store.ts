@@ -7,7 +7,18 @@ import { create } from "zustand";
 import { errorMessage } from "../../lib/errors";
 import { onVoiceEvent } from "../voice/api";
 import { useActivities } from "./activities";
-import { CLOSED_VIEW, cancelMeetingReply, dismissPill, onPillLag, onPillState, type PillView, readPill } from "./api";
+import {
+  CLOSED_VIEW,
+  cancelMeetingReply,
+  dismissPill,
+  type Hush,
+  onMuted,
+  onPillLag,
+  onPillState,
+  type PillView,
+  readMuted,
+  readPill,
+} from "./api";
 
 /** Barres du flux de la voix (D-689 de socle-ui). */
 const LEVELS = 9;
@@ -22,6 +33,8 @@ interface PillStore {
   speaking: boolean;
   /** Élément choisi dans la carte (clic, touche), tenu ici : `onSelect` de FloatingCard. */
   selected: { question: string; item: string } | null;
+  /** Ce qui coupe la voix d’Alfred en ce moment (AP-89) : la barre le montre. */
+  muted: Hush | null;
   select: (question: string, item: string | null) => void;
   /** Abonne la fenêtre au cœur ; rend de quoi se désabonner. */
   bind: () => () => void;
@@ -57,6 +70,7 @@ export const usePill = create<PillStore>((set, get) => ({
   transcript: "",
   speaking: false,
   selected: null,
+  muted: null,
   select: (question, item) => set({ selected: item ? { question, item } : null }),
   bind: () => {
     let fresh = false;
@@ -93,10 +107,31 @@ export const usePill = create<PillStore>((set, get) => ({
         (error: unknown) => set({ error: errorMessage(error) }),
       );
     };
+    // La voix coupée : l’événement plus récent garde la main sur la lecture.
+    let mutedFresh = false;
+    const stopMuted = onMuted((muted) => {
+      mutedFresh = true;
+      set({ muted });
+    });
+    const readVoice = () => {
+      mutedFresh = false;
+      readMuted().then(
+        (read) => {
+          if (!mutedFresh) set({ muted: read?.reason ?? null });
+        },
+        // L’icône garde son dernier état : le relevé suivant du cœur (3 s) la remet à jour.
+        (error: unknown) => console.warn("Voix coupée non lue :", error),
+      );
+    };
     // Un état perdu laisserait la barre sur « réfléchit » pendant qu’elle écoute (AP-64).
-    const stopLag = onPillLag(read);
+    const stopLag = onPillLag(() => {
+      read();
+      readVoice();
+    });
     read();
+    readVoice();
     return () => {
+      stopMuted();
       stopLag();
       stopState();
       stopVoice();

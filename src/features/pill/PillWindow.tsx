@@ -385,6 +385,7 @@ export function PillWindow() {
   const levels = usePill((state) => state.levels);
   const transcript = usePill((state) => state.transcript);
   const speaking = usePill((state) => state.speaking);
+  const muted = usePill((state) => state.muted);
   const activities = useActivities((state) => state.view);
   const roster = useActivities((state) => state.roster);
   const notice = useActivities((state) => state.notice);
@@ -583,6 +584,7 @@ export function PillWindow() {
             name={p.name}
             state={{ ...ALFRED_FACE, ...bar }}
             isWorking={isWorking}
+            {...(muted ? { muted: p.muted[muted] } : {})}
             {...(background
               ? {
                   background,

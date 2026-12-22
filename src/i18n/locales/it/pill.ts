@@ -25,6 +25,11 @@ export const pill = {
     report: "Il lavoro è finito.",
     failure: "Non riuscito",
   },
+  muted: {
+    call: "Sto zitto: è in corso una chiamata",
+    mic: "Sto zitto: un'altra app usa il micro",
+    sound: "Sto zitto: dagli altoparlanti esce del suono",
+  },
   approval: {
     context: "Serve un consenso",
     allow: "Consenti",

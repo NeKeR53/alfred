@@ -25,6 +25,11 @@ export const pill = {
     report: "The work is done.",
     failure: "Failed",
   },
+  muted: {
+    call: "I'm quiet: a call is in progress",
+    mic: "I'm quiet: another app is using the mic",
+    sound: "I'm quiet: sound is playing",
+  },
   approval: {
     context: "Approval needed",
     allow: "Allow",

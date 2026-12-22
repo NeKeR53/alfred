@@ -25,6 +25,11 @@ export const pill = {
     report: "Die Arbeit ist fertig.",
     failure: "Fehlgeschlagen",
   },
+  muted: {
+    call: "Ich schweige: Ein Anruf läuft",
+    mic: "Ich schweige: Eine App nutzt das Mikro",
+    sound: "Ich schweige: Aus den Lautsprechern kommt Ton",
+  },
   approval: {
     context: "Zustimmung nötig",
     allow: "Erlauben",

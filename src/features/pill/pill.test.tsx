@@ -55,18 +55,19 @@ const question = (patch: Partial<PillQuestion> = {}): PillQuestion => ({
 
 beforeEach(() => {
   native.handlers.clear();
-  usePill.setState({ view: CLOSED_VIEW, error: null, levels: [], transcript: "", selected: null });
+  usePill.setState({ view: CLOSED_VIEW, error: null, levels: [], transcript: "", selected: null, muted: null });
   view = { ...CLOSED_VIEW, shortcut: "Alt+Space" };
   calls = [];
   vi.mocked(invoke).mockImplementation(async (command, args) => {
     calls.push({ command, args });
     if (command === "pill.state") return view;
+    if (command === "voice.muted") return { reason: null };
     return view;
   });
 });
 
 /** Les lectures (état, taille, activités en arrière-plan, agents) ne sont pas des réponses. */
-const READS = new Set(["pill.state", "pill.resize", "pill.activities.state", "roster.list"]);
+const READS = new Set(["pill.state", "pill.resize", "pill.activities.state", "roster.list", "voice.muted"]);
 const answers = () => calls.filter((call) => !READS.has(call.command));
 
 it("la barre est là dès le démarrage, au repos ; elle prend l’état que le cœur annonce ensuite (AP-69)", async () => {
@@ -252,6 +253,27 @@ it("une action annulable montre « Annuler » ; l’annuler le dit au cœur", as
   expect(await screen.findByText("Envoyé")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: /Annuler/ }));
   await waitFor(() => expect(answers().at(-1)).toEqual({ command: "pill.undo", args: { id: "u1" } }));
+});
+
+it("la barre montre pourquoi Alfred se tait, et l’icône part avec la raison (AP-89)", async () => {
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    calls.push({ command, args });
+    if (command === "voice.muted") return { reason: "mic" };
+    return view;
+  });
+  render(<PillWindow />);
+  // L’état lu au démarrage.
+  const sign = await screen.findByRole("button", { name: "Je me tais : une autre app utilise le micro" });
+  expect(screen.queryByText("Je me tais : une autre app utilise le micro")).toBeNull();
+  await userEvent.click(sign);
+  expect(screen.getByText("Je me tais : une autre app utilise le micro")).toBeVisible();
+  // La raison change, puis disparaît : l’icône suit.
+  act(() => native.emit("voice:muted", { reason: "sound" }));
+  expect(screen.getByRole("button", { name: "Je me tais : du son sort des haut-parleurs" })).toBeInTheDocument();
+  act(() => native.emit("voice:muted", { reason: null }));
+  expect(screen.queryByRole("button", { name: /Je me tais/ })).toBeNull();
+  expect(screen.queryByText(/Je me tais/)).toBeNull();
+  expect(answers()).toEqual([]);
 });
 
 it("s’affiche tout de suite quand le cœur ne répond jamais, et dit une lecture impossible", async () => {

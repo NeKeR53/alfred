@@ -2160,12 +2160,14 @@ au clic, une phrase courte dit la raison. L’icône disparaît avec la raison. 
 
 - **Trois raisons**, dans cet ordre : un appel (une même autre application prend le micro et joue du son), le micro ouvert
   par une autre application, du son qui sort des haut-parleurs. Phrases : « Je me tais : un appel est en cours », « Je me
-  tais : le micro est ouvert par une autre app », « Je me tais : du son sort des haut-parleurs ».
-- **Cœur, fait.** Un relevé toutes les 3 s (`reply::watch_muted`), sans les sons brefs. L’événement `voice:muted`
+  tais : une autre app utilise le micro », « Je me tais : du son sort des haut-parleurs ». Chacune tient sur une ligne
+  dans la barre au repos (280 px).
+- **Cœur.** Un relevé toutes les 3 s (`reply::watch_muted`), sans les sons brefs. L’événement `voice:muted`
   (`{ reason: "call" | "mic" | "sound" | null }`) part à chaque changement ; la commande `voice.muted` rend l’état.
   Rien n’est coupé tant que la voix est éteinte ou que les réponses ne sont pas lues.
-- **Visuel, en attente.** Maquette : `output/pastille-silence/muet-*.png` (haut-parleur barré à droite de la barre, phrase
-  en info-bulle). Il passe par socle-ui (`/design propose`) après l’accord.
+- **Barre.** Haut-parleur barré au bout de la barre (`FloatingPill.muted`, socle-ui 7.13.0, D-723). Au survol, au focus
+  ou au clic, la phrase dans une bulle au-dessus de la barre, qui ne bouge pas. Maquette validée le 2026-12-22 :
+  `output/pastille-silence/muet-*.png`.
 
 ### AP-80. « Arrêter » Alfred arrête tout ce qu’il a lancé
 
@@ -2678,7 +2680,7 @@ agents).
 51. AP-87 : un worker est un sous-agent natif du harnais.
 52. AP-90 : les contenus au centre, une fenêtre chacun, sans bouton.
 53. AP-88 : les règles de travail d’un agent, par-dessus un skill générique.
-54. AP-89 : la pastille montre pourquoi Alfred se tait (cœur fait, visuel en attente de la maquette).
+54. AP-89 : la pastille montre pourquoi Alfred se tait.
 55. AP-91 : un aiguilleur local qui apprend d’Alfred, premier usage des décisions apprises (cœur fait, visuel en attente de la maquette).
 56. AP-92 : une suite se montre en présentation.
 

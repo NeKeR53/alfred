@@ -100,8 +100,8 @@ it("« Je cherche… » tout de suite, puis la carte avec la question et la rép
   act(() => native.emit("pill:state", meeting("done")));
   expect(await screen.findByText("C’est dit dans la réunion.")).toBeInTheDocument();
   expect(screen.queryByRole("group", { name: "Réponse préparée" })).not.toBeInTheDocument();
-  // La fenêtre ne fait rien parler elle-même : le cœur dit la réponse.
-  expect(calls.filter((command) => command.startsWith("voice."))).toEqual([]);
+  // La fenêtre ne fait rien parler elle-même : le cœur dit la réponse. Lire si la voix est coupée n’est pas parler.
+  expect(calls.filter((command) => command.startsWith("voice.") && command !== "voice.muted")).toEqual([]);
 });
 
 it("« Annuler » marche à chaque étape, même pendant la voix", async () => {

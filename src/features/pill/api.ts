@@ -128,6 +128,12 @@ export const readPill = () => invoke<PillView>("pill.state");
 export const onPillState = (handler: (view: PillView) => void) =>
   onNativeEvent("pill:state", (payload) => handler(payload as PillView));
 
+/** Ce qui coupe la voix d’Alfred (AP-89) : un appel, le micro pris par une autre app, du son qui sort des haut-parleurs. */
+export type Hush = "call" | "mic" | "sound";
+export const readMuted = () => invoke<{ reason: Hush | null }>("voice.muted");
+export const onMuted = (handler: (reason: Hush | null) => void) =>
+  onNativeEvent("voice:muted", (payload) => handler((payload as { reason: Hush | null }).reason));
+
 /** Cette fenêtre a perdu des événements du cœur, l’état de la pastille peut-être compris. */
 export const onPillLag = (handler: () => void) => onNativeEvent("events:lagged", handler);
 
