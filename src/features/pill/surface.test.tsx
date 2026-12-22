@@ -101,7 +101,13 @@ it("la fenêtre prend la taille de son contenu, et ne redemande rien pour une me
   await waitFor(() => expect(sent("pill.resize")).toHaveLength(1));
   const small = (sent("pill.resize")[0] as { width: number }).width;
   expect(small).toBeLessThan(640);
-  expect([...observed].some((element) => element.getAttribute("data-state") === "idle")).toBe(true);
+  // La barre est suivie, dans le bloc qu’elle partage avec les agents (D-721) : sa largeur est celle de la barre.
+  expect(
+    [...observed].some(
+      (element) =>
+        element.querySelector('[data-state="idle"]') && element.parentElement === observed.values().next().value,
+    ),
+  ).toBe(true);
 
   await show({ kind: "report", conversation: "c1", text: LONG });
   await waitFor(() => expect(sent("pill.resize").at(-1)).toEqual({ width: 640 + 32, height: 60 }));

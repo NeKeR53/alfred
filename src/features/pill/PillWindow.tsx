@@ -11,6 +11,7 @@ import {
   FloatingAnswer,
   FloatingCard,
   type FloatingCardItem,
+  FloatingDock,
   FloatingPill,
   type FloatingPillState,
   FloatingWindow,
@@ -574,25 +575,28 @@ export function PillWindow() {
           onClose={() => setChosen(null)}
         />
       ) : null}
-      {showsWork && agents.length > 0 ? <AgentFaces agents={agents} selectedId={chosen} onSelect={choose} /> : null}
-      {isOpen ? (
-        <FloatingPill
-          name={p.name}
-          state={{ ...ALFRED_FACE, ...bar }}
-          isWorking={isWorking}
-          {...(background
-            ? {
-                background,
-                onBackgroundAction: () => void halt(stopActivity(background.id), p.activities.stopFailed),
-              }
-            : {})}
-          {...(showsWork && alfred.tasks.length > 0
-            ? { onFace: () => choose(ALFRED_AGENT), isFaceSelected: chosen === ALFRED_AGENT }
-            : {})}
-          onAction={onAction}
-          onDismiss={escapePill}
-        />
-      ) : null}
+      {/* Les agents au-dessus du début de la barre (D-721). */}
+      <FloatingDock>
+        {showsWork && agents.length > 0 ? <AgentFaces agents={agents} selectedId={chosen} onSelect={choose} /> : null}
+        {isOpen ? (
+          <FloatingPill
+            name={p.name}
+            state={{ ...ALFRED_FACE, ...bar }}
+            isWorking={isWorking}
+            {...(background
+              ? {
+                  background,
+                  onBackgroundAction: () => void halt(stopActivity(background.id), p.activities.stopFailed),
+                }
+              : {})}
+            {...(showsWork && alfred.tasks.length > 0
+              ? { onFace: () => choose(ALFRED_AGENT), isFaceSelected: chosen === ALFRED_AGENT }
+              : {})}
+            onAction={onAction}
+            onDismiss={escapePill}
+          />
+        ) : null}
+      </FloatingDock>
     </FloatingWindow>
   );
 }
