@@ -96,6 +96,12 @@ async fn conversation(provider: &str) {
     let events = run.until(idle).await;
     assert!(answer(&events).to_lowercase().contains("pong"), "{provider} : {events:?}");
     assert!(events.iter().any(|event| event["type"] == "session") || provider == "opencode");
+    // Claude Code déclare la version exacte derrière l’alias, une seule fois tant qu’elle ne change pas.
+    let launched: Vec<_> = events.iter().filter(|event| event["type"] == "model").map(|event| event["model"].as_str().unwrap()).collect();
+    if provider == "claude" {
+        println!("claude : modèle lancé {launched:?}");
+        assert!(matches!(launched[..], [model] if model.starts_with("claude-haiku-")), "{launched:?}");
+    }
     run.send("Réponds uniquement par le mot : ping").await;
     let events = run.until(idle).await;
     assert!(answer(&events).to_lowercase().contains("ping"), "{provider} : {events:?}");
@@ -566,6 +572,24 @@ async fn opencode_modeles() {
     let models = models.as_array().unwrap();
     assert!(!models.is_empty(), "aucun modèle OpenCode");
     assert!(models.iter().all(|model| model["id"].as_str().is_some_and(|id| id.contains('/'))));
+}
+
+/// Claude Code donne ses modèles sans en appeler un : chaque alias avec sa version, et la version exacte.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "lance le vrai Claude Code installé sur le poste"]
+async fn claude_modeles() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let state = AppState::new(data.path()).unwrap();
+    let models = session::handle(&state, "agents.models", &json!({ "provider": "claude", "cwd": dir.path().to_string_lossy() }))
+        .await
+        .unwrap()
+        .unwrap_or_else(|error| panic!("catalogue refusé : {error}"));
+    let models = models.as_array().unwrap();
+    println!("{}", serde_json::to_string_pretty(models).unwrap());
+    let opus = models.iter().find(|model| model["id"] == "opus").expect("alias opus");
+    let exact = opus["resolved"].as_str().expect("version de l’alias");
+    assert!(models.iter().any(|model| model["id"] == exact), "{exact} se choisit");
 }
 
 macro_rules! reel {

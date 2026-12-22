@@ -9,6 +9,7 @@ import type {
   AgentTask,
   ApprovalRequest,
   Autonomy,
+  LaunchedModel,
   PlanStep,
   Provider,
   TaskActivity,
@@ -177,6 +178,8 @@ export interface Conversation {
   started: boolean;
   /** Session du harnais, reprise au message suivant. */
   sessionId?: string;
+  /** Dernier modèle que le harnais a déclaré avoir lancé ici : la version exacte derrière un alias. */
+  launched?: LaunchedModel;
   /**
    * Page qui a lancé la conversation (mode agentique). `agent` : conversation d’une page agent ; son accord et son
    * périmètre sont revus à chaque ouverture de session. `cwd` : dossier prévu par la page, pour le distinguer d’un
@@ -667,6 +670,14 @@ function validHeader(value: unknown): boolean {
     optional(value.model, isString) &&
     optional(value.effort, isString) &&
     optional(value.sessionId, isString) &&
+    optional(
+      value.launched,
+      (launched) =>
+        isObject(launched) &&
+        PROVIDERS.has(String(launched.provider)) &&
+        isText(launched.model) &&
+        optional(launched.asked, isString),
+    ) &&
     optional(value.preview, isString) &&
     optional(value.archivedAt, isTime) &&
     optional(value.autoTitle, (flag) => typeof flag === "boolean") &&

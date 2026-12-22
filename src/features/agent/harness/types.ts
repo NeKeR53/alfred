@@ -64,6 +64,8 @@ export type HarnessEvent =
   | { type: "approvalClosed"; id: string }
   /** Identifiant de la session dans le harnais, pour la reprendre plus tard. */
   | { type: "session"; sessionId: string }
+  /** Modèle exact que le harnais déclare avoir lancé, à chaque changement (Claude Code). */
+  | { type: "model"; model: string }
   | { type: "error"; message: string }
   /** Plan de l’agent, en entier à chaque mise à jour (`TodoWrite`, `update_plan`, `todowrite`) : il remplace le précédent. */
   | { type: "plan"; steps: PlanStep[] }
@@ -165,8 +167,25 @@ export interface SessionOptions {
 
 export interface HarnessModel {
   id: string;
+  /** Nom avec sa version, tel que le harnais le donne (« Opus 5.6 ») ; sans version connue, le nom seul (« Opus »). */
   name: string;
   efforts: string[];
+  /** Alias (`opus`) : il suit la dernière version ; `name` dit celle qu’il lance aujourd’hui. */
+  alias?: boolean;
+  /** Modèle exact que lance cet identifiant, d’après le harnais. */
+  resolved?: string;
+  /** Ancienne version : nommée si elle sert, pas proposée. */
+  older?: boolean;
+}
+
+/**
+ * Modèle que le harnais a déclaré avoir lancé (`model`) pour un choix (`asked`, absent : son modèle par défaut). Il ne
+ * vaut que pour ce choix : après un changement de modèle, la version lancée est à nouveau inconnue.
+ */
+export interface LaunchedModel {
+  provider: Provider;
+  asked?: string;
+  model: string;
 }
 
 /**

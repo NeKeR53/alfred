@@ -2,10 +2,11 @@ import { useEffect, useState } from "react";
 import { type BackgroundTask, BackgroundTasks, type DetailSection, type FinishedBackgroundTask } from "socle-ui";
 import { messages } from "../../../i18n";
 import { conversationLabel } from "../conversationTree";
-import type { AgentTask } from "../harness";
+import { type AgentTask, knownModels } from "../harness";
 import { PROVIDER_LABEL } from "../harness/types";
 import type { ConversationHeader } from "../model";
 import type { ConversationState } from "../summary";
+import { modelNameOf } from "./agentPreferences";
 
 /**
  * Délégués d’une coordinatrice, comme tâches de fond de sa conversation : en cours tant que leur conversation
@@ -25,7 +26,9 @@ export function delegateTasks(
       return {
         taskId: `delegue:${header.id}`,
         kind: "agent" as const,
-        title: header.entrusted ? `${entrustedLine(header.entrusted)} · ${conversationLabel(header)}` : header.title,
+        title: header.entrusted
+          ? `${entrustedLine(header.entrusted, header.launched)} · ${conversationLabel(header)}`
+          : header.title,
         background: true,
         status: running ? ("running" as const) : state === "error" ? ("failed" as const) : ("completed" as const),
         startedAt: header.createdAt,
@@ -36,11 +39,14 @@ export function delegateTasks(
 }
 
 /** « Tâche confiée à OpenCode · qwen3 (module Notes, secret) » : le changement de modèle, quand il a lieu. */
-function entrustedLine(entrusted: NonNullable<ConversationHeader["entrusted"]>): string {
+function entrustedLine(
+  entrusted: NonNullable<ConversationHeader["entrusted"]>,
+  launched: ConversationHeader["launched"],
+): string {
   const t = messages().agent;
   return t.tree.entrusted(
     PROVIDER_LABEL[entrusted.provider],
-    entrusted.model ?? t.defaultModel,
+    modelNameOf(entrusted, knownModels(entrusted.provider), launched) ?? t.defaultModel,
     entrusted.module,
     entrusted.secret === true,
   );

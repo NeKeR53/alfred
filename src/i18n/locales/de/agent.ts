@@ -311,6 +311,7 @@ export const agent: typeof reference = {
   choice: {
     defaultEffort: "Standard-Denkaufwand",
     byDefault: "Standard",
+    latestVersion: (name: string) => `${name} (neueste Version)`,
     modelList: "Liste der Modelle",
     model: "Modell des Agenten",
     modelLabel: (name: string) => `${name}: Modell des Agenten`,

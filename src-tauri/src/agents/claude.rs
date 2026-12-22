@@ -13,7 +13,7 @@ use super::event::{
     plan_from_todos, AgentTask, DeliveryState, HarnessEvent, OptionKind, SessionStatus, TaskKind, TaskStatus,
 };
 use super::process::{unavailable, LineProcess};
-use super::session::{attached_list, message_text, write_prompt, Autonomy, InputFile, Launch, Sink, StartOptions};
+use super::session::{attached_list, message_text, write_prompt, Autonomy, InputFile, Launch, Model, Sink, StartOptions};
 use super::{checked_dir, command, simple_value};
 use crate::error::{AppError, AppResult};
 
@@ -319,6 +319,8 @@ struct Pending {
 #[derive(Default)]
 struct State {
     session_id: Option<String>,
+    /// Dernier modèle que le CLI a déclaré avoir lancé.
+    model: Option<String>,
     closed: bool,
     responding: bool,
     sequence: u64,
@@ -509,6 +511,19 @@ impl Inner {
         process.ok_or_else(unavailable)?.write(message)
     }
 
+    /// Modèle déclaré par le CLI (message `init`, réponse) : annoncé quand il change.
+    fn launched(&self, model: &Value) {
+        let Some(model) = model.as_str().and_then(exact_model) else { return };
+        let changed = self.state.lock().is_ok_and(|mut state| {
+            let changed = state.model.as_deref() != Some(model);
+            state.model = Some(model.to_owned());
+            changed
+        });
+        if changed {
+            self.emit(HarnessEvent::Model { model: model.to_owned() });
+        }
+    }
+
     fn respond(&self, request_id: &str, response: Value) -> AppResult<()> {
         self.write(&json!({ "type": "control_response", "response": { "subtype": "success", "request_id": request_id, "response": response } }))
     }
@@ -563,6 +578,7 @@ impl Inner {
                             self.emit(HarnessEvent::Session { session_id: id.to_owned() });
                         }
                     }
+                    self.launched(&message["model"]);
                 }
             }
             // Message d’un sous-agent : il va dans sa tâche, jamais dans le fil.
@@ -570,7 +586,13 @@ impl Inner {
                 self.handle_child(&message)
             }
             Some("stream_event") => self.handle_stream(&message["event"]),
-            Some("assistant") => self.handle_assistant(&message["message"], &message["error"]),
+            Some("assistant") => {
+                // Un autre modèle peut répondre à la place de celui du départ (modèle de repli du CLI).
+                if message["error"].is_null() {
+                    self.launched(&message["message"]["model"]);
+                }
+                self.handle_assistant(&message["message"], &message["error"])
+            }
             // Écho d’un message de l’utilisateur (`--replay-user-messages`) : Claude Code l’a reçu.
             Some("user") if message["isReplay"] == true => {
                 if let Some(client) = message["uuid"].as_str() {
@@ -1195,15 +1217,89 @@ impl Claude {
     }
 }
 
-/// Claude Code n’expose pas de catalogue : ce sont les alias que le CLI accepte, plus le modèle par défaut du compte.
-pub fn models() -> Vec<super::session::Model> {
-    let efforts: Vec<String> = ["low", "medium", "high", "xhigh", "max"].iter().map(|effort| effort.to_string()).collect();
-    [("default", "Modèle par défaut du compte"), ("fable", "Fable"), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")]
-        .iter()
-        .map(|(id, name)| super::session::Model { id: id.to_string(), name: name.to_string(), efforts: efforts.clone() })
-        .collect()
+/// Identifiant exact d’un modèle déclaré par le CLI, sans l’option de contexte (`claude-opus-5-5[1m]`) que seul le message
+/// `init` porte. `None` pour un message fabriqué par le CLI (`<synthetic>`).
+fn exact_model(model: &str) -> Option<&str> {
+    let model = model.split('[').next().unwrap_or(model).trim();
+    (!model.is_empty() && !model.starts_with('<')).then_some(model)
 }
 
+/// Délai de lecture du catalogue : le CLI répond en une seconde, plus lentement sous Windows.
+const CATALOG_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Catalogue des modèles du compte, donné par Claude Code en réponse à `initialize` (celui de son menu `/model`) : chaque
+/// alias avec la version qu’il lance aujourd’hui. Aucun modèle n’est appelé.
+pub async fn models(program: &Path, cwd: &str) -> AppResult<Vec<Model>> {
+    let mut args = claude_arguments(&ClaudeOptions { one_shot: true, ..ClaudeOptions::default() }, None, None)?;
+    // Une lecture ne lance pas les hooks de l’utilisateur.
+    args.extend(["--settings".to_string(), json!({ "disableAllHooks": true }).to_string()]);
+    let mut command = command(program, Some(cwd));
+    command.args(args);
+    let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+    let process = LineProcess::spawn(
+        &mut command,
+        "claude",
+        move |line| {
+            if let Ok(message) = serde_json::from_str::<Value>(line) {
+                if message["type"] == "control_response" {
+                    let _ = sender.send(message["response"].clone());
+                }
+            }
+        },
+        |_| {},
+    )?;
+    let asked = process.write(&json!({ "type": "control_request", "request_id": "alfred-modeles", "request": { "subtype": "initialize" } }));
+    let answer = match asked {
+        Ok(()) => tokio::time::timeout(CATALOG_WAIT, receiver.recv()).await,
+        Err(_) => Ok(None),
+    };
+    let reason = process.stderr_reason();
+    process.terminate();
+    let models = match answer {
+        Ok(Some(response)) => catalog(&response["response"]["models"]),
+        Ok(None) => return Err(AppError::new(with_reason("Claude Code n’a pas donné la liste de ses modèles", reason.as_deref()))),
+        Err(_) => return Err(AppError::new("Claude Code n’a pas donné la liste de ses modèles à temps.")),
+    };
+    if models.is_empty() {
+        return Err(AppError::new("Cette version de Claude Code ne donne pas la liste de ses modèles."));
+    }
+    Ok(models)
+}
+
+/// Nom avec sa version, tel que le CLI l’écrit : `displayName` (« Opus 5.6 »), ou le début de la description quand le nom
+/// n’a pas de version (« Opus », « Opus 5.6 · For complex work »). Sans version écrite : le nom seul.
+fn versioned_name(item: &Value) -> String {
+    let versioned = |name: &&str| name.contains(|c: char| c.is_ascii_digit());
+    let name = item["displayName"].as_str().unwrap_or_default().trim();
+    let described = item["description"].as_str().and_then(|text| text.split_once(" · ")).map(|(start, _)| start.trim());
+    Some(name).filter(versioned).or(described.filter(versioned)).unwrap_or(name).to_owned()
+}
+
+/// Modèles proposés : chaque alias, puis la version exacte qu’il lance, pour pouvoir la garder quand l’alias avance.
+fn catalog(listed: &Value) -> Vec<Model> {
+    let items = listed.as_array().map(Vec::as_slice).unwrap_or_default();
+    let mut models: Vec<Model> = Vec::new();
+    for item in items {
+        let Some(id) = item["value"].as_str().filter(|id| !id.is_empty()) else { continue };
+        let resolved = item["resolvedModel"].as_str().and_then(exact_model).map(str::to_owned);
+        let model = Model {
+            id: id.to_owned(),
+            name: versioned_name(item),
+            efforts: item["supportedEffortLevels"].as_array().into_iter().flatten().filter_map(|level| level.as_str().map(str::to_owned)).collect(),
+            alias: resolved.as_deref().map_or(!id.contains(|c: char| c.is_ascii_digit()), |resolved| exact_model(id) != Some(resolved)),
+            resolved,
+            older: item["overflow"] == true,
+        };
+        let exact = model.resolved.clone().filter(|exact| {
+            model.alias && id != "default" && !items.iter().any(|other| other["value"] == **exact) && !models.iter().any(|other| other.id == *exact)
+        });
+        models.push(model.clone());
+        if let Some(exact) = exact {
+            models.push(Model { id: exact, alias: false, ..model });
+        }
+    }
+    models
+}
 
 /// Jetons du tour, d’après l’usage du message `result` de Claude Code (AP-17) : l’entrée compte aussi le cache (lu et
 /// écrit), qui passe par le modèle ; sans champ `usage` lisible, rien n’est envoyé (jamais un zéro supposé).
@@ -1220,6 +1316,44 @@ fn result_usage(message: &Value) -> Option<HarnessEvent> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Réponse réelle à `initialize` (`claude` 2.1.355, 2026-12-22), réduite.
+    #[test]
+    fn the_catalog_gives_each_alias_its_version_and_the_exact_versions() {
+        let listed = json!([
+            { "value": "default", "resolvedModel": "claude-opus-5-6", "displayName": "Default (recommended)", "description": "Opus 5.6 · For complex work" },
+            { "value": "opus", "resolvedModel": "claude-opus-5-6", "displayName": "Opus 5.6", "description": "For complex work", "supportedEffortLevels": ["low", "high"] },
+            { "value": "claude-opus-5-5", "resolvedModel": "claude-opus-5-5", "displayName": "Opus 5.5", "description": "For complex work" },
+            { "value": "claude-opus-4-8", "resolvedModel": "claude-opus-4-8", "displayName": "Opus 4.8", "overflow": true },
+        ]);
+        let models = catalog(&listed);
+        let shown: Vec<_> = models.iter().map(|model| (model.id.as_str(), model.name.as_str(), model.alias, model.older)).collect();
+        assert_eq!(
+            shown,
+            [
+                ("default", "Opus 5.6", true, false),
+                ("opus", "Opus 5.6", true, false),
+                ("claude-opus-5-6", "Opus 5.6", false, false),
+                ("claude-opus-5-5", "Opus 5.5", false, false),
+                ("claude-opus-4-8", "Opus 4.8", false, true),
+            ]
+        );
+        assert_eq!(models[2].efforts, ["low", "high"]);
+        // CLI sans `resolvedModel` : la version écrite dans la description ; rien n’est inventé sans elle.
+        let older = catalog(&json!([
+            { "value": "opus", "displayName": "Opus", "description": "Opus 4.6 · Most capable" },
+            { "value": "haiku", "displayName": "Haiku", "description": "Fastest" },
+        ]));
+        assert_eq!(older.iter().map(|model| (model.name.as_str(), model.alias)).collect::<Vec<_>>(), [("Opus 4.6", true), ("Haiku", true)]);
+        assert!(catalog(&Value::Null).is_empty());
+    }
+
+    #[test]
+    fn the_exact_model_drops_the_context_option_and_synthetic_messages() {
+        assert_eq!(exact_model("claude-opus-5-5[1m]"), Some("claude-opus-5-5"));
+        assert_eq!(exact_model("claude-opus-5-6"), Some("claude-opus-5-6"));
+        assert_eq!(exact_model("<synthetic>"), None);
+    }
 
     /// Le message porte l’identifiant du tour : Claude Code le renvoie tel quel dans son écho (`isReplay`, essai réel
     /// du 2026-11-30, `claude` 2.1.323).

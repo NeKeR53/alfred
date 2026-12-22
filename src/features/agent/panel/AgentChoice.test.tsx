@@ -15,7 +15,7 @@ vi.mock("../../../lib/native", async (original) => ({
 
 import { listModels, type Provider } from "../harness";
 import { AgentChoice } from "./AgentChoice";
-import { shownModelsOf, useAgentPreferences } from "./agentPreferences";
+import { modelChoiceLabel, shownModelsOf, useAgentPreferences } from "./agentPreferences";
 
 const CATALOG: Record<Provider, Array<{ id: string; name: string; efforts: string[] }>> = {
   claude: [
@@ -161,4 +161,63 @@ it("propose tous les modèles quand aucun modèle affiché n’existe plus", () 
   ]);
   expect(shownModelsOf(models, ["opencode/beam-free"]).map((model) => model.id)).toEqual(["opencode/beam-free"]);
   expect(shownModelsOf(models, [])).toEqual([]);
+});
+
+// Liste réelle de Claude Code 2.1.355 (réduite) : l’alias, la version exacte qu’il lance, l’autre version, une ancienne.
+const CLAUDE = [
+  { id: "opus", name: "Opus 5.6", efforts: [], alias: true, resolved: "claude-opus-5-6" },
+  { id: "claude-opus-5-6", name: "Opus 5.6", efforts: [], resolved: "claude-opus-5-6" },
+  { id: "claude-opus-5-5", name: "Opus 5.5", efforts: [], resolved: "claude-opus-5-5" },
+  { id: "claude-opus-4-8", name: "Opus 4.8", efforts: [], resolved: "claude-opus-4-8", older: true },
+];
+
+it("montre la version de l’alias et propose les versions exactes", async () => {
+  vi.mocked(listModels).mockImplementation(async (provider) => (provider === "claude" ? CLAUDE : []));
+  const onChange = vi.fn();
+  render(<AgentChoice value={{ provider: "claude", model: "opus" }} cwd="/tmp" onChange={onChange} />);
+  await userEvent.click(await screen.findByRole("button", { name: "Opus 5.6 : modèle de l’agent" }));
+  expect(
+    within(within(menu()).getAllByRole("group")[0])
+      .getAllByRole("menuitemradio")
+      .map((item) => item.textContent),
+  ).toEqual(["Par défaut", "Opus 5.6 (dernière version)", "Opus 5.6", "Opus 5.5"]);
+  expect(checked()).toEqual(["Opus 5.6 (dernière version)"]);
+  await userEvent.click(within(menu()).getByRole("menuitemradio", { name: "Opus 5.5" }));
+  expect(onChange).toHaveBeenCalledWith({ provider: "claude", model: "claude-opus-5-5" });
+});
+
+it("montre la version que la conversation a lancée, pas celle de la liste", async () => {
+  vi.mocked(listModels).mockImplementation(async (provider) => (provider === "claude" ? CLAUDE : []));
+  render(
+    <AgentChoice
+      value={{ provider: "claude", model: "opus" }}
+      launched={{ provider: "claude", asked: "opus", model: "claude-opus-5-5" }}
+      cwd="/tmp"
+      onChange={() => {}}
+    />,
+  );
+  expect(await screen.findByRole("button", { name: "Opus 5.5 : modèle de l’agent" })).toBeInTheDocument();
+});
+
+it("garde « Opus » pendant la lecture de la liste, sans inventer de version", async () => {
+  vi.mocked(listModels).mockImplementation(() => new Promise(() => {}));
+  render(<AgentChoice value={{ provider: "claude", model: "opus" }} cwd="/tmp" onChange={() => {}} />);
+  await userEvent.click(screen.getByRole("button", { name: "Opus : modèle de l’agent" }));
+  expect(within(menu()).getByRole("menuitemradio", { name: "Sonnet" })).toBeInTheDocument();
+});
+
+it("nomme le modèle d’une conversation d’après ce que le harnais a lancé", () => {
+  const opus = { provider: "claude" as const, model: "opus" };
+  const ran = { provider: "claude" as const, asked: "opus", model: "claude-opus-5-5" };
+  expect(modelChoiceLabel(opus, CLAUDE, ran)).toBe("Opus 5.5");
+  // Rien de déclaré (conversation d’avant) : l’alias, jamais la version d’aujourd’hui.
+  expect(modelChoiceLabel(opus, CLAUDE)).toBe("Opus");
+  // Le choix a changé depuis : l’ancienne version ne vaut plus.
+  expect(modelChoiceLabel({ provider: "claude", model: "claude-opus-5-6" }, CLAUDE, ran)).toBe("Opus 5.6");
+  expect(modelChoiceLabel({ provider: "codex", model: "opus" }, CLAUDE, ran)).toBe("Opus");
+  // Modèle par défaut du compte, et modèle absent de la liste : son identifiant.
+  expect(modelChoiceLabel({ provider: "claude" }, CLAUDE, { provider: "claude", model: "claude-opus-5-6" })).toBe(
+    "Claude Code · Opus 5.6",
+  );
+  expect(modelChoiceLabel(opus, CLAUDE, { ...ran, model: "claude-opus-6" })).toBe("claude-opus-6");
 });

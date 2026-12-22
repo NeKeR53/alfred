@@ -1485,6 +1485,7 @@ pub async fn models(program: &Path, cwd: &str) -> AppResult<Vec<Model>> {
                         .flatten()
                         .filter_map(|effort| effort["reasoningEffort"].as_str().map(str::to_owned))
                         .collect(),
+                    ..Model::default()
                 });
             }
             cursor = page["nextCursor"].as_str().map(str::to_owned);

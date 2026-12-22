@@ -9,6 +9,7 @@ import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
+import { knownModels } from "../agent/harness";
 import { ALL_PROVIDERS } from "../agent/harness/installed";
 import type { Autonomy } from "../agent/harness/types";
 import { PROVIDER_LABEL, type Provider } from "../agent/harness/types";
@@ -169,7 +170,9 @@ export function useSecretModelsSection(): SettingsSection {
             id: `harness-${entry.provider}-${entry.model}`,
             type: "item",
             label: PROVIDER_LABEL[entry.provider] ?? entry.provider,
-            description: t.agentRow(modelLabel(entry.model)),
+            description: t.agentRow(
+              modelLabel(knownModels(entry.provider).find(({ id }) => id === entry.model)?.name ?? entry.model),
+            ),
             tags: [{ label: t.tag, tone: "success" }],
             actions: [
               {

@@ -351,6 +351,10 @@ pub enum HarnessEvent {
         #[serde(rename = "sessionId")]
         session_id: String,
     },
+    /// Modèle exact que le harnais déclare avoir lancé (`claude-opus-5-5` pour l’alias `opus`), à chaque changement.
+    Model {
+        model: String,
+    },
     Error {
         message: String,
     },

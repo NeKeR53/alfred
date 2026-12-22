@@ -111,6 +111,7 @@ function ConversationOptions({
       )}
       <AgentChoice
         value={{ provider: conversation.provider, model: conversation.model, effort: conversation.effort }}
+        launched={conversation.launched}
         cwd={conversation.cwd || spaceDir}
         disabled={locked}
         onChooseShown={() => openSettings("agents")}

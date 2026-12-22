@@ -18,7 +18,12 @@ import { invoke } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { ALL_PROVIDERS, PROVIDER_LABEL, type Provider } from "../agent/harness";
-import { shownModelsOf, useAgentPreferences, useHarnessCatalog } from "../agent/panel/agentPreferences";
+import {
+  modelOptionLabel,
+  shownModelsOf,
+  useAgentPreferences,
+  useHarnessCatalog,
+} from "../agent/panel/agentPreferences";
 import type { AutomationItem, AutomationsList } from "../automations/api";
 import type { Skill, SkillsList } from "../skills/store";
 import { AgentFolders, useAgentFolders } from "./AgentFolders";
@@ -103,11 +108,11 @@ function ModelField({
   const cwd = useShell((state) => state.snapshot?.path ?? state.info?.home ?? "");
   const shown = useAgentPreferences((state) => state.values.shownModels[provider]);
   const { models, loading, error } = useHarnessCatalog(provider, cwd);
-  const choices: Choice[] = shownModelsOf(models, shown, value || undefined).map(({ id, name }) => ({
-    id,
-    label: name,
+  const choices: Choice[] = shownModelsOf(models, shown, value || undefined).map((model) => ({
+    id: model.id,
+    label: modelOptionLabel(model),
     // OpenCode passe par plusieurs services, qui peuvent offrir le même modèle.
-    ...(provider === "opencode" && id.includes("/") ? { section: id.slice(0, id.indexOf("/")) } : {}),
+    ...(provider === "opencode" && model.id.includes("/") ? { section: model.id.slice(0, model.id.indexOf("/")) } : {}),
   }));
   return (
     <ComboBox

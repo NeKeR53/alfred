@@ -29,6 +29,7 @@ import {
   type Autonomy,
   checkHarnesses,
   type HarnessModel,
+  knownModels,
   listModels,
   PROVIDER_LABEL,
   type Provider,
@@ -38,6 +39,7 @@ import {
 } from "../agent/harness";
 import {
   type ModelChoice,
+  modelOptionLabel,
   type ShownModels,
   shownModelsOf,
   useAgentPreferences,
@@ -185,7 +187,11 @@ function modelPart({
         ...(selected && !shown.some((model) => model.id === selected)
           ? [{ id: keyOf(provider, selected), label: selected, ...refused(provider, selected) }]
           : []),
-        ...shown.map((model) => ({ id: keyOf(provider, model.id), label: model.name, ...refused(provider, model.id) })),
+        ...shown.map((model) => ({
+          id: keyOf(provider, model.id),
+          label: modelOptionLabel(model),
+          ...refused(provider, model.id),
+        })),
         ...(error ? [{ id: `${provider}#erreur`, label: t.agentSettings.model.list, disabledReason: error }] : []),
       ],
     };
@@ -294,7 +300,7 @@ function ShownModelsDialog({
                 description={model.efforts.length ? model.efforts.map(effortLabel).join(" · ") : t.defaultReasoning}
                 onChange={() => toggle(model.id)}
               >
-                {model.name}
+                {modelOptionLabel(model)}
               </Checkbox>
             ))}
           </Stack>
@@ -360,7 +366,8 @@ function useHarnessCatalog() {
   }, [loadModels, installedKey]);
   const catalog = (provider: Provider) => {
     const loaded = models[provider];
-    return loaded?.status === "ready" ? loaded.value : [];
+    // Pendant la lecture et après un échec : les modèles déjà connus.
+    return loaded?.status === "ready" ? loaded.value : installed?.includes(provider) ? knownModels(provider) : [];
   };
   const errorOf = (provider: Provider) => {
     const loaded = models[provider];
@@ -456,7 +463,7 @@ export function useAgentSections(): SettingsSection[] {
   const none = installed !== null && installed.length === 0;
 
   const harnessRows: Setting[] = ALL_PROVIDERS.map((provider) => {
-    const list = catalog(provider);
+    const list = catalog(provider).filter((model) => !model.older);
     const shown = preferences.shownModels[provider];
     const shownCount = shown ? list.filter(({ id }) => shown.includes(id)).length : list.length;
     const { tag, description, code } = harnessState(t, provider, probes[provider]);
@@ -527,7 +534,7 @@ export function useAgentSections(): SettingsSection[] {
       ) : choosing ? (
         <ShownModelsDialog
           provider={choosing}
-          models={catalog(choosing)}
+          models={catalog(choosing).filter((model) => !model.older)}
           shownModels={preferences.shownModels}
           onSave={(next) =>
             void savePreference("shownModels", next).catch((error) =>

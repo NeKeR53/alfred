@@ -69,7 +69,7 @@ import {
   sessionFill,
   value,
 } from "./agentPanelData";
-import { useAgentPreferences } from "./agentPreferences";
+import { launchedName, modelNameOf, useAgentPreferences, useHarnessCatalog } from "./agentPreferences";
 import { planSection } from "./PlanSteps";
 
 type Labels = ReturnType<typeof useT>["agentPanel"];
@@ -116,7 +116,7 @@ const OUTSIDE_ACCESS = { free: "servicesFree", drafts: "servicesDrafts", asks: "
 // Lignes et sections
 // ---------------------------------------------------------------------------------------------------------------
 
-/** « Claude Code · sonnet · Écrire dans son dossier » : ce que le fil utilise, sinon la fiche. */
+/** « Claude Code · Sonnet 5.6 · Écrire dans son dossier » : ce que le fil utilise, sinon la fiche. */
 function settingsOf(card: RosterAgent, thread: ConversationHeader | undefined) {
   return {
     provider: thread?.provider ?? card.provider ?? undefined,
@@ -511,6 +511,12 @@ export function AgentDetails() {
 
   const { provider, model, autonomy } = settingsOf(card, threadHeader);
   const harness = provider ? PROVIDER_LABEL[provider] : p.identity.defaultHarness;
+  const home = useShell((state) => state.snapshot?.path ?? state.info?.home ?? "");
+  const { models } = useHarnessCatalog(provider ?? "claude", threadHeader?.cwd || home, Boolean(provider && model));
+  const choice = provider ? { provider, model } : undefined;
+  const modelName = choice
+    ? (modelNameOf(choice, models, threadHeader?.launched) ?? launchedName(choice, models, threadHeader?.launched))
+    : model;
   const sandbox = sandboxOf(card.id, provider, autonomy, platform);
   const sandboxLabel =
     sandbox.state === "active"
@@ -640,7 +646,7 @@ export function AgentDetails() {
           key={card.id}
           card={card}
           sandbox={sandboxLabel}
-          settings={[harness, model || p.identity.defaultModel].join(" · ")}
+          settings={[harness, modelName || p.identity.defaultModel].join(" · ")}
         />
       ),
     },
@@ -658,7 +664,7 @@ export function AgentDetails() {
               ? p.states.working
               : p.states.idle
         }
-        caption={model ? `${harness} · ${model}` : harness}
+        caption={modelName ? `${harness} · ${modelName}` : harness}
         {...(card.mission ? { description: card.mission } : {})}
         action={{ label: p.identity.card, onPress: () => openAgentCard(card.id) }}
         {...(threadId && fill

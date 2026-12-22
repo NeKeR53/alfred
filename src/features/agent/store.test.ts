@@ -567,6 +567,18 @@ describe("conversation d’agent · un tour", () => {
     expect(sessions[0].session.cancel).not.toHaveBeenCalled();
   });
 
+  it("garde le modèle que Claude Code déclare avoir lancé, sans changer le modèle choisi", async () => {
+    const id = start({ provider: "claude", model: "opus" });
+    await useAgents.getState().send(id, message("Bonjour"));
+    // Choix changé pendant la réponse : la version lancée reste celle de la session ouverte.
+    useAgents.getState().update(id, { model: "sonnet" });
+    sessions[0].emit({ type: "model", model: "claude-opus-5-5" });
+    expect(conversation(id)).toMatchObject({
+      model: "sonnet",
+      launched: { provider: "claude", asked: "opus", model: "claude-opus-5-5" },
+    });
+  });
+
   it("Claude Code : un message envoyé pendant le travail est glissé dans la réponse, sans l’arrêter", async () => {
     const id = start({ provider: "claude", model: "opus" });
     await useAgents.getState().send(id, message("Lance les trois commandes"));

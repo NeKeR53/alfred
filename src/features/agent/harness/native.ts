@@ -204,21 +204,32 @@ export async function createSession(options: NativeSessionOptions): Promise<Harn
   };
 }
 
-/** Claude Code n’expose pas de catalogue : ce sont les alias que le CLI accepte, plus le modèle par défaut du compte. */
+/** Alias de Claude Code, sans version : proposés tant que le CLI n’a pas donné sa liste. */
 const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
-const claudeModels = (): HarnessModel[] => [
-  { id: "default", name: messages().agent.accountDefaultModel, efforts: CLAUDE_EFFORTS },
-  { id: "fable", name: "Fable", efforts: CLAUDE_EFFORTS },
-  { id: "opus", name: "Opus", efforts: CLAUDE_EFFORTS },
-  { id: "sonnet", name: "Sonnet", efforts: CLAUDE_EFFORTS },
-  { id: "haiku", name: "Haiku", efforts: CLAUDE_EFFORTS },
-];
+const CLAUDE_ALIASES: Record<string, string> = { fable: "Fable", opus: "Opus", sonnet: "Sonnet", haiku: "Haiku" };
 
-/** Catalogue des modèles du CLI installé, lu par Rust (Codex, OpenCode). */
+/** Modèles connus d’un harnais avant toute lecture : les alias de Claude Code, rien pour les autres. */
+export const unreadModels = (provider: Provider): HarnessModel[] =>
+  provider === "claude"
+    ? [
+        { id: "default", name: messages().agent.accountDefaultModel, efforts: CLAUDE_EFFORTS },
+        ...Object.entries(CLAUDE_ALIASES).map(([id, name]) => ({ id, name, efforts: CLAUDE_EFFORTS })),
+      ]
+    : [];
+
+/** Nom d’un alias sans sa version, pour une réponse dont la version lancée n’est pas connue. */
+export const aliasName = (model: HarnessModel): string =>
+  model.alias && model.id !== "default" ? (CLAUDE_ALIASES[model.id] ?? model.id) : model.name;
+
+/** Catalogue des modèles du CLI installé, lu par Rust. */
 export async function listNativeModels(provider: Provider, cwd: string): Promise<HarnessModel[]> {
-  if (provider === "claude") return claudeModels();
   const models = await invoke<HarnessModel[] | null>("agents.models", { provider, cwd });
-  return Array.isArray(models) ? models : [];
+  if (!Array.isArray(models) || !models.length) return unreadModels(provider);
+  if (provider !== "claude") return models;
+  const account = messages().agent.accountDefaultModel;
+  return models.map((model) =>
+    model.id === "default" ? { ...model, name: model.resolved ? `${account} (${model.name})` : account } : model,
+  );
 }
 
 export interface ProbeResult {

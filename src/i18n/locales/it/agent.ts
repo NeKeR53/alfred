@@ -310,6 +310,7 @@ export const agent: typeof reference = {
   choice: {
     defaultEffort: "Ragionamento predefinito",
     byDefault: "Predefinito",
+    latestVersion: (name: string) => `${name} (ultima versione)`,
     modelList: "Elenco dei modelli",
     model: "Modello dell’agente",
     modelLabel: (name: string) => `${name}: modello dell’agente`,

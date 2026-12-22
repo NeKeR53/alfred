@@ -351,6 +351,14 @@ describe("panneau d’un agent (AP-17)", () => {
     expect(regionNames()).not.toContain("Conversations");
     // Fiche : harnais, modèle, bac à sable de Claude en « Écrire dans son dossier », accès de sa fiche.
     expect(await region("Veille")).toHaveTextContent("Claude Code · sonnet");
+    // Après une réponse : la version que Claude Code a déclaré avoir lancée.
+    act(() =>
+      useAgents.getState().update("veille-fil", {
+        launched: { provider: "claude", asked: "sonnet", model: "claude-sonnet-5-6" },
+        model: "sonnet",
+      }),
+    );
+    await waitFor(() => expect(panel()).toHaveTextContent("Claude Code · claude-sonnet-5-6"));
     expect(await region("Veille")).toHaveTextContent(veille.mission);
     const access = await unfold("Accès");
     expect(access).toHaveTextContent("gog");

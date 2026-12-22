@@ -309,6 +309,7 @@ export const agent = {
   choice: {
     defaultEffort: "Raisonnement par défaut",
     byDefault: "Par défaut",
+    latestVersion: (name: string) => `${name} (dernière version)`,
     modelList: "Liste des modèles",
     model: "Modèle de l’agent",
     modelLabel: (name: string) => `${name} : modèle de l’agent`,

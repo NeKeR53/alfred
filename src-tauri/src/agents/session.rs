@@ -58,11 +58,20 @@ pub struct Harness {
 }
 
 /// Modèle proposé par un harnais : `id` est celui que garde la conversation.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
 pub struct Model {
     pub id: String,
     pub name: String,
     pub efforts: Vec<String>,
+    /// Alias (`opus`) : il suit la dernière version ; `name` dit celle qu’il lance aujourd’hui, d’après le CLI.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub alias: bool,
+    /// Modèle exact que lance cet identifiant, d’après le CLI.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resolved: Option<String>,
+    /// Ancienne version : nommée si elle sert, pas proposée.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub older: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -1154,7 +1163,7 @@ async fn models(args: &Value) -> AppResult<Value> {
     super::checked_dir(&cwd)?;
     let program = super::resolve_program(provider.program()).ok_or_else(|| super::missing(provider))?;
     let models = match provider {
-        Provider::Claude => claude::models(),
+        Provider::Claude => claude::models(&program, &cwd).await?,
         Provider::Codex => codex::models(&program, &cwd).await?,
         Provider::Opencode => opencode::models(&program, &cwd).await?,
     };

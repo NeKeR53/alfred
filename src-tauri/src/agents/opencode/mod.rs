@@ -1060,6 +1060,7 @@ pub async fn models(program: &Path, cwd: &str) -> AppResult<Vec<Model>> {
                     .flatten()
                     .filter_map(|variant| variant["id"].as_str().map(str::to_owned))
                     .collect(),
+                ..Model::default()
             })
         })
         .collect())

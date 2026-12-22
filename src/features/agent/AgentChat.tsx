@@ -24,7 +24,7 @@ import { Composer } from "./Composer";
 import { GitSummaryPill, type useWorkspaceGit } from "./ConversationList";
 import { PROVIDER_LABEL } from "./harness";
 import { type Conversation, type ConversationHeader, type ConversationRuntime, MAX_TITLE_LENGTH } from "./model";
-import { modelChoiceLabel, useHarnessModels } from "./panel/agentPreferences";
+import { modelChoiceLabel, useHarnessCatalog } from "./panel/agentPreferences";
 import { livePlan } from "./panel/PlanSteps";
 import { useRunningPassages } from "./passages";
 import { usePlanInPanel } from "./planPanel";
@@ -106,7 +106,12 @@ export function AgentChat({
   const work = useAgents(useShallow((state) => (threadAgent ? backgroundWorkOf(state.headers, threadAgent) : NO_WORK)));
   const passages = useRunningPassages(threadAgent, work, runtime.status === "idle" ? undefined : conversation?.id);
   const stopRunning = useStopRunning(conversation, work, passages);
-  const models = useHarnessModels(conversation?.provider ?? "claude", conversation?.cwd || spacePath || "");
+  // Le modèle ne s’affiche qu’au-dessus des messages : sans message ni modèle à nommer, la liste ne se lit pas.
+  const { models } = useHarnessCatalog(
+    conversation?.provider ?? "claude",
+    conversation?.cwd || spacePath || "",
+    Boolean(conversation?.turns.length && (conversation.model || conversation.launched)),
+  );
   // Le nom de la conversation : borné par ChatPage (`title`) pour laisser la place au reste de la barre.
   const titleEdit = (
     <SocleStack as="span" data-test="agent-title">
@@ -205,6 +210,7 @@ export function AgentChat({
           modelLabel: modelChoiceLabel(
             { provider: conversation.provider, model: conversation.model, effort: conversation.effort },
             models,
+            conversation.launched,
           ),
         }}
       />

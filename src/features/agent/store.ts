@@ -27,6 +27,7 @@ import {
   createSession,
   type HarnessEvent,
   type HarnessSession,
+  noteLaunched,
   PROVIDER_LABEL,
   type Provider,
   type TaskActivity,
@@ -347,6 +348,9 @@ const SETTLED_ACTIVITY = new Set<string>(["completed", "failed", "cancelled", "s
 
 const newId = (): string => crypto.randomUUID();
 const message = (error: unknown) => errorMessage(error);
+
+/** Harnais et modèle demandés à l’ouverture d’une session. */
+type Asked = Pick<Conversation, "provider" | "model">;
 
 function signature(conversation: Conversation) {
   return [
@@ -1144,14 +1148,14 @@ export const useAgents = create<AgentState>((set, get) => {
     patchRuntime(id, (runtime) => ({ ...runtime, status: "responding" }));
   };
 
-  const onEvent = (id: string, generation: number) => (event: HarnessEvent) => {
+  const onEvent = (id: string, generation: number, asked: Asked) => (event: HarnessEvent) => {
     if (generations.get(id) !== generation) return;
     const interrupted = interrupts.get(id);
     if (interrupted) {
       // Réponse arrêtée : il n’en reste que la confirmation du harnais, et l’état de ses tâches.
       if (event.type === "status" && event.status === "idle") interrupted(true);
       else if (event.type === "status" && event.status === "closed") interrupted(false);
-      if (event.type !== "session" && event.type !== "task") return;
+      if (event.type !== "session" && event.type !== "model" && event.type !== "task") return;
     }
     lastEventAt.set(id, Date.now());
     const pendingResume = resuming.get(id);
@@ -1191,6 +1195,16 @@ export const useAgents = create<AgentState>((set, get) => {
       case "session":
         patchConversation(id, (conversation) => ({ ...conversation, sessionId: event.sessionId }));
         return;
+      case "model": {
+        const launched = {
+          provider: asked.provider,
+          ...(asked.model ? { asked: asked.model } : {}),
+          model: event.model,
+        };
+        noteLaunched(launched);
+        patchConversation(id, (conversation) => ({ ...conversation, launched }));
+        return;
+      }
       case "status":
         if (event.status === "responding" || event.status === "connecting")
           patchRuntime(id, (runtime) => ({
@@ -1582,7 +1596,7 @@ export const useAgents = create<AgentState>((set, get) => {
         resumeSessionId,
         autonomy: conversation.autonomy,
         title: conversation.title,
-        onEvent: onEvent(conversation.id, generation),
+        onEvent: onEvent(conversation.id, generation, { provider: conversation.provider, model: conversation.model }),
       });
     };
     let session: HarnessSession | undefined;

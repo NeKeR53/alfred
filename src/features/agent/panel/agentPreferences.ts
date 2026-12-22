@@ -5,7 +5,15 @@ import { intlLocale } from "../../../i18n/format";
 import { errorMessage } from "../../../lib/errors";
 import { invoke } from "../../../lib/native";
 import { effortLabel } from "../effort";
-import { type HarnessModel, listModels, PROVIDER_LABEL, type Provider } from "../harness";
+import {
+  aliasName,
+  type HarnessModel,
+  knownModels,
+  type LaunchedModel,
+  listModels,
+  PROVIDER_LABEL,
+  type Provider,
+} from "../harness";
 
 /** Choix du modèle de l’agent : le harnais, l’un de ses modèles (absent : son modèle par défaut) et l’effort. */
 export interface ModelChoice {
@@ -114,29 +122,31 @@ export function shownModelsOf(
   selected?: string,
 ): HarnessModel[] {
   // Une liste vide est un choix (« Modèle par défaut » seul) ; une liste dont aucun modèle n’existe plus est périmée.
-  if (!shown || (shown.length > 0 && !models.some((model) => shown.includes(model.id)))) return [...models];
+  if (!shown || (shown.length > 0 && !models.some((model) => shown.includes(model.id))))
+    return models.filter((model) => !model.older || model.id === selected);
   return models.filter((model) => shown.includes(model.id) || model.id === selected);
 }
 
 /**
  * Modèles d’un harnais, relus quand le harnais ou le dossier change, avec l’erreur de lecture s’il y en a une : une
- * liste vide sans raison laissait l’utilisateur sans piste (harnais absent, serveur qui ne répond pas…).
+ * liste vide sans raison laissait l’utilisateur sans piste (harnais absent, serveur qui ne répond pas…). Pendant la
+ * lecture et après un échec, les modèles déjà connus restent proposés.
  */
 export function useHarnessCatalog(provider: Provider, cwd: string, enabled = true) {
   const [catalog, setCatalog] = useState<{ models: HarnessModel[]; loading?: boolean; error?: string }>({
-    models: [],
+    models: knownModels(provider),
     loading: enabled,
   });
   useEffect(() => {
     let active = true;
-    setCatalog({ models: [], loading: enabled });
+    setCatalog({ models: knownModels(provider), loading: enabled });
     if (!enabled) return;
     listModels(provider, cwd).then(
       (models) => active && setCatalog({ models }),
       (failure: unknown) =>
         active &&
         setCatalog({
-          models: [],
+          models: knownModels(provider),
           error: messages().agent.choice.listUnavailable(errorMessage(failure)),
         }),
     );
@@ -147,16 +157,48 @@ export function useHarnessCatalog(provider: Provider, cwd: string, enabled = tru
   return catalog;
 }
 
-/** Modèles d’un harnais, relus quand le harnais ou le dossier change. */
-export function useHarnessModels(provider: Provider, cwd: string) {
-  return useHarnessCatalog(provider, cwd).models;
+/**
+ * Nom du modèle que le harnais a déclaré avoir lancé pour ce choix (« Opus 5.5 ») ; `undefined` s’il n’a encore rien
+ * lancé, ou si le choix a changé depuis. Un modèle hors de la liste garde son identifiant.
+ */
+export function launchedName(
+  choice: ModelChoice,
+  models: readonly HarnessModel[],
+  launched: LaunchedModel | undefined,
+): string | undefined {
+  if (!launched || launched.provider !== choice.provider || launched.asked !== choice.model) return undefined;
+  return models.find(({ id }) => id === launched.model)?.name ?? launched.model;
 }
 
-/** Libellé court du choix, comme « gpt-6.1 · élevé » dans OneApp. */
-export function modelChoiceLabel(choice: ModelChoice, models: readonly HarnessModel[]): string {
-  const model = choice.model ? (models.find(({ id }) => id === choice.model)?.name ?? choice.model) : undefined;
+/** Nom d’un choix qui a un modèle : la version lancée si elle est connue, sinon celle que donne la liste. */
+export function modelNameOf(
+  choice: ModelChoice,
+  models: readonly HarnessModel[],
+  launched?: LaunchedModel,
+): string | undefined {
+  if (!choice.model) return undefined;
+  return launchedName(choice, models, launched) ?? models.find(({ id }) => id === choice.model)?.name ?? choice.model;
+}
+
+/** Nom d’un modèle dans un menu : un alias dit qu’il suit la dernière version (« Opus 5.6 (dernière version) »). */
+export function modelOptionLabel(model: HarnessModel): string {
+  return model.alias && model.id !== "default" ? messages().agent.choice.latestVersion(model.name) : model.name;
+}
+
+/**
+ * Libellé court du modèle d’une conversation, comme « gpt-6.1 · élevé » dans OneApp : la version lancée, jamais celle
+ * que la liste donne aujourd’hui à un alias (une réponse passée a pu venir d’une autre).
+ */
+export function modelChoiceLabel(
+  choice: ModelChoice,
+  models: readonly HarnessModel[],
+  launched?: LaunchedModel,
+): string {
+  const ran = launchedName(choice, models, launched);
+  const listed = models.find(({ id }) => id === choice.model);
+  const model = choice.model ? (ran ?? (listed ? aliasName(listed) : choice.model)) : undefined;
   const effort = choice.effort ? effortLabel(choice.effort).toLocaleLowerCase(intlLocale()) : undefined;
-  return [model ?? `${PROVIDER_LABEL[choice.provider]} · ${messages().agent.defaultModel}`, effort]
+  return [model ?? `${PROVIDER_LABEL[choice.provider]} · ${ran ?? messages().agent.defaultModel}`, effort]
     .filter(Boolean)
     .join(" · ");
 }
