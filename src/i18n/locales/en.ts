@@ -281,7 +281,8 @@ export const en: AlfredMessages = {
     activityTrack: "Tracking",
     activityHistory: "History",
     agentsSection: "Agents",
-    agentSettings: "Agent settings",
+    newAgent: "New agent",
+    agentCard: (name: string) => `${name} settings`,
     agentAlerts: (count: number) => (count === 1 ? "1 automation failed" : `${count} automations failed`),
     agentQuestions: (count: number) =>
       count === 1 ? "1 question is waiting for you" : `${count} questions are waiting for you`,

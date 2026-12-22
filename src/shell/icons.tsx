@@ -23,8 +23,8 @@ export function listIcon(Icon: LucideIcon, size = 16): ReactElement {
 }
 
 export function NamedIcon({ name, size = 15 }: { name: string | null | undefined; size?: number }) {
-  // Une icône de lucide-react, composant du module : la même à chaque affichage pour un même nom.
-  return createElement(iconByName(name), { size, "aria-hidden": "true" });
+  // Une icône de lucide-react : la même à chaque affichage pour un même nom, sans son enveloppe (budgets de rendu).
+  return listIcon(iconByName(name), size);
 }
 
 /** Une icône de section qui désigne une image du module (`icons/jira.svg`) plutôt qu’un nom Lucide. */

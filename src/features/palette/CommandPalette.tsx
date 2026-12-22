@@ -32,7 +32,6 @@ import {
   themeDisplayName,
   useSocle,
 } from "socle-ui";
-import { create } from "zustand";
 import { messages, useT } from "../../i18n";
 import { Row, Stack } from "../../kit";
 import { errorMessage } from "../../lib/errors";
@@ -47,28 +46,7 @@ import { openActivity } from "../activity/open";
 import { openThread } from "../agent/threadActions";
 import { knownAgents, rosterStore, workingAgents } from "../roster/store";
 import { buildSettingsTabs, openSettings } from "../settings/tabs";
-
-interface PaletteState {
-  open: boolean;
-  setOpen: (open: boolean) => void;
-  toggle: () => void;
-  /** Moniteur de performance ouvert (chargé à la demande, monté seulement ouvert). */
-  monitor: boolean;
-  setMonitor: (monitor: boolean) => void;
-  /** Fonction choisie dans la palette, dont la modale demande l’entrée. */
-  inputFor?: ResolvedFunction;
-  setInputFor: (fn: ResolvedFunction | undefined) => void;
-}
-
-export const usePalette = create<PaletteState>((set) => ({
-  open: false,
-  setOpen: (open) => set({ open }),
-  toggle: () => set((state) => ({ open: !state.open })),
-  monitor: false,
-  setMonitor: (monitor) => set({ monitor }),
-  inputFor: undefined,
-  setInputFor: (inputFor) => set({ inputFor }),
-}));
+import { usePalette } from "./store";
 
 type Schema = { type?: string; required?: unknown; properties?: Record<string, Schema>; default?: unknown } | null;
 

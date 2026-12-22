@@ -957,7 +957,7 @@ gère sa conversation et sa mémoire.
 toutes au même niveau et sur la même colonne que les pages : Alfred toujours en haut (clochette), puis Builder pour
 le profil créateur (marteau), puis les fiches validées (icône d’agent). Ni sous-pages, ni dépliage, ni trait, ni
 retrait. À droite de chaque entrée : le nombre de questions qui attendent (`ask_user`), sinon le point « en cours ».
-Le titre de la section porte « Réglages des agents » (Réglages › Agent).
+Le titre de la section porte « Réglages des agents » (Réglages › Agent). *Remplacé par AP-103 : le titre porte « + ».*
 
 Retirés : « Nouvelle conversation », le « + » par agent, le tri (et sa préférence `shell.agentOrder`), l’entrée
 « Agent » du pied. Ctrl+N devient « Parler à Alfred ». La palette propose « Parler à Builder », « Parler à Veille »…
@@ -2900,6 +2900,21 @@ qui bloque. » Elle corrige AP-101, où un skill non coché restait ouvert.
   dans son dossier », avec et sans fiche), `tests_outils.rs` (outils
   reçus par le modèle avec les trois harnais, dans un fil, une tâche confiée et un passage).
 
+### AP-103. La bande de gauche : recherche en haut, agents en bas
+
+Maquette validée par Alexandre le 2026-12-22. Le socle porte le dessin (D-760 à D-768) ; Alfred donne le contenu.
+
+- **Recherche.** En haut de la bande. Elle ouvre la palette et montre son raccourci s’il y a la place (pas sur Mac, à côté des feux). Raccourci retiré : rien n’est montré.
+- **Agents en bas.** La section reste au pied de la bande, les pages défilent au-dessus. Chaque agent a son carré : son logo, sinon son
+  icône sur sa teinte. Alfred n’a pas de teinte.
+- **« + ».** Au titre de la section. Il ouvre une fiche vide (Réglages › Agent). Il remplace « Réglages des agents ».
+- **Signes.** À droite : le nombre de questions et d’échecs non vus. Autour du carré, un anneau : plein si une question attend, il tourne
+  si l’agent travaille.
+- **Barre du haut.** Sur la page d’un agent : son carré, son nom, puis le bouton qui ouvre sa fiche. Alfred et Builder n’ont pas de
+  formulaire : la rubrique s’ouvre seule, comme avant (AP-17).
+- **Repliée.** Une colonne d’icônes de 52 px, avec les mêmes entrées dans le même ordre.
+- **Où.** `src/shell/AppShell.tsx`, `src/features/roster/editRequest.ts`, `src/features/palette/store.ts`.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -2966,6 +2981,7 @@ qui bloque. » Elle corrige AP-101, où un skill non coché restait ouvert.
 62. AP-101 : zéro garde-fou dans Alfred, le harnais décide.
 63. AP-100 : la fiche dit les skills, les modules, les autorisations et le micro.
 64. AP-102 : la fiche règle le harnais : skills, outils et serveurs MCP.
+65. AP-103 : la bande de gauche : recherche en haut, agents en bas.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
