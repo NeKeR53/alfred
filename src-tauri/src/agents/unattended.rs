@@ -32,6 +32,11 @@ impl Limits {
         let read_only = options.agent_folders.iter().filter(|folder| !folder.writable).map(|folder| folder.path.clone()).collect();
         Self { denied: paths(&options.denied_dirs), read_only }
     }
+
+    /// Seulement les dossiers en lecture seule de la fiche : un skill absent de la fiche n’est pas fermé (AP-96).
+    pub fn folders(options: &StartOptions) -> Self {
+        Self { denied: Vec::new(), ..Self::of(options) }
+    }
 }
 
 /// Ce que le harnais demande.

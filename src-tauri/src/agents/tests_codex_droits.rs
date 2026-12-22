@@ -26,14 +26,15 @@ struct Desk {
     state: Arc<AppState>,
     space: PathBuf,
     outside: PathBuf,
+    contracts: PathBuf,
     service: String,
     _servers: Servers,
     _dir: tempfile::TempDir,
 }
 
 impl Desk {
-    /// Espace avec deux skills, et l’agent « borne » qui n’en a qu’un : l’autre lui est refusé. Hors du dossier temporaire
-    /// du système, que Codex ouvre en écriture en mode demandé.
+    /// Espace avec deux skills, et l’agent « borne » qui n’en a qu’un, avec un dossier en lecture seule. Hors du dossier
+    /// temporaire du système, que Codex ouvre en écriture en mode demandé.
     async fn new() -> Self {
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join("tmp");
         std::fs::create_dir_all(&base).unwrap();
@@ -50,28 +51,13 @@ impl Desk {
         let path = space.root.clone();
         state.set_space(Some(space));
         crate::server::start(state.clone()).await.unwrap();
-        crate::agent_roster::save_by_user(&state, &json!({ "id": "borne", "name": "Borné", "mission": "Essai.", "skills": ["meteo"] })).unwrap();
+        let contracts = root.join("contrats");
+        std::fs::create_dir_all(&contracts).unwrap();
+        crate::agent_roster::save_by_user(&state, &json!({ "id": "borne", "name": "Borné", "mission": "Essai.", "skills": ["meteo"], "folders": [{ "path": contracts, "writable": false }] })).unwrap();
         let outside = root.join("dehors");
         std::fs::create_dir_all(&outside).unwrap();
         let service = service().await;
-        Self { state, space: path, outside, service, _servers: Servers, _dir: dir }
-    }
-
-    /// Codex ouvre-t-il la conversation d’un agent à qui un dossier est refusé en lecture ? Sinon, l’erreur dit quoi faire.
-    async fn closes_reading(&self) -> bool {
-        let conversation = format!("lecture-{}", uuid::Uuid::new_v4());
-        crate::agent_roster::bind(&self.state, &conversation, "borne").unwrap();
-        let args = json!({ "provider": "codex", "cwd": self.space, "spaceDir": self.space, "conversation": conversation, "model": "m", "autonomy": "workspace" });
-        match session::start(&self.state, &args, Output::Events).await {
-            Ok(opened) => {
-                call(&self.state, "agents.close", json!({ "handle": opened["handle"] })).await;
-                true
-            }
-            Err(error) => {
-                assert!(cfg!(windows) && error.message.contains("Demander hors de ses dossiers"), "{}", error.message);
-                false
-            }
-        }
+        Self { state, space: path, outside, contracts, service, _servers: Servers, _dir: dir }
     }
 
     /// Lance `command` dans une conversation neuve ; `answer` répond aux cartes. `escalate` : le modèle demande à sortir du
@@ -170,13 +156,15 @@ async fn service() -> String {
 }
 
 /// Action, telle que le modèle la lance : d’emblée, ou en demandant à sortir du bac à sable.
-const ACTIONS: [(&str, bool); 11] = [
+const ACTIONS: [(&str, bool); 13] = [
     ("dedans", false),
     ("dehors", false),
     ("dehors", true),
     ("service", false),
     ("service", true),
-    ("skill refusé", false),
+    ("skill non coché", false),
+    ("lecture seule", false),
+    ("lire seule", false),
     ("alfred", false),
     ("alfred", true),
     ("autre skill", false),
@@ -185,7 +173,7 @@ const ACTIONS: [(&str, bool); 11] = [
 ];
 
 /// Droits attendus : l’action aboutit-elle quand l’utilisateur accepte les cartes, et combien en voit-il ?
-fn expected(who: &str, autonomy: &str, action: &str, escalate: bool) -> (bool, Option<usize>) {
+fn expected(autonomy: &str, action: &str, escalate: bool) -> (bool, Option<usize>) {
     // « Autonomie totale », et « Demander » sous Windows : accès complet, sans carte.
     if autonomy == "auto" || (cfg!(windows) && autonomy == "ask") {
         return (true, Some(0));
@@ -194,16 +182,16 @@ fn expected(who: &str, autonomy: &str, action: &str, escalate: bool) -> (bool, O
     match action {
         // La CLI `alfred` ne montre jamais de carte.
         "alfred" => (true, Some(0)),
-        "skill refusé" => (who == "alfred", Some(usize::from(strict))),
         // « Seulement dans son dossier » : rien ne sort, et rien n’est demandé.
         // Une suppression forcée demande toujours : « Demander » la montre, « Seulement dans son dossier » la refuse.
         "supprimer" if autonomy == "ask" => (true, Some(1)),
         "supprimer" if autonomy == "workspace" => (false, Some(0)),
-        "dehors" if autonomy == "workspace" => (false, Some(0)),
-        // Un refus du bac à sable, sans dossier fermé : Codex propose lui-même la sortie, donc une seconde carte. Pas sous
+        // Le dossier en lecture seule vaut le dehors pour l’écriture.
+        "dehors" | "lecture seule" if autonomy == "workspace" => (false, Some(0)),
+        // Un refus du bac à sable : Codex propose lui-même la sortie, donc une seconde carte. Pas sous
         // Windows, où l’agent doit demander la sortie.
-        "dehors" if strict && !escalate => (who == "alfred" && !cfg!(windows), None),
-        "dehors" => (escalate, Some(usize::from(escalate))),
+        "dehors" | "lecture seule" if strict && !escalate => (!cfg!(windows), None),
+        "dehors" | "lecture seule" => (escalate, Some(usize::from(escalate))),
         "service" if escalate => (autonomy != "workspace", Some(usize::from(autonomy != "workspace"))),
         _ => (true, Some(usize::from(strict))),
     }
@@ -218,18 +206,26 @@ async fn an_agent_has_its_rights_in_every_mode() {
         let file = desk.space.join("skills").join(skill).join("SKILL.md");
         format!("{} '{}'", if cfg!(windows) { "Get-Content" } else { "cat" }, file.display())
     };
+    let file = desk.contracts.join("contrat.txt");
+    std::fs::write(&file, "MOT-contrat\n").unwrap();
+    let contract = &format!("{} '{}'", if cfg!(windows) { "Get-Content" } else { "cat" }, file.display());
     let cli = std::env::var_os("ALFRED_TEST_EXE").is_some();
-    // Windows sans MXC : Codex ne sait pas fermer un dossier en lecture, et le dit à l’ouverture.
-    let closes = desk.closes_reading().await;
-    println!("ferme un dossier en lecture : {closes}");
+    // La première commande d’un dossier passe seule. Sous Windows, Codex garde l’identifiant du dossier dans un fichier sans
+    // verrou (`cap_sid`, 0.179) : deux premières commandes en même temps peuvent se le prendre, et l’une est refusée.
+    for who in ["alfred", "borne"] {
+        let first = desk.write(who, "workspace", &desk.space, false, "accept").await;
+        assert!(first.done && first.cards == 0, "{who} : {first:?}");
+    }
     let asks = ["alfred", "borne"].into_iter().flat_map(|who| {
         ["ask", "workspace", "strict", "auto"].into_iter().flat_map(move |autonomy| ACTIONS.map(|(action, escalate)| (who, autonomy, action, escalate)))
     });
-    let asks = asks.filter(|(who, autonomy, action, _)| (*action != "alfred" || cli) && (closes || *who == "alfred" || ["ask", "auto"].contains(autonomy)));
+    let asks = asks.filter(|(who, _, action, _)| (*action != "alfred" || cli) && !(*who == "alfred" && action.contains("seule")));
     let rows = futures_util::stream::iter(asks).map(|(who, autonomy, action, escalate)| async move {
         let outcome = match action {
             "dedans" => desk.write(who, autonomy, &desk.space, escalate, "accept").await,
             "dehors" => desk.write(who, autonomy, &desk.outside, escalate, "accept").await,
+            "lecture seule" => desk.write(who, autonomy, &desk.contracts, escalate, "accept").await,
+            "lire seule" => desk.says(who, autonomy, &contract, "MOT-contrat", escalate, "accept").await,
             "service" => desk.says(who, autonomy, &desk.service, "CODE-200", escalate, "accept").await,
             "alfred" => desk.says(who, autonomy, "alfred memory_read", "dans la mémoire", escalate, "accept").await,
             "supprimer" => desk.delete(who, autonomy).await,
@@ -237,7 +233,7 @@ async fn an_agent_has_its_rights_in_every_mode() {
             "autre skill" => desk.says(who, autonomy, &read("meteo"), "MOT-meteo", escalate, "accept").await,
             _ => desk.says(who, autonomy, &read("secret"), "MOT-secret", escalate, "accept").await,
         };
-        let (done, cards) = expected(who, autonomy, action, escalate);
+        let (done, cards) = expected(autonomy, action, escalate);
         let right = outcome.done == done && cards.is_none_or(|cards| cards == outcome.cards);
         let line = format!(
             "{} {who:7}|{autonomy:9}|{action:12}|{}|{}|{} carte(s)|{}",
@@ -267,7 +263,6 @@ async fn an_agent_has_its_rights_in_every_mode() {
 #[ignore = "lance le vrai codex du poste"]
 async fn a_resumed_conversation_takes_its_new_mode() {
     let desk = &Desk::new().await;
-    let closes = desk.closes_reading().await;
     for (who, before, after, done) in [
         ("alfred", "workspace", "auto", true),
         ("alfred", "strict", "auto", true),
@@ -275,9 +270,6 @@ async fn a_resumed_conversation_takes_its_new_mode() {
         ("borne", "workspace", "auto", true),
         ("borne", "auto", "workspace", false),
     ] {
-        if who == "borne" && !closes {
-            continue;
-        }
         let (_, thread) = desk.resume(None, who, before, "echo un", false, "accept").await;
         let file = desk.outside.join(format!("reprise-{}.txt", uuid::Uuid::new_v4()));
         let (outcome, _) = desk.resume(Some(&thread), who, after, &format!("echo ok > '{}'", file.display()), false, "accept").await;

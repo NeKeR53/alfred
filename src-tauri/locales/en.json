@@ -1738,7 +1738,6 @@
   "Sujet trop long : {MAX_REASON} caractères au plus.": "Topic too long: {MAX_REASON} characters at most.",
   "Supervision invalide : {{ \"exceptions\": true, \"exceptionIf\": \"$steps.2.confidence < 0.7\", \"review\": \"never\" | \"daily\" | \"weekly\", \"notify\": false }}.": "Invalid supervision : {{ \"exceptions\": true, \"exceptionIf\": \"$steps.2.confidence < 0.7\", \"review\": \"never\" | \"daily\" | \"weekly\", \"notify\": false }}.",
   "Suppression impossible.": "Cannot delete.",
-  "Sur ce Windows, Codex ne sait pas interdire à un agent la lecture des skills absents de sa fiche. Choisissez « Demander hors de ses dossiers », ou mettez Windows 11 à jour (25H2).": "On this version of Windows, Codex cannot stop an agent from reading the skills missing from its profile. Choose “Ask outside its folders”, or update Windows 11 (25H2).",
   "Surveillance du dossier impossible : {error}": "Cannot watch the folder: {error}",
   "synthèse inconnue : {other} (qwen, system ou kokoro)": "unknown synthesis: {other} (qwen, system or kokoro)",
   "synthèse interrompue": "synthesis interrupted",

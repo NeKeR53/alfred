@@ -287,15 +287,19 @@ async fn a_native_sub_agent_gets_the_rule_and_runs_its_task() {
     let child = ASKED.lock().unwrap()[calls..].iter().find(|body| last_input(body).to_string().contains("ENFANT COMMANDE")).cloned().expect("sous-agent");
     assert!(child.to_string().contains("Qui te donne des ordres"), "le sous-agent n’a pas reçu la règle");
 
-    // Le skill donné à un agent reste fermé au sous-agent d’Alfred (AP-82).
+    // Le skill donné à un agent n’est pas fermé au sous-agent d’Alfred (AP-93).
     let space = crate::space::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
     std::fs::create_dir_all(space.root.join("skills/courrier")).unwrap();
     std::fs::write(space.root.join("skills/courrier/SKILL.md"), "---\nname: courrier\ndescription: Lit les mails\n---\nLance `courrier`.\n").unwrap();
     state.set_space(Some(space));
     crate::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Essai.", "skills": ["courrier"] })).unwrap();
     chat.until_quiet().await;
-    chat.call("agents.send", json!({ "text": spawn("courrier read".into()) })).await;
-    chat.until(|event| event.to_string().contains("send_to_agent --agent mails")).await;
+    chat.call("agents.send", json!({ "text": spawn(format!("cat {}", root.join("espace/skills/courrier/SKILL.md").display())) })).await;
+    let before = Instant::now();
+    while !ASKED.lock().unwrap().iter().any(|body| last_input(body).to_string().contains("Lance `courrier`")) {
+        assert!(before.elapsed() < Duration::from_secs(20), "le skill d’un agent est fermé au sous-agent");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 
     // Fini après la réponse : Alfred rend le résultat à la conversation, que Codex ne relance pas. Encore au travail, la
     // fermer l’arrête (AP-87).

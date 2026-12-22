@@ -346,9 +346,9 @@ Raison : un assistant personnel ne doit pas faire redire les mêmes faits à cha
     dossier refusé (`--disallowedTools`, qui passe avant les autorisations), seuls les scripts des skills permis
     autorisés. En « Espace de travail », le bac à sable de Claude Code reprend ces refus pour les commandes.
   - Codex : un profil de permissions (`default_permissions`, `permissions.alfred_skills.filesystem` : lecture
-    partout, écriture dans les dossiers de travail, `none` sur chaque dossier refusé, réseau ouvert depuis AP-96), passé par `-c`
+    partout, écriture dans les dossiers de travail, réseau ouvert), seulement si la fiche accorde des dossiers, passé par `-c`
     au serveur d’app ; Alfred n’envoie plus de `sandboxPolicy`, qui remplacerait le profil. Vérifié avec Codex
-    0.178 : l’autre skill et un skill personnel sont refusés, le skill permis se lit.
+    0.178. Depuis AP-96, les skills non cochés ne sont plus fermés avec Codex : ils ne sont pas proposés.
   - OpenCode : règles de session refaites sur le vrai OpenCode 2.5.1 (`read`, `edit` et `external_directory` refusés
     sur chaque dossier refusé, en chemin relatif au dossier de la session et en absolu ; outil `skill` retiré), et bac
     à sable du serveur de l’agent dans tous les modes (voir « OpenCode à parité » plus bas).
@@ -377,7 +377,7 @@ le système, et plus seulement par les règles d’OpenCode.
 | Ce qui est imposé | Claude Code | Codex | OpenCode |
 |---|---|---|---|
 | Skills du harnais | `--disable-slash-commands`, outil `Skill` refusé | skills de Codex refusés par le profil | outil `skill` refusé : OpenCode 2.5.1 le retire de la liste des outils |
-| Outils de fichiers sur un dossier refusé | `Read`, `Glob`, `Grep`, `Edit` refusés (`--disallowedTools`) | profil `none` | `read`, `edit`, `external_directory` refusés (relatif et absolu) ; `glob` et `grep` bornés par le bac à sable seul |
+| Outils de fichiers sur un dossier refusé | `Read`, `Glob`, `Grep`, `Edit` refusés (`--disallowedTools`) | ouverts depuis AP-96 | `read`, `edit`, `external_directory` refusés (relatif et absolu) ; `glob` et `grep` bornés par le bac à sable seul |
 | Commandes du shell | bac à sable en « Espace de travail » seulement | profil, sauf Autonomie totale et Windows en mode Demander | bac à sable dans tous les modes, Autonomie totale comprise |
 | Écriture | dossier de travail (bac à sable) | dossiers de travail | dossier de travail, dossiers accordés en écriture, échanges, dossiers d’OpenCode |
 | Bac à sable | Seatbelt (macOS), bubblewrap (Linux) | celui de Codex | Seatbelt (macOS), bubblewrap (Linux), jeton restreint au SID de l’agent (Windows) |
@@ -2722,7 +2722,10 @@ Demande d’Alexandre (2026-12-22) : « J’ai aucun droit avec Codex alors que 
 | Seulement dans son dossier | Écrit dans ses dossiers, réseau ouvert. Le reste est refusé, suppression forcée comprise. | Pareil, avec un vrai bac à sable. |
 | Toujours demander | Une carte par action. Acceptée, l’action aboutit. | Pareil. Avant, tout était interdit sans carte. |
 
-- **Réseau.** Fermé, il coupait aussi la CLI `alfred`, même après un accord, dès qu’un skill était refusé à l’agent.
+- **Skills non cochés.** Règle d’Alexandre (2026-12-22) : « Je dis les skills que je veux utiliser, et après c’est les permissions du
+  harnais. C’est le harnais qui décide, pas Alfred. » Codex ne les propose pas à l’agent ; Alfred ne les ferme plus, passages
+  d’automatisation compris. Un agent s’ouvre dans tous les modes. Un dossier accordé en lecture seule le reste.
+- **Réseau.** Fermé, il coupait aussi la CLI `alfred`.
 - **« Ne jamais demander ».** Alfred envoyait `untrusted` à la place de `never`. Il envoie `on-request` : les commandes passent
   seules, et le cœur accepte une suppression forcée. `untrusted` reste pour un passage en « Demander » sous Windows.
 - **Bac à sable Windows** (`windows_sandbox`). Sans réglage, Codex n’en a aucun et refuse ou demande tout. Alfred choisit MXC s’il
@@ -2734,9 +2737,9 @@ Demande d’Alexandre (2026-12-22) : « J’ai aucun droit avec Codex alors que 
   « Ne jamais demander » à un mode borné, l’agent prend les limites du nouveau mode. Avant, il gardait l’accès complet.
 - **Relecteur.** Les demandes d’accord viennent à Alfred, même si l’utilisateur a choisi `auto_review` dans Codex.
 
-**Limites (AP-96).** `unelevated` ne sait pas interdire une lecture : sans MXC, un agent à qui un skill est refusé ne s’ouvre pas en
-« Seulement dans son dossier » ni en « Toujours demander » ; le message dit quoi faire. Sous Windows, en « Toujours demander », une
-commande refusée hors des dossiers ne propose pas la sortie d’elle-même : l’agent doit la demander. Dans `unelevated`, `curl.exe`
+**Limites (AP-96).** Sous Windows, en « Toujours demander », une
+commande refusée hors des dossiers ne propose pas la sortie d’elle-même : l’agent doit la demander. Si deux
+premières commandes partent en même temps dans un dossier neuf, Codex peut en refuser une, une seule fois. Dans `unelevated`, `curl.exe`
 échoue en HTTPS ; Python passe. Essais : `tests_codex_droits.rs`, sur macOS et dans la CI Windows, avec le vrai Codex et un faux modèle.
 
 ### AP-97. Un script gardé tourne dans une automatisation

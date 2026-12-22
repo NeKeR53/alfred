@@ -95,8 +95,7 @@ fn page_policy(options: &StartOptions, windows: bool) -> Option<(Value, Value, V
 /// Politique d’approbation, bac à sable du fil et bac à sable du tour pour une autonomie.
 ///
 /// Le réseau reste ouvert dans le bac à sable, comme avec OpenCode : la limite d’un agent, ce sont ses dossiers. Fermé, il
-/// coupait aussi la CLI `alfred`, même acceptée hors du bac à sable, dès qu’un dossier était refusé en lecture : Codex y
-/// garde alors le bac à sable, et son réseau (`EscalatedSandboxWithRestrictions`, Codex 0.179).
+/// coupait aussi la CLI `alfred`.
 ///
 /// Sous Windows, comme dans OneApp : aucune demande d’accord et jamais `workspace-write` en mode demandé, qui y prépare
 /// des droits sur les dossiers avant chaque démarrage et rend Codex très lent. Les modes « Seulement dans son dossier » et
@@ -418,7 +417,7 @@ impl Rpc {
         }
         match tokio::time::timeout(REQUEST_TIMEOUT, receiver).await {
             Ok(Ok(Ok(result))) => Ok(result),
-            Ok(Ok(Err(detail))) => Err(imposed(&detail).or_else(|| cannot_close_reading(&detail)).unwrap_or_else(|| {
+            Ok(Ok(Err(detail))) => Err(imposed(&detail).unwrap_or_else(|| {
                 AppError::new(format!(
                     "Codex CLI n’a pas pu traiter la requête ({}). Fermez la conversation puis réessayez.",
                     super::event::redacted(&detail)
@@ -889,7 +888,7 @@ impl Inner {
             paths = params["itemId"].as_str().and_then(|item| self.state.lock().ok()?.file_changes.get(item).cloned()).unwrap_or_default();
             Request::Write(&paths)
         };
-        answer(self.sink.state(), self.options.conversation.as_deref(), self.options.autonomy, &Limits::of(&self.options), request)
+        answer(self.sink.state(), self.options.conversation.as_deref(), self.options.autonomy, &Limits::folders(&self.options), request)
     }
 
     /// Requête du CLI vers Alfred : une demande d’accord devient une carte, ou une décision selon le mode ; le reste
@@ -1083,19 +1082,16 @@ pub(in crate::agents) fn toml_string(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// Agent à fiche (AP-6) : un profil de permissions de Codex refuse les dossiers de skills hors de sa fiche (`"none"`,
-/// ni lus ni écrits, commandes comprises), et reprend pour le reste le bac à sable de son autonomie : lecture de tout
-/// le disque, écriture dans ses dossiers (et `/tmp` en mode demandé), pas de réseau. `None` quand il n’y a rien à
-/// refuser, pour un appel unique, ou quand l’autonomie donne un accès complet (« Autonomie totale », et le mode demandé
-/// sous Windows) : rien n’y borne alors les commandes, seules les consignes le font.
+/// Agent à fiche avec des dossiers accordés (AP-16) : un profil de permissions de Codex, seul à savoir garder un dossier en
+/// lecture seule sous un dossier où l’agent écrit. Il reprend le bac à sable de l’autonomie : lecture de tout le disque,
+/// écriture dans ses dossiers (et `/tmp` en mode demandé), réseau ouvert ; puis `write` ou `read` pour chaque dossier
+/// accordé. `None` sans dossier accordé, pour un appel unique, ou quand l’autonomie donne un accès complet (« Ne jamais
+/// demander », et le mode demandé sous Windows).
 ///
-/// Dossiers accordés par la fiche (AP-16) : `write` pour ceux en lecture et écriture (sauf en « Accord à chaque
-/// action », où toute écriture demande), `read` pour ceux en lecture seule, après les dossiers de travail, pour qu’un
-/// dossier en lecture seule le reste même sous un dossier où l’agent écrit.
+/// Les skills absents de la fiche ne sont pas proposés à l’agent ; Alfred ne les lui ferme pas (AP-96) : seul le harnais
+/// décide.
 pub(in crate::agents) fn fence_profile(options: &StartOptions, windows: bool) -> Option<Vec<String>> {
-    if options.one_shot
-        || (options.denied_dirs.is_empty() && options.agent_folders.is_empty())
-    {
+    if options.one_shot || options.agent_folders.is_empty() {
         return None;
     }
     let writable: Vec<String> = match options.autonomy {
@@ -1120,7 +1116,6 @@ pub(in crate::agents) fn fence_profile(options: &StartOptions, windows: bool) ->
         .chain(writable.iter().map(|dir| format!("{}=\"write\"", toml_string(dir))))
         .chain(folder(true).map(|dir| format!("{}=\"write\"", toml_string(&dir))))
         .chain(folder(false).map(|dir| format!("{}=\"read\"", toml_string(&dir))))
-        .chain(options.denied_dirs.iter().map(|dir| format!("{}=\"none\"", toml_string(dir))))
         .collect();
     Some(
         [
@@ -1155,10 +1150,10 @@ fn process_config(options: &StartOptions) -> Vec<String> {
 }
 
 /// Bac à sable de Codex sous Windows. Sans ce réglage, Codex n’en a aucun : il demande alors un accord pour chaque commande,
-/// refusé d’office en « Seulement dans son dossier », et n’ouvre pas la conversation d’un agent à qui un dossier est refusé.
+/// refusé d’office en « Seulement dans son dossier ».
 ///
 /// Sans droits d’administrateur : `prefer_mxc` prend le bac à sable de Windows (MXC) là où il existe, sinon `unelevated`,
-/// un jeton restreint qui borne l’écriture mais ne sait pas refuser une lecture. Un Codex plus ancien ignore `prefer_mxc`.
+/// un jeton restreint qui borne l’écriture. Un Codex plus ancien ignore `prefer_mxc`.
 /// Le choix de l’utilisateur dans son `config.toml` passe devant.
 fn windows_sandbox(user: Option<&toml::Value>) -> Vec<String> {
     let chosen = user.and_then(|config| {
@@ -1191,15 +1186,6 @@ fn imposed(detail: &str) -> Option<AppError> {
         "Une règle de ce poste interdit ce mode à Codex. Choisissez « Seulement dans son dossier », ou demandez à l’administrateur du poste de l’autoriser. Codex dit : {}",
         super::event::redacted(rule)
     )))
-}
-
-/// Codex refuse d’ouvrir la conversation : ce Windows n’a que le jeton restreint, qui ne sait pas refuser une lecture.
-fn cannot_close_reading(detail: &str) -> Option<AppError> {
-    (detail.contains("deny-read restrictions") || detail.contains("filesystem read restrictions")).then(|| {
-        AppError::new(
-            "Sur ce Windows, Codex ne sait pas interdire à un agent la lecture des skills absents de sa fiche. Choisissez « Demander hors de ses dossiers », ou mettez Windows 11 à jour (25H2).",
-        )
-    })
 }
 
 impl Codex {
@@ -1637,11 +1623,10 @@ mod tests {
         assert!(page_policy(&StartOptions { autonomy: Autonomy::Auto, ..page }, false).is_none());
     }
 
-    /// Agent à fiche avec un seul skill permis (AP-6) : Codex ne montre aucun de ses skills, et son profil de
-    /// permissions refuse l’autre skill de l’espace et les skills personnels ; le skill permis reste lisible, son
-    /// script passe sans demande, et le fil comme le tour n’envoient plus de bac à sable qui remplacerait le profil.
+    /// Agent à fiche avec un seul skill coché : Codex ne montre aucun de ses skills, et le script du skill coché passe sans
+    /// demande. L’autre skill de l’espace et les skills personnels ne sont pas proposés, mais rien ne les ferme (AP-96).
     #[test]
-    fn an_agent_with_one_permitted_skill_is_fenced_by_a_permission_profile() {
+    fn an_agent_with_one_checked_skill_sees_only_that_one() {
         let dir = tempfile::tempdir().unwrap();
         let space = crate::space::Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
         for name in ["meteo", "secret"] {
@@ -1666,21 +1651,19 @@ mod tests {
         };
         let config = process_config(&options).join(" ");
         assert!(config.contains("skills.include_instructions=false"), "{config}");
-        assert!(config.contains("default_permissions=\"alfred_skills\""), "{config}");
         let secret = space.root.join("skills").join("secret").to_string_lossy().to_string();
-        let personal = home.join(".agents").join("skills").to_string_lossy().to_string();
-        assert!(config.contains(&format!("{}=\"none\"", toml_string(&secret))), "{config}");
-        assert!(config.contains(&format!("{}=\"none\"", toml_string(&personal))), "{config}");
-        assert!(config.contains(&format!("{}=\"write\"", toml_string(&cwd))), "{config}");
-        assert!(!config.replace("\\\\", "/").contains("skills/meteo"), "{config}");
-        assert!(config.contains("permissions.alfred_skills.network.enabled=true"), "{config}");
+        assert!(!options.denied_dirs.is_empty() && !config.contains("permissions."), "{config}");
         let script = space.root.join("skills").join("meteo").join("scripts").join("run.py");
         assert!(crate::skills::is_granted_command(&format!("python3 {}", script.display()), &options.granted(), &space.root));
         assert!(!crate::skills::is_granted_command(&format!("python3 {secret}/scripts/run.py"), &options.granted(), &space.root));
-        // « Autonomie totale » : aucun profil, Codex n’y borne pas les commandes (limite dite dans la fiche).
-        assert!(fence_profile(&StartOptions { autonomy: Autonomy::Auto, ..options.clone() }, false).is_none());
-        // Sans dossier à refuser, la politique habituelle reste.
-        assert!(fence_profile(&StartOptions { denied_dirs: Vec::new(), ..options }, false).is_none());
+        // Un dossier accordé en lecture seule le reste : le profil de permissions le tient, sauf en accès complet.
+        let folder = crate::agent_skill_fence::AgentFolder { path: "/contrats".into(), writable: false };
+        let options = StartOptions { agent_folders: vec![folder], ..options };
+        let profile = fence_profile(&options, false).unwrap().join(" ");
+        assert!(profile.contains("\"/contrats\"=\"read\"") && !profile.contains("\"none\""), "{profile}");
+        assert!(profile.contains(&format!("{}=\"write\"", toml_string(&cwd))), "{profile}");
+        assert!(profile.contains("permissions.alfred_skills.network.enabled=true"), "{profile}");
+        assert!(fence_profile(&StartOptions { autonomy: Autonomy::Auto, ..options }, false).is_none());
     }
 
     /// Conversation de page : Codex ne montre aucun de ses skills (liste et skills livrés) ; une autre garde les siens.
@@ -1797,8 +1780,6 @@ mod tests {
         for config in ["[windows]\nsandbox = \"elevated\"", "[windows]\nsandbox = \"mxc\"", "[features]\nelevated_windows_sandbox = true"] {
             assert!(sandbox(config).is_empty(), "{config}");
         }
-        let refused = "error creating thread: failed to load AGENTS.md instructions for environment `local`: failed to prepare fs sandbox: failed to prepare Windows sandbox: windows unelevated restricted-token sandbox cannot enforce deny-read restrictions directly; refusing to run unsandboxed";
-        assert!(cannot_close_reading(refused).is_some() && cannot_close_reading("is closing").is_none());
         let rule = "invalid thread settings override: invalid value for `sandbox_mode`: `DangerFullAccess` is not in the allowed set [ReadOnly, WorkspaceWrite] (set by C:\\ProgramData\\OpenAI\\Codex\\requirements.toml)";
         let shown = imposed(rule).unwrap().message;
         assert!(shown.starts_with("Une règle de ce poste") && shown.ends_with("requirements.toml)"), "{shown}");
