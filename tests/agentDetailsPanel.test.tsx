@@ -1,29 +1,37 @@
 /**
- * Panneau de l’agent dans l’application entière (AP-17) : fermé au premier lancement, comme dans T3 Code, il ne se
- * monte et ne lit `roster.panel` qu’à son ouverture ; l’ouverture choisie est gardée pour le lancement suivant.
+ * Suivi de l’agent dans l’application entière (AP-17) : affiché à droite au premier lancement ; fermé, il ne se monte
+ * pas et ne lit pas `roster.panel`. L’ouverture choisie est gardée pour le lancement suivant.
  */
 import "./support/dom";
-import { screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 import { App } from "../src/App";
+import { useAgentDetailsOpen } from "../src/features/agent/conversationViews";
 import { render } from "../src/features/agent/socle.test-helper";
 import { FakeBackend } from "./support/fakeBackend";
 import { builtModules } from "./support/fixtures";
 
-it("fermé au premier lancement, monté à l’ouverture, ouverture gardée", async () => {
-  localStorage.removeItem("alfred.agents.detailsOpen");
+const EMPTY = /^Rien pour l.instant$/;
+
+it("ouvert au premier lancement ; fermé, le choix est gardé et rien n’est monté ni lu", async () => {
   const backend = new FakeBackend().install().withSpace("/Users/lea/Maison", "Maison", builtModules());
   const user = userEvent.setup();
+  const reads = () => backend.commandsCalled().filter((command) => command === "roster.panel").length;
   render(<App />);
   expect(await screen.findByText("Que puis-je faire pour vous ?")).toBeVisible();
-
-  // Fermé : rien n’est monté, rien n’est lu.
-  expect(screen.queryByRole("button", { name: "Fiche" })).not.toBeInTheDocument();
-  expect(backend.commandsCalled()).not.toContain("roster.panel");
+  expect(await screen.findByText(EMPTY, {}, { timeout: 5_000 })).toBeVisible();
+  await waitFor(() => expect(reads()).toBe(1));
 
   await user.click(screen.getByRole("button", { name: "Afficher Panneau de droite" }));
-  expect(await screen.findByRole("button", { name: "Fiche" })).toBeVisible();
-  await waitFor(() => expect(backend.commandsCalled().filter((command) => command === "roster.panel")).toHaveLength(1));
-  expect(localStorage.getItem("alfred.agents.detailsOpen")).toBe("true");
-});
+  await waitFor(() => expect(screen.queryByText(EMPTY)).not.toBeInTheDocument());
+  expect(localStorage.getItem("alfred.agents.detailsOpen")).toBe("false");
+  expect(useAgentDetailsOpen.getState().open).toBe(false);
+
+  const before = reads();
+  cleanup();
+  render(<App />);
+  expect(await screen.findByText("Que puis-je faire pour vous ?")).toBeVisible();
+  expect(screen.queryByText(EMPTY)).not.toBeInTheDocument();
+  expect(reads()).toBe(before);
+}, 30_000);

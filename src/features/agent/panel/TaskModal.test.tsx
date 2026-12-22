@@ -5,7 +5,7 @@ import type { AgentTask, TaskOutput } from "../harness";
 import type { Conversation } from "../model";
 import { useAgents } from "../store";
 import { TaskModal } from "./TaskModal";
-import { SHOWN_FINISHED, tasksSection } from "./TasksSection";
+import { SHOWN_FINISHED, taskRows, tasksSection } from "./TasksSection";
 
 const conversation = { id: "c1", cwd: "/espace", turns: [] } as unknown as Conversation;
 const task = (extra: Partial<AgentTask> = {}): AgentTask => ({
@@ -77,10 +77,7 @@ it("cinq cents tâches finies : toutes comptées, les plus récentes listées", 
       endedAt: index + 1,
     }),
   );
-  const section = tasksSection(tasks, Date.now(), {
-    onStop: async () => undefined,
-    onOpen: () => undefined,
-  });
+  const section = tasksSection(taskRows(tasks, Date.now(), { onStop: async () => undefined, onOpen: () => undefined }));
   show(section?.content);
   const summary = screen.getByRole("button", { name: /500 terminées/ });
   expect(summary).toHaveTextContent("100 en échec");

@@ -28,14 +28,13 @@ import {
   ConversationQuestion,
   finalMessage,
   isLongChatText,
-  producedFiles,
-  producedImages,
   QUOTE_EVENT,
   Transcript,
   turnDelivery,
 } from "../Transcript";
 import { AgentQuestionCard } from "./AgentQuestionCard";
 import { agentQuestion, withoutAgentQuestion } from "./agentQuestions";
+import { conversationFiles, producedFiles, producedImages } from "./turnFiles";
 
 const idle: ConversationRuntime = { status: "idle", approvals: [], questions: [], queued: [] };
 
@@ -455,13 +454,43 @@ describe("relevé", () => {
     fireEvent.load(await within(images).findByRole("img", { name: "graphe.png" }));
     expect(await within(images).findByRole("button", { name: "Agrandir graphe.png" })).toBeInTheDocument();
     expect(native.invoke).toHaveBeenCalledWith("files.readImage", { path: "sortie/graphe.png", base: "/espace" });
-    const files = screen.getByRole("region", { name: "Fichiers cités" });
-    fireEvent.click(within(files).getByRole("button", { name: "Ouvrir rapport.pdf" }));
+    // Une vignette ; sans panneau à droite ici, le fichier s’ouvre dans une modale, avec ses actions.
+    const files = screen.getByRole("list", { name: "Fichiers du tour" });
+    fireEvent.click(within(files).getByRole("button", { name: "rapport.pdf" }));
+    const dialog = await screen.findByRole("dialog", { name: "rapport.pdf" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Ouvrir" }));
     await waitFor(() =>
       expect(native.invoke).toHaveBeenCalledWith("files.open", { path: "rapport.pdf", base: "/espace" }),
     );
-    expect(within(files).getByRole("button", { name: "Enregistrer… une copie de rapport.pdf" })).toBeInTheDocument();
-    expect(within(files).getByText("Aperçu")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Enregistrer…" })).toBeInTheDocument();
+  });
+
+  it("un fichier remis et cité pendant le même tour n’a qu’une vignette, dans la réponse", () => {
+    const done = turn("t1", {
+      items: [
+        {
+          kind: "activity",
+          id: "a",
+          activityKind: "tool",
+          title: "Écrire",
+          files: ["/espace/bilan.xlsx", "rapport.pdf"],
+          status: "completed",
+        },
+        { kind: "message", id: "m", content: "Fait : `rapport.pdf`." },
+      ],
+    });
+    render(<Transcript conversation={conversation([done])} runtime={idle} />);
+    const list = screen.getByRole("list", { name: "Fichiers du tour" });
+    expect(
+      within(list)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["rapport.pdf", "bilan.xlsx"]);
+    // Le suivi : les mêmes, le plus récent d’abord ; un tour en cours n’a encore rien rendu.
+    expect(conversationFiles(conversation([done, turn("t2", { endedAt: undefined, status: "running" })]))).toEqual([
+      "rapport.pdf",
+      "/espace/bilan.xlsx",
+    ]);
   });
 
   it("montre l’aperçu d’un classeur cité, lu sur place par le moteur Office de Socle", async () => {
@@ -492,8 +521,8 @@ describe("relevé", () => {
         runtime={idle}
       />,
     );
-    const files = screen.getByRole("region", { name: "Fichiers cités" });
-    fireEvent.click(within(files).getByText("Aperçu"));
+    fireEvent.click(screen.getByRole("button", { name: "ventes.xlsx" }));
+    const files = await screen.findByRole("dialog", { name: "ventes.xlsx" });
     expect(await within(files).findByRole("cell", { name: "Nord" }, { timeout: 5000 })).toBeInTheDocument();
     expect(within(files).getByRole("cell", { name: "134" })).toBeInTheDocument();
     expect(within(files).getByRole("columnheader", { name: "B" })).toBeInTheDocument();

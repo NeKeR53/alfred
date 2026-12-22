@@ -41,7 +41,6 @@ export const agent: typeof reference = {
   transcript: {
     from: (origin: string) => `Aus ${origin} · `,
     citedImages: "Zitierte Bilder",
-    citedFiles: "Zitierte Dateien",
     approvalRequired: "Freigabe erforderlich",
     connecting: "Verbindung wird hergestellt",
     writing: "Schreibt",
@@ -127,7 +126,8 @@ export const agent: typeof reference = {
     agentConversationFailed: (model: string, error: string) => `Agent-Unterhaltung über ${model}: ${error}`,
   },
   views: {
-    details: "Details",
+    details: "Aktivität",
+    profile: "Profil",
     fromView: (title: string) => `Aus der Ansicht „${title}“`,
     fromViewDetail: (title: string, view: string) =>
       `Nachricht, gesendet durch eine Aktion der Ansicht „${title}“ (${view}), im Namen des Benutzers.`,
@@ -375,12 +375,6 @@ export const agent: typeof reference = {
     continueWith: (harness: string) => `Mit ${harness} fortfahren`,
     gone: (harness: string) => `${harness}, von dieser Unterhaltung verwendet, ist nicht mehr installiert.`,
   },
-  plan: {
-    steps: { pending: "Offen", inProgress: "In Arbeit", completed: "Erledigt" },
-    label: "Schritte des Plans",
-    title: "Plan",
-    done: (done: number, total: number) => `${done} von ${total}`,
-  },
   pdf: {
     unavailable: "Vorschau nicht verfügbar",
     notRead: "Das Dokument konnte nicht gelesen werden.",
@@ -391,11 +385,9 @@ export const agent: typeof reference = {
     attachedImages: "Angehängte Bilder",
     image: "Bild",
     imageUnavailable: "Bild nicht verfügbar",
-    openNamed: (name: string) => `${name} öffnen`,
-    saveCopyOf: (name: string) => `Kopie von ${name} speichern…`,
     saveAs: "Speichern…",
-    preview: "Vorschau",
     previewOf: (name: string) => `Vorschau von ${name}`,
+    noPreview: "Keine Vorschau für diese Datei",
     desktopOnly: "Die Dateien des Agenten öffnen sich in der Desktop-App.",
     saveCopy: "Kopie speichern",
     copySaved: "Kopie gespeichert",

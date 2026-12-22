@@ -374,17 +374,17 @@ export const useShell = create<ShellState>((set, get) => ({
         set({ theme: resolved, themeFollowsSystem: theme === null });
       });
       const startedCollapsed = get().sidebarCollapsed;
-      // Les préférences du menu, lues ensemble. Sans profil gardé, `user` (sauf si déjà choisi entre-temps).
-      void preferences([SIDEBAR_KEY, PROFILE_KEY]).then((values) => {
+      // Les préférences du menu et les espaces récents, lus ensemble. Sans profil gardé, `user` (sauf si déjà choisi
+      // entre-temps).
+      const recent = preferences([SIDEBAR_KEY, PROFILE_KEY, RECENT_KEY]).then((values) => {
+        const spaces = values?.[RECENT_KEY];
+        if (Array.isArray(spaces) && get().recentSpaces.length === 0) set({ recentSpaces: spaces });
         const profile = values?.[PROFILE_KEY];
         if (isProfile(profile)) set({ profile });
         else if (get().profile === null) set({ profile: "user" });
         const collapsed = values?.[SIDEBAR_KEY];
         if (typeof collapsed === "boolean" && get().sidebarCollapsed === startedCollapsed)
           set({ sidebarCollapsed: collapsed });
-      });
-      const recent = preference<RecentSpace[]>(RECENT_KEY).then((spaces) => {
-        if (Array.isArray(spaces) && get().recentSpaces.length === 0) set({ recentSpaces: spaces });
       });
       listenToCore();
       void readCreatorAccess().catch((error: unknown) => console.warn("Droit de créer non lu :", error));
