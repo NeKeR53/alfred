@@ -120,7 +120,7 @@ fn a_card_delegate_keeps_the_card_perimeter_on_every_harness() {
                 assert!(has(&factures_text, "deny") && has(&rapports_text, "allow"), "{rules:?}");
             }
         }
-        // L’écoute du micro suit la case « Réunions » de l’agent.
+        // L’écoute du micro suit la case « Accès au micro » de l’agent.
         assert!(!crate::agent_roster::microphone(&state, &crate::agent_roster::agent_of(&state, &child)));
         // Sa charte : un délégué de Veille, avec tous ses droits.
         let charter = crate::agent_roster::bind(&state, &child, "veille").unwrap()["instructions"].as_str().unwrap().to_string();

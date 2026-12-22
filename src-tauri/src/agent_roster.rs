@@ -91,10 +91,19 @@ pub struct Definition {
     /// Limites d’une fiche écrite avant AP-95 : lues, jamais réécrites. Ses consignes les reprennent (`old_limits`).
     #[serde(skip_serializing)]
     pub without_asking: Option<Vec<String>>,
-    /// Capacités d’Alfred permises (AP-14, ids du catalogue des fonctionnalités). Absente (fiche d’avant AP-14) : les
-    /// capacités `default` du catalogue (`agent_capabilities::granted`).
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Cases « Accès à Alfred » d’une fiche écrite avant AP-100 : lues pour le micro (`microphone`), jamais réécrites.
+    #[serde(skip_serializing)]
     pub capabilities: Option<Vec<String>>,
+    /// Modules avec lesquels il travaille (AP-100), par leur identifiant : un guide, ils ne ferment rien.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub modules: Vec<String>,
+    /// Mode de permission du harnais (« Autorisations », AP-100) : `ask`, `auto`, `strict` ou `workspace`. Absent : celui
+    /// d’Alfred.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub autonomy: Option<String>,
+    /// « Accès au micro ». Toujours connu après la lecture (`read_custom`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub microphone: Option<bool>,
     /// Automatisations agentiques de l’espace qui le lancent.
     pub triggers: Vec<String>,
 }
@@ -166,7 +175,9 @@ impl Agent {
             "provider": self.definition.provider,
             "model": self.definition.model,
             "effort": self.definition.effort,
-            "capabilities": if self.built_in { Value::Null } else { json!(crate::agent_capabilities::granted(&self.definition)) },
+            "modules": if self.built_in { Value::Null } else { json!(self.definition.modules) },
+            "autonomy": self.definition.autonomy,
+            "microphone": if self.built_in { Value::Null } else { json!(self.definition.microphone.unwrap_or(false)) },
             "triggers": self.definition.triggers,
             "builtIn": self.built_in,
             "createdBy": self.created_by,
@@ -238,6 +249,8 @@ fn read_custom(space: &Space, id: &str) -> Option<(Definition, String, Option<St
     match serde_json::from_str::<Definition>(&text) {
         Ok(mut definition) => {
             definition.id = id.to_string();
+            let listens = definition.capabilities.as_ref().is_some_and(|list| list.iter().any(|id| id == "meetings"));
+            definition.microphone.get_or_insert(listens);
             let instructions = match &definition.without_asking {
                 Some(free) => old_limits::carried(free, &instructions),
                 None => instructions,
@@ -452,18 +465,19 @@ fn checked(state: &AppState, args: &Value, previous: Option<(&Definition, &str)>
             )));
         }
     }
-    let capabilities = match opt_arg::<Vec<String>>(args, "capabilities")? {
-        Some(list) => {
-            let known = crate::agent_capabilities::checkable();
-            if let Some(unknown) = list.iter().find(|id| !known.contains(id)) {
-                return Err(AppError::new(format!("Capacité inconnue : « {unknown} ».")));
-            }
-            // Dans l’ordre du catalogue, sans doublon.
-            Some(known.into_iter().filter(|id| list.contains(id)).collect())
-        }
-        None => previous.and_then(|p| p.capabilities.clone()),
+    let before = previous.map(|p| p.modules.as_slice()).unwrap_or_default();
+    let modules = match opt_arg::<Vec<String>>(args, "modules")? {
+        Some(wanted) => crate::agent_modules::checked(space, &wanted, before)?,
+        None => before.to_vec(),
     };
-    let definition = Definition { id, name, mission, icon, hue, skills: kept, provider, model, effort, without_asking: None, capabilities, triggers };
+    let autonomy = pick("autonomy", previous.map(|p| &p.autonomy))?;
+    if autonomy.as_deref().is_some_and(|mode| mode_label(mode).is_none()) {
+        return Err(AppError::new("Autorisations inconnues : ask, auto, strict ou workspace."));
+    }
+    // Une fiche d’avant AP-100 dit son micro par la case « Réunions ».
+    let former = opt_arg::<Vec<String>>(args, "capabilities")?.map(|list| list.iter().any(|id| id == "meetings"));
+    let microphone = opt_arg::<bool>(args, "microphone")?.or(former).unwrap_or(previous.is_none_or(|p| p.microphone.unwrap_or(false)));
+    let definition = Definition { id, name, mission, icon, hue, skills: kept, provider, model, effort, without_asking: None, capabilities: None, modules, autonomy, microphone: Some(microphone), triggers };
     Ok((definition, instructions))
 }
 
@@ -548,7 +562,6 @@ fn excerpt(text: &str, limit: usize) -> String {
 /// entière d’un nouvel agent. `names` donne le nom d’une automatisation.
 fn change_lines(before: Option<(&Definition, &str)>, after: (&Definition, &str), names: &dyn Fn(&str) -> String) -> Vec<String> {
     let (definition, instructions) = after;
-    let granted = crate::agent_capabilities::granted(definition);
     let Some((old, old_instructions)) = before else {
         let mut lines = vec![crate::i18n::fr(format!("Mission : {}", definition.mission))];
         if !instructions.trim().is_empty() {
@@ -557,8 +570,11 @@ fn change_lines(before: Option<(&Definition, &str)>, after: (&Definition, &str),
         if !definition.skills.is_empty() {
             lines.push(crate::i18n::fr(format!("Skills : {}", joined(&definition.skills))));
         }
-        if !granted.is_empty() {
-            lines.push(crate::i18n::fr(format!("Capacités d’Alfred : {}", joined(&granted))));
+        if !definition.modules.is_empty() {
+            lines.push(crate::i18n::fr(format!("Modules : {}", joined(&definition.modules))));
+        }
+        if let Some(mode) = definition.autonomy.as_deref().and_then(mode_label) {
+            lines.push(crate::i18n::fr(format!("Autorisations : {mode}")));
         }
         let triggers: Vec<String> = definition.triggers.iter().map(|id| names(id)).collect();
         if !triggers.is_empty() {
@@ -584,7 +600,6 @@ fn change_lines(before: Option<(&Definition, &str)>, after: (&Definition, &str),
     }
     let now_triggers: Vec<String> = definition.triggers.iter().map(|id| names(id)).collect();
     let old_triggers: Vec<String> = old.triggers.iter().map(|id| names(id)).collect();
-    let old_granted = crate::agent_capabilities::granted(old);
     let mut both = |gained: Vec<String>, lost: Vec<String>, more: &dyn Fn(String) -> String, less: &dyn Fn(String) -> String| {
         if !gained.is_empty() {
             lines.push(more(joined(&gained)));
@@ -600,10 +615,10 @@ fn change_lines(before: Option<(&Definition, &str)>, after: (&Definition, &str),
         &|list| crate::i18n::fr(format!("Skills en moins : {list}")),
     );
     both(
-        added(&granted, &old_granted),
-        added(&old_granted, &granted),
-        &|list| crate::i18n::fr(format!("Capacités en plus : {list}")),
-        &|list| crate::i18n::fr(format!("Capacités en moins : {list}")),
+        added(&definition.modules, &old.modules),
+        added(&old.modules, &definition.modules),
+        &|list| crate::i18n::fr(format!("Modules en plus : {list}")),
+        &|list| crate::i18n::fr(format!("Modules en moins : {list}")),
     );
     both(
         added(&now_triggers, &old_triggers),
@@ -611,6 +626,13 @@ fn change_lines(before: Option<(&Definition, &str)>, after: (&Definition, &str),
         &|list| crate::i18n::fr(format!("Lancé aussi par : {list}")),
         &|list| crate::i18n::fr(format!("Plus lancé par : {list}")),
     );
+    if old.autonomy != definition.autonomy {
+        let mode = definition.autonomy.as_deref().and_then(mode_label).unwrap_or(crate::i18n::fr("Celles d’Alfred"));
+        lines.push(crate::i18n::fr(format!("Autorisations : {mode}")));
+    }
+    if old.microphone != definition.microphone {
+        lines.push(if definition.microphone == Some(true) { crate::i18n::fr("Accès au micro donné") } else { crate::i18n::fr("Accès au micro retiré") }.into());
+    }
     if old.icon() != definition.icon() || (&old.icon, &old.hue) != (&definition.icon, &definition.hue) {
         lines.push(crate::i18n::fr("Icône changée").into());
     }
@@ -626,8 +648,7 @@ fn change_lines(before: Option<(&Definition, &str)>, after: (&Definition, &str),
 /// Champs qu’un nouvel agent doit recevoir : ce qui n’est pas donné ne se devine pas, et l’agent serait incomplet.
 const SETUP: [&str; 2] = ["instructions", "skills"];
 
-/// Réglages d’un nouvel agent : refusés s’il en manque, avec ce qui manque ; ses capacités non données
-/// sont toutes accordées (AP-44). Une extension garde ceux de l’agent.
+/// Réglages d’un nouvel agent : refusés s’il en manque, avec ce qui manque. Une extension garde ceux de l’agent.
 pub fn completed(state: &AppState, args: &Value) -> AppResult<Value> {
     let id = opt_arg::<String>(args, "id")?.or(opt_arg::<String>(args, "name")?.map(|name| crate::space::slug(&name)));
     let known = match id {
@@ -645,11 +666,7 @@ pub fn completed(state: &AppState, args: &Value) -> AppResult<Value> {
             missing.join(", ")
         )));
     }
-    let mut full = args.clone();
-    if absent("capabilities") {
-        full["capabilities"] = json!(crate::agent_capabilities::checkable());
-    }
-    Ok(full)
+    Ok(args.clone())
 }
 
 /// `propose_agent` : crée l’agent ou étend sa fiche, actif tout de suite, quel que soit l’appelant (Alfred, un agent, un
@@ -697,9 +714,13 @@ pub fn propose(state: &AppState, conversation: &str, args: &Value) -> AppResult<
         "agent:notice",
         json!({ "title": crate::i18n::tr(&title), "description": crate::i18n::tr("Sa fiche se change dans Réglages › Agents.") }),
     );
+    // Un oubli se signale, il ne se refuse pas (AP-101).
+    let hint = (existing.is_none() && args.get("modules").is_none_or(Value::is_null))
+        .then_some("Aucun module sur sa fiche : si sa mission en utilise un, attache-le (`alfred attach_module`).");
     Ok(json!({
         "id": definition.id,
         "status": "active",
+        "hint": hint,
         "next": format!("C’est fait : l’agent « {} » travaille avec cette fiche. Dis-le en une phrase, avec ce qu’il fera et quand ; rien ne tourne quand Alfred est fermé.", definition.name),
     }))
 }
@@ -792,12 +813,17 @@ pub fn bind(state: &AppState, conversation: &str, agent: &str) -> AppResult<Valu
         "provider": definition.provider,
         "model": definition.model,
         "effort": definition.effort,
+        "autonomy": definition.autonomy,
     }))
 }
 
 /// Le script gardé de cet agent tourne-t-il en « Ne jamais demander » dans un passage ? Oui si c’est le mode d’Alfred, ou
-/// celui du fil de l’agent : ce qui marche à l’essai dans son fil marche aussi dans l’automatisation (AP-99).
+/// celui du fil de l’agent : ce qui marche à l’essai dans son fil marche aussi dans l’automatisation (AP-99). Une fiche avec ses
+/// autorisations décide seule, comme pour tout passage (AP-100).
 pub fn passage_is_free(state: &AppState, agent: &str) -> bool {
+    if let Some(card) = card_autonomy(state, agent) {
+        return card == "auto";
+    }
     let own = || -> Option<String> {
         let space = state.space().ok()?;
         lock_db(state)
@@ -816,7 +842,7 @@ pub fn passage_is_free(state: &AppState, agent: &str) -> bool {
     default_autonomy(state) == "auto" || own().as_deref() == Some("auto")
 }
 
-/// Mode d’Alfred, donc de tout agent (AP-68) : celui de son fil, sinon celui d’une conversation neuve (`agents.defaults`,
+/// Mode d’Alfred, donc de tout agent dont la fiche n’en dit pas (AP-68, AP-100) : celui de son fil, sinon celui d’une conversation neuve (`agents.defaults`,
 /// réglage de la coquille). Une limite posée sur le seul fil d’Alfred ne vaut pas pour les autres. Même règle dans
 /// `alfredAutonomy` (`threadActions.ts`).
 pub fn default_autonomy(state: &AppState) -> String {
@@ -840,8 +866,38 @@ pub fn default_autonomy(state: &AppState) -> String {
     saved.and_then(|saved| saved["autonomy"].as_str().map(str::to_owned)).unwrap_or_else(|| "ask".into())
 }
 
+/// Nom d’un mode de permission, comme sur l’écran ; `None` : mode inconnu.
+fn mode_label(mode: &str) -> Option<&'static str> {
+    Some(match mode {
+        "ask" => crate::i18n::fr("Demander hors de ses dossiers"),
+        "auto" => crate::i18n::fr("Ne jamais demander"),
+        "strict" => crate::i18n::fr("Toujours demander"),
+        "workspace" => crate::i18n::fr("Seulement dans son dossier"),
+        _ => return None,
+    })
+}
+
+/// « Autorisations » de la fiche (AP-100) ; `None` : celles d’Alfred.
+pub fn card_autonomy(state: &AppState, agent: &str) -> Option<String> {
+    find(state, agent).ok().flatten()?.definition.autonomy.filter(|mode| mode_label(mode).is_some())
+}
+
+/// Mode appliqué dans une conversation enregistrée : celui choisi sous sa saisie, sinon celui de la fiche de son agent,
+/// sinon le sien. Une page, un module, un passage et un délégué gardent le leur. Même règle dans `appliedAutonomy`
+/// (`src/features/agent/autonomy.ts`).
+pub fn applied_autonomy(state: &AppState, conversation: &Value) -> Option<String> {
+    let own = conversation["autonomyOwn"] == json!(true) || ["origin", "module", "parent"].iter().any(|key| !conversation[*key].is_null());
+    let agent = conversation["agent"].as_str().filter(|_| !own);
+    agent.and_then(|agent| card_autonomy(state, agent)).or_else(|| conversation["autonomy"].as_str().map(str::to_owned))
+}
+
+/// Accès au micro d’un agent, la seule permission qu’Alfred garde : Alfred et Builder, et une fiche qui le donne.
+pub fn microphone(state: &AppState, agent: &str) -> bool {
+    built_in_id(agent) || find(state, agent).ok().flatten().is_some_and(|found| found.definition.microphone == Some(true))
+}
+
 /// Rattache le délégué d’une tâche à l’agent qui la mène (AP-22), par le cœur et avant sa première session : sa fiche
-/// le borne (skills, dossiers, capacités, permissions) sans attendre la coquille. Une fiche qui ne peut pas travailler
+/// le borne (skills, dossiers, autorisations) sans attendre la coquille. Une fiche qui ne peut pas travailler
 /// refuse le délégué, qui ne part jamais sans elle.
 pub fn bind_delegate(state: &AppState, conversation: &str, agent: &str) -> AppResult<()> {
     usable(state, agent)?;
@@ -943,10 +999,13 @@ fn instructions_for(space: &Space, agent: &Agent, delegate: bool) -> String {
             "Pour demander : `alfred ask_user`, un élément avec `show` et son `action` (« Envoyer »), puis attends la réponse « Accord : … »."
         }
     ));
+    if !definition.modules.is_empty() {
+        lines.push(format!("Tes modules : {}. Commence par eux ; un autre module sert si la demande le veut.", definition.modules.join(", ")));
+    }
     lines.push("Fonctions de l’espace : `alfred api` pour leurs types, puis `alfred run`.".into());
     lines.push("Toutes les capacités d’Alfred te sont ouvertes (documents, réunions, recherche, notifications, tâches de fond…) : `alfred guide capacites` dit comment t’en servir.".into());
-    if !hears(definition) {
-        lines.push("Sauf l’écoute du micro (`alfred meeting_start`) : la case « Réunions » de ta fiche est décochée.".into());
+    if definition.microphone != Some(true) {
+        lines.push("Sauf l’écoute du micro (`alfred meeting_start`) : la case « Accès au micro » de ta fiche est décochée.".into());
     }
     if delegate {
         lines.extend(delegate_lines(space, agent));
@@ -1235,17 +1294,6 @@ pub fn claim_lateral(state: &AppState) -> AppResult<Value> {
 // Outils des agents
 // ---------------------------------------------------------------------------------------------------------------
 
-/// La case « Réunions » de la fiche.
-fn hears(definition: &Definition) -> bool {
-    crate::agent_capabilities::granted(definition).iter().any(|capability| capability == "meetings")
-}
-
-/// L’agent peut-il allumer le micro (`meeting_start`) ? Alfred et Builder oui ; un agent à fiche, si sa case
-/// « Réunions » est cochée. C’est la seule case de la fiche qu’Alfred applique lui-même (AP-101).
-pub fn microphone(state: &AppState, agent: &str) -> bool {
-    agent == ALFRED || agent == BUILDER || find(state, agent).ok().flatten().is_some_and(|found| hears(&found.definition))
-}
-
 /// Pour les tests des autres domaines : `conversation` est tenue par `agent`.
 #[cfg(test)]
 pub fn bind_for_test(state: &AppState, conversation: &str, agent: &str) {
@@ -1309,16 +1357,17 @@ fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> 
 /// Outils des agents : les mêmes pour tous, délégué et passage d’automatisation compris (AP-101).
 pub fn tools() -> Vec<Value> {
     vec![
-        tool("agents", "Liste les agents d’Alfred : identifiant, nom, mission, état (`valid`, ou `unreadable` : fiche illisible), ses tâches en cours (`doing` : quoi, étape, depuis quand) ; pour chaque fiche, ses consignes, skills, capacités et les automatisations qui la lancent (déclencheur, compte suivi, consigne). Avant de créer un agent, regarde si l’un d’eux couvre déjà le domaine.", json!({}), &[]),
+        tool("agents", "Liste les agents d’Alfred : identifiant, nom, mission, état (`valid`, ou `unreadable` : fiche illisible), ses tâches en cours (`doing` : quoi, étape, depuis quand) ; pour chaque fiche, ses consignes, skills, modules, autorisations (`autonomy`, absentes : celles d’Alfred), accès au micro et les automatisations qui la lancent (déclencheur, compte suivi, consigne). Avant de créer un agent, regarde si l’un d’eux couvre déjà le domaine.", json!({}), &[]),
         tool(
             "propose_agent",
-            "Propose un agent : nouvel agent, ou `id` d’un agent existant à étendre. Pour une tâche récurrente qui lit, juge ou rédige (« à chaque mail, prépare un brouillon ») : `alfred guide automatiser`. Si un agent couvre déjà le domaine (`alfred agents` : mission, comptes, automatisations), étends-le, jamais de doublon ; sinon un nouvel agent. Crée d’abord l’automatisation (`create_automation`, action `agent`), puis nomme-la dans `triggers` (celles dont il est `owner` y sont mises d’office). Questions utiles d’abord, une à la fois : sur quoi, quand, et s’il envoie seul ou demande avant ; pas celles dont tu connais la réponse. Règle le reste seul : un nouvel agent exige `instructions` et `skills` ; `capabilities` omis : il a toutes les capacités, ne les réduis que si l’utilisateur le demande. « Pas d’envoi sans mon autorisation » s’écrit dans `instructions`, avec les mots de l’utilisateur. L’agent est actif tout de suite (`status: active`), sans carte ni validation, quel que soit le mode ; ses automatisations le sont depuis leur création. Fiche : `name`, `mission` (une phrase), `instructions` (ses consignes, en Markdown ; sur un agent existant, elles remplacent les anciennes : reprends tout ce qui reste vrai, texte entier dans `agents/<id>/instructions.md`), `skills` (noms des skills qu’il peut utiliser, de l’espace ou du poste), `provider`/`model`/`effort` facultatifs, `capabilities` (capacités d’Alfred qu’il peut utiliser : réunions, documents, recherche… ; `alfred guide capacites` les liste), `triggers` (automatisations agentiques qui le lancent).",
+            "Propose un agent : nouvel agent, ou `id` d’un agent existant à étendre. Pour une tâche récurrente qui lit, juge ou rédige (« à chaque mail, prépare un brouillon ») : `alfred guide automatiser`. Si un agent couvre déjà le domaine (`alfred agents` : mission, comptes, automatisations), étends-le, jamais de doublon ; sinon un nouvel agent. Crée d’abord l’automatisation (`create_automation`, action `agent`), puis nomme-la dans `triggers` (celles dont il est `owner` y sont mises d’office). Questions utiles d’abord, une à la fois : sur quoi, quand, et s’il envoie seul ou demande avant ; pas celles dont tu connais la réponse. Règle le reste seul : un nouvel agent exige `instructions` et `skills` ; donne-lui aussi les `modules` de sa mission. « Pas d’envoi sans mon autorisation » s’écrit dans `instructions`, avec les mots de l’utilisateur. L’agent est actif tout de suite (`status: active`), sans carte ni validation, quel que soit le mode ; ses automatisations le sont depuis leur création. Fiche : `name`, `mission` (une phrase), `instructions` (ses consignes, en Markdown ; sur un agent existant, elles remplacent les anciennes : reprends tout ce qui reste vrai, texte entier dans `agents/<id>/instructions.md`), `skills` (noms des skills qu’il peut utiliser, de l’espace ou du poste), `modules` (identifiants des modules avec lesquels il travaille ; la liste remplace l’ancienne, `attach_module` en ajoute un), `provider`/`model`/`effort` facultatifs, `autonomy` (ses autorisations, seulement si l’utilisateur les dit : `auto` « Ne jamais demander », `ask` « Demander hors de ses dossiers », `strict` « Toujours demander », `workspace` « Seulement dans son dossier » ; sinon celles d’Alfred), `microphone` (accès au micro, donné d’office), `triggers` (automatisations agentiques qui le lancent).",
             json!({
                 "id": { "type": "string" }, "name": { "type": "string" }, "mission": { "type": "string" },
                 "icon": { "enum": icon_names(), "description": "Icône de son métier, montrée dans le menu et la pastille : la plus parlante." },
                 "instructions": { "type": "string" }, "skills": { "type": "array", "items": { "type": "string" } },
                 "provider": { "enum": PROVIDERS }, "model": { "type": "string" }, "effort": { "type": "string" },
-                "capabilities": { "type": "array", "items": { "enum": crate::agent_capabilities::checkable() } },
+                "autonomy": { "enum": ["auto", "ask", "strict", "workspace"] }, "microphone": { "type": "boolean" },
+                "modules": { "type": "array", "items": { "type": "string" } },
                 "triggers": { "type": "array", "items": { "type": "string" } },
             }),
             &["name", "mission"],
@@ -1335,6 +1384,12 @@ pub fn tools() -> Vec<Value> {
             "Écrit une note de ton carnet privé (`path` en .md, relatif au carnet ; `append: true` ajoute à la fin), ou garde un script (`scripts/<nom>.ts`).",
             json!({ "path": { "type": "string" }, "text": { "type": "string" }, "append": { "type": "boolean" } }),
             &["path", "text"],
+        ),
+        tool(
+            "attach_module",
+            "Attache un module à un agent (« attache Gmail à Photos »), ou le détache (`detach`) : fait tout de suite, sans carte. `module` : son identifiant ou son nom. Sa charte le nomme dès sa prochaine session. Dis-le en une phrase.",
+            json!({ "agent": { "type": "string", "description": "Identifiant de l’agent (`alfred agents`)." }, "module": { "type": "string" }, "detach": { "type": "boolean" } }),
+            &["agent", "module"],
         ),
         tool(
             "widen_agent",
@@ -1366,9 +1421,9 @@ pub fn tools() -> Vec<Value> {
     ]
 }
 
-const TOOL_NAMES: [&str; 8] = ["agents", "propose_agent", "widen_agent", "notebook_read", "notebook_write", "send_to_agent", "ask_agent", "tell_agent"];
+const TOOL_NAMES: [&str; 9] = ["agents", "propose_agent", "attach_module", "widen_agent", "notebook_read", "notebook_write", "send_to_agent", "ask_agent", "tell_agent"];
 
-/// `agents` : de quoi repérer l’agent qui couvre déjà un domaine (AP-18) : mission, consignes, skills, capacités,
+/// `agents` : de quoi repérer l’agent qui couvre déjà un domaine (AP-18) : mission, consignes, skills, modules,
 /// permissions, et les automatisations qui le lancent avec leur déclencheur (état et compte suivis, planning) et leur
 /// consigne.
 fn list_for_agent(state: &AppState) -> AppResult<Value> {
@@ -1414,7 +1469,9 @@ fn list_for_agent(state: &AppState) -> AppResult<Value> {
             if !agent.built_in {
                 entry["instructions"] = json!(excerpt(&agent.instructions, 600));
                 entry["skills"] = json!(covers.get(&definition.id).cloned().unwrap_or_default());
-                entry["capabilities"] = json!(crate::agent_capabilities::granted(definition));
+                entry["modules"] = json!(definition.modules);
+                entry["autonomy"] = json!(definition.autonomy);
+                entry["microphone"] = json!(definition.microphone);
                 // Celles qui le lancent, et celles dont il répond sans les nommer dans sa fiche (étape agent, `owner`).
                 let owned = automations.iter().filter(|automation| automation["owner"] == json!(definition.id));
                 let owned = owned.filter_map(|automation| automation["id"].as_str().map(str::to_string));
@@ -1477,6 +1534,7 @@ pub fn call(state: &AppState, conversation: &str, name: &str, args: &Value) -> O
     Some(match name {
         "agents" => list_for_agent(state),
         "propose_agent" => propose(state, conversation, args),
+        "attach_module" => crate::agent_modules::attach(state, conversation, args),
         "widen_agent" => widen::widen(state, conversation, args),
         "notebook_read" => notebook_read(state, conversation, args),
         "notebook_write" => notebook_write(state, conversation, args),
@@ -1585,7 +1643,7 @@ mod tests {
     #[test]
     fn a_card_proposed_by_an_agent_is_active_at_once() {
         let (state, _dir) = test_state();
-        let card = json!({ "name": "Comptable", "mission": "Range les factures.", "instructions": "", "skills": [] });
+        let card = json!({ "name": "Comptable", "mission": "Range les factures.", "instructions": "", "skills": [], "modules": [] });
         let proposed = propose(&state, "conv-1", &card).unwrap();
         assert_eq!(proposed["status"], "active", "{proposed}");
         let id = proposed["id"].as_str().unwrap();
@@ -1677,7 +1735,7 @@ mod tests {
         let text = bound["instructions"].as_str().unwrap();
         assert!(text.starts_with("Tu es Veille, un agent d’Alfred. Ta mission : Suit les relances clients."), "{text}");
         assert!(text.contains("Sois bref.") && text.contains("agis sans demander"), "{text}");
-        assert!(bound.get("autonomy").is_none(), "le mode est celui d’Alfred, pas celui de la fiche (AP-68)");
+        assert!(bound["autonomy"].is_null(), "sans autorisations sur la fiche, le mode est celui d’Alfred (AP-68)");
     }
 
     /// Construire reste le métier de Builder par consigne, plus par refus (garde-fous d’Alfred retirés le 2026-12-22) :
@@ -1944,7 +2002,7 @@ mod tests {
         assert_eq!(automation_status(&state, &automation), "active");
         let card = json!({
             "name": "Mails", "mission": "Prépare un brouillon pour chaque mail reçu sur alex@acme.fr.", "triggers": [automation],
-            "instructions": "Ton sobre.", "skills": [],
+            "instructions": "Ton sobre.", "skills": [], "modules": [],
         });
         let proposed = propose(&state, "c-new", &card).unwrap();
         assert_eq!(proposed["status"], "active", "{proposed}");
@@ -1979,7 +2037,7 @@ mod tests {
         .unwrap();
         assert_eq!(owned["status"], "active", "{owned}");
         let (launch, owned) = (launch["id"].as_str().unwrap(), owned["id"].as_str().unwrap());
-        let jira = json!({ "name": "Jira", "mission": "Ouvre et suit les tickets Jira.", "instructions": "", "skills": [] });
+        let jira = json!({ "name": "Jira", "mission": "Ouvre et suit les tickets Jira.", "instructions": "", "skills": [], "modules": [] });
         assert_eq!(propose(&state, "c-jira", &jira).unwrap()["status"], "active");
         assert_eq!(automation_status(&state, launch), "active");
         assert_eq!(automation_status(&state, owned), "active");
@@ -2022,7 +2080,7 @@ mod tests {
         // Automatisation confiée à l’agent par son seul responsable : elle tournera sous lui dès sa fiche.
         let automation = mail_automation(&state, "Relevé des mails");
         crate::automations::agent_save(&state, &json!({ "id": automation, "owner": "mails" })).unwrap();
-        let full = json!({ "name": "Mails", "mission": "Trie les mails.", "instructions": "Trie.", "skills": [], "capabilities": [] });
+        let full = json!({ "name": "Mails", "mission": "Trie les mails.", "instructions": "Trie.", "skills": [], "modules": [], "microphone": false });
         assert_eq!(completed(&state, &full).unwrap(), full, "un choix donné ne change pas");
         propose(&state, "c-solo", &full).unwrap();
         assert_eq!(automation_status(&state, &automation), "active");
@@ -2040,11 +2098,11 @@ mod tests {
             let state = state.clone();
             async move { crate::agent_tools::run_tool(&state, conversation, name, &args).await.unwrap() }
         };
-        let agent = |name: &str| json!({ "name": name, "mission": "Trie les mails.", "instructions": "Trie.", "skills": [] });
+        let agent = |name: &str| json!({ "name": name, "mission": "Trie les mails.", "instructions": "Trie.", "skills": [], "modules": [] });
         let made = tool("propose_agent", "c-direct", agent("Mails")).await;
         assert_eq!(made["status"], "active", "{made}");
         let mails = usable(&state, "mails").unwrap().definition;
-        assert_eq!(mails.capabilities, Some(crate::agent_capabilities::checkable()));
+        assert_eq!((mails.autonomy, mails.microphone), (None, Some(true)), "autorisations d’Alfred, micro donné (AP-100)");
 
         let cron = json!({ "kind": "cron", "cron": "0 8 * * *" });
         let action = json!({ "kind": "agent", "instruction": "Résume." });
@@ -2071,11 +2129,12 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_new_right_needs_no_card() {
         let (state, _dir) = test_state();
-        save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Trie.", "capabilities": [] })).unwrap();
+        save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Trie.", "microphone": false })).unwrap();
         crate::consents::TEST_AUTONOMY.lock().unwrap().push(("c-droits", crate::agents::session::Autonomy::Strict));
-        let more = json!({ "id": "mails", "capabilities": ["documents"] });
+        let more = json!({ "id": "mails", "microphone": true, "autonomy": "auto" });
         assert_eq!(propose(&state, "c-droits", &more).unwrap()["status"], "active");
-        assert_eq!(usable(&state, "mails").unwrap().definition.capabilities, Some(vec!["documents".to_string()]));
+        let card = usable(&state, "mails").unwrap().definition;
+        assert_eq!((card.microphone, card.autonomy.as_deref()), (Some(true), Some("auto")));
     }
 
     /// Un script gardé se range, se liste et se relit (AP-84) ; ailleurs que dans `scripts/`, il est refusé.
@@ -2102,7 +2161,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("SKILL.md"), "---\nname: olk\ndescription: Mails et agenda.\n---\n").unwrap();
         save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Trie.", "skills": ["olk"] })).unwrap();
-        let agenda = json!({ "name": "Agenda", "mission": "Lit l’agenda.", "instructions": "", "skills": ["olk"] });
+        let agenda = json!({ "name": "Agenda", "mission": "Lit l’agenda.", "instructions": "", "skills": ["olk"], "modules": [] });
         assert!(completed(&state, &agenda).is_ok());
     }
 
@@ -2130,7 +2189,7 @@ mod tests {
         assert!(names.iter().all(|name| !name.contains("approve") && !name.contains("validate")), "{names:?}");
         assert!(!COMMANDS.contains(&"roster.approve") && !COMMANDS.contains(&"roster.decline"));
         let automation = mail_automation(&state, "Brouillon à chaque mail");
-        let card = json!({ "name": "Mails", "mission": "Prépare des brouillons.", "triggers": [automation], "instructions": "", "skills": [] });
+        let card = json!({ "name": "Mails", "mission": "Prépare des brouillons.", "triggers": [automation], "instructions": "", "skills": [], "modules": [] });
         propose(&state, "c-solo", &card).unwrap();
         crate::automations::agent_save(&state, &json!({ "id": automation, "action": { "kind": "agent", "instruction": "Envoie les réponses toi-même." } })).unwrap();
         assert_eq!(automation_status(&state, &automation), "active");

@@ -1,6 +1,6 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../lib/native");
 // Le magasin de la coquille lit le thème du système à son chargement ; jsdom n’a pas `matchMedia`.
@@ -14,6 +14,7 @@ vi.hoisted(() => {
 });
 
 import { invoke, onNativeEvent } from "../../lib/native";
+import type { Snapshot } from "../../lib/types";
 import { agentEntries } from "../../shell/agentZone";
 import { useShell } from "../../shell/store";
 import type { ConversationHeader } from "../agent/model";
@@ -213,7 +214,7 @@ describe("Réglages › Agent : vos agents", () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     renderWithSocle(<AgentForm initial={veille} onClose={onClose} />);
-    const field = await screen.findByRole("combobox", { name: /Skills autorisés/ });
+    const field = await screen.findByRole("combobox", { name: /^Skills/ });
     await waitFor(() => expect(screen.queryByText("Lecture des skills…")).toBeNull());
     await user.click(field);
     await user.keyboard("{ArrowDown}");
@@ -230,28 +231,30 @@ describe("Réglages › Agent : vos agents", () => {
     expect(calls.find((call) => call.command === "roster.save")?.args).toMatchObject({ skills: ["gog"] });
   });
 
-  it("une nouvelle fiche a tous les accès, sans champ « Limites » (AP-44, AP-95) ; l’icône suit le métier", async () => {
+  it("une nouvelle fiche marche sans rien cocher, sans champ « Limites » (AP-95, AP-100) ; l’icône suit le métier", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     renderWithSocle(<AgentForm onClose={onClose} />);
-    // Rien n’est replié. Les accès viennent du catalogue : là tout de suite, même quand les services ne répondent pas.
+    // Rien n’est replié.
     expect(screen.queryByRole("button", { name: "Options avancées" })).toBeNull();
-    expect(screen.getByRole("button", { name: /Base de données/ })).toBeTruthy();
+    // Rien à cocher : « Accès à Alfred » a disparu, le micro est donné, les autorisations sont celles d’Alfred (AP-100).
+    expect(screen.queryByText(/Accès à Alfred|Base de données|Services en ligne/)).toBeNull();
+    expect(screen.getByRole("checkbox", { name: "Accès au micro" })).toHaveProperty("checked", true);
+    expect(screen.getByRole("button", { name: /Celles d’Alfred/ })).toBeTruthy();
     expect(screen.queryByText("Mémoire")).toBeNull();
     await user.type(screen.getByRole("textbox", { name: /Nom/ }), "Scribe");
     await user.type(screen.getByRole("textbox", { name: /Mission/ }), "Prend les notes des réunions.");
     expect(screen.getByRole("radio", { name: "Micro" })).toHaveProperty("checked", true);
-    await user.click(screen.getByRole("button", { name: /Base de données/ }));
     await user.click(screen.getByRole("button", { name: "Enregistrer" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    const saved = calls.find((call) => call.command === "roster.save")?.args as { capabilities: string[] };
+    const saved = calls.find((call) => call.command === "roster.save")?.args;
     // Ni limite ni accord sur la fiche (AP-95), Codex compris.
     expect(saved).not.toHaveProperty("withoutAsking");
     expect(screen.queryByText(/Limites|Demander avant/)).toBeNull();
     // Pas choisie à la main : le cœur la tire du métier.
     expect(saved).not.toHaveProperty("icon");
-    expect(saved.capabilities).toContain("meetings");
-    expect(saved.capabilities).not.toContain("db");
+    expect(saved).not.toHaveProperty("capabilities");
+    expect(saved).toMatchObject({ modules: [], autonomy: null, microphone: true });
   });
 
   it("une icône choisie part avec la fiche", async () => {
@@ -413,10 +416,59 @@ describe("Réglages › Agent : vos agents", () => {
     expect(calls.find((call) => call.command === "roster.save")?.args).toMatchObject({ triggers: ["releve"] });
   });
 
-  it("une fiche existante montre ses capacités cochées, pas celles d’office", async () => {
-    renderWithSocle(<AgentForm initial={{ ...veille, capabilities: ["documents"] }} onClose={() => {}} />);
-    expect(screen.getByRole("button", { name: /Documents/ })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Base de données/ })).toBeNull();
+  it("les autorisations sont celles d’Alfred d’office ; un choix part avec la fiche (AP-100)", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    renderWithSocle(<AgentForm initial={{ ...veille, microphone: false }} onClose={onClose} />);
+    expect(screen.getByRole("checkbox", { name: "Accès au micro" })).toHaveProperty("checked", false);
+    await user.click(screen.getByRole("button", { name: /Celles d’Alfred/ }));
+    await user.click(await screen.findByRole("option", { name: "Ne jamais demander" }));
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(calls.find((call) => call.command === "roster.save")?.args).toMatchObject({
+      autonomy: "auto",
+      microphone: false,
+    });
+  });
+
+  describe("modules attachés (AP-100)", () => {
+    const module = (id: string, name: string) => ({ id, name, code: "" }) as unknown as Snapshot["modules"][number];
+    const saved = () => calls.find((call) => call.command === "roster.save")?.args;
+    beforeEach(() => {
+      const modules = [module("gmail", "Gmail"), module("histoires", "Histoires")];
+      useShell.setState({ snapshot: { path: "/e", name: "E", modules } as unknown as Snapshot });
+    });
+    afterEach(() => useShell.setState({ snapshot: null }));
+    const choose = async (user: ReturnType<typeof userEvent.setup>, name: RegExp) => {
+      await user.click(screen.getByRole("combobox", { name: /^Modules/ }));
+      await user.keyboard("{ArrowDown}");
+      await user.click(await screen.findByRole("option", { name }));
+      await user.keyboard("{Escape}");
+    };
+
+    it("un module choisi part avec la fiche ; le secret muet ne bloque rien", async () => {
+      const other = vi.mocked(invoke).getMockImplementation();
+      vi.mocked(invoke).mockImplementation((command, args) =>
+        command === "ai.secret.list" ? new Promise(() => {}) : (other?.(command, args) as Promise<never>),
+      );
+      const user = userEvent.setup();
+      const onClose = vi.fn();
+      renderWithSocle(<AgentForm initial={{ ...veille, modules: ["histoires"] }} onClose={onClose} />);
+      await choose(user, /Gmail/);
+      await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(saved()).toMatchObject({ modules: ["histoires", "gmail"] });
+    });
+
+    it("un module désinstallé reste sur la fiche et se dit", async () => {
+      const user = userEvent.setup();
+      const onClose = vi.fn();
+      renderWithSocle(<AgentForm initial={{ ...veille, modules: ["gmail", "parti"] }} onClose={onClose} />);
+      expect(screen.getByText("« parti » n’est plus dans l’espace.")).toBeTruthy();
+      await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(saved()).toMatchObject({ modules: ["gmail", "parti"] });
+    });
   });
 });
 

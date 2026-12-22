@@ -1,6 +1,6 @@
 # Fiche d’un agent : ce qu’il utilise, où il travaille, son mode
 
-**Statut : PROPOSITION (2026-12-22), à valider. Rien n’est livré.** Planche : `maquette.png` (`maquette.html`, autonome) ;
+**Statut : VALIDÉ par Alexandre (2026-12-22), réalisé : AP-100 de `docs/agents-et-pastille.md`.** Planche : `maquette.png` (`maquette.html`, autonome) ;
 la seule fiche : `fiche.png`. `/design check` : prévu (`ComboBox` multiple, `Select`, `Checkbox` de socle-ui 7.14.3).
 
 Remplace la première proposition du même jour, où un module non attaché était refusé. Nouvelle règle d’Alexandre : « Zéro
@@ -10,7 +10,8 @@ garde-fou dans Alfred. […] C’est le harnais qui décide, pas Alfred. »
 
 | Champ | Ce qu’il dit | Qui l’applique |
 | --- | --- | --- |
-| Skills, Modules | Avec quoi l’agent travaille | Personne : c’est un guide, écrit dans ses consignes |
+| Skills | Les skills accessibles ; un skill non coché ne l’est pas | Le harnais, par sa configuration |
+| Modules | Avec quoi l’agent travaille | Personne : c’est un guide, écrit dans ses consignes |
 | Dossiers | Où il travaille | Le harnais |
 | Autorisations | Ce qu’il fait sans demander | Le harnais |
 | Accès au micro | S’il peut lancer l’écoute | Alfred : la seule exception, confirmée par Alexandre |
@@ -38,6 +39,6 @@ dossier ». D’office : « Celles d’Alfred », donc rien ne change pour les a
 | Module désinstallé | Il reste sur la fiche, avec une ligne qui le dit. |
 | Module secret | Hors de cette planche : la règle des modèles secrets reste, sauf avis contraire. |
 
-## À trancher
+## Tranché
 
-Agent neuf : « Accès au micro » coché, comme « Réunions » aujourd’hui (montré), ou décoché ?
+Agent neuf : « Accès au micro » coché. Fiche existante : son réglage actuel.

@@ -2811,7 +2811,7 @@ Règle d’Alexandre (2026-12-22) : « Je te dis zéro garde-fou, juste je dis l
 permissions du harnais. […] C’est le harnais qui décide, pas Alfred. »
 
 - **Outils.** Un agent, son délégué, son passage d’automatisation et sa revue ont la même liste qu’Alfred. Aucun refus à l’appel.
-- **Capacités de la fiche.** Elles ne ferment plus rien, sauf « Réunions » pour `meeting_start` (le micro).
+- **Capacités de la fiche.** Elles ne ferment plus rien, sauf « Accès au micro » (AP-100) pour `meeting_start`.
 - **Skills non cochés.** Claude Code et OpenCode ne les ferment plus, comme Codex depuis AP-96. Ils ne sont pas proposés.
 - **Fichiers.** Les outils du cœur lisent tout chemin ; le harnais borne les siens.
 - **Délégation.** Un délégué délègue. Personne ne le relance : il attend ses tâches dans son tour, elles s’arrêtent avec lui, et ses
@@ -2823,6 +2823,33 @@ permissions du harnais. […] C’est le harnais qui décide, pas Alfred. »
 - **Contre le retour.** `AGENTS.md` porte la règle ; `tests_sans_garde_fou.rs` la contrôle.
 
 Remplace AP-24, AP-25 (limites), la clôture d’AP-6 et d’AP-14, et les plafonds d’AP-16. Détail : `docs/garde-fous.md`.
+
+### AP-100. La fiche dit les skills, les modules, les autorisations et le micro
+
+*Remplace « Accès à Alfred » (AP-14, AP-55, AP-95) et complète AP-68 : le mode peut aussi venir de la fiche.*
+
+Demandes (2026-12-22) : attacher un agent à un skill et à un module ; puis « Zéro garde-fou dans Alfred. […] C’est le harnais qui
+décide, pas Alfred. » Fiche validée le même jour : `docs/maquettes/agent-modules/`.
+
+- **Skills.** Un skill coché est accessible dans le harnais. Un skill non coché ne l’est pas : le harnais le ferme par sa
+  configuration. Alfred ne refuse rien lui-même.
+- **Modules.** Ils guident l’agent et ne ferment rien. Sa charte les nomme. Il commence par eux, et en utilise un autre si la demande
+  le veut. Un module désinstallé reste sur la fiche, avec une ligne qui le dit.
+- **Attacher en parlant.** `alfred attach_module` change la fiche tout de suite. `propose_agent` accepte `modules`, `autonomy` et
+  `microphone`. Sans `modules`, la réponse le signale ; rien n’est refusé.
+- **Autorisations.** Les quatre modes de la conversation, ou « Celles d’Alfred » (d’office, `autonomy` absent). Même règle dans le cœur
+  (`agent_roster::applied_autonomy`) et à l’écran (`src/features/agent/autonomy.ts`) :
+
+| Où | Mode appliqué |
+| --- | --- |
+| Conversation de l’agent | Le choix fait sous la saisie, pour cette conversation ; sinon la fiche ; sinon Alfred |
+| Mission confiée par un autre agent | La fiche de l’agent visé ; sinon AP-68 |
+| Worker de l’agent | Celui de la conversation qui le lance |
+| Automatisation | La fiche ; sinon AP-68. « Toujours demander » devient « Seulement dans son dossier » : personne n’y répond |
+
+- **Micro.** « Accès au micro » est la seule chose qu’Alfred refuse. Coché pour un agent neuf. Une ancienne fiche garde son réglage :
+  coché si `capabilities` contient « meetings ». Une seule fonction décide : `agent_roster::microphone`.
+- **Anciennes fiches.** `capabilities` se lit encore, sans autre effet que le micro. Il part au prochain enregistrement.
 
 ## Ordre de réalisation
 
@@ -2888,6 +2915,7 @@ Remplace AP-24, AP-25 (limites), la clôture d’AP-6 et d’AP-14, et les plafo
 60. AP-98 : tous les agents dans la pastille dès l’ouverture, au même avatar qu’Alfred.
 61. AP-99 : un script lance la commande d’un skill comme le shell.
 62. AP-101 : zéro garde-fou dans Alfred, le harnais décide.
+63. AP-100 : la fiche dit les skills, les modules, les autorisations et le micro.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

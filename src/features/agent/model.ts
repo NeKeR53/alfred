@@ -170,6 +170,8 @@ export interface Conversation {
   /** Dossier de travail de la conversation. */
   cwd: string;
   autonomy: Autonomy;
+  /** Mode choisi sous la saisie : il passe avant celui de la fiche de l’agent (AP-100, `autonomy.ts`). */
+  autonomyOwn?: boolean;
   createdAt: number;
   updatedAt: number;
   archived: boolean;
@@ -667,6 +669,7 @@ function validHeader(value: unknown): boolean {
     typeof value.archived === "boolean" &&
     typeof value.unread === "boolean" &&
     typeof value.started === "boolean" &&
+    optional(value.autonomyOwn, (flag) => typeof flag === "boolean") &&
     optional(value.model, isString) &&
     optional(value.effort, isString) &&
     optional(value.sessionId, isString) &&

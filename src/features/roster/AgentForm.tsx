@@ -1,14 +1,14 @@
 /**
  * Fiche d’un agent (AP-6, AP-55), en modale depuis Réglages › Agents, dans l’ordre où on y pense : nom, icône, mission,
- * consignes, skills (de l’espace et du poste, sans import, AP-40 ; `agent_skill_fence.rs` refuse les autres), accès aux
- * capacités d’Alfred (AP-14), dossiers (AP-16, `AgentFolders.tsx`), automatisations et modèle. Tout est
- * visible, sans texte d’explication (AP-42). Un nouvel agent a tous les accès (AP-44). Ni limite ni
- * accord ici (AP-95) : une demande d’accord s’écrit dans les consignes, l’écriture suit l’autonomie. La mémoire n’est
- * pas un choix : elle est à tout agent. Enregistrer vaut accord (`roster.save`).
+ * consignes, skills (de l’espace et du poste, sans import, AP-40) et modules (AP-100), dossiers (AP-16,
+ * `AgentFolders.tsx`), autorisations et micro, automatisations, modèle. Les modules disent avec quoi il travaille, ils ne
+ * ferment rien. Un skill non coché est fermé par le harnais. Les autorisations sont le mode du harnais, celui d’Alfred d’office. Tout est visible, sans texte
+ * d’explication (AP-42). Une demande d’accord avant un envoi s’écrit dans les consignes (AP-95). Enregistrer vaut accord
+ * (`roster.save`).
  *
- * Chemin de chargement : la fiche s’affiche tout de suite avec les champs à saisir et les capacités (connues
- * d’avance : le catalogue) ; les skills et les automatisations se lisent en parallèle et remplissent leurs listes à
- * leur arrivée. Les modèles se lisent quand un harnais est choisi, une fois par lancement. Une liste qui ne répond pas laisse le reste de
+ * Chemin de chargement : la fiche s’affiche tout de suite avec les champs à saisir et les modules (l’espace ouvert, déjà
+ * en mémoire) ; les skills et les automatisations se lisent en parallèle et remplissent leurs listes à leur arrivée. Les
+ * modèles se lisent quand un harnais est choisi, une fois par lancement. Une liste qui ne répond pas laisse le reste de
  * la fiche utilisable ; une liste en panne se dit sous son libellé, jamais comme une liste vide.
  */
 import { useEffect, useState } from "react";
@@ -16,6 +16,7 @@ import {
   Alert,
   Avatar,
   Button,
+  Checkbox,
   ComboBox,
   FileUpload,
   type Hue,
@@ -34,23 +35,24 @@ import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { ALL_PROVIDERS, PROVIDER_LABEL, type Provider } from "../agent/harness";
+import { ALL_PROVIDERS, type Autonomy, PROVIDER_LABEL, type Provider } from "../agent/harness";
 import {
   modelOptionLabel,
   shownModelsOf,
   useAgentPreferences,
   useHarnessCatalog,
 } from "../agent/panel/agentPreferences";
+import { moduleSecret, useSecrets } from "../aiModels/secret";
 import type { AutomationItem, AutomationsList } from "../automations/api";
 import type { Skill, SkillsList } from "../skills/store";
 import { AgentFolders, useAgentFolders } from "./AgentFolders";
 import { AGENT_ICONS, AgentIcon } from "./agentIcon";
 import { automationsOf, isAgentRun } from "./automationsOf";
-import { AGENT_CAPABILITIES, DEFAULT_CAPABILITIES } from "./capabilities";
 import { guessIcon } from "./iconGuess";
 import type { RosterAgent } from "./store";
 
 const DEFAULT = "default";
+const AUTONOMIES: Autonomy[] = ["auto", "ask", "strict", "workspace"];
 
 /** D’où vient l’icône de l’agent (D-722) : la liste, le logo d’une marque, ou une image donnée. */
 type IconSource = "icon" | "logo" | "image";
@@ -160,7 +162,6 @@ function ModelField({
 export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose: () => void }) {
   const t = useT();
   const f = t.roster.form;
-  const features: Record<string, { label: string } | undefined> = t.creation.features.items;
   const icons: Record<string, string> = f.icons;
   const [name, setName] = useState(initial?.name ?? "");
   const [icon, setIcon] = useState<string>();
@@ -171,9 +172,9 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
   const [mission, setMission] = useState(initial?.mission ?? "");
   const [instructions, setInstructions] = useState(initial?.instructions ?? "");
   const [skills, setSkills] = useState<string[]>(initial?.skills ?? []);
-  const [capabilities, setCapabilities] = useState<string[]>(
-    initial?.capabilities ?? [...(initial ? DEFAULT_CAPABILITIES : AGENT_CAPABILITIES)],
-  );
+  const [modules, setModules] = useState<string[]>(initial?.modules ?? []);
+  const [autonomy, setAutonomy] = useState<string>(initial?.autonomy ?? DEFAULT);
+  const [microphone, setMicrophone] = useState(initial?.microphone ?? !initial);
   const [provider, setProvider] = useState<string>(initial?.provider ?? DEFAULT);
   const [model, setModel] = useState(initial?.model ?? "");
   const [triggers, setTriggers] = useState<string[]>(initial?.triggers ?? []);
@@ -202,6 +203,16 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
     triggers,
   );
   const folders = useAgentFolders(initial?.id);
+  const installed = useShell((state) => state.snapshot?.modules);
+  const secrets = useSecrets((state) => state.listing);
+  // La mention « Secret » arrive en arrière-plan ; sans réponse, les modules se choisissent quand même.
+  useEffect(() => useSecrets.getState().refresh(), []);
+  const moduleChoices: Choice[] = (installed ?? []).map((module) => ({
+    id: module.id,
+    label: module.name || module.id,
+    ...(moduleSecret(secrets, module.id) ? { description: f.moduleSecret } : {}),
+  }));
+  const goneModules = installed ? modules.filter((id) => !installed.some((module) => module.id === id)) : [];
 
   const submit = async () => {
     setBusy(true);
@@ -215,7 +226,9 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
       mission: mission.trim(),
       instructions,
       skills,
-      capabilities,
+      modules,
+      autonomy: autonomy === DEFAULT ? null : (autonomy as Autonomy),
+      microphone,
       provider: provider === DEFAULT ? null : (provider as Provider),
       model: provider === DEFAULT || !model.trim() ? null : model.trim(),
       // Une automatisation agentique dont il est responsable le lance : la fiche la prend, sinon elle tourne sous Alfred.
@@ -243,7 +256,12 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
     setBusy(false);
   };
 
-  const listHelp = (state: Loadable<unknown[]>, loading: string, none: string, failed: (reason: string) => string) =>
+  const listHelp = (
+    state: Loadable<unknown[]>,
+    loading: string,
+    none: string | undefined,
+    failed: (reason: string) => string,
+  ) =>
     state.status === "loading"
       ? loading
       : state.status === "error"
@@ -365,16 +383,27 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
         description={listHelp(skillChoices, f.skillsLoading, f.skillsNone, f.skillsFailed)}
       />
       <ComboBox
-        label={f.capabilities}
+        label={f.modules}
         selectionMode="multiple"
-        items={withChecked(
-          AGENT_CAPABILITIES.map((id) => ({ id, label: features[id]?.label ?? id })),
-          capabilities,
-        )}
-        value={capabilities}
-        onChange={setCapabilities}
+        items={withChecked(moduleChoices, modules)}
+        value={modules}
+        onChange={setModules}
+        placeholder={f.modulesPlaceholder}
+        description={goneModules.length ? f.modulesGone(goneModules) : undefined}
       />
       <AgentFolders name={name} state={folders.state} draft={folders.draft} onChange={folders.edit} />
+      <Select
+        label={f.autonomy}
+        options={[
+          { id: DEFAULT, label: f.autonomyOfAlfred },
+          ...AUTONOMIES.map((id) => ({ id, label: t.agent.composer.autonomies[id] })),
+        ]}
+        value={autonomy}
+        onChange={(id) => setAutonomy(id ?? DEFAULT)}
+      />
+      <Checkbox isSelected={microphone} onChange={setMicrophone}>
+        {f.microphone}
+      </Checkbox>
       <ComboBox
         label={f.triggers}
         selectionMode="multiple"
@@ -382,7 +411,7 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
         value={[...new Set([...linkedIds, ...triggers])]}
         onChange={(chosen) => setTriggers(chosen.filter((id) => !linkedIds.includes(id)))}
         isLoading={automations.status === "loading"}
-        description={listHelp(automations, f.triggersLoading, f.triggersNone, f.triggersFailed)}
+        description={listHelp(automations, f.triggersLoading, undefined, f.triggersFailed)}
       />
       <Select
         label={f.provider}

@@ -6,14 +6,13 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { AGENT_CAPABILITIES, DEFAULT_CAPABILITIES } from "../src/features/roster/capabilities";
 
 const root = process.cwd();
 const read = (path: string) => readFileSync(join(root, path), "utf8");
 
 interface CatalogFeature {
   id: string;
-  agent?: { tools: string[]; default?: boolean; always?: boolean };
+  agent?: { tools: string[] };
   agentExcluded?: string;
 }
 
@@ -72,7 +71,6 @@ describe("capacités d’Alfred pour les agents", () => {
     ).toEqual([]);
     for (const feature of catalog.features) {
       if (feature.agent) expect(feature.agent.tools.length, feature.id).toBeGreaterThan(0);
-      if (feature.agent?.always) expect(feature.agent.default, `${feature.id} : always suffit`).toBeFalsy();
     }
   });
 
@@ -96,14 +94,18 @@ describe("capacités d’Alfred pour les agents", () => {
   });
 
   it("offre les réunions, la voix, la vision, les documents, la recherche, les notifications et les tâches de fond", () => {
-    for (const id of ["meetings", "voice", "vision", "documents", "search", "semantic", "notifications", "jobs"]) {
-      expect(AGENT_CAPABILITIES, id).toContain(id);
-    }
-    // La mémoire et les échanges entre agents sont à tous : pas de case sur la fiche.
-    expect(AGENT_CAPABILITIES).not.toContain("memory");
-    expect(AGENT_CAPABILITIES).not.toContain("agent");
-    // Une fiche d’avant AP-14 garde ce qu’elle avait ; les capacités nouvelles se cochent.
-    expect(DEFAULT_CAPABILITIES).toEqual(expect.arrayContaining(["db", "clients", "vision", "voice"]));
-    expect(DEFAULT_CAPABILITIES).not.toContain("meetings");
+    const offered = catalog.features.filter((feature) => feature.agent).map((feature) => feature.id);
+    expect(offered).toEqual(
+      expect.arrayContaining([
+        "meetings",
+        "voice",
+        "vision",
+        "documents",
+        "search",
+        "semantic",
+        "notifications",
+        "jobs",
+      ]),
+    );
   });
 });

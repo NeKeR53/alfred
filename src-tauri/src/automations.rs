@@ -2000,7 +2000,7 @@ fn conversation_problem(state: &AppState, space: &Space, id: &str, run: AgentRun
         Some(crate::i18n::fr(format!("la conversation « {title} » n’est pas une conversation de l’agent {agent}")))
     } else if data["archived"] == json!(true) {
         Some(crate::i18n::fr(format!("la conversation « {title} » est archivée")))
-    } else if page.is_none() && data["autonomy"].as_str() == Some("strict") {
+    } else if page.is_none() && crate::agent_roster::applied_autonomy(state, &data).as_deref() == Some("strict") {
         // AP-68 : un passage prend le mode de la conversation. Seul « Accord à chaque action » ne peut pas avancer sans
         // personne.
         Some(crate::i18n::fr(format!(

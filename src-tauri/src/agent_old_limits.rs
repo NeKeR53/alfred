@@ -7,7 +7,7 @@
 //! format, et la phrase ne revient alors plus, même retirée.
 //!
 //! Dans le doute, la phrase s’ajoute : une consigne en double gêne moins qu’une consigne perdue. « espace » et « ecoute » ne
-//! laissent rien : l’autonomie et la case « Réunions » les remplacent.
+//! laissent rien : l’autonomie et la case « Accès au micro » les remplacent.
 
 /// La demande d’accord avant un envoi. Un brouillon est un changement chez le service : la phrase le couvre.
 const SEND: &str = "Avant tout envoi ou changement chez un service (mail, message, ticket, publication), montre les destinataires, l’objet et le contenu exact, puis attends l’accord de l’utilisateur. Toute retouche redemande son accord. Une mission confiée ne vaut pas cet accord.";

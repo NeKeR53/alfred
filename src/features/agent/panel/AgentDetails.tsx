@@ -49,6 +49,7 @@ import {
   rosterStore,
   workingAgents,
 } from "../../roster/store";
+import { appliedAutonomy, cardAutonomy } from "../autonomy";
 import { useConversationTasks, useToday } from "../ConversationList";
 import { PROVIDER_LABEL } from "../harness/types";
 import { formatDateTimeShort } from "../lib/delivery";
@@ -118,7 +119,7 @@ function settingsOf(card: RosterAgent, thread: ConversationHeader | undefined) {
   return {
     provider: thread?.provider ?? card.provider ?? undefined,
     model: thread?.model ?? card.model ?? undefined,
-    autonomy: thread?.autonomy ?? alfredAutonomy(),
+    autonomy: thread ? appliedAutonomy(thread, [card]) : (cardAutonomy(card.id, [card]) ?? alfredAutonomy()),
   };
 }
 
@@ -214,8 +215,8 @@ function Access({ card, sandbox, settings }: { card: RosterAgent; sandbox: strin
   const p = useT().agentPanel;
   const a = p.access;
   const folders = useAgentFolders(card.builtIn ? undefined : card.id);
-  const features = messages().creation.features.items as Record<string, { label: string }>;
-  const capabilities = [...new Set((card.capabilities ?? []).map((id) => features[id]?.label ?? id))];
+  const installed = useShell((state) => state.snapshot?.modules);
+  const modules = (card.modules ?? []).map((id) => installed?.find((module) => module.id === id)?.name ?? id);
   const skills = [...new Set(card.skills)];
   const listed = (names: string[]) => ({ meta: names.length ? names.join(", ") : a.none });
   const granted =
@@ -239,7 +240,7 @@ function Access({ card, sandbox, settings }: { card: RosterAgent; sandbox: strin
         { id: "sandbox", title: sandbox },
         model,
         { id: "skills", title: a.skills, ...listed(skills) },
-        { id: "capabilities", title: a.capabilities, ...listed(capabilities) },
+        { id: "modules", title: a.modules, ...listed(modules) },
         { id: "folders", title: a.folders, ...granted },
       ];
   return <ProfilePanel.Items items={items} />;

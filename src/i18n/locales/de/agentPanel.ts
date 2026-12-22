@@ -66,7 +66,7 @@ export const agentPanel: typeof reference = {
   access: {
     title: "Zugriff",
     skills: "Skills",
-    capabilities: "Fähigkeiten",
+    modules: "Module",
     folders: "Ordner",
     everythingScope: "Skills, Fähigkeiten, Ordner und Dienste",
     none: "Keine",

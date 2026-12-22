@@ -15,9 +15,17 @@ import { isSecondaryWindow } from "../../shell/pageWindowMode";
 import { recordMonitorEvent } from "../../shell/performance/performanceMonitor";
 import { isCreator, useShell } from "../../shell/store";
 import { bindMainWindowClose } from "../../shell/windowClose";
-import { ALFRED_AGENT, BUILDER_AGENT, knownAgents, rosterStore, workingAgents } from "../roster/store";
+import {
+  ALFRED_AGENT,
+  BUILDER_AGENT,
+  knownAgents,
+  type RosterAgent,
+  rosterStore,
+  workingAgents,
+} from "../roster/store";
 import { tracesStore } from "../roster/traces";
 import { hush, speakReply } from "../voice/api";
+import { appliedAutonomy } from "./autonomy";
 import { backgroundNews, isAutomationRun, splitContract, threadShowing } from "./backgroundWork";
 import {
   type AgentTask,
@@ -349,6 +357,10 @@ const SETTLED_ACTIVITY = new Set<string>(["completed", "failed", "cancelled", "s
 const newId = (): string => crypto.randomUUID();
 const message = (error: unknown) => errorMessage(error);
 
+/** Mode réellement appliqué (AP-100), d’après la fiche de l’agent lue par la coquille. */
+const modeOf = (conversation: Conversation) =>
+  appliedAutonomy(conversation, knownAgents(rosterStore.useStore.getState().data));
+
 /** Harnais et modèle demandés à l’ouverture d’une session. */
 type Asked = Pick<Conversation, "provider" | "model">;
 
@@ -357,7 +369,7 @@ function signature(conversation: Conversation) {
     conversation.provider,
     conversation.model,
     conversation.effort,
-    conversation.autonomy,
+    modeOf(conversation),
     conversation.cwd,
     conversation.module ?? "",
   ].join("|");
@@ -473,6 +485,7 @@ function delegationLines(): string {
     : [`Aucun agent de métier n’existe encore : ${small} Sinon, ${worker}`];
   return [
     ...team,
+    "Module manquant chez un agent : `alfred attach_module`.",
     "Un travail long, répété ou à plusieurs étapes se confie toujours.",
     "La mission dit tout : besoin, noms, dates, choix. Puis termine ton tour, sans dire que c’est délégué. Le compte rendu revient ici (détail : `alfred read_report <id>`) : rends le résultat, un brouillon en entier. Suite ou correction : `alfred relaunch_task`. Un échec se dit, sans refaire le travail.",
     "Ton carnet privé : `alfred notebook_read`.",
@@ -1560,13 +1573,17 @@ export const useAgents = create<AgentState>((set, get) => {
     // Conversation d’un agent d’Alfred (AP-6) : le cœur vérifie qu’il peut travailler (validé, Builder pour le profil
     // créateur), rattache la conversation, et rend ses consignes. Une page agent garde les siennes.
     let agentInstructions: string | undefined;
+    let autonomy = modeOf(conversation);
     if (conversation.agent && conversation.agent !== ALFRED_AGENT && !conversation.origin?.agent) {
-      const bound = await invoke<{ instructions: string }>("roster.bind", {
+      const bound = await invoke<{ instructions: string; autonomy?: Autonomy | null }>("roster.bind", {
         conversation: conversation.id,
         agent: conversation.agent,
       });
       if (generations.get(conversation.id) !== generation) throw new Error(messages().agent.store.sendStopped);
       agentInstructions = bound.instructions;
+      // La fiche relue à l’instant : la liste de la coquille peut ne pas être lue, ou dater d’avant un changement.
+      const card = { id: conversation.agent, builtIn: false, autonomy: bound.autonomy } as RosterAgent;
+      autonomy = appliedAutonomy(conversation, [card]);
     }
     if (conversation.origin && !conversation.origin.agent) {
       // Conversation lancée par une page : si son module est bâti sur un skill, le cœur donne ce skill et ses
@@ -1594,7 +1611,7 @@ export const useAgents = create<AgentState>((set, get) => {
         instructions: sessionText,
         history: history || undefined,
         resumeSessionId,
-        autonomy: conversation.autonomy,
+        autonomy,
         title: conversation.title,
         onEvent: onEvent(conversation.id, generation, { provider: conversation.provider, model: conversation.model }),
       });

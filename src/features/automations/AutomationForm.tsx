@@ -23,6 +23,8 @@ import type { Snapshot } from "../../lib/types";
 import { useRetain } from "../../shell/domainStore";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
+import { appliedAutonomy } from "../agent/autonomy";
+import type { ConversationHeader } from "../agent/model";
 import { ALFRED_AGENT, knownAgents, rosterStore } from "../roster/store";
 import {
   type AutomationAction,
@@ -534,17 +536,22 @@ export function AutomationForm({
   const [documentId, setDocumentId] = useState<string>(
     action?.kind === "agent" ? (action.page?.document?.id ?? NONE) : NONE,
   );
-  const [conversations, setConversations] = useState<ConversationChoice[]>();
+  const [listed, setConversations] = useState<ConversationChoice[]>();
   // Étape agent (A-21) : ses conversations et ses agents ne se lisent qu’une fois l’étape choisie.
   const agentStep = actionKind === "steps" && steps.some((step) => step.kind === "agent");
   useEffect(() => {
     const needed = actionKind === "agent" ? target === "existing" || agentOf === "page" : agentStep;
-    if (!needed || conversations) return;
+    if (!needed || listed) return;
     listConversations().then(setConversations, () => setConversations([]));
-  }, [actionKind, target, agentOf, agentStep, conversations]);
+  }, [actionKind, target, agentOf, agentStep, listed]);
   // Agents : ceux d’une étape agent, et le responsable (A-27). Tant que la liste n’a pas répondu, les choix le disent.
   useRetain(rosterStore);
   const roster = rosterStore.useStore((state) => state.data);
+  // Avec le mode réellement appliqué : celui de la fiche de l’agent, s’il n’est pas choisi dans la conversation (AP-100).
+  const conversations = listed?.map((choice) => ({
+    ...choice,
+    autonomy: appliedAutonomy(choice as ConversationHeader, knownAgents(roster)),
+  }));
   // Sans choix (`null`), le responsable est celui du cœur : l’agent à fiche de l’étape agent, sinon Alfred (A-27).
   const [chosenOwner, setOwner] = useState<string | null>(initial?.ownerSet ?? null);
   const launched =

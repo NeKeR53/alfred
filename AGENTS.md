@@ -82,7 +82,7 @@ performance ». Il exporte un rapport JSON.
   toute capacité d’IA sans entrée ni écart.
 - Toute nouvelle capacité dit aussi son sort pour les agents (AP-14) : `agent` (les outils d’agent ou commandes
   `alfred …` qui la portent, écrits dans `agent_capabilities.rs` en appelant le service du cœur déjà appelé par le SDK,
-  jamais un double ; `default` si une fiche l’a d’office) ou `agentExcluded` (sa raison : seulement dans une page, déjà
+  jamais un double) ou `agentExcluded` (sa raison : seulement dans une page, déjà
   fait par le harnais, construction). `tests/agentCapabilities.test.ts` échoue pour une capacité sans l’un ni l’autre.
 
 ## Zéro garde-fou pour les agents
@@ -93,7 +93,7 @@ Règle d’Alexandre (2026-12-22) : « Zéro garde-fou ! C’est le harnais qui 
   automatisation. Le bac à sable et le mode du harnais (Claude Code, Codex, OpenCode) décident seuls.
 - Un rôle, un métier ou un bon usage s’écrit en consigne, ou en `hint` joint à une réponse réussie. Jamais en erreur.
 - Une erreur dit un fait technique : fichier absent, JSON illisible, programme introuvable, durée dépassée. Jamais un droit.
-- Seules exceptions : les cartes d’« Accord à chaque action », la carte de `request_folder`, la case « Réunions » pour le
+- Seules exceptions : les cartes d’« Accord à chaque action », la carte de `request_folder`, la case « Accès au micro » pour le
   micro. Ce qui protège autre chose que l’agent (coffre, secrets, module secret, isolation d’une page) est listé dans
   `docs/garde-fous.md`. N’en ajouter aucune sans demande d’Alexandre.
 - `src-tauri/src/agents/tests_sans_garde_fou.rs` essaie chaque outil, la CLI et un script gardé en « Ne jamais demander »,

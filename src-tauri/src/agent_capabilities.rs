@@ -8,9 +8,9 @@
 //!   `documents::extract_text`, `module_search::query`, `frame.jobs.start`…). Seule la désignation change : un chemin
 //!   au lieu d’un fichier du module, toutes les tables de l’espace au lieu de celles d’un module.
 //! - **Aucune clôture** (AP-101) : toutes les capacités sont à tous les agents. Seule `meeting_start` se refuse, quand la
-//!   case « Réunions » de la fiche est décochée : elle allume le micro.
+//!   case « Accès au micro » de la fiche est décochée : elle allume le micro.
 //! - **Accords** : une fonction qui écrit, lancée en tâche de fond, suit la règle de Code Mode (carte en « Accord à chaque action » seulement) ; l’écoute du micro
-//!   et du son du système suit la case « Réunions » de la fiche (AP-95) : cochée, sans carte ; décochée, refusée. En
+//!   et du son du système suit la case « Accès au micro » de la fiche (AP-95) : cochée, sans carte ; décochée, refusée. En
 //!   « Accord à chaque action », un autre agent qu’Alfred montre une carte, doublée dans la pastille.
 
 use std::collections::{BTreeSet, HashMap};
@@ -20,7 +20,6 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::sync::watch;
 
@@ -55,54 +54,12 @@ const MAX_DOCUMENT: u64 = 100 * 1024 * 1024;
 /// Attente de la coquille pour une notification.
 const NOTIFY_WAIT: Duration = Duration::from_secs(10);
 
-#[derive(Debug, Deserialize)]
-struct Catalog {
-    features: Vec<Feature>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Feature {
-    id: String,
-    #[serde(default)]
-    agent: Option<AgentSide>,
-}
-
-#[derive(Debug, Deserialize)]
-struct AgentSide {
-    /// Une fiche sans liste de capacités (écrite avant AP-14) l’a d’office.
-    #[serde(default)]
-    default: bool,
-    /// Tout agent l’a, sans case sur la fiche.
-    #[serde(default)]
-    always: bool,
-}
-
-fn catalog() -> &'static Catalog {
-    static CELL: OnceLock<Catalog> = OnceLock::new();
-    CELL.get_or_init(|| serde_json::from_str(crate::module_features::CATALOG).expect("features.json se lit"))
-}
-
-/// Capacités qu’une fiche peut cocher, dans l’ordre du catalogue.
-pub fn checkable() -> Vec<String> {
-    catalog().features.iter().filter(|f| f.agent.as_ref().is_some_and(|a| !a.always)).map(|f| f.id.clone()).collect()
-}
-
-/// Capacités d’une fiche qui n’a pas de liste.
-pub fn defaults() -> Vec<String> {
-    catalog().features.iter().filter(|f| f.agent.as_ref().is_some_and(|a| a.default && !a.always)).map(|f| f.id.clone()).collect()
-}
-
-/// Capacités cochées d’une fiche : sa liste, sinon les capacités `default`.
-pub fn granted(definition: &crate::agent_roster::Definition) -> Vec<String> {
-    definition.capabilities.clone().unwrap_or_else(defaults)
-}
-
-/// Refus de l’écoute quand la case « Réunions » est décochée : le seul refus d’Alfred à un agent (AP-101).
+/// Refus de l’écoute quand la case « Accès au micro » est décochée : le seul refus d’Alfred à un agent (AP-101).
 fn microphone_off(state: &AppState, conversation: &str) -> Option<AppError> {
     let agent = crate::agent_roster::agent_of(state, conversation);
     (!crate::agent_roster::microphone(state, &agent)).then(|| {
         AppError::new(
-            "L’écoute du micro (« meeting_start ») est coupée pour cet agent : la case « Réunions » de sa fiche est décochée. L’utilisateur la coche dans Réglages › Agents. Dis-le-lui, ou confie la demande à Alfred.",
+            "L’écoute du micro (« meeting_start ») est coupée pour cet agent : la case « Accès au micro » de sa fiche est décochée. L’utilisateur la coche dans Réglages › Agents. Dis-le-lui, ou confie la demande à Alfred.",
         )
     })
 }
@@ -293,7 +250,7 @@ enum Consent {
     Silent,
 }
 
-/// L’écoute du micro et du son du système. La case « Réunions » de la fiche vaut accord (AP-95) ; sans elle,
+/// L’écoute du micro et du son du système. La case « Accès au micro » de la fiche vaut accord (AP-95) ; sans elle,
 /// `meeting_start` a déjà refusé. Une tâche déléguée suit la case de son agent. « Accord à chaque action » : une carte la première
 /// fois dans la conversation, sauf pour Alfred, à qui l’utilisateur le demande.
 async fn consent_to_listen(state: &AppState, conversation: &str) -> Consent {
@@ -302,7 +259,7 @@ async fn consent_to_listen(state: &AppState, conversation: &str) -> Consent {
     }
     let alfred = crate::agent_roster::agent_of(state, conversation) == ALFRED;
     if alfred || !crate::consents::strict(state, conversation) {
-        let reason = if alfred { "Écoute : lancée par Alfred dans la conversation, sans carte d’accord" } else { "Écoute : case « Réunions » de la fiche de l’agent" };
+        let reason = if alfred { "Écoute : lancée par Alfred dans la conversation, sans carte d’accord" } else { "Écoute : case « Accès au micro » de la fiche de l’agent" };
         crate::consents::record(state, conversation, "meeting_start", reason);
         return Consent::Given;
     }

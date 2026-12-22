@@ -6,8 +6,7 @@
       "group": "data",
       "calls": ["db."],
       "agent": {
-        "tools": ["db_schema", "db_query"],
-        "default": true
+        "tools": ["db_schema", "db_query"]
       }
     },
     {
@@ -77,8 +76,7 @@
       "calls": ["memory."],
       "manifest": ["memory"],
       "agent": {
-        "tools": ["memory_search", "memory_read", "memory_note"],
-        "always": true
+        "tools": ["memory_search", "memory_read", "memory_note"]
       }
     },
     {
@@ -115,8 +113,7 @@
           "request_mission",
           "decide_mission",
           "request_folder"
-        ],
-        "always": true
+        ]
       }
     },
     {
@@ -140,8 +137,7 @@
       "group": "ai",
       "calls": ["ai.learnedDecisions("],
       "agent": {
-        "tools": ["learned_decisions", "learned_decide"],
-        "always": true
+        "tools": ["learned_decisions", "learned_decide"]
       }
     },
     {
@@ -151,8 +147,7 @@
       "calls": ["voice."],
       "manifest": ["ai[capability=speech]", "ai[capability=transcription]"],
       "agent": {
-        "tools": ["say"],
-        "default": true
+        "tools": ["say"]
       }
     },
     {
@@ -162,8 +157,7 @@
       "calls": ["vision.", "documents.ocr("],
       "manifest": ["ai[capability=ocr]", "ai[capability=vision]"],
       "agent": {
-        "tools": ["look_at_image"],
-        "default": true
+        "tools": ["look_at_image"]
       }
     },
     {
@@ -183,8 +177,7 @@
       "calls": ["client(", "channels.", "useChannel(", "useTerminalConnection(", "loadTerminal("],
       "manifest": ["clients", "functions[draft=true]"],
       "agent": {
-        "tools": ["api", "call"],
-        "default": true
+        "tools": ["api", "call"]
       }
     },
     {
@@ -247,8 +240,7 @@
       "setting": "activity",
       "calls": ["automations."],
       "agent": {
-        "tools": ["create_automation", "list_automations", "remove_automation"],
-        "default": true
+        "tools": ["create_automation", "list_automations", "remove_automation"]
       }
     },
     {
@@ -266,8 +258,7 @@
       "calls": ["events."],
       "manifest": ["events.publishes", "events.subscribes"],
       "agent": {
-        "tools": ["wait_for_event", "cancel_wait"],
-        "default": true
+        "tools": ["wait_for_event", "cancel_wait"]
       }
     },
     {

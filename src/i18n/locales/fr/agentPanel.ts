@@ -64,7 +64,7 @@ export const agentPanel = {
   access: {
     title: "Accès",
     skills: "Skills",
-    capabilities: "Capacités",
+    modules: "Modules",
     folders: "Dossiers",
     everythingScope: "Skills, capacités, dossiers et services",
     none: "Aucun",

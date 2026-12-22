@@ -11,7 +11,7 @@ import type { Hue } from "socle-ui";
 import { messages } from "../../i18n";
 import { invoke } from "../../lib/native";
 import { createDomainStore } from "../../shell/domainStore";
-import type { Provider } from "../agent/harness";
+import type { Autonomy, Provider } from "../agent/harness";
 import { ALFRED_AGENT, BUILDER_AGENT } from "./ids";
 
 export { ALFRED_AGENT, BUILDER_AGENT };
@@ -33,8 +33,12 @@ export interface RosterAgent {
   provider?: Provider | null;
   model?: string | null;
   effort?: string | null;
-  /** Capacités d’Alfred permises (AP-14, ids du catalogue) ; `null` pour Alfred et Builder, qui ont tout. */
-  capabilities?: string[] | null;
+  /** Modules avec lesquels il travaille (AP-100), par identifiant ; `null` pour Alfred et Builder. */
+  modules?: string[] | null;
+  /** « Autorisations » de la fiche (AP-100) ; absentes : celles d’Alfred. */
+  autonomy?: Autonomy | null;
+  /** « Accès au micro » ; `null` pour Alfred et Builder, qui l’ont. */
+  microphone?: boolean | null;
   /** Automatisations agentiques qui le lancent. */
   triggers: string[];
   builtIn: boolean;

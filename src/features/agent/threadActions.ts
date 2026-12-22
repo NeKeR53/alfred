@@ -5,6 +5,7 @@
  */
 import { useShell } from "../../shell/store";
 import { ALFRED_AGENT, BUILDER_AGENT, knownAgents, rosterStore } from "../roster/store";
+import { cardAutonomy } from "./autonomy";
 import type { Autonomy, Provider } from "./harness";
 import { useAgents } from "./store";
 import { threadOf } from "./thread";
@@ -32,11 +33,13 @@ export function alfredAutonomy(): Autonomy {
 }
 
 /**
- * Mode d’un passage de `agent` : celui d’Alfred, sauf si l’utilisateur a limité le fil de l’agent (« Seulement dans son
+ * Mode d’un passage de `agent` : celui de sa fiche (AP-100), sinon celui d’Alfred, sauf si l’utilisateur a limité le fil de l’agent (« Seulement dans son
  * dossier », « Accord à chaque action »). Personne ne répond pendant un passage : un accord à chaque action y devient
  * « Seulement dans son dossier ».
  */
 export function runAutonomy(agent: string | null | undefined): Autonomy {
+  const card = cardAutonomy(agent, knownAgents(rosterStore.useStore.getState().data));
+  if (card) return card === "strict" ? "workspace" : card;
   const { headers } = useAgents.getState();
   const limit = agent && agent !== ALFRED_AGENT ? threadOf(headers, agent).thread?.autonomy : undefined;
   if (limit === "workspace" || limit === "strict") return "workspace";

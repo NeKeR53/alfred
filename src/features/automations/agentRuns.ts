@@ -27,6 +27,7 @@ import { useAgentPreferences } from "../agent/panel/agentPreferences";
 import { useAgents, waitForTurn } from "../agent/store";
 import { openThread, runAutonomy } from "../agent/threadActions";
 import { secretRefused } from "../aiModels/secret";
+import { rosterStore } from "../roster/store";
 
 /** Page dont l’agent tient une conversation neuve d’automatisation. */
 export interface AgentRunPage {
@@ -290,11 +291,13 @@ export async function runAgentRequest(request: AgentRunRequest, wait: Wait = sle
   if (request.page) return runPageAgent(request, request.page, wait);
   // Le mode se lit dans les fils : la liste d’abord, sans quoi une limite posée sur l’agent serait ignorée.
   if (!useAgents.getState().ready) await useAgents.getState().load();
+  // Et dans les fiches (AP-100).
+  if (request.agent && !rosterStore.useStore.getState().data) await rosterStore.refresh();
   const conversation = useAgents.getState().create({
     id: request.conversation,
     title: messages().automations.conversationTitle(request.name),
     cwd: request.cwd,
-    // Le mode d’Alfred (AP-68). Personne ne regarde : le cœur répond aux demandes d’accord du harnais.
+    // Le mode de l’agent, sinon celui d’Alfred (AP-68). Personne ne regarde : le cœur répond aux demandes d’accord du harnais.
     autonomy: runAutonomy(request.agent),
     origin: {
       reference: `automation:${request.automation}`,

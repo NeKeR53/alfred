@@ -79,6 +79,7 @@ vi.mock("../agent/panel/agentPreferences", () => ({
 }));
 
 import { invoke } from "../../lib/native";
+import { rosterStore } from "../roster/store";
 import { type AgentRunPage, type AgentRunRequest, haltPassage, runAgentRequest, runsHere } from "./agentRuns";
 
 const request: AgentRunRequest = {
@@ -139,6 +140,20 @@ it("un passage prend le mode d’Alfred, sauf si l’utilisateur a limité l’a
     "workspace",
   );
   expect(await modeOf({ id: "m", agent: "mails", autonomy: "strict" })).toBe("workspace");
+});
+
+it("un passage prend les autorisations de la fiche avant celles d’Alfred ; « Toujours demander » reste dans son dossier (AP-100)", async () => {
+  const modeOf = async (autonomy: string | null) => {
+    rosterStore.useStore.setState({ data: { agents: [{ id: "mails", builtIn: false, autonomy }] } } as never);
+    headers.splice(0, headers.length, { id: "a", thread: true, turns: [], autonomy: "auto" } as never);
+    created.length = 0;
+    await runAgentRequest({ ...request, agent: "mails" }, async () => undefined);
+    return created[0]?.autonomy;
+  };
+  expect(await modeOf("ask")).toBe("ask");
+  expect(await modeOf("strict")).toBe("workspace");
+  expect(await modeOf(null)).toBe("auto");
+  rosterStore.useStore.setState({ data: undefined });
 });
 
 it("arrête la conversation à la durée maximale", async () => {

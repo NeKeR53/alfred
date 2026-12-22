@@ -26,6 +26,7 @@ import { openSettings } from "../settings/open";
 import { DictationButton } from "../voice/DictationButton";
 import { spokenContext } from "../voice/spokenRequest";
 import { useVoice } from "../voice/store";
+import { appliedAutonomy, chosenAutonomy } from "./autonomy";
 import { blankDraft, type ComposerDraft, hasDraft, useComposerDrafts } from "./drafts";
 import {
   attachmentsFromPaths,
@@ -88,6 +89,7 @@ function ConversationOptions({
   const t = useT();
   const c = t.agent.composer;
   const update = useAgents((state) => state.update);
+  const agents = knownAgents(rosterStore.useStore((state) => state.data));
   const spaceDir = useShell((state) => state.snapshot?.path ?? "");
   // La puce « Module » n’existe que si un module a une vue de conversation : sans elle, rien de plus n’est monté.
   const withViews = useShell((state) => Boolean(state.snapshot?.conversationViews?.length));
@@ -127,12 +129,12 @@ function ConversationOptions({
       />
       <ChoicePicker
         name={c.autonomyName}
-        value={conversation.autonomy}
+        value={appliedAutonomy(conversation, agents)}
         choices={AUTONOMIES.map((value) => ({ value, label: c.autonomies[value] }))}
         placeholder={c.autonomy}
         disabled={locked || responding}
         align="end"
-        onChange={(value) => update(conversation.id, { autonomy: value as Autonomy })}
+        onChange={(value) => update(conversation.id, chosenAutonomy(conversation, value as Autonomy, agents))}
       />
       <ChatOptionButton
         icon={<FolderOpen size={13} />}

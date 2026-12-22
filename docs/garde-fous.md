@@ -148,7 +148,7 @@ harnais pour ce qui sort des dossiers, et les bacs à sable.
 `request_folder` ne garde pas une action : elle donne à l’agent un dossier que sa fiche n’a pas. Elle reste, sauf avis contraire
 d’Alexandre.
 
-**Micro (« OK micro », 2026-12-22).** La case « Réunions » de « Accès à Alfred » décide. Cochée : l’écoute part sans carte. Décochée :
+**Micro (« OK micro », 2026-12-22).** La case « Accès au micro » de la fiche décide (AP-100, avant « Réunions »). Cochée : l’écoute part sans carte. Décochée :
 refus, avec le nom de la case. Une tâche déléguée suit la case de son agent. Alfred ne change pas. La pastille montre toujours
 l’écoute en cours.
 
@@ -194,7 +194,7 @@ Inventaire du code du 2026-12-22 : cœur, CLI `alfred` et interface. L’interfa
 
 | Garde-fou retiré | Où (avant) | Après |
 | --- | --- | --- |
-| Capacités non cochées : outil caché et refusé | `agent_capabilities.rs`, `agent_cli.rs`, `code_mode.rs` | Tout est ouvert ; « Réunions » décide encore du micro |
+| Capacités non cochées : outil caché et refusé | `agent_capabilities.rs`, `agent_cli.rs`, `code_mode.rs` | Tout est ouvert ; « Accès au micro » décide encore du micro |
 | Skills non cochés fermés (Claude Code, OpenCode) | `agent_skill_fence.rs`, `claude.rs`, `enclosure.rs` | Non proposés, jamais fermés |
 | `read_document`, `look_at_image`, `transcribe_audio` bornés à l’espace et aux dossiers | `agent_folders.rs` | Tout chemin |
 | Un délégué ne délègue pas, ne pose pas de question, n’a pas d’activité | `delegation.rs`, `agent_tools.rs` | Mêmes outils que sa coordinatrice |
@@ -223,7 +223,7 @@ toujours que le cœur. Décision de l’orchestrateur, dans un commit à part, f
 ## Encore là
 
 **Permis par la règle.** Bac à sable et modes des harnais, dossiers en lecture seule de la fiche compris ; cartes d’« Accord à chaque
-action » ; carte de `request_folder` ; case « Réunions » pour le micro ; erreurs techniques (60 s par script, fichier absent, essai d’un
+action » ; carte de `request_folder` ; case « Accès au micro » pour le micro ; erreurs techniques (60 s par script, fichier absent, essai d’un
 script gardé en échec).
 
 **Protègent autre chose que l’autonomie d’un agent.** Gardés, avec une recommandation :

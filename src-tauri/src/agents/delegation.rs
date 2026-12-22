@@ -1149,7 +1149,10 @@ fn claim_with(
         // Même mode que sa coordinatrice (AP-68) ; un module garde le sien.
         let inherited = if module.is_none() { inherited_autonomy(state, &coordinator) } else { None };
         let own = task["agent"].as_str().is_some_and(|agent| crate::agent_roster::agent_of(state, &coordinator) == agent);
+        // La fiche de l’agent visé dit son mode (AP-100) ; un worker de l’agent garde celui de la conversation qui le lance.
+        let card = task["agent"].as_str().filter(|_| !own && module.is_none()).and_then(|agent| crate::agent_roster::card_autonomy(state, agent));
         task["autonomy"] = json!(match inherited {
+            _ if card.is_some() => card.as_deref().unwrap_or_default(),
             // « complet », déjà borné par celui de la coordinatrice au moment du lot, sauf pour l’agent à fiche.
             Some(_) if asked == "auto" && !own => asked,
             Some(inherited) => inherited,

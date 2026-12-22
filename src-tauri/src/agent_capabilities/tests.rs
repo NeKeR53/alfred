@@ -1,5 +1,5 @@
 //! Capacités d’Alfred pour les agents (AP-14) : chaque outil appelle le service du cœur déjà appelé par le SDK, tout
-//! agent a toutes les capacités (AP-101), l’écoute seule suit la case « Réunions », et l’activité
+//! agent a toutes les capacités (AP-101), l’écoute seule suit la case « Accès au micro », et l’activité
 //! « J’écoute la réunion » vit tant que l’écoute tourne.
 
 use super::*;
@@ -204,37 +204,29 @@ async fn every_agent_has_every_capability_and_only_the_microphone_follows_its_bo
         assert!(alfred.iter().any(|name| name == tool), "Alfred n’a pas {tool}");
     }
 
-    // Une fiche avec les seuls documents : les mêmes outils qu’Alfred, et tous répondent, sauf l’écoute.
-    save_by_user(&state, &json!({ "name": "Lecteur", "mission": "Lit les contrats.", "capabilities": ["documents"] })).unwrap();
-    let card = |id: &str| crate::agent_roster::find(&state, id).unwrap().unwrap().definition;
-    assert_eq!(card("lecteur").capabilities, Some(vec!["documents".to_string()]));
+    // Une fiche sans le micro : les mêmes outils qu’Alfred, et tous répondent, sauf l’écoute.
+    save_by_user(&state, &json!({ "name": "Lecteur", "mission": "Lit les contrats.", "microphone": false })).unwrap();
     bind(&state, "lecteur-1", "lecteur").unwrap();
     let reader = names("lecteur-1");
     let module = crate::space::ModuleManifest { id: "lecture".into(), name: "Lecture".into(), ..Default::default() };
     state.space().unwrap().write_module(&module).unwrap();
     assert_eq!(reader, names("alfred-1"));
     let refused = run(&state, "lecteur-1", "meeting_start", json!({})).await.unwrap_err().message;
-    assert!(refused.contains("case « Réunions »"), "{refused}");
+    assert!(refused.contains("case « Accès au micro »"), "{refused}");
     run(&state, "lecteur-1", "db_query", json!({ "module": "lecture", "sql": "SELECT 1" })).await.unwrap();
     crate::agent_cli::handle(&state, "lecteur-1", &json!({ "argv": ["api"] })).await.unwrap();
 
-    // Une fiche d’avant AP-14 (sans liste) garde ce qu’elle avait : les capacités `default`, pas les nouvelles.
-    save_by_user(&state, &json!({ "name": "Ancien", "mission": "Suit les relances." })).unwrap();
-    assert_eq!(card("ancien").capabilities, None);
-    assert!(granted(&card("ancien")).contains(&"db".to_string()));
+    // Une fiche écrite avant AP-14 a les mêmes outils ; sans la case « Réunions », elle n’a pas le micro.
     let file = state.space().unwrap().root.join("agents/ancien/agent.json");
-    assert!(!std::fs::read_to_string(file).unwrap().contains("capabilities"), "l’empreinte d’une fiche ancienne ne change pas");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, json!({ "name": "Ancien", "mission": "Suit les relances." }).to_string()).unwrap();
     bind(&state, "ancien-1", "ancien").unwrap();
-    let previous = names("ancien-1");
-    assert_eq!(previous, reader);
+    assert_eq!(names("ancien-1"), reader);
     assert!(!crate::agent_roster::microphone(&state, "ancien") && crate::agent_roster::microphone(&state, ALFRED));
 
-    // Une capacité inconnue est refusée.
-    assert!(save_by_user(&state, &json!({ "name": "X", "mission": "x", "capabilities": ["llm"] })).is_err());
-
-    // Case « Réunions » cochée (AP-95) : l’écoute part sans carte, même si elle serait refusée, dans le fil et chez un
+    // Case « Accès au micro » cochée (AP-95) : l’écoute part sans carte, même si elle serait refusée, dans le fil et chez un
     // délégué de l’agent. Le délégué d’un agent sans la case est refusé, avec le nom de la case.
-    save_by_user(&state, &json!({ "name": "Scribe", "mission": "Prend les notes.", "capabilities": ["meetings"] })).unwrap();
+    save_by_user(&state, &json!({ "name": "Scribe", "mission": "Prend les notes." })).unwrap();
     bind(&state, "scribe-1", "scribe").unwrap();
     for (agent, thread, child) in [("scribe", "scribe-1", "aide-scribe"), ("lecteur", "lecteur-1", "aide-lecteur")] {
         crate::agents::delegation::test_entrust(&state, thread, child);
@@ -248,7 +240,7 @@ async fn every_agent_has_every_capability_and_only_the_microphone_follows_its_bo
         run(&state, conversation, "meeting_stop", json!({})).await.unwrap();
     }
     let refused = run(&state, "aide-lecteur", "meeting_start", json!({ "title": "Comite scribe" })).await.unwrap_err().message;
-    assert!(refused.contains("case « Réunions »"), "{refused}");
+    assert!(refused.contains("case « Accès au micro »"), "{refused}");
     assert_eq!(started("Comite scribe"), 2);
 }
 
@@ -355,6 +347,4 @@ fn the_catalogue_names_every_capability_tool_and_only_known_ones() {
     }
     let defined: Vec<String> = tools().iter().filter_map(|tool| tool["name"].as_str().map(str::to_string)).collect();
     assert_eq!(defined, TOOL_NAMES.map(str::to_string).to_vec());
-    assert!(defaults().contains(&"db".to_string()) && !defaults().contains(&"meetings".to_string()));
-    assert!(!checkable().contains(&"memory".to_string()), "la mémoire est à tous, sans case");
 }

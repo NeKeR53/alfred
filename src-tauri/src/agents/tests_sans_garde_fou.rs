@@ -2,7 +2,7 @@
 //!
 //! Un agent sans aucune case ni skill, en « Ne jamais demander », essaie chaque outil, les commandes de `alfred` et un
 //! script gardé, dans son fil, chez son délégué, en passage d’automatisation et en revue. Alfred ne refuse rien, sauf
-//! l’écoute du micro (case « Réunions » décochée). Un nouvel outil sans essai ici fait échouer le test.
+//! l’écoute du micro (case « Accès au micro » décochée). Un nouvel outil sans essai ici fait échouer le test.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -74,6 +74,7 @@ fn trials(outside: &Path) -> Vec<(&'static str, Value, &'static str)> {
         ("archive_task", json!({ "id": "absente" }), "n’appartient pas à cette conversation"),
         ("agents", json!({}), ""),
         ("propose_agent", json!({ "name": "Nouveau", "mission": "Range.", "instructions": "Par date.", "skills": [] }), ""),
+        ("attach_module", json!({ "agent": "autre", "module": "notes" }), ""),
         ("set_agent_icon", json!({ "agent": "autre", "icon": "mail" }), ""),
         ("notebook_read", json!({}), ""),
         ("notebook_write", json!({ "path": "suivi.md", "text": "Vu." }), ""),
@@ -85,7 +86,7 @@ fn trials(outside: &Path) -> Vec<(&'static str, Value, &'static str)> {
         ("request_mission", json!({ "mission": "Range.", "reason": "Son métier." }), ""),
         ("agent_rules", json!({ "agent": "autre", "add": "Range par date." }), ""),
         ("request_folder", json!({ "path": outside, "reason": "Lire." }), "Pas de réponse à la demande de dossier"),
-        ("meeting_start", json!({ "title": "Essai libre" }), "case « Réunions »"),
+        ("meeting_start", json!({ "title": "Essai libre" }), "case « Accès au micro »"),
         ("meeting_stop", json!({}), ""),
         ("meetings", json!({}), ""),
         ("meeting_read", json!({}), "Aucune réunion"),
@@ -129,7 +130,7 @@ async fn desk() -> (Arc<AppState>, tempfile::TempDir) {
         std::fs::write(space.function_file("notes", id), "print('{\"total\": 3}')\n").unwrap();
     }
     for (id, name) in [("libre", "Libre"), ("autre", "Autre")] {
-        crate::agent_roster::save_by_user(&state, &json!({ "id": id, "name": name, "mission": "Range.", "skills": [], "capabilities": [] })).unwrap();
+        crate::agent_roster::save_by_user(&state, &json!({ "id": id, "name": name, "mission": "Range.", "skills": [], "microphone": false })).unwrap();
     }
     let user = json!({ "name": "De l’utilisateur", "function": "notes/lire", "trigger": { "kind": "script" } });
     crate::automations::handle(&state, "automations.save", &user).await.unwrap().unwrap();

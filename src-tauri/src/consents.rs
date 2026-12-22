@@ -47,10 +47,12 @@ pub fn strict(state: &AppState, conversation: &str) -> bool {
 
 /// Autonomie enregistrée de la conversation, sinon celle par défaut : pour une conversation sans session ouverte.
 pub fn stored_autonomy(state: &AppState, conversation: &str) -> String {
-    let stored: Option<String> = state.app_db.lock().ok().and_then(|db| {
-        db.query_row("SELECT json_extract(data, '$.autonomy') FROM conversations WHERE id = ?1", [conversation], |row| row.get(0)).ok().flatten()
+    let header: Option<String> = state.app_db.lock().ok().and_then(|db| {
+        let read = "SELECT COALESCE(header, json_remove(data, '$.turns')) FROM conversations WHERE id = ?1";
+        db.query_row(read, [conversation], |row| row.get(0)).ok().flatten()
     });
-    stored.unwrap_or_else(|| crate::agent_roster::default_autonomy(state))
+    let header = header.and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+    header.and_then(|header| crate::agent_roster::applied_autonomy(state, &header)).unwrap_or_else(|| crate::agent_roster::default_autonomy(state))
 }
 
 /// Autonomie imposée dans les tests, par conversation.
