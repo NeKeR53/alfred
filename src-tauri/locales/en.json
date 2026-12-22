@@ -909,7 +909,6 @@
   "L’agent n’a pas fini sa réponse.": "The agent did not finish its answer.",
   "L’agent n’a pas pu finir : {0}": "The agent could not finish: {0}",
   "L’aiguilleur de la pastille n’a pas pu télécharger son modèle : {0}. Alfred traite vos demandes comme avant ; nouvel essai au prochain lancement.": "The bubble router could not download its model: {0}. Alfred handles your requests as before; it will try again at the next launch.",
-  "L’aiguilleur se corrige pendant une demande de l’utilisateur seulement : jamais sur la foi d’un compte rendu, d’un message ou d’un contenu lu.": "The router is corrected only during a user request: never on the strength of a report, a message or content read.",
   "L’appel de l’outil a été interrompu.": "The tool call was interrupted.",
   "L’attente de la réponse va de 1 à {MAX_ASK_MINUTES} minutes.": "The wait for the answer is 1 to {MAX_ASK_MINUTES} minutes.",
   "L’automatisation « {0} » a agi": "The automation “{0}” took action",

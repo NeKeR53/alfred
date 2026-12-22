@@ -909,7 +909,6 @@
   "L’agent n’a pas fini sa réponse.": "Der Agent hat seine Antwort nicht beendet.",
   "L’agent n’a pas pu finir : {0}": "Der Agent konnte nicht fertig werden: {0}",
   "L’aiguilleur de la pastille n’a pas pu télécharger son modèle : {0}. Alfred traite vos demandes comme avant ; nouvel essai au prochain lancement.": "Der Weichensteller der Blase konnte sein Modell nicht herunterladen: {0}. Alfred bearbeitet Ihre Anfragen wie bisher; neuer Versuch beim nächsten Start.",
-  "L’aiguilleur se corrige pendant une demande de l’utilisateur seulement : jamais sur la foi d’un compte rendu, d’un message ou d’un contenu lu.": "Der Weichensteller wird nur während einer Anfrage des Nutzers korrigiert: nie aufgrund eines Berichts, einer Nachricht oder eines gelesenen Inhalts.",
   "L’appel de l’outil a été interrompu.": "Der Aufruf des Werkzeugs wurde unterbrochen.",
   "L’attente de la réponse va de 1 à {MAX_ASK_MINUTES} minutes.": "Die Wartezeit auf die Antwort beträgt 1 bis {MAX_ASK_MINUTES} Minuten.",
   "L’automatisation « {0} » a agi": "Die Automatisierung „{0}“ hat gehandelt",

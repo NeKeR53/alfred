@@ -909,7 +909,6 @@
   "L’agent n’a pas fini sa réponse.": "L’agente non ha finito la risposta.",
   "L’agent n’a pas pu finir : {0}": "L’agente non è riuscito a finire: {0}",
   "L’aiguilleur de la pastille n’a pas pu télécharger son modèle : {0}. Alfred traite vos demandes comme avant ; nouvel essai au prochain lancement.": "Lo smistatore della bolla non ha potuto scaricare il suo modello: {0}. Alfred gestisce le sue richieste come prima; nuovo tentativo al prossimo avvio.",
-  "L’aiguilleur se corrige pendant une demande de l’utilisateur seulement : jamais sur la foi d’un compte rendu, d’un message ou d’un contenu lu.": "Lo smistatore si corregge solo durante una richiesta dell’utente: mai sulla base di un resoconto, di un messaggio o di un contenuto letto.",
   "L’appel de l’outil a été interrompu.": "La chiamata allo strumento è stata interrotta.",
   "L’attente de la réponse va de 1 à {MAX_ASK_MINUTES} minutes.": "L’attesa della risposta va da 1 a {MAX_ASK_MINUTES} minuti.",
   "L’automatisation « {0} » a agi": "L’automazione «{0}» ha agito",

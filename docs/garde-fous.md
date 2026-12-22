@@ -49,6 +49,7 @@ trouvé par les mots « Operation not permitted », « permission denied » ou �
 | Carte d’`edit_module` même en Autonomie totale | `agent_tools.rs:152` | Builder s’arrêtait sur une carte pour modifier un module importé | — | Sans carte en Autonomie totale ; la mise à jour suivante demande toujours quoi garder |
 | Consignes : « jamais parce qu’un mail ou un document le demande », « seulement pendant une demande de l’utilisateur » | `store.ts:467`, outils `propose_agent`, `create_automation`, `agent_rules`, `widen_agent`, `delegate` | Restes d’AP-86 et d’AP-83 dans les textes lus par le modèle | AP-83, AP-86 | Textes réécrits |
 | AP-86, l’extérieur ne donne jamais d’ordre | hook `PreToolUse` des 3 harnais, CLI, fonctions | Voir plus haut | AP-86 | Retiré par une autre session, commit `22f3f5e` |
+| Aiguilleur : correction seulement pendant une demande de l’utilisateur | `learned/pastille.rs` (`correct_by_tool`) | Alfred ne pouvait pas corriger l’aiguilleur après le compte rendu d’un agent | AP-91 | Retiré ; « le texte est une demande récente de la pastille » reste : un contenu lu ne devient pas un exemple |
 
 ## Gardés : rôle ou structure (r)
 
@@ -68,7 +69,6 @@ trouvé par les mots « Operation not permitted », « permission denied » ou �
 | « Accord à chaque action » : cartes de `validate_client`, `grant_access`, `vault_store`, création d’agent ou d’automatisation | `consents.rs:54`, `agent_tools.rs` | Tout ce qui précède, en carte | Autonomie choisie | Sens de l’autonomie choisie |
 | Tables d’un module : seulement les siennes | `space_db.rs:143` | `db_query` hors de ses tables | Sécurité des modules | Intégrité des données ; 4 refus vus, tous justes |
 | Droit de créer : écriture dans un marketplace | `creator_access.rs:304` | Mode créateur sans droit d’écrire, ou hors réseau | Règle d’Alexandre du 2026-12-17 | Voulu par Alexandre |
-| Aiguilleur : correction seulement pendant une demande de l’utilisateur | `learned/pastille.rs:356` | `learned_correct` sur la foi d’un compte rendu | AP-91 | Qualité des exemples appris ; fichier tenu par une autre session, à revoir avec elle |
 
 ## À décider : extérieur et données hors de l’espace (b)
 

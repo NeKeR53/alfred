@@ -2504,8 +2504,8 @@ d’Alfred. Le routage n’est que le premier usage d’un mécanisme commun de 
   `alfred learned_correct` (Alfred seul) corrige une demande récente : la tâche du mauvais agent s’arrête et la demande
   repart. Si l’utilisateur dit « non, c’est pour Agenda », Alfred s’en sert ; ce n’est jamais nécessaire.
 - **Seuls les mots de l’utilisateur** deviennent de vrais exemples : le texte de sa demande, avec le choix d’Alfred.
-  Jamais un compte rendu, un message d’agent, un mail ni un contenu montré. `learned_correct` exige un tour de
-  l’utilisateur et une demande récente de la pastille. L’aiguilleur n’a aucun outil : sa sortie est un identifiant fermé,
+  Jamais un compte rendu, un message d’agent, un mail ni un contenu montré. `learned_correct` exige une demande
+  récente de la pastille, à tout moment (même après un compte rendu d’agent, AP-93). L’aiguilleur n’a aucun outil : sa sortie est un identifiant fermé,
   vérifié contre la liste des agents. Une mauvaise route ne fait rien d’irréversible : l’agent suit ses règles
   habituelles (cartes, accord).
 - **L’apprentissage** tourne en fond, un à la fois par décision. Sous le minimum de Laya (54 exemples pour 8 choix, 25
