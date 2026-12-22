@@ -876,7 +876,6 @@ mod tests {
         .await
         .unwrap();
         let id = created["id"].as_str().unwrap().to_string();
-        call("automations.validate", json!({ "id": id })).await.unwrap();
 
         // Aucune page : l’automatisation active est l’abonnée ; le fournisseur rafraîchit.
         let listed = overview(&state).unwrap();

@@ -29,7 +29,6 @@ const veille = {
   withoutAsking: [],
   triggers: [],
   builtIn: false,
-  status: "valid",
   createdBy: "user",
   available: true,
   memorySource: "agent:veille",

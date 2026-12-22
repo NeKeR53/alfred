@@ -29,11 +29,9 @@ export const activity: typeof reference = {
   accept: "Aceptar",
   noDescription: "Sin descripción.",
   scriptWrites:
-    "Escribe en un servicio. Una vez aceptado, una página o una automatización podrá ejecutarlo sin preguntarle, en su estado actual.",
-  scriptReads:
-    "Solo lee. Una vez aceptado, una página o una automatización podrá ejecutarlo sin preguntarle, en su estado actual.",
-  scriptAfterwards:
-    "Cualquier cambio lo vuelve a dejar pendiente de validación. Una vez retirado, la función y su archivo se eliminan del módulo.",
+    "Escribe en un servicio. Una vez aceptado, una página o una automatización podrá ejecutarlo sin preguntarle.",
+  scriptReads: "Solo lee. Una vez aceptado, una página o una automatización podrá ejecutarlo sin preguntarle.",
+  scriptAfterwards: "Una vez retirado, la función y su archivo se eliminan del módulo.",
 
   freshnessTitle: (name: string) => `Frescura de «${name}»`,
   freshnessDescription:
@@ -136,10 +134,6 @@ export const activity: typeof reference = {
     runNotStarted: (name: string) => `${name}: la ejecución no ha empezado`,
     notResumed: "La automatización no se ha reanudado",
     notPaused: "La automatización no se ha pausado",
-    validate: "Validar",
-    validateTitle: (name: string) => `¿Validar «${name}»?`,
-    validateConfirm: "Validar y activar",
-    notValidated: "La automatización no se ha validado",
     rerun: "Volver a ejecutar",
     runNow: "Ejecutar ahora",
     runInProgress: "Hay una ejecución en curso.",

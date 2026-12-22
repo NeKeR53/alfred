@@ -11,7 +11,6 @@ export const automations: typeof reference = {
   actionScript: (name: string) => `script ${name}`,
   actionPageAgent: (page: string, existing: boolean, minutes: number) =>
     `agente della pagina ${page}${existing ? " in una conversazione esistente" : ""}, ${minutes} min al massimo`,
-  validationInPage: (page: string, what: string) => `con l’agente della pagina ${page}, ${what}`,
   notSecretModel: (model: string) => `${model} non è un modello segreto.`,
   pageDocument: "Documento della pagina",
   pageDocumentText: (title: string, id: string) =>
@@ -31,8 +30,7 @@ export const automations: typeof reference = {
   documentDescription:
     "I documenti della pagina che hanno già una conversazione. Ogni esecuzione lo riguarda e viene archiviata con lui nella pagina.",
   newPageConversationDescription: "Ogni esecuzione apre una conversazione della pagina, presente nel suo elenco.",
-  targetPageDescription:
-    "Una conversazione di questa pagina, in modalità «Solo nella sua cartella». Cambiare conversazione rimette l’automazione in attesa di convalida.",
+  targetPageDescription: "Una conversazione di questa pagina, in modalità «Solo nella sua cartella».",
   actionAgent: (existing: boolean, minutes: number) =>
     `agente${existing ? " in una conversazione esistente" : ""}, ${minutes} min al massimo`,
 
@@ -42,20 +40,11 @@ export const automations: typeof reference = {
   lastCallFailed: "L’ultima chiamata non è riuscita: vedi la cronologia.",
   badge: {
     invalid: "Da correggere",
-    toValidate: "Da convalidare",
     running: "In corso",
     failed: "Non riuscita",
     paused: "In pausa",
     active: "Attiva",
-    proposal: "Correzione proposta",
   },
-  validationMessageInConversation: (title: string) => `un messaggio nella conversazione «${title}»`,
-  validationNewConversation: "una nuova conversazione con l’agente",
-  validationAgent: (what: string, minutes: number, instruction: string) =>
-    `${what} (${minutes} min al massimo), istruzione: «${instruction}»`,
-  validationScript: (name: string) => `lo script ${name}, nel suo stato attuale`,
-  validationIf: (condition: string) => ` se ${condition}`,
-  validationMessage: (trigger: string, what: string) => `${trigger}: avvierà ${what}, senza chiedertelo.`,
 
   title: "Automazioni",
   notRead: (error: string) => `Non è stato possibile leggere le automazioni. ${error}`,
@@ -92,8 +81,7 @@ export const automations: typeof reference = {
   stepsDescription:
     "Funzioni e capacità di Alfred, poi un agente se serve. L’output di un passaggio alimenta il successivo, con condizioni semplici.",
   scriptOption: "Script",
-  scriptDescription:
-    "Una funzione che concatena le altre con la propria logica (Python o TypeScript). Il suo codice fa parte del tuo consenso.",
+  scriptDescription: "Una funzione che concatena le altre con la propria logica (Python o TypeScript).",
   agentOption: "Agente",
   agentDescription: "Una conversazione senza supervisione, con l’agente di Alfred o quello di una pagina.",
   step: (index: number) => `Passaggio ${index}`,
@@ -145,7 +133,7 @@ export const automations: typeof reference = {
   notOnlyFolder: (title: string) => `${title} (modalità: non solo la sua cartella)`,
   asksEachAction: (title: string) => `${title} (modalità: chiedere sempre)`,
   targetDescription:
-    "Una conversazione esistente: l’esecuzione usa la sua modalità. «Chiedere sempre» non va bene, perché nessuno risponde. Cambiare conversazione rimette l’automazione in attesa di convalida.",
+    "Una conversazione esistente: l’esecuzione usa la sua modalità. «Chiedere sempre» non va bene, perché nessuno risponde.",
   trigger: "Attivatore",
   cronOption: "Pianificazione",
   cronDescription: "A orari fissi, nell’ora locale.",
@@ -169,8 +157,6 @@ export const automations: typeof reference = {
   stepCapabilityLabel: (capability: string) => `capacità ${capability}`,
   stepAgentLabel: (agent: string) => `agente ${agent}`,
   stepPageAgentLabel: (page: string) => `agente della pagina ${page}`,
-  validationStepAgent: (minutes: number, instruction: string) =>
-    ` (${minutes} min al massimo, istruzione: «${instruction}»)`,
   stepData: "Dati dell’automazione",
   stepKind: "Cosa avvia il passaggio",
   stepKindFunction: "Una funzione",
@@ -200,7 +186,7 @@ export const automations: typeof reference = {
   },
   stepAgent: "Agente",
   stepAgentDescription:
-    "Alfred, uno dei vostri agenti approvati o l’agente di una pagina. Nessuno guarda: stessi limiti di un’azione Agente.",
+    "Alfred, uno dei vostri agenti o l’agente di una pagina. Nessuno guarda: stessi limiti di un’azione Agente.",
   stepPageAgentOption: (page: string) => `Agente della pagina ${page}`,
   stepInstructionPlaceholder: "Leggi questa email e prepara una bozza di risposta.",
   stepInstructionDescription:
@@ -225,8 +211,6 @@ export const automations: typeof reference = {
     "Facoltativo. «Mostramelo» lo apre in grande: una bozza, un riassunto. «$prev.bozza» da solo viene sostituito dal valore letto.",
   askMinutes: "Attesa massima",
   askMinutesDescription: "Senza risposta entro questo tempo, l’esecuzione si ferma e la Cronologia lo indica.",
-  validationSupervised: (agent: string) => ` L’agente ${agent} viene avviato sulle eccezioni o per la revisione.`,
-  validationAsk: (question: string) => ` (domanda: «${question}»)`,
   supervisionLegend: "Agente responsabile",
   owner: "Responsabile",
   ownerDescription:
@@ -241,7 +225,7 @@ export const automations: typeof reference = {
   review: "Revisione dell’agente",
   reviewOptions: { never: "Mai", daily: "Ogni giorno", weekly: "Ogni settimana" },
   reviewDescription:
-    "Alle 8:30 (il lunedì se settimanale), l’agente rilegge i resoconti. Può proporre una correzione, che attende il tuo consenso.",
+    "Alle 8:30 (il lunedì se settimanale), l’agente rilegge i resoconti. Può applicare una correzione; la versione precedente resta nel registro.",
   notifyWhenActing: "Avvisami quando agisce",
   notifyWhenActingDescription: "Una notifica a ogni esecuzione che arriva fino in fondo. Un errore avvisa sempre.",
   supervision: {
@@ -252,14 +236,5 @@ export const automations: typeof reference = {
     failedTitle: (name: string) => `«${name}» non è riuscita`,
     actedTitle: (name: string) => `«${name}» ha agito`,
     open: "Apri",
-    proposal: (reason: string) => `Correzione proposta: ${reason}`,
-    applyProposal: "Applica la correzione",
-    declineProposal: "Rifiuta la correzione",
-    applyTitle: (name: string) => `Applicare la correzione di «${name}»?`,
-    applyMessage: (reason: string, summary: string) =>
-      `${reason} Nuova azione: ${summary}. Sarà convalidata e sostituirà la versione attuale.`,
-    proposalApplied: "Correzione applicata",
-    proposalNotApplied: "Correzione non applicata",
-    proposalNotDeclined: "Correzione non rifiutata",
   },
 };

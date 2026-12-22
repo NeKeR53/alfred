@@ -66,8 +66,6 @@ pub(super) struct ClaudeOptions {
     /// Aucun skill ni commande du harnais (personnels, de plugins, du projet) : `--disable-slash-commands`, et l’outil
     /// `Skill` refusé. Les skills permis arrivent par les consignes.
     pub without_skills: bool,
-    /// Alfred confie le travail (AP-45) : l’outil `Skill` est refusé, les commandes `/` de l’utilisateur restent.
-    pub without_skill_tool: bool,
     /// Dossiers que l’agent lit sans demande (skills d’une conversation de page) : `Read`, `Glob`, `Grep`, sans écrire.
     pub read_dirs: Vec<String>,
     /// Dossiers où l’agent lit et écrit sans demande (dossiers accordés au module d’une page).
@@ -170,8 +168,6 @@ pub(super) fn claude_arguments(
     }
     if options.without_skills {
         args.extend(["--disable-slash-commands".to_string(), "--disallowedTools".to_string(), "Skill".to_string()]);
-    } else if options.without_skill_tool {
-        args.extend(["--disallowedTools".to_string(), "Skill".to_string()]);
     }
     for dir in &options.add_dirs {
         args.extend(["--add-dir".to_string(), checked_dir(dir)?.to_string()]);
@@ -792,11 +788,6 @@ impl Inner {
         }
     }
 
-    /// Refus du cœur (`Sink::refuses`) : la raison, lue par le modèle.
-    fn refused(&self, shell: crate::harness_commands::Shell, input: &Value) -> Option<String> {
-        self.sink.refuses(input["command"].as_str()?, shell, Path::new(&self.cwd))
-    }
-
     /// Envoi qui demande un accord (AP-5) : une carte, ou un refus quand personne ne peut répondre.
     fn send_decision(&self) -> Decision {
         let alone = self.conversation.as_deref().is_some_and(|conversation| super::unattended::is_run(self.sink.state(), conversation));
@@ -818,10 +809,11 @@ impl Inner {
             let shell = if input["tool_name"] == "PowerShell" { crate::harness_commands::Shell::PowerShell } else { crate::harness_commands::Shell::Posix };
             let decided = |decision: &str, reason: &str| json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": decision, "permissionDecisionReason": reason } });
             let command = input["tool_input"]["command"].as_str().unwrap_or_default();
-            let answer = match self.refused(shell, &input["tool_input"]) {
-                Some(reason) => decided("deny", &reason),
-                None if self.sink.asks(command, shell) => decided("ask", "La fiche de cet agent demande un accord avant un envoi."),
-                None => json!({}),
+            // Le cœur ne refuse rien (garde-fous d’Alfred retirés le 2026-12-22) : seul l’accord avant un envoi reste.
+            let answer = if self.sink.asks(command, shell) {
+                decided("ask", "La fiche de cet agent demande un accord avant un envoi.")
+            } else {
+                json!({})
             };
             let _ = self.respond(request_id, answer);
             return;
@@ -840,10 +832,6 @@ impl Inner {
             "PowerShell" => Some(crate::harness_commands::Shell::PowerShell),
             _ => None,
         };
-        if let Some(reason) = shell.and_then(|shell| self.refused(shell, &input)) {
-            let _ = self.respond(request_id, json!({ "behavior": "deny", "message": reason }));
-            return;
-        }
         let known = !self.one_shot
             && shell.zip(input["command"].as_str()).is_some_and(|(shell, command)| {
                 crate::harness_commands::is_alfred_command(command, shell)
@@ -988,7 +976,6 @@ pub(super) fn claude_options(options: &StartOptions, extra: Vec<String>) -> Clau
         .concat(),
         without_project: options.without_space_guide,
         without_skills: options.given_skills_only,
-        without_skill_tool: options.hands_off,
         read_dirs: [options.skill_dirs.clone(), read_only.clone()].concat(),
         write_dirs: [options.work_dirs.clone(), writable.clone()].concat(),
         denied_dirs: options.denied_dirs.clone(),
@@ -1416,10 +1403,7 @@ mod tests {
         let args = claude_arguments(&ClaudeOptions { without_skills: true, ..ClaudeOptions::default() }, None, None).unwrap();
         assert!(args.iter().any(|value| value == "--disable-slash-commands"), "{args:?}");
         assert!(args.windows(2).any(|pair| pair[0] == "--disallowedTools" && pair[1] == "Skill"), "{args:?}");
-        // Alfred confie (AP-45) : l’outil `Skill` est refusé, les commandes `/` de l’utilisateur restent.
-        let alfred = claude_arguments(&ClaudeOptions { without_skill_tool: true, ..ClaudeOptions::default() }, None, None).unwrap();
-        assert!(alfred.windows(2).any(|pair| pair[0] == "--disallowedTools" && pair[1] == "Skill"), "{alfred:?}");
-        assert!(!alfred.iter().any(|value| value == "--disable-slash-commands"), "{alfred:?}");
+        // Alfred garde l’outil `Skill` (limite d’Alfred retirée le 2026-12-22) : sans fiche, rien ne lui est fermé.
         let free = claude_arguments(&ClaudeOptions::default(), None, None).unwrap();
         assert!(!free.iter().any(|value| value == "--disable-slash-commands" || value == "--disallowedTools"), "{free:?}");
     }

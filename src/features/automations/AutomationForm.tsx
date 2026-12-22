@@ -325,7 +325,7 @@ export function AutomationForm({
   const chosenDocument = pageDocuments.find((document) => document.id === documentId);
   /** Agents à fiche validés : ils peuvent être lancés par une étape, ou répondre d’une automatisation. */
   const fiches = knownAgents(roster)
-    .filter((agent) => !agent.builtIn && agent.status === "valid" && !agent.error)
+    .filter((agent) => !agent.builtIn && !agent.error)
     .map((agent) => ({ id: agent.id, label: agent.name }));
   /** Responsables possibles : Alfred et les agents à fiche ; un responsable enregistré qui n’y est plus reste visible. */
   const owners = [{ id: ALFRED_AGENT, label: "Alfred" }, ...fiches];
@@ -369,7 +369,7 @@ export function AutomationForm({
     listDeclaredStates().then(setDeclaredStates, () => setDeclaredStates([]));
   }, [kind, declaredStates]);
   const watchedState = declaredStates?.find((declared) => declared.name === watched);
-  const [enabled, setEnabled] = useState(initial ? initial.enabled || initial.status === "toValidate" : true);
+  const [enabled, setEnabled] = useState(initial ? initial.enabled : true);
   const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState<"python" | "ts">();
   const [error, setError] = useState<string>();

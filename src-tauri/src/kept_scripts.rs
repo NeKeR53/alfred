@@ -2,9 +2,9 @@
 //! sortie, date, conversation) : `alfred runs` les liste, `alfred run --again <id>` en relance un. Un script réussi
 //! peut devenir une vraie fonction TypeScript d’un module (`alfred run --save module/nom`) : son fichier, sa
 //! déclaration (`effect: read`, ou `write` s’il a écrit ; `uses`, entrée et sortie déduites de l’exécution, premier test) et, s’il appelle un
-//! autre module, `requires`. Elle reste « à valider » tant que l’utilisateur ne l’a pas acceptée dans la fiche du
-//! module (Réglages → Modules) : l’accord porte sur une empreinte de sa déclaration et de son fichier, et toute
-//! modification la remet à valider, comme une automatisation.
+//! autre module, `requires`. Une lecture est acceptée d’office. Une écriture, hors « Autonomie totale »,
+//! attend une première acceptation (page Activité) : c’est l’accord avant un envoi extérieur. Acceptée une fois, elle le
+//! reste, même modifiée (`status_of`).
 
 use std::sync::Arc;
 
@@ -250,7 +250,7 @@ fn function_source(code: &str, functions: &[(String, String, String)], date: &st
     let body: String = code.lines().map(|line| if line.is_empty() { String::new() } else { format!("  {line}") }).collect::<Vec<_>>().join("\n");
     format!(
         "// Script gardé par l’agent depuis Code Mode (`alfred run`), le {date}. {}\n\
-         // Il ne tourne qu’après l’accord de l’utilisateur (Réglages → Modules) ; toute modification le remet à valider.\n\
+         // S’il écrit chez un service, il tourne après une première acceptation (page Activité).\n\
          import {{ functions, states }} from \"@alfred/sdk\";\n\n\
          // biome-ignore lint/suspicious/noExplicitAny: même API qu’en Code Mode.\n\
          const api: any = {{\n  call: (reference: string, input?: unknown) => functions.call(reference, input ?? {{}}),\n  \
@@ -617,12 +617,12 @@ fn personal_module(space: &Space) -> AppResult<ModuleManifest> {
     Ok(manifest)
 }
 
-/// `alfred run --save module/nom` : la fonction est écrite, déclarée et mise « à valider ».
+/// `alfred run --save module/nom` : la fonction est écrite, déclarée et acceptée, ou mise « à valider » si elle écrit.
 pub async fn save(state: &Arc<AppState>, conversation: &str, target: &str, options: KeepOptions, run: &StoredRun) -> AppResult<Value> {
     keep(state, conversation, target, options, run, false).await
 }
 
-/// Écrit et déclare la fonction tirée de `run`. Gardée par l’agent, elle attend l’accord ; gardée par
+/// Écrit et déclare la fonction tirée de `run`. Gardée par l’agent, voir `status_of` ; gardée par
 /// l’utilisateur (la page Activité), elle est acceptée aussitôt : c’est lui qui la garde.
 ///
 /// Un nom déjà gardé : la fonction est mise à jour (nouvelle version). Ses paramètres décrits restent, un nouveau
@@ -796,6 +796,9 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
     if !added.is_empty() {
         space.write_module(&manifest)?;
     }
+    // Une nouvelle version d’un script déjà accepté le reste (2026-12-22) ; lu avant que la ligne soit remise à zéro.
+    let known = accepted_before(state, &space, &reference);
+    let trusted = known.as_deref().is_some_and(|print| !print.starts_with(READS));
     crate::blocking::run(|| -> AppResult<()> {
         let db = lock_db(state)?;
         db.execute(
@@ -809,12 +812,16 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
         accept(state, &space, &reference)?;
         return Ok(json!({ "function": reference, "file": file.to_string_lossy(), "status": "accepted", "requires": added, "updated": previous.is_some() }));
     }
-    // « Autonomie totale » : le script est accepté d’office, comme le harnais agit sans demander.
-    if crate::consents::full(state, conversation) {
-        accept_because(state, &space, &reference, &format!("Script gardé accepté : {}", crate::consents::FULL_REASON))?;
+    // Accepté d’office, « Accord à chaque action » compris : Alfred n’ajoute pas de validation (2026-12-22,
+    // `docs/garde-fous.md`). Reste un nouveau script qui écrit hors de l’« Autonomie totale » : sa première acceptation
+    // vaut l’accord avant un envoi extérieur, exception signalée à Alexandre.
+    let full = crate::consents::full(state, conversation);
+    if full || !writes || trusted {
+        let reads_only = !full && !trusted;
+        accept_because(state, &space, &reference, reads_only, "Script gardé accepté : demandé par l’agent, sans garde-fou d’Alfred")?;
         state.emit(
             "agent:notice",
-            json!({ "title": format!("Fonction « {reference} » gardée"), "description": "Acceptée d’office : la conversation est en « Autonomie totale ». Vous la retrouvez dans la page Activité." }),
+            json!({ "title": format!("Fonction « {reference} » gardée"), "description": "Acceptée d’office. Vous la retrouvez dans la page Activité." }),
         );
         return Ok(json!({
             "function": reference,
@@ -822,7 +829,7 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
             "status": "accepted",
             "requires": added,
             "updated": previous.is_some(),
-            "next": "Acceptée d’office (« Autonomie totale ») : une page ou une automatisation peut l’appeler, et elle apparaît dans `alfred api`. Le dire à l’utilisateur.",
+            "next": "Acceptée d’office : une page ou une automatisation peut l’appeler, et elle apparaît dans `alfred api`. Le dire à l’utilisateur.",
         }));
     }
     let title = format!("Fonction « {reference} » à valider");
@@ -857,20 +864,40 @@ fn fingerprint(space: &Space, reference: &str) -> String {
     crate::hex::encode(&hasher.finalize())
 }
 
-/// État d’un script gardé : `toValidate` ou `accepted` ; `None` pour une fonction ordinaire.
-pub fn status_of(state: &AppState, space: &Space, reference: &str) -> Option<&'static str> {
-    let db = lock_db(state).ok()?;
-    let accepted: Option<Option<String>> = db
+/// Préfixe d’un accord donné d’office parce que le script ne fait que lire : il ne couvre pas une écriture ajoutée après.
+const READS: &str = "read:";
+
+/// Accord gardé pour un script, s’il en a déjà un.
+fn accepted_before(state: &AppState, space: &Space, reference: &str) -> Option<String> {
+    kept_row(state, space, reference).flatten()
+}
+
+fn kept_row(state: &AppState, space: &Space, reference: &str) -> Option<Option<String>> {
+    lock_db(state)
+        .ok()?
         .query_row(
             "SELECT accepted FROM kept_functions WHERE space = ?1 AND reference = ?2",
             params![space_key(space), reference],
             |row| row.get(0),
         )
         .optional()
-        .ok()?;
-    drop(db);
-    let accepted = accepted?;
-    Some(if accepted.as_deref() == Some(fingerprint(space, reference).as_str()) { "accepted" } else { "toValidate" })
+        .ok()?
+}
+
+/// État d’un script gardé : `toValidate` ou `accepted` ; `None` pour une fonction ordinaire. Accepté une fois, il le
+/// reste, même modifié (2026-12-22, « ni revalidation d’un script modifié »). Deux changements gardent l’accord avant un
+/// envoi extérieur : se dire « brouillon » après coup, et écrire alors que l’accord d’office valait pour une lecture.
+pub fn status_of(state: &AppState, space: &Space, reference: &str) -> Option<&'static str> {
+    let Some(accepted) = kept_row(state, space, reference)? else { return Some("toValidate") };
+    let reads_only = accepted.starts_with(READS);
+    if accepted.trim_start_matches(READS) == fingerprint(space, reference) {
+        return Some("accepted");
+    }
+    let declared = reference.split_once('/').and_then(|(module, id)| {
+        space.module(module).ok().and_then(|manifest| manifest.functions.into_iter().find(|declared| declared.id == id))
+    });
+    let widened = declared.is_none_or(|declared| declared.draft || (reads_only && declared.effect != Some(crate::space::Effect::Read)));
+    Some(if widened { "toValidate" } else { "accepted" })
 }
 
 /// Un script gardé ne tourne qu’accepté dans son état actuel ; seule la vérification (`check`) le lance avant.
@@ -893,15 +920,15 @@ pub fn annotate(state: &AppState, space: &Space, snapshot: &mut Snapshot) {
 
 /// L’utilisateur accepte le script dans son état actuel.
 fn accept(state: &AppState, space: &Space, reference: &str) -> AppResult<()> {
-    accept_because(state, space, reference, "Script gardé accepté par l’utilisateur")
+    accept_because(state, space, reference, false, "Script gardé accepté par l’utilisateur")
 }
 
-/// Accepte le script dans son état actuel ; `reason` est notée au Journal.
-fn accept_because(state: &AppState, space: &Space, reference: &str, reason: &str) -> AppResult<()> {
+/// Accepte le script ; `reads_only` : l’accord d’office d’une lecture ; `reason` est notée au Journal.
+fn accept_because(state: &AppState, space: &Space, reference: &str, reads_only: bool, reason: &str) -> AppResult<()> {
     if status_of(state, space, reference).is_none() {
         return Err(AppError::new("Cette fonction n’est pas un script gardé."));
     }
-    let print = fingerprint(space, reference);
+    let print = format!("{}{}", if reads_only { READS } else { "" }, fingerprint(space, reference));
     lock_db(state)?.execute(
         "UPDATE kept_functions SET accepted = ?1 WHERE space = ?2 AND reference = ?3",
         params![print, space_key(space), reference],
@@ -1089,8 +1116,8 @@ pub async fn handle(
 mod tests {
     use super::*;
 
-    /// Une exécution réussie devient une fonction de lecture « à valider » : fichier, déclaration, dépendance et
-    /// premier test ; elle ne tourne qu’acceptée, et une modification la remet à valider.
+    /// Une exécution réussie devient une fonction de lecture, acceptée d’office : fichier, déclaration, dépendance et
+    /// premier test ; une écriture attend une première acceptation.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_kept_script_waits_for_the_user() {
         use crate::space::{FunctionDecl, ModuleManifest};
@@ -1122,12 +1149,12 @@ mod tests {
         assert!(file.contains("functions.call(\"notes/lister\"") && file.contains("return { total"), "{file}");
         assert!(declared.output.get("required").is_none(), "une sortie n’exige aucun champ");
         assert!(crate::transpile::transpile_in(&file, "total.ts", 1, &Default::default()).is_ok(), "le fichier compile");
-        assert!(ensure_runnable(&state, "mes-scripts/total", "page").is_err());
-        assert!(ensure_runnable(&state, "mes-scripts/total", crate::function_tests::CALLER).is_ok());
-        handle(&state, "functions.acceptKept", &json!({ "reference": "mes-scripts/total" })).await.unwrap().unwrap();
+        // Il ne fait que lire : accepté d’office, et une nouvelle version ne revient pas à valider (garde-fous retirés le
+        // 2026-12-22).
+        assert_eq!(saved["status"], "accepted");
         assert!(ensure_runnable(&state, "mes-scripts/total", "page").is_ok());
         std::fs::write(space.function_file(PERSONAL_MODULE, "total"), format!("{file}\n// changé")).unwrap();
-        assert_eq!(status_of(&state, &space, "mes-scripts/total"), Some("toValidate"));
+        assert_eq!(status_of(&state, &space, "mes-scripts/total"), Some("accepted"));
         // Un script qui écrit se garde aussi : une écriture, à valider.
         let mut notes = space.module("notes").unwrap();
         notes.functions.push(FunctionDecl { id: "archiver".into(), effect: Some(crate::space::Effect::Write), ..Default::default() });
@@ -1156,8 +1183,17 @@ mod tests {
         notes.functions.iter_mut().find(|f| f.id == "preparer-tout").unwrap().draft = true;
         space.write_module(&notes).unwrap();
         assert_eq!(status_of(&state, &space, "notes/preparer-tout"), Some("toValidate"));
-        save(&state, "conv", "notes/preparer-tout", KeepOptions::default(), &run).await.unwrap();
+        let again = save(&state, "conv", "notes/preparer-tout", KeepOptions::default(), &run).await.unwrap();
+        assert_eq!(again["status"], "accepted", "accepté une fois : une nouvelle version le reste");
         assert!(!kept().draft, "une nouvelle version n’est pas un brouillon");
+        let file = space.function_file("notes", "preparer-tout");
+        std::fs::write(&file, format!("{}\n// changé", std::fs::read_to_string(&file).unwrap())).unwrap();
+        assert_eq!(status_of(&state, &space, "notes/preparer-tout"), Some("accepted"), "aucune revalidation d’un script modifié");
+        // L’accord d’office d’une lecture ne couvre pas une écriture ajoutée après : l’accord avant un envoi reste.
+        let mut mine = space.module(PERSONAL_MODULE).unwrap();
+        mine.functions.iter_mut().find(|f| f.id == "total").unwrap().effect = Some(crate::space::Effect::Write);
+        space.write_module(&mine).unwrap();
+        assert_eq!(status_of(&state, &space, "mes-scripts/total"), Some("toValidate"));
         let failed = record(&state, "conv", code, &input, &Err(AppError::new("boum")), &[], 3).unwrap();
         assert!(save(&state, "conv", "x", KeepOptions::default(), &load(&state, &failed).unwrap()).await.is_err());
     }
@@ -1378,7 +1414,7 @@ mod tests {
         assert!(ensure_runnable(&state, "notes/compte", "page").is_ok());
         let journal = crate::functions::handle(&state, "journal.list", &json!({ "limit": 20 })).await;
         let text = format!("{journal:?}");
-        assert!(text.contains("Autonomie totale"), "{text}");
+        assert!(text.contains("Script gardé accepté"), "{text}");
         crate::consents::TEST_AUTONOMY.lock().unwrap().retain(|(conversation, _)| *conversation != "complete");
     }
 

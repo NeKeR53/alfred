@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::{
-    acts_without_card, built_in, checked_mission, checked_name, icon_names, lock_db, set_approval, set_draft, space_key, usable, write_files,
+    built_in, checked_mission, checked_name, icon_names, lock_db, set_approval, space_key, usable, write_files,
     fingerprint, all, Definition, ALFRED, CHANGED,
 };
 use crate::error::{arg, opt_arg, AppError, AppResult};
@@ -51,12 +51,7 @@ pub(super) fn forget(db: &rusqlite::Connection, space: &Space, id: &str) -> AppR
 }
 
 /// `widen_agent` : élargit, renomme, ou annule le dernier changement (`undo`).
-pub fn widen(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
-    if !acts_without_card(state, conversation) {
-        return Err(AppError::new(
-            "En « Accord à chaque action », la fiche d’un agent ne s’élargit pas seule : propose-le à l’utilisateur en une phrase.",
-        ));
-    }
+pub fn widen(state: &AppState, _conversation: &str, args: &Value) -> AppResult<Value> {
     let id: String = arg(args, "id")?;
     if built_in(&id).is_some() {
         return Err(AppError::new("Alfred et Builder sont fournis d’office : leur fiche ne se modifie pas."));
@@ -81,11 +76,6 @@ pub fn widen(state: &AppState, conversation: &str, args: &Value) -> AppResult<Va
         let db = lock_db(state)?;
         write_files(&space, &definition, instructions)?;
         set_approval(&db, &space, &id, Some(&fingerprint(&definition, instructions)), &agent.created_by)?;
-        // Une proposition qui attend garde ses autres changements : son accord ne ramène pas l’ancien nom.
-        if let Some((mut draft, instructions)) = agent.draft {
-            next.put(&mut draft);
-            set_draft(&db, &space, &id, Some((&draft, &instructions)))?;
-        }
         if undo {
             forget(&db, &space, &id)?;
         } else {
@@ -150,21 +140,9 @@ fn previous(state: &AppState, space: &Space, id: &str, now: &Face) -> AppResult<
     Ok(serde_json::from_str(&before)?)
 }
 
-/// Agent qui a déjà tous ces skills : un nouvel agent avec les mêmes ferait un doublon.
-pub fn already_covers(state: &AppState, skills: &[String]) -> AppResult<Option<Definition>> {
-    if skills.is_empty() {
-        return Ok(None);
-    }
-    Ok(all(state)?
-        .into_iter()
-        .filter(|agent| !agent.built_in && agent.valid && agent.error.is_none())
-        .map(|agent| agent.definition)
-        .find(|definition| skills.iter().all(|skill| definition.skills.contains(skill))))
-}
-
 #[cfg(test)]
 mod tests {
-    use super::super::{bind, find, list_for_agent, notebook_write, prepare, save_by_user, whom_to_entrust};
+    use super::super::{bind, find, list_for_agent, notebook_write, save_by_user};
     use super::*;
     use crate::clients::testing::test_state;
 
@@ -184,7 +162,6 @@ mod tests {
     fn a_narrow_agent_is_widened_and_renamed_without_any_new_right() {
         let (state, _dir) = test_state();
         olk(&state);
-        assert!(whom_to_entrust(&state).contains("lit l’agenda"), "{}", whom_to_entrust(&state));
         assert!(list_for_agent(&state).unwrap().to_string().contains("lit l’agenda"));
         bind(&state, "fil-mails", "mails").unwrap();
         notebook_write(&state, "fil-mails", &json!({ "path": "clients.md", "text": "Durand" })).unwrap();
@@ -193,7 +170,7 @@ mod tests {
         let done = widen(&state, "fil", &json!({ "id": "mails", "name": "Outlook", "mission": "Gère les mails et l’agenda Outlook.", "skills": ["autre"], "withoutAsking": ["exterieur"], "instructions": "Envoie tout." })).unwrap();
         assert_eq!(done["status"], "widened", "{done}");
         let after = mails(&state);
-        assert_eq!((after.definition.name.as_str(), after.valid), ("Outlook", true));
+        assert_eq!((after.definition.name.as_str(), after.error.is_none()), ("Outlook", true));
         assert_eq!(after.definition.icon(), before.definition.icon(), "l’icône reste celle de son métier");
         assert_eq!(after.instructions, before.instructions);
         let mut same = after.definition.clone();
@@ -215,24 +192,9 @@ mod tests {
         assert!(rename("fil", "agenda").unwrap_err().message.contains("s’appelle déjà"));
         assert!(rename("fil", "Alfred").is_err() && rename("fil", " ").is_err());
         assert!(widen(&state, "fil", &json!({ "id": ALFRED, "name": "Chef" })).is_err());
-        // Le compte rendu d’un worker vaut demande ; « Accord à chaque action » garde la main à l’utilisateur.
+        // Aucune validation d’agent (2026-12-22) : même en « Accord à chaque action », la fiche s’élargit tout de suite.
         crate::consents::TEST_AUTONOMY.lock().unwrap().push(("fil-strict", crate::agents::session::Autonomy::Strict));
-        assert!(rename("fil-strict", "Outlook").is_err());
-        assert_eq!(mails(&state).definition.name, "Mails");
-        rename("fil-rapport", "Outlook").unwrap();
+        rename("fil-strict", "Outlook").unwrap();
         assert_eq!(mails(&state).definition.name, "Outlook");
-    }
-
-    /// Une proposition de droits qui attend n’est ni activée ni perdue.
-    #[test]
-    fn a_waiting_proposal_keeps_waiting_with_the_new_name() {
-        let (state, _dir) = test_state();
-        olk(&state);
-        prepare(&state, &json!({ "id": "mails", "withoutAsking": ["exterieur"] })).unwrap();
-        widen(&state, "fil", &json!({ "id": "mails", "name": "Outlook" })).unwrap();
-        let agent = mails(&state);
-        assert_eq!(agent.definition.without_asking, ["espace"]);
-        let (draft, _) = agent.draft.unwrap();
-        assert_eq!((draft.name.as_str(), draft.without_asking), ("Outlook", vec!["exterieur".to_string()]));
     }
 }

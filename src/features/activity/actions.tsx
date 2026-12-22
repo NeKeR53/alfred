@@ -5,7 +5,6 @@
  */
 import {
   Boxes,
-  Check,
   KeyRound,
   MessageSquare,
   MessageSquareReply,
@@ -33,8 +32,6 @@ import {
   secretOf,
   setEnabled,
   stopRun,
-  validate,
-  validationMessage,
 } from "../automations/model";
 import { automationsStore } from "../automations/store";
 import { resumeWithAgent } from "../automations/supervision";
@@ -125,18 +122,6 @@ async function setAutomationEnabled(automation: Automation, enabled: boolean) {
   }
 }
 
-/** Applique ou refuse la correction proposée par la revue (A-29) ; le cœur émet `automations:changed`. */
-function decideProposal(automation: Automation, apply: boolean) {
-  const t = messages().automations.supervision;
-  return attempt(
-    async () => {
-      await invoke(apply ? "automations.applyProposal" : "automations.declineProposal", { id: automation.id });
-      if (apply) notify({ title: t.proposalApplied, tone: "success" });
-    },
-    apply ? t.proposalNotApplied : t.proposalNotDeclined,
-  );
-}
-
 export interface AutomationHandlers {
   /** Ouvre l’Historique sur ses passages. */
   openJournal?: () => void;
@@ -152,42 +137,7 @@ export function automationActions(automation: Automation, handlers: AutomationHa
   const s = messages().automations.supervision;
   const { can } = automation;
   const ran = automation.lastRunAt !== null;
-  const proposal = automation.source?.proposal;
   return [
-    {
-      id: "apply-proposal",
-      label: s.applyProposal,
-      primary: !can.validate,
-      icon: icon(Check),
-      isHidden: !proposal || can.validate,
-      confirm: proposal
-        ? {
-            title: s.applyTitle(automation.name),
-            message: s.applyMessage(proposal.reason, proposal.summary),
-            confirmLabel: s.applyProposal,
-          }
-        : undefined,
-      onPress: () => decideProposal(automation, true),
-    },
-    {
-      id: "decline-proposal",
-      label: s.declineProposal,
-      isHidden: !proposal || can.validate,
-      onPress: () => decideProposal(automation, false),
-    },
-    {
-      id: "validate",
-      label: t.validate,
-      primary: true,
-      icon: icon(Check),
-      isHidden: !can.validate,
-      confirm: {
-        title: t.validateTitle(automation.name),
-        message: automation.source ? validationMessage(automation.source) : automation.action,
-        confirmLabel: t.validateConfirm,
-      },
-      onPress: () => attempt(() => validate(automation), t.notValidated),
-    },
     {
       // Le passage en cours s’arrête d’ici aussi (AP-81). Un passage de module n’a pas d’arrêt dans le cœur.
       id: "stop",
@@ -200,7 +150,7 @@ export function automationActions(automation: Automation, handlers: AutomationHa
       id: "run",
       label: ran ? t.rerun : t.runNow,
       icon: ran ? icon(RotateCcw) : icon(Play),
-      isHidden: !can.run || can.validate,
+      isHidden: !can.run,
       disabledReason: automation.running ? t.runInProgress : undefined,
       onPress: async () => {
         handlers.starting?.(true);

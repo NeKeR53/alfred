@@ -22,7 +22,7 @@ export async function listDeclaredStates(): Promise<DeclaredState[]> {
   return (await invoke<{ states: DeclaredState[] }>("states.catalog")).states;
 }
 
-type AutomationStatus = "active" | "paused" | "toValidate" | "invalid";
+type AutomationStatus = "active" | "paused" | "invalid";
 
 /** Capacités d’Alfred qu’une étape appelle sans script (A-22, `CAPABILITIES` du cœur). */
 export const STEP_CAPABILITIES = ["ai.decide", "ai.oneShot", "shell.notify"] as const;
@@ -115,17 +115,6 @@ export interface AutomationSupervision {
   notify?: boolean;
 }
 
-/** Correction proposée par la revue de l’agent (A-29) : elle attend l’accord, la version validée reste en vigueur. */
-export interface AutomationProposal {
-  automation: Pick<AutomationDraft, "name" | "action" | "trigger"> & {
-    owner?: string | null;
-    supervision?: AutomationSupervision;
-  };
-  summary: string;
-  reason: string;
-  at: string;
-}
-
 export interface AutomationItem {
   id: string;
   name: string;
@@ -156,7 +145,6 @@ export interface AutomationItem {
   /** Responsable choisi ; `null` : aucun choix. */
   ownerSet?: string | null;
   supervision?: AutomationSupervision;
-  proposal?: AutomationProposal | null;
   /** Un passage a échoué et l’utilisateur ne l’a pas encore vu (A-32). */
   unseenFailure?: boolean;
 }

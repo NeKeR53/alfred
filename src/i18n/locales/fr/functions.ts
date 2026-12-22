@@ -29,7 +29,7 @@ export const functions = {
   errorAt: (place: string, message: string) => `${place} : ${message}`,
   noDescription: "Aucune description.",
   missingHint: "Déclarée dans le module, mais son fichier n’existe pas encore : demandez à l’agent de l’écrire.",
-  keptHint: "Script gardé par l’agent : il ne tourne qu’après votre accord. Toute modification le remet à valider.",
+  keptHint: "Script gardé par l’agent : il ne tourne qu’après votre accord.",
   accept: "Accepter",
   try: "Essayer…",
   remove: "Supprimer la fonction…",

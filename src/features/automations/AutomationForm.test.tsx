@@ -60,7 +60,6 @@ const mails = {
   withoutAsking: [],
   triggers: [],
   builtIn: false,
-  status: "valid",
   createdBy: "user",
   available: true,
   memorySource: "agent:mails",

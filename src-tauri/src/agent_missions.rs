@@ -9,7 +9,7 @@
 //!   carte d’accord dans son fil, doublée dans la pastille, que le cœur applique). Contraire aux règles, il la refuse
 //!   (`--decision refuser`, avec la raison).
 //! - Le demandeur apprend la décision par une réponse dans sa conversation.
-//! - Refusées d’office, sans déranger Alfred : un agent inconnu, à valider, Alfred lui-même, soi-même, et au-delà du
+//! - Refusées d’office, sans déranger Alfred : un agent inconnu, Alfred lui-même, soi-même, et au-delà du
 //!   plafond des échanges de la paire (20 messages en 10 minutes, demandes comprises).
 //! - Chaque demande laisse une trace dans le fil d’Alfred (`agent_traces.rs`).
 //! - AP-94 : un passage d’automatisation demande aussi (le canal Telegram d’un agent transmet une demande de
@@ -371,18 +371,16 @@ mod tests {
         Ok(asked["id"].as_str().unwrap().to_string())
     }
 
-    /// Refusées d’office, sans déranger Alfred : Alfred qui demande, soi-même, un agent inconnu ou à valider, une
+    /// Refusées d’office, sans déranger Alfred : Alfred qui demande, soi-même, un agent inconnu, une
     /// demande sans raison, et au-delà du plafond de la paire. Alfred visé veut dire « Alfred choisit » (AP-94).
     #[test]
     fn a_request_outside_the_rules_is_refused_at_once() {
         let (state, _dir) = test_state();
         let veille = agent(&state, "Veille", "Surveille les devis.", "c-veille");
         let compta = agent(&state, "Compta", "Tient la comptabilité et relance les impayés.", "c-compta");
-        let proposed = crate::agent_roster::propose(&state, "c-alfred", &json!({ "name": "Brouillon", "mission": "Pas validé." })).unwrap();
         assert!(ask(&state, "c-alfred", &compta).unwrap_err().message.contains("Alfred confie lui-même"));
         assert!(ask(&state, "c-veille", &veille).is_err());
         assert!(ask(&state, "c-veille", "inconnu").unwrap_err().message.contains("n’existe pas"));
-        assert!(ask(&state, "c-veille", proposed["id"].as_str().unwrap()).unwrap_err().message.contains("attend l’accord"));
         assert!(request_mission(&state, "c-veille", &json!({ "agent": compta, "mission": "x", "reason": " " })).is_err());
         assert!(crate::agent_roster::claim_lateral(&state).unwrap().as_array().unwrap().is_empty(), "rien pour Alfred");
         let chosen = ask(&state, "c-veille", ALFRED).unwrap();

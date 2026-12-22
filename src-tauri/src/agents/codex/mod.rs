@@ -618,26 +618,6 @@ impl Inner {
             && policy(self.options.autonomy, &self.options.roots(), self.options.one_shot, cfg!(windows)).1 == "danger-full-access"
     }
 
-    /// Refus d’une commande : la raison se lit dans le fil, et part à l’agent, car Codex ne la transmet pas.
-    fn refuse(&self, rpc: &Arc<Rpc>, id: &Value, params: &Value, title: &str, detail: &str, reason: String) {
-        let _ = rpc.write(&json!({ "id": id, "result": { "decision": "decline" } }));
-        let item = params["itemId"].as_str().unwrap_or("demande");
-        self.emit(HarnessEvent::Activity(
-            Activity::new(format!("refus-{item}"), ActivityKind::Command, title, ActivityStatus::Failed)
-                .detail(Some(detail).filter(|detail| !detail.is_empty()))
-                .content(Some(reason.clone())),
-        ));
-        let (Some(thread), Some(turn)) = (params["threadId"].as_str(), params["turnId"].as_str()) else { return };
-        let steer = json!({ "threadId": thread, "expectedTurnId": turn, "input": input(&format!("[Alfred, contrôle des commandes] {reason}"), &[]) });
-        if let Ok(steer) = typed::<g::TurnSteerParams>(steer) {
-            let rpc = rpc.clone();
-            let told = async move {
-                let _ = rpc.request("turn/steer", steer).await;
-            };
-            drop(tauri::async_runtime::spawn(crate::blocking::off_workers(told)));
-        }
-    }
-
     fn close_approvals(&self, rpc: &Arc<Rpc>, decision: Option<&str>) {
         let approvals: Vec<(String, Value)> =
             self.state.lock().map(|mut state| state.approvals.drain().collect()).unwrap_or_default();
@@ -913,11 +893,6 @@ impl Inner {
             let command = request.and_then(|request| request.command);
             if let Some(command) = command.as_deref() {
                 let shell = if cfg!(windows) { crate::harness_commands::Shell::PowerShell } else { crate::harness_commands::Shell::Posix };
-                let refused = self.sink.refuses(command, shell, std::path::Path::new(&cwd));
-                if let Some(reason) = refused {
-                    self.refuse(rpc, &id, params, "Exécuter une commande", command, reason);
-                    return;
-                }
                 sends = self.sink.asks(command, shell);
             }
             let script = |command: &str| {
@@ -1116,10 +1091,8 @@ pub(in crate::agents) fn toml_string(text: &str) -> String {
 /// action », où toute écriture demande), `read` pour ceux en lecture seule, après les dossiers de travail, pour qu’un
 /// dossier en lecture seule le reste même sous un dossier où l’agent écrit.
 pub(in crate::agents) fn fence_profile(options: &StartOptions, windows: bool) -> Option<Vec<String>> {
-    // Skills confiés à un agent (AP-82) : fermés à Alfred dans son bac à sable, où une commande locale ne demande rien.
-    let reserved: Vec<String> = options.reserved.iter().flat_map(|owner| &owner.dirs).map(|dir| dir.to_string_lossy().to_string()).collect();
     if options.one_shot
-        || (options.denied_dirs.is_empty() && options.agent_folders.is_empty() && options.protected_dirs.is_empty() && reserved.is_empty())
+        || (options.denied_dirs.is_empty() && options.agent_folders.is_empty() && options.protected_dirs.is_empty())
     {
         return None;
     }
@@ -1149,7 +1122,7 @@ pub(in crate::agents) fn fence_profile(options: &StartOptions, windows: bool) ->
         .chain(folder(false).map(|dir| format!("{}=\"read\"", toml_string(&dir))))
         // Modules et leurs skills (AP-33) : lus seulement, même sous le dossier de travail.
         .chain(options.protected_dirs.iter().map(|dir| format!("{}=\"read\"", toml_string(dir))))
-        .chain(options.denied_dirs.iter().chain(&reserved).map(|dir| format!("{}=\"none\"", toml_string(dir))))
+        .chain(options.denied_dirs.iter().map(|dir| format!("{}=\"none\"", toml_string(dir))))
         .collect();
     Some(
         [
@@ -1169,15 +1142,9 @@ pub(in crate::agents) fn fence_profile(options: &StartOptions, windows: bool) ->
 /// Un agent à fiche y ajoute son profil de permissions (`fence_profile`) : les conversations qui ont les mêmes
 /// réglages partagent leur processus.
 fn process_config(options: &StartOptions) -> Vec<String> {
-    // Un worker d’Alfred (AP-35) garde ses skills ; seul son profil de permissions le borne, comme un agent à fiche.
-    // Alfred lui-même confie (AP-45) : la liste des skills ne lui est pas montrée.
-    let hidden: &[&str] = if options.given_skills_only {
-        &["skills.include_instructions=false", "skills.bundled.enabled=false"]
-    } else if options.hands_off {
-        &["skills.include_instructions=false"]
-    } else {
-        &[]
-    };
+    // Alfred et ses workers gardent leurs skills (limite d’Alfred retirée le 2026-12-22) ; seul un profil de
+    // permissions borne un agent à fiche.
+    let hidden: &[&str] = if options.given_skills_only { &["skills.include_instructions=false", "skills.bundled.enabled=false"] } else { &[] };
     let mut config: Vec<String> = hidden
         .iter()
         .flat_map(|value| ["-c".to_string(), value.to_string()])
@@ -1660,9 +1627,11 @@ mod tests {
             process_config(&page),
             ["-c", "skills.include_instructions=false", "-c", "skills.bundled.enabled=false"].map(String::from)
         );
-        // Alfred confie (AP-45) : la liste des skills ne lui est pas montrée.
-        let alfred = StartOptions { hands_off: true, ..StartOptions::default() };
-        assert_eq!(process_config(&alfred), ["-c", "skills.include_instructions=false"].map(String::from));
+        // Alfred garde ses skills (limite d’Alfred retirée le 2026-12-22).
+        let owner = crate::agent_reserved::Reserved { agent: "mails".into(), name: "Mails".into(), skills: vec!["olk".into()] };
+        let alfred = StartOptions { hands_off: true, reserved: vec![owner], autonomy: Autonomy::Workspace, ..StartOptions::default() };
+        assert!(process_config(&alfred).is_empty());
+        assert_eq!(fence_profile(&alfred, false), None, "aucun dossier de skill n’est fermé à Alfred");
         assert!(process_config(&StartOptions::default()).is_empty());
     }
 

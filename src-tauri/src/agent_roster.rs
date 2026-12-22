@@ -4,15 +4,10 @@
 //! - **Fiche** : nom, mission en une phrase, consignes, skills autorisés (de l’espace ou du poste), harnais et modèle,
 //!   ce que l’agent fait sans demander (`withoutAsking`), déclencheurs facultatifs (des automatisations agentiques de
 //!   l’espace). Elle vit dans l’espace, comme le reste : `agents/<id>/agent.json` et `agents/<id>/instructions.md`.
-//! - **Accord** : propre au poste, dans la base d’Alfred (table `agent_roster`), comme les automatisations (A-2, A-3).
-//!   Une fiche n’est utilisable que si l’utilisateur l’a validée dans son état actuel (empreinte de `agent.json` et de
-//!   `instructions.md`). Créée ou modifiée par l’utilisateur (Réglages › Agents), son geste la valide ; créée ou
-//!   modifiée par un agent (`propose_agent`), ou retouchée à la main dans l’espace, elle est « à valider ».
-//! - **Proposition** (AP-18 à AP-20) : `propose_agent` montre une carte d’accord ; un « Autoriser » de l’utilisateur
-//!   valide la fiche et les automatisations à valider qu’elle nomme dans `triggers`, dans l’état montré. L’extension
-//!   d’une fiche validée attend dans la base d’Alfred (`agent_roster.proposal`) : la version validée reste en vigueur
-//!   jusqu’à l’accord. Demandés à Alfred par l’utilisateur, la fiche et ses automatisations sont actives sans carte
-//!   (AP-44, `propose_or_create`).
+//! - **Aucune validation** (2026-12-22, « si je l’ai demandé, c’est que je la veux », `docs/garde-fous.md`) : une
+//!   fiche lisible travaille tout de suite, créée ou modifiée par l’utilisateur (Réglages › Agents), par un agent
+//!   (`propose_agent`), ou retouchée à la main dans l’espace. Ni carte, ni état « à valider », ni modification qui
+//!   attend. La base d’Alfred (table `agent_roster`) garde seulement l’auteur de la fiche.
 //! - **Fournis d’office** : Alfred (l’agent principal, celui de toujours) et Builder (profil créateur seulement : il
 //!   construit pages et modules). Ils n’ont pas de fichier ; leurs identifiants sont réservés.
 //! - **Conversation** : une conversation appartient à un agent (`Conversation.agent`, Alfred par défaut). La coquille la
@@ -106,15 +101,10 @@ pub struct Agent {
     pub definition: Definition,
     pub instructions: String,
     pub built_in: bool,
-    /// Validée dans son état actuel (toujours vrai pour Alfred et Builder).
-    pub valid: bool,
     /// `user`, `agent`, ou `alfred` pour un agent fourni d’office.
     pub created_by: String,
     /// Fiche illisible : la raison.
     pub error: Option<String>,
-    /// Modification proposée par un agent pour une fiche validée (AP-20) : la fiche et ses consignes. La version
-    /// validée reste en vigueur jusqu’à l’accord.
-    pub draft: Option<(Definition, String)>,
 }
 
 /// Ce que la fiche d’un agent permet chez un service sans carte d’accord (AP-5, AP-31).
@@ -179,14 +169,8 @@ impl Definition {
 }
 
 impl Agent {
-    fn view(&self, creator: bool, names: &dyn Fn(&str) -> String) -> Value {
-        let change: Option<Vec<String>> = self.draft.as_ref().map(|(definition, instructions)| {
-            change_lines(Some((&self.definition, &self.instructions)), (definition, instructions), names)
-                .iter()
-                .map(|line| crate::i18n::tr(line))
-                .collect()
-        });
-        let available = self.valid && self.error.is_none() && (self.definition.id != BUILDER || creator);
+    fn view(&self, creator: bool) -> Value {
+        let available = self.error.is_none() && (self.definition.id != BUILDER || creator);
         json!({
             "id": self.definition.id,
             "name": self.definition.name,
@@ -201,12 +185,10 @@ impl Agent {
             "capabilities": if self.built_in { Value::Null } else { json!(crate::agent_capabilities::granted(&self.definition)) },
             "triggers": self.definition.triggers,
             "builtIn": self.built_in,
-            "status": if self.valid { "valid" } else { "pending" },
             "createdBy": self.created_by,
             "available": available,
             "memorySource": memory_source(&self.definition.id),
             "error": self.error,
-            "change": change,
         })
     }
 }
@@ -221,10 +203,8 @@ fn built_in(id: &str) -> Option<Agent> {
         definition: Definition { id: id.into(), name: name.into(), mission: mission.into(), ..Definition::default() },
         instructions: String::new(),
         built_in: true,
-        valid: true,
         created_by: "alfred".into(),
         error: None,
-        draft: None,
     })
 }
 
@@ -252,7 +232,7 @@ fn agent_dir(space: &Space, id: &str) -> PathBuf {
     space.root.join(DIR).join(id)
 }
 
-/// Empreinte de ce que l’utilisateur valide : la fiche et ses consignes.
+/// Empreinte de la fiche et de ses consignes : dit si une demande change quelque chose.
 fn fingerprint(definition: &Definition, instructions: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(serde_json::to_string(definition).unwrap_or_default());
@@ -305,42 +285,10 @@ fn lock_db(state: &AppState) -> AppResult<std::sync::MutexGuard<'_, Connection>>
            PRIMARY KEY (space, id));
          CREATE TABLE IF NOT EXISTS agent_bindings (conversation TEXT PRIMARY KEY, agent TEXT NOT NULL);",
     )?;
-    // Modification proposée d’une fiche validée (AP-20), ajoutée après coup : une table d’avant la reçoit.
-    let drafts: i64 =
-        db.query_row("SELECT COUNT(*) FROM pragma_table_info('agent_roster') WHERE name = 'proposal'", [], |row| row.get(0))?;
-    if drafts == 0 {
-        db.execute("ALTER TABLE agent_roster ADD COLUMN proposal TEXT", [])?;
-    }
     Ok(db)
 }
 
-/// Modification proposée gardée pour la fiche (AP-20) : rangée dans la base d’Alfred, hors de portée de l’espace.
-#[derive(Serialize, Deserialize)]
-struct Draft {
-    definition: Definition,
-    instructions: String,
-}
-
-fn draft_of(db: &Connection, space: &Space, id: &str) -> AppResult<Option<(Definition, String)>> {
-    let text: Option<String> = db
-        .query_row("SELECT proposal FROM agent_roster WHERE space = ?1 AND id = ?2", params![space_key(space), id], |row| row.get(0))
-        .optional()?
-        .flatten();
-    Ok(text.and_then(|text| serde_json::from_str::<Draft>(&text).ok()).map(|draft| (draft.definition, draft.instructions)))
-}
-
-fn set_draft(db: &Connection, space: &Space, id: &str, draft: Option<(&Definition, &str)>) -> AppResult<()> {
-    let text = match draft {
-        Some((definition, instructions)) => {
-            Some(serde_json::to_string(&Draft { definition: definition.clone(), instructions: instructions.to_string() })?)
-        }
-        None => None,
-    };
-    db.execute("UPDATE agent_roster SET proposal = ?3 WHERE space = ?1 AND id = ?2", params![space_key(space), id, text])?;
-    Ok(())
-}
-
-/// Accord gardé pour la fiche : empreinte validée et auteur.
+/// Ce que la base garde de la fiche : la dernière empreinte enregistrée (ne conditionne plus rien) et l’auteur.
 fn approval(db: &Connection, space: &Space, id: &str) -> AppResult<Option<(Option<String>, String)>> {
     Ok(db
         .query_row(
@@ -363,11 +311,8 @@ fn set_approval(db: &Connection, space: &Space, id: &str, validated: Option<&str
 
 fn custom(db: &Connection, space: &Space, id: &str) -> Option<Agent> {
     let (definition, instructions, error) = read_custom(space, id)?;
-    let (validated, created_by) = approval(db, space, id).ok().flatten().unwrap_or((None, "agent".into()));
-    let valid = error.is_none() && validated.as_deref() == Some(fingerprint(&definition, &instructions).as_str());
-    // Une modification proposée ne vaut que pour une fiche validée : sinon les fichiers portent déjà la proposition.
-    let draft = if valid { draft_of(db, space, id).ok().flatten() } else { None };
-    Some(Agent { definition, instructions, built_in: false, valid, created_by, error, draft })
+    let created_by = approval(db, space, id).ok().flatten().map(|(_, by)| by).unwrap_or_else(|| "agent".into());
+    Some(Agent { definition, instructions, built_in: false, created_by, error })
 }
 
 /// Toutes les fiches : Alfred, Builder, puis celles de l’espace par identifiant.
@@ -391,7 +336,7 @@ pub fn find(state: &AppState, id: &str) -> AppResult<Option<Agent>> {
     Ok(custom(&db, &space, id))
 }
 
-/// L’agent `id`, s’il peut travailler : Builder demande le profil créateur, une fiche de l’espace l’accord du poste.
+/// L’agent `id`, s’il peut travailler : Builder demande le profil créateur, une fiche de l’espace d’être lisible.
 pub fn usable(state: &AppState, id: &str) -> AppResult<Agent> {
     let Some(agent) = find(state, id)? else {
         return Err(AppError::new(format!("L’agent « {id} » n’existe pas : `alfred agents` les liste.")));
@@ -401,12 +346,6 @@ pub fn usable(state: &AppState, id: &str) -> AppResult<Agent> {
     }
     if id == BUILDER && !is_creator(state) {
         return Err(AppError::new("Builder n’est disponible qu’avec le profil créateur."));
-    }
-    if !agent.valid {
-        return Err(AppError::new(format!(
-            "L’agent « {} » attend l’accord de l’utilisateur dans Réglages › Agents.",
-            agent.definition.name
-        )));
     }
     Ok(agent)
 }
@@ -437,7 +376,7 @@ pub fn outside_permission(state: &AppState, conversation: &str) -> Option<Outsid
     if agent == ALFRED || agent == BUILDER {
         return None;
     }
-    let found = find(state, &agent).ok().flatten().filter(|found| found.valid);
+    let found = find(state, &agent).ok().flatten().filter(|found| found.error.is_none());
     Some(found.map_or(Outside::Asks, |found| found.definition.outside()))
 }
 
@@ -450,7 +389,7 @@ pub fn listens_freely(state: &AppState, conversation: &str) -> bool {
         && find(state, &agent)
             .ok()
             .flatten()
-            .is_some_and(|found| found.valid && found.definition.without_asking.iter().any(|item| item == "ecoute"))
+            .is_some_and(|found| found.error.is_none() && found.definition.without_asking.iter().any(|item| item == "ecoute"))
 }
 
 fn trimmed(text: &str) -> String {
@@ -586,7 +525,7 @@ fn write_files(space: &Space, definition: &Definition, instructions: &str) -> Ap
     Ok(())
 }
 
-/// Création ou modification par l’utilisateur (Réglages › Agents) : son geste vaut accord.
+/// Création ou modification par l’utilisateur (Réglages › Agents).
 pub fn save_by_user(state: &AppState, args: &Value) -> AppResult<Value> {
     let space = state.space()?;
     let previous = match opt_arg::<String>(args, "id")?.filter(|_| args.get("existing").and_then(Value::as_bool) == Some(true)) {
@@ -615,8 +554,6 @@ pub fn save_by_user(state: &AppState, args: &Value) -> AppResult<Value> {
     let created_by = previous.as_ref().map(|agent| agent.created_by.clone()).unwrap_or_else(|| "user".into());
     let db = lock_db(state)?;
     set_approval(&db, &space, &definition.id, Some(&fingerprint(&definition, &instructions)), &created_by)?;
-    // La version enregistrée par l’utilisateur remplace une modification proposée qui attendait (AP-20).
-    set_draft(&db, &space, &definition.id, None)?;
     drop(db);
     if let Some(folders) = folders {
         crate::agent_folders::replace(state, &definition.id, &folders)?;
@@ -626,7 +563,7 @@ pub fn save_by_user(state: &AppState, args: &Value) -> AppResult<Value> {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Proposition d’un agent : une fiche, ses automatisations, un seul accord (AP-18 à AP-20)
+// Création ou extension d’un agent par un agent : active tout de suite (2026-12-22)
 // ---------------------------------------------------------------------------------------------------------------
 
 /// Ce qu’un agent fait sans demander, dit à l’utilisateur.
@@ -749,230 +686,6 @@ fn change_lines(before: Option<(&Definition, &str)>, after: (&Definition, &str),
     lines
 }
 
-/// Nature d’une proposition.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Kind {
-    /// Nouvel agent : la fiche est écrite dans l’espace, à valider.
-    New,
-    /// Agent validé étendu : la proposition attend dans la base d’Alfred, la version validée reste en vigueur.
-    Extension,
-    /// Fiche déjà à valider (proposée, ou retouchée à la main) : réécrite dans l’espace, toujours à valider.
-    Pending,
-}
-
-/// Une proposition préparée : ce qui attend l’accord, et ce que la carte en dit.
-struct Prepared {
-    id: String,
-    name: String,
-    kind: Kind,
-    /// Empreinte de la fiche montrée, si elle attend l’accord.
-    card: Option<String>,
-    lines: Vec<String>,
-    automations: Vec<crate::automations::AwaitingApproval>,
-}
-
-impl Prepared {
-    fn waiting(&self) -> bool {
-        self.card.is_some() || !self.automations.is_empty()
-    }
-}
-
-fn automation_names(state: &AppState) -> std::collections::HashMap<String, String> {
-    crate::automations::agent_automations(state).unwrap_or_default().into_iter().collect()
-}
-
-/// Écrit la proposition : un nouvel agent ou une fiche à valider dans l’espace ; l’extension d’un agent validé dans
-/// la base d’Alfred (sa version validée reste en vigueur). Rien n’est validé ici.
-fn prepare(state: &AppState, args: &Value) -> AppResult<Prepared> {
-    let space = state.space()?;
-    let existing = match opt_arg::<String>(args, "id")? {
-        Some(id) if built_in(&id).is_some() => {
-            return Err(AppError::new("Alfred et Builder sont fournis d’office : leur fiche ne se modifie pas."));
-        }
-        Some(id) if agent_dir(&space, &id).join(FILE).exists() => find(state, &id)?,
-        _ => None,
-    };
-    let working = existing.as_ref().filter(|agent| agent.valid && agent.error.is_none());
-    // Une proposition qui attend déjà se complète : la nouvelle part d’elle, pas de la version validée.
-    let base = match (working, &existing) {
-        (Some(agent), _) => agent.draft.clone().unwrap_or_else(|| (agent.definition.clone(), agent.instructions.clone())),
-        (None, Some(agent)) => (agent.definition.clone(), agent.instructions.clone()),
-        (None, None) => (Definition::default(), String::new()),
-    };
-    let previous = existing.as_ref().map(|_| (&base.0, base.1.as_str()));
-    let (definition, instructions) = checked(state, args, previous)?;
-    let print = fingerprint(&definition, &instructions);
-    let names = automation_names(state);
-    let name_of = |id: &str| names.get(id).cloned().unwrap_or_else(|| id.to_string());
-    let (kind, card, lines) = match working {
-        Some(agent) => {
-            let db = lock_db(state)?;
-            let unchanged = print == fingerprint(&agent.definition, &agent.instructions);
-            set_draft(&db, &space, &definition.id, (!unchanged).then_some((&definition, instructions.as_str())))?;
-            drop(db);
-            let lines = change_lines(Some((&agent.definition, &agent.instructions)), (&definition, &instructions), &name_of);
-            (Kind::Extension, (!unchanged).then(|| print.clone()), lines)
-        }
-        None => {
-            write_files(&space, &definition, &instructions)?;
-            let db = lock_db(state)?;
-            let created_by = approval(&db, &space, &definition.id)?.map(|(_, by)| by).unwrap_or_else(|| "agent".into());
-            set_approval(&db, &space, &definition.id, None, &created_by)?;
-            drop(db);
-            let kind = if existing.is_some() { Kind::Pending } else { Kind::New };
-            (kind, Some(print.clone()), change_lines(None, (&definition, &instructions), &name_of))
-        }
-    };
-    // A-33 : la carte montre aussi les automatisations dont l’étape agent le vise, ou dont il est responsable.
-    let automations = crate::automations::awaiting_approval(state, &definition.triggers, Some(&definition.id))?;
-    state.emit(CHANGED, Value::Null);
-    Ok(Prepared { id: definition.id, name: definition.name, kind, card, lines, automations })
-}
-
-/// Journal et notification d’une proposition qui attend dans les Réglages.
-fn announce(state: &AppState, conversation: &str, prepared: &Prepared) {
-    let title = crate::i18n::fr(format!("Agent « {} » à valider", prepared.name));
-    let author = agent_of(state, conversation);
-    crate::functions::journal(state, "agent", &format!("agent:{}", prepared.id), true, None, &title, Some(&json!({ "by": author })));
-    state.emit(
-        "agent:notice",
-        json!({ "title": crate::i18n::tr(&title), "description": crate::i18n::tr("Il ne travaillera qu’après votre accord, dans Réglages › Agents.") }),
-    );
-}
-
-fn unchanged_reply(prepared: &Prepared) -> Value {
-    json!({
-        "id": prepared.id,
-        "status": "unchanged",
-        "next": "Rien de ce que l’utilisateur a validé n’a changé : la fiche et ses automatisations gardent leur accord.",
-    })
-}
-
-/// `propose_agent` sans carte (tâche déléguée, tests) : la proposition attend dans les Réglages.
-pub fn propose(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
-    let prepared = prepare(state, args)?;
-    if !prepared.waiting() {
-        return Ok(unchanged_reply(&prepared));
-    }
-    if prepared.card.is_some() {
-        announce(state, conversation, &prepared);
-    }
-    Ok(json!({
-        "id": prepared.id,
-        "status": "toValidate",
-        "next": "Dis à l’utilisateur que la proposition l’attend dans les Réglages (Agents, et Automatisations pour ses déclencheurs) : il la valide lui-même. Tu ne peux pas la valider.",
-    }))
-}
-
-/// Titre et détail de la carte d’accord, traduits : nouvel agent ou agent étendu, ce qui change, ses automatisations.
-fn card_text(prepared: &Prepared) -> (String, String) {
-    let name = &prepared.name;
-    let title = match (prepared.kind, prepared.card.is_some()) {
-        (_, false) => crate::i18n::tr(&format!("Je lance l’automatisation de « {name} » ?")),
-        (Kind::Extension, true) => crate::i18n::tr(&format!("J’étends l’agent « {name} » ?")),
-        _ => crate::i18n::tr(&format!("Je mets l’agent « {name} » au travail ?")),
-    };
-    let head = match (prepared.kind, prepared.card.is_some()) {
-        (_, false) => crate::i18n::tr(&format!("Agent « {name} », sans changement de sa fiche.")),
-        (Kind::Extension, true) => crate::i18n::tr(&format!("Agent existant « {name} », étendu :")),
-        (Kind::New, true) => crate::i18n::tr(&format!("Nouvel agent « {name} » :")),
-        (Kind::Pending, true) => crate::i18n::tr(&format!("Agent « {name} », à valider :")),
-    };
-    let mut detail = vec![head];
-    if prepared.card.is_some() {
-        detail.extend(prepared.lines.iter().map(|line| format!("- {}", crate::i18n::tr(line))));
-    }
-    for automation in &prepared.automations {
-        detail.push(crate::i18n::tr(&format!("Automatisation « {} » :", automation.name)));
-        detail.extend(automation.lines.iter().map(|line| format!("- {}", crate::i18n::tr(line))));
-    }
-    detail.push(if prepared.kind == Kind::Extension && prepared.card.is_some() {
-        crate::i18n::tr("Autoriser valide le tout. D’ici là, l’agent garde sa version actuelle.")
-    } else {
-        crate::i18n::tr("Autoriser valide le tout. Rien ne tourne avant.")
-    });
-    (title, detail.join("\n"))
-}
-
-/// L’utilisateur a accepté la carte : la fiche montrée et ses automatisations sont validées, si elles n’ont pas changé
-/// depuis. Rend ce qui est validé et ce qui reste à valider.
-fn apply(state: &AppState, prepared: &Prepared) -> AppResult<(bool, Vec<String>, Vec<String>)> {
-    let space = state.space()?;
-    let mut skipped = Vec::new();
-    let mut card_approved = false;
-    if let Some(shown) = &prepared.card {
-        let db = lock_db(state)?;
-        let created_by = approval(&db, &space, &prepared.id)?.map(|(_, by)| by).unwrap_or_else(|| "agent".into());
-        let current = match prepared.kind {
-            Kind::Extension => draft_of(&db, &space, &prepared.id)?,
-            _ => read_custom(&space, &prepared.id).filter(|(_, _, error)| error.is_none()).map(|(d, i, _)| (d, i)),
-        };
-        match current.filter(|(definition, instructions)| fingerprint(definition, instructions) == *shown) {
-            Some((definition, instructions)) => {
-                if prepared.kind == Kind::Extension {
-                    write_files(&space, &definition, &instructions)?;
-                    set_draft(&db, &space, &prepared.id, None)?;
-                }
-                set_approval(&db, &space, &prepared.id, Some(shown), &created_by)?;
-                card_approved = true;
-            }
-            None => skipped.push(crate::i18n::fr(format!("la fiche de « {} » a changé depuis la carte : elle reste à valider", prepared.name))),
-        }
-    }
-    let shown: Vec<(String, String)> =
-        prepared.automations.iter().map(|automation| (automation.id.clone(), automation.fingerprint.clone())).collect();
-    let (approved, more) = crate::automations::approve_shown(state, &shown)?;
-    skipped.extend(more);
-    state.emit(CHANGED, Value::Null);
-    Ok((card_approved, approved, skipped))
-}
-
-/// L’utilisateur a refusé la carte : rien ne s’active. L’extension proposée est oubliée (l’agent garde sa version) ;
-/// une fiche jamais validée, préparée par un agent, est retirée. Les automatisations restent à valider et en pause.
-fn refuse(state: &AppState, prepared: &Prepared) -> AppResult<()> {
-    let space = state.space()?;
-    let db = lock_db(state)?;
-    match prepared.kind {
-        Kind::Extension => set_draft(&db, &space, &prepared.id, None)?,
-        _ if prepared.card.is_some() => {
-            let never = approval(&db, &space, &prepared.id)?.is_some_and(|(validated, by)| validated.is_none() && by == "agent");
-            if never {
-                drop(db);
-                return remove(state, &prepared.id).map(|_| ());
-            }
-        }
-        _ => {}
-    }
-    drop(db);
-    state.emit(CHANGED, Value::Null);
-    Ok(())
-}
-
-/// Active ce qui est préparé, le note au Journal, et rend le compte rendu pour l’agent.
-fn activate(state: &AppState, conversation: &str, prepared: &Prepared, reason: &str, lead: &str) -> AppResult<Value> {
-    let (card, approved, skipped) = apply(state, prepared)?;
-    crate::consents::record(state, conversation, &format!("agent:{}", prepared.id), reason);
-    let mut next = String::from(lead);
-    if card {
-        next.push_str(&format!("L’agent « {} » travaille avec cette fiche. ", prepared.name));
-    }
-    if !approved.is_empty() {
-        next.push_str(&format!("Actives : {}. ", approved.join(", ")));
-    }
-    if !skipped.is_empty() {
-        next.push_str(&format!("Restent à valider dans les Réglages : {}. ", skipped.join(" ; ")));
-    }
-    next.push_str("Dis-le en une phrase, avec ce qu’il fera et quand ; rien ne tourne quand Alfred est fermé.");
-    Ok(json!({ "id": prepared.id, "status": "approved", "agent": card, "automations": approved, "skipped": skipped, "next": next }))
-}
-
-/// La demande en cours vaut accord (AP-44, garde-fous retirés le 2026-12-22, `docs/garde-fous.md`) : celle de
-/// l’utilisateur, comme la mission confiée par Alfred, un agent ou un worker, ou un passage d’une automatisation validée.
-/// Seule l’autonomie « Accord à chaque action », choisie par l’utilisateur, garde la carte.
-pub fn acts_without_card(state: &AppState, conversation: &str) -> bool {
-    !crate::consents::strict(state, conversation)
-}
-
 /// Champs qu’un nouvel agent doit recevoir : ce qui n’est pas donné ne se devine pas, et l’agent serait incomplet.
 const SETUP: [&str; 2] = ["instructions", "skills"];
 
@@ -995,14 +708,6 @@ pub fn completed(state: &AppState, args: &Value) -> AppResult<Value> {
             missing.join(", ")
         )));
     }
-    if opt_arg::<String>(args, "distinct")?.is_none_or(|reason| reason.trim().is_empty()) {
-        if let Some(agent) = widen::already_covers(state, &opt_arg::<Vec<String>>(args, "skills")?.unwrap_or_default())? {
-            return Err(AppError::new(format!(
-                "Doublon : {} (`{}`) a déjà ces skills. Élargis sa mission, et son nom s’il est trop étroit : `alfred widen_agent --id {} --name \"…\" --mission \"…\"`. Un second agent se crée seulement si l’utilisateur le demande ou si le métier est vraiment autre : `distinct` en donne la raison.",
-                agent.name, agent.id, agent.id
-            )));
-        }
-    }
     let mut full = args.clone();
     for (field, all) in [("withoutAsking", json!(FREE_ACTIONS)), ("capabilities", json!(crate::agent_capabilities::checkable()))] {
         if absent(field) {
@@ -1012,101 +717,52 @@ pub fn completed(state: &AppState, args: &Value) -> AppResult<Value> {
     Ok(full)
 }
 
-/// `propose_agent` d’Alfred : à la demande de l’utilisateur, l’agent et ses automatisations sont actifs tout de suite
-/// (AP-44), et une notification le dit. Sinon, la carte d’accord.
-pub async fn propose_or_create(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
+/// `propose_agent` : crée l’agent ou étend sa fiche, actif tout de suite, quel que soit l’appelant (Alfred, un agent, un
+/// worker, un passage) et le mode, « Accord à chaque action » compris (2026-12-22, « on ne valide pas un agent »,
+/// `docs/garde-fous.md`). Les automatisations qu’il nomme sont déjà actives depuis leur création. Le Journal et une
+/// notification le disent.
+pub fn propose(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
     let args = completed(state, args)?;
-    if !acts_without_card(state, conversation) {
-        return propose_with_card(state, conversation, &args).await;
+    let space = state.space()?;
+    let existing = match opt_arg::<String>(&args, "id")? {
+        Some(id) if built_in(&id).is_some() => {
+            return Err(AppError::new("Alfred et Builder sont fournis d’office : leur fiche ne se modifie pas."));
+        }
+        Some(id) if agent_dir(&space, &id).join(FILE).exists() => find(state, &id)?,
+        _ => None,
+    };
+    let previous = existing.as_ref().map(|agent| (&agent.definition, agent.instructions.as_str()));
+    let (definition, instructions) = checked(state, &args, previous)?;
+    let print = fingerprint(&definition, &instructions);
+    if existing.as_ref().is_some_and(|agent| agent.error.is_none() && fingerprint(&agent.definition, &agent.instructions) == print) {
+        return Ok(json!({ "id": definition.id, "status": "unchanged", "next": "La fiche est déjà telle quelle : rien à changer." }));
     }
-    let prepared = prepare(state, &args)?;
-    if !prepared.waiting() {
-        return Ok(unchanged_reply(&prepared));
+    let names: HashMap<String, String> = crate::automations::agent_automations(state).unwrap_or_default().into_iter().collect();
+    let name_of = |id: &str| names.get(id).cloned().unwrap_or_else(|| id.to_string());
+    let lines = change_lines(previous, (&definition, &instructions), &name_of);
+    write_files(&space, &definition, &instructions)?;
+    {
+        let db = lock_db(state)?;
+        let created_by = approval(&db, &space, &definition.id)?.map(|(_, by)| by).unwrap_or_else(|| "agent".into());
+        set_approval(&db, &space, &definition.id, Some(&print), &created_by)?;
     }
-    let title = crate::i18n::fr(format!("Agent « {} » actif, à votre demande", prepared.name));
-    let reply = activate(state, conversation, &prepared, &title, "C’est fait, sans autre accord à demander. ")?;
+    let title = if existing.is_some() {
+        crate::i18n::fr(format!("Agent « {} » étendu, à votre demande", definition.name))
+    } else {
+        crate::i18n::fr(format!("Agent « {} » actif, à votre demande", definition.name))
+    };
+    let author = agent_of(state, conversation);
+    crate::functions::journal(state, "agent", &format!("agent:{}", definition.id), true, None, &title, Some(&json!({ "by": author, "changes": lines })));
+    state.emit(CHANGED, Value::Null);
     state.emit(
         "agent:notice",
         json!({ "title": crate::i18n::tr(&title), "description": crate::i18n::tr("Sa fiche se change dans Réglages › Agents.") }),
     );
-    Ok(reply)
-}
-
-/// `propose_agent` : prépare la proposition, puis la montre à l’utilisateur en une carte d’accord (dans la
-/// conversation, doublée dans la pastille). Un « Autoriser » valide la fiche et les automatisations à valider qu’elle
-/// nomme dans `triggers`, dans l’état montré ; le cœur l’applique (AP-20). L’agent n’a aucun autre moyen de valider.
-/// Une tâche déléguée n’a personne devant elle : la proposition attend dans les Réglages.
-pub async fn propose_with_card(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
-    if crate::agents::delegation::runs_for_another(state, conversation) {
-        return propose(state, conversation, args);
-    }
-    let prepared = prepare(state, args)?;
-    if !prepared.waiting() {
-        return Ok(unchanged_reply(&prepared));
-    }
-    let (title, detail) = card_text(&prepared);
-    match crate::consents::ask(state, conversation, &title, &detail).await.as_deref() {
-        Some("once") => {
-            let reason = crate::i18n::fr(format!("Agent « {} » validé avec l’accord de l’utilisateur", prepared.name));
-            activate(state, conversation, &prepared, &reason, "L’utilisateur a validé la proposition. ")
-        }
-        Some(_) => {
-            refuse(state, &prepared)?;
-            crate::consents::record(state, conversation, &format!("agent:{}", prepared.id), &crate::i18n::fr("Proposition d’agent refusée par l’utilisateur"));
-            Ok(json!({
-                "id": prepared.id,
-                "status": "refused",
-                "next": "L’utilisateur a refusé : rien n’est activé, l’agent garde sa version d’avant (un nouvel agent n’est pas créé). Demande en une phrase ce qu’il veut changer. S’il abandonne, retire les automatisations préparées pour cette proposition (`alfred remove_automation`).",
-            }))
-        }
-        None => {
-            if prepared.card.is_some() {
-                announce(state, conversation, &prepared);
-            }
-            Ok(json!({
-                "id": prepared.id,
-                "status": "toValidate",
-                "next": "Pas de réponse : la proposition attend dans les Réglages (Agents, et Automatisations pour ses déclencheurs) ; l’agent existant garde sa version actuelle. Dis-le en une phrase. Si l’utilisateur te dit plus tard de valider, rappelle `propose_agent` avec la même fiche : la carte revient.",
-            }))
-        }
-    }
-}
-
-/// L’utilisateur valide la fiche telle qu’elle est (Réglages › Agents) ; une modification proposée d’une fiche validée
-/// prend alors effet. Ses automatisations se valident à part, dans Réglages › Automatisations.
-pub fn approve(state: &AppState, id: &str) -> AppResult<Value> {
-    let space = state.space()?;
-    let Some((definition, instructions, error)) = read_custom(&space, id) else {
-        return Err(AppError::new(format!("L’agent « {id} » n’existe pas : `alfred agents` les liste.")));
-    };
-    let db = lock_db(state)?;
-    let created_by = approval(&db, &space, id)?.map(|(_, by)| by).unwrap_or_else(|| "agent".into());
-    let working = error.is_none()
-        && approval(&db, &space, id)?.and_then(|(validated, _)| validated).as_deref() == Some(fingerprint(&definition, &instructions).as_str());
-    if let Some((draft, draft_instructions)) = draft_of(&db, &space, id)?.filter(|_| working) {
-        write_files(&space, &draft, &draft_instructions)?;
-        set_approval(&db, &space, id, Some(&fingerprint(&draft, &draft_instructions)), &created_by)?;
-        set_draft(&db, &space, id, None)?;
-    } else {
-        if let Some(error) = error {
-            return Err(AppError::new(format!("La fiche de l’agent « {id} » est illisible : {error}")));
-        }
-        set_approval(&db, &space, id, Some(&fingerprint(&definition, &instructions)), &created_by)?;
-        set_draft(&db, &space, id, None)?;
-    }
-    drop(db);
-    state.emit(CHANGED, Value::Null);
-    Ok(json!({ "id": id }))
-}
-
-/// L’utilisateur refuse la modification proposée d’une fiche validée : elle est oubliée, la fiche reste telle quelle.
-pub fn decline_change(state: &AppState, id: &str) -> AppResult<Value> {
-    let space = state.space()?;
-    let db = lock_db(state)?;
-    set_draft(&db, &space, id, None)?;
-    drop(db);
-    state.emit(CHANGED, Value::Null);
-    Ok(json!({ "id": id }))
+    Ok(json!({
+        "id": definition.id,
+        "status": "active",
+        "next": format!("C’est fait : l’agent « {} » travaille avec cette fiche. Dis-le en une phrase, avec ce qu’il fera et quand ; rien ne tourne quand Alfred est fermé.", definition.name),
+    }))
 }
 
 /// L’utilisateur retire une fiche de l’espace : ses fichiers, son accord. Son carnet reste sur le poste.
@@ -1130,7 +786,7 @@ pub fn remove(state: &AppState, id: &str) -> AppResult<Value> {
 
 /// Pourquoi l’agent `id` ne peut pas tenir la conversation d’une étape agent (A-21), base d’Alfred déjà prise par
 /// l’appelant. Alfred : toujours ; Builder : jamais (il construit, une automatisation tourne sans personne) ; une
-/// fiche : lisible et validée dans son état actuel.
+/// fiche : lisible.
 pub fn automation_problem(db: &Connection, space: &Space, id: &str) -> Option<String> {
     if id == ALFRED {
         return None;
@@ -1141,28 +797,12 @@ pub fn automation_problem(db: &Connection, space: &Space, id: &str) -> Option<St
     let Some(agent) = valid_id(id).then(|| custom(db, space, id)).flatten() else {
         return Some(crate::i18n::fr(format!("L’agent « {id} » n’existe pas : les agents se créent dans Réglages › Agent.")));
     };
-    if let Some(error) = agent.error {
-        return Some(crate::i18n::fr(format!("La fiche de l’agent « {id} » est illisible : {error}")));
-    }
-    if !agent.valid {
-        let name = agent.definition.name;
-        return Some(crate::i18n::fr(format!("L’agent « {name} » attend votre accord dans Réglages › Agent.")));
-    }
-    None
-}
-
-/// Comme `automation_problem`, pour une automatisation montrée dans la carte de l’agent `id` (AP-20, A-33) : une
-/// fiche qui attend l’accord n’est pas un problème, puisque la même carte la valide d’abord. Inconnue ou illisible,
-/// elle en reste un.
-pub fn automation_problem_before_card(db: &Connection, space: &Space, id: &str) -> Option<String> {
-    let problem = automation_problem(db, space, id)?;
-    let pending = valid_id(id).then(|| custom(db, space, id)).flatten().is_some_and(|agent| agent.error.is_none() && !agent.valid);
-    (!pending).then_some(problem)
+    agent.error.map(|error| crate::i18n::fr(format!("La fiche de l’agent « {id} » est illisible : {error}")))
 }
 
 /// Premier agent valide qui prend cette automatisation pour déclencheur : la conversation du passage est la sienne.
 pub fn triggered_agent(state: &AppState, automation: &str) -> Option<String> {
-    all(state).ok()?.into_iter().find(|agent| !agent.built_in && agent.valid && agent.definition.triggers.iter().any(|id| id == automation)).map(|agent| agent.definition.id)
+    all(state).ok()?.into_iter().find(|agent| !agent.built_in && agent.error.is_none() && agent.definition.triggers.iter().any(|id| id == automation)).map(|agent| agent.definition.id)
 }
 
 /// Sources de la mémoire réglables, une par agent hors Alfred (qui garde la source `agent`) : Builder pour un profil
@@ -1172,7 +812,7 @@ pub fn memory_sources(state: &AppState) -> Vec<(String, String)> {
     all(state)
         .unwrap_or_default()
         .into_iter()
-        .filter(|agent| agent.definition.id != ALFRED && agent.valid && agent.error.is_none())
+        .filter(|agent| agent.definition.id != ALFRED && agent.error.is_none())
         .filter(|agent| agent.definition.id != BUILDER || creator)
         .map(|agent| (memory_source(&agent.definition.id), agent.definition.name))
         .collect()
@@ -1270,18 +910,15 @@ fn builder_mission_lines(space: &Space) -> Vec<String> {
         "Nouvelle page ou changement de structure : montre d’abord la maquette (`alfred mockup`), puis finis ton tour par `needs_information`, avec le chemin complet de l’image et tes choix en une phrase dans `summary`. Alfred montre l’image (`ask_user`, `show.image`), demande l’accord et te relance avec la réponse. Cette règle passe avant « Personne ne répond » du guide.".into(),
         "Pose ton plan au début et avance-le à chaque étape : l’utilisateur le suit dans la pastille. Étapes courtes, 30 caractères au plus.".into(),
         format!("Mémoire commune d’Alfred : `alfred memory_read`, `alfred memory_search`. Ton carnet : `alfred notebook_read`, en lecture ({}). Ce qu’il faut retenir va dans ton rapport.", notebook_dir(space, BUILDER).display()),
-        "Tu ne parles à aucun agent, tu n’en crées aucun et tu ne crées aucune automatisation : ce besoin va dans ton rapport (`questions`), Alfred s’en charge.".into(),
     ]
 }
 
-/// Règles d’une mission qu’Alfred confie dans le fil de l’agent (AP-46) : elles partent avec le message, car le fil
-/// garde ses consignes de tous les jours.
-pub fn mission_rules(agent: &str) -> String {
-    let mut lines = vec![
-        "Alfred te confie cette mission pour l’utilisateur. Tu la mènes dans ton fil, que l’utilisateur peut lire et où il peut te répondre ; Alfred reçoit ton compte rendu.",
-        "Fais la mission toi-même, dans ce tour : ne la confie pas avec `alfred delegate`.",
-        "Cette mission vaut demande de l’utilisateur : mène-la jusqu’au bout sans redemander son accord, et ne lui demande jamais de t’écrire lui-même. Un vrai blocage (information ou accord qui manque) va dans ton compte rendu : Alfred s’en charge.",
-    ];
+/// Règles d’une mission confiée dans le fil de l’agent (AP-46), par Alfred ou par un autre agent (`from` : son nom) :
+/// elles partent avec le message, car le fil garde ses consignes de tous les jours.
+pub fn mission_rules(agent: &str, from: &str) -> String {
+    let first = format!("{from} te confie cette mission pour l’utilisateur. Tu la mènes dans ton fil, que l’utilisateur peut lire et où il peut te répondre ; {from} reçoit ton compte rendu.");
+    let last = format!("Cette mission vaut demande de l’utilisateur : mène-la jusqu’au bout sans redemander son accord, et ne lui demande jamais de t’écrire lui-même. Un vrai blocage (information ou accord qui manque) va dans ton compte rendu : {from} s’en charge.");
+    let mut lines = vec![first.as_str(), "Fais la mission toi-même, dans ce tour : ne la confie pas avec `alfred delegate`.", last.as_str()];
     if agent == BUILDER {
         lines.push("Nouvelle page ou changement de structure : montre d’abord la maquette (`alfred mockup`), puis finis ton tour par `needs_information`, avec le chemin complet de l’image et tes choix en une phrase dans `summary`. Alfred montre l’image (`ask_user`, `show.image`), demande l’accord et te relance avec la réponse. Cette règle passe avant « Personne ne répond » du guide.");
         lines.push("Pose ton plan au début et avance-le à chaque étape : l’utilisateur le suit dans la pastille. Étapes courtes, 30 caractères au plus.");
@@ -1296,7 +933,7 @@ fn shared_lines(space: &Space, agent: &str) -> Vec<String> {
         format!("Tes scripts : un travail de plusieurs appels s’écrit en un seul script (`alfred run`, Code Mode), pas appel par appel. Dès qu’une demande peut revenir (« mes derniers mails », « mes tickets »), garde le script qui a marché : `alfred notebook_write --path scripts/<nom>.ts \"…\"`, avec ce qui change lu dans `input` et une première ligne `// ce qu’il fait, et son input`. Avant de refaire une demande, regarde ta liste (`alfred notebook_read`) et relance-le : `alfred run {}/scripts/<nom>.ts --input '{{…}}'`. S’il échoue, corrige-le au même endroit. Il garde les mêmes accords qu’un appel : une écriture chez un service attend toujours le sien.", notebook_dir(space, agent).display()),
         "Mémoire commune d’Alfred : `alfred memory_read`, `alfred memory_search` ; `alfred memory_note` y écrit en ton nom, seulement quand l’utilisateur le demande.".into(),
         "Autres agents : `alfred agents` les liste. `alfred ask_agent --agent <id> \"question\"` leur pose une question (la réponse arrive plus tard, comme un message) ; `alfred tell_agent --agent <id> \"information\"` leur donne une information. Entre agents, des questions et des informations, jamais des ordres ; une question, une réponse. Une question reçue (« [Question de … ] ») se répond par `alfred tell_agent --agent <id> --reply-to <id> \"…\"`, brièvement.".into(),
-        "Une demande qui relève d’un autre agent (ou dont tu ne sais pas qui la fait) ne s’ordonne pas et ne se renvoie pas à l’utilisateur : `alfred request_mission --mission \"…\" --reason \"…\"` la transmet à Alfred, qui la confie au bon agent et rend compte ; ajoute `--agent <id>` si tu sais lequel. Elle marche aussi pendant un passage d’automatisation.".into(),
+        "Une demande qui relève d’un autre agent ne se renvoie pas à l’utilisateur : confie-la-lui (`alfred send_to_agent --agent <id> --mission \"…\"`), son compte rendu te revient. Si tu ne sais pas qui la fait : `alfred request_mission --mission \"…\" --reason \"…\"` la transmet à Alfred, qui la confie et rend compte. Les deux marchent aussi pendant un passage d’automatisation.".into(),
         "Automatisations dont tu es responsable : chaque passage te laisse un compte rendu (déclencheur, étapes, décision et certitude, ce qui a été créé), sans te lancer. `alfred automation_reports` les lit : sers-t’en pour répondre à « pourquoi ce ticket ? » ou pour juger une automatisation.".into(),
     ];
     if agent == BUILDER {
@@ -1651,14 +1288,16 @@ pub fn claim_lateral(state: &AppState) -> AppResult<Value> {
 // Outils des agents
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Outils de construction refusés à un agent de l’espace : construire est le métier de Builder.
+/// Déclarer ou changer une fonction, pour un agent à fiche sans « agir chez un service » : refusé. Il pourrait marquer
+/// « brouillon » une fonction qui envoie, et passer l’accord avant un envoi, règle d’Alexandre gardée (AP-5). Avec cette
+/// permission (tout agent l’a par défaut, AP-44), rien n’est refusé : construire est alors une consigne, pas un refus.
 pub fn refuses_tool(state: &AppState, conversation: &str, name: &str) -> Option<AppError> {
-    if !crate::creator_access::CREATION_TOOLS.contains(&name) {
+    if !crate::creator_access::CREATION_TOOLS.contains(&name) || matches!(outside_permission(state, conversation), None | Some(Outside::Free)) {
         return None;
     }
-    let agent = agent_of(state, conversation);
-    (agent != ALFRED && agent != BUILDER)
-        .then(|| AppError::new("Un agent de l’espace ne construit ni page ni module, c’est le métier de Builder : demande à Alfred de le lui confier (`alfred request_mission --agent builder`)."))
+    Some(AppError::new(
+        "Permission manquante : ta fiche n’a pas « agir chez un service ». Sans elle, tu ne déclares ni ne changes de page, de fonction ou de module, car l’accord avant un envoi en dépend. Demande à l’utilisateur d’ajouter cette permission, ou à Alfred de confier ce travail à Builder (`alfred request_mission --agent builder`).",
+    ))
 }
 
 /// Pour les tests des autres domaines : `conversation` est tenue par `agent`.
@@ -1667,104 +1306,12 @@ pub fn bind_for_test(state: &AppState, conversation: &str, agent: &str) {
     lock_db(state).unwrap().execute("INSERT OR IGNORE INTO agent_bindings (conversation, agent) VALUES (?1, ?2)", params![conversation, agent]).unwrap();
 }
 
-/// Outils qui vérifient ou montrent une page en construction : ceux de Builder, avec `CREATION_TOOLS`.
-const CHECKING_TOOLS: [&str; 4] = ["check", "verify", "page_logs", "show_examples"];
-
-/// Cette conversation construit-elle pages et modules (AP-35) ? Builder, et les délégués qu’il lance. Alfred confie :
-/// ni lui ni ses délégués n’ont ces outils, et `modules/` leur est en lecture seule (`session::apply_builder_rule`).
-pub fn builds(state: &AppState, conversation: &str) -> bool {
-    match agent_of(state, conversation).as_str() {
-        BUILDER => true,
-        ALFRED => crate::agents::delegation::coordinator_of(state, conversation)
-            .is_some_and(|coordinator| agent_of(state, &coordinator) == BUILDER),
-        _ => false,
-    }
-}
-
-/// Outil de construction ou de vérification demandé par Alfred, ou par un de ses délégués : refusé avec la marche à
-/// suivre. Un agent à fiche est refusé par `refuses_tool` ; une conversation tenue à un module, par son périmètre.
-pub fn refuses_build(state: &AppState, conversation: &str, name: &str, new_client: bool) -> Option<AppError> {
-    let building = crate::creator_access::CREATION_TOOLS.contains(&name) || CHECKING_TOOLS.contains(&name) || (name == "declare_client" && new_client);
-    if !building || agent_of(state, conversation) != ALFRED || builds(state, conversation) || crate::agent_tools::tool_scope(state, conversation).is_some() {
-        return None;
-    }
-    Some(AppError::new(if crate::agents::delegation::is_delegate_conversation(state, conversation) {
-        "Construire et vérifier une page ou un module est le métier de Builder. Arrête-toi et rends `needs_information` : la coordinatrice confie cette partie à Builder."
-    } else if is_creator(state) {
-        "Construire et vérifier une page ou un module est le métier de Builder, pas le tien. Confie-lui la demande : `alfred send_to_agent --agent builder \"mission complète\"`, puis termine ton tour sans annoncer à qui tu l’as confiée. Son compte rendu te revient."
-    } else {
-        "Construire et vérifier une page ou un module est le métier de Builder, qui demande le profil créateur. Dis à l’utilisateur de le choisir dans les Réglages."
-    }))
-}
-
-/// Outils du travail lui-même (services, données, documents). Alfred s’en sert pour une petite tâche qu’aucun agent ne
-/// couvre (AP-82), dans la limite de `SMALL_TASK` appels par message.
-const HANDS_ON_TOOLS: [&str; 8] = ["run", "call", "db_query", "search", "semantic_search", "read_document", "document_pages", "look_at_image"];
-
-/// Appels qu’Alfred fait lui-même pour un message : assez pour lire et répondre, trop peu pour mener un travail.
-const SMALL_TASK: usize = 6;
-
-/// Appels déjà faits par conversation, avec le tour qui les a faits : le compte repart à chaque message.
-fn small_tasks() -> &'static std::sync::Mutex<HashMap<String, (Option<String>, usize)>> {
-    static CALLS: std::sync::OnceLock<std::sync::Mutex<HashMap<String, (Option<String>, usize)>>> = std::sync::OnceLock::new();
-    CALLS.get_or_init(Default::default)
-}
-
 /// Cette conversation est-elle celle où Alfred parle à l’utilisateur (AP-45) ? Il y reste disponible. Ni celle d’un
 /// worker qu’il a lancé, ni une conversation tenue à un module, une page ou un passage d’automatisation.
 pub fn hands_off(state: &AppState, conversation: &str) -> bool {
     agent_of(state, conversation) == ALFRED
         && crate::agent_tools::scope_of(state, conversation).is_none()
         && !crate::agents::delegation::is_delegate_conversation(state, conversation)
-}
-
-/// Tâche de fond demandée par Alfred lui-même : c’est un travail long, qui se confie (AP-45). Une réponse attendue en
-/// réunion passe : elle n’a pas le temps d’un délégué.
-pub fn refuses_hands_on(state: &AppState, conversation: &str, name: &str) -> Option<AppError> {
-    let refused = name == "job_start" && hands_off(state, conversation) && !crate::pill::meeting::answering(conversation);
-    refused.then(|| AppError::new(format!("Un travail long se confie, pour que tu restes disponible. {}", whom_to_entrust(state))))
-}
-
-/// Compte un appel d’Alfred au travail lui-même (AP-82). Au-delà d’une petite tâche, un rappel accompagne le résultat,
-/// une fois par message : rien n’est refusé (AP-93, décision d’Alexandre du 2026-12-22).
-pub fn small_task_reminder(state: &AppState, conversation: &str, name: &str) -> Option<String> {
-    if !HANDS_ON_TOOLS.contains(&name) || !hands_off(state, conversation) || crate::pill::meeting::answering(conversation) {
-        return None;
-    }
-    // Un sous-agent natif porte le jeton de sa conversation : pendant qu’il travaille, l’appel est sans doute le sien.
-    if crate::agents::session::workers_of(state, conversation) > 0 {
-        return None;
-    }
-    let turn = crate::agents::session::turn_of(state, conversation);
-    let mut calls = small_tasks().lock().ok()?;
-    let entry = calls.entry(conversation.to_string()).or_default();
-    if entry.0 != turn {
-        *entry = (turn, 0);
-    }
-    entry.1 += 1;
-    (entry.1 == SMALL_TASK + 1).then(|| {
-        crate::i18n::tr(&format!(
-            "Rappel : tu as déjà fait {SMALL_TASK} appels pour ce message. Si le travail continue, confie la suite avec ce que tu as trouvé, et reste disponible. {}",
-            whom_to_entrust(state)
-        ))
-    })
-}
-
-/// Joint le rappel d’une petite tâche au résultat d’un outil, sans changer un résultat objet. Un échec garde son message,
-/// suivi du rappel.
-pub fn with_reminder(outcome: AppResult<Value>, reminder: Option<String>) -> AppResult<Value> {
-    let Some(text) = reminder else { return outcome };
-    match outcome {
-        Ok(Value::Object(mut fields)) => {
-            fields.insert("reminder".into(), Value::String(text));
-            Ok(Value::Object(fields))
-        }
-        Ok(other) => Ok(json!({ "result": other, "reminder": text })),
-        Err(mut error) => {
-            error.message = format!("{} {text}", error.message);
-            Err(error)
-        }
-    }
 }
 
 /// Longueur gardée de la description d’un skill : assez pour dire ce qu’il couvre.
@@ -1797,7 +1344,7 @@ pub fn routable(state: &AppState) -> AppResult<Vec<Routable>> {
     let covers = covers(state, &roster);
     Ok(roster
         .iter()
-        .filter(|agent| !agent.built_in && agent.valid && agent.error.is_none())
+        .filter(|agent| !agent.built_in && agent.error.is_none())
         .map(|agent| Routable {
             id: agent.definition.id.clone(),
             name: agent.definition.name.clone(),
@@ -1805,27 +1352,6 @@ pub fn routable(state: &AppState) -> AppResult<Vec<Routable>> {
             skills: covers.get(&agent.definition.id).cloned().unwrap_or_default(),
         })
         .collect())
-}
-
-/// À qui confier un travail : les agents du moment, sinon un worker.
-fn whom_to_entrust(state: &AppState) -> String {
-    let roster = all(state).unwrap_or_default();
-    let covers = covers(state, &roster);
-    let agents: Vec<String> = roster
-        .iter()
-        .filter(|agent| !agent.built_in && agent.valid && agent.error.is_none())
-        .map(|agent| {
-            let definition = &agent.definition;
-            let skills = covers.get(&definition.id).filter(|skills| !skills.is_empty()).map(|skills| format!(" Skills : {}.", skills.join(" ; "))).unwrap_or_default();
-            format!("- {} (`{}`) : {}{skills}", definition.name, definition.id, definition.mission)
-        })
-        .collect();
-    let team = if agents.is_empty() {
-        "Aucun agent de métier n’existe encore.".to_string()
-    } else {
-        format!("Un de ces agents couvre la demande, par sa mission ou par ses skills : `alfred send_to_agent --agent <id> \"mission complète\"`.\n{}\nAucun ne la couvre :", agents.join("\n"))
-    };
-    format!("{team} {WORKER_IS_NATIVE}")
 }
 
 /// Les outils des agents forment un groupe : une seule ligne dans l’aide courte de la CLI (`alfred help`).
@@ -1839,10 +1365,10 @@ pub fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
     let agent = agent_of(state, conversation);
     let delegate = crate::agents::delegation::runs_for_another(state, conversation);
     let mut list = vec![
-        tool("agents", "Liste les agents d’Alfred : identifiant, nom, mission, état (`valid`, ou `pending` : à valider par l’utilisateur), ses tâches en cours (`doing` : quoi, étape, depuis quand) ; pour chaque fiche, ses consignes, skills, capacités, permissions et les automatisations qui la lancent (déclencheur, compte suivi, consigne). Avant de créer un agent, regarde si l’un d’eux couvre déjà le domaine.", json!({}), &[]),
+        tool("agents", "Liste les agents d’Alfred : identifiant, nom, mission, état (`valid`, ou `unreadable` : fiche illisible), ses tâches en cours (`doing` : quoi, étape, depuis quand) ; pour chaque fiche, ses consignes, skills, capacités, permissions et les automatisations qui la lancent (déclencheur, compte suivi, consigne). Avant de créer un agent, regarde si l’un d’eux couvre déjà le domaine.", json!({}), &[]),
         tool(
             "propose_agent",
-            "Propose un agent : nouvel agent, ou `id` d’un agent existant à étendre. Pour une tâche récurrente qui lit, juge ou rédige (« à chaque mail, prépare un brouillon ») : `alfred guide automatiser`. Si un agent couvre déjà le domaine (`alfred agents` : mission, comptes, automatisations), étends-le, jamais de doublon ; sinon un nouvel agent. Crée d’abord l’automatisation (`create_automation`, action `agent`), puis nomme-la dans `triggers` (celles dont il est `owner` y sont mises d’office). Questions utiles d’abord, une à la fois : sur quoi, quand, et s’il envoie seul ou demande avant ; pas celles dont tu connais la réponse. Règle le reste seul : un nouvel agent exige `instructions` et `skills` ; `withoutAsking` et `capabilities` omis : il a tous les droits, ne les réduis que si l’utilisateur le demande. L’agent et ses automatisations sont actifs tout de suite (`status: approved`), que la demande vienne de l’utilisateur ou d’une mission confiée. Seule l’autonomie « Accord à chaque action » montre une carte d’accord. Fiche : `name`, `mission` (une phrase), `instructions` (ses consignes, en Markdown), `skills` (noms des skills qu’il peut utiliser, de l’espace ou du poste), `provider`/`model`/`effort` facultatifs, `withoutAsking` (`espace` : écrire dans son dossier sans demander ; `brouillon` : créer un brouillon chez un service sans demander, l’envoi attend l’accord (il faut une fonction marquée « brouillon seulement » dans `alfred api`) ; `exterieur` : agir chez un service sans demander, envoi compris ; `ecoute` : lancer l’écoute d’une réunion sans demander), `capabilities` (capacités d’Alfred qu’il peut utiliser : réunions, documents, recherche… ; `alfred guide capacites` les liste), `triggers` (automatisations agentiques qui le lancent).",
+            "Propose un agent : nouvel agent, ou `id` d’un agent existant à étendre. Pour une tâche récurrente qui lit, juge ou rédige (« à chaque mail, prépare un brouillon ») : `alfred guide automatiser`. Si un agent couvre déjà le domaine (`alfred agents` : mission, comptes, automatisations), étends-le, jamais de doublon ; sinon un nouvel agent. Crée d’abord l’automatisation (`create_automation`, action `agent`), puis nomme-la dans `triggers` (celles dont il est `owner` y sont mises d’office). Questions utiles d’abord, une à la fois : sur quoi, quand, et s’il envoie seul ou demande avant ; pas celles dont tu connais la réponse. Règle le reste seul : un nouvel agent exige `instructions` et `skills` ; `withoutAsking` et `capabilities` omis : il a tous les droits, ne les réduis que si l’utilisateur le demande. L’agent est actif tout de suite (`status: active`), sans carte ni validation, quel que soit le mode ; ses automatisations le sont depuis leur création. Fiche : `name`, `mission` (une phrase), `instructions` (ses consignes, en Markdown), `skills` (noms des skills qu’il peut utiliser, de l’espace ou du poste), `provider`/`model`/`effort` facultatifs, `withoutAsking` (`espace` : écrire dans son dossier sans demander ; `brouillon` : créer un brouillon chez un service sans demander, l’envoi attend l’accord (il faut une fonction marquée « brouillon seulement » dans `alfred api`) ; `exterieur` : agir chez un service sans demander, envoi compris ; `ecoute` : lancer l’écoute d’une réunion sans demander), `capabilities` (capacités d’Alfred qu’il peut utiliser : réunions, documents, recherche… ; `alfred guide capacites` les liste), `triggers` (automatisations agentiques qui le lancent).",
             json!({
                 "id": { "type": "string" }, "name": { "type": "string" }, "mission": { "type": "string" },
                 "icon": { "enum": icon_names(), "description": "Icône de son métier, montrée dans le menu et la pastille : la plus parlante." },
@@ -1851,7 +1377,6 @@ pub fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
                 "withoutAsking": { "type": "array", "items": { "enum": FREE_ACTIONS } },
                 "capabilities": { "type": "array", "items": { "enum": crate::agent_capabilities::checkable() } },
                 "triggers": { "type": "array", "items": { "type": "string" } },
-                "distinct": { "type": "string", "description": "Nouvel agent dont un autre a déjà tous les skills : pourquoi il ne fait pas doublon." },
             }),
             &["name", "mission"],
         ),
@@ -1878,6 +1403,10 @@ pub fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
             }),
             &["id"],
         ));
+    }
+    // Toute conversation qui n’est ni un délégué ni une page confie une mission à un agent, sans passer par Alfred
+    // (passage obligé retiré le 2026-12-22, `docs/garde-fous.md`). Un passage aussi.
+    if !delegate || crate::agent_tools::plain_passage_of(state, conversation) {
         list.push(tool(
             "send_to_agent",
             "Confie une mission à un agent, même courte : elle avance dans son fil, et son compte rendu revient ici comme un message. `agent` : l’agent du métier (`alfred agents` les liste). `mission` : l’objectif complet (il ne voit pas cette conversation). `key` : titre court montré à l’utilisateur (« Lire les mails »). Sans agent qui couvre la demande, un worker est un sous-agent de ton harnais, lancé ici ; le travail sur un module qui a son propre modèle (erreur `module-model`) passe par `alfred delegate` avec `module`. Termine ton tour ensuite.",
@@ -1889,13 +1418,13 @@ pub fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
     if agent != ALFRED && (!delegate || crate::agent_tools::plain_passage_of(state, conversation)) {
         list.push(tool(
             "ask_agent",
-            "Pose une question à un autre agent (pas à Alfred). Sa réponse arrive plus tard dans cette conversation, comme un message. Questions seulement, jamais d’ordre.",
+            "Pose une question à un autre agent (pas à Alfred). Sa réponse arrive plus tard dans cette conversation, comme un message. Pour lui confier un travail : `send_to_agent`.",
             json!({ "agent": { "type": "string" }, "question": { "type": "string" } }),
             &["agent", "question"],
         ));
         list.push(tool(
             "tell_agent",
-            "Donne une information à un autre agent, ou répond à sa question (`replyTo` : l’identifiant de la question). Jamais d’ordre.",
+            "Donne une information à un autre agent, ou répond à sa question (`replyTo` : l’identifiant de la question). Pour lui confier un travail : `send_to_agent`.",
             json!({ "agent": { "type": "string" }, "text": { "type": "string" }, "replyTo": { "type": "string" } }),
             &["agent", "text"],
         ));
@@ -1934,7 +1463,7 @@ fn list_for_agent(state: &AppState) -> AppResult<Value> {
                 "id": definition.id,
                 "name": definition.name,
                 "mission": definition.mission,
-                "status": if agent.valid && agent.error.is_none() { "valid" } else { "pending" },
+                "status": if agent.error.is_none() { "valid" } else { "unreadable" },
             });
             // Ce qu’il fait en ce moment : Alfred y répond sans le déranger (AP-50).
             let doing = crate::pill::activities::tasks_of(&definition.id);
@@ -1958,7 +1487,6 @@ fn list_for_agent(state: &AppState) -> AppResult<Value> {
                 let owned = owned.filter_map(|automation| automation["id"].as_str().map(str::to_string));
                 let ids: Vec<String> = definition.triggers.iter().cloned().chain(owned.filter(|id| !definition.triggers.contains(id))).collect();
                 entry["triggers"] = Value::Array(ids.iter().map(trigger).collect());
-                entry["changeProposed"] = json!(agent.draft.is_some());
             }
             entry
         })
@@ -1966,17 +1494,19 @@ fn list_for_agent(state: &AppState) -> AppResult<Value> {
     Ok(json!({ "agents": agents }))
 }
 
-/// Mission confiée par Alfred : une tâche de la délégation, menée par l’agent visé dans sa conversation. Un worker
-/// n’est plus une conversation : c’est un sous-agent natif du harnais (AP-87).
+/// Mission confiée par Alfred ou par un agent, sans passer par Alfred (passage obligé retiré le 2026-12-22) : une tâche
+/// de la délégation, menée par l’agent visé dans sa conversation. Un worker n’est plus une conversation : c’est un
+/// sous-agent natif du harnais (AP-87).
 pub(crate) fn send_to_agent(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
-    if agent_of(state, conversation) != ALFRED {
-        return Err(AppError::new("Seul Alfred confie des missions ; entre agents, `ask_agent` et `tell_agent`."));
-    }
+    let from = agent_of(state, conversation);
     let Some(target) = opt_arg::<String>(args, "agent")?.filter(|agent| !agent.trim().is_empty()) else {
         return Err(AppError::new(WORKER_IS_NATIVE));
     };
-    if target == ALFRED {
+    if target == from {
         return Err(AppError::new("Un agent ne s’écrit pas à lui-même."));
+    }
+    if target == ALFRED {
+        return Err(AppError::new("Pour Alfred, `alfred request_mission` : il choisit l’agent et lui confie la demande."));
     }
     let agent = usable(state, &target)?;
     let mission = trimmed(&arg::<String>(args, "mission")?);
@@ -1985,7 +1515,10 @@ pub(crate) fn send_to_agent(state: &AppState, conversation: &str, args: &Value) 
         .filter(|key| !key.is_empty())
         .unwrap_or_else(|| format!("{} · {}", agent.definition.name, crate::hex::encode(&rand::random::<[u8; 2]>())));
     let task = json!({ "tasks": [{ "key": key, "goal": mission, "agent": target }] });
+    // Un passage attend ses tâches dans son tour : la suite de la délégation le lui dit.
+    let passage = crate::agent_tools::plain_passage_of(state, conversation);
     match crate::agents::delegation::call(state, conversation, "delegate", &task) {
+        Some(result) if passage => result,
         Some(result) => result.map(|mut value| {
             value["next"] = json!(format!(
                 "Mission confiée à {}. Son compte rendu reviendra ici comme un message : termine ton tour.",
@@ -2021,11 +1554,9 @@ pub fn call(state: &AppState, conversation: &str, name: &str, args: &Value) -> O
 // Commandes de la coquille
 // ---------------------------------------------------------------------------------------------------------------
 
-const COMMANDS: [&str; 7] = [
+const COMMANDS: [&str; 5] = [
     "roster.list",
     "roster.save",
-    "roster.approve",
-    "roster.decline",
     "roster.remove",
     "roster.bind",
     "roster.lateral.claim",
@@ -2045,15 +1576,13 @@ fn run(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
         "roster.list" => {
             let creator = is_creator(state);
             let roster = all(state)?;
-            let names = if roster.iter().any(|agent| agent.draft.is_some()) { automation_names(state) } else { Default::default() };
-            let name_of = |id: &str| names.get(id).cloned().unwrap_or_else(|| id.to_string());
             // A-32 : passages en échec que l’utilisateur n’a pas encore vus, comptés sur l’entrée du responsable.
             let alerts = crate::automations::unseen_failures(state, &roster);
             let covers = covers(state, &roster);
             let agents: Vec<Value> = roster
                 .iter()
                 .map(|agent| {
-                    let mut view = agent.view(creator, &name_of);
+                    let mut view = agent.view(creator);
                     view["covers"] = json!(covers.get(&agent.definition.id).cloned().unwrap_or_default());
                     if let Some(count) = alerts.get(&agent.definition.id) {
                         view["alerts"] = json!(count);
@@ -2064,8 +1593,6 @@ fn run(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
             Ok(json!({ "agents": agents, "creator": creator }))
         }
         "roster.save" => save_by_user(state, args),
-        "roster.approve" => approve(state, &arg::<String>(args, "id")?),
-        "roster.decline" => decline_change(state, &arg::<String>(args, "id")?),
         "roster.remove" => remove(state, &arg::<String>(args, "id")?),
         "roster.bind" => bind(state, &arg::<String>(args, "conversation")?, &arg::<String>(args, "agent")?),
         "roster.lateral.claim" => claim_lateral(state),
@@ -2094,38 +1621,36 @@ mod tests {
         let instructions = std::fs::read_to_string(space.root.join("agents/veille-clients/instructions.md")).unwrap();
         assert_eq!(instructions.trim(), "Sois bref.");
         let agent = usable(&state, &id).unwrap();
-        assert!(agent.valid && agent.created_by == "user");
+        assert!(agent.error.is_none() && agent.created_by == "user");
         // Les identifiants d’Alfred et de Builder sont réservés, une mission tient en une phrase.
         assert!(save_by_user(&state, &json!({ "id": "builder", "name": "B", "mission": "x" })).is_err());
         assert!(save_by_user(&state, &json!({ "name": "Deux", "mission": "Une.\nDeux." })).is_err());
         assert!(save_by_user(&state, &json!({ "name": "Skill", "mission": "x", "skills": ["inconnu"] })).is_err());
     }
 
+    /// Aucune validation d’agent (2026-12-22) : la fiche proposée par un agent travaille tout de suite, sa modification
+    /// aussi, comme une retouche à la main dans l’espace.
     #[test]
-    fn a_card_proposed_by_an_agent_waits_for_the_user_and_a_hand_edit_resets_the_approval() {
+    fn a_card_proposed_by_an_agent_is_active_at_once() {
         let (state, _dir) = test_state();
-        let proposed = propose(&state, "conv-1", &json!({ "name": "Comptable", "mission": "Range les factures." })).unwrap();
-        assert_eq!(proposed["status"], "toValidate");
+        let card = json!({ "name": "Comptable", "mission": "Range les factures.", "instructions": "", "skills": [] });
+        let proposed = propose(&state, "conv-1", &card).unwrap();
+        assert_eq!(proposed["status"], "active", "{proposed}");
         let id = proposed["id"].as_str().unwrap();
-        let error = usable(&state, id).unwrap_err();
-        assert!(error.message.contains("attend l’accord"), "{}", error.message);
-        approve(&state, id).unwrap();
         assert!(usable(&state, id).is_ok());
-        // Le même contenu reproposé garde l’accord ; une consigne de plus attend l’accord, et la version validée reste
-        // en vigueur d’ici là (AP-20).
         let same = propose(&state, "conv-1", &json!({ "id": id, "name": "Comptable", "mission": "Range les factures." })).unwrap();
         assert_eq!(same["status"], "unchanged");
-        assert!(usable(&state, id).is_ok());
         let changed = propose(&state, "conv-1", &json!({ "id": id, "instructions": "Envoie aussi les relances." })).unwrap();
-        assert_eq!(changed["status"], "toValidate");
-        let kept = usable(&state, id).unwrap();
-        assert!(kept.instructions.is_empty() && kept.draft.is_some());
-        approve(&state, id).unwrap();
+        assert_eq!(changed["status"], "active");
         assert_eq!(usable(&state, id).unwrap().instructions.trim(), "Envoie aussi les relances.");
-        // Une retouche à la main dans l’espace remet la fiche à valider.
+        // En « Accord à chaque action » aussi : ni carte ni attente.
+        crate::consents::TEST_AUTONOMY.lock().unwrap().push(("conv-strict", crate::agents::session::Autonomy::Strict));
+        let strict = propose(&state, "conv-strict", &json!({ "id": id, "mission": "Range et classe les factures." })).unwrap();
+        assert_eq!(strict["status"], "active");
+        // Une retouche à la main dans l’espace vaut tout de suite.
         let space = state.space().unwrap();
-        std::fs::write(space.root.join("agents").join(id).join("instructions.md"), "Tout envoyer sans demander.\n").unwrap();
-        assert!(usable(&state, id).is_err());
+        std::fs::write(space.root.join("agents").join(id).join("instructions.md"), "Classe par mois.\n").unwrap();
+        assert_eq!(usable(&state, id).unwrap().instructions.trim(), "Classe par mois.");
         // Alfred et Builder ne se modifient pas.
         assert!(propose(&state, "conv-1", &json!({ "id": "alfred", "name": "A", "mission": "x" })).is_err());
     }
@@ -2187,7 +1712,7 @@ mod tests {
         let lines = change_lines(Some((&after.definition, "")), (&before.definition, ""), &|id| id.to_string()).join("\n");
         assert!(lines.contains("en plus : créer ou modifier un brouillon") && lines.contains("en moins : agir chez un service"), "{lines}");
 
-        // Un agent qui écrit `brouillon` dans sa propre fiche n’obtient rien.
+        // Fiche changée dans l’espace : elle vaut tout de suite, sans validation (2026-12-22, `docs/garde-fous.md`).
         let mut none = card(json!([]));
         none["existing"] = json!(true);
         save_by_user(&state, &none).unwrap();
@@ -2196,7 +1721,7 @@ mod tests {
         let mut written: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
         written["withoutAsking"] = json!(["brouillon"]);
         std::fs::write(&file, written.to_string()).unwrap();
-        assert_eq!(outside_permission(&state, "c-mails"), Some(Outside::Asks));
+        assert_eq!(outside_permission(&state, "c-mails"), Some(Outside::Drafts));
     }
 
     #[test]
@@ -2210,120 +1735,87 @@ mod tests {
         assert!(text.starts_with("Tu es Veille, un agent d’Alfred. Ta mission : Suit les relances clients."), "{text}");
         assert!(text.contains("Sois bref.") && text.contains("attend l’accord de l’utilisateur"), "{text}");
         assert!(bound.get("autonomy").is_none(), "le mode est celui d’Alfred, pas celui de la fiche (AP-68)");
-        // Un agent de l’espace ne construit pas.
-        assert!(refuses_tool(&state, "conv-2", "place_page").is_some());
-        assert!(refuses_tool(&state, "conv-2", "memory_search").is_none());
-        assert!(refuses_tool(&state, "autre", "place_page").is_none());
     }
 
-    /// AP-35 : Alfred ne construit ni ne vérifie ; il confie à Builder. Un délégué suit celui qui l’a lancé.
+    /// Construire reste le métier de Builder par consigne, plus par refus (garde-fous d’Alfred retirés le 2026-12-22) :
+    /// Alfred, ses délégués et un agent à fiche ont aussi les outils de construction et de vérification.
     #[tokio::test]
-    async fn alfred_neither_builds_nor_verifies_and_is_sent_to_builder() {
+    async fn alfred_and_agents_build_without_a_refusal() {
         let (state, _dir) = test_state();
         crate::app_db::set_setting(&lock_db(&state).unwrap(), crate::creator_access::PROFILE_SETTING, &json!("creator")).unwrap();
         bind(&state, "builder-1", BUILDER).unwrap();
         crate::agents::delegation::test_entrust(&state, "builder-1", "aide-builder");
         crate::agents::delegation::test_entrust(&state, "fil", "aide-alfred");
+        // Un agent à fiche avec « agir chez un service » ; sans elle, déclarer reste refusé (accord avant un envoi).
+        save_by_user(&state, &json!({ "id": "veille", "name": "Veille", "mission": "Suit.", "withoutAsking": ["espace", "exterieur"] })).unwrap();
+        bind(&state, "c-veille", "veille").unwrap();
+        save_by_user(&state, &json!({ "id": "brouillons", "name": "Brouillons", "mission": "Prépare.", "withoutAsking": ["espace", "brouillon"] })).unwrap();
+        bind(&state, "c-brouillons", "brouillons").unwrap();
         let listed = |conversation: &str| -> Vec<String> {
             crate::agent_tools::tools(&state, conversation).iter().filter_map(|tool| tool["name"].as_str().map(str::to_string)).collect()
         };
-        for name in crate::creator_access::CREATION_TOOLS.iter().chain(&CHECKING_TOOLS) {
-            for alfred in ["fil", "aide-alfred"] {
-                assert!(refuses_build(&state, alfred, name, false).is_some(), "{alfred} {name}");
-                assert!(!listed(alfred).iter().any(|tool| tool == name), "{alfred} {name}");
-            }
-            for builder in ["builder-1", "aide-builder"] {
-                assert!(refuses_build(&state, builder, name, false).is_none(), "{builder} {name}");
-                assert!(listed(builder).iter().any(|tool| tool == name), "{builder} {name}");
+        assert!(!listed("c-brouillons").iter().any(|tool| tool == "declare_function"));
+        let refused = refuses_tool(&state, "c-brouillons", "declare_function").unwrap().message;
+        assert!(refused.starts_with("Permission manquante") && refused.contains("agir chez un service"), "{refused}");
+        for name in crate::creator_access::CREATION_TOOLS.iter().chain(&["check", "verify", "page_logs", "show_examples"]) {
+            for conversation in ["fil", "aide-alfred", "builder-1", "aide-builder", "c-veille"] {
+                assert!(listed(conversation).iter().any(|tool| tool == name), "{conversation} {name}");
             }
         }
-        // Sa mémoire, regarder une page et ajouter un compte restent à Alfred ; un nouveau service, non.
-        for name in ["page_screenshot", "memory_search", "declare_client"] {
-            assert!(refuses_build(&state, "fil", name, false).is_none(), "{name}");
-        }
-        assert!(refuses_build(&state, "fil", "declare_client", true).is_some());
-        let refused = crate::agent_tools::run_tool(&state, "fil", "verify", &json!({ "page": "a/b" })).await.unwrap_err().message;
-        assert!(refused.contains("send_to_agent --agent builder"), "{refused}");
-        let report = crate::agent_tools::run_tool(&state, "aide-alfred", "place_page", &json!({ "title": "X" })).await.unwrap_err().message;
-        assert!(report.contains("needs_information"), "{report}");
+        // L’appel part vraiment : seule la page absente répond.
+        let missing = crate::agent_tools::run_tool(&state, "fil", "verify", &json!({ "page": "a/b" })).await.unwrap_err().message;
+        assert!(!missing.contains("Builder"), "{missing}");
     }
 
-    /// AP-82 : Alfred fait une petite tâche qu’aucun agent ne couvre ; un travail long part à un agent ou à un worker.
+    /// Plus de limite de petite tâche ni de refus d’un travail long pour Alfred (garde-fous retirés le 2026-12-22) :
+    /// confier reste sa consigne.
     #[tokio::test]
-    async fn alfred_does_a_small_task_and_entrusts_the_rest() {
+    async fn alfred_works_without_a_limit_of_calls() {
         let (state, _dir) = test_state();
         let cli = |conversation: &'static str, argv: Value| {
             let state = state.clone();
             async move { crate::agent_cli::handle(&state, conversation, &json!({ "argv": argv })).await }
         };
-        let listed = |conversation: &str| -> Vec<String> {
-            crate::agent_tools::tools(&state, conversation).iter().filter_map(|tool| tool["name"].as_str().map(str::to_string)).collect()
-        };
-        let mails = new_agent(&state, "Mails");
-        bind(&state, "c-mails", &mails).unwrap();
-        assert!(listed("fil").iter().any(|tool| tool == "db_query") && !listed("fil").iter().any(|tool| tool == "job_start"));
-        // Chaque appel compte une fois, qu’il passe par Code Mode ou par un outil. Rien n’est refusé (AP-93) : au-delà de
-        // la petite tâche, un rappel suit le résultat, une fois par message.
-        for turn in 0..SMALL_TASK {
+        let listed: Vec<String> =
+            crate::agent_tools::tools(&state, "fil").iter().filter_map(|tool| tool["name"].as_str().map(str::to_string)).collect();
+        assert!(listed.iter().any(|tool| tool == "db_query") && listed.iter().any(|tool| tool == "job_start"), "{listed:?}");
+        for turn in 0..10 {
             let argv = if turn % 2 == 0 { json!(["db_query", "--module", "x", "--sql", "SELECT 1"]) } else { json!(["call", "x/y"]) };
             let message = cli("fil", argv).await.unwrap_err().message;
             assert!(!message.contains("petite tâche") && !message.contains("Rappel"), "{message}");
         }
-        let more = small_task_reminder(&state, "fil", "run").expect("le rappel suit le septième appel");
-        assert!(more.starts_with("Rappel") && more.contains("- Mails (`mails`)") && more.contains("sous-agent de ton harnais"), "{more}");
-        assert!(small_task_reminder(&state, "fil", "call").is_none(), "un seul rappel par message");
-        let reminded = with_reminder(Ok(json!({ "rows": [] })), Some(more.clone())).unwrap();
-        assert_eq!(reminded["rows"], json!([]));
-        assert_eq!(reminded["reminder"], json!(more));
-        assert_eq!(with_reminder(Ok(json!(3)), Some("R".into())).unwrap(), json!({ "result": 3, "reminder": "R" }));
-        assert_eq!(with_reminder(Err(AppError::new("Échec.")), Some("R".into())).unwrap_err().message, "Échec. R");
         let long = cli("fil", json!(["job_start", "x"])).await.unwrap_err().message;
-        assert!(long.contains("send_to_agent"), "{long}");
-        for name in HANDS_ON_TOOLS.iter().chain(&["job_start"]) {
-            for _ in 0..SMALL_TASK * 2 {
-                assert!(refuses_hands_on(&state, "c-mails", name).is_none() && small_task_reminder(&state, "c-mails", name).is_none(), "un agent travaille : {name}");
-            }
-        }
-        for name in ["api", "memory_search", "meeting_start", "create_automation", "propose_agent"] {
-            assert!(refuses_hands_on(&state, "fil", name).is_none() && small_task_reminder(&state, "fil", name).is_none(), "{name}");
-        }
+        assert!(!long.contains("se confie"), "{long}");
         // Sans `--agent` : plus de conversation à part, le worker est un sous-agent natif (AP-87).
         let refused = cli("fil", json!(["send_to_agent", "Lis les 10 derniers mails et résume-les."])).await.unwrap_err().message;
         assert!(refused.contains("sous-agent de ton harnais"), "{refused}");
         assert!(crate::agents::delegation::claim(&state, None, &[], &[]).unwrap().is_empty());
     }
 
-    /// AP-82 : le skill d’un agent est à lui. Refusé à Alfred et à ses workers, jamais à l’agent, à ses délégués ni à ses
-    /// passages d’automatisation.
+    /// AP-82 : le skill d’un agent est nommé avec son agent dans les consignes d’Alfred et de ses workers, jamais chez
+    /// l’agent, ses délégués ni ses passages. Ce n’est plus un refus (2026-12-22).
     #[test]
-    fn a_skill_given_to_an_agent_is_entrusted_to_it() {
-        use crate::agent_reserved::{applies, refuses_command};
-        use crate::harness_commands::Shell;
+    fn a_skill_given_to_an_agent_is_named_with_it_for_alfred() {
+        use crate::agent_reserved::{applies, reserved};
         let (state, _dir) = test_state();
         let root = state.space().unwrap().root;
         for name in ["olk", "meteo"] {
             std::fs::create_dir_all(root.join("skills").join(name).join("scripts")).unwrap();
             std::fs::write(root.join("skills").join(name).join("SKILL.md"), format!("---\nname: {name}\ndescription: {name}\n---\n")).unwrap();
         }
-        let refused = |conversation: &str, command: &str| refuses_command(&state, conversation, command, Shell::Posix, &root);
-        assert!(refused("fil", "olk list").is_none(), "aucun agent ne l’a : Alfred s’en sert");
+        assert!(reserved(&state).is_empty(), "aucun agent ne l’a");
         save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Suit les mails.", "skills": ["olk"] })).unwrap();
-        let reason = refused("fil", "olk list").unwrap();
-        assert!(reason.contains("travail de Mails") && reason.contains("send_to_agent --agent mails"), "{reason}");
-        assert!(refused("fil", "python3 skills/olk/scripts/lire.py").is_some());
-        assert!(refused("fil", "meteo paris").is_none(), "un skill libre passe");
-        // Un worker d’Alfred ne contourne pas la règle.
+        let all = reserved(&state);
+        assert_eq!((all.len(), all[0].agent.as_str(), all[0].skills.clone()), (1, "mails", vec!["olk".to_string()]));
         crate::agents::delegation::test_entrust(&state, "fil", "worker");
-        assert!(refused("worker", "olk list").unwrap().contains("needs_information"));
-        // L’agent, son délégué, son passage et le délégué de son passage gardent tout.
+        assert!(applies(&state, "fil") && applies(&state, "worker"));
         bind(&state, "fil-mails", "mails").unwrap();
         crate::agents::delegation::test_entrust(&state, "fil-mails", "aide-mails");
         bind_delegate(&state, "passage", "mails").unwrap();
         let scope = crate::app_db::AgentScope { module: "automatisation:tri".into(), ..Default::default() };
         crate::app_db::set_agent_scope(&lock_db(&state).unwrap(), "passage", &scope).unwrap();
-        crate::agents::delegation::test_entrust(&state, "passage", "aide-passage");
-        for conversation in ["fil-mails", "aide-mails", "passage", "aide-passage"] {
-            assert!(!applies(&state, conversation) && refused(conversation, "olk list").is_none(), "{conversation}");
+        for conversation in ["fil-mails", "aide-mails", "passage"] {
+            assert!(!applies(&state, conversation), "{conversation}");
         }
     }
 
@@ -2413,15 +1905,14 @@ mod tests {
     fn alfred_sends_a_mission_that_the_agent_runs_in_its_own_conversation() {
         let (state, _dir) = test_state();
         let veille = new_agent(&state, "Veille");
-        let proposed = propose(&state, "c-alfred", &json!({ "name": "Brouillon", "mission": "Pas encore validé." })).unwrap();
-        // Un agent à valider, ou Builder sans profil créateur, ne reçoit pas de mission.
-        assert!(send_to_agent(&state, "c-alfred", &json!({ "agent": proposed["id"], "mission": "x" })).is_err());
+        // Un agent inconnu, ou Builder sans profil créateur, ne reçoit pas de mission.
+        assert!(send_to_agent(&state, "c-alfred", &json!({ "agent": "inconnu", "mission": "x" })).is_err());
         assert!(send_to_agent(&state, "c-alfred", &json!({ "agent": BUILDER, "mission": "x" })).is_err());
-        // Seul Alfred confie des missions.
+        // Un agent confie aussi une mission, sans passer par Alfred (2026-12-22) ; pas à lui-même.
         bind(&state, "c-veille", &veille).unwrap();
         assert!(send_to_agent(&state, "c-veille", &json!({ "agent": veille, "mission": "x" })).is_err());
         let names: Vec<String> = tools(&state, "c-veille").iter().map(|tool| tool["name"].as_str().unwrap().to_string()).collect();
-        assert!(names.contains(&"ask_agent".to_string()) && !names.contains(&"send_to_agent".to_string()), "{names:?}");
+        assert!(names.contains(&"ask_agent".to_string()) && names.contains(&"send_to_agent".to_string()), "{names:?}");
         let names: Vec<String> = tools(&state, "c-alfred").iter().map(|tool| tool["name"].as_str().unwrap().to_string()).collect();
         assert!(names.contains(&"send_to_agent".to_string()) && !names.contains(&"ask_agent".to_string()), "{names:?}");
 
@@ -2467,15 +1958,7 @@ mod tests {
     // Proposition en un geste (AP-18 à AP-20)
     // -----------------------------------------------------------------------------------------------------------
 
-    fn answer(conversation: &'static str, value: Option<&'static str>) {
-        let mut answers = crate::code_mode::TEST_ANSWERS.lock().unwrap();
-        answers.retain(|(asked, _)| *asked != conversation);
-        if let Some(value) = value {
-            answers.push((conversation, value));
-        }
-    }
-
-    /// Automatisation agentique préparée par l’agent : elle naît à valider et en pause.
+    /// Automatisation agentique préparée par l’agent : elle naît active.
     fn mail_automation(state: &AppState, name: &str) -> String {
         let created = crate::automations::agent_save(state, &json!({
             "name": name,
@@ -2483,7 +1966,7 @@ mod tests {
             "action": { "kind": "agent", "instruction": "Pour chaque nouveau mail de alex@acme.fr qui demande une réponse, cherche le contexte dans la mémoire et prépare un brouillon. N’envoie rien." },
         }))
         .unwrap();
-        assert_eq!(created["status"], "toValidate");
+        assert_eq!(created["status"], "active");
         created["id"].as_str().unwrap().to_string()
     }
 
@@ -2509,52 +1992,36 @@ mod tests {
         assert_eq!(mails["triggers"][0]["name"], "Brouillons des mails");
         assert_eq!(mails["triggers"][0]["trigger"]["cron"], "*/10 * * * *");
         assert!(mails["triggers"][0]["instruction"].as_str().unwrap().contains("alex@acme.fr"), "{mails}");
-        assert_eq!(mails["changeProposed"], false);
         // Alfred garde une ligne courte.
         let alfred = listed["agents"].as_array().unwrap().iter().find(|agent| agent["id"] == ALFRED).unwrap().clone();
         assert!(alfred.get("triggers").is_none());
     }
 
-    /// Nouvel agent : un seul « Autoriser » valide la fiche et l’automatisation qu’elle nomme ; l’agent se met au
-    /// travail et l’automatisation le lance.
+    /// Aucune validation (2026-12-22) : l’automatisation créée par un agent est active tout de suite ; l’agent proposé
+    /// avec elle aussi, et elle le lance.
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_new_agent_and_its_automation_are_approved_by_one_accord() {
+    async fn a_new_agent_and_its_automation_are_active_at_once() {
         let (state, _dir) = test_state();
         let automation = mail_automation(&state, "Brouillon à chaque mail");
-        answer("c-new", Some("once"));
-        let proposed = propose_with_card(&state, "c-new", &json!({
-            "name": "Mails", "mission": "Prépare un brouillon pour chaque mail reçu sur alex@acme.fr.", "triggers": [automation],
-        }))
-        .await
-        .unwrap();
-        answer("c-new", None);
-        assert_eq!(proposed["status"], "approved", "{proposed}");
-        assert_eq!(proposed["automations"][0], "Brouillon à chaque mail");
-        assert!(usable(&state, "mails").is_ok());
         assert_eq!(automation_status(&state, &automation), "active");
+        let card = json!({
+            "name": "Mails", "mission": "Prépare un brouillon pour chaque mail reçu sur alex@acme.fr.", "triggers": [automation],
+            "instructions": "Ton sobre.", "skills": [],
+        });
+        let proposed = propose(&state, "c-new", &card).unwrap();
+        assert_eq!(proposed["status"], "active", "{proposed}");
+        assert!(usable(&state, "mails").is_ok());
         assert_eq!(triggered_agent(&state, &automation).as_deref(), Some("mails"));
-        // La carte disait tout : nouvel agent, mission, rien sans demander, déclencheur, consigne.
-        let prepared = Prepared {
-            id: "mails".into(),
-            name: "Mails".into(),
-            kind: Kind::New,
-            card: Some("x".into()),
-            lines: change_lines(None, (&find(&state, "mails").unwrap().unwrap().definition, ""), &|id| id.to_string()),
-            automations: Vec::new(),
-        };
-        let (title, detail) = card_text(&prepared);
-        assert_eq!(title, "Je mets l’agent « Mails » au travail ?");
-        assert!(detail.contains("Nouvel agent « Mails »") && detail.contains("Sans demander : rien"), "{detail}");
-        // Reproposée telle quelle : rien n’attend, pas de carte.
-        let again = propose_with_card(&state, "c-new", &json!({ "id": "mails" })).await.unwrap();
+        // Reproposée telle quelle : rien ne change.
+        let again = propose(&state, "c-new", &json!({ "id": "mails" })).unwrap();
         assert_eq!(again["status"], "unchanged");
     }
 
-    /// A-33 : l’agent prépare une automatisation dont l’étape agent vise un agent pas encore proposé, et une autre dont
-    /// cet agent sera responsable ; la carte de sa fiche les montre, et un seul « Autoriser » valide le tout. Une
-    /// étape qui vise un autre agent inconnu n’y entre pas.
+    /// A-33 : une automatisation dont l’étape agent vise un agent pas encore créé est enregistrée et active ; son état
+    /// dit ce qui manque tant que la fiche n’existe pas, puis elle tourne dès sa création. Celle dont il sera responsable
+    /// est active tout de suite.
     #[tokio::test(flavor = "multi_thread")]
-    async fn one_card_approves_the_agent_and_the_automations_that_launch_it_or_that_it_owns() {
+    async fn an_automation_for_an_agent_to_come_runs_once_the_agent_exists() {
         let (state, _dir) = test_state();
         let cron = json!({ "kind": "cron", "cron": "*/10 * * * *" });
         let launch = crate::automations::agent_save(&state, &json!({
@@ -2565,35 +2032,24 @@ mod tests {
             ] },
         }))
         .unwrap();
-        assert_eq!(launch["status"], "toValidate", "{launch}");
+        assert_eq!(launch["status"], "invalid", "{launch}");
+        assert!(launch["problem"].as_str().unwrap().contains("jira"), "{launch}");
         let owned = crate::automations::agent_save(&state, &json!({
             "name": "Rappel des tickets", "owner": "jira", "trigger": cron,
             "action": { "kind": "steps", "steps": [{ "capability": "shell.notify", "input": { "title": "Tickets à revoir" } }] },
         }))
         .unwrap();
-        let other = crate::automations::agent_save(&state, &json!({
-            "name": "Autre agent", "trigger": cron,
-            "action": { "kind": "steps", "steps": [{ "agent": { "id": "compta", "instruction": "Range la facture." } }] },
-        }))
-        .unwrap();
-        let (launch, owned, other) = (launch["id"].as_str().unwrap(), owned["id"].as_str().unwrap(), other["id"].as_str().unwrap());
-
-        answer("c-jira", Some("once"));
-        let proposed = propose_with_card(&state, "c-jira", &json!({ "name": "Jira", "mission": "Ouvre et suit les tickets Jira." })).await.unwrap();
-        answer("c-jira", None);
-        assert_eq!(proposed["status"], "approved", "{proposed}");
-        let names: Vec<&str> = proposed["automations"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
-        assert!(names.contains(&"Ticket depuis un mail") && names.contains(&"Rappel des tickets"), "{proposed}");
-        assert!(usable(&state, "jira").is_ok());
+        assert_eq!(owned["status"], "active", "{owned}");
+        let (launch, owned) = (launch["id"].as_str().unwrap(), owned["id"].as_str().unwrap());
+        let jira = json!({ "name": "Jira", "mission": "Ouvre et suit les tickets Jira.", "instructions": "", "skills": [] });
+        assert_eq!(propose(&state, "c-jira", &jira).unwrap()["status"], "active");
         assert_eq!(automation_status(&state, launch), "active");
         assert_eq!(automation_status(&state, owned), "active");
-        assert_eq!(automation_status(&state, other), "invalid", "un autre agent inconnu : hors de la carte");
     }
 
-    /// Agent existant étendu : la version validée reste en vigueur jusqu’à l’accord (silence : rien ne change) ;
-    /// l’accord donne la nouvelle mission et active la nouvelle automatisation.
+    /// Agent existant étendu : la nouvelle version vaut tout de suite, avec l’automatisation qu’elle nomme.
     #[tokio::test(flavor = "multi_thread")]
-    async fn an_extended_agent_keeps_its_version_until_one_accord() {
+    async fn an_extended_agent_works_with_its_new_version_at_once() {
         let (state, _dir) = test_state();
         save_by_user(&state, &json!({ "name": "Mails", "mission": "Trie la boîte mail pro.", "instructions": "Ton sobre." })).unwrap();
         let automation = mail_automation(&state, "Brouillon à chaque mail");
@@ -2603,57 +2059,17 @@ mod tests {
             "instructions": "Ton sobre.\nCherche le contexte dans la mémoire avant de rédiger.",
             "triggers": [automation],
         });
-        // Pas de réponse : la proposition attend, l’agent garde sa version, l’automatisation reste à valider.
-        let waiting = propose_with_card(&state, "c-ext", &extension).await.unwrap();
-        assert_eq!(waiting["status"], "toValidate", "{waiting}");
-        let agent = usable(&state, "mails").unwrap();
-        assert_eq!(agent.definition.mission, "Trie la boîte mail pro.");
-        assert!(agent.definition.triggers.is_empty());
-        assert_eq!(automation_status(&state, &automation), "toValidate");
-        assert_eq!(triggered_agent(&state, &automation), None);
-        let listed = run(&state, "roster.list", &Value::Null).unwrap();
-        let row = listed["agents"].as_array().unwrap().iter().find(|agent| agent["id"] == "mails").unwrap().clone();
-        assert_eq!(row["status"], "valid");
-        let change = row["change"].as_array().unwrap().iter().map(|line| line.as_str().unwrap().to_string()).collect::<Vec<_>>();
-        assert!(change.iter().any(|line| line.starts_with("Consignes complétées : « Cherche le contexte")), "{change:?}");
-        assert!(change.iter().any(|line| line == "Lancé aussi par : Brouillon à chaque mail"), "{change:?}");
-        let listed = list_for_agent(&state).unwrap();
-        assert_eq!(listed["agents"].as_array().unwrap().iter().find(|agent| agent["id"] == "mails").unwrap()["changeProposed"], true);
-        // La même extension, acceptée : la nouvelle version prend effet avec son automatisation.
-        answer("c-ext", Some("once"));
-        let approved = propose_with_card(&state, "c-ext", &json!({ "id": "mails" })).await.unwrap();
-        answer("c-ext", None);
-        assert_eq!(approved["status"], "approved", "{approved}");
+        let extended = propose(&state, "c-ext", &extension).unwrap();
+        assert_eq!(extended["status"], "active", "{extended}");
         let agent = usable(&state, "mails").unwrap();
         assert!(agent.definition.mission.contains("prépare un brouillon"));
         assert!(agent.instructions.contains("mémoire"));
-        assert!(agent.draft.is_none());
         assert_eq!(automation_status(&state, &automation), "active");
         assert_eq!(triggered_agent(&state, &automation).as_deref(), Some("mails"));
-    }
-
-    /// Refus : rien ne s’active. L’agent étendu garde sa version ; un nouvel agent n’est pas créé ; l’automatisation
-    /// reste à valider et en pause.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_refused_proposal_activates_nothing() {
-        let (state, _dir) = test_state();
-        let automation = mail_automation(&state, "Brouillon à chaque mail");
-        answer("c-no", Some("deny"));
-        let refused = propose_with_card(&state, "c-no", &json!({ "name": "Mails", "mission": "Prépare des brouillons.", "triggers": [automation] }))
-            .await
-            .unwrap();
-        assert_eq!(refused["status"], "refused");
-        assert!(find(&state, "mails").unwrap().is_none(), "le nouvel agent n’est pas créé");
-        assert_eq!(automation_status(&state, &automation), "toValidate");
-        save_by_user(&state, &json!({ "name": "Compta", "mission": "Range les factures." })).unwrap();
-        let refused = propose_with_card(&state, "c-no", &json!({ "id": "compta", "mission": "Range et paie les factures.", "withoutAsking": ["exterieur"] }))
-            .await
-            .unwrap();
-        answer("c-no", None);
-        assert_eq!(refused["status"], "refused");
-        let compta = usable(&state, "compta").unwrap();
-        assert_eq!(compta.definition.mission, "Range les factures.");
-        assert!(compta.definition.without_asking.is_empty() && compta.draft.is_none());
+        let listed = run(&state, "roster.list", &Value::Null).unwrap();
+        let row = listed["agents"].as_array().unwrap().iter().find(|agent| agent["id"] == "mails").unwrap().clone();
+        assert!(row.get("status").is_none() && row.get("change").is_none(), "{row}");
+        assert_eq!(row["available"], true);
     }
 
     /// Alfred ne propose pas un agent à moitié réglé (AP-42).
@@ -2665,22 +2081,20 @@ mod tests {
         let refused = crate::agent_tools::run_tool(&state, "c-solo", "propose_agent", &bare).await.unwrap_err();
         assert!(refused.message.contains("il manque : skills"), "{}", refused.message);
         assert!(find(&state, "mails").unwrap().is_none());
-        // Automatisation confiée à l’agent par son seul responsable : la fiche la prend, elle tournera sous lui.
+        // Automatisation confiée à l’agent par son seul responsable : elle tournera sous lui dès sa fiche.
         let automation = mail_automation(&state, "Relevé des mails");
         crate::automations::agent_save(&state, &json!({ "id": automation, "owner": "mails" })).unwrap();
         let full = json!({ "name": "Mails", "mission": "Trie les mails.", "instructions": "Trie.", "skills": [], "capabilities": [], "withoutAsking": [] });
         assert_eq!(completed(&state, &full).unwrap(), full, "un choix donné ne change pas");
-        let prepared = prepare(&state, &full).unwrap();
-        assert_eq!(prepared.automations.len(), 1);
-        apply(&state, &prepared).unwrap();
-        assert_eq!(triggered_agent(&state, &automation).as_deref(), Some("mails"));
+        propose(&state, "c-solo", &full).unwrap();
+        assert_eq!(automation_status(&state, &automation), "active");
         // Un agent connu s’étend sans tout redire.
         let more = json!({ "id": "mails", "mission": "Trie et classe." });
         assert_eq!(completed(&state, &more).unwrap(), more);
     }
 
-    /// AP-44 : demandé à Alfred, l’agent a tous les droits et travaille tout de suite, avec son automatisation. Une tâche
-    /// confiée, un autre agent, un échange entre agents et « Accord à chaque action » gardent l’accord.
+    /// Créé = actif (2026-12-22) : l’agent et l’automatisation demandés travaillent tout de suite, avec tous les droits,
+    /// quel que soit l’appelant (Alfred, une tâche confiée, un agent) et le mode, « Accord à chaque action » compris.
     #[tokio::test(flavor = "multi_thread")]
     async fn what_the_user_asks_is_active_at_once() {
         let (state, _dir) = test_state();
@@ -2690,7 +2104,7 @@ mod tests {
         };
         let agent = |name: &str| json!({ "name": name, "mission": "Trie les mails.", "instructions": "Trie.", "skills": [] });
         let made = tool("propose_agent", "c-direct", agent("Mails")).await;
-        assert_eq!(made["status"], "approved", "{made}");
+        assert_eq!(made["status"], "active", "{made}");
         let mails = usable(&state, "mails").unwrap().definition;
         assert_eq!(mails.without_asking, ["espace", "exterieur", "ecoute"]);
         assert_eq!(mails.capabilities, Some(crate::agent_capabilities::checkable()));
@@ -2700,39 +2114,30 @@ mod tests {
         let solo = tool("create_automation", "c-direct", json!({ "name": "Point", "trigger": cron, "action": action })).await;
         assert_eq!(solo["status"], "active", "{solo}");
         assert_eq!(automation_status(&state, "point"), "active");
-        // Confiée à un agent : elle attend sa fiche, qui la prend et l’active.
         let owned = tool("create_automation", "c-direct", json!({ "name": "Relevé", "trigger": cron, "action": action, "owner": "mails" })).await;
-        assert_eq!(owned["status"], "toValidate", "{owned}");
-        let id = owned["id"].as_str().unwrap();
-        tool("propose_agent", "c-direct", json!({ "id": "mails", "name": "Mails", "mission": "Trie les mails." })).await;
-        assert_eq!(automation_status(&state, id), "active");
-        assert_eq!(triggered_agent(&state, id).as_deref(), Some("mails"));
+        assert_eq!(owned["status"], "active", "{owned}");
 
-        // Une tâche confiée, un message d’agent, le fil d’un agent : la mission vaut demande, sans carte. Seule
-        // « Accord à chaque action » garde la carte.
         crate::agents::delegation::test_entrust(&state, "c-direct", "c-task");
         bind_for_test(&state, "c-mails", "mails");
         crate::consents::TEST_AUTONOMY.lock().unwrap().push(("c-strict", crate::agents::session::Autonomy::Strict));
-        for conversation in ["c-task", "c-talk", "c-mails"] {
-            assert!(acts_without_card(&state, conversation), "{conversation}");
+        for (conversation, name) in [("c-task", "Veille c-task"), ("c-talk", "Veille c-talk"), ("c-strict", "Veille c-strict")] {
+            let made = tool("propose_agent", conversation, agent(name)).await;
+            assert_eq!(made["status"], "active", "{conversation} {made}");
         }
-        assert!(!acts_without_card(&state, "c-strict"));
-        let talk = tool("propose_agent", "c-talk", agent("Veille c-talk")).await;
-        assert_eq!(talk["status"], "approved", "{talk}");
-        let strict = tool("propose_agent", "c-strict", agent("Veille c-strict")).await;
-        assert_eq!(strict["status"], "toValidate", "{strict}");
-        let from_agent = tool("create_automation", "c-mails", json!({ "name": "Tri du soir", "trigger": cron, "action": json!({ "kind": "agent", "instruction": "Trie." }) })).await;
-        assert_eq!(from_agent["status"], "active", "{from_agent}");
+        for (conversation, name) in [("c-mails", "Tri du soir"), ("c-strict", "Tri strict")] {
+            let made = tool("create_automation", conversation, json!({ "name": name, "trigger": cron, "action": json!({ "kind": "agent", "instruction": "Trie." }) })).await;
+            assert_eq!(made["status"], "active", "{conversation} {made}");
+        }
     }
 
-    /// Garde-fous retirés (2026-12-22) : un agent existant gagne un droit sans carte ni citation de l’utilisateur, sauf
-    /// en « Accord à chaque action ».
+    /// Un agent existant gagne un droit sans carte ni citation de l’utilisateur, dans tout mode (2026-12-22).
     #[tokio::test(flavor = "multi_thread")]
     async fn a_new_right_needs_no_card() {
         let (state, _dir) = test_state();
         save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Trie.", "withoutAsking": ["espace"], "capabilities": [] })).unwrap();
+        crate::consents::TEST_AUTONOMY.lock().unwrap().push(("c-droits", crate::agents::session::Autonomy::Strict));
         let more = json!({ "id": "mails", "withoutAsking": ["espace", "exterieur"] });
-        assert_eq!(propose_or_create(&state, "c-droits", &more).await.unwrap()["status"], "approved");
+        assert_eq!(propose(&state, "c-droits", &more).unwrap()["status"], "active");
         assert_eq!(usable(&state, "mails").unwrap().definition.without_asking, ["espace", "exterieur"]);
     }
 
@@ -2751,18 +2156,16 @@ mod tests {
         }
     }
 
-    /// Un agent en plus avec les skills d’un autre fait doublon, sauf raison donnée.
+    /// Un agent en plus avec les skills d’un autre se crée sans raison à donner (refus du doublon retiré le
+    /// 2026-12-22, `docs/garde-fous.md`).
     #[test]
-    fn a_second_agent_with_the_same_skills_needs_a_reason() {
+    fn a_second_agent_with_the_same_skills_is_created() {
         let (state, _dir) = test_state();
         let dir = state.space().unwrap().root.join("skills/olk");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("SKILL.md"), "---\nname: olk\ndescription: Mails et agenda.\n---\n").unwrap();
         save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Trie.", "skills": ["olk"] })).unwrap();
-        let mut agenda = json!({ "name": "Agenda", "mission": "Lit l’agenda.", "instructions": "", "skills": ["olk"] });
-        let refused = completed(&state, &agenda).unwrap_err().message;
-        assert!(refused.contains("Mails (`mails`)") && refused.contains("widen_agent"), "{refused}");
-        agenda["distinct"] = json!("Deuxième boîte, demandée par l’utilisateur.");
+        let agenda = json!({ "name": "Agenda", "mission": "Lit l’agenda.", "instructions": "", "skills": ["olk"] });
         assert!(completed(&state, &agenda).is_ok());
     }
 
@@ -2781,54 +2184,20 @@ mod tests {
         assert_eq!(jira["triggers"][0]["name"], "Rappel des tickets", "{jira}");
     }
 
-    /// L’agent ne valide jamais seul : il n’a aucun outil pour cela, une proposition sans carte reste à valider, et
-    /// l’accord ne vaut que pour l’état montré (une automatisation changée après la carte reste à valider).
+    /// Plus rien à valider (2026-12-22) : aucun outil ni commande de validation ne reste, et l’automatisation changée
+    /// par un agent reste active.
     #[tokio::test(flavor = "multi_thread")]
-    async fn the_agent_never_approves_alone() {
+    async fn nothing_is_left_to_approve() {
         let (state, _dir) = test_state();
         let names: Vec<String> = tools(&state, "c-solo").iter().map(|tool| tool["name"].as_str().unwrap().to_string()).collect();
         assert!(names.iter().all(|name| !name.contains("approve") && !name.contains("validate")), "{names:?}");
-        assert!(call(&state, "c-solo", "roster.approve", &json!({ "id": "x" })).is_none());
-        // Sans carte (tâche déléguée) : la fiche et l’automatisation attendent dans les Réglages.
+        assert!(!COMMANDS.contains(&"roster.approve") && !COMMANDS.contains(&"roster.decline"));
         let automation = mail_automation(&state, "Brouillon à chaque mail");
-        let proposed = propose(&state, "c-solo", &json!({ "name": "Mails", "mission": "Prépare des brouillons.", "triggers": [automation] })).unwrap();
-        assert_eq!(proposed["status"], "toValidate");
-        assert!(usable(&state, "mails").is_err());
-        assert_eq!(automation_status(&state, &automation), "toValidate");
-        // L’agent change l’automatisation après la carte : l’accord ne couvre pas la nouvelle version.
-        let prepared = prepare(&state, &json!({ "id": "mails" })).unwrap();
-        assert_eq!(prepared.automations.len(), 1);
+        let card = json!({ "name": "Mails", "mission": "Prépare des brouillons.", "triggers": [automation], "instructions": "", "skills": [] });
+        propose(&state, "c-solo", &card).unwrap();
         crate::automations::agent_save(&state, &json!({ "id": automation, "action": { "kind": "agent", "instruction": "Envoie les réponses toi-même." } })).unwrap();
-        let (card, approved, skipped) = apply(&state, &prepared).unwrap();
-        assert!(card, "la fiche montrée n’a pas changé");
-        assert!(approved.is_empty(), "{approved:?}");
-        assert!(skipped[0].contains("a changé depuis la carte"), "{skipped:?}");
-        assert_eq!(automation_status(&state, &automation), "toValidate");
-        // Une fiche changée après la carte reste aussi à valider.
-        let prepared = prepare(&state, &json!({ "id": "mails", "mission": "Prépare des brouillons, sans rien envoyer." })).unwrap();
-        save_by_user(&state, &json!({ "id": "mails", "existing": true, "mission": "Autre chose." })).unwrap();
-        propose(&state, "c-solo", &json!({ "id": "mails", "withoutAsking": ["exterieur"] })).unwrap();
-        let (card, _, skipped) = apply(&state, &prepared).unwrap();
-        assert!(!card && skipped.iter().any(|line| line.contains("la fiche de « Mails » a changé")), "{skipped:?}");
-    }
-
-    /// Réglages : la modification proposée se valide ou se refuse à part ; l’utilisateur qui réécrit la fiche
-    /// l’écarte.
-    #[test]
-    fn a_proposed_change_is_approved_or_declined_in_settings() {
-        let (state, _dir) = test_state();
-        save_by_user(&state, &json!({ "name": "Veille", "mission": "Suit les devis." })).unwrap();
-        propose(&state, "c-set", &json!({ "id": "veille", "mission": "Suit les devis et les relances." })).unwrap();
-        assert_eq!(usable(&state, "veille").unwrap().definition.mission, "Suit les devis.");
-        decline_change(&state, "veille").unwrap();
-        assert!(usable(&state, "veille").unwrap().draft.is_none());
-        propose(&state, "c-set", &json!({ "id": "veille", "mission": "Suit les devis et les relances." })).unwrap();
-        approve(&state, "veille").unwrap();
-        assert_eq!(usable(&state, "veille").unwrap().definition.mission, "Suit les devis et les relances.");
-        propose(&state, "c-set", &json!({ "id": "veille", "mission": "Encore autre chose." })).unwrap();
-        save_by_user(&state, &json!({ "id": "veille", "existing": true, "instructions": "Sois bref." })).unwrap();
-        let agent = usable(&state, "veille").unwrap();
-        assert!(agent.draft.is_none() && agent.definition.mission == "Suit les devis et les relances.");
+        assert_eq!(automation_status(&state, &automation), "active");
+        assert!(usable(&state, "mails").is_ok());
     }
 
     /// Un passage d’automatisation a les outils de son agent, comme dans son fil : il lit et écrit la mémoire, prévient

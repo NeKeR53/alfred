@@ -124,8 +124,8 @@ fn folders(dirs: &[String], writable: bool) -> Vec<AgentFolder> {
 /// Conversation de page ou d’agent à fiche : aucun skill d’OpenCode (outil `skill`, tous les noms ; OpenCode 2.5.1
 /// le retire de la liste des outils). Ceux du module ou de la fiche arrivent par les consignes.
 fn skill_denial(options: &StartOptions) -> Option<Value> {
-    // Alfred confie le travail (AP-45) : l’outil `skill` lui est fermé aussi.
-    (options.given_skills_only || options.hands_off).then(|| rule("skill", "deny"))
+    // Alfred garde l’outil `skill` (limite d’Alfred retirée le 2026-12-22).
+    options.given_skills_only.then(|| rule("skill", "deny"))
 }
 
 fn rule(action: &str, effect: &str) -> Value {
@@ -379,13 +379,11 @@ impl OpenCode {
     fn on_permission(self: &Arc<Self>, data: &Value) {
         let Some(request) = mapping::permission_request(data) else { return };
         let asker = data["sessionID"].as_str().unwrap_or(&self.id).to_owned();
-        // Skill confié à un agent (AP-82) : refusé avec sa raison. Le reste passe comme sans ce contrôle.
         let shell = matches!(data["action"].as_str(), Some("shell" | "bash"));
-        let refused = shell.then(|| self.refused(data)).flatten();
         // Envoi par un skill qui attend l’accord de l’utilisateur (AP-5).
         let sends = shell && self.commands(data).any(|command| self.sink.asks(command, SHELL));
         // Passage d’automatisation : personne ne répond à une carte, le cœur répond (AP-68).
-        let (decision, reason) = match refused.map(Err).or_else(|| self.unattended(data, sends)) {
+        let (decision, reason) = match self.unattended(data, sends) {
             Some(Ok(())) => (Some("once"), None),
             Some(Err(reason)) => (Some("reject"), Some(reason)),
             None if sends => (None, None),
@@ -414,11 +412,6 @@ impl OpenCode {
 
     fn commands<'a>(&self, data: &'a Value) -> impl Iterator<Item = &'a str> {
         data["resources"].as_array().into_iter().flatten().filter_map(Value::as_str)
-    }
-
-    /// Refus du cœur (`Sink::refuses`) : la raison, lue par le modèle.
-    fn refused(&self, data: &Value) -> Option<String> {
-        self.commands(data).find_map(|command| self.sink.refuses(command, SHELL, Path::new(&self.cwd)))
     }
 
     /// Réponse du cœur à une demande d’accord dans un passage d’automatisation ; `None` : quelqu’un peut répondre.
@@ -1082,7 +1075,7 @@ mod tests {
     fn a_page_conversation_denies_every_opencode_skill() {
         let page = StartOptions { given_skills_only: true, ..StartOptions::default() };
         assert_eq!(skill_denial(&page), Some(json!({ "action": "skill", "resource": "*", "effect": "deny" })));
-        assert!(skill_denial(&StartOptions { hands_off: true, ..StartOptions::default() }).is_some());
+        assert_eq!(skill_denial(&StartOptions { hands_off: true, ..StartOptions::default() }), None);
         assert_eq!(skill_denial(&StartOptions::default()), None);
         // Agent à fiche : les dossiers de skills hors de sa fiche sont refusés à la lecture et à l’écriture, par leur
         // chemin relatif au dossier de la session (forme d’OpenCode 2.5.1 à l’intérieur) comme par l’absolu.

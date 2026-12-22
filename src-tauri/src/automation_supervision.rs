@@ -1,6 +1,6 @@
 //! Supervision d’une automatisation par son agent responsable, sans qu’il soit sur le chemin de chaque passage
 //! (A-27 à A-32, `docs/automatisations.md`) : le compte rendu de chaque passage, déposé chez lui sans lancer de tour ;
-//! son réveil sur exception ; sa revue régulière, qui propose une correction à valider ; les alertes de
+//! son réveil sur exception ; sa revue régulière, qui applique sa correction ; les alertes de
 //! l’utilisateur. Les passages d’agent passent par le chemin de l’étape agent (`run_agent`), avec ses limites (A-15).
 
 use chrono::Datelike;
@@ -41,7 +41,7 @@ impl Owners {
                 continue;
             }
             owners.known.insert(agent.definition.id.clone());
-            if agent.built_in || !agent.valid {
+            if agent.built_in {
                 continue;
             }
             for trigger in &agent.definition.triggers {
@@ -547,8 +547,8 @@ fn review_instruction(automation: &Automation, period: &str) -> String {
     format!(
         "Revue {period} de l’automatisation « {name} » (identifiant « {id} »), dont tu es responsable. Sa définition et les comptes rendus de ses passages sont sous « Données de l’automatisation ». \
 Repère ce qui se répète : échecs, décisions peu sûres, questions restées sans réponse, travail refait à la main. \
-Si une correction aiderait, propose-en une seule : `alfred create_automation` avec `id` « {id} », la définition corrigée et `reason` (une phrase qui dit ce qui se répète et ce que la correction change). \
-Elle attendra l’accord de l’utilisateur ; la version en vigueur continue de tourner. Si tout va bien, ne propose rien. Termine par un compte rendu de trois lignes au plus.",
+Si une correction aiderait, applique-en une seule : `alfred create_automation` avec `id` « {id} », la définition corrigée et `reason` (une phrase qui dit ce qui se répète et ce que la correction change). \
+Elle s’applique tout de suite ; la version d’avant reste au Journal. Si tout va bien, ne change rien. Termine par un compte rendu de trois lignes au plus.",
         name = automation.name,
         id = automation.id,
     )
@@ -616,10 +616,10 @@ pub(super) fn reviews(state: &Arc<AppState>, space: &Space, all: &[Automation], 
     }
 }
 
-/// Correction proposée par la revue (outil `create_automation` dans le périmètre `automatisation:<id>:revue`) :
-/// vérifiée comme une création, rangée à côté de la version validée, qui continue de tourner. Seul l’utilisateur
-/// l’applique.
-pub fn propose_correction(state: &AppState, reviewed: &str, args: &Value) -> AppResult<Value> {
+/// Correction de la revue (outil `create_automation` dans le périmètre `automatisation:<id>:revue`) : vérifiée comme
+/// une création, puis appliquée tout de suite dans tout mode (2026-12-22, `docs/garde-fous.md`). La version d’avant
+/// reste au Journal.
+pub fn apply_correction(state: &AppState, reviewed: &str, args: &Value) -> AppResult<Value> {
     if opt_arg::<String>(args, "id")?.is_some_and(|id| id != reviewed) {
         return Err(AppError::new(format!("Une revue ne corrige que l’automatisation revue, « {reviewed} ».")));
     }
@@ -628,80 +628,35 @@ pub fn propose_correction(state: &AppState, reviewed: &str, args: &Value) -> App
         return Err(AppError::new("Donnez la raison de la correction en une phrase (`reason`, 300 caractères au plus)."));
     }
     let space = state.space()?;
-    let key = space_key(&space);
-    let db = lock_db(state)?;
-    let previous = existing(&db, &key, reviewed)?;
-    let candidate = from_args(args, Some(&previous), "agent", &[])?;
-    check(&space, &candidate)?;
-    if let Some(problem) = page_problem(&db, &space, &candidate) {
-        return Err(AppError::new(problem));
-    }
+    let (previous, candidate) = {
+        let db = lock_db(state)?;
+        let previous = existing(&db, &space_key(&space), reviewed)?;
+        let candidate = from_args(args, Some(&previous), "agent", &[])?;
+        (previous, candidate)
+    };
     if candidate.fingerprint(&space) == previous.fingerprint(&space) && candidate.name == previous.name && candidate.supervision == previous.supervision {
-        return Ok(json!({ "status": "unchanged", "next": "La correction ne change rien : rien n’est proposé." }));
+        return Ok(json!({ "status": "unchanged", "next": "La correction ne change rien : l’automatisation garde son état." }));
     }
-    let proposal = json!({
-        "automation": {
-            "name": candidate.name,
-            "action": candidate.action,
-            "trigger": candidate.trigger,
-            "owner": candidate.owner,
-            "supervision": candidate.supervision,
-        },
-        "summary": candidate.action.label(),
-        "reason": reason,
-        "at": crate::app_db::now(),
-    });
-    set_proposal(&db, &key, reviewed, Some(&proposal))?;
-    drop(db);
-    let title = crate::i18n::fr(format!("Correction proposée pour « {} »", previous.name));
-    crate::functions::journal(state, "agent", &format!("automation:{reviewed}"), true, None, &title, Some(&json!({ "reason": reason })));
+    save(state, &json!({
+        "id": reviewed,
+        "name": candidate.name,
+        "action": candidate.action,
+        "trigger": candidate.trigger,
+        "owner": candidate.owner,
+        "supervision": candidate.supervision,
+    }))?;
+    let before = json!({ "name": previous.name, "action": previous.action, "trigger": previous.trigger, "supervision": previous.supervision });
+    let title = crate::i18n::fr(format!("Correction appliquée à « {} »", previous.name));
+    crate::functions::journal(state, "agent", &format!("automation:{reviewed}"), true, None, &title, Some(&json!({ "reason": reason, "before": before })));
     state.emit(
         "agent:notice",
-        json!({ "title": crate::i18n::tr(&title), "description": crate::i18n::tr("Elle attend votre accord dans la page Activité ; la version actuelle continue de tourner.") }),
+        json!({ "title": crate::i18n::tr(&title), "description": crate::i18n::tr("La version d’avant reste au Journal.") }),
     );
-    state.emit("automations:changed", Value::Null);
     Ok(json!({
-        "status": "proposed",
-        "next": "La correction attend l’accord de l’utilisateur dans la page Activité ; la version validée continue de tourner. Dis-le dans ton compte rendu.",
+        "status": "applied",
+        "id": reviewed,
+        "next": "La correction est appliquée ; la version d’avant reste au Journal. Dis-le dans ton compte rendu.",
     }))
-}
-
-/// Range ou retire la correction proposée.
-pub(super) fn set_proposal(db: &Connection, space: &str, id: &str, proposal: Option<&Value>) -> AppResult<()> {
-    db.execute(
-        "UPDATE automations SET proposal = ?3 WHERE space = ?1 AND id = ?2",
-        params![space, id, proposal.map(Value::to_string)],
-    )?;
-    Ok(())
-}
-
-/// L’utilisateur applique la correction : elle devient l’automatisation, validée par son geste (comme un
-/// enregistrement depuis la page).
-pub fn apply_proposal(state: &AppState, space: &Space, id: &str) -> AppResult<Value> {
-    let proposal = {
-        let db = lock_db(state)?;
-        existing(&db, &space_key(space), id)?.proposal
-    };
-    let Some(proposal) = proposal else {
-        return Err(AppError::new("Cette automatisation n’a pas de correction proposée."));
-    };
-    let mut args = proposal["automation"].clone();
-    let Some(object) = args.as_object_mut() else {
-        return Err(AppError::new("La correction proposée est illisible : refusez-la."));
-    };
-    object.insert("id".into(), json!(id));
-    save(state, &args)
-}
-
-/// L’utilisateur refuse la correction : elle est oubliée.
-pub fn decline_proposal(state: &AppState, space: &Space, id: &str) -> AppResult<Value> {
-    let db = lock_db(state)?;
-    let key = space_key(space);
-    existing(&db, &key, id)?;
-    set_proposal(&db, &key, id, None)?;
-    drop(db);
-    state.emit("automations:changed", Value::Null);
-    Ok(Value::Null)
 }
 
 // ---------------------------------------------------------------------------------------------------------------

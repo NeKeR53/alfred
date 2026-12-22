@@ -30,7 +30,7 @@ export const functions: typeof reference = {
   errorAt: (place: string, message: string) => `${place}: ${message}`,
   noDescription: "No description.",
   missingHint: "Declared in the module, but its file does not exist yet: ask the agent to write it.",
-  keptHint: "Script kept by the agent: it only runs after you approve. Any change puts it back up for approval.",
+  keptHint: "Script kept by the agent: it only runs after you approve.",
   accept: "Accept",
   try: "Try…",
   remove: "Delete the function…",

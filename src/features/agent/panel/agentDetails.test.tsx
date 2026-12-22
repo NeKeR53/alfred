@@ -77,7 +77,6 @@ const veille = {
   capabilities: ["memory"],
   triggers: ["releve"],
   builtIn: false,
-  status: "valid",
   createdBy: "user",
   available: true,
   memorySource: "agent:veille",

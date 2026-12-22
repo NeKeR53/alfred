@@ -45,7 +45,7 @@ beforeEach(() => {
       lastRunAt: new Date().toISOString(),
       lastError: "La conversation n’a pas répondu en 10 minutes.",
     }),
-    automation({ id: "tri", name: "Tri des demandes", status: "toValidate", enabled: false, createdBy: "agent" }),
+    automation({ id: "tri", name: "Tri des demandes", createdBy: "agent" }),
   ];
   core.schedules = [schedule({ lastRunAt: new Date().toISOString(), lastStatus: "ok" })];
   core.runs = {
@@ -123,7 +123,7 @@ describe("Suivi", () => {
     expect(within(block("Relevé du matin")).getByText("Durée des 2 dernières exécutions")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "En échec (2)" })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "En cours (1)" })).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "À valider (2)" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "À valider (1)" })).toBeInTheDocument();
     // Une notification dit l’échec du partage.
     expect(notifications()).toContain("Partage de Support en échec");
   });
@@ -157,29 +157,27 @@ describe("Suivi", () => {
     expect(screen.getByText("Module : Factures")).toBeInTheDocument();
   });
 
-  it("une action ne relit pas : elle attend l’événement, regroupé", async () => {
+  it("une automatisation créée par l’agent est active, sans « Valider » ; une action attend l’événement, regroupé", async () => {
     const user = userEvent.setup();
     render(<ActivityPage />);
     await screen.findByRole("heading", { name: "Tri des demandes" });
     await settle();
     const before = callsOf("automations.list").length;
-    await user.click(within(block("Tri des demandes")).getByRole("button", { name: "Valider" }));
-    await user.click(
-      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Valider et activer" }),
-    );
-    await waitFor(() => expect(callsOf("automations.validate")).toHaveLength(1));
+    expect(within(block("Tri des demandes")).queryByRole("button", { name: "Valider" })).toBeNull();
+    await user.click(within(block("Tri des demandes")).getByRole("button", { name: /Plus d.actions/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Mettre en pause" }));
+    await waitFor(() => expect(callsOf("automations.setEnabled")).toHaveLength(1));
     await settle();
     expect(callsOf("automations.list")).toHaveLength(before);
 
     core.automations = core.automations.map((item) =>
-      item.id === "tri" ? { ...item, status: "active", enabled: true } : item,
+      item.id === "tri" ? { ...item, status: "paused", enabled: false } : item,
     );
     emit("automations:changed");
     emit("automations:changed");
     emit("schedules:changed");
     await settle();
     expect(callsOf("automations.list")).toHaveLength(before + 1);
-    expect(screen.getByRole("radio", { name: "À valider (1)" })).toBeInTheDocument();
   });
 
   it("met en pause tout de suite, et revient en arrière si le cœur refuse", async () => {

@@ -525,7 +525,7 @@ pub fn instructions(space_dir: &Path, entrusted: &[(String, String)], brief: boo
     let theirs = (!entrusted.is_empty()).then(|| {
         let lines: Vec<String> = entrusted.iter().map(|(skill, agent)| format!("- {skill} → {agent}")).collect();
         format!(
-            "Skills confiés à un agent : leur travail lui revient, même court. Ne lance ni leurs commandes, ni leurs scripts : le cœur les refuse.\n{}",
+            "Skills confiés à un agent : leur travail lui revient, même court. Confie-le-lui plutôt que de lancer leurs commandes.\n{}",
             lines.join("\n")
         )
     });

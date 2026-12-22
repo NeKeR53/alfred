@@ -250,7 +250,7 @@ mod tests {
 
     fn fiche(state: &AppState, id: &str) -> (String, bool) {
         let found = crate::agent_roster::usable(state, id).unwrap();
-        (found.instructions, found.valid)
+        (found.instructions, found.error.is_none())
     }
 
     /// L’agent garde la règle dite par l’utilisateur : active tout de suite, hors de sa fiche, dans sa charte, annulable.

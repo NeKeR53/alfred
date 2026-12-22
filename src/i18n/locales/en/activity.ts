@@ -28,12 +28,9 @@ export const activity: typeof reference = {
   remove: "Remove",
   accept: "Accept",
   noDescription: "No description.",
-  scriptWrites:
-    "It writes to a service. Once accepted, a page or an automation can run it without asking you, in its current state.",
-  scriptReads:
-    "It only reads. Once accepted, a page or an automation can run it without asking you, in its current state.",
-  scriptAfterwards:
-    "Any change puts it back up for approval. Once removed, the function and its file are deleted from the module.",
+  scriptWrites: "It writes to a service. Once accepted, a page or an automation can run it without asking you.",
+  scriptReads: "It only reads. Once accepted, a page or an automation can run it without asking you.",
+  scriptAfterwards: "Once removed, the function and its file are deleted from the module.",
 
   freshnessTitle: (name: string) => `Freshness of “${name}”`,
   freshnessDescription:
@@ -136,10 +133,6 @@ export const activity: typeof reference = {
     runNotStarted: (name: string) => `${name}: the run did not start`,
     notResumed: "The automation did not resume",
     notPaused: "The automation was not paused",
-    validate: "Approve",
-    validateTitle: (name: string) => `Approve “${name}”?`,
-    validateConfirm: "Approve and activate",
-    notValidated: "The automation was not approved",
     rerun: "Run again",
     runNow: "Run now",
     runInProgress: "A run is in progress.",

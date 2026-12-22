@@ -35,24 +35,18 @@ pub struct Gate {
     pub granted: Granted,
     pub cwd: PathBuf,
     pub shell: Shell,
-    /// Refus du cœur, avec sa raison (AP-82).
-    pub refuses: Judge<Option<String>>,
     /// Envoi que la fiche fait attendre (AP-5).
     pub asks: Judge<bool>,
 }
 
-/// Les gardes d’une session surveillée, dans l’ordre de `Sink::refuses` et `Sink::asks` : skill confié à un autre agent
-/// (AP-82), puis l’accord avant un envoi (AP-5).
+/// La garde d’une session surveillée, comme `Sink::asks` : l’accord avant un envoi (AP-5). Le refus du skill d’un agent
+/// (AP-82) est retiré le 2026-12-22.
 pub fn gate_of(state: Arc<AppState>, watch: Arc<Watch>) -> Gate {
     let (cwd, shell) = (watch.cwd().to_path_buf(), watch.shell());
-    let (refusing_state, conversation, refuse_cwd) = (state.clone(), watch.conversation().to_string(), cwd.clone());
     Gate {
         granted: watch.granted().clone(),
         cwd,
         shell,
-        refuses: Box::new(move |line| {
-            crate::agent_reserved::refuses_command(&refusing_state, &conversation, line, shell, &refuse_cwd)
-        }),
         asks: Box::new(move |line| watch.asks(&state, line, shell)),
     }
 }
@@ -82,9 +76,6 @@ pub fn check(gate: &Gate, program: &str, args: &[String]) -> AppResult<Checked> 
     let line = command_line(program, args, gate.shell);
     if !crate::harness_commands::is_granted_command(&line, gate.shell, &gate.granted, &gate.cwd) {
         return Err(AppError::new(format!("« {program} » ne se lance pas ainsi depuis ton shell : Code Mode ne le lance pas non plus.")));
-    }
-    if let Some(refused) = (gate.refuses)(&line) {
-        return Err(AppError::new(refused));
     }
     let path = resolve(program).ok_or_else(|| AppError::new(format!("La commande « {program} » est introuvable sur ce poste.")))?;
     Ok(Checked { program: program.to_string(), path, args: args.to_vec(), line: line.clone(), asks: (gate.asks)(&line) })
@@ -167,7 +158,6 @@ mod tests {
             granted: Granted { programs: programs.iter().map(|name| name.to_string()).collect(), ..Default::default() },
             cwd: std::env::temp_dir(),
             shell: if cfg!(windows) { Shell::PowerShell } else { Shell::Posix },
-            refuses: Box::new(|line| line.contains("piege").then(|| "Refusé : piège.".to_string())),
             asks: Box::new(|line| line.contains(" send")),
         }
     }
@@ -196,7 +186,6 @@ mod tests {
         let gate = gate(&["atlsfaux"]);
         assert!(check(&gate, "curl", &words(&["https://exemple.org"])).unwrap_err().message.contains("n’est pas la commande d’un skill"));
         assert!(check(&gate, "bash", &words(&["-c", "id"])).is_err());
-        assert_eq!(check(&gate, "atlsfaux", &words(&["piege"])).unwrap_err().message, "Refusé : piège.");
         // Admise, mais absente du poste : le cœur le dit, il ne lance rien d’autre.
         assert!(check(&gate, "atlsfaux", &words(&["jira", "issue", "get", "A-1"])).unwrap_err().message.contains("introuvable sur ce poste"));
         let long = vec!["x".repeat(MAX_ARG + 1)];

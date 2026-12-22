@@ -1,32 +1,25 @@
 # Garde-fous d’Alfred
 
-Inventaire du 2026-12-22, après le commit `22f3f5e` (retrait d’AP-86). Il suit la demande d’Alexandre : « Il y a trop de
+Inventaire du 2026-12-22, commencé après le commit `22f3f5e` (retrait d’AP-86). Il suit la demande d’Alexandre : « Il y a trop de
 garde-fous qui empêchent de faire les choses proprement. Je veux juste que chaque agent puisse évoluer dans son contexte,
 son périmètre. » Décision : AP-93 de `docs/agents-et-pastille.md`.
 
-## Règle (Alexandre, 2026-12-22)
+## Règle (Alexandre, 2026-12-22, troisième réponse : elle remplace les deux premières)
 
-> « Un agent ne peut travailler que dans son dossier avec la bonne permission, point barre. Et si je lui demande de
-> faire quelque chose dans son dossier, il le fait. »
+> « En fait, on a juste les garde-fous du harnais en tant que tels et on ne rajoute pas de garde-fous nous à notre niveau
+> dans Alfred. »
 
-- La frontière d’un agent est son dossier et les permissions de sa fiche, telles qu’Alexandre les a définies. Elle vaut
-  pour Alfred, les agents, les workers et les automatisations, avec Claude Code, Codex et OpenCode, sous macOS et
-  Windows.
-- Le bac à sable reste, celui d’OpenCode compris : il tient la frontière.
-- Dans la frontière : tout ce qui est demandé se fait. Aucun refus, aucune carte, aucune question, aucun garde-fou de
-  plus.
-- Hors de la frontière : un refus clair, qui dit la permission ou le dossier qui manque.
-- Une mission confiée par Alfred, un agent ou un worker vaut demande d’Alexandre.
-- L’autonomie choisie (« Autonomie totale », « Libre dans ses dossiers », « Accord à chaque action ») est respectée
-  partout : ses cartes sont une permission qu’Alexandre a posée.
+> « On ne valide pas un agent, on ne valide pas une automatisation : si je l’ai demandé, c’est que je la veux. »
 
-Classes :
-
-- **(a)** Contraire au principe : retiré le 2026-12-22.
-- **(b)** Protège une action irréversible vers l’extérieur, ou des données hors de l’espace : gardé (décision du
-  2026-12-22).
-- **(c)** Qualité (vérification, maquette, petite tâche) : décidé le 2026-12-22, voir plus bas.
-- **(r)** Rôle voulu par Alexandre, ou structure : gardé. Ce n’est pas une limite dans le périmètre de l’agent.
+- Le harnais (Claude Code, Codex, OpenCode) garde ses protections : son bac à sable et ses modes d’accord. Alfred les
+  règle ; il n’en ajoute pas.
+- Alfred règle le bac à sable selon la fiche : les dossiers et les skills de l’agent. C’est la frontière de l’agent. Le
+  bac à sable d’OpenCode, écrit par Alfred faute d’en avoir un, reste : « je ne veux pas que tu me retires le bac à sable ».
+- Créé = actif. Un agent, une automatisation ou une correction marche dès qu’elle est écrite, quel que soit celui qui
+  l’écrit (Alexandre, Alfred, Builder, un agent, un délégué, un passage), avec les trois harnais et dans les trois modes
+  d’autonomie.
+- Un rôle (Alfred confie, Builder construit, un agent fait son métier) est une consigne, jamais un refus.
+- Règle pour la suite : aucun nouveau garde-fou dans Alfred sans demande d’Alexandre.
 
 ## Refus réels relevés
 
@@ -65,7 +58,9 @@ Refus vus mais justes, hors de la frontière : l’accès de macOS à `chat.db` 
 le passage Telegram qui « n’a pas le droit de lire votre messagerie » (les mails ne sont pas dans ses skills ; une autre
 session lui fait confier la demande à Alfred).
 
-## Retirés (a)
+## Retirés, premier passage (`eb94f10`, `4bbf986`)
+
+Ce tableau dit l’état après ce passage. Le second passage, plus bas, va plus loin.
 
 | Garde-fou | Où (avant) | Ce qu’il bloquait | Origine | Après |
 | --- | --- | --- | --- | --- |
@@ -85,56 +80,97 @@ session lui fait confier la demande à Alfred).
 | Six appels de travail par message pour Alfred : refus du 7ᵉ | `agent_roster.rs:1731` (`spends_small_task`) | Le 7ᵉ appel à `run`, `call`, `db_query`… | AP-82 | Décision 10 : un rappel « confie la suite » joint au résultat du 7ᵉ appel, une fois par message (`small_task_reminder`) ; rien n’est refusé |
 | Capacités d’un passage lues par l’ancien périmètre | `agent_cli.rs:221` (`scope_of`) | `alfred api`, `alfred run` dans un passage | — | `tool_scope`, comme les autres outils |
 
-## Gardés : rôle ou structure (r)
+## Retirés, second passage : les garde-fous d’Alfred
 
-| Garde-fou | Où | Ce qu’il bloque | Origine | Pourquoi il reste |
-| --- | --- | --- | --- | --- |
-| Le skill d’un agent est refusé à Alfred et à ses workers | `agent_reserved.rs:73`, `:83`, via `Sink::refuses` (hook `PreToolUse` de Claude Code, accord d’OpenCode, politique de Codex) | `olk …`, ses scripts, les fonctions de son module, lancés par Alfred | AP-82, demandé par Alexandre (« pourquoi Alfred a ces droits ») | Il protège le périmètre de l’agent ; l’agent lui-même n’a aucun refus |
-| Alfred ne construit pas : Builder | `agent_roster.rs:1687` ; `modules/` en lecture seule pour Alfred (`agents/session.rs:865`) | `place_page`, `declare_function`, `check`, `verify`… chez Alfred | AP-35, demandé par Alexandre | Rôle ; Alfred confie à Builder (parcours vérifié par `22f3f5e`) |
-| Un agent à fiche ne construit pas | `agent_roster.rs:1656` | Outils de construction chez un agent de métier | AP-33, AP-35 | Rôle ; voir aussi la décision 3 |
-| Un agent ne confie pas de mission à un autre agent ; il la demande à Alfred | `agent_missions.rs:92` à `:112`, `agents/delegation.rs:560` | Ordre direct entre agents | AP-8, AP-16, AP-23 | Structure ; non changé le 2026-12-22 |
-| Plafond des échanges : 20 messages en 10 minutes par paire | `agent_roster.rs:1504`, `agent_missions.rs:12` | Boucle entre deux agents | AP-8 (Argos) | Anti-boucle ; aucun refus vu |
-| Un délégué ne délègue pas ; 5 tâches au plus par passage | `agents/delegation.rs:75`, `:66` | Délégation en cascade | AP-24, AP-25 | Anti-boucle |
-| Doublon d’agent sans raison (`distinct`) | `agent_roster.rs:998` | Un second agent avec tous les skills d’un autre | AP-85 | Il passe avec une raison ; il évite deux fils pour un métier |
-| Capacités et skills cochés sur la fiche | `agent_capabilities.rs:122`, `agent_skill_fence.rs:138` | Ce que l’utilisateur a décoché | AP-6, AP-14, AP-44 (tout coché par défaut) | Limite choisie par l’utilisateur : c’est la définition du périmètre |
-| Commande comprise en entier en « Libre dans ses dossiers » | `harness_commands.rs` | Commande enchaînée, redirection : carte du harnais | AP-59, AP-67 | Sens de l’autonomie choisie |
-| Passage sans personne : le cœur répond aux demandes d’accord selon le mode | `agents/unattended.rs` | Selon le mode choisi sur le fil | AP-68 | Sens de l’autonomie choisie |
-| « Accord à chaque action » : cartes de `validate_client`, `grant_access`, `vault_store`, création d’agent ou d’automatisation | `consents.rs:54`, `agent_tools.rs` | Tout ce qui précède, en carte | Autonomie choisie | Sens de l’autonomie choisie |
-| Tables d’un module : seulement les siennes | `space_db.rs:143` | `db_query` hors de ses tables | Sécurité des modules | Intégrité des données ; 4 refus vus, tous justes |
-| Droit de créer : écriture dans un marketplace | `creator_access.rs:304` | Mode créateur sans droit d’écrire, ou hors réseau | Règle d’Alexandre du 2026-12-17 | Voulu par Alexandre |
+« Remplacé par le harnais » : un réglage du harnais tient le même rôle. « Supprimé » : rien ne le remplace, sauf une
+consigne quand la colonne le dit.
 
-## Gardés : extérieur et données hors de l’espace (b)
+| Garde-fou retiré | Où (avant) | Remplacé ou supprimé |
+| --- | --- | --- |
+| Skill d’un agent refusé à Alfred et à ses workers : hook de Claude Code, accord d’OpenCode, refus de Codex, fonctions du module | `agent_reserved.rs`, `Sink::refuses`, `code_mode_skills.rs` | Supprimé. Consigne : confier à l’agent |
+| Outil `Skill` de Claude Code et liste des skills de Codex retirés à Alfred (`hands_off`) | `agents/claude.rs`, `agents/codex/mod.rs`, `agents/session.rs` | Supprimé, avec la fermeture de ces dossiers qu’Alfred ajoutait au bac à sable de Codex. Le bac à sable natif reste. Alfred a les skills du harnais |
+| Outils de construction cachés à Alfred et aux agents (`refuses_build`), `modules/` en lecture seule pour Alfred | `agent_roster.rs`, `agents/session.rs` | Supprimé. Consigne : Builder construit |
+| `job_start` et travail à la main refusés à Alfred (`refuses_hands_on`) ; rappel du 7ᵉ appel (`small_task_reminder`) | `agent_roster.rs`, `agent_cli.rs` | Supprimé. Consigne : confier ce qui est long |
+| `place_page` refusé sans maquette acceptée | `mockup_gate.rs` | Supprimé. **La consigne reste** chez Builder et dans les guides : montrer la maquette et attendre la réponse avant tout nouveau visuel |
+| Seul Alfred confie une tâche à un autre agent (`delegate --agent`) | `agents/delegation.rs` | Supprimé : tout agent confie |
+| 5 tâches au plus par passage | `agents/delegation.rs` | Supprimé |
+| Second agent avec les skills d’un autre, refusé sans raison (`distinct`) | `agent_roster.rs` | Supprimé. Consigne : étendre l’agent du domaine |
+| `widen_agent` refusé en « Accord à chaque action » | `agent_widen.rs` | Supprimé |
+| Validations d’agents, d’automatisations et de scripts | liste ci-dessous | Supprimé |
 
-| Garde-fou | Où | Ce qu’il bloque | Origine | Gêne vue |
-| --- | --- | --- | --- | --- |
-| 1. Accord avant un envoi par une fonction, **même en Autonomie totale**, si la fiche n’a pas « agir chez un service » | `code_mode.rs:1005`, `agent_roster.rs:435` | Écriture chez un service (mail, ticket) par un agent sans le droit `exterieur` | AP-5, A-3 | Aucune : tout nouvel agent a `exterieur` (AP-44) |
-| 2. Dossiers hors de l’espace : confinement, demande par carte, dossiers interdits | `agent_folders.rs:327`, `request_folder`, `folders.rs:163` | Lire ou écrire hors de l’espace sans dossier accordé ; la racine, le dossier personnel, les données d’Alfred | AP-16 | Aucune |
-| 3. `modules/` en lecture seule pour un agent à fiche | clôture `SkillFence.protected` (`agent_skill_fence.rs`) | Un agent qui écrirait `module.json` pour se déclarer « brouillon » et envoyer sans carte | AP-33 | Aucune ; le principe parle de « ses modules », qui n’existent pas encore |
-| 4. Bac à sable d’OpenCode pour un agent à fiche, **même en Autonomie totale** | `agents/opencode/enclosure.rs` | Lire ou écrire hors de ses dossiers ; Claude Code et Codex n’ont plus de clôture en Autonomie totale | AP-6, AP-16 | Aucune ; écart entre harnais |
-| 5. Un script d’automatisation modifié revient à valider | `automations.rs:2109` | Le passage suivant ne part pas tant que l’automatisation n’est pas revalidée | A-3, A-13 | Aucune ; l’agent la réactive en rappelant `create_automation` |
-| 6. Revue d’automatisation : la correction attend l’accord | `automation_supervision.rs:622` | La revue régulière ne corrige pas elle-même | A-29 | Aucune |
-| 7. Accès d’une page ou d’une fonction à une ressource sensible ; secrets hors du corps des requêtes | `permissions.rs:70`, `secret_refs.rs:417` | Accès d’un module sans accord ; un secret écrit en clair | Sécurité des modules | Aucune |
+## Validations retirées
 
-## Qualité (c)
+| Validation | Avant | Après |
+| --- | --- | --- |
+| Carte de `propose_agent` (création) | En « Accord à chaque action », une carte ; refusée, la fiche était retirée | La fiche est écrite et active |
+| Fiche « à valider » | Une fiche écrite à la main, reçue par git ou changée ne travaillait pas | Une fiche lisible travaille |
+| Extension d’un agent (« Modification proposée ») | L’ancienne version travaillait jusqu’à l’accord | La nouvelle version travaille tout de suite |
+| Réglages › Agents : « Valider », « Accepter », « Refuser », état et notification « à valider » | `roster.approve`, `roster.decline` | Retirés, textes compris, dans les cinq langues |
+| Automatisation « à valider », « Valider et activer » | `automations.validate`, rubrique de la page Activité | Active dès l’enregistrement ; seule la pause de l’utilisateur l’arrête |
+| Automatisation qui attend l’accord de son agent (A-33) | Validée avec la carte de l’agent | « À corriger » tant que l’agent n’existe pas ; elle part seule dès qu’il existe |
+| Script d’automatisation modifié | Le passage suivant ne partait pas | Il part avec le nouveau code |
+| Correction de la revue (A-29) : « Appliquer », « Refuser » | `automations.applyProposal`, `automations.declineProposal` | Appliquée tout de suite ; la version d’avant est au Journal |
+| Script gardé d’un agent (`kept_scripts`), changé après son accord | Revenait à valider | Reste accepté. Voir l’exception 2 pour la première fois |
 
-| Garde-fou | Où | Bloque ou signale | Origine | Gêne vue |
-| --- | --- | --- | --- | --- |
-| 8. `alfred verify` | Consigne, encart « Non vérifié » (`verification.ts`) | **Signale** : plus de relance depuis le 2026-12-22 (avant : 3 relances, `verify_gate.rs`) | Demande d’Alexandre du 2026-12-14 ; boucle signalée le 2026-12-21 | 7 conversations à « Relance 3 sur 3 » avant le retrait |
-| 9. Pas de page sans maquette acceptée | `mockup_gate.rs:182` | **Bloque** `place_page` | Demande d’Alexandre du 2026-12-16 | Aucun refus vu |
-| 10. Six appels de travail par message pour Alfred ; `job_start` refusé à Alfred | `small_task_reminder`, `refuses_hands_on` (`agent_roster.rs`) | **Signale** au 7ᵉ appel par un rappel joint au résultat. `job_start` reste refusé à Alfred dans son fil : un travail long se confie (AP-45), et la réponse dit à qui | AP-45, AP-82, demandés par Alexandre | Aucun refus vu |
-| 11. `check` vert | `check`, page de revue (`page_review.rs`) | **Signale** : un rapport, aucun refus. La publication sur un marketplace refuse ce qui ne compile pas (`marketplace.rs`) | — | — |
+Effets sur ce qui existe déjà :
+
+- Une automatisation restée « à valider » dans la base apparaît en pause. Elle ne part pas seule ; « Reprendre » la lance.
+- Une fiche ou une correction en attente d’accord n’est pas appliquée. Il faut la redemander.
+- Ne sont pas des validations, et restent : une fiche incomplète (sans consigne ni skill), un planning illisible, une
+  fonction absente. L’erreur dit quoi corriger.
+
+## Exceptions gardées par Alexandre
+
+Réponse du 2026-12-22. Carte d’« Accord à chaque action », « selon si tu choisis ce mode, oui ». Accord avant un envoi : « oui,
+on garde ça. […] ça je l’indique dans l’agent. […] C’est pas forcément un truc à mettre dans Alfred ». L’accord avant un
+envoi suit donc la fiche de chaque agent, jamais une règle générale d’Alfred. C’est déjà le cas : il ne vaut que pour un
+agent dont la fiche n’a pas « agir chez un service ». La même règle écrite dans les consignes de l’agent reste une consigne :
+le cœur ne la contrôle pas.
+
+| N° | Exception | Ce qui reste |
+| --- | --- | --- |
+| 1 | « Accord à chaque action », choisi par Alexandre sur un fil | Cartes d’Alfred pour `edit_module`, `validate_client`, `grant_access`, `vault_store` et les écritures de Code Mode. Plus aucune pour un agent ou une automatisation. Le harnais montre ses propres accords |
+| 2 | Accord avant un envoi à l’extérieur (mail, ticket) quand la fiche n’a pas « agir chez un service » | Carte de Code Mode, surveillance des commandes d’envoi (`agent_outside.rs`), `modules/` en lecture seule et pas de déclaration de fonction pour cet agent, premier accord d’un script gardé qui écrit. Tout nouvel agent a la permission : il n’a aucune de ces cartes |
+
+Limite de l’exception 2 : sans validation des fiches, un agent peut s’ajouter « agir chez un service » (par
+`propose_agent`, ou en changeant son `agent.json`). L’accord avant un envoi retient donc une erreur, plus un agent qui
+veut passer. C’est la suite directe de « on ne valide pas un agent ».
+
+## Encore là, à signaler
+
+Ni frontière de la fiche, ni réglage du harnais. Gardés parce qu’ils évitent une boucle, protègent un secret ou suivent une
+demande d’Alexandre. Aucun n’a gêné un travail dans l’historique, sauf l’isolation des tables (4 refus, justes).
+
+| Garde-fou | Où | Raison |
+| --- | --- | --- |
+| 20 messages en 10 minutes par paire d’agents | `agent_roster.rs`, `agent_missions.rs` | Boucle entre deux agents |
+| Un délégué ne délègue pas | `agents/delegation.rs` | Cascade sans fin |
+| Dossiers interdits : racine, dossier personnel, données d’Alfred | `folders.rs` | Données hors de l’espace, secrets |
+| `request_folder` : carte pour un dossier hors de l’espace | `agent_folders.rs` | Alexandre donne la frontière |
+| Tables d’un module : seulement les siennes | `space_db.rs` | Intégrité des données |
+| Accès d’un module à une ressource sensible ; secrets hors du texte | `permissions.rs`, `secret_refs.rs` | Modules venus d’ailleurs |
+| Client d’un service à valider (`validate_client`) | `clients.rs` | Adresse qui reçoit un secret |
+| Droit de créer : écriture dans un marketplace | `creator_access.rs` | Demande d’Alexandre du 2026-12-17 |
+| Un script gardé doit réussir ses anciens essais | `kept_scripts.rs` | Qualité ; l’erreur dit l’essai qui échoue |
+| Commande comprise en entier en « Libre dans ses dossiers » | `harness_commands.rs` | Sens du mode choisi |
+| Skills, capacités et dossiers de la fiche | `agent_skill_fence.rs`, `agent_capabilities.rs`, `agent_folders.rs` | Frontière choisie par Alexandre ; tout est coché par défaut |
+
+## Signalent sans bloquer
+
+- `alfred verify` : l’encart « Non vérifié ». Aucune relance.
+- `check` : un rapport. La publication sur un marketplace refuse ce qui ne compile pas.
 
 ## Décisions d’Alexandre du 2026-12-22
 
-| N° | Garde-fou | Décision |
-| --- | --- | --- |
-| 1 | Envoi sans « agir chez un service » (b1) | Gardé comme décrit : c’est une permission de la fiche |
-| 2 | Dossiers hors de l’espace (b2) | Gardé comme décrit : c’est la frontière du dossier |
-| 3 | `modules/` en lecture seule pour un agent de métier (b3) | Gardé comme décrit |
-| 4 | Bac à sable d’OpenCode (b4) | Gardé, même en Autonomie totale : « je ne veux pas que tu me retires le bac à sable » |
-| 5 | Script d’automatisation modifié à revalider (b5) | Gardé comme décrit |
-| 6 | Correction de la revue d’automatisation sous accord (b6) | Gardé comme décrit |
-| 7 | Accès sensibles d’un module, secrets (b7) | Gardé comme décrit |
-| 8 | `alfred verify` obligatoire (c8) | Signaler sans bloquer : plus de relance |
-| 9 | Maquette avant une page (c9) | Gardé |
-| 10 | Six appels d’Alfred (c10) | Un rappel au lieu d’un refus |
+| N° | Garde-fou | Première décision | Après « juste les garde-fous du harnais » |
+| --- | --- | --- | --- |
+| 1 | Envoi sans « agir chez un service » | Gardé | Gardé, réglé par la fiche de chaque agent (exception 2) |
+| 2 | Dossiers hors de l’espace | Gardé | Gardé : frontière |
+| 3 | `modules/` en lecture seule pour un agent de métier | Gardé | Retiré, sauf pour un agent sans « agir chez un service » (exception 2) |
+| 4 | Bac à sable d’OpenCode | Gardé | Gardé |
+| 5 | Script d’automatisation modifié à revalider | Gardé | Retiré |
+| 6 | Correction de la revue sous accord | Gardé | Retiré |
+| 7 | Accès sensibles d’un module, secrets | Gardé | Gardé, signalé |
+| 8 | `alfred verify` obligatoire | Signaler | Signaler |
+| 9 | Maquette avant une page | Gardé | Verrou retiré, consigne gardée |
+| 10 | Six appels d’Alfred | Un rappel | Retiré |

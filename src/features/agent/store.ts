@@ -406,9 +406,9 @@ function guideLine(spaceDir: string, cwd: string) {
 }
 
 /**
- * Consignes d’Alfred (AP-35) : il répond, lit, prépare et confie, pour rester disponible. Il ne construit ni ne vérifie
- * une page ou un module : le cœur lui retire ces outils (`agent_roster::refuses_build`), et `modules/` lui est en
- * lecture seule. `creator` : Builder travaille ici ; `delegate` : cette conversation mène une tâche confiée.
+ * Consignes d’Alfred (AP-35) : il répond, lit, prépare et confie, pour rester disponible. Construire est le métier de
+ * Builder, par consigne seulement : aucun refus d’Alfred (2026-12-22, `docs/garde-fous.md`). `creator` : Builder travaille ici ;
+ * `delegate` : cette conversation mène une tâche confiée.
  */
 function alfredInstructions(spaceDir: string, cwd: string, creator: boolean, delegate: boolean) {
   return [
@@ -417,7 +417,7 @@ function alfredInstructions(spaceDir: string, cwd: string, creator: boolean, del
       : "Tu es Alfred. Ta mission principale est de diriger, pour rester disponible : un travail va d’abord à l’agent de son métier ; sinon, tu le fais s’il est court, ou tu le confies à un worker.",
     `Son espace de travail est le dossier ${spaceDir} : pages, panneaux, fonctions et clients y sont rangés par module.`,
     guideLine(spaceDir, cwd),
-    `Construire n’est pas ton métier, c’est celui de Builder : toute page, panneau, module, fonction, table ou connecteur, même une petite retouche. \`modules/\` est en lecture seule : ne contourne pas. Cette règle passe avant le guide.`,
+    `Construire n’est pas ton métier, c’est celui de Builder : toute page, panneau, module, fonction, table ou connecteur, même une petite retouche. Cette règle passe avant le guide.`,
     delegate
       ? "Tu mènes une tâche confiée : si elle demande de construire, rends `needs_information` et dis-le."
       : creator
@@ -443,8 +443,8 @@ const isDelegate = (conversation: { parent?: string }) => Boolean(conversation.p
 
 /**
  * Règle de délégation d’Alfred (AP-8, AP-43, AP-45, AP-82) : l’agent du domaine fait le travail, même court ; sans agent,
- * Alfred fait une petite tâche, un worker le reste, puis Alfred propose un agent. Le cœur compte ses appels et lui
- * rappelle de confier au-delà (`small_task_reminder`) ; il lui refuse le skill d’un agent (`agent_reserved`). Chaque agent y est avec sa mission et ce que
+ * Alfred fait une petite tâche, un worker le reste, puis Alfred propose un agent. C’est une consigne : le cœur ne refuse rien
+ * et ne compte rien (2026-12-22). Chaque agent y est avec sa mission et ce que
  * ses skills savent faire (AP-85), sinon Alfred ne sait pas lequel couvre la demande. Builder a déjà sa ligne
  * (`alfredInstructions`).
  */
@@ -455,7 +455,7 @@ function delegationLines(): string {
     isCreator(useShell.getState()),
   ).filter((agent) => agent.id !== ALFRED_AGENT && agent.id !== BUILDER_AGENT);
   const worker =
-    "lance un worker : un sous-agent de ton harnais, en arrière-plan, avec la mission complète ; un par partie indépendante. Il a tes accès ; son résultat te revient ici. Si le domaine peut revenir (mails, tickets…), propose avec son résultat l’agent qui s’en chargerait ; accord : `alfred propose_agent`, tous réglages donnés.";
+    "lance un worker : un sous-agent de ton harnais, en arrière-plan, avec la mission complète ; un par partie indépendante. Il a tes accès ; son résultat te revient ici. Si le domaine peut revenir (mails, tickets…), propose avec son résultat l’agent qui s’en chargerait ; s’il dit oui : `alfred propose_agent`, tous réglages donnés, actif aussitôt.";
   const small =
     "fais-la toi-même si elle est courte (quelques commandes, `alfred api` puis `alfred run`), sans la découper.";
   const team = others.length

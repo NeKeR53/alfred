@@ -209,13 +209,6 @@ pub async fn handle(state: &Arc<AppState>, conversation: &str, body: &Value) -> 
     if rest.iter().any(|value| value == "--help" || value == "-h") {
         return Ok(Value::String(command_help(state, conversation, &command)?));
     }
-    // Alfred confie le travail (AP-45) : le refus dit comment, au lieu de « Commande inconnue ».
-    if let Some(refused) = crate::agent_roster::refuses_hands_on(state, conversation, &command) {
-        return Err(refused);
-    }
-    // Une petite tâche passe (AP-82) ; au-delà, un rappel suit le résultat (AP-93). Les outils qui ne sont pas de Code
-    // Mode sont comptés dans `run_tool`.
-    let reminder = matches!(command.as_str(), "run" | "call").then(|| crate::agent_roster::small_task_reminder(state, conversation, &command)).flatten();
     // `alfred api` et `alfred run` portent la capacité « Services en ligne » : un agent à fiche sans elle ne les a pas.
     if crate::code_mode::COMMANDS.iter().any(|(name, _, _)| *name == command) && crate::agent_tools::tool_scope(state, conversation).is_none() {
         if let Some(refused) = crate::agent_capabilities::refuses(state, conversation, &command) {
@@ -223,7 +216,7 @@ pub async fn handle(state: &Arc<AppState>, conversation: &str, body: &Value) -> 
         }
     }
     if let Some(result) = crate::code_mode::handle(state, conversation, &command, rest, stdin, cwd.as_deref()).await {
-        return crate::agent_roster::with_reminder(result, reminder);
+        return result;
     }
     let tools = crate::agent_tools::tools(state, conversation);
     let Some(tool) = tools.iter().find(|tool| tool["name"] == command.as_str()) else {
@@ -545,9 +538,6 @@ fn short_help(state: &AppState, conversation: &str) -> String {
         }
     }
     for (name, _, description) in OWN_COMMANDS.iter().chain(crate::code_mode::COMMANDS) {
-        if crate::agent_roster::refuses_hands_on(state, conversation, name).is_some() {
-            continue;
-        }
         lines.push(format!("  {name:<18} {}", summary(description, 84)));
     }
     lines.join("\n")
@@ -814,10 +804,7 @@ mod tests {
         assert!(help.len() < 6000, "aide courte : {} octets", help.len());
         let detail = cli(&["help", "page-screenshot"], "jeton")["ok"].as_str().unwrap().to_string();
         assert!(detail.starts_with("alfred page_screenshot <page>") && detail.contains("--full-page (boolean)"), "{detail}");
-        // Le refus, puis sa suite : la maquette acceptée, la page se place.
-        let refused = cli(&["place-page", "Ventes"], "jeton");
-        assert!(refused["error"].to_string().contains("Page non créée"), "{refused}");
-        crate::mockup_gate::accept(&state, "conversation", "Ventes");
+        // La page se place sans maquette acceptée (verrou retiré le 2026-12-22, `docs/garde-fous.md`).
         let placed = cli(&["place-page", "Ventes", "--description", "Les ventes du mois."], "jeton");
         assert!(placed["ok"]["file"].as_str().unwrap().ends_with(".tsx"), "{placed}");
         let unknown = cli(&["voler"], "jeton");

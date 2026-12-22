@@ -941,7 +941,7 @@ export class FakeBackend {
     "roster.list": () => {
       if (this.rosterHang) return new Promise(() => undefined);
       const creator = this.settings.get("shell.profile") === "creator" && this.creatorAccess.allowed;
-      const base = { instructions: "", skills: [], withoutAsking: [], triggers: [], builtIn: true, status: "valid" };
+      const base = { instructions: "", skills: [], withoutAsking: [], triggers: [], builtIn: true };
       return {
         creator,
         agents: [
@@ -982,7 +982,6 @@ export class FakeBackend {
         ...args,
         id,
         builtIn: false,
-        status: "valid",
         createdBy: "user",
         available: true,
         memorySource: `agent:${id}`,
@@ -1004,23 +1003,6 @@ export class FakeBackend {
       this.roster = [...this.roster.filter((agent) => (agent as { id: string }).id !== id), card as Json];
       this.emit("roster:changed", null);
       return { id };
-    },
-    "roster.approve": (args) => {
-      // Une modification proposée (AP-20) prend effet à l’accord : le faux cœur l’oublie simplement.
-      this.roster = this.roster.map((agent) =>
-        (agent as { id: string }).id === args.id
-          ? { ...(agent as object), status: "valid", available: true, change: null }
-          : agent,
-      ) as Json[];
-      this.emit("roster:changed", null);
-      return { id: args.id };
-    },
-    "roster.decline": (args) => {
-      this.roster = this.roster.map((agent) =>
-        (agent as { id: string }).id === args.id ? { ...(agent as object), change: null } : agent,
-      ) as Json[];
-      this.emit("roster:changed", null);
-      return { id: args.id };
     },
     "roster.remove": (args) => {
       this.roster = this.roster.filter((agent) => (agent as { id: string }).id !== args.id);

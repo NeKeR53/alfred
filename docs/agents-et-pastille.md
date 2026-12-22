@@ -2599,6 +2599,18 @@ agent puisse évoluer dans son contexte, son périmètre. » Suit le retrait d�
   - Gardés comme décrits : envoi sans « agir chez un service », dossiers hors de l’espace, `modules/` en lecture seule
     pour un agent de métier, bac à sable d’OpenCode, script modifié à revalider, correction de revue sous accord,
     accès sensibles et secrets, maquette avant une page.
+- **Seuls les garde-fous du harnais (réponses d’Alexandre, 2026-12-22, après les deux points d’avant).** « On a juste les
+  garde-fous du harnais en tant que tels et on ne rajoute pas de garde-fous nous à notre niveau. » « On ne valide pas un
+  agent, on ne valide pas une automatisation : si je l’ai demandé, c’est que je la veux. »
+  - Créé = actif : agent, extension d’agent, automatisation, script modifié, correction de revue. Aucune carte, aucun
+    état « à valider », dans les trois modes, avec les trois harnais. Remplace la carte et le « à valider » d’AP-6, AP-18
+    à AP-21, AP-44 et AP-83. Un agent demande toujours une consigne et des skills à sa création.
+  - Les rôles d’Alfred, de Builder et des agents (AP-35, AP-45, AP-82) sont des consignes. Plus de refus de skill, de
+    construction, de travail long ni de `delegate --agent`, plus de rappel au 7ᵉ appel, plus de limite de 5 tâches par
+    passage (AP-25).
+  - Maquette avant une page (AP-57) : plus de verrou sur `place_page` ; la consigne reste chez Builder et dans les guides.
+  - Restent le bac à sable du harnais, réglé par la fiche, et deux exceptions gardées par Alexandre : les autres
+    cartes d’« Accord à chaque action », et l’accord avant un envoi, réglé par la fiche de chaque agent. Liste : `docs/garde-fous.md`.
 
 ### AP-94. Un passage d’automatisation transmet une demande à Alfred
 

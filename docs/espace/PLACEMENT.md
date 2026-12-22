@@ -319,7 +319,7 @@ J’hésite sur la place des avoirs.
 
 ## 10. Le parcours de création d’une page
 
-Une nouvelle page ou un changement de structure (entrée du menu, onglet fixe, panneau, zone) suit ce parcours : **questions, maquette, puis code**. `place_page` refuse une page dont la maquette n’est pas acceptée.
+Une nouvelle page ou un changement de structure (entrée du menu, onglet fixe, panneau, zone) suit ce parcours : **questions, maquette, puis code**. N’appelle pas `place_page` tant que l’utilisateur n’a pas accepté la maquette.
 
 **1. Les questions.** Demande ce qui change l’écran et que la demande ne dit pas. Puis propose les fonctions utiles au module (« Les fonctions », plus bas).
 

@@ -3,7 +3,7 @@
  * - les automatisations de l’espace (`automations.*`) : créées par l’utilisateur ou l’agent ;
  * - les planifications d’un module (`schedules.*`) ;
  * - les webhooks d’un module (`webhooks.*`).
- * Elles deviennent ici une même forme : un état, les mêmes actions (exécuter, mettre en pause, valider, supprimer),
+ * Elles deviennent ici une même forme : un état, les mêmes actions (exécuter, mettre en pause, supprimer),
  * une seule gestion du secret webhook. Ce que le cœur ne permet pas pour une source (mettre en pause un webhook de
  * module, supprimer une planification déclarée par son module) est dit par `can`, jamais par une autre interface.
  */
@@ -11,12 +11,12 @@ import { type AlfredMessages, messages } from "../../i18n";
 import { invoke } from "../../lib/native";
 import { cadence, type ScheduleItem, scheduleKey } from "../schedules/api";
 import { hookKey, type WebhookItem } from "../webhooks/api";
-import { type AutomationItem, actionLabel, pageTitleOf, type RunResult, stepLabel, triggerLabel } from "./api";
+import { type AutomationItem, actionLabel, type RunResult, triggerLabel } from "./api";
 
 type AutomationOrigin = "space" | "schedule" | "webhook";
 
-/** État d’une automatisation : active, en pause, à valider (créée par l’agent, modifiée), à corriger. */
-type AutomationStatus = "active" | "paused" | "toValidate" | "invalid";
+/** État d’une automatisation : active, en pause, à corriger. */
+type AutomationStatus = "active" | "paused" | "invalid";
 
 export interface Automation {
   /** Clé unique : « automation:id », « schedule:module/id », « webhook:module/id ». */
@@ -45,7 +45,7 @@ export interface Automation {
   lastConversation: string | null;
   /** Où ses passages s’écrivent au journal. */
   journal: { kind: "automation" | "schedule" | "webhook"; subject: string };
-  can: { run: boolean; toggle: boolean; validate: boolean; edit: boolean; remove: boolean; secret: boolean };
+  can: { run: boolean; toggle: boolean; edit: boolean; remove: boolean; secret: boolean };
   /** L’automatisation de l’espace d’origine, pour le formulaire. */
   source?: AutomationItem;
   /** Agent responsable (A-27), pour une automatisation de l’espace. */
@@ -77,9 +77,8 @@ export function fromSpace(item: AutomationItem): Automation {
     lastConversation: item.lastConversation,
     journal: { kind: "automation", subject: item.id },
     can: {
-      run: item.status !== "toValidate",
+      run: true,
       toggle: item.status === "active" || item.status === "paused",
-      validate: item.status === "toValidate",
       edit: true,
       remove: true,
       secret: item.trigger.kind === "webhook",
@@ -110,7 +109,7 @@ export function fromSchedule(item: ScheduleItem, t: Labels = messages().automati
     url: null,
     lastConversation: null,
     journal: { kind: "schedule", subject: id },
-    can: { run: !invalid, toggle: !invalid, validate: false, edit: false, remove: false, secret: false },
+    can: { run: !invalid, toggle: !invalid, edit: false, remove: false, secret: false },
     owner: null,
   };
 }
@@ -142,7 +141,7 @@ export function fromWebhook(item: WebhookItem, last?: LastRun, t: Labels = messa
     url: item.url,
     lastConversation: null,
     journal: { kind: "webhook", subject: id },
-    can: { run: false, toggle: false, validate: false, edit: false, remove: false, secret: true },
+    can: { run: false, toggle: false, edit: false, remove: false, secret: true },
     owner: null,
   };
 }
@@ -154,40 +153,10 @@ export function badgeOf(automation: Automation): {
 } {
   const t = messages().automations.badge;
   if (automation.status === "invalid") return { label: t.invalid, tone: "danger" };
-  if (automation.status === "toValidate") return { label: t.toValidate, tone: "warning" };
   if (automation.running) return { label: t.running, tone: "info" };
   if (automation.lastStatus === "error") return { label: t.failed, tone: "danger" };
-  if (automation.source?.proposal) return { label: t.proposal, tone: "info" };
   if (automation.status === "paused") return { label: t.paused, tone: "neutral" };
   return { label: t.active, tone: "success" };
-}
-
-/** Ce que l’utilisateur valide, redit avant son accord (automatisation de l’espace). */
-export function validationMessage(item: AutomationItem): string {
-  const t = messages().automations;
-  const action = item.action;
-  const what =
-    action.kind === "agent"
-      ? t.validationAgent(
-          ((where: string) => (action.page ? t.validationInPage(pageTitleOf(action.page.reference), where) : where))(
-            action.conversation
-              ? t.validationMessageInConversation(item.target?.title ?? action.conversation)
-              : t.validationNewConversation,
-          ),
-          action.maxMinutes,
-          action.instruction.slice(0, 300),
-        )
-      : action.kind === "script"
-        ? t.validationScript(action.function)
-        : action.steps
-            .map(
-              (step, index) =>
-                `${index + 1}. ${stepLabel(step)}${step.ask ? t.validationAsk(step.ask.question) : ` ${JSON.stringify(step.input)}`}${step.agent ? t.validationStepAgent(step.agent.maxMinutes, step.agent.instruction.slice(0, 300)) : ""}${step.when ? t.validationIf(step.when) : ""}`,
-            )
-            .join(" ; ");
-  // A-27 : le responsable lancé sur exception ou pour la revue fait partie de ce que l’utilisateur valide.
-  const supervised = item.supervision?.exceptions || (item.supervision?.review ?? "never") !== "never";
-  return `${t.validationMessage(triggerLabel(item.trigger), what)}${supervised ? t.validationSupervised(item.owner ?? "alfred") : ""}`;
 }
 
 // --- Actions : les mêmes pour toutes les sources ------------------------------------------------------------------
@@ -209,7 +178,6 @@ export function setEnabled(automation: Automation, enabled: boolean): Promise<un
     : invoke("schedules.setEnabled", { schedule: automation.id, enabled });
 }
 
-export const validate = (automation: Automation) => invoke("automations.validate", { id: automation.id });
 export const remove = (automation: Automation) => invoke("automations.remove", { id: automation.id });
 
 /** Secret d’un webhook (de l’espace ou d’un module) et son adresse. */

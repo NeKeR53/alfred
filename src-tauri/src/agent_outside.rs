@@ -39,10 +39,6 @@ impl Watch {
         })
     }
 
-    pub fn conversation(&self) -> &str {
-        &self.conversation
-    }
-
     /// Ce que la session lance sans demande : les commandes des skills accordés.
     pub fn granted(&self) -> &Granted {
         &self.granted

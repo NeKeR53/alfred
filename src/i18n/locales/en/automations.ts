@@ -11,7 +11,6 @@ export const automations: typeof reference = {
   actionScript: (name: string) => `script ${name}`,
   actionPageAgent: (page: string, existing: boolean, minutes: number) =>
     `agent of the ${page} page${existing ? " in an existing conversation" : ""}, ${minutes} min max`,
-  validationInPage: (page: string, what: string) => `with the agent of the ${page} page, ${what}`,
   notSecretModel: (model: string) => `${model} is not a secret model.`,
   pageDocument: "Page document",
   pageDocumentText: (title: string, id: string) =>
@@ -31,8 +30,7 @@ export const automations: typeof reference = {
   documentDescription:
     "The page's documents that already have a conversation. Each run is about it and is filed with it in the page.",
   newPageConversationDescription: "Each run opens a conversation of the page, found in its list.",
-  targetPageDescription:
-    "A conversation of this page, in “Only in its folder” mode. Changing the conversation puts the automation back up for approval.",
+  targetPageDescription: "A conversation of this page, in “Only in its folder” mode.",
   actionAgent: (existing: boolean, minutes: number) =>
     `agent${existing ? " in an existing conversation" : ""}, ${minutes} min at most`,
 
@@ -42,20 +40,11 @@ export const automations: typeof reference = {
   lastCallFailed: "The last call failed: see the history.",
   badge: {
     invalid: "To fix",
-    toValidate: "To approve",
     running: "Running",
     failed: "Failed",
     paused: "Paused",
     active: "Active",
-    proposal: "Correction proposed",
   },
-  validationMessageInConversation: (title: string) => `a message in the conversation “${title}”`,
-  validationNewConversation: "a new conversation with the agent",
-  validationAgent: (what: string, minutes: number, instruction: string) =>
-    `${what} (${minutes} min at most), instruction: “${instruction}”`,
-  validationScript: (name: string) => `the script ${name}, in its current state`,
-  validationIf: (condition: string) => ` if ${condition}`,
-  validationMessage: (trigger: string, what: string) => `${trigger}: it will run ${what}, without asking you.`,
 
   title: "Automations",
   notRead: (error: string) => `The automations could not be read. ${error}`,
@@ -92,8 +81,7 @@ export const automations: typeof reference = {
   stepsDescription:
     "Functions and Alfred capabilities, then an agent if needed. The output of a step feeds the next one, with simple conditions.",
   scriptOption: "Script",
-  scriptDescription:
-    "A function that chains the others with its own logic (Python or TypeScript). Its code is part of your approval.",
+  scriptDescription: "A function that chains the others with its own logic (Python or TypeScript).",
   agentOption: "Agent",
   agentDescription: "An unattended conversation, with Alfred's agent or a page's agent.",
   step: (index: number) => `Step ${index}`,
@@ -145,7 +133,7 @@ export const automations: typeof reference = {
   notOnlyFolder: (title: string) => `${title} (mode: not only its folder)`,
   asksEachAction: (title: string) => `${title} (mode: always ask)`,
   targetDescription:
-    "An existing conversation: the run uses its mode. “Always ask” does not work, since nobody answers. Changing the conversation puts the automation back up for approval.",
+    "An existing conversation: the run uses its mode. “Always ask” does not work, since nobody answers.",
   trigger: "Trigger",
   cronOption: "Schedule",
   cronDescription: "At fixed times, in local time.",
@@ -169,8 +157,6 @@ export const automations: typeof reference = {
   stepCapabilityLabel: (capability: string) => `capability ${capability}`,
   stepAgentLabel: (agent: string) => `agent ${agent}`,
   stepPageAgentLabel: (page: string) => `agent of the ${page} page`,
-  validationStepAgent: (minutes: number, instruction: string) =>
-    ` (${minutes} min at most, instruction: “${instruction}”)`,
   stepData: "Automation data",
   stepKind: "What the step runs",
   stepKindFunction: "A function",
@@ -199,7 +185,7 @@ export const automations: typeof reference = {
   },
   stepAgent: "Agent",
   stepAgentDescription:
-    "Alfred, one of your approved agents, or the agent of a page. Nobody is watching: same limits as an Agent action.",
+    "Alfred, one of your agents, or the agent of a page. Nobody is watching: same limits as an Agent action.",
   stepPageAgentOption: (page: string) => `Agent of the ${page} page`,
   stepInstructionPlaceholder: "Read this email and draft a reply.",
   stepInstructionDescription:
@@ -224,8 +210,6 @@ export const automations: typeof reference = {
     "Optional. “Show me” opens it in full: a draft, a summary. “$prev.draft” alone is replaced by the value read.",
   askMinutes: "Maximum wait",
   askMinutesDescription: "With no answer within this time, the run stops and the History says so.",
-  validationSupervised: (agent: string) => ` The agent ${agent} is started on exceptions or for the review.`,
-  validationAsk: (question: string) => ` (question: “${question}”)`,
   supervisionLegend: "Owner agent",
   owner: "Owner",
   ownerDescription:
@@ -240,7 +224,7 @@ export const automations: typeof reference = {
   review: "Review by the agent",
   reviewOptions: { never: "Never", daily: "Every day", weekly: "Every week" },
   reviewDescription:
-    "At 8:30 (on Mondays for weekly), the agent rereads the reports. It can propose a correction, which awaits your approval.",
+    "At 8:30 (on Mondays for weekly), the agent rereads the reports. It can apply a correction; the previous version stays in the log.",
   notifyWhenActing: "Notify me when it acts",
   notifyWhenActingDescription: "A notification for each run that goes all the way. A failure always notifies.",
   supervision: {
@@ -251,14 +235,5 @@ export const automations: typeof reference = {
     failedTitle: (name: string) => `“${name}” failed`,
     actedTitle: (name: string) => `“${name}” acted`,
     open: "Open",
-    proposal: (reason: string) => `Correction proposed: ${reason}`,
-    applyProposal: "Apply the correction",
-    declineProposal: "Decline the correction",
-    applyTitle: (name: string) => `Apply the correction of “${name}”?`,
-    applyMessage: (reason: string, summary: string) =>
-      `${reason} New action: ${summary}. It will be approved and replace the current version.`,
-    proposalApplied: "Correction applied",
-    proposalNotApplied: "Correction not applied",
-    proposalNotDeclined: "Correction not declined",
   },
 };

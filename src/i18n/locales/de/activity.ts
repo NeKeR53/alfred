@@ -29,11 +29,9 @@ export const activity: typeof reference = {
   accept: "Annehmen",
   noDescription: "Keine Beschreibung.",
   scriptWrites:
-    "Es schreibt bei einem Dienst. Einmal angenommen, kann eine Seite oder eine Automatisierung es ohne Rückfrage in seinem aktuellen Zustand starten.",
-  scriptReads:
-    "Es liest nur. Einmal angenommen, kann eine Seite oder eine Automatisierung es ohne Rückfrage in seinem aktuellen Zustand starten.",
-  scriptAfterwards:
-    "Jede Änderung erfordert eine neue Freigabe. Wird es entfernt, werden die Funktion und ihre Datei aus dem Modul gelöscht.",
+    "Es schreibt bei einem Dienst. Einmal angenommen, kann eine Seite oder eine Automatisierung es ohne Rückfrage starten.",
+  scriptReads: "Es liest nur. Einmal angenommen, kann eine Seite oder eine Automatisierung es ohne Rückfrage starten.",
+  scriptAfterwards: "Wird es entfernt, werden die Funktion und ihre Datei aus dem Modul gelöscht.",
 
   freshnessTitle: (name: string) => `Aktualität von „${name}“`,
   freshnessDescription:
@@ -136,10 +134,6 @@ export const activity: typeof reference = {
     runNotStarted: (name: string) => `${name}: Die Ausführung hat nicht begonnen`,
     notResumed: "Die Automatisierung wurde nicht fortgesetzt",
     notPaused: "Die Automatisierung wurde nicht pausiert",
-    validate: "Freigeben",
-    validateTitle: (name: string) => `„${name}“ freigeben?`,
-    validateConfirm: "Freigeben und aktivieren",
-    notValidated: "Die Automatisierung wurde nicht freigegeben",
     rerun: "Erneut ausführen",
     runNow: "Jetzt ausführen",
     runInProgress: "Eine Ausführung läuft.",

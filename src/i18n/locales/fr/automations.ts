@@ -10,7 +10,6 @@ export const automations = {
   actionScript: (name: string) => `script ${name}`,
   actionPageAgent: (page: string, existing: boolean, minutes: number) =>
     `agent de la page ${page}${existing ? " dans une conversation existante" : ""}, ${minutes} min au plus`,
-  validationInPage: (page: string, what: string) => `avec l’agent de la page ${page}, ${what}`,
   notSecretModel: (model: string) => `${model} n’est pas un modèle secret.`,
   pageDocument: "Document de la page",
   pageDocumentText: (title: string, id: string) =>
@@ -30,8 +29,7 @@ export const automations = {
   documentDescription:
     "Les documents de la page qui ont déjà une conversation. Chaque passage porte sur lui et se range avec lui dans la page.",
   newPageConversationDescription: "Chaque passage ouvre une conversation de la page, retrouvée dans sa liste.",
-  targetPageDescription:
-    "Une conversation de cette page, en mode « Seulement dans son dossier ». Changer de conversation remet l’automatisation à valider.",
+  targetPageDescription: "Une conversation de cette page, en mode « Seulement dans son dossier ».",
   actionAgent: (existing: boolean, minutes: number) =>
     `agent${existing ? " dans une conversation existante" : ""}, ${minutes} min au plus`,
 
@@ -42,20 +40,11 @@ export const automations = {
   lastCallFailed: "Le dernier appel a échoué : voir l’historique.",
   badge: {
     invalid: "À corriger",
-    toValidate: "À valider",
     running: "En cours",
     failed: "En échec",
     paused: "En pause",
     active: "Active",
-    proposal: "Correction proposée",
   },
-  validationMessageInConversation: (title: string) => `un message dans la conversation « ${title} »`,
-  validationNewConversation: "une conversation neuve avec l’agent",
-  validationAgent: (what: string, minutes: number, instruction: string) =>
-    `${what} (${minutes} min au plus), consigne : « ${instruction} »`,
-  validationScript: (name: string) => `le script ${name}, dans son état actuel`,
-  validationIf: (condition: string) => ` si ${condition}`,
-  validationMessage: (trigger: string, what: string) => `${trigger} : elle lancera ${what}, sans vous demander.`,
 
   // Section de la fiche d’un module (`ModuleAutomations.tsx`).
   title: "Automatisations",
@@ -95,8 +84,7 @@ export const automations = {
   stepsDescription:
     "Des fonctions et des capacités d’Alfred, puis un agent si besoin. La sortie d’une étape nourrit la suivante, avec des conditions simples.",
   scriptOption: "Script",
-  scriptDescription:
-    "Une fonction qui enchaîne les autres avec sa propre logique (Python ou TypeScript). Son code fait partie de votre accord.",
+  scriptDescription: "Une fonction qui enchaîne les autres avec sa propre logique (Python ou TypeScript).",
   agentOption: "Agent",
   agentDescription: "Une conversation sans surveillance, avec l’agent d’Alfred ou celui d’une page.",
   step: (index: number) => `Étape ${index}`,
@@ -148,7 +136,7 @@ export const automations = {
   notOnlyFolder: (title: string) => `${title} (mode : pas seulement son dossier)`,
   asksEachAction: (title: string) => `${title} (mode : toujours demander)`,
   targetDescription:
-    "Une conversation existante : le passage prend son mode. « Toujours demander » ne convient pas, personne n’y répond. Changer de conversation remet l’automatisation à valider.",
+    "Une conversation existante : le passage prend son mode. « Toujours demander » ne convient pas, personne n’y répond.",
   trigger: "Déclencheur",
   cronOption: "Planning",
   cronDescription: "À heures fixes, en heure locale.",
@@ -172,8 +160,6 @@ export const automations = {
   stepCapabilityLabel: (capability: string) => `capacité ${capability}`,
   stepAgentLabel: (agent: string) => `agent ${agent}`,
   stepPageAgentLabel: (page: string) => `agent de la page ${page}`,
-  validationStepAgent: (minutes: number, instruction: string) =>
-    ` (${minutes} min au plus, consigne : « ${instruction} »)`,
   stepData: "Données de l’automatisation",
   stepKind: "Ce que lance l’étape",
   stepKindFunction: "Une fonction",
@@ -202,7 +188,7 @@ export const automations = {
   },
   stepAgent: "Agent",
   stepAgentDescription:
-    "Alfred, un de vos agents validés, ou l’agent d’une page. Personne ne regarde : mêmes limites qu’une action Agent.",
+    "Alfred, un de vos agents, ou l’agent d’une page. Personne ne regarde : mêmes limites qu’une action Agent.",
   stepPageAgentOption: (page: string) => `Agent de la page ${page}`,
   stepInstructionPlaceholder: "Lis ce mail et prépare une réponse en brouillon.",
   stepInstructionDescription:
@@ -228,8 +214,6 @@ export const automations = {
     "Facultatif. « Montre-moi » l’ouvre en grand : un brouillon, un résumé. « $prev.brouillon » seul est remplacé par la valeur lue.",
   askMinutes: "Attente maximale",
   askMinutesDescription: "Sans réponse dans ce délai, le passage s’arrête et l’Historique le dit.",
-  validationSupervised: (agent: string) => ` L’agent ${agent} est lancé sur exception ou pour la revue.`,
-  validationAsk: (question: string) => ` (question : « ${question} »)`,
   // Agent responsable et supervision (A-27 à A-32).
   supervisionLegend: "Agent responsable",
   owner: "Responsable",
@@ -245,7 +229,7 @@ export const automations = {
   review: "Revue par l’agent",
   reviewOptions: { never: "Jamais", daily: "Chaque jour", weekly: "Chaque semaine" },
   reviewDescription:
-    "À 8 h 30 (le lundi pour chaque semaine), l’agent relit les comptes rendus. Il peut proposer une correction, qui attend votre accord.",
+    "À 8 h 30 (le lundi pour chaque semaine), l’agent relit les comptes rendus. Il peut appliquer une correction ; la version d’avant reste au Journal.",
   notifyWhenActing: "Me prévenir quand elle agit",
   notifyWhenActingDescription: "Une notification à chaque passage qui va jusqu’au bout. Un échec prévient toujours.",
   supervision: {
@@ -256,14 +240,5 @@ export const automations = {
     failedTitle: (name: string) => `« ${name} » a échoué`,
     actedTitle: (name: string) => `« ${name} » a agi`,
     open: "Ouvrir",
-    proposal: (reason: string) => `Correction proposée : ${reason}`,
-    applyProposal: "Appliquer la correction",
-    declineProposal: "Refuser la correction",
-    applyTitle: (name: string) => `Appliquer la correction de « ${name} » ?`,
-    applyMessage: (reason: string, summary: string) =>
-      `${reason} Nouvelle action : ${summary}. Elle sera validée et remplacera la version actuelle.`,
-    proposalApplied: "Correction appliquée",
-    proposalNotApplied: "Correction non appliquée",
-    proposalNotDeclined: "Correction non refusée",
   },
 };

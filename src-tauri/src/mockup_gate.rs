@@ -1,17 +1,15 @@
-//! Pas de page sans maquette acceptée : `place_page` attend que l’utilisateur ait vu la maquette et dit oui.
+//! Maquettes montrées et leur avis. `alfred mockup` note la maquette montrée (`shown`) ; l’interface rapporte ce que
+//! l’utilisateur écrit lui-même (`agents.mockupGate.said`). Le choix « Valider cette maquette » l’accepte ; une nouvelle
+//! version redemande un avis.
 //!
-//! Pourquoi : les guides le demandaient déjà, mais l’agent codait sans rien montrer (signalé par Alexandre le
-//! 16 décembre 2026). Une règle écrite ne suffit pas, comme pour `verify` autrefois. `alfred mockup` note la
-//! maquette montrée (`shown`). L’interface rapporte ce que l’utilisateur écrit lui-même (`agents.mockupGate.said`),
-//! jamais un message d’Alfred. Le choix « Valider cette maquette » l’accepte ; un accord dit autrement se cite dans
-//! `approval`, et doit se trouver dans ses messages. Une nouvelle version de la maquette redemande un accord.
+//! Ce n’est plus un verrou : `place_page` ne refuse plus une page sans maquette acceptée (garde-fous d’Alfred retirés le
+//! 2026-12-22, `docs/garde-fous.md`). Montrer la maquette d’abord reste la consigne des guides.
 //!
 //! Dans la pastille (AP-57), l’utilisateur juge l’image même (`ask_user`, `show.image`) : son accord vaut pour la
 //! maquette de cette image (`judged_by_image`), où que l’agent qui pose la question travaille.
 //!
-//! Personne ne répond dans une tâche déléguée ou une conversation lancée par une page : le verrou ne s’applique pas
-//! tant que l’utilisateur n’y a rien écrit. Exception : Builder, à qui Alfred confie une page. Sa maquette et l’accord
-//! se gardent dans la conversation d’Alfred, où l’utilisateur répond.
+//! Builder, à qui Alfred confie une page : sa maquette et l’avis se gardent dans la conversation d’Alfred, où
+//! l’utilisateur répond.
 
 use std::path::Path;
 
@@ -177,49 +175,6 @@ fn said_in(state: &AppState, conversation: &str, text: &str) -> AppResult<()> {
     })
 }
 
-/// Refuse `place_page` sans maquette acceptée. `mockup` : le titre de la maquette, s’il n’est pas celui de la page (un
-/// panneau montré avec sa page). `approval` : les mots de l’utilisateur qui valent accord.
-pub fn require(state: &AppState, conversation: &str, page: &str, mockup: Option<&str>, approval: Option<&str>) -> AppResult<()> {
-    let judged = judged_in(state, conversation);
-    let refused = require_in(state, &judged, judged != conversation, page, mockup, approval);
-    // L’utilisateur a pu répondre dans le fil de Builder plutôt qu’à Alfred.
-    let answered_there = |gate: &mut Gate| gate.present && gate.mockups.iter().any(|found| same(&found.title, mockup.unwrap_or(page)));
-    if refused.is_err() && judged != conversation && with_gate(state, conversation, answered_there)? && require_in(state, conversation, true, page, mockup, approval).is_ok() {
-        return Ok(());
-    }
-    refused
-}
-
-fn require_in(state: &AppState, conversation: &str, entrusted: bool, page: &str, mockup: Option<&str>, approval: Option<&str>) -> AppResult<()> {
-    let unattended = crate::agents::delegation::runs_for_another(state, conversation);
-    let title = mockup.unwrap_or(page);
-    let approval = approval.map(normal).filter(|words| !words.is_empty());
-    with_gate(state, conversation, |gate| {
-        if unattended && !gate.present {
-            return Ok(());
-        }
-        let ask = if entrusted {
-            "rends `needs_information` avec le chemin de l’image dans `summary` : Alfred la montre à l’utilisateur, puis te relance avec sa réponse".to_string()
-        } else {
-            format!("demande « {APPROVE} » ou « {REWORK} » (`alfred-question`), et termine ton tour")
-        };
-        let Some(found) = gate.mockups.iter_mut().find(|found| same(&found.title, title)) else {
-            return Err(AppError::new(format!(
-                "Page non créée : l’utilisateur n’a pas vu de maquette « {title} ». Montre-la (`alfred mockup \"{title}\" --code -`), {ask}. Si une autre maquette la montre déjà : `--mockup \"<titre de la maquette>\"`."
-            )));
-        };
-        if !found.accepted {
-            found.accepted = approval.is_some_and(|quoted| found.words.iter().any(|words| words.contains(&quoted)));
-        }
-        if found.accepted {
-            return Ok(());
-        }
-        Err(AppError::new(format!(
-            "Page non créée : la maquette « {title} » n’est pas acceptée. Avec l’utilisateur, {ask}. S’il a déjà dit oui autrement, cite ses mots exacts : `--approval \"…\"`."
-        )))
-    })?
-}
-
 fn same(a: &str, b: &str) -> bool {
     crate::space::slug(a) == crate::space::slug(b)
 }
@@ -265,110 +220,5 @@ mod tests {
         let kept: String =
             state.app_db.lock().unwrap().query_row("SELECT data FROM mockup_gates WHERE conversation = 'c'", [], |row| row.get(0)).unwrap();
         assert_eq!(kept, "{ abîmé");
-    }
-
-    fn refused(state: &AppState, page: &str) -> String {
-        require(state, "c", page, None, None).unwrap_err().message
-    }
-
-    #[test]
-    fn une_page_attend_sa_maquette_puis_l_accord() {
-        let (state, _dir) = crate::clients::testing::test_state();
-        let message = refused(&state, "Builds");
-        assert!(message.contains("alfred mockup \"Builds\"") && message.contains(APPROVE), "{message}");
-
-        // Un oui d’avant la maquette ne vaut rien ; montrée, elle attend encore l’avis.
-        said(&state, "c", "Valider cette maquette").unwrap();
-        shown(&state, "c", "Builds", None).unwrap();
-        assert!(refused(&state, "Builds").contains("n’est pas acceptée"));
-
-        said(&state, "c", "La retravailler").unwrap();
-        assert!(refused(&state, "Builds").contains("n’est pas acceptée"));
-
-        said(&state, "c", "Valider cette maquette (recommandé)").unwrap();
-        require(&state, "c", "Builds", None, None).unwrap();
-        // Le panneau montré avec la page passe par la même maquette ; une autre page, non.
-        require(&state, "c", "Détail d’un build", Some("Builds"), None).unwrap();
-        assert!(refused(&state, "Factures").contains("« Factures »"));
-
-        // Une nouvelle version redemande l’accord.
-        shown(&state, "c", "Builds", None).unwrap();
-        assert!(refused(&state, "Builds").contains("n’est pas acceptée"));
-    }
-
-    #[test]
-    fn un_accord_dit_autrement_se_cite_mot_pour_mot() {
-        let (state, _dir) = crate::clients::testing::test_state();
-        shown(&state, "c", "Builds", None).unwrap();
-        assert!(require(&state, "c", "Builds", None, Some("oui vas-y")).is_err(), "l’utilisateur n’a rien dit");
-        said(&state, "c", "Oui,  vas-y comme ça").unwrap();
-        assert!(require(&state, "c", "Builds", None, None).is_err());
-        assert!(require(&state, "c", "Builds", None, Some("c’est parfait")).is_err());
-        require(&state, "c", "Builds", None, Some("oui, vas-y")).unwrap();
-    }
-
-    /// Alfred confie une page à Builder : la maquette de Builder attend l’accord donné dans la conversation d’Alfred.
-    #[test]
-    fn la_maquette_de_builder_attend_l_accord_donne_a_alfred() {
-        let (state, _dir) = crate::clients::testing::test_state();
-        crate::agents::delegation::test_entrust(&state, "alfred", "builder-1");
-        crate::agent_roster::bind_for_test(&state, "builder-1", crate::agent_roster::BUILDER);
-        said(&state, "alfred", "Crée une page Builds").unwrap();
-        let refusal = || require(&state, "builder-1", "Builds", None, None).unwrap_err().message;
-        assert!(refusal().contains("needs_information"), "{}", refusal());
-        shown(&state, "builder-1", "Builds", None).unwrap();
-        assert!(refusal().contains("n’est pas acceptée"));
-        said(&state, "alfred", APPROVE).unwrap();
-        require(&state, "builder-1", "Builds", None, None).unwrap();
-    }
-
-    /// L’accord peut aussi se donner dans le fil de Builder, pendant la mission ou après (AP-46).
-    #[test]
-    fn l_accord_se_donne_aussi_dans_le_fil_de_builder() {
-        let (state, _dir) = crate::clients::testing::test_state();
-        crate::agents::delegation::test_entrust(&state, "alfred", "builder-1");
-        crate::agent_roster::bind_for_test(&state, "builder-1", crate::agent_roster::BUILDER);
-        said(&state, "alfred", "Crée une page Builds").unwrap();
-        shown(&state, "builder-1", "Builds", None).unwrap();
-        assert!(require(&state, "builder-1", "Builds", None, None).is_err());
-        said(&state, "builder-1", APPROVE).unwrap();
-        require(&state, "builder-1", "Builds", None, None).unwrap();
-    }
-
-    /// AP-57 : l’accord donné sur l’image, dans la pastille, vaut pour sa maquette seule, sans autre mot.
-    #[test]
-    fn l_image_jugee_dans_la_pastille_accepte_sa_maquette() {
-        let (state, _dir) = crate::clients::testing::test_state();
-        let (one, two) = (Path::new("/tmp/captures/capture-1.png"), Path::new("/tmp/captures/capture-2.png"));
-        crate::agents::delegation::test_entrust(&state, "alfred", "builder-1");
-        crate::agent_roster::bind_for_test(&state, "builder-1", crate::agent_roster::BUILDER);
-        said(&state, "alfred", "Crée une page Builds").unwrap();
-        shown(&state, "builder-1", "Builds", Some(one)).unwrap();
-        shown(&state, "builder-1", "Factures", Some(two)).unwrap();
-        assert_eq!(title_of_image(&state, one).unwrap().as_deref(), Some("Builds"));
-        assert_eq!(title_of_image(&state, Path::new("/ailleurs/capture-1.png")).unwrap(), None);
-        judged_by_image(&state, one, true).unwrap();
-        require(&state, "builder-1", "Builds", None, None).unwrap();
-        assert!(require(&state, "builder-1", "Factures", None, None).is_err(), "l’autre maquette attend encore");
-        judged_by_image(&state, one, false).unwrap();
-        assert!(require(&state, "builder-1", "Builds", None, None).is_err());
-
-        // Une nouvelle version : l’accord donné sur l’ancienne image ne vaut plus rien.
-        shown(&state, "builder-1", "Builds", Some(Path::new("/tmp/captures/capture-3.png"))).unwrap();
-        judged_by_image(&state, one, true).unwrap();
-        assert!(require(&state, "builder-1", "Builds", None, None).is_err());
-    }
-
-    #[test]
-    fn sans_personne_pour_repondre_la_page_se_place() {
-        let (state, _dir) = crate::clients::testing::test_state();
-        let scope = crate::app_db::AgentScope { module: "ventes".into(), ..Default::default() };
-        crate::app_db::set_agent_scope(&state.app_db.lock().unwrap(), "c", &scope).unwrap();
-        require(&state, "c", "Builds", None, None).unwrap();
-        // L’utilisateur y écrit : il peut répondre, le verrou s’applique.
-        said(&state, "c", "Ajoute une page Builds").unwrap();
-        assert!(refused(&state, "Builds").contains("alfred mockup"));
-        forget(&state.app_db.lock().unwrap(), "c").unwrap();
-        require(&state, "c", "Builds", None, None).unwrap();
     }
 }

@@ -166,8 +166,8 @@ pub(crate) async fn grant_agent(state: &Shared, request: GrantRequest) -> AppRes
 }
 
 /// `edit_module` : l’agent veut écrire dans un module importé. Le module devient modifiable sur place, toujours lié à
-/// son marketplace ; sa prochaine mise à jour demandera quoi garder. En « Autonomie totale », sans carte (garde-fou retiré
-/// le 2026-12-22, `docs/garde-fous.md`) ; sinon, l’utilisateur répond par une carte.
+/// son marketplace ; sa prochaine mise à jour demandera quoi garder. Sans carte (garde-fou retiré le 2026-12-22,
+/// `docs/garde-fous.md`), sauf en « Accord à chaque action », où l’utilisateur répond par une carte.
 async fn edit_module(state: &Shared, space: &crate::space::Space, conversation: &str, args: &Value) -> AppResult<Value> {
     let module: String = arg(args, "module")?;
     let reason: String = opt_arg(args, "reason")?.unwrap_or_default();
@@ -185,11 +185,11 @@ async fn edit_module(state: &Shared, space: &crate::space::Space, conversation: 
     detail.push_str(&format!(
         "Le module devient modifiable ici et reste lié à {source}. Il est marqué « modifié sur place ». À sa prochaine mise à jour, Alfred vous demandera de remplacer vos changements ou de garder votre version : rien n’est écrasé sans votre accord. « Tout mettre à jour » le laisse de côté."
     ));
-    let full = crate::consents::full(state, conversation);
-    let answer = if full { Some("once".to_string()) } else { crate::consents::ask(state, conversation, &title, &detail).await };
+    let strict = crate::consents::strict(state, conversation);
+    let answer = if strict { crate::consents::ask(state, conversation, &title, &detail).await } else { Some("once".to_string()) };
     match answer.as_deref() {
         Some("once") => {
-            let reason = if full { crate::consents::FULL_REASON } else { "accord de l’utilisateur" };
+            let reason = if strict { "accord de l’utilisateur" } else { "demandé par l’agent, sans garde-fou d’Alfred" };
             crate::consents::record(state, conversation, "edit_module", &format!("Modification sur place de {module} : {reason}"));
             crate::marketplace::handle(state, "marketplace.allowEdits", &json!({ "module": manifest.id }))
                 .await
@@ -197,7 +197,7 @@ async fn edit_module(state: &Shared, space: &crate::space::Space, conversation: 
             Ok(json!({
                 "module": manifest.id,
                 "editable": true,
-                "next": "Accord donné : le module est modifiable. Écrire les changements, puis appeler `check`.",
+                "next": "Le module est modifiable. Écrire les changements, puis appeler `check`.",
             }))
         }
         Some(_) => Err(AppError::new(format!(
@@ -268,15 +268,8 @@ fn write_lock() -> &'static tokio::sync::Mutex<()> {
 /// au journal. C’est le chemin commun de la CLI `alfred` (`agent_cli.rs`).
 pub(crate) async fn run_tool(state: &Shared, conversation: &str, name: &str, arguments: &Value) -> AppResult<Value> {
     let started = std::time::Instant::now();
-    // Alfred confie la construction à Builder (AP-35) : refusé ici, le chemin des agents ; les contrôles internes d’Alfred
-    // appellent `call_tool`.
-    let new_client = name == "declare_client" && crate::creator_access::new_client(state, arguments);
-    let refused = crate::agent_roster::refuses_build(state, conversation, name, new_client)
-        // Un travail long se confie aussi (AP-45) ; une petite tâche passe (AP-82), et au-delà un rappel suit (AP-93).
-        .or_else(|| crate::agent_roster::refuses_hands_on(state, conversation, name));
-    let reminder = crate::agent_roster::small_task_reminder(state, conversation, name);
     // Créer demande le droit d’écrire dans un marketplace ; demandé avant le verrou, car il peut attendre le réseau.
-    let allowed = crate::creator_access::require_for_tool(state, name, arguments).await.and_then(|()| refused.map_or(Ok(()), Err));
+    let allowed = crate::creator_access::require_for_tool(state, name, arguments).await;
     // Un agent appelle souvent plusieurs outils à la fois : ceux qui réécrivent un manifeste passent un par un, sinon
     // deux lectures-écritures du même fichier se croisent et l’une perd l’autre.
     let _serialized = if WRITING_TOOLS.contains(&name) { Some(write_lock().lock().await) } else { None };
@@ -287,7 +280,6 @@ pub(crate) async fn run_tool(state: &Shared, conversation: &str, name: &str, arg
     if let (Ok(report), "check") = (&mut outcome, name) {
         compact_check(report);
     }
-    let outcome = crate::agent_roster::with_reminder(outcome, reminder);
     if let Err(error) = &outcome {
         let duration = started.elapsed().as_millis() as u64;
         functions::journal(state, "agent", name, false, Some(duration), &error.message, error.detail.as_ref());
@@ -554,15 +546,13 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "place_page",
-            "Enregistre une nouvelle page et renvoie le fichier .tsx à écrire. Refusé tant que l’utilisateur n’a pas accepté la maquette de la page (`mockup`). Appeler AVANT d’écrire le fichier, après avoir choisi la place selon docs/alfred/PLACEMENT.md. Quand l’utilisateur dit « page », il parle d’une entrée du menu de gauche : un onglet seulement s’il le demande ou s’il s’agit d’une autre vue d’une section existante.",
+            "Enregistre une nouvelle page et renvoie le fichier .tsx à écrire. Une nouvelle page montre d’abord sa maquette (`mockup`) et attend l’accord de l’utilisateur. Appeler AVANT d’écrire le fichier, après avoir choisi la place selon docs/alfred/PLACEMENT.md. Quand l’utilisateur dit « page », il parle d’une entrée du menu de gauche : un onglet seulement s’il le demande ou s’il s’agit d’une autre vue d’une section existante.",
             json!({
                 "title": { "type": "string", "description": "Titre de la page, en français." },
                 "description": { "type": "string", "description": "Ce que fait la page, en une phrase." },
                 "icon": { "type": "string", "description": "Nom d’icône Lucide pour la page." },
                 "placement": placement,
                 "module": { "type": "string", "description": "Module où ranger une page des Réglages ou une entrée du menu ; inutile pour un onglet ou un panneau." },
-                "mockup": { "type": "string", "description": "Titre de la maquette acceptée, s’il diffère de celui de la page : un panneau montré avec sa page." },
-                "approval": { "type": "string", "description": "Accord de l’utilisateur dit autrement que par la carte : ses mots exacts." },
                 "skill": { "type": "string", "description": "Page faite à partir d’un skill de l’espace (`skills/<nom>/`) : elle va dans le module bâti sur ce skill, créé s’il n’existe pas encore. Jamais un module à part." },
                 "agent": { "type": "object", "description": "Page agent, sans TSX : une conversation complète (choix du harnais, du modèle, de l’effort et de l’autonomie, pièces jointes, arrêt, accords), avec les seules fonctions choisies. `instruction` obligatoire ; `functions` (`\"fonction\"` ou `{ name, input }`), `folder` (`{ id, path }`), `provider`, `model`, `effort`, `mode` (`accord` par défaut, ou `espace-de-travail`), `suggestions` (4 au plus). À prendre quand l’utilisateur demande un agent, un chat ou des questions sur des données (guides/page.md)." },
             }),
@@ -822,7 +812,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "create_automation",
-            "Crée (ou modifie, avec `id`) une automatisation de l’utilisateur. Déclencheur (`trigger`) : planning cron (`{ \"kind\": \"cron\", \"cron\": \"0 8 * * 1-5\" }`, heure locale), appel HTTP local avec secret (`{ \"kind\": \"webhook\" }` : un service ou un autre processus du poste) ou script de l’espace (`{ \"kind\": \"script\" }`, SDK `automations.trigger(id, data)`). Action (`action`) : `steps` (fonctions dans l’ordre ; dans `input`, un texte qui vaut `$prev`, `$event` ou `$steps.N`, suivi d’un chemin `.cle.0`, est remplacé par la valeur lue ; `when` et `stopIf` : une seule comparaison, « $prev.total > 0 », opérateurs == != > >= < <= contient existe vide non-vide ; `onError: \"continue\"` pour poursuivre après un échec ; une étape peut appeler une capacité d’Alfred au lieu d’une fonction, `capability` : `ai.decide` (oui/non sur un texte, entrée `text`, `question`), `ai.oneShot` (`instruction`, `context`, `schema`), `shell.notify` (`title`, `description`, `tone`) ; la dernière étape peut lancer un agent, `agent` : `{ id?, instruction, maxMinutes?, conversation?, page? }`, `id` d’un agent à fiche validé, omis pour toi ; son `input` (références) part en contexte, vide : la sortie de l’étape d’avant ; avec `when`, il ne part que si le résultat le demande), `script` (une fonction de module qui enchaîne les autres par le SDK, avec sa logique ; son code fait partie de l’accord) ou `agent` (une conversation avec toi, sans surveillance : consigne fixe, données du déclencheur, appel des fonctions seulement, `maxMinutes` de 1 à 120, 15 par défaut ; `conversation` pour poster dans une conversation existante plutôt qu’en ouvrir une à chaque passage ; `page` pour que ce soit l’agent d’une page, réglé comme elle : sa consigne, ses fonctions, son dossier, son modèle et les skills de son module). Forme courte : `function` (+ `input`, `instance`) pour une seule fonction. Chaque fonction reçoit aussi `event`. Une étape peut aussi demander à l’utilisateur (`ask` : carte de la pastille, sa réponse `{ answer, choice }` est `$prev` ; sans réponse à temps, le passage s’arrête). Responsable (`owner`) : l’agent qui répond de l’automatisation et reçoit le compte rendu de chaque passage, sans tour ; omis : l’agent que l’action lance, sinon toi. `supervision` : `exceptions` (un échec, ou `exceptionIf` vraie, le lance avec le compte rendu), `review` (`daily`, `weekly` : il relit les passages et propose une correction à valider), `notify` (prévenir l’utilisateur quand elle agit). Un échec prévient toujours l’utilisateur. Elle est active tout de suite, que la demande vienne de l’utilisateur, d’une mission confiée ou d’un passage. En « Accord à chaque action », elle est « à valider » et en pause : l’utilisateur la valide dans la page Activité. Une modification du fichier d’un script la remet à valider : rappelle `create_automation` pour la réactiver. Tu ne vois jamais son secret. Rien ne tourne quand Alfred est fermé.",
+            "Crée (ou modifie, avec `id`) une automatisation de l’utilisateur. Déclencheur (`trigger`) : planning cron (`{ \"kind\": \"cron\", \"cron\": \"0 8 * * 1-5\" }`, heure locale), appel HTTP local avec secret (`{ \"kind\": \"webhook\" }` : un service ou un autre processus du poste) ou script de l’espace (`{ \"kind\": \"script\" }`, SDK `automations.trigger(id, data)`). Action (`action`) : `steps` (fonctions dans l’ordre ; dans `input`, un texte qui vaut `$prev`, `$event` ou `$steps.N`, suivi d’un chemin `.cle.0`, est remplacé par la valeur lue ; `when` et `stopIf` : une seule comparaison, « $prev.total > 0 », opérateurs == != > >= < <= contient existe vide non-vide ; `onError: \"continue\"` pour poursuivre après un échec ; une étape peut appeler une capacité d’Alfred au lieu d’une fonction, `capability` : `ai.decide` (oui/non sur un texte, entrée `text`, `question`), `ai.oneShot` (`instruction`, `context`, `schema`), `shell.notify` (`title`, `description`, `tone`) ; la dernière étape peut lancer un agent, `agent` : `{ id?, instruction, maxMinutes?, conversation?, page? }`, `id` d’un agent à fiche, omis pour toi ; son `input` (références) part en contexte, vide : la sortie de l’étape d’avant ; avec `when`, il ne part que si le résultat le demande), `script` (une fonction de module qui enchaîne les autres par le SDK, avec sa logique) ou `agent` (une conversation avec toi, sans surveillance : consigne fixe, données du déclencheur, appel des fonctions seulement, `maxMinutes` de 1 à 120, 15 par défaut ; `conversation` pour poster dans une conversation existante plutôt qu’en ouvrir une à chaque passage ; `page` pour que ce soit l’agent d’une page, réglé comme elle : sa consigne, ses fonctions, son dossier, son modèle et les skills de son module). Forme courte : `function` (+ `input`, `instance`) pour une seule fonction. Chaque fonction reçoit aussi `event`. Une étape peut aussi demander à l’utilisateur (`ask` : carte de la pastille, sa réponse `{ answer, choice }` est `$prev` ; sans réponse à temps, le passage s’arrête). Responsable (`owner`) : l’agent qui répond de l’automatisation et reçoit le compte rendu de chaque passage, sans tour ; omis : l’agent que l’action lance, sinon toi. `supervision` : `exceptions` (un échec, ou `exceptionIf` vraie, le lance avec le compte rendu), `review` (`daily`, `weekly` : il relit les passages et applique sa correction), `notify` (prévenir l’utilisateur quand elle agit). Un échec prévient toujours l’utilisateur. Elle est active tout de suite, dans tout mode, que la demande vienne de l’utilisateur, d’une mission confiée ou d’un passage ; une modification aussi. Ne demande jamais de la valider. Tu ne vois jamais son secret. Rien ne tourne quand Alfred est fermé.",
             json!({
                 "id": { "type": "string", "description": "Pour modifier une automatisation existante. Omis : tiré du nom." },
                 "name": { "type": "string", "description": "Ce que fait l’automatisation, en quelques mots." },
@@ -884,7 +874,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
                     "properties": {
                         "exceptions": { "type": "boolean", "description": "Un échec, ou `exceptionIf` vraie, lance le responsable avec le compte rendu." },
                         "exceptionIf": { "type": "string", "description": "Comparaison lue après le passage, « $steps.1.confidence < 0.7 »." },
-                        "review": { "enum": ["never", "daily", "weekly"], "description": "Revue des passages ; une correction proposée attend l’accord." },
+                        "review": { "enum": ["never", "daily", "weekly"], "description": "Revue des passages ; la correction s’applique tout de suite." },
                         "notify": { "type": "boolean", "description": "Prévenir l’utilisateur quand elle agit." },
                     },
                 },
@@ -915,7 +905,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
             }),
             &["path"],
         ),
-        tool("list_automations", "Automatisations de l’espace, avec leur état (`active`, `paused`, `toValidate`, `invalid`), leur agent responsable (`owner`), leur supervision et leur dernier passage.", json!({}), &[]),
+        tool("list_automations", "Automatisations de l’espace, avec leur état (`active`, `paused`, `invalid`), leur agent responsable (`owner`), leur supervision et leur dernier passage.", json!({}), &[]),
         tool(
             "automation_reports",
             "Comptes rendus des passages des automatisations dont tu es responsable (toutes pour Alfred), du plus récent au plus ancien : déclencheur, étapes, décision et certitude, ce qui a été créé, liens. Aucun passage n’est lancé. Sert à répondre à « pourquoi ce ticket ? » ou à juger une automatisation.",
@@ -1201,10 +1191,11 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
     if crate::agents::delegation::may_delegate(state, conversation) {
         list.extend(crate::agents::delegation::tools());
     }
-    // Agents (AP-6 à AP-9) : liste, fiche à valider, carnet, mission et échanges. Un agent de l’espace ne construit pas.
+    // Agents (AP-6 à AP-9) : liste, fiche, carnet, mission et échanges. Construire est le métier de Builder par
+    // consigne, plus par refus (garde-fous d’Alfred retirés le 2026-12-22) ; seul un agent sans « agir chez un service »
+    // ne déclare rien, pour l’accord avant un envoi.
     if scope.is_none() {
         list.retain(|tool| tool["name"].as_str().is_none_or(|name| crate::agent_roster::refuses_tool(state, conversation, name).is_none()));
-        list.retain(|tool| tool["name"].as_str().is_none_or(|name| crate::agent_roster::refuses_build(state, conversation, name, false).is_none()));
         list.extend(crate::agent_roster::tools(state, conversation));
         // Demande de mission et dossiers accordés (AP-16).
         list.extend(crate::agent_missions::tools(state, conversation));
@@ -1216,8 +1207,6 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         // Décisions apprises (AP-91) : les lister et s’en servir ; Alfred corrige l’aiguilleur, un agent lui rend
         // une demande qui n’est pas pour lui.
         list.extend(crate::learned::tools(state, conversation));
-        // Alfred confie un travail long (AP-45) : les tâches de fond sont à ses agents et à ses workers.
-        list.retain(|tool| tool["name"].as_str().is_none_or(|name| crate::agent_roster::refuses_hands_on(state, conversation, name).is_none()));
         // Un seul fil par agent (AP-15) : l’agent demande une session neuve pour un sujet nouveau.
         list.extend(crate::agent_sessions::tools(state, conversation));
         // Un passage montre une action à valider (AP-53).
@@ -1730,10 +1719,6 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
         if let Some(refused) = crate::agent_folders::confine(state, conversation, name, args) {
             return Err(refused);
         }
-        // Agent créé ou étendu : actif si l’utilisateur le demande (AP-44), sinon une carte d’accord (AP-20).
-        if name == "propose_agent" {
-            return crate::agent_roster::propose_or_create(state, conversation, args).await;
-        }
         if let Some(result) = crate::agent_roster::call(state, conversation, name, args) {
             return result;
         }
@@ -1766,8 +1751,8 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
         // Un passage sans surveillance d’une automatisation (A-15, AP-21) lit aussi la mémoire et prévient
         // l’utilisateur ; il n’y écrit rien. Les capacités d’un agent à fiche restent celles de sa fiche.
         if let (Some(reviewed), "create_automation") = (crate::automations::reviewed(&scope.module), name) {
-            // A-29 : la correction proposée attend l’accord ; la version validée continue de tourner.
-            return crate::automations::propose_correction(state, reviewed, args);
+            // A-29 : la correction s’applique tout de suite (2026-12-22).
+            return crate::automations::apply_correction(state, reviewed, args);
         }
         if scope.module.starts_with("automatisation:") && PASSAGE_TOOLS.contains(&name) {
             if let Some(refused) = crate::agent_capabilities::refuses(state, conversation, name) {
@@ -1863,10 +1848,6 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
         }
         "place_page" => {
             let title: String = arg(args, "title")?;
-            // Avant toute écriture : l’utilisateur a vu la maquette et dit oui (`mockup_gate.rs`).
-            let mockup = opt_arg::<String>(args, "mockup")?;
-            let approval = opt_arg::<String>(args, "approval")?;
-            crate::mockup_gate::require(state, conversation, &title, mockup.as_deref(), approval.as_deref())?;
             let description: Option<String> = opt_arg(args, "description")?;
             let icon: Option<String> = opt_arg(args, "icon")?;
             let mut module: Option<String> = opt_arg(args, "module")?;
@@ -2176,7 +2157,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
         }
         "vault_store" => crate::agent_setup::store_secret(state, args).await,
         "validate_client" => crate::agent_setup::validate_client(state, args).await,
-        "create_automation" => crate::automations::save_from(state, args, crate::agent_roster::acts_without_card(state, conversation)),
+        "create_automation" => crate::automations::save_from(state, args),
         "list_automations" => crate::automations::agent_list(state),
         "automation_reports" => crate::automations::reports_for_agent(state, conversation, args),
         "look_at_image" => {
@@ -3047,6 +3028,9 @@ mod tests {
         let refused = call(&state, "declare_function", json!({ "module": module, "id": "compter", "description": "Compte" })).await;
         assert!(refused.unwrap_err().contains("edit_module"), "le refus dit comment demander l’accord");
 
+        // Hors de « Accord à chaque action », sans carte (2026-12-22) ; la carte reste dans ce mode.
+        let strict = crate::agents::session::Autonomy::Strict;
+        crate::consents::TEST_AUTONOMY.lock().unwrap().extend([("refus-edition", strict), ("sans-reponse", strict), ("accord-edition", strict)]);
         crate::code_mode::TEST_ANSWERS.lock().unwrap().push(("refus-edition", "deny"));
         let (failed, said) =
             call_in(&state, "refus-edition", "edit_module", json!({ "module": module, "reason": "Ajouter une colonne" })).await;
@@ -3069,6 +3053,19 @@ mod tests {
             .lock()
             .unwrap()
             .retain(|(conversation, _)| !matches!(*conversation, "refus-edition" | "accord-edition"));
+        crate::consents::TEST_AUTONOMY
+            .lock()
+            .unwrap()
+            .retain(|(conversation, _)| !matches!(*conversation, "refus-edition" | "sans-reponse" | "accord-edition"));
+        // Un autre module importé, en « Libre dans ses dossiers » : modifiable tout de suite, sans carte.
+        let other = space
+            .place_page("Suivi", None, "", &PlaceTarget::Menu { label: "Suivi 2".into(), icon: None, color: None, hidden_by_default: false }, None)
+            .unwrap();
+        let mut imported = space.module(&other.module).unwrap();
+        imported.origin = Some(crate::space::Origin { marketplace: "git@exemple:mp.git".into(), version: "1.0.0".into(), ..Default::default() });
+        space.write_module(&imported).unwrap();
+        let (failed, said) = call_in(&state, "libre-edition", "edit_module", json!({ "module": imported.id, "reason": "" })).await;
+        assert!(!failed && !space.module(&imported.id).unwrap().read_only(), "{said}");
     }
 
     /// Une page demandée est une nouvelle entrée du menu de gauche, même quand une section du même sujet existe ;
@@ -4209,13 +4206,8 @@ mod tests {
         assert!(space.module_ids().is_empty());
         assert_eq!(std::fs::read_to_string(space.root.join(crate::space::SPACE_FILE)).unwrap(), before);
 
-        // Montrée, elle attend l’utilisateur : `place_page` n’écrit rien avant son accord, puis place la page.
+        // `place_page` place la page sans attendre l’accord de la maquette (verrou retiré le 2026-12-22).
         let place = json!({ "title": "Builds" });
-        let refused = run_tool(&state, CONVERSATION, "place_page", &place).await.unwrap_err().message;
-        assert!(refused.contains("n’est pas acceptée") && refused.contains("Valider cette maquette"), "{refused}");
-        assert!(space.module_ids().is_empty());
-        let said = json!({ "conversation": CONVERSATION, "text": "Valider cette maquette" });
-        crate::dispatch::dispatch(state.clone(), "agents.mockupGate.said", said).await.unwrap();
         run_tool(&state, CONVERSATION, "place_page", &place).await.unwrap();
         assert_eq!(space.module_ids().len(), 1);
     }

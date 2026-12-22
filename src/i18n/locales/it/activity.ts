@@ -29,11 +29,9 @@ export const activity: typeof reference = {
   accept: "Accetta",
   noDescription: "Nessuna descrizione.",
   scriptWrites:
-    "Scrive presso un servizio. Una volta accettato, una pagina o un’automazione potrà avviarlo senza chiedertelo, nel suo stato attuale.",
-  scriptReads:
-    "Legge soltanto. Una volta accettato, una pagina o un’automazione potrà avviarlo senza chiedertelo, nel suo stato attuale.",
-  scriptAfterwards:
-    "Qualsiasi modifica lo rimette in attesa di convalida. Una volta rimosso, la funzione e il suo file vengono eliminati dal modulo.",
+    "Scrive presso un servizio. Una volta accettato, una pagina o un’automazione potrà avviarlo senza chiedertelo.",
+  scriptReads: "Legge soltanto. Una volta accettato, una pagina o un’automazione potrà avviarlo senza chiedertelo.",
+  scriptAfterwards: "Una volta rimosso, la funzione e il suo file vengono eliminati dal modulo.",
 
   freshnessTitle: (name: string) => `Freschezza di «${name}»`,
   freshnessDescription:
@@ -136,10 +134,6 @@ export const activity: typeof reference = {
     runNotStarted: (name: string) => `${name}: l’esecuzione non è partita`,
     notResumed: "L’automazione non è ripresa",
     notPaused: "L’automazione non è stata messa in pausa",
-    validate: "Convalida",
-    validateTitle: (name: string) => `Convalidare «${name}»?`,
-    validateConfirm: "Convalida e attiva",
-    notValidated: "L’automazione non è stata convalidata",
     rerun: "Riavvia",
     runNow: "Esegui ora",
     runInProgress: "C’è un’esecuzione in corso.",

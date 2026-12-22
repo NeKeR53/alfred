@@ -133,7 +133,7 @@ pub fn fence_of(space: &Space, skills: &[String], home: &Option<PathBuf>) -> Ski
 }
 
 /// Clôture de la conversation, si elle appartient à un agent à fiche validé. `None` pour Alfred, Builder, une
-/// conversation sans agent, ou une fiche qui ne peut pas travailler (retirée, à valider) : la coquille ne l’a alors
+/// conversation sans agent, ou une fiche qui ne peut pas travailler (retirée, illisible) : la coquille ne l’a alors
 /// pas rattachée et la conversation est revenue à Alfred.
 pub fn skill_fence(state: &AppState, conversation: &str) -> Option<SkillFence> {
     let agent = crate::agent_roster::agent_of(state, conversation);

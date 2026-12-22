@@ -70,23 +70,18 @@ async fn un_agent_construit_un_module_jusqu_au_check_vert() {
         .unwrap();
     assert_eq!(anonymous.status(), 401);
 
-    // Alfred ne construit pas : l’aide ne le propose pas, l’appel est refusé (AP-35). Il fait une petite tâche, puis confie la
-    // suite (AP-82).
+    // Aucun garde-fou d’Alfred en plus de ceux du harnais (2026-12-22, `docs/garde-fous.md`) : l’aide propose à Alfred les
+    // outils de construction, et aucun compte d’appels ne le refuse ni ne le rappelle à l’ordre.
     let mut alfred = Agent::new(&desk, "conversation-alfred");
     let help = alfred.cli(&["help"]).await.unwrap().as_str().unwrap().to_string();
-    for hidden in ["place_page", "declare_function", "job_start"] {
-        assert!(!help.lines().any(|line| line.split_whitespace().next() == Some(hidden)), "{hidden} dans l’aide d’Alfred : {help}");
+    for shown in ["place_page", "declare_function", "job_start"] {
+        assert!(help.split(|c: char| c.is_whitespace() || c == ',').any(|word| word == shown), "{shown} absent de l’aide d’Alfred : {help}");
     }
-    let refused = alfred.tool("place_page", json!({ "title": "Liste de courses" })).await.unwrap_err();
-    assert!(refused.contains("hors de cette conversation"), "{refused}");
-    for _ in 0..6 {
-        // Aucun module encore : l’appel échoue de lui-même, mais il compte et n’est pas refusé à Alfred.
+    for _ in 0..8 {
+        // Aucun module encore : l’appel échoue de lui-même.
         let own = alfred.tool("db_query", json!({ "sql": "SELECT 1" })).await.unwrap_err();
-        assert!(!own.contains("petite tâche"), "{own}");
+        assert!(own.contains("module") && !own.contains("Rappel") && !own.contains("petite tâche"), "{own}");
     }
-    // Au 7ᵉ, rien n’est refusé (AP-93) : l’échec propre de l’appel arrive, suivi du rappel de confier la suite.
-    let reminded = alfred.tool("db_query", json!({ "sql": "SELECT 1" })).await.unwrap_err();
-    assert!(reminded.contains("module") && reminded.contains("Rappel : tu as déjà fait 6 appels"), "{reminded}");
 
     // Builder construit.
     alfred_lib::testing::give_to_builder(&desk.state, "conversation-1");
@@ -99,13 +94,8 @@ async fn un_agent_construit_un_module_jusqu_au_check_vert() {
     let overview = agent.ok("space_overview", json!({})).await;
     assert_eq!((overview["space"]["name"].as_str(), overview["sections"].clone()), (Some("Cuisine"), json!([])));
 
-    // Pas de page avant l’accord de l’utilisateur : il voit la maquette, puis il la valide dans la conversation.
-    let refused = agent.tool("place_page", json!({ "title": "Liste de courses" })).await.unwrap_err();
-    assert!(refused.contains("n’a pas vu de maquette"), "{refused}");
+    // La maquette se montre par consigne ; elle ne bloque pas la page (2026-12-22).
     agent.ok("mockup", json!({ "title": "Liste de courses", "code": MOCKUP })).await;
-    let refused = agent.tool("place_page", json!({ "title": "Liste de courses" })).await.unwrap_err();
-    assert!(refused.contains("n’est pas acceptée"), "{refused}");
-    desk.invoke("agents.mockupGate.said", json!({ "conversation": "conversation-1", "text": "Valider cette maquette" })).await;
 
     // Sans emplacement, la page devient une entrée du menu à son nom : aucune question à l’utilisateur.
     let placed = agent.ok("place_page", json!({ "title": "Liste de courses", "description": "Ce qu’il faut acheter.", "icon": "shopping-cart" })).await;
@@ -115,7 +105,7 @@ async fn un_agent_construit_un_module_jusqu_au_check_vert() {
         .ok("place_page", json!({ "title": "Liste de courses", "icon": "shopping-cart", "placement": { "kind": "menu", "label": "Courses", "color": "green" } }))
         .await;
     assert_eq!(placed["page"], json!("courses/liste-de-courses"));
-    let panel = agent.ok("place_page", json!({ "title": "Article", "mockup": "Liste de courses", "placement": { "kind": "panel", "page": "courses/liste-de-courses", "role": "detail" } })).await;
+    let panel = agent.ok("place_page", json!({ "title": "Article", "placement": { "kind": "panel", "page": "courses/liste-de-courses", "role": "detail" } })).await;
     assert!(desk.ui.questions.lock().unwrap().is_empty(), "aucune carte montrée");
 
     // `check` rouge : pages pas écrites.
@@ -293,7 +283,6 @@ async fn un_passage_transmet_une_demande_a_alfred_qui_la_confie_dans_les_trois_h
             }))
             .await;
         let automation = saved["id"].as_str().unwrap().to_string();
-        let _ = desk.try_invoke("automations.validate", json!({ "id": automation })).await;
         desk.invoke("roster.bind", json!({ "conversation": passage, "agent": "telegram" })).await;
         desk.invoke("automations.agentScope", json!({ "conversation": passage, "on": true, "automation": automation })).await;
 

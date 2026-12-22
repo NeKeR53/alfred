@@ -41,19 +41,12 @@ export interface RosterAgent {
   /** Automatisations agentiques qui le lancent. */
   triggers: string[];
   builtIn: boolean;
-  /** `pending` : créée ou modifiée par un agent (ou à la main), elle attend l’accord de l’utilisateur. */
-  status: "valid" | "pending";
   createdBy: "user" | "agent" | "alfred";
-  /** Peut travailler ici : validée, lisible, et Builder seulement pour le profil créateur. */
+  /** Peut travailler ici : lisible, et Builder seulement pour le profil créateur. */
   available: boolean;
   /** Source de la mémoire qui signe ses notes (`agent`, `agent:<id>`). */
   memorySource: string;
   error?: string | null;
-  /**
-   * Modification proposée par un agent pour une fiche validée (AP-20), ligne par ligne : la version validée reste en
-   * vigueur jusqu’à « Valider la modification ».
-   */
-  change?: string[] | null;
   /** Passages en échec, pas encore vus, des automatisations dont il est responsable (A-32). */
   alerts?: number;
 }
@@ -72,7 +65,6 @@ export function builtInAgents(): RosterAgent[] {
     withoutAsking: [],
     triggers: [],
     builtIn: true,
-    status: "valid" as const,
     createdBy: "alfred" as const,
   };
   return [
@@ -103,14 +95,12 @@ export function knownAgents(list: RosterList | undefined): RosterAgent[] {
 }
 
 /**
- * Agents qui reçoivent des conversations ici : validés et lisibles ; Builder seulement pour le profil créateur. Le
+ * Agents qui reçoivent des conversations ici : lisibles ; Builder seulement pour le profil créateur. Le
  * profil vient de la coquille (`isCreator`), qui le connaît avant le cœur.
  */
 export function workingAgents(agents: readonly RosterAgent[], creator: boolean): RosterAgent[] {
   return agents.filter(
-    (agent) =>
-      agent.id === ALFRED_AGENT ||
-      (agent.status === "valid" && !agent.error && (agent.id !== BUILDER_AGENT || creator)),
+    (agent) => agent.id === ALFRED_AGENT || (!agent.error && (agent.id !== BUILDER_AGENT || creator)),
   );
 }
 

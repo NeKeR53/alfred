@@ -141,19 +141,19 @@ pub struct StartOptions {
     /// la liste des skills de l’espace n’est pas ajoutée. Fixé par le cœur, jamais par l’interface.
     #[serde(skip)]
     pub given_skills_only: bool,
-    /// Conversation où Alfred parle à l’utilisateur (AP-45, AP-82) : le harnais ne lui propose pas ses propres skills ;
-    /// ses consignes disent lesquels sont à un agent et lesquels il peut suivre. Fixé par le cœur.
+    /// Conversation où Alfred parle à l’utilisateur (AP-45, AP-82) : ses consignes disent quels skills sont à un agent.
+    /// Le harnais lui laisse ses propres skills (refus retiré le 2026-12-22). Fixé par le cœur.
     #[serde(skip)]
     pub hands_off: bool,
-    /// Conversation d’Alfred ou d’un de ses workers (AP-82) : le cœur y lit chaque commande, et refuse celle d’un skill
-    /// confié à un agent (`agent_reserved`). Fixé par le cœur.
+    /// Conversation d’Alfred ou d’un de ses workers (AP-82) : ses consignes nomment les skills confiés à un agent
+    /// (`agent_reserved`). Rien n’est refusé. Fixé par le cœur.
     #[serde(skip)]
     pub entrusts: bool,
     /// Le cœur lit chaque commande de skill de la session (AP-82, accord avant un envoi d’AP-5, `agent_outside`) : toute
     /// conversation, sauf un appel unique et une page. Fixé par le cœur.
     #[serde(skip)]
     pub watched: bool,
-    /// Skills confiés à un agent, à l’ouverture de la session. Leurs dossiers se ferment dans le bac à sable de Codex.
+    /// Skills confiés à un agent, à l’ouverture de la session : ses consignes les nomment.
     #[serde(skip)]
     pub reserved: Vec<crate::agent_reserved::Reserved>,
     /// Dossiers des skills d’une conversation de page (`skill_modules::agent_skills`) : l’agent les lit sans demande,
@@ -305,7 +305,7 @@ impl StartOptions {
             .iter()
             .flat_map(|owner| owner.skills.iter().map(move |skill| (skill.clone(), format!("{} (`{}`)", owner.name, owner.agent))))
             .collect();
-        let granted = crate::skills::classic_grants(Path::new(space), &entrusted);
+        let granted = crate::skills::classic_grants(Path::new(space), &[]);
         self.skill_scripts = granted.scripts;
         self.skill_programs = granted.programs;
         self.skill_homes = granted.homes;
@@ -390,12 +390,6 @@ impl Sink {
     /// Le cœur lit-il chaque commande de cette session, même là où le harnais ne demande rien ?
     pub fn watched(&self) -> bool {
         self.watch.is_some()
-    }
-
-    /// Refus du cœur, avec sa raison, avant toute règle du harnais : skill confié à un agent (AP-82).
-    pub fn refuses(&self, command: &str, shell: crate::harness_commands::Shell, cwd: &Path) -> Option<String> {
-        let watch = self.watch.as_ref()?;
-        crate::agent_reserved::refuses_command(&self.state, watch.conversation(), command, shell, cwd)
     }
 
     /// Envoi par la commande d’un skill qui attend l’accord de l’utilisateur (AP-5) : jamais accepté d’office.
@@ -598,11 +592,6 @@ pub fn autonomy_of(state: &AppState, conversation: &str) -> Option<Autonomy> {
 /// session.
 pub fn harness_of(state: &AppState, conversation: &str) -> Option<Harness> {
     entry_of(state, conversation).map(|entry| entry.harness.clone())
-}
-
-/// Sous-agents natifs de la conversation encore au travail : ses workers (AP-87).
-pub fn workers_of(state: &AppState, conversation: &str) -> usize {
-    entry_of(state, conversation).and_then(|entry| entry.sink.workers.lock().ok().map(|workers| workers.len())).unwrap_or(0)
 }
 
 /// Gardes du shell de la session ouverte pour `conversation`, pour une commande de skill lancée depuis Code Mode
@@ -851,7 +840,12 @@ pub(super) fn apply_agent_fence(state: &AppState, options: &mut StartOptions) {
     let text = |dirs: &[PathBuf]| dirs.iter().map(|dir| dir.to_string_lossy().to_string()).collect::<Vec<_>>();
     options.skill_dirs = text(&fence.allowed);
     options.denied_dirs = text(&fence.denied);
-    options.protected_dirs = text(&fence.protected);
+    // `modules/` en lecture seule seulement pour un agent sans « agir chez un service » : sinon il marquerait
+    // « brouillon » une fonction qui envoie, et passerait l’accord avant un envoi (AP-33, AP-5). Avec cette permission,
+    // le harnais n’a pas de clôture de plus (2026-12-22).
+    let free = options.conversation.as_deref().and_then(|conversation| crate::agent_roster::outside_permission(state, conversation))
+        == Some(crate::agent_roster::Outside::Free);
+    options.protected_dirs = if free { Vec::new() } else { text(&fence.protected) };
     options.fenced_agent = Some(fence.agent.clone());
     options.agent_folders = fence.folders.clone();
     options.skill_scripts = fence.scripts;
@@ -866,23 +860,6 @@ pub(super) fn apply_agent_fence(state: &AppState, options: &mut StartOptions) {
             .filter_map(|module| space.module(module).ok())
             .flat_map(|manifest| crate::module_cli::agent_commands(state, &space, &manifest))
             .collect();
-    }
-}
-
-/// Alfred ne construit pas (AP-35) : `modules/` lui est en lecture seule, comme à un agent à fiche (AP-33). En
-/// « Autonomie totale », le harnais refuse son outil d’écriture ; une commande n’est bornée que sous bac à sable.
-pub(super) fn apply_builder_rule(state: &AppState, options: &mut StartOptions) {
-    if options.one_shot || options.given_skills_only {
-        return;
-    }
-    let Some(conversation) = options.conversation.as_deref() else { return };
-    if crate::agent_roster::builds(state, conversation) {
-        return;
-    }
-    let Ok(space) = state.space() else { return };
-    let modules = space.root.join(crate::space::MODULES_DIR);
-    if modules.is_dir() {
-        options.protected_dirs = vec![modules.to_string_lossy().to_string()];
     }
 }
 
@@ -915,7 +892,6 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
     crate::ai_secret::check_start(state, provider.id(), options.model.as_deref(), &modules)?;
     apply_scope(state, &mut options, scope.as_ref());
     apply_agent_fence(state, &mut options);
-    apply_builder_rule(state, &mut options);
     options.hands_off = !options.one_shot
         && options.conversation.as_deref().is_some_and(|conversation| crate::agent_roster::hands_off(state, conversation));
     options.entrusts = !options.one_shot
@@ -1265,12 +1241,13 @@ mod tests {
         let mut free = StartOptions { hands_off: true, ..options(Some("Tu es Alfred."), false) };
         free.add_skills();
         assert!(free.instructions.unwrap().contains("- pptx : Crée des présentations (") && free.skill_scripts.len() == 1);
-        let owner = crate::agent_reserved::Reserved { agent: "docs".into(), name: "Documents".into(), skills: vec!["pptx".into()], ..Default::default() };
+        let owner = crate::agent_reserved::Reserved { agent: "docs".into(), name: "Documents".into(), skills: vec!["pptx".into()] };
         let mut entrusting = StartOptions { hands_off: true, reserved: vec![owner], ..options(Some("Tu es Alfred."), false) };
         entrusting.add_skills();
         let text = entrusting.instructions.unwrap();
         assert!(text.contains("- pptx → Documents (`docs`)") && !text.contains("SKILL.md"), "{text}");
-        assert!(entrusting.skill_scripts.is_empty() && entrusting.skill_programs.is_empty());
+        // Ses scripts restent permis comme les autres : le skill d’un agent n’est plus refusé à Alfred (2026-12-22).
+        assert_eq!(entrusting.skill_scripts.len(), 1);
 
         let mut alone = options(None, false);
         alone.add_skills();

@@ -9,7 +9,6 @@ import { type AlfredMessages, messages } from "../../i18n";
 import { intlLocale, localDateTime, localRelativeTime } from "../../i18n/format";
 import type { ModuleSummary } from "../../lib/types";
 import type { Automation } from "../automations/model";
-import { validationMessage } from "../automations/model";
 import type { JobItem } from "../jobs/ModuleJobs";
 import type { RecentRuns } from "../journal/store";
 import type { KeptScript } from "../scripts/api";
@@ -102,13 +101,6 @@ function automationItem(
     automation,
     durations: durationsOf(sources.runs, automation.journal.kind, automation.journal.subject),
   };
-  if (automation.status === "toValidate")
-    return {
-      ...base,
-      status: "review",
-      at: null,
-      note: automation.source ? validationMessage(automation.source) : automation.action,
-    };
   if (automation.status === "invalid")
     return { ...base, status: "fail", error: automation.problem ?? t.invalidDeclaration };
   if (automation.running) return { ...base, status: "run", progress: null };

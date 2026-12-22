@@ -5,10 +5,9 @@
 //! `docs/automatisations.md`.
 //!
 //! Une automatisation appartient au poste : elle est rangée dans la base d’Alfred, jamais dans le dossier de
-//! l’espace, qui est versionné et que l’agent écrit. Elle ne tourne que si l’utilisateur l’a validée dans son état
-//! actuel (empreinte de l’action, du code d’un script et du déclencheur) et activée. L’agent peut en créer : actives
-//! tout de suite, sauf en « Accord à chaque action », où elles naissent « à valider », en pause. Rien ne tourne quand
-//! Alfred est fermé.
+//! l’espace, qui est versionné et que l’agent écrit. Créée ou modifiée, par l’utilisateur ou par un agent, elle est active tout
+//! de suite, dans tout mode ; un script modifié ne la met pas en attente (validation retirée le 2026-12-22,
+//! `docs/garde-fous.md`). Rien ne tourne quand Alfred est fermé.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -33,7 +32,7 @@ use crate::state::AppState;
 
 #[path = "automation_supervision.rs"]
 mod supervision;
-pub use supervision::{propose_correction, reports_for_agent, unseen_failures};
+pub use supervision::{apply_correction, reports_for_agent, unseen_failures};
 
 /// Réveil de la boucle du planning : un passage part au plus 15 secondes après sa minute.
 const WAKE_EVERY: Duration = Duration::from_secs(15);
@@ -534,7 +533,8 @@ pub struct Automation {
     pub action: Action,
     pub trigger: Trigger,
     pub enabled: bool,
-    /// Empreinte validée par l’utilisateur ; absente : « à valider ».
+    /// Empreinte de la dernière version enregistrée. Elle ne conditionne plus rien : plus aucune automatisation n’est
+    /// « à valider » (2026-12-22, `docs/garde-fous.md`).
     validated: Option<String>,
     /// `user` ou `agent`.
     pub created_by: String,
@@ -548,16 +548,14 @@ pub struct Automation {
     /// Agent responsable (A-27) ; absent : celui que l’action lance, sinon Alfred (`owner_of`).
     pub owner: Option<String>,
     pub supervision: Supervision,
-    /// Correction proposée par la revue de l’agent (A-29) : elle attend l’accord, la version validée reste en vigueur.
-    proposal: Option<Value>,
     /// Un passage a échoué et l’utilisateur ne l’a pas encore vu (A-32).
     unseen_failure: bool,
     /// Dernière revue de l’agent responsable (A-29).
     last_review: Option<String>,
 }
 
-/// Empreinte du code d’un script : son fichier et sa déclaration. Toute modification remet l’automatisation à
-/// valider.
+/// Empreinte du code d’un script : son fichier et sa déclaration. Elle dit si l’utilisateur a validé cette version-là
+/// (carte, « Accord à chaque action »).
 fn code_hash(space: &Space, reference: &str) -> String {
     let Some((module, function)) = reference.split_once('/') else { return "absent".into() };
     let declaration = space
@@ -610,13 +608,9 @@ impl Automation {
         print.to_string()
     }
 
-    fn is_validated(&self, space: &Space) -> bool {
-        self.validated.as_deref() == Some(self.fingerprint(space).as_str())
-    }
-
-    /// Peut-elle partir d’elle-même ? Validée dans son état actuel et active.
-    fn is_active(&self, space: &Space) -> bool {
-        self.enabled && self.is_validated(space)
+    /// Peut-elle partir d’elle-même ? Active. Créée, elle l’est : aucune validation ne l’attend (2026-12-22).
+    fn is_active(&self, _space: &Space) -> bool {
+        self.enabled
     }
 }
 
@@ -637,7 +631,7 @@ fn lock_db(state: &AppState) -> AppResult<std::sync::MutexGuard<'_, Connection>>
         [],
     )?;
     // Colonnes ajoutées avec les actions, puis la supervision (A-27 à A-32) : une table d’avant les reçoit.
-    for column in ["action", "last_conversation", "owner", "supervision", "proposal", "unseen_failure", "last_review"] {
+    for column in ["action", "last_conversation", "owner", "supervision", "unseen_failure", "last_review"] {
         let present: i64 = db.query_row(
             "SELECT COUNT(*) FROM pragma_table_info('automations') WHERE name = ?1",
             params![column],
@@ -650,7 +644,7 @@ fn lock_db(state: &AppState) -> AppResult<std::sync::MutexGuard<'_, Connection>>
     Ok(db)
 }
 
-const COLUMNS: &str = "id, name, function, input, instance, trigger, enabled, validated, created_by, created_at, secret, last_run_at, last_status, last_error, last_trigger, action, last_conversation, owner, supervision, proposal, unseen_failure, last_review";
+const COLUMNS: &str = "id, name, function, input, instance, trigger, enabled, validated, created_by, created_at, secret, last_run_at, last_status, last_error, last_trigger, action, last_conversation, owner, supervision, unseen_failure, last_review";
 
 fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Automation> {
     let input: String = row.get(3)?;
@@ -682,9 +676,8 @@ fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Automation> {
         last_conversation: row.get(16)?,
         owner: row.get(17)?,
         supervision: row.get::<_, Option<String>>(18)?.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default(),
-        proposal: row.get::<_, Option<String>>(19)?.and_then(|text| serde_json::from_str(&text).ok()),
-        unseen_failure: row.get::<_, Option<String>>(20)?.is_some_and(|flag| flag == "1"),
-        last_review: row.get(21)?,
+        unseen_failure: row.get::<_, Option<String>>(19)?.is_some_and(|flag| flag == "1"),
+        last_review: row.get(20)?,
     })
 }
 
@@ -1035,7 +1028,7 @@ fn check_input(input: &Value, step_index: usize, label: &str) -> AppResult<()> {
 }
 
 /// Agent visé : pourquoi il ne peut pas recevoir de passage (page absente, sans agent, à corriger ; agent à fiche
-/// inconnu ou à valider).
+/// inconnu ou illisible).
 fn page_problem(db: &Connection, space: &Space, automation: &Automation) -> Option<String> {
     let run = automation.action.agent_run()?;
     if let Some(agent) = run.agent {
@@ -2057,7 +2050,7 @@ fn agent_scope(state: &AppState, space: &Space, args: &Value) -> AppResult<Value
         let id: String = arg(args, "automation")?;
         let automation = existing(&db, &space_key(space), &id)?;
         let aimed = automation.action.agent_run().is_some_and(|run| run.page.is_none() && run.conversation == Some(conversation.as_str()));
-        if !aimed || !automation.is_validated(space) {
+        if !aimed {
             return Err(AppError::new("Cette automatisation ne vise pas cette conversation."));
         }
         if !borrowed.contains_key(&conversation) {
@@ -2106,9 +2099,6 @@ pub async fn run(
 ) -> AppResult<Value> {
     let id = automation.id.as_str();
     let opened = state.space()?;
-    if !automation.is_validated(&opened) {
-        return Err(refuse(state, id, &origin, crate::i18n::fr("elle est à valider dans la page Activité")));
-    }
     if !automation.enabled && !matches!(origin, Origin::Manual) {
         return Err(refuse(state, id, &origin, crate::i18n::fr("elle est en pause")));
     }
@@ -2380,8 +2370,7 @@ async fn receive(
         return reply(StatusCode::UNAUTHORIZED, json!({ "error": "Non autorisé." }));
     }
     if !automation.is_active(&space) {
-        let reason = if automation.is_validated(&space) { crate::i18n::fr("elle est en pause") } else { crate::i18n::fr("elle est à valider") };
-        let _ = refuse(&state, &id, &Origin::Http, reason);
+        let _ = refuse(&state, &id, &Origin::Http, crate::i18n::fr("elle est en pause"));
         return reply(StatusCode::FORBIDDEN, json!({ "error": "Automatisation inactive." }));
     }
     if is_running(&key, &id) {
@@ -2407,7 +2396,7 @@ async fn receive(
 // Commandes
 // ---------------------------------------------------------------------------------------------------------------
 
-/// État lisible : `active`, `paused`, `toValidate`, `invalid`.
+/// État lisible : `active`, `paused`, `invalid`.
 fn status_of(state: &AppState, space: &Space, automation: &Automation) -> (&'static str, Option<String>) {
     let problem = check(space, automation).err().map(|error| error.message).or_else(|| {
         let db = lock_db(state).ok()?;
@@ -2415,8 +2404,6 @@ fn status_of(state: &AppState, space: &Space, automation: &Automation) -> (&'sta
     });
     let status = if problem.is_some() {
         "invalid"
-    } else if !automation.is_validated(space) {
-        "toValidate"
     } else if automation.enabled {
         "active"
     } else {
@@ -2473,7 +2460,6 @@ fn describe(state: &AppState, space: &Space, automation: &Automation, now: Naive
         "owner": supervision::owner_of(automation, owners),
         "ownerSet": automation.owner,
         "supervision": automation.supervision,
-        "proposal": automation.proposal,
         "unseenFailure": automation.unseen_failure,
     })
 }
@@ -2623,7 +2609,6 @@ fn from_args(args: &Value, previous: Option<&Automation>, created_by: &str, take
         last_conversation: None,
         owner,
         supervision: Supervision { exception_if: supervision.exception_if.map(|text| text.trim().to_string()).filter(|text| !text.is_empty()), ..supervision },
-        proposal: previous.and_then(|previous| previous.proposal.clone()),
         unseen_failure: previous.is_some_and(|previous| previous.unseen_failure),
         last_review: previous.and_then(|previous| previous.last_review.clone()),
     })
@@ -2647,27 +2632,17 @@ fn save(state: &AppState, args: &Value) -> AppResult<Value> {
     automation.validated = Some(automation.fingerprint(&space));
     automation.enabled = opt_arg::<bool>(args, "enabled")?.unwrap_or(previous.is_none() || automation.enabled);
     store(&db, &key, &automation)?;
-    // A-29 : la version que l’utilisateur enregistre lui-même gagne sur une correction proposée.
-    if automation.proposal.is_some() {
-        supervision::set_proposal(&db, &key, &automation.id, None)?;
-    }
     drop(db);
     state.emit("automations:changed", Value::Null);
     Ok(json!({ "id": automation.id }))
 }
 
-/// Création ou modification par l’agent, sans demande directe de l’utilisateur : voir `save_from`.
-#[cfg(test)]
-pub fn agent_save(state: &AppState, args: &Value) -> AppResult<Value> {
-    save_from(state, args, false)
-}
-
-/// Création ou modification par l’agent. `asked` (`acts_without_card`) : hors « Accord à chaque action », toute demande
-/// vaut accord, celle de l’utilisateur comme une mission confiée ou un passage (AP-44, garde-fous retirés le 2026-12-22) ;
-/// elle est active tout de suite. Sinon, elle est (re)mise « à valider » et en pause, sauf si rien de ce que
-/// l’utilisateur a validé ne change. Celle d’un agent responsable, ou d’un agent pas encore utilisable, attend sa fiche
-/// (`propose_agent`) ; celle que l’utilisateur avait mise en pause y reste.
-pub fn save_from(state: &AppState, args: &Value, asked: bool) -> AppResult<Value> {
+/// Création ou modification par un agent (Alfred, un agent à fiche, un worker, un passage), dans tout mode : la demande
+/// vaut accord, l’automatisation est active tout de suite (2026-12-22 : « si je l’ai demandé, c’est que je la veux »,
+/// `docs/garde-fous.md`). Aucune carte, aucun état « à valider ». Celle que l’utilisateur avait mise en pause y reste.
+/// Une étape agent peut viser un agent pas encore créé (A-33) : elle est enregistrée, et son état dit ce qui manque
+/// tant que la fiche n’existe pas.
+pub fn save_from(state: &AppState, args: &Value) -> AppResult<Value> {
     let space = state.space()?;
     let key = space_key(&space);
     let db = lock_db(state)?;
@@ -2679,34 +2654,18 @@ pub fn save_from(state: &AppState, args: &Value, asked: bool) -> AppResult<Value
     let taken: Vec<String> = load_all(&db, &key)?.into_iter().map(|automation| automation.id).collect();
     let mut automation = from_args(args, previous.as_ref(), "agent", &taken)?;
     check(&space, &automation)?;
-    // A-33 : une étape agent peut viser un agent pas encore validé, ou pas encore proposé : `propose_agent` la
-    // montrera dans la même carte que sa fiche. Une page absente ou sans agent reste refusée.
-    let pending_agent =
-        automation.action.agent_run().and_then(|run| run.agent).filter(|agent| *agent != crate::agent_roster::BUILDER).map(str::to_string);
-    // Action agentique confiée à un agent responsable : c’est sa fiche, par `propose_agent`, qui la prend.
-    let to_claim = matches!(automation.action, Action::Agent { page: None, .. }) && automation.owner.is_some();
-    let problem = page_problem(&db, &space, &automation);
-    if let Some(problem) = problem.as_ref().filter(|_| pending_agent.is_none()) {
-        return Err(AppError::new(problem.clone()));
+    let aims_agent = automation.action.agent_run().and_then(|run| run.agent).is_some_and(|agent| agent != crate::agent_roster::BUILDER);
+    if let Some(problem) = page_problem(&db, &space, &automation).filter(|_| !aims_agent) {
+        return Err(AppError::new(problem));
     }
-    let changed = !automation.is_validated(&space);
-    let activated = changed && asked && !to_claim && problem.is_none();
-    if activated {
-        let paused = previous.as_ref().is_some_and(|previous| previous.validated.is_some() && !previous.enabled);
-        automation.validated = Some(automation.fingerprint(&space));
-        automation.enabled = !paused;
-    } else if changed {
-        automation.validated = None;
-        automation.enabled = false;
-    }
+    let print = automation.fingerprint(&space);
+    let unchanged = previous.as_ref().is_some_and(|previous| previous.fingerprint(&space) == print);
+    let paused = previous.as_ref().is_some_and(|previous| !previous.enabled && previous.validated.is_some());
+    automation.validated = Some(print);
+    automation.enabled = !paused;
     store(&db, &key, &automation)?;
     drop(db);
-    let status = match (changed, activated) {
-        (false, _) => "unchanged",
-        (true, false) => "toValidate",
-        (true, true) if automation.enabled => "active",
-        (true, true) => "paused",
-    };
+    let (status, problem) = if unchanged { ("unchanged", None) } else { status_of(state, &space, &automation) };
     if status == "active" {
         let title = crate::i18n::fr(format!("Automatisation « {} » active, à votre demande", automation.name));
         crate::functions::journal(state, "agent", &format!("automation:{}", automation.id), true, None, &title, None);
@@ -2715,30 +2674,24 @@ pub fn save_from(state: &AppState, args: &Value, asked: bool) -> AppResult<Value
             json!({ "title": crate::i18n::tr(&title), "description": crate::i18n::tr("Elle se change ou se met en pause dans la page Activité.") }),
         );
     }
-    if status == "toValidate" {
-        let title = crate::i18n::fr(format!("Automatisation « {} » à valider", automation.name));
-        crate::functions::journal(state, "agent", &format!("automation:{}", automation.id), true, None, &title, None);
-        state.emit(
-            "agent:notice",
-            json!({ "title": crate::i18n::tr(&title), "description": crate::i18n::tr("Elle ne tournera qu’après votre accord, dans la page Activité.") }),
-        );
-    }
     state.emit("automations:changed", Value::Null);
     Ok(json!({
         "id": automation.id,
         "status": status,
-        "next": if status == "active" {
-            "Elle est active. Dis en une phrase ce qu’elle fait et quand ; rien ne tourne quand Alfred est fermé."
-        } else if status == "paused" {
-            "Modification enregistrée. L’utilisateur l’avait mise en pause : elle y reste, il la relance dans la page Activité."
-        } else if status == "toValidate" && (pending_agent.is_some() || to_claim) {
-            "Elle lance un agent à fiche : `alfred propose_agent` (cet agent, nouveau ou étendu) la prend avec sa fiche et l’active si l’utilisateur l’a demandé. Sinon, elle attend dans la page Activité, une fois l’agent validé."
-        } else if status == "toValidate" {
-            "La conversation est en « Accord à chaque action » : dis à l’utilisateur que l’automatisation l’attend dans la page Activité, où il la valide et l’active. Pour un script, une modification de son fichier la remet à valider : rappelle `create_automation` pour la réactiver."
-        } else {
-            "Rien de ce que l’utilisateur a validé n’a changé : l’automatisation garde son état."
+        "problem": problem,
+        "next": match status {
+            "active" => "Elle est active. Dis en une phrase ce qu’elle fait et quand ; rien ne tourne quand Alfred est fermé.",
+            "paused" => "Modification enregistrée. L’utilisateur l’avait mise en pause : elle y reste, il la relance dans la page Activité.",
+            "invalid" => "Enregistrée, mais elle ne peut pas encore tourner : `problem` dit pourquoi (par exemple l’agent visé, à créer avec `alfred propose_agent`). Corrige-le, puis dis-le en une phrase.",
+            _ => "Rien n’a changé : l’automatisation garde son état.",
         },
     }))
+}
+
+/// Création ou modification par un agent, pour les tests.
+#[cfg(test)]
+pub fn agent_save(state: &AppState, args: &Value) -> AppResult<Value> {
+    save_from(state, args)
 }
 
 /// Retrait par l’agent : seulement celles qu’il a créées.
@@ -2783,127 +2736,10 @@ pub fn agent_list(state: &AppState) -> AppResult<Value> {
                     "lastConversation": automation.last_conversation,
                     "owner": supervision::owner_of(automation, &owners),
                     "supervision": automation.supervision,
-                    "proposal": automation.proposal.as_ref().map(|proposal| proposal["reason"].clone()),
                 })
             })
             .collect(),
     ))
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Accord donné par la carte d’une proposition d’agent (AP-20, `agent_roster::propose_with_card`)
-// ---------------------------------------------------------------------------------------------------------------
-
-/// Automatisation qui attend l’accord, telle que la carte la montre : son empreinte à cet instant et ce qu’elle fait.
-#[derive(Debug, Clone)]
-pub struct AwaitingApproval {
-    pub id: String,
-    pub name: String,
-    pub fingerprint: String,
-    /// Lignes de la carte, en français (traduites à l’affichage).
-    pub lines: Vec<String>,
-}
-
-fn excerpt(text: &str, limit: usize) -> String {
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if text.chars().count() <= limit {
-        return text;
-    }
-    format!("{}…", text.chars().take(limit).collect::<String>().trim_end())
-}
-
-/// Ce que la carte dit d’une automatisation : son déclencheur et son action.
-fn approval_lines(automation: &Automation) -> Vec<String> {
-    let trigger = match &automation.trigger {
-        Trigger::Cron { cron } => crate::i18n::fr(format!("Déclencheur : le planning « {cron} », tant que je suis ouvert")),
-        Trigger::State { state, instance: Some(instance), .. } => {
-            crate::i18n::fr(format!("Déclencheur : quand « {state} » change, compte « {instance} »"))
-        }
-        Trigger::State { state, .. } => crate::i18n::fr(format!("Déclencheur : quand « {state} » change")),
-        Trigger::Webhook => crate::i18n::fr("Déclencheur : l’appel d’un service ou d’un programme").into(),
-        Trigger::Script => crate::i18n::fr("Déclencheur : un script de l’espace").into(),
-    };
-    let mut lines = vec![trigger];
-    match &automation.action {
-        Action::Agent { instruction, max_minutes, .. } => {
-            lines.push(crate::i18n::fr(format!("Consigne : {}", excerpt(instruction, 300))));
-            lines.push(crate::i18n::fr(format!("Durée maximale d’un passage : {max_minutes} min")));
-        }
-        action => lines.push(crate::i18n::fr(format!("Action : {}", action.label()))),
-    }
-    lines
-}
-
-/// Automatisations qui attendent l’accord, pour la carte de l’agent `agent` (AP-20) : celles nommées (`ids`, ses
-/// `triggers`), puis celles dont l’étape agent le vise ou dont il est responsable (A-33). Lisibles, correctes, pas
-/// encore validées dans leur état actuel. Une étape agent qui vise `agent` passe même si sa fiche attend encore
-/// l’accord : la même carte la valide d’abord. Une automatisation active ou mise en pause par l’utilisateur n’y est
-/// pas : la carte ne la touche pas.
-pub fn awaiting_approval(state: &AppState, ids: &[String], agent: Option<&str>) -> AppResult<Vec<AwaitingApproval>> {
-    let space = state.space()?;
-    let db = lock_db(state)?;
-    let key = space_key(&space);
-    let mut wanted: Vec<String> = ids.to_vec();
-    if let Some(agent) = agent {
-        for automation in load_all(&db, &key)? {
-            let aimed = automation.action.agent_run().is_some_and(|run| run.agent == Some(agent));
-            if (aimed || automation.owner.as_deref() == Some(agent)) && !wanted.contains(&automation.id) {
-                wanted.push(automation.id);
-            }
-        }
-    }
-    let mut found = Vec::new();
-    for id in &wanted {
-        let Some(automation) = load(&db, &key, id)? else { continue };
-        if automation.is_validated(&space) || check(&space, &automation).is_err() {
-            continue;
-        }
-        let shown_with_card = |run: AgentRun<'_>| run.agent.is_some() && run.agent == agent;
-        let problem = match automation.action.agent_run() {
-            Some(run) if shown_with_card(run) => crate::agent_roster::automation_problem_before_card(&db, &space, run.agent.unwrap_or_default()),
-            _ => page_problem(&db, &space, &automation),
-        };
-        if problem.is_some() {
-            continue;
-        }
-        found.push(AwaitingApproval {
-            id: automation.id.clone(),
-            name: automation.name.clone(),
-            fingerprint: automation.fingerprint(&space),
-            lines: approval_lines(&automation),
-        });
-    }
-    Ok(found)
-}
-
-/// L’utilisateur a accepté la carte : valide et active chaque automatisation montrée, si elle n’a pas changé depuis
-/// (même empreinte). Rend les noms validées et les raisons de celles laissées à valider. Seul le cœur l’appelle,
-/// après la réponse de l’utilisateur : aucun outil d’agent n’y mène.
-pub fn approve_shown(state: &AppState, shown: &[(String, String)]) -> AppResult<(Vec<String>, Vec<String>)> {
-    let space = state.space()?;
-    let key = space_key(&space);
-    let db = lock_db(state)?;
-    let (mut approved, mut skipped) = (Vec::new(), Vec::new());
-    for (id, fingerprint) in shown {
-        let Some(mut automation) = load(&db, &key, id)? else {
-            skipped.push(crate::i18n::fr(format!("l’automatisation « {id} » a été supprimée")));
-            continue;
-        };
-        let problem = check(&space, &automation).err().map(|error| error.message).or_else(|| page_problem(&db, &space, &automation));
-        if automation.fingerprint(&space) != *fingerprint || problem.is_some() {
-            skipped.push(crate::i18n::fr(format!("l’automatisation « {} » a changé depuis la carte : elle reste à valider", automation.name)));
-            continue;
-        }
-        automation.validated = Some(fingerprint.clone());
-        automation.enabled = true;
-        store(&db, &key, &automation)?;
-        approved.push(automation.name.clone());
-    }
-    drop(db);
-    if !approved.is_empty() {
-        state.emit("automations:changed", Value::Null);
-    }
-    Ok((approved, skipped))
 }
 
 fn history(state: &AppState, args: &Value) -> AppResult<Value> {
@@ -2966,7 +2802,7 @@ async fn new_script(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
             format!(
                 "# Script de l’automatisation « {name} » : il enchaîne des fonctions de l’espace.\n\
 # Entrée : l’objet JSON lu sur stdin ; entree[\"event\"] porte ce qu’apporte le déclencheur.\n\
-# Sortie : un objet JSON écrit sur stdout. Toute modification de ce fichier remet l’automatisation à valider.\n\
+# Sortie : un objet JSON écrit sur stdout. Alfred le relit à chaque passage.\n\
 import json\nimport sys\n\nimport alfred\n\nentree = json.load(sys.stdin)\n\
 # resultat = alfred.functions.call(\"module/fonction\", {{\"cle\": \"valeur\"}})\n\
 # if resultat.get(\"total\", 0) > 0:\n#     alfred.functions.call(\"module/autre\", {{\"total\": resultat[\"total\"]}})\n\
@@ -2975,7 +2811,7 @@ print(json.dumps({{\"ok\": True}}))\n"
         } else {
             format!(
                 "// Script de l’automatisation « {name} » : il enchaîne des fonctions de l’espace.\n\
-// `entree.event` porte ce qu’apporte le déclencheur. Toute modification de ce fichier remet l’automatisation à valider.\n\
+// `entree.event` porte ce qu’apporte le déclencheur. Alfred le relit à chaque passage.\n\
 import {{ functions }} from \"@alfred/sdk\";\n\n\
 export default async function (entree: {{ event?: unknown }}) {{\n\
   // const resultat = await functions.call<{{ total: number }}>(\"module/fonction\", {{ cle: \"valeur\" }});\n\
@@ -3036,27 +2872,10 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     }))
                 }
                 "automations.save" => save(&state, args),
-                "automations.validate" => crate::blocking::run(|| {
-                    let db = lock_db(&state)?;
-                    let mut automation = existing(&db, &key, &id()?)?;
-                    check(&space, &automation)?;
-                    if let Some(problem) = page_problem(&db, &space, &automation) {
-                        return Err(AppError::new(problem));
-                    }
-                    automation.validated = Some(automation.fingerprint(&space));
-                    automation.enabled = true;
-                    store(&db, &key, &automation)?;
-                    drop(db);
-                    state.emit("automations:changed", Value::Null);
-                    Ok(Value::Null)
-                }),
                 "automations.setEnabled" => crate::blocking::run(|| {
                     let enabled: bool = arg(args, "enabled")?;
                     let db = lock_db(&state)?;
                     let mut automation = existing(&db, &key, &id()?)?;
-                    if enabled && !automation.is_validated(&space) {
-                        return Err(AppError::new("Validez d’abord l’automatisation : elle a changé depuis votre accord."));
-                    }
                     automation.enabled = enabled;
                     store(&db, &key, &automation)?;
                     drop(db);
@@ -3101,8 +2920,6 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     Ok(json!({ "secret": secret }))
                 }),
                 "automations.history" => history(&state, args),
-                "automations.applyProposal" => crate::blocking::run(|| supervision::apply_proposal(&state, &space, &id()?)),
-                "automations.declineProposal" => crate::blocking::run(|| supervision::decline_proposal(&state, &space, &id()?)),
                 "automations.report" => crate::blocking::run(|| supervision::report_for_user(&state, &space, &id()?, opt_arg(args, "report")?)),
                 "automations.seen" => crate::blocking::run(|| supervision::seen(&state, &space, opt_arg::<String>(args, "owner")?.as_deref())),
                 "automations.newScript" => new_script(&state, args).await,
@@ -3207,19 +3024,19 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_webhook_runs_only_when_created_validated_active_and_proven() {
+    async fn a_webhook_runs_once_created_active_and_proven() {
         let dir = tempfile::tempdir().unwrap();
         let (state, space) = setup(dir.path());
         let port = serve(&state).await;
         let http = reqwest::Client::new();
 
-        // L’agent la crée : à valider, en pause ; l’appel est refusé même avec le secret.
+        // L’agent la crée : active tout de suite (2026-12-22, aucune validation).
         let created = agent_save(
             &state,
             &json!({ "name": "Paiement reçu", "function": "outils/echo", "input": { "source": "banque" }, "instance": "pro", "trigger": { "kind": "webhook" } }),
         )
         .unwrap();
-        assert_eq!(created["status"], "toValidate");
+        assert_eq!(created["status"], "active");
         let id = created["id"].as_str().unwrap().to_string();
         assert_eq!(id, "paiement-recu");
         let url = format!("http://127.0.0.1:{port}/automations/{id}");
@@ -3231,15 +3048,11 @@ mod tests {
         // Le secret n’est jamais rendu à l’agent ni écrit dans l’espace.
         assert!(!agent_list(&state).unwrap().to_string().contains(&secret));
         let listed = call(&state, "automations.list", Value::Null).await.unwrap();
-        assert_eq!(listed["automations"][0]["status"], "toValidate");
+        assert_eq!(listed["automations"][0]["status"], "active");
         assert_eq!(listed["automations"][0]["url"], json!(url));
         assert_eq!(listed["functions"].as_array().unwrap().len(), 3);
-        let response = http.post(&url).header("X-Alfred-Secret", &secret).body("{}").send().await.unwrap();
-        assert_eq!(response.status(), 403);
-        assert!(call(&state, "automations.setEnabled", json!({ "id": id, "enabled": true })).await.is_err());
 
-        // L’utilisateur valide : elle tourne, avec son entrée, son compte et le corps reçu dans `event`.
-        call(&state, "automations.validate", json!({ "id": id })).await.unwrap();
+        // Elle tourne, avec son entrée, son compte et le corps reçu dans `event`.
         assert_eq!(http.post(&url).body("{}").send().await.unwrap().status(), 401, "sans preuve");
         assert_eq!(http.post(&url).header("X-Alfred-Secret", "faux").send().await.unwrap().status(), 401);
         let response = http
@@ -3257,17 +3070,18 @@ mod tests {
         assert_eq!(output["recu"]["event"]["query"], json!({ "ref": "42" }));
         assert!(!output.to_string().contains(&secret), "le secret ne passe jamais à la fonction");
 
-        // L’agent la modifie : elle repart à valider et en pause.
+        // L’agent la modifie : elle reste active, avec sa nouvelle entrée.
         let changed = agent_save(&state, &json!({ "id": id, "input": { "source": "autre" } })).unwrap();
-        assert_eq!(changed["status"], "toValidate");
-        assert_eq!(http.post(&url).header("X-Alfred-Secret", &secret).send().await.unwrap().status(), 403);
-        // Renvoyer la même définition validée ne change rien.
-        call(&state, "automations.validate", json!({ "id": id })).await.unwrap();
+        assert_eq!(changed["status"], "active");
+        let response = http.post(&url).header("X-Alfred-Secret", &secret).send().await.unwrap();
+        assert_eq!(response.status(), 200);
+        assert_eq!(response.json::<Value>().await.unwrap()["recu"]["source"], "autre");
         let same = agent_save(&state, &json!({ "id": id, "name": "Autre nom" })).unwrap();
         assert_eq!(same["status"], "unchanged");
 
-        // En pause : refusée ; régénérer le secret invalide l’ancien.
+        // En pause : refusée, et une modification de l’agent l’y laisse ; régénérer le secret invalide l’ancien.
         call(&state, "automations.setEnabled", json!({ "id": id, "enabled": false })).await.unwrap();
+        assert_eq!(agent_save(&state, &json!({ "id": id, "input": { "source": "pause" } })).unwrap()["status"], "paused");
         assert_eq!(http.post(&url).header("X-Alfred-Secret", &secret).send().await.unwrap().status(), 403);
         call(&state, "automations.setEnabled", json!({ "id": id, "enabled": true })).await.unwrap();
         let rotated = call(&state, "automations.rotate", json!({ "id": id })).await.unwrap()["secret"].clone();
@@ -3278,7 +3092,7 @@ mod tests {
         // Journal : réussites et refus, jamais le secret.
         let entries = journal(&state, &space);
         assert!(entries.iter().any(|entry| entry["status"] == "ok" && entry["summary"] == "appel HTTP → outils/echo"));
-        assert!(entries.iter().any(|entry| entry["summary"].as_str().unwrap().contains("refusé : elle est à valider")));
+        assert!(entries.iter().any(|entry| entry["summary"].as_str().unwrap().contains("refusé : elle est en pause")));
         assert!(entries.iter().any(|entry| entry["summary"].as_str().unwrap().contains("refusé : preuve du secret")));
         assert!(!serde_json::to_string(&entries).unwrap().contains(&secret));
         let history = call(&state, "automations.history", json!({ "id": id, "limit": 3 })).await.unwrap();
@@ -3330,11 +3144,9 @@ mod tests {
         assert_eq!(item["lastTrigger"], "planning");
         assert!(item["nextRunAt"].is_string());
 
-        // L’agent change le planning : plus rien ne part tant que l’utilisateur n’a pas validé.
+        // L’agent change le planning : il vaut tout de suite.
         agent_save(&state, &json!({ "id": id, "trigger": { "kind": "cron", "cron": "* * * * *" } })).unwrap();
-        assert!(tick(&state, at("2026-11-25 10:06")).is_empty());
-        call(&state, "automations.validate", json!({ "id": id })).await.unwrap();
-        assert_eq!(tick(&state, at("2026-11-25 10:07")), vec![id.clone()]);
+        assert_eq!(tick(&state, at("2026-11-25 10:06")), vec![id.clone()]);
 
         // Planning invalide refusé à l’enregistrement.
         let refused = call(&state, "automations.save", json!({ "name": "X", "function": "outils/echo", "trigger": { "kind": "cron", "cron": "99 * * * *" } })).await;
@@ -3444,7 +3256,6 @@ mod tests {
             { "function": "outils/echo" },
             { "agent": { "instruction": "Trie." } }
         ] } })).await.unwrap();
-        call(&state, "automations.validate", json!({ "id": "suite" })).await.unwrap();
         let ran = call(&state, "automations.runNow", json!({ "id": "suite" })).await.unwrap();
         assert_eq!((&ran["ok"], &ran["stopped"], &ran["output"]), (&json!(true), &json!(true), &Value::Null), "{ran}");
         let listed = call(&state, "automations.list", json!({})).await.unwrap();
@@ -3554,7 +3365,7 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_script_action_is_validated_with_its_code() {
+    async fn a_script_action_stays_active_when_its_code_changes() {
         let dir = tempfile::tempdir().unwrap();
         let (state, space) = setup(dir.path());
         let _port = serve(&state).await;
@@ -3577,13 +3388,10 @@ mod tests {
         let listed = call(&state, "automations.list", Value::Null).await.unwrap();
         assert!(listed["automations"][0]["scriptFile"].as_str().unwrap().ends_with("functions/chef.sh"));
 
-        // Le code change : à valider, et plus rien ne part, même à la main.
+        // Le code change : elle reste active et tourne avec le nouveau code (revalidation retirée le 2026-12-22).
         std::fs::write(&script, "cat >/dev/null\necho '{\"autre\":true}'\n").unwrap();
         let listed = call(&state, "automations.list", Value::Null).await.unwrap();
-        assert_eq!(listed["automations"][0]["status"], "toValidate");
-        let refused = call(&state, "automations.runNow", json!({ "id": id })).await.unwrap();
-        assert!(refused["error"].as_str().unwrap().contains("à valider"), "{refused}");
-        call(&state, "automations.validate", json!({ "id": id })).await.unwrap();
+        assert_eq!(listed["automations"][0]["status"], "active");
         let run = call(&state, "automations.runNow", json!({ "id": id })).await.unwrap();
         assert_eq!(run["output"], json!({ "autre": true }));
 
@@ -3628,8 +3436,7 @@ mod tests {
             "trigger": { "kind": "script" }
         })).unwrap();
         let id = created["id"].as_str().unwrap().to_string();
-        assert_eq!(created["status"], "toValidate");
-        call(&state, "automations.validate", json!({ "id": id })).await.unwrap();
+        assert_eq!(created["status"], "active");
 
         let subject = json!({ "kind": "function", "module": "outils", "reference": "outils/echo" });
         let output = call(&state, "frame.automations.trigger", json!({ "id": id, "event": { "client": "acme" }, "subject": subject })).await.unwrap();
@@ -3832,7 +3639,6 @@ mod tests {
             "action": { "kind": "agent", "instruction": "Note la vente.", "conversation": "conv-1" }
         })).unwrap();
         let id = created["id"].as_str().unwrap().to_string();
-        call(&state, "automations.validate", json!({ "id": id })).await.unwrap();
 
         // Supprimée, archivée, ou dans un autre mode : le passage échoue, la raison va au Journal.
         let failure = || async {
@@ -3876,9 +3682,10 @@ mod tests {
         let other = call(&state, "automations.agentScope", json!({ "conversation": "conv-2", "automation": id, "on": true })).await;
         assert!(other.is_err());
 
-        // Changer de conversation remet l’automatisation à valider.
+        // Changer de conversation la laisse active.
         let changed = agent_save(&state, &json!({ "id": id, "action": { "kind": "agent", "instruction": "Note la vente.", "conversation": "conv-2" } })).unwrap();
-        assert_eq!(changed["status"], "toValidate");
+        assert_ne!(changed["status"], "unchanged");
+        assert!(existing(&lock_db(&state).unwrap(), &space_key(&space), &id).unwrap().enabled);
         // Sans conversation : l’empreinte d’avant ne change pas (une nouvelle conversation par passage).
         let plain = Automation {
             action: Action::Agent { instruction: "x".into(), max_minutes: 15, conversation: None, page: None },
@@ -4079,7 +3886,7 @@ mod tests {
         assert_eq!(notice["source"], "Tri");
     }
 
-    /// A-23 : l’empreinte couvre l’agent, sa consigne, la capacité et les entrées ; l’agent crée « à valider ».
+    /// A-23 : l’empreinte couvre l’agent, sa consigne, la capacité et les entrées ; l’agent la crée active.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_fingerprint_covers_agent_and_capability_steps() {
         let dir = tempfile::tempdir().unwrap();
@@ -4093,15 +3900,13 @@ mod tests {
             ] })
         };
         let created = agent_save(&state, &json!({ "name": "Tri", "trigger": { "kind": "webhook" }, "action": action("mails", "Réponds.", "Urgent ?") })).unwrap();
-        assert_eq!(created["status"], "toValidate");
+        assert_eq!(created["status"], "active");
         let id = created["id"].as_str().unwrap().to_string();
-        call(&state, "automations.validate", json!({ "id": id })).await.unwrap();
         let same = agent_save(&state, &json!({ "id": id, "action": action("mails", "Réponds.", "Urgent ?") })).unwrap();
         assert_eq!(same["status"], "unchanged");
         for changed in [action("veille", "Réponds.", "Urgent ?"), action("mails", "Archive.", "Urgent ?"), action("mails", "Réponds.", "Important ?")] {
-            call(&state, "automations.validate", json!({ "id": id })).await.unwrap();
             let saved = agent_save(&state, &json!({ "id": id, "action": changed })).unwrap();
-            assert_eq!(saved["status"], "toValidate", "{changed}");
+            assert_eq!(saved["status"], "active", "{changed}");
         }
         // Une étape capacité seule prend la forme complète de l’empreinte : la capacité en fait partie.
         let db = lock_db(&state).unwrap();
@@ -4120,7 +3925,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (state, _space) = setup(dir.path());
         crate::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Traite les mails." })).unwrap();
-        crate::agent_roster::propose(&state, "conv-1", &json!({ "id": "brouillon", "name": "Brouillon", "mission": "Pas encore validé." })).unwrap();
         let agent = |extra: Value| {
             let mut step = json!({ "agent": { "id": "mails", "instruction": "Réponds." } });
             for (key, value) in extra.as_object().unwrap() {
@@ -4131,7 +3935,6 @@ mod tests {
         let echo = json!({ "function": "outils/echo" });
         for (steps, expected) in [
             (json!([{ "agent": { "id": "inconnu", "instruction": "x" } }]), "n’existe pas"),
-            (json!([{ "agent": { "id": "brouillon", "instruction": "x" } }]), "attend votre accord"),
             (json!([{ "agent": { "id": "builder", "instruction": "x" } }]), "Builder"),
             (json!([agent(json!({})), echo.clone()]), "vient en dernier"),
             (json!([echo.clone(), agent(json!({ "stopIf": "$prev.x existe" }))]), "Arrêter ensuite si"),
@@ -4149,10 +3952,9 @@ mod tests {
             let args = json!({ "name": "Essai", "trigger": { "kind": "script" }, "action": { "kind": "steps", "steps": steps } });
             let by_user = call(&state, "automations.save", args.clone()).await.unwrap_err().message;
             assert!(by_user.contains(expected), "{steps} : {by_user}");
-            // A-33 : l’agent peut viser un agent à fiche pas encore proposé ou pas encore validé ; la carte de sa
-            // fiche montrera l’automatisation.
-            if ["n’existe pas", "attend votre accord"].contains(&expected) {
-                assert_eq!(agent_save(&state, &args).unwrap()["status"], "toValidate", "{steps}");
+            // A-33 : l’agent peut viser un agent à fiche pas encore créé ; elle est gardée, et son état dit ce qui manque.
+            if expected == "n’existe pas" {
+                assert_eq!(agent_save(&state, &args).unwrap()["status"], "invalid", "{steps}");
                 continue;
             }
             let by_agent = agent_save(&state, &args).unwrap_err().message;
@@ -4225,12 +4027,12 @@ mod tests {
         assert_eq!(listed_one(&listed, "par-defaut")["owner"], "jira");
         assert_eq!(listed_one(&listed, "par-defaut")["ownerSet"], Value::Null);
 
-        // L’agent change le responsable d’une automatisation sans supervision : rien de validé ne change.
+        // L’agent change le responsable d’une automatisation sans supervision : ce qu’elle lance ne change pas.
         let changed = agent_save(&state, &json!({ "id": "seule", "owner": "jira" })).unwrap();
         assert_eq!(changed["status"], "unchanged", "{changed}");
         // Avec les exceptions confiées, le responsable tourne pour elle : il entre dans l’empreinte.
         let supervised = agent_save(&state, &json!({ "id": "seule", "supervision": { "exceptions": true } })).unwrap();
-        assert_eq!(supervised["status"], "toValidate", "{supervised}");
+        assert_eq!(supervised["status"], "active", "{supervised}");
     }
 
     /// A-28 : chaque passage laisse un compte rendu chez son responsable (déclencheur, étapes, décision et certitude,
@@ -4354,11 +4156,10 @@ mod tests {
         assert!(requests[1]["text"].as_str().unwrap().contains("a échoué"));
     }
 
-    /// A-29 : la revue quotidienne relit les comptes rendus et propose une correction, qui attend l’accord ; la
-    /// version validée continue de tourner. Un tour par revue ; sans passage depuis la dernière, aucun.
+    /// A-29 : la revue quotidienne relit les comptes rendus et applique sa correction tout de suite. Un tour par revue ; sans passage depuis la dernière, aucun.
     #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_review_proposes_a_correction_to_validate() {
+    async fn a_review_applies_its_correction() {
         let dir = tempfile::tempdir().unwrap();
         let (state, _space) = setup(dir.path());
         let _port = serve(&state).await;
@@ -4391,26 +4192,27 @@ mod tests {
         let scope = crate::app_db::agent_scope(&state.app_db.lock().unwrap(), &conversation).unwrap().unwrap();
         assert_eq!(scope.module, format!("automatisation:{id}:revue"));
 
-        // La revue propose une correction : elle attend, la version validée reste active.
+        // La revue corrige : la correction s’applique tout de suite (garde-fou retiré le 2026-12-22), et la version
+        // d’avant reste au Journal.
         let correction = json!({ "id": id, "action": action(2), "reason": "Le n de l’écho est toujours corrigé à la main." });
-        let proposed = crate::agent_tools::run_tool(&state, &conversation, "create_automation", &correction).await.unwrap();
-        assert_eq!(proposed["status"], "proposed", "{proposed}");
-        let listed = call(&state, "automations.list", Value::Null).await.unwrap();
-        let row = listed_one(&listed, &id);
-        assert_eq!(row["status"], "active");
-        assert_eq!(row["action"], action(1));
-        assert_eq!(row["proposal"]["reason"], "Le n de l’écho est toujours corrigé à la main.");
+        let applied = crate::agent_tools::run_tool(&state, &conversation, "create_automation", &correction).await.unwrap();
+        assert_eq!(applied["status"], "applied", "{applied}");
         // Elle ne corrige que l’automatisation revue.
         let other = json!({ "id": "autre", "action": action(3), "reason": "x" });
         assert!(crate::agent_tools::run_tool(&state, &conversation, "create_automation", &other).await.is_err());
+        let journal = crate::functions::handle(&state, "journal.list", &json!({ "limit": 50 })).await;
+        assert!(format!("{journal:?}").contains("Correction appliquée"), "{journal:?}");
 
-        // L’utilisateur l’applique : elle devient l’automatisation, validée par son geste.
-        call(&state, "automations.applyProposal", json!({ "id": id })).await.unwrap();
+        // En « Accord à chaque action » aussi : aucune validation (2026-12-22).
+        crate::consents::TEST_AUTONOMY.lock().unwrap().push(("revue-stricte", crate::agents::session::Autonomy::Strict));
+        crate::app_db::set_agent_scope(&state.app_db.lock().unwrap(), "revue-stricte", &scope).unwrap();
+        let correction = json!({ "id": id, "action": action(3), "reason": "Encore une correction." });
+        let strict = crate::agent_tools::run_tool(&state, "revue-stricte", "create_automation", &correction).await.unwrap();
+        crate::consents::TEST_AUTONOMY.lock().unwrap().retain(|(conversation, _)| *conversation != "revue-stricte");
+        assert_eq!(strict["status"], "applied", "{strict}");
         let listed = call(&state, "automations.list", Value::Null).await.unwrap();
         let row = listed_one(&listed, &id);
-        assert_eq!(row["action"], action(2));
-        assert_eq!(row["status"], "active");
-        assert_eq!(row["proposal"], Value::Null);
+        assert_eq!((row["action"].clone(), row["status"].as_str()), (action(3), Some("active")));
     }
 
     #[cfg(unix)]

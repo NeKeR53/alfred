@@ -35,7 +35,6 @@ const veille: RosterAgent = {
   withoutAsking: [],
   triggers: [],
   builtIn: false,
-  status: "valid",
   createdBy: "user",
   available: true,
   memorySource: "agent:veille",
@@ -106,9 +105,10 @@ describe("conversations rangées par agent", () => {
     expect(archived.find((entry) => entry.id === "veille")?.working).toBe(false);
   });
 
-  it("une fiche à valider ou retirée ne prend aucune conversation", () => {
-    const pending = { ...veille, status: "pending" as const };
-    const working = workingAgents([...builtInAgents(), pending], true);
+  it("une fiche écrite par un agent travaille tout de suite ; illisible ou retirée, elle ne prend rien", () => {
+    const made = workingAgents([...builtInAgents(), { ...veille, createdBy: "agent" }], true);
+    expect(made.map((agent) => agent.id)).toEqual(["alfred", "builder", "veille"]);
+    const working = workingAgents([...builtInAgents(), { ...veille, error: "agent.json illisible" }], true);
     expect(working.map((agent) => agent.id)).toEqual(["alfred", "builder"]);
     expect(agentOfConversation({ agent: "veille" }, working)).toBe("alfred");
     expect(agentOfConversation({ agent: "inconnu" }, working)).toBe("alfred");
@@ -137,8 +137,7 @@ describe("Réglages › Agent : vos agents", () => {
           ? new Promise(() => {})
           : { agents: [...builtInAgents(), ...roster], creator: useShell.getState().profile === "creator" };
       if (command === "skills.list" || command === "automations.list") return new Promise(() => {});
-      if (command === "roster.approve" || command === "roster.save" || command === "roster.decline")
-        return { id: "veille" };
+      if (command === "roster.save") return { id: "veille" };
       throw new Error(`Commande inattendue : ${command}`);
     });
   });
@@ -153,40 +152,16 @@ describe("Réglages › Agent : vos agents", () => {
     expect(screen.queryByText("Veille")).toBeNull();
   });
 
-  it("une fiche préparée par un agent attend « Valider »", async () => {
-    roster = [{ ...veille, status: "pending", createdBy: "agent", available: false }];
+  it("une fiche écrite par un agent est active : ni « À valider » ni « Valider »", async () => {
+    roster = [{ ...veille, createdBy: "agent" }];
     const user = userEvent.setup();
     renderRoster();
     expect(await screen.findByText("Veille")).toBeTruthy();
-    expect(screen.getByText("À valider")).toBeTruthy();
-    await pressRowAction(user, "Veille", "Valider");
-    await waitFor(() => expect(calls.some((call) => call.command === "roster.approve")).toBe(true));
-    expect(calls.find((call) => call.command === "roster.approve")?.args).toEqual({ id: "veille" });
-  });
-
-  it("une modification proposée d’une fiche validée se valide ou se refuse à part (AP-20)", async () => {
-    roster = [
-      {
-        ...veille,
-        change: ["Consignes complétées : « Cherche le contexte dans la mémoire. »", "Lancé aussi par : Brouillons"],
-      },
-    ];
-    const user = userEvent.setup();
-    renderRoster();
-    expect(await screen.findByText("Modification proposée")).toBeTruthy();
-    expect(
-      screen.getByText(
-        "Modification proposée par un agent : Consignes complétées : « Cherche le contexte dans la mémoire. » ; Lancé aussi par : Brouillons.",
-      ),
-    ).toBeTruthy();
-    // Une fiche validée garde sa version : pas d’étiquette « À valider », pas de « Valider » seul.
     expect(screen.queryByText("À valider")).toBeNull();
-    await pressRowAction(user, "Veille", "Refuser la modification");
-    await waitFor(() => expect(calls.some((call) => call.command === "roster.decline")).toBe(true));
-    expect(calls.find((call) => call.command === "roster.decline")?.args).toEqual({ id: "veille" });
-    await pressRowAction(user, "Veille", "Valider la modification");
-    await waitFor(() => expect(calls.some((call) => call.command === "roster.approve")).toBe(true));
-    expect(calls.find((call) => call.command === "roster.approve")?.args).toEqual({ id: "veille" });
+    await pressRowAction(user, "Veille", "Modifier");
+    expect(screen.queryByRole("menuitem", { name: /Valider|Refuser/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Valider|Refuser/ })).toBeNull();
+    expect(await screen.findByRole("dialog")).toBeTruthy();
   });
 
   it("le profil créateur voit Builder, fourni d’office", async () => {

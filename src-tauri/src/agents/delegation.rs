@@ -29,9 +29,9 @@
 //!   rend son tour annulé sans la relancer ; le résultat de l’outil lui suffit.
 //! - Périmètre (AP-22 à AP-26, `docs/agents-et-pastille.md`) : le délégué d’un agent à fiche est cet agent, rattaché
 //!   par le cœur (`attach`) : skills, dossiers, capacités, permissions et carnet de sa fiche, harnais et modèle de sa
-//!   coordinatrice, et son autonomie (AP-68). Seul Alfred confie une tâche à un autre agent (`agent`). Un délégué
+//!   coordinatrice, et son autonomie (AP-68). Toute conversation, sauf une page, confie une tâche à un autre agent (`agent`). Un délégué
 //!   ne délègue pas et n’a pas de fil à lui (`refuses_delegate`) ; le reste lui est ouvert, comme à sa coordinatrice.
-//!   Un passage d’automatisation délègue au plus `MAX_PASSAGE_TASKS` tâches, dans son périmètre ; il les attend
+//!   Un passage d’automatisation délègue dans son périmètre, sans plafond (retiré le 2026-12-22) ; il les attend
 //!   (`task_status` avec `wait`) et elles s’arrêtent avec lui (`passage_ended`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -62,8 +62,6 @@ const STOPPED_REASON: &str = "Interrompue : Alfred s’est arrêté pendant la t
 const STOPPED_BY_COORDINATOR: &str = "Arrêtée par la coordinatrice.";
 /// Statuts d’une tâche qui travaille ou va travailler.
 const WORKING: &[&str] = &["waiting", "ready", "running", "interrupted"];
-/// Tâches qu’un passage d’automatisation peut confier, tous lots compris (AP-25).
-pub const MAX_PASSAGE_TASKS: i64 = 5;
 /// Attente la plus longue d’un appel `task_status` avec `wait`, en secondes : sous le délai d’une commande des
 /// harnais (deux minutes pour Claude Code), l’agent la répète.
 const MAX_WAIT_SECONDS: u64 = 90;
@@ -527,7 +525,8 @@ struct Perimeter {
     agent: Option<String>,
     /// Automatisation dont un passage délègue : ses délégués gardent les limites du passage (A-15).
     passage: Option<String>,
-    /// Seule une conversation d’Alfred ouverte par l’utilisateur confie une tâche à un autre agent (AP-8).
+    /// La conversation confie une tâche à un autre agent : toute conversation, sauf une page (passage obligé par Alfred
+    /// retiré le 2026-12-22, `docs/garde-fous.md`).
     entrusts: bool,
 }
 
@@ -536,7 +535,7 @@ impl Perimeter {
         let agent = crate::agent_roster::agent_of(state, coordinator);
         let fiche = agent != crate::agent_roster::ALFRED && agent != crate::agent_roster::BUILDER;
         Perimeter {
-            entrusts: agent == crate::agent_roster::ALFRED && scope.is_none(),
+            entrusts: scope.is_none() || passage_of(scope).is_some(),
             passage: passage_of(scope),
             agent: fiche.then_some(agent),
         }
@@ -545,7 +544,7 @@ impl Perimeter {
     /// Agent à qui la coordinatrice confie la tâche, s’il n’est ni Alfred ni elle-même.
     fn entrusted<'a>(&self, task: &'a TaskInput) -> Option<&'a str> {
         let agent = task.agent.as_deref()?;
-        (self.entrusts && agent != crate::agent_roster::ALFRED).then_some(agent)
+        (self.entrusts && agent != crate::agent_roster::ALFRED && self.agent.as_deref() != Some(agent)).then_some(agent)
     }
 
     fn check(&self, task: &TaskInput) -> AppResult<()> {
@@ -557,7 +556,7 @@ impl Perimeter {
             return Err(AppError::new(if self.passage.is_some() || self.agent.is_none() {
                 format!("« {key} » : cette conversation ne confie pas de tâche à l’agent « {agent} ». Ses délégués restent dans son périmètre : retire `agent`.")
             } else {
-                format!("« {key} » : seul Alfred confie une tâche à l’agent « {agent} ». Demande-la-lui par `alfred request_mission --agent {agent} --mission \"…\" --reason \"…\"`. `delegate` ne lance que tes propres délégués, sans `agent`.")
+                format!("« {key} » : cette conversation ne confie pas de tâche à l’agent « {agent} ». Retire `agent`.")
             }));
         }
         if self.agent.is_some() || self.passage.is_some() {
@@ -733,17 +732,7 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
             return Err(AppError::new(format!("« {} » : {}", task.key, crate::agent_roster::WORKER_IS_NATIVE)));
         }
     }
-    if let Some(passage) = &perimeter.passage {
-        let used: i64 = db.query_row(
-            "SELECT count(*) FROM _alfred_agent_tasks WHERE coordinator = ?1 AND passage = ?2 AND passage_done = 0",
-            params![coordinator, passage],
-            |row| row.get(0),
-        )?;
-        if used + tasks.len() as i64 > MAX_PASSAGE_TASKS {
-            return Err(AppError::new(format!(
-                "Un passage d’automatisation confie {MAX_PASSAGE_TASKS} tâches au plus (déjà {used}) : fais le reste toi-même."
-            )));
-        }
+    if perimeter.passage.is_some() {
         open_passages().lock().map_err(|_| AppError::new("La délégation est indisponible."))?.insert(coordinator.to_owned());
     }
     // Tâche confiée par Alfred à un autre agent : il peut travailler, et son harnais vaut pour ce que la tâche ne
@@ -843,7 +832,7 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
                 now,
                 harness.effort,
                 task.module,
-                perimeter.agent.as_deref().or(perimeter.entrusted(task)),
+                perimeter.entrusted(task).or(perimeter.agent.as_deref()),
                 perimeter.passage,
                 asked_in,
             ],
@@ -854,13 +843,19 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
     crate::pill::activities::entrusted(coordinator);
     // Le départ se voit dans le fil d’Alfred : à qui, et quoi (AP-46).
     if perimeter.entrusts {
+        let from = crate::agent_roster::agent_of(state, coordinator);
         for task in &tasks {
+            let entrusted = perimeter.entrusted(task);
+            // Les délégués d’un agent à fiche sont lui-même : pas de trace de mission (AP-22).
+            if from != crate::agent_roster::ALFRED && entrusted.is_none() {
+                continue;
+            }
             // Le choix d’Alfred sur une demande de la pastille apprend à l’aiguilleur (AP-91).
-            if let Some(agent) = perimeter.entrusted(task) {
+            if let (Some(agent), true) = (entrusted, from == crate::agent_roster::ALFRED) {
                 crate::learned::pastille::entrusted(coordinator, agent);
             }
-            let to = perimeter.entrusted(task).unwrap_or(crate::agent_traces::WORKER);
-            crate::agent_traces::record(state, crate::agent_traces::Kind::Mission, crate::agent_roster::ALFRED, to, &format!("« {} »\n{}", task.key, task.goal));
+            let to = entrusted.unwrap_or(crate::agent_traces::WORKER);
+            crate::agent_traces::record(state, crate::agent_traces::Kind::Mission, &from, to, &format!("« {} »\n{}", task.key, task.goal));
         }
     }
     Ok(json!({
@@ -1117,7 +1112,7 @@ fn claim_with(
             }
             continue;
         }
-        // L’agent qui mène la tâche ne peut plus travailler (fiche retirée, à valider) : le délégué ne part pas, plutôt
+        // L’agent qui mène la tâche ne peut plus travailler (fiche retirée, illisible) : le délégué ne part pas, plutôt
         // que de partir sans sa fiche.
         if let Some(Err(error)) = task["agent"].as_str().map(|agent| crate::agent_roster::usable(state, agent)) {
             db.execute("UPDATE _alfred_agent_tasks SET status = 'running', updated_at = ?2 WHERE id = ?1", params![id, now_ms()])?;
@@ -1158,7 +1153,9 @@ fn claim_with(
         if task["thread"] == true {
             let agent = task["agent"].as_str().unwrap_or_default().to_owned();
             task["agentName"] = json!(agent_name(state, &agent));
-            task["rules"] = json!(crate::agent_roster::mission_rules(&agent));
+            let from = crate::agent_roster::agent_of(state, &coordinator);
+            let from = if from == crate::agent_roster::ALFRED { "Alfred".to_owned() } else { agent_name(state, &from) };
+            task["rules"] = json!(crate::agent_roster::mission_rules(&agent, &from));
         }
         let asked = autonomy_of(task["mode"].as_str().unwrap_or_default());
         // Même mode que sa coordinatrice (AP-68) ; un module garde le sien.
@@ -1347,12 +1344,12 @@ pub fn report(state: &AppState, id: &str, contract: &Value, full: &str) -> AppRe
     // Module secret et coordinatrice sur un modèle public : le statut seul, le résultat reste chez le délégué.
     let kept = kept_result(state, &coordinator, module.as_deref());
     let mut message = format!("Rapport de la tâche déléguée « {key} » : {status}.\n\n{}", kept.as_deref().unwrap_or(&summary));
-    // Compte rendu d’une mission confiée par Alfred à un agent (AP-8) : une ligne repliée dans le fil d’Alfred
-    // (AP-16). Le délégué d’un agent à fiche (lui-même, AP-22) n’en laisse pas.
-    let entrusted = || crate::agent_roster::agent_of(state, &coordinator) == crate::agent_roster::ALFRED;
-    if let Some(agent) = agent.as_deref().filter(|agent| *agent != crate::agent_roster::ALFRED && entrusted()) {
+    // Compte rendu d’une mission confiée à un autre agent (AP-8), par Alfred ou par un agent : une ligne repliée dans
+    // le fil de qui l’a confiée (AP-16). Le délégué d’un agent à fiche (lui-même, AP-22) n’en laisse pas.
+    let from = crate::agent_roster::agent_of(state, &coordinator);
+    if let Some(agent) = agent.as_deref().filter(|agent| *agent != crate::agent_roster::ALFRED && **agent != from) {
         let text = format!("« {key} » : {status}.\n{}", kept.as_deref().unwrap_or(&summary));
-        crate::agent_traces::record(state, crate::agent_traces::Kind::MissionReport, agent, crate::agent_roster::ALFRED, &text);
+        crate::agent_traces::record(state, crate::agent_traces::Kind::MissionReport, agent, &from, &text);
     }
     // La réponse entière part avec le rapport (AP-54) : sans elle, la coordinatrice ne saurait dire que « c’est fait ».
     let (answer, cut) = answer_of(full);
@@ -1775,7 +1772,7 @@ pub fn tools() -> Vec<Value> {
     vec![
         tool(
             "delegate",
-            "Confie de 1 à 50 tâches à d’autres agents. Chaque tâche : `key` unique, `goal` (objectif complet : le délégué ne voit pas cette conversation ; n’y nomme un skill que si l’utilisateur a demandé explicitement de faire la tâche avec ce skill, sans recopier son contenu ni son chemin), `path` (sous-dossier de ton dossier) ou `folder` ({ id, path } d’un dossier accordé au module), `mode` (« espace-de-travail » par défaut, ou « complet »), `dependsOn` (clés du lot), `provider`, `model` et `effort` facultatifs (par défaut : ceux de ta conversation), `module` (travail sur un module qui a son propre modèle ou qui est secret : le délégué prend le harnais, le modèle et l’effort du module et n’atteint que ce module ; une erreur `module-model` te le demande). Le lot est validé en entier ; une tâche part quand ses dépendances ont réussi. `requestId` rend la même réponse si tu répètes la demande. Termine ton tour ensuite : tu seras relancé avec chaque rapport. À utiliser pour plusieurs parties indépendantes (plusieurs modules), ou pour le travail d’un module qui a son propre modèle ; sinon, pas pour une seule tâche ni un petit travail. Alfred, lui, confie avec `send_to_agent` : il suffit pour une tâche. Seul Alfred confie une tâche à un autre agent (`agent`) ; un agent à fiche ne lance que ses propres délégués, dans son périmètre (sans `provider`, `model`, `module` ni `agent`). Un délégué ne délègue pas. Un passage d’automatisation confie 5 tâches au plus et les attend (`task_status --wait`).",
+            "Confie de 1 à 50 tâches à d’autres agents. Chaque tâche : `key` unique, `goal` (objectif complet : le délégué ne voit pas cette conversation ; n’y nomme un skill que si l’utilisateur a demandé explicitement de faire la tâche avec ce skill, sans recopier son contenu ni son chemin), `path` (sous-dossier de ton dossier) ou `folder` ({ id, path } d’un dossier accordé au module), `mode` (« espace-de-travail » par défaut, ou « complet »), `dependsOn` (clés du lot), `provider`, `model` et `effort` facultatifs (par défaut : ceux de ta conversation), `module` (travail sur un module qui a son propre modèle ou qui est secret : le délégué prend le harnais, le modèle et l’effort du module et n’atteint que ce module ; une erreur `module-model` te le demande). Le lot est validé en entier ; une tâche part quand ses dépendances ont réussi. `requestId` rend la même réponse si tu répètes la demande. Termine ton tour ensuite : tu seras relancé avec chaque rapport. À utiliser pour plusieurs parties indépendantes (plusieurs modules), ou pour le travail d’un module qui a son propre modèle ; sinon, pas pour une seule tâche ni un petit travail. Pour une seule mission à un autre agent, `send_to_agent` suffit. Un agent à fiche confie aussi à un autre agent (`agent`) ; ses propres délégués restent dans son périmètre (sans `provider`, `model` ni `module`). Un délégué ne délègue pas. Un passage d’automatisation attend ses tâches (`task_status --wait`).",
             json!({
                 "requestId": { "type": "string" },
                 "tasks": { "type": "array", "minItems": 1, "maxItems": 50, "items": { "type": "object",

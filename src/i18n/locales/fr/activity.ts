@@ -27,10 +27,9 @@ export const activity = {
   accept: "Accepter",
   noDescription: "Sans description.",
   scriptWrites:
-    "Il écrit chez un service. Accepté, une page ou une automatisation pourra le lancer sans vous demander, dans son état actuel.",
-  scriptReads:
-    "Il lit seulement. Accepté, une page ou une automatisation pourra le lancer sans vous demander, dans son état actuel.",
-  scriptAfterwards: "Une modification le remet à valider. Retiré, la fonction et son fichier sont supprimés du module.",
+    "Il écrit chez un service. Accepté, une page ou une automatisation pourra le lancer sans vous demander.",
+  scriptReads: "Il lit seulement. Accepté, une page ou une automatisation pourra le lancer sans vous demander.",
+  scriptAfterwards: "Retiré, la fonction et son fichier sont supprimés du module.",
 
   freshnessTitle: (name: string) => `Fraîcheur de « ${name} »`,
   freshnessDescription:
@@ -134,10 +133,6 @@ export const activity = {
     runNotStarted: (name: string) => `${name} : le passage n’a pas démarré`,
     notResumed: "L’automatisation n’a pas repris",
     notPaused: "L’automatisation n’a pas été mise en pause",
-    validate: "Valider",
-    validateTitle: (name: string) => `Valider « ${name} » ?`,
-    validateConfirm: "Valider et activer",
-    notValidated: "L’automatisation n’a pas été validée",
     rerun: "Relancer",
     runNow: "Exécuter maintenant",
     runInProgress: "Un passage est en cours.",
