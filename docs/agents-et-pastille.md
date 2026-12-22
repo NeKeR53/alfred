@@ -2930,6 +2930,7 @@ un texte. Le socle porte les formes (D-805 à D-815) ; Alfred retire les phrases
 - **Modules déjà écrits.** Leur `description` passe dans le « ? », ou au pied d’une liste, et la console de la page le dit. Aucun module
   n’est à modifier pour marcher.
 - **Où.** `src/features/activity`, `src/features/settings`, `src/features/roster/NewAgentPage.tsx`, `src/runtime/socleCompat.tsx`.
+
 ### AP-106. La conversation : le travail sur une ligne, tout le reste sur la saisie
 
 Maquette validée par Alexandre le 2026-12-22. Le socle porte le dessin (D-740 à D-749) ; Alfred donne le contenu.
