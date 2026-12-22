@@ -22,6 +22,7 @@
 pub mod calibrate;
 pub mod depart;
 pub mod head;
+pub mod journal;
 pub mod model;
 pub mod pastille;
 pub mod store;
@@ -182,7 +183,8 @@ fn keep_read(state: &AppState, id: &str, key: String, kept: Kept) -> AppResult<(
 /// La dernière prédiction faite pour une demande, comparée ensuite au choix d’Alfred ou à la correction.
 struct Predicted {
     choice: String,
-    auto: bool,
+    /// Partie seule chez cet agent (`routed`).
+    routed: bool,
     shadow: bool,
 }
 
@@ -307,7 +309,7 @@ pub fn decide(state: &AppState, id: &str, text: &str) -> AppResult<Decided> {
     };
     predictions().insert(
         (memory_key(state, id)?, store::normal(text)),
-        Predicted { choice: decided.choice.clone(), auto: decided.auto(), shadow },
+        Predicted { choice: decided.choice.clone(), routed: false, shadow },
     );
     Ok(decided)
 }
@@ -318,8 +320,8 @@ pub fn decide(state: &AppState, id: &str, text: &str) -> AppResult<Decided> {
 
 /// Note un exemple : `text`, des mots de l’utilisateur, vaut `label`. Les appelants n’en passent pas d’autres (demande
 /// de la pastille, correction pendant une demande de l’utilisateur). Mesure l’accord avec la dernière prédiction, puis relance l’apprentissage en
-/// arrière-plan.
-pub fn learn(state: &AppState, id: &str, text: &str, label: &str, source: Source) -> AppResult<()> {
+/// arrière-plan. Rend la source retenue : un choix d’Alfred qui contredit la prédiction est une correction.
+pub fn learn(state: &AppState, id: &str, text: &str, label: &str, source: Source) -> AppResult<Source> {
     let text = text.trim();
     if text.is_empty() || text.chars().count() > MAX_TEXT {
         return Err(AppError::new(format!("Décision apprise : le texte est vide ou dépasse {MAX_TEXT} caractères.")));
@@ -347,7 +349,8 @@ pub fn learn(state: &AppState, id: &str, text: &str, label: &str, source: Source
             measures.shadow_compared += 1;
             measures.shadow_agreed += u64::from(agreed);
         }
-        if predicted.auto && source == Source::Correction && !agreed {
+        // Une seule fois par demande, et seulement si elle était partie seule.
+        if predicted.routed && !agreed {
             measures.corrected += 1;
         }
         log::info!(
@@ -361,11 +364,16 @@ pub fn learn(state: &AppState, id: &str, text: &str, label: &str, source: Source
     }
     store.save_measures(&measures)?;
     schedule_fit(state, id);
-    Ok(())
+    Ok(source)
 }
 
 /// Une demande routée seule : comptée, pour mesurer les corrections qui suivent.
-pub fn routed(state: &AppState, id: &str) {
+pub fn routed(state: &AppState, id: &str, text: &str) {
+    if let Ok(key) = memory_key(state, id) {
+        if let Some(predicted) = predictions().get_mut(&(key, store::normal(text))) {
+            predicted.routed = true;
+        }
+    }
     if let Ok(store) = store(state, id) {
         let mut measures = store.measures();
         measures.routed += 1;
@@ -488,6 +496,7 @@ pub fn fit(state: &AppState, id: &str) -> AppResult<Report> {
         }
     }
     report.ms = started.elapsed().as_millis() as u64;
+    let has_head = head.is_some();
     let trained = Trained { asked, head, calibration, report: report.clone() };
     store.save_trained(&trained)?;
     store.save_reads(&reads)?;
@@ -497,6 +506,10 @@ pub fn fit(state: &AppState, id: &str) -> AppResult<Report> {
     loaded.trained = Some(Some(Arc::new(trained)));
     loaded.reads = Some(reads);
     drop(memory);
+    if id == pastille::ID && has_head {
+        let taken = active.iter().map(|example| (store::normal(&example.text), example.label.clone())).collect();
+        journal::learned(state, &taken, &report);
+    }
     log::info!(
         "Décision apprise {id} : {} exemples ({} écartés), {}, validation croisée {}, moteur seul {}, en {} ms",
         report.examples,
@@ -603,6 +616,8 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             }
             Ok(json!({ "decisions": listed["decisions"] }))
         }).await),
+        // Le journal de l’aiguilleur, pour le fil d’Alfred : une seule lecture.
+        "learned.journal" => Some(blocking(journal::read).await),
         "learned.decide" => Some(blocking(decide_command).await),
         "learned.model" => Some(blocking(|state, _| Ok(model::status(state))).await),
         "learned.download" => Some(match crate::pill::shared() {

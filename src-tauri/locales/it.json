@@ -578,6 +578,7 @@
   "Condition « {text} » : {0} {CONDITION_HELP}": "Condizione «{text}»: {0} {CONDITION_HELP}",
   "Condition d’exception : {0}": "Condizione di eccezione: {0}",
   "Condition invalide : « {text} ». {CONDITION_HELP}": "Condizione non valida: «{text}». {CONDITION_HELP}",
+  "Confié à {name} par Alfred, qui corrige l’aiguilleur de la pastille : « {text} »": "Affidato a {name} da Alfred, che corregge lo smistatore della bolla: «{text}»",
   "Confié à {name} par l’aiguilleur de la pastille : « {text} »": "Affidato a {name} dallo smistatore della bolla: «{text}»",
   "Confie la mission à un autre agent que toi et que le demandeur.": "Affida la missione a un agente diverso da te e dal richiedente.",
   "Connexion": "Connessione",

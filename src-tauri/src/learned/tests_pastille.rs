@@ -130,7 +130,7 @@ async fn the_pastille_works_when_the_model_never_answers() {
 async fn without_the_model_alfred_takes_the_request_and_the_failure_is_no_choice() {
     let (state, _dir) = agents_only();
     // Aucun faux : le vrai modèle manque dans les tests.
-    assert!(pastille::route(&state, "Lis mes mails").await.is_none());
+    assert!(pastille::route(&state, "Lis mes mails").await.target.is_none());
     let error = crate::blocking::run(|| decide(&state, pastille::ID, "Lis mes mails")).unwrap_err();
     assert!(error.message.contains("pas installé"), "{}", error.message);
     assert!(decide(&state, "messagerie/tri", "x").unwrap_err().message.contains("Aucune décision apprise"));
@@ -227,7 +227,7 @@ async fn alfred_corrects_only_a_recent_request_of_the_user() {
     let (state, _dir) = with_agents();
     teach(&state);
     fit(&state, pastille::ID).unwrap();
-    let routed = pastille::route(&state, "Lis les mails de Paul").await;
+    let routed = pastille::route(&state, "Lis les mails de Paul").await.target;
     assert_eq!(routed.map(|target| target.id), Some("mails".to_string()));
     let refused = pastille::correct_by_tool(&state, "c-alfred", &json!({ "text": "Un texte jamais dit", "choice": "agenda" })).unwrap_err();
     assert!(refused.message.contains("mots exacts"), "{}", refused.message);
@@ -275,7 +275,7 @@ async fn start_examples_route_from_the_first_day_and_alfred_writes_better_ones()
     assert_eq!((decided.choice.as_str(), decided.route), ("mails", "auto"), "{decided:?}");
     assert_eq!(decide(&state, pastille::ID, "Une blague, vite").unwrap().choice, "alfred");
     assert!(examples(&state).is_empty(), "les exemples de départ ne sont jamais rangés avec les vrais");
-    assert_eq!(pastille::route(&state, "Lis les mails de Paul").await, None, "le repli de la fiche ne route jamais seul");
+    assert_eq!(pastille::route(&state, "Lis les mails de Paul").await.target, None, "le repli de la fiche ne route jamais seul");
 
     // Alfred écrit les exemples de Mails d’après sa fiche ; sa consigne de pastille le lui demande.
     let missing = pastille::missing_examples(&state);
@@ -293,6 +293,139 @@ async fn start_examples_route_from_the_first_day_and_alfred_writes_better_ones()
     assert_eq!(mails.len(), 8, "{mails:?}");
     let refit = fit(&state, pastille::ID).unwrap();
     assert_ne!(refit.start_key, report.start_key, "de nouveaux exemples de départ : la tête réapprend");
-    assert_eq!(pastille::route(&state, "Lis les mails de Paul").await.map(|target| target.id), Some("mails".into()), "exemples écrits par Alfred : la demande part seule");
+    assert_eq!(pastille::route(&state, "Lis les mails de Paul").await.target.map(|target| target.id), Some("mails".into()), "exemples écrits par Alfred : la demande part seule");
 }
 
+
+/// Un tour de la pastille avec l’aiguilleur sûr de lui : la demande part chez Mails, qui répond.
+async fn sent_alone(state: &Arc<AppState>, text: &str) {
+    let said = crate::pill::questions::Said { words: Some(text.into()), mockup: None };
+    let send = crate::pill::send(state, 1, None, text.into(), None, vec![], said);
+    let reply = json!({ "conversation": "c-mails", "status": "done", "text": "Fait." });
+    let (_, seen) = tokio::join!(send, shell(state, vec![reply], |_| {}));
+    assert_eq!(seen[0]["conversation"], "agent:mails", "{}", seen[0]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_returned_request_counts_as_one_correction() {
+    let (state, _dir) = with_agents();
+    teach(&state);
+    fit(&state, pastille::ID).unwrap();
+    let text = "Lis les mails de Zoé";
+    let said = crate::pill::questions::Said { words: Some(text.into()), mockup: None };
+    let send = crate::pill::send(&state, 1, None, text.into(), None, vec![], said);
+    let replies = vec![
+        json!({ "conversation": "c-mails", "status": "done", "text": "" }),
+        json!({ "conversation": "c-alfred", "status": "done", "text": "C’est confié à Agenda." }),
+    ];
+    let shell_state = state.clone();
+    tokio::join!(send, shell(&state, replies, move |request| {
+        if request["conversation"] == "agent:mails" {
+            crate::agent_roster::bind(&shell_state, "c-mails", "mails").unwrap();
+            pastille::reroute(&shell_state, "c-mails").unwrap();
+        } else {
+            pastille::entrusted(request["conversation"].as_str().unwrap(), "agenda");
+        }
+    }));
+    let measures = store(&state, pastille::ID).unwrap().measures();
+    assert_eq!((measures.routed, measures.corrected), (1, 1), "{measures:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_sent_again_by_alfred_is_not_a_route_of_the_router() {
+    let (state, _dir) = with_agents();
+    teach(&state);
+    fit(&state, pastille::ID).unwrap();
+    sent_alone(&state, "Lis les mails de Léon").await;
+    pastille::correct_by_tool(&state, "c-alfred", &json!({ "text": "Lis les mails de Léon", "choice": "agenda" })).unwrap();
+    let seen = shell(&state, vec![json!({ "conversation": "c-agenda", "status": "done", "text": "Fait." })], |_| {}).await;
+    assert_eq!(seen[0]["conversation"], "agent:agenda", "la demande repart");
+    let measures = store(&state, pastille::ID).unwrap().measures();
+    assert_eq!((measures.routed, measures.corrected), (1, 1), "{measures:?}");
+    let told: Vec<String> = crate::agent_traces::list(&state, 100)
+        .unwrap()
+        .iter()
+        .filter(|trace| trace["kind"] == "mission")
+        .map(|trace| trace["text"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(told.len(), 2, "{told:?}");
+    assert!(told[0].contains("par l’aiguilleur"), "{told:?}");
+    assert!(!told[1].contains("par l’aiguilleur"), "Alfred a choisi : {told:?}");
+}
+
+fn journal_of(state: &AppState) -> Vec<Value> {
+    journal::read(state, &json!({})).unwrap()["entries"].as_array().unwrap().clone()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_journal_follows_a_request_sent_alone_then_corrected() {
+    let (state, _dir) = with_agents();
+    teach(&state);
+    fit(&state, pastille::ID).unwrap();
+    sent_alone(&state, "Lis les mails de Nina").await;
+    let line = journal_of(&state).remove(0);
+    assert_eq!((line["status"].as_str(), line["proposed"]["name"].as_str()), (Some("solo"), Some("Mails")), "{line}");
+    assert_eq!((&line["choice"], &line["same"], &line["turn"]), (&Value::Null, &Value::Null, &Value::Null), "personne ne l’a vérifiée : {line}");
+    assert_eq!(line["solo"], json!({ "count": 1, "corrected": 0 }));
+    let traces = crate::agent_traces::list(&state, 100).unwrap();
+    assert!(traces.iter().any(|trace| trace["id"] == line["trace"] && trace["kind"] == "mission"), "{line}");
+
+    pastille::correct_by_tool(&state, "c-alfred", &json!({ "text": "Lis les mails de Nina", "choice": "agenda" })).unwrap();
+    let line = journal_of(&state).remove(0);
+    assert_eq!((line["correction"]["by"]["name"].as_str(), line["correction"]["to"][0]["name"].as_str()), (Some("Alfred"), Some("Agenda")), "{line}");
+    assert_eq!((&line["same"], &line["weight"], &line["example"]), (&json!(false), &json!(3.0), &json!("kept")));
+    assert_eq!((&line["rate"], &line["solo"]), (&json!({ "same": 0, "of": 1 }), &json!({ "count": 1, "corrected": 1 })));
+    fit(&state, pastille::ID).unwrap();
+    assert_eq!(journal_of(&state)[0]["example"], "learned", "l’apprentissage l’a pris");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_journal_says_when_the_router_trains_or_has_no_model() {
+    let text = "Lis mes mails de mardi";
+    for (state, _dir, status) in [with_agents(), agents_only()].into_iter().zip(["training", "missing"]).map(|((state, dir), status)| (state, dir, status)) {
+        let said = crate::pill::questions::Said { words: Some(text.into()), mockup: None };
+        let send = crate::pill::send(&state, 1, None, text.into(), None, vec![], said);
+        let reply = json!({ "conversation": "c-alfred", "status": "done", "text": "C’est confié à Mails." });
+        let (_, seen) = tokio::join!(send, shell(&state, vec![reply], |request| {
+            pastille::entrusted(request["conversation"].as_str().unwrap(), "mails");
+        }));
+        let line = journal_of(&state).remove(0);
+        assert_eq!(line["status"], status, "{line}");
+        assert_eq!(line["turn"], format!("pill-{}", seen[0]["requestId"].as_str().unwrap()), "la ligne va sous ce message");
+        assert_eq!((line["choice"].as_str(), line["example"].as_str(), line["chosen"][0]["name"].as_str()), (Some("mails"), Some("kept"), Some("Mails")));
+        assert_eq!(line["proposed"].is_null(), status == "missing", "sans modèle, rien n’est proposé ni compté : {line}");
+        assert_eq!(line["rate"]["of"], json!(if status == "missing" { 0 } else { 1 }));
+        assert_eq!(line["error"], Value::Null, "un modèle absent n’est pas une panne");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_reading_completes_its_line_later() {
+    let (state, _dir) = with_agents();
+    model::tests::set_fake(
+        &state,
+        Arc::new(|text, question| {
+            std::thread::sleep(Duration::from_millis(900));
+            Ok(fake_read(text, question))
+        }),
+    );
+    assert!(pastille::route(&state, "Lis mes mails de mai").await.target.is_none());
+    let line = journal_of(&state).remove(0);
+    assert_eq!((&line["status"], &line["proposed"]), (&json!("slow"), &Value::Null));
+    let started = Instant::now();
+    while journal_of(&state)[0]["proposed"].is_null() && started.elapsed() < Duration::from_secs(10) {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let line = journal_of(&state).remove(0);
+    assert!(line["proposed"]["id"].is_string() && line["confidence"].is_number(), "{line}");
+    assert_eq!(line["status"], "slow", "elle est restée trop lente");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_broken_reading_is_said_in_the_line() {
+    let (state, _dir) = with_agents();
+    model::tests::set_fake(&state, Arc::new(|_, _| Err(AppError::new("lecture interrompue"))));
+    assert!(pastille::route(&state, "Lis mes mails de juin").await.target.is_none());
+    let line = journal_of(&state).remove(0);
+    assert_eq!((line["status"].as_str(), line["error"].as_str()), (Some("failed"), Some("lecture interrompue")));
+}

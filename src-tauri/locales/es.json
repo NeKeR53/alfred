@@ -578,6 +578,7 @@
   "Condition « {text} » : {0} {CONDITION_HELP}": "Condición «{text}»: {0} {CONDITION_HELP}",
   "Condition d’exception : {0}": "Condición de excepción: {0}",
   "Condition invalide : « {text} ». {CONDITION_HELP}": "Condición no válida: «{text}». {CONDITION_HELP}",
+  "Confié à {name} par Alfred, qui corrige l’aiguilleur de la pastille : « {text} »": "Confiado a {name} por Alfred, que corrige el enrutador de la burbuja: «{text}»",
   "Confié à {name} par l’aiguilleur de la pastille : « {text} »": "Confiado a {name} por el enrutador de la burbuja: «{text}»",
   "Confie la mission à un autre agent que toi et que le demandeur.": "Encarga la misión a otro agente que no seas tú ni el solicitante.",
   "Connexion": "Conexión",

@@ -15,13 +15,15 @@
 //!   et son choix compte comme une correction.
 
 use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use serde_json::{json, Value};
 
+use super::journal::{self, Choice, Entry, Named, Status};
 use super::store::{normal, Source};
-use super::{model, Definition, Owner};
+use super::{model, Decided, Definition, Owner};
 use crate::error::{arg, AppError, AppResult};
 use crate::state::AppState;
 
@@ -84,21 +86,34 @@ pub struct Target {
 /// Une demande de la pastille : ses mots, quand, et où elle est allée.
 #[derive(Clone, Debug)]
 struct Request {
+    /// Sa ligne dans le journal.
+    id: String,
     text: String,
     at: i64,
     /// L’agent qui l’a reçue tout seul (route `auto`), sinon `None` : Alfred.
     routed: Option<Target>,
 }
 
+/// Une demande en cours chez Alfred.
+struct WithAlfred {
+    /// Sa ligne dans le journal.
+    id: String,
+    text: String,
+    started: i64,
+    /// Un agent l’a rendue : le choix d’Alfred est une correction.
+    rerouted: bool,
+}
+
 #[derive(Default)]
 struct Memory {
     recent: VecDeque<Request>,
-    /// Demandes en cours chez Alfred, par conversation : mots, début du tour, et s’il reprend une route refusée.
-    with_alfred: HashMap<String, (String, i64, bool)>,
+    /// Demandes en cours chez Alfred, par conversation.
+    with_alfred: HashMap<String, WithAlfred>,
     /// Agents à qui Alfred a confié une mission, par conversation d’Alfred : (quand, agent).
     entrusted: HashMap<String, Vec<(i64, String)>>,
-    /// Demandes confiées seules, par agent, en cours ; `true` si l’agent a dit qu’elle n’était pas pour lui.
-    routed: HashMap<String, (String, bool)>,
+    /// Demandes confiées seules, en cours, par espace et agent, dans l’ordre : leur ligne du journal, et `true` si
+    /// l’agent a dit qu’elle n’était pas pour lui.
+    routed: HashMap<(PathBuf, String), Vec<(String, bool)>>,
     /// Pannes déjà dites dans le journal.
     told: Vec<String>,
 }
@@ -108,9 +123,9 @@ fn memory() -> std::sync::MutexGuard<'static, Memory> {
     MEMORY.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-fn remember(text: &str, routed: Option<Target>) {
+fn remember(id: &str, text: &str, routed: Option<Target>) {
     let mut memory = memory();
-    memory.recent.push_back(Request { text: text.to_string(), at: now_ms(), routed });
+    memory.recent.push_back(Request { id: id.to_string(), text: text.to_string(), at: now_ms(), routed });
     while memory.recent.len() > RECENT {
         memory.recent.pop_front();
     }
@@ -135,53 +150,125 @@ fn failed(error: &AppError) {
 // Router
 // ---------------------------------------------------------------------------------------------------------------
 
-/// L’agent qui reçoit seul cette demande, ou `None` : Alfred la traite. N’attend jamais plus de [`WAIT`] ; une lecture
-/// plus lente continue en arrière-plan, pour la mesure du mode ombre.
-pub async fn route(state: &Arc<AppState>, text: &str) -> Option<Target> {
-    let routed = choose(state, text).await;
-    remember(text, routed.clone());
-    routed
+/// Ce que l’aiguilleur a fait d’une demande : sa ligne dans le journal, et l’agent qui la reçoit seul (`None` : Alfred
+/// la traite).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Routed {
+    pub request: String,
+    pub target: Option<Target>,
 }
 
-async fn choose(state: &Arc<AppState>, text: &str) -> Option<Target> {
+/// Choisit l’agent qui reçoit seul cette demande. N’attend jamais plus de [`WAIT`] ; une lecture plus lente continue en
+/// arrière-plan et complète la ligne du journal.
+pub async fn route(state: &Arc<AppState>, text: &str) -> Routed {
+    let Chosen { status, decided, error, target, reading } = choose(state, text).await;
+    let request = uuid::Uuid::new_v4().to_string();
+    remember(&request, text, target.clone());
+    crate::blocking::run(|| {
+        let mut entry = Entry::new(&request, now_ms(), text, status);
+        entry.error = error;
+        if let Some(decided) = &decided {
+            entry.proposed = Some(named(state, &decided.choice));
+            entry.confidence = Some(decided.confidence);
+        }
+        if status == Status::Training {
+            if let Some(trained) = super::trained(state, ID).ok().flatten().filter(|trained| trained.report.shadow) {
+                entry.examples = Some(trained.report.examples);
+                entry.min_examples = Some(trained.report.min_examples);
+            }
+        }
+        journal::add(state, entry);
+    });
+    if let Some(reading) = reading {
+        let (state, request) = (state.clone(), request.clone());
+        crate::blocking::spawn(async move {
+            match reading.await {
+                Ok(Ok(decided)) => journal::late(&state, &request, named(&state, &decided.choice), decided.confidence),
+                Ok(Err(error)) => {
+                    failed(&error);
+                    journal::failed(&state, &request, &error.message);
+                }
+                Err(_) => journal::failed(&state, &request, "lecture interrompue"),
+            }
+        });
+    }
+    Routed { request, target }
+}
+
+type Reading = tokio::task::JoinHandle<AppResult<Decided>>;
+
+struct Chosen {
+    status: Status,
+    decided: Option<Decided>,
+    error: Option<String>,
+    target: Option<Target>,
+    /// La lecture qui continue après le délai.
+    reading: Option<Reading>,
+}
+
+impl Chosen {
+    fn without(status: Status) -> Self {
+        Self { status, decided: None, error: None, target: None, reading: None }
+    }
+
+    fn broken(error: &AppError) -> Self {
+        // Le modèle manque : ce n’est pas une panne.
+        if error.message == model::missing_model().message {
+            return Self::without(Status::Missing);
+        }
+        failed(error);
+        Self { error: Some(error.message.clone()), ..Self::without(Status::Failed) }
+    }
+}
+
+async fn choose(state: &Arc<AppState>, text: &str) -> Chosen {
     if !cfg!(test) && model::installed(state).is_none() {
-        return None;
+        let downloading = model::status(state)["status"] == "downloading";
+        return Chosen::without(if downloading { Status::Downloading } else { Status::Missing });
     }
     let cold = !cfg!(test) && !model::warm();
     let (worker, owned) = (state.clone(), text.to_string());
-    let reading = tokio::task::spawn_blocking(move || super::decide(&worker, ID, &owned));
+    let mut reading: Reading = tokio::task::spawn_blocking(move || super::decide(&worker, ID, &owned));
     if cold {
-        // Le processus démarre : la demande ne l’attend pas ; la prédiction servira à la mesure.
-        return None;
+        // Le processus démarre : la demande ne l’attend pas ; la prédiction complétera le journal.
+        return Chosen { reading: Some(reading), ..Chosen::without(Status::Cold) };
     }
-    let decided = match tokio::time::timeout(WAIT, reading).await {
+    let decided = match tokio::time::timeout(WAIT, &mut reading).await {
         Ok(Ok(Ok(decided))) => decided,
-        Ok(Ok(Err(error))) => {
-            failed(&error);
-            return None;
-        }
-        Ok(Err(_)) => {
-            failed(&AppError::new("lecture interrompue"));
-            return None;
-        }
+        Ok(Ok(Err(error))) => return Chosen::broken(&error),
+        Ok(Err(_)) => return Chosen::broken(&AppError::new("lecture interrompue")),
         Err(_) => {
             log::info!("Aiguilleur de la pastille : plus de {} ms, Alfred prend la demande", WAIT.as_millis());
-            return None;
+            return Chosen { reading: Some(reading), ..Chosen::without(Status::Slow) };
         }
     };
-    if !decided.auto() || decided.choice == ALFRED {
-        return None;
+    let undecided = |status: Status, decided: Decided| Chosen { decided: Some(decided), ..Chosen::without(status) };
+    if !decided.auto() {
+        return undecided(if decided.shadow { Status::Training } else { Status::Doubt }, decided);
+    }
+    if decided.choice == ALFRED {
+        return undecided(Status::Alfred, decided);
     }
     // La sortie est vérifiée contre les agents du moment : un agent retiré entre-temps ne reçoit rien.
-    let state = state.clone();
     let choice = decided.choice.clone();
-    let agent = crate::blocking::run(move || {
-        let agents = crate::agent_roster::routable(&state).ok()?;
+    let target = crate::blocking::run(|| {
+        let agents = crate::agent_roster::routable(state).ok()?;
         let agent = agents.iter().find(|agent| agent.id == choice)?;
-        trusted(&state, &agents, agent).then(|| Target { id: agent.id.clone(), name: agent.name.clone() })
-    })?;
-    log::info!("Aiguilleur de la pastille : confiée à {} ({:.0} %, {} ms)", agent.name, decided.confidence * 100.0, decided.ms);
-    Some(agent)
+        trusted(state, &agents, agent).then(|| Target { id: agent.id.clone(), name: agent.name.clone() })
+    });
+    let Some(target) = target else { return undecided(Status::Doubt, decided) };
+    log::info!("Aiguilleur de la pastille : confiée à {} ({:.0} %, {} ms)", target.name, decided.confidence * 100.0, decided.ms);
+    Chosen { target: Some(target), ..undecided(Status::Solo, decided) }
+}
+
+/// Un agent et son nom du moment.
+fn named(state: &AppState, id: &str) -> Named {
+    let name = if id == ALFRED {
+        "Alfred".to_string()
+    } else {
+        crate::agent_roster::find(state, id).ok().flatten().map_or_else(|| id.to_string(), |found| found.definition.name)
+    };
+    Named { id: id.to_string(), name }
 }
 
 /// Vrais exemples d’un agent au-delà desquels l’aiguilleur lui confie seul une demande, même sans exemples écrits
@@ -200,11 +287,22 @@ fn trusted(state: &AppState, agents: &[crate::agent_roster::Routable], agent: &c
     real >= TRUSTED_REAL
 }
 
-/// La consigne jointe à une demande confiée seule à un agent.
-pub fn routed_context() -> Value {
+/// Qui a confié une demande à un agent sans tour d’Alfred : l’aiguilleur, ou Alfred qui le corrige (`learned_correct`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum By {
+    Router,
+    Alfred,
+}
+
+/// La consigne jointe à une demande confiée à un agent sans tour d’Alfred.
+pub fn routed_context(by: By) -> Value {
+    let by = match by {
+        By::Router => "l’aiguilleur d’Alfred",
+        By::Alfred => "Alfred, qui corrige l’aiguilleur",
+    };
     json!({
         "title": "Aiguilleur",
-        "text": "Demande dite par l’utilisateur dans la pastille, confiée directement à toi par l’aiguilleur d’Alfred. Si elle n’est pas pour toi (hors de ton métier), ne la fais pas : `alfred reroute`, puis termine ton tour sans rien dire. Alfred la reprend.",
+        "text": format!("Demande dite par l’utilisateur dans la pastille, confiée directement à toi par {by}. Si elle n’est pas pour toi (hors de ton métier), ne la fais pas : `alfred reroute`, puis termine ton tour sans rien dire. Alfred la reprend."),
     })
 }
 
@@ -239,7 +337,7 @@ pub fn alfred_context(rerouted_from: Option<&str>, missing: &[(String, String)])
     let mut text = String::new();
     if let Some(agent) = rerouted_from {
         text.push_str(&format!(
-            "L’aiguilleur avait confié cette demande à {agent}, qui dit qu’elle n’est pas pour lui. Confie-la au bon agent (`send_to_agent`) ou fais-la toi-même. "
+            "Cette demande avait été confiée à {agent}, qui dit qu’elle n’est pas pour lui. Confie-la au bon agent (`send_to_agent`) ou fais-la toi-même. "
         ));
     }
     if !lines.is_empty() {
@@ -261,8 +359,9 @@ pub fn alfred_context(rerouted_from: Option<&str>, missing: &[(String, String)])
 // ---------------------------------------------------------------------------------------------------------------
 
 /// Une demande de la pastille part chez Alfred.
-pub fn sent_to_alfred(conversation: &str, text: &str, started: i64, rerouted: bool) {
-    memory().with_alfred.insert(conversation.to_string(), (text.to_string(), started, rerouted));
+pub fn sent_to_alfred(conversation: &str, request: &str, text: &str, started: i64, rerouted: bool) {
+    let sent = WithAlfred { id: request.to_string(), text: text.to_string(), started, rerouted };
+    memory().with_alfred.insert(conversation.to_string(), sent);
 }
 
 /// Alfred confie une mission à un agent (`send_to_agent`) depuis sa conversation.
@@ -273,7 +372,7 @@ pub fn entrusted(coordinator: &str, agent: &str) {
     let since = now_ms() - RECENT_MS;
     list.retain(|(at, _)| *at >= since);
     // La demande qu’un agent a rendue part chez celui-ci : la flèche de la pastille suit.
-    let given_back = memory.with_alfred.get(coordinator).filter(|(_, _, rerouted)| *rerouted).map(|(text, _, _)| text.clone());
+    let given_back = memory.with_alfred.get(coordinator).filter(|sent| sent.rerouted).map(|sent| sent.text.clone());
     drop(memory);
     if let Some(text) = given_back {
         crate::pill::follows(&text, agent);
@@ -284,7 +383,7 @@ pub fn entrusted(coordinator: &str, agent: &str) {
 /// cet agent ; aucun, ou plusieurs : `alfred`. Rien si le tour n’a pas abouti.
 pub fn alfred_finished(state: &AppState, asked_in: &str, used: &str, done: bool) {
     let taken = memory().with_alfred.remove(asked_in);
-    let Some((text, started, rerouted)) = taken else { return };
+    let Some(WithAlfred { id, text, started, rerouted }) = taken else { return };
     if !done {
         return;
     }
@@ -306,39 +405,64 @@ pub fn alfred_finished(state: &AppState, asked_in: &str, used: &str, done: bool)
         _ => ALFRED.to_string(),
     };
     let source = if rerouted { Source::Correction } else { Source::Alfred };
-    if let Err(error) = super::learn(state, ID, &text, &label, source) {
+    let learned = super::learn(state, ID, &text, &label, source);
+    if let Err(error) = &learned {
         // Un agent hors des choix (Builder, agent pas encore valide) : pas d’exemple.
         log::info!("Aiguilleur de la pastille : choix d’Alfred non appris : {}", error.message);
     }
+    let choice = Choice {
+        label,
+        chosen: agents.iter().map(|agent| named(state, agent)).collect(),
+        known: learned.is_ok(),
+        weight: learned.ok().map(Source::weight),
+        by_tool: false,
+        rerouted,
+        at: now_ms(),
+    };
+    journal::choose(state, &id, choice);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Corrections
 // ---------------------------------------------------------------------------------------------------------------
 
+fn at_agent(state: &AppState, agent: &str) -> (PathBuf, String) {
+    (state.try_space().map(|space| space.root.clone()).unwrap_or_default(), agent.to_string())
+}
+
 /// Une demande confiée seule part chez son agent.
-pub fn routed_to(agent: &str, text: &str) {
-    memory().routed.insert(agent.to_string(), (text.to_string(), false));
+pub fn routed_to(state: &AppState, agent: &str, request: &str) {
+    memory().routed.entry(at_agent(state, agent)).or_default().push((request.to_string(), false));
 }
 
 /// La demande confiée seule est finie chez l’agent : `true` s’il a dit qu’elle n’était pas pour lui.
-pub fn routed_finished(agent: &str) -> bool {
-    memory().routed.remove(agent).is_some_and(|(_, refused)| refused)
+pub fn routed_finished(state: &AppState, agent: &str, request: &str) -> bool {
+    let key = at_agent(state, agent);
+    let mut memory = memory();
+    let Some(waiting) = memory.routed.get_mut(&key) else { return false };
+    let refused = waiting.iter().position(|(id, _)| id == request).is_some_and(|index| waiting.remove(index).1);
+    if waiting.is_empty() {
+        memory.routed.remove(&key);
+    }
+    refused
 }
 
 /// `reroute` : l’agent dit que la demande confiée par l’aiguilleur n’est pas pour lui.
 pub fn reroute(state: &AppState, conversation: &str) -> AppResult<Value> {
     let agent = crate::agent_roster::agent_of(state, conversation);
-    let mut memory = memory();
-    let Some((_, refused)) = memory.routed.get_mut(&agent) else {
-        return Err(AppError::new("Aucune demande de l’aiguilleur n’est en cours chez toi : rien à rendre."));
+    let key = at_agent(state, &agent);
+    let request = {
+        let mut memory = memory();
+        // L’agent les prend dans l’ordre : la plus ancienne est celle qu’il lit.
+        let waiting = memory.routed.get_mut(&key).and_then(|waiting| waiting.iter_mut().find(|(_, refused)| !*refused));
+        let Some((request, refused)) = waiting else {
+            return Err(AppError::new("Aucune demande de l’aiguilleur n’est en cours chez toi : rien à rendre."));
+        };
+        *refused = true;
+        request.clone()
     };
-    *refused = true;
-    if let Ok(store) = super::store(state, ID) {
-        let mut measures = store.measures();
-        measures.corrected += 1;
-        let _ = store.save_measures(&measures);
-    }
+    // Pas encore une correction : elle se compte une fois, quand Alfred a choisi (`learn`).
+    journal::refused(state, &request);
     Ok(json!({ "next": "C’est noté : Alfred reprend la demande. Termine ton tour sans rien dire." }))
 }
 
@@ -375,7 +499,17 @@ pub fn correct_by_tool(state: &Arc<AppState>, conversation: &str, args: &Value) 
         let known: Vec<&str> = definition.choices.iter().map(|(id, _, _)| id.as_str()).collect();
         return Err(AppError::new(format!("« {choice} » n’est pas un choix de l’aiguilleur ({}).", known.join(", "))));
     };
-    super::learn(state, ID, &request.text, &label, Source::Correction)?;
+    let source = super::learn(state, ID, &request.text, &label, Source::Correction)?;
+    let choice = Choice {
+        label: label.clone(),
+        chosen: if label == ALFRED { Vec::new() } else { vec![named(state, &label)] },
+        known: true,
+        weight: Some(source.weight()),
+        by_tool: true,
+        rerouted: false,
+        at: now_ms(),
+    };
+    journal::choose(state, &request.id, choice);
     // L’agent qui l’avait reçue seule s’arrête (le même « Arrêter » que la pastille).
     if let Some(wrong) = request.routed.as_ref().filter(|wrong| wrong.id != label) {
         let (state, agent) = (state.clone(), wrong.id.clone());
@@ -390,7 +524,7 @@ pub fn correct_by_tool(state: &Arc<AppState>, conversation: &str, args: &Value) 
         return Ok(json!({ "learned": true, "next": "Correction apprise. Fais la demande toi-même maintenant." }));
     }
     let name = definition.choices.iter().find(|(id, _, _)| *id == label).map(|(_, name, _)| name.clone()).unwrap_or_else(|| label.clone());
-    crate::pill::send_routed_later(state, request.text.clone(), Target { id: label, name: name.clone() });
+    crate::pill::send_corrected_later(state, request.id.clone(), request.text.clone(), Target { id: label, name: name.clone() });
     // Comme un travail confié : la phrase courte qui finit ce tour ne se montre ni ne se dit (AP-58), la flèche la dit.
     crate::pill::activities::entrusted(conversation);
     Ok(json!({
@@ -411,8 +545,21 @@ mod tests {
     }
 
     #[test]
+    fn two_requests_at_the_same_agent_do_not_mix() {
+        let (state, _dir) = crate::clients::testing::test_state();
+        crate::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Lit mes mails." })).unwrap();
+        crate::agent_roster::bind(&state, "c-mails", "mails").unwrap();
+        routed_to(&state, "mails", "un");
+        routed_to(&state, "mails", "deux");
+        assert!(!routed_finished(&state, "mails", "un"));
+        reroute(&state, "c-mails").unwrap();
+        assert!(routed_finished(&state, "mails", "deux"), "la fin de la première n’efface pas la seconde");
+        assert!(reroute(&state, "c-mails").is_err());
+    }
+
+    #[test]
     fn alfred_learns_one_agent_and_otherwise_himself() {
-        sent_to_alfred("c-un", "Lis mes mails", 0, false);
+        sent_to_alfred("c-un", "r-un", "Lis mes mails", 0, false);
         entrusted("c-un", "mails");
         let label = |conversation: &str| {
             let memory = memory();

@@ -7,6 +7,7 @@
 //! - `tete.json` : la tête apprise, la question exacte sur laquelle elle a appris, sa calibration et son rapport.
 //! - `lectures.jsonl` : les traits déjà lus, par question et texte ; réécrit à chaque apprentissage.
 //! - `mesures.json` : accord avec Alfred (mode ombre compris), routes seules, corrections.
+//! - `journal.json` : une ligne par demande de la pastille (`journal.rs`), bornée.
 //! - `depart.json` : les exemples de départ écrits par Alfred, par choix, avec l’empreinte de la fiche lue.
 
 use std::collections::HashMap;
@@ -247,15 +248,45 @@ impl Store {
         Ok(Self { dir: space_root.join(crate::space::LOCAL_DIR).join("decisions").join(id.replace('/', "--")) })
     }
 
-    fn file(&self, name: &str) -> PathBuf {
+    pub(super) fn file(&self, name: &str) -> PathBuf {
         self.dir.join(name)
     }
 
-    fn write_atomic(&self, name: &str, bytes: &[u8]) -> AppResult<()> {
+    /// Crée le dossier, fermé à git : ces données privées ne partent jamais avec l’espace, même si son `.gitignore`
+    /// n’écarte pas `.alfred/` (espace importé).
+    fn prepare(&self) -> AppResult<()> {
         std::fs::create_dir_all(&self.dir).map_err(io)?;
+        let ignore = self.dir.join(".gitignore");
+        if !ignore.exists() {
+            std::fs::write(&ignore, "*\n").map_err(io)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn write_atomic(&self, name: &str, bytes: &[u8]) -> AppResult<()> {
+        self.prepare()?;
         let temporary = self.file(&format!(".{name}.tmp"));
         std::fs::write(&temporary, bytes).map_err(io)?;
         std::fs::rename(&temporary, self.file(name)).map_err(io)
+    }
+
+    /// Un fichier JSON, vide s’il n’existe pas. Abîmé, il est mis de côté (`.abime`), jamais écrasé ; illisible, c’est
+    /// une erreur.
+    pub(super) fn read_json<T: Default + serde::de::DeserializeOwned>(&self, name: &str) -> AppResult<T> {
+        let path = self.file(name);
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(T::default()),
+            Err(error) => return Err(io(error)),
+        };
+        match serde_json::from_slice(&bytes) {
+            Ok(value) => Ok(value),
+            Err(error) => {
+                log::warn!("Décisions apprises : {name} abîmé, mis de côté : {error}");
+                std::fs::rename(&path, path.with_extension("abime")).map_err(io)?;
+                Ok(T::default())
+            }
+        }
     }
 
     pub fn examples(&self) -> AppResult<Vec<Example>> {
@@ -268,7 +299,7 @@ impl Store {
     }
 
     pub fn add(&self, example: &Example) -> AppResult<()> {
-        std::fs::create_dir_all(&self.dir).map_err(io)?;
+        self.prepare()?;
         let mut file = std::fs::OpenOptions::new().create(true).append(true).open(self.file("exemples.jsonl")).map_err(io)?;
         writeln!(file, "{}", serde_json::to_string(example)?).map_err(io)
     }
@@ -362,6 +393,18 @@ mod tests {
         for id in ["pastille", "a/b/c", "../x", "A/b", "a/", "/b", "a/b c"] {
             assert!(!valid_id(id), "{id}");
         }
+    }
+
+    #[test]
+    fn git_never_takes_the_decisions_even_without_a_gitignore() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::git::init(dir.path()).unwrap();
+        let store = Store::open(dir.path(), "pastille/agent").unwrap();
+        store.add(&example("Mes mails", "mails", Source::Alfred)).unwrap();
+        store.write_atomic("journal.json", b"{}").unwrap();
+        std::fs::write(dir.path().join("note.md"), "x").unwrap();
+        let listed = crate::git::run(dir.path(), &["status", "--porcelain", "-uall"]).unwrap();
+        assert!(listed.contains("note.md") && !listed.contains(".alfred"), "{listed}");
     }
 
     #[test]

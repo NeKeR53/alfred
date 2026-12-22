@@ -505,7 +505,7 @@ impl Io for AlfredIo {
             let started = now_ms();
             let _answering = Answering::of(&conversation);
             let text = crate::i18n::tr("Réponds à la question posée en réunion.");
-            let answer = super::ask_agent(&state, &conversation, true, text, vec![context(&recent)], Default::default()).await?;
+            let answer = super::ask_agent(&state, uuid::Uuid::new_v4().to_string(), &conversation, true, text, vec![context(&recent)], Default::default()).await?;
             let used = answer["conversation"].as_str().unwrap_or(&conversation).to_string();
             if answer["status"].as_str().unwrap_or("done") != "done" {
                 let message =

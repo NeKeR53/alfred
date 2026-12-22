@@ -75,9 +75,8 @@ fn open(space: &Space) -> AppResult<Connection> {
     Ok(db)
 }
 
-fn write(space: &Space, kind: Kind, from: &str, to: &str, text: &str, source: Option<&str>) -> AppResult<String> {
+fn write(space: &Space, id: &str, kind: Kind, from: &str, to: &str, text: &str, source: Option<&str>) -> AppResult<()> {
     let db = open(space)?;
-    let id = uuid::Uuid::new_v4().to_string();
     let at = chrono::Utc::now().timestamp_millis();
     db.execute(
         "INSERT INTO _alfred_agent_traces (id, at, kind, from_agent, to_agent, text, source) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -87,7 +86,7 @@ fn write(space: &Space, kind: Kind, from: &str, to: &str, text: &str, source: Op
         "DELETE FROM _alfred_agent_traces WHERE id NOT IN (SELECT id FROM _alfred_agent_traces ORDER BY at DESC LIMIT ?1)",
         [KEPT],
     )?;
-    Ok(id)
+    Ok(())
 }
 
 /// Laisse une trace dans le fil d’Alfred. Ne fait jamais échouer l’échange qui la laisse : un échec est noté au
@@ -98,9 +97,14 @@ pub fn record(state: &AppState, kind: Kind, from: &str, to: &str, text: &str) {
 
 /// Comme [`record`], avec ce qui l’a déclenchée (« Automatisation « Relevé des mails » », AP-66).
 pub fn record_from(state: &AppState, kind: Kind, from: &str, to: &str, text: &str, source: Option<&str>) {
+    record_as(state, &uuid::Uuid::new_v4().to_string(), kind, from, to, text, source);
+}
+
+/// Comme [`record_from`], sous un identifiant déjà connu de l’appelant (journal de l’aiguilleur, AP-91).
+pub fn record_as(state: &AppState, id: &str, kind: Kind, from: &str, to: &str, text: &str, source: Option<&str>) {
     let Some(space) = state.try_space() else { return };
-    match write(&space, kind, from, to, text, source) {
-        Ok(id) => state.emit(EVENT, json!({ "id": id })),
+    match write(&space, id, kind, from, to, text, source) {
+        Ok(()) => state.emit(EVENT, json!({ "id": id })),
         Err(error) => log::warn!("Trace d’un échange entre agents non gardée : {}", error.message),
     }
 }

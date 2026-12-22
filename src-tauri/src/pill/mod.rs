@@ -38,6 +38,7 @@ use serde_json::{json, Value};
 use tauri::AppHandle;
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
+use crate::learned::pastille::By;
 use crate::state::AppState;
 use crate::voice::vad::{Endpointer, Endpointing, VadEvent};
 use questions::{Answer, Question, Spoken, SpokenPreview};
@@ -1684,16 +1685,27 @@ pub(crate) async fn send(
     let pastille = conversation.is_none();
     // Une demande libre de la pastille passe d’abord par l’aiguilleur (AP-91) : sûr de lui, il la confie seule à
     // l’agent qui la couvre ; sinon, ou au-delà d’un court délai, Alfred la prend comme avant.
+    let mut request = None;
     if pastille && question.is_none() {
-        if let Some(target) = crate::learned::pastille::route(state, &text).await {
-            return send_routed(state, generation, text, contexts, said, target).await;
+        let routed = crate::learned::pastille::route(state, &text).await;
+        if let Some(target) = routed.target {
+            return send_routed(state, generation, routed.request, text, contexts, said, target, By::Router).await;
         }
+        request = Some(FreeRequest { id: routed.request, rerouted: None });
     }
-    send_to_alfred(state, generation, conversation, text, question, contexts, said, None).await
+    send_to_alfred(state, generation, conversation, text, question, contexts, said, request).await
 }
 
-/// La demande va chez Alfred (ou chez l’agent qui a posé la question). Une demande libre de la pastille note le choix
-/// final d’Alfred pour l’aiguilleur ; `rerouted` : un agent a dit qu’elle n’était pas pour lui.
+/// Une demande libre de la pastille, suivie par l’aiguilleur.
+struct FreeRequest {
+    /// Sa ligne dans le journal de l’aiguilleur.
+    id: String,
+    /// L’agent qui a dit qu’elle n’était pas pour lui.
+    rerouted: Option<String>,
+}
+
+/// La demande va chez Alfred (ou chez l’agent qui a posé la question). `request` : une demande libre de la pastille ; le
+/// choix final d’Alfred est noté pour l’aiguilleur.
 #[allow(clippy::too_many_arguments)]
 async fn send_to_alfred(
     state: &Arc<AppState>,
@@ -1703,7 +1715,7 @@ async fn send_to_alfred(
     question: Option<String>,
     mut contexts: Vec<Value>,
     said: questions::Said,
-    rerouted: Option<String>,
+    request: Option<FreeRequest>,
 ) {
     let pastille = conversation.is_none();
     let conversation = match conversation {
@@ -1718,17 +1730,19 @@ async fn send_to_alfred(
     };
     let started = now_ms();
     let voiced = voiced(&contexts);
-    let learns = pastille && question.is_none();
-    if learns {
+    let turn = uuid::Uuid::new_v4().to_string();
+    if let Some(FreeRequest { id, rerouted }) = &request {
         let missing = crate::blocking::run(|| crate::learned::pastille::missing_examples(state));
         contexts.extend(crate::learned::pastille::alfred_context(rerouted.as_deref(), &missing));
-        crate::learned::pastille::sent_to_alfred(&conversation, &text, started, rerouted.is_some());
+        crate::learned::pastille::sent_to_alfred(&conversation, id, &text, started, rerouted.is_some());
+        // Le message garde cet identifiant dans le fil d’Alfred (`PILL_TURN`, `agentBridge.ts`).
+        crate::blocking::run(|| crate::learned::journal::in_turn(state, id, &format!("pill-{turn}")));
+        if rerouted.is_some() {
+            given_back(state, generation, &text);
+        }
     }
-    if rerouted.is_some() {
-        given_back(state, generation, &text);
-    }
-    let answer = ask_agent(state, &conversation, pastille, text, contexts, said).await;
-    if learns {
+    let answer = ask_agent(state, turn, &conversation, pastille, text, contexts, said).await;
+    if request.is_some() {
         pill().alfred_done(generation);
         let done = answer.as_ref().is_ok_and(|answer| answer["status"].as_str().unwrap_or("done") == "done");
         let used = answer.as_ref().ok().and_then(|answer| answer["conversation"].as_str()).unwrap_or(&conversation).to_string();
@@ -1788,40 +1802,45 @@ async fn send_to_alfred(
 /// La demande part seule dans le fil de l’agent choisi par l’aiguilleur (AP-91), avec la marque « demande de
 /// l’utilisateur » (AP-83 : un tour de la pastille, ses mots notés). Le fil d’Alfred garde « Confié à … » ; la réponse
 /// paraît et se dit comme celle d’un agent (AP-64), par la voix d’Alfred. Si l’agent dit qu’elle n’est pas pour lui,
-/// Alfred la reprend, et son choix vaut correction.
+/// Alfred la reprend, et son choix vaut correction. `by` : l’aiguilleur, ou Alfred qui le corrige (`learned_correct`) ;
+/// la seconde ne compte pas comme une route de l’aiguilleur.
+#[allow(clippy::too_many_arguments)]
 async fn send_routed(
     state: &Arc<AppState>,
     generation: u64,
+    request: String,
     text: String,
     mut contexts: Vec<Value>,
     said: questions::Said,
     target: crate::learned::pastille::Target,
+    by: By,
 ) {
     handed_to(state, generation, &text, &target);
     let kept_contexts = contexts.clone();
     let kept_said = said.clone();
     {
-        let (state, agent, name, text) = (state.clone(), target.id.clone(), target.name.clone(), text.clone());
-        crate::blocking::run(move || {
-            crate::learned::routed(&state, crate::learned::pastille::ID);
-            crate::agent_traces::record(
-                &state,
-                crate::agent_traces::Kind::Mission,
-                crate::agent_roster::ALFRED,
-                &agent,
-                &crate::i18n::fr(format!("Confié à {name} par l’aiguilleur de la pastille : « {text} »")),
-            );
+        let (name, trace) = (&target.name, uuid::Uuid::new_v4().to_string());
+        crate::blocking::run(|| {
+            let told = match by {
+                By::Router => {
+                    crate::learned::routed(state, crate::learned::pastille::ID, &text);
+                    crate::learned::journal::in_trace(state, &request, &trace);
+                    crate::i18n::fr(format!("Confié à {name} par l’aiguilleur de la pastille : « {text} »"))
+                }
+                By::Alfred => crate::i18n::fr(format!("Confié à {name} par Alfred, qui corrige l’aiguilleur de la pastille : « {text} »")),
+            };
+            crate::agent_traces::record_as(state, &trace, crate::agent_traces::Kind::Mission, crate::agent_roster::ALFRED, &target.id, &told, None);
         });
     }
-    crate::learned::pastille::routed_to(&target.id, &text);
-    contexts.push(crate::learned::pastille::routed_context());
+    crate::learned::pastille::routed_to(state, &target.id, &request);
+    contexts.push(crate::learned::pastille::routed_context(by));
     let conversation = format!("{}{}", tell::AGENT_TARGET, target.id);
     let started = now_ms();
     let voiced = voiced(&contexts);
-    let answer = ask_agent(state, &conversation, false, text.clone(), contexts, said).await;
-    if crate::learned::pastille::routed_finished(&target.id) {
+    let answer = ask_agent(state, uuid::Uuid::new_v4().to_string(), &conversation, false, text.clone(), contexts, said).await;
+    if crate::learned::pastille::routed_finished(state, &target.id, &request) {
         log::info!("Aiguilleur : {} rend la demande, Alfred la reprend", target.name);
-        return Box::pin(send_to_alfred(state, generation, None, text, None, kept_contexts, kept_said, Some(target.name))).await;
+        return Box::pin(send_to_alfred(state, generation, None, text, None, kept_contexts, kept_said, Some(FreeRequest { id: request, rerouted: Some(target.name) }))).await;
     }
     pill().settle(&target.id);
     match answer {
@@ -1911,14 +1930,14 @@ pub(crate) mod arrows {
 }
 
 /// Une demande corrigée repart seule vers le bon agent (`learned_correct`), en arrière-plan.
-pub(crate) fn send_routed_later(state: &Arc<AppState>, text: String, target: crate::learned::pastille::Target) {
+pub(crate) fn send_corrected_later(state: &Arc<AppState>, request: String, text: String, target: crate::learned::pastille::Target) {
     let state = state.clone();
     let generation = pill().generation;
     // Tout de suite : la flèche suit la correction avant même que la demande reparte.
     handed_to(&state, generation, &text, &target);
     background(async move {
         let said = questions::Said { words: Some(text.clone()), mockup: None };
-        send_routed(&state, generation, text, vec![pill_context()], said, target).await;
+        send_routed(&state, generation, request, text, vec![pill_context()], said, target, By::Alfred).await;
     });
 }
 
@@ -1927,8 +1946,10 @@ pub(crate) fn send_routed_later(state: &Arc<AppState>, text: String, target: cra
 ///
 /// `said` : l’avis donné sur une maquette est noté avant l’envoi, sinon l’agent créerait la page trop tôt et serait
 /// refusé. Les mots de l’utilisateur partent avec le message : la coquille connaît la conversation qui les reçoit.
+/// `id` : l’identifiant de la demande, que le message garde dans son fil.
 async fn ask_agent(
     state: &Arc<AppState>,
+    id: String,
     conversation: &str,
     pastille: bool,
     text: String,
@@ -1949,7 +1970,7 @@ async fn ask_agent(
         "contexts": contexts,
         "pastille": pastille,
     });
-    let answer = state.ask_ui(AGENT_REQUEST, payload, AGENT_WAIT).await?;
+    let answer = state.ask_ui_as(id, AGENT_REQUEST, payload, AGENT_WAIT).await?;
     let used = answer["conversation"].as_str().unwrap_or(conversation).to_string();
     if pastille && used != conversation {
         crate::blocking::run(|| {
@@ -2003,7 +2024,7 @@ async fn live_request(state: &Arc<AppState>, text: &str) -> AppResult<Option<Str
         return Ok(None);
     }
     let started = now_ms();
-    let answer = ask_agent(state, &conversation, pastille, text, contexts, said).await;
+    let answer = ask_agent(state, uuid::Uuid::new_v4().to_string(), &conversation, pastille, text, contexts, said).await;
     let answer = match answer {
         Ok(answer) => answer,
         Err(error) => {

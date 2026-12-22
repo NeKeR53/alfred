@@ -172,8 +172,12 @@ impl AppState {
     }
 
     /// Demande quelque chose à l’interface et attend sa réponse (`ui.resolve`).
-    pub async fn ask_ui(&self, name: &str, mut payload: Value, timeout: std::time::Duration) -> AppResult<Value> {
-        let id = uuid::Uuid::new_v4().to_string();
+    pub async fn ask_ui(&self, name: &str, payload: Value, timeout: std::time::Duration) -> AppResult<Value> {
+        self.ask_ui_as(uuid::Uuid::new_v4().to_string(), name, payload, timeout).await
+    }
+
+    /// [`Self::ask_ui`], sous un identifiant déjà connu de l’appelant.
+    pub async fn ask_ui_as(&self, id: String, name: &str, mut payload: Value, timeout: std::time::Duration) -> AppResult<Value> {
         let (sender, receiver) = oneshot::channel();
         if let Ok(mut pending) = self.pending.lock() {
             pending.insert(id.clone(), sender);

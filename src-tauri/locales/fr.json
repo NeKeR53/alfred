@@ -578,6 +578,7 @@
   "Condition « {text} » : {0} {CONDITION_HELP}",
   "Condition d’exception : {0}",
   "Condition invalide : « {text} ». {CONDITION_HELP}",
+  "Confié à {name} par Alfred, qui corrige l’aiguilleur de la pastille : « {text} »",
   "Confié à {name} par l’aiguilleur de la pastille : « {text} »",
   "Confie la mission à un autre agent que toi et que le demandeur.",
   "Connexion",

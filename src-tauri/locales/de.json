@@ -578,6 +578,7 @@
   "Condition « {text} » : {0} {CONDITION_HELP}": "Bedingung „{text}“: {0} {CONDITION_HELP}",
   "Condition d’exception : {0}": "Ausnahmebedingung: {0}",
   "Condition invalide : « {text} ». {CONDITION_HELP}": "Ungültige Bedingung: „{text}“. {CONDITION_HELP}",
+  "Confié à {name} par Alfred, qui corrige l’aiguilleur de la pastille : « {text} »": "Von Alfred, der den Weichensteller der Blase korrigiert, an {name} übergeben: „{text}“",
   "Confié à {name} par l’aiguilleur de la pastille : « {text} »": "Vom Weichensteller der Blase an {name} übergeben: „{text}“",
   "Confie la mission à un autre agent que toi et que le demandeur.": "Vergib den Auftrag an einen anderen Agenten als dich und den Anfragenden.",
   "Connexion": "Anmeldung",
