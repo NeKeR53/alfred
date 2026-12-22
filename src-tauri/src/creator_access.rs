@@ -209,7 +209,7 @@ async fn ask_all(state: &Arc<AppState>) -> Report {
         // Sans réponse (tâche interrompue), le droit n’est pas donné.
         rights.insert(id.clone(), Right::Unreachable);
         let (slots, dir) = (slots.clone(), dir.clone());
-        asking.spawn(async move {
+        asking.spawn(crate::blocking::off_workers(async move {
             let _slot = slots.acquire_owned().await;
             let asked = tokio::task::spawn_blocking(move || ask(&dir, &url));
             let right = match tokio::time::timeout(PATIENCE, asked).await {
@@ -217,7 +217,7 @@ async fn ask_all(state: &Arc<AppState>) -> Report {
                 _ => Right::Unreachable,
             };
             (id, right)
-        });
+        }));
     }
     while let Some(answer) = asking.join_next().await {
         let Ok((id, right)) = answer else { continue };

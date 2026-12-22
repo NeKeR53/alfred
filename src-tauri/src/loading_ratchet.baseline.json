@@ -13,7 +13,6 @@
   "spawn": {
     "agents/opencode/mod.rs": 4,
     "app_update.rs": 1,
-    "blocking.rs": 1,
     "lib.rs": 3,
     "oauth.rs": 1,
     "server.rs": 1,

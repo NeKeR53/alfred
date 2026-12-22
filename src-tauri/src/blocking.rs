@@ -39,7 +39,9 @@ where
 {
     match Handle::try_current() {
         Ok(handle) => handle.spawn(off_workers(future)),
-        Err(_) => tauri::async_runtime::handle().inner().spawn(off_workers(future)),
+        Err(_) => tauri::async_runtime::handle()
+            .inner()
+            .spawn(off_workers(future)),
     }
 }
 
@@ -76,7 +78,12 @@ pub struct Keyed<L: Default> {
 
 impl<L: Default> Keyed<L> {
     pub fn of(&self, dir: &std::path::Path) -> Arc<L> {
-        self.all.lock().unwrap_or_else(|poison| poison.into_inner()).entry(dir.to_path_buf()).or_default().clone()
+        self.all
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .entry(dir.to_path_buf())
+            .or_default()
+            .clone()
     }
 }
 
@@ -90,10 +97,16 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn blocking_work_never_holds_the_workers_and_bursts_are_coalesced() {
         let started = Instant::now();
-        let slow: Vec<_> = (0..4).map(|_| spawn(async { std::thread::sleep(Duration::from_secs(1)) })).collect();
+        let slow: Vec<_> = (0..4)
+            .map(|_| spawn(async { std::thread::sleep(Duration::from_secs(1)) }))
+            .collect();
         tokio::time::sleep(Duration::from_millis(50)).await;
         tokio::spawn(async {}).await.unwrap();
-        assert!(started.elapsed() < Duration::from_millis(600), "tâche légère en {:?}", started.elapsed());
+        assert!(
+            started.elapsed() < Duration::from_millis(600),
+            "tâche légère en {:?}",
+            started.elapsed()
+        );
         for task in slow {
             task.await.unwrap();
         }
@@ -108,10 +121,17 @@ mod tests {
         }
         tokio::time::sleep(Duration::from_millis(400)).await;
         let first = count.load(std::sync::atomic::Ordering::SeqCst);
-        assert!((1..=3).contains(&first), "{first} annonces pour mille changements");
+        assert!(
+            (1..=3).contains(&first),
+            "{first} annonces pour mille changements"
+        );
         burst.notify();
         tokio::time::sleep(Duration::from_millis(400)).await;
-        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), first + 1, "un changement isolé est annoncé");
+        assert_eq!(
+            count.load(std::sync::atomic::Ordering::SeqCst),
+            first + 1,
+            "un changement isolé est annoncé"
+        );
     }
 
     /// Le téléchargement du modèle de l’aiguilleur part d’un fil ordinaire (2026-12-22 : Alfred plantait 20 s après son
@@ -119,7 +139,9 @@ mod tests {
     #[test]
     fn a_background_task_starts_from_an_ordinary_thread() {
         let (done, received) = std::sync::mpsc::channel();
-        std::thread::spawn(move || drop(spawn(async move { done.send(7).unwrap() }))).join().unwrap();
+        std::thread::spawn(move || drop(spawn(async move { done.send(7).unwrap() })))
+            .join()
+            .unwrap();
         assert_eq!(received.recv_timeout(Duration::from_secs(10)).unwrap(), 7);
     }
 

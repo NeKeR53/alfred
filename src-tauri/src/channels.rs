@@ -192,10 +192,10 @@ fn shut(channel: &mut Channel, reason: &str) {
             // La tâche envoie la trame de fermeture puis s’arrête ; arrêtée de force si le service ne répond plus.
             if let Some(task) = task {
                 if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-                    runtime.spawn(async move {
+                    runtime.spawn(crate::blocking::off_workers(async move {
                         tokio::time::sleep(Duration::from_secs(2)).await;
                         task.abort();
-                    });
+                    }));
                 } else {
                     task.abort();
                 }
@@ -452,13 +452,13 @@ fn start_sweeper() {
     }
     let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
     STARTED.get_or_init(|| {
-        runtime.spawn(async {
+        runtime.spawn(crate::blocking::off_workers(async {
             let mut tick = tokio::time::interval(Duration::from_secs(30));
             loop {
                 tick.tick().await;
                 sweep(Instant::now());
             }
-        });
+        }));
     });
 }
 

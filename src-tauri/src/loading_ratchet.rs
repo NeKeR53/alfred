@@ -177,13 +177,17 @@ fn blocking_calls(text: &str) -> usize {
         .count()
 }
 
+/// Tâches lancées sans céder les fils d’exécution : par une fonction, ou par une méthode (`handle.spawn(…)`,
+/// `runtime.spawn(…)`, `JoinSet`). Un processus (`.spawn()`) et un fil (`.spawn(move || …)`) ne sont pas des tâches.
 fn bare_spawns(text: &str) -> usize {
-    ["tokio::spawn(", "async_runtime::spawn("]
+    ["tokio::spawn(", "tokio::task::spawn(", "async_runtime::spawn(", ".spawn("]
         .iter()
-        .flat_map(|pattern| positions(text, pattern).map(move |at| at + pattern.len()))
-        .filter(|at| {
-            let inside = &text[*at..];
-            !["blocking::off_workers", "crate::blocking::off_workers"].iter().any(|moved| inside.starts_with(moved))
+        .flat_map(|pattern| positions(text, pattern).map(move |at| (pattern, text[at + pattern.len()..].trim_start())))
+        .filter(|(pattern, inside)| {
+            let thread = inside.trim_start_matches("move").trim_start().starts_with('|');
+            let task = !pattern.starts_with('.') || !(inside.starts_with(')') || thread);
+            let moved = ["off_workers(", "blocking::off_workers(", "crate::blocking::off_workers("];
+            task && !moved.iter().any(|moved| inside.starts_with(moved))
         })
         .count()
 }
@@ -262,6 +266,12 @@ fn the_reading_of_the_sources_is_exact() {
     );
     assert_eq!(blocking_calls(&text), 3, "{text}");
     assert_eq!(bare_spawns(&text), 1);
+    let methods = code(
+        "fn a() { handle.spawn(async {}); runtime\n.spawn(\nwork); set.spawn(async move {}); }\n\
+         fn b() { handle.spawn(off_workers(work)); set.spawn(crate::blocking::off_workers(async {})); }\n\
+         fn c() { command.spawn(); scope.spawn(|| 1); builder.spawn(move || 2); scope.spawn(move |_| 3); }",
+    );
+    assert_eq!(bare_spawns(&methods), 3, "{methods}");
     let commands = code("#[tauri::command]\npub fn lent() {}\n#[tauri::command]\npub async fn vif() {}\n#[tauri::command(rename_all = \"x\")]\nfn autre(a: u8) {}");
     assert_eq!(synchronous_commands(&commands), ["lent", "autre"]);
 }
