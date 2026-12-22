@@ -91,8 +91,6 @@ export const agent: typeof reference = {
     systemAwaitsApproval: (title: string) => `${title}: attendo il tuo consenso`,
     workerDone: (title: string) => `Il sottoagente «${title}» ha finito.`,
     systemError: (title: string) => `${title}: mi sono fermato su un errore`,
-    verifyGateTitle: "Verifica obbligatoria",
-    verifyGateText: "Alfred rimanda l’agente al lavoro: una pagina modificata deve superare `alfred verify`.",
     systemDone: (title: string) => `${title}: fatto`,
     analysisTitle: "Analisi / output dello strumento",
     sendStopped: "L’invio è stato fermato durante l’apertura della sessione.",

@@ -21,7 +21,7 @@ droits sont dans `docs/audit-agents.md`.
 
 | Rôle | Ce qu’il fait | Ce qui le borne | Décisions |
 | --- | --- | --- | --- |
-| Alfred | Il dirige. Dans l’ordre : l’agent dont le métier **ou les skills** couvrent la demande ; sinon une petite tâche, lui-même ; sinon un worker. Si le besoin peut revenir, il propose un agent. | Six appels par message. Jamais le skill d’un agent. Il ne construit pas : c’est Builder. | AP-35, AP-82, AP-85 |
+| Alfred | Il dirige. Dans l’ordre : l’agent dont le métier **ou les skills** couvrent la demande ; sinon une petite tâche, lui-même ; sinon un worker. Si le besoin peut revenir, il propose un agent. | Un rappel après six appels par message, sans refus. Jamais le skill d’un agent. Il ne construit pas : c’est Builder. | AP-35, AP-82, AP-85 |
 | Agent | Tout ce que ses skills et ses accès permettent, dans son fil comme en automatisation, avec le mode d’Alfred. | Sa fiche, et le mode que l’utilisateur pose sur son fil. | AP-44, AP-67, AP-68 |
 | Worker | Un sous-agent natif du harnais, lancé dans la conversation : le travail confié, avec ses droits. | Les refus de sa conversation. Il s’arrête avec elle. | AP-87 |
 | Délégué | Conversation à part, seulement pour une page, une conversation marquée, un passage ou un module à son modèle. | Les outils de sa coordinatrice, sauf déléguer encore. | AP-22, AP-25, AP-68, AP-87, AP-93 |
@@ -33,8 +33,9 @@ droits sont dans `docs/audit-agents.md`.
   agent : il confie et rend compte. (AP-86 est retiré le 2026-12-22.)
 - **Donner un droit, créer un agent ou une automatisation.** Toute demande le fait : l’utilisateur, une mission
   confiée, un passage. Seule l’autonomie « Accord à chaque action » montre une carte (AP-93).
-- **Garde-fous.** Un agent est libre dans son périmètre. La liste de ce qui refuse encore, et pourquoi :
-  `docs/garde-fous.md`.
+- **Garde-fous.** La frontière d’un agent est son dossier et les permissions de sa fiche. Dedans, ce qui est demandé
+  se fait ; dehors, un refus dit ce qui manque. Le bac à sable reste. Builder fait aussi l’automatisation ou l’agent
+  qu’on lui demande. La liste de ce qui refuse encore, et pourquoi : `docs/garde-fous.md`.
 - **Arrêter.** « Arrêter » coupe tout ce qui a été lancé (AP-80, AP-81).
 - **Envoyer.** L’accord avant un envoi par une fonction reste celui de la fiche (AP-5).
 
@@ -1579,7 +1580,7 @@ moi » ; « Alfred n’a pas les outils pour construire les modules ni les véri
   - `modules/` est en lecture seule dans son bac à sable (`apply_builder_rule`).
 - Sans profil créateur, Builder ne travaille pas : Alfred dit de le choisir dans les Réglages.
 - « Corriger un élément » et la page Création ouvrent une conversation de Builder.
-- **`alfred verify` ne tourne plus en boucle** (`verify_gate.rs`) : la preuve d’une page tient quand une autre page
+- *Modifié par AP-93 : plus aucune relance de `verify` ; l’encart « Non vérifié » signale.* **`alfred verify` ne tourne plus en boucle** (`verify_gate.rs`) : la preuve d’une page tient quand une autre page
   change ; une capture impossible (fenêtre masquée) ou un même échec sur un code inchangé ne relance pas ; `--review`
   ne refait pas la capture ; une alerte de console se signale sans bloquer.
 - **Limite** : en « Ne jamais demander », un harnais sans bac à sable peut encore écrire dans `modules/` par une
@@ -1598,6 +1599,9 @@ moi » ; « Alfred n’a pas les outils pour construire les modules ni les véri
   défaut.
 
 ### AP-37. Alfred crée les agents, pas Builder
+
+*Remplacé par AP-93 (2026-12-22) : Builder n’a pas de fiche, donc toutes les permissions. Il fait l’automatisation ou
+l’agent qu’on lui demande, sans renvoyer vers Alfred. `refuses_team` est retiré.*
 
 Demande (2026-12-21) : « la création d’agent c’est pour Alfred pas pour Builder. Builder ne sait que faire des modules
 et pages ».
@@ -2209,8 +2213,9 @@ doit pas faire beaucoup de sous-tâches » ; « pourquoi Alfred a ces droits alo
 
 - **Ordre.** L’agent du métier d’abord, même pour un travail court. Aucun ne couvre la demande : Alfred la fait si elle est
   courte. Longue, répétée ou à plusieurs étapes : un worker, ou il propose un agent.
-- **Petite tâche** (`spends_small_task`). Six appels par message à `run`, `call`, `db_query`, `search`, `semantic_search`,
-  `read_document` et `look_at_image`. Au-delà, le refus dit de confier la suite, avec les agents du moment. `job_start`
+- **Petite tâche** (`small_task_reminder`). Six appels par message à `run`, `call`, `db_query`, `search`, `semantic_search`,
+  `read_document` et `look_at_image`. Au 7ᵉ, un rappel joint au résultat dit de confier la suite, avec les agents du
+  moment ; rien n’est refusé (AP-93, 2026-12-22). `job_start`
   reste refusé. Alfred peut suivre un skill de l’espace qui n’est à aucun agent.
 - **Le skill d’un agent est à lui** (`agent_reserved.rs`). Un skill coché sur une fiche validée est refusé à Alfred et à ses
   workers : sa commande (`olk …`), ses scripts, son dossier dans une commande, les fonctions de son module. Le refus nomme
@@ -2561,8 +2566,21 @@ agent puisse évoluer dans son contexte, son périmètre. » Suit le retrait d�
     (AP-21, A-15). La revue (A-29) garde son périmètre.
   - Les délégués d’un passage prennent son mode : « complet » en Autonomie totale.
   - `edit_module` : sans carte en Autonomie totale.
-- **Gardé.** « Accord à chaque action » montre toujours ses cartes. Le reste, et les questions pour Alexandre :
-  `docs/garde-fous.md`.
+- **Gardé.** « Accord à chaque action » montre toujours ses cartes. Le reste : `docs/garde-fous.md`.
+- **Frontière (réponse d’Alexandre, 2026-12-22).** « Un agent ne peut travailler que dans son dossier avec la bonne
+  permission, point barre. Et si je lui demande de faire quelque chose dans son dossier, il le fait. »
+  - La frontière est le dossier de l’agent et les permissions de sa fiche. Le bac à sable reste, celui d’OpenCode
+    compris. Dehors, le refus dit la permission ou le dossier qui manque.
+  - Builder fait l’automatisation ou l’agent qu’on lui demande (`refuses_team` retiré, fin d’AP-37). C’était la cause
+    de son refus « l’automatisation n’est pas mon travail ».
+  - `alfred verify` ne relance plus l’agent : l’encart « Non vérifié » signale (`verify_gate.rs` retiré, reste
+    `verify_code.rs`).
+  - Six appels d’Alfred : un rappel au lieu d’un refus (`small_task_reminder`).
+  - La CLI vérifie les capacités d’un passage par `tool_scope`, comme ses outils.
+  - Gardés comme décrits : envoi sans « agir chez un service », dossiers hors de l’espace, `modules/` en lecture seule
+    pour un agent de métier, bac à sable d’OpenCode, script modifié à revalider, correction de revue sous accord,
+    accès sensibles et secrets, maquette avant une page.
+
 
 ## Ordre de réalisation
 

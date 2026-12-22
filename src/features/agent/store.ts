@@ -18,7 +18,6 @@ import { bindMainWindowClose } from "../../shell/windowClose";
 import { ALFRED_AGENT, BUILDER_AGENT, knownAgents, rosterStore, workingAgents } from "../roster/store";
 import { tracesStore } from "../roster/traces";
 import { hush, speakReply } from "../voice/api";
-import { spokenContext } from "../voice/spokenRequest";
 import { backgroundNews, isAutomationRun, splitContract, threadShowing } from "./backgroundWork";
 import {
   type AgentTask,
@@ -64,7 +63,6 @@ import {
   type TurnItem,
   type UserMessage,
   utf8Length,
-  VERIFY_CONTEXT,
   validateConversation,
   validateHeaders,
   WORKER_TURN,
@@ -441,8 +439,8 @@ const isDelegate = (conversation: { parent?: string }) => Boolean(conversation.p
 
 /**
  * Règle de délégation d’Alfred (AP-8, AP-43, AP-45, AP-82) : l’agent du domaine fait le travail, même court ; sans agent,
- * Alfred fait une petite tâche, un worker le reste, puis Alfred propose un agent. Le cœur compte ses appels
- * (`spends_small_task`) et lui refuse le skill d’un agent (`agent_reserved`). Chaque agent y est avec sa mission et ce que
+ * Alfred fait une petite tâche, un worker le reste, puis Alfred propose un agent. Le cœur compte ses appels et lui
+ * rappelle de confier au-delà (`small_task_reminder`) ; il lui refuse le skill d’un agent (`agent_reserved`). Chaque agent y est avec sa mission et ce que
  * ses skills savent faire (AP-85), sinon Alfred ne sait pas lequel couvre la demande. Builder a déjà sa ligne
  * (`alfredInstructions`).
  */
@@ -784,11 +782,6 @@ export const useAgents = create<AgentState>((set, get) => {
     const stopping = closings.get(id);
     const before = turn.snapshot?.before;
     const ending = before || photoless.delete(turn.id) ? await endSnapshot(id, turn.id, before, stopping) : {};
-    // État du code à la fin du tour : le début du suivant le reprend au lieu de reparcourir les modules.
-    void (async () => {
-      await stopping;
-      await invoke("agents.verifyGate.end", { conversation: id, turn: turn.id });
-    })().catch((error: unknown) => console.error("verify obligatoire", error));
     if (Object.keys(ending).length)
       patchConversation(id, (latest) => ({
         ...latest,
@@ -824,34 +817,6 @@ export const useAgents = create<AgentState>((set, get) => {
       speak();
       void startTurn(id, next.message, next.id).catch(() => undefined);
       return;
-    }
-    // `alfred verify` obligatoire : une page modifiée dans ce tour sans vérification réussie renvoie l’agent au travail
-    // (`verify_gate.rs`). Pas quand l’agent attend une réponse de l’utilisateur ; trois relances au plus par demande.
-    if (status === "done" && !question) {
-      const gate = await invoke<{ text: string | null }>("agents.verifyGate.gate", { conversation: id }).catch(
-        // Une erreur laisse le tour finir : l’encart « Non vérifié » reste le dernier rempart, et la console le dit.
-        (error: unknown) => console.error("verify obligatoire", error),
-      );
-      if (gate?.text && (get().runtime[id]?.status ?? "idle") === "idle") {
-        const text = messages().agent.store.verifyGateText;
-        void startTurn(id, {
-          text,
-          attachments: [],
-          contexts: [
-            {
-              id: `${VERIFY_CONTEXT}${Date.now()}`,
-              title: messages().agent.store.verifyGateTitle,
-              text: gate.text,
-              hidden: true,
-            },
-            ...(turn.user.spoken ? [spokenContext()] : []),
-          ],
-          // La demande dictée n’a pas encore sa réponse à voix haute : elle se dit à la fin de cette relance. Une
-          // demande de la pastille n’a pas `spoken` : le cœur a déjà dit sa réponse.
-          ...(turn.user.spoken ? { spoken: true } : {}),
-        }).catch(() => undefined);
-        return;
-      }
     }
     speak();
     // Un travail de fond ne s’annonce pas lui-même : Alfred en rend compte (AP-51). Une question sans coordinatrice
@@ -1834,13 +1799,7 @@ export const useAgents = create<AgentState>((set, get) => {
     // Photo de l’espace avant que l’agent n’écrive : c’est ce qui rend le tour annulable, sans commit. C’est la photo
     // de fin du tour précédent quand elle existe, et elle a un budget : le message ne l’attend jamais plus de 5 s.
     const baseline = timeStep("baseline", startBaseline(id, turn.id, previousTurn));
-    // État du code au début de la demande : à la fin, `alfred verify` est exigé pour chaque page modifiée. Le cœur
-    // reprend l’état relevé à la fin du tour précédent.
-    const gate = invoke("agents.verifyGate.begin", { conversation: id, previous: previousTurn }).catch(
-      (error: unknown) => console.error("verify obligatoire", error),
-    );
-    timeStep("verifyGate", gate);
-    const [start] = await Promise.all([baseline, gate]);
+    const start = await baseline;
     if (current(id)?.turns.at(-1)?.id === turn.id) patchTurn(id, (latest) => ({ ...latest, ...start }));
     try {
       const session = await opening;
@@ -2614,7 +2573,7 @@ export function undoable(turn: Turn): boolean {
 }
 
 /** Étapes de l’envoi d’un message, nommées comme dans OneApp. */
-type SendStep = "baseline" | "previousTurn" | "verifyGate" | "session" | "send";
+type SendStep = "baseline" | "previousTurn" | "session" | "send";
 
 /**
  * Note dans le moniteur de performance (Ctrl+K, export JSON) la durée d’une étape de l’envoi d’un message, comme

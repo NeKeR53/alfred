@@ -84,8 +84,9 @@ async fn un_agent_construit_un_module_jusqu_au_check_vert() {
         let own = alfred.tool("db_query", json!({ "sql": "SELECT 1" })).await.unwrap_err();
         assert!(!own.contains("petite tâche"), "{own}");
     }
-    let refused = alfred.tool("db_query", json!({ "sql": "SELECT 1" })).await.unwrap_err();
-    assert!(refused.contains("Ce n’est plus une petite tâche"), "{refused}");
+    // Au 7ᵉ, rien n’est refusé (AP-93) : l’échec propre de l’appel arrive, suivi du rappel de confier la suite.
+    let reminded = alfred.tool("db_query", json!({ "sql": "SELECT 1" })).await.unwrap_err();
+    assert!(reminded.contains("module") && reminded.contains("Rappel : tu as déjà fait 6 appels"), "{reminded}");
 
     // Builder construit.
     alfred_lib::testing::give_to_builder(&desk.state, "conversation-1");

@@ -1,7 +1,7 @@
 //! Pas de page sans maquette acceptée : `place_page` attend que l’utilisateur ait vu la maquette et dit oui.
 //!
 //! Pourquoi : les guides le demandaient déjà, mais l’agent codait sans rien montrer (signalé par Alexandre le
-//! 16 décembre 2026). Une règle écrite ne suffit pas, comme pour `verify` (`verify_gate.rs`). `alfred mockup` note la
+//! 16 décembre 2026). Une règle écrite ne suffit pas, comme pour `verify` autrefois. `alfred mockup` note la
 //! maquette montrée (`shown`). L’interface rapporte ce que l’utilisateur écrit lui-même (`agents.mockupGate.said`),
 //! jamais un message d’Alfred. Le choix « Valider cette maquette » l’accepte ; un accord dit autrement se cite dans
 //! `approval`, et doit se trouver dans ses messages. Une nouvelle version de la maquette redemande un accord.

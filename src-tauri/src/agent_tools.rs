@@ -267,9 +267,9 @@ pub(crate) async fn run_tool(state: &Shared, conversation: &str, name: &str, arg
     // appellent `call_tool`.
     let new_client = name == "declare_client" && crate::creator_access::new_client(state, arguments);
     let refused = crate::agent_roster::refuses_build(state, conversation, name, new_client)
-        // Un travail long se confie aussi (AP-45) ; une petite tâche passe (AP-82).
-        .or_else(|| crate::agent_roster::refuses_hands_on(state, conversation, name))
-        .or_else(|| crate::agent_roster::spends_small_task(state, conversation, name));
+        // Un travail long se confie aussi (AP-45) ; une petite tâche passe (AP-82), et au-delà un rappel suit (AP-93).
+        .or_else(|| crate::agent_roster::refuses_hands_on(state, conversation, name));
+    let reminder = crate::agent_roster::small_task_reminder(state, conversation, name);
     // Créer demande le droit d’écrire dans un marketplace ; demandé avant le verrou, car il peut attendre le réseau.
     let allowed = crate::creator_access::require_for_tool(state, name, arguments).await.and_then(|()| refused.map_or(Ok(()), Err));
     // Un agent appelle souvent plusieurs outils à la fois : ceux qui réécrivent un manifeste passent un par un, sinon
@@ -282,6 +282,7 @@ pub(crate) async fn run_tool(state: &Shared, conversation: &str, name: &str, arg
     if let (Ok(report), "check") = (&mut outcome, name) {
         compact_check(report);
     }
+    let outcome = crate::agent_roster::with_reminder(outcome, reminder);
     if let Err(error) = &outcome {
         let duration = started.elapsed().as_millis() as u64;
         functions::journal(state, "agent", name, false, Some(duration), &error.message, error.detail.as_ref());
@@ -345,7 +346,7 @@ fn pending_layouts() -> &'static std::sync::Mutex<std::collections::HashMap<Stri
 /// Dernier contrôle de `verify` sur une page : `--review` juge cette capture-là, sans tout refaire.
 #[derive(Clone)]
 struct Controlled {
-    /// Code de la page contrôlé (`verify_gate::page_code`).
+    /// Code de la page contrôlé (`verify_code::page_code`).
     code: String,
     captured: bool,
     /// Phrase du contrôle, quand tout y est passé.
@@ -1200,8 +1201,6 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         list.retain(|tool| tool["name"].as_str().is_none_or(|name| crate::agent_roster::refuses_tool(state, conversation, name).is_none()));
         list.retain(|tool| tool["name"].as_str().is_none_or(|name| crate::agent_roster::refuses_build(state, conversation, name, false).is_none()));
         list.extend(crate::agent_roster::tools(state, conversation));
-        // Agents et automatisations : le métier d’Alfred, pas de Builder (AP-37).
-        list.retain(|tool| tool["name"].as_str().is_none_or(|name| crate::agent_roster::refuses_team(state, conversation, name).is_none()));
         // Demande de mission et dossiers accordés (AP-16).
         list.extend(crate::agent_missions::tools(state, conversation));
         // Règles de travail d’un agent (AP-88).
@@ -1717,9 +1716,6 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
     let scope = tool_scope(state, conversation);
     if scope.is_none() {
         if let Some(refused) = crate::agent_roster::refuses_tool(state, conversation, name) {
-            return Err(refused);
-        }
-        if let Some(refused) = crate::agent_roster::refuses_team(state, conversation, name) {
             return Err(refused);
         }
         if let Some(refused) = crate::agent_capabilities::refuses(state, conversation, name) {
@@ -2632,7 +2628,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
             let review_key = format!("{}::{reference}", space.root.to_string_lossy());
             let last = verified_captures().lock().ok().and_then(|captures| captures.get(&review_key).cloned());
             if let (Some(review), None) = (review, &page.agent) {
-                let code = crate::verify_gate::page_code(&space, &snapshot, page);
+                let code = crate::verify_code::page_code(&space, &snapshot, page);
                 let Some(last) = last.as_ref().filter(|last| last.captured && last.code == code) else {
                     return Ok(json!({
                         "page": reference,
@@ -2669,7 +2665,6 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                 } else {
                     format!("{summary} ; auto-revue : {} critère(s) à non ({})", no.len(), no.join(" ; "))
                 };
-                crate::verify_gate::record(&space, &reference, &code, if verified { crate::verify_gate::Outcome::Verified } else { crate::verify_gate::Outcome::Failed });
                 return Ok(json!({
                     "page": reference,
                     "verified": verified,
@@ -2695,10 +2690,9 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                 } else {
                     "Non vérifié : `check` signale des erreurs dans la déclaration de la page agent ou dans son module."
                 };
-                crate::verify_gate::record(&space, &reference, &crate::verify_gate::page_code(&space, &snapshot, page), if clean { crate::verify_gate::Outcome::Verified } else { crate::verify_gate::Outcome::Failed });
                 return Ok(json!({ "page": reference, "verified": clean, "check": report, "report": summary, "next": if clean { "Essaie chaque fonction offerte avec `alfred run`, puis cite `report` dans ton compte rendu." } else { "Corrige `agent` dans module.json, puis relance `alfred verify`." } }));
             }
-            let code = crate::verify_gate::page_code(&space, &snapshot, page);
+            let code = crate::verify_code::page_code(&space, &snapshot, page);
             // Seule compte la console de cet essai : une erreur plus ancienne (un clic de l’utilisateur, un essai
             // d’hier) n’est pas un défaut de la page telle qu’elle est maintenant.
             let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_millis() as u64);
@@ -2775,10 +2769,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                 (None, false) => format!("{check_line} ; capture prise, console sans erreur"),
             };
             summary.push_str(&format!(" ; {press_line}"));
-            // « Contrôlé » attend encore l’auto-revue ; une capture impossible ne se corrige pas dans le code.
-            let blocked = clean && !has_logs && !press_failed && capture_error.is_some();
-            let outcome = if blocked { crate::verify_gate::Outcome::Blocked } else { crate::verify_gate::Outcome::Failed };
-            crate::verify_gate::record(&space, &reference, &code, outcome);
+            // « Contrôlé » attend encore l’auto-revue.
             let failures = if controlled { 0 } else { last.filter(|last| last.code == code).map_or(0, |last| last.failures).saturating_add(1) };
             if let Ok(mut captures) = verified_captures().lock() {
                 captures.insert(review_key, Controlled { code, captured, summary: controlled.then(|| summary.clone()), failures });

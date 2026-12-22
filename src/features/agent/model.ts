@@ -447,7 +447,7 @@ export const PILL_TURN = "pill-";
 export const MISSION_TURN = "mission-";
 /** Réponse que le harnais donne seul quand un sous-agent natif finit après la réponse qui l’a lancé (AP-87). */
 export const WORKER_TURN = "worker-";
-/** Début de l’identifiant du contexte joint à une relance « verify obligatoire ». */
+/** Début de l’identifiant du contexte joint à une relance « verify obligatoire » (retirée le 2026-12-22 ; reste pour les tours déjà gardés). */
 export const VERIFY_CONTEXT = "verify-";
 
 /**

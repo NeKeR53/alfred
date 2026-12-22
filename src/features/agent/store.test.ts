@@ -160,7 +160,7 @@ describe("compte rendu dans la pastille (`pill.report`)", () => {
     const live = sessions.at(-1)!;
     if (reply) live.emit({ type: "message", itemId: "m1", content: reply, replace: true });
     live.emit({ type: "status", status: "idle" });
-    await vi.waitFor(() => expect(called("agents.verifyGate.gate")).toHaveLength(1));
+    await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
 
@@ -496,63 +496,16 @@ describe("conversation d’agent · un tour", () => {
     expect(runningLabel(lastTurn(id), runtime(id)!)).toBe("Connexion en cours");
   });
 
-  it("verify obligatoire : une page modifiée sans « Vérifié » renvoie l’agent au travail, avec la consigne d’Alfred", async () => {
-    const gates = ["Vérification obligatoire : lance `alfred verify factures/factures`.", null];
-    const base = native.invoke.getMockImplementation()!;
-    native.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
-      if (command === "agents.verifyGate.gate") {
-        commands.push([command, args]);
-        return { text: gates.shift() ?? null };
-      }
-      return base(command, args);
-    });
+  it("une page modifiée sans « Vérifié » ne relance pas l’agent : le tour finit, l’encart « Non vérifié » signale", async () => {
     const id = start();
     await useAgents.getState().send(id, message("Crée la page Factures"));
     sessions[0].emit({ type: "message", itemId: "m1", content: "C’est fait.", replace: true });
     sessions[0].emit({ type: "status", status: "idle" });
-    // La coquille relance l’agent : un tour de plus, avec la consigne en contexte caché.
-    await vi.waitFor(() => expect(conversation(id).turns).toHaveLength(2));
-    // Le cœur reprend l’état relevé à la fin du tour précédent (`agents.verifyGate.end`).
-    expect(called("agents.verifyGate.begin")).toEqual([
-      { conversation: id, previous: undefined },
-      { conversation: id, previous: conversation(id).turns[0].id },
-    ]);
-    expect(called("agents.verifyGate.end")).toContainEqual({ conversation: id, turn: conversation(id).turns[0].id });
-    expect(lastTurn(id).user.contexts[0]).toMatchObject({
-      hidden: true,
-      text: expect.stringContaining("alfred verify"),
-    });
-    await vi.waitFor(() => expect(sessions[0].session.send).toHaveBeenCalledTimes(2));
-    expect(sessions[0].session.send.mock.calls[1][0]).toContain("lance `alfred verify factures/factures`");
-    sessions[0].emit({ type: "message", itemId: "m2", content: "Vérifié : …", replace: true });
-    sessions[0].emit({ type: "status", status: "idle" });
     await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
-    // Vérifié : plus de relance.
-    await vi.waitFor(() => expect(called("agents.verifyGate.gate")).toHaveLength(2));
-    expect(conversation(id).turns).toHaveLength(2);
-  });
-
-  it("verify obligatoire après une demande dictée : la relance porte la voix, dite une seule fois, à la vraie fin", async () => {
-    const gates = ["Vérification obligatoire.", null];
-    const base = native.invoke.getMockImplementation()!;
-    native.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
-      if (command === "agents.verifyGate.gate") return { text: gates.shift() ?? null };
-      return base(command, args);
-    });
-    const id = start();
-    await useAgents.getState().send(id, { ...message("Crée la page"), spoken: true });
-    sessions[0].emit({ type: "message", itemId: "m1", content: "C’est fait.", replace: true });
-    sessions[0].emit({ type: "status", status: "idle" });
-    await vi.waitFor(() => expect(sessions[0].session.send).toHaveBeenCalledTimes(2));
-    expect(lastTurn(id).user).toMatchObject({
-      spoken: true,
-      contexts: [{ text: "Vérification obligatoire." }, { title: "Demande vocale", hidden: true }],
-    });
-    expect(called("voice.reply.speak")).toEqual([]);
-    sessions[0].emit({ type: "message", itemId: "m2", content: "La page est prête.", replace: true });
-    sessions[0].emit({ type: "status", status: "idle" });
-    await vi.waitFor(() => expect(called("voice.reply.speak")).toHaveLength(1));
-    expect(called("voice.reply.speak")[0]).toMatchObject({ conversation: id, text: "La page est prête." });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(conversation(id).turns).toHaveLength(1);
+    expect(sessions[0].session.send).toHaveBeenCalledTimes(1);
+    expect(commands.some(([command]) => command.startsWith("agents.verifyGate"))).toBe(false);
   });
 
   it("une demande dictée garde sa réponse à voix haute quand un autre message la suit (AP-38)", async () => {
@@ -570,7 +523,7 @@ describe("conversation d’agent · un tour", () => {
     sessions[0].emit({ type: "message", itemId: "m2", content: "Fait.", replace: true });
     sessions[0].emit({ type: "status", status: "idle" });
     await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
-    await vi.waitFor(() => expect(called("agents.verifyGate.gate")).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
     expect(called("voice.reply.speak")).toHaveLength(1);
   });
 
@@ -1329,7 +1282,7 @@ describe("conversation d’agent · envoi sans attente", () => {
     await useAgents.getState().send(id, message("Deux"));
     const steps = readMonitor().events.filter((event) => event.kind === "agentSend");
     expect(new Set(steps.map((event) => event.subject))).toEqual(
-      new Set(["baseline", "previousTurn", "verifyGate", "session", "send"]),
+      new Set(["baseline", "previousTurn", "session", "send"]),
     );
     // Deux messages : chaque étape deux fois, sauf l’attente du tour précédent (second message seulement).
     expect(steps.filter((event) => event.subject === "send")).toHaveLength(2);

@@ -216,7 +216,6 @@ mod tests {
         assert!(rename("fil", "Alfred").is_err() && rename("fil", " ").is_err());
         assert!(widen(&state, "fil", &json!({ "id": ALFRED, "name": "Chef" })).is_err());
         // Le compte rendu d’un worker vaut demande ; « Accord à chaque action » garde la main à l’utilisateur.
-        crate::agent_requests::TEST_TURNS.lock().unwrap().push(("fil-rapport", "task:t1:1"));
         crate::consents::TEST_AUTONOMY.lock().unwrap().push(("fil-strict", crate::agents::session::Autonomy::Strict));
         assert!(rename("fil-strict", "Outlook").is_err());
         assert_eq!(mails(&state).definition.name, "Mails");

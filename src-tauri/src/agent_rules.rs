@@ -307,7 +307,6 @@ mod tests {
     fn a_rule_is_kept_outside_a_request_of_the_user_too() {
         let (state, _dir) = test_state();
         let jira = agent(&state, "Jira", "regles-4-jira");
-        crate::agent_requests::TEST_TURNS.lock().unwrap().push(("regles-4-jira", "lateral:1"));
         call(&state, "regles-4-jira", "agent_rules", &json!({ "add": "Fermer avec un commentaire." })).unwrap().unwrap();
         assert!(read(&state.space().unwrap(), &jira).contains("commentaire"));
     }

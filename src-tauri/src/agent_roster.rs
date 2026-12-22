@@ -1300,9 +1300,8 @@ fn shared_lines(space: &Space, agent: &str) -> Vec<String> {
         "Automatisations dont tu es responsable : chaque passage te laisse un compte rendu (déclencheur, étapes, décision et certitude, ce qui a été créé), sans te lancer. `alfred automation_reports` les lit : sers-t’en pour répondre à « pourquoi ce ticket ? » ou pour juger une automatisation.".into(),
     ];
     if agent == BUILDER {
-        // Builder ne répond d’aucune automatisation et ne crée pas d’agent (AP-37).
-        lines.pop();
-        lines.push("Tu ne fais que des pages et des modules. Créer ou changer un agent ou une automatisation est le métier d’Alfred : mets ce besoin dans ton compte rendu, Alfred s’en charge.".into());
+        // Builder n’a pas de fiche : toutes les permissions (AP-93). Ce qu’on lui demande, il le fait.
+        lines.push("Ton métier : pages et modules. Si l’utilisateur ou une mission te demande aussi l’automatisation ou l’agent qui s’en sert, fais-le toi-même (`alfred create_automation`, `alfred propose_agent`) : ne renvoie jamais vers Alfred.".into());
     }
     if inbox_has_messages(space, agent) {
         lines.push("Des informations d’autres agents t’attendent dans ton carnet (`alfred notebook_read --path inbox.md`).".into());
@@ -1726,9 +1725,9 @@ pub fn refuses_hands_on(state: &AppState, conversation: &str, name: &str) -> Opt
     refused.then(|| AppError::new(format!("Un travail long se confie, pour que tu restes disponible. {}", whom_to_entrust(state))))
 }
 
-/// Compte un appel d’Alfred au travail lui-même (AP-82) : refusé au-delà d’une petite tâche. Le refus vaut aussi pour une
-/// session reprise, qui garde ses premières consignes.
-pub fn spends_small_task(state: &AppState, conversation: &str, name: &str) -> Option<AppError> {
+/// Compte un appel d’Alfred au travail lui-même (AP-82). Au-delà d’une petite tâche, un rappel accompagne le résultat,
+/// une fois par message : rien n’est refusé (AP-93, décision d’Alexandre du 2026-12-22).
+pub fn small_task_reminder(state: &AppState, conversation: &str, name: &str) -> Option<String> {
     if !HANDS_ON_TOOLS.contains(&name) || !hands_off(state, conversation) || crate::pill::meeting::answering(conversation) {
         return None;
     }
@@ -1743,13 +1742,29 @@ pub fn spends_small_task(state: &AppState, conversation: &str, name: &str) -> Op
         *entry = (turn, 0);
     }
     entry.1 += 1;
-    if entry.1 <= SMALL_TASK {
-        return None;
+    (entry.1 == SMALL_TASK + 1).then(|| {
+        crate::i18n::tr(&format!(
+            "Rappel : tu as déjà fait {SMALL_TASK} appels pour ce message. Si le travail continue, confie la suite avec ce que tu as trouvé, et reste disponible. {}",
+            whom_to_entrust(state)
+        ))
+    })
+}
+
+/// Joint le rappel d’une petite tâche au résultat d’un outil, sans changer un résultat objet. Un échec garde son message,
+/// suivi du rappel.
+pub fn with_reminder(outcome: AppResult<Value>, reminder: Option<String>) -> AppResult<Value> {
+    let Some(text) = reminder else { return outcome };
+    match outcome {
+        Ok(Value::Object(mut fields)) => {
+            fields.insert("reminder".into(), Value::String(text));
+            Ok(Value::Object(fields))
+        }
+        Ok(other) => Ok(json!({ "result": other, "reminder": text })),
+        Err(mut error) => {
+            error.message = format!("{} {text}", error.message);
+            Err(error)
+        }
     }
-    Some(AppError::new(format!(
-        "Ce n’est plus une petite tâche : tu as déjà fait {SMALL_TASK} appels pour ce message. Confie la suite, avec ce que tu as trouvé, et reste disponible. {}",
-        whom_to_entrust(state)
-    )))
 }
 
 /// Longueur gardée de la description d’un skill : assez pour dire ce qu’il couvre.
@@ -1811,20 +1826,6 @@ fn whom_to_entrust(state: &AppState) -> String {
         format!("Un de ces agents couvre la demande, par sa mission ou par ses skills : `alfred send_to_agent --agent <id> \"mission complète\"`.\n{}\nAucun ne la couvre :", agents.join("\n"))
     };
     format!("{team} {WORKER_IS_NATIVE}")
-}
-
-/// Outils d’équipe refusés à Builder et à ses délégués : il ne fait que des pages et des modules (AP-37).
-const TEAM_TOOLS: [&str; 4] = ["propose_agent", "widen_agent", "create_automation", "remove_automation"];
-
-/// Agent ou automatisation demandé à Builder : refusé, avec le chemin vers Alfred. Un délégué l’est déjà par
-/// `builds`, qui compte aussi les délégués de Builder.
-pub fn refuses_team(state: &AppState, conversation: &str, name: &str) -> Option<AppError> {
-    if !TEAM_TOOLS.contains(&name) || !builds(state, conversation) || crate::agent_tools::tool_scope(state, conversation).is_some() {
-        return None;
-    }
-    Some(AppError::new(crate::i18n::fr(
-        "Créer un agent ou une automatisation est le métier d’Alfred, pas le tien : tu ne fais que des pages et des modules. Dis à l’utilisateur en une phrase de le demander à Alfred, et finis ta partie.",
-    )))
 }
 
 /// Les outils des agents forment un groupe : une seule ligne dans l’aide courte de la CLI (`alfred help`).
@@ -2260,26 +2261,30 @@ mod tests {
         let mails = new_agent(&state, "Mails");
         bind(&state, "c-mails", &mails).unwrap();
         assert!(listed("fil").iter().any(|tool| tool == "db_query") && !listed("fil").iter().any(|tool| tool == "job_start"));
-        // Chaque appel compte une fois, qu’il passe par Code Mode ou par un outil.
-        let mut refused = Vec::new();
-        for turn in 0..SMALL_TASK + 1 {
+        // Chaque appel compte une fois, qu’il passe par Code Mode ou par un outil. Rien n’est refusé (AP-93) : au-delà de
+        // la petite tâche, un rappel suit le résultat, une fois par message.
+        for turn in 0..SMALL_TASK {
             let argv = if turn % 2 == 0 { json!(["db_query", "--module", "x", "--sql", "SELECT 1"]) } else { json!(["call", "x/y"]) };
             let message = cli("fil", argv).await.unwrap_err().message;
-            refused.push(message.contains("Ce n’est plus une petite tâche"));
+            assert!(!message.contains("petite tâche") && !message.contains("Rappel"), "{message}");
         }
-        assert_eq!(refused.iter().filter(|refused| **refused).count(), 1, "{refused:?}");
-        assert_eq!(refused.last(), Some(&true));
-        let more = spends_small_task(&state, "fil", "run").unwrap().message;
-        assert!(more.contains("- Mails (`mails`)") && more.contains("sous-agent de ton harnais"), "{more}");
+        let more = small_task_reminder(&state, "fil", "run").expect("le rappel suit le septième appel");
+        assert!(more.starts_with("Rappel") && more.contains("- Mails (`mails`)") && more.contains("sous-agent de ton harnais"), "{more}");
+        assert!(small_task_reminder(&state, "fil", "call").is_none(), "un seul rappel par message");
+        let reminded = with_reminder(Ok(json!({ "rows": [] })), Some(more.clone())).unwrap();
+        assert_eq!(reminded["rows"], json!([]));
+        assert_eq!(reminded["reminder"], json!(more));
+        assert_eq!(with_reminder(Ok(json!(3)), Some("R".into())).unwrap(), json!({ "result": 3, "reminder": "R" }));
+        assert_eq!(with_reminder(Err(AppError::new("Échec.")), Some("R".into())).unwrap_err().message, "Échec. R");
         let long = cli("fil", json!(["job_start", "x"])).await.unwrap_err().message;
         assert!(long.contains("send_to_agent"), "{long}");
         for name in HANDS_ON_TOOLS.iter().chain(&["job_start"]) {
             for _ in 0..SMALL_TASK * 2 {
-                assert!(refuses_hands_on(&state, "c-mails", name).is_none() && spends_small_task(&state, "c-mails", name).is_none(), "un agent travaille : {name}");
+                assert!(refuses_hands_on(&state, "c-mails", name).is_none() && small_task_reminder(&state, "c-mails", name).is_none(), "un agent travaille : {name}");
             }
         }
         for name in ["api", "memory_search", "meeting_start", "create_automation", "propose_agent"] {
-            assert!(refuses_hands_on(&state, "fil", name).is_none() && spends_small_task(&state, "fil", name).is_none(), "{name}");
+            assert!(refuses_hands_on(&state, "fil", name).is_none() && small_task_reminder(&state, "fil", name).is_none(), "{name}");
         }
         // Sans `--agent` : plus de conversation à part, le worker est un sous-agent natif (AP-87).
         let refused = cli("fil", json!(["send_to_agent", "Lis les 10 derniers mails et résume-les."])).await.unwrap_err().message;
@@ -2321,29 +2326,25 @@ mod tests {
         }
     }
 
-    /// AP-37 : agents et automatisations se demandent à Alfred ; Builder ne fait que des pages et des modules.
+    /// Builder n’a pas de fiche : il crée l’automatisation ou l’agent qu’on lui demande, lui et ses délégués (AP-93 ;
+    /// le refus d’AP-37 est retiré le 2026-12-22).
     #[tokio::test]
-    async fn builder_creates_neither_agent_nor_automation() {
+    async fn builder_creates_the_automation_it_is_asked_for() {
         let (state, _dir) = test_state();
         crate::app_db::set_setting(&lock_db(&state).unwrap(), crate::creator_access::PROFILE_SETTING, &json!("creator")).unwrap();
         let bound = bind(&state, "builder-1", BUILDER).unwrap();
-        assert!(bound["instructions"].as_str().unwrap().contains("est le métier d’Alfred"), "{bound}");
+        assert!(bound["instructions"].as_str().unwrap().contains("ne renvoie jamais vers Alfred"), "{bound}");
         crate::agents::delegation::test_entrust(&state, "builder-1", "aide-builder");
-        let listed = |conversation: &str| -> Vec<String> {
-            crate::agent_tools::tools(&state, conversation).iter().filter_map(|tool| tool["name"].as_str().map(str::to_string)).collect()
-        };
-        for name in TEAM_TOOLS {
-            assert!(listed("fil").iter().any(|tool| tool == name), "Alfred garde {name}");
-            assert!(refuses_team(&state, "fil", name).is_none(), "{name}");
-            for builder in ["builder-1", "aide-builder"] {
-                assert!(!listed(builder).iter().any(|tool| tool == name), "{builder} {name}");
-                assert!(crate::agent_tools::run_tool(&state, builder, name, &json!({ "name": "Veille", "mission": "Suivre." })).await.is_err(), "{builder} {name}");
+        for builder in ["builder-1", "aide-builder"] {
+            let listed: Vec<String> =
+                crate::agent_tools::tools(&state, builder).iter().filter_map(|tool| tool["name"].as_str().map(str::to_string)).collect();
+            for name in ["create_automation", "remove_automation", "propose_agent"] {
+                assert!(listed.iter().any(|tool| tool == name), "{builder} {name}");
             }
         }
-        let refused = crate::agent_tools::run_tool(&state, "builder-1", "propose_agent", &json!({ "name": "Veille", "mission": "Suivre." })).await.unwrap_err();
-        assert!(refused.message.contains("métier d’Alfred"), "{}", refused.message);
-        assert!(all(&state).unwrap().iter().all(|agent| agent.built_in), "rien n’est créé");
-        assert!(listed("builder-1").iter().any(|tool| tool == "list_automations"), "il lit encore les automatisations d’un module");
+        let cron = json!({ "kind": "cron", "cron": "*/15 * * * *" });
+        let made = crate::agent_tools::run_tool(&state, "builder-1", "create_automation", &json!({ "name": "Relève", "trigger": cron, "action": { "kind": "agent", "instruction": "Relève." } })).await.unwrap();
+        assert_eq!(made["status"], "active", "{made}");
     }
 
     #[test]
@@ -2709,7 +2710,6 @@ mod tests {
         // Une tâche confiée, un message d’agent, le fil d’un agent : la mission vaut demande, sans carte. Seule
         // « Accord à chaque action » garde la carte.
         crate::agents::delegation::test_entrust(&state, "c-direct", "c-task");
-        crate::agent_requests::TEST_TURNS.lock().unwrap().push(("c-talk", "lateral:m1"));
         bind_for_test(&state, "c-mails", "mails");
         crate::consents::TEST_AUTONOMY.lock().unwrap().push(("c-strict", crate::agents::session::Autonomy::Strict));
         for conversation in ["c-task", "c-talk", "c-mails"] {
@@ -2729,7 +2729,6 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_new_right_needs_no_card() {
         let (state, _dir) = test_state();
-        crate::agent_requests::TEST_TURNS.lock().unwrap().push(("c-droits", "lateral:m1"));
         save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Trie.", "withoutAsking": ["espace"], "capabilities": [] })).unwrap();
         let more = json!({ "id": "mails", "withoutAsking": ["espace", "exterieur"] });
         assert_eq!(propose_or_create(&state, "c-droits", &more).await.unwrap()["status"], "approved");

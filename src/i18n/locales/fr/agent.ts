@@ -91,8 +91,6 @@ export const agent = {
     systemAwaitsApproval: (title: string) => `${title} : j’attends votre accord`,
     workerDone: (title: string) => `Le sous-agent « ${title} » a fini.`,
     systemError: (title: string) => `${title} : je me suis arrêté sur une erreur`,
-    verifyGateTitle: "Vérification obligatoire",
-    verifyGateText: "Alfred relance l’agent : une page modifiée doit passer `alfred verify`.",
     systemDone: (title: string) => `${title} : c’est fait`,
     analysisTitle: "Analyse / sortie d’outil",
     sendStopped: "L’envoi a été arrêté pendant l’ouverture de la session.",

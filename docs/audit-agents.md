@@ -94,8 +94,8 @@ Gravité : **grave** (la demande échoue ou un droit est mal donné), **moyen** 
 | 15 | Commentaire de `policy` posé sur `page_policy` ; commentaire « None sous Windows » périmé. | `codex/mod.rs:85`, `opencode/mod.rs:594` | prouvé | Trompe le lecteur du code. | faible |
 | 16 | Les décisions remplacées restent écrites comme actives : AP-8 (conversations d’échanges), AP-20, AP-43, AP-45, A-3, A-10, A-14, A-15. | `docs/agents-et-pastille.md`, `docs/automatisations.md` | prouvé | Une session suivante peut les remettre. | faible |
 
-Vérifié et **vivant**, donc à garder : `refuses_tool`, `refuses_build`, `refuses_team`, `widest_mode`,
-`capped_autonomy`, `asked_by_user`, `outside_permission`, `listens_freely`, `agent_missions.rs`, `agent_traces.rs`,
+(`refuses_team`, `asked_by_user` : retirés par AP-93 le 2026-12-22.) Vérifié et **vivant**, donc à garder : `refuses_tool`, `refuses_build`, `widest_mode`,
+`capped_autonomy`, `outside_permission`, `listens_freely`, `agent_missions.rs`, `agent_traces.rs`,
 `agent_sessions.rs`. Le marquage à la main d’une coordinatrice (`AgentPage.tsx:182`) fait double emploi, car toute
 conversation peut déléguer. C’est un élément visible : il reste.
 
