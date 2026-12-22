@@ -38,6 +38,13 @@ export function useRosterSection(): SettingsSection {
     useAgentCardRequest.setState({ agent: null });
     if (agent && !agent.builtIn) setEditing(agent);
   }, [requested, list]);
+  // « + » du menu (AP-103) : une fiche vide, sans attendre la liste.
+  const creating = useAgentCardRequest((state) => state.creating);
+  useEffect(() => {
+    if (!creating) return;
+    useAgentCardRequest.setState({ creating: false });
+    setEditing("new");
+  }, [creating]);
   const t = useT();
   const s = t.roster.settings;
 
