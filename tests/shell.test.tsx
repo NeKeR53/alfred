@@ -4,7 +4,7 @@
  * commandes, demande d’accord d’accès.
  */
 import "./support/dom";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 import { App } from "../src/App";
@@ -12,6 +12,9 @@ import { handleFrameRequest } from "../src/shell/frameBridge";
 import { FakeBackend, frameKeyOf } from "./support/fakeBackend";
 import { builtModules } from "./support/fixtures";
 import { findShellNavigation } from "./support/shell";
+
+// Poste ou CI chargés : l’accueil et les pages se chargent à la demande, le parcours attend plus longtemps.
+configure({ asyncUtilTimeout: 10_000 });
 
 it("de l’accueil à un espace de travail construit : navigation, Réglages, palette et accord d’accès", async () => {
   const backend = new FakeBackend().install();

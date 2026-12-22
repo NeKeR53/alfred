@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { hoverRow } from "../../tests/support/rows";
 import { useModulesPage } from "../features/modules/page/open";
 import { useNavigationSections } from "../features/navigation/NavigationSettings";
@@ -145,6 +145,18 @@ const renderShell = (settings = false) =>
       settingsTabs={settings ? [{ id: "navigation", label: "Navigation", useSections: useNavigationSections }] : []}
     />,
   );
+
+// La modale des Réglages se charge à la demande (`lazy`). Chargée avant les tests, son délai ne dépend ni de la charge
+// du poste, ni du premier test qui l’ouvre.
+beforeAll(async () => {
+  await import("./SettingsModal");
+}, 60_000);
+
+/** Ouvre les Réglages et attend leur contenu : les actions des lignes se cherchent sans attente. */
+async function openSettings() {
+  act(() => useShell.getState().setView({ kind: "settings" }));
+  await screen.findByRole("group", { name: "Actions sur Notes" });
+}
 
 /** Ouvre le menu « … » d’une section de la navigation. */
 async function openSectionMenu(user: ReturnType<typeof userEvent.setup>, label: string) {
@@ -317,7 +329,7 @@ describe("réorganisation de la navigation", () => {
     expect(sidebarLabels()).toEqual(["Suivi", "Compta"]);
     await waitFor(() => expect(lastLayoutCall()?.message).toBe("Masquage de la section Clients"));
 
-    act(() => useShell.getState().setView({ kind: "settings" }));
+    await openSettings();
     expect(await screen.findByText("Masquée")).toBeInTheDocument();
     await pressRowAction(user, "Clients", "Réafficher la section Clients");
     expect(sidebarLabels()).toEqual(["Suivi", "Clients", "Compta"]);
@@ -380,7 +392,7 @@ describe("réorganisation de la navigation", () => {
   it("masquer une page garde une étiquette par ligne, dans la colonne d’état", async () => {
     const user = userEvent.setup();
     renderShell(true);
-    act(() => useShell.getState().setView({ kind: "settings" }));
+    await openSettings();
     await pressRowAction(user, "Notes", "Masquer la page Notes");
     const tag = await screen.findByText("Masquée");
     // L’étiquette est à côté du texte, pas dessous : la ligne garde sa hauteur.
@@ -389,7 +401,7 @@ describe("réorganisation de la navigation", () => {
 
   it("masque un module entier ; l’ordre du menu le dit désactivé et mène à sa fiche, sans le réactiver", async () => {
     renderShell(true);
-    act(() => useShell.getState().setView({ kind: "settings" }));
+    await openSettings();
     await act(async () => {
       await applyLayoutChange((current) => setModuleHidden(current, "crm", true));
     });
@@ -406,7 +418,7 @@ describe("réorganisation de la navigation", () => {
 
   it("réordonne et renomme sans glisser-déposer depuis les Réglages", async () => {
     renderShell(true);
-    act(() => useShell.getState().setView({ kind: "settings" }));
+    await openSettings();
     const user = userEvent.setup();
     await pressRowAction(user, "Tâches", "Descendre la page Tâches");
     await waitFor(() =>
