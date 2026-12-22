@@ -2785,6 +2785,25 @@ grosse, et tu les rapproches », « j’ai changé la couleur dans Alfred, et la
 - **Même avatar** pour Alfred et ses agents, 28 px, à 6 px de la barre (socle-ui 7.14.4, D-727).
 - **La couleur** suit l’espace ouvert dès qu’elle change (`src/features/pill/accent.ts`, événement `storage`).
 
+### AP-99. Un script lance la commande d’un skill comme le shell
+
+Demande (2026-12-22) : « Le test échoue dans le lanceur automatique : “olk” n’est pas la commande d’un skill qui t’est permis.
+Pourtant je l’ai permis dans la fiche. » Règle d’Alexandre : « Zéro garde-fou dans Alfred. C’est le harnais qui décide. »
+
+- **Causes.** Alfred tenait sa liste de noms : un skill qui dit seulement `python -m olk` n’y mettait pas `olk`. `cli.py` partait
+  en fichier et perdait son paquet (« attempted relative import »). Le départ était le dossier de l’agent, jamais celui du skill.
+- **Formes.** `await api.run("python", ["-m", "olk", "list"], { cwd, stdin })`, comme dans le shell, sans ligne de shell.
+  `await api.skills.outlook(["list"])` par le nom du skill, de son paquet, de son script ou de `[project.scripts]`.
+- **Départ et Python** (`skill_python.rs`). Le dossier qui contient le paquet, `src/` compris. Le `.venv` du skill, sinon
+  `uv run --project` si SKILL.md dit `uv run` et que uv est là, sinon le Python du shell. Un fichier de paquet part en module.
+- **« Ne jamais demander ».** Aucun contrôle : toute commande, tout dossier. Un passage suit le mode d’Alfred ou celui du fil de
+  l’agent : ce qui marche à l’essai marche dans l’automatisation.
+- **Autres modes.** Les commandes des skills cochés, hors du bac à sable comme le harnais les lance déjà (AP-67). Le cœur ne sait
+  pas encore lancer une autre commande dans le bac à sable du harnais : le message le dit, il ne parle pas de droits.
+- **Modules.** « Services en ligne » ne ferme plus un module à un script. Un module secret reste fermé à un modèle public.
+- **Erreurs.** Le code et `stderr` du programme, au script et au Journal. Un nom inconnu donne la ligne à écrire.
+- **Non vérifié.** Le vrai skill `olk`, Outlook, le Python du Microsoft Store.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.

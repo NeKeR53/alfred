@@ -1,5 +1,4 @@
-//! AP-88 (`docs/agents-et-pastille.md`) : une commande de skill lancée depuis Code Mode (`api.skills.<commande>`) suit
-//! exactement les règles de la même commande lancée par l’agent dans son shell. Les gardes viennent de la surveillance de
+//! AP-88, AP-99 (`docs/agents-et-pastille.md`) : une commande de skill lancée depuis Code Mode. Ce qu’elle sait viennent de la surveillance de
 //! la session (`agent_outside::Watch`), préparée comme au lancement d’un agent à fiche.
 
 use std::sync::Arc;
@@ -33,7 +32,7 @@ fn gate(state: &Arc<AppState>, conversation: &str) -> Gate {
     apply_agent_fence(state, &mut options);
     options.watched = true;
     let watch = crate::agent_outside::Watch::of(state, &options).expect("session surveillée");
-    gate_of(&watch)
+    gate_of(&watch, Vec::new(), false)
 }
 
 /// Faux programme d’un skill, cherché avant ceux du poste. Un nom par test : les tests tournent ensemble.
@@ -60,7 +59,7 @@ fn a_checked_skill_sends_and_another_command_is_refused() {
     let gate = gate(&state, "regles-shell");
     check(&gate, "atlsshell", &words(&["issue", "get", "A-1"])).unwrap();
     check(&gate, "atlsshell", &words(&["message", "send", "A-1", "Fait"])).unwrap();
-    assert!(check(&gate, "curl", &words(&["https://exemple.org"])).unwrap_err().message.contains("n’est pas la commande d’un skill"));
+    assert!(check(&gate, "curl", &words(&["https://exemple.org"])).unwrap_err().message.contains("bac à sable"));
     assert!(check(&gate, "olk", &words(&["send"])).is_err(), "skill non coché");
 }
 
@@ -73,7 +72,7 @@ async fn the_admitted_command_runs() {
     jira(&state, "regles-lance", "atlslance");
     let gate = gate(&state, "regles-lance");
     let checked = check(&gate, "atlslance", &words(&["issue", "transition", "A-1", "Done; rm -rf ~"])).unwrap();
-    let out = crate::code_mode_skills::execute(&checked, &gate.cwd, None, std::time::Duration::from_secs(10)).await.unwrap();
+    let out = crate::code_mode_skills::execute(&checked, None, std::time::Duration::from_secs(10)).await.unwrap();
     assert_eq!(out["json"]["vu"], "issue transition A-1 Done; rm -rf ~");
 }
 

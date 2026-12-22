@@ -592,7 +592,9 @@ pub fn harness_of(state: &AppState, conversation: &str) -> Option<Harness> {
 pub fn skill_gate(state: &AppState, conversation: &str) -> Option<crate::code_mode_skills::Gate> {
     let entry = entry_of(state, conversation)?;
     let watch = entry.sink.watch.clone()?;
-    Some(crate::code_mode_skills::gate_of(&watch))
+    // Les skills de la fiche se relisent : un skill coché pendant la session sert tout de suite.
+    let homes = crate::agent_skill_fence::skill_fence(state, conversation).map(|fence| fence.allowed).unwrap_or_default();
+    Some(crate::code_mode_skills::gate_of(&watch, homes, entry.autonomy == Autonomy::Auto))
 }
 
 /// Les mêmes gardes pour le script gardé d’un agent, lancé par une automatisation sans session (AP-97) : les skills de sa
@@ -602,12 +604,16 @@ pub fn agent_skill_gate(state: &AppState, agent: &str) -> AppResult<crate::code_
     let space = state.space()?;
     let root = space.root.to_string_lossy().to_string();
     let mut options = StartOptions { cwd: root.clone(), space_dir: Some(root), conversation: Some(String::new()), watched: true, ..StartOptions::default() };
+    let mut homes = Vec::new();
     match crate::agent_skill_fence::skill_fence_of(state, agent) {
-        Some(fence) => close_to(state, &mut options, fence),
+        Some(fence) => {
+            homes = fence.allowed.clone();
+            close_to(state, &mut options, fence);
+        }
         None => options.add_skills(),
     }
     let watch = crate::agent_outside::Watch::of(state, &options).ok_or_else(|| AppError::new("Les skills de l’agent sont illisibles."))?;
-    Ok(crate::code_mode_skills::gate_of(&watch))
+    Ok(crate::code_mode_skills::gate_of(&watch, homes, crate::agent_roster::passage_is_free(state, agent)))
 }
 
 /// Tour de la conversation auquel l’agent travaille (`TASK_TURN`, `MISSION_TURN`… de la coquille) ; `None` sans session.

@@ -56,7 +56,8 @@ function asJson(output: unknown): unknown {
 
 /**
  * API de Code Mode : `api.module.fonction(entrée)`, `api.call("module/fonction", entrée)`,
- * `api.states.get("module/etat", { params, key })`, `api.skills.commande(["arg"], { stdin })`. Chaque appel est une
+ * `api.states.get("module/etat", { params, key })`, `api.skills.commande(["arg"], { stdin })`,
+ * `api.run("programme", ["arg"], { cwd, stdin })`. Chaque appel est une
  * requête au cœur, qui décide.
  */
 function codeApi(): unknown {
@@ -71,7 +72,16 @@ function codeApi(): unknown {
         if (typeof module !== "string" || module === "then") return undefined;
         if (module === "call") return (reference: string, input?: unknown) => call({ function: reference, input });
         if (module === "states") return states;
-        // Commande d’un skill (AP-88) : le cœur la lance avec les règles du shell de l’agent.
+        // Une commande du shell de l’agent (AP-99) : programme et arguments à part, dossier au choix.
+        if (module === "run")
+          return (program: string, args: string[] | string = [], options: { cwd?: string; stdin?: string } = {}) =>
+            call({
+              program,
+              args: (Array.isArray(args) ? args : [args]).map(String),
+              cwd: options.cwd,
+              stdin: options.stdin,
+            });
+        // Commande d’un skill (AP-88) : le cœur la lance depuis le dossier du skill.
         if (module === "skills")
           return new Proxy(
             {},

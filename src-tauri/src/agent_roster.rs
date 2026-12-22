@@ -794,6 +794,27 @@ pub fn bind(state: &AppState, conversation: &str, agent: &str) -> AppResult<Valu
     }))
 }
 
+/// Le script gardé de cet agent tourne-t-il en « Ne jamais demander » dans un passage ? Oui si c’est le mode d’Alfred, ou
+/// celui du fil de l’agent : ce qui marche à l’essai dans son fil marche aussi dans l’automatisation (AP-99).
+pub fn passage_is_free(state: &AppState, agent: &str) -> bool {
+    let own = || -> Option<String> {
+        let space = state.space().ok()?;
+        lock_db(state)
+            .ok()?
+            .query_row(
+                "SELECT json_extract(data, '$.autonomy') FROM conversations
+                 WHERE space = ?1 AND json_extract(data, '$.thread') = 1 AND json_extract(data, '$.agent') = ?2
+                   AND COALESCE(json_extract(data, '$.archived'), 0) = 0
+                 ORDER BY updated_at DESC LIMIT 1",
+                params![space.root.to_string_lossy(), agent],
+                |row| row.get(0),
+            )
+            .ok()
+            .flatten()
+    };
+    default_autonomy(state) == "auto" || own().as_deref() == Some("auto")
+}
+
 /// Mode d’Alfred, donc de tout agent (AP-68) : celui de son fil, sinon celui d’une conversation neuve (`agents.defaults`,
 /// réglage de la coquille). Une limite posée sur le seul fil d’Alfred ne vaut pas pour les autres. Même règle dans
 /// `alfredAutonomy` (`threadActions.ts`).

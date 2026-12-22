@@ -122,6 +122,7 @@ mod turn_photos;
 #[cfg(test)]
 mod no_commit_tests;
 mod skill_modules;
+mod skill_python;
 mod skills;
 mod skills_apm;
 mod update_policy;

@@ -416,6 +416,12 @@ async fn a_kept_script_runs_and_enters_an_automation() {
     std::fs::create_dir_all(&skill).unwrap();
     std::fs::write(skill.join("../SKILL.md"), "---\nname: outlookessai\ndescription: Mails.\n---\n").unwrap();
     std::fs::write(skill.join("compteessai.py"), "import json, sys\nprint(json.dumps({'total': int(sys.argv[1])}))\n").unwrap();
+    // Le cas d’AP-99 : un paquet Python à imports relatifs, rien d’installé.
+    let package = space.root.join("skills/outlookessai/olkessai");
+    std::fs::create_dir_all(&package).unwrap();
+    for (name, text) in [("__init__.py", ""), ("boite.py", "MAILS = 5\n"), ("__main__.py", "import json, sys\nfrom .boite import MAILS\nprint(json.dumps({'total': MAILS, 'mots': sys.argv[1:]}))\n")] {
+        std::fs::write(package.join(name), text).unwrap();
+    }
     let cwd = space.root.clone();
     let passage = cwd.join(".alfred/automations/essai");
     std::fs::create_dir_all(&passage).unwrap();
@@ -437,6 +443,15 @@ async fn a_kept_script_runs_and_enters_an_automation() {
             assert!(kept.contains("saved"), "{conversation} : {kept}");
             let ran = chat.ask(&shell("alfred run scripts/releve.ts --input '{\"n\": 3}'".into())).await;
             assert!(ran.contains("total") && ran.contains('3'), "{conversation} : {ran}");
+            for call in ["skills.olkessai([\"lis\"])", "run(\"python\", [\"-m\", \"olkessai\", \"lis\"])"] {
+                chat.ask(&shell(format!("alfred notebook_write --path scripts/olk.ts 'return (await api.{call}).json;'"))).await;
+                let ran = chat.ask(&shell("alfred run scripts/olk.ts".into())).await;
+                assert!(ran.contains("lis") && ran.contains('5'), "{conversation}, {call} : {ran}");
+            }
+            // Une commande hors des skills : libre en « Ne jamais demander », jamais hors du bac à sable ailleurs.
+            chat.ask(&shell("alfred notebook_write --path scripts/node.ts 'return (await api.run(\"node\", [\"-p\", \"40+2\"])).stdout;'".into())).await;
+            let ran = chat.ask(&shell("alfred run scripts/node.ts".into())).await;
+            assert!(ran.contains(if mode == "auto" { "42" } else { "bac à sable" }), "{conversation} : {ran}");
             let action = json!({ "name": conversation, "trigger": { "kind": "webhook" }, "action": { "kind": "steps", "steps": [
                 { "function": "scripts/releve.ts", "input": { "n": 2 } },
                 { "function": "scripts/releve.ts", "input": { "n": 5 }, "when": "$prev.total > 1" }

@@ -45,7 +45,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (
         "run",
         "alfred run <fichier.ts | scripts/nom.ts | -> [--input '{…}' | @fichier] [--examples] [--again <id>] [--save module/nom] [--description …] [--params '[…]'] [--new]",
-        "Code Mode. Exécute du TypeScript qui enchaîne des lectures : `await api.module.fonction(entrée)`, `await api.call(\"module/fonction\", entrée)`, `await api.states.get(\"module/etat\", { params })`, `await api.skills.<commande>([\"arg\", …], { stdin })` (la commande d’un skill qui t’est permis, lancée par le cœur avec les mêmes règles que dans ton shell ; rend `{ code, stdout, stderr, json }`). Le code est le corps d’une fonction asynchrone : `await`, `return` et `console.log` permis, `input` vaut `--input` (sous PowerShell, qui retire les guillemets d’un JSON : `--input @fichier.json`), pas d’import. `scripts/<nom>.ts` : un script de ton carnet, d’où que tu lances la commande. Il tourne sans réseau ni disque. Rend `result` (la valeur rendue), `logs` et `calls`. Une lecture part tout de suite ; une écriture (fonction qui n’est pas `effect: read`) part aussi tout de suite, sauf en « Accord à chaque action » : là, elle attend l’accord de l’utilisateur, par une carte dans la conversation (90 s au plus, sinon rien n’est écrit) ; il peut l’accorder pour toute la conversation. Si tes consignes ou tes règles disent de demander avant un envoi, suis-les : Alfred ne le fait pas pour toi. Limites : 60 s, 50 appels, 20 000 caractères de sortie. `--examples` : les fonctions de connecteur rendent leurs données d’exemple, sans joindre le service. Écrire le code dans un fichier, ou `alfred run - <<'EOF'` … `EOF` (une commande `alfred` seule passe sans demande d’accord). Chaque exécution est gardée 7 jours (`alfred runs`) : `--again <id>` la relance (avec son entrée, ou `--input`). `--save module/nom` garde une exécution réussie comme vraie fonction du module (une écriture si elle a écrit) (`--save nom` : dans le module le plus appelé, sinon `mes-scripts`) ; acceptée tout de suite ; en « Accord à chaque action », une écriture attend une fois l’accord de l’utilisateur. Avant de garder, généraliser : chaque valeur en dur (identifiant, date, seuil, nom de projet, filtre) devient un paramètre lu dans `input`, déclaré par `--params '[{\"id\":\"equipe\",\"description\":\"Équipe suivie\",\"default\":\"Data\",\"example\":\"Ventes\"}]'` : description et défaut obligatoires (le défaut vaut quand l’appelant ne le donne pas). Un script proche d’un script gardé (mêmes appels, code voisin) est refusé : généraliser celui-là et le garder sous son nom. `--save` sur un nom déjà gardé met la fonction à jour : ses paramètres restent, un nouveau champ d’entrée a un défaut, ses anciens tests restent et doivent passer, un test s’ajoute pour les nouveaux paramètres. `--new` : garder à part un script vraiment différent.",
+        "Code Mode. Exécute du TypeScript qui enchaîne des lectures : `await api.module.fonction(entrée)`, `await api.call(\"module/fonction\", entrée)`, `await api.states.get(\"module/etat\", { params })`, `await api.skills.<commande>([\"arg\", …], { stdin })` (la commande d’un de tes skills, lancée depuis le dossier du skill ; rend `{ code, stdout, stderr, json }`), `await api.run(\"python\", [\"-m\", \"paquet\", …], { cwd, stdin })` (une commande de ton shell : le programme et ses arguments à part, sans ligne de shell ; `cwd` au choix, inutile pour le paquet d’un skill ; même résultat ; en « Ne jamais demander », n’importe quelle commande, sinon celles de tes skills). Un `code` non nul est une erreur du programme : lis `stderr`. Le code est le corps d’une fonction asynchrone : `await`, `return` et `console.log` permis, `input` vaut `--input` (sous PowerShell, qui retire les guillemets d’un JSON : `--input @fichier.json`), pas d’import. `scripts/<nom>.ts` : un script de ton carnet, d’où que tu lances la commande. Il tourne sans réseau ni disque. Rend `result` (la valeur rendue), `logs` et `calls`. Une lecture part tout de suite ; une écriture (fonction qui n’est pas `effect: read`) part aussi tout de suite, sauf en « Accord à chaque action » : là, elle attend l’accord de l’utilisateur, par une carte dans la conversation (90 s au plus, sinon rien n’est écrit) ; il peut l’accorder pour toute la conversation. Si tes consignes ou tes règles disent de demander avant un envoi, suis-les : Alfred ne le fait pas pour toi. Limites : 60 s, 50 appels, 20 000 caractères de sortie. `--examples` : les fonctions de connecteur rendent leurs données d’exemple, sans joindre le service. Écrire le code dans un fichier, ou `alfred run - <<'EOF'` … `EOF` (une commande `alfred` seule passe sans demande d’accord). Chaque exécution est gardée 7 jours (`alfred runs`) : `--again <id>` la relance (avec son entrée, ou `--input`). `--save module/nom` garde une exécution réussie comme vraie fonction du module (une écriture si elle a écrit) (`--save nom` : dans le module le plus appelé, sinon `mes-scripts`) ; acceptée tout de suite ; en « Accord à chaque action », une écriture attend une fois l’accord de l’utilisateur. Avant de garder, généraliser : chaque valeur en dur (identifiant, date, seuil, nom de projet, filtre) devient un paramètre lu dans `input`, déclaré par `--params '[{\"id\":\"equipe\",\"description\":\"Équipe suivie\",\"default\":\"Data\",\"example\":\"Ventes\"}]'` : description et défaut obligatoires (le défaut vaut quand l’appelant ne le donne pas). Un script proche d’un script gardé (mêmes appels, code voisin) est refusé : généraliser celui-là et le garder sous son nom. `--save` sur un nom déjà gardé met la fonction à jour : ses paramètres restent, un nouveau champ d’entrée a un défaut, ses anciens tests restent et doivent passer, un test s’ajoute pour les nouveaux paramètres. `--new` : garder à part un script vraiment différent.",
     ),
     (
         "call",
@@ -926,7 +926,7 @@ pub async fn handle_command(state: &Arc<AppState>, command: &str, args: &Value) 
 }
 
 async fn call_function(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
-    if args.get("skill").is_some() {
+    if args.get("skill").or(args.get("program")).is_some() {
         return call_skill(state, args).await;
     }
     let run = active(args)?;
@@ -959,44 +959,49 @@ async fn call_function(state: &Arc<AppState>, args: &Value) -> AppResult<Value> 
         .map_err(|_| AppError::new(format!("Durée maximale dépassée ({} s).", MAX_DURATION.as_secs())))?
 }
 
-/// `api.skills.<commande>(args, { stdin })` (AP-88) : la commande d’un skill, lancée par le cœur avec les gardes du shell
-/// de la session (`code_mode_skills`). Aucune carte en plus.
+/// `api.skills.<commande>(args, { stdin })` (AP-88) et `api.run(programme, args, { cwd, stdin })` (AP-99) : une commande
+/// lancée par le cœur (`code_mode_skills`). Aucune carte ni refus en plus du mode de permission.
 async fn call_skill(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let run = active(args)?;
-    let program: String = arg(args, "skill")?;
+    let skill: Option<String> = opt_arg(args, "skill")?;
+    let program = match &skill {
+        Some(skill) => skill.clone(),
+        None => arg(args, "program")?,
+    };
     let words: Vec<String> = opt_arg(args, "args")?.unwrap_or_default();
     let stdin: Option<String> = opt_arg(args, "stdin")?;
-    let gate = match &run.owner {
-        Some(agent) => crate::agents::session::agent_skill_gate(state, agent)?,
-        None => crate::agents::session::skill_gate(state, &run.conversation).ok_or_else(|| {
-            AppError::new("Les commandes de skill ne passent par Code Mode que dans la conversation d’un agent ouverte : lance-la dans ton shell.")
-        })?,
-    };
-    let checked = crate::code_mode_skills::check(&gate, &program, &words)?;
+    let cwd: Option<String> = opt_arg(args, "cwd")?;
+    // La recherche lit les fiches et les dossiers des skills.
+    let checked = crate::blocking::run(|| {
+        let gate = match &run.owner {
+            Some(agent) => crate::agents::session::agent_skill_gate(state, agent)?,
+            None => crate::agents::session::skill_gate(state, &run.conversation).ok_or_else(|| {
+                AppError::new("Un script lance une commande dans la conversation ouverte d’un agent, ou dans une automatisation : lance celle-ci dans ton shell.")
+            })?,
+        };
+        match &skill {
+            Some(skill) => crate::code_mode_skills::check(&gate, skill, &words),
+            None => crate::code_mode_skills::check_run(&gate, &program, &words, cwd.as_deref()),
+        }
+    })?;
     count(&run, format!("skill:{program}"))?;
     let remaining = run.deadline_at().saturating_duration_since(Instant::now());
     let started = Instant::now();
-    let outcome = crate::code_mode_skills::execute(&checked, &gate.cwd, stdin.as_deref(), remaining).await;
+    let outcome = crate::code_mode_skills::execute(&checked, stdin.as_deref(), remaining).await;
     let ok = outcome.as_ref().is_ok_and(|out| out["code"] == 0);
-    let summary: String = checked.line.chars().take(300).collect();
+    let mut summary: String = checked.line.chars().take(300).collect();
+    // Une erreur du programme se lit comme telle : son code et sa dernière ligne.
+    if let Some(out) = outcome.as_ref().ok().filter(|_| !ok) {
+        let last = out["stderr"].as_str().unwrap_or_default().trim().lines().last().unwrap_or_default();
+        summary.push_str(&format!(" → code {} : {}", out["code"], last.chars().take(300).collect::<String>()));
+    }
     crate::functions::journal(state, "agent-code", &format!("skill:{program}"), ok, Some(started.elapsed().as_millis() as u64), &summary, None);
     outcome
 }
 
 impl Run {
-    /// Les données de ce module sont-elles ouvertes à l’agent ? Sa fiche donne « Services en ligne », et un module secret
-    /// ne s’ouvre qu’à un modèle secret. `alfred run`, lui, est à tous : un script peut n’appeler que des skills (AP-97).
+    /// Un module secret ne s’ouvre qu’à un modèle secret. Rien d’autre ne ferme un module à un script (AP-99).
     fn reaches_module(&self, state: &AppState, module: &str) -> AppResult<()> {
-        let refused = match &self.owner {
-            Some(agent) => crate::agent_capabilities::refuses_agent(state, agent, "call"),
-            None if crate::agent_tools::tool_scope(state, &self.conversation).is_none() => {
-                crate::agent_capabilities::refuses(state, &self.conversation, "call")
-            }
-            None => None,
-        };
-        if let Some(refused) = refused {
-            return Err(refused);
-        }
         match &self.owner {
             Some(agent) => crate::ai_secret::guard_module_for_agent(state, agent, module),
             None => crate::ai_secret::guard_module(state, &self.conversation, module),
@@ -1190,9 +1195,10 @@ let next = 0;
 const ask = (method, body) => new Promise((resolve, reject) => { waiting.set(++next, { resolve, reject }); say({ id: next, method, body }); });
 (async () => { for await (const line of lines) { const { id, ok, error } = JSON.parse(line); const { resolve, reject } = waiting.get(id); error === undefined ? resolve(ok) : reject(new Error(error)); } })();
 const call = (body) => ask("agentCode.call", body);
+const run = (program, args = [], options = {}) => call({ program, args: [args].flat().map(String), cwd: options.cwd, stdin: options.stdin });
 const skills = new Proxy({}, { get: (_, skill) => (args = [], options = {}) => call({ skill, args: [args].flat().map(String), stdin: options.stdin }) });
 const states = { get: (name, options = {}) => ask("agentCode.state", { name, ...options }) };
-const api = new Proxy({}, { get: (_, module) => module === "then" ? undefined : module === "call" ? (reference, input) => call({ function: reference, input }) : module === "states" ? states : module === "skills" ? skills : new Proxy({}, { get: (__, name) => (input) => call({ module, name, input }) }) });
+const api = new Proxy({}, { get: (_, module) => module === "then" ? undefined : module === "call" ? (reference, input) => call({ function: reference, input }) : module === "states" ? states : module === "skills" ? skills : module === "run" ? run : new Proxy({}, { get: (__, name) => (input) => call({ module, name, input }) }) });
 try {
   const { default: code } = await import(file);
   say({ result: { output: (await code(api, input)) ?? null, logs: [] } });

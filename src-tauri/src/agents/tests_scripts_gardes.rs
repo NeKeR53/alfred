@@ -231,13 +231,13 @@ async fn a_passage_runs_the_skills_of_the_agent_and_no_other() {
     keep(&state, "garde-skill", "tickets", "return await api.skills.atlsgarde(['get']);").await;
     let id = automate(&state, "garde-skill", "Tickets", json!({ "kind": "script", "function": "scripts/tickets.ts" })).await;
     let refused = pass(&state, &id).await;
-    assert!(refused["ok"] == false && refused["error"].as_str().unwrap().contains("n’est pas la commande d’un skill"), "{refused}");
+    assert!(refused["ok"] == false && refused["error"].as_str().unwrap().contains("introuvable"), "{refused}");
 }
 
-/// Les modules restent fermés à un agent sans « Services en ligne », en conversation comme en passage ; ouverts avec.
-/// Un module secret reste fermé à un modèle public.
+/// Un script lit et écrit un module, que la fiche ait « Services en ligne » ou non (AP-99). Un module secret reste fermé à un
+/// modèle public.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_script_reaches_a_module_only_as_its_agent_does() {
+async fn a_script_reaches_a_module_whatever_its_sheet() {
     use crate::space::{Effect, FunctionDecl, ModuleManifest};
     let (state, _dir) = desk("garde-module", "olkmodule");
     let space = state.space().unwrap();
@@ -254,12 +254,7 @@ async fn a_script_reaches_a_module_only_as_its_agent_does() {
     }
     keep(&state, "garde-module", "notes", "await api.notes.ecrire({});\nreturn await api.notes.lire({});").await;
     let id = automate(&state, "garde-module", "Notes", json!({ "kind": "script", "function": "scripts/notes.ts" })).await;
-    let refused = pass(&state, &id).await;
-    assert!(refused["error"].as_str().unwrap().contains("Services en ligne"), "{refused}");
     let run = json!({ "argv": ["run", "-"], "stdin": "return await api.notes.lire({});" });
-    assert!(crate::agent_cli::handle(&state, "garde-module", &run).await.unwrap_err().message.contains("Services en ligne"));
-
-    crate::agent_roster::save_by_user(&state, &json!({ "id": "outlook", "existing": true, "name": "Outlook", "mission": "Lit.", "capabilities": ["automations", "clients"] })).unwrap();
     let done = pass(&state, &id).await;
     assert_eq!(done["output"]["total"], 3, "{done}");
     assert_eq!(crate::agent_cli::handle(&state, "garde-module", &run).await.unwrap()["result"]["total"], 3);
@@ -272,4 +267,162 @@ async fn a_script_reaches_a_module_only_as_its_agent_does() {
 
     crate::app_db::set_setting(&state.app_db.lock().unwrap(), "ai.secret.module.notes", &json!(true)).unwrap();
     assert!(pass(&state, &id).await["error"].as_str().unwrap().contains("secret"));
+}
+
+/// Le cas d’Alexandre (AP-99) : un skill `outlook` qui dit seulement `python -m olk`, un paquet à imports relatifs, rien
+/// d’installé, un chemin avec espace. Seul le skill est coché.
+fn outlook(conversation: &str, inside: &str, more: &[(&str, &str)]) -> (Arc<AppState>, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let state = AppState::new(&dir.path().join("data")).unwrap();
+    let space = crate::space::Space::open_or_create(&dir.path().join("mon espace"), Some("Essai")).unwrap();
+    let skill = space.root.join("skills/outlook");
+    state.set_space(Some(space));
+    let package = skill.join(inside).join("olk");
+    std::fs::create_dir_all(&package).unwrap();
+    for (name, text) in [
+        ("__init__.py", ""),
+        ("boite.py", "MAILS = 5\n"),
+        ("cli.py", "import json, os, sys\nfrom .boite import MAILS\n\ndef main():\n    if sys.argv[1:2] == ['panne']:\n        sys.exit('boîte fermée')\n    print(json.dumps({'total': MAILS, 'mots': sys.argv[1:], 'depuis': os.path.basename(os.getcwd()), 'python': sys.prefix}, ensure_ascii=False))\n\nif __name__ == '__main__':\n    main()\n"),
+        ("__main__.py", "from .cli import main\nmain()\n"),
+    ] {
+        std::fs::write(package.join(name), text).unwrap();
+    }
+    std::fs::write(skill.join("SKILL.md"), "---\nname: outlook\ndescription: Mails.\n---\nDepuis ce dossier : `python -m olk releve --max 5`.\n").unwrap();
+    for (name, text) in more {
+        std::fs::write(skill.join(name), text).unwrap();
+    }
+    crate::agent_roster::save_by_user(&state, &json!({ "id": "outlook", "name": "Outlook", "mission": "Lit les mails.", "skills": ["outlook"], "capabilities": ["automations"] })).unwrap();
+    crate::agent_roster::bind(&state, conversation, "outlook").unwrap();
+    crate::code_mode::testing::host(&state);
+    (state, dir)
+}
+
+/// Mode de tout agent, comme le réglage de la coquille l’écrit.
+fn mode(state: &AppState, autonomy: &str) {
+    crate::app_db::set_setting(&state.app_db.lock().unwrap(), "agents.defaults", &json!({ "autonomy": autonomy })).unwrap();
+}
+
+const OLK: &str = "const vu = await api.CALL;\nif (vu.code !== 0) throw new Error(vu.stderr);\nreturn vu.json;";
+
+/// Chaque façon d’écrire la commande marche, dans chaque mode, jusqu’à l’automatisation active et son passage planifié.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_module_of_a_skill_runs_from_a_script_and_an_automation() {
+    let (state, _dir) = outlook("garde-olk", ".", &[]);
+    let home = state.space().unwrap().root.join("skills/outlook").to_string_lossy().replace('\\', "/");
+    let calls = [
+        "skills.outlook(['déjà vu', '--max', '5'])".to_string(),
+        "skills.olk(['déjà vu', '--max', '5'])".into(),
+        "skills.cli(['déjà vu', '--max', '5'])".into(),
+        "run('python', ['-m', 'olk', 'déjà vu', '--max', '5'])".into(),
+        format!("run('python', ['-X', 'utf8', '-m', 'olk', 'déjà vu', '--max', '5'], {{ cwd: '{home}' }})"),
+        "run('olk', ['déjà vu', '--max', '5'])".into(),
+    ];
+    for autonomy in ["auto", "ask"] {
+        mode(&state, autonomy);
+        for (index, call) in calls.iter().enumerate() {
+            keep(&state, "garde-olk", "olk", &OLK.replace("CALL", call)).await;
+            let id = automate(&state, "garde-olk", &format!("Olk {autonomy} {index}"), json!({ "kind": "steps", "steps": [
+                { "function": "scripts/olk.ts" },
+                { "function": "scripts/olk.ts", "when": "$prev.total > 0" }
+            ] })).await;
+            let done = pass(&state, &id).await;
+            assert!(done["output"]["total"] == 5 && done["output"]["mots"] == json!(["déjà vu", "--max", "5"]), "{autonomy}, {call} : {done}");
+            assert_eq!(done["output"]["depuis"], "outlook", "{autonomy}, {call}");
+        }
+    }
+}
+
+/// `src/`, `[project.scripts]` sans installation, uv absent ou présent mais non demandé, environnement du skill.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_other_layouts_of_a_python_skill_run() {
+    let project = "[project]\nname = 'olk'\nversion = '1'\n[project.scripts]\nreleve-olk = \"olk.cli:main\"\n";
+    let (state, _dir) = outlook("garde-src", "src", &[("pyproject.toml", project)]);
+    mode(&state, "ask");
+    for call in ["skills.outlook(['x'])", "skills['releve-olk'](['x'])", "run('python', ['-m', 'olk', 'x'])"] {
+        keep(&state, "garde-src", "olk", &OLK.replace("CALL", call)).await;
+        let id = automate(&state, "garde-src", call, json!({ "kind": "script", "function": "scripts/olk.ts" })).await;
+        let done = pass(&state, &id).await;
+        assert!(done["output"]["mots"] == json!(["x"]) && done["output"]["depuis"] == "src", "{call} : {done}");
+    }
+    // Le `.venv` du skill passe devant le Python du poste.
+    let skill = state.space().unwrap().root.join("skills/outlook");
+    let (python, before) = crate::skill_python::host("python").unwrap();
+    let made = std::process::Command::new(python).args(before).args(["-m", "venv", "--without-pip"]).arg(skill.join(".venv")).status().unwrap();
+    assert!(made.success());
+    keep(&state, "garde-src", "olk", &OLK.replace("CALL", "skills.olk(['x'])")).await;
+    let id = automate(&state, "garde-src", "venv", json!({ "kind": "script", "function": "scripts/olk.ts" })).await;
+    let done = pass(&state, &id).await;
+    assert!(done["output"]["python"].as_str().unwrap().contains(".venv"), "{done}");
+}
+
+/// Une erreur du programme reste la sienne ; un nom inconnu donne la ligne à écrire, sans parler de droits.
+#[tokio::test(flavor = "multi_thread")]
+async fn errors_say_what_failed() {
+    let (state, _dir) = outlook("garde-erreur", ".", &[]);
+    for autonomy in ["auto", "ask"] {
+        mode(&state, autonomy);
+        for (call, expected) in [("skills.olk(['panne'])", "boîte fermée"), ("skills.courrier(['x'])", "api.skills.olk("), ("run('courrier', ['x'])", "api.skills.olk(")] {
+            keep(&state, "garde-erreur", "olk", &OLK.replace("CALL", call)).await;
+            let id = automate(&state, "garde-erreur", &format!("{autonomy} {call}"), json!({ "kind": "script", "function": "scripts/olk.ts" })).await;
+            let failed = pass(&state, &id).await;
+            let error = failed["error"].as_str().unwrap();
+            assert!(error.contains(expected) && !error.contains("permis"), "{autonomy}, {call} : {failed}");
+        }
+    }
+}
+
+/// « Ne jamais demander » : une commande hors des skills passe aussi, avec son dossier. Le fil de l’agent suffit à donner ce
+/// mode au passage ; dans un mode limité, elle ne sort pas du bac à sable.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_free_mode_opens_any_command_to_a_passage() {
+    let (state, dir) = outlook("garde-libre", ".", &[]);
+    mode(&state, "ask");
+    let cwd = dir.path().join("mon espace").to_string_lossy().replace('\\', "/");
+    let call = format!("run('node', ['-p', 'JSON.stringify(process.cwd().endsWith(\"mon espace\"))'], {{ cwd: '{cwd}' }})");
+    keep(&state, "garde-libre", "node", &format!("const vu = await api.{call};\nreturn {{ vu: vu.json }};")).await;
+    let id = automate(&state, "garde-libre", "Node", json!({ "kind": "script", "function": "scripts/node.ts" })).await;
+    let refused = pass(&state, &id).await;
+    assert!(refused["error"].as_str().unwrap().contains("bac à sable"), "{refused}");
+    let data = json!({ "id": "fil-outlook", "title": "Outlook", "agent": "outlook", "thread": true, "autonomy": "auto" });
+    state.app_db.lock().unwrap().execute(
+        "INSERT INTO conversations (id, space, data, updated_at) VALUES ('fil-outlook', ?1, ?2, '2026')",
+        [state.space().unwrap().root.to_string_lossy().to_string(), data.to_string()],
+    ).unwrap();
+    let done = pass(&state, &id).await;
+    assert_eq!(done["output"]["vu"], true, "{done}");
+}
+
+/// L’automatisation part à l’heure prévue, sans personne.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_planned_passage_runs_the_skill() {
+    let (state, _dir) = outlook("garde-heure", ".", &[]);
+    keep(&state, "garde-heure", "olk", &OLK.replace("CALL", "skills.olk(['releve'])")).await;
+    let args = json!({ "name": "Mails", "trigger": { "kind": "cron", "cron": "*/5 * * * *" }, "action": { "kind": "script", "function": "scripts/olk.ts" } });
+    let made = crate::agent_tools::run_tool(&state, "garde-heure", "create_automation", &args).await.unwrap();
+    assert_eq!(made["status"], "active", "{made}");
+    assert_eq!(crate::automations::testing_tick(&state, "2026-12-23 10:05"), vec![made["id"].as_str().unwrap().to_string()]);
+    for _ in 0..200 {
+        let line = listed(&state, &json!({ "id": made["id"] })).await;
+        if line["lastStatus"] == "ok" {
+            return assert_eq!(line["lastTrigger"], "planning", "{line}");
+        }
+        assert!(line["lastStatus"] != "error", "{line}");
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    panic!("aucun passage");
+}
+
+/// Le contournement donné pour la version d’avant : un `.cmd` qui porte le nom du skill, dossier avec espace.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_file_named_after_the_skill_runs() {
+    let (state, dir) = outlook("garde-cmd", ".", &[]);
+    mode(&state, "auto");
+    let home = state.space().unwrap().root.join("skills/outlook");
+    let file = dir.path().join("outlook.cmd");
+    std::fs::write(&file, format!("@echo off\r\ncd /d \"{}\"\r\npython -m olk %*\r\n", home.display())).unwrap();
+    keep(&state, "garde-cmd", "olk", &OLK.replace("CALL", &format!("run('{}', ['deux mots', '--max', '5'])", file.to_string_lossy().replace('\\', "/")))).await;
+    let id = automate(&state, "garde-cmd", "Cmd", json!({ "kind": "script", "function": "scripts/olk.ts" })).await;
+    let done = pass(&state, &id).await;
+    assert_eq!(done["output"]["mots"], json!(["deux mots", "--max", "5"]), "{done}");
 }

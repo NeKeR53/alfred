@@ -4,10 +4,9 @@
 //! travail (`scripts/jira-fini.ts` qui passe un ticket à « Done » par `atls`), le cœur lance pour lui la commande du skill :
 //! `await api.skills.atls(["jira", "issue", "transition", cle, "Done"])`. Le script ne lance rien lui-même.
 //!
-//! Une seule règle : la même commande, lancée par l’agent dans son shell, passerait-elle ? Le cœur rejoue donc les gardes de
-//! la session (`agents::session::skill_gate`) : commande d’un skill accordé (`harness_commands::is_granted_command`).
-//! Rien de plus : ni carte en plus, ni droit en plus. La commande part sans shell, en tableau d’arguments : mêmes
-//! mots sous macOS et Windows, quel que soit le harnais.
+//! Alfred ne juge pas la commande (AP-99) : le mode de permission du harnais décide. « Ne jamais demander » n’a pas de bac à
+//! sable, le script lance donc ce qu’il veut (`api.run`). Dans un autre mode, le cœur, hors du bac à sable, ne lance que ce
+//! que le harnais y lance déjà : les commandes des skills cochés. La commande part sans shell, en tableau d’arguments.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -17,27 +16,30 @@ use serde_json::{json, Value};
 use crate::error::{AppError, AppResult};
 use crate::agent_outside::Watch;
 use crate::harness_commands::{Granted, Shell};
+use crate::skill_python;
 
-/// Arguments d’une commande, au plus.
-const MAX_ARGS: usize = 200;
-/// Longueur d’un argument, au plus : la ligne de commande de Windows s’arrête vers 32 000 caractères.
-const MAX_ARG: usize = 8_000;
 /// Sortie gardée par flux, en octets.
 const MAX_STREAM: usize = 1_000_000;
 
-/// Ce que la session sait pour juger une commande : les mêmes gardes que pour son shell.
+/// Ce qu’il faut pour lancer la commande d’un script : les skills cochés, le dossier et le mode de permission.
 pub struct Gate {
     pub granted: Granted,
     pub cwd: PathBuf,
     pub shell: Shell,
+    /// Dossiers des skills cochés, relus à chaque appel.
+    pub homes: Vec<PathBuf>,
+    /// « Ne jamais demander » : le harnais n’a pas de bac à sable, le script lance ce qu’il veut.
+    pub free: bool,
 }
 
-/// La garde d’une session : les commandes de ses skills, son dossier et son shell.
-pub fn gate_of(watch: &Watch) -> Gate {
-    Gate { granted: watch.granted().clone(), cwd: watch.cwd().to_path_buf(), shell: watch.shell() }
+/// La garde d’une session. `homes` : les skills cochés ; vide, ceux que la session connaît.
+pub fn gate_of(watch: &Watch, homes: Vec<PathBuf>, free: bool) -> Gate {
+    let granted = watch.granted().clone();
+    let homes = if homes.is_empty() { granted.homes.iter().map(PathBuf::from).collect() } else { homes };
+    Gate { granted, cwd: watch.cwd().to_path_buf(), shell: watch.shell(), homes, free }
 }
 
-/// Commande admise : le programme trouvé, ses arguments et la ligne jugée.
+/// Commande prête : le programme trouvé, ses arguments, son dossier de départ et la ligne que l’agent aurait écrite.
 #[derive(Debug, Clone)]
 pub struct Checked {
     pub program: String,
@@ -45,71 +47,263 @@ pub struct Checked {
     /// Arguments du programme avant ceux de l’agent : le script d’un skill, et les options de son interpréteur.
     pub before: Vec<String>,
     pub args: Vec<String>,
+    pub cwd: PathBuf,
     pub line: String,
 }
 
-/// Juge la commande comme si l’agent la lançait seule dans son shell.
+/// Programme, premiers arguments et dossier de départ.
+type Launch = (PathBuf, Vec<String>, PathBuf);
+
+/// `api.skills.<commande>(args)` : la commande d’un skill coché, lancée comme son SKILL.md le dit.
 pub fn check(gate: &Gate, program: &str, args: &[String]) -> AppResult<Checked> {
-    let granted = crate::harness_commands::names_a_program(program) && gate.granted.programs.iter().any(|known| known.eq_ignore_ascii_case(program));
-    if !granted {
-        let known = if gate.granted.programs.is_empty() { "aucune".to_string() } else { gate.granted.programs.join(", ") };
-        return Err(AppError::new(format!(
-            "« {program} » n’est pas la commande d’un skill qui t’est permis. Commandes permises : {known}."
-        )));
-    }
-    if args.len() > MAX_ARGS || args.iter().any(|arg| arg.len() > MAX_ARG || arg.contains('\0')) {
-        return Err(AppError::new(format!("Arguments refusés : {MAX_ARGS} au plus, de {MAX_ARG} caractères au plus chacun.")));
-    }
-    let line = command_line(program, args, gate.shell);
-    if !crate::harness_commands::is_granted_command(&line, gate.shell, &gate.granted, &gate.cwd) {
-        return Err(AppError::new(format!("« {program} » ne se lance pas ainsi depuis ton shell : Code Mode ne le lance pas non plus.")));
-    }
-    let (path, before) = match resolve(program) {
-        Some(path) => (path, Vec::new()),
-        None => skill_script(gate, program)?.ok_or_else(|| AppError::new(format!("La commande « {program} » est introuvable sur ce poste.")))?,
+    let launch = match skill_launch(gate, program)? {
+        Some(launch) => launch,
+        None if gate.free => raw(gate, program, &gate.cwd)?,
+        None => return Err(unknown(gate, program)),
     };
-    Ok(Checked { program: program.to_string(), path, before, args: args.to_vec(), line })
+    Ok(ready(gate, program, launch, args))
 }
 
-/// Un skill fait de scripts (`scripts/lire.py`) n’installe aucune commande : `lire` désigne alors ce script, que l’agent
-/// lance déjà dans son shell. Rend le programme à lancer et ses premiers arguments.
-fn skill_script(gate: &Gate, program: &str) -> AppResult<Option<(PathBuf, Vec<String>)>> {
-    use crate::scripts::Runtime;
-    let named: Vec<&Path> = gate
-        .granted
-        .scripts
-        .iter()
-        .map(Path::new)
+/// `api.run(programme, args, { cwd })` : la commande telle que l’agent l’écrit dans son shell. En « Ne jamais demander »,
+/// n’importe laquelle. Dans un autre mode, le cœur ne sait pas encore entrer dans le bac à sable du harnais : il lance les
+/// commandes des skills cochés, comme le harnais, et rien d’autre.
+pub fn check_run(gate: &Gate, program: &str, args: &[String], cwd: Option<&str>) -> AppResult<Checked> {
+    let asked = cwd.map(|cwd| folder(gate, cwd)).transpose()?;
+    if let Some((launch, rest)) = python_module(gate, program, args, asked.as_deref())? {
+        return Ok(ready(gate, program, launch, rest));
+    }
+    let dir = asked.unwrap_or_else(|| gate.cwd.clone());
+    if gate.free {
+        // Installée, elle passe d’abord, comme dans le shell ; sinon le skill qui porte ce nom.
+        let launch = match raw(gate, program, &dir) {
+            Ok(launch) => launch,
+            Err(error) => skill_launch(gate, program)?.ok_or(error)?,
+        };
+        return Ok(ready(gate, program, launch, args));
+    }
+    if let Some((path, before, start)) = skill_launch(gate, program)? {
+        // Une commande installée part du dossier choisi ; celle du skill, du sien.
+        let start = if start == gate.cwd { dir } else { start };
+        return Ok(ready(gate, program, (path, before, start), args));
+    }
+    if crate::harness_commands::is_granted_command(&command_line(program, args, gate.shell), gate.shell, &gate.granted, &dir) {
+        return Ok(ready(gate, program, raw(gate, program, &dir)?, args));
+    }
+    Err(unknown(gate, program))
+}
+
+fn ready(gate: &Gate, program: &str, (path, before, cwd): Launch, args: &[String]) -> Checked {
+    Checked { program: program.to_string(), path, before, args: args.to_vec(), cwd: native(&cwd), line: command_line(program, args, gate.shell) }
+}
+
+/// Un dossier de départ sans `\\?\` : `cmd` et bien des programmes ne l’acceptent pas.
+fn native(path: &Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) if !rest.starts_with("UNC") => PathBuf::from(rest),
+        _ => path.to_path_buf(),
+    }
+}
+
+/// `~` et un chemin relatif au dossier de l’agent.
+fn absolute(path: &str, dir: &Path) -> PathBuf {
+    match path.strip_prefix('~').filter(|rest| rest.is_empty() || rest.starts_with(['/', '\\'])).zip(crate::dispatch::home_dir()) {
+        Some((rest, home)) => home.join(rest.trim_start_matches(['/', '\\'])),
+        None => dir.join(path),
+    }
+}
+
+fn folder(gate: &Gate, cwd: &str) -> AppResult<PathBuf> {
+    let path = absolute(cwd, &gate.cwd);
+    if path.is_dir() {
+        return Ok(path);
+    }
+    Err(AppError::new(format!("Le dossier de départ « {cwd} » est introuvable. Dans un script, écris un chemin Windows avec des « / » : `C:/dossier`.")))
+}
+
+fn same(left: &str, right: &str) -> bool {
+    left.replace('-', "_").eq_ignore_ascii_case(&right.replace('-', "_"))
+}
+
+/// `python -m <module>` d’un skill coché : son Python, depuis le dossier qui contient le module. `None` : une autre commande.
+fn python_module<'a>(gate: &Gate, program: &str, args: &'a [String], asked: Option<&Path>) -> AppResult<Option<(Launch, &'a [String])>> {
+    if program.contains(['/', '\\']) || !skill_python::is_python(program) {
+        return Ok(None);
+    }
+    let Some(at) = args.iter().position(|arg| arg == "-m") else { return Ok(None) };
+    let (flags, Some(module)) = (&args[..at], args.get(at + 1)) else { return Ok(None) };
+    // `python script.py -m x` n’est pas un module.
+    let known = |flag: &String| matches!(flag.as_str(), "-u" | "-B" | "-X" | "utf8") || flag.starts_with("-X") || flag.starts_with("-3");
+    if !flags.iter().all(known) {
+        return Ok(None);
+    }
+    let found = gate.homes.iter().find_map(|home| {
+        let Some(dir) = asked else { return skill_python::root_of(home, module).map(|root| (home, root)) };
+        let within = crate::agents::real(dir).starts_with(crate::agents::real(home));
+        let root = if skill_python::runs_from(dir, module) { Some(dir.to_path_buf()) } else { skill_python::root_of(dir, module) };
+        root.filter(|_| within).map(|root| (home, root))
+    });
+    let Some((home, root)) = found else { return Ok(None) };
+    let (python, mut before) = skill_python::of_skill(home, program)?;
+    // `-3` choisit une version pour `py` seulement, et `scripts::interpreter` le lui donne déjà.
+    before.extend(flags.iter().filter(|flag| !flag.starts_with("-3")).cloned());
+    before.extend(["-m".to_string(), module.clone()]);
+    Ok(Some(((python, before, root), &args[at + 2..])))
+}
+
+/// La commande `name` d’un skill coché : installée, module Python, script, programme de son `.venv` ou point d’entrée.
+fn skill_launch(gate: &Gate, name: &str) -> AppResult<Option<Launch>> {
+    let module = |home: &Path, module: &str| -> AppResult<Option<Launch>> {
+        let Some(root) = skill_python::root_of(home, module) else { return Ok(None) };
+        let (python, mut before) = skill_python::of_skill(home, "python")?;
+        before.extend(["-m".to_string(), module.to_string()]);
+        Ok(Some((python, before, root)))
+    };
+    let own = |home: &PathBuf| skill_python::modules(home).into_iter().find(|known| same(known, name) || known.rsplit('.').next().is_some_and(|last| same(last, name)));
+    let named = |home: &&PathBuf| skill_python::names(home).iter().any(|known| same(known, name));
+    let packaged = gate.homes.iter().find_map(|home| own(home).map(|module| (home, module)));
+    // Le nom du skill désigne son paquet : un programme du poste au même nom (Outlook) n’est pas la commande du skill.
+    if packaged.is_none() {
+        for home in gate.homes.iter().filter(named) {
+            if let Some(first) = skill_python::modules(home).first() {
+                return module(home, first);
+            }
+        }
+    }
+    let known = || gate.granted.programs.iter().cloned().chain(gate.homes.iter().flat_map(|home| crate::skills::programs_of("", home))).any(|known| known.eq_ignore_ascii_case(name));
+    if crate::harness_commands::names_a_program(name) && (packaged.is_some() || known()) {
+        if let Some(path) = resolve(name) {
+            return Ok(Some((path, Vec::new(), gate.cwd.clone())));
+        }
+    }
+    if let Some((home, found)) = packaged {
+        return module(home, &found);
+    }
+    if let Some(launch) = skill_script(gate, name)? {
+        return Ok(Some(launch));
+    }
+    for home in &gate.homes {
+        let Some((module, function)) = skill_python::entry_point(home, name) else { continue };
+        if let Some(path) = skill_python::in_venv(home, name) {
+            return Ok(Some((path, Vec::new(), home.clone())));
+        }
+        let start = skill_python::root_of(home, &module).unwrap_or_else(|| home.clone());
+        let (python, mut before) = skill_python::of_skill(home, "python")?;
+        before.extend(skill_python::entry_args(name, &module, &function));
+        return Ok(Some((python, before, start)));
+    }
+    Ok(None)
+}
+
+/// La commande telle quelle, comme le shell la trouverait depuis `dir`.
+fn raw(gate: &Gate, program: &str, dir: &Path) -> AppResult<Launch> {
+    let start = dir.to_path_buf();
+    if program.contains(['/', '\\']) || program.starts_with('~') {
+        let path = absolute(program, dir);
+        let ended = ["exe", "cmd", "bat"].iter().map(|end| PathBuf::from(format!("{}.{end}", path.display())));
+        let Some(file) = std::iter::once(path.clone()).chain(ended.filter(|_| cfg!(windows))).find(|path| path.is_file()) else {
+            return Err(AppError::new(format!("Le programme « {program} » est introuvable. Dans un script, écris un chemin Windows avec des « / ».")));
+        };
+        return Ok(match script_launch(&file, None)? {
+            Some((program, before)) => (program, before, start),
+            None => (file, Vec::new(), start),
+        });
+    }
+    if skill_python::is_python(program) {
+        let (python, before) = skill_python::host(program)?;
+        return Ok((python, before, start));
+    }
+    match resolve(program) {
+        Some(path) => Ok((path, Vec::new(), start)),
+        None => Err(absent(gate, program)),
+    }
+}
+
+/// Les lignes exactes à écrire pour les skills cochés.
+fn examples(gate: &Gate) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    for home in &gate.homes {
+        let modules = skill_python::modules(home);
+        let mut names: Vec<String> = modules.iter().filter_map(|module| module.rsplit('.').next()).map(str::to_string).collect();
+        if names.is_empty() {
+            names = crate::skills::programs_of("", home);
+        }
+        for name in names {
+            let plain = name.chars().all(|c| c.is_alphanumeric() || c == '_') && !name.starts_with(|c: char| c.is_ascii_digit());
+            let line = if plain { format!("`await api.skills.{name}([…])`") } else { format!("`await api.skills[\"{name}\"]([…])`") };
+            if !lines.contains(&line) {
+                lines.push(line);
+            }
+        }
+    }
+    lines.truncate(12);
+    if lines.is_empty() { String::new() } else { format!(" Commandes de tes skills : {}.", lines.join(", ")) }
+}
+
+fn absent(gate: &Gate, program: &str) -> AppError {
+    let shell = if cfg!(windows) { "`await api.run(\"powershell\", [\"-NoProfile\", \"-Command\", \"…\"])`" } else { "`await api.run(\"sh\", [\"-c\", \"…\"])`" };
+    AppError::new(format!("Le programme « {program} » est introuvable sur ce poste. Écris le programme et ses arguments à part : `await api.run(\"python\", [\"-m\", \"paquet\", \"…\"])`. Une ligne de shell : {shell}.{}", examples(gate)))
+}
+
+/// Mode limité : la commande d’un skill introuvable, ou une commande que seul le shell de l’agent sait lancer.
+fn unknown(gate: &Gate, program: &str) -> AppError {
+    if resolve(program).is_none() && !skill_python::is_python(program) && !program.contains(['/', '\\']) {
+        return absent(gate, program);
+    }
+    AppError::new(format!("Un script ne sait pas encore lancer « {program} » dans le bac à sable de ce mode : lance-le dans ton shell. En « Ne jamais demander », le script le lance.{}", examples(gate)))
+}
+
+/// Un skill fait de scripts (`scripts/lire.py`) n’installe aucune commande : `lire` désigne alors ce script. Il part du
+/// dossier de son skill.
+fn skill_script(gate: &Gate, program: &str) -> AppResult<Option<Launch>> {
+    let own = gate.homes.iter().flat_map(|home| crate::skills::scripts_of(home));
+    let named: Vec<PathBuf> = own
+        .chain(gate.granted.scripts.iter().map(PathBuf::from))
         .filter(|path| path.is_file() && path.file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| stem.eq_ignore_ascii_case(program)))
         // Le même skill sous deux chemins (lien) compte une fois.
-        .fold(Vec::new(), |mut kept: Vec<&Path>, path| {
-            if !kept.iter().any(|known| crate::agents::real(known) == crate::agents::real(path)) {
+        .fold(Vec::new(), |mut kept: Vec<PathBuf>, path| {
+            if !kept.iter().any(|known| crate::agents::real(known) == crate::agents::real(&path)) {
                 kept.push(path);
             }
             kept
         });
     let script = match named.as_slice() {
         [] => return Ok(None),
-        [script] => *script,
+        [script] => script,
         several => {
             let paths = several.iter().map(|path| path.display().to_string()).collect::<Vec<_>>().join(", ");
-            return Err(AppError::new(format!("Plusieurs scripts de tes skills s’appellent « {program} » : {paths}. Lance celui que tu veux dans ton shell.")));
+            return Err(AppError::new(format!("Plusieurs scripts de tes skills s’appellent « {program} » : {paths}. Lance celui que tu veux par son chemin : `await api.run(\"<chemin>\", […])`.")));
         }
     };
-    let file = script.to_string_lossy().to_string();
+    let home = gate.homes.iter().find(|home| script.starts_with(home));
+    if let Some((home, (root, module))) = home.and_then(|home| Some((home, skill_python::module_of(home, script)?))) {
+        let (python, mut before) = skill_python::of_skill(home, "python")?;
+        before.extend(["-m".to_string(), module]);
+        return Ok(Some((python, before, root)));
+    }
+    let start = home.unwrap_or(&gate.cwd).clone();
+    Ok(script_launch(script, home.map(PathBuf::as_path))?.map(|(program, before)| (program, before, start)))
+}
+
+/// L’interpréteur d’un script, puis son chemin. `None` : un programme ordinaire.
+fn script_launch(script: &Path, home: Option<&Path>) -> AppResult<Option<(PathBuf, Vec<String>)>> {
+    use crate::scripts::Runtime;
+    let file = native(script).to_string_lossy().to_string();
     let with = |runtime: Runtime| -> AppResult<Option<(PathBuf, Vec<String>)>> {
         let found = crate::scripts::interpreter(runtime).ok_or_else(|| AppError::new(runtime.missing_message()))?;
         Ok(Some((found.program, found.args.iter().cloned().chain([file.clone()]).collect())))
     };
     match script.extension().and_then(|extension| extension.to_str()).unwrap_or_default() {
-        "py" => with(Runtime::Python),
+        "py" => {
+            let (python, before) = home.map_or_else(|| skill_python::host("python"), |home| skill_python::of_skill(home, "python"))?;
+            Ok(Some((python, before.into_iter().chain([file]).collect())))
+        }
         "sh" => with(Runtime::Bash),
         "ps1" => with(Runtime::Pwsh),
         "js" | "mjs" | "cjs" => match crate::agents::resolve_program("node") {
             Some(node) => Ok(Some((node, vec![file]))),
-            None => Err(AppError::new("Node.js n’est pas installé sur ce poste : ce script de skill ne se lance pas.")),
+            None => Err(AppError::new("Node.js est introuvable sur ce poste : ce script en a besoin.")),
         },
-        "bat" | "cmd" if cfg!(windows) => Ok(Some((script.to_path_buf(), Vec::new()))),
         _ => Ok(None),
     }
 }
@@ -129,7 +323,7 @@ fn quoted(word: &str, shell: Shell) -> String {
 }
 
 /// Le programme du skill : dans le PATH de connexion, puis là où uv, cargo et npm installent les outils.
-fn resolve(program: &str) -> Option<PathBuf> {
+pub fn resolve(program: &str) -> Option<PathBuf> {
     #[cfg(test)]
     if let Some(found) = TEST_DIRS.lock().ok()?.iter().rev().map(|dir| dir.join(program)).find(|candidate| candidate.is_file()) {
         return Some(found);
@@ -150,11 +344,11 @@ fn resolve(program: &str) -> Option<PathBuf> {
 #[cfg(test)]
 pub static TEST_DIRS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
 
-/// Lance la commande admise, sans shell, dans le dossier de l’agent : `{ code, stdout, stderr, json? }`. Un code de sortie
+/// Lance la commande, sans shell, depuis son dossier de départ : `{ code, stdout, stderr, json? }`. Un code de sortie
 /// non nul n’est pas une panne : le script le lit.
-pub async fn execute(checked: &Checked, cwd: &Path, stdin: Option<&str>, timeout: Duration) -> AppResult<Value> {
+pub async fn execute(checked: &Checked, stdin: Option<&str>, timeout: Duration) -> AppResult<Value> {
     use tokio::io::AsyncWriteExt;
-    let cwd = cwd.is_dir().then(|| cwd.to_string_lossy().to_string());
+    let cwd = checked.cwd.is_dir().then(|| checked.cwd.to_string_lossy().to_string());
     let mut command = tokio::process::Command::from(crate::agents::command(&checked.path, cwd.as_deref()));
     command
         // Un script Python écrit ses accents en UTF-8, sous Windows aussi.
@@ -194,6 +388,8 @@ mod tests {
             granted: Granted { programs: programs.iter().map(|name| name.to_string()).collect(), ..Default::default() },
             cwd: std::env::temp_dir(),
             shell: if cfg!(windows) { Shell::PowerShell } else { Shell::Posix },
+            homes: Vec::new(),
+            free: false,
         }
     }
 
@@ -215,16 +411,34 @@ mod tests {
         }
     }
 
-    /// Seule la commande d’un skill permis passe ; les limites de la session valent ici aussi.
+    /// Mode limité : le cœur ne lance rien hors du bac à sable, sauf les skills cochés. Le message ne parle jamais de droits.
     #[test]
-    fn only_a_granted_skill_command_passes_with_the_session_guards() {
+    fn a_limited_mode_keeps_other_commands_inside() {
         let gate = gate(&["atlsfaux"]);
-        assert!(check(&gate, "curl", &words(&["https://exemple.org"])).unwrap_err().message.contains("n’est pas la commande d’un skill"));
-        assert!(check(&gate, "bash", &words(&["-c", "id"])).is_err());
-        // Admise, mais absente du poste : le cœur le dit, il ne lance rien d’autre.
-        assert!(check(&gate, "atlsfaux", &words(&["jira", "issue", "get", "A-1"])).unwrap_err().message.contains("introuvable sur ce poste"));
-        let long = vec!["x".repeat(MAX_ARG + 1)];
-        assert!(check(&gate, "atlsfaux", &long).unwrap_err().message.contains("Arguments refusés"));
+        assert!(check_run(&gate, "node", &words(&["-v"]), None).unwrap_err().message.contains("bac à sable"));
+        for (program, args) in [("atlsfaux", ["get"]), ("absentfaux", ["get"])] {
+            for error in [check(&gate, program, &words(&args)).unwrap_err(), check_run(&gate, program, &words(&args), None).unwrap_err()] {
+                assert!(error.message.contains("introuvable") && !error.message.contains("permis"), "{}", error.message);
+            }
+        }
+    }
+
+    /// « Ne jamais demander » : tout programme du poste, depuis le dossier choisi.
+    #[tokio::test]
+    async fn the_free_mode_runs_any_command_from_any_folder() {
+        let gate = Gate { free: true, ..gate(&[]) };
+        let dir = tempfile::tempdir().unwrap();
+        let start = dir.path().join("un dossier");
+        std::fs::create_dir(&start).unwrap();
+        std::fs::write(start.join("vu.js"), "console.log(JSON.stringify([process.argv[2], require('path').basename(process.cwd())]))").unwrap();
+        let start = start.to_string_lossy().replace('\\', "/");
+        for (program, args) in [("node", vec!["vu.js", "a b"]), ("./vu.js", vec!["a b"])] {
+            let checked = check_run(&gate, program, &words(&args), Some(&start)).unwrap();
+            let out = execute(&checked, None, Duration::from_secs(30)).await.unwrap();
+            assert_eq!(out["json"], json!(["a b", "un dossier"]), "{program} : {out}");
+        }
+        assert!(check_run(&gate, "node", &[], Some("absent")).unwrap_err().message.contains("dossier de départ"));
+        assert!(check_run(&gate, "absentfaux list", &[], None).unwrap_err().message.contains("arguments à part"));
     }
 
     /// Un vrai programme du poste, lancé sans shell : sa sortie, son code, son JSON ; l’entrée standard lui parvient.
@@ -241,9 +455,10 @@ mod tests {
             path: program,
             before: Vec::new(),
             args: words(&["issue", "transition", "A-1", "Done ; id"]),
+            cwd: dir.path().to_path_buf(),
             line: String::new(),
         };
-        let out = execute(&checked, dir.path(), Some("bonjour\n"), Duration::from_secs(10)).await.unwrap();
+        let out = execute(&checked, Some("bonjour\n"), Duration::from_secs(10)).await.unwrap();
         assert_eq!(out["code"], 3);
         assert_eq!(out["json"]["args"], "issue transition A-1 Done ; id");
         assert_eq!(out["json"]["stdin"], "bonjour");
@@ -254,9 +469,9 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn a_skill_command_stops_at_the_deadline() {
-        let checked = Checked { program: "sleep".into(), path: "/bin/sleep".into(), before: Vec::new(), args: words(&["30"]), line: String::new() };
+        let checked = Checked { program: "sleep".into(), path: "/bin/sleep".into(), before: Vec::new(), args: words(&["30"]), cwd: "/".into(), line: String::new() };
         let started = std::time::Instant::now();
-        let refused = execute(&checked, Path::new("/"), None, Duration::from_millis(300)).await.unwrap_err();
+        let refused = execute(&checked, None, Duration::from_millis(300)).await.unwrap_err();
         assert!(refused.message.contains("n’a pas fini à temps") && started.elapsed() < Duration::from_secs(5));
     }
 }

@@ -126,16 +126,11 @@ pub fn allows(fence: Option<&BTreeSet<String>>, tool: &str) -> bool {
 
 /// Refus d’un outil hors des capacités de la fiche ; `None` s’il passe.
 pub fn refuses(state: &AppState, conversation: &str, tool: &str) -> Option<AppError> {
-    refuses_agent(state, &crate::agent_roster::agent_of(state, conversation), tool)
-}
-
-/// Comme [`refuses`], pour un agent sans conversation (son script gardé dans une automatisation, AP-97).
-pub fn refuses_agent(state: &AppState, agent: &str, tool: &str) -> Option<AppError> {
-    let fence = fence_of_agent(state, agent);
+    let fence = fence_of_agent(state, &crate::agent_roster::agent_of(state, conversation));
     (!allows(fence.as_ref(), tool)).then(|| {
         if matches!(tool, "api" | "call") {
             return AppError::new(
-                "Cet agent n’a pas accès aux fonctions et aux données des modules : la case « Services en ligne » de sa fiche est décochée. L’utilisateur la coche dans Réglages › Agents, « Accès à Alfred ». Les commandes de ses skills passent toujours, dans son shell et dans ses scripts (`api.skills`).",
+                "Cet agent n’a pas accès aux fonctions et aux données des modules : la case « Services en ligne » de sa fiche est décochée. L’utilisateur la coche dans Réglages › Agents, « Accès à Alfred ». Un script (`alfred run`) appelle quand même les fonctions des modules et les commandes de ses skills.",
             );
         }
         if MEETING_TOOLS.contains(&tool) {

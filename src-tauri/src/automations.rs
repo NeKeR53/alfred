@@ -2394,6 +2394,12 @@ pub fn state_changed(state: &Arc<AppState>, payload: &Value) {
     }
 }
 
+/// Passages prévus à cette minute (« 2026-12-23 10:05 »), pour les essais d’un autre fichier.
+#[cfg(test)]
+pub fn testing_tick(state: &Arc<AppState>, minute: &str) -> Vec<String> {
+    tick(state, chrono::NaiveDateTime::parse_from_str(minute, "%Y-%m-%d %H:%M").unwrap())
+}
+
 /// Lance la boucle du planning ; appelée une fois au démarrage d’Alfred, dans le runtime tokio.
 pub fn start(state: Arc<AppState>) {
     // Un tour d’automatisation interrompu par la fermeture d’Alfred a pu laisser le périmètre A-15 sur une
