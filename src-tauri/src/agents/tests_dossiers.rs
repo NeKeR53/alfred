@@ -81,9 +81,12 @@ fn the_folders_of_a_card_reach_each_harness_with_their_level() {
     assert!(profile.contains(&entry(&rapports_text, "write")), "{profile}");
     assert!(profile.contains(&entry(&factures_text, "read")), "{profile}");
     assert!(profile.find(&entry(&factures_text, "read")) > profile.find(&entry(&options.cwd, "write")), "{profile}");
-    // « Accord à chaque action » : aucune écriture sans demande, Rapports compris.
-    let strict = fence_profile(&StartOptions { autonomy: Autonomy::Strict, ..options.clone() }, false).unwrap().join(" ");
-    assert!(!strict.contains(&entry(&rapports_text, "write")), "{strict}");
+    // « Accord à chaque action » : les mêmes dossiers. La politique `untrusted` montre une carte avant chaque écriture.
+    for windows in [false, true] {
+        let strict = fence_profile(&StartOptions { autonomy: Autonomy::Strict, ..options.clone() }, windows).unwrap().join(" ");
+        assert_eq!(strict, profile, "windows : {windows}");
+        assert_eq!(super::codex::policy(Autonomy::Strict, &options.roots(), false, windows).0, "untrusted");
+    }
     // Codex sous Windows en mode Demander : pas de profil (limite dite dans la fiche).
     assert!(fence_profile(&StartOptions { autonomy: Autonomy::Ask, ..options.clone() }, true).is_none());
 

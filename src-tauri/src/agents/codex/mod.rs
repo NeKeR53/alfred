@@ -94,9 +94,13 @@ fn page_policy(options: &StartOptions, windows: bool) -> Option<(Value, Value, V
 
 /// Politique d’approbation, bac à sable du fil et bac à sable du tour pour une autonomie.
 ///
+/// Le réseau reste ouvert dans le bac à sable, comme avec OpenCode : la limite d’un agent, ce sont ses dossiers. Fermé, il
+/// coupait aussi la CLI `alfred`, même acceptée hors du bac à sable, dès qu’un dossier était refusé en lecture : Codex y
+/// garde alors le bac à sable, et son réseau (`EscalatedSandboxWithRestrictions`, Codex 0.179).
+///
 /// Sous Windows, comme dans OneApp : aucune demande d’accord et jamais `workspace-write` en mode demandé, qui y prépare
-/// des droits sur les dossiers avant chaque démarrage et rend Codex très lent ; le mode espace de travail le garde,
-/// car c’est lui qui borne l’agent à son dossier.
+/// des droits sur les dossiers avant chaque démarrage et rend Codex très lent. Les modes « Seulement dans son dossier » et
+/// « Accord à chaque action » le gardent, avec un bac à sable choisi par `windows_sandbox`.
 pub(super) fn policy(autonomy: Autonomy, roots: &[String], read_only: bool, windows: bool) -> (Value, Value, Value) {
     let read_only_policy = || (json!("never"), json!("read-only"), json!({ "type": "readOnly" }));
     let full = || (json!("never"), json!("danger-full-access"), json!({ "type": "dangerFullAccess" }));
@@ -105,7 +109,7 @@ pub(super) fn policy(autonomy: Autonomy, roots: &[String], read_only: bool, wind
         (
             json!(approval),
             json!("workspace-write"),
-            json!({ "type": "workspaceWrite", "writableRoots": roots, "networkAccess": false,
+            json!({ "type": "workspaceWrite", "writableRoots": roots, "networkAccess": true,
                     "excludeSlashTmp": only_roots, "excludeTmpdirEnvVar": only_roots }),
         )
     };
@@ -116,8 +120,8 @@ pub(super) fn policy(autonomy: Autonomy, roots: &[String], read_only: bool, wind
         Autonomy::Auto => full(),
         // Toute demande d’accord est refusée d’office, sauf celle de lancer la CLI `alfred` hors du bac à sable.
         Autonomy::Workspace => workspace("on-request", true),
-        Autonomy::Strict if windows => read_only_policy(),
-        Autonomy::Strict => (json!("untrusted"), json!("read-only"), json!({ "type": "readOnly" })),
+        // Codex montre chaque commande et chaque modification avant de la faire : la carte acceptée, l’action aboutit.
+        Autonomy::Strict => workspace("untrusted", true),
         Autonomy::Ask if windows => full(),
         Autonomy::Ask => workspace("on-request", false),
     }
@@ -414,10 +418,12 @@ impl Rpc {
         }
         match tokio::time::timeout(REQUEST_TIMEOUT, receiver).await {
             Ok(Ok(Ok(result))) => Ok(result),
-            Ok(Ok(Err(detail))) => Err(AppError::new(format!(
-                "Codex CLI n’a pas pu traiter la requête ({}). Fermez la conversation puis réessayez.",
-                super::event::redacted(&detail)
-            ))),
+            Ok(Ok(Err(detail))) => Err(imposed(&detail).or_else(|| cannot_close_reading(&detail)).unwrap_or_else(|| {
+                AppError::new(format!(
+                    "Codex CLI n’a pas pu traiter la requête ({}). Fermez la conversation puis réessayez.",
+                    super::event::redacted(&detail)
+                ))
+            })),
             Ok(Err(_)) => Err(AppError::new("Codex s’est arrêté.")),
             Err(_) => {
                 if let Ok(mut pending) = self.pending.lock() {
@@ -601,9 +607,14 @@ impl Inner {
     fn policy(&self) -> (Value, Value, Value) {
         let (approval, sandbox, turn) = page_policy(&self.options, cfg!(windows))
             .unwrap_or_else(|| policy(self.options.autonomy, &self.options.roots(), self.options.one_shot, cfg!(windows)));
-        // Accès complet, donc aucune demande : Codex montre chaque commande au cœur, qui accepte tout. Dans un passage, il
-        // tient ainsi les dossiers de la fiche (`unattended`).
-        let approval = if self.watched() { json!("untrusted") } else { approval };
+        // Accès complet, donc aucune carte : le cœur accepte tout. `never` refuserait une suppression forcée. `untrusted`
+        // montre chaque commande : seulement dans un passage en « Demander », où le cœur tient les dossiers de la fiche
+        // (`unattended`). Ailleurs, il bloquait tout sur un poste qui impose le relecteur de Codex.
+        let approval = match self.watched() {
+            true if self.options.autonomy == Autonomy::Ask && self.is_run() => json!("untrusted"),
+            true => json!("on-request"),
+            false => approval,
+        };
         // Agent à fiche : le profil de permissions du processus (`fence_profile`) fait le bac à sable ; une politique
         // envoyée par le fil ou le tour le remplacerait, refus de lecture compris.
         if fence_profile(&self.options, cfg!(windows)).is_some() {
@@ -612,7 +623,11 @@ impl Inner {
         (approval, sandbox, turn)
     }
 
-    /// Conversation en accès complet dont le cœur voit chaque commande.
+    fn is_run(&self) -> bool {
+        self.options.conversation.as_deref().is_some_and(|conversation| crate::agents::unattended::is_run(self.sink.state(), conversation))
+    }
+
+    /// Conversation en accès complet : le cœur répond à toutes les demandes de Codex.
     fn watched(&self) -> bool {
         self.sink.watched()
             && policy(self.options.autonomy, &self.options.roots(), self.options.one_shot, cfg!(windows)).1 == "danger-full-access"
@@ -1086,21 +1101,19 @@ pub(in crate::agents) fn fence_profile(options: &StartOptions, windows: bool) ->
     let writable: Vec<String> = match options.autonomy {
         Autonomy::Auto => return None,
         Autonomy::Ask if windows => return None,
-        Autonomy::Workspace => options.roots(),
+        Autonomy::Workspace | Autonomy::Strict => options.roots(),
         Autonomy::Ask => {
             let mut roots = options.roots();
             roots.push("/tmp".into());
             roots.push(std::env::temp_dir().to_string_lossy().to_string());
             roots
         }
-        Autonomy::Strict => Vec::new(),
     };
-    let strict = options.autonomy == Autonomy::Strict;
     let folder = |writable: bool| {
         options
             .agent_folders
             .iter()
-            .filter(move |folder| folder.writable == writable && (!writable || !strict))
+            .filter(move |folder| folder.writable == writable)
             .map(|folder| folder.path.to_string_lossy().to_string())
     };
     let entries: Vec<String> = std::iter::once(format!("{}=\"read\"", toml_string(":root")))
@@ -1113,7 +1126,7 @@ pub(in crate::agents) fn fence_profile(options: &StartOptions, windows: bool) ->
         [
             format!("default_permissions={}", toml_string(FENCE_PROFILE)),
             format!("permissions.{FENCE_PROFILE}.filesystem={{{}}}", entries.join(",")),
-            format!("permissions.{FENCE_PROFILE}.network.enabled=false"),
+            format!("permissions.{FENCE_PROFILE}.network.enabled=true"),
         ]
         .into_iter()
         .flat_map(|value| ["-c".to_string(), value])
@@ -1135,7 +1148,58 @@ fn process_config(options: &StartOptions) -> Vec<String> {
         .flat_map(|value| ["-c".to_string(), value.to_string()])
         .collect();
     config.extend(fence_profile(options, cfg!(windows)).unwrap_or_default());
+    if cfg!(windows) && policy(options.autonomy, &[], options.one_shot, true).1 == "workspace-write" {
+        config.extend(windows_sandbox(user_config().as_ref()));
+    }
     config
+}
+
+/// Bac à sable de Codex sous Windows. Sans ce réglage, Codex n’en a aucun : il demande alors un accord pour chaque commande,
+/// refusé d’office en « Seulement dans son dossier », et n’ouvre pas la conversation d’un agent à qui un dossier est refusé.
+///
+/// Sans droits d’administrateur : `prefer_mxc` prend le bac à sable de Windows (MXC) là où il existe, sinon `unelevated`,
+/// un jeton restreint qui borne l’écriture mais ne sait pas refuser une lecture. Un Codex plus ancien ignore `prefer_mxc`.
+/// Le choix de l’utilisateur dans son `config.toml` passe devant.
+fn windows_sandbox(user: Option<&toml::Value>) -> Vec<String> {
+    let chosen = user.and_then(|config| {
+        let old = |name: &str| config.get("features").and_then(|features| features.get(name)).and_then(toml::Value::as_bool) == Some(true);
+        let named = config.get("windows").and_then(|windows| windows.get("sandbox")).and_then(toml::Value::as_str);
+        named.or_else(|| old("elevated_windows_sandbox").then_some("elevated"))
+    });
+    let values: &[&str] = match chosen {
+        None => &["features.prefer_mxc=true", "suppress_unstable_features_warning=true", "windows.sandbox=\"unelevated\""],
+        Some("unelevated") => &["features.prefer_mxc=true", "suppress_unstable_features_warning=true"],
+        Some(_) => &[],
+    };
+    values.iter().flat_map(|value| ["-c".to_string(), value.to_string()]).collect()
+}
+
+/// `config.toml` de l’utilisateur (`CODEX_HOME`, sinon `~/.codex`), lu seulement. `None` : absent ou illisible.
+fn user_config() -> Option<toml::Value> {
+    let home = std::env::var_os("CODEX_HOME").map(std::path::PathBuf::from).or_else(|| crate::dispatch::home_dir().map(|home| home.join(".codex")))?;
+    toml::from_str(&std::fs::read_to_string(home.join("config.toml")).ok()?).ok()
+}
+
+/// Poste géré : ses règles (`requirements.toml`, ou celles de l’entreprise) interdisent le mode demandé. Codex le dit en
+/// anglais, sans dire quoi faire. `detail` : le message entier de Codex, avant sa coupe pour l’écran.
+fn imposed(detail: &str) -> Option<AppError> {
+    if !detail.contains("is not in the allowed set") && !detail.contains("requirements do not allow") {
+        return None;
+    }
+    let rule = detail.split_once("invalid value for ").map_or(detail, |(_, rule)| rule);
+    Some(AppError::new(format!(
+        "Une règle de ce poste interdit ce mode à Codex. Choisissez « Seulement dans son dossier », ou demandez à l’administrateur du poste de l’autoriser. Codex dit : {}",
+        super::event::redacted(rule)
+    )))
+}
+
+/// Codex refuse d’ouvrir la conversation : ce Windows n’a que le jeton restreint, qui ne sait pas refuser une lecture.
+fn cannot_close_reading(detail: &str) -> Option<AppError> {
+    (detail.contains("deny-read restrictions") || detail.contains("filesystem read restrictions")).then(|| {
+        AppError::new(
+            "Sur ce Windows, Codex ne sait pas interdire à un agent la lecture des skills absents de sa fiche. Choisissez « Demander hors de ses dossiers », ou mettez Windows 11 à jour (25H2).",
+        )
+    })
 }
 
 impl Codex {
@@ -1148,7 +1212,8 @@ impl Codex {
             forget: Mutex::new(Some(Box::new(launch.on_exit()))),
         });
         let dir = launch.state.data_dir.join("codex");
-        let server = shared::borrow(&launch.program, &dir, process_config(&launch.options), shared_env(&launch)).await?;
+        let config = crate::blocking::run(|| process_config(&launch.options));
+        let server = shared::borrow(&launch.program, &dir, config, shared_env(&launch)).await?;
         server.router.join(&inner);
         let codex = Arc::new(Self { server, inner });
         if let Err(error) = codex.open(&launch).await {
@@ -1165,7 +1230,9 @@ impl Codex {
     async fn open(&self, launch: &Launch) -> AppResult<()> {
         let options = &launch.options;
         let (approval, sandbox, _) = self.inner.policy();
-        let mut common = json!({ "cwd": options.cwd, "approvalPolicy": approval, "sandbox": sandbox });
+        // Les demandes d’accord viennent à Alfred, même si l’utilisateur a confié les siennes au relecteur de Codex
+        // (`approvals_reviewer = "auto_review"`) : ce dernier laisserait sortir un agent limité à son dossier.
+        let mut common = json!({ "cwd": options.cwd, "approvalPolicy": approval, "sandbox": sandbox, "approvalsReviewer": "user" });
         let env = launch
             .token
             .as_deref()
@@ -1188,14 +1255,26 @@ impl Codex {
                 common["excludeTurns"] = json!(true);
                 // Un fil encore chargé garderait la configuration (et le jeton) de la conversation fermée.
                 self.server.router.closed(resume, false).await;
-                let params = typed::<g::ThreadResumeParams>(common)?;
-                match self.rpc().request("thread/resume", params.clone()).await {
-                    Err(error) if error.message.contains("is closing") => {
-                        self.server.router.closed(resume, true).await;
-                        self.rpc().request("thread/resume", params).await?
-                    }
-                    result => result?,
+                let mut params = typed::<g::ThreadResumeParams>(common)?;
+                // Codex rétablit les droits enregistrés du fil. Sans profil nommé ici, un agent passé de « Ne jamais demander »
+                // à un mode borné garderait l’accès complet. Champ expérimental, absent du schéma vendu.
+                if fence_profile(options, cfg!(windows)).is_some() {
+                    params["permissions"] = json!(FENCE_PROFILE);
                 }
+                let mut resumed = self.rpc().request("thread/resume", params.clone()).await;
+                if resumed.as_ref().is_err_and(|error| error.message.contains("is closing")) {
+                    self.server.router.closed(resume, true).await;
+                    resumed = self.rpc().request("thread/resume", params.clone()).await;
+                }
+                // Déchargé par un autre serveur, qui rend le fichier du fil un instant après sa réponse.
+                for _ in 0..20 {
+                    if !resumed.as_ref().is_err_and(|error| error.message.contains("already has an active writer")) {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    resumed = self.rpc().request("thread/resume", params.clone()).await;
+                }
+                resumed?
             }
             None => {
                 common["ephemeral"] = json!(options.one_shot);
@@ -1594,7 +1673,7 @@ mod tests {
         assert!(config.contains(&format!("{}=\"none\"", toml_string(&personal))), "{config}");
         assert!(config.contains(&format!("{}=\"write\"", toml_string(&cwd))), "{config}");
         assert!(!config.replace("\\\\", "/").contains("skills/meteo"), "{config}");
-        assert!(config.contains("permissions.alfred_skills.network.enabled=false"), "{config}");
+        assert!(config.contains("permissions.alfred_skills.network.enabled=true"), "{config}");
         let script = space.root.join("skills").join("meteo").join("scripts").join("run.py");
         assert!(crate::skills::is_granted_command(&format!("python3 {}", script.display()), &options.granted(), &space.root));
         assert!(!crate::skills::is_granted_command(&format!("python3 {secret}/scripts/run.py"), &options.granted(), &space.root));
@@ -1609,13 +1688,14 @@ mod tests {
     fn a_page_conversation_sees_no_codex_skill() {
         let page = StartOptions { given_skills_only: true, ..StartOptions::default() };
         assert_eq!(
-            process_config(&page),
+            process_config(&page)[..4],
             ["-c", "skills.include_instructions=false", "-c", "skills.bundled.enabled=false"].map(String::from)
         );
         // Alfred garde ses skills (limite d’Alfred retirée le 2026-12-22).
         let owner = crate::agent_reserved::Reserved { agent: "mails".into(), name: "Mails".into(), skills: vec!["olk".into()] };
         let alfred = StartOptions { hands_off: true, reserved: vec![owner], autonomy: Autonomy::Workspace, ..StartOptions::default() };
-        assert!(process_config(&alfred).is_empty());
+        // Sous Windows, le bac à sable s’y ajoute.
+        assert_eq!(process_config(&alfred).is_empty(), !cfg!(windows));
         assert_eq!(fence_profile(&alfred, false), None, "aucun dossier de skill n’est fermé à Alfred");
         assert!(process_config(&StartOptions::default()).is_empty());
     }
@@ -1687,15 +1767,42 @@ mod tests {
         assert_eq!((approval, sandbox), (json!("on-request"), json!("workspace-write")));
         assert_eq!(
             turn,
-            json!({ "type": "workspaceWrite", "writableRoots": ["/projet"], "networkAccess": false,
+            json!({ "type": "workspaceWrite", "writableRoots": ["/projet"], "networkAccess": true,
                     "excludeSlashTmp": true, "excludeTmpdirEnvVar": true })
         );
+        // « Accord à chaque action » : une carte par action, partout ; acceptée, l’action écrit dans le dossier.
+        for windows in [false, true] {
+            let (approval, sandbox, strict) = policy(Autonomy::Strict, &roots, false, windows);
+            assert_eq!((approval, sandbox), (json!("untrusted"), json!("workspace-write")), "windows : {windows}");
+            assert_eq!(strict, turn, "windows : {windows}");
+        }
         assert_eq!(policy(Autonomy::Auto, &roots, false, false).1, json!("danger-full-access"));
-        assert_eq!(policy(Autonomy::Strict, &roots, false, false).0, json!("untrusted"));
         assert_eq!(policy(Autonomy::Ask, &roots, false, false).0, json!("on-request"));
         assert_eq!(policy(Autonomy::Ask, &roots, false, true).1, json!("danger-full-access"));
         assert_eq!(policy(Autonomy::Workspace, &roots, false, true).1, json!("workspace-write"));
         assert_eq!(policy(Autonomy::Auto, &roots, true, false).1, json!("read-only"));
+    }
+
+    /// Windows : un bac à sable sans droits d’administrateur, sauf si l’utilisateur a choisi le sien.
+    #[test]
+    fn windows_gets_a_sandbox_unless_the_user_chose_one() {
+        let sandbox = |config: &str| windows_sandbox(Some(&toml::from_str(config).unwrap())).join(" ");
+        for config in ["", "model = \"m\"\n[windows]\nallow_mxc = false"] {
+            let chosen = sandbox(config);
+            assert!(chosen.contains("windows.sandbox=\"unelevated\"") && chosen.contains("features.prefer_mxc=true"), "{chosen}");
+        }
+        assert_eq!(windows_sandbox(None).join(" "), sandbox(""));
+        let unelevated = sandbox("[windows]\nsandbox = \"unelevated\"");
+        assert!(unelevated.contains("prefer_mxc") && !unelevated.contains("windows.sandbox"), "{unelevated}");
+        for config in ["[windows]\nsandbox = \"elevated\"", "[windows]\nsandbox = \"mxc\"", "[features]\nelevated_windows_sandbox = true"] {
+            assert!(sandbox(config).is_empty(), "{config}");
+        }
+        let refused = "error creating thread: failed to load AGENTS.md instructions for environment `local`: failed to prepare fs sandbox: failed to prepare Windows sandbox: windows unelevated restricted-token sandbox cannot enforce deny-read restrictions directly; refusing to run unsandboxed";
+        assert!(cannot_close_reading(refused).is_some() && cannot_close_reading("is closing").is_none());
+        let rule = "invalid thread settings override: invalid value for `sandbox_mode`: `DangerFullAccess` is not in the allowed set [ReadOnly, WorkspaceWrite] (set by C:\\ProgramData\\OpenAI\\Codex\\requirements.toml)";
+        let shown = imposed(rule).unwrap().message;
+        assert!(shown.starts_with("Une règle de ce poste") && shown.ends_with("requirements.toml)"), "{shown}");
+        assert!(imposed("délai").is_none());
     }
 
     #[test]

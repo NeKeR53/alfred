@@ -19,7 +19,7 @@ static CALLS: AtomicUsize = AtomicUsize::new(0);
 static ASKED: std::sync::Mutex<Vec<Value>> = std::sync::Mutex::new(Vec::new());
 
 /// Arrête les serveurs de l’essai, même s’il échoue.
-struct Servers;
+pub(super) struct Servers;
 
 impl Drop for Servers {
     fn drop(&mut self) {
@@ -179,7 +179,7 @@ fn app_servers(home: &std::path::Path) -> usize {
 }
 
 /// `CODEX_HOME` à part, dont le modèle est le faux modèle de l’essai.
-async fn scripted_codex(root: &std::path::Path) -> std::path::PathBuf {
+pub(super) async fn scripted_codex(root: &std::path::Path) -> std::path::PathBuf {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let model = format!("http://{}/v1", listener.local_addr().unwrap());
     let app = axum::Router::new()

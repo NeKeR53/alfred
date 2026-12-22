@@ -28,6 +28,10 @@ pub(super) type Lease = crate::agents::pool::Lease<Shared>;
 
 static POOL: LazyLock<Pool<Shared>> = LazyLock::new(Pool::default);
 
+/// Fils en cours de déchargement, tous serveurs confondus : `true` quand Codex l’a fini. Une conversation qui change de mode
+/// reprend son fil sur un autre serveur, qui le refuse tant que le premier le tient.
+static UNLOADING: LazyLock<Mutex<HashMap<String, watch::Sender<bool>>>> = LazyLock::new(Mutex::default);
+
 pub(super) struct Shared {
     pub rpc: Arc<Rpc>,
     pub router: Arc<Router>,
@@ -54,8 +58,6 @@ pub(super) struct Closing {
 #[derive(Default)]
 pub(super) struct Router {
     members: Mutex<Vec<Weak<Inner>>>,
-    /// Fils en cours de déchargement : `true` quand Codex l’a fini.
-    unloading: Mutex<HashMap<String, watch::Sender<bool>>>,
     exited: AtomicBool,
 }
 
@@ -121,11 +123,7 @@ impl Router {
 
     fn exit(&self, reason: Option<String>) {
         self.exited.store(true, Ordering::SeqCst);
-        if let Ok(mut unloading) = self.unloading.lock() {
-            for (_, done) in unloading.drain() {
-                let _ = done.send(true);
-            }
-        }
+        // Ses fils en déchargement se libèrent seuls : leurs requêtes échouent avec lui (`leave`).
         let members: Vec<Arc<Inner>> = self.members.lock().map(|mut members| members.drain(..).filter_map(|member| member.upgrade()).collect()).unwrap_or_default();
         for inner in members {
             inner.handle_exit(reason.clone());
@@ -136,14 +134,14 @@ impl Router {
     }
 
     fn unloaded(&self, thread: &str) {
-        if let Some(done) = self.unloading.lock().ok().and_then(|mut unloading| unloading.remove(thread)) {
+        if let Some(done) = UNLOADING.lock().ok().and_then(|mut unloading| unloading.remove(thread)) {
             let _ = done.send(true);
         }
     }
 
     /// Attend que Codex ait déchargé `thread`, s’il le décharge. `closing` : Codex vient de dire qu’il le décharge.
     pub async fn closed(&self, thread: &str, closing: bool) {
-        let Some(mut done) = self.unloading.lock().ok().and_then(|mut unloading| {
+        let Some(mut done) = UNLOADING.lock().ok().and_then(|mut unloading| {
             if closing {
                 return Some(unloading.entry(thread.to_owned()).or_insert_with(|| watch::channel(false).0).subscribe());
             }
@@ -164,7 +162,7 @@ impl Router {
             return;
         }
         let Some(thread) = closing.thread else { return };
-        if let Ok(mut unloading) = self.unloading.lock() {
+        if let Ok(mut unloading) = UNLOADING.lock() {
             unloading.entry(thread.clone()).or_insert_with(|| watch::channel(false).0);
         }
         let (router, rpc) = (self.clone(), rpc.clone());

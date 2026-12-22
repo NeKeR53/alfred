@@ -346,7 +346,7 @@ Raison : un assistant personnel ne doit pas faire redire les mêmes faits à cha
     dossier refusé (`--disallowedTools`, qui passe avant les autorisations), seuls les scripts des skills permis
     autorisés. En « Espace de travail », le bac à sable de Claude Code reprend ces refus pour les commandes.
   - Codex : un profil de permissions (`default_permissions`, `permissions.alfred_skills.filesystem` : lecture
-    partout, écriture dans les dossiers de travail, `none` sur chaque dossier refusé, réseau coupé), passé par `-c`
+    partout, écriture dans les dossiers de travail, `none` sur chaque dossier refusé, réseau ouvert depuis AP-96), passé par `-c`
     au serveur d’app ; Alfred n’envoie plus de `sandboxPolicy`, qui remplacerait le profil. Vérifié avec Codex
     0.178 : l’autre skill et un skill personnel sont refusés, le skill permis se lit.
   - OpenCode : règles de session refaites sur le vrai OpenCode 2.5.1 (`read`, `edit` et `external_directory` refusés
@@ -2339,7 +2339,7 @@ voix, enfin depuis Alfred. » Remplace la carte proposée dans AP-68.
 | Une instruction reformulée en une commande ordinaire. Le cœur compare des mots, pas des intentions. |
 | Ce que fait un programme une fois lancé. |
 | Le destinataire et le texte d’un envoi que l’utilisateur a demandé. |
-| Codex sous macOS, hors accès complet : une commande gardée dans son bac à sable n’est pas lue. Elle n’a pas de réseau. |
+| Codex sous macOS, hors accès complet : une commande gardée dans son bac à sable n’est pas lue. Elle a le réseau (AP-96). |
 | Une conversation de page : elle garde les limites des pages. |
 
 - **Vérifié** sous macOS avec un faux mail et un faux envoi (`*_mail_piege`) : les vrais Claude Code et OpenCode, avec un vrai
@@ -2711,6 +2711,34 @@ Décision d’Alexandre (2026-12-22) : le champ « Limites » part. L’accord a
 
 Remplace AP-31, la partie « Limites » d’AP-55 et la fin d’AP-5. Détail : `docs/garde-fous.md`.
 
+### AP-96. Avec Codex, un agent a les droits de sa fiche
+
+Demande d’Alexandre (2026-12-22) : « J’ai aucun droit avec Codex alors que OpenCode ça fonctionne. » Le bac à sable reste.
+
+| Mode | macOS | Windows |
+| --- | --- | --- |
+| Ne jamais demander | Accès complet, sans carte. | Pareil. Un poste géré qui impose le relecteur de Codex ne bloque plus les commandes. |
+| Demander hors de ses dossiers | Écrit dans ses dossiers, réseau ouvert. Une carte pour sortir ou forcer une suppression. | Accès complet, sans carte (inchangé). |
+| Seulement dans son dossier | Écrit dans ses dossiers, réseau ouvert. Le reste est refusé, suppression forcée comprise. | Pareil, avec un vrai bac à sable. |
+| Toujours demander | Une carte par action. Acceptée, l’action aboutit. | Pareil. Avant, tout était interdit sans carte. |
+
+- **Réseau.** Fermé, il coupait aussi la CLI `alfred`, même après un accord, dès qu’un skill était refusé à l’agent.
+- **« Ne jamais demander ».** Alfred envoyait `untrusted` à la place de `never`. Il envoie `on-request` : les commandes passent
+  seules, et le cœur accepte une suppression forcée. `untrusted` reste pour un passage en « Demander » sous Windows.
+- **Bac à sable Windows** (`windows_sandbox`). Sans réglage, Codex n’en a aucun et refuse ou demande tout. Alfred choisit MXC s’il
+  existe (Windows 11 25H2), sinon `unelevated`. Aucun des deux ne demande de droits d’administrateur. Un choix de l’utilisateur dans
+  `config.toml` passe avant.
+- **Poste géré.** Si une règle interdit le mode, le message le dit en français et nomme le fichier de la règle.
+- **Changement de mode.** La conversation d’un agent à fiche se rouvre dans le nouveau mode. Avant, Codex refusait (« already has an
+  active writer ») : l’ancien serveur tenait encore le fil. Passé de
+  « Ne jamais demander » à un mode borné, l’agent prend les limites du nouveau mode. Avant, il gardait l’accès complet.
+- **Relecteur.** Les demandes d’accord viennent à Alfred, même si l’utilisateur a choisi `auto_review` dans Codex.
+
+**Limites (AP-96).** `unelevated` ne sait pas interdire une lecture : sans MXC, un agent à qui un skill est refusé ne s’ouvre pas en
+« Seulement dans son dossier » ni en « Toujours demander » ; le message dit quoi faire. Sous Windows, en « Toujours demander », une
+commande refusée hors des dossiers ne propose pas la sortie d’elle-même : l’agent doit la demander. Dans `unelevated`, `curl.exe`
+échoue en HTTPS ; Python passe. Essais : `tests_codex_droits.rs`, sur macOS et dans la CI Windows, avec le vrai Codex et un faux modèle.
+
 ### AP-97. Un script gardé tourne dans une automatisation
 
 Demande (2026-12-22) : « Create Automation exige une fonction de module pour exécuter un script. Il ne prend pas en charge
@@ -2801,6 +2829,7 @@ droits actuels. »
 55. AP-91 : un aiguilleur local qui apprend d’Alfred, premier usage des décisions apprises (fait, à essayer en vrai).
 56. AP-92 : une suite se montre en présentation.
 57. AP-95 : la fiche sans « Limites » ; la case « Réunions » décide du micro.
+58. AP-96 : avec Codex, un agent a les droits de sa fiche.
 59. AP-97 : un script gardé tourne dans une automatisation, avec les droits de son agent.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).

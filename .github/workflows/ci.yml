@@ -130,6 +130,23 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/essai-bac-a-sable.ps1 -CI
           pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/windows/essai-bac-a-sable.ps1 -CI
 
+      # Droits réels d'un agent avec le vrai Codex, mode par mode, avec un faux modèle ; puis sur un poste géré qui impose
+      # le relecteur de Codex.
+      - name: Droits des agents sous Codex
+        if: ${{ !cancelled() }}
+        run: |
+          npm install -g @openai/codex@0.179.0
+          cargo build --manifest-path src-tauri/Cargo.toml
+          export ALFRED_TEST_EXE="$(cygpath -w "$PWD/src-tauri/target/debug/alfred.exe")"
+          droits() { cargo test --manifest-path src-tauri/Cargo.toml --lib "$1" -- --ignored --nocapture --test-threads=1; }
+          droits an_agent_has_its_rights_in_every_mode
+          droits a_resumed_conversation_takes_its_new_mode
+          regles="/c/ProgramData/OpenAI/Codex"
+          mkdir -p "$regles"
+          echo 'allowed_approvals_reviewers = ["auto_review"]' > "$regles/requirements.toml"
+          trap 'rm -f "$regles/requirements.toml"' EXIT
+          droits an_imposed_reviewer_does_not_block_the_free_mode
+
       - name: Tests de l'interface
         run: pnpm test
 
