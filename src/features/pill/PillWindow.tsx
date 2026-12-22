@@ -293,9 +293,13 @@ function barState(
   }
 }
 
-/** Les mots de l’utilisateur, au-dessus de la barre, qui garde sa taille pendant qu’il parle (AP-60). */
+/**
+ * Les mots de l’utilisateur, au-dessus de la barre, qui garde sa taille pendant qu’il parle (AP-60). Ils restent tant
+ * que la demande attend sa réponse (AP-91), sauf si une question prend leur place.
+ */
 function heardText(view: PillView, transcript: string, p: Labels): string {
   const phase = view.phase;
+  if (phase.kind === "thinking" || phase.kind === "closed") return view.question ? "" : (view.sent?.text ?? "");
   if (phase.kind === "listening") return transcript;
   if (phase.kind !== "live" || phase.stage === "speaking") return "";
   return phase.stage === "listening" ? transcript || p.live.listening : (phase.text ?? "");
@@ -465,7 +469,7 @@ export function PillWindow() {
   }, []);
 
   const { agents, alfred, own } = teamOf(activities, roster, p.name);
-  const isClosed = view.phase.kind === "closed" && !view.question && !error;
+  const isClosed = view.phase.kind === "closed" && !view.question && !view.sent && !error;
   const isOpen = !isClosed || view.hidden !== true || notice !== null;
   // Au repos, le travail en arrière-plan ne se montre que si le réglage le veut (AP-10).
   const showsWork = isOpen && (activities.shown || !isClosed || notice !== null);
@@ -562,7 +566,14 @@ export function PillWindow() {
           onDismiss={escapePill}
         />
       ) : null}
-      {heard ? <FloatingAnswer name={p.typingLabel} message={heard} isLive /> : null}
+      {heard ? (
+        <FloatingAnswer
+          name={p.typingLabel}
+          message={heard}
+          isLive
+          {...(view.sent?.agent ? { target: { name: view.sent.agent } } : {})}
+        />
+      ) : null}
       {showsWork && shown ? (
         <AgentTasks
           agent={shown}

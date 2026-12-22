@@ -95,6 +95,11 @@ export interface PillView {
   preview: { question: string; item: string } | null;
   /** La demande à laquelle Alfred répond, si elle tient dans une carte. */
   asked?: string;
+  /**
+   * Les mots de la demande en cours, tant qu’elle attend sa réponse (AP-91). `agent` : l’agent qui l’a reçue, seulement
+   * quand l’aiguilleur la confie seul ou après une correction ; absent, Alfred s’en occupe.
+   */
+  sent?: { text: string; agent?: string };
   /** Étape en cours du plan de l’agent, pendant qu’il réfléchit (« 2/4 · Écrire la page »). */
   plan?: string;
   /** Raccourci qui a ouvert la dictée, forme de socle-ui (« Alt+Space »), vide s’il est coupé. */

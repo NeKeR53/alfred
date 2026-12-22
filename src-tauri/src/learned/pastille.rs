@@ -272,6 +272,12 @@ pub fn entrusted(coordinator: &str, agent: &str) {
     list.push((now_ms(), agent.to_string()));
     let since = now_ms() - RECENT_MS;
     list.retain(|(at, _)| *at >= since);
+    // La demande qu’un agent a rendue part chez celui-ci : la flèche de la pastille suit.
+    let given_back = memory.with_alfred.get(coordinator).filter(|(_, _, rerouted)| *rerouted).map(|(text, _, _)| text.clone());
+    drop(memory);
+    if let Some(text) = given_back {
+        crate::pill::follows(&text, agent);
+    }
 }
 
 /// Le tour d’Alfred sur une demande de la pastille est fini : son choix devient un exemple. Un seul agent confié :
@@ -385,6 +391,8 @@ pub fn correct_by_tool(state: &Arc<AppState>, conversation: &str, args: &Value) 
     }
     let name = definition.choices.iter().find(|(id, _, _)| *id == label).map(|(_, name, _)| name.clone()).unwrap_or_else(|| label.clone());
     crate::pill::send_routed_later(state, request.text.clone(), Target { id: label, name: name.clone() });
+    // Comme un travail confié : la phrase courte qui finit ce tour ne se montre ni ne se dit (AP-58), la flèche la dit.
+    crate::pill::activities::entrusted(conversation);
     Ok(json!({
         "learned": true,
         "next": format!("Correction apprise. La demande repart seule vers {name} : sa réponse viendra dans la pastille. Ne la confie pas toi-même ; termine ton tour en une phrase courte."),

@@ -779,6 +779,7 @@ pub fn work(state: &AppState, mut work: Work) {
         // Alfred ne fait pas ce travail lui-même : un worker le mène, avec son propre avatar (AP-58).
         work.worker = Worker { id: crate::agent_traces::WORKER.to_string(), name: crate::i18n::tr("Worker"), icon: None };
     }
+    let agent = work.worker.id.clone();
     let touched = {
         let mut registry = registry();
         let mut touched = registry.set_busy(&work, now_ms());
@@ -792,6 +793,8 @@ pub fn work(state: &AppState, mut work: Work) {
     if touched {
         changed(state);
     }
+    // La flèche « → Agenda » s’en va quand l’agent a fini (AP-91).
+    super::agent_works(state, &agent, !tasks_of(&agent).is_empty());
 }
 
 /// Tâches en cours d’un agent, pour qu’Alfred dise ce qu’il fait (AP-50).

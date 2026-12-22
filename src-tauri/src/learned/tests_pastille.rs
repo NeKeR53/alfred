@@ -152,6 +152,7 @@ async fn alfreds_choice_becomes_an_example_and_shadow_mode_measures_it() {
     assert_eq!(seen.len(), 1);
     let learned = examples(&state);
     assert_eq!(learned.last().map(|example| example.label.as_str()), Some("mails"));
+    assert!(crate::pill::arrows::of("Lis mes mails").is_empty(), "sans certitude : pas de flèche, même quand Alfred confie");
     let measures = store(&state, pastille::ID).unwrap().measures();
     assert_eq!(measures.compared, 1, "{measures:?}");
 }
@@ -189,6 +190,7 @@ async fn a_sure_route_goes_straight_to_the_agent_and_a_refusal_comes_back_to_alf
     assert_eq!(seen[0]["said"], "Lis les mails de Paul", "les mots de l’utilisateur partent avec la demande (AP-83)");
     assert!(seen[0]["contexts"].to_string().contains("aiguilleur"));
     assert_eq!(store(&state, pastille::ID).unwrap().measures().routed, 1);
+    assert!(crate::pill::arrows::of("Lis les mails de Paul").contains(&Some("mails".into())), "« → Mails »");
     let before = examples(&state).len();
     assert_eq!(before, 30, "une route seule n’apprend rien d’elle-même");
 
@@ -216,6 +218,8 @@ async fn a_sure_route_goes_straight_to_the_agent_and_a_refusal_comes_back_to_alf
     let learned = examples(&state);
     let last = learned.iter().find(|example| example.text == text).unwrap();
     assert_eq!((last.label.as_str(), last.source), ("agenda", Source::Correction));
+    // La flèche suit : « → Mails », plus de flèche pendant qu’Alfred choisit, puis « → Agenda ».
+    assert_eq!(crate::pill::arrows::of(text), [Some("mails".into()), None, Some("agenda".into())]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -234,6 +238,7 @@ async fn alfred_corrects_only_a_recent_request_of_the_user() {
     let learned = examples(&state);
     let corrected = learned.iter().find(|example| example.text == "Lis les mails de Paul").unwrap();
     assert_eq!((corrected.label.as_str(), corrected.source, corrected.weight), ("agenda", Source::Correction, 3.0));
+    assert!(crate::pill::arrows::of("Lis les mails de Paul").contains(&Some("agenda".into())), "la flèche suit la correction");
     // Un agent ne corrige pas l’aiguilleur.
     crate::agent_roster::bind(&state, "c-agenda", "agenda").unwrap();
     assert!(pastille::correct_by_tool(&state, "c-agenda", &json!({ "text": "Lis les mails de Paul", "choice": "agenda" })).is_err());

@@ -191,6 +191,8 @@ pub struct Pill {
     hidden: bool,
     /// La demande en cours, telle que dite ou tapée : la carte d’une réponse longue la rappelle.
     asked: Option<String>,
+    /// Les mots de cette demande, et à qui elle est confiée (AP-91).
+    sent: Option<Sent>,
     /// Comptes rendus qui attendent que la pastille soit libre.
     reports: std::collections::VecDeque<Report>,
     /// La réponse courte affichée a eu le temps d’être lue : un compte rendu peut la remplacer (AP-58).
@@ -199,6 +201,36 @@ pub struct Pill {
     plan: Option<String>,
     /// Accord annulable en attente de son délai : identifiant (celui de la question), réponse à envoyer.
     pending_undo: Option<(String, Question, Answer)>,
+}
+
+/// Une demande libre partie de la pastille : ses mots restent au-dessus de la barre, avec « → Mails » quand
+/// l’aiguilleur l’a confiée seul, ou quand une correction l’a confiée à un autre agent (AP-91).
+#[derive(Debug, Clone, PartialEq)]
+struct Sent {
+    /// La demande de la pastille à laquelle elle appartient : une autre l’efface.
+    generation: u64,
+    text: String,
+    /// Agents qui l’ont reçue ; la flèche n’en montre qu’un, sans doute possible.
+    to: Vec<Handed>,
+    /// Un agent l’a rendue : Alfred choisit, et la flèche suit son choix.
+    given_back: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Handed {
+    id: String,
+    name: String,
+    /// On l’a vu au travail depuis : quand il s’arrête, il a fini.
+    worked: bool,
+}
+
+/// [`Sent`], pour la fenêtre.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SentView {
+    pub text: String,
+    /// Nom de l’agent ; absent : Alfred s’en occupe, ou plusieurs agents.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
 }
 
 /// Ce que les fenêtres reçoivent.
@@ -213,6 +245,9 @@ pub struct View {
     /// La demande à laquelle Alfred répond, si elle tient dans une carte.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub asked: Option<String>,
+    /// Les mots de la demande en cours et l’agent qui l’a reçue, tant qu’elle attend sa réponse (AP-91).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sent: Option<SentView>,
     /// Étape en cours du plan de l’agent, pendant qu’il réfléchit.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plan: Option<String>,
@@ -287,6 +322,13 @@ impl Pill {
             pending,
             preview: self.preview.as_ref().map(|(question, item)| Preview { question: question.clone(), item: item.clone() }),
             asked: self.asked.clone(),
+            sent: self.sent().map(|sent| SentView {
+                text: sent.text.clone(),
+                agent: match sent.to.as_slice() {
+                    [only] => Some(only.name.clone()),
+                    _ => None,
+                },
+            }),
             plan: self.plan.clone().filter(|_| self.thinks()),
             shortcut: shortcut.to_string(),
             below: windows::grows_down(),
@@ -348,6 +390,86 @@ impl Pill {
     /// L’agent travaille à la demande en cours.
     fn thinks(&self) -> bool {
         matches!(self.phase, Phase::Thinking | Phase::Live { stage: live::Stage::Thinking, .. })
+    }
+
+    /// La demande dont les mots se montrent : Alfred y réfléchit, ou un agent l’a reçue.
+    fn sent(&self) -> Option<&Sent> {
+        self.sent.as_ref().filter(|sent| {
+            let handed = !sent.to.is_empty() || sent.given_back;
+            self.waits_for(sent.generation) && (self.phase == Phase::Thinking || (handed && self.phase == Phase::Closed))
+        })
+    }
+
+    /// La pastille attend la réponse à sa demande, chez Alfred ou chez l’agent qui l’a reçue.
+    fn awaits_reply(&self) -> bool {
+        self.thinks() || self.sent().is_some()
+    }
+
+    /// L’utilisateur parle, écrit ou écoute déjà autre chose.
+    fn is_taken(&self) -> bool {
+        matches!(self.phase, Phase::Listening | Phase::Typing { .. } | Phase::Live { .. } | Phase::Meeting { .. })
+    }
+
+    /// La demande est confiée sans tour d’Alfred (aiguilleur sûr de lui, ou correction) : « → Mails », et la barre
+    /// d’Alfred se repose (AP-91).
+    fn hand_to(&mut self, generation: u64, text: &str, id: &str, name: &str) {
+        if !self.waits_for(generation) || self.is_taken() {
+            return;
+        }
+        let to = vec![Handed { id: id.to_string(), name: name.to_string(), worked: false }];
+        self.sent = Some(Sent { generation, text: text.to_string(), to, given_back: false });
+        self.hand_over();
+    }
+
+    /// L’agent dit que la demande n’est pas pour lui : Alfred la reprend, la flèche s’en va.
+    fn give_back(&mut self, generation: u64, text: &str) {
+        if !self.waits_for(generation) || self.is_taken() {
+            return;
+        }
+        self.sent = Some(Sent { generation, text: text.to_string(), to: Vec::new(), given_back: true });
+        if self.phase == Phase::Closed {
+            self.phase = Phase::Thinking;
+        }
+    }
+
+    /// Alfred confie à un agent la demande qu’il a reprise : la flèche suit. `true` : ce que montre la pastille change.
+    fn follow(&mut self, text: &str, id: &str, name: &str) -> bool {
+        let Some(sent) = self.sent.as_mut().filter(|sent| sent.given_back && sent.text == text) else { return false };
+        if sent.to.iter().any(|known| known.id == id) {
+            return false;
+        }
+        sent.to.push(Handed { id: id.to_string(), name: name.to_string(), worked: false });
+        true
+    }
+
+    /// L’agent a rendu sa réponse, ou s’est arrêté : il n’a plus la demande.
+    fn settle(&mut self, id: &str) -> bool {
+        let Some(sent) = self.sent.as_mut() else { return false };
+        let before = sent.to.len();
+        sent.to.retain(|known| known.id != id);
+        let changed = sent.to.len() != before;
+        if changed && sent.to.is_empty() {
+            self.sent = None;
+        }
+        changed
+    }
+
+    /// Le travail d’un agent change. Celui à qui Alfred a confié la demande reprise et qui s’arrête a fini.
+    fn agent_works(&mut self, id: &str, busy: bool) -> bool {
+        let Some(sent) = self.sent.as_mut().filter(|sent| sent.given_back) else { return false };
+        let Some(agent) = sent.to.iter_mut().find(|known| known.id == id) else { return false };
+        if busy {
+            agent.worked = true;
+            return false;
+        }
+        agent.worked && self.settle(id)
+    }
+
+    /// Le tour d’Alfred est fini : sans agent, la demande n’attend plus personne.
+    fn alfred_done(&mut self, generation: u64) {
+        if self.sent.as_ref().is_some_and(|sent| sent.generation == generation && sent.to.is_empty()) {
+            self.sent = None;
+        }
     }
 
     /// Un autre agent travaille à la demande : Alfred ne réfléchit plus, sa barre attend, au repos. La réponse se
@@ -507,6 +629,7 @@ impl Pill {
         let text: String = text.chars().take(MAX_TEXT).collect();
         self.plan = None;
         self.asked = None;
+        self.sent = None;
         if let Phase::Typing { change: Some((question, item)) } = &self.phase {
             let (question, item) = (question.clone(), item.clone());
             return self.answer(&question, Answer::Change { item, text });
@@ -580,6 +703,7 @@ impl Pill {
         }
         self.phase = Phase::Thinking;
         self.asked = Some(text.clone()).filter(|text| text.chars().count() <= questions::MAX_QUESTION && !text.contains('\n'));
+        self.sent = Some(Sent { generation: self.generation, text: text.clone(), to: Vec::new(), given_back: false });
         let said = questions::Said { words: Some(text.clone()), mockup: None };
         Effect::Send { conversation: None, text, question: None, contexts: vec![pill_context()], said }
     }
@@ -597,6 +721,7 @@ impl Pill {
         let effect = self.route(text);
         self.phase = phase;
         self.generation = current;
+        self.sent = None;
         (effect, true)
     }
 
@@ -626,7 +751,7 @@ impl Pill {
             return Effect::None;
         };
         // Un accord donné pendant que l’agent travaille à la demande de la pastille : elle attend toujours sa réponse.
-        let still_thinking = question.approval.is_some() && self.thinks();
+        let still_thinking = question.approval.is_some() && self.awaits_reply();
         if !still_thinking {
             self.generation += 1;
             self.dismissed = None;
@@ -835,7 +960,7 @@ impl Pill {
     /// La carte d’accord `approval` va-t-elle dans la pastille ? Pas quand Alfred est devant l’utilisateur (`focused`),
     /// sauf si la pastille travaille à sa demande : c’est elle qu’il regarde.
     fn mirrors(&self, approval: &str, focused: bool) -> bool {
-        (!focused || self.thinks()) && !self.queue.iter().any(|asked| asked.approval.as_ref().is_some_and(|known| known.id == approval))
+        (!focused || self.awaits_reply()) && !self.queue.iter().any(|asked| asked.approval.as_ref().is_some_and(|known| known.id == approval))
     }
 
     /// Une carte d’accord fermée ailleurs (réponse dans la conversation, délai) : son double part.
@@ -1599,8 +1724,12 @@ async fn send_to_alfred(
         contexts.extend(crate::learned::pastille::alfred_context(rerouted.as_deref(), &missing));
         crate::learned::pastille::sent_to_alfred(&conversation, &text, started, rerouted.is_some());
     }
+    if rerouted.is_some() {
+        given_back(state, generation, &text);
+    }
     let answer = ask_agent(state, &conversation, pastille, text, contexts, said).await;
     if learns {
+        pill().alfred_done(generation);
         let done = answer.as_ref().is_ok_and(|answer| answer["status"].as_str().unwrap_or("done") == "done");
         let used = answer.as_ref().ok().and_then(|answer| answer["conversation"].as_str()).unwrap_or(&conversation).to_string();
         let asked_in = conversation.clone();
@@ -1668,6 +1797,7 @@ async fn send_routed(
     said: questions::Said,
     target: crate::learned::pastille::Target,
 ) {
+    handed_to(state, generation, &text, &target);
     let kept_contexts = contexts.clone();
     let kept_said = said.clone();
     {
@@ -1693,6 +1823,7 @@ async fn send_routed(
         log::info!("Aiguilleur : {} rend la demande, Alfred la reprend", target.name);
         return Box::pin(send_to_alfred(state, generation, None, text, None, kept_contexts, kept_said, Some(target.name))).await;
     }
+    pill().settle(&target.id);
     match answer {
         Ok(answer) => {
             let used = answer["conversation"].as_str().unwrap_or(&conversation).to_string();
@@ -1728,11 +1859,64 @@ async fn send_routed(
     }
 }
 
+/// « → Mails » : la demande est chez cet agent, sans tour d’Alfred (AP-91).
+fn handed_to(state: &AppState, generation: u64, text: &str, target: &crate::learned::pastille::Target) {
+    #[cfg(test)]
+    arrows::note(text, Some(&target.id));
+    pill().hand_to(generation, text, &target.id, &target.name);
+    publish(state, false);
+}
+
+/// L’agent rend la demande : la flèche s’en va, Alfred réfléchit.
+fn given_back(state: &AppState, generation: u64, text: &str) {
+    #[cfg(test)]
+    arrows::note(text, None);
+    pill().give_back(generation, text);
+    publish(state, false);
+}
+
+/// Alfred confie à `agent` une demande qu’un autre agent a rendue : la flèche suit son choix (AP-91).
+pub(crate) fn follows(text: &str, agent: &str) {
+    #[cfg(test)]
+    arrows::note(text, Some(agent));
+    let Some(state) = shared() else { return };
+    let name = crate::agent_roster::find(&state, agent).ok().flatten().map(|found| found.definition.name);
+    if pill().follow(text, agent, name.as_deref().unwrap_or(agent)) {
+        publish(&state, false);
+    }
+}
+
+/// Un agent travaille, ou s’est arrêté (`activities::work`).
+fn agent_works(state: &AppState, agent: &str, busy: bool) {
+    let changed = pill().agent_works(agent, busy);
+    if changed {
+        publish(state, false);
+    }
+}
+
+/// Les flèches demandées, par texte : la pastille est commune à tous les tests, son état ne se lit pas entre eux.
+#[cfg(test)]
+pub(crate) mod arrows {
+    use std::sync::Mutex;
+
+    static NOTED: Mutex<Vec<(String, Option<String>)>> = Mutex::new(Vec::new());
+
+    pub fn note(text: &str, agent: Option<&str>) {
+        NOTED.lock().unwrap().push((text.to_string(), agent.map(str::to_string)));
+    }
+
+    pub fn of(text: &str) -> Vec<Option<String>> {
+        NOTED.lock().unwrap().iter().filter(|(known, _)| known == text).map(|(_, agent)| agent.clone()).collect()
+    }
+}
+
 /// Une demande corrigée repart seule vers le bon agent (`learned_correct`), en arrière-plan.
 pub(crate) fn send_routed_later(state: &Arc<AppState>, text: String, target: crate::learned::pastille::Target) {
     let state = state.clone();
+    let generation = pill().generation;
+    // Tout de suite : la flèche suit la correction avant même que la demande reparte.
+    handed_to(&state, generation, &text, &target);
     background(async move {
-        let generation = pill().generation;
         let said = questions::Said { words: Some(text.clone()), mockup: None };
         send_routed(&state, generation, text, vec![pill_context()], said, target).await;
     });
@@ -2423,6 +2607,66 @@ mod tests {
             .execute("INSERT INTO agent_bindings (conversation, agent) VALUES ('fil-mails', 'mails')", [])
             .unwrap();
         assert_eq!(leader("fil-mails").as_deref(), Some("mails"));
+    }
+
+    /// AP-91 : les mots restent ; « → Mails » quand l’aiguilleur confie seul ; une correction fait suivre la flèche.
+    #[test]
+    fn the_arrow_names_who_has_the_request_and_follows_a_correction() {
+        let shown = |pill: &Pill| pill.view("").sent.map(|sent| (sent.text, sent.agent));
+        let words = |agent: Option<&str>| Some(("Quand est mon rendez-vous ?".to_string(), agent.map(str::to_string)));
+        let text = "Quand est mon rendez-vous ?";
+        let asked = || {
+            let mut pill = Pill::default();
+            pill.start_listening();
+            pill.route(text);
+            pill
+        };
+        // Sans certitude : les mots seuls, Alfred réfléchit ; il confie, ce n’est pas une correction.
+        let mut pill = asked();
+        assert_eq!((shown(&pill), pill.phase.clone()), (words(None), Phase::Thinking));
+        assert!(!pill.follow(text, "agenda", "Agenda"));
+        assert_eq!(shown(&pill), words(None), "jamais de flèche dans le doute");
+        pill.hand_over();
+        assert_eq!(shown(&pill), None);
+
+        // Confiée seule à Mails : la barre d’Alfred se repose. Un accord demandé par Mails garde la flèche.
+        let mut pill = asked();
+        let generation = pill.generation;
+        pill.hand_to(generation, text, "mails", "Mails");
+        assert_eq!((shown(&pill), pill.phase.clone()), (words(Some("Mails")), Phase::Closed));
+        assert!(pill.mirrors("accord", true), "la pastille travaille à sa demande");
+        // Mails la rend : Alfred la reprend, puis la confie à Agenda.
+        pill.give_back(generation, text);
+        assert_eq!((shown(&pill), pill.phase.clone()), (words(None), Phase::Thinking));
+        assert!(pill.follow(text, "agenda", "Agenda"));
+        assert!(!pill.follow(text, "agenda", "Agenda"), "une relance ne change rien");
+        pill.hand_over();
+        pill.alfred_done(generation);
+        assert_eq!(shown(&pill), words(Some("Agenda")));
+        // Deux agents : plus de certitude, plus de flèche ; un seul encore au travail : c’est lui.
+        pill.follow(text, "mails", "Mails");
+        assert_eq!(shown(&pill), words(None));
+        assert!(!pill.agent_works("mails", false), "pas encore commencé");
+        pill.agent_works("mails", true);
+        assert!(pill.agent_works("mails", false));
+        assert_eq!(shown(&pill), words(Some("Agenda")));
+        pill.agent_works("agenda", true);
+        assert!(pill.agent_works("agenda", false));
+        assert_eq!(shown(&pill), None, "fini : rien ne reste");
+
+        // `learned_correct` : la demande repart vers Agenda ; la réponse de Mails, arrêté, n’efface pas la flèche.
+        let mut pill = asked();
+        let generation = pill.generation;
+        pill.hand_to(generation, text, "mails", "Mails");
+        pill.hand_to(generation, text, "agenda", "Agenda");
+        assert!(!pill.settle("mails"));
+        assert_eq!(shown(&pill), words(Some("Agenda")));
+        // Échap, ou une nouvelle demande, l’efface ; une correction n’interrompt pas une dictée.
+        pill.dismiss();
+        assert_eq!(shown(&pill), None);
+        pill.start_listening();
+        pill.hand_to(pill.generation, text, "agenda", "Agenda");
+        assert_eq!((shown(&pill), pill.phase.clone()), (None, Phase::Listening));
     }
 
     /// AP-61, AP-69 : « Fermer » sur un message ne ferme que lui ; Échap ferme tout ce qui est ouvert, jamais la barre.

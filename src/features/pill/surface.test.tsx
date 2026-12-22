@@ -331,3 +331,33 @@ it("fermer la carte d’une question garde la barre", async () => {
   expect(sent("pill.close")).toEqual([{ surface: "question" }]);
   expect(sent("pill.dismiss")).toHaveLength(0);
 });
+
+it("les mots de la demande restent ; « → Mails » dit qui l’a reçue, suit une correction, et manque dans le doute (AP-91)", async () => {
+  render(<PillWindow />);
+  const text = "Quand est mon prochain rendez-vous ?";
+  const words = () => screen.queryByRole("region", { name: "Message pour Alfred" });
+  const bar = () => screen.getByRole("region", { name: "Alfred" });
+
+  // Sans certitude : les mots, sans flèche ; Alfred réfléchit.
+  await show({ kind: "thinking" }, { sent: { text } });
+  expect(within(words() as HTMLElement).getByText(text)).toBeInTheDocument();
+  expect(words()).not.toHaveTextContent(/Confié à/);
+  expect(bar()).toHaveAttribute("data-working");
+
+  // Confiée seule : la flèche nomme l’agent, la barre d’Alfred se repose.
+  await show({ kind: "closed" }, { sent: { text, agent: "Mails" } });
+  expect(words()).toHaveTextContent("Confié à Mails");
+  expect(bar()).toHaveAttribute("data-state", "idle");
+  expect(bar()).not.toHaveAttribute("data-working");
+
+  // Corrigée : la flèche suit.
+  await show({ kind: "closed" }, { sent: { text, agent: "Agenda" } });
+  expect(words()).toHaveTextContent("Confié à Agenda");
+  expect(words()).not.toHaveTextContent("Mails");
+
+  // La réponse, ou rien : les mots s’en vont.
+  await show({ kind: "reply", text: "Demain à 9 h." });
+  expect(words()).toBeNull();
+  await show({ kind: "closed" });
+  expect(words()).toBeNull();
+});

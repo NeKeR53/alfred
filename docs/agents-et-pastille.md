@@ -2555,10 +2555,16 @@ d’Alfred. Le routage n’est que le premier usage d’un mécanisme commun de 
   l’avancement ou l’erreur. État : À télécharger, Téléchargement, Prêt. « Télécharger (858 Mo) » dans ses actions quand
   le modèle manque ou est abîmé. Lecture par `learned.model`, relue à chaque `learned:changed` ; un échec de lecture se
   dit dans la ligne. Le téléchargement tout seul reste (60f3e78).
-- **Pastille, hors design.** « → Mails » en petit à droite des mots de l’utilisateur, quand l’aiguilleur confie la
-  demande ; la flèche suit une correction (« → Agenda ») ; aucune flèche sans certitude. `FloatingAnswer` (socle-ui
-  7.11.0, et encore 7.13.0) n’a pas de place pour une destination : rien de local, la flèche attend `/design propose`
-  (une option facultative de `FloatingAnswer`, par exemple `target: { name }`). Le cœur ne l’envoie pas encore.
+- **Pastille, fait** (`FloatingAnswer.target`, socle-ui 7.14.0, D-724). Les mots de l’utilisateur restent au-dessus de la
+  barre tant que la demande attend sa réponse. Une question, une dictée, Échap ou la réponse les retire.
+  - L’aiguilleur confie seul : « → Mails » en petit à droite des mots ; la barre d’Alfred se repose, l’anneau de Mails
+    tourne.
+  - Dans le doute : les mots sans flèche, l’anneau d’Alfred tourne. Alfred confie ensuite la demande : pas de flèche.
+  - Correction : `reroute` retire la flèche pendant qu’Alfred choisit, puis « → Agenda » dès qu’il confie la demande ;
+    `learned_correct` change la flèche tout de suite. Alfred confie à plusieurs agents : pas de flèche. La phrase courte
+    qui finit le tour d’Alfred après `learned_correct` ne se montre ni ne se dit (comme AP-58).
+  - Cœur : `sent: { text, agent? }` dans l’état de la pastille (`pill/mod.rs`, `Sent`), le même pour Claude Code, Codex et
+    OpenCode : il suit les outils d’Alfred, pas le harnais. La flèche s’en va quand l’agent répond ou s’arrête.
 
 ### AP-93. Un agent est libre dans son périmètre
 
@@ -2690,8 +2696,7 @@ agents).
 52. AP-90 : les contenus au centre, une fenêtre chacun, sans bouton.
 53. AP-88 : les règles de travail d’un agent, par-dessus un skill générique.
 54. AP-89 : la pastille montre pourquoi Alfred se tait.
-55. AP-91 : un aiguilleur local qui apprend d’Alfred, premier usage des décisions apprises (cœur et Réglages faits ;
-    flèche de la pastille hors design, en attente de socle-ui).
+55. AP-91 : un aiguilleur local qui apprend d’Alfred, premier usage des décisions apprises (fait, à essayer en vrai).
 56. AP-92 : une suite se montre en présentation.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
