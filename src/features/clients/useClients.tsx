@@ -300,6 +300,7 @@ export function useClients() {
     test,
     connect,
     disconnect,
+    connecting,
     testing,
     validate,
     remove,

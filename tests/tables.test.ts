@@ -27,13 +27,11 @@ const LIST_PAGES_AT_EDGE: Record<string, string> = {
   "src/features/modules/page/DashboardTab.tsx": "page Création, dessinée par AppShell sous TopBarActionsProvider",
 };
 
-/** ListPage d’une rubrique pleine des Réglages : socle-ui leur donne la marge des autres rubriques (D-671). */
-const LIST_PAGES_IN_SETTINGS: Record<string, string> = {
-  "src/features/modules/page/SkillsTab.tsx":
-    "rubrique pleine Réglages > Skills (PluginsRubric, `content` de la rubrique)",
-  "src/features/modules/page/AccountsTab.tsx":
-    "rubrique pleine Réglages > Comptes (PluginsRubric, `content` de la rubrique)",
-};
+/**
+ * ListPage d’une rubrique pleine des Réglages : socle-ui leur donne la marge des autres rubriques (D-671). Aucune
+ * aujourd’hui : les rubriques sont des réglages, des tuiles et des lignes, sans tableau.
+ */
+const LIST_PAGES_IN_SETTINGS: Record<string, string> = {};
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {

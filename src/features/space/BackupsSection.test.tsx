@@ -12,11 +12,11 @@ vi.hoisted(() => {
   })) as unknown as typeof window.matchMedia;
 });
 
-import { hoverRow } from "../../../tests/support/rows";
+import { messages } from "../../i18n";
 import { invoke, onNativeEvent } from "../../lib/native";
 import type { Snapshot } from "../../lib/types";
 import { useNotifications } from "../../shell/notifications";
-import { type BackupInfo, formatSize, useBackupsSections, useTransferSections } from "./BackupsSection";
+import { type BackupInfo, backupDays, formatSize, useBackupsView } from "./BackupsSection";
 import { renderSections } from "./sections.test-helper";
 
 const snapshot = {
@@ -68,29 +68,34 @@ beforeEach(() => {
   });
 });
 
-it("liste les sauvegardes, en fait une et restaure un seul module après confirmation", async () => {
-  const user = userEvent.setup();
-  renderSections(() => useBackupsSections(snapshot), "Sauvegardes");
-  const table = await screen.findByRole("grid", { name: "Sauvegardes de l’espace de travail" });
-  expect(screen.getByRole("heading", { name: "Sauvegardes de l’espace « Atelier »" })).toBeInTheDocument();
-  expect(within(table).getByText("Quotidienne")).toBeInTheDocument();
-  expect(within(table).getByText("2 Ko")).toBeInTheDocument();
+const show = (space: Snapshot = snapshot) => renderSections(() => useBackupsView(space), "Sauvegardes");
+const daily = "Lundi 16 novembre";
 
-  await user.click(screen.getByRole("button", { name: /Copies quotidiennes gardées/ }));
-  await user.click(await screen.findByRole("option", { name: "30 jours" }));
-  await waitFor(() => expect(calls.some((call) => call.command === "backups.setSettings")).toBe(true));
-  expect(calls.find((call) => call.command === "backups.setSettings")?.args).toEqual({ keep: 30 });
+it("montre un jour par barre, en fait une et restaure un seul module après confirmation", async () => {
+  const user = userEvent.setup();
+  show();
+  const bars = await screen.findByRole("listbox", { name: "Revenir à" });
+  expect(within(bars).getAllByRole("option")).toHaveLength(1);
+  // Rien à restaurer tant qu’aucun jour n’est choisi.
+  expect(screen.queryByRole("button", { name: "Tout restaurer" })).toBeNull();
+
+  await user.click(screen.getByRole("radio", { name: "30 jours" }));
+  await waitFor(() => expect(calls.find((call) => call.command === "backups.setSettings")?.args).toEqual({ keep: 30 }));
 
   await user.click(screen.getByRole("button", { name: "Sauvegarder maintenant" }));
-  await waitFor(() => expect(within(table).getByText("Manuelle")).toBeInTheDocument());
-  expect(useNotifications.getState().items.map((item) => item.title)).toContain("Sauvegarde faite");
+  await waitFor(() =>
+    expect(useNotifications.getState().items.map((item) => item.title)).toContain("Sauvegarde faite"),
+  );
 
-  hoverRow(within(table).getByText("Quotidienne"));
-  const older = within(table).getByRole("button", { name: /Actions de la sauvegarde/ });
-  await user.click(older);
-  await user.click(screen.getByRole("menuitem", { name: "Seulement « Carnet »" }));
+  // Le jour a deux copies : la dernière d’abord, l’autre par son heure.
+  await user.click(within(bars).getByRole("option", { name: new RegExp(daily) }));
+  await user.click(screen.getByRole("button", { name: /10[:h]00/ }));
+  await user.click(await screen.findByRole("menuitemradio", { name: /copie du jour/ }));
+  await user.click(screen.getByRole("button", { name: "Un seul module" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Carnet" }));
   const dialog = await screen.findByRole("alertdialog");
   expect(within(dialog).getByText(/les données du module « Carnet »/)).toBeInTheDocument();
+  expect(calls.some((call) => call.command === "backups.restore")).toBe(false);
   await user.click(within(dialog).getByRole("button", { name: "Restaurer" }));
   await waitFor(() =>
     expect(calls.find((call) => call.command === "backups.restore")?.args).toEqual({
@@ -100,43 +105,54 @@ it("liste les sauvegardes, en fait une et restaure un seul module après confirm
   );
 });
 
+it("range les copies par jour, du plus ancien au plus récent ; au-delà de 60 jours, le premier porte le reste", () => {
+  const [one] = backups;
+  if (!one) throw new Error("sans copie");
+  const many = Array.from({ length: 70 }, (_, index) => ({
+    ...one,
+    id: `b${index}`,
+    createdAt: new Date(Date.UTC(2026, 10, 16 - index, 12)).toISOString(),
+  }));
+  const days = backupDays(many);
+  expect(days).toHaveLength(60);
+  expect(days.at(-1)?.backups.map((backup) => backup.id)).toEqual(["b0"]);
+  expect(days[0]?.backups).toHaveLength(11);
+  expect(days.flatMap((day) => day.backups)).toHaveLength(70);
+});
+
 it("écrit les tailles en unités françaises", () => {
   expect(formatSize(512)).toBe("512 o");
   expect(formatSize(1500)).toBe("1,5 Ko");
   expect(formatSize(30_000_000)).toBe("30 Mo");
 });
 
-it("dit où vont les copies : sur cet ordinateur seulement, ou aussi dans un autre dossier", async () => {
-  const { unmount } = renderSections(() => useBackupsSections(snapshot), "Sauvegardes");
-  // Sans dossier de copie, la ligne le marque « À faire », sans afficher de chemin.
-  expect(await screen.findByText("À faire")).toBeInTheDocument();
+it("dit où vont les copies : sur cet ordinateur seulement, ou aussi sur un disque ; une copie en échec se dit", async () => {
+  const { unmount } = show();
+  expect(await screen.findByText("Ajouter un disque")).toBeInTheDocument();
   unmount();
 
   copyDir = "/Volumes/Disque externe/Alfred";
-  renderSections(() => useBackupsSections(snapshot), "Sauvegardes");
-  expect(await screen.findByText("Une copie va aussi dans « Alfred ».")).toBeInTheDocument();
-  expect(screen.queryByText("À faire")).toBeNull();
-  expect(screen.queryByText("/Volumes/Disque externe/Alfred")).not.toBeInTheDocument();
+  if (backups[0]) backups[0].copyError = "disque absent";
+  show();
+  expect(await screen.findByText("Alfred")).toBeInTheDocument();
+  expect(screen.queryByText("Ajouter un disque")).toBeNull();
+  expect(await screen.findByText(/disque absent/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Réessayer" })).toBeInTheDocument();
+  expect(screen.queryByText("/Volumes/Disque externe/Alfred")).toBeNull();
 });
 
-it("sans aucune copie, la liste le dit ; une liste illisible ne passe pas pour « aucune sauvegarde »", async () => {
+it("sans aucune copie, la page le dit ; une liste illisible ne passe pas pour « aucune sauvegarde »", async () => {
   backups = [];
-  const { unmount } = renderSections(() => useBackupsSections(snapshot), "Sauvegardes");
-  expect(await screen.findByText("Aucune sauvegarde pour l’instant")).toBeInTheDocument();
+  const none = messages().rubrics.backups.none;
+  const { unmount } = show();
+  expect(await screen.findByText(none)).toBeInTheDocument();
   unmount();
 
   vi.mocked(invoke).mockImplementation(async (command) => {
     if (command === "backups.list") throw new Error("Disque illisible");
-    if (command === "backups.settings") return { keep: 14 };
-    throw new Error(`Commande inattendue : ${command}`);
+    return { keep: 14 };
   });
-  renderSections(() => useBackupsSections({ ...snapshot, path: "/autre" } as Snapshot), "Sauvegardes");
+  show({ ...snapshot, path: "/autre" } as Snapshot);
   expect(await screen.findByText("Disque illisible")).toBeInTheDocument();
-  expect(screen.queryByText("Aucune sauvegarde pour l’instant")).toBeNull();
-});
-
-it("« Exporter et importer » propose les deux gestes sur les données d’un module", () => {
-  renderSections(() => useTransferSections(snapshot), "Exporter et importer");
-  expect(screen.getByText("Exporter les données d’un module")).toBeInTheDocument();
-  expect(screen.getByText("Importer des données")).toBeInTheDocument();
+  expect(screen.queryByText(none)).toBeNull();
 });

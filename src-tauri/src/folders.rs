@@ -864,7 +864,9 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         "folders.grant" => Some((|| {
             let module: String = arg(args, "module")?;
             let path: String = arg(args, "path")?;
-            grant(state, &module, Path::new(&path), None, "user").map(|folder| json!(folder))
+            // « Annuler » un retrait rend le nom d’avant : l’identifiant que les pages connaissent en vient.
+            let label: Option<String> = opt_arg(args, "label")?;
+            grant(state, &module, Path::new(&path), label.as_deref(), "user").map(|folder| json!(folder))
         })()),
         "folders.revoke" => Some((|| {
             let module: String = arg(args, "module")?;
@@ -922,6 +924,22 @@ mod tests {
         assert!(glob_matches("docs/**/*.md", "docs/c.md"));
         assert!(!glob_matches("docs/*.md", "docs/a/c.md"));
         assert!(glob_matches(".oneapp/produits/?.json", ".oneapp/produits/a.json"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn undoing_a_withdrawal_gives_the_folder_its_name_back() {
+        let (state, dir) = crate::clients::testing::test_state();
+        let repo = dir.path().join("depot");
+        std::fs::create_dir_all(&repo).unwrap();
+        let before = grant(&state, "produits", &repo, Some("Dossier des produits"), "user").unwrap();
+        let call = |command: &'static str, args: Value| {
+            let state = state.clone();
+            async move { handle(&state, command, &args).await.unwrap().unwrap() }
+        };
+        call("folders.revoke", json!({ "module": "produits", "folder": before.id })).await;
+        assert_eq!(call("folders.listAll", json!({})).await, json!([]));
+        let after = call("folders.grant", json!({ "module": "produits", "path": before.path, "label": before.label })).await;
+        assert_eq!((after["id"].as_str(), after["label"].as_str()), (Some(before.id.as_str()), Some("Dossier des produits")));
     }
 
     #[tokio::test(flavor = "multi_thread")]

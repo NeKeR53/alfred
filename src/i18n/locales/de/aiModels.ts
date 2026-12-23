@@ -2,6 +2,10 @@ import type { aiModels as reference } from "../fr/aiModels";
 
 /** Libellés de la rubrique `aiModels` en allemand. Mêmes clés et arguments que `../fr/aiModels.ts`. */
 export const aiModels: typeof reference = {
+  moduleOther: "Anderes Modell…",
+  moduleFinish: "Modell wählen",
+  moduleAdvised: "Empfohlen",
+  moduleEverywhere: "Wie überall",
   place: {
     here: "Hier",
     online: "Online",
@@ -44,7 +48,6 @@ export const aiModels: typeof reference = {
     optional: "Optional",
   },
   step: {
-    localModel: (model: string) => `${model}, auf diesem Computer`,
     local: "Auf diesem Computer",
     modelAt: (model: string, host: string) => `${model} bei ${host}`,
     secretNone: "Geheimes Modul: kein geheimes Modell für diese Funktion",
@@ -60,13 +63,9 @@ export const aiModels: typeof reference = {
       secret: "lokal oder als geheim gekennzeichnete API",
       none: "",
     },
-    proposes: (proposed: string) => ` Das Modul schlägt ${proposed} vor.`,
-    secretOnly: " Geheimes Modul: Nur geheime Modelle werden genutzt.",
   },
   testOk: "API erreicht",
-  testUnexpected: "Die API antwortet nicht wie erwartet",
   testFailed: "Test nicht möglich",
-  configureAction: "Einrichten…",
   test: "Testen",
   notSaved: "Die Einstellung wurde nicht gespeichert",
   readFailed: "Die KI-Modelle konnten nicht gelesen werden",
@@ -76,8 +75,7 @@ export const aiModels: typeof reference = {
   },
   localStateFailed: "Der Status der lokalen Modelle konnte nicht gelesen werden",
   moduleNotSaved: "Die Wahl des Moduls wurde nicht gespeichert",
-  moduleFeaturesTitle: "KI-Funktionen",
-  moduleFeaturesEmpty: "Dieses Modul nutzt keine KI-Funktion.",
+  moduleFeaturesTitle: "Die KI, die es nutzt",
   modulesReadFailed: "Die Modelle der Module konnten nicht gelesen werden",
   free: {
     title: "Speicherplatz freigeben",
@@ -162,13 +160,11 @@ export const aiModels: typeof reference = {
     notRemoved: "Die Geheim-Kennzeichnung wurde nicht entfernt",
     tag: "Geheim",
     module: {
-      secretData: "Geheime Daten",
+      secretData: "Seine Daten sind geheim",
       declared: "Vom Modul vorgegeben.",
       stamped: "Nur geheime Modelle.",
       agents: "Assistent und Modell",
       notSecret: (model: string) => `${model} ist nicht geheim: Wählen Sie ein geheimes Modell.`,
-      agentsDescription: "Standardmäßig wie überall.",
-      sameAsPages: "Wie die Seiten",
       title: "KI-Modelle",
       readFailed: "Die KI-Modelle des Moduls konnten nicht gelesen werden",
     },
@@ -178,7 +174,6 @@ export const aiModels: typeof reference = {
     downloaded: "heruntergeladen",
     toDownload: "herunterzuladen",
     recommended: " · empfohlen",
-    noKey: " · ohne Schlüssel",
     local: "Auf diesem Computer",
     continue: "Weiter",
     where: "Wo es läuft",

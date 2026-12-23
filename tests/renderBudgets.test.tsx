@@ -200,7 +200,7 @@ it("chaque page monte et rend au plus son budget de composants", async () => {
   await step("Réglages fermés", async () => {
     await user.keyboard("{Escape}");
   });
-  // Les marketplaces sont dans Réglages › Modules › Découvrir : la liste, sans fenêtre ni panneau tant que rien n’est choisi.
+  // Les sources sont dans Réglages › Modules › Découvrir : sans aucune, la page propose d’en ajouter une.
   // Mesurée à part, après les autres étapes, pour qu’elles gardent leur point de départ.
   await user.click(screen.getByRole("button", { name: "Réglages" }));
   expect(await screen.findByRole("dialog", { name: /Réglages/ })).toBeVisible();
@@ -208,7 +208,7 @@ it("chaque page monte et rend au plus son budget de composants", async () => {
   await settled();
   await step("Réglages, Marketplaces", async () => {
     await user.click(screen.getByRole("tab", { name: "Découvrir" }));
-    expect(await screen.findByRole("heading", { name: "Marketplaces de modules" })).toBeVisible();
+    expect(await screen.findByRole("button", { name: "Ajouter une source" })).toBeVisible();
   });
 
   const over = Object.entries(measured).flatMap(([name, { montés, rendus }]) => {

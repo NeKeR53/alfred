@@ -75,13 +75,11 @@ export const memory: typeof reference = {
     readFailed: "The memories could not be read",
   },
   files: {
-    title: "Memory",
-    toggle: "Send to memory",
-    help: "The text files this module produces.",
+    noted: "Alfred remembers what happens in it",
+    toggle: "Alfred keeps its files in memory",
     secret: "This module’s data is secret: it does not go to memory.",
     off: "Memory is not turned on for this module",
     paused: "Memory is paused",
-    waiting: "Nothing is sent for now.",
     open: "Open memory settings",
   },
 };

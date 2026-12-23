@@ -2,32 +2,17 @@ import type { access as reference } from "../fr/access";
 
 /** Libellés de la rubrique `access` en espagnol. Mêmes clés et arguments que `../fr/access.ts`. */
 export const access: typeof reference = {
-  columns: { access: "Acceso", since: "Desde" },
-  revokeTitle: (who: string, what: string) => `¿Retirar el acceso de ${who} a ${what}?`,
-  revokeMessage: "La próxima vez que se use, Alfred volverá a pedirle su consentimiento antes de permitirlo.",
-  revokeConfirm: "Retirar",
-  revoked: "Acceso retirado",
+  list: "Lo que cada módulo puede tocar",
+  none: "Ningún módulo toca sus carpetas ni sus cuentas.",
+  readsAndWrites: "lee y escribe",
+  removed: (module: string, what: string) => `${module} ya no toca «${what}»`,
+  notRestored: "No se ha restablecido el acceso",
   notRevoked: "No se ha retirado el acceso",
-  revoke: "Retirar el acceso",
   grantsTitle: "Accesos concedidos",
-  grantsDescription:
-    "Cuando una página o una función quiere usar una cuenta o una función de otro módulo, Alfred le pide su consentimiento una vez y lo recuerda.",
   grantsReadFailed: "No se han podido leer los accesos concedidos",
   grantsLoading: "Cargando los accesos…",
-  grantsEmptyTitle: "Ningún acceso concedido",
-  grantsEmptyDescription: "Ninguna página ha pedido todavía acceso a una cuenta o a una función de otro módulo.",
   foldersTitle: "Carpetas del ordenador",
-  foldersDescription:
-    "Las carpetas de su ordenador que los módulos pueden leer y modificar. Un acceso se retira aquí o en la ficha del módulo.",
   foldersReadFailed: "No se han podido leer las carpetas",
-  foldersLoading: "Cargando las carpetas…",
-  foldersEmpty: "Ninguna carpeta del ordenador está concedida a un módulo.",
-  folderDescription: (path: string, module: string, byAgent: boolean, date: string) =>
-    `${path} · módulo ${module} · concedida${byAgent ? " por el agente" : ""} el ${date}`,
-  revokeFolder: (label: string) => `Retirar el acceso a ${label}`,
-  revokeFolderTitle: (label: string) => `¿Retirar el acceso a «${label}»?`,
-  revokeFolderMessage: (module: string, path: string) =>
-    `${module} ya no podrá leer ni modificar ${path}. Los archivos se quedan en su ordenador.`,
   noSpaceTitle: "Ningún espacio de trabajo abierto",
   noSpaceDescription: "Los accesos pertenecen a un espacio de trabajo: abra uno desde la pantalla de inicio de Alfred.",
 };

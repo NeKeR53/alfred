@@ -18,9 +18,9 @@ interface ModulesPageState {
   opened: string | null;
   /** Module proposé par un marketplace, ouvert dans sa fenêtre (clé du catalogue). */
   offer: string | null;
-  catalog: string | null;
-  /** `space:<nom>` ou `local:<dossier>`. */
+  /** `space:<nom>`, `local:<dossier>` ou `offer:<source>/…`. */
   skills: string | null;
+  /** `client:<id>`, `client:<id>#<compte>` ou `vault:<id>`. */
   accounts: string | null;
 }
 
@@ -29,7 +29,6 @@ export const useModulesPage = create<ModulesPageState>(() => ({
   tab: "dashboard",
   opened: null,
   offer: null,
-  catalog: null,
   skills: null,
   accounts: null,
 }));
@@ -43,13 +42,11 @@ useModulesPage.subscribe((state, previous) => {
   const keepsOffer = kept("modules") || kept("catalog");
   const stale =
     (!keepsOffer && state.offer !== null) ||
-    (!kept("catalog") && state.catalog !== null) ||
     (!kept("skills") && state.skills !== null) ||
     (!kept("accounts") && state.accounts !== null);
   if (!stale) return;
   useModulesPage.setState({
     ...(keepsOffer ? {} : { offer: null }),
-    ...(kept("catalog") ? {} : { catalog: null }),
     ...(kept("skills") ? {} : { skills: null }),
     ...(kept("accounts") ? {} : { accounts: null }),
   });
@@ -78,17 +75,22 @@ const VIEW: Record<Exclude<ModulesTab, "dashboard">, string> = {
   accounts: "comptes",
 };
 
+/** Un skill s’ouvre dans l’onglet qui le montre. */
+const skillsView = (entry = "") =>
+  entry.startsWith("local:") ? "skills:poste" : entry.startsWith("offer:") ? "skills:decouvrir" : "skills";
+
 /**
  * Ouvre l’endroit d’un élément. Une liste (`modules`, `catalog`, `skills`, `accounts`) s’ouvre dans les Réglages ;
- * `entry` y ouvre un marketplace, un skill (`space:<nom>`) ou un compte. Un module fait ici s’ouvre sur la page Création
+ * `entry` y ouvre un skill (`space:<nom>`) ou met un compte en tête. Un module fait ici s’ouvre sur la page Création
  * (profil créateur) ; un module installé, sur sa page des Réglages.
  */
 export function openModules(options: { tab?: ModulesTab; module?: string; entry?: string } = {}) {
   const shell = useShell.getState();
   const tab = options.tab;
   if (tab && tab !== "dashboard") {
-    useModulesPage.setState({ tab, ...(options.entry && tab !== "modules" ? { [tab]: options.entry } : {}) });
-    openSettings(VIEW[tab]);
+    const { entry } = options;
+    useModulesPage.setState({ tab, ...(entry && (tab === "skills" || tab === "accounts") ? { [tab]: entry } : {}) });
+    openSettings(tab === "skills" ? skillsView(entry) : VIEW[tab]);
     return;
   }
   const module = options.module;

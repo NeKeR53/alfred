@@ -4,6 +4,7 @@
  */
 import { useActivityAttention } from "../activity/useTracked";
 import type { ModuleUpdate } from "../modules/api";
+import { accountsToFix } from "../modules/page/accountRows";
 import { countPendingUpdates, type ModuleOverview, useModules } from "../modules/store";
 
 /** Un module attend un geste : son réglage à finir, sa mise à jour à faire, son partage en échec. */
@@ -22,8 +23,6 @@ export function useRubricCounts(): Record<string, number> {
   const modules = useModules((state) =>
     state.overview ? waitingModules(state.overview, state.updates) : countPendingUpdates(state.updates),
   );
-  const comptes = useModules(
-    (state) => (state.accounts?.clients.clients ?? []).filter((client) => client.status !== "ready").length,
-  );
+  const comptes = useModules((state) => (state.accounts ? accountsToFix(state.accounts) : 0));
   return { autos, modules, comptes };
 }
