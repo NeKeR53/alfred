@@ -29,7 +29,10 @@ const { values: options } = parseArgs({
     binaires: { type: "string", default: join(CACHE, "binaires") },
     /** Joue les réponses justes de `corriges/` au lieu du modèle : c’est le juge qu’on vérifie. */
     corriges: { type: "boolean", default: false },
-    minutes: { type: "string", default: "25" },
+    /** Budget d’un essai, en jetons écrits par le modèle : le même quelle que soit la charge du poste. */
+    jetons: { type: "string", default: "30000" },
+    /** Arrêt de secours, attentes non comptées. */
+    minutes: { type: "string", default: "60" },
     /** Code dont l’interface est servie : ce dépôt, ou une copie figée. */
     code: { type: "string", default: resolve(ICI, "../..") },
   },
@@ -192,8 +195,9 @@ async function essai({ demande, numero, garde, navigateur, relais, modele, binai
     while (!options.corriges) {
       await pause(1000);
       etat = await onglet.evaluer(suivre, id);
-      if (Date.now() - debut - attendu() > LIMITE) {
-        fin = "délai dépassé";
+      const ecrits = requetes.reduce((somme, requete) => somme + requete.sortie, 0);
+      if (ecrits > Number(options.jetons) || Date.now() - debut - attendu() > LIMITE) {
+        fin = ecrits > Number(options.jetons) ? "budget de jetons dépassé" : "délai dépassé";
         await onglet.evaluer(arreter);
         break;
       }

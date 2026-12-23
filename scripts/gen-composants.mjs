@@ -4,7 +4,7 @@
 //
 //   node scripts/gen-composants.mjs          réécrit les fiches
 //   node scripts/gen-composants.mjs --check  échoue si elles ne sont pas à jour
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { isOutOfPages, readDeprecated, readVersion, usableRows } from "./gen-design-components.mjs";
@@ -17,6 +17,12 @@ const TYPE_MAX = 220;
 const DEPTH = 2;
 /** Options que la fiche ne montre pas : le cadre d’une page ne voit pas le dépôt, un bloc encadré est une carte. */
 const HIDDEN = new Set(["onDropFiles", "PageSection.framed"]);
+
+/** Pages d’exemple : la fiche dit lesquelles montrent le composant. */
+const PAGES = readdirSync(`${ROOT}docs/espace/exemples`)
+  .filter((file) => file.endsWith(".tsx"))
+  .sort()
+  .map((file) => [file.replace(".tsx", ""), readFileSync(`${ROOT}docs/espace/exemples/${file}`, "utf8")]);
 
 const { program, checker, ours } = openTypes();
 const FORMAT = ts.TypeFormatFlags.NoTruncation | ts.TypeFormatFlags.UseAliasDefinedOutsideCurrentScope;
@@ -42,10 +48,20 @@ const simple = (text) =>
     .replace(/Readonly(Array|Map|Set)</g, "$1<")
     .replace(/\s+/g, " ");
 
+/** Le type cite un paramètre d’un autre type (`V` de la base d’un champ) : seul le type calculé dit sa valeur. */
+function borrowed(node, at) {
+  if (ts.isTypeReferenceNode(node)) {
+    const owner = checker.getSymbolAtLocation(node.typeName)?.declarations?.[0];
+    if (owner && ts.isTypeParameterDeclaration(owner) && ts.isInterfaceDeclaration(owner.parent) && owner.parent !== at)
+      return true;
+  }
+  return ts.forEachChild(node, (child) => borrowed(child, at)) ?? false;
+}
+
 /** Texte d’un type tel qu’il est écrit dans la déclaration (alias gardés), sinon tel que TypeScript le calcule. */
 function typeText(symbol, at) {
   const declaration = symbol.valueDeclaration ?? symbol.declarations?.[0];
-  if (declaration?.type && ours(declaration)) return simple(declaration.type.getText());
+  if (declaration?.type && ours(declaration) && !borrowed(declaration.type, at)) return simple(declaration.type.getText());
   const type = checker.getTypeOfSymbolAtLocation(symbol, at);
   return simple(checker.typeToString(checker.getNonNullableType(type), at, FORMAT));
 }
@@ -111,8 +127,29 @@ function describeType(name, exported) {
   }
   const fields = options(checker.getDeclaredTypeOfSymbol(target), node);
   if (!fields.length) return undefined;
-  const text = fields.map(({ name, text, required }) => `${name}${required ? "" : "?"}: ${text}`).join("; ");
-  return { text: `- \`${name}\` = \`{ ${text.length > 900 ? `${text.slice(0, 900)}…` : text} }\``, raw: text };
+  const parts = fields.map(({ name, text, required }) => `${name}${required ? "" : "?"}: ${text}`);
+  return { name, fields: parts, raw: parts.join("; ") };
+}
+
+/** Un objet et ses champs, coupé s’il est trop long pour une lecture courte. */
+const object = (parts) => {
+  const text = parts.join("; ");
+  return `\`{ ${text.length > 900 ? `${text.slice(0, 900)}…` : text} }\``;
+};
+
+/** Les types cités, un par ligne ; ce que six types ou plus répètent (les champs d’un formulaire) est dit une fois. */
+function typeLines(types) {
+  const uses = new Map();
+  for (const type of types) for (const field of type.fields ?? []) uses.set(field, (uses.get(field) ?? 0) + 1);
+  const shared = [...uses].filter(([, count]) => count >= 6).map(([field]) => field);
+  const holders = types.filter((type) => shared.length > 2 && shared.every((field) => type.fields?.includes(field)));
+  const lines = types.map((type) => {
+    if (type.text) return type.text;
+    if (!holders.includes(type)) return `- \`${type.name}\` = ${object(type.fields)}`;
+    return `- \`${type.name}\` = ${object(type.fields.filter((field) => !shared.includes(field)))} et les champs communs`;
+  });
+  if (holders.length) lines.push(`- Champs communs : ${object(shared)}`);
+  return lines;
 }
 
 /** Premier exemple complet de la spec. */
@@ -178,13 +215,16 @@ function card(name, entry, exported, row) {
       seen.add(wanted);
       const described = describeType(wanted, exported);
       if (!described) continue;
-      types.push(described.text);
+      types.push(described);
       next.push(...cited(described.raw, exported));
     }
   }
-  if (types.length) lines.push("", "Types :", "", ...types);
+  if (types.length) lines.push("", "Types :", "", ...typeLines(types));
   const code = example(row.spec);
   if (code) lines.push("", "Exemple :", "", "```tsx", code, "```");
+  const pages = PAGES.filter(([, page]) => new RegExp(`\\b${name}\\b`).test(page)).map(([page]) => page);
+  if (pages.length)
+    lines.push("", `Dans une page entière : ${pages.map((page) => `\`alfred guide exemple ${page}\``).join(", ")}.`);
   return lines.join("\n");
 }
 
