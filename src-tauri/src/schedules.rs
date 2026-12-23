@@ -153,7 +153,9 @@ fn to_iso(local: NaiveDateTime) -> Option<String> {
 // État, rangé dans la base d’Alfred : pause et dernière exécution sont propres au poste, pas à l’espace.
 // ---------------------------------------------------------------------------------------------------------------
 
-fn lock_db(state: &AppState) -> AppResult<std::sync::MutexGuard<'_, Connection>> {
+#[track_caller]
+
+fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, Connection>> {
     let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
     db.execute(
         "CREATE TABLE IF NOT EXISTS schedule_state (space TEXT, schedule TEXT, enabled INTEGER NOT NULL DEFAULT 1, last_run_at TEXT, last_status TEXT, last_error TEXT, PRIMARY KEY (space, schedule))",

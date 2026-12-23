@@ -24,7 +24,7 @@ pub mod store;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -76,7 +76,9 @@ impl Default for Settings {
     }
 }
 
-fn db(state: &AppState) -> AppResult<std::sync::MutexGuard<'_, rusqlite::Connection>> {
+#[track_caller]
+
+fn db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
     state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))
 }
 
@@ -183,9 +185,10 @@ struct Activity {
     cancelled: std::collections::HashSet<String>,
 }
 
-fn activity() -> std::sync::MutexGuard<'static, Activity> {
-    static ACTIVITY: OnceLock<Mutex<Activity>> = OnceLock::new();
-    ACTIVITY.get_or_init(Mutex::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+#[track_caller]
+fn activity() -> crate::held::Guard<'static, Activity> {
+    static ACTIVITY: OnceLock<crate::held::Mutex<Activity>> = OnceLock::new();
+    ACTIVITY.get_or_init(|| crate::held::Mutex::new("réunions", Activity::default())).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn changed(state: &AppState, id: &str) {

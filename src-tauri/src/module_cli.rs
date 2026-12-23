@@ -170,7 +170,9 @@ fn path_key(space: &Space, module: &str, name: &str) -> String {
     format!("cli.path\u{1f}{}\u{1f}{module}\u{1f}{name}", space_key(space))
 }
 
-fn db(state: &AppState) -> AppResult<std::sync::MutexGuard<'_, rusqlite::Connection>> {
+#[track_caller]
+
+fn db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
     state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))
 }
 

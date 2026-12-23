@@ -510,7 +510,9 @@ fn field_label(name: &str) -> &str {
     }
 }
 
-fn lock_db(state: &AppState) -> AppResult<std::sync::MutexGuard<'_, Connection>> {
+#[track_caller]
+
+fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, Connection>> {
     let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
     // La table est créée au premier usage : le coffre n’impose aucune migration au reste de la base.
     db.execute(

@@ -29,7 +29,7 @@ pub struct AppState {
     pub data_dir: PathBuf,
     pub events: broadcast::Sender<AppEvent>,
     space: RwLock<Option<Space>>,
-    pub app_db: Mutex<Connection>,
+    pub app_db: crate::held::Mutex<Connection>,
     /// Où est gardée la base du poste trouvée abîmée à ce lancement : l’utilisateur en est prévenu.
     pub damaged_db: Option<crate::app_db::Damaged>,
     pub server: OnceLock<ServerInfo>,
@@ -118,7 +118,7 @@ impl AppState {
             data_dir: data_dir.to_path_buf(),
             events,
             space: RwLock::new(None),
-            app_db: Mutex::new(app_db),
+            app_db: crate::held::Mutex::new("base d’Alfred", app_db),
             damaged_db,
             server: OnceLock::new(),
             pending: Mutex::new(HashMap::new()),

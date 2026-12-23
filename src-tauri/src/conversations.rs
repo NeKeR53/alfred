@@ -16,7 +16,9 @@ use crate::state::AppState;
 const MAX_CONVERSATION_BYTES: usize = 8 * 1024 * 1024;
 const MAX_FILE_BYTES: u64 = 20 * 1024 * 1024;
 
-fn db(state: &AppState) -> AppResult<std::sync::MutexGuard<'_, rusqlite::Connection>> {
+#[track_caller]
+
+fn db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
     state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))
 }
 

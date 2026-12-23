@@ -56,6 +56,7 @@ mod i18n;
 mod isolated;
 mod git_network;
 mod harness_commands;
+mod held;
 mod hex;
 mod jobs;
 mod journal_local;

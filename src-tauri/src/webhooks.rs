@@ -37,7 +37,9 @@ const HIDDEN_HEADERS: [&str; 5] =
 // Secrets
 // ---------------------------------------------------------------------------------------------------------------
 
-fn lock_db(state: &AppState) -> AppResult<std::sync::MutexGuard<'_, Connection>> {
+#[track_caller]
+
+fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, Connection>> {
     let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
     // Table créée au premier usage : les webhooks n’imposent aucune migration au reste de la base.
     db.execute(

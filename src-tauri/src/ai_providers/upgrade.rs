@@ -46,7 +46,9 @@ pub(super) fn run(state: &AppState) -> AppResult<bool> {
     Err(AppError::new("Les réglages de l’IA changent pendant leur reprise."))
 }
 
-fn lock(state: &AppState) -> AppResult<std::sync::MutexGuard<'_, rusqlite::Connection>> {
+#[track_caller]
+
+fn lock(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
     state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))
 }
 

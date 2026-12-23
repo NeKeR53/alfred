@@ -235,7 +235,9 @@ fn settings() -> Value {
     json!({ "keepOnClose": keeps_running(), "launchAtLogin": launch, "launchAtLoginError": error })
 }
 
-fn lock_db(state: &AppState) -> AppResult<std::sync::MutexGuard<'_, rusqlite::Connection>> {
+#[track_caller]
+
+fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
     state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))
 }
 

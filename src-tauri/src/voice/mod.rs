@@ -73,7 +73,9 @@ fn voice() -> &'static Voice {
     VOICE.get_or_init(Voice::default)
 }
 
-fn lock_db(state: &AppState) -> AppResult<std::sync::MutexGuard<'_, rusqlite::Connection>> {
+#[track_caller]
+
+fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
     state
         .app_db
         .lock()

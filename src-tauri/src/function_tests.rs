@@ -24,7 +24,9 @@ fn space_key(space: &Space) -> String {
     space.root.to_string_lossy().to_string()
 }
 
-fn tests_db(state: &AppState) -> AppResult<std::sync::MutexGuard<'_, rusqlite::Connection>> {
+#[track_caller]
+
+fn tests_db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
     let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
     db.execute(
         "CREATE TABLE IF NOT EXISTS function_tests (space TEXT NOT NULL, function TEXT NOT NULL, test TEXT NOT NULL, fingerprint TEXT NOT NULL, status TEXT NOT NULL, message TEXT NOT NULL, output TEXT NOT NULL, tested_at TEXT NOT NULL, PRIMARY KEY (space, function, test))",

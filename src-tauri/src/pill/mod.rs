@@ -1205,9 +1205,10 @@ fn pill_context() -> Value {
     })
 }
 
-fn pill() -> std::sync::MutexGuard<'static, Pill> {
-    static PILL: OnceLock<Mutex<Pill>> = OnceLock::new();
-    PILL.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+#[track_caller]
+fn pill() -> crate::held::Guard<'static, Pill> {
+    static PILL: OnceLock<crate::held::Mutex<Pill>> = OnceLock::new();
+    PILL.get_or_init(|| crate::held::Mutex::new("pastille", Pill::default())).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Le raccourci que la pastille rappelle : celui qui a ouvert la dictée.

@@ -289,7 +289,9 @@ fn space_key(space: &Space) -> String {
     space.root.to_string_lossy().to_string()
 }
 
-fn lock_db(state: &AppState) -> AppResult<std::sync::MutexGuard<'_, Connection>> {
+#[track_caller]
+
+fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, Connection>> {
     let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
     // Tables créées au premier usage, dans la base d’Alfred : hors de portée d’une écriture dans l’espace.
     db.execute_batch(

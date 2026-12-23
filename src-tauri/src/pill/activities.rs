@@ -554,9 +554,10 @@ impl Registry {
     }
 }
 
-fn registry() -> std::sync::MutexGuard<'static, Registry> {
-    static REGISTRY: OnceLock<Mutex<Registry>> = OnceLock::new();
-    REGISTRY.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+#[track_caller]
+fn registry() -> crate::held::Guard<'static, Registry> {
+    static REGISTRY: OnceLock<crate::held::Mutex<Registry>> = OnceLock::new();
+    REGISTRY.get_or_init(|| crate::held::Mutex::new("activités", Registry::default())).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn now_ms() -> i64 {

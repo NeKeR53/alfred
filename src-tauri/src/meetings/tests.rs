@@ -1,3 +1,5 @@
+use std::sync::Mutex;
+
 use super::*;
 use super::chunker::Chunk;
 use crate::voice::stt::BoxFuture;
@@ -511,6 +513,90 @@ async fn starting_a_recording_does_not_freeze_the_database() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert!(activity().recording.is_none(), "une autre écoute peut repartir");
+}
+
+/// Une réunion d’un bout à l’autre par les vraies commandes : enregistrer, arrêter, lire, résumer, corriger, exporter,
+/// importer, supprimer, puis enregistrer de nouveau. Aucune ne se fige ni ne s’interrompt. Un refus motivé (aucune voix
+/// connue) est une réponse ; un fil qui reprend le verrou de la base n’en est pas une (`held.rs`).
+#[tokio::test(flavor = "multi_thread")]
+async fn every_meeting_command_answers_after_a_real_recording() {
+    async fn ask(state: &Arc<AppState>, command: &str, args: Value) -> AppResult<Value> {
+        let answer = tokio::time::timeout(Duration::from_secs(10), handle(state, command, &args)).await;
+        let answer = answer.unwrap_or_else(|_| panic!("{command} ne répond pas")).unwrap_or_else(|| panic!("{command} inconnue"));
+        if let Err(error) = &answer {
+            assert_ne!(error.message, "Réunions indisponibles.", "{command} s’est interrompue");
+        }
+        answer
+    }
+    async fn record(state: &Arc<AppState>) -> String {
+        let mic = capture::Queue::default();
+        mic.lock().unwrap().extend(tone(2.0));
+        let (ready, answer) = std::sync::mpsc::channel();
+        ready.send(Err("aucune sortie son".into())).unwrap();
+        let open = move |_| Ok(capture::Opened::fake(mic, answer));
+        let start = start_recording(state, None, Some(2), Vec::new(), open);
+        let started = tokio::time::timeout(Duration::from_secs(5), start).await.expect("le démarrage répond").unwrap();
+        started["id"].as_str().unwrap().to_string()
+    }
+    async fn settled(state: &Arc<AppState>, id: &str) {
+        for _ in 0..500 {
+            let free = activity().recording.is_none() && !activity().busy.contains_key(id);
+            if free && ask(state, "meetings.get", json!({ "id": id })).await.unwrap()["status"] == "ready" {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("la réunion ne se termine pas");
+    }
+    async fn stop(state: &Arc<AppState>, id: &str) {
+        ask(state, "meetings.record.stop", json!({})).await.unwrap();
+        settled(state, id).await;
+    }
+
+    let _one = ONE_RECORDING.lock().await;
+    let (folder, state) = state();
+    let id = record(&state).await;
+    assert_eq!(ask(&state, "meetings.recording", json!({})).await.unwrap(), id.as_str());
+    assert!(ask(&state, "meetings.delete", json!({ "id": id })).await.unwrap_err().message.contains("Arrêtez"));
+    stop(&state, &id).await;
+    store::add_segment(&db(&state).unwrap(), &id, 0, 2_000, "Bonjour à tous").unwrap();
+
+    let summary = json!({ "summary": "Point rapide", "decisions": ["Livrer"], "actions": [{ "owner": "Ana", "task": "Écrire", "due": null }] });
+    let export = folder.path().join("compte-rendu.md");
+    for (command, args) in [
+        ("meetings.list", json!({})),
+        ("meetings.transcript", json!({ "id": id })),
+        ("meetings.search", json!({ "text": "bonjour" })),
+        ("meetings.models", json!({})),
+        ("meetings.summary.set", json!({ "id": id, "summary": summary })),
+        ("meetings.rename", json!({ "id": id, "title": "Point" })),
+        ("meetings.participants.set", json!({ "id": id, "count": 3 })),
+        ("meetings.people.set", json!({ "id": id, "people": [] })),
+        ("meetings.audio", json!({ "id": id, "startMs": 0, "endMs": 1_000 })),
+        ("meetings.voices.list", json!({})),
+        ("meetings.export", json!({ "id": id, "format": "md", "path": export })),
+    ] {
+        ask(&state, command, args).await.unwrap_or_else(|error| panic!("{command} : {}", error.message));
+    }
+    for (command, args) in [
+        ("meetings.speaker.rename", json!({ "id": id, "speaker": 0, "name": "Ana" })),
+        ("meetings.voice.sample", json!({ "id": id, "speaker": 0 })),
+        ("meetings.voices.rename", json!({ "voice": "absente", "name": "Ana" })),
+        ("meetings.voices.sample", json!({ "voice": "absente" })),
+        ("meetings.voices.forget", json!({ "voice": "absente" })),
+    ] {
+        let _ = ask(&state, command, args).await;
+    }
+    assert_eq!(ask(&state, "meetings.get", json!({ "id": id })).await.unwrap()["summary"]["summary"], "Point rapide");
+
+    // Changer les participants a relancé la séparation des voix.
+    settled(&state, &id).await;
+    // Le son de l’essai ne va pas dans la corbeille du poste.
+    std::fs::remove_dir_all(dir(&state, &id)).unwrap();
+    ask(&state, "meetings.delete", json!({ "id": id })).await.unwrap();
+    assert_eq!(ask(&state, "meetings.list", json!({})).await.unwrap().as_array().unwrap().len(), 0);
+    let again = record(&state).await;
+    stop(&state, &again).await;
 }
 
 /// Le transcripteur met du temps à se préparer : l’enregistrement répond et écrit sans l’attendre, et le début du son

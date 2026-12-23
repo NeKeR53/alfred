@@ -1018,7 +1018,9 @@ impl Run {
 /// Attente maximale d’une réponse à une carte d’accord.
 pub const APPROVAL_WAIT: Duration = Duration::from_secs(90);
 
-fn grants_db(state: &AppState) -> AppResult<std::sync::MutexGuard<'_, rusqlite::Connection>> {
+#[track_caller]
+
+fn grants_db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
     let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
     db.execute(
         "CREATE TABLE IF NOT EXISTS code_grants (conversation TEXT NOT NULL, reference TEXT NOT NULL, granted_at TEXT NOT NULL,
