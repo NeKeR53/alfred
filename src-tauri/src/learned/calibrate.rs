@@ -167,15 +167,17 @@ pub struct Calibration {
 }
 
 impl Calibration {
-    /// Pose la ligne au-dessus de toutes les erreurs de `rows`, sauf celles vers `rest`, le choix qui n’agit pas : s’y
-    /// tromper ne coûte qu’un tour d’Alfred. Aucune erreur à tort passe avant le nombre de réponses sûres.
-    pub fn above_mistakes(mut self, rows: &[(Vec<f64>, usize)], rest: Option<usize>) -> Self {
-        let mistakes = rows.iter().filter_map(|(probs, label)| {
+    /// Pose la ligne au-dessus de toutes les erreurs de `rows` qui auraient agi (`acts` : rang et option), et de la moitié :
+    /// en dessous, les autres options réunies sont plus probables. Ne pas agir à tort passe avant le nombre de réponses sûres.
+    /// Une erreur sur cent, la plus sûre, ne compte pas (une au moins) : un seul exemple mal rangé ferait taire la décision.
+    pub fn above_mistakes(mut self, rows: &[(Vec<f64>, usize)], acts: impl Fn(usize, usize) -> bool) -> Self {
+        let mut mistakes: Vec<f64> = rows.iter().enumerate().filter_map(|(row, (probs, label))| {
             let probs = rescale(probs, self.temperature);
             let choice = crate::learned::vega::argmax(&probs);
-            (choice != *label && Some(choice) != rest).then(|| probs[choice])
-        });
-        self.line = Some(mistakes.fold(0.0, f64::max));
+            (choice != *label && acts(row, choice)).then(|| probs[choice])
+        }).collect();
+        mistakes.sort_by(|a, b| b.total_cmp(a));
+        self.line = Some(mistakes.get((rows.len() / 100).max(1)).copied().unwrap_or(0.0).max(0.5));
         self
     }
 }
@@ -241,7 +243,7 @@ pub fn route(probs: Vec<f64>, set: Option<Vec<usize>>, abstain: Option<bool>, ca
         _ if line.is_some() => {
             let line = line.unwrap_or_default();
             let place = if confidence > line { "au-dessus de" } else { "sous" };
-            (confidence > line, format!("confiance {confidence:.3}, {place} la plus sûre des erreurs {line:.3}"))
+            (confidence > line, format!("confiance {confidence:.3}, {place} la ligne des erreurs {line:.3}"))
         }
         Some(band) => (
             confidence >= band.threshold,
@@ -299,13 +301,14 @@ mod tests {
     fn a_sure_answer_is_above_every_mistake_that_would_act() {
         let labels: Vec<String> = ["mails", "agenda", "alfred"].map(String::from).to_vec();
         let mut rows: Vec<(Vec<f64>, usize)> = (0..12).map(|i| if i % 2 == 0 { (vec![0.9, 0.05, 0.05], 0) } else { (vec![0.05, 0.9, 0.05], 1) }).collect();
-        rows.push((vec![0.6, 0.3, 0.1], 1));
+        rows.push((vec![0.7, 0.2, 0.1], 1));
+        rows.push((vec![0.99, 0.005, 0.005], 1));
         rows.push((vec![0.02, 0.03, 0.95], 0));
-        let calibration = calibrate(&labels, &rows).unwrap().above_mistakes(&rows, Some(2));
+        let calibration = calibrate(&labels, &rows).unwrap().above_mistakes(&rows, |_, choice| choice != 2);
         let line = calibration.line.unwrap();
-        assert!((line - rescale(&rows[12].0, calibration.temperature)[0]).abs() < 1e-9, "une erreur vers Alfred ne compte pas");
+        assert!((line - rescale(&rows[12].0, calibration.temperature)[0]).abs() < 1e-9, "ni l’erreur vers Alfred, ni l’exemple mal rangé");
         assert!(route(vec![0.9, 0.05, 0.05], None, None, Some(&calibration)).auto);
-        assert!(!route(vec![0.6, 0.3, 0.1], None, None, Some(&calibration)).auto);
+        assert!(!route(vec![0.7, 0.2, 0.1], None, None, Some(&calibration)).auto);
     }
 
     #[test]

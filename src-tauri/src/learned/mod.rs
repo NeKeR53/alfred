@@ -462,7 +462,7 @@ pub fn decide(state: &AppState, id: &str, text: &str) -> AppResult<Decided> {
             if trained.report.served && !trained.report.shadow {
                 let mut answer = calibrate::route(probs, None, None, trained.calibration.as_ref());
                 if answer.auto && labels[answer.choice] != definition.rest {
-                    let near = head.neighbors(&kept.features, answer.choice).map_err(AppError::new)?;
+                    let near = head.neighbors(&kept.features).map_err(AppError::new)?[answer.choice];
                     if near < teach::NEAR {
                         answer.auto = false;
                         answer.reason = format!("{} ; {near} des {} exemples les plus proches seulement sont de cet avis", answer.reason, head::NEIGHBORS);

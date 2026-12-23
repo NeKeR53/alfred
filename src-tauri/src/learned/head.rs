@@ -204,14 +204,16 @@ impl Head {
         Ok(zp)
     }
 
-    /// Parmi les [`NEIGHBORS`] exemples les plus proches de `x`, combien portent l’option `choice` ?
-    pub fn neighbors(&self, x: &[f32], choice: usize) -> Result<usize, String> {
+    /// Parmi les [`NEIGHBORS`] exemples les plus proches de `x`, combien portent chaque option.
+    pub fn neighbors(&self, x: &[f32]) -> Result<Vec<usize>, String> {
         let mut at = self.project(x)?;
         unit(&mut at);
         let mut near: Vec<(f32, usize)> =
             self.near.chunks_exact(self.axes).zip(&self.near_of).map(|(row, of)| (row.iter().zip(&at).map(|(a, b)| a * b).sum(), *of)).collect();
         near.sort_by(|a, b| b.0.total_cmp(&a.0));
-        Ok(near.iter().take(NEIGHBORS).filter(|(_, of)| *of == choice).count())
+        let mut counts = vec![0; self.labels.len()];
+        near.iter().take(NEIGHBORS).for_each(|(_, of)| counts[*of] += 1);
+        Ok(counts)
     }
 
     /// Probabilités de chaque option, dans l’ordre de `labels`.
@@ -248,10 +250,18 @@ fn shuffled(len: usize, seed: u64) -> Vec<usize> {
     order
 }
 
-/// Chaque exemple jugé par des têtes qui ne l’ont pas vu (validation croisée stratifiée) : ses probabilités, moyennes de
-/// `draws` tirages des plis. `None` s’il y a trop peu d’exemples pour juger ; un choix de moins de `folds` exemples n’est
+/// Un exemple jugé par des têtes qui ne l’ont pas vu.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Judged {
+    pub index: usize,
+    pub probs: Vec<f64>,
+    /// Combien de ses plus proches portent chaque option ([`Head::neighbors`]).
+    pub near: Vec<f64>,
+}
+
+/// Juge chaque exemple sans l’avoir vu (validation croisée stratifiée), en moyenne de `draws` tirages des plis. `None` s’il y a trop peu d’exemples pour juger ; un choix de moins de `folds` exemples n’est
 /// pas jugé.
-pub fn judge_unseen(labels: &[String], x: &[Vec<f32>], y: &[usize], weights: &[f32], folds: usize, draws: u64) -> Result<Option<Vec<(usize, Vec<f64>)>>, String> {
+pub fn judge_unseen(labels: &[String], x: &[Vec<f32>], y: &[usize], weights: &[f32], folds: usize, draws: u64) -> Result<Option<Vec<Judged>>, String> {
     let mut by_class: Vec<Vec<usize>> = vec![Vec::new(); labels.len()];
     for (index, label) in y.iter().enumerate() {
         by_class[*label].push(index);
@@ -260,6 +270,7 @@ pub fn judge_unseen(labels: &[String], x: &[Vec<f32>], y: &[usize], weights: &[f
     if y.len() < 2 * folds || kept.len() < 2 || draws == 0 {
         return Ok(None);
     }
+    // Par exemple : ses probabilités, puis l’avis de ses voisins.
     let draw = |draw: u64| -> Result<Vec<Vec<f64>>, String> {
         let mut fold_of = vec![usize::MAX; y.len()];
         for class in &kept {
@@ -279,6 +290,7 @@ pub fn judge_unseen(labels: &[String], x: &[Vec<f32>], y: &[usize], weights: &[f
             )?;
             for i in (0..y.len()).filter(|i| fold_of[*i] == fold) {
                 judged[i] = head.predict(&x[i])?;
+                judged[i].extend(head.neighbors(&x[i])?.into_iter().map(|count| count as f64));
             }
         }
         Ok(judged)
@@ -288,8 +300,10 @@ pub fn judge_unseen(labels: &[String], x: &[Vec<f32>], y: &[usize], weights: &[f
         let running: Vec<_> = (0..draws).map(|index| scope.spawn(move || draw(index))).collect();
         running.into_iter().map(|thread| thread.join().unwrap_or_else(|_| Err("validation croisée interrompue".into()))).collect::<Result<_, _>>()
     })?;
-    let mean = |i: usize| (0..labels.len()).map(|class| drawn.iter().map(|judged| judged[i][class]).sum::<f64>() / draws as f64).collect();
-    Ok(Some((0..y.len()).filter(|i| kept.contains(&y[*i])).map(|i| (i, mean(i))).collect()))
+    let mean = |i: usize, at: usize| drawn.iter().map(|judged| judged[i][at]).sum::<f64>() / draws as f64;
+    let options = labels.len();
+    let judged = |index: usize| Judged { index, probs: (0..options).map(|at| mean(index, at)).collect(), near: (options..2 * options).map(|at| mean(index, at)).collect() };
+    Ok(Some((0..y.len()).filter(|i| kept.contains(&y[*i])).map(judged).collect()))
 }
 
 /// Valeurs et vecteurs propres d’une matrice symétrique (Householder puis QL implicite, d’après JAMA, domaine public),
@@ -528,10 +542,10 @@ mod tests {
         }
         let judged = judge_unseen(&labels, &x, &y, &weights, 5, 3).unwrap().unwrap();
         assert_eq!(judged.len(), 30);
-        assert!(judged.iter().filter(|(i, probs)| crate::learned::vega::argmax(probs) == y[*i]).count() > 27);
+        assert!(judged.iter().filter(|judged| crate::learned::vega::argmax(&judged.probs) == y[judged.index] && judged.near[y[judged.index]] > 2.5).count() > 27);
         for (row, class) in x.iter().zip(&y) {
-            assert_eq!(head.neighbors(row, *class).unwrap(), NEIGHBORS, "les plus proches sont du même avis");
-            assert_eq!(head.neighbors(row, (*class + 1) % 3).unwrap(), 0);
+            let near = head.neighbors(row).unwrap();
+            assert_eq!((near[*class], near.iter().sum::<usize>()), (NEIGHBORS, NEIGHBORS), "les plus proches sont du même avis");
         }
     }
 }

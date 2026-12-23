@@ -3,7 +3,7 @@
 //!
 //! - **Tous les exemples servent deux fois** : la tête apprend sur tous, et chacun est jugé par des têtes qui ne l’ont pas
 //!   vu. Avant, un quart des exemples, les derniers venus, réglait seul le seuil : leur ordre changeait tout.
-//! - **La ligne** passe au-dessus de toutes les erreurs ainsi vues, sauf celles vers le choix qui n’agit pas.
+//! - **La ligne** passe au-dessus de toutes les erreurs ainsi vues qui auraient agi.
 //! - **L’avis des plus proches** ([`NEAR`]) : une tête se trompe parfois avec aplomb ; les exemples les plus proches, eux, ne
 //!   sont alors pas d’accord. Il ne dépend d’aucun tirage.
 
@@ -30,8 +30,10 @@ pub struct Taught {
 pub fn teach(labels: &[String], x: &[Vec<f32>], y: &[usize], weights: &[f32], rest: Option<usize>) -> Result<Taught, String> {
     let head = Head::fit(labels, x, y, weights)?;
     let judged = head::judge_unseen(labels, x, y, weights, FOLDS, if x.len() > MANY { 1 } else { DRAWS })?.unwrap_or_default();
-    let rows: Vec<(Vec<f64>, usize)> = judged.into_iter().map(|(i, probs)| (probs, y[i])).collect();
+    let rows: Vec<(Vec<f64>, usize)> = judged.iter().map(|judged| (judged.probs.clone(), y[judged.index])).collect();
     let right = rows.iter().filter(|(probs, label)| vega::argmax(probs) == *label).count();
-    let calibration = calibrate::calibrate(labels, &rows).map(|calibration| calibration.above_mistakes(&rows, rest));
+    // Comme à l’usage : le choix qui n’agit pas ne coûte rien, et sans l’accord des plus proches rien ne part.
+    let acts = |row: usize, choice: usize| Some(choice) != rest && judged[row].near[choice] >= NEAR as f64 - 0.5;
+    let calibration = calibrate::calibrate(labels, &rows).map(|calibration| calibration.above_mistakes(&rows, acts));
     Ok(Taught { head, calibration, judged: rows.len(), accuracy: (!rows.is_empty()).then(|| right as f64 / rows.len() as f64) })
 }

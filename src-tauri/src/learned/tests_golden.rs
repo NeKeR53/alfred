@@ -228,7 +228,7 @@ fn evaluate(laya: &mut model::Laya, question: &vega::Question, head: &head::Head
         let read = laya.read(text, question).unwrap();
         let mut answer = calibrate::route(head.predict(&read.features).unwrap(), None, None, calibration);
         let choice = &labels[answer.choice];
-        answer.auto &= choice == "alfred" || head.neighbors(&read.features, answer.choice).unwrap() >= teach::NEAR;
+        answer.auto &= choice == "alfred" || head.neighbors(&read.features).unwrap()[answer.choice] >= teach::NEAR;
         correct += usize::from(choice == want);
         if answer.auto {
             auto += 1;
@@ -331,7 +331,7 @@ fn wanted(rows: &Value) -> Vec<(String, String)> {
 fn bench_ten_orders() {
     let (state, _dir, fixture) = close_agents(laya().expect("ALFRED_LAYA_GGUF et ALFRED_LAYA_ENGINE"));
     let sets: Vec<(&str, Vec<(String, String)>)> =
-        vec![("essai", [wanted(&fixture["test"]), wanted(&fixture["suite"])].concat()), ("neuf", wanted(&fixture["neuf"])), ("contrôle", wanted(&fixture["controle"]))];
+        vec![("essai", [wanted(&fixture["test"]), wanted(&fixture["suite"])].concat()), ("neuf", wanted(&fixture["neuf"])), ("contrôle", wanted(&fixture["controle"])), ("dernier", wanted(&fixture["dernier"]))];
     let mut counts: HashMap<&str, Vec<[usize; 3]>> = HashMap::new();
     let mut mistakes: std::collections::BTreeMap<String, usize> = Default::default();
     for draw in 0..10 {

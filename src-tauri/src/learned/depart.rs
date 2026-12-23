@@ -64,6 +64,9 @@ pub const ALFRED_EXAMPLES: &[&str] = &[
     // Ni qui, ni par quel moyen : Alfred choisit.
     "Préviens Hugo que je serai là à midi",
     "Est-ce que quelqu’un a cherché à me joindre ?",
+    "Dis à Claire que c’est d’accord pour demain",
+    "Écris à Tom que je le rappelle",
+    "Envoie un message à Nina",
     // Alfred lui-même : ses agents, ses automatisations, ses réglages.
     "Crée un agent qui s’occupe de mes factures",
     "Ajoute un agent pour la veille technologique",
