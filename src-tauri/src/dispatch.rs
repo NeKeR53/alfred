@@ -146,10 +146,12 @@ async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Va
             ui_snapshot(&state, &state.space()?)
         }
         "space.close" => {
-            if state.try_space().is_some() {
+            let was_open = state.try_space().is_some();
+            state.set_space(None);
+            // Après : une fenêtre qui relit l’espace dès l’annonce ne doit plus trouver celui qui se ferme.
+            if was_open {
                 state.emit("space:switched", Value::Null);
             }
-            state.set_space(None);
             if let Ok(mut watcher) = state.watcher.lock() {
                 *watcher = None;
             }
@@ -457,7 +459,8 @@ fn open_space(state: &Arc<AppState>, path: &std::path::Path, name: Option<&str>)
     let root = space.root.clone();
     let previous = state.try_space().map(|space| space.root);
     state.set_space(Some(space));
-    if previous.is_some_and(|previous| previous != root) {
+    // Le premier espace s’annonce aussi : la pastille et les listes déjà chargées ont lu « aucun espace ».
+    if previous.as_ref() != Some(&root) {
         state.emit("space:switched", json!({ "path": root.to_string_lossy() }));
     }
     {

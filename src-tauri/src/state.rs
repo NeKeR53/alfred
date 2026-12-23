@@ -242,6 +242,28 @@ impl AppState {
 mod tests {
     use super::*;
 
+    /// Une fenêtre relit l’espace dès l’annonce : annoncé avant d’être fermé, elle retrouvait l’ancien et le gardait à
+    /// l’écran. Le verrou tenu ici retient la fermeture : rien ne doit être annoncé tant qu’elle n’est pas faite.
+    #[test]
+    fn closing_a_space_is_announced_once_it_is_closed() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(&dir.path().join("data")).unwrap();
+        state.set_space(Some(Space::open_or_create(&dir.path().join("espace"), Some("Essai")).unwrap()));
+        let mut events = state.events.subscribe();
+        let reading = state.space.read().unwrap();
+        let closing = state.clone();
+        let close = std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            runtime.block_on(crate::dispatch::dispatch(closing, "space.close", Value::Null)).unwrap();
+        });
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(events.try_recv().is_err(), "annoncé alors que l’espace est encore ouvert");
+        drop(reading);
+        close.join().unwrap();
+        assert_eq!(events.try_recv().unwrap().name, "space:switched");
+        assert!(state.try_space().is_none());
+    }
+
     /// Une fenêtre ouverte pendant qu’une question attend la retrouve, et elle disparaît une fois tranchée.
     #[tokio::test]
     async fn a_waiting_question_is_shown_to_a_window_opened_later() {
