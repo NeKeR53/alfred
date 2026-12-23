@@ -9,7 +9,7 @@ import { type AlfredMessages, messages } from "../../i18n";
 import { intlLocale, localDateTime, localRelativeTime } from "../../i18n/format";
 import type { ModuleSummary } from "../../lib/types";
 import type { Automation } from "../automations/model";
-import type { JobItem } from "../jobs/ModuleJobs";
+import type { JobItem } from "../jobs/store";
 import type { RecentRuns } from "../journal/store";
 import type { KeptScript } from "../scripts/api";
 import { duration, type Refresher } from "../states/model";

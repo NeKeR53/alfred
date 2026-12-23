@@ -1,5 +1,5 @@
 //! Paquets Python d’un module : déclarés dans `module.json`, installés avec uv au premier appel d’une fonction
-//! Python, visibles dans les Réglages (`python.envs`), réinstallables. Sauté sans uv ou sans réseau.
+//! Python, réinstallés au prochain appel quand ils sont abîmés. Sauté sans uv ou sans réseau.
 
 use serde_json::json;
 
@@ -21,18 +21,11 @@ async fn un_module_declare_ses_paquets_et_les_trouve_au_premier_appel() {
     desk.write("modules/analyse/module.json", MANIFEST);
     desk.write("modules/analyse/functions/version.py", SCRIPT);
 
-    let envs = desk.invoke("python.envs", json!({})).await;
-    if envs["uv"] != json!(true) {
-        eprintln!("uv absent : parcours sauté");
-        return;
-    }
-    assert_eq!(envs["envs"][0]["module"], json!("analyse"));
-    assert_eq!(envs["envs"][0]["status"], json!("pending"));
-
-    let output = match desk.try_invoke("functions.call", json!({ "function": "analyse/version", "input": {} })).await {
+    let call = || desk.try_invoke("functions.call", json!({ "function": "analyse/version", "input": {} }));
+    let output = match call().await {
         Ok(output) => output,
-        Err(error) if error.contains("sans réseau") => {
-            eprintln!("hors ligne : parcours sauté ({error})");
+        Err(error) if error.contains("sans réseau") || error.contains("installe avec uv") => {
+            eprintln!("uv absent ou hors ligne : parcours sauté ({error})");
             return;
         }
         Err(error) => panic!("{error}"),
@@ -41,8 +34,6 @@ async fn un_module_declare_ses_paquets_et_les_trouve_au_premier_appel() {
     let python = output["python"].as_str().unwrap();
     assert!(python.contains(".alfred/python/analyse"), "l’interpréteur de l’environnement du module : {python}");
 
-    let envs = desk.invoke("python.envs", json!({})).await;
-    assert_eq!(envs["envs"][0]["status"], json!("ready"), "{envs}");
     // Le dossier de l’environnement n’est pas suivi par git.
     let ignore = desk.read(".gitignore").unwrap_or_default();
     assert!(ignore.contains(".alfred/"), "{ignore}");
@@ -53,14 +44,14 @@ async fn un_module_declare_ses_paquets_et_les_trouve_au_premier_appel() {
     assert!(snapshot.contains("Champ inconnu dans `python`"), "{snapshot}");
     desk.write("modules/analyse/module.json", MANIFEST);
 
-    // « Réinstaller » refait l’environnement en arrière-plan.
-    desk.invoke("python.reinstall", json!({ "module": "analyse" })).await;
-    for _ in 0..600 {
-        let envs = desk.invoke("python.envs", json!({})).await;
-        if envs["envs"][0]["status"] == json!("ready") {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
-    panic!("la réinstallation n’a pas fini en une minute");
+    // Un paquet effacé à la main : l’appel échoue et le dit, le suivant réinstalle et réussit.
+    let env = std::path::Path::new(python).ancestors().nth(2).unwrap();
+    let site = std::fs::read_dir(env.join("lib"))
+        .map(|mut found| found.next().unwrap().unwrap().path())
+        .unwrap_or_else(|_| env.join("Lib"))
+        .join("site-packages");
+    std::fs::remove_file(site.join("six.py")).unwrap();
+    let error = call().await.unwrap_err();
+    assert!(error.contains("est abîmé"), "{error}");
+    assert_eq!(call().await.unwrap()["six"], json!("1.16.0"));
 }

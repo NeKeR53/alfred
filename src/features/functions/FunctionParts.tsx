@@ -1,13 +1,10 @@
 import { type FormEvent, useState } from "react";
-import { Button, Code, type ItemSetting, Modal, type SettingTag, TextArea } from "socle-ui";
-import { messages, useT } from "../../i18n";
+import { Button, Code, Modal, TextArea } from "socle-ui";
+import { useT } from "../../i18n";
 import { Stack, Text } from "../../kit";
 import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
-import type { FunctionRuntime, ResolvedFunction } from "../../lib/types";
-import { notify } from "../../shell/notifications";
-import { useShell } from "../../shell/store";
-import { type FunctionTests, TEST_STATE_LABELS } from "./tests";
+import type { ResolvedFunction } from "../../lib/types";
 
 type Schema = {
   type?: string | string[];
@@ -56,107 +53,6 @@ export function stateOf(fn: ResolvedFunction): FunctionState {
   if (fn.missing) return "missing";
   if (fn.errors.length > 0) return "broken";
   return "ready";
-}
-
-const RUNTIME_LABELS: Record<FunctionRuntime, string> = {
-  ts: "TypeScript",
-  bash: "bash",
-  pwsh: "PowerShell",
-  python: "Python",
-};
-
-function isScript(fn: ResolvedFunction): boolean {
-  return (fn.runtime ?? "ts") !== "ts";
-}
-
-/** Étiquettes d’une fonction : sa provenance, puis ce qui mérite l’attention (langage d’un script, écriture, tests, état). */
-function tagsOf(fn: ResolvedFunction, tests: FunctionTests | undefined, unused?: boolean): SettingTag[] {
-  const t = messages().functions.tags;
-  // D’où vient la fonction : le module.json, le skill du module, ou un script gardé par l’agent.
-  const tags: SettingTag[] = [
-    { label: fn.kept ? t.fromAgent : fn.skill ? t.fromSkill(fn.skill) : t.fromModule, tone: "neutral" },
-  ];
-  if (fn.kept === "toValidate") tags.push({ label: t.toValidate, tone: "warning" });
-  // Indicateur léger : aucune page du module ne l’appelle (elle reste offerte à l’agent).
-  if (unused) tags.push({ label: t.unused, tone: "neutral" });
-  if (isScript(fn)) tags.push({ label: RUNTIME_LABELS[fn.runtime], tone: "neutral" });
-  if (fn.effect !== "read") tags.push({ label: fn.draft ? t.draft : t.write, tone: "neutral" });
-  const state = stateOf(fn);
-  if (state === "missing") tags.push({ label: t.missing, tone: "pending" });
-  else if (state === "broken") tags.push({ label: isScript(fn) ? t.noInterpreter : t.noCompile, tone: "danger" });
-  else if (tests && tests.state !== "none" && tests.state !== "passed") tags.push(TEST_STATE_LABELS[tests.state]);
-  return tags;
-}
-
-/** Accepte un script gardé par l’agent dans son état actuel : il peut alors tourner. */
-async function acceptKept(fn: ResolvedFunction) {
-  try {
-    await invoke("functions.acceptKept", { reference: fn.reference });
-    await useShell.getState().refresh();
-    notify({ title: messages().functions.accepted(fn.id), tone: "success" });
-  } catch (failure) {
-    notify({ title: messages().functions.acceptFailed, description: errorMessage(failure), tone: "error" });
-  }
-}
-
-/**
- * Une fonction sur une ligne de la fiche d’un module : nom, description, puis ce qui mérite l’attention. Accepter (un script gardé), essayer et supprimer sont dans le menu « … » de la ligne ; les erreurs s’ajoutent à la description.
- */
-export function functionRow(
-  fn: ResolvedFunction,
-  {
-    readOnly,
-    tests,
-    onTry,
-    onRemove,
-    unused,
-  }: {
-    readOnly: boolean;
-    tests?: FunctionTests;
-    /** Aucune page du module ne l’appelle. */
-    unused?: boolean;
-    onTry: () => void;
-    onRemove: () => Promise<void>;
-  },
-): ItemSetting {
-  const t = messages().functions;
-  const errors = fn.errors.map((error) =>
-    error.line
-      ? t.errorAt(`${t.errorLine(error.line)}${error.column ? t.errorColumn(error.column) : ""}`, error.message)
-      : error.message,
-  );
-  return {
-    type: "item",
-    id: fn.reference,
-    label: fn.id,
-    description: [
-      fn.description || t.noDescription,
-      fn.missing ? t.missingHint : null,
-      fn.kept === "toValidate" ? t.keptHint : null,
-      ...errors,
-    ]
-      .filter(Boolean)
-      .join(" "),
-    tags: tagsOf(fn, tests, unused),
-    actions: [
-      ...(fn.kept === "toValidate"
-        ? [{ id: "accept", label: t.accept, isDisabled: stateOf(fn) !== "ready", onPress: () => void acceptKept(fn) }]
-        : []),
-      { id: "try", label: t.try, isDisabled: stateOf(fn) !== "ready", onPress: onTry },
-      {
-        id: "remove",
-        label: t.remove,
-        isDisabled: readOnly,
-        danger: true,
-        confirm: {
-          title: t.removeTitle(fn.id),
-          message: t.removeMessage,
-          confirmLabel: t.delete,
-        },
-        onPress: onRemove,
-      },
-    ],
-  };
 }
 
 /** Entrée de l’essai : vide, elle vaut `{}` ; sinon du JSON. */

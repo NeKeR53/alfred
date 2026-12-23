@@ -10,6 +10,7 @@ import { onNativeEvent } from "../../../lib/native";
 import { useRetain } from "../../../shell/domainStore";
 import { isCreator, useShell } from "../../../shell/store";
 import { type ActivitiesView, asView, NO_ACTIVITIES } from "../../pill/activities";
+import { WORKER_AGENT } from "../../pill/team";
 import { pillWaitingStore, threadTarget } from "../../pill/waiting";
 import {
   ALFRED_AGENT,
@@ -20,6 +21,7 @@ import {
   rosterStore,
   workingAgents,
 } from "../../roster/store";
+import { workAgent } from "../backgroundWork";
 import { useAgents } from "../store";
 import { type AgentPanelData, agentPanelStore } from "./agentPanelData";
 
@@ -39,15 +41,19 @@ export function useOpenAgent() {
   const thread = headers.find(
     (header) => header.thread && !header.archived && (header.agent ?? ALFRED_AGENT) === agentId,
   );
-  /** Agent d’une conversation ; `undefined` si elle n’est pas connue ici. */
+  /** Agent qui mène une conversation, workers compris ; `undefined` si elle n’est pas connue ici. */
   const ownerOf = (id: string) => {
     const header = headers.find((candidate) => candidate.id === id);
-    return header ? agentOfConversation(header, working) : undefined;
+    return header ? workAgent(headers, header) : undefined;
   };
   return { agents, card, thread, activeId: activeId ?? undefined, headers, ownerOf };
 }
 
 export type OpenAgent = ReturnType<typeof useOpenAgent>;
+
+/** Travail de l’agent lui-même (`pill.work`). Un worker sans agent est à Alfred ; une mission, à qui la mène (AP-115). */
+export const isOwnWorker = (agent: string, worker: string) =>
+  worker === agent || (agent === ALFRED_AGENT && worker === WORKER_AGENT);
 
 /** Ce que seul le cœur connaît de l’agent, relu à la fin d’un tour de son fil sans vider l’écran. */
 export function useAgentPanel(agent: string, threadId: string | undefined) {

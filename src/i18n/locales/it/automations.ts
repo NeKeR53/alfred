@@ -40,21 +40,6 @@ export const automations: typeof reference = {
   onEachCall: "A ogni chiamata del suo indirizzo",
   functionMissingCalls: "Funzione non trovata: le chiamate non riusciranno.",
   lastCallFailed: "L’ultima chiamata non è riuscita: vedi la cronologia.",
-  badge: {
-    invalid: "Da correggere",
-    running: "In corso",
-    failed: "Non riuscita",
-    paused: "In pausa",
-    active: "Attiva",
-  },
-
-  title: "Automazioni",
-  notRead: (error: string) => `Non è stato possibile leggere le automazioni. ${error}`,
-  followInActivity: "Segui in Attività",
-  running: "in corso",
-  failedAt: (when: string) => `non riuscita alle ${when}`,
-  succeededAt: (when: string) => `riuscita alle ${when}`,
-  neverRun: "mai avviata",
 
   triggerData: "Dati dell’attivatore",
   marker: (name: string) => `Dall’automazione «${name}»`,

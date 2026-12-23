@@ -1209,7 +1209,6 @@ export class FakeBackend {
       warnings: 0,
       checkedAt: new Date().toISOString(),
     }),
-    "python.envs": () => ({ uv: true, envs: [] }),
     "folders.list": () => [],
     // Outils en ligne de commande d’un module (panneau du module, page des Réglages) : aucun déclaré.
     "cli.list": () => [],

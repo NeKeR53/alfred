@@ -8,7 +8,6 @@ import { automations } from "./es/automations";
 import { clients } from "./es/clients";
 import { creation } from "./es/creation";
 import { functions } from "./es/functions";
-import { jobs } from "./es/jobs";
 import { journal } from "./es/journal";
 import { meetings } from "./es/meetings";
 import { memory } from "./es/memory";
@@ -253,9 +252,6 @@ export const es: AlfredMessages = {
     agentsSection: "Agentes",
     newAgent: "Nuevo agente",
     agentCard: (name: string) => `Ajustes de ${name}`,
-    agentAlerts: (count: number) =>
-      count === 1 ? "1 automatización con error" : `${count} automatizaciones con error`,
-    agentQuestions: (count: number) => (count === 1 ? "1 pregunta le espera" : `${count} preguntas le esperan`),
     openOtherFolder: "Abrir otra carpeta…",
     createSpace: "Crear un espacio de trabajo…",
     pageToFix: "Página por corregir",
@@ -337,16 +333,6 @@ export const es: AlfredMessages = {
       nameResetAnnounce: "Nombre original restablecido.",
       sectionIcon: (label: string, icon: string) => `Cambio del icono de la sección ${label} a ${icon}`,
       sectionIconReset: (label: string) => `Vuelta al icono original de la sección ${label}`,
-      colors: {
-        steel: "acero",
-        blue: "azul",
-        violet: "violeta",
-        pink: "rosa",
-        red: "rojo",
-        orange: "naranja",
-        green: "verde",
-        teal: "verde azulado",
-      },
       sectionHide: (label: string) => `Ocultación de la sección ${label}`,
       sectionShow: (label: string) => `Nueva visualización de la sección ${label}`,
       sectionHiddenAnnounce: (label: string) => `Sección ${label} oculta.`,
@@ -564,8 +550,6 @@ export const es: AlfredMessages = {
     offMenu: "Fuera del menú",
     settingsItem: (label: string) => `Ajustes › ${label}`,
     inputRequired: "Entrada obligatoria",
-    newConversation: "Nueva conversación",
-    conversation: "Conversación",
     performance: "Abrir el monitor de rendimiento",
     performanceDescription: "Memoria, DOM, escuchadores, renderizados por componente, tiempo de clic, tarjeta gráfica",
     toLight: "Pasar al modo claro",
@@ -719,7 +703,6 @@ export const es: AlfredMessages = {
   agentPanel,
   activity,
   automations,
-  jobs,
   schedules,
   rubrics,
   states,

@@ -125,15 +125,6 @@ export interface ModuleCli {
   scoop?: string | null;
 }
 
-/** Environnement Python d’un module. */
-export interface PythonEnv {
-  module: string;
-  status: "ready" | "pending" | "installing" | "failed" | "uv-missing" | "invalid";
-  version: string | null;
-  python: string | null;
-  message: string | null;
-}
-
 /** Comptes des services et entrées du coffre, réunis dans l’onglet Comptes et clés. */
 export interface Accounts {
   clients: ClientsOverview;
@@ -166,7 +157,6 @@ export type ModulesPart =
   | "marketplaces"
   | "catalog"
   | "accounts"
-  | "python"
   | "folders"
   | "cli";
 
@@ -181,7 +171,6 @@ interface ModulesState {
   /** Chaque marketplace à part, dès sa réponse : un marketplace muet ne retient pas les autres. */
   sources: Record<string, CatalogSource>;
   accounts: Accounts | undefined;
-  python: PythonEnv[];
   /** Dossiers accordés, par module, pour les fiches ouvertes. */
   folders: Record<string, GrantedFolder[]>;
   /** Outils en ligne de commande, par module, pour les fiches ouvertes. Lus à l’ouverture (chacun lance `--version`). */
@@ -254,7 +243,6 @@ const ORDER: ModulesPart[] = [
   "updates",
   "catalog",
   "publications",
-  "python",
   "folders",
   "cli",
 ];
@@ -353,7 +341,6 @@ export const useModules = create<ModulesState>((set, get) => ({
   catalog: undefined,
   sources: {},
   accounts: undefined,
-  python: [],
   folders: {},
   cli: {},
   loading: false,
@@ -377,12 +364,6 @@ export const useModules = create<ModulesState>((set, get) => ({
           return { clients, vault };
         },
         (accounts) => ({ accounts }),
-      ),
-      readPart(
-        "python",
-        request,
-        () => invoke<{ envs: PythonEnv[] }>("python.envs"),
-        ({ envs }) => ({ python: envs }),
       ),
       // Les seules fiches ouvertes : le cœur n’a pas de lecture groupée pour une partie des modules.
       ...Object.keys(get().folders).map((module) => get().loadFolders(module)),
@@ -568,7 +549,6 @@ function forgetModules() {
     catalog: undefined,
     sources: {},
     accounts: undefined,
-    python: [],
     folders: {},
     cli: {},
     loading: false,

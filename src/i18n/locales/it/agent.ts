@@ -262,8 +262,6 @@ export const agent: typeof reference = {
     taskNotStopped: "Attività non fermata",
     delegatesNotStopped: "Delegati non fermati",
     toHandle: (count: number) => `${count} da gestire`,
-    details: "Dettagli della conversazione",
-    noneOpen: "Nessuna conversazione aperta.",
     none: "Nessuna conversazione.",
   },
   chat: {

@@ -34,7 +34,7 @@ import {
 } from "../Transcript";
 import { AgentQuestionCard } from "./AgentQuestionCard";
 import { agentQuestion, withoutAgentQuestion } from "./agentQuestions";
-import { conversationFiles, producedFiles, producedImages } from "./turnFiles";
+import { FILES_KEPT_MS, latestFiles, latestFilesUntil, producedFiles, producedImages } from "./turnFiles";
 
 const idle: ConversationRuntime = { status: "idle", approvals: [], questions: [], queued: [] };
 
@@ -487,10 +487,31 @@ describe("relevé", () => {
         .map((button) => button.textContent),
     ).toEqual(["rapport.pdf", "bilan.xlsx"]);
     // Le suivi : les mêmes, le plus récent d’abord ; un tour en cours n’a encore rien rendu.
-    expect(conversationFiles(conversation([done, turn("t2", { endedAt: undefined, status: "running" })]))).toEqual([
-      "rapport.pdf",
-      "/espace/bilan.xlsx",
-    ]);
+    const at = done.endedAt ?? 0;
+    expect(latestFiles(conversation([done]), at)).toEqual(["rapport.pdf", "/espace/bilan.xlsx"]);
+  });
+
+  it("le suivi ne garde que les fichiers de la dernière demande, 24 h au plus (AP-115)", () => {
+    const giving = (id: string, file: string, endedAt?: number) =>
+      turn(id, {
+        items: [{ kind: "message", id: `m-${id}`, content: `Fait : \`${file}\`.` }],
+        startedAt: 1_000,
+        endedAt,
+        status: endedAt === undefined ? "running" : "done",
+      });
+    const old = giving("t1", "ancienne.png", 2_000);
+    // La demande suivante les retire dès son départ, avant sa réponse.
+    expect(latestFiles(conversation([old]), 3_000)).toEqual(["ancienne.png"]);
+    expect(latestFiles(conversation([old, giving("t2", "neuve.png")]), 3_000)).toEqual([]);
+    // Un compte rendu ou un worker prolonge la demande : ses fichiers s’ajoutent.
+    const asked = conversation([old, giving("t2", "a.pdf", 4_000), giving("task:1", "b.pdf", 5_000)]);
+    expect(latestFiles(asked, 6_000)).toEqual(["b.pdf", "a.pdf"]);
+    expect(latestFilesUntil(asked, 6_000)).toBe(4_000 + FILES_KEPT_MS);
+    // Chacun part 24 h après sa réponse.
+    expect(latestFiles(asked, 4_000 + FILES_KEPT_MS)).toEqual(["b.pdf"]);
+    expect(latestFiles(asked, 5_000 + FILES_KEPT_MS)).toEqual([]);
+    expect(latestFilesUntil(asked, 5_000 + FILES_KEPT_MS)).toBeUndefined();
+    expect(latestFiles(undefined, 0)).toEqual([]);
   });
 
   it("montre l’aperçu d’un classeur cité, lu sur place par le moteur Office de Socle", async () => {

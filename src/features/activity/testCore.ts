@@ -6,7 +6,7 @@
 import { vi } from "vitest";
 import { invoke, onNativeEvent } from "../../lib/native";
 import type { AutomationItem } from "../automations/api";
-import type { JobItem } from "../jobs/ModuleJobs";
+import type { JobItem } from "../jobs/store";
 import type { JournalEntry } from "../journal/lines";
 import type { RecentRuns } from "../journal/store";
 import type { ScheduleItem } from "../schedules/api";

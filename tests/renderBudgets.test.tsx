@@ -159,7 +159,7 @@ it("chaque page monte et rend au plus son budget de composants", async () => {
   // Muet : ce qui joint un service ou lance un processus. Le parcours ne dépend ni du réseau ni des agents.
   const mute = ({ command, args }: Call) =>
     (command === "marketplace.updates" && args.refresh === true) ||
-    ["agents.probe", "clients.test", "python.envs", "marketplace.publications", "modules.setup"].includes(command);
+    ["agents.probe", "clients.test", "marketplace.publications", "modules.setup"].includes(command);
   const backend = new FakeBackend().install().withSpace("/Users/lea/Maison", "Maison", builtModules());
   const answer = backend.invoke.bind(backend);
   backend.invoke = async (command, args) => {

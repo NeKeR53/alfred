@@ -24,7 +24,6 @@ export const pill = {
   close: "Fermer",
   send: "Envoyer",
   write: "Écrire",
-  conversationTitle: "Pastille",
   work: {
     step: (position: number, total: number) => `Étape ${position} sur ${total}`,
     works: (agent: string) => `${agent} travaille`,

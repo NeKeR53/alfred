@@ -3,13 +3,15 @@
  * ce qui tourne, ce qui arrive, ce qui a été produit, dans une seule liste. Ses réglages sont sur sa fiche
  * (`AgentProfile.tsx`), le plan de la réponse sur la saisie.
  *
- * Alfred suit tous les agents : chaque ligne porte le carré de celui qui travaille. Une automatisation en échec se voit
- * toujours. Aucune différence Git, pour aucun agent (demande d’Alexandre, 2026-12-22).
+ * Chaque agent ne montre que son travail, Alfred compris (AP-115) : une mission se suit chez l’agent qui la mène. Alfred
+ * garde ce qui demande l’utilisateur : les questions et les automatisations en échec de tous, avec le nom de leur agent.
+ * Les fichiers sont ceux de la dernière demande. Aucune différence Git, pour aucun agent (demande d’Alexandre, 2026-12-22).
  *
  * Chemin de chargement : la conversation, ses tâches et ses fichiers sont déjà en mémoire et s’affichent sans attendre ;
  * les missions (`agentPanelData.ts`), les activités et les automatisations se lisent en parallèle et remplissent la liste
  * à leur arrivée. Une panne se dit en tête, avec « Réessayer ».
  */
+import { useLayoutEffect, useState } from "react";
 import { ActivityPanel, Alert, type BackgroundTask, Stack, Text, type UpcomingRun } from "socle-ui";
 import { useShallow } from "zustand/react/shallow";
 import { useT } from "../../../i18n";
@@ -21,7 +23,7 @@ import { openActivity } from "../../activity/open";
 import { openConversation } from "../../automations/agentRuns";
 import { fromSpace } from "../../automations/model";
 import { automationsStore } from "../../automations/store";
-import { stopActivity, stopTask } from "../../pill/activities";
+import { type ActivitiesView, stopActivity, stopTask } from "../../pill/activities";
 import { forgetQuestion, revealQuestion } from "../../pill/api";
 import { pillWaitingStore } from "../../pill/waiting";
 import { AgentMark } from "../../roster/AgentMark";
@@ -31,26 +33,49 @@ import { useConversationTasks } from "../ConversationList";
 import { openFileTab, useShownFile } from "../conversationViews";
 import { imageFileType, loadConversationImage } from "../lib/chatImages";
 import { conversationFileName, conversationFilePath } from "../lib/conversationFileKinds";
+import { useMinute } from "../minute";
 import { listedConversations } from "../pageOrigin";
 import { passagesOf } from "../passages";
 import { stopPassage, told } from "../stopWork";
 import { useAgents } from "../store";
 import { useLoadedImages } from "../transcript/LoadedImage";
-import { conversationFiles } from "../transcript/turnFiles";
-import { failed, value } from "./agentPanelData";
+import { latestFiles, latestFilesUntil } from "../transcript/turnFiles";
+import { type ExchangeKind, failed, value } from "./agentPanelData";
 import { automationError, openRuns } from "./automationLine";
 import { exchangeKindLabel, exchangeStatus, exchangeStatusLabel, isOpenMission } from "./exchanges";
-import { useAgentPanel, useOpenAgent, useRunningWork, useWaitingQuestions } from "./openAgent";
+import { isOwnWorker, useAgentPanel, useOpenAgent, useRunningWork, useWaitingQuestions } from "./openAgent";
 import { Unread } from "./Unread";
 
-/** Automatisations montrées ; Alfred, qui en suit plus, en montre moins. Celles en échec s’ajoutent toujours. */
+/** Automatisations montrées ; Alfred en montre moins. Celles en échec s’ajoutent toujours. */
 const SHOWN_UPCOMING = 5;
 const SHOWN_UPCOMING_OF_ALFRED = 3;
 
-/** Fichiers produits dans la conversation, le plus récent d’abord ; une image se montre elle-même. */
+/** Missions que l’agent mène lui-même ; les autres se suivent chez l’agent qui les mène. */
+const LED_HERE: readonly ExchangeKind[] = ["missionReceived", "missionRequestedFor"];
+
+/** Relève l’heure quand `until` passe, à la minute près ; rien ne se redessine d’ici là. */
+function useDeadline(until: number | undefined, setNow: (now: number) => void) {
+  // Avant le dessin : un fichier expiré pendant qu’on regardait un autre agent ne paraît pas.
+  useLayoutEffect(() => {
+    if (until === undefined) return;
+    const check = () => {
+      if (Date.now() >= until) setNow(Date.now());
+    };
+    check();
+    return useMinute.subscribe(check);
+  }, [until, setNow]);
+}
+
+/** Fichiers de la dernière demande, le plus récent d’abord ; une image se montre elle-même. */
 function useProducedFiles(conversation: string | undefined) {
+  // L’heure est un état : lue pendant l’affichage, elle y serait figée par React Compiler.
+  const [now, setNow] = useState(() => Date.now());
   const files = useAgents(
-    useShallow((state) => conversationFiles(conversation ? state.loaded[conversation] : undefined)),
+    useShallow((state) => latestFiles(conversation ? state.loaded[conversation] : undefined, now)),
+  );
+  useDeadline(
+    useAgents((state) => latestFilesUntil(conversation ? state.loaded[conversation] : undefined, now)),
+    setNow,
   );
   const cwd = useAgents((state) => (conversation ? state.loaded[conversation]?.cwd : undefined)) ?? "";
   const load = (reference: string) => loadConversationImage(cwd, reference);
@@ -96,41 +121,42 @@ export function AgentActivity() {
   const p = t.agentPanel;
   const agent = useOpenAgent();
   const { agents, card, thread, activeId, headers, ownerOf } = agent;
-  const followsAll = card.id === ALFRED_AGENT;
+  const isAlfred = card.id === ALFRED_AGENT;
   const { data, error, retry } = useAgentPanel(card.id, thread?.id);
   const work = useRunningWork(data);
   const open = useAgents((state) => state.open);
   const { rows, modal } = useConversationTasks(activeId, listedConversations(headers), open);
   const files = useProducedFiles(activeId);
-  const questions = useWaitingQuestions(agent).filter((asked) => (followsAll ? true : asked.agent === card.id));
+  const questions = useWaitingQuestions(agent).filter((asked) => isAlfred || asked.agent === card.id);
   const questionsError = pillWaitingStore.useStore((state) => (state.data ? undefined : state.error));
 
   useRetain(automationsStore);
   const items = automationsStore.useStore(
     useShallow((state) => {
       const all = state.data?.automations ?? [];
-      return followsAll ? all : automationsOf(card, agents, all);
+      const own = automationsOf(card, agents, all);
+      // Alfred montre aussi l’échec d’une automatisation d’un autre agent, jamais son passage ni son heure.
+      return isAlfred ? all.filter((item) => own.includes(item) || automationError(fromSpace(item))) : own;
     }),
   );
+  const own = automationsOf(card, agents, items);
   const automationsRead = automationsStore.useStore((state) => Boolean(state.data));
   const automationsError = automationsStore.useStore((state) => (state.data ? undefined : state.error));
   const automated = card.id !== BUILDER_AGENT;
 
   const nameOf = (id: string | undefined) => agents.find((known) => known.id === id)?.name;
-  // Toutes les lignes ont le carré de leur agent, ou aucune.
-  const markOf = (id: string | null | undefined) => {
-    if (!followsAll) return {};
-    return { icon: <AgentMark agent={agents.find((known) => known.id === id) ?? card} /> };
-  };
+  // Toutes les lignes ont le carré de leur agent, ou aucune : seul l’échec d’un autre agent les demande.
+  const isMixed = items.some((item) => !own.includes(item) && !fromSpace(item).running);
+  const markOf = (id?: string | null) =>
+    isMixed ? { icon: <AgentMark agent={agents.find((known) => known.id === id) ?? card} /> } : {};
 
-  // Activités déclarées par les agents, puis leurs autres conversations au travail. La réponse en cours de cette
-  // conversation n’y est pas : elle se lit et s’arrête à gauche.
-  const activities = work.activities.filter((activity) => {
-    if (followsAll) return true;
-    return activity.open?.kind === "conversation"
-      ? ownerOf(activity.open.target) === card.id
-      : activity.source === card.name;
-  });
+  // Activités de cet agent, puis ses autres conversations au travail. La réponse en cours de cette conversation n’y est
+  // pas : elle se lit et s’arrête à gauche. Une écoute sans conversation est à Alfred.
+  const leaderOf = ({ open: opens, source }: ActivitiesView["activities"][number]) => {
+    const named = agents.find((known) => known.name === source)?.id;
+    return opens?.kind === "conversation" ? (ownerOf(opens.target) ?? named) : (named ?? ALFRED_AGENT);
+  };
+  const activities = work.activities.filter((activity) => leaderOf(activity) === card.id);
   const targets = activities.flatMap((activity) =>
     activity.open?.kind === "conversation" ? [activity.open.target] : [],
   );
@@ -140,13 +166,13 @@ export function AgentActivity() {
     ...headers.filter((header) => activeId && header.parent === activeId).map((header) => header.id),
   ]);
   const others = (work.workers ?? [])
-    .filter((worker) => followsAll || worker.id === card.id)
-    .flatMap((worker) => (worker.tasks ?? []).map((task) => ({ ...task, agent: worker.id })))
+    .filter((worker) => isOwnWorker(card.id, worker.id))
+    .flatMap((worker) => worker.tasks ?? [])
     .filter((task) => !listed.has(task.conversation));
   const busy = [...listed, ...others.map((task) => task.conversation)];
   const passages = automated
     ? passagesOf(
-        items,
+        own,
         undefined,
         busy.map((id) => ({ id, lastStatus: "running" as const })),
       )
@@ -156,16 +182,11 @@ export function AgentActivity() {
     (line) => isOpenMission(line) && line.kind !== "missionConfided",
   );
   const works: BackgroundTask[] = [
-    ...rows.running.map((task) => ({ ...task, ...markOf(card.id) })),
+    ...rows.running,
     ...activities.map((activity) => ({
       id: `activity:${activity.id}`,
       title: activity.label,
       startedAt: activity.startedAt,
-      ...markOf(
-        activity.open?.kind === "conversation"
-          ? ownerOf(activity.open.target)
-          : agents.find((known) => known.name === activity.source)?.id,
-      ),
       ...(activity.detail ? { step: activity.detail } : {}),
       ...(activity.stoppable ? { onStop: () => told(() => stopActivity(activity.id)) } : {}),
     })),
@@ -174,7 +195,6 @@ export function AgentActivity() {
       title: task.title,
       step: task.step,
       startedAt: task.startedAt,
-      ...markOf(task.agent),
       onStop: () => told(() => stopTask(task.conversation)),
       onOpen: () => void openConversation(task.conversation),
     })),
@@ -182,14 +202,16 @@ export function AgentActivity() {
       id: `passage:${passage.id}`,
       title: passage.name,
       startedAt: passage.startedAt,
-      ...markOf(items.find((item) => item.id === passage.id)?.owner),
       ...(passage.trigger ? { step: passage.trigger } : {}),
       onStop: () => stopPassage(passage.id),
     })),
   ];
   // Une mission en cours est d’ordinaire la conversation qui travaille : elle ne se dit que si rien d’autre ne la montre.
+  // Celle qu’un autre mène n’est pas à lui.
   const hidden =
-    others.length || activities.length ? [] : missions.filter((line) => exchangeStatus(line) === "running");
+    others.length || activities.length
+      ? []
+      : missions.filter((line) => exchangeStatus(line) === "running" && LED_HERE.includes(line.kind));
   const tasks = [
     ...works,
     ...hidden.map((line) => ({
@@ -197,9 +219,8 @@ export function AgentActivity() {
       title: line.text,
       step: exchangeKindLabel(line),
       startedAt: line.at,
-      ...markOf(card.id),
     })),
-  ];
+  ].map((task) => ({ ...task, ...markOf(card.id) }));
 
   // Ce qui arrive. En pause, une automatisation n’arrive pas : elle est sur la fiche, sauf si elle est à corriger.
   const upcoming: UpcomingRun[] = [
@@ -218,13 +239,14 @@ export function AgentActivity() {
         const paused = automation.status === "paused";
         if (automation.running || (paused && !broken)) return [];
         const next = automation.nextRunAt && !paused ? Date.parse(automation.nextRunAt) : undefined;
+        const by = own.some(({ id }) => id === automation.id) ? undefined : nameOf(automation.owner ?? undefined);
         return [
           {
             id: automation.key,
             title: automation.name,
             ...(next ? { at: next } : { meta: paused ? p.paused : automation.trigger }),
             ...markOf(automation.owner),
-            ...(broken ? { error: broken } : {}),
+            ...(broken ? { error: by ? `${by} · ${broken}` : broken } : {}),
             onRun: () => runAutomation(automation),
             onOpen: () => openRuns(automation),
           },
@@ -278,7 +300,7 @@ export function AgentActivity() {
         finished={rows.finished}
         failed={rows.failed}
         upcoming={upcoming}
-        maxUpcoming={followsAll ? SHOWN_UPCOMING_OF_ALFRED : SHOWN_UPCOMING}
+        maxUpcoming={isAlfred ? SHOWN_UPCOMING_OF_ALFRED : SHOWN_UPCOMING}
         onSeeAllUpcoming={() => openActivity({ tab: "track" })}
         files={files}
         {...(notice ? { notice } : {})}

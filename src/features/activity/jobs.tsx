@@ -107,9 +107,9 @@ function backgroundJob(item: Tracked, base: Job, { t, confirmRemoval }: JobConte
   const act = t.activity.actions;
   const withdraw = async () => {
     if (await confirmRemoval(act.withdrawTitle(job.title)))
-      await attempt(() => actOnJob("*", job, "jobs.remove"), act.notWithdrawn);
+      await attempt(() => actOnJob(job, "jobs.remove"), act.notWithdrawn);
   };
-  const cancel = () => attempt(() => actOnJob("*", job, "jobs.cancel"), act.notStopped);
+  const cancel = () => attempt(() => actOnJob(job, "jobs.cancel"), act.notStopped);
   return {
     ...base,
     isOnce: true,
@@ -123,7 +123,7 @@ function backgroundJob(item: Tracked, base: Job, { t, confirmRemoval }: JobConte
         }
       : job.status === "failed"
         ? {
-            onRun: () => attempt(() => actOnJob("*", job, "jobs.resume"), act.jobNotResumed),
+            onRun: () => attempt(() => actOnJob(job, "jobs.resume"), act.jobNotResumed),
             onRemove: () => void withdraw(),
           }
         : { when: t.activity.jobWaiting, onRemove: () => void cancel() }),

@@ -36,6 +36,12 @@ export function workAgent(
   return headers.find(({ id }) => id === header.parent)?.agent ?? ALFRED_AGENT;
 }
 
+/** Travail que `coordinator` mène lui-même, par un délégué sans autre fiche ; une mission confiée est à son agent (AP-115). */
+export const isOwnWork = (
+  header: Pick<ConversationHeader, "agent">,
+  coordinator: Pick<ConversationHeader, "agent"> | undefined,
+) => !header.agent || header.agent === (coordinator?.agent ?? ALFRED_AGENT);
+
 /** Travaux de fond de `agent`, du plus ancien au plus récent. */
 export function backgroundWorkOf(headers: readonly ConversationHeader[], agent: string): ConversationHeader[] {
   return headers

@@ -60,6 +60,7 @@ fn create(database: &Path, now: DateTime<Utc>) -> AppResult<PathBuf> {
     crate::best_effort::missing_ok(std::fs::remove_file(&partial))?;
     let copied = || -> AppResult<()> {
         // `VACUUM INTO` écrit une copie cohérente pendant qu’Alfred continue d’écrire.
+        let _file = crate::app_db_rewrite::Claim::wait(database);
         Connection::open(database)?.execute("VACUUM INTO ?1", params![partial.to_string_lossy()])?;
         if !sound(&partial) {
             return Err(AppError::new("La copie de la base d’Alfred ne se relit pas."));

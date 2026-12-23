@@ -4,41 +4,6 @@ const plural = (count: number, one: string, many: string) => (count === 1 ? one 
 
 /** Libellés de la rubrique `functions` en anglais. Mêmes clés et arguments que `../fr/functions.ts`. */
 export const functions: typeof reference = {
-  testStates: {
-    none: "No test",
-    toVerify: "To check",
-    failed: "Failing",
-    partial: "Writes to check",
-    passed: "Checked",
-  },
-  tags: {
-    toValidate: "To approve",
-    fromModule: "Module",
-    unused: "No page",
-    fromSkill: (skill: string) => `Skill ${skill}`,
-    fromAgent: "Kept by the agent",
-    write: "Write",
-    draft: "Write: draft",
-    missing: "Not written yet",
-    noInterpreter: "Interpreter missing",
-    noCompile: "Does not compile",
-  },
-  accepted: (id: string) => `Function “${id}” accepted`,
-  acceptFailed: "The approval was not saved",
-  errorLine: (line: number) => `Line ${line}`,
-  errorColumn: (column: number) => `, column ${column}`,
-  errorAt: (place: string, message: string) => `${place}: ${message}`,
-  noDescription: "No description.",
-  missingHint: "Declared in the module, but its file does not exist yet: ask the agent to write it.",
-  keptHint: "Script kept by the agent: it only runs after you approve.",
-  accept: "Accept",
-  try: "Try…",
-  remove: "Delete the function…",
-  removeTitle: (id: string) => `Delete the “${id}” function?`,
-  removeMessage:
-    "Its file and declaration are removed from the module; the pages that call it will fail. The deletion is recorded in the workspace history and can be undone there.",
-  delete: "Delete",
-  removeFailed: "The function was not deleted",
   jsonInvalid: (error: string) => `Enter a valid JSON input (${error}).`,
   tryTitle: (id: string) => `Try “${id}”`,
   close: "Close",
@@ -87,10 +52,4 @@ export const functions: typeof reference = {
   writesWarning:
     "These tests change the service: they only run with your approval. Enter a test target for each one (a disposable ticket or message).",
   targetFor: (target: string, test: string) => `${target} for “${test}”`,
-  noTestDeclared: "no test declared",
-  verified: (count: number) => `${count} checked`,
-  failing: (count: number) => `${count} failing`,
-  toVerify: (count: number) => `${count} to check`,
-  withoutTest: (count: number) => `${count} without a test`,
-  verify: (group: string) => `Check: ${group}`,
 };

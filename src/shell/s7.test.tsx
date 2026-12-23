@@ -5,7 +5,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { NotificationCenter } from "socle-ui";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cadence } from "../features/schedules/api";
+import { cadence, spokenTime } from "../features/schedules/api";
 import { openPageWindow } from "../lib/native";
 import type { ResolvedPage, Snapshot } from "../lib/types";
 import { frameContext, frameServices, handleFrameRequest } from "./frameBridge";
@@ -208,5 +208,12 @@ describe("relevés rapprochés", () => {
   it("dit le rythme en secondes", () => {
     expect(cadence({ everyMinutes: null, everySeconds: 10, at: null })).toBe("toutes les 10 secondes");
     expect(cadence({ everyMinutes: 15, at: null })).toBe("toutes les 15 minutes");
+  });
+
+  it("dit l’heure et les heures comme on les dit", () => {
+    expect(cadence({ everyMinutes: 1, at: null })).toBe("toutes les minutes");
+    expect(cadence({ everyMinutes: 120, at: null })).toBe("toutes les 2 heures");
+    expect(cadence({ everyMinutes: null, at: "07:00" })).toBe("tous les jours à 7 h");
+    expect(spokenTime("18:05")).toBe("18 h 05");
   });
 });
