@@ -208,21 +208,28 @@ mod macos {
 
 #[cfg(windows)]
 fn read() -> Elsewhere {
-    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
-    // SAFETY : COM ouvert et refermé sur ce fil ; les objets de `sessions` sont rendus avant la fermeture.
-    unsafe {
-        let opened = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
-        let mut found = sessions().unwrap_or_else(|error| {
-            log::warn!("Sessions audio de Windows non lues : {error}");
-            Elsewhere::default()
-        });
-        // Une version de Windows sans cette lecture : Alfred parle comme avant.
-        found.quiet = do_not_disturb().unwrap_or(false);
-        if opened {
-            CoUninitialize();
-        }
-        found
+    if !keep_com_open() {
+        log::warn!("COM de Windows indisponible : micro et son des autres applications non lus.");
+        return Elsewhere::default();
     }
+    // SAFETY : COM reste ouvert pour la vie d’Alfred ; les objets de `sessions` sont rendus avant son retour.
+    let mut found = unsafe { sessions() }.unwrap_or_else(|error| {
+        log::warn!("Sessions audio de Windows non lues : {error}");
+        Elsewhere::default()
+    });
+    // Une version de Windows sans cette lecture : Alfred parle comme avant.
+    found.quiet = do_not_disturb().unwrap_or(false);
+    found
+}
+
+/// COM reste ouvert pour la vie d’Alfred, sur tous les fils qui ne l’ouvrent pas eux-mêmes. Le fermer après chaque
+/// lecture déchargeait les bibliothèques de Windows, alors que la fabrique des notifications reste gardée en mémoire :
+/// la lecture suivante appelait du code parti.
+#[cfg(windows)]
+pub(crate) fn keep_com_open() -> bool {
+    static OPEN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    // SAFETY : un seul appel, jamais rendu.
+    *OPEN.get_or_init(|| unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() }.is_ok())
 }
 
 /// Le mode « Ne pas déranger » de Windows, lu par son API publique.
@@ -322,8 +329,12 @@ pub(crate) mod tests {
     #[cfg(windows)]
     #[test]
     fn windows_says_whether_it_is_in_do_not_disturb() {
-        let read = std::thread::spawn(do_not_disturb).join().expect("aucune panique");
-        assert!(read.is_ok(), "{read:?}");
+        // Un fil neuf à chaque lecture, comme `spawn_blocking` : la fabrique gardée doit rester vivante de l’un à l’autre.
+        for _ in 0..5 {
+            std::thread::spawn(read).join().expect("aucune panique");
+            let mode = std::thread::spawn(do_not_disturb).join().expect("aucune panique");
+            assert!(mode.is_ok(), "{mode:?}");
+        }
     }
 
     #[test]

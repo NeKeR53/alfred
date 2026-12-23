@@ -182,11 +182,11 @@ fn buttons_end(bar: HWND, rect: &Rect) -> f64 {
 
 /// Bord droit du dernier bouton d’application ; `None` : aucun ne se lit.
 fn automation(bar: HWND) -> windows::core::Result<Option<f64>> {
-    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
     use windows::Win32::System::Variant::VARIANT;
     use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, TreeScope_Descendants, UIA_ClassNamePropertyId};
     let read = || -> windows::core::Result<Option<f64>> {
-        // SAFETY : COM est ouvert sur ce fil par l’appelant ; les objets sont rendus avant sa fermeture.
+        // SAFETY : COM reste ouvert pour la vie d’Alfred.
         unsafe {
             let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
             let bar = automation.ElementFromHandle(windows::Win32::Foundation::HWND(bar))?;
@@ -206,15 +206,10 @@ fn automation(bar: HWND) -> windows::core::Result<Option<f64>> {
             Ok(end)
         }
     };
-    // SAFETY : ouvert et refermé sur ce fil. Déjà ouvert autrement, il reste comme il est.
-    unsafe {
-        let opened = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
-        let end = read();
-        if opened {
-            CoUninitialize();
-        }
-        end
+    if !crate::voice::elsewhere::keep_com_open() {
+        return Ok(None);
     }
+    read()
 }
 
 /// Pose et montre la fenêtre ; `None` : la cache.

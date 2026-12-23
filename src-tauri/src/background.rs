@@ -163,9 +163,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
 const TOOLTIP: &str = "Alfred";
 
 pub fn show_tooltip(app: &AppHandle, shown: bool) {
-    if let Some(tray) = app.tray_by_id(TRAY_ID) {
-        let _ = tray.set_tooltip(shown.then_some(TOOLTIP));
-    }
+    crate::pill::icon::with_icon(app, move |tray| tray.set_tooltip(shown.then_some(TOOLTIP)).ok());
 }
 
 /// Le rectangle de l’icône, dans l’unité du système : pixels, ou points sur le Mac.
@@ -183,7 +181,7 @@ fn tray_scale(app: &AppHandle) -> Option<f64> {
 /// Centre de l’icône dans la barre des tâches, en pixels.
 #[cfg(windows)]
 pub fn icon_center(app: &AppHandle) -> Option<f64> {
-    let rect = icon_rect(app.tray_by_id(TRAY_ID)?.rect().ok()??);
+    let rect = icon_rect(crate::pill::icon::with_icon(app, |tray| tray.rect().ok().flatten())?);
     Some(rect.x + rect.width / 2.0)
 }
 

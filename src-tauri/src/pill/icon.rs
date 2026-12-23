@@ -73,6 +73,19 @@ fn change(edit: impl FnOnce(&mut Wanted) -> bool) {
     }
 }
 
+/// Lit ou règle l’icône, sur le fil principal et nulle part ailleurs. `TrayIcon` compte ses copies sans verrou (`Rc`) : la
+/// cloner ou la rendre depuis un autre fil fausse le compte, libère l’icône trop tôt et ferme Alfred. Seul le résultat
+/// revient ; `None` : pas d’icône, rien de lu, ou Alfred qui se ferme.
+pub fn with_icon<T: Send + 'static>(app: &AppHandle, act: impl FnOnce(&tauri::tray::TrayIcon) -> Option<T> + Send + 'static) -> Option<T> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let owner = app.clone();
+    app.run_on_main_thread(move || {
+        let _ = sender.send(owner.tray_by_id(TRAY_ID).and_then(|tray| act(&tray)));
+    })
+    .ok()?;
+    receiver.recv().ok().flatten()
+}
+
 /// Montre cet état.
 pub fn show(look: Look) {
     change(|wanted| std::mem::replace(&mut wanted.look, look) != look);
@@ -160,13 +173,14 @@ mod system {
 
     /// Lit ou règle l’icône (`NSStatusItem`) sur le fil principal ; `None` : pas d’icône, ou rien de lu.
     pub fn with_status_item<T: Send + 'static>(app: &AppHandle, read: impl FnOnce(*mut c_void) -> Option<T> + Send + 'static) -> Option<T> {
-        app.tray_by_id(TRAY_ID)?
-            .with_inner_tray_icon(move |tray| {
+        with_icon(app, move |tray| {
+            tray.with_inner_tray_icon(move |tray| {
                 let item = tray.ns_status_item()?;
                 read(std::ptr::from_ref(&*item).cast_mut().cast())
             })
             .ok()
             .flatten()
+        })
     }
 
     pub fn look_of_bar(app: &AppHandle) -> BarLook {
@@ -211,9 +225,8 @@ mod system {
     }
 
     pub fn paint(app: &AppHandle, image: &[u8], size: u32, _tinted: bool) {
-        if let Some(tray) = app.tray_by_id(TRAY_ID) {
-            let _ = tray.set_icon(Some(tauri::image::Image::new_owned(image.to_vec(), size, size)));
-        }
+        let image = tauri::image::Image::new_owned(image.to_vec(), size, size);
+        with_icon(app, move |tray| tray.set_icon(Some(image)).ok());
     }
 }
 
@@ -251,6 +264,34 @@ mod tests {
         // L’orange de la maquette sombre : #e2a76d à peu près.
         let light = colors(true, [0xa6, 0x5a, 0x12]).1;
         assert!(light[0] > 200 && light[1] > light[2], "{light:?}");
+    }
+
+    /// `TrayIcon` ne se touche que sur le fil principal : chaque `tray_by_id` du cœur est dans `run_on_main_thread`.
+    #[test]
+    fn the_icon_is_only_touched_on_the_main_thread() {
+        fn sources(folder: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(folder).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    sources(&path, found);
+                } else if path.extension().is_some_and(|kind| kind == "rs") {
+                    found.push(path);
+                }
+            }
+        }
+        let mut files = Vec::new();
+        sources(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        let (call, guard) = (concat!("tray_by", "_id("), "run_on_main_thread(");
+        let mut calls = 0;
+        for file in files {
+            let text = std::fs::read_to_string(&file).unwrap();
+            let lines: Vec<&str> = text.lines().collect();
+            for (at, _) in lines.iter().enumerate().filter(|(_, line)| line.contains(call)) {
+                calls += 1;
+                assert!(lines[at.saturating_sub(4)..=at].iter().any(|line| line.contains(guard)), "{}:{} hors du fil principal", file.display(), at + 1);
+            }
+        }
+        assert!(calls > 0);
     }
 
     /// Au repos, rien ne bouge : l’icône n’a pas de pas.
