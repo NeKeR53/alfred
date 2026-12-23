@@ -27,8 +27,6 @@ export const navigationSettings: typeof reference = {
   sectionsEmpty: "Keine Abschnitte. Bitten Sie den Agenten, eine Seite zu erstellen.",
   tabsTitle: (label: string) => `Tabs von „${label}“`,
   settingsPagesTitle: "Seiten in den Einstellungen",
-  settingsPagesDescription:
-    "Seiten des Arbeitsbereichs, die in den Einstellungen nach den integrierten Rubriken stehen.",
   settingsPagesEmpty: "Keine Seiten.",
   pageHistory: {
     change: "Änderung",

@@ -40,7 +40,6 @@ export const creation = {
   functions: {
     title: "Fonctions",
     label: "Fonctions du module",
-    description: "Cliquez sur une fonction pour la tester.",
     testAll: "Tester les fonctions",
     columns: { name: "Fonction", purpose: "À quoi elle sert", access: "Accès", check: "Vérification" },
     access: { read: "Lecture", write: "Écriture", draft: "Brouillon" },
@@ -59,12 +58,10 @@ export const creation = {
     noDescription: "Pas de description.",
     empty: "Ce module n’a pas de fonction.",
     leftovers: (skill: string) => `Fonctions du skill ${skill} non reçues`,
-    leftoversHint: "Le module ne les a pas reprises. La raison est donnée pour chacune.",
   },
   automations: {
     title: "Automatisations",
     label: "Automatisations du module",
-    description: "Ce que le module lance de lui-même.",
     columns: { what: "Automatisation", when: "Quand", fn: "Fonction lancée" },
     webhook: "À chaque appel de son webhook",
     empty: "Ce module n’automatise rien.",
@@ -72,7 +69,7 @@ export const creation = {
   features: {
     title: "Fonctionnalités",
     label: "Fonctionnalités d’Alfred",
-    description: "Ce qu’Alfred offre à un module. « + » demande à l’agent du module de l’ajouter.",
+    hint: "Ce qu’Alfred offre à un module. « + » demande à l’agent du module de l’ajouter.",
     reading: "Lecture du module…",
     readFailed: "Lecture du code impossible",
     retry: "Relire",

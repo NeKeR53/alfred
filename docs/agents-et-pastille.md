@@ -956,7 +956,7 @@ gère sa conversation et sa mémoire.
 toutes au même niveau et sur la même colonne que les pages : Alfred toujours en haut (clochette), puis Builder pour
 le profil créateur (marteau), puis les fiches validées (icône d’agent). Ni sous-pages, ni dépliage, ni trait, ni
 retrait. À droite de chaque entrée : le nombre de questions qui attendent (`ask_user`), sinon le point « en cours ».
-Le titre de la section porte « Réglages des agents » (Réglages › Agent).
+Le titre de la section porte « Réglages des agents » (Réglages › Agent). *Remplacé par AP-107 : le titre porte « + ».*
 
 Retirés : « Nouvelle conversation », le « + » par agent, le tri (et sa préférence `shell.agentOrder`), l’entrée
 « Agent » du pied. Ctrl+N devient « Parler à Alfred ». La palette propose « Parler à Builder », « Parler à Veille »…
@@ -1122,6 +1122,9 @@ dossiers… », ajout désactivé, enregistrement sans toucher aux dossiers.
   vrai Alfred qui décide une mission.
 
 ### AP-17. Panneau de droite d’un agent
+
+*Remplacé par AP-108 (2026-12-22) pour ce que le panneau montre et pour son ouverture. La commande `roster.panel`, le
+démarrage sur le fil et le relevé des jetons restent.*
 
 Décision du 2026-12-20 (délégation : tranché sans question, selon la recommandation). Maquette :
 `docs/maquettes/panneau-agent.html`.
@@ -2965,6 +2968,96 @@ Même demande. Une demande montre son objet, qui dépasse de la bulle ; le « ou
 - **Animations réduites** : le texte seul.
 - **Limite.** Pour `change`, Alfred ne sait pas où est le document à l’écran : le montant part toujours vers le haut à gauche.
 
+### AP-105. Les pages d’Alfred au socle 8
+
+Règle d’Alexandre du 2026-12-22 : aucun titre répété, aucun sous-titre, aucun texte de remplissage, aucun état inutile, un visuel avant
+un texte. Le socle porte les formes (D-805 à D-815) ; Alfred retire les phrases.
+
+- **Pages et Réglages.** Plus de phrase sous un titre. Une explication utile va dans le « ? » (`hint`) ; un fait court va à côté du
+  titre (`meta`). Les rubriques n’ont plus d’intro. Une section du même nom que sa rubrique n’écrit pas ce nom deux fois.
+- **Activité.** Une barre d’états filtre « Ce qui tourne seul ». Le rythme est au pied de chaque bloc.
+- **Tableaux simples.** Sans en-têtes de colonnes. « Accès accordés » garde les siens : ils trient.
+- **Mesures.** Chaque graphique porte son chiffre et son évolution.
+- **Nouvel agent.** Le « + » ouvre une question, avec cinq réponses toutes prêtes et une saisie. La demande part dans le fil d’Alfred, qui
+  crée l’agent. « Remplir la fiche » ouvre la fiche vide, comme avant (corrige AP-107).
+- **Modules déjà écrits.** Une phrase de leur `description` passe dans le « ? », ou au pied d’une liste. Un fait court (« Salon »,
+  « 5 branches ») reste visible à côté du titre. La console de la page le dit. Aucun module n’est à modifier pour marcher.
+- **Où.** `src/features/activity`, `src/features/settings`, `src/features/roster/NewAgentPage.tsx`, `src/runtime/socleCompat.tsx`.
+
+### AP-106. La conversation : le travail sur une ligne, tout le reste sur la saisie
+
+Maquette validée par Alexandre le 2026-12-22. Le socle porte le dessin (D-740 à D-749) ; Alfred donne le contenu.
+
+- **Travail.** Une ligne par suite d’outils, pour 3 outils comme pour 70 : une icône et un nombre par sorte, les échecs en rouge, la
+  durée. En cours : l’action du moment, au présent. Un tour sans outil n’a pas de ligne.
+- **Détail d’un outil.** Il s’ouvre sous sa ligne, dans la conversation, jamais à droite : lignes trouvées, texte lu, essais en carrés,
+  pages web. Une modification de fichier montre un lien, jamais ses lignes (aucune différence Git).
+- **Sur la saisie.** Dans cet ordre : le plan, les messages en attente, la question ou l’accord. Le plan s’agrandit au survol. Réponse
+  arrêtée ou en erreur : le plan est en pause, avec « Reprendre ».
+- **Repères.** Un trait par demande, à gauche. Le survol en donne la liste ; un clic y remonte.
+- **Voix.** L’onde suit le niveau réel du micro.
+- **Clavier.** Entrée envoie maintenant ; ⌘/Ctrl + Entrée met en file. Rien ne change.
+- **Où.** `src/features/agent/` : `Activities.tsx`, `lib/activityOutput.ts`, `Transcript.tsx`, `Composer.tsx`, `QueueList.tsx`, `AgentChat.tsx`.
+
+### AP-107. La bande de gauche : recherche en haut, agents en bas
+
+Maquette validée par Alexandre le 2026-12-22. Le socle porte le dessin (D-760 à D-768) ; Alfred donne le contenu.
+
+- **Recherche.** En haut de la bande. Elle ouvre la palette et montre son raccourci s’il y a la place (pas sur Mac, à côté des feux). Raccourci retiré : rien n’est montré.
+- **Agents en bas.** La section reste au pied de la bande, les pages défilent au-dessus. Chaque agent a son carré : son logo, sinon son
+  icône sur sa teinte. Alfred n’a pas de teinte.
+- **« + ».** Au titre de la section. Il ouvre une fiche vide (Réglages › Agent). Il remplace « Réglages des agents ». *Depuis AP-105, il ouvre « Nouvel agent ».*
+- **Signes.** À droite : le nombre de questions et d’échecs non vus. Autour du carré, un anneau : plein si une question attend, il tourne
+  si l’agent travaille.
+- **Barre du haut.** Sur la page d’un agent : son carré, son nom, puis le bouton qui ouvre sa fiche à droite, ou la ferme (AP-108).
+  Sans conversation, elle s’ouvre dans les Réglages.
+- **Repliée.** Une colonne d’icônes de 52 px, avec les mêmes entrées dans le même ordre.
+- **Où.** `src/shell/AppShell.tsx`, `src/features/roster/editRequest.ts`, `src/features/palette/store.ts`.
+
+### AP-108. Le panneau de droite : le suivi, la fiche, les fichiers
+
+Maquette validée par Alexandre le 2026-12-22. Le socle porte le dessin (`ActivityPanel`, `ProfilePanel`, `FileThumbnail`, 8.0.0).
+
+- **Suivi.** Affiché à droite d’office. Une seule liste : ce qui attend l’utilisateur, ce qui tourne, ce qui arrive, puis les fichiers
+  produits. Aucun titre. Rien : une phrase. Fermé, il n’est ni monté ni lu ; le choix est gardé.
+- **Alfred suit tous les agents.** Chaque ligne porte le carré de celui qui travaille. Il montre trois automatisations, un autre agent
+  cinq. Celles en échec s’ajoutent toujours, même en pause. « Tout voir » ouvre Activité.
+- **Automatisations.** Dans le suivi, le titre ouvre les passages. Sur la fiche, il ouvre le formulaire.
+- **Fiche.** Le bouton à côté du nom l’ouvre et la ferme (`toggleAgentProfile`, `useAgentProfileOpen`). Elle se règle sur place :
+  mission, teinte, heures, modules, skills, dossiers, autonomie, harnais, modèle, consignes. Chaque réglage part seul. Refusé, il
+  revient et le dit. « Tous ses réglages » ouvre le formulaire. Alfred et Builder n’ont pas de fiche : la leur se lit, sauf les heures.
+- **Harnais et modèle.** Choisis sur la fiche, ils changent aussi le fil de l’agent. Un autre harnais ne reprend pas la session.
+- **Échanges passés.** En bas de la fiche. Les échecs sont en rouge.
+- **Fichiers.** En vignettes, dans le suivi et dans le fil : à droite d’un message court, sinon dessous. Un clic ouvre le fichier dans
+  son onglet, à droite. Là où ce panneau n’est pas (page d’un module, fenêtre détachée), il s’ouvre dans une modale.
+- **Retirés.** Les chiffres d’activité, le plan (il est sur la saisie, AP-106) et toute différence Git, Builder compris.
+- **Tâches de fond.** Elles restent dans le fil, avec « Arrêter » : l’arrêt est possible quand le panneau est fermé.
+- **Panne.** Chaque lecture a la sienne, à sa place, avec « Réessayer ». Une lecture lente ne retient pas les autres.
+- **Où.** `src/features/agent/` : `panel/AgentActivity.tsx`, `panel/AgentProfile.tsx`, `panel/FilePanel.tsx`, `panel/agentCard.ts`,
+  `conversationViews.ts`, `transcript/ConversationFiles.tsx`, `transcript/turnFiles.ts`.
+- **Vérifié.** Vitest, et Chromium avec le faux cœur, en 1440 × 1000 : clair, sombre, service lent, muet, en panne, vide ; fichier
+  ouvert depuis le suivi et le fil ; teinte, mission, skill et heure changés sur la fiche.
+- **Limites.** `roster.panel` calcule encore les chiffres d’activité, que rien ne montre. Non vérifié : la vraie application, Windows,
+  un vrai harnais.
+
+### AP-109. Les notifications montrent leur temps
+
+Choix de l’orchestrateur, à confirmer par Alexandre. Sa demande : « Il manque un timer pour les notifications dans l’app. »
+Le socle porte le dessin et le temps (`Toast`, `NotificationCenter`, D-820 à D-822).
+
+- **Temps.** Un anneau autour de la croix se vide. 5 s ; 8 s avec un bouton ou pour une alerte ; 12 s pour une erreur. Un agent qui
+  attend une réponse n’a pas d’anneau : la notification reste, et son bouton est plein.
+- **Arrêt.** Le temps s’arrête sous la souris, au focus au clavier et quand la fenêtre d’Alfred est inactive. Une notification arrivée
+  pendant une absence attend le retour.
+- **Répétition.** Une erreur ou une alerte identique, sans bouton, garde une seule carte et une seule ligne : « 2 fois ». Avec un
+  bouton, il faut la même `dedupeKey`.
+- **Cloche.** Elle garde les deux boutons d’une notification. Chacun sert une fois. La ligne elle-même ne fait plus rien : un clic sur
+  la ligne d’une archive l’annulait sans le dire.
+- **Où.** `src/shell/notifications.ts` ne choisit plus ni durée ni répétition. `quiet` : une ligne sans surimpression, pour ce que la
+  pastille a déjà dit (AP-103).
+- **Hors de ce travail.** La cloche est vide après un redémarrage. Une fenêtre détachée a sa propre liste. La question d’un agent
+  garde l’icône d’alerte : son carré attend la fin du travail de la pastille sur `features/agent/store.ts` (option `mark` du socle).
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -3033,6 +3126,11 @@ Même demande. Une demande montre son objet, qui dépasse de la bulle ; le « ou
 64. AP-102 : la fiche règle le harnais : skills, outils et serveurs MCP.
 65. AP-103 : la pastille près de l’heure.
 66. AP-104 : l’objet d’une demande et son geste.
+67. AP-105 : les pages d’Alfred au socle 8 ; un agent se crée par une question.
+68. AP-106 : la conversation : travail sur une ligne, plan, file et question sur la saisie.
+69. AP-107 : la bande de gauche : recherche en haut, agents en bas.
+70. AP-108 : le panneau de droite : le suivi, la fiche, les fichiers.
+71. AP-109 : les notifications montrent leur temps ; la cloche garde leurs boutons.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

@@ -368,7 +368,8 @@ export function useAppearanceSections(): SettingsSection[] {
   return [
     {
       id: "appearance",
-      description: t.appearance.description,
+      title: t.appearance.title,
+      hint: t.appearance.description,
       settings: [
         {
           id: "language",
@@ -431,14 +432,14 @@ export function useAppearanceSections(): SettingsSection[] {
     {
       id: "text-scale",
       title: t.appearance.textScale,
-      description: t.appearance.textScaleDescription,
+      hint: t.appearance.textScaleDescription,
       content: <TextScaleSlider />,
     },
     {
       id: "themes",
       title: t.appearance.themesTitle,
       statusColumn: true,
-      description: themesFolder ? t.appearance.themesDescription(themesFolder) : t.appearance.themesDescriptionShort,
+      hint: themesFolder ? t.appearance.themesDescription(themesFolder) : t.appearance.themesDescriptionShort,
       isLoading: userThemes === undefined && !themesError,
       actions: [
         { id: "create", label: t.appearance.createTheme, icon: icon(Plus), onPress: startFrom },

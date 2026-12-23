@@ -519,7 +519,8 @@ it("l’agent ouvre l’onboarding d’un module : le panneau s’ouvre sur sa p
   act(() => emit("onboarding:open", { module: "boite" }));
   expect(await screen.findByRole("heading", { name: "Configurer Boîte" })).toBeTruthy();
   // Plus de présentation : le parcours commence par le compte Gmail, la première étape.
-  expect(await screen.findByText("Étape 1 sur 2")).toBeTruthy();
+  const steps = await screen.findByRole("list", { name: "Étapes de la configuration de Boîte" });
+  expect(within(steps).getAllByRole("listitem")[0]).toHaveTextContent("Compte Gmail");
   expect(screen.queryByText("Vos mails importants.")).toBeNull();
   expect(useOnboarding.getState()).toEqual({ module: "boite", start: "first" });
 });

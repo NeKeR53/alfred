@@ -564,8 +564,6 @@ export const modules: typeof reference = {
     usedBy: "Usado por",
     status: "Estado",
     tested: "Última prueba",
-    description:
-      "La bóveda y las cuentas de los servicios, para todos los módulos. Los secretos se quedan en el llavero de este equipo.",
     itemName: { one: "cuenta o clave", other: "cuentas y claves" },
     allTypes: "Todos los tipos",
     module: "Módulo",

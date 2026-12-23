@@ -84,7 +84,7 @@ Chaque manque a une solution locale dans Alfred, faite de composants Socle. Chac
 | Glisser-déposer des sections de la Sidebar et des onglets de vues | Menu « … » de la section : « Monter », « Descendre » ; actions de la page : « Déplacer l'onglet vers la gauche / la droite ». |
 | Couleur par section (Sidebar : « pas de couleur par section ») | Retirée de l'affichage et du menu. Le réglage reste lisible dans le `layout` de l'espace. |
 | Recherche de page dans la barre du haut (`useTopBarSearch`) | Retirée : la recherche va dans la barre d'outils de `ListPage` ou de `Page`. Le message du pont reste accepté et ignoré. |
-| Une seule action par toast (D-155) | Le toast porte la première action ; la ligne du centre de notifications rouvre la même action (`onOpen`). La seconde action reste dans l'historique d'Alfred, sans bouton. |
+| Une seule action par toast (D-155) | Le toast porte la première action. La ligne du centre garde les deux, en boutons (D-822, AP-109). |
 | Ouverture forcée du panneau de détail (`detail` sans option contrôlée) | Le panneau suit l'état mémorisé par AppShell. Une conversation d'agent lancée par une page remplace le contenu du panneau, sans le rouvrir s'il est replié. |
 | Bascule de vue à boutons accolés dans `actions` | Exclue par AppShell (D-222) : chaque vue devient une action ordinaire, la vue affichée est désactivée. |
 | Raccourci d'ouverture du sélecteur d'espace (Cmd+Maj+O) | Retiré (D-232). |

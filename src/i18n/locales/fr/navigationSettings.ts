@@ -25,8 +25,6 @@ export const navigationSettings = {
   sectionsEmpty: "Aucune section. Demandez à l’agent de créer une page.",
   tabsTitle: (label: string) => `Onglets de « ${label} »`,
   settingsPagesTitle: "Pages des Réglages",
-  settingsPagesDescription:
-    "Les pages de l’espace de travail placées dans les Réglages, après les rubriques intégrées.",
   settingsPagesEmpty: "Aucune page.",
   pageHistory: {
     change: "Modification",

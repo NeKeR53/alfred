@@ -443,12 +443,19 @@ impl Ocr for Service {
     }
 
     fn pdf(&self, bytes: &[u8], pages: Option<&[usize]>) -> AppResult<Vec<(usize, String)>> {
-        let pdf = open_pdf(bytes.to_vec())?;
-        let all: Vec<usize> = match pages {
-            Some(pages) => pages.to_vec(),
-            None => (0..pdf.pages().len()).collect(),
-        };
-        all.into_iter().map(|page| Ok((page, self.read_png("image/png", png_of(&render_page(&pdf, page)?)?)?))).collect()
+        use crate::document_pages::{rendered, Pages, Wanted};
+        // Le rendu se fait dans un processus à part : un PDF abîmé ne ferme pas Alfred.
+        let dir = std::env::temp_dir().join(format!("alfred-ocr-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir)?;
+        let read = (|| {
+            let path = dir.join("document.pdf");
+            std::fs::write(&path, bytes)?;
+            let pages = pages.map_or(Pages::All, |pages| Pages::These(pages.to_vec()));
+            let found = rendered(&Wanted { pdf: path, dir: dir.clone(), pages, dpi: PDF_DPI, max_side: PDF_MAX_SIDE })?;
+            found.images.into_iter().map(|(page, image)| Ok((page, self.read_png("image/png", std::fs::read(image)?)?))).collect()
+        })();
+        crate::best_effort::remove_dir_all(&dir);
+        read
     }
 }
 

@@ -506,7 +506,7 @@ where
             }
         },
         move |error| {
-            eprintln!("haut-parleur : {error}");
+            log::warn!("haut-parleur : {error}");
             if closes_output(error.kind()) {
                 errors.lost.store(true, Ordering::SeqCst);
             }

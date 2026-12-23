@@ -27,7 +27,8 @@ type Item = Pick<
 
 export function passagesOf(
   items: readonly Item[],
-  agent: string,
+  /** Agent responsable ; `undefined` : tous (le suivi choisit déjà ses automatisations). */
+  agent: string | undefined,
   work: readonly Pick<ConversationHeader, "id" | "lastStatus">[],
   /** Conversation qui travaille déjà sous les yeux de l’utilisateur. */
   busy?: string,
@@ -35,7 +36,7 @@ export function passagesOf(
   const shown = new Set(work.filter((header) => header.lastStatus === "running").map((header) => header.id));
   if (busy) shown.add(busy);
   return items
-    .filter((item) => item.running && (item.owner ?? ALFRED_AGENT) === agent)
+    .filter((item) => item.running && (agent === undefined || (item.owner ?? ALFRED_AGENT) === agent))
     .filter((item) => !item.lastConversation || !shown.has(item.lastConversation))
     .map((item) => ({
       id: item.id,

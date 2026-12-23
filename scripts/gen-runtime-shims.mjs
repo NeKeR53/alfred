@@ -22,6 +22,11 @@ shim("react-dom-client.js", "react-dom/client");
 shim("jsx-runtime.js", "react/jsx-runtime", { withDefault: false });
 writeFileSync(new URL("lucide.js", out), 'export * from "lucide-react";\n');
 // socle-ui est déjà en modules ES : chaque entrée réexporte tout, et le runtime les bâtit ensemble.
-writeFileSync(new URL("socle.js", out), 'export * from "socle-ui";\n');
+// Trois gabarits passent par `socleCompat` : ils acceptent encore la `description` des modules déjà écrits (AP-105). Un nom exporté ici
+// l’emporte sur le même nom de `export *`.
+writeFileSync(
+  new URL("socle.js", out),
+  'export * from "socle-ui";\nexport { DetailPage, ListPage, PageSection } from "../socleCompat";\n',
+);
 writeFileSync(new URL("socle-markdown.js", out), 'export * from "socle-ui/markdown";\n');
 writeFileSync(new URL("socle-markdown-editor.js", out), 'export * from "socle-ui/markdown-editor";\n');

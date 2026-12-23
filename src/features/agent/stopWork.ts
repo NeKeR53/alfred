@@ -12,7 +12,7 @@ import type { ConversationHeader } from "./model";
 
 const AUTOMATION = "automation:";
 
-async function told(stop: () => Promise<{ stopped: boolean; message?: string | null }>) {
+export async function told(stop: () => Promise<{ stopped: boolean; message?: string | null }>) {
   try {
     const { stopped, message } = await stop();
     if (!stopped) throw new Error(message ?? messages().pill.activities.stopFailed);

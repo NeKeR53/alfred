@@ -26,13 +26,13 @@ import { placeRouting, type Routing } from "../roster/routing";
 import { knownAgents, rosterStore } from "../roster/store";
 import { TraceLine } from "../roster/TraceLine";
 import { type AgentTrace, placeTraces } from "../roster/traces";
-import { Activities, type Activity, hasActivityOutput } from "./Activities";
+import { Activities, type Activity, activityItems, hasActivityOutput, isRunning } from "./Activities";
 import { isAutomationRun, OPEN_REPORTS, splitContract, workAgent, workOutcome } from "./backgroundWork";
 import { restoreMessageDraft } from "./Composer";
-import { followViewLink } from "./conversationViews";
+import { followViewLink, openFileTab } from "./conversationViews";
 import { followLink } from "./files";
 import type { ApprovalRequest } from "./harness";
-import { activityImageOutput, loadConversationImage, referencedLocalImages } from "./lib/chatImages";
+import { loadConversationImage, referencedLocalImages } from "./lib/chatImages";
 import { mentionReferences } from "./lib/composerReferences";
 import { referencedLocalFiles } from "./lib/conversationFileKinds";
 import { type Delivery, deliveryLabel, formatDateTimeShort } from "./lib/delivery";
@@ -62,6 +62,7 @@ import { ConversationImages } from "./transcript/ConversationImages";
 import { conversationFileActions } from "./transcript/fileActions";
 import { PageCaptures } from "./transcript/PageCaptures";
 import { type ConversationResources, ConversationResourcesContext } from "./transcript/resources";
+import { producedFiles, producedImages, uniqueFiles } from "./transcript/turnFiles";
 import { noteUserWords } from "./userWords";
 
 /*
@@ -139,22 +140,6 @@ export function turnDelivery(turn: Turn): Delivery {
   return { startedAt: turn.startedAt, status };
 }
 
-/**
- * Images remises par l’agent ou générées, visibles sous le tour hors du détail : les images lues par les outils
- * (une photo jointe par l’utilisateur) ne sont pas des livrables à répéter sous la réponse.
- */
-export function producedImages(turn: Turn): string[] {
-  return turn.items.flatMap((item) =>
-    item.kind === "activity" && (item.title === "Génération d’image" || item.title === "Image de l’agent")
-      ? [...(item.images ?? []), ...activityImageOutput(item.content ?? "").images]
-      : [],
-  );
-}
-
-export function producedFiles(turn: Turn): string[] {
-  return turn.items.flatMap((item) => (item.kind === "activity" ? (item.files ?? []) : []));
-}
-
 /** Ligne de contexte de OneApp en tête du relevé : « Depuis {origine} · {date} » (une reprise vient de son origine). */
 function contextLine(conversation: Conversation): string {
   const forkedFrom = (conversation as Conversation & { forkedFrom?: { title: string } }).forkedFrom;
@@ -167,23 +152,41 @@ function Time({ value }: { value: number }) {
   return <time dateTime={new Date(value).toISOString()}>{formatDateTimeShort(value)}</time>;
 }
 
+const NO_FILES: readonly string[] = [];
+
+/** Un message court garde ses vignettes à droite de son texte ; un tableau ou du code prend toute la largeur. */
+const fitsBeside = (text: string, files: number) =>
+  files > 0 && files <= 2 && text.length <= 600 && !/^\s*(?:```|~~~|\|)/m.test(text);
+
 const AssistantEntry = memo(function AssistantEntry({
   content,
   cwd,
   timestamp,
+  files = NO_FILES,
   onQuote,
   onFork,
 }: {
   content: string;
   cwd: string;
   timestamp?: number;
+  /** Fichiers remis pendant le tour : avec ceux que le message cite. */
+  files?: readonly string[];
   onQuote: (text: string) => void;
   onFork?: () => void;
 }) {
   const t = useT();
   const shown = withoutAgentQuestion(splitContract(content).text);
   const citedImages = referencedLocalImages(shown);
-  const citedFiles = referencedLocalFiles(shown);
+  const shownFiles = uniqueFiles([...referencedLocalFiles(shown), ...files]);
+  const text = <AgentMarkdown text={shown} cwd={cwd} />;
+  const beside = fitsBeside(shown, shownFiles.length);
+  const thumbnails = (
+    <ConversationFiles
+      files={shownFiles}
+      label={t.agent.transcript.turnFiles}
+      {...(beside ? { direction: "column" as const } : {})}
+    />
+  );
   return (
     <ChatMessage
       role="assistant"
@@ -193,9 +196,20 @@ const AssistantEntry = memo(function AssistantEntry({
         timestamp !== undefined && Number.isFinite(new Date(timestamp).getTime()) ? <Time value={timestamp} /> : null
       }
     >
-      <AgentMarkdown text={shown} cwd={cwd} />
-      <ConversationImages images={citedImages} label={t.agent.transcript.citedImages} />
-      <ConversationFiles files={citedFiles} label={t.agent.transcript.citedFiles} />
+      {beside ? (
+        <Stack direction="row" gap={16} align="start">
+          <Stack fill>{text}</Stack>
+          {thumbnails}
+        </Stack>
+      ) : (
+        text
+      )}
+      {citedImages.length || (shownFiles.length && !beside) ? (
+        <Stack gap={16} padding={{ top: 12 }}>
+          <ConversationImages images={citedImages} label={t.agent.transcript.citedImages} />
+          {beside ? null : thumbnails}
+        </Stack>
+      ) : null}
     </ChatMessage>
   );
 });
@@ -207,13 +221,19 @@ const AssistantEntry = memo(function AssistantEntry({
 const Entries = memo(function Entries({
   blocks,
   cwd,
+  liveSince,
   timestamp,
+  files,
   onQuote,
   onFork,
   onOpenFile,
 }: {
   blocks: Block[];
   cwd: string;
+  /** Fichiers remis pendant le tour, montrés avec sa réponse. */
+  files?: readonly string[];
+  /** L’agent travaille depuis ce moment : la dernière série d’outils porte les neuf carrés et le temps. */
+  liveSince?: number;
   /** Heure de la réponse, montrée sur le dernier message du tour. */
   timestamp?: number;
   onQuote: (text: string) => void;
@@ -228,11 +248,18 @@ const Entries = memo(function Entries({
         cwd={cwd}
         // Comme OneApp : chaque message de l’agent porte son heure ; un message plus ancien, sans heure, prend celle du tour.
         timestamp={block.occurredAt ?? (index === blocks.length - 1 ? timestamp : undefined)}
+        files={files}
         onQuote={onQuote}
         onFork={onFork}
       />
     ) : (
-      <Activities key={block.key} activities={block.activities ?? []} onOpenFile={onOpenFile} />
+      <Activities
+        key={block.key}
+        activities={block.activities ?? []}
+        live={liveSince !== undefined}
+        {...(liveSince !== undefined && index === blocks.length - 1 ? { startedAt: liveSince } : {})}
+        onOpenFile={onOpenFile}
+      />
     ),
   );
 });
@@ -258,6 +285,54 @@ export function workingLabel(turn: Turn, runtime: ConversationRuntime): string {
   const label = runningLabel(turn, runtime);
   const count = turnToolCount(turn);
   return count ? messages().agent.transcript.withToolCalls(label, count) : label;
+}
+
+/**
+ * L’agent travaille, et aucune ligne d’outils ne le montre déjà : les neuf carrés et le temps (D-740). Réfléchir et
+ * écrire se lisent dans leur mouvement ; seuls un accord attendu et une connexion prennent un mot.
+ */
+function TurnStatus({ turn, runtime }: { turn: Turn; runtime: ConversationRuntime }) {
+  const t = useT();
+  const { startedAt } = turn;
+  if (runtime.approvals.length) return <WorkStatus phase="approval" startedAt={startedAt} />;
+  if (runtime.status === "connecting" && runtime.launching)
+    return <WorkStatus label={t.agent.transcript.connecting} startedAt={startedAt} />;
+  return <WorkStatus phase={turn.items.at(-1)?.kind === "message" ? "writing" : "thinking"} startedAt={startedAt} />;
+}
+
+/** Travail d’un tour fini : une ligne, qui s’ouvre sur ses outils et les messages écrits entre eux (D-741). */
+function TurnWork({
+  turn,
+  blocks,
+  ...entry
+}: {
+  turn: Turn;
+  blocks: Block[];
+  cwd: string;
+  onQuote: (text: string) => void;
+  onFork?: () => void;
+  onOpenFile: (path: string) => void;
+}) {
+  if (!blocks.length) return null;
+  const durationMs = (turn.endedAt ?? turn.startedAt) - turn.startedAt;
+  // Des outils seuls : leur ligne suffit, un clic ouvre la liste.
+  if (blocks.length === 1 && blocks[0].activities)
+    return <Activities activities={blocks[0].activities} durationMs={durationMs} onOpenFile={entry.onOpenFile} />;
+  const items = blocks.flatMap((block) => (block.activities ?? []).flatMap((activity) => activityItems(activity)));
+  return (
+    <WorkSummary durationMs={durationMs} items={items}>
+      <Entries blocks={blocks} {...entry} />
+    </WorkSummary>
+  );
+}
+
+/** Repère d’un message de l’utilisateur dans la marge du fil (D-747) ; une relance et une mission n’en sont pas. */
+function marksOf(turns: readonly Turn[]): { key: string; label: string }[] {
+  return turns.flatMap(({ id, user, retryOf }) => {
+    if (retryOf || user.mission) return [];
+    const label = user.text.trim() || user.attachments[0]?.name || user.contexts.find(({ hidden }) => !hidden)?.title;
+    return label ? [{ key: id, label: label.slice(0, 200) }] : [];
+  });
 }
 
 /** La conversation en a fini : l’agent ne répond plus, aucun tour ne tourne, aucun message n’attend dans la file. */
@@ -409,8 +484,8 @@ const TurnView = memo(function TurnView({
   cwd: string;
   turn: Turn;
   last: boolean;
-  /** État du travail en cours, pour le dernier tour pendant une réponse. */
-  working?: string;
+  /** État de la conversation, pour le dernier tour pendant une réponse. */
+  working?: ConversationRuntime;
   /** Ce que l’aiguilleur a fait de cette demande de la pastille (AP-91). */
   routing?: Routing;
   onQuote: (text: string) => void;
@@ -444,6 +519,13 @@ const TurnView = memo(function TurnView({
   const captures = pageCaptures(turn);
   const verification = turnVerification(turn);
   const entryProps = { cwd, onQuote, onFork, onOpenFile };
+  const live = working && turn.status === "running" && turn.endedAt === undefined ? working : undefined;
+  // Un seul signe de travail : la ligne des outils le porte, sinon les neuf carrés seuls. Un accord attendu se dit à part.
+  const liveTools = Boolean(
+    live &&
+      !live.approvals.length &&
+      (blocks.at(-1)?.activities || blocks.some((block) => block.activities?.some(isRunning))),
+  );
   return (
     <>
       {/* Comme OneApp : une relance reprend le même message, sa bulle n’est pas redessinée. */}
@@ -451,24 +533,20 @@ const TurnView = memo(function TurnView({
       {routing ? <RoutingLine entry={routing} /> : null}
       {!completed ? (
         <>
-          <Entries blocks={blocks} {...entryProps} />
+          <Entries blocks={blocks} {...(liveTools ? { liveSince: turn.startedAt } : {})} {...entryProps} />
           <PageCaptures captures={captures} />
-          {working && turn.status === "running" && turn.endedAt === undefined ? (
-            <WorkStatus startedAt={turn.startedAt} label={working} />
-          ) : null}
+          {live && !liveTools ? <TurnStatus turn={turn} runtime={live} /> : null}
         </>
       ) : (
         <>
-          <WorkSummary durationMs={(turn.endedAt ?? turn.startedAt) - turn.startedAt} toolCount={turnToolCount(turn)}>
-            {blocks.length ? <Entries blocks={blocks} {...entryProps} /> : null}
-          </WorkSummary>
+          <TurnWork turn={turn} blocks={blocks} {...entryProps} />
           <PageCaptures captures={captures} />
           {/* La preuve se lit avant le compte rendu qu’elle confirme : « c’est livré » n’est jamais seul. Sans
               vérification, seul le dernier tour le dit (un tour orienté se poursuit dans le suivant). */}
           {verification && (verification.source || last) ? <VerificationNote verification={verification} /> : null}
-          {final ? <Entries blocks={finalBlocks} timestamp={turn.endedAt} {...entryProps} /> : null}
+          {final ? <Entries blocks={finalBlocks} timestamp={turn.endedAt} files={files} {...entryProps} /> : null}
           <ConversationImages images={images} label={t.agent.transcript.turnImages} />
-          <ConversationFiles files={files} label={t.agent.transcript.turnFiles} />
+          {final ? null : <ConversationFiles files={files} label={t.agent.transcript.turnFiles} />}
         </>
       )}
       {/* Comme OneApp : l’arrêt et l’erreur ne se lisent qu’en bas de la conversation, tant qu’elle en reste là. */}
@@ -588,14 +666,7 @@ function WorkDetail({ header, onOpenFile }: { header: ConversationHeader; onOpen
         return (
           <Stack key={turn.id} gap={8}>
             <WorkRequest header={header} turn={turn} />
-            {blocks.length ? (
-              <WorkSummary
-                durationMs={(turn.endedAt ?? turn.startedAt) - turn.startedAt}
-                toolCount={turnToolCount(turn)}
-              >
-                <Entries blocks={blocks} cwd={cwd} onQuote={() => undefined} onOpenFile={onOpenFile} />
-              </WorkSummary>
-            ) : null}
+            <TurnWork turn={turn} blocks={blocks} cwd={cwd} onQuote={() => undefined} onOpenFile={onOpenFile} />
             {final ? <AgentMarkdown text={withoutAgentQuestion(splitContract(final.content).text)} cwd={cwd} /> : null}
             {turn.error ? <Alert tone="danger">{turn.error}</Alert> : null}
           </Stack>
@@ -649,7 +720,13 @@ const BackgroundEntry = memo(function BackgroundEntry({
     return (
       <Stack gap={8}>
         <WorkRequest header={header} turn={turn} />
-        <Entries blocks={blocksOf(turn.items)} cwd={header.cwd} onQuote={onQuote} onOpenFile={onOpenFile} />
+        <Entries
+          blocks={blocksOf(turn.items)}
+          cwd={header.cwd}
+          liveSince={turn.startedAt}
+          onQuote={onQuote}
+          onOpenFile={onOpenFile}
+        />
         <RunningWork
           id={header.id}
           title={header.title}
@@ -791,12 +868,14 @@ export function Transcript({
   const onRetry = () => void retry(conversationId).catch(report(t.agent.transcript.notSent));
   const resources: ConversationResources = {
     loadImage: (reference: string) => loadConversationImage(cwd, reference),
+    conversation: conversationId,
+    cwd,
     files: conversationFileActions(cwd),
+    openFile: (reference: string) => openFileTab(conversationId, reference),
     quote: onQuote,
     openView: (href: string) => void followViewLink(conversationId, href),
   };
-  const working =
-    lastTurn?.status === "running" && runtime.status !== "idle" ? workingLabel(lastTurn, runtime) : undefined;
+  const working = lastTurn?.status === "running" && runtime.status !== "idle" ? runtime : undefined;
   // Tant que l’agent répond ou qu’un message attend, aucune fin n’est annoncée.
   const settled = conversationSettled(conversation, runtime);
 
@@ -864,6 +943,8 @@ export function Transcript({
             followKey={`${conversationId}:${sent}`}
             // Position de lecture gardée par conversation : en revenant d’une page, au même endroit, ou en bas (D-397).
             scrollKey={conversationId}
+            marks={marksOf(turns)}
+            isWorking={working !== undefined}
             announce={settled && lastTurn?.status === "done" ? t.agent.transcript.answerDone : ""}
           >
             {entries}

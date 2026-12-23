@@ -105,6 +105,7 @@ export function PageHistoryDialog({ page, onClose }: { page: ResolvedPage; onClo
       ) : error && commits === null ? null : (
         <Table
           label={h.tableLabel(page.title)}
+          headers="hidden"
           columns={columns(t)}
           rows={rows}
           density="compact"

@@ -103,7 +103,7 @@ export function SkillsStep({
   const missing = steps.filter((step) => step.state !== "ready");
   const unknown = loading ? [] : missing.filter((step) => !sources.has(step.skill));
   return (
-    <PageSection title={t.skillsTitle(moduleName)} description={t.skillsHint}>
+    <PageSection title={t.skillsTitle(moduleName)}>
       <Stack gap="md">
         {error ? (
           <Alert announce tone="danger" title={t.skillsNotInstalled}>

@@ -200,7 +200,7 @@ describe("conversation placée dans une page", () => {
     // La référence n’est pas vide : date, copie, citation et reprise y sont.
     expect(reference.transcript.join(" ")).toMatch(/Copier/);
     expect(reference.transcript.join(" ")).toMatch(/Repartir d.ici/);
-    expect(reference.options.join(" ")).toMatch(/modèle de l’agent.*Autonomie.*dossier de travail/);
+    expect(reference.options.join(" ")).toMatch(/dossier de travail.*modèle de l’agent.*Autonomie/);
   });
 
   it("parité : l’accord demandé par l’agent est la même carte", async () => {

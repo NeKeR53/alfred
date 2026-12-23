@@ -42,7 +42,6 @@ export const creation: typeof reference = {
   functions: {
     title: "Funzioni",
     label: "Funzioni del modulo",
-    description: "Fai clic su una funzione per provarla.",
     testAll: "Prova le funzioni",
     columns: { name: "Funzione", purpose: "A cosa serve", access: "Accesso", check: "Verifica" },
     access: { read: "Lettura", write: "Scrittura", draft: "Bozza" },
@@ -61,12 +60,10 @@ export const creation: typeof reference = {
     noDescription: "Nessuna descrizione.",
     empty: "Questo modulo non ha funzioni.",
     leftovers: (skill: string) => `Funzioni dello skill ${skill} non ricevute`,
-    leftoversHint: "Il modulo non le ha riprese. Ognuna indica il motivo.",
   },
   automations: {
     title: "Automazioni",
     label: "Automazioni del modulo",
-    description: "Ciò che il modulo avvia da solo.",
     columns: { what: "Automazione", when: "Quando", fn: "Funzione avviata" },
     webhook: "A ogni chiamata del suo webhook",
     empty: "Questo modulo non automatizza nulla.",
@@ -74,7 +71,7 @@ export const creation: typeof reference = {
   features: {
     title: "Funzionalità",
     label: "Funzionalità di Alfred",
-    description: "Ciò che Alfred offre a un modulo. «+» chiede all’agente del modulo di aggiungerla.",
+    hint: "Ciò che Alfred offre a un modulo. «+» chiede all’agente del modulo di aggiungerla.",
     reading: "Lettura del modulo…",
     readFailed: "Impossibile leggere il codice",
     retry: "Rileggi",

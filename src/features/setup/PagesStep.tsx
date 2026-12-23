@@ -40,7 +40,7 @@ export function PagesStep({
   const placeText = (place: string) => (place === TOP ? t.atTop : t.after(labelOf(place)));
   return (
     <Stack gap="lg">
-      <PageSection title={t.pagesQuestion} description={t.pagesQuestionHint}>
+      <PageSection title={t.pagesQuestion}>
         <CheckboxGroup
           label={t.proposed}
           hideLabel
@@ -65,7 +65,7 @@ export function PagesStep({
         </CheckboxGroup>
       </PageSection>
       {kept.length > 0 ? (
-        <PageSection title={t.placesQuestion} description={t.placesHint}>
+        <PageSection title={t.placesQuestion}>
           <Stack gap="md">
             {kept.map((draft) => {
               const proposed = defaultPlace(snapshot, draft);

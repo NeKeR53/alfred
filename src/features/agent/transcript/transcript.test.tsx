@@ -28,14 +28,13 @@ import {
   ConversationQuestion,
   finalMessage,
   isLongChatText,
-  producedFiles,
-  producedImages,
   QUOTE_EVENT,
   Transcript,
   turnDelivery,
 } from "../Transcript";
 import { AgentQuestionCard } from "./AgentQuestionCard";
 import { agentQuestion, withoutAgentQuestion } from "./agentQuestions";
+import { conversationFiles, producedFiles, producedImages } from "./turnFiles";
 
 const idle: ConversationRuntime = { status: "idle", approvals: [], questions: [], queued: [] };
 
@@ -391,7 +390,7 @@ describe("relevé", () => {
     window.removeEventListener(QUOTE_EVENT, listener);
   });
 
-  it("pose la question au-dessus de la saisie, répond au chiffre et se replie", () => {
+  it("pose la question sur la saisie : deux choix courts sur une ligne, un clic répond", () => {
     const content = question('{"question":"Quel format ?","options":["PDF","Word"]}');
     render(
       <TranscriptAndQuestion
@@ -400,20 +399,14 @@ describe("relevé", () => {
       />,
     );
     expect(screen.queryByText(/alfred-question/)).not.toBeInTheDocument();
-    // ChoicePrompt : une carte nommée par la question, sous l’en-tête « Question de l’agent ».
     const card = screen.getByRole("region", { name: "Quel format ?" });
-    expect(within(card).getByText(/^Question de l.agent$/)).toBeVisible();
-    fireEvent.keyDown(within(card).getByRole("option", { name: /Word/ }), { key: "2" });
+    fireEvent.click(within(card).getByRole("button", { name: "Word" }));
     expect(useAgents.getState().send).toHaveBeenCalledWith("c1", { text: "Word", attachments: [], contexts: [] });
     // Le cœur l’apprend : un choix de l’utilisateur accepte une maquette (`mockup_gate.rs`).
     expect(native.invoke).toHaveBeenCalledWith("agents.mockupGate.said", { conversation: "c1", text: "Word" });
-    fireEvent.click(screen.getByRole("button", { name: "Replier la question" }));
-    expect(screen.queryByRole("region", { name: "Quel format ?" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Question de l’agent en attente/ }));
-    expect(screen.getByRole("region", { name: "Quel format ?" })).toBeInTheDocument();
   });
 
-  it("présente l’autorisation dans la même carte, options numérotées", () => {
+  it("présente l’autorisation dans la même carte, avec ce qui est demandé", () => {
     render(
       <TranscriptAndQuestion
         conversation={conversation([turn("t1", { status: "running", endedAt: undefined, items: [] })])}
@@ -435,7 +428,7 @@ describe("relevé", () => {
       />,
     );
     const card = screen.getByRole("region", { name: "Exécuter une commande" });
-    expect(within(card).getByText("Autorisation demandée")).toBeInTheDocument();
+    expect(within(card).getByRole("img", { name: "Autorisation demandée" })).toBeInTheDocument();
     expect(within(card).getByText("ls")).toBeInTheDocument();
     // Pas de réponse libre pour une autorisation.
     expect(within(card).queryByRole("button", { name: "Autre réponse…" })).toBeNull();
@@ -461,13 +454,43 @@ describe("relevé", () => {
     fireEvent.load(await within(images).findByRole("img", { name: "graphe.png" }));
     expect(await within(images).findByRole("button", { name: "Agrandir graphe.png" })).toBeInTheDocument();
     expect(native.invoke).toHaveBeenCalledWith("files.readImage", { path: "sortie/graphe.png", base: "/espace" });
-    const files = screen.getByRole("region", { name: "Fichiers cités" });
-    fireEvent.click(within(files).getByRole("button", { name: "Ouvrir rapport.pdf" }));
+    // Une vignette ; sans panneau à droite ici, le fichier s’ouvre dans une modale, avec ses actions.
+    const files = screen.getByRole("list", { name: "Fichiers du tour" });
+    fireEvent.click(within(files).getByRole("button", { name: "rapport.pdf" }));
+    const dialog = await screen.findByRole("dialog", { name: "rapport.pdf" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Ouvrir" }));
     await waitFor(() =>
       expect(native.invoke).toHaveBeenCalledWith("files.open", { path: "rapport.pdf", base: "/espace" }),
     );
-    expect(within(files).getByRole("button", { name: "Enregistrer… une copie de rapport.pdf" })).toBeInTheDocument();
-    expect(within(files).getByText("Aperçu")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Enregistrer…" })).toBeInTheDocument();
+  });
+
+  it("un fichier remis et cité pendant le même tour n’a qu’une vignette, dans la réponse", () => {
+    const done = turn("t1", {
+      items: [
+        {
+          kind: "activity",
+          id: "a",
+          activityKind: "tool",
+          title: "Écrire",
+          files: ["/espace/bilan.xlsx", "rapport.pdf"],
+          status: "completed",
+        },
+        { kind: "message", id: "m", content: "Fait : `rapport.pdf`." },
+      ],
+    });
+    render(<Transcript conversation={conversation([done])} runtime={idle} />);
+    const list = screen.getByRole("list", { name: "Fichiers du tour" });
+    expect(
+      within(list)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["rapport.pdf", "bilan.xlsx"]);
+    // Le suivi : les mêmes, le plus récent d’abord ; un tour en cours n’a encore rien rendu.
+    expect(conversationFiles(conversation([done, turn("t2", { endedAt: undefined, status: "running" })]))).toEqual([
+      "rapport.pdf",
+      "/espace/bilan.xlsx",
+    ]);
   });
 
   it("montre l’aperçu d’un classeur cité, lu sur place par le moteur Office de Socle", async () => {
@@ -498,8 +521,8 @@ describe("relevé", () => {
         runtime={idle}
       />,
     );
-    const files = screen.getByRole("region", { name: "Fichiers cités" });
-    fireEvent.click(within(files).getByText("Aperçu"));
+    fireEvent.click(screen.getByRole("button", { name: "ventes.xlsx" }));
+    const files = await screen.findByRole("dialog", { name: "ventes.xlsx" });
     expect(await within(files).findByRole("cell", { name: "Nord" }, { timeout: 5000 })).toBeInTheDocument();
     expect(within(files).getByRole("cell", { name: "134" })).toBeInTheDocument();
     expect(within(files).getByRole("columnheader", { name: "B" })).toBeInTheDocument();
@@ -588,10 +611,12 @@ describe("activités", () => {
     const summary = screen.getByRole("button", { name: "3 outils exécutés · 1 arrêté" });
     expect(summary).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(summary);
-    // Les chemins s’ouvrent d’un clic (onObjectPress) ; la commande arrêtée le dit. Une édition ne
-    // compte pas ses lignes.
+    // Une ligne s’ouvre sur place ; le fichier s’ouvre par le lien de son détail (D-743). La commande arrêtée le dit.
+    // Une édition ne montre pas ses lignes.
+    fireEvent.click(screen.getByRole("button", { name: /Modifié page\.tsx/ }));
     fireEvent.click(screen.getByRole("button", { name: "page.tsx" }));
     expect(open).toHaveBeenCalledWith("src/page.tsx");
+    fireEvent.click(screen.getByRole("button", { name: /Lu notes\/plan\.md/ }));
     fireEvent.click(screen.getByRole("button", { name: "notes/plan.md" }));
     expect(open).toHaveBeenCalledWith("notes/plan.md");
     expect(screen.getByText("Arrêté")).toBeInTheDocument();
@@ -599,27 +624,37 @@ describe("activités", () => {
 });
 
 describe("outils groupés", () => {
-  it("les appels qui se suivent forment une ligne repliée qui compte les appels et ceux en cours, à jour en direct", () => {
+  it("les appels qui se suivent tiennent sur une ligne : l’action en cours pendant, une icône et un nombre après", () => {
     const tool = (id: string, status: string) =>
       ({ kind: "activity", id, activityKind: "command", title: `Exécuté commande ${id}`, status }) as never;
-    const { rerender } = render(<Activities activities={[tool("a", "completed"), tool("b", "running")]} />);
+    const { rerender } = render(
+      <Activities startedAt={0} activities={[tool("a", "completed"), tool("b", "running")]} />,
+    );
     const line = screen.getByRole("button", { name: "2 outils · 1 en cours" });
-    // Une icône par type d’outil appelé, avant le résumé (D-394) : ici, la console.
-    expect(line.querySelectorAll("[data-activity-kinds] svg")).toHaveLength(1);
-    // Repliée même pendant le travail : les lignes ne s’affichent pas ; pas de roue, le texte dit ce qui tourne (D-391).
+    // Repliée : les neuf carrés et l’action en cours, dite au présent (D-740, D-741).
     expect(line).toHaveAttribute("aria-expanded", "false");
-    expect(line.querySelector("[data-spinner]")).toBeNull();
-    expect(screen.queryByText("commande a")).toBeNull();
-    rerender(<Activities activities={[tool("a", "completed"), tool("b", "running"), tool("c", "running")]} />);
+    expect(line.querySelectorAll("[data-work-squares]")).toHaveLength(1);
+    expect(line).toHaveTextContent("Lance commande b");
+    expect(line).not.toHaveTextContent("commande a");
+    rerender(
+      <Activities startedAt={0} activities={[tool("a", "completed"), tool("b", "running"), tool("c", "running")]} />,
+    );
     expect(screen.getByRole("button", { name: "3 outils · 2 en cours" })).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(screen.getByRole("button", { name: "3 outils · 2 en cours" }));
-    expect(screen.getByText("commande a")).toBeInTheDocument();
-    expect(screen.getByText("commande c")).toBeInTheDocument();
-    // Dépliée : un outil en cours garde son icône, sans roue ; « En cours » est lu.
-    expect(document.querySelector("[data-spinner]")).toBeNull();
-    expect(screen.getAllByText("En cours")).toHaveLength(2);
-    rerender(<Activities activities={[tool("a", "completed"), tool("b", "completed"), tool("c", "completed")]} />);
-    expect(screen.getByRole("button", { name: "3 outils exécutés" })).toBeInTheDocument();
+    const list = screen.getByRole("list");
+    expect(within(list).getAllByRole("listitem")).toHaveLength(3);
+    // « En cours » est lu, sans autre animation.
+    expect(within(list).getAllByText("En cours")).toHaveLength(2);
+    expect(document.querySelectorAll("[data-work-squares]")).toHaveLength(1);
+    rerender(
+      <Activities
+        durationMs={42_000}
+        activities={[tool("a", "completed"), tool("b", "completed"), tool("c", "completed")]}
+      />,
+    );
+    const done = screen.getByRole("button", { name: "3 outils exécutés · 42 s" });
+    expect(done.querySelectorAll('[data-work-kind="command"]')).toHaveLength(1);
+    expect(done).toHaveTextContent("342 s");
   });
 
   it("repliée, aucun appel ne se voit, même en échec : le résumé compte l’échec (D-471)", () => {
@@ -638,7 +673,7 @@ describe("outils groupés", () => {
 });
 
 describe("outil seul", () => {
-  it("un outil isolé entre deux messages est une ligne repliée : sa commande ne se voit qu’une fois dépliée", () => {
+  it("un outil isolé entre deux messages est une ligne, qui dit sa commande tant qu’elle tourne", () => {
     render(
       <Transcript
         conversation={conversation([
@@ -657,9 +692,12 @@ describe("outil seul", () => {
     );
     const line = screen.getByRole("button", { name: "1 outil · 1 en cours" });
     expect(line).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByText("npm test")).toBeNull();
+    expect(line).toHaveTextContent("Lance npm test");
+    // Un seul signe de travail dans le fil (D-740).
+    const thread = screen.getByRole("region", { name: "Conversation de Factures" });
+    expect(thread.querySelectorAll("[data-work-squares]")).toHaveLength(1);
     fireEvent.click(line);
-    expect(screen.getByText("npm test")).toBeInTheDocument();
+    expect(within(screen.getByRole("list")).getByText("npm test")).toBeInTheDocument();
   });
 });
 
@@ -722,7 +760,18 @@ describe("parité avec OneApp", () => {
         activities={[
           activity("a", { activityKind: "command", title: "Commande", detail: "git status --short" }),
           activity("b", { activityKind: "command", title: "Commande", detail: '{"command":"ls -la"}' }),
-          activity("c", { activityKind: "search", title: "Recherche web", detail: "météo Lyon" }),
+          activity("c", {
+            activityKind: "search",
+            title: "Recherche web",
+            detail: "météo Lyon",
+            content: 'Links: [{"title":"Prévisions","url":"https://www.meteo.fr/lyon"}]',
+          }),
+          activity("e", {
+            activityKind: "command",
+            title: "Recherche",
+            actions: [{ type: "search", query: "total" }],
+            content: "src/a.ts:12:const total = 1",
+          }),
           activity("d", {
             activityKind: "file",
             title: "Fichiers",
@@ -731,26 +780,29 @@ describe("parité avec OneApp", () => {
         ]}
       />,
     );
-    // Plus de 3 outils : un résumé repliable (ActivityGroup), replié quand rien ne tourne.
-    const summary = screen.getByRole("button", { name: /^4 outils exécutés/ });
+    const summary = screen.getByRole("button", { name: /^5 outils exécutés/ });
     expect(summary).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(summary);
-    expect(screen.getAllByText("Exécuté")).toHaveLength(2);
+    expect(screen.getAllByTitle(/^Exécuté/)).toHaveLength(2);
     expect(screen.getByText("git status --short")).toBeInTheDocument();
     expect(screen.getByText("ls -la")).toBeInTheDocument();
-    // Le détail d’une recherche web s’ouvre comme celui d’un outil.
-    const search = screen.getByRole("button", { name: /Recherche web/ });
+    // Un clic dessine ce que l’appel a donné, sous sa ligne : pages consultées, lignes trouvées (D-743).
+    const search = screen.getByRole("button", { name: /Cherché sur le Web météo Lyon/ });
     fireEvent.click(search);
     expect(search).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText("météo Lyon")).toBeInTheDocument();
+    expect(screen.getByText("Prévisions")).toBeInTheDocument();
+    expect(screen.getByText("meteo.fr")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Recherché total/ }));
+    expect(screen.queryByText("Prévisions")).toBeNull();
+    expect(screen.getByText("a.ts:12")).toBeInTheDocument();
     // Une modification dit son fichier, sans compter ses lignes ; sans `onOpenFile`, il reste du texte.
     expect(screen.getByText("a.ts")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "a.ts" })).toBeNull();
   });
 
-  it("résume un tour sans outil par « 0 outils appelés » et mesure le temps écoulé à la seconde", () => {
+  it("ne dit rien du travail d’un tour sans outil, et mesure le temps écoulé à la seconde", () => {
     render(<Transcript conversation={conversation([turn("t1")])} runtime={idle} />);
-    expect(screen.getByText("A travaillé pendant 4 s · 0 outils appelés")).toBeInTheDocument();
+    expect(document.querySelector("[data-work-summary], [data-activity-group]")).toBeNull();
     // Pendant le travail, l’étape et le temps écoulé (WorkStatus), à la seconde.
     vi.useFakeTimers({ now: 10_000 });
     render(
@@ -761,9 +813,9 @@ describe("parité avec OneApp", () => {
         runtime={{ ...idle, status: "responding" }}
       />,
     );
-    expect(screen.getByText("Travail en cours")).toBeInTheDocument();
+    expect(screen.getByText("Réflexion en cours")).toBeInTheDocument();
     expect(screen.getByRole("timer")).toHaveTextContent("1 h 2 min 3 s");
-    // Le travail en cours compte les appels d’outils du tour (budget : 10 pour une correction, 30 pour une page).
+    // Dès le premier outil, sa ligne porte le travail et le compte des appels.
     const done = (id: string) =>
       ({ kind: "activity", id, activityKind: "command", title: "Commande", status: "completed" }) as const;
     render(
@@ -774,7 +826,7 @@ describe("parité avec OneApp", () => {
         runtime={{ ...idle, status: "responding" }}
       />,
     );
-    expect(screen.getByText("Travail en cours · 2 appels d’outils")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^2 outils · 1 en cours/ })).toBeInTheDocument();
     vi.useRealTimers();
   });
 

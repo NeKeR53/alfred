@@ -5,7 +5,6 @@ const plural = (count: number, one: string, many: string) => (count === 1 ? one 
 
 export const activity: typeof reference = {
   title: "Aktivität",
-  tracked: (count: number) => `${count} ${plural(count, "verfolgtes Element", "verfolgte Elemente")}`,
   running: "Ausführung läuft",
   lastDurations: (count: number) => `Dauer der letzten ${count} Ausführungen`,
   lastDurationsRange: (count: number, from: string, to: string) =>
@@ -41,10 +40,6 @@ export const activity: typeof reference = {
   freshnessNotChanged: "Die Aktualität wurde nicht geändert",
   stateUndeclared: "Sein Modul deklariert diesen Zustand nicht mehr.",
 
-  filterAll: "Alle",
-  filterFail: (count: number) => `Fehlgeschlagen (${count})`,
-  filterRun: (count: number) => `Laufend (${count})`,
-  filterReview: (count: number) => `Freizugeben (${count})`,
   emptyInModule: (module: string) => `In ${module} läuft nichts von selbst`,
   empty: "Nichts läuft von selbst",
   emptyDescription:
@@ -52,8 +47,6 @@ export const activity: typeof reference = {
   createAutomation: "Automatisierung erstellen",
   noneInState: "Kein Element mit diesem Status",
   seeAll: "Alle anzeigen",
-  footerFailed: (count: number) => `${count} fehlgeschlagen`,
-  footerReview: (count: number) => `${count} freizugeben`,
   updated: (when: string) => `aktualisiert ${when}`,
   stateFilter: "Status",
   filter: "Filter",
@@ -83,6 +76,16 @@ export const activity: typeof reference = {
     sync: (error: string) => `die Teamfreigabe (${error})`,
   },
 
+  /** Les mêmes états, au pluriel : la barre d’états en compte les éléments. */
+  states: {
+    fail: "Fehlgeschlagen",
+    review: "Freizugeben",
+    run: "Laufend",
+    ok: "Erfolgreich",
+    waiting: "Geplant",
+    paused: "Pausiert",
+    idle: "Nie gestartet",
+  },
   status: {
     ok: "Erfolgreich",
     fail: "Fehlgeschlagen",

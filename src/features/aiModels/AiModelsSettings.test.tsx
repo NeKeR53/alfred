@@ -152,7 +152,7 @@ it("s’affiche quand même si le cœur ne répond jamais", async () => {
   renderSections(useAiModelsSections, "Modèles d’IA");
   for (const title of ["Par défaut", "Par fonctionnalité", "Par module", "Place sur l’ordinateur"])
     expect(await screen.findByRole("heading", { name: title })).toBeInTheDocument();
-  expect(screen.getByText(/Pour toutes les fonctionnalités/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Pour toutes les fonctionnalités/ })).toBeInTheDocument();
 });
 
 it("montre une ligne par fonctionnalité, un seul modèle chacune, et le téléchargement s’il manque", async () => {

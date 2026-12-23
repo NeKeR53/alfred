@@ -178,7 +178,6 @@ it("réglages par défaut : thème du système, accent par défaut, agent détec
     "aria-expanded",
     "false",
   );
-  expect(screen.getByText(/vous l’activerez quand vous voudrez, dans Réglages › Voix/)).toBeVisible();
   expect(backend.commandsCalled()).not.toContain("voice.whisper.install");
 
   // Un choix s’applique tout de suite, et le résumé le reprend.

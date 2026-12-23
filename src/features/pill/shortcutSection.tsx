@@ -74,7 +74,7 @@ export function usePillShortcutSection(
   return {
     id: "pillShortcuts",
     title: p.title,
-    description: p.description,
+    hint: p.description,
     settings: shown.map((id) => {
       const status = shortcuts?.[id];
       return {

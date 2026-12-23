@@ -39,8 +39,12 @@ export interface Tracked {
   key: string;
   kind: TrackKind;
   title: string;
-  /** « Automatisation · Tickets · toutes les heures » : la nature, où, quand. */
-  description: string;
+  /** Ce que c’est : « Automatisation ». */
+  nature: string;
+  /** Où : le module, l’espace, ou l’adresse d’un partage. */
+  where: string;
+  /** Quand : « toutes les heures » ; pour une tâche, sa fonction. */
+  rhythm: string;
   module: string | null;
   status: TrackStatus;
   /** Libellé de l’état, quand il diffère du défaut (« En attente » pour une tâche). */
@@ -94,7 +98,9 @@ function automationItem(
     key: automation.key,
     kind: "automation" as const,
     title: automation.name,
-    description: `${t.kinds.automation} · ${where} · ${automation.trigger}`,
+    nature: t.kinds.automation,
+    where,
+    rhythm: automation.trigger,
     module: automation.module,
     at: time(automation.lastRunAt),
     journal: automation.journal,
@@ -121,7 +127,9 @@ function refresherItem(refresher: Refresher, moduleName: (id: string) => string,
     key: `state:${refresher.key}`,
     kind: "state" as const,
     title: `${refresher.description || refresher.state}${refresher.instance ? ` · ${refresher.instance}` : ""}`,
-    description: `${t.kinds.state} · ${module ? moduleName(module) : refresher.state} · ${rhythm}`,
+    nature: t.kinds.state,
+    where: module ? moduleName(module) : refresher.state,
+    rhythm,
     module,
     at: refresher.lastRunAt ?? refresher.checkedAt ?? null,
     refresher,
@@ -138,7 +146,9 @@ function jobItem(job: JobItem, moduleName: (id: string) => string, t: Labels): T
     key: `job:${job.id}`,
     kind: "job" as const,
     title: job.title,
-    description: `${t.kinds.job} · ${moduleName(job.module)} · ${t.jobFunction(job.function)}`,
+    nature: t.kinds.job,
+    where: moduleName(job.module),
+    rhythm: t.jobFunction(job.function),
     module: job.module,
     at: time(job.createdAt),
     journal: { kind: "job", subject: `${job.module}/${job.function}` },
@@ -167,7 +177,9 @@ function syncItem(
     key: `sync:${sync.module}`,
     kind: "sync" as const,
     title: t.shareTitle(moduleName(sync.module)),
-    description: `${t.kinds.sync} · ${link.url} · ${t.syncRhythm}`,
+    nature: t.kinds.sync,
+    where: link.url,
+    rhythm: t.syncRhythm,
     module: sync.module,
     at: time(link.lastSync),
     journal: { kind: "sync", subject: sync.module },
@@ -188,7 +200,9 @@ function scriptItem(script: KeptScript, t: Labels): Tracked {
     key: `script:${script.reference}`,
     kind: "script",
     title: script.reference,
-    description: `${t.kinds.script} · ${script.moduleName} · ${t.writtenByAgent}`,
+    nature: t.kinds.script,
+    where: script.moduleName,
+    rhythm: t.writtenByAgent,
     module: script.module,
     status: "review",
     at: time(script.createdAt),
@@ -211,14 +225,15 @@ export function tracked(sources: TrackSources, t: Labels = messages().activity):
   ];
 }
 
-export type TrackFilter = "all" | "fail" | "run" | "review";
+export type TrackFilter = "all" | TrackStatus;
 
-export function counts(items: Tracked[]): Record<Exclude<TrackFilter, "all">, number> {
-  return {
-    fail: items.filter((item) => item.status === "fail").length,
-    run: items.filter((item) => item.status === "run").length,
-    review: items.filter((item) => item.status === "review").length,
-  };
+/** Les états, ce qui demande un geste d’abord : l’ordre de la barre d’états. */
+export const TRACK_STATUSES: readonly TrackStatus[] = ["fail", "review", "run", "ok", "waiting", "paused", "idle"];
+
+export function counts(items: Tracked[]): Record<TrackStatus, number> {
+  const count = { ok: 0, fail: 0, run: 0, review: 0, paused: 0, waiting: 0, idle: 0 };
+  for (const item of items) count[item.status] += 1;
+  return count;
 }
 
 export function filtered(items: Tracked[], filter: TrackFilter, module?: string): Tracked[] {

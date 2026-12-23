@@ -267,7 +267,6 @@ export function useVoiceSections(): SettingsSection[] {
     {
       id: "voice",
       title: v.sections.voice,
-      description: v.voiceDescription,
       settings: [
         {
           id: "enabled",
@@ -283,7 +282,7 @@ export function useVoiceSections(): SettingsSection[] {
     {
       id: "dictation",
       title: v.sections.dictation,
-      description: v.dictationDescription,
+      hint: v.dictationDescription,
       settings: [
         {
           id: "allow",
@@ -315,7 +314,7 @@ export function useVoiceSections(): SettingsSection[] {
     {
       id: "reading",
       title: v.sections.reading,
-      description: v.readingDescription,
+      hint: v.readingDescription,
       settings: [
         ...backendRows,
         {
@@ -338,7 +337,6 @@ export function useVoiceSections(): SettingsSection[] {
     {
       id: "notifications",
       title: v.sections.notifications,
-      description: v.notificationsDescription,
       settings: [
         {
           id: "read-notifications",
@@ -353,7 +351,6 @@ export function useVoiceSections(): SettingsSection[] {
     {
       id: "agent",
       title: v.sections.agent,
-      description: v.agentDescription,
       settings: [
         {
           id: "read-replies",

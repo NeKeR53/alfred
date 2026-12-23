@@ -6,15 +6,17 @@
  * (`ask_user`) qui attendent. Les entrées s’affichent même quand la liste des agents et la pastille ne répondent jamais.
  */
 import "./support/dom";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, it } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import { useHarnesses } from "../src/features/agent/harness";
 import { useAgents } from "../src/features/agent/store";
 import { resetModules } from "../src/features/modules/store";
-import { agentEntries, agentEntryLabel } from "../src/shell/agentZone";
+import { usePalette } from "../src/features/palette/store";
+import { agentEntries, agentEntryLabel, useAgentZone } from "../src/shell/agentZone";
 import { forgetDomainStores } from "../src/shell/domainStore";
+import { useShortcuts } from "../src/shell/shortcuts";
 import { useShell } from "../src/shell/store";
 import type { AgentEntry } from "../src/shell/types";
 import { FakeBackend } from "./support/fakeBackend";
@@ -132,10 +134,67 @@ it("les pages, puis la section Agents : Alfred en haut, puis les autres agents a
   expect(within(navigation).queryByRole("button", { name: /Trier/ })).toBeNull();
   expect(within(navigation).queryByRole("row", { name: /^Agent$/ })).toBeNull();
   expect(within(navigation).queryByText("Factures")).toBeNull();
-  // Les réglages des agents restent à un clic, au titre de la section (au survol).
-  await userEvent.setup().hover(rows[0] as HTMLElement);
-  await userEvent.setup().click(await within(tree).findByRole("button", { name: "Réglages des agents", hidden: true }));
-  await waitFor(() => expect(useShell.getState().view).toEqual({ kind: "settings" }));
+});
+
+it("« + » au titre de la section ouvre « Nouvel agent » ; un clic envoie la demande à Alfred, dans son fil (AP-105)", async () => {
+  setup("Plus");
+  const send = vi.spyOn(useAgents.getState(), "send");
+  const user = userEvent.setup();
+  render(<App />);
+
+  const tree = await agentsTree();
+  await user.click(within(tree).getByRole("button", { name: "Nouvel agent" }));
+  expect(await screen.findByText("Que doit-il faire ?", undefined, { timeout: 5000 })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Suivre mes factures" }));
+  await waitFor(() => expect(useShell.getState().view).toEqual({ kind: "agent" }));
+  await waitFor(() => expect(send).toHaveBeenCalled());
+  expect(send.mock.calls[0]?.[1].text).toBe("Crée un agent. Ce qu’il doit faire : Suivre mes factures");
+  expect(send.mock.calls[0]?.[0]).toBe(useAgents.getState().activeId);
+});
+
+it("« Remplir la fiche » ouvre le formulaire complet, vide (AP-107, AP-105)", async () => {
+  setup("Fiche vide");
+  const user = userEvent.setup();
+  render(<App />);
+
+  const tree = await agentsTree();
+  await user.click(within(tree).getByRole("button", { name: "Nouvel agent" }));
+  await user.click(await screen.findByRole("button", { name: /Remplir la fiche/ }, { timeout: 5000 }));
+  expect(useShell.getState().view).toEqual({ kind: "settings" });
+  expect(await screen.findByRole("dialog", { name: "Nouvel agent" }, { timeout: 5000 })).toBeVisible();
+});
+
+it("la barre du haut montre le carré de l’agent, son nom, et ouvre sa fiche à droite, puis la ferme (AP-107, AP-108)", async () => {
+  const backend = setup("Fiche");
+  backend.roster = [veille];
+  render(<App />);
+
+  const tree = await agentsTree();
+  const user = userEvent.setup();
+  const bar = screen.getByRole("banner");
+  expect(await within(bar).findByRole("button", { name: "Réglages de Alfred" })).toBeVisible();
+  await user.click(await within(tree).findByRole("row", { name: "Veille" }));
+  const card = await within(bar).findByRole("button", { name: "Réglages de Veille" });
+  await user.click(card);
+  expect(await screen.findByRole("button", { name: "Tous ses réglages" }, { timeout: 5000 })).toBeVisible();
+  expect(card).toHaveAttribute("aria-pressed", "true");
+  await user.click(card);
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Tous ses réglages" })).toBeNull());
+});
+
+it("la recherche du menu ouvre la palette ; son raccourci retiré n’est plus montré (AP-107)", async () => {
+  setup("Recherche");
+  render(<App />);
+
+  await agentsTree();
+  const search = within(screen.getByRole("banner")).getByRole("button", { name: "Rechercher" });
+  expect(search).toHaveTextContent(/K$/);
+  act(() => useShortcuts.setState({ custom: { palette: null } }));
+  expect(search).toHaveTextContent(/^Rechercher$/);
+  await userEvent.setup().click(search);
+  expect(usePalette.getState().open).toBe(true);
+  act(() => usePalette.setState({ open: false }));
+  act(() => useShortcuts.setState({ custom: {} }));
 });
 
 it("Alfred reste en haut, même quand la liste des agents le donne après les autres", () => {
@@ -258,4 +317,18 @@ it("les entrées s’affichent quand la liste des agents et la pastille ne répo
   expect(within(tree).getByRole("row", { name: "Builder" })).toBeInTheDocument();
   expect(within(tree).queryByRole("row", { name: "Veille" })).toBeNull();
   expect(screen.getByText("Que puis-je faire pour vous ?")).toBeVisible();
+});
+
+it("un morceau de réponse ne redessine pas la bande : les entrées gardent la même valeur", async () => {
+  const backend = setup("Flux");
+  backend.roster = [veille];
+  render(<App />);
+  const tree = await agentsTree();
+  await within(tree).findByRole("row", { name: "Veille" });
+  const { result, rerender } = renderHook(() => useAgentZone());
+  await waitFor(() => expect(result.current.agents).toHaveLength(3));
+  const before = result.current;
+  // `App` se rend à chaque morceau : la zone, elle, ne change pas.
+  rerender();
+  expect(result.current).toBe(before);
 });

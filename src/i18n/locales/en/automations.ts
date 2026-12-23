@@ -3,6 +3,8 @@ import type { automations as reference } from "../fr/automations";
 /** Libellés de la rubrique `automations` en anglais. Mêmes clés et arguments que `../fr/automations.ts`. */
 export const automations: typeof reference = {
   triggerCron: (cron: string) => `Schedule ${cron}`,
+  triggerDaily: (time: string) => `Every day at ${time}`,
+  triggerDays: (days: string, time: string) => `${days} at ${time}`,
   triggerWebhook: "Local HTTP call",
   triggerScript: "Script",
   triggerState: (state: string, params: string) => `When ${state} changes${params ? ` (${params})` : ""}`,
@@ -48,7 +50,6 @@ export const automations: typeof reference = {
 
   title: "Automations",
   notRead: (error: string) => `The automations could not be read. ${error}`,
-  sectionDescription: "What the module runs on its own, while Alfred is open.",
   followInActivity: "Follow in Activity",
   running: "running",
   failedAt: (when: string) => `failed at ${when}`,

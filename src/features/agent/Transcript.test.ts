@@ -61,14 +61,14 @@ test("une activité devient une ligne Socle : type, verbe, objet, état et sorti
       status: "completed",
       content: "total 0",
     }),
-  ).toEqual({
-    id: "a",
-    kind: "command",
-    verb: "Exécuté",
-    object: "ls -la",
-    status: "done",
-    detail: '{"command":"ls -la"}\ntotal 0',
-  });
+  ).toMatchObject({ id: "a", kind: "command", verb: "Exécuté", object: "ls -la", status: "done" });
+  // La commande est déjà sur la ligne ; sans sortie, une commande trop longue pour elle se redonne au dépli.
+  const long = `echo ${"x".repeat(120)}`;
+  const command = (detail: string) =>
+    activityItem({ kind: "activity", id: "a", activityKind: "command", title: "Commande", detail, status: "running" });
+  expect(command("ls")).toMatchObject({ verb: "Lance", object: "ls" });
+  expect(command("ls").detail).toBeUndefined();
+  expect(command(long).detail).toBe(long);
   expect(
     activityItem({ kind: "activity", id: "b", activityKind: "file", title: "page.tsx", status: "running" }),
   ).toMatchObject({
@@ -90,7 +90,7 @@ test("une activité devient une ligne Socle : type, verbe, objet, état et sorti
   ).toMatchObject({ verb: "ls", status: "stopped" });
 });
 
-test("chaque outil a le type de son icône : console, livre, crayon, dossier, loupe, clé", () => {
+test("chaque outil a le type de son icône : console, livre, crayon, dossier, loupe, globe, image, robot, clé", () => {
   const kind = (title: string, activityKind = "tool") =>
     activityItem({ kind: "activity", id: title, activityKind, title, status: "completed" } as never).kind;
   expect(kind("Bash")).toBe("command");
@@ -100,5 +100,8 @@ test("chaque outil a le type de son icône : console, livre, crayon, dossier, lo
   expect(kind("apply_patch")).toBe("edit");
   expect(kind("Glob **/*.ts")).toBe("list");
   expect(kind("Grep formatDate")).toBe("search");
-  expect(kind("Génération d’image")).toBe("other");
+  expect(kind("Génération d’image")).toBe("image");
+  expect(kind("Recherche web", "search")).toBe("web");
+  expect(kind("Agent · délégation", "agent")).toBe("delegate");
+  expect(kind("Outil · github / create_issue")).toBe("other");
 });

@@ -347,3 +347,10 @@ export function setComposerDraft(conversation: string, seed: ComposerDraftSeed) 
     void drafts.load();
   }
 }
+
+/** Comme OneApp : rien ne se saisit tant que les conversations et les brouillons ne sont pas prêts. */
+export function useComposerLocked(conversationId: string, agentsReady: boolean): boolean {
+  const ready = useComposerDrafts((state) => state.ready);
+  const unreadable = useComposerDrafts((state) => state.unreadable.includes(conversationId));
+  return !agentsReady || !ready || unreadable;
+}

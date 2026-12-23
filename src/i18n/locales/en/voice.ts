@@ -64,7 +64,6 @@ export const voice: typeof reference = {
   models: "Voice models",
   modelsDescription: "The dictation model and Alfred’s voice are chosen in AI models.",
   chooseModels: "Choose models…",
-  voiceDescription: "Dictation on the Agent page, reading replies aloud, and a voice offered to workspace pages.",
   enable: "Turn on voice",
   enableDescription:
     "When on, Alfred’s voice loads at startup (≈ 3 GB of memory) to answer without delay. When off, nothing runs.",
@@ -80,11 +79,9 @@ export const voice: typeof reference = {
   stop: "Stop",
   listen: "Play a sample",
   qwenMissing: "Alfred’s voice is not installed: in the meantime, the system voice speaks.",
-  notificationsDescription: "Notifications sent by the pages and functions of the workspace.",
   readNotifications: "Read notifications aloud",
   readNotificationsDescription:
     "The title and text of each notification are read, except during dictation or another reading.",
-  agentDescription: "The voice on the Agent page and in the bubble.",
   readReplies: "Read replies to dictated requests",
   readRepliesDescription:
     "Alfred says only what matters, in one or two sentences: never a draft, a table or code. The full text stays in the conversation. Reopening the microphone or Escape stops the voice.",

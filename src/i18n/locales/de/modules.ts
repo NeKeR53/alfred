@@ -567,8 +567,6 @@ export const modules: typeof reference = {
     usedBy: "Genutzt von",
     status: "Status",
     tested: "Letzter Test",
-    description:
-      "Der Tresor und die Konten der Dienste, für alle Module. Die Geheimnisse bleiben im Schlüsselbund dieses Computers.",
     itemName: { one: "Konto oder Schlüssel", other: "Konten und Schlüssel" },
     allTypes: "Alle Typen",
     module: "Modul",

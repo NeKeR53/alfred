@@ -973,10 +973,13 @@ export class FakeBackend {
             .toLowerCase()
             .replace(/[^a-z0-9]+/g, "-"),
       );
+      // Une fiche existante garde les champs absents, comme `agent_roster.rs`.
+      const previous = args.existing ? this.roster.find((agent) => (agent as { id: string }).id === id) : undefined;
       const card = {
         instructions: "",
         skills: [],
         triggers: [],
+        ...previous,
         ...args,
         id,
         builtIn: false,

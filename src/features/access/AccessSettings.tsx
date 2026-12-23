@@ -87,7 +87,7 @@ function useGrantsSection(snapshot: Snapshot | null): SettingsSection {
   return {
     id: "grants",
     title: t.access.grantsTitle,
-    description: t.access.grantsDescription,
+    hint: t.access.grantsDescription,
     // Une relecture en échec garde les accès déjà lus, et le dit.
     content: grants.error ? (
       <>
@@ -126,7 +126,7 @@ function useFoldersSection(snapshot: Snapshot | null): SettingsSection {
   const base = {
     id: "folders",
     title: t.access.foldersTitle,
-    description: t.access.foldersDescription,
+    hint: t.access.foldersDescription,
   };
   const failure = folders.error ? (
     <Alert announce tone="danger" title={t.access.foldersReadFailed}>

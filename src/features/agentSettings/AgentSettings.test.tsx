@@ -287,7 +287,7 @@ it("valide la commande de l’éditeur comme OneApp", () => {
 it("nomme les harnais, sans les confondre avec les agents d’Alfred, et ne liste plus les skills", async () => {
   renderAgent();
   expect(await screen.findByRole("heading", { name: "Harnais" })).toBeInTheDocument();
-  expect(screen.getByText(/Les programmes qui font tourner vos agents/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Les programmes qui font tourner vos agents/ })).toBeInTheDocument();
   expect(screen.queryByText(/[Aa]gents? installés?/)).toBeNull();
   // Les skills ont leur rubrique (Réglages → Skills) : rien ne les lit ici.
   expect(screen.queryByRole("heading", { name: /^Skills/ })).toBeNull();

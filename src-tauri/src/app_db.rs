@@ -1,10 +1,61 @@
 //! Base d’Alfred, hors de l’espace : ce que l’agent ne doit pas pouvoir modifier en éditant un fichier (accords de
 //! permission), et ce qui est propre au poste (réglages, journal, index des conversations).
 
+use std::path::{Path, PathBuf};
+
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 
 use crate::error::AppResult;
+
+/// Ouvre la base du poste. Un fichier abîmé (arrêt brutal du poste, copie interrompue) n’empêche plus Alfred de
+/// s’ouvrir : il est mis de côté, jamais effacé, et une base neuve prend sa place. Rend alors où il est gardé. Une autre
+/// panne (disque plein, base verrouillée, droits) ne dit rien du fichier : il reste en place et l’erreur remonte.
+pub fn open(path: &Path) -> AppResult<(Connection, Option<PathBuf>)> {
+    let failure = match ready(path) {
+        Ok(db) => return Ok((db, None)),
+        Err(error) => error,
+    };
+    if !is_damaged(path) {
+        return Err(failure);
+    }
+    let kept = set_aside(path)?;
+    Ok((ready(path)?, Some(kept)))
+}
+
+/// Base ouverte, à jour, et dont les réglages se lisent.
+fn ready(path: &Path) -> AppResult<Connection> {
+    let db = Connection::open(path)?;
+    migrate(&db)?;
+    let mut settings = db.prepare("SELECT value FROM settings")?;
+    settings.query_map([], |row| row.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+    drop(settings);
+    Ok(db)
+}
+
+/// SQLite dit-il que le contenu du fichier est abîmé ?
+fn is_damaged(path: &Path) -> bool {
+    use rusqlite::ErrorCode::{DatabaseCorrupt, NotADatabase};
+    match Connection::open(path).and_then(|db| db.query_row("PRAGMA quick_check(1)", [], |row| row.get::<_, String>(0))) {
+        Ok(answer) => answer != "ok",
+        Err(error) => matches!(error.sqlite_error_code(), Some(DatabaseCorrupt | NotADatabase)),
+    }
+}
+
+/// Renomme la base abîmée, avec ses fichiers `-wal` et `-shm` : eux d’abord, une base neuve ne doit pas les lire.
+fn set_aside(path: &Path) -> AppResult<PathBuf> {
+    let kept = path.with_file_name(format!("alfred-abime-{}.sqlite", chrono::Local::now().format("%Y-%m-%d-%H%M%S")));
+    let beside = |path: &Path, suffix: &str| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        PathBuf::from(name)
+    };
+    for suffix in ["-wal", "-shm"] {
+        crate::best_effort::missing_ok(std::fs::rename(beside(path, suffix), beside(&kept, suffix)))?;
+    }
+    std::fs::rename(path, &kept)?;
+    Ok(kept)
+}
 
 pub fn migrate(db: &Connection) -> AppResult<()> {
     db.execute_batch(
@@ -379,5 +430,58 @@ mod tests {
         revoke_resource(&db, space, "function:semaine/total").unwrap();
         assert!(!is_granted(&db, space, "page:semaine/menu", "function:semaine/total").unwrap());
         assert!(is_granted(&db, space, "page:semaine/menu", "function:recettes-ajouts/compter").unwrap());
+    }
+
+    /// Une base abîmée fermait Alfred à chaque lancement (« Failed to setup app »). Elle est gardée telle quelle.
+    #[test]
+    fn a_damaged_database_is_set_aside_and_a_new_one_opens() {
+        let kept_ones = |dir: &Path| {
+            std::fs::read_dir(dir).unwrap().filter(|entry| entry.as_ref().unwrap().file_name().to_string_lossy().starts_with("alfred-abime-")).count()
+        };
+        let garbage = |path: &Path| std::fs::write(path, b"ceci n\xE2\x80\x99est pas une base ".repeat(400)).unwrap();
+        // Les pages du schéma et des tables remplies de zéros, l’en-tête intact : ce que laisse une coupure de courant.
+        let zeroed = |path: &Path| {
+            let (db, _) = open(path).unwrap();
+            set_setting(&db, "app.locale", &serde_json::json!("en")).unwrap();
+            db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
+            drop(db);
+            let mut bytes = std::fs::read(path).unwrap();
+            bytes[100..].fill(0);
+            std::fs::write(path, bytes).unwrap();
+        };
+        for damage in [&garbage as &dyn Fn(&Path), &zeroed] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("alfred.sqlite");
+            damage(&path);
+            let before = std::fs::read(&path).unwrap();
+            let state = crate::state::AppState::new(dir.path()).unwrap();
+            let kept = state.damaged_db.clone().expect("l’utilisateur sera prévenu");
+            assert_eq!(std::fs::read(kept).unwrap(), before, "le fichier abîmé est gardé tel quel");
+            set_setting(&state.app_db.lock().unwrap(), "essai", &serde_json::json!(1)).unwrap();
+            drop(state);
+            // Au lancement suivant : la base neuve, sans rien mettre de côté.
+            let (db, damaged) = open(&path).unwrap();
+            assert_eq!(damaged, None);
+            assert_eq!(get_setting(&db, "essai").unwrap(), Some(serde_json::json!(1)));
+            assert_eq!(kept_ones(dir.path()), 1);
+        }
+    }
+
+    /// Une panne qui ne vient pas du contenu ne met rien de côté.
+    #[test]
+    fn another_failure_leaves_the_database_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("alfred.sqlite");
+        drop(open(&path).unwrap());
+        // Une table d’une autre forme : la mise à jour échoue, le fichier est sain.
+        Connection::open(&path).unwrap().execute_batch("DROP TABLE settings; CREATE TABLE settings (autre TEXT);").unwrap();
+        assert!(open(&path).is_err());
+        assert!(path.is_file());
+        // Un dossier à la place du fichier.
+        let other = dir.path().join("dossier.sqlite");
+        std::fs::create_dir(&other).unwrap();
+        assert!(open(&other).is_err());
+        assert!(other.is_dir());
+        assert!(!std::fs::read_dir(dir.path()).unwrap().any(|entry| entry.unwrap().file_name().to_string_lossy().starts_with("alfred-abime-")));
     }
 }

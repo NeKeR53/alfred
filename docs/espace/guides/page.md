@@ -254,7 +254,14 @@ Une page plate (des lignes de texte, une carte seule dans un grand vide, un éta
 | Ce que tu montres | Prends | Pas |
 |---|---|---|
 | Une vue d’ensemble chiffrée | Une `Table` compacte dans une `PageSection` : une ligne par chiffre, sa valeur typée, un clic ouvre la liste qu’il compte | Des tuiles ou des cartes de chiffres, un chiffre dans un `Text`, « … » à la place d’une valeur |
-| Une évolution, une comparaison de quantités | `Chart` (barres, lignes) dans une `PageSection` | Une librairie de graphiques, un tableau de chiffres |
+| Une évolution, une comparaison de quantités | `Chart` dans une `PageSection`. Une seule série : `figure` (le total et son évolution, dans le graphique) et `reference` (la période d’avant) ; la section n’a alors qu’un `label` | Une librairie de graphiques, un tableau de chiffres, un titre qui répète le chiffre |
+| Un classement (clients, pages, dépôts) | `BarList` : dix lignes au plus, `onOpen` ouvre l’élément | Une `Table` triée de deux colonnes |
+| Une part d’un tout (« 29 devis acceptés sur 48 ») | `UnitGrid` | Un pourcentage en texte |
+| Ce qui compose un total (un devis, un espace disque) | `Breakdown` ; dans un panneau, `breakdown` d’une section du `Drawer` | Une liste de montants |
+| Où l’on en est entre deux dates | `DateScale` ; dans un panneau, `deadline` d’une section du `Drawer` | Deux dates en texte |
+| La répartition d’une collection entre ses états | `states` de `ListPage` ; hors d’elle, `StateBar`. Elle filtre d’un clic | Un filtre « État », des compteurs en texte |
+| Ce qui attend une réponse | `DecisionList` : une ou deux actions par ligne, réglées sur place | Une liste qui renvoie ailleurs |
+| Une création qui part d’une question | `StartPrompt`, puis `ChatComposer` | Un long formulaire vide |
 | Des éléments suivis un par un (jobs, déploiements, comptes, serveurs) | `ListPage` : une ligne par élément, colonnes d’état (`type: "status"`), dernière exécution (`relative`), détail dans le panneau | Une grille de blocs encadrés ou de cartes, des `Stack` de `Text` alignés à la main |
 | Une collection | `ListPage` sur toute la page, colonnes typées (`status`, `relative`, `money`, `duration`…), `search`, `filters`, `empty` | Une `Table` seule dans une `Page`, une `List` sans recherche |
 | Une courte liste dans un bloc | `List` (`title`, `subtitle`, `meta`, `status`) ou `Table density="compact"` | Des lignes de `Text` |
@@ -270,7 +277,8 @@ Une page plate (des lignes de texte, une carte seule dans un grand vide, un éta
 
 Règles qui donnent du relief :
 - **Deux ou trois blocs par rangée.** Un bloc seul sur une rangée large laisse du vide : mets-le à côté d’un bloc de même rang, ou donne la page entière au gabarit.
-- **Un titre et une description courte** par bloc : ils disent ce que le bloc montre et sur quelle période.
+- **Un nom s’écrit une fois.** Un titre court par bloc, et rien dessous : aucune phrase sous un titre, aucun titre répété, aucun texte de remplissage, aucun état inutile. Un bloc qui se comprend seul n’a pas de titre : `label` le nomme pour le lecteur d’écran. `meta` dit un fait court à côté du titre (« 7 jours ») ; `hint` explique dans l’info-bulle d’un « ? », seulement si l’explication apprend quelque chose.
+- **Un visuel avant un texte.** Une quantité, une part, une durée se dessinent (tableau ci-dessus) avant de s’écrire.
 - **Des tons d’état cohérents** dans toute la page : le même `StatusMap` pour les mêmes états.
 - **Des icônes Lucide** sur les actions et les entrées du menu, qui disent le geste (`play`, `refresh-cw`, `download`).
 - **Une icône d’arrêt pleine** : « Arrêter » prend `<Square fill="currentColor" />` ou `CircleStop`. Un `Square` vide se lit comme une case à cocher : `check` le refuse sur une action ou un bouton d’arrêt (D-437).

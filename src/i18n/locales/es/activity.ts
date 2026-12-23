@@ -5,7 +5,6 @@ const plural = (count: number, one: string, many: string) => (count === 1 ? one 
 
 export const activity: typeof reference = {
   title: "Actividad",
-  tracked: (count: number) => `${count} ${plural(count, "elemento seguido", "elementos seguidos")}`,
   running: "Ejecución en curso",
   lastDurations: (count: number) => `Duración de las ${count} últimas ejecuciones`,
   lastDurationsRange: (count: number, from: string, to: string) =>
@@ -41,10 +40,6 @@ export const activity: typeof reference = {
   freshnessNotChanged: "La frescura no ha cambiado",
   stateUndeclared: "Su módulo ya no declara este estado.",
 
-  filterAll: "Todo",
-  filterFail: (count: number) => `Con error (${count})`,
-  filterRun: (count: number) => `En curso (${count})`,
-  filterReview: (count: number) => `Por validar (${count})`,
   emptyInModule: (module: string) => `Nada se ejecuta solo en ${module}`,
   empty: "Nada se ejecuta solo",
   emptyDescription:
@@ -52,8 +47,6 @@ export const activity: typeof reference = {
   createAutomation: "Crear una automatización",
   noneInState: "Ningún elemento en este estado",
   seeAll: "Ver todo",
-  footerFailed: (count: number) => `${count} con error`,
-  footerReview: (count: number) => `${count} por validar`,
   updated: (when: string) => `actualizado ${when}`,
   stateFilter: "Estado",
   filter: "Filtro",
@@ -83,6 +76,16 @@ export const activity: typeof reference = {
     sync: (error: string) => `la compartición en equipo (${error})`,
   },
 
+  /** Les mêmes états, au pluriel : la barre d’états en compte les éléments. */
+  states: {
+    fail: "Con error",
+    review: "Por validar",
+    run: "En curso",
+    ok: "Correctas",
+    waiting: "Planificadas",
+    paused: "En pausa",
+    idle: "Nunca ejecutadas",
+  },
   status: {
     ok: "Correcta",
     fail: "Con error",

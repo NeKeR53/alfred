@@ -5,11 +5,11 @@
  */
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { clipboardImages, isLongPaste as isLongChatText } from "socle-ui";
+import { ChatDock, clipboardImages, isLongPaste as isLongChatText } from "socle-ui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Snapshot } from "../../lib/types";
 import { useShell } from "../../shell/store";
-import { Composer, mergeIntoDraft, numberPastes } from "./Composer";
+import { Composer, ComposerNotices, ConversationOptions, mergeIntoDraft, numberPastes } from "./Composer";
 import {
   blankDraft,
   DRAFTS_KEY,
@@ -23,7 +23,7 @@ import {
 import { ATTACHMENT_LIMIT_MESSAGE, checkAttachmentLimits, saveBlobs } from "./files";
 import { clearReferenceCatalogs } from "./lib/composerReferences";
 import type { Conversation, QueuedMessage, UserMessage } from "./model";
-import { queuedPreview } from "./QueueList";
+import { ConversationQueue, queuedPreview } from "./QueueList";
 import { render } from "./socle.test-helper";
 import { useAgents } from "./store";
 
@@ -105,6 +105,19 @@ function paste(target: HTMLElement, text: string) {
   });
 }
 
+/** Le pied de la page Agent : encarts, file posée sur la saisie, saisie et ses réglages. */
+function Footer({ id, responding = false }: { id: string; responding?: boolean }) {
+  return (
+    <>
+      <ComposerNotices conversationId={id} />
+      <ChatDock queue={<ConversationQueue conversationId={id} />}>
+        <Composer conversation={conversation(id)} responding={responding} />
+      </ChatDock>
+      <ConversationOptions conversation={conversation(id)} responding={responding} />
+    </>
+  );
+}
+
 describe("brouillons", () => {
   it("chaque conversation garde son brouillon, enregistré et relu au redémarrage", async () => {
     const user = userEvent.setup();
@@ -138,7 +151,7 @@ describe("brouillons", () => {
   it("un brouillon illisible verrouille la saisie, avec « Réessayer » et « Supprimer le brouillon »", async () => {
     native.settings.set(DRAFTS_KEY, { a: { version: 9 }, b: serializeDraft({ ...blankDraft, text: "Gardé" }) });
     const user = userEvent.setup();
-    render(<Composer conversation={conversation("a")} responding={false} />);
+    render(<Footer id="a" />);
     expect(await screen.findByText("Le brouillon enregistré de cette conversation est illisible.")).toBeVisible();
     const input = screen.getByRole("textbox", { name: /^Message à / });
     expect(input).toHaveAttribute("aria-disabled", "true");
@@ -159,7 +172,7 @@ describe("brouillons", () => {
       return base?.(command, args);
     });
     const user = userEvent.setup();
-    render(<Composer conversation={conversation("a")} responding={false} />);
+    render(<Footer id="a" />);
     expect(
       await screen.findByText("Les brouillons n’ont pas pu être chargés. Réessayez avant de saisir un message."),
     ).toBeVisible();
@@ -343,7 +356,7 @@ describe("envoi", () => {
     const send = vi.fn(async () => undefined);
     useAgents.setState({ stop, send } as never);
     const user = userEvent.setup();
-    render(<Composer conversation={conversation("a")} responding />);
+    render(<Footer id="a" responding />);
     const input = await editor();
     await user.click(input);
     await user.keyboard("{Escape}");
@@ -440,7 +453,7 @@ describe("file d’attente", () => {
         },
       },
     });
-    render(<Composer conversation={conversation("a")} responding />);
+    render(<Footer id="a" responding />);
     // MessageQueue : une région « 2 messages en file », décrite par le moment du départ.
     const queue = screen.getByRole("region", { name: "2 messages en file" });
     expect(queue).toHaveAccessibleDescription(/part à la fin de l.étape en cours/);
@@ -449,7 +462,7 @@ describe("file d’attente", () => {
     expect(rows[0]).toHaveTextContent("$relireVérifie la page");
     expect(rows[1]).toHaveTextContent("Texte collé");
     expect(within(queue).getByRole("button", { name: "Envoyer le message 2 maintenant" })).toBeInTheDocument();
-    // Pile (D-443 de Socle) : pas de poignée, la carte entière se glisse.
+    // Pas de poignée : la ligne entière se tire.
     expect(within(queue).queryByRole("button", { name: /Déplacer le message/ })).toBeNull();
     expect(queuedPreview(item("q3", { attachments: [{ path: "/a", name: "a" }] }).message)).toBe(
       "Analyse les fichiers joints.",
@@ -480,8 +493,8 @@ describe("file d’attente", () => {
         },
       },
     } as never);
-    render(<Composer conversation={conversation("a")} responding />);
-    // La saisie se déverrouille au chargement des brouillons : la pile aussi.
+    render(<Footer id="a" responding />);
+    // La saisie se déverrouille au chargement des brouillons : la file aussi.
     await waitFor(() => expect(screen.getByRole("button", { name: "Envoyer le message 1 maintenant" })).toBeEnabled());
     const card = within(screen.getByRole("region", { name: /en file/ })).getAllByRole("listitem")[0];
     fireEvent.keyDown(card, { key: "ArrowDown", altKey: true });
@@ -490,7 +503,7 @@ describe("file d’attente", () => {
     expect(rows[0]).toHaveTextContent("Second");
   });
 
-  it("la file est une pile au-dessus du cadre de la saisie, et un message part tout de suite", async () => {
+  it("la file est posée sur la saisie, et un message part tout de suite", async () => {
     const sendQueuedNow = vi.fn(async () => undefined);
     useAgents.setState({
       sendQueuedNow,
@@ -503,13 +516,12 @@ describe("file d’attente", () => {
         },
       },
     });
-    render(<Composer conversation={conversation("a")} responding />);
+    render(<Footer id="a" responding />);
     const queue = screen.getByRole("region", { name: /en file/ });
-    // Hors du cadre de ChatComposer, juste au-dessus (queuePlacement="above").
+    // Avant la saisie, dans le même tenant (`ChatDock`, D-742).
     const input = screen.getByRole("textbox", { name: /^Message à / });
-    const frame = queue.nextElementSibling;
-    expect(frame?.contains(input)).toBe(true);
-    expect(frame?.contains(queue)).toBe(false);
+    expect(queue.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(queue.closest("[data-chat-dock]")?.contains(input)).toBe(true);
     // ↑ le fait partir tout de suite.
     const sendNow = within(queue).getByRole("button", { name: "Envoyer le message 1 maintenant" });
     await waitFor(() => expect(sendNow).toBeEnabled());
@@ -517,7 +529,7 @@ describe("file d’attente", () => {
     expect(sendQueuedNow).toHaveBeenCalledWith("a", "q1");
   });
 
-  it("clic sur le texte : modification sur place ; pas pour un message avec pièces jointes ou pastilles", async () => {
+  it("« Modifier » change le texte sur place ; pas pour un message avec pièces jointes ou pastilles", async () => {
     const editQueued = vi.fn();
     useAgents.setState({
       editQueued,
@@ -537,20 +549,18 @@ describe("file d’attente", () => {
         },
       },
     } as never);
-    render(<Composer conversation={conversation("a")} responding />);
+    render(<Footer id="a" responding />);
     await waitFor(() => expect(screen.getByRole("button", { name: "Envoyer le message 1 maintenant" })).toBeEnabled());
-    const list = within(screen.getByRole("region", { name: /en file/ }).querySelector("ol") as HTMLElement);
-    fireEvent.click(list.getByText("Avec fichier"));
-    fireEvent.click(list.getByText("Vérifie"));
-    expect(screen.queryByRole("textbox", { name: /Modifier le message/ })).toBeNull();
-    fireEvent.click(list.getByText("Corriger ceci"));
+    expect(screen.getByRole("button", { name: "Modifier le message 2" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Modifier le message 3" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Modifier le message 1" }));
     const field = screen.getByRole("textbox", { name: "Modifier le message 1" });
     fireEvent.change(field, { target: { value: "Corriger cela" } });
     fireEvent.keyDown(field, { key: "Enter" });
     expect(editQueued).toHaveBeenCalledWith("a", "q1", "Corriger cela");
   });
 
-  it("un message en train de partir quitte la pile", () => {
+  it("un message en train de partir quitte la file", () => {
     useAgents.setState({
       runtime: {
         a: {
@@ -561,14 +571,14 @@ describe("file d’attente", () => {
         },
       },
     });
-    render(<Composer conversation={conversation("a")} responding />);
+    render(<Footer id="a" responding />);
     const queue = screen.getByRole("region", { name: "1 message en file" });
     expect(within(queue).getAllByRole("listitem")).toHaveLength(1);
     expect(queue).not.toHaveTextContent("Part");
   });
 
   it("pendant une réponse : « Arrêter l’agent », pas d’aide des raccourcis sous la barre, modèle modifiable", async () => {
-    render(<Composer conversation={conversation("a")} responding />);
+    render(<Footer id="a" responding />);
     expect(screen.getByRole("button", { name: "Arrêter" })).toHaveAttribute("aria-keyshortcuts", "Escape");
     // Il prend la place de l’envoi : pas de flèche grisée à côté (socle-ui D-653).
     expect(screen.queryByRole("button", { name: /^Envoyer/ })).toBeNull();
@@ -606,7 +616,7 @@ describe("relances prévues", () => {
         return [{ id: "w1", label: "la compilation", deadline: Date.UTC(2026, 10, 24, 17), status: "waiting" }];
       return base?.(command, args);
     });
-    render(<Composer conversation={conversation("a")} responding={false} />);
+    render(<Footer id="a" />);
     expect(await screen.findByText(/^Relance à la fin de la compilation · au plus tard /)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Annuler la relance" }));
     expect(native.invoke).toHaveBeenCalledWith("agents.watches.cancel", { id: "w1" });

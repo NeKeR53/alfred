@@ -158,7 +158,7 @@ export interface ConversationView {
   at: number;
 }
 
-/** Onglet « Détails » du panneau de droite : le suivi de la conversation (modifications, plan, tâches). */
+/** Onglet « Suivi » du panneau de droite : ce qui tourne, ce qui arrive, ce qui a été produit. */
 export const DETAILS_TAB = "details";
 
 export interface Conversation {

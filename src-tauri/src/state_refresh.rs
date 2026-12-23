@@ -59,6 +59,12 @@ pub const DEFAULT_MAX_AGE: Duration = Duration::from_secs(600);
 /// « Jamais » : une échéance lointaine.
 const FAR: Duration = Duration::from_secs(86_400 * 365);
 
+/// Une période déclarée, en secondes. Une valeur démesurée (`every: 9e18` pour dire « jamais ») vaut [`FAR`] : ajoutée
+/// à une heure, elle déborderait.
+fn period(seconds: u64) -> Duration {
+    Duration::from_secs(seconds.min(FAR.as_secs())).max(MIN_EVERY)
+}
+
 struct Subscription {
     target: StateTarget,
     /// Qui s’abonne : `page module/page`, `fonction module/fonction`.
@@ -104,9 +110,7 @@ impl Status {
 /// (`maxAge`), sinon sa période (`refresh.every`), sinon [`DEFAULT_MAX_AGE`].
 pub(crate) fn max_age(target: &StateTarget) -> Duration {
     crate::states_disk::override_of(&target.scope.space, &target.name())
-        .map(Duration::from_secs)
-        .unwrap_or_else(|| provider_max_age(&target.declared))
-        .max(MIN_EVERY)
+        .map_or_else(|| provider_max_age(&target.declared), period)
 }
 
 /// Âge maximal choisi par le fournisseur.
@@ -114,9 +118,7 @@ pub(crate) fn provider_max_age(declared: &crate::space::StateDecl) -> Duration {
     declared
         .max_age
         .or(declared.refresh.as_ref().map(|refresh| refresh.every))
-        .map(Duration::from_secs)
-        .unwrap_or(DEFAULT_MAX_AGE)
-        .max(MIN_EVERY)
+        .map_or(DEFAULT_MAX_AGE, period)
 }
 
 /// Dans combien de temps la cible est à relire, d’après sa dernière lecture réussie (`checked`, ms). Vide ou
@@ -130,9 +132,9 @@ fn due_in(target: &StateTarget, checked: Option<u64>) -> Duration {
     }
     match &target.declared.refresh {
         Some(refresh) => {
-            let every = Duration::from_secs(refresh.every).max(MIN_EVERY);
-            let period = if age < every { every - age } else { every };
-            period.min(max_age - age)
+            let every = period(refresh.every);
+            let left = if age < every { every - age } else { every };
+            left.min(max_age - age)
         }
         None => FAR,
     }
@@ -453,7 +455,7 @@ async fn run(state: &Arc<AppState>, space: &Space, target: &StateTarget, functio
         crate::states::announce(state, space, changes);
         Ok(())
     });
-    let every = policy.as_ref().map(|refresh| Duration::from_secs(refresh.every).max(MIN_EVERY));
+    let every = policy.as_ref().map(|refresh| period(refresh.every));
     finish(state, target, &reference, started, every, outcome);
 }
 
@@ -1127,5 +1129,30 @@ mod tests {
         }
         let problems = crate::function_results::state_problems(&space, "jira");
         assert!(problems.iter().any(|problem| problem["function"] == json!("noter") && problem["problem"].as_str().unwrap().contains("`touches`")), "{problems:?}");
+    }
+
+    /// `every: 9223372036854775807` pour dire « jamais » : l’échéance débordait et fermait Alfred.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_huge_period_means_never() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, space) = setup(dir.path());
+        let mut jira = space.module("jira").unwrap();
+        jira.states[0].refresh.as_mut().unwrap().every = u64::MAX;
+        space.write_module(&jira).unwrap();
+        let subject = page("jira", "liste");
+        let args = json!({ "subject": subject, "name": "jira/tickets-du-filtre", "params": { "jql": "assignee = moi" } });
+        let target = crate::states::state_target(&state, &space, &subject, &args).unwrap();
+        subscribe(target.clone(), "page jira/liste", PAGE_TTL);
+        for _ in 0..50 {
+            passage(&state).await;
+            if passages(&space) == "1" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(passages(&space), "1");
+        // La valeur est connue : l’échéance se recalcule sans déborder.
+        Status::for_target(&target);
+        assert!(!is_stale(&target));
     }
 }

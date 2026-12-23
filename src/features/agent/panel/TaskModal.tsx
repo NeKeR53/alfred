@@ -126,7 +126,9 @@ function AgentCourse({
       {activities.length ? (
         <ActivityGroup
           items={activities.flatMap((activity) => activityItems(turnActivity(task, activity)))}
-          groupAbove={0}
+          isRunning={running}
+          startedAt={task.startedAt}
+          {...(task.endedAt ? { durationMs: task.endedAt - task.startedAt } : {})}
           defaultExpanded
         />
       ) : null}
@@ -135,7 +137,7 @@ function AgentCourse({
       ) : running || activities.length ? null : (
         <EmptyState title={t.agent.tasks.noCourse} description={t.agent.tasks.noCourseDescription} />
       )}
-      {running ? <WorkStatus label={t.agent.states.working} startedAt={task.startedAt} /> : null}
+      {running && !activities.length ? <WorkStatus startedAt={task.startedAt} /> : null}
     </>
   );
 }

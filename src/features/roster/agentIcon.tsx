@@ -86,8 +86,8 @@ export const AGENT_ICONS: Record<string, LucideIcon> = {
 /** Un dessin d’icône, à la taille du texte sans `size`. */
 export type AgentGlyph = ComponentType<{ size?: number; "aria-hidden"?: "true" }>;
 
-/** Le visage d’Alfred, partout le même : sans nom, il est décoratif. */
-const AlfredGlyph: AgentGlyph = ({ size }) => <Tuxedo {...(size === undefined ? {} : { size })} />;
+/** Le visage d’Alfred, partout le même : sans nom, il est décoratif. Sans enveloppe : un composant monté, pas deux. */
+const AlfredGlyph: AgentGlyph = Tuxedo;
 
 /** Icône d’un agent ; `icon` : celle que le cœur donne pour sa fiche. */
 export function agentIconOf(id: string, icon?: string | null): AgentGlyph {

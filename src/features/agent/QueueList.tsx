@@ -1,14 +1,17 @@
 /**
- * Messages en attente : `MessageQueue` `stack` de Socle, au-dessus de la saisie, dans le style du suivi du plan (D-443,
- * D-650). Au repos, une ligne : le prochain message à partir et « +N » ; au survol, la liste grandit vers le haut, une
- * ligne par message, avec ses pastilles de références. On glisse une ligne pour la déplacer, on clique son texte pour le
- * modifier sur place, ↑ l’envoie tout de suite, × la retire. Seul ⌘/Ctrl+Entrée met un message ici ; un message en
- * train de partir (Entrée) n’y passe jamais : le relevé le montre, en pointillés.
+ * Messages en attente : `MessageQueue` de Socle, posé sur la saisie, sous le plan (D-744). Une ligne par message, avec
+ * ses pastilles de références ; envoyer maintenant, modifier sur place et retirer sont toujours visibles, et la ligne se
+ * tire pour changer l’ordre. Seul ⌘/Ctrl+Entrée met un message ici ; un message en train de partir (Entrée) n’y passe
+ * jamais : le relevé le montre, en pointillés.
  */
 import { MessageQueue } from "socle-ui";
 import { messages } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
+import { notify } from "../../shell/notifications";
+import { useComposerLocked } from "./drafts";
 import { mentionReferences } from "./lib/composerReferences";
 import type { QueuedMessage } from "./model";
+import { useAgents } from "./store";
 
 /**
  * Aperçu d’un message en file, comme dans OneApp : son texte, « Texte collé » pour un collage seul, sinon le texte
@@ -26,7 +29,7 @@ function queuedEditable(message: QueuedMessage["message"]): boolean {
 }
 
 /**
- * Modifiable sur place, dans la pile : le texte seul change, donc pas un message à pastilles (leurs positions ne
+ * Modifiable sur place, dans la file : le texte seul change, donc pas un message à pastilles (leurs positions ne
  * suivraient pas le texte), ni un message avec pièces jointes ou texte collé.
  */
 function queuedTextEditable(message: QueuedMessage["message"]): boolean {
@@ -57,7 +60,6 @@ export function QueueList({
   };
   return (
     <MessageQueue
-      variant="stack"
       items={waiting.map(({ id, message }) => ({
         id,
         text: queuedPreview(message),
@@ -77,6 +79,38 @@ export function QueueList({
       onRemove={run(onRemove)}
       onSendNow={run(onSendNow)}
       isDisabled={disabled}
+    />
+  );
+}
+
+const NO_QUEUE: QueuedMessage[] = [];
+
+/** File d’une conversation, reliée au store ; rien quand aucun message n’attend. */
+export function ConversationQueue({ conversationId }: { conversationId: string }) {
+  const queue = useAgents((state) => state.runtime[conversationId]?.queued) ?? NO_QUEUE;
+  const unqueue = useAgents((state) => state.unqueue);
+  const sendQueuedNow = useAgents((state) => state.sendQueuedNow);
+  const reorderQueued = useAgents((state) => state.reorderQueued);
+  const editQueued = useAgents((state) => state.editQueued);
+  const agentsReady = useAgents((state) => state.ready);
+  const locked = useComposerLocked(conversationId, agentsReady);
+  const failed = (title: string, error: unknown) => notify({ title, description: errorMessage(error), tone: "error" });
+  return (
+    <QueueList
+      queue={queue}
+      disabled={locked}
+      onChangeText={(item, text) => {
+        try {
+          editQueued(conversationId, item.id, text);
+        } catch (error) {
+          failed(messages().agent.composer.notEdited, error);
+        }
+      }}
+      onRemove={(item) => unqueue(conversationId, item.id)}
+      onSendNow={(item) =>
+        void sendQueuedNow(conversationId, item.id).catch((error) => failed(messages().agent.transcript.notSent, error))
+      }
+      onReorder={(ids) => reorderQueued(conversationId, ids)}
     />
   );
 }

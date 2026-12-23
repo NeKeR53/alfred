@@ -1,7 +1,6 @@
 // En premier, avant react-dom : rendus par composant et relevés du moniteur de performance (Ctrl+K).
 import "./shell/performance/reactRenderTracker";
 import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
 import { SocleProvider } from "socle-ui";
 import "socle-ui/base.css";
 import "socle-ui/styles.css";
@@ -9,8 +8,8 @@ import { App } from "./App";
 import { accentColor } from "./runtime/accent";
 import { useAppearanceStore } from "./shell/appearance";
 import { bindDevtoolsShortcut } from "./shell/devtools";
+import { createWindowRoot } from "./shell/lastResort";
 import { bindRefreshShortcut } from "./shell/refreshShortcut";
-import { rootErrorOptions } from "./shell/rootErrors";
 import { notifications, soclePlatform, socleStorageKey, useWindowControls, useWindowFullscreen } from "./shell/socle";
 import { useShell } from "./shell/store";
 
@@ -51,7 +50,7 @@ bindRefreshShortcut();
 
 const root = document.getElementById("root");
 if (root) {
-  createRoot(root, rootErrorOptions).render(
+  createWindowRoot(root).render(
     <StrictMode>
       <Root />
     </StrictMode>,

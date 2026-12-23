@@ -127,7 +127,7 @@ function useLiveSection(): SettingsSection {
   return {
     id: "pillLive",
     title: p.live,
-    description: p.liveDescription,
+    hint: p.liveDescription,
     settings: [
       {
         id: "liveSilence",
@@ -179,7 +179,7 @@ function usePillSection(): SettingsSection {
   return {
     id: "pill",
     title: p.title,
-    description: p.description,
+    hint: p.description,
     settings: [
       {
         id: "pillActivities",

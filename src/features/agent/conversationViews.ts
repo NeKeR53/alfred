@@ -2,8 +2,11 @@
  * Vues de conversation : les éléments qu’un module montre à droite d’une conversation Alfred, ouverts par l’agent
  * (`alfred view open`) ou par l’utilisateur, d’un lien de l’agent (`lib/viewLinks.ts`).
  *
+ * Le même panneau montre un fichier de l’agent (`openFileTab`) et la fiche de l’agent (`toggleAgentProfile`), ouverts par
+ * l’utilisateur : des onglets comme les autres, sans module.
+ *
  * Le cœur vérifie la vue, puis demande à l’interface de l’ouvrir (`agent:view`). Chaque élément a sa clé et son onglet
- * dans le panneau de droite, après « Détails » ; ils sont enregistrés avec la conversation (`Conversation.views`) et
+ * dans le panneau de droite, après « Suivi » ; ils sont enregistrés avec la conversation (`Conversation.views`) et
  * reviennent quand on la rouvre. Les données d’un élément arrivent dans son cadre comme la sélection de son hôte,
  * `conversation:<id>:<clé>` (`useConversationView` du SDK) ; un nouvel envoi sous la même clé les remplace sur place.
  */
@@ -14,13 +17,19 @@ import { errorMessage } from "../../lib/errors";
 import { type FrameIdentity, frameServices, publishSelection } from "../../shell/frameBridge";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { showOnAgentPage } from "./agentsWindow";
+import { isAgentsWindow, showOnAgentPage } from "./agentsWindow";
+import { conversationFileName, conversationFilePath } from "./lib/conversationFileKinds";
 import { type ViewLink, viewFromLink } from "./lib/viewLinks";
 import { type ConversationHeader, type ConversationView, DETAILS_TAB } from "./model";
 import { useAgents } from "./store";
 
 /** Onglets d’éléments par conversation, au plus : au-delà, le plus ancien part. */
 export const MAX_VIEWS = 20;
+
+/** Vues d’Alfred lui-même, sans module : un fichier de l’agent, sa fiche. Une vue de module s’écrit `module/vue`. */
+export const FILE_VIEW = "alfred:file";
+export const PROFILE_VIEW = "alfred:profile";
+const isOwn = (view: ConversationView) => view.view === FILE_VIEW || view.view === PROFILE_VIEW;
 
 /** Hôte du cadre d’un élément : sa sélection porte les données de l’élément. */
 export const viewHost = (conversation: string, key: string) =>
@@ -35,14 +44,63 @@ function header(conversation: string): ConversationHeader | undefined {
   return agents.loaded[conversation] ?? agents.headers.find((candidate) => candidate.id === conversation);
 }
 
-/** Retire l’élément `key` (tous sans clé) ; l’onglet affiché revient à « Détails » s’il est retiré. */
+/**
+ * Retire l’élément `key`. Sans clé, tous ceux des modules : un fichier ou la fiche ouverts par l’utilisateur restent.
+ * L’onglet affiché revient au dernier élément, ou à « Suivi », s’il est retiré.
+ */
 function remove(conversation: string, key?: string) {
   const known = header(conversation);
   const views = known?.views ?? [];
-  const kept = key === undefined ? [] : views.filter((view) => view.key !== key);
+  const kept = key === undefined ? views.filter(isOwn) : views.filter((view) => view.key !== key);
   if (kept.length === views.length) return;
   const tab = known?.tab && kept.some((view) => view.key === known.tab) ? known.tab : undefined;
   useAgents.getState().update(conversation, { views: kept.length ? kept : undefined, tab });
+}
+
+/** Montre un élément dans son onglet, et ouvre le panneau. */
+function showTab(conversation: string, view: ConversationView) {
+  const views = header(conversation)?.views ?? [];
+  // Même clé : l’onglet garde sa place ; nouvelle clé : un onglet de plus, le plus ancien part au-delà de la limite.
+  const next = views.some((candidate) => candidate.key === view.key)
+    ? views.map((candidate) => (candidate.key === view.key ? view : candidate))
+    : [...views, view].slice(-MAX_VIEWS);
+  useAgents.getState().update(conversation, { views: next, tab: view.key, viewsHidden: undefined });
+}
+
+const fileKey = (reference: string) => `file:${conversationFilePath(reference)}`;
+
+/** Chemin du fichier d’un onglet ; `undefined` pour un autre élément. */
+export function fileOf(view: Pick<ConversationView, "view" | "data">): string | undefined {
+  const path = view.view === FILE_VIEW ? (view.data as { path?: unknown } | null)?.path : undefined;
+  return typeof path === "string" ? path : undefined;
+}
+
+/**
+ * Ouvre un fichier de l’agent dans son onglet, à droite de sa conversation. `false` si ce panneau n’est pas sous les
+ * yeux de l’utilisateur (conversation dans une page, dans une modale, fenêtre Agent détachée) : l’appelant le montre
+ * alors sur place, sans changer de page.
+ */
+export function openFileTab(conversation: string, reference: string): boolean {
+  if (isAgentsWindow() || useShell.getState().view.kind !== "agent") return false;
+  if (useAgents.getState().activeId !== conversation || !header(conversation)) return false;
+  const path = conversationFilePath(reference);
+  showTab(conversation, {
+    key: fileKey(reference),
+    view: FILE_VIEW,
+    title: conversationFileName(reference),
+    data: { path },
+    at: Date.now(),
+  });
+  return true;
+}
+
+/** Fichier affiché à droite de cette conversation, par son chemin. */
+export function useShownFile(conversation: string | undefined): string | undefined {
+  return useAgents((state) => {
+    const known = conversation ? state.loaded[conversation] : undefined;
+    const view = known?.viewsHidden ? undefined : shownView(known);
+    return view && fileOf(view);
+  });
 }
 
 /** Réponse à une demande `agent:view` du cœur. */
@@ -63,12 +121,7 @@ export async function answerViewRequest(request: ViewRequest): Promise<unknown> 
     data: request.data ?? null,
     at: Date.now(),
   };
-  const views = header(request.conversation)?.views ?? [];
-  // Même clé : l’onglet garde sa place ; nouvelle clé : un onglet de plus, le plus ancien part au-delà de la limite.
-  const next = views.some((candidate) => candidate.key === key)
-    ? views.map((candidate) => (candidate.key === key ? view : candidate))
-    : [...views, view].slice(-MAX_VIEWS);
-  agents.update(request.conversation, { views: next, tab: key, viewsHidden: undefined });
+  showTab(request.conversation, view);
   publishSelection(viewHost(request.conversation, key), view.data);
   return { shown: true };
 }
@@ -127,14 +180,14 @@ export function closeViewTab(conversation: string, key: string) {
   remove(conversation, key);
 }
 
-/** L’utilisateur choisit un onglet du panneau : « Détails » ou un élément. */
+/** L’utilisateur choisit un onglet du panneau : « Suivi » ou un élément. */
 export function selectViewTab(conversation: string, tab: string) {
   const known = header(conversation);
   if (!known || (known.tab ?? DETAILS_TAB) === tab) return;
   useAgents.getState().update(conversation, { tab });
 }
 
-/** Élément affiché d’une conversation ; `undefined` sur « Détails » ou sans élément. */
+/** Élément affiché d’une conversation ; `undefined` sur « Suivi » ou sans élément. */
 export function shownView(conversation: Pick<ConversationHeader, "views" | "tab"> | undefined) {
   const views = conversation?.views;
   if (!views?.length || conversation?.tab === DETAILS_TAB) return undefined;
@@ -182,12 +235,34 @@ export function bindConversationViews() {
   frameServices.sendFromView = sendFromView;
 }
 
-/** Panneau de l’agent ouvert par l’utilisateur (AP-17), gardé dans cette fenêtre : lu sans attente au démarrage. */
+/** Fiche de l’agent affichée à droite de cette conversation. */
+const showsProfile = (conversation: ConversationHeader | undefined) =>
+  !conversation?.viewsHidden && shownView(conversation)?.view === PROFILE_VIEW;
+
+/**
+ * Bouton à côté du nom de l’agent (`pageSettings` de la barre du haut) : ouvre sa fiche à droite de sa conversation, ou
+ * la ferme si elle est déjà affichée. Faux sans conversation : il n’y a pas de panneau où la montrer.
+ */
+export function toggleAgentProfile(): boolean {
+  const id = useAgents.getState().activeId;
+  const known = id ? header(id) : undefined;
+  if (!id || !known) return false;
+  if (showsProfile(known)) remove(id, PROFILE_VIEW);
+  else showTab(id, { key: PROFILE_VIEW, view: PROFILE_VIEW, title: "", data: null, at: Date.now() });
+  return true;
+}
+
+/** La fiche de l’agent est affichée : état du bouton à côté de son nom (`pageSettings.isOpen`). */
+export function useAgentProfileOpen(): boolean {
+  return useAgents((state) => showsProfile(state.activeId ? state.loaded[state.activeId] : undefined));
+}
+
+/** Panneau de l’agent fermé par l’utilisateur (AP-108), gardé dans cette fenêtre : lu sans attente au démarrage. */
 const DETAILS_OPEN_KEY = "alfred.agents.detailsOpen";
 
-/** Ouverture choisie du panneau de l’agent ; fermé tant que l’utilisateur ne l’a pas ouvert. */
+/** Ouverture choisie du panneau ; ouvert tant que l’utilisateur ne l’a pas fermé (demande d’Alexandre, 2026-12-22). */
 export const useAgentDetailsOpen = create<{ open: boolean }>(() => ({
-  open: localStorage.getItem(DETAILS_OPEN_KEY) === "true",
+  open: localStorage.getItem(DETAILS_OPEN_KEY) !== "false",
 }));
 
 function setDetailsOpen(open: boolean) {
@@ -197,8 +272,8 @@ function setDetailsOpen(open: boolean) {
 
 /**
  * Ouverture du panneau de droite de la page Agent : quand la conversation ouverte a des éléments, le panneau les suit
- * (ouvert à chaque envoi de l’agent, fermé par l’utilisateur) ; sinon, l’état choisi par l’utilisateur, fermé par
- * défaut comme dans T3 Code (AP-17) : le panneau de l’agent ne se monte qu’ouvert.
+ * (ouvert à chaque envoi de l’agent, fermé par l’utilisateur) ; sinon, l’état choisi par l’utilisateur, ouvert d’office
+ * sur le suivi. Fermé, il n’est pas monté.
  */
 export function useAgentDetailOpen(): {
   isDetailOpen?: boolean;
@@ -215,8 +290,8 @@ export function useAgentDetailOpen(): {
 }
 
 /**
- * Onglets du panneau de droite de la page Agent : « Détails », puis un onglet fermable par élément, dans l’ordre
- * d’ouverture. Sans élément, pas d’onglet : le panneau reste celui des détails.
+ * Onglets du panneau de droite de la page Agent : « Suivi », puis un onglet fermable par élément, dans l’ordre
+ * d’ouverture. Sans élément, pas d’onglet : le panneau reste celui du suivi.
  */
 export function useAgentDetailTabs():
   | { tabs: TabItem[]; selectedTab: string; onTabChange: (tab: string) => void; onTabClose: (tab: string) => void }
@@ -230,7 +305,11 @@ export function useAgentDetailTabs():
   return {
     tabs: [
       { id: DETAILS_TAB, label: t.agent.views.details },
-      ...views.map((view) => ({ id: view.key, label: view.title, closable: true })),
+      ...views.map((view) => ({
+        id: view.key,
+        label: view.view === PROFILE_VIEW ? t.agent.views.profile : view.title,
+        closable: true,
+      })),
     ],
     selectedTab: shown?.key ?? DETAILS_TAB,
     onTabChange: (next) => selectViewTab(id, next),
