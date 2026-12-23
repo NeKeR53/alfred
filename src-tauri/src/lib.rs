@@ -11,6 +11,7 @@ mod ai_secret;
 mod agent_setup;
 mod agent_workspace;
 mod agents;
+mod app_backups;
 mod app_db;
 mod app_update;
 mod automations;
@@ -430,6 +431,7 @@ pub fn run() {
             #[cfg(feature = "verify")]
             verify::attach(app.handle(), &data_dir, state.server()?.port)?;
             let _runtime = tauri::async_runtime::handle().inner().enter();
+            app_backups::start(&state);
             backups::start(state.clone());
             jobs::start(state.clone());
             module_events::start(state.clone());

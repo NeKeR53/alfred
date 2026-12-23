@@ -31,7 +31,7 @@ pub struct AppState {
     space: RwLock<Option<Space>>,
     pub app_db: Mutex<Connection>,
     /// Où est gardée la base du poste trouvée abîmée à ce lancement : l’utilisateur en est prévenu.
-    pub damaged_db: Option<PathBuf>,
+    pub damaged_db: Option<crate::app_db::Damaged>,
     pub server: OnceLock<ServerInfo>,
     pub pending: Mutex<HashMap<String, Pending>>,
     /// Demandes déjà prises en charge par une interface (`ui.claim`) : chacune ne s’exécute qu’une fois, même si
