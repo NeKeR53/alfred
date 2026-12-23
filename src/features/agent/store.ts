@@ -790,7 +790,14 @@ export const useAgents = create<AgentState>((set, get) => {
     const text = question || lastAssistantText(turn) || turn.error;
     if (!text) return false;
     try {
-      const report = { conversation: id, text, since: turn.startedAt, ...(question ? { asks: true } : {}) };
+      const report = {
+        conversation: id,
+        text,
+        since: turn.startedAt,
+        ...(question ? { asks: true } : {}),
+        // Une panne se dit toujours, même après un contenu déjà annoncé.
+        ...(turn.status === "error" ? { failed: true } : {}),
+      };
       const answer = await invoke<{ told: boolean; entrusted: boolean } | null>("pill.report", report);
       return Boolean(answer?.told || answer?.entrusted);
     } catch (error) {

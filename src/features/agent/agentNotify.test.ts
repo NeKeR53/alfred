@@ -30,6 +30,7 @@ vi.mock("./threadActions", () => ({ openThread: mocks.openThread }));
 vi.mock("../automations/agentRuns", () => ({ openConversation: mocks.openConversation }));
 
 import { useNotifications } from "../../shell/notifications";
+import { notifications } from "../../shell/socle";
 import { useShell } from "../../shell/store";
 import { bindAgentNotify } from "./agentNotify";
 
@@ -78,9 +79,26 @@ it("ce que la pastille dit reste dans la cloche, et s’ouvre au même endroit",
   expect(bell().toasts).toEqual([]);
   for (const item of bell().items) item.action?.run();
   expect(mocks.openPage).toHaveBeenCalledWith("reunions/liste");
+  // La pastille annonçait la même page : elle est lue là-bas aussi.
+  expect(mocks.invoke).toHaveBeenCalledWith("pill.seen", { conversation: "page:reunions/liste" });
   expect(mocks.openThread).toHaveBeenCalledWith("mails");
   expect(mocks.openConversation).toHaveBeenCalledWith("c1");
   expect(mocks.notifySystem).not.toHaveBeenCalled();
+});
+
+it("un contenu lu ou fermé dans la pastille est lu dans la cloche ; les autres attendent", () => {
+  const mail = { failed: false, source: "Mails", agent: "mails" };
+  emit("pill:told", { ...mail, title: "Mail de Paul", content: "content:4" });
+  emit("pill:told", { ...mail, title: "Mail de Léa", content: "content:5", toast: true });
+  emit("pill:told", { ...mail, title: "Relevé fait" });
+  const unread = () => notifications.getItems().flatMap((item) => (item.read ? [] : [item.title]));
+  emit("pill:contentsRead", { contents: ["content:4", "content:inconnu"] });
+  expect(unread()).toEqual(["Relevé fait", "Mail de Léa"]);
+  expect(bell().items.map((item) => item.read)).toEqual([false, false, true]);
+  emit("pill:contentsRead", { contents: ["content:5"] });
+  expect([unread(), bell().toasts]).toEqual([["Relevé fait"], []]);
+  // La ligne et son « Ouvrir » restent : la cloche est un historique.
+  expect(notifications.getItems().map((item) => Boolean(item.action))).toEqual([true, true, true]);
 });
 
 it("le fil est déjà sous ses yeux : la surimpression de l’app le montre, jamais le système (AP-116)", () => {

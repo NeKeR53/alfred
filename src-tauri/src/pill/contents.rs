@@ -27,6 +27,9 @@ const AT_HAND: usize = 30;
 const BACK_FOR_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 const BACK_AT_MOST: usize = 20;
 
+/// Événement : des contenus annoncés viennent d’être lus ou fermés dans la pastille.
+const READ_EVENT: &str = "pill:contentsRead";
+
 /// Un contenu annoncé, en mémoire.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Announced {
@@ -150,6 +153,11 @@ pub(super) fn save_later() {
     let changed: Vec<Announced> = super::pill().contents.iter_mut().filter_map(|known| (!std::mem::replace(&mut known.saved, true)).then(|| known.clone())).collect();
     if changed.is_empty() {
         return;
+    }
+    // La cloche marque la même ligne lue : un seul compte.
+    let read: Vec<&str> = changed.iter().filter(|known| known.bell && known.read).map(|known| known.question.id.as_str()).collect();
+    if !read.is_empty() {
+        state.emit(READ_EVENT, json!({ "contents": read }));
     }
     drop(tauri::async_runtime::spawn_blocking(move || {
         let Ok(db) = state.app_db.lock() else { return };
@@ -421,6 +429,49 @@ mod tests {
         // Fermé, il n’attend rien : ni carte, ni nouvelle.
         pill.close_preview();
         assert!(pill.queue.is_empty() && pill.unread.is_empty() && pill.view("").question.is_none());
+    }
+
+    /// Fermé d’un ×, d’Échap ou d’un clic sur l’icône, un contenu est lu : la cloche ne le reprend pas au démarrage. Une
+    /// dictée qui passe devant ne le ferme pas.
+    #[test]
+    fn a_closed_news_is_read_for_the_bell_too() {
+        let closes: [fn(&mut Pill); 3] = [|pill| pill.close(super::super::Surface::Message), |pill| pill.dismiss(), |pill| {
+            pill.press();
+            pill.press();
+        }];
+        for close in closes {
+            let mut pill = Pill::default();
+            let id = news(&mut pill, "Mail de Paul");
+            pill.next_report();
+            pill.start_listening();
+            assert!(!pill.contents[0].read, "la dictée la met de côté");
+            pill.phase = Phase::Closed;
+            pill.next_report();
+            pill.contents[0].saved = true;
+            close(&mut pill);
+            assert_eq!((pill.phase.clone(), pill.contents[0].read, pill.contents[0].saved), (Phase::Closed, true, false));
+            assert!(pill.reports.is_empty() && pill.unread.is_empty());
+            assert!(pill.asked_content("montre").is_some_and(|known| known.id == id), "« montre » l’ouvre encore");
+        }
+    }
+
+    /// Un travail montre un mail, puis finit par « Voilà le mail » : une seule nouvelle. Un long compte rendu, un travail
+    /// d’une autre conversation ou d’après se disent.
+    #[test]
+    fn a_work_that_showed_its_content_does_not_say_it_again() {
+        let mut pill = Pill::default();
+        news(&mut pill, "Mail de Paul");
+        let at = pill.contents[0].question.asked_at;
+        let told = |pill: &Pill, since: i64| pill.already_told("agent:mails", since, "Voilà le mail de Paul.");
+        assert!(told(&pill, at) && !told(&pill, at + 1), "un travail d’après a sa propre nouvelle");
+        assert!(!pill.already_told("c1", at, "Voilà.") && !pill.already_told("agent:mails", at, MAIL));
+        pill.next_report();
+        assert!(told(&pill, at), "à l’écran");
+        pill.told(Report { title: Some("Autre".into()), ..Report::of("c1", "Fini.") });
+        pill.next_report();
+        assert!(told(&pill, at), "réunie avec une autre");
+        pill.close(super::super::Surface::Message);
+        assert!(!told(&pill, at), "fermée, elle ne parle plus pour lui");
     }
 
     #[test]
