@@ -19,6 +19,8 @@ pub const JOURNAL_DIR: &str = "journal";
 pub const EVENTS_DIR: &str = "evenements";
 /// Fichiers envoyés par les modules (`memory.addFile`), gardés sans limite de durée : `fichiers/<module>/<nom>.md`.
 pub const FILES_DIR: &str = "fichiers";
+/// Anciens échanges du fil d’un agent, un fichier par archive : `echanges/<agent>/<archive>.md` (AP-122).
+pub const EXCHANGES_DIR: &str = "echanges";
 pub const PEOPLE_DIR: &str = "personnes";
 pub const PROJECTS_DIR: &str = "projets";
 pub const SYNTHESES_DIR: &str = "syntheses";
@@ -316,6 +318,19 @@ pub fn inside(folder: &Path, relative: &str) -> AppResult<PathBuf> {
         }
     }
     Ok(full)
+}
+
+/// Écrit le fichier d’une archive du fil d’un agent ; il remplace le précédent. `month` : « 2026-11 ».
+pub fn write_exchanges(folder: &Path, relative: &str, module: &str, title: &str, month: &str, body: &str) -> AppResult<()> {
+    let _guard = WRITE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let fields = front_matter(&[
+        ("type", Field::Text("echange".into())),
+        ("titre", Field::Text(title.into())),
+        ("module", Field::Text(module.into())),
+        ("debut", Field::Text(format!("{month}-01"))),
+        ("source", Field::Text("fil".into())),
+    ]);
+    write_atomic(&inside(folder, relative)?, &format!("{fields}# {title}\n\n{}", redact(body)))
 }
 
 /// Écrit un fichier en entier, par un fichier temporaire : une coupure ne laisse jamais un fichier à moitié écrit.

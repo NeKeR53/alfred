@@ -1132,7 +1132,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
                 "module": { "type": "string", "description": "Seulement ce qu’a noté ce module." },
                 "person": { "type": "string", "description": "Seulement ce qui concerne cette personne." },
                 "project": { "type": "string" },
-                "kind": { "type": "string", "description": "Type : `journal`, `synthese`, `personne`, `projet`, `note`, `fichier` (envoyé par un module), ou le type d’un événement." },
+                "kind": { "type": "string", "description": "Type : `journal`, `synthese`, `personne`, `projet`, `note`, `echange` (ancien fil d’un agent), `fichier` (envoyé par un module), ou le type d’un événement." },
                 "limit": { "type": "integer", "minimum": 1, "maximum": 100 },
             }),
             &[],

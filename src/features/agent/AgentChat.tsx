@@ -22,6 +22,7 @@ import { useShell } from "../../shell/store";
 import { useAlfredRouting } from "../roster/routing";
 import { ALFRED_AGENT } from "../roster/store";
 import { useAlfredTraces } from "../roster/traces";
+import { useConversationLabel } from "./agentLabel";
 import { backgroundWorkOf } from "./backgroundWork";
 import { Composer, ComposerNotices, ConversationOptions } from "./Composer";
 import { PROVIDER_LABEL } from "./harness";
@@ -90,6 +91,7 @@ export function AgentChat({
   asideLabel?: string;
 }) {
   const t = useT();
+  const label = useConversationLabel(conversation);
   const surface = useRef<HTMLDivElement>(null);
   const withinSurface = () => surface.current;
   const spacePath = useShell((state) => state.snapshot?.path);
@@ -120,8 +122,9 @@ export function AgentChat({
       <InlineEdit
         key={conversation?.id}
         label={t.agent.conversationName}
-        value={conversation?.title ?? title ?? t.agent.agent}
-        isDisabled={!conversation?.started}
+        value={label ?? title ?? t.agent.agent}
+        // Un fil porte le nom de son agent : il ne se renomme pas.
+        isDisabled={!conversation?.started || conversation.thread === true || Boolean(conversation.archive)}
         isEditing={renaming}
         onEditingChange={onRenamingChange}
         maxLength={MAX_TITLE_LENGTH}
@@ -176,8 +179,10 @@ export function AgentChat({
     conversation && shown && (runtime.approvals.length || agentQuestion(conversation, runtime)) ? (
       <ConversationQuestion conversation={conversation} runtime={runtime} />
     ) : undefined;
+  // Une archive du fil (AP-122) se lit ; la suite s’écrit dans le fil.
+  const writable = shown && !conversation?.archive;
   const composer =
-    conversation && shown ? (
+    conversation && writable ? (
       <Composer
         conversation={conversation}
         responding={runtime.status !== "idle"}
@@ -194,7 +199,7 @@ export function AgentChat({
   const waiting = runtime.queued.some((item) => !item.sending);
   const queue = conversation && shown && waiting ? <ConversationQueue conversationId={conversation.id} /> : undefined;
   const options =
-    conversation && shown ? <ConversationOptions conversation={conversation} responding={responding} /> : undefined;
+    conversation && writable ? <ConversationOptions conversation={conversation} responding={responding} /> : undefined;
   // Chargement, échec et conversation vide : l’emplacement vide du relevé de Socle.
   const transcript =
     loading && !loadError ? (
@@ -235,7 +240,7 @@ export function AgentChat({
         }}
       />
     ) : (
-      <ChatTranscript label={conversation ? t.agent.conversationOf(conversation.title) : undefined} empty={empty} />
+      <ChatTranscript label={label === undefined ? undefined : t.agent.conversationOf(label)} empty={empty} />
     );
   const container = embedded === "container";
   return (

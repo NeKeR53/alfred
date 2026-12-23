@@ -37,6 +37,7 @@ import { onCoreCatchUp } from "../../shell/coreLag";
 import { notify } from "../../shell/notifications";
 import { ALFRED_AGENT, BUILDER_AGENT } from "../roster/ids";
 import { isSpokenRequest, spokenContext } from "../voice/spokenRequest";
+import { taskAction } from "./agentLabel";
 import type { Autonomy, Provider } from "./harness";
 import { INTERFACE_ID, releaseOrphans } from "./harness/native";
 import {
@@ -291,10 +292,12 @@ function missionContract(turn: Turn | undefined) {
 /** Message d’une mission dans le fil : ce que l’utilisateur lit, et les règles, pour l’agent seul. */
 function missionMessage(task: ClaimedTask, text: string, goal?: string) {
   const rules = [task.rules, goal ? `Mission d’origine : ${goal}` : "", MISSION_REPORT].filter(Boolean).join("\n\n");
+  const action = taskAction(task.key, task.agentName ?? undefined);
   return {
     text,
     attachments: [],
     contexts: [{ id: crypto.randomUUID(), title: `Mission « ${task.key} »`, text: rules, hidden: true }],
+    ...(action ? { action } : {}),
     mission: {
       task: task.id,
       coordinator: task.coordinator,

@@ -1349,6 +1349,11 @@ impl Pill {
     /// Garde un compte rendu à montrer. Une question en attente de la même conversation parle déjà pour elle.
     /// `asks` : il finit par une question. Rend `false` si la pastille n’a rien à montrer : l’app prévient autrement.
     pub fn report(&mut self, conversation: &str, text: &str, asks: bool) -> bool {
+        self.report_by(conversation, text, asks, None)
+    }
+
+    /// Comme [`Pill::report`], au nom de l’agent qui a travaillé (AP-121) ; `None` : Alfred.
+    pub fn report_by(&mut self, conversation: &str, text: &str, asks: bool, agent: Option<activities::Worker>) -> bool {
         if self.queue.iter().any(|question| question.is_from(conversation)) {
             return true;
         }
@@ -1358,8 +1363,8 @@ impl Pill {
         }
         // Le dernier compte rendu d’une conversation remplace celui qui n’a pas encore été montré.
         self.reports.retain(|known| known.conversation != conversation || known.title.is_some());
-        let content = self.announce_text(conversation, None, &crate::i18n::tr("Compte rendu"), text);
-        self.told(Report { asks, content, ..Report::of(conversation, &shown) });
+        let content = self.announce_text(conversation, agent.as_ref().map(|agent| agent.name.as_str()), &crate::i18n::tr("Compte rendu"), text);
+        self.told(Report { asks, content, agent, ..Report::of(conversation, &shown) });
         true
     }
 
@@ -3369,6 +3374,7 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
                 coordinator,
                 worker,
                 title: opt_arg(args, "title")?,
+                asked: opt_arg(args, "asked")?,
                 quiet: opt_arg::<bool>(args, "quiet")?.unwrap_or(false),
                 step,
             };
@@ -3396,7 +3402,9 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
             // Alfred a confié le travail : rien n’est fini, l’agent rendra le résultat (AP-58).
             let entrusted = activities::only_entrusts(&conversation, since, &text);
             // Sans pastille à l’écran, l’app prévient elle-même.
-            let told = !entrusted && pill().report(&conversation, &text, asks) && APP.get().is_some();
+            // Lu avant de prendre la pastille : la fiche est sur le disque.
+            let agent = crate::blocking::run(|| tell::worker(state, &crate::agent_roster::agent_of(state, &conversation)));
+            let told = !entrusted && pill().report_by(&conversation, &text, asks, agent) && APP.get().is_some();
             publish(state, false);
             return Ok(json!({ "told": told, "entrusted": entrusted }));
         }
@@ -3718,6 +3726,18 @@ mod tests {
         assert_eq!((cards.passing(), cards.windows().0), (None, true));
         // Rien à montrer : l’app prévient elle-même.
         assert!(!pill.report("c3", "   ", false));
+    }
+
+    /// AP-121 : un compte rendu porte le nom de l’agent qui a travaillé, jamais un titre de conversation.
+    #[test]
+    fn a_report_carries_the_name_of_its_agent() {
+        let mut pill = Pill::default();
+        let courrier = activities::Worker { id: "courrier".into(), name: "Courrier".into(), icon: None };
+        assert!(pill.report_by("fil-courrier", "Trois mails triés.", false, Some(courrier)));
+        assert!(pill.next_report());
+        let Phase::Report { report } = &pill.phase else { panic!("un compte rendu") };
+        assert_eq!(report.agent.as_ref().map(|agent| agent.name.as_str()), Some("Courrier"));
+        assert_eq!((report.title.as_deref(), report.conversation.as_str()), (None, "fil-courrier"));
     }
 
     /// File : des nouvelles qui attendent ensemble se disent en une fois, et aucune ne manque (AP-116).

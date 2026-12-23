@@ -1538,7 +1538,7 @@ fn list_for_agent(state: &AppState) -> AppResult<Value> {
                 entry["doing"] = json!(doing
                     .iter()
                     .map(|task| json!({
-                        "task": task.title,
+                        "task": if task.asked.is_empty() { &task.title } else { &task.asked },
                         "step": task.step,
                         "sinceMinutes": (chrono::Utc::now().timestamp_millis() - task.started_at) / 60_000,
                     }))

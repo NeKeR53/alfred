@@ -38,6 +38,7 @@ use settings::Settings;
 
 /// Source des notes de l’agent (pas un module de l’espace).
 pub const AGENT_SOURCE: &str = "agent";
+pub use files::EXCHANGES_DIR;
 /// Délai avant le premier rattrapage après le démarrage : l’ouverture d’Alfred passe d’abord.
 const FIRST_CATCH_UP: Duration = Duration::from_secs(45);
 /// Rattrapage pendant qu’Alfred reste ouvert.
@@ -116,6 +117,31 @@ pub fn record(state: &AppState, entry: &Entry) -> AppResult<Option<PathBuf>> {
     kick();
     state.emit(CHANGED, Value::Null);
     Ok(Some(written))
+}
+
+/// La mémoire garde-t-elle ce qui vient de cette source ?
+pub fn notes(state: &AppState, source: &str) -> AppResult<bool> {
+    Ok(settings::load(state)?.active(source))
+}
+
+pub fn has_file(state: &AppState, relative: &str) -> AppResult<bool> {
+    Ok(files::inside(&folder_of(state)?.1, relative)?.is_file())
+}
+
+/// Garde les anciens échanges d’un agent (AP-122) : la recherche les trouve, l’agent les lit.
+pub fn keep_exchanges(state: &AppState, source: &str, relative: &str, title: &str, month: &str, body: &str) -> AppResult<()> {
+    files::write_exchanges(&folder_of(state)?.1, relative, source, title, month, body)?;
+    kick();
+    state.emit(CHANGED, Value::Null);
+    Ok(())
+}
+
+/// Retire un fichier de la mémoire ; déjà absent, rien à faire.
+pub fn drop_file(state: &AppState, relative: &str) -> AppResult<()> {
+    crate::best_effort::missing_ok(std::fs::remove_file(files::inside(&folder_of(state)?.1, relative)?))?;
+    kick();
+    state.emit(CHANGED, Value::Null);
+    Ok(())
 }
 
 fn text_field(payload: &Value, keys: &[&str]) -> Option<String> {
