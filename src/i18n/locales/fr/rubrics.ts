@@ -35,6 +35,9 @@ export const rubrics = {
     remove: (name: string) => `Supprimer « ${name} »`,
   },
   background: {
+    lives: "Alfred vit",
+    byTheClock: "Près de l’heure",
+    withMyApps: "Avec mes applications",
     whenClosed: "Quand je ferme la fenêtre",
     staysThere: "Alfred reste là",
     stops: "Alfred s’arrête",

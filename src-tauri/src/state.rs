@@ -115,6 +115,8 @@ impl AppState {
         crate::i18n::apply_setting(crate::app_db::get_setting(&app_db, crate::i18n::SETTING)?.as_ref());
         // Garder Alfred en arrière-plan à la fermeture (AP-1) : lu une fois, gardé en mémoire pour la croix.
         crate::background::apply_setting(crate::app_db::get_setting(&app_db, crate::background::KEEP_SETTING)?.as_ref());
+        // Où vit Alfred sous Windows (AP-126) : près de l’heure, ou dans la barre.
+        crate::background::apply_home(crate::app_db::get_setting(&app_db, crate::pill::home_life::SETTING)?.as_ref());
         let (events, _) = broadcast::channel(1024);
         Ok(Arc::new(Self {
             data_dir: data_dir.to_path_buf(),

@@ -3627,6 +3627,46 @@ la plupart des modes n’ont pas de bac à sable sous Windows.
 
 **Non vérifié.** Un vrai partage et un vrai Windows. Le partage muet est simulé sur le Mac.
 
+### AP-126. Alfred vit dans la barre des tâches de Windows
+
+Demande d’Alexandre (2026-12-23), maquette validée. Ses mots : « Tu as de la place pour afficher tous les agents, sans avoir un bouton
+de repli. […] Ça peut être centré entre l’ensemble des icônes de Windows et le bord de l’écran à gauche. […] Si la personne décale son
+bouton Windows à gauche, il faut plutôt que ce soit au milieu. »
+
+- **Réglage** : Réglages, Système, « Alfred vit » : « Près de l’heure » (par défaut, AP-103 inchangé) ou « Avec mes applications ».
+  Windows seulement (`background.home`). Dessin : `Companion` et `ChoiceDrawing` de socle-ui (D-872).
+- **La place** (`pill/home.rs`, calcul pur). Alfred et tous ses agents sont en ligne, au repos aussi, au milieu de la place libre :
+  - Démarrer au centre : entre le bord gauche, ou la météo, et Démarrer ;
+  - Démarrer à gauche : entre la dernière application et l’heure, ou la météo.
+
+  Un bouton inconnu dans cette place la coupe : Alfred prend le plus grand morceau, jamais dessus. Le côté vient du réglage de Windows
+  (`TaskbarAl`), jamais d’une déduction.
+- **Trop étroit** : les agents se serrent, de 39 à 34 px. Puis Alfred retourne près de l’heure. Jamais de bouton de repli.
+- **Il suit la barre** : Démarrer qui change de côté, application ouverte ou fermée, échelle, agent en plus. Il glisse. Il ne bouge pas
+  pendant qu’il parle, qu’une phrase est affichée ou que la souris est sur lui. Un départ ou un retour demande deux lectures d’accord.
+- **Au survol**, il ne parle que de lui : ses agents se nomment eux-mêmes. Clic, double clic et clic droit : comme sur son icône.
+- **Quand il parle**, ses agents rentrent, son texte se déroule à gauche, son visage ne bouge pas. Trop court : au-dessus de la barre.
+- **Un seul Alfred.** Son icône près de l’heure part une fois qu’il est à l’écran, et revient au repli.
+- **Plein écran ou barre masquée** : il part avec elle. **Démarrer ou recherche ouverts** : Windows met la barre devant tout, il
+  disparaît le temps du menu (accepté par Alexandre). Toujours sur la barre de l’écran principal.
+- **Barre illisible**, sur un côté, Windows 10, ou lecture de plus de 3 s : près de l’heure. Rien n’entre dans Explorer.
+- **Journal.** À chaque changement, une ligne « Alfred vit… » donne les rectangles lus, le nombre d’agents et le choix.
+- **Chemin de chargement** (`pill/home_life.rs`). Alfred démarre près de l’heure. La barre se lit sur un fil à part, puis il s’y pose.
+  Relecture : dès qu’elle change, sinon toutes les 2 s, ou 10 s sans personne. Réglage éteint : aucune ronde.
+- **La fenêtre** prend toute la largeur de l’écran et ne bouge pas ; la page y fait glisser Alfred. Hors de lui, les clics passent.
+
+Nombre d’agents en 1920 × 1080, avec Démarrer, la recherche, 8 applications et la météo. Largeurs supposées : bouton 44 px, météo
+150 px, zone de l’heure 210 px. Avec plus d’applications ouvertes, la limite baisse.
+
+| Échelle | Démarrer au centre : se serre / repart | Démarrer à gauche : se serre / repart |
+|---|---|---|
+| 100 % | à 14 / à 16 | à 28 / à 32 |
+| 125 % | à 9 / à 11 | à 18 / à 20 |
+| 150 % | à 6 / à 7 | à 11 / à 13 |
+
+**Vérifié sur le Mac** : le calcul sur 36 000 barres inventées, la page, et la compilation des fichiers de la barre pour la cible Windows.
+**Non vérifié** : la vraie barre. Seul un PC dira si la météo, l’échelle et Explorer donnent les rectangles attendus.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -3716,6 +3756,7 @@ la plupart des modes n’ont pas de bac à sable sous Windows.
 85. AP-124 : la grande vue se lit d’un coup d’œil.
 86. AP-125 : la grande vue est un choix, jamais ouverte seule.
 87. AP-123 : lecteur réseau donné comme un autre dossier.
+88. AP-126 : Alfred vit dans la barre des tâches de Windows.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
