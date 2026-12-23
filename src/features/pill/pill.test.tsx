@@ -32,7 +32,7 @@ vi.mock("../../lib/native", () => ({
 
 import { asked, newsOf, PLACE } from "../../../tests/support/pillPlace";
 import { invoke } from "../../lib/native";
-import { CLOSED_VIEW, type PillQuestion, type PillView } from "./api";
+import { CLOSED_VIEW, type PillFile, type PillQuestion, type PillView } from "./api";
 import { OverlayWindow } from "./OverlayWindow";
 import { PillWindow } from "./PillWindow";
 import { levelOf, usePill } from "./store";
@@ -596,13 +596,63 @@ it("une suite de 20 photos passe en présentation : « 1 / 20 », la bande des n
   render(<OverlayWindow />);
   expect(await screen.findByRole("figure", { name: "Photo 1" })).toBeInTheDocument();
   expect(screen.getByText("1 / 20")).toBeInTheDocument();
-  expect(document.querySelectorAll(".socle-present-thumb")).toHaveLength(13);
-  expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  expect(document.querySelectorAll(".socle-present-thumb:not([data-out])")).toHaveLength(13);
+  // Aucun bouton pour avancer ; seulement les trois gestes du fichier.
+  expect(screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual([
+    "Ouvrir avec l’application",
+    "Montrer dans le dossier",
+    "Copier le fichier",
+  ]);
   await waitFor(() => expect(calls.filter((call) => call.command === "files.readImage")).toHaveLength(13));
   await userEvent.setup().keyboard("{End}");
   await waitFor(() =>
     expect(answers().at(-1)).toEqual({ command: "pill.preview", args: { action: "front", item: "20" } }),
   );
+});
+
+/** Un fichier montré tel quel ; `prepare` : la réponse du cœur (`viewer.rs`). */
+const fileItem = (id: string, name: string, kind?: PillFile["kind"]) => ({
+  id,
+  title: name,
+  show: { label: name, body: "", file: { path: `/Dossiers/${name}`, size: 4_200_000, ...(kind ? { kind } : {}) } },
+});
+function serveFiles(prepare: (item: string) => unknown) {
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    calls.push({ command, args });
+    if (command !== "pill.file") return view;
+    return args?.gesture ? null : prepare(String(args?.item));
+  });
+}
+
+it("un fichier qui ne répond jamais garde son cadre ; les autres s’ouvrent (AP-124)", async () => {
+  showContents([fileItem("1", "Budget.xlsx", "sheet"), fileItem("2", "notes.txt", "text")]);
+  serveFiles((item) => (item === "1" ? new Promise(() => undefined) : { text: "Trois points à revoir" }));
+  render(<OverlayWindow />);
+  expect(await screen.findByText("Budget.xlsx")).toBeInTheDocument();
+  expect(screen.getByText("1 / 2")).toBeInTheDocument();
+  expect(document.querySelector(".socle-present-box")).not.toBeNull();
+  // Seul celui de devant se prépare.
+  await waitFor(() => expect(calls.filter((call) => call.command === "pill.file")).toHaveLength(1));
+  act(() => native.emit("pill:state", { ...view, preview: { question: "q1", item: "2" } }));
+  expect(await screen.findByText("Trois points à revoir")).toBeInTheDocument();
+});
+
+it("un format inconnu ou un fichier qui ne s’ouvre pas a sa fiche, sa raison et ses gestes (AP-124)", async () => {
+  showContents([fileItem("1", "Plan.dwg")]);
+  serveFiles(() => ({}));
+  const { unmount } = render(<OverlayWindow />);
+  const card = await screen.findByRole("article", { name: "Plan.dwg" });
+  expect(within(card).getByText("4,2 Mo")).toBeInTheDocument();
+  await userEvent.setup().click(within(card).getByRole("button", { name: "Montrer dans le dossier" }));
+  // La fenêtre nomme le contenu, jamais son chemin.
+  expect(calls.filter((call) => call.command === "pill.file")).toEqual([
+    { command: "pill.file", args: { question: "q1", item: "1", gesture: "reveal" } },
+  ]);
+  unmount();
+  showContents([fileItem("1", "Contrat.docx", "word")]);
+  serveFiles(() => Promise.reject(new Error("Ce fichier est protégé par un mot de passe.")));
+  render(<OverlayWindow />);
+  expect(await screen.findByText("Ce fichier est protégé par un mot de passe.")).toBeInTheDocument();
 });
 
 it("trois contenus à lire ensemble restent côte à côte ; quatre passent en liste (AP-124)", async () => {

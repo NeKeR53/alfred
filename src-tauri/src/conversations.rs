@@ -476,6 +476,19 @@ pub(crate) fn image_to_show(reference: &str) -> AppResult<PathBuf> {
     Ok(path)
 }
 
+/// Le chemin complet et la taille d’un fichier cité par un agent pour la grande vue.
+pub(crate) fn file_to_show(reference: &str) -> AppResult<(PathBuf, u64)> {
+    let path = resolve_path(reference.trim(), None);
+    if !path.is_absolute() {
+        return Err(AppError::new(format!("Fichier « {reference} » : donne son chemin complet.")));
+    }
+    let metadata = std::fs::metadata(&path).map_err(|_| AppError::new(format!("Fichier introuvable : {}", path.display())))?;
+    if metadata.is_dir() {
+        return Err(AppError::new("Ce chemin est un dossier."));
+    }
+    Ok((path, metadata.len()))
+}
+
 /// Contenu d’un fichier cité, refusé au-delà de 20 Mo ou s’il s’agit d’un dossier.
 fn read_bounded(path: &Path) -> AppResult<Vec<u8>> {
     let metadata =

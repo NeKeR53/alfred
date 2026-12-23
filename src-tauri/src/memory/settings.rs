@@ -154,7 +154,8 @@ pub fn upgrade(state: &AppState) -> AppResult<bool> {
 /// Dossier par défaut : `Documents/Alfred/Memoire` dans le dossier de l’utilisateur ; à défaut, à côté des données
 /// d’Alfred.
 pub fn default_folder(state: &AppState) -> PathBuf {
-    match crate::dispatch::home_dir() {
+    // Un test ne lit jamais la vraie mémoire du poste.
+    match crate::dispatch::home_dir().filter(|_| !cfg!(test)) {
         Some(home) if home.is_dir() => home.join("Documents").join("Alfred").join("Memoire"),
         _ => state.data_dir.join("Memoire"),
     }

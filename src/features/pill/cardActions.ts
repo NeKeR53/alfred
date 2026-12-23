@@ -57,10 +57,11 @@ async function copy(key: string, command: Promise<unknown>) {
   copying = setTimeout(() => usePill.setState({ copied: null }), COPIED_MS);
 }
 
-/** Le contenu d’une carte, dans la grande vue. */
-function see(notice: PillNotice) {
+/** Le contenu d’une carte, dans la grande vue. `path` : ce fichier-là devant. */
+function see(notice: PillNotice, path?: string) {
   if (notice.card === "question") return run(showItem(notice.question.id));
-  run(openAnnounced(notice.content, notice.conversation));
+  const line = path ? notice.lines?.find(({ file }) => file?.path === path) : undefined;
+  run(openAnnounced(notice.content, notice.conversation, line?.id));
 }
 
 /** Ouvert dans son application, le fichier est vu : sa carte se range. */
@@ -153,7 +154,7 @@ export function pressTool(id: string, tool: string, file: string | undefined, ag
   const notice = noticeOf(id);
   if (!notice) return;
   if (tool === CARD_TOOL.silence) return hushVoice();
-  if (tool === CARD_TOOL.see) return see(notice);
+  if (tool === CARD_TOOL.see) return see(notice, file);
   if (notice.card === "question") return run(openConversation(notice.question.conversation));
   const paths = pathsOf(notice);
   const path = file ?? paths[0];

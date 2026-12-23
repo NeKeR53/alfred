@@ -14,8 +14,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Serialize;
 
+use super::exchange::Exchange;
 use super::questions::Question;
-use super::{consent, contents, now_ms, questions, tell, Agents, Effect, Phase, Pill, Report, Undo};
+use super::{consent, contents, now_ms, questions, tell, viewer, Agents, Effect, Phase, Pill, Report, Undo};
 
 /// L’identifiant du délai de « Tout fermer ».
 const CLOSING: &str = "stack:closing";
@@ -70,7 +71,7 @@ pub struct Line {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub file: Option<questions::ShownFile>,
+    pub file: Option<viewer::ShownFile>,
 }
 
 impl Card {
@@ -98,6 +99,8 @@ pub struct Stack {
     known: Vec<String>,
     /// Nouvelles vues devant : lues, elles partent quand la pile se replie.
     seen: HashSet<String>,
+    /// La carte dont l’utilisateur parle : celle de devant, ou celle d’un agent.
+    talks_of: (Option<String>, Option<String>),
     /// « Tout fermer », tant qu’il s’annule.
     closing: Option<Closing>,
     /// Nouvelles lues ici : leurs lignes dans la cloche le deviennent (`contents::save_later`).
@@ -280,7 +283,7 @@ impl Pill {
         for id in &read {
             self.read_news(id);
         }
-        (self.stack.front, self.stack.agent) = (None, None);
+        (self.stack.front, self.stack.agent, self.stack.talks_of) = (None, None, (None, None));
         (self.stack.list, self.stack.alone, self.stack.keys) = (false, false, false);
         self.card_hidden = true;
         true
@@ -313,6 +316,24 @@ impl Pill {
         if self.stack.agent.is_none() && !self.stack.list {
             self.stack.seen.extend(self.stack.front.clone());
         }
+        if (&self.stack.front, &self.stack.agent) != (&self.stack.talks_of.0, &self.stack.talks_of.1) {
+            self.talk_of_card();
+        }
+    }
+
+    /// Devant une carte, « réponds-lui que oui » parle d’elle : la suite va à son agent (AP-127).
+    pub(super) fn talk_of_card(&mut self) {
+        if !self.stack.open {
+            return;
+        }
+        self.stack.talks_of = (self.stack.front.clone(), self.stack.agent.clone());
+        self.exchange = match (&self.stack.agent, self.front_card()) {
+            // Un travail d’Alfred n’a pas de fiche : la suite est pour lui.
+            (Some(agent), _) => (!agent.contains(':')).then(|| Exchange::of_agent(agent)),
+            (None, Some(Card::Question { question })) => Exchange::of_question(&question),
+            (None, Some(Card::News { report, .. })) => Some(Exchange::of_report(&report)),
+            (None, None) => None,
+        };
     }
 
     /// Une autre carte devant.

@@ -40,7 +40,7 @@ function rateOf({ rate }: Routing, t: Texts): string {
 function whyLeft(entry: Routing, now: Model | undefined, t: Texts): string {
   switch (entry.status) {
     case "alfred":
-      return entry.chosen.length ? "" : t.why.sure;
+      return entry.follows ? t.follows : entry.chosen.length ? "" : t.why.sure;
     case "training":
       return entry.examples !== null && entry.minExamples !== null
         ? t.why.trainingCount(entry.examples, entry.minExamples)
@@ -66,7 +66,7 @@ function routerSaid(entry: Routing, t: Texts): string {
   const { status, proposed } = entry;
   if (status === "failed") return t.routerFailed(entry.error ?? "");
   if (status === "missing" || status === "downloading") return t.routerNoModel;
-  if (status === "alfred") return t.routerLeft;
+  if (status === "alfred") return entry.follows ? t.followedAlfred : t.routerLeft;
   if (status === "training") {
     const { examples, minExamples } = entry;
     return examples !== null && minExamples !== null ? t.examplesNeeded(examples, minExamples) : t.trainingTitle;
@@ -122,10 +122,10 @@ function tell(entry: Routing, model: Model | undefined, t: Texts): Told {
     return {
       icon: back ? Undo2 : Route,
       byLaya: !back,
-      text: t.joined(title, rate.of && !back ? t.same(rateOf(entry, t)) : ""),
+      text: t.joined(title, back ? "" : entry.follows ? t.follows : rate.of ? t.same(rateOf(entry, t)) : ""),
       title,
       rows: [
-        [t.requestLabel, t.sentAlone(proposed.name)],
+        [t.requestLabel, entry.follows ? t.followed(proposed.name) : t.sentAlone(proposed.name)],
         [t.checkLabel, entry.same ? t.confirmed : entry.refused ? t.returned(proposed.name) : t.neverCorrected],
         ...rateRow,
         [t.aloneLabel, t.alone(solo.count, solo.corrected)],

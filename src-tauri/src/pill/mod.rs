@@ -27,8 +27,10 @@
 //!   l’autre, et la ligne des agents.
 
 pub mod activities;
+mod clipboard;
 pub(crate) mod consent;
 pub(crate) mod contents;
+mod exchange;
 mod face;
 pub mod files;
 mod gestures;
@@ -273,6 +275,8 @@ pub struct Pill {
     pub card_hidden: bool,
     /// Contenu montré par le calque : question et élément.
     pub preview: Option<(String, String)>,
+    /// Les pages du seul document montré, dites par la fenêtre une fois qu’il est ouvert.
+    pages: Option<Pages>,
     /// Numéro de la dernière demande de l’utilisateur ; une réponse d’agent plus ancienne ne remplace rien.
     pub generation: u64,
     /// Le raccourci qui a ouvert la dernière dictée : la pastille le rappelle.
@@ -335,6 +339,8 @@ pub struct Pill {
     /// Alfred mène lui-même la demande en cours. Faux pendant que Laya lit, pour un geste, et quand un autre agent l’a :
     /// son anneau ne tourne pas (AP-120).
     took: bool,
+    /// Qui vient de parler : une phrase de suite lui revient (AP-127, `exchange.rs`).
+    exchange: Option<exchange::Exchange>,
     /// Une dictée finie se transcrit : ses mots peuvent encore retenir l’accord qui attend (AP-111).
     transcribing: bool,
     /// Contenus annoncés, les plus récents en dernier (AP-113).
@@ -463,6 +469,17 @@ pub struct Waiting {
 pub struct Preview {
     pub question: String,
     pub item: String,
+    /// La page de devant d’un document seul, à partir de 1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<usize>,
+}
+
+/// Où en est un document qui se montre page par page.
+#[derive(Debug, Clone, PartialEq)]
+struct Pages {
+    of: (String, String),
+    count: usize,
+    at: usize,
 }
 
 /// Ce qu’il reste à faire hors du verrou après un changement.
@@ -517,7 +534,11 @@ impl Pill {
             phase: self.phase.clone(),
             question: shown,
             pending,
-            preview: self.preview.as_ref().map(|(question, item)| Preview { question: question.clone(), item: item.clone() }),
+            preview: self.preview.as_ref().map(|(question, item)| Preview {
+                question: question.clone(),
+                item: item.clone(),
+                page: self.pages().map(|pages| pages.at),
+            }),
             asked: self.asked.clone(),
             sent: self.sent().map(|sent| SentView {
                 told: sent.told || sent.to.is_empty(),
@@ -853,12 +874,45 @@ impl Pill {
     /// Un autre contenu passe devant. `false` : on était déjà au bout (pas de boucle, AP-92).
     fn browse(&mut self, to: &questions::Browse) -> bool {
         let Some((question, front)) = self.preview.clone() else { return false };
+        if self.pages().is_some() {
+            return self.turn(to);
+        }
         let next = self.question(&question).ok().and_then(|question| question.browse(&front, to)).map(str::to_string);
         let moved = next.as_ref().is_some_and(|item| *item != front);
         if let Some(item) = next {
             self.preview = Some((question, item));
         }
         moved
+    }
+
+    /// Les pages du document montré, s’il est seul et se parcourt.
+    fn pages(&self) -> Option<&Pages> {
+        self.pages.as_ref().filter(|pages| pages.count > 1 && self.preview.as_ref() == Some(&pages.of))
+    }
+
+    /// La fenêtre a ouvert le document de devant : son nombre de pages. Seul un contenu unique se parcourt par pages.
+    fn paged(&mut self, item: &str, count: usize) {
+        let Some(of) = self.preview.clone().filter(|(_, front)| front == item) else { return };
+        let alone = self.question(&of.0).is_ok_and(|question| question.items.iter().filter(|item| item.show.is_some()).count() == 1);
+        let at = self.pages.take().filter(|pages| pages.of == of).map_or(1, |pages| pages.at);
+        self.pages = alone.then(|| Pages { of, count, at: at.clamp(1, count.max(1)) });
+    }
+
+    /// Une autre page passe devant. `false` : on était déjà au bout.
+    fn turn(&mut self, to: &questions::Browse) -> bool {
+        let Some(Pages { count, at, .. }) = self.pages().cloned() else { return false };
+        let page = match to {
+            questions::Browse::Next => (at + 1).min(count),
+            questions::Browse::Previous => (at - 1).max(1),
+            questions::Browse::First => 1,
+            questions::Browse::Last => count,
+            questions::Browse::Page(page) => (*page).clamp(1, count),
+            questions::Browse::Item(_) => at,
+        };
+        if let Some(pages) = &mut self.pages {
+            pages.at = page;
+        }
+        page != at
     }
 
     fn question(&self, id: &str) -> AppResult<&Question> {
@@ -874,6 +928,7 @@ impl Pill {
         self.posed.retain(|id, _| self.queue.iter().any(|asked| asked.id == *id));
         let id = question.id.clone();
         self.posed.insert(id.clone(), std::time::Instant::now());
+        self.exchange = exchange::Exchange::of_question(&question);
         if self.card_hidden {
             // Fermées ou anciennes, les autres ne passent pas devant celle qui vient d’arriver.
             self.queue.insert(0, question);
@@ -893,6 +948,7 @@ impl Pill {
         // Devant une nouvelle, ses mots parlent d’elle : la question qu’elle couvre reste fermée.
         let news = matches!(self.phase, Phase::Report { .. });
         self.set_news_aside();
+        self.talk_of_card();
         self.hands_free = false;
         self.generation += 1;
         self.dismissed = None;
@@ -1285,6 +1341,7 @@ impl Pill {
             return Err(AppError::new("Cet élément n’a rien à montrer."));
         }
         self.card_hidden = false;
+        self.pages = None;
         self.preview = Some((question.to_string(), item.to_string()));
         if matches!(self.phase, Phase::Reply { .. } | Phase::Failed { .. }) {
             self.phase = Phase::Closed;
@@ -1374,6 +1431,10 @@ impl Pill {
         }
         let asked = self.queue.iter().any(|question| question.is_from(conversation) && question.asked_at >= started);
         let text = text.trim();
+        if !asked && !text.is_empty() {
+            // Alfred vient de parler : la suite est pour lui.
+            self.exchange = None;
+        }
         if asked || text.is_empty() {
             if self.phase == Phase::Thinking {
                 self.phase = Phase::Closed;
@@ -2541,13 +2602,25 @@ pub(crate) async fn send(
     // l’agent qui la couvre ; sinon, ou au-delà d’un court délai, Alfred la prend comme avant.
     let mut request = None;
     if pastille && question.is_none() {
-        let routed = crate::learned::pastille::route(state, &text).await;
+        let routed = route_free(state, &text).await;
+        let by = routed.by();
         if let Some(target) = routed.target {
-            return send_routed(state, generation, routed.request, text, contexts, said, target, By::Router).await;
+            return send_routed(state, generation, routed.request, text, contexts, said, target, by).await;
         }
         request = Some(FreeRequest { id: routed.request, rerouted: None });
     }
     send_to_alfred(state, generation, conversation, text, question, contexts, said, request).await
+}
+
+/// L’aiguilleur lit une demande libre, en sachant quel agent vient de parler. Une suite garde l’échange ; une nouvelle
+/// demande le finit.
+async fn route_free(state: &Arc<AppState>, text: &str) -> crate::learned::pastille::Routed {
+    let speaking = exchange::current(state);
+    let routed = crate::learned::pastille::route(state, text, speaking).await;
+    if !routed.follows {
+        pill().exchange = None;
+    }
+    routed
 }
 
 /// Une demande libre de la pastille, suivie par l’aiguilleur.
@@ -2711,7 +2784,7 @@ async fn send_routed(
         let (name, trace) = (&target.name, uuid::Uuid::new_v4().to_string());
         crate::blocking::run(|| {
             let told = match by {
-                By::Router => {
+                By::Router | By::Follow => {
                     crate::learned::routed(state, crate::learned::pastille::ID, &text);
                     crate::learned::journal::in_trace(state, &request, &trace);
                     crate::i18n::fr(format!("Confié à {name} par l’aiguilleur de la pastille : « {text} »"))
@@ -2932,10 +3005,11 @@ pub(crate) async fn live_send(
     // la réponse de l’agent sera dite entre deux phrases.
     let mut request = None;
     if pastille && question.is_none() {
-        let routed = crate::learned::pastille::route(state, &text).await;
+        let routed = route_free(state, &text).await;
+        let by = routed.by();
         if let Some(target) = routed.target {
             let state = state.clone();
-            background(async move { send_routed(&state, generation, routed.request, text, contexts, said, target, By::Router).await });
+            background(async move { send_routed(&state, generation, routed.request, text, contexts, said, target, by).await });
             return Ok(None);
         }
         request = Some(FreeRequest { id: routed.request, rerouted: None });
@@ -2992,6 +3066,8 @@ pub(crate) async fn live_send(
     if let Some(question) = &question {
         pill().delivered(question, answer["status"].as_str().unwrap_or("done") == "done");
     }
+    // Alfred vient de répondre : la suite est pour lui.
+    pill().exchange = None;
     publish(state, false);
     let used = answer["conversation"].as_str().unwrap_or(&conversation).to_string();
     if answer["status"].as_str().unwrap_or("done") != "done" {
@@ -3072,10 +3148,15 @@ fn open_target(target: &str) -> Value {
     }
 }
 
-/// Les images à montrer (AP-57) : présentes et affichables, sinon l’agent l’apprend tout de suite. Celle d’une maquette
+/// Les images (AP-57) et les fichiers à montrer : présents, sinon l’agent l’apprend tout de suite. L’image d’une maquette
 /// se valide par « Valider » : son accord ouvre `place_page`. Un autre bouton (« Envoyer » une capture) garde son sens.
-fn check_images(state: &AppState, question: &mut Question) -> AppResult<()> {
+fn check_files(state: &AppState, question: &mut Question) -> AppResult<()> {
     for show in question.items.iter_mut().filter_map(|item| item.show.as_mut()) {
+        if let Some(file) = &mut show.file {
+            let (path, size) = crate::conversations::file_to_show(&file.path)?;
+            (file.path, file.size) = (path.to_string_lossy().into_owned(), Some(size));
+            viewer::warm(file);
+        }
         let Some(image) = &show.image else { continue };
         let path = crate::conversations::image_to_show(image)?;
         show.image = Some(path.to_string_lossy().into_owned());
@@ -3103,6 +3184,19 @@ fn is_viewed(conversation: &str) -> bool {
     pill().viewed.as_deref() == Some(conversation) && APP.get().is_none_or(windows::alfred_focused)
 }
 
+/// Le chemin d’un contenu ouvert en grand, et d’aucun autre.
+fn shown_path(question: &str, item: &str) -> Option<std::path::PathBuf> {
+    let pill = pill();
+    let (shown, _) = pill.preview.as_ref().filter(|(shown, _)| shown == question)?;
+    let (_, item) = pill.question(shown).ok()?.item(item)?;
+    viewer::path_of(item.show.as_ref()?).map(std::path::PathBuf::from)
+}
+
+/// Réponse du protocole de la grande vue ([`viewer::SCHEME`]).
+pub(crate) fn shown_bytes(query: &str, range: Option<&str>) -> tauri::http::Response<Vec<u8>> {
+    viewer::respond(query, range, shown_path)
+}
+
 /// Outil `ask_user` : la question entre dans la file de la pastille ; la réponse reviendra comme un message.
 pub async fn ask(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
     // `show` seul devient un élément, avant toute lecture : son `action.run` se prépare comme les autres.
@@ -3121,7 +3215,7 @@ pub async fn ask(state: &AppState, conversation: &str, args: &Value) -> AppResul
     let coordinator = passage.is_none().then(|| crate::agents::delegation::root_coordinator(state, conversation)).flatten();
     let target = passage.as_ref().map(|_| format!("{}{agent_id}", tell::AGENT_TARGET)).or_else(|| coordinator.clone());
     let mut question = questions::parse(args, target.as_deref().unwrap_or(conversation), &agent, now_ms())?;
-    crate::blocking::run(|| check_images(state, &mut question))?;
+    crate::blocking::run(|| check_files(state, &mut question))?;
     // Ce qui ne peut pas être préparé n’empêche pas la question : l’agent le fera après l’accord.
     let unready = crate::blocking::run(|| prepared::attach(state, conversation, &agent_id, args, &mut question));
     let ready = question.plan.is_some();
@@ -3567,6 +3661,18 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
             }
             Effect::None
         }
+        // Le fichier de devant : de quoi l’ouvrir, ou un geste sur lui. La fenêtre le nomme, elle ne donne pas de chemin.
+        "pill.file" => {
+            let (question, item): (String, String) = (arg(args, "question")?, arg(args, "item")?);
+            let gesture: Option<String> = opt_arg(args, "gesture")?;
+            let path = shown_path(&question, &item).ok_or_else(|| AppError::new("Ce contenu n’est plus affiché."))?;
+            let work = move || match gesture {
+                Some(gesture) => viewer::act_on(&path, &gesture).map(|()| Value::Null),
+                None => viewer::prepare(&question, &item, &path),
+            };
+            // Une conversion ou un partage réseau prend des secondes.
+            return tokio::task::spawn_blocking(work).await.unwrap_or_else(|_| Err(AppError::new("Ce fichier n’a pas pu être lu.")));
+        }
         "pill.preview" => {
             let action: String = arg(args, "action")?;
             let mut pill = pill();
@@ -3574,6 +3680,15 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
                 // Une flèche, ou un clic sur une fenêtre de derrière.
                 "front" => {
                     pill.browse(&questions::Browse::Item(arg(args, "item")?));
+                    Effect::None
+                }
+                // Le document de devant est ouvert ; une flèche ou une vignette y tourne une page.
+                "pages" => {
+                    pill.paged(&arg::<String>(args, "item")?, arg(args, "count")?);
+                    Effect::None
+                }
+                "page" => {
+                    pill.browse(&questions::Browse::Page(arg(args, "page")?));
                     Effect::None
                 }
                 "close" => {
@@ -3591,13 +3706,20 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
         }
         // « Ouvrir » : ce qui est annoncé, en grand (AP-113) ; sans contenu gardé, la conversation.
         "pill.open" => {
-            let shown = opt_arg::<String>(args, "content")?.is_some_and(|id| {
-                contents::open(state, &id).unwrap_or_else(|error| {
+            let (content, item) = (opt_arg::<String>(args, "content")?, opt_arg::<String>(args, "item")?);
+            let shown = content.as_ref().is_some_and(|id| {
+                contents::open(state, id).unwrap_or_else(|error| {
                     log::warn!("Contenu annoncé non relu : {}", error.message);
                     false
                 })
             });
             if shown {
+                // « Voir ici » d’un fichier parmi cinq : lui devant, les autres à sa suite.
+                if let (Some(content), Some(item)) = (&content, &item) {
+                    if let Err(error) = pill().show(content, item) {
+                        log::warn!("Le premier contenu reste devant : {}", error.message);
+                    }
+                }
                 run(state, Effect::None).await;
                 return Ok(view_value());
             }
@@ -3661,7 +3783,10 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
         // « Copier », sur une carte : un texte, ou des fichiers (AP-129).
         "pill.copy" => {
             let (text, paths) = (opt_arg::<String>(args, "text")?, opt_arg::<Vec<String>>(args, "paths")?.unwrap_or_default());
-            crate::blocking::run(|| files::copy(text.as_deref(), &paths))?;
+            crate::blocking::run(|| match &text {
+                Some(text) => clipboard::copy_text(text),
+                None => clipboard::copy_files(&paths),
+            })?;
             return Ok(Value::Null);
         }
         // « Envoyer » pendant la dictée mains libres (AP-34).
@@ -4470,6 +4595,39 @@ mod tests {
         assert_eq!(pill.shown().map(|question| question.id.clone()), Some(two.id));
     }
 
+    /// Un document seul se tourne page par page, aux mêmes mots qu’une suite ; un autre contenu repart à la première.
+    #[test]
+    fn a_document_alone_turns_its_pages() {
+        let mut pill = Pill::default();
+        let file = |name: &str| json!({ "title": name, "show": { "label": name, "file": format!("/tmp/{name}") } });
+        let alone = question(json!({ "question": "Bilan", "items": [file("bilan.pptx")] }), "c1");
+        pill.enqueue(alone.clone()).unwrap();
+        open_big(&mut pill, &alone.id);
+        let page = |pill: &Pill| pill.view("").preview.and_then(|preview| preview.page);
+        assert_eq!(page(&pill), None, "pas encore ouvert");
+        pill.paged("1", 100);
+        for (said, at) in [("suivant", 2), ("va à la 42", 42), ("reviens", 41), ("la 200", 100), ("la dernière", 100), ("suivant", 100), ("au début", 1)] {
+            pill.route(said);
+            assert_eq!(page(&pill), Some(at), "{said}");
+        }
+        // Rouvert, relu : la fenêtre redit ses pages, la place reste.
+        pill.browse(&questions::Browse::Page(7));
+        pill.paged("1", 100);
+        assert_eq!(page(&pill), Some(7));
+        pill.show(&alone.id, "1").unwrap();
+        pill.paged("1", 100);
+        assert_eq!(page(&pill), Some(1));
+
+        // Dans une suite, « suivant » passe au fichier d’après.
+        let mut pill = Pill::default();
+        let several = question(json!({ "question": "Documents", "items": [file("a.pdf"), file("b.docx")] }), "c1");
+        pill.enqueue(several.clone()).unwrap();
+        open_big(&mut pill, &several.id);
+        pill.paged("1", 12);
+        pill.route("suivant");
+        assert_eq!((page(&pill), pill.preview.clone().map(|(_, item)| item)), (None, Some("2".into())));
+    }
+
     /// Une réponse attendue ne se perd pas en fermant ; des boutons ou un élément sans contenu gardent la carte.
     #[test]
     fn closing_contents_keeps_a_question_that_waits() {
@@ -4477,7 +4635,7 @@ mod tests {
         let asked = question(json!({ "question": "Laquelle je garde ?", "items": [letter(), letter()] }), "c1");
         pill.enqueue(asked.clone()).unwrap();
         open_big(&mut pill, &asked.id);
-        assert!(!matches!(questions::interpret_browse("c’est bon", &asked), Some(questions::SpokenPreview::Close)), "« c’est bon » peut être un accord");
+        assert!(!matches!(questions::interpret_browse("c’est bon", &asked, 1), Some(questions::SpokenPreview::Close)), "« c’est bon » peut être un accord");
         pill.close_preview();
         assert_eq!(pill.shown().map(|question| question.id.clone()), Some(asked.id.clone()));
         let mut pill = Pill::default();

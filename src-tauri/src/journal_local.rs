@@ -5,6 +5,9 @@
 //! écrit donc jamais le texte, seulement son lieu dans le code (`alfred_lib::marketplace:927`, fixé à la compilation,
 //! relu avec la version d’Alfred) et le numéro d’erreur du système. Il reste sur l’ordinateur.
 //!
+//! Une seule ligne porte des mots : la place d’Alfred dans la barre des tâches (`bar_place`), faite de nombres et de mots
+//! écrits dans `pill/home.rs`.
+//!
 //! Borné : deux fichiers de 512 Ko au plus, et une même ligne du code au plus une fois par minute, avec son compte.
 
 use std::collections::HashMap;
@@ -47,6 +50,13 @@ pub fn closed() {
     }
 }
 
+/// Où Alfred vit dans la barre des tâches, et pourquoi (AP-126). `line` vient de `Follower::log`, qui n’y met aucun nom.
+pub fn bar_place(line: &str) {
+    if let Some(journal) = JOURNAL.get() {
+        journal.bar_place(line);
+    }
+}
+
 impl Journal {
     fn new(log_dir: &Path, max: u64) -> Self {
         Self { path: log_dir.join(FILE), max, seen: Mutex::default() }
@@ -59,6 +69,10 @@ impl Journal {
             self.write("la fois d’avant, Alfred s’est arrêté sans se fermer");
         }
         self.write(&format!("{OPENED} d’Alfred {} ({} {})", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH));
+    }
+
+    fn bar_place(&self, line: &str) {
+        self.write(&format!("info {line}"));
     }
 
     /// Une panne du journal est ignorée : la noter l’appellerait à nouveau.
@@ -151,6 +165,13 @@ mod tests {
         let text = read(dir.path());
         let lines: Vec<_> = text.lines().map(|line| line.splitn(4, ' ').nth(3).unwrap()).collect();
         assert_eq!(lines, ["alerte alfred_lib::best_effort:45 (erreur système 28)", "erreur alfred_lib::jobs:286"]);
+    }
+
+    #[test]
+    fn the_place_in_the_taskbar_is_noted_with_its_words() {
+        let dir = tempfile::tempdir().unwrap();
+        Journal::new(dir.path(), MAX_BYTES).bar_place("Alfred vit près de l’heure. Choix : pas assez de place.");
+        assert!(read(dir.path()).ends_with(" info Alfred vit près de l’heure. Choix : pas assez de place.\n"));
     }
 
     /// Une boucle en panne ne chasse pas le reste du journal, et il ne grossit jamais sans fin.

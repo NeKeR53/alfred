@@ -425,7 +425,7 @@ Composer ces composants dans une `Page`, une `PageSection`, une `PageGrid`, une 
 
 <!-- socle-ui:catalogue:début : généré par scripts/gen-design-components.mjs depuis node_modules/socle-ui/ai/AI.md ; ne pas modifier à la main -->
 
-### Catalogue de socle-ui 9.11.0
+### Catalogue de socle-ui 9.12.0
 
 Tous les composants, motifs et gabarits de la version installée, avec leur rôle. `alfred guide <Composant>` donne sa fiche : options, types, exemple. Ce qu’il exclut et son contenu : `docs/alfred/socle/specs/<Composant>.md`.
 
@@ -469,7 +469,7 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 - `DecisionList` : Montre ce qui attend une réponse, et la prend sur place : un devis à relancer, une demande à accepter.
 - `DescriptionList` : Des paires libellé et valeur hors du panneau de détail : le détail d'une automatisation dans une modale.
 - `DiffView` : Différences entre deux versions d'un texte (code, Markdown, configuration), ou lecture d'un diff unifié (`git diff`, `diff -u`).
-- `DocumentViewer` : Montrer l'aperçu d'un document dans une page : PDF (dessiné par pdf.js), image, document Word (.docx), présentation PowerPoint (.pptx) ou classeur (.xlsx, .ods), dessinés par le moteur `socle-ui/office`.
+- `DocumentViewer` : Montrer l'aperçu d'un document dans une page : PDF (dessiné par pdf.js), image, document Word (.docx), présentation PowerPoint (.pptx), classeur (.xlsx, .ods) ou CSV (.csv, .tsv, D-876), dessinés par le moteur `socle-ui/office`.
 - `DragHandle` : Poignée qui déplace un élément dans une vue que l'app dessine : une carte d'un tableau en colonnes, une ligne d'une liste ordonnée par l'app.
 - `DropdownMenu` : Liste d'actions ou de choix qui s'ouvre depuis un bouton : « … » d'un élément, « Plus d'actions », menu du compte, liste « Toutes les vues ».
 - `EmptyState` : Dire qu'une zone est vide et proposer la suite : zone `empty` de ListPage (aucune donnée), panneau sans élément.

@@ -415,7 +415,7 @@ le système, et plus seulement par les règles d’OpenCode.
       sans eux, le processus meurt à l’initialisation (0xC0000142).
     - Les commandes passent par PowerShell (`SHELL`) : Git Bash (msys) ne démarre pas sous un jeton restreint.
     - Un dossier qui ne peut pas être accordé arrête la session et le dit : « Ce dossier ne peut pas être accordé à
-      un agent limité : … » (dossier d’un autre compte, introuvable ; un lecteur réseau n’arrête rien, AP-123). Jamais d’élévation, jamais de
+      un agent limité : … ». *Modifié par AP-123 et AP-128 : un dossier de la fiche n’arrête plus rien.* Jamais d’élévation, jamais de
       repli sans clôture.
     - Pourquoi pas un AppContainer, essayé d’abord : mesuré dans la CI, OpenCode n’y démarre pas. Bun y échoue en
       EPERM sur `realpath` (`GetFinalPathNameByHandle` refusé, même sur `C:\Windows`) ; Windows y force `TEMP` et
@@ -1078,7 +1078,7 @@ L’agent peut aussi demander un dossier : `request_folder` (chemin, `write` fac
 Documents/Factures. J’y accède ? » dans la conversation et dans la pastille. Accord : le dossier s’ajoute à la fiche
 (en lecture seule sauf demande d’écriture), pour la session suivante. Un dossier qui ne peut pas être donné reçoit un
 message clair : chemin relatif ou absent, fichier, dossier réservé (dossier personnel entier, données d’Alfred,
-dossiers de l’espace), dossier d’un autre propriétaire, ou illisible. *Modifié par AP-123 : un lecteur réseau se donne.* Alfred et
+dossiers de l’espace). *Modifié par AP-123 et AP-128 : un lecteur réseau ou le dossier d’un autre se donne.* Alfred et
 Builder ne changent pas : ni rubrique, ni `request_folder`.
 
 **Outils du cœur bornés.** `read_document`, `transcribe_audio` et `look_at_image` lisaient tout chemin absolu
@@ -1116,10 +1116,9 @@ dossiers… », ajout désactivé, enregistrement sans toucher aux dossiers.
 - Codex : pas de profil sous Windows en mode demandé, ni en Autonomie totale ; seules les consignes bornent alors ses
   commandes (dit sous la rubrique). En « Accord à chaque action », aucun dossier n’est écrit sans demande.
 - OpenCode : la clôture Windows (jeton restreint, voir « OpenCode à parité ») est vérifiée dans la CI, pas sur un vrai
-  poste ; le dossier d’un autre compte ne peut pas être accordé, et la session le dit.
+  poste. Aucun accès n’y est posé sur le dossier d’un autre compte : Windows décide (AP-128).
 - Un dossier accordé vaut à la session suivante, pas dans la session en cours. *Modifié par AP-118 : au message suivant.*
-- *Levé par AP-123 :* lecteur réseau refusé à tous les agents sous Windows. Le refus « autre propriétaire » est
-  vérifié sous macOS et Linux seulement.
+- *Levés par AP-123 et AP-128 :* les refus d’un lecteur réseau et du dossier d’un autre utilisateur.
 - Le sélecteur de dossier est celui du système : il ne s’essaie pas dans Chrome (ajout vérifié par Vitest).
 - Les traces sont gardées par espace (500) ; le fil n’en montre que les 100 dernières.
 - Non vérifié : la vraie application, Windows, un vrai harnais (Claude, Codex, OpenCode) qui reçoit ses dossiers, un
@@ -3368,7 +3367,7 @@ la liste des dossiers. […] Si je lui donne un dossier, il faut qu’il l’ait
   menu, `writable: false` ou `--write false` donnent la lecture seule.
 - **Dossiers déjà enregistrés.** Rien ne change : ceux en lecture seule le restent.
 - **Introuvable.** Le dossier reste dans la liste et le dit. Chacun se cherche à part, 3 secondes au plus
-  (`roster.folders.missing`) : la liste s’affiche sans attendre.
+  (`roster.folders.check`) : la liste s’affiche sans attendre.
 - **Un agent à fiche** ne se donne pas de dossier par `propose_agent` : la carte de `request_folder` reste. La réponse le dit.
 - **Lecteur réseau.** Refusé ici sous Windows ; levé par AP-123.
 
@@ -3414,6 +3413,7 @@ pas. »
 |---|---|---|
 | « Aiguillé vers Mails » | Laya a confié seule | plein |
 | « Geste compris : accord · Mails » | Laya a fait le geste devant une question de Mails | plein |
+| « Aiguillé vers Mails · suite de l’échange » | la phrase continue l’échange avec Mails (AP-127) ; sans échange : « Laissé à Alfred · suite de l’échange » | plein ; discret |
 | « Laissé à Alfred · Laya hésitait » | aussi : en était sûre, démarrait, trop lente, absente, se télécharge, en panne, apprend encore | discret |
 | « Alfred a choisi Agenda · Laya hésitait » | le même, une fois le choix d’Alfred fait | discret |
 | « Rendue par Mails, Alfred la reprend », « Corrigé par Alfred… », « Geste repris… » | l’aiguillage ou le geste était faux | discret |
@@ -3422,28 +3422,19 @@ pas. »
   « suivant ») ne passe pas par Laya : elle n’a pas de ligne.
 - Pas de compteurs dans les Réglages.
 
-**Bon choix, mesuré sur le Mac** (2026-12-23, vrai modèle, par le chemin de l’app, `bench_words_to_agent`) : trois agents proches
-(mails, iMessage, Telegram), 16 exemples écrits par agent, aucun vrai exemple. Phrases inventées.
+**Bon choix.** Les chiffres, et ce qui les rend stables, sont dans AP-127.
 
-| Jeu | Partent seules | Chez le mauvais |
-|---|---|---|
-| 30 demandes pour un agent | 27 | 0 |
-| 12 demandes pour Alfred | 1 | 1 (« C’est quoi la différence entre un mail et un SMS ? ») |
-| 20 phrases de suite, pour Alfred | 1 | 1 (« Réponds-lui que oui ») |
-
-- L’agent qui reçoit une demande à tort la rend (`alfred reroute`). `bench_close_agents`, qui range les mêmes exemples dans un autre
-  ordre, n’en confie que 13 sur 30, sans faute : avec si peu d’exemples, le calibrage dépend de ceux mis de côté. Les vrais
-  exemples le stabilisent.
 - « 0 confiée » chez Alexandre venait de deux demandes, toutes deux pour Alfred.
 
-**Vitesse, des mots écrits au départ de la demande** (même essai, version optimisée, Metal, 30 demandes) :
+**Vitesse, des mots écrits au départ de la demande** (`bench_words_to_agent`, version optimisée, Metal, 30 demandes ; refaite avec
+le choix de plus d’AP-127) :
 
 | Chemin | Médiane | Au plus |
 |---|---|---|
-| Dictée | 106 ms | 166 ms |
-| En continu | 76 ms | 89 ms |
-| En continu, lue d’avance | 4 ms | 4 ms |
-| Sans Laya : la demande part chez Alfred, qui doit encore choisir | 2 ms | 5 ms |
+| Dictée | 66 ms | 84 ms |
+| En continu | 68 ms | 74 ms |
+| En continu, lue d’avance | 4 ms | 5 ms |
+| Sans Laya : la demande part chez Alfred, qui doit encore choisir | 2 ms | 2 ms |
 
 Ne sont pas dedans : la transcription, le démarrage de l’agent, le tour d’Alfred sans Laya, et en continu les 900 ms de silence qui
 finissent la phrase.
@@ -3532,7 +3523,7 @@ Modifie AP-90 et AP-92.
 | `together`, une seule action : un mail et sa réponse | La réponse au centre ; le mail sur une ligne, qui l’ouvre à côté |
 | `together`, sans action, 3 au plus | Côte à côte |
 | Une suite de textes : 18 mails | La liste à gauche, un seul contenu à droite |
-| Une suite d’images | La présentation (AP-92) |
+| Un fichier, une photo, ou une suite de tout type | La visionneuse, ci-dessous |
 
 - **Un mail reçu** montre qui, quand, l’objet et le texte. Les adresses, la signature, les mentions et chaque message cité
   s’ouvrent d’un clic. Des règles les trouvent, aucun modèle ; dans le doute, le texte reste en place. Rien n’est résumé.
@@ -3545,6 +3536,37 @@ Modifie AP-90 et AP-92.
   en entier ; les autres donnent leur ligne. Une image se charge en arrière-plan, son cadre et son nom déjà là.
 - **Clavier.** Gauche et droite changent de contenu ; haut, bas et Page défilent ; Échap ferme.
 - **Tailles.** 14 px sur 1 440 × 900, au lieu de 16. socle-ui 9.10.1 (D-867 à D-871, D-874).
+
+**La visionneuse.** Maquette validée par Alexandre le 2026-12-23 : les vignettes en haut, le contenu au milieu, trois icônes à
+côté du nom (« Ouvrir avec l’application », « Montrer dans le dossier », « Copier le fichier »).
+
+- **Un chemin suffit** : `alfred ask_user "Tes documents" --show revue.pptx --show contrat.pdf`, ou `show: { file: "/chemin/revue.pptx" }`
+  dans un script. Un fichier absent est dit à l’agent tout de suite.
+- **Une seule liste de formats** (`src-tauri/src/pill/viewer.rs`, `shown_as`) : la carte d’une notification la lit pour « Voir ici », la
+  grande vue pour son affichage. Le nom du fichier suffit, rien ne se lit sur le disque.
+
+| Type | Affichage |
+|---|---|
+| png, jpg, gif, webp, avif, svg | Nue |
+| pdf, docx | Ses pages défilent. Un PDF en largeur, seul, se tourne page par page |
+| pptx | Seul : page par page, une vignette par diapositive. Dans une suite : elles défilent |
+| xlsx, ods, csv, tsv | La grille, ses feuilles en onglets |
+| html | Nettoyée : ni script, ni réseau. Ses images se cherchent dans son dossier |
+| txt, log, code, json | Le texte |
+| mp3, m4a, wav…, mp4, mov, webm | Un bouton, la position |
+| Tout le reste (dwg, zip, doc, xls, ppt, key, heic…) | Sa fiche : nom, taille, les trois gestes en toutes lettres |
+
+- **Une présentation** se montre telle qu’elle est quand le poste sait la convertir : le PDF du même nom à côté, LibreOffice, ou
+  PowerPoint sous Windows (`document_pages.rs`). La conversion part dès l’annonce, une à la fois. Sinon, le moteur de socle-ui dessine les
+  diapositives sans leurs graphiques, et la vue le dit.
+- **Pages.** La fenêtre dit au cœur combien le document en a. « Suivant », « reviens », « la 42 » les tournent, comme les flèches. Trois
+  pages et treize vignettes sont montées, même à cent.
+- **Chargement.** Le cadre, le nom et la bande d’abord ; puis le fichier de devant seulement (`pill.file`). Un partage réseau qui ne répond
+  pas garde son cadre, sans retenir les autres.
+- **Échec** : absent, vide, abîmé, protégé, trop lourd (150 Mo ; 2 Mo pour un texte ; aucune limite pour un son ou une vidéo), illisible
+  sur ce poste. La fiche dit la raison ; les gestes restent.
+- **La page ne donne jamais un chemin.** Elle nomme le contenu affiché ; le protocole `alfred-view` donne ses octets à la grande vue
+  seule, par morceaux pour un son ou une vidéo.
 
 **Du Markdown d’abord.** Alexandre, le 2026-12-23 : « C’est un JSON que tu dois fournir ? Ça ne laisse pas trop de marge, on
 pourrait peut-être passer du Markdown. » Un agent donne un titre et du Markdown, rien d’autre à remplir.
@@ -3657,7 +3679,8 @@ bouton Windows à gauche, il faut plutôt que ce soit au milieu. »
 - **Plein écran ou barre masquée** : il part avec elle. **Démarrer ou recherche ouverts** : Windows met la barre devant tout, il
   disparaît le temps du menu (accepté par Alexandre). Toujours sur la barre de l’écran principal.
 - **Barre illisible**, sur un côté, Windows 10, ou lecture de plus de 3 s : près de l’heure. Rien n’entre dans Explorer.
-- **Journal.** À chaque changement, une ligne « Alfred vit… » donne les rectangles lus, le nombre d’agents et le choix.
+- **Journal.** À chaque changement de place, une ligne « Alfred vit… » d’`alfred.log` donne les rectangles lus, le nombre d’agents et
+  le choix. Les applications et les outils d’autres éditeurs n’y ont pas de nom.
 - **Chemin de chargement** (`pill/home_life.rs`). Alfred démarre près de l’heure. La barre se lit sur un fil à part, puis il s’y pose.
   Relecture : dès qu’elle change, sinon toutes les 2 s, ou 10 s sans personne. Réglage éteint : aucune ronde.
 - **La fenêtre** prend toute la largeur de l’écran et ne bouge pas ; la page y fait glisser Alfred. Hors de lui, les clics passent.
@@ -3674,6 +3697,24 @@ Nombre d’agents en 1920 × 1080, avec Démarrer, la recherche, 8 applications 
 **Vérifié sur le Mac** : le calcul sur 36 000 barres inventées, la page, et la compilation des fichiers de la barre pour la cible Windows.
 **Non vérifié** : la vraie barre. Seul un PC dira si la météo, l’échelle et Explorer donnent les rectangles attendus.
 
+### AP-128. Le système décide pour le dossier d’un autre utilisateur
+
+Demande du 2026-12-23, même règle qu’AP-123 : quand Alexandre choisit un dossier, Alfred ne le refuse pas.
+
+| Le système… | La ligne du dossier dit |
+|---|---|
+| ne trouve pas le dossier, ou n’a pas de réponse en 3 secondes | Introuvable |
+| en ferme la lecture | Accès refusé |
+| en ferme l’écriture, et le dossier est donné en écriture | Écriture refusée |
+
+- **Lecture.** `roster.folders.check` (avant : `roster.folders.missing`) rend ce qui gêne, par chemin. La fiche à droite le dit aussi.
+- **Session.** Un dossier que le système laisse voir est donné au harnais. Un dossier dont il refuse même la nature ne l’est pas :
+  `--add-dir` refuserait de lancer la session.
+- **Windows, OpenCode, « Seulement dans son dossier ».** Un dossier de la fiche où l’autorisation ne se pose pas n’arrête plus la
+  session. Le journal le dit. Le dossier principal l’arrête encore : sans lui, rien ne marche.
+- **Restent refusés** : la racine d’un disque, le dossier personnel entier et les données d’Alfred.
+
+**Non vérifié.** Windows. « Écriture refusée » ne s’y montre pas : Windows ne le dit pas sans essayer d’écrire.
 ### AP-129. Les notifications sont une pile
 
 Demande d’Alexandre du 2026-12-23 : « Peut-être faire juste un compteur de notifs dans l’icône, et l’incrémenter. Et quand je clique,
@@ -3697,7 +3738,7 @@ Remplace la bulle d’AP-103, « Plus tard » d’AP-104, l’anneau plein de l�
   | Mails, contenus | Lire ici | |
   | Images | Voir ici | ouvrir, dossier, copier |
   | Un document | Voir ici, ou Ouvrir dans l’application | ouvrir, dossier, copier |
-  | Plusieurs documents | aucun | les mêmes icônes par ligne, Copier les 5 |
+  | Plusieurs documents | Voir ici, tous à la suite | Copier les 5 ; les mêmes icônes par ligne |
   | Panne | Réessayer | copier l’erreur, conversation |
   | Nouvelle simple | aucun | conversation |
 
@@ -3717,7 +3758,8 @@ Remplace la bulle d’AP-103, « Plus tard » d’AP-104, l’anneau plein de l�
 - **Clavier.** La pile ne prend le clavier que si l’utilisateur le demande : raccourci de la barre, champ ouvert, « Voir » de la
   cloche. ← → changent de carte ; 1, 2, 3 répondent ; V voit ; C copie ; Suppr ferme ; Maj + Suppr ferme tout ; Échap range sans rien perdre.
 - **Voix.** « Montre mes notifications », « la suivante », « la précédente », « montre-le », « réponds oui », « ferme », « ferme tout ».
-- **Copier** passe par le cœur (`pill.copy`, `arboard`) : la fenêtre n’a pas le clavier, le navigateur refuserait. Copier laisse la
+- **La suite va à la carte de devant** (AP-127) : « réponds-lui que oui » part à son agent, sans le nommer.
+- **Copier** passe par le cœur (`pill/clipboard.rs`) : la fenêtre n’a pas le clavier, le navigateur refuserait. Copier laisse la
   carte ; répondre ou ouvrir le seul fichier la range.
 - **Chemin de chargement.** Les cartes arrivent avec l’état de la pastille, sans requête. Seules les images se lisent ensuite, pour la
   carte de devant ou la liste ouverte. Lente ou illisible, une image ne retient pas sa carte.
@@ -3812,7 +3854,8 @@ Remplace la bulle d’AP-103, « Plus tard » d’AP-104, l’anneau plein de l�
 86. AP-125 : la grande vue est un choix, jamais ouverte seule.
 87. AP-123 : lecteur réseau donné comme un autre dossier.
 88. AP-126 : Alfred vit dans la barre des tâches de Windows.
-89. AP-129 : les notifications sont une pile, avec un seul compte.
+89. AP-128 : le système décide pour le dossier d’un autre utilisateur.
+90. AP-129 : les notifications sont une pile, avec un seul compte.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
@@ -3822,3 +3865,52 @@ La pastille et le calque flouté passent d’abord par socle-ui (`/design propos
 - Le raccourci global peut entrer en conflit avec une autre app (Handy, Raycast) : il est réglable.
 - L’aiguilleur (AP-91) route peu au début : il lui faut 54 exemples pour 8 choix, puis une calibration sûre. Sur
   processeur seul, une lecture prend environ 320 ms ; le délai est de 900 ms (AP-120).
+
+### AP-127. Une suite va à celui qui vient de parler ; l’ordre des exemples ne change rien
+
+Demande (2026-12-23) : « réponds-lui que oui », « et l’autre ? », « vas-y », « plutôt demain » n’ont de sens qu’avec ce qui précède. Et
+le même savoir ne doit pas confier 13 ou 27 demandes sur 30 selon l’ordre des exemples. Zéro demande confiée à tort passe avant le
+nombre de demandes confiées.
+
+**Les suites.**
+
+- Laya a un choix de plus, « suite de l’échange » (`pastille::FOLLOWS`), appris sur 25 phrases de départ (`FOLLOW_EXAMPLES`). Aucune
+  liste de mots dans le code.
+- Une suite va à l’agent dont la réponse, la carte ou la question vient de s’afficher, ou de se dire en continu : 2 minutes au plus,
+  comptées depuis la fin de l’affichage si l’utilisateur dicte devant elle (`pill/exchange.rs`). Sinon, à Alfred, qui a le contexte.
+- Alfred répond, des nouvelles de plusieurs agents se réunissent, ou une autre demande part : l’échange avec l’agent est fini.
+- Rien ne s’apprend d’une suite. « Réponds-lui que oui » va à Mails aujourd’hui et à iMessage demain. Alfred peut dire qu’une phrase
+  mal lue était une suite (`learned_correct --choice alfred:suite`).
+- L’agent la rend si elle n’est pas pour lui (`alfred reroute`), comme toute demande.
+
+**Un résultat stable** (`learned/teach.rs`, pour l’aiguilleur et les gestes).
+
+- **La cause.** Un quart des exemples, les derniers venus, réglait seul le seuil. Leur ordre changeait tout.
+- **Tous les exemples servent.** La tête apprend sur tous. Chacun est jugé par des têtes qui ne l’ont pas vu, en moyenne de trois
+  tirages. L’ordre de travail vient des mots, pas de l’arrivée : les mêmes exemples donnent la même tête.
+- **La ligne.** Une réponse part seule si elle dépasse les erreurs ainsi vues, et la moitié. Une erreur sur cent ne compte pas : un
+  exemple mal rangé ferait taire Laya.
+- **L’avis des plus proches.** Au moins 3 des 5 exemples les plus proches doivent désigner le même agent. Quand la tête se trompe avec
+  aplomb, ils ne sont pas d’accord.
+- **Exemples d’Alfred en plus** : une question sur un agent ou sur son sujet, un avis, un message sans moyen dit, une tâche répétée.
+
+**Les chiffres** (`bench_ten_orders` : vrai lecteur, chemin de l’app, exemples de départ seulement, trois agents proches — Mails,
+iMessage, Telegram —, les mêmes 131 exemples appris dans dix ordres). Médiane, puis pire des dix ordres :
+
+| Jeu | Confiées seules et justes, sur 30 | Suites reconnues, sur 20 | Confiées à tort |
+|---|---|---|---|
+| L’essai d’AP-120 | 17, pire 17 | 16, pire 16 | 0, pire 0 |
+| Phrases neuves | 16, pire 16 | 18, pire 17 | 0, pire 0 |
+| Phrases de contrôle | 16, pire 16 | 16, pire 14 | 0, pire 0 |
+| Dernier jeu, jamais servi à régler | 18, pire 18 | 17, pire 15 | 1, pire 1 |
+
+- **Avant** (étude hors de l’app, mêmes jeux, dix ordres) : essai 24, pire 6, et jusqu’à 2 à tort ; phrases neuves 24, pire 9, et
+  jusqu’à 12 à tort. Laya confie donc moins qu’avant dans un bon ordre, plus que dans un mauvais, et presque jamais à tort.
+- **Le zéro n’est pas tout à fait atteint.** « Tous les dimanches, vérifie mes messages Telegram » part chez Telegram dans les dix
+  ordres ; le jeu l’attend chez Alfred, qui crée les automatisations. L’agent la rend, ou Alfred corrige.
+- Dans l’app, l’ordre d’arrivée ne joue plus du tout : l’essai change l’ordre exprès (`fit_drawn`).
+- Une demande laissée à Alfred n’est pas perdue : il la confie, et Laya l’apprend.
+- **Les gestes**, avec le même apprentissage (`laya_reads_the_gestures`, jeu de vérification) : 66 faits sur 73 (63 avant), un faux
+  sans gravité (« Enlève la signature » lu comme fermer), aucun accord à tort.
+- **Apprendre** prend 1,3 s pour 131 exemples déjà lus (version optimisée).
+- **Non vérifié** : les vraies phrases d’Alexandre, un vrai micro, Windows, et d’autres agents que ces trois avec les suites.

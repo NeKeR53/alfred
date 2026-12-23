@@ -148,13 +148,17 @@ it("trois mails sont trois lignes, sous une seule carte", async () => {
   expect(buttons(news)).toEqual(["Lire ici", "Fermer"]);
 });
 
-const file = (name: string, here = false): PillFile => ({ path: `/docs/${name}`, name, size: 245_760, here });
-const lineOf = (one: PillFile, index = 0) => ({ id: String(index), title: one.name, file: one });
+const file = (name: string, kind?: PillFile["kind"]): PillFile => ({
+  path: `/docs/${name}`,
+  size: 240_000,
+  ...(kind ? { kind } : {}),
+});
+const lineOf = (one: PillFile, index = 0) => ({ id: String(index), title: one.path, file: one });
 
 it("un document que la grande vue connaît se voit ici ; un autre s’ouvre dans son application (AP-129)", async () => {
   const user = userEvent.setup();
   render(<PillWindow />);
-  const pdf = file("Contrat.pdf", true);
+  const pdf = file("Contrat.pdf", "pdf");
   let news = await card({ title: "Le contrat", content: "content:1", lines: [lineOf(pdf)] }, "Alfred. Le contrat");
   expect(within(news).getByText("Contrat.pdf")).toBeInTheDocument();
   expect(within(news).getByText(/^PDF · 240/)).toBeInTheDocument();
@@ -178,7 +182,7 @@ it("un document que la grande vue connaît se voit ici ; un autre s’ouvre dans
 it("cinq documents ont chacun leurs gestes ; « Copier les 5 » les prend tous", async () => {
   const user = userEvent.setup();
   render(<PillWindow />);
-  const files = ["a.pdf", "b.docx", "c.xlsx", "d.mp4", "e.zip"].map((name) => file(name));
+  const files = [file("a.pdf", "pdf"), file("b.docx", "word"), file("c.xlsx", "sheet"), file("d.mp4", "video"), file("e.zip")];
   const news = await card(
     { title: "5 documents", content: "content:1", lines: files.map(lineOf) },
     "Alfred. 5 documents",
@@ -186,6 +190,9 @@ it("cinq documents ont chacun leurs gestes ; « Copier les 5 » les prend tous",
   await user.click(within(news).getByRole("button", { name: "Copier les 5" }));
   const [, second] = within(news).getAllByRole("listitem");
   await user.click(within(second as HTMLElement).getByRole("button", { name: /Montrer dans/ }));
+  // « Voir ici » d’une ligne met ce document devant, dans la grande vue.
+  await user.click(within(second as HTMLElement).getByRole("button", { name: "Voir ici" }));
+  expect(sent("pill.open")).toEqual([{ content: "content:1", conversation: "c9", item: "1" }]);
   expect(sent("pill.copy")).toEqual([{ paths: files.map(({ path }) => path) }]);
   expect(sent("files.reveal")).toEqual([{ path: "/docs/b.docx" }]);
 });

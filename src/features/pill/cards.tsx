@@ -18,6 +18,7 @@ import type {
 import { Tuxedo } from "socle-ui";
 import type { AlfredMessages } from "../../i18n";
 import { formatNumber } from "../../i18n/format";
+import { formatSize } from "../../lib/formatSize";
 import { AgentIcon } from "../roster/agentIcon";
 import type { PillFile, PillItem, PillLine, PillNotice, PillQuestion, PillReport } from "./api";
 import { FormattedText } from "./FormattedText";
@@ -92,27 +93,26 @@ export function ageOf(at: number, now: number, justNow: string): string {
   return formatNumber(Number(value), { style: "unit", unit: String(unit), unitDisplay: "short" });
 }
 
-const KINDS: readonly [CompanionFile["kind"], RegExp][] = [
-  ["image", /^(?:png|jpe?g|gif|webp|avif|svg|heic|bmp|tiff?)$/],
-  ["pdf", /^pdf$/],
-  ["sheet", /^(?:xlsx?|xlsm|ods|csv|tsv|numbers)$/],
-  ["video", /^(?:mp4|mov|m4v|webm|mkv|avi)$/],
-  ["text", /^(?:docx?|odt|rtf|txt|md|pages)$/],
-];
+const KINDS: Partial<Record<NonNullable<PillFile["kind"]>, NonNullable<CompanionFile["kind"]>>> = {
+  image: "image",
+  pdf: "pdf",
+  markdown: "text",
+  text: "text",
+  code: "text",
+  html: "text",
+  word: "text",
+  table: "sheet",
+  sheet: "sheet",
+  video: "video",
+};
 
-const extensionOf = (name: string) => (name.includes(".") ? (name.split(".").at(-1) ?? "").toLowerCase() : "");
+/** Le nom d’un chemin de Mac ou de Windows. */
+const nameOf = (path: string) => path.split(/[\\/]/).at(-1) ?? path;
 
-/** « PDF · 240 ko ». */
-function sizeOf({ name, size }: PillFile): string {
-  const units = ["byte", "kilobyte", "megabyte", "gigabyte"];
-  const rank = size < 1024 ? 0 : Math.min(units.length - 1, Math.floor(Math.log2(size) / 10));
-  const said = formatNumber(size / 1024 ** rank, {
-    style: "unit",
-    unit: units[rank] ?? "byte",
-    unitDisplay: "short",
-    maximumFractionDigits: rank > 1 ? 1 : 0,
-  });
-  return [extensionOf(name).toUpperCase(), said].filter(Boolean).join(" · ");
+/** « PDF · 240 Ko ». */
+function aboutOf({ path, size }: PillFile): string {
+  const extension = /\.([^.]+)$/.exec(nameOf(path))?.[1]?.toUpperCase();
+  return [extension, size === undefined ? undefined : formatSize(size)].filter(Boolean).join(" · ");
 }
 
 const icon = {
@@ -318,7 +318,7 @@ function contentsCard(report: PillReport, lines: readonly PillLine[], drawn: Dra
   const files = lines.flatMap(({ file }) => (file ? [file] : []));
   const [first] = files;
   if (first && files.length === 1 && lines.length === 1) {
-    const main = first.here ? ANSWER.see : ANSWER.open;
+    const main = first.kind ? ANSWER.see : ANSWER.open;
     return {
       files: [companionFile(report.id, first, main, drawn)],
       answers: [{ id: main, label: main === ANSWER.see ? cards.see : cards.openFile, isPrimary: true }],
@@ -328,6 +328,8 @@ function contentsCard(report: PillReport, lines: readonly PillLine[], drawn: Dra
     return {
       files: files.map((file) => companionFile(report.id, file, null, drawn)),
       answers: [
+        // Un document, un tableur et une vidéo se parcourent ensemble dans la grande vue.
+        ...(files.some(({ kind }) => kind) ? [{ id: ANSWER.see, label: cards.see, isPrimary: true }] : []),
         { id: ANSWER.copyAll, label: drawn.copied === report.id ? cards.copied : cards.copyAll(files.length) },
       ],
     };
@@ -348,15 +350,12 @@ function contentsCard(report: PillReport, lines: readonly PillLine[], drawn: Dra
 }
 
 function companionFile(card: string, file: PillFile, main: string | null, drawn: Drawn): CompanionFile {
-  const kind = KINDS.find(([, known]) => known.test(extensionOf(file.name)))?.[0] ?? "other";
-  const src = drawn.pictures[file.path];
   return {
     id: file.path,
-    name: file.name,
-    detail: sizeOf(file),
-    kind,
-    ...(src ? { src } : {}),
-    tools: fileTools(`${card}\n${file.path}`, file.here === true, main, drawn),
+    name: nameOf(file.path),
+    detail: aboutOf(file),
+    kind: (file.kind && KINDS[file.kind]) ?? "other",
+    tools: fileTools(`${card}\n${file.path}`, file.kind !== undefined, main, drawn),
   };
 }
 
@@ -425,12 +424,9 @@ export function picturesOf(notice: PillNotice): string[] {
       ? notice.question.items.length === 1
         ? notice.question.items.map((item: PillItem) => item.show?.image)
         : []
-      : (notice.lines ?? []).map(({ image, file }) => image ?? (file && isReadable(file.name) ? file.path : undefined));
+      : (notice.lines ?? []).map(({ image }) => image);
   return found.flatMap((path) => (path ? [path] : []));
 }
-
-/** Les images que le cœur sait lire (`files.readImage`). */
-const isReadable = (name: string) => /\.(?:png|jpe?g|gif|webp|avif|svg)$/i.test(name);
 
 /** Les fichiers d’une carte : ceux de « Copier les 5 ». */
 export const pathsOf = (notice: PillNotice) =>

@@ -142,7 +142,7 @@ pub fn of_shows(state: &AppState, conversation: &str, agent: &str, title: &str, 
     let cwd = crate::agents::session::cwd_of(state, conversation).map(std::path::PathBuf::from);
     let given = crate::blocking::run(|| super::files::opened(&given, cwd.as_deref()));
     let mut question = questions::parse(&questions::spread(&given), conversation, agent, super::now_ms())?;
-    crate::blocking::run(|| super::check_images(state, &mut question))?;
+    crate::blocking::run(|| super::check_files(state, &mut question))?;
     // Une annonce ne demande rien : pas de « Valider » sous une maquette, ni de « Envoyer ».
     for show in question.items.iter_mut().filter_map(|item| item.show.as_mut()) {
         (show.action, show.mockup) = (None, None);
@@ -332,6 +332,7 @@ impl Pill {
         (self.card_hidden, self.opened, self.hover) = (false, false, false);
         self.agents = super::Agents::Closed;
         self.last_content = None;
+        self.pages = None;
         self.preview = Some((id, first));
     }
 
@@ -439,7 +440,7 @@ pub fn with_hint(text: String) -> String {
     format!("{text}\n\n<contexte titre=\"Montrer\">\n{HINT}\n</contexte>")
 }
 
-const HINT: &str = "S’il demande à voir un contenu (mail, ticket, document, image, rapport), montre-le lui : `alfred ask_user \"<titre>\" --show \"<le texte entier en Markdown, ou le chemin d’un fichier>\"` ; un texte long ou à guillemets va dans un fichier : `--show bilan.md`, ou `--show @mail.txt` pour un mail tel quel. Plusieurs contenus : `--json @contenus.json`, avec `{\"question\": \"…\", \"show\": [{\"label\": \"…\", \"body\": \"…\"}]}`. L’utilisateur reçoit une notification et l’ouvre en grand quand il veut : ne dis pas que c’est ouvert. Ensuite, une phrase courte dans ta réponse. Ni `alfred notify`, ni un résumé à la place du contenu.";
+const HINT: &str = "S’il demande à voir un contenu (mail, ticket, document, image, rapport), montre-le lui : `alfred ask_user \"<titre>\" --show \"<le texte entier en Markdown, ou le chemin d’un fichier : .md, image, PDF, Word, Excel, PowerPoint, son, vidéo>\"` ; un texte long ou à guillemets va dans un fichier : `--show bilan.md`, ou `--show @mail.txt` pour un mail tel quel. Plusieurs contenus : `--json @contenus.json`, avec `{\"question\": \"…\", \"show\": [{\"label\": \"…\", \"body\": \"…\"}]}`. L’utilisateur reçoit une notification et l’ouvre en grand quand il veut : ne dis pas que c’est ouvert. Ensuite, une phrase courte dans ta réponse. Ni `alfred notify`, ni un résumé à la place du contenu.";
 
 #[cfg(test)]
 mod tests {

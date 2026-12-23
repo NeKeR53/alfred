@@ -124,6 +124,9 @@ pub struct Entry {
     pub same: Option<bool>,
     #[serde(default)]
     pub gesture: Option<GestureDone>,
+    /// La suite de l’échange avec celui qui la reçoit (AP-127).
+    #[serde(default)]
+    pub follows: bool,
     /// L’agent a dit que la demande n’était pas pour lui (`reroute`) ; pour un geste, l’utilisateur l’a repris.
     #[serde(default)]
     pub refused: bool,
@@ -159,6 +162,7 @@ impl Entry {
             weight: None,
             same: None,
             gesture: None,
+            follows: false,
             refused: false,
             correction: None,
             by_tool: false,

@@ -74,7 +74,7 @@ pub fn normal(text: &str) -> String {
 }
 
 /// Un exemple par demande : la dernière correction l’emporte, sinon le dernier exemple. L’ordre de première
-/// apparition est gardé (le partage apprentissage / calibration en dépend).
+/// apparition est gardé ; l’apprentissage n’en dépend pas (`fit`).
 pub fn current(examples: &[Example]) -> Vec<Example> {
     let mut order: Vec<String> = Vec::new();
     let mut kept: HashMap<String, Example> = HashMap::new();
@@ -143,6 +143,11 @@ struct StoredHead {
     s: String,
     w: String,
     b: String,
+    /// Absents d’une tête d’avant AP-127 : elle ne confie rien seule, le temps de réapprendre.
+    #[serde(default)]
+    near: String,
+    #[serde(default)]
+    near_of: Vec<usize>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -165,6 +170,8 @@ fn stored_head(head: &Head) -> StoredHead {
         s: encode_f32(&head.s),
         w: encode_f32(&head.w),
         b: encode_f32(&head.b),
+        near: encode_f32(&head.near),
+        near_of: head.near_of.clone(),
     }
 }
 
@@ -180,6 +187,8 @@ fn head_of(stored: StoredHead) -> Result<Head, String> {
         s: decode_f32(&stored.s)?,
         w: decode_f32(&stored.w)?,
         b: decode_f32(&stored.b)?,
+        near: decode_f32(&stored.near)?,
+        near_of: stored.near_of,
     })
 }
 

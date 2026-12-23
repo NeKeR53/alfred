@@ -151,8 +151,10 @@ beforeEach(() => {
         };
       case "roster.folders.list":
         return folders;
-      case "roster.folders.missing":
-        return folders.map((folder) => folder.path).filter((path) => path.startsWith("/Volumes/"));
+      case "roster.folders.check":
+        return Object.fromEntries(
+          folders.filter(({ path }) => path.startsWith("/Volumes/")).map(({ path }) => [path, "missing"]),
+        );
       case "roster.panel": {
         if (panelHang) return new Promise(() => undefined);
         const agent = String(args.agent);

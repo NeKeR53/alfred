@@ -14,9 +14,9 @@
  */
 import type { FormField, OpenFormFunction } from "socle-ui";
 import { messages } from "../../i18n";
+import { formatSize } from "../../lib/formatSize";
 import { notify } from "../../shell/notifications";
 import type { AiSetupStep } from "../setup/api";
-import { formatSize } from "../space/BackupsSection";
 import { getVoiceSettings, saveVoiceSettings } from "../voice/api";
 import {
   chooseLocalModel,

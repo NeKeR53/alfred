@@ -12,6 +12,7 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use super::exchange::Exchange;
 use super::questions::{Item, Question};
 use super::{activities, contents, pill, publish, stage, tell, Phase, Pill, Report};
 use crate::state::AppState;
@@ -44,6 +45,10 @@ impl Pill {
     /// Ce qu’un travail de fond a à dire (AP-51) : aucune nouvelle n’en efface une autre.
     /// Dans la pile ouverte, sa carte suffit.
     pub(super) fn told(&mut self, report: Report) {
+        // Pendant la conversation vocale, elle se dit entre deux phrases, sans paraître.
+        if matches!(self.phase, Phase::Live { .. }) {
+            self.exchange = Some(Exchange::of_report(&report));
+        }
         if self.stack.open {
             self.keep(Phase::Report { report });
         } else {
@@ -105,6 +110,7 @@ impl Pill {
         self.generation += 1;
         self.dismissed = None;
         self.asked = None;
+        self.exchange = Some(Exchange::of_report(&report));
         self.phase = Phase::Report { report: Report { said: true, ..report } };
         self.remember_content();
     }
@@ -200,7 +206,11 @@ impl Pill {
     /// Une dictée, une question ou la ligne des agents prend la place d’une nouvelle : elle revient ensuite, seule.
     pub(super) fn set_news_aside(&mut self) {
         match std::mem::take(&mut self.phase) {
-            Phase::Report { report } => self.reports.push_front(report),
+            Phase::Report { report } => {
+                // Elle était encore sous ses yeux : c’est d’elle qu’il va parler.
+                self.exchange = Some(Exchange::of_report(&report));
+                self.reports.push_front(report);
+            }
             other => self.phase = other,
         }
     }

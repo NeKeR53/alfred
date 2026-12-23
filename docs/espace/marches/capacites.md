@@ -14,7 +14,7 @@ Ces commandes appellent les services d’Alfred que le SDK donne aux modules. Ri
 | Écouter, montrer ou nommer une réunion | `alfred guide reunion` |
 | Transcrire un fichier audio ou vidéo | `alfred transcribe_audio /chemin/entretien.m4a` |
 | Lire un PDF, un Word, un classeur, une image | `alfred read_document /chemin/contrat.pdf` ; `--ocr true` relit tout par l’OCR |
-| Montrer les pages d’un PDF ou d’un PowerPoint | `alfred document_pages /chemin/revue.pptx` rend les images ; puis `ask_user`, une page par élément (`show.image`) |
+| Montrer un fichier entier : PDF, Word, Excel, PowerPoint, CSV, HTML, son, vidéo | `alfred ask_user "Revue" --show /chemin/revue.pptx` ; `--show` se répète pour une suite |
 | Décrire une image, répondre sur une image | `alfred look_at_image /chemin/plan.png --question "Combien de pièces ?"` |
 | Chercher des mots dans les données des modules | `alfred search "facture acme"` (`--module`, `--index`) |
 | Chercher par le sens | `alfred semantic_search "clients mécontents"` |
