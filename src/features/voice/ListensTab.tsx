@@ -73,7 +73,7 @@ export function useListensTab(): RubricView {
           onChange: (value) => useVoice.getState().setPreferences({ dictation: value }),
           aside: (
             <Stack direction="row" gap={24} fill>
-              <Stack fill>
+              <Stack fill justify="center">
                 <SoundWave tone={dictation ? "accent" : "muted"} levels={dictation ? undefined : []} />
               </Stack>
               <SegmentedControl

@@ -2,7 +2,7 @@
  * Réglages › Voix › Alfred parle : l’écouter, choisir sa voix, sa vitesse, et quand il parle. La liste des voix de
  * l’ordinateur se lit seulement quand cette voix est choisie : illisible, elle seule le dit.
  */
-import { Bell, Bot, FileAudio, Keyboard, Mic, Monitor } from "lucide-react";
+import { Bell, FileAudio, Keyboard, Mic, Monitor } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import {
   Alert,
@@ -15,6 +15,7 @@ import {
 } from "socle-ui";
 import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
+import { AlfredIcon } from "../../shell/AlfredIcon";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
 import type { RubricView } from "../../shell/types";
@@ -265,7 +266,7 @@ export function useSpeaksTab(): RubricView {
           display: "tiles",
           value: shown,
           options: [
-            tile("alfred", <Bot />),
+            tile("alfred", <AlfredIcon />),
             tile("computer", <Monitor />, spokenBy),
             tile("own", <Mic />),
             // Kokoro s’installe à la main : sa tuile vient avec lui.

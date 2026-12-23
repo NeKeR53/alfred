@@ -25,6 +25,7 @@ import {
   setSectionIcon,
 } from "../../shell/navigationLayout";
 import { useShell } from "../../shell/store";
+import { moduleHue } from "../modules/moduleTile";
 import { openModules } from "../modules/page/open";
 import { openSettings } from "../settings/open";
 
@@ -156,6 +157,8 @@ function SectionLine({
             {handle}
             <IconButton
               icon={<SectionIcon section={section} size={16} />}
+              // Un logo garde ses propres couleurs.
+              {...(section.iconUrl ? {} : { hue: moduleHue(section.module ?? section.id, section.color) })}
               label={t.navigationSettings.iconOf(label)}
               onPress={() => onIcon(section.id)}
             />
