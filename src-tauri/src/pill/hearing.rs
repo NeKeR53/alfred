@@ -213,12 +213,12 @@ mod tests {
         Report { conversation: "c1".into(), title: Some("L’écoute n’a pas démarré".into()), text: "aucun micro".into(), agent: None, failed: true, asks: false }
     }
 
-    /// Alfred réfléchit encore (son tour peut ne jamais finir) : l’écoute se voit quand même, sans survol.
     /// La réunion au centre de l’écran.
     fn enlarged(pill: &Pill) -> Option<&str> {
         pill.meeting.as_ref().map(|big| big.id.as_str())
     }
 
+    /// Alfred réfléchit encore (son tour peut ne jamais finir) : l’écoute se voit quand même, sans survol.
     #[test]
     fn listening_shows_by_itself_even_while_alfred_thinks() {
         let mut pill = Pill::default();
