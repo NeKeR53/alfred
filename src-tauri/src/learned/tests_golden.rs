@@ -373,7 +373,23 @@ async fn bench_words_to_agent() {
         }
     }
     fit(&with, pastille::ID).unwrap();
-    let texts: Vec<String> = fixture["test"].as_array().unwrap().iter().filter(|row| row[1] != "alfred").map(|row| row[0].as_str().unwrap().to_string()).collect();
+    // Le même chemin que l’app, exemples et calibrage compris : combien partent seules, et combien chez le mauvais agent.
+    let rows = |key: &str, of_alfred: bool| -> Vec<(String, String)> {
+        let row = |row: &Value| row.as_str().map_or_else(|| (row[0].as_str().unwrap().into(), row[1].as_str().unwrap().into()), |text| (text.into(), "alfred".into()));
+        fixture[key].as_array().unwrap().iter().map(row).filter(|(_, wanted): &(String, String)| (wanted == "alfred") == of_alfred).collect()
+    };
+    for (name, rows) in [("pour un agent", rows("test", false)), ("pour Alfred", rows("test", true)), ("phrases de suite", rows("suite", true))] {
+        let (mut alone, mut wrong) = (0, Vec::new());
+        for (text, wanted) in &rows {
+            let Some(target) = pastille::route(&with, text).await.target else { continue };
+            alone += 1;
+            if target.id != *wanted {
+                wrong.push(format!("{text} → {} au lieu de {wanted}", target.id));
+            }
+        }
+        println!("{name} : {alone} seules sur {}, fausses : {wrong:?}", rows.len());
+    }
+    let texts: Vec<String> = rows("test", false).into_iter().map(|(text, _)| text).collect();
     for (name, state, live, ahead) in
         [("dictée, sans Laya", &without, false, false), ("dictée", &with, false, false), ("en continu", &with, true, false), ("en continu, lue d’avance", &with, true, true)]
     {
