@@ -164,7 +164,7 @@ it("« Remplir la fiche » ouvre le formulaire complet, vide (AP-107, AP-105)", 
   expect(await screen.findByRole("dialog", { name: "Nouvel agent" }, { timeout: 5000 })).toBeVisible();
 });
 
-it("la barre du haut montre le carré de l’agent, son nom, et ouvre sa fiche à côté (AP-107)", async () => {
+it("la barre du haut montre le carré de l’agent, son nom, et ouvre sa fiche à droite, puis la ferme (AP-107, AP-108)", async () => {
   const backend = setup("Fiche");
   backend.roster = [veille];
   render(<App />);
@@ -174,8 +174,12 @@ it("la barre du haut montre le carré de l’agent, son nom, et ouvre sa fiche �
   const bar = screen.getByRole("banner");
   expect(await within(bar).findByRole("button", { name: "Réglages de Alfred" })).toBeVisible();
   await user.click(await within(tree).findByRole("row", { name: "Veille" }));
-  await user.click(await within(bar).findByRole("button", { name: "Réglages de Veille" }));
-  expect(await screen.findByRole("dialog", { name: /Veille/ }, { timeout: 5000 })).toBeVisible();
+  const card = await within(bar).findByRole("button", { name: "Réglages de Veille" });
+  await user.click(card);
+  expect(await screen.findByRole("button", { name: "Tous ses réglages" }, { timeout: 5000 })).toBeVisible();
+  expect(card).toHaveAttribute("aria-pressed", "true");
+  await user.click(card);
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Tous ses réglages" })).toBeNull());
 });
 
 it("la recherche du menu ouvre la palette ; son raccourci retiré n’est plus montré (AP-107)", async () => {

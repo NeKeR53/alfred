@@ -13,7 +13,7 @@ import { AgentChat } from "./AgentChat";
 import { openAgentsWindow } from "./agentsWindow";
 import { type ConversationGroup, ConversationList } from "./ConversationList";
 import { ConversationViewPanel } from "./ConversationViewPanel";
-import { shownView } from "./conversationViews";
+import { fileOf, PROFILE_VIEW, shownView } from "./conversationViews";
 import { setCoordinator } from "./delegation";
 import type { ConversationHeader } from "./model";
 import { listedConversations } from "./pageOrigin";
@@ -22,8 +22,11 @@ import { bindAgentQuestions, useAgents } from "./store";
 import { ensureThread, openThread, threadNow } from "./threadActions";
 import { useRenameConversation } from "./useRenameConversation";
 
-// Panneau d’un agent (AP-17) : chargé à sa première ouverture, hors du bundle principal.
-const AgentDetails = lazy(() => import("./panel/AgentDetails").then((module) => ({ default: module.AgentDetails })));
+// Suivi d’une conversation, fiche d’un agent, fichier produit : chargés à leur première ouverture, hors du bundle
+// principal.
+const AgentActivity = lazy(() => import("./panel/AgentActivity").then((module) => ({ default: module.AgentActivity })));
+const AgentProfile = lazy(() => import("./panel/AgentProfile").then((module) => ({ default: module.AgentProfile })));
+const FilePanel = lazy(() => import("./panel/FilePanel").then((module) => ({ default: module.FilePanel })));
 
 /**
  * Archive, puis propose de revenir en arrière ; les conversations archivées se retrouvent dans Réglages › Agents.
@@ -47,23 +50,28 @@ export function useArchiveConversation() {
 }
 
 /**
- * Panneau de détail de la page Agent. Fenêtre principale (`withList={false}`) : le panneau de l’agent ouvert (AP-17),
- * car le menu de gauche montre déjà les agents. Fenêtre Agent détachée, sans menu : la liste des conversations.
+ * Panneau de droite de la page Agent. Fenêtre principale (`withList={false}`) : l’onglet affiché, seul monté. « Suivi »
+ * d’abord ; puis un fichier, la fiche de l’agent (`toggleAgentProfile`) ou l’élément d’un module (`alfred view open`).
+ * Fenêtre Agent détachée, sans menu : la liste des conversations.
  */
 export function ConversationTracking({ withList = true }: { withList?: boolean } = {}) {
   const view = useAgents((state) => shownView(state.activeId ? state.loaded[state.activeId] : undefined));
   const activeId = useAgents((state) => state.activeId);
-  // Fenêtre principale : l’onglet d’un élément ouvert par l’agent (`alfred view open`) montre sa vue ; « Détails »,
-  // le suivi de la conversation. Seul l’onglet affiché est monté.
-  if (!withList && view && activeId) return <ConversationViewPanel conversation={activeId} view={view} />;
-  // Fenêtre principale (AP-17) : le panneau de l’agent ouvert. Fenêtre détachée : la liste des conversations.
-  if (!withList)
-    return (
-      <Suspense fallback={null}>
-        <AgentDetails />
-      </Suspense>
-    );
-  return <ConversationDetails />;
+  if (withList) return <ConversationDetails />;
+  const file = view && fileOf(view);
+  if (view && activeId && !file && view.view !== PROFILE_VIEW)
+    return <ConversationViewPanel conversation={activeId} view={view} />;
+  return (
+    <Suspense fallback={null}>
+      {file && activeId ? (
+        <FilePanel key={file} conversation={activeId} path={file} />
+      ) : view ? (
+        <AgentProfile />
+      ) : (
+        <AgentActivity />
+      )}
+    </Suspense>
+  );
 }
 
 function ConversationDetails() {

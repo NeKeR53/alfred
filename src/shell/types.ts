@@ -87,4 +87,8 @@ export interface AgentZone {
   activeAgent?: string;
   /** Ouvre le fil de l’agent. */
   onOpen: (agent: string) => void;
+  /** La fiche de l’agent est affichée à droite de son fil (AP-108). */
+  profileOpen: boolean;
+  /** Ouvre la fiche de l’agent, ou la ferme. */
+  onToggleProfile: (agent: string) => void;
 }

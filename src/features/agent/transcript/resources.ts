@@ -6,8 +6,13 @@ import type { ConversationFileActions } from "./fileActions";
  * travail, actions sur les fichiers de l’agent et citation dans la réponse en cours.
  */
 export type ConversationResources = {
+  /** Conversation montrée, et son dossier de travail. */
+  conversation?: string;
+  cwd?: string;
   loadImage?: (reference: string) => Promise<string>;
   files?: ConversationFileActions;
+  /** Ouvre un fichier dans son onglet, à droite ; `false` si ce panneau n’est pas là : l’appelant le montre sur place. */
+  openFile?: (reference: string) => boolean;
   /** Cite un passage de l’agent dans la réponse en cours. */
   quote?: (text: string) => void;
   /** Ouvre la vue d’un lien (`viewFromLink`) à droite de la conversation ; absente, ces liens restent du texte. */

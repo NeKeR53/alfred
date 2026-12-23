@@ -1,7 +1,6 @@
 /**
- * Panneau de droite d’un agent (AP-17), un condensé : mission, travaux en cours, automatisations, puis le reste en lignes
- * à déplier. Sujet vide absent, dépli gardé, aucun point ni pastille d’état, Builder avec ses modifications ouvertes,
- * jetons seulement fiables, panne dite à sa place même repliée, service muet.
+ * Panneau de droite d’un agent (AP-108) : le suivi d’office (ce qui attend, tourne, arrive, a été produit), la fiche par le
+ * bouton à côté du nom (réglée sur place). Panne dite à sa place, service muet, aucune différence Git.
  */
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,11 +8,16 @@ import type { Snapshot } from "../../../lib/types";
 import { forgetDomainStores } from "../../../shell/domainStore";
 import { useNotifications } from "../../../shell/notifications";
 import { useShell } from "../../../shell/store";
+import { useActivityView } from "../../activity/open";
 import { builtInAgents } from "../../roster/store";
 import { ConversationTracking } from "../AgentPage";
+import { toggleAgentProfile } from "../conversationViews";
 import type { Conversation } from "../model";
 import { findConversationTitle, MainAgentPage, render } from "../socle.test-helper";
 import { useAgents } from "../store";
+import "./AgentActivity";
+import "./AgentProfile";
+import "./FilePanel";
 import { sandboxOf } from "./agentPanelData";
 import { useAgentPreferences } from "./agentPreferences";
 
@@ -104,6 +108,7 @@ let panels: Record<string, unknown>;
 let panelHang: boolean;
 let waiting: { id: string; conversation: string; question: string }[];
 let activities: unknown[];
+let workers: unknown[];
 let automations: unknown[];
 let creator: boolean;
 
@@ -121,6 +126,7 @@ beforeEach(() => {
   panelHang = false;
   waiting = [];
   activities = [];
+  workers = [];
   automations = [];
   creator = true;
   native.invoke.mockReset();
@@ -149,7 +155,7 @@ beforeEach(() => {
           exchanges: { items: [] },
           notebook: { notes: 0 },
           activity: { days: 7, turns: 0, errors: 0, workMs: 0, tokens: null },
-          activities: { activities, shown: true },
+          activities: { activities, workers, shown: true },
           ...((panels[agent] as object | undefined) ?? {}),
         };
       }
@@ -157,17 +163,11 @@ beforeEach(() => {
         return { phase: { kind: "closed" }, question: null, pending: 0, preview: null, shortcut: "", waiting };
       case "automations.list":
         return { automations, functions: [], baseUrl: null };
-      case "automations.report":
-        return {
-          automation: args.id,
-          name: "Tickets depuis les mails",
-          owner: "veille",
-          ownerName: "Veille",
-          report: 7,
-          at: new Date(NOW).toISOString(),
-          status: "ok",
-          text: "Passage de l’automatisation « Tickets depuis les mails » : réussi.",
-        };
+      case "automations.runNow":
+        return { ok: true, output: null };
+      case "pill.activities.stop":
+      case "pill.activities.stopTask":
+        return { stopped: true };
       case "schedules.list":
       case "webhooks.list":
         return [];
@@ -199,39 +199,68 @@ function Page() {
 }
 
 const panel = () => screen.getByLabelText("Détail");
-const regionNames = () =>
-  within(panel())
-    .getAllByRole("region")
-    .map(
-      (region) =>
-        region.getAttribute("aria-label") ??
-        document.getElementById(region.getAttribute("aria-labelledby") ?? "")?.textContent ??
-        "",
-    );
-const region = (name: string | RegExp) => within(panel()).findByRole("region", { name });
-/** Les lignes du reste, dans l’ordre : sujet et résumé. */
-const topics = () =>
-  within(within(panel()).getByRole("list", { name: /^Plus sur/ }))
-    .getAllByRole("button")
-    .filter((button) => button.hasAttribute("aria-expanded"))
-    .map((button) => button.textContent);
-const topic = (name: RegExp) => within(panel()).findByRole("button", { name });
-/** Déplie un sujet du reste, puis donne son contenu. */
-const unfold = async (name: string) => {
-  const row = await topic(new RegExp(`^${name}`));
-  if (row.getAttribute("aria-expanded") !== "true") fireEvent.click(row);
-  return region(name);
+const inPanel = () => within(panel());
+/** Lignes du suivi, dans l’ordre. */
+const lines = () =>
+  inPanel()
+    .queryAllByRole("listitem")
+    .map((row) => row.textContent ?? "");
+const line = async (text: RegExp) => {
+  const label = await inPanel().findByText(text);
+  return label.closest("li")!;
 };
+const calls = (command: string) =>
+  native.invoke.mock.calls.filter(([name]) => name === command).map(([, args]) => args);
+
+/** Fait échouer une commande ; les autres répondent. */
+function refuse(command: string, reason: string) {
+  const answer = native.invoke.getMockImplementation()!;
+  native.invoke.mockImplementation(async (name: string, args: Record<string, unknown> = {}) => {
+    if (name === command) throw new Error(reason);
+    return answer(name, args);
+  });
+}
+
+function automation(id: string, name: string, patch: object = {}) {
+  return {
+    id,
+    name,
+    action: { kind: "agent", instruction: "Fais.", maxMinutes: 5 },
+    summary: "",
+    trigger: { kind: "cron", cron: "0 8 * * *" },
+    enabled: true,
+    status: "active",
+    problem: null,
+    createdBy: "user",
+    running: false,
+    lastRunAt: null,
+    lastStatus: null,
+    lastError: null,
+    lastTrigger: null,
+    lastConversation: null,
+    nextRunAt: new Date(NOW + 3_600_000).toISOString(),
+    scriptFile: null,
+    url: null,
+    ...patch,
+  };
+}
+const inMinutes = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString();
 
 async function openAgent(id: string, title: string) {
   await act(() => useAgents.getState().open(id));
   await findConversationTitle(title);
 }
 
-describe("panneau d’un agent (AP-17)", () => {
-  it("Alfred : l’en-tête et sa mission, les travaux, les automatisations, puis le reste, dans l’ordre", async () => {
+/** Ouvre la fiche, comme le bouton à côté du nom. */
+async function openProfile(name: string) {
+  act(() => toggleAgentProfile());
+  return inPanel().findByRole("region", { name });
+}
+
+describe("suivi d’un agent (AP-108)", () => {
+  it("Alfred suit tous les agents : ce qui attend, ce qui tourne, ce qui arrive ; aucun titre", async () => {
     panels.alfred = alfredData;
-    waiting = [{ id: "q1", conversation: "alfred", question: "Quel projet Jira ?" }];
+    waiting = [{ id: "q1", conversation: "agent:veille", question: "Quel projet Jira ?" }];
     activities = [
       {
         id: "a1",
@@ -243,297 +272,323 @@ describe("panneau d’un agent (AP-17)", () => {
         open: { kind: "conversation", target: "alfred" },
       },
     ];
-    automations = [
+    workers = [
       {
-        id: "matin",
-        name: "Point du matin",
-        action: { kind: "agent", instruction: "Fais le point.", maxMinutes: 10 },
-        summary: "agent",
-        trigger: { kind: "cron", cron: "0 8 * * *" },
-        enabled: true,
-        status: "active",
-        problem: null,
-        createdBy: "user",
-        running: false,
-        lastRunAt: new Date(NOW - 3_600_000).toISOString(),
-        lastStatus: "error",
-        lastError: "Le service n’a pas répondu.",
-        lastTrigger: null,
-        lastConversation: null,
-        nextRunAt: new Date(NOW + 3_600_000).toISOString(),
-        scriptFile: null,
-        url: null,
+        id: "veille",
+        name: "Veille",
+        tasks: [{ conversation: "veille-fil", title: "Trie les mails", step: "Lit la boîte", startedAt: NOW - 9_000 }],
       },
+      // La réponse en cours d’Alfred se lit et s’arrête à gauche : elle ne se répète pas ici.
+      { id: "alfred", name: "Alfred", tasks: [{ conversation: "alfred", title: "Fil", step: "", startedAt: NOW }] },
+    ];
+    automations = [
+      automation("matin", "Point du matin", { lastStatus: "error", lastError: "Le service n’a pas répondu." }),
+      automation("tri", "Tri des mails", { owner: "veille", nextRunAt: inMinutes(5) }),
     ];
     render(<Page />);
     await findConversationTitle("Alfred");
-    await waitFor(() => expect(topics()).toContain("Mémoire14 notes"));
-    await waitFor(async () => expect(await region("Automatisations")).toHaveTextContent("Point du matin"));
-    expect(regionNames()).toEqual(["Alfred", "Travaux en cours", "Automatisations"]);
-    expect(topics()).toEqual([
-      "Mémoire14 notes",
-      "Activité sur 7 jours46 tours",
-      expect.stringMatching(/^Session\d+ %$/),
-      "AccèsDemander hors de ses dossiers",
-    ]);
-    const identity = await region("Alfred");
-    expect(identity).toHaveTextContent("Claude Code");
-    expect(within(identity).getByRole("button", { name: "Fiche" })).toBeInTheDocument();
-    expect(within(identity).getByRole("meter", { name: "Session" })).toHaveAttribute(
-      "aria-valuetext",
-      expect.stringContaining("1 tour"),
-    );
-    // L’état se dit en mots : une question l’emporte sur le travail en cours.
-    expect(identity).toHaveTextContent("Vous attend");
-    const now = await region("Travaux en cours");
-    expect(now).toHaveTextContent("Quel projet Jira ?Vous attend dans la pastille");
-    // « Voir » ramène la carte dans la pastille ; « Retirer la question » l’enlève.
-    fireEvent.click(within(now).getAllByRole("button", { name: /Voir/ })[0]!);
-    expect(native.invoke).toHaveBeenCalledWith("pill.reveal", { question: "q1" });
-    fireEvent.click(within(now).getByRole("button", { name: /^Quel projet Jira/ }));
-    fireEvent.click(within(now).getByRole("button", { name: "Retirer la question" }));
-    expect(native.invoke).toHaveBeenCalledWith("pill.forget", { question: "q1" });
-    expect(now).toHaveTextContent("Je relis les nouveaux tickets");
-    expect(within(now).getByRole("button", { name: /Arrêter/ })).toBeInTheDocument();
-    // Une mission confiée à un autre agent se suit chez lui : elle n’est pas un travail d’Alfred.
-    expect(now).not.toHaveTextContent("Trier les mails de la semaine.");
-    const triggers = await region("Automatisations");
-    expect(triggers).toHaveTextContent("Point du matin");
-    // L’échec se lit sans déplier la ligne.
-    expect(triggers).toHaveTextContent("Échec");
-    expect(triggers).toHaveTextContent("Le service n’a pas répondu.");
-    const activity = await unfold("Activité sur 7 jours");
-    expect(activity).toHaveTextContent("46");
-    expect(activity).toHaveTextContent("Jetons");
-    const access = await unfold("Accès");
-    expect(access).toHaveTextContent("Accès complet");
-    expect(access).not.toHaveTextContent(/[Dd]emande avant/);
-    expect(await unfold("Mémoire")).toHaveTextContent("Paul préfère un appel.");
-    // L’état se dit en mots (D-706) : ni point ni pastille de couleur.
-    expect(panel().querySelector("[data-section-indicator]")).toBeNull();
-    expect(panel().querySelector(".socle-badge")).toBeNull();
+    await waitFor(() => expect(lines()).toHaveLength(4));
+    expect(lines()[0]).toContain("Je relis les nouveaux tickets");
+    expect(lines()[1]).toContain("Trie les mails");
+    expect(lines()[1]).toContain("Lit la boîte");
+    expect(lines()[2]).toContain("Tri des mails");
+    // L’échec se lit sur la ligne.
+    expect(lines()[3]).toMatch(/Point du matin.*Le service n’a pas répondu\./);
+    expect(inPanel().queryByRole("heading")).toBeNull();
+    // Une mission confiée à un autre agent se suit chez lui.
+    expect(panel()).not.toHaveTextContent("Trier les mails de la semaine.");
+    // La question dit qui la pose ; « Voir » ramène la carte, la croix la retire.
+    expect(panel()).toHaveTextContent("VeilleQuel projet Jira ?");
+    fireEvent.click(inPanel().getByRole("button", { name: "Voir" }));
+    expect(calls("pill.reveal")).toEqual([{ question: "q1" }]);
+    fireEvent.click(inPanel().getByRole("button", { name: /Fermer/ }));
+    expect(calls("pill.forget")).toEqual([{ question: "q1" }]);
+    fireEvent.click(inPanel().getByRole("button", { name: "Arrêter Je relis les nouveaux tickets" }));
+    await waitFor(() => expect(calls("pill.activities.stop")).toEqual([{ id: "a1" }]));
+    fireEvent.click(inPanel().getByRole("button", { name: "Arrêter Trie les mails" }));
+    await waitFor(() => expect(calls("pill.activities.stopTask")).toEqual([{ conversation: "veille-fil" }]));
   });
 
-  it("ni conversations passées ni dossier de travail : l’agent n’a qu’une conversation, la sienne (AP-42)", async () => {
+  it("Alfred montre trois automatisations, et toujours celles en échec, même en pause ; le reste est dans Activité", async () => {
+    automations = [
+      automation("a", "Une", { nextRunAt: inMinutes(1) }),
+      automation("b", "Deux", { nextRunAt: inMinutes(2) }),
+      automation("c", "Trois", { nextRunAt: inMinutes(3) }),
+      automation("d", "Quatre", { nextRunAt: inMinutes(4) }),
+      automation("e", "Cassée", { nextRunAt: inMinutes(5), lastStatus: "error", lastError: "Jeton expiré" }),
+      automation("p", "Pause", { status: "paused", enabled: false }),
+      automation("q", "Pause cassée", { status: "paused", enabled: false, problem: "module absent" }),
+    ];
     render(<Page />);
     await findConversationTitle("Alfred");
-    expect(regionNames()).not.toContain("Conversations");
-    expect(panel()).not.toHaveTextContent("Factures de novembre");
-    expect(topics().join()).not.toContain("Modifications et dossier");
+    await waitFor(() => expect(lines().length).toBeGreaterThan(4));
+    const names = lines().map((text) => /Pause cassée|Une|Deux|Trois|Quatre|Cassée|Pause/.exec(text)?.[0]);
+    expect(names).toEqual(["Une", "Deux", "Trois", "Cassée", "Pause cassée"]);
+    fireEvent.click(inPanel().getByRole("button", { name: /Tout voir/ }));
+    expect(useShell.getState().view).toEqual({ kind: "activity" });
   });
 
-  it("un sujet vide n’est pas montré ; les jetons absents si le chiffre n’est pas fiable", async () => {
-    panels.veille = { activity: { days: 7, turns: 3, errors: 0, workMs: 60_000, tokens: null } };
-    render(<Page />);
-    await findConversationTitle("Alfred");
-    await openAgent("veille-fil", "Veille");
-    const activity = await unfold("Activité sur 7 jours");
-    expect(activity).toHaveTextContent("Tours");
-    expect(activity).not.toHaveTextContent("Jetons");
-    for (const absent of ["Missions et échanges", "Mémoire"]) expect(topics().join("|")).not.toContain(absent);
-    expect(regionNames()).not.toContain("Conversations");
-    // Fiche : harnais, modèle, bac à sable de Claude en « Écrire dans son dossier », accès de sa fiche.
-    expect(await region("Veille")).toHaveTextContent("Claude Code · sonnet");
-    // Après une réponse : la version que Claude Code a déclaré avoir lancée.
-    act(() =>
-      useAgents.getState().update("veille-fil", {
-        launched: { provider: "claude", asked: "sonnet", model: "claude-sonnet-5-6" },
-        model: "sonnet",
-      }),
-    );
-    await waitFor(() => expect(panel()).toHaveTextContent("Claude Code · claude-sonnet-5-6"));
-    expect(await region("Veille")).toHaveTextContent(veille.mission);
-    const access = await unfold("Accès");
-    expect(access).toHaveTextContent("gog");
-    await waitFor(() => expect(access).toHaveTextContent("Factures (lecture)"));
-    // Plus de limite sur la fiche (AP-95) : un accord avant un envoi vit dans les consignes.
-    expect(access).not.toHaveTextContent(/[Dd]emande avant|[Ss]ans demander/);
-  });
-
-  it("une automatisation dont l’étape agent vise l’agent compte parmi ses déclencheurs (A-21)", async () => {
-    const stepAutomation = (id: string, name: string, agent: Record<string, unknown>) => ({
-      id,
-      name,
+  it("un autre agent ne suit que son travail ; l’étape agent qui le vise compte (A-21, A-27)", async () => {
+    const steps = (agent: object) => ({
       action: {
         kind: "steps",
         steps: [
           { function: "mail/lire", input: {} },
-          { agent: { instruction: "Réponds.", maxMinutes: 5, ...agent }, input: {}, when: "$prev.important == true" },
+          { agent: { instruction: "Réponds.", maxMinutes: 5, ...agent }, input: {} },
         ],
       },
-      summary: "",
-      trigger: { kind: "cron", cron: "*/10 * * * *" },
-      enabled: true,
-      status: "active",
-      problem: null,
-      createdBy: "user",
-      running: false,
-      lastRunAt: null,
-      lastStatus: "ok",
-      lastError: null,
-      lastTrigger: null,
-      lastConversation: null,
-      nextRunAt: new Date(NOW + 600_000).toISOString(),
-      scriptFile: null,
-      url: null,
     });
     automations = [
-      stepAutomation("mails", "Mails importants", { id: "veille" }),
-      stepAutomation("tri", "Tri du soir", {}),
-    ];
-    render(<Page />);
-    await findConversationTitle("Alfred");
-    await waitFor(async () => expect(await region("Automatisations")).toHaveTextContent("Tri du soir"));
-    // Alfred : l’étape sans agent nommé est la sienne.
-    const ofAlfred = await region("Automatisations");
-    expect(ofAlfred).toHaveTextContent("Tri du soir");
-    expect(ofAlfred).not.toHaveTextContent("Mails importants");
-    await openAgent("veille-fil", "Veille");
-    await waitFor(async () => expect(await region("Automatisations")).toHaveTextContent("Mails importants"));
-    expect(await region("Automatisations")).not.toHaveTextContent("Tri du soir");
-  });
-
-  it("les automatisations dont l’agent est responsable sont dans son panneau, avec « Reprendre avec » (A-27, A-31)", async () => {
-    automations = [
-      {
-        id: "tickets",
-        name: "Tickets depuis les mails",
-        action: { kind: "steps", steps: [{ function: "mail/lire", input: {} }] },
-        summary: "fonction mail/lire",
-        trigger: { kind: "cron", cron: "*/10 * * * *" },
-        enabled: true,
-        status: "active",
-        problem: null,
-        createdBy: "user",
-        running: false,
-        lastRunAt: new Date(NOW - 600_000).toISOString(),
-        lastStatus: "ok",
-        lastError: null,
-        lastTrigger: null,
-        lastConversation: null,
-        nextRunAt: null,
-        scriptFile: null,
-        url: null,
+      automation("mails", "Mails importants", steps({ id: "veille" })),
+      automation("tri", "Tri du soir", steps({})),
+      automation("tickets", "Tickets", { owner: "veille", trigger: { kind: "webhook" }, nextRunAt: null }),
+      automation("releve", "Relève", {
         owner: "veille",
-        ownerSet: "veille",
-      },
+        running: true,
+        lastRunAt: inMinutes(-1),
+        lastTrigger: "planning",
+      }),
     ];
+    panels.veille = {
+      exchanges: {
+        items: [
+          {
+            id: "m1",
+            kind: "missionReceived",
+            peerName: "Alfred",
+            text: "Chercher le devis",
+            status: "waiting",
+            at: NOW,
+          },
+          { id: "m2", kind: "missionReceived", peerName: "Alfred", text: "Mission finie", status: "success", at: NOW },
+        ],
+      },
+    };
+    waiting = [{ id: "q1", conversation: "alfred", question: "Pour Alfred ?" }];
     render(<Page />);
     await findConversationTitle("Alfred");
     await openAgent("veille-fil", "Veille");
-    await waitFor(async () => expect(await region("Automatisations")).toHaveTextContent("Tickets depuis les mails"));
-    const section = await region("Automatisations");
-    // La ligne s’ouvre sur place, le lien « Reprendre avec » est dedans.
-    fireEvent.click(within(section).getByRole("button", { name: /Tickets depuis les mails/ }));
-    fireEvent.click(await within(section).findByRole("button", { name: "Reprendre avec Veille" }));
-    await waitFor(() => expect(native.invoke).toHaveBeenCalledWith("automations.report", { id: "tickets" }));
-    await waitFor(() => expect(native.invoke).toHaveBeenCalledWith("automations.seen", { owner: "veille" }));
+    await waitFor(() => expect(panel()).toHaveTextContent("Mails importants"));
+    await waitFor(() => expect(panel()).toHaveTextContent("Chercher le devis"));
+    expect(await line(/Chercher le devis/)).toHaveTextContent("En attente");
+    expect(lines()[0]).toMatch(/Relève.*planning/);
+    expect(await line(/^Tickets/)).toBeInTheDocument();
+    for (const other of ["Tri du soir", "Mission finie", "Pour Alfred ?"]) expect(panel()).not.toHaveTextContent(other);
+    fireEvent.click(inPanel().getByRole("button", { name: "Arrêter Relève" }));
+    await waitFor(() => expect(calls("automations.stop")).toEqual([{ id: "releve" }]));
+    fireEvent.click(inPanel().getByRole("button", { name: /Lancer maintenant.*Mails importants/ }));
+    await waitFor(() => expect(calls("automations.runNow")).toHaveLength(1));
+    // Son titre ouvre ses passages, d’où « Reprendre avec » (A-31).
+    fireEvent.click(inPanel().getByRole("button", { name: /^Tickets/ }));
+    expect(useActivityView.getState()).toMatchObject({ tab: "history", history: { subject: "tickets" } });
   });
 
-  it("les automatisations suivent leur prochain passage ; en pause ou sans heure, elles ferment la marche", async () => {
-    const at = (id: string, name: string, next: number | null, patch: object = {}) => ({
-      id,
-      name,
-      action: { kind: "agent", instruction: "Fais.", maxMinutes: 5 },
-      summary: "",
-      trigger: { kind: "cron", cron: "0 8 * * *" },
-      enabled: true,
-      status: "active",
-      problem: null,
-      createdBy: "user",
-      running: false,
-      lastRunAt: null,
-      lastStatus: null,
-      lastError: null,
-      lastTrigger: null,
-      lastConversation: null,
-      nextRunAt: next === null ? null : new Date(next).toISOString(),
-      scriptFile: null,
-      url: null,
-      ...patch,
-    });
-    automations = [
-      at("p", "Pause", NOW + 1_000, { status: "paused", enabled: false }),
-      at("c", "Trois", NOW + 3 * 86_400_000),
-      at("a", "Un", NOW + 60_000),
-      at("b", "Deux", NOW + 120_000),
-      at("d", "Quatre", NOW + 4 * 86_400_000),
-      at("e", "Cinq", NOW + 5 * 86_400_000),
+  it("les fichiers produits sont en vignettes, le plus récent d’abord, et s’ouvrent à droite", async () => {
+    const [first] = database.alfred!.turns;
+    database.alfred!.turns = [
+      { ...first!, items: [{ kind: "message", id: "m1", content: "Fait : `devis.pdf`." }] },
+      { ...first!, id: "t2", items: [{ kind: "message", id: "m2", content: "Fait : `ventes.xlsx` et `devis.pdf`." }] },
     ];
     render(<Page />);
     await findConversationTitle("Alfred");
-    const section = await region("Automatisations");
-    const names = () =>
-      within(section)
-        .queryAllByRole("listitem")
-        .map((row) => /Un|Deux|Trois|Quatre|Cinq|Pause/.exec(row.textContent ?? "")?.[0]);
-    await waitFor(() => expect(names()).toEqual(["Un", "Deux", "Trois", "Quatre", "Cinq"]));
-    fireEvent.click(within(section).getByRole("button", { name: /^Tout voir/ }));
-    expect(names()).toEqual(["Un", "Deux", "Trois", "Quatre", "Cinq", "Pause"]);
-    expect(section).toHaveTextContent("En pause");
+    const files = await inPanel().findByRole("list", { name: "Fichiers produits" });
+    expect(
+      within(files)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["devis.pdf", "ventes.xlsx"]);
+    fireEvent.click(within(files).getByRole("button", { name: "ventes.xlsx" }));
+    // L’onglet montre le fichier, sans répéter son nom.
+    fireEvent.click(await inPanel().findByRole("button", { name: "Ouvrir" }));
+    await waitFor(() => expect(calls("files.open")).toEqual([{ path: "ventes.xlsx", base: "/espace" }]));
+    expect(useAgents.getState().loaded.alfred?.views?.map((view) => view.title)).toEqual(["ventes.xlsx"]);
   });
 
-  it("le dépli est gardé ; aucun agent, Builder compris, ne montre ses modifications ni ne lit Git", async () => {
-    const gitReads = () => native.invoke.mock.calls.filter(([name]) => name === "agentWorkspace.gitSummary").length;
-    const view = render(<Page />);
-    await findConversationTitle("Alfred");
-    expect(await unfold("Accès")).not.toHaveTextContent(/[Dd]emande avant/);
-    // Le panneau se ferme (AppShell le démonte), puis se rouvre : le dépli tient.
-    view.unmount();
+  it("rien : une phrase ; aucun agent, Builder compris, ne lit Git", async () => {
+    automations = [automation("matin", "Point du matin")];
     render(<Page />);
     await findConversationTitle("Alfred");
-    expect(await region("Accès")).toBeInTheDocument();
-    fireEvent.click(await topic(/^Accès/));
-
+    await waitFor(() => expect(panel()).toHaveTextContent("Point du matin"));
     await openAgent("builder", "Builder");
-    expect(topics().join()).not.toMatch(/Modifications/);
-    expect(regionNames().join()).not.toMatch(/Modifications/);
-    expect(gitReads()).toBe(0);
-    expect(regionNames()).not.toContain("Automatisations");
+    expect(await inPanel().findByText(/^Rien pour l.instant$/)).toBeInTheDocument();
+    expect(panel()).not.toHaveTextContent("Point du matin");
+    expect(calls("agentWorkspace.gitSummary")).toEqual([]);
   });
 
-  it("rien en cours, aucune automatisation : le panneau le dit", async () => {
-    render(<Page />);
-    await findConversationTitle("Alfred");
-    expect(await within(panel()).findByText("Rien en cours.")).toBeInTheDocument();
-    expect(await within(panel()).findByText("Aucune automatisation.")).toBeInTheDocument();
-    expect(await region("Alfred")).toHaveTextContent("Disponible");
-  });
-
-  it("une partie en panne se dit à sa place, même repliée ; les autres s’affichent", async () => {
+  it("une panne se dit, avec sa raison et « Réessayer » ; le reste s’affiche", async () => {
     panels.alfred = { ...alfredData, exchanges: { error: "base de l’espace illisible" } };
+    automations = [automation("matin", "Point du matin")];
     render(<Page />);
     await findConversationTitle("Alfred");
-    const works = await region("Travaux en cours");
-    await waitFor(() => expect(works).toHaveTextContent("Section non lue : base de l’espace illisible"));
-    expect(works).not.toHaveTextContent("Rien en cours.");
-    expect(await topic(/^Missions et échanges/)).toHaveTextContent("Non lu");
-    expect(within(await unfold("Missions et échanges")).getByRole("alert")).toBeInTheDocument();
-    expect(await topic(/^Mémoire/)).toHaveTextContent("14 notes");
+    const alert = await inPanel().findByRole("alert");
+    expect(alert).toHaveTextContent("Travaux non lus");
+    expect(alert).toHaveTextContent("base de l’espace illisible");
+    await waitFor(() => expect(panel()).toHaveTextContent("Point du matin"));
+    panels.alfred = alfredData;
+    fireEvent.click(within(alert).getByRole("button", { name: "Réessayer" }));
+    await waitFor(() => expect(inPanel().queryByRole("alert")).toBeNull());
   });
 
-  it("un cœur qui ne répond jamais : le panneau s’affiche quand même, les parties du cœur disent leur lecture", async () => {
-    panelHang = true;
-    const started = performance.now();
+  it("des automatisations illisibles ne sont pas une liste vide", async () => {
+    refuse("automations.list", "fichier abîmé");
     render(<Page />);
     await findConversationTitle("Alfred");
-    expect(await region("Alfred")).toHaveTextContent("Claude Code");
-    expect(performance.now() - started).toBeLessThan(5_000);
-    expect(await region("Travaux en cours")).toHaveTextContent("Chargement…");
-    for (const name of [/^Missions et échanges/, /^Activité sur 7 jours/, /^Mémoire/])
-      expect(await topic(name)).toHaveTextContent("Chargement…");
-    expect(await unfold("Accès")).toHaveTextContent("Accès complet");
+    const alert = await inPanel().findByRole("alert");
+    expect(alert).toHaveTextContent("Automatisations non lues");
+    expect(alert).toHaveTextContent("fichier abîmé");
+    expect(panel()).not.toHaveTextContent(/Rien pour l.instant/);
+  });
+
+  it("un cœur qui ne répond jamais : le suivi dit sa lecture, puis montre ce qui arrive ; la fiche s’affiche", async () => {
+    panelHang = true;
+    render(<Page />);
+    await findConversationTitle("Alfred");
+    expect(await inPanel().findByText("Chargement…")).toBeInTheDocument();
+    expect(panel()).not.toHaveTextContent(/Rien pour l.instant/);
+    const profile = await openProfile("Alfred");
+    expect(profile).toHaveTextContent("Claude Code");
+    expect(profile).toHaveTextContent("Accès complet");
+  });
+});
+
+describe("fiche d’un agent, ouverte par le bouton à côté du nom", () => {
+  beforeEach(() => {
+    Object.assign(veille, { instructions: "- Jamais d’envoi sans accord.\n- Réponds court." });
+    automations = [
+      automation("releve", "Relever les mails", { owner: "veille", trigger: { kind: "cron", cron: "0 8 * * 1-5" } }),
+      automation("pause", "Bilan", { owner: "veille", status: "paused", enabled: false }),
+    ];
+    panels.veille = {
+      notebook: alfredData.notebook,
+      activity: alfredData.activity,
+      exchanges: {
+        items: [
+          {
+            id: "m1",
+            kind: "missionReceived",
+            peerName: "Alfred",
+            text: "Chercher le devis",
+            status: "running",
+            at: NOW,
+          },
+          { id: "m2", kind: "missionReceived", peerName: "Alfred", text: "Trier la boîte", status: "failed", at: NOW },
+        ],
+      },
+    };
+  });
+
+  const openVeille = async () => {
+    render(<Page />);
+    await findConversationTitle("Alfred");
+    await openAgent("veille-fil", "Veille");
+    const profile = await openProfile("Veille");
+    await waitFor(() => expect(profile).toHaveTextContent("Relever les mails"));
+    await waitFor(() => expect(profile).toHaveTextContent("Paul préfère un appel."));
+    return profile;
+  };
+
+  it("dit qui il est et comment il travaille ; ses échanges passés en bas ; aucun chiffre d’activité", async () => {
+    const profile = await openVeille();
+    expect(profile).toHaveTextContent("Disponible");
+    expect(profile).toHaveTextContent(veille.mission);
+    expect(within(profile).getByRole("slider", { name: /Relever les mails/ })).toBeInTheDocument();
+    expect(profile).toHaveTextContent("lun. – ven.");
+    expect(profile).toHaveTextContent("En pause");
+    for (const tag of ["gog", "atls", "Factures", "Claude Code"])
+      expect(within(profile).getByRole("button", { name: new RegExp(tag) })).toBeInTheDocument();
+    expect(within(profile).getByRole("list", { name: "Règles" })).toHaveTextContent("Jamais d’envoi sans accord.");
+    const sections = within(profile).getAllByRole("heading", { level: 3 });
+    expect(sections.map((heading) => heading.textContent)).toEqual(["Mémoire", "Échanges passés"]);
+    const past = within(profile).getByRole("list", { name: "Échanges passés" });
+    expect(past).toHaveTextContent("Trier la boîte");
+    expect(past).toHaveTextContent("Mission de Alfred · Échec");
+    expect(past).not.toHaveTextContent("Chercher le devis");
+    expect(profile).not.toHaveTextContent(/Jetons|46 tours/);
+    expect(profile).not.toHaveTextContent(/[Dd]emande avant/);
+  });
+
+  it("chaque réglage part seul ; les autres champs ne sont pas envoyés", async () => {
+    const profile = await openVeille();
+    fireEvent.click(within(profile).getByRole("button", { name: /^gog/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Retirer" }));
+    await waitFor(() => expect(calls("roster.save")).toEqual([{ id: "veille", existing: true, skills: ["atls"] }]));
+    expect(within(profile).queryByRole("button", { name: /^gog/ })).toBeNull();
+  });
+
+  it("un réglage refusé revient, et le dit", async () => {
+    refuse("roster.save", "fiche verrouillée");
+    const profile = await openVeille();
+    fireEvent.click(within(profile).getByRole("button", { name: /^gog/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Retirer" }));
+    await waitFor(() =>
+      expect(useNotifications.getState().items[0]).toMatchObject({
+        title: "Réglage non enregistré",
+        description: "fiche verrouillée",
+      }),
+    );
+    expect(within(profile).getByRole("button", { name: /^gog/ })).toBeInTheDocument();
+  });
+
+  it("changer de harnais change aussi le fil de l’agent, dans une session neuve", async () => {
+    useAgents.setState({});
+    const profile = await openVeille();
+    act(() => useAgents.getState().update("veille-fil", { sessionId: "s1" }));
+    fireEvent.click(within(profile).getByRole("button", { name: /^Claude Code/ }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Codex" }));
+    await waitFor(() =>
+      expect(calls("roster.save")).toEqual([
+        { id: "veille", existing: true, provider: "codex", model: null, effort: null },
+      ]),
+    );
+    await waitFor(() => expect(useAgents.getState().loaded["veille-fil"]?.provider).toBe("codex"));
+    expect(useAgents.getState().loaded["veille-fil"]?.sessionId).toBeUndefined();
+  });
+
+  it("une heure réglée au clavier garde ses jours ; la dernière est enregistrée", async () => {
+    const profile = await openVeille();
+    const slider = within(profile).getByRole("slider", { name: /Relever les mails/ });
+    fireEvent.keyDown(slider, { key: "ArrowRight" });
+    fireEvent.keyDown(within(profile).getByRole("slider", { name: /Relever les mails/ }), { key: "ArrowRight" });
+    expect(slider).toHaveValue(510);
+    await waitFor(() => expect(calls("automations.save")).toHaveLength(2));
+    expect(calls("automations.save")[1]).toMatchObject({
+      id: "releve",
+      name: "Relever les mails",
+      enabled: true,
+      trigger: { kind: "cron", cron: "30 8 * * 1-5" },
+    });
   });
 
   it("« Repartir à neuf » demande une session neuve au prochain message", async () => {
+    const profile = await openVeille();
+    expect(within(profile).getByRole("meter", { name: "Session" })).toHaveAttribute(
+      "aria-valuetext",
+      expect.stringContaining("1 tour"),
+    );
+    fireEvent.click(within(profile).getByRole("button", { name: "Repartir à neuf" }));
+    await waitFor(() =>
+      expect(useAgents.getState().loaded["veille-fil"]?.freshStart?.reason).toBe("Demandé par l’utilisateur"),
+    );
+    expect(profile).toHaveTextContent("Session neuve au prochain message");
+  });
+
+  it("Alfred se lit sans se modifier ; ses autres réglages sont dans Réglages", async () => {
     render(<Page />);
     await findConversationTitle("Alfred");
-    const session = await unfold("Session");
-    fireEvent.click(within(session).getByRole("button", { name: "Repartir à neuf" }));
-    await waitFor(() =>
-      expect(useAgents.getState().loaded.alfred?.freshStart?.reason).toBe("Demandé par l’utilisateur"),
-    );
-    await waitFor(() => expect(session).toHaveTextContent("Session neuve au prochain message"));
+    const profile = await openProfile("Alfred");
+    expect(profile).toHaveTextContent("Accès complet");
+    expect(within(profile).queryByRole("button", { name: /Ajouter|Modifier/ })).toBeNull();
+    expect(within(profile).getByRole("button", { name: "Tous ses réglages" })).toBeInTheDocument();
+  });
+
+  it("carnet et échanges en panne : chacun le dit à sa place", async () => {
+    panels.alfred = { notebook: { error: "carnet abîmé" }, exchanges: { error: "base illisible" } };
+    render(<Page />);
+    await findConversationTitle("Alfred");
+    const profile = await openProfile("Alfred");
+    await waitFor(() => expect(within(profile).getAllByRole("alert")).toHaveLength(2));
+    expect(profile).toHaveTextContent("Carnet non lucarnet abîmé");
+    expect(profile).toHaveTextContent("Échanges non lusbase illisible");
   });
 });
 

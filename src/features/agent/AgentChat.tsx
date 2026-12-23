@@ -29,11 +29,11 @@ import { type Conversation, type ConversationHeader, type ConversationRuntime, M
 import { modelChoiceLabel, useHarnessCatalog } from "./panel/agentPreferences";
 import { livePlan } from "./panel/PlanSteps";
 import { useRunningPassages } from "./passages";
-import { usePlanInPanel } from "./planPanel";
 import { ConversationQueue } from "./QueueList";
 import { useStopRunning } from "./stopRunning";
 import { useAgents } from "./store";
 import { ConversationQuestion, Transcript } from "./Transcript";
+import { agentQuestion } from "./transcript/agentQuestions";
 
 const NO_WORK: ConversationHeader[] = [];
 const idle: ConversationRuntime = { status: "idle", approvals: [], questions: [], queued: [] };
@@ -161,8 +161,8 @@ export function AgentChat({
         {conversation && shown ? <ComposerNotices conversationId={conversation.id} /> : null}
       </>
     ) : undefined;
-  // Posés sur la saisie, dans cet ordre (D-742) : le plan de la réponse en cours (rien quand un panneau de droite ouvert
-  // le montre déjà), les messages en attente, la question de l’agent.
+  // Posés sur la saisie, dans cet ordre (D-742) : le plan de la réponse en cours, les messages en attente, la question
+  // de l’agent.
   const retry = useAgents((state) => state.retry);
   const onResume = () => {
     if (conversation)
@@ -170,10 +170,12 @@ export function AgentChat({
         notify({ title: t.agent.transcript.notSent, description: errorMessage(error), tone: "error" }),
       );
   };
-  const planInPanel = usePlanInPanel(conversation?.id);
-  const plan = conversation && shown && !planInPanel ? livePlan(conversation, runtime, onResume) : undefined;
+  const plan = conversation && shown ? livePlan(conversation, runtime, onResume) : undefined;
+  // Montée seulement quand l’agent demande quelque chose.
   const question =
-    conversation && shown ? <ConversationQuestion conversation={conversation} runtime={runtime} /> : undefined;
+    conversation && shown && (runtime.approvals.length || agentQuestion(conversation, runtime)) ? (
+      <ConversationQuestion conversation={conversation} runtime={runtime} />
+    ) : undefined;
   const composer =
     conversation && shown ? (
       <Composer

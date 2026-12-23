@@ -4,15 +4,18 @@ const plural = (count: number, one: string, many: string) => (count === 1 ? one 
 
 /** Libellés du panneau d’un agent en espagnol. Mêmes clés et arguments que `../fr/agentPanel.ts`. */
 export const agentPanel: typeof reference = {
-  failed: (reason: string) => `Sección no leída: ${reason}`,
-  notRead: "No leído",
-  more: (name: string) => `Más sobre ${name}`,
+  failed: "Error",
+  paused: "En pausa",
+  /** Une lecture en panne ; la raison est dessous. */
+  notRead: {
+    work: "Trabajos no leídos",
+    questions: "Preguntas no leídas",
+    automations: "Automatizaciones no leídas",
+    exchanges: "Intercambios no leídos",
+  },
   states: { waiting: "Le espera", working: "Trabajando", idle: "Disponible" },
   identity: {
-    model: "Modelo",
-    defaultHarness: "Arnés por defecto",
-    defaultModel: "modelo por defecto",
-    card: "Ficha",
+    defaultModel: "Modelo por defecto",
     sandboxActive: "Entorno aislado activo",
     sandboxOpen: "Acceso completo",
     sandboxLimited: {
@@ -22,27 +25,24 @@ export const agentPanel: typeof reference = {
     },
   },
   now: {
-    title: "Trabajos en curso",
-    nothing: "Nada en curso.",
-    since: (time: string) => `Desde las ${time}`,
-    step: (index: number, total: number) => `Paso ${index} de ${total}`,
-    waitingInPill: "Le espera en la pastilla",
-    withdraw: "Retirar la pregunta",
     questionGone: "Pregunta no mostrada",
     see: "Ver",
-    stop: "Detener",
     notStopped: "Actividad no detenida",
   },
-  triggers: {
-    title: "Automatizaciones",
-    empty: "Ninguna automatización.",
-    last: (when: string) => `Última ejecución ${when}`,
-    statuses: { error: "Error", running: "En curso", paused: "En pausa" },
-    owner: (agent: string) => `Responsable: ${agent}`,
+  /** Fiche, réglée sur place : noms de ses blocs, et ce qui s’y fait. */
+  card: {
+    automations: "Automatizaciones",
+    tools: "Módulos y skills",
+    addTool: "Añadir un módulo o una skill",
+    remove: "Quitar",
+    access: "Acceso y modelo",
+    rules: "Reglas",
+    all: "Todos sus ajustes",
+    notSaved: "Ajuste no guardado",
+    timeNotSaved: "Hora no guardada",
   },
   exchanges: {
-    title: "Misiones e intercambios",
-    failedCount: (count: number) => `${count} ${plural(count, "misión fallida", "misiones fallidas")}`,
+    title: "Intercambios pasados",
     kinds: {
       missionReceived: (peer: string) => `Misión de ${peer}`,
       missionConfided: (peer: string) => `Misión confiada a ${peer}`,
@@ -63,23 +63,8 @@ export const agentPanel: typeof reference = {
       pending: "Por decidir",
     },
   },
-  access: {
-    title: "Acceso",
-    skills: "Skills",
-    modules: "Módulos",
-    folders: "Carpetas",
-    everythingScope: "Skills, capacidades, carpetas y servicios",
-    none: "Ninguno",
-    foldersNone: "Solo su espacio",
-    foldersLoading: "Leyendo…",
-    foldersFailed: (reason: string) => `No leídas: ${reason}`,
-    readOnly: "lectura",
-    readWrite: "lectura y escritura",
-  },
   memory: {
     title: "Memoria",
-    notes: (count: number) => `${count} ${plural(count, "nota", "notas")}`,
-    lastNote: "Última nota",
     open: "Abrir el cuaderno",
     modalTitle: (name: string) => `Cuaderno de ${name}`,
     modalDescription: "Solo lectura: solo el agente escribe en su cuaderno.",
@@ -90,25 +75,13 @@ export const agentPanel: typeof reference = {
   },
   session: {
     title: "Sesión",
-    percent: (value: number) => `${value} %`,
-    renewed: "Nueva en el próximo mensaje",
-    since: "Desde",
     fillText: (turns: number, percent: number) =>
       `${turns} ${plural(turns, "turno", "turnos")} · llena al ${percent} %`,
-    rule: (hours: number, maxTurns: number) => `Nueva sesión tras ${hours} h sin intercambio o ${maxTurns} turnos`,
     pending: "Sesión nueva en el próximo mensaje",
     freshStart: "Empezar de cero",
     freshReason: "Pedido por el usuario",
     freshDone: "La próxima petición empieza una sesión nueva",
     freshDoneDescription: "El hilo sigue entero; el agente recibe sus resúmenes y su memoria.",
     nearlyFull: "Sesión casi llena",
-  },
-  activity: {
-    title: (days: number) => `Actividad en ${days} días`,
-    turnsCount: (count: number) => `${count} ${plural(count, "turno", "turnos")}`,
-    work: "Trabajo",
-    turns: "Turnos",
-    errors: "Errores",
-    tokens: "Tokens",
   },
 };

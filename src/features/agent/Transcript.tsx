@@ -29,10 +29,10 @@ import { type AgentTrace, placeTraces } from "../roster/traces";
 import { Activities, type Activity, activityItems, hasActivityOutput, isRunning } from "./Activities";
 import { isAutomationRun, OPEN_REPORTS, splitContract, workAgent, workOutcome } from "./backgroundWork";
 import { restoreMessageDraft } from "./Composer";
-import { followViewLink } from "./conversationViews";
+import { followViewLink, openFileTab } from "./conversationViews";
 import { followLink } from "./files";
 import type { ApprovalRequest } from "./harness";
-import { activityImageOutput, loadConversationImage, referencedLocalImages } from "./lib/chatImages";
+import { loadConversationImage, referencedLocalImages } from "./lib/chatImages";
 import { mentionReferences } from "./lib/composerReferences";
 import { referencedLocalFiles } from "./lib/conversationFileKinds";
 import { type Delivery, deliveryLabel, formatDateTimeShort } from "./lib/delivery";
@@ -62,6 +62,7 @@ import { ConversationImages } from "./transcript/ConversationImages";
 import { conversationFileActions } from "./transcript/fileActions";
 import { PageCaptures } from "./transcript/PageCaptures";
 import { type ConversationResources, ConversationResourcesContext } from "./transcript/resources";
+import { producedFiles, producedImages, uniqueFiles } from "./transcript/turnFiles";
 import { noteUserWords } from "./userWords";
 
 /*
@@ -139,22 +140,6 @@ export function turnDelivery(turn: Turn): Delivery {
   return { startedAt: turn.startedAt, status };
 }
 
-/**
- * Images remises par l’agent ou générées, visibles sous le tour hors du détail : les images lues par les outils
- * (une photo jointe par l’utilisateur) ne sont pas des livrables à répéter sous la réponse.
- */
-export function producedImages(turn: Turn): string[] {
-  return turn.items.flatMap((item) =>
-    item.kind === "activity" && (item.title === "Génération d’image" || item.title === "Image de l’agent")
-      ? [...(item.images ?? []), ...activityImageOutput(item.content ?? "").images]
-      : [],
-  );
-}
-
-export function producedFiles(turn: Turn): string[] {
-  return turn.items.flatMap((item) => (item.kind === "activity" ? (item.files ?? []) : []));
-}
-
 /** Ligne de contexte de OneApp en tête du relevé : « Depuis {origine} · {date} » (une reprise vient de son origine). */
 function contextLine(conversation: Conversation): string {
   const forkedFrom = (conversation as Conversation & { forkedFrom?: { title: string } }).forkedFrom;
@@ -167,23 +152,41 @@ function Time({ value }: { value: number }) {
   return <time dateTime={new Date(value).toISOString()}>{formatDateTimeShort(value)}</time>;
 }
 
+const NO_FILES: readonly string[] = [];
+
+/** Un message court garde ses vignettes à droite de son texte ; un tableau ou du code prend toute la largeur. */
+const fitsBeside = (text: string, files: number) =>
+  files > 0 && files <= 2 && text.length <= 600 && !/^\s*(?:```|~~~|\|)/m.test(text);
+
 const AssistantEntry = memo(function AssistantEntry({
   content,
   cwd,
   timestamp,
+  files = NO_FILES,
   onQuote,
   onFork,
 }: {
   content: string;
   cwd: string;
   timestamp?: number;
+  /** Fichiers remis pendant le tour : avec ceux que le message cite. */
+  files?: readonly string[];
   onQuote: (text: string) => void;
   onFork?: () => void;
 }) {
   const t = useT();
   const shown = withoutAgentQuestion(splitContract(content).text);
   const citedImages = referencedLocalImages(shown);
-  const citedFiles = referencedLocalFiles(shown);
+  const shownFiles = uniqueFiles([...referencedLocalFiles(shown), ...files]);
+  const text = <AgentMarkdown text={shown} cwd={cwd} />;
+  const beside = fitsBeside(shown, shownFiles.length);
+  const thumbnails = (
+    <ConversationFiles
+      files={shownFiles}
+      label={t.agent.transcript.turnFiles}
+      {...(beside ? { direction: "column" as const } : {})}
+    />
+  );
   return (
     <ChatMessage
       role="assistant"
@@ -193,9 +196,20 @@ const AssistantEntry = memo(function AssistantEntry({
         timestamp !== undefined && Number.isFinite(new Date(timestamp).getTime()) ? <Time value={timestamp} /> : null
       }
     >
-      <AgentMarkdown text={shown} cwd={cwd} />
-      <ConversationImages images={citedImages} label={t.agent.transcript.citedImages} />
-      <ConversationFiles files={citedFiles} label={t.agent.transcript.citedFiles} />
+      {beside ? (
+        <Stack direction="row" gap={16} align="start">
+          <Stack fill>{text}</Stack>
+          {thumbnails}
+        </Stack>
+      ) : (
+        text
+      )}
+      {citedImages.length || (shownFiles.length && !beside) ? (
+        <Stack gap={16} padding={{ top: 12 }}>
+          <ConversationImages images={citedImages} label={t.agent.transcript.citedImages} />
+          {beside ? null : thumbnails}
+        </Stack>
+      ) : null}
     </ChatMessage>
   );
 });
@@ -209,12 +223,15 @@ const Entries = memo(function Entries({
   cwd,
   liveSince,
   timestamp,
+  files,
   onQuote,
   onFork,
   onOpenFile,
 }: {
   blocks: Block[];
   cwd: string;
+  /** Fichiers remis pendant le tour, montrés avec sa réponse. */
+  files?: readonly string[];
   /** L’agent travaille depuis ce moment : la dernière série d’outils porte les neuf carrés et le temps. */
   liveSince?: number;
   /** Heure de la réponse, montrée sur le dernier message du tour. */
@@ -231,6 +248,7 @@ const Entries = memo(function Entries({
         cwd={cwd}
         // Comme OneApp : chaque message de l’agent porte son heure ; un message plus ancien, sans heure, prend celle du tour.
         timestamp={block.occurredAt ?? (index === blocks.length - 1 ? timestamp : undefined)}
+        files={files}
         onQuote={onQuote}
         onFork={onFork}
       />
@@ -526,9 +544,9 @@ const TurnView = memo(function TurnView({
           {/* La preuve se lit avant le compte rendu qu’elle confirme : « c’est livré » n’est jamais seul. Sans
               vérification, seul le dernier tour le dit (un tour orienté se poursuit dans le suivant). */}
           {verification && (verification.source || last) ? <VerificationNote verification={verification} /> : null}
-          {final ? <Entries blocks={finalBlocks} timestamp={turn.endedAt} {...entryProps} /> : null}
+          {final ? <Entries blocks={finalBlocks} timestamp={turn.endedAt} files={files} {...entryProps} /> : null}
           <ConversationImages images={images} label={t.agent.transcript.turnImages} />
-          <ConversationFiles files={files} label={t.agent.transcript.turnFiles} />
+          {final ? null : <ConversationFiles files={files} label={t.agent.transcript.turnFiles} />}
         </>
       )}
       {/* Comme OneApp : l’arrêt et l’erreur ne se lisent qu’en bas de la conversation, tant qu’elle en reste là. */}
@@ -850,7 +868,10 @@ export function Transcript({
   const onRetry = () => void retry(conversationId).catch(report(t.agent.transcript.notSent));
   const resources: ConversationResources = {
     loadImage: (reference: string) => loadConversationImage(cwd, reference),
+    conversation: conversationId,
+    cwd,
     files: conversationFileActions(cwd),
+    openFile: (reference: string) => openFileTab(conversationId, reference),
     quote: onQuote,
     openView: (href: string) => void followViewLink(conversationId, href),
   };
