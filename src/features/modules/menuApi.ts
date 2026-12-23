@@ -22,13 +22,10 @@ export const userPages = {
   /** Nouvelle page : l’apparence de la section `section`, et ses onglets. Rend son identifiant. */
   addPage: (section: string, tabs: NewTab[], label?: string, icon?: string) =>
     run("space.menu.addPage", { section, tabs, ...(label ? { label } : {}), ...(icon ? { icon } : {}) }),
-  /** Nouvel onglet dans la page `page`. Rend sa référence. */
-  addTab: (page: string, tab: NewTab) => run("space.menu.addTab", { page, tab }),
   /** Nom, icône (vides : ceux du modèle) ou, pour un onglet, comptes. */
   configure: (target: string, changes: { label?: string; icon?: string; accounts?: Record<string, string> }) =>
     run("space.menu.configure", { target, ...changes }),
   remove: (target: string) => run("space.menu.remove", { target }),
-  move: (target: string, delta: number) => run("space.menu.move", { target, delta }),
 };
 
 /** Modèle d’un onglet : la page déclarée dont il est la copie. */

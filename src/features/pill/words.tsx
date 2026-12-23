@@ -40,6 +40,9 @@ export const ANSWER = {
   show: "__show",
 } as const;
 
+/** L’élément d’une saisie qui attend le nom d’une voix (`pill/voices.rs`, `TYPED`). */
+export const VOICE_NAME = "__name";
+
 /** Préfixe d’un travail d’Alfred dans la ligne des agents : la suite est son activité. */
 export const OWN_WORK = "activity:";
 
@@ -353,6 +356,12 @@ function hovers({ view, team, hush, labels: p, on }: Said): CompanionState {
   return say(hush ?? p.idle);
 }
 
+/** Ce qu’attend la saisie : un message, une correction, ou le nom d’une voix de la réunion. */
+function hintOf(change: string | undefined, p: Labels): string {
+  if (change === undefined) return p.typingPlaceholder;
+  return change === VOICE_NAME ? p.namePlaceholder : p.changePlaceholder;
+}
+
 /** L’état à montrer. */
 export function wordsOf(said: Said): CompanionState {
   const { view, error, transcript, level, speaking, sheet, team, text, labels: p, stopVoice, on } = said;
@@ -382,8 +391,8 @@ export function wordsOf(said: Said): CompanionState {
         value: text,
         onChange: on.type,
         onSubmit: on.submit,
-        placeholder: phase.change ? p.changePlaceholder : p.typingPlaceholder,
-        label: p.typingLabel,
+        placeholder: hintOf(phase.change?.[1], p),
+        label: phase.change?.[1] === VOICE_NAME ? p.namePlaceholder : p.typingLabel,
       };
     case "live":
       return converses(phase, said);

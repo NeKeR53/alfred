@@ -4,7 +4,7 @@
 //! par llama.cpp sur la carte graphique ou le processeur), les range dans la base de l’espace, et compare la question à
 //! toutes les lignes. Un long texte se coupe en passages : la ligne vaut son meilleur passage.
 //!
-//! Le modèle (318 Mo) se télécharge une fois, quand l’utilisateur l’accepte dans Réglages → Général ; un poste qui a
+//! Le modèle (318 Mo) se télécharge une fois, quand l’utilisateur l’accepte dans Réglages › Modèles ; un poste qui a
 //! déjà un modèle plus ancien le reçoit en arrière-plan. Tant qu’il manque ou s’il ne se charge pas, bge-m3 ou
 //! multilingual-e5-small sert s’il est installé. Des déclencheurs d’Alfred mettent chaque ligne écrite en file ; une
 //! boucle de fond calcule les vecteurs en attente.
@@ -1631,18 +1631,24 @@ pub fn provider_changed() {
 
 /// Calcule en fond les vecteurs en attente, tant que le modèle est installé.
 pub fn start(state: Arc<AppState>) {
+    static QUIET: crate::quiet::Quiet = crate::quiet::Quiet::new();
     ensure_after_startup(&state);
     crate::blocking::spawn(async move {
         loop {
-            let _ = tokio::time::timeout(Duration::from_secs(10), wake().notified()).await;
+            let woken = tokio::time::timeout(Duration::from_secs(10), wake().notified()).await.is_ok();
             let _ = tokio::task::spawn_blocking(rest).await;
             let Some(space) = state.try_space() else { continue };
             let worker = state.clone();
             let result = tokio::task::spawn_blocking(move || -> AppResult<usize> {
-                match embedder(&worker)? {
-                    Some(model) => index_pending_except(&space, model.as_ref(), 512, &excluded(&worker)?),
-                    None => Ok(0),
-                }
+                let Some(model) = embedder(&worker)? else { return Ok(0) };
+                let excluded = excluded(&worker)?;
+                let mut count = 0;
+                // Un autre modèle ou un module qui n’est plus secret donnent du travail sans que la base change.
+                QUIET.look(&space, &format!("{} {excluded:?}", model.model()), woken, || {
+                    count = index_pending_except(&space, model.as_ref(), 512, &excluded)?;
+                    AppResult::Ok(count == 0)
+                })?;
+                Ok(count)
             })
             .await;
             match result {
@@ -1668,7 +1674,7 @@ pub(crate) fn excluded(state: &AppState) -> AppResult<std::collections::BTreeSet
 
 pub(crate) fn missing_model() -> AppError {
     AppError::new(
-        "La recherche par le sens n’est pas encore installée : l’utilisateur télécharge son modèle dans Réglages → Général.",
+        "La recherche par le sens n’est pas encore installée : l’utilisateur télécharge son modèle dans Réglages › Modèles › Voir, entendre, chercher.",
     )
 }
 

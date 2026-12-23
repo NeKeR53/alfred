@@ -229,9 +229,10 @@ fn busy() -> bool {
 /// Lit en fond le texte des fichiers en file, dans l’espace ouvert : un fichier à la fois, une pause entre deux, et
 /// rien tant que l’ordinateur est occupé. Le processus de l’OCR tourne en priorité basse (`ocr::worker_main`).
 pub fn start(state: Arc<AppState>) {
+    static QUIET: crate::quiet::Quiet = crate::quiet::Quiet::new();
     crate::blocking::spawn(async move {
         loop {
-            let _ = tokio::time::timeout(Duration::from_secs(10), wake().notified()).await;
+            let woken = tokio::time::timeout(Duration::from_secs(10), wake().notified()).await.is_ok();
             let Some(space) = state.try_space() else { continue };
             if busy() {
                 continue;
@@ -239,7 +240,14 @@ pub fn start(state: Arc<AppState>) {
             let worker = state.clone();
             let result = tokio::task::spawn_blocking(move || {
                 let ocr = crate::ocr::reader(&worker);
-                process_pending(&space, ocr.as_ref().map(|ocr| ocr as &dyn Ocr), BATCH)
+                // L’OCR qui s’installe rend leur tour aux fichiers qui l’attendaient, sans que la base change.
+                let context = if ocr.is_some() { "ocr" } else { "" };
+                let mut count = 0;
+                QUIET.look(&space, context, woken, || {
+                    count = process_pending(&space, ocr.as_ref().map(|ocr| ocr as &dyn Ocr), BATCH)?;
+                    AppResult::Ok(count == 0)
+                })?;
+                AppResult::Ok(count)
             })
             .await;
             match result {

@@ -11,6 +11,7 @@ import { creation } from "./it/creation";
 import { functions } from "./it/functions";
 import { jobs } from "./it/jobs";
 import { journal } from "./it/journal";
+import { meetings } from "./it/meetings";
 import { memory } from "./it/memory";
 import { modules } from "./it/modules";
 import { navigationSettings } from "./it/navigationSettings";
@@ -19,7 +20,6 @@ import { pill } from "./it/pill";
 import { roster } from "./it/roster";
 import { rubrics } from "./it/rubrics";
 import { schedules } from "./it/schedules";
-import { scripts } from "./it/scripts";
 import { setup } from "./it/setup";
 import { skills } from "./it/skills";
 import { states } from "./it/states";
@@ -27,7 +27,6 @@ import { teamSync } from "./it/teamSync";
 import { updates } from "./it/updates";
 import { vault } from "./it/vault";
 import { voice } from "./it/voice";
-import { webhooks } from "./it/webhooks";
 
 /** Testi di Alfred in italiano. Stesse chiavi e stessi argomenti di `fr.ts`, il riferimento. */
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
@@ -38,14 +37,12 @@ export const it: AlfredMessages = {
   common: {
     cancel: "Annulla",
     undo: "Annulla",
-    apply: "Applica",
     save: "Salva",
     close: "Chiudi",
     retry: "Riprova",
     open: "Apri",
     rename: "Rinomina",
     delete: "Elimina",
-    edit: "Modifica",
     loading: "Caricamento…",
     seeAll: (count: string) => `Vedi tutto (${count})`,
   },
@@ -132,7 +129,7 @@ export const it: AlfredMessages = {
     keepSpaceDescription: "Lo spazio aperto in questo momento.",
     modulesTitle: "I tuoi moduli",
     modulesIntro:
-      "I moduli aggiungono pagine pronte: monitoraggio dei progetti, ticket, deployment… Provengono da un marketplace condiviso dal tuo team.",
+      "I moduli aggiungono pagine pronte: monitoraggio dei progetti, ticket, deployment… Provengono da una fonte condivisa dal tuo team.",
     memoryTitle: "La tua memoria",
     memoryIntro:
       "Posso tenere traccia di ciò che fai qui: riunioni, verbali, documenti. Tutto resta in una cartella tua, e niente viene annotato senza il tuo consenso.",
@@ -185,28 +182,27 @@ export const it: AlfredMessages = {
     accessSchedules: (count: number) => `${count} ${plural(count, "lettura pianificata", "letture pianificate")}`,
     accessWebhooks: (count: number) => `${count} webhook`,
     accessAsks: (parts: string) => `Richiede: ${parts}`,
-    addMarketplace: "Aggiungi il marketplace",
+    addMarketplace: "Aggiungi la fonte",
     importModules: (count: number) => (count === 1 ? "Importa 1 modulo" : `Importa ${count} moduli`),
-    readingMarketplaces: "Lettura dei marketplace",
-    marketplaceUrl: "Indirizzo git del marketplace",
-    marketplaceSuggested:
-      "È un suggerimento: il marketplace pubblico di Alfred. Metti quello del tuo team se ne hai uno.",
+    readingMarketplaces: "Lettura delle fonti",
+    marketplaceUrl: "Indirizzo git della fonte",
+    marketplaceSuggested: "È un suggerimento: la fonte pubblica di Alfred. Metti quella del tuo team se ne hai una.",
     marketplaceHelp: "L’indirizzo del repository git dove il tuo team condivide i suoi moduli.",
     backToModules: "Torna ai moduli",
     connected: (names: string) => `Collegato: ${names} · `,
-    addAnother: "Aggiungi un altro marketplace",
+    addAnother: "Aggiungi un’altra fonte",
     catalogError: "Non è stato possibile leggere il catalogo",
     readingCatalog: "Lettura del catalogo",
-    emptyCatalog: "Questo marketplace non offre ancora nessun modulo.",
+    emptyCatalog: "Questa fonte non offre ancora nessun modulo.",
     offered: "Moduli proposti",
     alreadyThere: "Già presente",
     unavailable: (reason: string) => `Non disponibile: ${reason}`,
     from: (name: string) => `Da ${name}`,
     importFailed: (reason: string) => `Importazione impossibile: ${reason}`,
     readOnlyMany: (names: string) =>
-      `${names} arriveranno in sola lettura e riceveranno gli aggiornamenti del marketplace. Poi ti guiderò nella loro configurazione.`,
+      `${names} arriveranno in sola lettura e riceveranno gli aggiornamenti della fonte. Poi ti guiderò nella loro configurazione.`,
     readOnlyOne: (name: string) =>
-      `${name} arriverà in sola lettura e riceverà gli aggiornamenti del marketplace. Poi ti guiderò nella sua configurazione.`,
+      `${name} arriverà in sola lettura e riceverà gli aggiornamenti della fonte. Poi ti guiderò nella sua configurazione.`,
     memoryNotSet: "La memoria non è stata impostata",
     memoryFolderPick: "Cartella della memoria",
     memoryUnreadable: "Non è stato possibile leggere la memoria",
@@ -278,9 +274,6 @@ export const it: AlfredMessages = {
     emptySection: "Sezione vuota",
     emptySectionHint: "Chiedimi di creare una pagina qui.",
     openInWindow: "Apri in una nuova finestra",
-    answersAwaited: (count: number) => `${count} ${plural(count, "risposta attesa", "risposte attese")}`,
-    activityRunning: "Attività in corso",
-    toRead: (count: number) => `${count} da consultare`,
     renameNamed: (label: string) => `Rinomina «${label}»`,
     sectionActions: (label: string) => `Azioni della sezione ${label}`,
     noAgentTitle: "Nessun harness installato",
@@ -478,25 +471,6 @@ export const it: AlfredMessages = {
       checking: "Verifica del suo permesso di scrittura nelle sue fonti…",
       recheck: "Verifica i miei permessi",
       backToUser: "Ritorno al profilo Utente",
-    },
-    /** Groupe des Réglages : skills et marketplaces, hors des modules. */
-    tabs: {
-      todo: "Da fare",
-      installed: "Moduli installati",
-      modules: "Moduli",
-      skills: "Skill",
-      accounts: "Account e chiavi",
-      marketplaces: "Marketplace",
-      catalog: "Catalogo",
-      activity: "Attività",
-      space: "Generale",
-      appearance: "Aspetto e menu",
-      agents: "Agente",
-      aiModels: "Modelli di IA",
-      memory: "Memoria",
-      voice: "Voce",
-      shortcuts: "Scorciatoie",
-      access: "Accessi",
     },
     keywords: {
       appearance: [
@@ -721,8 +695,8 @@ export const it: AlfredMessages = {
       "Lo spazio di lavoro viene tolto dall’elenco di Alfred. La sua cartella resta al suo posto: non si cancella nulla.",
     alsoTrash: "Sposta anche la cartella nel cestino",
     dialog: {
-      create: { title: "Crea uno spazio di lavoro", submit: "Crea lo spazio di lavoro", pending: "Apertura…" },
-      open: { title: "Apri uno spazio di lavoro", submit: "Apri lo spazio di lavoro", pending: "Apertura…" },
+      create: { title: "Crea uno spazio di lavoro", submit: "Crea lo spazio di lavoro" },
+      open: { title: "Apri uno spazio di lavoro", submit: "Apri lo spazio di lavoro" },
     },
     name: "Nome",
     folder: "Cartella",
@@ -736,6 +710,7 @@ export const it: AlfredMessages = {
   navigationSettings,
   agentSettings,
   aiModels,
+  meetings,
   memory,
   pill,
   roster,
@@ -747,7 +722,6 @@ export const it: AlfredMessages = {
   automations,
   jobs,
   schedules,
-  webhooks,
   rubrics,
   states,
   journal,
@@ -760,6 +734,5 @@ export const it: AlfredMessages = {
   teamSync,
   updates,
   setup,
-  scripts,
   performance,
 };

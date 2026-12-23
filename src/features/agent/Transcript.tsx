@@ -36,6 +36,7 @@ import { loadConversationImage, referencedLocalImages } from "./lib/chatImages";
 import { mentionReferences } from "./lib/composerReferences";
 import { referencedLocalFiles } from "./lib/conversationFileKinds";
 import { type Delivery, deliveryLabel, formatDateTimeShort } from "./lib/delivery";
+import { meetingCards } from "./lib/meetingCards";
 import { pageCaptures } from "./lib/pageCaptures";
 import { type TurnVerification, turnVerification } from "./lib/verification";
 import {
@@ -60,6 +61,7 @@ import { ChatAttachments } from "./transcript/ChatAttachments";
 import { ConversationFiles } from "./transcript/ConversationFiles";
 import { ConversationImages } from "./transcript/ConversationImages";
 import { conversationFileActions } from "./transcript/fileActions";
+import { MeetingCards } from "./transcript/MeetingCards";
 import { PageCaptures } from "./transcript/PageCaptures";
 import { type ConversationResources, ConversationResourcesContext } from "./transcript/resources";
 import { producedFiles, producedImages, uniqueFiles } from "./transcript/turnFiles";
@@ -517,6 +519,7 @@ const TurnView = memo(function TurnView({
   const images = completed ? producedImages(turn) : [];
   const files = completed ? producedFiles(turn) : [];
   const captures = pageCaptures(turn);
+  const meetings = meetingCards(turn);
   const verification = turnVerification(turn);
   const entryProps = { cwd, onQuote, onFork, onOpenFile };
   const live = working && turn.status === "running" && turn.endedAt === undefined ? working : undefined;
@@ -535,12 +538,14 @@ const TurnView = memo(function TurnView({
         <>
           <Entries blocks={blocks} {...(liveTools ? { liveSince: turn.startedAt } : {})} {...entryProps} />
           <PageCaptures captures={captures} />
+          <MeetingCards cards={meetings} report={report} />
           {live && !liveTools ? <TurnStatus turn={turn} runtime={live} /> : null}
         </>
       ) : (
         <>
           <TurnWork turn={turn} blocks={blocks} {...entryProps} />
           <PageCaptures captures={captures} />
+          <MeetingCards cards={meetings} report={report} />
           {/* La preuve se lit avant le compte rendu qu’elle confirme : « c’est livré » n’est jamais seul. Sans
               vérification, seul le dernier tour le dit (un tour orienté se poursuit dans le suivant). */}
           {verification && (verification.source || last) ? <VerificationNote verification={verification} /> : null}
@@ -847,6 +852,7 @@ export function Transcript({
   const retry = useAgents((state) => state.retry);
   const resend = useAgents((state) => state.resend);
   const fork = useAgents((state) => state.fork);
+  const send = useAgents((state) => state.send);
   const sent = useAgents((state) => state.follow?.[conversation.id] ?? 0);
   const { id: conversationId, cwd, turns } = conversation;
 
@@ -873,6 +879,7 @@ export function Transcript({
     files: conversationFileActions(cwd),
     openFile: (reference: string) => openFileTab(conversationId, reference),
     quote: onQuote,
+    ask: (text: string) => send(conversationId, { text, attachments: [], contexts: [] }),
     openView: (href: string) => void followViewLink(conversationId, href),
   };
   const working = lastTurn?.status === "running" && runtime.status !== "idle" ? runtime : undefined;

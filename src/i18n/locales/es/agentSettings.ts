@@ -7,17 +7,9 @@ export const agentSettings: typeof reference = {
   autonomyLevels: {
     ask: {
       label: "Preguntar fuera de sus carpetas",
-      description:
-        "El agente lee y escribe sin preguntar en la carpeta del espacio de trabajo y en la carpeta de trabajo. Le presenta una tarjeta de consentimiento para ejecutar un comando, escribir en otro sitio o acceder a la red. Las funciones de sus módulos, envíos incluidos, se ejecutan sin tarjeta.",
-    },
-    auto: {
-      label: "No preguntar nunca",
-      description: "El agente nunca pregunta: comandos, escrituras y red, allí donde tenga permiso.",
     },
     strict: {
       label: "Preguntar siempre",
-      description:
-        "El agente le pide su consentimiento antes de cada escritura y cada comando, incluso en el espacio de trabajo.",
     },
   },
   /** Une fenêtre sans aucun modèle coché. */

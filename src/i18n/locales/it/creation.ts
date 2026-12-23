@@ -8,7 +8,7 @@ export const creation: typeof reference = {
     title: "Moduli sviluppati qui",
     search: "i moduli",
     itemName: { one: "modulo", other: "moduli" },
-    columns: { name: "Modulo", version: "Versione", state: "Stato", marketplace: "Marketplace" },
+    columns: { name: "Modulo", version: "Versione", state: "Stato", marketplace: "Fonte" },
     states: {
       notPublished: "Non pubblicato",
       changed: "Modificato dalla pubblicazione",
@@ -36,7 +36,6 @@ export const creation: typeof reference = {
   pages: {
     title: "Pagine",
     label: "Pagine del modulo",
-    count: (count: number) => `${count} ${plural(count, "pagina", "pagine")}`,
     empty: "Questo modulo non porta nessuna pagina.",
   },
   functions: {
@@ -251,8 +250,8 @@ export const creation: typeof reference = {
   version: {
     title: "Versione e pubblicazione",
     label: "Pubblicazioni del modulo",
-    columns: { marketplace: "Marketplace", version: "Versione pubblicata", state: "Stato" },
-    empty: "Questo modulo non è pubblicato su nessun marketplace.",
+    columns: { marketplace: "Fonte", version: "Versione pubblicata", state: "Stato" },
+    empty: "Questo modulo non è pubblicato in nessuna fonte.",
     changes: "Cosa è cambiato dalla pubblicazione",
     changesLabel: "File modificati",
     team: "Repository del team",

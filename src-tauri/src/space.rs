@@ -14,6 +14,26 @@ use crate::transpile::{self, Diagnostic};
 
 pub const SPACE_FILE: &str = "alfred.json";
 pub const MODULE_FILE: &str = "module.json";
+
+/// Manifestes déjà lus, relus dès que leur fichier change.
+static MANIFESTS: crate::kept_json::Kept<ModuleManifest> = crate::kept_json::Kept::new();
+
+enum Unread {
+    Missing,
+    Broken(AppError),
+}
+
+impl From<std::io::Error> for Unread {
+    fn from(_: std::io::Error) -> Self {
+        Self::Missing
+    }
+}
+
+/// Un fichier de l’espace a changé, ou un autre espace s’ouvre : tout se relit.
+pub fn forget_manifests() {
+    MANIFESTS.forget();
+    crate::module_lock::forget();
+}
 pub const MODULES_DIR: &str = "modules";
 pub const CLIENTS_DIR: &str = "clients";
 /// Données locales de l’espace (base SQLite) : jamais versionnées.
@@ -578,7 +598,7 @@ impl ModuleManifest {
 pub fn imported_refusal(manifest: &ModuleManifest) -> String {
     let name = if manifest.name.is_empty() { &manifest.id } else { &manifest.name };
     format!(
-        "Le module « {name} » est importé d’un marketplace et en lecture seule. Pour le modifier, demander d’abord l’accord de l’utilisateur avec `alfred edit_module --module {}` (lui le fait depuis Réglages → Modules → « Modifier sur place… »).",
+        "Le module « {name} » est importé d’un marketplace et en lecture seule. Pour le modifier, demander d’abord l’accord de l’utilisateur avec `alfred edit_module --module {}` (lui le fait depuis Réglages › Modules, page du module, « Modifier sur place… »).",
         manifest.id
     )
 }
@@ -1421,10 +1441,16 @@ impl Space {
         let _count = crate::banc::count("module.json lu");
         check_id("module", id)?;
         let path = self.module_dir(id).join(MODULE_FILE);
-        let text =
-            fs::read_to_string(&path).map_err(|_| AppError::new(format!("Le module « {id} » n’existe pas.")))?;
-        let mut manifest: ModuleManifest = serde_json::from_str(&text)
-            .map_err(|error| AppError::new(format!("Le manifeste du module « {id} » est illisible : {error}")))?;
+        // Tel qu’écrit : ce que le dossier, le verrou et le skill y ajoutent se relit à chaque fois.
+        let read = MANIFESTS.read(&path, |text| {
+            serde_json::from_str::<ModuleManifest>(text)
+                .map_err(|error| Unread::Broken(AppError::new(format!("Le manifeste du module « {id} » est illisible : {error}"))))
+        });
+        let mut manifest = match read {
+            Ok(manifest) => ModuleManifest::clone(&manifest),
+            Err(Unread::Missing) => return Err(AppError::new(format!("Le module « {id} » n’existe pas."))),
+            Err(Unread::Broken(error)) => return Err(error),
+        };
         // Le dossier fait foi : un manifeste recopié à la main ne peut pas usurper un autre module.
         manifest.id = id.to_string();
         if manifest.origin.is_some() || !manifest.published.is_empty() {
@@ -1970,7 +1996,7 @@ impl Space {
                 }
                 Ok(client) => expanded.push(ResolvedSection {
                     waiting: Some(format!(
-                        "Le service « {} » n’a encore aucun compte. En ajouter un dans Réglages → Modules, fiche du module : ces pages apparaîtront pour chaque compte.",
+                        "Le service « {} » n’a encore aucun compte. En ajouter un dans Réglages › Comptes : ces pages apparaîtront pour chaque compte.",
                         client.label
                     )),
                     ..section
@@ -2440,6 +2466,43 @@ pub fn write_json<T: Serialize>(path: &Path, value: &T) -> AppResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Un manifeste gardé ne cache rien : une écriture à la main, une autre version posée par git et un import inscrit dans
+    /// `alfred.lock.json` se voient à la lecture suivante, sans surveillance du dossier.
+    #[test]
+    fn a_kept_manifest_follows_the_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let space = Space::open_or_create(dir.path(), Some("Test")).unwrap();
+        let file = space.module_dir("notes").join(MODULE_FILE);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let old = |path: &Path, hours: u64| {
+            let date = std::time::SystemTime::now() - std::time::Duration::from_secs(hours * 3_600);
+            fs::File::options().write(true).open(path).unwrap().set_modified(date).unwrap();
+        };
+        let name = || space.module("notes").unwrap().name;
+        fs::write(&file, r#"{"name":"Un"}"#).unwrap();
+        old(&file, 1);
+        assert_eq!((name(), name()), ("Un".into(), "Un".into()));
+        fs::write(&file, r#"{"name":"Do"}"#).unwrap();
+        assert_eq!(name(), "Do");
+        old(&file, 1);
+        assert_eq!(name(), "Do");
+        let other = dir.path().join("autre.json");
+        fs::write(&other, r#"{"name":"Tr"}"#).unwrap();
+        old(&other, 5);
+        fs::rename(&other, &file).unwrap();
+        assert_eq!(name(), "Tr");
+
+        assert!(space.module("notes").unwrap().origin.is_none());
+        let origin = Origin { version: "2.0.0".into(), ..Origin::default() };
+        crate::module_lock::record(&space.root, "notes", Some(&origin), &[]).unwrap();
+        assert_eq!(space.module("notes").unwrap().origin.unwrap().version, "2.0.0");
+        fs::remove_file(space.root.join(crate::module_lock::LOCK_FILE)).unwrap();
+        assert!(space.module("notes").unwrap().origin.is_none());
+
+        fs::remove_file(&file).unwrap();
+        assert!(space.module("notes").unwrap_err().message.contains("n’existe pas"));
+    }
 
     /// Les trois `slug` (identifiants de module, de dossier, d’automatisation) donnent des noms déjà enregistrés sur
     /// le disque : leurs sorties ne changent jamais. Chacune garde sa table d’accents, sa longueur et son repli.

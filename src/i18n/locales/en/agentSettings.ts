@@ -7,16 +7,9 @@ export const agentSettings: typeof reference = {
   autonomyLevels: {
     ask: {
       label: "Ask outside its folders",
-      description:
-        "The agent reads and writes without asking in the workspace folder and in the working folder. It shows you a consent card to run a command, write elsewhere or access the network. The functions of your modules, sending included, run without a card.",
-    },
-    auto: {
-      label: "Never ask",
-      description: "The agent never asks: commands, writes and network, wherever it is allowed.",
     },
     strict: {
       label: "Always ask",
-      description: "The agent asks for your consent before every write and every command, even in the workspace.",
     },
   },
   /** Une fenêtre sans aucun modèle coché. */

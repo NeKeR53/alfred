@@ -1004,7 +1004,7 @@ it("un skill requis manquant s’installe depuis l’onboarding, tel quel, puis 
   expect(stepTitles(steps)).toEqual(["Skills", "Vos pages", "Récapitulatif"]);
   expect(await within(dialog).findByRole("heading", { name: "Jenkins a besoin de ces skills" })).toBeTruthy();
   // La source du skill vient du catalogue des marketplaces de skills.
-  expect(await within(dialog).findByText("Depuis le marketplace « outils »")).toBeTruthy();
+  expect(await within(dialog).findByText("Depuis la source « outils »")).toBeTruthy();
   await user.click(within(dialog).getByRole("button", { name: "Installer le skill" }));
   await waitFor(() => expect(callsOf("skillsApm.install")).toEqual([{ source: "jk@outils", skills: ["jk"] }]));
   // Installé : le parcours le relit, l’étape est faite.

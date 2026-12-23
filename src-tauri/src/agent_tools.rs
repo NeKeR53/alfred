@@ -188,7 +188,7 @@ async fn edit_module(state: &Shared, space: &crate::space::Space, conversation: 
             crate::consents::record(state, conversation, "edit_module", &format!("Modification sur place de {module} : {reason}"));
             crate::marketplace::handle(state, "marketplace.allowEdits", &json!({ "module": manifest.id }))
                 .await
-                .unwrap_or_else(|| Err(AppError::new("Commande du marketplace introuvable.")))?;
+                .unwrap_or_else(|| Err(AppError::new("Commande des sources introuvable.")))?;
             Ok(json!({
                 "module": manifest.id,
                 "editable": true,
@@ -772,7 +772,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "declare_webhook",
-            "Déclare (ou met à jour) un webhook : une adresse locale qui, appelée par un service avec le secret du webhook, exécute une fonction du même module. Déclarer la fonction d’abord (`declare_function`). Renvoie l’adresse ; le secret, lui, ne se lit que dans la fiche du module (Réglages → Modules).",
+            "Déclare (ou met à jour) un webhook : une adresse locale qui, appelée par un service avec le secret du webhook, exécute une fonction du même module. Déclarer la fonction d’abord (`declare_function`). Renvoie l’adresse ; le secret, lui, ne se lit que dans la page Activité.",
             json!({
                 "module": { "type": "string" },
                 "id": { "type": "string", "description": "Identifiant en minuscules et tirets." },
@@ -921,7 +921,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "set_visibility",
-            "Masque ou réaffiche dans le menu un module entier, une section ou une page, sans rien supprimer : ses pages restent ouvrables par Ctrl+K (« Hors menu »), la fiche du module et `shell.navigate`, ses fonctions et ses clients servent toujours. L’utilisateur peut revenir dessus dans Réglages → Modules ou Réglages → Ordre du menu. À utiliser quand l’utilisateur le demande, ou pour masquer un module que tu as créé uniquement comme dépendance d’un autre.",
+            "Masque ou réaffiche dans le menu un module entier, une section ou une page, sans rien supprimer : ses pages restent ouvrables par Ctrl+K (« Hors menu »), la fiche du module et `shell.navigate`, ses fonctions et ses clients servent toujours. L’utilisateur peut revenir dessus dans Réglages › Menu. À utiliser quand l’utilisateur le demande, ou pour masquer un module que tu as créé uniquement comme dépendance d’un autre.",
             json!({
                 "target": { "type": "string", "description": "« module:<module> », « section:<module>/<section> » ou « page:<module>/<page> » ; ajouter « @<instance> » pour la copie d’une section par instance (« section:jira/principal@acme »)." },
                 "hidden": { "type": "boolean", "description": "true pour masquer, false pour réafficher." },
@@ -930,7 +930,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "user_pages",
-            "Pages de l’utilisateur : les entrées du menu qu’il crée à partir des modèles de pages des modules (les pages que tu écris dans `module.json`), chacune avec ses onglets et le compte de chaque onglet. C’est lui qui les crée et les configure, dans Réglages → Modules, fiche du module. N’utilise cet outil que s’il te le demande explicitement (« ajoute-moi une page Prefect pour la recette », « renomme l’onglet Prod »), jamais de toi-même, ni pour livrer une page que tu viens d’écrire : un modèle nouveau entre déjà au menu une fois, tout seul. `list` montre les pages, leurs onglets, leurs comptes, et les modèles disponibles. Chaque autre action écrit `alfred.json`.",
+            "Pages de l’utilisateur : les entrées du menu qu’il crée à partir des modèles de pages des modules (les pages que tu écris dans `module.json`), chacune avec ses onglets et le compte de chaque onglet. C’est lui qui les crée et les configure, dans Réglages › Modules, page du module, « Refaire la mise en route ». N’utilise cet outil que s’il te le demande explicitement (« ajoute-moi une page Prefect pour la recette », « renomme l’onglet Prod »), jamais de toi-même, ni pour livrer une page que tu viens d’écrire : un modèle nouveau entre déjà au menu une fois, tout seul. `list` montre les pages, leurs onglets, leurs comptes, et les modèles disponibles. Chaque autre action écrit `alfred.json`.",
             json!({
                 "action": { "type": "string", "enum": ["list", "add_page", "add_tab", "configure", "remove", "move"], "description": "`list` ; `add_page` (section, tabs, label, icon) ; `add_tab` (page, tab) ; `configure` (target, label, icon, accounts) ; `remove` (target) ; `move` (target, delta)." },
                 "section": { "type": "string", "description": "add_page : section déclarée du modèle, « module/section » (son apparence par défaut)." },
@@ -1614,7 +1614,7 @@ fn client_problems(listed: Value, used: &std::collections::HashSet<String>, full
             Some("noInstance") if in_use => waiting.push(json!({
                 "client": id,
                 "action": format!(
-                    "Le service « {label} » n’a pas de compte : seul l’utilisateur en ajoute un (Réglages → Modules). \
+                    "Le service « {label} » n’a pas de compte : seul l’utilisateur en ajoute un (Réglages › Comptes). \
                      Ne le demande que si une page ou une fonction que tu construis s’en sert, et ne modifie aucune \
                      page existante à cause de lui."
                 ),
@@ -2132,7 +2132,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
             Ok(json!({
                 "hook": declared["hook"],
                 "url": declared["url"],
-                "next": "Donner cette adresse locale à l’utilisateur. Le service doit l’appeler avec le secret du webhook, que l’utilisateur lit (et renouvelle) dans la fiche du module (Réglages → Modules) : tu ne le vois jamais. Appeler ensuite `check`.",
+                "next": "Donner cette adresse locale à l’utilisateur. Le service doit l’appeler avec le secret du webhook, que l’utilisateur lit dans la page Activité : tu ne le vois jamais. Appeler ensuite `check`.",
             }))
         }
         "remove_webhook" => {
@@ -2477,7 +2477,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                 "functions": functions,
                 "files": files,
                 "tests": tests,
-                "testsNote": "`tests.failed` : tests de lecture en échec, avec la sortie reçue ; corriger la fonction (ou le test s’il se trompe) avant de rendre la main. Les tests d’écriture ne se lancent qu’avec l’accord de l’utilisateur (Réglages → Modules, « Tout vérifier »).",
+                "testsNote": "`tests.failed` : tests de lecture en échec, avec la sortie reçue ; corriger la fonction (ou le test s’il se trompe) avant de rendre la main. Les tests d’écriture ne se lancent qu’avec l’accord de l’utilisateur (page Création, page du module, « Tester »).",
                 "webhooks": webhooks,
                 "schedules": schedules,
                 "events": events,
@@ -3747,7 +3747,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(hook["url"], json!("http://127.0.0.1:4567/hooks/ventes/paiement"));
-        assert!(hook["next"].as_str().unwrap().contains("fiche du module"));
+        assert!(hook["next"].as_str().unwrap().contains("page Activité"));
         assert_eq!(space.module(&module).unwrap().webhooks.len(), 1);
         call(&state, "remove_webhook", json!({ "hook": "ventes/paiement" })).await.unwrap();
         assert!(space.module(&module).unwrap().webhooks.is_empty());

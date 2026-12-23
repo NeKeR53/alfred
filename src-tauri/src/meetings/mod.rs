@@ -12,13 +12,17 @@
 //! transcription relit chaque morceau (25 s au plus) dans le fichier.
 
 pub mod alfred;
+pub mod asking;
 pub mod audio_file;
 pub mod capture;
 pub mod chunker;
 pub mod cutter;
 pub mod diarize;
 pub mod echo;
+pub mod identity;
 pub mod live;
+pub mod naming;
+pub mod replay;
 pub mod providers;
 pub mod store;
 
@@ -193,6 +197,7 @@ fn activity() -> crate::held::Guard<'static, Activity> {
 
 fn changed(state: &AppState, id: &str) {
     live::emit(state, CHANGED, json!({ "id": id }));
+    crate::pill::voices::follow(state, id);
 }
 
 fn set_status(state: &AppState, id: &str, status: &str, error: Option<&str>) {
@@ -297,6 +302,9 @@ async fn transcribe_chunks(state: Arc<AppState>, id: String, transcriber: AppRes
             Ok(text) if chunker::is_hallucination(&text) => {}
             Ok(text) => {
                 let (start_ms, end_ms) = (chunk.start * 1000 / SAMPLE_RATE, chunk.end * 1000 / SAMPLE_RATE);
+                if replay::repeats(&id, start_ms, end_ms, &text) {
+                    continue;
+                }
                 let added = db(&state).and_then(|db| {
                     let idx = store::add_segment(&db, &id, start_ms, end_ms, &text)?;
                     store::set_segment_track(&db, &id, idx, chunk.track)?;
@@ -341,6 +349,9 @@ async fn finish(state: Arc<AppState>, id: String, live: Option<LiveVoices>) {
     set_status(&state, &id, "diarizing", None);
     if let Err(error) = run_diarization(&state, &id, &language, live).await {
         add_notice(&state, &id, &crate::i18n::fr(format!("Voix non séparées : {}", error.message)));
+    }
+    if let Err(error) = db(&state).and_then(|db| identity::drop_prints(&db, &id)) {
+        log::warn!("Réunion {id} : empreintes non effacées ({})", error.message);
     }
     activity().busy.remove(&id);
     set_status(&state, &id, "ready", None);
@@ -522,11 +533,16 @@ pub fn apply_diarization(state: &AppState, id: &str, diarization: &Diarization, 
     let spans = store::segment_spans(&db, id)?;
     // Un passage du micro ne va qu’à une voix du micro, un passage de la visio qu’à une voix de la visio.
     let turns = TRACKS.map(|track| diarization.turns_on(track));
+    // En direct, la séparation est en retard sur le texte. Une phrase dite après son dernier tour attend la passe
+    // suivante : donnée à la voix la plus proche, elle prêterait ses mots, puis son nom, à quelqu’un d’autre.
+    let heard = if finished { f64::INFINITY } else { diarization.turns.iter().map(|turn| turn.end).fold(0.0, f64::max) };
     let assignments: Vec<(i64, Option<i64>)> = spans
         .iter()
         .map(|span| {
             let turns = &turns[span.track.map_or(0, |t| t + 1)];
-            (span.idx, diarization.speaker_of(turns, span.track, span.start as f64 / 1000.0, span.end as f64 / 1000.0).map(|s| s as i64))
+            let (start, end) = (span.start as f64 / 1000.0, span.end as f64 / 1000.0);
+            let speaker = if start < heard { diarization.speaker_of(turns, span.track, start, end) } else { None };
+            (span.idx, speaker.map(|s| s as i64))
         })
         .collect();
     let count = diarization.turns.iter().map(|t| t.speaker + 1).max().unwrap_or(0).max(diarization.embeddings.len());
@@ -535,51 +551,116 @@ pub fn apply_diarization(state: &AppState, id: &str, diarization: &Diarization, 
         speech[turn.speaker] += ((turn.end - turn.start) * 1000.0) as u64;
     }
     let embedding = |s: usize| diarization.embeddings.get(s).cloned().unwrap_or_default();
+    let same = |a: usize, b: usize| {
+        let (a, b) = (embedding(a), embedding(b));
+        !a.is_empty() && !b.is_empty() && diarize::cluster::cosine(&a, &b) >= diarize::cluster::SAME_SPEAKER_AGAIN
+    };
     // Les noms repris : par numéro (direct) ou par voix (séparation complète).
-    let kept: Vec<Option<(String, Option<String>)>> = match names {
+    let mut kept: Vec<Option<store::SpeakerName>> = match names {
         #[cfg(test)]
         Names::Fresh => vec![None; count],
         Names::KeepNumbers => {
-            let named: std::collections::HashMap<i64, (String, Option<String>)> = store::speaker_names(&db, id)?.into_iter().collect();
+            let named: std::collections::HashMap<i64, store::SpeakerName> = store::speaker_names(&db, id)?.into_iter().collect();
             (0..count).map(|s| named.get(&(s as i64)).cloned()).collect()
         }
         Names::Inherit => {
-            let inherited = inherit_names(&store::named_speakers(&db, id)?, &diarization.embeddings, count);
+            let printed: Vec<store::NamedSpeaker> = store::named_speakers(&db, id)?.into_iter().filter(|(.., print)| !print.is_empty()).collect();
+            let inherited = inherit_names(&printed, &diarization.embeddings, count);
             if finished {
                 let lines: Vec<String> = inherited.iter().enumerate().filter_map(|(s, heir)| heir.as_ref().map(|h| h.describe(s))).collect();
                 diarize::journal(&dir(state, id), &format!("Noms repris : {}", if lines.is_empty() { "aucun".to_string() } else { lines.join(" ; ") }));
             }
-            inherited.into_iter().map(|heir| heir.and_then(|h| h.name)).collect()
+            // Une réunion déjà traitée n’a plus d’empreintes : ses noms suivent les moments où chacun parle.
+            let by_time = identity::heirs_by_time(&identity::spoken(&db, id)?, &identity::without_print(&db, id)?, &turns, count, &same);
+            inherited.into_iter().zip(by_time).map(|(heir, by_time)| heir.and_then(|h| h.name).or(by_time)).collect()
         }
     };
-    // Les voix déjà portées par un locuteur nommé ne sont pas reconnues une seconde fois ; les autres locuteurs sont
-    // comparés aux voix enregistrées.
-    let taken: Vec<&String> = kept.iter().flatten().filter_map(|(_, voice)| voice.as_ref()).collect();
+    // Ce que l’utilisateur a dit l’emporte sur ce que la séparation reprend.
+    let said = identity::Said::read(&identity::marks(&db, id)?, diarization, &spans);
+    identity::settle(&mut kept, &said, &same);
+    // Les voix déjà portées par un locuteur nommé ne sont pas reconnues une seconde fois, ni une voix du même nom ; les
+    // autres locuteurs sont comparés aux voix enregistrées.
+    let taken = |voice: &store::Voice| {
+        kept.iter().flatten().any(|(name, known)| known.as_ref() == Some(&voice.id) || name.to_lowercase() == voice.name.to_lowercase())
+    };
     // Personnes présentes données : seules leurs voix sont candidates, avec un seuil plus bas. Une voix absente n’est
     // jamais proposée.
     let people = store::people(&db, id)?;
     let threshold = if people.is_empty() { VOICE_MATCH } else { EXPECTED_VOICE_MATCH };
-    let voices: Vec<store::Voice> = store::voices(&db)?
-        .into_iter()
-        .filter(|voice| !taken.contains(&&voice.id) && (people.is_empty() || people.contains(&voice.id)))
-        .collect();
+    let voices: Vec<store::Voice> =
+        store::voices(&db)?.into_iter().filter(|voice| !taken(voice) && (people.is_empty() || people.contains(&voice.id))).collect();
     let open: Vec<Vec<f32>> = (0..count).map(|s| if kept[s].is_some() { Vec::new() } else { embedding(s) }).collect();
-    let recognized = recognize(&voices, &open, threshold);
-    let mut report = Vec::new();
-    let speakers: Vec<store::Speaker> = (0..count)
-        .filter_map(|s| {
-            let (name, voice, how) = match &kept[s] {
-                Some((name, voice)) => (Some(name.clone()), voice.clone(), "nom repris"),
-                None => recognized.get(s).cloned().flatten().map_or((None, None, "sans nom"), |(voice, name)| (Some(name), Some(voice), "voix reconnue")),
-            };
-            if speech[s] == 0 && name.is_none() {
-                return None;
-            }
-            report.push(format!("locuteur {} : {:.1} s, {how}{}", s + 1, speech[s] as f64 / 1000.0, name.as_ref().map(|n| format!(" « {n} »")).unwrap_or_default()));
-            Some(store::Speaker { speaker: s as i64, name, voice, embedding: embedding(s), speech_ms: speech[s] })
+    let recognized = recognize(&voices, &open, threshold, &said.refused);
+    let how: Vec<&str> = (0..count)
+        .map(|s| match (&kept[s], &recognized[s]) {
+            _ if said.names.contains_key(&s) => "nom donné",
+            (Some(_), _) => "nom repris",
+            (None, Some(_)) => "voix reconnue",
+            (None, None) => "sans nom",
         })
         .collect();
+    let named: Vec<Option<store::SpeakerName>> = kept.into_iter().zip(recognized).map(|(kept, found)| kept.or(found.map(|(voice, name)| (name, Some(voice))))).collect();
+    // Un nom, une personne : les voix du même nom se rejoignent.
+    let person = identity::fold(&named, &said.groups);
+    let together = |s: usize| (0..count).filter(|&other| person[other] == s).collect::<Vec<_>>();
+    let mut report = Vec::new();
+    let mut speakers: Vec<store::Speaker> = Vec::new();
+    for s in (0..count).filter(|&s| person[s] == s) {
+        let voices = together(s);
+        let speech_ms: u64 = voices.iter().map(|&s| speech[s]).sum();
+        // Le nom dit par l’utilisateur l’emporte, tel qu’il l’a écrit.
+        let told = voices.iter().find_map(|s| said.names.get(s).map(|((name, _), _)| name.clone()));
+        let name = told.or_else(|| voices.iter().find_map(|&s| named[s].as_ref().map(|(name, _)| name.clone())));
+        if speech_ms == 0 && name.is_none() {
+            continue;
+        }
+        let voice = voices.iter().find_map(|&s| named[s].as_ref().and_then(|(_, voice)| voice.clone()));
+        // L’empreinte de la voix qui a le plus parlé est la plus sûre.
+        let print = voices.iter().copied().filter(|&s| !embedding(s).is_empty()).max_by_key(|&s| (speech[s], std::cmp::Reverse(s))).map(embedding).unwrap_or_default();
+        let also: Vec<String> = voices.iter().filter(|&&other| other != s).map(|other| (other + 1).to_string()).collect();
+        report.push(format!(
+            "locuteur {}{} : {:.1} s, {}{}",
+            s + 1,
+            if also.is_empty() { String::new() } else { format!(" (et {})", also.join(", ")) },
+            speech_ms as f64 / 1000.0,
+            how[s],
+            name.as_ref().map(|n| format!(" « {n} »")).unwrap_or_default()
+        ));
+        speakers.push(store::Speaker { speaker: s as i64, name, voice, embedding: print, speech_ms });
+    }
+    let mut assignments: Vec<(i64, Option<i64>)> = assignments.into_iter().map(|(idx, speaker)| (idx, speaker.map(|s| person[s as usize] as i64))).collect();
+    // Les passages corrigés un par un, chez leur personne, créée si elle n’a pas d’autre voix ici.
+    for (idx, (name, voice)) in &said.passages {
+        let to = match speakers.iter().find(|speaker| speaker.name.as_ref().is_some_and(|known| known.to_lowercase() == name.to_lowercase())) {
+            Some(speaker) => speaker.speaker,
+            None => {
+                let speaker = speakers.iter().map(|speaker| speaker.speaker + 1).max().unwrap_or(0).max(identity::ADDED);
+                speakers.push(store::Speaker { speaker, name: Some(name.clone()), voice: voice.clone(), embedding: Vec::new(), speech_ms: 0 });
+                speaker
+            }
+        };
+        let length = spans.iter().find(|span| span.idx == *idx).map_or(0, |span| span.end.saturating_sub(span.start));
+        let Some((_, from)) = assignments.iter_mut().find(|(known, _)| known == idx) else { continue };
+        let from = std::mem::replace(from, Some(to));
+        for speaker in &mut speakers {
+            if speaker.speaker == to {
+                speaker.speech_ms += length;
+            }
+            if Some(speaker.speaker) == from {
+                speaker.speech_ms = speaker.speech_ms.saturating_sub(length);
+            }
+        }
+    }
     store::replace_speakers(&mut db, id, &speakers, &assignments, finished)?;
+    // Une voix que l’utilisateur a accepté de garder avant qu’elle soit séparée.
+    for (s, ((name, _), mark)) in &said.names {
+        let Some(mark) = mark else { continue };
+        let speaker = person[*s] as i64;
+        let Some(print) = speakers.iter().find(|known| known.speaker == speaker).map(|known| known.embedding.clone()).filter(|print| !print.is_empty()) else { continue };
+        let voice = remember_voice(state, &db, id, speaker, name, print)?;
+        store::set_speaker(&db, id, speaker, Some(name), Some(&voice))?;
+        identity::kept_voice(&db, *mark, &voice)?;
+    }
     if finished {
         diarize::journal(&dir(state, id), &format!("Locuteurs enregistrés ({} sur {count}) : {}", speakers.len(), report.join(" ; ")));
         refresh_named_voices(state, &db, id, &speakers)?;
@@ -694,13 +775,13 @@ pub fn inherit_names(named: &[store::NamedSpeaker], embeddings: &[Vec<f32>], cou
 
 /// Les voix enregistrées reconnues parmi les locuteurs : chaque voix va au plus à un locuteur, le plus proche
 /// d’abord, au-dessus de `threshold` ([`VOICE_MATCH`], ou [`EXPECTED_VOICE_MATCH`] parmi les personnes présentes).
-/// Rend `(voix, nom)` par locuteur.
-pub fn recognize(voices: &[store::Voice], embeddings: &[Vec<f32>], threshold: f32) -> Vec<Option<(String, String)>> {
+/// `refused` : les voix que l’utilisateur a refusées à un locuteur. Rend `(voix, nom)` par locuteur.
+pub fn recognize(voices: &[store::Voice], embeddings: &[Vec<f32>], threshold: f32, refused: &[(usize, String)]) -> Vec<Option<(String, String)>> {
     let mut pairs: Vec<(f32, usize, usize)> = Vec::new();
     for (s, embedding) in embeddings.iter().enumerate() {
         for (v, voice) in voices.iter().enumerate() {
             let similarity = diarize::cluster::cosine(embedding, &voice.embedding);
-            if similarity >= threshold {
+            if similarity >= threshold && !refused.iter().any(|(speaker, refused)| *speaker == s && *refused == voice.id) {
                 pairs.push((similarity, s, v));
             }
         }
@@ -759,7 +840,10 @@ async fn diarize_live(state: Arc<AppState>, id: String, stop: Arc<AtomicBool>) -
             Ok(Some(diarization)) => {
                 let (state2, id2) = (state.clone(), id.clone());
                 match tokio::task::spawn_blocking(move || apply_diarization(&state2, &id2, &diarization, Names::KeepNumbers, false)).await {
-                    Ok(Ok(())) => live::emit(&state, CHANGED, json!({ "id": id, "speakers": true })),
+                    Ok(Ok(())) => {
+                        live::emit(&state, CHANGED, json!({ "id": id, "speakers": true }));
+                        crate::pill::voices::follow(&state, &id);
+                    }
                     Ok(Err(error)) => log::warn!("Réunion {id} : voix en direct non enregistrées ({})", error.message),
                     Err(_) => return None,
                 }
@@ -936,7 +1020,7 @@ async fn record_opened(
         crate::blocking::spawn(async move {
             let transcriber = tokio::time::timeout(PREPARE_WAIT, transcriber)
                 .await
-                .unwrap_or_else(|_| Err(AppError::new("Le modèle de transcription ne répond pas : vérifiez-le dans Réglages → Modèles d’IA.")));
+                .unwrap_or_else(|_| Err(AppError::new("Le modèle de transcription ne répond pas : vérifiez-le dans Réglages › Modèles › Voir, entendre, chercher.")));
             if let Err(error) = &transcriber {
                 add_notice(&state, &id, &no_transcription(error));
             }
@@ -1102,7 +1186,7 @@ fn record(
         for item in done {
             let _ = chunks.send(item);
         }
-        live::emit(state, LEVEL, json!({ "id": id, "mic": capture::rms(&mic), "system": capture::rms(&other), "elapsedMs": total * 1000 / SAMPLE_RATE }));
+        live::emit(state, LEVEL, json!({ "id": id, "mic": capture::rms(&mic), "system": capture::rms(&other), "heard": heard, "elapsedMs": total * 1000 / SAMPLE_RATE }));
         let errors = opened.errors.lock().map(|errors| errors.clone()).unwrap_or_default();
         if errors.len() > last_reported_error {
             last_reported_error = errors.len();
@@ -1356,6 +1440,7 @@ fn delete(state: &AppState, id: &str) -> AppResult<Value> {
         return Err(AppError::new("Cette réunion est encore en cours de traitement : réessayez quand elle sera prête."));
     }
     store::delete(&mut *db(state)?, id)?;
+    crate::pill::hearing::forget(state, id);
     // Le son part à la corbeille du système, jamais définitivement.
     let folder = dir(state, id);
     if folder.exists() {
@@ -1363,12 +1448,42 @@ fn delete(state: &AppState, id: &str) -> AppResult<Value> {
             log::warn!("Réunion {id} : dossier pas mis à la corbeille ({error})");
         }
     }
-    changed(state, id);
+    live::emit(state, CHANGED, json!({ "id": id, "deleted": true }));
     Ok(Value::Null)
 }
 
-/// Nomme un locuteur. `remember` : sa voix est enregistrée pour être reconnue aux réunions suivantes (moyenne avec
-/// les empreintes déjà gardées sous ce nom).
+/// Garde la voix d’un locuteur sous ce nom, pour la reconnaître aux réunions suivantes. Rend sa voix enregistrée.
+///
+/// Le dernier nommage fait foi : l’empreinte de la voix devient celle de ce locuteur, sans moyenne avec les précédentes.
+/// Nommer de nouveau dans une réunion récente corrige une empreinte abîmée.
+fn remember_voice(state: &AppState, db: &rusqlite::Connection, id: &str, speaker: i64, name: &str, mut embedding: Vec<f32>) -> AppResult<String> {
+    diarize::cluster::normalize(&mut embedding);
+    let voice = match store::voices(db)?.into_iter().find(|voice| voice.name.to_lowercase() == name.to_lowercase()) {
+        Some(mut voice) => {
+            diarize::journal(&dir(state, id), &replaced_line(&voice, &embedding, &format!("nommée sur le locuteur {}", speaker + 1)));
+            voice.embedding = embedding;
+            voice.samples += 1;
+            voice.name = name.to_string();
+            voice.source_meeting = Some(id.to_string());
+            voice.source_speaker = Some(speaker);
+            voice
+        }
+        None => store::Voice {
+            id: uuid::Uuid::new_v4().to_string(),
+            name: name.to_string(),
+            embedding,
+            samples: 1,
+            source_meeting: Some(id.to_string()),
+            source_speaker: Some(speaker),
+        },
+    };
+    store::save_voice(db, &voice)?;
+    keep_voice_clip(state, db, &voice.id, id, speaker, true)?;
+    Ok(voice.id)
+}
+
+/// Nomme un locuteur. `remember` : sa voix est enregistrée pour être reconnue aux réunions suivantes. Un nom déjà porté
+/// par une autre voix de la réunion : c’est la même personne, les deux se rejoignent.
 fn name_speaker(state: &AppState, id: &str, speaker: i64, name: &str, remember: bool) -> AppResult<Value> {
     valid_id(id)?;
     if speaker == alfred::ALFRED_SPEAKER {
@@ -1376,43 +1491,21 @@ fn name_speaker(state: &AppState, id: &str, speaker: i64, name: &str, remember: 
     }
     let db = db(state)?;
     let name = name.trim();
-    let embedding = store::speaker_embedding(&db, id, speaker)?;
-    if name.is_empty() {
-        store::set_speaker(&db, id, speaker, None, None)?;
-    } else if remember {
-        let embedding = embedding.ok_or_else(|| AppError::new("Ce locuteur n’a pas d’empreinte de voix (séparation faite par un service distant) : son nom est gardé pour cette réunion seulement."))?;
-        // Le dernier nommage fait foi : l’empreinte de la voix devient celle de ce locuteur, sans moyenne avec les
-        // précédentes. Nommer de nouveau dans une réunion récente corrige une empreinte abîmée.
-        let mut embedding = embedding;
-        diarize::cluster::normalize(&mut embedding);
-        let voices = store::voices(&db)?;
-        let voice = match voices.into_iter().find(|voice| voice.name.to_lowercase() == name.to_lowercase()) {
-            Some(mut voice) => {
-                diarize::journal(&dir(state, id), &replaced_line(&voice, &embedding, &format!("nommée sur le locuteur {}", speaker + 1)));
-                voice.embedding = embedding;
-                voice.samples += 1;
-                voice.name = name.to_string();
-                voice.source_meeting = Some(id.to_string());
-                voice.source_speaker = Some(speaker);
-                voice
-            }
-            None => store::Voice {
-                id: uuid::Uuid::new_v4().to_string(),
-                name: name.to_string(),
-                embedding,
-                samples: 1,
-                source_meeting: Some(id.to_string()),
-                source_speaker: Some(speaker),
-            },
-        };
-        store::save_voice(&db, &voice)?;
-        store::set_speaker(&db, id, speaker, Some(name), Some(&voice.id))?;
-        keep_voice_clip(state, &db, &voice.id, id, speaker, true)?;
+    identity::name_of(&db, id, speaker)?;
+    let before = identity::Before::read(&db, id)?;
+    let speaker = if name.is_empty() {
+        identity::unname_voice(&db, id, speaker)?;
+        speaker
     } else {
-        store::set_speaker(&db, id, speaker, Some(name), None)?;
-    }
+        identity::name_voice(&db, id, speaker, name, None)?.speaker.unwrap_or(speaker)
+    };
     drop(db);
+    naming::undoable(state, before);
     changed(state, id);
+    if remember && !name.is_empty() {
+        // Le nom est donné quoi qu’il arrive ; sans empreinte ni modèle sur ce poste, la voix ne se garde pas.
+        naming::keep(state, id, speaker).map_err(|error| AppError::new(format!("Le nom est donné, mais la voix n’est pas gardée : {}", error.message)))?;
+    }
     get(state, id)
 }
 
@@ -1424,7 +1517,7 @@ const VOICE_SAMPLE_MS: u64 = 6_000;
 /// page le joue avec l’API Web Audio.
 fn voice_sample(state: &AppState, id: &str, speaker: i64) -> AppResult<Value> {
     valid_id(id)?;
-    let (from, to, bytes) = speaker_clip(state, &*db(state)?, id, speaker)?;
+    let (from, to, bytes) = speaker_clip(state, &*db(state)?, id, speaker, None)?;
     Ok(sample_value(from, to, &bytes))
 }
 
@@ -1442,8 +1535,12 @@ fn audio_slice(state: &AppState, id: &str, start: u64, end: u64) -> AppResult<Va
     Ok(sample_value(start, start + samples.len() as u64 / rate, &bytes))
 }
 
-/// L’extrait d’un locuteur : `(début, fin, PCM 16 bits)`, le milieu de son plus long passage, 6 s au plus.
-fn speaker_clip(state: &AppState, db: &rusqlite::Connection, id: &str, speaker: i64) -> AppResult<(u64, u64, Vec<u8>)> {
+/// Plus court, un passage ne suffit pas pour reconnaître une voix à l’oreille.
+const CLEAR_MS: u64 = 1_500;
+
+/// L’extrait d’un locuteur : `(début, fin, PCM 16 bits)`, le milieu de son plus long passage, 6 s au plus. `start` : le
+/// passage qui commence là, s’il est à lui et assez long.
+fn speaker_clip(state: &AppState, db: &rusqlite::Connection, id: &str, speaker: i64, start: Option<u64>) -> AppResult<(u64, u64, Vec<u8>)> {
     if speaker == alfred::ALFRED_SPEAKER {
         return Err(AppError::new("La voix d’Alfred n’est pas enregistrée dans la réunion : seule sa réponse écrite est gardée."));
     }
@@ -1451,7 +1548,10 @@ fn speaker_clip(state: &AppState, db: &rusqlite::Connection, id: &str, speaker: 
         .iter()
         .filter(|segment| segment["speaker"].as_i64() == Some(speaker))
         .map(|segment| (segment["startMs"].as_u64().unwrap_or(0), segment["endMs"].as_u64().unwrap_or(0)))
-        .max_by_key(|(start, end)| end.saturating_sub(*start));
+        .max_by_key(|(from, to)| {
+            let length = to.saturating_sub(*from);
+            (start == Some(*from) && length >= CLEAR_MS, length)
+        });
     let (start, end) = longest.ok_or_else(|| AppError::new("Cette voix n’a pas encore de passage transcrit."))?;
     let length = end.saturating_sub(start).min(VOICE_SAMPLE_MS);
     let from = start + (end.saturating_sub(start) - length) / 2;
@@ -1485,7 +1585,7 @@ fn voice_clip_path(state: &AppState, voice: &str) -> AppResult<PathBuf> {
 /// (aucun passage transcrit), l’ancien est retiré quand la voix change de source : il serait celui d’une autre prise.
 fn keep_voice_clip(state: &AppState, db: &rusqlite::Connection, voice: &str, id: &str, speaker: i64, new_source: bool) -> AppResult<()> {
     let path = voice_clip_path(state, voice)?;
-    match speaker_clip(state, db, id, speaker) {
+    match speaker_clip(state, db, id, speaker, None) {
         Ok((_, _, bytes)) => {
             let dir = path.parent().expect("dossier des voix");
             std::fs::create_dir_all(dir).map_err(|e| AppError::new(format!("Dossier des voix non créé : {e}")))?;
@@ -1575,7 +1675,7 @@ fn check_summary(summary: &Value) -> AppResult<()> {
     }
 }
 
-fn clock(ms: i64) -> String {
+pub(crate) fn clock(ms: i64) -> String {
     let seconds = ms / 1000;
     if seconds >= 3600 {
         format!("{}:{:02}:{:02}", seconds / 3600, seconds / 60 % 60, seconds % 60)
@@ -1709,6 +1809,9 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
     if let Some(result) = diarize::handle(state, command, args).await {
         return Some(result);
     }
+    if let Some(result) = naming::handle(state, command, args).await {
+        return Some(result);
+    }
     let args = args.clone();
     let result = match command {
         "meetings.list" => blocking(state, list).await,
@@ -1801,7 +1904,8 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         },
         "meetings.speaker.rename" => match (arg::<String>(&args, "id"), arg::<i64>(&args, "speaker"), arg::<String>(&args, "name")) {
             (Ok(id), Ok(speaker), Ok(name)) => {
-                let remember = opt_arg::<bool>(&args, "remember").ok().flatten().unwrap_or(true);
+                // Une empreinte de voix est une donnée biométrique : jamais gardée sans un oui.
+                let remember = opt_arg::<bool>(&args, "remember").ok().flatten().unwrap_or(false);
                 blocking(state, move |state| name_speaker(state, &id, speaker, &name, remember)).await
             }
             (Err(error), _, _) | (_, Err(error), _) | (_, _, Err(error)) => Err(error),
@@ -1992,12 +2096,20 @@ pub fn start(state: Arc<AppState>) {
                     let duration = audio_file::samples(&audio_path(&state2, id)) * 1000 / SAMPLE_RATE;
                     store::set_duration(&db, id, duration)?;
                     store::set_status(&db, id, "ready", None)?;
+                    identity::drop_prints(&db, id)?;
                     store::set_notice(&db, id, Some(crate::i18n::fr("Alfred a été fermé pendant le traitement : la transcription s’arrête là où elle en était. Le son est gardé ; relancez la séparation des voix si besoin.")))?;
                 }
             }
             Ok(())
         })
         .await;
+        let state3 = state.clone();
+        let erased = tokio::task::spawn_blocking(move || identity::erase_old_prints(&mut *db(&state3)?)).await;
+        match erased {
+            Ok(Ok(Some(count))) => log::info!("Réunions d’avant : {count} empreintes de voix effacées ; les voix gardées exprès restent"),
+            Ok(Err(error)) => log::warn!("Réunions d’avant : empreintes non effacées, Alfred réessaiera au prochain démarrage ({})", error.message),
+            _ => {}
+        }
     });
 }
 

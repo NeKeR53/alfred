@@ -1,9 +1,9 @@
 /**
- * État et actions des services (clients) de l’espace : lecture, test, connexion OAuth, validation, comptes
- * (instances). Partagé par la liste complète des services et par la fiche de chaque module.
+ * État et actions des services (clients) de l’espace : lecture, connexion OAuth, approbation, compte par défaut.
+ * Partagé par Réglages › Comptes et par la mise en route d’un module.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type SettingTag, useConfirm } from "socle-ui";
+import { useConfirm } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { Stack, Text } from "../../kit";
 import { errorMessage } from "../../lib/errors";
@@ -18,14 +18,10 @@ import {
   type ClientItem,
   type ClientNeedItem,
   type ClientsOverview,
-  type ClientTestResult,
   connectClient,
-  deleteClient,
-  deleteInstance,
   disconnectClient,
   listClients,
   makeDefaultInstance,
-  testClient,
   validateClient,
 } from "./api";
 
@@ -76,9 +72,6 @@ function connectingKey(change: ClientsChange, clients: ClientItem[] | undefined)
 export function useClients() {
   const [overview, setOverview] = useState<ClientsOverview>();
   const [error, setError] = useState<string>();
-  const [loading, setLoading] = useState(true);
-  const [testing, setTesting] = useState<string>();
-  const [tests, setTests] = useState<Record<string, ClientTestResult>>({});
   /** Cible dont la connexion OAuth attend le retour du navigateur. */
   const [connecting, setConnecting] = useState<string>();
   const connectingRef = useRef<string | undefined>(undefined);
@@ -87,7 +80,6 @@ export function useClients() {
   const t = useT().clients;
 
   const load = useCallback(async () => {
-    setLoading(true);
     try {
       const next = await listClients();
       overviewRef.current = next;
@@ -96,7 +88,6 @@ export function useClients() {
     } catch (failure) {
       setError(errorMessage(failure));
     }
-    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -125,25 +116,6 @@ export function useClients() {
       stopCatchUp();
     };
   }, [load]);
-
-  const test = async (target: Target) => {
-    const key = targetKey(target.client.id, target.instance?.id);
-    const label = targetLabel(target);
-    setTesting(key);
-    const attempt = async () => {
-      const result = await testClient(target.client.id, target.instance?.id);
-      setTests((current) => ({ ...current, [key]: result }));
-      notify({
-        title: result.ok ? t.testOk(label) : t.testFailed(label),
-        description: t.duration(result.message, result.durationMs),
-        tone: result.ok ? "success" : "error",
-      });
-    };
-    await attempt().catch((failure) => {
-      notify({ title: t.testFailed(label), description: errorMessage(failure), tone: "error" });
-    });
-    setTesting(undefined);
-  };
 
   const connect = async (target: Target) => {
     const key = targetKey(target.client.id, target.instance?.id);
@@ -218,40 +190,6 @@ export function useClients() {
     await load();
   };
 
-  const remove = async (client: ClientItem) => {
-    const confirmed = await confirm({
-      title: t.removeTitle(client.label),
-      message: client.usedBy.length > 0 ? t.removeUsed : t.removeUnused,
-      confirmLabel: t.remove,
-      tone: "danger",
-    });
-    if (!confirmed) return;
-    try {
-      await deleteClient(client.id);
-      notify({ title: t.removed, tone: "success" });
-      await load();
-    } catch (failure) {
-      notify({ title: t.notRemoved, description: errorMessage(failure), tone: "error" });
-    }
-  };
-
-  const removeInstance = async (client: ClientItem, instance: ClientInstanceItem) => {
-    const confirmed = await confirm({
-      title: t.removeAccountTitle(instance.label, client.label),
-      message: instance.default ? t.removeDefault : t.removeOther,
-      confirmLabel: t.remove,
-      tone: "danger",
-    });
-    if (!confirmed) return;
-    try {
-      await deleteInstance(client.id, instance.id);
-      notify({ title: t.accountRemoved, tone: "success" });
-    } catch (failure) {
-      notify({ title: t.accountNotRemoved, description: errorMessage(failure), tone: "error" });
-    }
-    await load();
-  };
-
   const makeDefault = async (client: ClientItem, instance: ClientInstanceItem) => {
     try {
       await makeDefaultInstance(client.id, instance.id);
@@ -274,41 +212,16 @@ export function useClients() {
     });
   };
 
-  /** Étiquette d’état d’un service ou d’un compte, à côté de son nom. */
-  const statusTag = (item: Pick<ClientItem, "status">): SettingTag => {
-    const status = STATUS[item.status];
-    return { label: status.label, tone: status.tone };
-  };
-
-  /** Ce qui explique l’état (problème, accord attendu, navigateur, dernier test), en phrases courtes. */
-  const statusDetails = (item: Pick<ClientItem, "status" | "problem" | "validation">, key: string): string[] => {
-    const tested = tests[key];
-    const lines: string[] = [];
-    if (item.problem) lines.push(item.problem);
-    if (item.status === "toValidate") lines.push(item.validation?.everValidated ? t.modifiedOutside : t.createdOutside);
-    if (connecting === key) lines.push(t.waitingBrowser);
-    if (testing === key) lines.push(t.testing);
-    if (tested) lines.push(t.lastTest(String(tested.status ?? t.noResponse), tested.durationMs));
-    return lines;
-  };
-
   return {
     overview,
     error,
-    loading,
     load,
-    test,
     connect,
     disconnect,
     connecting,
-    testing,
     validate,
-    remove,
-    removeInstance,
     makeDefault,
     bind,
-    statusTag,
-    statusDetails,
   };
 }
 

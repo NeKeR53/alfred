@@ -3161,6 +3161,38 @@ grande vue, et là il ouvre l’agent ». Et un script qui relève ses mails doi
 - **Rien n’est refusé pour un titre long** quand il n’y a rien à décider : le titre se raccourcit, le contenu reste entier. Une vraie
   question garde ses limites (AP-3).
 
+### AP-114. La réunion se voit et se nomme en direct
+
+Demande d’Alexandre (2026-12-23) : voir que la réunion est écoutée, lire ce qui se dit, savoir qui parle.
+
+- **Un signe permanent près de l’heure** tant qu’une réunion est écoutée : arrêter, durée, onde du micro, Alfred. Micro
+  muet : l’icône le dit. Un seul état d’écoute, celui de la pastille (`pill/hearing.rs`) ; l’écran ne tient pas le sien.
+- **La réunion se lit dans la conversation**, là où l’agent la montre (`alfred meeting_show`), ou en grand au centre. En
+  grand, pas de bouton « Arrêter » : il est sur le signe. À l’arrêt, le compte rendu prend la place de la transcription.
+- **Une voix se nomme dès ses premiers mots**, avant la séparation des voix : « celui qui vient de parler, c’est Paul »
+  marque un moment (`meetings/identity.rs`). La séparation suit ensuite ce nom.
+- **Un nom, une personne.** Deux voix de même nom dans une réunion n’en font qu’une. Les noms suivent les moments où la
+  personne parle : une nouvelle séparation les garde.
+- **Alfred demande qui parle**, près de l’heure, pendant que la réunion est en grand : « Qui est Locuteur 2 ? ». Il attend
+  6 s de parole de cette voix, et pose une question à la fois (`meetings/asking.rs`, `pill/voices.rs`). Il propose un nom dans
+  deux cas : la voix ressemble à une voix gardée, ou quelqu’un vient d’appeler cette personne. Sinon il n’en propose pas.
+- **La réponse se dit, sans tour d’agent.** « Oui, c’est Paul », « la première », « réécouter », « autre nom » : même chemin que
+  les autres questions (AP-110, AP-112). « Non, c’est Julie » donne ce nom, écrit comme Alfred le connaît déjà. Un nom mal
+  compris se montre avant de s’appliquer. Le nom s’annule pendant quelques secondes ; « non, c’est Claire » le corrige.
+- **L’agent ne lit que ce que Laya n’a pas compris.** Il répond par `alfred pill_gesture`. Rien ne s’apprend de ces réponses :
+  le nom d’une personne n’est jamais un exemple.
+- **« Reconnaître Paul la prochaine fois ? »** suit chaque nouveau nom, une fois par personne et par réunion. Seul un oui clair
+  garde la voix : « ok », « mouais » ou « oui, si elle veut bien » ne gardent rien.
+- **Garder une voix demande un oui explicite.** Rien n’est gardé par défaut, ni sur un doute. Sans ce oui, l’empreinte de la
+  réunion s’efface à la fin du traitement ; elle se recalcule depuis le son si l’utilisateur garde la voix plus tard.
+- **« Oublier Paul »** efface la voix gardée, son extrait et ses empreintes dans toutes les réunions. Les noms écrits restent.
+- **Les empreintes des anciennes réunions** s’effacent une fois, en arrière-plan, au démarrage. Les voix gardées restent.
+- **Ce que l’utilisateur dit à Alfred n’entre pas dans la transcription.** La visio l’entend quand même, sauf micro coupé
+  chez elle. Un extrait réécouté peut aussi s’entendre dans la visio ; Alfred ne l’écrit pas deux fois.
+- **Outils**, les mêmes pour Claude Code, Codex et OpenCode : `meeting_show`, `meeting_voices`, `meeting_name`, `meeting_join`,
+  `meeting_undo`, `meeting_play`, `meeting_people`, `meeting_summary`, `voice_rename`, `voice_forget`. Leur marche :
+  `alfred guide reunion`.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -3238,6 +3270,7 @@ grande vue, et là il ouvre l’agent ». Et un script qui relève ses mails doi
 73. AP-111 : l’action préparée part dès l’accord.
 74. AP-112 : les gestes s’apprennent des mots de l’utilisateur.
 75. AP-113 : « Ouvrir » montre ce qui est annoncé ; un script montre aussi.
+76. AP-114 : la réunion se voit et se nomme en direct.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

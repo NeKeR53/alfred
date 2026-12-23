@@ -5,7 +5,7 @@
 //!   calculé par llama.cpp et libmtmd (`crates/llamavl-sys`) sur la carte graphique (Metal, Vulkan) ou le processeur,
 //!   dans un processus à part (`--vision-worker`) lancé à la demande et arrêté après [`IDLE`] sans usage. Le modèle se
 //!   télécharge comme les autres (`model_files.rs` : même source, même cache, même vérification), avec l’accord de
-//!   l’utilisateur, dans Réglages → Général ;
+//!   l’utilisateur, dans Réglages › Modèles ;
 //! - **sur un service** compatible OpenAI (`POST {adresse}/chat/completions`, image en data URI) : vLLM, Ollama,
 //!   LM Studio, OpenRouter, ou le service IA fourni avec Alfred. Le choix et l’adresse viennent des capacités d’IA
 //!   (`ai_providers.rs`, capacité `vision`), qui envoient la requête.
@@ -119,7 +119,7 @@ fn model_error(error: impl std::fmt::Display) -> AppError {
 
 pub fn missing_model() -> AppError {
     AppError::new(
-        "La compréhension des images n’est pas installée : l’utilisateur télécharge un modèle dans Réglages → Général, ou y indique un service distant.",
+        "La compréhension des images n’est pas installée : l’utilisateur télécharge un modèle dans Réglages › Modèles › Voir, entendre, chercher, ou y indique un service distant.",
     )
 }
 

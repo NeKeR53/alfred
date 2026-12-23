@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::permissions::Subject;
+use crate::quiet::Quiet;
 use crate::space::{valid_id, Space};
 use crate::state::AppState;
 
@@ -222,11 +223,12 @@ pub fn kick() {
 }
 
 pub fn start(state: Arc<AppState>) {
+    static QUIET: Quiet = Quiet::new();
     crate::blocking::spawn(async move {
         loop {
-            let _ = tokio::time::timeout(Duration::from_secs(5), courier().wake.notified()).await;
+            let woken = tokio::time::timeout(Duration::from_secs(5), courier().wake.notified()).await.is_ok();
             if let Some(space) = state.try_space() {
-                if let Err(error) = dispatch_pending(&state, &space) {
+                if let Err(error) = QUIET.look(&space, "", woken, || dispatch_pending(&state, &space)) {
                     log::error!("événements : {}", error.message);
                 }
             }
@@ -234,11 +236,13 @@ pub fn start(state: Arc<AppState>) {
     });
 }
 
-fn dispatch_pending(state: &Arc<AppState>, space: &Space) -> AppResult<()> {
+/// Rend `true` si aucune livraison n’attend.
+fn dispatch_pending(state: &Arc<AppState>, space: &Space) -> AppResult<bool> {
     let db = open(space)?;
     let mut statement =
         db.prepare("SELECT DISTINCT subscriber FROM _alfred_event_deliveries WHERE status = 'pending' ORDER BY id")?;
     let waiting: Vec<String> = statement.query_map([], |row| row.get(0))?.filter_map(Result::ok).collect();
+    let idle = waiting.is_empty();
     for subscriber in waiting {
         {
             let mut busy = courier().busy.lock().map_err(|_| AppError::new("Événements indisponibles."))?;
@@ -258,7 +262,7 @@ fn dispatch_pending(state: &Arc<AppState>, space: &Space) -> AppResult<()> {
             state.emit("events:changed", Value::Null);
         });
     }
-    Ok(())
+    Ok(idle)
 }
 
 /// L’abonné a-t-il le droit de recevoir cet événement ? Son propre module ou une dépendance : oui ; sinon,

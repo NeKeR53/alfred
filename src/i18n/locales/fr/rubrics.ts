@@ -164,7 +164,6 @@ export const rubrics = {
     spaces: "Espaces",
     system: "Système",
     workshop: "Atelier",
-    profile: "Profil créateur",
   },
   tabs: {
     skillsHere: "Dans cet espace",
@@ -209,8 +208,5 @@ export const rubrics = {
     keep: "Garder",
     reading: "Lecture des sauvegardes",
     none: "Aucune sauvegarde pour l’instant",
-  },
-  ai: {
-    place: "Place sur l’ordinateur",
   },
 };

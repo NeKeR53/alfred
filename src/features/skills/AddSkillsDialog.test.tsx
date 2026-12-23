@@ -178,7 +178,7 @@ it("garde le choix de la source quand les marketplaces ne répondent jamais", as
   replies["skillsApm.marketplaces"] = never;
   replies["skillsApm.install"] = () => ({ skills: ["pptx"], hidden: [] });
   renderDialog();
-  expect(await screen.findByText("Lecture des marketplaces…")).toBeInTheDocument();
+  expect(await screen.findByText("Lecture des sources…")).toBeInTheDocument();
   await user.click(screen.getByRole("radio", { name: "Adresse d’un dépôt" }));
   await user.type(screen.getByRole("textbox", { name: /Adresse du dépôt/ }), "anthropics/skills");
   await user.type(screen.getByRole("textbox", { name: /Skills à prendre/ }), "pptx");

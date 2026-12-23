@@ -14,12 +14,6 @@ export function templateOf(modules: ModuleSummary[], module: string, need: strin
   return template && typeof template === "object" ? template : undefined;
 }
 
-/** Le modèle demande-t-il un compte (une authentification) ? */
-export function templateNeedsAccount(template: Partial<ClientConfig>): boolean {
-  if (template.methods?.length) return template.methods.some((method) => method.type !== "none");
-  return (template.auth?.type ?? "none") !== "none";
-}
-
 /** Identifiant libre pour un nouveau service : celui du besoin, sinon suffixé. */
 function freeId(wanted: string, clients: ClientItem[]) {
   const base = slugify(wanted) || "service";

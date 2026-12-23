@@ -15,6 +15,8 @@ export type ConversationResources = {
   openFile?: (reference: string) => boolean;
   /** Cite un passage de l’agent dans la réponse en cours. */
   quote?: (text: string) => void;
+  /** Envoie ces mots à l’agent de la conversation, comme un message de l’utilisateur. */
+  ask?: (text: string) => Promise<void>;
   /** Ouvre la vue d’un lien (`viewFromLink`) à droite de la conversation ; absente, ces liens restent du texte. */
   openView?: (href: string) => void;
 };

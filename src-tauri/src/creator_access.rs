@@ -303,13 +303,13 @@ pub async fn require(state: &Arc<AppState>) -> AppResult<()> {
 fn refusal(report: &Report) -> AppError {
     match report.reason {
         Some(Reason::None) => AppError::new(
-            "Créer des modules demande un marketplace où vous avez le droit d’écrire : aucun marketplace n’est branché.",
+            "Créer des modules demande une source où vous avez le droit d’écrire : aucune source n’est branchée.",
         ),
         Some(Reason::Refused) => {
-            AppError::new("Créer des modules est bloqué : aucun de vos marketplaces ne vous donne le droit d’écrire.")
+            AppError::new("Créer des modules est bloqué : aucune de vos sources ne vous donne le droit d’écrire.")
         }
         _ => AppError::new(
-            "Créer des modules est bloqué : vos marketplaces n’ont pas répondu, votre droit d’écrire n’a pas pu être vérifié.",
+            "Créer des modules est bloqué : vos sources n’ont pas répondu, votre droit d’écrire n’a pas pu être vérifié.",
         ),
     }
 }
@@ -425,7 +425,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn sans_marketplace_ou_sans_ecriture_le_mode_createur_est_refuse() {
         let desk = Desk::new();
-        assert!(desk.choose_creator().await.unwrap_err().message.contains("aucun marketplace n’est branché"));
+        assert!(desk.choose_creator().await.unwrap_err().message.contains("aucune source n’est branchée"));
         // Dépôt public : lecture sans compte, écriture refusée faute d’identifiants (401) ; puis un vrai refus (403).
         for status in ["401 Unauthorized", "403 Forbidden", "404 Not Found"] {
             desk.plug(&[("a", &server(Some(status)))]);
@@ -507,13 +507,13 @@ mod tests {
             ("declare_client", json!({ "client": { "id": "jira", "label": "Jira" } })),
         ] {
             let refused = crate::agent_tools::run_tool(&desk.state, "c1", tool, &args).await.unwrap_err().message;
-            assert!(refused.contains("aucun marketplace n’est branché"), "{tool} : {refused}");
+            assert!(refused.contains("aucune source n’est branchée"), "{tool} : {refused}");
         }
         let overview = crate::agent_tools::run_tool(&desk.state, "c1", "space_overview", &json!({})).await.unwrap();
         assert_eq!(overview["creation"]["allowed"], json!(false));
         assert_eq!(overview["modules"].as_array().map(Vec::len), Some(0));
         let skill = dispatch(desk.state.clone(), "skills.createModule", json!({ "name": "pptx" })).await.unwrap_err();
-        assert!(skill.message.contains("aucun marketplace n’est branché"), "{}", skill.message);
+        assert!(skill.message.contains("aucune source n’est branchée"), "{}", skill.message);
         // Un compte de plus pour un service déjà là reste permis.
         std::fs::create_dir_all(space.join("clients")).unwrap();
         std::fs::write(space.join("clients/jira.json"), "{}").unwrap();

@@ -55,7 +55,7 @@ Une lecture qui change peu et que la page relit souvent (liste des projets, prof
 
 ### Plusieurs comptes d’un même service
 
-(plusieurs Jira, plusieurs boîtes mail) **un seul** client, avec `methods` (les façons de s’authentifier) à la place de `auth` et `baseUrl` facultatif, et `instances` : un compte chacune (`id`, `label`, `url`, `method`, `secret` = l’entrée de `vault_store` de ce compte). `validate_client` les valide toutes ; `connect_client` prend `instance` pour un compte OAuth 2. Les pages listent les comptes par `client(id).instances()` et passent celui choisi aux fonctions (`input.instance`), qui appellent `client(id, { instance })`. Demande à l’utilisateur l’adresse de chaque compte s’il ne l’a pas donnée ; il peut aussi en ajouter dans la fiche du module (Réglages → Modules). Ne crée pas un client par compte.
+(plusieurs Jira, plusieurs boîtes mail) **un seul** client, avec `methods` (les façons de s’authentifier) à la place de `auth` et `baseUrl` facultatif, et `instances` : un compte chacune (`id`, `label`, `url`, `method`, `secret` = l’entrée de `vault_store` de ce compte). `validate_client` les valide toutes ; `connect_client` prend `instance` pour un compte OAuth 2. Les pages listent les comptes par `client(id).instances()` et passent celui choisi aux fonctions (`input.instance`), qui appellent `client(id, { instance })`. Demande à l’utilisateur l’adresse de chaque compte s’il ne l’a pas donnée ; il peut aussi en ajouter dans Réglages › Comptes. Ne crée pas un client par compte.
 
 ### Accès
 

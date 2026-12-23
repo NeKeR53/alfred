@@ -5,17 +5,9 @@ export const agentSettings = {
   autonomyLevels: {
     ask: {
       label: "Demander hors de ses dossiers",
-      description:
-        "L’agent lit et écrit sans demander dans le dossier de l’espace de travail et dans le dossier de travail. Il vous présente une carte d’accord pour lancer une commande, écrire ailleurs ou accéder au réseau. Les fonctions de vos modules, envois compris, partent sans carte.",
-    },
-    auto: {
-      label: "Ne jamais demander",
-      description: "L’agent ne demande jamais : commandes, écritures et réseau, partout où il en a le droit.",
     },
     strict: {
       label: "Toujours demander",
-      description:
-        "L’agent demande votre accord avant chaque écriture et chaque commande, même dans l’espace de travail.",
     },
   },
   /** Une fenêtre sans aucun modèle coché. */

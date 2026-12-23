@@ -78,6 +78,7 @@ fn announced(conversation: &str, agent: &str, title: &str, items: Vec<Item>, tog
         approval: None,
         automation: None,
         plan: None,
+        own: None,
         asked_at: super::now_ms(),
     }
 }
@@ -296,7 +297,7 @@ fn wants(text: &str, item: &Item) -> bool {
     let named: Vec<String> = consent::plain(&gestures::described(item));
     said.iter().any(|word| SEE.contains(&word.as_str()))
         && said.iter().all(|word| {
-            SEE.contains(&word.as_str()) || WITH.contains(&word.as_str()) || named.iter().any(|known| gestures::close(known, word))
+            SEE.contains(&word.as_str()) || WITH.contains(&word.as_str()) || named.iter().any(|known| consent::close(known, word))
         })
 }
 

@@ -156,7 +156,7 @@ async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Va
                 // `code` : l’écran reconnaît ce cas sans lire le texte, traduit.
                 return Err(AppError::with_detail(
                     format!(
-                        "Le dossier {} n’est plus un espace de travail : il a été déplacé ou supprimé. Retirez-le de la liste dans Réglages › Général.",
+                        "Le dossier {} n’est plus un espace de travail : il a été déplacé ou supprimé. Retirez-le de la liste dans Réglages › Espaces.",
                         path.display()
                     ),
                     json!({ "code": "notASpace" }),
@@ -530,6 +530,7 @@ fn open_space(state: &Arc<AppState>, path: &std::path::Path, name: Option<&str>)
             })
         });
         if relevant {
+            crate::space::forget_manifests();
             changed.notify();
         }
     })

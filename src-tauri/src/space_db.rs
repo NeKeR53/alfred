@@ -29,6 +29,8 @@ pub fn table_prefix(module: &str) -> String {
 
 pub(crate) fn open(space: &Space) -> AppResult<Connection> {
     let _count = crate::banc::count("base ouverte");
+    #[cfg(test)]
+    tests::OPENED.with(|opened| opened.set(opened.get() + 1));
     std::fs::create_dir_all(space.root.join(LOCAL_DIR))?;
     let db = Connection::open(space.root.join(LOCAL_DIR).join("data.sqlite"))?;
     db.execute_batch(
@@ -239,8 +241,17 @@ fn execute(space: &Space, module: &str, actor: &str, sql: &str, parameters: &[Sq
     if !valid_id(module) {
         return Err(AppError::new("Module inconnu."));
     }
-    apply_pending_for(space, module)?;
-    let db = open(space)?;
+    // Une seule ouverture par requête : la vérification des migrations passe sur la connexion d’Alfred, avant que ses
+    // droits ne se limitent au module.
+    let old = crate::banc::OLD.load(Ordering::Relaxed);
+    if old {
+        apply_pending_for(space, module, &mut None)?;
+    }
+    let mut db = Some(open(space)?);
+    if !old {
+        apply_pending_for(space, module, &mut db)?;
+    }
+    let db = db.map_or_else(|| open(space), Ok)?;
     set_actor(&db, actor)?;
     restrict(&db, space, module, Scope::Data);
     db.progress_handler(WATCH_EVERY, watch);
@@ -288,8 +299,9 @@ pub struct MigrationProblem {
 /// l’annule en entier et arrête les migrations suivantes de ce module.
 pub fn apply_migrations(space: &Space) -> AppResult<Vec<MigrationProblem>> {
     let mut problems = Vec::new();
+    let mut db = None;
     for module in space.module_ids() {
-        apply_module_migrations(space, &module, &mut problems)?;
+        apply_module_migrations(space, &module, &mut db, &mut problems)?;
         // Les index de recherche suivent la structure : reconstruits si une migration a recréé leur table.
         sync_managed(space, &module, &mut problems);
     }
@@ -323,9 +335,9 @@ pub fn has_pending_migrations(space: &Space) -> bool {
 /// Migrations en attente d’un module et, pour un module d’ajouts, du module qu’il complète : appliquées avant chaque
 /// requête d’une page ou d’une fonction, pour qu’une table déclarée existe sans attendre un rafraîchissement de
 /// l’interface ni un `check` de l’agent. Une migration en échec reste signalée par `check`.
-pub(crate) fn apply_pending_for(space: &Space, module: &str) -> AppResult<()> {
+pub(crate) fn apply_pending_for(space: &Space, module: &str, db: &mut Option<Connection>) -> AppResult<()> {
     for target in std::iter::once(module).chain(module.strip_suffix("-ajouts")) {
-        if space.module_dir(target).is_dir() && apply_module_migrations(space, target, &mut Vec::new())? {
+        if space.module_dir(target).is_dir() && apply_module_migrations(space, target, db, &mut Vec::new())? {
             sync_managed(space, target, &mut Vec::new());
         }
     }
@@ -346,8 +358,9 @@ pub(crate) fn sync_managed(space: &Space, module: &str, problems: &mut Vec<Migra
     }
 }
 
-/// Rend `true` si au moins une migration vient de passer.
-fn apply_module_migrations(space: &Space, module: &str, problems: &mut Vec<MigrationProblem>) -> AppResult<bool> {
+/// Rend `true` si au moins une migration vient de passer. `kept` : la connexion d’Alfred qui sert à la vérification,
+/// ouverte ici seulement si le module a des migrations et que l’appelant n’en a pas.
+fn apply_module_migrations(space: &Space, module: &str, kept: &mut Option<Connection>, problems: &mut Vec<MigrationProblem>) -> AppResult<bool> {
     let dir = space.module_dir(module).join("migrations");
     let Ok(entries) = std::fs::read_dir(&dir) else { return Ok(false) };
     let mut applied_any = false;
@@ -360,8 +373,11 @@ fn apply_module_migrations(space: &Space, module: &str, problems: &mut Vec<Migra
         return Ok(false);
     }
     files.sort();
-    // Une connexion pour la vérification de tout le module : une par fichier ouvrait la base des centaines de fois par relecture.
-    let db = open(space)?;
+    // Une connexion pour toute la vérification : une par fichier ouvrait la base des centaines de fois par relecture.
+    let db = match kept {
+        Some(db) => &*db,
+        None => &*kept.insert(open(space)?),
+    };
     for file in files {
         let sql = match std::fs::read_to_string(dir.join(&file)) {
             Ok(sql) => sql,
@@ -567,6 +583,45 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 mod tests {
     use super::*;
     use crate::space::{PlaceTarget, Space};
+
+    thread_local! {
+        /// Ouvertures de la base par cet essai.
+        pub static OPENED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    /// La vérification des migrations et la requête partagent une connexion : celle d’Alfred d’abord, puis limitée au
+    /// module. Aucun droit d’Alfred ne passe à la requête, même juste après une migration.
+    #[test]
+    fn a_request_opens_the_base_once_and_keeps_only_its_own_rights() {
+        let dir = tempfile::tempdir().unwrap();
+        let space = Space::open_or_create(dir.path(), Some("Test")).unwrap();
+        for module in ["un", "deux"] {
+            let migrations = space.module_dir(module).join("migrations");
+            std::fs::create_dir_all(&migrations).unwrap();
+            std::fs::write(migrations.join("0001.sql"), format!("CREATE TABLE {module}_t (n INTEGER);")).unwrap();
+        }
+        let refused = |module: &str, sql: &str| {
+            let error = run(&space, module, sql, &[], true).unwrap_err();
+            assert!(error.message.contains("Requête refusée"), "{module} : {sql} : {}", error.message);
+        };
+        run(&space, "deux", "INSERT INTO deux_t VALUES (2)", &[], true).unwrap();
+        // La première requête de « un » applique sa migration, puis n’a que ses droits.
+        refused("un", "SELECT * FROM deux_t");
+        run(&space, "un", "INSERT INTO un_t VALUES (1)", &[], true).unwrap();
+        for sql in ["SELECT * FROM deux_t", "DELETE FROM deux_t", "SELECT * FROM _alfred_migrations", "DELETE FROM _alfred_migrations", "DROP TABLE un_t", "CREATE TABLE un_x (n)"] {
+            refused("un", sql);
+        }
+        let before = OPENED.get();
+        assert_eq!(run(&space, "un", "SELECT n FROM un_t", &[], false).unwrap(), json!([{ "n": 1 }]));
+        assert_eq!(OPENED.get() - before, 1);
+
+        // Une transaction laissée ouverte part avec sa connexion : l’autre module écrit aussitôt.
+        run(&space, "un", "BEGIN IMMEDIATE", &[], true).unwrap();
+        run(&space, "deux", "INSERT INTO deux_t VALUES (3)", &[], true).unwrap();
+        // Une migration ajoutée entre deux requêtes passe avant la suivante, sur la même garantie.
+        std::fs::write(space.module_dir("un").join("migrations/0002.sql"), "ALTER TABLE un_t ADD COLUMN m TEXT;").unwrap();
+        assert_eq!(run(&space, "un", "SELECT n, m FROM un_t", &[], false).unwrap(), json!([{ "n": 1, "m": null }]));
+    }
 
     /// Une page fermée n’abandonne pas ses appels : une requête sans fin s’arrête alors à sa durée limite. Elle n’a rien
     /// écrit, le dit, et la base est rendue.

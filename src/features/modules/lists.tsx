@@ -2,7 +2,7 @@
  * Listes simples des modales et des fiches de modules : `BulletList` et `DescriptionList` de socle-ui (D-577).
  */
 import type { ReactNode } from "react";
-import { Accordion, BulletList, DescriptionList, Stack as SocleStack } from "socle-ui";
+import { Accordion, BulletList, DescriptionList, List, type ListItemData, Stack as SocleStack } from "socle-ui";
 import { useT } from "../../i18n";
 import { Stack, Text } from "../../kit";
 
@@ -38,4 +38,9 @@ export function Facts({ title, items, count = false }: { title: string; items: s
 /** Paires libellé et valeur dans une modale (détail d’une automatisation, d’une entrée du journal). */
 export function KeyValues({ items, label }: { items: Array<{ label: string; value: ReactNode }>; label?: string }) {
   return <DescriptionList items={items} {...(label ? { label } : {})} />;
+}
+
+/** Courte liste d’une fenêtre : `List` sans traits (D-400) ; rien sans élément. */
+export function shortList(label: string, items: ListItemData[]): ReactNode {
+  return items.length ? <List label={label} items={items} dividers={false} selectionMode="none" /> : undefined;
 }
