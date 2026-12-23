@@ -1,7 +1,7 @@
 /**
  * Tours de conversation dictés ou tapés dans l’application entière, pour les tests de la voix (AP-11). Les événements
  * du faux cœur n’atteignent que le premier test d’un fichier : un parcours par fichier (`voice.test.tsx`,
- * `voiceSay.test.tsx`), deux tours au plus, pour tenir dans le délai d’un test sur le runner Windows de la CI.
+ * `voiceSay.test.tsx`, `voiceHang.test.tsx`), deux tours au plus, pour tenir dans le délai d’un test sur le runner Windows de la CI.
  */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
