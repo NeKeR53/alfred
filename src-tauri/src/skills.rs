@@ -287,7 +287,23 @@ pub fn local_skills(space: &Space, home: &Option<PathBuf>) -> Vec<Skill> {
 /// Skills de ces noms qu’un agent à fiche peut recevoir : ceux de l’espace d’abord, puis ceux du poste, sans import. Le
 /// skill de l’espace l’emporte sur un skill du poste du même nom ; le poste n’est lu que s’il manque un nom.
 pub fn skills_named(space: &Space, home: &Option<PathBuf>, names: &[String]) -> Vec<Skill> {
-    let mut found = space_skills(space).unwrap_or_default();
+    named_among(space_skills(space).unwrap_or_default(), space, home, names)
+}
+
+/// Les mêmes, pour les montrer à l’utilisateur : un dossier de skills illisible est une erreur, pas une absence.
+pub fn read_skills_named(space: &Space, home: &Option<PathBuf>, names: &[String]) -> AppResult<Vec<Skill>> {
+    for root in [space.root.join(SKILLS_DIR), crate::skills_apm::skills_root(&space.root)] {
+        match fs::read_dir(&root) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                return Err(AppError::new(format!("Le dossier de skills « {} » est illisible : {error}", root.display())));
+            }
+            _ => {}
+        }
+    }
+    Ok(named_among(space_skills(space)?, space, home, names))
+}
+
+fn named_among(mut found: Vec<Skill>, space: &Space, home: &Option<PathBuf>, names: &[String]) -> Vec<Skill> {
     found.retain(|skill| names.contains(&skill.name));
     if names.iter().any(|name| !found.iter().any(|skill| skill.name == *name)) {
         let known: HashSet<String> = found.iter().map(|skill| skill.name.clone()).collect();
