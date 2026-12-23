@@ -39,6 +39,7 @@ export const pill = {
     call: "Sto zitto: è in corso una chiamata",
     mic: "Sto zitto: un'altra app usa il micro",
     sound: "Sto zitto: dagli altoparlanti esce del suono",
+    quiet: "Parlo solo se mi parli: «Non disturbare» è attivo",
   },
   approval: {
     allow: "Consenti",

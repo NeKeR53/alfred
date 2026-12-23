@@ -318,7 +318,7 @@ fn approval_for(id: &str, tool: &str, input: &Value, can_remember: bool) -> Appr
         options.push(ApprovalOption::new("allowAlways", "Toujours autoriser", OptionKind::AllowAlways));
     }
     options.push(ApprovalOption::new("deny", "Refuser", OptionKind::Deny));
-    ApprovalRequest { id: id.into(), title, detail, options }
+    ApprovalRequest { id: id.into(), title, detail, options, in_pill: false }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

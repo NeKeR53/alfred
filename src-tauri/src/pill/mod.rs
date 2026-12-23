@@ -166,6 +166,9 @@ pub struct Report {
     /// Le travail n’a pas pu se faire (AP-63) : la carte montre une erreur, `text` en est la cause.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub failed: bool,
+    /// Il finit par une question : il reste jusqu’au geste de l’utilisateur, il ne part jamais seul.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub asks: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -598,6 +601,7 @@ impl Pill {
         match &self.phase {
             _ if self.opened => None,
             Phase::Reply { .. } => Some((Passing::Message, REPLY_MS)),
+            Phase::Report { report } if report.asks => None,
             Phase::Report { .. } | Phase::Failed { .. } => Some((Passing::Message, NEWS_MS)),
             Phase::Confirmed { undo: None, .. } => Some((Passing::Message, BRIEF_MS)),
             Phase::Closed => self.sent().filter(|sent| !sent.told && !sent.to.is_empty()).map(|_| (Passing::Sent, BRIEF_MS)),
@@ -622,10 +626,16 @@ impl Pill {
         }
     }
 
+    /// Une nouvelle attend dans l’icône, sans limite : aucune ne se perd.
     fn keep(&mut self, news: Phase) {
         self.unread.push_back(news);
-        while self.unread.len() > MAX_REPORTS {
-            self.unread.pop_front();
+    }
+
+    /// L’utilisateur parle ou écrit pendant qu’une nouvelle s’affiche : elle attend dans l’icône au lieu de disparaître.
+    fn set_news_aside(&mut self) {
+        if !self.opened && matches!(self.phase, Phase::Report { .. }) {
+            let news = std::mem::take(&mut self.phase);
+            self.keep(news);
         }
     }
 
@@ -709,6 +719,7 @@ impl Pill {
 
     /// Le raccourci est appuyé : la dictée commence, la question en attente revient.
     pub fn start_listening(&mut self) {
+        self.set_news_aside();
         self.hands_free = false;
         self.generation += 1;
         self.dismissed = None;
@@ -739,6 +750,7 @@ impl Pill {
 
     /// « Écrire » ou « Parler à Alfred » : saisie au clavier.
     pub fn start_typing(&mut self) {
+        self.set_news_aside();
         self.generation += 1;
         self.dismissed = None;
         self.card_hidden = false;
@@ -1045,7 +1057,7 @@ impl Pill {
     pub fn replied(&mut self, generation: u64, conversation: &str, text: &str, started: i64) {
         if !self.waits_for(generation) {
             // Fermée ou occupée depuis : la réponse n’est pas perdue, elle paraît dès que la pastille est libre.
-            self.report(conversation, text);
+            self.report(conversation, text, false);
             return;
         }
         let asked = self.queue.iter().any(|question| question.conversation == conversation && question.asked_at >= started);
@@ -1070,28 +1082,33 @@ impl Pill {
             return;
         }
         let agent = activities::Worker { id: agent.to_string(), name: name.to_string(), icon: None };
-        self.told(Report { conversation: conversation.to_string(), text, title: None, agent: Some(agent), failed: false });
+        self.told(Report { conversation: conversation.to_string(), text, title: None, agent: Some(agent), failed: false, asks: false });
     }
 
     /// Garde un compte rendu à montrer. Une question en attente de la même conversation parle déjà pour elle.
-    pub fn report(&mut self, conversation: &str, text: &str) {
+    /// `asks` : il finit par une question. Rend `false` si la pastille n’a rien à montrer : l’app prévient autrement.
+    pub fn report(&mut self, conversation: &str, text: &str, asks: bool) -> bool {
         if self.queue.iter().any(|question| question.conversation == conversation) {
-            return;
+            return true;
         }
         let shown = shown_text(text);
         if shown.is_empty() {
-            return;
+            return false;
         }
         // Le dernier compte rendu d’une conversation remplace celui qui n’a pas encore été montré.
         self.reports.retain(|known| known.conversation != conversation || known.title.is_some());
-        self.told(Report { conversation: conversation.to_string(), text: shown, title: None, agent: None, failed: false });
+        self.told(Report { conversation: conversation.to_string(), text: shown, title: None, agent: None, failed: false, asks });
+        true
     }
 
     /// Ce qu’un travail de fond a à dire (AP-51) : chaque nouvelle compte, aucune n’en remplace une autre.
     fn told(&mut self, report: Report) {
         self.reports.push_back(report);
         while self.reports.len() > MAX_REPORTS {
-            self.reports.pop_front();
+            // Trop pour les dire une à une : la plus ancienne attend dans l’icône.
+            if let Some(report) = self.reports.pop_front() {
+                self.keep(Phase::Report { report });
+            }
         }
     }
 
@@ -1864,6 +1881,7 @@ fn meeting_show(state: &AppState, view: meeting::View) {
     {
         let mut pill = pill();
         if !matches!(pill.phase, Phase::Meeting { .. }) {
+            pill.set_news_aside();
             pill.generation += 1;
             pill.dismissed = None;
             pill.card_hidden = false;
@@ -2349,6 +2367,7 @@ fn live_show(state: &AppState, stage: live::Stage, text: Option<&str>) {
     {
         let mut pill = pill();
         if !matches!(pill.phase, Phase::Live { .. }) {
+            pill.set_news_aside();
             pill.generation += 1;
             pill.dismissed = None;
             pill.card_hidden = false;
@@ -2390,6 +2409,9 @@ fn live_ended(state: &AppState, end: live::End) {
 
 /// Ce que la fenêtre principale ouvre : une conversation, ou le fil d’un agent.
 fn open_target(target: &str) -> Value {
+    if let Some(page) = target.strip_prefix(tell::PAGE_TARGET) {
+        return json!({ "page": page });
+    }
     match target.strip_prefix(tell::AGENT_TARGET) {
         Some(agent) => json!({ "agent": agent }),
         None => json!({ "conversation": target }),
@@ -2500,7 +2522,7 @@ pub fn queued_for(automation: &str) -> Option<Question> {
 
 /// Une carte d’accord d’Alfred (« Accord à chaque action », dossier, écoute) : doublée dans la pastille si l’utilisateur n’est pas
 /// dans Alfred, ou s’il attend une réponse dans la pastille. `always` : même s’il est dans Alfred. Une carte déjà
-/// doublée ne l’est pas deux fois.
+/// doublée ne l’est pas deux fois. Rend `true` si la pastille la montre : le système n’a rien à répéter.
 pub fn mirror_approval(
     state: &AppState,
     conversation: &str,
@@ -2509,11 +2531,11 @@ pub fn mirror_approval(
     detail: &str,
     options: &[crate::agents::event::ApprovalOption],
     always: bool,
-) {
-    let Some(app) = APP.get() else { return };
+) -> bool {
+    let Some(app) = APP.get() else { return false };
     let focused = !always && windows::alfred_focused(app);
     if !pill().mirrors(id, focused) {
-        return;
+        return false;
     }
     let kind = |kind: crate::agents::event::OptionKind| match kind {
         crate::agents::event::OptionKind::Allow => "allow",
@@ -2545,8 +2567,12 @@ pub fn mirror_approval(
     let queued = pill().enqueue(question);
     match queued {
         Ok(_) => publish(state, false),
-        Err(error) => log::warn!("Carte d’accord non doublée dans la pastille : {}", error.message),
+        Err(error) => {
+            log::warn!("Carte d’accord non doublée dans la pastille : {}", error.message);
+            return false;
+        }
     }
+    true
 }
 
 /// La carte d’accord s’est fermée (réponse, délai) : son double quitte la pastille.
@@ -2773,11 +2799,13 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
             let conversation: String = arg(args, "conversation")?;
             let text: String = arg(args, "text")?;
             let since = opt_arg::<i64>(args, "since")?.unwrap_or(i64::MAX);
+            let asks = opt_arg::<bool>(args, "asks")?.unwrap_or(false);
             // Alfred a confié le travail : rien n’est fini, l’agent rendra le résultat (AP-58).
-            if !activities::only_entrusts(&conversation, since, &text) {
-                pill().report(&conversation, &text);
-            }
-            Effect::None
+            let entrusted = activities::only_entrusts(&conversation, since, &text);
+            // Sans pastille à l’écran, l’app prévient elle-même.
+            let told = !entrusted && pill().report(&conversation, &text, asks) && APP.get().is_some();
+            publish(state, false);
+            return Ok(json!({ "told": told, "entrusted": entrusted }));
         }
         // « Envoyer » pendant la dictée mains libres (AP-34).
         "pill.send" => {
@@ -2836,7 +2864,7 @@ mod tests {
     use super::*;
 
     fn plain(conversation: &str, text: &str) -> Report {
-        Report { conversation: conversation.into(), text: text.into(), title: None, agent: None, failed: false }
+        Report { conversation: conversation.into(), text: text.into(), title: None, agent: None, failed: false, asks: false }
     }
 
     fn question(args: Value, conversation: &str) -> Question {
@@ -3044,8 +3072,8 @@ mod tests {
     #[test]
     fn news_waits_in_the_icon_until_it_is_read() {
         let mut pill = Pill::default();
-        pill.report("c1", "Le rapport est prêt.");
-        pill.report("c2", "Trois mails triés.");
+        pill.report("c1", "Le rapport est prêt.", false);
+        pill.report("c2", "Trois mails triés.", false);
         for text in ["Le rapport est prêt.", "Trois mails triés."] {
             pill.next_report();
             assert!(matches!(&pill.phase, Phase::Report { report } if report.text == text), "chacune se dit");
@@ -3079,6 +3107,84 @@ mod tests {
         pill.press();
         pill.press();
         assert_eq!((pill.phase.clone(), pill.shows_agents()), (Phase::Closed, true), "rien à dire : ses agents");
+    }
+
+    /// Durée : une question ne part jamais seule ; elle attend un geste, et rien ne passe devant.
+    #[test]
+    fn a_report_that_asks_never_leaves_alone() {
+        let mut pill = Pill::default();
+        assert!(pill.report("c1", "Je publie la page ?", true));
+        assert!(pill.report("c2", "Trois mails triés.", false));
+        pill.next_report();
+        assert_eq!((pill.passing(), pill.windows().0), (None, true));
+        pill.next_report();
+        assert!(matches!(&pill.phase, Phase::Report { report } if report.asks && report.conversation == "c1"));
+        // Une carte à répondre ne passe pas non plus.
+        let mut cards = Pill::default();
+        cards.enqueue(tickets()).unwrap();
+        assert_eq!((cards.passing(), cards.windows().0), (None, true));
+        // Rien à montrer : l’app prévient elle-même.
+        assert!(!pill.report("c3", "   ", false));
+    }
+
+    /// File : trois nouvelles ensemble se disent une à une ; au-delà de dix, les anciennes attendent dans l’icône.
+    #[test]
+    fn no_news_is_lost_or_said_twice() {
+        let mut pill = Pill::default();
+        for rank in 0..25 {
+            pill.report(&format!("c{rank}"), &format!("Nouvelle {rank}"), false);
+        }
+        let mut said = Vec::new();
+        loop {
+            pill.next_report();
+            let Phase::Report { report } = &pill.phase else { break };
+            said.push(report.conversation.clone());
+            pill.pass(Passing::Message);
+        }
+        assert_eq!(said, (15..25).map(|rank| format!("c{rank}")).collect::<Vec<_>>(), "les dix dernières se disent, dans l’ordre");
+        let mut read = Vec::new();
+        while pill.open_news() {
+            let Phase::Report { report } = &pill.phase else { panic!("une nouvelle") };
+            read.push(report.conversation.clone());
+            pill.dismiss();
+        }
+        read.sort();
+        read.dedup();
+        assert_eq!(read.len(), 25, "chacune se lit une fois");
+        assert_eq!(pill.look(false, false, false), icon::Look::Rest);
+    }
+
+    /// File : une nouvelle arrivée pendant qu’il parle, écrit, attend ou répond en réunion paraît après ; celle qui
+    /// s’affichait quand il commence attend dans l’icône.
+    #[test]
+    fn news_never_interrupts_and_is_never_cut() {
+        let busy: [fn(&mut Pill); 5] = [
+            |pill| pill.start_listening(),
+            |pill| pill.start_typing(),
+            |pill| pill.phase = Phase::Thinking,
+            |pill| pill.phase = Phase::Live { stage: live::Stage::Listening, text: None },
+            |pill| pill.phase = Phase::Meeting { view: meeting::View::default() },
+        ];
+        for begin in busy {
+            let mut pill = Pill::default();
+            begin(&mut pill);
+            let doing = pill.phase.clone();
+            pill.report("c1", "Le rapport est prêt.", false);
+            pill.next_report();
+            assert_eq!(pill.phase, doing, "rien ne coupe {doing:?}");
+            pill.phase = Phase::Closed;
+            pill.next_report();
+            assert!(matches!(pill.phase, Phase::Report { .. }), "elle paraît après {doing:?}");
+        }
+        for begin in &busy[..2] {
+            let mut pill = Pill::default();
+            pill.report("c1", "Le rapport est prêt.", false);
+            pill.next_report();
+            begin(&mut pill);
+            pill.dismiss();
+            assert_eq!(pill.look(false, false, false), icon::Look::Told, "l’anneau reste plein");
+            assert!(pill.open_news() && !pill.open_news());
+        }
     }
 
     /// AP-103 : au repos, le clic montre les agents ; le survol n’ouvre rien si Alfred n’a rien à dire.
@@ -3453,7 +3559,7 @@ mod tests {
         // Rien n’est perdu : libre, la pastille montre d’elle-même la dernière réponse, jusqu’à « Fermer ».
         pill.next_report();
         assert_eq!(pill.phase, Phase::Report { report: plain("pastille-1", "Réponse") });
-        pill.report("c2", "La page **Builds** est prête.\n\n- liste\n- détail");
+        pill.report("c2", "La page **Builds** est prête.\n\n- liste\n- détail", false);
         pill.next_report();
         assert!(matches!(&pill.phase, Phase::Report { report } if report.text == "Réponse"), "un compte rendu à la fois");
         pill.dismiss();

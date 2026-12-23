@@ -703,10 +703,10 @@ pub async fn ask_in_conversation(
     own_approvals().lock().ok()?.insert(id.clone(), sender);
     let card = Card { state, id, sink };
     // L’utilisateur n’est peut-être pas dans Alfred : la carte est doublée dans la pastille (AP-5).
-    crate::pill::mirror_approval(state, conversation, &card.id, title, detail, &options, false);
+    let in_pill = crate::pill::mirror_approval(state, conversation, &card.id, title, detail, &options, false);
     if let Some(sink) = &card.sink {
         sink.emit(HarnessEvent::Approval {
-            request: super::event::ApprovalRequest { id: card.id.clone(), title: title.into(), detail: Some(detail.into()), options: options.clone() },
+            request: super::event::ApprovalRequest { id: card.id.clone(), title: title.into(), detail: Some(detail.into()), options: options.clone(), in_pill },
         });
     }
     let started = std::time::Instant::now();

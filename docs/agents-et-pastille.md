@@ -2909,8 +2909,10 @@ qui bloque. » Elle corrige AP-101, où un skill non coché restait ouvert.
 
 Demande (2026-12-22) : la maquette « Alfred compagnon » validée, à mettre dans l’application. Précisions du même jour : « les agents
 dans la même barre, en horizontal », « le contour s’adapte », « s’il n’y a pas de place dans la ligne, un arc ». Remplace le dessin
-d’AP-58, AP-60, AP-69 et AP-98. Dessin : `Companion` et `Tuxedo` de socle-ui (D-728 à D-733).
+d’AP-58, AP-60, AP-69 et AP-98. Dessin : `Companion` et `Tuxedo` de socle-ui (D-728 à D-734).
 
+- **Tout est en carré arrondi**, comme l’application (choix d’Alexandre du 2026-12-23, devant trois rendus) : avatars, pastille, bulle,
+  réponses, et l’anneau de l’icône sous Windows et sur Mac. La maquette était ronde ; un même agent garde une seule forme partout.
 - **Une seule icône**, près de l’heure sous Windows, dans la barre des menus sur Mac : un smoking en une couleur (`pill/face.rs`,
   `pill/icon.rs`). Le même visage partout dans Alfred. Plus de cloche, plus d’icône en couleur près de l’heure.
 - **L’anneau.** Il tourne quand Alfred ou un agent travaille. Il est plein quand Alfred a quelque chose à dire. Smoking barré : il se
@@ -2921,7 +2923,7 @@ d’AP-58, AP-60, AP-69 et AP-98. Dessin : `Companion` et `Tuxedo` de socle-ui (
 - **Ce qui passe s’en va seul.** Une réponse reste 6 s, et tant que la voix parle. Une nouvelle ou une panne reste 4,5 s, puis l’anneau
   reste plein. Le pointeur dessus la retient. Le cœur tient ces délais, pas la page.
 - **Clic sur l’icône** : la nouvelle ou la question qui attend, sinon les agents. Survol : ce que fait Alfred. Clic droit : le menu.
-- **Les agents** sont sur une ligne, à gauche d’Alfred ; le contour serre les disques. Sans place, un arc autour de l’icône. Une phrase
+- **Les agents** sont sur une ligne, à gauche d’Alfred ; le contour serre leurs avatars. Sans place, un arc autour de l’icône. Une phrase
   dit ce que fait l’un d’eux, avec « Arrêter ». Un clic ouvre son fil.
 - **Alt+Maj+P** montre les agents, au lieu de masquer la barre. La pastille ne se place plus à la main : `pill.hidden` et la place
   gardée ne servent plus.
@@ -2929,7 +2931,17 @@ d’AP-58, AP-60, AP-69 et AP-98. Dessin : `Companion` et `Tuxedo` de socle-ui (
   prend le clavier que pour la saisie. Sur Mac, elle naît panneau et ne change jamais de classe.
 - **Windows 11 range une nouvelle icône dans « ^ ».** Alfred sort la sienne une seule fois (`pill/promotion.rs`, `pill.trayPromoted`).
   Rangée ensuite par l’utilisateur, elle y reste.
+- **Une nouvelle se dit une seule fois.** La pastille la dit, et la cloche en garde une ligne, sans surimpression. Windows et macOS ne la
+  répètent pas : leur notification ne sert que si la pastille ne peut rien montrer. Vaut pour un travail fini, une question, une panne,
+  une carte d’accord doublée et une réunion transcrite (`pill:told`, `pill.report` rend `told`). Une nouvelle d’un module passe par la
+  fenêtre principale seule.
+- **Rien ne se perd.** Plusieurs nouvelles se disent une à une. Arrivée pendant qu’il parle, écrit ou répond en réunion, elle attend. Une
+  dictée qui commence la range dans l’icône. Une question ne part jamais seule.
+- **« Ne pas déranger » de Windows** : un retour de fond se montre sans voix ; une réponse demandée se dit. macOS ne donne pas ce mode
+  aux applications.
 - **Une nouvelle est lue** quand son fil s’affiche dans Alfred (`pill.seen`) : l’anneau s’éteint.
+- **Le mouvement** est celui de la maquette, comparé image par image : la pastille se déroule depuis l’icône, les mots arrivent un par un,
+  puis tout rentre dans l’icône et s’efface.
 - **Chemin de chargement.** La fenêtre se charge cachée au démarrage. Le cœur donne la place, puis la montre. Un cœur, une liste
   d’agents ou des activités qui ne répondent pas ne retiennent ni une question, ni une réponse.
 - **Limites.** Windows donne 16 px à une icône : l’anneau est dedans, accepté par Alexandre. Le texte passe au-dessus tant que le menu

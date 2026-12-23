@@ -30,7 +30,7 @@ pub struct Shape {
     alone: f64,
     ringed: f64,
     ring: f64,
-    /// Rayon du coin de l’anneau : la moitié du côté en fait un cercle.
+    /// Rayon du coin de l’anneau : celui des avatars, en carré arrondi (AP-103).
     corner: f64,
     /// Opacité du smoking barré.
     muted: f64,
@@ -38,7 +38,7 @@ pub struct Shape {
 
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 pub const WINDOWS: Shape = Shape { alone: 1.0, ringed: 0.6, ring: 0.1, corner: 0.3, muted: 0.45 };
-pub const MAC: Shape = Shape { alone: 0.9, ringed: 0.55, ring: 0.1, corner: 0.5, muted: 0.75 };
+pub const MAC: Shape = Shape { alone: 0.9, ringed: 0.55, ring: 0.1, corner: 0.3, muted: 0.75 };
 
 /// Points par côté de pixel : les bords sont lisses.
 const FINE: u32 = 8;

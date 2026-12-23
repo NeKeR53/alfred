@@ -284,7 +284,7 @@ function agentsOf({ agents, own }: PillTeam, p: Labels): CompanionAgent[] {
       isWorking: agent.tasks.length > 0,
       isFailed: agent.failed === true,
       icon: <AgentIcon id={agent.id} {...(agent.icon ? { icon: agent.icon } : {})} size={14} />,
-      // Logo ou couleur de l’agent (D-722) : socle-ui les dessine dans le disque.
+      // Logo ou couleur de l’agent (D-722) : socle-ui les dessine dans l’avatar.
       ...(agent.iconUrl ? { logo: agent.iconUrl } : {}),
       ...(agent.hue ? { hue: agent.hue } : {}),
       ...(agent.tasks.length > 0 ? { tool: stop } : {}),

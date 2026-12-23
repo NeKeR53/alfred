@@ -69,6 +69,8 @@ export type PillPhase =
       agent?: { id: string; name: string };
       /** Le travail n’a pas pu se faire : la carte montre une erreur, `text` en est la cause (AP-63). */
       failed?: boolean;
+      /** Il finit par une question : il reste jusqu’au geste de l’utilisateur. */
+      asks?: boolean;
     }
   | { kind: "failed"; message: string; conversation?: string }
   /** Conversation vocale continue (AP-12) : `text` est l’entendu (réflexion), le dit (voix), le non-dit (écoute, AP-72). */
@@ -136,7 +138,7 @@ export const onPillState = (handler: (view: PillView) => void) =>
   onNativeEvent("pill:state", (payload) => handler(payload as PillView));
 
 /** Ce qui coupe la voix d’Alfred (AP-89) : un appel, le micro pris par une autre app, du son qui sort des haut-parleurs. */
-export type Hush = "call" | "mic" | "sound";
+export type Hush = "call" | "mic" | "sound" | "quiet";
 export const readMuted = () => invoke<{ reason: Hush | null }>("voice.muted");
 export const onMuted = (handler: (reason: Hush | null) => void) =>
   onNativeEvent("voice:muted", (payload) => handler((payload as { reason: Hush | null }).reason));

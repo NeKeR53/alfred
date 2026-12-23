@@ -1093,6 +1093,7 @@
   "La réponse tient en trois phrases au plus ({sentences} ici) : reformule plus court.",
   "La requête n’a pas abouti : {reason}.",
   "La requête renvoie plus de {MAX_ROWS} lignes : ajouter un filtre ou une clause LIMIT.",
+  "La réunion « {name} » est transcrite",
   "La section « {reference} » n’existe pas.",
   "La section « {section} » n’existe pas.",
   "La section doit être désignée par « module/section ».",

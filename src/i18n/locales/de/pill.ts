@@ -39,6 +39,7 @@ export const pill = {
     call: "Ich schweige: Ein Anruf läuft",
     mic: "Ich schweige: Eine App nutzt das Mikro",
     sound: "Ich schweige: Aus den Lautsprechern kommt Ton",
+    quiet: "Ich spreche nur auf Ansprache: „Nicht stören“ ist aktiv",
   },
   approval: {
     allow: "Erlauben",

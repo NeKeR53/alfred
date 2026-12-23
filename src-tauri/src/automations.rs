@@ -1807,7 +1807,7 @@ async fn call_capability(
             let owner = supervision::owner_of(automation, &supervision::trigger_owners(state));
             crate::pill::tell::tell(
                 state,
-                crate::pill::tell::Told { agent: &owner, title: &title, body: body.as_deref(), say: None, run: Some(&automation.id), failed: false },
+                crate::pill::tell::Told { agent: &owner, title: &title, body: body.as_deref(), say: None, run: Some(&automation.id), ..Default::default() },
             );
             let payload = json!({ "title": title, "body": body, "tone": tone, "source": automation.name, "told": true });
             let shown = state.ask_ui("agent:notify", payload, NOTIFY_WAIT).await?;

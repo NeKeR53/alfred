@@ -721,6 +721,15 @@ pub fn meeting_mic(state: &AppState, meeting: &str, heard: bool) {
     }
 }
 
+/// Ce que « Ouvrir » ouvrait pendant l’écoute : la nouvelle « réunion prête » y mène aussi.
+pub fn meeting_target(meeting: &str) -> Option<String> {
+    let registry = registry();
+    match registry.find_owner(&Owner::Meeting(meeting.to_string()))?.open.clone()? {
+        Open::Conversation(id) => Some(id),
+        Open::Page(page) => Some(format!("{}{page}", super::tell::PAGE_TARGET)),
+    }
+}
+
 /// L’enregistrement s’est arrêté (bouton, panne, fin) : l’écoute se ferme.
 pub fn meeting_ended(state: &AppState, meeting: &str) {
     end_owner(state, &Owner::Meeting(meeting.to_string()));

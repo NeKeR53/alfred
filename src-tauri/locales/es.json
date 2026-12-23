@@ -1863,5 +1863,6 @@
   "Webhook désigné par « module/identifiant » attendu : « {hook} ».": "Se espera un webhook designado por «module/identifiant»: «{hook}».",
   "Windows refuse d’ouvrir le bureau à l’agent ({error}).": "Windows se niega a abrir el escritorio al agente ({error}).",
   "Windows refuse de lancer le processus (erreur {error}).": "Windows se niega a iniciar el proceso (error {error}).",
-  "Worker": "Worker"
+  "Worker": "Worker",
+  "La réunion « {name} » est transcrite": "La reunión «{name}» está transcrita"
 }
