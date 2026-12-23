@@ -1117,7 +1117,7 @@ dossiers… », ajout désactivé, enregistrement sans toucher aux dossiers.
   commandes (dit sous la rubrique). En « Accord à chaque action », aucun dossier n’est écrit sans demande.
 - OpenCode : la clôture Windows (jeton restreint, voir « OpenCode à parité ») est vérifiée dans la CI, pas sur un vrai
   poste ; un lecteur réseau ou le dossier d’un autre compte ne peut pas être accordé, et la session le dit.
-- Un dossier accordé vaut à la session suivante, pas dans la session en cours.
+- Un dossier accordé vaut à la session suivante, pas dans la session en cours. *Modifié par AP-118 : au message suivant.*
 - Lecteur réseau refusé à tous les agents sous Windows, même hors bac à sable. Le refus « autre propriétaire » est
   vérifié sous macOS et Linux seulement.
 - Le sélecteur de dossier est celui du système : il ne s’essaie pas dans Chrome (ajout vérifié par Vitest).
@@ -3275,6 +3275,33 @@ AP-103. Cœur : `pill/news.rs`.
   pastille.
 - **Chemin de chargement.** Une seule tâche d’arrière-plan essaie de la montrer chaque seconde, tant qu’il en reste. Aucun réseau.
 
+### AP-118. Un dossier de la fiche est déjà un accord
+
+Défaut dit par Alexandre le 2026-12-23 : « Je donne des dossiers pour qu’un agent puisse lire et écrire dedans mais il a pas les
+autorisations. Et le dossier principal il me demande une autorisation. »
+
+**Règle.** Dans le dossier principal, dans l’espace et dans un dossier de la fiche, aucune carte. Seul « Accord à chaque
+action » en garde. La carte ne revient ni à la session suivante, ni après un redémarrage.
+
+**Causes, avec OpenCode.** Reproduites avec le vrai programme et un faux modèle : 32 écarts en « Libre dans ses dossiers », 20
+en « Seulement dans son dossier ».
+
+| Cause | Correction |
+|---|---|
+| Un dossier ajouté pendant la conversation n’arrivait qu’à la session suivante | La même session reprend au message suivant (`storeCard.test.ts`) ; OpenCode reçoit ses règles tout de suite s’il demande |
+| L’espace n’était pas donné à OpenCode quand l’agent travaille dans un autre dossier | `home_rules` : le dossier principal et l’espace |
+| OpenCode demande toujours pour lire un `.env` | Le chemin est dans un dossier donné : Alfred transmet l’accord |
+| Un lien, une jonction ou un lecteur monté est un autre chemin pour OpenCode | Les deux chemins sont donnés ; `agent_folder_links` garde celui de l’utilisateur |
+| `request_folder` posait une carte pour un sous-dossier ou pour l’espace | Réponse « déjà accordé » |
+
+- L’agent d’une session reprise apprend ses nouveaux dossiers avec le message suivant, une fois.
+- Un dossier en écriture rangé dans un dossier en lecture seule s’écrit : le chemin le plus précis gagne.
+- Le journal dit chaque carte et chaque refus : action, chemin, mode, dossier principal, dossiers de la fiche.
+- Une commande qu’OpenCode ne sait pas lire (guillemet jamais fermé) garde sa carte : son chemin est inconnu.
+- Essais réels : `tests_dossiers_opencode.rs`, à lancer à la main (`--ignored`).
+
+**Non vérifié.** Windows : les chemins sont essayés sur le Mac, avec la forme de Windows. Le vrai poste reste à essayer.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -3355,6 +3382,7 @@ AP-103. Cœur : `pill/news.rs`.
 76. AP-114 : la réunion se voit et se nomme en direct.
 77. AP-115 : Alfred ne montre que son propre travail ; les fichiers de la dernière demande.
 78. AP-116 : une nouvelle se montre, sans clic, et reste.
+79. AP-118 : un dossier de la fiche est déjà un accord.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
