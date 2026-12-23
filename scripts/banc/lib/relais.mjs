@@ -27,12 +27,16 @@ async function occupe() {
   return autres.length ? "un banc sur la carte graphique" : undefined;
 }
 
-async function attendreSonTour() {
+/** Attend, et tient `requetes.enAttente` à jour : une attente en cours ne compte pas dans la durée de l’essai. */
+async function attendreSonTour(requetes) {
   const debut = Date.now();
   for (let raison = await occupe(); raison; raison = await occupe()) {
     if (Date.now() - debut < 3000) console.log(`  … le modèle attend ${raison}`);
     await pause(3000);
+    requetes.enAttente = Date.now() - debut;
   }
+  requetes.enAttente = 0;
+  requetes.attendu = (requetes.attendu ?? 0) + Date.now() - debut;
   return Date.now() - debut;
 }
 
@@ -74,7 +78,7 @@ export async function lancerRelais(amont, cle) {
       return;
     }
     const courant = suivi;
-    const attente = await attendreSonTour();
+    const attente = await attendreSonTour(courant.requetes);
     const debut = Date.now();
     body.stream_options = { include_usage: true };
     sansImages(body);

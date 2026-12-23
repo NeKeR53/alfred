@@ -23,6 +23,8 @@ const { values: options } = parseArgs({
     etiquette: { type: "string", default: "essai" },
     essais: { type: "string", default: "1" },
     premier: { type: "string", default: "1" },
+    /** Garde les essais déjà jugés de cette étiquette : un passage interrompu se complète. */
+    reprendre: { type: "boolean", default: false },
     demandes: { type: "string" },
     modele: { type: "string", default: "qwen4-35b-a3b" },
     /** Dossier des deux binaires (`coeur`, `alfred`) ; voir README. */
@@ -160,7 +162,15 @@ async function corriger(demande, coeur, service) {
       const rendu = await coeur.cli(argv, rempli);
       entry = rendu?.entry ?? entry;
     }
-  if (existsSync(fichiers)) console.log(JSON.stringify(await coeur.cli(["check"])).slice(0, 700));
+  if (!existsSync(fichiers)) return;
+  console.log(JSON.stringify(await coeur.cli(["check"])).slice(0, 700));
+  for (const chemin of readdirSync(fichiers, { recursive: true })) {
+    const page = /^modules\/([^/]+)\/pages\/([^/]+)\.tsx$/.exec(chemin);
+    if (!page) continue;
+    const debut = Date.now();
+    const rendu = await coeur.cli(["verify", `${page[1]}/${page[2]}`]).catch((error) => ({ report: error.message }));
+    console.log(`  verify ${page[1]}/${page[2]} : ${Date.now() - debut} ms, ${rendu.report}`);
+  }
 }
 
 /** L’agent s’est arrêté pour demander : la demande d’origine disait de ne rien demander, l’utilisateur le confirme. */
@@ -180,7 +190,7 @@ async function essai({ demande, numero, garde, navigateur, relais, modele, binai
   await coeur.invoquer("settings.set", { key: "shell.profile", value: "creator" });
   const onglet = await ouvrirOnglet(navigateur, `http://localhost:14730/?bridge=${coeur.port}`);
   const debut = Date.now();
-  const attendu = () => requetes.reduce((somme, requete) => somme + requete.attente, 0);
+  const attendu = () => (requetes.attendu ?? 0) + (requetes.enAttente ?? 0);
   let fin = "fini";
   let relances = 0;
   let etat;
@@ -335,8 +345,9 @@ process.on("SIGTERM", () => void finir().then(() => process.exit(143)));
 const premier = Number(options.premier);
 for (let numero = premier; numero < premier + Number(options.essais); numero += 1) {
   for (const demande of demandes) {
-    console.log(`▶ ${demande.id} · essai ${numero}`);
     const garde = join(racine, `${demande.id}-${numero}`);
+    if (options.reprendre && existsSync(join(garde, "resultat.json"))) continue;
+    console.log(`▶ ${demande.id} · essai ${numero}`);
     const resultat = await essai({ demande, numero, garde, navigateur, relais, modele, binaires }).catch((error) => {
       console.log(`  banc en panne : ${error.stack}`);
     });
