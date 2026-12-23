@@ -1732,7 +1732,6 @@
   "Skills : {0}",
   "Skills en moins : {list}",
   "Skills en plus : {list}",
-  "son des voix non refait : {error}",
   "Son du système non enregistré ({reason}) : seul le micro l’est. {0}",
   "Sortie de la tâche illisible : {error}",
   "sortie de Qwen indisponible",
