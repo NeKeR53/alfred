@@ -102,3 +102,24 @@ environ 2 500 jetons (estimé). L’index court se lit seulement à la demande. 
 57 ms pour 10 000. Une base ne se justifie pas.
 
 **Non vérifié.** Windows, sa vraie mémoire, la qualité des synthèses et des fiches écrites par un vrai modèle.
+
+## 4. Le reste, fonction par fonction (brouillon : calculs suspendus, Mac saturé)
+
+| Ce qui change pour lui | Aujourd’hui | Proposé | Effort | Risque |
+|---|---|---|---|---|
+| Une demande à la pastille part tout de suite | 1,5 s d’attente fixe quand Alfred est au repos | 0 s si le cœur sait qu’aucune fenêtre ne fait tourner la conversation (test d’interface) | Écrit, pas commité | Test Rust à lancer |
+| Moins de mémoire prise au repos | bge-m3, s’il est installé, se charge au démarrage et reste : 1 960 Mo sur processeur, 2 016 Mo sur la carte (Mac) | Le petit modèle de l’étape 2 (0,8 Go mesurés sur processeur), ou un arrêt après 10 min sans usage | Faible | Arrêt : la première question d’après attend le chargement |
+| Un démarrage plus léger | 4,2 Mo de JavaScript au premier écran (1,3 Mo compressés) | Ne plus garder les noms des fonctions dans la release : gain non mesuré | Faible | Le moniteur de performance perd les noms des composants |
+
+**Inventaire (lu dans le code).**
+
+| Fonction | Ce qu’elle garde ou attend | À mesurer |
+|---|---|---|
+| Dictée | Modèle chargé au démarrage, gardé : 423 Mo sur processeur, 227 Mo sur la carte, avant la première phrase | Mémoire après une dictée |
+| Voix d’Alfred | Chargée au démarrage si elle est choisie, gardée ; parle à la fin du tour | Mémoire ; délai du premier son sur processeur |
+| Lecture d’images et de scans | 0,24 s par page (mesure de `docs/modeles.md`) ; modèle de 30 Mo gardé | Rien d’urgent |
+| Compréhension des images | Arrêtée après 5 min sans usage | — |
+| Aiguilleur | Attend 400 ms au plus ; arrêté après 10 min sans usage | Temps sur un processeur Windows |
+| Agents | Session fermée après 10 min de repos ; la suivante rouvre le CLI | Temps d’ouverture avec chaque harnais |
+| Consignes des agents | Alfred 2 200 caractères, Builder 2 100, plus le guide de l’espace, 21 100, chargé par le harnais | Si le guide sert aux agents qui ne construisent pas |
+| Automatisations et états | Réveils toutes les 15 s, 30 s et 1 s | Processeur au repos |
