@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type ImageSource, ImageThumbnail } from "socle-ui";
 import { useT } from "../../../i18n";
+import { errorMessage } from "../../../lib/errors";
 import { withoutKey } from "../../../lib/records";
 import { imageDataUrl } from "../lib/chatImages";
 
-type Loaded = { url?: string; failed?: boolean };
+/** Une image lue, ou la raison de son échec. */
+type Loaded = { url: string } | { failure: string };
 
 /**
  * Images de l’espace de travail d’un agent, lues à la demande (reprises de `LoadedImage` de OneApp), prêtes pour
@@ -26,7 +28,7 @@ export function useLoadedImages(wanted: readonly string[], load?: (reference: st
       started.current.add(reference);
       load(reference).then(
         (url) => setEntries((current) => ({ ...current, [reference]: { url } })),
-        () => setEntries((current) => ({ ...current, [reference]: { failed: true } })),
+        (error) => setEntries((current) => ({ ...current, [reference]: { failure: errorMessage(error) } })),
       );
     },
     [load],
@@ -40,14 +42,14 @@ export function useLoadedImages(wanted: readonly string[], load?: (reference: st
     setEntries((current) => withoutKey(current, reference));
     fetch(reference);
   };
-  /** Adresse et état d’une image pour Socle : en ligne, lue, en lecture ou en échec. */
-  const source = (reference: string): Pick<ImageSource, "src" | "status" | "onRetry"> => {
+  /** Adresse et état d’une image pour Socle : en ligne, lue, en lecture ou en échec, avec sa raison en légende. */
+  const source = (reference: string): Pick<ImageSource, "src" | "status" | "onRetry" | "caption"> => {
     const inline = imageDataUrl(reference);
     if (inline) return { src: inline };
     const entry = entries[reference];
-    if (entry?.url) return { src: entry.url };
-    if (entry?.failed) return { status: "error", onRetry: () => retry(reference) };
-    return { status: "loading" };
+    if (!entry) return { status: "loading" };
+    if ("url" in entry) return { src: entry.url };
+    return { status: "error", caption: entry.failure, onRetry: () => retry(reference) };
   };
   return { source, fetch };
 }
