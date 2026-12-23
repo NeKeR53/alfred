@@ -1606,19 +1606,16 @@ describe("conversation d’agent · fenêtre rechargée pendant un envoi", () =>
     expect(written.queued).toBeUndefined();
   });
 
-  it("un enregistrement qui ne répond pas ne retient pas le message", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 100 });
-    try {
-      const base = native.invoke.getMockImplementation() as (command: string, args?: unknown) => Promise<unknown>;
-      native.invoke.mockImplementation((command: string, args?: unknown) =>
-        command === "conversations.save" ? new Promise(() => undefined) : base(command, args),
-      );
-      const id = start();
-      await useAgents.getState().send(id, message("Un"));
-      expect(received("Un")).toBe(1);
-    } finally {
-      vi.useRealTimers();
-    }
+  it("un enregistrement refusé ne retient pas le message, et se dit", async () => {
+    const base = native.invoke.getMockImplementation() as (command: string, args?: unknown) => Promise<unknown>;
+    native.invoke.mockImplementation(async (command: string, args?: unknown) => {
+      if (command === "conversations.save") throw new Error("disque plein");
+      return base(command, args);
+    });
+    const id = start();
+    await useAgents.getState().send(id, message("Un"));
+    expect(received("Un")).toBe(1);
+    expect(useAgents.getState().saveError).toContain("disque plein");
   });
 });
 

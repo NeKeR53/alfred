@@ -341,8 +341,6 @@ const earlyDeliveries = new Map<string, "received" | "processing">();
 export const IDLE_SESSION_MS = 10 * 60_000;
 /** Après la fin d’un sous-agent natif, le temps où une réponse du harnais est la sienne (AP-87). */
 const WORKER_WAKE_MS = 2 * 60_000;
-/** Attente la plus longue de l’enregistrement d’un tour avant l’envoi de son message : ensuite, il part quand même. */
-const SAVE_BEFORE_SEND_MS = 2_000;
 /** Annonces regroupées pendant une réponse : au plus une mise à jour toutes les 120 ms (8 rendus par seconde). */
 const STREAM_INTERVAL_MS = 120;
 const SELECTED_KEY = "alfred.agents.selected";
@@ -1839,8 +1837,9 @@ export const useAgents = create<AgentState>((set, get) => {
     lastEventAt.set(id, Date.now());
     silenceWatch.start();
     // Le message a quitté la file : c’est écrit avant qu’il parte. Une fenêtre rechargée relirait sinon l’ancienne
-    // file et l’enverrait une seconde fois. L’écriture se fait pendant l’ouverture de la session, avec une limite.
-    const recorded = Promise.race([save(id), new Promise((resolve) => setTimeout(resolve, SAVE_BEFORE_SEND_MS))]);
+    // file et l’enverrait une seconde fois. L’écriture locale se fait pendant l’ouverture de la session ; refusée, elle
+    // est dite (`saveError`) et le message part quand même.
+    const recorded = save(id);
     // La session s’ouvre (ou reprend) pendant la photo de l’espace : lancer un harnais prend plusieurs secondes, et
     // le message ne part qu’après la photo, avant que l’agent puisse écrire.
     const opening = ensureSession(current(id) ?? conversation, turn.id);
