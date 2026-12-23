@@ -2462,6 +2462,9 @@ Demande (2026-12-22) : « si Alfred montre 10 photos, ou un PowerPoint, ça ne r
   dépassé, essai du 2026-12-22) : cette voie est retirée.
 - **Limites.** Non essayé dans la vraie application, ni sous Windows (PowerPoint par COM, LibreOffice). LibreOffice
   n’est pas installé sur le Mac de l’essai : seuls le PDF, le PDF voisin et le texte ont été essayés.
+- **Au centre (2026-12-23).** Une suite de 18 mails partait à droite : 100 px sur 1440 × 900, 64 sur 1512 × 982, 180 sur
+  1280 × 720. La petite ligne trop longue élargissait la grille de socle-ui. Corrigé en 9.6.1 (D-866) : 0 px sur six
+  tailles, clair et sombre, mesuré dans WebKit.
 
 ### AP-88. Les règles de travail d’un agent, par-dessus un skill générique
 
