@@ -645,6 +645,35 @@ mod tests {
         assert!(error.starts_with("NSInvalidArgumentException : ") && error.contains("setLevel:"), "{error}");
     }
 
+    /// macOS : l’animation d’ouverture d’AppKit laissait un fil par ouverture de la pastille, jusqu’à remplir la file du
+    /// système. Une fausse fenêtre note le réglage : une vraie ne se crée que sur le fil principal.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_floating_window_has_no_system_animation() {
+        use objc2::runtime::{AnyObject, ClassBuilder, Sel};
+        use objc2::{class, msg_send, sel};
+        use std::sync::atomic::{AtomicIsize, Ordering};
+        static ANIMATION: AtomicIsize = AtomicIsize::new(0);
+        extern "C-unwind" fn animation(_: &AnyObject, _: Sel, value: isize) {
+            ANIMATION.store(value, Ordering::SeqCst);
+        }
+        extern "C-unwind" fn level(_: &AnyObject, _: Sel, _: isize) {}
+        let mut builder = ClassBuilder::new(c"AlfredTestFloating", class!(NSObject)).unwrap();
+        // SAFETY : les deux signatures sont celles de `NSWindow`.
+        unsafe {
+            builder.add_method(sel!(setAnimationBehavior:), animation as extern "C-unwind" fn(_, _, _));
+            builder.add_method(sel!(setLevel:), level as extern "C-unwind" fn(_, _, _));
+        }
+        let class = builder.register();
+        // SAFETY : l’objet répond aux seuls messages envoyés à une fenêtre ordinaire.
+        let done = unsafe {
+            let window: *mut AnyObject = msg_send![class, new];
+            set_floating(window.cast(), true, Some(PILL_LEVEL))
+        };
+        assert_eq!(done, Ok(false));
+        assert_eq!(ANIMATION.load(Ordering::SeqCst), 2, "NSWindowAnimationBehaviorNone");
+    }
+
     /// Comme les fenêtres de page : les arguments de WebView2 de la fenêtre principale (GPU, WebRTC), dans les deux
     /// configurations.
     #[test]

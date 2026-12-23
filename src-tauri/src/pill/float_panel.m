@@ -25,6 +25,9 @@ int alfred_float_panel(void *handle, bool panel, NSInteger level, NSUInteger (*b
             if (level != NSIntegerMin) {
                 window.level = level;
             }
+            // La page anime la pastille. L’animation d’AppKit, elle, garde un fil à chaque ouverture, sans fin ; à 64,
+            // la file du système est pleine et Alfred attend.
+            window.animationBehavior = NSWindowAnimationBehaviorNone;
             return done;
         } @catch (NSException *exception) {
             NSString *text = [NSString stringWithFormat:@"%@ : %@", exception.name, exception.reason];
