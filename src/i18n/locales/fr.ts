@@ -261,8 +261,6 @@ export const fr = {
     agentsSection: "Agents",
     newAgent: "Nouvel agent",
     agentCard: (name: string) => `Réglages de ${name}`,
-    agentAlerts: (count: number) => (count === 1 ? "1 automatisation en échec" : `${count} automatisations en échec`),
-    agentQuestions: (count: number) => (count === 1 ? "1 question vous attend" : `${count} questions vous attendent`),
     openOtherFolder: "Ouvrir un autre dossier…",
     createSpace: "Créer un espace de travail…",
     pageToFix: "Page à corriger",

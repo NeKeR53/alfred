@@ -4,7 +4,7 @@
  */
 import { ArrowDown, ArrowUp, EyeOff, icons, Pencil, Settings2, Shapes } from "lucide-react";
 import { Fragment, type ReactNode, useState } from "react";
-import { type Action, Button, DropdownMenu, Modal, TextInput, useConfirm, useOpenForm, VisuallyHidden } from "socle-ui";
+import { type Action, Button, DropdownMenu, Modal, useConfirm, useOpenForm, VisuallyHidden } from "socle-ui";
 import { create } from "zustand";
 import { PageHistoryDialog } from "../features/navigation/PageHistory";
 import { openModuleSettings } from "../features/settings/open";
@@ -159,65 +159,6 @@ function iconExists(name: string): boolean {
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join("");
   return key in icons;
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Dialogue de renommage
-// ---------------------------------------------------------------------------------------------------------------
-
-/** Renomme une section ou une page. Un champ vide rend le nom d’origine du module. */
-export function RenameDialog({
-  title,
-  initial,
-  onSubmit,
-  onClose,
-}: {
-  title: string;
-  initial: string;
-  onSubmit: (value: string) => void;
-  onClose: () => void;
-}) {
-  const t = useT();
-  const [value, setValue] = useState(initial);
-  const submit = () => {
-    onSubmit(value);
-    onClose();
-  };
-  return (
-    <Modal
-      isOpen
-      size="sm"
-      title={title}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      footer={
-        <>
-          <Button onPress={onClose}>{t.common.cancel}</Button>
-          <Button variant="primary" onPress={submit}>
-            {t.shell.navigation.rename}
-          </Button>
-        </>
-      }
-    >
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          submit();
-        }}
-      >
-        <TextInput
-          label={t.shell.navigation.name}
-          description={t.shell.navigation.nameDescription}
-          value={value}
-          onChange={setValue}
-          autoComplete="off"
-          maxLength={120}
-          autoFocus
-        />
-      </form>
-    </Modal>
-  );
 }
 
 // ---------------------------------------------------------------------------------------------------------------

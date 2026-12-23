@@ -70,7 +70,6 @@ beforeEach(() => {
     if (command === "marketplace.list") return backend.marketplaces;
     if (command === "clients.list") return { clients: [], needs: [], redirectUri: null };
     if (command === "vault.list") return [];
-    if (command === "python.envs") return { uv: true, envs: [] };
     throw new Error(`commande inattendue : ${command}`);
   });
   vi.useFakeTimers();

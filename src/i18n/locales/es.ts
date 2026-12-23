@@ -252,9 +252,6 @@ export const es: AlfredMessages = {
     agentsSection: "Agentes",
     newAgent: "Nuevo agente",
     agentCard: (name: string) => `Ajustes de ${name}`,
-    agentAlerts: (count: number) =>
-      count === 1 ? "1 automatización con error" : `${count} automatizaciones con error`,
-    agentQuestions: (count: number) => (count === 1 ? "1 pregunta le espera" : `${count} preguntas le esperan`),
     openOtherFolder: "Abrir otra carpeta…",
     createSpace: "Crear un espacio de trabajo…",
     pageToFix: "Página por corregir",
