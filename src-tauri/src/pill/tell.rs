@@ -135,6 +135,16 @@ pub fn phrase(name: Option<&str>, title: &str, body: Option<&str>, say: Option<&
         .or_else(|| reply::fallback(title))
 }
 
+/// La cloche de l’app en garde une ligne, qui ouvre `target`.
+pub(super) fn ring(state: &AppState, target: &str, title: &str, body: Option<&str>, failed: bool, source: &str) {
+    let mut told = super::open_target(target);
+    told["title"] = json!(title);
+    told["body"] = json!(body);
+    told["failed"] = json!(failed);
+    told["source"] = json!(source);
+    state.emit(TOLD_EVENT, told);
+}
+
 /// Alfred le dit, le montre et s’en souvient.
 pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) {
     let Told { agent, title, body, say, run, failed, open, bell } = told_by;
@@ -154,12 +164,7 @@ pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) {
     }
     let target = open.unwrap_or_else(|| format!("{AGENT_TARGET}{agent}"));
     if bell {
-        let mut told = super::open_target(&target);
-        told["title"] = json!(title);
-        told["body"] = json!(body);
-        told["failed"] = json!(failed);
-        told["source"] = json!(name.as_deref().unwrap_or("Alfred"));
-        state.emit(TOLD_EVENT, told);
+        ring(state, &target, title, body, failed, name.as_deref().unwrap_or("Alfred"));
     }
     super::pill().told(super::Report {
         conversation: target,

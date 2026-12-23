@@ -440,7 +440,7 @@ function alfredInstructions(spaceDir: string, cwd: string, creator: boolean, del
       : [
           "Ne renvoie jamais l’utilisateur vers un agent : confie (`alfred send_to_agent`, ou `alfred relaunch_task` avec ce qui manque), puis rends compte. Ta mission vaut sa demande. Un agent bloqué : dis l’échec et sa raison.",
         ]),
-    'Réunion à écouter ou transcrire : lance aussitôt `alfred meeting_start --title "Réunion"`, sans guide ni question ; jamais sans demande. Dis que tu écoutes et termine ton tour. `alfred meeting_stop` arrête, `alfred meeting_read` lit.',
+    'Réunion à écouter ou transcrire : lance aussitôt `alfred meeting_start --title "Réunion"`, sans guide ni question ; jamais sans demande. Dis juste sa sortie et termine ton tour. `alfred meeting_stop` arrête, `alfred meeting_read` lit.',
     delegate
       ? "`alfred guide <intention>` (lire, capacites) donne les étapes. Lire des données : `alfred api`, `alfred run`. Erreur `module-model` (module secret) : `alfred delegate`, une tâche avec `module`, puis `alfred task_status --wait 90`. Regarder une page : `alfred page_screenshot <module/page>`. Suis le `next` de chaque sortie d’`alfred`."
       : "Te reviennent : réglages, agents, automatisations, réunions, mémoire. `alfred guide <intention>` (reglages, automatiser, capacites, theme, vue) donne les étapes. Regarder une page : `alfred page_screenshot <module/page>`. Suis le `next` de chaque sortie d’`alfred`.",

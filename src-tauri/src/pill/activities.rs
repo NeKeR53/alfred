@@ -653,21 +653,31 @@ fn end_owner(state: &AppState, owner: &Owner) {
     }
 }
 
+/// Une écoute est demandée : « J’ouvre le micro », tout de suite. Le micro répond en quelques secondes, ou jamais.
+pub fn meeting_opening(state: &AppState, meeting: &str, title: &str) {
+    listens(state, meeting, title, crate::i18n::tr("J’ouvre le micro"), true);
+}
+
 /// Une réunion s’enregistre : « J’écoute la réunion », avec les niveaux du son.
 pub fn meeting_started(state: &AppState, meeting: &str, title: &str) {
-    end_owner(state, &Owner::Meeting(meeting.to_string()));
-    start_core(
-        state,
-        New {
-            kind: Kind::Listening,
-            label: crate::i18n::tr("J’écoute la réunion"),
-            detail: fits(title, MAX_DETAIL),
-            progress: None,
-            owner: Owner::Meeting(meeting.to_string()),
-            source: crate::i18n::tr("Réunions"),
-            open: None,
-        },
-    );
+    listens(state, meeting, title, crate::i18n::tr("J’écoute la réunion"), false);
+}
+
+/// La même activité, de l’ouverture du micro à la fin : elle change de mots sans disparaître.
+fn listens(state: &AppState, meeting: &str, title: &str, label: String, opening: bool) {
+    let owner = Owner::Meeting(meeting.to_string());
+    let known = {
+        let mut registry = registry();
+        let id = registry.find_owner(&owner).map(|activity| activity.id.clone());
+        id.and_then(|id| registry.list.iter_mut().find(|activity| activity.id == id)).map(|activity| activity.label = label.clone())
+    };
+    if known.is_some() {
+        changed(state);
+    } else {
+        let source = crate::i18n::tr("Réunions");
+        start_core(state, New { kind: Kind::Listening, label: label.clone(), detail: fits(title, MAX_DETAIL), progress: None, owner, source, open: None });
+    }
+    super::hearing::say(state, meeting, label, opening);
 }
 
 /// La page qui a lancé l’enregistrement : « Ouvrir » y mène.
@@ -705,10 +715,14 @@ pub fn meeting_mic(state: &AppState, meeting: &str, heard: bool) {
     let found = {
         let mut registry = registry();
         let id = registry.find_owner(&Owner::Meeting(meeting.to_string())).map(|activity| activity.id.clone());
-        id.and_then(|id| registry.list.iter_mut().find(|activity| activity.id == id)).map(|activity| activity.label = label)
+        id.and_then(|id| registry.list.iter_mut().find(|activity| activity.id == id)).map(|activity| activity.label = label.clone())
     };
     if found.is_some() {
         changed(state);
+        // Le retour du son ne se dit pas : l’écoute continue.
+        if !heard {
+            super::hearing::say(state, meeting, label, false);
+        }
     }
 }
 
@@ -724,6 +738,7 @@ pub fn meeting_target(meeting: &str) -> Option<String> {
 /// L’enregistrement s’est arrêté (bouton, panne, fin) : l’écoute se ferme.
 pub fn meeting_ended(state: &AppState, meeting: &str) {
     end_owner(state, &Owner::Meeting(meeting.to_string()));
+    super::hearing::end(state, meeting);
 }
 
 /// La conversation vocale continue commence (AP-12) : « Conversation à la voix », le micro ouvert se voit dans le
