@@ -239,8 +239,16 @@ script gardé en échec).
 | Page tenue à son module, tables d’un module, accès d’un module à une ressource | `agent_tools.rs`, `space_db.rs`, `permissions.rs` | Garder : une page peut venir d’un marketplace |
 | Builder et construction liés au profil créateur | `creator_access.rs` | Garder : demande d’Alexandre du 2026-12-17 |
 | Module installé en lecture seule jusqu’à `edit_module` | `agent_tools.rs` | Garder : un appel suffit, et la mise à jour sait quoi garder |
-| Racine, dossier personnel et données d’Alfred non accordables à une fiche | `folders.rs` | Garder : contient le coffre et la base |
+| Racine d’un disque du poste, dossier personnel et données d’Alfred non accordables à une fiche | `folders.rs` | Garder : contient le coffre et la base |
 | 32 sessions, 32 dossiers par fiche, longueur des textes de la pastille et de `say` | `agents/`, `pill/` | Garder : limites de la machine et de l’écran |
+
+## Retiré le 2026-12-23 : lecteur réseau (AP-123)
+
+Sous Windows, Alfred refusait tout dossier d’un lecteur réseau, à tous les agents et dans tous les modes. La raison écrite était
+le bac à sable, mais la plupart des modes n’en ont pas sous Windows. C’était donc une prudence, contraire à la règle : le
+refus est levé dans la fiche, par `request_folder` et par `propose_agent`. La racine d’un partage se donne aussi.
+
+Ce qui reste est une limite des bacs à sable, dans deux modes : voir AP-123 dans `agents-et-pastille.md`. Alfred n’y refuse rien.
 
 ## Signalent sans bloquer
 
