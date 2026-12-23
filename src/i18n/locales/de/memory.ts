@@ -66,6 +66,17 @@ export const memory: typeof reference = {
   weeksFailed: "Das Jahr konnte nicht gelesen werden",
   stateFailed: "Das Gedächtnis hat ein Problem",
   modelUnreadable: "Das Modell zum Aufräumen konnte nicht gelesen werden",
+  facts: {
+    title: "Was ich mir über Sie merke",
+    hint: "Ich notiere dauerhafte Fakten selbst, wenn Sie sie mir in einem Gespräch sagen und das Gedächtnis eingeschaltet ist. Ein widerlegter Fakt bleibt hier, als „Veraltet“ markiert.",
+    old: "Veraltet",
+    until: (day: string) => `bis ${day}`,
+    remove: "Löschen",
+    removed: "Erinnerung gelöscht",
+    notRemoved: "Die Erinnerung wurde nicht gelöscht",
+    notRestored: "Die Erinnerung wurde nicht wiederhergestellt",
+    readFailed: "Die Erinnerungen konnten nicht gelesen werden",
+  },
   files: {
     title: "Gedächtnis",
     toggle: "Ins Gedächtnis senden",

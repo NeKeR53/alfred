@@ -65,6 +65,17 @@ export const memory: typeof reference = {
   weeksFailed: "No se ha podido leer el año",
   stateFailed: "La memoria tiene un problema",
   modelUnreadable: "No se ha podido leer el modelo que ordena",
+  facts: {
+    title: "Lo que recuerdo de usted",
+    hint: "Anoto por mi cuenta los datos duraderos, cuando me los dice en una conversación y la memoria está activada. Un dato contradicho se queda aquí, marcado como «Antiguo».",
+    old: "Antiguo",
+    until: (day: string) => `hasta el ${day}`,
+    remove: "Eliminar",
+    removed: "Recuerdo eliminado",
+    notRemoved: "El recuerdo no se ha eliminado",
+    notRestored: "El recuerdo no se ha restaurado",
+    readFailed: "No se han podido leer los recuerdos",
+  },
   files: {
     title: "Memoria",
     toggle: "Enviar a la memoria",

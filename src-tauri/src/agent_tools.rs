@@ -1124,7 +1124,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "memory_search",
-            "Cherche dans la mémoire de l’utilisateur : ce qu’il a fait dans l’application (réunions, comptes rendus, documents lus, notes), si la mémoire est activée. Mots-clés et sens à la fois. Sans `query`, liste les fichiers filtrés, du plus récent au plus ancien. Commence par `memory_read` sans chemin (l’index `MEMOIRE.md`) pour une vue d’ensemble.",
+            "Cherche dans la mémoire de l’utilisateur. Elle garde ce qu’il a fait dans l’application (réunions, comptes rendus, documents lus, notes), si la mémoire est activée. Mots-clés et sens à la fois. Sans `query`, liste les fichiers filtrés, du plus récent au plus ancien. Commence par `memory_read` sans chemin (l’index `MEMOIRE.md`) pour une vue d’ensemble.",
             json!({
                 "query": { "type": "string", "description": "La question, en mots simples (« budget Q1 », « réunion avec Marie »)." },
                 "from": { "type": "string", "description": "Date de début incluse, AAAA-MM-JJ." },
@@ -1145,7 +1145,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "memory_note",
-            "Note un fait dans la mémoire, seulement quand l’utilisateur le demande (« retiens que… », « note que… »). Rien n’est gardé si la mémoire n’est pas activée pour l’agent : dis-le-lui.",
+            "Note un événement ou une décision dans la mémoire. Seulement quand l’utilisateur le demande (« note que… ») ; un fait durable sur lui va dans `memory_fact`. Rien n’est gardé si la mémoire n’est pas activée pour l’agent : dis-le-lui.",
             json!({
                 "title": { "type": "string", "description": "Titre court." },
                 "text": { "type": "string", "description": "Le contenu, en Markdown ; une décision en `- [decision] …`, une action en `- [action] …`, un fait en `- [fait] …`." },
@@ -1153,6 +1153,16 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
                 "project": { "type": "string" },
             }),
             &["text"],
+        ),
+        tool(
+            "memory_fact",
+            "Retient un fait durable sur l’utilisateur. Seulement ce qu’il te dit lui-même en conversation (« je travaille à Lyon ») : `alfred memory_fact \"Je travaille à Lyon\"`, une phrase courte. `--replaces \"<l’ancien, recopié>\"` s’il en contredit un : l’ancien est gardé, marqué ancien. `--forget \"<le souvenir, recopié>\"` seul, quand il demande d’oublier. Il voit et supprime ces souvenirs dans Réglages › Mémoire. Rien n’est retenu si la mémoire n’est pas activée (`saved: false`).",
+            json!({
+                "text": { "type": "string", "description": "Le fait, en une phrase courte." },
+                "replaces": { "type": "string", "description": "Le souvenir qu’il contredit." },
+                "forget": { "type": "string", "description": "Le souvenir à oublier, sans `text`." },
+            }),
+            &[],
         ),
         tool(
             "plan",
@@ -1770,6 +1780,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
         }
         "memory_search" => crate::memory::search(state, args),
         "memory_read" => crate::memory::read(state, args),
+        "memory_fact" => crate::agents::session::memory_fact(state, conversation, args),
         // La note porte le nom de l’agent de la conversation (AP-9) : `agent` pour Alfred, `agent:<id>` sinon.
         "memory_note" => crate::memory::note(
             state,
