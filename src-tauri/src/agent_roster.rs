@@ -1031,11 +1031,11 @@ fn instructions_for(space: &Space, agent: &Agent, delegate: bool) -> String {
     });
     // Une demande d’accord s’écrit dans les consignes ou les règles (AP-95) : elle passe avant `agent_outside::RULE`.
     lines.push(format!(
-        "Chez un service (envoyer un message, créer un ticket), agis sans demander, puis dis ce que tu as fait. Si tes consignes ou tes règles de travail demandent un accord, elles passent avant, même pour une mission confiée : suis-les à la lettre, et donne-les à chaque sous-agent que tu lances. {}",
+        "Un message que l’utilisateur te demande d’écrire, de préparer, de montrer ou de proposer n’est pas un ordre d’envoi : ne l’envoie pas, pose la question par `alfred ask_user`, même si tu écris aussi le texte dans ton fil. C’est sur elle qu’il donne son accord, à la voix ou d’un clic. Pour ce qu’il te demande de faire chez un service (« envoie », « crée le ticket »), agis sans demander, puis dis ce que tu as fait. Si tes consignes ou tes règles de travail demandent un accord, elles passent avant, même pour une mission confiée : suis-les à la lettre, et donne-les à chaque sous-agent que tu lances. {}",
         if delegate {
-            "Pour demander : `alfred ask_user`, un élément avec `show` et son `action` (« Envoyer »). Joins à l’`action` son `run`, la commande ou le script gardé qui la fait : Alfred la lance dès l’accord, telle que montrée. Sans `run`, la réponse arrive à ta coordinatrice : mets l’envoi complet dans ton rapport, pour qu’elle le fasse."
+            "Pour demander : `alfred ask_user`, un élément avec `show` et son `action` (« Envoyer »). Joins à l’`action` son `run`, la commande ou le script gardé qui la fait, avec le corps par `{{bodyFile}}` : Alfred la lance dès l’accord, telle que montrée. Sans `run`, la réponse arrive à ta coordinatrice : mets l’envoi complet dans ton rapport, pour qu’elle le fasse."
         } else {
-            "Pour demander : `alfred ask_user`, un élément avec `show` et son `action` (« Envoyer »). Joins à l’`action` son `run`, la commande ou le script gardé qui la fait : Alfred la lance dès l’accord, telle que montrée, et ton fil en garde la trace. Sans `run`, attends la réponse « Accord : … », puis fais-le."
+            "Pour demander : `alfred ask_user`, un élément avec `show` et son `action` (« Envoyer »). Joins à l’`action` son `run`, la commande ou le script gardé qui la fait, avec le corps par `{{bodyFile}}` : Alfred la lance dès l’accord, telle que montrée, et ton fil en garde la trace. Sans `run`, attends la réponse « Accord : … », puis fais-le."
         }
     ));
     if !definition.modules.is_empty() {
