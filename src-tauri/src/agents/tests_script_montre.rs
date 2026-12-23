@@ -131,6 +131,8 @@ async fn a_content_waits_behind_its_card_during_a_call_or_a_full_screen() {
     use crate::pill::stage::pretend_full_screen;
     use crate::voice::elsewhere::tests::{pretend, pretend_call, pretend_quiet, ONE};
     let _one = ONE.lock().await;
+    // La réunion qu’un autre essai enregistre occupe aussi l’utilisateur.
+    let _recording = crate::meetings::ONE_RECORDING.lock().await;
     let (state, _dir) = desk("montre-appel");
     keep(&state, "montre-appel", "ouvre", "return await api.alfred.ask_user({ question: 'Mail ouvert', show: 'Bonjour', openNow: true });").await;
     let id = automate(&state, "montre-appel", "Ouvre", "ouvre", json!({})).await;

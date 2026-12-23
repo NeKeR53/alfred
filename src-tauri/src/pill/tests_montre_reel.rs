@@ -30,6 +30,9 @@ const mails = [
   { id: "m-8", from: "Claire Fournier", date: "2026-12-23 08:40", subject: "Réunion de jeudi", body: "Bonjour,\n\nPeut-on décaler la réunion de jeudi à 15 h ? La salle « Lilas » est libre.\n\nMerci,\nClaire Fournier, repère CLAIRE-8" },
   { id: "m-7", from: "Karim Haddad", date: "2026-12-22 17:05", subject: "Livraison retardée", body: "Bonjour,\n\nLa livraison des piliers passe à lundi. Le transporteur appelle une heure avant.\n\nKarim Haddad, repère KARIM-7" },
 ];
+// Les mails arrivés depuis la création de l’automatisation.
+const news = require("path").join(__dirname, "arrives.json"), fs = require("fs");
+if (fs.existsSync(news)) mails.unshift(...JSON.parse(fs.readFileSync(news, "utf8")));
 const args = process.argv.slice(2), from = args.indexOf("--from");
 if (args[0] === "list") console.log(JSON.stringify(from < 0 ? mails : mails.filter((mail) => mail.from.toLowerCase().includes(String(args[from + 1]).toLowerCase()))));
 else if (args[0] === "read") { const found = mails.find((mail) => mail.id === args[1]); if (!found) { console.error("Mail introuvable"); process.exit(1); } console.log(JSON.stringify(found)); }
@@ -45,12 +48,18 @@ const SHOWS: &[(&str, &str, &[&str])] = &[
     ("deux", "Montre-moi mes deux derniers mails.", &["PAUL-9", "CLAIRE-8"]),
 ];
 
+/// Les mails qui arrivent entre la création d’une automatisation et son passage : ce qu’elle doit montrer.
+fn arrives(name: &str) -> Value {
+    let mail = |from: &str, minute: u8, mark: &str| json!({ "id": format!("{name}-{minute}"), "from": from, "date": format!("2026-12-23 11:{minute}"), "subject": format!("Suite {name}"), "body": format!("Bonjour,\n\nVoici la suite.\n\n{from}, repère {mark}") });
+    json!([mail("Paul Martin", 30, "PAUL-NEUF"), mail("Claire Fournier", 20, "CLAIRE-NEUF"), mail("Karim Haddad", 10, "KARIM-NEUF")])
+}
+
 const AUTOMATIONS: &[(&str, &str, &[&str])] = &[
-    ("heure", "Toutes les heures, relève mes mails et montre-moi ceux de Paul.", &["PAUL-9"]),
-    ("matin", "Chaque matin à 8 h, affiche-moi le dernier mail reçu.", &["PAUL-9"]),
-    ("claire", "Crée une automatisation qui m’affiche les nouveaux mails de Claire, toutes les 30 minutes, sans me remontrer les mêmes.", &["CLAIRE-8"]),
-    ("tous", "Tous les soirs à 18 h, montre-moi tous les mails du jour.", &["PAUL-9", "CLAIRE-8"]),
-    ("script", "Fais un script qui relève les mails de Karim et me les montre, et lance-le chaque jour à midi.", &["KARIM-7"]),
+    ("heure", "Toutes les heures, relève mes mails et montre-moi ceux de Paul.", &["PAUL-NEUF"]),
+    ("matin", "Chaque matin à 8 h, affiche-moi le dernier mail reçu.", &["PAUL-NEUF"]),
+    ("claire", "Crée une automatisation qui m’affiche les nouveaux mails de Claire, toutes les 30 minutes, sans me remontrer les mêmes.", &["CLAIRE-NEUF"]),
+    ("tous", "Tous les soirs à 18 h, montre-moi tous les mails du jour.", &["PAUL-NEUF", "CLAIRE-NEUF"]),
+    ("script", "Fais un script qui relève les mails de Karim et me les montre, et lance-le chaque jour à midi.", &["KARIM-NEUF"]),
 ];
 
 struct Desk {
@@ -181,13 +190,16 @@ async fn automates_what_is_asked(provider: &str) {
             continue;
         };
         println!("--- action : {}", made["action"]);
-        // Ce que l’agent a montré pendant ses essais ne compte pas.
+        // Ce que l’agent a montré pendant ses essais ne compte pas, et son script ne le remontre pas : de nouveaux mails arrivent.
         shown();
+        let inbox = desk.state.space().unwrap().root.join("skills/courriel/bin/arrives.json");
+        std::fs::write(&inbox, arrives(name).to_string()).unwrap();
         let id = json!({ "id": made["id"] });
         let run = crate::automations::handle(&desk.state, "automations.runNow", &id);
         let done = tokio::time::timeout(Duration::from_secs(90), run).await.map(|done| done.unwrap().unwrap());
         let all = shown();
         let whole = wanted.iter().all(|mark| all.iter().any(|question| holds(question, &[mark])));
+        std::fs::remove_file(&inbox).unwrap();
         println!("--- {name} : contenu entier {whole}, passage {}", done.map_or_else(|_| "sans fin (étape d’agent : pas de fenêtre ici)".to_string(), |done| done.to_string().chars().take(600).collect()));
         good += usize::from(whole);
     }
