@@ -46,6 +46,8 @@ composer ses pages. Mesures faites avec le banc (`scripts/banc/README.md`), sur 
   `validate_client` avec `path` rend maintenant un extrait de la vraie réponse.
 - **Approximatif.** Après `declare_function`, l’essai proposé disait `api.module.fonction` ; le modèle écrivait
   `api.guichet.lister-billets`, une soustraction. L’outil donne maintenant l’appel exact (`api.guichet.listerBillets`).
+- **Bavard.** L’auto-revue demandait neuf objets `{ ok, pourquoi }` : 4 600 jetons écrits pour dire neuf fois oui. Une
+  phrase courte par critère suffit (« oui : la liste prend toute la page ») ; l’ancienne forme reste lue.
 - **Trop tôt.** Juste après l’écriture d’un `module.json`, l’examen disait que la page n’existait pas. Il relit
   l’espace avant de conclure.
 
