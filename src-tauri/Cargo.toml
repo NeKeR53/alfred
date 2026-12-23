@@ -181,5 +181,6 @@ ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "
 # Icône d’Alfred près de l’heure (`pill/promotion.rs`, AP-103) : son réglage et le thème de la barre, au registre.
 winreg = "0.56"
 # Micro et son des autres applications (`voice/elsewhere.rs`, AP-62) : les sessions audio de Windows, en COM. Place libre
-# dans la barre des tâches (`pill/stage_windows.rs`, AP-103) : ses boutons, par UI Automation. Même version que cpal.
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Devices_Properties", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_Accessibility", "UI_Notifications"] }
+# dans la barre des tâches (`pill/stage_windows.rs`, AP-103) : ses boutons, par UI Automation. Cartes graphiques
+# (`voice/graphics.rs`), par DXGI. Même version que cpal.
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Devices_Properties", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_Accessibility", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "UI_Notifications"] }

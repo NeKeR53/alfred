@@ -12,6 +12,7 @@ pub(crate) mod dictation;
 pub(crate) mod elsewhere;
 mod engine;
 mod error;
+mod graphics;
 pub(crate) mod names;
 pub(crate) mod meeting_mic;
 mod resample;
@@ -121,6 +122,14 @@ fn voice_dir(state: &AppState) -> std::path::PathBuf {
     state.data_dir.join("voice")
 }
 
+pub(crate) use graphics::fits_alfred_voice;
+
+/// La voix qui sert vraiment, d’après les réglages enregistrés, ce qui est téléchargé et la carte graphique.
+pub(crate) fn backend_in_use(state: &AppState, config: &VoiceConfig) -> String {
+    let wanted = crate::ai_local::read_wanted(state, crate::ai_providers::Capability::Speech).as_deref() == Some(config::TTS_QWEN);
+    graphics::backend_in_use(&config.tts_backend, speech_model::paths().is_some(), wanted, fits_alfred_voice()).to_string()
+}
+
 /// Les réglages, avec les chemins par défaut de la voix d’Alfred : le Python qu’Alfred installe, et
 /// l’échantillon fourni avec l’application (écrit au besoin dans le dossier de la voix).
 fn effective_config(state: &AppState) -> AppResult<VoiceConfig> {
@@ -135,6 +144,7 @@ fn effective_config(state: &AppState) -> AppResult<VoiceConfig> {
             }
         }
     }
+    config.tts_backend = backend_in_use(state, &config);
     if let Some((talker, codec)) = speech_model::paths() {
         (config.qwen_talker, config.qwen_codec) = (Some(talker), Some(codec));
     }
@@ -875,7 +885,10 @@ pub async fn handle(
 ) -> Option<AppResult<Value>> {
     let result = match command {
         "voice.settings.get" => {
-            load_config(state).and_then(|config| Ok(serde_json::to_value(config)?))
+            load_config(state).and_then(|mut config| {
+                config.tts_backend = backend_in_use(state, &config);
+                Ok(serde_json::to_value(config)?)
+            })
         }
         "voice.settings.set" => match arg::<VoiceConfig>(args, "config") {
             Ok(config) => {
@@ -1016,10 +1029,13 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("modèle de dictée"));
-        // Par défaut, la voix d’Alfred ; tant qu’elle n’est pas téléchargée, Réglages le dit.
+        // Par défaut, la voix d’Alfred ; tant qu’elle n’est pas téléchargée, Réglages le dit. Sans carte graphique, la
+        // voix du système : rien ne manque.
         let installed = speech_model::paths().is_some();
         assert_eq!(status["qwenInstalled"], installed);
-        if !installed {
+        if !installed && !fits_alfred_voice() {
+            assert!(status["speakError"].is_null(), "{status}");
+        } else if !installed {
             let reason = status["speakError"].as_str().unwrap();
             assert!(reason.contains("pas installée") || reason.contains("n'existe pas"), "{reason}");
         }
