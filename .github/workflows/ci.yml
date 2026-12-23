@@ -1,4 +1,6 @@
 # Vérifie Alfred sous Windows à chaque push sur main et à chaque pull request : contrôles, tests, build, tests Rust.
+# Deux tâches en parallèle : le cœur et l'interface. Les droits réels des agents (OpenCode, Codex) se lancent à la main :
+# droits-agents.yml.
 name: CI
 
 on:
@@ -47,7 +49,7 @@ jobs:
           path: ${{ runner.temp }}/socle/*.tgz
           retention-days: 1
 
-  windows:
+  coeur:
     needs: socle-ui
     runs-on: windows-latest
     defaults:
@@ -78,6 +80,10 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
+          # Gardé par main seulement, et lu par toutes les branches : une copie par branche (1,6 Go) dépassait les 10 Go de
+          # GitHub, qui effaçait alors des caches utiles.
+          shared-key: windows
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Les DLL de la voix et des décisions (une demi-heure de compilation) : refaites seulement si leurs sources changent.
       - uses: actions/cache@v4
@@ -85,9 +91,17 @@ jobs:
           path: ${{ runner.temp }}/qwentts
           key: qwentts-${{ runner.os }}-${{ hashFiles('src-tauri/crates/qwentts-sys/**') }}
 
+      # Celles de la compréhension des images : huit minutes à chaque passage sans ce cache.
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/llamavl
+          key: llamavl-${{ runner.os }}-${{ hashFiles('src-tauri/crates/llamavl-sys/**') }}
+
       - name: Dossier des DLL gardées
         shell: bash
-        run: echo "QWENTTS_CACHE=$RUNNER_TEMP/qwentts" >> "$GITHUB_ENV"
+        run: |
+          echo "QWENTTS_CACHE=$RUNNER_TEMP/qwentts" >> "$GITHUB_ENV"
+          echo "LLAMAVL_CACHE=$RUNNER_TEMP/llamavl" >> "$GITHUB_ENV"
 
       # La dictée (crate transcribe-cpp) compile ses shaders Vulkan.
       - name: Installer le SDK Vulkan
@@ -102,6 +116,41 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # Avant les tests : certains lisent la feuille du runtime des pages, produite par `pnpm build:runtime`.
+      - name: Build de l'interface
+        run: pnpm build
+
+      - name: Tests Rust
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+  interface:
+    needs: socle-ui
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: socle-ui
+          path: socle-pack
+
+      - name: Installer socle-ui à la place de yalc
+        run: |
+          mkdir -p .yalc/socle-ui
+          tar -xzf socle-pack/*.tgz -C .yalc/socle-ui --strip-components=1
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
       - name: Contrôles (Biome, CSS, composants)
         run: pnpm check
 
@@ -109,48 +158,5 @@ jobs:
       - name: Build de l'interface
         run: pnpm build
 
-      # Bac à sable Windows des agents à fiche (AP-6) : jeton restreint au SID de l'agent, posé par un processus sans
-      # droits d'administrateur (Administrateurs désactivé), avec le vrai OpenCode. Avant les autres tests, pour voir son
-      # tableau tout de suite.
-      - name: Installer OpenCode (essai du bac à sable)
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        run: |
-          npm install -g @opencode/cli@2.5.1
-          echo "OPENCODE_EXE=$(npm root -g)\@opencode\cli\bin\opencode.exe" >> "$GITHUB_ENV"
-
-      - name: Bac à sable des agents (jeton restreint, utilisateur standard)
-        if: ${{ !cancelled() }}
-        run: cargo test --manifest-path src-tauri/Cargo.toml --lib enclosure_windows -- --nocapture --test-threads=1
-
-      # Le script que l'utilisateur lance sur son poste (docs/agents-et-pastille.md), sous PowerShell 5.1 puis 7.
-      - name: Script d'essai du bac à sable (PowerShell 5.1 et 7)
-        if: ${{ !cancelled() }}
-        run: |
-          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/essai-bac-a-sable.ps1 -CI
-          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/windows/essai-bac-a-sable.ps1 -CI
-
-      # Droits réels d'un agent avec le vrai Codex, mode par mode, avec un faux modèle ; puis sur un poste géré qui impose
-      # le relecteur de Codex.
-      - name: Droits des agents sous Codex
-        if: ${{ !cancelled() }}
-        run: |
-          npm install -g @openai/codex@0.179.0
-          cargo build --manifest-path src-tauri/Cargo.toml
-          export ALFRED_TEST_EXE="$(cygpath -w "$PWD/src-tauri/target/debug/alfred.exe")"
-          droits() { cargo test --manifest-path src-tauri/Cargo.toml --lib "$1" -- --ignored --nocapture --test-threads=1; }
-          droits an_agent_has_its_rights_in_every_mode
-          droits a_resumed_conversation_takes_its_new_mode
-          regles="/c/ProgramData/OpenAI/Codex"
-          mkdir -p "$regles"
-          echo 'allowed_approvals_reviewers = ["auto_review"]' > "$regles/requirements.toml"
-          trap 'rm -f "$regles/requirements.toml"' EXIT
-          droits an_imposed_reviewer_does_not_block_the_free_mode
-
       - name: Tests de l'interface
         run: pnpm test
-
-      # Même si un test de l'interface a échoué : les deux résultats comptent.
-      - name: Tests Rust
-        if: ${{ !cancelled() }}
-        run: cargo test --manifest-path src-tauri/Cargo.toml

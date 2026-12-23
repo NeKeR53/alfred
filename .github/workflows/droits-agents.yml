@@ -1,0 +1,109 @@
+# Droits réels des agents sous Windows, avec les vrais OpenCode et Codex. À lancer à la main (Actions, « Droits des agents »,
+# Run workflow) quand le bac à sable ou les droits changent : jamais à un push.
+name: Droits des agents
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: droits-agents-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          shared-key: windows
+          save-if: "false"
+
+      # Les DLL de la voix et des décisions (une demi-heure de compilation) : refaites seulement si leurs sources changent.
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/qwentts
+          key: qwentts-${{ runner.os }}-${{ hashFiles('src-tauri/crates/qwentts-sys/**') }}
+
+      # Celles de la compréhension des images : huit minutes à chaque passage sans ce cache.
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/llamavl
+          key: llamavl-${{ runner.os }}-${{ hashFiles('src-tauri/crates/llamavl-sys/**') }}
+
+      - name: Dossier des DLL gardées
+        shell: bash
+        run: |
+          echo "QWENTTS_CACHE=$RUNNER_TEMP/qwentts" >> "$GITHUB_ENV"
+          echo "LLAMAVL_CACHE=$RUNNER_TEMP/llamavl" >> "$GITHUB_ENV"
+
+      # La dictée (crate transcribe-cpp) compile ses shaders Vulkan.
+      - name: Installer le SDK Vulkan
+        shell: pwsh
+        env:
+          VULKAN_VERSION: 1.4.313.2
+        run: |
+          curl.exe -fsSL -o "$env:RUNNER_TEMP\VulkanSDK-Installer.exe" "https://sdk.lunarg.com/sdk/download/$env:VULKAN_VERSION/windows/vulkansdk-windows-X64-$env:VULKAN_VERSION.exe"
+          & "$env:RUNNER_TEMP\VulkanSDK-Installer.exe" --accept-licenses --default-answer --confirm-command install
+          Add-Content $env:GITHUB_ENV "VULKAN_SDK=C:\VulkanSDK\$env:VULKAN_VERSION"
+          Add-Content $env:GITHUB_PATH "C:\VulkanSDK\$env:VULKAN_VERSION\bin"
+
+      # Au commit SOCLE_UI_REF de ci.yml : une seule version à tenir à jour.
+      - name: Installer socle-ui
+        run: node scripts/socle-fetch.mjs
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build de l'interface
+        run: pnpm build
+
+      # Bac à sable Windows des agents à fiche (AP-6) : jeton restreint au SID de l'agent, posé par un processus sans
+      # droits d'administrateur (Administrateurs désactivé), avec le vrai OpenCode.
+      - name: Installer OpenCode (essai du bac à sable)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          npm install -g @opencode/cli@2.5.1
+          echo "OPENCODE_EXE=$(npm root -g)\@opencode\cli\bin\opencode.exe" >> "$GITHUB_ENV"
+
+      - name: Bac à sable des agents (jeton restreint, utilisateur standard)
+        if: ${{ !cancelled() }}
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib enclosure_windows -- --nocapture --test-threads=1
+
+      # Le script que l'utilisateur lance sur son poste (docs/agents-et-pastille.md), sous PowerShell 5.1 puis 7.
+      - name: Script d'essai du bac à sable (PowerShell 5.1 et 7)
+        if: ${{ !cancelled() }}
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/essai-bac-a-sable.ps1 -CI
+          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/windows/essai-bac-a-sable.ps1 -CI
+
+      # Droits réels d'un agent avec le vrai Codex, mode par mode, avec un faux modèle ; puis sur un poste géré qui impose
+      # le relecteur de Codex.
+      - name: Droits des agents sous Codex
+        if: ${{ !cancelled() }}
+        run: |
+          npm install -g @openai/codex@0.179.0
+          cargo build --manifest-path src-tauri/Cargo.toml
+          export ALFRED_TEST_EXE="$(cygpath -w "$PWD/src-tauri/target/debug/alfred.exe")"
+          droits() { cargo test --manifest-path src-tauri/Cargo.toml --lib "$1" -- --ignored --nocapture --test-threads=1; }
+          droits an_agent_has_its_rights_in_every_mode
+          droits a_resumed_conversation_takes_its_new_mode
+          regles="/c/ProgramData/OpenAI/Codex"
+          mkdir -p "$regles"
+          echo 'allowed_approvals_reviewers = ["auto_review"]' > "$regles/requirements.toml"
+          trap 'rm -f "$regles/requirements.toml"' EXIT
+          droits an_imposed_reviewer_does_not_block_the_free_mode
