@@ -33,6 +33,7 @@ import { PLACE } from "../../../tests/support/pillPlace";
 import { invoke } from "../../lib/native";
 import { NO_ACTIVITIES, useActivities } from "./activities";
 import { CLOSED_VIEW, type PillPhase, type PillView } from "./api";
+import { keepLines } from "./LongText";
 import { PillWindow } from "./PillWindow";
 import { usePill } from "./store";
 import { headline } from "./words";
@@ -176,6 +177,22 @@ it("une panne se dit en une ligne ; ouverte, elle donne la conversation", async 
   const card = await screen.findByRole("alertdialog", { name: "Je n’ai pas pu finir" });
   await user.click(within(card).getByRole("button", { name: "Ouvrir" }));
   expect(sent("pill.open")).toEqual([{ conversation: "c1" }]);
+});
+
+it("un mail garde ses retours à la ligne ; un titre, une liste et du code restent mis en forme (AP-113)", async () => {
+  render(<PillWindow />);
+  const text = "# Devis\n\nBonne journée,\r\nPaul Martin\n12 rue des Lilas\n\n- un\n- deux\n\n```\na\nb\n```";
+  await show({ kind: "longReply", conversation: "c1", text }, { asked: "Le mail de Paul" });
+  const card = await screen.findByRole("alertdialog", { name: "Le mail de Paul" });
+  const signature = await within(card).findByText(/Bonne journée,/);
+  expect(signature.querySelectorAll("br")).toHaveLength(2);
+  expect(within(card).getByRole("heading", { name: "Devis" })).toBeInTheDocument();
+  expect(
+    within(card)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent?.trim()),
+  ).toEqual(["un", "deux"]);
+  expect(keepLines("```\na\nb\n```\nfin")).toBe("```\na\nb\n```\nfin  ");
 });
 
 it("une réponse longue se lit entière dans la bulle, sous la demande rappelée (AP-54)", async () => {
