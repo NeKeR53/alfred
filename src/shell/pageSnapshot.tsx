@@ -262,9 +262,17 @@ async function askFrame(
     quietAfter?: boolean;
   } = {},
 ): Promise<{ located: NonNullable<ReturnType<typeof findPage>>; displayed: boolean; answer: Record<string, unknown> }> {
-  const located: ReturnType<typeof findPage> = options.mockup
+  let located: ReturnType<typeof findPage> = options.mockup
     ? { page: mockupPage(options.mockup), kind: options.mockup.panel ? "panel" : "page" }
     : findPage(useShell.getState().snapshot, reference);
+  if (!located) {
+    // Un `module.json` qui vient d’être écrit n’est relu qu’après un court délai : relire l’espace avant de conclure.
+    await useShell
+      .getState()
+      .refresh()
+      .catch((error: unknown) => console.warn("Espace non relu :", error));
+    located = findPage(useShell.getState().snapshot, reference);
+  }
   if (!located) throw new Error(`La page « ${reference} » n’existe pas dans l’espace de travail.`);
   // En données d’exemple, la page affichée ne sert que si elle les montre déjà ; sinon un cadre invisible les charge.
   // Un élément choisi pour un panneau se montre toujours dans un cadre invisible : l’écran de l’utilisateur ne bouge pas.
