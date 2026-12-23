@@ -2892,6 +2892,12 @@ qui bloque. » Elle corrige AP-101, où un skill non coché restait ouvert.
 - **Décocher la recherche web ne coupe pas le réseau.** Une commande joint encore un site.
 - **Où.** `agent_native_skills.rs` écrit la configuration, `agent_skill_fence.rs` lit la fiche. Le fil, la tâche déléguée et le passage
   d’automatisation ouvrent leur session par le même chemin. Un script gardé est lancé par Alfred, sans harnais : rien ne s’y applique.
+- **`/` et `$` de la saisie (2026-12-23).** Le menu d’un agent montre ses skills cochés, et rien d’autre, avec les trois harnais. Le
+  menu et le harnais lisent la même liste (`agent_skill_fence.rs`). Une fiche modifiée vaut dès l’ouverture suivante. Une fiche ou un
+  dossier illisible est une erreur, pas un menu vide. Alfred, Builder et une conversation sans agent gardent tout.
+- **Commandes de l’utilisateur (`commands/`).** Claude Code les donnait au modèle avec les skills, même à un agent à fiche :
+  `skillOverrides` les retire. Codex 0.179 n’en a plus. OpenCode ne les montre pas au modèle. Le menu d’un agent n’en propose donc
+  aucune. Un module nommé par la fiche n’apporte aucun skill au harnais, donc aucun au menu.
 - **Réglages de l’utilisateur.** Rien n’est écrit chez lui. `syncClaudeAiSkills` n’est jamais utilisé : il peut déplacer ses skills.
 - **Commandes d’un skill.** Le chemin d’un script est reconnu nu, entre guillemets ou entre apostrophes, par son lien ou son chemin
   réel. Avant, Claude Code gardait dans son bac à sable un script écrit entre apostrophes.

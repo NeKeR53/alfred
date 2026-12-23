@@ -1276,6 +1276,7 @@
   "Le dossier de départ « {cwd} » est introuvable. Dans un script, écris un chemin Windows avec des « / » : `C:/dossier`.",
   "Le dossier de l’agent demande son `id`.",
   "Le dossier de la coordinatrice est introuvable.",
+  "Le dossier de skills « {0} » est illisible : {error}",
   "Le dossier de travail de l’agent est introuvable : {0}",
   "Le dossier de travail de l’agent est introuvable.",
   "Le dossier de travail de la conversation est inaccessible.",

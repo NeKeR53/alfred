@@ -8,6 +8,10 @@
 //! | OpenCode | `skills` de sa configuration | règle `skill` |
 //!
 //! Vérifié avec Claude Code 2.1.355, Codex 0.179 et OpenCode 2.6.6.
+//!
+//! Commandes de l’utilisateur (`commands/`) : Claude Code les donne au modèle avec les skills ; `skillOverrides` les
+//! retire aussi. Codex n’en a plus, et OpenCode ne les montre jamais au modèle. `/` et `$` de la saisie proposent donc les
+//! seuls skills de la fiche (`agent_skill_fence::given_skills`).
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -66,6 +70,21 @@ fn claude_plugins(cwd: &Path, home: &Option<PathBuf>) -> BTreeSet<String> {
     plugins
 }
 
+/// Commandes de l’utilisateur que Claude Code trouve sous `root`, par leur nom : `revue`, ou `projet:revue` dans un
+/// sous-dossier.
+fn commands_under(root: &Path, prefix: &str, depth: usize, found: &mut Vec<String>) {
+    let Ok(entries) = std::fs::read_dir(root) else { return };
+    for path in entries.flatten().map(|entry| entry.path()) {
+        if path.is_dir() {
+            if let (Some(folder), true) = (folder_name(&path), depth > 1) {
+                commands_under(&path, &format!("{prefix}{folder}:"), depth - 1, found);
+            }
+        } else if path.extension().is_some_and(|extension| extension == "md") {
+            found.extend(path.file_stem().map(|stem| format!("{prefix}{}", stem.to_string_lossy())));
+        }
+    }
+}
+
 /// Réglages de Claude Code qui ne laissent que les skills donnés par `--plugin-dir`. Un skill donné ainsi porte le nom de son
 /// plugin : couper son homonyme du poste ne le touche pas.
 pub fn claude_settings(cwd: &Path, home: &Option<PathBuf>) -> Value {
@@ -75,9 +94,11 @@ pub fn claude_settings(cwd: &Path, home: &Option<PathBuf>) -> Value {
         off.insert(format!("anthropic-skills:{name}"), json!("off"));
         off.insert(name, json!("off"));
     }
-    for name in ["doctor", "plugin-authoring"] {
-        off.insert(name.into(), json!("off"));
+    let mut commands = vec!["doctor".to_string(), "plugin-authoring".to_string()];
+    for root in crate::composer::claude_command_roots(cwd, home) {
+        commands_under(&root, "", 6, &mut commands);
     }
+    off.extend(commands.into_iter().map(|name| (name, json!("off"))));
     let plugins: Map<String, Value> = claude_plugins(cwd, home).into_iter().map(|name| (name, json!(false))).collect();
     json!({ "disableBundledSkills": true, "skillOverrides": off, "enabledPlugins": plugins })
 }
@@ -128,10 +149,14 @@ mod tests {
         let synced = home.join(".claude/plugins/synced/compte/bureau~g2/.claude-plugin");
         std::fs::create_dir_all(&synced).unwrap();
         std::fs::write(synced.join("plugin.json"), r#"{ "name": "bureau" }"#).unwrap();
+        for command in [home.join(".claude/commands/perso.md"), cwd.join(".claude/commands/equipe/revue.md")] {
+            std::fs::create_dir_all(command.parent().unwrap()).unwrap();
+            std::fs::write(command, "Corps").unwrap();
+        }
         let home = Some(home);
 
         let claude = claude_settings(&cwd, &home);
-        for name in ["secret", "Le Secret", "pdf", "anthropic-skills:pdf", "doctor"] {
+        for name in ["secret", "Le Secret", "pdf", "anthropic-skills:pdf", "doctor", "perso", "equipe:revue"] {
             assert_eq!(claude["skillOverrides"][name], "off", "{name} : {claude}");
         }
         assert_eq!(claude["enabledPlugins"], json!({ "outil@place": false, "bureau@synced": false }));

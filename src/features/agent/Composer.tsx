@@ -21,7 +21,7 @@ import { useRetain } from "../../shell/domainStore";
 import { dropIsWithin, pageTakesDrop } from "../../shell/fileDrop";
 import { notify } from "../../shell/notifications";
 import { isCreator, useShell } from "../../shell/store";
-import { ALFRED_AGENT, knownAgents, rosterStore, workingAgents } from "../roster/store";
+import { ALFRED_AGENT, BUILDER_AGENT, knownAgents, rosterStore, workingAgents } from "../roster/store";
 import { openSettings } from "../settings/open";
 import { DictationButton } from "../voice/DictationButton";
 import { spokenContext } from "../voice/spokenRequest";
@@ -521,10 +521,19 @@ export function Composer({
     };
   }, [dropWithin]);
 
-  // Conversation d’une page, ou d’Alfred sur un module : ses `$` et `/` ne proposent que les skills de ce module.
-  const scopedId = conversation.origin || conversation.module ? conversation.id : undefined;
+  // Conversation d’une page, d’Alfred sur un module, ou d’un agent à fiche : ses `$` et `/` ne proposent que les skills
+  // que le harnais y reçoit. Alfred et Builder ont tous ceux du harnais.
+  const { agent } = conversation;
+  const scopedAgent = agent !== ALFRED_AGENT && agent !== BUILDER_AGENT ? agent : undefined;
   const scopedModule = conversation.module;
-  const scope = scopedId ? { conversation: scopedId, module: scopedModule } : undefined;
+  const scopedId = conversation.origin || scopedModule || scopedAgent ? conversation.id : undefined;
+  const scope = scopedId ? { conversation: scopedId, module: scopedModule, agent: scopedAgent } : undefined;
+  // socle-ui garde les dernières suggestions pendant la recherche suivante : la saisie se remonte quand la conversation,
+  // l’agent ou les skills de sa fiche changent, sinon le menu montrerait d’abord la liste d’avant.
+  const cardSkills = rosterStore.useStore((state) =>
+    scopedAgent ? state.data?.agents.find(({ id }) => id === scopedAgent)?.skills.join(",") : undefined,
+  );
+  const offer = [conversationId, scopedAgent, cardSkills].join("\n");
   const triggers: MentionTrigger[] = TRIGGERS.map(({ char, kind }) => ({
     char,
     label: c.triggers[kind],
@@ -606,6 +615,7 @@ export function Composer({
 
   return (
     <ChatComposer
+      key={offer}
       ref={composer}
       label={c.messageTo(conversation.title)}
       value={live.text}

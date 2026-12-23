@@ -1935,5 +1935,6 @@
   "Webhook désigné par « module/identifiant » attendu : « {hook} ».": "Atteso un webhook indicato come «module/identifiant»: «{hook}».",
   "Windows refuse d’ouvrir le bureau à l’agent ({error}).": "Windows rifiuta di aprire il desktop all’agente ({error}).",
   "Windows refuse de lancer le processus (erreur {error}).": "Windows rifiuta di avviare il processo (errore {error}).",
-  "Worker": "Worker"
+  "Worker": "Worker",
+  "Le dossier de skills « {0} » est illisible : {error}": "Impossibile leggere la cartella delle skill «{0}»: {error}"
 }
