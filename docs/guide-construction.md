@@ -36,6 +36,11 @@ composer ses pages. Mesures faites avec le banc (`scripts/banc/README.md`), sur 
 - **Muet.** Une option inventée était ignorée. Une référence dans un texte d’automatisation (« Il y a $prev.total
   notes ») partait telle quelle. `check` et `create_automation` le disent maintenant ; ils ne refusent rien de plus.
 - **Trop long.** Le plan de mise en page demandait cinq réglages avant la première ligne ; il en demande deux.
+- **Trompeur.** `check` annonçait une « bande vide » de 214 px sur une page juste, et la capture montrait ce vide. Le
+  socle ne met pas en page une section hors de l’écran (D-573) ; dans le cadre invisible, chacune comptait 240 px. Un
+  agent refaisait alors une page qui était bonne. L’examen et la capture dessinent maintenant toute la page.
+- **Trop tôt.** Juste après l’écriture d’un `module.json`, l’examen disait que la page n’existait pas. Il relit
+  l’espace avant de conclure.
 
 ## Liberté de composition
 
