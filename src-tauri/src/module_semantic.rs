@@ -384,6 +384,46 @@ struct Remote {
     dir: PathBuf,
     info: &'static Model,
     engine: Mutex<RemoteEngine>,
+    /// Questions qui attendent l’encodeur : l’indexation leur laisse la place entre deux parts.
+    questions: std::sync::atomic::AtomicUsize,
+}
+
+/// Une question annoncée à l’indexation, jusqu’à sa réponse.
+struct Question<'a>(&'a std::sync::atomic::AtomicUsize);
+
+impl<'a> Question<'a> {
+    fn new(waiting: &'a std::sync::atomic::AtomicUsize) -> Self {
+        waiting.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Self(waiting)
+    }
+}
+
+impl Drop for Question<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// Caractères d’une part d’indexation. Une question attend au plus la part en cours : sur un processeur seul, un lot
+/// entier (`BATCH`) la retenait plusieurs secondes.
+const PART_CHARS: usize = 800;
+
+/// Les textes en parts d’au plus [`PART_CHARS`] caractères, dans l’ordre ; un texte plus long est une part à lui seul.
+fn parts(texts: &[String]) -> Vec<&[String]> {
+    let mut out = Vec::new();
+    let (mut start, mut size) = (0, 0);
+    for (i, text) in texts.iter().enumerate() {
+        let length = text.chars().count();
+        if i > start && size + length > PART_CHARS {
+            out.push(&texts[start..i]);
+            (start, size) = (i, 0);
+        }
+        size += length;
+    }
+    if start < texts.len() {
+        out.push(&texts[start..]);
+    }
+    out
 }
 
 enum RemoteEngine {
@@ -393,7 +433,7 @@ enum RemoteEngine {
 
 impl Remote {
     fn load(dir: &Path, info: &'static Model) -> AppResult<Self> {
-        Ok(Self { dir: dir.into(), info, engine: Mutex::new(Self::start(dir, info)?) })
+        Ok(Self { dir: dir.into(), info, engine: Mutex::new(Self::start(dir, info)?), questions: Default::default() })
     }
 
     fn start(dir: &Path, info: &'static Model) -> AppResult<RemoteEngine> {
@@ -418,6 +458,28 @@ impl Remote {
 
 impl Embedder for Remote {
     fn embed(&self, texts: &[String], query: bool) -> AppResult<Vec<Vec<f32>>> {
+        if query {
+            let _waiting = Question::new(&self.questions);
+            return self.compute(texts, true);
+        }
+        let mut vectors = Vec::with_capacity(texts.len());
+        for part in parts(texts) {
+            while self.questions.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            vectors.extend(self.compute(part, false)?);
+        }
+        Ok(vectors)
+    }
+
+    fn model(&self) -> &str {
+        self.info.spec.repo
+    }
+}
+
+impl Remote {
+    /// Un calcul d’un seul tenant.
+    fn compute(&self, texts: &[String], query: bool) -> AppResult<Vec<Vec<f32>>> {
         if texts.is_empty() {
             return Ok(Vec::new());
         }
@@ -436,10 +498,6 @@ impl Embedder for Remote {
             fall_back(&reason);
             *engine = Self::start(&self.dir, self.info)?;
         }
-    }
-
-    fn model(&self) -> &str {
-        self.info.spec.repo
     }
 }
 
@@ -1043,6 +1101,44 @@ mod tests {
     use super::*;
     use crate::space::ModuleManifest;
     use crate::space_db::{apply_migrations, run};
+
+    #[test]
+    fn indexing_is_cut_in_parts_that_keep_every_text() {
+        let texts: Vec<String> = [300, 400, 200, 2_000, 10, 10].iter().map(|n| "é".repeat(*n)).collect();
+        assert_eq!(parts(&texts).iter().map(|part| part.len()).collect::<Vec<_>>(), [2, 1, 1, 2]);
+        assert!(parts(&[]).is_empty());
+    }
+
+    /// Une question posée pendant une longue indexation répond avant sa fin, et tous les vecteurs arrivent dans l’ordre.
+    #[cfg(unix)]
+    #[test]
+    fn a_question_does_not_wait_for_the_whole_batch() {
+        let dir = tempfile::tempdir().unwrap();
+        // Faux encodeur : 0,1 s par demande ; le vecteur d’un texte est sa longueur.
+        let script = r#"
+import sys, json, time
+print(json.dumps({"device": "essai"}), flush=True)
+for line in sys.stdin:
+    texts = json.loads(line)["texts"]
+    time.sleep(0.1)
+    print(json.dumps({"result": [[len(t)] for t in texts]}), flush=True)
+"#;
+        let Ok(worker) = Worker::start(Path::new("python3"), &["-c", script], dir.path()) else { panic!("faux encodeur") };
+        let remote = Remote { dir: dir.path().into(), info: &MODELS[0], engine: Mutex::new(RemoteEngine::Worker(worker)), questions: Default::default() };
+        let texts: Vec<String> = (0..20).map(|i| "a".repeat(700 + i)).collect();
+        std::thread::scope(|scope| {
+            let indexing = scope.spawn(|| {
+                let vectors = remote.embed(&texts, false).unwrap();
+                (std::time::Instant::now(), vectors)
+            });
+            std::thread::sleep(Duration::from_millis(250));
+            assert_eq!(remote.embed(&["question".into()], true).unwrap(), [[8.0]]);
+            let answered = std::time::Instant::now();
+            let (indexed, vectors) = indexing.join().unwrap();
+            assert!(indexed > answered + Duration::from_millis(500), "la question a attendu l’indexation");
+            assert_eq!(vectors, (0..20).map(|i| vec![(700 + i) as f32]).collect::<Vec<_>>());
+        });
+    }
 
     /// Vecteurs de test : un sac de mots haché, assez pour vérifier que la ligne qui partage les mots de la question
     /// sort la première.
