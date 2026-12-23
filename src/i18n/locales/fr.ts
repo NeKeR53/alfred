@@ -16,6 +16,7 @@ import { creation } from "./fr/creation";
 import { functions } from "./fr/functions";
 import { jobs } from "./fr/jobs";
 import { journal } from "./fr/journal";
+import { meetings } from "./fr/meetings";
 import { memory } from "./fr/memory";
 import { modules } from "./fr/modules";
 import { navigationSettings } from "./fr/navigationSettings";
@@ -801,6 +802,7 @@ export const fr = {
   navigationSettings,
   agentSettings,
   aiModels,
+  meetings,
   memory,
   pill,
   roster,

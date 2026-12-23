@@ -7,35 +7,17 @@
  * des voix (toutes les 15 s) ne relit que les noms (`meetings.speakers`). Un passage qui n’a pas changé garde le même
  * objet : la liste ne le redessine pas. Une relecture en échec laisse le texte affiché et se dit (`error`).
  */
+import type {
+  MeetingPassage as Passage,
+  MeetingSample as Sample,
+  MeetingSpeaker as Speaker,
+  MeetingSummary as Summary,
+} from "socle-ui";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent } from "../../lib/native";
 
 export type MeetingStatus = "recording" | "transcribing" | "diarizing" | "ready" | "failed" | (string & {});
-
-export interface Passage {
-  id: string;
-  startMs: number;
-  endMs: number;
-  text: string;
-  speaker: string | null;
-}
-export interface Speaker {
-  id: string;
-  name: string;
-  isNamed: boolean;
-}
-export interface Summary {
-  text: string;
-  decisions: string[];
-  actions: { task: string; owner?: string; due?: string }[];
-}
-export interface Sample {
-  speaker: string;
-  isPlaying: boolean;
-  durationMs?: number;
-  text?: string;
-}
 
 export interface MeetingLive {
   /** La première lecture n’est pas revenue. */
@@ -47,10 +29,14 @@ export interface MeetingLive {
   passages: readonly Passage[];
   speakers: readonly Speaker[];
   summary: Summary | null;
+  /** Les noms des voix gardées, à proposer. */
+  knownNames: readonly string[];
   /** L’extrait de voix qui joue. */
   sample: Sample | null;
   /** La lecture a échoué : le texte connu reste. */
   error: string | null;
+  /** Le dernier geste a été refusé. */
+  refused: string | null;
   /** Elle a été supprimée. */
   isGone: boolean;
 }
@@ -98,8 +84,10 @@ const EMPTY: MeetingLive = {
   passages: [],
   speakers: [],
   summary: null,
+  knownNames: [],
   sample: null,
   error: null,
+  refused: null,
   isGone: false,
 };
 
@@ -149,14 +137,20 @@ type Follow = {
   /** Les passages, tels que la base les numérote. */
   raw: Map<number, RawSegment>;
   followers: number;
+  /** Relit la base : un geste refusé rend ce qui est vrai. */
+  refresh?: () => void;
   stop?: () => void;
 };
 
+/** Réunions dont le dernier état reste : une vue qui revient le montre, puis relit. */
+const KEPT = 8;
 const follows = new Map<string, Follow>();
 
 function followOf(id: string): Follow {
   let follow = follows.get(id);
   if (!follow) {
+    // Les plus anciennes que personne ne regarde plus s’oublient.
+    for (const [old, { followers }] of follows) if (follows.size >= KEPT && !followers) follows.delete(old);
     follow = { use: create<MeetingLive>(() => EMPTY), raw: new Map(), followers: 0 };
     follows.set(id, follow);
   }
@@ -232,6 +226,16 @@ function start(id: string, follow: Follow): () => void {
       });
   };
 
+  const readNames = () =>
+    invoke<{ name: string }[]>("meetings.voices.list").then(
+      (voices) => {
+        if (!stopped) use.setState({ knownNames: voices.map((voice) => voice.name) });
+      },
+      // Sans ces propositions, le nom se tape.
+      (error: unknown) => console.warn("Voix gardées non lues :", error),
+    );
+  follow.refresh = () => read("all");
+
   const stops = [
     onNativeEvent("meetings:segment", (payload) => {
       const event = payload as { id: string; segment: RawSegment };
@@ -241,7 +245,14 @@ function start(id: string, follow: Follow): () => void {
       use.setState((state) => ({ passages: toPassages([...raw.values()], state.passages) }));
     }),
     onNativeEvent("meetings:changed", (payload) => {
-      const event = payload as { id?: string; speakers?: boolean; progress?: number; deleted?: boolean };
+      const event = payload as {
+        id?: string;
+        speakers?: boolean;
+        voices?: boolean;
+        progress?: number;
+        deleted?: boolean;
+      };
+      if (event.voices) void readNames();
       if (event.id !== id || event.progress !== undefined) return;
       if (event.deleted) use.setState({ isGone: true });
       else read(event.speakers ? "voices" : "all");
@@ -263,6 +274,7 @@ function start(id: string, follow: Follow): () => void {
     onNativeEvent("events:lagged", () => read("all")),
   ];
   read("all");
+  void readNames();
   return () => {
     stopped = true;
     for (const stop of stops) stop();
@@ -281,6 +293,45 @@ export function followMeeting(id: string): () => void {
     follow.followers -= 1;
     if (follow.followers > 0) return;
     follow.stop?.();
-    follows.delete(id);
+    follow.stop = undefined;
+    follow.refresh = undefined;
   };
+}
+
+/** Fait un geste sur la réunion : l’effet est déjà à l’écran ; un refus se dit et rend l’état vrai. */
+function act(id: string, command: string, args: Record<string, unknown>) {
+  const { use } = followOf(id);
+  use.setState({ refused: null });
+  invoke(command, args).catch((error: unknown) => {
+    use.setState({ refused: errorMessage(error), sample: null });
+    followOf(id).refresh?.();
+  });
+}
+
+/** Tous ses passages prennent ce nom. `keepVoice` : l’utilisateur a coché « Garder sa voix ». */
+export function nameSpeaker(id: string, speaker: string, name: string, keepVoice: boolean): void {
+  followOf(id).use.setState((state) => ({
+    speakers: state.speakers.map((one) => (one.id === speaker ? { ...one, name, isNamed: true } : one)),
+  }));
+  act(id, "meetings.speaker.rename", { id, speaker: Number(speaker), name, remember: keepVoice });
+}
+
+/** Fait réécouter une voix, ou coupe l’extrait. `passageId` : la phrase à rejouer, si elle dure assez. */
+export function playSample(id: string, speaker: string, play: boolean, passageId?: string): void {
+  const startMs = followOf(id)
+    .use.getState()
+    .passages.find((passage) => passage.id === passageId)?.startMs;
+  followOf(id).use.setState({ sample: play ? { speaker, isPlaying: false, isPending: true } : null });
+  act(id, "meetings.voice.play", {
+    id,
+    speaker: Number(speaker),
+    play,
+    ...(startMs === undefined ? {} : { startMs }),
+  });
+}
+
+/** « Arrêter » : l’enregistrement finit, la réunion se termine en arrière-plan. */
+export function stopRecording(id: string): void {
+  followOf(id).use.setState({ status: "transcribing" });
+  act(id, "meetings.record.stop", {});
 }

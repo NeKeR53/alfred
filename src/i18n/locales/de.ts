@@ -10,6 +10,7 @@ import { creation } from "./de/creation";
 import { functions } from "./de/functions";
 import { jobs } from "./de/jobs";
 import { journal } from "./de/journal";
+import { meetings } from "./de/meetings";
 import { memory } from "./de/memory";
 import { modules } from "./de/modules";
 import { navigationSettings } from "./de/navigationSettings";
@@ -816,6 +817,7 @@ export const de: AlfredMessages = {
   navigationSettings,
   agentSettings,
   aiModels,
+  meetings,
   memory,
   pill,
   roster,

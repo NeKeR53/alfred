@@ -260,9 +260,9 @@ fn passage_said(state: &AppState, id: &str, at: &str) -> AppResult<i64> {
 }
 
 /// L’extrait à réécouter : une voix de la réunion, ou une voix gardée (`known`, par son nom).
-fn sample_of(state: &AppState, id: Option<&str>, speaker: Option<i64>, who: Option<&str>) -> AppResult<replay::Source> {
+fn sample_of(state: &AppState, id: Option<&str>, speaker: Option<i64>, start: Option<u64>, who: Option<&str>) -> AppResult<replay::Source> {
     let in_meeting = match id {
-        Some(id) => speaker_said(state, id, speaker, who).map(|speaker| replay::Source::Speaker { meeting: id.to_string(), speaker }),
+        Some(id) => speaker_said(state, id, speaker, who).map(|speaker| replay::Source::Speaker { meeting: id.to_string(), speaker, start }),
         None => Err(AppError::new("Aucune réunion enregistrée ni importée.")),
     };
     in_meeting.or_else(|error| {
@@ -338,7 +338,7 @@ pub(super) async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -
                     return Ok(json!({ "playing": false, "stopped": replay::stop() }));
                 }
                 let (id, who) = (opt_arg::<String>(&args, "id")?, opt_arg::<String>(&args, "who")?);
-                replay::play(&own, sample_of(state, id.as_deref(), opt_arg(&args, "speaker")?, who.as_deref())?)
+                replay::play(&own, sample_of(state, id.as_deref(), opt_arg(&args, "speaker")?, opt_arg(&args, "startMs")?, who.as_deref())?)
             })
             .await
         }

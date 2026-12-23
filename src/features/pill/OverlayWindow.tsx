@@ -11,7 +11,8 @@ import { Mark, PreviewOverlay, type PreviewSheet, Stack, Text } from "socle-ui";
 import { useT } from "../../i18n";
 import { loadConversationImage } from "../agent/lib/chatImages";
 import { useLoadedImages } from "../agent/transcript/LoadedImage";
-import { closePreview, type PillShow, showInFront } from "./api";
+import { useMeetingSheets } from "../meetings/bigMeeting";
+import { closePreview, type PillShow, type PillView, reduceMeeting, showInFront } from "./api";
 import { FormattedText } from "./FormattedText";
 import { usePill } from "./store";
 
@@ -81,7 +82,25 @@ function arrangementOf(count: number, together: boolean): "row" | "stack" | "pre
 
 const refused = (error: unknown) => console.warn("Calque inchangé :", error);
 const close = () => void closePreview().catch(refused);
+const closeMeeting = () => void reduceMeeting().catch(refused);
 const bringToFront = (item: string) => void showInFront(item).catch(refused);
+
+/** La réunion en grand : la transcription en direct, avec le compte rendu à côté quand il existe. */
+function BigMeeting({ meeting, side }: { meeting: NonNullable<PillView["meeting"]>; side: "top" | "bottom" }) {
+  const sheets = useMeetingSheets(meeting.id, meeting.view);
+  const [front] = sheets;
+  if (!front) return null;
+  return (
+    <PreviewOverlay
+      sheets={sheets}
+      frontId={front.id}
+      arrangement={sheets.length > 1 ? "row" : "stack"}
+      clearEdge={side}
+      onBrowse={() => undefined}
+      onDismiss={closeMeeting}
+    />
+  );
+}
 
 export function OverlayWindow() {
   const p = useT().pill;
@@ -105,6 +124,7 @@ export function OverlayWindow() {
       .flatMap(({ show }) => (show.image ? [show.image] : [])),
     loadImage,
   );
+  if (view.meeting && !preview) return <BigMeeting meeting={view.meeting} side={place?.side ?? "bottom"} />;
   if (!preview || contents.length === 0) return null;
   const sheets = contents.map(({ id, show }): PreviewSheet => {
     // À qui, sur quoi : dit avant un envoi, même si l’agent a donné une petite ligne.

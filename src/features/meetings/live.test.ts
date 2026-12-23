@@ -61,6 +61,7 @@ beforeEach(() => {
           passages: meeting.segments.map((one) => [one.idx, one.startMs, one.speaker]),
         };
   vi.mocked(invoke).mockImplementation((command) => {
+    if (command === "meetings.voices.list") return Promise.resolve([{ name: "Paul" }]) as Promise<never>;
     calls.push(command);
     return answer(command) as Promise<never>;
   });

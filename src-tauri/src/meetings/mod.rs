@@ -1505,7 +1505,7 @@ const VOICE_SAMPLE_MS: u64 = 6_000;
 /// page le joue avec l’API Web Audio.
 fn voice_sample(state: &AppState, id: &str, speaker: i64) -> AppResult<Value> {
     valid_id(id)?;
-    let (from, to, bytes) = speaker_clip(state, &*db(state)?, id, speaker)?;
+    let (from, to, bytes) = speaker_clip(state, &*db(state)?, id, speaker, None)?;
     Ok(sample_value(from, to, &bytes))
 }
 
@@ -1523,8 +1523,12 @@ fn audio_slice(state: &AppState, id: &str, start: u64, end: u64) -> AppResult<Va
     Ok(sample_value(start, start + samples.len() as u64 / rate, &bytes))
 }
 
-/// L’extrait d’un locuteur : `(début, fin, PCM 16 bits)`, le milieu de son plus long passage, 6 s au plus.
-fn speaker_clip(state: &AppState, db: &rusqlite::Connection, id: &str, speaker: i64) -> AppResult<(u64, u64, Vec<u8>)> {
+/// Plus court, un passage ne suffit pas pour reconnaître une voix à l’oreille.
+const CLEAR_MS: u64 = 1_500;
+
+/// L’extrait d’un locuteur : `(début, fin, PCM 16 bits)`, le milieu de son plus long passage, 6 s au plus. `start` : le
+/// passage qui commence là, s’il est à lui et assez long.
+fn speaker_clip(state: &AppState, db: &rusqlite::Connection, id: &str, speaker: i64, start: Option<u64>) -> AppResult<(u64, u64, Vec<u8>)> {
     if speaker == alfred::ALFRED_SPEAKER {
         return Err(AppError::new("La voix d’Alfred n’est pas enregistrée dans la réunion : seule sa réponse écrite est gardée."));
     }
@@ -1532,7 +1536,10 @@ fn speaker_clip(state: &AppState, db: &rusqlite::Connection, id: &str, speaker: 
         .iter()
         .filter(|segment| segment["speaker"].as_i64() == Some(speaker))
         .map(|segment| (segment["startMs"].as_u64().unwrap_or(0), segment["endMs"].as_u64().unwrap_or(0)))
-        .max_by_key(|(start, end)| end.saturating_sub(*start));
+        .max_by_key(|(from, to)| {
+            let length = to.saturating_sub(*from);
+            (start == Some(*from) && length >= CLEAR_MS, length)
+        });
     let (start, end) = longest.ok_or_else(|| AppError::new("Cette voix n’a pas encore de passage transcrit."))?;
     let length = end.saturating_sub(start).min(VOICE_SAMPLE_MS);
     let from = start + (end.saturating_sub(start) - length) / 2;
@@ -1566,7 +1573,7 @@ fn voice_clip_path(state: &AppState, voice: &str) -> AppResult<PathBuf> {
 /// (aucun passage transcrit), l’ancien est retiré quand la voix change de source : il serait celui d’une autre prise.
 fn keep_voice_clip(state: &AppState, db: &rusqlite::Connection, voice: &str, id: &str, speaker: i64, new_source: bool) -> AppResult<()> {
     let path = voice_clip_path(state, voice)?;
-    match speaker_clip(state, db, id, speaker) {
+    match speaker_clip(state, db, id, speaker, None) {
         Ok((_, _, bytes)) => {
             let dir = path.parent().expect("dossier des voix");
             std::fs::create_dir_all(dir).map_err(|e| AppError::new(format!("Dossier des voix non créé : {e}")))?;

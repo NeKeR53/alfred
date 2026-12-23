@@ -109,6 +109,10 @@ export interface PillView {
   plan?: string;
   /** « J’ouvre le micro », « J’écoute la réunion » ou « L’écoute n’a pas démarré », à dire maintenant. */
   hearing?: string;
+  /** La réunion qui s’enregistre : son signe reste à l’écran du premier au dernier moment. */
+  recording?: { meeting: string; title: string; phase: "opening" | "on" | "muted" };
+  /** La réunion montrée en grand, au centre de l’écran. */
+  meeting?: { id: string; view: "transcript" | "summary" };
   /** Raccourci qui a ouvert la dictée, forme de socle-ui (« Alt+Space »), vide s’il est coupé. */
   shortcut: string;
   /** Dictée mains libres (AP-34) : le micro reste ouvert sans tenir la touche. */
@@ -177,6 +181,11 @@ export const changeItem = (question: string, item: string) => invoke<PillView>("
 export const showItem = (question: string, item: string) => invoke<PillView>("pill.show", { question, item });
 /** Ferme les contenus montrés au centre ; une question qui attend encore garde sa carte. */
 export const closePreview = () => invoke<PillView>("pill.preview", { action: "close" });
+/** Montre une réunion en grand ; Échap la ferme, l’enregistrement continue. */
+export const enlargeMeeting = (id: string) => invoke<PillView>("pill.meeting", { id });
+export const reduceMeeting = () => invoke<PillView>("pill.meeting");
+/** « Arrêter » de l’écoute. */
+export const stopMeeting = () => invoke<unknown>("meetings.record.stop");
 /** Met un autre contenu devant (AP-90). */
 export const showInFront = (item: string) => invoke<PillView>("pill.preview", { action: "front", item });
 /** Ramène la carte d’une question en attente, même fermée par Échap. */

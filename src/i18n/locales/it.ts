@@ -11,6 +11,7 @@ import { creation } from "./it/creation";
 import { functions } from "./it/functions";
 import { jobs } from "./it/jobs";
 import { journal } from "./it/journal";
+import { meetings } from "./it/meetings";
 import { memory } from "./it/memory";
 import { modules } from "./it/modules";
 import { navigationSettings } from "./it/navigationSettings";
@@ -795,6 +796,7 @@ export const it: AlfredMessages = {
   navigationSettings,
   agentSettings,
   aiModels,
+  meetings,
   memory,
   pill,
   roster,

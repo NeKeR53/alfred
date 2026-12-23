@@ -23,7 +23,8 @@ const LATE_MS: u64 = 1_500;
 /// De qui est l’extrait.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Source {
-    Speaker { meeting: String, speaker: i64 },
+    /// `start` : le passage à faire réécouter, s’il est assez long.
+    Speaker { meeting: String, speaker: i64, start: Option<u64> },
     /// Une voix gardée, avec son extrait.
     Known(String),
 }
@@ -39,10 +40,10 @@ fn lock<T>(slot: &'static Mutex<T>) -> std::sync::MutexGuard<'static, T> {
 /// Joue l’extrait et rend la main tout de suite ; la fin arrive par [`EVENT`].
 pub fn play(state: &Arc<AppState>, source: Source) -> AppResult<Value> {
     let (mut pcm, text) = match &source {
-        Source::Speaker { meeting, speaker } => {
+        Source::Speaker { meeting, speaker, start } => {
             valid_id(meeting)?;
             let db = db(state)?;
-            let (from, to, pcm) = speaker_clip(state, &db, meeting, *speaker)?;
+            let (from, to, pcm) = speaker_clip(state, &db, meeting, *speaker, *start)?;
             let text = store::segments(&db, meeting)?
                 .iter()
                 .find(|segment| segment["speaker"].as_i64() == Some(*speaker) && segment["startMs"].as_u64().is_some_and(|start| start <= from) && segment["endMs"].as_u64().is_some_and(|end| end >= to))
@@ -70,7 +71,7 @@ pub fn play(state: &Arc<AppState>, source: Source) -> AppResult<Value> {
         before.store(true, Ordering::SeqCst);
     }
     let what = match &source {
-        Source::Speaker { meeting, speaker } => json!({ "id": meeting, "speaker": speaker }),
+        Source::Speaker { meeting, speaker, .. } => json!({ "id": meeting, "speaker": speaker }),
         Source::Known(voice) => json!({ "voice": voice }),
     };
     let mut started = what.clone();

@@ -306,3 +306,24 @@ fn renaming_does_not_pile_up_marks() {
     let marks = identity::marks(&db(&state).unwrap(), ID).unwrap();
     assert_eq!(marks.iter().map(|mark| (mark.kind, mark.name.as_deref())).collect::<Vec<_>>(), [(Kind::Voice, Some("Paul"))]);
 }
+
+/// Réécouter la phrase cliquée ; trop courte, ou d’une autre voix, c’est le plus long passage qui se joue.
+#[test]
+fn a_clicked_sentence_is_replayed_when_it_is_long_enough() {
+    let (_dir, state) = state();
+    std::fs::create_dir_all(dir(&state, ID)).unwrap();
+    let mut writer = audio_file::create(&audio_path(&state, ID), 1).unwrap();
+    for _ in 0..SAMPLE_RATE * 20 {
+        writer.write_sample(audio_file::to_i16(0.1)).unwrap();
+    }
+    writer.finalize().unwrap();
+    let db = db(&state).unwrap();
+    store::create(&db, &store::NewMeeting { id: ID, title: "Point", source: "record", status: "ready", language: "fr", model: "essai" }).unwrap();
+    for (from, to) in [(0, 5_000), (6_000, 8_000), (9_000, 10_000), (12_000, 19_000)] {
+        store::add_segment(&db, ID, from, to, "Une phrase.").unwrap();
+    }
+    db.execute("UPDATE meeting_segments SET speaker = CASE WHEN start_ms = 12000 THEN 1 ELSE 0 END WHERE meeting = ?1", [ID]).unwrap();
+    let played = |start| speaker_clip(&state, &db, ID, 0, start).map(|(from, to, _)| (from, to)).unwrap();
+    assert_eq!((played(None), played(Some(6_000))), ((0, 5_000), (6_000, 8_000)));
+    assert_eq!((played(Some(9_000)), played(Some(12_000))), ((0, 5_000), (0, 5_000)));
+}
