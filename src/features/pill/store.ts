@@ -1,41 +1,42 @@
 /**
- * État des fenêtres de la pastille et du calque : la vue du cœur, puis le flux de la voix pendant la dictée (niveaux
- * du micro et transcription en direct, événements `voice:event`). La fenêtre s’affiche tout de suite, fermée, et prend
- * la vue du cœur dès qu’elle arrive ; un événement plus récent la remplace.
+ * État des fenêtres de la pastille et du calque : la vue du cœur, la place de l’icône, puis le flux de la voix pendant la
+ * dictée (niveau du micro et transcription en direct, événements `voice:event`). La fenêtre se charge cachée et prend la
+ * vue du cœur dès qu’elle arrive ; un événement plus récent la remplace.
  */
+import type { CompanionSheet } from "socle-ui";
 import { create } from "zustand";
 import { errorMessage } from "../../lib/errors";
 import { onVoiceEvent } from "../voice/api";
-import { useActivities } from "./activities";
 import {
   CLOSED_VIEW,
-  cancelMeetingReply,
   dismissPill,
   type Hush,
   onMuted,
   onPillLag,
   onPillState,
+  onPlace,
+  type PillPlace,
   type PillView,
   readMuted,
   readPill,
+  readPlace,
 } from "./api";
-
-/** Barres du flux de la voix (D-689 de socle-ui). */
-const LEVELS = 9;
 
 interface PillStore {
   view: PillView;
-  /** La vue n’a pas pu être lue : dit dans la pastille, sans rien cacher. */
+  /** Où est l’icône ; `null` tant que le cœur ne l’a pas dit. */
+  place: PillPlace | null;
+  /** Une commande refusée, ou la vue illisible : dit dans la pastille, sans rien cacher. */
   error: string | null;
-  levels: number[];
+  /** Force de la voix, de 0 à 1 ; absente tant que le micro n’a rien donné. */
+  level?: number;
   transcript: string;
   /** Alfred parle (`speech_started` … `speech_finished`) : « Arrêter la voix » s’affiche (AP-11). */
   speaking: boolean;
-  /** Élément choisi dans la carte (clic, touche), tenu ici : `onSelect` de FloatingCard. */
-  selected: { question: string; item: string } | null;
-  /** Ce qui coupe la voix d’Alfred en ce moment (AP-89) : la barre le montre. */
+  /** Ce qui coupe la voix d’Alfred en ce moment (AP-89). */
   muted: Hush | null;
-  select: (question: string, item: string | null) => void;
+  /** L’objet de la dernière question montrée : le geste se joue sur lui, la question déjà partie (AP-104). */
+  sheet: { question: string; sheet: CompanionSheet } | null;
   /** Abonne la fenêtre au cœur ; rend de quoi se désabonner. */
   bind: () => () => void;
 }
@@ -51,40 +52,37 @@ function hearing(view: PillView): boolean {
   return view.phase.kind === "listening" || (view.phase.kind === "live" && view.phase.stage === "listening");
 }
 
-/** Échap ferme tout ce qui est ouvert, jamais la barre (AP-69) : au repos, il ne fait rien. */
+/** Une commande refusée se dit dans la pastille, jusqu’à « Fermer », Échap ou l’état suivant du cœur. */
+export function sayError(failure: unknown): void {
+  usePill.setState({ error: errorMessage(failure) });
+}
+
+/** Échap : tout ce qui est ouvert rentre dans l’icône. */
 export function escapePill(): void {
-  const { view, error } = usePill.getState();
-  const { notice, setNotice, choose } = useActivities.getState();
-  const refused = (failure: unknown) => usePill.setState({ error: errorMessage(failure) });
-  choose(null);
-  if (!error && notice) setNotice(null);
-  else if (view.phase.kind === "meeting") void cancelMeetingReply().catch(refused);
-  else if (view.phase.kind !== "closed" || view.question) void dismissPill().catch(refused);
-  else if (error) usePill.setState({ error: null });
+  if (usePill.getState().error) usePill.setState({ error: null });
+  else void dismissPill().catch(sayError);
 }
 
 export const usePill = create<PillStore>((set, get) => ({
   view: CLOSED_VIEW,
+  place: null,
   error: null,
-  levels: [],
   transcript: "",
   speaking: false,
-  selected: null,
   muted: null,
-  select: (question, item) => set({ selected: item ? { question, item } : null }),
+  sheet: null,
   bind: () => {
     let fresh = false;
     const apply = (view: PillView) => {
       fresh = true;
-      const listening = hearing(view);
-      const wasListening = hearing(get().view);
-      const selected = get().selected;
+      // Une nouvelle dictée repart de zéro.
+      const starts = hearing(view) && !hearing(get().view);
+      const { question } = view;
       set({
         view,
         error: null,
-        // Une nouvelle dictée repart de zéro ; la question changée oublie l’élément choisi.
-        ...(listening && !wasListening ? { levels: [], transcript: "" } : {}),
-        ...(selected && selected.question !== view.question?.id ? { selected: null } : {}),
+        ...(starts ? { level: undefined, transcript: "" } : {}),
+        ...(question?.sheet ? { sheet: { question: question.id, sheet: question.sheet } } : {}),
       });
     };
     const stopState = onPillState(apply);
@@ -94,7 +92,7 @@ export const usePill = create<PillStore>((set, get) => ({
         return;
       }
       if (!hearing(get().view)) return;
-      if (event.type === "level") set({ levels: [...get().levels, levelOf(event.rms)].slice(-LEVELS) });
+      if (event.type === "level") set({ level: levelOf(event.rms) });
       else if (event.type === "partial" || event.type === "final") set({ transcript: event.text });
     });
     const read = () => {
@@ -104,10 +102,24 @@ export const usePill = create<PillStore>((set, get) => ({
         (view) => {
           if (!fresh) apply(view);
         },
-        (error: unknown) => set({ error: errorMessage(error) }),
+        sayError,
       );
     };
-    // La voix coupée : l’événement plus récent garde la main sur la lecture.
+    let placeFresh = false;
+    const stopPlace = onPlace((place) => {
+      placeFresh = true;
+      set({ place });
+    });
+    const readBar = () => {
+      placeFresh = false;
+      readPlace().then(
+        (place) => {
+          if (!placeFresh && place) set({ place });
+        },
+        // Le cœur la redit chaque fois que la pastille se montre.
+        (error: unknown) => console.warn("Place de l’icône non lue :", error),
+      );
+    };
     let mutedFresh = false;
     const stopMuted = onMuted((muted) => {
       mutedFresh = true;
@@ -119,18 +131,20 @@ export const usePill = create<PillStore>((set, get) => ({
         (read) => {
           if (!mutedFresh) set({ muted: read?.reason ?? null });
         },
-        // L’icône garde son dernier état : le relevé suivant du cœur (3 s) la remet à jour.
+        // Le dernier état reste : le relevé suivant du cœur (3 s) le remet à jour.
         (error: unknown) => console.warn("Voix coupée non lue :", error),
       );
     };
-    // Un état perdu laisserait la barre sur « réfléchit » pendant qu’elle écoute (AP-64).
-    const stopLag = onPillLag(() => {
+    const readAll = () => {
       read();
+      readBar();
       readVoice();
-    });
-    read();
-    readVoice();
+    };
+    // Un état perdu laisserait la pastille sur « je vous écoute » (AP-64).
+    const stopLag = onPillLag(readAll);
+    readAll();
     return () => {
+      stopPlace();
       stopMuted();
       stopLag();
       stopState();

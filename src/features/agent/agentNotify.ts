@@ -5,9 +5,13 @@
  * focus, puis dit au cœur si le système l’a reçue. Sans fenêtre principale, personne ne la réserve : le cœur rend la
  * panne à l’agent à l’échéance, jamais un succès.
  */
+import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { invoke, notifySystem, onNativeEvent } from "../../lib/native";
 import { notify } from "../../shell/notifications";
+import { useShell } from "../../shell/store";
+import { openConversation } from "../automations/agentRuns";
+import { openThread } from "./threadActions";
 
 export interface AgentNotifyRequest {
   requestId: string;
@@ -35,7 +39,13 @@ async function handle(request: AgentNotifyRequest) {
   if (!claimed) return;
   try {
     const description = request.body ?? undefined;
-    notify({ title: request.title, description, tone: request.tone, source: request.source });
+    notify({
+      title: request.title,
+      description,
+      tone: request.tone,
+      source: request.source,
+      ...(request.told ? { quiet: true } : {}),
+    });
     if (request.told) {
       await invoke("ui.resolve", { requestId: request.requestId, result: { system: false } });
       return;
@@ -53,12 +63,43 @@ async function handle(request: AgentNotifyRequest) {
   }
 }
 
+/** Une nouvelle que la pastille vient de dire (`pill/tell.rs`) : la cloche en garde une ligne, qui mène au même endroit. */
+export interface PillTold {
+  title: string;
+  body?: string | null;
+  failed: boolean;
+  source: string;
+  agent?: string;
+  conversation?: string;
+  page?: string;
+}
+
+function keepTold(told: PillTold) {
+  const { agent, conversation, page } = told;
+  notify({
+    title: told.title,
+    description: told.body ?? undefined,
+    tone: told.failed ? "error" : "info",
+    source: told.source,
+    quiet: true,
+    action: {
+      label: messages().common.open,
+      run: () => {
+        if (page) return useShell.getState().openPage(page);
+        const opened = agent ? openThread(agent) : conversation ? openConversation(conversation) : undefined;
+        opened?.catch((error: unknown) => console.warn("Nouvelle non ouverte :", error));
+      },
+    },
+  });
+}
+
 let bound = false;
 
 /** À appeler une fois, dans la fenêtre principale : reprend aussi les notifications demandées avant son ouverture. */
 export function bindAgentNotify() {
   if (bound) return;
   bound = true;
+  onNativeEvent("pill:told", (payload) => keepTold(payload as PillTold));
   onNativeEvent("agent:notify", (payload) => void handle(payload as AgentNotifyRequest));
   void invoke<AgentNotifyRequest[]>("ui.waiting", { name: "agent:notify" }).then(
     (waiting) => {

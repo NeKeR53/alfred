@@ -143,6 +143,7 @@ pub(super) fn permission_request(data: &Value) -> Option<ApprovalRequest> {
             ApprovalOption::new("always", "Toujours autoriser", OptionKind::AllowAlways),
             ApprovalOption::new("reject", "Refuser", OptionKind::Deny),
         ],
+        in_pill: false,
     })
 }
 

@@ -451,7 +451,7 @@ fn fetch_all(state: Arc<AppState>, automatic: bool) -> AppResult<()> {
                 let title = crate::i18n::tr(&title);
                 crate::pill::tell::tell(
                     &state,
-                    crate::pill::tell::Told { agent: crate::agent_roster::ALFRED, title: &title, body: None, say: None, run: None, failed: true },
+                    crate::pill::tell::Told { agent: crate::agent_roster::ALFRED, title: &title, body: None, failed: true, bell: true, ..Default::default() },
                 );
             }
             Err(_) => {}

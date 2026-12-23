@@ -225,6 +225,11 @@
   "`maxSize` vaut au moins 1 octet.": "`maxSize` vale almeno 1 byte.",
   "`minutes` va de 1 à {MAX_MINUTES}.": "`minutes` va da 1 a {MAX_MINUTES}.",
   "`multipart` : une liste de parties `{{ name, value }}` ou `{{ name, file }}` est attendue.": "`multipart`: è atteso un elenco di parti `{{ name, value }}` o `{{ name, file }}`.",
+  "`object.{key}`": "`object.{key}`",
+  "`object.{key}` a de 1 à {count} éléments.": "`object.{key}` ha da 1 a {count} elementi.",
+  "`object.at` est le rang de la case choisie dans `days`, à partir de 0.": "`object.at` è la posizione della casella scelta in `days`, a partire da 0.",
+  "`object.before`": "`object.before`",
+  "`object.done`": "`object.done`",
   "`paths` est vide : donne au moins un chemin, ou omets-le pour tout enregistrer.": "`paths` è vuoto: indica almeno un percorso, o omettilo per salvare tutto.",
   "`questions` attend un objet {{ identifiant: question }}.": "`questions` richiede un oggetto {{ identificativo: domanda }}.",
   "`responseType` « {other} » inconnu : « auto », « text » ou « base64 » (pour un gros fichier, `download`).": "`responseType` «{other}» sconosciuto: «auto», «text» o «base64» (per un file grande, `download`).",
@@ -741,6 +746,7 @@
   "Fournir `text`, ou `data` en base64, pour écrire dans le canal.": "Fornire `text`, o `data` in base64, per scrivere nel canale.",
   "Fournir l’image : `path` ou `data` (base64).": "Fornire l’immagine: `path` o `data` (base64).",
   "Genre d’activité inconnu : « {text} ». Genres possibles : {0}.": "Tipo di attività sconosciuto: «{text}». Tipi possibili: {0}.",
+  "Genre d’objet inconnu : « {other} » (send, change, place, file, launch ou confirm).": "Tipo di oggetto sconosciuto: «{other}» (send, change, place, file, launch o confirm).",
   "Genre de modèle inconnu : « {other} » (`remote` ou `harness`).": "Tipo di modello sconosciuto: «{other}» (`remote` o `harness`).",
   "git {action} dans {0}{1}{repo}": "git {action} in {0}{1}{repo}",
   "Git a refusé l’opération « {0} ».": "Git ha rifiutato l’operazione «{0}».",
@@ -1857,5 +1863,6 @@
   "Webhook désigné par « module/identifiant » attendu : « {hook} ».": "Atteso un webhook indicato come «module/identifiant»: «{hook}».",
   "Windows refuse d’ouvrir le bureau à l’agent ({error}).": "Windows rifiuta di aprire il desktop all’agente ({error}).",
   "Windows refuse de lancer le processus (erreur {error}).": "Windows rifiuta di avviare il processo (errore {error}).",
-  "Worker": "Worker"
+  "Worker": "Worker",
+  "La réunion « {name} » est transcrite": "La riunione «{name}» è trascritta"
 }

@@ -456,10 +456,11 @@ pub(super) fn after_run(state: &Arc<AppState>, space: &Space, automation: &Autom
             }
         }
         Ok(_) if automation.supervision.notify && trace.acted && !trace.unanswered => {
+            // Le passage a déjà parlé : sa nouvelle suffit, dans la pastille comme dans la cloche.
             if !spoke {
                 tell(crate::i18n::fr(format!("L’automatisation « {} » a agi", automation.name)), None, false);
+                alert("acted", None);
             }
-            alert("acted", None);
         }
         Ok(_) => {}
     }

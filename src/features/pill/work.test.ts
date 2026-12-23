@@ -187,3 +187,18 @@ it("un cœur qui ne répond jamais, ou qui refuse, ne retient pas les autres con
   await settle();
   expect(sent.filter(({ conversation }) => conversation === "c3")).toHaveLength(2);
 });
+
+it("un fil regardé est dit lu au cœur, une fois ; sans le focus, rien ne part (AP-103)", async () => {
+  const seen = () =>
+    vi
+      .mocked(invoke)
+      .mock.calls.filter(([command]) => command === "pill.seen")
+      .map(([, args]) => args);
+  work("c1", {}, "idle");
+  useAgents.setState({ activeId: "c1" });
+  expect(seen()).toEqual([]);
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  window.dispatchEvent(new Event("focus"));
+  window.dispatchEvent(new Event("focus"));
+  expect(seen()).toEqual([{ conversation: "c1", agent: "alfred" }]);
+});

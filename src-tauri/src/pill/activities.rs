@@ -1,5 +1,5 @@
 //! Activités en arrière-plan dans la pastille (AP-10, `docs/agents-et-pastille.md`) : ce qu’Alfred fait sans attendre
-//! l’utilisateur (écouter une réunion, lire, attendre un build) se voit en bas de l’écran, plusieurs à la fois.
+//! l’utilisateur (écouter une réunion, lire, attendre un build) se voit près de l’heure, plusieurs à la fois.
 //!
 //! - **Registre** : une activité a un identifiant, un genre (il choisit le signe et l’animation de socle-ui), un
 //!   libellé court créé à la volée (40 caractères au plus, refusé au-delà, jamais coupé), une précision facultative
@@ -154,18 +154,13 @@ pub struct ActivityView {
     pub open: Option<Open>,
 }
 
-/// Ce que montrent les fenêtres : la liste (la principale d’abord) et si la pastille compacte doit paraître.
+/// Ce que montre la pastille : les travaux de fond, le principal d’abord, et les agents au travail.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct View {
     pub activities: Vec<ActivityView>,
-    /// Le réglage les montre, et il y a de quoi montrer.
-    pub shown: bool,
     /// Agents au travail, chacun une fois, avec leurs tâches : ils se montrent dans l’étage du haut.
     pub workers: Vec<Busy>,
-    /// Agents qui ont travaillé depuis l’ouverture d’Alfred et n’ont plus rien en cours. Ceux qui n’ont rien fait ne se
-    /// montrent pas (AP-58).
-    pub rested: Vec<Worker>,
 }
 
 /// Un agent au travail et ce qu’il fait (AP-50).
@@ -275,15 +270,10 @@ pub struct Registry {
     list: Vec<Activity>,
     /// Par conversation au travail : son agent.
     workers: std::collections::BTreeMap<String, (Worker, Task)>,
-    /// Chaque agent qui a travaillé depuis l’ouverture d’Alfred, dans l’ordre.
-    seen: Vec<Worker>,
     /// Par coordinatrice : la conversation du délégué et l’étape de son plan.
     plans: std::collections::HashMap<String, (String, PlanStep)>,
     /// Par coordinatrice : ses tâches finies et en tout.
     delegated: std::collections::HashMap<String, (usize, usize)>,
-    /// Le travail se montrait au dernier changement : il ne s’en va pas seul. Un agent a fini, Alfred n’a pas
-    /// encore rendu le résultat : son avatar reste jusqu’à ce que l’utilisateur ferme (AP-58).
-    showing: bool,
 }
 
 /// Libellé court : non vide, une ligne, 40 caractères au plus. Refusé avec la raison, jamais coupé.
@@ -508,7 +498,7 @@ impl Registry {
         list
     }
 
-    pub fn view(&self, show: bool) -> View {
+    pub fn view(&self) -> View {
         View {
             activities: self
                 .sorted()
@@ -527,14 +517,7 @@ impl Registry {
                     open: activity.open.clone(),
                 })
                 .collect(),
-            shown: show && (!self.list.is_empty() || (self.showing && !(self.workers.is_empty() && self.seen.is_empty()))),
             workers: self.busy(),
-            rested: self
-                .seen
-                .iter()
-                .filter(|worker| !self.workers.values().any(|(busy, _)| busy.id == worker.id))
-                .cloned()
-                .collect(),
         }
     }
 
@@ -556,12 +539,6 @@ impl Registry {
     /// Note le travail de la conversation ; `true` si ce que montre son agent change.
     fn set_busy(&mut self, work: &Work, now: i64) -> bool {
         let Some(step) = &work.step else { return self.workers.remove(&work.conversation).is_some() };
-        match self.seen.iter_mut().find(|worker| worker.id == work.worker.id) {
-            Some(known) => known.clone_from(&work.worker),
-            // Un worker n’est pas un agent : sa tâche finie, il n’a plus rien à montrer.
-            None if work.worker.id == crate::agent_traces::WORKER => {}
-            None => self.seen.push(work.worker.clone()),
-        }
         let started_at = self.workers.get(&work.conversation).map_or(now, |(_, task)| task.started_at);
         let task = Task {
             conversation: work.conversation.clone(),
@@ -593,7 +570,18 @@ fn now_ms() -> i64 {
 
 /// La vue des activités, comme `pill.activities.state` : lue aussi par le panneau d’un agent (`roster.panel`).
 pub(crate) fn view_value() -> Value {
-    serde_json::to_value(registry().view(SHOW.load(Ordering::Relaxed))).unwrap_or(Value::Null)
+    serde_json::to_value(registry().view()).unwrap_or(Value::Null)
+}
+
+/// Ce que l’icône doit dire : (un travail avance, une réunion s’écoute). Rien si le réglage est éteint.
+pub(crate) fn running() -> (bool, bool) {
+    if !SHOW.load(Ordering::Relaxed) {
+        return (false, false);
+    }
+    let registry = registry();
+    let shown = || registry.list.iter().filter(|activity| activity.owner != Owner::Live);
+    let listens = shown().any(|activity| activity.kind == Kind::Listening);
+    (!registry.workers.is_empty() || shown().any(|activity| activity.kind != Kind::Listening), listens)
 }
 
 /// Dernier menu de l’icône posé : il ne se refait que si les libellés changent, pas à chaque avancement.
@@ -604,12 +592,8 @@ fn menu_cache() -> &'static Mutex<Vec<(String, String)>> {
 
 /// Montre le changement : événement vers les fenêtres, menu de l’icône.
 fn changed(state: &AppState) {
-    {
-        // Regarder Alfred retire l’activité d’un agent, pas son travail : la pastille ouverte ne disparaît pas.
-        let mut registry = registry();
-        registry.showing = registry.view(SHOW.load(Ordering::Relaxed)).shown;
-    }
     state.emit(EVENT, view_value());
+    super::refresh_icon();
     let lines = registry().menu_lines();
     let refresh = menu_cache().lock().map(|mut known| {
         let differs = *known != lines;
@@ -619,18 +603,6 @@ fn changed(state: &AppState) {
     if refresh.unwrap_or(true) {
         crate::background::refresh_menu();
     }
-}
-
-/// L’utilisateur a fermé la réponse : sans rien en cours, les avatars au repos s’en vont avec elle (AP-58).
-pub fn dismissed(state: &AppState) {
-    {
-        let mut registry = registry();
-        if !registry.list.is_empty() || !registry.workers.is_empty() {
-            return;
-        }
-        registry.showing = false;
-    }
-    changed(state);
 }
 
 fn shared() -> Option<Arc<AppState>> {
@@ -746,6 +718,15 @@ pub fn meeting_mic(state: &AppState, meeting: &str, heard: bool) {
     };
     if found.is_some() {
         changed(state);
+    }
+}
+
+/// Ce que « Ouvrir » ouvrait pendant l’écoute : la nouvelle « réunion prête » y mène aussi.
+pub fn meeting_target(meeting: &str) -> Option<String> {
+    let registry = registry();
+    match registry.find_owner(&Owner::Meeting(meeting.to_string()))?.open.clone()? {
+        Open::Conversation(id) => Some(id),
+        Open::Page(page) => Some(format!("{}{page}", super::tell::PAGE_TARGET)),
     }
 }
 
@@ -923,7 +904,7 @@ pub fn tools() -> Vec<Value> {
             "name": "activity_start",
             "group": "pastille",
             "description": format!(
-                "Montre dans la pastille d’Alfred, en bas de l’écran, un travail que tu mènes en arrière-plan, pendant que l’utilisateur fait autre chose : « J’écoute la réunion », « Je lis vos mails non lus ». Crée tes états à la volée, plusieurs à la fois ({MAX_PER_CONVERSATION} à l’écran ; au-delà, la plus ancienne laisse sa place). Libellé ≤ {MAX_LABEL} caractères, à la première personne, au présent ; précision ≤ {MAX_DETAIL}. Un texte trop long est refusé : reformule, ne coupe pas. Par défaut, l’activité se ferme à la fin de ton tour ; `lasts: \"conversation\"` la garde après ton tour (travail de fond que tu suis), jusqu’à `activity_end`, la fermeture de ta session, ou {DEFAULT_MINUTES} minutes sans `activity_update` (`minutes` change ce délai, {MAX_MINUTES} au plus). L’utilisateur peut l’arrêter : ton tour est alors interrompu. Rend `activity`, l’identifiant à passer aux deux autres outils."
+                "Montre dans la pastille d’Alfred, près de l’heure, un travail que tu mènes en arrière-plan, pendant que l’utilisateur fait autre chose : « J’écoute la réunion », « Je lis vos mails non lus ». Crée tes états à la volée, plusieurs à la fois ({MAX_PER_CONVERSATION} à l’écran ; au-delà, la plus ancienne laisse sa place). Libellé ≤ {MAX_LABEL} caractères, à la première personne, au présent ; précision ≤ {MAX_DETAIL}. Un texte trop long est refusé : reformule, ne coupe pas. Par défaut, l’activité se ferme à la fin de ton tour ; `lasts: \"conversation\"` la garde après ton tour (travail de fond que tu suis), jusqu’à `activity_end`, la fermeture de ta session, ou {DEFAULT_MINUTES} minutes sans `activity_update` (`minutes` change ce délai, {MAX_MINUTES} au plus). L’utilisateur peut l’arrêter : ton tour est alors interrompu. Rend `activity`, l’identifiant à passer aux deux autres outils."
             ),
             "inputSchema": { "type": "object", "required": ["label", "kind"], "additionalProperties": false, "properties": {
                 "label": { "type": "string", "maxLength": MAX_LABEL },
@@ -1160,15 +1141,12 @@ mod tests {
     #[test]
     fn an_activity_is_created_on_the_fly_and_shown_first_when_it_listens() {
         let mut registry = Registry::default();
-        assert!(!registry.view(true).shown, "sans activité, rien ne paraît");
         let reading = registry.start(New { kind: Kind::Reading, progress: Some(0.42), ..agent("Je lis vos mails", "c1") }, 1_000).unwrap();
         let listening = registry.start(agent("J’écoute la réunion", "c1"), 500).unwrap();
-        let view = registry.view(true);
-        assert!(view.shown);
+        let view = registry.view();
         assert_eq!(view.activities[0].id, listening, "l’écoute passe devant");
         assert_eq!(view.activities[1].id, reading);
         assert_eq!(view.activities[1].progress, Some(0.42));
-        assert!(!registry.view(false).shown, "réglage éteint : la pastille ne les montre pas");
         let json = serde_json::to_value(&view.activities[0]).unwrap();
         assert_eq!(json["kind"], "listening");
         assert_eq!(json["open"], json!({ "kind": "conversation", "target": "c1" }));
@@ -1187,7 +1165,7 @@ mod tests {
         assert!(registry.start(detail, 0).is_err());
         let progress = New { progress: Some(1.5), ..agent("Je lis", "c1") };
         assert!(registry.start(progress, 0).unwrap_err().message.contains("entre 0 et 1"));
-        assert_eq!(registry.view(true).activities.len(), 1, "rien n’est créé par un appel refusé");
+        assert_eq!(registry.view().activities.len(), 1, "rien n’est créé par un appel refusé");
     }
 
     #[test]
@@ -1242,28 +1220,6 @@ mod tests {
 
     /// L’activité retirée (l’utilisateur regarde le fil), l’agent travaille encore : la pastille ouverte reste (AP-58).
     #[test]
-    fn the_open_pill_stays_while_an_agent_works() {
-        let mut registry = Registry::default();
-        let step = || Some(PlanStep { label: "Je lis".into(), detail: None, progress: None });
-        let work = Work {
-            conversation: "c1".into(),
-            coordinator: None,
-            worker: Worker { id: "mails".into(), name: "Mails".into(), icon: Some("mail".into()) },
-            title: None,
-            quiet: true,
-            step: step(),
-        };
-        registry.set_busy(&work, 0);
-        assert!(!registry.view(true).shown, "une tâche à l’écran n’ouvre pas la pastille");
-        registry.set_work("c1", "Mails", step(), 0);
-        registry.showing = registry.view(true).shown;
-        registry.set_work("c1", "Mails", None, 1);
-        assert!(registry.view(true).shown, "déjà ouverte, elle reste");
-        registry.workers.clear();
-        assert!(registry.view(true).shown, "l’agent a fini, son résultat arrive : elle reste");
-    }
-
-    #[test]
     fn a_meeting_shows_while_it_records_and_stops_from_the_pill() {
         let _one = crate::meetings::ONE_RECORDING.blocking_lock();
         let dir = tempfile::tempdir().unwrap();
@@ -1307,16 +1263,14 @@ mod tests {
         assert!(registry.set_busy(&work("a", "Lire les mails", Some("1/2 · Lire")), 10));
         assert!(!registry.set_busy(&work("a", "Lire les mails", Some("1/2 · Lire")), 30), "rien de neuf");
         assert!(registry.set_busy(&work("a", "Lire les mails", Some("2/2 · Trier")), 30));
-        let view = registry.view(true);
+        let view = registry.view();
         assert_eq!(view.workers.len(), 1);
         let tasks: Vec<_> = view.workers[0].tasks.iter().map(|task| (task.title.as_str(), task.step.as_str(), task.started_at)).collect();
         assert_eq!(tasks, [("Lire les mails", "2/2 · Trier", 10), ("Trouver le contrat", "Je cherche", 20)]);
-        assert!(!view.shown && view.activities.is_empty(), "une tâche à l’écran n’ouvre pas la pastille");
+        assert!(view.activities.is_empty(), "une tâche à l’écran n’a pas d’activité");
         assert!(registry.set_busy(&work("a", "", None), 40) && registry.set_busy(&work("b", "", None), 40));
-        let view = registry.view(true);
+        let view = registry.view();
         assert!(view.workers.is_empty());
-        assert_eq!(view.rested.iter().map(|worker| worker.id.as_str()).collect::<Vec<_>>(), ["mails"], "il a travaillé : il reste");
-        assert_eq!(serde_json::to_value(&view.rested).unwrap()[0]["icon"], "mail", "avec l’icône de son métier");
     }
 
     #[test]

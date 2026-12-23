@@ -56,7 +56,7 @@ const role = floatingRole();
 void useAppearanceStore.getState().load();
 
 // Échap ferme aussi quand le focus n’est dans aucun composant (fenêtre tout juste activée) : la carte, la pastille et
-// le calque traitent d’abord la touche eux-mêmes. La barre reste (AP-69).
+// le calque traitent d’abord la touche eux-mêmes.
 window.addEventListener("keydown", (event) => {
   if (event.key !== "Escape" || event.defaultPrevented) return;
   if (role === "pill") escapePill();
