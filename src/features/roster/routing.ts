@@ -26,6 +26,8 @@ export interface Routing {
   status: "solo" | "alfred" | "doubt" | "training" | "missing" | "downloading" | "cold" | "slow" | "failed" | "gesture";
   /** Un geste que Laya a compris et fait devant une question, sans tour d’agent ; l’agent est celui qui demandait. */
   gesture?: { id: string; agent: Named | null } | null;
+  /** La suite de l’échange avec celui qui la reçoit (« et l’autre ? »). */
+  follows?: boolean;
   /** Ce que l’aiguilleur a proposé, même arrivé après le délai de la pastille. */
   proposed: Named | null;
   confidence: number | null;

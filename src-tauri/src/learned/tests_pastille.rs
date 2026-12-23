@@ -15,10 +15,15 @@ use crate::clients::testing::test_state;
 
 /// Traits d’une demande : un motif par sujet (mails, agenda, le reste), et un peu de bruit propre au texte. Comme le
 /// vrai lecteur, qui lit le sens, une demande générale ou pour plusieurs domaines du jeu de départ d’Alfred est « le
-/// reste », même si elle nomme des rendez-vous.
+/// reste », même si elle nomme des rendez-vous. Une question sur un agent aussi, et une suite a son propre motif.
 fn features(text: &str) -> Vec<f32> {
     let lower = text.to_lowercase();
-    let topic = if depart::ALFRED_EXAMPLES.contains(&text) {
+    let about = ["à quoi sert", "explique-moi comment marche", "change la mission"].iter().any(|start| lower.starts_with(start))
+        || lower.ends_with("tu me conseilles ?")
+        || (lower.starts_with("fais le point sur") && lower.contains(" et sur "));
+    let topic = if depart::FOLLOW_EXAMPLES.contains(&text) || lower.starts_with("et ") {
+        3
+    } else if about || depart::ALFRED_EXAMPLES.contains(&text) {
         2
     } else if lower.contains("mail") {
         0
@@ -130,7 +135,7 @@ async fn the_pastille_works_when_the_model_never_answers() {
 async fn without_the_model_alfred_takes_the_request_and_the_failure_is_no_choice() {
     let (state, _dir) = agents_only();
     // Aucun faux : le vrai modèle manque dans les tests.
-    assert!(pastille::route(&state, "Lis mes mails").await.target.is_none());
+    assert!(pastille::route(&state, "Lis mes mails", None).await.target.is_none());
     let error = crate::blocking::run(|| decide(&state, pastille::ID, "Lis mes mails")).unwrap_err();
     assert!(error.message.contains("pas installé"), "{}", error.message);
     assert!(decide(&state, "messagerie/tri", "x").unwrap_err().message.contains("Aucune décision apprise"));
@@ -227,7 +232,7 @@ async fn only_a_recent_request_of_the_user_is_corrected() {
     let (state, _dir) = with_agents();
     teach(&state);
     fit(&state, pastille::ID).unwrap();
-    let routed = pastille::route(&state, "Lis les mails de Paul").await.target;
+    let routed = pastille::route(&state, "Lis les mails de Paul", None).await.target;
     assert_eq!(routed.map(|target| target.id), Some("mails".to_string()));
     let refused = pastille::correct_by_tool(&state, "c-alfred", &json!({ "text": "Un texte jamais dit", "choice": "agenda" })).unwrap_err();
     assert!(refused.message.contains("mots exacts"), "{}", refused.message);
@@ -275,7 +280,7 @@ async fn start_examples_route_from_the_first_day_and_alfred_writes_better_ones()
     assert_eq!((decided.choice.as_str(), decided.route), ("mails", "auto"), "{decided:?}");
     assert_eq!(decide(&state, pastille::ID, "Une blague, vite").unwrap().choice, "alfred");
     assert!(examples(&state).is_empty(), "les exemples de départ ne sont jamais rangés avec les vrais");
-    assert_eq!(pastille::route(&state, "Lis les mails de Paul").await.target, None, "le repli de la fiche ne route jamais seul");
+    assert_eq!(pastille::route(&state, "Lis les mails de Paul", None).await.target, None, "le repli de la fiche ne route jamais seul");
 
     // Alfred écrit les exemples de Mails d’après sa fiche ; sa consigne de pastille le lui demande.
     let missing = pastille::missing_examples(&state);
@@ -293,7 +298,7 @@ async fn start_examples_route_from_the_first_day_and_alfred_writes_better_ones()
     assert_eq!(mails.len(), 8, "{mails:?}");
     let refit = fit(&state, pastille::ID).unwrap();
     assert_ne!(refit.start_key, report.start_key, "de nouveaux exemples de départ : la tête réapprend");
-    assert_eq!(pastille::route(&state, "Lis les mails de Paul").await.target.map(|target| target.id), Some("mails".into()), "exemples écrits par Alfred : la demande part seule");
+    assert_eq!(pastille::route(&state, "Lis les mails de Paul", None).await.target.map(|target| target.id), Some("mails".into()), "exemples écrits par Alfred : la demande part seule");
 }
 
 
@@ -409,7 +414,7 @@ async fn a_slow_reading_completes_its_line_later() {
             Ok(fake_read(text, question))
         }),
     );
-    assert!(pastille::route(&state, "Lis mes mails de mai").await.target.is_none());
+    assert!(pastille::route(&state, "Lis mes mails de mai", None).await.target.is_none());
     let line = journal_of(&state).remove(0);
     assert_eq!((&line["status"], &line["proposed"]), (&json!("slow"), &Value::Null));
     let started = Instant::now();
@@ -628,4 +633,69 @@ async fn words_read_ahead_are_not_read_twice() {
     assert_eq!(store(&state, pastille::ID).unwrap().measures().reads, 1);
     pastille::route(&state, "Lis les mails de Zoé et de Léa").await;
     assert_eq!(reads.load(Ordering::SeqCst), 2, "d’autres mots se lisent");
+}
+
+/// « Et l’autre ? » ne dit pas de quoi elle parle : elle va à l’agent qui vient de parler, sinon à Alfred (AP-127). Qui
+/// vient de parler : `pill/exchange.rs`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_follow_up_goes_to_the_agent_that_just_spoke_otherwise_to_alfred() {
+    let (state, _dir) = with_agents();
+    teach(&state);
+    fit(&state, pastille::ID).unwrap();
+    let mails = || Some(pastille::Target { id: "mails".into(), name: "Mails".into() });
+    let text = "Et la suivante ?";
+    let known = examples(&state).len();
+
+    let routed = pastille::route(&state, text, mails()).await;
+    assert_eq!((routed.target.clone(), routed.follows, routed.by()), (mails(), true, pastille::By::Follow), "Mails vient de parler");
+    assert!(pastille::routed_context(routed.by())["text"].as_str().unwrap().contains("la suite de ce que tu viens de dire"));
+    let routed = pastille::route(&state, text, None).await;
+    assert_eq!((routed.target, routed.follows), (None, true), "personne : Alfred, qui a le contexte");
+
+    // Alfred la confie à un agent : ce choix dépend de l’échange, pas des mots. Rien ne s’en apprend.
+    pastille::sent_to_alfred("c-suite", &routed.request, text, now_ms(), false);
+    pastille::entrusted("c-suite", "agenda");
+    pastille::alfred_finished(&state, "c-suite", "c-suite", true);
+    assert_eq!(examples(&state).len(), known);
+
+    // Une vraie demande va à son agent, même si un autre vient de parler ; une question générale, à Alfred.
+    let routed = pastille::route(&state, "Mon agenda de mardi", mails()).await;
+    assert_eq!((routed.target.map(|target| target.id), routed.follows), (Some("agenda".into()), false));
+    let routed = pastille::route(&state, "Une blague, vite", mails()).await;
+    assert_eq!((routed.target, routed.follows), (None, false));
+
+    let lines = journal_of(&state);
+    let mut follows: Vec<(bool, &str, &str)> = lines
+        .iter()
+        .filter(|line| line["text"] == text)
+        .map(|line| (line["follows"] == true, line["status"].as_str().unwrap(), line["proposed"]["id"].as_str().unwrap()))
+        .collect();
+    follows.sort_unstable();
+    assert_eq!(follows, [(true, "alfred", "alfred"), (true, "solo", "mails")]);
+
+    // Alfred peut dire qu’une phrase mal lue était une suite.
+    pastille::route(&state, "Une blague, vite", None).await;
+    pastille::correct_by_tool(&state, "c-suite", &json!({ "text": "Une blague, vite", "choice": pastille::FOLLOWS })).unwrap();
+    assert!(examples(&state).iter().any(|example| example.label == pastille::FOLLOWS));
+}
+
+/// Les mêmes exemples, arrivés dans un autre ordre, donnent la même tête et la même ligne.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_order_of_the_examples_changes_nothing() {
+    let taught = |backwards: bool| {
+        let (state, dir) = with_agents();
+        let mut all = vec![("Lis mes mails", "mails"), ("Mon agenda demain", "agenda"), ("Bonjour", "alfred"), ("Trie mes mails du jour", "mails"), ("Réunion avec Paul vendredi", "agenda")];
+        if backwards {
+            all.reverse();
+        }
+        for (text, label) in all {
+            learn(&state, pastille::ID, text, label, Source::Alfred).unwrap();
+        }
+        fit(&state, pastille::ID).unwrap();
+        let trained = trained(&state, pastille::ID).unwrap().unwrap();
+        (trained.head.clone(), trained.calibration.clone(), dir)
+    };
+    let ((head, calibration, _a), (other, same, _b)) = (taught(false), taught(true));
+    assert!(head.is_some() && head == other);
+    assert!(calibration.as_ref().is_some_and(|calibration| calibration.line.is_some()) && calibration == same);
 }

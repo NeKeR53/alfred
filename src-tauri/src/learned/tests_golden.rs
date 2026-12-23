@@ -152,25 +152,16 @@ fn bench_annex_a() {
     let x: Vec<Vec<f32>> = reads.iter().map(|read| read.features.clone()).collect();
     let y: Vec<usize> = train.iter().map(|(_, label)| index(label)).collect();
     let started = std::time::Instant::now();
-    let (fit_rows, cal_rows) = calibrate::split(&y);
-    let fx: Vec<Vec<f32>> = fit_rows.iter().map(|i| x[*i].clone()).collect();
-    let fy: Vec<usize> = fit_rows.iter().map(|i| y[*i]).collect();
-    let head = head::Head::fit(&labels, &fx, &fy, &vec![1.0; fx.len()]).unwrap();
-    let cv = head::cross_validate(&labels, &fx, &fy, &vec![1.0; fx.len()], 5).unwrap().map(|(accuracy, _)| accuracy);
-    let engine_accuracy = fit_rows.iter().filter(|i| vega::argmax(&reads[**i].engine.probs) == y[**i]).count() as f64 / fit_rows.len() as f64;
-    let calibration_rows: Vec<(Vec<f64>, usize)> = cal_rows.iter().map(|i| (head.predict(&x[*i]).unwrap(), y[*i])).collect();
-    let calibration = calibrate::calibrate(&labels, &calibration_rows).unwrap();
+    let taught = teach::teach(&labels, &x, &y, &vec![1.0; x.len()], Some(index("alfred"))).unwrap();
+    let engine_accuracy = reads.iter().zip(&y).filter(|(read, label)| vega::argmax(&read.engine.probs) == **label).count() as f64 / y.len() as f64;
+    let (head, calibration) = (taught.head, taught.calibration.unwrap());
     println!(
-        "apprentissage : {} lectures en {read_ms} ms ; tête et calibration en {} ms ; {} / {} lignes ; validation croisée {:?} ; moteur seul {:.3} ; température {} ; ligne {:.4} ({})",
+        "apprentissage : {} lectures en {read_ms} ms ; tête et calibration en {} ms ; validation croisée {:?} ; moteur seul {engine_accuracy:.3} ; température {} ; ligne {:?}",
         train.len(),
         started.elapsed().as_millis(),
-        fit_rows.len(),
-        cal_rows.len(),
-        cv,
-        engine_accuracy,
+        taught.accuracy,
         calibration.temperature,
-        calibration.band.threshold,
-        if calibration.band.reachable { "atteinte" } else { "hors d’atteinte" }
+        calibration.line,
     );
 
     // Mode ombre : la même tête, sous le minimum, sur les 40 premiers exemples.
@@ -218,31 +209,16 @@ fn bench_annex_a() {
     }
 }
 
-/// Une tête apprise comme `fit` : exemples dans l’ordre, poids, partage, validation croisée, calibration.
+/// Une tête apprise comme `fit`.
 fn train_like_fit(laya: &mut model::Laya, question: &vega::Question, examples: &[(String, String, f32)]) -> (head::Head, Option<calibrate::Calibration>, String) {
     let labels = question.labels.clone();
-    let reads: Vec<model::Read> = examples.iter().map(|(text, _, _)| laya.read(text, question).unwrap()).collect();
-    let x: Vec<Vec<f32>> = reads.iter().map(|read| read.features.clone()).collect();
-    let y: Vec<usize> = examples.iter().map(|(_, label, _)| labels.iter().position(|known| known == label).unwrap()).collect();
+    let index = |label: &str| labels.iter().position(|known| known == label).unwrap();
+    let x: Vec<Vec<f32>> = examples.iter().map(|(text, _, _)| laya.read(text, question).unwrap().features).collect();
+    let y: Vec<usize> = examples.iter().map(|(_, label, _)| index(label)).collect();
     let w: Vec<f32> = examples.iter().map(|(_, _, weight)| *weight).collect();
-    let (fit_rows, cal_rows) = calibrate::split(&y);
-    let pick = |rows: &[usize]| -> (Vec<Vec<f32>>, Vec<usize>, Vec<f32>) { (rows.iter().map(|i| x[*i].clone()).collect(), rows.iter().map(|i| y[*i]).collect(), rows.iter().map(|i| w[*i]).collect()) };
-    let (fx, fy, fw) = pick(&fit_rows);
-    let head = head::Head::fit(&labels, &fx, &fy, &fw).unwrap();
-    let cv = head::cross_validate(&labels, &fx, &fy, &fw, 5).unwrap().map(|(accuracy, _)| accuracy);
-    let engine = fit_rows.iter().filter(|i| vega::argmax(&reads[**i].engine.probs) == y[**i]).count() as f64 / fit_rows.len() as f64;
-    let rows: Vec<(Vec<f64>, usize)> = cal_rows.iter().map(|i| (head.predict(&x[*i]).unwrap(), y[*i])).collect();
-    let calibration = calibrate::calibrate(&labels, &rows);
-    let served = cv.is_some_and(|cv| cv > (1.0 / labels.len() as f64).max(engine));
-    let summary = format!(
-        "{} exemples ({} / {} lignes), validation croisée {:?}, moteur seul {engine:.3}, servie {served}, ligne {}",
-        examples.len(),
-        fit_rows.len(),
-        cal_rows.len(),
-        cv.map(|cv| (cv * 1000.0).round() / 1000.0),
-        calibration.as_ref().map_or("—".into(), |c| format!("{:.3} ({})", c.band.threshold, if c.band.reachable { "atteinte" } else { "hors d’atteinte" }))
-    );
-    (head, calibration, summary)
+    let taught = teach::teach(&labels, &x, &y, &w, Some(index("alfred"))).unwrap();
+    let summary = format!("{} exemples, validation croisée {:?}, ligne {:?}", examples.len(), taught.accuracy, taught.calibration.as_ref().and_then(|calibration| calibration.line));
+    (taught.head, taught.calibration, summary)
 }
 
 fn evaluate(laya: &mut model::Laya, question: &vega::Question, head: &head::Head, calibration: Option<&calibrate::Calibration>, test: &[(String, String)], verbose: bool) -> String {
@@ -250,8 +226,9 @@ fn evaluate(laya: &mut model::Laya, question: &vega::Question, head: &head::Head
     let (mut correct, mut auto, mut wrong) = (0, 0, 0);
     for (text, want) in test {
         let read = laya.read(text, question).unwrap();
-        let answer = calibrate::route(head.predict(&read.features).unwrap(), None, None, calibration);
+        let mut answer = calibrate::route(head.predict(&read.features).unwrap(), None, None, calibration);
         let choice = &labels[answer.choice];
+        answer.auto &= choice == "alfred" || head.neighbors(&read.features, answer.choice).unwrap() >= teach::NEAR;
         correct += usize::from(choice == want);
         if answer.auto {
             auto += 1;
@@ -275,6 +252,7 @@ fn routable_of(agent: &Value) -> crate::agent_roster::Routable {
 
 fn question_for(agents: &[crate::agent_roster::Routable]) -> vega::Question {
     let mut choices: Vec<(String, String)> = agents.iter().map(|agent| (agent.id.clone(), pastille::option_text(&agent.name, &agent.mission, &agent.skills))).collect();
+    choices.push((pastille::FOLLOWS.into(), pastille::FOLLOWS_TEXT.into()));
     choices.push(("alfred".into(), "Alfred : une petite question, une demande floue, une demande pour plusieurs agents, ou créer un agent.".into()));
     vega::Question::choice("Quel agent doit traiter cette demande ? Réponds alfred si aucun agent ne la couvre, si elle concerne plusieurs agents ou si elle est floue.", &choices)
 }
@@ -287,17 +265,17 @@ fn bench_start_examples() {
     let Some(mut laya) = laya() else { panic!("ALFRED_LAYA_GGUF et ALFRED_LAYA_ENGINE") };
     let fixture: Value = serde_json::from_str(include_str!("essai_aiguilleur.json")).unwrap();
     let rows = |value: &Value| -> Vec<(String, String)> { value.as_array().unwrap().iter().map(|row| (row[0].as_str().unwrap().to_string(), row[1].as_str().unwrap().to_string())).collect() };
-    let weight = store::Source::Depart.weight();
     let starts = |agents: &[crate::agent_roster::Routable], written: Option<&Value>| -> Vec<(String, String, f32)> {
-        let mut all: Vec<(String, String, f32)> = depart::ALFRED_EXAMPLES.iter().map(|text| (text.to_string(), "alfred".to_string(), weight)).collect();
-        for agent in agents {
-            let texts: Vec<String> = match written {
-                Some(written) => written[&agent.id].as_array().unwrap().iter().map(|text| text.as_str().unwrap().to_string()).collect(),
-                None => depart::from_fiche(agent),
-            };
-            all.extend(texts.into_iter().map(|text| (text, agent.id.clone(), weight)));
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path(), pastille::ID).unwrap();
+        if let Some(written) = written {
+            let kept = agents.iter().map(|agent| {
+                let examples = written[&agent.id].as_array().unwrap().iter().map(|text| text.as_str().unwrap().to_string()).collect();
+                (agent.id.clone(), store::Written { fiche: depart::fiche(agent), examples, at: 1 })
+            });
+            store.save_written(&kept.collect()).unwrap();
         }
-        all
+        depart::examples(&store, agents).into_iter().map(|example| (example.text, example.label, example.weight)).collect()
     };
     let annex: Vec<crate::agent_roster::Routable> = fixture["agents"].as_array().unwrap().iter().map(routable_of).collect();
     let question = question_for(&annex);
@@ -324,27 +302,71 @@ fn bench_start_examples() {
     }
 }
 
-/// Trois agents proches (mails, iMessage, Telegram) dès le premier jour, avec les exemples de départ seulement : combien de
-/// demandes partent seules, combien se trompent, et ce que deviennent les phrases de suite d’une conversation (AP-120). À
-/// la main (`--ignored`) ; `ALFRED_LAYA_CPU` pour le processeur seul.
+/// Trois agents proches (mails, iMessage, Telegram), avec les exemples de départ seulement, par le chemin de l’app.
+fn close_agents(laya: model::Laya) -> (std::sync::Arc<AppState>, tempfile::TempDir, Value) {
+    let laya = std::sync::Mutex::new(laya);
+    let fixture: Value = serde_json::from_str(include_str!("essai_proches.json")).unwrap();
+    let (state, dir) = crate::clients::testing::test_state();
+    for agent in fixture["agents"].as_array().unwrap() {
+        let card = serde_json::json!({ "id": agent["id"], "name": agent["name"], "mission": agent["mission"], "instructions": agent["mission"], "skills": [] });
+        crate::agent_roster::save_by_user(&state, &card).unwrap();
+    }
+    model::tests::set_fake(&state, std::sync::Arc::new(move |text, question| laya.lock().unwrap().read(text, question).map_err(crate::error::AppError::new)));
+    for (agent, texts) in fixture["depart"].as_object().unwrap() {
+        depart::write(&state, &serde_json::json!({ "agent": agent, "examples": texts })).unwrap();
+    }
+    (state, dir, fixture)
+}
+
+/// (phrase, choix attendu) d’un jeu d’essai ; une phrase seule est une suite.
+fn wanted(rows: &Value) -> Vec<(String, String)> {
+    let row = |row: &Value| row.as_str().map_or_else(|| (row[0].as_str().unwrap().into(), row[1].as_str().unwrap().into()), |text| (text.into(), pastille::FOLLOWS.into()));
+    rows.as_array().unwrap().iter().map(row).collect()
+}
+
+/// Ce que l’ordre des exemples change (AP-127) : les mêmes, appris dans dix ordres. Combien de demandes partent seules chez
+/// leur agent, combien à tort, et combien de suites sont reconnues. À la main, en optimisé : `CARGO_PROFILE_TEST_OPT_LEVEL=3`.
 #[test]
 #[ignore]
-fn bench_close_agents() {
-    let Some(mut laya) = laya() else { panic!("ALFRED_LAYA_GGUF et ALFRED_LAYA_ENGINE") };
-    let fixture: Value = serde_json::from_str(include_str!("essai_proches.json")).unwrap();
-    let agents: Vec<crate::agent_roster::Routable> = fixture["agents"].as_array().unwrap().iter().map(routable_of).collect();
-    let question = question_for(&agents);
-    let weight = store::Source::Depart.weight();
-    let mut starts: Vec<(String, String, f32)> = depart::ALFRED_EXAMPLES.iter().map(|text| (text.to_string(), "alfred".to_string(), weight)).collect();
-    for agent in &agents {
-        starts.extend(fixture["depart"][&agent.id].as_array().unwrap().iter().map(|text| (text.as_str().unwrap().to_string(), agent.id.clone(), weight)));
+fn bench_ten_orders() {
+    let (state, _dir, fixture) = close_agents(laya().expect("ALFRED_LAYA_GGUF et ALFRED_LAYA_ENGINE"));
+    let sets: Vec<(&str, Vec<(String, String)>)> =
+        vec![("essai", [wanted(&fixture["test"]), wanted(&fixture["suite"])].concat()), ("neuf", wanted(&fixture["neuf"])), ("contrôle", wanted(&fixture["controle"]))];
+    let mut counts: HashMap<&str, Vec<[usize; 3]>> = HashMap::new();
+    let mut mistakes: std::collections::BTreeMap<String, usize> = Default::default();
+    for draw in 0..10 {
+        let report = fit_drawn(&state, pastille::ID, draw).unwrap();
+        println!("ordre {draw} : {} exemples, validation croisée {:?}, appris en {} ms", report.examples, report.cv, report.ms);
+        for (name, rows) in &sets {
+            let mut count = [0; 3];
+            for (text, wanted) in rows {
+                let decided = decide(&state, pastille::ID, text).unwrap();
+                if !decided.auto() || decided.choice == pastille::ALFRED {
+                    continue;
+                }
+                match (decided.choice == *wanted, wanted == pastille::FOLLOWS) {
+                    (true, false) => count[0] += 1,
+                    (true, true) => count[1] += 1,
+                    (false, _) => {
+                        count[2] += 1;
+                        *mistakes.entry(format!("{name} · {text} → {}", decided.choice)).or_default() += 1;
+                    }
+                }
+            }
+            counts.entry(name).or_default().push(count);
+        }
     }
-    let (head, calibration, summary) = train_like_fit(&mut laya, &question, &starts);
-    println!("trois agents proches ({}) : {summary}", laya.device());
-    let test: Vec<(String, String)> = fixture["test"].as_array().unwrap().iter().map(|row| (row[0].as_str().unwrap().into(), row[1].as_str().unwrap().into())).collect();
-    println!("  demandes : {}", evaluate(&mut laya, &question, &head, calibration.as_ref(), &test, true));
-    let follow: Vec<(String, String)> = fixture["suite"].as_array().unwrap().iter().map(|text| (text.as_str().unwrap().into(), "alfred".into())).collect();
-    println!("  phrases de suite : {}", evaluate(&mut laya, &question, &head, calibration.as_ref(), &follow, true));
+    for (name, rows) in &sets {
+        let sorted = |at: usize| {
+            let mut all: Vec<usize> = counts[name].iter().map(|count| count[at]).collect();
+            all.sort_unstable();
+            all
+        };
+        let of = |follows: bool| rows.iter().filter(|(_, wanted)| wanted != pastille::ALFRED && (wanted == pastille::FOLLOWS) == follows).count();
+        let (alone, follows, wrong) = (sorted(0), sorted(1), sorted(2));
+        println!("{name} : seules et justes, médiane {} et pire {} sur {} ; suites, médiane {} et pire {} sur {} ; à tort, médiane {} et pire {}", alone[5], alone[0], of(false), follows[5], follows[0], of(true), wrong[5], wrong[9]);
+    }
+    println!("à tort, sur dix ordres : {mistakes:?}");
 }
 
 /// Des mots écrits à la demande reçue par la coquille (`pill:agent`), avec le vrai lecteur : dictée et conversation en
@@ -354,45 +376,10 @@ fn bench_close_agents() {
 #[ignore]
 async fn bench_words_to_agent() {
     use crate::pill::questions::Said;
-    let laya = std::sync::Arc::new(std::sync::Mutex::new(laya().expect("ALFRED_LAYA_GGUF et ALFRED_LAYA_ENGINE")));
-    let fixture: Value = serde_json::from_str(include_str!("essai_proches.json")).unwrap();
-    let agents = |state: &AppState| {
-        for agent in fixture["agents"].as_array().unwrap() {
-            let card = serde_json::json!({ "id": agent["id"], "name": agent["name"], "mission": agent["mission"], "instructions": agent["mission"], "skills": [] });
-            crate::agent_roster::save_by_user(state, &card).unwrap();
-        }
-    };
-    let (with, _with) = crate::clients::testing::test_state();
+    let (with, _with, fixture) = close_agents(laya().expect("ALFRED_LAYA_GGUF et ALFRED_LAYA_ENGINE"));
     let (without, _without) = crate::clients::testing::test_state();
-    agents(&with);
-    agents(&without);
-    model::tests::set_fake(&with, std::sync::Arc::new(move |text, question| laya.lock().unwrap().read(text, question).map_err(crate::error::AppError::new)));
-    for (agent, texts) in fixture["depart"].as_object().unwrap() {
-        for text in texts.as_array().unwrap() {
-            learn(&with, pastille::ID, text.as_str().unwrap(), agent, store::Source::Depart).unwrap();
-        }
-    }
     fit(&with, pastille::ID).unwrap();
-    // Le même chemin que l’app, exemples et calibrage compris : combien partent seules, et combien chez le mauvais agent.
-    let rows = |key: &str, of_alfred: bool| -> Vec<(String, String)> {
-        let row = |row: &Value| row.as_str().map_or_else(|| (row[0].as_str().unwrap().into(), row[1].as_str().unwrap().into()), |text| (text.into(), "alfred".into()));
-        fixture[key].as_array().unwrap().iter().map(row).filter(|(_, wanted): &(String, String)| (wanted == "alfred") == of_alfred).collect()
-    };
-    for (name, rows) in [("pour un agent", rows("test", false)), ("pour Alfred", rows("test", true)), ("phrases de suite", rows("suite", true))] {
-        let (mut alone, mut wrong) = (0, Vec::new());
-        for (text, wanted) in &rows {
-            // Lue d’avance : sans optimisation, sur un poste chargé, la lecture passerait le délai et fausserait le compte.
-            let (state, ahead) = (with.clone(), text.clone());
-            tokio::task::spawn_blocking(move || read_ahead(&state, pastille::ID, &ahead).unwrap()).await.unwrap();
-            let Some(target) = pastille::route(&with, text).await.target else { continue };
-            alone += 1;
-            if target.id != *wanted {
-                wrong.push(format!("{text} → {} au lieu de {wanted}", target.id));
-            }
-        }
-        println!("{name} : {alone} seules sur {}, fausses : {wrong:?}", rows.len());
-    }
-    let texts: Vec<String> = rows("test", false).into_iter().map(|(text, _)| text).collect();
+    let texts: Vec<String> = wanted(&fixture["test"]).into_iter().filter(|(_, wanted)| wanted != pastille::ALFRED).map(|(text, _)| text).collect();
     for (name, state, live, ahead) in
         [("dictée, sans Laya", &without, false, false), ("dictée", &with, false, false), ("en continu", &with, true, false), ("en continu, lue d’avance", &with, true, true)]
     {
@@ -447,12 +434,8 @@ fn laya_reads_the_gestures() {
     let starts = gestes::starts();
     let x: Vec<Vec<f32>> = starts.iter().map(|example| read(&example.text).features).collect();
     let y: Vec<usize> = starts.iter().map(|example| labels.iter().position(|label| *label == example.label).unwrap()).collect();
-    let (fitted, held) = calibrate::split(&y);
-    let pick = |rows: &[usize]| (rows.iter().map(|i| x[*i].clone()).collect::<Vec<_>>(), rows.iter().map(|i| y[*i]).collect::<Vec<_>>());
-    let (fx, fy) = pick(&fitted);
-    let head = head::Head::fit(&labels, &fx, &fy, &vec![0.3; fy.len()]).unwrap();
-    let rows: Vec<(Vec<f64>, usize)> = held.iter().map(|i| (head.predict(&x[*i]).unwrap(), y[*i])).collect();
-    let calibration = calibrate::calibrate(&labels, &rows);
+    let rest = labels.iter().position(|label| label == "autre");
+    let teach::Taught { head, calibration, .. } = teach::teach(&labels, &x, &y, &vec![0.3; y.len()], rest).unwrap();
     let known = crate::pill::consent::vocabulary(starts.iter().filter(|example| example.label == "accord").map(|example| example.text.as_str()));
     let test: Value = serde_json::from_str(include_str!("essai_gestes.json")).unwrap();
     let (mut done, mut wanted, mut wrong) = (0, 0, Vec::new());

@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use serde_json::{json, Value};
 use sha2::Digest;
 
-use super::pastille::{option_text, ALFRED, ID};
+use super::pastille::{option_text, ALFRED, FOLLOWS, ID};
 use super::store::{normal, Example, Source, Store, Written};
 use crate::agent_roster::Routable;
 use crate::error::{AppError, AppResult};
@@ -49,12 +49,21 @@ pub const ALFRED_EXAMPLES: &[&str] = &[
     "Tu peux regarder ça ?",
     "J’ai un truc à te demander",
     "Fais ce qu’il faut",
-    "Continue",
     // Plusieurs domaines à la fois.
     "Fais-moi un point sur tout ce qui m’attend aujourd’hui",
     "Prépare ma matinée : mes messages, mes rendez-vous et mes tâches",
     "Réponds à Julie et bloque un créneau avec elle jeudi",
     "Fais le bilan de ma semaine, tous sujets confondus",
+    // Un avis ou une explication, même sur un sujet qu’un agent couvre.
+    "Comment on écrit une bonne lettre de réclamation ?",
+    "Donne-moi un conseil pour mieux m’organiser",
+    "C’est quoi un podcast ?",
+    "Quelle application est la meilleure pour prendre des notes ?",
+    "Comment dire non poliment ?",
+    "Est-ce que le Bluetooth consomme beaucoup ?",
+    // Ni qui, ni par quel moyen : Alfred choisit.
+    "Préviens Hugo que je serai là à midi",
+    "Est-ce que quelqu’un a cherché à me joindre ?",
     // Alfred lui-même : ses agents, ses automatisations, ses réglages.
     "Crée un agent qui s’occupe de mes factures",
     "Ajoute un agent pour la veille technologique",
@@ -63,9 +72,53 @@ pub const ALFRED_EXAMPLES: &[&str] = &[
     "Quels agents as-tu ?",
     "Qu’est-ce que tu peux faire pour moi ?",
     "Crée une automatisation tous les lundis à 9 h",
+    "Tous les soirs, fais-moi un résumé de ma journée",
+    "Chaque lundi matin, prépare le bilan de la semaine",
     "Arrête tout ce qui tourne",
     "Ouvre les réglages",
     "Parle moins fort",
+];
+
+/// Ce qui nomme un agent sans être pour lui (AP-127) : une question sur ce dont il s’occupe, ou sur l’agent lui-même.
+const ABOUT_AGENT: [&str; 4] = ["À quoi sert {} ?", "Explique-moi comment marche {}", "Change la mission de l’agent {}", "{} ou autre chose, qu’est-ce que tu me conseilles ?"];
+
+/// Les demandes pour Alfred qui dépendent des agents du moment : sur chacun d’eux, et sur deux à la fois.
+fn about(agents: &[Routable]) -> Vec<String> {
+    let mut texts: Vec<String> = agents.iter().flat_map(|agent| ABOUT_AGENT.map(|text| text.replace("{}", &agent.name))).collect();
+    // Trois agents se suivent en rond ; deux ne font qu’une paire.
+    let pairs = if agents.len() > 2 { agents.len() } else { agents.len().saturating_sub(1) };
+    texts.extend((0..pairs).map(|i| format!("Fais le point sur {} et sur {}", agents[i].name, agents[(i + 1) % agents.len()].name)));
+    texts
+}
+
+/// Des phrases de suite (AP-127) : elles ne se comprennent qu’avec ce qui précède. Le modèle apprend cette allure ; aucun
+/// mot n’est cherché dans la phrase. Aucune ne reprend un jeu d’essai.
+pub const FOLLOW_EXAMPLES: &[&str] = &[
+    "Continue",
+    "Et l’autre ?",
+    "Vas-y",
+    "Plutôt demain",
+    "Dis-lui que c’est d’accord",
+    "Celui d’avant",
+    "Oui, celui-là",
+    "Non, pas celui-là",
+    "Et après ?",
+    "Lis la suite",
+    "Redis-le",
+    "Un peu plus court",
+    "Ajoute que je serai en retard",
+    "Demande-lui à quelle heure",
+    "Le premier",
+    "Et la semaine dernière ?",
+    "C’est tout ?",
+    "Finalement, laisse tomber",
+    "Mets plutôt vendredi",
+    "Pourquoi il dit ça ?",
+    "Oui, fais comme ça",
+    "Qui d’autre ?",
+    "Change le début",
+    "Et pour elle ?",
+    "Ok, envoie-le",
 ];
 
 /// Empreinte de la fiche d’un agent telle que le modèle la lit.
@@ -194,6 +247,8 @@ fn written_for<'a>(written: &'a HashMap<String, Written>, agent: &Routable) -> O
 pub fn examples(store: &Store, agents: &[Routable]) -> Vec<Example> {
     let written = store.written();
     let mut all: Vec<Example> = ALFRED_EXAMPLES.iter().map(|text| example(text, ALFRED)).collect();
+    all.extend(about(agents).iter().map(|text| example(text, ALFRED)));
+    all.extend(FOLLOW_EXAMPLES.iter().map(|text| example(text, FOLLOWS)));
     for agent in agents {
         let texts = written_for(&written, agent).map_or_else(|| from_fiche(agent), |kept| kept.examples.clone());
         all.extend(texts.iter().map(|text| example(text, &agent.id)));
@@ -299,7 +354,7 @@ mod tests {
         let changed = Routable { mission: "Trie les mails.".into(), ..gmail() };
         assert_eq!(texts(std::slice::from_ref(&changed)), from_fiche(&changed), "fiche changée : repli sur la fiche");
         assert_eq!(missing(&store, std::slice::from_ref(&changed)).len(), 1);
-        assert!(examples(&store, &[]).iter().all(|e| e.label == ALFRED && e.source == Source::Depart && e.weight < 1.0));
+        assert!(examples(&store, &[]).iter().all(|e| [ALFRED, FOLLOWS].contains(&e.label.as_str()) && e.source == Source::Depart && e.weight < 1.0));
         prune(&store, &[]).unwrap();
         assert!(store.written().is_empty(), "un agent disparu emporte ses exemples");
     }

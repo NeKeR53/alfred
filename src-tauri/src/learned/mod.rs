@@ -27,6 +27,7 @@ pub mod journal;
 pub mod model;
 pub mod pastille;
 pub mod store;
+pub mod teach;
 pub mod vega;
 #[cfg(test)]
 mod tests_pastille;
@@ -71,6 +72,8 @@ pub struct Definition {
     pub instructions: String,
     /// (identifiant, nom montré, texte lu par le modèle).
     pub choices: Vec<(String, String, String)>,
+    /// Le choix qui n’agit pas : s’y tromper ne coûte qu’un tour d’agent.
+    pub rest: &'static str,
 }
 
 impl Definition {
@@ -122,6 +125,8 @@ fn starts(state: &AppState, id: &str) -> AppResult<Vec<Example>> {
 fn start_key(starts: &[Example]) -> String {
     use sha2::Digest;
     let mut hasher = sha2::Sha256::new();
+    // La façon d’apprendre (`teach.rs`) : elle change, tout se réapprend une fois.
+    hasher.update([2]);
     for example in starts {
         hasher.update(example.label.as_bytes());
         hasher.update([0]);
@@ -455,7 +460,15 @@ pub fn decide(state: &AppState, id: &str, text: &str) -> AppResult<Decided> {
         Some((trained, head)) => {
             let probs = head.predict(&kept.features).map_err(AppError::new)?;
             if trained.report.served && !trained.report.shadow {
-                calibrate::route(probs, None, None, trained.calibration.as_ref())
+                let mut answer = calibrate::route(probs, None, None, trained.calibration.as_ref());
+                if answer.auto && labels[answer.choice] != definition.rest {
+                    let near = head.neighbors(&kept.features, answer.choice).map_err(AppError::new)?;
+                    if near < teach::NEAR {
+                        answer.auto = false;
+                        answer.reason = format!("{} ; {near} des {} exemples les plus proches seulement sont de cet avis", answer.reason, head::NEIGHBORS);
+                    }
+                }
+                answer
             } else {
                 let mut answer = calibrate::route(probs, None, None, None);
                 answer.auto = false;
@@ -601,6 +614,20 @@ fn schedule_fit(state: &AppState, id: &str) {
 
 /// Apprend la tête et la calibration d’une décision sur ses exemples. Lit (une fois) les demandes pas encore lues.
 pub fn fit(state: &AppState, id: &str) -> AppResult<Report> {
+    fit_drawn(state, id, 0)
+}
+
+/// Le rang d’un exemple : tiré de ses mots, jamais de l’ordre où il est arrivé.
+fn rank(example: &Example, draw: u8) -> Vec<u8> {
+    use sha2::Digest;
+    let mut hasher = sha2::Sha256::new();
+    hasher.update([draw]);
+    hasher.update(store::normal(&example.text));
+    hasher.finalize().to_vec()
+}
+
+/// `draw` : un autre ordre des mêmes exemples, pour mesurer ce que l’ordre change (`tests_golden.rs`).
+fn fit_drawn(state: &AppState, id: &str, draw: u8) -> AppResult<Report> {
     let started = Instant::now();
     let definition = definition(state, id)?;
     let labels = definition.labels();
@@ -612,7 +639,7 @@ pub fn fit(state: &AppState, id: &str) -> AppResult<Report> {
     let (active, set_aside): (Vec<Example>, Vec<Example>) = all.into_iter().partition(|example| labels.contains(&example.label));
     // Les exemples de départ restent : ils couvrent chaque choix. Parmi les vrais, les plus récents.
     let mut dropped = active.iter().filter(|example| example.source != Source::Depart).count().saturating_sub(MAX_EXAMPLES);
-    let active: Vec<Example> = active
+    let mut active: Vec<Example> = active
         .into_iter()
         .filter(|example| {
             let drops = dropped > 0 && example.source != Source::Depart;
@@ -620,6 +647,7 @@ pub fn fit(state: &AppState, id: &str) -> AppResult<Report> {
             !drops
         })
         .collect();
+    active.sort_by_cached_key(|example| rank(example, draw));
     let min_examples = calibrate::min_rows(labels.len());
     let mut report = Report {
         examples: active.len(),
@@ -660,27 +688,16 @@ pub fn fit(state: &AppState, id: &str) -> AppResult<Report> {
             report.fit_rows = active.len();
             head = Some(head::Head::fit(&labels, &x, &y, &weights).map_err(AppError::new)?);
         } else {
-            let (fit_rows, calibration_rows) = calibrate::split(&y);
-            let pick = |rows: &[usize]| -> (Vec<Vec<f32>>, Vec<usize>, Vec<f32>) {
-                (rows.iter().map(|i| x[*i].clone()).collect(), rows.iter().map(|i| y[*i]).collect(), rows.iter().map(|i| weights[*i]).collect())
-            };
-            let (fx, fy, fw) = pick(&fit_rows);
-            let fitted = head::Head::fit(&labels, &fx, &fy, &fw).map_err(AppError::new)?;
-            let cv = head::cross_validate(&labels, &fx, &fy, &fw, 5).map_err(AppError::new)?.map(|(accuracy, _)| accuracy);
-            let engine_accuracy = fit_rows.iter().filter(|i| engine_guess[**i] == y[**i]).count() as f64 / fit_rows.len().max(1) as f64;
+            let taught = teach::teach(&labels, &x, &y, &weights, labels.iter().position(|label| label == definition.rest)).map_err(AppError::new)?;
+            let engine_accuracy = engine_guess.iter().zip(&y).filter(|(guess, label)| guess == label).count() as f64 / y.len() as f64;
             let chance = 1.0 / labels.len() as f64;
-            report.fit_rows = fit_rows.len();
-            report.calibration_rows = calibration_rows.len();
-            report.cv = cv;
+            report.fit_rows = active.len();
+            report.calibration_rows = taught.judged;
+            report.cv = taught.accuracy;
             report.engine_accuracy = Some(engine_accuracy);
-            report.served = cv.is_some_and(|cv| cv > chance.max(engine_accuracy));
-            let rows: Vec<(Vec<f64>, usize)> = calibration_rows
-                .iter()
-                .map(|i| fitted.predict(&x[*i]).map(|probs| (probs, y[*i])))
-                .collect::<Result<_, _>>()
-                .map_err(AppError::new)?;
-            calibration = calibrate::calibrate(&labels, &rows);
-            head = Some(fitted);
+            report.served = taught.accuracy.is_some_and(|accuracy| accuracy > chance.max(engine_accuracy));
+            calibration = taught.calibration;
+            head = Some(taught.head);
         }
     }
     report.ms = started.elapsed().as_millis() as u64;

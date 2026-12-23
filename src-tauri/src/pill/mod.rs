@@ -27,6 +27,7 @@
 pub mod activities;
 pub(crate) mod consent;
 pub(crate) mod contents;
+mod exchange;
 mod face;
 pub mod files;
 mod gestures;
@@ -329,6 +330,8 @@ pub struct Pill {
     /// Alfred mène lui-même la demande en cours. Faux pendant que Laya lit, pour un geste, et quand un autre agent l’a :
     /// son anneau ne tourne pas (AP-120).
     took: bool,
+    /// Qui vient de parler : une phrase de suite lui revient (AP-127, `exchange.rs`).
+    exchange: Option<exchange::Exchange>,
     /// Une dictée finie se transcrit : ses mots peuvent encore retenir l’accord qui attend (AP-111).
     transcribing: bool,
     /// Contenus annoncés, les plus récents en dernier (AP-113).
@@ -854,6 +857,7 @@ impl Pill {
         self.set_news_aside();
         self.posed.retain(|id, _| self.queue.iter().any(|asked| asked.id == *id));
         self.posed.insert(question.id.clone(), std::time::Instant::now());
+        self.exchange = exchange::Exchange::of_question(&question);
         if self.card_hidden {
             // Fermées ou anciennes, les autres ne passent pas devant celle qui vient d’arriver.
             self.queue.insert(0, question);
@@ -1324,6 +1328,10 @@ impl Pill {
         }
         let asked = self.queue.iter().any(|question| question.is_from(conversation) && question.asked_at >= started);
         let text = text.trim();
+        if !asked && !text.is_empty() {
+            // Alfred vient de parler : la suite est pour lui.
+            self.exchange = None;
+        }
         self.phase = if asked || text.is_empty() {
             if matches!(self.phase, Phase::Thinking) { Phase::Closed } else { self.phase.clone() }
         } else if text.chars().count() <= SHORT_REPLY && !text.contains('\n') {
@@ -2398,13 +2406,24 @@ pub(crate) async fn send(
     // l’agent qui la couvre ; sinon, ou au-delà d’un court délai, Alfred la prend comme avant.
     let mut request = None;
     if pastille && question.is_none() {
-        let routed = crate::learned::pastille::route(state, &text).await;
+        let routed = route_free(state, &text).await;
         if let Some(target) = routed.target {
-            return send_routed(state, generation, routed.request, text, contexts, said, target, By::Router).await;
+            return send_routed(state, generation, routed.request, text, contexts, said, target, routed.by()).await;
         }
         request = Some(FreeRequest { id: routed.request, rerouted: None });
     }
     send_to_alfred(state, generation, conversation, text, question, contexts, said, request).await
+}
+
+/// L’aiguilleur lit une demande libre, en sachant quel agent vient de parler. Une suite garde l’échange ; une nouvelle
+/// demande le finit.
+async fn route_free(state: &Arc<AppState>, text: &str) -> crate::learned::pastille::Routed {
+    let speaking = exchange::current(state);
+    let routed = crate::learned::pastille::route(state, text, speaking).await;
+    if !routed.follows {
+        pill().exchange = None;
+    }
+    routed
 }
 
 /// Une demande libre de la pastille, suivie par l’aiguilleur.
@@ -2568,7 +2587,7 @@ async fn send_routed(
         let (name, trace) = (&target.name, uuid::Uuid::new_v4().to_string());
         crate::blocking::run(|| {
             let told = match by {
-                By::Router => {
+                By::Router | By::Follow => {
                     crate::learned::routed(state, crate::learned::pastille::ID, &text);
                     crate::learned::journal::in_trace(state, &request, &trace);
                     crate::i18n::fr(format!("Confié à {name} par l’aiguilleur de la pastille : « {text} »"))
@@ -2789,10 +2808,10 @@ pub(crate) async fn live_send(
     // la réponse de l’agent sera dite entre deux phrases.
     let mut request = None;
     if pastille && question.is_none() {
-        let routed = crate::learned::pastille::route(state, &text).await;
+        let routed = route_free(state, &text).await;
         if let Some(target) = routed.target {
             let state = state.clone();
-            background(async move { send_routed(&state, generation, routed.request, text, contexts, said, target, By::Router).await });
+            background(async move { send_routed(&state, generation, routed.request, text, contexts, said, target, routed.by()).await });
             return Ok(None);
         }
         request = Some(FreeRequest { id: routed.request, rerouted: None });
@@ -2849,6 +2868,8 @@ pub(crate) async fn live_send(
     if let Some(question) = &question {
         pill().delivered(question, answer["status"].as_str().unwrap_or("done") == "done");
     }
+    // Alfred vient de répondre : la suite est pour lui.
+    pill().exchange = None;
     publish(state, false);
     let used = answer["conversation"].as_str().unwrap_or(&conversation).to_string();
     if answer["status"].as_str().unwrap_or("done") != "done" {

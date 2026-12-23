@@ -160,6 +160,24 @@ pub struct Calibration {
     pub ece_before: f64,
     pub ece_after: f64,
     pub band: BandLine,
+    /// La plus sûre des erreurs qui auraient agi ([`Calibration::above_mistakes`]) : une réponse ne vaut d’elle-même
+    /// qu’au-dessus. Absente, la bande décide.
+    #[serde(default)]
+    pub line: Option<f64>,
+}
+
+impl Calibration {
+    /// Pose la ligne au-dessus de toutes les erreurs de `rows`, sauf celles vers `rest`, le choix qui n’agit pas : s’y
+    /// tromper ne coûte qu’un tour d’Alfred. Aucune erreur à tort passe avant le nombre de réponses sûres.
+    pub fn above_mistakes(mut self, rows: &[(Vec<f64>, usize)], rest: Option<usize>) -> Self {
+        let mistakes = rows.iter().filter_map(|(probs, label)| {
+            let probs = rescale(probs, self.temperature);
+            let choice = crate::learned::vega::argmax(&probs);
+            (choice != *label && Some(choice) != rest).then(|| probs[choice])
+        });
+        self.line = Some(mistakes.fold(0.0, f64::max));
+        self
+    }
 }
 
 /// Ajuste la calibration sur `rows` : les probabilités rendues par la lecture servie (tête ou moteur) et l’option juste.
@@ -184,6 +202,7 @@ pub fn calibrate(labels: &[String], rows: &[(Vec<f64>, usize)]) -> Option<Calibr
         ece_before: ece(&judged(rows)),
         ece_after: ece(&band_rows),
         band,
+        line: None,
     })
 }
 
@@ -217,7 +236,13 @@ pub fn route(probs: Vec<f64>, set: Option<Vec<usize>>, abstain: Option<bool>, ca
     };
     let choice = crate::learned::vega::argmax(&probs);
     let confidence = probs[choice];
+    let line = calibration.and_then(|calibration| calibration.line);
     let (auto, reason) = match band.filter(|band| band.reachable) {
+        _ if line.is_some() => {
+            let line = line.unwrap_or_default();
+            let place = if confidence > line { "au-dessus de" } else { "sous" };
+            (confidence > line, format!("confiance {confidence:.3}, {place} la plus sûre des erreurs {line:.3}"))
+        }
         Some(band) => (
             confidence >= band.threshold,
             format!("bande : confiance {confidence:.3} {} la ligne {:.3}", if confidence >= band.threshold { "au-dessus de" } else { "sous" }, band.threshold),
@@ -252,71 +277,6 @@ pub fn min_rows(options: usize) -> usize {
     heads + cal
 }
 
-/// Arrondi au pair le plus proche, comme `round` de Python.
-fn round_half_even(value: f64) -> usize {
-    let floor = value.floor();
-    let diff = value - floor;
-    let rounded = if (diff - 0.5).abs() < 1e-12 {
-        if floor as i64 % 2 == 0 {
-            floor
-        } else {
-            floor + 1.0
-        }
-    } else {
-        value.round()
-    };
-    rounded.max(0.0) as usize
-}
-
-/// Partage déterministe des exemples (`VegaAgent._split`) : une part pour la calibration, prise dans chaque option en
-/// proportion, au moins dix en tout, et une par option qui en a deux. Rend (apprentissage, calibration), en indices.
-pub fn split(labels_of: &[usize]) -> (Vec<usize>, Vec<usize>) {
-    let mut order: Vec<usize> = Vec::new();
-    let mut by_label: std::collections::HashMap<usize, Vec<usize>> = std::collections::HashMap::new();
-    for (index, label) in labels_of.iter().enumerate() {
-        if !by_label.contains_key(label) {
-            order.push(*label);
-        }
-        by_label.entry(*label).or_default().push(index);
-    }
-    let n = labels_of.len();
-    let target = (n / 2).min(MIN_CALIBRATION_ROWS.max(round_half_even(n as f64 * CALIBRATION_SHARE)));
-    let mut take: std::collections::HashMap<usize, usize> = order.iter().map(|label| (*label, usize::from(by_label[label].len() >= 2))).collect();
-    let mut remaining = target as i64 - take.values().sum::<usize>() as i64;
-    let mut ranked = order.clone();
-    // Tri stable, par part proportionnelle restante décroissante.
-    ranked.sort_by(|a, b| {
-        let key = |label: &usize| -((by_label[label].len() as f64) * CALIBRATION_SHARE - take[label] as f64);
-        key(a).partial_cmp(&key(b)).unwrap_or(std::cmp::Ordering::Equal)
-    });
-    while remaining > 0 {
-        let mut moved = false;
-        for label in &ranked {
-            if remaining <= 0 {
-                break;
-            }
-            let limit = by_label[label].len() / 2;
-            let entry = take.get_mut(label).expect("option comptée");
-            if *entry < limit {
-                *entry += 1;
-                remaining -= 1;
-                moved = true;
-            }
-        }
-        if !moved {
-            break;
-        }
-    }
-    let (mut fit, mut cal) = (Vec::new(), Vec::new());
-    for label in &order {
-        let members = &by_label[label];
-        let k = take[label];
-        cal.extend(&members[members.len() - k..]);
-        fit.extend(&members[..members.len() - k]);
-    }
-    (fit, cal)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -336,11 +296,16 @@ mod tests {
     }
 
     #[test]
-    fn split_keeps_a_quarter_for_calibration() {
-        let labels: Vec<usize> = (0..72).map(|i| i % 8).collect();
-        let (fit, cal) = split(&labels);
-        assert_eq!(cal.len(), 18);
-        assert_eq!(fit.len(), 54);
+    fn a_sure_answer_is_above_every_mistake_that_would_act() {
+        let labels: Vec<String> = ["mails", "agenda", "alfred"].map(String::from).to_vec();
+        let mut rows: Vec<(Vec<f64>, usize)> = (0..12).map(|i| if i % 2 == 0 { (vec![0.9, 0.05, 0.05], 0) } else { (vec![0.05, 0.9, 0.05], 1) }).collect();
+        rows.push((vec![0.6, 0.3, 0.1], 1));
+        rows.push((vec![0.02, 0.03, 0.95], 0));
+        let calibration = calibrate(&labels, &rows).unwrap().above_mistakes(&rows, Some(2));
+        let line = calibration.line.unwrap();
+        assert!((line - rescale(&rows[12].0, calibration.temperature)[0]).abs() < 1e-9, "une erreur vers Alfred ne compte pas");
+        assert!(route(vec![0.9, 0.05, 0.05], None, None, Some(&calibration)).auto);
+        assert!(!route(vec![0.6, 0.3, 0.1], None, None, Some(&calibration)).auto);
     }
 
     #[test]
