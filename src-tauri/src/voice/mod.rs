@@ -704,7 +704,7 @@ pub(crate) async fn route_speech(state: &Arc<AppState>, also: Option<&str>) -> A
         Ok(())
     } else {
         Err(AppError::new(
-            "Pour parler dans la réunion, Alfred a besoin de sa propre voix, installée sur ce poste (Réglages › Voix › Voix d’Alfred).",
+            "Pour parler dans la réunion, Alfred a besoin de sa propre voix, installée sur ce poste (Réglages › Voix › Alfred parle).",
         ))
     }
 }
@@ -893,6 +893,10 @@ pub async fn handle(
         "voice.settings.set" => match arg::<VoiceConfig>(args, "config") {
             Ok(config) => {
                 let saved = (|| {
+                    // La voix d’Alfred choisie le reste jusqu’à son téléchargement, même sans carte graphique : la
+                    // lecture rend la voix qui sert, donc « qwen » ici est un choix.
+                    let wanted = (config.tts_backend == config::TTS_QWEN).then_some(config::TTS_QWEN);
+                    crate::ai_local::write_wanted(state, crate::ai_providers::Capability::Speech, wanted)?;
                     app_db::set_setting(
                         &*lock_db(state)?,
                         SETTING,
@@ -1055,6 +1059,20 @@ mod tests {
             .unwrap();
         assert_eq!(stored["language"], "en");
         assert_eq!(stored["readReplies"], false);
+    }
+
+    /// La voix choisie dans Réglages › Voix reste choisie, téléchargée ou non, avec ou sans carte graphique.
+    #[tokio::test]
+    async fn the_voice_chosen_in_the_settings_stays_chosen() {
+        let (state, _dir) = crate::clients::testing::test_state();
+        let wanted = || crate::ai_local::read_wanted(&state, crate::ai_providers::Capability::Speech);
+        for (backend, wish) in [(config::TTS_QWEN, Some("qwen")), (config::TTS_SYSTEM, None)] {
+            let config = json!({ "ttsBackend": backend });
+            handle(&state, "voice.settings.set", &json!({ "config": config })).await.unwrap().unwrap();
+            let stored = handle(&state, "voice.settings.get", &json!({})).await.unwrap().unwrap();
+            assert_eq!(stored["ttsBackend"], backend);
+            assert_eq!(wanted().as_deref(), wish);
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]

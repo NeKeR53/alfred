@@ -164,7 +164,7 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   const expected: Record<string, string> = {
     Agents: "Autonomie",
     Atelier: "Historique",
-    Menu: "Pages des Réglages",
+    Menu: "Masquées",
     Accès: "Accès accordés",
   };
   for (const [item, text] of Object.entries(expected)) {

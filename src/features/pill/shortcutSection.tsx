@@ -1,9 +1,10 @@
 /**
- * Réglages › Raccourcis, section « Pastille et voix » (AP-34) : les raccourcis globaux de la pastille, pris par le système
+ * Réglages › Raccourcis, colonne « Partout sur l’ordinateur » (AP-34) : les raccourcis globaux de la pastille, pris par le système
  * dès qu’ils sont changés. Tous se lisent en une commande ; la dernière valeur connue s’affiche d’abord. Pendant la
  * saisie des touches, le cœur les rend au système : sinon la combinaison pressée lancerait son action.
  */
-import { useEffect, useState } from "react";
+import { AudioLines, Bot, Mic, PenLine, Video } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Alert, type SettingsSection, Stack } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
@@ -35,13 +36,35 @@ export function usePillShortcuts() {
     void load();
   }, []);
 
+  /**
+   * Pose plusieurs raccourcis. Une touche peut passer d’une action à l’autre : toutes se libèrent d’abord, car le cœur
+   * refuse une touche déjà prise. Une action qui refuse n’arrête pas les autres ; la première raison est rejetée à la fin.
+   */
+  const movePillShortcuts = async (keys: PillKeys) => {
+    const ids = PILL_SHORTCUT_IDS.filter((id) => keys[id] !== undefined);
+    const failures: unknown[] = [];
+    const write = async (id: PillShortcutId, value: string) => {
+      await savePillShortcut(id, value).then(setShortcuts, (failure: unknown) => failures.push(failure));
+    };
+    for (const id of ids) await write(id, "");
+    for (const id of ids) if (keys[id]) await write(id, keys[id]);
+    if (failures.length) throw failures[0];
+  };
+
   /** Rejette si le cœur refuse : le raccourci affiché revient alors à sa valeur. */
   const save = async (id: PillShortcutId, keys: string | null) => {
     setShortcuts(await savePillShortcut(id, keys ?? ""));
   };
 
-  return { shortcuts, error, reload: load, save };
+  return { shortcuts, error, reload: load, save, move: movePillShortcuts };
 }
+
+/** Raccourcis à poser d’un coup : ceux d’origine, ou ceux d’avant. */
+export type PillKeys = Partial<Record<PillShortcutId, string>>;
+
+/** Les raccourcis qui ne sont pas ceux d’origine. */
+export const changedPillShortcuts = (shortcuts: PillShortcuts | undefined): PillShortcutId[] =>
+  shortcuts ? PILL_SHORTCUT_IDS.filter((id) => shortcuts[id].shortcut !== shortcuts[id].default) : [];
 
 /** L’action de la pastille qui a déjà cette combinaison, autre que `id` (`null` : toutes). */
 export function pillShortcutOwner(
@@ -50,8 +73,17 @@ export function pillShortcutOwner(
   shortcuts: PillShortcuts | undefined,
 ): string | undefined {
   const other = PILL_SHORTCUT_IDS.find((known) => known !== id && shortcuts?.[known].shortcut === keys);
-  return other ? messages().pill.shortcuts.actions[other].label : undefined;
+  return other ? messages().pill.shortcuts.actions[other] : undefined;
 }
+
+const ICONS: Record<PillShortcutId, ReactNode> = {
+  pill: <Mic aria-hidden="true" />,
+  dictate: <Mic aria-hidden="true" />,
+  write: <PenLine aria-hidden="true" />,
+  live: <AudioLines aria-hidden="true" />,
+  bar: <Bot aria-hidden="true" />,
+  meeting: <Video aria-hidden="true" />,
+};
 
 const onRecordingChange = (recording: boolean) => {
   // La saisie reste possible : au pire, une combinaison déjà active lance son action.
@@ -67,21 +99,20 @@ export function usePillShortcutSection(
 ): SettingsSection {
   const t = useT();
   const p = t.pill.shortcuts;
-  // Une seconde touche pour dicter ne se montre que si l’utilisateur en a choisi une (AP-71).
-  const shown = PILL_SHORTCUT_IDS.filter((id) => id !== "dictate" || shortcuts?.dictate.shortcut);
   // Chaque refus du système se dit : aucun ne cache l’autre.
   const refused = PILL_SHORTCUT_IDS.filter((id) => shortcuts?.[id].error);
   return {
     id: "pillShortcuts",
     title: p.title,
-    hint: p.description,
-    settings: shown.map((id) => {
+    hint: p.hint,
+    width: "half",
+    settings: PILL_SHORTCUT_IDS.map((id) => {
       const status = shortcuts?.[id];
       return {
         id: `pill-${id}`,
         type: "shortcut" as const,
-        label: p.actions[id].label,
-        description: p.actions[id].description,
+        label: p.actions[id],
+        icon: ICONS[id],
         value: status?.shortcut || null,
         ...(status ? { defaultValue: status.default || null } : {}),
         isDisabled: !status,
@@ -98,7 +129,7 @@ export function usePillShortcutSection(
     ) : refused.length ? (
       <Stack gap={8}>
         {refused.map((id) => (
-          <Alert key={id} tone="warning" title={p.notActive(p.actions[id].label)}>
+          <Alert key={id} tone="warning" title={p.notActive(p.actions[id])}>
             {shortcuts?.[id].error}
           </Alert>
         ))}

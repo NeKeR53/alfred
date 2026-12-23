@@ -15,10 +15,9 @@ vi.hoisted(() => {
 
 import { invoke, onNativeEvent } from "../../lib/native";
 import type { Commit, Snapshot } from "../../lib/types";
-import { useAppearanceStore } from "../../shell/appearance";
 import { useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { type Grant, useAppearanceSections, useHistoryRubric, useSpacesRubric } from "./SpaceSettings";
+import { type Grant, useHistoryRubric, useSpacesRubric } from "./SpaceSettings";
 import { pressRowAction, renderSections } from "./sections.test-helper";
 
 const renderGeneral = () => renderSections(useSpacesRubric, "Espaces de travail");
@@ -187,28 +186,6 @@ it("renomme l’espace de travail, montre son dossier, règle l’apparence et r
   await waitFor(() => expect(lastCall("files.reveal")).toEqual({ path: "/Users/test/Espaces de travail/Atelier" }));
   unmount();
 
-  // L’apparence est une rubrique à part : mode (comme l’ordinateur d’abord), densité, accent.
-  const appearance = renderSections(useAppearanceSections, "Apparence");
-  const mode = screen.getByRole("button", { name: /Mode/ });
-  expect(mode).toHaveTextContent("Comme l’ordinateur");
-  await user.click(mode);
-  await user.click(await screen.findByRole("option", { name: "Sombre" }));
-  expect(useShell.getState().theme).toBe("dark");
-  expect(lastCall("settings.set")).toEqual({ key: "appearance.theme", value: "dark" });
-  // La phrase « Le reste du thème est fixé » a laissé la place au choix du thème, de la langue et de la taille.
-  expect(
-    screen.getByRole("button", { name: /La langue, le thème et la taille du texte valent pour tous vos espaces/ }),
-  ).toBeInTheDocument();
-
-  await user.click(screen.getByRole("button", { name: /Couleur d’accent/ }));
-  await user.click(await screen.findByRole("option", { name: "Bleu-vert" }));
-  await waitFor(() => expect(useShell.getState().snapshot?.accent).toBe("teal"));
-  expect(lastCall("space.updateLayout")).toMatchObject({ accent: "teal" });
-  await user.click(screen.getByRole("button", { name: /Couleur d’accent/ }));
-  await user.click(await screen.findByRole("option", { name: "Par défaut" }));
-  await waitFor(() => expect(lastCall("space.updateLayout")).toMatchObject({ accent: null }));
-  appearance.unmount();
-
   // Changer d’espace : un espace récent s’ouvre en un clic, sans repasser par l’accueil.
   useShell.setState({
     recentSpaces: [
@@ -344,16 +321,4 @@ it("un historique vide le dit d’une phrase", async () => {
   history = [];
   renderHistory();
   expect(await screen.findByText("Aucun changement pour l’instant.")).toBeInTheDocument();
-});
-
-it("sans thème personnel, Apparence le dit d’une phrase", () => {
-  useAppearanceStore.setState({ userThemes: [], themesError: undefined });
-  const empty = renderSections(useAppearanceSections, "Apparence");
-  expect(screen.getByText("Aucun thème personnel pour l’instant.")).toBeInTheDocument();
-  empty.unmount();
-
-  useAppearanceStore.setState({ userThemes: undefined, themesError: "Dossier illisible" });
-  renderSections(useAppearanceSections, "Apparence");
-  expect(screen.getByText("Dossier illisible")).toBeInTheDocument();
-  expect(screen.queryByText("Aucun thème personnel pour l’instant.")).toBeNull();
 });

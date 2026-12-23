@@ -135,7 +135,7 @@ it("un micro de réunion absent ou une voix en panne laisse la réponse lisible,
   const user = userEvent.setup();
   render(<PillWindow />);
   const reason =
-    "Aucun micro de réunion : installez BlackHole (macOS) ou VB-Cable (Windows), puis choisissez-le dans Réglages › Voix › Micro de réunion.";
+    "Aucun micro de réunion : installez BlackHole (macOS) ou VB-Cable (Windows), puis choisissez-le dans Réglages › Voix › En réunion.";
   act(() => native.emit("pill:state", meeting("ready", { message: reason })));
   expect(await screen.findByText(reason)).toBeInTheDocument();
   expect(await within(card()).findByText(ANSWER)).toBeInTheDocument();

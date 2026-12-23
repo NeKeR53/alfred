@@ -40,9 +40,9 @@ import {
 /** Valeur du fournisseur « Service IA d’Alfred » dans la liste. */
 const ALFRED = "alfred";
 /** Option « un fichier de cet ordinateur » du modèle de dictée. */
-const FILE = "file";
+export const FILE = "file";
 /** Kokoro, une voix dont les fichiers s’indiquent à la main. */
-const KOKORO = "kokoro";
+export const KOKORO = "kokoro";
 
 /** Où une configuration est rangée : le réglage d’une fonctionnalité, ou celui d’un module. */
 export interface Target {
@@ -134,33 +134,41 @@ async function askLocalModel(
   });
   if (!values) return false;
   if (values.model === KOKORO) return configureKokoro(openForm, local);
-  if (values.model === FILE) {
-    const file = await openForm({
-      title: t.fileTitle,
-      description: t.fileDescription,
-      submitLabel: t.save,
-      fields: [
-        {
-          name: "path",
-          label: t.filePath,
-          isRequired: true,
-          placeholder: "~/models/ggml-large-v3-turbo.bin",
-          autoComplete: "off",
-        },
-      ],
-      onSubmit: async (entered) => {
-        await save();
-        await chooseLocalModel(target.capability, FILE, String(entered.path));
-        notify({ title: t.fileSaved, tone: "success" });
-      },
-    });
-    return Boolean(file);
-  }
+  if (values.model === FILE) return configureFile(openForm, target.capability, save);
   return true;
 }
 
+/** Un fichier de modèle déjà sur cet ordinateur, indiqué par son chemin (dictée). */
+export async function configureFile(
+  openForm: OpenFormFunction,
+  capability: string,
+  save: () => Promise<void> = async () => {},
+): Promise<boolean> {
+  const t = messages().aiModels.configure;
+  const file = await openForm({
+    title: t.fileTitle,
+    description: t.fileDescription,
+    submitLabel: t.save,
+    fields: [
+      {
+        name: "path",
+        label: t.filePath,
+        isRequired: true,
+        placeholder: "~/models/ggml-large-v3-turbo.bin",
+        autoComplete: "off",
+      },
+    ],
+    onSubmit: async (entered) => {
+      await save();
+      await chooseLocalModel(capability, FILE, String(entered.path));
+      notify({ title: t.fileSaved, tone: "success" });
+    },
+  });
+  return Boolean(file);
+}
+
 /** Kokoro : ses fichiers, indiqués à la main (rien à télécharger par Alfred). */
-async function configureKokoro(openForm: OpenFormFunction, local: LocalModels): Promise<boolean> {
+export async function configureKokoro(openForm: OpenFormFunction, local: LocalModels): Promise<boolean> {
   const paths = local.kokoro;
   const t = messages().aiModels.configure;
   const values = await openForm({
@@ -207,7 +215,7 @@ async function configureKokoro(openForm: OpenFormFunction, local: LocalModels): 
 }
 
 /** Ce qu’il faut pour appeler une API. */
-interface Api {
+export interface Api {
   baseUrl: string;
   key: string;
 }
@@ -418,6 +426,51 @@ async function configureApi(
   );
 }
 
+/** Range l’API d’une fonctionnalité, son modèle, et la clé saisie s’il y en a une. */
+export const saveOnline = (feature: FeatureStatus, api: Api, model: string) =>
+  setProvider({
+    capability: feature.capability,
+    mode: "remote",
+    remote: { baseUrl: api.baseUrl, model, voice: feature.voice },
+    ...(api.key ? { key: api.key } : {}),
+  });
+
+/** Les étapes API d’une fonctionnalité : toute adresse, le service d’Alfred compris. */
+export const configureOnline = (openForm: OpenFormFunction, feature: FeatureStatus, label: string) =>
+  configureApi(
+    openForm,
+    { capability: feature.capability, label },
+    { baseUrl: feature.baseUrl, model: feature.model, hasKey: feature.hasKey },
+    feature.service?.name ?? null,
+    async () => {
+      await setProvider({ capability: feature.capability, mode: "managed" });
+    },
+    async (api, model) => {
+      await saveOnline(feature, api, model);
+    },
+  );
+
+/** Le modèle d’une API déjà jointe, dans sa liste ou saisi ; essayé avant d’être rangé. Faux : modale fermée. */
+export function chooseOnlineModel(
+  openForm: OpenFormFunction,
+  feature: FeatureStatus,
+  label: string,
+  api: Api,
+  models: ModelList,
+): Promise<boolean> {
+  const t = messages().aiModels.configure;
+  const provider = providerName(api.baseUrl);
+  return askRemoteModel(openForm, t.modelAtTitle(label, provider), models, feature.model, async (model) => {
+    await tryOnline(feature.capability, api, model);
+    await saveOnline(feature, api, model);
+    notify({ title: t.savedAt(label, model, provider), tone: "success" });
+  });
+}
+
+/** Essaie une API et son modèle ; lève l’erreur du service. */
+export const tryOnline = (capability: string, api: Api, model: string) =>
+  tried({ capability, mode: "remote", baseUrl: api.baseUrl, model, key: api.key || undefined });
+
 /** Configure une fonctionnalité : comme le réglage par défaut, sur cet ordinateur (un modèle), ou par son API. */
 export async function configureFeature(
   openForm: OpenFormFunction,
@@ -474,22 +527,10 @@ export async function configureFeature(
     notify({ title: t.savedDefault(feature.label), tone: "success" });
     return;
   }
-  await configureApi(
+  await configureOnline(
     openForm,
-    target,
-    { baseUrl: feature.baseUrl, model: feature.model, hasKey: feature.hasKey },
-    service,
-    async () => {
-      await setProvider({ capability: feature.capability, mode: "managed" });
-    },
-    async (api, model) => {
-      await setProvider({
-        capability: feature.capability,
-        mode: "remote",
-        remote: { baseUrl: api.baseUrl, model, voice: feature.voice },
-        ...(api.key ? { key: api.key } : {}),
-      });
-    },
+    service && feature.service ? { ...feature, service: { ...feature.service, name: service } } : feature,
+    feature.label,
   );
 }
 

@@ -31,11 +31,32 @@ rubriques, en quatre groupes : Vous, Alfred, le nom de l’espace, Ordinateur. �
 - **Nombre à voir** : à côté du nom, seulement ce qui attend un geste (`counts.ts`), lu en mémoire. Les anciennes
   phrases d’état des rubriques disparaissent.
 - **Échap** : la première vide la recherche, la suivante ferme les Réglages.
-- **Provisoire** : « Conversation à la voix » reste dans « Système », et l’ordre des pages de réglages dans « Menu »,
-  jusqu’au lot A2.
 
 `tests/settingsRubrics.test.tsx` contrôle que chaque réglage trouvé par la recherche existe dans sa rubrique, et que
 chaque vue s’affiche quand le cœur ne répond jamais.
+
+## Décisions du 2026-12-23 : Apparence, Menu, Voix, Raccourcis (lot A2)
+
+Le groupe « Vous » est à la forme de la maquette (socle-ui 9.4.0).
+
+- **Apparence** : une couleur d’accent libre s’écrit au fil du choix, une écriture à la fois ; la dernière couleur gagne.
+  La taille du texte s’applique quand le curseur est lâché. Un thème à soi se copie, s’exporte et se supprime dans sa
+  fenêtre.
+- **Menu** : deux listes, « Dans le menu » et « Masquées ». L’ordre des pages placées dans les Réglages ne se règle plus.
+  L’historique d’une page reste dans le menu de son onglet.
+- **Voix, trois onglets** : « Alfred parle », « Vous parlez » (dictée, silences, conversation à la voix, venue de
+  « Système ») et « En réunion ». La liste des voix de l’ordinateur se lit seulement quand cette voix est choisie.
+- **Voix à soi** : l’enregistrement reste connu quand Alfred reprend sa voix (`qwenOwnReference`). Alfred n’enregistre pas
+  lui-même cet extrait : il s’ouvre depuis un fichier.
+- **Voix d’Alfred choisie sans carte graphique** : elle reste choisie jusqu’à son téléchargement (`voice.settings.set`
+  retient la demande), comme dans « Modèles ».
+- **Ici ou en ligne** : une seule ligne et un seul état (`src/features/aiModels/works.tsx`). « En ligne » ne remplace
+  « ici » qu’après un essai réussi. Une clé connue n’est pas redemandée. Le retour garde le service et le modèle. La liste
+  des modèles du service se lit seulement sur demande (« Autres modèles… »).
+- **Chemin de chargement** : la dernière valeur connue s’affiche d’abord. La voix, les services et les modèles locaux se
+  lisent ensuite, en parallèle. Le micro de réunion se lit à part, dans son onglet.
+- **Panne** : un réglage refusé revient à sa valeur et un message le dit. Un état illisible se dit en haut de la rubrique,
+  avec « Réessayer ».
 
 Ce qui suit est l’audit du 2026-12-01.
 

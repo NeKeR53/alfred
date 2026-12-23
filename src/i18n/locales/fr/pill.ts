@@ -69,63 +69,31 @@ export const pill = {
     stopFailed: "L’activité n’a pas pu être arrêtée.",
   },
   shortcuts: {
-    title: "Pastille et voix",
-    description:
-      "Partout sur l’ordinateur, même quand Alfred est caché. Cliquez sur un raccourci, puis appuyez sur les touches.",
+    title: "Partout sur l’ordinateur",
+    hint: "Même quand Alfred est caché. Pour dicter, tenez la touche et parlez, puis relâchez. Ou appuyez une fois pour commencer, une fois pour envoyer. Échap annule.",
     notRead: "Les raccourcis de la pastille n’ont pas pu être lus",
     notActive: (label: string) => `Le raccourci « ${label} » n’est pas actif`,
     actions: {
-      pill: {
-        label: "Dicter à Alfred",
-        description:
-          "Maintenu : parlez, puis relâchez pour envoyer. Appui court : le micro s’ouvre, un second appui envoie. Échap annule.",
-      },
-      dictate: {
-        label: "Dicter à Alfred, autre touche",
-        description:
-          "Maintenu : parlez, puis relâchez pour envoyer. Appui court : le micro s’ouvre, un second appui envoie. Échap annule.",
-      },
-      write: { label: "Écrire à Alfred", description: "La pastille s’ouvre, prête pour la saisie au clavier." },
-      live: {
-        label: "Parler en continu",
-        description: "La conversation à la voix commence ; un second appui ou Échap la finit.",
-      },
-      bar: {
-        label: "Voir les agents",
-        description:
-          "Les agents s’ouvrent à côté de l’icône d’Alfred, avec ce qu’ils font. Un second appui les referme.",
-      },
-      meeting: {
-        label: "Répondre en réunion",
-        description:
-          "Pendant une réunion enregistrée par Alfred : il repère la question posée et prépare une réponse courte. « Dire » la fait entendre dans la réunion, à sa voix et en son nom. Un second appui ou Échap annule.",
-      },
+      pill: "Dicter à Alfred",
+      dictate: "Dicter, autre touche",
+      write: "Écrire à Alfred",
+      live: "Parler en continu",
+      bar: "Voir les agents",
+      meeting: "Répondre en réunion",
     },
   },
   settings: {
     live: "Conversation à la voix",
     liveDescription:
       "Appuyez sur le raccourci « Parler en continu », ou choisissez-le dans le menu de l’icône : parlez, Alfred répond à voix haute puis vous réécoute. « C’est bon », Échap ou le raccourci finissent.",
-    liveSilence: "Fin d’une phrase",
-    liveSilenceDescription: "Le silence après lequel votre phrase part à Alfred.",
-    liveIdle: "Arrêt sans parole",
-    liveIdleDescription: "La conversation se termine quand personne ne parle pendant ce temps.",
-    liveBargeIn: "Couper Alfred en parlant",
-    liveBargeInDescription:
-      "Au casque seulement : sans casque, le micro entendrait Alfred. Sinon, « Arrêter la voix » dans la pastille.",
+    liveIdle: "Elle s’arrête si personne ne parle",
+    liveBargeIn: "Couper Alfred en parlant, avec un casque",
     liveNotRead: "Les réglages de la conversation à la voix n’ont pas pu être lus",
-    liveSilences: {
-      "600": "0,6 seconde",
-      "800": "0,8 seconde",
-      "900": "0,9 seconde",
-      "1200": "1,2 seconde",
-      "1600": "1,6 seconde",
-    },
     liveIdles: {
-      "15": "15 secondes",
-      "30": "30 secondes",
-      "60": "1 minute",
-      "120": "2 minutes",
+      "15": "15 s",
+      "30": "30 s",
+      "60": "1 min",
+      "120": "2 min",
       "0": "Jamais",
     },
   },

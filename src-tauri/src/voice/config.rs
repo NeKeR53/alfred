@@ -45,6 +45,8 @@ pub struct VoiceConfig {
     pub qwen_codec: Option<PathBuf>,
     /// Échantillon de la voix à cloner ; absent : la voix d'Alfred, fournie avec l'application.
     pub qwen_reference: Option<PathBuf>,
+    /// L'enregistrement de l'utilisateur, gardé quand Alfred reprend sa voix : il se retrouve en un clic.
+    pub qwen_own_reference: Option<PathBuf>,
     /// Texte exact de l'échantillon.
     pub qwen_reference_text: String,
     pub partial_interval_ms: u64,
@@ -82,6 +84,7 @@ impl Default for VoiceConfig {
             qwen_talker: None,
             qwen_codec: None,
             qwen_reference: None,
+            qwen_own_reference: None,
             qwen_reference_text: ALFRED_REFERENCE_TEXT.into(),
             partial_interval_ms: 700,
             read_replies: true,

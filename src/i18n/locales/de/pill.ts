@@ -69,63 +69,31 @@ export const pill = {
     stopFailed: "Die Aktivität konnte nicht gestoppt werden.",
   },
   shortcuts: {
-    title: "Blase und Stimme",
-    description:
-      "Überall auf dem Computer, auch wenn Alfred ausgeblendet ist. Klicken Sie auf ein Kürzel und drücken Sie dann die Tasten.",
+    title: "Überall auf dem Computer",
+    hint: "Auch wenn Alfred ausgeblendet ist. Zum Diktieren die Taste halten, sprechen, dann loslassen. Oder einmal drücken zum Starten, einmal zum Senden. Esc bricht ab.",
     notRead: "Die Tastenkürzel der Blase konnten nicht gelesen werden",
     notActive: (label: string) => `Das Tastenkürzel „${label}“ ist nicht aktiv`,
     actions: {
-      pill: {
-        label: "Alfred diktieren",
-        description:
-          "Gedrückt halten: sprechen, loslassen zum Senden. Kurz drücken: Das Mikrofon öffnet sich, ein zweiter Druck sendet. Esc bricht ab.",
-      },
-      dictate: {
-        label: "Alfred diktieren, andere Taste",
-        description:
-          "Gedrückt halten: sprechen, loslassen zum Senden. Kurz drücken: Das Mikrofon öffnet sich, ein zweiter Druck sendet. Esc bricht ab.",
-      },
-      write: { label: "Alfred schreiben", description: "Die Blase öffnet sich, bereit zum Tippen." },
-      live: {
-        label: "Fortlaufend sprechen",
-        description: "Das Sprachgespräch beginnt; ein zweiter Druck oder Esc beendet es.",
-      },
-      bar: {
-        label: "Agenten zeigen",
-        description:
-          "Die Agenten öffnen sich neben dem Symbol von Alfred, mit dem, was sie tun. Ein zweiter Druck schließt sie.",
-      },
-      meeting: {
-        label: "In der Besprechung antworten",
-        description:
-          "Während einer von Alfred aufgezeichneten Besprechung: Er erkennt die gestellte Frage und bereitet eine kurze Antwort vor. „Sagen“ spielt sie in der Besprechung ab, mit seiner Stimme und in seinem Namen. Ein zweiter Druck oder Esc bricht ab.",
-      },
+      pill: "Alfred diktieren",
+      dictate: "Diktieren, andere Taste",
+      write: "Alfred schreiben",
+      live: "Fortlaufend sprechen",
+      bar: "Agenten zeigen",
+      meeting: "In der Besprechung antworten",
     },
   },
   settings: {
     live: "Sprachgespräch",
     liveDescription:
       "Drücken Sie das Tastenkürzel „Fortlaufend sprechen“ oder wählen Sie es im Symbolmenü: Sprechen Sie, Alfred antwortet laut und hört dann wieder zu. „Das ist alles“, Esc oder das Tastenkürzel beenden.",
-    liveSilence: "Ende eines Satzes",
-    liveSilenceDescription: "Die Stille, nach der Ihr Satz an Alfred geht.",
-    liveIdle: "Stopp ohne Sprache",
-    liveIdleDescription: "Das Gespräch endet, wenn so lange niemand spricht.",
-    liveBargeIn: "Alfred durch Sprechen unterbrechen",
-    liveBargeInDescription:
-      "Nur mit Kopfhörer: ohne ihn würde das Mikrofon Alfred hören. Sonst „Stimme stoppen“ in der Blase.",
+    liveIdle: "Es endet, wenn niemand spricht",
+    liveBargeIn: "Alfred durch Sprechen unterbrechen, mit Kopfhörer",
     liveNotRead: "Die Einstellungen des Sprachgesprächs konnten nicht gelesen werden",
-    liveSilences: {
-      "600": "0,6 Sekunden",
-      "800": "0,8 Sekunden",
-      "900": "0,9 Sekunden",
-      "1200": "1,2 Sekunden",
-      "1600": "1,6 Sekunden",
-    },
     liveIdles: {
-      "15": "15 Sekunden",
-      "30": "30 Sekunden",
-      "60": "1 Minute",
-      "120": "2 Minuten",
+      "15": "15 s",
+      "30": "30 s",
+      "60": "1 min",
+      "120": "2 min",
       "0": "Nie",
     },
   },
