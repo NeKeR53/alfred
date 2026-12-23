@@ -7,11 +7,11 @@ Un service ne s’appelle que par les fonctions de son connecteur. Une page ne j
 
 1. `alfred space_overview` une fois : un module détient-il déjà ce client, et l’état voulu (`states`) ? Si oui, déclare `requires` sur lui dans ton `module.json` et passe à l’étape 6.
 2. Le module : un module à toi qui a déjà une page, ou un nouveau `modules/<id>/module.json` (`{"id":"todoist","name":"Todoist","version":"0.1.0","description":"…"}`).
-3. Le client, en un appel : `alfred declare_client --json -` avec `create: true`. Recopie la même description, sans secret, dans `clients` du `module.json` (le besoin du module). Tu décris l’adresse et la façon de se connecter (`methods`) ; l’utilisateur ajoute son compte.
+3. Le client, en un appel : `alfred declare_client --json -` avec `create: true`. Recopie la même description, sans secret, dans `clients` du `module.json` (le besoin du module). L’utilisateur ajoute son compte.
 4. L’état et sa lecture : ajoute l’état à `states` du `module.json` (`id`, `description`, `schema`, `refresh`, `maxAge`), puis `alfred declare_function --json -` (lecture : `effect: "read"`, `state`, `uses.clients`, un test, un exemple), puis écris le fichier rendu par `file`.
 5. `alfred grant_access --to "<module>/*" --client <client>`.
-6. La page s’abonne : `const taches = useAlfredState<Tache[]>("<module>/<etat>")` (`alfred guide page` pour la page).
-7. `alfred check --module <module>`. Sans compte relié, `userActions` le dit : termine par `alfred open_onboarding --module <module>`, et dis à l’utilisateur ce qu’il trouvera dans le panneau.
+6. La page s’abonne (`alfred guide page`) : `const taches = useAlfredState<Tache[]>("<module>/<etat>")`, puis `rows={taches.data} isLoading={taches.refreshing} hasError={Boolean(taches.error)} onRetry={() => void taches.refresh()}` sur `ListPage`.
+7. `alfred check --module <module>`. Sans compte relié, `userActions` le dit : termine par `alfred open_onboarding --module <module>`.
 
 ## Exemple complet (Todoist, jeton d’API)
 
@@ -48,12 +48,15 @@ EOF
 import { client } from "@alfred/sdk";
 
 export default async function () {
-  const { body } = await client("todoist").get<{ id: string; content: string; due?: { date: string } }[]>("/rest/v2/tasks");
-  return body.map((t) => ({ id: t.id, titre: t.content, echeance: t.due?.date ?? null }));
+  const reponse = await client("todoist").get<{ id: string; content: string; due?: { date: string } }[]>("/rest/v2/tasks");
+  if (!reponse.ok) throw new Error(`Todoist a répondu ${reponse.status}.`);
+  return reponse.body.map((t) => ({ id: t.id, titre: t.content, echeance: t.due?.date ?? null }));
 }
 ```
 
-Puis `alfred grant_access --to "todoist/*" --client todoist`, `alfred check --module todoist`, `alfred open_onboarding --module todoist`.
+`client(id)` : `get(chemin, paramètres)`, `post`, `put`, `patch(chemin, corps)`, `delete(chemin)` ; rend `{ status, ok, body }`. Une erreur HTTP ne lève rien : teste `ok`.
+
+Puis les étapes 5 à 7.
 
 ## L’utilisateur donne sa clé
 
@@ -62,11 +65,11 @@ Range-la, puis relie-la : le client est prêt sans rien lui demander. `entry` es
 ```
 alfred vault_store --json '{"label": "Clé Météo", "kind": "token", "secrets": {"value": "<la clé>"}}'
 alfred declare_client --json '{"create": true, "client": {"id": "meteo", "label": "Météo", "baseUrl": "https://api.exemple.fr", "auth": {"type": "apiKey", "header": "X-Api-Key", "secret": "<entry>"}, "testPath": "/compte"}}'
-alfred validate_client meteo
+alfred validate_client meteo --path "/previsions"
 ```
 
-`type` : `apiKey` (`header`, ou `queryParam`) ou `bearer`. Un jeton du poste (`gh auth token`) : `fromCommand` à la place de `secrets`. La clé n’est écrite dans aucun fichier.
+`type` : `apiKey` (`header`, ou `queryParam`) ou `bearer`. Un jeton du poste (`gh auth token`) : `fromCommand` à la place de `secrets`. La clé n’est écrite dans aucun fichier. `reply` montre la vraie réponse de `path` : recopie ses champs et leurs types dans `output`.
 
 ## Pour aller plus loin
 
-- OAuth 2, plusieurs comptes, quotas : `docs/alfred/guides/service.md`. `client(id)` : `docs/alfred/sections/SDK-6.md`. États : `docs/alfred/sections/SDK-3.md`.
+- OAuth 2, plusieurs comptes, quotas : `docs/alfred/guides/service.md`. Fichiers, flux, cache d’un client : `docs/alfred/sections/SDK-6.md`. États : `docs/alfred/sections/SDK-3.md`.

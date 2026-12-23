@@ -14,13 +14,14 @@ const PLACEMENT: &str = include_str!("../../docs/espace/PLACEMENT.md");
 const GUIDE: &str = include_str!("../../docs/espace/AGENTS.md");
 const SDK: &str = include_str!("../../docs/espace/SDK.md");
 /// Parties du guide lues à la demande : `AGENTS.md`, chargé d’office par chaque harnais, reste court et y renvoie.
-const GUIDES: [(&str, &str); 8] = [
+const GUIDES: [(&str, &str); 9] = [
     ("regles-page.md", include_str!("../../docs/espace/guides/regles-page.md")),
     ("page.md", include_str!("../../docs/espace/guides/page.md")),
     ("service.md", include_str!("../../docs/espace/guides/service.md")),
     ("fonction.md", include_str!("../../docs/espace/guides/fonction.md")),
     ("donnees.md", include_str!("../../docs/espace/guides/donnees.md")),
     ("module-json.md", include_str!("../../docs/espace/guides/module-json.md")),
+    ("module-json-plus.md", include_str!("../../docs/espace/guides/module-json-plus.md")),
     ("conversations.md", include_str!("../../docs/espace/guides/conversations.md")),
     ("theme.md", include_str!("../../docs/espace/guides/theme.md")),
 ];

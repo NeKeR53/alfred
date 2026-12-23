@@ -39,6 +39,13 @@ composer ses pages. Mesures faites avec le banc (`scripts/banc/README.md`), sur 
 - **Trompeur.** `check` annonçait une « bande vide » de 214 px sur une page juste, et la capture montrait ce vide. Le
   socle ne met pas en page une section hors de l’écran (D-573) ; dans le cadre invisible, chacune comptait 240 px. Un
   agent refaisait alors une page qui était bonne. L’examen et la capture dessinent maintenant toute la page.
+- **Trop lourd.** Relier un service faisait lire 25 000 jetons : `module-json.md` (23 Ko, dont deux tiers de cas rares) et
+  les sections 3 et 6 du SDK, pour un `get`. Les cas rares ont leur guide (`module-json-plus.md`) ; la marche « Relier
+  un service » donne l’appel, son retour et le piège du statut HTTP.
+- **Deviné.** Le modèle déclarait la sortie d’un service avant d’avoir vu une réponse, puis recommençait.
+  `validate_client` avec `path` rend maintenant un extrait de la vraie réponse.
+- **Approximatif.** Après `declare_function`, l’essai proposé disait `api.module.fonction` ; le modèle écrivait
+  `api.guichet.lister-billets`, une soustraction. L’outil donne maintenant l’appel exact (`api.guichet.listerBillets`).
 - **Trop tôt.** Juste après l’écriture d’un `module.json`, l’examen disait que la page n’existait pas. Il relit
   l’espace avant de conclure.
 

@@ -871,6 +871,12 @@ fn shape(answer: Value, calls: &[String], ms: u64) -> AppResult<Value> {
     Ok(shown)
 }
 
+/// Appel exact d’une fonction dans un script : `suivi-projets/lister-taches` → `api.suiviProjets.listerTaches`.
+pub fn call_of(reference: &str) -> String {
+    let (module, name) = reference.split_once('/').unwrap_or((reference, ""));
+    format!("api.{}.{}", ident(module), ident(name))
+}
+
 /// Fonction visée par `api.module.fonction` (noms d’API ou identifiants) ou par `api.call("module/fonction")`.
 fn resolve<'a>(functions: &'a [ResolvedFunction], args: &Value) -> AppResult<&'a ResolvedFunction> {
     let (module, name) = match args.get("function").and_then(Value::as_str) {
@@ -1455,6 +1461,7 @@ mod tests {
         assert_eq!(ts_type(&json!({}), false), "unknown");
         assert_eq!(ident("list-tickets"), "listTickets");
         assert_eq!(ident("mes-scripts"), "mesScripts");
+        assert_eq!(call_of("guichet/lister-billets"), "api.guichet.listerBillets");
     }
 
     #[test]

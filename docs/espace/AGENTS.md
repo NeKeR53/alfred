@@ -107,7 +107,7 @@ Hors de cette liste : `alfred guide "<la demande en quelques mots>"` rend la plu
 - Une conversation d’agent dans une page → `page.md`
 - L’IA dans une page (`ai.decide`, `ai.oneShot`, conversation) → `SDK-7.md`
 - Un calcul Python et sa progression → `SDK-19.md`
-- Les fichiers de l’espace, la forme de `module.json` → `module-json.md`
+- Les fichiers de l’espace, la forme de `module.json` → `module-json.md` ; `cli`, `skill`, page agent, configuration d’un module partagé → `module-json-plus.md`
 - Une conversation lancée par une page, `wait_for_event`, la délégation, le git de l’espace → `conversations.md`
 - Un thème → `theme.md`
 - Un bug (page qui plante ou affiche mal, fonction ou automatisation qui échoue) → `alfred guide deboguer` ; les preuves : `verify`, `page_logs`, `read_journal` (section 5)

@@ -13,7 +13,7 @@ Elle n’a que `check`, `db_schema`, `db_query`, `wait_for_event` et `cancel_wai
 
 ## Conversation d’une page
 
-L’utilisateur y parle lui-même, dans une page agent (`agent`, guides/module-json.md) ou dans une conversation qu’une page a placée (`agents.create`). Tu suis la consigne de la page, puis ses messages. Tu n’as que les fonctions choisies par la page (`alfred api` les liste) et `alfred plan` ; `alfred call module/fonction --champ "valeur"` en appelle une, dans tous les terminaux : ni `check`, ni base, ni états, ni autres lectures du module. Tu ne construis rien dans l’espace. Cite les fichiers par un lien vers leur chemin.
+L’utilisateur y parle lui-même, dans une page agent (`agent`, guides/module-json-plus.md) ou dans une conversation qu’une page a placée (`agents.create`). Tu suis la consigne de la page, puis ses messages. Tu n’as que les fonctions choisies par la page (`alfred api` les liste) et `alfred plan` ; `alfred call module/fonction --champ "valeur"` en appelle une, dans tous les terminaux : ni `check`, ni base, ni états, ni autres lectures du module. Tu ne construis rien dans l’espace. Cite les fichiers par un lien vers leur chemin.
 
 Avant chaque session, Alfred relit `module.json`, l’accord de l’utilisateur et le dossier accordé, puis refixe le périmètre. Le harnais, le modèle, l’autonomie ou le dossier que l’utilisateur choisit dans la saisie ne changent jamais les fonctions permises. Une conversation reprise (« Repartir d’ici ») repasse par le même contrôle. Si la page disparaît, la conversation ne repart pas.
 
