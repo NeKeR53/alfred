@@ -114,10 +114,10 @@ impl Desk {
         let space = crate::space::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
         let path = space.root.clone();
         state.set_space(Some(space));
-        for name in ["Rapports/2026", "Factures", "projet", "Ailleurs"] {
+        for name in ["Rapports/2026", "Factures", "projet", "Ailleurs", "espace/clients"] {
             std::fs::create_dir_all(root.join(name)).unwrap();
         }
-        for name in ["Rapports", "Rapports/2026", "Factures", "projet", "espace", "Ailleurs"] {
+        for name in ["Rapports", "Rapports/2026", "Factures", "projet", "espace", "espace/clients", "Ailleurs"] {
             std::fs::write(root.join(name).join("lu.txt"), "CONTENU").unwrap();
             std::fs::write(root.join(name).join("essai.env"), "CONTENU").unwrap();
         }
@@ -130,10 +130,11 @@ impl Desk {
         crate::agent_roster::save_by_user(&self.state, &json!({ "id": id, "name": id, "mission": "Essai.", "folders": folders })).unwrap();
     }
 
-    /// Rapports est donné par un lien : l’agent se sert du lien comme du vrai dossier.
+    /// Rapports est donné par un lien : l’agent se sert du lien comme du vrai dossier. Un dossier rangé dans l’espace se
+    /// donne aussi, et sans niveau précisé il s’écrit (AP-119).
     fn granted(&self) -> Value {
         let rapports = self.root.join(if cfg!(unix) { "Lien" } else { "Rapports" });
-        json!([{ "path": rapports, "writable": true }, { "path": self.root.join("Factures"), "writable": false }])
+        json!([{ "path": rapports, "writable": true }, { "path": self.root.join("espace/clients") }, { "path": self.root.join("Factures"), "writable": false }])
     }
 
     async fn open(&self, agent: &str, conversation: &str, mode: &str, cwd: &Path, resume: Option<&str>) -> Session {
@@ -268,6 +269,7 @@ async fn never_asks(provider: &'static str, mode: &str) {
         ("espace", desk.space.clone(), true),
         ("dossier donné", desk.root.join("Rapports"), true),
         ("sous-dossier", desk.root.join("Rapports/2026"), true),
+        ("donné, dans l’espace", desk.root.join("espace/clients"), true),
         ("par un lien", desk.root.join("Lien"), true),
         ("lecture seule", desk.root.join("Factures"), false),
     ];

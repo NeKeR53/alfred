@@ -4,14 +4,16 @@
 //! - **Où** : dans la base d’Alfred (table `agent_folders`), propres au poste, comme les dossiers des modules
 //!   (`folders.rs`) ; jamais dans l’espace, que l’agent pourrait écrire. Une fiche qui passe d’un poste à l’autre n’emporte
 //!   pas ses dossiers.
-//! - **Niveau** : lecture seule (par défaut) ou lecture et écriture, dossier par dossier.
+//! - **Niveau** : lecture et écriture (d’office, AP-119) ou lecture seule, dossier par dossier.
+//! - **Donnés** sur la fiche, par Alfred ou Builder à la création d’un agent (`propose_agent`, champ `folders`), ou par la
+//!   carte de `request_folder` : tous dans la même liste. Un dossier devenu introuvable y reste, et la fiche le dit.
 //! - **Imposés à chaque harnais** à l’ouverture de la session (`agent_skill_fence::skill_fence` les met dans la clôture) :
 //!   Claude (`--add-dir`, `Edit` refusé et `denyWrite` du bac à sable pour la lecture seule), Codex (entrées `read` et
 //!   `write` du profil de permissions), OpenCode (`external_directory`, `edit` refusé, bac à sable du serveur).
 //! - **Demandés par l’agent** (`request_folder`) : une carte d’accord dans la conversation, doublée dans la pastille ;
-//!   l’accord ajoute le dossier à la fiche, en lecture seule sauf demande d’écriture.
-//! - **Refusés** avec un message clair : la racine d’un disque, le dossier personnel entier, ce qui contient l’espace ou
-//!   les données d’Alfred (`folders::refuse_reserved`), un dossier d’un autre utilisateur du poste, un dossier illisible,
+//!   l’accord ajoute le dossier à la fiche, en lecture et écriture sauf `write: false`.
+//! - **Refusés** avec un message clair : la racine d’un disque, le dossier personnel entier, ce qui contient les
+//!   données d’Alfred (`folders::refuse_reserved`), un dossier d’un autre utilisateur du poste, un dossier illisible,
 //!   un lecteur réseau sous Windows (le bac à sable des agents ne l’atteint pas).
 //! - **Outils du cœur** : aucun confinement (AP-101). `read_document`, `look_at_image` et les autres lisent le chemin
 //!   donné ; ce que l’agent atteint, le mode de son harnais le décide.
@@ -46,7 +48,7 @@ pub struct GrantedFolder {
     /// Lecture et écriture ; sinon lecture seule.
     pub writable: bool,
     pub granted_at: String,
-    /// `user` (fiche, Réglages) ou `request` (accord donné à une demande de l’agent).
+    /// `user` (fiche, Réglages, demande faite à Alfred) ou `request` (accord donné à une demande de l’agent).
     pub granted_by: String,
 }
 
@@ -212,23 +214,32 @@ pub fn grantable(state: &AppState, path: &str) -> AppResult<PathBuf> {
     Ok(shown)
 }
 
-/// Un dossier voulu par la fiche : chemin et niveau.
+/// Un dossier voulu par la fiche : chemin et niveau, lecture et écriture sans précision (AP-119).
 #[derive(Debug, Clone, Deserialize)]
 pub struct Wanted {
     pub path: String,
-    #[serde(default)]
+    #[serde(default = "yes")]
     pub writable: bool,
 }
 
+fn yes() -> bool {
+    true
+}
+
 /// Vérifie une liste de dossiers avant d’écrire quoi que ce soit (fiche enregistrée d’un coup) : chemins résolus, sans
-/// doublon (un dossier donné deux fois l’est en écriture si l’une des deux le permet).
-pub fn checked_all(state: &AppState, wanted: &[Wanted]) -> AppResult<Vec<(PathBuf, bool)>> {
+/// doublon (un dossier donné deux fois l’est en écriture si l’une des deux le permet). Un dossier déjà sur la fiche
+/// d’`agent` y reste sans être relu : débranché, il ne fait pas refuser les autres.
+pub fn checked_all(state: &AppState, agent: Option<&str>, wanted: &[Wanted]) -> AppResult<Vec<(PathBuf, bool)>> {
     if wanted.len() > MAX_FOLDERS {
         return Err(AppError::new(format!("{MAX_FOLDERS} dossiers au plus par agent.")));
     }
+    let known = agent.map(|agent| list(state, agent)).transpose()?.unwrap_or_default();
     let mut checked: Vec<(PathBuf, bool)> = Vec::new();
     for item in wanted {
-        let path = grantable(state, &item.path)?;
+        let path = match known.iter().find(|folder| folder.path == item.path) {
+            Some(folder) => PathBuf::from(&folder.path),
+            None => grantable(state, &item.path)?,
+        };
         match checked.iter_mut().find(|(known, _)| *known == path) {
             Some((_, writable)) => *writable |= item.writable,
             None => checked.push((path, item.writable)),
@@ -239,10 +250,84 @@ pub fn checked_all(state: &AppState, wanted: &[Wanted]) -> AppResult<Vec<(PathBu
 
 /// Retient les chemins donnés d’une liste vérifiée par `checked_all`.
 pub fn remember_all(state: &AppState, agent: &str, wanted: &[Wanted]) -> AppResult<()> {
-    for item in wanted {
+    let known = list(state, agent)?;
+    for item in wanted.iter().filter(|item| !known.iter().any(|folder| folder.path == item.path)) {
         if let Ok(path) = Path::new(item.path.trim()).canonicalize() {
             remember_given(state, agent, &item.path, &crate::folders::plain(&path))?;
         }
+    }
+    Ok(())
+}
+
+/// Un dossier dit par Alfred ou Builder (`propose_agent`) : ajouté, changé de niveau, ou retiré (`remove`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+enum Told {
+    Path(String),
+    Folder {
+        path: String,
+        #[serde(default = "yes")]
+        writable: bool,
+        #[serde(default)]
+        remove: bool,
+    },
+}
+
+/// Changements demandés par `propose_agent`, vérifiés, prêts à être gardés par `apply`.
+pub struct Changes {
+    wanted: Vec<Wanted>,
+    folders: Vec<(PathBuf, bool)>,
+    /// Ce qui change, pour le Journal ; vide : la fiche a déjà ces dossiers.
+    pub lines: Vec<String>,
+}
+
+/// Vérifie les `folders` de `propose_agent`. Les dossiers que l’appel ne nomme pas restent sur la fiche.
+pub fn told(state: &AppState, agent: &str, args: &Value) -> AppResult<Option<Changes>> {
+    let Some(told) = opt_arg::<Vec<Told>>(args, "folders")? else { return Ok(None) };
+    let known = list(state, agent)?;
+    let mut wanted: Vec<Wanted> = known.iter().map(|folder| Wanted { path: folder.path.clone(), writable: folder.writable }).collect();
+    for item in told {
+        let (path, writable, remove) = match item {
+            Told::Path(path) => (path, true, false),
+            Told::Folder { path, writable, remove } => (path, writable, remove),
+        };
+        // Un lien et son dossier sont le même : le vrai chemin les reconnaît.
+        let real = Path::new(path.trim()).canonicalize().map(|real| crate::folders::plain(&real).to_string_lossy().to_string()).unwrap_or_else(|_| path.trim().to_string());
+        let place = wanted.iter().position(|folder| folder.path == path || folder.path == real);
+        match (place, remove) {
+            (Some(place), true) => drop(wanted.remove(place)),
+            (Some(place), false) => wanted[place].writable = writable,
+            (None, true) => {}
+            (None, false) => wanted.push(Wanted { path, writable }),
+        }
+    }
+    let folders = checked_all(state, Some(agent), &wanted)?;
+    let shown = |path: &str, writable: bool| {
+        let level = if writable { crate::i18n::fr("lecture et écriture") } else { crate::i18n::fr("lecture seule") };
+        format!("{path} ({level})")
+    };
+    let given: Vec<String> = folders
+        .iter()
+        .filter(|(path, writable)| !known.iter().any(|folder| Path::new(&folder.path) == path && folder.writable == *writable))
+        .map(|(path, writable)| shown(&path.to_string_lossy(), *writable))
+        .collect();
+    let removed: Vec<String> =
+        known.iter().filter(|folder| !folders.iter().any(|(path, _)| path == Path::new(&folder.path))).map(|folder| folder.path.clone()).collect();
+    let mut lines = Vec::new();
+    if !given.is_empty() {
+        lines.push(crate::i18n::fr(format!("Dossiers donnés : {}", given.join(", "))));
+    }
+    if !removed.is_empty() {
+        lines.push(crate::i18n::fr(format!("Dossiers en moins : {}", removed.join(", "))));
+    }
+    Ok(Some(Changes { wanted, folders, lines }))
+}
+
+/// Garde les changements vérifiés par `told`.
+pub fn apply(state: &AppState, agent: &str, changes: &Changes) -> AppResult<()> {
+    if !changes.lines.is_empty() {
+        remember_all(state, agent, &changes.wanted)?;
+        replace(state, agent, &changes.folders)?;
     }
     Ok(())
 }
@@ -350,7 +435,7 @@ pub fn granted_line(folders: &[AgentFolder]) -> Option<String> {
 /// Lignes des consignes de l’agent : ses dossiers, et comment en demander un autre.
 pub fn instruction_lines(state: &AppState, agent: &str) -> Vec<String> {
     let mut lines: Vec<String> = granted_line(&fence_folders(state, agent)).into_iter().collect();
-    lines.push("Si ton harnais te refuse un dossier de l’ordinateur, demande-le : `alfred request_folder --path <chemin absolu> --reason \"…\"` (ajoute `--write` pour y écrire). L’accord l’ajoute à ta fiche.".into());
+    lines.push("Si ton harnais te refuse un dossier de l’ordinateur, demande-le : `alfred request_folder --path <chemin absolu> --reason \"…\"` (`--write false` pour le lire seulement). L’accord l’ajoute à ta fiche.".into());
     lines
 }
 
@@ -368,7 +453,7 @@ fn short_path(path: &Path) -> String {
 }
 
 /// `request_folder` : l’agent demande un dossier ; une carte d’accord le dit dans sa conversation et dans la pastille.
-/// L’accord l’ajoute à sa fiche (lecture seule, sauf `write`).
+/// L’accord l’ajoute à sa fiche (lecture et écriture, sauf `write: false`).
 async fn request_folder(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
     let agent = crate::agent_roster::agent_of(state, conversation);
     if agent == ALFRED || agent == BUILDER {
@@ -377,7 +462,8 @@ async fn request_folder(state: &AppState, conversation: &str, args: &Value) -> A
     checked_agent(&agent)?;
     let found = crate::agent_roster::usable(state, &agent)?;
     let wanted: String = arg(args, "path")?;
-    let write = opt_arg::<bool>(args, "write")?.unwrap_or(false);
+    let asked = opt_arg::<bool>(args, "write")?;
+    let write = asked.unwrap_or(true);
     let reason = opt_arg::<String>(args, "reason")?.map(|reason| reason.trim().to_string()).unwrap_or_default();
     if reason.chars().count() > MAX_REASON {
         return Err(AppError::new("La raison d’une demande de dossier compte 200 caractères au plus."));
@@ -392,8 +478,10 @@ async fn request_folder(state: &AppState, conversation: &str, args: &Value) -> A
     let path = crate::blocking::run(|| grantable(state, &wanted))?;
     let text = path.to_string_lossy().to_string();
     let closest = list(state, &agent)?.into_iter().filter(|folder| path.starts_with(&folder.path)).max_by_key(|folder| folder.path.len());
-    if let Some(known) = closest.filter(|folder| folder.writable || !write) {
-        return Ok(json!({ "folder": known, "already": true, "next": already }));
+    // Sans précision, un dossier que l’utilisateur a mis en lecture seule le reste : l’écriture se demande.
+    if let Some(known) = closest.filter(|folder| folder.writable || asked != Some(true)) {
+        let next = if known.writable { already } else { "Ce dossier t’est déjà accordé en lecture seule : ajoute `--write true` pour demander à y écrire." };
+        return Ok(json!({ "folder": known, "already": true, "next": next }));
     }
     let shown = short_path(&path);
     let title = if write {
@@ -424,13 +512,13 @@ pub fn tools() -> Vec<Value> {
     vec![json!({
         "name": "request_folder",
         "group": "agents",
-        "description": "Demande à l’utilisateur un dossier de l’ordinateur que ton harnais te refuse (chemin absolu). Une carte d’accord s’affiche dans la conversation et dans la pastille ; l’accord l’ajoute à ta fiche, en lecture seule (`write: true` pour y écrire).",
+        "description": "Demande à l’utilisateur un dossier de l’ordinateur que ton harnais te refuse (chemin absolu). Une carte d’accord s’affiche dans la conversation et dans la pastille ; l’accord l’ajoute à ta fiche, en lecture et écriture (`write: false` pour le lire seulement).",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "path": { "type": "string", "description": "Chemin absolu du dossier." },
                 "reason": { "type": "string", "description": "Pourquoi, en une phrase (200 caractères au plus)." },
-                "write": { "type": "boolean", "description": "Besoin d’y écrire (sinon lecture seule)." },
+                "write": { "type": "boolean", "description": "`false` : lecture seule. Absent : lecture et écriture." },
             },
             "required": ["path"],
         },
@@ -447,13 +535,38 @@ pub async fn call(state: &AppState, conversation: &str, name: &str, args: &Value
 // Commandes de la coquille
 // ---------------------------------------------------------------------------------------------------------------
 
-const COMMANDS: [&str; 2] = ["roster.folders.list", "roster.folders.set"];
+const COMMANDS: [&str; 3] = ["roster.folders.list", "roster.folders.missing", "roster.folders.set"];
+
+/// Au-delà, un dossier qui ne répond pas (partage réseau) n’est ni trouvé, ni dit introuvable.
+const LOOK_FOR: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Dossiers de la fiche introuvables : débranchés, déplacés ou supprimés. Chacun se cherche à part : un partage muet ne
+/// retient pas les autres.
+async fn missing(state: &AppState, agent: &str) -> AppResult<Value> {
+    checked_agent(agent)?;
+    let looks = list(state, agent)?.into_iter().map(|folder| async move {
+        let path = PathBuf::from(&folder.path);
+        let gone = tokio::task::spawn_blocking(move || match std::fs::metadata(path) {
+            Ok(found) => !found.is_dir(),
+            Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+        });
+        matches!(tokio::time::timeout(LOOK_FOR, gone).await, Ok(Ok(true))).then_some(folder.path)
+    });
+    Ok(json!(futures_util::future::join_all(looks).await.into_iter().flatten().collect::<Vec<_>>()))
+}
 
 /// Disque et base : hors des fils d’exécution. Une lecture isolée des autres (`roster.list`) : un dossier sur un partage
 /// qui ne répond pas ne retient que la rubrique Dossiers.
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
     if !COMMANDS.contains(&command) {
         return None;
+    }
+    if command == "roster.folders.missing" {
+        let agent = arg::<String>(args, "agent");
+        return Some(match agent {
+            Ok(agent) => missing(state, &agent).await,
+            Err(error) => Err(error),
+        });
     }
     let (worker, command, args) = (state.clone(), command.to_string(), args.clone());
     Some(crate::vault::blocking(move || run(&worker, &command, &args)).await)
@@ -469,7 +582,7 @@ fn run(state: &AppState, command: &str, args: &Value) -> AppResult<Value> {
             if crate::agent_roster::find(state, &agent)?.is_none() {
                 return Err(AppError::new(format!("L’agent « {agent} » n’existe pas : `alfred agents` les liste.")));
             }
-            let checked = checked_all(state, &wanted)?;
+            let checked = checked_all(state, Some(&agent), &wanted)?;
             remember_all(state, &agent, &wanted)?;
             Ok(json!(replace(state, &agent, &checked)?))
         }
@@ -500,7 +613,7 @@ mod tests {
         }
     }
 
-    /// Ce qui ne s’accorde pas est refusé avec sa raison : chemin relatif, absent, fichier, dossier personnel, espace,
+    /// Ce qui ne s’accorde pas est refusé avec sa raison : chemin relatif, absent, fichier, dossier personnel,
     /// données d’Alfred, dossier d’un autre utilisateur. Alfred et Builder n’ont pas de dossiers.
     #[test]
     fn a_folder_that_cannot_be_granted_is_refused_with_its_reason() {
@@ -512,7 +625,6 @@ mod tests {
         assert!(refused("Documents").contains("Chemin absolu attendu"));
         assert!(refused(&dir.path().join("absent").to_string_lossy()).contains("n’existe pas"));
         assert!(refused(&file.to_string_lossy()).contains("n’est pas un dossier"));
-        assert!(refused(&state.space().unwrap().root.join("agents").to_string_lossy()).contains("à un agent"));
         assert!(refused(&state.data_dir.to_string_lossy()).contains("données d’Alfred"));
         if let Some(home) = crate::dispatch::home_dir() {
             assert!(refused(&home.to_string_lossy()).contains("dossier personnel"));
@@ -532,10 +644,10 @@ mod tests {
         assert!(list(&state, &id).unwrap().is_empty());
     }
 
-    /// `request_folder` : sans réponse ou refusé, rien n’est accordé ; accepté, le dossier entre dans la fiche en lecture
-    /// seule ; `write` le demande en écriture. Un dossier déjà accordé ne redemande pas.
+    /// `request_folder` : sans réponse ou refusé, rien n’est accordé ; accepté, le dossier entre dans la fiche en
+    /// lecture seule si l’agent ne demande que cela, sinon en écriture. Un dossier déjà accordé ne redemande pas.
     #[tokio::test(flavor = "multi_thread")]
-    async fn an_agent_asks_for_a_folder_and_the_agreement_adds_it_read_only() {
+    async fn an_agent_asks_for_a_folder_and_the_agreement_adds_it() {
         let (state, dir) = test_state();
         let id = veille(&state);
         let factures = dir.path().join("Factures");
@@ -555,9 +667,15 @@ mod tests {
         assert_eq!(granted["folder"]["grantedBy"], "request");
         answer("c-veille", None);
         assert_eq!(ask(false).await.unwrap()["already"], true, "déjà accordé : pas de seconde carte");
+        let unsaid = request_folder(&state, "c-veille", &json!({ "path": factures })).await.unwrap();
+        assert_eq!((&unsaid["already"], &unsaid["folder"]["writable"]), (&json!(true), &json!(false)), "la lecture seule choisie reste");
         answer("c-veille", Some("once"));
         assert_eq!(ask(true).await.unwrap()["folder"]["writable"], true);
         assert_eq!(list(&state, &id).unwrap().len(), 1);
+        let notes = dir.path().join("Notes");
+        std::fs::create_dir_all(&notes).unwrap();
+        let unsaid = request_folder(&state, "c-veille", &json!({ "path": notes })).await.unwrap();
+        assert_eq!(unsaid["folder"]["writable"], true, "sans précision : lecture et écriture");
         answer("c-veille", None);
         // Un sous-dossier et l’espace sont déjà à lui : pas de carte, même pour y écrire.
         std::fs::create_dir_all(factures.join("2026")).unwrap();
@@ -571,6 +689,77 @@ mod tests {
         // Alfred n’a pas de fiche : rien à demander, et aucun refus.
         assert_eq!(tools()[0]["name"], "request_folder");
         assert_eq!(request_folder(&state, "c-alfred", &json!({ "path": factures })).await.unwrap()["already"], true);
+    }
+
+    /// Tout dossier donné est dans la liste, d’où qu’il vienne, en lecture et écriture si rien n’est précisé : par Alfred
+    /// à la création de l’agent, rangé dans l’espace, à côté d’un dossier débranché.
+    #[test]
+    fn every_given_folder_is_in_the_list_and_writable() {
+        let (state, dir) = test_state();
+        let root = dir.path().canonicalize().unwrap();
+        let space = state.space().unwrap().root.canonicalize().unwrap();
+        for folder in [root.join("Factures"), root.join("Disque"), root.join("Notes"), space.join("dossiers/compta")] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        let given = |agent: &str| list(&state, agent).unwrap().into_iter().map(|folder| (PathBuf::from(folder.path), folder.writable)).collect::<Vec<_>>();
+        let mut problems = Vec::new();
+
+        let card = json!({ "name": "Compta", "mission": "Range.", "instructions": "Range.", "skills": [], "folders": [{ "path": root.join("Factures") }] });
+        crate::agent_roster::propose(&state, "c-alfred", &card).unwrap();
+        if given("compta") != [(root.join("Factures"), true)] {
+            problems.push(format!("créé par Alfred : {:?}", given("compta")));
+        }
+
+        let id = veille(&state);
+        let set = |folders: Value| run(&state, "roster.folders.set", &json!({ "agent": id, "folders": folders }));
+        if let Err(error) = set(json!([{ "path": space.join("dossiers/compta") }])) {
+            problems.push(format!("dans l’espace : {}", error.message));
+        }
+
+        set(json!([{ "path": root.join("Disque") }])).unwrap();
+        if given(&id) != [(root.join("Disque"), true)] {
+            problems.push(format!("sans niveau : {:?}", given(&id)));
+        }
+        std::fs::remove_dir(root.join("Disque")).unwrap();
+        if let Err(error) = set(json!([{ "path": root.join("Disque"), "writable": true }, { "path": root.join("Notes"), "writable": true }])) {
+            problems.push(format!("à côté d’un dossier débranché : {}", error.message));
+        }
+        assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+
+        // Alfred ajoute, change le niveau, retire : ce qu’il ne nomme pas reste, et la fiche seule ne touche à rien.
+        std::fs::create_dir_all(root.join("Plans")).unwrap();
+        let extend = |folders: Value| {
+            let mut card = json!({ "id": "compta", "name": "Compta", "mission": "Range." });
+            card["folders"] = folders;
+            crate::agent_roster::propose(&state, "c-alfred", &card).unwrap()["status"].clone()
+        };
+        assert_eq!(extend(json!([{ "path": root.join("Plans"), "writable": false }])), "active");
+        assert_eq!(given("compta"), [(root.join("Factures"), true), (root.join("Plans"), false)]);
+        assert_eq!(extend(json!([root.join("Plans")])), "active");
+        assert_eq!(given("compta"), [(root.join("Factures"), true), (root.join("Plans"), true)]);
+        assert_eq!(extend(Value::Null), "unchanged");
+        assert_eq!(extend(json!([{ "path": root.join("Factures"), "remove": true }])), "active");
+        assert_eq!(given("compta"), [(root.join("Plans"), true)]);
+        // Un agent ne se donne pas un dossier lui-même : la carte de `request_folder` reste à l’utilisateur.
+        let card = json!({ "id": id, "name": "Veille", "mission": "Suit tout.", "folders": [root.join("Factures")] });
+        let answered = crate::agent_roster::propose(&state, "c-veille", &card).unwrap();
+        assert!(answered["hint"].as_str().unwrap().contains("request_folder"), "{answered}");
+        assert_eq!(given(&id).len(), 2);
+    }
+
+    /// Un dossier débranché est dit introuvable ; les autres non.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_missing_folder_is_told() {
+        let (state, dir) = test_state();
+        let id = veille(&state);
+        let root = dir.path().canonicalize().unwrap();
+        for name in ["Disque", "Notes"] {
+            std::fs::create_dir_all(root.join(name)).unwrap();
+        }
+        replace(&state, &id, &[(root.join("Disque"), true), (root.join("Notes"), true)]).unwrap();
+        std::fs::remove_dir(root.join("Disque")).unwrap();
+        assert_eq!(missing(&state, &id).await.unwrap(), json!([root.join("Disque")]));
+        assert_eq!(list(&state, &id).unwrap().len(), 2, "il reste dans la liste");
     }
 
     /// Un dossier donné par un lien garde les deux chemins, et la session n’est reprise que si un niveau change.

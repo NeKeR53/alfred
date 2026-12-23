@@ -1063,7 +1063,7 @@ elle ne lance aucun tour d’Alfred, elle s’affiche entre ses tours, à son he
 (`roster.traces`, 100 dernières).
 
 **Dossiers par agent.** La fiche d’un agent a une rubrique « Dossiers » : des dossiers du poste, choisis par le
-sélecteur du système, chacun en lecture seule (par défaut) ou en lecture et écriture. Ils vivent dans la base
+sélecteur du système, chacun en lecture seule ou en lecture et écriture (d’office depuis AP-119). Ils vivent dans la base
 d’Alfred, sur ce poste (`agent_folders`, comme `folders.rs`), jamais dans l’espace : un chemin d’un poste ne vaut pas
 sur un autre. Enregistrer la fiche vaut accord (`roster.save`, champ `folders` ; absent, rien ne change). Chaque
 harnais les impose à la session suivante :
@@ -3360,6 +3360,29 @@ dossiers : écarté après essai. `own_folders.rs` transmet l’accord si tous l
 
 **Non vérifié.** Windows : les chemins sont essayés sur le Mac, avec la forme de Windows. Le vrai poste reste à essayer.
 
+### AP-119. Tout dossier donné est dans la liste, en lecture et écriture
+
+Mots d’Alexandre le 2026-12-23 : « Quand j’ai fait un agent où je lui ai donné son dossier, le dossier, je ne le vois pas dans
+la liste des dossiers. […] Si je lui donne un dossier, il faut qu’il l’ait en lecture et en écriture. »
+
+**Causes, reproduites avant correction** (`every_given_folder_is_in_the_list_and_writable`, `agentFolders.test.tsx`).
+
+| Cause | Correction |
+|---|---|
+| `propose_agent`, l’outil d’Alfred et de Builder, n’avait aucun champ pour un dossier : il restait dans les consignes | Champ `folders` ; `alfred agents` les montre ; le guide « Créer un agent » le dit |
+| Un dossier débranché faisait refuser toute la liste : le dossier ajouté à côté de lui disparaissait | Un dossier déjà donné reste sans être relu |
+| Un dossier rangé dans l’espace, ou qui le contient, était refusé | Accepté : l’agent y écrit déjà. La racine, le dossier personnel et les données d’Alfred restent refusés |
+| Une fiche ouverte ne relisait pas un dossier accordé par la carte de `request_folder` | Relue à `roster:changed` ; une édition en cours est gardée |
+| Le dossier principal n’avait pas de chemin, et la fiche à droite ne le montrait pas | Son chemin est dans la liste, et dans le menu de l’étiquette |
+
+- **Niveau.** Sans précision, lecture et écriture : fiche, fiche à droite, `propose_agent`, `request_folder`. L’interrupteur, le
+  menu, `writable: false` ou `--write false` donnent la lecture seule.
+- **Dossiers déjà enregistrés.** Rien ne change : ceux en lecture seule le restent.
+- **Introuvable.** Le dossier reste dans la liste et le dit. Chacun se cherche à part, 3 secondes au plus
+  (`roster.folders.missing`) : la liste s’affiche sans attendre.
+- **Un agent à fiche** ne se donne pas de dossier par `propose_agent` : la carte de `request_folder` reste. La réponse le dit.
+- **Pas changé.** Sous Windows, un lecteur réseau est refusé, avec sa raison.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -3442,6 +3465,7 @@ dossiers : écarté après essai. `own_folders.rs` transmet l’accord si tous l
 78. AP-116 : une nouvelle se montre, sans clic, et reste.
 79. AP-117 : une demande ne se perd jamais dans une vieille question.
 80. AP-118 : un dossier de la fiche est déjà un accord.
+81. AP-119 : tout dossier donné est dans la liste, en lecture et écriture.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

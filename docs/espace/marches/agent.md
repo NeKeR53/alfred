@@ -7,7 +7,7 @@ Un agent a un nom, une mission, des consignes et des skills. Il est actif dès s
 
 1. `alfred agents` : un agent couvre déjà ce métier ? Étends-le (`alfred propose_agent` avec son `id`), jamais de doublon.
 2. Choisis le reste seul. `skills` : les noms exacts, tels que les donnent la liste des skills de ton harnais ou le dossier `skills/` de l’espace. `modules` : ceux dont il se sert. `icon` : celle de son métier ; un nom inconnu rend la liste.
-3. `alfred propose_agent --json -` : `name`, `mission` (une phrase), `instructions` (ce qu’il fait, dans quel ordre, avec quel skill, ce qu’il rend), `skills`, `modules`, `icon`.
+3. `alfred propose_agent --json -` : `name`, `mission` (une phrase), `instructions` (ce qu’il fait, dans quel ordre, avec quel skill, ce qu’il rend), `skills`, `modules`, `icon`, `folders` (chaque dossier de l’ordinateur nommé dans la demande : `[{"path": "/chemin/absolu"}]`, en lecture et écriture ; `"writable": false` pour la lecture seule). Un dossier écrit seulement dans `instructions` n’est pas donné.
 4. Compte rendu selon `next` : l’agent est actif, ou ce qui lui manque. Dis où le trouver.
 
 ## Exemple complet

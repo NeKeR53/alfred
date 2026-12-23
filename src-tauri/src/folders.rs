@@ -159,7 +159,8 @@ pub(crate) fn slug(label: &str) -> String {
 
 /// Un dossier qui ne peut pas être accordé : la racine d’un disque, le dossier personnel lui-même, l’espace de
 /// travail (le code des modules) ou les données d’Alfred (accords, coffre), ce qui les contient ou s’y trouve. Sert aussi
-/// aux dossiers des agents à fiche (`agent_folders.rs`) : `agent` change le message.
+/// aux dossiers des agents à fiche (`agent_folders.rs`) : `agent` change le message, et l’espace ne compte pas, car un
+/// agent y lit et y écrit déjà (AP-119).
 pub(crate) fn refuse_reserved(state: &AppState, canonical: &Path, agent: bool) -> AppResult<()> {
     if canonical.parent().is_none() {
         return Err(AppError::new("La racine d’un disque ne peut pas être accordée : choisissez un dossier précis."));
@@ -170,7 +171,10 @@ pub(crate) fn refuse_reserved(state: &AppState, canonical: &Path, agent: bool) -
             "Le dossier personnel entier ne peut pas être accordé : choisissez le dossier du projet.",
         ));
     }
-    let mut reserved = vec![("l’espace de travail", state.space()?.root.clone()), ("les données d’Alfred", state.data_dir.clone())];
+    let mut reserved = vec![("les données d’Alfred", state.data_dir.clone())];
+    if !agent {
+        reserved.insert(0, ("l’espace de travail", state.space()?.root.clone()));
+    }
     reserved.retain(|(_, path)| path.exists());
     for (what, path) in reserved {
         let Ok(path) = path.canonicalize() else { continue };

@@ -113,6 +113,7 @@ let activities: unknown[];
 let workers: unknown[];
 let automations: unknown[];
 let creator: boolean;
+let folders: { path: string; label: string; writable: boolean }[];
 
 beforeEach(() => {
   sessionStorage.clear();
@@ -131,6 +132,7 @@ beforeEach(() => {
   workers = [];
   automations = [];
   creator = true;
+  folders = [{ path: "/Users/moi/Documents/Factures", label: "Factures", writable: false }];
   native.invoke.mockReset();
   native.invoke.mockImplementation(async (command: string, args: Record<string, unknown> = {}) => {
     switch (command) {
@@ -148,7 +150,9 @@ beforeEach(() => {
           creator,
         };
       case "roster.folders.list":
-        return [{ path: "/Users/moi/Documents/Factures", label: "Factures", writable: false }];
+        return folders;
+      case "roster.folders.missing":
+        return folders.map((folder) => folder.path).filter((path) => path.startsWith("/Volumes/"));
       case "roster.panel": {
         if (panelHang) return new Promise(() => undefined);
         const agent = String(args.agent);
@@ -646,6 +650,20 @@ describe("fiche d’un agent, ouverte par le bouton à côté du nom", () => {
       enabled: true,
       trigger: { kind: "cron", cron: "30 8 * * 1-5" },
     });
+  });
+
+  it("ses dossiers : le principal et les donnés, chacun avec son chemin ; un introuvable le dit", async () => {
+    folders = [...folders, { path: "/Volumes/Disque/Plans", label: "Plans", writable: true }];
+    const profile = await openVeille();
+    await waitFor(() => expect(profile).toHaveTextContent("Plans · Introuvable"));
+    fireEvent.click(within(profile).getByRole("button", { name: /^Son dossier/ }));
+    const menu = await screen.findByRole("menu");
+    expect(menu).toHaveTextContent("/espace");
+    expect(within(menu).getByRole("menuitemradio", { name: "Lecture et écriture" })).toBeChecked();
+    fireEvent.keyDown(menu, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    fireEvent.click(within(profile).getByRole("button", { name: /^Factures/ }));
+    expect(await screen.findByRole("menu")).toHaveTextContent("/Users/moi/Documents/Factures");
   });
 
   it("« Repartir à neuf » demande une session neuve au prochain message", async () => {
