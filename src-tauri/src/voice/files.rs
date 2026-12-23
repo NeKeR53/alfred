@@ -361,6 +361,27 @@ mod tests {
         assert!(error.message.contains("introuvable"), "{}", error.message);
     }
 
+    /// Un vrai vocal, le vrai processus et un vrai modèle (ignoré par défaut) : `ALFRED_TEST_WORKER` (l'exécutable
+    /// d'Alfred), `ALFRED_TEST_MODEL`, `ALFRED_TEST_AUDIO` et `ALFRED_TEST_SAYS` (des mots attendus, séparés par `|`).
+    #[tokio::test]
+    #[ignore]
+    async fn a_real_voice_message_becomes_text() {
+        let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name} absent"));
+        let config = VoiceConfig { whisper_model: var("ALFRED_TEST_MODEL").into(), ..VoiceConfig::default() };
+        let transcriber = Owned(Arc::new(LocalDictation::with_program(&config, var("ALFRED_TEST_WORKER").into())));
+        let dir = tempfile::tempdir().unwrap();
+        for pass in ["premier vocal, modèle à charger", "vocal suivant"] {
+            let started = std::time::Instant::now();
+            let read = read_out(&transcriber, var("ALFRED_TEST_AUDIO").into(), dir.path().into(), &|| false).await.unwrap();
+            println!("{pass} : {:?} pour {} ms de son", started.elapsed(), read["durationMs"]);
+            let text = read["text"].as_str().unwrap().to_lowercase();
+            for word in var("ALFRED_TEST_SAYS").split('|') {
+                assert!(text.contains(word), "« {word} » absent : {text}");
+            }
+        }
+        transcriber.0.shutdown().await;
+    }
+
     #[test]
     fn a_holder_stops_its_own_transcriptions_only() {
         let (_mine, stopped) = enroll("page:essai/a", "f_1");

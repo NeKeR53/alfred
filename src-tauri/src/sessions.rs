@@ -724,6 +724,11 @@ mod tests {
             let error = invoke(&state, "clients.save", json!({ "client": client(json!([wrong])) })).await.unwrap_err();
             assert!(error.message.contains("Préfixe de téléchargement invalide"), "{wrong} : {}", error.message);
         }
+        let path = clients::client_path(&state.space().unwrap(), "bot");
+        let written = || serde_json::from_str::<Value>(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        // À l’enregistrement, un préfixe est nettoyé et gardé une seule fois.
+        invoke(&state, "clients.save", json!({ "client": client(json!([" /file/ ", "/file"])) })).await.unwrap();
+        assert_eq!(written()["methods"][0]["downloadPrefixes"], json!(["/file"]));
         invoke(&state, "clients.save", json!({ "client": client(json!([])) })).await.unwrap();
         let instance = json!({ "id": "alfred", "label": "Alfred", "method": "adresse", "secret": entry });
         invoke(&state, "clients.saveInstance", json!({ "client": "bot", "instance": instance, "create": true })).await.unwrap();
@@ -743,9 +748,8 @@ mod tests {
         assert!(remote.calendar.lock().unwrap().is_empty());
 
         // Déclaré dans le fichier du client, pas encore validé : le reste du compte marche, le préfixe attend.
-        let path = clients::client_path(&state.space().unwrap(), "bot");
-        let mut file: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        file["methods"][0]["downloadPrefixes"] = json!([" /file/ "]);
+        let mut file = written();
+        file["methods"][0]["downloadPrefixes"] = json!(["/file"]);
         std::fs::write(&path, file.to_string()).unwrap();
         assert_eq!(request(&state, &function, "bot", json!({ "path": "/getMe" })).await.unwrap()["status"], json!(200));
         let error = download("/voice/file_1.oga", "/file").await.unwrap_err();

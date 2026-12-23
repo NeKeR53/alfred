@@ -407,9 +407,10 @@ export function releaseFrame(identity: FrameIdentity, presentation = true) {
     removeTopBarSearch(identity.reference);
     setTopBarActions(identity.reference, []);
   }
-  void handleFrameRequest(identity, "voice.cancelListening", {}).catch(() => undefined);
-  // Ses transcriptions de fichiers s’arrêtent : personne n’en lirait le texte.
-  void handleFrameRequest(identity, "voice.cancelTranscription", {}).catch(() => undefined);
+  // Son écoute et ses transcriptions de fichiers s’arrêtent : personne n’en lirait le texte.
+  for (const method of ["voice.cancelListening", "voice.cancelTranscription"]) {
+    void handleFrameRequest(identity, method, {}).catch(() => undefined);
+  }
   // Les flux et WebSocket que ce cadre était seul à lire se ferment avec lui.
   if (identity.kind !== "function") void handleFrameRequest(identity, "channels.release", {}).catch(() => undefined);
   // Les objets Python que ce cadre a créés sont libérés avec lui.
