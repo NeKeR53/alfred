@@ -304,6 +304,10 @@ it("l’objet d’une demande s’ouvre en grand ; Alfred met « Envoyer », « 
   render(<PillWindow />);
   const card = await screen.findByRole("alertdialog", { name: /J’envoie cette réponse/ });
   expect(within(card).getByText("À Claire Fournier")).toBeInTheDocument();
+  // Un clic sur l’objet ou sur la question n’ouvre rien en grand (AP-125).
+  await user.click(within(card).getByText("À Claire Fournier"));
+  await user.click(within(card).getByText("J’envoie cette réponse ?"));
+  expect(answers()).toEqual([]);
   // Le contenu est l’objet : il ne se répète pas en ligne.
   expect(within(card).queryByText("Réponse à Claire")).not.toBeInTheDocument();
   for (const name of ["Voir en grand", "Envoyer", "Plus tard", "Autre chose"])

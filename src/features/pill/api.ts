@@ -185,7 +185,9 @@ export const answerAction = (question: string, action: string) => invoke<PillVie
 export const approveItem = (question: string, item: string) => invoke<PillView>("pill.approve", { question, item });
 /** « Autre chose » : ce qu’il faut changer s’écrit. */
 export const changeItem = (question: string, item: string) => invoke<PillView>("pill.change", { question, item });
-export const showItem = (question: string, item: string) => invoke<PillView>("pill.show", { question, item });
+/** Sans élément : le cœur met devant celui qui se lit d’abord. */
+export const showItem = (question: string, item?: string) =>
+  invoke<PillView>("pill.show", { question, ...(item ? { item } : {}) });
 /** Ferme les contenus montrés au centre ; une question qui attend encore garde sa carte. */
 export const closePreview = () => invoke<PillView>("pill.preview", { action: "close" });
 /** Montre une réunion en grand ; Échap la ferme, l’enregistrement continue. */

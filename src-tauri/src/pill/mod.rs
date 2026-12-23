@@ -44,7 +44,6 @@ pub mod meeting;
 mod promotion;
 mod news;
 pub mod questions;
-pub mod request;
 pub mod shortcut;
 pub mod stage;
 pub mod tell;
@@ -94,6 +93,8 @@ const BRIEF_MS: u64 = 2_600;
 const RECENT: Duration = Duration::from_secs(5 * 60);
 /// Le pointeur est parti : la ligne des agents se referme.
 const AGENTS_AFTER: Duration = Duration::from_secs(3);
+/// Une question posée depuis moins longtemps est fraîche : les mots de l’utilisateur y répondent (AP-117).
+const FRESH: Duration = Duration::from_secs(2 * 60);
 /// La page replie la pastille, puis le dit ; sans nouvelles, la fenêtre se cache quand même.
 const REST_AFTER: Duration = Duration::from_millis(2_500);
 /// Un tour d’agent peut être long : au-delà, la pastille dit que la coquille n’a pas répondu.
@@ -556,45 +557,6 @@ impl Pill {
     /// L’utilisateur attend encore la réponse à cette demande dans la pastille.
     fn waits_for(&self, generation: u64) -> bool {
         generation == self.generation && self.dismissed != Some(generation)
-    }
-
-    /// Des mails, des tickets, une maquette à voir : ils s’ouvrent tout de suite au centre de l’écran, une fenêtre chacun,
-    /// sur fond flouté (AP-58, AP-90). Pas pendant que l’utilisateur parle ou écrit, ni quand la question a des boutons.
-    /// Ils passent devant une question qui attend, et la conversation vocale continue (AP-113). `true` : ouverts.
-    fn show_at_once(&mut self, id: &str) -> bool {
-        if matches!(self.phase, Phase::Listening | Phase::Typing { .. } | Phase::Meeting { .. }) {
-            return false;
-        }
-        // Une action proposée tient dans la bulle, avec son objet et ses réponses (AP-104).
-        let Ok(question) = self.question(id).cloned() else { return false };
-        let Some(item) = question.items.first().filter(|_| question.only_shows() && question.proposal().is_none()) else { return false };
-        // Un autre contenu est ouvert, même du même agent, ou une carte d’accord attend : celui-ci passe après, dans sa
-        // carte. Demander autre chose ferme déjà celui qui est ouvert.
-        let reads = self.preview.as_ref().is_some_and(|(front, _)| self.question(front).is_ok());
-        if reads || self.shown().is_some_and(|front| front.approval.is_some()) {
-            return false;
-        }
-        self.close_preview();
-        self.queue.sort_by_key(|known| known.id != id);
-        self.card_hidden = false;
-        self.preview = Some((question.id.clone(), item.id.clone()));
-        if !matches!(self.phase, Phase::Confirmed { undo: Some(_), .. } | Phase::Live { .. }) {
-            self.phase = Phase::Closed;
-        }
-        true
-    }
-
-    /// Un contenu seulement montré s’ouvre, ou n’entre pas dans la file. `false` : l’utilisateur parle, écrit ou lit autre
-    /// chose, a fermé sa demande, ou une carte d’accord attend.
-    fn opens_at_once(&mut self, question: &Question) -> bool {
-        if self.dismissed == Some(self.generation) || self.enqueue(question.clone()).is_err() {
-            return false;
-        }
-        let opened = self.show_at_once(&question.id);
-        if !opened {
-            self.forget(&question.id);
-        }
-        opened
     }
 
     /// Une demande est en cours : Laya la lit, ou un agent y travaille.
@@ -1062,6 +1024,13 @@ impl Pill {
             self.phase = Phase::Closed;
             return Effect::None;
         }
+        if let Some(conversation) = self.asked_meeting(&text) {
+            let other = |report: &Report| report.conversation != conversation;
+            self.reports.retain(other);
+            self.unread.retain(|news| !matches!(news, Phase::Report { report } if !other(report)));
+            self.phase = Phase::Closed;
+            return Effect::Open { conversation };
+        }
         // « Non, pas ça », juste après un geste de Laya : l’agent qui avait demandé répare.
         if let Some(made) = self.corrected(&text, None) {
             self.phase = Phase::Thinking;
@@ -1079,7 +1048,7 @@ impl Pill {
     /// Posée il y a peu, ou en jeu dans la conversation vocale en cours : ses mots y répondent (AP-117).
     fn is_fresh(&self, question: &str) -> bool {
         let Some(posed) = self.posed.get(question) else { return false };
-        posed.elapsed() < request::STILL_THERE || self.live_since.is_some_and(|since| *posed + request::STILL_THERE > since)
+        posed.elapsed() < FRESH || self.live_since.is_some_and(|since| *posed + FRESH > since)
     }
 
     /// Une vieille question, ou une question d’avant le redémarrage. Un contenu ouvert en grand est sous ses yeux.
@@ -2309,6 +2278,11 @@ fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dyn std::futu
                 publish(state, false);
             }
             Effect::Open { conversation } => {
+                // Une réunion annoncée se montre en grand, sans ouvrir l’application.
+                if let Some((meeting, view)) = hearing::offered(&conversation) {
+                    hearing::enlarge(state, Some(meeting), Some(view));
+                    return publish(state, false);
+                }
                 state.emit(OPEN_EVENT, open_target(&conversation));
                 if let Some(app) = APP.get() {
                     crate::background::reveal_main(app);
@@ -2415,8 +2389,6 @@ pub(crate) async fn send(
     // l’agent qui la couvre ; sinon, ou au-delà d’un court délai, Alfred la prend comme avant.
     let mut request = None;
     if pastille && question.is_none() {
-        // Ce qu’un agent montrerait encore pour la demande d’avant s’annonce.
-        request::moved_on(state);
         let routed = crate::learned::pastille::route(state, &text).await;
         if let Some(target) = routed.target {
             return send_routed(state, generation, routed.request, text, contexts, said, target, By::Router).await;
@@ -2808,7 +2780,6 @@ pub(crate) async fn live_send(
     // la réponse de l’agent sera dite entre deux phrases.
     let mut request = None;
     if pastille && question.is_none() {
-        request::moved_on(state);
         let routed = crate::learned::pastille::route(state, &text).await;
         if let Some(target) = routed.target {
             let state = state.clone();
@@ -2999,26 +2970,13 @@ pub async fn ask(state: &AppState, conversation: &str, args: &Value) -> AppResul
     let id = question.id.clone();
     let text = question.question.clone();
     let shows = question.only_shows() && question.proposal().is_none();
-    // Le contenu qui répond à la demande en cours s’ouvre en grand. Tout autre s’annonce : rien ne couvre l’écran sans que
-    // l’utilisateur l’ait demandé à l’instant (AP-113).
-    let direct = shows && passage.is_none() && request::is_answered_by(state, conversation);
+    // Rien ne couvre l’écran sans un geste de l’utilisateur, même pour répondre à sa demande : il est peut-être en cours de
+    // quelque chose (AP-125). Le contenu s’annonce ; un clic, une touche ou « ouvre » le montre en grand.
     if shows && !question.awaits() {
-        let opened = direct && pill().opens_at_once(&question);
-        if opened {
-            publish(state, false);
-            return Ok(told(json!({ "asked": id, "shown": true, "opened": true, "next": "Le contenu est ouvert en grand sur l’écran de l’utilisateur. Ne le recopie pas : une phrase suffit." })));
-        }
         let shown = tell::show(state, conversation, &agent_id, passage.as_deref(), question);
-        return Ok(told(json!({ "asked": shown, "shown": true, "opened": false, "next": "L’utilisateur a une notification : « Ouvrir » lui montre le contenu en grand. Rien à attendre, ne le recopie pas." })));
+        return Ok(told(json!({ "asked": shown, "shown": true, "announced": true, "opened": false, "next": "Annoncé : l’utilisateur a une notification et ouvre le contenu en grand quand il veut. Ne dis pas qu’il est ouvert. Rien à attendre, ne le recopie pas : une phrase suffit." })));
     }
-    let waiting = {
-        let mut pill = pill();
-        let waiting = pill.enqueue(question)?;
-        if direct {
-            pill.show_at_once(&id);
-        }
-        waiting
-    };
+    let waiting = pill().enqueue(question)?;
     publish(state, false);
     // La réponse sera peut-être dite : Laya se tient prêt à la lire (AP-110).
     if let Some(shared) = shared() {
@@ -3323,8 +3281,11 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
         }
         "pill.show" => {
             let question: String = arg(args, "question")?;
-            let item: String = arg(args, "item")?;
-            pill().show(&question, &item)?
+            let item: Option<String> = opt_arg(args, "item")?;
+            let mut pill = pill();
+            // Sans élément choisi : celui qui se lit d’abord.
+            let item = item.or_else(|| pill.question(&question).ok()?.front()).unwrap_or_default();
+            pill.show(&question, &item)?
         }
         "pill.reveal" => {
             pill().reveal(&arg::<String>(args, "question")?)?;
@@ -3912,7 +3873,6 @@ mod tests {
             let asked = question(publish.clone(), "c1");
             assert!(matches!(asked.sheet, Some(questions::Sheet::Confirm { .. })));
             pill.enqueue(asked.clone()).unwrap();
-            pill.show_at_once(&asked.id);
             assert!(pill.preview.is_none(), "l’action proposée tient dans la bulle");
             pill.approve(&asked.id, "1");
             assert_eq!(pill.done, None, "pas avant que ce soit fait");
@@ -4131,14 +4091,20 @@ mod tests {
         json!({ "title": "Ta réponse", "show": { "label": "Re : Devis", "body": "C’est d’accord.", "action": { "label": "Envoyer", "done": done } } })
     }
 
+    /// Un clic sur la carte : la question se lit en grand.
+    fn open_big(pill: &mut Pill, id: &str) {
+        let front = pill.question(id).unwrap().front().unwrap();
+        pill.show(id, &front).unwrap();
+    }
+
     /// AP-90 : le mail et la réponse ont chacun leur fenêtre ; « envoie » vaut pour la réponse, la seule qui part.
     #[test]
     fn a_mail_and_its_reply_are_two_contents_and_send_means_the_reply() {
         let mut pill = Pill::default();
         let asked = question(json!({ "question": "Je l’envoie ?", "together": true, "items": [letter(), reply_ready("Envoyé à Claire")] }), "c1");
         pill.enqueue(asked.clone()).unwrap();
-        pill.show_at_once(&asked.id);
-        assert_eq!(pill.preview, Some((asked.id.clone(), "1".into())), "les contenus s’ouvrent sans carte");
+        open_big(&mut pill, &asked.id);
+        assert_eq!(pill.preview, Some((asked.id.clone(), "2".into())), "la réponse devant, le mail à côté");
         assert_eq!(pill.windows(), (true, true), "la pastille reste par-dessus");
         let view = serde_json::to_value(pill.view("")).unwrap();
         assert_eq!(view["question"]["together"], true);
@@ -4150,7 +4116,7 @@ mod tests {
         let mut pill = Pill::default();
         let both = question(json!({ "question": "Je les envoie ?", "together": true, "items": [reply_ready("a"), reply_ready("b")] }), "c1");
         pill.enqueue(both.clone()).unwrap();
-        pill.show_at_once(&both.id);
+        open_big(&mut pill, &both.id);
         assert!(matches!(pill.route("envoie"), Effect::Send { text, .. } if text.contains("envoie")));
         assert!(pill.pending_undo.is_none());
     }
@@ -4162,7 +4128,7 @@ mod tests {
         let ticket = |title: &str| json!({ "title": title, "show": { "label": title, "body": "…" } });
         let asked = question(json!({ "question": "Tes tickets en retard.", "items": [ticket("PORT-214"), ticket("Agenda"), ticket("PORT-187")] }), "c1");
         pill.enqueue(asked.clone()).unwrap();
-        pill.show_at_once(&asked.id);
+        open_big(&mut pill, &asked.id);
         let front = |pill: &Pill| pill.preview.clone().map(|(_, item)| item).unwrap_or_default();
         // Pas de boucle (AP-92) : au bout, on y reste, et Alfred le dit.
         let last = Phase::Reply { text: "C’était le dernier.".into() };
@@ -4191,7 +4157,7 @@ mod tests {
 
         // Un contenu que rien ne porte : l’agent va le chercher, l’écran se libère pendant ce temps.
         pill.enqueue(asked.clone()).unwrap();
-        pill.show_at_once(&asked.id);
+        open_big(&mut pill, &asked.id);
         assert!(matches!(pill.route("montre-moi ma journée de demain"), Effect::Send { conversation: Some(c), .. } if c == "c1"));
         assert_eq!(pill.windows(), (false, false));
     }
@@ -4203,9 +4169,8 @@ mod tests {
         let shows = |title: &str| question(json!({ "question": title, "items": [{ "title": title, "show": { "label": title, "body": "…" } }] }), "c1");
         let (one, two) = (shows("Devis"), shows("Agenda"));
         pill.enqueue(one.clone()).unwrap();
-        assert!(pill.show_at_once(&one.id));
+        open_big(&mut pill, &one.id);
         pill.enqueue(two.clone()).unwrap();
-        assert!(!pill.show_at_once(&two.id));
         assert_eq!(pill.preview, Some((one.id.clone(), "1".into())));
         pill.close_preview();
         assert_eq!(pill.shown().map(|question| question.id.clone()), Some(two.id));
@@ -4217,14 +4182,12 @@ mod tests {
         let mut pill = Pill::default();
         let asked = question(json!({ "question": "Laquelle je garde ?", "items": [letter(), letter()] }), "c1");
         pill.enqueue(asked.clone()).unwrap();
-        pill.show_at_once(&asked.id);
+        open_big(&mut pill, &asked.id);
         assert!(!matches!(questions::interpret_browse("c’est bon", &asked), Some(questions::SpokenPreview::Close)), "« c’est bon » peut être un accord");
         pill.close_preview();
         assert_eq!(pill.shown().map(|question| question.id.clone()), Some(asked.id.clone()));
         let mut pill = Pill::default();
         pill.enqueue(tickets()).unwrap();
-        let id = pill.queue[0].id.clone();
-        pill.show_at_once(&id);
         assert!(pill.preview.is_none(), "la carte montre les boutons");
     }
 

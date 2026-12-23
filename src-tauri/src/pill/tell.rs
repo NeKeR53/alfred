@@ -23,6 +23,8 @@ use crate::voice::reply;
 pub const AGENT_TARGET: &str = "agent:";
 /// Destination d’un compte rendu : une page d’Alfred.
 pub const PAGE_TARGET: &str = "page:";
+/// Destination d’une nouvelle : une réunion, en grand dans la pastille.
+pub const MEETING_TARGET: &str = "meeting:";
 /// Événement : une nouvelle dite par la pastille, à garder dans la cloche de l’app, sans surimpression.
 pub const TOLD_EVENT: &str = "pill:told";
 
@@ -215,8 +217,8 @@ pub fn announce(state: &AppState, conversation: &str, name: &str, title: &str, b
     Some((id, super::APP.get().is_some() && !super::is_viewed(conversation)))
 }
 
-/// Un contenu que l’utilisateur n’a pas demandé à l’instant (`ask_user` d’un passage, d’un script, d’une mission, d’un
-/// retour, d’une réponse tardive) : il s’annonce, « Ouvrir » le montre en grand (AP-113). Rend son identifiant.
+/// Un contenu montré par `ask_user`, demandé à l’instant ou non : il s’annonce, un geste l’ouvre en grand (AP-113, AP-125).
+/// Rend son identifiant.
 pub fn show(state: &AppState, conversation: &str, agent: &str, passage: Option<&str>, question: Question) -> String {
     let question = super::contents::of_question(question);
     let (title, source) = (question.question.clone(), question.agent.clone());
@@ -305,7 +307,7 @@ pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) -> Option<String> {
 
 /// Laquelle prendre, partout où un agent apprend à parler à l’utilisateur : l’aide de `notify` et de `ask_user`, les
 /// chartes, un passage, la pastille.
-pub const WHICH: &str = "Annoncer un fait : `alfred notify \"<titre>\"`, une carte courte. Montrer un contenu (mail, ticket, document, image), ou répondre à « montre », « affiche », « ouvre », « lis-moi » : `alfred ask_user \"<titre>\" --show \"<le texte entier, ou le chemin d’une image>\"`. Alfred choisit : en grand au centre de l’écran si l’utilisateur vient de le demander, sinon une notification avec « Ouvrir ».";
+pub const WHICH: &str = "Annoncer un fait : `alfred notify \"<titre>\"`, une carte courte. Montrer un contenu (mail, ticket, document, image), ou répondre à « montre », « affiche », « ouvre », « lis-moi » : `alfred ask_user \"<titre>\" --show \"<le texte entier, ou le chemin d’une image>\"`. Alfred l’annonce toujours par une notification, même quand l’utilisateur vient de le demander : il l’ouvre en grand quand il veut.";
 
 /// Consigne d’un passage sans l’utilisateur : comment lui faire dire un retour.
 pub const HOW_TO_TELL: &str = "Si l’utilisateur doit savoir quelque chose (un résultat demandé, une décision à prendre, un problème), appelle une seule fois, à la fin, `alfred notify \"<titre court>\" --body \"<l’essentiel>\" --say \"<une phrase à dire>\"` : Alfred vient le lui dire à voix haute et le lui montrer. Il doit lire un contenu (mail, ticket, document, long rapport) : ajoute `--show \"<le texte entier>\"`, « Ouvrir » le montre en grand. Rien à attendre : le passage finit normalement. Une action à valider (envoyer la réponse que tu as préparée) : à la place, `alfred ask_user` avec l’élément à montrer (`show` : destinataire, texte entier, `action` « Envoyer »), puis termine ton tour ; tu recevras la réponse dans ton fil. Rien de neuf : n’appelle ni l’un ni l’autre. Tu n’as pas pu faire ton travail (connexion refusée, script introuvable, accès manquant) : n’écris pas de compte rendu, appelle `alfred notify \"<la cause en une phrase>\" --failed`, puis termine ton tour : Alfred le montre comme une erreur, une seule fois tant que ça dure.";

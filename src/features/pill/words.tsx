@@ -174,7 +174,8 @@ function asks(question: PillQuestion, { view, labels: p, on }: Said): CompanionS
     ...(lead ? { lead } : {}),
     question: question.question,
     ...(question.sheet ? { sheet: stamped(question.sheet) } : {}),
-    ...(question.sheet && shown.length === 1 && shown[0]
+    // Un clic sur la bulle ou sur l’objet n’ouvre rien : « Voir en grand » est une icône à part (AP-125).
+    ...((question.sheet || proposal) && shown.length === 1 && shown[0]
       ? {
           onOpenSheet: (
             (item) => () =>

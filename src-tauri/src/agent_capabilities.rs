@@ -713,7 +713,7 @@ async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<V
         result["systemError"] = json!(error);
     }
     if content.is_some() {
-        result["hint"] = json!("« Ouvrir » montre le contenu en grand. L’utilisateur vient de demander à le voir : réponds-lui par `alfred ask_user` avec `show`, qui l’ouvre tout de suite.");
+        result["hint"] = json!("« Ouvrir » montre le contenu en grand. Il l’ouvre quand il veut : ne dis pas que c’est ouvert.");
     }
     Ok(result)
 }
