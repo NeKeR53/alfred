@@ -253,7 +253,7 @@ enum Consent {
 /// L’écoute du micro et du son du système. La case « Accès au micro » de la fiche vaut accord (AP-95) ; sans elle,
 /// `meeting_start` a déjà refusé. Une tâche déléguée suit la case de son agent. « Accord à chaque action » : une carte la première
 /// fois dans la conversation, sauf pour Alfred, à qui l’utilisateur le demande.
-async fn consent_to_listen(state: &AppState, conversation: &str) -> Consent {
+async fn consent_to_listen(state: &AppState, conversation: &str, progress: &watch::Sender<Starting>) -> Consent {
     if listening_granted().lock().is_ok_and(|granted| granted.contains(conversation)) {
         return Consent::Given;
     }
@@ -265,6 +265,7 @@ async fn consent_to_listen(state: &AppState, conversation: &str) -> Consent {
     }
     let title = crate::i18n::tr("Je lance l’écoute de la réunion ?");
     let detail = crate::i18n::tr("Alfred enregistre le micro et le son de l’ordinateur, et transcrit la réunion. La pastille le montre tant que l’écoute tourne.");
+    let _ = progress.send(Starting::Asking);
     match crate::consents::ask_beyond_turn(state, conversation, &title, &detail, Some(PILL_AFTER)).await.as_deref() {
         Some("once") => {
             crate::consents::record(state, conversation, "meeting_start", "Écoute : accord de l’utilisateur pour cette conversation");
@@ -288,6 +289,9 @@ const PILL_AFTER: Duration = if cfg!(test) { Duration::from_millis(300) } else {
 /// Où en est un démarrage de l’écoute.
 #[derive(Clone)]
 enum Starting {
+    /// Rien n’est encore demandé ni ouvert. Un poste chargé peut y rester plus longtemps que la commande.
+    Preparing,
+    /// La carte d’accord est demandée.
     Asking,
     Opening,
     Done(AppResult<Value>),
@@ -308,7 +312,9 @@ fn start_listening(state: Shared, conversation: String, fields: Value, progress:
 }
 
 async fn listen(state: Shared, conversation: String, fields: Value, progress: watch::Sender<Starting>) {
-    let consent = consent_to_listen(&state, &conversation).await;
+    #[cfg(test)]
+    tests::slow_start(&conversation).await;
+    let consent = consent_to_listen(&state, &conversation, &progress).await;
     let refused = matches!(consent, Consent::Refused);
     let outcome = match consent {
         Consent::Given => {
@@ -359,7 +365,7 @@ async fn meeting_start(state: &Shared, conversation: &str, args: &Value) -> AppR
         match starts.get(conversation) {
             Some(running) => running.clone(),
             None => {
-                let (progress, following) = watch::channel(Starting::Asking);
+                let (progress, following) = watch::channel(Starting::Preparing);
                 starts.insert(conversation.to_string(), following.clone());
                 crate::blocking::spawn(start_listening(state.clone(), conversation.to_string(), Value::Object(fields), progress));
                 following
@@ -376,6 +382,12 @@ async fn meeting_start(state: &Shared, conversation: &str, args: &Value) -> AppR
     };
     let started = match now {
         Starting::Done(outcome) => outcome?,
+        Starting::Preparing => {
+            return Ok(json!({
+                "status": "starting",
+                "next": "L’écoute se prépare : elle ne tourne pas encore. La pastille montrera « J’écoute la réunion », la panne, ou une demande d’accord s’il en faut une. Dis seulement que tu prépares l’écoute, jamais que tu écoutes, et termine ton tour ; ne relance pas la commande.",
+            }))
+        }
         Starting::Asking => {
             return Ok(json!({
                 "status": "waiting_for_consent",
