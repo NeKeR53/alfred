@@ -13,6 +13,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use super::consent;
 use crate::error::{AppError, AppResult};
 use crate::i18n;
 
@@ -964,23 +965,23 @@ pub enum SpokenPreview {
     Free,
 }
 
-/// « Envoie », « annule », « modifie : … » ; le libellé du bouton principal dit tel quel vaut aussi l’accord.
+/// « Envoie », « annule », « modifie : … » ; le libellé du bouton principal dit tel quel vaut aussi l’accord. Un accord
+/// et un refus sont des phrases entières (`consent.rs`) : « envoie pas » ou « non, envoie-le » vont à l’agent.
 pub fn interpret_preview(text: &str, action_label: Option<&str>) -> SpokenPreview {
     let said = words(text);
     let Some(first) = said.first() else { return SpokenPreview::Free };
-    let phrase = said.join(" ");
-    let approve = [
-        "envoie", "envoyez", "envoyer", "vas-y", "vas", "allez", "go", "send", "valide", "validez", "confirme", "oui", "yes",
-    ];
-    if action_label.is_some_and(|label| normalized(label) == phrase)
-        || (said.len() <= 3 && approve.contains(&first.as_str()))
-    {
+    let labelled = action_label.is_some_and(|label| normalized(label) == said.join(" ")) && !text.contains('?');
+    if labelled || consent::agrees(text) {
         return SpokenPreview::Approve;
     }
-    if said.len() <= 3 && ["annule", "annulez", "annuler", "non", "cancel", "no", "stop"].contains(&first.as_str()) {
+    if consent::refuses(text) {
         return SpokenPreview::Decline;
     }
-    if ["modifie", "modifiez", "change", "changez", "corrige", "edit"].contains(&first.as_str()) {
+    // « Modifie pas », « change rien » : rien à changer.
+    let nothing = ["pas", "rien", "plus", "nothing", "not"];
+    if ["modifie", "modifiez", "change", "changez", "corrige", "edit"].contains(&first.as_str())
+        && !said.get(1).is_some_and(|second| nothing.contains(&second.as_str()))
+    {
         let rest = text.trim().splitn(2, char::is_whitespace).nth(1).unwrap_or("").trim().trim_start_matches([':', ',']).trim();
         return SpokenPreview::Change(rest.to_string());
     }
