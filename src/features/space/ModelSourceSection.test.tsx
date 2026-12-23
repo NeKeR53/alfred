@@ -21,8 +21,8 @@ vi.hoisted(() => {
 });
 
 import { invoke, onNativeEvent } from "../../lib/native";
-import { type ModelSource, useModelSourceSections } from "./ModelSourceSection";
-import { pressRowAction, renderSections } from "./sections.test-helper";
+import { describeSource, type ModelSource, useModelSourceSections } from "./ModelSourceSection";
+import { renderSections } from "./sections.test-helper";
 
 const ARTIFACTORY = "https://jfrog.exemple.fr/artifactory/api/huggingfaceml/hf-remote";
 let source: ModelSource;
@@ -61,10 +61,18 @@ beforeEach(() => {
   });
 });
 
-it("dit la source utilisée et où sont rangés les modèles", async () => {
+/** Change l’origine dans le formulaire ouvert. */
+async function openForm(user: ReturnType<typeof userEvent.setup>, name: "Une autre adresse" | "Modifier") {
+  await user.click(await screen.findByRole(name === "Modifier" ? "button" : "radio", { name }));
+  return within(await screen.findByRole("dialog", { name: "Source des modèles" }));
+}
+
+it("dit d’où viennent les modèles ; Hugging Face sans autre réglage", async () => {
   renderSections(useModelSourceSections);
-  expect(await screen.findByText(/Hugging Face \(huggingface\.co\)\. Les modèles sont rangés/)).toBeInTheDocument();
-  expect(screen.getByText(/\/Users\/moi\/\.cache\/huggingface\/hub/)).toBeInTheDocument();
+  const group = await screen.findByRole("radiogroup", { name: "Les modèles d’ici viennent de" });
+  expect(within(group).getByRole("radio", { name: "Hugging Face" })).toBeChecked();
+  expect(screen.queryByRole("button", { name: "Modifier" })).toBeNull();
+  expect(describeSource(source)).toMatch(/^Hugging Face \(huggingface\.co\)\. Les modèles sont rangés.*\.cache/);
 });
 
 it("nomme la variable HF_ENDPOINT quand elle décide", async () => {
@@ -76,22 +84,26 @@ it("nomme la variable HF_ENDPOINT quand elle décide", async () => {
 it("enregistre l’adresse d’un Artifactory et son jeton", async () => {
   const user = userEvent.setup();
   renderSections(useModelSourceSections);
-  await screen.findByText(/Les modèles sont rangés/);
-  await pressRowAction(user, "Source des téléchargements", "Changer la source des modèles…");
-  const form = within(await screen.findByRole("dialog", { name: "Source des modèles" }));
-  await user.click(form.getByRole("button", { name: /^(Hugging Face \(huggingface\.co\)|Miroir de l’entreprise)/ }));
-  await user.click(await screen.findByRole("option", { name: /Miroir de l’entreprise/ }));
+  const form = await openForm(user, "Une autre adresse");
   await user.type(form.getByRole("textbox", { name: /Adresse du miroir/ }), ARTIFACTORY);
   await user.type(form.getByLabelText(/^Jeton/), "jeton-secret");
   await user.click(form.getByRole("button", { name: "Enregistrer" }));
   await waitFor(() => expect(saved).toEqual({ endpoint: ARTIFACTORY, token: "jeton-secret" }));
-  await waitFor(() =>
-    expect(screen.getByText(/jfrog\.exemple\.fr, l’adresse réglée ici, avec son jeton\./)).toBeInTheDocument(),
-  );
+  expect(await screen.findByText("jfrog.exemple.fr")).toBeInTheDocument();
+  expect(screen.getByText("Avec son jeton")).toBeInTheDocument();
   expect(screen.queryByText(/jeton-secret/)).not.toBeInTheDocument();
 });
 
-it("garde le jeton tant que l’adresse ne change pas, et revient à Hugging Face", async () => {
+it("renoncer au formulaire laisse Hugging Face", async () => {
+  const user = userEvent.setup();
+  renderSections(useModelSourceSections);
+  const form = await openForm(user, "Une autre adresse");
+  await user.click(form.getByRole("button", { name: "Annuler" }));
+  await waitFor(() => expect(screen.getByRole("radio", { name: "Hugging Face" })).toBeChecked());
+  expect(saved).toBeUndefined();
+});
+
+it("garde le jeton tant que l’adresse ne change pas ; revenir à Hugging Face l’efface, après accord", async () => {
   source = {
     ...source,
     origin: "setting",
@@ -102,30 +114,28 @@ it("garde le jeton tant que l’adresse ne change pas, et revient à Hugging Fac
   };
   const user = userEvent.setup();
   renderSections(useModelSourceSections);
-  await screen.findByText(/Les modèles sont rangés/);
-  await pressRowAction(user, "Source des téléchargements", "Changer la source des modèles…");
-  const form = within(await screen.findByRole("dialog", { name: "Source des modèles" }));
+  const form = await openForm(user, "Modifier");
   expect(form.getByText(/Laisser vide pour conserver le jeton enregistré/)).toBeInTheDocument();
   await user.click(form.getByRole("button", { name: "Enregistrer" }));
   await waitFor(() => expect(saved).toEqual({ endpoint: ARTIFACTORY }));
 
-  await screen.findByText(/Les modèles sont rangés/);
-  await pressRowAction(user, "Source des téléchargements", "Changer la source des modèles…");
-  const again = within(await screen.findByRole("dialog", { name: "Source des modèles" }));
-  await user.click(again.getByRole("button", { name: /^(Hugging Face \(huggingface\.co\)|Miroir de l’entreprise)/ }));
-  await user.click(await screen.findByRole("option", { name: /Hugging Face/ }));
-  await user.click(again.getByRole("button", { name: "Enregistrer" }));
+  saved = undefined;
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await user.click(screen.getByRole("radio", { name: "Hugging Face" }));
+  let confirm = within(await screen.findByRole("alertdialog", { name: "Quitter jfrog.exemple.fr ?" }));
+  await user.click(confirm.getByRole("button", { name: "Annuler" }));
+  await waitFor(() => expect(screen.getByRole("radio", { name: "Une autre adresse" })).toBeChecked());
+  expect(saved).toBeUndefined();
+  await user.click(screen.getByRole("radio", { name: "Hugging Face" }));
+  confirm = within(await screen.findByRole("alertdialog", { name: "Quitter jfrog.exemple.fr ?" }));
+  await user.click(confirm.getByRole("button", { name: "Revenir à Hugging Face" }));
   await waitFor(() => expect(saved).toEqual({ endpoint: null, token: null }));
 });
 
 it("refuse une adresse qui n’en est pas une", async () => {
   const user = userEvent.setup();
   renderSections(useModelSourceSections);
-  await screen.findByText(/Les modèles sont rangés/);
-  await pressRowAction(user, "Source des téléchargements", "Changer la source des modèles…");
-  const form = within(await screen.findByRole("dialog", { name: "Source des modèles" }));
-  await user.click(form.getByRole("button", { name: /^(Hugging Face \(huggingface\.co\)|Miroir de l’entreprise)/ }));
-  await user.click(await screen.findByRole("option", { name: /Miroir de l’entreprise/ }));
+  const form = await openForm(user, "Une autre adresse");
   await user.type(form.getByRole("textbox", { name: /Adresse du miroir/ }), "jfrog.exemple.fr");
   await user.click(form.getByRole("button", { name: "Enregistrer" }));
   expect(await screen.findByText(/Saisissez l’adresse du miroir/)).toBeInTheDocument();

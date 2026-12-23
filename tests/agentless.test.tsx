@@ -17,7 +17,7 @@ import { findNavigation } from "./support/shell";
 
 beforeAll(compileRubrics, 60_000);
 
-it("sans agent installé, ni entrée Agent ni harnais absents : la première section s’affiche", async () => {
+it("sans agent installé, l’entrée Agent disparaît : la première section s’affiche", async () => {
   useHarnesses.setState({ probes: {} });
   const backend = new FakeBackend().install();
   backend.agentsInstalled = false;
@@ -35,10 +35,9 @@ it("sans agent installé, ni entrée Agent ni harnais absents : la première sec
   await user.click(screen.getByRole("button", { name: "Réglages" }));
   const settings = await screen.findByRole("dialog", { name: "Réglages" });
   await user.click(within(settings).getByRole("button", { name: "Modèles" }));
-  expect(await within(settings).findByText("Aucun harnais installé")).toBeVisible();
-  for (const name of ["Claude Code", "Codex", "OpenCode"]) {
-    expect(within(settings).queryByText(name)).not.toBeInTheDocument();
-  }
+  // Trois harnais à prendre, et rien d’autre à régler avant.
+  await waitFor(() => expect(within(settings).getAllByText("Pas encore sur cet ordinateur")).toHaveLength(3));
+  expect(within(settings).queryByText("Pour vous répondre")).not.toBeInTheDocument();
 });
 
 it("pendant la vérification des agents, l’entrée Agent reste cachée et la page Agent n’apparaît pas", async () => {
@@ -54,5 +53,4 @@ it("pendant la vérification des agents, l’entrée Agent reste cachée et la p
   await within(navigation).findByRole("row", { name: "Suivi" });
   expect(screen.queryByRole("row", { name: "Agent" })).not.toBeInTheDocument();
   expect(screen.queryByText("Que puis-je faire pour vous ?")).not.toBeInTheDocument();
-  expect(screen.queryByText("Aucun harnais installé")).not.toBeInTheDocument();
 });

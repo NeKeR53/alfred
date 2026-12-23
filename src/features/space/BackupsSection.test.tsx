@@ -102,8 +102,8 @@ it("liste les sauvegardes, en fait une et restaure un seul module après confirm
 
 it("écrit les tailles en unités françaises", () => {
   expect(formatSize(512)).toBe("512 o");
-  expect(formatSize(1536)).toBe("1,5 Ko");
-  expect(formatSize(30 * 1024 * 1024)).toBe("30 Mo");
+  expect(formatSize(1500)).toBe("1,5 Ko");
+  expect(formatSize(30_000_000)).toBe("30 Mo");
 });
 
 it("dit où vont les copies : sur cet ordinateur seulement, ou aussi dans un autre dossier", async () => {

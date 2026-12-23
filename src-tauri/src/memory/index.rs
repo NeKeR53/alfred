@@ -110,6 +110,34 @@ pub fn load_manifest(folder: &Path) -> Manifest {
         .unwrap_or_default()
 }
 
+/// Semaines montrées dans les Réglages : un an.
+pub const WEEKS: usize = 52;
+
+/// Ce que la mémoire garde, semaine par semaine, de la plus ancienne à celle qui finit aujourd’hui.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Weeks {
+    /// Notes, événements et fichiers. Les synthèses n’y sont pas : Alfred les écrit lui-même.
+    pub notes: Vec<usize>,
+    /// Textes complets encore gardés.
+    pub raw: Vec<usize>,
+}
+
+/// Compte par le manifeste : aucun fichier de la mémoire n’est relu.
+pub fn weeks(folder: &Path, today: chrono::NaiveDate) -> Weeks {
+    let mut weeks = Weeks { notes: vec![0; WEEKS], raw: vec![0; WEEKS] };
+    for (path, meta) in &load_manifest(folder).files {
+        let Ok(date) = chrono::NaiveDate::parse_from_str(&meta.date, "%Y-%m-%d") else { continue };
+        let Ok(age) = usize::try_from((today - date).num_days()) else { continue };
+        let Some(slot) = (WEEKS - 1).checked_sub(age / 7) else { continue };
+        if path.ends_with("/brut.md") {
+            weeks.raw[slot] += 1;
+        } else if !path.starts_with("syntheses/") {
+            weeks.notes[slot] += 1;
+        }
+    }
+    weeks
+}
+
 fn remove_file(path: &Path) -> AppResult<()> {
     match fs::remove_file(path) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
@@ -1149,5 +1177,31 @@ mod tests {
     fn a_date_is_found_in_a_path_with_accents() {
         assert_eq!(date_of("notes/Réunion équipe.md", &BTreeMap::new()), "");
         assert_eq!(date_of("été/Réunion 2026-12-22 équipe.md", &BTreeMap::new()), "2026-12-22");
+    }
+
+    #[test]
+    fn the_year_is_counted_by_week_without_the_syntheses() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path();
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 23).unwrap();
+        assert_eq!(weeks(folder, today), Weeks { notes: vec![0; WEEKS], raw: vec![0; WEEKS] });
+        let dated = |date: &str| FileMeta { date: date.into(), ..Default::default() };
+        let files = [
+            ("evenements/a/note.md", "2026-12-23"),
+            ("evenements/a/brut.md", "2026-12-23"),
+            ("journal/2026/12/2026-12-17.md", "2026-12-17"),
+            ("journal/2026/12/2026-12-16.md", "2026-12-16"),
+            ("syntheses/jours/2026-12-22.md", "2026-12-22"),
+            // Le dernier jour de l’année montrée, puis le premier d’avant ; demain ; sans date.
+            ("evenements/b/note.md", "2025-12-25"),
+            ("evenements/c/note.md", "2025-12-24"),
+            ("evenements/d/note.md", "2026-12-24"),
+            ("personnes/marie.md", ""),
+        ];
+        let manifest = Manifest { version: VERSION, files: files.iter().map(|(path, date)| (path.to_string(), dated(date))).collect(), ..Default::default() };
+        save_json(&cache(folder).join(MANIFEST), &manifest).unwrap();
+        let found = weeks(folder, today);
+        assert_eq!((found.notes[51], found.notes[50], found.notes[0]), (2, 1, 1));
+        assert_eq!((found.notes.iter().sum::<usize>(), found.raw[51], found.raw.iter().sum::<usize>()), (4, 1, 1));
     }
 }

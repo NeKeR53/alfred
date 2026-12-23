@@ -219,7 +219,7 @@ it("la recherche trouve un réglage d’un onglet fermé, et l’ouvre", async (
   render(<SettingsModal tabs={tabs} pages={[]} onClose={() => {}} />);
   await screen.findByText("Vue Premiers pas");
   await user.type(screen.getByRole("searchbox"), "hugging");
-  await user.click(await screen.findByRole("button", { name: "Source des téléchargements" }));
+  await user.click(await screen.findByRole("button", { name: "Les modèles d’ici viennent de" }));
   expect(await screen.findByText("Vue Voir, entendre, chercher")).toBeInTheDocument();
   expect(useShell.getState().activeTab[SETTINGS_SECTION]).toBe("modeles:autres");
 });

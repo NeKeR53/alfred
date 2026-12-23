@@ -382,7 +382,7 @@ guide de l’agent est `alfred guide capacites` (`docs/espace/marches/capacites.
 jamais, port fermé), formats (vecteurs, transcription, locuteurs, voix PCM et WAV, image en data URI), résolution
 (module, recommandation, fonctionnalité, défaut, service d’Alfred, éditeur, rien d’utilisable), clé par hôte, liste
 des modèles, reprise des places (`upgrade/tests.rs` : chaque combinaison, deux démarrages, coupure au milieu, service
-ajouté après, module nouveau, espace injoignable). `cargo test --lib ai_local` : une forme par capacité. Côté interface : `AiModelsSettings.test.tsx` et
+ajouté après, module nouveau, espace injoignable). `cargo test --lib ai_local` : une forme par capacité. Côté interface : `SensesTab.test.tsx`, `moduleFeatures.test.tsx` et
 `AiNeedStep.test.tsx` (le cœur qui ne répond jamais n’empêche pas l’affichage).
 
 Non vérifié par les tests : un vrai service (OpenAI, vLLM, le service de l’entreprise), et Windows.

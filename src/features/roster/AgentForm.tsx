@@ -12,6 +12,7 @@
  * de harnais, dans un champ qui n’apparaît que s’il y en a. Une liste qui ne répond pas laisse le reste de
  * la fiche utilisable ; une liste en panne se dit sous son libellé, jamais comme une liste vide.
  */
+import { Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   Alert,
@@ -157,7 +158,16 @@ function ServersField({
   );
 }
 
-export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose: () => void }) {
+export function AgentForm({
+  initial,
+  onClose,
+  onRemove,
+}: {
+  initial?: RosterAgent;
+  onClose: () => void;
+  /** Supprime l’agent ; la fiche demande d’abord confirmation. */
+  onRemove?: () => Promise<void>;
+}) {
   const t = useT();
   const f = t.roster.form;
   const icons: Record<string, string> = f.icons;
@@ -282,6 +292,25 @@ export function AgentForm({ initial, onClose }: { initial?: RosterAgent; onClose
       size="lg"
       title={initial ? f.editTitle(initial.name) : f.newTitle}
       isBusy={busy}
+      actions={
+        initial && onRemove
+          ? [
+              {
+                id: "remove",
+                label: t.roster.settings.remove,
+                icon: <Trash2 size={16} aria-hidden="true" />,
+                danger: true,
+                isDisabled: busy,
+                confirm: {
+                  title: t.roster.settings.removeTitle(initial.name),
+                  message: t.roster.settings.removeMessage,
+                  confirmLabel: t.roster.settings.remove,
+                },
+                onPress: onRemove,
+              },
+            ]
+          : undefined
+      }
       onOpenChange={(open) => {
         if (!open) onClose();
       }}

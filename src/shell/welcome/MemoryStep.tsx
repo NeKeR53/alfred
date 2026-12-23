@@ -22,7 +22,15 @@ export function MemoryStep({ footer }: { footer: ReactNode }) {
   const settings = overview?.settings;
   const sources = overview?.sources ?? [];
   const chosen = sources.filter((source) => source.mode === "toujours").map((source) => source.id);
-  const stored: Choice | null = !settings ? null : settings.enabled ? "all" : chosen.length > 0 ? "some" : "off";
+  const stored: Choice | null = !settings
+    ? null
+    : !overview?.general
+      ? "off"
+      : settings.enabled
+        ? "all"
+        : chosen.length > 0
+          ? "some"
+          : "off";
   // « Seulement certains modules » reste choisi tant qu’aucun module n’est coché.
   const [picked, setPicked] = useState<Choice | null>(null);
   const choice = picked === "some" && stored === "off" ? "some" : stored;

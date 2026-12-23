@@ -1,28 +1,25 @@
 /**
- * Conversations archivées : masquées de la page Agent, rien n’est effacé. On les retrouve ici, comme les agents
- * archivés de OneApp dans Réglages › Agents (`ArchivedAgentsSettings`) : les plus récemment archivées d’abord, pour
- * les restaurer ou les supprimer définitivement, avec leur brouillon.
+ * Conversations archivées : masquées de la page Agent, rien n’est effacé. On les retrouve dans Réglages › Agents, les
+ * plus récemment archivées d’abord, pour les reprendre ou les supprimer définitivement, avec leur brouillon.
  */
 
-import { Archive, ArchiveRestore, Trash2 } from "lucide-react";
-import { useEffect } from "react";
-import { List, SettingsPage, type SettingsSection, useConfirm } from "socle-ui";
+import { List, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { type SettingsSection, useConfirm } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { localDateTime } from "../../i18n/format";
 import { notify } from "../../shell/notifications";
 import { useComposerDrafts } from "../agent/drafts";
-import { PROVIDER_LABEL } from "../agent/harness";
 import type { ConversationHeader } from "../agent/model";
 import { useAgents } from "../agent/store";
+import { AgentLogoIcon } from "../roster/agentLogo";
+import { ALFRED_AGENT, knownAgents, rosterStore } from "../roster/store";
 
-/** « 4 nov. 2026, 09:12 », comme `formatDateTime` de OneApp. */
-const dateTime = localDateTime({
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
+/** « 4 nov. 2026 ». */
+const date = localDateTime({ day: "numeric", month: "short", year: "numeric" });
+
+/** Les plus récentes d’abord ; le reste à la demande. */
+const FIRST = 6;
 
 /** Supprime la conversation puis son brouillon, comme OneApp (`deleteChatDraft`) ; un brouillon illisible part sans bruit. */
 async function removeWithDraft(remove: (id: string) => Promise<void>, id: string) {
@@ -43,15 +40,19 @@ const report = (error: unknown) =>
     tone: "error",
   });
 
-/** Section « Conversations archivées » de la rubrique Agent : les restaurer, ou les supprimer définitivement. */
-export function useArchivedSection(): SettingsSection {
+/** Section « Conversations archivées » de Réglages › Agents, absente s’il n’y en a pas. */
+export function useArchivedSection(): SettingsSection | null {
   const headers = useAgents((state) => state.headers);
   const ready = useAgents((state) => state.ready);
   const load = useAgents((state) => state.load);
   const unarchive = useAgents((state) => state.unarchive);
   const remove = useAgents((state) => state.remove);
   const confirm = useConfirm();
-  const t = useT().agentSettings.archived;
+  const agents = knownAgents(rosterStore.useStore((state) => state.data));
+  const [isFull, setFull] = useState(false);
+  const strings = useT();
+  const t = strings.agentSettings.archived;
+  const { seeAll } = strings.common;
 
   useEffect(() => {
     if (!ready) void load().catch(() => undefined);
@@ -105,13 +106,19 @@ export function useArchivedSection(): SettingsSection {
     });
   };
 
-  const byId = new Map(archived.map((header) => [header.id, header]));
-
+  if (!archived.length) return null;
+  const shown = isFull ? archived : archived.slice(0, FIRST);
   return {
     id: "archived",
-    title: archived.length ? t.titleWithCount(archived.length) : t.title,
-    hint: t.description,
+    title: t.title,
     actions: [
+      {
+        id: "all",
+        label: seeAll(String(archived.length)),
+        icon: <List size={16} aria-hidden="true" />,
+        isHidden: shown.length === archived.length,
+        onPress: () => setFull(true),
+      },
       {
         id: "remove-all",
         label: t.deleteAll,
@@ -126,55 +133,25 @@ export function useArchivedSection(): SettingsSection {
         onPress: removeAll,
       },
     ],
-    emptyMessage: archived.length ? undefined : t.empty,
-    content: archived.length ? (
-      <List
-        label={t.title}
-        items={archived.map((header) => ({
-          id: header.id,
-          title: header.title,
-          subtitle: t.subtitle(PROVIDER_LABEL[header.provider], dateTime.format(archivedAt(header))),
-        }))}
-        itemActions={(item) => {
-          const header = byId.get(item.id);
-          if (!header) return [];
-          return [
-            {
-              icon: <ArchiveRestore size={16} aria-hidden="true" />,
-              label: t.unarchive(header.title),
-              onPress: () => void restore(header),
-            },
-            {
-              icon: <Trash2 size={16} aria-hidden="true" />,
-              label: t.deleteOne(header.title),
-              onPress: () => void removeOne(header),
-            },
-          ];
-        }}
-      />
-    ) : undefined,
+    settings: shown.map((header) => {
+      const agent = agents.find((known) => known.id === (header.agent ?? ALFRED_AGENT));
+      return {
+        id: `archived-${header.id}`,
+        type: "item",
+        label: header.title,
+        icon: <AgentLogoIcon id={agent?.id ?? ""} icon={agent?.icon} iconUrl={agent?.iconUrl} size={16} />,
+        ...(agent?.hue ? { hue: agent.hue } : {}),
+        status: { text: date.format(archivedAt(header)) },
+        actions: [
+          { id: "restore", label: t.resume, primary: true, onPress: () => restore(header) },
+          {
+            id: "remove",
+            label: t.deleteConfirm,
+            icon: <Trash2 size={16} aria-hidden="true" />,
+            onPress: () => removeOne(header),
+          },
+        ],
+      };
+    }),
   };
-}
-
-/** La section seule, dans un gabarit de réglages : pour un hôte qui ne passe pas par la rubrique Agent. */
-export function ArchivedConversations() {
-  const section = useArchivedSection();
-  const t = useT();
-  return (
-    <SettingsPage
-      groups={[
-        {
-          id: "agent",
-          categories: [
-            {
-              id: "archived",
-              label: t.agentSettings.archived.title,
-              icon: <Archive size={16} aria-hidden="true" />,
-              sections: [section],
-            },
-          ],
-        },
-      ]}
-    />
-  );
 }

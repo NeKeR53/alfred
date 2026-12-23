@@ -19,7 +19,6 @@ import type { AiSetupStep } from "../setup/api";
 import { formatSize } from "../space/BackupsSection";
 import { getVoiceSettings, saveVoiceSettings } from "../voice/api";
 import {
-  type AiProviders,
   chooseLocalModel,
   downloadLocalModel,
   type FeatureStatus,
@@ -31,7 +30,6 @@ import {
   PROVIDERS,
   providerName,
   providerOf,
-  setDefaultProvider,
   setModuleProvider,
   setProvider,
   testProvider,
@@ -63,17 +61,6 @@ function localOptionLabel(option: LocalOption): string {
 export function chosenLocal(local: LocalModels | undefined): LocalOption | undefined {
   const id = local?.wanted ?? local?.current;
   return local?.options.find((option) => option.id === id);
-}
-
-/** Le réglage par défaut en une phrase courte. */
-export function describeDefault(providers: AiProviders | undefined): string {
-  const fallback = providers?.default;
-  if (!fallback) return "…";
-  const t = messages().aiModels.configure;
-  if (fallback.effective === "managed" && providers?.service) return `API · ${providers.service.name}`;
-  if (fallback.effective === "remote")
-    return `API · ${providerName(fallback.baseUrl)}${fallback.hasKey ? "" : t.noKey}`;
-  return t.local;
 }
 
 /** Étape « Où ça tourne ». */
@@ -334,52 +321,6 @@ async function tried(args: Record<string, unknown>) {
   if (!result.ok) throw new Error(result.message);
 }
 
-/** Configure le réglage par défaut : cet ordinateur, ou une API (fournisseur, adresse, clé ; pas de modèle). */
-export async function configureDefault(openForm: OpenFormFunction, providers: AiProviders | undefined) {
-  const fallback = providers?.default;
-  const service = providers?.service ?? null;
-  const t = messages().aiModels.configure;
-  const mode = await askMode(
-    openForm,
-    t.defaultTitle,
-    t.defaultDescription,
-    [
-      { value: "local", label: t.local, description: t.defaultLocalDescription },
-      { value: "remote", label: t.byApi, description: t.defaultApiDescription },
-    ],
-    fallback?.effective === "local" ? "local" : "remote",
-  );
-  if (!mode) return;
-  if (mode === "local") {
-    await setDefaultProvider({ mode: "local" });
-    notify({ title: t.defaultLocalSaved, tone: "success" });
-    return;
-  }
-  const chosen = await askApi(
-    openForm,
-    t.defaultApiTitle,
-    { baseUrl: fallback?.baseUrl ?? "", hasKey: fallback?.hasKey ?? false },
-    service?.name ?? null,
-    (api) => listModels({ capability: "default", mode: "remote", baseUrl: api.baseUrl, key: api.key || undefined }),
-  );
-  if (!chosen) return;
-  if (chosen === ALFRED) {
-    await setDefaultProvider({ mode: "managed" });
-    notify({ title: t.defaultSaved(service?.name ?? t.alfredService), tone: "success" });
-    return;
-  }
-  await setDefaultProvider({
-    mode: "remote",
-    remote: { baseUrl: chosen.api.baseUrl, model: "" },
-    ...(chosen.api.key ? { key: chosen.api.key } : {}),
-  });
-  notify({
-    title: t.defaultSaved(providerName(chosen.api.baseUrl)),
-    description: t.defaultApiSavedDescription,
-    tone: "success",
-  });
-}
-
 /** Les étapes API d’une cible, jusqu’au modèle. `save` range le choix (fonctionnalité ou module). */
 async function configureApi(
   openForm: OpenFormFunction,
@@ -470,69 +411,6 @@ export function chooseOnlineModel(
 /** Essaie une API et son modèle ; lève l’erreur du service. */
 export const tryOnline = (capability: string, api: Api, model: string) =>
   tried({ capability, mode: "remote", baseUrl: api.baseUrl, model, key: api.key || undefined });
-
-/** Configure une fonctionnalité : comme le réglage par défaut, sur cet ordinateur (un modèle), ou par son API. */
-export async function configureFeature(
-  openForm: OpenFormFunction,
-  feature: FeatureStatus,
-  local: LocalModels | undefined,
-  providers: AiProviders | undefined,
-) {
-  const target = { capability: feature.capability, label: feature.label };
-  const hasLocal = Boolean(local?.available && local.options.length);
-  const fallback = providers?.default;
-  const service = feature.service ? (providers?.service?.name ?? feature.service.name) : null;
-  const t = messages().aiModels.configure;
-  const mode = await askMode(
-    openForm,
-    feature.label,
-    t.featureDescription,
-    [
-      { value: "default", label: t.sameAsDefault, description: t.todayDefault(describeDefault(providers)) },
-      ...(hasLocal ? [{ value: "local", label: t.local, description: t.localOneDescription }] : []),
-      { value: "remote", label: t.byApi, description: t.featureApiDescription },
-    ],
-    feature.mode === "managed" ? "remote" : feature.mode,
-  );
-  if (!mode) return;
-  if (mode === "local" || (mode === "default" && fallback?.effective === "local")) {
-    if (!local || !hasLocal) {
-      await setProvider({ capability: feature.capability, mode });
-      notify({ title: t.saved(feature.label), tone: "success" });
-      return;
-    }
-    await askLocalModel(openForm, target, local, async () => {
-      await setProvider({ capability: feature.capability, mode });
-    });
-    return;
-  }
-  if (mode === "default") {
-    if (fallback?.effective === "remote") {
-      // Le fournisseur par défaut : il reste à choisir le modèle de cette fonctionnalité dans sa liste.
-      const models = await listModels({ capability: feature.capability, mode: "default" });
-      await askRemoteModel(
-        openForm,
-        t.modelAtTitle(feature.label, providerName(fallback.baseUrl)),
-        models,
-        feature.defaultModel,
-        async (model) => {
-          await tried({ capability: feature.capability, mode: "default", model });
-          await setProvider({ capability: feature.capability, mode: "default", defaultModel: model });
-          notify({ title: t.savedAt(feature.label, model, providerName(fallback.baseUrl)), tone: "success" });
-        },
-      );
-      return;
-    }
-    await setProvider({ capability: feature.capability, mode: "default" });
-    notify({ title: t.savedDefault(feature.label), tone: "success" });
-    return;
-  }
-  await configureOnline(
-    openForm,
-    service && feature.service ? { ...feature, service: { ...feature.service, name: service } } : feature,
-    feature.label,
-  );
-}
 
 /** Ce que propose le module, en une phrase. */
 export function describeRecommended(step: AiSetupStep): string | null {

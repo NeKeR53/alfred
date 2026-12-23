@@ -117,8 +117,6 @@ export const readLocalModels = () =>
   invoke<{ models: LocalModels[] }>("ai.localModels").then((result) => result.models);
 export const readModuleProviders = () => invoke<ModuleProviders>("ai.moduleProviders").then((result) => result.modules);
 export const setProvider = (args: Record<string, unknown>) => invoke<FeatureStatus>("ai.setProvider", args);
-export const setDefaultProvider = (args: Record<string, unknown>) =>
-  invoke<DefaultStatus>("ai.setProvider", { ...args, capability: "default" });
 export const setModuleProvider = (args: Record<string, unknown>) =>
   invoke<{ steps: AiSetupStep[] }>("ai.setModuleProvider", args);
 export const testProvider = (args: Record<string, unknown>) => invoke<TestResult>("ai.testProvider", args);

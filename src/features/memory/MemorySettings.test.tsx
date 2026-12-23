@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 
@@ -13,51 +13,67 @@ vi.hoisted(() => {
 });
 
 import { invoke, onNativeEvent } from "../../lib/native";
-import { useShell } from "../../shell/store";
-import { pickOption, pressRowAction, renderSections } from "../space/sections.test-helper";
-import { describeMemory, type MemoryModel, type MemoryOverview, type MemoryPatch } from "./api";
-import { useMemorySections } from "./MemorySettings";
+import { forgetLastKnown } from "../../shell/lastKnown";
+import { useNotifications } from "../../shell/notifications";
+import { renderSections } from "../space/sections.test-helper";
+import { describeMemory, MEMORY_CHANGED, type MemoryModel, type MemoryOverview, type MemoryPatch } from "./api";
+import { useMemoryRubric } from "./MemorySettings";
 
 let overview: MemoryOverview;
 let model: MemoryModel;
+let raw: number[];
+let weeks: () => Promise<unknown>;
 let calls: { command: string; args: unknown }[];
+let announce: () => void;
 
-/** Ce que ferait le cœur : la règle de résolution appliquée à chaque source. */
-function resolve(next: MemoryOverview): MemoryOverview {
-  const { settings } = next;
-  return {
-    ...next,
-    sources: next.sources.map((source) => {
-      const mode = settings.modules[source.id] ?? "herite";
-      const active = !settings.paused && (mode === "toujours" || (mode === "herite" && settings.enabled));
-      return { ...source, mode, active };
-    }),
-  };
+/** Ce que ferait le cœur : l’interrupteur général, puis chaque module, noté ou pas. */
+function apply(patch: MemoryPatch) {
+  const settings = { ...overview.settings };
+  let { general, sources } = overview;
+  if (patch.general !== undefined) {
+    if (patch.general && !sources.some((source) => source.noted)) settings.enabled = true;
+    if (settings.enabled && !overview.settings.enabled) sources = sources.map((source) => ({ ...source, noted: true }));
+    general = patch.general;
+  }
+  if (patch.paused !== undefined) settings.paused = patch.paused;
+  if (patch.rawDays !== undefined) settings.rawDays = patch.rawDays;
+  if (patch.folder !== undefined) settings.folder = patch.folder;
+  const { noted } = patch;
+  if (noted !== undefined) sources = sources.map((one) => (one.id === patch.module ? { ...one, noted } : one));
+  overview = { ...overview, settings, general, sources };
+  return overview;
 }
 
+const updates = () => calls.filter((call) => call.command === "memory.update").map((call) => call.args);
+
 beforeEach(() => {
+  forgetLastKnown();
+  useNotifications.getState().clear();
   calls = [];
-  overview = resolve({
-    settings: { enabled: false, paused: false, folder: null, modules: {}, files: [], rawDays: 90 },
+  raw = Array(52).fill(0);
+  weeks = async () => ({ notes: Array.from({ length: 52 }, (_, week) => week), raw });
+  overview = {
+    settings: { enabled: true, paused: false, folder: null, modules: {}, files: [], rawDays: 90 },
+    general: true,
     folder: "/Users/alex/Documents/Alfred/Memoire",
     defaultFolder: "/Users/alex/Documents/Alfred/Memoire",
-    folderExists: false,
+    folderExists: true,
     sources: [
-      { id: "reunions", name: "Réunions", mode: "herite", active: false },
-      { id: "finances", name: "Finances", mode: "herite", active: false },
-      { id: "agent", name: "Notes de l’agent", mode: "herite", active: false },
+      { id: "reunions", name: "Réunions", mode: "herite", noted: true, active: true },
+      { id: "finances", name: "Finances", mode: "herite", noted: true, active: true },
+      { id: "agent", name: "Notes de l’agent", mode: "herite", noted: true, active: true },
     ],
     status: {
       indexing: false,
       consolidating: false,
-      files: 0,
-      indexedAt: null,
-      consolidatedAt: null,
+      files: 412,
+      indexedAt: "2026-12-23T08:00:00Z",
+      consolidatedAt: "2026-12-23T08:00:00Z",
       error: null,
       semanticError: null,
       writerError: null,
     },
-  });
+  };
   model = {
     mode: "auto",
     baseUrl: "",
@@ -69,95 +85,149 @@ beforeEach(() => {
     effectiveModel: null,
     service: null,
   };
-  vi.mocked(onNativeEvent).mockImplementation(() => () => {});
+  vi.mocked(onNativeEvent).mockImplementation((event, handler) => {
+    if (event === MEMORY_CHANGED) announce = () => handler(null);
+    return () => {};
+  });
   vi.mocked(invoke).mockImplementation(async (command, args) => {
     calls.push({ command, args });
     if (command === "memory.overview") return overview;
     if (command === "memory.model") return model;
-    if (command === "memory.update") {
-      const patch = args as MemoryPatch;
-      const settings = { ...overview.settings, modules: { ...overview.settings.modules } };
-      if (patch.enabled !== undefined) settings.enabled = patch.enabled;
-      if (patch.paused !== undefined) settings.paused = patch.paused;
-      if (patch.rawDays !== undefined) settings.rawDays = patch.rawDays;
-      if (patch.module && patch.mode) {
-        if (patch.mode === "herite") delete settings.modules[patch.module];
-        else settings.modules[patch.module] = patch.mode;
-      }
-      overview = resolve({ ...overview, settings });
-      return overview;
-    }
-    if (command === "ai.testProvider") return { ok: true, message: "ia.example répond." };
-    if (command === "memory.setModel") {
-      const values = args as { mode: string; remote?: { baseUrl: string; model: string } };
-      model = {
-        ...model,
-        mode: "remote",
-        baseUrl: values.remote?.baseUrl ?? "",
-        model: values.remote?.model ?? "",
-        via: "module",
-        ready: true,
-        host: "ia.example",
-        effectiveModel: values.remote?.model ?? null,
-      };
-      return model;
-    }
+    if (command === "memory.weeks") return weeks();
+    if (command === "memory.update") return apply(args as MemoryPatch);
+    if (command === "memory.consolidate") return { started: true };
     if (command === "memory.forget") return { removed: 2 };
+    if (command === "files.reveal") return null;
     throw new Error(`Commande inattendue : ${command}`);
   });
 });
 
-it("dit que la mémoire est désactivée par défaut, et sans modèle les synthèses se font sans rédaction", async () => {
-  renderSections(useMemorySections);
-  expect(await screen.findByText(/Désactivée : rien n’est noté\./)).toBeInTheDocument();
-  expect(screen.getByText(/Aucun modèle de langage : les synthèses sont de simples listes/)).toBeInTheDocument();
-  expect(screen.getByText("Listes simples")).toBeInTheDocument();
-  expect(screen.getByRole("switch", { name: "Mémoire activée" })).not.toBeChecked();
+it("allume la mémoire dans la barre du haut : tout est noté, et la pause apparaît", async () => {
+  overview = apply({ general: false });
+  overview = {
+    ...overview,
+    settings: { ...overview.settings, enabled: false },
+    folderExists: false,
+    sources: overview.sources.map((source) => ({ ...source, noted: false })),
+  };
+  const user = userEvent.setup();
+  renderSections(useMemoryRubric);
+  const main = await screen.findByRole("switch", { name: /Mémoire/ });
+  expect(main).not.toBeChecked();
+  expect(screen.queryByRole("button", { name: "Mettre en pause" })).toBeNull();
+  expect(screen.getByRole("checkbox", { name: "Finances" })).not.toBeChecked();
+  await user.click(main);
+  await waitFor(() => expect(screen.getByRole("checkbox", { name: "Finances" })).toBeChecked());
+  await user.click(screen.getByRole("button", { name: "Mettre en pause" }));
+  expect(await screen.findByRole("button", { name: "Reprendre" })).toBeInTheDocument();
+  expect(screen.getByText("En pause : rien n’est noté.")).toBeInTheDocument();
+  expect(updates()).toEqual([{ general: true }, { paused: true }]);
 });
 
-it("active la mémoire partout puis exclut un module", async () => {
+it("ne note plus un module d’un clic, et le geste s’annule", async () => {
   const user = userEvent.setup();
-  renderSections(useMemorySections);
-  await user.click(await screen.findByRole("switch", { name: "Mémoire activée" }));
-  expect(await screen.findByText(/Activée partout\./)).toBeInTheDocument();
-  await pickOption(user, "Finances", "Jamais");
-  expect(await screen.findByText(/Activée partout, sauf Finances\./)).toBeInTheDocument();
-  expect(calls.filter((call) => call.command === "memory.update").map((call) => call.args)).toEqual([
-    { enabled: true },
-    { module: "finances", mode: "jamais" },
+  renderSections(useMemoryRubric);
+  await user.click(await screen.findByRole("checkbox", { name: "Finances" }));
+  await waitFor(() => expect(screen.getByRole("checkbox", { name: "Finances" })).not.toBeChecked());
+  const said = useNotifications.getState().items.find((item) => item.title === "Alfred ne note plus Finances");
+  act(() => said?.action?.run());
+  await waitFor(() => expect(screen.getByRole("checkbox", { name: "Finances" })).toBeChecked());
+  expect(updates()).toEqual([
+    { module: "finances", noted: false },
+    { module: "finances", noted: true },
   ]);
 });
 
-it("active la mémoire pour un seul module, sans l’interrupteur global", async () => {
+it("garde les textes moins longtemps : demande seulement si des textes partent", async () => {
   const user = userEvent.setup();
-  renderSections(useMemorySections);
-  await screen.findByText(/Désactivée/);
-  await pickOption(user, "Réunions", "Toujours");
-  expect(await screen.findByText(/Activée pour Réunions\./)).toBeInTheDocument();
-  expect(screen.getByRole("switch", { name: "Mémoire activée" })).not.toBeChecked();
+  renderSections(useMemoryRubric);
+  const slider = await screen.findByRole("slider", { name: "Textes complets gardés" });
+  await waitFor(() => expect(calls.some((call) => call.command === "memory.weeks")).toBe(true));
+  slider.focus();
+  await user.keyboard("{ArrowLeft}");
+  await waitFor(() => expect(slider).toHaveAttribute("aria-valuetext", "6 mois"));
+  await user.keyboard("{ArrowRight}");
+  await waitFor(() => expect(slider).toHaveAttribute("aria-valuetext", "3 mois"));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  // Un texte complet d’il y a dix semaines : le garder un mois l’effacerait.
+  raw = Array.from({ length: 52 }, (_, week) => (week === 41 ? 1 : 0));
+  overview = { ...overview, status: { ...overview.status, indexedAt: "2026-12-23T09:00:00Z" } };
+  const read = calls.filter((call) => call.command === "memory.weeks").length;
+  await act(async () => announce());
+  await waitFor(() => expect(calls.filter((call) => call.command === "memory.weeks").length).toBe(read + 1));
+  slider.focus();
+  await user.keyboard("{ArrowRight}");
+  const question = await screen.findByRole("alertdialog");
+  expect(question).toHaveTextContent("Garder les textes complets 1 mois seulement ?");
+  await user.click(within(question).getByRole("button", { name: "Annuler" }));
+  expect(updates()).toEqual([{ rawDays: 180 }, { rawDays: 90 }]);
+  slider.focus();
+  await user.keyboard("{ArrowRight}");
+  await user.click(await screen.findByRole("button", { name: "Garder moins longtemps" }));
+  await waitFor(() => expect(updates().at(-1)).toEqual({ rawDays: 30 }));
 });
 
-it("renvoie le choix du modèle de consolidation à Modèles, sur l’onglet Voir, entendre, chercher", async () => {
+it("range tout de suite : le bouton attend la fin du travail", async () => {
   const user = userEvent.setup();
-  renderSections(useMemorySections);
-  await screen.findByText("Listes simples");
-  await pressRowAction(user, "Modèle du rangement", "Modifier dans Modèles…");
-  expect(useShell.getState().view).toEqual({ kind: "settings" });
-  expect(Object.values(useShell.getState().activeTab)).toContain("modeles:autres");
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  renderSections(useMemoryRubric);
+  await user.click(await screen.findByRole("button", { name: "Ranger maintenant" }));
+  expect(await screen.findByRole("button", { name: "Rangement en cours…" })).toBeDisabled();
+  overview = { ...overview, status: { ...overview.status, consolidating: true } };
+  await act(async () => announce());
+  expect(screen.getByRole("button", { name: "Rangement en cours…" })).toBeDisabled();
+  overview = { ...overview, status: { ...overview.status, consolidating: false } };
+  await act(async () => announce());
+  expect(await screen.findByRole("button", { name: "Ranger maintenant" })).toBeEnabled();
+});
+
+it("dit un dossier injoignable à la place des barres ; le reste se règle", async () => {
+  overview = { ...overview, folderExists: false };
+  renderSections(useMemoryRubric);
+  expect(await screen.findByText("Le dossier de la mémoire ne répond pas")).toBeInTheDocument();
+  expect(screen.queryByRole("slider")).toBeNull();
+  expect(screen.getByRole("checkbox", { name: "Finances" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Ouvrir le dossier" })).toBeDisabled();
+  expect(calls.some((call) => call.command === "memory.weeks")).toBe(false);
+});
+
+it("des barres qui n’arrivent jamais ne retiennent rien ; en échec, elles se relisent", async () => {
+  weeks = () => new Promise(() => {});
+  const { unmount } = renderSections(useMemoryRubric);
+  expect(await screen.findByRole("slider", { name: "Textes complets gardés" })).toBeInTheDocument();
+  expect(screen.getByRole("checkbox", { name: "Finances" })).toBeChecked();
+  unmount();
+  weeks = async () => {
+    throw new Error("Manifeste illisible");
+  };
+  const user = userEvent.setup();
+  renderSections(useMemoryRubric);
+  expect(await screen.findByText("Manifeste illisible")).toBeInTheDocument();
+  weeks = async () => ({ notes: Array(52).fill(1), raw });
+  await user.click(screen.getByRole("button", { name: "Réessayer" }));
+  expect(await screen.findByRole("slider", { name: "Textes complets gardés" })).toBeInTheDocument();
+});
+
+it("montre le modèle qui range et ce qu’il a manqué", async () => {
+  model = { ...model, via: "module", ready: true, host: "ia.example", effectiveModel: "mistral-medium" };
+  overview = { ...overview, status: { ...overview.status, writerError: "Quota dépassé." } };
+  renderSections(useMemoryRubric);
+  expect(await screen.findByRole("button", { name: "mistral-medium" })).toBeInTheDocument();
+  expect(screen.getByText(/Quota dépassé\./)).toBeInTheDocument();
+});
+
+it("range le choix du dossier sous « Avancé »", async () => {
+  const user = userEvent.setup();
+  renderSections(useMemoryRubric, "Mémoire", { fold: true });
+  const advanced = await screen.findByRole("button", { name: "Avancé" });
+  expect(screen.queryByText("/Users/alex/Documents/Alfred/Memoire")).toBeNull();
+  await user.click(advanced);
+  expect(await screen.findByText("/Users/alex/Documents/Alfred/Memoire")).toBeInTheDocument();
+  expect(screen.getByText(/Aucun modèle de langage : les synthèses sont de simples listes/)).toBeInTheDocument();
 });
 
 it("résume l’état de la mémoire en une phrase", () => {
-  const paused = { ...overview, settings: { ...overview.settings, enabled: true, paused: true } };
-  expect(describeMemory(paused)).toBe("En pause : rien n’est noté.");
-});
-
-it("replie le réglage par module et le rangement sous « Avancé »", async () => {
-  const user = userEvent.setup();
-  renderSections(useMemorySections, "Mémoire", { fold: true });
-  const advanced = await screen.findByRole("button", { name: "Avancé" });
-  expect(screen.queryByRole("heading", { name: "Rangement quotidien" })).toBeNull();
-  await user.click(advanced);
-  expect(await screen.findByRole("heading", { name: "Par module" })).toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: "Rangement quotidien" })).toBeInTheDocument();
+  expect(describeMemory(overview)).toBe("Activée partout.");
+  expect(describeMemory(apply({ module: "finances", noted: false }))).toBe("Activée partout, sauf Finances.");
+  expect(describeMemory(apply({ paused: true }))).toBe("En pause : rien n’est noté.");
+  expect(describeMemory(apply({ general: false }))).toBe("Désactivée : rien n’est noté.");
 });

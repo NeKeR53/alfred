@@ -6,13 +6,14 @@
  * Aucun appel au service en ligne avant un geste. Un travail ne change de place que si l’utilisateur le demande, et,
  * avec une nouvelle clé, seulement si elle marche. La clé ne passe que dans la commande : ni gardée, ni montrée, ni écrite.
  */
-import { Cloud, KeyRound, Laptop } from "lucide-react";
+import { Cloud, Download, KeyRound, Laptop } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { KeyForm, type PlaceSetting, type SettingPlaceDetail, useOpenForm } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { onNativeEvent } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
+import { listIcon } from "../../shell/icons";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
 import { formatSize } from "../space/BackupsSection";
@@ -58,8 +59,8 @@ export interface WorkText {
   icon: ReactNode;
 }
 
-const here = <Laptop size={16} aria-hidden="true" />;
-const online = <Cloud size={16} aria-hidden="true" />;
+const here = listIcon(Laptop);
+const online = listIcon(Cloud);
 
 /** Le modèle local de la ligne : celui choisi, sinon celui qu’Alfred conseille. */
 const localOf = (local: LocalModels | undefined): LocalOption | undefined =>
@@ -95,6 +96,8 @@ export function useWorks() {
   const [errors, setErrors] = useState<{ providers?: string; locals?: string }>({});
   /** Le travail dont on demande la clé, et le service choisi. */
   const [asking, setAsking] = useState<{ capability: string; service: string }>();
+  /** La place demandée, tant que le geste n’est pas fini : y renoncer remontre la place réelle. */
+  const [moving, setMoving] = useState<{ capability: string; place: string }>();
   /** Le travail dont on lit la liste des modèles en ligne. */
   const [reading, setReading] = useState<string>();
   const openForm = useOpenForm();
@@ -173,7 +176,7 @@ export function useWorks() {
     return true;
   };
 
-  /** L’utilisateur change la place. Rejette si le cœur refuse : la ligne reprend l’ancienne. */
+  /** L’utilisateur change la place. Rejette si le cœur refuse. */
   const move = async (feature: FeatureStatus, label: string, place: string) => {
     const { capability } = feature;
     if (place === "here") {
@@ -239,7 +242,7 @@ export function useWorks() {
     if (feature.effective === "local" || (own && needsKey(feature)))
       return {
         type: "action",
-        action: { id: "key", label: p.addKey, icon: <KeyRound aria-hidden="true" />, onPress: () => askKey(feature) },
+        action: { id: "key", label: p.addKey, icon: listIcon(KeyRound), onPress: () => askKey(feature) },
       };
     const model = feature.effectiveModel ?? "";
     return {
@@ -279,6 +282,7 @@ export function useWorks() {
         action: {
           id: "download",
           label: (local.error ? p.retry : p.download)(formatSize(missing.bytes)),
+          icon: listIcon(Download),
           onPress: () =>
             run(async () => keepLocal(await downloadLocalModel(capability, missing.id)), t.aiModels.downloadNotStarted),
         },
@@ -326,14 +330,17 @@ export function useWorks() {
           : error && !isOnline
             ? t.aiModels.downloadFailed(error.message)
             : text.description,
-      value: isOnline || asked ? "online" : "here",
+      value: moving?.capability === capability ? moving.place : isOnline || asked ? "online" : "here",
       places: hasLocal
         ? [
             { id: "here", label: p.here, icon: here },
             { id: "online", label: p.online, icon: online },
           ]
         : [{ id: "online", label: p.alwaysOnline, icon: online }],
-      onChange: (place) => move(feature, text.label, place),
+      onChange: (place) => {
+        setMoving({ capability, place });
+        run(() => move(feature, text.label, place).finally(() => setMoving(undefined)));
+      },
       ...(detail ? { detail } : {}),
       ...(asked
         ? {
@@ -370,6 +377,8 @@ export function useWorks() {
   return {
     isLoading: !providers && !errors.providers,
     error: errors.providers,
+    localsError: errors.locals,
+    locals,
     reload: load,
     row,
     local: (capability: string) => locals?.find((one) => one.capability === capability),

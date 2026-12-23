@@ -573,15 +573,20 @@ export const de: AlfredMessages = {
       workshop: ["Texteditor", "Diagnose", "Leistung", "Verlauf", "git"],
     },
     activity: {
-      summary: (fail: number, run: number, ok: number) =>
-        [fail ? `${fail} fehlgeschlagen` : "", run ? `${run} laufen` : "", `${ok} in Ordnung`]
-          .filter(Boolean)
-          .join(" · "),
-      attention: "Bitte ansehen",
-      attentionEmpty: "Nichts anzusehen.",
-      automatic: "Was von selbst läuft",
-      automaticEmpty: "Noch läuft nichts von selbst.",
-      readFailed: "Die Aktivität konnte nicht vollständig gelesen werden",
+      name: "Was von selbst läuft",
+      pause: "Eine Automatisierung anhalten",
+      stop: "Eine laufende Arbeit stoppen",
+      hours: (hours: string[]) =>
+        hours.length > 1 ? `${hours.slice(0, -1).join(", ")} und ${hours.at(-1)}` : (hours[0] ?? ""),
+      stopped: "Gestoppt",
+      repair: "Beheben",
+      awaits: "Wartet auf Ihre Zustimmung",
+      see: "Ansehen",
+      exampleTitle: "„Sag mir jeden Morgen, was heute ansteht.“",
+      example: "Sag mir jeden Morgen, was heute ansteht.",
+      ask: "Alfred darum bitten",
+      notOpened: "Alfred wurde nicht geöffnet",
+      readFailed: "Es konnte nicht alles gelesen werden",
     },
     todo: {
       description: "Was fehlt, damit alles funktioniert.",

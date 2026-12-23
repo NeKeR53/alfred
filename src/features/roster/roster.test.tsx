@@ -1,8 +1,12 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../lib/native");
+vi.mock("../agent/threadActions", async (original) => ({
+  ...(await original<typeof import("../agent/threadActions")>()),
+  openThread: vi.fn(),
+}));
 // Le magasin de la coquille lit le thème du système à son chargement ; jsdom n’a pas `matchMedia`.
 vi.hoisted(() => {
   window.matchMedia ??= ((query: string) => ({
@@ -18,12 +22,13 @@ import type { Snapshot } from "../../lib/types";
 import { agentEntries } from "../../shell/agentZone";
 import { useShell } from "../../shell/store";
 import type { ConversationHeader } from "../agent/model";
-import { pressRowAction, renderSections, renderWithSocle } from "../space/sections.test-helper";
+import { openThread } from "../agent/threadActions";
+import { renderSections, renderWithSocle } from "../space/sections.test-helper";
 import { AgentForm } from "./AgentForm";
 import { AGENT_ICONS } from "./agentIcon";
 import choices from "./agentIcons.json";
 import { guessIcon } from "./iconGuess";
-import { useRosterSection } from "./RosterSettings";
+import { useRosterRubric } from "./RosterSettings";
 import { agentOfConversation, builtInAgents, type RosterAgent, workingAgents } from "./store";
 
 const veille: RosterAgent = {
@@ -138,11 +143,16 @@ describe("Réglages › Agent : vos agents", () => {
           : { agents: [...builtInAgents(), ...roster], creator: useShell.getState().profile === "creator" };
       if (command === "skills.list" || command === "automations.list") return new Promise(() => {});
       if (command === "roster.save") return { id: "veille" };
+      if (command === "roster.remove") return null;
       throw new Error(`Commande inattendue : ${command}`);
     });
   });
 
-  const renderRoster = () => renderSections(() => [useRosterSection()], "Agent");
+  const renderRoster = () =>
+    renderSections(() => {
+      const { actions, section } = useRosterRubric();
+      return { actions, sections: [section] };
+    }, "Agents");
 
   it("Alfred s’affiche avant la réponse du cœur ; Builder reste caché hors profil créateur", async () => {
     roster = "hang";
@@ -158,17 +168,33 @@ describe("Réglages › Agent : vos agents", () => {
     renderRoster();
     expect(await screen.findByText("Veille")).toBeTruthy();
     expect(screen.queryByText("À valider")).toBeNull();
-    await pressRowAction(user, "Veille", "Modifier");
+    await user.click(screen.getByRole("button", { name: /Veille/ }));
     expect(screen.queryByRole("menuitem", { name: /Valider|Refuser/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Valider|Refuser/ })).toBeNull();
     expect(await screen.findByRole("dialog")).toBeTruthy();
   });
 
-  it("le profil créateur voit Builder, fourni d’office", async () => {
+  it("le profil créateur voit Builder", async () => {
     useShell.setState({ profile: "creator" } as never);
     renderRoster();
     expect(await screen.findByText("Builder")).toBeTruthy();
-    expect(screen.getByText("Profil créateur seulement")).toBeTruthy();
+  });
+
+  it("la tuile d’Alfred ouvre son fil ; celle d’une fiche ouvre la fiche, qui sait supprimer l’agent", async () => {
+    const user = userEvent.setup();
+    renderRoster();
+    await user.click(await screen.findByRole("button", { name: /^Alfred/ }));
+    expect(openThread).toHaveBeenCalledWith("alfred");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await user.click(await screen.findByRole("button", { name: /Veille/ }));
+    const card = within(await screen.findByRole("dialog"));
+    await user.click(card.getByRole("button", { name: "Plus d'actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Supprimer" }));
+    const confirm = within(await screen.findByRole("alertdialog", { name: "Supprimer Veille ?" }));
+    expect(calls.some((call) => call.command === "roster.remove")).toBe(false);
+    await user.click(confirm.getByRole("button", { name: "Supprimer" }));
+    await waitFor(() => expect(calls.find((call) => call.command === "roster.remove")?.args).toEqual({ id: "veille" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("la fiche se remplit et s’enregistre alors que skills et automatisations ne répondent jamais", async () => {

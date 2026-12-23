@@ -1,33 +1,32 @@
 /**
- * Réglages › Agent, section « Vos agents » (AP-6) : Alfred, Builder (profil créateur), puis les fiches de l’espace.
+ * Réglages › Agents, « Vos agents » (AP-6) : Alfred, Builder (profil créateur), puis les fiches de l’espace.
  * Une fiche est active dès qu’elle est écrite, ici ou par un agent (`propose_agent`) : rien ne se valide.
  *
  * Chemin de chargement : Alfred et Builder s’affichent tout de suite (connus d’avance), les fiches de l’espace à la
- * réponse du cœur (`rosterStore`), en squelettes avant la première. Une lecture en panne garde la dernière liste et
+ * réponse du cœur (`rosterStore`). Une lecture en panne garde la dernière liste et
  * le dit dans la section.
  */
-import { type LucideIcon, Pencil, Plus, Trash2 } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Alert, type Setting, type SettingsSection, useConfirm } from "socle-ui";
+import { type Action, Alert, type GridTile, type SettingsSection, TileGrid } from "socle-ui";
 import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
 import { useRetain } from "../../shell/domainStore";
+import { listIcon } from "../../shell/icons";
 import { notify } from "../../shell/notifications";
 import { isCreator, useShell } from "../../shell/store";
+import { openThread } from "../agent/threadActions";
 import { AgentForm } from "./AgentForm";
 import { AgentLogoIcon } from "./agentLogo";
 import { useAgentCardRequest } from "./editRequest";
 import { BUILDER_AGENT, knownAgents, type RosterAgent, rosterStore } from "./store";
 
-const icon = (Icon: LucideIcon) => <Icon size={16} aria-hidden="true" />;
-
-export function useRosterSection(): SettingsSection {
+export function useRosterRubric(): { actions: Action[]; section: SettingsSection } {
   useRetain(rosterStore);
   const list = rosterStore.useStore((state) => state.data);
   const error = rosterStore.useStore((state) => state.error);
   const creator = useShell(isCreator);
-  const confirm = useConfirm();
   const [editing, setEditing] = useState<RosterAgent | "new">();
   // « Fiche » du panneau d’un agent (AP-17) : sa fiche s’ouvre dès que la liste la connaît.
   const requested = useAgentCardRequest((state) => state.agent);
@@ -49,65 +48,58 @@ export function useRosterSection(): SettingsSection {
   const s = t.roster.settings;
 
   const remove = async (agent: RosterAgent) => {
-    const accepted = await confirm({
-      title: s.removeTitle(agent.name),
-      message: s.removeMessage,
-      confirmLabel: s.remove,
-      tone: "danger",
-    });
-    if (!accepted) return;
     try {
       await invoke("roster.remove", { id: agent.id });
+      setEditing(undefined);
       notify({ title: s.removed(agent.name), tone: "success" });
     } catch (failure) {
       notify({ title: s.notRemoved, description: errorMessage(failure), tone: "error" });
     }
   };
 
-  const rows: Setting[] = knownAgents(list)
+  const tiles = knownAgents(list)
     .filter((agent) => agent.id !== BUILDER_AGENT || creator)
-    .map((agent) => {
-      const tags = [
-        agent.error ? { label: s.unreadable, tone: "danger" as const } : null,
-        agent.id === BUILDER_AGENT ? { label: s.creatorOnly, tone: "info" as const } : null,
-        agent.builtIn ? { label: s.builtIn, tone: "neutral" as const } : null,
-      ]
-        .filter((tag) => tag !== null)
-        // Un seul état, le plus important, dans la colonne d’état : il ne change pas la hauteur de la ligne.
-        .slice(0, 1);
-      return {
-        id: `agent-${agent.id}`,
-        type: "item",
+    .map(
+      (agent): GridTile => ({
+        id: agent.id,
         label: agent.name,
-        description: agent.error ?? agent.mission,
-        icon: <AgentLogoIcon id={agent.id} icon={agent.icon} iconUrl={agent.iconUrl} size={16} />,
-        tags,
-        actions: agent.builtIn
-          ? []
-          : [
-              { id: "edit", label: s.edit, icon: icon(Pencil), onPress: () => setEditing(agent) },
-              { id: "remove", label: s.remove, icon: icon(Trash2), onPress: () => void remove(agent) },
-            ],
-      } satisfies Setting;
-    });
+        detail: agent.error ? `${s.unreadable} : ${agent.error}` : agent.mission,
+        icon: <AgentLogoIcon id={agent.id} icon={agent.icon} iconUrl={agent.iconUrl} size={22} />,
+        ...(agent.hue ? { hue: agent.hue } : {}),
+        // Alfred et Builder n’ont pas de fiche : leur tuile ouvre leur fil.
+        onPress: () => (agent.builtIn ? void openThread(agent.id) : setEditing(agent)),
+      }),
+    );
 
   return {
-    id: "roster",
-    title: s.title,
-    actions: [{ id: "create", label: s.create, icon: icon(Plus), onPress: () => setEditing("new") }],
-    statusColumn: true,
-    settings: rows,
-    content: (
-      <>
-        {error ? (
-          <Alert announce tone="danger" title={t.roster.listFailed}>
-            {error}
-          </Alert>
-        ) : null}
-        {editing ? (
-          <AgentForm initial={editing === "new" ? undefined : editing} onClose={() => setEditing(undefined)} />
-        ) : null}
-      </>
-    ),
+    actions: [
+      {
+        id: "create",
+        label: t.roster.start.label,
+        icon: listIcon(Plus),
+        primary: true,
+        onPress: () => useShell.getState().setView({ kind: "newAgent" }),
+      },
+    ],
+    section: {
+      id: "roster",
+      content: (
+        <>
+          {error ? (
+            <Alert announce tone="danger" title={t.roster.listFailed}>
+              {error}
+            </Alert>
+          ) : null}
+          <TileGrid look="cards" label={s.title} tiles={tiles} filterLabel={s.find} />
+          {editing ? (
+            <AgentForm
+              initial={editing === "new" ? undefined : editing}
+              onRemove={editing === "new" ? undefined : () => remove(editing)}
+              onClose={() => setEditing(undefined)}
+            />
+          ) : null}
+        </>
+      ),
+    },
   };
 }

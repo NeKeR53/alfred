@@ -608,8 +608,9 @@ pub fn note(state: &AppState, module: &str, source: &str, args: &Value) -> AppRe
     }
 }
 
-const COMMANDS: [&str; 11] = [
+const COMMANDS: [&str; 12] = [
     "memory.overview",
+    "memory.weeks",
     "memory.update",
     "memory.model",
     "memory.setModel",
@@ -634,6 +635,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 fn run(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
     match command {
         "memory.overview" => overview(state),
+        "memory.weeks" => Ok(serde_json::to_value(index::weeks(&folder_of(state)?.1, Local::now().date_naive()))?),
         "memory.update" => (|| {
             let mut current = settings::load(state)?;
             let before = current.clone();
