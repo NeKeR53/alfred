@@ -28,13 +28,21 @@ const CLIENT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20 * 
 
 // --- Côté harnais : la CLI elle-même -----------------------------------------------------------------------------
 
+/// Écrit sur la sortie d’erreur. `eprintln!` panique si plus personne ne la lit (`alfred … 2>&1 | head -1`) : la CLI
+/// s’arrêtait par SIGABRT, et macOS annonçait qu’Alfred avait quitté inopinément (2026-12-22 à 03:04).
+macro_rules! tell {
+    ($($text:tt)*) => {
+        let _ = writeln!(std::io::stderr(), $($text)*);
+    };
+}
+
 /// Point d’entrée de la CLI : rend le code de sortie du processus.
 pub fn main(argv: Vec<String>) -> i32 {
     let mut argv = argv;
     // `--out` est propre à la CLI : où écrire une capture d’écran.
     let out = take_option(&mut argv, "--out");
     let (Ok(url), Ok(token)) = (std::env::var("ALFRED_SDK_URL"), std::env::var("ALFRED_SDK_TOKEN")) else {
-        eprintln!("alfred : cette commande ne sert que dans une conversation d’Alfred (ALFRED_SDK_URL absent).");
+        tell!("alfred : cette commande ne sert que dans une conversation d’Alfred (ALFRED_SDK_URL absent).");
         return 2;
     };
     let wants_stdin = argv.iter().any(|value| value == "-")
@@ -42,7 +50,7 @@ pub fn main(argv: Vec<String>) -> i32 {
     let stdin = if wants_stdin && !std::io::stdin().is_terminal() {
         let mut text = String::new();
         if std::io::stdin().read_to_string(&mut text).is_err() {
-            eprintln!("alfred : entrée standard illisible.");
+            tell!("alfred : entrée standard illisible.");
             return 2;
         }
         Some(text)
@@ -54,15 +62,15 @@ pub fn main(argv: Vec<String>) -> i32 {
     let reply = match send(&url, &token, &body) {
         Ok(reply) => reply,
         Err(message) => {
-            eprintln!("alfred : {message}");
+            tell!("alfred : {message}");
             return 2;
         }
     };
     if let Some(error) = reply.get("error") {
         let message = error["message"].as_str().unwrap_or("Échec de la commande.");
-        eprintln!("{message}");
+        tell!("{message}");
         if let Some(detail) = error.get("detail").filter(|detail| !detail.is_null()) {
-            eprintln!("{}", serde_json::to_string_pretty(detail).unwrap_or_default());
+            tell!("{}", serde_json::to_string_pretty(detail).unwrap_or_default());
         }
         return 1;
     }
@@ -70,7 +78,7 @@ pub fn main(argv: Vec<String>) -> i32 {
     match print_result(value, out.as_deref()) {
         Ok(()) => 0,
         Err(message) => {
-            eprintln!("alfred : {message}");
+            tell!("alfred : {message}");
             1
         }
     }

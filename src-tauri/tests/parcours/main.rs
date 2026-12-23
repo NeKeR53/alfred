@@ -14,3 +14,4 @@ mod frames;
 mod spaces;
 mod python_env;
 mod chargement;
+mod sortie_fermee;
