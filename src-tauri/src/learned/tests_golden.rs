@@ -381,6 +381,9 @@ async fn bench_words_to_agent() {
     for (name, rows) in [("pour un agent", rows("test", false)), ("pour Alfred", rows("test", true)), ("phrases de suite", rows("suite", true))] {
         let (mut alone, mut wrong) = (0, Vec::new());
         for (text, wanted) in &rows {
+            // Lue d’avance : sans optimisation, sur un poste chargé, la lecture passerait le délai et fausserait le compte.
+            let (state, ahead) = (with.clone(), text.clone());
+            tokio::task::spawn_blocking(move || read_ahead(&state, pastille::ID, &ahead).unwrap()).await.unwrap();
             let Some(target) = pastille::route(&with, text).await.target else { continue };
             alone += 1;
             if target.id != *wanted {

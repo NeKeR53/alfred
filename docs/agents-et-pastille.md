@@ -3422,16 +3422,31 @@ pas. »
   « suivant ») ne passe pas par Laya : elle n’a pas de ligne.
 - Pas de compteurs dans les Réglages.
 
-**Mesuré sur le Mac** (2026-12-23, vrai modèle, `bench_close_agents`) : trois agents proches (mails, iMessage, Telegram), 16 exemples
-écrits par agent, aucun vrai exemple. Phrases inventées.
+**Bon choix, mesuré sur le Mac** (2026-12-23, vrai modèle, par le chemin de l’app, `bench_words_to_agent`) : trois agents proches
+(mails, iMessage, Telegram), 16 exemples écrits par agent, aucun vrai exemple. Phrases inventées.
 
-| Jeu | Bon choix | Partent seules | Fausses |
-|---|---|---|---|
-| 30 demandes pour un agent | 27 | 13 | 0 |
-| 12 demandes pour Alfred | 11 | 7 | 0 |
-| 20 phrases de suite (« oui, vas-y », « réponds-lui que oui ») | 20 | 13, chez Alfred | 0 |
+| Jeu | Partent seules | Chez le mauvais |
+|---|---|---|
+| 30 demandes pour un agent | 27 | 0 |
+| 12 demandes pour Alfred | 1 | 1 (« C’est quoi la différence entre un mail et un SMS ? ») |
+| 20 phrases de suite, pour Alfred | 1 | 1 (« Réponds-lui que oui ») |
 
-L’aiguilleur confie donc seul dès le premier jour. « 0 confiée » chez Alexandre venait de deux demandes, toutes deux pour Alfred.
+- L’agent qui reçoit une demande à tort la rend (`alfred reroute`). `bench_close_agents`, qui range les mêmes exemples dans un autre
+  ordre, n’en confie que 13 sur 30, sans faute : avec si peu d’exemples, le calibrage dépend de ceux mis de côté. Les vrais
+  exemples le stabilisent.
+- « 0 confiée » chez Alexandre venait de deux demandes, toutes deux pour Alfred.
+
+**Vitesse, des mots écrits au départ de la demande** (même essai, version optimisée, Metal, 30 demandes) :
+
+| Chemin | Médiane | Au plus |
+|---|---|---|
+| Dictée | 106 ms | 166 ms |
+| En continu | 76 ms | 89 ms |
+| En continu, lue d’avance | 4 ms | 4 ms |
+| Sans Laya : la demande part chez Alfred, qui doit encore choisir | 2 ms | 5 ms |
+
+Ne sont pas dedans : la transcription, le démarrage de l’agent, le tour d’Alfred sans Laya, et en continu les 900 ms de silence qui
+finissent la phrase.
 
 **Non mesuré** : le temps de lecture sur un PC Windows sans carte graphique. Les compteurs `slow` et `cold` le diront. Le vrai micro et
 la vraie voix n’ont pas été essayés : la boucle est testée avec un faux micro.
