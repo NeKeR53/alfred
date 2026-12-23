@@ -23,7 +23,9 @@ export interface Routing {
   /** Heure de la demande, en millisecondes. */
   at: number;
   text: string;
-  status: "solo" | "alfred" | "doubt" | "training" | "missing" | "downloading" | "cold" | "slow" | "failed";
+  status: "solo" | "alfred" | "doubt" | "training" | "missing" | "downloading" | "cold" | "slow" | "failed" | "gesture";
+  /** Un geste que Laya a compris et fait devant une question, sans tour d’agent ; l’agent est celui qui demandait. */
+  gesture?: { id: string; agent: Named | null } | null;
   /** Ce que l’aiguilleur a proposé, même arrivé après le délai de la pastille. */
   proposed: Named | null;
   confidence: number | null;
@@ -38,7 +40,7 @@ export interface Routing {
   example: "kept" | "learned" | null;
   weight: number | null;
   same: boolean | null;
-  /** L’agent a dit que la demande n’était pas pour lui. */
+  /** L’agent a dit que la demande n’était pas pour lui ; pour un geste, l’utilisateur l’a repris. */
   refused: boolean;
   correction: { by: Named; to: Named[]; at: number } | null;
   /** Le tour de la demande dans le fil d’Alfred ; absent d’une demande confiée seule. */
@@ -84,11 +86,11 @@ export function useAlfredRouting(enabled: boolean): Routing[] {
   return enabled ? entries : NO_ROUTING;
 }
 
-/** Ce qui se lit sous une demande : rien tant qu’Alfred n’a pas choisi, sauf si elle est partie seule. */
-const isTold = (entry: Routing) => entry.status === "solo" || entry.choice !== null;
+/** Ce qui n’a pas de tour dans le fil d’Alfred : une demande partie seule chez un agent, ou un geste. */
+const isAlone = (entry: Routing) => entry.status === "solo" || entry.status === "gesture";
 
 /**
- * Où va chaque ligne : sous le tour de sa demande (`byTurn`), ou, pour une demande partie seule chez un agent, à son
+ * Où va chaque ligne : sous le tour de sa demande, dès qu’Alfred l’a (`byTurn`), ou, sans tour d’Alfred, à son
  * heure avec les mots de l’utilisateur (`alone`), à la place de sa trace (`traces`).
  */
 export function placeRouting(turns: readonly Pick<Turn, "id">[], entries: readonly Routing[]) {
@@ -98,9 +100,8 @@ export function placeRouting(turns: readonly Pick<Turn, "id">[], entries: readon
   const traces = new Set<string>();
   for (const entry of entries) {
     if (entry.trace) traces.add(entry.trace);
-    if (!isTold(entry)) continue;
     if (entry.turn && shown.has(entry.turn)) byTurn.set(entry.turn, entry);
-    else if (entry.status === "solo") alone.push(entry);
+    else if (isAlone(entry)) alone.push(entry);
   }
   return { byTurn, alone, traces };
 }

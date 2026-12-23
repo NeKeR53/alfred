@@ -109,6 +109,8 @@ export interface PillView {
    * quand l’aiguilleur la confie seul ou après une correction ; absent, Alfred s’en occupe. `told` : déjà annoncé.
    */
   sent?: { text: string; agent?: string; told?: boolean };
+  /** Alfred a pris la demande et y réfléchit. Absent pendant que Laya lit, ou quand un autre agent l’a (AP-120). */
+  thinks?: boolean;
   /** Étape en cours du plan de l’agent, pendant qu’il réfléchit (« 2/4 · Écrire la page »). */
   plan?: string;
   /** « J’ouvre le micro », « J’écoute la réunion » ou « L’écoute n’a pas démarré », à dire maintenant. */

@@ -3401,16 +3401,52 @@ fasse quelque chose. » Il avait raison : la conversation en continu ne passait 
 - **Compteurs** (`mesures.json`, par décision) : `sure`, `unsure`, `slow`, `cold`, `failed`. Aucun mot de l’utilisateur.
 - Rien ne change selon le harnais : Claude Code, Codex et OpenCode reçoivent la même demande. Laya ne refuse rien.
 
-**Mesuré sur le Mac** (2026-12-23, vrai modèle, `bench_close_agents`) : trois agents proches (mails, iMessage, Telegram), 16 exemples
-écrits par agent, aucun vrai exemple. Phrases inventées.
+**Ce qui se voit** (mots d’Alexandre, 2026-12-23) : « Je n’ai pas envie de voir ça visuellement dans la barre. C’est plutôt dans la
+conversation que j’ai envie de voir : ce choix a été aiguillé, ou pas. […] L’agent qui a été aiguillé tourne, et Alfred ne tourne
+pas. »
 
-| Jeu | Bon choix | Partent seules | Fausses |
-|---|---|---|---|
-| 30 demandes pour un agent | 27 | 13 | 0 |
-| 12 demandes pour Alfred | 11 | 7 | 0 |
-| 20 phrases de suite (« oui, vas-y », « réponds-lui que oui ») | 20 | 13, chez Alfred | 0 |
+- **Dans la barre, rien de plus.** L’anneau d’Alfred part seulement quand Alfred prend la demande (`Pill::took`, `thinks` dans la vue).
+  Il ne tourne pas pendant que Laya lit, pour un geste, quand un autre agent a la demande, ni quand Alfred attend un compte rendu.
+  L’agent qui la reçoit tourne tout de suite.
+- **Dans le fil d’Alfred**, une ligne sous chaque demande de la pastille, dès l’envoi (`RoutingLine`). Le clic donne le détail.
 
-L’aiguilleur confie donc seul dès le premier jour. « 0 confiée » chez Alexandre venait de deux demandes, toutes deux pour Alfred.
+| Ligne | Quand | Bouton |
+|---|---|---|
+| « Aiguillé vers Mails » | Laya a confié seule | plein |
+| « Geste compris : accord · Mails » | Laya a fait le geste devant une question de Mails | plein |
+| « Laissé à Alfred · Laya hésitait » | aussi : en était sûre, démarrait, trop lente, absente, se télécharge, en panne, apprend encore | discret |
+| « Alfred a choisi Agenda · Laya hésitait » | le même, une fois le choix d’Alfred fait | discret |
+| « Rendue par Mails, Alfred la reprend », « Corrigé par Alfred… », « Geste repris… » | l’aiguillage ou le geste était faux | discret |
+
+- Un geste est une ligne du journal (`Status::Gesture`), sans tour d’agent. Il n’entre dans aucun taux. Une phrase exacte (« oui »,
+  « suivant ») ne passe pas par Laya : elle n’a pas de ligne.
+- Pas de compteurs dans les Réglages.
+
+**Bon choix, mesuré sur le Mac** (2026-12-23, vrai modèle, par le chemin de l’app, `bench_words_to_agent`) : trois agents proches
+(mails, iMessage, Telegram), 16 exemples écrits par agent, aucun vrai exemple. Phrases inventées.
+
+| Jeu | Partent seules | Chez le mauvais |
+|---|---|---|
+| 30 demandes pour un agent | 27 | 0 |
+| 12 demandes pour Alfred | 1 | 1 (« C’est quoi la différence entre un mail et un SMS ? ») |
+| 20 phrases de suite, pour Alfred | 1 | 1 (« Réponds-lui que oui ») |
+
+- L’agent qui reçoit une demande à tort la rend (`alfred reroute`). `bench_close_agents`, qui range les mêmes exemples dans un autre
+  ordre, n’en confie que 13 sur 30, sans faute : avec si peu d’exemples, le calibrage dépend de ceux mis de côté. Les vrais
+  exemples le stabilisent.
+- « 0 confiée » chez Alexandre venait de deux demandes, toutes deux pour Alfred.
+
+**Vitesse, des mots écrits au départ de la demande** (même essai, version optimisée, Metal, 30 demandes) :
+
+| Chemin | Médiane | Au plus |
+|---|---|---|
+| Dictée | 106 ms | 166 ms |
+| En continu | 76 ms | 89 ms |
+| En continu, lue d’avance | 4 ms | 4 ms |
+| Sans Laya : la demande part chez Alfred, qui doit encore choisir | 2 ms | 5 ms |
+
+Ne sont pas dedans : la transcription, le démarrage de l’agent, le tour d’Alfred sans Laya, et en continu les 900 ms de silence qui
+finissent la phrase.
 
 **Non mesuré** : le temps de lecture sur un PC Windows sans carte graphique. Les compteurs `slow` et `cold` le diront. Le vrai micro et
 la vraie voix n’ont pas été essayés : la boucle est testée avec un faux micro.
