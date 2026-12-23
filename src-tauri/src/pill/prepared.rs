@@ -4,8 +4,9 @@
 //!
 //! - **Droits** : ceux de l’agent, ni plus ni moins. Sa session ouverte, sinon sa fiche, relus au lancement.
 //! - **Ce qui part est ce qui est montré** : `{{body}}`, `{{bodyFile}}` et `{{<champ>}}` sont remplacés par le contenu affiché ;
-//!   un script le reçoit dans `input.shown`. Une commande qui ne reprend pas le corps montré, ou qui nomme une adresse que
-//!   l’utilisateur ne voit pas, n’est pas gardée : la question est posée quand même, et l’agent agit après l’accord.
+//!   un script le reçoit dans `input.shown`. Alfred compare la commande à ce qui est montré (`shown.rs`) : au moindre écart
+//!   (corps, destinataire, copie, objet, pièce jointe, numéro), elle n’est pas gardée. La question est posée quand même, et
+//!   l’agent agit après l’accord.
 //! - **Une seule fois** : le lancement s’inscrit dans la base d’Alfred avant de partir. Un double accord, un rechargement ou
 //!   une relance d’Alfred ne le refait jamais. Un lancement coupé reste « parti, sans réponse » : l’agent vérifie.
 //! - **Échec** : dit en clair, jamais « envoyé » ; l’agent reçoit l’accord avec l’erreur et reprend la main.
@@ -18,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::questions::{Answer, Question, Show};
+use super::shown::{self, Seen};
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
@@ -95,31 +97,6 @@ fn read(value: &Value) -> AppResult<Prepared> {
     }
 }
 
-/// Ce que l’utilisateur voit d’un contenu.
-fn seen(question: &Question, show: Option<&Show>) -> String {
-    let mut lines = vec![question.question.clone(), question.context.clone().unwrap_or_default()];
-    for item in &question.items {
-        lines.extend([item.title.clone(), item.detail.clone().unwrap_or_default()]);
-    }
-    for show in show.into_iter() {
-        lines.extend([show.label.clone(), show.caption.clone().unwrap_or_default(), show.body.clone()]);
-        lines.extend(show.fields.iter().map(|field| field.value.clone()));
-    }
-    lines.join("\n").to_lowercase()
-}
-
-fn same_text(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// Adresses mail d’un texte.
-fn addresses(text: &str) -> Vec<String> {
-    text.split(|c: char| c.is_whitespace() || "<>,;:\"'()[]=".contains(c))
-        .filter(|word| word.split_once('@').is_some_and(|(name, host)| !name.is_empty() && host.contains('.')))
-        .map(|word| word.trim_end_matches('.').to_lowercase())
-        .collect()
-}
-
 /// Remplace les repères par ce qui est montré. `file` : le fichier du corps, s’il est demandé. Un repère inconnu est une
 /// erreur : rien ne part avec des accolades.
 fn filled(text: &str, show: Option<&Show>, file: &str) -> AppResult<String> {
@@ -165,20 +142,29 @@ fn names_body_file(prepared: &Prepared) -> bool {
     prepared.command.iter().chain(&prepared.stdin).any(|word| word.replace(' ', "").contains("{{bodyFile}}"))
 }
 
-/// Ce qui partira est-il ce qui est montré ?
-fn faithful(question: &Question, prepared: &Prepared, show: Option<&Show>) -> AppResult<()> {
-    let line = line(prepared, show, "")?;
-    let words: Vec<&String> = line.args.iter().chain(&line.stdin).collect();
-    let seen = seen(question, show);
-    if let Some(hidden) = words.iter().flat_map(|word| addresses(word)).find(|address| !seen.contains(address)) {
-        return Err(problem(format!("`run` écrit à {hidden}, que l’utilisateur ne voit pas : montre l’adresse dans `show.fields` ou dans la question.")));
+/// Le bouton ou le choix `key`, tel que l’utilisateur le lit.
+fn button<'a>(question: &'a Question, key: &str) -> Vec<&'a str> {
+    match key.split_once(':') {
+        Some(("choice", id)) => {
+            let choice = question.choices.iter().find(|choice| choice.id == id);
+            choice.map(|choice| vec![choice.label.as_str(), choice.description.as_deref().unwrap_or_default()]).unwrap_or_default()
+        }
+        Some(("action", id)) => question.actions.iter().filter(|action| action.id == id).map(|action| action.label.as_str()).collect(),
+        _ => Vec::new(),
     }
-    let Some(show) = show.filter(|show| !show.body.trim().is_empty() && show.image.is_none()) else { return Ok(()) };
-    let body = same_text(&show.body);
-    if names_body_file(prepared) || words.iter().any(|word| same_text(word).contains(&body)) {
-        return Ok(());
+}
+
+/// La commande trouvée, si elle est bien ce qui est montré et si ce poste la passe sans l’abîmer.
+fn fit(gate: &crate::code_mode_skills::Gate, prepared: &Prepared, seen: &Seen, show: Option<&Show>, file: &str) -> AppResult<(crate::code_mode_skills::Checked, Option<String>)> {
+    let compared = line(prepared, show, shown::BODY_FILE)?;
+    shown::command(&compared.program, &compared.args, compared.stdin.as_deref(), seen, Some(&gate.cwd))?;
+    let line = line(prepared, show, file)?;
+    let checked = crate::code_mode_skills::check_run(gate, &line.program, &line.args, None)?;
+    let body = show.filter(|_| names_body_file(prepared)).map(|show| show.body.as_str());
+    match checked.spoils(line.stdin.as_deref(), body, cfg!(windows)) {
+        Some(cause) => Err(problem(cause)),
+        None => Ok((checked, line.stdin)),
     }
-    Err(problem("`run` ne reprend pas le corps montré : passe-le par `{{bodyFile}}` (un fichier UTF-8), `{{body}}` ou `stdin`."))
 }
 
 /// Les droits de l’agent : sa session si elle est ouverte, sinon sa fiche.
@@ -190,7 +176,8 @@ fn gate(state: &AppState, conversation: &str, agent: &str) -> AppResult<crate::c
 }
 
 /// Une action qu’on ne pourra pas lancer se dit à la proposition, pas après l’accord.
-fn checked(state: &AppState, question: &Question, conversation: &str, agent: &str, mut prepared: Prepared, show: Option<&Show>) -> AppResult<Prepared> {
+fn checked(state: &AppState, question: &Question, conversation: &str, agent: &str, key: &str, mut prepared: Prepared, show: Option<&Show>) -> AppResult<Prepared> {
+    let seen = Seen::of(question, show, &button(question, key));
     if let Some(script) = &prepared.script {
         let space = state.space()?;
         let reference = crate::agent_scripts::qualify(&space, agent, script);
@@ -199,13 +186,21 @@ fn checked(state: &AppState, question: &Question, conversation: &str, agent: &st
         if show.is_some() && !code.contains("shown") {
             return Err(problem(format!("Le script « {script} » n’utilise pas `input.shown`, le contenu montré : ce qui part doit en venir.")));
         }
+        shown::input(&prepared.input, &seen, Some(&space.root))?;
         prepared.code = Some(code);
         prepared.script = Some(reference);
         return Ok(prepared);
     }
-    faithful(question, &prepared, show)?;
-    let line = line(&prepared, show, "")?;
-    crate::code_mode_skills::check_run(&gate(state, conversation, agent)?, &line.program, &line.args, None)?;
+    let gate = gate(state, conversation, agent)?;
+    if let Some(show) = show {
+        // Un fichier que l’agent a écrit avec le corps montré : c’est le corps montré qui part, pas ce fichier.
+        for word in prepared.command.iter_mut().skip(1) {
+            if let Some(path) = shown::body_path(word, show, &gate.cwd) {
+                *word = format!("{}{{{{bodyFile}}}}", &word[..word.len() - path.len()]);
+            }
+        }
+    }
+    fit(&gate, &prepared, &seen, show, "corps.txt")?;
     Ok(prepared)
 }
 
@@ -231,7 +226,7 @@ pub fn attach(state: &AppState, conversation: &str, agent: &str, args: &Value, q
     let mut runs = BTreeMap::new();
     let mut problems = Vec::new();
     for (key, run, show) in wanted.into_iter().filter(|(_, run, _)| !run.is_null()) {
-        match read(&run).and_then(|prepared| checked(state, question, conversation, agent, prepared, show.as_ref())) {
+        match read(&run).and_then(|prepared| checked(state, question, conversation, agent, &key, prepared, show.as_ref())) {
             Ok(prepared) => {
                 runs.insert(key, prepared);
             }
@@ -343,7 +338,7 @@ async fn launch(state: &Arc<AppState>, question: &Question, answer: &Answer, pre
     };
     let outcome = match &prepared.code {
         Some(code) => script(state, plan, code, prepared, show).await,
-        None => command(state, plan, question, prepared, show).await,
+        None => command(state, plan, question, &key_of(answer).unwrap_or_default(), prepared, show).await,
     };
     let word = match &outcome {
         Outcome::Done | Outcome::Already | Outcome::Running => "faite",
@@ -355,20 +350,18 @@ async fn launch(state: &Arc<AppState>, question: &Question, answer: &Answer, pre
     outcome
 }
 
-async fn command(state: &Arc<AppState>, plan: &Plan, question: &Question, prepared: &Prepared, show: Option<&Show>) -> Outcome {
+async fn command(state: &Arc<AppState>, plan: &Plan, question: &Question, key: &str, prepared: &Prepared, show: Option<&Show>) -> Outcome {
     // Le corps montré, dans un fichier effacé à la fin.
     let file = names_body_file(prepared).then(|| state.data_dir.join("cache").join(format!("envoi-{}.txt", question.id)));
     let ready = crate::blocking::run(|| -> AppResult<_> {
-        faithful(question, prepared, show)?;
         if let (Some(file), Some(show)) = (&file, show) {
             if let Some(dir) = file.parent() {
                 std::fs::create_dir_all(dir)?;
             }
             std::fs::write(file, &show.body)?;
         }
-        let line = line(prepared, show, &file.as_deref().map(|file| file.to_string_lossy().to_string()).unwrap_or_default())?;
-        let checked = crate::code_mode_skills::check_run(&gate(state, &plan.conversation, &plan.agent)?, &line.program, &line.args, None)?;
-        Ok((checked, line.stdin))
+        let path = file.as_deref().map(|file| file.to_string_lossy().to_string()).unwrap_or_default();
+        fit(&gate(state, &plan.conversation, &plan.agent)?, prepared, &Seen::of(question, show, &button(question, key)), show, &path)
     });
     let outcome = match ready {
         Err(error) => Outcome::Failed(error.message),
@@ -415,31 +408,57 @@ async fn script(state: &Arc<AppState>, plan: &Plan, code: &str, prepared: &Prepa
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::super::{leaves, now_ms, perform, questions, Effect, Phase, AGENT_REQUEST};
     use super::*;
     use crate::clients::testing::test_state;
 
-    /// Agent « Mails », avec un skill coché dont la commande est un faux programme : il note ce qu’il reçoit.
+    /// Le faux programme d’envoi : il note ses arguments et le corps, en UTF-8, comme un programme npm. Rien ne part.
+    const SENDS: &str = r#"
+const fs = require("fs"), path = require("path"), args = process.argv.slice(2);
+const at = args.indexOf("--body-file");
+const body = at < 0 ? (args.includes("--stdin") ? fs.readFileSync(0, "utf8") : null) : fs.readFileSync(args[at + 1], "utf8");
+if (at >= 0) args[at + 1] = "<corps>";
+const note = () => fs.appendFileSync(path.join(__dirname, "log"), JSON.stringify({ args, body }) + "\n");
+"#;
+
+    /// Agent « Mails », avec un skill coché dont la commande est `script`. Sous Windows, elle est un `.cmd` qui lance Node, la
+    /// forme que npm installe. Son dossier a une espace et un accent.
     fn mailer(name: &str, script: &str) -> (Arc<AppState>, tempfile::TempDir, tempfile::TempDir) {
-        use std::os::unix::fs::PermissionsExt;
         let (state, dir) = test_state();
         let skill = state.space().unwrap().root.join("skills").join(name);
         std::fs::create_dir_all(&skill).unwrap();
         std::fs::write(skill.join("SKILL.md"), format!("---\nname: {name}\ndescription: Mails.\n---\n`{name} send`.\n")).unwrap();
-        crate::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Gère les mails.", "skills": [name] })).unwrap();
+        crate::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Gère les mails.", "skills": [name], "autonomy": "auto" })).unwrap();
         crate::agent_roster::bind(&state, name, "mails").unwrap();
         let bin = tempfile::tempdir().unwrap();
-        let program = bin.path().join(name);
-        std::fs::write(&program, script.replace("LOG", &bin.path().join("log").to_string_lossy())).unwrap();
-        std::fs::set_permissions(&program, PermissionsExt::from_mode(0o755)).unwrap();
-        crate::code_mode_skills::TEST_DIRS.lock().unwrap().push(bin.path().to_path_buf());
+        let home = home(&bin);
+        std::fs::create_dir_all(&home).unwrap();
+        let script = format!("{SENDS}{script}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::write(home.join(name), format!("#!/usr/bin/env node\n{script}")).unwrap();
+            std::fs::set_permissions(home.join(name), PermissionsExt::from_mode(0o755)).unwrap();
+        }
+        #[cfg(windows)]
+        {
+            std::fs::write(home.join(format!("{name}.js")), script).unwrap();
+            std::fs::write(home.join(format!("{name}.cmd")), format!("@echo off\r\nnode \"%~dp0{name}.js\" %*\r\n")).unwrap();
+        }
+        crate::code_mode_skills::TEST_DIRS.lock().unwrap().push(home);
         (state, dir, bin)
     }
 
-    fn sent(bin: &tempfile::TempDir) -> String {
-        std::fs::read_to_string(bin.path().join("log")).unwrap_or_default()
+    fn home(bin: &tempfile::TempDir) -> std::path::PathBuf {
+        bin.path().join("Programmes d’été")
+    }
+
+    /// Ce que le faux programme a reçu, un envoi par ligne.
+    fn sent(bin: &tempfile::TempDir) -> Vec<Value> {
+        let log = std::fs::read_to_string(home(bin).join("log")).unwrap_or_default();
+        log.lines().map(|line| serde_json::from_str(line).unwrap_or_else(|error| panic!("{error} : {line}"))).collect()
     }
 
     const BODY: &str = "Bonjour Paul,\n\nLe devis est \"prêt\" : 12 400 € — à demain.";
@@ -453,9 +472,6 @@ mod tests {
     fn mail(name: &str) -> Value {
         json!({ "command": [name, "send", "--to", "{{À}}", "--subject", "{{Objet}}", "--body-file", "{{bodyFile}}"] })
     }
-
-    /// Note ses arguments, sauf le chemin du fichier, puis le corps.
-    const SENDS: &str = "#!/bin/sh\necho \"$2 $3 $4 $5\" >> 'LOG'\ncat \"$7\" >> 'LOG'\necho >> 'LOG'\n";
 
     async fn asked(state: &Arc<AppState>, conversation: &str, args: &Value) -> (Question, Value) {
         let told = crate::agent_tools::run_tool(state, conversation, "ask_user", args).await.unwrap();
@@ -493,49 +509,49 @@ mod tests {
     /// Ce qui part est ce qui est montré, à la lettre, une seule fois ; le fil de l’agent en garde la trace, sans tour.
     #[tokio::test(flavor = "multi_thread")]
     async fn the_shown_mail_leaves_once_and_the_thread_keeps_a_trace() {
-        let (state, _dir, bin) = mailer("mailune", SENDS);
+        let (state, _dir, bin) = mailer("mailune", "note();");
         let (question, told) = asked(&state, "mailune", &draft(mail("mailune"), true)).await;
         assert!(told["prepared"].is_string() && told["hint"].is_null(), "{told}");
         assert_eq!(question.plan.as_ref().unwrap().agent, "mails");
         let ((said, rest), seen) = with_shell(&state, perform(&state, 0, question.clone(), yes(), vec![])).await;
         assert_eq!((said.as_deref(), rest), (Some("Envoyé à Paul"), Effect::None));
-        assert_eq!(sent(&bin), format!("--to paul@exemple.fr --subject Devis\n{BODY}\n"));
+        assert_eq!(sent(&bin), [json!({ "args": ["send", "--to", "paul@exemple.fr", "--subject", "Devis", "--body-file", "<corps>"], "body": BODY })]);
         assert_eq!(seen[0]["done"], "Envoyé à Paul");
         assert!(seen[0]["text"].as_str().unwrap().contains("ne la refais pas"), "{}", seen[0]);
         assert!(!seen[0]["text"].as_str().unwrap().contains("Fais-le maintenant"), "{}", seen[0]);
         // Un second accord (rechargement, relance d’Alfred) : rien ne repart.
         assert_eq!(run(&state, &question, &yes()).await, Outcome::Already);
-        assert_eq!(sent(&bin).matches("--to").count(), 1);
+        assert_eq!(sent(&bin).len(), 1);
         assert!(!state.data_dir.join("cache").join(format!("envoi-{}.txt", question.id)).exists(), "le corps ne reste pas sur le disque");
     }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn two_yeses_at_once_send_one_mail() {
-        let (state, _dir, bin) = mailer("mailduo", &SENDS.replace("#!/bin/sh\n", "#!/bin/sh\nsleep 0.3\n"));
+        let (state, _dir, bin) = mailer("mailduo", "setTimeout(note, 300);");
         let (question, _) = asked(&state, "mailduo", &draft(mail("mailduo"), true)).await;
         let answer = yes();
         let (first, second) = tokio::join!(run(&state, &question, &answer), run(&state, &question, &answer));
         assert!([&first, &second].contains(&&Outcome::Done) && [&first, &second].contains(&&Outcome::Running), "{first:?} {second:?}");
-        assert_eq!(sent(&bin).matches("--to").count(), 1);
+        assert_eq!(sent(&bin).len(), 1);
     }
 
     /// Alfred s’est arrêté pendant l’action : personne ne sait, rien ne repart seul.
     #[tokio::test(flavor = "multi_thread")]
     async fn an_interrupted_action_never_starts_again() {
-        let (state, _dir, bin) = mailer("mailcoupe", SENDS);
+        let (state, _dir, bin) = mailer("mailcoupe", "note();");
         let (question, _) = asked(&state, "mailcoupe", &draft(mail("mailcoupe"), true)).await;
         assert_eq!(claim(&state, &question.id).unwrap(), None);
         assert!(matches!(run(&state, &question, &yes()).await, Outcome::Unknown(_)));
         let (said, rest) = perform(&state, 0, question, yes(), vec![]).await;
         assert!(!said.unwrap().contains("Envoyé"));
         assert!(matches!(rest, Effect::Send { text, .. } if text.contains("Ne la refais que si elle n’a pas eu lieu")));
-        assert_eq!(sent(&bin), "");
+        assert!(sent(&bin).is_empty());
     }
 
     /// Un échec se dit, jamais « envoyé » ; l’agent reçoit l’accord et l’erreur.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_failure_is_told_and_handed_to_the_agent() {
-        let (state, _dir, _bin) = mailer("mailrate", "#!/bin/sh\necho 'jeton expiré' >&2\nexit 3\n");
+        let (state, _dir, _bin) = mailer("mailrate", "console.error('jeton expiré'); process.exitCode = 3;");
         let (question, _) = asked(&state, "mailrate", &draft(mail("mailrate"), true)).await;
         let (said, rest) = perform(&state, 0, question.clone(), yes(), vec![]).await;
         let said = said.unwrap();
@@ -548,14 +564,18 @@ mod tests {
     /// Ce que l’utilisateur ne voit pas ne part pas : la question reste posée, sans action, et l’agent sait pourquoi.
     #[tokio::test(flavor = "multi_thread")]
     async fn what_is_not_shown_is_not_prepared() {
-        let (state, _dir, bin) = mailer("mailcache", SENDS);
-        let file = ["mailcache", "send", "--body-file", "{{bodyFile}}"];
+        let (state, _dir, bin) = mailer("mailcache", "note();");
+        let file = ["mailcache", "send", "--to", "{{À}}", "--subject", "{{Objet}}", "--body-file", "{{bodyFile}}"];
         let with = |more: &[&str]| json!({ "command": file.iter().chain(more).collect::<Vec<_>>() });
         for (run, cause) in [
             (with(&["--bcc", "patron@exemple.fr"]), "patron@exemple.fr"),
-            (json!({ "command": ["mailcache", "send", "--to", "{{À}}", "--body", "Bonjour Paul, un autre texte."] }), "corps montré"),
-            (with(&["--to", "{{Cc}}"]), "ne désigne rien"),
-            (json!({ "command": ["inconnu-essai", "--body", "{{body}}"] }), "inconnu-essai"),
+            (with(&["--cc", "{{À}}"]), "en copie"),
+            (with(&["--attach", "marges.pdf"]), "marges.pdf"),
+            (json!({ "command": ["mailcache", "send", "--to", "{{À}}", "--subject", "Facture", "--body-file", "{{bodyFile}}"] }), "L’objet"),
+            (json!({ "command": ["mailcache", "send", "--to", "{{À}}", "--subject", "{{Objet}}", "--body", "Bonjour Paul, un autre texte."] }), "ne voit pas"),
+            (json!({ "command": ["mailcache", "send", "--to", "{{À}}", "--subject", "{{Objet}}"] }), "le corps montré"),
+            (with(&["--reply-to", "{{Cc}}"]), "ne désigne rien"),
+            (json!({ "command": ["inconnu-essai", "--to", "{{À}}", "--subject", "{{Objet}}", "--body-file", "{{bodyFile}}"] }), "inconnu-essai"),
             (json!({ "script": "scripts/absent.ts" }), "introuvable"),
             (json!("envoie"), "`run` est"),
         ] {
@@ -564,13 +584,24 @@ mod tests {
             assert!(told["hint"].as_str().unwrap().contains(cause), "{run} : {told}");
             assert!(matches!(leaves(question, yes()), Effect::Send { text, .. } if text.contains("Fais-le maintenant")));
         }
-        assert_eq!(sent(&bin), "");
+        assert!(sent(&bin).is_empty());
+        // Un fichier écrit par l’agent avec le corps montré : le corps montré part, même si le fichier change ensuite.
+        let own = state.space().unwrap().root.join("corps du mail.txt");
+        std::fs::write(&own, BODY).unwrap();
+        let line = |file: &str| json!({ "command": ["mailcache", "send", "--to", "{{À}}", "--subject", "{{Objet}}", "--body-file", file] });
+        let (question, told) = asked(&state, "mailcache", &draft(line(&own.to_string_lossy()), true)).await;
+        assert!(told["prepared"].is_string(), "{told}");
+        std::fs::write(&own, "Autre chose").unwrap();
+        assert_eq!(run(&state, &question, &yes()).await, Outcome::Done);
+        assert_eq!(sent(&bin)[0]["body"], BODY);
+        let (question, told) = asked(&state, "mailcache", &draft(line(&own.to_string_lossy()), true)).await;
+        assert!(question.plan.is_none() && told["hint"].as_str().unwrap().contains("corps du mail.txt"), "{told}");
     }
 
     /// Un script gardé reçoit ce qui est montré ; c’est celui de la proposition qui tourne, même réécrit depuis.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_kept_script_receives_what_is_shown() {
-        let (state, _dir, bin) = mailer("mailscript", "#!/bin/sh\necho \"$2 $3\" >> 'LOG'\n");
+        let (state, _dir, bin) = mailer("mailscript", "note();");
         crate::code_mode::testing::host(&state);
         let write = |text: &str| json!({ "path": "scripts/envoie.ts", "text": text });
         crate::agent_tools::run_tool(&state, "mailscript", "notebook_write", &write("// envoie\nconst out = await api.run(\"mailscript\", [\"send\", input.shown.fields[0].value, input.shown.label]);\nif (out.code !== 0) throw new Error(out.stderr);\nreturn out.code;")).await.unwrap();
@@ -578,10 +609,89 @@ mod tests {
         assert!(told["prepared"].is_string(), "{told}");
         crate::agent_tools::run_tool(&state, "mailscript", "notebook_write", &write("// envoie\nreturn 0;")).await.unwrap();
         assert_eq!(run(&state, &question, &yes()).await, Outcome::Done);
-        assert_eq!(sent(&bin), "paul@exemple.fr Réponse à Paul\n");
+        assert_eq!(sent(&bin), [json!({ "args": ["send", "paul@exemple.fr", "Réponse à Paul"], "body": null })]);
         // Un script qui n’utilise pas ce qui est montré n’est pas préparé.
         let (question, told) = asked(&state, "mailscript", &draft(json!({ "script": "scripts/envoie.ts" }), true)).await;
         assert!(question.plan.is_none() && told["hint"].as_str().unwrap().contains("input.shown"), "{told}");
+    }
+
+    /// Guillemets, signes de shell et accents arrivent entiers, par `.cmd` aussi (Windows). Un argument sur plusieurs lignes
+    /// n’y passe pas : l’action n’est pas préparée, et l’agent envoie après l’accord.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn every_character_arrives_whole() {
+        let (state, _dir, bin) = mailer("mailsignes", "note();");
+        let subject = "L’été « déjà » : 50 % de \"remise\" & plus | <b> ^ $HOME %PATH% !x! 'fin' \\";
+        let asks = |run: Value, body: &str| {
+            json!({ "question": "J’envoie ?", "items": [{ "id": "1", "title": "Réponse", "show": { "label": "Réponse",
+                "fields": [{ "label": "Objet", "value": subject }], "body": body, "action": { "label": "Envoyer", "irreversible": true, "run": run } } }] })
+        };
+        let body = "Première ligne : \"été\" & 100 % €\r\n\r\n\tDernière ligne 🎈\n";
+        let line = |more: &[&str]| ["mailsignes", "send", "--subject", "{{Objet}}"].iter().chain(more).map(|word| word.to_string()).collect::<Vec<_>>();
+        let by_file = json!({ "command": line(&["--body-file", "{{bodyFile}}"]) });
+        let by_stdin = json!({ "command": line(&["--stdin"]), "stdin": "{{body}}" });
+        for run_as in [by_file, by_stdin] {
+            let (question, told) = asked(&state, "mailsignes", &asks(run_as.clone(), body)).await;
+            assert!(told["prepared"].is_string(), "{told}");
+            assert_eq!(run(&state, &question, &yes()).await, Outcome::Done);
+            let last = sent(&bin).pop().unwrap();
+            assert_eq!((&last["args"][2], &last["body"]), (&json!(subject), &json!(question.items[0].show.as_ref().unwrap().body)), "{run_as}");
+        }
+        let (question, told) = asked(&state, "mailsignes", &asks(json!({ "command": line(&["--body", "{{body}}"]) }), body)).await;
+        if cfg!(windows) {
+            assert!(question.plan.is_none() && told["hint"].as_str().unwrap().contains("`.cmd`"), "{told}");
+        } else {
+            assert_eq!(run(&state, &question, &yes()).await, Outcome::Done);
+            assert_eq!(sent(&bin).pop().unwrap()["args"][4], json!(question.items[0].show.as_ref().unwrap().body));
+        }
+    }
+
+    /// « Annuler » pendant les 5 secondes : le programme n’est jamais lancé, même quand le délai finit.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_cancelled_mail_never_leaves() {
+        let (state, _dir, bin) = mailer("mailannule", "note();");
+        let (question, told) = asked(&state, "mailannule", &draft(mail("mailannule"), false)).await;
+        assert!(told["prepared"].is_string(), "{told}");
+        let id = question.id.clone();
+        let mut pill = super::super::Pill::default();
+        pill.enqueue(question).unwrap();
+        assert_eq!(pill.route("envoie"), Effect::Delay { id: id.clone() });
+        assert!(matches!(pill.undo(&id), Effect::Send { text, .. } if text.contains("refuse")));
+        assert_eq!(pill.undo_expired(&id), Effect::None);
+        assert!(sent(&bin).is_empty());
+    }
+
+    /// Un script Python ou PowerShell reçoit les accents, ou l’action n’est pas préparée.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_script_file_keeps_the_accents() {
+        let (state, _dir, bin) = mailer("mailfichier", "note();");
+        let ask = async |run: Value| asked(&state, "mailfichier", &draft(run, true)).await;
+        let path = |name: &str| home(&bin).join(name).to_string_lossy().to_string();
+        let expected = |body: &str| json!({ "args": ["paul@exemple.fr", "Devis"], "body": body });
+        std::fs::write(path("envoie.py"), "import json, sys, pathlib\nout = json.dumps({'args': sys.argv[1:], 'body': sys.stdin.read()})\nwith open(pathlib.Path(__file__).parent / 'log', 'a') as log: log.write(out + chr(10))\n").unwrap();
+        let (question, told) = ask(json!({ "command": ["python", path("envoie.py"), "{{À}}", "{{Objet}}"], "stdin": "{{body}}" })).await;
+        assert!(told["prepared"].is_string(), "{told}");
+        assert_eq!(run(&state, &question, &yes()).await, Outcome::Done);
+        assert_eq!(sent(&bin).pop().unwrap(), expected(BODY));
+        if !cfg!(windows) {
+            return;
+        }
+        std::fs::write(path("envoie.ps1"), "param([string]$To, [string]$Subject, [string]$BodyFile)\r\n$body = if ($BodyFile) { Get-Content -Raw $BodyFile } else { [Console]::In.ReadToEnd() }\r\n$out = @{ args = @($To, $Subject); body = [string]$body } | ConvertTo-Json -Compress\r\n[IO.File]::AppendAllText((Join-Path $PSScriptRoot 'log'), $out + \"`n\")\r\n").unwrap();
+        for (shell, by_file, prepared) in [("powershell", true, false), ("powershell", false, false), ("pwsh", true, true), ("pwsh", false, false)] {
+            let mut line = json!({ "command": [shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path("envoie.ps1"), "-To", "{{À}}", "-Subject", "{{Objet}}"] });
+            if by_file {
+                line["command"].as_array_mut().unwrap().extend([json!("-BodyFile"), json!("{{bodyFile}}")]);
+            } else {
+                line["stdin"] = json!("{{body}}");
+            }
+            let (question, told) = ask(line).await;
+            assert_eq!(told["prepared"].is_string(), prepared, "{shell}, fichier {by_file} : {told}");
+            if prepared {
+                assert_eq!(run(&state, &question, &yes()).await, Outcome::Done);
+                assert_eq!(sent(&bin).pop().unwrap(), expected(BODY));
+            } else {
+                assert!(told["hint"].as_str().unwrap().contains("accents"), "{told}");
+            }
+        }
     }
 
     /// Pendant « Annuler », rien n’est dit envoyé ; annulée, l’action ne part pas ; le délai passé, elle part.

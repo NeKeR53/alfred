@@ -51,6 +51,35 @@ pub struct Checked {
     pub line: String,
 }
 
+/// Longueur sûre d’une ligne de `cmd` : il en refuse plus de 8 191 caractères.
+const MAX_CMD_LINE: usize = 7_500;
+
+impl Checked {
+    /// Ce que ce poste abîmerait en route, pour une commande lancée sans que l’agent soit là. `body` : le fichier du corps.
+    /// Sous Windows, un `.cmd` ne reçoit pas de retour à la ligne, et PowerShell lit les accents dans la page de codes du poste.
+    pub fn spoils(&self, stdin: Option<&str>, body: Option<&str>, windows: bool) -> Option<&'static str> {
+        if !windows {
+            return None;
+        }
+        let path = self.path.to_string_lossy().to_lowercase();
+        let words = || self.before.iter().chain(&self.args);
+        if path.ends_with(".cmd") || path.ends_with(".bat") {
+            if words().any(|word| word.contains(['\n', '\r', '\0'])) {
+                return Some("Sous Windows, cette commande est un `.cmd` : un argument n’y garde pas ses retours à la ligne. Passe le texte par `{{bodyFile}}` ou `stdin`.");
+            }
+            if words().map(|word| word.encode_utf16().count() + 3).sum::<usize>() > MAX_CMD_LINE {
+                return Some("Sous Windows, cette commande est un `.cmd` : ses arguments sont trop longs. Passe le texte par `{{bodyFile}}` ou `stdin`.");
+            }
+        }
+        let program = path.rsplit(['/', '\\']).next().unwrap_or_default().trim_end_matches(".exe");
+        let accents = |text: Option<&str>| text.is_some_and(|text| !text.is_ascii());
+        if ["powershell", "pwsh"].contains(&program) && (accents(stdin) || program == "powershell" && accents(body)) {
+            return Some("Sous Windows, PowerShell perd les accents de ce texte : lance le programme sans passer par un script PowerShell.");
+        }
+        None
+    }
+}
+
 /// Programme, premiers arguments et dossier de départ.
 type Launch = (PathBuf, Vec<String>, PathBuf);
 
@@ -106,7 +135,7 @@ fn native(path: &Path) -> PathBuf {
 }
 
 /// `~` et un chemin relatif au dossier de l’agent.
-fn absolute(path: &str, dir: &Path) -> PathBuf {
+pub(crate) fn absolute(path: &str, dir: &Path) -> PathBuf {
     match path.strip_prefix('~').filter(|rest| rest.is_empty() || rest.starts_with(['/', '\\'])).zip(crate::dispatch::home_dir()) {
         Some((rest, home)) => home.join(rest.trim_start_matches(['/', '\\'])),
         None => dir.join(path),
@@ -326,7 +355,7 @@ fn quoted(word: &str, shell: Shell) -> String {
 /// Le programme du skill : dans le PATH de connexion, puis là où uv, cargo et npm installent les outils.
 pub fn resolve(program: &str) -> Option<PathBuf> {
     #[cfg(test)]
-    if let Some(found) = TEST_DIRS.lock().ok()?.iter().rev().map(|dir| dir.join(program)).find(|candidate| candidate.is_file()) {
+    if let Some(found) = TEST_DIRS.lock().ok()?.iter().rev().flat_map(|dir| ["", ".exe", ".cmd"].map(|end| dir.join(format!("{program}{end}")))).find(|candidate| candidate.is_file()) {
         return Some(found);
     }
     if let Some(found) = crate::agents::resolve_program(program) {
@@ -396,6 +425,20 @@ mod tests {
 
     fn words(list: &[&str]) -> Vec<String> {
         list.iter().map(|word| word.to_string()).collect()
+    }
+
+    /// Ce que Windows abîmerait se dit à la proposition ; ailleurs, rien ne change.
+    #[test]
+    fn windows_says_what_it_would_spoil() {
+        let checked = |path: &str, args: &[&str]| Checked { program: "x".into(), path: path.into(), before: Vec::new(), args: words(args), cwd: PathBuf::new(), line: String::new() };
+        let spoils = |path: &str, args: &[&str], stdin: Option<&str>, body: Option<&str>| checked(path, args).spoils(stdin, body, true).is_some();
+        let (cmd, exe) = (r"C:\npm\gog.cmd", r"C:\Outils\gog.exe");
+        assert!(spoils(cmd, &["--body", "un\ndeux"], None, None) && !spoils(exe, &["--body", "un\ndeux"], None, None));
+        assert!(spoils(cmd, &[&"x".repeat(8_000)], None, None) && !spoils(cmd, &["--objet", "l’été \"prêt\""], Some("un\ndeux é"), Some("é")));
+        let (old, new) = (r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", r"C:\Program Files\PowerShell\7\pwsh.exe");
+        assert!(spoils(old, &[], None, Some("été")) && !spoils(old, &["été"], None, Some("ete")) && !spoils(new, &[], None, Some("été")));
+        assert!(spoils(old, &[], Some("été"), None) && spoils(new, &[], Some("été"), None));
+        assert!(checked(cmd, &["un\ndeux"]).spoils(None, None, false).is_none());
     }
 
     /// La ligne jugée est celle que l’agent aurait écrite : chaque argument reste un seul mot, quel que soit le shell.

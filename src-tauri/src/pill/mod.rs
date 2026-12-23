@@ -32,6 +32,9 @@ mod gestures;
 pub mod hearing;
 pub mod lessons;
 mod prepared;
+mod shown;
+#[cfg(all(test, unix))]
+mod tests_envoi_reel;
 pub mod icon;
 pub mod live;
 pub mod meeting;
