@@ -773,7 +773,8 @@ const BackgroundEntry = memo(function BackgroundEntry({
  */
 const RoutedRequest = memo(function RoutedRequest({ entry, cwd }: { entry: Routing; cwd: string }) {
   return (
-    <Stack gap={4}>
+    // Aucune réponse ne suit : l’espace dessous rend la ligne à sa demande, pas à la suivante.
+    <Stack padding={{ bottom: 24 }}>
       <UserBubble
         message={{ text: entry.text, attachments: [], contexts: [] }}
         cwd={cwd}

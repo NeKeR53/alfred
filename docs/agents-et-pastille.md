@@ -3411,6 +3411,27 @@ fasse quelque chose. » Il avait raison : la conversation en continu ne passait 
 - **Compteurs** (`mesures.json`, par décision) : `sure`, `unsure`, `slow`, `cold`, `failed`. Aucun mot de l’utilisateur.
 - Rien ne change selon le harnais : Claude Code, Codex et OpenCode reçoivent la même demande. Laya ne refuse rien.
 
+**Ce qui se voit** (mots d’Alexandre, 2026-12-23) : « Je n’ai pas envie de voir ça visuellement dans la barre. C’est plutôt dans la
+conversation que j’ai envie de voir : ce choix a été aiguillé, ou pas. […] L’agent qui a été aiguillé tourne, et Alfred ne tourne
+pas. »
+
+- **Dans la barre, rien de plus.** L’anneau d’Alfred part seulement quand Alfred prend la demande (`Pill::took`, `thinks` dans la vue).
+  Il ne tourne pas pendant que Laya lit, pour un geste, quand un autre agent a la demande, ni quand Alfred attend un compte rendu.
+  L’agent qui la reçoit tourne tout de suite.
+- **Dans le fil d’Alfred**, une ligne sous chaque demande de la pastille, dès l’envoi (`RoutingLine`). Le clic donne le détail.
+
+| Ligne | Quand | Bouton |
+|---|---|---|
+| « Aiguillé vers Mails » | Laya a confié seule | plein |
+| « Geste compris : accord · Mails » | Laya a fait le geste devant une question de Mails | plein |
+| « Laissé à Alfred · Laya hésitait » | aussi : en était sûre, démarrait, trop lente, absente, se télécharge, en panne, apprend encore | discret |
+| « Alfred a choisi Agenda · Laya hésitait » | le même, une fois le choix d’Alfred fait | discret |
+| « Rendue par Mails, Alfred la reprend », « Corrigé par Alfred… », « Geste repris… » | l’aiguillage ou le geste était faux | discret |
+
+- Un geste est une ligne du journal (`Status::Gesture`), sans tour d’agent. Il n’entre dans aucun taux. Une phrase exacte (« oui »,
+  « suivant ») ne passe pas par Laya : elle n’a pas de ligne.
+- Pas de compteurs dans les Réglages.
+
 **Mesuré sur le Mac** (2026-12-23, vrai modèle, `bench_close_agents`) : trois agents proches (mails, iMessage, Telegram), 16 exemples
 écrits par agent, aucun vrai exemple. Phrases inventées.
 
