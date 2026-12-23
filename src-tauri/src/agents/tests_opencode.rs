@@ -20,7 +20,7 @@ static CALLS: AtomicUsize = AtomicUsize::new(0);
 static TOOLS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 /// Arrête les serveurs de l’essai, même s’il échoue.
-struct Servers;
+pub(super) struct Servers;
 
 impl Drop for Servers {
     fn drop(&mut self) {
@@ -76,6 +76,25 @@ async fn completion(axum::Json(body): axum::Json<Value>) -> impl IntoResponse {
         Ok::<_, std::convert::Infallible>(part)
     });
     ([("content-type", "text/event-stream")], axum::body::Body::from_stream(stream))
+}
+
+/// Le vrai `opencode` du poste, avec ses dossiers dans `root` et le faux modèle `faux/m`.
+pub(super) async fn scripted_opencode(root: &std::path::Path) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let model = format!("http://{}/v1", listener.local_addr().unwrap());
+    let app = axum::Router::new().route("/v1/chat/completions", axum::routing::post(completion));
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    // Le PATH du shell de connexion se lit avant de changer HOME.
+    assert!(super::resolve_program("opencode").is_some());
+    for name in ["XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"] {
+        std::env::set_var(name, root.join(name));
+    }
+    std::env::set_var("HOME", root.join("home"));
+    let provider = json!({
+        "npm": "@ai-sdk/openai-compatible", "name": "Faux", "options": { "baseURL": model, "apiKey": "x" },
+        "models": { "m": { "name": "m", "limit": { "context": 100_000, "output": 4000 } } },
+    });
+    std::env::set_var("OPENCODE_CONFIG_CONTENT", json!({ "provider": { "faux": provider } }).to_string());
 }
 
 struct Chat {

@@ -28,6 +28,8 @@ mod tests_delegues;
 #[cfg(test)]
 mod tests_dossiers;
 #[cfg(test)]
+mod tests_dossiers_opencode;
+#[cfg(test)]
 mod tests_politique;
 #[cfg(test)]
 mod tests_regles;

@@ -631,6 +631,52 @@ struct Entry {
     /// Ce que l’agent sait de l’utilisateur (`memory::facts`) ; `None` : appel unique, page, passage ou tâche confiée, où
     /// l’utilisateur ne parle pas.
     memory: Option<Memory>,
+    /// Dossiers de la fiche changés depuis que l’agent les a appris : dits avec le prochain message.
+    folders: Mutex<Option<FolderNews>>,
+}
+
+/// Dossiers d’une fiche à dire à une session reprise : ses consignes, données à sa création, citent les anciens.
+struct FolderNews {
+    conversation: String,
+    line: String,
+}
+
+/// Ce que chaque conversation sait de ses dossiers.
+fn told_folders() -> &'static Mutex<HashMap<String, String>> {
+    static TOLD: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    TOLD.get_or_init(Default::default)
+}
+
+impl FolderNews {
+    /// Une session neuve a la liste dans ses consignes ; une session reprise l’apprend si elle a changé.
+    fn of(options: &StartOptions) -> Option<Self> {
+        let conversation = options.conversation.clone().filter(|_| options.fenced_agent.is_some())?;
+        let line = crate::agent_folders::granted_line(&options.agent_folders)
+            .unwrap_or_else(|| "Aucun dossier de l’ordinateur n’est accordé sur ta fiche.".to_string());
+        let mut told = told_folders().lock().ok()?;
+        if options.resume_session_id.is_none() {
+            told.insert(conversation, line);
+            return None;
+        }
+        let news = match told.get(&conversation) {
+            Some(known) => *known != line,
+            None => !options.agent_folders.is_empty(),
+        };
+        news.then_some(Self { conversation, line })
+    }
+
+    /// Le texte du message, avec la liste ; une commande du harnais (`/compact`) reste seule.
+    fn with(pending: &Mutex<Option<Self>>, text: String) -> String {
+        if text.is_empty() || text.starts_with('/') {
+            return text;
+        }
+        let Some(news) = pending.lock().ok().and_then(|mut pending| pending.take()) else { return text };
+        let context = format!("{text}\n\n<contexte titre=\"Tes dossiers ; cette liste remplace la précédente\">\n{}\n</contexte>", news.line);
+        if let Ok(mut told) = told_folders().lock() {
+            told.insert(news.conversation, news.line);
+        }
+        context
+    }
 }
 
 /// Session ouverte pour `conversation`, retrouvée par le jeton de ses outils.
@@ -1058,6 +1104,7 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
     let autonomy = options.autonomy;
     let cwd = options.cwd.clone();
     let owner = options.owner.clone();
+    let started = options.clone();
     let harness =
         Harness { provider: Some(provider.id().into()), model: options.model.clone(), effort: options.effort.clone() };
     let launch = Launch { state: state.clone(), options, program, sink, token: token.clone(), port, handle: handle.clone() };
@@ -1087,7 +1134,7 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
     sessions()
         .lock()
         .map_err(|_| gone())?
-        .insert(handle.clone(), Arc::new(Entry { driver, token, sink: own_sink, autonomy, cwd, harness, owner, turn: Mutex::new(None), memory }));
+        .insert(handle.clone(), Arc::new(Entry { driver, token, sink: own_sink, autonomy, cwd, harness, owner, turn: Mutex::new(None), memory, folders: Mutex::new(FolderNews::of(&started)) }));
     Ok(json!({ "handle": handle, "sessionId": session_id }))
 }
 
@@ -1133,6 +1180,7 @@ async fn send(args: &Value, steer: bool) -> AppResult<Value> {
         }
         _ => text,
     };
+    let text = if steer { text } else { FolderNews::with(&entry.folders, message_text(&text, &files)) };
     let text = crate::pill::contents::with_hint(text);
     match (&entry.driver, steer) {
         (Driver::Claude(claude), false) => claude.send(&text, &files, client_id.as_deref()),
@@ -1355,6 +1403,27 @@ mod tests {
         assert_eq!(memory.with("Six".into(), |_: &str| Err(AppError::new("illisible"))).await, "Six");
         assert!(memory.with("Sept".into(), says(None)).await.contains(MEMORY_OFF));
         assert_eq!(memory.with("Huit".into(), says(None)).await, "Huit");
+    }
+
+    /// Une session reprise apprend ses nouveaux dossiers une fois ; une session neuve les a dans ses consignes.
+    #[test]
+    fn a_resumed_session_is_told_its_new_folders_once() {
+        let folder = |path: &str| crate::agent_skill_fence::AgentFolder { path: path.into(), writable: true };
+        let options = |folders, resume: bool| StartOptions {
+            conversation: Some("c-dossiers-dits".into()),
+            fenced_agent: Some("range".into()),
+            agent_folders: folders,
+            resume_session_id: resume.then(|| "s".to_string()),
+            ..StartOptions::default()
+        };
+        assert!(FolderNews::of(&options(vec![folder("/a")], false)).is_none());
+        assert!(FolderNews::of(&options(vec![folder("/a")], true)).is_none());
+        let pending = Mutex::new(FolderNews::of(&options(vec![folder("/a"), folder("/b")], true)));
+        assert_eq!(FolderNews::with(&pending, "/compact".into()), "/compact");
+        assert!(FolderNews::with(&pending, "Range.".into()).contains("/b (lecture et écriture)"));
+        assert_eq!(FolderNews::with(&pending, "Encore.".into()), "Encore.");
+        assert!(FolderNews::of(&options(vec![folder("/a"), folder("/b")], true)).is_none());
+        assert!(FolderNews::of(&options(Vec::new(), true)).unwrap().line.starts_with("Aucun dossier"));
     }
 
     #[test]
