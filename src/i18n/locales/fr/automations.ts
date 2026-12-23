@@ -40,22 +40,6 @@ export const automations = {
   onEachCall: "À chaque appel de son adresse",
   functionMissingCalls: "Fonction introuvable : les appels échoueront.",
   lastCallFailed: "Le dernier appel a échoué : voir l’historique.",
-  badge: {
-    invalid: "À corriger",
-    running: "En cours",
-    failed: "En échec",
-    paused: "En pause",
-    active: "Active",
-  },
-
-  // Section de la fiche d’un module (`ModuleAutomations.tsx`).
-  title: "Automatisations",
-  notRead: (error: string) => `Les automatisations n’ont pas pu être lues. ${error}`,
-  followInActivity: "Suivre dans Activité",
-  running: "en cours",
-  failedAt: (when: string) => `échec à ${when}`,
-  succeededAt: (when: string) => `réussie à ${when}`,
-  neverRun: "jamais lancée",
 
   // Passages agentiques (`agentRuns.ts`).
   triggerData: "Données du déclencheur",

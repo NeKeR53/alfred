@@ -76,7 +76,6 @@ export const setup = {
     skillMany: "Il manque des skills à cette page",
     installSkills: (names: string) => `Pour l’afficher, installez ${names}.`,
     skillName: (name: string) => `le skill « ${name} »`,
-    openSkills: "Ouvrir les skills",
     installNow: "Installer",
   },
   // Assistant d’un compte

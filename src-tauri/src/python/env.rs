@@ -377,12 +377,12 @@ fn failure_message(output: &str) -> String {
     ];
     if ["certificate", "unknownissuer", "invalid peer", "tls handshake"].iter().any(|word| lower.contains(word)) {
         return format!(
-            "Installation des paquets Python impossible : le certificat du serveur des paquets est refusé. Sur un réseau d’entreprise, donner à uv l’autorité de l’entreprise (`SSL_CERT_FILE`, ou `system-certs = true` dans ~/.config/uv/uv.toml), puis cliquer sur « Réinstaller ». Détail : {last}"
+            "Installation des paquets Python impossible : le certificat du serveur des paquets est refusé. Sur un réseau d’entreprise, donner à uv l’autorité de l’entreprise (`SSL_CERT_FILE`, ou `system-certs = true` dans ~/.config/uv/uv.toml), puis réessayer. Détail : {last}"
         );
     }
     if offline.iter().any(|word| lower.contains(word)) {
         return format!(
-            "Installation des paquets Python impossible sans réseau : la première installation doit joindre le serveur des paquets (pypi.org, ou le miroir réglé pour uv dans ~/.config/uv/uv.toml). Se connecter, puis cliquer sur « Réinstaller ». Détail : {last}"
+            "Installation des paquets Python impossible sans réseau : la première installation doit joindre le serveur des paquets (pypi.org, ou le miroir réglé pour uv dans ~/.config/uv/uv.toml). Se connecter, puis réessayer. Détail : {last}"
         );
     }
     if lower.contains("no solution found")

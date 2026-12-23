@@ -14,7 +14,6 @@ import { automations } from "./fr/automations";
 import { clients } from "./fr/clients";
 import { creation } from "./fr/creation";
 import { functions } from "./fr/functions";
-import { jobs } from "./fr/jobs";
 import { journal } from "./fr/journal";
 import { meetings } from "./fr/meetings";
 import { memory } from "./fr/memory";
@@ -345,16 +344,6 @@ export const fr = {
       nameResetAnnounce: "Nom d’origine rétabli.",
       sectionIcon: (label: string, icon: string) => `Changement de l’icône de la section ${label} en ${icon}`,
       sectionIconReset: (label: string) => `Retour à l’icône d’origine de la section ${label}`,
-      colors: {
-        steel: "acier",
-        blue: "bleu",
-        violet: "violet",
-        pink: "rose",
-        red: "rouge",
-        orange: "orange",
-        green: "vert",
-        teal: "bleu-vert",
-      },
       sectionHide: (label: string) => `Masquage de la section ${label}`,
       sectionShow: (label: string) => `Réaffichage de la section ${label}`,
       sectionHiddenAnnounce: (label: string) => `Section ${label} masquée.`,
@@ -573,8 +562,6 @@ export const fr = {
     offMenu: "Hors menu",
     settingsItem: (label: string) => `Réglages › ${label}`,
     inputRequired: "Entrée requise",
-    newConversation: "Nouvelle conversation",
-    conversation: "Conversation",
     performance: "Ouvrir le moniteur de performance",
     performanceDescription: "Mémoire, DOM, écouteurs, rendus par composant, temps de clic, carte graphique",
     toLight: "Passer au thème clair",
@@ -727,7 +714,6 @@ export const fr = {
   agentPanel,
   activity,
   automations,
-  jobs,
   schedules,
   rubrics,
   states,

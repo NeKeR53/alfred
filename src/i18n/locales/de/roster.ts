@@ -181,7 +181,4 @@ export const roster = {
     note: "Eine allein übergebene und nie korrigierte Anfrage zählt hier nicht: Niemand hat sie geprüft.",
     noModelNote: "Ohne Modell schlägt der Weichensteller nichts vor: Diese Anfrage zählt nicht.",
   },
-  traces: {
-    label: "Austausch zwischen Agenten",
-  },
 };

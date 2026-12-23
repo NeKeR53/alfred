@@ -40,21 +40,6 @@ export const automations: typeof reference = {
   onEachCall: "On each call to its address",
   functionMissingCalls: "Function not found: calls will fail.",
   lastCallFailed: "The last call failed: see the history.",
-  badge: {
-    invalid: "To fix",
-    running: "Running",
-    failed: "Failed",
-    paused: "Paused",
-    active: "Active",
-  },
-
-  title: "Automations",
-  notRead: (error: string) => `The automations could not be read. ${error}`,
-  followInActivity: "Follow in Activity",
-  running: "running",
-  failedAt: (when: string) => `failed at ${when}`,
-  succeededAt: (when: string) => `succeeded at ${when}`,
-  neverRun: "never run",
 
   triggerData: "Trigger data",
   marker: (name: string) => `From the automation “${name}”`,

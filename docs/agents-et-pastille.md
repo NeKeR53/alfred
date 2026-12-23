@@ -2378,9 +2378,8 @@ en acceptant de perdre le choix du modèle par tâche. Remplace le worker d’AP
   réponse dans un tour à elle (`WORKER_TURN`), à voix haute dans le fil d’Alfred. Avant, elle la jetait.
 - **Petite tâche d’Alfred.** Ses six appels ne comptent pas pendant qu’un sous-agent travaille (`workers_of`) : le sous-agent
   porte le jeton de la conversation, le cœur ne sait pas qui appelle.
-- **Pour la vue des tâches de fond** (maquette à part) : `useBackgroundTasks(conversation)` et `backgroundTasksOf` donnent les
-  tâches de fond d’une session, sous-agents compris, avec ce que fait chacun, en lecture seule. Elles ne sont pas
-  enregistrées : elles vivent avec la session.
+- **Voir les tâches de fond.** Le panneau de droite les montre, sous-agents compris, avec ce que fait chacun
+  (`useConversationTasks`, `ConversationList.tsx`). Elles ne sont pas enregistrées : elles vivent avec la session.
 - **Ce qui se perd.** Le choix du modèle par tâche. La reprise d’un worker après un redémarrage d’Alfred. Sa conversation, à
   relire après coup. Une relance par Alfred (`relaunch_task`).
 

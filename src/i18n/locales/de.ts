@@ -8,7 +8,6 @@ import { automations } from "./de/automations";
 import { clients } from "./de/clients";
 import { creation } from "./de/creation";
 import { functions } from "./de/functions";
-import { jobs } from "./de/jobs";
 import { journal } from "./de/journal";
 import { meetings } from "./de/meetings";
 import { memory } from "./de/memory";
@@ -342,16 +341,6 @@ export const de: AlfredMessages = {
       nameResetAnnounce: "Ursprünglicher Name wiederhergestellt.",
       sectionIcon: (label: string, icon: string) => `Symbol des Abschnitts ${label} in ${icon} ändern`,
       sectionIconReset: (label: string) => `Ursprüngliches Symbol des Abschnitts ${label} wiederherstellen`,
-      colors: {
-        steel: "Stahl",
-        blue: "Blau",
-        violet: "Violett",
-        pink: "Rosa",
-        red: "Rot",
-        orange: "Orange",
-        green: "Grün",
-        teal: "Blaugrün",
-      },
       sectionHide: (label: string) => `Abschnitt ${label} ausblenden`,
       sectionShow: (label: string) => `Abschnitt ${label} wieder einblenden`,
       sectionHiddenAnnounce: (label: string) => `Abschnitt ${label} ausgeblendet.`,
@@ -581,8 +570,6 @@ export const de: AlfredMessages = {
     offMenu: "Nicht im Menü",
     settingsItem: (label: string) => `Einstellungen › ${label}`,
     inputRequired: "Eingabe erforderlich",
-    newConversation: "Neue Unterhaltung",
-    conversation: "Unterhaltung",
     performance: "Leistungsmonitor öffnen",
     performanceDescription: "Speicher, DOM, Listener, Renderings pro Komponente, Klickzeit, Grafikkarte",
     toLight: "Zum hellen Modus wechseln",
@@ -739,7 +726,6 @@ export const de: AlfredMessages = {
   agentPanel,
   activity,
   automations,
-  jobs,
   schedules,
   rubrics,
   states,
