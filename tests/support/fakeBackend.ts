@@ -143,7 +143,12 @@ export class FakeBackend {
     readNotifications: false,
   };
   /** Arrière-plan (AP-1, `background.rs`) : la croix cache la fenêtre ; pas d’ouverture à l’ouverture de session. */
-  background = { keepOnClose: true, launchAtLogin: false as boolean | null, launchAtLoginError: null as string | null };
+  background = {
+    keepOnClose: true,
+    launchAtLogin: false as boolean | null,
+    launchAtLoginError: null as string | null,
+    home: null as "clock" | "bar" | null,
+  };
   /** Droit de créer (`creator_access.rs`) : acquis, sauf dans les tests qui le retirent. */
   creatorAccess: CreatorAccess = { allowed: true, reason: null, marketplaces: {} };
   readonly conversations = new Map<string, Json>();

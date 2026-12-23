@@ -124,6 +124,9 @@ async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Va
             if key == crate::background::KEEP_SETTING {
                 crate::background::apply_setting(Some(&value));
             }
+            if key == crate::pill::home_life::SETTING {
+                crate::background::apply_home(Some(&value));
+            }
             Ok(Value::Null)
         }
 

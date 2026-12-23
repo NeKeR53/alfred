@@ -85,6 +85,7 @@ const READS = new Set([
   "pill.rest",
   "pill.accent",
   "pill.drawn",
+  "pill.home",
   "pill.activities.state",
   "roster.list",
   "voice.muted",

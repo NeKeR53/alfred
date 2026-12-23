@@ -5,16 +5,19 @@
 //!   masquée, icône rangée dans « ^ », autre écran, menu Démarrer ouvert, trop d’applications ouvertes.
 //! - Rien à dire : la fenêtre se cache, sans se fermer. Il ne reste que l’icône.
 //! - Hors de ce qu’Alfred montre, les clics traversent la fenêtre. Elle ne prend le clavier que pour la saisie.
+//! - Chez lui dans la barre des tâches (AP-126, `home.rs`), la fenêtre reste là, sur toute la largeur de l’écran : son
+//!   visage et ses agents y glissent sans qu’elle bouge.
 //! - Tant qu’elle est là, et seulement là, une ronde suit le pointeur, garde la fenêtre devant la barre de Windows et
 //!   relit la place, qui peut changer (autre échelle, icônes voisines, barre masquée).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
+use super::home::{Button, Spot};
 use super::windows::PILL;
 
 /// La place, vers la fenêtre de la pastille.
@@ -35,6 +38,15 @@ pub struct Place {
     pub bar: f64,
     pub room: f64,
     pub width: f64,
+    /// Il vit dans la barre : `x` est son visage, ses agents restent en ligne à sa gauche.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub home: Option<Home>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Home {
+    /// D’un agent au suivant.
+    pub step: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -92,7 +104,25 @@ pub struct Bar {
     pub free: f64,
     /// Le système refuse une fenêtre dans sa barre en ce moment.
     pub refused: bool,
+    /// Il vit dans cette barre, ici.
+    pub home: Option<Spot>,
 }
+
+/// Ce qui se lit de la barre principale sans rien attendre : s’il change, ses boutons se relisent.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Glance {
+    pub screen: Rect,
+    pub bar: Rect,
+    pub scale: f64,
+    pub centered: bool,
+    /// Plein écran, ou barre masquée.
+    pub covered: bool,
+    /// La fenêtre active : une application s’ouvre ou se ferme.
+    pub front: isize,
+}
+
+/// Les boutons de la barre principale et la zone de l’heure, ou pourquoi ils n’ont pas été lus.
+pub type Buttons = Result<(Vec<Button>, Option<Rect>), String>;
 
 /// La scène, en pixels CSS : la pastille la plus longue tient à gauche de l’icône, un éventail d’agents à droite.
 const LEFT: f64 = 460.0;
@@ -106,16 +136,20 @@ const CORNER: f64 = 60.0;
 /// La fenêtre, et la place de l’icône dedans.
 pub fn stage(bar: &Bar) -> (Rect, Place) {
     let (screen, scale) = (bar.screen, bar.scale);
-    let icon = bar.icon.unwrap_or(screen.right() - CORNER * scale);
-    let left = (icon - LEFT * scale).max(screen.x).round();
-    let right = (icon + RIGHT * scale).min(screen.right()).round();
+    let icon = bar.home.map(|home| home.face).or(bar.icon).unwrap_or(screen.right() - CORNER * scale);
+    // Chez lui, toute la largeur : il glisse dans une fenêtre qui ne bouge pas.
+    let (left, right) = match bar.home {
+        Some(_) => (screen.x, screen.right()),
+        None => ((icon - LEFT * scale).max(screen.x).round(), (icon + RIGHT * scale).min(screen.right()).round()),
+    };
     let height = (HEIGHT * scale).min(screen.height).round();
     let top = match bar.side {
         Side::Bottom => screen.bottom() - height,
         Side::Top => screen.y,
     };
-    let room = (icon - bar.free.max(screen.x)).max(0.0) / scale;
-    let inline = bar.icon.is_some() && bar.thickness > 0.0 && room >= MIN_ROOM && !bar.refused;
+    let free = bar.home.map_or(bar.free, |home| home.from);
+    let room = (icon - free.max(screen.x)).max(0.0) / scale;
+    let inline = (bar.icon.is_some() || bar.home.is_some()) && bar.thickness > 0.0 && room >= MIN_ROOM && !bar.refused;
     let thickness = bar.thickness / scale;
     // Sans barre, un éventail part d’un peu plus loin que le bord.
     let from_edge = if thickness > 0.0 { thickness / 2.0 } else { 24.0 };
@@ -131,6 +165,7 @@ pub fn stage(bar: &Bar) -> (Rect, Place) {
         bar: thickness,
         room,
         width: (right - left) / scale,
+        home: bar.home.map(|home| Home { step: home.step }),
     };
     (Rect { x: left, y: top, width: right - left, height }, place)
 }
@@ -147,9 +182,12 @@ struct Stage {
     place: Option<Place>,
     /// Ce que la page montre, là où la souris agit.
     zones: Vec<Zone>,
-    /// L’icône dans la barre : le survol y dure.
+    /// L’icône dans la barre, ou son visage s’il y vit : le survol y dure.
     icon: Option<Rect>,
 }
+
+/// La souris est-elle près du bord qui porte la barre ? Il faut alors la suivre de près.
+const EDGE: f64 = 100.0;
 
 impl Stage {
     fn over(&self, at: (f64, f64)) -> bool {
@@ -159,6 +197,17 @@ impl Stage {
 
     fn near(&self, at: (f64, f64)) -> bool {
         self.over(at) || self.icon.is_some_and(|icon| icon.holds(at))
+    }
+
+    /// Il vit dans la barre, sur ce visage.
+    fn face(&self) -> Option<Rect> {
+        self.icon.filter(|_| self.place.is_some_and(|place| place.home.is_some()))
+    }
+
+    fn by_the_bar(&self, at: (f64, f64)) -> bool {
+        let edge = EDGE * self.scale;
+        let y = if self.place.is_some_and(|place| place.side == Side::Top) { self.window.y } else { self.window.bottom() - edge };
+        Rect { y, height: edge, ..self.window }.holds(at)
     }
 }
 
@@ -200,12 +249,19 @@ pub fn show(app: &AppHandle) {
     };
     put(&window, &bar, true);
     // Refermée pendant cette lecture : personne ne la cachait, elle n’était pas encore à l’écran.
-    if !super::wants_window() {
+    if !super::stays() {
         return hide(app);
     }
     if !WATCHED.swap(true, Ordering::Relaxed) {
         let app = app.clone();
         super::background(async move { watch(app).await });
+    }
+}
+
+/// La place a changé : la fenêtre ouverte la prend tout de suite. À appeler hors du fil principal.
+pub fn refresh(app: &AppHandle) {
+    if let Some((window, bar)) = app.get_webview_window(PILL).zip(native::read(app, false)) {
+        put(&window, &bar, false);
     }
 }
 
@@ -229,8 +285,9 @@ impl Stage {
         }
         let (frame, place) = stage(bar);
         let changed = self.place != Some(place);
-        let half = 18.0 * bar.scale;
-        self.icon = bar.icon.filter(|_| bar.thickness > 0.0).map(|icon| Rect {
+        // Chez lui, ses agents commencent juste à côté.
+        let half = if bar.home.is_some() { 17.0 } else { 18.0 } * bar.scale;
+        self.icon = bar.home.map(|home| home.face).or(bar.icon).filter(|_| bar.thickness > 0.0).map(|icon| Rect {
             x: icon - half,
             y: if bar.side == Side::Top { bar.screen.y } else { bar.screen.bottom() - bar.thickness },
             width: 2.0 * half,
@@ -273,24 +330,40 @@ pub fn hide(app: &AppHandle) {
 /// Un écart de pointeur ou un bouton se voit en deux images.
 const TICK: Duration = Duration::from_millis(40);
 /// La place se relit deux fois par seconde.
-const REREAD: u32 = 12;
-/// Le pointeur a quitté l’icône et la pastille depuis ce nombre de tours : le survol est fini.
-const LEFT_AFTER: u32 = 6;
+const REREAD: Duration = Duration::from_millis(480);
+/// Le pointeur a quitté l’icône et la pastille depuis ce temps : le survol est fini.
+const LEFT_AFTER: Duration = Duration::from_millis(240);
+
+/// Le pas de la ronde. Chez lui au repos, elle dure toute la journée : elle ralentit loin de la barre, puis quand
+/// personne n’est devant l’écran.
+fn pace(rests: bool, by_the_bar: bool, idle: Duration) -> Duration {
+    match (rests && !by_the_bar, idle < Duration::from_secs(60)) {
+        (false, _) => TICK,
+        (true, true) => 3 * TICK,
+        (true, false) => 10 * TICK,
+    }
+}
 
 /// La ronde, tant que la scène est là.
 async fn watch(app: AppHandle) {
-    let (mut catching, mut away, mut turn) = (None, 0, 0u32);
+    let (mut catching, mut on_face, mut pause) = (None, false, TICK);
+    let (mut left, mut read_at) = (Some(Instant::now()), Instant::now());
     loop {
-        tokio::time::sleep(TICK).await;
+        tokio::time::sleep(pause).await;
         let Some(window) = app.get_webview_window(PILL) else { break };
-        let (over, near) = {
+        let (over, near, face, by_the_bar) = {
             let state = state();
             if !state.shown {
                 break;
             }
             let (at, _) = native::pointer();
-            (state.over(at), state.near(at))
+            (state.over(at), state.near(at), state.face().map(|face| (face, face.holds(at))), state.by_the_bar(at))
         };
+        // L’icône près de l’heure annonce la souris ; son visage dans la barre, non.
+        let was_on_face = std::mem::replace(&mut on_face, face.is_some_and(|(_, over)| over));
+        if let Some((face, true)) = face.filter(|_| !was_on_face) {
+            pointed(face);
+        }
         // Un bouton tenu garde la souris : un texte se sélectionne jusque hors de la bulle.
         if catching != Some(over) && !(catching == Some(true) && native::pointer().1) {
             catching = Some(over);
@@ -300,12 +373,15 @@ async fn watch(app: AppHandle) {
             }
         }
         native::keep_in_front(&window);
-        away = if near { 0 } else { away + 1 };
-        if away == LEFT_AFTER {
+        if near {
+            left = Some(Instant::now());
+        } else if left.is_some_and(|left| left.elapsed() >= LEFT_AFTER) {
+            left = None;
             super::hovered(false);
         }
-        turn += 1;
-        if turn % REREAD == 0 {
+        pause = pace(face.is_some() && !super::wants_window(), by_the_bar, idle());
+        if read_at.elapsed() >= REREAD.max(12 * pause) {
+            read_at = Instant::now();
             let app = app.clone();
             let read = tokio::task::spawn_blocking(move || native::read(&app, false)).await;
             // Elle a pu se cacher pendant la lecture : `put` ne la remontre pas.
@@ -350,6 +426,12 @@ mod native {
         ((0.0, 0.0), false)
     }
     pub fn keep_in_front(_window: &tauri::WebviewWindow) {}
+    pub fn glance() -> Option<Glance> {
+        None
+    }
+    pub fn buttons() -> Buttons {
+        Err(String::new())
+    }
     pub fn idle() -> Duration {
         Duration::ZERO
     }
@@ -367,7 +449,7 @@ pub fn idle() -> Duration {
     native::idle()
 }
 
-pub use native::noticed;
+pub use native::{buttons, glance, noticed};
 
 /// Une autre application occupe tout l’écran où l’on travaille : un film, une présentation, un partage. À appeler hors du
 /// fil principal.
@@ -404,7 +486,40 @@ mod tests {
             icon: Some(width - 180.0 * scale),
             free: 1200.0,
             refused: false,
+            home: None,
         }
+    }
+
+    /// Chez lui dans la barre : son visage au pixel près, à chaque échelle, dans une fenêtre qui ne bouge pas.
+    #[test]
+    fn at_home_the_window_stays_still_and_the_face_moves() {
+        for scale in [1.0, 1.25, 1.5] {
+            let at = |face| Bar { icon: None, home: Some(Spot { face, step: 36.5, from: 160.0, to: 900.0, spare: 40.0 }), ..windows(scale) };
+            let ((frame, place), (after, moved)) = (stage(&at(700.0)), stage(&at(620.0)));
+            assert_eq!(frame, after, "la fenêtre reste en place");
+            assert_eq!((frame.x, frame.width), (0.0, 1920.0));
+            assert!((place.x * scale - 700.0).abs() < 1e-6 && (moved.x * scale - 620.0).abs() < 1e-6);
+            assert_eq!((place.home, place.layout), (Some(Home { step: 36.5 }), Layout::Inline));
+            assert!((place.room * scale - 540.0).abs() < 1e-6, "son texte va jusqu’au début de la place libre");
+        }
+        let bar = Bar { home: Some(Spot { face: 260.0, step: 34.0, from: 160.0, to: 300.0, spare: 0.0 }), ..windows(1.0) };
+        assert_eq!(stage(&bar).1.layout, Layout::Outside, "trop court pour une phrase : elle sort au-dessus");
+        assert!(serde_json::to_value(stage(&windows(1.0)).1).unwrap().get("home").is_none(), "près de l’heure, rien ne change");
+    }
+
+    #[test]
+    fn the_watch_slows_down_only_at_rest_and_far_from_the_bar() {
+        let (here, gone) = (Duration::ZERO, Duration::from_secs(120));
+        assert_eq!([pace(false, false, gone), pace(true, true, gone)], [TICK, TICK]);
+        assert!(pace(true, false, here) > TICK && pace(true, false, gone) > pace(true, false, here));
+        let mut stage = Stage { shown: false, window: Rect::default(), scale: 1.0, place: None, zones: Vec::new(), icon: None };
+        let home = Spot { face: 527.0, step: 39.0, from: 158.0, to: 740.0, spare: 300.0 };
+        stage.settle(&Bar { icon: None, home: Some(home), ..windows(1.0) }, true);
+        assert!(stage.by_the_bar((1000.0, 1000.0)) && !stage.by_the_bar((1000.0, 900.0)));
+        let face = stage.face().expect("son visage se survole");
+        assert!(face.holds((527.0, 1060.0)) && !face.holds((527.0 - 39.0, 1060.0)), "pas l’agent d’à côté");
+        stage.settle(&windows(1.0), true);
+        assert_eq!(stage.face(), None, "près de l’heure, son icône annonce la souris elle-même");
     }
 
     /// L’icône garde sa place sous la pastille, au pixel près, à chaque échelle.
@@ -459,6 +574,7 @@ mod tests {
             icon: Some(-426.0),
             free: -663.5,
             refused: false,
+            home: None,
         };
         let (frame, place) = stage(&bar);
         assert_eq!((frame.y, frame.x + place.x, place.y, place.side), (100.0, -426.0, 16.5, Side::Top));
