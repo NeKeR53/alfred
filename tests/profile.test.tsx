@@ -1,6 +1,6 @@
 /**
  * Profil utilisateur : Alfred et les pages de ses modules, ni Plugins ni Activité (la création des modules).
- * Le profil se choisit dans Réglages → Avancé → Profil créateur ; Créateur ajoute Plugins et Activité.
+ * Le profil se choisit dans Réglages → Avancé → Profil créateur ; Créateur ajoute Création et Activité.
  */
 import "./support/dom";
 import { screen, within } from "@testing-library/react";

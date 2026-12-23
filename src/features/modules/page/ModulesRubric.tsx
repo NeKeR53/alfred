@@ -237,6 +237,7 @@ export function useModulesRubric(): RubricView {
     });
 
   const pending = countPendingUpdates(updates);
+  const unread = failure !== undefined && !overview;
   const installedSection: SettingsSection = {
     id: "installed",
     title: r.installed,
@@ -255,14 +256,18 @@ export function useModulesRubric(): RubricView {
         : []),
     ],
     settings: [...installedRows, ...arrivingRows],
-    emptyMessage: failure && !overview ? undefined : r.installedEmpty,
+    emptyMessage: unread ? undefined : r.installedEmpty,
+    content: unread ? (
+      <Alert announce tone="danger" title={t.settings.todo.readFailed}>
+        {failure}
+      </Alert>
+    ) : undefined,
+  };
+  // Les fenêtres vont dans leur propre section, à la fin : les ouvrir ne change rien à la liste, ni à son état vide.
+  const windowsSection: SettingsSection = {
+    id: "windows",
     content: (
       <>
-        {failure && !overview ? (
-          <Alert announce tone="danger" title={t.settings.todo.readFailed}>
-            {failure}
-          </Alert>
-        ) : null}
         {menu.dialogs}
         {buttons.dialogs}
         {openedEntry ? (
@@ -289,7 +294,11 @@ export function useModulesRubric(): RubricView {
   };
 
   return {
-    sections: [installedSection, discoverSection],
+    sections: [
+      installedSection,
+      discoverSection,
+      ...(menu.dialogs || buttons.dialogs || openedEntry ? [windowsSection] : []),
+    ],
     status: overview ? modulesStatus(t, installed, updates) : undefined,
   };
 }

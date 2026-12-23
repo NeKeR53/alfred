@@ -408,7 +408,7 @@ function useHistorySection(snapshot: Snapshot | null): SettingsSection {
             },
           ]
         : undefined,
-    emptyMessage: history.items && !history.error ? t.space.historyEmpty(SETTINGS_FILE) : undefined,
+    emptyMessage: history.items && !history.error ? t.space.historyEmpty : undefined,
     settings: items.slice(0, RECENT).map((commit) => ({
       id: commit.id,
       type: "item" as const,
@@ -424,45 +424,47 @@ function useHistorySection(snapshot: Snapshot | null): SettingsSection {
         },
       ],
     })),
-    content: (
-      <>
-        {history.error ? (
-          <Alert announce tone="danger" title={t.space.historyError}>
-            {history.error}
-          </Alert>
-        ) : history.items === undefined ? (
-          <LoadingRows label={t.space.historyLoading} rows={3} />
-        ) : null}
-        {/* Fermée, la modale n’est pas montée (AGENTS.md, « Montage »). */}
-        {all ? (
-          <Modal
-            isOpen
-            onOpenChange={setAll}
-            size="lg"
-            // Le tableau touche les bords de la modale (D-638).
-            bodyPadding="none"
-            title={t.space.historyTitle}
-            description={t.space.historyModalDescription(SETTINGS_FILE)}
-          >
-            <Table
-              label={t.space.historyTitle}
-              headers="hidden"
-              columns={historyColumns(t)}
-              rows={rows}
-              density="compact"
-              rowActions={(commit) => [
-                {
-                  icon: icon(Undo2),
-                  label: t.space.undoNamed(commit.message),
-                  onPress: () =>
-                    void confirm(confirmation(commit)).then((accepted) => (accepted ? undo(commit) : undefined)),
-                },
-              ]}
-            />
-          </Modal>
-        ) : null}
-      </>
-    ),
+    // Sans rien à montrer, pas de contenu : la section dit alors qu’elle est vide.
+    content:
+      history.error || history.items === undefined || all ? (
+        <>
+          {history.error ? (
+            <Alert announce tone="danger" title={t.space.historyError}>
+              {history.error}
+            </Alert>
+          ) : history.items === undefined ? (
+            <LoadingRows label={t.space.historyLoading} rows={3} />
+          ) : null}
+          {/* Fermée, la modale n’est pas montée (AGENTS.md, « Montage »). */}
+          {all ? (
+            <Modal
+              isOpen
+              onOpenChange={setAll}
+              size="lg"
+              // Le tableau touche les bords de la modale (D-638).
+              bodyPadding="none"
+              title={t.space.historyTitle}
+              description={t.space.historyModalDescription(SETTINGS_FILE)}
+            >
+              <Table
+                label={t.space.historyTitle}
+                headers="hidden"
+                columns={historyColumns(t)}
+                rows={rows}
+                density="compact"
+                rowActions={(commit) => [
+                  {
+                    icon: icon(Undo2),
+                    label: t.space.undoNamed(commit.message),
+                    onPress: () =>
+                      void confirm(confirmation(commit)).then((accepted) => (accepted ? undo(commit) : undefined)),
+                  },
+                ]}
+              />
+            </Modal>
+          ) : null}
+        </>
+      ) : undefined,
   };
 }
 
