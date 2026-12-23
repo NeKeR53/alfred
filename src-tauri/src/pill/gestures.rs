@@ -12,6 +12,7 @@ use std::sync::Arc;
 use super::consent;
 use super::questions::{self, Answer, Browse, Item, Question, Spoken, SpokenPreview};
 use super::Pill;
+use crate::error::{AppError, AppResult};
 use crate::learned::gestes::{self, Gesture};
 use crate::state::AppState;
 
@@ -162,15 +163,7 @@ pub fn act(gesture: Gesture, text: &str, screen: &Screen, known: &HashSet<String
         }
         Gesture::Choose if screen.front.is_some() => None,
         Gesture::Choose => {
-            let items = question.items.iter().enumerate().map(|(rank, item)| (Name { rank: rank + 1, text: described(item) }, Answer::Item(item.id.clone())));
-            let choices = question.choices.iter().enumerate().map(|(rank, choice)| (Name { rank: rank + 1, text: choice.label.clone() }, Answer::Choice(choice.id.clone())));
-            // Un bouton n’a pas de rang : « le deuxième » parle d’un élément ou d’un choix.
-            let buttons = question
-                .actions
-                .iter()
-                .filter(|action| action.id != questions::SHOW_ACTION)
-                .map(|action| (Name { rank: 0, text: action.label.clone() }, Answer::Action { id: action.id.clone(), item: None }));
-            let (names, mut answers): (Vec<Name>, Vec<Answer>) = items.chain(choices).chain(buttons).unzip();
+            let (names, mut answers) = options(question);
             let Named::One(index) = named(text, &names) else { return None };
             let answer = answers.swap_remove(index);
             let label = &names[index].text;
@@ -183,6 +176,93 @@ pub fn act(gesture: Gesture, text: &str, screen: &Screen, known: &HashSet<String
             free.then_some(Act::Answer(answer))
         }
     }
+}
+
+/// Ce qui se choisit : éléments, choix, boutons.
+fn options(question: &Question) -> (Vec<Name>, Vec<Answer>) {
+    let items = question.items.iter().enumerate().map(|(rank, item)| (Name { rank: rank + 1, text: described(item) }, Answer::Item(item.id.clone())));
+    let choices = question.choices.iter().enumerate().map(|(rank, choice)| (Name { rank: rank + 1, text: choice.label.clone() }, Answer::Choice(choice.id.clone())));
+    // Un bouton n’a pas de rang : « le deuxième » parle d’un élément ou d’un choix.
+    let buttons = question
+        .actions
+        .iter()
+        .filter(|action| action.id != questions::SHOW_ACTION)
+        .map(|action| (Name { rank: 0, text: action.label.clone() }, Answer::Action { id: action.id.clone(), item: None }));
+    items.chain(choices).chain(buttons).unzip()
+}
+
+/// Les gestes possibles sur cet écran, pour l’agent qui lit les mots à la place de Laya.
+pub fn possible(screen: &Screen) -> Vec<Gesture> {
+    let question = &screen.question;
+    let shows = question.items.iter().filter(|item| item.show.is_some()).count();
+    let front = screen.front.is_some();
+    let proposed = screen.proposed().is_some();
+    let all = [
+        (proposed || (!front && screen.primary().is_some()), Gesture::Agree),
+        (proposed, Gesture::Refuse),
+        (proposed, Gesture::Change),
+        (front && shows > 1, Gesture::Next),
+        (front && shows > 1, Gesture::Previous),
+        (shows > usize::from(front), Gesture::See),
+        (front, Gesture::Close),
+        (!front && !options(question).0.is_empty(), Gesture::Choose),
+        (true, Gesture::Other),
+    ];
+    all.into_iter().filter_map(|(can, gesture)| can.then_some(gesture)).collect()
+}
+
+/// Ce que l’agent a compris des mots `text`. `target` : le numéro ou le libellé, pour choisir ou montrer. Une erreur dit
+/// ce qui n’est pas à l’écran.
+pub fn meant_by_agent(gesture: Gesture, text: &str, target: Option<&str>, screen: &Screen) -> AppResult<Act> {
+    let question = &screen.question;
+    let absent = |what: &str| AppError::new(format!("Rien à l’écran pour ce geste : {what}."));
+    let item = || screen.proposed().map(|(item, _)| item.id.clone()).unwrap_or_default();
+    let find = |names: &[Name]| {
+        let target = target.ok_or_else(|| AppError::new("`target` manque : le numéro ou le libellé."))?;
+        match named(target, names) {
+            Named::One(index) => Ok(index),
+            _ => Err(AppError::new(format!("« {target} » ne désigne pas une seule chose à l’écran : donne le numéro ou le libellé entier."))),
+        }
+    };
+    let open = |to: Browse| if screen.front.is_some() { Ok(Act::Browse(to)) } else { Err(absent("aucun contenu n’est ouvert")) };
+    match gesture {
+        Gesture::Agree => match (screen.proposed(), screen.primary()) {
+            (Some((item, _)), _) => Ok(Act::Approve(item.id.clone())),
+            (None, Some(action)) => Ok(Act::Answer(Answer::Action { id: action.id.clone(), item: None })),
+            (None, None) => Err(absent("aucune action n’est proposée")),
+        },
+        Gesture::Refuse => Ok(Act::Decline(item())),
+        Gesture::Change => Ok(Act::Change { item: item(), text: text.to_string() }),
+        Gesture::Next => open(Browse::Next),
+        Gesture::Previous => open(Browse::Previous),
+        Gesture::Close => screen.front.is_some().then_some(Act::Close).ok_or_else(|| absent("aucun contenu n’est ouvert")),
+        Gesture::See => {
+            let shows: Vec<(usize, &Item)> = question.items.iter().enumerate().filter(|(_, item)| item.show.is_some()).collect();
+            let names: Vec<Name> = shows.iter().map(|(rank, item)| Name { rank: rank + 1, text: described(item) }).collect();
+            let id = shows[find(&names)?].1.id.clone();
+            Ok(if screen.front.is_some() { Act::Browse(Browse::Item(id)) } else { Act::Show(id) })
+        }
+        Gesture::Choose => {
+            let (names, mut answers) = options(question);
+            Ok(Act::Answer(answers.swap_remove(find(&names)?)))
+        }
+        Gesture::Other => Ok(Act::Words),
+    }
+}
+
+/// Le geste que fait `act` ; `None` : des mots pour l’agent.
+pub fn gesture_of(act: &Act) -> Option<Gesture> {
+    Some(match act {
+        Act::Browse(Browse::Next) => Gesture::Next,
+        Act::Browse(Browse::Previous) => Gesture::Previous,
+        Act::Browse(_) | Act::Show(_) => Gesture::See,
+        Act::Close => Gesture::Close,
+        Act::Approve(_) => Gesture::Agree,
+        Act::Decline(_) => Gesture::Refuse,
+        Act::Change { .. } | Act::AskChange(_) => Gesture::Change,
+        Act::Answer(_) => Gesture::Choose,
+        Act::Words => return None,
+    })
 }
 
 /// Le nom d’un élément tel que l’utilisateur le lit : titre, nom du contenu, petite ligne.
@@ -287,6 +367,11 @@ impl Pill {
         }
         self.shown().filter(|question| question.approval.is_none()).map(|question| Screen { question: question.clone(), front: None })
     }
+}
+
+/// Assez court pour un geste : au-delà, une réponse pour l’agent, sans rien à apprendre.
+pub fn is_short(text: &str) -> bool {
+    text.chars().count() <= gestes::MAX_WORDS && !text.contains('\n')
 }
 
 /// Lit avec Laya les mots que les règles ne comprennent pas, pour ce qui est affiché. `None` : rien d’affiché, déjà
