@@ -56,6 +56,9 @@ export async function lancerModele(nom) {
       ],
       // La mémoire de secours des conversations prendrait 8 Go.
       ...["--cache-ram", "0", "--jinja", ...modele.arguments],
+      // Les experts restent sur le processeur : sur un Mac de 24 Go, 10 Go restent libres pendant le calcul au lieu de
+      // 1, contre une écriture trois fois plus lente. Tout sur la carte graphique : `BANC_EXPERTS=0`.
+      ...["--n-cpu-moe", process.env.BANC_EXPERTS ?? "36", "-t", "4"],
     ],
     // Les pages du modèle restent rendues au système quand il ne calcule pas.
     { env: { ...process.env, GGML_METAL_NO_RESIDENCY: "1" }, stdio: ["ignore", journal, journal] },

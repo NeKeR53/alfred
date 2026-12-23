@@ -5,7 +5,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import ts from "typescript";
 import { expect, it } from "vitest";
 
-const root = process.cwd();
+// TypeScript écrit ses chemins avec `/`, aussi sous Windows.
+const root = process.cwd().replaceAll("\\", "/");
 const markdown = (folder: string) =>
   readdirSync(`${root}/${folder}`)
     .filter((name) => name.endsWith(".md"))

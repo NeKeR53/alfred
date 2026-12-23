@@ -3,20 +3,23 @@
 import { execFile } from "node:child_process";
 import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { totalmem } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
 const PAUSE = "/tmp/alfred-mesure-en-cours";
-const LIBRE_MIN = 10;
+/** Mémoire libre à garder sur le poste, en Go : sous ce seuil, le modèle attend. */
+const LIBRE_MIN = Number(process.env.BANC_LIBRE_GO ?? 8);
+const TOTAL = totalmem() / 2 ** 30;
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function occupe() {
   if (existsSync(PAUSE)) return "une mesure d’une autre session";
   if (process.platform !== "darwin") return undefined;
-  // Part de mémoire libre selon le système : sous 10 %, tout le poste ralentit, le modèle aussi.
+  // Part de mémoire libre selon le système, en pour cent.
   const libre = await run("sysctl", ["-n", "kern.memorystatus_level"]).catch(() => undefined);
-  if (Number(libre?.stdout) < LIBRE_MIN) return "la mémoire du poste";
+  if ((Number(libre?.stdout) / 100) * TOTAL < LIBRE_MIN) return "la mémoire du poste";
   // La diarisation (`bench diar…`) se mesure en qualité, sur le processeur : le modèle ne la gêne pas.
   // Le modèle prend 13 Go. À côté de deux compilations Rust, un poste de 24 Go tient ; à côté de trois, il ne fait plus
   // que du swap. Le motif part du début de la ligne : sinon il trouve aussi le lanceur du banc.
