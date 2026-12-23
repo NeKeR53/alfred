@@ -1,5 +1,5 @@
-/** Heure d’un planning cron, pour la régler sur l’échelle de la fiche d’un agent sans toucher à ses jours. */
-import { localDateTime } from "../../../i18n/format";
+/** Un planning cron en mots, et son heure réglée sur l’échelle de la fiche d’un agent sans toucher à ses jours. */
+import { localDateTime } from "../i18n/format";
 
 const CRON = /^\s*(\d{1,2})\s+(\d{1,2})\s+(\S+)\s+(\S+)\s+(\S+)\s*$/;
 

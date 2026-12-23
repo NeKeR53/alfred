@@ -2,6 +2,8 @@
 export const automations = {
   // Déclencheur et action, en clair (`api.ts`).
   triggerCron: (cron: string) => `Planning ${cron}`,
+  triggerDaily: (time: string) => `Chaque jour à ${time}`,
+  triggerDays: (days: string, time: string) => `${days} à ${time}`,
   triggerWebhook: "Appel HTTP local",
   triggerScript: "Script",
   triggerState: (state: string, params: string) => `Quand ${state} change${params ? ` (${params})` : ""}`,

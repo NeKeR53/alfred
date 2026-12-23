@@ -5,6 +5,7 @@
  */
 import { create } from "zustand";
 import { messages } from "../../../i18n";
+import { withCronTime } from "../../../lib/cronTime";
 import { errorMessage } from "../../../lib/errors";
 import { invoke } from "../../../lib/native";
 import { notify } from "../../../shell/notifications";
@@ -14,7 +15,6 @@ import type { FolderDraft } from "../../roster/AgentFolders";
 import { type RosterAgent, rosterStore } from "../../roster/store";
 import { type Provider, usableProvider } from "../harness";
 import { useAgents } from "../store";
-import { withCronTime } from "./cronTime";
 
 export type CardPatch = Partial<
   Pick<

@@ -3,6 +3,8 @@ import type { automations as reference } from "../fr/automations";
 /** Libellés de la rubrique `automations` en italien. Mêmes clés et arguments que `../fr/automations.ts`. */
 export const automations: typeof reference = {
   triggerCron: (cron: string) => `Pianificazione ${cron}`,
+  triggerDaily: (time: string) => `Ogni giorno alle ${time}`,
+  triggerDays: (days: string, time: string) => `${days} alle ${time}`,
   triggerWebhook: "Chiamata HTTP locale",
   triggerScript: "Script",
   triggerState: (state: string, params: string) => `Quando cambia ${state}${params ? ` (${params})` : ""}`,

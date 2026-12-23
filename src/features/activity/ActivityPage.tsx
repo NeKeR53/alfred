@@ -68,6 +68,12 @@ function useNow(every = 30_000) {
   return now;
 }
 
+/** D’où vient une activité : son module, et sa nature si ce n’est pas une automatisation. */
+function originOf(item: Tracked): string | undefined {
+  if (item.kind !== "automation") return `${item.nature} · ${item.where}`;
+  return item.module ? item.where : undefined;
+}
+
 function BlockFooter({ item, now }: { item: Tracked; now: number }) {
   const t = useT();
   const status = statusOf(item.status);
@@ -368,7 +374,8 @@ function Track() {
             <PageSection
               key={item.key}
               title={item.title}
-              meta={`${item.nature} · ${item.where}`}
+              // Une automatisation de l’espace ne dit ni l’un ni l’autre : c’est le cas de presque toutes.
+              meta={originOf(item)}
               isRefreshing={starting.has(item.key)}
               actions={trackActions(item, handlers)}
               footer={<BlockFooter item={item} now={now} />}

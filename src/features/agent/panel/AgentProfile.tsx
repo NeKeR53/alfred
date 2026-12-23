@@ -15,6 +15,7 @@ import { lazy, Suspense, useState } from "react";
 import { Button, DropdownMenu, ProfilePanel, type ProfileTag, Stack, Text } from "socle-ui";
 import { useShallow } from "zustand/react/shallow";
 import { useT } from "../../../i18n";
+import { cronDays, cronTime } from "../../../lib/cronTime";
 import { pickFolder } from "../../../lib/native";
 import { useRetain } from "../../../shell/domainStore";
 import { notify } from "../../../shell/notifications";
@@ -23,7 +24,7 @@ import { openActivity, useActivityView } from "../../activity/open";
 import { fromSpace } from "../../automations/model";
 import { automationsStore } from "../../automations/store";
 import { type FolderDraft, folderLabel, useAgentFolders } from "../../roster/AgentFolders";
-import { DEFAULT_HUE } from "../../roster/AgentMark";
+import { markHue } from "../../roster/AgentMark";
 import { AgentLogoIcon } from "../../roster/agentLogo";
 import { automationsOf } from "../../roster/automationsOf";
 import { AUTONOMIES, readSkills, useList } from "../../roster/cardChoices";
@@ -46,7 +47,6 @@ import {
 } from "./agentPreferences";
 import { automationError } from "./automationLine";
 import { ruleBlocks, withRules } from "./cardRules";
-import { cronDays, cronTime } from "./cronTime";
 import { exchangeKindLabel, exchangeStatus, exchangeStatusLabel, isOpenMission } from "./exchanges";
 import { type OpenAgent, useAgentPanel, useOpenAgent, useRunningWork, useWaitingQuestions } from "./openAgent";
 import { Unread } from "./Unread";
@@ -415,7 +415,7 @@ function Profile({ agent }: { agent: OpenAgent }) {
     );
   const gauge = useSessionGauge(thread?.id);
   const editable = !card.builtIn;
-  const hue = card.iconUrl ? undefined : (card.hue ?? DEFAULT_HUE);
+  const hue = markHue(card);
   return (
     <ProfilePanel
       name={card.name}
@@ -423,6 +423,7 @@ function Profile({ agent }: { agent: OpenAgent }) {
       status={asked || state === "attention" ? p.states.waiting : working ? p.states.working : p.states.idle}
       {...(card.mission ? { description: card.mission } : {})}
       {...(hue ? { hue } : {})}
+      {...(card.iconUrl ? { logo: true } : {})}
       {...(editable
         ? {
             // La mission tient en une phrase, sur une ligne.

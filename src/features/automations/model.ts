@@ -27,7 +27,7 @@ export interface Automation {
   /** Module qui la déclare ; `null` pour une automatisation de l’espace. */
   module: string | null;
   name: string;
-  /** Le déclencheur, en clair : « Planning 0 8 * * 1-5 », « Toutes les 15 minutes ». */
+  /** Le déclencheur, en clair : « lun. – ven. à 8:00 », « Toutes les 15 minutes ». */
   trigger: string;
   /** Ce qu’elle lance, en clair. */
   action: string;

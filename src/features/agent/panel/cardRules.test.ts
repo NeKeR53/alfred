@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
+import { cronDays, cronTime, withCronTime } from "../../../lib/cronTime";
 import { ruleBlocks, withRules } from "./cardRules";
-import { cronDays, cronTime, withCronTime } from "./cronTime";
 
 const texts = (instructions: string) => ruleBlocks(instructions).map((rule) => rule.text);
 const NOTES = [
