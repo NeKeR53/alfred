@@ -222,22 +222,56 @@ fn base64_of(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
-/// Une écriture d’Alfred qui lit d’abord, `after` le début d’une réécriture. Rend son attente et le résultat de l’essai.
+/// Écrit et lit d’abord, comme une transaction d’Alfred. Rend son attente.
+fn write(state: &AppState) -> Duration {
+    let start = Instant::now();
+    let db = db(state).unwrap();
+    let tx = db.unchecked_transaction().unwrap();
+    let count = crate::app_db::get_setting(&tx, "essai").unwrap().and_then(|value| value.as_i64()).unwrap_or(0);
+    crate::app_db::set_setting(&tx, "essai", &json!(count + 1)).unwrap();
+    tx.commit().unwrap();
+    start.elapsed()
+}
+
+/// Une écriture, `after` le début d’une réécriture. Rend son attente et le résultat de l’essai.
 fn write_at(state: &Arc<AppState>, after: Duration) -> (Duration, bool) {
     let cleaning = state.clone();
     let cleaner = std::thread::spawn(move || once(&cleaning));
     // La réécriture attend d’abord une seconde calme.
     std::thread::sleep(Duration::from_secs(1) + after);
-    let start = Instant::now();
-    {
-        let db = db(state).unwrap();
-        let tx = db.unchecked_transaction().unwrap();
-        let count = crate::app_db::get_setting(&tx, "essai").unwrap().and_then(|value| value.as_i64()).unwrap_or(0);
-        crate::app_db::set_setting(&tx, "essai", &json!(count + 1)).unwrap();
-        tx.commit().unwrap();
-    }
-    let waited = start.elapsed();
+    let waited = write(state);
     (waited, cleaner.join().unwrap())
+}
+
+/// La réécriture ne prend jamais le verrou d’écriture : une transaction qui a déjà lu n’attendrait pas, SQLite la
+/// refuserait aussitôt. Les écritures partent juste après la copie, là où le journal se vide.
+#[test]
+fn no_write_is_refused_between_the_copy_and_the_swap() {
+    let (_dir, state) = state();
+    past(&state, 12, 2);
+    let mut written = 0;
+    for _ in 0..5 {
+        let stop = Arc::new(AtomicBool::new(false));
+        let mut writer = None;
+        let swapped = crate::app_db_rewrite::rewrite(&state.app_db, &base(&state), |_| {
+            let (state, stop, (first, started)) = (state.clone(), stop.clone(), std::sync::mpsc::channel());
+            writer = Some(std::thread::spawn(move || {
+                let mut count = 0;
+                while !stop.load(Ordering::SeqCst) {
+                    write(&state);
+                    count += 1;
+                    let _ = first.send(());
+                }
+                count
+            }));
+            started.recv().unwrap();
+            Ok(())
+        });
+        stop.store(true, Ordering::SeqCst);
+        written += writer.unwrap().join().expect("aucune écriture n’est refusée");
+        assert!(!swapped.unwrap(), "une base qui a changé n’est pas remplacée");
+    }
+    assert_eq!(setting(&state, "essai"), Some(json!(written)), "rien ne se perd");
 }
 
 /// Une écriture arrive à chaque moment de la réécriture : elle réussit toujours, sans attendre longtemps, et rien ne se

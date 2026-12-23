@@ -593,7 +593,7 @@ mod tests {
 
     #[test]
     fn a_meeting_keeps_its_segments_speakers_and_summary_and_is_searchable() {
-        let db = db();
+        let mut db = db();
         create(&db, &NewMeeting { id: "r1", title: "Point budget", source: "record", status: "recording", language: "fr", model: "large-v3-turbo" }).unwrap();
         add_segment(&db, "r1", 0, 4_000, "Bonjour à tous, on commence par le budget.").unwrap();
         add_segment(&db, "r1", 4_000, 9_000, "Le prévisionnel est validé pour l’année prochaine.").unwrap();

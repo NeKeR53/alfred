@@ -114,8 +114,9 @@ pub fn rewrite(db: &crate::held::Mutex<Connection>, path: &Path, finish: impl Fn
     }
     // SQLite ne met pas lui-même cette copie sur le disque.
     std::fs::OpenOptions::new().write(true).open(&copy.0)?.sync_all()?;
-    // Vide le journal avant l’échange, sans tenir la base d’Alfred. Occupé, il se vide à la fermeture.
-    reader.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+    // Avance le travail de la fermeture, sans tenir la base d’Alfred. `PASSIVE` seulement : `TRUNCATE` prend le verrou
+    // d’écriture, et une transaction qui a déjà lu serait refusée aussitôt (« database is locked »).
+    reader.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |_| Ok(()))?;
     swap(db, path, &copy.0, reader, before)
 }
 
