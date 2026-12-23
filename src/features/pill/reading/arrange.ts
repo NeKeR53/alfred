@@ -32,6 +32,9 @@ export interface Reading extends Head {
 /** Une image seule, sans texte : elle se montre nue. */
 export const isPicture = (show: PillShow) => show.image !== undefined && !show.body;
 
+/** Un fichier montré tel quel, ou une photo : la visionneuse en fait sa feuille. */
+export const isFile = (show: PillShow) => show.file !== undefined || (isPicture(show) && !show.action);
+
 const byRole = (show: PillShow) => {
   const found: Partial<Record<Role, string>> = {};
   for (const field of show.fields ?? []) {
@@ -101,7 +104,7 @@ export function headOf(show: PillShow, known: ReadonlySet<string>): Head {
 }
 
 export const excerptOf = (show: PillShow) =>
-  isPicture(show) ? "" : firstWords(isHtml(show.body) ? htmlStart(show.body) : show.body, show.label);
+  isPicture(show) || show.file ? "" : firstWords(isHtml(show.body) ? htmlStart(show.body) : show.body, show.label);
 
 /** « **Statut** : En cours | **Priorité** : Haute » : les champs d’un ticket. */
 const META = /^\*\*[^*]+\*\*\s*:[^|]+(?:\|\s*\*\*[^*]+\*\*\s*:[^|]+)+$/;
@@ -164,6 +167,8 @@ export function arrangementOf(
   contents: readonly { id: string; show: PillShow }[],
   together: boolean,
 ): { arrangement: Arrangement; mainId?: string } {
+  // Un fichier, ou une photo sans rien à décider : la visionneuse, seul ou dans une suite. Une maquette se juge.
+  if (contents.some(({ show }) => isFile(show))) return { arrangement: "present" };
   if (contents.length < 2) return { arrangement: "stack" };
   if (together) {
     const acting = contents.filter(({ show }) => show.action);

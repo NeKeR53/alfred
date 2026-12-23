@@ -51,6 +51,12 @@ export const pill = {
     rest: "Signatur und Hinweise",
     original: "Originalnachricht",
     details: "Details",
+    file: {
+      openWith: "In der App öffnen",
+      reveal: "Im Ordner zeigen",
+      copy: "Datei kopieren",
+      rough: "Vereinfachte Vorschau, ohne Diagramme",
+    },
   },
   live: {
     listening: "Ich höre zu. Sagen Sie „das ist alles“, um zu enden.",

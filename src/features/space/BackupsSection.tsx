@@ -24,8 +24,9 @@ import {
   useConfirm,
 } from "socle-ui";
 import { type AlfredMessages, messages, useT } from "../../i18n";
-import { formatNumber, formatDate as formatWith } from "../../i18n/format";
+import { formatDate as formatWith } from "../../i18n/format";
 import { errorMessage } from "../../lib/errors";
+import { formatSize } from "../../lib/formatSize";
 import { inTauri, invoke, onNativeEvent, pickFolder } from "../../lib/native";
 import type { Snapshot } from "../../lib/types";
 import { onCoreCatchUp } from "../../shell/coreLag";
@@ -55,19 +56,6 @@ const KEEP_CHOICES = [7, 14, 30, 60];
 
 function formatDate(iso: string): string {
   return formatWith(iso, { dateStyle: "medium", timeStyle: "short" });
-}
-
-/** Une taille en Ko, Mo ou Go de 1 000, comme `FormattedValue` de socle-ui : une même page ne compte pas de deux façons. */
-export function formatSize(bytes: number): string {
-  const [byte, ...units] = messages().backups.sizeUnits;
-  if (bytes < 1000) return `${bytes} ${byte}`;
-  let value = bytes / 1000;
-  let unit = 0;
-  while (value >= 1000 && unit < units.length - 1) {
-    value /= 1000;
-    unit += 1;
-  }
-  return `${formatNumber(value, { maximumFractionDigits: value < 10 ? 1 : 0 })} ${units[unit]}`;
 }
 
 function moduleName(snapshot: Snapshot, id: string): string {

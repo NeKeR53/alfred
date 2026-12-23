@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
+use super::viewer::{name_of, shown_as, Kind};
+
 use crate::error::{AppError, AppResult};
 
 /// Ce texte est-il le chemin d’un fichier Markdown ?
@@ -48,20 +50,49 @@ pub fn opened(args: &Value, cwd: Option<&Path>) -> Value {
 }
 
 fn open(show: &mut Value, cwd: Option<&Path>) {
-    let Some(raw) = show.as_str().or_else(|| show.get("body").and_then(Value::as_str)).map(str::trim) else { return };
-    let named = raw.strip_prefix('@').unwrap_or(raw);
-    if named.contains('\n') || !(is_markdown(named) || named.len() < raw.len()) {
+    let at = |named: &str| cwd.map(|cwd| cwd.join(named)).unwrap_or_else(|| PathBuf::from(named));
+    let given = show.get("file").and_then(Value::as_str).map(str::trim).filter(|path| !path.is_empty() && !path.contains('\n')).map(str::to_string);
+    if let Some(named) = given {
+        let path = at(&named);
+        if is_markdown(&named) {
+            read(show, &path, "file");
+        } else if path.exists() {
+            show["file"] = json!(path.to_string_lossy());
+        }
         return;
     }
-    let path = cwd.map(|cwd| cwd.join(named)).unwrap_or_else(|| PathBuf::from(named));
-    if !path.is_file() {
+    let Some(raw) = show.as_str().or_else(|| show.get("body").and_then(Value::as_str)).map(str::trim).map(str::to_string) else { return };
+    let named = raw.strip_prefix('@').unwrap_or(&raw);
+    let has_at_sign = named.len() < raw.len();
+    let path = at(named);
+    if named.is_empty() || named.contains('\n') || !path.is_file() {
         return;
     }
-    let Ok(text) = text_of(&path) else { return };
-    let mut found = document(&path, &text);
-    // Ce que l’agent a dit passe avant : son titre, ses champs.
+    if show.is_string() && is_whole(named, has_at_sign) {
+        let key = if super::questions::is_image(named) { "image" } else { "file" };
+        *show = json!({ key: path.to_string_lossy() });
+    } else if is_markdown(named) || has_at_sign {
+        read(show, &path, "body");
+    }
+}
+
+/// Ce fichier se montre-t-il tel quel, au lieu de donner son texte ? `@mail.txt`, `@mail.html`, `@contenus.json` : leur
+/// texte est le contenu. Sans `@`, tout fichier qui a une extension, sauf un Markdown.
+pub fn is_whole(named: &str, has_at_sign: bool) -> bool {
+    match shown_as(named) {
+        Some(Kind::Markdown) => false,
+        Some(Kind::Text | Kind::Code | Kind::Html) => !has_at_sign,
+        Some(_) => true,
+        None => !has_at_sign && Path::new(name_of(named)).extension().is_some(),
+    }
+}
+
+/// Le texte du fichier devient le contenu. Ce que l’agent a dit passe avant : son titre, ses champs.
+fn read(show: &mut Value, path: &Path, from: &str) {
+    let Ok(text) = text_of(path) else { return };
+    let mut found = document(path, &text);
     if let (Some(found), Some(given)) = (found.as_object_mut(), show.as_object()) {
-        found.extend(given.iter().filter(|(key, _)| *key != "body").map(|(key, value)| (key.clone(), value.clone())));
+        found.extend(given.iter().filter(|(key, _)| *key != from && *key != "body").map(|(key, value)| (key.clone(), value.clone())));
     }
     *show = found;
 }
@@ -88,6 +119,29 @@ mod tests {
         // Ni un fichier, ni un seul mot : du texte, tel quel.
         for show in ["absent.md", "Lis\nbilan été.md", "@paul", "Bonjour"] {
             assert_eq!(opened(&json!({ "show": show }), Some(folder.path()))["show"], json!(show), "{show}");
+        }
+    }
+
+    /// Un document se montre par son chemin, comme une image ; `@` donne le texte d’un fichier de texte (AP-124).
+    #[test]
+    fn any_file_is_shown_by_its_path() {
+        let folder = tempfile::tempdir().unwrap();
+        let at = |name: &str| folder.path().join(name).to_string_lossy().into_owned();
+        for name in ["Revue.pptx", "plan.dwg", "photo.png", "notes.txt", "mail.html"] {
+            std::fs::write(folder.path().join(name), "Bonjour").unwrap();
+        }
+        let shown = |show: Value| opened(&json!({ "show": show }), Some(folder.path()))["show"].clone();
+        for name in ["Revue.pptx", "plan.dwg", "notes.txt", "mail.html"] {
+            assert_eq!(shown(json!(name)), json!({ "file": at(name) }), "{name}");
+        }
+        assert_eq!(shown(json!("@Revue.pptx")), json!({ "file": at("Revue.pptx") }));
+        assert_eq!(shown(json!("photo.png")), json!({ "image": at("photo.png") }));
+        for name in ["@notes.txt", "@mail.html"] {
+            assert_eq!(shown(json!(name))["body"], "Bonjour", "{name}");
+        }
+        assert_eq!(shown(json!({ "label": "Revue", "file": "Revue.pptx" })), json!({ "label": "Revue", "file": at("Revue.pptx") }));
+        for absent in [json!("absent.docx"), json!("Voir notes.txt demain"), json!({ "file": "absent.pdf" })] {
+            assert_eq!(shown(absent.clone()), absent);
         }
     }
 }

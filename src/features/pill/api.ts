@@ -11,6 +11,26 @@ export interface PillStatus {
   tone?: "neutral" | "info" | "success" | "warning" | "danger";
 }
 
+/** Un fichier montré tel quel (`viewer.rs`). Sans `kind` : la grande vue ne sait pas le montrer, elle montre sa fiche. */
+export interface PillFile {
+  path: string;
+  kind?:
+    | "image"
+    | "pdf"
+    | "markdown"
+    | "text"
+    | "code"
+    | "table"
+    | "html"
+    | "word"
+    | "sheet"
+    | "deck"
+    | "audio"
+    | "video";
+  /** En octets. */
+  size?: number;
+}
+
 export interface PillShow {
   /** Titre de la fenêtre. */
   label: string;
@@ -23,6 +43,8 @@ export interface PillShow {
   base?: string;
   /** Image à juger, par son chemin complet : une maquette, une capture (AP-57). */
   image?: string;
+  /** Fichier montré tel quel ; la fenêtre ne lit jamais ce chemin elle-même. */
+  file?: PillFile;
   marks?: { text: string; source?: string }[];
   sources?: string[];
   action?: { label: string; irreversible?: boolean; done?: string };
@@ -101,7 +123,8 @@ export interface PillView {
   question: PillQuestion | null;
   /** Questions qui attendent derrière celle affichée. */
   pending: number;
-  preview: { question: string; item: string } | null;
+  /** `page` : la page de devant d’un document seul, une fois ouvert. */
+  preview: { question: string; item: string; page?: number } | null;
   /** La demande à laquelle Alfred répond, si elle tient dans une carte. */
   asked?: string;
   /**
@@ -205,6 +228,24 @@ export const reduceMeeting = () => invoke<PillView>("pill.meeting");
 export const stopMeeting = () => invoke<unknown>("meetings.record.stop");
 /** Met un autre contenu devant (AP-90). */
 export const showInFront = (item: string) => invoke<PillView>("pill.preview", { action: "front", item });
+/** Le document de devant est ouvert : ses pages, pour que « suivant » et « la 42 » les tournent. */
+export const tellPages = (item: string, count: number) =>
+  invoke<PillView>("pill.preview", { action: "pages", item, count });
+/** Met une autre page du document devant. */
+export const turnTo = (page: number) => invoke<PillView>("pill.preview", { action: "page", page });
+
+/** Un fichier prêt à se montrer : son adresse et son type, ou son texte. `rough` : dessiné sans ses graphiques. */
+export interface ReadyFile {
+  src?: string;
+  type?: string;
+  text?: string;
+  rough?: boolean;
+}
+/** Le fichier de devant, préparé par le cœur ; l’erreur est la raison à dire. */
+export const prepareFile = (question: string, item: string) => invoke<ReadyFile>("pill.file", { question, item });
+export type FileGesture = "open" | "reveal" | "copy";
+export const onFile = (question: string, item: string, gesture: FileGesture) =>
+  invoke<null>("pill.file", { question, item, gesture });
 /** Ramène la carte d’une question en attente, même fermée par Échap. */
 export const revealQuestion = (question: string) => invoke<PillView>("pill.reveal", { question });
 /** La question n’attend plus ; l’agent n’est pas relancé. */

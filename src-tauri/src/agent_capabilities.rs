@@ -143,7 +143,7 @@ fn own_tools() -> Vec<Value> {
         ),
         tool(
             "document_pages",
-            "Rend les pages d’un PDF ou d’une présentation (pptx, ppt, odp, key) en images, pour les montrer à l’utilisateur en présentation dans la pastille (`ask_user`, une page par élément, `show.image`). 50 pages au plus par appel (`from` pour la suite). Une présentation passe par son PDF voisin du même nom, LibreOffice ou PowerPoint ; sans eux, un pptx rend le texte de chaque diapositive.",
+            "Rend les pages d’un PDF ou d’une présentation (pptx, pptm, ppt, odp, key) en images, pour les regarder ou en montrer quelques-unes (`ask_user`, une page par élément, `show.image`). Pour montrer le document entier, son chemin suffit : `alfred ask_user "Revue" --show revue.pptx`. 50 pages au plus par appel (`from` pour la suite). Une présentation passe par son PDF voisin du même nom, LibreOffice ou PowerPoint ; sans eux, un pptx rend le texte de chaque diapositive.",
             json!({
                 "path": { "type": "string", "description": "Chemin absolu du fichier." },
                 "from": { "type": "integer", "minimum": 1, "description": "Première page rendue ; 1 par défaut." },

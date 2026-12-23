@@ -3532,7 +3532,7 @@ Modifie AP-90 et AP-92.
 | `together`, une seule action : un mail et sa réponse | La réponse au centre ; le mail sur une ligne, qui l’ouvre à côté |
 | `together`, sans action, 3 au plus | Côte à côte |
 | Une suite de textes : 18 mails | La liste à gauche, un seul contenu à droite |
-| Une suite d’images | La présentation (AP-92) |
+| Un fichier, une photo, ou une suite de tout type | La visionneuse, ci-dessous |
 
 - **Un mail reçu** montre qui, quand, l’objet et le texte. Les adresses, la signature, les mentions et chaque message cité
   s’ouvrent d’un clic. Des règles les trouvent, aucun modèle ; dans le doute, le texte reste en place. Rien n’est résumé.
@@ -3545,6 +3545,37 @@ Modifie AP-90 et AP-92.
   en entier ; les autres donnent leur ligne. Une image se charge en arrière-plan, son cadre et son nom déjà là.
 - **Clavier.** Gauche et droite changent de contenu ; haut, bas et Page défilent ; Échap ferme.
 - **Tailles.** 14 px sur 1 440 × 900, au lieu de 16. socle-ui 9.10.1 (D-867 à D-871, D-874).
+
+**La visionneuse.** Maquette validée par Alexandre le 2026-12-23 : les vignettes en haut, le contenu au milieu, trois icônes à
+côté du nom (« Ouvrir avec l’application », « Montrer dans le dossier », « Copier le fichier »).
+
+- **Un chemin suffit** : `alfred ask_user "Tes documents" --show revue.pptx --show contrat.pdf`, ou `show: { file: "/chemin/revue.pptx" }`
+  dans un script. Un fichier absent est dit à l’agent tout de suite.
+- **Une seule liste de formats** (`src-tauri/src/pill/viewer.rs`, `shown_as`) : la carte d’une notification la lit pour « Voir ici », la
+  grande vue pour son affichage. Le nom du fichier suffit, rien ne se lit sur le disque.
+
+| Type | Affichage |
+|---|---|
+| png, jpg, gif, webp, avif, svg | Nue |
+| pdf, docx | Ses pages défilent. Un PDF en largeur, seul, se tourne page par page |
+| pptx | Seul : page par page, une vignette par diapositive. Dans une suite : elles défilent |
+| xlsx, ods, csv, tsv | La grille, ses feuilles en onglets |
+| html | Nettoyée : ni script, ni réseau. Ses images se cherchent dans son dossier |
+| txt, log, code, json | Le texte |
+| mp3, m4a, wav…, mp4, mov, webm | Un bouton, la position |
+| Tout le reste (dwg, zip, doc, xls, ppt, key, heic…) | Sa fiche : nom, taille, les trois gestes en toutes lettres |
+
+- **Une présentation** se montre telle qu’elle est quand le poste sait la convertir : le PDF du même nom à côté, LibreOffice, ou
+  PowerPoint sous Windows (`document_pages.rs`). La conversion part dès l’annonce, une à la fois. Sinon, le moteur de socle-ui dessine les
+  diapositives sans leurs graphiques, et la vue le dit.
+- **Pages.** La fenêtre dit au cœur combien le document en a. « Suivant », « reviens », « la 42 » les tournent, comme les flèches. Trois
+  pages et treize vignettes sont montées, même à cent.
+- **Chargement.** Le cadre, le nom et la bande d’abord ; puis le fichier de devant seulement (`pill.file`). Un partage réseau qui ne répond
+  pas garde son cadre, sans retenir les autres.
+- **Échec** : absent, vide, abîmé, protégé, trop lourd (150 Mo ; 2 Mo pour un texte ; aucune limite pour un son ou une vidéo), illisible
+  sur ce poste. La fiche dit la raison ; les gestes restent.
+- **La page ne donne jamais un chemin.** Elle nomme le contenu affiché ; le protocole `alfred-view` donne ses octets à la grande vue
+  seule, par morceaux pour un son ou une vidéo.
 
 **Du Markdown d’abord.** Alexandre, le 2026-12-23 : « C’est un JSON que tu dois fournir ? Ça ne laisse pas trop de marge, on
 pourrait peut-être passer du Markdown. » Un agent donne un titre et du Markdown, rien d’autre à remplir.
