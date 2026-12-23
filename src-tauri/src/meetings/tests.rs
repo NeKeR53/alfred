@@ -936,7 +936,7 @@ async fn a_known_voice_keeps_a_clip_and_can_be_renamed_or_forgotten() {
     assert_eq!((sample["startMs"].as_u64(), sample["endMs"].as_u64(), sample["sampleRate"].as_u64()), (Some(0), Some(6_000), Some(16_000)));
     assert_eq!(sample["pcm"], voice_sample(&state, id, 1).unwrap()["pcm"]);
     // La réunion source supprimée : l’extrait reste, la source n’a plus de titre.
-    store::delete(&mut db(&state).unwrap(), id).unwrap();
+    store::delete(&db(&state).unwrap(), id).unwrap();
     assert!(known_voice_sample(&state, &voice).is_ok());
     let marie = voices(&state).unwrap().as_array().unwrap().iter().find(|v| v["id"] == voice.as_str()).unwrap().clone();
     assert_eq!((marie["sourceTitle"].clone(), marie["hasSample"].as_bool()), (Value::Null, Some(true)));
@@ -1066,3 +1066,4 @@ async fn the_call_written_twice_before_the_echo_is_known_is_kept_once() {
 }
 
 mod naming_tests;
+mod scrub_tests;

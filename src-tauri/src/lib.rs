@@ -13,6 +13,7 @@ mod agent_workspace;
 mod agents;
 mod app_backups;
 mod app_db;
+mod app_db_rewrite;
 mod app_update;
 mod automations;
 mod backups;

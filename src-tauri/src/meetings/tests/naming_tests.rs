@@ -244,15 +244,16 @@ async fn old_prints_are_erased_once_and_names_survive_a_new_separation() {
     }
     // Et une vraie erreur au dernier pas : tout revient.
     db(&state).unwrap().execute_batch("CREATE TRIGGER stop BEFORE INSERT ON settings BEGIN SELECT RAISE(ABORT, 'coupure'); END;").unwrap();
-    assert!(identity::erase_old_prints(&mut db(&state).unwrap()).is_err());
+    assert!(identity::erase_old_prints(&db(&state).unwrap()).is_err());
     assert_eq!(prints(&state, ID), 3, "rien à moitié");
     db(&state).unwrap().execute_batch("DROP TRIGGER stop;").unwrap();
     // Le démarrage suivant.
-    assert_eq!(identity::erase_old_prints(&mut db(&state).unwrap()).unwrap(), Some(3));
-    assert_eq!(identity::erase_old_prints(&mut db(&state).unwrap()).unwrap(), None);
+    assert_eq!(identity::erase_old_prints(&db(&state).unwrap()).unwrap(), Some(3));
+    assert!(scrub::once(&state.app_db, &base).unwrap());
+    assert_eq!(identity::erase_old_prints(&db(&state).unwrap()).unwrap(), None);
     assert_eq!((prints(&state, ID), written(&state)), (0, before));
     // Les octets ne restent ni dans la base ni dans son journal, sauf la voix gardée de Claire.
-    let bytes: Vec<u8> = ["", "-wal"].iter().filter_map(|suffix| std::fs::read(format!("{}{suffix}", base.display())).ok()).flatten().collect();
+    let bytes: Vec<u8> = ["", "-wal", "-shm"].iter().filter_map(|suffix| std::fs::read(format!("{}{suffix}", base.display())).ok()).flatten().collect();
     let holds = |at: usize| { let blob = store::embedding_to_blob(&axis(at)); bytes.windows(blob.len()).any(|window| window == blob) };
     assert_eq!((holds(0), holds(1), holds(2)), (false, true, false));
     // Une nouvelle séparation renumérote : chacun retrouve son nom par ses moments, Claire garde sa voix.

@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use rusqlite::Connection;
@@ -29,7 +29,7 @@ pub struct AppState {
     pub data_dir: PathBuf,
     pub events: broadcast::Sender<AppEvent>,
     space: RwLock<Option<Space>>,
-    pub app_db: crate::held::Mutex<Connection>,
+    pub app_db: Arc<crate::held::Mutex<Connection>>,
     /// Où est gardée la base du poste trouvée abîmée à ce lancement : l’utilisateur en est prévenu.
     pub damaged_db: Option<crate::app_db::Damaged>,
     pub server: OnceLock<ServerInfo>,
@@ -51,6 +51,8 @@ pub struct AppState {
     pub delegate_closers: Mutex<HashMap<String, String>>,
     /// Le dernier nom donné à une voix de réunion, tant qu’il s’annule (`meetings::naming`).
     pub voice_undo: Mutex<Option<crate::meetings::identity::Before>>,
+    /// Le nettoyage du fichier de la base est en route (`meetings::scrub`).
+    pub prints_cleaning: Arc<AtomicBool>,
     /// Droit de créer des modules, demandé aux marketplaces ; jamais gardé d’un lancement à l’autre.
     pub creator: crate::creator_access::Access,
     /// Secret tiré à chaque lancement : il signe la clé qui ouvre le code d’un module à son seul cadre.
@@ -120,7 +122,7 @@ impl AppState {
             data_dir: data_dir.to_path_buf(),
             events,
             space: RwLock::new(None),
-            app_db: crate::held::Mutex::new("base d’Alfred", app_db),
+            app_db: Arc::new(crate::held::Mutex::new("base d’Alfred", app_db)),
             damaged_db,
             server: OnceLock::new(),
             pending: Mutex::new(HashMap::new()),
@@ -131,6 +133,7 @@ impl AppState {
             delegate_closers: Mutex::new(HashMap::new()),
             running: Mutex::new(HashMap::new()),
             voice_undo: Mutex::new(None),
+            prints_cleaning: Arc::default(),
             creator: Default::default(),
             frame_secret: random_secret(),
             switches: AtomicU64::new(0),
