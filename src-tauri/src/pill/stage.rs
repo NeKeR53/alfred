@@ -196,31 +196,42 @@ pub fn show(app: &AppHandle) {
         log::warn!("Barre du système illisible : la pastille ne se montre pas");
         return;
     };
-    put(&window, &bar);
+    put(&window, &bar, true);
     if !WATCHED.swap(true, Ordering::Relaxed) {
         let app = app.clone();
         super::background(async move { watch(app).await });
     }
 }
 
-fn put(window: &tauri::WebviewWindow, bar: &Bar) {
-    let (frame, place) = stage(bar);
-    let changed = {
-        let mut state = state();
-        let changed = state.place != Some(place);
+/// Met la fenêtre à sa place. `opens` : elle s’ouvre ; sinon elle suit la barre, si elle est toujours à l’écran. L’ordre
+/// part sous le même verrou que l’état : une fermeture arrivée pendant la lecture de la barre passe après, jamais avant.
+fn put(window: &tauri::WebviewWindow, bar: &Bar, opens: bool) {
+    let mut state = state();
+    let Some((frame, place, changed)) = state.settle(bar, opens) else { return };
+    native::place(window, Some(frame));
+    drop(state);
+    if changed {
+        tell(place);
+    }
+}
+
+impl Stage {
+    /// Garde la place lue ; rend `None` si la fenêtre s’est cachée entre-temps.
+    fn settle(&mut self, bar: &Bar, opens: bool) -> Option<(Rect, Place, bool)> {
+        if !opens && !self.shown {
+            return None;
+        }
+        let (frame, place) = stage(bar);
+        let changed = self.place != Some(place);
         let half = 18.0 * bar.scale;
-        state.icon = bar.icon.filter(|_| bar.thickness > 0.0).map(|icon| Rect {
+        self.icon = bar.icon.filter(|_| bar.thickness > 0.0).map(|icon| Rect {
             x: icon - half,
             y: if bar.side == Side::Top { bar.screen.y } else { bar.screen.bottom() - bar.thickness },
             width: 2.0 * half,
             height: bar.thickness,
         });
-        (state.window, state.scale, state.place, state.shown) = (frame, bar.scale, Some(place), true);
-        changed
-    };
-    native::place(window, Some(frame));
-    if changed {
-        tell(place);
+        (self.window, self.scale, self.place, self.shown) = (frame, bar.scale, Some(place), true);
+        Some((frame, place, changed))
     }
 }
 
@@ -239,14 +250,15 @@ pub fn hide(app: &AppHandle) {
         }
         state.shown = false;
         state.zones.clear();
+        // Sous le verrou, comme `put` : les deux ordres partent dans l’ordre de l’état.
+        if let Some(window) = app.get_webview_window(PILL) {
+            native::place(&window, None);
+        }
         state.place.as_mut().map(|place| {
             place.visible = false;
             *place
         })
     };
-    if let Some(window) = app.get_webview_window(PILL) {
-        native::place(&window, None);
-    }
     if let Some(place) = place {
         tell(place);
     }
@@ -287,9 +299,9 @@ async fn watch(app: AppHandle) {
         if turn % REREAD == 0 {
             let app = app.clone();
             let read = tokio::task::spawn_blocking(move || native::read(&app, false)).await;
-            // Toujours là : elle a pu se cacher pendant la lecture.
-            if let (Ok(Some(bar)), true) = (read, shown()) {
-                put(&window, &bar);
+            // Elle a pu se cacher pendant la lecture : `put` ne la remontre pas.
+            if let Ok(Some(bar)) = read {
+                put(&window, &bar, false);
             }
         }
     }
@@ -370,6 +382,17 @@ mod tests {
     }
 
     /// Dans la barre si possible ; sinon au-dessus, sans rien demander.
+    /// La fenêtre se cache pendant que la ronde lit la barre : la place lue ne la remontre pas, vide.
+    #[test]
+    fn a_place_read_too_late_does_not_show_the_window_again() {
+        let mut stage = Stage { shown: false, window: Rect::default(), scale: 1.0, place: None, zones: Vec::new(), icon: None };
+        assert!(stage.settle(&windows(1.0), true).is_some() && stage.shown);
+        assert!(stage.settle(&windows(1.25), false).is_some_and(|(.., changed)| changed), "ouverte, elle suit la barre");
+        stage.shown = false;
+        assert_eq!(stage.settle(&windows(1.5), false), None);
+        assert!(!stage.shown && stage.scale == 1.25, "rien n’a changé");
+    }
+
     #[test]
     fn the_text_leaves_the_bar_when_it_cannot_stay() {
         let layout = |bar: Bar| stage(&bar).1.layout;

@@ -2942,6 +2942,8 @@ d’AP-58, AP-60, AP-69 et AP-98. Dessin : `Companion` et `Tuxedo` de socle-ui (
   dictée qui commence la range dans l’icône. Une question ne part jamais seule.
 - **« Ne pas déranger » de Windows** : un retour de fond se montre sans voix ; une réponse demandée se dit. macOS ne donne pas ce mode
   aux applications.
+- **L’icône ne se touche que sur le fil principal**, par `pill::icon::with_icon` : Tauri compte ses copies sans verrou.
+  Un test refuse tout autre accès. La fenêtre suit la barre seulement si elle est encore à l’écran.
 - **Une nouvelle est lue** quand son fil s’affiche dans Alfred (`pill.seen`) : l’anneau s’éteint.
 - **Le mouvement** est celui de la maquette, comparé image par image : la pastille se déroule depuis l’icône, les mots arrivent un par un,
   puis tout rentre dans l’icône et s’efface.
