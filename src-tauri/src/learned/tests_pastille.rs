@@ -405,7 +405,7 @@ async fn a_slow_reading_completes_its_line_later() {
     model::tests::set_fake(
         &state,
         Arc::new(|text, question| {
-            std::thread::sleep(Duration::from_millis(900));
+            std::thread::sleep(WAIT + Duration::from_millis(600));
             Ok(fake_read(text, question))
         }),
     );
@@ -471,8 +471,16 @@ async fn words_said_before_an_old_question_are_routed_then_sorted_by_the_agent()
             assert_eq!((seen[0]["conversation"] == "agent:mails", seen[0]["said"].as_str()), (routed, Some(text)), "{provider} : {}", seen[0]);
             let rule = seen[0]["contexts"].to_string();
             assert!(rule.contains("Vieille question en attente") && rule.contains("1. Mardi ; 2. Jeudi"), "{rule}");
-            let gestures = store(&state, gestes::ID).unwrap().examples().unwrap();
-            let learned = gestures.iter().find(|example| example.text == text).unwrap_or_else(|| panic!("{provider} : rien d’appris de « {text} »"));
+            // La leçon s’écrit en arrière-plan (`learn_later`) : sur un poste chargé, elle arrive après la réponse.
+            let asked = Instant::now();
+            let learned = loop {
+                let gestures = store(&state, gestes::ID).unwrap().examples().unwrap();
+                match gestures.into_iter().find(|example| example.text == text) {
+                    Some(example) => break example,
+                    None => assert!(asked.elapsed() < Duration::from_secs(10), "{provider} : rien d’appris de « {text} »"),
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            };
             if gesture.is_some() {
                 assert_eq!(seen[1]["conversation"], json!(format!("fil-{id}")), "la réponse va à celui qui a demandé : {}", seen[1]);
                 assert!(seen[1]["text"].as_str().unwrap().contains("« Jeudi »"), "{}", seen[1]);
@@ -484,4 +492,140 @@ async fn words_said_before_an_old_question_are_routed_then_sorted_by_the_agent()
             crate::pill::queued(&id);
         }
     }
+}
+
+/// La même phrase, dite dans la conversation en continu.
+async fn said_live(state: &Arc<AppState>, text: &str) -> AppResult<Option<String>> {
+    let said = crate::pill::questions::Said { words: Some(text.into()), mockup: None };
+    crate::pill::live_send(state, None, text.into(), None, vec![], said).await
+}
+
+/// La conversation en continu passe par l’aiguilleur comme une dictée (AP-120) : sûr, il confie seul et le micro se
+/// rouvre sans attendre l’agent. Pareil pour les trois harnais.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_live_sentence_goes_straight_to_the_agent_and_the_microphone_reopens() {
+    for provider in ["claude", "codex", "opencode"] {
+        let (state, _dir) = with_agents();
+        let card = json!({ "id": "mails", "name": "Mails", "mission": "Lit, trie et rédige mes mails.", "instructions": "Lis.", "skills": [], "provider": provider, "existing": true });
+        crate::agent_roster::save_by_user(&state, &card).unwrap();
+        teach(&state);
+        fit(&state, pastille::ID).unwrap();
+        let text = "Lis les mails de Paul";
+        // Personne n’a encore répondu à l’agent : la phrase est pourtant finie pour la conversation.
+        assert_eq!(said_live(&state, text).await.unwrap(), None, "{provider}");
+        let seen = shell(&state, vec![json!({ "conversation": "c-mails", "status": "done", "text": "Paul t’a écrit." })], |_| {}).await;
+        assert_eq!((&seen[0]["conversation"], &seen[0]["said"]), (&json!("agent:mails"), &json!(text)), "{provider}");
+        let line = journal_of(&state).remove(0);
+        assert_eq!((&line["status"], &line["text"]), (&json!("solo"), &json!(text)), "{line}");
+        let measures = store(&state, pastille::ID).unwrap().measures();
+        assert_eq!((measures.routed, measures.sure), (1, 1), "{measures:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_live_sentence_left_to_alfred_is_answered_and_learned() {
+    let (state, _dir) = with_agents();
+    let text = "Lis mes mails de jeudi";
+    let reply = json!({ "conversation": "c-alfred", "status": "done", "text": "C’est confié à Mails." });
+    let (_, seen) = tokio::join!(said_live(&state, text), shell(&state, vec![reply], |request| {
+        pastille::entrusted(request["conversation"].as_str().unwrap(), "mails");
+    }));
+    assert_eq!(seen[0]["pastille"], true, "{}", seen[0]);
+    let line = journal_of(&state).remove(0);
+    assert_eq!(line["turn"], format!("pill-{}", seen[0]["requestId"].as_str().unwrap()), "la ligne va sous ce message");
+    let learned = examples(&state);
+    assert_eq!(learned.iter().map(|example| (example.text.as_str(), example.label.as_str())).collect::<Vec<_>>(), [(text, "mails")]);
+    assert_eq!(store(&state, pastille::ID).unwrap().measures().unsure, 1);
+}
+
+/// La conversation s’arrête pendant qu’Alfred travaille : son choix s’apprend quand même.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_live_conversation_that_ends_early_still_learns() {
+    let (state, _dir) = with_agents();
+    let text = "Lis mes mails de vendredi";
+    let left = tokio::time::timeout(Duration::from_millis(600), said_live(&state, text)).await;
+    assert!(left.is_err(), "personne n’a encore répondu");
+    let reply = json!({ "conversation": "c-alfred", "status": "done", "text": "C’est confié à Mails." });
+    let seen = shell(&state, vec![reply], |request| pastille::entrusted(request["conversation"].as_str().unwrap(), "mails")).await;
+    assert_eq!(seen.len(), 1, "la demande était bien partie");
+    let started = Instant::now();
+    while examples(&state).is_empty() && started.elapsed() < Duration::from_secs(5) {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(examples(&state)[0].label, "mails");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_live_sentence_never_waits_for_a_model_that_does_not_answer() {
+    let (state, _dir) = with_agents();
+    model::tests::set_fake(
+        &state,
+        Arc::new(|text, question| {
+            std::thread::sleep(Duration::from_secs(4));
+            Ok(fake_read(text, question))
+        }),
+    );
+    let started = Instant::now();
+    let reply = json!({ "conversation": "c-alfred", "status": "done", "text": "Voilà." });
+    let (answer, seen) = tokio::join!(said_live(&state, "Lis mes mails de samedi"), shell(&state, vec![reply], |_| {}));
+    assert!(answer.is_ok() && seen[0]["pastille"] == true);
+    assert!(started.elapsed() < Duration::from_millis(3000), "{:?}", started.elapsed());
+    assert_eq!(store(&state, pastille::ID).unwrap().measures().slow, 1);
+}
+
+/// L’agent dit que ce n’est pas pour lui : Alfred reprend la phrase, avec la consigne vocale, et son choix corrige.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_live_sentence_returned_by_the_agent_goes_to_alfred() {
+    let (state, _dir) = with_agents();
+    teach(&state);
+    fit(&state, pastille::ID).unwrap();
+    let text = "Lis les mails de la réunion";
+    assert_eq!(said_live(&state, text).await.unwrap(), None);
+    let replies = vec![
+        json!({ "conversation": "c-mails", "status": "done", "text": "" }),
+        json!({ "conversation": "c-alfred", "status": "done", "text": "C’est confié à Agenda." }),
+    ];
+    let inside = state.clone();
+    let seen = shell(&state, replies, move |request| {
+        if request["conversation"] == "agent:mails" {
+            crate::agent_roster::bind(&inside, "c-mails", "mails").unwrap();
+            pastille::reroute(&inside, "c-mails").unwrap();
+        } else {
+            pastille::entrusted(request["conversation"].as_str().unwrap(), "agenda");
+        }
+    })
+    .await;
+    assert_eq!(seen[1]["pastille"], true);
+    let started = Instant::now();
+    let corrected = || examples(&state).into_iter().find(|example| example.text == text);
+    while corrected().is_none() && started.elapsed() < Duration::from_secs(5) {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let corrected = corrected().unwrap();
+    assert_eq!((corrected.label.as_str(), corrected.source), ("agenda", Source::Correction));
+}
+
+/// Les mots lus pendant le silence qui finit la phrase ne se relisent pas : la décision est déjà prête.
+#[tokio::test(flavor = "multi_thread")]
+async fn words_read_ahead_are_not_read_twice() {
+    let (state, _dir) = with_agents();
+    let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = reads.clone();
+    model::tests::set_fake(
+        &state,
+        Arc::new(move |text, question| {
+            counted.fetch_add(1, Ordering::SeqCst);
+            Ok(fake_read(text, question))
+        }),
+    );
+    let text = "Lis les mails de Zoé";
+    read_ahead(&state, pastille::ID, text).unwrap();
+    read_ahead(&state, pastille::ID, text).unwrap();
+    let measures = store(&state, pastille::ID).unwrap().measures();
+    assert_eq!((reads.load(Ordering::SeqCst), measures.reads), (1, 0), "lu une fois, rien de compté");
+    pastille::route(&state, text).await;
+    assert_eq!(reads.load(Ordering::SeqCst), 1, "la vraie demande prend la lecture d’avance");
+    assert_eq!(store(&state, pastille::ID).unwrap().measures().reads, 1);
+    pastille::route(&state, "Lis les mails de Zoé et de Léa").await;
+    assert_eq!(reads.load(Ordering::SeqCst), 2, "d’autres mots se lisent");
 }

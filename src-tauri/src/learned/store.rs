@@ -222,6 +222,12 @@ pub struct Measures {
     /// Lectures faites, et leur durée totale.
     pub reads: u64,
     pub read_ms: u64,
+    /// Mots de l’utilisateur que la pastille a fait lire, par issue ([`super::Outcome`]).
+    pub sure: u64,
+    pub unsure: u64,
+    pub slow: u64,
+    pub cold: u64,
+    pub failed: u64,
 }
 
 /// Le dossier d’une décision.

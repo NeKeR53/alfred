@@ -13,18 +13,13 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
 
 use super::store::{Example, Source};
-use super::{model, Decided, Definition, Owner};
+use super::{Decided, Definition, Outcome, Owner, Waited, WAIT};
 use crate::error::AppError;
 use crate::state::AppState;
 
 pub const ID: &str = "pastille/geste";
-
-/// Attente maximale d’une lecture. Au-delà, les mots partent à l’agent, qui met plusieurs secondes : un ordinateur
-/// sans carte graphique a le temps de lire.
-pub const WAIT: Duration = Duration::from_millis(900);
 
 /// Au-delà, ce n’est plus un geste : une demande pour l’agent.
 pub const MAX_WORDS: usize = 160;
@@ -136,46 +131,33 @@ fn failed(error: &AppError) {
     }
 }
 
-/// Une question ou un contenu paraît : le modèle se charge et les exemples de départ s’apprennent avant la première phrase.
-pub fn prepare(state: &Arc<AppState>) {
-    model::preload(state);
-    if cfg!(test) || model::installed(state).is_none() {
-        return;
-    }
-    let state = state.clone();
-    crate::blocking::spawn(async move {
-        let _ = tokio::task::spawn_blocking(move || super::refresh(&state, ID)).await;
-    });
-}
-
 /// Le geste que disent ces mots, s’il est sûr ; [`Gesture::Other`] : autre chose, sans aucun doute. N’attend jamais plus de [`WAIT`]. Modèle absent, froid, lent ou en panne :
 /// `None`, et l’agent les lit.
 pub async fn read(state: &Arc<AppState>, text: &str) -> Option<Gesture> {
     if text.chars().count() > MAX_WORDS || text.contains('\n') {
         return None;
     }
-    if !cfg!(test) {
-        model::installed(state)?;
-        if !model::warm() {
-            prepare(state);
-            return None;
-        }
-    }
-    let (worker, owned) = (state.clone(), text.to_string());
-    let reading = tokio::task::spawn_blocking(move || super::decide(&worker, ID, &owned));
-    let decided = match tokio::time::timeout(WAIT, reading).await {
-        Ok(Ok(Ok(decided))) => decided,
-        Ok(Ok(Err(error))) => {
+    let count = |outcome: Outcome| crate::blocking::run(|| super::count(state, ID, outcome));
+    let decided = match super::decide_soon(state, ID, text).await {
+        Waited::Decided(decided) => decided,
+        Waited::Missing => return None,
+        Waited::Failed(error) => {
             failed(&error);
+            count(Outcome::Failed);
             return None;
         }
-        Ok(Err(_)) => return None,
-        Err(_) => {
+        Waited::Cold(_) => {
+            count(Outcome::Cold);
+            return None;
+        }
+        Waited::Slow(_) => {
             log::info!("Gestes de la voix : plus de {} ms, l’agent lit les mots", WAIT.as_millis());
+            count(Outcome::Slow);
             return None;
         }
     };
     let gesture = sure(&decided);
+    count(if gesture.is_some() { Outcome::Sure } else { Outcome::Unsure });
     log::info!(
         "Gestes de la voix : « {} » à {:.0} % en {} ms, {}",
         decided.choice,
@@ -188,7 +170,7 @@ pub async fn read(state: &Arc<AppState>, text: &str) -> Option<Gesture> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     use super::super::model::{tests::set_fake, Read};
     use super::super::vega::{EngineAnswer, Question};
