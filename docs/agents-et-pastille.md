@@ -3304,7 +3304,7 @@ en « Seulement dans son dossier ».
 - Un dossier en écriture rangé dans un dossier en lecture seule s’écrit : le chemin le plus précis gagne.
 - Le journal dit chaque carte et chaque refus : action, chemin, mode, dossier principal, dossiers de la fiche.
 - Une commande qu’OpenCode ne sait pas lire (guillemet jamais fermé) garde sa carte : son chemin est inconnu.
-- Essais réels : `tests_dossiers_opencode.rs`, à lancer à la main (`--ignored`).
+- Essais réels : `tests_dossiers_reels.rs`, à lancer à la main (`--ignored`).
 
 **Non vérifié.** Windows : les chemins sont essayés sur le Mac, avec la forme de Windows. Le vrai poste reste à essayer.
 
