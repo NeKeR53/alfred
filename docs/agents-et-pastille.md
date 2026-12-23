@@ -3426,14 +3426,15 @@ pas. »
 
 - « 0 confiée » chez Alexandre venait de deux demandes, toutes deux pour Alfred.
 
-**Vitesse, des mots écrits au départ de la demande** (même essai, version optimisée, Metal, 30 demandes) :
+**Vitesse, des mots écrits au départ de la demande** (`bench_words_to_agent`, version optimisée, Metal, 30 demandes ; refaite avec
+le choix de plus d’AP-127) :
 
 | Chemin | Médiane | Au plus |
 |---|---|---|
-| Dictée | 106 ms | 166 ms |
-| En continu | 76 ms | 89 ms |
-| En continu, lue d’avance | 4 ms | 4 ms |
-| Sans Laya : la demande part chez Alfred, qui doit encore choisir | 2 ms | 5 ms |
+| Dictée | 66 ms | 84 ms |
+| En continu | 68 ms | 74 ms |
+| En continu, lue d’avance | 4 ms | 5 ms |
+| Sans Laya : la demande part chez Alfred, qui doit encore choisir | 2 ms | 2 ms |
 
 Ne sont pas dedans : la transcription, le démarrage de l’agent, le tour d’Alfred sans Laya, et en continu les 900 ms de silence qui
 finissent la phrase.
@@ -3812,3 +3813,24 @@ nombre de demandes confiées.
 - **L’avis des plus proches.** Au moins 3 des 5 exemples les plus proches doivent désigner le même agent. Quand la tête se trompe avec
   aplomb, ils ne sont pas d’accord.
 - **Exemples d’Alfred en plus** : une question sur un agent ou sur son sujet, un avis, un message sans moyen dit, une tâche répétée.
+
+**Les chiffres** (`bench_ten_orders` : vrai lecteur, chemin de l’app, exemples de départ seulement, trois agents proches — Mails,
+iMessage, Telegram —, les mêmes 131 exemples appris dans dix ordres). Médiane, puis pire des dix ordres :
+
+| Jeu | Confiées seules et justes, sur 30 | Suites reconnues, sur 20 | Confiées à tort |
+|---|---|---|---|
+| L’essai d’AP-120 | 17, pire 17 | 16, pire 16 | 0, pire 0 |
+| Phrases neuves | 16, pire 16 | 18, pire 17 | 0, pire 0 |
+| Phrases de contrôle | 16, pire 16 | 16, pire 14 | 0, pire 0 |
+| Dernier jeu, jamais servi à régler | 18, pire 18 | 17, pire 15 | 1, pire 1 |
+
+- **Avant** (étude hors de l’app, mêmes jeux, dix ordres) : essai 24, pire 6, et jusqu’à 2 à tort ; phrases neuves 24, pire 9, et
+  jusqu’à 12 à tort. Laya confie donc moins qu’avant dans un bon ordre, plus que dans un mauvais, et presque jamais à tort.
+- **Le zéro n’est pas tout à fait atteint.** « Tous les dimanches, vérifie mes messages Telegram » part chez Telegram dans les dix
+  ordres ; le jeu l’attend chez Alfred, qui crée les automatisations. L’agent la rend, ou Alfred corrige.
+- Dans l’app, l’ordre d’arrivée ne joue plus du tout : l’essai change l’ordre exprès (`fit_drawn`).
+- Une demande laissée à Alfred n’est pas perdue : il la confie, et Laya l’apprend.
+- **Les gestes**, avec le même apprentissage (`laya_reads_the_gestures`, jeu de vérification) : 66 faits sur 73 (63 avant), un faux
+  sans gravité (« Enlève la signature » lu comme fermer), aucun accord à tort.
+- **Apprendre** prend 1,3 s pour 131 exemples déjà lus (version optimisée).
+- **Non vérifié** : les vraies phrases d’Alexandre, un vrai micro, Windows, et d’autres agents que ces trois avec les suites.

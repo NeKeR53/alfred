@@ -55,7 +55,7 @@ mod tests {
 
     fn from(id: &str, text: &str) -> Report {
         let agent = Worker { id: id.into(), name: id.into(), icon: None };
-        Report { agent: Some(agent), ..Report::of("fil", text) }
+        Report { agent: Some(agent), ..Report::of(&format!("fil-{id}"), text) }
     }
 
     #[test]
