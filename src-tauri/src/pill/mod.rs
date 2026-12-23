@@ -25,6 +25,7 @@
 //!   ce qui n’a pas été lu attend dans l’icône (`unread`), un clic le ressort.
 
 pub mod activities;
+mod consent;
 mod face;
 pub mod icon;
 pub mod live;
@@ -903,14 +904,12 @@ impl Pill {
         (effect, true)
     }
 
-    /// « Autorise » ou « refuse », dit à la voix, pour une carte d’accord doublée.
+    /// « Autorise » ou « refuse », dit à la voix, pour une carte d’accord doublée. La phrase entière (`consent.rs`) : sur
+    /// « oui mais attends », la carte reste et Alfred demande lequel des deux.
     fn spoken_approval(&mut self, question: &Question, approval: &questions::Approval, text: &str) -> Effect {
-        let said = text.to_lowercase();
-        let allow = ["autorise", "autoriser", "oui", "accepte", "d’accord", "d'accord", "ok", "allow", "yes", "vas-y", "vas y"];
-        let deny = ["refuse", "refuser", "non", "deny", "no"];
-        let kind = if allow.iter().any(|word| said.starts_with(word)) {
+        let kind = if consent::allows(text) {
             "allow"
-        } else if deny.iter().any(|word| said.starts_with(word)) {
+        } else if consent::denies(text) {
             "deny"
         } else {
             self.phase = Phase::Reply { text: crate::i18n::tr("Dites « Autoriser » ou « Refuser ».") };
@@ -3376,6 +3375,12 @@ mod tests {
         assert!(matches!(pill.route("montre-moi le 2"), Effect::None));
         assert_eq!(pill.preview, Some((asked.id.clone(), "2".into())));
         assert_eq!(pill.windows(), (true, true), "la pastille reste par-dessus le calque");
+        // « Envoie pas » n’est pas un accord : les mots vont à l’agent, rien ne part.
+        let mut refusing = Pill::default();
+        refusing.enqueue(asked.clone()).unwrap();
+        refusing.route("montre-moi le 2");
+        assert!(matches!(refusing.route("envoie pas"), Effect::Send { text, .. } if text.contains("envoie pas")));
+        assert!(refusing.pending_undo.is_none());
         // « Envoie » pendant le calque : l’accord, annulable 5 s.
         assert_eq!(pill.route("envoie"), Effect::Delay { id: asked.id.clone() });
         assert!(pill.preview.is_none());
@@ -3605,6 +3610,11 @@ mod tests {
         });
         pill.enqueue(asked.clone()).unwrap();
         assert!(pill.persisted().is_empty(), "un double de carte d’accord n’est pas gardé");
+        // Une réserve n’autorise rien : la carte reste.
+        for said in ["oui mais attends", "autorise pas", "ok non"] {
+            assert_eq!(pill.route(said), Effect::None, "{said}");
+            assert_eq!(pill.queue.len(), 1, "{said}");
+        }
         assert_eq!(pill.route("Autorise"), Effect::Approval { id: "alfred-1".into(), option: "once".into() });
         assert!(pill.queue.is_empty());
         pill.enqueue(asked.clone()).unwrap();
