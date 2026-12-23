@@ -1,12 +1,6 @@
 /** Réponse longue lue dans la carte de la pastille (AP-54) : mise en forme, liens web cliquables. */
-import { Markdown } from "socle-ui/markdown";
-import { followLink } from "../agent/files";
-import { markdownUrl } from "../agent/lib/markdown";
-
-const openLink = (href: string) => {
-  const url = markdownUrl(href);
-  if (url) void followLink(url, "");
-};
+import { Markdown, type MarkdownMark } from "socle-ui/markdown";
+import { openLink } from "./openLink";
 
 /**
  * Un retour à la ligne reste un retour à la ligne : la signature et l’adresse d’un mail ne se recollent pas (AP-113). Un
@@ -24,9 +18,9 @@ export function keepLines(text: string): string {
     .join("\n");
 }
 
-export default function LongText({ text }: { text: string }) {
+export default function LongText({ text, marks }: { text: string; marks?: readonly MarkdownMark[] }) {
   return (
-    <Markdown headingLevel={3} onLinkPress={openLink}>
+    <Markdown headingLevel={3} onLinkPress={openLink} {...(marks ? { marks } : {})}>
       {keepLines(text)}
     </Markdown>
   );
