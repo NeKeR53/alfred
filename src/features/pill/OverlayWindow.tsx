@@ -108,14 +108,20 @@ export function OverlayWindow() {
   if (!preview || contents.length === 0) return null;
   const sheets = contents.map(({ id, show }): PreviewSheet => {
     // À qui, sur quoi : dit avant un envoi, même si l’agent a donné une petite ligne.
-    const caption = [show.caption, ...(show.fields ?? []).map((field) => p.preview.field(field.label, field.value))]
+    // La feuille n’a pas de légende d’image : la raison d’un échec de lecture se lit ici.
+    const { caption: failure, ...image } = show.image ? source(show.image) : {};
+    const caption = [
+      show.caption,
+      ...(show.fields ?? []).map((field) => p.preview.field(field.label, field.value)),
+      failure,
+    ]
       .filter(Boolean)
       .join(" · ");
     return {
       id,
       title: show.label,
       ...(caption ? { caption } : {}),
-      ...(show.image ? { image: { alt: show.label, ...source(show.image) } } : {}),
+      ...(show.image ? { image: { alt: show.label, ...image } } : {}),
       ...(show.sources?.length ? { sources: { label: p.preview.sources, items: show.sources } } : {}),
       // Une image seule, sans texte : elle se montre nue en présentation.
       ...(show.body || show.marks?.length ? { children: <SheetBody show={show} /> } : {}),

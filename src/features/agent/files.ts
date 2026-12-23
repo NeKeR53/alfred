@@ -45,6 +45,13 @@ async function imagePreview(blob: Blob): Promise<string | undefined> {
   }
 }
 
+/** Contenu d’une adresse `data:`. Sans `fetch` : la politique de sécurité de la fenêtre (`connect-src`) le refuse. */
+function dataUrlBlob(dataUrl: string): Blob {
+  const [head, base64 = ""] = dataUrl.split(",", 2);
+  const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+  return new Blob([bytes], { type: head.slice("data:".length).split(";")[0] });
+}
+
 /** Ajoute la vignette des images qui n’en ont pas ; une image illisible garde son nom seul. */
 export async function prepareAttachments(attachments: PreparedAttachment[]): Promise<PreparedAttachment[]> {
   return Promise.all(
@@ -52,7 +59,7 @@ export async function prepareAttachments(attachments: PreparedAttachment[]): Pro
       if (attachment.preview || !isImage(attachment.path) || /\.svg$/i.test(attachment.path)) return attachment;
       try {
         const dataUrl = await loadImage(attachment.path, "");
-        const preview = await imagePreview(await (await fetch(dataUrl)).blob());
+        const preview = await imagePreview(dataUrlBlob(dataUrl));
         return preview ? { ...attachment, preview } : attachment;
       } catch {
         return attachment;
