@@ -473,7 +473,7 @@ async fn recorded(
     mic.lock().unwrap().extend(tone(seconds));
     let (ready, answer) = std::sync::mpsc::channel();
     ready.send(system).unwrap();
-    let new = NewRecording { title: "Essai".into(), model: "large-v3-turbo".into(), participants: None, people: Vec::new() };
+    let new = NewRecording { id: new_id(), title: "Essai".into(), model: "large-v3-turbo".into(), participants: None, people: Vec::new() };
     let asked = Instant::now();
     let started = record_opened(state, "fr", new, capture::Opened::fake(mic, answer), transcriber, async { false }).await.unwrap();
     let took = asked.elapsed();

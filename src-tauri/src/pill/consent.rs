@@ -257,6 +257,11 @@ pub fn may_agree(text: &str, known: &std::collections::HashSet<String>, label: &
         && words.iter().all(|word| !word.chars().any(|c| c.is_ascii_digit()) && (known.contains(word) || label.contains(word) || ruled(word)))
 }
 
+/// Rien ne nie, ne retient, ne change ni ne déplace ces mots.
+pub fn is_plain(text: &str) -> bool {
+    !reserved(text, "") && !holds(&plain(&spelled(text)), &[MOVES])
+}
+
 /// Les mots des accords connus, pour [`may_agree`].
 pub fn vocabulary<'a>(agreements: impl Iterator<Item = &'a str>) -> std::collections::HashSet<String> {
     agreements.flat_map(plain).collect()

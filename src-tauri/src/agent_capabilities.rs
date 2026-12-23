@@ -217,7 +217,7 @@ pub async fn call(state: &Shared, conversation: &str, name: &str, args: &Value) 
 /// Une commande du cœur, celle que le SDK appelle déjà. Les tests remplacent l’enregistreur (micro et son du système).
 async fn core(state: &Shared, command: &str, args: Value) -> AppResult<Value> {
     #[cfg(test)]
-    if let Some(answer) = tests::fake_core(state, command, &args) {
+    if let Some(answer) = tests::fake_core(state, command, &args).await {
         return answer;
     }
     crate::dispatch::dispatch(state.clone(), command, args).await
@@ -299,8 +299,9 @@ fn starts() -> std::sync::MutexGuard<'static, HashMap<String, watch::Receiver<St
     STARTS.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// L’accord, puis l’enregistreur, sur une tâche à part : la fin de la commande ou du tour ne les coupe pas. Une panne
-/// que plus aucune commande n’attend va à l’utilisateur (notification) et au journal.
+/// L’accord, puis l’enregistreur, sur une tâche à part : la fin de la commande ou du tour ne les coupe pas. Une panne se
+/// dit toujours dans la pastille : l’agent peut l’avoir reçue et ne pas la dire. Celle que plus aucune commande n’attend
+/// va aussi au journal.
 /// Type de retour écrit : `core` peut rappeler cet outil, et le compilateur ne sait pas déduire `Send` d’une boucle.
 fn start_listening(state: Shared, conversation: String, fields: Value, progress: watch::Sender<Starting>) -> Pin<Box<dyn Future<Output = ()> + Send>> {
     Box::pin(listen(state, conversation, fields, progress))
@@ -331,14 +332,15 @@ async fn listen(state: Shared, conversation: String, fields: Value, progress: wa
         unheard
     };
     let Err(error) = outcome else { return };
-    if !unheard || refused {
+    if unheard && !refused {
+        crate::functions::journal(&state, "agent", "meeting_start", false, None, &error.message, error.detail.as_ref());
+    }
+    // Déjà une écoute, ou un non de l’utilisateur : rien n’est en panne.
+    if refused || error.detail.as_ref().is_some_and(|detail| detail.get("id").is_some()) {
         return;
     }
-    crate::functions::journal(&state, "agent", "meeting_start", false, None, &error.message, error.detail.as_ref());
-    let told = json!({ "title": crate::i18n::tr("L’écoute n’a pas démarré"), "body": crate::i18n::translate(&error.message), "tone": "error" });
-    if let Err(failure) = notify(&state, &conversation, &told).await {
-        log::warn!("Écoute non démarrée ({}), et non annoncée : {}", error.message, failure.message);
-    }
+    log::warn!("Écoute non démarrée : {}", error.message);
+    crate::pill::hearing::failed(&state, &conversation, &crate::i18n::translate(&error.message));
 }
 
 async fn meeting_start(state: &Shared, conversation: &str, args: &Value) -> AppResult<Value> {
@@ -383,7 +385,7 @@ async fn meeting_start(state: &Shared, conversation: &str, args: &Value) -> AppR
         Starting::Opening => {
             return Ok(json!({
                 "status": "starting",
-                "next": "Accord donné, le micro s’ouvre. La pastille montrera « J’écoute la réunion », ou une notification dira la panne. Dis-le à l’utilisateur en une phrase et termine ton tour ; ne relance pas la commande.",
+                "next": "Le micro s’ouvre : l’écoute ne tourne pas encore. La pastille montrera « J’écoute la réunion », ou la panne. Dis seulement que tu ouvres le micro, jamais que tu écoutes, et termine ton tour ; ne relance pas la commande.",
             }))
         }
     };

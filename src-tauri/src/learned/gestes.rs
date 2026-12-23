@@ -27,7 +27,7 @@ pub const ID: &str = "pastille/geste";
 pub const WAIT: Duration = Duration::from_millis(900);
 
 /// Au-delà, ce n’est plus un geste : une demande pour l’agent.
-const MAX_WORDS: usize = 160;
+pub const MAX_WORDS: usize = 160;
 
 const INSTRUCTIONS: &str = "Que veut l’utilisateur pour ce qui est affiché à l’écran ?";
 
@@ -67,6 +67,11 @@ impl Gesture {
     pub fn from_id(id: &str) -> Option<Self> {
         GESTURES.iter().find(|(_, known, ..)| *known == id).map(|(gesture, ..)| *gesture)
     }
+}
+
+/// Les gestes, tels qu’un agent les nomme.
+pub fn ids() -> Vec<&'static str> {
+    GESTURES.iter().map(|(_, id, ..)| *id).collect()
 }
 
 pub fn definition() -> Definition {

@@ -107,6 +107,8 @@ export interface PillView {
   sent?: { text: string; agent?: string; told?: boolean };
   /** Étape en cours du plan de l’agent, pendant qu’il réfléchit (« 2/4 · Écrire la page »). */
   plan?: string;
+  /** « J’ouvre le micro », « J’écoute la réunion » ou « L’écoute n’a pas démarré », à dire maintenant. */
+  hearing?: string;
   /** Raccourci qui a ouvert la dictée, forme de socle-ui (« Alt+Space »), vide s’il est coupé. */
   shortcut: string;
   /** Dictée mains libres (AP-34) : le micro reste ouvert sans tenir la touche. */

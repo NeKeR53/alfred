@@ -398,6 +398,23 @@ même partage et la même calibration que dans Alfred, sur les phrases que les r
 | Pièges : accords à tort | 0/91 | 0/58 |
 | Vrais accords faits | 26/38 | 15/18 |
 
+Geste par geste, phrases que les règles ne lisent pas : fait juste / laissé à l’agent / faux.
+
+| Geste | Jeu d’essai | Jeu de vérification |
+|---|---|---|
+| Accord | 26 / 10 / 2 (lus comme refus) | 15 / 3 / 0 |
+| Refus | 19 / 1 / 0 | 9 / 0 / 0 |
+| Modifier | 20 / 3 / 0 | 8 / 1 / 0 |
+| Suivant | 10 / 5 / 0 | 6 / 1 / 0 |
+| Précédent | 11 / 4 / 0 | 6 / 1 / 0 |
+| Voir | 14 / 3 / 0 | 6 / 2 / 0 |
+| Fermer | 14 / 1 / 0 | 7 / 0 / 0 |
+| Choisir | 14 / 3 / 1 (lu comme modifier) | 6 / 2 / 0 |
+| Autre chose | 52 à l’agent / 2 (un refus, un modifier) | 14 à l’agent / 0 |
+
+Aucun geste faux n’envoie quelque chose. Deux accords étrangers aux exemples (« Vazy envoi », « Dai, invialo ») sont lus comme
+un refus : rien ne part, et la correction s’apprend (AP-112).
+
 - **Laya seule ne suffit pas pour un accord.** Elle lit « parfait, envoie-le lundi » comme un accord à 98 %, « parfait mais envoie
   pas » à 96 %. Le contrôle en code (`consent::may_agree`) retient ces phrases. Un accord demande les deux.
 - **Seuils** : 0,7 pour un accord, 0,6 pour les autres gestes, sur la probabilité calibrée.
