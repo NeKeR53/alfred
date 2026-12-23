@@ -3785,4 +3785,3 @@ nombre de demandes confiées.
 - **L’avis des plus proches.** Au moins 3 des 5 exemples les plus proches doivent désigner le même agent. Quand la tête se trompe avec
   aplomb, ils ne sont pas d’accord.
 - **Exemples d’Alfred en plus** : une question sur un agent ou sur son sujet, un avis, un message sans moyen dit, une tâche répétée.
-
