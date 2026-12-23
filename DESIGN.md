@@ -459,8 +459,6 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 - `CodeField` : `CodeField` saisit un code à usage unique de 4 à 8 caractères : code reçu par SMS ou par e-mail, code d'une application d'authentification.
 - `ColorPicker` : `ColorPicker` choisit une couleur dans un nuancier prédéfini : la couleur d'une étiquette, d'un projet, d'une catégorie d'agenda.
 - `ComboBox` : Champ de formulaire qui propose une liste de choix pendant la saisie.
-- `CommandPalette` : Aller vite à une action ou à un objet en tapant quelques lettres, de n'importe où dans l'app (Mod+K).
-- `Companion` : L'assistant vit **près de l'heure** : une icône du système, et autour d'elle, dans une fenêtre transparente, tout ce qu'il dit, demande et montre.
 - `DataGrid` : Saisir et corriger des données en masse, comme dans un tableur : case active, plage, saisie dans la case, copier-coller avec un tableur, cases à cocher, annulation.
 - `DatePicker` : `DatePicker` saisit une date : une échéance, une date de livraison, une date de naissance ; ou une date et une heure (`granularity="minute"`, D-483) : le début d'une intervention.
 - `DateScale` : Montre où l'on en est entre deux dates : la validité d'un devis, une période d'essai.
@@ -476,7 +474,6 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 - `Fieldset` : Regroupe des champs différents qui forment un tout, sous une légende : une adresse (rue, code postal, ville), une période (début, fin).
 - `FileThumbnail` : Un fichier produit par un agent ou par l'app, en vignette.
 - `FileUpload` : `FileUpload` ajoute des fichiers à un formulaire ou à un élément : par glisser-déposer ou par le bouton.
-- `FloatingPill` : Un assistant parle à l'utilisateur **hors de la fenêtre de l'app** : une pastille posée au bas de l'écran, dans une fenêtre transparente sans bordure, toujours au premier plan.
 - `FormattedValue` : Afficher une valeur de donnée d'après son **type** : texte, nombre, montant, date, statut, lien… Le type fixe le format de la langue, l'alignement, la largeur de colonne et le tri.
 - `FrameView` : Montrer une page servie dans une iframe, qui remplit sa zone, avec des calques de l'hôte posés sur elle ; et, côté page servie, `FrameDocument` qui lui donne toute la hauteur de l'iframe.
 - `Highlight` : Montrer les termes recherchés dans un texte libre (résultat de recherche, aperçu, nom dans une carte), avec le même rendu que les tableaux et les listes.
@@ -541,10 +538,8 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 - `ListPage` : Gabarit d'une page qui liste des éléments de même nature : demandes, contacts, factures, fichiers.
 - `OnboardingPage` : Un écran d'accueil ou de mise en route, avant l'app : une étape à la fois, dans un panneau centré.
 - `Page` : Page composée : gabarit libre de la zone `main` d'AppShell, quand aucun autre gabarit ne convient (tableau de bord, éditeur, graphique, synthèse de quelques blocs).
-- `PreviewOverlay` : Montrer un contenu préparé avant d'agir (un courriel, un texte, un ticket), en plein écran, par-dessus tout ce que fait l'utilisateur, dans une fenêtre transparente sans bordure.
-- `WindowFrame` : Cadre d'une fenêtre secondaire de l'app, ouverte sans barre de titre native : un log, une console, un document, un ticket détaché.
 
-Réservés à la coquille d’Alfred ou à l’hôte du cadre, jamais rendus par une page : `SocleProvider`, `useSocle`, `Tabs`, `AppShell`, `NotificationCenter`, `Sidebar`, `LoginPage`, `SettingsPage`.
+Réservés à la coquille d’Alfred ou à l’hôte du cadre, jamais rendus par une page : `SocleProvider`, `useSocle`, `CommandPalette`, `Companion`, `FloatingPill`, `Tabs`, `AppShell`, `NotificationCenter`, `Sidebar`, `LoginPage`, `PreviewOverlay`, `SettingsPage`, `WindowFrame`.
 
 Refusés par Alfred, jamais de cartes (section « Jamais de cartes ») : `Card`, `StatusTiles`.
 

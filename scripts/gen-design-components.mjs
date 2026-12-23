@@ -19,6 +19,12 @@ const SHELL = new Set([
   "NotificationCenter",
   "SettingsPage",
   "LoginPage",
+  "CommandPalette",
+  "WindowFrame",
+  // Fenêtres du système, hors de l’app : la pastille, l’assistant près de l’heure, l’aperçu en plein écran.
+  "FloatingPill",
+  "Companion",
+  "PreviewOverlay",
 ]);
 
 /** Lancé depuis la racine du dépôt (`pnpm run check`, Vitest). */
