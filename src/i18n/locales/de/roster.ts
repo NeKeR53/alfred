@@ -118,7 +118,7 @@ export const roster = {
     pickFolder: "Ordner für den Agenten",
     readOnly: "Nur lesen",
     readWrite: "Lesen und schreiben",
-    folderMissing: "Nicht gefunden",
+    folderTrouble: { missing: "Nicht gefunden", refused: "Zugriff verweigert", unwritable: "Schreiben verweigert" },
     allowWrite: (label: string) => `Schreiben in ${label} erlauben`,
     removeFolder: (label: string) => `${label} entfernen`,
     save: "Speichern",

@@ -13,7 +13,9 @@
 //! - **Demandés par l’agent** (`request_folder`) : une carte d’accord dans la conversation, doublée dans la pastille ;
 //!   l’accord ajoute le dossier à la fiche, en lecture et écriture sauf `write: false`.
 //! - **Refusés** avec un message clair : la racine d’un disque, le dossier personnel entier, ce qui contient les
-//!   données d’Alfred (`folders::refuse_reserved`), un dossier d’un autre utilisateur du poste, un dossier illisible.
+//!   données d’Alfred (`folders::refuse_reserved`).
+//! - **Dossier d’un autre utilisateur** (AP-128) : donné comme un autre. Les droits du système décident ; ce qu’il refuse se
+//!   lit sur la ligne du dossier (`roster.folders.check`).
 //! - **Lecteur réseau** (AP-123) : donné comme un autre dossier, le partage entier compris. Lent ou éteint, il ne retient
 //!   ni la fiche ni l’ouverture d’une session (`reach.rs`) : il reste dans la liste, « Introuvable ».
 //! - **Outils du cœur** : aucun confinement (AP-101). `read_document`, `look_at_image` et les autres lisent le chemin
@@ -157,48 +159,22 @@ pub fn fence_folders(state: &AppState, agent: &str) -> Vec<AgentFolder> {
         .collect()
 }
 
-/// Dossier appartenant à un autre utilisateur du poste (pas à celui qui lance Alfred).
-#[cfg(unix)]
-fn owned_by_another(metadata: &std::fs::Metadata) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    // SAFETY : `getuid` ne lit rien et réussit toujours.
-    metadata.uid() != unsafe { libc::getuid() }
-}
-
-#[cfg(not(unix))]
-fn owned_by_another(_metadata: &std::fs::Metadata) -> bool {
-    false
-}
-
 /// Vérifie qu’un dossier peut être accordé à un agent ; rend son chemin résolu, tel que le poste l’écrit. Un partage qui
-/// ne répond pas est gardé tel que l’utilisateur l’a donné : la fiche le dit introuvable, et il sert dès qu’il répond.
+/// ne répond pas, ou un dossier que le système ferme, est gardé tel que l’utilisateur l’a donné : la fiche le dit, et il sert
+/// dès qu’il s’ouvre.
 pub fn grantable(state: &AppState, path: &str) -> AppResult<PathBuf> {
     let path = Path::new(path.trim());
     if !path.is_absolute() {
         return Err(AppError::new(format!("Chemin absolu attendu : « {} ».", path.display())));
     }
     let canonical = match reach::answer(path, reach::SHOWN) {
-        Answer::Found { real, dir: true } => real,
+        Answer::Found { real, dir: true, .. } => real,
         Answer::Found { .. } => return Err(AppError::new(format!("« {} » n’est pas un dossier.", path.display()))),
-        Answer::Silent => {
-            crate::folders::refuse_reserved(state, path, true)?;
-            return Ok(path.to_path_buf());
-        }
-        Answer::Absent | Answer::Refused => return Err(AppError::new(format!("Le dossier « {} » n’existe pas.", path.display()))),
+        Answer::Silent | Answer::Refused => path.to_path_buf(),
+        Answer::Absent => return Err(AppError::new(format!("Le dossier « {} » n’existe pas.", path.display()))),
     };
     crate::folders::refuse_reserved(state, &canonical, true)?;
-    let metadata = std::fs::metadata(&canonical)?;
-    let shown = crate::folders::plain(&canonical);
-    if owned_by_another(&metadata) {
-        return Err(AppError::new(format!(
-            "« {} » appartient à un autre utilisateur de l’ordinateur : Alfred ne l’accorde pas à un agent.",
-            shown.display()
-        )));
-    }
-    if let Err(error) = std::fs::read_dir(&canonical) {
-        return Err(AppError::new(format!("Alfred ne peut pas lire « {} » : {error}", shown.display())));
-    }
-    Ok(shown)
+    Ok(crate::folders::plain(&canonical))
 }
 
 /// Un dossier voulu par la fiche : chemin et niveau, lecture et écriture sans précision (AP-119).
@@ -528,17 +504,23 @@ pub async fn call(state: &AppState, conversation: &str, name: &str, args: &Value
 // Commandes de la coquille
 // ---------------------------------------------------------------------------------------------------------------
 
-const COMMANDS: [&str; 3] = ["roster.folders.list", "roster.folders.missing", "roster.folders.set"];
+const COMMANDS: [&str; 3] = ["roster.folders.check", "roster.folders.list", "roster.folders.set"];
 
-/// Dossiers de la fiche introuvables : débranchés, déplacés, supprimés, ou sur un partage qui ne répond pas. Cherchés
-/// ensemble : un partage muet ne retient pas les autres.
-fn missing(state: &AppState, agent: &str) -> AppResult<Value> {
+/// Ce qui gêne un dossier de la fiche, par chemin : `missing` (débranché, déplacé, supprimé, ou sur un partage qui ne répond
+/// pas), `refused` (le système en ferme la lecture), `unwritable` (donné en écriture, le système ne permet que la lecture).
+/// Cherchés ensemble : un partage muet ne retient pas les autres.
+fn check(state: &AppState, agent: &str) -> AppResult<Value> {
     let folders = list(state, agent)?;
     let paths: Vec<&Path> = folders.iter().map(|folder| Path::new(&folder.path)).collect();
-    // Un dossier que le système refuse de lire n’est pas introuvable.
-    let gone = |answer: &Answer| matches!(answer, Answer::Absent | Answer::Silent | Answer::Found { dir: false, .. });
+    let trouble = |folder: &GrantedFolder, answer: &Answer| match answer {
+        Answer::Absent | Answer::Silent | Answer::Found { dir: false, .. } => Some("missing"),
+        Answer::Refused | Answer::Found { read: false, .. } => Some("refused"),
+        Answer::Found { write: false, .. } if folder.writable => Some("unwritable"),
+        Answer::Found { .. } => None,
+    };
     let found = reach::answers(&paths, reach::SHOWN);
-    Ok(json!(folders.iter().zip(&found).filter(|(_, answer)| gone(answer)).map(|(folder, _)| &folder.path).collect::<Vec<_>>()))
+    let troubles = folders.iter().zip(&found).filter_map(|(folder, answer)| Some((folder.path.clone(), json!(trouble(folder, answer)?))));
+    Ok(Value::Object(troubles.collect()))
 }
 
 /// Disque et base : hors des fils d’exécution. Une lecture isolée des autres (`roster.list`) : un dossier sur un partage
@@ -556,7 +538,7 @@ fn run(state: &AppState, command: &str, args: &Value) -> AppResult<Value> {
     checked_agent(&agent)?;
     match command {
         "roster.folders.list" => Ok(json!(list(state, &agent)?)),
-        "roster.folders.missing" => missing(state, &agent),
+        "roster.folders.check" => check(state, &agent),
         _ => {
             let wanted: Vec<Wanted> = arg(args, "folders")?;
             if crate::agent_roster::find(state, &agent)?.is_none() {
@@ -594,7 +576,7 @@ mod tests {
     }
 
     /// Ce qui ne s’accorde pas est refusé avec sa raison : chemin relatif, absent, fichier, dossier personnel,
-    /// données d’Alfred, dossier d’un autre utilisateur. Alfred et Builder n’ont pas de dossiers.
+    /// données d’Alfred. Alfred et Builder n’ont pas de dossiers.
     #[test]
     fn a_folder_that_cannot_be_granted_is_refused_with_its_reason() {
         let (state, dir) = test_state();
@@ -608,10 +590,6 @@ mod tests {
         assert!(refused(&state.data_dir.to_string_lossy()).contains("données d’Alfred"));
         if let Some(home) = crate::dispatch::home_dir() {
             assert!(refused(&home.to_string_lossy()).contains("dossier personnel"));
-        }
-        #[cfg(unix)]
-        if unsafe { libc::getuid() } != 0 {
-            assert!(refused("/usr").contains("autre utilisateur"), "{}", refused("/usr"));
         }
         assert!(replace(&state, ALFRED, &[]).is_err() && replace(&state, BUILDER, &[]).is_err());
         // Une fiche enregistrée avec un dossier refusé n’écrit rien : ni la fiche modifiée, ni les dossiers.
@@ -738,8 +716,43 @@ mod tests {
         }
         replace(&state, &id, &[(root.join("Disque"), true), (root.join("Notes"), true)]).unwrap();
         std::fs::remove_dir(root.join("Disque")).unwrap();
-        assert_eq!(missing(&state, &id).unwrap(), json!([root.join("Disque")]));
+        assert_eq!(check(&state, &id).unwrap(), json!({ root.join("Disque").to_string_lossy(): "missing" }));
         assert_eq!(list(&state, &id).unwrap().len(), 2, "il reste dans la liste");
+    }
+
+    /// Un dossier d’un autre utilisateur se donne : la session le reçoit, et la ligne dit ce que le système refuse. Un dossier
+    /// fermé se donne aussi, même quand le système refuse de dire ce qu’il est.
+    #[cfg(unix)]
+    #[test]
+    fn the_system_decides_for_a_folder_of_another_user() {
+        use std::os::unix::fs::PermissionsExt;
+        // L’administrateur ouvre tout : rien à essayer sous son compte.
+        if unsafe { libc::getuid() } == 0 {
+            return;
+        }
+        let (state, dir) = test_state();
+        let id = veille(&state);
+        let root = dir.path().canonicalize().unwrap();
+        for name in ["Ferme/Dedans", "Notes"] {
+            std::fs::create_dir_all(root.join(name)).unwrap();
+        }
+        let mode = |mode: u32| std::fs::set_permissions(root.join("Ferme"), std::fs::Permissions::from_mode(mode)).unwrap();
+        mode(0o000);
+        // `/usr/share` est à l’administrateur : lisible par tous, écrit par lui seul.
+        let given = json!([
+            { "path": "/usr/share" }, { "path": root.join("Ferme") }, { "path": root.join("Ferme/Dedans") }, { "path": root.join("Notes") }
+        ]);
+        let saved = run(&state, "roster.folders.set", &json!({ "agent": id, "folders": given }));
+        let checked = check(&state, &id);
+        let fence = fence_folders(&state, &id);
+        let read_only = replace(&state, &id, &[("/usr/share".into(), false)]).and_then(|_| check(&state, &id));
+        // Rendu avant toute vérification : le dossier temporaire doit pouvoir s’effacer.
+        mode(0o700);
+        assert_eq!(saved.unwrap().as_array().unwrap().len(), 4);
+        let shown = |name: &str| root.join(name).to_string_lossy().to_string();
+        assert_eq!(checked.unwrap(), json!({ "/usr/share": "unwritable", shown("Ferme"): "refused", shown("Ferme/Dedans"): "refused" }));
+        assert!(fence.contains(&AgentFolder { path: "/usr/share".into(), writable: true }), "{fence:?}");
+        assert_eq!(read_only.unwrap(), json!({}), "en lecture seule, rien ne lui manque");
     }
 
     /// Un partage qui ne répond jamais se donne quand même : la fiche s’enregistre, la ligne le dit introuvable, le dossier
@@ -776,7 +789,7 @@ mod tests {
         assert_eq!(fence.folders, [AgentFolder { path: root.join("Notes"), writable: true }]);
         assert!(instruction_lines(&state, &id)[0].contains("Notes") && as_given(&state, &id).is_empty());
         within(2.5, "ouverture de la session", start);
-        assert_eq!(run(&state, "roster.folders.missing", &json!({ "agent": id })).unwrap(), json!([other]));
+        assert_eq!(run(&state, "roster.folders.check", &json!({ "agent": id })).unwrap(), json!({ other.to_string_lossy(): "missing" }));
     }
 
     /// Un partage lent manque l’ouverture ; quand il répond, la session est reprise avec lui au message suivant.

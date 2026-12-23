@@ -137,6 +137,37 @@ pub enum Lives {
     Clock,
 }
 
+/// Ce que le journal a dit en dernier. L’heure change de largeur à chaque minute : seule, elle n’y ajoute rien.
+#[derive(Debug, Clone, PartialEq)]
+struct Told {
+    lives: Lives,
+    away: Option<Away>,
+    frame: Option<(Rect, Rect, f64)>,
+    agents: usize,
+    buttons: usize,
+}
+
+impl Told {
+    fn says(&self, other: &Told) -> bool {
+        let same = match (self.lives, other.lives) {
+            (Lives::Bar(a), Lives::Bar(b)) => (a.face - b.face).abs() < STILL && (a.step - b.step).abs() < 1.0,
+            (a, b) => a == b,
+        };
+        same && *self == Told { lives: self.lives, ..other.clone() }
+    }
+}
+
+/// Un bouton de Windows garde son nom. Tout autre pourrait dire ce qui est ouvert : le journal ne le nomme pas.
+fn name(button: &Button) -> &'static str {
+    const OF_WINDOWS: [&str; 4] = ["StartButton", "SearchButton", "TaskViewButton", "WidgetsButton"];
+    match OF_WINDOWS.into_iter().find(|id| *id == button.id) {
+        Some(id) => id,
+        None if button.class.contains("TaskListButton") => "application",
+        None if button.class.starts_with("SystemTray.") => "icône de l’heure",
+        None => "autre",
+    }
+}
+
 /// Suit la barre, lecture après lecture, sans sauter ni hésiter.
 #[derive(Debug, Default)]
 pub struct Follower {
@@ -149,12 +180,12 @@ pub struct Follower {
     against: u8,
     /// Il est parti faute de place.
     was_narrow: bool,
-    told: String,
+    told: Option<Told>,
 }
 
 impl Follower {
     pub const fn new() -> Self {
-        Follower { lives: None, spot: None, frame: None, against: 0, was_narrow: false, told: String::new() }
+        Follower { lives: None, spot: None, frame: None, against: 0, was_narrow: false, told: None }
     }
 
     pub fn lives(&self) -> Lives {
@@ -222,16 +253,20 @@ impl Follower {
         Lives::Clock
     }
 
-    /// De quoi comprendre une mauvaise place : ce qui a été lu, ce qui a été choisi. `None` : déjà dit.
+    /// De quoi comprendre une mauvaise place : ce qui a été lu, ce qui a été choisi. `None` : déjà dit. La ligne va telle
+    /// quelle dans le journal (`journal_local::bar_place`) : des nombres et des mots d’ici, aucun nom d’application.
     pub fn log(&mut self, bar: Option<&Bar>, agents: usize, found: &Result<Spot, Away>) -> Option<String> {
+        let frame = bar.map(|bar| (bar.screen, bar.at, bar.scale));
+        let told = Told { lives: self.lives(), away: found.clone().err(), frame, agents, buttons: bar.map_or(0, |bar| bar.buttons.len()) };
+        if self.told.as_ref().is_some_and(|before| before.says(&told)) {
+            return None;
+        }
+        self.told = Some(told);
         let area = |rect: &Rect| format!("{:.0}..{:.0}", rect.x, rect.right());
         let read = bar.map_or_else(
             || "rien".to_string(),
             |bar| {
-                let buttons = bar.buttons.iter().map(|button| {
-                    let name = if button.class.contains("TaskListButton") { "application" } else if button.id.is_empty() { &button.class } else { &button.id };
-                    format!("{name} {}", area(&button.at))
-                });
+                let buttons = bar.buttons.iter().map(|button| format!("{} {}", name(button), area(&button.at)));
                 format!(
                     "écran {}, barre {} (haut {:.0}, épaisseur {:.0}), échelle {:.2}, Démarrer {}, heure {}, boutons [{}]",
                     area(&bar.screen),
@@ -257,11 +292,7 @@ impl Follower {
             Lives::Covered => "caché avec la barre".into(),
             Lives::Clock => "près de l’heure".into(),
         };
-        let line = format!("Alfred vit {lives}. Lu : {read}. {agents} agents. Choix : {choice}.");
-        (line != self.told).then(|| {
-            self.told.clone_from(&line);
-            line
-        })
+        Some(format!("Alfred vit {lives}. Lu : {read}. {agents} agents. Choix : {choice}."))
     }
 }
 
@@ -477,6 +508,26 @@ mod tests {
             assert!(line.contains(part), "{part} manque : {line}");
         }
         assert_eq!(follower.log(Some(&bar), 4, &found), None, "rien de neuf");
+        // L’heure s’élargit d’un pixel : rien à dire. Une application s’ouvre : une ligne.
+        let mut minute = bar.clone();
+        minute.clock.as_mut().unwrap().x -= 1.0;
+        assert_eq!(follower.log(Some(&minute), 4, &find(&minute, 4)), None);
+        let more = windows((1920.0, 1080.0), 1.25, true, 4, true);
+        let found = find(&more, 4);
+        follower.follow(frame(&more), found.clone(), false);
+        assert!(follower.log(Some(&more), 4, &found).is_some());
+    }
+
+    /// Le journal s’envoie : il ne dit ni l’application ouverte, ni l’outil d’un autre éditeur.
+    #[test]
+    fn the_log_never_names_what_is_open() {
+        let mut bar = windows((1920.0, 1080.0), 1.0, true, 1, false);
+        bar.buttons.push(button("Appid: Paie.De.Bob", "Taskbar.TaskListButtonAutomationPeer", 1100.0, 44.0, 1.0, 1080.0));
+        bar.buttons.push(button("Secret de Bob", "Outil.De.Bob", 1200.0, 44.0, 1.0, 1080.0));
+        bar.buttons.push(button("", "Autre.De.Bob", 1300.0, 44.0, 1.0, 1080.0));
+        let line = Follower::new().log(Some(&bar), 0, &find(&bar, 0)).unwrap();
+        assert!(!line.contains("Bob"), "{line}");
+        assert!(line.contains("application 1100..1144") && line.contains("autre 1200..1244"), "{line}");
     }
 
     /// Combien d’agents tiennent en 1920 × 1080, avec 8 applications, la météo et Démarrer (AP-126).
