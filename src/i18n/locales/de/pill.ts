@@ -132,4 +132,6 @@ export const pill = {
   conversationDeleted: "Die Unterhaltung dieser Frage wurde gelöscht: Die Antwort wird nirgendwohin gesendet.",
   conversationUnreadable: "Die Unterhaltung der Blase konnte nicht gelesen werden: Es wurde nichts gesendet.",
   conversationArchived: "Die Unterhaltung dieser Frage ist archiviert: Holen Sie sie aus dem Archiv, um zu antworten.",
+  reloadedWhileRunning: "Anfrage unterbrochen: Alfreds Fenster wurde neu geladen.",
+  reloadedWhileQueued: "Anfrage nicht gesendet: Alfreds Fenster wurde neu geladen. Sie wartet in der Unterhaltung.",
 };

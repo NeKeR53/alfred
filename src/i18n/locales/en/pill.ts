@@ -130,4 +130,6 @@ export const pill = {
   conversationDeleted: "The conversation that asked this question was deleted: the answer is not sent anywhere.",
   conversationUnreadable: "The bubble conversation could not be read: nothing was sent.",
   conversationArchived: "The conversation that asked this question is archived: unarchive it to answer.",
+  reloadedWhileRunning: "Request interrupted: Alfred’s window reloaded.",
+  reloadedWhileQueued: "Request not sent: Alfred’s window reloaded. It is waiting in the conversation.",
 };

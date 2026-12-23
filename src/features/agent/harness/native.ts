@@ -5,6 +5,7 @@
  */
 import { messages } from "../../../i18n";
 import { inTauri, invoke, onNativeEvent, toError } from "../../../lib/native";
+import { windowOwned } from "../../../lib/windowOwned";
 import { isSecondaryWindow } from "../../../shell/pageWindowMode";
 import type {
   Autonomy,
@@ -48,33 +49,11 @@ function listen() {
 }
 
 /**
- * Sessions ouvertes par cette fenêtre, gardées dans `sessionStorage`, qui survit au rechargement de la même fenêtre
- * sans être partagé avec une autre. Un rechargement perd les objets qui pilotaient ces sessions, pas les CLI :
+ * Sessions ouvertes par cette fenêtre. Un rechargement perd les objets qui pilotaient ces sessions, pas les CLI :
  * reprendre ensuite la même conversation échouait (« thread … already has an active writer » chez Codex). Elles
  * sont donc fermées au démarrage, avant toute nouvelle session.
  */
-const OWNED_KEY = "alfred.agentSessions";
-
-function readOwned(): string[] {
-  try {
-    const value: unknown = JSON.parse(sessionStorage.getItem(OWNED_KEY) ?? "[]");
-    return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeOwned(handles: string[]) {
-  try {
-    if (handles.length) sessionStorage.setItem(OWNED_KEY, JSON.stringify(handles));
-    else sessionStorage.removeItem(OWNED_KEY);
-  } catch {
-    // Sans stockage, un rechargement peut laisser une session ouverte ; Alfred l’arrête à sa fermeture.
-  }
-}
-
-const own = (handle: string) => writeOwned([...readOwned().filter((item) => item !== handle), handle]);
-const disown = (handle: string) => writeOwned(readOwned().filter((item) => item !== handle));
+const owned = windowOwned("alfred.agentSessions");
 
 /**
  * Interface de ce chargement de la page, donnée à chaque session qu’elle ouvre. Les tâches déléguées d’une
@@ -92,13 +71,13 @@ let orphansReleased: Promise<void> | undefined;
  */
 export function releaseOrphans(): Promise<void> {
   orphansReleased ??= (async () => {
-    const orphans = readOwned();
+    const orphans = owned.read();
     if (!orphans.length) return;
     // La tâche d’un délégué ainsi coupé reprend dans cette interface (`owner`), pas dans une autre ouverte à côté.
     await Promise.all(
       orphans.map((handle) => invoke("agents.close", { handle, owner: INTERFACE_ID }).catch(() => undefined)),
     );
-    writeOwned(readOwned().filter((handle) => !orphans.includes(handle)));
+    owned.disown(...orphans);
   })();
   return orphansReleased;
 }
@@ -145,7 +124,7 @@ export async function createSession(options: NativeSessionOptions): Promise<Harn
     ...(options.outputSchema ? { outputSchema: options.outputSchema } : {}),
   });
   const handle = opened.handle;
-  own(handle);
+  owned.own(handle);
   let sessionId = opened.sessionId ?? undefined;
   const onEvent = (event: Incoming) => {
     if (event.type === "structured") {
@@ -157,7 +136,7 @@ export async function createSession(options: NativeSessionOptions): Promise<Harn
     if (harnessEvent.type === "session") sessionId = harnessEvent.sessionId;
     if (harnessEvent.type === "status" && harnessEvent.status === "closed") {
       listeners.delete(handle);
-      disown(handle);
+      owned.disown(handle);
     }
     options.onEvent(harnessEvent);
   };
@@ -168,7 +147,7 @@ export async function createSession(options: NativeSessionOptions): Promise<Harn
   const close = async () => {
     await invoke<void>("agents.close", { handle }).catch(() => undefined);
     listeners.delete(handle);
-    disown(handle);
+    owned.disown(handle);
   };
   return {
     get sessionId() {

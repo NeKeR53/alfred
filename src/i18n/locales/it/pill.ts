@@ -133,4 +133,6 @@ export const pill = {
     "La conversazione di questa domanda è stata eliminata: la risposta non viene inviata da nessuna parte.",
   conversationUnreadable: "Non è stato possibile leggere la conversazione della bolla: non è stato inviato nulla.",
   conversationArchived: "La conversazione di questa domanda è archiviata: la ripristini per rispondere.",
+  reloadedWhileRunning: "Richiesta interrotta: la finestra di Alfred è stata ricaricata.",
+  reloadedWhileQueued: "Richiesta non inviata: la finestra di Alfred è stata ricaricata. Attende nella conversazione.",
 };
