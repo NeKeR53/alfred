@@ -77,6 +77,8 @@ export interface PillTold {
   agent?: string;
   conversation?: string;
   page?: string;
+  /** L’utilisateur a ce fil sous les yeux : la pastille se tait, l’app le montre en surimpression (AP-116). */
+  toast?: boolean;
   /** Contenu annoncé : la ligne l’ouvre en grand, au lieu de la conversation (AP-113). */
   content?: string | null;
 }
@@ -103,7 +105,7 @@ function keepTold(told: PillTold) {
     description: told.body ?? undefined,
     tone: told.failed ? "error" : "info",
     source: told.source,
-    quiet: true,
+    ...(told.toast ? {} : { quiet: true }),
     action: openAction(told),
   });
 }

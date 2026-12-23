@@ -46,6 +46,8 @@ pub struct AppState {
     pub watcher: Mutex<Option<notify::RecommendedWatcher>>,
     /// Jeton des outils d’Alfred remis à chaque processus d’agent → conversation qui l’a lancé.
     pub agent_tokens: Mutex<HashMap<String, String>>,
+    /// Ce que l’utilisateur a demandé en dernier (`pill/request.rs`).
+    pub last_request: Mutex<Option<crate::pill::request::Request>>,
     /// Session de délégué fermée à la demande d’une interface → cette interface : sa tâche y reprendra
     /// (`delegation::closing`). Propre à cette instance d’Alfred, jamais partagé avec une autre.
     pub delegate_closers: Mutex<HashMap<String, String>>,
@@ -128,6 +130,7 @@ impl AppState {
             asked: Mutex::new(Vec::new()),
             watcher: Mutex::new(None),
             agent_tokens: Mutex::new(HashMap::new()),
+            last_request: Mutex::new(None),
             delegate_closers: Mutex::new(HashMap::new()),
             running: Mutex::new(HashMap::new()),
             voice_undo: Mutex::new(None),

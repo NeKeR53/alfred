@@ -1166,8 +1166,13 @@ pub fn notebook_write(state: &AppState, conversation: &str, args: &Value) -> App
     } else {
         format!("{}\n", text.trim_end())
     };
-    std::fs::write(&path, content)?;
-    Ok(json!({ "saved": true, "path": relative }))
+    std::fs::write(&path, &content)?;
+    let mut answer = json!({ "saved": true, "path": relative });
+    // Vu avec de vrais agents (AP-113) : le script gardé était sa seule description, et chaque passage réussissait à vide.
+    if path.extension().is_some_and(|extension| extension == "ts") && crate::space::Runtime::Ts.does_nothing(&content) {
+        answer["hint"] = json!(format!("Ce script est gardé, mais il n’a aucun code : lancé, il réussit sans rien faire. Envoie le code entier dans `text` : `alfred notebook_write --path {relative} --text -` lit l’entrée standard."));
+    }
+    Ok(answer)
 }
 
 fn inbox_has_messages(space: &Space, agent: &str) -> bool {

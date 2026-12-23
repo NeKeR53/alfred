@@ -1,6 +1,7 @@
 //! La barre des menus du Mac (`mac_bar.m`).
 
 use std::ffi::c_void;
+use std::time::Duration;
 
 use tauri::AppHandle;
 
@@ -22,6 +23,8 @@ unsafe extern "C" {
     fn alfred_read_bar(item: *mut c_void, out: *mut AlfredBar) -> bool;
     fn alfred_place_window(window: *mut c_void, x: f64, y: f64, width: f64, height: f64, shown: bool);
     fn alfred_pointer(x: *mut f64, y: *mut f64) -> bool;
+    fn alfred_idle() -> f64;
+    fn alfred_bar_hides_itself() -> bool;
 }
 
 /// `_fresh` : rien n’est gardé d’une lecture à l’autre.
@@ -42,10 +45,19 @@ pub fn read(app: &AppHandle, _fresh: bool) -> Option<Bar> {
     })
 }
 
-/// La barre des menus est cachée : une application est en plein écran.
+/// La barre des menus est cachée : une application est en plein écran. Si l’utilisateur la masque toujours, elle ne dit
+/// rien : aucune nouvelle n’attend alors un plein écran sans fin.
 #[cfg_attr(test, allow(dead_code))]
 pub fn full_screen(app: &AppHandle) -> bool {
-    read(app, false).is_some_and(|bar| bar.thickness <= 0.0)
+    // SAFETY : lecture d’un réglage du système, de n’importe quel fil.
+    let hides_itself = unsafe { alfred_bar_hides_itself() };
+    !hides_itself && read(app, false).is_some_and(|bar| bar.thickness <= 0.0)
+}
+
+/// Depuis quand ni souris ni clavier n’ont bougé.
+pub fn idle() -> Duration {
+    // SAFETY : lecture sans effet, de n’importe quel fil.
+    Duration::try_from_secs_f64(unsafe { alfred_idle() }).unwrap_or_default()
 }
 
 /// Pose et montre la fenêtre ; `None` : la cache.

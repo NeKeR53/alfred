@@ -345,6 +345,9 @@ mod native {
         ((0.0, 0.0), false)
     }
     pub fn keep_in_front(_window: &tauri::WebviewWindow) {}
+    pub fn idle() -> Duration {
+        Duration::ZERO
+    }
     pub fn noticed() -> bool {
         false
     }
@@ -354,10 +357,15 @@ mod native {
     }
 }
 
+/// Depuis quand ni souris ni clavier n’ont bougé.
+pub fn idle() -> Duration {
+    native::idle()
+}
+
 pub use native::noticed;
 
-/// Une autre application occupe tout l’écran où l’on travaille : un film, une présentation, un partage. Sur le Mac, une
-/// barre des menus masquée automatiquement donne la même réponse. À appeler hors du fil principal.
+/// Une autre application occupe tout l’écran où l’on travaille : un film, une présentation, un partage. À appeler hors du
+/// fil principal.
 #[cfg(not(test))]
 pub fn full_screen() -> bool {
     super::APP.get().is_some_and(native::full_screen)
