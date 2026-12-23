@@ -2,10 +2,11 @@
  * Réglages › Voix › En réunion : ce que la réunion entend, par le micro virtuel (AP-13, `meetingMic.tsx`). Lu à part :
  * l’onglet s’affiche même si le reste de la voix attend ou tombe en panne. Le cœur pousse chaque changement.
  */
-import { Bot, ExternalLink, Mic, Plug, Video, Volume2 } from "lucide-react";
+import { ExternalLink, Mic, Plug, Video, Volume2 } from "lucide-react";
 import { Alert, Button, CopyCommand, LinkChain, type SettingsSection, Stack, Text } from "socle-ui";
 import { useT } from "../../i18n";
 import { openExternal } from "../../lib/native";
+import { AlfredIcon } from "../../shell/AlfredIcon";
 import type { RubricView } from "../../shell/types";
 import { type MeetingMic, useMeetingMic } from "./meetingMic";
 import { useVoiceRubric } from "./rubric";
@@ -48,7 +49,7 @@ function useMeetingSections(): SettingsSection[] {
           steps={[
             [
               { id: "mic", label: m.yourMic, icon: <Mic />, state: point(sends) },
-              { id: "alfred", label: "Alfred", icon: <Bot />, state: point(speaks) },
+              { id: "alfred", label: "Alfred", icon: <AlfredIcon />, state: point(speaks) },
             ],
             {
               id: "cable",
