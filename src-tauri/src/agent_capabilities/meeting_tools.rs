@@ -12,7 +12,7 @@ const WHO: &str = "La voix, comme on la dit : `last` (celui qui vient de parler)
 
 pub(super) fn tools() -> Vec<Value> {
     let id = || json!({ "type": "string", "description": ID });
-    vec![
+    let mut list = vec![
         tool(
             "meeting_show",
             "Montre une réunion à l’utilisateur, en direct ou finie : `conversation`, une carte qui se met à jour ici ; `center`, en grand au centre de l’écran ; `closed`, ferme l’affichage en grand (l’enregistrement continue). La transcription s’affiche sans toi : ne la recopie pas.",
@@ -97,7 +97,10 @@ pub(super) fn tools() -> Vec<Value> {
             json!({ "name": { "type": "string", "description": "Nom de la voix gardée." } }),
             &["name"],
         ),
-    ]
+    ];
+    // Leur marche les décrit : l’aide courte ne les nomme pas une à une.
+    list.iter_mut().for_each(|tool| tool["guide"] = json!("reunion"));
+    list
 }
 
 /// La réunion demandée : `id`, sinon celle qui s’enregistre, sinon la plus récente.

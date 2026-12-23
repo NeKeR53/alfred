@@ -531,11 +531,16 @@ pub fn apply_diarization(state: &AppState, id: &str, diarization: &Diarization, 
     let spans = store::segment_spans(&db, id)?;
     // Un passage du micro ne va qu’à une voix du micro, un passage de la visio qu’à une voix de la visio.
     let turns = TRACKS.map(|track| diarization.turns_on(track));
+    // En direct, la séparation est en retard sur le texte. Une phrase dite après son dernier tour attend la passe
+    // suivante : donnée à la voix la plus proche, elle prêterait ses mots, puis son nom, à quelqu’un d’autre.
+    let heard = if finished { f64::INFINITY } else { diarization.turns.iter().map(|turn| turn.end).fold(0.0, f64::max) };
     let assignments: Vec<(i64, Option<i64>)> = spans
         .iter()
         .map(|span| {
             let turns = &turns[span.track.map_or(0, |t| t + 1)];
-            (span.idx, diarization.speaker_of(turns, span.track, span.start as f64 / 1000.0, span.end as f64 / 1000.0).map(|s| s as i64))
+            let (start, end) = (span.start as f64 / 1000.0, span.end as f64 / 1000.0);
+            let speaker = if start < heard { diarization.speaker_of(turns, span.track, start, end) } else { None };
+            (span.idx, speaker.map(|s| s as i64))
         })
         .collect();
     let count = diarization.turns.iter().map(|t| t.speaker + 1).max().unwrap_or(0).max(diarization.embeddings.len());
@@ -569,7 +574,7 @@ pub fn apply_diarization(state: &AppState, id: &str, diarization: &Diarization, 
         }
     };
     // Ce que l’utilisateur a dit l’emporte sur ce que la séparation reprend.
-    let said = identity::Said::read(&identity::marks(&db, id)?, diarization, &spans, finished);
+    let said = identity::Said::read(&identity::marks(&db, id)?, diarization, &spans);
     identity::settle(&mut kept, &said, &same);
     // Les voix déjà portées par un locuteur nommé ne sont pas reconnues une seconde fois, ni une voix du même nom ; les
     // autres locuteurs sont comparés aux voix enregistrées.
@@ -601,7 +606,9 @@ pub fn apply_diarization(state: &AppState, id: &str, diarization: &Diarization, 
     for s in (0..count).filter(|&s| person[s] == s) {
         let voices = together(s);
         let speech_ms: u64 = voices.iter().map(|&s| speech[s]).sum();
-        let name = voices.iter().find_map(|&s| named[s].as_ref().map(|(name, _)| name.clone()));
+        // Le nom dit par l’utilisateur l’emporte, tel qu’il l’a écrit.
+        let told = voices.iter().find_map(|s| said.names.get(s).map(|((name, _), _)| name.clone()));
+        let name = told.or_else(|| voices.iter().find_map(|&s| named[s].as_ref().map(|(name, _)| name.clone())));
         if speech_ms == 0 && name.is_none() {
             continue;
         }

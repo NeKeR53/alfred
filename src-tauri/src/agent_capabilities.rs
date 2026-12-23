@@ -85,8 +85,10 @@ fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> 
 
 /// Définitions des outils, pour la CLI `alfred` (aide et lecture des options).
 pub fn tools() -> Vec<Value> {
-    let mut list = meeting_tools::tools();
-    list.extend(own_tools());
+    let mut list = own_tools();
+    // Avec les autres outils de réunion.
+    let after = list.iter().rposition(|tool| tool["name"].as_str().is_some_and(|name| name.starts_with("meeting"))).map_or(0, |at| at + 1);
+    list.splice(after..after, meeting_tools::tools());
     list
 }
 

@@ -56,13 +56,33 @@ fn a_name_said_too_early_waits_for_its_voice() {
     meeting(&state, ID, 3);
     let named = naming::name(&state, ID, &Who::Last, " Paul ", false).unwrap();
     assert_eq!((named["waiting"].as_bool(), named["speaker"].as_i64()), (Some(true), None));
+    assert_eq!(who(&state), ["?", "?", "Paul"], "le nom se voit tout de suite");
     live(&state, &found(vec![turn(0.0, 5.0, 0), turn(5.0, 10.0, 1)], &[0, 1]));
-    assert_eq!(who(&state), ["Locuteur 1", "Locuteur 2", "?"]);
+    assert_eq!(who(&state), ["Locuteur 1", "Locuteur 2", "Paul"]);
     // La voix 3 arrive : c’est Paul. À la fin, tout est renuméroté : c’est toujours lui.
     live(&state, &found(vec![turn(0.0, 5.0, 0), turn(5.0, 10.0, 1), turn(10.0, 15.0, 2)], &[0, 1, 2]));
     assert_eq!(who(&state), ["Locuteur 1", "Locuteur 2", "Paul"]);
     last(&state, &found(vec![turn(0.0, 5.0, 1), turn(5.0, 10.0, 2), turn(10.0, 15.0, 0)], &[2, 0, 1]));
     assert_eq!(who(&state), ["Locuteur 2", "Locuteur 3", "Paul"]);
+}
+
+/// En direct, la séparation est en retard : une phrase qu’elle n’a pas entendue n’est à personne, et la nommer ne nomme pas
+/// son voisin.
+#[test]
+fn a_sentence_the_separation_has_not_heard_is_not_given_to_its_neighbour() {
+    let (_dir, state) = state();
+    meeting(&state, ID, 3);
+    let two = found(vec![turn(0.0, 5.0, 0), turn(5.0, 10.0, 1)], &[0, 1]);
+    live(&state, &two);
+    assert_eq!(who(&state), ["Locuteur 1", "Locuteur 2", "?"]);
+    naming::name(&state, ID, &Who::Last, "Paul", false).unwrap();
+    assert_eq!(who(&state), ["Locuteur 1", "Locuteur 2", "Paul"]);
+    live(&state, &two);
+    assert_eq!(who(&state), ["Locuteur 1", "Locuteur 2", "Paul"]);
+    // À la fin, un mot que la séparation n’a pas vu va à la voix la plus proche, comme avant.
+    db(&state).unwrap().execute("DELETE FROM meeting_marks", []).unwrap();
+    last(&state, &two);
+    assert_eq!(who(&state), ["Locuteur 1", "Locuteur 2", "Locuteur 2"]);
 }
 
 /// Une voix jamais séparée ne perd pas le nom : il va à ses passages.

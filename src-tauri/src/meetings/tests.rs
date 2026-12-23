@@ -181,8 +181,18 @@ async fn a_named_voice_is_recognized_in_the_next_meeting_and_can_be_forgotten() 
     assert!(diarize::cluster::cosine(&stored[0].embedding, &[0.95, 0.05, 0.12]) > 0.9999, "{:?}", stored[0].embedding);
     assert_eq!((stored[0].source_meeting.as_deref(), stored[0].source_speaker), (Some(second), Some(1)));
     store::forget_voice(&db(&state).unwrap(), voices[0]["id"].as_str().unwrap()).unwrap();
-    apply_diarization(&state, second, &diarization(vec![0.0, 0.9, 0.2], vec![0.95, 0.05, 0.12]), Names::Fresh, true).unwrap();
-    assert_eq!(get(&state, second).unwrap()["speakers"][1]["name"], "Locuteur 2");
+    // Oubliée, elle n’est plus reconnue : la troisième réunion ne la nomme pas. Le nom dit dans la deuxième y reste.
+    let third = "20261208-120000-333333";
+    {
+        let db = db(&state).unwrap();
+        store::create(&db, &store::NewMeeting { id: third, title: "Point", source: "import", status: "ready", language: "fr", model: "large-v3-turbo" }).unwrap();
+        store::add_segment(&db, third, 0, 4_000, "Bonjour.").unwrap();
+        store::add_segment(&db, third, 4_000, 9_000, "Réponse.").unwrap();
+    }
+    for (id, name) in [(second, "marie"), (third, "Locuteur 2")] {
+        apply_diarization(&state, id, &diarization(vec![0.0, 0.9, 0.2], vec![0.95, 0.05, 0.12]), Names::Fresh, true).unwrap();
+        assert_eq!(get(&state, id).unwrap()["speakers"][1]["name"], name);
+    }
 }
 
 /// Une voix nommée pendant l’enregistrement prend, à la fin, l’empreinte finale de son locuteur (plus sûre que celle
@@ -202,6 +212,8 @@ async fn the_final_print_replaces_the_live_one_and_an_older_meeting_does_not_ove
     }
     let turn = |start: f64, end: f64, speaker: usize| providers::Turn { start, end, speaker };
     let two = |a: Vec<f32>, b: Vec<f32>| Diarization { turns: vec![turn(0.0, 5.0, 0), turn(5.0, 10.0, 1)], embeddings: vec![a, b], ..Default::default() };
+    // Les mêmes moments, sous d’autres numéros : la première à parler est le locuteur 2.
+    let renumbered = |a: Vec<f32>, b: Vec<f32>| Diarization { turns: vec![turn(0.0, 5.0, 1), turn(5.0, 10.0, 0)], embeddings: vec![a, b], ..Default::default() };
     let stored = || store::voices(&db(&state).unwrap()).unwrap().remove(0);
     // En direct : Marie est nommée sur une empreinte prise tôt.
     let live = vec![0.8, 0.6, 0.0];
@@ -210,7 +222,7 @@ async fn the_final_print_replaces_the_live_one_and_an_older_meeting_does_not_ove
     assert!(diarize::cluster::cosine(&stored().embedding, &live) > 0.9999);
     // Séparation finale, renumérotée : Marie est le locuteur 2, avec une empreinte sur tout le son.
     let last = vec![0.95, 0.31, 0.0];
-    apply_diarization(&state, older, &two(vec![0.0, 0.0, 1.0], last.clone()), Names::Inherit, true).unwrap();
+    apply_diarization(&state, older, &renumbered(vec![0.0, 0.0, 1.0], last.clone()), Names::Inherit, true).unwrap();
     let voice = stored();
     assert!(diarize::cluster::cosine(&voice.embedding, &last) > 0.9999, "{:?}", voice.embedding);
     assert_eq!((voice.source_meeting.as_deref(), voice.source_speaker, voice.samples), (Some(older), Some(1), 1));
@@ -222,7 +234,7 @@ async fn the_final_print_replaces_the_live_one_and_an_older_meeting_does_not_ove
     name_speaker(&state, newer, 0, "Marie", true).unwrap();
     assert_eq!(stored().source_meeting.as_deref(), Some(newer));
     // Relancer la vieille réunion garde le nom de Marie, mais pas son empreinte d’alors.
-    apply_diarization(&state, older, &two(vec![0.0, 0.0, 1.0], vec![0.9, 0.43, 0.0]), Names::Inherit, true).unwrap();
+    apply_diarization(&state, older, &renumbered(vec![0.0, 0.0, 1.0], vec![0.9, 0.43, 0.0]), Names::Inherit, true).unwrap();
     assert_eq!(get(&state, older).unwrap()["speakers"][1]["name"], "Marie");
     let voice = stored();
     assert!(diarize::cluster::cosine(&voice.embedding, &recent) > 0.9999, "{:?}", voice.embedding);
@@ -293,7 +305,7 @@ async fn a_name_given_live_follows_its_voice_after_the_final_regrouping() {
     let turn = |start: f64, end: f64, speaker: usize| providers::Turn { start, end, speaker };
     let (paul, lea) = (vec![1.0, 0.0, 0.0], vec![0.0, 1.0, 0.0]);
     // En direct : Léa est le locuteur 1, Paul le 2 ; l’utilisateur nomme Paul.
-    let live = Diarization { turns: vec![turn(0.0, 5.0, 0), turn(5.0, 10.0, 1)], embeddings: vec![lea.clone(), paul.clone()], ..Default::default() };
+    let live = Diarization { turns: vec![turn(0.0, 5.0, 1), turn(5.0, 10.0, 0)], embeddings: vec![lea.clone(), paul.clone()], ..Default::default() };
     apply_diarization(&state, id, &live, Names::KeepNumbers, false).unwrap();
     name_speaker(&state, id, 1, "Paul", false).unwrap();
     // Séparation finale : Paul parle en premier et sa voix est scindée en deux locuteurs ; Léa est le troisième.

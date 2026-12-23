@@ -195,14 +195,12 @@ pub struct Said {
     pub refused: Vec<(usize, String)>,
     /// `(numéro du passage, nom)`.
     pub passages: Vec<(i64, Name)>,
-    /// Les marques que cette séparation ne sait pas encore placer.
-    pub waiting: usize,
 }
 
 impl Said {
-    /// `last` : la séparation est complète. Un nom sans voix séparée va alors aux passages de son moment : il ne se perd
-    /// pas.
-    pub fn read(marks: &[Mark], diarization: &Diarization, spans: &[Span], last: bool) -> Self {
+    /// Un nom sans voix séparée va aux passages de son moment, jusqu’à ce que cette voix arrive : il se voit tout de suite
+    /// et ne se perd pas.
+    pub fn read(marks: &[Mark], diarization: &Diarization, spans: &[Span]) -> Self {
         let mut said = Said::default();
         for mark in marks {
             let speaker = || {
@@ -227,8 +225,7 @@ impl Said {
                     Some(speaker) => {
                         said.names.insert(speaker, (name, mark.remember.then_some(mark.id)));
                     }
-                    None if last => said.passages.extend(covered(spans, mark.at).map(|idx| (idx, name.clone()))),
-                    None => said.waiting += 1,
+                    None => said.passages.extend(covered(spans, mark.at).map(|idx| (idx, name.clone()))),
                 },
                 (Kind::Passage, Some(name)) => said.passages.extend(covered(spans, mark.at).map(|idx| (idx, name.clone()))),
                 (_, None) => {}
@@ -240,10 +237,12 @@ impl Said {
 
 /// Les passages couverts au moins à moitié par ce moment.
 fn covered(spans: &[Span], at: Moment) -> impl Iterator<Item = i64> + '_ {
-    spans.iter().filter(move |span| {
-        let shared = at.shared(span.start, span.end, span.track) as f64;
-        shared > 0.0 && shared >= COVERS * span.end.saturating_sub(span.start) as f64
-    }).map(|span| span.idx)
+    spans.iter().filter(move |span| covers(span, at)).map(|span| span.idx)
+}
+
+fn covers(span: &Span, at: Moment) -> bool {
+    let shared = at.shared(span.start, span.end, span.track) as f64;
+    shared > 0.0 && shared >= COVERS * span.end.saturating_sub(span.start) as f64
 }
 
 /// Les noms rendus par les moments où chacun parle : pour une séparation refaite sans les empreintes d’avant.
@@ -416,6 +415,10 @@ pub fn name_voice(db: &Connection, meeting: &str, speaker: i64, name: &str, voic
         .filter(|row| row.speaker != speaker && row.name.as_ref().is_some_and(|known| known.trim().to_lowercase() == name.trim().to_lowercase()))
         .map(|row| row.speaker)
         .collect();
+    // Le nom s’écrit comme il vient d’être dit, aux passes suivantes aussi.
+    for mark in marks(db, meeting)?.into_iter().filter(|mark| mark.kind == Kind::Voice && mark.name.as_ref().is_some_and(|known| known.trim().to_lowercase() == name.trim().to_lowercase())) {
+        db.execute("UPDATE meeting_marks SET name = ?2 WHERE id = ?1", params![mark.id, name])?;
+    }
     let kept = same.iter().copied().chain([speaker]).min().unwrap_or(speaker);
     for other in same.iter().copied().chain([speaker]).filter(|other| *other != kept) {
         absorb(db, meeting, other, kept)?;
@@ -490,6 +493,11 @@ pub fn name_moment(db: &Connection, meeting: &str, at: Moment, name: &str, voice
         remove_mark(db, mark.id)?;
     }
     add_mark(db, meeting, Kind::Voice, at, Some(name), voice, remember)?;
+    // Le nom se voit tout de suite sur ses phrases ; la séparation dira ensuite toutes celles de cette voix.
+    let spans = spoken(db, meeting)?;
+    for (span, before) in spans.iter().filter(|(span, _)| covers(span, at)) {
+        give(db, meeting, span, *before, speaker_named(db, meeting, name)?)?;
+    }
     Ok(Named { speaker: None, merged: false })
 }
 
@@ -503,11 +511,17 @@ pub fn name_passage(db: &Connection, meeting: &str, idx: i64, name: &str) -> App
     }
     add_mark(db, meeting, Kind::Passage, at, Some(name), None, false)?;
     let speaker = speaker_named(db, meeting, name)?;
-    db.execute("UPDATE meeting_segments SET speaker = ?3 WHERE meeting = ?1 AND idx = ?2", params![meeting, idx, speaker])?;
+    give(db, meeting, span, *before, speaker)?;
+    Ok(speaker)
+}
+
+/// Ce passage est de `speaker` : son temps de parole le suit.
+fn give(db: &Connection, meeting: &str, span: &Span, before: Option<i64>, speaker: i64) -> AppResult<()> {
     let length = span.end.saturating_sub(span.start) as i64;
+    db.execute("UPDATE meeting_segments SET speaker = ?3 WHERE meeting = ?1 AND idx = ?2", params![meeting, span.idx, speaker])?;
     db.execute("UPDATE meeting_speakers SET speech_ms = speech_ms + ?3 WHERE meeting = ?1 AND speaker = ?2", params![meeting, speaker, length])?;
     db.execute("UPDATE meeting_speakers SET speech_ms = MAX(0, speech_ms - ?3) WHERE meeting = ?1 AND speaker = ?2", params![meeting, before, length])?;
-    Ok(speaker)
+    Ok(())
 }
 
 /// Le locuteur qui porte ce nom, créé au besoin.

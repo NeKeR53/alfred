@@ -3137,7 +3137,8 @@ Demande d’Alexandre (2026-12-23) : voir que la réunion est écoutée, lire ce
 - **Ce que l’utilisateur dit à Alfred n’entre pas dans la transcription.** La visio l’entend quand même, sauf micro coupé
   chez elle. Un extrait réécouté peut aussi s’entendre dans la visio ; Alfred ne l’écrit pas deux fois.
 - **Outils**, les mêmes pour Claude Code, Codex et OpenCode : `meeting_show`, `meeting_voices`, `meeting_name`, `meeting_join`,
-  `meeting_undo`, `meeting_play`, `meeting_people`, `meeting_summary`, `voice_rename`, `voice_forget`.
+  `meeting_undo`, `meeting_play`, `meeting_people`, `meeting_summary`, `voice_rename`, `voice_forget`. Leur marche :
+  `alfred guide reunion`.
 
 ## Ordre de réalisation
 
