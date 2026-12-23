@@ -322,12 +322,10 @@ fn a_full_disk_changes_nothing_and_is_tried_again() {
     assert!(!dir.join("alfred-nettoyage.sqlite").exists(), "la copie coupée ne garde pas la place");
     assert!(setting(&state, scrub::OLD_DONE).is_none() && setting(&state, TO_CLEAN).is_some());
     assert_eq!(kept(&state), before);
+    // Fermé d’abord : un fichier ouvert garde sa place.
+    drop(file);
     std::fs::remove_file(filler).unwrap();
-    // Le système rend la place un peu après.
-    let until = Instant::now() + Duration::from_secs(30);
-    while !matches!(scrub::once(&state.app_db, &base), Ok(true)) {
-        assert!(Instant::now() < until, "la place n’est pas revenue");
-    }
+    assert!(once(&state));
     assert_eq!((left(&base, 0..count), kept(&state)), (0, before));
     drop(state);
     std::fs::remove_dir_all(dir).unwrap();

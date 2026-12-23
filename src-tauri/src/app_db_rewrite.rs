@@ -141,7 +141,7 @@ fn calm(reader: &Connection) -> AppResult<Option<i64>> {
 fn swap(db: &crate::held::Mutex<Connection>, path: &Path, copy: &Path, reader: Connection, before: i64) -> AppResult<bool> {
     // Sans table : si la base ne se rouvrait pas, une écriture échouerait au lieu de se perdre.
     let nothing = Connection::open_in_memory()?;
-    let mut held = db.lock().map_err(|_| AppError::new("Base d’Alfred indisponible."))?;
+    let mut held = db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
     // Personne n’écrit plus : ce que la copie n’a pas vu se voit ici.
     if version(&reader)? != before {
         return Ok(false);

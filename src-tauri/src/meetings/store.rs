@@ -571,7 +571,7 @@ mod tests {
 
     fn db() -> Connection {
         let db = Connection::open_in_memory().unwrap();
-        migrate(&db).unwrap();
+        crate::app_db::migrate(&db).unwrap();
         db
     }
 
@@ -593,7 +593,7 @@ mod tests {
 
     #[test]
     fn a_meeting_keeps_its_segments_speakers_and_summary_and_is_searchable() {
-        let mut db = db();
+        let db = db();
         create(&db, &NewMeeting { id: "r1", title: "Point budget", source: "record", status: "recording", language: "fr", model: "large-v3-turbo" }).unwrap();
         add_segment(&db, "r1", 0, 4_000, "Bonjour à tous, on commence par le budget.").unwrap();
         add_segment(&db, "r1", 4_000, 9_000, "Le prévisionnel est validé pour l’année prochaine.").unwrap();
@@ -617,7 +617,7 @@ mod tests {
         assert_eq!(search(&db, "Marie", 10).unwrap().len(), 1);
         rename(&db, "r1", "Comité budget").unwrap();
         assert_eq!(search(&db, "comité", 10).unwrap()[0]["kind"], "title");
-        delete(&mut db, "r1").unwrap();
+        delete(&db, "r1").unwrap();
         assert!(search(&db, "budget", 10).unwrap().is_empty());
         assert!(get(&db, "r1").is_err());
     }
