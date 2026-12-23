@@ -15,7 +15,7 @@ Sons : SUMM-RE (LINAGORA, CC BY-SA 4.0), vraies réunions françaises, une piste
 | Chaque phrase va à la bonne personne | Mots faux ou mal attribués : 26 %, 24 %, 27 %, bruit 44 % | Nemotron-3-Diarization (109 Mo) : 23 %, 17 %, 21 %, 38 % ; nombre de voix juste 4 fois sur 4 | Moyen | Moteur transcribe.cpp 0.6.0 à monter ; pas d’empreinte de voix, garder le modèle actuel pour reconnaître les gens |
 | Texte plus juste | Parakeet Ultra (706 Mo) : 20,9, 16,9, 19,2, bruit 34,9 % d’erreurs | Cohere Transcribe 2.0 nano (528 Mo) : 17,6, 12,6, 18,0, 31,1 % | Faible | Refuse la liste de noms ; 14 langues au lieu de 25 |
 | Les deux modèles ensemble | 26, 24, 27, 44 % | 19, 13, 20, 34 % | Moyen | Les deux risques ci-dessus |
-| En visio au casque, « moi » et « les autres » séparés d’office | 26 % (micro et son mélangés) | 18 % (Parakeet), 15 % (Cohere nano), une piste à la fois | Moyen | Avec des haut-parleurs, 61 % sans annulation d’écho. Annulation d’écho (`sonora`) non mesurée |
+| En visio au casque, « moi » et « les autres » séparés d’office | 26 % (micro et son mélangés) | 18 % (Parakeet), 15 % (Cohere nano), une piste à la fois | Moyen | Avec des haut-parleurs, 61 % sans annulation d’écho : voir « Casque et haut-parleurs » |
 
 **Recommandation.** D’abord Nemotron-3-Diarization : c’est la plus grosse erreur visible, et le modèle est petit. Garder
 Parakeet Ultra tant que Cohere nano n’accepte pas la liste de noms ; le proposer ensuite comme choix.
@@ -36,6 +36,28 @@ Parakeet Ultra tant que Cohere nano n’accepte pas la liste de noms ; le propos
 - Le résumé est écrit par la page du module, pas par le cœur. La recherche dans les réunions ne trouve que les mots exacts.
   Qualité du résumé : non mesurée.
 - En ligne (prix de blogs tiers, à vérifier) : environ 0,2 à 0,4 € par heure. Tout le son part chez l’éditeur. Non mesuré.
+
+**Casque et haut-parleurs : les deux, sans réglage** (réponse d’Alexandre, 23 décembre 2026 ; pas codé).
+Il écoute ses visios des deux façons. Au casque, rien ne doit se perdre. Sur haut-parleurs, la voix des autres reprise par
+son micro ne doit ni s’écrire deux fois, ni lui être attribuée.
+
+Aujourd’hui, Alfred écrit le texte depuis le micro et le son du système mélangés : une seule fois, mais sans savoir
+d’office qui est « moi ». Écrire chaque piste à part règle le casque (18 % au lieu de 26 %), et casse les haut-parleurs
+(61 %). Proposition :
+1. Le son du système s’écrit tel quel : ce sont « les autres ».
+2. Le micro passe d’abord par une annulation d’écho, qui prend le son du système comme référence, puis s’écrit : c’est
+   « moi », ou les personnes de la pièce. Au casque, il n’y a pas d’écho à retirer : le micro doit rester intact.
+3. L’écho se reconnaît à la ressemblance des deux sons, jamais au volume. L’ancienne porte d’écho jugeait au volume : sous
+   Windows, le bruit de fond du son du système lui faisait effacer la voix du micro. Elle est désactivée (`ECHO_GATE`).
+4. Un passage du micro ne se retire que si le même texte existe au même moment dans l’autre piste, et si les deux sons se
+   ressemblent. Dans le doute, il reste : un doublon se voit, une phrase perdue non.
+5. La décision se refait en continu : il peut brancher ou retirer son casque pendant la réunion.
+
+À mesurer avant de coder : casque, haut-parleurs, les deux personnes en même temps, changement en cours de réunion, bruit de
+fond de Windows à −40 dB. À tenir : au casque, pas plus d’oublis que le micro seul ; sur haut-parleurs, aucune phrase en
+double ni attribuée à lui, et pas plus d’erreurs que le mélange d’aujourd’hui. Sinon, garder le mélange.
+Coût : une dépendance (`sonora`, non mesurée, à vérifier sous Windows), et jusqu’à deux transcriptions au lieu d’une quand
+les deux pistes parlent (non mesuré sur processeur seul). Effort moyen.
 
 **Non vérifié.** Windows, Vulkan, une vraie visio, une réunion de plus de 8 minutes, d’autres langues que le français.
 
