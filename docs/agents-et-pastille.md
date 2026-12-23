@@ -3061,6 +3061,26 @@ Le socle porte le dessin et le temps (`Toast`, `NotificationCenter`, D-820 à D-
 - **Hors de ce travail.** La cloche est vide après un redémarrage. Une fenêtre détachée a sa propre liste. La question d’un agent
   garde l’icône d’alerte : son carré attend la fin du travail de la pastille sur `features/agent/store.ts` (option `mark` du socle).
 
+### AP-110. La voix actionne ce qui est affiché
+
+Demande d’Alexandre (2026-12-23) : devant un choix, un brouillon ou une suite d’images, ses mots actionnent le bouton, sans
+tour d’agent.
+
+- **Deux lectures.** Les phrases exactes d’abord (`pill/questions.rs`, `pill/consent.rs`) : immédiates, sans modèle.
+  Laya lit toutes les autres (décision apprise `pastille/geste`, `learned/gestes.rs`).
+- **Neuf gestes, toujours les mêmes** : accord, refus, modifier, suivant, précédent, voir, fermer, choisir, autre. Les boutons
+  changent à chaque question ; la décision ne réapprend donc pas. Le rang, le libellé ou le titre se lit dans les mots
+  (`pill/gestures.rs`), à une lettre près. Deux noms possibles, ou aucun : l’agent.
+- **Un accord demande deux avis.** Laya le lit, et le code le permet (`consent::may_agree`) : ni négation, ni réserve, ni
+  question, ni moment, ni nombre, ni destinataire, et aucun mot jamais entendu dans un accord. Un bouton nommé suit la même
+  règle.
+- **Pas sûr** : les mots vont à l’agent, comme avant. De même si le modèle manque, démarre, tombe en panne ou dépasse
+  0,9 s.
+- **Partout** : dictée, saisie, conversation en continu.
+- Une carte d’autorisation du harnais garde ses phrases exactes : Laya n’y touche pas.
+- Le modèle se charge et les exemples de départ s’apprennent dès qu’une question paraît.
+- Mesures : `docs/analyse-decision-rapide.md`, § 8.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -3134,6 +3154,7 @@ Le socle porte le dessin et le temps (`Toast`, `NotificationCenter`, D-820 à D-
 69. AP-107 : la bande de gauche : recherche en haut, agents en bas.
 70. AP-108 : le panneau de droite : le suivi, la fiche, les fichiers.
 71. AP-109 : les notifications montrent leur temps ; la cloche garde leurs boutons.
+72. AP-110 : la voix actionne ce qui est affiché.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

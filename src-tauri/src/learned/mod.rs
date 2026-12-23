@@ -21,6 +21,7 @@
 
 pub mod calibrate;
 pub mod depart;
+pub mod gestes;
 pub mod head;
 pub mod journal;
 pub mod model;
@@ -47,7 +48,7 @@ use vega::Question;
 
 /// Longueur maximale d’un texte décidé ou appris.
 const MAX_TEXT: usize = 4000;
-/// Exemples gardés pour apprendre : les plus récents.
+/// Vrais exemples gardés pour apprendre : les plus récents. Ceux de départ s’y ajoutent.
 const MAX_EXAMPLES: usize = 500;
 
 /// Qui définit une décision. Seul Alfred en définit aujourd’hui ; un module (`module.json`) ou un agent en créera
@@ -84,12 +85,15 @@ impl Definition {
 
 /// Toutes les décisions apprises de l’espace.
 pub fn definitions(state: &AppState) -> AppResult<Vec<Definition>> {
-    Ok(vec![pastille::definition(state)?])
+    Ok(vec![pastille::definition(state)?, gestes::definition()])
 }
 
 pub fn definition(state: &AppState, id: &str) -> AppResult<Definition> {
     if id == pastille::ID {
         return pastille::definition(state);
+    }
+    if id == gestes::ID {
+        return Ok(gestes::definition());
     }
     Err(AppError::new(format!("Aucune décision apprise « {id} » : `alfred learned_decisions` les liste.")))
 }
@@ -98,8 +102,11 @@ fn store(state: &AppState, id: &str) -> AppResult<Store> {
     Store::open(&state.space()?.root, id)
 }
 
-/// Les exemples de départ d’une décision (`depart.rs`) : seul l’aiguilleur en a aujourd’hui.
+/// Les exemples de départ d’une décision : ceux de l’aiguilleur (`depart.rs`), ceux des gestes de la voix (`gestes.rs`).
 fn starts(state: &AppState, id: &str) -> AppResult<Vec<Example>> {
+    if id == gestes::ID {
+        return Ok(gestes::starts());
+    }
     if id != pastille::ID {
         return Ok(Vec::new());
     }
@@ -213,6 +220,8 @@ pub struct Decided {
     pub examples: usize,
     pub min_examples: usize,
     pub shadow: bool,
+    /// La tête apprise a répondu, et sa calibration vaut.
+    pub served: bool,
     pub ms: u64,
 }
 
@@ -224,6 +233,20 @@ impl Decided {
 
 fn probabilities(labels: &[String], probs: &[f64]) -> serde_json::Map<String, Value> {
     labels.iter().zip(probs).map(|(label, p)| (label.clone(), json!((p * 1e4).round() / 1e4))).collect()
+}
+
+/// La tête manque, ou a appris une autre question, d’autres choix ou d’autres exemples de départ.
+fn outdated(state: &AppState, id: &str, trained: Option<&Trained>, current: &Asked) -> bool {
+    trained.is_none_or(|trained| trained.asked != *current || starts(state, id).is_ok_and(|starts| trained.report.start_key != start_key(&starts)))
+}
+
+/// Apprend en arrière-plan ce qui manque à une décision, avant qu’on en ait besoin.
+pub fn refresh(state: &AppState, id: &str) -> AppResult<()> {
+    let current = definition(state, id)?.asked();
+    if outdated(state, id, trained(state, id)?.as_deref(), &current) {
+        schedule_fit(state, id);
+    }
+    Ok(())
 }
 
 /// Décide `text` avec la décision `id`. Bloquant (lecture par le processus du modèle) : jamais sur le fil de la
@@ -244,8 +267,7 @@ pub fn decide(state: &AppState, id: &str, text: &str) -> AppResult<Decided> {
     // La tête décide avec la question exacte sur laquelle elle a appris, si les choix n’ont pas changé.
     let usable = trained.as_ref().filter(|trained| trained.asked.labels == labels);
     let asked = usable.map_or_else(|| current.clone(), |trained| trained.asked.clone());
-    let starts_changed = || starts(state, id).is_ok_and(|starts| trained.as_ref().is_some_and(|trained| trained.report.start_key != start_key(&starts)));
-    if trained.is_none() || usable.is_some_and(|trained| trained.asked != current) || (trained.is_some() && usable.is_none()) || starts_changed() {
+    if outdated(state, id, trained.as_deref(), &current) {
         schedule_fit(state, id);
     }
     let key = store::read_key(&asked, text);
@@ -305,6 +327,7 @@ pub fn decide(state: &AppState, id: &str, text: &str) -> AppResult<Decided> {
         examples,
         min_examples,
         shadow,
+        served: usable.is_some_and(|trained| trained.head.is_some() && trained.calibration.is_some() && trained.report.served && !trained.report.shadow),
         ms: started.elapsed().as_millis() as u64,
     };
     predictions().insert(
@@ -431,7 +454,16 @@ pub fn fit(state: &AppState, id: &str) -> AppResult<Report> {
     let starts = starts(state, id)?;
     let all = store::current(&[starts.clone(), store.examples()?].concat());
     let (active, set_aside): (Vec<Example>, Vec<Example>) = all.into_iter().partition(|example| labels.contains(&example.label));
-    let active: Vec<Example> = active.into_iter().rev().take(MAX_EXAMPLES).collect::<Vec<_>>().into_iter().rev().collect();
+    // Les exemples de départ restent : ils couvrent chaque choix. Parmi les vrais, les plus récents.
+    let mut dropped = active.iter().filter(|example| example.source != Source::Depart).count().saturating_sub(MAX_EXAMPLES);
+    let active: Vec<Example> = active
+        .into_iter()
+        .filter(|example| {
+            let drops = dropped > 0 && example.source != Source::Depart;
+            dropped -= usize::from(drops);
+            !drops
+        })
+        .collect();
     let min_examples = calibrate::min_rows(labels.len());
     let mut report = Report {
         examples: active.len(),

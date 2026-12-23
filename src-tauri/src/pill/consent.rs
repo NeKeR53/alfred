@@ -68,7 +68,7 @@ const POLITE: &[&str] = &[
 ];
 
 /// Mots d’une phrase, sans accents, ponctuation ni majuscules.
-fn plain(text: &str) -> Vec<String> {
+pub(super) fn plain(text: &str) -> Vec<String> {
     let fold = |c: char| match c {
         'à' | 'á' | 'â' | 'ä' | 'ã' => 'a',
         'è' | 'é' | 'ê' | 'ë' => 'e',
@@ -125,6 +125,127 @@ pub fn allows(text: &str) -> bool {
 /// « Refuse », « non » : la phrase entière refuse l’autorisation demandée.
 pub fn denies(text: &str) -> bool {
     refuses(text) || whole(text, &[DENY], &[POLITE])
+}
+
+/// Négations, réserves et conditions : un geste n’est pas voulu, ou pas maintenant. Sans accents, dans les cinq langues ;
+/// les formes d’une transcription abîmée (« pa », « nan ») comprises.
+const RESERVES: &[&str] = &[
+    // Français
+    "pas", "pa", "ne", "n", "non", "nan", "nope", "jamais", "rien", "plus", "sans", "aucun", "aucune", "personne", "ni", "mais", "sauf",
+    "attends", "attend", "attendez", "attendre", "minute", "sinon", "si", "arrete", "stop", "annule", "laisse", "oublie", "presque",
+    "crois", "penses", "avis", "est ce", "pourquoi", "comment", "combien", "quand", "lorsque",
+    // Anglais
+    "not", "don", "dont", "never", "no", "nothing", "without", "none", "nobody", "but", "except", "wait", "hold", "until", "till",
+    "when", "if", "unless", "maybe", "almost", "cancel", "forget", "should", "why", "how", "what", "who",
+    // Allemand
+    "nicht", "nich", "nie", "niemals", "nein", "kein", "keine", "keinen", "nichts", "ohne", "aber", "ausser", "warte", "warten",
+    "moment", "wenn", "falls", "vielleicht", "fast", "soll", "sollen", "sollte", "warum", "wann",
+    // Espagnol
+    "nunca", "jamas", "nada", "nadie", "sin", "pero", "salvo", "excepto", "espera", "espere", "cuando", "tal vez", "quizas", "casi",
+    "por que",
+    // Italien
+    "mai", "niente", "nulla", "nessuno", "senza", "ma", "tranne", "aspetta", "aspetti", "se", "quando", "forse", "quasi", "perche",
+];
+
+/// Mots qui changent ou déplacent un geste : un moment, un destinataire, un ajout, une autre chose.
+const MOVES: &[&str] = &[
+    // Français
+    "faut", "seconde", "abord", "avant", "apres", "des", "ou", "plutot", "aussi", "encore", "puis", "ensuite", "tard", "demain", "soir",
+    "matin", "midi", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche", "heure", "heures", "h", "semaine", "mois",
+    "a", "au", "aux", "chez", "avec", "et", "copie", "change", "changer", "modifie", "ajoute", "ajouter", "enleve", "retire", "remplace",
+    "corrige", "mets", "qui", "quoi", "que", "sur", "peut", "voir", "relire", "brouillon", "test", "irait", "serait", "pourrait",
+    "aurait", "autre", "envoie moi", "envoyez moi", "supprime",
+    // Anglais
+    "before", "after", "first", "later", "tomorrow", "tonight", "morning", "evening", "monday", "tuesday", "wednesday", "thursday",
+    "friday", "saturday", "sunday", "to", "also", "and", "add", "remove", "replace", "edit", "instead", "with", "could", "would", "or",
+    "send me",
+    // Allemand
+    "erst", "bevor", "nach", "spater", "morgen", "heute", "abend", "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag",
+    "sonntag", "uhr", "auch", "und", "oder", "zu", "zum", "zur", "andere", "andern", "statt", "lieber", "mit", "mir", "wer", "wie",
+    // Espagnol (« y » manque : c’est aussi « vas-y »)
+    "antes", "despues", "luego", "manana", "noche", "tarde", "lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo",
+    "tambien", "o", "al", "para", "cambia", "anade", "quita", "con", "quien", "como", "mandame", "enviame",
+    // Italien
+    "prima", "dopo", "poi", "domani", "stasera", "sera", "lunedi", "martedi", "mercoledi", "giovedi", "venerdi", "sabato", "domenica",
+    "anche", "e", "ad", "ai", "alla", "allo", "agli", "togli", "aggiungi", "chi", "come", "mandami", "inviami",
+];
+
+/// Les accords de `GO` qui disent de le faire ; un simple « oui » au milieu d’une phrase ne suffit pas.
+const SENDS: &[&str] = &[
+    "vas y", "allez y", "confirme", "valide", "envoie", "envoyez", "envoyer", "do it", "confirm", "send", "los", "abschicken",
+    "schicken", "senden", "absenden", "adelante", "hazlo", "confirma", "confirmo", "envia", "envialo", "enviala", "enviar", "enviarlo",
+    "mandalo", "mandala", "vai", "procedi", "fallo", "conferma", "confermo", "invia", "invialo", "inviala", "inviare", "inviarlo",
+];
+
+/// Verbes et tours qui font partir, en plus de `GO`. Sans l’un d’eux, « super, merci » n’accorde rien.
+const ACTS: &[&str] = &[
+    "lance", "balance", "expedie", "partir", "part", "parti", "vazy", "pars", "publie", "publier", "fais", "fait", "faire", "y va", "y aller",
+    "feu vert", "envoi", "procede", "execute", "poste",
+    "ship", "go", "launch", "publish", "post", "out",
+    "raus", "losschicken", "mach", "schick", "schicke", "sende", "leg los", "ab",
+    "manda", "lanza", "publica", "haz", "salga", "despacha",
+    "spedisci", "spediscilo", "pubblica", "parti", "partire", "fai", "lancia", "mandalo",
+];
+
+/// Mots d’approbation, sans effet sur le sens d’un accord.
+const FINE: &[&str] = &[
+    "c", "ca", "cela", "est", "bon", "bonne", "bien", "tout", "tres", "super", "parfait", "parfaite", "nickel", "impeccable", "genial",
+    "top", "exactement", "voila", "roule", "marche", "me", "va", "convient", "semble", "je", "suis", "on", "peut", "tu", "peux", "vous",
+    "pouvez", "le", "la", "les", "l", "comme", "tel", "tels", "telle", "quel", "quels", "quelle", "allez", "alors", "moi", "pour", "mail",
+    "message", "hop", "bah", "ben", "eh", "maintenant", "tout de suite", "suite", "direct", "directement", "ok", "d", "accord", "ce", "cet", "cette",
+    "good", "great", "perfect", "fine", "looks", "sounds", "all", "it", "that", "this", "them", "is", "s", "i", "m", "just", "now", "you",
+    "can", "please", "right", "for", "the", "ready", "sure", "of", "course", "email",
+    "gut", "passt", "so", "perfekt", "alles", "klar", "dann", "jetzt", "bitte", "einverstanden", "es", "das", "die", "den", "du", "kannst",
+    "sie", "konnen", "ist", "sieht", "aus", "gerne",
+    "esta", "perfecto", "correcto", "venga", "claro", "lo", "ya", "puedes", "puede", "todo", "ahora", "el", "correo", "mensaje",
+    "bene", "benissimo", "perfetto", "ottimo", "dai", "pure", "puoi", "puo", "tutto", "certo", "adesso", "ora", "il", "messaggio",
+];
+
+/// « Sì » et « sí » : un oui, jamais le « si » d’une condition. « È » : « est », jamais « et ».
+fn spelled(text: &str) -> String {
+    let said = |word: &str| match word {
+        "sì" | "sí" => "oui".to_string(),
+        "è" => "est".to_string(),
+        other => other.to_string(),
+    };
+    text.to_lowercase().split(|c: char| !c.is_alphanumeric()).map(said).collect::<Vec<_>>().join(" ")
+}
+
+fn holds(words: &[String], lists: &[&[&str]]) -> bool {
+    lists.iter().flat_map(|list| list.iter()).any(|held| {
+        let held: Vec<&str> = held.split(' ').collect();
+        words.windows(held.len()).any(|window| window.iter().zip(&held).all(|(word, held)| word == held))
+    })
+}
+
+/// Une question, une négation, une réserve ou une condition : aucun geste ne se fait sur ces mots. `chosen` : les mots
+/// du bouton ou du choix nommé, qui ne comptent pas (« Pas maintenant »).
+pub fn reserved(text: &str, chosen: &str) -> bool {
+    let chosen = plain(chosen);
+    let words: Vec<String> = plain(&spelled(text)).into_iter().filter(|word| !chosen.contains(word)).collect();
+    text.contains(['?', '？', '¿']) || holds(&words, &[RESERVES])
+}
+
+/// Un accord que Laya lit ne vaut que si rien ne le retient, ne le change ni ne le déplace, et si chaque mot est déjà
+/// connu dans un accord : ceux des règles, des exemples (`known`) et du bouton (`label`). Il faut au moins un mot qui
+/// fait partir. Un nombre, un nom, un mot jamais entendu : à l’agent.
+pub fn may_agree(text: &str, known: &std::collections::HashSet<String>, label: &str) -> bool {
+    let words = plain(text);
+    let label = plain(label);
+    let ruled = |word: &String| [GO, WITH, POLITE, ACTS, FINE].iter().flat_map(|list| list.iter()).any(|phrase| phrase.split(' ').any(|part| part == word));
+    let free: Vec<String> = plain(&spelled(text)).into_iter().filter(|word| !label.contains(word)).collect();
+    !words.is_empty()
+        && words.len() <= 14
+        && !text.contains(['?', '？', '¿'])
+        && !holds(&plain(&spelled(text)), &[RESERVES])
+        && !holds(&free, &[MOVES])
+        && (holds(&words, &[SENDS, ACTS]) || (!label.is_empty() && words.windows(label.len()).any(|window| window == label)))
+        && words.iter().all(|word| !word.chars().any(|c| c.is_ascii_digit()) && (known.contains(word) || label.contains(word) || ruled(word)))
+}
+
+/// Les mots des accords connus, pour [`may_agree`].
+pub fn vocabulary<'a>(agreements: impl Iterator<Item = &'a str>) -> std::collections::HashSet<String> {
+    agreements.flat_map(plain).collect()
 }
 
 #[cfg(test)]

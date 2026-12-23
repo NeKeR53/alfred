@@ -1635,6 +1635,7 @@
   "Publication du module {name} v{version} sur {0}",
   "Publication trop longue : 64 Kio au plus par appel.",
   "Python de Kokoro",
+  "Que veut l’utilisateur pour ce qui est affiché dans la pastille ?",
   "Question « {id} » : {MAX_OPTIONS} choix au plus (moins de 20 de préférence).",
   "Question « {id} » : `choices` attend une liste de choix.",
   "Question « {id} » : `question` est le texte de la question.",

@@ -207,6 +207,8 @@ Lecture :
 
 ### Conclusion
 
+Dépassée le 2026-12-23 pour les phrases libres : voir § 8. Les règles restent la première lecture.
+
 **Des règles, pas Laya.** Les phrases d’affichage sont courtes et fermées. Les règles sont sûres, testables, et
 identiques sur macOS et Windows. Laya ajoute de l’erreur sans rien gagner. Les manques se comblent en étendant les
 règles :
@@ -382,6 +384,27 @@ Alfred, et pour chaque agent des demandes écrites par Alfred d’après sa fich
 Le repli tiré des fiches apprend le style plus que le sujet : une phrase de fiche va à l’agent, une phrase dite va à
 Alfred. Il ne route donc jamais seul vers un agent ; il ne sert qu’à reconnaître ce qui est à Alfred. Avec 16 exemples
 écrits, « Lis-moi mes derniers mails » part seule chez Gmail (0,92) ; avec 10, elle reste à revoir (0,81).
+
+## 8. Les gestes de la voix (2026-12-23)
+
+Décision `pastille/geste` (AP-110) : neuf gestes, 659 phrases de départ en cinq langues (`gestes_depart.json`). Mesure avec le
+même partage et la même calibration que dans Alfred, sur les phrases que les règles ne lisent pas.
+
+| Mesure | Jeu d’essai (réglages) | Jeu de vérification (jamais vu) |
+|---|---|---|
+| Geste juste, hors pièges | 185/215 | 80/87 |
+| Gestes faits sans agent (seuil 0,6) | 129/161 | 63/73 |
+| Gestes faux | 5, dont 0 accord | 0 |
+| Pièges : accords à tort | 0/91 | 0/58 |
+| Vrais accords faits | 26/38 | 15/18 |
+
+- **Laya seule ne suffit pas pour un accord.** Elle lit « parfait, envoie-le lundi » comme un accord à 98 %, « parfait mais envoie
+  pas » à 96 %. Le contrôle en code (`consent::may_agree`) retient ces phrases. Un accord demande les deux.
+- **Seuils** : 0,7 pour un accord, 0,6 pour les autres gestes, sur la probabilité calibrée.
+- **Moins d’exemples** (70 %) : 78/87 justes, mais 2 gestes faux. Les 659 restent.
+- **Temps** (Mac M5 Pro) : lecture de 53 à 59 ms sur Metal ; 305 ms en médiane sur processeur seul, 1,4 s au 95e centile Mac
+  chargé. Au premier usage, apprendre prend environ 45 s sur Metal, en arrière-plan. Windows n’est pas mesuré.
+- Refaire la mesure : `cargo test --lib laya_reads_the_gestures -- --ignored`, avec les variables de l’annexe B.
 
 ## Questions pour Alexandre
 
