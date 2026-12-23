@@ -119,20 +119,21 @@ export function settingsEntries(t: AlfredMessages): Record<string, SettingsSearc
       entry("sauvegardes/copy", rubrics.backups.addDisk),
     ],
     espaces: [
-      entry("espaces/spaces", t.space.create),
-      entry("espaces/spaces", t.space.openOther),
-      entry("close", t.space.close),
-      entry("welcome", rubrics.spaces.welcome),
+      entry("espaces/spaces", rubrics.spaces.create),
+      entry("espaces/spaces", rubrics.spaces.openFolder),
+      entry("espaces/spaces", rubrics.spaces.yours),
     ],
     systeme: [
-      entry("keepOnClose", rubrics.background.keepOnClose),
-      entry("launchAtLogin", rubrics.background.launchAtLogin),
-      entry("systeme/profile", rubrics.labels.profile),
+      entry("keepOnClose", rubrics.background.whenClosed),
+      entry("launchAtLogin", rubrics.background.whenStarting),
+      entry("profile", t.settings.profile.title, [t.settings.profile.creator]),
+      entry("systeme/welcome", rubrics.background.welcome),
     ],
     atelier: [
-      entry("atelier/text-editor", agents.editor.title),
-      entry("monitor", rubrics.diagnostic.monitor),
-      entry("atelier/history", t.space.historyTitle),
+      entry("editor", agents.editor.title),
+      entry("atelier/history", rubrics.workshop.changes, [t.space.historyTitle]),
+      entry("atelier/text-editor", rubrics.diagnostic.monitor),
+      entry("atelier/text-editor", rubrics.diagnostic.copy),
     ],
   };
 }

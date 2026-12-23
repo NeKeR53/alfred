@@ -36,7 +36,7 @@ it("profil utilisateur : Alfred et ses pages, sans Plugins ni Activité ; Créat
   await user.click(screen.getByRole("button", { name: "Réglages" }));
   const settings = await screen.findByRole("dialog", { name: "Réglages" });
   await user.click(within(settings).getByRole("button", { name: "Système" }));
-  await user.click(await within(settings).findByRole("radio", { name: /Créateur/ }));
+  await user.click(await within(settings).findByRole("radio", { name: "Mes pages, et en créer" }));
   expect(useShell.getState().profile).toBe("creator");
   expect(
     backend.calls.some((call) => call.command === "settings.set" && JSON.stringify(call.args).includes("creator")),

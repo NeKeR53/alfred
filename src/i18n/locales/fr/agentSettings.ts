@@ -36,15 +36,11 @@ export const agentSettings = {
   pause: "Il repart à neuf, avec sa mémoire, après une pause de",
   hours: (count: number) => `${count} h`,
   editor: {
+    command: "Une commande",
+    title: "Ouvrir les dossiers dans",
     missingCommand: "Saisissez la commande de lancement de l’éditeur.",
     missingPlaceholder: (placeholder: string) => `Ajoutez ${placeholder} pour transmettre le dossier à l’éditeur.`,
     unclosedQuote: "Fermez les guillemets de la commande de l’éditeur.",
-    title: "Éditeur de texte",
-    description: "Ouvre le dossier de travail d’une conversation depuis la barre de la page Agent.",
-    enable: "Activer l’éditeur de texte",
-    command: "Commande de lancement",
-    commandDescription: (placeholder: string) =>
-      `Insérez ${placeholder} à l’endroit où le dossier doit être transmis. Les guillemets sont nécessaires si le chemin contient des espaces.`,
   },
   model: {
     notSecret: "Pas un modèle secret : estampillez-le dans Réglages › Modèles.",

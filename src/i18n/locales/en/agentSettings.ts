@@ -37,15 +37,11 @@ export const agentSettings: typeof reference = {
   pause: "It starts afresh, with its memory, after a break of",
   hours: (count: number) => `${count} h`,
   editor: {
+    command: "A command",
+    title: "Open folders in",
     missingCommand: "Enter the command that starts the editor.",
     missingPlaceholder: (placeholder: string) => `Add ${placeholder} to pass the folder to the editor.`,
     unclosedQuote: "Close the quotes in the editor command.",
-    title: "Text editor",
-    description: "Opens the working folder of a conversation from the Agent page bar.",
-    enable: "Turn on the text editor",
-    command: "Launch command",
-    commandDescription: (placeholder: string) =>
-      `Insert ${placeholder} where the folder must be passed. Quotes are needed if the path contains spaces.`,
   },
   model: {
     notSecret: "Not a secret model: mark it in Settings › Models.",

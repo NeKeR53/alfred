@@ -1,13 +1,16 @@
 /**
- * Rubriques « Espaces de travail » et « Historique des réglages » des Réglages, décrites par données pour
- * `SettingsPage` de Socle (îlots, 3.11) : les espaces de travail de l’utilisateur, puis, sous « Avancé », les
- * versions de `alfred.json` dans l’historique git.
+ * Réglages › Espaces : les espaces de travail de l’utilisateur, dessinés en dossiers. Et « Derniers changements » de
+ * Réglages › Atelier : les versions de `alfred.json` dans l’historique git.
  */
-import { ArrowRightLeft, Folder, FolderOpen, FolderSearch, History, Pencil, Plus, Undo2, type X } from "lucide-react";
+import { Folder, FolderOpen, History, Plus, Trash2, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
+  Button,
   EmptyState,
+  type FolderCard,
+  FolderCards,
+  IconButton,
   Modal,
   type SettingsSection,
   Skeleton,
@@ -20,13 +23,15 @@ import { type AlfredMessages, useT } from "../../i18n";
 import { formatNumber, formatDate as formatWith } from "../../i18n/format";
 import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent } from "../../lib/native";
-import type { Commit, Snapshot } from "../../lib/types";
+import type { Commit } from "../../lib/types";
 import { onCoreCatchUp } from "../../shell/coreLag";
+import { listIcon } from "../../shell/icons";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { startWelcome } from "../../shell/welcome/store";
-import { spaceList, useSpaceActions } from "./spaceActions";
+import type { RubricView } from "../../shell/types";
+import { moduleHue, moduleTile } from "../modules/moduleTile";
+import { parentName, spaceList, useSpaceActions } from "./spaceActions";
 
 export interface Grant {
   /** `page:module/page`, `function:module/fonction` ou `function:module/*`. */
@@ -36,17 +41,8 @@ export interface Grant {
   grantedAt: string;
 }
 
-const icon = (Icon: typeof X) => <Icon size={16} aria-hidden="true" />;
-
 function formatDate(iso: string): string {
   return formatWith(iso, { dateStyle: "medium", timeStyle: "short" });
-}
-
-/** Nom du gestionnaire de fichiers du système, pour le libellé de l’action. */
-function fileManager(t: AlfredMessages, platform: string | undefined): string {
-  if (platform === "macos") return t.space.fileManager.macos;
-  if (platform === "windows") return t.space.fileManager.windows;
-  return t.space.fileManager.other;
 }
 
 /**
@@ -113,14 +109,6 @@ export function useList<Item>(
   return { items, error, loading, reload: load };
 }
 
-/** « Ouvert le 17 novembre 2026 à 21:58 » ; rien quand la date manque. */
-function openedLabel(t: AlfredMessages, iso: string): string | null {
-  const date = new Date(iso);
-  return iso && !Number.isNaN(date.getTime())
-    ? t.space.openedOn(formatWith(date, { dateStyle: "long", timeStyle: "short" }))
-    : null;
-}
-
 /** Squelette d’une section en cours de chargement. */
 export function LoadingRows({ label, rows = 2 }: { label: string; rows?: number }) {
   return (
@@ -133,149 +121,118 @@ export function LoadingRows({ label, rows = 2 }: { label: string; rows?: number 
   );
 }
 
+/** Cinq tuiles tiennent dans un dossier dessiné. */
+const SHOWN_MODULES = 5;
+
 /**
- * Tous les espaces de travail de l’utilisateur, l’ouvert marqué : l’ouvrir, le renommer, l’afficher dans le
- * gestionnaire de fichiers, le supprimer (de la liste, et à la corbeille si on le coche). En tête, ouvrir un autre
- * dossier ou créer un espace. Le chemin complet ne s’affiche pas : « Afficher dans le Finder » y mène.
+ * Rubrique « Espaces » : un dossier par espace connu, l’ouvert d’abord, avec ses modules. Un clic l’ouvre ; son nom se
+ * change sur place. Le contenu d’un espace fermé n’est pas lu : son dossier est vide.
+ *
+ * Chargement : la liste est en mémoire dès le démarrage ; aucune requête, donc rien à attendre d’un disque muet.
  */
-function useSpacesSections(snapshot: Snapshot | null): SettingsSection[] {
+export function useSpacesRubric(): RubricView {
   const t = useT();
   const r = t.rubrics.spaces;
-  const recent = useShell((state) => state.recentSpaces);
-  const platform = useShell((state) => state.info?.platform);
-  const closeSpace = useShell((state) => state.closeSpace);
-  const actions = useSpaceActions();
-  const spaces = snapshot ? spaceList(recent, snapshot) : [];
-
-  const reveal = async (path: string) => {
-    try {
-      await invoke("files.reveal", { path });
-    } catch (failure) {
-      notify({ title: t.space.folderNotShown, description: errorMessage(failure), tone: "error" });
-    }
-  };
-
-  const close = async () => {
-    try {
-      await closeSpace();
-    } catch (failure) {
-      notify({ title: t.space.notClosed, description: errorMessage(failure), tone: "error" });
-    }
-  };
-
-  return [
-    {
-      id: "spaces",
-      title: r.yours,
-      statusColumn: true,
-      actions: [
-        {
-          id: "open-other",
-          label: t.space.openOther,
-          icon: icon(FolderOpen),
-          isDisabled: actions.busy,
-          onPress: actions.openOther,
-        },
-        {
-          id: "create",
-          label: t.space.create,
-          icon: icon(Plus),
-          primary: true,
-          isDisabled: actions.busy,
-          onPress: actions.create,
-        },
-      ],
-      settings: spaces.map((space) => {
-        const current = space.path === snapshot?.path;
-        const opened = current ? null : openedLabel(t, space.openedAt);
-        return {
-          id: `space:${space.path}`,
-          type: "item" as const,
-          label: space.name,
-          description: opened ?? undefined,
-          icon: icon(Folder),
-          hue: current ? ("blue" as const) : ("steel" as const),
-          tags: current ? [{ label: t.space.opened, tone: "success" as const }] : undefined,
-          actions: [
-            {
-              id: "open",
-              label: t.space.open,
-              icon: icon(ArrowRightLeft),
-              isHidden: current,
-              isDisabled: actions.busy,
-              onPress: () => actions.open(space.path, undefined, true),
-            },
-            { id: "rename", label: t.space.rename, icon: icon(Pencil), onPress: () => actions.rename(space) },
-            {
-              id: "reveal",
-              label: t.space.revealIn(fileManager(t, platform)),
-              icon: icon(FolderSearch),
-              onPress: () => reveal(space.path),
-            },
-            // La confirmation, avec la case « corbeille », est celle de `remove`.
-            { id: "remove", label: t.space.remove, isDisabled: actions.busy, onPress: () => actions.remove(space) },
-          ],
-        };
-      }),
-      content: actions.elements,
-    },
-    {
-      id: "leave",
-      title: r.leave,
-      settings: [
-        {
-          id: "close",
-          type: "action",
-          label: t.space.close,
-          description: t.space.closeDescription,
-          action: {
-            id: "close",
-            label: r.closeNamed(snapshot?.name ?? ""),
-            isDisabled: actions.busy,
-            confirm: {
-              title: t.space.closeTitle(snapshot?.name ?? ""),
-              message: t.space.closeMessage,
-              confirmLabel: t.space.close,
-            },
-            onPress: close,
-          },
-        },
-        {
-          id: "welcome",
-          type: "action",
-          label: r.welcome,
-          description: r.welcomeDescription,
-          action: { id: "welcome", label: r.welcome, onPress: () => startWelcome(true) },
-        },
-      ],
-    },
-  ];
-}
-
-/** L’interface d’abord (CLAUDE.md) : sans réponse du cœur, chaque section garde son titre et attend l’espace. */
-function waitingForSpace(t: AlfredMessages, sections: SettingsSection[]): SettingsSection[] {
-  return sections
-    .filter((section) => section.title)
-    .map((section) => ({
-      id: section.id,
-      title: section.title,
-      content: <LoadingRows label={t.space.loadingSection(section.title ?? "")} rows={2} />,
-    }));
-}
-
-const noSpace = (t: AlfredMessages): SettingsSection => ({
-  id: "none",
-  content: <EmptyState title={t.space.noSpace} description={t.space.noSpaceHint} />,
-});
-
-/** Rubrique « Espaces de travail » : la liste, puis fermer l’espace ou revoir l’accueil. */
-export function useSpacesRubric(): SettingsSection[] {
-  const t = useT();
   const snapshot = useShell((state) => state.snapshot);
-  const sections = useSpacesSections(snapshot ?? null);
-  if (snapshot === undefined) return waitingForSpace(t, sections);
-  if (snapshot === null) return [noSpace(t)];
-  return sections;
+  const recent = useShell((state) => state.recentSpaces);
+  const actions = useSpaceActions();
+  const spaces = spaceList(recent, snapshot);
+
+  const reveal = (path: string) =>
+    void invoke("files.reveal", { path }).catch((failure) =>
+      notify({ title: t.space.folderNotShown, description: errorMessage(failure), tone: "error" }),
+    );
+
+  const folders = spaces.map((space): FolderCard => {
+    const isCurrent = space.path === snapshot?.path;
+    return {
+      id: space.path,
+      label: space.name,
+      detail: parentName(space.path),
+      hue: moduleHue(space.path),
+      isCurrent,
+      contents: isCurrent
+        ? snapshot.modules
+            .filter((module) => !module.hidden)
+            .slice(0, SHOWN_MODULES)
+            .map((module) => ({
+              id: module.id,
+              label: module.name || module.id,
+              ...moduleTile(module.id, snapshot.sections),
+            }))
+        : [],
+      onOpen: () => {
+        if (!isCurrent && !actions.busy) void actions.open(space.path, undefined, true);
+      },
+      onRename: (name) => actions.rename(space, name),
+      actions: (
+        <>
+          {isCurrent ? (
+            <Button aria-label={r.closeNamed(space.name)} isDisabled={actions.busy} onPress={actions.close}>
+              {t.common.close}
+            </Button>
+          ) : (
+            <Button
+              aria-label={r.openNamed(space.name)}
+              isDisabled={actions.busy}
+              onPress={() => void actions.open(space.path, undefined, true)}
+            >
+              {t.space.open}
+            </Button>
+          )}
+          <IconButton icon={listIcon(Folder)} label={r.showFolder(space.name)} onPress={() => reveal(space.path)} />
+          {/* La confirmation, avec la case « corbeille », est celle de `remove`. */}
+          {isCurrent ? null : (
+            <IconButton
+              icon={listIcon(Trash2)}
+              label={r.remove(space.name)}
+              isDisabled={actions.busy}
+              onPress={() => actions.remove(space)}
+            />
+          )}
+        </>
+      ),
+    };
+  });
+  // L’espace ouvert d’abord ; les autres gardent l’ordre des dernières ouvertures.
+  folders.sort((a, b) => Number(b.isCurrent) - Number(a.isCurrent));
+
+  return {
+    actions: [
+      {
+        id: "open-other",
+        label: r.openFolder,
+        icon: listIcon(FolderOpen),
+        isDisabled: actions.busy,
+        onPress: actions.openOther,
+      },
+      {
+        id: "create",
+        label: r.create,
+        icon: listIcon(Plus),
+        primary: true,
+        isDisabled: actions.busy,
+        onPress: actions.create,
+      },
+    ],
+    sections: [
+      {
+        id: "spaces",
+        content: (
+          <>
+            {folders.length ? (
+              <FolderCards label={r.yours} folders={folders} />
+            ) : snapshot === undefined ? (
+              <LoadingRows label={t.space.loadingSection(r.yours)} />
+            ) : (
+              <EmptyState icon={<FolderOpen aria-hidden="true" />} title={r.none} />
+            )}
+            {actions.elements}
+          </>
+        ),
+      },
+    ],
+  };
 }
 
 export { useAppearanceSections } from "./AppearanceSettings";
@@ -284,10 +241,6 @@ export { useAppearanceSections } from "./AppearanceSettings";
 const RECENT = 5;
 
 const count = (value: number) => formatNumber(value);
-
-function commitDescription(t: AlfredMessages, commit: Commit) {
-  return `${formatDate(commit.date)} · ${t.space.files(count(commit.files.length), commit.files.length)}`;
-}
 
 type CommitRow = Commit & { when: string; files_: string };
 
@@ -307,8 +260,9 @@ const SETTINGS_FILE = "alfred.json";
  * Historique des réglages : les commits de l’utilisateur qui ont touché alfred.json, lus dans son dépôt git sans rien
  * y écrire. « Revenir à la version d’avant » remet le contenu d’avant un commit dans le fichier, sans commit.
  */
-function useHistorySection(snapshot: Snapshot | null): SettingsSection {
+export function useHistorySection(): SettingsSection {
   const t = useT();
+  const snapshot = useShell((state) => state.snapshot);
   const history = useList<Commit>(
     "space.history",
     { limit: 50, path: SETTINGS_FILE },
@@ -344,7 +298,7 @@ function useHistorySection(snapshot: Snapshot | null): SettingsSection {
 
   return {
     id: "history",
-    title: t.space.historyTitle,
+    title: t.rubrics.workshop.changes,
     hint: t.space.historyDescription(SETTINGS_FILE),
     // « Tout voir » n’existe qu’au-delà des derniers commits : sans action, la barre d’actions n’est pas montée.
     actions:
@@ -353,7 +307,7 @@ function useHistorySection(snapshot: Snapshot | null): SettingsSection {
             {
               id: "all",
               label: t.common.seeAll(count(items.length)),
-              icon: icon(History),
+              icon: listIcon(History),
               onPress: () => setAll(true),
             },
           ]
@@ -363,12 +317,14 @@ function useHistorySection(snapshot: Snapshot | null): SettingsSection {
       id: commit.id,
       type: "item" as const,
       label: commit.message,
-      description: commitDescription(t, commit),
+      icon: listIcon(History),
+      status: { text: formatDate(commit.date) },
       actions: [
         {
           id: "undo",
-          label: t.space.undo,
-          icon: icon(Undo2),
+          label: t.rubrics.workshop.undo,
+          icon: listIcon(Undo2),
+          primary: true,
           confirm: confirmation(commit),
           onPress: () => undo(commit),
         },
@@ -404,7 +360,7 @@ function useHistorySection(snapshot: Snapshot | null): SettingsSection {
                 density="compact"
                 rowActions={(commit) => [
                   {
-                    icon: icon(Undo2),
+                    icon: listIcon(Undo2),
                     label: t.space.undoNamed(commit.message),
                     onPress: () =>
                       void confirm(confirmation(commit)).then((accepted) => (accepted ? undo(commit) : undefined)),
@@ -416,14 +372,4 @@ function useHistorySection(snapshot: Snapshot | null): SettingsSection {
         </>
       ) : undefined,
   };
-}
-
-/** Rubrique « Historique des réglages » (Avancé) : les versions de `alfred.json` dans l’historique git. */
-export function useHistoryRubric(): SettingsSection[] {
-  const t = useT();
-  const snapshot = useShell((state) => state.snapshot);
-  const history = useHistorySection(snapshot ?? null);
-  if (snapshot === undefined) return waitingForSpace(t, [history]);
-  if (snapshot === null) return [noSpace(t)];
-  return [history];
 }

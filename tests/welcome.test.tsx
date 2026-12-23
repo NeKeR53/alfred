@@ -232,15 +232,15 @@ it("le dernier espace fermé : la version courte, créer ou ouvrir, avec les esp
   expect(backend.lastCall("space.open")).toEqual({ path: "/Users/lea/Maison", existing: true });
 });
 
-it("relancé depuis Réglages › Espaces : garder l’espace ouvert, puis revenir à Alfred", async () => {
+it("relancé depuis Réglages › Système : garder l’espace ouvert, puis revenir à Alfred", async () => {
   const backend = new FakeBackend().withSpace("/Users/lea/Maison", "Maison", []).install();
   const user = userEvent.setup();
   render(<App />);
   await findShellNavigation();
   await user.click(screen.getByRole("button", { name: "Réglages" }));
   const settings = await screen.findByRole("dialog", { name: "Réglages" });
-  // Les Réglages s’ouvrent sur « Premiers pas » ; l’accueil se revoit depuis Espaces.
-  await user.click(within(settings).getByRole("button", { name: "Espaces" }));
+  // Les Réglages s’ouvrent sur « Premiers pas » ; l’accueil se revoit depuis Système.
+  await user.click(within(settings).getByRole("button", { name: "Système" }));
   await user.click(await within(settings).findByRole("button", { name: "Revoir l’accueil" }));
 
   expect(screen.getByRole("heading", { name: "Bonjour, je suis Alfred" })).toBeVisible();

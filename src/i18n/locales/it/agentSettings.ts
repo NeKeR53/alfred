@@ -38,15 +38,11 @@ export const agentSettings: typeof reference = {
   pause: "Riparte da zero, con la sua memoria, dopo una pausa di",
   hours: (count: number) => `${count} h`,
   editor: {
+    command: "Un comando",
+    title: "Aprire le cartelle in",
     missingCommand: "Inserisci il comando che avvia l’editor.",
     missingPlaceholder: (placeholder: string) => `Aggiungi ${placeholder} per passare la cartella all’editor.`,
     unclosedQuote: "Chiudi le virgolette del comando dell’editor.",
-    title: "Editor di testo",
-    description: "Apre la cartella di lavoro di una conversazione dalla barra della pagina Agente.",
-    enable: "Attiva l’editor di testo",
-    command: "Comando di avvio",
-    commandDescription: (placeholder: string) =>
-      `Inserisci ${placeholder} dove la cartella deve essere passata. Le virgolette servono se il percorso contiene spazi.`,
   },
   model: {
     notSecret: "Non è un modello segreto: contrassegnalo in Impostazioni › Modelli.",

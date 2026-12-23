@@ -38,16 +38,12 @@ export const agentSettings: typeof reference = {
   pause: "Er beginnt neu, mit seinem Gedächtnis, nach einer Pause von",
   hours: (count: number) => `${count} Std.`,
   editor: {
+    command: "Ein Befehl",
+    title: "Ordner öffnen in",
     missingCommand: "Geben Sie den Befehl ein, der den Editor startet.",
     missingPlaceholder: (placeholder: string) =>
       `Fügen Sie ${placeholder} hinzu, um den Ordner an den Editor zu übergeben.`,
     unclosedQuote: "Schließen Sie die Anführungszeichen im Editor-Befehl.",
-    title: "Texteditor",
-    description: "Öffnet den Arbeitsordner einer Unterhaltung über die Leiste der Agentenseite.",
-    enable: "Texteditor aktivieren",
-    command: "Startbefehl",
-    commandDescription: (placeholder: string) =>
-      `Fügen Sie ${placeholder} dort ein, wo der Ordner übergeben werden soll. Anführungszeichen sind nötig, wenn der Pfad Leerzeichen enthält.`,
   },
   model: {
     notSecret: "Kein geheimes Modell: Kennzeichnen Sie es unter Einstellungen › Modelle.",
