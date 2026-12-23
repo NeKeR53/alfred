@@ -13,7 +13,10 @@ vi.mock("../../lib/native", async (original) => ({
 const store = vi.hoisted(() => ({
   created: [] as Array<Record<string, unknown>>,
   sent: [] as Array<{ id: string; text: string; contexts: Array<{ id: string; title: string; text: string }> }>,
-  loaded: {} as Record<string, { id: string; archived: boolean; turns?: Array<{ id?: string; status: string }> }>,
+  loaded: {} as Record<
+    string,
+    { id: string; archived: boolean; turns?: Array<{ id?: string; status: string; text?: string }> }
+  >,
   headers: [] as Array<{ id: string }>,
   loadError: undefined as string | undefined,
   finish: undefined as ((turn: unknown) => void) | undefined,
@@ -27,6 +30,8 @@ const store = vi.hoisted(() => ({
   stopped: [] as string[],
   cancelled: [] as string[],
   thread: "fil-alfred",
+  /** Le tour ne finit pas : la fenêtre se recharge avant. */
+  silent: false,
 }));
 
 // Le fil d’Alfred : trouvé, adopté ou créé par `ensureThread` (testé avec la section Agents du menu).
@@ -69,6 +74,7 @@ vi.mock("../agent/store", () => ({
       ) => {
         store.sent.push({ id, text: message.text, contexts: message.contexts });
         store.messageId = options?.messageId;
+        if (store.silent) return;
         // Le tour se termine une fois le message parti.
         if (store.steered) store.loaded[id].turns = [{ id: options?.messageId, status: "done" }];
         if (store.queued.length > 0) {
@@ -109,6 +115,8 @@ beforeEach(() => {
   store.steered = false;
   store.queued.length = 0;
   store.relaunched.length = 0;
+  store.silent = false;
+  sessionStorage.clear();
 });
 
 const request = { requestId: "r1", text: "Ferme le ticket PROJ-12", contexts: [{ title: "Pastille", text: "Court." }] };
@@ -198,4 +206,109 @@ it("« Arrêter » dans la pastille arrête l’agent et tout ce qu’il a confi
     return null;
   });
   await expect(runPillStop({ requestId: "s3", coordinator: "fil-alfred" })).rejects.toThrow("Base indisponible");
+});
+
+/** Un cœur qui garde ses demandes : la réservation survit au rechargement de la fenêtre, comme dans `state.rs`. */
+function core() {
+  const waiting = new Map<string, Record<string, unknown>>();
+  const claimed = new Set<string>();
+  const resolved: Array<Record<string, unknown>> = [];
+  const events = new Map<string, (payload: unknown) => void>();
+  const call = async (command: string, args: Record<string, unknown> = {}) => {
+    const id = args.requestId as string;
+    if (command === "ui.waiting") return args.name === "pill:agent" ? [...waiting.values()] : [];
+    if (command === "ui.idle") return true;
+    if (command === "ui.claim") {
+      if (!waiting.has(id) || claimed.has(id)) return false;
+      claimed.add(id);
+      return true;
+    }
+    if (command === "ui.resolve") {
+      resolved.push(args);
+      waiting.delete(id);
+    }
+    return null;
+  };
+  /** Ouvre la coquille, ou la recharge : modules neufs, même `sessionStorage`, même cœur. */
+  const open = async () => {
+    vi.resetModules();
+    events.clear();
+    const native = await import("../../lib/native");
+    vi.mocked(native.invoke).mockImplementation(call as typeof native.invoke);
+    vi.mocked(native.onNativeEvent).mockImplementation((name, listener) => {
+      events.set(name, listener as (payload: unknown) => void);
+      return () => undefined;
+    });
+    (await import("./agentBridge")).bindPillAgent();
+  };
+  const ask = (payload: Record<string, unknown>) => {
+    waiting.set(payload.requestId as string, payload);
+    events.get("pill:agent")?.(payload);
+  };
+  return { ask, open, resolved, waiting, claimed };
+}
+
+const spoken = { ...request, conversation: "pastille-1", pastille: true };
+
+it("après un rechargement, la pastille sait tout de suite que sa demande est interrompue, et le dit", async () => {
+  const heart = core();
+  store.silent = true;
+  await heart.open();
+  heart.ask({ ...spoken, requestId: "coupee" });
+  await vi.waitFor(() => expect(store.sent).toHaveLength(1));
+  // Le magasin relit le tour coupé comme arrêté.
+  store.loaded["fil-alfred"].turns = [{ id: "pill-coupee", status: "cancelled" }];
+  await heart.open();
+  await vi.waitFor(() => expect(heart.resolved).toHaveLength(1));
+  expect(heart.resolved[0]).toMatchObject({
+    requestId: "coupee",
+    result: { conversation: "fil-alfred", status: "cancelled", error: expect.stringMatching(/interrompue/) },
+  });
+  // Rien n’est renvoyé à l’agent : son travail a pu commencer.
+  expect(store.sent).toHaveLength(1);
+  // Dite une fois : le rechargement suivant n’a plus rien à dire.
+  await heart.open();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(heart.resolved).toHaveLength(1);
+});
+
+it("après un rechargement, une demande restée dans la file se dit non envoyée, sans partir seule", async () => {
+  const heart = core();
+  store.silent = true;
+  await heart.open();
+  heart.ask({ ...spoken, requestId: "en-file" });
+  await vi.waitFor(() => expect(store.sent).toHaveLength(1));
+  store.loaded["fil-alfred"].turns = [{ id: "tour-coupe", status: "cancelled" }];
+  store.queued.push({ id: "pill-en-file" });
+  await heart.open();
+  await vi.waitFor(() => expect(heart.resolved).toHaveLength(1));
+  expect(heart.resolved[0]).toMatchObject({
+    requestId: "en-file",
+    result: { status: "cancelled", error: expect.stringMatching(/pas partie.*attend dans la conversation/) },
+  });
+  expect(store.relaunched).toEqual([]);
+  expect(store.sent).toHaveLength(1);
+});
+
+it("après un rechargement, une réponse déjà finie revient à la pastille au lieu d’une panne", async () => {
+  const heart = core();
+  store.silent = true;
+  await heart.open();
+  heart.ask({ ...spoken, requestId: "finie" });
+  await vi.waitFor(() => expect(store.sent).toHaveLength(1));
+  store.loaded["fil-alfred"].turns = [{ id: "pill-finie", status: "done", text: "Ticket fermé." }];
+  await heart.open();
+  await vi.waitFor(() => expect(heart.resolved).toHaveLength(1));
+  expect(heart.resolved[0]).toMatchObject({ result: { status: "done", text: "Ticket fermé." } });
+});
+
+it("une demande prise par une autre fenêtre lui reste : le rechargement de celle-ci n’y touche pas", async () => {
+  const heart = core();
+  heart.waiting.set("ailleurs", { ...spoken, requestId: "ailleurs" });
+  heart.claimed.add("ailleurs");
+  await heart.open();
+  await heart.open();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(heart.resolved).toEqual([]);
+  expect(store.sent).toEqual([]);
 });

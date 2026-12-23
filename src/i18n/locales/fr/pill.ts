@@ -138,4 +138,6 @@ export const pill = {
   conversationDeleted: "La conversation de cette question a été supprimée : la réponse n’est envoyée nulle part.",
   conversationUnreadable: "La conversation de la pastille n’a pas pu être lue : rien n’a été envoyé.",
   conversationArchived: "La conversation de cette question est archivée : désarchivez-la pour répondre.",
+  reloadedWhileRunning: "Demande interrompue : la fenêtre d’Alfred s’est rechargée.",
+  reloadedWhileQueued: "Demande pas partie : la fenêtre d’Alfred s’est rechargée. Elle attend dans la conversation.",
 };
