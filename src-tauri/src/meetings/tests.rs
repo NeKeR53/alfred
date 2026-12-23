@@ -488,6 +488,31 @@ async fn recorded(
     (started, took, done)
 }
 
+/// Le vrai démarrage, micro d’essai compris : il prenait le verrou de la base, puis le reprenait en lisant les réglages.
+/// Le fil s’attendait lui-même, le micro ne s’ouvrait jamais et plus rien ne lisait la base : Alfred restait muet.
+#[tokio::test(flavor = "multi_thread")]
+async fn starting_a_recording_does_not_freeze_the_database() {
+    let _one = ONE_RECORDING.lock().await;
+    let (_dir, state) = state();
+    let mic = capture::Queue::default();
+    mic.lock().unwrap().extend(tone(1.0));
+    let (ready, answer) = std::sync::mpsc::channel();
+    ready.send(Err("aucune sortie son".into())).unwrap();
+    let open = move |_| Ok(capture::Opened::fake(mic, answer));
+    let start = start_recording(&state, Some("Vrai démarrage".into()), None, Vec::new(), open);
+    let started = tokio::time::timeout(Duration::from_secs(5), start).await.expect("le démarrage répond").unwrap();
+    assert_eq!(started["status"], "recording", "{started}");
+    assert_eq!(started["title"], "Vrai démarrage");
+    stop_recording(&state).unwrap();
+    for _ in 0..250 {
+        if activity().recording.is_none() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(activity().recording.is_none(), "une autre écoute peut repartir");
+}
+
 /// Le transcripteur met du temps à se préparer : l’enregistrement répond et écrit sans l’attendre, et le début du son
 /// est gardé puis transcrit.
 #[tokio::test(flavor = "multi_thread")]
