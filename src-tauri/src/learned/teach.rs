@@ -3,7 +3,7 @@
 //!
 //! - **Tous les exemples servent deux fois** : la tête apprend sur tous, et chacun est jugé par des têtes qui ne l’ont pas
 //!   vu. Avant, un quart des exemples, les derniers venus, réglait seul le seuil : leur ordre changeait tout.
-//! - **La ligne** passe au-dessus de toutes les erreurs ainsi vues qui auraient agi.
+//! - **La ligne** passe au-dessus des erreurs ainsi vues qui auraient agi ; une sur cent, la plus sûre, ne compte pas.
 //! - **L’avis des plus proches** ([`NEAR`]) : une tête se trompe parfois avec aplomb ; les exemples les plus proches, eux, ne
 //!   sont alors pas d’accord. Il ne dépend d’aucun tirage.
 

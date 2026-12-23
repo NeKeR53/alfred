@@ -3414,6 +3414,7 @@ pas. »
 |---|---|---|
 | « Aiguillé vers Mails » | Laya a confié seule | plein |
 | « Geste compris : accord · Mails » | Laya a fait le geste devant une question de Mails | plein |
+| « Aiguillé vers Mails · suite de l’échange » | la phrase continue l’échange avec Mails (AP-127) ; sans échange : « Laissé à Alfred · suite de l’échange » | plein ; discret |
 | « Laissé à Alfred · Laya hésitait » | aussi : en était sûre, démarrait, trop lente, absente, se télécharge, en panne, apprend encore | discret |
 | « Alfred a choisi Agenda · Laya hésitait » | le même, une fois le choix d’Alfred fait | discret |
 | « Rendue par Mails, Alfred la reprend », « Corrigé par Alfred… », « Geste repris… » | l’aiguillage ou le geste était faux | discret |
@@ -3422,18 +3423,8 @@ pas. »
   « suivant ») ne passe pas par Laya : elle n’a pas de ligne.
 - Pas de compteurs dans les Réglages.
 
-**Bon choix, mesuré sur le Mac** (2026-12-23, vrai modèle, par le chemin de l’app, `bench_words_to_agent`) : trois agents proches
-(mails, iMessage, Telegram), 16 exemples écrits par agent, aucun vrai exemple. Phrases inventées.
+**Bon choix.** Les chiffres, et ce qui les rend stables, sont dans AP-127.
 
-| Jeu | Partent seules | Chez le mauvais |
-|---|---|---|
-| 30 demandes pour un agent | 27 | 0 |
-| 12 demandes pour Alfred | 1 | 1 (« C’est quoi la différence entre un mail et un SMS ? ») |
-| 20 phrases de suite, pour Alfred | 1 | 1 (« Réponds-lui que oui ») |
-
-- L’agent qui reçoit une demande à tort la rend (`alfred reroute`). `bench_close_agents`, qui range les mêmes exemples dans un autre
-  ordre, n’en confie que 13 sur 30, sans faute : avec si peu d’exemples, le calibrage dépend de ceux mis de côté. Les vrais
-  exemples le stabilisent.
 - « 0 confiée » chez Alexandre venait de deux demandes, toutes deux pour Alfred.
 
 **Vitesse, des mots écrits au départ de la demande** (même essai, version optimisée, Metal, 30 demandes) :
@@ -3766,3 +3757,32 @@ La pastille et le calque flouté passent d’abord par socle-ui (`/design propos
 - Le raccourci global peut entrer en conflit avec une autre app (Handy, Raycast) : il est réglable.
 - L’aiguilleur (AP-91) route peu au début : il lui faut 54 exemples pour 8 choix, puis une calibration sûre. Sur
   processeur seul, une lecture prend environ 320 ms ; le délai est de 900 ms (AP-120).
+
+### AP-127. Une suite va à celui qui vient de parler ; l’ordre des exemples ne change rien
+
+Demande (2026-12-23) : « réponds-lui que oui », « et l’autre ? », « vas-y », « plutôt demain » n’ont de sens qu’avec ce qui précède. Et
+le même savoir ne doit pas confier 13 ou 27 demandes sur 30 selon l’ordre des exemples. Zéro demande confiée à tort passe avant le
+nombre de demandes confiées.
+
+**Les suites.**
+
+- Laya a un choix de plus, « suite de l’échange » (`pastille::FOLLOWS`), appris sur 25 phrases de départ (`FOLLOW_EXAMPLES`). Aucune
+  liste de mots dans le code.
+- Une suite va à l’agent dont la réponse, la carte ou la question vient de s’afficher, ou de se dire en continu : 2 minutes au plus,
+  comptées depuis la fin de l’affichage si l’utilisateur dicte devant elle (`pill/exchange.rs`). Sinon, à Alfred, qui a le contexte.
+- Alfred répond, des nouvelles de plusieurs agents se réunissent, ou une autre demande part : l’échange avec l’agent est fini.
+- Rien ne s’apprend d’une suite. « Réponds-lui que oui » va à Mails aujourd’hui et à iMessage demain. Alfred peut dire qu’une phrase
+  mal lue était une suite (`learned_correct --choice alfred:suite`).
+- L’agent la rend si elle n’est pas pour lui (`alfred reroute`), comme toute demande.
+
+**Un résultat stable** (`learned/teach.rs`, pour l’aiguilleur et les gestes).
+
+- **La cause.** Un quart des exemples, les derniers venus, réglait seul le seuil. Leur ordre changeait tout.
+- **Tous les exemples servent.** La tête apprend sur tous. Chacun est jugé par des têtes qui ne l’ont pas vu, en moyenne de trois
+  tirages. L’ordre de travail vient des mots, pas de l’arrivée : les mêmes exemples donnent la même tête.
+- **La ligne.** Une réponse part seule si elle dépasse les erreurs ainsi vues, et la moitié. Une erreur sur cent ne compte pas : un
+  exemple mal rangé ferait taire Laya.
+- **L’avis des plus proches.** Au moins 3 des 5 exemples les plus proches doivent désigner le même agent. Quand la tête se trompe avec
+  aplomb, ils ne sont pas d’accord.
+- **Exemples d’Alfred en plus** : une question sur un agent ou sur son sujet, un avis, un message sans moyen dit, une tâche répétée.
+

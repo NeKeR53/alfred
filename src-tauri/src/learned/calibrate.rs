@@ -160,22 +160,26 @@ pub struct Calibration {
     pub ece_before: f64,
     pub ece_after: f64,
     pub band: BandLine,
-    /// La plus sûre des erreurs qui auraient agi ([`Calibration::above_mistakes`]) : une réponse ne vaut d’elle-même
+    /// Les erreurs qui auraient agi sont dessous ([`Calibration::above_mistakes`]) : une réponse ne vaut d’elle-même
     /// qu’au-dessus. Absente, la bande décide.
     #[serde(default)]
     pub line: Option<f64>,
 }
 
 impl Calibration {
-    /// Pose la ligne au-dessus de toutes les erreurs de `rows` qui auraient agi (`acts` : rang et option), et de la moitié :
+    /// Pose la ligne au-dessus des erreurs de `rows` qui auraient agi (`acts` : rang et option), et de la moitié :
     /// en dessous, les autres options réunies sont plus probables. Ne pas agir à tort passe avant le nombre de réponses sûres.
     /// Une erreur sur cent, la plus sûre, ne compte pas (une au moins) : un seul exemple mal rangé ferait taire la décision.
     pub fn above_mistakes(mut self, rows: &[(Vec<f64>, usize)], acts: impl Fn(usize, usize) -> bool) -> Self {
-        let mut mistakes: Vec<f64> = rows.iter().enumerate().filter_map(|(row, (probs, label))| {
-            let probs = rescale(probs, self.temperature);
-            let choice = crate::learned::vega::argmax(&probs);
-            (choice != *label && acts(row, choice)).then(|| probs[choice])
-        }).collect();
+        let mut mistakes: Vec<f64> = rows
+            .iter()
+            .enumerate()
+            .filter_map(|(row, (probs, label))| {
+                let probs = rescale(probs, self.temperature);
+                let choice = crate::learned::vega::argmax(&probs);
+                (choice != *label && acts(row, choice)).then(|| probs[choice])
+            })
+            .collect();
         mistakes.sort_by(|a, b| b.total_cmp(a));
         self.line = Some(mistakes.get((rows.len() / 100).max(1)).copied().unwrap_or(0.0).max(0.5));
         self

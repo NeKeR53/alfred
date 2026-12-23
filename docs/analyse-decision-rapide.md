@@ -388,7 +388,8 @@ Alfred. Il ne route donc jamais seul vers un agent ; il ne sert qu’à reconna�
 ## 8. Les gestes de la voix (2026-12-23)
 
 Décision `pastille/geste` (AP-110) : neuf gestes, 659 phrases de départ en cinq langues (`gestes_depart.json`). Mesure avec le
-même partage et la même calibration que dans Alfred, sur les phrases que les règles ne lisent pas.
+même apprentissage que dans Alfred ce jour-là, sur les phrases que les règles ne lisent pas. AP-127 a changé l’apprentissage
+ensuite : ses chiffres sont dans `agents-et-pastille.md`.
 
 | Mesure | Jeu d’essai (réglages) | Jeu de vérification (jamais vu) |
 |---|---|---|

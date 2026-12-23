@@ -2426,8 +2426,9 @@ pub(crate) async fn send(
     let mut request = None;
     if pastille && question.is_none() {
         let routed = route_free(state, &text).await;
+        let by = routed.by();
         if let Some(target) = routed.target {
-            return send_routed(state, generation, routed.request, text, contexts, said, target, routed.by()).await;
+            return send_routed(state, generation, routed.request, text, contexts, said, target, by).await;
         }
         request = Some(FreeRequest { id: routed.request, rerouted: None });
     }
@@ -2828,9 +2829,10 @@ pub(crate) async fn live_send(
     let mut request = None;
     if pastille && question.is_none() {
         let routed = route_free(state, &text).await;
+        let by = routed.by();
         if let Some(target) = routed.target {
             let state = state.clone();
-            background(async move { send_routed(&state, generation, routed.request, text, contexts, said, target, routed.by()).await });
+            background(async move { send_routed(&state, generation, routed.request, text, contexts, said, target, by).await });
             return Ok(None);
         }
         request = Some(FreeRequest { id: routed.request, rerouted: None });

@@ -430,7 +430,7 @@ async fn a_slow_reading_completes_its_line_later() {
 async fn a_broken_reading_is_said_in_the_line() {
     let (state, _dir) = with_agents();
     model::tests::set_fake(&state, Arc::new(|_, _| Err(AppError::new("lecture interrompue"))));
-    assert!(pastille::route(&state, "Lis mes mails de juin").await.target.is_none());
+    assert!(pastille::route(&state, "Lis mes mails de juin", None).await.target.is_none());
     let line = journal_of(&state).remove(0);
     assert_eq!((line["status"].as_str(), line["error"].as_str()), (Some("failed"), Some("lecture interrompue")));
 }
@@ -628,10 +628,10 @@ async fn words_read_ahead_are_not_read_twice() {
     read_ahead(&state, pastille::ID, text).unwrap();
     let measures = store(&state, pastille::ID).unwrap().measures();
     assert_eq!((reads.load(Ordering::SeqCst), measures.reads), (1, 0), "lu une fois, rien de compté");
-    pastille::route(&state, text).await;
+    pastille::route(&state, text, None).await;
     assert_eq!(reads.load(Ordering::SeqCst), 1, "la vraie demande prend la lecture d’avance");
     assert_eq!(store(&state, pastille::ID).unwrap().measures().reads, 1);
-    pastille::route(&state, "Lis les mails de Zoé et de Léa").await;
+    pastille::route(&state, "Lis les mails de Zoé et de Léa", None).await;
     assert_eq!(reads.load(Ordering::SeqCst), 2, "d’autres mots se lisent");
 }
 

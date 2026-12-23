@@ -182,8 +182,8 @@ impl Routed {
     }
 }
 
-/// Choisit l’agent qui reçoit seul cette demande. `speaking` : l’agent qui vient de parler, à qui revient une suite. N’attend jamais plus de [`WAIT`] ; une lecture plus lente continue en
-/// arrière-plan et complète la ligne du journal.
+/// Choisit l’agent qui reçoit seul cette demande. `speaking` : l’agent qui vient de parler, à qui revient une suite.
+/// N’attend jamais plus de [`WAIT`] ; une lecture plus lente continue en arrière-plan et complète la ligne du journal.
 pub async fn route(state: &Arc<AppState>, text: &str, speaking: Option<Target>) -> Routed {
     let Chosen { status, decided, error, target, reading } = choose(state, text, speaking).await;
     let request = uuid::Uuid::new_v4().to_string();

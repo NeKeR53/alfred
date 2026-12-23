@@ -259,8 +259,8 @@ pub struct Judged {
     pub near: Vec<f64>,
 }
 
-/// Juge chaque exemple sans l’avoir vu (validation croisée stratifiée), en moyenne de `draws` tirages des plis. `None` s’il y a trop peu d’exemples pour juger ; un choix de moins de `folds` exemples n’est
-/// pas jugé.
+/// Juge chaque exemple sans l’avoir vu (validation croisée stratifiée), en moyenne de `draws` tirages des plis. `None` s’il
+/// y a trop peu d’exemples pour juger ; un choix de moins de `folds` exemples n’est pas jugé.
 pub fn judge_unseen(labels: &[String], x: &[Vec<f32>], y: &[usize], weights: &[f32], folds: usize, draws: u64) -> Result<Option<Vec<Judged>>, String> {
     let mut by_class: Vec<Vec<usize>> = vec![Vec::new(); labels.len()];
     for (index, label) in y.iter().enumerate() {
