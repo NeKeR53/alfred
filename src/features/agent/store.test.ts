@@ -219,7 +219,7 @@ describe("compte rendu dans la pastille (`pill.report`)", () => {
     sessions.at(-1)!.emit({ type: "error", message: "Le CLI s’est arrêté." });
     await vi.waitFor(() =>
       expect(called("pill.report")).toEqual([
-        { conversation: broken, text: "Le CLI s’est arrêté.", since: expect.any(Number) },
+        { conversation: broken, text: "Le CLI s’est arrêté.", since: expect.any(Number), failed: true },
       ]),
     );
   });

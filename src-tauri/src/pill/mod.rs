@@ -924,7 +924,16 @@ impl Pill {
         self.close_preview();
         self.meeting = None;
         self.leaves_meeting();
+        self.close_news();
+    }
+
+    /// Ce qui est à l’écran s’en va. L’utilisateur a fermé un contenu annoncé : il est lu, la cloche ne le reprendra pas.
+    fn close_news(&mut self) {
+        if let Some(content) = self.phase.content().map(str::to_string) {
+            self.content_read(&content);
+        }
         self.phase = Phase::Closed;
+        self.opened = false;
     }
 
     /// Échap devant des contenus : d’abord ce qu’on dit ou écrit à leur sujet, puis les contenus (AP-90), puis la
@@ -949,8 +958,7 @@ impl Pill {
                     self.phase,
                     Phase::Reply { .. } | Phase::LongReply { .. } | Phase::Report { .. } | Phase::Failed { .. } | Phase::Confirmed { .. }
                 ) {
-                    self.phase = Phase::Closed;
-                    self.opened = false;
+                    self.close_news();
                 }
             }
             // « Plus tard » à une question d’Alfred : elle ne revient pas.
@@ -1373,6 +1381,45 @@ impl Pill {
         let content = self.announce_text(conversation, agent.as_ref().map(|agent| agent.name.as_str()), &crate::i18n::tr("Compte rendu"), text);
         self.told(Report { asks, content, agent, ..Report::of(conversation, &shown) });
         true
+    }
+
+    /// Ce que le travail commencé à `since` a montré attend encore l’utilisateur : sa phrase de fin (« Voilà le mail »)
+    /// ne ferait que le redire. Un long compte rendu se dit toujours.
+    fn already_told(&self, conversation: &str, since: i64, text: &str) -> bool {
+        fn shows(report: &Report, conversation: &str, contents: &std::collections::VecDeque<contents::Announced>, since: i64) -> bool {
+            report.conversation == conversation
+                && report.content.as_ref().is_some_and(|id| contents.iter().any(|known| known.question.id == *id && known.question.asked_at >= since))
+                || report.members.iter().any(|member| shows(member, conversation, contents, since))
+        }
+        let phases = std::iter::once(&self.phase).chain(&self.unread).filter_map(|phase| match phase {
+            Phase::Report { report } => Some(report),
+            _ => None,
+        });
+        !contents::is_long(text) && phases.chain(&self.reports).any(|report| shows(report, conversation, &self.contents, since))
+    }
+
+    /// Cette conversation, ou cette réunion, est effacée : ce qu’elle demandait et ses nouvelles simples ne mènent plus à
+    /// rien. Un contenu annoncé se lit encore.
+    fn forget_source(&mut self, target: &str) -> bool {
+        let gone = |report: &Report| report.conversation == target && report.content.is_none() && report.members.is_empty();
+        let news = |phase: &Phase| match phase {
+            Phase::Report { report } => gone(report),
+            Phase::Failed { conversation, .. } => conversation.as_deref() == Some(target),
+            _ => false,
+        };
+        let asked: Vec<String> = self.queue.iter().filter(|question| question.is_from(target)).map(|question| question.id.clone()).collect();
+        let before = self.unread.len() + self.reports.len();
+        self.unread.retain(|phase| !news(phase));
+        self.reports.retain(|report| !gone(report));
+        let mut changed = before != self.unread.len() + self.reports.len();
+        if news(&self.phase) {
+            (self.phase, self.opened) = (Phase::Closed, false);
+            changed = true;
+        }
+        for id in asked {
+            changed |= self.forget(&id);
+        }
+        changed
     }
 
     /// « Montre », dit bientôt, parlera de ce contenu.
@@ -2961,6 +3008,14 @@ fn check_images(state: &AppState, question: &mut Question) -> AppResult<()> {
     Ok(())
 }
 
+/// Une conversation est effacée : la pastille n’en dit plus rien.
+pub(crate) fn conversation_deleted(state: &AppState, conversation: &str) {
+    let changed = pill().forget_source(conversation);
+    if changed {
+        publish(state, false);
+    }
+}
+
 /// L’utilisateur a ce fil sous les yeux : ce qui y arrive ne passe pas en plus par la pastille.
 fn is_viewed(conversation: &str) -> bool {
     pill().viewed.as_deref() == Some(conversation) && APP.get().is_none_or(windows::alfred_focused)
@@ -3251,7 +3306,10 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
         // L’utilisateur regarde cette conversation dans Alfred : ses nouvelles sont lues.
         "pill.seen" => {
             let (conversation, agent) = (arg::<String>(args, "conversation")?, opt_arg::<String>(args, "agent")?);
-            pill().viewed = Some(conversation.clone());
+            // Une page lue n’est pas un fil : celui qu’il regarde ne change pas.
+            if !conversation.starts_with(tell::PAGE_TARGET) {
+                pill().viewed = Some(conversation.clone());
+            }
             if !pill().seen(&conversation, agent.as_deref()) {
                 return Ok(Value::Null);
             }
@@ -3442,12 +3500,15 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
             let text: String = arg(args, "text")?;
             let since = opt_arg::<i64>(args, "since")?.unwrap_or(i64::MAX);
             let asks = opt_arg::<bool>(args, "asks")?.unwrap_or(false);
+            let failed = opt_arg::<bool>(args, "failed")?.unwrap_or(false);
             // Alfred a confié le travail : rien n’est fini, l’agent rendra le résultat (AP-58).
             let entrusted = activities::only_entrusts(&conversation, since, &text);
             // Sans pastille à l’écran, l’app prévient elle-même.
             // Lu avant de prendre la pastille : la fiche est sur le disque.
             let agent = crate::blocking::run(|| tell::worker(state, &crate::agent_roster::agent_of(state, &conversation)));
-            let told = !entrusted && pill().report_by(&conversation, &text, asks, agent) && APP.get().is_some();
+            // Une question et une panne se disent toujours.
+            let shown = !asks && !failed && pill().already_told(&conversation, since, &text);
+            let told = !entrusted && (shown || pill().report_by(&conversation, &text, asks, agent)) && APP.get().is_some();
             publish(state, false);
             return Ok(json!({ "told": told, "entrusted": entrusted }));
         }
@@ -3769,6 +3830,24 @@ mod tests {
         assert_eq!((cards.passing(), cards.windows().0), (None, true));
         // Rien à montrer : l’app prévient elle-même.
         assert!(!pill.report("c3", "   ", false));
+    }
+
+    /// Une conversation effacée ne demande plus rien et n’a plus de nouvelle simple ; les autres restent.
+    #[test]
+    fn a_deleted_conversation_leaves_the_pill() {
+        let mut pill = Pill::default();
+        pill.enqueue(question(json!({ "question": "Lesquels ?", "actions": ["Oui"] }), "c1")).unwrap();
+        pill.enqueue(question(json!({ "question": "Et là ?", "actions": ["Oui"] }), "c2")).unwrap();
+        pill.report("c3", "Trois mails triés.", false);
+        pill.keep(Phase::Failed { message: "Service injoignable.".into(), conversation: Some("c3".into()) });
+        assert!(pill.forget_source("c1") && pill.forget_source("c3") && !pill.forget_source("c1"));
+        assert_eq!(pill.queue.iter().map(|question| question.conversation.as_str()).collect::<Vec<_>>(), ["c2"]);
+        assert!(pill.reports.is_empty() && pill.unread.is_empty());
+        // À l’écran, elle se ferme.
+        let mut pill = Pill::default();
+        pill.report("c3", "Trois mails triés.", false);
+        pill.next_report();
+        assert!(pill.forget_source("c3") && pill.phase == Phase::Closed);
     }
 
     /// AP-121 : un compte rendu porte le nom de l’agent qui a travaillé, jamais un titre de conversation.
