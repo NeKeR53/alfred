@@ -82,6 +82,7 @@ fn trials(outside: &Path) -> Vec<(&'static str, Value, &'static str)> {
         ("set_agent_icon", json!({ "agent": "autre", "icon": "mail" }), ""),
         ("notebook_read", json!({}), ""),
         ("notebook_write", json!({ "path": "suivi.md", "text": "Vu." }), ""),
+        ("notebook_write", json!({ "path": "scripts/vide.ts", "text": "// Sans code : gardé, avec un conseil." }), ""),
         ("widen_agent", json!({ "id": "autre", "mission": "Range et trie." }), ""),
         ("send_to_agent", json!({ "agent": "autre", "mission": "Range." }), ""),
         ("ask_agent", json!({ "agent": "autre", "question": "Prêt ?" }), ""),

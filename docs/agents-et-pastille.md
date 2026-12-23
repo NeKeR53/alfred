@@ -3159,8 +3159,11 @@ grande vue, et là il ouvre l’agent ». Et un script qui relève ses mails doi
   demandé ; pendant un appel, une réunion écoutée, « Ne pas déranger » ou un plein écran, la carte attend. Sur le Mac, une
   barre des menus masquée automatiquement compte comme un plein écran.
 - **Une fois, ou à chaque passage** : un élément de liste (mail, message, ticket) ne se remontre pas, même si la demande ne le dit pas ;
-  un agenda, un bilan ou un état du jour se montre à chaque passage. C’est une consigne (`automatiser.md`, aide de
+  un agenda, un bilan ou un état du jour se montre à chaque passage. Le script retient les identifiants montrés, jamais une durée :
+  ce qui arrive pendant qu’Alfred est fermé se montre au passage suivant. C’est une consigne (`automatiser.md`, aide de
   `create_automation`), Alfred ne retient rien.
+- **Un script sans code** (seulement des commentaires) se garde et se programme. La réponse réussit, avec un `hint` :
+  `notebook_write` pour un script gardé, `create_automation` pour les quatre langages (`Runtime::does_nothing`).
 - **Dans un script** : `api.alfred.<commande>({ … })` et `api.run("alfred", […])` appellent le service de la CLI dans le cœur, sans
   processus ni jeton, avec les outils et les droits de l’agent. Un script qui se relance garde l’échéance du premier.
 - **Rien n’est refusé pour un titre long** quand il n’y a rien à décider : le titre se raccourcit, le contenu reste entier. Une vraie

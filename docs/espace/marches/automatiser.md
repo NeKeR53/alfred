@@ -14,7 +14,7 @@ L’action est une fonction qui existe (sinon `alfred guide fonction` d’abord)
    - `"function": "<module>/<fonction>"`, avec `input` ;
    - `"capability"` : `shell.notify` (`title`, `description`, `show`), `ai.decide` (`text`, `question` ; rend `answer`), `ai.oneShot` (`instruction`, `context`) ;
    - `"agent": {"id": "<agent>", "instruction": "…"}`, en dernière étape : pour juger ou rédiger. L’agent manque : `alfred guide agent`.
-3. Relie les étapes : `"$prev.total"` lit la sortie de l’étape d’avant, `"$steps.1.total"` celle de la première. La référence est **tout** le texte : `"$prev.message"` marche, `"Il y a $prev.total notes"` ne marche pas. Le message se compose dans la fonction, qui le rend. `"when": "$prev.total > 0"` : l’étape ne part que si.
+3. Relie les étapes : `"$prev.total"` lit la sortie de l’étape d’avant, `"$steps.1.total"` celle de la première. La référence est **tout** le texte : `"$prev.message"` marche, `"Il y a $prev.total notes"` ne marche pas. La fonction compose le message et le rend. `"when": "$prev.total > 0"` : l’étape ne part que si.
 4. `alfred create_automation --json -`. Demandée par l’utilisateur, elle est active tout de suite : rien à valider.
 5. Compte rendu : ce qui part, quand, et « quand je suis ouvert » (fermé, rien ne tourne).
 
@@ -33,7 +33,7 @@ EOF
 
 ## Relève puis montre
 
-« Chaque heure, montre-moi les nouveaux mails de Paul. » Un script suffit, sans agent : `ask_user` avec `show` pose une carte, « Ouvrir » montre le mail en grand. Garde-le : `alfred notebook_write --path scripts/mails-de-paul.ts --text -` lit l’entrée standard.
+« Chaque heure, montre-moi les nouveaux mails de Paul. » Un script suffit, sans agent : `ask_user` avec `show` pose une carte, « Ouvrir » le montre en grand. Garde-le : `alfred notebook_write --path scripts/mails-de-paul.ts --text -` lit l’entrée standard.
 
 ```ts
 // Montre les nouveaux mails d’une personne. input : { de }
@@ -55,16 +55,16 @@ if (nouveaux.length > 0) {
 return { montres: nouveaux.length };
 ```
 
-Essaie-le (`alfred run scripts/mails-de-paul.ts --input @entree.json`), puis : `"action": {"kind": "script", "function": "scripts/mails-de-paul.ts", "input": {"de": "Paul"}}`. Il veut le mail ouvert sans carte : ajoute `openNow: true`.
+Essaie-le (`alfred run scripts/mails-de-paul.ts --input @entree.json`), puis : `"action": {"kind": "script", "function": "scripts/mails-de-paul.ts", "input": {"de": "Paul"}}`. Ouvert sans carte : `openNow: true`.
 
-Un élément de liste (mail, message, ticket) ne se montre qu’une fois, même sans le demander. Un agenda, un bilan, un état du jour : à chaque passage, sans suivi.
+Un élément de liste (mail, message, ticket) ne se montre qu’une fois, même sans le demander. Retiens les identifiants montrés, jamais une durée : ce qui arrive quand Alfred est fermé se montre ensuite. Un agenda, un bilan, un état du jour : à chaque passage, sans suivi.
 
 ## Tâche qui juge ou rédige
 
 « À chaque mail reçu, prépare-moi un brouillon. » Un agent en répond : celui de la décision ou du service où l’on écrit (ici, l’agent Mails).
 
 1. `alfred agents` : un agent couvre le domaine → étends-le ; aucun → `alfred guide agent`.
-2. Déclencheur `state` si le module publie un état, sinon `cron` toutes les 10 à 15 minutes. Dernière étape `agent` ; `owner` : cet agent, qui reçoit chaque compte rendu.
+2. Déclencheur `state` si le module publie un état, sinon `cron` toutes les 10 à 15 minutes. Dernière étape `agent` ; `owner` : cet agent.
 3. Demande seulement ce qui change le résultat (quel compte, « il envoie seul, ou il demande avant ? »).
 
 ## Pour aller plus loin
