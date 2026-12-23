@@ -3485,56 +3485,14 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
             }
             Effect::None
         }
-        // La pile (AP-129).
-        "pill.stack" => {
-            let action: String = arg(args, "action")?;
-            let id = opt_arg::<String>(args, "id")?;
-            let wanted = || id.clone().ok_or_else(|| AppError::new("Carte sans identifiant."));
-            let mut pill = pill();
-            match action.as_str() {
-                "open" => pill.open_stack(id),
-                "fold" => {
-                    pill.fold_stack();
-                }
-                "front" => pill.bring_front(&wanted()?),
-                "list" => pill.list_stack(arg(args, "open")?),
-                "agent" => pill.choose_agent(&wanted()?),
-                "close" => {
-                    let effect = pill.close_card(&wanted()?);
-                    drop(pill);
-                    run(state, effect).await;
-                    return Ok(view_value());
-                }
-                "closeAll" => {
-                    let effect = pill.close_all();
-                    drop(pill);
-                    run(state, effect).await;
-                    return Ok(view_value());
-                }
-                // Ces nouvelles sont lues dans la cloche d’Alfred.
-                "read" => {
-                    for id in arg::<Vec<String>>(args, "ids")? {
-                        pill.read_elsewhere(&id);
-                    }
-                }
-                // Un champ s’ouvre dans la carte : la fenêtre prend le clavier.
-                "field" => {
-                    let keys = pill.give_keys();
-                    drop(pill);
-                    publish(state, keys);
-                    return Ok(view_value());
-                }
-                // Des mots pour l’agent dont la carte est ouverte.
-                "tell" => {
-                    let effect = pill.tell_agent(&wanted()?, &arg::<String>(args, "text")?);
-                    drop(pill);
-                    run(state, effect).await;
-                    return Ok(view_value());
-                }
-                other => return Err(AppError::new(format!("Action inconnue : « {other} »."))),
-            }
-            Effect::None
+        // Un champ s’ouvre dans une carte : la fenêtre prend le clavier.
+        "pill.stack" if opt_arg::<String>(args, "action")?.as_deref() == Some("field") => {
+            let keys = pill().give_keys();
+            publish(state, keys);
+            return Ok(view_value());
         }
+        // La pile (AP-129).
+        "pill.stack" => pill().stack_command(args)?,
         // L’utilisateur regarde cette conversation dans Alfred : ses nouvelles sont lues.
         "pill.seen" => {
             let (conversation, agent) = (arg::<String>(args, "conversation")?, opt_arg::<String>(args, "agent")?);

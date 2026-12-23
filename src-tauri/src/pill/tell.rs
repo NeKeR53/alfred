@@ -376,7 +376,10 @@ mod tests {
                 kept.push(event.payload.clone());
             }
         }
-        assert_eq!(kept, [json!({ "page": "reunions/liste", "title": "La réunion est transcrite", "body": null, "failed": false, "source": "Alfred" })]);
+        // Son numéro est celui de sa carte dans la pile.
+        assert!(kept.iter().all(|line| line["news"].as_str().is_some_and(|id| id.starts_with("news:"))));
+        kept.iter_mut().for_each(|line| line["news"] = json!(null));
+        assert_eq!(kept, [json!({ "news": null, "page": "reunions/liste", "title": "La réunion est transcrite", "body": null, "failed": false, "source": "Alfred" })]);
     }
 
     /// AP-53 : le brouillon d’un passage se valide dans la pastille ; l’accord part au fil de l’agent, avec le texte lu.

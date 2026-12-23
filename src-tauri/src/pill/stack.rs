@@ -13,6 +13,9 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Serialize;
+use serde_json::Value;
+
+use crate::error::{arg, opt_arg, AppError, AppResult};
 
 use super::exchange::Exchange;
 use super::questions::Question;
@@ -215,6 +218,33 @@ impl Pill {
 
     pub(super) fn stack_view(&self) -> Option<StackView> {
         self.stack.open.then(|| StackView { front: self.front(), list: self.stack.list, agent: self.stack.agent.clone(), keys: self.stack.keys })
+    }
+
+    /// Un geste de la pile, demandé par une fenêtre (`pill.stack`).
+    pub(super) fn stack_command(&mut self, args: &Value) -> AppResult<Effect> {
+        let id = opt_arg::<String>(args, "id")?;
+        let wanted = || id.clone().ok_or_else(|| AppError::new("Carte sans identifiant."));
+        match arg::<String>(args, "action")?.as_str() {
+            "open" => self.open_stack(id),
+            "fold" => {
+                self.fold_stack();
+            }
+            "front" => self.bring_front(&wanted()?),
+            "list" => self.list_stack(arg(args, "open")?),
+            "agent" => self.choose_agent(&wanted()?),
+            "close" => return Ok(self.close_card(&wanted()?)),
+            "closeAll" => return Ok(self.close_all()),
+            // Ces nouvelles sont lues dans la cloche d’Alfred.
+            "read" => {
+                for id in arg::<Vec<String>>(args, "ids")? {
+                    self.read_elsewhere(&id);
+                }
+            }
+            // Des mots pour l’agent dont la carte est ouverte.
+            "tell" => return Ok(self.tell_agent(&wanted()?, &arg::<String>(args, "text")?)),
+            other => return Err(AppError::new(format!("Action inconnue : « {other} »."))),
+        }
+        Ok(Effect::None)
     }
 
     /// Le clavier va à la pile ouverte.
