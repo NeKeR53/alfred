@@ -158,7 +158,7 @@ async fn one(state: &Arc<AppState>, capability: Capability) -> AppResult<Option<
         Capability::Embeddings => single(capability, &blocking(crate::module_semantic::model_status).await?, crate::i18n::fr("BGE-M3 (multilingue)")),
         Capability::Ocr => single(capability, &blocking(crate::ocr::model_status).await?, crate::i18n::fr("PP-OCR (50 langues)")),
         Capability::Decisions => single(capability, &blocking(crate::decisions::model_status).await?, crate::i18n::fr("Laya multilingue")),
-        Capability::Diarization => single(capability, &blocking(crate::meetings::diarize::model_status).await?, crate::i18n::fr("Pyannote (segmentation et voix)")),
+        Capability::Diarization => single(capability, &blocking(crate::meetings::diarize::model_status).await?, crate::i18n::fr("Nemotron (séparation des voix)")),
         Capability::Vision => {
             let status = crate::vision::handle(state, "vision.model", &Value::Null).await.unwrap_or(Ok(Value::Null))?;
             let available = status["available"].as_bool().unwrap_or(false);

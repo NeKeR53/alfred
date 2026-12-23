@@ -150,15 +150,15 @@ panic = "abort"
 
 # Dictée : transcribe.cpp (Handy), compilé par cargo avec CMake. Version exacte : l'API est jeune.
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
-transcribe-cpp = { version = "=0.5.2", default-features = false, features = ["metal"] }
+transcribe-cpp = { version = "=0.6.0", default-features = false, features = ["metal"] }
 
 # Windows : Vulkan (SDK Vulkan au build) et un module processeur par famille de puces, en DLL à côté de l'exécutable.
 # Sans pilote Vulkan, la DLL est ignorée : le calcul passe au processeur.
 [target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
-transcribe-cpp = { version = "=0.5.2", default-features = false, features = ["dynamic-backends", "vulkan"] }
+transcribe-cpp = { version = "=0.6.0", default-features = false, features = ["dynamic-backends", "vulkan"] }
 
 [target.'cfg(not(any(all(target_os = "macos", target_arch = "aarch64"), all(windows, target_arch = "x86_64"))))'.dependencies]
-transcribe-cpp = { version = "=0.5.2", default-features = false }
+transcribe-cpp = { version = "=0.6.0", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

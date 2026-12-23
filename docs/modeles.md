@@ -9,6 +9,7 @@ Plusieurs fonctions d’Alfred calculent sur l’ordinateur avec un modèle tél
 | Dictée (Réglages → Voix) | `handy-computer/*-gguf` et `ggerganov/whisper.cpp`, un fichier par modèle | 74 Mo à 2,9 Go | Alfred |
 | Voix d’Alfred (Réglages → Voix) | `Serveurperso/Qwen3-TTS-GGUF` (0.6B 8 bits et son codec) | 1,2 Go | Alfred |
 | Lecture des images, OCR (Réglages → Général) | `PaddlePaddle/PP-OCRv6_small_det_onnx` et `PaddlePaddle/PP-OCRv6_small_rec_onnx` | 30 Mo | Alfred |
+| Séparation des voix des réunions | `handy-computer/Nemotron-3-Diarization-gguf` (Q8_0 ; modèle de NVIDIA, licence OpenMDW 1.1) et `hbredin/wespeaker-voxceleb-resnet34-LM` (empreinte d’une voix). Avant : `onnx-community/pyannote-segmentation-3.0`, qui sert tant que Nemotron n’est pas là | 129 Mo | Alfred, et **tout seul** sur un poste qui a déjà le modèle d’avant (voir ci-dessous) |
 | Aiguilleur de la pastille, décisions apprises (AP-91) | `ggml-org/Qwen3.5-0.8B-GGUF` (Q8_0) et `nandakishorm/vega-U` (Laya 0.5) | 858 Mo | Alfred, **tout seul** (voir ci-dessous) |
 | Compréhension des images (Réglages → Général) | `Qwen/Qwen3-VL-4B-Instruct-GGUF` (conseillé), `ggml-org/Qwen2.5-VL-7B-Instruct-GGUF`, `ggml-org/Qwen2.5-VL-3B-Instruct-GGUF` : modèle Q4_K_M et projecteur d’images f16 | 3,1 à 5,6 Go | Alfred |
 
@@ -180,6 +181,15 @@ Sur Mac, Laya calcule dans Alfred avec candle (Metal). Sous Windows x64, il calc
 graphique par Vulkan, sinon sur le processeur. Après une panne, il passe au cran suivant, et pour finir à candle dans
 Alfred. Écart avec le paquet Python : 0,007 au plus sur la carte graphique, 0,00005 sur le processeur (test de référence,
 Mac).
+
+### Séparation des voix : Nemotron remplace pyannote, tout seul
+
+Un poste qui sépare déjà les voix reçoit Nemotron-3-Diarization (104 Mo) en arrière-plan, une minute après le démarrage
+d’Alfred, une fois par lancement. L’ancien modèle sert pendant ce temps. L’empreinte d’une voix (WeSpeaker) ne change
+pas : les personnes déjà nommées restent reconnues. Une panne va au journal d’Alfred, et le prochain lancement réessaie.
+Si Nemotron ne se charge pas, la méthode d’avant reprend. Un poste sans séparation des voix ne télécharge rien tout seul.
+
+Le calcul se fait sur le processeur, avec 4 fils au plus. Sur Mac : 480 s de son en 14 s par piste.
 
 ### Aiguilleur de la pastille : Laya 0.5, téléchargé tout seul
 

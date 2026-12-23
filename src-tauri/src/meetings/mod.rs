@@ -717,8 +717,8 @@ pub fn recognize(voices: &[store::Voice], embeddings: &[Vec<f32>], threshold: f3
 /// La séparation des voix pendant l’enregistrement, rendue à l’arrêt pour que la séparation finale la complète.
 type LiveVoices = tokio::task::JoinHandle<Option<diarize::Live>>;
 
-/// Intervalle entre deux passes de la séparation en direct : une voix nouvelle est signalée 10 à 25 s après avoir
-/// commencé à parler (une fenêtre de 10 s doit être entière, et la voix avoir parlé seule 4 s).
+/// Intervalle entre deux passes de la séparation en direct : une voix nouvelle est signalée 27 à 42 s après avoir
+/// commencé à parler (Nemotron rend les tours par blocs de 27 s).
 const LIVE_EVERY: Duration = Duration::from_secs(15);
 
 /// La séparation des voix suit-elle l’enregistrement ? Sur ce poste seulement, modèle installé : un service distant
@@ -746,7 +746,7 @@ async fn diarize_live(state: Arc<AppState>, id: String, stop: Arc<AtomicBool>) -
         let participants = blocking(&state2, move |state| store::participants(&*db(state)?, &id2)).await.unwrap_or(None);
         live.set_participants(participants);
         let (back, result) = tokio::task::spawn_blocking(move || {
-            let result = live.advance(false);
+            let result = live.advance();
             (live, result)
         })
         .await
@@ -1902,6 +1902,7 @@ async fn frame(state: &Arc<AppState>, method: &str, args: Value) -> AppResult<Va
 /// Au démarrage d’Alfred : une réunion restée « en cours » (Alfred fermé pendant un enregistrement ou un
 /// traitement) garde son son ; elle est marquée prête avec un message, et sa séparation des voix peut être relancée.
 pub fn start(state: Arc<AppState>) {
+    diarize::ensure_after_startup(&state);
     crate::blocking::spawn(async move {
         let state2 = state.clone();
         let _ = tokio::task::spawn_blocking(move || -> AppResult<()> {

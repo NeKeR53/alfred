@@ -1631,7 +1631,7 @@
   "Publication bloquée : une dépendance à publier d’abord.": "Publishing blocked: one dependency to publish first.",
   "Publication du module {name} v{version} sur {0}": "Module {name} v{version} published to {0}",
   "Publication trop longue : 64 Kio au plus par appel.": "Publication too long: 64 KiB at most per call.",
-  "Pyannote (segmentation et voix)": "Pyannote (segmentation and voices)",
+  "Nemotron (séparation des voix)": "Nemotron (speaker separation)",
   "Python de Kokoro": "Kokoro’s Python",
   "Question « {id} » : {MAX_OPTIONS} choix au plus (moins de 20 de préférence).": "Question “{id}”: {MAX_OPTIONS} choices at most (preferably fewer than 20).",
   "Question « {id} » : `choices` attend une liste de choix.": "Question “{id}”: `choices` expects a list of choices.",

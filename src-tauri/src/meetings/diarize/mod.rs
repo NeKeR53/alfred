@@ -1,4 +1,6 @@
-//! Qui parle quand : diarisation locale d’une réunion, sur le modèle de pyannote 3.
+//! Qui parle quand : diarisation locale d’une réunion. Nemotron-3-Diarization suit les voix ([`listen`]). La méthode
+//! d’avant, sur le modèle de pyannote 3, reste pour un poste qui n’a pas encore ce modèle (il arrive en arrière-plan,
+//! [`ensure_after_startup`]) ou dont le fichier est abîmé :
 //!
 //! 1. **Segmentation** (pyannote segmentation-3.0, ONNX, dépôt `onnx-community/pyannote-segmentation-3.0`, MIT) :
 //!    des fenêtres de 10 s toutes les 2 s ; pour chaque image de 17 ms, l’une des 7 classes « personne, 1, 2, 3, 1+2,
@@ -9,13 +11,14 @@
 //! 3. **Regroupement** ([`cluster`]) : liaison moyenne sur la distance cosinus, petits groupes rattachés, puis vote
 //!    image par image pour les tours de parole.
 //!
-//! Les deux modèles (32 Mo) se téléchargent comme les autres modèles locaux (`model_files.rs`), avec l’accord de
+//! Les modèles (129 Mo) se téléchargent comme les autres modèles locaux (`model_files.rs`), avec l’accord de
 //! l’utilisateur. Le calcul se fait dans un processus à part (`--diarize-worker`), comme l’OCR, sur le même ONNX
 //! Runtime (une seule bibliothèque liée) : une panne ne ferme pas Alfred. Une demande porte sur 2 minutes de son,
 //! pour rester loin du délai de réponse du processus.
 
 pub mod cluster;
 pub mod fbank;
+pub mod listen;
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -44,10 +47,10 @@ pub const EMBEDDING: ModelSpec = ModelSpec {
     legacy_revision: "0ae88dcaf48cacdf741275d6d1a8101f45eee220",
     files: &["speaker-embedding.onnx"],
 };
-const SEGMENTATION_BYTES: u64 = 5_986_908;
 const EMBEDDING_BYTES: u64 = 26_530_309;
-pub const MODEL: &str = "pyannote segmentation-3.0 et WeSpeaker ResNet34";
-pub const MODEL_SIZE_MB: u64 = 31;
+const DOWNLOAD_BYTES: u64 = listen::VOICES_BYTES + EMBEDDING_BYTES;
+pub const MODEL: &str = "Nemotron-3-Diarization et WeSpeaker ResNet34";
+pub const MODEL_SIZE_MB: u64 = DOWNLOAD_BYTES / (1024 * 1024);
 pub const EVENT: &str = "meetings:diarization-model";
 
 pub const WORKER_FLAG: &str = "--diarize-worker";
@@ -72,8 +75,47 @@ pub fn missing_model() -> AppError {
     ))
 }
 
-fn installed_pair(data_dir: &Path) -> Option<(Installed, Installed)> {
-    Some((SEGMENTATION.installed(data_dir)?, EMBEDDING.installed(data_dir)?))
+/// Qui sépare les voix.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Engine {
+    /// Nemotron-3-Diarization ([`listen`]).
+    Voices,
+    /// La méthode d’avant : des fenêtres de 10 s, puis un regroupement.
+    Windows,
+}
+
+impl Engine {
+    fn spec(self) -> &'static ModelSpec {
+        match self {
+            Engine::Voices => &listen::VOICES,
+            Engine::Windows => &SEGMENTATION,
+        }
+    }
+
+    fn flag(self) -> &'static str {
+        match self {
+            Engine::Voices => "voices",
+            Engine::Windows => "windows",
+        }
+    }
+}
+
+/// Les modèles d’un moteur : ses voix, et l’empreinte. L’empreinte est la même pour les deux : une personne connue
+/// reste reconnue.
+fn installed_pair(data_dir: &Path, engine: Engine) -> Option<(Installed, Installed)> {
+    Some((engine.spec().installed(data_dir)?, EMBEDDING.installed(data_dir)?))
+}
+
+/// Le moteur qui sert : Nemotron, sauf s’il manque ou n’a pas pu se charger et que celui d’avant est là.
+fn engine(installed: &dyn Fn(&ModelSpec) -> Option<Installed>, voices_damaged: bool) -> Option<Engine> {
+    installed(&EMBEDDING)?;
+    let has = |engine: Engine| installed(engine.spec()).is_some();
+    [(Engine::Voices, !voices_damaged), (Engine::Windows, true), (Engine::Voices, true)].into_iter().find(|&(engine, usable)| usable && has(engine)).map(|(engine, _)| engine)
+}
+
+fn engine_of(state: &AppState) -> Option<Engine> {
+    let damaged = lock().damaged.as_ref().is_some_and(|(engine, _)| *engine == Engine::Voices);
+    engine(&|spec| spec.installed(&state.data_dir), damaged)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -82,11 +124,52 @@ fn installed_pair(data_dir: &Path) -> Option<(Installed, Installed)> {
 
 struct Models {
     segmentation: RefCell<ort::session::Session>,
-    embedding: RefCell<ort::session::Session>,
+    print: Print,
+}
+
+/// L’empreinte d’une voix.
+struct Print {
+    session: RefCell<ort::session::Session>,
     fbank: fbank::Fbank,
 }
 
+/// Les modèles de Nemotron : l’écoute des pistes et l’empreinte.
+struct Voiced {
+    listeners: listen::Listeners,
+    print: Print,
+}
+
+fn load_voices(voices: &Path, embedding: &Path) -> AppResult<Voiced> {
+    let [session] = sessions([embedding.join(EMBEDDING.files[0])])?;
+    Ok(Voiced { listeners: listen::Listeners::load(voices)?, print: Print { session: RefCell::new(session), fbank: fbank::Fbank::new() } })
+}
+
+impl Print {
+    fn embed(&self, samples: &[f32]) -> AppResult<Vec<f32>> {
+        let (features, frames) = self.fbank.compute(samples);
+        let tensor = ort::value::Tensor::from_array(([1, frames, fbank::MEL_BINS], features)).map_err(model_error)?;
+        let mut session = self.session.borrow_mut();
+        let outputs = session.run(ort::inputs![tensor]).map_err(model_error)?;
+        let (_, data) = outputs[0].try_extract_tensor::<f32>().map_err(model_error)?;
+        Ok(data.to_vec())
+    }
+}
+
+impl Voiced {
+    fn answer(&self, args: &Value) -> AppResult<Value> {
+        if args["ranges"].is_array() {
+            return Ok(json!({ "embedding": self.print.embed(&listen::ranges_of(args)?)? }));
+        }
+        self.listeners.listen(args)
+    }
+}
+
 fn load(segmentation: &Path, embedding: &Path) -> AppResult<Models> {
+    let [segmentation, session] = sessions([segmentation.join(SEGMENTATION.files[0]), embedding.join(EMBEDDING.files[0])])?;
+    Ok(Models { segmentation: RefCell::new(segmentation), print: Print { session: RefCell::new(session), fbank: fbank::Fbank::new() } })
+}
+
+fn sessions<const N: usize>(paths: [PathBuf; N]) -> AppResult<[ort::session::Session; N]> {
     crate::onnx_runtime::ready().map_err(model_error)?;
     let environment = ort::init().with_name("alfred-diarisation").build().map_err(model_error)?;
     let threads = (std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get) / 2).clamp(2, 8);
@@ -98,11 +181,8 @@ fn load(segmentation: &Path, embedding: &Path) -> AppResult<Models> {
             .commit_from_file(path)
             .map_err(model_error)
     };
-    Ok(Models {
-        segmentation: RefCell::new(session(segmentation.join(SEGMENTATION.files[0]))?),
-        embedding: RefCell::new(session(embedding.join(EMBEDDING.files[0]))?),
-        fbank: fbank::Fbank::new(),
-    })
+    let sessions = paths.into_iter().map(session).collect::<AppResult<Vec<_>>>()?;
+    Ok(sessions.try_into().unwrap_or_else(|_| unreachable!("une session par fichier")))
 }
 
 /// Classes de la segmentation : qui parle dans chacune.
@@ -128,15 +208,6 @@ impl Models {
                     .collect()
             })
             .collect())
-    }
-
-    fn embed(&self, samples: &[f32]) -> AppResult<Vec<f32>> {
-        let (features, frames) = self.fbank.compute(samples);
-        let tensor = ort::value::Tensor::from_array(([1, frames, fbank::MEL_BINS], features)).map_err(model_error)?;
-        let mut session = self.embedding.borrow_mut();
-        let outputs = session.run(ort::inputs![tensor]).map_err(model_error)?;
-        let (_, data) = outputs[0].try_extract_tensor::<f32>().map_err(model_error)?;
-        Ok(data.to_vec())
     }
 
     /// `{"wav", "from", "to", "channel"}` : les fenêtres qui commencent entre `from` et `to` (secondes). Sans
@@ -186,7 +257,7 @@ impl Models {
                         let from = (i * FRAME_SAMPLES + 360).min(WINDOW_SAMPLES);
                         voice.extend_from_slice(&samples[from..(from + FRAME_SAMPLES).min(WINDOW_SAMPLES)]);
                     }
-                    Some(self.embed(&voice)?)
+                    Some(self.print.embed(&voice)?)
                 } else {
                     None
                 };
@@ -240,9 +311,15 @@ fn locals_of(reply: &Value) -> Vec<LocalSpeaker> {
 
 /// Le processus de diarisation, jusqu’à la fin de son entrée.
 pub fn worker_main(args: Vec<std::ffi::OsString>) -> i32 {
-    let [segmentation, embedding] = &args[..] else { return 2 };
+    let [engine, voices, embedding] = &args[..] else { return 2 };
+    if engine == Engine::Voices.flag() {
+        return crate::compute_worker::serve(
+            || Ok((load_voices(Path::new(voices), Path::new(embedding))?, "processeur".to_string())),
+            |models, args| models.answer(args),
+        );
+    }
     crate::compute_worker::serve(
-        || Ok((load(Path::new(segmentation), Path::new(embedding))?, "processeur".to_string())),
+        || Ok((load(Path::new(voices), Path::new(embedding))?, "processeur".to_string())),
         |models, args| models.answer(args),
     )
 }
@@ -552,10 +629,12 @@ pub fn similarities(embeddings: &[Vec<f32>]) -> String {
 
 #[derive(Default)]
 struct ModelState {
-    loaded: Option<Arc<Worker>>,
+    loaded: Option<(Engine, Arc<Worker>)>,
     downloading: Option<(u64, u64)>,
+    /// Le téléchargement est celui de [`ensure_after_startup`] : la séparation d’avant sert toujours, rien à montrer.
+    quiet: bool,
     error: Option<String>,
-    damaged: Option<String>,
+    damaged: Option<(Engine, String)>,
 }
 
 fn lock() -> std::sync::MutexGuard<'static, ModelState> {
@@ -563,26 +642,27 @@ fn lock() -> std::sync::MutexGuard<'static, ModelState> {
     STATE.get_or_init(Mutex::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-fn worker(state: &AppState) -> AppResult<Arc<Worker>> {
+fn worker(state: &AppState, engine: Engine) -> AppResult<Arc<Worker>> {
     static START: Mutex<()> = Mutex::new(());
     let _start = START.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(worker) = lock().loaded.clone() {
+    if let Some((_, worker)) = lock().loaded.clone().filter(|(loaded, _)| *loaded == engine) {
         return Ok(worker);
     }
-    let (segmentation, embedding) = installed_pair(&state.data_dir).ok_or_else(missing_model)?;
+    let (voices, embedding) = installed_pair(&state.data_dir, engine).ok_or_else(missing_model)?;
     let exe = std::env::current_exe().map_err(model_error)?;
-    let segmentation_dir = segmentation.dir.to_string_lossy().to_string();
-    match Worker::start(&exe, &[WORKER_FLAG, &segmentation_dir], &embedding.dir) {
+    let voices_dir = voices.dir.to_string_lossy().to_string();
+    match Worker::start(&exe, &[WORKER_FLAG, engine.flag(), &voices_dir], &embedding.dir) {
         Ok(worker) => {
             let worker = Arc::new(worker);
             let mut current = lock();
-            current.damaged = None;
-            current.loaded = Some(worker.clone());
+            current.damaged = current.damaged.take().filter(|(damaged, _)| *damaged != engine);
+            current.loaded = Some((engine, worker.clone()));
             Ok(worker)
         }
         Err(failure) => {
-            let error = model_error(unsupported(&EMBEDDING, &embedding, &failure.into_error().message));
-            lock().damaged = Some(error.message.clone());
+            let (spec, installed) = if engine == Engine::Voices { (&listen::VOICES, &voices) } else { (&EMBEDDING, &embedding) };
+            let error = model_error(unsupported(spec, installed, &failure.into_error().message));
+            lock().damaged = Some((engine, error.message.clone()));
             crate::meetings::live::emit(state, EVENT, Value::Null);
             Err(error)
         }
@@ -590,15 +670,15 @@ fn worker(state: &AppState) -> AppResult<Arc<Worker>> {
 }
 
 /// Une demande au processus ; tombé, il est relancé une fois.
-fn call(state: &AppState, args: &Value) -> AppResult<Value> {
+fn call(state: &AppState, engine: Engine, args: &Value) -> AppResult<Value> {
     let mut last = None;
     for _ in 0..2 {
-        let worker = worker(state)?;
+        let worker = worker(state, engine)?;
         match worker.call(args) {
             Ok(reply) => return Ok(reply),
             Err(failure) => {
                 let mut current = lock();
-                if current.loaded.as_ref().is_some_and(|loaded| Arc::ptr_eq(loaded, &worker)) {
+                if current.loaded.as_ref().is_some_and(|(_, loaded)| Arc::ptr_eq(loaded, &worker)) {
                     current.loaded = None;
                 }
                 last = Some(failure.into_error());
@@ -614,9 +694,10 @@ pub fn release() {
 }
 
 pub fn model_status(state: &AppState) -> Value {
+    let installed = engine_of(state).and_then(|engine| installed_pair(&state.data_dir, engine));
     let current = lock();
-    let installed = installed_pair(&state.data_dir);
-    let status = if current.downloading.is_some() {
+    let downloading = current.downloading.filter(|_| !current.quiet);
+    let status = if downloading.is_some() {
         "downloading"
     } else if current.damaged.is_some() {
         "damaged"
@@ -629,39 +710,66 @@ pub fn model_status(state: &AppState) -> Value {
         "model": MODEL,
         "sizeMb": MODEL_SIZE_MB,
         "status": status,
-        "received": current.downloading.map(|(received, _)| received),
-        "total": current.downloading.map(|(_, total)| total),
+        "received": downloading.map(|(received, _)| received),
+        "total": downloading.map(|(_, total)| total),
         "error": current.error,
-        "damaged": current.damaged,
-        "revision": installed.map(|(_, embedding)| short_revision(&embedding.revision)),
+        "damaged": current.damaged.as_ref().map(|(_, message)| message),
+        "revision": installed.map(|(voices, _)| short_revision(&voices.revision)),
     })
 }
 
 pub fn installed(state: &AppState) -> bool {
-    installed_pair(&state.data_dir).is_some()
+    engine_of(state).is_some()
 }
 
-/// Télécharge les deux modèles, en vérifiant chaque fichier ; `done` est appelé une fois qu’ils sont là.
-pub fn download<F, Fut>(state: Arc<AppState>, done: F) -> AppResult<()>
-where
-    F: FnOnce(Arc<AppState>) -> Fut + Send + 'static,
-    Fut: std::future::Future<Output = ()> + Send,
-{
+/// Attente au démarrage d’Alfred avant le téléchargement de fond : le démarrage passe d’abord, puis l’aiguilleur.
+const STARTUP_DELAY: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Un poste qui sépare déjà les voix avec les modèles d’avant reçoit Nemotron en arrière-plan, une fois par lancement
+/// d’Alfred. Ce qui est installé sert en attendant. Une panne va au journal : le prochain lancement réessaie.
+pub fn ensure_after_startup(state: &Arc<AppState>) {
+    if cfg!(test) {
+        return;
+    }
+    let state = Arc::downgrade(state);
+    let _ = std::thread::Builder::new().name("voices-download".into()).spawn(move || {
+        std::thread::sleep(STARTUP_DELAY);
+        let Some(state) = state.upgrade() else { return };
+        if installed_pair(&state.data_dir, Engine::Windows).is_some() && listen::VOICES.installed(&state.data_dir).is_none() {
+            log::info!("Séparation des voix : nouveau modèle, téléchargement en arrière-plan ({} Mo)", listen::VOICES_BYTES / (1024 * 1024));
+            fetch(state, true);
+        }
+    });
+}
+
+/// Télécharge les deux modèles, en vérifiant chaque fichier.
+pub fn download(state: Arc<AppState>) {
+    fetch(state, false);
+}
+
+fn fetch(state: Arc<AppState>, quiet: bool) {
     {
         let mut current = lock();
         if current.downloading.is_some() {
-            return Ok(());
+            // Demandé pendant le téléchargement de fond : il se montre.
+            current.quiet &= quiet;
+            return;
         }
-        current.downloading = Some((0, SEGMENTATION_BYTES + EMBEDDING_BYTES));
+        current.downloading = Some((0, DOWNLOAD_BYTES));
+        current.quiet = quiet;
         current.error = None;
     }
     crate::blocking::spawn(async move {
         let mut result = Ok(String::new());
-        for (spec, offset, bytes) in [(&SEGMENTATION, 0, SEGMENTATION_BYTES), (&EMBEDDING, SEGMENTATION_BYTES, EMBEDDING_BYTES)] {
+        for (spec, offset, bytes) in [(&listen::VOICES, 0, listen::VOICES_BYTES), (&EMBEDDING, listen::VOICES_BYTES, EMBEDDING_BYTES)] {
+            // En arrière-plan, l’empreinte est déjà là : elle ne change pas toute seule.
+            if quiet && spec.installed(&state.data_dir).is_some() {
+                continue;
+            }
             let notifier = state.clone();
             let notified = std::sync::atomic::AtomicU64::new(0);
             result = crate::model_files::fetch(spec, &state, bytes, model_error, move |received, _| {
-                lock().downloading = Some((offset + received, SEGMENTATION_BYTES + EMBEDDING_BYTES));
+                lock().downloading = Some((offset + received, DOWNLOAD_BYTES));
                 if received >= notified.load(std::sync::atomic::Ordering::Relaxed) + 2 * 1024 * 1024 {
                     notified.store(received, std::sync::atomic::Ordering::Relaxed);
                     crate::meetings::live::emit(&notifier, EVENT, Value::Null);
@@ -675,18 +783,16 @@ where
         {
             let mut current = lock();
             current.downloading = None;
-            current.error = result.as_ref().err().map(|error| error.message.clone());
-            if result.is_ok() {
+            let error = result.err().map(|error| error.message);
+            if let Some(error) = &error {
+                log::warn!("{error}");
+            } else {
                 current.damaged = None;
-                current.loaded = None;
             }
+            current.error = error.filter(|_| !current.quiet);
         }
         crate::meetings::live::emit(&state, EVENT, Value::Null);
-        if result.is_ok() {
-            done(state).await;
-        }
     });
-    Ok(())
 }
 
 /// La diarisation sur cet ordinateur.
@@ -703,14 +809,20 @@ impl Local {
 impl Diarizer for Local {
     fn diarize<'a>(&'a self, wav: &'a Path, participants: Option<usize>, progress: &'a (dyn Fn(f32) + Send + Sync)) -> BoxFuture<'a, AppResult<Diarization>> {
         Box::pin(async move {
-            if !installed(&self.state) {
-                return Err(missing_model());
-            }
             let started = std::time::Instant::now();
+            if engine_of(&self.state).ok_or_else(missing_model)? == Engine::Voices {
+                let mut voices = listen_with(self.state.clone(), wav.to_path_buf());
+                voices.max_voices = participants;
+                let result = crate::blocking::run(|| whole(&mut voices, "Séparation complète", progress));
+                // Le modèle ne se charge pas : la séparation d’avant prend le relais si elle est là.
+                if result.is_ok() || engine_of(&self.state) == Some(Engine::Voices) {
+                    return result;
+                }
+            }
             let duration = super::audio_file::samples(wav) as f64 / 16_000.0;
             let upper = (duration - WINDOW).max(0.0) + STEP;
             let state = self.state.clone();
-            let mut ask = |args: &Value| crate::blocking::run(|| call(&state, args));
+            let mut ask = |args: &Value| crate::blocking::run(|| call(&state, Engine::Windows, args));
             let stereo = super::audio_file::track_samples(&tracks_of(wav)) > 0;
             let (mut locals, tracks) = all_windows(&mut ask, wav, stereo, upper, duration, progress)?;
             let (wav, dir) = (wav.to_path_buf(), wav.parent().map(Path::to_path_buf).unwrap_or_default());
@@ -728,14 +840,80 @@ impl Diarizer for Local {
     }
 }
 
-/// La séparation des voix pendant l’enregistrement : chaque passe calcule les fenêtres complètes du son écrit
-/// depuis la précédente, puis regroupe tout ce qui a été vu ([`cluster::Tracker`], numéros stables). À l’arrêt,
-/// Calcule une tranche de fenêtres : le processus de diarisation (ou les modèles d’un essai).
+fn listen_with(state: Arc<AppState>, wav: PathBuf) -> listen::Voices {
+    listen::Voices::new(Box::new(move |args: &Value| call(&state, Engine::Voices, args)), wav)
+}
+
+/// Écoute tout ce qui reste d’une réunion et rend la séparation finale.
+fn whole(voices: &mut listen::Voices, what: &str, progress: &dyn Fn(f32)) -> AppResult<Diarization> {
+    let started = std::time::Instant::now();
+    voices.advance(true, progress)?;
+    let diarization = voices.diarization()?;
+    journal_voices(voices, what, started);
+    Ok(diarization)
+}
+
+fn journal_voices(voices: &listen::Voices, what: &str, started: std::time::Instant) {
+    let line = format!("{what} : calcul {:.1} s. {}", started.elapsed().as_secs_f64(), voices.describe());
+    journal(voices.wav().parent().unwrap_or(Path::new("")), &line);
+}
+
+/// Calcule une tranche : le processus de séparation (ou les modèles d’un essai).
 type Ask = Box<dyn FnMut(&Value) -> AppResult<Value> + Send>;
 
-/// [`Live::finish`] calcule les dernières fenêtres puis regroupe toutes les fenêtres à neuf : la séparation finale ne
+/// La séparation des voix pendant l’enregistrement, avec le moteur choisi au début de la réunion.
+pub enum Live {
+    Voices(Box<listen::Voices>),
+    Windows(Box<LiveWindows>),
+}
+
+impl Live {
+    pub fn new(state: Arc<AppState>, wav: PathBuf) -> Self {
+        if engine_of(&state) == Some(Engine::Voices) {
+            Live::Voices(Box::new(listen_with(state, wav)))
+        } else {
+            Live::Windows(Box::new(LiveWindows::with(Box::new(move |args: &Value| call(&state, Engine::Windows, args)), wav)))
+        }
+    }
+
+    /// Le nombre de participants, s’il est connu : la séparation ne rend pas plus de locuteurs.
+    pub fn set_participants(&mut self, participants: Option<usize>) {
+        match self {
+            Live::Voices(voices) => voices.max_voices = participants,
+            Live::Windows(windows) => windows.tracker.max_groups = participants,
+        }
+    }
+
+    /// Une passe, sur ce fil (bloquant). Rend `None` quand il n’y a rien de neuf.
+    pub fn advance(&mut self) -> AppResult<Option<Diarization>> {
+        match self {
+            Live::Voices(voices) => {
+                let started = std::time::Instant::now();
+                if !voices.advance(false, &|_| {})? {
+                    return Ok(None);
+                }
+                let diarization = voices.diarization()?;
+                journal_voices(voices, "Passe en direct", started);
+                Ok(Some(diarization))
+            }
+            Live::Windows(windows) => windows.advance(false),
+        }
+    }
+
+    /// La séparation finale. Seul le son pas encore entendu se calcule.
+    pub fn finish(self) -> AppResult<Diarization> {
+        match self {
+            Live::Voices(mut voices) => whole(&mut voices, "Séparation finale", &|_| {}),
+            Live::Windows(windows) => windows.finish(),
+        }
+    }
+}
+
+/// La séparation d’avant pendant l’enregistrement : chaque passe calcule les fenêtres complètes du son écrit
+/// depuis la précédente, puis regroupe tout ce qui a été vu ([`cluster::Tracker`], numéros stables). À l’arrêt,
+/// [`LiveWindows::finish`] calcule les dernières fenêtres puis regroupe toutes les fenêtres à neuf : la séparation finale ne
 /// recalcule aucune empreinte, mais ne garde rien des erreurs des passes en direct.
-pub struct Live {
+pub struct LiveWindows {
     /// Calcule une tranche de fenêtres : le processus de diarisation (ou les modèles d’un essai).
     ask: Ask,
     wav: PathBuf,
@@ -751,18 +929,9 @@ pub struct Live {
     tracks: Tracks,
 }
 
-impl Live {
-    pub fn new(state: Arc<AppState>, wav: PathBuf) -> Self {
-        Self::with(Box::new(move |args: &Value| call(&state, args)), wav)
-    }
-
+impl LiveWindows {
     fn with(ask: Ask, wav: PathBuf) -> Self {
         Self { ask, wav, next: 0.0, tracker: cluster::Tracker::default(), energies: Vec::new(), system: Vec::new(), tracks: Tracks::default() }
-    }
-
-    /// Le nombre de participants, s’il est connu : la séparation ne rend pas plus de locuteurs.
-    pub fn set_participants(&mut self, participants: Option<usize>) {
-        self.tracker.max_groups = participants;
     }
 
     fn dir(&self) -> PathBuf {
@@ -899,7 +1068,10 @@ impl Live {
 pub async fn handle(state: &Arc<AppState>, command: &str, _args: &Value) -> Option<AppResult<Value>> {
     match command {
         "meetings.diarization.model" => Some(Ok(model_status(state))),
-        "meetings.diarization.download" => Some(download(state.clone(), |_| async {}).map(|()| model_status(state))),
+        "meetings.diarization.download" => Some({
+            download(state.clone());
+            Ok(model_status(state))
+        }),
         _ => None,
     }
 }
@@ -931,6 +1103,29 @@ pub(crate) fn diarize_with_hub_models(wavs: &[PathBuf]) -> Vec<(Diarization, std
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Nemotron sert dès qu’il est là. Absent ou abîmé, la séparation d’avant prend le relais ; rien n’est perdu.
+    #[test]
+    fn the_former_engine_serves_until_the_new_one_works() {
+        let (data, cache) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let chosen = |damaged| engine(&|spec| spec.installed_in(data.path(), cache.path()), damaged);
+        let install = |spec: &ModelSpec| {
+            for file in spec.files {
+                let path = spec.snapshot_dir(cache.path(), spec.legacy_revision).join(file);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, "modèle").unwrap();
+            }
+        };
+        install(&EMBEDDING);
+        assert_eq!(chosen(false), None);
+        install(&SEGMENTATION);
+        assert_eq!(chosen(false), Some(Engine::Windows));
+        install(&listen::VOICES);
+        assert_eq!(chosen(false), Some(Engine::Voices));
+        assert_eq!(chosen(true), Some(Engine::Windows));
+        SEGMENTATION.remove_from_cache(cache.path()).unwrap();
+        assert_eq!(chosen(true), Some(Engine::Voices), "seul moteur : l’erreur se dit");
+    }
 
     #[test]
     fn active_frames_become_ranges_and_back() {
