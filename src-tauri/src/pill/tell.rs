@@ -79,6 +79,12 @@ pub fn passage_of(state: &AppState, conversation: &str) -> Option<String> {
         .or_else(|| conversation.starts_with("auto-").then(|| conversation.to_string()))
 }
 
+/// Un passage de `automation` est fini : le suivant porte le même nom, et fait sa propre nouvelle, même si celle-ci n’est
+/// pas encore ouverte.
+pub fn passage_ended(automation: &str) {
+    super::pill().work_ended(automation);
+}
+
 /// Un travail de fond montre une action à valider (AP-53) : Alfred dit la question, et s’en souvient. La carte est déjà
 /// dans la file de la pastille.
 pub fn asked(state: &AppState, agent: &str, name: &str, run: &str, question: &str) {

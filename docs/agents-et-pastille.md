@@ -3278,6 +3278,8 @@ AP-103. Cœur : `pill/news.rs`.
 - **Pendant un appel, une réunion écoutée ou un plein écran**, les nouvelles attendent. Elles sortent ensuite seules, regroupées en une
   (« 3 nouvelles »). Une réponse à ce qu’il vient de demander n’attend pas. Sur le Mac, une barre des menus toujours masquée
   n’est pas un plein écran.
+- **Un passage, une nouvelle.** Les contenus d’un même passage vont ensemble. Le passage suivant de la même automatisation fait la
+  sienne, qui se dit et a sa ligne dans la cloche, même si celle d’avant n’est pas encore ouverte.
 - **Fenêtre d’Alfred devant** : la carte sort aussi. Exception : il regarde le fil de cet agent ; l’application le montre alors en
   surimpression (`pill.seen`, `pill.left`).
 - **Elle ne dérange pas.** Elle ne prend jamais le clavier, et attend la fin d’une saisie, d’une dictée ou d’une lecture dans la

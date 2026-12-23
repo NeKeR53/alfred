@@ -180,6 +180,13 @@ impl Pill {
         Some(id)
     }
 
+    /// Ce travail est fini : plus rien ne s’ajoute à ses nouvelles.
+    pub(super) fn work_ended(&mut self, run: &str) {
+        for known in self.contents.iter_mut().filter(|known| known.run.as_deref() == Some(run)) {
+            known.run = None;
+        }
+    }
+
     /// Une dictée, une question ou la ligne des agents prend la place d’une nouvelle : elle revient ensuite, seule.
     pub(super) fn set_news_aside(&mut self) {
         if matches!(self.phase, Phase::Report { .. }) {
@@ -442,6 +449,28 @@ mod tests {
         assert_eq!(counted([json!({ "question": "Note", "items": [item("Devis")] }), json!({ "question": "Mail de Paul", "items": [item("Planning")] })]), "2 contenus");
         // Le mot est dans la carte, pas dans le titre du contenu ; un premier regroupement le garde.
         assert_eq!(counted([json!({ "question": "2 mails", "items": [item("Devis"), item("Portail")] }), json!({ "question": "Mail de Claire", "items": [item("Planning")] })]), "3 mails");
+    }
+
+    /// Deux passages d’une automatisation portent le même nom. Le second fait sa nouvelle : elle se dit et sonne, même si
+    /// la première attend encore, et ne remontre pas les anciens mails comme les siens.
+    #[test]
+    fn the_next_passage_makes_its_own_news() {
+        for on_screen in [false, true] {
+            let mut pill = Pill::default();
+            let first = mail(&mut pill, "matin", "Mail de Paul");
+            if on_screen {
+                pill.next_report();
+            }
+            pill.work_ended("soir");
+            assert_eq!(mail(&mut pill, "matin", "Mail de Claire"), first, "une autre automatisation a fini");
+            pill.work_ended("matin");
+            let second = mail(&mut pill, "matin", "Mail de Léa");
+            assert_ne!(second, first, "à l’écran : {on_screen}");
+            let of = |id: &str| pill.contents.iter().find(|known| known.question.id == id).unwrap().question.items.iter().map(|item| item.title.clone()).collect::<Vec<_>>();
+            assert_eq!((of(&first).join(", "), of(&second).join(", ")), ("Mail de Paul, Mail de Claire".into(), "Mail de Léa".into()));
+            pill.next_report();
+            assert_eq!(title(&pill), Some("2 nouvelles"), "groupées à l’écran, rien ne manque");
+        }
     }
 
     /// Plusieurs travaux : « 3 nouvelles ». Rien ne manque dans la carte ni en grand ; la suivante s’y ajoute.

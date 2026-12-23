@@ -116,7 +116,8 @@ async fn the_script_of_the_guide_shows_each_mail_once() {
         mails(&state, known.iter().map(|id| mail(id)).collect());
         let done = pass(&state, &id).await;
         assert_eq!((&done["ok"], &done["output"]["montres"]), (&json!(true), &json!(expected)), "{done}");
-        // Chaque passage annonce ses nouveaux mails, ensemble ; sans rien de neuf, aucune annonce de plus.
+        // Chaque passage annonce ses nouveaux mails, ensemble, même si l’annonce d’avant attend encore ; sans rien de neuf,
+        // aucune annonce de plus.
         let shown = crate::pill::announced_as("Nouveaux mails de Paul du guide").expect("une notification");
         assert_eq!(shown.items.iter().map(|item| item.title.as_str()).collect::<Vec<_>>(), told);
         assert_eq!(body(&shown, told.len() - 1), BODY);

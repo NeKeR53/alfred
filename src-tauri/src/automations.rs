@@ -1457,6 +1457,8 @@ impl Slot {
 
 impl Drop for Slot {
     fn drop(&mut self) {
+        // Avant de rendre la place : le passage suivant fait sa propre nouvelle.
+        crate::pill::tell::passage_ended(self.0.split('\u{0}').next_back().unwrap_or_default());
         if let Ok(mut running) = running().lock() {
             running.remove(&self.0);
         }
