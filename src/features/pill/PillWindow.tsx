@@ -73,18 +73,6 @@ function onTool(id: string) {
   else run(closeSurface("message"));
 }
 
-/** L’heure des cartes avance tant que la pile est ouverte. */
-function useNow(isOpen: boolean): number {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!isOpen) return;
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(timer);
-  }, [isOpen]);
-  return now;
-}
-
 const isMac = soclePlatform() === "macos";
 const onFront = (id: string) => run(bringFront(id));
 const onList = (open: boolean) => run(listStack(open));
@@ -109,7 +97,6 @@ export function PillWindow() {
   const speaking = usePill((state) => state.speaking);
   const muted = usePill((state) => state.muted);
   const sheet = usePill((state) => state.sheet);
-  const copied = usePill((state) => state.copied);
   const activities = useActivities((state) => state.view);
   const roster = useActivities((state) => state.roster);
   const [text, setText] = useState("");
@@ -129,11 +116,10 @@ export function PillWindow() {
   }, [count]);
 
   const { cards, stack } = view;
-  const now = useNow(stack !== undefined);
   // Les images de la carte de devant, ou de toutes dans la liste.
   const looked = stack?.list ? cards : cards.filter((notice) => noticeId(notice) === stack?.front);
   const pictures = usePictures(stack ? looked.flatMap(picturesOf) : []);
-  const drawn = { team, labels, now, isMac, copied, pictures, stopVoice: speaking ? t.voice.stopVoice : null };
+  const drawn = { team, labels, isMac, copied: stack?.copied, pictures, stopVoice: speaking ? t.voice.stopVoice : null };
   const plan = stack?.agent ? agentCard(stack.agent, drawn) : null;
 
   if (!place) return null;

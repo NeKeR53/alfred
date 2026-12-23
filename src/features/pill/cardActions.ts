@@ -1,5 +1,5 @@
 /**
- * Les gestes des cartes de la pile (AP-129). Chacun part au cœur, qui range la carte et rend la vue suivante ; un refus se
+ * Les gestes des cartes de la pile (AP-130). Chacun part au cœur, qui range la carte et rend la vue suivante ; un refus se
  * dit dans la pastille. Répondre ou ouvrir un fichier range la carte ; copier la laisse.
  */
 import { messages } from "../../i18n";
@@ -46,17 +46,6 @@ export function hushVoice() {
 const noticeOf = (id: string): PillNotice | undefined =>
   usePill.getState().view.cards.find((notice) => noticeId(notice) === id);
 
-/** « Copié » se lit un instant sur l’icône. */
-const COPIED_MS = 1_600;
-let copying: ReturnType<typeof setTimeout> | undefined;
-
-async function copy(key: string, command: Promise<unknown>) {
-  await command;
-  clearTimeout(copying);
-  usePill.setState({ copied: key });
-  copying = setTimeout(() => usePill.setState({ copied: null }), COPIED_MS);
-}
-
 /** Le contenu d’une carte, dans la grande vue. `path` : ce fichier-là devant. */
 function see(notice: PillNotice, path?: string) {
   if (notice.card === "question") return run(showItem(notice.question.id));
@@ -83,7 +72,7 @@ export function answerCard(id: string, answer: string) {
   }
   const paths = pathsOf(notice);
   if (answer === ANSWER.open && paths[0]) run(openOut(notice, paths[0]));
-  else if (answer === ANSWER.copyAll) run(copy(id, copyFiles(paths)));
+  else if (answer === ANSWER.copyAll) run(copyFiles(paths, id));
   else if (answer === ANSWER.go) run(openConversation(notice.conversation));
   else if (answer === ANSWER.retry)
     run(tellAgent(notice.conversation, messages().pill.cards.retryWords).then(() => closeCard(id)));
@@ -162,11 +151,10 @@ export function pressTool(id: string, tool: string, file: string | undefined, ag
   else if (tool === CARD_TOOL.copy)
     run(
       file
-        ? copy(`${id}\n${file}`, copyFiles([file]))
-        : copy(
-            id,
-            paths.length > 0 ? copyFiles(paths) : copyText([notice.title, notice.text].filter(Boolean).join("\n")),
-          ),
+        ? copyFiles([file], `${id}\n${file}`)
+        : paths.length > 0
+          ? copyFiles(paths, id)
+          : copyText([notice.title, notice.text].filter(Boolean).join("\n"), id),
     );
   else if (path) run(tool === CARD_TOOL.open ? openOut(notice, path) : revealFile(path));
 }

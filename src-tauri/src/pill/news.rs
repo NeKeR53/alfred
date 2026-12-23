@@ -2,7 +2,7 @@
 //! l’instant. Elles sortent seules, sans clic, et sans jamais prendre le clavier.
 //!
 //! - Une nouvelle se dit [`NEWS_MS`], comptés pendant que l’utilisateur est devant l’écran, et arrêtés sous le pointeur.
-//!   Puis elle attend dans la pile (AP-129, `stack.rs`), et l’icône la compte.
+//!   Puis elle attend dans la pile (AP-130, `stack.rs`), et l’icône la compte.
 //! - Plusieurs nouvelles qui attendent leur tour se disent ensemble : « 3 nouvelles ». Celles d’un même travail ont un seul contenu :
 //!   « 3 mails ».
 //! - Elles attendent pendant une dictée, une saisie, une réflexion, une lecture en grand, un appel, un plein écran ou une

@@ -1,5 +1,5 @@
 /**
- * La cloche d’Alfred et la pile de la pastille sont la même chose, vue de deux endroits (AP-129) : un seul nombre, celui
+ * La cloche d’Alfred et la pile de la pastille sont la même chose, vue de deux endroits (AP-130) : un seul nombre, celui
  * du cœur (`cards`). Lire ou retirer d’un côté le fait de l’autre.
  *
  * - Une nouvelle a déjà sa ligne (`pill:told`) ; une question reçoit la sienne ici, et « Voir » l’ouvre dans la pile.

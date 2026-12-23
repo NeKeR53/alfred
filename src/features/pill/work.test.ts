@@ -65,7 +65,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("met l’étape en mots sans rien couper ; le plan entier part avec elle (AP-129)", () => {
+it("met l’étape en mots sans rien couper ; le plan entier part avec elle (AP-130)", () => {
   const steps = plan("completed", "inProgress", "pending");
   expect(planStep(steps)).toEqual({ label: "2/3 · Écrire la page", progress: 1 / 3, plan: steps });
   const long = "Relire les quarante tickets du sprint en cours";

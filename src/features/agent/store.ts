@@ -357,7 +357,7 @@ const lastEventAt = new Map<string, number>();
 const resuming = new Map<string, { errors: string[] }>();
 /** Notifications déjà montrées, une par tour et par sorte, comme dans OneApp. */
 const announced = new Set<string>();
-/** Ce que la pastille a déjà dit d’un tour, et sa carte dans la pile (AP-129). */
+/** Ce que la pastille a déjà dit d’un tour, et sa carte dans la pile (AP-130). */
 interface InPill {
   told: boolean;
   card?: string | undefined;

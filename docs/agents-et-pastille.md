@@ -3715,7 +3715,7 @@ Demande du 2026-12-23, même règle qu’AP-123 : quand Alexandre choisit un dos
 - **Restent refusés** : la racine d’un disque, le dossier personnel entier et les données d’Alfred.
 
 **Non vérifié.** Windows. « Écriture refusée » ne s’y montre pas : Windows ne le dit pas sans essayer d’écrire.
-### AP-129. Les notifications sont une pile
+### AP-130. Les notifications sont une pile
 
 Demande d’Alexandre du 2026-12-23 : « Peut-être faire juste un compteur de notifs dans l’icône, et l’incrémenter. Et quand je clique,
 j’ai les notifs empilées les unes sur les autres, et au fur et à mesure que je réponds, voilà. » Maquette validée, direction A.
@@ -3855,7 +3855,7 @@ Remplace la bulle d’AP-103, « Plus tard » d’AP-104, l’anneau plein de l�
 87. AP-123 : lecteur réseau donné comme un autre dossier.
 88. AP-126 : Alfred vit dans la barre des tâches de Windows.
 89. AP-128 : le système décide pour le dossier d’un autre utilisateur.
-90. AP-129 : les notifications sont une pile, avec un seul compte.
+91. AP-130 : les notifications sont une pile, avec un seul compte.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

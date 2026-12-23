@@ -16,6 +16,8 @@ export const WORKER_AGENT = "worker";
 /** Une tâche montrée sous le nom de son agent ; `activity` : elle ne vit que par son activité. */
 interface AgentTask extends PillTask {
   activity?: string;
+  /** Ce que l’agent dit faire là, dans ce tour : « Lit le mail de Paul Morel ». */
+  doing?: string;
 }
 
 /** Un agent de la pastille et ce qu’il fait ; sans tâche, son nom seul. */
@@ -62,6 +64,12 @@ export function teamOf(view: ActivitiesView, roster: readonly PillCard[], alfred
       const known = activity.kind !== "listening" && conversation !== undefined && running.has(conversation);
       if (!known && !mine(activity)) continue;
       if (id !== ALFRED_AGENT) taken.add(activity.id);
+      // Déclarée par l’agent dans son tour : elle précise la tâche. « travail » est la tâche elle-même.
+      if (known && activity.kind !== "working") {
+        const at = tasks.findIndex((task) => task.conversation === conversation);
+        const task = tasks[at];
+        if (task && !task.doing) tasks[at] = { ...task, doing: activity.detail ?? activity.label };
+      }
       if (!known)
         tasks.push({
           conversation: conversation ?? activity.id,

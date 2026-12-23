@@ -1,6 +1,6 @@
 /**
  * Pastille près de l’heure et calque « Montre-moi » (AP-2 à AP-5, AP-103) : ce que la fenêtre montre pour chaque état du
- * cœur, une question et sa carte dans la pile (AP-129), le geste de son objet (AP-104), la réponse renvoyée au cœur, et
+ * cœur, une question et sa carte dans la pile (AP-130), le geste de son objet (AP-104), la réponse renvoyée au cœur, et
  * un cœur qui se tait.
  */
 import { act, render, screen, waitFor, within } from "@testing-library/react";
@@ -66,7 +66,6 @@ beforeEach(() => {
     speaking: false,
     muted: null,
     sheet: null,
-    copied: null,
   });
   view = { ...CLOSED_VIEW, shortcut: "Alt+Space" };
   calls = [];
@@ -237,7 +236,7 @@ it("une voix à nommer : ses trois réponses, puis la saisie demande un nom (AP-
   );
 });
 
-it("une question se dit en une phrase et compte ; un clic ouvre la pile (AP-129)", async () => {
+it("une question se dit en une phrase et compte ; un clic ouvre la pile (AP-130)", async () => {
   view = { ...view, question: question({ agent: "Builder" }), cards: [{ card: "question", question: question() }] };
   const user = userEvent.setup();
   render(<PillWindow />);
@@ -286,7 +285,7 @@ it("deux réponses courtes sont des boutons ; de longs choix, des lignes", async
   ]);
 });
 
-it("« Répondre… » ouvre un champ dans la carte : ses mots partent à l’agent (AP-129)", async () => {
+it("« Répondre… » ouvre un champ dans la carte : ses mots partent à l’agent (AP-130)", async () => {
   view = { ...view, ...asked(question({ items: [], question: "Quelle version je livre ?" })) };
   const user = userEvent.setup();
   render(<PillWindow />);
@@ -334,7 +333,7 @@ const letter = (irreversible = false): PillQuestion =>
     sheet: { kind: "send", caption: "À Claire Fournier", body: "Bonjour Claire" },
   });
 
-it("une lettre se lit dans sa carte ; Alfred met « Envoyer » et « Autre chose… » (AP-104, AP-129)", async () => {
+it("une lettre se lit dans sa carte ; Alfred met « Envoyer » et « Autre chose… » (AP-104, AP-130)", async () => {
   view = { ...view, ...asked(letter()) };
   const user = userEvent.setup();
   render(<PillWindow />);

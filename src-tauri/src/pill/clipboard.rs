@@ -1,4 +1,4 @@
-//! Le presse-papiers, depuis une carte (AP-129) ou la grande vue (AP-124). Il passe par le cœur : la fenêtre n’a pas le
+//! Le presse-papiers, depuis une carte (AP-130) ou la grande vue (AP-124). Il passe par le cœur : la fenêtre n’a pas le
 //! clavier, le navigateur refuserait. Une copie peut attendre une autre application : hors du fil principal.
 
 use std::path::Path;

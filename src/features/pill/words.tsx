@@ -2,7 +2,7 @@
  * Ce que la pastille montre, d’après l’état du cœur (AP-103) : un seul état de `Companion` (socle-ui) à la fois. L’ordre
  * dit la priorité : ce que l’utilisateur fait, le geste qu’il vient de déclencher, ce qu’Alfred a à dire ou demande, puis
  * ce qu’il fait (survol) et ses agents. Rien de tout cela : `rest`, il ne reste que l’icône. Une nouvelle ou une question
- * se dit en une phrase ; sa carte est dans la pile (`cards.tsx`, AP-129).
+ * se dit en une phrase ; sa carte est dans la pile (`cards.tsx`, AP-130).
  */
 import { ArrowUp, ArrowUpRight, Keyboard, Mail, Square, X } from "lucide-react";
 import type { CompanionAgent, CompanionSheet, CompanionState, CompanionTool } from "socle-ui";
@@ -287,7 +287,7 @@ function hintOf(change: string | undefined, p: Labels): string {
 
 /** L’état à montrer. */
 export function wordsOf(said: Said): CompanionState {
-  const { view, error, transcript, level, speaking, sheet, team, text, labels: p, stopVoice, on } = said;
+  const { view, error, transcript, level, speaking, sheet, text, labels: p, stopVoice, on } = said;
   const { phase, question, done } = view;
   const close: CompanionTool = { id: TOOL.close, label: p.close, icon: icon.close };
   const gesture = (id: string) => (sheet?.question === id ? { gesture: { id, sheet: stamped(sheet.sheet) } } : {});

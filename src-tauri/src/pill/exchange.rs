@@ -26,7 +26,7 @@ impl Exchange {
         Self::with(report.agent.as_ref().map_or_else(|| report.conversation.clone(), |agent| format!("{}{}", tell::AGENT_TARGET, agent.id)))
     }
 
-    /// La carte d’un agent, ouverte dans la pile (AP-129).
+    /// La carte d’un agent, ouverte dans la pile (AP-130).
     pub(super) fn of_agent(id: &str) -> Self {
         Self::with(format!("{}{id}", tell::AGENT_TARGET))
     }

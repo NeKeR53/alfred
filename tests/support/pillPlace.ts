@@ -31,7 +31,7 @@ export async function restOn(user: UserEvent, target: Element): Promise<void> {
   await user.pointer({ target, coords: at() });
 }
 
-/** La pile ouverte sur sa première carte, comme le cœur la dit (AP-129). */
+/** La pile ouverte sur sa première carte, comme le cœur la dit (AP-130). */
 export const stacked = (cards: PillNotice[], stack: Partial<PillStack> = {}): Pick<PillView, "cards" | "stack"> => ({
   cards,
   stack: { ...(cards[0] ? { front: noticeId(cards[0]) } : {}), list: false, keys: false, ...stack },

@@ -1,4 +1,4 @@
-//! La pile des notifications (AP-129) : tout ce qui attend l’utilisateur, une carte à la fois, à côté de la barre. Leur
+//! La pile des notifications (AP-130) : tout ce qui attend l’utilisateur, une carte à la fois, à côté de la barre. Leur
 //! nombre est sur l’icône.
 //!
 //! - Une nouvelle ou une question se dit quelques secondes, puis se range ici. Rien ne s’ouvre seul, sauf ce que
@@ -104,6 +104,9 @@ pub struct Stack {
     seen: HashSet<String>,
     /// La carte dont l’utilisateur parle : celle de devant, ou celle d’un agent.
     talks_of: (Option<String>, Option<String>),
+    /// Ce qui vient d’être copié d’une carte, un instant : sa coche.
+    copied: Option<String>,
+    copies: u64,
     /// « Tout fermer », tant qu’il s’annule.
     closing: Option<Closing>,
     /// Nouvelles lues ici : leurs lignes dans la cloche le deviennent (`contents::save_later`).
@@ -127,6 +130,9 @@ pub struct StackView {
     pub agent: Option<String>,
     /// Elle a le clavier.
     pub keys: bool,
+    /// Ce qui vient d’être copié (« carte », ou « carte\nfichier »).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copied: Option<String>,
 }
 
 /// Ce que des mots demandent à la pile.
@@ -217,7 +223,7 @@ impl Pill {
     }
 
     pub(super) fn stack_view(&self) -> Option<StackView> {
-        self.stack.open.then(|| StackView { front: self.front(), list: self.stack.list, agent: self.stack.agent.clone(), keys: self.stack.keys })
+        self.stack.open.then(|| StackView { front: self.front(), list: self.stack.list, agent: self.stack.agent.clone(), keys: self.stack.keys, copied: self.stack.copied.clone() })
     }
 
     /// Un geste de la pile, demandé par une fenêtre (`pill.stack`).
@@ -245,6 +251,18 @@ impl Pill {
             other => return Err(AppError::new(format!("Action inconnue : « {other} »."))),
         }
         Ok(Effect::None)
+    }
+
+    /// « Copié », sur l’icône de `what`. Rend le numéro de cette copie.
+    pub(super) fn mark_copied(&mut self, what: String) -> u64 {
+        self.stack.copied = self.stack.open.then_some(what);
+        self.stack.copies += 1;
+        self.stack.copies
+    }
+
+    /// L’instant est passé. `false` : une autre copie a pris sa place.
+    pub(super) fn unmark_copied(&mut self, copy: u64) -> bool {
+        self.stack.copies == copy && self.stack.copied.take().is_some()
     }
 
     /// Le clavier va à la pile ouverte.
@@ -313,7 +331,7 @@ impl Pill {
         for id in &read {
             self.read_news(id);
         }
-        (self.stack.front, self.stack.agent, self.stack.talks_of) = (None, None, (None, None));
+        (self.stack.front, self.stack.agent, self.stack.copied, self.stack.talks_of) = (None, None, None, (None, None));
         (self.stack.list, self.stack.alone, self.stack.keys) = (false, false, false);
         self.card_hidden = true;
         true
@@ -693,6 +711,21 @@ mod tests {
 
     fn front(pill: &Pill) -> Option<String> {
         pill.stack_view().and_then(|stack| stack.front)
+    }
+
+    #[test]
+    fn copied_shows_until_its_own_moment_is_over() {
+        let mut pill = Pill::default();
+        let id = news(&mut pill, "Le contrat est prêt.");
+        pill.open_stack(None);
+        let copied = |pill: &Pill| pill.stack_view().and_then(|stack| stack.copied);
+        let first = pill.mark_copied(id.clone());
+        assert_eq!(copied(&pill), Some(id.clone()));
+        let second = pill.mark_copied(id.clone());
+        assert!(!pill.unmark_copied(first), "la deuxième copie garde son temps");
+        assert_eq!(copied(&pill), Some(id));
+        assert!(pill.unmark_copied(second));
+        assert_eq!(copied(&pill), None);
     }
 
     fn ids(pill: &Pill) -> Vec<String> {

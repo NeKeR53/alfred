@@ -1,6 +1,6 @@
 /**
  * Qui travaille, dans la pastille (AP-58, AP-98, AP-103) : au survol, Alfred le dit ; ses agents tiennent sur une ligne à
- * côté de lui, avec « Arrêter ». Un clic montre le plan de l’un d’eux, un double clic ouvre l’application (AP-129). Un
+ * côté de lui, avec « Arrêter ». Un clic montre le plan de l’un d’eux, un double clic ouvre l’application (AP-130). Un
  * arrêt refusé se dit, et un cœur qui ne répond jamais ne retient rien.
  */
 import { act, render, screen, waitFor, within } from "@testing-library/react";
@@ -80,7 +80,6 @@ beforeEach(() => {
     speaking: false,
     muted: null,
     sheet: null,
-    copied: null,
   });
   useActivities.setState({ view: NO_ACTIVITIES, roster: [] });
   roster = [];
@@ -332,7 +331,7 @@ it("« Arrêter » arrête toutes les tâches de l’agent montré ; un refus se
   expect(await screen.findByRole("button", { name: "Mails, au travail" })).toBeInTheDocument();
 });
 
-describe("la carte d’un agent (AP-129)", () => {
+describe("la carte d’un agent (AP-130)", () => {
   const chosen = (agent: string, cards: PillView["cards"] = []) =>
     act(() => native.emit("pill:state", { ...pill, ...stacked(cards, { agent }) }));
 
@@ -361,6 +360,11 @@ describe("la carte d’un agent (AP-129)", () => {
       ["Chercher le devis", "current"],
       ["Préparer la réponse", "next"],
     ]);
+    // Ce que l’agent déclare faire se lit sous l’étape en cours.
+    const says = { ...reading, source: "Mails", label: "Lit le mail de Paul Morel", detail: undefined };
+    const doing = [{ ...says, open: { kind: "conversation" as const, target: "c7" } }];
+    act(() => native.emit("pill:activities", { ...(activities as ActivitiesView), activities: doing }));
+    expect(steps()[1]).toEqual(["Chercher le devisLit le mail de Paul Morel", "current"]);
     // Sa carte prend la place de la pile, qui garde son compte.
     expect(screen.queryByRole("article", { name: /Une nouvelle/ })).not.toBeInTheDocument();
 

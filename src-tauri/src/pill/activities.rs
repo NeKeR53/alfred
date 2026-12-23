@@ -181,7 +181,7 @@ pub struct Task {
     pub asked: String,
     /// L’étape en cours.
     pub step: String,
-    /// Toutes les étapes de son plan : la carte de l’agent les montre (AP-129).
+    /// Toutes les étapes de son plan : la carte de l’agent les montre (AP-130).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub plan: Vec<Stage>,
     pub started_at: i64,

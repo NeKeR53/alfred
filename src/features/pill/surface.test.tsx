@@ -1,6 +1,6 @@
 /**
  * Ce qu’Alfred dit de lui-même dans la pastille (AP-54, AP-56, AP-63, AP-103) : une ligne, puis sa carte dans la pile, à sa
- * forme et avec ses gestes (AP-129) ; et une demande confiée (AP-91).
+ * forme et avec ses gestes (AP-130) ; et une demande confiée (AP-91).
  */
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -52,7 +52,6 @@ beforeEach(() => {
     speaking: false,
     muted: null,
     sheet: null,
-    copied: null,
   });
   useActivities.setState({ view: NO_ACTIVITIES, roster: [] });
   calls = [];
@@ -75,9 +74,9 @@ const show = (phase: PillPhase, extra: Partial<PillView> = {}) =>
 
 const says = (patch: Partial<PillReport>) => show({ kind: "report", ...reportOf(patch) });
 /** Sa carte, dans la pile ouverte. */
-const card = async (patch: Parameters<typeof newsOf>[0], name: string | RegExp) => {
+const card = async (patch: Parameters<typeof newsOf>[0], name: string | RegExp, copied?: string) => {
   const { cards, stack } = stacked([newsOf(patch)]);
-  await show({ kind: "closed" }, { cards, ...(stack ? { stack } : {}) });
+  await show({ kind: "closed" }, { cards, ...(stack ? { stack: { ...stack, ...(copied ? { copied } : {}) } } : {}) });
   return screen.findByRole("article", { name });
 };
 const buttons = (inside: HTMLElement) =>
@@ -155,7 +154,7 @@ const file = (name: string, kind?: PillFile["kind"]): PillFile => ({
 });
 const lineOf = (one: PillFile, index = 0) => ({ id: String(index), title: one.path, file: one });
 
-it("un document que la grande vue connaît se voit ici ; un autre s’ouvre dans son application (AP-129)", async () => {
+it("un document que la grande vue connaît se voit ici ; un autre s’ouvre dans son application (AP-130)", async () => {
   const user = userEvent.setup();
   render(<PillWindow />);
   const pdf = file("Contrat.pdf", "pdf");
@@ -165,8 +164,9 @@ it("un document que la grande vue connaît se voit ici ; un autre s’ouvre dans
   await user.click(within(news).getByRole("button", { name: "Voir ici" }));
   expect(sent("pill.open")).toEqual([{ content: "content:1", conversation: "c9" }]);
   await user.click(within(news).getByRole("button", { name: "Copier le fichier" }));
-  expect(sent("pill.copy")).toEqual([{ paths: [pdf.path] }]);
-  // Copier laisse la carte, et se lit sur l’icône.
+  expect(sent("pill.copy")).toEqual([{ paths: [pdf.path], what: "news:1" }]);
+  // Copier laisse la carte, et se lit sur l’icône : le cœur le dit, puis l’efface.
+  news = await card({ title: "Le contrat", content: "content:1", lines: [lineOf(pdf)] }, "Alfred. Le contrat", "news:1");
   expect(await within(news).findByRole("button", { name: "Copié" })).toBeInTheDocument();
   expect(sent("pill.stack")).toEqual([]);
 
@@ -202,7 +202,7 @@ it("cinq documents ont chacun leurs gestes ; « Copier les 5 » les prend tous",
   // « Voir ici » d’une ligne met ce document devant, dans la grande vue.
   await user.click(within(second as HTMLElement).getByRole("button", { name: "Voir ici" }));
   expect(sent("pill.open")).toEqual([{ content: "content:1", conversation: "c9", item: "1" }]);
-  expect(sent("pill.copy")).toEqual([{ paths: files.map(({ path }) => path) }]);
+  expect(sent("pill.copy")).toEqual([{ paths: files.map(({ path }) => path), what: "news:1" }]);
   expect(sent("files.reveal")).toEqual([{ path: "/docs/b.docx" }]);
 });
 
@@ -246,7 +246,7 @@ it("le résultat d’un agent le nomme une fois ; un échec le dit, avec sa caus
   const news = await card(broken, "Mails. Je n’ai pas pu finir");
   expect(within(news).getByText(cause)).toBeInTheDocument();
   await user.click(within(news).getByRole("button", { name: "Copier l’erreur" }));
-  expect(sent("pill.copy")).toEqual([{ text: cause }]);
+  expect(sent("pill.copy")).toEqual([{ text: cause, what: "news:1" }]);
   await user.click(within(news).getByRole("button", { name: "Réessayer" }));
   expect(sent("pill.stack")).toEqual([
     { action: "tell", id: "agent:mails", text: "Réessaie." },
@@ -280,7 +280,7 @@ it("une réponse longue se lit entière dans sa carte, avec sa mise en forme (AP
   // La suite se demande à Alfred, dans la carte.
   await user.click(within(news).getByRole("button", { name: "Répondre…" }));
   await user.type(within(news).getByRole("textbox"), "Et hier ?{Enter}");
-  expect(sent("pill.copy")).toEqual([{ text: `Le mail de Paul\n${text}` }]);
+  expect(sent("pill.copy")).toEqual([{ text: `Le mail de Paul\n${text}`, what: "news:1" }]);
   await waitFor(() =>
     expect(sent("pill.stack")).toEqual([
       { action: "field" },
@@ -290,7 +290,7 @@ it("une réponse longue se lit entière dans sa carte, avec sa mise en forme (AP
   );
 });
 
-it("vingt cartes en liste : une ligne chacune, un clic déplie la sienne (AP-129)", async () => {
+it("vingt cartes en liste : une ligne chacune, un clic déplie la sienne (AP-130)", async () => {
   const user = userEvent.setup();
   render(<PillWindow />);
   const cards: PillNotice[] = Array.from({ length: 20 }, (_, index) =>
@@ -305,7 +305,7 @@ it("vingt cartes en liste : une ligne chacune, un clic déplie la sienne (AP-129
   expect(sent("pill.stack")).toEqual([{ action: "list", open: false }]);
 });
 
-it("au clavier : ← →, un chiffre, Suppr, Maj + Suppr et Échap (AP-129)", async () => {
+it("au clavier : ← →, un chiffre, Suppr, Maj + Suppr et Échap (AP-130)", async () => {
   const user = userEvent.setup();
   render(<PillWindow />);
   const cards = [newsOf({ id: "news:1", title: "Un", content: "content:1" }), newsOf({ id: "news:2", title: "Deux" })];

@@ -1,5 +1,5 @@
 //! L’icône d’Alfred près de l’heure (AP-103) : la seule. Son anneau tourne quand il travaille. Un nombre
-//! dit ce qui attend l’utilisateur (AP-129). Elle change ici, sans réveiller la page : au repos, rien ne tourne.
+//! dit ce qui attend l’utilisateur (AP-130). Elle change ici, sans réveiller la page : au repos, rien ne tourne.
 
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;

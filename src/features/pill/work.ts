@@ -29,7 +29,7 @@ export interface WorkStep {
   detail?: string;
   /** Part des étapes faites, de 0 à 1 ; absente sans plan. */
   progress?: number;
-  /** Le plan entier : la carte de l’agent le montre (AP-129). */
+  /** Le plan entier : la carte de l’agent le montre (AP-130). */
   plan?: PlanStep[];
 }
 

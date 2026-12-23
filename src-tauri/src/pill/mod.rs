@@ -23,7 +23,7 @@
 //! - **Un seul point de départ** (AP-103) : l’icône d’Alfred près de l’heure (`icon.rs`). Son anneau tourne quand il
 //!   travaille. Le texte se déroule à côté d’elle (`stage.rs`), puis rentre :
 //!   ce qui n’a pas été lu attend dans l’icône (`unread`).
-//! - **La pile** (AP-129, `stack.rs`) : l’icône porte le nombre de ce qui attend. Un clic montre les cartes, l’une sur
+//! - **La pile** (AP-130, `stack.rs`) : l’icône porte le nombre de ce qui attend. Un clic montre les cartes, l’une sur
 //!   l’autre, et la ligne des agents.
 
 pub mod activities;
@@ -95,6 +95,8 @@ const WINDOW_SHORTCUTS: &str = "shell.shortcuts";
 pub const SHORT_REPLY: usize = 140;
 /// Délai d’« Annuler » après un accord (D-688 de socle-ui).
 pub const UNDO_MS: i64 = 5_000;
+/// « Copié » reste ce temps sur l’icône d’une carte.
+const COPIED: Duration = Duration::from_millis(1_600);
 /// Une réponse courte reste ce temps, et tant que la voix la dit ; puis elle rentre dans l’icône.
 const REPLY_MS: u64 = 6_000;
 /// « J’écoute la réunion », ou sa panne.
@@ -141,7 +143,7 @@ pub enum Phase {
     Reply {
         text: String,
     },
-    /// Une nouvelle, dite en une phrase ; puis elle attend dans la pile (AP-129).
+    /// Une nouvelle, dite en une phrase ; puis elle attend dans la pile (AP-130).
     Report {
         #[serde(flatten)]
         report: Report,
@@ -291,7 +293,7 @@ pub struct Pill {
     hover: bool,
     /// Une réponse courte est rappelée d’un clic : elle reste jusqu’au clic suivant.
     opened: bool,
-    /// Ce qui s’est dit et n’a pas été lu, une nouvelle par carte (AP-129).
+    /// Ce qui s’est dit et n’a pas été lu, une nouvelle par carte (AP-130).
     unread: std::collections::VecDeque<Report>,
     /// La pile des notifications, ouverte ou non.
     stack: stack::Stack,
@@ -446,7 +448,7 @@ pub struct View {
     /// Le geste à jouer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub done: Option<Done>,
-    /// Ce qui attend l’utilisateur, une carte chacun (AP-129). Leur nombre est sur l’icône.
+    /// Ce qui attend l’utilisateur, une carte chacun (AP-130). Leur nombre est sur l’icône.
     pub cards: Vec<stack::Card>,
     /// La pile est ouverte.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -498,7 +500,7 @@ pub enum Effect {
     Delay { id: String },
     /// Ouvrir une conversation dans la fenêtre principale.
     Open { conversation: String },
-    /// L’utilisateur a fermé la question sans répondre : l’agent l’apprend, sans rien montrer (AP-129).
+    /// L’utilisateur a fermé la question sans répondre : l’agent l’apprend, sans rien montrer (AP-130).
     Closed { conversation: String, text: String },
     Several(Vec<Effect>),
 }
@@ -1934,7 +1936,7 @@ fn toggle_agents(state: &Arc<AppState>) {
             pill.agents = Agents::Closed;
             false
         } else if !pill.is_taken() && pill.count() > 0 {
-            // Demandée au clavier, la pile se parcourt au clavier (AP-129).
+            // Demandée au clavier, la pile se parcourt au clavier (AP-130).
             pill.open_stack(None);
             pill.give_keys()
         } else if !pill.is_taken() {
@@ -3132,7 +3134,7 @@ fn live_ended(state: &AppState, end: live::End) {
     publish(state, false);
 }
 
-/// Le numéro de la dernière nouvelle de cette conversation : sa ligne dans la cloche est la même (AP-129).
+/// Le numéro de la dernière nouvelle de cette conversation : sa ligne dans la cloche est la même (AP-130).
 pub(crate) fn news_of(conversation: &str) -> Option<String> {
     pill().news().into_iter().filter(|report| report.conversation == conversation).max_by_key(|report| report.stamp.at).map(|report| report.stamp.id.clone())
 }
@@ -3491,7 +3493,7 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
             publish(state, keys);
             return Ok(view_value());
         }
-        // La pile (AP-129).
+        // La pile (AP-130).
         "pill.stack" => pill().stack_command(args)?,
         // L’utilisateur regarde cette conversation dans Alfred : ses nouvelles sont lues.
         "pill.seen" => {
@@ -3738,13 +3740,25 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
             // `news` : la ligne de la cloche et la carte de la pile sont la même nouvelle.
             return Ok(json!({ "told": told, "entrusted": entrusted, "news": news }));
         }
-        // « Copier », sur une carte : un texte, ou des fichiers (AP-129).
+        // « Copier », sur une carte : un texte, ou des fichiers (AP-130).
         "pill.copy" => {
             let (text, paths) = (opt_arg::<String>(args, "text")?, opt_arg::<Vec<String>>(args, "paths")?.unwrap_or_default());
             crate::blocking::run(|| match &text {
                 Some(text) => clipboard::copy_text(text),
                 None => clipboard::copy_files(&paths),
             })?;
+            // « Copié » se lit un instant sur l’icône de la carte. Une autre copie prend sa place.
+            if let Some(what) = opt_arg::<String>(args, "what")? {
+                let copy = pill().mark_copied(what);
+                publish(state, false);
+                let state = state.clone();
+                background(async move {
+                    tokio::time::sleep(COPIED).await;
+                    if pill().unmark_copied(copy) {
+                        publish(&state, false);
+                    }
+                });
+            }
             return Ok(Value::Null);
         }
         // « Envoyer » pendant la dictée mains libres (AP-34).
@@ -4009,7 +4023,7 @@ mod tests {
         assert!(pill.point(true, false) && pill.windows().0);
     }
 
-    /// AP-129 : une nouvelle se dit un instant, puis l’icône la compte ; un clic ouvre la pile, et lire suffit.
+    /// AP-130 : une nouvelle se dit un instant, puis l’icône la compte ; un clic ouvre la pile, et lire suffit.
     #[test]
     fn news_waits_in_the_icon_until_it_is_read() {
         let mut pill = Pill::default();
@@ -4052,7 +4066,7 @@ mod tests {
         assert_eq!((pill.phase.clone(), pill.shows_agents()), (Phase::Closed, true), "rien à dire : ses agents");
     }
 
-    /// AP-129 : une question se dit cinq secondes, comme une nouvelle ; puis elle attend dans la pile, comptée.
+    /// AP-130 : une question se dit cinq secondes, comme une nouvelle ; puis elle attend dans la pile, comptée.
     #[test]
     fn what_asks_is_said_then_counted() {
         let mut pill = Pill::default();

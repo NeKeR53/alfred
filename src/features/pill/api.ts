@@ -105,7 +105,7 @@ export interface PillLine {
   file?: PillFile;
 }
 
-/** Une carte de la pile (AP-129) : une question, ou une nouvelle. */
+/** Une carte de la pile (AP-130) : une question, ou une nouvelle. */
 export type PillNotice =
   | { card: "question"; question: PillQuestion }
   | ({ card: "news"; lines?: PillLine[] } & PillReport);
@@ -120,6 +120,8 @@ export interface PillStack {
   agent?: string;
   /** La fenêtre a le clavier. */
   keys: boolean;
+  /** Ce qui vient d’être copié (« carte », ou « carte\nfichier »), un instant. */
+  copied?: string;
 }
 
 export type PillPhase =
@@ -128,7 +130,7 @@ export type PillPhase =
   | { kind: "typing"; change?: [string, string] }
   | { kind: "thinking" }
   | { kind: "reply"; text: string }
-  /** Une nouvelle, dite en une phrase ; elle attend ensuite dans la pile (AP-129). */
+  /** Une nouvelle, dite en une phrase ; elle attend ensuite dans la pile (AP-130). */
   | ({ kind: "report" } & PillReport)
   | { kind: "failed"; message: string; conversation?: string }
   /** Conversation vocale continue (AP-12) : `text` est l’entendu (réflexion), le dit (voix), le non-dit (écoute, AP-72). */
@@ -186,7 +188,7 @@ export interface PillView {
   opened?: boolean;
   /** Le oui à cette question a pris effet : son geste se joue (AP-104). */
   done?: { id: string; text?: string };
-  /** Ce qui attend l’utilisateur, une carte chacun, dans l’ordre (AP-129). Leur nombre est sur l’icône. */
+  /** Ce qui attend l’utilisateur, une carte chacun, dans l’ordre (AP-130). Leur nombre est sur l’icône. */
   cards: PillNotice[];
   /** La pile est ouverte. */
   stack?: PillStack;
@@ -287,7 +289,7 @@ export const revealQuestion = (question: string) => invoke<PillView>("pill.revea
 /** La question n’attend plus ; l’agent n’est pas relancé. */
 export const forgetQuestion = (question: string) => invoke<PillView>("pill.forget", { question });
 
-/** La pile des notifications (AP-129, `src-tauri/src/pill/stack.rs`). */
+/** La pile des notifications (AP-130, `src-tauri/src/pill/stack.rs`). */
 const stack = (action: string, args: Record<string, unknown> = {}) =>
   invoke<PillView>("pill.stack", { action, ...args });
 export const bringFront = (id: string) => stack("front", { id });
@@ -303,9 +305,12 @@ export const writeInCard = () => stack("field");
 export const readNews = (ids: readonly string[]) => stack("read", { ids });
 /** Des mots pour un agent (`agent:<id>`) ou une conversation, sans passer par Alfred. */
 export const tellAgent = (target: string, text: string) => stack("tell", { id: target, text });
-/** Dans le presse-papiers, par le cœur : la fenêtre n’a pas le clavier, le navigateur refuserait. */
-export const copyText = (text: string) => invoke<void>("pill.copy", { text });
-export const copyFiles = (paths: readonly string[]) => invoke<void>("pill.copy", { paths });
+/**
+ * Dans le presse-papiers, par le cœur : la fenêtre n’a pas le clavier, le navigateur refuserait. `what` : la carte, ou
+ * « carte\nfichier », dont l’icône dit « Copié » un instant (`stack.copied`).
+ */
+export const copyText = (text: string, what: string) => invoke<void>("pill.copy", { text, what });
+export const copyFiles = (paths: readonly string[], what: string) => invoke<void>("pill.copy", { paths, what });
 /** Dans l’application du système. */
 export const openFile = (path: string) => invoke<void>("files.open", { path });
 export const revealFile = (path: string) => invoke<void>("files.reveal", { path });

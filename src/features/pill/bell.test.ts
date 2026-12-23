@@ -1,5 +1,5 @@
 /**
- * La cloche d’Alfred et la pile de la pastille (AP-129) : un seul nombre, celui du cœur. Lire ou retirer d’un côté le fait
+ * La cloche d’Alfred et la pile de la pastille (AP-130) : un seul nombre, celui du cœur. Lire ou retirer d’un côté le fait
  * de l’autre, une seule fois ; un cœur qui ne répond jamais ne retient pas la cloche.
  */
 import { beforeEach, expect, it, vi } from "vitest";

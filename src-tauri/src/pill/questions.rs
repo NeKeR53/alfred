@@ -863,7 +863,7 @@ pub fn answer_told(question: &Question, answer: &Answer, then: Option<&str>) -> 
     }
 }
 
-/// L’utilisateur a fermé la question sans répondre (AP-129). Un fait, pas une panne : l’agent décide de la suite.
+/// L’utilisateur a fermé la question sans répondre (AP-130). Un fait, pas une panne : l’agent décide de la suite.
 pub fn closed_text(question: &Question) -> String {
     format!(
         "Question fermée sans réponse. L’utilisateur a fermé ta question dans la pastille (« {} ») : il l’a vue, et elle ne reviendra pas. Rien n’est accordé ni refusé. Continue sans sa réponse si tu le peux, sinon arrête là ce travail. Il ne lira pas de réponse à ce message.",

@@ -37,7 +37,7 @@ export const pill = {
     sound: "Je me tais : du son sort des haut-parleurs",
     quiet: "Je ne parle que si vous me parlez : « Ne pas déranger » est actif",
   },
-  /** Les cartes de la pile (AP-129). */
+  /** Les cartes de la pile (AP-130). */
   cards: {
     now: "à l’instant",
     read: "Lire ici",

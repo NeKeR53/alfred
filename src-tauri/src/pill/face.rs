@@ -3,7 +3,7 @@
 //!
 //! - Au repos : le smoking seul. Il se tait : barré, plus pâle.
 //! - Il travaille : l’anneau tourne.
-//! - Ce qui attend l’utilisateur se compte en bas à droite (AP-129) : de 1 à 9, puis « 9+ ». À zéro, rien.
+//! - Ce qui attend l’utilisateur se compte en bas à droite (AP-130) : de 1 à 9, puis « 9+ ». À zéro, rien.
 //! - Windows n’offre que la petite icône (16 px à 100 %) : l’anneau y est dedans. La barre des menus du Mac laisse
 //!   20 points : l’anneau entoure le smoking.
 

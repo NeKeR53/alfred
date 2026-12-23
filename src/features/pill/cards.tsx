@@ -1,5 +1,5 @@
 /**
- * Les cartes de la pile (AP-129) : une question, une nouvelle ou un agent, dans la même forme (`CompanionCard`). Un seul
+ * Les cartes de la pile (AP-130) : une question, une nouvelle ou un agent, dans la même forme (`CompanionCard`). Un seul
  * choix est en avant ; le reste est un lien ou une petite icône. Un clic sur le corps n’ouvre rien : « Voir ici » et
  * « Lire ici » ouvrent la grande vue, seulement pour ce qu’elle sait montrer. Leurs gestes sont dans `cardActions.ts`.
  *
@@ -70,28 +70,29 @@ type Labels = AlfredMessages["pill"];
 export interface Drawn {
   team: PillTeam;
   labels: Labels;
-  now: number;
   isMac: boolean;
   /** Ce qui vient d’être copié : « carte », ou « carte\nfichier ». */
-  copied: string | null;
+  copied?: string | undefined;
   /** Images lues, par chemin. */
   pictures: Readonly<Record<string, string>>;
   /** Alfred lit à voix haute : le nom du geste qui l’arrête. */
   stopVoice: string | null;
 }
 
-/** « 4 min », « 2 h », « 3 j » : une carte se date d’un coup d’œil. */
-export function ageOf(at: number, now: number, justNow: string): string {
-  const minutes = Math.floor((now - at) / 60_000);
-  if (minutes < 1) return justNow;
-  const [value, unit] =
-    minutes < 60
-      ? [minutes, "minute"]
-      : minutes < 24 * 60
-        ? [Math.floor(minutes / 60), "hour"]
-        : [Math.floor(minutes / 1440), "day"];
-  return formatNumber(Number(value), { style: "unit", unit: String(unit), unitDisplay: "short" });
-}
+/** « 4 min », « 2 h », « 3 j » : une carte se date d’un coup d’œil. socle-ui la relit tant que la carte est là. */
+const agedFrom =
+  (at: number, justNow: string) =>
+  (now: number): string => {
+    const minutes = Math.floor((now - at) / 60_000);
+    if (minutes < 1) return justNow;
+    const [value, unit] =
+      minutes < 60
+        ? [minutes, "minute"]
+        : minutes < 24 * 60
+          ? [Math.floor(minutes / 60), "hour"]
+          : [Math.floor(minutes / 1440), "day"];
+    return formatNumber(Number(value), { style: "unit", unit: String(unit), unitDisplay: "short" });
+  };
 
 const KINDS: Partial<Record<NonNullable<PillFile["kind"]>, NonNullable<CompanionFile["kind"]>>> = {
   image: "image",
@@ -227,7 +228,7 @@ function questionCard(question: PillQuestion, drawn: Drawn): CompanionCard {
     id: question.id,
     ...speaker({ name: question.agent }, drawn),
     ...(action ? { action } : {}),
-    time: ageOf(question.askedAt, drawn.now, cards.now),
+    time: agedFrom(question.askedAt, cards.now),
     title: question.question,
     field: { label: cards.replyTo(question.question), placeholder: cards.replyHint },
   };
@@ -371,7 +372,7 @@ function newsCard(report: PillReport & { lines?: PillLine[] }, drawn: Drawn): Co
     id: report.id,
     ...speaker(agent ?? { name }, drawn),
     ...(action ? { action } : {}),
-    time: ageOf(report.at, drawn.now, cards.now),
+    time: agedFrom(report.at, cards.now),
     title: afterName(name, title ?? (failed ? p.failed : headline(text))) || headline(text),
     field: { label: cards.replyTo(name), placeholder: cards.replyHint },
   };
@@ -435,7 +436,7 @@ export const pathsOf = (notice: PillNotice) =>
 
 /** Un agent, d’un clic : son plan et ce qu’il fait, dans la même carte. */
 export function agentCard(id: string, drawn: Drawn): CompanionCard | null {
-  const { team, labels: p, now } = drawn;
+  const { team, labels: p } = drawn;
   const { cards } = p;
   const stop = { id: CARD_TOOL.stop, label: p.activities.stop, icon: icon.stop };
   if (id.startsWith(OWN_WORK)) {
@@ -445,7 +446,7 @@ export function agentCard(id: string, drawn: Drawn): CompanionCard | null {
       id,
       by: p.name,
       icon: <Tuxedo />,
-      time: ageOf(activity.startedAt, now, cards.now),
+      time: agedFrom(activity.startedAt, cards.now),
       title: activity.label,
       ...(activity.detail ? { text: activity.detail } : {}),
       tools: [stop, ...(activity.open ? [talkTool(p.open)] : [])],
@@ -455,7 +456,7 @@ export function agentCard(id: string, drawn: Drawn): CompanionCard | null {
   return agent ? { id, ...speaker(agent, drawn), ...work(agent, stop, drawn) } : null;
 }
 
-function work(agent: PillAgent, stop: CompanionCardTool, { labels: p, now }: Drawn): Partial<CompanionCard> {
+function work(agent: PillAgent, stop: CompanionCardTool, { labels: p }: Drawn): Partial<CompanionCard> {
   const { cards } = p;
   const [task, ...others] = agent.tasks;
   const talk = { id: ANSWER.reply, label: cards.talk, hasField: true, done: cards.told };
@@ -466,7 +467,7 @@ function work(agent: PillAgent, stop: CompanionCardTool, { labels: p, now }: Dra
     tools: [...(task ? [stop] : []), talkTool(cards.conversation)],
   };
   if (!task) return { ...common, text: agent.failed ? p.agents.failed : cards.rests };
-  const time = ageOf(task.startedAt, now, cards.now);
+  const time = agedFrom(task.startedAt, cards.now);
   if (others.length > 0)
     return {
       ...common,
@@ -484,6 +485,7 @@ function work(agent: PillAgent, stop: CompanionCardTool, { labels: p, now }: Dra
       id: String(index),
       title: headline(text),
       state: status === "completed" ? "done" : status === "inProgress" ? "current" : "next",
+      ...(status === "inProgress" && task.doing && task.doing !== action ? { detail: task.doing } : {}),
     }),
   );
   const doing = doingOf(agent, p);

@@ -25,7 +25,7 @@ export interface AgentNotifyRequest {
   told?: boolean;
   /** Contenu annoncé : « Ouvrir » le montre en grand (AP-113). */
   content?: string | null;
-  /** Sa carte dans la pile de la pastille, quand elle l’a dit (AP-129). */
+  /** Sa carte dans la pile de la pastille, quand elle l’a dit (AP-130). */
   news?: string | null;
   conversation?: string;
 }
@@ -87,7 +87,7 @@ export interface PillTold {
   toast?: boolean;
   /** Contenu annoncé : la ligne l’ouvre en grand, au lieu de la conversation (AP-113). */
   content?: string | null;
-  /** Son numéro dans la pile de la pastille (AP-129). */
+  /** Son numéro dans la pile de la pastille (AP-130). */
   news?: string | null;
 }
 

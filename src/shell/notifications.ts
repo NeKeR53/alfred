@@ -54,7 +54,7 @@ export interface NotificationInput {
   dedupeKey?: string;
   /** Une ligne dans la cloche, sans surimpression : la pastille, ou le système, l’a déjà dit. */
   quiet?: boolean;
-  /** Sa carte dans la pile de la pastille (AP-129). */
+  /** Sa carte dans la pile de la pastille (AP-130). */
   card?: string;
   isPlain?: boolean;
 }
