@@ -262,6 +262,15 @@ function tells(phase: Extract<PillPhase, { kind: "report" | "failed" }>, said: S
       id,
       ...saidBy(by, title ?? (failed && phase.kind === "report" ? p.failedWork : headline(text))),
       isNew: true,
+      // Un contenu à ouvrir reste là, avec « Ouvrir », jusqu’au geste de l’utilisateur (AP-116).
+      ...(phase.kind === "report" && phase.content
+        ? {
+            tools: [
+              { id: TOOL.open, label: p.open, icon: icon.open },
+              { id: TOOL.close, label: p.close, icon: icon.close },
+            ],
+          }
+        : {}),
       onPress: on.read,
     };
   const whole = !title && !failed && isShort(text);

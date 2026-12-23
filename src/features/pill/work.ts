@@ -184,6 +184,16 @@ export function syncWork() {
 
 /** Le fil regardé, tel que dit au cœur ; vide si l’utilisateur n’en regarde aucun. */
 let read = "";
+let viewed: string | undefined;
+
+/** Le cœur sait quel fil est sous ses yeux : ce qui y arrive ne passe pas en plus par la pastille (AP-116). */
+function leave(next?: string) {
+  if (viewed && viewed !== next)
+    invoke<unknown>("pill.left", { conversation: viewed }).catch((error: unknown) =>
+      console.warn("Fil quitté non dit à la pastille :", error),
+    );
+  viewed = next;
+}
 
 /** Un fil regardé n’a plus de nouvelle à annoncer : l’anneau plein de l’icône s’éteint (AP-103). */
 function syncSeen() {
@@ -193,6 +203,7 @@ function syncSeen() {
   const now = conversation ? `${conversation.id}:${conversation.turns.length}` : "";
   if (now === read) return;
   read = now;
+  leave(conversation?.id);
   if (!conversation) return;
   const agent = workAgent(headers, conversation);
   invoke<unknown>("pill.seen", { conversation: conversation.id, agent }).catch((error: unknown) =>
@@ -222,6 +233,7 @@ export function bindWork() {
     window.removeEventListener("focus", sync);
     window.removeEventListener("blur", sync);
     known.clear();
+    leave();
     read = "";
   };
 }

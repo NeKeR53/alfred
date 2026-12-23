@@ -4,6 +4,7 @@
 
 use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use tauri::AppHandle;
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, POINT, RECT};
@@ -11,9 +12,10 @@ use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows_sys::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
+use windows_sys::Win32::System::SystemInformation::GetTickCount;
 use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO, VK_LBUTTON, VK_RBUTTON};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowExW, FindWindowW, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindow, GetWindowRect,
     GetWindowThreadProcessId, IsWindowVisible, SetWindowPos, GW_HWNDPREV, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
@@ -261,6 +263,18 @@ pub fn pointer() -> ((f64, f64), bool) {
         [VK_LBUTTON, VK_RBUTTON].iter().any(|button| GetAsyncKeyState(i32::from(*button)) < 0)
     };
     ((f64::from(at.x), f64::from(at.y)), pressed)
+}
+
+/// Depuis quand ni souris ni clavier n’ont bougé.
+pub fn idle() -> Duration {
+    let mut last = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    // SAFETY : la structure a sa taille ; les deux compteurs reviennent à zéro ensemble.
+    unsafe {
+        if GetLastInputInfo(&mut last) == 0 {
+            return Duration::ZERO;
+        }
+        Duration::from_millis(u64::from(GetTickCount().wrapping_sub(last.dwTime)))
+    }
 }
 
 /// Un clic sur la barre la met devant la pastille : elle repasse devant, sans prendre le clavier.

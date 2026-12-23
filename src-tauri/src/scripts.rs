@@ -39,6 +39,29 @@ impl Runtime {
         }
     }
 
+    /// Le code ne contient que des commentaires et des lignes vides : il réussit sans rien faire.
+    pub fn does_nothing(self, code: &str) -> bool {
+        let (line, blocks): (&str, &[(&str, &str)]) = match self {
+            Runtime::Ts => ("//", &[("/*", "*/")]),
+            Runtime::Bash => ("#", &[]),
+            Runtime::Pwsh => ("#", &[("<#", "#>")]),
+            // Un texte seul en tête d’un fichier Python est sa description.
+            Runtime::Python => ("#", &[("\"\"\"", "\"\"\""), ("'''", "'''")]),
+        };
+        let mut rest = code.trim_start_matches('\u{feff}').trim_start();
+        while !rest.is_empty() {
+            rest = if let Some((open, close)) = blocks.iter().find(|(open, _)| rest.starts_with(open)) {
+                rest[open.len()..].split_once(close).map_or("", |(_, after)| after)
+            } else if rest.starts_with(line) {
+                rest.split_once('\n').map_or("", |(_, after)| after)
+            } else {
+                return false;
+            }
+            .trim_start();
+        }
+        true
+    }
+
     pub fn is_script(self) -> bool {
         self != Runtime::Ts
     }
@@ -647,6 +670,31 @@ mod tests {
         assert_eq!(stderr_message("\n  \n"), None);
         let long = (1..=8).map(|line| format!("ligne {line}")).collect::<Vec<_>>().join("\n");
         assert_eq!(stderr_message(&long).unwrap(), "ligne 4\nligne 5\nligne 6\nligne 7\nligne 8");
+    }
+
+    #[test]
+    fn only_comments_do_nothing() {
+        let empty = [
+            (Runtime::Ts, "// Relève les mails de Paul.\r\n\r\n/* Entrée :\n { de } */\n// fin"),
+            (Runtime::Ts, "\u{feff}// Été"),
+            (Runtime::Bash, "#!/bin/bash\n# Relève\n\n"),
+            (Runtime::Pwsh, "<#\n.SYNOPSIS\n Relève\n#>\r\n# Paramètres"),
+            (Runtime::Python, "#!/usr/bin/env python3\n\"\"\"Relève les mails.\"\"\"\n'''Suite'''"),
+        ];
+        for (runtime, code) in empty {
+            assert!(runtime.does_nothing(code) && runtime.does_nothing("") && runtime.does_nothing(" \r\n"), "{runtime:?} : {code}");
+        }
+        let full = [
+            (Runtime::Ts, "// Relève\nreturn 1;"),
+            (Runtime::Ts, "/* Relève */ return 1;"),
+            (Runtime::Bash, "#!/bin/bash\necho '{}' # rend"),
+            (Runtime::Pwsh, "<# Relève #> Write-Output '{}'"),
+            (Runtime::Python, "\"\"\"Relève.\"\"\"\nprint(1)"),
+            (Runtime::Python, "print('# 1')"),
+        ];
+        for (runtime, code) in full {
+            assert!(!runtime.does_nothing(code), "{runtime:?} : {code}");
+        }
     }
 
     #[test]

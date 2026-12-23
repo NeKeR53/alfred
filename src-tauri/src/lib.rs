@@ -13,7 +13,6 @@ mod agent_workspace;
 mod agents;
 mod app_backups;
 mod app_db;
-mod app_db_rewrite;
 mod app_update;
 mod automations;
 mod backups;
@@ -166,22 +165,18 @@ use error::AppError;
 use state::AppState;
 
 #[tauri::command]
-async fn alfred_invoke(
-    state: tauri::State<'_, Arc<AppState>>,
-    command: String,
-    args: Option<Value>,
-) -> Result<Value, AppError> {
-    dispatch::dispatch(state.inner().clone(), &command, args.unwrap_or(Value::Null)).await
+async fn alfred_invoke(app: tauri::AppHandle, command: String, args: Option<Value>) -> Result<Value, AppError> {
+    dispatch::dispatch(startup::state(&app).await, &command, args.unwrap_or(Value::Null)).await
 }
 
 /// Lance un agent dont les sorties arrivent par `on_event`, un canal propre à la session (voir `agents::Output`).
 #[tauri::command]
 async fn alfred_agent_spawn(
-    state: tauri::State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
     args: Value,
     on_event: tauri::ipc::Channel<Value>,
 ) -> Result<Value, AppError> {
-    blocking::off_workers(agents::spawn(state.inner(), &args, agents::Output::Channel(on_event))).await
+    blocking::off_workers(agents::spawn(&startup::state(&app).await, &args, agents::Output::Channel(on_event))).await
 }
 
 /// Réponse du protocole `alfred-page`.
@@ -328,6 +323,70 @@ pub fn cli_main(args: Vec<String>) -> i32 {
     agent_cli::main(args)
 }
 
+/// Ouvre la base et lance tout ce qui en dépend. Sur le fil principal.
+fn open(app: &tauri::AppHandle, data_dir: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
+    let state = AppState::new(data_dir).unwrap_or_else(|error| startup::give_up(app, &error));
+    app.manage(state.clone());
+    startup::tell_damaged_database(app, &state);
+    // L’icône d’Alfred dans la barre des menus, dans la langue lue par `AppState::new`. Sans elle, une fenêtre
+    // cachée ne se rouvrirait que par le Dock : son échec est écrit au journal sans arrêter Alfred.
+    if let Err(error) = background::install(app) {
+        log::error!("Icône de la barre des menus impossible : {error}");
+    }
+    // La pastille : questions gardées, raccourci global. Un raccourci refusé est dit dans les réglages.
+    pill::install(app, &state);
+    // La voix d’Alfred se charge pendant que la fenêtre s’ouvre.
+    {
+        let state = state.clone();
+        tauri::async_runtime::spawn(async move { voice::preload(state) });
+    }
+
+    // Les événements du cœur partent vers la fenêtre ; le pont de développement s’y abonne aussi.
+    let handle = app.clone();
+    let mut switches = state::SpaceSwitches::new(&state);
+    let mut events = state.events.subscribe();
+    tauri::async_runtime::spawn(async move {
+        while let Some(event) = events::next(&mut events).await {
+            // Un autre espace ouvert (ou plus aucun) : les fenêtres de page de l’espace quitté se
+            // ferment, plutôt que de lire et d’écrire dans le suivant, même si l’événement s’est perdu.
+            if switches.happened(&handle.state::<Arc<AppState>>()) {
+                for (label, page) in handle.webview_windows() {
+                    if label.starts_with(page_windows::PREFIX) {
+                        let _ = page.close();
+                    }
+                }
+            }
+            let _ = handle.emit("alfred:event", event);
+        }
+    });
+
+    if let Err(error) = tauri::async_runtime::block_on(server::start(state.clone())) {
+        startup::give_up(app, &error);
+    }
+    #[cfg(feature = "verify")]
+    verify::attach(app, data_dir, state.server()?.port)?;
+    let _runtime = tauri::async_runtime::handle().inner().enter();
+    app_backups::start(&state);
+    backups::start(state.clone());
+    jobs::start(state.clone());
+    module_events::start(state.clone());
+    agents::watches::start(state.clone());
+    ai_providers::start(state.clone());
+    meetings::start(state.clone());
+    // Micro de réunion (AP-13) : le pont du vrai micro vers le micro virtuel, si l’interrupteur est allumé.
+    voice::meeting_mic::install(&state);
+    module_semantic::start(state.clone());
+    memory::start(state.clone());
+    file_text::start(state.clone());
+    team_sync::start(state.clone());
+    creator_access::start(state.clone());
+    automations::start(state.clone());
+    state_refresh::start(state.clone());
+    app_update::start(state.clone());
+    schedules::start(state);
+    Ok(())
+}
+
 pub fn run() {
     tauri::Builder::default()
         // Un second lancement montre la fenêtre de celui qui tourne déjà, même cachée (AP-1) ; un second démarrage
@@ -372,11 +431,14 @@ pub fn run() {
         // Asynchrone : un protocole synchrone lit et transpile les fichiers d’un cadre sur le fil principal, et fige
         // toutes les fenêtres pendant l’ouverture d’une page.
         .register_asynchronous_uri_scheme_protocol("alfred-page", |context, request, responder| {
-            let state = context.app_handle().state::<Arc<AppState>>().inner().clone();
+            let app = context.app_handle().clone();
             let path = request.uri().path().to_string();
-            tauri::async_runtime::spawn_blocking(move || {
-                let origin = if cfg!(windows) { "http://alfred-page.localhost" } else { "alfred-page:" };
-                responder.respond(page_response(pages::respond(&state, &path, "", origin)));
+            blocking::spawn(async move {
+                let state = startup::state(&app).await;
+                tauri::async_runtime::spawn_blocking(move || {
+                    let origin = if cfg!(windows) { "http://alfred-page.localhost" } else { "alfred-page:" };
+                    responder.respond(page_response(pages::respond(&state, &path, "", origin)));
+                });
             });
         })
         .setup(|app| {
@@ -397,65 +459,25 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             vault::init(&data_dir);
             git_network::init(&data_dir);
-            let state = AppState::new(&data_dir).unwrap_or_else(|error| startup::give_up(app.handle(), &error));
-            app.manage(state.clone());
-            startup::tell_damaged_database(app.handle(), &state);
-            // L’icône d’Alfred dans la barre des menus, dans la langue lue par `AppState::new`. Sans elle, une fenêtre
-            // cachée ne se rouvrirait que par le Dock : son échec est écrit au journal sans arrêter Alfred.
-            if let Err(error) = background::install(app.handle()) {
-                log::error!("Icône de la barre des menus impossible : {error}");
+            // Une voix effacée attend que la base soit nettoyée avant de s’ouvrir (AP-114) : la fenêtre, déjà là, montre le
+            // dernier espace connu, et ses commandes attendent (`startup::state`). Rien à nettoyer : tout se suit ici.
+            let database = data_dir.join("alfred.sqlite");
+            if !meetings::scrub::needed(&database) {
+                return open(app.handle(), &data_dir);
             }
-            // La pastille : questions gardées, raccourci global. Un raccourci refusé est dit dans les réglages.
-            pill::install(app.handle(), &state);
-            // La voix d’Alfred se charge pendant que la fenêtre s’ouvre.
-            {
-                let state = state.clone();
-                tauri::async_runtime::spawn(async move { voice::preload(state) });
-            }
-
-            // Les événements du cœur partent vers la fenêtre ; le pont de développement s’y abonne aussi.
             let handle = app.handle().clone();
-            let mut switches = state::SpaceSwitches::new(&state);
-            let mut events = state.events.subscribe();
-            tauri::async_runtime::spawn(async move {
-                while let Some(event) = events::next(&mut events).await {
-                    // Un autre espace ouvert (ou plus aucun) : les fenêtres de page de l’espace quitté se
-                    // ferment, plutôt que de lire et d’écrire dans le suivant, même si l’événement s’est perdu.
-                    if switches.happened(&handle.state::<Arc<AppState>>()) {
-                        for (label, page) in handle.webview_windows() {
-                            if label.starts_with(page_windows::PREFIX) {
-                                let _ = page.close();
-                            }
-                        }
+            std::thread::spawn(move || {
+                meetings::scrub::at_start(&database);
+                let app = handle.clone();
+                let opened = handle.run_on_main_thread(move || {
+                    if let Err(error) = open(&app, &data_dir) {
+                        startup::give_up(&app, &AppError::new(error.to_string()));
                     }
-                    let _ = handle.emit("alfred:event", event);
+                });
+                if let Err(error) = opened {
+                    log::error!("Alfred n’a pas pu finir de s’ouvrir : {error}");
                 }
             });
-
-            if let Err(error) = tauri::async_runtime::block_on(server::start(state.clone())) {
-                startup::give_up(app.handle(), &error);
-            }
-            #[cfg(feature = "verify")]
-            verify::attach(app.handle(), &data_dir, state.server()?.port)?;
-            let _runtime = tauri::async_runtime::handle().inner().enter();
-            app_backups::start(&state);
-            backups::start(state.clone());
-            jobs::start(state.clone());
-            module_events::start(state.clone());
-            agents::watches::start(state.clone());
-            ai_providers::start(state.clone());
-            meetings::start(state.clone());
-            // Micro de réunion (AP-13) : le pont du vrai micro vers le micro virtuel, si l’interrupteur est allumé.
-            voice::meeting_mic::install(&state);
-            module_semantic::start(state.clone());
-            memory::start(state.clone());
-            file_text::start(state.clone());
-            team_sync::start(state.clone());
-            creator_access::start(state.clone());
-            automations::start(state.clone());
-            state_refresh::start(state.clone());
-            app_update::start(state.clone());
-            schedules::start(state);
             Ok(())
         })
         .on_window_event(|window, event| {

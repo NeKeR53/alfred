@@ -116,42 +116,49 @@ fn setting(state: &AppState, key: &str) -> Option<Value> {
     crate::app_db::get_setting(&db(state).unwrap(), key).unwrap()
 }
 
-const TO_CLEAN: &str = "meetings.printsToClean";
-
-fn once(state: &AppState) -> bool {
-    scrub::once(&state.app_db, &base(state)).unwrap()
+/// Alfred se ferme, puis se rouvre comme au démarrage : la base se nettoie s’il le faut, avant de s’ouvrir.
+fn restart(folder: &Path, state: Arc<AppState>) -> Arc<AppState> {
+    let base = base(&state);
+    drop(state);
+    if scrub::needed(&base) {
+        assert!(scrub::at_start(&base));
+    }
+    AppState::new(folder).unwrap()
 }
 
 /// Les empreintes des réunions d’avant : la colonne vide ne suffit pas, le fichier en garde des copies.
 #[test]
 fn old_prints_leave_the_file_too() {
     for (meetings, passes) in [(12, 1), (60, 8)] {
-        let (_dir, state) = state();
+        let (folder, state) = state();
         let base = base(&state);
         let count = past(&state, meetings, passes);
         let before = kept(&state);
+        assert!(!scrub::needed(&base), "rien d’effacé : le démarrage ne nettoie rien");
         assert_eq!(identity::erase_old_prints(&db(&state).unwrap()).unwrap(), Some(meetings as usize * 3));
         assert!(left(&base, 0..count) > 0, "l’essai voit bien les copies que SQLite laisse");
         assert!(setting(&state, scrub::OLD_DONE).is_none(), "rien n’est dit fait avant la fin");
-        assert!(once(&state));
+        let state = restart(folder.path(), state);
         assert_eq!((left(&base, 0..count), left(&base, KEPT.into_iter())), (0, 2), "{meetings} réunions, {passes} passes");
         assert_eq!(kept(&state), before);
-        assert!(setting(&state, scrub::OLD_DONE).is_some() && setting(&state, TO_CLEAN).is_none());
+        assert!(setting(&state, scrub::OLD_DONE).is_some() && !scrub::needed(&base));
         assert_eq!(identity::erase_old_prints(&db(&state).unwrap()).unwrap(), None, "une seule fois");
-        // Alfred continue d’écrire et de lire avec la même connexion.
-        create(&state, "ensuite", false);
-        assert_eq!(store::list(&db(&state).unwrap()).unwrap().len(), meetings as usize + 1);
+        assert!(!scrub::needed(&base));
     }
 }
 
-/// « Oublier Paul », une réunion supprimée, la fin d’une réunion : le nettoyage part seul, sans bloquer la commande.
-#[tokio::test(flavor = "multi_thread")]
-async fn forgetting_deleting_and_finishing_clean_the_file() {
-    let (_dir, state) = state();
+/// « Oublier Paul », une réunion supprimée, la fin d’une réunion : le démarrage suivant nettoie le fichier.
+#[test]
+fn forgetting_deleting_and_finishing_clean_the_file() {
+    let (folder, state) = state();
     let base = base(&state);
     let count = past(&state, 12, 3);
     identity::erase_old_prints(&db(&state).unwrap()).unwrap();
-    assert!(once(&state));
+    let state = restart(folder.path(), state);
+    // Une réunion sans voix séparée n’a rien à effacer.
+    create(&state, "muette", false);
+    identity::drop_prints(&db(&state).unwrap(), "muette").unwrap();
+    assert!(!scrub::needed(&base));
     // Trois réunions d’aujourd’hui, chacune séparée plusieurs fois.
     let today = ["finie", "supprimee", "oubliee"];
     for id in today {
@@ -164,45 +171,100 @@ async fn forgetting_deleting_and_finishing_clean_the_file() {
         }
     }
     let live = 10_000..10_045;
-    assert!(left(&base, live.clone()) > 0);
-    identity::drop_prints(&db(&state).unwrap(), "finie").unwrap();
-    let start = Instant::now();
-    delete(&state, "supprimee").unwrap();
-    forget_known_voice(&state, "v-paul").unwrap();
-    assert!(start.elapsed() < Duration::from_secs(1), "la commande n’attend pas le nettoyage");
-    // La réunion encore en cours garde les siennes : Claire et l’inconnu de la dernière passe.
-    let until = Instant::now() + Duration::from_secs(60);
-    while setting(&state, TO_CLEAN).is_some() {
-        assert!(Instant::now() < until, "le nettoyage n’a pas fini");
-        tokio::time::sleep(Duration::from_millis(100)).await;
+    let steps: [&dyn Fn(&AppState); 3] = [
+        &|state| identity::drop_prints(&db(state).unwrap(), "finie").unwrap(),
+        &|state| drop(delete(state, "supprimee").unwrap()),
+        &|state| drop(forget_known_voice(state, "v-paul").unwrap()),
+    ];
+    let mut state = state;
+    for step in steps {
+        step(&state);
+        assert!(scrub::needed(&base));
+        state = restart(folder.path(), state);
+        assert!(!scrub::needed(&base));
     }
+    // La réunion « oubliee » n’est pas finie : elle garde Claire et l’inconnu de la dernière passe.
     assert_eq!((left(&base, 0..count), left(&base, live), left(&base, [KEPT[0]].into_iter()), left(&base, [KEPT[1]].into_iter())), (0, 2, 0, 1));
 }
 
-/// Alfred fermé avant le nettoyage, base occupée par une écriture, puis par une lecture : rien n’est dit fait, et l’essai
-/// suivant finit.
+/// Base tenue par un autre programme, en écriture puis en lecture : Alfred s’ouvre quand même, rien n’est dit fait, et le
+/// démarrage d’après finit.
 #[test]
-fn a_cut_or_a_busy_base_leaves_the_work_to_the_next_start() {
+fn a_base_held_by_another_program_waits_for_the_next_start() {
     let (folder, first) = state();
     let base = base(&first);
     let count = past(&first, 12, 2);
     let before = kept(&first);
     identity::erase_old_prints(&db(&first).unwrap()).unwrap();
     drop(first);
-    let state = AppState::new(folder.path()).unwrap();
-    assert_eq!(identity::erase_old_prints(&db(&state).unwrap()).unwrap(), Some(0), "le démarrage suivant reprend");
     let other = rusqlite::Connection::open(&base).unwrap();
     for hold in ["BEGIN IMMEDIATE", "BEGIN; SELECT COUNT(*) FROM meetings"] {
         other.execute_batch(hold).unwrap();
-        assert!(!once(&state), "{hold}");
-        assert!(setting(&state, scrub::OLD_DONE).is_none() && setting(&state, TO_CLEAN).is_some(), "{hold}");
+        let start = Instant::now();
+        assert!(!scrub::at_start(&base), "{hold}");
+        assert!(start.elapsed() < Duration::from_secs(10), "{hold}");
         other.execute_batch("ROLLBACK").unwrap();
+        let state = AppState::new(folder.path()).unwrap();
+        assert!(setting(&state, scrub::OLD_DONE).is_none() && scrub::needed(&base), "{hold}");
         assert_eq!(kept(&state), before);
     }
     drop(other);
-    assert!(once(&state));
+    assert!(scrub::at_start(&base));
+    let state = AppState::new(folder.path()).unwrap();
     assert_eq!((left(&base, 0..count), kept(&state)), (0, before));
     assert!(setting(&state, scrub::OLD_DONE).is_some());
+}
+
+/// Un autre programme écrit pendant les nettoyages : aucune ligne ne se perd, la base reste saine et garde son fichier.
+#[test]
+fn another_program_that_writes_loses_nothing() {
+    let (_dir, state) = state();
+    let base = base(&state);
+    past(&state, 12, 2);
+    drop(state);
+    let file = std::fs::metadata(&base).unwrap();
+    let stop = AtomicBool::new(false);
+    let written = std::thread::scope(|scope| {
+        let writer = scope.spawn(|| {
+            let mut written = 0i64;
+            while !stop.load(Ordering::SeqCst) {
+                // Comme `sqlite3` lancé à la main : la base s’ouvre, s’écrit et se ferme.
+                let other = rusqlite::Connection::open(&base).unwrap();
+                other.busy_timeout(Duration::from_secs(20)).unwrap();
+                other.execute("INSERT INTO conversations (id, space, updated_at, data) VALUES (?1, 'essai', '2026-12-01', ?1)", [format!("c{written}")]).unwrap();
+                written += 1;
+            }
+            written
+        });
+        for _ in 0..20 {
+            let _ = scrub::at_start(&base);
+        }
+        stop.store(true, Ordering::SeqCst);
+        writer.join().unwrap()
+    });
+    let db = rusqlite::Connection::open(&base).unwrap();
+    assert_eq!(db.query_row("SELECT COUNT(*) FROM conversations", [], |row| row.get::<_, i64>(0)).unwrap(), written);
+    assert_eq!(db.query_row("PRAGMA integrity_check", [], |row| row.get::<_, String>(0)).unwrap(), "ok");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let now = std::fs::metadata(&base).unwrap();
+        assert_eq!((now.ino(), now.mode()), (file.ino(), file.mode()));
+    }
+    #[cfg(not(unix))]
+    drop(file);
+}
+
+/// Une base absente ou abîmée ne se nettoie pas, et ne change pas : `app_db::open` s’en occupe.
+#[test]
+fn a_missing_or_damaged_base_is_left_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().join("alfred.sqlite");
+    assert!(!scrub::needed(&base) && !base.exists());
+    let garbage = b"ceci n'est pas une base ".repeat(400);
+    std::fs::write(&base, &garbage).unwrap();
+    assert!(!scrub::needed(&base) && !scrub::at_start(&base));
+    assert_eq!(std::fs::read(&base).unwrap(), garbage);
 }
 
 /// Du volume autour des empreintes, en Mo.
@@ -222,119 +284,32 @@ fn base64_of(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
-/// Écrit et lit d’abord, comme une transaction d’Alfred. Rend son attente.
-fn write(state: &AppState) -> Duration {
-    let start = Instant::now();
-    let db = db(state).unwrap();
-    let tx = db.unchecked_transaction().unwrap();
-    let count = crate::app_db::get_setting(&tx, "essai").unwrap().and_then(|value| value.as_i64()).unwrap_or(0);
-    crate::app_db::set_setting(&tx, "essai", &json!(count + 1)).unwrap();
-    tx.commit().unwrap();
-    start.elapsed()
-}
-
-/// Une écriture, `after` le début d’une réécriture. Rend son attente et le résultat de l’essai.
-fn write_at(state: &Arc<AppState>, after: Duration) -> (Duration, bool) {
-    let cleaning = state.clone();
-    let cleaner = std::thread::spawn(move || once(&cleaning));
-    // La réécriture attend d’abord une seconde calme.
-    std::thread::sleep(Duration::from_secs(1) + after);
-    let waited = write(state);
-    (waited, cleaner.join().unwrap())
-}
-
-/// La réécriture ne prend jamais le verrou d’écriture : une transaction qui a déjà lu n’attendrait pas, SQLite la
-/// refuserait aussitôt. Les écritures partent juste après la copie, là où le journal se vide.
-#[test]
-fn no_write_is_refused_between_the_copy_and_the_swap() {
-    let (_dir, state) = state();
-    past(&state, 12, 2);
-    let mut written = 0;
-    for _ in 0..5 {
-        let stop = Arc::new(AtomicBool::new(false));
-        let mut writer = None;
-        let swapped = crate::app_db_rewrite::rewrite(&state.app_db, &base(&state), |_| {
-            let (state, stop, (first, started)) = (state.clone(), stop.clone(), std::sync::mpsc::channel());
-            writer = Some(std::thread::spawn(move || {
-                let mut count = 0;
-                while !stop.load(Ordering::SeqCst) {
-                    write(&state);
-                    count += 1;
-                    let _ = first.send(());
-                }
-                count
-            }));
-            started.recv().unwrap();
-            Ok(())
-        });
-        stop.store(true, Ordering::SeqCst);
-        written += writer.unwrap().join().expect("aucune écriture n’est refusée");
-        assert!(!swapped.unwrap(), "une base qui a changé n’est pas remplacée");
-    }
-    assert_eq!(setting(&state, "essai"), Some(json!(written)), "rien ne se perd");
-}
-
-/// Une écriture arrive à chaque moment de la réécriture : elle réussit toujours, sans attendre longtemps, et rien ne se
-/// perd. Le nettoyage finit ensuite.
-#[test]
-fn a_write_always_goes_first() {
-    let (_dir, state) = state();
-    let base = base(&state);
-    let count = past(&state, 12, 2);
-    weight(&state, 10);
-    let before = kept(&state);
-    identity::erase_old_prints(&db(&state).unwrap()).unwrap();
-    let moments = [5u64, 15, 30, 60, 120];
-    for after in moments {
-        let (waited, _) = write_at(&state, Duration::from_millis(after));
-        assert!(waited < Duration::from_secs(4), "l’écriture a attendu {waited:?}");
-    }
-    assert_eq!(setting(&state, "essai"), Some(json!(moments.len())));
-    assert!(once(&state));
-    assert_eq!((left(&base, 0..count), kept(&state)), (0, before));
-}
-
 /// Mesure sur de grosses bases : `ALFRED_BASE_MO=23,250,1000`.
 #[test]
 #[ignore = "mesure : de grosses bases, à lancer seul"]
 fn how_long_a_big_base_takes() {
     for megabytes in std::env::var("ALFRED_BASE_MO").unwrap_or("23,250".into()).split(',').map(|size| size.trim().parse::<u64>().unwrap()) {
-        let (_dir, state) = state();
+        let (folder, state) = state();
         let base = base(&state);
         let count = past(&state, 60, 8);
         weight(&state, megabytes);
         let before = kept(&state);
         identity::erase_old_prints(&db(&state).unwrap()).unwrap();
         let stays = left(&base, 0..count);
-        // Alfred lit sans arrêt pendant la réécriture : l’échange des deux fichiers se voit dans la pire attente.
-        let cleaning = state.clone();
+        drop(state);
         let start = Instant::now();
-        let cleaner = std::thread::spawn(move || (once(&cleaning), start.elapsed()));
-        let mut read = Duration::ZERO;
-        while !cleaner.is_finished() {
-            let start = Instant::now();
-            assert!(setting(&state, "absent").is_none());
-            read = read.max(start.elapsed());
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        let (done, took) = cleaner.join().unwrap();
-        assert!(done);
-        let alone = took - Duration::from_secs(1);
+        assert!(scrub::needed(&base));
+        let asked = start.elapsed();
+        assert!(scrub::at_start(&base));
+        let took = start.elapsed();
+        let state = AppState::new(folder.path()).unwrap();
         assert_eq!((left(&base, 0..count), left(&base, KEPT.into_iter()), kept(&state)), (0, 2, before));
-        // Une écriture à cinq moments de la réécriture.
-        let (mut worst, mut cut) = (Duration::ZERO, 0);
-        for step in 0..5 {
-            scrub::mark(&db(&state).unwrap()).unwrap();
-            let (waited, done) = write_at(&state, alone * step / 5);
-            worst = worst.max(waited);
-            cut += usize::from(!done);
-        }
         let size = std::fs::metadata(&base).unwrap().len() / 1_000_000;
-        println!("{size} Mo : {stays} empreintes lisibles avant, 0 après ; réécriture {} ms ; pire attente d’une lecture {} ms, d’une écriture {} ms, {cut} essais à refaire sur 5", alone.as_millis(), read.as_millis(), worst.as_millis());
+        println!("{size} Mo : {stays} empreintes lisibles avant, 0 après ; question {} ms, nettoyage {} ms", asked.as_millis(), took.as_millis());
     }
 }
 
-/// Disque plein, sur un petit volume réel : `ALFRED_PETIT_DISQUE=/Volumes/…` (60 Mo).
+/// Disque plein, sur un petit volume réel : `ALFRED_PETIT_DISQUE=/Volumes/…` (200 Mo).
 #[test]
 #[ignore = "demande un petit volume"]
 fn a_full_disk_changes_nothing_and_is_tried_again() {
@@ -345,21 +320,23 @@ fn a_full_disk_changes_nothing_and_is_tried_again() {
     weight(&state, 20);
     let before = kept(&state);
     identity::erase_old_prints(&db(&state).unwrap()).unwrap();
-    // Le reste du volume, sauf 5 Mo.
+    drop(state);
+    // Le reste du volume, sauf 40 Mo : la place d’Alfred, pas celle du nettoyage.
     let filler = dir.join("plein");
     let mut file = std::fs::File::create(&filler).unwrap();
     while std::io::Write::write_all(&mut file, &[1u8; 1_000_000]).is_ok() {}
     let full = file.metadata().unwrap().len();
-    file.set_len(full - 5_000_000).unwrap();
-    let error = scrub::once(&state.app_db, &base).unwrap_err();
-    println!("disque plein : {}", error.message);
-    assert!(!dir.join("alfred-nettoyage.sqlite").exists(), "la copie coupée ne garde pas la place");
-    assert!(setting(&state, scrub::OLD_DONE).is_none() && setting(&state, TO_CLEAN).is_some());
+    file.set_len(full - 40_000_000).unwrap();
+    assert!(!scrub::at_start(&base));
+    let journal = std::fs::metadata(dir.join("alfred.sqlite-wal")).map_or(0, |file| file.len());
+    assert_eq!(journal, 0, "le journal ne garde pas la place qui reste");
+    let state = AppState::new(&dir).unwrap();
+    assert!(setting(&state, scrub::OLD_DONE).is_none() && scrub::needed(&base));
     assert_eq!(kept(&state), before);
     // Fermé d’abord : un fichier ouvert garde sa place.
     drop(file);
     std::fs::remove_file(filler).unwrap();
-    assert!(once(&state));
+    let state = restart(&dir, state);
     assert_eq!((left(&base, 0..count), kept(&state)), (0, before));
     drop(state);
     std::fs::remove_dir_all(dir).unwrap();

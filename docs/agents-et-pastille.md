@@ -1991,7 +1991,7 @@ Demande (2026-12-21) : « quand j'appuie sur la croix ça ferme toute la pastill
 Demande (2026-12-21) : « j’ai des notifs toutes les 15 minutes, je suis en audio, il me parle ».
 
 - **Micro ouvert par une autre application** (appel, dictée) : Alfred ne dit rien, même une réponse attendue ; sa voix
-  entrerait dans l’appel. Tout reste montré dans la pastille.
+  entrerait dans l’appel. *Modifié par AP-116 (2026-12-23) : les nouvelles attendent la fin de l’appel, puis sortent seules.*
 - **Son joué par une autre application** : rien ne se dit non plus, même une réponse demandée à la voix (AP-72).
 - **Réunion qu’Alfred enregistre** : les retours de fond ne se disent pas.
 - « Répondre en réunion » ne change pas : « Dire » parle dans l’appel, c’est son but.
@@ -2929,8 +2929,8 @@ d’AP-58, AP-60, AP-69 et AP-98. Dessin : `Companion` et `Tuxedo` de socle-ui (
   pas la page.
 - **Le texte sort de l’icône**, dans la barre du système. Sans place, il va au-dessus de l’icône, au-dessous sur Mac : barre pleine ou
   masquée, icône rangée dans « ^ », menu Démarrer ouvert, second écran sans icône. Le choix est automatique (`pill/stage.rs`).
-- **Ce qui passe s’en va seul.** Une réponse reste 6 s, et tant que la voix parle. Une nouvelle ou une panne reste 4,5 s, puis l’anneau
-  reste plein. Le pointeur dessus la retient. Le cœur tient ces délais, pas la page.
+- **Ce qui passe s’en va seul.** Une réponse reste 6 s, et tant que la voix parle. Une nouvelle ou une panne reste 12 s devant lui, et
+  un contenu à ouvrir reste (AP-116), puis l’anneau reste plein. Le pointeur dessus la retient. Le cœur tient ces délais, pas la page.
 - **Clic sur l’icône** : la nouvelle ou la question qui attend, sinon les agents. Survol : ce que fait Alfred. Clic droit : le menu.
 - **Les agents** sont sur une ligne, à gauche d’Alfred ; le contour serre leurs avatars. Sans place, un arc autour de l’icône. Une phrase
   dit ce que fait l’un d’eux, avec « Arrêter ». Un clic ouvre son fil.
@@ -2944,7 +2944,7 @@ d’AP-58, AP-60, AP-69 et AP-98. Dessin : `Companion` et `Tuxedo` de socle-ui (
   répètent pas : leur notification ne sert que si la pastille ne peut rien montrer. Vaut pour un travail fini, une question, une panne,
   une carte d’accord doublée et une réunion transcrite (`pill:told`, `pill.report` rend `told`). Une nouvelle d’un module passe par la
   fenêtre principale seule.
-- **Rien ne se perd.** Plusieurs nouvelles se disent une à une. Arrivée pendant qu’il parle, écrit ou répond en réunion, elle attend. Une
+- **Rien ne se perd.** Plusieurs nouvelles se disent une à une, ou regroupées si elles ont attendu (AP-116). Arrivée pendant qu’il parle, écrit ou répond en réunion, elle attend. Une
   dictée qui commence la range dans l’icône. Une question ne part jamais seule.
 - **« Ne pas déranger » de Windows** : un retour de fond se montre sans voix ; une réponse demandée se dit. macOS ne donne pas ce mode
   aux applications.
@@ -3151,17 +3151,33 @@ grande vue, et là il ouvre l’agent ». Et un script qui relève ses mails doi
 - **À la voix.** « Montre », « ouvre-le », « affiche le mail de Paul » ouvrent la dernière annonce qu’ils désignent, dictée ou
   conversation en continu, sans modèle. Laya n’en apprend rien. Tout autre mot part à Alfred : un accord ne touche jamais une
   question qui attend derrière.
-- **Demandé, ouvert.** `ask_user` avec `show` s’ouvre tout de suite, devant une question qui attend, et pendant une conversation
-  vocale. Deux exceptions attendent : ce que l’utilisateur lit déjà, et une carte d’autorisation.
+- **Demandé à l’instant, ouvert ; sinon, annoncé.** Retour d’Alexandre sur la 0.1.7 : « L’agent pop directement en grand écran. Ça doit
+  passer par la notification. » Alfred décide selon l’origine de l’appel, jamais selon la consigne de l’agent
+  (`pill/request.rs`). Pareil pour Claude Code, Codex et OpenCode.
+
+| Origine | Ce qu’il voit |
+|---|---|
+| L’agent à qui il vient de parler, à la pastille ou dans la conversation, répond en moins de 2 min | La grande vue |
+| Le même, plus tard, ou après une autre demande de l’utilisateur | Une notification, « Ouvrir » |
+| Automatisation, script, agent en arrière-plan, délégué, mission confiée, retour d’un agent, suivi | Une notification, « Ouvrir » |
+| `notify` ou `shell.notify` avec `show` | Une notification, « Ouvrir » |
+| Une question d’envoi (un choix, un bouton d’action) | Sa carte ; le brouillon ne s’ouvre pas seul |
+
+- **Une mission confiée par Alfred s’annonce**, même quand la demande était « montre-moi » : l’agent rend compte plus tard.
+- **La grande vue attend** ce que l’utilisateur lit déjà et une carte d’autorisation. Elle passe devant une question qui attend.
+- **Plusieurs contenus d’un même travail** : une seule notification (« 3 mails »), « Ouvrir » les montre en présentation. Déjà
+  ouverte, elle ne change plus : la suite s’annonce à part.
 - **Laquelle prendre** (`tell::WHICH`) : annoncer un fait, `notify` ; montrer un contenu, `ask_user` avec `show`. Dit dans l’aide des
   deux, dans les consignes de chaque session, et avec un message qui demande à voir (`contents::with_hint`) : pareil pour Claude
   Code, Codex et OpenCode.
-- **Dans une automatisation** : une carte avec « Ouvrir », sans rien attendre. `openNow` ouvre tout de suite, si l’utilisateur l’a
-  demandé ; pendant un appel, une réunion écoutée, « Ne pas déranger » ou un plein écran, la carte attend. Sur le Mac, une
-  barre des menus masquée automatiquement compte comme un plein écran.
+- **Dans une automatisation** : une notification avec « Ouvrir », sans rien attendre. `openNow` reste accepté, sans effet : les
+  scripts déjà écrits marchent.
 - **Une fois, ou à chaque passage** : un élément de liste (mail, message, ticket) ne se remontre pas, même si la demande ne le dit pas ;
-  un agenda, un bilan ou un état du jour se montre à chaque passage. C’est une consigne (`automatiser.md`, aide de
+  un agenda, un bilan ou un état du jour se montre à chaque passage. Le script retient les identifiants montrés, jamais une durée :
+  ce qui arrive pendant qu’Alfred est fermé se montre au passage suivant. C’est une consigne (`automatiser.md`, aide de
   `create_automation`), Alfred ne retient rien.
+- **Un script sans code** (seulement des commentaires) se garde et se programme. La réponse réussit, avec un `hint` :
+  `notebook_write` pour un script gardé, `create_automation` pour les quatre langages (`Runtime::does_nothing`).
 - **Dans un script** : `api.alfred.<commande>({ … })` et `api.run("alfred", […])` appellent le service de la CLI dans le cœur, sans
   processus ni jeton, avec les outils et les droits de l’agent. Un script qui se relance garde l’échéance du premier.
 - **Rien n’est refusé pour un titre long** quand il n’y a rien à décider : le titre se raccourcit, le contenu reste entier. Une vraie
@@ -3193,12 +3209,12 @@ Demande d’Alexandre (2026-12-23) : voir que la réunion est écoutée, lire ce
   réunion s’efface à la fin du traitement ; elle se recalcule depuis le son si l’utilisateur garde la voix plus tard.
 - **« Oublier Paul »** efface la voix gardée, son extrait et ses empreintes dans toutes les réunions. Les noms écrits restent.
 - **Les empreintes des anciennes réunions** s’effacent une fois, en arrière-plan, au démarrage. Les voix gardées restent.
-- **Une empreinte effacée quitte aussi le fichier de la base** (`meetings/scrub.rs`, `app_db_rewrite.rs`). SQLite en laisse
-  des copies dans la place libre. Chaque effacement marque donc le fichier à nettoyer. En arrière-plan, `VACUUM INTO` écrit
-  une copie propre à côté, puis elle prend la place de la base, si rien n’a été écrit entre-temps. Aucune écriture n’attend
-  la copie. Mesuré sur un Mac : 0,1 s pour 25 Mo, 0,4 s pour 270 Mo, 1,5 s pour 1 Go ; l’échange retient Alfred 1, 2 et
-  13 ms (8, 12 et 44 ms sur un Mac chargé). Base occupée : cinq essais, puis le démarrage suivant. Disque plein ou Alfred fermé : le démarrage
-  suivant. Rien n’est marqué fait avant la fin. Les copies de sauvegarde (`sauvegardes`, sept jours) ne changent pas.
+- **Une empreinte effacée quitte le fichier de la base au démarrage suivant** (`meetings/scrub.rs`). SQLite en laisse des
+  copies dans la place libre. Chaque effacement pose donc une marque. Au démarrage, si la marque est là, Alfred nettoie sa
+  base sur place (`VACUUM`, puis journal vidé) avant de l’ouvrir. La fenêtre se montre sans attendre ; ses commandes
+  attendent (`startup::state`). Base prise par un autre programme, place insuffisante, coupure : rien ne change, et le démarrage
+  d’après recommence. La base n’est jamais remplacée par un autre fichier : un programme qui y écrirait alors l’abîmerait.
+  Les copies de sauvegarde (`sauvegardes`, sept au plus) ne changent pas.
 - **Ce que l’utilisateur dit à Alfred n’entre pas dans la transcription.** La visio l’entend quand même, sauf micro coupé
   chez elle. Un extrait réécouté peut aussi s’entendre dans la visio ; Alfred ne l’écrit pas deux fois.
 - **Outils**, les mêmes pour Claude Code, Codex et OpenCode : `meeting_show`, `meeting_voices`, `meeting_name`, `meeting_join`,
@@ -3236,6 +3252,28 @@ donne un truc à faire, on ne le voit pas. » ; « Et les assets type photo ne d
   tard 24 h après la réponse, à la minute près, sans rien relire. Rien n’est effacé, ni du disque ni du fil. Un onglet ouvert reste.
 - **Où.** `isOwnWork` (`backgroundWork.ts`), `latestFiles` (`transcript/turnFiles.ts`), `minute.ts` : l’heure vient de la minuterie
   déjà présente dans le store des agents.
+
+### AP-116. Une nouvelle se montre, sans clic
+
+Demande d’Alexandre (2026-12-23), sur la 0.1.7 : « J’ai pas souvent les notif. Faut que je clique sur Alfred et hop j’ai la notif. »
+Causes : une nouvelle rentrait dans l’icône après 4,5 s, même sans personne devant l’écran ; une question sans réponse gardait
+toutes les suivantes derrière elle ; une fenêtre d’Alfred au premier plan ne laissait qu’une ligne dans la cloche. Modifie AP-62 et
+AP-103. Cœur : `pill/news.rs`.
+
+- **Un contenu à ouvrir reste** jusqu’à « Ouvrir » ou « Fermer ».
+- **Une nouvelle simple reste 12 s**, puis va dans l’icône. Le compte s’arrête sous le pointeur, pendant que la voix parle, et quand la
+  souris et le clavier n’ont pas bougé depuis 12 s. Au retour de l’utilisateur, il repart de zéro.
+- **Une vieille question ne retient rien.** Cachée, elle ne compte pas. À l’écran, elle laisse la place après 20 s ; une carte
+  d’autorisation ou une longue réponse, après 2 min. Jamais sous le pointeur. Elle reste dans l’icône et revient au clic. Une
+  nouvelle question passe devant celles qui sont cachées.
+- **Pendant un appel, une réunion écoutée ou un plein écran**, les nouvelles attendent. Elles sortent ensuite seules, regroupées en une
+  (« 3 nouvelles »). Une réponse à ce qu’il vient de demander n’attend pas. Sur le Mac, une barre des menus toujours masquée
+  n’est pas un plein écran.
+- **Fenêtre d’Alfred devant** : la carte sort aussi. Exception : il regarde le fil de cet agent ; l’application le montre alors en
+  surimpression (`pill.seen`, `pill.left`).
+- **Elle ne dérange pas.** Elle ne prend jamais le clavier, et attend la fin d’une saisie, d’une dictée ou d’une lecture dans la
+  pastille.
+- **Chemin de chargement.** Une seule tâche d’arrière-plan essaie de la montrer chaque seconde, tant qu’il en reste. Aucun réseau.
 
 ## Ordre de réalisation
 
@@ -3316,6 +3354,7 @@ donne un truc à faire, on ne le voit pas. » ; « Et les assets type photo ne d
 75. AP-113 : « Ouvrir » montre ce qui est annoncé ; un script montre aussi.
 76. AP-114 : la réunion se voit et se nomme en direct.
 77. AP-115 : Alfred ne montre que son propre travail ; les fichiers de la dernière demande.
+78. AP-116 : une nouvelle se montre, sans clic, et reste.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

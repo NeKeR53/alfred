@@ -493,6 +493,30 @@ impl Action {
         }
     }
 
+    /// Fonctions et scripts lancés dont le fichier n’a aucun code, dans les quatre langages : le passage réussit sans rien
+    /// faire (AP-113).
+    fn empty_scripts(&self, space: &Space) -> Vec<&str> {
+        let named: Vec<&str> = match self {
+            Self::Steps { steps } => steps.iter().map(|step| step.function.as_str()).collect(),
+            Self::Script { function, .. } => vec![function],
+            Self::Agent { .. } => Vec::new(),
+        };
+        let empty = |reference: &str| {
+            let file = if crate::agent_scripts::parse(reference).is_some() {
+                crate::agent_scripts::file(space, reference).ok()
+            } else {
+                reference.split_once('/').map(|(module, name)| space.function_file(module, name))
+            };
+            let Some((file, code)) = file.and_then(|file| std::fs::read_to_string(&file).ok().map(|code| (file, code))) else { return false };
+            use crate::space::Runtime::{Bash, Pwsh, Python, Ts};
+            [Ts, Bash, Pwsh, Python]
+                .into_iter()
+                .find(|runtime| file.extension().is_some_and(|extension| extension == runtime.extension()))
+                .is_some_and(|runtime| runtime.does_nothing(&code))
+        };
+        named.into_iter().filter(|reference| empty(reference)).collect()
+    }
+
     /// Agent du premier script gardé lancé (AP-97) : il répond de l’automatisation si personne d’autre ne le fait.
     fn script_agent(&self) -> Option<&str> {
         let owner = |reference: &str| -> Option<usize> { crate::agent_scripts::parse(reference).map(|(agent, _)| agent.len()) };
@@ -1823,11 +1847,9 @@ async fn call_capability(
             let shows = args.get("show").is_some_and(|show| !show.is_null());
             let target = format!("{}{owner}", crate::pill::tell::AGENT_TARGET);
             let show = if shows { Some(crate::pill::contents::of_shows(state, &target, &automation.name, &title, &Value::Object(args.clone()))?) } else { None };
-            let open_now = args.get("openNow").and_then(Value::as_bool).unwrap_or(false);
-            let at_once = open_now && crate::pill::may_cover().await;
             let content = crate::pill::tell::tell(
                 state,
-                crate::pill::tell::Told { show, at_once, agent: &owner, title: &title, body: body.as_deref(), say: None, run: Some(&automation.id), ..Default::default() },
+                crate::pill::tell::Told { show, agent: &owner, title: &title, body: body.as_deref(), say: None, run: Some(&automation.id), ..Default::default() },
             );
             let payload = json!({ "title": title, "body": body, "tone": tone, "source": automation.name, "told": true, "content": content });
             let shown = state.ask_ui("agent:notify", payload, NOTIFY_WAIT).await?;
@@ -2801,6 +2823,10 @@ pub fn save_from(state: &AppState, caller: &str, args: &Value) -> AppResult<Valu
     let hint = mixed.map(|(step, text)| {
         format!("Étape {step} : « {text} » part tel quel, la référence n’y est pas remplacée. Une référence est tout le texte : la fonction d’avant compose le message et le rend (`return {{ message }}`), et l’étape écrit `\"$prev.message\"`.")
     });
+    let empty = automation.action.empty_scripts(&space);
+    let empty = (!empty.is_empty())
+        .then(|| format!("Sans aucun code, seulement des commentaires : {}. Le passage réussira sans rien faire. Écris le code entier, puis essaie-le par `alfred run`.", empty.join(", ")));
+    let hint = Some([hint, empty].into_iter().flatten().collect::<Vec<_>>().join(" ")).filter(|hint| !hint.is_empty());
     Ok(json!({
         "id": automation.id,
         "status": status,
@@ -3126,6 +3152,49 @@ mod tests {
         std::fs::write(functions.join("boum.sh"), "echo 'panne du service' >&2\nexit 3\n").unwrap();
         state.set_space(Some(space.clone()));
         (state, space)
+    }
+
+    /// Un script sans code se garde et se programme, dans les quatre langages : la réponse réussit et le dit (AP-113).
+    #[test]
+    fn a_script_without_code_is_kept_and_said() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, space) = setup(dir.path());
+        let mut manifest = space.module("outils").unwrap();
+        let written = [
+            ("vide-ts", Runtime::Ts, "// Relève les mails.", "// Relève les mails.\nreturn 1;"),
+            ("vide-sh", Runtime::Bash, "#!/bin/bash\n# Relève", "#!/bin/bash\necho '{}'"),
+            ("vide-ps", Runtime::Pwsh, "<# Relève #>\r\n# les mails", "<# Relève #>\r\nWrite-Output '{}'"),
+            ("vide-py", Runtime::Python, "\"\"\"Relève les mails.\"\"\"", "\"\"\"Relève les mails.\"\"\"\nprint('{}')"),
+        ];
+        for (id, runtime, ..) in &written {
+            manifest.functions.push(FunctionDecl { id: (*id).into(), runtime: *runtime, ..Default::default() });
+        }
+        space.write_module(&manifest).unwrap();
+        let every = |function: &str| save_from(&state, "alfred", &json!({ "name": function, "trigger": { "kind": "cron", "cron": "0 8 * * *" }, "function": function })).unwrap();
+        for (id, _, empty, full) in &written {
+            let (reference, file) = (format!("outils/{id}"), space.function_file("outils", id));
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, empty).unwrap();
+            let made = every(&reference);
+            assert_eq!(made["status"], "active", "{made}");
+            assert!(made["hint"].as_str().is_some_and(|hint| hint.contains(&reference) && hint.contains("aucun code")), "{made}");
+            std::fs::write(&file, full).unwrap();
+            assert!(every(&reference)["hint"].is_null(), "{reference}");
+        }
+
+        // Le carnet : gardé dans les deux cas, dit quand il est vide, même complété par un autre commentaire.
+        let keep = |args: Value| crate::agent_roster::notebook_write(&state, "fil-vide", &args).unwrap();
+        for append in [false, true] {
+            let kept = keep(json!({ "path": "scripts/mails.ts", "text": "// Relève les mails de Paul.", "append": append }));
+            assert!(kept["saved"] == true && kept["hint"].as_str().unwrap().contains("--path scripts/mails.ts --text -"), "{kept}");
+        }
+        let made = every("scripts/mails.ts");
+        assert!(made["status"] == "active" && made["hint"].as_str().unwrap().contains("scripts/mails.ts"), "{made}");
+        let full = keep(json!({ "path": "scripts/mails.ts", "text": "return 1;", "append": true }));
+        assert!(full["saved"] == true && full["hint"].is_null(), "{full}");
+        assert!(every("scripts/mails.ts")["hint"].is_null());
+        // Une note peut commencer par « // » ou « # » : ce n’est pas un script.
+        assert!(keep(json!({ "path": "suivi.md", "text": "# Suivi" }))["hint"].is_null());
     }
 
     #[cfg(unix)]

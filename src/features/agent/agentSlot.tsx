@@ -24,6 +24,7 @@ import { useAgentPreferences } from "./panel/agentPreferences";
 import { bindAgentQuestions, useAgents } from "./store";
 import { conversationState } from "./summary";
 import { useRenameConversation } from "./useRenameConversation";
+import { noteUserWords } from "./userWords";
 
 /** Page (ou page hôte d’un panneau) à qui appartiennent les conversations. */
 const slotPage = (identity: FrameIdentity) => identity.host ?? identity.reference;
@@ -355,10 +356,12 @@ function SlotConversation({
             suggestions={conversation?.origin?.suggestions?.map((text, index) => ({
               id: String(index),
               label: text,
-              onPress: () =>
+              onPress: () => {
+                noteUserWords(id, text);
                 void send(id, { text, attachments: [], contexts: [] }).catch((error) =>
                   notify({ title: t.agent.transcript.notSent, description: errorMessage(error), tone: "error" }),
-                ),
+                );
+              },
             }))}
           />
         }

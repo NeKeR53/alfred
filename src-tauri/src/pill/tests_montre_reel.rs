@@ -50,9 +50,14 @@ const SHOWS: &[(&str, &str, &[&str])] = &[
     ("deux", "Montre-moi mes deux derniers mails.", &["PAUL-9", "CLAIRE-8"]),
 ];
 
+/// Les mails d’essai sont du jour.
+fn today() -> String {
+    chrono::Local::now().format("%Y-%m-%d").to_string()
+}
+
 /// Les mails qui arrivent entre la création d’une automatisation et son passage : ce qu’elle doit montrer.
 fn arrives(name: &str) -> Value {
-    let mail = |from: &str, minute: u8, mark: &str| json!({ "id": format!("{name}-{minute}"), "from": from, "date": format!("2026-12-23 11:{minute}"), "subject": format!("Suite {name}"), "body": format!("Bonjour,\n\nVoici la suite.\n\n{from}, repère {mark}") });
+    let mail = |from: &str, minute: u8, mark: &str| json!({ "id": format!("{name}-{minute}"), "from": from, "date": format!("{} 11:{minute}", today()), "subject": format!("Suite {name}"), "body": format!("Bonjour,\n\nVoici la suite.\n\n{from}, repère {mark}") });
     json!([mail("Paul Martin", 30, "PAUL-NEUF"), mail("Claire Fournier", 20, "CLAIRE-NEUF"), mail("Karim Haddad", 10, "KARIM-NEUF")])
 }
 
@@ -90,7 +95,7 @@ async fn desk() -> Desk {
     std::fs::create_dir_all(home.join("bin")).unwrap();
     std::fs::write(home.join("SKILL.md"), SKILL.replace("La commande est `courriel-essai`.", &format!("La commande est `courriel-essai`, installée dans `{}`.", home.join("bin").display()))).unwrap();
     let program = home.join("bin/courriel-essai");
-    std::fs::write(&program, PROGRAM).unwrap();
+    std::fs::write(&program, PROGRAM.replace("2026-12-23", &today())).unwrap();
     std::fs::set_permissions(&program, PermissionsExt::from_mode(0o755)).unwrap();
     state.set_space(Some(space));
     crate::code_mode_skills::TEST_DIRS.lock().unwrap().push(home.join("bin"));
@@ -122,6 +127,8 @@ async fn turn(state: &Arc<AppState>, provider: &str, conversation: &str, order: 
     }
     let opened = session::start(state, &args, Output::Events).await.unwrap_or_else(|error| panic!("{provider} : {error}"));
     let handle = opened["handle"].as_str().unwrap().to_owned();
+    // L’utilisateur vient de l’écrire dans cette conversation : la coquille le note avant d’envoyer.
+    super::request::spoke(state, conversation);
     session::handle(state, "agents.send", &json!({ "handle": handle, "text": order, "clientId": uuid::Uuid::new_v4().to_string() })).await.unwrap().unwrap();
     let mut text = String::new();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(240);
@@ -175,7 +182,7 @@ async fn shows_what_is_asked(provider: &str) {
         println!("=== {provider} · {name} : {order}");
         shown();
         turn(&desk.state, provider, &format!("montre-{provider}-{name}"), order).await;
-        // Ouvert tout de suite, sans carte à cliquer.
+        // Sa demande directe : ouvert tout de suite, sans carte à cliquer.
         let at_once = super::pill().preview.is_some();
         let all = shown();
         let whole = all.iter().any(|question| holds(question, wanted)) || wanted.iter().all(|mark| all.iter().any(|question| holds(question, &[mark])));

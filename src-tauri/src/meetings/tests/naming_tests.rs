@@ -249,7 +249,7 @@ async fn old_prints_are_erased_once_and_names_survive_a_new_separation() {
     db(&state).unwrap().execute_batch("DROP TRIGGER stop;").unwrap();
     // Le démarrage suivant.
     assert_eq!(identity::erase_old_prints(&db(&state).unwrap()).unwrap(), Some(3));
-    assert!(scrub::once(&state.app_db, &base).unwrap());
+    assert!(scrub::at_start(&base));
     assert_eq!(identity::erase_old_prints(&db(&state).unwrap()).unwrap(), None);
     assert_eq!((prints(&state, ID), written(&state)), (0, before));
     // Les octets ne restent ni dans la base ni dans son journal, sauf la voix gardée de Claire.
