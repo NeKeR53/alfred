@@ -1731,7 +1731,6 @@
   "Skills : {0}": "Skill: {0}",
   "Skills en moins : {list}": "Skill tolti: {list}",
   "Skills en plus : {list}": "Skill aggiunti: {list}",
-  "son des voix non refait : {error}": "audio delle voci non rifatto: {error}",
   "Son du système non enregistré ({reason}) : seul le micro l’est. {0}": "Audio di sistema non registrato ({reason}): solo il microfono lo è. {0}",
   "Sortie de la tâche illisible : {error}": "Output dell’attività illeggibile: {error}",
   "sortie de Qwen indisponible": "uscita di Qwen non disponibile",

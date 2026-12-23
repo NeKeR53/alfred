@@ -1731,7 +1731,6 @@
   "Skills : {0}": "Skills: {0}",
   "Skills en moins : {list}": "Entfernte Skills: {list}",
   "Skills en plus : {list}": "Zusätzliche Skills: {list}",
-  "son des voix non refait : {error}": "Stimmenton nicht neu erstellt: {error}",
   "Son du système non enregistré ({reason}) : seul le micro l’est. {0}": "Systemton nicht aufgenommen ({reason}): nur das Mikrofon wird aufgenommen. {0}",
   "Sortie de la tâche illisible : {error}": "Ausgabe der Aufgabe unlesbar: {error}",
   "sortie de Qwen indisponible": "Ausgabe von Qwen nicht verfügbar",
