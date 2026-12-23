@@ -248,21 +248,35 @@ function tells(phase: Extract<PillPhase, { kind: "report" | "failed" }>, said: S
     return {
       kind: "saying",
       id,
-      text: title ?? (failed && phase.kind === "report" ? p.failedWork : headline(text)),
-      ...(by ? { by } : {}),
+      ...saidBy(by, title ?? (failed && phase.kind === "report" ? p.failedWork : headline(text))),
       isNew: true,
       onPress: on.read,
     };
   const whole = !title && !failed && isShort(text);
+  const question = whole ? headline(text) : (title ?? (failed ? p.failed : p.report));
   return {
     kind: "asking",
     id,
-    ...(by ? { lead: by } : {}),
-    question: whole ? headline(text) : (title ?? (failed ? p.failed : p.report)),
+    ...(by && afterName(by, question) === question ? { lead: by } : {}),
+    question,
     ...(whole || !text.trim() ? {} : { content: <FormattedText text={text} /> }),
     ...(phase.conversation ? { answers: [{ id: TOOL.open, label: p.open, isPrimary: true }], onAnswer: on.tool } : {}),
     onClose: () => on.tool(TOOL.close),
   };
+}
+
+/** Le texte à la suite du nom de l’agent, déjà écrit devant : le nom ne s’y répète pas. */
+function afterName(name: string, text: string): string {
+  if (!name || !text.toLowerCase().startsWith(name.toLowerCase())) return text;
+  const rest = text.slice(name.length);
+  // « Mailsoft » ou « Mails-pro » ne sont pas « Mails ».
+  return /^[\p{L}\p{N}_’'-]/u.test(rest) ? text : rest.replace(/^[\s,:;.!–—-]+/u, "");
+}
+
+/** Une phrase et l’agent qui la dit, nommé une seule fois. */
+function saidBy(by: string | undefined, text: string): { text: string; by?: string } {
+  const rest = by ? afterName(by, text) : text;
+  return by && rest ? { text: rest, by } : { text };
 }
 
 /** Ce que fait un agent, à la suite de son nom. */
@@ -270,8 +284,9 @@ function doingOf({ name, failed, tasks }: PillAgent, p: Labels): string {
   const [task, ...others] = tasks;
   if (!task) return failed ? p.agents.failed : p.agents.rests;
   if (others.length > 0) return p.agents.tasks(tasks.length);
-  const step = task.step === p.work.works(name) ? "" : task.step;
-  return headline(step || task.title) || p.agents.works;
+  // Sans plan, l’étape dit seulement qu’il travaille ; un nom trop long y devient « Alfred » (`stepOf`).
+  const step = [p.work.works(name), p.work.works("Alfred")].includes(task.step) ? "" : task.step;
+  return afterName(name, headline(step || task.title)) || p.agents.works;
 }
 
 function agentsOf({ agents, own }: PillTeam, p: Labels): CompanionAgent[] {
@@ -308,8 +323,7 @@ function hovers({ view, team, hush, labels: p, on }: Said): CompanionState {
   const say = (text: string, by?: string): CompanionState => ({
     kind: "saying",
     id: "hover",
-    text,
-    ...(by ? { by } : {}),
+    ...saidBy(by, text),
     onPress: on.press,
   });
   const { news } = view;

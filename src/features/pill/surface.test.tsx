@@ -122,6 +122,21 @@ it("le résultat d’un agent le nomme ; un échec le dit, avec sa cause dans la
   expect(await screen.findByText("Connexion à la messagerie refusée.")).toBeInTheDocument();
 });
 
+it("une nouvelle qui nomme déjà l’agent ne répète pas son nom", async () => {
+  render(<PillWindow />);
+  const told: PillPhase = {
+    kind: "report",
+    conversation: "agent:mails",
+    title: "Mails a trié la boîte",
+    text: "Douze messages classés.",
+    agent: { id: "mails", name: "Mails" },
+  };
+  await show(told);
+  expect(await screen.findByText("Mails a trié la boîte")).toBeInTheDocument();
+  await show(told, { opened: true });
+  expect(await screen.findByRole("alertdialog", { name: "Mails a trié la boîte" })).toBeInTheDocument();
+});
+
 it("une panne se dit en une ligne ; ouverte, elle donne la conversation", async () => {
   const user = userEvent.setup();
   render(<PillWindow />);
