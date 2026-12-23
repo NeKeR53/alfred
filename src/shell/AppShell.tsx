@@ -30,6 +30,7 @@ import {
   Button,
   DropdownMenu,
   EmptyState,
+  ErrorBoundary,
   IconButton,
   NotificationCenter,
   Sidebar,
@@ -102,6 +103,29 @@ import { useViewTiming } from "./performance/navigationTiming";
 // Pages et modale chargées à leur ouverture : le bundle du démarrage ne les porte pas.
 const ActivityPage = lazy(() => import("../features/activity/ActivityPage").then((m) => ({ default: m.ActivityPage })));
 const NewAgentPage = lazy(() => import("../features/roster/NewAgentPage"));
+
+// Hors du composant : toujours le même élément, que la coquille ne redessine pas.
+const modulesPage = (
+  <ErrorBoundary>
+    <Suspense fallback={null}>
+      <ModulesView />
+    </Suspense>
+  </ErrorBoundary>
+);
+const activityPage = (
+  <ErrorBoundary>
+    <Suspense fallback={null}>
+      <ActivityPage />
+    </Suspense>
+  </ErrorBoundary>
+);
+const newAgentPage = (
+  <ErrorBoundary>
+    <Suspense fallback={null}>
+      <NewAgentPage />
+    </Suspense>
+  </ErrorBoundary>
+);
 const SettingsModal = lazy(() => import("./SettingsModal").then((m) => ({ default: m.SettingsModal })));
 /**
  * La cloche, un seul élément pour toute l’app : la coquille la repasse à chaque rendu sans la redessiner (budgets de
@@ -145,7 +169,8 @@ const SpacePage = memo(function SpacePage({
     if (!renderAgentPage || kind === "panel") return <EmptyState title={t.shell.agentPage} size="compact" />;
     return (
       <SetupGate module={page.module} uses={page.uses}>
-        {renderAgentPage.main(page, shown)}
+        {/* Dessinée ici, pas dans un cadre : si elle plante, elle seule est remplacée par l’alerte. */}
+        <ErrorBoundary>{renderAgentPage.main(page, shown)}</ErrorBoundary>
       </SetupGate>
     );
   }
@@ -1028,22 +1053,11 @@ export function AppShell({
           ...(onAgent && agentDetailTabs ? { tabs: agentDetailTabs } : {}),
           children: (
             <>
-              {onAgent ? agentPage : null}
-              {onModules ? (
-                <Suspense fallback={null}>
-                  <ModulesView />
-                </Suspense>
-              ) : null}
-              {onActivity ? (
-                <Suspense fallback={null}>
-                  <ActivityPage />
-                </Suspense>
-              ) : null}
-              {onNewAgent ? (
-                <Suspense fallback={null}>
-                  <NewAgentPage />
-                </Suspense>
-              ) : null}
+              {/* Une page qui plante au rendu se dit à sa place : le menu et les autres pages restent. */}
+              {onAgent ? <ErrorBoundary>{agentPage}</ErrorBoundary> : null}
+              {onModules ? modulesPage : null}
+              {onActivity ? activityPage : null}
+              {onNewAgent ? newAgentPage : null}
               {/* Toujours à cette place : les pages gardées d’une section survivent à un passage par l’Agent. */}
               {frame.main}
             </>

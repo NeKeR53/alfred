@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from "react";
-import { Stack } from "socle-ui";
+import { ErrorBoundary, Stack } from "socle-ui";
 import { AgentPage, AgentTopBarActions, ConversationTracking, useAgentTitle } from "./features/agent/AgentPage";
 import { bindAgentNotify } from "./features/agent/agentNotify";
 import { isAgentsWindow, serveAgentsWindow } from "./features/agent/agentsWindow";
@@ -104,7 +104,9 @@ export function App() {
     return (
       <>
         <Stack height="window">
-          <AgentPage detached />
+          <ErrorBoundary>
+            <AgentPage detached />
+          </ErrorBoundary>
         </Stack>
         <ShellServices />
       </>

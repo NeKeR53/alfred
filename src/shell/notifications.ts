@@ -66,7 +66,15 @@ interface NotificationState {
 }
 
 let nextId = 1;
-const socleTone = (tone: NotificationTone): SocleTone => (tone === "error" ? "danger" : tone);
+const socleTones: Readonly<Record<NotificationTone, SocleTone>> = {
+  info: "info",
+  success: "success",
+  warning: "warning",
+  error: "danger",
+};
+/** Le ton vient aussi d’une page ou d’un agent, sans contrôle de type : un ton inconnu viderait la fenêtre au rendu. */
+const knownTone = (tone: unknown): NotificationTone =>
+  tone === "danger" ? "error" : Object.hasOwn(socleTones, String(tone)) ? (tone as NotificationTone) : "info";
 
 export const useNotifications = create<NotificationState>((set, get) => {
   const dismissToast = (id: number) => {
@@ -80,7 +88,7 @@ export const useNotifications = create<NotificationState>((set, get) => {
     notify({
       title,
       description,
-      tone = "info",
+      tone: asked = "info",
       source,
       action: single,
       actions: more,
@@ -89,12 +97,13 @@ export const useNotifications = create<NotificationState>((set, get) => {
       dedupeKey,
       quiet,
     }) {
+      const tone = knownTone(asked);
       const actions = [...(single ? [single] : []), ...(more ?? [])].slice(0, 2);
       const [action, second] = actions;
       const socleId = notifications.notify({
         title,
         description,
-        tone: socleTone(tone),
+        tone: socleTones[tone],
         source,
         action: action && { label: action.label, onAction: action.run },
         secondaryAction: second && { label: second.label, onAction: second.run },

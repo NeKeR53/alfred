@@ -228,12 +228,13 @@ fn luhn(digits: &[u32]) -> bool {
 pub fn redact(text: &str) -> String {
     let mut lines = Vec::new();
     for line in text.lines() {
-        let lower = line.to_lowercase();
+        // `to_lowercase` change parfois la longueur (`İ`) : les positions ne seraient plus celles de la ligne.
+        let lower = line.to_ascii_lowercase();
         let secret = ["mot de passe", "password", "mdp", "code pin", "passcode"]
             .iter()
             .find_map(|word| lower.find(word).map(|at| at + word.len()));
         let line = match secret.and_then(|after| lower[after..].find([':', '=']).map(|colon| after + colon)) {
-            Some(colon) if line.is_char_boundary(colon) => format!("{} [masqué]", &line[..=colon]),
+            Some(colon) => format!("{} [masqué]", &line[..=colon]),
             _ => line.to_string(),
         };
         lines.push(mask_cards(&line));
@@ -649,6 +650,10 @@ mod tests {
         assert!(!text.contains("hunter2"), "{text}");
         // 13 chiffres qui ne passent pas la clé de Luhn : un numéro de commande, gardé.
         assert!(text.contains("1234567890123"), "{text}");
+
+        // En minuscules, « İ » prend un octet de plus : la position du mot n’est plus celle de la ligne d’origine.
+        assert_eq!(redact("İİ password:été"), "İİ password: [masqué]");
+        assert_eq!(redact("PASSWORD: secret"), "PASSWORD: [masqué]");
     }
 
     #[test]

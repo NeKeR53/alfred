@@ -130,7 +130,8 @@ fn date_of(relative: &str, fields: &BTreeMap<String, Field>) -> String {
     let bytes = relative.as_bytes();
     (0..bytes.len().saturating_sub(9))
         .find(|&start| {
-            let part = &relative[start..start + 10];
+            // Un nom accentué : `start` peut tomber au milieu d’une lettre.
+            let Some(part) = relative.get(start..start + 10) else { return false };
             part.chars().enumerate().all(|(index, character)| if index == 4 || index == 7 { character == '-' } else { character.is_ascii_digit() })
         })
         .map(|start| relative[start..start + 10].to_string())
@@ -755,5 +756,12 @@ mod tests {
         assert_eq!(date_of("x.md", &fields), "2026-12-09");
         assert_eq!(date_of("syntheses/jours/2026-12-08.md", &BTreeMap::new()), "2026-12-08");
         assert_eq!(date_of("personnes/marie.md", &BTreeMap::new()), "");
+    }
+
+    /// Un nom accentué ajouté par l’utilisateur (`notes/Réunion équipe.md`) fermait Alfred à chaque ouverture.
+    #[test]
+    fn a_date_is_found_in_a_path_with_accents() {
+        assert_eq!(date_of("notes/Réunion équipe.md", &BTreeMap::new()), "");
+        assert_eq!(date_of("été/Réunion 2026-12-22 équipe.md", &BTreeMap::new()), "2026-12-22");
     }
 }
