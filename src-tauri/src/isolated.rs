@@ -103,6 +103,7 @@ fn outcome(mut child: Child, errors: std::thread::JoinHandle<Vec<u8>>, timeout: 
 }
 
 /// Une demande, une réponse.
+#[cfg_attr(test, allow(dead_code))] // les essais lisent dans leur propre processus
 pub fn read(flag: &str, input: Vec<u8>, timeout: std::time::Duration) -> Result<Vec<u8>, Failure> {
     let mut child = spawn(&[flag.as_ref()], Stdio::piped()).map_err(|error| Failure::Told(error.to_string()))?;
     let (Some(mut stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
@@ -117,6 +118,7 @@ pub fn read(flag: &str, input: Vec<u8>, timeout: std::time::Duration) -> Result<
 }
 
 /// Une sortie lue au fil de l’eau par `each`, qui rend `false` pour arrêter le processus. `Ok(false)` : arrêté.
+#[cfg_attr(test, allow(dead_code))] // les essais lisent dans leur propre processus
 pub fn stream(args: &[&std::ffi::OsStr], mut each: impl FnMut(&[u8]) -> bool) -> Result<bool, Failure> {
     let mut child = spawn(args, Stdio::null()).map_err(|error| Failure::Told(error.to_string()))?;
     let (Some(mut stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else { return Err(Failure::Crashed) };
