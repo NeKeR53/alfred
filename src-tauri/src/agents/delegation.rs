@@ -1845,7 +1845,9 @@ pub fn tools() -> Vec<Value> {
 /// délégués dans son tour (AP-25).
 pub async fn call_waiting(state: &AppState, conversation: &str, name: &str, args: &Value) -> Option<AppResult<Value>> {
     let wait = if name == "task_status" { args.get("wait").and_then(Value::as_u64).filter(|seconds| *seconds > 0) } else { None };
-    if let (Some(seconds), true) = (wait, is_coordinator(state, conversation)) {
+    // `is_coordinator` ouvre la base de l’espace : jamais pour un outil qui n’attend rien. Chaque outil de chaque agent
+    // passe ici. Mesuré sous Windows : 65 ms de retard au repos, une demi-seconde en charge.
+    if let Some(seconds) = wait.filter(|_| is_coordinator(state, conversation)) {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(seconds.min(MAX_WAIT_SECONDS));
         let step = std::time::Duration::from_millis(if cfg!(test) { 20 } else { 1000 });
         while working_count(state, conversation) > 0 && std::time::Instant::now() < deadline {
@@ -2043,6 +2045,19 @@ mod tests {
 
     fn task(key: &str, path: &str, depends: &[&str]) -> Value {
         json!({ "key": key, "goal": format!("Faire {key}"), "path": path, "dependsOn": depends })
+    }
+
+    /// Un outil sans rapport avec les tâches ne touche pas à la base de l’espace : elle peut être lente, ou prise.
+    #[tokio::test]
+    async fn a_tool_that_waits_for_no_task_never_opens_the_space_database() {
+        let (state, dir, _) = setup();
+        let database = dir.path().join("espace").join(crate::space::LOCAL_DIR).join("data.sqlite");
+        assert!(!database.exists());
+        assert!(call_waiting(&state, "c1", "meeting_start", &json!({})).await.is_none());
+        assert!(!database.exists(), "base ouverte pour rien");
+        // Le suivi d’une tâche, lui, la lit.
+        assert!(call_waiting(&state, "c1", "task_status", &json!({ "wait": 1 })).await.unwrap().is_err());
+        assert!(database.exists());
     }
 
     fn harness(provider: Option<&str>, model: Option<&str>, effort: Option<&str>) -> Harness {

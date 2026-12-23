@@ -42,7 +42,7 @@ beforeEach(() => {
   vi.mocked(onNativeEvent).mockReturnValue(() => {});
   vi.mocked(invoke).mockResolvedValue(null);
   useShell.setState({ view: { kind: "agent" }, activeTab: {}, profile: "user" });
-  useStartProgress.setState({ progress: undefined, finished: false });
+  useStartProgress.setState({ progress: undefined, finished: false, answered: [] });
 });
 
 const menuLabels = () =>

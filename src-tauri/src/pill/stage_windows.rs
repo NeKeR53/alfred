@@ -123,6 +123,20 @@ fn system_panel() -> bool {
         )
 }
 
+/// Une autre application occupe tout l’écran du pointeur.
+#[cfg_attr(test, allow(dead_code))]
+pub fn full_screen(_app: &AppHandle) -> bool {
+    let mut at = POINT { x: 0, y: 0 };
+    // SAFETY : chaque structure a sa taille, et ne sert que si l’appel a réussi.
+    let screen = unsafe {
+        GetCursorPos(&mut at);
+        let mut info: MONITORINFO = std::mem::zeroed();
+        info.cbSize = size_of::<MONITORINFO>() as u32;
+        (GetMonitorInfoW(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), &mut info) != 0).then(|| area(&info.rcMonitor))
+    };
+    screen.is_some_and(|screen| covered(&screen))
+}
+
 /// `fresh` : la pastille s’ouvre, la place libre se relit ; sinon la dernière connue suffit.
 pub fn read(app: &AppHandle, fresh: bool) -> Option<Bar> {
     let mut at = POINT { x: 0, y: 0 };

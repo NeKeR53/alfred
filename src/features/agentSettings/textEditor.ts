@@ -19,48 +19,54 @@ export function validateTextEditorCommand(command: string): string | undefined {
   return undefined;
 }
 
+/** Les deux éditeurs proposés ; tout autre s’écrit en commande. */
+const EDITORS: Record<"code" | "zed", { label: string; command: string }> = {
+  code: { label: "VS Code", command: `code --reuse-window "${TEXT_EDITOR_DIRECTORY_PLACEHOLDER}"` },
+  zed: { label: "Zed", command: `zed "${TEXT_EDITOR_DIRECTORY_PLACEHOLDER}"` },
+};
+const OTHER = "other";
+
+/** Une commande vide retire l’éditeur : le bouton « Ouvrir dans l’éditeur » de la page Agent s’éteint. */
 export function useTextEditorSection(): SettingsSection {
   const preferences = usePreferences();
   const savePreference = useAgentPreferences((state) => state.save);
-  const preferencesStatus = useAgentPreferences((state) => state.status);
-  // L’éditeur s’active d’abord ici ; il s’enregistre avec sa commande.
-  const [editorWanted, setEditorWanted] = useState(false);
-  const a = useT().agentSettings;
-  const textEditor = preferences.textEditor?.command ?? "";
-  const editorOn = Boolean(textEditor) || editorWanted;
-  return {
-    id: "text-editor",
-    title: a.editor.title,
-    hint: a.editor.description,
-    settings: [
-      {
-        id: "enabled",
-        type: "switch",
-        label: a.editor.enable,
-        value: editorOn,
-        isDisabled: preferencesStatus === "loading",
-        onChange: async (on) => {
-          setEditorWanted(on);
-          if (!on && textEditor) await savePreference("textEditor", null);
-        },
+  const isDisabled = useAgentPreferences((state) => state.status) === "loading";
+  // « Une commande » s’ouvre d’abord ici ; elle s’enregistre une fois écrite.
+  const [isWriting, setWriting] = useState(false);
+  const e = useT().agentSettings.editor;
+  const command = preferences.textEditor?.command ?? "";
+  const known = (["code", "zed"] as const).find((id) => EDITORS[id].command === command);
+  const value = isWriting ? OTHER : (known ?? (command ? OTHER : null));
+  const settings: Setting[] = [
+    {
+      id: "editor",
+      type: "choice",
+      display: "segments",
+      label: e.title,
+      value,
+      isDisabled,
+      options: [
+        { id: "code", label: EDITORS.code.label },
+        { id: "zed", label: EDITORS.zed.label },
+        { id: OTHER, label: e.command },
+      ],
+      onChange: async (next) => {
+        setWriting(next === OTHER);
+        if (next === "code" || next === "zed") await savePreference("textEditor", { command: EDITORS[next].command });
       },
-      ...(editorOn
-        ? [
-            {
-              id: "command",
-              type: "text",
-              label: a.editor.command,
-              description: a.editor.commandDescription(TEXT_EDITOR_DIRECTORY_PLACEHOLDER),
-              value: textEditor,
-              width: "lg",
-              isDisabled: preferencesStatus === "loading",
-              placeholder: `code --reuse-window "${TEXT_EDITOR_DIRECTORY_PLACEHOLDER}"`,
-              validate: (value: string) => (value.trim() ? validateTextEditorCommand(value) : null),
-              onChange: (value: string) =>
-                savePreference("textEditor", value.trim() ? { command: value.trim() } : null),
-            } satisfies Setting,
-          ]
-        : []),
-    ],
-  };
+    },
+  ];
+  if (value === OTHER)
+    settings.push({
+      id: "command",
+      type: "text",
+      label: e.command,
+      value: command,
+      width: "lg",
+      isDisabled,
+      placeholder: `subl "${TEXT_EDITOR_DIRECTORY_PLACEHOLDER}"`,
+      validate: (text) => (text.trim() ? validateTextEditorCommand(text) : null),
+      onChange: (text) => savePreference("textEditor", text.trim() ? { command: text.trim() } : null),
+    });
+  return { id: "text-editor", settings };
 }

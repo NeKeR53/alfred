@@ -1,9 +1,54 @@
 import type { rubrics as reference } from "../fr/rubrics";
 
 /** Rúbricas de los Ajustes en español. Mismas claves y argumentos que `../fr/rubrics.ts`. */
-const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
 export const rubrics: typeof reference = {
+  start: {
+    check: "Comprobar de nuevo",
+    steps: { space: "Su espacio", agent: "Su agente", ai: "Sus datos", module: "Un módulo", copy: "Una copia" },
+    ask: {
+      space: "¿Dónde guardar sus páginas y sus datos?",
+      agent: "¿Quién piensa por Alfred?",
+      ai: "¿Dónde trabaja la IA?",
+      module: "¿Qué quiere hacer primero?",
+      copy: "¿Dónde guardar una copia, por si algo falla?",
+    },
+    here: "En este ordenador",
+    online: "En línea",
+    disk: "Un disco",
+    later: "Más tarde",
+    next: "Continuar",
+    allModules: "Todos los módulos",
+    unread: "No se pudo leer este estado",
+    finished: "A su servicio.",
+    talk: "Hablar con Alfred",
+  },
+  spaces: {
+    yours: "Sus espacios",
+    none: "Un espacio es una carpeta. Guarda sus módulos y sus datos.",
+    openFolder: "Abrir una carpeta",
+    create: "Nuevo espacio",
+    openNamed: (name: string) => `Abrir «${name}»`,
+    closeNamed: (name: string) => `Cerrar «${name}»`,
+    showFolder: (name: string) => `Ver la carpeta de «${name}»`,
+    remove: (name: string) => `Eliminar «${name}»`,
+  },
+  background: {
+    whenClosed: "Cuando cierro la ventana",
+    staysThere: "Alfred se queda",
+    stops: "Alfred se detiene",
+    whenStarting: "Cuando arranca el ordenador",
+    startsToo: "Alfred arranca también",
+    byMyself: "Abro Alfred yo mismo",
+    welcome: "Ver de nuevo la bienvenida",
+    notRead: "Ajustes de segundo plano no leídos",
+    loginNotRead: "Inicio con la sesión no leído",
+  },
+  workshop: { changes: "Últimos cambios", undo: "Volver atrás" },
+  diagnostic: {
+    monitor: "Monitor de rendimiento",
+    copy: "Copiar el diagnóstico",
+  },
   accounts: {
     none: "Sus cuentas y sus claves quedan cifradas en este ordenador.",
     addOne: "Añadir una",
@@ -132,48 +177,6 @@ export const rubrics: typeof reference = {
   askFailed: "Pregunta no enviada",
   modulePages: "Páginas de este módulo",
   openPage: "Abrir",
-  start: {
-    waiting: "Lo que pide una acción",
-    readFailed: "No se pudieron leer los módulos",
-    loading: "Leyendo el estado de Alfred",
-    space: "Elegir su espacio de trabajo",
-    spaceDone: (name: string) => `«${name}» está abierto. Guarda sus módulos, sus páginas y su historial.`,
-    spaceTodo: "Un espacio de trabajo es una carpeta que guarda sus módulos y sus páginas.",
-    spaceAction: "Ver los espacios",
-    agent: "Conectar un agente",
-    agentTodo: "Instale Claude Code, Codex u OpenCode: el agente responde en la página Agente.",
-    agentDone: (names: string, count: number) =>
-      `${names} ${plural(count, "responde", "responden")} en la página Agente.`,
-    agentAction: "Ver el agente",
-    ai: "Elegir dónde funciona la IA",
-    aiTodo: "En este ordenador, privado y gratuito, o mediante un servicio en línea, más potente.",
-    aiDoneLocal: "La IA funciona en este ordenador.",
-    aiDoneOnline: (host: string) => `La IA pasa por ${host}.`,
-    aiAction: "Ver los modelos",
-    module: "Instalar un primer módulo",
-    moduleTodo: "Un módulo añade páginas y funciones: un seguimiento de tareas, sus notas, sus reuniones.",
-    moduleDone: (count: number) =>
-      `${count} ${plural(count, "módulo instalado", "módulos instalados")} en este espacio de trabajo.`,
-    moduleAction: "Explorar los módulos",
-    accounts: "Probar sus cuentas",
-    accountsTodo: (count: number) =>
-      `${count} ${plural(count, "cuenta aún no está lista", "cuentas aún no están listas")}. Alfred prueba una cuenta antes de usarla.`,
-    accountsDone: "Todas sus cuentas están probadas y listas.",
-    accountsAction: "Ver las cuentas",
-    backups: "Poner sus copias a salvo",
-    backupsTodo:
-      "Alfred copia sus datos cada día en este ordenador. Añada una copia en un disco externo o en una carpeta sincronizada.",
-    backupsDone: (folder: string) => `Una copia de sus datos va también a «${folder}».`,
-    backupsAction: "Elegir una carpeta…",
-    unreadable: (detail: string) => `No se pudo leer este estado: ${detail}`,
-  },
-  spaces: {
-    yours: "Sus espacios",
-    leave: "Salir de este espacio",
-    welcome: "Ver de nuevo la bienvenida",
-    welcomeDescription: "La presentación del primer inicio, para enseñársela a alguien.",
-    closeNamed: (name: string) => `Cerrar «${name}»`,
-  },
   backups: {
     thisComputer: "Este ordenador",
     addDisk: "Añadir un disco",
@@ -204,19 +207,5 @@ export const rubrics: typeof reference = {
   },
   ai: {
     place: "Espacio en el ordenador",
-  },
-  background: {
-    keepOnClose: "Mantener Alfred en segundo plano al cerrar la ventana",
-    keepOnCloseDescription:
-      "La ventana se oculta y Alfred sigue trabajando. Su icono, junto al reloj, la vuelve a abrir; «Salir de Alfred» lo detiene.",
-    launchAtLogin: "Abrir Alfred al iniciar sesión",
-    launchAtLoginDescription: "Alfred se inicia oculto: solo aparece su icono, junto al reloj.",
-    notRead: "Ajustes de segundo plano no leídos",
-    loginNotRead: "Inicio con la sesión no leído",
-  },
-  diagnostic: {
-    monitor: "Monitor de rendimiento",
-    monitorDescription: "Mide lo que ralentiza la pantalla. También se abre con Ctrl+K.",
-    open: "Abrir",
   },
 };

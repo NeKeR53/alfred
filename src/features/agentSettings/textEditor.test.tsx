@@ -34,22 +34,40 @@ beforeEach(() => {
   });
 });
 
-it("active l’éditeur de texte, enregistre une commande valide, puis le désactive", async () => {
+const editor = (name: string) => screen.getByRole("radio", { name });
+
+it("choisit un éditeur connu d’un clic, ou écrit sa commande ; une commande vide le retire", async () => {
   const user = userEvent.setup();
   renderSections(() => [useTextEditorSection()], "Atelier");
-  expect(screen.queryByRole("textbox", { name: "Commande de lancement" })).toBeNull();
-  await user.click(await screen.findByRole("switch", { name: "Activer l’éditeur de texte" }));
-  const input = await screen.findByRole("textbox", { name: "Commande de lancement" });
-  await waitFor(() => expect(input).toBeEnabled());
+  // Aucun éditeur choisi : rien n’est supposé.
+  for (const name of ["VS Code", "Zed", "Une commande"]) expect(editor(name)).not.toBeChecked();
+  await user.click(editor("Zed"));
+  await waitFor(() => expect(lastSetting("agents.textEditor")).toEqual({ command: 'zed "{{directory}}"' }));
+  expect(editor("Zed")).toBeChecked();
+
+  await user.click(editor("Une commande"));
+  const input = await screen.findByRole("textbox", { name: "Une commande" });
+  // Rien n’est changé tant que rien n’est écrit.
+  expect(input).toHaveValue('zed "{{directory}}"');
+  expect(settings.filter((item) => item.key === "agents.textEditor")).toHaveLength(1);
+  await user.clear(input);
   await user.type(input, "code{Enter}");
   expect(await screen.findByText("Ajoutez {{directory}} pour transmettre le dossier à l’éditeur.")).toBeInTheDocument();
-  expect(lastSetting("agents.textEditor")).toBeUndefined();
   await user.clear(input);
   await user.type(input, 'code -n "{{{{directory}}"{Enter}');
   await waitFor(() => expect(lastSetting("agents.textEditor")).toEqual({ command: 'code -n "{{directory}}"' }));
-  await user.click(screen.getByRole("switch", { name: "Activer l’éditeur de texte" }));
+  await user.clear(input);
+  await user.type(input, "{Enter}");
   await waitFor(() => expect(lastSetting("agents.textEditor")).toBeNull());
-  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Commande de lancement" })).toBeNull());
+});
+
+it("une commande écrite avant reste telle quelle", () => {
+  useAgentPreferences.setState((state) => ({
+    values: { ...state.values, textEditor: { command: 'subl "{{directory}}"' } },
+  }));
+  renderSections(() => [useTextEditorSection()], "Atelier");
+  expect(editor("Une commande")).toBeChecked();
+  expect(screen.getByRole("textbox", { name: "Une commande" })).toHaveValue('subl "{{directory}}"');
 });
 
 it("valide la commande de l’éditeur comme OneApp", () => {

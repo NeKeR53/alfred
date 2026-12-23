@@ -19,6 +19,9 @@ import { useNotifications } from "../../shell/notifications";
 import { type BackupInfo, backupDays, formatSize, useBackupsView } from "./BackupsSection";
 import { renderSections } from "./sections.test-helper";
 
+/** Heure du 16 novembre à l’heure du poste : la CI est à l’heure universelle, un poste à l’heure de Paris. */
+const at = (hour: number) => new Date(2026, 10, 16, hour).toISOString();
+
 const snapshot = {
   path: "/x",
   name: "Atelier",
@@ -39,7 +42,7 @@ beforeEach(() => {
   backups = [
     {
       id: "20261116-080000-quotidienne",
-      createdAt: "2026-11-16T07:00:00Z",
+      createdAt: at(8),
       reason: "quotidienne",
       size: 2048,
       modules: [{ id: "notes", tables: 1, rows: 3, files: 0 }],
@@ -56,7 +59,7 @@ beforeEach(() => {
       case "backups.setSettings":
         return { keep: (args as { keep: number }).keep };
       case "backups.create": {
-        const backup: BackupInfo = { ...backups[0], id: "b2", reason: "manuelle", createdAt: "2026-11-16T09:00:00Z" };
+        const backup: BackupInfo = { ...backups[0], id: "b2", reason: "manuelle", createdAt: at(10) };
         backups = [backup, ...backups];
         return backup;
       }

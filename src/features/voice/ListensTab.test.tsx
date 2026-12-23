@@ -202,7 +202,7 @@ it("revenir ici garde l’API : elle se reprend d’un clic, avec le même modè
   const user = userEvent.setup();
   render();
   expect(await place("En ligne")).toBeChecked();
-  // Le menu ne demande sa liste au service qu’au clic sur « Autres modèles… ».
+  // Le menu ne demande sa liste au service qu’à son ouverture.
   expect(core.sent("ai.listModels")).toEqual([]);
   await user.click(await place("Ici"));
   await waitFor(() => expect(core.sent("ai.setProvider")).toEqual([{ capability: "transcription", mode: "local" }]));
@@ -214,6 +214,25 @@ it("revenir ici garde l’API : elle se reprend d’un clic, avec le même modè
       remote: { baseUrl: OPENAI, model: "gpt-4o-transcribe", voice: "" },
     }),
   );
+});
+
+it("le menu en ligne lit la liste du service à l’ouverture, une fois, et prend un modèle d’un clic", async () => {
+  const mine = { baseUrl: OPENAI, model: "whisper-1", hasKey: true };
+  core.providers = {
+    ...core.providers,
+    providers: [feature("transcription", { ...mine, mode: "remote", effective: "remote", effectiveModel: mine.model })],
+  };
+  core.api.models = ["whisper-1", "gpt-4o-transcribe"];
+  const user = userEvent.setup();
+  render();
+  const menu = await screen.findByRole("button", { name: /whisper-1/ });
+  await user.click(menu);
+  expect(await screen.findByRole("menuitemradio", { name: "gpt-4o-transcribe" })).toBeVisible();
+  await user.keyboard("{Escape}");
+  await user.click(menu);
+  await user.click(await screen.findByRole("menuitemradio", { name: "gpt-4o-transcribe" }));
+  await waitFor(() => expect(core.providers.providers[0].model).toBe("gpt-4o-transcribe"));
+  expect(core.sent("ai.listModels")).toHaveLength(1);
 });
 
 it("« Autres modèles… » : une liste muette laisse saisir le nom, et le modèle actuel reste", async () => {

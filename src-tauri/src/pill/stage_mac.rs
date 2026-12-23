@@ -42,6 +42,12 @@ pub fn read(app: &AppHandle, _fresh: bool) -> Option<Bar> {
     })
 }
 
+/// La barre des menus est cachée : une application est en plein écran.
+#[cfg_attr(test, allow(dead_code))]
+pub fn full_screen(app: &AppHandle) -> bool {
+    read(app, false).is_some_and(|bar| bar.thickness <= 0.0)
+}
+
 /// Pose et montre la fenêtre ; `None` : la cache.
 pub fn place(window: &tauri::WebviewWindow, frame: Option<Rect>) {
     let placed = window.clone();

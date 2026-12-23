@@ -12,7 +12,7 @@ L’action est une fonction qui existe (sinon `alfred guide fonction` d’abord)
    - relevé régulier qui sert le module lui-même → pas une automatisation : `alfred declare_schedule`.
 2. Choisis l’action, `action` : des étapes dans l’ordre, `{"kind": "steps", "steps": […]}`. Une étape a une seule de ces clés :
    - `"function": "<module>/<fonction>"`, avec `input` ;
-   - `"capability"` : `shell.notify` (`title`, `description`), `ai.decide` (`text`, `question` ; rend `answer`), `ai.oneShot` (`instruction`, `context`) ;
+   - `"capability"` : `shell.notify` (`title`, `description`, `show`), `ai.decide` (`text`, `question` ; rend `answer`), `ai.oneShot` (`instruction`, `context`) ;
    - `"agent": {"id": "<agent>", "instruction": "…"}`, en dernière étape : pour juger ou rédiger. L’agent manque : `alfred guide agent`.
 3. Relie les étapes : `"$prev.total"` lit la sortie de l’étape d’avant, `"$steps.1.total"` celle de la première. La référence est **tout** le texte : `"$prev.message"` marche, `"Il y a $prev.total notes"` ne marche pas. Le message se compose dans la fonction, qui le rend. `"when": "$prev.total > 0"` : l’étape ne part que si.
 4. `alfred create_automation --json -`. Demandée par l’utilisateur, elle est active tout de suite : rien à valider.
@@ -32,6 +32,32 @@ EOF
 ```
 
 Compte rendu : « C’est fait : rappel chaque matin de semaine à 8 h, quand je suis ouvert. »
+
+## Relève puis montre
+
+« Chaque heure, montre-moi les nouveaux mails de Paul. » Un script suffit, sans agent ni réponse attendue : `ask_user` avec `show` pose une carte, « Ouvrir » montre le mail en grand. Garde-le : `alfred notebook_write --path scripts/mails-de-paul.ts --text -` lit l’entrée standard.
+
+```ts
+// Montre les nouveaux mails d’une personne. input : { de }
+const suivi = "mails-montres.md";
+const { notes } = await api.alfred.notebook_read();
+const lu = notes.some((n) => n.path === suivi) ? (await api.alfred.notebook_read({ path: suivi })).content : "";
+const vus = lu.split("\n").filter(Boolean);
+const releve = await api.skills.outlook(["list", "--from", input.de, "--json"]);
+if (releve.code !== 0) {
+  await api.alfred.notify({ title: "Mails non relevés", body: releve.stderr, failed: true });
+  return { montres: 0 };
+}
+const nouveaux = releve.json.filter((m) => !vus.includes(m.id)).slice(0, 20);
+if (nouveaux.length > 0) {
+  const show = nouveaux.map((m) => ({ label: m.subject, caption: `${m.from}, ${m.date}`, body: m.body }));
+  await api.alfred.ask_user({ question: `Nouveaux mails de ${input.de}`, show });
+  await api.alfred.notebook_write({ path: suivi, text: [...vus, ...nouveaux.map((m) => m.id)].slice(-500).join("\n") });
+}
+return { montres: nouveaux.length };
+```
+
+Essaie-le (`alfred run scripts/mails-de-paul.ts --input @entree.json`), puis : `"action": {"kind": "script", "function": "scripts/mails-de-paul.ts", "input": {"de": "Paul"}}`. Il veut le mail ouvert sans carte : ajoute `openNow: true`.
 
 ## Tâche qui juge ou rédige
 

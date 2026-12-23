@@ -657,7 +657,6 @@
   "Donne le sujet de la session neuve en quelques mots (`reason`).": "Indica el tema de la nueva sesión en pocas palabras (`reason`).",
   "Donne les étapes en texte : `alfred plan \"Étape 1\" \"Étape 2\" --current 1`, ou `alfred plan --done`.": "Da los pasos en texto: `alfred plan \"Étape 1\" \"Étape 2\" --current 1`, o `alfred plan --done`.",
   "Donne soit un module, soit `--cherche \"…\"`, pas les deux.": "Da o un módulo, o `--cherche \"…\"`, no ambos.",
-  "Donne un titre de 120 caractères au plus.": "Indica un título de 120 caracteres como máximo.",
   "Données d’exemple : aucune requête ne part vers le service « {client} ». Une fonction de connecteur déclare ce service dans `uses.clients` et rend alors ses `examples` à la place.": "Datos de ejemplo: no sale ninguna petición hacia el servicio «{client}». Una función de conector declara este servicio en `uses.clients` y devuelve entonces sus `examples` en su lugar.",
   "Donner l’adresse du service.": "Indique la dirección del servicio.",
   "Donner un nom au nouveau module.": "Dé un nombre al nuevo módulo.",
@@ -1894,5 +1893,9 @@
   "Webhook désigné par « module/identifiant » attendu : « {hook} ».": "Se espera un webhook designado por «module/identifiant»: «{hook}».",
   "Windows refuse d’ouvrir le bureau à l’agent ({error}).": "Windows se niega a abrir el escritorio al agente ({error}).",
   "Windows refuse de lancer le processus (erreur {error}).": "Windows se niega a iniciar el proceso (error {error}).",
-  "Worker": "Worker"
+  "Worker": "Worker",
+  "`title` est vide : donne le titre de l’annonce.": "`title` está vacío: da un título al aviso.",
+  "Compte rendu": "Informe",
+  "Réponse": "Respuesta",
+  "Une fonction de module n’a pas `api.alfred` : ce script, qui lance une commande `alfred`, n’y tournerait pas. Garde-le dans ton carnet (`scripts/<nom>.ts`).": "Una función de módulo no tiene `api.alfred`: este script, que lanza un comando `alfred`, no funcionaría ahí. Guárdalo en tu cuaderno (`scripts/<nombre>.ts`)."
 }

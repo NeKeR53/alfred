@@ -59,7 +59,7 @@ export type PillPhase =
   | { kind: "thinking" }
   | { kind: "reply"; text: string }
   /** Réponse entière d’Alfred (AP-54) : elle se lit et défile dans la carte. */
-  | { kind: "longReply"; conversation: string; text: string }
+  | { kind: "longReply"; conversation: string; text: string; content?: string }
   /** Compte rendu d’un travail fini hors de la pastille : une ligne, puis l’anneau plein tant qu’il n’est pas lu. */
   | {
       kind: "report";
@@ -71,6 +71,8 @@ export type PillPhase =
       failed?: boolean;
       /** Il finit par une question : il reste jusqu’au geste de l’utilisateur. */
       asks?: boolean;
+      /** Le contenu annoncé : « Ouvrir » le montre en grand, à la place de la conversation (AP-113). */
+      content?: string;
     }
   | { kind: "failed"; message: string; conversation?: string }
   /** Conversation vocale continue (AP-12) : `text` est l’entendu (réflexion), le dit (voix), le non-dit (écoute, AP-72). */
@@ -186,6 +188,14 @@ export const forgetQuestion = (question: string) => invoke<PillView>("pill.forge
 export const undoAction = (id: string) => invoke<PillView>("pill.undo", { id });
 export const openConversation = (conversation?: string) =>
   invoke<PillView>("pill.open", conversation ? { conversation } : {});
+
+/**
+ * « Ouvrir » une annonce : son contenu, en grand (AP-113). Sans contenu, ou s’il n’est plus gardé, la conversation.
+ */
+export const openAnnounced = (content: string | undefined, conversation?: string) =>
+  content
+    ? invoke<PillView>("pill.open", { content, ...(conversation ? { conversation } : {}) })
+    : openConversation(conversation);
 
 /** Ouvre le fil d’un agent dans la fenêtre d’Alfred (AP-50) ; même destination qu’un compte rendu d’agent. */
 export const openAgent = (agent: string) => openConversation(`agent:${agent}`);

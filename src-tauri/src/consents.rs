@@ -28,7 +28,13 @@ pub fn autonomy(state: &AppState, conversation: &str) -> Option<Autonomy> {
     if let Some((_, autonomy)) = TEST_AUTONOMY.lock().ok()?.iter().find(|(asked, _)| *asked == conversation) {
         return Some(*autonomy);
     }
-    crate::agents::session::autonomy_of(state, conversation)
+    crate::agents::session::autonomy_of(state, conversation).or_else(|| {
+        // Un script d’automatisation n’a pas de session : le mode de son agent vaut, sans carte (AP-113).
+        crate::agent_scripts::is_thread(conversation).then(|| {
+            let agent = crate::agent_roster::agent_of(state, conversation);
+            if crate::agent_roster::passage_is_free(state, &agent) { Autonomy::Auto } else { Autonomy::Ask }
+        })
+    })
 }
 
 /// « Autonomie totale » : le harnais agit sans demander ; Alfred non plus.
