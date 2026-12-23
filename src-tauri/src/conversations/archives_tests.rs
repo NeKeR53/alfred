@@ -91,7 +91,7 @@ async fn exchanges_older_than_thirty_days_leave_but_never_the_current_session() 
     assert_eq!((whole(&state, "fil"), whole(&state, "repos")), (names(100), names(100)));
 }
 
-/// Un fil trop lourd n’était plus enregistré (8 Mo au plus). Il est rangé par son poids, et ses archives aussi.
+/// Un fil chargé est rangé par son poids, et ses archives aussi.
 #[tokio::test]
 async fn a_heavy_thread_is_cut_by_its_weight() {
     let (state, _dir) = crate::clients::testing::test_state();
@@ -107,6 +107,58 @@ async fn a_heavy_thread_is_cut_by_its_weight() {
     let mut all = whole(&state, "fil");
     all.sort_by_key(|id| id[1..].parse::<usize>().unwrap());
     assert_eq!(all, names(130));
+}
+
+/// Un fil déjà au-delà de l’ancienne limite (8 Mo) : il s’enregistre, se découpe, et rien ne manque.
+#[tokio::test]
+async fn a_thread_over_eight_megabytes_is_saved_then_cut_without_loss() {
+    let (state, _dir) = crate::clients::testing::test_state();
+    let mut huge = thread("fil", 3_000, 1, chrono::Utc::now().timestamp_millis());
+    for turn in huge["turns"].as_array_mut().unwrap() {
+        turn["items"][0]["content"] = json!("x".repeat(3_500));
+    }
+    assert!(huge.to_string().len() > 10 * 1024 * 1024);
+    handle(&state, "conversations.save", &json!({ "conversation": huge })).await.unwrap().unwrap();
+    tidied(&state, &[]).await;
+    assert_eq!(ids(&kept(&state, "fil")).len(), 500);
+    let mut all = whole(&state, "fil");
+    all.sort_by_key(|id| id[1..].parse::<usize>().unwrap());
+    assert_eq!(all, names(3_000));
+}
+
+/// Un seul échange plus lourd que le plafond : il reste entier, dans la session en cours comme dans une archive.
+#[tokio::test]
+async fn one_very_heavy_exchange_stays_whole() {
+    let (state, _dir) = crate::clients::testing::test_state();
+    let mut long = thread("fil", 100, 1, chrono::Utc::now().timestamp_millis());
+    for heavy in [10, 98] {
+        long["turns"][heavy]["items"][0]["content"] = json!("x".repeat(9 * 1024 * 1024));
+    }
+    handle(&state, "conversations.save", &json!({ "conversation": long })).await.unwrap().unwrap();
+    tidied(&state, &[]).await;
+    // Le plus récent est dans la session en cours : ses quarante échanges restent.
+    assert_eq!(ids(&kept(&state, "fil")), names(100)[60..]);
+    assert_eq!(kept(&state, "fil")["turns"][38], long["turns"][98]);
+    let filed: Vec<Value> = archives(&state, "fil").iter().flat_map(|archive| archive["turns"].as_array().unwrap().clone()).collect();
+    assert!(filed.contains(&long["turns"][10]));
+    let mut all = whole(&state, "fil");
+    all.sort_by_key(|id| id[1..].parse::<usize>().unwrap());
+    assert_eq!(all, names(100));
+    assert_eq!(tidied(&state, &[]).await["moved"], json!([]), "il ne tourne pas en rond");
+}
+
+/// Une conversation ordinaire n’a pas d’archives : au-delà de 8 Mo, elle s’enregistre encore, en entier.
+#[tokio::test]
+async fn a_very_long_ordinary_conversation_is_still_saved_whole() {
+    let (state, _dir) = crate::clients::testing::test_state();
+    let mut page = thread("page", 100, 1, chrono::Utc::now().timestamp_millis());
+    page.as_object_mut().unwrap().remove("thread");
+    for turn in page["turns"].as_array_mut().unwrap() {
+        turn["items"][0]["content"] = json!("x".repeat(120_000));
+    }
+    handle(&state, "conversations.save", &json!({ "conversation": page })).await.unwrap().unwrap();
+    assert_eq!(tidied(&state, &[]).await["moved"], json!([]));
+    assert_eq!(ids(&kept(&state, "page")), names(100));
 }
 
 #[tokio::test]
