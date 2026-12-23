@@ -46,6 +46,7 @@ import {
   useHarnessCatalog,
 } from "../agent/panel/agentPreferences";
 import { useAgents } from "../agent/store";
+import { threadOf } from "../agent/thread";
 import { moduleSecret, useSecrets } from "../aiModels/secret";
 import type { AutomationItem, AutomationsList } from "../automations/api";
 import { AgentFolders, useAgentFolders } from "./AgentFolders";
@@ -214,6 +215,8 @@ export function AgentForm({
     triggers,
   );
   const folders = useAgentFolders(initial?.id);
+  const threadFolder = useAgents((state) => (initial ? threadOf(state.headers, initial.id).thread?.cwd : undefined));
+  const spaceFolder = useShell((state) => state.snapshot?.path ?? "");
   const installed = useShell((state) => state.snapshot?.modules);
   const secrets = useSecrets((state) => state.listing);
   // La mention « Secret » arrive en arrière-plan ; sans réponse, les modules se choisissent quand même.
@@ -426,7 +429,14 @@ export function AgentForm({
         placeholder={f.modulesPlaceholder}
         description={goneModules.length ? f.modulesGone(goneModules) : undefined}
       />
-      <AgentFolders name={name} state={folders.state} draft={folders.draft} onChange={folders.edit} />
+      <AgentFolders
+        name={name}
+        state={folders.state}
+        draft={folders.draft}
+        missing={folders.missing}
+        home={threadFolder || spaceFolder}
+        onChange={folders.edit}
+      />
       <CheckboxGroup
         label={f.tools}
         orientation="horizontal"

@@ -471,8 +471,16 @@ async fn words_said_before_an_old_question_are_routed_then_sorted_by_the_agent()
             assert_eq!((seen[0]["conversation"] == "agent:mails", seen[0]["said"].as_str()), (routed, Some(text)), "{provider} : {}", seen[0]);
             let rule = seen[0]["contexts"].to_string();
             assert!(rule.contains("Vieille question en attente") && rule.contains("1. Mardi ; 2. Jeudi"), "{rule}");
-            let gestures = store(&state, gestes::ID).unwrap().examples().unwrap();
-            let learned = gestures.iter().find(|example| example.text == text).unwrap_or_else(|| panic!("{provider} : rien d’appris de « {text} »"));
+            // La leçon s’écrit en arrière-plan (`learn_later`) : sur un poste chargé, elle arrive après la réponse.
+            let asked = Instant::now();
+            let learned = loop {
+                let gestures = store(&state, gestes::ID).unwrap().examples().unwrap();
+                match gestures.into_iter().find(|example| example.text == text) {
+                    Some(example) => break example,
+                    None => assert!(asked.elapsed() < Duration::from_secs(10), "{provider} : rien d’appris de « {text} »"),
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            };
             if gesture.is_some() {
                 assert_eq!(seen[1]["conversation"], json!(format!("fil-{id}")), "la réponse va à celui qui a demandé : {}", seen[1]);
                 assert!(seen[1]["text"].as_str().unwrap().contains("« Jeudi »"), "{}", seen[1]);

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -14,6 +14,7 @@ vi.hoisted(() => {
 });
 
 import { invoke, onNativeEvent, pickFolder } from "../../lib/native";
+import { useShell } from "../../shell/store";
 import { renderWithSocle } from "../space/sections.test-helper";
 import { AgentForm } from "./AgentForm";
 import type { RosterAgent } from "./store";
@@ -34,12 +35,24 @@ const veille: RosterAgent = {
 /** Rubrique « Dossiers » de la fiche (AP-16). */
 describe("fiche d’un agent : dossiers du poste", () => {
   let folders: unknown[] | "hang";
+  let missing: string[] | "hang";
+  let changed: (payload: unknown) => void;
   let calls: Array<{ command: string; args: Record<string, unknown> }>;
 
   beforeEach(() => {
     folders = [];
+    missing = [];
     calls = [];
-    vi.mocked(onNativeEvent).mockReturnValue(() => {});
+    const listeners = new Set<(payload: unknown) => void>();
+    changed = (payload) =>
+      act(() => {
+        for (const listener of [...listeners]) listener(payload);
+      });
+    vi.mocked(onNativeEvent).mockImplementation((event, listener) => {
+      if (event !== "roster:changed") return () => {};
+      listeners.add(listener as (payload: unknown) => void);
+      return () => listeners.delete(listener as (payload: unknown) => void);
+    });
     HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) {
       this.open = true;
     };
@@ -50,6 +63,7 @@ describe("fiche d’un agent : dossiers du poste", () => {
       calls.push({ command, args: args as Record<string, unknown> });
       if (command === "skills.list" || command === "automations.list") return new Promise(() => {});
       if (command === "roster.folders.list") return folders === "hang" ? new Promise(() => {}) : folders;
+      if (command === "roster.folders.missing") return missing === "hang" ? new Promise(() => {}) : missing;
       if (command === "roster.save") return { id: "veille" };
       throw new Error(`Commande inattendue : ${command}`);
     });
@@ -84,7 +98,7 @@ describe("fiche d’un agent : dossiers du poste", () => {
     expect(screen.getByText("Son dossier")).toBeTruthy();
   });
 
-  it("un dossier s’ajoute par le sélecteur en lecture seule ; l’écriture se donne sur sa ligne", async () => {
+  it("un dossier s’ajoute par le sélecteur en lecture et écriture ; la lecture seule se choisit sur sa ligne", async () => {
     vi.mocked(pickFolder).mockResolvedValue("/Users/a/Documents/Factures");
     const user = userEvent.setup();
     const onClose = vi.fn();
@@ -96,15 +110,15 @@ describe("fiche d’un agent : dossiers du poste", () => {
     await user.click(screen.getByRole("button", { name: "Ajouter un dossier" }));
     const list = await screen.findByRole("grid", { name: "Dossiers de Compta" });
     expect(within(list).getByText("Factures")).toBeTruthy();
-    expect(within(list).getByText("Lecture seule")).toBeTruthy();
+    expect(within(list).queryByText("Lecture seule")).toBeNull();
     const write = within(list).getByRole("switch", { name: "Permettre l’écriture dans Factures" });
-    expect(write).toHaveProperty("checked", false);
+    expect(write).toHaveProperty("checked", true);
     await user.click(write);
-    expect(within(list).getByText("Lecture et écriture")).toBeTruthy();
+    expect(within(list).getByText("Lecture seule")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Enregistrer" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(vi.mocked(pickFolder)).toHaveBeenCalledWith("Dossier à donner à l’agent");
-    expect(saved()?.folders).toEqual([{ path: "/Users/a/Documents/Factures", writable: true }]);
+    expect(saved()?.folders).toEqual([{ path: "/Users/a/Documents/Factures", writable: false }]);
   });
 
   it("une fiche existante montre ses dossiers ; en retirer un l’envoie sans lui", async () => {
@@ -124,6 +138,54 @@ describe("fiche d’un agent : dossiers du poste", () => {
     await user.click(screen.getByRole("button", { name: "Enregistrer" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(saved()?.folders).toEqual([{ path: "/Users/a/Notes", writable: true }]);
+  });
+
+  it("son dossier montre son chemin ; un dossier introuvable reste dans la liste et le dit", async () => {
+    useShell.setState({ snapshot: { path: "/Users/a/Espace", modules: [] } as never });
+    folders = [
+      { path: "/Volumes/Disque/Plans", label: "Plans", writable: true, grantedAt: "x", grantedBy: "user" },
+      { path: "/Users/a/Notes", label: "Notes", writable: true, grantedAt: "x", grantedBy: "user" },
+    ];
+    missing = ["/Volumes/Disque/Plans"];
+    renderWithSocle(<AgentForm initial={veille} onClose={() => {}} />);
+    const list = await screen.findByRole("grid", { name: "Dossiers de Veille" });
+    expect(within(list).getByText("/Users/a/Espace")).toBeTruthy();
+    expect(await within(list).findByText("Introuvable")).toBeTruthy();
+    expect(within(list).getByText("Plans")).toBeTruthy();
+    // Son dossier et Notes.
+    expect(within(list).getAllByText("Lecture et écriture")).toHaveLength(2);
+  });
+
+  it("une vérification sans réponse ne retient pas la liste", async () => {
+    folders = [{ path: "/Volumes/Partage", label: "Partage", writable: true, grantedAt: "x", grantedBy: "user" }];
+    missing = "hang";
+    renderWithSocle(<AgentForm initial={veille} onClose={() => {}} />);
+    const list = await screen.findByRole("grid", { name: "Dossiers de Veille" });
+    expect(await within(list).findByText("Partage")).toBeTruthy();
+    expect(within(list).queryByText("Introuvable")).toBeNull();
+  });
+
+  it("un dossier accordé pendant que la fiche est ouverte y entre, et l’enregistrement ne le retire pas", async () => {
+    folders = [];
+    vi.mocked(pickFolder).mockResolvedValue("/Users/a/Factures");
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    renderWithSocle(<AgentForm initial={veille} onClose={onClose} />);
+    const add = screen.getByRole("button", { name: "Ajouter un dossier" });
+    await waitFor(() => expect(add.hasAttribute("disabled")).toBe(false));
+    await user.click(add);
+    const list = await screen.findByRole("grid", { name: "Dossiers de Veille" });
+    await within(list).findByText("Factures");
+    folders = [{ path: "/Users/a/Notes", label: "Notes", writable: true, grantedAt: "x", grantedBy: "request" }];
+    changed({ agent: "veille", folders: true, harness: true });
+    expect(await within(list).findByText("Notes")).toBeTruthy();
+    expect(within(list).getByText("Factures")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(saved()?.folders).toEqual([
+      { path: "/Users/a/Factures", writable: true },
+      { path: "/Users/a/Notes", writable: true },
+    ]);
   });
 
   it("une liste lue mais pas changée n’est pas renvoyée", async () => {
