@@ -1196,6 +1196,8 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         list.extend(crate::agent_sessions::tools());
         // Questions dans la pastille (AP-3).
         list.push(crate::pill::questions::tool());
+        // Ce que voulaient les mots dits devant une question (AP-112).
+        list.push(crate::pill::lessons::tool());
         // Phrase dite à voix haute quand l’utilisateur a parlé (AP-11).
         list.push(crate::voice::reply::tool());
         // Réponse préparée pour une question posée en réunion (AP-13).
@@ -1754,6 +1756,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
         "theme" => crate::user_themes::agent_tool(state, args).await,
         "view" => crate::conversation_views::agent_tool(state, conversation, args).await,
         "ask_user" => crate::pill::ask(state, conversation, args),
+        "pill_gesture" => crate::pill::lessons::agent_tool(state, conversation, args).await,
         "say" => crate::voice::reply::agent_tool(conversation, args),
         "meeting_reply" => crate::pill::meeting::agent_tool(conversation, args),
         "activity_start" | "activity_update" | "activity_end" => {
