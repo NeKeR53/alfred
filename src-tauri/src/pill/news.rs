@@ -162,7 +162,7 @@ impl Pill {
             return None;
         }
         if known.question.question != question.question {
-            known.question.question = counted_title(known.question.items.iter().chain(&question.items));
+            known.question.question = counted_title(&[&known.question, question]);
         }
         known.question.items.extend(question.items.iter().cloned());
         contents::renumber(&mut known.question.items);
@@ -270,8 +270,8 @@ fn lines(of: impl Iterator<Item = String>) -> String {
     of.map(|line| format!("- {line}")).collect::<Vec<_>>().join("\n")
 }
 
-/// « 3 mails », si leurs titres commencent tous par ce mot ; sinon « 3 contenus ».
-fn counted_title<'a>(items: impl Iterator<Item = &'a Item>) -> String {
+/// « 3 mails », si chacun en est un, d’après son titre ou celui de la carte qui le montrait ; sinon « 3 contenus ».
+fn counted_title(questions: &[&Question]) -> String {
     const KINDS: &[(&str, &[&str])] = &[
         ("mail", &["mail", "mails", "e-mail", "email", "courriel", "correo"]),
         ("ticket", &["ticket", "tickets"]),
@@ -279,11 +279,17 @@ fn counted_title<'a>(items: impl Iterator<Item = &'a Item>) -> String {
         ("document", &["document", "documents", "dokument", "documento"]),
         ("image", &["image", "images", "photo", "bild", "foto", "imagen", "immagine"]),
     ];
-    let kind = |item: &Item| {
-        let first = item.title.split_whitespace().next()?.to_lowercase();
-        KINDS.iter().find(|(_, words)| words.contains(&first.trim_end_matches(':'))).map(|(kind, _)| *kind)
+    let named = |word: &str| {
+        let word = word.trim_matches(|sign: char| !sign.is_alphanumeric()).to_lowercase();
+        KINDS.iter().find(|(_, words)| words.contains(&word.as_str())).map(|(kind, _)| *kind)
     };
-    let kinds: Vec<Option<&str>> = items.map(kind).collect();
+    let kinds: Vec<Option<&str>> = questions
+        .iter()
+        .flat_map(|question| {
+            let shown = question.question.split_whitespace().find_map(named);
+            question.items.iter().map(move |item: &Item| item.title.split_whitespace().next().and_then(named).or(shown))
+        })
+        .collect();
     let count = kinds.len();
     let same = kinds[0].filter(|_| kinds.iter().all(|kind| *kind == kinds[0]));
     let title = match same {
@@ -431,7 +437,11 @@ mod tests {
         pill.close_preview();
         pill.next_report();
         assert_eq!(title(&pill), Some("Mail d’Éric"));
-        assert_eq!(counted_title(asked(json!({ "question": "x", "items": [{ "title": "Devis" }, { "title": "Mail de Paul" }] })).items.iter()), "2 contenus");
+        let counted = |cards: [Value; 2]| counted_title(&cards.map(asked).iter().collect::<Vec<_>>());
+        let show = |label: &str| json!({ "label": label, "body": "Bonjour" });
+        assert_eq!(counted([json!({ "question": "Note", "show": show("Devis") }), json!({ "question": "Mail de Paul", "show": show("Planning") })]), "2 contenus");
+        // Le mot est dans la carte, pas dans le titre du contenu ; un premier regroupement le garde.
+        assert_eq!(counted([json!({ "question": "2 mails", "show": [show("Devis"), show("Portail")] }), json!({ "question": "Mail de Claire", "show": show("Planning") })]), "3 mails");
     }
 
     /// Plusieurs travaux : « 3 nouvelles ». Rien ne manque dans la carte ni en grand ; la suivante s’y ajoute.
