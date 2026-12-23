@@ -111,6 +111,13 @@ impl VoiceEngine {
         Ok(engine)
     }
 
+    /// Les noms que la dictée locale doit savoir écrire (`names.rs`).
+    pub fn set_names(&self, names: Vec<String>) {
+        if let Some(dictation) = &self.dictation {
+            dictation.set_names(names);
+        }
+    }
+
     /// Lance le processus de dictée s'il ne tourne pas encore et attend que le modèle soit chargé.
     pub async fn warm_up(&self) -> Result<(), VoiceError> {
         match &self.dictation {

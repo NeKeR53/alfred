@@ -738,6 +738,9 @@ export class FakeBackend {
     // Les questions sont diffusées à la seule interface du test : aucune n’attend une fenêtre ouverte après coup.
     "ui.waiting": () => [],
     "ui.claim": (args) => this.pending.has(String(args.requestId)),
+    // Une seule interface dans un test : ce qui y tourne, elle le sait déjà.
+    "ui.running": () => null,
+    "ui.idle": () => true,
     "ui.resolve": (args) => {
       const settle = this.pending.get(String(args.requestId));
       if (!settle) throw new Error("Cette demande n’attend plus de réponse.");

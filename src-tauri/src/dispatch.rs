@@ -68,6 +68,14 @@ async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Va
             let id: String = arg(&args, "requestId")?;
             Ok(Value::Bool(state.claim_ui(&id)))
         }
+        "ui.running" => {
+            state.set_running(arg(&args, "interface")?, arg(&args, "conversations")?);
+            Ok(Value::Null)
+        }
+        "ui.idle" => {
+            let conversation: String = arg(&args, "conversation")?;
+            Ok(Value::Bool(state.is_idle(&conversation)))
+        }
         "ui.resolve" => {
             let id: String = arg(&args, "requestId")?;
             let result = match opt_arg::<String>(&args, "error")? {

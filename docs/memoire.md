@@ -68,8 +68,11 @@ Memoire/
 - `manifeste.json` : chemin, empreinte, date et front-matter de chaque fichier ; seuls les fichiers changés sont relus.
 - `plein-texte/` : Tantivy, racinisation française, accents ignorés.
 - `vecteurs.json` : passages calculés par le modèle de la recherche par le sens d’Alfred, s’il y en a un.
-- Une recherche fusionne mots-clés et sens par classement réciproque (RRF), puis filtre (dates, module, personne,
-  projet, type). Un fichier modifié à la main est relu au passage suivant : le fichier gagne toujours.
+- Une recherche filtre (dates, module, personne, projet, type), puis classe : le sens d’abord, avec un bonus pour les
+  mots exacts et un petit bonus pour la date (à sens proche, la note récente passe devant celle qu’elle remplace). Banc :
+  `docs/bancs/memoire.json`. L’extrait rendu est la ligne qui répond le mieux ; un fait `[ancien]` passe après un fait
+  actuel (`docs/bancs/extraits.json`). Une recherche répond pendant le calcul des vecteurs. Un fichier
+  modifié à la main est relu au passage suivant : le fichier gagne toujours.
 
 ## Consolidation
 
