@@ -4,7 +4,7 @@
  * « Supprimer » agit tout de suite ; « Annuler » remet la ligne à sa place.
  */
 import { List, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { startTransition, useCallback, useEffect, useState } from "react";
 import { Alert, type SettingsSection } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { localDateTime } from "../../i18n/format";
@@ -51,11 +51,42 @@ async function undo(removed: RemovedFact) {
   }
 }
 
+/** Retire le souvenir et propose « Annuler ». Faux si le cœur refuse. */
+async function forget(id: string): Promise<boolean> {
+  const t = messages();
+  try {
+    const { removed } = await invoke<{ removed: RemovedFact | null }>("memory.facts.forget", { id });
+    const action = removed && { label: t.common.undo, run: () => void undo(removed) };
+    notify({ title: t.memory.facts.removed, tone: "success", ...(action ? { action } : {}) });
+    return true;
+  } catch (failure) {
+    notify({ title: t.memory.facts.notRemoved, description: errorMessage(failure), tone: "error" });
+    return false;
+  }
+}
+
+/** Vrai après la première image de la page : les lignes ne retardent pas son ouverture. */
+function usePainted(): boolean {
+  const [isPainted, setPainted] = useState(false);
+  useEffect(() => {
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => startTransition(() => setPainted(true)));
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
+  }, []);
+  return isPainted;
+}
+
 /** La section, ou `null` s’il n’y a aucun souvenir. */
 export function useRememberedFacts(): SettingsSection | null {
   const [facts, setFacts] = useLastKnown<RememberedFact[] | undefined>("memoire/souvenirs", undefined);
   const [error, setError] = useState<string>();
   const [isFull, setFull] = useState(false);
+  const isPainted = usePainted();
   const strings = useT();
   const t = strings.memory.facts;
 
@@ -80,27 +111,17 @@ export function useRememberedFacts(): SettingsSection | null {
   const remove = async (fact: RememberedFact) => {
     // La ligne part tout de suite ; un refus du cœur la remet.
     setFacts((current) => current?.filter((known) => known.id !== fact.id));
-    try {
-      const { removed } = await invoke<{ removed: RemovedFact | null }>("memory.facts.forget", { id: fact.id });
-      notify({
-        title: t.removed,
-        tone: "success",
-        ...(removed ? { action: { label: strings.common.undo, run: () => void undo(removed) } } : {}),
-      });
-    } catch (failure) {
-      notify({ title: t.notRemoved, description: errorMessage(failure), tone: "error" });
-      await load();
-    }
+    if (!(await forget(fact.id))) await load();
   };
 
   if (facts?.length === 0 && !error) return null;
-  const all = facts ?? [];
+  const all = (isPainted && facts) || [];
   const shown = isFull ? all : all.slice(0, FIRST);
   return {
     id: "facts",
     title: t.title,
     hint: t.hint,
-    isLoading: !facts && !error,
+    isLoading: !(isPainted && facts) && !error,
     content: error ? (
       <Alert announce tone="danger" title={t.readFailed}>
         {error}
