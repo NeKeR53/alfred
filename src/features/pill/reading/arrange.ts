@@ -6,7 +6,7 @@ import type { SheetMessage, SheetPerson } from "socle-ui";
 import type { PillShow } from "../api";
 import { htmlStart, htmlToText, isHtml } from "./html";
 import { domainOf, type Field, filesOf, peopleOf, personOf, plain, type Role, roleOf, signedLine } from "./people";
-import { firstWords, linesOf, type Quoted, readMail, tidyBlocks } from "./text";
+import { documentText, firstWords, linesOf, literal, type Quoted, readMail, tidyBlocks } from "./text";
 
 export interface Head {
   title: string;
@@ -132,12 +132,12 @@ export function readingOf(show: PillShow, known: ReadonlySet<string>): Reading {
     ...(original ? { original } : {}),
   };
   // Ce qui part se lit mot pour mot.
-  if (show.action && head.message) return reading;
+  if (show.action && head.message) return original ? reading : { ...reading, body: literal(text, false) };
   if (head.message) {
-    const mail = readMail(text);
+    const mail = readMail(text, original === undefined);
     return { ...reading, ...mail, body: withoutTitle(mail.body, head) };
   }
-  const lines = linesOf(text);
+  const lines = linesOf(original ? text : documentText(text, show.base !== undefined));
   const details: Field[] = [];
   while (lines.length > 0 && (lines[0]?.trim() === "" || META.test(lines[0] ?? ""))) {
     for (const [, label = "", value = ""] of (lines.shift() ?? "").matchAll(/\*\*([^*]+)\*\*\s*:\s*([^|]+)/g))

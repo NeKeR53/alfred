@@ -14,6 +14,7 @@ use std::sync::Arc;
 use serde_json::{json, Map, Value};
 
 use crate::error::{AppError, AppResult};
+use crate::pill::files;
 use crate::state::AppState;
 
 /// Argument qui fait de l’exécutable d’Alfred la CLI des agents.
@@ -374,7 +375,7 @@ fn typed_value(schema: &Value, raw: &str, stdin: Option<&str>) -> AppResult<Valu
 }
 
 /// Contenu à montrer (`--show`) : du texte, du JSON, ou `@fichier`, qui évite les guillemets et les retours à la ligne du
-/// terminal. Une image se montre par son chemin, avec ou sans `@`.
+/// terminal. Une image ou un fichier `.md` se montre par son chemin, avec ou sans `@`.
 fn shown_file(value: Value, cwd: Option<&Path>) -> AppResult<Value> {
     let Value::String(raw) = &value else { return Ok(value) };
     if raw.trim_start().starts_with('{') && raw.trim_end().ends_with('}') && !raw.contains('"') {
@@ -382,23 +383,22 @@ fn shown_file(value: Value, cwd: Option<&Path>) -> AppResult<Value> {
     }
     let file = raw.strip_prefix('@').unwrap_or(raw).trim();
     let image = !file.contains('\n') && crate::pill::questions::is_image(file);
-    if !image && !raw.starts_with('@') {
+    let path = cwd.map(|cwd| cwd.join(file)).unwrap_or_else(|| PathBuf::from(file));
+    // `bilan.md` sans `@` : le fichier s’il existe, sinon un texte.
+    let markdown = files::is_markdown(file) && (raw.starts_with('@') || path.is_file());
+    if !image && !markdown && !raw.starts_with('@') {
         return Ok(value);
     }
-    let path = cwd.map(|cwd| cwd.join(file)).unwrap_or_else(|| PathBuf::from(file));
     if image {
         return Ok(Value::String(path.to_string_lossy().into_owned()));
     }
-    let text = std::fs::read(&path).map_err(|error| AppError::new(format!("Lecture de {} impossible : {error}", path.display())))?;
-    // PowerShell 5 écrit ses fichiers en UTF-16.
-    let text = match text.strip_prefix(&[0xff, 0xfe]) {
-        Some(wide) => String::from_utf16_lossy(&wide.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect::<Vec<_>>()),
-        None => String::from_utf8_lossy(&text).into_owned(),
-    };
-    let text = text.trim_start_matches('\u{feff}');
-    Ok(match serde_json::from_str(text) {
+    let text = files::text_of(&path)?;
+    if markdown {
+        return Ok(files::document(&path, &text));
+    }
+    Ok(match serde_json::from_str(&text) {
         Ok(json @ (Value::Object(_) | Value::Array(_))) => json,
-        _ => Value::String(text.to_string()),
+        _ => Value::String(text),
     })
 }
 
@@ -810,6 +810,25 @@ pub fn is_alfred_powershell(command: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Un long texte passe par un fichier : le titre et les images viennent de lui, rien n’est à échapper (AP-124).
+    #[test]
+    fn show_takes_a_markdown_file_with_or_without_an_at_sign() {
+        let folder = tempfile::tempdir().unwrap();
+        let text = "# Bilan\n\n| Lot | Coût |\n|---|---:|\n| Toit | \"9 400 €\" |\n";
+        std::fs::write(folder.path().join("bilan.md"), text).unwrap();
+        let show = |raw: &str| shown_file(json!(raw), Some(folder.path())).unwrap();
+        for raw in ["bilan.md", "@bilan.md"] {
+            let shown = show(raw);
+            assert_eq!((shown["label"].as_str(), shown["body"].as_str()), (Some("Bilan"), Some(text)), "{raw}");
+            assert_eq!(shown["base"], json!(folder.path().to_string_lossy()));
+        }
+        assert_eq!(show("Lis absent.md"), json!("Lis absent.md"));
+        assert_eq!(show("**Fini**"), json!("**Fini**"));
+        // Un vieux JSON marche toujours.
+        std::fs::write(folder.path().join("mail.json"), "{\"label\": \"Devis\", \"body\": \"Bonjour\"}").unwrap();
+        assert_eq!(show("@mail.json"), json!({ "label": "Devis", "body": "Bonjour" }));
+    }
 
     #[test]
     fn powershell_lets_only_a_plain_alfred_command_through() {

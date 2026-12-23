@@ -178,7 +178,7 @@ Raison : la pastille doit se lire d’un coup d’œil. Les numéros servent la 
 
 - Un élément peut porter un contenu à montrer (un mail préparé, un texte, un ticket). « Montre-moi » ouvre un calque
   plein écran sur l’écran actif : tout ce qui est derrière est flouté par l’effet du système (macOS : vibrancy ;
-  Windows : Acrylic), le contenu s’affiche au centre, avec ses sources reprises de la mémoire.
+  Windows : flou de composition, AP-124), le contenu s’affiche au centre, avec ses sources reprises de la mémoire.
 - Actions dans la pastille : Envoyer (ou l’action de l’élément), Modifier, Annuler ; ou à la voix (« envoie »).
 - Après l’action, le calque et la pastille se ferment. Une action qui s’annule garde 5 secondes « Annuler » ; une
   action irréversible attend un « Envoie » explicite.
@@ -3401,16 +3401,52 @@ fasse quelque chose. » Il avait raison : la conversation en continu ne passait 
 - **Compteurs** (`mesures.json`, par décision) : `sure`, `unsure`, `slow`, `cold`, `failed`. Aucun mot de l’utilisateur.
 - Rien ne change selon le harnais : Claude Code, Codex et OpenCode reçoivent la même demande. Laya ne refuse rien.
 
-**Mesuré sur le Mac** (2026-12-23, vrai modèle, `bench_close_agents`) : trois agents proches (mails, iMessage, Telegram), 16 exemples
-écrits par agent, aucun vrai exemple. Phrases inventées.
+**Ce qui se voit** (mots d’Alexandre, 2026-12-23) : « Je n’ai pas envie de voir ça visuellement dans la barre. C’est plutôt dans la
+conversation que j’ai envie de voir : ce choix a été aiguillé, ou pas. […] L’agent qui a été aiguillé tourne, et Alfred ne tourne
+pas. »
 
-| Jeu | Bon choix | Partent seules | Fausses |
-|---|---|---|---|
-| 30 demandes pour un agent | 27 | 13 | 0 |
-| 12 demandes pour Alfred | 11 | 7 | 0 |
-| 20 phrases de suite (« oui, vas-y », « réponds-lui que oui ») | 20 | 13, chez Alfred | 0 |
+- **Dans la barre, rien de plus.** L’anneau d’Alfred part seulement quand Alfred prend la demande (`Pill::took`, `thinks` dans la vue).
+  Il ne tourne pas pendant que Laya lit, pour un geste, quand un autre agent a la demande, ni quand Alfred attend un compte rendu.
+  L’agent qui la reçoit tourne tout de suite.
+- **Dans le fil d’Alfred**, une ligne sous chaque demande de la pastille, dès l’envoi (`RoutingLine`). Le clic donne le détail.
 
-L’aiguilleur confie donc seul dès le premier jour. « 0 confiée » chez Alexandre venait de deux demandes, toutes deux pour Alfred.
+| Ligne | Quand | Bouton |
+|---|---|---|
+| « Aiguillé vers Mails » | Laya a confié seule | plein |
+| « Geste compris : accord · Mails » | Laya a fait le geste devant une question de Mails | plein |
+| « Laissé à Alfred · Laya hésitait » | aussi : en était sûre, démarrait, trop lente, absente, se télécharge, en panne, apprend encore | discret |
+| « Alfred a choisi Agenda · Laya hésitait » | le même, une fois le choix d’Alfred fait | discret |
+| « Rendue par Mails, Alfred la reprend », « Corrigé par Alfred… », « Geste repris… » | l’aiguillage ou le geste était faux | discret |
+
+- Un geste est une ligne du journal (`Status::Gesture`), sans tour d’agent. Il n’entre dans aucun taux. Une phrase exacte (« oui »,
+  « suivant ») ne passe pas par Laya : elle n’a pas de ligne.
+- Pas de compteurs dans les Réglages.
+
+**Bon choix, mesuré sur le Mac** (2026-12-23, vrai modèle, par le chemin de l’app, `bench_words_to_agent`) : trois agents proches
+(mails, iMessage, Telegram), 16 exemples écrits par agent, aucun vrai exemple. Phrases inventées.
+
+| Jeu | Partent seules | Chez le mauvais |
+|---|---|---|
+| 30 demandes pour un agent | 27 | 0 |
+| 12 demandes pour Alfred | 1 | 1 (« C’est quoi la différence entre un mail et un SMS ? ») |
+| 20 phrases de suite, pour Alfred | 1 | 1 (« Réponds-lui que oui ») |
+
+- L’agent qui reçoit une demande à tort la rend (`alfred reroute`). `bench_close_agents`, qui range les mêmes exemples dans un autre
+  ordre, n’en confie que 13 sur 30, sans faute : avec si peu d’exemples, le calibrage dépend de ceux mis de côté. Les vrais
+  exemples le stabilisent.
+- « 0 confiée » chez Alexandre venait de deux demandes, toutes deux pour Alfred.
+
+**Vitesse, des mots écrits au départ de la demande** (même essai, version optimisée, Metal, 30 demandes) :
+
+| Chemin | Médiane | Au plus |
+|---|---|---|
+| Dictée | 106 ms | 166 ms |
+| En continu | 76 ms | 89 ms |
+| En continu, lue d’avance | 4 ms | 4 ms |
+| Sans Laya : la demande part chez Alfred, qui doit encore choisir | 2 ms | 5 ms |
+
+Ne sont pas dedans : la transcription, le démarrage de l’agent, le tour d’Alfred sans Laya, et en continu les 900 ms de silence qui
+finissent la phrase.
 
 **Non mesuré** : le temps de lecture sur un PC Windows sans carte graphique. Les compteurs `slow` et `cold` le diront. Le vrai micro et
 la vraie voix n’ont pas été essayés : la boucle est testée avec un faux micro.
@@ -3508,7 +3544,38 @@ Modifie AP-90 et AP-92.
 - **Chargement.** La feuille s’affiche avec la vue du cœur, sans autre lecture. Dans une suite, seul le contenu regardé se lit
   en entier ; les autres donnent leur ligne. Une image se charge en arrière-plan, son cadre et son nom déjà là.
 - **Clavier.** Gauche et droite changent de contenu ; haut, bas et Page défilent ; Échap ferme.
-- **Tailles.** 14 px sur 1 440 × 900, au lieu de 16. socle-ui 9.8.0 (D-867 à D-870).
+- **Tailles.** 14 px sur 1 440 × 900, au lieu de 16. socle-ui 9.10.1 (D-867 à D-871, D-874).
+
+**Du Markdown d’abord.** Alexandre, le 2026-12-23 : « C’est un JSON que tu dois fournir ? Ça ne laisse pas trop de marge, on
+pourrait peut-être passer du Markdown. » Un agent donne un titre et du Markdown, rien d’autre à remplir.
+
+- **Le chemin d’un fichier `.md`** suffit : `alfred ask_user "Bilan" --show bilan.md`, avec ou sans `@`, ou `show: "/chemin/bilan.md"`
+  dans un script (`src-tauri/src/pill/files.rs`). Un fichier garde ses guillemets et ses retours à la ligne, que PowerShell et cmd
+  abîment. Son premier titre nomme la feuille ; ses images se cherchent à partir de son dossier (`base`).
+- **Les champs** (`fields`) restent pour un mail, un ticket ou un envoi : Alfred compare ce qui part à ce qui est montré (AP-111).
+- **Ce qui se rend** : titres, listes, cases, tableaux, citations, code, liens, images du poste. Une image du réseau reste un lien ; le
+  HTML brut n’est pas exécuté. Un tableau large élargit la feuille, puis défile seul, sans couper un mot.
+- **Un mail reçu** garde ses signes : ses `*`, `#`, `_` et `--` ne deviennent jamais une mise en forme. Un `--` suivi d’une liste
+  n’est pas une signature : rien ne se replie.
+- **Aucun refus** : un ancien JSON marche comme avant ; un champ inconnu est ignoré, et la réponse le dit dans son `hint`.
+
+**Le fond** (`src-tauri/src/pill/veil.rs`). Alexandre, le 2026-12-23 : « sous Windows, quand je l’ouvre en grand, le fond
+clignote, ça fait mal aux yeux », « Windows c’est gris, c’est pas très flouté », « le Mac, on pourrait flouter légèrement moins ».
+
+| Défaut | Cause | Correction |
+|---|---|---|
+| Éclair à l’ouverture, sous Windows | Le fond se montrait dès la création de la fenêtre, avant la page | La fenêtre s’ouvre transparente et vide. La page dit quand elle a son contenu (`pill.drawn`) ; le fond monte alors avec les feuilles, en 200 ms. Sans nouvelles de la page, il monte après 1,5 s |
+| Éclair à la fermeture | Le contenu partait d’abord, le fond restait seul | Les feuilles restent et s’effacent (`isLeaving`, socle-ui 9.8.2) pendant que le fond baisse ; puis la fenêtre est détruite. Rouverte entre-temps, elle remonte |
+| Gris uni, sous Windows | L’acrylique de Windows 11 devient un aplat gris quand la fenêtre n’est pas active | Flou de `SetWindowCompositionAttribute`, qui ne dépend pas du clavier. Mica ne montre que le fond d’écran : écarté |
+| Trop de flou, sur le Mac | `HudWindow` n’a qu’un flou, fort | Flou de la fenêtre, réglé à 32, avec un voile de 22 % (clair) ou 35 % (sombre) : les formes se devinent, le texte ne se lit pas |
+
+- **Transparence coupée** dans le système (Windows, économie d’énergie comprise, ou « Réduire la transparence » du Mac) : un voile
+  uni à 85 %, avec le même fondu.
+- **Sous Windows**, la teinte monte en fondu, mais le flou lui-même arrive d’un coup : le système n’en règle pas la force.
+- **Fermer rend le clavier** à la fenêtre d’avant. Sous Windows, sans cela, le système choisit la prochaine fenêtre d’Alfred, et
+  l’application passe devant.
+- **Journal** : « Grande vue, ouverture : fenêtre créée 31 ms, fenêtre montrée 40 ms, page dessinée 240 ms, flou en place 445 ms ». De
+  même à la fermeture. C’est la première chose à lire si le défaut revient.
 
 **Mesuré** dans WebKit avec 18 mails inventés : 0 px d’écart au centre sur 1 440 × 900, 1 512 × 982, 1 920 × 1 080,
 2 560 × 1 440, et sur un PC à 125 et 150 %, en clair et en sombre. **Non vérifié** : la vraie fenêtre, deux écrans, Windows.

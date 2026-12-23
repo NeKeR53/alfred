@@ -84,6 +84,7 @@ const READS = new Set([
   "pill.areas",
   "pill.rest",
   "pill.accent",
+  "pill.drawn",
   "pill.activities.state",
   "roster.list",
   "voice.muted",
@@ -129,7 +130,15 @@ it("au survol de l’icône, une phrase dit ce que fait Alfred ; un clic vaut un
   act(() => native.emit("pill:state", { ...view, hover: true }));
   await user.click(await screen.findByText("Je vous écoute dès que vous parlez"));
   expect(answers().map((call) => call.command)).toEqual(["pill.icon"]);
-  act(() => native.emit("pill:state", { ...view, hover: true, phase: { kind: "thinking" }, plan: "2/3 · Écrire" }));
+  act(() =>
+    native.emit("pill:state", {
+      ...view,
+      hover: true,
+      phase: { kind: "thinking" },
+      thinks: true,
+      plan: "2/3 · Écrire",
+    }),
+  );
   expect(await screen.findByText("2/3 · Écrire")).toBeInTheDocument();
   // Une nouvelle attend dans l’icône : c’est elle qu’il dit.
   const news = { kind: "report", conversation: "agent:mails", text: "…", title: "Paul attend une réponse" } as const;
@@ -641,6 +650,26 @@ it("l’image illisible se dit dans la feuille, et « Réessayer » la relit", a
   broken = false;
   await userEvent.setup().click(retry);
   expect(await screen.findByRole("img", { name: "Maquette : Builds" })).toHaveAttribute("src", PIXEL);
+});
+
+it("le fond monte avec le contenu, et le contenu reste le temps de la fermeture (AP-124)", async () => {
+  const drawn = () => calls.filter((call) => call.command === "pill.drawn").map((call) => call.args);
+  render(<OverlayWindow />);
+  await waitFor(() => expect(calls.some((call) => call.command === "pill.state")).toBe(true));
+  expect(drawn()).toEqual([]);
+  showContents([LETTER]);
+  const shown = view;
+  act(() => native.emit("pill:state", shown));
+  const letter = await screen.findByRole("article", { name: "Réunion de jeudi" });
+  await waitFor(() => expect(drawn()).toEqual([{ dark: false }]));
+  // La fenêtre se ferme : la feuille s’efface sur place, au lieu de disparaître avant le fond.
+  act(() => native.emit("pill:state", CLOSED_VIEW));
+  expect(letter).toBeInTheDocument();
+  expect(letter.closest("[data-leaving]")).not.toBeNull();
+  // Rouverte pendant le fondu : le fond remonte.
+  act(() => native.emit("pill:state", shown));
+  expect(letter.closest("[data-leaving]")).toBeNull();
+  await waitFor(() => expect(drawn()).toHaveLength(2));
 });
 
 it("sans contenu à montrer, le calque ne montre rien", async () => {

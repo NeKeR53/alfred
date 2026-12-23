@@ -149,7 +149,7 @@ describe("journal de l’aiguilleur dans le fil d’Alfred (AP-91)", () => {
   it("Alfred a choisi : la ligne va sous son tour, sans seconde bulle", async () => {
     show(chosen());
     expect(screen.getAllByText("Demande t1")).toHaveLength(1);
-    const { rows } = await detail("Alfred a choisi Agenda, exemple appris · même choix 15 fois sur 18");
+    const { rows } = await detail("Alfred a choisi Agenda · Laya hésitait");
     expect(rows).toEqual([
       ["L’aiguilleur", "Hésitait, penchait pour Agenda"],
       ["Exemple", "Appris"],
@@ -180,15 +180,15 @@ describe("journal de l’aiguilleur dans le fil d’Alfred (AP-91)", () => {
 
   it("à l’entraînement : le nombre d’exemples", async () => {
     show(chosen({ status: "training", chosen: [MAILS], examples: 12, minExamples: 25, rate: { same: 5, of: 8 } }));
-    const { rows } = await detail("Exemple appris · l’aiguilleur s’entraîne, 12 exemples sur 25");
+    const { rows } = await detail("Alfred a choisi Mails · Laya apprend encore, 12 exemples sur 25");
     expect(rows).toEqual([
-      ["Alfred", "A choisi Mails"],
-      ["Exemples", "12 sur 25 avant de pouvoir confier seul"],
+      ["L’aiguilleur", "12 sur 25 avant de pouvoir confier seul"],
+      ["Exemple", "Appris"],
       ["Même choix qu’Alfred", "5 fois sur 8"],
     ]);
   });
 
-  it("modèle en téléchargement : l’avancement du moment, puis l’exemple appris", () => {
+  it("modèle en téléchargement : l’avancement du moment", () => {
     const waiting = {
       status: "downloading",
       proposed: null,
@@ -201,13 +201,13 @@ describe("journal de l’aiguilleur dans le fil d’Alfred (AP-91)", () => {
       model: { status: "downloading", received: 300_000_000, total: 858_000_000 },
     });
     const { rerender } = show(chosen(waiting));
-    expect(line("Exemple gardé · modèle en téléchargement, 300 Mo sur 858 Mo")).toBeTruthy();
+    expect(line("Alfred a choisi Agenda · Laya se télécharge · 300 Mo sur 858 Mo")).toBeTruthy();
     act(() => routingStore.set({ entries: [], model: { status: "missing", received: null, total: null } }));
-    expect(line("Exemple gardé · modèle absent")).toBeTruthy();
-    rerender(
-      <Transcript conversation={thread} runtime={idle} routing={[chosen({ ...waiting, example: "learned" })]} />,
-    );
-    expect(line("Alfred a choisi Agenda, exemple appris")).toBeTruthy();
+    expect(line("Alfred a choisi Agenda · Laya absente")).toBeTruthy();
+    // Alfred n’a pas fini : la ligne dit déjà où en est Laya.
+    const open = { ...waiting, choice: null, chosen: [], example: null };
+    rerender(<Transcript conversation={thread} runtime={idle} routing={[chosen(open)]} />);
+    expect(line("Laissé à Alfred · Laya absente")).toBeTruthy();
   });
 
   it("à partir de 50 demandes vérifiées : un pourcentage", () => {
@@ -227,7 +227,7 @@ describe("journal de l’aiguilleur dans le fil d’Alfred (AP-91)", () => {
         same: null,
       }),
     );
-    const { rows } = await detail("Alfred s’en est chargé, exemple gardé · aiguilleur en panne");
+    const { rows } = await detail("Laissé à Alfred · Laya en panne");
     expect(rows[0]).toEqual(["L’aiguilleur", "En panne : carte graphique perdue"]);
   });
 
@@ -237,10 +237,43 @@ describe("journal de l’aiguilleur dans le fil d’Alfred (AP-91)", () => {
     expect(placeRouting([], [back]).alone).toEqual([back]);
     show(back);
     expect(screen.getAllByText("Demande t1")).toHaveLength(1);
+    expect(line(/^Aiguillé vers Mails/)).toBeTruthy();
   });
 
-  it("tant qu’Alfred n’a pas choisi, rien ne se dit", () => {
-    expect(placeRouting(thread.turns, [entry("t1", { turn: "t1" })]).byTurn.size).toBe(0);
+  it("rendue, pas encore reprise : la ligne ne dit plus « Aiguillé »", () => {
+    show(alone({ refused: true }));
+    expect(line("Rendue par Mails, Alfred la reprend")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Aiguillé/ })).toBeNull();
+  });
+
+  it.each([
+    [{ status: "alfred" }, "Laissé à Alfred · Laya en était sûre"],
+    [{ status: "doubt" }, "Laissé à Alfred · Laya hésitait"],
+    [{ status: "cold" }, "Laissé à Alfred · Laya démarrait"],
+    [{ status: "slow" }, "Laissé à Alfred · Laya trop lente"],
+    [{ status: "failed", error: "panne" }, "Laissé à Alfred · Laya en panne"],
+    [{ status: "missing" }, "Laissé à Alfred · Laya absente"],
+  ] as const)("dès l’envoi, sans attendre Alfred : %o (AP-120)", (patch, text) => {
+    show(entry("t1", { turn: "t1", proposed: null, ...patch }));
+    expect(line(text)).toBeTruthy();
+    expect(screen.getAllByText("Demande t1")).toHaveLength(1);
+  });
+
+  it("un geste fait par Laya : ses mots, le geste, et l’agent qui demandait (AP-120)", async () => {
+    const gesture = entry("vas-y envoie", {
+      status: "gesture",
+      proposed: null,
+      gesture: { id: "accord", agent: MAILS },
+    });
+    const { rerender } = show(gesture);
+    expect(screen.getByText("Demande vas-y envoie")).toBeTruthy();
+    const { rows } = await detail("Geste compris : accord · Mails");
+    expect(rows).toEqual([
+      ["Cette demande", "Lue et faite par Laya, sans tour d’agent"],
+      ["Pour", "Mails"],
+    ]);
+    rerender(<Transcript conversation={thread} runtime={idle} routing={[{ ...gesture, refused: true }]} />);
+    expect(await screen.findByText("Geste repris : accord · Mails")).toBeTruthy();
   });
 
   it("un journal qui ne répond jamais ne retient pas le fil : la trace reste", () => {

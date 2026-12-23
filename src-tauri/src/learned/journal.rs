@@ -6,6 +6,7 @@
 //! - **« Même choix qu’Alfred »** : les demandes où l’aiguilleur a proposé, puis où Alfred a choisi ou corrigé, sur les
 //!   [`VERIFIED`] dernières. Une demande confiée seule et jamais corrigée n’y entre pas : personne ne l’a vérifiée. Elle
 //!   est comptée à part. Chaque ligne garde les comptes du moment de sa décision.
+//! - **Geste** : un geste fait par Laya a sa ligne aussi (AP-120). Personne n’est choisi : il n’entre dans aucun compte.
 //! - **Exemple** : « gardé » dès qu’il est rangé, « appris » quand un apprentissage l’a pris.
 //! - Une panne du journal ne retient jamais une demande : elle se note, la demande continue. Un fichier illisible n’est
 //!   ni pris pour un journal vide, ni écrasé.
@@ -51,6 +52,15 @@ pub enum Status {
     /// Plus lent que le délai de la pastille.
     Slow,
     Failed,
+    /// Un geste compris et fait par Laya, sans tour d’agent (AP-120). Il ne compte dans aucun taux.
+    Gesture,
+}
+
+/// Le geste fait (`gestes.rs`), et l’agent qui demandait ; `None` : Alfred.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GestureDone {
+    pub id: String,
+    pub agent: Option<Named>,
 }
 
 /// Un agent et son nom du moment : il peut disparaître ensuite.
@@ -112,7 +122,9 @@ pub struct Entry {
     pub weight: Option<f32>,
     /// L’aiguilleur avait-il proposé ce choix ? `None` : rien à comparer.
     pub same: Option<bool>,
-    /// L’agent a dit que la demande n’était pas pour lui (`reroute`).
+    #[serde(default)]
+    pub gesture: Option<GestureDone>,
+    /// L’agent a dit que la demande n’était pas pour lui (`reroute`) ; pour un geste, l’utilisateur l’a repris.
     #[serde(default)]
     pub refused: bool,
     pub correction: Option<Correction>,
@@ -146,6 +158,7 @@ impl Entry {
             example: None,
             weight: None,
             same: None,
+            gesture: None,
             refused: false,
             correction: None,
             by_tool: false,

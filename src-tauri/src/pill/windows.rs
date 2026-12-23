@@ -19,11 +19,10 @@
 #[cfg(target_os = "macos")]
 use std::sync::Mutex;
 
-use tauri::utils::config::{WindowConfig, WindowEffectsConfig};
-use tauri::window::{Effect, EffectState};
+use tauri::utils::config::WindowConfig;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
-use super::stage;
+use super::{stage, veil};
 
 pub const PILL: &str = "pastille";
 pub const OVERLAY: &str = "calque";
@@ -65,7 +64,7 @@ pub async fn apply(app: &AppHandle, change: Change) {
     if overlay {
         show_overlay(app);
     } else {
-        close(app, OVERLAY).await;
+        close_overlay(app).await;
     }
     // Après le calque, qui prend le clavier : la saisie dans la pastille le reprend.
     if pill {
@@ -82,6 +81,26 @@ pub async fn apply(app: &AppHandle, change: Change) {
             }
         }
     }
+}
+
+/// Les feuilles et le fond s’effacent ensemble, puis la fenêtre est détruite. Rouverte pendant le fondu, elle reste.
+async fn close_overlay(app: &AppHandle) {
+    if app.get_webview_window(OVERLAY).is_none() {
+        return;
+    }
+    veil::begin();
+    veil::fade(app, 0.0).await;
+    if super::wants_overlay() {
+        return;
+    }
+    veil::mark("fondu fini");
+    #[cfg(windows)]
+    if let Some(handle) = app.get_webview_window(OVERLAY).and_then(|window| window.hwnd().ok()) {
+        super::veil_windows::closing(handle.0 as _);
+    }
+    close(app, OVERLAY).await;
+    veil::mark("fenêtre détruite");
+    veil::end("fermeture");
 }
 
 /// Détruit la fenêtre et attend que son nom soit libre, une seconde au plus.
@@ -114,7 +133,6 @@ pub struct Spec {
     pub all_workspaces: bool,
     /// Visible aussi par-dessus une app en plein écran (macOS : panneau, `fullScreenAuxiliary`).
     pub above_full_screen: bool,
-    pub effects: Vec<Effect>,
 }
 
 /// La pastille : elle ne prend jamais le clavier d’elle-même, ni par un clic (`focus_pill` le lui donne).
@@ -132,11 +150,10 @@ pub fn pill_spec() -> Spec {
         shadow: false,
         all_workspaces: true,
         above_full_screen: true,
-        effects: Vec::new(),
     }
 }
 
-/// Le calque : flou du système derrière, focus pris.
+/// Le calque : transparent, focus pris. Son fond flou vient de `veil`, quand la page a son contenu.
 pub fn overlay_spec() -> Spec {
     Spec {
         label: OVERLAY,
@@ -151,18 +168,6 @@ pub fn overlay_spec() -> Spec {
         shadow: false,
         all_workspaces: true,
         above_full_screen: true,
-        effects: blur_effects(),
-    }
-}
-
-/// Effet de flou natif du calque, par système.
-pub fn blur_effects() -> Vec<Effect> {
-    if cfg!(target_os = "macos") {
-        vec![Effect::HudWindow]
-    } else if cfg!(windows) {
-        vec![Effect::Acrylic]
-    } else {
-        Vec::new()
     }
 }
 
@@ -198,13 +203,6 @@ fn builder<'a>(app: &'a AppHandle, spec: &Spec) -> WebviewWindowBuilder<'a, taur
     #[cfg(target_os = "macos")]
     {
         builder = builder.accept_first_mouse(true);
-    }
-    if !spec.effects.is_empty() {
-        builder = builder.effects(WindowEffectsConfig {
-            effects: spec.effects.clone(),
-            state: Some(EffectState::Active),
-            ..Default::default()
-        });
     }
     if let Some(arguments) = browser_args(app.config().app.windows.first()) {
         builder = builder.additional_browser_args(&arguments);
@@ -521,6 +519,8 @@ pub fn show_overlay(app: &AppHandle) {
     if app.get_webview_window(OVERLAY).is_some() {
         return;
     }
+    veil::begin();
+    veil::reset();
     let screen = active_monitor(app).map(|monitor| {
         let scale = monitor.scale_factor();
         let (at, size) = (monitor.position().to_logical::<f64>(scale), monitor.size().to_logical::<f64>(scale));
@@ -536,8 +536,17 @@ pub fn show_overlay(app: &AppHandle) {
                     raise_pill(&handle);
                 }
             });
+            #[cfg(windows)]
+            if let Ok(handle) = window.hwnd() {
+                super::veil_windows::opening(handle.0 as _);
+            }
+            veil::mark("fenêtre créée");
+            // Transparente et vide, elle ne se voit pas encore.
             let _ = window.show();
             let _ = window.set_focus();
+            veil::mark("fenêtre montrée");
+            let app = app.clone();
+            super::background(async move { veil::watch(&app).await });
         }
         Err(error) => log::error!("Calque impossible à ouvrir : {error}"),
     }
@@ -576,21 +585,16 @@ mod tests {
         assert!(!pill.focused && !pill.focusable, "ni la dictée ni un clic ne volent le clavier");
         assert!(!pill.resizable && !pill.shadow && pill.all_workspaces);
         assert!(pill.above_full_screen, "visible aussi par-dessus une app en plein écran");
-        assert!(pill.effects.is_empty(), "la pastille dessine sa propre surface sombre");
         assert!(PILL_LEVEL > 25 && PILL_LEVEL > OVERLAY_LEVEL, "devant la barre des menus et le calque");
     }
 
     #[test]
-    fn the_overlay_blurs_the_screen_with_the_system_effect() {
+    fn the_overlay_opens_transparent_and_takes_the_focus() {
         let overlay = overlay_spec();
         assert_eq!(overlay.label, "calque");
         assert!(overlay.transparent && !overlay.decorations && overlay.always_on_top && overlay.skip_taskbar);
         assert!(overlay.focused);
         assert!(overlay.above_full_screen, "« Montre-moi » se voit aussi par-dessus une app en plein écran");
-        #[cfg(target_os = "macos")]
-        assert_eq!(overlay.effects, vec![Effect::HudWindow]);
-        #[cfg(windows)]
-        assert_eq!(overlay.effects, vec![Effect::Acrylic]);
     }
 
     /// macOS : la dictée partait, mais la pastille restait invisible par-dessus une app en plein écran. Une fenêtre

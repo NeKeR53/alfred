@@ -347,6 +347,93 @@ fn bench_close_agents() {
     println!("  phrases de suite : {}", evaluate(&mut laya, &question, &head, calibration.as_ref(), &follow, true));
 }
 
+/// Des mots écrits à la demande reçue par la coquille (`pill:agent`), avec le vrai lecteur : dictée et conversation en
+/// continu, lues d’avance ou non, puis sans Laya (AP-120). Ni micro, ni transcription, ni démarrage de l’agent. À la main,
+/// en optimisé : `CARGO_PROFILE_TEST_OPT_LEVEL=3`, `--ignored --nocapture`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn bench_words_to_agent() {
+    use crate::pill::questions::Said;
+    let laya = std::sync::Arc::new(std::sync::Mutex::new(laya().expect("ALFRED_LAYA_GGUF et ALFRED_LAYA_ENGINE")));
+    let fixture: Value = serde_json::from_str(include_str!("essai_proches.json")).unwrap();
+    let agents = |state: &AppState| {
+        for agent in fixture["agents"].as_array().unwrap() {
+            let card = serde_json::json!({ "id": agent["id"], "name": agent["name"], "mission": agent["mission"], "instructions": agent["mission"], "skills": [] });
+            crate::agent_roster::save_by_user(state, &card).unwrap();
+        }
+    };
+    let (with, _with) = crate::clients::testing::test_state();
+    let (without, _without) = crate::clients::testing::test_state();
+    agents(&with);
+    agents(&without);
+    model::tests::set_fake(&with, std::sync::Arc::new(move |text, question| laya.lock().unwrap().read(text, question).map_err(crate::error::AppError::new)));
+    for (agent, texts) in fixture["depart"].as_object().unwrap() {
+        for text in texts.as_array().unwrap() {
+            learn(&with, pastille::ID, text.as_str().unwrap(), agent, store::Source::Depart).unwrap();
+        }
+    }
+    fit(&with, pastille::ID).unwrap();
+    // Le même chemin que l’app, exemples et calibrage compris : combien partent seules, et combien chez le mauvais agent.
+    let rows = |key: &str, of_alfred: bool| -> Vec<(String, String)> {
+        let row = |row: &Value| row.as_str().map_or_else(|| (row[0].as_str().unwrap().into(), row[1].as_str().unwrap().into()), |text| (text.into(), "alfred".into()));
+        fixture[key].as_array().unwrap().iter().map(row).filter(|(_, wanted): &(String, String)| (wanted == "alfred") == of_alfred).collect()
+    };
+    for (name, rows) in [("pour un agent", rows("test", false)), ("pour Alfred", rows("test", true)), ("phrases de suite", rows("suite", true))] {
+        let (mut alone, mut wrong) = (0, Vec::new());
+        for (text, wanted) in &rows {
+            // Lue d’avance : sans optimisation, sur un poste chargé, la lecture passerait le délai et fausserait le compte.
+            let (state, ahead) = (with.clone(), text.clone());
+            tokio::task::spawn_blocking(move || read_ahead(&state, pastille::ID, &ahead).unwrap()).await.unwrap();
+            let Some(target) = pastille::route(&with, text).await.target else { continue };
+            alone += 1;
+            if target.id != *wanted {
+                wrong.push(format!("{text} → {} au lieu de {wanted}", target.id));
+            }
+        }
+        println!("{name} : {alone} seules sur {}, fausses : {wrong:?}", rows.len());
+    }
+    let texts: Vec<String> = rows("test", false).into_iter().map(|(text, _)| text).collect();
+    for (name, state, live, ahead) in
+        [("dictée, sans Laya", &without, false, false), ("dictée", &with, false, false), ("en continu", &with, true, false), ("en continu, lue d’avance", &with, true, true)]
+    {
+        let (mut times, mut alone) = (Vec::new(), 0);
+        for (index, text) in texts.iter().enumerate() {
+            // Un mot de plus par passage : la lecture de l’essai d’avant ne sert pas.
+            let text = format!("{text} {}", ["", "stp", "merci", "là"][usize::from(live) + 2 * usize::from(ahead)]).trim().to_string();
+            if ahead {
+                let (state, text) = (state.clone(), text.clone());
+                tokio::task::spawn_blocking(move || read_ahead(&state, pastille::ID, &text).unwrap()).await.unwrap();
+            }
+            let started = std::time::Instant::now();
+            let sending = {
+                let (state, text) = (state.clone(), text.clone());
+                tokio::spawn(async move {
+                    let said = Said { words: Some(text.clone()), mockup: None };
+                    if live {
+                        crate::pill::live_send(&state, None, text, None, vec![], said).await.unwrap();
+                    } else {
+                        crate::pill::send(&state, index as u64, None, text, None, vec![], said).await;
+                    }
+                })
+            };
+            let request = loop {
+                if let Some(request) = state.waiting_ui(crate::pill::AGENT_REQUEST).into_iter().find(|request| request["said"] == text.as_str()) {
+                    break request;
+                }
+                assert!(started.elapsed() < std::time::Duration::from_secs(10), "{text}");
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            };
+            times.push(started.elapsed().as_millis());
+            alone += usize::from(request["conversation"].as_str().unwrap().starts_with("agent:"));
+            let reply = serde_json::json!({ "conversation": "c", "status": "done", "text": "" });
+            state.resolve_ui(request["requestId"].as_str().unwrap(), Ok(reply)).unwrap();
+            sending.await.unwrap();
+        }
+        times.sort_unstable();
+        println!("{name} : médiane {} ms, 9 sur 10 sous {} ms, au plus {} ms ; {alone} seules sur {}", times[times.len() / 2], times[times.len() * 9 / 10], times.last().unwrap(), texts.len());
+    }
+}
+
 /// Les gestes de la voix (`gestes.rs`) avec le vrai modèle : appris sur les exemples de départ, mesurés sur le jeu de
 /// vérification. Aucun accord sur une phrase piège, et la plupart des gestes se font sans agent. À la main (`--ignored`).
 #[test]

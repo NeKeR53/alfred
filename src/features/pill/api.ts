@@ -14,11 +14,13 @@ export interface PillStatus {
 export interface PillShow {
   /** Titre de la fenêtre. */
   label: string;
-  /** Petite ligne au-dessus du titre : de qui, quand (AP-90). */
+  /** Petite ligne sous le titre : ce que les champs ne disent pas (AP-90, AP-124). */
   caption?: string;
   fields?: { label: string; value: string }[];
-  /** Vide si `image` est donnée. */
+  /** Du Markdown, ou un mail tel quel. Vide si `image` est donnée. */
   body: string;
+  /** Dossier du fichier montré : ses images s’y cherchent. */
+  base?: string;
   /** Image à juger, par son chemin complet : une maquette, une capture (AP-57). */
   image?: string;
   marks?: { text: string; source?: string }[];
@@ -107,6 +109,8 @@ export interface PillView {
    * quand l’aiguilleur la confie seul ou après une correction ; absent, Alfred s’en occupe. `told` : déjà annoncé.
    */
   sent?: { text: string; agent?: string; told?: boolean };
+  /** Alfred a pris la demande et y réfléchit. Absent pendant que Laya lit, ou quand un autre agent l’a (AP-120). */
+  thinks?: boolean;
   /** Étape en cours du plan de l’agent, pendant qu’il réfléchit (« 2/4 · Écrire la page »). */
   plan?: string;
   /** « J’ouvre le micro », « J’écoute la réunion » ou « L’écoute n’a pas démarré », à dire maintenant. */
@@ -166,6 +170,8 @@ export const onPointer = (handler: (away: boolean) => void) =>
 export const setAreas = (areas: readonly CompanionArea[]) => invoke<void>("pill.areas", { areas });
 /** La pastille s’est repliée : le cœur cache la fenêtre. */
 export const pillRests = () => invoke<void>("pill.rest");
+/** La grande vue a son contenu : le fond flou de la fenêtre monte, clair ou sombre. */
+export const sayDrawn = (dark: boolean) => invoke<void>("pill.drawn", { dark });
 /** L’accent de l’espace, pour l’anneau de l’icône. */
 export const setIconAccent = (color: string | undefined) => invoke<void>("pill.accent", color ? { color } : {});
 /** Clic sur Alfred : comme sur l’icône près de l’heure. */

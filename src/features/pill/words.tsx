@@ -231,7 +231,13 @@ function converses(phase: Extract<PillPhase, { kind: "live" }>, said: Said): Com
     return { kind: "saying", id: "live:speaking", text: phase.text ?? "", tools: [quiet, end] };
   }
   if (phase.stage === "thinking")
-    return { kind: "saying", id: "live:thinking", text: view.plan ?? phase.text ?? p.thinking, tools: [end] };
+    return {
+      kind: "saying",
+      id: "live:thinking",
+      // Tant qu’Alfred n’a pas pris la demande, ses mots restent : rien ne dit qu’il réfléchit (AP-120).
+      text: view.plan ?? phase.text ?? (view.thinks ? p.thinking : transcript || p.live.listening),
+      tools: [end],
+    };
   // Pendant un appel, ou quand une autre application joue du son, la réponse se lit au lieu de se dire (AP-72).
   if (phase.text && !transcript)
     return {
@@ -311,14 +317,15 @@ function doingOf({ name, failed, tasks }: PillAgent, p: Labels): string {
   return afterName(name, headline(step || task.title)) || p.agents.works;
 }
 
-function agentsOf({ agents, own }: PillTeam, p: Labels): CompanionAgent[] {
+function agentsOf({ agents, own }: PillTeam, p: Labels, sentTo?: string): CompanionAgent[] {
   const stop: CompanionTool = { id: TOOL.stop, label: p.activities.stop, icon: icon.stop };
   return [
     ...agents.map((agent) => ({
       id: agent.id,
       name: agent.name,
       doing: doingOf(agent, p),
-      isWorking: agent.tasks.length > 0,
+      // Celui qui vient de recevoir la demande tourne tout de suite, sans attendre sa première étape (AP-120).
+      isWorking: agent.tasks.length > 0 || agent.name === sentTo,
       isFailed: agent.failed === true,
       icon: <AgentIcon id={agent.id} {...(agent.icon ? { icon: agent.icon } : {})} size={14} />,
       // Logo ou couleur de l’agent (D-722) : socle-ui les dessine dans l’avatar.
@@ -353,7 +360,7 @@ function hovers({ view, team, hush, labels: p, on }: Said): CompanionState {
   if (news?.kind === "failed") return say(headline(news.message));
   const [asked] = view.waiting ?? [];
   if (asked) return say(asked.question);
-  if (view.phase.kind === "thinking") return say(view.plan ?? p.thinking);
+  if (view.thinks && view.phase.kind === "thinking") return say(view.plan ?? p.thinking);
   const busy = team.agents.filter((agent) => agent.tasks.length > 0);
   const [first] = busy;
   if (first && busy.length === 1) return say(doingOf(first, p), first.name);
@@ -468,7 +475,7 @@ export function wordsOf(said: Said): CompanionState {
   }
   if (view.hearing) return { kind: "saying", id: `hearing:${view.hearing}`, text: view.hearing };
   if (view.agents) {
-    const agents = agentsOf(team, p);
+    const agents = agentsOf(team, p, view.sent?.agent);
     // Sans aucun agent, la ligne serait vide : Alfred dit comment lui parler.
     if (agents.length === 0) return { kind: "saying", id: "alone", text: p.idle };
     return { kind: "agents", agents, onAgent: on.agent, onAgentTool: on.stop };
@@ -487,8 +494,8 @@ export function wordsOf(said: Said): CompanionState {
  */
 export function worksNow(view: PillView, { agents, alfred }: PillTeam): boolean {
   const { phase } = view;
-  if (phase.kind === "thinking") return true;
-  if (phase.kind === "live") return phase.stage === "thinking";
+  // Laya lit, ou un autre agent a la demande : Alfred ne réfléchit pas (AP-120).
+  if (phase.kind === "thinking" || phase.kind === "live") return view.thinks === true;
   if (phase.kind === "meeting") return phase.stage === "searching";
   if (phase.kind !== "closed" || view.question || view.done) return false;
   const busy = alfred.tasks.length > 0 || agents.some((agent) => agent.id === WORKER_AGENT && agent.tasks.length > 0);

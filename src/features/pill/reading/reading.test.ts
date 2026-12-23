@@ -4,7 +4,7 @@ import type { PillShow } from "../api";
 import { arrangementOf, excerptOf, headOf, knownDomains, readingOf } from "./arrange";
 import { htmlToText, isHtml } from "./html";
 import { filesOf, peopleOf, roleOf, signedLine } from "./people";
-import { readMail, tidyLinks } from "./text";
+import { bare, documentText, literal, readMail, tidyBlocks, tidyLinks } from "./text";
 import { shortWhen } from "./when";
 
 const NONE = new Set<string>();
@@ -83,7 +83,7 @@ describe("un message à envoyer", () => {
 
   it("garde son texte mot pour mot, signature et adresses comprises", () => {
     const reading = readingOf(show, NONE);
-    expect(reading.body).toBe(show.body);
+    expect(bare(reading.body)).toBe(show.body);
     expect(reading.rest).toBe("");
   });
 
@@ -118,6 +118,12 @@ describe("un message reçu", () => {
       ["Claire", "Quand ?"],
     ]);
     expect(earlier[0]?.header).toContain("paul@vega.example");
+  });
+
+  it("un trait suivi d’une liste sépare deux parties : rien ne se replie", () => {
+    const { body, rest } = readMail("Bonjour,\n\nVoici le bilan.\n--\n- Toiture\n- Façade\n\nNadia");
+    expect(rest).toBe("");
+    for (const said of ["Toiture", "Façade", "Nadia"]) expect(body).toContain(said);
   });
 
   it("la signature et les mentions se replient, sans une ligne perdue", () => {
@@ -204,4 +210,30 @@ it("le contenu choisit sa vue", () => {
     arrangement: "list",
   });
   expect(arrangementOf([photo, photo], false)).toEqual({ arrangement: "present" });
+});
+
+describe("du Markdown pour un document, un texte d’origine pour un mail", () => {
+  it("les signes d’un mail restent des signes ; une vraie liste, un tableau et une adresse aussi", () => {
+    const text = "# Attention\nGarde *tous* les _brouillons_ <version 2>\n2026. L’année\n--\n- a\n- b\n| x | y |";
+    expect(literal(text)).toBe(
+      "\\# Attention\nGarde \\*tous\\* les \\_brouillons\\_ \\<version 2>\n2026\\. L’année\n\\--\n- a\n- b\n| x | y |",
+    );
+    expect(bare(literal(text))).toBe(text);
+    expect(literal("https://vega.example/a_b_*c - seul")).toBe("https://vega.example/a_b_*c - seul");
+    expect(literal("- Paul")).toBe("\\- Paul");
+    expect(literal("**Important**")).toBe("**Important**");
+    expect(literal("**Important**", false)).toBe("\\*\\*Important\\*\\*");
+    expect(literal("    quatre espaces")).toBe("\u00a0\u00a0\u00a0\u00a0quatre espaces");
+    expect(readMail("Bonjour,\n# 3 est le bon\n\nPaul").body).toContain("\\# 3 est le bon");
+  });
+
+  it("un fichier Markdown recolle ses lignes coupées, sans toucher au code ni aux listes", () => {
+    const long = "Le gros œuvre est fini et il reste la peinture, prévue le jeudi 14";
+    expect(documentText(`---\nauteur: K\n---\n${long}\nJanvier.\n- a`, true)).toBe(`${long} Janvier.\n- a`);
+    expect(documentText(`${long}\nJanvier.`, false)).toBe(`${long}\nJanvier.`);
+    expect(documentText(`${long}\njanvier.`, false)).toBe(`${long} janvier.`);
+    expect(documentText(`${long}\n- a`, true)).toBe(`${long}\n- a`);
+    const code = "```yaml\na: 1\n---\n\n\nb: 2\n```";
+    expect(tidyBlocks(documentText(code, true).split("\n"))).toBe(code);
+  });
 });

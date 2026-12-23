@@ -16,6 +16,7 @@ use super::questions::{self, Answer, Question};
 use super::{consent, prepared, publish, run, Effect, Phase, Pill};
 use crate::error::{arg, AppError, AppResult};
 use crate::learned::gestes::{self, Gesture};
+use crate::learned::journal;
 use crate::learned::store::Source;
 use crate::state::AppState;
 
@@ -37,9 +38,20 @@ pub struct Unclear {
     carrier: Option<String>,
 }
 
+/// Ce que le fil d’Alfred montre d’un geste de Laya, noté dans le journal de l’aiguilleur (AP-120).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Noted {
+    /// Elle l’a fait, pour ces mots, devant une question de cette conversation.
+    Made { id: String, at: i64, text: String, gesture: Gesture, conversation: String },
+    /// L’utilisateur l’a repris.
+    TakenBack(String),
+}
+
 /// Le dernier geste fait par Laya, tant qu’il peut être corrigé.
 #[derive(Debug, Clone)]
 pub struct Made {
+    /// Sa ligne dans le journal.
+    id: String,
     question: Question,
     text: String,
     gesture: Gesture,
@@ -83,7 +95,10 @@ impl Pill {
         if screen.question.own.is_some() {
             return;
         }
-        self.made = Some(Made { question: screen.question.clone(), text: text.to_string(), gesture, at: std::time::Instant::now() });
+        let id = uuid::Uuid::new_v4().to_string();
+        let conversation = screen.question.conversation.clone();
+        self.noted.push(Noted::Made { id: id.clone(), at: super::now_ms(), text: text.to_string(), gesture, conversation });
+        self.made = Some(Made { id, question: screen.question.clone(), text: text.to_string(), gesture, at: std::time::Instant::now() });
     }
 
     /// De nouveaux mots arrivent : disent-ils que le geste d’avant était faux ? `now` : le geste qu’ils veulent, s’il est
@@ -100,12 +115,14 @@ impl Pill {
         }
         let gesture = now.filter(|now| *now != made.gesture && *now != Gesture::Refuse).unwrap_or(Gesture::Other);
         self.lessons.push(Lesson { text: made.text.clone(), gesture, source: Source::Correction });
+        self.noted.push(Noted::TakenBack(made.id.clone()));
         Some(made)
     }
 
     /// « Annuler » : le geste de Laya sur cette question était faux.
     pub(super) fn undone(&mut self, question: &str) {
         if let Some(made) = self.made.take_if(|made| made.question.id == question) {
+            self.noted.push(Noted::TakenBack(made.id));
             self.lessons.push(Lesson { text: made.text, gesture: Gesture::Other, source: Source::Correction });
         }
     }
@@ -306,18 +323,37 @@ fn behind_context(screen: &Screen) -> Value {
     })
 }
 
-/// Range ce que les derniers mots ont appris, en arrière-plan : la pastille n’attend pas.
+/// Range ce que les derniers mots ont appris, et note les gestes faits, en arrière-plan : la pastille n’attend pas.
 pub(super) fn learn_later(state: &Arc<AppState>) {
-    let lessons = std::mem::take(&mut super::pill().lessons);
-    if lessons.is_empty() {
+    let (lessons, noted) = {
+        let mut pill = super::pill();
+        (std::mem::take(&mut pill.lessons), std::mem::take(&mut pill.noted))
+    };
+    if lessons.is_empty() && noted.is_empty() {
         return;
     }
     let state = state.clone();
     super::background(async move {
+        for noted in noted {
+            crate::blocking::run(|| note(&state, noted));
+        }
         for lesson in &lessons {
             learn(&state, lesson);
         }
     });
+}
+
+/// Une ligne du journal de l’aiguilleur : le fil d’Alfred la montre à son heure.
+fn note(state: &AppState, noted: Noted) {
+    match noted {
+        Noted::Made { id, at, text, gesture, conversation } => {
+            // Alfred demandait : la ligne n’a pas d’autre agent à nommer.
+            let agent = super::other_leader(state, &conversation).map(|(id, name)| journal::Named { id, name });
+            let gesture = Some(journal::GestureDone { id: gesture.id().into(), agent });
+            journal::add(state, journal::Entry { gesture, ..journal::Entry::new(&id, at, &text, journal::Status::Gesture) });
+        }
+        Noted::TakenBack(id) => journal::refused(state, &id),
+    }
 }
 
 /// Un accord retenu, déplacé ou nié n’apprend rien : Laya doit rester prudente devant ces mots.
@@ -533,6 +569,31 @@ mod tests {
             pill.route(said);
             assert_eq!(pill.lessons, [], "{said}");
         }
+    }
+
+    /// Le fil d’Alfred montre chaque geste de Laya et sa reprise ; il n’entre dans aucun taux (AP-120).
+    #[test]
+    fn a_gesture_has_its_line_in_the_thread_of_alfred() {
+        let (state, _dir) = test_state();
+        crate::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Mes mails.", "instructions": "Lis.", "skills": [] })).unwrap();
+        crate::agent_roster::bind(&state, "c1", "mails").unwrap();
+        let mut pill = facing(mails("q", "c1"), Some("b"));
+        laya(&mut pill, "ça me va bien", Gesture::Agree, Act::Approve("b".into()));
+        pill.undo("q");
+        // Une phrase exacte ne passe pas par Laya : pas de ligne.
+        let mut exact = facing(mails("q2", "c1"), Some("a"));
+        exact.route("suivant");
+        assert_eq!(exact.noted, []);
+        assert_eq!(pill.noted.len(), 2, "le geste, puis sa reprise");
+        for noted in std::mem::take(&mut pill.noted) {
+            note(&state, noted);
+        }
+        let read = journal::read(&state, &json!({})).unwrap();
+        let line = &read["entries"][0];
+        assert_eq!((&line["status"], &line["text"], &line["refused"]), (&json!("gesture"), &json!("ça me va bien"), &json!(true)));
+        assert_eq!(line["gesture"], json!({ "id": "accord", "agent": { "id": "mails", "name": "Mails" } }));
+        assert_eq!((&line["rate"]["of"], &line["solo"]["count"]), (&json!(0), &json!(0)));
+        assert_eq!(read["entries"].as_array().unwrap().len(), 1);
     }
 
     /// Le geste est déjà fait : la correction va à l’agent qui avait demandé, avec ce qui s’est passé.

@@ -43,7 +43,14 @@ function Body({ reading, show }: { reading: Reading; show: PillShow }) {
         }))}
       />
     );
-  return reading.body ? <FormattedText text={reading.body} {...(show.marks ? { marks: show.marks } : {})} /> : null;
+  if (!reading.body) return null;
+  return (
+    <FormattedText
+      text={reading.body}
+      {...(show.marks ? { marks: show.marks } : {})}
+      {...(reading.message ? {} : { imagesFrom: show.base ?? "" })}
+    />
+  );
 }
 
 type Labels = ReturnType<typeof useT>["pill"]["preview"];

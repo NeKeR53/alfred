@@ -3,6 +3,7 @@
 // En Objective-C, comme `float_panel.m` : une exception d’AppKit s’arrête ici, sans traverser Rust. Les distances sont en
 // points, depuis le coin haut gauche de l’écran principal. Tout s’appelle sur le fil principal, sauf `alfred_pointer`.
 #import <AppKit/AppKit.h>
+#import <dlfcn.h>
 
 typedef struct {
     /// Écran du pointeur : Alfred se montre là où l’on travaille.
@@ -190,6 +191,37 @@ void alfred_release_keyboard(void *handle) {
             [window orderFrontRegardless];
         } @catch (NSException *exception) {
             NSLog(@"Alfred, clavier de la pastille : %@", exception);
+        }
+    }
+}
+
+/// « Réduire la transparence », dans les réglages d’accessibilité.
+bool alfred_reduces_transparency(void) {
+    @autoreleasepool {
+        return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
+    }
+}
+
+/// Le fond de la grande vue : un voile, et le flou de ce qui est derrière. `NSVisualEffectView` n’a qu’un flou, trop fort :
+/// ce réglage du système, celui des terminaux, en donne la force. Il n’est pas documenté : absent, le voile reste seul.
+/// Un voile invisible laisse aussi passer les clics.
+void alfred_veil(void *handle, int blur, double alpha, double white) {
+    typedef int (*Connection)(void);
+    typedef int (*Blur)(int, int, int);
+    static Connection connection;
+    static Blur setBlur;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        connection = (Connection)dlsym(RTLD_DEFAULT, "CGSMainConnectionID");
+        setBlur = (Blur)dlsym(RTLD_DEFAULT, "CGSSetWindowBackgroundBlurRadius");
+    });
+    @autoreleasepool {
+        @try {
+            NSWindow *window = (NSWindow *)handle;
+            window.backgroundColor = [NSColor colorWithSRGBRed:white green:white blue:white alpha:alpha];
+            if (connection && setBlur) setBlur(connection(), (int)window.windowNumber, blur);
+        } @catch (NSException *exception) {
+            NSLog(@"Alfred, fond de la grande vue : %@", exception);
         }
     }
 }
