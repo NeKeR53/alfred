@@ -2306,7 +2306,7 @@ export interface NotifyOptions {
   tone?: "info" | "success" | "warning" | "error";
   /** Reste à l’écran jusqu’à ce que l’utilisateur la ferme ou choisisse une action. */
   persistent?: boolean;
-  /** Deux au plus, en boutons dans la surimpression et dans la cloche. */
+  /** Deux au plus, en boutons : la surimpression montre la première, la cloche garde les deux. */
   actions?: NotificationAction[];
 }
 
