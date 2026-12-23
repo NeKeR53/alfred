@@ -74,7 +74,7 @@ export const aiModels: typeof reference = {
   moduleNotSaved: "The module choice was not saved",
   modulesTitle: "By module",
   modulesDescription:
-    "A module can recommend a model: it takes precedence over the feature setting. You can replace it. Each module also has its own page in Settings, “Modules” group.",
+    "A module can recommend a model: it takes precedence over the feature setting. You can replace it. Each module also has its own page in Settings › Modules.",
   moduleSettings: "Module settings…",
   moduleFeaturesTitle: "AI features",
   moduleFeaturesEmpty: "This module uses no AI feature.",
@@ -103,7 +103,7 @@ export const aiModels: typeof reference = {
   secret: {
     anyModel: "all models",
     refused: (module: string, what: string) =>
-      `The module “${module}” is secret: ${what} Choose a model marked secret (Settings → AI models, or the module settings).`,
+      `The module “${module}” is secret: ${what} Choose a model marked secret (Settings › Models, or the module settings).`,
     addTitle: "Add a secret model",
     addDescription: "Data from secret modules may go through it. Other models remain public.",
     continue: "Continue",

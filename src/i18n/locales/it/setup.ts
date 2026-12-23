@@ -40,7 +40,7 @@ export const setup: typeof reference = {
     ready: "Pronto",
     missingWhat: (model: string) =>
       `Il modulo raccomanda ${model}, ma manca qualcosa per usarlo. Scegli dove farlo girare.`,
-    chooseWhere: "Scegli dove farlo girare. Ritroverai questa scelta in Impostazioni, Modelli di IA.",
+    chooseWhere: "Scegli dove farlo girare. Ritroverai questa scelta in Impostazioni › Modelli.",
     downloadLocal: "Scarica il modello su questo computer",
     change: "Cambia…",
     configure: "Configura…",

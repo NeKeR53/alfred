@@ -83,7 +83,7 @@ it("la rubrique Voix ne choisit plus de modèle : elle renvoie à Modèles d’I
   expect(vi.mocked(invoke).mock.calls.some(([command]) => String(command).startsWith("voice.whisper"))).toBe(false);
   await pressRowAction(user, "Modèles de la voix", "Choisir les modèles…");
   expect(useShell.getState().view.kind).toBe("settings");
-  expect(useShell.getState().activeTab[SETTINGS_SECTION]).toBe("ai-models");
+  expect(useShell.getState().activeTab[SETTINGS_SECTION]).toBe("modeles:autres");
 });
 
 // Refonte des Réglages, 2.6 : l’état de la voix n’a qu’une source, `status`. Un autre réglage ne réécrit pas une copie

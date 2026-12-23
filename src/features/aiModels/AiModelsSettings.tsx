@@ -7,7 +7,6 @@ import { onNativeEvent } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
-import type { RubricView } from "../../shell/types";
 import { openModuleSettings } from "../settings/open";
 import type { AiSetupStep } from "../setup/api";
 import { formatSize } from "../space/BackupsSection";
@@ -222,7 +221,7 @@ function describeStep(step: AiSetupStep): string {
 }
 
 /**
- * Rubrique « Modèles d’IA » : tous les modèles d’Alfred au même endroit, en quatre sections. « Par défaut » : cet
+ * Réglages › Modèles › Voir, entendre, chercher : tous les modèles d’Alfred au même endroit, en quatre sections. « Par défaut » : cet
  * ordinateur ou une API (fournisseur, clé), pour toutes les fonctionnalités. « Par fonctionnalité » : une ligne
  * chacune, « Configurer… » ouvre la modale. « Par module » : ce que chaque module utilise, et pourquoi. Puis la
  * source des téléchargements et l’espace pris par les modèles locaux.
@@ -232,15 +231,6 @@ function describeStep(step: AiSetupStep): string {
  * s’affichent. Une lecture en échec le dit dans sa section ; l’avancement d’un téléchargement vient du cœur (`ai:local`).
  */
 export function useAiModelsSections(only?: string): SettingsSection[] {
-  return useAiModels(only).sections;
-}
-
-/** Rubrique « Modèles d’IA » des Réglages, avec son état : combien de fonctionnalités sont prêtes. */
-export function useAiModelsRubric(): RubricView {
-  return useAiModels();
-}
-
-function useAiModels(only?: string): RubricView {
   const [providers, setProviders] = useLastKnown<AiProviders | undefined>("ia/fournisseurs", undefined);
   const [locals, setLocals] = useLastKnown<LocalModels[] | undefined>("ia/modeles-locaux", undefined);
   const [modules, setModules] = useLastKnown<ModuleProviders["modules"] | undefined>("ia/modules", undefined);
@@ -546,16 +536,10 @@ function useAiModels(only?: string): RubricView {
     ],
   };
 
-  if (only !== undefined) return { sections: [moduleSection] };
+  if (only !== undefined) return [moduleSection];
   // L’essentiel reste visible : où tourne l’IA, ce qu’elle fait, la place prise. Le détail par module est replié sous
-  // « Avancé » ; les modèles secrets sont dans « Accès et confidentialité », la source dans « Source des modèles ».
-  const ready = featureRows.filter((row) => row.type === "item" && row.tags?.[0]?.tone === "success").length;
-  return {
-    sections: [defaultSection, featureSection, placeSection, { ...moduleSection, advanced: true }],
-    status: providers
-      ? { label: t.rubrics.status.aiReady(ready, featureRows.length), tone: ready > 0 ? "success" : "warning" }
-      : undefined,
-  };
+  // « Avancé ».
+  return [defaultSection, featureSection, placeSection, { ...moduleSection, advanced: true }];
 }
 
 /**

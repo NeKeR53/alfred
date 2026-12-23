@@ -166,7 +166,7 @@ export const it: AlfredMessages = {
     readyAgent: "Agente",
     none: "Nessuno",
     quoted: (name: string) => `«${name}»`,
-    noModules: "Nessuno per ora. Ne troverai in Impostazioni › Marketplace.",
+    noModules: "Nessuno per ora. Ne troverai in Impostazioni › Moduli.",
     modulesImported: (names: string, count: number) => `${names} ${count > 1 ? "sono importati" : "è importato"}.`,
     appearanceSummary: (mode: string, accent: string | null) =>
       `Modalità ${mode.toLocaleLowerCase("it")}${accent ? `, accento ${accent.toLocaleLowerCase("it")}` : ""}.`,
@@ -308,7 +308,6 @@ export const it: AlfredMessages = {
     noAgentDescription:
       "Alfred si costruisce parlando con un agente, e un agente gira in un harness. Installa Claude Code, Codex o OpenCode su questo computer e accedi in un terminale: comparirà qui.",
     checkInSettings: "Verifica nelle Impostazioni",
-    spacePages: "Pagine dello spazio di lavoro",
     conversation: "Conversazione",
     navigation: {
       notChanged: "La navigazione non è stata modificata",
@@ -449,7 +448,7 @@ export const it: AlfredMessages = {
       pageSubjectId: (reference: string) => `La pagina «${reference}»`,
       accessTitle: (label: string, _contracted: string) => `Consentire l’accesso a ${label}?`,
       accessDescription: (subject: string, label: string) =>
-        `${subject} vuole usare ${label}. Il consenso viene memorizzato; si revoca in Impostazioni → Generale.`,
+        `${subject} vuole usare ${label}. Il consenso viene memorizzato; si revoca in Impostazioni › Accesso.`,
       refuse: "Rifiuta",
       allow: "Consenti",
     },
@@ -460,7 +459,7 @@ export const it: AlfredMessages = {
       notFound: (reference: string) => `La funzione «${reference}» non esiste.`,
       notWritten: (reference: string) => `La funzione «${reference}» non è ancora scritta.`,
       toValidate: (reference: string) =>
-        `La funzione «${reference}» è uno script tenuto dall’agente: attende il tuo consenso (Impostazioni → Moduli).`,
+        `La funzione «${reference}» è uno script tenuto dall’agente: attende il tuo consenso (Impostazioni › Moduli).`,
       tooManyCalls: "Troppe chiamate di funzioni in corso: forse una funzione si chiama in loop.",
       noAnswer: (reference: string, seconds: number) => `La funzione «${reference}» non ha risposto in ${seconds} s.`,
       calledBy: (caller: string) => `Chiamata da ${caller}`,
@@ -504,7 +503,6 @@ export const it: AlfredMessages = {
       backToUser: "Ritorno al profilo Utente",
     },
     /** Groupe des Réglages : skills et marketplaces, hors des modules. */
-    extensionsGroup: "Estensioni",
     tabs: {
       todo: "Da fare",
       installed: "Moduli installati",
@@ -525,17 +523,20 @@ export const it: AlfredMessages = {
     },
     keywords: {
       appearance: [
-        "tema",
-        "lingua",
-        "dimensione del testo",
         "modalità scura",
+        "modalità chiara",
+        "tema",
+        "carattere",
+        "colori",
         "densità",
         "accento",
-        "ordine del menu",
-        "sezioni",
-        "schede",
-        "nascondere",
+        "lingua",
+        "dimensione del testo",
       ],
+      menu: ["ordine del menu", "sezioni", "schede", "nascondere", "rinominare"],
+      voice: ["microfono", "dettatura", "lettura", "notifiche", "riunione", "parlare", "ascoltare"],
+      shortcuts: ["scorciatoia", "tastiera", "tasto", "dettatura", "palette", "bolla", "voce", "riunione", "microfono"],
+      agents: ["agente", "autonomia", "permessi", "sessione", "scheda", "consensi"],
       aiModels: [
         "modello",
         "IA",
@@ -554,20 +555,26 @@ export const it: AlfredMessages = {
         "fonte dei modelli",
       ],
       memory: ["memoria", "diario", "ricordo", "consolidamento", "sintesi", "dimenticare", "pausa"],
-      shortcuts: ["scorciatoia", "tastiera", "tasto", "dettatura", "palette", "bolla", "voce", "riunione", "microfono"],
-      access: ["accessi concessi", "autorizzazione", "permesso", "cartelle del computer", "cartella"],
-      plugins: [
-        "plugin",
+      automations: ["attività", "compiti", "pianificazione", "errore", "webhook"],
+      modules: [
         "estensioni",
+        "plugin",
+        "marketplace",
+        "catalogo",
         "installare",
         "disinstallare",
         "aggiornamento",
-        "catalogo",
-        "account",
-        "chiave",
-        "skill",
-        "marketplace",
+        "esportare",
+        "importare",
+        "dati",
       ],
+      skills: ["competenze", "skill", "installare una skill"],
+      accounts: ["account", "password", "chiave", "chiave API", "cassaforte", "accesso"],
+      access: ["accessi concessi", "autorizzazione", "permesso", "privacy", "cartelle del computer"],
+      backups: ["backup", "copia", "ripristinare", "disco esterno"],
+      spaces: ["spazio di lavoro", "cartella di lavoro", "creare", "rinominare", "chiudere"],
+      system: ["background", "avvio", "sessione", "chiusura", "creatore", "utente"],
+      workshop: ["editor di testo", "diagnostica", "prestazioni", "cronologia", "git"],
     },
     activity: {
       summary: (fail: number, run: number, ok: number) =>

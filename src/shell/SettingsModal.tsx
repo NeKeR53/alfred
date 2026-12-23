@@ -1,243 +1,380 @@
 /**
- * Réglages d’Alfred : `SettingsPage` de Socle dans un `Dialog` `xl` (D-015). Les rubriques intégrées viennent de
- * `settingsTabs` ; puis le groupe « Modules », une entrée par module installé (`module:<id>`) avec tous ses réglages ;
- * puis les pages de l’espace de travail placées dans les Réglages, dans leur propre groupe, qui s’affichent dans le
- * contenu libre de leur rubrique.
+ * Réglages d’Alfred : `SettingsPage` de Socle dans une fenêtre pleine (D-825). Le menu vient de `settingsTabs`. La page
+ * d’un module, et une page qu’un module place dans les Réglages, s’ouvrent dans la rubrique « Modules ».
  *
- * Une rubrique décrit ses sections par un crochet (`useSections`, ou `useRubric` avec son état) : seul celui de la
- * rubrique ouverte tourne, dans une source sans rendu, remontée à chaque changement de rubrique. Le gabarit, lui,
- * reste monté (socle-ui, D-702) : le menu garde sa position et sa recherche. La source remet ses sections avant le
- * dessin : le gabarit passe d’une rubrique à l’autre en un rendu, titre et sections ensemble. Les autres rubriques
- * gardent leur libellé et leurs mots-clés pour la recherche de la navigation. Chaque rubrique a son en-tête
- * (socle-ui 3.11, D-675) : tuile teintée, titre, intro, état.
+ * Une vue (rubrique, onglet, page) se décrit par un crochet, chargé à sa première ouverture : seul celui de la vue
+ * ouverte tourne, dans une source sans rendu, remontée à chaque changement de vue. Le gabarit, lui, reste monté (socle-ui,
+ * D-702) : le menu garde sa position et sa recherche. La source remet ses sections avant le dessin : le gabarit passe
+ * d’une vue à l’autre en un rendu, titre et sections ensemble. Le menu et la recherche ne lisent que le registre.
  */
-import { Boxes, FileText } from "lucide-react";
-import { createContext, createElement, Fragment, type ReactNode, useContext, useLayoutEffect, useState } from "react";
+import { MessageCircle } from "lucide-react";
 import {
-  EmptyState,
-  Modal,
-  type SettingsCategory,
-  type SettingsGroup,
-  SettingsPage,
-  type SettingsSection,
-  Stack,
-} from "socle-ui";
-import { createStore, type StoreApi, useStore } from "zustand";
-import { useVersionSections } from "../features/modules/page/ModuleCreation";
-import { MODULE_SETTINGS_PREFIX, useModulePageSections } from "../features/modules/page/ModuleSettings";
-import { messages, useT } from "../i18n";
+  Component,
+  createContext,
+  createElement,
+  Fragment,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useState,
+} from "react";
+import { Modal, type SettingsCategory, type SettingsGroup, SettingsPage } from "socle-ui";
+import { create, createStore, type StoreApi, useStore } from "zustand";
+import { useInstalledProviders } from "../features/agent/harness/installed";
+import { moduleTile } from "../features/modules/moduleTile";
+import { askAlfred } from "../features/settings/askAlfred";
+import { useRubricCounts } from "../features/settings/counts";
+import {
+  currentSettingsTab,
+  MODULE_SETTINGS_PREFIX,
+  MODULES_RUBRIC,
+  openModuleSettings,
+  openSettings,
+  START_RUBRIC,
+} from "../features/settings/open";
+import { useStartProgress } from "../features/settings/startProgress";
+import { loadModulePage, loadSettingsPage, settingsTabs, shownRubrics } from "../features/settings/tabs";
+import { useT } from "../i18n";
 import type { ModuleSummary, ResolvedPage } from "../lib/types";
-import { NamedIcon } from "./icons";
+import { listIcon, NamedIcon } from "./icons";
 import { SETTINGS_SECTION } from "./navigationLayout";
-import { PageFrame } from "./PageFrame";
-import { useShell } from "./store";
-import type { BuiltInTab, RubricView } from "./types";
+import { isCreator, useShell } from "./store";
+import type { BuiltInTab, RubricHook, RubricLoader, RubricView } from "./types";
 
-const SPACE_PAGES = "pages";
-const MODULES = "modules";
 const NO_MODULES: ModuleSummary[] = [];
 
-/** Une rubrique sans `useSections` : son rendu libre, en une seule section sans titre. */
-const fallbackSections = (id: string, content: ReactNode): SettingsSection[] => [{ id, content }];
-
-function spacePageContent(page: ResolvedPage) {
-  return page.agent ? (
-    <EmptyState title={messages().shell.pageToFix} description={messages().shell.agentPageInSettings} />
-  ) : page.missing ? (
-    <EmptyState title={messages().shell.pageInProgress} description={messages().shell.pageNotWrittenShort} />
-  ) : (
-    // Rubrique pleine (D-644) : la page prend toute la place de la rubrique, avec sa marge (D-671).
-    <Stack fill padding={16}>
-      <PageFrame key={page.reference} page={page} kind="page" />
-    </Stack>
-  );
+/** Ce que les Réglages savent ouvrir. */
+interface Known {
+  tabs: BuiltInTab[];
+  modules: ModuleSummary[];
+  /** Pages placées dans les Réglages par les modules. */
+  pages: ResolvedPage[];
 }
 
-/**
- * Description de la page, dans le « ? » de son titre : pas de phrase sous un titre (D-810, AP-105). Le « ? » d’une
- * section qui porte le nom de sa rubrique suit le titre de celle-ci.
- */
-const pageHint = ({ title, description }: ResolvedPage): SettingsSection[] =>
-  description ? [{ id: "page", title, hint: description }] : [];
-
-/** Groupes de la navigation : chaque rubrique sans ses sections ; celles de la rubrique ouverte sont ajoutées. */
-function buildGroups(
-  tabs: BuiltInTab[],
-  modules: ModuleSummary[],
-  pages: ResolvedPage[],
-  titles: { modules: string; spacePages: string; moduleKeywords: string[] },
-): SettingsGroup[] {
-  const groups: SettingsGroup[] = [];
-  for (const tab of tabs) {
-    const category: SettingsCategory = {
-      id: tab.id,
-      label: tab.label,
-      icon: tab.icon ?? <FileText size={16} aria-hidden="true" />,
-      keywords: tab.keywords,
-      ...(tab.count !== undefined ? { count: tab.count } : {}),
-      ...(tab.hue ? { hue: tab.hue } : {}),
-      sections: [],
-    };
-    const name = tab.group ?? "";
-    const last = groups[groups.length - 1];
-    if (last && last.id === name) last.categories.push(category);
-    else groups.push({ id: name, title: tab.groupTitle, categories: [category] });
-  }
-  if (modules.length) {
-    // Le groupe « Modules » ne tient que les pages des modules ; une rubrique intégrée peut l’ouvrir avant elles.
-    const opened = groups.find((group) => group.id === MODULES);
-    const group: SettingsGroup = opened ?? { id: MODULES, title: titles.modules, categories: [] };
-    if (!opened) groups.push(group);
-    group.categories.push(
-      ...[...modules]
-        .sort((a, b) => a.name.localeCompare(b.name))
-        .map((module) => ({
-          id: `${MODULE_SETTINGS_PREFIX}${module.id}`,
-          label: module.name || module.id,
-          icon: <Boxes size={16} aria-hidden="true" />,
-          hue: "steel" as const,
-          keywords: [module.id, ...titles.moduleKeywords],
-          sections: [],
-        })),
-    );
-  }
-  if (pages.length) {
-    groups.push({
-      id: SPACE_PAGES,
-      title: titles.spacePages,
-      categories: pages.map((page) => ({
-        id: page.reference,
-        label: page.title,
-        icon: page.icon ? <NamedIcon name={page.icon} size={16} /> : <FileText size={16} aria-hidden="true" />,
-        hue: "steel" as const,
-        sections: [],
-      })),
-    });
-  }
-  return groups;
+/** Une vue des Réglages. `address` la retrouve : c’est la forme gardée dans `activeTab` (voir `settings/open.ts`). */
+interface Place {
+  address: string;
+  /** Rubrique marquée dans le menu. */
+  rubric: string;
+  tab?: string;
+  load?: RubricLoader;
+  /** Ce que reçoit le crochet : un module, une page, ou rien. */
+  item: string;
+  module?: ModuleSummary;
+  page?: ResolvedPage;
 }
 
-/** Ce que montre la rubrique ouverte : ses sections et son état, ou un contenu plein. */
-type OpenView = RubricView & { content?: ReactNode };
-type ShownRubric = { id: string; view: OpenView };
+/** La vue d’une adresse, ou la plus proche : une vue disparue mène à sa rubrique, sinon à la première. */
+function placeOf(asked: string | undefined, { tabs, modules, pages }: Known): Place {
+  const address = currentSettingsTab(asked ?? "");
+  if (address.startsWith(MODULE_SETTINGS_PREFIX)) {
+    const item = address.slice(MODULE_SETTINGS_PREFIX.length);
+    const module = modules.find((candidate) => candidate.id === item);
+    if (module) return { address, rubric: MODULES_RUBRIC, load: loadModulePage, item, module };
+  }
+  // Une page masquée garde sa place dans l’espace, pas dans les Réglages.
+  const page = pages.find((candidate) => candidate.reference === address && !candidate.hidden);
+  if (page) return { address, rubric: MODULES_RUBRIC, load: loadSettingsPage, item: address, page };
+  const [id, tabId] = address.split(":");
+  // « Atelier » n’est là que pour un créateur : le profil se choisit dans « Système ».
+  const near = id === "atelier" ? "systeme" : id === "module" ? MODULES_RUBRIC : undefined;
+  const rubric = tabs.find((tab) => tab.id === id) ?? tabs.find((tab) => tab.id === near) ?? tabs[0];
+  if (!rubric) return { address: "", rubric: "", item: "" };
+  const tab = rubric.tabs?.find((candidate) => candidate.id === tabId) ?? rubric.tabs?.[0];
+  return tab
+    ? { address: `${rubric.id}:${tab.id}`, rubric: rubric.id, tab: tab.id, load: tab.load, item: "" }
+    : { address: rubric.id, rubric: rubric.id, load: rubric.load, item: "" };
+}
 
-/** Rubrique remise par la source, lue par le gabarit : un magasin par fenêtre, pour ne redessiner que le gabarit. */
-type RubricStore = StoreApi<{ shown?: ShownRubric }>;
-const newRubricStore = (): RubricStore => createStore(() => ({}));
-const RubricStoreContext = createContext(newRubricStore());
+/** Crochets déjà chargés, gardés pour la session : une vue rouverte s’affiche dans le même rendu. */
+const useLoadedViews = create<{ views: ReadonlyMap<RubricLoader, RubricHook | "failed"> }>(() => ({
+  views: new Map(),
+}));
+const keepView = (load: RubricLoader, view: RubricHook | "failed" | undefined) =>
+  useLoadedViews.setState(({ views }) => {
+    const next = new Map(views);
+    if (view) next.set(load, view);
+    else next.delete(load);
+    return { views: next };
+  });
 
-/** Remet au gabarit ce que montre la rubrique, avant le dessin : jamais un titre avec les sections d’une autre. */
-function usePublishedRubric(id: string, { sections, content, status, progress }: OpenView) {
-  const store = useContext(RubricStoreContext);
+async function loadView(load: RubricLoader) {
+  if (useLoadedViews.getState().views.has(load)) return;
+  try {
+    keepView(load, await load());
+  } catch (error) {
+    console.warn("Rubrique des Réglages non chargée :", error);
+    keepView(load, "failed");
+  }
+}
+
+/** Avant la première ouverture : le code de la vue demandée, pour que la fenêtre se monte une fois, déjà remplie. */
+export async function loadFirstView() {
+  const state = useShell.getState();
+  const tabs = shownRubrics(settingsTabs, {
+    creator: isCreator(state),
+    finished: useStartProgress.getState().finished,
+  });
+  const { modules, settingsPages } = state.snapshot ?? { modules: NO_MODULES, settingsPages: [] };
+  const { load } = placeOf(state.activeTab[SETTINGS_SECTION], { tabs, modules, pages: settingsPages });
+  if (load) await loadView(load);
+}
+
+/** Fenêtre ouverte : le code des autres vues, l’une après l’autre, pour qu’un clic n’attende plus rien. */
+async function loadOtherViews(tabs: BuiltInTab[]) {
+  const loads = tabs.flatMap((tab) => tab.tabs?.map((one) => one.load) ?? tab.load ?? []);
+  for (const load of [...loads, loadModulePage, loadSettingsPage]) await loadView(load);
+}
+
+/** Ce que montre la vue ouverte : ses sections, ou son état d’attente. */
+type OpenView = RubricView & Pick<SettingsCategory, "isLoading" | "hasError" | "onRetry">;
+type Shown = { address: string; view: OpenView };
+
+/** Vue remise par la source, lue par le gabarit : un magasin par fenêtre, pour ne redessiner que le gabarit. */
+type ViewStore = StoreApi<{ shown?: Shown }>;
+const newViewStore = (): ViewStore => createStore(() => ({}));
+const ViewStoreContext = createContext(newViewStore());
+
+/** Remet au gabarit ce que montre la vue, avant le dessin : jamais un titre avec les sections d’une autre. */
+function usePublishedView(address: string, view: OpenView) {
+  const store = useContext(ViewStoreContext);
+  const { sections, content, actions, mainSwitch, isLoading, hasError, onRetry } = view;
   useLayoutEffect(
-    () => store.setState({ shown: { id, view: { sections, content, status, progress } } }),
-    [store, id, sections, content, status, progress],
+    () =>
+      store.setState({
+        shown: { address, view: { sections, content, actions, mainSwitch, isLoading, hasError, onRetry } },
+      }),
+    [store, address, sections, content, actions, mainSwitch, isLoading, hasError, onRetry],
   );
   return null;
 }
 
-/** Groupes avec les sections de la rubrique montrée. */
-const withRubric = (groups: SettingsGroup[], { id, view }: ShownRubric): SettingsGroup[] =>
+type SourceProps = { address: string; item: string };
+
+/**
+ * Vue décrite par son crochet : un composant par crochet, créé une fois et gardé, pour que le crochet appelé soit
+ * toujours le même (règle des hooks, React Compiler).
+ */
+const describedSources = new WeakMap<RubricHook, (props: SourceProps) => ReactNode>();
+function describedSource(useRubric: RubricHook) {
+  let Source = describedSources.get(useRubric);
+  if (!Source) {
+    // biome-ignore lint/correctness/noComponentHookFactories: un composant par crochet de rubrique, créé une seule fois.
+    Source = function DescribedSource({ address, item }: SourceProps) {
+      const described = useRubric(item);
+      return usePublishedView(address, Array.isArray(described) ? { sections: described } : described);
+    };
+    describedSources.set(useRubric, Source);
+  }
+  return Source;
+}
+
+const NO_SECTIONS: OpenView["sections"] = [];
+
+/** Vue dont le code se charge : le menu, le titre et des squelettes sont déjà là. */
+function WaitingSource({ address, load, failed }: { address: string; load?: RubricLoader; failed: boolean }) {
+  useEffect(() => {
+    if (load && !failed) void loadView(load);
+  }, [load, failed]);
+  return usePublishedView(address, {
+    sections: NO_SECTIONS,
+    isLoading: !failed,
+    hasError: failed,
+    onRetry: () => load && keepView(load, undefined),
+  });
+}
+
+/** Vue qui plante au rendu : elle le dit à sa place, le menu et les autres rubriques restent. */
+class ViewBoundary extends Component<{ address: string; children: ReactNode }, { failed: boolean }> {
+  static override contextType = ViewStoreContext;
+  declare context: ViewStore;
+  override state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  override componentDidCatch(error: unknown) {
+    console.error("Rubrique des Réglages en échec :", error);
+    const onRetry = () => this.setState({ failed: false });
+    this.context.setState({
+      shown: { address: this.props.address, view: { sections: NO_SECTIONS, hasError: true, onRetry } },
+    });
+  }
+
+  override render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+/** Menu : chaque rubrique, sans ses sections, avec ce que la recherche y trouve. */
+function menuGroups(
+  { tabs, modules, pages }: Known,
+  counts: Record<string, number>,
+  progress: SettingsCategory["progress"],
+  spaceName: string | undefined,
+): SettingsGroup[] {
+  const groups: SettingsGroup[] = [];
+  for (const tab of tabs) {
+    const id = tab.group ?? "";
+    const entries = tab.searchEntries ?? [];
+    const category: SettingsCategory = {
+      id: tab.id,
+      label: tab.label,
+      icon: tab.icon,
+      keywords: tab.keywords,
+      count: counts[tab.id],
+      progress: tab.id === START_RUBRIC ? progress : undefined,
+      searchEntries:
+        tab.id === MODULES_RUBRIC
+          ? [
+              ...entries,
+              ...modules.map((module) => ({
+                id: `${MODULE_SETTINGS_PREFIX}${module.id}`,
+                label: module.name || module.id,
+                keywords: [module.id],
+                onSelect: () => openModuleSettings(module.id),
+              })),
+              ...pages
+                .filter((page) => !page.hidden)
+                .map((page) => ({
+                  id: page.reference,
+                  label: page.title,
+                  onSelect: () => openSettings(page.reference),
+                })),
+            ]
+          : entries,
+      sections: [],
+      ...(tab.tabs
+        ? {
+            tabs: tab.tabs.map(({ id: one, label }) => ({ id: one, label })),
+            // Aussi appelé par la recherche, pour un réglage d’un onglet d’une autre rubrique.
+            onTabChange: (one: string) => useShell.getState().setActiveTab(SETTINGS_SECTION, `${tab.id}:${one}`),
+          }
+        : {}),
+    };
+    const last = groups[groups.length - 1];
+    if (last?.id === id) last.categories.push(category);
+    // Le groupe de l’espace porte son nom : on voit tout de suite ce qui change avec lui.
+    else
+      groups.push({
+        id,
+        title: id === "space" ? (spaceName ?? tab.groupTitle) : tab.groupTitle,
+        categories: [category],
+      });
+  }
+  return groups;
+}
+
+/** Menu avec la vue montrée dans sa rubrique. */
+const withView = (
+  groups: SettingsGroup[],
+  { address, rubric, tab }: Place,
+  { sections, content, ...view }: OpenView,
+  page: SettingsCategory["page"],
+): SettingsGroup[] =>
   groups.map((group) => ({
     ...group,
     categories: group.categories.map((category) =>
-      category.id === id
+      category.id === rubric
         ? {
             ...category,
-            // Une section n’est jamais la même d’une rubrique à l’autre : son identifiant porte celui de la rubrique.
-            sections: view.sections.map((section) => ({ ...section, id: `${id}/${section.id}` })),
-            ...(view.content === undefined ? {} : { content: <Fragment key={id}>{view.content}</Fragment> }),
-            ...(view.status ? { status: view.status } : {}),
-            ...(view.progress ? { progress: view.progress } : {}),
+            ...view,
+            activeTab: tab,
+            page,
+            // Une section n’est jamais la même d’une vue à l’autre : son identifiant porte celui de la vue.
+            sections: sections.map((section) => ({ ...section, id: `${page ? address : rubric}/${section.id}` })),
+            ...(content === undefined ? {} : { content: <Fragment key={address}>{content}</Fragment> }),
           }
         : category,
     ),
   }));
 
-/** Groupes du menu, sans sections : gardés tant que les rubriques, les modules et les pages ne changent pas. */
-function useSettingsGroups(tabs: BuiltInTab[], modules: ModuleSummary[], pages: ResolvedPage[]) {
+/** Page d’un élément de « Modules » : un module, ou une page qu’il place dans les Réglages. */
+function useSubPage({ module, page }: Place, modules: ModuleSummary[]): SettingsCategory["page"] {
   const t = useT();
-  const visiblePages = pages.filter((page) => !page.hidden);
-  return buildGroups(tabs, modules, visiblePages, {
-    modules: t.modules.settings.groupTitle,
-    spacePages: t.shell.spacePages,
-    moduleKeywords: t.modules.settings.aiKeywords,
-  });
+  const sections = useShell((state) => state.snapshot?.sections);
+  if (module)
+    return {
+      id: module.id,
+      title: module.name || module.id,
+      ...moduleTile(module.id, sections),
+      backLabel: t.rubrics.labels.modules,
+      onBack: () => openSettings(MODULES_RUBRIC),
+    };
+  if (!page) return undefined;
+  const { icon, hue } = moduleTile(page.module, sections);
+  return {
+    id: page.reference,
+    title: page.title,
+    icon: page.icon ? <NamedIcon name={page.icon} size={16} /> : icon,
+    hue,
+    backLabel: modules.find((candidate) => candidate.id === page.module)?.name || page.module,
+    onBack: () => openModuleSettings(page.module),
+  };
 }
 
-type PageProps = { tabs: BuiltInTab[]; modules: ModuleSummary[]; pages: ResolvedPage[] };
+/** Avancée de « Premiers pas », comptée dans l’espace ouvert seulement. */
+function useStartCount(space: string | undefined) {
+  const progress = useStartProgress((state) => state.progress);
+  return progress && progress.space === space ? { done: progress.done, total: progress.total } : undefined;
+}
+
+/** Menu, tenu à part de la vue ouverte : une réponse dans la rubrique ne le recalcule pas. */
+function useMenuGroups(known: Known): SettingsGroup[] {
+  const spaceName = useShell((state) => state.snapshot?.name);
+  const spacePath = useShell((state) => state.snapshot?.path);
+  const counts = useRubricCounts();
+  const progress = useStartCount(spacePath);
+  return menuGroups(known, counts, progress, spaceName);
+}
 
 /**
- * Gabarit des Réglages, monté une seule fois : il suit la rubrique remise par la source, pas la rubrique demandée. Un
- * clic dans le menu le rend donc une fois, avec le titre et les sections de la nouvelle rubrique.
+ * Gabarit des Réglages, monté une seule fois : il suit la vue remise par la source, pas la vue demandée. Un clic dans le
+ * menu le rend donc une fois, avec le titre et les sections de la nouvelle vue.
  */
-function ShownSettings({ tabs, modules, pages }: PageProps) {
-  const shown = useStore(useContext(RubricStoreContext), (state) => state.shown);
+function ShownSettings({ known, onClose }: { known: Known; onClose: () => void }) {
+  const t = useT();
+  const groups = useMenuGroups(known);
+  const shown = useStore(useContext(ViewStoreContext), (state) => state.shown);
   const setActiveTab = useShell((state) => state.setActiveTab);
-  const groups = useSettingsGroups(tabs, modules, pages);
+  // Sans agent installé, personne ne peut répondre : la recherche dit seulement qu’elle n’a rien trouvé.
+  const canAsk = (useInstalledProviders()?.length ?? 0) > 0;
+  const place = placeOf(shown?.address, known);
+  const page = useSubPage(place, known.modules);
   if (!shown) return null;
   return (
     <SettingsPage
-      groups={withRubric(groups, shown)}
-      selectedId={shown.id}
+      groups={withView(groups, place, shown.view, page)}
+      selectedId={place.rubric}
       onSelectionChange={(id) => setActiveTab(SETTINGS_SECTION, id)}
+      onBack={onClose}
+      backLabel={t.rubrics.back}
+      searchFallback={
+        canAsk
+          ? { label: t.rubrics.ask, icon: listIcon(MessageCircle), onPress: (text) => void askAlfred(text) }
+          : undefined
+      }
     />
   );
 }
 
-/**
- * Page d’un module : ses sections, tous ses réglages ; pour un module installé depuis un marketplace, sa version et sa
- * politique de mise à jour en dernier (Réglages > Extensions > Modules y mène).
- */
-function ModuleSource({ id, module }: { id: string; module: string }) {
-  const t = useT();
-  const sections = useModulePageSections(module);
-  const version = useVersionSections(module)
-    .filter((section) => section.id === "version")
-    .map((section) => ({ ...section, title: section.title ?? t.modules.dialogs.version }));
-  return usePublishedRubric(id, { sections: [...sections, ...version] });
-}
-type UseSections = NonNullable<BuiltInTab["useSections"]> | NonNullable<BuiltInTab["useRubric"]>;
-
-/**
- * Rubrique décrite par son crochet `useSections` : un composant par crochet, créé une fois et gardé, pour que le
- * crochet appelé soit toujours le même (règle des hooks, React Compiler).
- */
-const describedSources = new WeakMap<UseSections, (props: { id: string }) => ReactNode>();
-function describedSource(useSections: UseSections) {
-  let Source = describedSources.get(useSections);
-  if (!Source) {
-    // biome-ignore lint/correctness/noComponentHookFactories: un composant par crochet de rubrique, créé une seule fois.
-    Source = function DescribedSource({ id }: { id: string }) {
-      const described = useSections();
-      const view: RubricView = Array.isArray(described) ? { sections: described } : described;
-      return usePublishedRubric(id, view);
-    };
-    describedSources.set(useSections, Source);
-  }
-  return Source;
+/** Ce que cette ouverture sait montrer. Un crochet : le même objet tant que rien ne change. */
+function useKnown(tabs: BuiltInTab[], modules: ModuleSummary[], pages: ResolvedPage[]): Known {
+  const creator = useShell(isCreator);
+  // « Premiers pas » finis disparaissent à la prochaine ouverture, jamais sous les yeux.
+  const [finished] = useState(() => useStartProgress.getState().finished);
+  return { tabs: shownRubrics(tabs, { creator, finished }), modules, pages };
 }
 
-/** Rubrique sans crochet : un contenu plein (sa liste, une page de l’espace) ou un rendu libre. */
-function PlainSource({ id, tab, page }: { id: string; tab: BuiltInTab | undefined; page: ResolvedPage | undefined }) {
-  const view: OpenView = tab?.content
-    ? { sections: [], content: tab.content() }
-    : page
-      ? { sections: pageHint(page), content: spacePageContent(page) }
-      : { sections: tab ? fallbackSections(tab.id, tab.render?.()) : [] };
-  return usePublishedRubric(id, view);
+/** La vue demandée. Un crochet, pour la même raison : la source ne se redessine que si la vue change. */
+function useAskedPlace(known: Known): Place {
+  const active = useShell((state) => state.activeTab[SETTINGS_SECTION]);
+  return placeOf(active, known);
 }
 
-/** Source de la rubrique ouverte : remontée (`key`) à chaque changement de rubrique, crochets compris. */
-function rubricSource(id: string, tab: BuiltInTab | undefined, page: ResolvedPage | undefined): ReactNode {
-  if (id.startsWith(MODULE_SETTINGS_PREFIX))
-    return <ModuleSource key={id} id={id} module={id.slice(MODULE_SETTINGS_PREFIX.length)} />;
-  const hook = tab?.content ? undefined : (tab?.useRubric ?? tab?.useSections);
-  // Composant gardé par crochet (`describedSource`) : le même à chaque affichage de la rubrique.
-  if (hook) return createElement(describedSource(hook), { key: id, id });
-  return <PlainSource key={id} id={id} tab={tab} page={page} />;
-}
-
+/** La source de la vue demandée, et la fenêtre qui montre la vue remise. */
 export function SettingsModal({
   tabs,
   modules = NO_MODULES,
@@ -245,46 +382,45 @@ export function SettingsModal({
   onClose,
 }: {
   tabs: BuiltInTab[];
-  /** Modules installés : chacun a sa page dans le groupe « Modules ». */
+  /** Modules installés : chacun a sa page dans « Modules ». */
   modules?: ModuleSummary[];
-  /** Pages de l’espace de travail placées dans les Réglages. */
+  /** Pages placées dans les Réglages par les modules. */
   pages: ResolvedPage[];
   onClose: () => void;
 }) {
   const t = useT();
-  const active = useShell((state) => state.activeTab[SETTINGS_SECTION]);
-  // La source ne dessine rien : elle remet ses sections au gabarit. La fenêtre se monte avec la première rubrique
-  // remise, avant le dessin : un seul rendu, et le focus va dans la recherche.
-  const [store] = useState(newRubricStore);
+  const known = useKnown(tabs, modules, pages);
+  const { address, load, item } = useAskedPlace(known);
+  // La source ne dessine rien : elle remet ses sections au gabarit. La fenêtre se monte avec la première vue remise,
+  // avant le dessin : un seul rendu, et le focus va dans la recherche.
+  const [store] = useState(newViewStore);
   const isReady = useStore(store, (state) => state.shown !== undefined);
-  // Les crochets d’abord : une valeur calculée avant un crochet n’est pas gardée par le compilateur.
-  // Une page masquée garde sa place dans l’espace, pas dans les Réglages.
-  const isShown = (id: string) =>
-    tabs.some((tab) => tab.id === id) ||
-    modules.some((module) => `${MODULE_SETTINGS_PREFIX}${module.id}` === id) ||
-    pages.some((page) => page.reference === id && !page.hidden);
-  const first = modules[0]
-    ? `${MODULE_SETTINGS_PREFIX}${modules[0].id}`
-    : pages.find((page) => !page.hidden)?.reference;
-  const selectedId = active && isShown(active) ? active : (tabs[0]?.id ?? first ?? "");
-  const tab = tabs.find((candidate) => candidate.id === selectedId);
-  const page = pages.find((candidate) => candidate.reference === selectedId);
-
+  const view = useLoadedViews((state) => (load ? state.views.get(load) : undefined));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: une fois par ouverture ; les chargeurs ne changent pas.
+  useEffect(() => void loadOtherViews(tabs), []);
   return (
-    <RubricStoreContext.Provider value={store}>
-      {rubricSource(selectedId, tab, page)}
+    <ViewStoreContext.Provider value={store}>
+      {/* Remontée (`key`) à chaque changement de vue, crochets compris. */}
+      <ViewBoundary key={address} address={address}>
+        {typeof view === "function" ? (
+          // Composant gardé par crochet (`describedSource`) : le même à chaque affichage de la vue.
+          createElement(describedSource(view), { address, item })
+        ) : (
+          <WaitingSource address={address} load={load} failed={view === "failed"} />
+        )}
+      </ViewBoundary>
       {isReady ? (
         <Modal
           isOpen
-          size="xl"
+          size="window"
           title={t.settings.title}
           onOpenChange={(open) => {
             if (!open) onClose();
           }}
         >
-          <ShownSettings tabs={tabs} modules={modules} pages={pages} />
+          <ShownSettings known={known} onClose={onClose} />
         </Modal>
       ) : null}
-    </RubricStoreContext.Provider>
+    </ViewStoreContext.Provider>
   );
 }

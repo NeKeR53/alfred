@@ -138,11 +138,11 @@ it("montre un raccourci par action, tous là d’office, et change celui d’une
   renderSections(useShortcutSections, "Raccourcis");
   await waitFor(() => expect(pillButton("Dicter à Alfred")).toBeEnabled());
   for (const [label, keys] of [
-    ["Dicter à Alfred", "⌥SPACE"],
+    ["Dicter à Alfred", "⌥Espace"],
     ["Écrire à Alfred", "⌥⇧E"],
     ["Parler en continu", "⌥⇧C"],
     ["Voir les agents", "⌥⇧P"],
-    ["Répondre en réunion", "⌥⇧SPACE"],
+    ["Répondre en réunion", "⌥⇧Espace"],
   ] as const)
     expect(pillButton(label)).toHaveTextContent(keys);
   // Une seconde touche pour dicter ne se montre que si elle a été choisie.
@@ -179,7 +179,7 @@ it("saisit de nouveau ⌥ Espace, et retire un raccourci de la pastille", async 
   await user.click(pillButton("Répondre en réunion"));
   press({ key: "Backspace", code: "Backspace" });
   await waitFor(() => expect(pillSaves().at(-1)).toEqual({ id: "meeting", shortcut: "" }));
-  await waitFor(() => expect(pillButton("Répondre en réunion")).toHaveTextContent("Aucun"));
+  await waitFor(() => expect(pillButton("Répondre en réunion")).toHaveTextContent("Choisir…"));
 });
 
 it("un raccourci de la fenêtre ne prend pas la touche d’une action de la pastille", async () => {

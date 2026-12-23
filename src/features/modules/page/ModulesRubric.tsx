@@ -1,7 +1,7 @@
 /**
- * Réglages > Extensions > Modules (socle-ui 3.11, îlots, D-673) : les modules installés depuis un marketplace, chacun
- * avec sa tuile, son état et le geste qu’il attend ; puis ceux que les marketplaces proposent, à installer d’un clic.
- * Les modules faits ici sont sur la page Création.
+ * Réglages › Modules. Onglet Installés : les modules installés depuis un marketplace, chacun avec sa tuile, son état et
+ * le geste qu’il attend. Onglet Découvrir : ceux que les marketplaces proposent, à installer d’un clic. Les modules
+ * faits ici sont sur la page Création ; ce qu’ils attendent se lit en tête d’Installés.
  *
  * Chemin de chargement :
  * - premier affichage : les modules de l’espace (`modules.overview`, lecture locale gardée entre deux visites) ;
@@ -12,38 +12,24 @@
  *   dit dans sa section, elle n’est jamais prise pour une liste vide.
  */
 import { Download, Info, ListChecks, Package, RefreshCw, Settings2, Trash2 } from "lucide-react";
-import { type ReactNode, useEffect, useLayoutEffect } from "react";
-import { type Action, Alert, type Hue, type Setting, type SettingsSection, type SettingTag } from "socle-ui";
+import { useEffect, useLayoutEffect } from "react";
+import { type Action, Alert, type Setting, type SettingsSection, type SettingTag } from "socle-ui";
 import { type AlfredMessages, useT } from "../../../i18n";
 import { intlLocale } from "../../../i18n/format";
-import { isImageIcon, NamedIcon } from "../../../shell/icons";
 import { useShell } from "../../../shell/store";
-import type { RubricView } from "../../../shell/types";
 import { openModuleSettings } from "../../settings/open";
+import { todoRows } from "../../settings/TodoSettings";
 import { installModule } from "../../setup/install";
 import { openOnboarding } from "../../setup/Onboarding";
 import type { ModuleUpdate } from "../api";
+import { moduleHue, moduleTile } from "../moduleTile";
 import { type CatalogEntry, countPendingUpdates, type ModuleOverview, useModules } from "../store";
 import { cannotInstall, useInstallActions } from "./installActions";
 import { ModuleWindow } from "./ModuleWindow";
 import { useModuleMenu } from "./moduleMenu";
 import { useModulesPage } from "./open";
 
-const TILE_HUES: readonly Hue[] = ["blue", "orange", "teal", "violet", "green", "pink", "red", "steel"];
 const iconProps = { size: 16, "aria-hidden": true } as const;
-
-/** Teinte de la tuile d’un module : la couleur de sa section si c’est une teinte du socle, sinon une teinte stable. */
-function hueOf(id: string, color: string | null | undefined): Hue {
-  if (color && (TILE_HUES as readonly string[]).includes(color)) return color as Hue;
-  let sum = 0;
-  for (const char of id) sum = (sum + char.charCodeAt(0)) % TILE_HUES.length;
-  return TILE_HUES[sum] as Hue;
-}
-
-/** Un module a « besoin d’un geste » : réglage à finir, ou mise à jour à faire. */
-function waiting(module: ModuleOverview, update: ModuleUpdate | undefined): boolean {
-  return !module.setup.ready || Boolean(update?.available && !update.blocked && !update.pinned);
-}
 
 function stateTag(t: AlfredMessages, module: ModuleOverview, update: ModuleUpdate | undefined): SettingTag {
   if (!module.setup.ready) return { label: t.rubrics.modules.stepsLeft(module.setup.left), tone: "warning" };
@@ -54,23 +40,8 @@ function stateTag(t: AlfredMessages, module: ModuleOverview, update: ModuleUpdat
     : { label: module.status.label, tone: module.status.tone };
 }
 
-/** État de la rubrique : combien de modules sont installés, et combien attendent un geste. */
-export function modulesStatus(
-  t: AlfredMessages,
-  installed: readonly ModuleOverview[],
-  updates: readonly ModuleUpdate[],
-): RubricView["status"] {
-  if (installed.length === 0) return { label: t.rubrics.status.noModule, tone: "neutral" };
-  const count = installed.filter((module) =>
-    waiting(
-      module,
-      updates.find((update) => update.module === module.module),
-    ),
-  ).length;
-  return { label: t.rubrics.status.modules(installed.length, count), tone: count > 0 ? "warning" : "success" };
-}
-
-export function useModulesRubric(): RubricView {
+/** Une partie de la rubrique : les modules installés, ou ceux que les marketplaces proposent. */
+export function useModulesSections(part: "installed" | "discover"): SettingsSection[] {
   const t = useT();
   const r = t.rubrics.modules;
   const overview = useModules((state) => state.overview);
@@ -84,10 +55,12 @@ export function useModulesRubric(): RubricView {
   const menu = useModuleMenu();
   const buttons = useInstallActions();
 
-  // La rubrique ouverte, avant le premier dessin : elle ferme les fenêtres des autres rubriques d’Extensions.
+  // La rubrique ouverte, avant le premier dessin : elle ferme les fenêtres des autres. Découvrir le dit par ses
+  // marketplaces (`useCatalogSections`).
   useLayoutEffect(() => {
-    if (useModulesPage.getState().tab !== "modules") useModulesPage.setState({ tab: "modules" });
-  }, []);
+    if (part === "installed" && useModulesPage.getState().tab !== "modules")
+      useModulesPage.setState({ tab: "modules" });
+  }, [part]);
   // La fiche des modules se lit si personne ne l’a lue ; le catalogue une fois par session, puis le store le suit.
   useEffect(() => {
     if (!useModules.getState().overview) void useModules.getState().reload();
@@ -103,17 +76,6 @@ export function useModulesRubric(): RubricView {
     if (gone) useModulesPage.setState({ offer: null });
   }, [gone]);
 
-  /** Tuile d’un module : l’icône de sa première section (nom Lucide), sinon un paquet. */
-  const tileOf = (id: string): { icon: ReactNode; hue: Hue } => {
-    const section = sections?.find((candidate) => candidate.module === id);
-    const icon =
-      section?.icon && !isImageIcon(section.icon) ? (
-        <NamedIcon name={section.icon} size={16} />
-      ) : (
-        <Package {...iconProps} />
-      );
-    return { icon, hue: hueOf(id, section?.color) };
-  };
   const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, intlLocale());
 
   const installed = (overview ?? []).filter((module) => module.origin.kind === "marketplace" && !module.hidden);
@@ -152,7 +114,7 @@ export function useModulesRubric(): RubricView {
         id: `module:${module.module}`,
         type: "item",
         label: name,
-        ...tileOf(module.module),
+        ...moduleTile(module.module, sections),
         description:
           [module.description, r.describe(module.version, module.origin.name ?? "")].filter(Boolean).join(" · ") ||
           undefined,
@@ -195,7 +157,7 @@ export function useModulesRubric(): RubricView {
       id: `module:${entry.module.id}`,
       type: "item",
       label: name,
-      ...tileOf(entry.module.id),
+      ...moduleTile(entry.module.id, sections),
       description: r.describe(entry.module.installed ?? "", entry.marketplace.name) || undefined,
       actions: buttons.cell({ module: entry.module.id, name, installed: true }).map((action, index) => ({
         id: `cell-${index}`,
@@ -216,7 +178,7 @@ export function useModulesRubric(): RubricView {
         type: "item",
         label: name,
         icon: <Package {...iconProps} />,
-        hue: hueOf(entry.module.id, null),
+        hue: moduleHue(entry.module.id),
         description: entry.module.description || undefined,
         actions: [
           {
@@ -293,12 +255,18 @@ export function useModulesRubric(): RubricView {
     emptyMessage: r.discoverEmpty,
   };
 
-  return {
-    sections: [
-      installedSection,
-      discoverSection,
-      ...(menu.dialogs || buttons.dialogs || openedEntry ? [windowsSection] : []),
-    ],
-    status: overview ? modulesStatus(t, installed, updates) : undefined,
-  };
+  const windows = menu.dialogs || buttons.dialogs || openedEntry ? [windowsSection] : [];
+  if (part === "discover") return [discoverSection, ...windows];
+
+  // Un module fait ici n’a pas de ligne : ce qu’il attend se dit au-dessus. Un partage en échec se dit pour tous.
+  const listed = new Set(installed.map((module) => module.module));
+  const waiting = todoRows(
+    (overview ?? []).filter((module) => !listed.has(module.module) || module.share?.lastError),
+    t.settings.todo,
+  );
+  return [
+    ...(waiting.length ? [{ id: "waiting", title: r.waiting, settings: waiting }] : []),
+    installedSection,
+    ...windows,
+  ];
 }

@@ -889,7 +889,7 @@ it("range la fiche par la hiérarchie : menu, puis chaque service avec ses compt
 
   // Chaque groupe est un titre de section, sans phrase qui répète son titre.
   for (const title of ["Pages", "Comptes"])
-    expect(screen.getByRole("heading", { name: title, level: 3 })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: title, level: 2 })).toBeInTheDocument();
   expect(screen.queryByText(/Vos pages faites à partir de ce module/)).not.toBeInTheDocument();
   expect(screen.queryByText(/partagés par les pages qui s’en servent/)).not.toBeInTheDocument();
 

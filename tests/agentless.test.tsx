@@ -5,14 +5,17 @@
 import "./support/dom";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it } from "vitest";
+import { beforeAll, expect, it } from "vitest";
 import { App } from "../src/App";
 import { useHarnesses } from "../src/features/agent/harness";
 import { render } from "../src/features/agent/socle.test-helper";
 import { useShell } from "../src/shell/store";
 import { FakeBackend } from "./support/fakeBackend";
 import { builtModules } from "./support/fixtures";
+import { compileRubrics } from "./support/settings";
 import { findNavigation } from "./support/shell";
+
+beforeAll(compileRubrics, 60_000);
 
 it("sans agent installé, ni entrée Agent ni harnais absents : la première section s’affiche", async () => {
   useHarnesses.setState({ probes: {} });
@@ -31,7 +34,7 @@ it("sans agent installé, ni entrée Agent ni harnais absents : la première sec
 
   await user.click(screen.getByRole("button", { name: "Réglages" }));
   const settings = await screen.findByRole("dialog", { name: "Réglages" });
-  await user.click(within(settings).getByRole("button", { name: "Agent" }));
+  await user.click(within(settings).getByRole("button", { name: "Modèles" }));
   expect(await within(settings).findByText("Aucun harnais installé")).toBeVisible();
   for (const name of ["Claude Code", "Codex", "OpenCode"]) {
     expect(within(settings).queryByText(name)).not.toBeInTheDocument();

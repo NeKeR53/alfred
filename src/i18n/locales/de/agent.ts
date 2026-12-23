@@ -152,7 +152,7 @@ export const agent: typeof reference = {
   page: {
     notArchived: "Unterhaltung nicht archiviert",
     archived: "Unterhaltung archiviert",
-    archivedDescription: (title: string) => `${title} · zu finden unter Einstellungen, Registerkarte Agent.`,
+    archivedDescription: (title: string) => `${title} · zu finden unter Einstellungen › Agenten.`,
     editorFailed: "Öffnen im Editor nicht möglich",
     openInEditor: "Ordner im Editor öffnen",
     openInExplorer: "Ordner im Dateiexplorer öffnen",

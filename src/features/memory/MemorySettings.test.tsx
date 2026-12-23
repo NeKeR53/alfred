@@ -137,13 +137,13 @@ it("active la mémoire pour un seul module, sans l’interrupteur global", async
   expect(screen.getByRole("switch", { name: "Mémoire activée" })).not.toBeChecked();
 });
 
-it("renvoie le choix du modèle de consolidation à la rubrique Modèles d’IA", async () => {
+it("renvoie le choix du modèle de consolidation à Modèles, sur l’onglet Voir, entendre, chercher", async () => {
   const user = userEvent.setup();
   renderSections(useMemorySections);
   await screen.findByText("Listes simples");
-  await pressRowAction(user, "Modèle du rangement", "Modifier dans Modèles d’IA…");
+  await pressRowAction(user, "Modèle du rangement", "Modifier dans Modèles…");
   expect(useShell.getState().view).toEqual({ kind: "settings" });
-  expect(Object.values(useShell.getState().activeTab)).toContain("ai-models");
+  expect(Object.values(useShell.getState().activeTab)).toContain("modeles:autres");
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 

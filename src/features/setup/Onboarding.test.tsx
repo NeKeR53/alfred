@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SettingsPage } from "socle-ui";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -18,7 +18,8 @@ import type {
 import { type FullLayout, project } from "../../shell/navigationLayout";
 import { useShell } from "../../shell/store";
 import type { ClientConfig, ClientInstanceConfig, ClientInstanceItem, ClientItem } from "../clients/api";
-import { useModulesRubric } from "../modules/page/ModulesRubric";
+import { useModulesSections } from "../modules/page/ModulesRubric";
+import { useModulesPage } from "../modules/page/open";
 import { renderWithSocle } from "../modules/settingsHarness";
 import { useModules } from "../modules/store";
 import { useApm } from "../skills/apm";
@@ -1048,14 +1049,18 @@ it("les services qui ne répondent jamais ne retiennent pas le parcours : chaque
   expect(callsOf("setup.grant")).toEqual([{ module: "jk" }]);
 });
 
-/** Réglages > Extensions > Modules, comme les Réglages la montent. */
-function ModulesSettings() {
-  const { sections } = useModulesRubric();
+/** Un onglet de Réglages › Modules : Découvrir, ou Installés. */
+function ModulesView({ part }: { part: "discover" | "installed" }) {
+  const sections = useModulesSections(part);
   return (
-    <SettingsPage
-      groups={[{ id: "extensions", categories: [{ id: "plugins:modules", label: "Modules", icon: null, sections }] }]}
-    />
+    <SettingsPage groups={[{ id: "space", categories: [{ id: "modules", label: "Modules", icon: null, sections }] }]} />
   );
+}
+
+/** Réglages › Modules, comme les Réglages la montent : l’onglet ouvert suit `useModulesPage.tab`. */
+function ModulesSettings() {
+  const discover = useModulesPage((state) => state.tab === "catalog");
+  return discover ? <ModulesView key="discover" part="discover" /> : <ModulesView key="installed" part="installed" />;
 }
 
 it("installer en un clic ouvre l’onboarding ; annulé, le module reste installé, et l’icône le reprend", async () => {
@@ -1084,6 +1089,7 @@ it("installer en un clic ouvre l’onboarding ; annulé, le module reste install
       return null;
     }
   });
+  useModulesPage.setState({ tab: "catalog" });
   renderWithSocle(
     <>
       <ModulesSettings />
@@ -1105,7 +1111,8 @@ it("installer en un clic ouvre l’onboarding ; annulé, le module reste install
   await user.click(within(dialog).getByRole("button", { name: "Terminer plus tard" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(calls.map((call) => call.command)).not.toContain("marketplace.uninstall");
-  expect(screen.getByRole("button", { name: "Désinstaller Tout" })).toBeTruthy();
+  act(() => useModulesPage.setState({ tab: "modules" }));
+  expect(await screen.findByRole("button", { name: "Désinstaller Tout" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Installer Tout" })).toBeNull();
   // L’icône reprend à la première étape incomplète : le compte Jira.
   await user.click(screen.getByRole("button", { name: "Lancer la configuration de Tout" }));

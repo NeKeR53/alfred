@@ -1,17 +1,21 @@
 /**
  * Parcours de la coquille, application entière contre le faux backend : accueil et ouverture d’un espace, navigation
- * entre la page Agent, une section à plusieurs onglets, son panneau et les dix onglets des Réglages, palette de
+ * entre la page Agent, une section à plusieurs onglets, son panneau et les rubriques des Réglages, palette de
  * commandes, demande d’accord d’accès.
  */
 import "./support/dom";
 import { act, configure, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it } from "vitest";
+import { beforeAll, expect, it } from "vitest";
 import { App } from "../src/App";
+import { pressRowAction } from "../src/features/space/sections.test-helper";
 import { handleFrameRequest } from "../src/shell/frameBridge";
 import { FakeBackend, frameKeyOf } from "./support/fakeBackend";
 import { builtModules } from "./support/fixtures";
+import { compileRubrics } from "./support/settings";
 import { findShellNavigation } from "./support/shell";
+
+beforeAll(compileRubrics, 60_000);
 
 // Poste ou CI chargés : l’accueil et les pages se chargent à la demande, le parcours attend plus longtemps.
 configure({ asyncUtilTimeout: 10_000 });
@@ -106,7 +110,7 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   expect(screen.queryByTitle("Détail")).not.toBeInTheDocument();
 
   // La page Création, au pied de la barre latérale : ce que le créateur crée, le tableau de bord de ses modules, sans
-  // onglet. Les modules installés, les skills, les comptes et les marketplaces sont dans Réglages > Extensions.
+  // onglet. Les modules installés, les skills, les comptes et les marketplaces sont dans les Réglages.
   await user.click(within(footer).getByRole("row", { name: "Création" }));
   // La page est chargée à la première visite : plus de temps que le délai par défaut sur une machine chargée.
   expect(await screen.findByRole("grid", { name: "Modules développés ici" }, { timeout: 5000 })).toBeVisible();
@@ -122,74 +126,68 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   // La rubrique ouverte remonte le gabarit : la navigation se relit à chaque fois.
   const nav = () => within(settings).getByRole("navigation", { name: /Rubriques des réglages/i });
   const categories = () =>
-    [...nav().querySelectorAll<HTMLElement>("button[data-category]")].map((item) => item.textContent);
+    // L’avancée de « Premiers pas » suit son nom (« 3/4 ») : l’ordre se lit sans elle.
+    [...nav().querySelectorAll<HTMLElement>("button[data-category]")].map((item) =>
+      item.textContent?.replace(/\d+\/\d.*$/, ""),
+    );
+  // Quinze lignes, plus « Premiers pas » et l’Atelier du créateur ; un module n’a pas de ligne.
   expect(categories()).toEqual([
-    "Bien démarrer",
+    "Premiers pas",
     "Apparence",
-    "Menu de gauche",
+    "Menu",
+    "Voix",
     "Raccourcis",
-    "Voix et dictée",
-    "Arrière-plan",
-    "Espaces de travail",
-    "Sauvegardes",
-    "Exporter et importer",
-    "Activité",
-    "Agent",
-    "Conversations",
-    "Modèles d’IA",
+    "Agents",
+    "Modèles",
     "Mémoire",
-    "Accès et confidentialité",
+    "Automatisations",
     "Modules",
-    "Marketplaces",
     "Skills",
-    "Comptes et clés",
-    "Historique des réglages",
-    "Source des modèles",
-    "Éditeur de texte",
-    "Thèmes personnels",
-    "Profil créateur",
-    "Diagnostic",
-    "Notes",
-    "Suivi",
-    "Préférences du suivi",
+    "Comptes",
+    "Accès",
+    "Sauvegardes",
+    "Espaces",
+    "Système",
+    "Atelier",
   ]);
-  // « Bien démarrer » seul en tête ; puis les groupes titrés, le groupe Modules, puis les pages de l’espace placées
-  // dans les Réglages.
+  // « Premiers pas » seul en tête ; puis les groupes titrés : celui de l’espace porte son nom.
   expect(
     within(nav())
-      .getAllByText(/^(Vous|Cet espace de travail|Assistant|Extensions|Avancé|Modules|Pages de l’espace de travail)$/)
+      .getAllByText(/^(Vous|Alfred|Maison|Ordinateur)$/)
       .filter((title) => !title.closest("button"))
       .map((title) => title.textContent),
-  ).toEqual([
-    "Vous",
-    "Cet espace de travail",
-    "Assistant",
-    "Extensions",
-    "Avancé",
-    "Modules",
-    "Pages de l’espace de travail",
-  ]);
-  // Les Réglages s’ouvrent sur « Bien démarrer » ; Espaces de travail montre la liste des espaces.
-  expect(await within(settings).findByRole("heading", { name: "Bien démarrer" })).toBeVisible();
-  await user.click(within(nav()).getByRole("button", { name: "Espaces de travail" }));
+  ).toEqual(["Vous", "Alfred", "Maison", "Ordinateur"]);
+  // Les Réglages s’ouvrent sur « Premiers pas » ; Espaces montre la liste des espaces.
+  expect(await within(settings).findByRole("heading", { level: 1, name: "Premiers pas" })).toBeVisible();
+  await user.click(within(nav()).getByRole("button", { name: "Espaces" }));
   expect(await within(settings).findByRole("heading", { name: "Vos espaces" })).toBeVisible();
   const expected: Record<string, string> = {
-    Agent: "Autonomie",
-    "Historique des réglages": "Historique",
-    "Menu de gauche": "Pages des Réglages",
-    "Accès et confidentialité": "Accès accordés",
+    Agents: "Autonomie",
+    Atelier: "Historique",
+    Menu: "Pages des Réglages",
+    Accès: "Accès accordés",
   };
   for (const [item, text] of Object.entries(expected)) {
     await user.click(within(nav()).getByRole("button", { name: item }));
     expect((await within(settings).findAllByText(new RegExp(text)))[0], `rubrique ${item}`).toBeVisible();
   }
-  await user.click(within(nav()).getByRole("button", { name: "Préférences du suivi" }));
+  // Une page placée dans les Réglages s’ouvre depuis la page de son module, et y ramène.
+  await user.click(within(nav()).getByRole("button", { name: "Modules" }));
+  await user.type(within(nav()).getByRole("searchbox"), "suivi");
+  await user.click(await within(nav()).findByRole("button", { name: "Suivi" }));
+  expect(await within(settings).findByRole("heading", { level: 1, name: "Suivi" })).toBeVisible();
+  await user.clear(within(nav()).getByRole("searchbox"));
+  await pressRowAction(user, "Préférences du suivi", "Ouvrir");
   expect(await within(settings).findByTitle("Préférences du suivi")).toBeInTheDocument();
+  await user.click(within(settings).getByRole("button", { name: "Suivi" }));
+  expect(await within(settings).findByRole("heading", { level: 1, name: "Suivi" })).toBeVisible();
 
-  // La recherche réduit la barre latérale (« Raccourcis » a les touches de la voix, « Modèles d’IA » son modèle) ; Échap ferme la
-  // fenêtre et rend la page Agent.
-  await user.type(nav().querySelector("input") as HTMLInputElement, "voix");
-  await waitFor(() => expect(categories()).toEqual(["Raccourcis", "Voix et dictée", "Modèles d’IA"]));
+  // La recherche trouve les rubriques et leurs réglages ; Échap rend ensuite la page Agent.
+  await user.type(within(nav()).getByRole("searchbox"), "voix");
+  await waitFor(() => expect(categories()[0]).toBe("Voix"));
+  // Le premier Échap vide la recherche (socle-ui, D-826) ; le second quitte.
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(categories()[0]).toBe("Premiers pas"));
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Réglages" })).not.toBeInTheDocument());
   expect(screen.getByText("Que puis-je faire pour vous ?")).toBeVisible();

@@ -23,8 +23,9 @@ import { type ModuleOverview, useModules } from "../modules/store";
 import { useOnboarding } from "../setup/Onboarding";
 import { pressRowAction, renderSections } from "../space/sections.test-helper";
 import { stepStates, useStartRubric } from "./StartRubric";
+import { useStartProgress } from "./startProgress";
 
-/** « Bien démarrer », en tête des Réglages : les étapes calculées, leur progression, puis ce qui attend un geste. */
+/** « Premiers pas », en tête des Réglages : les étapes calculées, leur progression, puis ce qui attend un geste. */
 function overview(module: string, name: string, extra: Partial<ModuleOverview> = {}): ModuleOverview {
   return {
     module,
@@ -92,6 +93,8 @@ beforeEach(() => {
   useModules.setState({ overview: [], accounts: accounts([]), failures: {} });
   useHarnesses.setState({ probes: { claude: ready(false), codex: ready(false), opencode: ready(false) } });
   useOnboarding.setState({ module: null });
+  localStorage.removeItem("alfred.premiers-pas");
+  useStartProgress.setState({ progress: undefined, finished: false });
   openSpace(0);
 });
 
@@ -105,7 +108,7 @@ it("la première étape non faite est celle du moment ; les suivantes restent à
 });
 
 it("calcule chaque étape depuis l’état d’Alfred, et sa progression", async () => {
-  renderSections(useStartRubric, "Bien démarrer");
+  renderSections(useStartRubric, "Premiers pas");
   // Les lectures répondent : l’IA et les sauvegardes ont leur étape.
   await screen.findByText("Mettre vos sauvegardes à l’abri");
   expect(stepOf("Choisir votre espace de travail")).toBe("done");
@@ -117,8 +120,13 @@ it("calcule chaque étape depuis l’état d’Alfred, et sa progression", async
   expect(stepOf("Mettre vos sauvegardes à l’abri")).toBe("todo");
   // Aucun compte demandé par un module : l’étape n’a pas de sens, elle n’apparaît pas.
   expect(screen.queryByText("Tester vos comptes")).not.toBeInTheDocument();
-  expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "1");
-  expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuemax", "5");
+  // Le menu des Réglages montre l’avancée, sans rien relire : la rubrique l’a gardée.
+  await waitFor(() =>
+    expect(useStartProgress.getState()).toEqual({
+      progress: { space: snapshotPath, done: 1, total: 5 },
+      finished: false,
+    }),
+  );
 });
 
 it("tout fait : agent installé, IA choisie, modules, comptes prêts, copie dans un autre dossier", async () => {
@@ -127,7 +135,7 @@ it("tout fait : agent installé, IA choisie, modules, comptes prêts, copie dans
   backupSettings = { keep: 14, copyDir: "/Volumes/Disque/Alfred" };
   useHarnesses.setState({ probes: { claude: ready(true), codex: ready(false), opencode: ready(true) } });
   useModules.setState({ accounts: accounts([client("jira", "ready"), client("gitlab", "ready")]) });
-  renderSections(useStartRubric, "Bien démarrer");
+  renderSections(useStartRubric, "Premiers pas");
   await waitFor(() => expect(stepOf("Mettre vos sauvegardes à l’abri")).toBe("done"));
   await waitFor(() => expect(stepOf("Choisir où tourne l’IA")).toBe("done"));
   for (const label of [
@@ -139,12 +147,17 @@ it("tout fait : agent installé, IA choisie, modules, comptes prêts, copie dans
     "Mettre vos sauvegardes à l’abri",
   ])
     expect(stepOf(label)).toBe("done");
-  expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "6");
+  await waitFor(() =>
+    expect(useStartProgress.getState()).toEqual({
+      progress: { space: snapshotPath, done: 6, total: 6 },
+      finished: true,
+    }),
+  );
 });
 
 it("compte les comptes pas encore prêts", async () => {
   useModules.setState({ accounts: accounts([client("jira", "ready"), client("gitlab", "toValidate")]) });
-  renderSections(useStartRubric, "Bien démarrer");
+  renderSections(useStartRubric, "Premiers pas");
   expect(await screen.findByText(/1 compte n’est pas encore prêt/)).toBeInTheDocument();
   expect(stepOf("Tester vos comptes")).not.toBe("done");
 });
@@ -153,14 +166,14 @@ it("un service qui ne répond jamais : l’écran s’affiche, l’étape attend
   vi.mocked(invoke).mockImplementation(() => new Promise(() => {}));
   useHarnesses.setState({ probes: {} });
   localStorage.removeItem("alfred.agents.installed");
-  renderSections(useStartRubric, "Bien démarrer");
+  renderSections(useStartRubric, "Premiers pas");
   expect(stepOf("Choisir votre espace de travail")).toBe("done");
   // Agents jamais vérifiés, modèles et sauvegardes sans réponse : ces étapes n’apparaissent pas.
   expect(screen.queryByText("Brancher un agent")).not.toBeInTheDocument();
   expect(screen.queryByText("Choisir où tourne l’IA")).not.toBeInTheDocument();
   expect(screen.queryByText("Mettre vos sauvegardes à l’abri")).not.toBeInTheDocument();
   // La progression attend les réponses : « 1 étape sur 1 faite » se lirait comme fini.
-  expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+  expect(useStartProgress.getState().progress).toBeUndefined();
   expect(screen.queryByText("Ce qui attend un geste")).not.toBeInTheDocument();
 });
 
@@ -170,17 +183,17 @@ it("une lecture en échec reste à faire et le dit", async () => {
     if (command === "backups.settings") return backupSettings;
     throw new Error("absent du test");
   });
-  renderSections(useStartRubric, "Bien démarrer");
+  renderSections(useStartRubric, "Premiers pas");
   expect(await screen.findByText("Cet état n’a pas pu être lu : Cœur injoignable")).toBeInTheDocument();
   expect(stepOf("Choisir où tourne l’IA")).not.toBe("done");
 });
 
 it("une étape mène à sa rubrique", async () => {
   const user = userEvent.setup();
-  renderSections(useStartRubric, "Bien démarrer");
+  renderSections(useStartRubric, "Premiers pas");
   await user.click(screen.getByRole("button", { name: "Voir l’agent" }));
   expect(useShell.getState().view).toEqual({ kind: "settings" });
-  expect(useShell.getState().activeTab[SETTINGS_SECTION]).toBe("agents");
+  expect(useShell.getState().activeTab[SETTINGS_SECTION]).toBe("modeles");
 });
 
 it("« Ce qui attend un geste » : modules à terminer, mises à jour et partages en échec, avec leur bouton", async () => {
@@ -196,7 +209,7 @@ it("« Ce qui attend un geste » : modules à terminer, mises à jour et partage
       }),
     ],
   });
-  renderSections(useStartRubric, "Bien démarrer");
+  renderSections(useStartRubric, "Premiers pas");
   expect(screen.getByText("Terminer Jira")).toBeInTheDocument();
   expect(screen.getByText("1 étape sur 3 à faire.")).toBeInTheDocument();
   expect(screen.getByText("Mettre à jour GitLab")).toBeInTheDocument();
@@ -214,12 +227,12 @@ it("« Ce qui attend un geste » : modules à terminer, mises à jour et partage
 
 it("rien n’attend : pas de section vide", () => {
   useModules.setState({ overview: [overview("jira", "Jira")] });
-  renderSections(useStartRubric, "Bien démarrer");
+  renderSections(useStartRubric, "Premiers pas");
   expect(screen.queryByText("Ce qui attend un geste")).not.toBeInTheDocument();
 });
 
 it("une lecture des modules en échec se dit, elle ne passe pas pour « rien n’attend »", async () => {
   useModules.setState({ overview: undefined, failures: { overview: "Espace illisible" } });
-  renderSections(useStartRubric, "Bien démarrer");
+  renderSections(useStartRubric, "Premiers pas");
   expect(await screen.findByText(/Les modules n’ont pas pu être lus : Espace illisible/)).toBeInTheDocument();
 });

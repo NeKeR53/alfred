@@ -83,7 +83,7 @@ export const memory: typeof reference = {
     "Once a day, at startup and then every hour, I tidy up past days: summaries, decisions, actions and notes on people and projects.",
   model: "Tidying model",
   modelReloadFailed: (error: string) => `The setting could not be read again: ${error}`,
-  editInAiModels: "Change in AI models…",
+  editInAiModels: "Change in Models…",
   test: "Test",
   files: {
     title: "Memory",

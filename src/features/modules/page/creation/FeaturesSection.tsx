@@ -120,7 +120,7 @@ export function FeaturesSection({ module, skills }: { module: ModuleSummary; ski
     else if (setting === "module") openModuleSettings(module.id);
     else if (setting === "activity") openActivity({ module: module.id });
     else if (setting === "history") openActivity({ tab: "history", module: module.id });
-    else openSettings("plugins:skills");
+    else openSettings("skills");
   };
   const ask = (id: FeatureId) => {
     const item = featureText(t, id);

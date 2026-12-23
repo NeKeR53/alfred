@@ -20,7 +20,6 @@ export const modules = {
   settings: {
     contents: "Contenu du module",
     empty: "Ce module n’a ni page à régler, ni compte, ni fonction.",
-    aiKeywords: ["secret", "modèle", "agent", "harnais"],
     skill: (skill: string) => `Skill ${skill}`,
     openSkill: "Voir le skill",
     configureModule: "Configurer",
@@ -28,7 +27,6 @@ export const modules = {
     reconfigure: "Reconfigurer",
     card: "Fiche dans Plugins",
     openCard: "Ouvrir la fiche",
-    groupTitle: "Modules",
     foldersTitle: "Dossiers",
     addFolder: "Ajouter un dossier",
     foldersPick: "Dossier pour ce module",
@@ -375,7 +373,7 @@ export const modules = {
     dependencies: "Modules dont il dépend, du même marketplace",
     /** `what` : `importedWith` ou `updatedWith`. */
     dependencyStep: (name: string, version: string, what: string) => `${name} v${version} : ${what}`,
-    importedWith: "importé avec lui, désactivé (à activer dans Réglages → Modules)",
+    importedWith: "importé avec lui, désactivé (à activer dans Réglages › Modules)",
     updatedWith: "mis à jour avec lui (même version majeure)",
     updateTitle: (name: string) => `Mettre à jour ${name}`,
     keepMine: "Garder ma version",

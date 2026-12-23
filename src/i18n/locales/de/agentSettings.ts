@@ -55,7 +55,7 @@ export const agentSettings: typeof reference = {
     installed: "Installiert",
   },
   model: {
-    notSecret: "Kein geheimes Modell: Kennzeichnen Sie es unter Einstellungen → KI-Modelle.",
+    notSecret: "Kein geheimes Modell: Kennzeichnen Sie es unter Einstellungen › Modelle.",
     notInstalled: (label: string) => `${label} (nicht installiert)`,
     default: "Standardmodell",
     list: "Modellliste",

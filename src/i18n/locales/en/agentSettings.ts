@@ -52,7 +52,7 @@ export const agentSettings: typeof reference = {
     installed: "Installed",
   },
   model: {
-    notSecret: "Not a secret model: mark it in Settings → AI models.",
+    notSecret: "Not a secret model: mark it in Settings › Models.",
     notInstalled: (label: string) => `${label} (not installed)`,
     default: "Default model",
     list: "Model list",

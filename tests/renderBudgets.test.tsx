@@ -9,7 +9,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { act, configure, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterAll, beforeEach, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import { useHarnesses } from "../src/features/agent/harness";
 import { resetModules } from "../src/features/modules/store";
@@ -21,7 +21,10 @@ import { useShell } from "../src/shell/store";
 import { type Call, FakeBackend } from "./support/fakeBackend";
 import { builtModules } from "./support/fixtures";
 import { onReactCommit } from "./support/reactCommits";
+import { compileRubrics } from "./support/settings";
 import { findNavigation } from "./support/shell";
+
+beforeAll(compileRubrics, 60_000);
 
 configure({ asyncUtilTimeout: 10_000 });
 vi.setConfig({ testTimeout: 60_000 });
@@ -197,13 +200,14 @@ it("chaque page monte et rend au plus son budget de composants", async () => {
   await step("Réglages fermés", async () => {
     await user.keyboard("{Escape}");
   });
-  // Les marketplaces sont dans Réglages > Extensions : la liste, sans fenêtre ni panneau tant que rien n’est choisi.
+  // Les marketplaces sont dans Réglages › Modules › Découvrir : la liste, sans fenêtre ni panneau tant que rien n’est choisi.
   // Mesurée à part, après les autres étapes, pour qu’elles gardent leur point de départ.
   await user.click(screen.getByRole("button", { name: "Réglages" }));
   expect(await screen.findByRole("dialog", { name: /Réglages/ })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Modules" }));
   await settled();
   await step("Réglages, Marketplaces", async () => {
-    await user.click(screen.getByRole("button", { name: "Marketplaces" }));
+    await user.click(screen.getByRole("tab", { name: "Découvrir" }));
     expect(await screen.findByRole("heading", { name: "Marketplaces de modules" })).toBeVisible();
   });
 

@@ -138,11 +138,12 @@ const sidebarLabels = () =>
     .map((row) => row.getAttribute("aria-label"));
 const sidebarRow = (label: string) => within(navigation()).getByRole("row", { name: label });
 
+const loadNavigation = async () => useNavigationSections;
 const renderShell = (settings = false) =>
   render(
     <AppShell
       agent={<p>Agent</p>}
-      settingsTabs={settings ? [{ id: "navigation", label: "Navigation", useSections: useNavigationSections }] : []}
+      settingsTabs={settings ? [{ id: "menu", label: "Menu", load: loadNavigation }] : []}
     />,
   );
 

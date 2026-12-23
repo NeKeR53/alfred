@@ -85,7 +85,7 @@ export const memory: typeof reference = {
     "Einmal am Tag, beim Start und dann stündlich, ordne ich die vergangenen Tage: Zusammenfassungen, Entscheidungen, Aufgaben und Notizen zu Personen und Projekten.",
   model: "Modell zum Aufräumen",
   modelReloadFailed: (error: string) => `Die Einstellung konnte nicht erneut gelesen werden: ${error}`,
-  editInAiModels: "In KI-Modelle ändern…",
+  editInAiModels: "In Modelle ändern…",
   test: "Testen",
   files: {
     title: "Gedächtnis",

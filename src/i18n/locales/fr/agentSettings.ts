@@ -52,7 +52,7 @@ export const agentSettings = {
     installed: "Installé",
   },
   model: {
-    notSecret: "Pas un modèle secret : estampillez-le dans Réglages → Modèles d’IA.",
+    notSecret: "Pas un modèle secret : estampillez-le dans Réglages › Modèles.",
     notInstalled: (label: string) => `${label} (non installé)`,
     default: "Modèle par défaut",
     list: "Liste des modèles",

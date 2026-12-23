@@ -45,7 +45,8 @@ import { isCreator, useShell } from "../../shell/store";
 import { openActivity } from "../activity/open";
 import { openThread } from "../agent/threadActions";
 import { knownAgents, rosterStore, workingAgents } from "../roster/store";
-import { buildSettingsTabs, openSettings } from "../settings/tabs";
+import { useStartProgress } from "../settings/startProgress";
+import { buildSettingsTabs, openSettings, shownRubrics } from "../settings/tabs";
 import { usePalette } from "./store";
 
 type Schema = { type?: string; required?: unknown; properties?: Record<string, Schema>; default?: unknown } | null;
@@ -220,6 +221,7 @@ function OpenPalette() {
   const theme = useShell((state) => state.theme);
   const socle = useSocle();
   const creator = useShell(isCreator);
+  const finished = useStartProgress((state) => state.finished);
   // Liste tenue par le menu de gauche (`useAgentZone`) : la palette la lit sans relire le cœur.
   const roster = rosterStore.useStore((state) => state.data);
   const agents = workingAgents(knownAgents(roster), creator);
@@ -274,7 +276,7 @@ function OpenPalette() {
         onAction: () => shell().openPage(page.reference),
       })),
     ),
-    ...buildSettingsTabs(t).map((tab) => ({
+    ...shownRubrics(buildSettingsTabs(t), { creator, finished }).map((tab) => ({
       id: `aller:réglages:${tab.id}`,
       label: t.palette.settingsItem(tab.label),
       icon: icon16(Settings),

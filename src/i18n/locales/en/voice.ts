@@ -62,7 +62,7 @@ export const voice: typeof reference = {
   rateDefault: "The voice’s own",
   wordsPerMinute: (rate: number) => `${rate} words per minute`,
   models: "Voice models",
-  modelsDescription: "The dictation model and Alfred’s voice are chosen in AI models.",
+  modelsDescription: "The dictation model and Alfred’s voice are chosen in Models.",
   chooseModels: "Choose models…",
   enable: "Turn on voice",
   enableDescription:
@@ -74,7 +74,7 @@ export const voice: typeof reference = {
   languageDescription: "The language you dictate in.",
   dictationBlocked: "Dictation is blocked: no microphone opens.",
   dictationReady: "Dictation is ready: microphone button on the Agent page.",
-  readingDescription: "Alfred’s voice is an older butler with a deep voice. It is chosen in AI models.",
+  readingDescription: "Alfred’s voice is an older butler with a deep voice. It is chosen in Models.",
   trial: "Sample",
   stop: "Stop",
   listen: "Play a sample",

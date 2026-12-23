@@ -41,7 +41,7 @@ export const setup: typeof reference = {
     ready: "Bereit",
     missingWhat: (model: string) =>
       `Das Modul empfiehlt ${model}, aber es fehlt etwas, um es zu verwenden. Wählen Sie, wo es laufen soll.`,
-    chooseWhere: "Wählen Sie, wo es laufen soll. Sie finden diese Wahl in Einstellungen, KI-Modelle.",
+    chooseWhere: "Wählen Sie, wo es laufen soll. Sie finden diese Wahl in Einstellungen › Modelle.",
     downloadLocal: "Das Modell auf diesen Computer herunterladen",
     change: "Ändern…",
     configure: "Einrichten…",

@@ -63,7 +63,7 @@ export const voice: typeof reference = {
   rateDefault: "Das der Stimme",
   wordsPerMinute: (rate: number) => `${rate} Wörter pro Minute`,
   models: "Modelle der Stimme",
-  modelsDescription: "Das Diktiermodell und die Stimme von Alfred werden unter KI-Modelle gewählt.",
+  modelsDescription: "Das Diktiermodell und die Stimme von Alfred werden unter Modelle gewählt.",
   chooseModels: "Modelle wählen…",
   enable: "Stimme aktivieren",
   enableDescription:
@@ -77,7 +77,7 @@ export const voice: typeof reference = {
   dictationBlocked: "Das Diktat ist gesperrt: Kein Mikrofon öffnet sich.",
   dictationReady: "Das Diktat ist bereit: Mikrofonknopf auf der Agentenseite.",
   readingDescription:
-    "Die Stimme von Alfred ist die eines älteren Butlers mit tiefer Stimme. Sie wird unter KI-Modelle gewählt.",
+    "Die Stimme von Alfred ist die eines älteren Butlers mit tiefer Stimme. Sie wird unter Modelle gewählt.",
   trial: "Probe",
   stop: "Anhalten",
   listen: "Probe anhören",

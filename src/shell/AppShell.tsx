@@ -45,7 +45,7 @@ import { usePalette } from "../features/palette/store";
 import { useIsCreator } from "../features/profile/profile";
 import { agentIconOf } from "../features/roster/agentIcon";
 import { ALFRED_AGENT } from "../features/roster/store";
-import { openModuleSettings } from "../features/settings/open";
+import { openModuleSettings, openSettings } from "../features/settings/open";
 import { SetupGate } from "../features/setup/SetupGate";
 import { spaceList, useSpaceActions } from "../features/space/spaceActions";
 import { messages, useT } from "../i18n";
@@ -71,7 +71,7 @@ import {
   useMenuZones,
 } from "./menuZones";
 import { useNavigationEditor } from "./navigationEditing";
-import { findPage, isTabHidden, SETTINGS_SECTION } from "./navigationLayout";
+import { findPage, isTabHidden } from "./navigationLayout";
 import { notify } from "./notifications";
 import { closeView, type OpenedView, startOpenViews, useSectionViews, viewKey } from "./openViews";
 import { PageFrame } from "./PageFrame";
@@ -126,7 +126,11 @@ const newAgentPage = (
     </Suspense>
   </ErrorBoundary>
 );
-const SettingsModal = lazy(() => import("./SettingsModal").then((m) => ({ default: m.SettingsModal })));
+const SettingsModal = lazy(async () => {
+  const { loadFirstView, SettingsModal } = await import("./SettingsModal");
+  await loadFirstView();
+  return { default: SettingsModal };
+});
 /**
  * La cloche, un seul élément pour toute l’app : la coquille la repasse à chaque rendu sans la redessiner (budgets de
  * rendu ; elle lit elle-même ses notifications).
@@ -292,7 +296,6 @@ export function useSectionFrame({
   title,
   sectionId,
   pages,
-  builtIn = [],
   waiting: sectionWaiting,
   detachable = true,
   renderAgentPanel,
@@ -304,7 +307,6 @@ export function useSectionFrame({
   title: string;
   sectionId: string;
   pages: ResolvedPage[];
-  builtIn?: BuiltInTab[];
   /**
    * Section par instance qui attend encore une instance : ce qu’il faut faire, à la place de ses pages par compte
    * (une page commune de la section, `perInstance` nul, s’affiche).
@@ -330,7 +332,6 @@ export function useSectionFrame({
   // Page masquée ouverte autrement que par le menu (Ctrl+K, lien) : un onglet fermable, le temps de la lire.
   const offMenu = pages.find((page) => page.reference === activeTab && !visible.includes(page));
   const fixed: TabItem[] = [
-    ...builtIn.map((tab) => ({ id: tab.id, label: tab.label })),
     ...visible.map((page) => ({
       id: page.reference,
       label: counts[page.reference] ? `${page.title} (${badgeText(counts[page.reference])})` : page.title,
@@ -353,7 +354,6 @@ export function useSectionFrame({
   useEffect(() => {
     if (!openedView && fixedId && fixedId !== activeTab) setActiveTab(sectionId, fixedId);
   }, [openedView, fixedId, activeTab, sectionId, setActiveTab]);
-  const builtInTab = openedView ? undefined : builtIn.find((tab) => tab.id === activeId);
   const page = openedView
     ? (pages.find((candidate) => candidate.reference === openedView.page) ??
       (snapshot ? findPage(snapshot, openedView.page)?.page : undefined))
@@ -386,7 +386,7 @@ export function useSectionFrame({
   // Zone de la page, remise aux outils de la page (`renderPageTools`) qui ne la lisent qu’après l’affichage. Un objet
   // stable, comme `useRef`, gardé en état : React Compiler refuse qu’une ref passe à une fonction pendant l’affichage.
   const [main] = useState(() => createRef<HTMLDivElement>());
-  const live = Boolean(page && !builtInTab && !waiting);
+  const live = Boolean(page && !waiting);
   // Les pages visitées restent montées, masquées : y revenir les retrouve telles quelles (`keptPages.ts`).
   // État dérivé : la liste précédente est un état, remplacée pendant l’affichage quand elle change.
   const [keptBefore, setKept] = useState<KeptState>(emptyKept);
@@ -403,9 +403,7 @@ export function useSectionFrame({
   // Renommer, déplacer… visent la page de l’onglet fixe, pas un onglet ouvert sur un élément.
   if (live && page && pageActions && !openedView) actions.push(...pageActions(page.reference));
 
-  const body = builtInTab ? (
-    builtInTab.render?.()
-  ) : waiting ? (
+  const body = waiting ? (
     <EmptyState
       title={t.shell.waitingAccount}
       description={waiting}
@@ -480,7 +478,7 @@ export function useSectionFrame({
             }}
           />
         ) : null}
-        {page && !builtInTab && renderPageTools ? renderPageTools(page, main) : null}
+        {page && renderPageTools ? renderPageTools(page, main) : null}
         {notificationCenter}
       </>
     ),
@@ -928,17 +926,7 @@ export function AppShell({
       <EmptyState
         title={t.shell.noAgentTitle}
         description={t.shell.noAgentDescription}
-        action={
-          <Button
-            onPress={() => {
-              const shell = useShell.getState();
-              shell.setView({ kind: "settings" });
-              shell.setActiveTab(SETTINGS_SECTION, "agents");
-            }}
-          >
-            {t.shell.checkInSettings}
-          </Button>
-        }
+        action={<Button onPress={() => openSettings("modeles")}>{t.shell.checkInSettings}</Button>}
       />
     );
 

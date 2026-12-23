@@ -84,7 +84,7 @@ export const memory: typeof reference = {
     "Una volta al giorno, all’avvio e poi ogni ora, riordino i giorni passati: sintesi, decisioni, azioni e schede di persone e progetti.",
   model: "Modello del riordino",
   modelReloadFailed: (error: string) => `Non è stato possibile rileggere l’impostazione: ${error}`,
-  editInAiModels: "Modifica in Modelli di IA…",
+  editInAiModels: "Modifica in Modelli…",
   test: "Prova",
   files: {
     title: "Memoria",

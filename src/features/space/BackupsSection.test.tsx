@@ -16,7 +16,7 @@ import { hoverRow } from "../../../tests/support/rows";
 import { invoke, onNativeEvent } from "../../lib/native";
 import type { Snapshot } from "../../lib/types";
 import { useNotifications } from "../../shell/notifications";
-import { type BackupInfo, formatSize, useBackupsRubric, useTransferSections } from "./BackupsSection";
+import { type BackupInfo, formatSize, useBackupsSections, useTransferSections } from "./BackupsSection";
 import { renderSections } from "./sections.test-helper";
 
 const snapshot = {
@@ -70,7 +70,7 @@ beforeEach(() => {
 
 it("liste les sauvegardes, en fait une et restaure un seul module après confirmation", async () => {
   const user = userEvent.setup();
-  renderSections(() => useBackupsRubric(snapshot), "Sauvegardes");
+  renderSections(() => useBackupsSections(snapshot), "Sauvegardes");
   const table = await screen.findByRole("grid", { name: "Sauvegardes de l’espace de travail" });
   expect(screen.getByRole("heading", { name: "Sauvegardes de l’espace « Atelier »" })).toBeInTheDocument();
   expect(within(table).getByText("Quotidienne")).toBeInTheDocument();
@@ -106,23 +106,22 @@ it("écrit les tailles en unités françaises", () => {
   expect(formatSize(30 * 1024 * 1024)).toBe("30 Mo");
 });
 
-it("dit dans son état où vont les copies : sur cet ordinateur seulement, ou aussi dans un autre dossier", async () => {
-  const { unmount } = renderSections(() => useBackupsRubric(snapshot), "Sauvegardes");
-  expect(await screen.findByText(/Dernière sauvegarde : .*, sur cet ordinateur seulement/)).toBeInTheDocument();
+it("dit où vont les copies : sur cet ordinateur seulement, ou aussi dans un autre dossier", async () => {
+  const { unmount } = renderSections(() => useBackupsSections(snapshot), "Sauvegardes");
   // Sans dossier de copie, la ligne le marque « À faire », sans afficher de chemin.
-  expect(screen.getByText("À faire")).toBeInTheDocument();
+  expect(await screen.findByText("À faire")).toBeInTheDocument();
   unmount();
 
   copyDir = "/Volumes/Disque externe/Alfred";
-  renderSections(() => useBackupsRubric(snapshot), "Sauvegardes");
+  renderSections(() => useBackupsSections(snapshot), "Sauvegardes");
   expect(await screen.findByText("Une copie va aussi dans « Alfred ».")).toBeInTheDocument();
-  expect(await screen.findByText(/Dernière sauvegarde : .*, avec une copie dans un autre dossier/)).toBeInTheDocument();
+  expect(screen.queryByText("À faire")).toBeNull();
   expect(screen.queryByText("/Volumes/Disque externe/Alfred")).not.toBeInTheDocument();
 });
 
-it("sans aucune copie, l’état le dit ; une liste illisible ne passe pas pour « aucune sauvegarde »", async () => {
+it("sans aucune copie, la liste le dit ; une liste illisible ne passe pas pour « aucune sauvegarde »", async () => {
   backups = [];
-  const { unmount } = renderSections(() => useBackupsRubric(snapshot), "Sauvegardes");
+  const { unmount } = renderSections(() => useBackupsSections(snapshot), "Sauvegardes");
   expect(await screen.findByText("Aucune sauvegarde pour l’instant")).toBeInTheDocument();
   unmount();
 
@@ -131,8 +130,9 @@ it("sans aucune copie, l’état le dit ; une liste illisible ne passe pas pour 
     if (command === "backups.settings") return { keep: 14 };
     throw new Error(`Commande inattendue : ${command}`);
   });
-  renderSections(() => useBackupsRubric({ ...snapshot, path: "/autre" } as Snapshot), "Sauvegardes");
+  renderSections(() => useBackupsSections({ ...snapshot, path: "/autre" } as Snapshot), "Sauvegardes");
   expect(await screen.findByText("Disque illisible")).toBeInTheDocument();
+  expect(screen.queryByText("Aucune sauvegarde pour l’instant")).toBeNull();
 });
 
 it("« Exporter et importer » propose les deux gestes sur les données d’un module", () => {

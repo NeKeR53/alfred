@@ -76,7 +76,7 @@ it("est éteint au départ, s’active, et dit que la mémoire est désactivée"
   await waitFor(() => expect(screen.getByRole("switch", { name: "Envoyer dans la mémoire" })).toBeChecked());
   expect(screen.getByText("La mémoire n’est pas activée pour ce module")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: /Ouvrir les réglages de la mémoire/ }));
-  expect(openSettings).toHaveBeenCalledWith("memory");
+  expect(openSettings).toHaveBeenCalledWith("memoire");
 });
 
 it("ne montre rien, et ne lit rien, pour un module qui n’envoie pas de fichier", () => {

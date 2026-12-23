@@ -166,7 +166,7 @@ export const es: AlfredMessages = {
     readyAgent: "Agente",
     none: "Ninguno",
     quoted: (name: string) => `«${name}»`,
-    noModules: "Ninguno por ahora. Encontrará módulos en Ajustes › Marketplace.",
+    noModules: "Ninguno por ahora. Encontrará módulos en Ajustes › Módulos.",
     modulesImported: (names: string, count: number) =>
       `${names} ${count > 1 ? "se han importado" : "se ha importado"}.`,
     appearanceSummary: (mode: string, accent: string | null) =>
@@ -308,7 +308,6 @@ export const es: AlfredMessages = {
     noAgentDescription:
       "Alfred se construye hablando con un agente, y un agente funciona en un arnés. Instale Claude Code, Codex u OpenCode en este ordenador e inicie sesión en un terminal: aparecerá aquí.",
     checkInSettings: "Comprobar en Ajustes",
-    spacePages: "Páginas del espacio de trabajo",
     conversation: "Conversación",
     navigation: {
       notChanged: "No se ha modificado la navegación",
@@ -449,7 +448,7 @@ export const es: AlfredMessages = {
       pageSubjectId: (reference: string) => `La página «${reference}»`,
       accessTitle: (label: string, _contracted: string) => `¿Permitir el acceso a ${label}?`,
       accessDescription: (subject: string, label: string) =>
-        `${subject} quiere usar ${label}. La autorización se recuerda; se retira en Ajustes → General.`,
+        `${subject} quiere usar ${label}. La autorización se recuerda; se retira en Ajustes › Acceso.`,
       refuse: "Rechazar",
       allow: "Permitir",
     },
@@ -460,7 +459,7 @@ export const es: AlfredMessages = {
       notFound: (reference: string) => `La función «${reference}» no existe.`,
       notWritten: (reference: string) => `La función «${reference}» aún no está escrita.`,
       toValidate: (reference: string) =>
-        `La función «${reference}» es un script guardado por el agente: espera su aprobación (Ajustes → Módulos).`,
+        `La función «${reference}» es un script guardado por el agente: espera su aprobación (Ajustes › Módulos).`,
       tooManyCalls: "Demasiadas llamadas a funciones en curso: puede que una función se llame a sí misma en bucle.",
       noAnswer: (reference: string, seconds: number) => `La función «${reference}» no ha respondido en ${seconds} s.`,
       calledBy: (caller: string) => `Llamada por ${caller}`,
@@ -504,7 +503,6 @@ export const es: AlfredMessages = {
       backToUser: "Vuelta al perfil Usuario",
     },
     /** Groupe des Réglages : skills et marketplaces, hors des modules. */
-    extensionsGroup: "Extensiones",
     tabs: {
       todo: "Pendiente",
       installed: "Módulos instalados",
@@ -525,17 +523,20 @@ export const es: AlfredMessages = {
     },
     keywords: {
       appearance: [
-        "tema",
-        "idioma",
-        "tamaño del texto",
         "modo oscuro",
+        "modo claro",
+        "tema",
+        "fuente",
+        "colores",
         "densidad",
         "acento",
-        "orden del menú",
-        "secciones",
-        "pestañas",
-        "ocultar",
+        "idioma",
+        "tamaño del texto",
       ],
+      menu: ["orden del menú", "secciones", "pestañas", "ocultar", "renombrar"],
+      voice: ["micrófono", "dictado", "lectura", "notificaciones", "reunión", "hablar", "escuchar"],
+      shortcuts: ["atajo", "teclado", "tecla", "dictado", "paleta", "burbuja", "voz", "reunión", "micrófono"],
+      agents: ["agente", "autonomía", "permisos", "sesión", "ficha", "aprobaciones"],
       aiModels: [
         "modelo",
         "IA",
@@ -554,20 +555,26 @@ export const es: AlfredMessages = {
         "origen de los modelos",
       ],
       memory: ["memoria", "diario", "recuerdo", "consolidación", "resumen", "olvidar", "pausa"],
-      shortcuts: ["atajo", "teclado", "tecla", "dictado", "paleta", "burbuja", "voz", "reunión", "micrófono"],
-      access: ["accesos concedidos", "autorización", "permiso", "carpetas del equipo", "carpeta"],
-      plugins: [
-        "plugins",
+      automations: ["actividad", "tareas", "planificación", "error", "webhook"],
+      modules: [
         "extensiones",
+        "plugins",
+        "marketplace",
+        "catálogo",
         "instalar",
         "desinstalar",
         "actualización",
-        "catálogo",
-        "cuenta",
-        "clave",
-        "skill",
-        "marketplace",
+        "exportar",
+        "importar",
+        "datos",
       ],
+      skills: ["habilidades", "skill", "instalar un skill"],
+      accounts: ["cuenta", "contraseña", "clave", "clave API", "caja fuerte", "conexión"],
+      access: ["accesos concedidos", "autorización", "permiso", "privacidad", "carpetas del equipo"],
+      backups: ["copia de seguridad", "copia", "restaurar", "disco externo"],
+      spaces: ["espacio de trabajo", "carpeta de trabajo", "crear", "renombrar", "cerrar"],
+      system: ["segundo plano", "inicio", "sesión", "cierre", "creador", "usuario"],
+      workshop: ["editor de texto", "diagnóstico", "rendimiento", "historial", "git"],
     },
     activity: {
       summary: (fail: number, run: number, ok: number) =>

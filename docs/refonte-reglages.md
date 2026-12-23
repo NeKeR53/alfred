@@ -13,6 +13,30 @@ Maquette validée par Alexandre le 2026-12-23. La reprise protège les réglages
 - **Module nouveau** : son service par défaut attend aussi le clic, comme son service recommandé.
 - **Réunion** : « La réunion entend Alfred » et « Envoyer mon micro » sont deux réglages indépendants.
 
+## Décisions du 2026-12-23 : le cadre (lot A1)
+
+Les Réglages prennent toute la fenêtre (`SettingsPage` dans un `Modal` de taille `window`, socle-ui 9.2.1). Le menu a 15
+rubriques, en quatre groupes : Vous, Alfred, le nom de l’espace, Ordinateur. « Atelier » s’ajoute pour un créateur.
+« Premiers pas » disparaît à l’ouverture qui suit sa fin. Les rubriques gardent leur contenu jusqu’à leur lot (A2 à A5).
+
+- **Une seule table** : `src/features/settings/tabs.tsx` dit le nom, le groupe, les onglets, les mots cherchés et le
+  chargeur de chaque rubrique. Les anciens liens mènent à la nouvelle place (`currentSettingsTab`, `open.ts`).
+- **Chemin de chargement** : le code de la première vue se charge avant la fenêtre, qui se monte une fois, déjà remplie.
+  Le code des autres vues suit en arrière-plan, une vue après l’autre. Seul le crochet de la vue ouverte tourne. La
+  recherche ne lit que la table et le nom des modules : aucune commande.
+- **Panne** : un service muet laisse le menu et la rubrique utilisables. Une rubrique qui plante le dit à sa place, avec
+  « Réessayer ».
+- **Module** : sa page s’ouvre dans la rubrique « Modules ». Une page qu’il place dans les Réglages s’ouvre depuis la
+  ligne « Pages de ce module ». Le lot A4 essaiera de la montrer sur place.
+- **Nombre à voir** : à côté du nom, seulement ce qui attend un geste (`counts.ts`), lu en mémoire. Les anciennes
+  phrases d’état des rubriques disparaissent.
+- **Échap** : la première vide la recherche, la suivante ferme les Réglages.
+- **Provisoire** : « Conversation à la voix » reste dans « Système », et l’ordre des pages de réglages dans « Menu »,
+  jusqu’au lot A2.
+
+`tests/settingsRubrics.test.tsx` contrôle que chaque réglage trouvé par la recherche existe dans sa rubrique, et que
+chaque vue s’affiche quand le cœur ne répond jamais.
+
 Ce qui suit est l’audit du 2026-12-01.
 
 Date : 2026-12-01. Statut : proposition, rien n'est implémenté.

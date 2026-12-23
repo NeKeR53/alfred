@@ -1,306 +1,130 @@
+/**
+ * Rubriques des Réglages, dans l’ordre du menu : 15 lignes, plus « Premiers pas » tant qu’il reste une étape, et
+ * « Atelier » pour un créateur. Vous (ce qui ne regarde que vous), Alfred, l’espace ouvert, puis l’ordinateur. La page
+ * d’un module s’ouvre depuis « Modules ».
+ *
+ * Ce registre est léger : des noms, des icônes, les réglages à trouver. Le code d’une rubrique se charge à son
+ * ouverture (`load`). Un onglet = un crochet : seul celui qui est ouvert tourne.
+ */
 import {
-  Activity,
   Archive,
-  ArrowLeftRight,
   Bot,
   Brain,
-  CloudDownload,
+  Clock,
   Cpu,
   FolderOpen,
-  Gauge,
-  History,
   Keyboard,
   KeyRound,
-  ListTodo,
-  MessagesSquare,
+  ListChecks,
+  type LucideIcon,
   Mic,
   Package,
-  Paintbrush,
   Palette,
   PanelLeft,
   Power,
   ShieldCheck,
   Sparkles,
-  SquarePen,
-  Store,
-  UserCog,
+  Wrench,
 } from "lucide-react";
-import { type AlfredMessages, useT } from "../../i18n";
+import type { AlfredMessages } from "../../i18n";
 import { fr } from "../../i18n/locales/fr";
 import { listIcon } from "../../shell/icons";
-import { useShortcutSections } from "../../shell/ShortcutSettings";
-import type { BuiltInTab } from "../../shell/types";
-import { useActivitySections } from "../activity/ActivitySettings";
-import { useAiModelsRubric } from "../aiModels/AiModelsSettings";
-import { useBackgroundSections } from "../background/BackgroundSettings";
-import { useMemorySections } from "../memory/MemorySettings";
-import { useCatalogSections } from "../modules/page/CatalogTab";
-import { useModulesRubric } from "../modules/page/ModulesRubric";
-import { PluginsRubric } from "../modules/page/PluginsSettings";
-import { useNavigationSections } from "../navigation/NavigationSettings";
-import { useModelSourceSections } from "../space/ModelSourceSection";
-import { useHistoryRubric, useSpacesRubric } from "../space/SpaceSettings";
-import { useVoiceSections } from "../voice/VoiceSettings";
-import {
-  useAccessRubric,
-  useAgentRubric,
-  useAppearanceRubric,
-  useBackupsRubric,
-  useConversationsRubric,
-  useDiagnosticRubric,
-  useProfileRubric,
-  useTextEditorRubric,
-  useThemesRubric,
-  useTransferRubric,
-} from "./rubrics";
-import { useStartRubric } from "./StartRubric";
+import type { BuiltInTab, RubricLoader } from "../../shell/types";
+import { MODULES_RUBRIC, START_RUBRIC } from "./open";
+import { settingsEntries } from "./search";
 
-/** Icône du menu : un composant monté au lieu de deux (`listIcon`), sur une liste de 25 rubriques. */
-const icon = (Icon: typeof Bot) => listIcon(Icon);
+/** Chargeurs des rubriques : écrits une fois, ils identifient une rubrique déjà chargée. */
+const load = {
+  start: () => import("./StartRubric").then((m) => m.useStartRubric),
+  appearance: () => import("../space/AppearanceSettings").then((m) => m.useAppearanceSections),
+  menu: () => import("../navigation/NavigationSettings").then((m) => m.useNavigationSections),
+  voice: () => import("../voice/VoiceSettings").then((m) => m.useVoiceSections),
+  shortcuts: () => import("../../shell/ShortcutSettings").then((m) => m.useShortcutSections),
+  agents: () => import("./rubrics/agents").then((m) => m.useAgentsRubric),
+  answer: () => import("./rubrics/models").then((m) => m.useAnswerSections),
+  senses: () => import("./rubrics/models").then((m) => m.useSensesSections),
+  memory: () => import("../memory/MemorySettings").then((m) => m.useMemorySections),
+  automations: () => import("../activity/ActivitySettings").then((m) => m.useActivitySections),
+  installed: () => import("./rubrics/modules").then((m) => m.useInstalledSections),
+  discover: () => import("./rubrics/modules").then((m) => m.useDiscoverSections),
+  skills: () => import("./rubrics/lists").then((m) => m.useSkillsRubric),
+  accounts: () => import("./rubrics/lists").then((m) => m.useAccountsRubric),
+  access: () => import("../access/AccessSettings").then((m) => m.useAccessSections),
+  backups: () => import("./rubrics/backups").then((m) => m.useBackupsRubric),
+  spaces: () => import("../space/SpaceSettings").then((m) => m.useSpacesRubric),
+  system: () => import("./rubrics/system").then((m) => m.useSystemRubric),
+  workshop: () => import("./rubrics/workshop").then((m) => m.useWorkshopRubric),
+} satisfies Record<string, RubricLoader>;
 
-/** « Menu de gauche » : l’ordre et l’apparence des sections, des onglets et des pages des Réglages. */
-function useMenuSections() {
-  const t = useT();
-  return useNavigationSections().map((section, index) =>
-    index === 0 ? { ...section, title: section.title ?? t.rubrics.labels.menu } : section,
-  );
-}
+/** Page d’un module, et page qu’un module place dans les Réglages : leur crochet reçoit l’identifiant ouvert. */
+export const loadModulePage: RubricLoader = () => import("./rubrics/modulePage").then((m) => m.useModulePage);
+export const loadSettingsPage: RubricLoader = () => import("./rubrics/modulePage").then((m) => m.useSettingsPage);
 
-/**
- * Rubriques des Réglages, dans l’ordre de la barre latérale (refonte en îlots, socle-ui 3.11) : une rubrique = un
- * sujet, avec sa tuile teintée et son état, sans phrase d’intro (AP-105). « Bien démarrer » d’abord (le parcours, puis ce qui
- * attend un geste). Puis Vous (ce qui ne regarde que vous), Cet espace de travail, Assistant, Extensions, et Avancé
- * (le détail technique). Puis le groupe Modules : une page par module installé (SettingsModal). Rien de la création
- * des modules : c’est la page Création. Les pages de l’espace de travail placées dans les Réglages suivent. Libellés
- * et mots-clés dans la langue de l’interface.
- */
 export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
   const { keywords } = t.settings;
-  const { labels, groups } = t.rubrics;
+  const { labels, groups, tabs } = t.rubrics;
+  const entries = settingsEntries(t);
+  const rubric = (id: string, label: string, Icon: LucideIcon, group: string, more: Partial<BuiltInTab>) => ({
+    id,
+    label,
+    icon: listIcon(Icon),
+    group,
+    searchEntries: entries[id],
+    ...more,
+  });
   return [
-    {
-      id: "start",
-      label: labels.start,
-      group: "start",
-      icon: icon(ListTodo),
-      hue: "blue",
-      useRubric: useStartRubric,
-    },
-    {
-      id: "appearance",
-      label: labels.appearance,
-      group: "you",
+    rubric(START_RUBRIC, labels.start, ListChecks, "start", { load: load.start }),
+    rubric("apparence", labels.appearance, Palette, "you", {
       groupTitle: groups.you,
-      icon: icon(Palette),
-      hue: "violet",
-      useSections: useAppearanceRubric,
+      load: load.appearance,
       keywords: keywords.appearance,
-    },
-    {
-      id: "menu",
-      label: labels.menu,
-      group: "you",
-      icon: icon(PanelLeft),
-      hue: "steel",
-      useSections: useMenuSections,
-      keywords: keywords.appearance,
-    },
-    {
-      id: "shortcuts",
-      label: labels.shortcuts,
-      group: "you",
-      icon: icon(Keyboard),
-      hue: "steel",
-      useSections: useShortcutSections,
-      keywords: keywords.shortcuts,
-    },
-    {
-      id: "voice",
-      label: labels.voice,
-      group: "you",
-      icon: icon(Mic),
-      hue: "pink",
-      useSections: useVoiceSections,
-    },
-    // Alfred sans sa fenêtre (AP-1) : fermer la cache, et l’ouvrir à l’ouverture de session.
-    {
-      id: "background",
-      label: labels.background,
-      group: "you",
-      icon: icon(Power),
-      hue: "steel",
-      useSections: useBackgroundSections,
-    },
-    {
-      id: "spaces",
-      label: labels.spaces,
-      group: "space",
-      groupTitle: groups.space,
-      icon: icon(FolderOpen),
-      hue: "blue",
-      useRubric: useSpacesRubric,
-    },
-    {
-      id: "backups",
-      label: labels.backups,
-      group: "space",
-      icon: icon(Archive),
-      hue: "teal",
-      useRubric: useBackupsRubric,
-    },
-    {
-      id: "transfer",
-      label: labels.transfer,
-      group: "space",
-      icon: icon(ArrowLeftRight),
-      hue: "orange",
-      useSections: useTransferRubric,
-    },
-    // L’activité de l’espace : ce qui tourne seul et ce qui demande un regard.
-    {
-      id: "activity",
-      label: labels.activity,
-      group: "space",
-      icon: icon(Activity),
-      hue: "green",
-      useSections: useActivitySections,
-    },
-    {
-      id: "agents",
-      label: labels.agents,
-      group: "assistant",
-      groupTitle: groups.assistant,
-      icon: icon(Bot),
-      hue: "violet",
-      useSections: useAgentRubric,
-    },
-    {
-      id: "conversations",
-      label: labels.conversations,
-      group: "assistant",
-      icon: icon(MessagesSquare),
-      hue: "blue",
-      useSections: useConversationsRubric,
-    },
-    {
-      id: "ai-models",
-      label: labels.aiModels,
-      group: "assistant",
-      icon: icon(Cpu),
-      hue: "teal",
-      useRubric: useAiModelsRubric,
+    }),
+    rubric("menu", labels.menu, PanelLeft, "you", { load: load.menu, keywords: keywords.menu }),
+    rubric("voix", labels.voice, Mic, "you", { load: load.voice, keywords: keywords.voice }),
+    rubric("raccourcis", labels.shortcuts, Keyboard, "you", { load: load.shortcuts, keywords: keywords.shortcuts }),
+    rubric("agents", labels.agents, Bot, "alfred", {
+      groupTitle: groups.alfred,
+      load: load.agents,
+      keywords: keywords.agents,
+    }),
+    rubric("modeles", labels.models, Cpu, "alfred", {
+      tabs: [
+        { id: "repondre", label: tabs.answer, load: load.answer },
+        { id: "autres", label: tabs.senses, load: load.senses },
+      ],
       keywords: keywords.aiModels,
-    },
-    {
-      id: "memory",
-      label: labels.memory,
-      group: "assistant",
-      icon: icon(Brain),
-      hue: "pink",
-      useSections: useMemorySections,
-      keywords: keywords.memory,
-    },
-    {
-      id: "access",
-      label: labels.access,
-      group: "assistant",
-      icon: icon(ShieldCheck),
-      hue: "red",
-      useSections: useAccessRubric,
-      keywords: keywords.access,
-    },
-    // Extensions, pour tout profil : ce qui sert à utiliser Alfred. Les modules installés et ceux que proposent les
-    // marketplaces, les marketplaces, les skills, puis les comptes et clés dont les modules se servent. La création
-    // des modules est sur la page Création ; le groupe « Modules » garde la page de chaque module installé.
-    {
-      id: "plugins:modules",
-      label: labels.modules,
-      group: "extensions",
-      groupTitle: groups.extensions,
-      icon: icon(Package),
-      hue: "green",
-      useRubric: useModulesRubric,
-      keywords: keywords.plugins,
-    },
-    {
-      id: "plugins:catalog",
-      label: labels.marketplaces,
-      group: "extensions",
-      icon: icon(Store),
-      hue: "orange",
-      useSections: useCatalogSections,
-      keywords: keywords.plugins,
-    },
-    {
-      id: "plugins:skills",
-      label: labels.skills,
-      group: "extensions",
-      icon: icon(Sparkles),
-      hue: "violet",
-      content: () => <PluginsRubric tab="skills" />,
-      keywords: keywords.plugins,
-    },
-    {
-      id: "plugins:accounts",
-      label: labels.accounts,
-      group: "extensions",
-      icon: icon(KeyRound),
-      hue: "blue",
-      content: () => <PluginsRubric tab="accounts" />,
-      keywords: keywords.plugins,
-    },
-    // Avancé : le détail technique, rangé à part.
-    {
-      id: "history",
-      label: labels.history,
-      group: "advanced",
-      groupTitle: groups.advanced,
-      icon: icon(History),
-      hue: "steel",
-      useSections: useHistoryRubric,
-    },
-    {
-      id: "model-source",
-      label: labels.modelSource,
-      group: "advanced",
-      icon: icon(CloudDownload),
-      hue: "steel",
-      useSections: useModelSourceSections,
-    },
-    {
-      id: "text-editor",
-      label: labels.textEditor,
-      group: "advanced",
-      icon: icon(SquarePen),
-      hue: "steel",
-      useSections: useTextEditorRubric,
-    },
-    {
-      id: "themes",
-      label: labels.themes,
-      group: "advanced",
-      icon: icon(Paintbrush),
-      hue: "steel",
-      useSections: useThemesRubric,
-    },
-    {
-      id: "profile",
-      label: labels.profile,
-      group: "advanced",
-      icon: icon(UserCog),
-      hue: "steel",
-      useSections: useProfileRubric,
-    },
-    {
-      id: "diagnostic",
-      label: labels.diagnostic,
-      group: "advanced",
-      icon: icon(Gauge),
-      hue: "steel",
-      useSections: useDiagnosticRubric,
-    },
+    }),
+    rubric("memoire", labels.memory, Brain, "alfred", { load: load.memory, keywords: keywords.memory }),
+    rubric("autos", labels.automations, Clock, "alfred", { load: load.automations, keywords: keywords.automations }),
+    rubric(MODULES_RUBRIC, labels.modules, Package, "space", {
+      groupTitle: groups.space,
+      tabs: [
+        { id: "installes", label: tabs.installed, load: load.installed },
+        { id: "decouvrir", label: tabs.discover, load: load.discover },
+      ],
+      keywords: keywords.modules,
+    }),
+    rubric("skills", labels.skills, Sparkles, "space", { load: load.skills, keywords: keywords.skills }),
+    rubric("comptes", labels.accounts, KeyRound, "space", { load: load.accounts, keywords: keywords.accounts }),
+    rubric("acces", labels.access, ShieldCheck, "space", { load: load.access, keywords: keywords.access }),
+    rubric("sauvegardes", labels.backups, Archive, "space", { load: load.backups, keywords: keywords.backups }),
+    rubric("espaces", labels.spaces, FolderOpen, "computer", {
+      groupTitle: groups.computer,
+      load: load.spaces,
+      keywords: keywords.spaces,
+    }),
+    rubric("systeme", labels.system, Power, "computer", { load: load.system, keywords: keywords.system }),
+    rubric("atelier", labels.workshop, Wrench, "computer", {
+      load: load.workshop,
+      keywords: keywords.workshop,
+      creatorOnly: true,
+    }),
   ];
 }
+
+/** Rubriques à montrer : « Atelier » à un créateur, « Premiers pas » tant qu’il reste une étape. */
+export const shownRubrics = (tabs: BuiltInTab[], { creator, finished }: { creator: boolean; finished: boolean }) =>
+  tabs.filter((tab) => (creator || !tab.creatorOnly) && !(finished && tab.id === START_RUBRIC));
 
 /** Rubriques en français, la langue de référence (tests, recherche hors d’un composant). */
 export const settingsTabs: BuiltInTab[] = buildSettingsTabs(fr);

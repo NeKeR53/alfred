@@ -85,7 +85,7 @@ export const memory: typeof reference = {
     "Una vez al día, al iniciar y luego cada hora, ordeno los días pasados: resúmenes, decisiones, acciones y fichas de personas y proyectos.",
   model: "Modelo del orden",
   modelReloadFailed: (error: string) => `No se ha podido volver a leer el ajuste: ${error}`,
-  editInAiModels: "Modificar en Modelos de IA…",
+  editInAiModels: "Modificar en Modelos…",
   test: "Probar",
   files: {
     title: "Memoria",

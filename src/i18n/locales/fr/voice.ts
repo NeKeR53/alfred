@@ -61,7 +61,7 @@ export const voice = {
   rateDefault: "Celui de la voix",
   wordsPerMinute: (rate: number) => `${rate} mots par minute`,
   models: "Modèles de la voix",
-  modelsDescription: "Le modèle de la dictée et la voix d’Alfred se choisissent dans Modèles d’IA.",
+  modelsDescription: "Le modèle de la dictée et la voix d’Alfred se choisissent dans Modèles.",
   chooseModels: "Choisir les modèles…",
   enable: "Activer la voix",
   enableDescription:
@@ -74,7 +74,7 @@ export const voice = {
   languageDescription: "La langue dans laquelle vous dictez.",
   dictationBlocked: "La dictée est bloquée : aucun micro ne s’ouvre.",
   dictationReady: "La dictée est prête : bouton micro dans la page Agent.",
-  readingDescription: "La voix d’Alfred est un majordome âgé à la voix grave. Sa voix se choisit dans Modèles d’IA.",
+  readingDescription: "La voix d’Alfred est un majordome âgé à la voix grave. Sa voix se choisit dans Modèles.",
   trial: "Essai",
   stop: "Arrêter",
   listen: "Écouter un essai",

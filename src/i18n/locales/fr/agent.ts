@@ -150,7 +150,7 @@ export const agent = {
   page: {
     notArchived: "Conversation non archivée",
     archived: "Conversation archivée",
-    archivedDescription: (title: string) => `${title} · retrouvez-la dans Réglages, onglet Agent.`,
+    archivedDescription: (title: string) => `${title} · retrouvez-la dans Réglages › Agents.`,
     editorFailed: "Ouverture dans l’éditeur impossible",
     openInEditor: "Ouvrir le dossier dans l’éditeur",
     openInExplorer: "Ouvrir le dossier dans l’explorateur",

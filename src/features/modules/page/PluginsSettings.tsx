@@ -1,6 +1,6 @@
 /**
  * Réglages > Extensions : Skills et Comptes et clés, une rubrique pleine chacune (socle-ui, D-644). Modules
- * (`useModulesRubric`) et Marketplaces (`useCatalogSections`) sont des rubriques à sections. Un élément ouvert s’ouvre
+ * (`useModulesSections`) et Marketplaces (`useCatalogSections`) sont des rubriques à sections. Un élément ouvert s’ouvre
  * dans sa fenêtre ; pas de panneau de droite : il reste fermé et non monté. Seule la rubrique ouverte est montée et
  * calculée.
  */

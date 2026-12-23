@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("../../../lib/native");
 vi.hoisted(() => {
@@ -20,8 +20,8 @@ import { useShell } from "../../../shell/store";
 import { useModuleAgentConsents } from "../../agent/moduleAgent";
 import { useModuleModels } from "../../agent/moduleModel";
 import { useAgents } from "../../agent/store";
-import { openModuleSettings } from "../../settings/open";
-import { settingsTabs } from "../../settings/tabs";
+import { openModuleSettings, openSettings } from "../../settings/open";
+import { loadModulePage, settingsTabs } from "../../settings/tabs";
 import type { AiSetupStep } from "../../setup/api";
 import { useOnboarding } from "../../setup/Onboarding";
 import { pressRowAction } from "../../space/sections.test-helper";
@@ -99,8 +99,14 @@ const step: AiSetupStep = {
   choice: { mode: "auto", baseUrl: "", model: "", hasKey: false },
 };
 
+// Le code de la page se charge à l’ouverture : ici, le test ne mesure pas le temps de sa compilation.
+beforeAll(async () => {
+  await loadModulePage();
+});
+
 beforeEach(() => {
   useShell.setState({ view: { kind: "agent" }, activeTab: {} });
+  useModules.setState({ overview: undefined, updates: [] });
   const snapshot: Snapshot = {
     path: "/espace",
     name: "Démo",
@@ -142,14 +148,22 @@ function renderSettings() {
   return renderWithSocle(<SettingsModal tabs={tabs} modules={snapshot.modules} pages={[]} onClose={() => {}} />);
 }
 
-it("chaque module a son entrée dans le groupe « Modules » des Réglages, par ordre alphabétique", () => {
+it("un module n’a pas de ligne dans le menu : la recherche des Réglages le trouve, et mène à sa page", async () => {
+  const user = userEvent.setup();
+  openSettings("modules");
   renderSettings();
   const nav = screen.getByRole("navigation", { name: "Rubriques des réglages" });
-  // « Modules » deux fois : la rubrique d’Extensions (installés et proposés), puis le titre du groupe des modules.
-  expect(within(nav).getAllByText("Modules")).toHaveLength(2);
-  const crm = within(nav).getByText("CRM");
-  const reunions = within(nav).getByText("Réunions");
-  expect(crm.compareDocumentPosition(reunions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(nav).getAllByText("Modules")).toHaveLength(1);
+  expect(within(nav).queryByText("CRM")).not.toBeInTheDocument();
+  await user.type(within(nav).getByRole("searchbox"), "crm");
+  await user.click(await within(nav).findByRole("button", { name: /CRM/ }));
+  expect(useShell.getState().activeTab[SETTINGS_SECTION]).toBe("module:crm");
+  expect(screen.getByRole("heading", { level: 1, name: "CRM" })).toBeInTheDocument();
+  // La flèche de la barre ramène à la liste des modules.
+  const back = screen.getAllByRole("button", { name: "Modules" }).filter((button) => !nav.contains(button));
+  expect(back).toHaveLength(1);
+  await user.click(back[0]!);
+  expect(useShell.getState().activeTab[SETTINGS_SECTION]).toBe("modules");
 });
 
 /** L’action d’une section : directe, ou dans son menu « … » quand la place manque. */
@@ -187,7 +201,9 @@ it("la page d’un module ne montre que l’usage : mise en route, modèle d’I
   expect(useShell.getState().activeTab[SETTINGS_SECTION]).toBe("module:reunions");
   renderSettings();
   const nav = screen.getByRole("navigation", { name: "Rubriques des réglages" });
-  expect(within(nav).getByText("Réunions").closest("[aria-current]")).toHaveAttribute("aria-current", "page");
+  // Sa page est dans « Modules » : le menu marque cette rubrique, la barre du haut nomme le module.
+  expect(within(nav).getByText("Modules").closest("[aria-current]")).toHaveAttribute("aria-current", "page");
+  expect(screen.getByRole("heading", { level: 1, name: "Réunions" })).toBeInTheDocument();
 
   // Le modèle de l’assistant, puis les modèles des fonctionnalités, sans le nom du module devant.
   expect(await screen.findByText("Données secrètes")).toBeInTheDocument();
@@ -393,41 +409,18 @@ it("un module sans outil en ligne de commande n’en montre pas la section", asy
   expect(screen.queryByRole("heading", { name: "Outils en ligne de commande" })).not.toBeInTheDocument();
 });
 
-it("Réglages : Modules, Marketplaces, Skills, Comptes et clés dans le groupe Extensions ; Avancé ; le groupe Modules ne tient que les modules", async () => {
-  useShell.setState({ activeTab: { [SETTINGS_SECTION]: "plugins:catalog" } });
+it("Découvrir : les modules proposés, puis les marketplaces de modules et ceux de skills, une section chacun", async () => {
+  openSettings("plugins:catalog");
   renderSettings();
-  const nav = screen.getByRole("navigation", { name: "Rubriques des réglages" });
-  const labels = [...nav.querySelectorAll<HTMLElement>("button[data-category]")].map((item) => item.textContent);
-  expect(labels.slice(labels.indexOf("Marketplaces") - 1)).toEqual([
-    "Modules",
-    "Marketplaces",
-    "Skills",
-    "Comptes et clés",
-    "Historique des réglages",
-    "Source des modèles",
-    "Éditeur de texte",
-    "Thèmes personnels",
-    "Profil créateur",
-    "Diagnostic",
-    "CRM",
-    "Réunions",
-  ]);
-  const titles = within(nav)
-    .getAllByText(/^(Extensions|Avancé|Modules)$/)
-    .filter((title) => !title.closest("button"))
-    .map((title) => title.textContent);
-  expect(titles).toEqual(["Extensions", "Avancé", "Modules"]);
-  for (const label of ["Modules installés", "Mes modules"])
-    expect(within(nav).queryByRole("button", { name: label })).not.toBeInTheDocument();
-  // Les marketplaces de modules, puis ceux de skills, une section chacun.
+  expect(await screen.findByRole("tab", { name: "Découvrir" })).toHaveAttribute("aria-selected", "true");
   expect(await screen.findByRole("heading", { name: "Marketplaces de modules" })).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Marketplaces de skills" })).toBeInTheDocument();
   expect(useModulesPage.getState().tab).toBe("catalog");
 });
 
-it("Réglages, Marketplaces : « Ajouter… » des marketplaces de modules ouvre sa fenêtre", async () => {
+it("Découvrir : « Ajouter… » des marketplaces de modules ouvre sa fenêtre", async () => {
   const user = userEvent.setup();
-  useShell.setState({ activeTab: { [SETTINGS_SECTION]: "plugins:catalog" } });
+  useShell.setState({ activeTab: { [SETTINGS_SECTION]: "modules:decouvrir" } });
   useModules.setState({ marketplaces: [], catalog: [] });
   useModulesPage.setState({ catalog: null });
   renderSettings();
@@ -438,10 +431,10 @@ it("Réglages, Marketplaces : « Ajouter… » des marketplaces de modules ouvre
 });
 
 it("profil utilisateur : les skills, à activer ou couper, sont dans les Réglages", async () => {
-  useShell.setState({ profile: "user", activeTab: { [SETTINGS_SECTION]: "plugins:skills" } });
+  useShell.setState({ profile: "user", activeTab: { [SETTINGS_SECTION]: "skills" } });
   renderSettings();
   expect(await screen.findByRole("region", { name: "Skills" })).toBeInTheDocument();
-  expect(useModulesPage.getState().tab).toBe("skills");
+  await waitFor(() => expect(useModulesPage.getState().tab).toBe("skills"));
 });
 
 it("profil utilisateur : un module s’ouvre sur sa page des Réglages, jamais sur Plugins", () => {

@@ -16,7 +16,7 @@ import { invoke, onNativeEvent } from "../../lib/native";
 import { forgetLastKnown } from "../../shell/lastKnown";
 import type { AiSetupStep } from "../setup/api";
 import { pressRowAction, renderSections } from "../space/sections.test-helper";
-import { useAiModelsRubric, useAiModelsSections } from "./AiModelsSettings";
+import { useAiModelsSections } from "./AiModelsSettings";
 import type { AiProviders, FeatureStatus, LearnedModel, LocalModels, ModuleProviders } from "./api";
 
 function feature(capability: string, extra: Partial<FeatureStatus> = {}): FeatureStatus {
@@ -581,9 +581,4 @@ it("montre où tourne l’IA, ce qu’elle fait et la place prise ; le détail p
   expect(screen.queryByText("Source des modèles")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Avancé" }));
   expect(await screen.findByRole("heading", { name: "Par module" })).toBeInTheDocument();
-});
-
-it("dit dans son état combien de fonctionnalités sont prêtes", async () => {
-  renderSections(useAiModelsRubric, "Modèles d’IA");
-  expect(await screen.findByText(/^\d+ fonctions? prêtes? sur \d+$/)).toBeInTheDocument();
 });

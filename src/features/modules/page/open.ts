@@ -1,18 +1,18 @@
 import type { ReactNode } from "react";
 import { create } from "zustand";
-import { SETTINGS_SECTION } from "../../../shell/navigationLayout";
 import { isCreator, useShell } from "../../../shell/store";
+import { openModuleSettings, openSettings } from "../../settings/open";
 import { useModules } from "../store";
 
 /**
  * Création = ce que le créateur crée ; Réglages = comment on utilise Alfred. La page Création n’a que le tableau de
- * bord de ses modules (`dashboard`). Les modules installés et proposés, les marketplaces, les skills, les comptes et
- * clés sont des rubriques de Réglages > Extensions (`plugins:<onglet>`), pour tous les profils.
+ * bord de ses modules (`dashboard`). Les modules installés (`modules`), les marketplaces et ce qu’ils proposent
+ * (`catalog`), les skills et les comptes sont dans les Réglages, pour tous les profils.
  */
 export type ModulesTab = "dashboard" | "modules" | "catalog" | "skills" | "accounts";
 
 interface ModulesPageState {
-  /** `dashboard` sur la page Création ; sinon la rubrique d’Extensions ouverte. */
+  /** `dashboard` sur la page Création ; sinon la vue des Réglages ouverte. */
   tab: ModulesTab;
   /** Module fait ici, ouvert sur la page Création. */
   opened: string | null;
@@ -24,7 +24,7 @@ interface ModulesPageState {
   accounts: string | null;
 }
 
-/** État de la page Création et des rubriques d’Extensions : rubrique ouverte, élément ouvert dans chacune. */
+/** État de la page Création et des vues des Réglages : vue ouverte, élément ouvert dans chacune. */
 export const useModulesPage = create<ModulesPageState>(() => ({
   tab: "dashboard",
   opened: null,
@@ -39,14 +39,16 @@ export const useModulesPage = create<ModulesPageState>(() => ({
 useModulesPage.subscribe((state, previous) => {
   if (state.tab === previous.tab) return;
   const kept = (tab: ModulesTab) => state.tab === tab;
+  // Un module proposé s’ouvre dans Découvrir, à côté des marketplaces.
+  const keepsOffer = kept("modules") || kept("catalog");
   const stale =
-    (!kept("modules") && state.offer !== null) ||
+    (!keepsOffer && state.offer !== null) ||
     (!kept("catalog") && state.catalog !== null) ||
     (!kept("skills") && state.skills !== null) ||
     (!kept("accounts") && state.accounts !== null);
   if (!stale) return;
   useModulesPage.setState({
-    ...(kept("modules") ? {} : { offer: null }),
+    ...(keepsOffer ? {} : { offer: null }),
     ...(kept("catalog") ? {} : { catalog: null }),
     ...(kept("skills") ? {} : { skills: null }),
     ...(kept("accounts") ? {} : { accounts: null }),
@@ -68,27 +70,31 @@ function isOwnModule(module: string): boolean {
   return found?.origin?.kind !== "marketplace";
 }
 
+/** Vue des Réglages de chaque liste. */
+const VIEW: Record<Exclude<ModulesTab, "dashboard">, string> = {
+  modules: "modules",
+  catalog: "modules:decouvrir",
+  skills: "skills",
+  accounts: "comptes",
+};
+
 /**
- * Ouvre l’endroit d’un élément. Une rubrique d’Extensions (`modules`, `catalog`, `skills`, `accounts`) s’ouvre dans
- * les Réglages ; `entry` y ouvre un marketplace, un skill (`space:<nom>`) ou un compte. Un module fait ici s’ouvre sur la
- * page Création (profil créateur) ; un module installé, sur sa page des Réglages.
+ * Ouvre l’endroit d’un élément. Une liste (`modules`, `catalog`, `skills`, `accounts`) s’ouvre dans les Réglages ;
+ * `entry` y ouvre un marketplace, un skill (`space:<nom>`) ou un compte. Un module fait ici s’ouvre sur la page Création
+ * (profil créateur) ; un module installé, sur sa page des Réglages.
  */
 export function openModules(options: { tab?: ModulesTab; module?: string; entry?: string } = {}) {
   const shell = useShell.getState();
-  const toSettings = (tab: string) => {
-    if (shell.view.kind !== "settings") shell.setView({ kind: "settings" });
-    shell.setActiveTab(SETTINGS_SECTION, tab);
-  };
   const tab = options.tab;
   if (tab && tab !== "dashboard") {
     useModulesPage.setState({ tab, ...(options.entry && tab !== "modules" ? { [tab]: options.entry } : {}) });
-    toSettings(`plugins:${tab}`);
+    openSettings(VIEW[tab]);
     return;
   }
   const module = options.module;
   const creator = isCreator(shell);
   if (module && !(creator && (tab === "dashboard" || isOwnModule(module)))) {
-    toSettings(`module:${module}`);
+    openModuleSettings(module);
     return;
   }
   if (!creator) return;
