@@ -88,13 +88,16 @@ pub struct ShowAction {
 #[serde(rename_all = "camelCase")]
 pub struct Show {
     pub label: String,
-    /// Petite ligne au-dessus du titre : de qui, quand (AP-90).
+    /// Petite ligne sous le titre : ce que les champs ne disent pas (AP-90, AP-124).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caption: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fields: Vec<Field>,
     /// Vide seulement avec une image.
     pub body: String,
+    /// Dossier du fichier montré : ses images s’y cherchent (AP-124).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
     /// Image à juger, par son chemin complet : une maquette, une capture (AP-57).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
@@ -454,6 +457,16 @@ fn array<'a>(args: &'a Value, key: &str) -> AppResult<Vec<&'a Value>> {
     }
 }
 
+/// Les champs de `show` qu’Alfred ne connaît pas : il les ignore, et le dit à l’agent.
+pub fn unknown(args: &Value) -> Vec<String> {
+    const KNOWN: [&str; 11] = ["label", "caption", "fields", "body", "base", "image", "marks", "sources", "action", "title", "id"];
+    let shows = args.get("items").and_then(Value::as_array).into_iter().flatten().filter_map(|item| item.get("show")?.as_object());
+    let mut found: Vec<String> = shows.flat_map(|show| show.keys()).filter(|key| !KNOWN.contains(&key.as_str())).map(|key| format!("`{key}`")).collect();
+    found.sort();
+    found.dedup();
+    found
+}
+
 fn show_of(value: &Value, only_read: bool) -> AppResult<Show> {
     let bounded = if only_read { fitted } else { bounded };
     if !value.is_object() {
@@ -471,7 +484,10 @@ fn show_of(value: &Value, only_read: bool) -> AppResult<Show> {
     if length(&body) > MAX_BODY {
         return Err(too_long(i18n::fr("Le corps du contenu (`show.body`)"), &body.chars().take(60).collect::<String>(), MAX_BODY));
     }
+    // Un champ sans valeur (un mail relevé sans « À ») ne montre rien : il part, le contenu reste.
     let fields = array(value, "fields")?;
+    let empty = |field: &&Value| field.get("value").is_none_or(|said| said.is_null() || said.as_str().is_some_and(|text| text.trim().is_empty()));
+    let fields: Vec<_> = fields.into_iter().filter(|field| !empty(field)).collect();
     if fields.len() > MAX_FIELDS {
         return Err(AppError::new(format!("Trop de champs dans `show.fields` : {} pour {MAX_FIELDS} au plus.", fields.len())));
     }
@@ -516,7 +532,8 @@ fn show_of(value: &Value, only_read: bool) -> AppResult<Show> {
             done: optional(str_field(action, "done"), i18n::fr("Le message après l’action (`show.action.done`)"), MAX_DONE)?,
         }),
     };
-    Ok(Show { label, caption, fields, body, image, mockup: None, marks, sources, action })
+    let base = str_field(value, "base").filter(|base| !base.is_empty()).map(str::to_string);
+    Ok(Show { label, caption, fields, body, base, image, mockup: None, marks, sources, action })
 }
 
 /// L’objet de la demande (`object`), tel que l’agent le décrit.
@@ -712,10 +729,10 @@ pub fn tool() -> Value {
                         "input": { "type": "object" } } });
     let show = json!({ "type": "object", "required": ["label"], "properties": {
                     "label": { "type": "string", "description": "Titre de la fenêtre." },
-                    "caption": { "type": "string", "maxLength": MAX_CAPTION, "description": "Petite ligne au-dessus du titre : « Claire Fournier, aujourd’hui à 16:52 », « Ta réponse à Claire, pas encore envoyée »." },
+                    "caption": { "type": "string", "maxLength": MAX_CAPTION, "description": "Petite ligne sous le titre, pour ce que `fields` ne dit pas : « Ta réponse à Claire, pas encore envoyée ». Ni l’expéditeur ni la date d’un mail : ils vont dans `fields`." },
                     "image": { "type": "string", "description": "Chemin complet d’une image à juger : la `capture` d’une maquette, une capture d’écran. `body` est alors facultatif." },
-                    "fields": { "type": "array", "items": { "type": "object", "properties": { "label": { "type": "string" }, "value": { "type": "string" } } } },
-                    "body": { "type": "string" },
+                    "fields": { "type": "array", "description": "Un champ par ligne, sans le répéter dans `body` ni `caption`. Un mail : « De », « À », « Cc », « Cci », « Date », « Objet », « Pièces jointes », avec les noms et adresses complets ; Alfred en fait l’en-tête. Un ticket : « État », « Responsable », « Échéance ».", "items": { "type": "object", "properties": { "label": { "type": "string" }, "value": { "type": "string" } } } },
+                    "body": { "type": "string", "description": "Le texte entier, en Markdown : titres, listes, tableaux, citations, code, liens, cases `- [ ]`, images locales `![](/chemin/plan.png)`. Le HTML brut écrit dedans ne se montre pas. Un mail passe tel quel, HTML compris : il garde son texte d’origine ; Alfred replie la signature et les messages cités, sans rien retirer." },
                     "marks": { "type": "array", "items": { "type": "object", "required": ["text"], "properties": { "text": { "type": "string" }, "source": { "type": "string" } } } },
                     "sources": { "type": "array", "items": { "type": "string" } },
                     "action": { "type": "object", "required": ["label"], "properties": {
@@ -730,12 +747,12 @@ pub fn tool() -> Value {
         // Une ligne de l’aide courte pour la pastille : `ask_user` et les activités (AP-10).
         "group": "pastille",
         "description": format!(
-            "Annonce un contenu que l’utilisateur ouvre en grand quand il veut, ou lui pose une question courte, dans la pastille d’Alfred, près de l’heure, sans qu’il ouvre la fenêtre. {} Le texte entier dans un fichier : `--show @mail.txt`. Montrer n’attend rien : dans un script ou une automatisation, `await api.alfred.ask_user({{ question: \"<titre>\", show: {{ label, caption, body }} }})`, une liste de `show` pour plusieurs contenus ; le script continue, et une notification garde « Ouvrir ». Une question : la réponse arrive plus tard dans cette conversation, comme un message : termine ton tour juste après. En ligne de commande, les choix se répètent, sans JSON : `alfred ask_user \"Question ?\" --choices \"Oui\" --choices \"Non\"` ; avec `items`, `actions` ou `show`, écris l’objet dans un fichier et passe `--json @fichier`. Une question à la fois ; les suivantes attendent. Au choix : des éléments numérotés (`items`, {MAX_ITEMS} au plus : titre ≤ {MAX_TITLE}, détail ≤ {MAX_DETAIL}, étiquette d’état ≤ {MAX_LABEL}) ou des choix courts (`choices`, {MAX_CHOICES} au plus, ≤ {MAX_LABEL} caractères), et des boutons (`actions`, {MAX_ACTIONS} au plus, ≤ {MAX_LABEL} caractères, des verbes : « Lance le 1 », « Plus tard »). Question ≤ {MAX_QUESTION} caractères, sans répéter ton nom. Un texte trop long est refusé : reformule, ne coupe pas. Le détail d’un élément va dans `show` : un contenu montré en grand (« Montre-moi ») avec `label` (son titre), `caption` (de qui, quand), `fields` (« À », « Objet »), `body`, `marks` (passages du corps repris de la mémoire, avec leur source), `sources`, et `action` (`label` « Envoyer », `irreversible`, `done` « Envoyé à Paul »). Pour montrer un mail, un ticket ou un document, même sans rien à valider, pose une question sans `actions`, avec un élément et son `show` par contenu : chacun a sa fenêtre au centre de l’écran, sur fond flouté, sans bouton ; l’utilisateur dit ou écrit la suite. Un contenu par fenêtre : un mail et ta réponse sont deux éléments. `together` les pose côte à côte (le mail et ta réponse, un mail et l’agenda ; 3 au plus). Une suite (des photos, les pages d’un document, plus de 3 contenus) : un élément par photo ou par page, {MAX_SHOWS} au plus, sans `together` ; Alfred la montre en présentation, un élément en grand, et l’utilisateur dit « suivant », « la 4 », « la photo de Boris ». L’utilisateur demande un contenu de plus : redonne aussi ceux qu’il regardait. Rien à demander : une phrase sans « ? ». Une maquette ou une capture se montre en grand par `show.image`, son chemin complet ; pour une maquette (`alfred mockup`), omets `action` : Alfred met « Valider », et l’accord permet `place_page`. `object` montre la chose en jeu, qui dépasse de la question, et choisit le geste joué au oui (le bouton `primary`, ou l’`action` du contenu) : `send` (une lettre : `caption` « À Claire Fournier », `body`), `change` (`caption`, `before`, `after` : « 14 200 € », « 12 400 € »), `place` (un rendez-vous : `caption` « Février », `days` 1 à {MAX_DAYS} cases « L 15 », `at` le rang de la case, `slot` « 9 h », `busy` les cases prises), `file` (ranger un document : `title`), `launch` (`caption`, `steps` {MAX_STEPS} au plus), `confirm` pour tout le reste (`caption`, `title`) ; `done` est ce qu’Alfred dit alors. Un envoi proposé par `show.action` a sa lettre sans `object`. Tout envoi ou changement chez un service (mail, ticket, message) se propose ainsi et attend l’accord : n’agis qu’après la réponse « Accord : … ». Prépare-le : `run`, dans l’`action` du contenu, un bouton ou un choix, dit la commande ou le script gardé qui le fait (`\"run\": {{\"command\": [\"gog\", \"gmail\", \"send\", \"--to\", \"{{{{À}}}}\", \"--subject\", \"{{{{Objet}}}}\", \"--body-file\", \"{{{{bodyFile}}}}\"]}}`). Chaque destinataire, copie, objet, pièce jointe (son nom) et numéro de la commande est dans `show.fields`, et chaque champ montré est dans la commande ; sinon rien n’est préparé, et tu agis après l’accord. Un identifiant (message, fil) s’écrit tel quel dans la commande, sans le montrer. Alfred le lance dès l’accord, une seule fois, avec tes droits, et avec ce qui est montré ; ton fil en garde la trace. S’il échoue, tu reçois l’erreur et tu reprends la main.",
+            "Annonce un contenu que l’utilisateur ouvre en grand quand il veut, ou lui pose une question courte, dans la pastille d’Alfred, près de l’heure, sans qu’il ouvre la fenêtre. {} Le plus simple : un titre et du Markdown, rien d’autre à remplir, `alfred ask_user \"Bilan\" --show bilan.md`, avec un fichier comme `# Bilan`, `| Lot | Coût |`, `- [x] Fait`, `![Plan](plan.png)`. Le fichier évite les guillemets et les retours à la ligne abîmés par le terminal ; un script donne aussi son chemin (`show: \"/chemin/bilan.md\"`) ou le texte. `fields` sert seulement à un mail, un ticket ou un envoi. Le texte entier d’un mail dans un fichier : `--show @mail.txt`. Montrer n’attend rien : dans un script ou une automatisation, `await api.alfred.ask_user({{ question: \"<titre>\", show: {{ label, caption, body }} }})`, une liste de `show` pour plusieurs contenus ; le script continue, et une notification garde « Ouvrir ». Une question : la réponse arrive plus tard dans cette conversation, comme un message : termine ton tour juste après. En ligne de commande, les choix se répètent, sans JSON : `alfred ask_user \"Question ?\" --choices \"Oui\" --choices \"Non\"` ; avec `items`, `actions` ou `show`, écris l’objet dans un fichier et passe `--json @fichier`. Une question à la fois ; les suivantes attendent. Au choix : des éléments numérotés (`items`, {MAX_ITEMS} au plus : titre ≤ {MAX_TITLE}, détail ≤ {MAX_DETAIL}, étiquette d’état ≤ {MAX_LABEL}) ou des choix courts (`choices`, {MAX_CHOICES} au plus, ≤ {MAX_LABEL} caractères), et des boutons (`actions`, {MAX_ACTIONS} au plus, ≤ {MAX_LABEL} caractères, des verbes : « Lance le 1 », « Plus tard »). Question ≤ {MAX_QUESTION} caractères, sans répéter ton nom. Un texte trop long est refusé : reformule, ne coupe pas. Le détail d’un élément va dans `show` : un contenu montré en grand (« Montre-moi ») avec `label` (son titre), `fields` (pour un mail : « De », « À », « Cc », « Date », « Pièces jointes »), `caption` (une précision, facultative), `body`, `marks` (passages du corps repris de la mémoire, avec leur source), `sources`, et `action` (`label` « Envoyer », `irreversible`, `done` « Envoyé à Paul »). Pour montrer un mail, un ticket ou un document, même sans rien à valider, pose une question sans `actions`, avec un élément et son `show` par contenu : il se lit au centre de l’écran, sur fond flouté, sans bouton ; l’utilisateur dit ou écrit la suite. Un contenu par élément : un mail et ta réponse en sont deux. `together` les lit ensemble : une réponse à valider est au centre, le mail d’origine sur une ligne au-dessus ; sinon côte à côte (un mail et l’agenda ; 3 au plus). Une suite (des mails, des photos, les pages d’un document) : un élément par mail, photo ou page, {MAX_SHOWS} au plus, sans `together` ; des textes ont leur liste à gauche, des images se montrent une à une, et l’utilisateur dit « suivant », « le 4 », « celui de Paul ». L’utilisateur demande un contenu de plus : redonne aussi ceux qu’il regardait. Rien à demander : une phrase sans « ? ». Une maquette ou une capture se montre en grand par `show.image`, son chemin complet ; pour une maquette (`alfred mockup`), omets `action` : Alfred met « Valider », et l’accord permet `place_page`. `object` montre la chose en jeu, qui dépasse de la question, et choisit le geste joué au oui (le bouton `primary`, ou l’`action` du contenu) : `send` (une lettre : `caption` « À Claire Fournier », `body`), `change` (`caption`, `before`, `after` : « 14 200 € », « 12 400 € »), `place` (un rendez-vous : `caption` « Février », `days` 1 à {MAX_DAYS} cases « L 15 », `at` le rang de la case, `slot` « 9 h », `busy` les cases prises), `file` (ranger un document : `title`), `launch` (`caption`, `steps` {MAX_STEPS} au plus), `confirm` pour tout le reste (`caption`, `title`) ; `done` est ce qu’Alfred dit alors. Un envoi proposé par `show.action` a sa lettre sans `object`. Tout envoi ou changement chez un service (mail, ticket, message) se propose ainsi et attend l’accord : n’agis qu’après la réponse « Accord : … ». Prépare-le : `run`, dans l’`action` du contenu, un bouton ou un choix, dit la commande ou le script gardé qui le fait (`\"run\": {{\"command\": [\"gog\", \"gmail\", \"send\", \"--to\", \"{{{{À}}}}\", \"--subject\", \"{{{{Objet}}}}\", \"--body-file\", \"{{{{bodyFile}}}}\"]}}`). Chaque destinataire, copie, objet, pièce jointe (son nom) et numéro de la commande est dans `show.fields`, et chaque champ montré est dans la commande ; sinon rien n’est préparé, et tu agis après l’accord. Un identifiant (message, fil) s’écrit tel quel dans la commande, sans le montrer. Alfred le lance dès l’accord, une seule fois, avec tes droits, et avec ce qui est montré ; ton fil en garde la trace. S’il échoue, tu reçois l’erreur et tu reprends la main.",
             super::tell::WHICH,
         ),
         "inputSchema": { "type": "object", "required": ["question"], "additionalProperties": false, "properties": {
             "question": { "type": "string", "maxLength": MAX_QUESTION },
-            "show": { "oneOf": [{ "type": "string" }, { "type": "object" }, { "type": "array" }], "description": "Le contenu à montrer, sans passer par `items` : le texte entier, le chemin d’une image, `@fichier`, ou `{ label, caption, fields, body, image }` ; une liste en montre plusieurs. `question` en est le titre." },
+            "show": { "oneOf": [{ "type": "string" }, { "type": "object" }, { "type": "array" }], "description": "Le contenu à montrer, sans passer par `items` : le texte entier en Markdown, le chemin d’un fichier `.md` ou d’une image, `@fichier`, ou `{ label, caption, fields, body, image }` ; une liste en montre plusieurs. `question` en est le titre." },
             "openNow": { "type": "boolean", "description": "Sans effet : Alfred annonce toujours `show`, l’utilisateur l’ouvre en grand." },
             "context": { "type": "string", "maxLength": MAX_CONTEXT, "description": "Après ton nom dans la carte : « 2 nouveaux tickets »." },
             "items": { "type": "array", "maxItems": MAX_SHOWS, "description": format!("{MAX_ITEMS} au plus ; jusqu’à {MAX_SHOWS} si tous portent `show` et qu’il n’y a pas de boutons (une suite à parcourir)."), "items": { "type": "object", "required": ["title"], "properties": {
@@ -746,7 +763,7 @@ pub fn tool() -> Value {
                     "label": { "type": "string", "maxLength": MAX_LABEL },
                     "tone": { "enum": ["neutral", "info", "success", "warning", "danger"] } } }] },
                 "show": show } } },
-            "together": { "type": "boolean", "description": "Contenus à lire ensemble : côte à côte. Sinon, l’un après l’autre." },
+            "together": { "type": "boolean", "description": "Contenus à lire ensemble : un mail et sa réponse, ou 3 au plus côte à côte. Sinon, une suite." },
             "choices": { "type": "array", "maxItems": MAX_CHOICES, "items": { "oneOf": [
                 { "type": "string" },
                 { "type": "object", "required": ["label"], "properties": {
@@ -1121,6 +1138,26 @@ pub fn interpret_preview(text: &str, action_label: Option<&str>) -> SpokenPrevie
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Un script montre ce qu’il a relevé : une valeur absente ne fait pas perdre le mail (AP-124).
+    #[test]
+    fn a_field_without_a_value_is_left_out() {
+        let fields = json!([{ "label": "De", "value": "Paul" }, { "label": "À" }, { "label": "Cc", "value": null }, { "label": "Date", "value": " " }]);
+        let question = ask(json!({ "question": "Mail de Paul", "items": [{ "title": "Devis", "show": { "label": "Devis", "fields": fields, "body": "Bonjour" } }] })).unwrap();
+        let shown = question.items[0].show.as_ref().unwrap();
+        assert_eq!(shown.fields.iter().map(|field| field.label.as_str()).collect::<Vec<_>>(), ["De"]);
+    }
+
+    /// Un champ inconnu ne bloque rien : il est ignoré, et l’agent l’apprend (AP-124).
+    #[test]
+    fn unknown_fields_of_a_show_are_named() {
+        let args = serde_json::json!({ "question": "Bilan", "items": [
+            { "title": "Un", "show": { "label": "Un", "body": "Texte", "format": "md", "html": "<p>" } },
+            { "title": "Deux", "show": { "body": "Texte", "base": "/tmp", "format": "md" } },
+        ] });
+        assert_eq!(unknown(&args), ["`format`", "`html`"]);
+        assert!(unknown(&serde_json::json!({ "question": "Oui ?", "choices": ["Oui"] })).is_empty());
+    }
 
     fn ask(args: Value) -> AppResult<Question> {
         parse(&args, "conv", "Alfred", 0)
