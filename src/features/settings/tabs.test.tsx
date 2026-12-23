@@ -13,6 +13,7 @@ vi.hoisted(() => {
   })) as unknown as typeof window.matchMedia;
 });
 
+import type { ResolvedPage } from "../../lib/types";
 import { SETTINGS_SECTION } from "../../shell/navigationLayout";
 import { SettingsModal } from "../../shell/SettingsModal";
 import { useShell } from "../../shell/store";
@@ -190,4 +191,37 @@ it("met à jour la rubrique ouverte, et ne passe pas une saisie d’une rubrique
   act(() => useShell.getState().setActiveTab(SETTINGS_SECTION, "deux"));
   expect(screen.getByRole("switch", { name: "Interrupteur Deuxième" })).not.toBeChecked();
   expect(screen.getByRole("textbox", { name: "Nom" })).toHaveValue("");
+});
+
+it("une page de module garde son icône, et sa description se lit dans le « ? » de son titre", async () => {
+  const user = userEvent.setup();
+  const page = (id: string, more: Partial<ResolvedPage>) =>
+    ({
+      reference: `caisse/${id}`,
+      module: "caisse",
+      id,
+      title: id,
+      description: "",
+      missing: true,
+      ...more,
+    }) as ResolvedPage;
+  const pages = [
+    page("comptes", { title: "Comptes", icon: "wallet", description: "Compte et rythme des relevés." }),
+    page("divers", { title: "Divers" }),
+  ];
+  render(<SettingsModal tabs={liveTabs([])} pages={pages} onClose={() => {}} />);
+  const menu = screen.getByRole("navigation", { name: "Rubriques des réglages" });
+  const entry = (name: string) => within(menu).getByRole("button", { name });
+  expect(entry("Comptes").querySelector(".lucide-wallet")).toBeInTheDocument();
+  expect(entry("Divers").querySelector(".lucide-file-text")).toBeInTheDocument();
+
+  await user.click(entry("Comptes"));
+  const header = (await screen.findByRole("heading", { level: 2, name: "Comptes" })).closest("header") as HTMLElement;
+  expect(header.querySelector(".lucide-wallet")).toBeInTheDocument();
+  // Pas de phrase sous le titre (D-810) : le « ? » la donne.
+  expect(within(header).queryByText("Compte et rythme des relevés.")).not.toBeInTheDocument();
+  expect(within(header).getByRole("button", { name: "Compte et rythme des relevés." })).toBeInTheDocument();
+  await user.click(entry("Divers"));
+  const plain = (await screen.findByRole("heading", { level: 2, name: "Divers" })).closest("header") as HTMLElement;
+  expect(within(plain).queryByRole("button")).not.toBeInTheDocument();
 });
