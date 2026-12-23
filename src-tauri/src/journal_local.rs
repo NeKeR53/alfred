@@ -1,0 +1,181 @@
+//! Journal local d’Alfred : `alfred.log`, à côté de `panics.log` (`~/Library/Logs/app.alfred.desktop` sur un Mac). Il
+//! dit quand Alfred a démarré, s’est fermé ou s’est arrêté sans se fermer, et quelles pannes ont eu lieu entre-temps.
+//!
+//! Aucun contenu privé : les messages du code citent des chemins, des noms, des réponses de services. Le journal n’en
+//! écrit donc jamais le texte, seulement son lieu dans le code (`alfred_lib::marketplace:927`, fixé à la compilation,
+//! relu avec la version d’Alfred) et le numéro d’erreur du système. Il reste sur l’ordinateur.
+//!
+//! Borné : deux fichiers de 512 Ko au plus, et une même ligne du code au plus une fois par minute, avec son compte.
+
+use std::collections::HashMap;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use log::{Level, LevelFilter, Log, Metadata, Record};
+
+const FILE: &str = "alfred.log";
+const OLDER: &str = "alfred.1.log";
+const MAX_BYTES: u64 = 512 * 1024;
+const REPEAT: Duration = Duration::from_secs(60);
+const OPENED: &str = "démarrage";
+const CLOSED: &str = "fermeture";
+
+static JOURNAL: OnceLock<Journal> = OnceLock::new();
+
+struct Journal {
+    path: PathBuf,
+    max: u64,
+    /// Dernière écriture de chaque ligne du code, et ses répétitions tues depuis.
+    seen: Mutex<HashMap<(&'static str, u32), (Instant, u32)>>,
+}
+
+/// Ouvre le journal. Rien ici n’empêche Alfred de démarrer : sans journal, il tourne comme avant.
+pub fn install(log_dir: &Path) {
+    let journal = JOURNAL.get_or_init(|| Journal::new(log_dir, MAX_BYTES));
+    journal.opened();
+    if log::set_logger(journal).is_ok() {
+        log::set_max_level(LevelFilter::Info);
+    }
+}
+
+/// Alfred se ferme normalement.
+pub fn closed() {
+    if let Some(journal) = JOURNAL.get() {
+        journal.write(CLOSED);
+    }
+}
+
+impl Journal {
+    fn new(log_dir: &Path, max: u64) -> Self {
+        Self { path: log_dir.join(FILE), max, seen: Mutex::default() }
+    }
+
+    fn opened(&self) {
+        let before = std::fs::read_to_string(&self.path).unwrap_or_default();
+        let last = before.lines().rev().find_map(|line| [OPENED, CLOSED].into_iter().find(|mark| line.contains(mark)));
+        if last == Some(OPENED) {
+            self.write("la fois d’avant, Alfred s’est arrêté sans se fermer");
+        }
+        self.write(&format!("{OPENED} d’Alfred {} ({} {})", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH));
+    }
+
+    /// Une panne du journal est ignorée : la noter l’appellerait à nouveau.
+    fn write(&self, entry: &str) {
+        if let Some(dir) = self.path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if std::fs::metadata(&self.path).is_ok_and(|file| file.len() >= self.max) {
+            let _ = std::fs::rename(&self.path, self.path.with_file_name(OLDER));
+        }
+        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&self.path) {
+            let line = format!("{} {entry}\n", chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f %z"));
+            let _ = file.write_all(line.as_bytes());
+        }
+    }
+}
+
+/// `os error 28` dans le texte d’une erreur : un nombre, donc rien de privé.
+fn system_code(message: &str) -> Option<i32> {
+    let (_, after) = message.rsplit_once("(os error ")?;
+    after.split_once(')')?.0.parse().ok()
+}
+
+impl Log for Journal {
+    fn enabled(&self, metadata: &Metadata<'_>) -> bool {
+        // Les bibliothèques n’y disent que leurs pannes.
+        metadata.level() <= Level::Warn || (metadata.level() == Level::Info && metadata.target().starts_with("alfred_lib"))
+    }
+
+    fn log(&self, record: &Record<'_>) {
+        if !self.enabled(record.metadata()) {
+            return;
+        }
+        // `_static` : un lieu écrit à la compilation, jamais un texte composé pendant l’exécution.
+        let place = (record.module_path_static().unwrap_or("?"), record.line().unwrap_or_default());
+        let code = system_code(&record.args().to_string());
+        let mut seen = self.seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let silent = match seen.get_mut(&place) {
+            Some((at, silent)) if at.elapsed() < REPEAT => {
+                *silent += 1;
+                return;
+            }
+            Some((_, silent)) => *silent,
+            None => 0,
+        };
+        seen.insert(place, (Instant::now(), 0));
+        let level = match record.level() {
+            Level::Error => "erreur",
+            Level::Warn => "alerte",
+            _ => "info",
+        };
+        let mut entry = format!("{level} {}:{}", place.0, place.1);
+        if let Some(code) = code {
+            entry.push_str(&format!(" (erreur système {code})"));
+        }
+        if silent > 0 {
+            entry.push_str(&format!(" (et {silent} fois depuis la dernière)"));
+        }
+        self.write(&entry);
+    }
+
+    fn flush(&self) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn note(journal: &Journal, level: Level, module: &'static str, line: u32, message: &str) {
+        journal.log(&Record::builder().level(level).target(module).module_path_static(Some(module)).line(Some(line)).args(format_args!("{message}")).build());
+    }
+
+    fn read(dir: &Path) -> String {
+        std::fs::read_to_string(dir.join(FILE)).unwrap()
+    }
+
+    #[test]
+    fn a_failure_is_noted_without_its_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let journal = Journal::new(dir.path(), MAX_BYTES);
+        let message = "dossier non supprimé (/Users/alice/Secret) : No space left on device (os error 28)";
+        note(&journal, Level::Warn, "alfred_lib::best_effort", 45, message);
+        note(&journal, Level::Error, "alfred_lib::jobs", 286, "tâche « Paie de Bob » (os error de Bob)");
+        note(&journal, Level::Info, "hyper::client", 12, "bavardage");
+        let text = read(dir.path());
+        let lines: Vec<_> = text.lines().map(|line| line.splitn(4, ' ').nth(3).unwrap()).collect();
+        assert_eq!(lines, ["alerte alfred_lib::best_effort:45 (erreur système 28)", "erreur alfred_lib::jobs:286"]);
+    }
+
+    /// Une boucle en panne ne chasse pas le reste du journal, et il ne grossit jamais sans fin.
+    #[test]
+    fn the_journal_stays_small() {
+        let dir = tempfile::tempdir().unwrap();
+        let journal = Journal::new(dir.path(), 2_000);
+        for _ in 0..1_000 {
+            note(&journal, Level::Error, "alfred_lib::jobs", 286, "en boucle");
+        }
+        assert_eq!(read(dir.path()).lines().count(), 1);
+        for line in 0..1_000 {
+            note(&journal, Level::Error, "alfred_lib::jobs", line, "partout");
+        }
+        let total: u64 = std::fs::read_dir(dir.path()).unwrap().map(|file| file.unwrap().metadata().unwrap().len()).sum();
+        assert!(total < 2 * 2_000 + 200, "{total}");
+        assert!(read(dir.path()).contains("alfred_lib::jobs:999"), "les dernières lignes restent");
+    }
+
+    #[test]
+    fn a_session_that_never_closed_is_said_at_the_next_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let journal = Journal::new(dir.path(), MAX_BYTES);
+        journal.opened();
+        assert!(!read(dir.path()).contains("sans se fermer"));
+        journal.write(CLOSED);
+        journal.opened();
+        assert!(!read(dir.path()).contains("sans se fermer"));
+        note(&journal, Level::Error, "alfred_lib::jobs", 1, "");
+        journal.opened();
+        assert_eq!(read(dir.path()).matches("sans se fermer").count(), 1);
+    }
+}

@@ -57,6 +57,7 @@ mod git_network;
 mod harness_commands;
 mod hex;
 mod jobs;
+mod journal_local;
 mod kept_scripts;
 mod learned;
 mod libraries;
@@ -377,6 +378,7 @@ pub fn run() {
             // D’abord : une panique plus tard laisse une trace (en release, elle ferme Alfred sans message).
             if let Ok(log_dir) = app.path().app_log_dir() {
                 panics::install(&log_dir);
+                journal_local::install(&log_dir);
             }
             // Avant tout chargement de page : aucun document de la fenêtre n’a WebRTC.
             if let Some(window) = app.get_webview_window("main") {
@@ -484,6 +486,7 @@ pub fn run() {
             tauri::RunEvent::Exit => {
                 agents::shutdown();
                 python::kernel::kernels().stop_all("Alfred se ferme.");
+                journal_local::closed();
             }
             // Clic sur l’icône du Dock : la fenêtre principale revient, même cachée (AP-1).
             #[cfg(target_os = "macos")]
