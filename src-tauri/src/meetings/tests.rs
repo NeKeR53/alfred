@@ -23,6 +23,12 @@ fn state() -> (tempfile::TempDir, Arc<AppState>) {
     (dir, state)
 }
 
+/// Une voix connue, pour les essais d’autres modules.
+pub(crate) fn remember_voice(state: &AppState, name: &str) {
+    let voice = store::Voice { id: name.into(), name: name.into(), embedding: vec![1.0, 0.0], samples: 1, source_meeting: None, source_speaker: None };
+    store::save_voice(&db(state).unwrap(), &voice).unwrap();
+}
+
 fn tone(seconds: f32) -> Vec<f32> {
     (0..(seconds * 16_000.0) as usize).map(|i| 0.2 * (i as f32 * 0.07).sin()).collect()
 }

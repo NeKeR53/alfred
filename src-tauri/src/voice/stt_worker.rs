@@ -12,7 +12,7 @@ use std::sync::{mpsc, Arc, Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 use transcribe_cpp::{
-    init_backends_with, Backend, BackendMask, CancelToken, Error, Model, RunOptions, SessionOptions,
+    init_backends_with, Backend, BackendMask, CancelToken, Error, Feature, Model, RunOptions, SessionOptions,
 };
 
 /// Premier argument qui fait de l'exécutable le processus de dictée ; suivent le modèle, puis `gpu` ou `cpu`.
@@ -23,7 +23,14 @@ const MAX_SAMPLES: usize = 16_000 * 3600;
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Request {
-    Run { id: u64, language: String, samples: usize },
+    /// `names` : les noms à savoir écrire (`names.rs`), si le modèle les accepte sans ralentir.
+    Run {
+        id: u64,
+        language: String,
+        samples: usize,
+        #[serde(default)]
+        names: Vec<String>,
+    },
     /// La réponse n'intéresse plus personne : le calcul s'arrête dès que possible.
     Cancel { id: u64 },
 }
@@ -77,6 +84,15 @@ struct Cancels {
     ids: HashSet<u64>,
 }
 
+/// Un audio à transcrire.
+#[derive(Debug, PartialEq)]
+struct Job {
+    id: u64,
+    language: String,
+    names: Vec<String>,
+    samples: Vec<f32>,
+}
+
 /// Le processus de dictée, jusqu'à la fin de son entrée. Rend le code de sortie.
 pub fn main(args: Vec<std::ffi::OsString>) -> i32 {
     let Some(path) = args.first() else { return 2 };
@@ -97,17 +113,19 @@ pub fn main(args: Vec<std::ffi::OsString>) -> i32 {
         Err(error) => return fatal(error),
     };
     let languages = model.capabilities().map(|capabilities| capabilities.languages).unwrap_or_default();
+    // Parakeet seul : mesuré, vocabulaire ou texte soufflé doublent presque le temps de Whisper ; Parakeet n'en perd pas.
+    let takes_names = model.arch() == "parakeet" && model.supports(Feature::Vocabulary);
     send(&Reply::Ready { backend: model.backend() });
 
     let cancels = Arc::new(Mutex::new(Cancels::default()));
-    let (queue, jobs) = mpsc::channel::<(u64, String, Vec<f32>)>();
+    let (queue, jobs) = mpsc::channel::<Job>();
     let seen = Arc::clone(&cancels);
     std::thread::spawn(move || {
         read_requests(BufReader::new(std::io::stdin()), &seen, &queue);
         // Alfred est parti : rien ne doit finir pour lui.
         quit();
     });
-    for (id, language, samples) in jobs {
+    for Job { id, language, names, samples } in jobs {
         let token = CancelToken::new();
         {
             let mut cancels = cancels.lock().unwrap_or_else(PoisonError::into_inner);
@@ -117,8 +135,8 @@ pub fn main(args: Vec<std::ffi::OsString>) -> i32 {
             cancels.running = Some((id, token.clone()));
         }
         session.set_cancel_token(&token);
-        // Ni vocabulaire ni texte soufflé : mesuré, l'un comme l'autre doublent presque le temps de Whisper.
-        let options = RunOptions { language: hint(&language, &languages), ..Default::default() };
+        let vocabulary = if takes_names { names } else { Vec::new() };
+        let options = RunOptions { language: hint(&language, &languages), vocabulary, ..Default::default() };
         let result = session.run(&samples, &options);
         cancels.lock().unwrap_or_else(PoisonError::into_inner).running = None;
         match result {
@@ -139,7 +157,7 @@ fn hint(language: &str, known: &[String]) -> Option<String> {
 }
 
 /// Lit les demandes jusqu'à la fin de l'entrée ou une demande illisible.
-fn read_requests(mut input: impl BufRead, cancels: &Mutex<Cancels>, queue: &mpsc::Sender<(u64, String, Vec<f32>)>) {
+fn read_requests(mut input: impl BufRead, cancels: &Mutex<Cancels>, queue: &mpsc::Sender<Job>) {
     let mut line = String::new();
     loop {
         line.clear();
@@ -147,13 +165,13 @@ fn read_requests(mut input: impl BufRead, cancels: &Mutex<Cancels>, queue: &mpsc
             return;
         }
         match serde_json::from_str(&line) {
-            Ok(Request::Run { id, language, samples }) if samples <= MAX_SAMPLES => {
+            Ok(Request::Run { id, language, samples, names }) if samples <= MAX_SAMPLES => {
                 let mut bytes = vec![0u8; samples * 4];
                 if input.read_exact(&mut bytes).is_err() {
                     return;
                 }
-                let pcm = bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
-                if queue.send((id, language, pcm)).is_err() {
+                let samples = bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+                if queue.send(Job { id, language, names, samples }).is_err() {
                     return;
                 }
             }
@@ -184,7 +202,7 @@ mod tests {
 
     #[test]
     fn requests_carry_their_audio_and_cancels_are_kept() {
-        let mut input = b"{\"op\":\"run\",\"id\":1,\"language\":\"fr\",\"samples\":2}\n".to_vec();
+        let mut input = b"{\"op\":\"run\",\"id\":1,\"language\":\"fr\",\"samples\":2,\"names\":[\"Siobhan\"]}\n".to_vec();
         input.extend(0.5f32.to_le_bytes());
         input.extend((-1.0f32).to_le_bytes());
         input.extend(b"{\"op\":\"cancel\",\"id\":2}\n");
@@ -192,7 +210,7 @@ mod tests {
         let (queue, jobs) = mpsc::channel();
         read_requests(&input[..], &cancels, &queue);
         drop(queue);
-        assert_eq!(jobs.recv().unwrap(), (1, "fr".to_string(), vec![0.5, -1.0]));
+        assert_eq!(jobs.recv().unwrap(), Job { id: 1, language: "fr".into(), names: vec!["Siobhan".into()], samples: vec![0.5, -1.0] });
         assert!(jobs.recv().is_err());
         assert!(cancels.lock().unwrap().ids.contains(&2));
     }

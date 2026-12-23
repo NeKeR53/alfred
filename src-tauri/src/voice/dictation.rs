@@ -154,7 +154,7 @@ impl Worker {
         self.alive.load(Ordering::SeqCst)
     }
 
-    async fn run(&self, samples: &[f32], language: &str) -> Result<String, Failure> {
+    async fn run(&self, samples: &[f32], language: &str, names: Vec<String>) -> Result<String, Failure> {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let (reply, answer) = oneshot::channel();
@@ -166,7 +166,7 @@ impl Worker {
             pending.insert(id, reply);
         }
         let _cancel = CancelOnDrop { id, worker: self };
-        let mut bytes = line(&Request::Run { id, language: language.into(), samples: samples.len() });
+        let mut bytes = line(&Request::Run { id, language: language.into(), samples: samples.len(), names });
         bytes.extend(samples.iter().flat_map(|sample| sample.to_le_bytes()));
         let _ = self.input.send(bytes);
         match timeout(REQUEST_TIMEOUT, answer).await {
@@ -197,6 +197,8 @@ pub struct LocalDictation {
     launch: Launch,
     model: PathBuf,
     language: String,
+    /// Les noms à savoir écrire (`names.rs`).
+    names: Mutex<Vec<String>>,
     worker: tokio::sync::Mutex<Option<Arc<Worker>>>,
     /// La carte graphique a fait tomber le moteur : le processeur seul, désormais.
     cpu_only: AtomicBool,
@@ -223,6 +225,7 @@ impl LocalDictation {
             launch,
             model: config.whisper_model.clone(),
             language: config.language.clone(),
+            names: Mutex::default(),
             worker: tokio::sync::Mutex::new(None),
             cpu_only: AtomicBool::new(false),
             closed: AtomicBool::new(false),
@@ -232,6 +235,11 @@ impl LocalDictation {
     /// Le fichier du modèle est-il là ? Dit tout de suite, sans rien charger.
     pub fn check(&self) -> Result<(), VoiceError> {
         if self.model.is_file() { Ok(()) } else { Err(VoiceError::ModelMissing(self.model.clone())) }
+    }
+
+    /// Les noms à savoir écrire, dès la prochaine transcription.
+    pub fn set_names(&self, names: Vec<String>) {
+        *self.names.lock().unwrap_or_else(PoisonError::into_inner) = names;
     }
 
     /// Charge le modèle s'il ne l'est pas encore.
@@ -268,10 +276,11 @@ impl LocalDictation {
 
     async fn transcribe_samples(&self, samples: Vec<f32>) -> Result<String, VoiceError> {
         let samples = audio::pad_short(&samples);
+        let names = self.names.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let mut reason = String::new();
         for _ in 0..2 {
             let worker = self.ready().await?;
-            match worker.run(&samples, &self.language).await {
+            match worker.run(&samples, &self.language, names.clone()).await {
                 Ok(text) => return Ok(clean_transcript(&text)),
                 Err(Failure::Refused(message)) => return Err(VoiceError::Transcription(message)),
                 Err(Failure::Crashed(message)) => {
@@ -367,10 +376,12 @@ pub(super) mod tests {
     #[tokio::test]
     async fn one_process_serves_every_dictation() {
         let dir = tempfile::tempdir().unwrap();
-        let dictation = fake(dir.path(), "", "say(kind='text', id=request['id'], text=' %s %d ' % (request['language'], request['samples']))");
+        let dictation = fake(dir.path(), "", "say(kind='text', id=request['id'], text=' %s %d %s ' % (request['language'], request['samples'], ' '.join(request['names'])))");
         assert_eq!(dictation.transcribe_samples(vec![0.0; 32_000]).await.unwrap(), "fr 32000");
         assert_eq!(dictation.transcribe_samples(vec![0.0; 40_000]).await.unwrap(), "fr 40000");
         assert_eq!(launches(dir.path()), ["gpu"]);
+        dictation.set_names(vec!["Siobhan".into()]);
+        assert_eq!(dictation.transcribe_samples(vec![0.0; 40_000]).await.unwrap(), "fr 40000 Siobhan");
         dictation.shutdown().await;
         assert!(matches!(dictation.transcribe_samples(vec![0.0; 32_000]).await, Err(VoiceError::Closed)));
     }

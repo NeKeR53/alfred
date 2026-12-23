@@ -12,6 +12,7 @@ pub(crate) mod dictation;
 pub(crate) mod elsewhere;
 mod engine;
 mod error;
+pub(crate) mod names;
 pub(crate) mod meeting_mic;
 mod resample;
 pub(crate) mod reply;
@@ -271,6 +272,13 @@ async fn services(state: &Arc<AppState>, config: &VoiceConfig) -> AppResult<Serv
     Ok((transcriber, speaker))
 }
 
+/// Relit les noms à savoir écrire, en arrière-plan : le micro s’ouvre sans les attendre, et la phrase se transcrit plus
+/// tard, quand ils sont là.
+fn refresh_names(state: &Arc<AppState>, engine: &Arc<VoiceEngine>) {
+    let (state, engine) = (state.clone(), engine.clone());
+    tokio::task::spawn_blocking(move || engine.set_names(names::known(&state)));
+}
+
 /// La dictée passe-t-elle par un service ?
 async fn remote_dictation(state: &Arc<AppState>) -> bool {
     crate::ai_providers::resolve(state, crate::ai_providers::Capability::Transcription)
@@ -410,6 +418,7 @@ pub(crate) async fn listen_start(state: &Arc<AppState>, who: &str) -> AppResult<
     }
     let engine = engine(state).await?;
     engine.check_dictation().map_err(voice_error)?;
+    refresh_names(state, &engine);
     // Une autre écoute a pu s’ouvrir pendant la construction du moteur.
     {
         let mut slot = voice()
@@ -587,6 +596,7 @@ pub(crate) async fn stream_open(state: &Arc<AppState>, who: &str) -> AppResult<S
     }
     let engine = engine(state).await?;
     engine.check_dictation().map_err(voice_error)?;
+    refresh_names(state, &engine);
     {
         let mut slot = voice().owner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         match slot.as_deref() {

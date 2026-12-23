@@ -248,11 +248,17 @@ fn add_notice(state: &AppState, id: &str, notice: &str) {
     changed(state, id);
 }
 
+/// Les noms des voix connues, pour que la dictée et les réunions sachent les écrire.
+pub fn voice_names(state: &AppState) -> AppResult<Vec<String>> {
+    Ok(store::voices(&*db(state)?)?.into_iter().map(|voice| voice.name).collect())
+}
+
 /// Le transcripteur local des réunions : le processus de dictée avec le modèle choisi dans Modèles d’IA.
 fn local_transcriber(state: &AppState, settings: &Settings) -> AppResult<Arc<dyn Transcriber>> {
     let (_, path) = transcription_model(state)?;
     let config = crate::voice::VoiceConfig { whisper_model: path, language: settings.language.clone(), ..Default::default() };
     let dictation = crate::voice::dictation::LocalDictation::new(&config).map_err(|error| AppError::new(error.to_string()))?;
+    dictation.set_names(crate::blocking::run(|| crate::voice::names::known(state)));
     Ok(Arc::new(Owned(Arc::new(dictation))))
 }
 
@@ -1910,4 +1916,4 @@ pub fn start(state: Arc<AppState>) {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
