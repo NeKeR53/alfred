@@ -12,7 +12,7 @@
 //!   étiquette d’intégrité « pas de lecture » ne vaut pas pour les fichiers (essais de la CI).
 //! - Poser une ACE demande le droit de changer les autorisations du dossier (WRITE_DAC), que l’utilisateur a sur ce qu’il
 //!   possède (son profil, ses projets). Un dossier d’un autre propriétaire ne peut pas être accordé : la session ne
-//!   s’ouvre pas et le dit. Un partage réseau n’arrête rien (AP-120) : aucune ACE n’y est posée, la session s’ouvre, et
+//!   s’ouvre pas et le dit. Un partage réseau n’arrête rien (AP-123) : aucune ACE n’y est posée, la session s’ouvre, et
 //!   Windows décide de l’accès. Jamais d’élévation, jamais de repli silencieux sans clôture.
 //! - Les ACE posées sont notées par agent (`<dossier du serveur>/enclos/<SID de l’agent>.json`, listes d’origine des
 //!   dossiers refusés dans `<SID>.refus.json`) : un dossier retiré perd la sienne à la session suivante.

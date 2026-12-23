@@ -415,7 +415,7 @@ le système, et plus seulement par les règles d’OpenCode.
       sans eux, le processus meurt à l’initialisation (0xC0000142).
     - Les commandes passent par PowerShell (`SHELL`) : Git Bash (msys) ne démarre pas sous un jeton restreint.
     - Un dossier qui ne peut pas être accordé arrête la session et le dit : « Ce dossier ne peut pas être accordé à
-      un agent limité : … » (dossier d’un autre compte, introuvable ; un lecteur réseau n’arrête rien, AP-120). Jamais d’élévation, jamais de
+      un agent limité : … » (dossier d’un autre compte, introuvable ; un lecteur réseau n’arrête rien, AP-123). Jamais d’élévation, jamais de
       repli sans clôture.
     - Pourquoi pas un AppContainer, essayé d’abord : mesuré dans la CI, OpenCode n’y démarre pas. Bun y échoue en
       EPERM sur `realpath` (`GetFinalPathNameByHandle` refusé, même sur `C:\Windows`) ; Windows y force `TEMP` et
@@ -1078,7 +1078,7 @@ L’agent peut aussi demander un dossier : `request_folder` (chemin, `write` fac
 Documents/Factures. J’y accède ? » dans la conversation et dans la pastille. Accord : le dossier s’ajoute à la fiche
 (en lecture seule sauf demande d’écriture), pour la session suivante. Un dossier qui ne peut pas être donné reçoit un
 message clair : chemin relatif ou absent, fichier, dossier réservé (dossier personnel entier, données d’Alfred,
-dossiers de l’espace), dossier d’un autre propriétaire, ou illisible. *Modifié par AP-120 : un lecteur réseau se donne.* Alfred et
+dossiers de l’espace), dossier d’un autre propriétaire, ou illisible. *Modifié par AP-123 : un lecteur réseau se donne.* Alfred et
 Builder ne changent pas : ni rubrique, ni `request_folder`.
 
 **Outils du cœur bornés.** `read_document`, `transcribe_audio` et `look_at_image` lisaient tout chemin absolu
@@ -1118,7 +1118,7 @@ dossiers… », ajout désactivé, enregistrement sans toucher aux dossiers.
 - OpenCode : la clôture Windows (jeton restreint, voir « OpenCode à parité ») est vérifiée dans la CI, pas sur un vrai
   poste ; le dossier d’un autre compte ne peut pas être accordé, et la session le dit.
 - Un dossier accordé vaut à la session suivante, pas dans la session en cours. *Modifié par AP-118 : au message suivant.*
-- *Levé par AP-120 :* lecteur réseau refusé à tous les agents sous Windows. Le refus « autre propriétaire » est
+- *Levé par AP-123 :* lecteur réseau refusé à tous les agents sous Windows. Le refus « autre propriétaire » est
   vérifié sous macOS et Linux seulement.
 - Le sélecteur de dossier est celui du système : il ne s’essaie pas dans Chrome (ajout vérifié par Vitest).
 - Les traces sont gardées par espace (500) ; le fil n’en montre que les 100 dernières.
@@ -3380,36 +3380,7 @@ la liste des dossiers. […] Si je lui donne un dossier, il faut qu’il l’ait
 - **Introuvable.** Le dossier reste dans la liste et le dit. Chacun se cherche à part, 3 secondes au plus
   (`roster.folders.missing`) : la liste s’affiche sans attendre.
 - **Un agent à fiche** ne se donne pas de dossier par `propose_agent` : la carte de `request_folder` reste. La réponse le dit.
-- **Lecteur réseau.** Refusé ici sous Windows ; levé par AP-120.
-
-### AP-120. Un lecteur réseau se donne comme un autre dossier
-
-Demande du 2026-12-23 : le refus sous Windows contredit « Zéro garde-fou » quand Alexandre choisit lui-même le dossier.
-
-**Raison du refus, relue.** « Le bac à sable des agents ne l’atteint pas » (AP-16). C’était une prudence pour tous, alors que
-la plupart des modes n’ont pas de bac à sable sous Windows.
-
-| Harnais sous Windows | Ne jamais demander | Libre dans ses dossiers | Accord à chaque action | Seulement dans son dossier |
-|---|---|---|---|---|
-| Claude Code | libre | libre | libre | libre |
-| Codex | libre | libre | son bac à sable | son bac à sable |
-| OpenCode | libre | libre | libre | jeton restreint |
-
-« Libre » : aucun bac à sable ne borne le partage.
-
-- **Levé.** Fiche, carte de `request_folder`, `propose_agent` : le partage se donne, sa racine comprise (`\\serveur\Commun`, `Z:\`).
-- **Partage muet** (`reach.rs`). Chaque dossier se cherche sur son fil, tous ensemble. La fiche attend 3 secondes au plus, et
-  l’ouverture d’une session 1 seconde. Une deuxième demande n’attend pas de nouveau.
-  - Ajouté pendant qu’il est muet, il est gardé tel qu’il est écrit. La ligne dit « Introuvable ».
-  - La session s’ouvre sans lui. S’il répond ensuite, `roster:changed` la fait reprendre avec lui au message suivant.
-- **OpenCode, « Seulement dans son dossier ».** Son bac à sable demande d’écrire une autorisation sur chaque dossier. Sur un
-  partage, elle changerait les droits chez le serveur, pour tout le monde. Alfred ne la pose pas : la session s’ouvre, le journal
-  le dit, et Windows décide de l’accès. Avant, la session ne s’ouvrait pas.
-- **Codex, « Seulement dans son dossier » et « Accord à chaque action ».** Alfred lui donne le partage. D’après sa source (0.179),
-  Codex y pose lui-même une autorisation. Si le serveur la refuse, il continue sans écrire dans le partage avec le bac à sable
-  qu’Alfred choisit (`unelevated`). Avec `sandbox = "elevated"` dans le `config.toml` de l’utilisateur, il peut arrêter la commande.
-
-**Non vérifié.** Un vrai partage et un vrai Windows. Le partage muet est simulé sur le Mac.
+- **Lecteur réseau.** Refusé ici sous Windows ; levé par AP-123.
 
 ### AP-120. Laya écoute partout où l’on parle à Alfred
 
@@ -3453,6 +3424,35 @@ L’aiguilleur confie donc seul dès le premier jour. « 0 confiée » chez Alex
 
 **Non mesuré** : le temps de lecture sur un PC Windows sans carte graphique. Les compteurs `slow` et `cold` le diront. Le vrai micro et
 la vraie voix n’ont pas été essayés : la boucle est testée avec un faux micro.
+
+### AP-123. Un lecteur réseau se donne comme un autre dossier
+
+Demande du 2026-12-23 : le refus sous Windows contredit « Zéro garde-fou » quand Alexandre choisit lui-même le dossier.
+
+**Raison du refus, relue.** « Le bac à sable des agents ne l’atteint pas » (AP-16). C’était une prudence pour tous, alors que
+la plupart des modes n’ont pas de bac à sable sous Windows.
+
+| Harnais sous Windows | Ne jamais demander | Libre dans ses dossiers | Accord à chaque action | Seulement dans son dossier |
+|---|---|---|---|---|
+| Claude Code | libre | libre | libre | libre |
+| Codex | libre | libre | son bac à sable | son bac à sable |
+| OpenCode | libre | libre | libre | jeton restreint |
+
+« Libre » : aucun bac à sable ne borne le partage.
+
+- **Levé.** Fiche, carte de `request_folder`, `propose_agent` : le partage se donne, sa racine comprise (`\\serveur\Commun`, `Z:\`).
+- **Partage muet** (`reach.rs`). Chaque dossier se cherche sur son fil, tous ensemble. La fiche attend 3 secondes au plus, et
+  l’ouverture d’une session 1 seconde. Une deuxième demande n’attend pas de nouveau.
+  - Ajouté pendant qu’il est muet, il est gardé tel qu’il est écrit. La ligne dit « Introuvable ».
+  - La session s’ouvre sans lui. S’il répond ensuite, `roster:changed` la fait reprendre avec lui au message suivant.
+- **OpenCode, « Seulement dans son dossier ».** Son bac à sable demande d’écrire une autorisation sur chaque dossier. Sur un
+  partage, elle changerait les droits chez le serveur, pour tout le monde. Alfred ne la pose pas : la session s’ouvre, le journal
+  le dit, et Windows décide de l’accès. Avant, la session ne s’ouvrait pas.
+- **Codex, « Seulement dans son dossier » et « Accord à chaque action ».** Alfred lui donne le partage. D’après sa source (0.179),
+  Codex y pose lui-même une autorisation. Si le serveur la refuse, il continue sans écrire dans le partage avec le bac à sable
+  qu’Alfred choisit (`unelevated`). Avec `sandbox = "elevated"` dans le `config.toml` de l’utilisateur, il peut arrêter la commande.
+
+**Non vérifié.** Un vrai partage et un vrai Windows. Le partage muet est simulé sur le Mac.
 
 ## Ordre de réalisation
 
@@ -3538,6 +3538,7 @@ la vraie voix n’ont pas été essayés : la boucle est testée avec un faux mi
 80. AP-118 : un dossier de la fiche est déjà un accord.
 81. AP-119 : tout dossier donné est dans la liste, en lecture et écriture.
 82. AP-120 : Laya écoute partout où l’on parle à Alfred.
+83. AP-123 : lecteur réseau donné comme un autre dossier.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

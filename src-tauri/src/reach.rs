@@ -1,4 +1,4 @@
-//! Un dossier répond-il ? Lecture du disque bornée, pour les dossiers donnés aux agents (AP-120,
+//! Un dossier répond-il ? Lecture du disque bornée, pour les dossiers donnés aux agents (AP-123,
 //! `docs/agents-et-pastille.md`).
 //!
 //! Un partage réseau éteint ne répond pas pendant une minute ou plus. Chaque dossier se cherche donc sur son propre fil, et

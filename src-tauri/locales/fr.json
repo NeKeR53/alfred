@@ -1043,6 +1043,7 @@
   "La décision locale est indisponible.",
   "La délégation est indisponible.",
   "La demande « {need} » est reliée au client « {bound} », qui n’existe plus. La relier à un autre service dans Réglages › Modules, page du module, « Refaire la mise en route ».",
+  "La demande a été interrompue.",
   "La demande OpenCode est invalide.",
   "La dictée est bloquée (Réglages › Voix).",
   "La discussion Codex est fermée.",

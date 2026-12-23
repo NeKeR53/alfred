@@ -14,7 +14,7 @@
 //!   l’accord ajoute le dossier à la fiche, en lecture et écriture sauf `write: false`.
 //! - **Refusés** avec un message clair : la racine d’un disque, le dossier personnel entier, ce qui contient les
 //!   données d’Alfred (`folders::refuse_reserved`), un dossier d’un autre utilisateur du poste, un dossier illisible.
-//! - **Lecteur réseau** (AP-120) : donné comme un autre dossier, le partage entier compris. Lent ou éteint, il ne retient
+//! - **Lecteur réseau** (AP-123) : donné comme un autre dossier, le partage entier compris. Lent ou éteint, il ne retient
 //!   ni la fiche ni l’ouverture d’une session (`reach.rs`) : il reste dans la liste, « Introuvable ».
 //! - **Outils du cœur** : aucun confinement (AP-101). `read_document`, `look_at_image` et les autres lisent le chemin
 //!   donné ; ce que l’agent atteint, le mode de son harnais le décide.
