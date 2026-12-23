@@ -187,9 +187,9 @@ export class FakeBackend {
   /** Dossiers accordés par agent (AP-16, `agent_folders.rs`) ; `agentFoldersHang` laisse leur lecture sans réponse. */
   agentFolders: Record<string, Json[]> = {};
   agentFoldersHang = false;
-  /** Dossiers introuvables sur le poste ; `missingFoldersHang` laisse leur vérification sans réponse. */
-  missingFolders: string[] = [];
-  missingFoldersHang = false;
+  /** Dossiers gênés, par chemin ; `folderTroublesHang` laisse leur vérification sans réponse. */
+  folderTroubles: Record<string, "missing" | "refused" | "unwritable"> = {};
+  folderTroublesHang = false;
   /** Serveurs MCP du harnais (AP-102). */
   mcpServers: string[] = [];
   /** Traces des échanges entre agents dans le fil d’Alfred (AP-16, `agent_traces.rs`). */
@@ -1042,9 +1042,9 @@ export class FakeBackend {
       if (this.agentFoldersHang) return new Promise(() => undefined);
       return clone(this.agentFolders[String(args.agent)] ?? []);
     },
-    "roster.folders.missing": () => {
-      if (this.missingFoldersHang) return new Promise(() => undefined);
-      return clone(this.missingFolders);
+    "roster.folders.check": () => {
+      if (this.folderTroublesHang) return new Promise(() => undefined);
+      return clone(this.folderTroubles);
     },
     "roster.traces": () => clone(this.traces),
     "learned.journal": () => {

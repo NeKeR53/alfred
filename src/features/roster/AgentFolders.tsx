@@ -5,7 +5,7 @@
  *
  * Chemin de chargement : la fiche s’affiche sans attendre ; la liste d’un agent existant se lit à part, dans la base
  * (`roster.folders.list`), puis se relit quand un dossier est donné ailleurs (`roster:changed`). Les dossiers introuvables
- * arrivent ensuite (`roster.folders.missing`) : un partage qui ne répond pas ne retient que cette mention. Tant que la liste
+ * arrivent ensuite (`roster.folders.check`) : un partage qui ne répond pas ne retient que cette mention. Tant que la liste
  * n’est pas lue (ou en panne), on ne peut pas l’éditer et l’enregistrement ne l’envoie pas : elle reste telle quelle.
  */
 import { FolderPlus, Trash2 } from "lucide-react";
@@ -22,10 +22,25 @@ export interface FolderDraft {
   writable: boolean;
 }
 
+/** Ce qui gêne un dossier : introuvable, fermé par le système, ou donné en écriture là où le système ne la permet pas. */
+export type FolderTrouble = "missing" | "refused" | "unwritable";
+/** Par chemin ; un dossier sans rien à dire n’y est pas. */
+export type FolderTroubles = Readonly<Record<string, FolderTrouble>>;
+
 export type FoldersState = { status: "loading" } | { status: "ready" } | { status: "error"; error: string };
 
 /** Ligne du dossier de l’agent : aucun chemin du poste ne porte cet identifiant. */
 const OWN_FOLDER = "own";
+
+/** Ce que la ligne dit d’un dossier gêné. L’écriture refusée ne compte plus quand il passe en lecture seule. */
+export function folderNote(
+  f: { folderTrouble: Record<FolderTrouble, string> },
+  folder: { path: string; writable: boolean },
+  troubles: FolderTroubles,
+): string | undefined {
+  const trouble = troubles[folder.path];
+  return trouble && (trouble !== "unwritable" || folder.writable) ? f.folderTrouble[trouble] : undefined;
+}
 
 /** Nom montré d’un dossier : son dernier segment, comme le cœur. */
 export function folderLabel(path: string): string {
@@ -40,7 +55,7 @@ export function folderLabel(path: string): string {
 export function useAgentFolders(agent: string | undefined) {
   const [state, setState] = useState<FoldersState>(agent ? { status: "loading" } : { status: "ready" });
   const [draft, setDraft] = useState<FolderDraft[] | undefined>(agent ? undefined : []);
-  const [missing, setMissing] = useState<string[]>([]);
+  const [troubles, setTroubles] = useState<FolderTroubles>({});
   const [touched, setTouched] = useState(false);
   /** `known` : chemins de la dernière lecture ; `edits` : changements faits ici, `0` une fois enregistrés. */
   const seen = useRef<{ known: string[]; edits: number; read: () => void }>({ known: [], edits: 0, read: () => {} });
@@ -65,10 +80,10 @@ export function useAgentFolders(agent: string | undefined) {
             : list,
         );
         setState({ status: "ready" });
-        if (!list.length) return setMissing([]);
+        if (!list.length) return setTroubles({});
         // Sans réponse, rien n’est affirmé : le dossier garde sa ligne. Une panne se dit, la liste reste.
-        invoke<string[] | null>("roster.folders.missing", { agent }).then(
-          (paths) => turn === last && setMissing(paths ?? []),
+        invoke<FolderTroubles | null>("roster.folders.check", { agent }).then(
+          (found) => turn === last && setTroubles(found ?? {}),
           failed,
         );
       }, failed);
@@ -103,22 +118,22 @@ export function useAgentFolders(agent: string | undefined) {
   };
   /** Ce que `roster.save` reçoit : seulement une liste lue et changée. */
   const toSave = touched && draft ? draft.map(({ path, writable }) => ({ path, writable })) : undefined;
-  return { state, draft, missing, edit, toSave };
+  return { state, draft, troubles, edit, toSave };
 }
 
 export function AgentFolders({
   name,
   state,
   draft,
-  missing,
+  troubles,
   home,
   onChange,
 }: {
   name: string;
   state: FoldersState;
   draft: FolderDraft[] | undefined;
-  /** Chemins introuvables : débranchés, déplacés ou supprimés. Ils restent dans la liste. */
-  missing: readonly string[];
+  /** Un dossier gêné reste dans la liste, et sa ligne le dit. */
+  troubles: FolderTroubles;
   /** Son dossier principal : celui de son fil, sinon l’espace. */
   home: string;
   onChange: (next: FolderDraft[]) => void;
@@ -156,7 +171,7 @@ export function AgentFolders({
             id: folder.path,
             title: folder.label,
             subtitle: folder.path,
-            meta: missing.includes(folder.path) ? f.folderMissing : folder.writable ? f.readWrite : f.readOnly,
+            meta: folderNote(f, folder, troubles) ?? (folder.writable ? f.readWrite : f.readOnly),
           })),
         ]}
         itemAction={(item) =>

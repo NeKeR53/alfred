@@ -415,7 +415,7 @@ le système, et plus seulement par les règles d’OpenCode.
       sans eux, le processus meurt à l’initialisation (0xC0000142).
     - Les commandes passent par PowerShell (`SHELL`) : Git Bash (msys) ne démarre pas sous un jeton restreint.
     - Un dossier qui ne peut pas être accordé arrête la session et le dit : « Ce dossier ne peut pas être accordé à
-      un agent limité : … » (dossier d’un autre compte, introuvable ; un lecteur réseau n’arrête rien, AP-123). Jamais d’élévation, jamais de
+      un agent limité : … ». *Modifié par AP-123 et AP-128 : un dossier de la fiche n’arrête plus rien.* Jamais d’élévation, jamais de
       repli sans clôture.
     - Pourquoi pas un AppContainer, essayé d’abord : mesuré dans la CI, OpenCode n’y démarre pas. Bun y échoue en
       EPERM sur `realpath` (`GetFinalPathNameByHandle` refusé, même sur `C:\Windows`) ; Windows y force `TEMP` et
@@ -1078,7 +1078,7 @@ L’agent peut aussi demander un dossier : `request_folder` (chemin, `write` fac
 Documents/Factures. J’y accède ? » dans la conversation et dans la pastille. Accord : le dossier s’ajoute à la fiche
 (en lecture seule sauf demande d’écriture), pour la session suivante. Un dossier qui ne peut pas être donné reçoit un
 message clair : chemin relatif ou absent, fichier, dossier réservé (dossier personnel entier, données d’Alfred,
-dossiers de l’espace), dossier d’un autre propriétaire, ou illisible. *Modifié par AP-123 : un lecteur réseau se donne.* Alfred et
+dossiers de l’espace). *Modifié par AP-123 et AP-128 : un lecteur réseau ou le dossier d’un autre se donne.* Alfred et
 Builder ne changent pas : ni rubrique, ni `request_folder`.
 
 **Outils du cœur bornés.** `read_document`, `transcribe_audio` et `look_at_image` lisaient tout chemin absolu
@@ -1116,10 +1116,9 @@ dossiers… », ajout désactivé, enregistrement sans toucher aux dossiers.
 - Codex : pas de profil sous Windows en mode demandé, ni en Autonomie totale ; seules les consignes bornent alors ses
   commandes (dit sous la rubrique). En « Accord à chaque action », aucun dossier n’est écrit sans demande.
 - OpenCode : la clôture Windows (jeton restreint, voir « OpenCode à parité ») est vérifiée dans la CI, pas sur un vrai
-  poste ; le dossier d’un autre compte ne peut pas être accordé, et la session le dit.
+  poste. Aucun accès n’y est posé sur le dossier d’un autre compte : Windows décide (AP-128).
 - Un dossier accordé vaut à la session suivante, pas dans la session en cours. *Modifié par AP-118 : au message suivant.*
-- *Levé par AP-123 :* lecteur réseau refusé à tous les agents sous Windows. Le refus « autre propriétaire » est
-  vérifié sous macOS et Linux seulement.
+- *Levés par AP-123 et AP-128 :* les refus d’un lecteur réseau et du dossier d’un autre utilisateur.
 - Le sélecteur de dossier est celui du système : il ne s’essaie pas dans Chrome (ajout vérifié par Vitest).
 - Les traces sont gardées par espace (500) ; le fil n’en montre que les 100 dernières.
 - Non vérifié : la vraie application, Windows, un vrai harnais (Claude, Codex, OpenCode) qui reçoit ses dossiers, un
@@ -3368,7 +3367,7 @@ la liste des dossiers. […] Si je lui donne un dossier, il faut qu’il l’ait
   menu, `writable: false` ou `--write false` donnent la lecture seule.
 - **Dossiers déjà enregistrés.** Rien ne change : ceux en lecture seule le restent.
 - **Introuvable.** Le dossier reste dans la liste et le dit. Chacun se cherche à part, 3 secondes au plus
-  (`roster.folders.missing`) : la liste s’affiche sans attendre.
+  (`roster.folders.check`) : la liste s’affiche sans attendre.
 - **Un agent à fiche** ne se donne pas de dossier par `propose_agent` : la carte de `request_folder` reste. La réponse le dit.
 - **Lecteur réseau.** Refusé ici sous Windows ; levé par AP-123.
 
@@ -3627,6 +3626,25 @@ la plupart des modes n’ont pas de bac à sable sous Windows.
 
 **Non vérifié.** Un vrai partage et un vrai Windows. Le partage muet est simulé sur le Mac.
 
+### AP-128. Le système décide pour le dossier d’un autre utilisateur
+
+Demande du 2026-12-23, même règle qu’AP-123 : quand Alexandre choisit un dossier, Alfred ne le refuse pas.
+
+| Le système… | La ligne du dossier dit |
+|---|---|
+| ne trouve pas le dossier, ou n’a pas de réponse en 3 secondes | Introuvable |
+| en ferme la lecture | Accès refusé |
+| en ferme l’écriture, et le dossier est donné en écriture | Écriture refusée |
+
+- **Lecture.** `roster.folders.check` (avant : `roster.folders.missing`) rend ce qui gêne, par chemin. La fiche à droite le dit aussi.
+- **Session.** Un dossier que le système laisse voir est donné au harnais. Un dossier dont il refuse même la nature ne l’est pas :
+  `--add-dir` refuserait de lancer la session.
+- **Windows, OpenCode, « Seulement dans son dossier ».** Un dossier de la fiche où l’autorisation ne se pose pas n’arrête plus la
+  session. Le journal le dit. Le dossier principal l’arrête encore : sans lui, rien ne marche.
+- **Restent refusés** : la racine d’un disque, le dossier personnel entier et les données d’Alfred.
+
+**Non vérifié.** Windows. « Écriture refusée » ne s’y montre pas : Windows ne le dit pas sans essayer d’écrire.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -3716,6 +3734,7 @@ la plupart des modes n’ont pas de bac à sable sous Windows.
 85. AP-124 : la grande vue se lit d’un coup d’œil.
 86. AP-125 : la grande vue est un choix, jamais ouverte seule.
 87. AP-123 : lecteur réseau donné comme un autre dossier.
+88. AP-128 : le système décide pour le dossier d’un autre utilisateur.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

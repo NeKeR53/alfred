@@ -116,7 +116,7 @@ export const roster = {
     pickFolder: "Cartella da dare all’agente",
     readOnly: "Sola lettura",
     readWrite: "Lettura e scrittura",
-    folderMissing: "Non trovata",
+    folderTrouble: { missing: "Non trovata", refused: "Accesso negato", unwritable: "Scrittura negata" },
     allowWrite: (label: string) => `Consenti la scrittura in ${label}`,
     removeFolder: (label: string) => `Rimuovi ${label}`,
     save: "Salva",

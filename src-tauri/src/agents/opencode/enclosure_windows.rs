@@ -11,9 +11,9 @@
 //!   protégée ; l’originale est rendue au retrait. Une ACE de refus ne suffirait pas sous un AppContainer, et une
 //!   étiquette d’intégrité « pas de lecture » ne vaut pas pour les fichiers (essais de la CI).
 //! - Poser une ACE demande le droit de changer les autorisations du dossier (WRITE_DAC), que l’utilisateur a sur ce qu’il
-//!   possède (son profil, ses projets). Un dossier d’un autre propriétaire ne peut pas être accordé : la session ne
-//!   s’ouvre pas et le dit. Un partage réseau n’arrête rien (AP-123) : aucune ACE n’y est posée, la session s’ouvre, et
-//!   Windows décide de l’accès. Jamais d’élévation, jamais de repli silencieux sans clôture.
+//!   possède (son profil, ses projets). Un dossier de la fiche où elle ne se pose pas n’arrête rien : celui d’un
+//!   autre propriétaire (AP-128), ou un partage réseau, où Alfred n’essaie même pas (AP-123). La session s’ouvre, et Windows
+//!   décide de l’accès. Ailleurs (dossier principal, dossiers d’OpenCode), elle ne s’ouvre pas et le dit. Jamais d’élévation, jamais de repli silencieux sans clôture.
 //! - Les ACE posées sont notées par agent (`<dossier du serveur>/enclos/<SID de l’agent>.json`, listes d’origine des
 //!   dossiers refusés dans `<SID>.refus.json`) : un dossier retiré perd la sienne à la session suivante.
 //! - Réseau ouvert, boucle locale comprise : le serveur joint le modèle, Alfred joint le serveur, la CLI `alfred` le
@@ -421,8 +421,9 @@ pub fn granted(path: &Path, sid: PSID) -> Vec<(i32, u32)> {
 
 /// Pose les accès du plan et retire ceux d’un plan précédent qui n’y sont plus (`noted` : liste tenue sur le disque,
 /// et à côté les listes d’origine des dossiers refusés). Un dossier refusé qu’on ne peut pas marquer n’arrête la session
-/// que s’il est sous un dossier accordé : ailleurs, le conteneur ne l’ouvre déjà pas.
-pub fn reconcile(noted: &Path, sid: PSID, plan: &[(PathBuf, Access)]) -> Result<(), String> {
+/// que s’il est sous un dossier accordé : ailleurs, le conteneur ne l’ouvre déjà pas. `given` : dossiers choisis par
+/// l’utilisateur ; celui d’un autre compte n’arrête rien, Windows décide de l’accès (AP-128).
+pub fn reconcile(noted: &Path, sid: PSID, plan: &[(PathBuf, Access)], given: &[PathBuf]) -> Result<(), String> {
     let originals_file = noted.with_extension("refus.json");
     let previous: Vec<PathBuf> = std::fs::read(noted).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
     let mut originals: std::collections::BTreeMap<PathBuf, String> =
@@ -475,6 +476,7 @@ pub fn reconcile(noted: &Path, sid: PSID, plan: &[(PathBuf, Access)]) -> Result<
             // Un dossier au-dessus qu’on ne peut pas marquer (`C:\Users`, à l’administrateur) : OpenCode s’en passe
             // souvent ; l’essai de la CI le dit.
             Err(error) if *access == Access::Traverse => log::info!("{error}"),
+            Err(error) if *access != Access::Deny && given.contains(path) => log::warn!("{error}"),
             Err(error) if *access == Access::Deny => {
                 let exposed = plan.iter().any(|(granted, access)| matches!(access, Access::Modify | Access::ReadExecute) && path.starts_with(granted));
                 if exposed {
@@ -509,9 +511,9 @@ fn in_profile(path: &Path) -> bool {
 
 /// Prépare la clôture d’un agent, avant son serveur : les accès du plan pour le SID de l’agent, et la station et le
 /// bureau de la session, sans lesquels un processus au jeton restreint ne s’initialise pas.
-pub fn prepare(noted: &Path, agent: &str, plan: &[(PathBuf, Access)]) -> Result<(), String> {
+pub fn prepare(noted: &Path, agent: &str, plan: &[(PathBuf, Access)], given: &[PathBuf]) -> Result<(), String> {
     let sid = Sid::parse(&super::enclosure::agent_sid(agent))?;
-    reconcile(noted, sid.as_ptr(), plan)?;
+    reconcile(noted, sid.as_ptr(), plan, given)?;
     open_desktop(&sid).map_err(|error| crate::i18n::fr(format!("Windows refuse d’ouvrir le bureau à l’agent ({error}).")))
 }
 
@@ -902,7 +904,7 @@ mod tests {
         };
         let plan = enclosure.acl_plan(&runtime);
         let noted = root.join("note.json");
-        reconcile(&noted, sid.as_ptr(), &plan).expect("ACE posées sans droits d’administrateur");
+        reconcile(&noted, sid.as_ptr(), &plan, &[]).expect("ACE posées sans droits d’administrateur");
         println!("| ACE posées sans administrateur ({} chemins) | OK |", plan.len());
         let caps = capabilities().unwrap();
         let inside = Some((&sid, caps.as_slice()));
@@ -1011,7 +1013,7 @@ mod tests {
         restricted_variant(&root, opencode.as_deref(), &xdg, &runtime, &mut check);
 
         // Nettoyage : plus aucune ACE du conteneur, puis plus de profil.
-        reconcile(&noted, sid.as_ptr(), &[]).unwrap();
+        reconcile(&noted, sid.as_ptr(), &[], &[]).unwrap();
         let left: Vec<_> = plan.iter().filter(|(path, access)| !granted(path, sid.as_ptr()).is_empty() || (*access == Access::Deny && protected(path))).map(|(path, _)| path).collect();
         check("ACE retirées au nettoyage", left.is_empty(), format!("{left:?}"));
         drop(sid);
@@ -1059,7 +1061,7 @@ mod tests {
         };
         let plan = enclosure.acl_plan(runtime);
         let noted = base.join("note.json");
-        let posted = reconcile(&noted, agent.as_ptr(), &plan);
+        let posted = reconcile(&noted, agent.as_ptr(), &plan, &[]);
         check("Jeton restreint : ACE posées pour le SID de l’agent", posted.is_ok(), format!("{posted:?}"));
         let desktop = open_desktop(&agent);
         println!("| Jeton restreint : station et bureau ouverts au SID de l’agent | {} |", desktop.as_ref().map_or_else(|error| format!("ÉCHEC ({error})"), |_| "OK".into()));
@@ -1169,7 +1171,7 @@ mod tests {
             }
         }
         drop(owned);
-        reconcile(&noted, agent.as_ptr(), &[]).unwrap();
+        reconcile(&noted, agent.as_ptr(), &[], &[]).unwrap();
         let left: Vec<_> = plan.iter().filter(|(path, access)| !granted(path, agent.as_ptr()).is_empty() || (*access == Access::Deny && protected(path))).map(|(path, _)| path).collect();
         check("Jeton restreint : ACE retirées au nettoyage", left.is_empty(), format!("{left:?}"));
         let _ = std::fs::remove_dir_all(&outside);

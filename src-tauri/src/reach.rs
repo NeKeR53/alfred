@@ -19,10 +19,10 @@ const KEPT: Duration = Duration::from_secs(600);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Answer {
-    /// Il existe : son vrai chemin, liens suivis, et s’il est un dossier.
-    Found { real: PathBuf, dir: bool },
+    /// Il existe : son vrai chemin, liens suivis, s’il est un dossier, et ce que le système y permet.
+    Found { real: PathBuf, dir: bool, read: bool, write: bool },
     Absent,
-    /// Il existe peut-être, mais le système refuse de le lire.
+    /// Le système refuse même de dire ce qu’il est.
     Refused,
     /// Pas de réponse à temps.
     Silent,
@@ -61,12 +61,28 @@ fn look(path: &Path) -> Answer {
     testing::pause(path);
     let metadata = match std::fs::metadata(path) {
         Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Answer::Absent,
-        Err(_) => return Answer::Refused,
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => return Answer::Refused,
+        Err(_) => return Answer::Absent,
     };
     // Un lecteur monté par certains logiciels se lit sans savoir dire son vrai chemin.
     let real = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    Answer::Found { real, dir: metadata.is_dir() }
+    let read = !metadata.is_dir() || std::fs::read_dir(path).is_ok();
+    Answer::Found { real, dir: metadata.is_dir(), read, write: writes(path) }
+}
+
+/// Le système laisse-t-il Alfred, donc ses agents, écrire dans ce dossier ?
+#[cfg(unix)]
+fn writes(path: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else { return false };
+    // SAFETY : chaîne terminée par un zéro, lue seulement.
+    unsafe { libc::access(path.as_ptr(), libc::W_OK) == 0 }
+}
+
+/// Windows ne le dit pas sans écrire : le harnais l’apprendra en écrivant.
+#[cfg(not(unix))]
+fn writes(_path: &Path) -> bool {
+    true
 }
 
 /// La recherche en cours pour ce dossier, ou une nouvelle.

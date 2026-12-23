@@ -23,7 +23,7 @@ import { useShell } from "../../../shell/store";
 import { openActivity, useActivityView } from "../../activity/open";
 import { fromSpace } from "../../automations/model";
 import { automationsStore } from "../../automations/store";
-import { type FolderDraft, folderLabel, useAgentFolders } from "../../roster/AgentFolders";
+import { type FolderDraft, folderLabel, folderNote, useAgentFolders } from "../../roster/AgentFolders";
 import { markHue } from "../../roster/AgentMark";
 import { AgentLogoIcon } from "../../roster/agentLogo";
 import { automationsOf } from "../../roster/automationsOf";
@@ -238,7 +238,7 @@ function Access({ card, thread }: Pick<OpenAgent, "card" | "thread">) {
   };
   const folderTags: ProfileTag[] = given.map((folder) => ({
     id: `folder:${folder.path}`,
-    label: [folder.label || folderLabel(folder.path), folders.missing.includes(folder.path) ? f.folderMissing : ""]
+    label: [folder.label || folderLabel(folder.path), folderNote(f, folder, folders.troubles)]
       .filter(Boolean)
       .join(" · "),
     icon: <Folder size={14} aria-hidden="true" />,
