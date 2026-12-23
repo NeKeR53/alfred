@@ -134,14 +134,30 @@ premier plan), le temps d’un tour avec chaque harnais, la taille installée so
 ## 5. Base de l’espace et manifestes : plan (23 décembre 2026)
 
 État : lot 2 et premier temps du lot 1 livrés le 23 décembre 2026. Essayés sur le Mac seulement : rien n’est vérifié ni
-mesuré sous Windows. Second temps du lot 1 (connexions gardées) : pas écrit, le plan reste ci-dessous.
+mesuré sous Windows. Second temps du lot 1 (connexions gardées) : pas écrit, voir la décision plus bas. Le plan reste.
 
 **Livré, lot 1, premier temps.** Une requête de module ouvre la base une fois : la vérification des migrations passe sur la
 connexion d’Alfred, avant que ses droits ne se limitent au module (`space_db.rs`). Les boucles de fond (tâches, événements,
 texte des fichiers, recherche par le sens) ne rouvrent plus une base inchangée (`quiet.rs`) : dates et tailles de la base et
 de son journal, passage entier au moindre doute et au moins chaque minute.
 
-**Avant, lu dans le code.** Une requête de module ouvre la base deux fois : une pour vérifier ses migrations, une pour la requête.
+**Mesuré sur le Mac** (23 décembre 2026, version optimisée, avant et après à tour de rôle dans le même programme, 300
+passages chacun, charge du poste de 6 à 9 sur 15 cœurs, 40 modules d’essai). Médiane, puis pire cas, en millisecondes.
+
+| | Avant | Après |
+|---|---|---|
+| Requête de module, lecture | 0,91 (1,35) | 0,53 (0,90) |
+| Requête de module, écriture | 1,05 (2,30) | 0,66 (1,03) |
+| Réveil d’une boucle de fond sans travail | 0,38 (1,50) | 0,003 (0,02) |
+| Tous les `module.json`, chaque seconde | 0,70 (0,88) | 0,18 (0,21) |
+
+Ouverture seule : 0,29 ms de médiane, 0,61 au pire. Dans une requête, il reste 0,05 ms pour vérifier trois migrations et
+0,06 ms pour reposer les droits et lire.
+
+**Décision : pas de connexions gardées.** Elles feraient gagner au plus 0,4 ms par requête sur le Mac, contre une fermeture à prouver
+partout et un risque sur les droits. À revoir seulement si une mesure sous Windows montre une ouverture bien plus lente.
+
+**Avant, lu dans le code.** Une requête de module ouvrait la base deux fois : une pour vérifier ses migrations, une pour la requête.
 Elle relit et hache aussi chaque fichier de migration, et liste deux fois les modules. Les tâches de fond et les événements
 ouvraient la base toutes les 5 s. Les états relisaient tous les `module.json` chaque seconde.
 
