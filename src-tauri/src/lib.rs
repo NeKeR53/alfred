@@ -450,6 +450,15 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            let focused = match event {
+                tauri::WindowEvent::Focused(focused) => Some(*focused),
+                tauri::WindowEvent::Destroyed => Some(false),
+                _ => None,
+            };
+            if let Some(focused) = focused {
+                let state = window.app_handle().try_state::<std::sync::Arc<state::AppState>>();
+                module_semantic::focus(state.as_deref(), window.label(), focused);
+            }
             // La croix de la fenêtre principale la cache, si le réglage le demande (AP-1) : Alfred continue en
             // arrière-plan, avec ses fenêtres de page. L’interface l’apprend par `alfred_close_hides` et ne la ferme
             // pas (`src/shell/windowClose.ts`).

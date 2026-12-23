@@ -1580,6 +1580,7 @@ pub fn on_shortcut(slot: shortcut::Slot, pressed: bool) {
     if pressed && matches!(slot, shortcut::Slot::Pill | shortcut::Slot::Write) {
         crate::learned::model::ensure(&state);
         crate::learned::model::preload(&state);
+        crate::module_semantic::warm(&state);
     }
     match slot {
         shortcut::Slot::Pill | shortcut::Slot::Dictate => on_talk(&state, slot, pressed),

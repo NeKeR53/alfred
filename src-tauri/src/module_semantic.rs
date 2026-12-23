@@ -101,6 +101,10 @@ pub trait Embedder: Send + Sync {
     fn embed(&self, texts: &[String], query: bool) -> AppResult<Vec<Vec<f32>>>;
     /// Le modèle, noté avec l’index : un autre modèle fait tout recalculer.
     fn model(&self) -> &str;
+    /// Charge le modèle d’avance, s’il se charge.
+    fn warm(&self) {}
+    /// Rend la mémoire du modèle s’il n’a pas servi depuis `idle`.
+    fn rest(&self, _idle: Duration) {}
 }
 
 fn model_error(error: impl std::fmt::Display) -> AppError {
@@ -525,6 +529,130 @@ impl Embedder for ServiceEmbedder {
     }
 }
 
+/// Sans usage pendant ce temps, et aucune fenêtre d’Alfred devant : le modèle rend sa mémoire (2 à 2,5 Go pour bge-m3).
+const IDLE: Duration = Duration::from_secs(600);
+
+type Load = dyn Fn() -> AppResult<Arc<dyn Embedder>> + Send + Sync;
+
+/// Le modèle local, chargé au premier calcul (0,7 à 0,9 s, fichier en cache) et rendu au repos ([`IDLE`]). Son nom se lit
+/// sans le charger : la boucle de fond et l’index de la mémoire n’en ont besoin que s’il y a un texte à calculer.
+struct OnDemand {
+    name: &'static str,
+    load: Box<Load>,
+    /// Le verrou est gardé pendant le chargement : un second calcul attend le même modèle.
+    loaded: Mutex<Option<Arc<dyn Embedder>>>,
+    used: Mutex<std::time::Instant>,
+}
+
+impl OnDemand {
+    fn new(name: &'static str, load: Box<Load>) -> Self {
+        Self { name, load, loaded: Mutex::default(), used: Mutex::new(std::time::Instant::now()) }
+    }
+
+    fn touch(&self) {
+        *self.used.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = std::time::Instant::now();
+    }
+
+    fn engine(&self) -> AppResult<Arc<dyn Embedder>> {
+        self.touch();
+        let mut loaded = self.loaded.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(engine) = &*loaded {
+            return Ok(engine.clone());
+        }
+        let engine = (self.load)()?;
+        self.touch();
+        *loaded = Some(engine.clone());
+        Ok(engine)
+    }
+}
+
+impl Embedder for OnDemand {
+    fn embed(&self, texts: &[String], query: bool) -> AppResult<Vec<Vec<f32>>> {
+        if texts.is_empty() {
+            return Ok(Vec::new());
+        }
+        let vectors = self.engine()?.embed(texts, query);
+        self.touch();
+        vectors
+    }
+
+    fn model(&self) -> &str {
+        self.name
+    }
+
+    fn warm(&self) {
+        if let Err(error) = self.engine() {
+            log::warn!("{}", error.message);
+        }
+    }
+
+    fn rest(&self, idle: Duration) {
+        // Verrou pris : il se charge, donc il sert.
+        let Ok(mut loaded) = self.loaded.try_lock() else { return };
+        let unused = self.used.lock().unwrap_or_else(std::sync::PoisonError::into_inner).elapsed();
+        if loaded.is_some() && unused >= idle {
+            log::info!("Recherche par le sens : modèle rendu après {} min sans usage", unused.as_secs() / 60);
+            *loaded = None;
+        }
+    }
+}
+
+/// Les fenêtres d’Alfred qui ont le focus (une au plus, deux un instant quand il passe de l’une à l’autre).
+static FOCUSED: Mutex<std::collections::BTreeSet<String>> = Mutex::new(std::collections::BTreeSet::new());
+
+/// Une fenêtre passe devant : le modèle se prépare pendant que l’utilisateur va à sa recherche.
+pub fn focus(state: Option<&Arc<AppState>>, window: &str, focused: bool) {
+    {
+        let mut windows = FOCUSED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !focused {
+            windows.remove(window);
+            return;
+        }
+        windows.insert(window.to_string());
+    }
+    if let Some(state) = state {
+        warm(state);
+    }
+}
+
+/// Une recherche par le sens est-elle possible : un module a un index, ou la mémoire sert ?
+fn searchable(state: &AppState) -> bool {
+    let module = state.try_space().is_some_and(|space| space.module_ids().iter().any(|id| space.module(id).is_ok_and(|manifest| !manifest.semantic.is_empty())));
+    module || crate::memory::settings::load(state).is_ok_and(|settings| settings.any_active())
+}
+
+/// Charge le modèle en arrière-plan, s’il peut servir : la première question ne l’attendra pas.
+pub fn warm(state: &Arc<AppState>) {
+    static WARMING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    use std::sync::atomic::Ordering;
+    if cfg!(test) || WARMING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let state = state.clone();
+    let spawned = std::thread::Builder::new().name("semantic-warm".into()).spawn(move || {
+        if searchable(&state) {
+            if let Ok(Some(model)) = embedder(&state) {
+                model.warm();
+            }
+        }
+        WARMING.store(false, Ordering::Release);
+    });
+    if spawned.is_err() {
+        WARMING.store(false, Ordering::Release);
+    }
+}
+
+/// Le modèle au repos rend sa mémoire, sauf si une fenêtre d’Alfred est devant.
+fn rest() {
+    if !FOCUSED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_empty() {
+        return;
+    }
+    let loaded = model_state().lock().ok().and_then(|current| current.loaded.clone());
+    if let Some(model) = loaded {
+        model.rest(IDLE);
+    }
+}
+
 #[derive(Default)]
 struct ModelState {
     loaded: Option<Arc<dyn Embedder>>,
@@ -550,7 +678,7 @@ fn use_embedder(embedder: Arc<dyn Embedder>) {
     model_state().lock().unwrap().loaded = Some(embedder);
 }
 
-/// Le modèle chargé, s’il est installé ; `None` sinon. Un modèle qu’Alfred n’a pas su charger (une révision au
+/// Le modèle, s’il est installé ; `None` sinon. Un modèle local se charge à son premier calcul ([`OnDemand`]). Un modèle qu’Alfred n’a pas su charger (une révision au
 /// format changé) n’est pas rechargé à chaque passage : l’erreur reste jusqu’au prochain téléchargement.
 pub(crate) fn embedder(state: &AppState) -> AppResult<Option<Arc<dyn Embedder>>> {
     // Un service (celui de l’utilisateur ou le service IA d’Alfred) : aucun modèle local à charger.
@@ -569,16 +697,21 @@ pub(crate) fn embedder(state: &AppState) -> AppResult<Option<Arc<dyn Embedder>>>
     let Some((info, installed)) = installed(state) else {
         return Ok(None);
     };
-    let loaded: Arc<dyn Embedder> = match Remote::load(&installed.dir, info) {
-        Ok(model) => Arc::new(model),
-        Err(error) => {
+    let events = state.events.clone();
+    let load = move || -> AppResult<Arc<dyn Embedder>> {
+        Remote::load(&installed.dir, info).map(|model| Arc::new(model) as Arc<dyn Embedder>).map_err(|error| {
             let detail = error.message.trim_start_matches("Modèle de recherche sémantique : ").to_string();
             let error = model_error(crate::model_files::unsupported(&info.spec, &installed, &detail));
-            model_state().lock().map_err(|_| model_error("indisponible"))?.damaged = Some(error.message.clone());
-            state.emit("semantic:changed", Value::Null);
-            return Err(error);
-        }
+            if let Ok(mut current) = model_state().lock() {
+                current.damaged = Some(error.message.clone());
+                current.loaded = None;
+            }
+            // Aucun abonné : l’événement est simplement perdu.
+            let _ = events.send(crate::events::AppEvent { name: "semantic:changed".into(), payload: Value::Null });
+            error
+        })
     };
+    let loaded: Arc<dyn Embedder> = Arc::new(OnDemand::new(info.spec.repo, Box::new(load)));
     model_state().lock().map_err(|_| model_error("indisponible"))?.loaded = Some(loaded.clone());
     Ok(Some(loaded))
 }
@@ -1035,6 +1168,7 @@ pub fn start(state: Arc<AppState>) {
     crate::blocking::spawn(async move {
         loop {
             let _ = tokio::time::timeout(Duration::from_secs(10), wake().notified()).await;
+            let _ = tokio::task::spawn_blocking(rest).await;
             let Some(space) = state.try_space() else { continue };
             let worker = state.clone();
             let result = tokio::task::spawn_blocking(move || -> AppResult<usize> {
@@ -1120,6 +1254,48 @@ pub(crate) mod tests {
             let plain: f32 = a.iter().zip(&b).map(|(a, b)| a * b).sum();
             assert!((similarity(&to_blob(&a), &b) - plain).abs() < 1e-3, "{size}");
         }
+    }
+
+    /// Le modèle ne se charge que pour un texte, une seule fois ; au repos il rend sa mémoire, puis revient.
+    #[test]
+    fn a_local_model_is_loaded_for_a_text_and_given_back_at_rest() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        struct Fake;
+        impl Embedder for Fake {
+            fn embed(&self, texts: &[String], _: bool) -> AppResult<Vec<Vec<f32>>> {
+                Ok(vec![vec![1.0]; texts.len()])
+            }
+            fn model(&self) -> &str {
+                "faux"
+            }
+        }
+        let loads = Arc::new(AtomicUsize::new(0));
+        let counted = loads.clone();
+        let model = OnDemand::new("faux", Box::new(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            counted.fetch_add(1, SeqCst);
+            Ok(Arc::new(Fake))
+        }));
+        // Rien à calculer : la boucle de fond et l’index de la mémoire ne chargent rien.
+        assert_eq!(model.model(), "faux");
+        assert!(model.embed(&[], false).unwrap().is_empty());
+        assert_eq!(loads.load(SeqCst), 0);
+        let text = ["Bonjour".to_string()];
+        std::thread::scope(|scope| {
+            for _ in 0..3 {
+                scope.spawn(|| assert_eq!(model.embed(&text, true).unwrap(), [[1.0]]));
+            }
+        });
+        model.warm();
+        model.rest(Duration::from_secs(60));
+        assert_eq!((loads.load(SeqCst), model.loaded.lock().unwrap().is_some()), (1, true));
+        model.rest(Duration::ZERO);
+        assert!(model.loaded.lock().unwrap().is_none());
+        assert_eq!(model.embed(&text, true).unwrap(), [[1.0]]);
+        assert_eq!(loads.load(SeqCst), 2);
+        // Un modèle illisible : l’erreur revient à chaque calcul, sans rien garder.
+        let broken = OnDemand::new("faux", Box::new(|| Err(AppError::new("Image illisible."))));
+        assert_eq!(broken.embed(&text, true).unwrap_err().message, "Image illisible.");
     }
 
     #[test]

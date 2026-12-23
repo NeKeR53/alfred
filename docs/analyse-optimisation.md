@@ -103,23 +103,30 @@ environ 2 500 jetons (estimé). L’index court se lit seulement à la demande. 
 
 **Non vérifié.** Windows, sa vraie mémoire, la qualité des synthèses et des fiches écrites par un vrai modèle.
 
-## 4. Le reste, fonction par fonction (brouillon)
+## 4. Le reste, fonction par fonction
 
-| Ce qui change pour lui | Aujourd’hui | Proposé | Effort | Risque |
+| Ce qui change pour lui | Avant ou aujourd’hui (mesuré) | Maintenant ou proposé | Effort | Risque |
 |---|---|---|---|---|
-| Une demande à la pastille part tout de suite | 1,5 s d’attente fixe quand Alfred est au repos | 0 s si le cœur sait qu’aucune fenêtre ne fait tourner la conversation (tests) | **Codé** | Fenêtre fermée en plein tour : l’attente d’avant reste |
-| Moins de mémoire prise au repos | bge-m3, s’il est installé, se charge au démarrage et reste : 1 960 Mo sur processeur, 2 016 Mo sur la carte (Mac) | Le petit modèle de l’étape 2 (0,8 Go mesurés sur processeur), ou un arrêt après 10 min sans usage | Faible | Arrêt : la première question d’après attend le chargement |
-| Un démarrage plus léger | 4,2 Mo de JavaScript au premier écran (1,3 Mo compressés) | Ne plus garder les noms des fonctions dans la release : gain non mesuré | Faible | Le moniteur de performance perd les noms des composants |
+| Une demande à la pastille part tout de suite | 1,5 s d’attente fixe quand Alfred est au repos | 0 s si aucune fenêtre ne fait tourner la conversation (temps virtuel) | **Codé** | Fenêtre fermée en plein tour : l’attente d’avant reste |
+| Environ 2 Go rendus quand Alfred ne sert pas (bge-m3 installé) | Chargé au démarrage et gardé : 2 050 Mo avec la carte, 2 525 Mo sur processeur | Chargé quand une fenêtre d’Alfred passe devant, à l’appui de la pastille ou au premier calcul ; rendu après 10 min sans usage, fenêtres derrière | **Codé** | Sans préparation, la première question attend 0,65 à 0,9 s ; 7,5 s mesurées une fois, au premier lancement sur la carte |
+| Encore 2 à 2,7 Go rendus (voix d’Alfred choisie) | Chargée au démarrage et gardée : 2 016 Mo avec la carte, 2 713 Mo sur processeur | La libérer au repos | Faible | Rechargement de 5 à 6 s : la première phrase attendrait. Pas codé |
+| La voix sur un poste sans carte graphique | Une phrase courte prend plus de 80 s de calcul, réparties sur les cœurs | Garder la voix du système par défaut sur ces postes | Faible | Durée exacte avant le premier son : non mesurée |
 
-**Inventaire (lu dans le code).**
+**Recommandation.** Garder les deux gains codés. Pour la voix, demander à Alexandre s’il accepte 5 à 6 s d’attente après un
+long repos.
 
-| Fonction | Ce qu’elle garde ou attend | À mesurer |
-|---|---|---|
-| Dictée | Modèle chargé au démarrage, gardé : 423 Mo sur processeur, 227 Mo sur la carte, avant la première phrase | Mémoire après une dictée |
-| Voix d’Alfred | Chargée au démarrage si elle est choisie, gardée ; parle à la fin du tour | Mémoire ; délai du premier son sur processeur |
-| Lecture d’images et de scans | 0,24 s par page (mesure de `docs/modeles.md`) ; modèle de 30 Mo gardé | Rien d’urgent |
-| Compréhension des images | Arrêtée après 5 min sans usage | — |
-| Aiguilleur | Attend 400 ms au plus ; arrêté après 10 min sans usage | Temps sur un processeur Windows |
-| Agents | Session fermée après 10 min de repos ; la suivante rouvre le CLI | Temps d’ouverture avec chaque harnais |
-| Consignes des agents | Alfred 2 200 caractères, Builder 2 100, plus le guide de l’espace, 21 100, chargé par le harnais | Si le guide sert aux agents qui ne construisent pas |
-| Automatisations et états | Réveils toutes les 15 s, 30 s et 1 s | Processeur au repos |
+**Écarté, avec mesure.** Ne plus garder les noms des fonctions dans l’interface : 4,44 → 4,17 Mo au premier écran (6 %), et
+le moniteur de performance perdrait le nom des composants.
+
+**Déjà bon, ne pas toucher.**
+- Dictée : 423 Mo sur processeur, 227 Mo avec la carte, juste après le chargement. La garder prête vaut ce prix.
+- Au repos, les moteurs de dictée, de recherche et de voix ne calculent presque pas (0,03 s en 5 à 6 s).
+- Compréhension des images et aiguilleur : déjà rendus après 5 et 10 min sans usage.
+- Lecture des scans : 0,24 s par page (mesure de `docs/modeles.md`).
+
+**Lu dans le code, pas mesuré.** Une session d’agent se ferme après 10 min de repos, puis rouvre son CLI. Chaque agent dont
+le dossier est dans l’espace charge le guide de l’espace (21 100 caractères), même s’il ne construit rien. Les
+automatisations se réveillent toutes les 15 s, les planifications toutes les 30 s, les états toutes les secondes.
+
+**Non vérifié.** Windows, un disque froid, la vraie application (processeur au repos, démarrage, préparation du modèle au
+premier plan), le temps d’un tour avec chaque harnais, la taille installée sous Windows.
