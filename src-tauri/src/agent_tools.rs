@@ -1039,7 +1039,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
                 "module": { "type": "string", "description": "Module de la page, si `page` ne donne que son identifiant." },
                 "examples": { "type": "boolean", "description": "Capturer la page avec les données d’exemple de ses fonctions (aucun compte relié)." },
                 "selection": { "description": "Pour un panneau de droite : l’élément choisi qu’il montre pendant la capture." },
-                "review": { "type": "object", "description": "Tes réponses à l’auto-revue de la dernière capture : `{ \"recette\": { \"ok\": true, \"pourquoi\": \"…\" }, … }`, un objet par critère de `selfReview.answer`, `objet-principal` compris. `pourquoi` dit ce que tu vois sur la capture." },
+                "review": { "type": "object", "description": "Tes réponses à l’auto-revue de la dernière capture : `{ \"recette\": \"oui : ce que tu vois\", … }`, une phrase courte par critère de `selfReview.answer`, `objet-principal` compris." },
             }),
             &["page"],
         ),
@@ -2718,7 +2718,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
             }
             let prefix = if controlled { "Contrôlé : " } else { "Non vérifié : " };
             let next = if controlled {
-                format!("Contrôlé n’est pas vérifié. Regarde la capture (`capture`) et juge chaque critère de `selfReview.answer`, `objet-principal` compris. Des « non » : corrige-les d’un coup puis relance `alfred verify {reference}`. Tout à oui : ne relance pas le contrôle, envoie seulement tes réponses par `alfred verify {reference} --review '{{\"recette\":{{\"ok\":true,\"pourquoi\":\"…\"}},…}}'`.")
+                format!("Contrôlé n’est pas vérifié. Regarde la capture (`capture`) et juge chaque critère de `selfReview.answer`, `objet-principal` compris. Des « non » : corrige-les d’un coup puis relance `alfred verify {reference}`. Tout à oui : ne relance pas le contrôle, envoie seulement tes réponses par `alfred verify {reference} --review '{{\"recette\":\"oui : …\",…}}'`, huit mots par critère.")
             } else if capture_error.is_some() && clean {
                 format!("Ne dis pas que la page est vérifiée à l’écran. Dis-le dans ton compte rendu : « {summary}. » Ne relance pas la capture.")
             } else if failures > 1 {
@@ -2732,7 +2732,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                 review.insert("answer".to_string(), crate::page_recipes::answer_template());
                 review.insert(
                     "next".to_string(),
-                    json!("Regarde la capture (et `compareWith`). Pour chaque critère de `answer` (dans l’ordre de `criteria`, puis `objet-principal` = `mainObject`), réponds `ok` et un `pourquoi` qui dit ce que tu vois. Corrige les « non » d’un coup ; quand tout est à oui, renvoie tes réponses par `verify --review`."),
+                    json!("Regarde la capture (et `compareWith`). Pour chaque critère de `answer` (dans l’ordre de `criteria`, puis `objet-principal` = `mainObject`), réponds « oui : … » ou « non : … », avec ce que tu vois, en huit mots. Corrige les « non » d’un coup ; quand tout est à oui, renvoie tes réponses par `verify --review`."),
                 );
             }
             if let Some(object) = details.as_object_mut() {
@@ -4235,7 +4235,7 @@ mod tests {
         assert!(report.starts_with("Contrôlé : `check` sans erreur ; capture prise"), "{details:#}");
         assert!(report.contains("action principale « Publier » essayée sans erreur"), "{details:#}");
         assert!(details["next"].as_str().unwrap().contains("--review"), "{details:#}");
-        assert!(details["screenshot"]["selfReview"]["answer"]["objet-principal"].is_object(), "{details:#}");
+        assert!(details["screenshot"]["selfReview"]["answer"]["objet-principal"].is_string(), "{details:#}");
 
         // Auto-revue incomplète : refusée, avec le gabarit.
         let partial = call(&state, "verify", json!({ "page": reference, "review": { "recette": { "ok": true, "pourquoi": "aucune recette, page simple" } } })).await.unwrap();
