@@ -100,7 +100,11 @@ export interface ConversationChoice {
   origin?: { reference: string; title: string; agent?: boolean; document?: { id: string; title: string } };
 }
 
-export const listConversations = () => invoke<ConversationChoice[]>("conversations.list");
+/** Sans les archives des fils (AP-122) : on n’écrit pas dans une archive. */
+export const listConversations = async () =>
+  (await invoke<Array<ConversationChoice & { archive?: unknown }>>("conversations.list")).filter(
+    (choice) => !choice.archive,
+  );
 
 /** Revue régulière par l’agent responsable (A-29). */
 export type AutomationReview = "never" | "daily" | "weekly";

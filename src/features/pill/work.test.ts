@@ -10,6 +10,7 @@ vi.mock("../../lib/native", async (original) => ({
   onNativeEvent: vi.fn(() => () => undefined),
 }));
 
+import { messages } from "../../i18n";
 import { invoke } from "../../lib/native";
 import { forgetDomainStores } from "../../shell/domainStore";
 import { useShell } from "../../shell/store";
@@ -32,7 +33,12 @@ function work(id: string, conversation: Partial<Conversation> & { turn?: string 
   useAgents.setState((state) => ({
     loaded: {
       ...state.loaded,
-      [id]: { id, title: "Lire les mails", turns: [{ id: turn }], ...rest } as unknown as Conversation,
+      [id]: {
+        id,
+        title: "Lire les mails",
+        turns: [{ id: turn, user: { text: "", contexts: [] } }],
+        ...rest,
+      } as unknown as Conversation,
     },
     runtime: { ...state.runtime, [id]: { status, planLive: true, queued: [] } as unknown as ConversationRuntime },
   }));
@@ -82,7 +88,7 @@ it("dit le début, chaque étape, puis la fin ; un fragment de réponse n’envo
   await settle();
   work("c1", { agent: "builder", plan: plan("completed", "inProgress") }, "idle");
   await settle();
-  const task = { conversation: "c1", worker: { id: "builder", name: "Builder" }, title: "Lire les mails" };
+  const task = { conversation: "c1", worker: { id: "builder", name: "Builder" } };
   expect(sent).toEqual([
     { ...task, step: { label: "Builder travaille" } },
     { ...task, step: { label: "2/2 · Écrire la page", progress: 0.5 } },
@@ -100,7 +106,15 @@ it("l’icône du menu part avec le travail de l’agent (AP-52)", async () => {
 
 it("un délégué nomme sa coordinatrice ; un passage d’automatisation compte parmi les tâches, sans autre activité", async () => {
   work("d1", { parent: "coord", agent: "builder", taskKey: "page-builds" });
-  work("a1", { turn: "automation-r1", agent: "mails", title: "Tri du matin" });
+  work("a1", {
+    turn: "automation-r1",
+    agent: "mails",
+    title: "Tri du matin (2)",
+    origin: {
+      title: messages().automations.conversationOrigin("Tri du matin"),
+      reference: "automation:tri",
+    },
+  } as Partial<Conversation>);
   await settle();
   expect(sent).toEqual([
     expect.objectContaining({ conversation: "d1", coordinator: "coord", title: "page-builds" }),
@@ -128,13 +142,14 @@ it("la conversation regardée reste une tâche de son agent, sans activité (AP-
   expect(sent).toHaveLength(4);
 });
 
-it("dans le fil d’un agent, le titre est la demande de l’utilisateur, sur une ligne", async () => {
+it("dans le fil d’un agent, la demande part pour Alfred seul, sur une ligne, sans titre (AP-121)", async () => {
   const turns = [
     { id: "t1", user: { text: "Lis mes dix derniers mails\net dis-moi", attachments: [], contexts: [] }, items: [] },
   ] as never;
   work("fil", { thread: true, agent: "mails", turns });
   await settle();
-  expect(sent[0]).toMatchObject({ title: "Lis mes dix derniers mails" });
+  expect(sent[0]).toMatchObject({ asked: "Lis mes dix derniers mails" });
+  expect(sent[0]).not.toHaveProperty("title");
 });
 
 it("la demande de la pastille se suit même regardée, et se ferme avant le message suivant", async () => {

@@ -66,7 +66,7 @@ const header = (id: string, updatedAt: number, patch: Partial<ConversationHeader
 });
 
 describe("fil d’un agent", () => {
-  it("trouve le fil marqué ; sinon adopte la conversation la plus récente de l’agent, jamais une page ni une tâche", () => {
+  it("trouve le fil marqué ; sinon adopte la conversation la plus récente de l’agent, jamais une page, une tâche ni une archive", () => {
     const headers = [
       header("vieille", 1),
       header("recente", 5),
@@ -75,6 +75,7 @@ describe("fil d’un agent", () => {
       header("archivee", 10, { archived: true }),
       header("vide", 11, { started: false }),
       header("veille", 12, { agent: "veille" }),
+      header("archive", 13, { archive: { of: "fil", month: "2026-11", part: 1 } }),
     ];
     expect(threadOf(headers, "alfred").adopt?.id).toBe("recente");
     expect(threadOf(headers, "alfred").thread).toBeUndefined();

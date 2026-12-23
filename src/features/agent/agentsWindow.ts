@@ -19,7 +19,7 @@ import { isSecondaryWindow, pageWindowReference } from "../../shell/pageWindowMo
 import { useShell } from "../../shell/store";
 import { type ComposerDraft, forwardComposerDrafts, useComposerDrafts } from "./drafts";
 import type { Conversation, Turn } from "./model";
-import { bindAgentQuestions, forwardTurnWaits, useAgents, waitForTurn } from "./store";
+import { bindAgentQuestions, forwardTurnWaits, noteMirrors, useAgents, waitForTurn } from "./store";
 
 const STATE_EVENT = "agents-window:state";
 const ACTION_EVENT = "agents-window:action";
@@ -186,7 +186,10 @@ async function serve(channel: Transport): Promise<() => void> {
   const stopChannel = channel.listen(({ name, payload }) => {
     const { from } = (payload ?? {}) as { from?: string };
     if (!from) return;
-    if (name === BYE_EVENT) clients.delete(from);
+    if (name === BYE_EVENT) {
+      clients.delete(from);
+      noteMirrors(clients.size);
+    }
     if (name === HELLO_EVENT) {
       // Une fenêtre (r)ouverte : tout l’état, puis les changements. La principale n’a peut-être encore rien chargé.
       bindAgentQuestions();
@@ -196,6 +199,7 @@ async function serve(channel: Transport): Promise<() => void> {
           .load()
           .catch((error) => console.warn("Conversations non chargées :", error));
       clients.set(from, undefined);
+      noteMirrors(clients.size);
       clearTimeout(timer);
       publish();
       return;
@@ -222,6 +226,7 @@ async function serve(channel: Transport): Promise<() => void> {
     clearTimeout(timer);
     stopStore();
     stopChannel();
+    noteMirrors(0);
   };
 }
 

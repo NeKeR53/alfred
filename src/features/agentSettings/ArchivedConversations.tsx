@@ -9,6 +9,7 @@ import { type SettingsSection, useConfirm } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { localDateTime } from "../../i18n/format";
 import { notify } from "../../shell/notifications";
+import { conversationLabel } from "../agent/agentLabel";
 import { useComposerDrafts } from "../agent/drafts";
 import type { ConversationHeader } from "../agent/model";
 import { useAgents } from "../agent/store";
@@ -67,7 +68,7 @@ export function useArchivedSection(): SettingsSection | null {
       await unarchive(header.id);
       notify({
         title: t.restored,
-        description: t.restoredDescription(header.title),
+        description: t.restoredDescription(conversationLabel(header, agents)),
         tone: "success",
       });
     } catch (error) {
@@ -77,7 +78,7 @@ export function useArchivedSection(): SettingsSection | null {
 
   const removeOne = async (header: ConversationHeader) => {
     const accepted = await confirm({
-      title: t.deleteTitle(header.title),
+      title: t.deleteTitle(conversationLabel(header, agents)),
       message: t.deleteMessage,
       confirmLabel: t.deleteConfirm,
       tone: "danger",
@@ -85,7 +86,7 @@ export function useArchivedSection(): SettingsSection | null {
     if (!accepted) return;
     try {
       await removeWithDraft(remove, header.id);
-      notify({ title: t.deleted, description: header.title, tone: "success" });
+      notify({ title: t.deleted, description: conversationLabel(header, agents), tone: "success" });
     } catch (error) {
       report(error);
     }
@@ -138,7 +139,7 @@ export function useArchivedSection(): SettingsSection | null {
       return {
         id: `archived-${header.id}`,
         type: "item",
-        label: header.title,
+        label: conversationLabel(header, agents),
         icon: <AgentLogoIcon id={agent?.id ?? ""} icon={agent?.icon} iconUrl={agent?.iconUrl} size={16} />,
         ...(agent?.hue ? { hue: agent.hue } : {}),
         status: { text: date.format(archivedAt(header)) },

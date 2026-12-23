@@ -91,6 +91,7 @@ Memoire/
   fichiers/vocal/point-budget-txt.md   fichier envoyé par un module
   personnes/marie-dupont.md           fiches : [fait] …, [ancien] … (vrai jusqu’au …)
   projets/alfred.md
+  echanges/courrier/<fil>-2026-11.md  vieux échanges d’un agent, par mois (AP-122)
   syntheses/jours/2026-12-08.md
   syntheses/semaines/2026-S50.md
   syntheses/mois/2026-12.md
