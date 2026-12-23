@@ -11,8 +11,9 @@
 //!   protégée ; l’originale est rendue au retrait. Une ACE de refus ne suffirait pas sous un AppContainer, et une
 //!   étiquette d’intégrité « pas de lecture » ne vaut pas pour les fichiers (essais de la CI).
 //! - Poser une ACE demande le droit de changer les autorisations du dossier (WRITE_DAC), que l’utilisateur a sur ce qu’il
-//!   possède (son profil, ses projets). Un dossier d’un autre propriétaire ou un lecteur réseau ne peut pas être
-//!   accordé : la session ne s’ouvre pas et le dit. Jamais d’élévation, jamais de repli silencieux sans clôture.
+//!   possède (son profil, ses projets). Un dossier d’un autre propriétaire ne peut pas être accordé : la session ne
+//!   s’ouvre pas et le dit. Un partage réseau n’arrête rien (AP-120) : aucune ACE n’y est posée, la session s’ouvre, et
+//!   Windows décide de l’accès. Jamais d’élévation, jamais de repli silencieux sans clôture.
 //! - Les ACE posées sont notées par agent (`<dossier du serveur>/enclos/<SID de l’agent>.json`, listes d’origine des
 //!   dossiers refusés dans `<SID>.refus.json`) : un dossier retiré perd la sienne à la session suivante.
 //! - Réseau ouvert, boucle locale comprise : le serveur joint le modèle, Alfred joint le serveur, la CLI `alfred` le
@@ -42,7 +43,6 @@ use windows_sys::Win32::Security::{
     EqualSid, FreeSid, GetSecurityDescriptorDacl, ACL, DACL_SECURITY_INFORMATION, NO_INHERITANCE, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
     SECURITY_CAPABILITIES, SID_AND_ATTRIBUTES, SUB_CONTAINERS_AND_OBJECTS_INHERIT,
 };
-use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
     CreateProcessAsUserW, CreateProcessW, DeleteProcThreadAttributeList, InitializeProcThreadAttributeList,
@@ -56,7 +56,6 @@ use super::enclosure::Access;
 #[cfg(test)]
 const ERROR_ALREADY_EXISTS_HRESULT: i32 = 0x8007_00B7_u32 as i32;
 const ERROR_ACCESS_DENIED: u32 = 5;
-const DRIVE_REMOTE: u32 = 4;
 const SE_GROUP_ENABLED: u32 = 4;
 const FILE_GENERIC_READ: u32 = 0x0012_0089;
 const FILE_GENERIC_WRITE: u32 = 0x0012_0116;
@@ -316,16 +315,6 @@ fn entry(sid: PSID, mode: i32, permissions: u32) -> EXPLICIT_ACCESS_W {
     }
 }
 
-/// Lecteur réseau ou chemin UNC : le conteneur n’y accède pas sans capacité d’entreprise.
-fn remote(path: &Path) -> bool {
-    let text = path.to_string_lossy();
-    if text.starts_with(r"\\") {
-        return true;
-    }
-    let root: String = text.chars().take(3).collect();
-    root.len() == 3 && root.ends_with(":\\") && unsafe { GetDriveTypeW(wide(&root).as_ptr()) } == DRIVE_REMOTE
-}
-
 /// ACE explicites du SID sur ce chemin : (mode, droits, héritage).
 fn explicit_entries(path: &Path, sid: PSID) -> Result<Vec<(i32, u32, u32)>, u32> {
     let mut dacl: *mut ACL = null_mut();
@@ -393,9 +382,6 @@ fn set_entries(path: &Path, sid: PSID, entries: &[EXPLICIT_ACCESS_W], propagate:
 /// Donne cet accès au SID sur ce dossier, s’il ne l’a pas déjà (une ACE posée hier n’est pas reposée : la propagation
 /// sur un gros dossier coûte).
 pub fn grant(path: &Path, sid: PSID, access: Access) -> Result<(), String> {
-    if remote(path) {
-        return Err(refused(path, crate::i18n::fr("lecteur réseau : un agent limité n’y accède pas")));
-    }
     let wanted = (SET_ACCESS, mask(access));
     let mode_of = |mode: i32| if mode == DENY_ACCESS { DENY_ACCESS } else { SET_ACCESS };
     if let Ok(current) = explicit_entries(path, sid) {
@@ -476,6 +462,11 @@ pub fn reconcile(noted: &Path, sid: PSID, plan: &[(PathBuf, Access)]) -> Result<
                 }
                 Err(error) => Err(refusal(path, error)),
             },
+            // Les autorisations d’un partage appartiennent à son serveur : Alfred n’y écrit rien, et Windows décide.
+            _ if crate::reach::network(path) => {
+                log::warn!("OpenCode, « Seulement dans son dossier » : aucun accès posé sur le partage {}.", path.display());
+                continue;
+            }
             _ => grant(path, sid, *access),
         };
         match result {

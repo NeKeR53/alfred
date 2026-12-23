@@ -13,8 +13,9 @@
 //! - **Demandés par l’agent** (`request_folder`) : une carte d’accord dans la conversation, doublée dans la pastille ;
 //!   l’accord ajoute le dossier à la fiche, en lecture et écriture sauf `write: false`.
 //! - **Refusés** avec un message clair : la racine d’un disque, le dossier personnel entier, ce qui contient les
-//!   données d’Alfred (`folders::refuse_reserved`), un dossier d’un autre utilisateur du poste, un dossier illisible,
-//!   un lecteur réseau sous Windows (le bac à sable des agents ne l’atteint pas).
+//!   données d’Alfred (`folders::refuse_reserved`), un dossier d’un autre utilisateur du poste, un dossier illisible.
+//! - **Lecteur réseau** (AP-120) : donné comme un autre dossier, le partage entier compris. Lent ou éteint, il ne retient
+//!   ni la fiche ni l’ouverture d’une session (`reach.rs`) : il reste dans la liste, « Introuvable ».
 //! - **Outils du cœur** : aucun confinement (AP-101). `read_document`, `look_at_image` et les autres lisent le chemin
 //!   donné ; ce que l’agent atteint, le mode de son harnais le décide.
 //!
@@ -30,6 +31,7 @@ use serde_json::{json, Value};
 use crate::agent_roster::{ALFRED, BUILDER};
 use crate::agent_skill_fence::AgentFolder;
 use crate::error::{arg, opt_arg, AppError, AppResult};
+use crate::reach::{self, Answer};
 use crate::state::AppState;
 
 /// Dossiers accordés au plus à un agent.
@@ -94,8 +96,10 @@ pub fn as_given(state: &AppState, agent: &str) -> Vec<AgentFolder> {
         let rows = rows.collect::<Result<Vec<_>, _>>()?;
         drop(statement);
         drop(db);
-        let leads = |given: &str, path: &str| Path::new(given).canonicalize().is_ok_and(|real| crate::folders::plain(&real) == Path::new(path));
-        Ok(rows.into_iter().filter(|(given, _, path)| leads(given, path)).map(|(given, writable, _)| (given, writable)).collect())
+        let given: Vec<&Path> = rows.iter().map(|(given, _, _)| Path::new(given)).collect();
+        let found = reach::answers(&given, reach::OPENED);
+        let leads = |answer: &Answer, path: &str| matches!(answer, Answer::Found { real, .. } if crate::folders::plain(real) == Path::new(path));
+        Ok(rows.into_iter().zip(found).filter(|((_, _, path), answer)| leads(answer, path)).map(|((given, writable, _), _)| (given, writable)).collect())
     };
     links().unwrap_or_default().into_iter().map(|(path, writable)| AgentFolder { path: path.into(), writable }).collect()
 }
@@ -135,37 +139,22 @@ pub fn list(state: &AppState, agent: &str) -> AppResult<Vec<GrantedFolder>> {
 }
 
 /// Dossiers de la clôture de l’agent (`agent_skill_fence`) : ceux qui existent encore. Un dossier absent (disque
-/// débranché) n’est pas donné au harnais : `--add-dir` refuserait de lancer la session.
+/// débranché) n’est pas donné au harnais : `--add-dir` refuserait de lancer la session. Un partage muet non plus : la
+/// session s’ouvre sans lui, et le reprend au message suivant s’il finit par répondre.
 pub fn fence_folders(state: &AppState, agent: &str) -> Vec<AgentFolder> {
-    list(state, agent)
-        .unwrap_or_default()
+    let folders = list(state, agent).unwrap_or_default();
+    let paths: Vec<&Path> = folders.iter().map(|folder| Path::new(&folder.path)).collect();
+    let (events, told) = (state.events.clone(), agent.to_string());
+    let found = reach::opened(&paths, agent, move || {
+        let payload = json!({ "agent": told, "folders": true, "harness": true });
+        let _ = events.send(crate::events::AppEvent { name: crate::agent_roster::CHANGED.to_string(), payload });
+    });
+    folders
         .into_iter()
-        .filter(|folder| Path::new(&folder.path).is_dir())
-        .map(|folder| AgentFolder { path: PathBuf::from(folder.path), writable: folder.writable })
+        .zip(found)
+        .filter(|(_, answer)| answer.is_dir())
+        .map(|(folder, _)| AgentFolder { path: PathBuf::from(folder.path), writable: folder.writable })
         .collect()
-}
-
-/// Lecteur réseau sous Windows : un chemin UNC (`\\serveur\partage`) ou une lettre d’un lecteur distant. Le bac à sable
-/// des agents (AppContainer, jeton restreint) ne l’atteint pas. Vérifié avant `canonicalize`, qui peut attendre un
-/// partage qui ne répond pas.
-#[cfg(windows)]
-fn network_drive(path: &Path) -> bool {
-    let text = path.to_string_lossy();
-    if text.starts_with(r"\\?\UNC\") || (text.starts_with(r"\\") && !text.starts_with(r"\\?\") && !text.starts_with(r"\\.\")) {
-        return true;
-    }
-    let letter = text.trim_start_matches(r"\\?\");
-    let Some(drive) = letter.get(..2).filter(|drive| drive.ends_with(':')) else { return false };
-    let root: Vec<u16> = format!("{drive}\\").encode_utf16().chain(std::iter::once(0)).collect();
-    // SAFETY : chaîne terminée par un zéro, lue seulement.
-    let kind = unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(root.as_ptr()) };
-    // DRIVE_REMOTE (4) : windows-sys ne l’exporte pas dans `Storage::FileSystem`.
-    kind == 4
-}
-
-#[cfg(not(windows))]
-fn network_drive(_path: &Path) -> bool {
-    false
 }
 
 /// Dossier appartenant à un autre utilisateur du poste (pas à celui qui lance Alfred).
@@ -181,26 +170,24 @@ fn owned_by_another(_metadata: &std::fs::Metadata) -> bool {
     false
 }
 
-/// Vérifie qu’un dossier peut être accordé à un agent ; rend son chemin résolu, tel que le poste l’écrit.
+/// Vérifie qu’un dossier peut être accordé à un agent ; rend son chemin résolu, tel que le poste l’écrit. Un partage qui
+/// ne répond pas est gardé tel que l’utilisateur l’a donné : la fiche le dit introuvable, et il sert dès qu’il répond.
 pub fn grantable(state: &AppState, path: &str) -> AppResult<PathBuf> {
     let path = Path::new(path.trim());
     if !path.is_absolute() {
         return Err(AppError::new(format!("Chemin absolu attendu : « {} ».", path.display())));
     }
-    if network_drive(path) {
-        return Err(AppError::new(format!(
-            "« {} » est sur un lecteur réseau : le bac à sable des agents ne l’atteint pas. Copiez les fichiers dans un dossier de l’ordinateur.",
-            path.display()
-        )));
-    }
-    let canonical = path
-        .canonicalize()
-        .map_err(|_| AppError::new(format!("Le dossier « {} » n’existe pas.", path.display())))?;
-    let metadata = std::fs::metadata(&canonical)?;
-    if !metadata.is_dir() {
-        return Err(AppError::new(format!("« {} » n’est pas un dossier.", path.display())));
-    }
+    let canonical = match reach::answer(path, reach::SHOWN) {
+        Answer::Found { real, dir: true } => real,
+        Answer::Found { .. } => return Err(AppError::new(format!("« {} » n’est pas un dossier.", path.display()))),
+        Answer::Silent => {
+            crate::folders::refuse_reserved(state, path, true)?;
+            return Ok(path.to_path_buf());
+        }
+        Answer::Absent | Answer::Refused => return Err(AppError::new(format!("Le dossier « {} » n’existe pas.", path.display()))),
+    };
     crate::folders::refuse_reserved(state, &canonical, true)?;
+    let metadata = std::fs::metadata(&canonical)?;
     let shown = crate::folders::plain(&canonical);
     if owned_by_another(&metadata) {
         return Err(AppError::new(format!(
@@ -252,8 +239,8 @@ pub fn checked_all(state: &AppState, agent: Option<&str>, wanted: &[Wanted]) -> 
 pub fn remember_all(state: &AppState, agent: &str, wanted: &[Wanted]) -> AppResult<()> {
     let known = list(state, agent)?;
     for item in wanted.iter().filter(|item| !known.iter().any(|folder| folder.path == item.path)) {
-        if let Ok(path) = Path::new(item.path.trim()).canonicalize() {
-            remember_given(state, agent, &item.path, &crate::folders::plain(&path))?;
+        if let Answer::Found { real, .. } = reach::answer(Path::new(item.path.trim()), reach::SHOWN) {
+            remember_given(state, agent, &item.path, &crate::folders::plain(&real))?;
         }
     }
     Ok(())
@@ -292,7 +279,10 @@ pub fn told(state: &AppState, agent: &str, args: &Value) -> AppResult<Option<Cha
             Told::Folder { path, writable, remove } => (path, writable, remove),
         };
         // Un lien et son dossier sont le même : le vrai chemin les reconnaît.
-        let real = Path::new(path.trim()).canonicalize().map(|real| crate::folders::plain(&real).to_string_lossy().to_string()).unwrap_or_else(|_| path.trim().to_string());
+        let real = match reach::answer(Path::new(path.trim()), reach::SHOWN) {
+            Answer::Found { real, .. } => crate::folders::plain(&real).to_string_lossy().to_string(),
+            _ => path.trim().to_string(),
+        };
         let place = wanted.iter().position(|folder| folder.path == path || folder.path == real);
         match (place, remove) {
             (Some(place), true) => drop(wanted.remove(place)),
@@ -471,7 +461,10 @@ async fn request_folder(state: &AppState, conversation: &str, args: &Value) -> A
     // Disque, peut-être un partage lent : le fil d’exécution est cédé aux autres tâches.
     // L’espace est à lui, et un dossier rangé dans un dossier de sa fiche est déjà accordé : pas de carte.
     let already = "Ce dossier t’est déjà accordé : sers-t’en.";
-    let inside = |dir: &Path| Path::new(&wanted).canonicalize().is_ok_and(|path| dir.canonicalize().is_ok_and(|dir| path.starts_with(dir)));
+    let inside = |dir: &Path| {
+        let found = reach::answer(Path::new(wanted.trim()), reach::SHOWN);
+        matches!(found, Answer::Found { real, .. } if dir.canonicalize().is_ok_and(|dir| real.starts_with(dir)))
+    };
     if crate::blocking::run(|| state.space().is_ok_and(|space| inside(&space.root))) {
         return Ok(json!({ "already": true, "next": already }));
     }
@@ -537,22 +530,15 @@ pub async fn call(state: &AppState, conversation: &str, name: &str, args: &Value
 
 const COMMANDS: [&str; 3] = ["roster.folders.list", "roster.folders.missing", "roster.folders.set"];
 
-/// Au-delà, un dossier qui ne répond pas (partage réseau) n’est ni trouvé, ni dit introuvable.
-const LOOK_FOR: std::time::Duration = std::time::Duration::from_secs(3);
-
-/// Dossiers de la fiche introuvables : débranchés, déplacés ou supprimés. Chacun se cherche à part : un partage muet ne
-/// retient pas les autres.
-async fn missing(state: &AppState, agent: &str) -> AppResult<Value> {
-    checked_agent(agent)?;
-    let looks = list(state, agent)?.into_iter().map(|folder| async move {
-        let path = PathBuf::from(&folder.path);
-        let gone = tokio::task::spawn_blocking(move || match std::fs::metadata(path) {
-            Ok(found) => !found.is_dir(),
-            Err(error) => error.kind() == std::io::ErrorKind::NotFound,
-        });
-        matches!(tokio::time::timeout(LOOK_FOR, gone).await, Ok(Ok(true))).then_some(folder.path)
-    });
-    Ok(json!(futures_util::future::join_all(looks).await.into_iter().flatten().collect::<Vec<_>>()))
+/// Dossiers de la fiche introuvables : débranchés, déplacés, supprimés, ou sur un partage qui ne répond pas. Cherchés
+/// ensemble : un partage muet ne retient pas les autres.
+fn missing(state: &AppState, agent: &str) -> AppResult<Value> {
+    let folders = list(state, agent)?;
+    let paths: Vec<&Path> = folders.iter().map(|folder| Path::new(&folder.path)).collect();
+    // Un dossier que le système refuse de lire n’est pas introuvable.
+    let gone = |answer: &Answer| matches!(answer, Answer::Absent | Answer::Silent | Answer::Found { dir: false, .. });
+    let found = reach::answers(&paths, reach::SHOWN);
+    Ok(json!(folders.iter().zip(&found).filter(|(_, answer)| gone(answer)).map(|(folder, _)| &folder.path).collect::<Vec<_>>()))
 }
 
 /// Disque et base : hors des fils d’exécution. Une lecture isolée des autres (`roster.list`) : un dossier sur un partage
@@ -560,13 +546,6 @@ async fn missing(state: &AppState, agent: &str) -> AppResult<Value> {
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
     if !COMMANDS.contains(&command) {
         return None;
-    }
-    if command == "roster.folders.missing" {
-        let agent = arg::<String>(args, "agent");
-        return Some(match agent {
-            Ok(agent) => missing(state, &agent).await,
-            Err(error) => Err(error),
-        });
     }
     let (worker, command, args) = (state.clone(), command.to_string(), args.clone());
     Some(crate::vault::blocking(move || run(&worker, &command, &args)).await)
@@ -577,6 +556,7 @@ fn run(state: &AppState, command: &str, args: &Value) -> AppResult<Value> {
     checked_agent(&agent)?;
     match command {
         "roster.folders.list" => Ok(json!(list(state, &agent)?)),
+        "roster.folders.missing" => missing(state, &agent),
         _ => {
             let wanted: Vec<Wanted> = arg(args, "folders")?;
             if crate::agent_roster::find(state, &agent)?.is_none() {
@@ -748,8 +728,8 @@ mod tests {
     }
 
     /// Un dossier débranché est dit introuvable ; les autres non.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_missing_folder_is_told() {
+    #[test]
+    fn a_missing_folder_is_told() {
         let (state, dir) = test_state();
         let id = veille(&state);
         let root = dir.path().canonicalize().unwrap();
@@ -758,8 +738,68 @@ mod tests {
         }
         replace(&state, &id, &[(root.join("Disque"), true), (root.join("Notes"), true)]).unwrap();
         std::fs::remove_dir(root.join("Disque")).unwrap();
-        assert_eq!(missing(&state, &id).await.unwrap(), json!([root.join("Disque")]));
+        assert_eq!(missing(&state, &id).unwrap(), json!([root.join("Disque")]));
         assert_eq!(list(&state, &id).unwrap().len(), 2, "il reste dans la liste");
+    }
+
+    /// Un partage qui ne répond jamais se donne quand même : la fiche s’enregistre, la ligne le dit introuvable, le dossier
+    /// d’à côté reste donné, et la session s’ouvre sans attendre.
+    #[test]
+    fn a_silent_share_holds_neither_the_card_nor_the_session() {
+        let (state, dir) = test_state();
+        let id = veille(&state);
+        let root = dir.path().canonicalize().unwrap();
+        let share = root.join("Partage");
+        for name in ["Partage/Factures", "Notes"] {
+            std::fs::create_dir_all(root.join(name)).unwrap();
+        }
+        reach::testing::slow(&share, std::time::Duration::from_secs(60));
+        let within = |seconds: f32, what: &str, start: std::time::Instant| {
+            assert!(start.elapsed().as_secs_f32() < seconds, "{what} : {:?}", start.elapsed());
+        };
+        let start = std::time::Instant::now();
+        let given = json!({ "agent": id, "folders": [{ "path": share.join("Factures") }, { "path": root.join("Notes") }] });
+        let saved = run(&state, "roster.folders.set", &given).unwrap();
+        within(5.0, "enregistrement", start);
+        assert_eq!(saved.as_array().unwrap().len(), 2);
+        assert_eq!(saved[1]["writable"], true);
+
+        let start = std::time::Instant::now();
+        assert_eq!(list(&state, &id).unwrap().len(), 2);
+        within(0.5, "liste de la fiche", start);
+
+        // Une recherche neuve : l’ouverture paie l’attente entière, une seule fois.
+        let other = share.join("Contrats");
+        replace(&state, &id, &[(other.clone(), true), (root.join("Notes"), true)]).unwrap();
+        let start = std::time::Instant::now();
+        let fence = crate::agent_skill_fence::skill_fence_of(&state, &id).unwrap();
+        assert_eq!(fence.folders, [AgentFolder { path: root.join("Notes"), writable: true }]);
+        assert!(instruction_lines(&state, &id)[0].contains("Notes") && as_given(&state, &id).is_empty());
+        within(2.5, "ouverture de la session", start);
+        assert_eq!(run(&state, "roster.folders.missing", &json!({ "agent": id })).unwrap(), json!([other]));
+    }
+
+    /// Un partage lent manque l’ouverture ; quand il répond, la session est reprise avec lui au message suivant.
+    #[test]
+    fn a_slow_share_comes_back_by_itself() {
+        let (state, dir) = test_state();
+        let id = veille(&state);
+        let share = dir.path().canonicalize().unwrap().join("Partage");
+        std::fs::create_dir_all(&share).unwrap();
+        replace(&state, &id, &[(share.clone(), true)]).unwrap();
+        reach::testing::slow(&share, std::time::Duration::from_millis(1800));
+        let mut events = state.events.subscribe();
+        assert!(fence_folders(&state, &id).is_empty());
+        let limit = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let told = loop {
+            if let Ok(event) = events.try_recv() {
+                break event;
+            }
+            assert!(std::time::Instant::now() < limit, "rien n’est annoncé");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        assert_eq!((told.name.as_str(), &told.payload), (crate::agent_roster::CHANGED, &json!({ "agent": id, "folders": true, "harness": true })));
+        assert_eq!(fence_folders(&state, &id), [AgentFolder { path: share, writable: true }]);
     }
 
     /// Un dossier donné par un lien garde les deux chemins, et la session n’est reprise que si un niveau change.

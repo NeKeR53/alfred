@@ -162,7 +162,8 @@ pub(crate) fn slug(label: &str) -> String {
 /// aux dossiers des agents à fiche (`agent_folders.rs`) : `agent` change le message, et l’espace ne compte pas, car un
 /// agent y lit et y écrit déjà (AP-119).
 pub(crate) fn refuse_reserved(state: &AppState, canonical: &Path, agent: bool) -> AppResult<()> {
-    if canonical.parent().is_none() {
+    // La racine d’un partage est un dossier partagé, pas un disque du poste : elle se donne à un agent (AP-120).
+    if canonical.parent().is_none() && !(agent && crate::reach::network(canonical)) {
         return Err(AppError::new("La racine d’un disque ne peut pas être accordée : choisissez un dossier précis."));
     }
     let home = crate::dispatch::home_dir().and_then(|home| home.canonicalize().ok());
