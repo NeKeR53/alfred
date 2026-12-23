@@ -1000,21 +1000,26 @@ mod tests {
         std::fs::write(repo.join("a.txt"), "a").unwrap();
         std::fs::write(repo.join(".git/objects/xx"), "x").unwrap();
         std::fs::write(repo.join(".git/HEAD"), "ref: refs/heads/main").unwrap();
-        let event = tokio::time::timeout(Duration::from_secs(10), async {
+        // macOS annonce parfois la création du dossier après le début de la surveillance : cette annonce, qui ne nomme que
+        // le dossier et `.git`, peut passer avant celle du fichier. Aucune autre n’est admise.
+        tokio::time::timeout(Duration::from_secs(10), async {
             loop {
                 let event = events.recv().await.unwrap();
-                if event.name == "folders:changed" {
-                    return event;
+                if event.name != "folders:changed" {
+                    continue;
                 }
+                assert_eq!(event.payload["module"], "produits");
+                assert_eq!(event.payload["folder"], "depot");
+                let paths: Vec<&str> = event.payload["paths"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+                assert!(!paths.iter().any(|path| path.contains("objects")), "{paths:?}");
+                if paths.contains(&"a.txt") {
+                    return;
+                }
+                assert!(paths.iter().all(|path| ["", ".git"].contains(path)), "{paths:?}");
             }
         })
         .await
         .expect("un changement signalé");
-        assert_eq!(event.payload["module"], "produits");
-        assert_eq!(event.payload["folder"], "depot");
-        let paths: Vec<&str> = event.payload["paths"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
-        assert!(paths.contains(&"a.txt"), "{paths:?}");
-        assert!(!paths.iter().any(|path| path.contains("objects")), "{paths:?}");
         revoke(&state, "produits", "depot").unwrap();
     }
 
