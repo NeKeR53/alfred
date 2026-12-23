@@ -1,6 +1,6 @@
 //! llama.cpp et libmtmd pour Alfred : la compréhension des images ([`Vision`] : un modèle et son projecteur d'images,
 //! une question sur une image) et le lecteur des décisions apprises ([`Reader`] : un texte lu d'une traite, les états
-//! cachés de quelques couches, sans génération).
+//! cachés de quelques couches, sans génération), et les empreintes de texte de la recherche par le sens ([`Encoder`]).
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::path::Path;
@@ -11,7 +11,7 @@ pub fn available() -> bool {
 }
 
 /// `VL_ABI_VERSION` de `vl/vl.h`.
-const ABI: c_int = 2;
+const ABI: c_int = 3;
 
 macro_rules! api {
     ($($name:ident: fn($($arg:ty),*) $(-> $ret:ty)?;)*) => {
@@ -62,8 +62,10 @@ api! {
     vr_n_embd: fn(*const c_void) -> c_int;
     vr_n_layer: fn(*const c_void) -> c_int;
     vr_n_ctx: fn(*const c_void) -> c_int;
-    vr_tokenize: fn(*const c_void, *const c_char, c_int, *mut i32, c_int) -> c_int;
+    vr_tokenize: fn(*const c_void, *const c_char, c_int, bool, *mut i32, c_int) -> c_int;
     vr_read: fn(*mut c_void, *const i32, c_int, *const i32, c_int, *mut f32) -> c_int;
+    vr_init_embed: fn(*const c_char, bool, c_int, c_int) -> *mut c_void;
+    vr_embed: fn(*mut c_void, *const i32, *const i32, c_int, *mut f32) -> c_int;
     vr_free: fn(*mut c_void);
 }
 
@@ -224,6 +226,10 @@ unsafe impl Send for Reader {}
 impl Reader {
     /// Charge le modèle (GGUF), sur la carte graphique si possible.
     pub fn load(model: &Path, options: ReaderOptions) -> Result<Self, String> {
+        Self::open(model, options, false)
+    }
+
+    fn open(model: &Path, options: ReaderOptions, embed: bool) -> Result<Self, String> {
         let api = load(options.cpu_only)?;
         // SAFETY : fonction sans argument.
         let abi = unsafe { (api.vl_abi_version)() };
@@ -232,7 +238,8 @@ impl Reader {
         }
         let model = c_string(model.to_str().ok_or("chemin de modèle illisible")?)?;
         // SAFETY : chemin valide jusqu'au retour.
-        let context = unsafe { (api.vr_init)(model.as_ptr(), options.cpu_only, options.threads, options.context) };
+        let init = if embed { api.vr_init_embed } else { api.vr_init };
+        let context = unsafe { init(model.as_ptr(), options.cpu_only, options.threads, options.context) };
         if context.is_null() {
             return Err(api.last_error());
         }
@@ -265,12 +272,16 @@ impl Reader {
 
     /// Les jetons d'un texte, sans jeton spécial ajouté ni interprété.
     pub fn tokenize(&self, text: &str) -> Result<Vec<i32>, String> {
+        self.tokens(text, false)
+    }
+
+    fn tokens(&self, text: &str, special: bool) -> Result<Vec<i32>, String> {
         let length = c_int::try_from(text.len()).map_err(|_| "texte trop long".to_string())?;
         let mut tokens = vec![0i32; text.len() + 8];
         for _ in 0..2 {
             let capacity = c_int::try_from(tokens.len()).map_err(|_| "texte trop long".to_string())?;
             // SAFETY : le texte n'a pas besoin de zéro final (longueur donnée) ; le tampon fait `capacity` jetons.
-            let count = unsafe { (self.api.vr_tokenize)(self.context, text.as_ptr().cast(), length, tokens.as_mut_ptr(), capacity) };
+            let count = unsafe { (self.api.vr_tokenize)(self.context, text.as_ptr().cast(), length, special, tokens.as_mut_ptr(), capacity) };
             if count >= 0 {
                 tokens.truncate(count as usize);
                 return Ok(tokens);
@@ -302,5 +313,65 @@ impl Drop for Reader {
     fn drop(&mut self) {
         // SAFETY : contexte rendu par vr_init, libéré une fois.
         unsafe { (self.api.vr_free)(self.context) };
+    }
+}
+
+/// Textes au plus par calcul (`VR_MAX_TEXTS` de `vl/vl.h`).
+const MAX_TEXTS: usize = 16;
+
+/// Un modèle d'empreintes de texte (EmbeddingGemma…) : un texte entre, un vecteur de norme 1 en sort. Un seul fil
+/// l'emploie à la fois.
+pub struct Encoder(Reader);
+
+impl Encoder {
+    /// Charge le modèle (GGUF), sur la carte graphique si possible. `context` : jetons au plus par calcul ; un texte
+    /// plus long est coupé.
+    pub fn load(model: &Path, options: ReaderOptions) -> Result<Self, String> {
+        Reader::open(model, options, true).map(Self)
+    }
+
+    /// Où se fait le calcul : « Metal », « Vulkan0 », « CPU ».
+    pub fn device(&self) -> String {
+        self.0.device()
+    }
+
+    /// Un vecteur par texte, dans l'ordre. Les textes courts se calculent ensemble.
+    pub fn embed(&mut self, texts: &[String]) -> Result<Vec<Vec<f32>>, String> {
+        let (limit, width) = (self.0.context(), self.0.width());
+        let mut texts_tokens = Vec::with_capacity(texts.len());
+        for text in texts {
+            let mut tokens = self.0.tokens(text, true)?;
+            if tokens.len() > limit {
+                // La marque de fin reste la dernière.
+                let end = tokens[tokens.len() - 1];
+                tokens.truncate(limit);
+                tokens[limit - 1] = end;
+            }
+            texts_tokens.push(tokens);
+        }
+        let mut vectors = Vec::with_capacity(texts.len());
+        let mut start = 0;
+        while start < texts_tokens.len() {
+            let mut end = start + 1;
+            let mut total = texts_tokens[start].len();
+            while end < texts_tokens.len() && end - start < MAX_TEXTS && total + texts_tokens[end].len() <= limit {
+                total += texts_tokens[end].len();
+                end += 1;
+            }
+            let tokens = texts_tokens[start..end].concat();
+            let lengths: Vec<i32> = texts_tokens[start..end].iter().map(|tokens| tokens.len() as i32).collect();
+            let mut out = vec![0f32; lengths.len() * width];
+            // SAFETY : tampons valides jusqu'au retour ; `out` a la taille que vr_embed écrit.
+            let status = unsafe { (self.0.api.vr_embed)(self.0.context, tokens.as_ptr(), lengths.as_ptr(), lengths.len() as c_int, out.as_mut_ptr()) };
+            if status != 0 {
+                return Err(self.0.api.last_error());
+            }
+            vectors.extend(out.chunks_exact(width).map(|vector| {
+                let norm = vector.iter().map(|value| value * value).sum::<f32>().sqrt().max(f32::MIN_POSITIVE);
+                vector.iter().map(|value| value / norm).collect::<Vec<f32>>()
+            }));
+            start = end;
+        }
+        Ok(vectors)
     }
 }

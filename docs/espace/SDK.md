@@ -1738,7 +1738,7 @@ export function useHistoriqueContact(id: number) {
 
 ## 15. Recherche par le sens : `semantic`
 
-Pour retrouver des lignes par leur sens et non par leurs mots (« dépenses d’énergie » trouve « Facture EDF de mars »), déclare un index sémantique. Alfred calcule pour chaque ligne un vecteur avec un modèle de langue local (bge-m3, français compris) : rien ne quitte l’ordinateur. Le modèle (2,3 Go) se télécharge une fois, quand l’utilisateur l’accepte dans Réglages → Général → Recherche par le sens.
+Pour retrouver des lignes par leur sens et non par leurs mots (« dépenses d’énergie » trouve « Facture EDF de mars »), déclare un index sémantique. Alfred calcule pour chaque ligne un vecteur avec un modèle de langue local (EmbeddingGemma, français compris) : rien ne quitte l’ordinateur. Un long texte se coupe en passages (jusqu’à 12 600 caractères environ) et la ligne vaut son meilleur passage. Le modèle (318 Mo) se télécharge une fois, quand l’utilisateur l’accepte dans Réglages → Général → Recherche par le sens.
 
 ```json
 "semantic": [{ "id": "notes", "table": "carnet_notes", "key": "id", "columns": ["titre", "texte"] }]

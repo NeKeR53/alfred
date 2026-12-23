@@ -7,6 +7,9 @@ bibliothèque `llama`, à `libmtmd` (`tools/mtmd`) et aux moteurs ggml processeu
 `vl/` est à Alfred : une petite API C (`vl_init`, `vl_ask`, `vl_free`…) qui charge le modèle et son projecteur
 d'images (mmproj), puis répond à une question sur une image (gabarit ChatML de Qwen2.5-VL, réponse sans hasard).
 
+`vl/` porte aussi les empreintes de texte (`vr_init_embed`, `vr_embed`, `Encoder` en Rust) : EmbeddingGemma, pour la
+recherche par le sens.
+
 La voix (`qwentts-sys`) et la dictée (`transcribe-cpp`) embarquent chacune leur ggml, dans une autre version. Les
 symboles de celui-ci sont donc cachés : sur Mac, les bibliothèques sont fondues en un objet qui n'exporte que `vl_*`
 (`ld -r`), et la classe Objective-C de Metal est renommée (`AlfredVlMetalClass`) ; sous Windows, ce sont des DLL

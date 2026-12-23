@@ -365,7 +365,7 @@
   "Autorisez Alfred dans Réglages du système → Confidentialité et sécurité → Enregistrement de l’écran et de l’audio du système.": "Allow Alfred in System Settings → Privacy & Security → Screen & System Audio Recording.",
   "Avancement invalide : {progress}. Donne une valeur entre 0 et 1 (0,42 pour 42 %).": "Invalid progress: {progress}. Give a value between 0 and 1 (0.42 for 42%).",
   "Base de données : {error}": "Database: {error}",
-  "BGE-M3 (multilingue)": "BGE-M3 (multilingual)",
+  "EmbeddingGemma (multilingue)": "EmbeddingGemma (multilingual)",
   "Blocs invalides : {0}": "Invalid blocks: {0}",
   "Booléen attendu (true ou false), reçu « {other} ».": "Boolean expected (true or false), received “{other}”.",
   "boutons": "buttons",

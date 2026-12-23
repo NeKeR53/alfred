@@ -1,18 +1,22 @@
 //! Recherche sémantique : retrouver des lignes par le sens (« facture d’électricité » trouve « note EDF de mars »),
 //! sans que les données quittent l’ordinateur. Le module déclare ses index dans `semantic` de `module.json` ;
-//! Alfred calcule pour chaque ligne un vecteur avec un modèle local (bge-m3, français compris ; calculé par ggml sur la
-//! carte graphique, par paquets), le range dans la base de l’espace, et compare la question à toutes les lignes.
+//! Alfred calcule pour chaque ligne un ou plusieurs vecteurs avec un modèle local (EmbeddingGemma, français compris, lu
+//! par llama.cpp sur la carte graphique ou le processeur), les range dans la base de l’espace, et compare la question à
+//! toutes les lignes. Un long texte se coupe en passages : la ligne vaut son meilleur passage.
 //!
-//! Le modèle (environ 2,3 Go) se télécharge une fois, quand l’utilisateur l’accepte dans Réglages → Général ; tant
-//! qu’il manque, multilingual-e5-small sert s’il est installé. Des déclencheurs d’Alfred mettent chaque ligne écrite
-//! en file ; une boucle de fond calcule les vecteurs en attente. L’index note son modèle : un autre modèle le fait
-//! recalculer en entier.
+//! Le modèle (318 Mo) se télécharge une fois, quand l’utilisateur l’accepte dans Réglages → Général ; un poste qui a
+//! déjà un modèle plus ancien le reçoit en arrière-plan. Tant qu’il manque ou s’il ne se charge pas, bge-m3 ou
+//! multilingual-e5-small sert s’il est installé. Des déclencheurs d’Alfred mettent chaque ligne écrite en file ; une
+//! boucle de fond calcule les vecteurs en attente.
+//!
+//! **Changement de modèle.** Les vecteurs portent le nom de leur modèle. Un autre modèle prépare le nouvel index à côté :
+//! l’ancien répond jusqu’à la fin, lignes modifiées entre-temps comprises, puis il est effacé ([`Stage`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
@@ -24,10 +28,25 @@ use crate::state::AppState;
 
 /// Les modèles connus, du préféré au plus ancien. Le premier installé sert ; « Télécharger » prend le premier.
 ///
+/// EmbeddingGemma 300M (Google, conditions d’utilisation de Gemma, usage commercial permis) : sur
+/// `docs/bancs/recherche.json`, le bon document vient en tête 89 % des fois, contre 75 % avec bge-m3, et figure dans les
+/// trois premiers 95 % des fois, contre 87 %. 334 Mo au lieu de 2,3 Go, et 0,9 Go de mémoire au lieu de 2,5.
+///
 /// bge-m3 (XLM-RoBERTa, 1024 dimensions) : sur un banc de 36 questions sur des documents réels en français, le bon
 /// fichier vient en tête 72 % des fois, contre 61 % avec multilingual-e5-small, et figure dans les trois premiers
 /// 86 % des fois, contre 72 %. Il pèse 2,3 Go au lieu de 470 Mo.
-const MODELS: [Model; 2] = [
+static MODELS: [Model; 3] = [
+    Model {
+        spec: crate::model_files::ModelSpec {
+            repo: "ggml-org/embeddinggemma-300M-GGUF",
+            legacy_dir: "embeddinggemma-300m",
+            legacy_revision: "0f741b5a6585bd53aeb15cd1372c56f2a0f65e12",
+            files: &["embeddinggemma-300M-Q8_0.gguf"],
+        },
+        size_mb: 318,
+        prefixes: Some(("task: search result | query: ", "title: none | text: ")),
+        kind: Kind::Gguf,
+    },
     Model {
         spec: crate::model_files::ModelSpec {
             repo: "BAAI/bge-m3",
@@ -37,7 +56,7 @@ const MODELS: [Model; 2] = [
         },
         size_mb: 2_270,
         prefixes: None,
-        cls: true,
+        kind: Kind::Bert { cls: true },
     },
     Model {
         spec: crate::model_files::ModelSpec {
@@ -49,7 +68,7 @@ const MODELS: [Model; 2] = [
         },
         size_mb: 470,
         prefixes: Some(("query: ", "passage: ")),
-        cls: false,
+        kind: Kind::Bert { cls: false },
     },
 ];
 /// Modèle des vecteurs calculés avant qu’Alfred ne note le modèle de l’index.
@@ -60,15 +79,38 @@ pub struct Model {
     spec: crate::model_files::ModelSpec,
     /// Taille annoncée à l’utilisateur avant le téléchargement.
     size_mb: u64,
-    /// Préfixes de la question et du passage (e5) ; aucun pour bge-m3.
+    /// Préfixes de la question et du passage ; aucun pour bge-m3.
     prefixes: Option<(&'static str, &'static str)>,
-    /// Vecteur du premier jeton (bge-m3) ; sinon moyenne des jetons (e5).
-    cls: bool,
+    kind: Kind,
+}
+
+/// Comment un modèle se lit.
+#[derive(Clone, Copy)]
+enum Kind {
+    /// Un fichier GGUF, par llama.cpp (`llamavl-sys`).
+    Gguf,
+    /// Un encodeur BERT, par `qwentts-sys` ou candle. `cls` : le vecteur du premier jeton (bge-m3) ; sinon la moyenne
+    /// des jetons (e5).
+    Bert { cls: bool },
 }
 
 impl Model {
     fn prefix(&self, query: bool) -> &'static str {
         self.prefixes.map_or("", |(question, passage)| if query { question } else { passage })
+    }
+
+    /// Ce modèle se calcule-t-il sur cet ordinateur ?
+    fn runs_here(&self) -> bool {
+        matches!(self.kind, Kind::Bert { .. }) || llamavl_sys::available()
+    }
+
+    /// Le modèle que « Télécharger » prend.
+    fn preferred() -> &'static Model {
+        MODELS.iter().find(|model| model.runs_here()).expect("un modèle BERT se calcule partout")
+    }
+
+    fn cls(&self) -> bool {
+        matches!(self.kind, Kind::Bert { cls: true })
     }
 
     fn of(repo: &str) -> Option<&'static Model> {
@@ -83,6 +125,15 @@ const MAX_TOKENS: usize = 512;
 /// 33 un par un.
 const PACK_TOKENS: usize = 512;
 const MAX_RESULTS: usize = 100;
+/// Jetons d’un calcul d’EmbeddingGemma : la longueur qu’il accepte. Les textes courts s’y mettent ensemble.
+#[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
+const GGUF_TOKENS: i32 = 2_048;
+/// Un texte plus long se coupe en passages de cette longueur (caractères), avec un peu du passage d’avant. Mesuré : un
+/// détail à la fin d’un long texte se retrouve 3 fois sur 3, contre 0 sans coupe ; de 400 à 1 800, même résultat.
+const PASSAGE: usize = 1_200;
+const PASSAGE_OVERLAP: usize = 150;
+/// Passages au plus par ligne (environ cinq pages) : un livre entier dans une ligne n’occupe pas l’index à lui seul.
+const MAX_PASSAGES: usize = 12;
 
 fn quoted(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
@@ -101,6 +152,10 @@ pub trait Embedder: Send + Sync {
     fn embed(&self, texts: &[String], query: bool) -> AppResult<Vec<Vec<f32>>>;
     /// Le modèle, noté avec l’index : un autre modèle fait tout recalculer.
     fn model(&self) -> &str;
+    /// Le modèle `name`, celui d’un index d’avant, s’il peut encore répondre pendant que le nouvel index se prépare.
+    fn former(&self, _name: &str) -> Option<Arc<dyn Embedder>> {
+        None
+    }
     /// Charge le modèle d’avance, s’il se charge.
     fn warm(&self) {}
     /// Rend la mémoire du modèle s’il n’a pas servi depuis `idle`.
@@ -227,7 +282,7 @@ impl Embedder for Candle {
             CandleModel::Roberta(model) => model.forward(&ids, &mask, &types, None, None, None),
         }
         .map_err(model_error)?;
-        let pooled = if self.info.cls {
+        let pooled = if self.info.cls() {
             output.narrow(1, 0, 1).and_then(|first| first.squeeze(1)).map_err(model_error)?
         } else {
             // Moyenne des jetons réels.
@@ -247,7 +302,7 @@ impl Embedder for Candle {
 }
 
 /// Premier argument qui fait de l’exécutable le processus de la recherche par le sens ; suivent `gpu` ou `cpu`, le
-/// dépôt du modèle (`BAAI/bge-m3` ; absent : multilingual-e5-small) et son dossier.
+/// dépôt du modèle (`BAAI/bge-m3`… ; absent : multilingual-e5-small) et son dossier.
 pub const WORKER_FLAG: &str = "--embed-worker";
 
 /// Encodeur calculé par ggml (`qwentts-sys`) : la carte graphique (Metal, Vulkan), ou le processeur seul.
@@ -284,7 +339,7 @@ impl Ggml {
             eps: config.layer_norm_eps as f32,
             token_types: config.type_vocab_size,
             position_offset: config.position_offset(),
-            cls: info.cls,
+            cls: info.cls(),
             // Sur la carte, les matrices en demi-précision : même classement, moitié de la mémoire. Le processeur
             // garde la pleine précision.
             half: !cpu_only,
@@ -342,23 +397,54 @@ impl Embedder for Ggml {
     }
 }
 
+/// Un modèle GGUF, lu par llama.cpp.
+#[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
+struct Gguf {
+    encoder: Mutex<llamavl_sys::Encoder>,
+    info: &'static Model,
+}
+
+#[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
+impl Embedder for Gguf {
+    fn embed(&self, texts: &[String], query: bool) -> AppResult<Vec<Vec<f32>>> {
+        let prefix = self.info.prefix(query);
+        let texts: Vec<String> = texts.iter().map(|text| format!("{prefix}{text}")).collect();
+        self.encoder.lock().unwrap_or_else(std::sync::PoisonError::into_inner).embed(&texts).map_err(model_error)
+    }
+
+    fn model(&self) -> &str {
+        self.info.spec.repo
+    }
+}
+
+/// Le modèle chargé dans ce processus, et où il calcule.
+#[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
+fn open(dir: &Path, info: &'static Model, cpu_only: bool) -> AppResult<(Box<dyn Embedder>, String)> {
+    if matches!(info.kind, Kind::Bert { .. }) {
+        let model = Ggml::load(dir, info, cpu_only)?;
+        let device = model.device();
+        return Ok((Box::new(model), device));
+    }
+    let options = llamavl_sys::ReaderOptions { cpu_only, threads: crate::compute_worker::threads() as i32, context: GGUF_TOKENS };
+    let encoder = llamavl_sys::Encoder::load(&dir.join(info.spec.files[0]), options).map_err(model_error)?;
+    let device = encoder.device();
+    Ok((Box::new(Gguf { encoder: Mutex::new(encoder), info }), device))
+}
+
 /// Le processus de la recherche par le sens, jusqu’à la fin de son entrée.
 #[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
 pub fn worker_main(args: Vec<std::ffi::OsString>) -> i32 {
-    let (mode, dir, info) = match &args[..] {
-        [mode, dir] => (mode, dir, &MODELS[1]),
-        [mode, repo, dir] => match Model::of(&repo.to_string_lossy()) {
-            Some(info) => (mode, dir, info),
-            None => return 2,
-        },
+    let (mode, repo, dir) = match &args[..] {
+        [mode, dir] => (mode, FIRST_MODEL.to_string(), dir),
+        [mode, repo, dir] => (mode, repo.to_string_lossy().to_string(), dir),
         _ => return 2,
     };
+    let Some(info) = Model::of(&repo) else { return 2 };
     crate::compute_worker::serve(
         || {
-            let model = Ggml::load(Path::new(dir), info, mode == "cpu")?;
+            let (model, device) = open(Path::new(dir), info, mode == "cpu")?;
             // À blanc : la carte y prépare ses programmes, et un pilote qui ne va pas se voit.
             model.embed(&["Bonjour".to_string()], true)?;
-            let device = model.device();
             Ok((model, device))
         },
         |model, args| {
@@ -374,13 +460,23 @@ pub fn worker_main(_args: Vec<std::ffi::OsString>) -> i32 {
     1
 }
 
-/// Où calculer : 0, le processus sur la carte graphique ; 1, le processus sur le processeur ; 2, dans Alfred avec
-/// candle. Monte d’un cran à chaque panne, jusqu’au prochain lancement d’Alfred.
-static FALLBACK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+/// Où calculer chaque modèle : 0, le processus sur la carte graphique ; 1, le processus sur le processeur ; 2, dans
+/// Alfred avec candle (un modèle GGUF n’a pas ce dernier recours). Monte d’un cran à chaque panne, jusqu’au prochain
+/// lancement d’Alfred.
+static FALLBACK: [std::sync::atomic::AtomicU8; MODELS.len()] = [const { std::sync::atomic::AtomicU8::new(0) }; MODELS.len()];
 
-fn fall_back(reason: &str) {
-    let level = FALLBACK.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    log::warn!("Recherche par le sens : {reason} ; calcul {}", if level == 0 { "sur le processeur" } else { "dans Alfred" });
+fn fallback(info: &'static Model) -> &'static std::sync::atomic::AtomicU8 {
+    &FALLBACK[MODELS.iter().position(|model| model.spec.repo == info.spec.repo).unwrap_or(0)]
+}
+
+fn fall_back(info: &'static Model, reason: &str) {
+    let level = fallback(info).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let next = match (level, info.kind) {
+        (0, _) => "calcul sur le processeur",
+        (_, Kind::Bert { .. }) => "calcul dans Alfred",
+        (_, Kind::Gguf) => "modèle abandonné",
+    };
+    log::warn!("Recherche par le sens, {} : {reason} ; {next}", info.spec.repo);
 }
 
 /// L’encodeur dans son processus ; un lot qui échoue est refait au cran suivant.
@@ -441,8 +537,9 @@ impl Remote {
     }
 
     fn start(dir: &Path, info: &'static Model) -> AppResult<RemoteEngine> {
+        let mut last = None;
         while cfg!(any(target_os = "macos", all(windows, target_arch = "x86_64"))) {
-            let mode = match FALLBACK.load(std::sync::atomic::Ordering::SeqCst) {
+            let mode = match fallback(info).load(std::sync::atomic::Ordering::SeqCst) {
                 0 => "gpu",
                 1 => "cpu",
                 _ => break,
@@ -453,8 +550,15 @@ impl Remote {
                 .and_then(|exe| Worker::start(&exe, &[WORKER_FLAG, mode, info.spec.repo], dir));
             match launch {
                 Ok(worker) => return Ok(RemoteEngine::Worker(worker)),
-                Err(failure) => fall_back(&failure.into_error().message),
+                Err(failure) => {
+                    let reason = failure.into_error().message;
+                    fall_back(info, &reason);
+                    last = Some(reason);
+                }
             }
+        }
+        if matches!(info.kind, Kind::Gguf) {
+            return Err(model_error(last.unwrap_or_else(|| "le calcul s’est arrêté deux fois".into())));
         }
         Ok(RemoteEngine::Local(Box::new(Candle::load(dir, info)?)))
     }
@@ -499,7 +603,7 @@ impl Remote {
                     Err(failure) => failure.into_error().message,
                 },
             };
-            fall_back(&reason);
+            fall_back(self.info, &reason);
             *engine = Self::start(&self.dir, self.info)?;
         }
     }
@@ -510,11 +614,12 @@ impl Remote {
 struct ServiceEmbedder {
     remote: crate::ai_providers::RemoteProvider,
     id: String,
+    former: Box<Former>,
 }
 
 impl ServiceEmbedder {
-    fn new(remote: crate::ai_providers::RemoteProvider) -> Self {
-        Self { id: remote.id(), remote }
+    fn new(remote: crate::ai_providers::RemoteProvider, former: Box<Former>) -> Self {
+        Self { id: remote.id(), remote, former }
     }
 }
 
@@ -527,11 +632,17 @@ impl Embedder for ServiceEmbedder {
     fn model(&self) -> &str {
         &self.id
     }
+
+    fn former(&self, name: &str) -> Option<Arc<dyn Embedder>> {
+        (self.former)(name)
+    }
 }
 
 /// Sans usage pendant ce temps, et aucune fenêtre d’Alfred devant : le modèle rend sa mémoire (2 à 2,5 Go pour bge-m3).
 const IDLE: Duration = Duration::from_secs(600);
 
+/// Un modèle plus ancien, par son nom, s’il est installé.
+type Former = dyn Fn(&str) -> Option<Arc<dyn Embedder>> + Send + Sync;
 type Load = dyn Fn() -> AppResult<Arc<dyn Embedder>> + Send + Sync;
 
 /// Le modèle local, chargé au premier calcul (0,7 à 0,9 s, fichier en cache) et rendu au repos ([`IDLE`]). Son nom se lit
@@ -539,14 +650,15 @@ type Load = dyn Fn() -> AppResult<Arc<dyn Embedder>> + Send + Sync;
 struct OnDemand {
     name: &'static str,
     load: Box<Load>,
+    former: Box<Former>,
     /// Le verrou est gardé pendant le chargement : un second calcul attend le même modèle.
     loaded: Mutex<Option<Arc<dyn Embedder>>>,
     used: Mutex<std::time::Instant>,
 }
 
 impl OnDemand {
-    fn new(name: &'static str, load: Box<Load>) -> Self {
-        Self { name, load, loaded: Mutex::default(), used: Mutex::new(std::time::Instant::now()) }
+    fn new(name: &'static str, load: Box<Load>, former: Box<Former>) -> Self {
+        Self { name, load, former, loaded: Mutex::default(), used: Mutex::new(std::time::Instant::now()) }
     }
 
     fn touch(&self) {
@@ -573,11 +685,19 @@ impl Embedder for OnDemand {
         }
         let vectors = self.engine()?.embed(texts, query);
         self.touch();
+        if vectors.is_err() {
+            // Le prochain calcul le recharge ; s’il ne se charge plus, il est noté abîmé et un modèle plus ancien sert.
+            *self.loaded.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        }
         vectors
     }
 
     fn model(&self) -> &str {
         self.name
+    }
+
+    fn former(&self, name: &str) -> Option<Arc<dyn Embedder>> {
+        (self.former)(name)
     }
 
     fn warm(&self) {
@@ -647,8 +767,8 @@ fn rest() {
     if !FOCUSED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_empty() {
         return;
     }
-    let loaded = model_state().lock().ok().and_then(|current| current.loaded.clone());
-    if let Some(model) = loaded {
+    let (loaded, former) = model_state().lock().map(|current| (current.loaded.clone(), current.former.clone())).unwrap_or_default();
+    for model in loaded.into_iter().chain(former) {
         model.rest(IDLE);
     }
 }
@@ -656,10 +776,12 @@ fn rest() {
 #[derive(Default)]
 struct ModelState {
     loaded: Option<Arc<dyn Embedder>>,
+    /// Le modèle de l’index d’avant, pendant que le nouveau se prépare.
+    former: Option<Arc<dyn Embedder>>,
     downloading: Option<(u64, u64)>,
     error: Option<String>,
-    /// Modèle installé qu’Alfred n’a pas pu charger (format non pris en charge, fichier illisible).
-    damaged: Option<String>,
+    /// Modèle installé qu’Alfred n’a pas pu charger (format non pris en charge, fichier illisible) : son nom, l’erreur.
+    damaged: Option<(&'static str, String)>,
 }
 
 fn model_state() -> &'static Mutex<ModelState> {
@@ -667,9 +789,18 @@ fn model_state() -> &'static Mutex<ModelState> {
     STATE.get_or_init(|| Mutex::new(ModelState::default()))
 }
 
-/// Le modèle à charger : le premier installé de `MODELS`.
+/// Le modèle à charger : le premier installé de `MODELS` qui se calcule ici et n’est pas abîmé.
 fn installed(state: &AppState) -> Option<(&'static Model, crate::model_files::Installed)> {
-    MODELS.iter().find_map(|model| Some((model, model.spec.installed(&state.data_dir)?)))
+    let damaged = model_state().lock().ok().and_then(|current| current.damaged.as_ref().map(|(name, _)| *name));
+    MODELS
+        .iter()
+        .filter(|model| model.runs_here() && damaged != Some(model.spec.repo))
+        .find_map(|model| Some((model, model.spec.installed(&state.data_dir)?)))
+}
+
+/// La recherche par le sens sert sur cet ordinateur, avec le modèle préféré ou un plus ancien.
+pub fn serving(state: &AppState) -> bool {
+    installed(state).is_some()
 }
 
 /// Remplace le modèle (tests).
@@ -683,47 +814,72 @@ fn use_embedder(embedder: Arc<dyn Embedder>) {
 pub(crate) fn embedder(state: &AppState) -> AppResult<Option<Arc<dyn Embedder>>> {
     // Un service (celui de l’utilisateur ou le service IA d’Alfred) : aucun modèle local à charger.
     if let Some(remote) = crate::ai_providers::resolve_blocking(state, crate::ai_providers::Capability::Embeddings)?.remote() {
-        return Ok(Some(Arc::new(ServiceEmbedder::new(remote.clone()))));
+        return Ok(Some(Arc::new(ServiceEmbedder::new(remote.clone(), former_models(state)))));
     }
-    {
-        let current = model_state().lock().map_err(|_| model_error("indisponible"))?;
-        if let Some(loaded) = current.loaded.clone() {
-            return Ok(Some(loaded));
-        }
-        if let Some(damaged) = current.damaged.clone() {
-            return Err(AppError::new(damaged));
-        }
+    if let Some(loaded) = model_state().lock().map_err(|_| model_error("indisponible"))?.loaded.clone() {
+        return Ok(Some(loaded));
     }
     let Some((info, installed)) = installed(state) else {
-        return Ok(None);
+        return match model_state().lock().map_err(|_| model_error("indisponible"))?.damaged.clone() {
+            Some((_, damaged)) => Err(AppError::new(damaged)),
+            None => Ok(None),
+        };
     };
-    let events = state.events.clone();
+    let loaded = on_demand(info, installed, state.events.clone(), former_models(state));
+    model_state().lock().map_err(|_| model_error("indisponible"))?.loaded = Some(loaded.clone());
+    Ok(Some(loaded))
+}
+
+/// Les modèles plus anciens de cet ordinateur, pour l’index d’avant.
+fn former_models(state: &AppState) -> Box<Former> {
+    let (data_dir, events) = (state.data_dir.clone(), state.events.clone());
+    Box::new(move |name| {
+        let mut current = model_state().lock().ok()?;
+        if let Some(former) = current.former.as_ref().filter(|former| former.model() == name) {
+            return Some(former.clone());
+        }
+        let info = Model::of(name).filter(|info| info.runs_here())?;
+        if current.damaged.as_ref().is_some_and(|(damaged, _)| *damaged == name) {
+            return None;
+        }
+        let former = on_demand(info, info.spec.installed(&data_dir)?, events.clone(), Box::new(|_| None));
+        current.former = Some(former.clone());
+        Some(former)
+    })
+}
+
+fn on_demand(
+    info: &'static Model,
+    installed: crate::model_files::Installed,
+    events: tokio::sync::broadcast::Sender<crate::events::AppEvent>,
+    former: Box<Former>,
+) -> Arc<dyn Embedder> {
     let load = move || -> AppResult<Arc<dyn Embedder>> {
         Remote::load(&installed.dir, info).map(|model| Arc::new(model) as Arc<dyn Embedder>).map_err(|error| {
             let detail = error.message.trim_start_matches("Modèle de recherche sémantique : ").to_string();
             let error = model_error(crate::model_files::unsupported(&info.spec, &installed, &detail));
             if let Ok(mut current) = model_state().lock() {
-                current.damaged = Some(error.message.clone());
-                current.loaded = None;
+                current.damaged = Some((info.spec.repo, error.message.clone()));
+                // Le prochain usage prend un modèle plus ancien, s’il y en a un.
+                current.loaded.take_if(|model| model.model() == info.spec.repo);
+                current.former.take_if(|model| model.model() == info.spec.repo);
             }
             // Aucun abonné : l’événement est simplement perdu.
             let _ = events.send(crate::events::AppEvent { name: "semantic:changed".into(), payload: Value::Null });
             error
         })
     };
-    let loaded: Arc<dyn Embedder> = Arc::new(OnDemand::new(info.spec.repo, Box::new(load)));
-    model_state().lock().map_err(|_| model_error("indisponible"))?.loaded = Some(loaded.clone());
-    Ok(Some(loaded))
+    Arc::new(OnDemand::new(info.spec.repo, Box::new(load), former))
 }
 
-/// État du modèle préféré (`MODELS[0]`). `current` : le modèle qui sert en attendant, s’il est plus ancien.
+/// État du modèle préféré. `current` : le modèle qui sert en attendant, s’il est plus ancien.
 pub fn model_status(state: &AppState) -> Value {
-    let preferred = &MODELS[0];
+    let preferred = Model::preferred();
+    let installed = installed(state);
     let current = model_state().lock().ok();
     let downloading = current.as_ref().and_then(|current| current.downloading);
     let error = current.as_ref().and_then(|current| current.error.clone());
-    let damaged = current.as_ref().and_then(|current| current.damaged.clone());
-    let installed = installed(state);
+    let damaged = current.as_ref().and_then(|current| current.damaged.clone()).filter(|(name, _)| *name == preferred.spec.repo).map(|(_, message)| message);
     let ready = installed.as_ref().is_some_and(|(model, _)| std::ptr::eq(*model, preferred));
     let status = if downloading.is_some() {
         "downloading"
@@ -750,23 +906,52 @@ pub fn model_status(state: &AppState) -> Value {
 /// Télécharge la dernière révision du modèle préféré depuis la source des modèles (Hugging Face ou un miroir),
 /// fichier par fichier, en vérifiant chacun avec l’empreinte ou la taille que la source annonce.
 pub fn download(state: Arc<AppState>) -> AppResult<()> {
+    fetch(state, false)
+}
+
+/// Attente au démarrage d’Alfred avant le téléchargement de fond : le démarrage et les autres modèles passent d’abord.
+const STARTUP_DELAY: Duration = Duration::from_secs(120);
+
+/// Un poste qui cherche déjà par le sens avec un modèle plus ancien reçoit le modèle préféré en arrière-plan, une fois
+/// par lancement d’Alfred. Une panne va au journal : le prochain lancement réessaie.
+fn ensure_after_startup(state: &Arc<AppState>) {
+    if cfg!(test) {
+        return;
+    }
+    let state = Arc::downgrade(state);
+    let _ = std::thread::Builder::new().name("semantic-download".into()).spawn(move || {
+        std::thread::sleep(STARTUP_DELAY);
+        let Some(state) = state.upgrade() else { return };
+        let local = crate::ai_providers::resolve_blocking(&state, crate::ai_providers::Capability::Embeddings).is_ok_and(|provider| provider.remote().is_none());
+        if local && serving(&state) && Model::preferred().spec.installed(&state.data_dir).is_none() {
+            log::info!("Recherche par le sens : nouveau modèle, téléchargement en arrière-plan ({} Mo)", Model::preferred().size_mb);
+            let _ = fetch(state, true);
+        }
+    });
+}
+
+fn fetch(state: Arc<AppState>, automatic: bool) -> AppResult<()> {
     {
         let mut current = model_state().lock().map_err(|_| model_error("indisponible"))?;
         if current.downloading.is_some() {
             return Ok(());
         }
-        current.downloading = Some((0, MODELS[0].size_mb * 1024 * 1024));
+        current.downloading = Some((0, Model::preferred().size_mb * 1024 * 1024));
         current.error = None;
     }
     crate::blocking::spawn(async move {
         let result = fetch_all(&state).await;
         if let Ok(mut current) = model_state().lock() {
             current.downloading = None;
-            current.error = result.as_ref().err().map(|error| error.message.clone());
-            if result.is_ok() {
+            current.error = result.as_ref().err().filter(|_| !automatic).map(|error| error.message.clone());
+            if let Err(error) = &result {
+                log::warn!("{}", error.message);
+            } else {
                 // La révision téléchargée sera chargée au prochain passage ; l’index se recalcule si le modèle change.
                 current.damaged = None;
                 current.loaded = None;
+                // Des fichiers neufs : le calcul repart de la carte graphique.
+                fallback(Model::preferred()).store(0, std::sync::atomic::Ordering::SeqCst);
             }
         }
         state.emit("semantic:changed", Value::Null);
@@ -780,7 +965,7 @@ pub fn download(state: Arc<AppState>) -> AppResult<()> {
 async fn fetch_all(state: &Arc<AppState>) -> AppResult<String> {
     let notified = std::sync::atomic::AtomicU64::new(0);
     let notifier = state.clone();
-    let preferred = &MODELS[0];
+    let preferred = Model::preferred();
     crate::model_files::fetch(&preferred.spec, state, preferred.size_mb * 1024 * 1024, model_error, move |received, total| {
         if let Ok(mut current) = model_state().lock() {
             current.downloading = Some((received, total));
@@ -806,53 +991,142 @@ fn ensure_tables(db: &Connection) -> AppResult<()> {
            PRIMARY KEY (module, idx, row_id));
          CREATE TABLE IF NOT EXISTS _alfred_vector_queue (
            module TEXT NOT NULL, idx TEXT NOT NULL, row_id INTEGER NOT NULL, PRIMARY KEY (module, idx, row_id));
-         CREATE TABLE IF NOT EXISTS _alfred_vector_model (id INTEGER PRIMARY KEY CHECK (id = 1), model TEXT NOT NULL);",
+         CREATE TABLE IF NOT EXISTS _alfred_vector_model (id INTEGER PRIMARY KEY CHECK (id = 1), model TEXT NOT NULL);
+         -- Les vecteurs, un par passage. `_alfred_vectors` garde ceux d’avant les passages, un par ligne, au modèle noté.
+         CREATE TABLE IF NOT EXISTS _alfred_passages (
+           model TEXT NOT NULL, module TEXT NOT NULL, idx TEXT NOT NULL, row_id INTEGER NOT NULL, part INTEGER NOT NULL,
+           vector BLOB NOT NULL, PRIMARY KEY (model, module, idx, row_id, part));
+         -- L’index qui se prépare : son modèle, si celui d’avant répond encore, et les lignes à calculer.
+         CREATE TABLE IF NOT EXISTS _alfred_vector_next_model (
+           id INTEGER PRIMARY KEY CHECK (id = 1), model TEXT NOT NULL, former INTEGER NOT NULL);
+         CREATE TABLE IF NOT EXISTS _alfred_vector_next (
+           module TEXT NOT NULL, idx TEXT NOT NULL, row_id INTEGER NOT NULL, PRIMARY KEY (module, idx, row_id));",
     )?;
     Ok(())
 }
 
-/// Les vecteurs de l’espace sont-ils ceux de `model` ? Sinon, ils ne se comparent pas à ses questions : tout est
-/// effacé et remis en file, et la boucle de fond recalcule l’index avec le nouveau modèle. Les vecteurs d’avant
-/// cette note sont ceux de multilingual-e5-small.
-fn match_model(db: &Connection, model: &str) -> AppResult<()> {
-    let noted: Option<String> = db.query_row("SELECT model FROM _alfred_vector_model WHERE id = 1", [], |row| row.get(0)).ok();
-    let noted = match noted {
-        Some(noted) if noted == model => return Ok(()),
-        Some(noted) => noted,
-        None => {
-            let any: bool = db.query_row("SELECT EXISTS (SELECT 1 FROM _alfred_vectors)", [], |row| row.get(0))?;
-            if any { FIRST_MODEL.to_string() } else { model.to_string() }
-        }
-    };
+/// `work` d’un seul tenant : tout, ou rien.
+fn transaction<T>(db: &Connection, work: impl FnOnce() -> AppResult<T>) -> AppResult<T> {
     db.execute_batch("BEGIN IMMEDIATE;")?;
-    let result = (|| -> AppResult<()> {
-        if noted != model {
-            db.execute("DELETE FROM _alfred_vectors", [])?;
-            let mut statement = db.prepare("SELECT module, id, definition FROM _alfred_semantic")?;
-            let indexes: Vec<(String, String, String)> =
-                statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?.filter_map(Result::ok).collect();
-            drop(statement);
-            for (module, id, definition) in indexes {
-                let Ok(index) = serde_json::from_str::<IndexDecl>(&definition) else { continue };
-                // Une table disparue (module en cours de migration) se remettra en file à la prochaine synchronisation.
-                let _ = db.execute(
-                    &format!("INSERT OR IGNORE INTO _alfred_vector_queue SELECT ?1, ?2, rowid FROM {}", quoted(&index.table)),
-                    params![module, id],
-                );
-            }
+    match work() {
+        Ok(value) => {
+            db.execute_batch("COMMIT;")?;
+            Ok(value)
         }
-        db.execute("INSERT OR REPLACE INTO _alfred_vector_model (id, model) VALUES (1, ?1)", [model])?;
-        Ok(())
-    })();
-    match result {
-        Ok(()) => db.execute_batch("COMMIT;")?,
         Err(error) => {
             let _ = db.execute_batch("ROLLBACK;");
-            return Err(error);
+            Err(error)
         }
+    }
+}
+
+/// Le modèle de l’index qui répond. Les vecteurs d’avant cette note sont ceux de multilingual-e5-small.
+fn noted_model(db: &Connection) -> AppResult<Option<String>> {
+    if let Some(noted) = db.query_row("SELECT model FROM _alfred_vector_model WHERE id = 1", [], |row| row.get(0)).optional()? {
+        return Ok(Some(noted));
+    }
+    let any: bool = db.query_row("SELECT EXISTS (SELECT 1 FROM _alfred_vectors)", [], |row| row.get(0))?;
+    Ok(any.then(|| FIRST_MODEL.to_string()))
+}
+
+/// L’index qui se prépare : son modèle, et si celui d’avant répond en attendant.
+fn next_model(db: &Connection) -> AppResult<Option<(String, bool)>> {
+    Ok(db.query_row("SELECT model, former FROM _alfred_vector_next_model WHERE id = 1", [], |row| Ok((row.get(0)?, row.get(1)?))).optional()?)
+}
+
+/// Où en est l’index de l’espace pour un modèle.
+enum Stage {
+    /// Ses vecteurs répondent.
+    Serving,
+    /// Ses vecteurs se calculent à côté. `noted` : le modèle de l’index d’avant ; `former` : ce modèle, s’il peut encore
+    /// lire une question. Sans lui, les vecteurs déjà calculés répondent.
+    Building { noted: String, former: Option<Arc<dyn Embedder>> },
+}
+
+/// Met l’index en accord avec `model`. Un autre modèle que celui noté : toutes les lignes partent dans la file du nouvel
+/// index, et l’ancien reste en place jusqu’à [`finish`]. Le modèle noté revient (service coupé, modèle abîmé) : le nouvel
+/// index est abandonné, l’ancien n’a rien perdu.
+fn stage(db: &Connection, model: &dyn Embedder) -> AppResult<Stage> {
+    let name = model.model();
+    let set_noted = || db.execute("INSERT OR REPLACE INTO _alfred_vector_model (id, model) VALUES (1, ?1)", [name]);
+    let Some(noted) = noted_model(db)? else {
+        set_noted()?;
+        return Ok(Stage::Serving);
+    };
+    let next = next_model(db)?;
+    if noted == name {
+        if next.is_some() {
+            transaction(db, || abandon(db, &noted))?;
+        }
+        return Ok(Stage::Serving);
+    }
+    let former = model.former(&noted);
+    if next.as_ref() != Some(&(name.to_string(), former.is_some())) {
+        transaction(db, || {
+            if next_model(db)?.is_none_or(|(next, _)| next != name) {
+                prepare(db, &noted)?;
+            }
+            db.execute("INSERT OR REPLACE INTO _alfred_vector_next_model (id, model, former) VALUES (1, ?1, ?2)", params![name, former.is_some()])?;
+            Ok(())
+        })?;
+    }
+    Ok(Stage::Building { noted, former })
+}
+
+/// Toutes les lignes dans la file du nouvel index. Celles qui attendaient n’ont plus de vecteur juste : l’ancien index
+/// les perd, pour savoir les refaire s’il revient ([`abandon`]).
+fn prepare(db: &Connection, noted: &str) -> AppResult<()> {
+    db.execute("DELETE FROM _alfred_passages WHERE model <> ?1", [noted])?;
+    db.execute_batch(
+        "DELETE FROM _alfred_vector_next;
+         DELETE FROM _alfred_passages WHERE (module, idx, row_id) IN (SELECT module, idx, row_id FROM _alfred_vector_queue);
+         DELETE FROM _alfred_vectors WHERE (module, idx, row_id) IN (SELECT module, idx, row_id FROM _alfred_vector_queue);
+         DELETE FROM _alfred_vector_queue;",
+    )?;
+    enqueue_every_row(db, "_alfred_vector_next")
+}
+
+fn enqueue_every_row(db: &Connection, queue: &str) -> AppResult<()> {
+    let mut statement = db.prepare("SELECT module, id, definition FROM _alfred_semantic")?;
+    let indexes: Vec<(String, String, String)> =
+        statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?.collect::<Result<_, _>>()?;
+    for (module, id, definition) in indexes {
+        let Ok(index) = serde_json::from_str::<IndexDecl>(&definition) else { continue };
+        // Une table disparue (module en cours de migration) se remettra en file à la prochaine synchronisation.
+        let _ = db.execute(&format!("INSERT OR IGNORE INTO {queue} SELECT ?1, ?2, rowid FROM {}", quoted(&index.table)), params![module, id]);
     }
     Ok(())
 }
+
+/// Le nouvel index est abandonné. Les lignes sans vecteur dans l’ancien se recalculent.
+fn abandon(db: &Connection, noted: &str) -> AppResult<()> {
+    db.execute("DELETE FROM _alfred_passages WHERE model <> ?1", [noted])?;
+    db.execute_batch("DELETE FROM _alfred_vector_next; DELETE FROM _alfred_vector_next_model;")?;
+    enqueue_every_row(db, "_alfred_vector_queue")?;
+    db.execute_batch(
+        "DELETE FROM _alfred_vector_queue WHERE (module, idx, row_id) IN (SELECT module, idx, row_id FROM _alfred_vectors)
+           OR (module, idx, row_id) IN (SELECT module, idx, row_id FROM _alfred_passages);",
+    )?;
+    Ok(())
+}
+
+/// Le nouvel index est complet : il répond, l’ancien est effacé. Les lignes d’un module tenu à l’écart restent en file.
+fn finish(db: &Connection, model: &str) -> AppResult<()> {
+    transaction(db, || {
+        db.execute("DELETE FROM _alfred_passages WHERE model <> ?1", [model])?;
+        db.execute("INSERT OR REPLACE INTO _alfred_vector_model (id, model) VALUES (1, ?1)", [model])?;
+        db.execute_batch(
+            "DELETE FROM _alfred_vectors;
+             INSERT OR IGNORE INTO _alfred_vector_queue SELECT module, idx, row_id FROM _alfred_vector_next;
+             DELETE FROM _alfred_vector_next;
+             DELETE FROM _alfred_vector_next_model;",
+        )?;
+        Ok(())
+    })
+}
+
+/// Les tables qui portent les lignes d’un index.
+const ROW_TABLES: [&str; 4] = ["_alfred_vectors", "_alfred_passages", "_alfred_vector_queue", "_alfred_vector_next"];
 
 fn trigger_names(module: &str, index: &str) -> [String; 3] {
     let base = format!("_alfred_sem_{}{}", table_prefix(module), index.replace('-', "_"));
@@ -863,7 +1137,7 @@ fn drop_index(db: &Connection, module: &str, id: &str) -> AppResult<()> {
     for name in trigger_names(module, id) {
         db.execute_batch(&format!("DROP TRIGGER IF EXISTS {};", quoted(&name)))?;
     }
-    for table in ["_alfred_vectors", "_alfred_vector_queue"] {
+    for table in ROW_TABLES {
         db.execute(&format!("DELETE FROM {table} WHERE module = ?1 AND idx = ?2"), params![module, id])?;
     }
     db.execute("DELETE FROM _alfred_semantic WHERE module = ?1 AND id = ?2", params![module, id])?;
@@ -871,6 +1145,19 @@ fn drop_index(db: &Connection, module: &str, id: &str) -> AppResult<()> {
 }
 
 fn create_index(db: &Connection, module: &str, index: &IndexDecl) -> AppResult<()> {
+    create_triggers(db, module, index)?;
+    db.execute(
+        &format!("INSERT OR IGNORE INTO _alfred_vector_queue SELECT ?1, ?2, rowid FROM {}", quoted(&index.table)),
+        params![module, index.id],
+    )?;
+    crate::file_text::enqueue_existing(db, module, index)
+}
+
+/// Les déclencheurs de l’index, à la place de ceux qui y sont.
+fn create_triggers(db: &Connection, module: &str, index: &IndexDecl) -> AppResult<()> {
+    for name in trigger_names(module, &index.id) {
+        db.execute_batch(&format!("DROP TRIGGER IF EXISTS {};", quoted(&name)))?;
+    }
     let [ai, au, ad] = trigger_names(module, &index.id).map(|name| quoted(&name));
     let target = quoted(&index.table);
     let (module_literal, id_literal) = (literal(module), literal(&index.id));
@@ -878,6 +1165,10 @@ fn create_index(db: &Connection, module: &str, index: &IndexDecl) -> AppResult<(
     // Les fichiers cités partent en file : leur texte s’ajoute à la ligne quand il est lu (`file_text.rs`).
     crate::file_text::ensure_table(db)?;
     let enqueue = crate::file_text::enqueue_sql(module, &index.files);
+    let forget: String = ROW_TABLES
+        .iter()
+        .map(|table| format!("DELETE FROM {table} WHERE module = {module_literal} AND idx = {id_literal} AND row_id = old.rowid;\n           "))
+        .collect();
     db.execute_batch(&format!(
         "CREATE TRIGGER {ai} AFTER INSERT ON {target} BEGIN
            {enqueue}
@@ -888,23 +1179,29 @@ fn create_index(db: &Connection, module: &str, index: &IndexDecl) -> AppResult<(
            INSERT OR IGNORE INTO _alfred_vector_queue VALUES ({module_literal}, {id_literal}, new.rowid);
          END;
          CREATE TRIGGER {ad} AFTER DELETE ON {target} BEGIN
-           DELETE FROM _alfred_vectors WHERE module = {module_literal} AND idx = {id_literal} AND row_id = old.rowid;
-           DELETE FROM _alfred_vector_queue WHERE module = {module_literal} AND idx = {id_literal} AND row_id = old.rowid;
-         END;
-         INSERT OR IGNORE INTO _alfred_vector_queue SELECT {module_literal}, {id_literal}, rowid FROM {target};"
+           {forget}
+         END;"
     ))?;
-    crate::file_text::enqueue_existing(db, module, index)?;
     Ok(())
 }
 
-fn intact(db: &Connection, module: &str, id: &str) -> AppResult<bool> {
-    let [ai, au, ad] = trigger_names(module, id);
-    let count: i64 = db.query_row(
-        "SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name IN (?1, ?2, ?3)",
-        params![ai, au, ad],
-        |row| row.get(0),
+/// Les déclencheurs d’un index dans la base.
+#[derive(PartialEq)]
+enum Triggers {
+    Intact,
+    /// Ceux d’une version d’Alfred d’avant les passages : rien n’est perdu, ils se remplacent.
+    Older,
+    /// Emportés avec leur table.
+    Missing,
+}
+
+fn triggers(db: &Connection, module: &str, id: &str) -> AppResult<Triggers> {
+    let (count, current): (i64, bool) = db.query_row(
+        "SELECT count(*), COALESCE(max(instr(sql, '_alfred_vector_next') > 0), 0) FROM sqlite_master WHERE type = 'trigger' AND name IN (?1, ?2, ?3)",
+        trigger_names(module, id),
+        |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    Ok(count == 3)
+    Ok(if count != 3 { Triggers::Missing } else if current { Triggers::Intact } else { Triggers::Older })
 }
 
 fn validate(db: &Connection, space: &Space, module: &str, index: &IndexDecl) -> Result<(), String> {
@@ -949,18 +1246,20 @@ pub fn sync(space: &Space, module: &str, problems: &mut Vec<MigrationProblem>) -
             problems.push(MigrationProblem { module: module.to_string(), file, message });
             continue;
         }
-        if current == Some(definition.as_str()) && intact(&db, module, &index.id)? {
+        let found = if current == Some(definition.as_str()) { Some(triggers(&db, module, &index.id)?) } else { None };
+        if found == Some(Triggers::Intact) {
             continue;
         }
-        db.execute_batch("BEGIN;")?;
-        let result = (|| -> AppResult<()> {
-            if current == Some(definition.as_str()) {
+        let result = transaction(&db, || {
+            if found == Some(Triggers::Older) {
+                return create_triggers(&db, module, index);
+            }
+            if found == Some(Triggers::Missing) {
                 // Même déclaration, déclencheurs emportés (table recréée) : on les repose et on recalcule tout,
                 // les numéros de ligne ayant pu changer.
-                for name in trigger_names(module, &index.id) {
-                    db.execute_batch(&format!("DROP TRIGGER IF EXISTS {};", quoted(&name)))?;
+                for table in ["_alfred_vectors", "_alfred_passages"] {
+                    db.execute(&format!("DELETE FROM {table} WHERE module = ?1 AND idx = ?2"), params![module, index.id])?;
                 }
-                db.execute("DELETE FROM _alfred_vectors WHERE module = ?1 AND idx = ?2", params![module, index.id])?;
             } else {
                 drop_index(&db, module, &index.id)?;
             }
@@ -970,13 +1269,9 @@ pub fn sync(space: &Space, module: &str, problems: &mut Vec<MigrationProblem>) -
                 params![module, index.id, definition],
             )?;
             Ok(())
-        })();
-        match result {
-            Ok(()) => db.execute_batch("COMMIT;")?,
-            Err(error) => {
-                let _ = db.execute_batch("ROLLBACK;");
-                problems.push(MigrationProblem { module: module.to_string(), file, message: error.message });
-            }
+        });
+        if let Err(error) = result {
+            problems.push(MigrationProblem { module: module.to_string(), file, message: error.message });
         }
     }
     Ok(())
@@ -1023,66 +1318,161 @@ pub fn index_pending(space: &Space, model: &dyn Embedder, limit: usize) -> AppRe
 pub fn index_pending_except(space: &Space, model: &dyn Embedder, limit: usize, excluded: &std::collections::BTreeSet<String>) -> AppResult<usize> {
     let db = crate::space_db::open(space)?;
     ensure_tables(&db)?;
-    match_model(&db, model.model())?;
+    let stage = stage(&db, model)?;
+    let excluded = serde_json::to_string(excluded)?;
     let mut done = 0;
     while done < limit {
-        let batch: Vec<(String, String, i64)> = {
-            let excluded_json = serde_json::to_string(excluded)?;
-            let mut statement = db.prepare(
-                "SELECT module, idx, row_id FROM _alfred_vector_queue WHERE module NOT IN (SELECT value FROM json_each(?2)) LIMIT ?1",
-            )?;
-            let rows = statement
-                .query_map(params![BATCH as i64, excluded_json], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
-                .filter_map(Result::ok)
-                .collect();
-            rows
-        };
-        if batch.is_empty() {
-            break;
-        }
-        let mut texts = Vec::new();
-        let mut targets = Vec::new();
-        for (module, idx, row_id) in &batch {
-            let declaration = space.module(module).ok().and_then(|manifest| manifest.semantic.into_iter().find(|index| &index.id == idx));
-            let text: Option<String> = declaration.and_then(|index| {
-                let mut columns = index.columns.iter().map(|column| format!("COALESCE(CAST(t.{} AS TEXT), '')", quoted(column))).collect::<Vec<_>>();
-                // Le texte des fichiers cités, une fois lu, suit celui des colonnes.
-                if !index.files.is_empty() {
-                    columns.push(crate::file_text::text_sql(module, &index.files, "t."));
-                }
-                let columns = columns.join(" || char(10) || ");
-                db.query_row(&format!("SELECT {columns} FROM {} AS t WHERE t.rowid = ?1", quoted(&index.table)), [row_id], |row| row.get(0)).ok()
-            });
-            match text.map(|text: String| text.trim().chars().take(4_000).collect::<String>()).filter(|text| !text.is_empty()) {
-                Some(text) => {
-                    texts.push(text);
-                    targets.push((module.clone(), idx.clone(), *row_id));
-                }
-                None => {
-                    db.execute("DELETE FROM _alfred_vectors WHERE module = ?1 AND idx = ?2 AND row_id = ?3", params![module, idx, row_id])?;
-                }
+        // Les lignes qui viennent de changer d’abord.
+        let changed = waiting(&db, "_alfred_vector_queue", &excluded)?;
+        let batch = match &stage {
+            Stage::Serving if changed.is_empty() => break,
+            Stage::Serving => {
+                compute(&db, space, model, &changed, "_alfred_vector_queue")?;
+                changed
             }
-        }
-        let vectors = model.embed(&texts, false)?;
-        db.execute_batch("BEGIN;")?;
-        for ((module, idx, row_id), vector) in targets.iter().zip(vectors) {
-            db.execute(
-                "INSERT OR REPLACE INTO _alfred_vectors (module, idx, row_id, vector) VALUES (?1, ?2, ?3, ?4)",
-                params![module, idx, row_id, to_blob(&vector)],
-            )?;
-        }
-        for (module, idx, row_id) in &batch {
-            db.execute("DELETE FROM _alfred_vector_queue WHERE module = ?1 AND idx = ?2 AND row_id = ?3", params![module, idx, row_id])?;
-        }
-        db.execute_batch("COMMIT;")?;
+            Stage::Building { former, .. } if !changed.is_empty() => {
+                // L’ancien index les suit tant qu’il répond ; le nouveau les reprend.
+                if let Some(Err(error)) = former.as_ref().map(|former| write_vectors(&db, former.model(), &read_rows(&db, space, &changed), former.as_ref())) {
+                    log::warn!("Recherche par le sens : l’index d’avant ne suit plus les changements ({})", error.message);
+                }
+                transaction(&db, || {
+                    for (module, idx, row_id) in &changed {
+                        db.execute("INSERT OR IGNORE INTO _alfred_vector_next VALUES (?1, ?2, ?3)", params![module, idx, row_id])?;
+                        db.execute("DELETE FROM _alfred_vector_queue WHERE module = ?1 AND idx = ?2 AND row_id = ?3", params![module, idx, row_id])?;
+                    }
+                    Ok(())
+                })?;
+                changed
+            }
+            Stage::Building { .. } => {
+                let rows = waiting(&db, "_alfred_vector_next", &excluded)?;
+                if rows.is_empty() {
+                    finish(&db, model.model())?;
+                    log::info!("Recherche par le sens : l’index de {} est complet et remplace celui d’avant", model.model());
+                    break;
+                }
+                compute(&db, space, model, &rows, "_alfred_vector_next")?;
+                rows
+            }
+        };
         done += batch.len();
     }
     Ok(done)
 }
 
+/// Une ligne d’un index : module, index, numéro de ligne.
+type RowId = (String, String, i64);
+
+/// Un lot de lignes d’une file, sans celles des modules `excluded` (liste JSON).
+fn waiting(db: &Connection, queue: &str, excluded: &str) -> AppResult<Vec<RowId>> {
+    let mut statement =
+        db.prepare(&format!("SELECT module, idx, row_id FROM {queue} WHERE module NOT IN (SELECT value FROM json_each(?2)) LIMIT ?1"))?;
+    let rows = statement.query_map(params![BATCH as i64, excluded], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?.collect::<Result<_, _>>()?;
+    Ok(rows)
+}
+
+/// Le texte de chaque ligne ; vide si elle n’a rien à calculer.
+fn read_rows<'a>(db: &Connection, space: &Space, rows: &'a [RowId]) -> Vec<(&'a RowId, String)> {
+    let read = |(module, idx, row_id): &RowId| -> Option<String> {
+        let index = space.module(module).ok()?.semantic.into_iter().find(|index| &index.id == idx)?;
+        let mut columns = index.columns.iter().map(|column| format!("COALESCE(CAST(t.{} AS TEXT), '')", quoted(column))).collect::<Vec<_>>();
+        // Le texte des fichiers cités, une fois lu, suit celui des colonnes.
+        if !index.files.is_empty() {
+            columns.push(crate::file_text::text_sql(module, &index.files, "t."));
+        }
+        let columns = columns.join(" || char(10) || ");
+        let text: String = db.query_row(&format!("SELECT {columns} FROM {} AS t WHERE t.rowid = ?1", quoted(&index.table)), [row_id], |row| row.get(0)).ok()?;
+        Some(text.trim().to_string())
+    };
+    rows.iter().map(|row| (row, read(row).unwrap_or_default())).collect()
+}
+
+/// Un texte en passages d’au plus [`PASSAGE`] caractères, coupés après une ligne, une phrase ou un mot ; chacun reprend
+/// la fin du précédent. Un texte court reste entier.
+fn passages(text: &str) -> Vec<String> {
+    let letters: Vec<char> = text.chars().take((PASSAGE - PASSAGE_OVERLAP) * MAX_PASSAGES).collect();
+    let mut out = Vec::new();
+    let mut start = 0;
+    while start < letters.len() {
+        let mut end = (start + PASSAGE).min(letters.len());
+        if end < letters.len() {
+            // La coupe tombe dans la seconde moitié du passage.
+            let half = start + PASSAGE / 2;
+            let after = |found: &dyn Fn(usize) -> bool| (half..end).rev().find(|&at| found(at)).map(|at| at + 1);
+            end = after(&|at| letters[at] == '\n')
+                .or_else(|| after(&|at| letters[at].is_whitespace() && matches!(letters[at - 1], '.' | '!' | '?' | ';' | ':')))
+                .or_else(|| after(&|at| letters[at].is_whitespace()))
+                .unwrap_or(end);
+        }
+        let passage: String = letters[start..end].iter().collect();
+        if !passage.trim().is_empty() {
+            out.push(passage.trim().to_string());
+        }
+        if end == letters.len() {
+            break;
+        }
+        // Le recouvrement commence au début d’un mot.
+        let back = end - PASSAGE_OVERLAP;
+        start = (back..end).find(|&at| letters[at].is_whitespace()).map_or(back, |at| at + 1);
+    }
+    out
+}
+
+/// Calcule et range les vecteurs de lignes pour un modèle ; une ligne sans texte n’en a plus.
+fn write_vectors(db: &Connection, name: &str, rows: &[(&RowId, String)], model: &dyn Embedder) -> AppResult<()> {
+    let texts: Vec<Vec<String>> = rows.iter().map(|(_, text)| passages(text)).collect();
+    let mut vectors = model.embed(&texts.concat(), false)?.into_iter();
+    let noted = noted_model(db)?;
+    transaction(db, || {
+        for (((module, idx, row_id), _), texts) in rows.iter().zip(&texts) {
+            db.execute("DELETE FROM _alfred_passages WHERE model = ?1 AND module = ?2 AND idx = ?3 AND row_id = ?4", params![name, module, idx, row_id])?;
+            if noted.as_deref() == Some(name) {
+                db.execute("DELETE FROM _alfred_vectors WHERE module = ?1 AND idx = ?2 AND row_id = ?3", params![module, idx, row_id])?;
+            }
+            for (part, vector) in vectors.by_ref().take(texts.len()).enumerate() {
+                db.execute(
+                    "INSERT INTO _alfred_passages (model, module, idx, row_id, part, vector) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![name, module, idx, row_id, part as i64, to_blob(&vector)],
+                )?;
+            }
+        }
+        Ok(())
+    })
+}
+
+/// Calcule un lot, puis le retire de sa file. Une ligne changée pendant le calcul y reste : elle se refait.
+fn compute(db: &Connection, space: &Space, model: &dyn Embedder, batch: &[RowId], queue: &str) -> AppResult<()> {
+    let rows = read_rows(db, space, batch);
+    write_vectors(db, model.model(), &rows, model)?;
+    transaction(db, || {
+        for ((row, before), (_, after)) in rows.iter().zip(read_rows(db, space, batch)) {
+            if *before == after {
+                let (module, idx, row_id) = row;
+                db.execute(&format!("DELETE FROM {queue} WHERE module = ?1 AND idx = ?2 AND row_id = ?3"), params![module, idx, row_id])?;
+            }
+        }
+        Ok(())
+    })
+}
+
+/// Lignes de l’index qui répond, et lignes qu’il attend.
 fn counts(db: &Connection, module: &str, index: &str) -> AppResult<(i64, i64)> {
-    let indexed = db.query_row("SELECT count(*) FROM _alfred_vectors WHERE module = ?1 AND idx = ?2", params![module, index], |row| row.get(0))?;
-    let pending = db.query_row("SELECT count(*) FROM _alfred_vector_queue WHERE module = ?1 AND idx = ?2", params![module, index], |row| row.get(0))?;
+    let noted = noted_model(db)?.unwrap_or_default();
+    // Le nouvel index répond déjà quand le modèle d’avant n’est plus là ; ses lignes manquantes attendent aussi.
+    let building = next_model(db)?.filter(|(_, former)| !former).map(|(model, _)| model);
+    let model = building.as_ref().unwrap_or(&noted);
+    let indexed = db.query_row(
+        "SELECT count(*) FROM (SELECT row_id FROM _alfred_passages WHERE model = ?3 AND module = ?1 AND idx = ?2
+           UNION SELECT row_id FROM _alfred_vectors WHERE ?4 AND module = ?1 AND idx = ?2)",
+        params![module, index, model, building.is_none()],
+        |row| row.get(0),
+    )?;
+    let pending = db.query_row(
+        "SELECT count(*) FROM (SELECT row_id FROM _alfred_vector_queue WHERE module = ?1 AND idx = ?2
+           UNION SELECT row_id FROM _alfred_vector_next WHERE ?3 AND module = ?1 AND idx = ?2)",
+        params![module, index, building.is_some()],
+        |row| row.get(0),
+    )?;
     Ok((indexed, pending))
 }
 
@@ -1114,18 +1504,33 @@ pub fn status(space: &Space, module: &str, index: &str) -> AppResult<Value> {
 pub fn search(space: &Space, module: &str, index: &str, text: &str, limit: usize, model: &dyn Embedder) -> AppResult<Value> {
     let declaration = declared(space, module, index)?;
     let db = crate::space_db::open(space)?;
-    match_model(&db, model.model())?;
+    let stage = stage(&db, model)?;
     let (_, pending) = counts(&db, module, index)?;
     if text.trim().is_empty() {
         return Ok(json!({ "pending": pending, "results": [] }));
     }
-    let query = model.embed(&[text.trim().to_string()], true)?.into_iter().next().unwrap_or_default();
-    let mut statement = db.prepare("SELECT row_id, vector FROM _alfred_vectors WHERE module = ?1 AND idx = ?2")?;
-    let mut scored: Vec<(i64, f32)> = statement
-        .query_map(params![module, index], |row| Ok((row.get::<_, i64>(0)?, similarity(row.get_ref(1)?.as_blob()?, &query))))?
-        .filter_map(Result::ok)
-        .collect();
-    scored.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let question = [text.trim().to_string()];
+    let (serving, noted, vectors) = match &stage {
+        // L’index d’avant répond pendant que le nouveau se prépare.
+        Stage::Building { noted, former: Some(former) } => (noted.as_str(), true, former.embed(&question, true)?),
+        Stage::Building { former: None, .. } => (model.model(), false, model.embed(&question, true)?),
+        Stage::Serving => (model.model(), true, model.embed(&question, true)?),
+    };
+    let query = vectors.into_iter().next().unwrap_or_default();
+    // Une ligne vaut son passage le plus proche.
+    let mut best: std::collections::HashMap<i64, f32> = Default::default();
+    let mut statement = db.prepare(
+        "SELECT row_id, vector FROM _alfred_passages WHERE model = ?3 AND module = ?1 AND idx = ?2
+         UNION ALL SELECT row_id, vector FROM _alfred_vectors WHERE ?4 AND module = ?1 AND idx = ?2",
+    )?;
+    let mut rows = statement.query(params![module, index, serving, noted])?;
+    while let Some(row) = rows.next()? {
+        let score = similarity(row.get_ref(1)?.as_blob().unwrap_or_default(), &query);
+        let entry = best.entry(row.get(0)?).or_insert(score);
+        *entry = entry.max(score);
+    }
+    let mut scored: Vec<(i64, f32)> = best.into_iter().collect();
+    scored.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
     scored.truncate(limit.min(MAX_RESULTS));
     let key_sql = format!("SELECT {} FROM {} WHERE rowid = ?1", quoted(declaration.key()), quoted(&declaration.table));
     let mut results = Vec::new();
@@ -1165,6 +1570,7 @@ pub fn provider_changed() {
 
 /// Calcule en fond les vecteurs en attente, tant que le modèle est installé.
 pub fn start(state: Arc<AppState>) {
+    ensure_after_startup(&state);
     crate::blocking::spawn(async move {
         loop {
             let _ = tokio::time::timeout(Duration::from_secs(10), wake().notified()).await;
@@ -1220,7 +1626,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 if command == "frame.semantic.status" {
                     let mut value = status(&space, &subject.module, &index)?;
                     let remote = crate::ai_providers::resolve_blocking(&state, crate::ai_providers::Capability::Embeddings)?.remote().is_some();
-                    value["model"] = if remote { json!("ready") } else { model_status(&state)["status"].clone() };
+                    value["model"] = if remote || serving(&state) { json!("ready") } else { model_status(&state)["status"].clone() };
                     return Ok(value);
                 }
                 let text: String = arg(&args, "text")?;
@@ -1275,7 +1681,7 @@ pub(crate) mod tests {
             std::thread::sleep(Duration::from_millis(50));
             counted.fetch_add(1, SeqCst);
             Ok(Arc::new(Fake))
-        }));
+        }), Box::new(|_| None));
         // Rien à calculer : la boucle de fond et l’index de la mémoire ne chargent rien.
         assert_eq!(model.model(), "faux");
         assert!(model.embed(&[], false).unwrap().is_empty());
@@ -1294,7 +1700,7 @@ pub(crate) mod tests {
         assert_eq!(model.embed(&text, true).unwrap(), [[1.0]]);
         assert_eq!(loads.load(SeqCst), 2);
         // Un modèle illisible : l’erreur revient à chaque calcul, sans rien garder.
-        let broken = OnDemand::new("faux", Box::new(|| Err(AppError::new("Image illisible."))));
+        let broken = OnDemand::new("faux", Box::new(|| Err(AppError::new("Image illisible."))), Box::new(|_| None));
         assert_eq!(broken.embed(&text, true).unwrap_err().message, "Image illisible.");
     }
 
@@ -1336,15 +1742,17 @@ for line in sys.stdin:
         });
     }
 
-    /// Le vrai modèle, pour les bancs (`ALFRED_E5_DIR`, et `ALFRED_EMBED_MODEL` si ce n’est pas bge-m3).
+    /// Le vrai modèle, pour les bancs (`ALFRED_E5_DIR`, et `ALFRED_EMBED_MODEL` si ce n’est pas EmbeddingGemma ;
+    /// `ALFRED_EMBED_CPU=1` : sans la carte graphique).
     #[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
     pub(crate) fn real_model() -> Option<Box<dyn Embedder>> {
         let dir = std::env::var_os("ALFRED_E5_DIR")?;
-        Some(Box::new(Ggml::load(Path::new(&dir), tested_model(), false).unwrap()))
+        Some(open(Path::new(&dir), tested_model(MODELS[0].spec.repo), std::env::var_os("ALFRED_EMBED_CPU").is_some()).unwrap().0)
     }
 
     /// Banc de pertinence (`docs/bancs/recherche.json`, données inventées) : part des questions dont le bon document est
-    /// premier, dans les 3 et dans les 10 premiers. Ne descend pas sous la mesure du 2026-12-23 (75, 87, 94).
+    /// premier, dans les 3 et dans les 10 premiers. Ne descend pas sous la mesure du 2026-12-23 (89, 95, 98 ;
+    /// bge-m3 : 75, 87, 94).
     /// `ALFRED_E5_DIR=… cargo test --lib banc_ -- --ignored --nocapture`.
     #[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
     #[test]
@@ -1371,7 +1779,7 @@ for line in sys.stdin:
         }
         let shares = found.map(|count| (100.0 * count as f64 / asked as f64).round());
         println!("recherche par le sens, {} : premier {} %, 3 premiers {} %, 10 premiers {} %", model.model(), shares[0], shares[1], shares[2]);
-        assert!(shares[0] >= 74.0 && shares[1] >= 86.0 && shares[2] >= 93.0, "{shares:?}");
+        assert!(shares[0] >= 88.0 && shares[1] >= 94.0 && shares[2] >= 97.0, "{shares:?}");
     }
 
     /// Vecteurs de test : un sac de mots haché, assez pour vérifier que la ligne qui partage les mots de la question
@@ -1473,13 +1881,161 @@ for line in sys.stdin:
         assert_eq!(index_pending(&space, &OtherWords, 100).unwrap(), 0);
     }
 
-    /// Le modèle installé dans `ALFRED_E5_DIR` (dépôt dans `ALFRED_EMBED_MODEL`, bge-m3 par défaut) : le sens
+    /// Un espace dont l’index `notes/sens` porte sur `corps`.
+    fn notes_space(dir: &Path) -> Space {
+        let space = Space::open_or_create(dir, Some("Test")).unwrap();
+        let manifest = ModuleManifest {
+            id: "notes".into(),
+            name: "Notes".into(),
+            semantic: vec![IndexDecl { id: "sens".into(), table: "notes_n".into(), key: "uid".into(), columns: vec!["corps".into()], files: vec![] }],
+            ..Default::default()
+        };
+        space.write_module(&manifest).unwrap();
+        let migrations = space.module_dir("notes").join("migrations");
+        std::fs::create_dir_all(&migrations).unwrap();
+        std::fs::write(migrations.join("0001.sql"), "CREATE TABLE notes_n (uid TEXT PRIMARY KEY, corps TEXT);").unwrap();
+        assert!(apply_migrations(&space).unwrap().is_empty());
+        space
+    }
+
+    /// Un nouveau modèle, sur un poste qui a encore l’ancien (« mots »).
+    struct Upgrade;
+
+    impl Embedder for Upgrade {
+        fn model(&self) -> &str {
+            "nouveau"
+        }
+
+        fn embed(&self, texts: &[String], query: bool) -> AppResult<Vec<Vec<f32>>> {
+            // Une autre longueur : un mélange des deux index ne trouverait rien.
+            Ok(Words.embed(texts, query)?.into_iter().map(|vector| [vec![0.0; 8], vector].concat()).collect())
+        }
+
+        fn former(&self, name: &str) -> Option<Arc<dyn Embedder>> {
+            (name == "mots").then(|| Arc::new(Words) as _)
+        }
+    }
+
+    fn first(space: &Space, question: &str, model: &dyn Embedder) -> Value {
+        search(space, "notes", "sens", question, 5, model).unwrap()["results"][0]["key"].clone()
+    }
+
+    #[test]
+    fn the_former_index_answers_until_the_new_one_is_complete() {
+        let dir = tempfile::tempdir().unwrap();
+        let space = notes_space(dir.path());
+        for i in 0..40 {
+            run(&space, "notes", &format!("INSERT INTO notes_n VALUES ('n{i}', 'Compte rendu numéro {i}')"), &[], true).unwrap();
+        }
+        run(&space, "notes", "INSERT INTO notes_n VALUES ('a', 'Facture électricité'), ('b', 'Réserver hôtel montagne')", &[], true).unwrap();
+        assert_eq!(index_pending(&space, &Words, 100).unwrap(), 42);
+
+        // Le nouvel index commence : l’ancien répond, complet.
+        assert_eq!(index_pending(&space, &Upgrade, 1).unwrap(), BATCH);
+        assert_eq!(status(&space, "notes", "sens").unwrap(), json!({ "indexed": 42, "pending": 0 }));
+        assert_eq!(first(&space, "réserver hôtel", &Upgrade), "b");
+
+        // Une ligne ajoutée, une modifiée, une effacée pendant ce temps : l’ancien index les suit.
+        run(&space, "notes", "INSERT INTO notes_n VALUES ('c', 'Rendez-vous dentiste')", &[], true).unwrap();
+        run(&space, "notes", "UPDATE notes_n SET corps = 'Plombier fuite cuisine' WHERE uid = 'a'", &[], true).unwrap();
+        run(&space, "notes", "DELETE FROM notes_n WHERE uid = 'b'", &[], true).unwrap();
+        assert_eq!(index_pending(&space, &Upgrade, 1).unwrap(), 2);
+        assert_eq!(first(&space, "dentiste", &Upgrade), "c");
+        assert_eq!(first(&space, "plombier cuisine", &Upgrade), "a");
+        assert_ne!(first(&space, "réserver hôtel", &Upgrade), "b");
+        assert_eq!(noted_model(&crate::space_db::open(&space).unwrap()).unwrap().as_deref(), Some("mots"));
+
+        // La fin : le nouveau modèle répond seul, l’ancien index est effacé, rien ne se recalcule.
+        index_pending(&space, &Upgrade, 1_000).unwrap();
+        let db = crate::space_db::open(&space).unwrap();
+        assert_eq!(noted_model(&db).unwrap().as_deref(), Some("nouveau"));
+        let others: i64 = db.query_row("SELECT (SELECT count(*) FROM _alfred_vectors) + (SELECT count(*) FROM _alfred_passages WHERE model <> 'nouveau')", [], |row| row.get(0)).unwrap();
+        assert_eq!(others, 0);
+        assert_eq!(status(&space, "notes", "sens").unwrap(), json!({ "indexed": 42, "pending": 0 }));
+        assert_eq!(first(&space, "dentiste", &Upgrade), "c");
+        assert_eq!(first(&space, "plombier cuisine", &Upgrade), "a");
+        assert_eq!(index_pending(&space, &Upgrade, 100).unwrap(), 0);
+    }
+
+    /// Le nouveau modèle s’en va avant la fin (abîmé, service coupé) : l’ancien index n’a rien perdu.
+    #[test]
+    fn an_abandoned_index_leaves_the_former_one_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let space = notes_space(dir.path());
+        run(&space, "notes", "INSERT INTO notes_n VALUES ('a', 'Facture électricité'), ('b', 'Réserver hôtel montagne')", &[], true).unwrap();
+        index_pending(&space, &Words, 100).unwrap();
+        // Une ligne change juste avant le changement de modèle : son ancien vecteur n’est plus juste.
+        run(&space, "notes", "UPDATE notes_n SET corps = 'Plombier fuite cuisine' WHERE uid = 'a'", &[], true).unwrap();
+        search(&space, "notes", "sens", "hôtel", 5, &Upgrade).unwrap();
+        assert_eq!(first(&space, "réserver hôtel", &Words), "b");
+        assert_eq!(index_pending(&space, &Words, 100).unwrap(), 1, "seule la ligne changée se recalcule");
+        assert_eq!(first(&space, "plombier cuisine", &Words), "a");
+    }
+
+    /// L’espace d’une version d’avant les passages : ses vecteurs servent, ses déclencheurs se remplacent sans recalcul.
+    #[test]
+    fn an_index_from_before_the_passages_keeps_its_vectors() {
+        let dir = tempfile::tempdir().unwrap();
+        let space = notes_space(dir.path());
+        run(&space, "notes", "INSERT INTO notes_n VALUES ('a', 'Facture électricité'), ('b', 'Réserver hôtel montagne')", &[], true).unwrap();
+        index_pending(&space, &Words, 100).unwrap();
+        {
+            let db = crate::space_db::open(&space).unwrap();
+            db.execute_batch("INSERT INTO _alfred_vectors (module, idx, row_id, vector) SELECT module, idx, row_id, vector FROM _alfred_passages; DELETE FROM _alfred_passages;").unwrap();
+            let name = &trigger_names("notes", "sens")[2];
+            db.execute_batch(&format!("DROP TRIGGER {0}; CREATE TRIGGER {0} AFTER DELETE ON notes_n BEGIN DELETE FROM _alfred_vectors WHERE row_id = old.rowid; END;", quoted(name))).unwrap();
+            for name in &trigger_names("notes", "sens")[..2] {
+                let sql: String = db.query_row("SELECT sql FROM sqlite_master WHERE name = ?1", [name], |row| row.get(0)).unwrap();
+                assert!(!sql.contains("_alfred_vector_next"), "{sql}");
+            }
+            assert!(triggers(&db, "notes", "sens").unwrap() == Triggers::Older);
+        }
+        assert!(apply_migrations(&space).unwrap().is_empty());
+        assert!(triggers(&crate::space_db::open(&space).unwrap(), "notes", "sens").unwrap() == Triggers::Intact);
+        assert_eq!(status(&space, "notes", "sens").unwrap(), json!({ "indexed": 2, "pending": 0 }));
+        assert_eq!(first(&space, "réserver hôtel", &Words), "b");
+        run(&space, "notes", "DELETE FROM notes_n WHERE uid = 'b'", &[], true).unwrap();
+        assert_eq!(status(&space, "notes", "sens").unwrap()["indexed"], 1);
+        // Une ligne modifiée quitte l’ancienne table : pas de vecteur périmé à côté du nouveau.
+        run(&space, "notes", "UPDATE notes_n SET corps = 'Plombier fuite cuisine' WHERE uid = 'a'", &[], true).unwrap();
+        index_pending(&space, &Words, 100).unwrap();
+        assert_eq!(status(&space, "notes", "sens").unwrap(), json!({ "indexed": 1, "pending": 0 }));
+        let score = |question| search(&space, "notes", "sens", question, 5, &Words).unwrap()["results"][0]["score"].as_f64().unwrap();
+        assert!(score("plombier cuisine") > score("facture électricité") + 0.3);
+    }
+
+    #[test]
+    fn a_long_text_is_found_by_its_end() {
+        let filler = "Compte rendu ordinaire sans rien de spécial. ".repeat(200);
+        let parts = passages(&format!("{filler}Réserver hôtel montagne."));
+        assert!(parts.len() > 5 && parts.iter().all(|part| part.chars().count() <= PASSAGE), "{}", parts.len());
+        assert!(parts.iter().all(|part| part.starts_with(|c: char| c.is_alphabetic()) && part.ends_with('.')), "{parts:#?}");
+        assert!(parts.last().unwrap().ends_with("Réserver hôtel montagne."));
+        assert_eq!(passages("court"), ["court"]);
+        assert!(passages(" \n ").is_empty());
+        assert_eq!(passages(&"é".repeat(100_000)).len(), MAX_PASSAGES);
+
+        let dir = tempfile::tempdir().unwrap();
+        let space = notes_space(dir.path());
+        run(&space, "notes", &format!("INSERT INTO notes_n VALUES ('long', '{filler}Réserver hôtel montagne.'), ('court', 'Réserver une table')"), &[], true).unwrap();
+        index_pending(&space, &Words, 100).unwrap();
+        let found = search(&space, "notes", "sens", "hôtel montagne", 5, &Words).unwrap();
+        assert_eq!(found["results"][0]["key"], "long", "{found}");
+        assert_eq!(found["results"].as_array().unwrap().len(), 2, "une ligne ne sort qu’une fois");
+        // Raccourci, il ne garde aucun passage d’avant.
+        run(&space, "notes", "UPDATE notes_n SET corps = 'Rien' WHERE uid = 'long'", &[], true).unwrap();
+        index_pending(&space, &Words, 100).unwrap();
+        let left: i64 = crate::space_db::open(&space).unwrap().query_row("SELECT count(*) FROM _alfred_passages", [], |row| row.get(0)).unwrap();
+        assert_eq!(left, 2);
+    }
+
+    /// Le modèle installé dans `ALFRED_E5_DIR` (dépôt dans `ALFRED_EMBED_MODEL`, bge-m3 par défaut), avec candle : le sens
     /// l’emporte sur les mots.
     #[test]
     #[ignore]
     fn the_local_model_ranks_by_meaning() {
         let Ok(dir) = std::env::var("ALFRED_E5_DIR") else { return };
-        let model = Candle::load(Path::new(&dir), tested_model()).unwrap();
+        let model = Candle::load(Path::new(&dir), tested_model("BAAI/bge-m3")).unwrap();
         let texts = vec!["Facture EDF du mois de mars".to_string(), "Recette de la tarte aux pommes".to_string()];
         let passages = model.embed(&texts, false).unwrap();
         let query = &model.embed(&["dépenses d’énergie".to_string()], true).unwrap()[0];
@@ -1488,8 +2044,8 @@ for line in sys.stdin:
         use_embedder(Arc::new(model));
     }
 
-    fn tested_model() -> &'static Model {
-        Model::of(&std::env::var("ALFRED_EMBED_MODEL").unwrap_or_else(|_| MODELS[0].spec.repo.into())).unwrap()
+    fn tested_model(default: &str) -> &'static Model {
+        Model::of(&std::env::var("ALFRED_EMBED_MODEL").unwrap_or_else(|_| default.into())).unwrap()
     }
 
     /// ggml rend les vecteurs de candle, seul ou par paquets, sur la carte en demi-précision comme sur le processeur
@@ -1511,12 +2067,12 @@ for line in sys.stdin:
                 eprintln!("{name} : {count} textes × {words} : {:?}", started.elapsed());
             }
         };
-        let reference = Candle::load(dir, tested_model()).unwrap();
+        let reference = Candle::load(dir, tested_model("BAAI/bge-m3")).unwrap();
         timed("candle", &reference);
         // Un par un et en lot : le remplissage de candle ne change rien.
         let expected = reference.embed(&texts, false).unwrap();
         for cpu_only in [false, true] {
-            let model = Ggml::load(dir, tested_model(), cpu_only).unwrap();
+            let model = Ggml::load(dir, tested_model("BAAI/bge-m3"), cpu_only).unwrap();
             timed(&model.device(), &model);
             let alone: Vec<Vec<f32>> = texts.iter().flat_map(|text| model.embed(std::slice::from_ref(text), false).unwrap()).collect();
             for got in [model.embed(&texts, false).unwrap(), alone] {

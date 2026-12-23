@@ -674,7 +674,7 @@ pub fn setup_needed(module: &str, capability: Capability) -> AppError {
 /// Le modèle local de la capacité est-il installé et prêt ?
 pub fn local_ready(state: &AppState, capability: Capability) -> bool {
     match capability {
-        Capability::Embeddings => crate::module_semantic::model_status(state)["status"] == "ready",
+        Capability::Embeddings => crate::module_semantic::serving(state),
         Capability::Ocr => crate::ocr::model_status(state)["status"] == "ready",
         Capability::Decisions => crate::decisions::model_status(state)["status"] == "ready",
         Capability::Transcription => crate::voice::dictation_ready(state),

@@ -4,7 +4,8 @@
 //!   changés sont relus ; les filtres (date, module, personne, projet) se font à partir de lui.
 //! - `plein-texte/` : l’index Tantivy (mots-clés, racinisation française, accents ignorés).
 //! - `vecteurs.json` : les vecteurs des passages, par le modèle de la recherche par le sens d’Alfred
-//!   (`module_semantic::embedder`), quand il y en a un.
+//!   (`module_semantic::embedder`), quand il y en a un. Un nouveau modèle prépare les siens dans
+//!   `vecteurs-suivants.json` ; les anciens répondent jusqu’à la fin, tant que leur modèle est installé.
 //! - `_index.md` dans chaque dossier : une ligne par fichier (date, titre, module, résumé), pour l’utilisateur et
 //!   l’agent.
 //!
@@ -32,6 +33,8 @@ use crate::module_semantic::Embedder;
 const MANIFEST: &str = "manifeste.json";
 const FULL_TEXT: &str = "plein-texte";
 const VECTORS: &str = "vecteurs.json";
+/// Les vecteurs du nouveau modèle, tant qu’ils ne sont pas tous là.
+const NEXT_VECTORS: &str = "vecteurs-suivants.json";
 const TOKENIZER: &str = "fr_memoire";
 /// Version du format des caches : une autre version les reconstruit en entier.
 const VERSION: u32 = 1;
@@ -105,6 +108,13 @@ pub fn load_manifest(folder: &Path) -> Manifest {
         .and_then(|text| serde_json::from_str::<Manifest>(&text).ok())
         .filter(|manifest| manifest.version == VERSION)
         .unwrap_or_default()
+}
+
+fn remove_file(path: &Path) -> AppResult<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
+        _ => Ok(()),
+    }
 }
 
 fn save_json(path: &Path, value: &impl Serialize) -> AppResult<()> {
@@ -279,6 +289,40 @@ fn chunks_of(title: &str, body: &str) -> Vec<String> {
     chunks
 }
 
+/// Les vecteurs d’un fichier du cache ; aucun s’il manque, s’il est abîmé ou d’une autre version.
+fn load_vectors(folder: &Path, file: &str) -> Vectors {
+    fs::read_to_string(cache(folder).join(file))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .filter(|vectors: &Vectors| vectors.version == VERSION)
+        .unwrap_or_default()
+}
+
+/// Les vecteurs de notes (chemin, contenu), et l’erreur qui a arrêté le calcul. Une note à moitié calculée passerait
+/// pour faite : elle n’est pas rendue et attend le prochain passage.
+fn vectors_of(notes: &[(String, String)], manifest: &Manifest, embedder: &dyn Embedder) -> (Vec<Chunk>, Option<String>) {
+    let mut passages: Vec<(&String, String)> = Vec::new();
+    for (path, content) in notes {
+        let (_, body) = files::parse(content);
+        let title = manifest.files.get(path).map(|meta| meta.title.as_str()).unwrap_or_default();
+        passages.extend(chunks_of(title, body).into_iter().map(|text| (path, text)));
+    }
+    let mut computed: Vec<Chunk> = Vec::new();
+    for batch in passages.chunks(16) {
+        let texts: Vec<String> = batch.iter().map(|(_, text)| text.clone()).collect();
+        match embedder.embed(&texts, false) {
+            Ok(found) => computed.extend(batch.iter().zip(found).map(|((path, _), vector)| Chunk { path: path.to_string(), vector: encode(&vector) })),
+            Err(error) => {
+                if let Some((unfinished, _)) = passages.get(computed.len()) {
+                    computed.retain(|chunk| &chunk.path != *unfinished);
+                }
+                return (computed, Some(error.message));
+            }
+        }
+    }
+    (computed, None)
+}
+
 fn cosine(left: &[f32], right: &[f32]) -> f32 {
     if left.len() != right.len() || left.is_empty() {
         return 0.0;
@@ -349,15 +393,15 @@ pub fn update(folder: &Path, embedder: Option<&dyn Embedder>) -> AppResult<Repor
     if fresh {
         manifest.files.clear();
     }
-    let mut vectors: Vectors = fs::read_to_string(cache(folder).join(VECTORS))
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .filter(|vectors: &Vectors| vectors.version == VERSION)
-        .unwrap_or_default();
-    let model = embedder.map(|embedder| embedder.model().to_string());
-    let rebuild_vectors = model.is_some() && model.as_deref() != Some(vectors.model.as_str());
-    if rebuild_vectors {
-        vectors = Vectors { version: VERSION, model: model.clone().unwrap_or_default(), chunks: Vec::new() };
+    let mut vectors = load_vectors(folder, VECTORS);
+    let rebuild_vectors = embedder.is_some_and(|embedder| embedder.model() != vectors.model);
+    // Un autre modèle : l’ancien index répond, et suit les changements, jusqu’à la fin du nouveau.
+    let mut former = None;
+    if let Some(embedder) = embedder.filter(|_| rebuild_vectors) {
+        let started = Some(load_vectors(folder, NEXT_VECTORS)).filter(|next| next.model == embedder.model());
+        let next = started.unwrap_or_else(|| Vectors { version: VERSION, model: embedder.model().to_string(), chunks: Vec::new() });
+        let old = std::mem::replace(&mut vectors, next);
+        former = if old.chunks.is_empty() { None } else { embedder.former(&old.model).map(|model| (model, old)) };
     }
     let embedded_paths: BTreeSet<String> = vectors.chunks.iter().map(|chunk| chunk.path.clone()).collect();
 
@@ -424,47 +468,50 @@ pub fn update(folder: &Path, embedder: Option<&dyn Embedder>) -> AppResult<Repor
         vectors.chunks.retain(|chunk| !gone.contains(&chunk.path));
         let mut todo: Vec<(String, String)> = changed.iter().filter(|(path, _)| !path.ends_with("brut.md")).cloned().collect();
         for (path, meta) in &manifest.files {
-            if meta.kind != "brut" && !todo.iter().any(|(todo, _)| todo == path) && (rebuild_vectors || !embedded_paths.contains(path)) {
+            if meta.kind != "brut" && !todo.iter().any(|(todo, _)| todo == path) && !embedded_paths.contains(path) {
                 if let Ok(content) = fs::read_to_string(folder.join(path)) {
                     todo.push((path.clone(), content));
                 }
             }
         }
-        let mut passages: Vec<(String, String)> = Vec::new();
-        for (path, content) in &todo {
-            let (_, body) = files::parse(content);
-            let title = manifest.files.get(path).map(|meta| meta.title.as_str()).unwrap_or_default();
-            passages.extend(chunks_of(title, body).into_iter().map(|text| (path.clone(), text)));
-        }
         vectors.version = VERSION;
         vectors.model = embedder.model().to_string();
+        let file = if former.is_some() { NEXT_VECTORS } else { VECTORS };
         // Le cache part d’abord sans les notes à calculer : si Alfred s’arrête pendant le calcul, le prochain passage
         // voit qu’il leur manque un vecteur.
-        save_json(&cache(folder).join(VECTORS), &vectors)?;
-        if passages.is_empty() {
-            return Ok(report);
+        save_json(&cache(folder).join(file), &vectors)?;
+        if let Some((_, old)) = &mut former {
+            old.chunks.retain(|chunk| !gone.contains(&chunk.path));
+            save_json(&cache(folder).join(VECTORS), old)?;
+        } else {
+            remove_file(&cache(folder).join(NEXT_VECTORS))?;
         }
         // Une recherche passe pendant le calcul : par les mots pour ces notes, par le sens pour toutes les autres.
         drop(guard);
-        let mut computed: Vec<Chunk> = Vec::new();
-        for batch in passages.chunks(16) {
-            let texts: Vec<String> = batch.iter().map(|(_, text)| text.clone()).collect();
-            match embedder.embed(&texts, false) {
-                Ok(found) => computed.extend(batch.iter().zip(found).map(|((path, _), vector)| Chunk { path: path.clone(), vector: encode(&vector) })),
-                Err(error) => {
-                    report.semantic_error = Some(error.message);
-                    // Une note à moitié calculée passerait pour faite : elle attend le prochain passage.
-                    if let Some((unfinished, _)) = passages.get(computed.len()) {
-                        computed.retain(|chunk| &chunk.path != unfinished);
-                    }
-                    break;
-                }
+        if let Some((model, old)) = &mut former {
+            let notes: Vec<(String, String)> = changed.iter().filter(|(path, _)| !path.ends_with("brut.md")).cloned().collect();
+            let (mut computed, error) = vectors_of(&notes, &manifest, model.as_ref());
+            if let Some(error) = error {
+                log::warn!("mémoire : l’index d’avant ne suit plus les changements ({error})");
+            }
+            if !computed.is_empty() {
+                old.chunks.append(&mut computed);
+                let _guard = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                save_json(&cache(folder).join(VECTORS), old)?;
             }
         }
+        let (mut computed, error) = vectors_of(&todo, &manifest, embedder);
         report.embedded = computed.len();
+        report.semantic_error = error;
         vectors.chunks.append(&mut computed);
         let _guard = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        save_json(&cache(folder).join(VECTORS), &vectors)?;
+        if former.is_some() && report.semantic_error.is_none() {
+            // Le nouvel index est complet : il remplace l’ancien.
+            save_json(&cache(folder).join(VECTORS), &vectors)?;
+            remove_file(&cache(folder).join(NEXT_VECTORS))?;
+        } else if report.embedded > 0 {
+            save_json(&cache(folder).join(file), &vectors)?;
+        }
     }
     Ok(report)
 }
@@ -544,9 +591,16 @@ fn semantic_scores(folder: &Path, query: &str, embedder: &dyn Embedder) -> AppRe
     let vectors: Vectors = serde_json::from_str(&text).map_err(|error| {
         AppError::new(format!("Le cache de la recherche par le sens est abîmé ({}) : il sera reconstruit au prochain index. {error}", path.display()))
     })?;
-    if vectors.model != embedder.model() || vectors.chunks.is_empty() {
+    if vectors.chunks.is_empty() {
         return Ok(Vec::new());
     }
+    // Les vecteurs d’un modèle d’avant se lisent avec lui, tant que les nouveaux se calculent.
+    let former = if vectors.model == embedder.model() { None } else { Some(embedder.former(&vectors.model)) };
+    let embedder = match &former {
+        None => embedder,
+        Some(Some(former)) => former.as_ref(),
+        Some(None) => return Ok(Vec::new()),
+    };
     let Some(question) = embedder.embed(&[query.to_string()], true)?.into_iter().next() else { return Ok(Vec::new()) };
     let mut best: HashMap<String, f32> = HashMap::new();
     for chunk in &vectors.chunks {
@@ -942,6 +996,53 @@ mod tests {
         assert_eq!(update(folder, Some(&Words)).unwrap().embedded, 0);
     }
 
+    /// Un nouveau modèle : l’ancien index répond et suit les changements jusqu’à la fin du nouveau, même après une panne.
+    #[test]
+    fn a_new_model_prepares_its_vectors_while_the_former_ones_answer() {
+        /// Les mêmes mots sous un autre nom ; `0` : combien de lots passent avant la panne.
+        struct Newer(std::sync::atomic::AtomicUsize);
+        impl Embedder for Newer {
+            fn embed(&self, texts: &[String], query: bool) -> AppResult<Vec<Vec<f32>>> {
+                use std::sync::atomic::Ordering::SeqCst;
+                if self.0.try_update(SeqCst, SeqCst, |left| left.checked_sub(1)).is_err() {
+                    return Err(AppError::new("moteur arrêté"));
+                }
+                Words.embed(texts, query)
+            }
+            fn model(&self) -> &str {
+                "nouveau"
+            }
+            fn former(&self, name: &str) -> Option<std::sync::Arc<dyn Embedder>> {
+                (name == Words.model()).then(|| std::sync::Arc::new(Words) as _)
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path();
+        let vectors = |file: &str| load_vectors(folder, file);
+        write_entry(folder, &entry("reunions", "Point budget", "Le budget du trimestre.", 9, &[])).unwrap();
+        write_entry(folder, &entry("reunions", "Longue", &"Point sur le projet. ".repeat(1_400), 8, &[])).unwrap();
+        update(folder, Some(&Words)).unwrap();
+        // Une note arrive ; le nouveau modèle s’arrête après un lot.
+        write_entry(folder, &entry("reunions", "Absences", "Marie part en congé.", 7, &[])).unwrap();
+        let newer = Newer(1.into());
+        assert!(update(folder, Some(&newer)).unwrap().semantic_error.is_some());
+        assert_eq!(vectors(VECTORS).model, Words.model());
+        assert_eq!(vectors(NEXT_VECTORS).model, "nouveau");
+        // La question passe par l’ancien modèle : le nouveau est en panne, la note du jour est déjà là.
+        let found = search(folder, "vacances", &Filters::default(), 5, Some(&newer)).unwrap();
+        assert!(found["semanticError"].is_null(), "{found:#}");
+        assert_eq!(found["hits"][0]["title"], "Absences", "{found:#}");
+        // Le passage suivant finit seulement ce qui manque, puis bascule.
+        let total = vectors(VECTORS).chunks.len();
+        let done = vectors(NEXT_VECTORS).chunks.len();
+        let newer = Newer(100.into());
+        assert_eq!(update(folder, Some(&newer)).unwrap().embedded, total - done);
+        assert_eq!((vectors(VECTORS).model.as_str(), vectors(VECTORS).chunks.len()), ("nouveau", total));
+        assert!(!cache(folder).join(NEXT_VECTORS).exists());
+        assert_eq!(update(folder, Some(&newer)).unwrap().embedded, 0);
+        assert_eq!(search(folder, "vacances", &Filters::default(), 5, Some(&newer)).unwrap()["hits"][0]["title"], "Absences");
+    }
+
     /// La ligne montrée à l’agent contient la réponse, et jamais un fait périmé quand le nouveau est écrit.
     #[test]
     fn the_excerpt_is_the_line_that_answers() {
@@ -1020,7 +1121,7 @@ mod tests {
             }
             if embedder.is_some() {
                 let first: usize = found.values().map(|row| row[0]).sum();
-                assert!(first >= 58, "la bonne note vient en tête {first} fois, 61 le 2026-12-23");
+                assert!(first >= 63, "la bonne note vient en tête {first} fois, 65 le 2026-12-23 (61 avec bge-m3)");
             }
             println!("{name} : {:?} par question", spent / bench["questions"].as_array().unwrap().len() as u32);
         }

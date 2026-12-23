@@ -4,7 +4,7 @@ Plusieurs fonctions d’Alfred calculent sur l’ordinateur avec un modèle tél
 
 | Rubrique | Modèle | Taille | Téléchargé par |
 | --- | --- | --- | --- |
-| Recherche par le sens (Réglages → Général) | `BAAI/bge-m3` (avant : `intfloat/multilingual-e5-small`, 470 Mo, qui sert tant que bge-m3 n’est pas téléchargé) | 2,3 Go | Alfred |
+| Recherche par le sens (Réglages → Général) | `ggml-org/embeddinggemma-300M-GGUF` (Q8_0 ; EmbeddingGemma de Google, [conditions d’utilisation de Gemma](https://ai.google.dev/gemma/terms) : usage commercial permis, usages interdits listés par Google). Avant : `BAAI/bge-m3` (2,3 Go) puis `intfloat/multilingual-e5-small`, qui servent tant qu’il n’est pas là | 318 Mo | Alfred, et **tout seul** sur un poste qui a déjà un modèle d’avant (voir ci-dessous) |
 | Décisions locales, `ai.decide` (Réglages → Général) | `convaiinnovations/laya-multilingual` | 647 Mo | Alfred |
 | Dictée (Réglages → Voix) | `handy-computer/*-gguf` et `ggerganov/whisper.cpp`, un fichier par modèle | 74 Mo à 2,9 Go | Alfred |
 | Voix d’Alfred (Réglages → Voix) | `Serveurperso/Qwen3-TTS-GGUF` (0.6B 8 bits et son codec) | 1,2 Go | Alfred |
@@ -190,6 +190,18 @@ pas : les personnes déjà nommées restent reconnues. Une panne va au journal d
 Si Nemotron ne se charge pas, la méthode d’avant reprend. Un poste sans séparation des voix ne télécharge rien tout seul.
 
 Le calcul se fait sur le processeur, avec 4 fils au plus. Sur Mac : 480 s de son en 14 s par piste.
+
+### Recherche par le sens : EmbeddingGemma remplace bge-m3, tout seul
+
+Un poste qui cherche déjà par le sens avec bge-m3 ou multilingual-e5-small reçoit EmbeddingGemma (318 Mo) en
+arrière-plan, deux minutes après le démarrage. L’index se refait ensuite une fois, en arrière-plan. Pendant ce temps,
+l’ancien index répond avec l’ancien modèle et suit les lignes modifiées ; il est effacé quand le nouveau est complet.
+Un calcul interrompu reprend où il en était. Si EmbeddingGemma ne se charge ni sur la carte graphique ni sur le
+processeur, le modèle d’avant reprend. Un poste sans recherche par le sens ne télécharge rien tout seul. Alfred
+n’efface pas le modèle d’avant du disque.
+
+Mesuré sur `docs/bancs/recherche.json` : le bon document en tête 89 % des fois (bge-m3 : 75 %), dans les trois premiers
+95 % (87 %). Sur `docs/bancs/memoire.json` : la bonne note en tête 65 fois sur 81 (61).
 
 ### Aiguilleur de la pastille : Laya 0.5, téléchargé tout seul
 

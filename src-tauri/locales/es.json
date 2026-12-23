@@ -365,7 +365,7 @@
   "Autorisez Alfred dans Réglages du système → Confidentialité et sécurité → Enregistrement de l’écran et de l’audio du système.": "Autorice a Alfred en Ajustes del Sistema → Privacidad y seguridad → Grabación de pantalla y audio del sistema.",
   "Avancement invalide : {progress}. Donne une valeur entre 0 et 1 (0,42 pour 42 %).": "Avance no válido: {progress}. Da un valor entre 0 y 1 (0,42 para 42 %).",
   "Base de données : {error}": "Base de datos: {error}",
-  "BGE-M3 (multilingue)": "BGE-M3 (multilingüe)",
+  "EmbeddingGemma (multilingue)": "EmbeddingGemma (multilingüe)",
   "Blocs invalides : {0}": "Bloques no válidos: {0}",
   "Booléen attendu (true ou false), reçu « {other} ».": "Se espera un booleano (true o false), recibido «{other}».",
   "boutons": "botones",

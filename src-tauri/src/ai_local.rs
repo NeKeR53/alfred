@@ -155,7 +155,7 @@ async fn one(state: &Arc<AppState>, capability: Capability) -> AppResult<Option<
         async move { tokio::task::spawn_blocking(move || work(&state)).await.map_err(|_| AppError::new("L’état du modèle n’a pas pu être lu.")) }
     };
     Ok(Some(match capability {
-        Capability::Embeddings => single(capability, &blocking(crate::module_semantic::model_status).await?, crate::i18n::fr("BGE-M3 (multilingue)")),
+        Capability::Embeddings => single(capability, &blocking(crate::module_semantic::model_status).await?, crate::i18n::fr("EmbeddingGemma (multilingue)")),
         Capability::Ocr => single(capability, &blocking(crate::ocr::model_status).await?, crate::i18n::fr("PP-OCR (50 langues)")),
         Capability::Decisions => single(capability, &blocking(crate::decisions::model_status).await?, crate::i18n::fr("Laya multilingue")),
         Capability::Diarization => single(capability, &blocking(crate::meetings::diarize::model_status).await?, crate::i18n::fr("Nemotron (séparation des voix)")),

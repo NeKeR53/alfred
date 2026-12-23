@@ -738,8 +738,8 @@ change. La page n’a qu’à demander.</p>
 <!-- ============================================================ 10 -->
 <h2 id="semantique">10. Recherche par le sens</h2>
 <p>Retrouver des lignes par ce qu’elles veulent dire : « facture d’électricité » trouve « note EDF de mars ». Alfred calcule
-pour chaque ligne un vecteur avec un modèle local, <b>bge-m3</b> (français compris), calculé par ggml sur la carte graphique,
-par paquets, ou par candle en dernier recours. Le modèle, environ 2,3 Go, se télécharge une fois, quand l’utilisateur l’accepte dans Réglages → Général.</p>
+pour chaque ligne un vecteur avec un modèle local, <b>EmbeddingGemma</b> (français compris), calculé par llama.cpp sur la carte graphique
+ou le processeur. Un long texte se coupe en passages. Quand le modèle change, l’index d’avant répond jusqu’à la fin du nouveau. Le modèle, 318 Mo, se télécharge une fois, quand l’utilisateur l’accepte dans Réglages → Général.</p>
 
 <figure class="fig">
 <svg viewBox="0 0 960 290" role="img" aria-labelledby="f10t">
@@ -755,7 +755,7 @@ par paquets, ou par candle en dernier recours. Le modèle, environ 2,3 Go, se t�
   <text x="480" y="70" class="t c">Boucle de fond</text><text x="480" y="90" class="s c">calcule les</text><text x="480" y="104" class="s c">vecteurs en attente</text>
   <path d="M560 78 H588" class="e"/>
   <rect x="590" y="40" width="160" height="76" rx="10" class="b5"/>
-  <text x="670" y="70" class="t c">Modèle local</text><text x="670" y="90" class="m c">e5-small · candle</text><text x="670" y="104" class="s c">sur l’ordinateur</text>
+  <text x="670" y="70" class="t c">Modèle local</text><text x="670" y="90" class="m c">EmbeddingGemma</text><text x="670" y="104" class="s c">sur l’ordinateur</text>
   <path d="M750 78 H778" class="e"/>
   <rect x="780" y="40" width="160" height="76" rx="10" class="b4"/>
   <text x="860" y="70" class="t c">Vecteurs</text><text x="860" y="90" class="s c">rangés dans la</text><text x="860" y="104" class="s c">base de l’espace</text>

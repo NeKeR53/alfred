@@ -272,7 +272,8 @@ void vl_string_free(char * text) { std::free(text); }
 
 void vl_free(void * vl) { delete static_cast<Vl *>(vl); }
 
-void * vr_init(const char * model_path, bool cpu_only, int n_threads, int n_ctx) {
+// `embed` : un modèle d'empreintes, sinon le lecteur.
+static void * vr_open(const char * model_path, bool cpu_only, int n_threads, int n_ctx, bool embed) {
     static bool started = false;
     if (!started) {
         llama_log_set(quiet_log, nullptr);
@@ -303,8 +304,16 @@ void * vr_init(const char * model_path, bool cpu_only, int n_threads, int n_ctx)
     cp.n_threads = n_threads;
     cp.n_threads_batch = n_threads;
     cp.no_perf = true;
-    cp.cb_eval = vr_observe;
-    cp.cb_eval_user_data = vr;
+    if (embed) {
+        // Le modèle regarde chaque texte en entier : un calcul ne se coupe pas.
+        cp.n_ubatch = cp.n_batch;
+        cp.n_seq_max = VR_MAX_TEXTS;
+        cp.kv_unified = true;
+        cp.embeddings = true;
+    } else {
+        cp.cb_eval = vr_observe;
+        cp.cb_eval_user_data = vr;
+    }
     if (gpu.empty()) cp.offload_kqv = false;
     vr->ctx = llama_init_from_model(vr->model, cp);
     if (!vr->ctx) {
@@ -317,14 +326,65 @@ void * vr_init(const char * model_path, bool cpu_only, int n_threads, int n_ctx)
     return vr;
 }
 
+void * vr_init(const char * model_path, bool cpu_only, int n_threads, int n_ctx) {
+    return vr_open(model_path, cpu_only, n_threads, n_ctx, false);
+}
+
+void * vr_init_embed(const char * model_path, bool cpu_only, int n_threads, int n_batch) {
+    void * vr = vr_open(model_path, cpu_only, n_threads, n_batch, true);
+    if (vr && llama_pooling_type(static_cast<Vr *>(vr)->ctx) == LLAMA_POOLING_TYPE_NONE) {
+        fail("ce modèle ne rend pas d'empreinte de texte");
+        vr_free(vr);
+        return nullptr;
+    }
+    return vr;
+}
+
+int vr_embed(void * handle, const int32_t * tokens, const int32_t * lengths, int n_texts, float * out) {
+    auto & vr = *static_cast<Vr *>(handle);
+    int total = 0;
+    bool ok = n_texts > 0 && n_texts <= VR_MAX_TEXTS;
+    for (int i = 0; ok && i < n_texts; i++) {
+        ok = lengths[i] > 0 && lengths[i] <= vr.n_batch - total;
+        total += lengths[i];
+    }
+    if (!ok) {
+        fail("textes vides, trop nombreux ou trop longs pour un calcul");
+        return -1;
+    }
+    // Sans objet pour un modèle sans mémoire (il n'en a pas).
+    if (llama_memory_t memory = llama_get_memory(vr.ctx)) llama_memory_clear(memory, true);
+    llama_batch_ext * batch = llama_batch_ext_init(vr.ctx);
+    for (int text = 0, at = 0; ok && text < n_texts; text++) {
+        for (llama_pos pos = 0; pos < lengths[text]; pos++, at++) {
+            int32_t idx = llama_batch_ext_add_token(batch, text, tokens[at]);
+            if (idx < 0) { ok = false; break; }
+            llama_batch_ext_set_pos(batch, idx, &pos);
+            llama_batch_ext_set_output_logits(batch, idx, true);
+        }
+    }
+    if (ok) ok = llama_process(vr.ctx, LLAMA_PROCESS_TYPE_ENCODE, batch) == 0;
+    llama_batch_ext_free(batch);
+    for (int text = 0; ok && text < n_texts; text++) {
+        const float * vector = llama_get_embeddings_seq(vr.ctx, text);
+        if (!vector) { ok = false; break; }
+        std::memcpy(out + (size_t) text * (size_t) vr.n_embd, vector, (size_t) vr.n_embd * sizeof(float));
+    }
+    if (!ok) {
+        fail("le calcul des empreintes a échoué");
+        return -1;
+    }
+    return 0;
+}
+
 const char * vr_device(const void * vr) { return static_cast<const Vr *>(vr)->device.c_str(); }
 int vr_n_embd(const void * vr) { return static_cast<const Vr *>(vr)->n_embd; }
 int vr_n_layer(const void * vr) { return llama_model_n_layer(static_cast<const Vr *>(vr)->model); }
 int vr_n_ctx(const void * vr) { return static_cast<const Vr *>(vr)->n_ctx; }
 
-int vr_tokenize(const void * handle, const char * text, int text_len, int32_t * tokens, int max_tokens) {
+int vr_tokenize(const void * handle, const char * text, int text_len, bool add_special, int32_t * tokens, int max_tokens) {
     const auto & vr = *static_cast<const Vr *>(handle);
-    return llama_tokenize(vr.vocab, text, text_len, tokens, max_tokens, /* add_special */ false, /* parse_special */ false);
+    return llama_tokenize(vr.vocab, text, text_len, tokens, max_tokens, add_special, /* parse_special */ false);
 }
 
 int vr_read(void * handle, const int32_t * tokens, int n_tokens, const int32_t * layers, int n_layers, float * out) {
