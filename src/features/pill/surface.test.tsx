@@ -92,6 +92,36 @@ it("un compte rendu tient en une ligne ; un clic l’ouvre en entier, avec « Ou
   expect(sent("pill.dismiss")).toHaveLength(0);
 });
 
+it("« Ouvrir » montre ce qui est annoncé, d’une nouvelle comme d’une carte à lire seulement (AP-113)", async () => {
+  const user = userEvent.setup();
+  render(<PillWindow />);
+  const told: PillPhase = {
+    kind: "report",
+    conversation: "agent:mails",
+    title: "Mail de Paul",
+    text: LONG,
+    content: "content:1",
+  };
+  await show(told, { opened: true });
+  await user.click(await screen.findByRole("button", { name: "Ouvrir" }));
+  expect(sent("pill.open")).toEqual([{ content: "content:1", conversation: "agent:mails" }]);
+
+  const question = {
+    id: "q1",
+    conversation: "agent:mails",
+    agent: "Mails",
+    question: "Mail de Claire",
+    items: [{ id: "1", title: "Mail de Claire", show: { label: "Mail de Claire", body: LONG } }],
+    choices: [],
+    actions: [],
+    askedAt: 1,
+  };
+  await show({ kind: "closed" }, { question });
+  await user.click(await screen.findByRole("button", { name: "Ouvrir" }));
+  expect(sent("pill.show")).toEqual([{ question: "q1", item: "1" }]);
+  expect(sent("pill.open")).toHaveLength(1);
+});
+
 it("le résultat d’un agent le nomme ; un échec le dit, avec sa cause dans la bulle (AP-56, AP-63)", async () => {
   render(<PillWindow />);
   const mails = { id: "mails", name: "Mails" };

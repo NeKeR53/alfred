@@ -555,6 +555,11 @@ impl Pill {
         matches!(self.phase, Phase::Listening | Phase::Typing { .. } | Phase::Live { .. } | Phase::Meeting { .. })
     }
 
+    /// Rien n’est affiché ni en cours dans la pastille : un contenu peut s’ouvrir de lui-même.
+    fn is_free(&self) -> bool {
+        !self.is_taken() && self.preview.is_none() && self.shown().is_none()
+    }
+
     /// La demande est confiée sans tour d’Alfred (aiguilleur sûr de lui, ou correction) : « → Mails », et la barre
     /// d’Alfred se repose (AP-91).
     fn hand_to(&mut self, generation: u64, text: &str, id: &str, name: &str) {
@@ -2698,17 +2703,15 @@ fn check_images(state: &AppState, question: &mut Question) -> AppResult<()> {
 /// L’utilisateur a demandé que ce contenu s’ouvre tout seul : rien ne l’occupe en ce moment ? Ni appel, ni « Ne pas
 /// déranger », ni réunion écoutée, ni application en plein écran, ni rien à l’écran de la pastille. Sinon, la carte attend.
 pub(crate) async fn may_cover() -> bool {
+    // La garde de la pastille se rend avant l’attente.
+    let free = pill().is_free();
+    free && !system_is_busy().await
+}
+
+/// Un appel, une réunion écoutée, « Ne pas déranger » ou un plein écran.
+pub(crate) async fn system_is_busy() -> bool {
     let elsewhere = crate::voice::elsewhere::settled().await;
-    if elsewhere.mic || elsewhere.call || elsewhere.quiet || crate::meetings::alfred::recording() {
-        return false;
-    }
-    {
-        let pill = pill();
-        if pill.is_taken() || pill.preview.is_some() || pill.shown().is_some() {
-            return false;
-        }
-    }
-    !tokio::task::spawn_blocking(stage::full_screen).await.unwrap_or(false)
+    elsewhere.mic || elsewhere.call || elsewhere.quiet || crate::meetings::alfred::recording() || tokio::task::spawn_blocking(stage::full_screen).await.unwrap_or(false)
 }
 
 /// Outil `ask_user` : la question entre dans la file de la pastille ; la réponse reviendra comme un message.
@@ -2820,6 +2823,19 @@ pub fn queued(id: &str) -> Option<Question> {
     let question = pill.queue.iter().find(|question| question.id == id).cloned();
     pill.forget(id);
     question
+}
+
+/// Retire de la file les questions intitulées `title` et les rend, pour les tests des autres domaines.
+#[cfg(test)]
+pub fn queued_as(title: &str) -> Vec<Question> {
+    let ids: Vec<String> = pill().queue.iter().filter(|question| question.question == title).map(|question| question.id.clone()).collect();
+    ids.iter().filter_map(|id| queued(id)).collect()
+}
+
+/// Le contenu annoncé `id`, pour les tests des autres domaines.
+#[cfg(test)]
+pub fn announced_content(id: &str) -> Option<Question> {
+    pill().contents.iter().find(|known| known.question.id == id).map(|known| known.question.clone())
 }
 
 /// Lance l’action préparée du bouton `action`, pour les tests des autres domaines.
@@ -3095,8 +3111,6 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
             pill().dismiss();
             Effect::Open { conversation }
         }
-        // Ce que la cloche reprend au démarrage.
-        "pill.contents" => return crate::blocking::run(|| contents::unread(state)),
         // Un agent au travail, suivi par la coquille : la demande de la pastille, un fil, ou une tâche confiée.
         "pill.work" => {
             let conversation: String = arg(args, "conversation")?;
@@ -3945,7 +3959,7 @@ mod tests {
         pill.replied(generation, "pastille-1", "Il est 18 h 42 à Tokyo.", now_ms());
         assert_eq!(pill.phase, Phase::Reply { text: "Il est 18 h 42 à Tokyo.".into() });
         pill.replied(generation, "pastille-1", &"mot ".repeat(60), now_ms());
-        assert_eq!(pill.phase, Phase::LongReply { conversation: "pastille-1".into(), text: "mot ".repeat(60).trim().into() });
+        assert!(matches!(&pill.phase, Phase::LongReply { conversation, text, content: Some(_) } if conversation == "pastille-1" && text == "mot ".repeat(60).trim()));
         // La carte rappelle la demande ; le plan ne se montre que pendant la réflexion.
         assert_eq!(pill.view("").asked.as_deref(), Some("Quelle heure est-il à Tokyo ?"));
         pill.plan = Some("1/2 · Chercher".into());

@@ -115,7 +115,7 @@ pub fn of_shows(state: &AppState, conversation: &str, agent: &str, title: &str, 
 /// pastille ni le fil principal.
 pub(super) fn save_later() {
     let Some(state) = super::shared() else { return };
-    let changed: Vec<Announced> = super::pill().contents.iter_mut().filter(|known| !std::mem::replace(&mut known.saved, true)).map(|known| known.clone()).collect();
+    let changed: Vec<Announced> = super::pill().contents.iter_mut().filter_map(|known| (!std::mem::replace(&mut known.saved, true)).then(|| known.clone())).collect();
     if changed.is_empty() {
         return;
     }
@@ -164,11 +164,11 @@ pub(super) fn open(state: &AppState, id: &str) -> AppResult<bool> {
 }
 
 /// Ce que la cloche avait et que personne n’a ouvert, du plus ancien au plus récent : elle le reprend au démarrage.
-pub(super) fn unread(state: &AppState) -> AppResult<Value> {
+pub(crate) fn unread(state: &AppState) -> AppResult<Vec<Value>> {
     let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
     let mut rows = db.prepare("SELECT data FROM pill_contents WHERE bell = 1 AND read = 0 AND at > ?1 ORDER BY at DESC, rowid DESC LIMIT ?2")?;
     let data: Vec<String> = rows.query_map(params![super::now_ms() - BACK_FOR_MS, BACK_AT_MOST as i64], |row| row.get(0))?.collect::<Result<_, _>>()?;
-    let lines: Vec<Value> = data
+    let lines = data
         .iter()
         .rev()
         .filter_map(|data| serde_json::from_str::<Question>(data).ok())
@@ -183,7 +183,7 @@ pub(super) fn unread(state: &AppState) -> AppResult<Value> {
             line
         })
         .collect();
-    Ok(json!(lines))
+    Ok(lines)
 }
 
 impl Question {
@@ -473,9 +473,9 @@ mod tests {
         }
         let lines = unread(&state).unwrap();
         assert_eq!((lines[0]["title"].as_str(), lines[0]["agent"].as_str(), lines[0]["content"].as_str()), (Some("Mail de Paul"), Some("mails"), Some(question.id.as_str())));
-        assert_eq!(lines.as_array().unwrap().len(), 1, "une réponse n’a pas de ligne dans la cloche");
+        assert_eq!(lines.len(), 1, "une réponse n’a pas de ligne dans la cloche");
         assert_eq!(stored(&state, &question.id).unwrap().unwrap().items[0].show.as_ref().unwrap().body, MAIL);
-        assert_eq!(unread(&state).unwrap(), json!([]), "ouvert, il ne revient pas");
+        assert!(unread(&state).unwrap().is_empty(), "ouvert, il ne revient pas");
         assert_eq!(stored(&state, "content:inconnu").unwrap(), None);
     }
 

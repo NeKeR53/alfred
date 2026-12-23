@@ -1130,6 +1130,27 @@ mod tests {
     }
 
     /// AP-57 : une maquette se montre par son image ; l’accord et le refus la jugent, elle seule.
+    /// Un modèle modeste donne le contenu comme il lui vient : texte, chemin d’image, objet, liste, sans titre (AP-113).
+    #[test]
+    fn a_content_given_alone_is_read_whatever_its_form() {
+        let parsed = |args: Value| ask(spread(&args)).unwrap_or_else(|error| panic!("{args} : {}", error.message));
+        let show = |question: &Question, rank: usize| question.items[rank].show.clone().unwrap();
+        let text = parsed(json!({ "question": "Mail de Paul", "show": "Bonjour" }));
+        assert_eq!((text.items.len(), show(&text, 0).label.as_str(), show(&text, 0).body.as_str()), (1, "Mail de Paul", "Bonjour"));
+        assert!(!text.awaits());
+        let object = parsed(json!({ "show": { "label": "Devis", "body": "12 400 €" } }));
+        assert_eq!((object.question.as_str(), show(&object, 0).body.as_str()), ("Devis", "12 400 €"));
+        let list = parsed(json!({ "question": "Mails", "show": ["Un", { "label": "Deux", "body": "2" }] }));
+        assert_eq!((list.items.len(), list.items[1].title.as_str(), show(&list, 0).body.as_str()), (2, "Deux", "Un"));
+        let image = spread(&json!({ "question": "Plan", "show": "C:\\Mes images\\plan é.PNG" }));
+        assert_eq!(image["items"][0]["show"]["image"], "C:\\Mes images\\plan é.PNG");
+        // Rien à décider : un titre trop long se raccourcit, le contenu reste entier.
+        let long = "mot ".repeat(200);
+        let cut = parsed(json!({ "question": long, "show": { "label": long, "body": long } }));
+        assert!(cut.question.ends_with('…') && show(&cut, 0).label.ends_with('…'));
+        assert_eq!(show(&cut, 0).body.trim(), long.trim());
+    }
+
     #[test]
     fn an_image_needs_no_body_and_its_answer_judges_the_mockup() {
         let mut question = ask(json!({

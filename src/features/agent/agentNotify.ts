@@ -115,17 +115,15 @@ export function bindAgentNotify() {
   if (bound) return;
   bound = true;
   onNativeEvent("pill:told", (payload) => keepTold(payload as PillTold));
-  // Après un redémarrage, la cloche est vide : elle reprend les contenus que personne n’a ouverts.
-  void invoke<PillTold[] | null>("pill.contents").then(
-    (waiting) => {
-      for (const told of waiting ?? []) keepTold(told);
-    },
-    (error: unknown) => console.warn("Contenus annoncés non relus :", error),
-  );
   onNativeEvent("agent:notify", (payload) => void handle(payload as AgentNotifyRequest));
-  void invoke<AgentNotifyRequest[]>("ui.waiting", { name: "agent:notify" }).then(
+  // La même lecture rend les contenus annoncés que personne n’a ouverts (sans `requestId`) : après un redémarrage, la
+  // cloche est vide.
+  void invoke<Array<AgentNotifyRequest | PillTold>>("ui.waiting", { name: "agent:notify" }).then(
     (waiting) => {
-      for (const request of waiting ?? []) void handle(request);
+      for (const one of waiting ?? []) {
+        if ("requestId" in one) void handle(one);
+        else keepTold(one);
+      }
     },
     (error: unknown) => console.warn("Notifications d’agent en attente non lues :", error),
   );
