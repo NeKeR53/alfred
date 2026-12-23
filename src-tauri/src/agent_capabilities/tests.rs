@@ -298,11 +298,13 @@ async fn each_tool_calls_the_service_the_sdk_already_uses() {
     assert!(run(&state, "outils", "semantic_search", json!({ "text": "x" })).await.is_err(), "aucun index sémantique : dit");
 
     // Réunions : la liste et l’import du cœur (`meetings.list`, `meetings.import`).
+    let one = crate::meetings::ONE_RECORDING.lock().await;
     let listed = run(&state, "outils", "meetings", json!({})).await.unwrap();
     assert_eq!(listed, json!({ "meetings": [], "recording": null }));
     let missing = run(&state, "outils", "transcribe_audio", json!({ "path": "/nulle/part.m4a" })).await.unwrap_err().message;
     assert!(missing.contains("introuvable"), "{missing}");
     assert!(run(&state, "outils", "meeting_read", json!({})).await.unwrap_err().message.contains("Aucune réunion"));
+    drop(one);
 
     // Tâches de fond (`frame.jobs.start`) : une lecture part ; en « Accord à chaque action », une écriture attend
     // la carte. Les autres modes : `code_mode::tests`.
