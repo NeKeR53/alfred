@@ -336,6 +336,11 @@ fn learn(state: &AppState, lesson: &Lesson) -> bool {
     }
 }
 
+/// Ce que l’agent peut répondre.
+fn ids() -> Vec<&'static str> {
+    gestes::ids().into_iter().chain([REPLY]).collect()
+}
+
 /// Outil `pill_gesture`.
 pub fn tool() -> Value {
     json!({
@@ -343,7 +348,7 @@ pub fn tool() -> Value {
         "group": "pastille",
         "description": "Dit à Alfred ce que voulaient les mots que l’utilisateur vient de dire devant ta question ou ton contenu (`ask_user`), quand un contexte te le demande. Alfred fait le geste à l’écran, lance ton action préparée (`run`) si c’est un accord, et retient la phrase : il comprendra seul la prochaine fois. `accord` seulement si l’utilisateur veut l’action telle quelle, maintenant ; `modifier` s’il change quelque chose ; `autre` pour une question, une attente ou une autre demande ; `repondre` pour une réponse libre à une vieille question.",
         "inputSchema": { "type": "object", "required": ["gesture"], "additionalProperties": false, "properties": {
-            "gesture": { "enum": gestes::ids().into_iter().chain([REPLY]).collect::<Vec<_>>(), "description": "Ce que l’utilisateur veut." },
+            "gesture": { "enum": ids(), "description": "Ce que l’utilisateur veut." },
             "target": { "type": "string", "description": "Pour `choisir` et `voir` : le numéro ou le libellé." } } },
     })
 }
@@ -353,7 +358,7 @@ pub async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: &Value)
     let id: String = arg(args, "gesture")?;
     let gesture = match Gesture::from_id(&id) {
         None if id == REPLY => None,
-        None => return Err(AppError::new(format!("Geste inconnu : « {id} » ({}, {REPLY}).", gestes::ids().join(", ")))),
+        None => return Err(AppError::new(format!("Geste inconnu : « {id} » ({}).", ids().join(", ")))),
         known => known,
     };
     let target = match &args["target"] {
