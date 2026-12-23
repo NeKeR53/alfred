@@ -42,3 +42,20 @@ composer ses pages. Mesures faites avec le banc (`scripts/banc/README.md`), sur 
 Une page dit à quelle question elle répond, puis choisit sa forme. `// Recette : aucune (ta composition, en une phrase)`
 vaut une recette. Les six exemples ont six formes : liste, panneau, chiffres, décisions, frise, écriture. Restent fixes :
 les composants de socle-ui, aucune carte, l’interface avant les données.
+
+## Avant et après, au banc
+
+Même modèle, même demande, même juge. Passage arrêté le 23 décembre à 3 h 40 : le poste manquait de mémoire. Un seul
+essai par version est jugé : ces chiffres montrent une direction, pas un taux de réussite.
+
+| Demande « page simple » (Livres) | Avant | Après |
+|---|---|---|
+| Résultat | la page marche | la page marche |
+| Fin | coupé à la limite, sans compte rendu | terminé, vérifié, compte rendu rendu |
+| Requêtes avant la première ligne de code | 25 | 12 |
+| Contexte à la première ligne de code | 57 564 jetons | 34 669 jetons |
+| Contexte à la fin | 58 897 jetons | 50 913 jetons |
+| Écarts au socle | 0 | 0 |
+
+La limite de l’essai « avant » (25 minutes) comptait à tort une attente en cours ; le banc ne la compte plus, et borne
+désormais un essai par les jetons écrits. Cet essai est à refaire.
