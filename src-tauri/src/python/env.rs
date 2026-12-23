@@ -5,9 +5,11 @@
 //!
 //! - **uv** n’est jamais téléchargé par Alfred : il est cherché dans le PATH de connexion (et `~/.local/bin`,
 //!   `~/.cargo/bin`, où l’installe l’installateur d’Astral). Absent, l’appel échoue avec un message qui dit comment
-//!   l’installer, et Réglages › Modules l’affiche.
+//!   l’installer.
 //! - **Empreinte** : une somme SHA-256 des paquets (triés), de la version et, sans version, de l’interpréteur de
 //!   base. L’environnement est prêt quand son marqueur porte l’empreinte du `module.json` ; sinon il est refait.
+//! - **Réparation** : un appel Python qui échoue fait contrôler l’environnement (interpréteur, fichiers des paquets).
+//!   Abîmé, il perd son marqueur : l’appel suivant le refait (`discard_if_damaged`). Un appel qui réussit ne paie rien.
 //! - **Verrou** : un appel à la fois par environnement ; un second appel attend la fin du premier et trouve
 //!   l’environnement prêt.
 //! - **Réseau** : uv garde sa propre configuration (`uv.toml`, variables `UV_*`), et Alfred lui passe les
@@ -20,14 +22,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use crate::error::{arg, AppError, AppResult};
+use crate::error::{AppError, AppResult};
 use crate::scripts::{self, Interpreter, Process, Runtime};
 use crate::space::{ModuleManifest, PythonDecl, Space};
-use crate::state::AppState;
 
 /// Sous-dossier du dossier local de l’espace où vivent les environnements.
 const ENVS_DIR: &str = "python";
@@ -37,12 +37,8 @@ const MARKER: &str = "alfred-env.json";
 const FORMAT: u32 = 1;
 /// Délai d’une installation (création et paquets).
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
-/// Fin du journal montrée dans les Réglages.
-const LOG_TAIL_LINES: usize = 30;
 const MAX_REQUIREMENTS: usize = 100;
 const MAX_REQUIREMENT_LEN: usize = 300;
-/// Événement émis quand l’état d’un environnement change.
-pub const CHANGED_EVENT: &str = "python:changed";
 
 // ---------------------------------------------------------------------------------------------------------------
 // Validation de la déclaration
@@ -243,7 +239,6 @@ fn fingerprint(decl: &PythonDecl, base: Option<&Path>) -> String {
 struct Paths {
     env: PathBuf,
     log: PathBuf,
-    failure: PathBuf,
 }
 
 fn paths(space: &Space, module: &str) -> Paths {
@@ -251,7 +246,6 @@ fn paths(space: &Space, module: &str) -> Paths {
     Paths {
         env: root.join(module),
         log: root.join(format!("{module}.log")),
-        failure: root.join(format!("{module}.echec.json")),
     }
 }
 
@@ -273,12 +267,6 @@ fn is_ready(paths: &Paths, print: &str) -> bool {
         && read_json(&paths.env.join(MARKER)).is_some_and(|marker| marker["fingerprint"] == print)
 }
 
-/// Environnements en cours d’installation (clé : dossier de l’environnement).
-fn installing() -> &'static Mutex<BTreeSet<PathBuf>> {
-    static INSTALLING: OnceLock<Mutex<BTreeSet<PathBuf>>> = OnceLock::new();
-    INSTALLING.get_or_init(Default::default)
-}
-
 /// Un verrou par environnement.
 fn lock_for(env: &Path) -> Arc<Mutex<()>> {
     static LOCKS: OnceLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
@@ -288,69 +276,6 @@ fn lock_for(env: &Path) -> Arc<Mutex<()>> {
 
 fn base_interpreter() -> Option<Interpreter> {
     scripts::interpreter(Runtime::Python)
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct EnvStatus {
-    pub module: String,
-    /// `ready`, `pending` (à installer), `installing`, `failed`, `uv-missing` ou `invalid`.
-    pub status: &'static str,
-    pub requirements: Vec<String>,
-    pub version: Option<String>,
-    /// Message de l’échec, ou de la déclaration à corriger.
-    pub message: Option<String>,
-    /// Fin du journal de la dernière installation.
-    pub log: Option<String>,
-    pub installed_at: Option<String>,
-    /// Version de Python de l’environnement prêt.
-    pub python: Option<String>,
-}
-
-fn log_tail(path: &Path) -> Option<String> {
-    let text = fs::read_to_string(path).ok()?;
-    let lines: Vec<&str> = text.lines().collect();
-    let start = lines.len().saturating_sub(LOG_TAIL_LINES);
-    let tail = lines[start..].join("\n");
-    (!tail.trim().is_empty()).then_some(tail)
-}
-
-fn status_of(space: &Space, module: &ModuleManifest, uv_found: bool, base: Option<&Path>) -> EnvStatus {
-    let decl = &module.python;
-    let paths = paths(space, &module.id);
-    let print = fingerprint(decl, base);
-    let mut status = EnvStatus {
-        module: module.id.clone(),
-        status: "pending",
-        requirements: decl.requirements.clone(),
-        version: decl.version.clone(),
-        message: None,
-        log: log_tail(&paths.log),
-        installed_at: None,
-        python: None,
-    };
-    let lock = installing().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if lock.contains(&paths.env) {
-        status.status = "installing";
-        return status;
-    }
-    drop(lock);
-    if let Err(error) = valid(decl) {
-        status.status = "invalid";
-        status.message = Some(error.message);
-    } else if is_ready(&paths, &print) {
-        let marker = read_json(&paths.env.join(MARKER)).unwrap_or_default();
-        status.status = "ready";
-        status.installed_at = marker["installedAt"].as_str().map(str::to_string);
-        status.python = marker["python"].as_str().map(str::to_string);
-    } else if !uv_found {
-        status.status = "uv-missing";
-        status.message = Some(uv_missing_message());
-    } else if let Some(failure) = read_json(&paths.failure).filter(|failure| failure["fingerprint"] == print.as_str()) {
-        status.status = "failed";
-        status.message = failure["message"].as_str().map(str::to_string);
-    }
-    status
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -463,17 +388,20 @@ fn install(uv: &Path, paths: &Paths, decl: &PythonDecl, base: Option<&Path>, pri
     crate::best_effort::write(&paths.log, &log);
     match result {
         Ok(()) => {
-            let marker = json!({ "fingerprint": print, "installedAt": now(), "python": python, "requirements": decl.requirements });
+            let mut marker = json!({
+                "fingerprint": print,
+                "installedAt": now(),
+                "python": python,
+                "requirements": decl.requirements,
+                "distributions": site_packages(&paths.env).map(|site| distributions(&site)).unwrap_or_default(),
+            });
+            // Un paquet qui ne tient pas son propre inventaire ne vaut pas un dommage : ses fichiers ne se contrôlent
+            // pas, sinon chaque échec referait l’environnement.
+            marker["filesChecked"] = json!(!files_damaged(&paths.env, &marker));
             fs::write(paths.env.join(MARKER), serde_json::to_string_pretty(&marker)?)?;
-            crate::best_effort::remove_file(&paths.failure);
             Ok(())
         }
-        Err(output) => {
-            let message = failure_message(&output);
-            let failure = json!({ "fingerprint": print, "at": now(), "message": message });
-            crate::best_effort::write(&paths.failure, serde_json::to_string_pretty(&failure)?);
-            Err(AppError::new(message))
-        }
+        Err(output) => Err(AppError::new(failure_message(&output))),
     }
 }
 
@@ -483,14 +411,8 @@ fn python_version(python: &Path) -> Option<String> {
     text.trim().strip_prefix("Python ").map(str::to_string)
 }
 
-/// L’environnement prêt, installé au besoin. `force` le refait même s’il est prêt (« Réinstaller »).
-fn ensure(
-    state: Option<&AppState>,
-    uv: Option<&Path>,
-    space: &Space,
-    module: &ModuleManifest,
-    force: bool,
-) -> AppResult<PathBuf> {
+/// L’environnement prêt, installé au besoin.
+fn ensure(uv: Option<&Path>, space: &Space, module: &ModuleManifest) -> AppResult<PathBuf> {
     let decl = &module.python;
     valid(decl)?;
     let paths = paths(space, &module.id);
@@ -498,36 +420,27 @@ fn ensure(
     let print = fingerprint(decl, base.as_deref());
     let lock = lock_for(&paths.env);
     let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if !force && is_ready(&paths, &print) {
+    if is_ready(&paths, &print) {
         return Ok(env_python(&paths.env));
     }
     let uv = uv.ok_or_else(|| AppError::new(uv_missing_message()))?;
-    installing().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(paths.env.clone());
-    let emit = |state: Option<&AppState>| {
-        if let Some(state) = state {
-            state.emit(CHANGED_EVENT, json!({ "module": module.id }));
-        }
-    };
-    emit(state);
     // Un noyau qui tourne encore sur l’ancien environnement s’arrête : il repartira sur le nouveau.
     crate::python::kernel::kernels().stop(
         &space.module_dir(&module.id),
         "Les paquets Python du module sont réinstallés : le noyau repartira avec eux. Les objets créés avant sont perdus.",
     );
-    let result = install(uv, &paths, decl, base.as_deref(), &print);
-    installing().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&paths.env);
-    emit(state);
-    result.map(|()| env_python(&paths.env))
+    install(uv, &paths, decl, base.as_deref(), &print)?;
+    Ok(env_python(&paths.env))
 }
 
 /// Interpréteur Python d’un module : celui de son environnement s’il déclare `python.requirements` ou
 /// `python.version` (créé et installé avec uv au premier appel, ce qui bloque : appeler hors du fil async),
-/// sinon le `python3` du PATH de connexion, comme avant. `state` sert à prévenir les Réglages.
-pub fn interpreter(state: Option<&AppState>, space: &Space, module: &ModuleManifest) -> AppResult<Interpreter> {
+/// sinon le `python3` du PATH de connexion, comme avant.
+pub fn interpreter(space: &Space, module: &ModuleManifest) -> AppResult<Interpreter> {
     if !module.python.needs_env() {
         return base_interpreter().ok_or_else(|| AppError::new(Runtime::Python.missing_message()));
     }
-    let program = ensure(state, uv().as_deref(), space, module, false).map_err(|error| {
+    let program = ensure(uv().as_deref(), space, module).map_err(|error| {
         AppError::new(format!(
             "Environnement Python du module « {} » : {}",
             if module.name.is_empty() { &module.id } else { &module.name },
@@ -538,55 +451,109 @@ pub fn interpreter(state: Option<&AppState>, space: &Space, module: &ModuleManif
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Commandes des Réglages
+// Réparation
 // ---------------------------------------------------------------------------------------------------------------
 
-/// `python.envs` : l’état de l’environnement de chaque module qui en a un. `python.reinstall` (`module`) : le
-/// refait en arrière-plan ; l’avancement arrive par l’événement `python:changed`.
-pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
-    if !matches!(command, "python.envs" | "python.reinstall") {
-        return None;
+/// Dossier des paquets de l’environnement : `lib/python3.x/site-packages`, ou `Lib/site-packages` sous Windows.
+fn site_packages(env: &Path) -> Option<PathBuf> {
+    let direct = env.join("Lib").join("site-packages");
+    if cfg!(windows) {
+        return direct.is_dir().then_some(direct);
     }
-    let result = async {
-        let space = state.space()?;
-        match command {
-            "python.envs" => {
-                let uv_found = uv().is_some();
-                let base = base_interpreter().map(|interpreter| interpreter.program);
-                let statuses: Vec<EnvStatus> = space
-                    .module_ids()
-                    .iter()
-                    .filter_map(|id| space.module(id).ok())
-                    .filter(|module| module.python.needs_env())
-                    .map(|module| status_of(&space, &module, uv_found, base.as_deref()))
-                    .collect();
-                Ok(json!({ "uv": uv_found, "envs": statuses }))
-            }
-            _ => {
-                let id: String = arg(args, "module")?;
-                let module = space.module(&id)?;
-                if !module.python.needs_env() {
-                    return Err(AppError::new("Ce module ne déclare aucun paquet Python."));
-                }
-                valid(&module.python)?;
-                let uv = uv().ok_or_else(|| AppError::new(uv_missing_message()))?;
-                installing().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(paths(&space, &id).env);
-                state.emit(CHANGED_EVENT, json!({ "module": id }));
-                let state = state.clone();
-                tokio::task::spawn_blocking(move || {
-                    installing()
-                        .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner())
-                        .remove(&paths(&space, &id).env);
-                    let _ = ensure(Some(&state), Some(&uv), &space, &module, true);
-                    state.emit(CHANGED_EVENT, json!({ "module": id }));
-                });
-                Ok(Value::Null)
-            }
-        }
+    fs::read_dir(env.join("lib"))
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path().join("site-packages"))
+        .find(|candidate| candidate.is_dir())
+}
+
+/// Paquets installés, par le nom de leur dossier `*.dist-info`, triés.
+fn distributions(site: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(site)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| name.ends_with(".dist-info"))
+        .collect();
+    names.sort();
+    names
+}
+
+/// Un fichier de l’inventaire d’un paquet (`RECORD` : chemin, somme, taille) manque-t-il, ou est-il tronqué ? Les
+/// chemins hors du dossier des paquets et les noms entre guillemets ne se contrôlent pas.
+fn record_damaged(site: &Path, record: &str) -> bool {
+    record.lines().any(|line| {
+        let mut fields = line.rsplitn(3, ',');
+        let (size, _hash, path) = (fields.next(), fields.next(), fields.next());
+        let Some(path) = path.filter(|path| !path.starts_with(['"', '/']) && !path.contains("..")) else {
+            return false;
+        };
+        let Ok(found) = fs::metadata(site.join(path)) else { return true };
+        size.and_then(|size| size.trim().parse::<u64>().ok()).is_some_and(|size| found.len() < size)
+    })
+}
+
+/// Un paquet noté à l’installation, ou un de ses fichiers, manque-t-il ?
+fn files_damaged(env: &Path, marker: &Value) -> bool {
+    let wanted = marker["requirements"].as_array().is_some_and(|requirements| !requirements.is_empty());
+    let Some(site) = site_packages(env) else { return wanted };
+    let found = distributions(&site);
+    let lost = match marker["distributions"].as_array() {
+        Some(noted) => noted.iter().filter_map(Value::as_str).any(|name| !found.iter().any(|other| other == name)),
+        // Marqueur d’avant cet inventaire : au moins un paquet doit être là.
+        None => wanted && found.is_empty(),
+    };
+    lost || found.iter().any(|name| match fs::read_to_string(site.join(name).join("RECORD")) {
+        Ok(record) => record_damaged(&site, &record),
+        Err(_) => true,
+    })
+}
+
+/// L’environnement marqué prêt est-il abîmé : interpréteur qui ne part plus ou d’une autre version, paquets effacés ?
+fn damaged(env: &Path, marker: &Value) -> bool {
+    let minor = |version: &str| version.split('.').take(2).collect::<Vec<_>>().join(".");
+    let Some(version) = python_version(&env_python(env)) else { return true };
+    if marker["python"].as_str().is_some_and(|noted| minor(noted) != minor(&version)) {
+        return true;
     }
-    .await;
-    Some(result)
+    marker["filesChecked"].as_bool() != Some(false) && files_damaged(env, marker)
+}
+
+/// Après un appel Python en échec : si l’environnement du module est abîmé, il perd son marqueur et son noyau
+/// s’arrête ; l’appel suivant le refait. Rend `true` dans ce cas. Bloquant : appeler hors du fil async.
+fn discard_if_damaged(space: &Space, module: &ModuleManifest) -> bool {
+    if !module.python.needs_env() {
+        return false;
+    }
+    let paths = paths(space, &module.id);
+    let lock = lock_for(&paths.env);
+    let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    // Sans marqueur, l’appel suivant l’installe déjà.
+    let Some(marker) = read_json(&paths.env.join(MARKER)) else { return false };
+    if !damaged(&paths.env, &marker) {
+        return false;
+    }
+    log::warn!("environnement Python du module « {} » abîmé : refait au prochain appel", module.id);
+    crate::best_effort::remove_file(&paths.env.join(MARKER));
+    crate::python::kernel::kernels().stop(
+        &space.module_dir(&module.id),
+        "L’environnement Python du module est abîmé : le noyau s’arrête et repartira sur un environnement neuf. Les objets créés avant sont perdus.",
+    );
+    true
+}
+
+/// L’erreur d’un appel Python ; quand elle vient d’un environnement abîmé, elle le dit : il sera refait.
+pub async fn explain_failure(space: &Space, module: &ModuleManifest, error: AppError) -> AppError {
+    let (space, module) = (space.clone(), module.clone());
+    if !tokio::task::spawn_blocking(move || discard_if_damaged(&space, &module)).await.unwrap_or(false) {
+        return error;
+    }
+    let message = error.message;
+    let explained = AppError::new(format!(
+        "L’environnement Python du module est abîmé : le prochain appel réinstalle ses paquets. Détail : {message}"
+    ));
+    AppError { detail: error.detail, ..explained }
 }
 
 #[cfg(test)]
@@ -689,7 +656,7 @@ mod tests {
     fn un_module_sans_declaration_garde_l_interpreteur_du_path() {
         let (_dir, space) = space();
         let plain = module(&[], None);
-        match (interpreter(None, &space, &plain), base_interpreter()) {
+        match (interpreter(&space, &plain), base_interpreter()) {
             (Ok(found), Some(base)) => assert_eq!(found, base),
             (Err(error), None) => assert!(error.message.contains("Python introuvable")),
             (result, base) => panic!("{result:?} / {base:?}"),
@@ -700,12 +667,10 @@ mod tests {
     #[test]
     fn sans_uv_le_message_est_clair() {
         let (_dir, space) = space();
-        let error = ensure(None, None, &space, &module(&["pandas"], None), false).unwrap_err();
+        let error = ensure(None, &space, &module(&["pandas"], None)).unwrap_err();
         assert!(error.message.contains("uv"), "{}", error.message);
-        let status = status_of(&space, &module(&["pandas"], None), false, None);
-        assert_eq!(status.status, "uv-missing");
         // Une déclaration invalide est refusée avant même de chercher uv.
-        let error = ensure(None, None, &space, &module(&["--pre pandas"], None), false).unwrap_err();
+        let error = ensure(None, &space, &module(&["--pre pandas"], None)).unwrap_err();
         assert!(error.message.contains("module.json"), "{}", error.message);
     }
 
@@ -764,33 +729,31 @@ mod tests {
         let handles: Vec<_> = (0..3)
             .map(|_| {
                 let (space, module, uv) = (space.clone(), module.clone(), uv.clone());
-                std::thread::spawn(move || ensure(None, Some(&uv), &space, &module, false).unwrap())
+                std::thread::spawn(move || ensure(Some(&uv), &space, &module).unwrap())
             })
             .collect();
         let pythons: Vec<PathBuf> = handles.into_iter().map(|handle| handle.join().unwrap()).collect();
         assert!(pythons.iter().all(|found| *found == env_python(&paths(&space, "analyse").env)));
         assert_eq!(fs::read_to_string(&count).unwrap().lines().collect::<Vec<_>>(), vec!["venv", "pip"]);
-        assert_eq!(status_of(&space, &module, true, Some(&python.program)).status, "ready");
         // Le dossier est dans le dossier local de l’espace, ignoré par git.
         assert!(paths(&space, "analyse").env.starts_with(space.local_dir()));
 
         // Déjà prêt : rien n’est relancé.
-        ensure(None, Some(&uv), &space, &module, false).unwrap();
+        ensure(Some(&uv), &space, &module).unwrap();
         assert_eq!(fs::read_to_string(&count).unwrap().lines().count(), 2);
 
         // Un paquet de plus : l’environnement est refait.
         let changed = super::tests::module(&["pandas", "openpyxl"], None);
-        assert_eq!(status_of(&space, &changed, true, Some(&python.program)).status, "pending");
-        ensure(None, Some(&uv), &space, &changed, false).unwrap();
+        ensure(Some(&uv), &space, &changed).unwrap();
         assert_eq!(fs::read_to_string(&count).unwrap().lines().count(), 4);
 
-        // Un échec garde le journal et le message, jusqu’à la prochaine déclaration.
+        // Un échec garde le journal ; l’appel suivant recommence l’installation.
         let failing = super::tests::module(&["introuvable"], None);
-        let error = ensure(None, Some(&uv), &space, &failing, false).unwrap_err();
+        let error = ensure(Some(&uv), &space, &failing).unwrap_err();
         assert!(error.message.contains("`python.requirements`"), "{}", error.message);
-        let status = status_of(&space, &failing, true, Some(&python.program));
-        assert_eq!(status.status, "failed");
-        assert!(status.log.unwrap().contains("No solution found"));
+        assert!(fs::read_to_string(paths(&space, "analyse").log).unwrap().contains("No solution found"));
+        ensure(Some(&uv), &space, &failing).unwrap_err();
+        assert_eq!(fs::read_to_string(&count).unwrap().lines().count(), 8);
     }
 
     /// Vraie installation avec uv, s’il est présent et que le réseau répond : un petit paquet pur Python.
@@ -802,7 +765,7 @@ mod tests {
         };
         let (_dir, space) = space();
         let module = module(&["six==1.16.0"], None);
-        let python = match ensure(None, Some(&uv), &space, &module, false) {
+        let python = match ensure(Some(&uv), &space, &module) {
             Ok(python) => python,
             Err(error) if error.message.contains("sans réseau") => {
                 eprintln!("hors ligne : test sauté ({})", error.message);
@@ -813,7 +776,62 @@ mod tests {
         let output =
             std::process::Command::new(&python).args(["-c", "import six; print(six.__version__)"]).output().unwrap();
         assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "1.16.0");
-        let found = interpreter(None, &space, &module).unwrap();
+        let found = interpreter(&space, &module).unwrap();
         assert_eq!(found.program, python);
+    }
+
+    /// Un environnement abîmé se refait à l’appel suivant ; un environnement sain, ou un paquet au contenu inattendu
+    /// dès l’installation, reste en place.
+    #[cfg(unix)]
+    #[test]
+    fn un_environnement_abime_se_refait_a_l_appel_suivant() {
+        let Some(python) = base_interpreter() else {
+            return;
+        };
+        let (dir, space) = space();
+        let count = dir.path().join("appels.txt");
+        let uv = fake_uv(dir.path(), &count, &python.program);
+        let module = module(&["six"], None);
+        let env = paths(&space, "analyse").env;
+        let installs = || fs::read_to_string(&count).unwrap().lines().filter(|line| *line == "venv").count();
+        // Le faux uv n’écrit aucun paquet : le contrôle des fichiers est écarté, rien ne se refait en boucle.
+        ensure(Some(&uv), &space, &module).unwrap();
+        assert!(!discard_if_damaged(&space, &module));
+
+        let site = env.join("lib/python3.12/site-packages");
+        let fill = || {
+            fs::create_dir_all(site.join("six-1.16.0.dist-info")).unwrap();
+            fs::write(site.join("six.py"), "x = 1\n").unwrap();
+            fs::write(site.join("six-1.16.0.dist-info/RECORD"), "six.py,sha256=a,6\n../../../bin/six,,\nsix-1.16.0.dist-info/RECORD,,\n").unwrap();
+            let mut marker = read_json(&env.join(MARKER)).unwrap();
+            marker["distributions"] = json!(["six-1.16.0.dist-info"]);
+            marker["filesChecked"] = json!(true);
+            fs::write(env.join(MARKER), marker.to_string()).unwrap();
+        };
+        let damages: [&dyn Fn(); 5] = [
+            &|| fs::remove_file(site.join("six.py")).unwrap(),
+            &|| fs::write(site.join("six.py"), "").unwrap(),
+            &|| fs::remove_dir_all(site.join("six-1.16.0.dist-info")).unwrap(),
+            &|| fs::remove_dir_all(env.join("lib")).unwrap(),
+            &|| {
+                fs::remove_file(env_python(&env)).unwrap();
+                fs::write(env_python(&env), "pas un programme").unwrap();
+            },
+        ];
+        for (index, damage) in damages.iter().enumerate() {
+            fill();
+            assert!(!discard_if_damaged(&space, &module), "sain avant le dommage {index}");
+            damage();
+            assert!(discard_if_damaged(&space, &module), "dommage {index}");
+            let before = installs();
+            ensure(Some(&uv), &space, &module).unwrap();
+            assert_eq!(installs(), before + 1, "refait après le dommage {index}");
+        }
+        // L’interpréteur a changé de version : ses paquets ne se trouvent plus.
+        fill();
+        let mut marker = read_json(&env.join(MARKER)).unwrap();
+        marker["python"] = json!("3.1.0");
+        fs::write(env.join(MARKER), marker.to_string()).unwrap();
+        assert!(discard_if_damaged(&space, &module));
     }
 }

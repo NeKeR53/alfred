@@ -127,8 +127,6 @@ function desk() {
         return [];
       case "clients.list":
         return { clients: [], needs: [], redirectUri: null };
-      case "python.envs":
-        return { uv: true, envs: [] };
       case "ai.moduleProviders":
         return { modules: [] };
       case "ai.localModels":

@@ -35,16 +35,6 @@ export const MAX_DIGEST = 4_000;
 /** Pourquoi une session neuve s’ouvre. */
 export type SessionReason = "stale" | "long" | "fresh";
 
-/** Session du harnais en cours dans le fil : où elle a commencé, et pourquoi. */
-export interface ThreadSession {
-  /** Premier tour de la session. */
-  turn: string;
-  startedAt: number;
-  reason: SessionReason;
-  /** Sujet donné par l’agent (`fresh_start`). */
-  topic?: string;
-}
-
 /** Agent d’une conversation, sans repli : `undefined` vaut Alfred. */
 const ownerOf = (header: Pick<ConversationHeader, "agent">) => header.agent ?? ALFRED_AGENT;
 
