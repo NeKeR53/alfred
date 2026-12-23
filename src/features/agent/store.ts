@@ -1450,6 +1450,8 @@ export const useAgents = create<AgentState>((set, get) => {
             updatedAt: Date.now(),
           };
         });
+        // Le harnais a le message : une fenêtre rechargée ne doit plus le trouver dans la file.
+        void save(id);
         return;
       } catch {
         // L’agent refuse d’orienter sa réponse : elle est interrompue, puis le message part. Si la session s’est fermée
@@ -1834,6 +1836,10 @@ export const useAgents = create<AgentState>((set, get) => {
     patchRuntime(id, (runtime) => ({ ...runtime, status: "connecting", launching, planLive: false }));
     lastEventAt.set(id, Date.now());
     silenceWatch.start();
+    // Le message a quitté la file : c’est écrit avant qu’il parte. Une fenêtre rechargée relirait sinon l’ancienne
+    // file et l’enverrait une seconde fois. L’écriture locale se fait pendant l’ouverture de la session ; refusée, elle
+    // est dite (`saveError`) et le message part quand même.
+    const recorded = save(id);
     // La session s’ouvre (ou reprend) pendant la photo de l’espace : lancer un harnais prend plusieurs secondes, et
     // le message ne part qu’après la photo, avant que l’agent puisse écrire.
     const opening = ensureSession(current(id) ?? conversation, turn.id);
@@ -1846,6 +1852,7 @@ export const useAgents = create<AgentState>((set, get) => {
     if (current(id)?.turns.at(-1)?.id === turn.id) patchTurn(id, (latest) => ({ ...latest, ...start }));
     try {
       const session = await opening;
+      await recorded;
       // Arrêté pendant l’ouverture : le message ne part pas.
       if (current(id)?.turns.at(-1)?.id !== turn.id || current(id)?.turns.at(-1)?.status !== "running") return;
       await timeStep("send", session.send(withTeam(id, userMessage), userMessage.attachments, turn.id));

@@ -12,7 +12,7 @@
     "src/features/agent/drafts.ts": 2,
     "src/features/agent/files.ts": 1,
     "src/features/agent/harness/installed.ts": 2,
-    "src/features/agent/harness/native.ts": 4,
+    "src/features/agent/harness/native.ts": 2,
     "src/features/agent/lib/agentFileLinks.ts": 1,
     "src/features/agent/lib/markdown.ts": 1,
     "src/features/agent/lib/pageCaptures.ts": 2,

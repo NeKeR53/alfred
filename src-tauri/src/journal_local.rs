@@ -66,13 +66,18 @@ impl Journal {
         if let Some(dir) = self.path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        if std::fs::metadata(&self.path).is_ok_and(|file| file.len() >= self.max) {
-            let _ = std::fs::rename(&self.path, self.path.with_file_name(OLDER));
-        }
+        rotate(&self.path, OLDER, self.max);
         if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&self.path) {
             let line = format!("{} {entry}\n", chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f %z"));
             let _ = file.write_all(line.as_bytes());
         }
+    }
+}
+
+/// Un fichier de `max` octets ou plus devient `older`, qui remplace le précédent. Une panne est ignorée.
+pub fn rotate(path: &Path, older: &str, max: u64) {
+    if std::fs::metadata(path).is_ok_and(|file| file.len() >= max) {
+        let _ = std::fs::rename(path, path.with_file_name(older));
     }
 }
 

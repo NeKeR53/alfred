@@ -136,4 +136,6 @@ export const pill = {
   conversationDeleted: "La conversación de esta pregunta se ha eliminado: la respuesta no se envía a ningún sitio.",
   conversationUnreadable: "No se ha podido leer la conversación de la burbuja: no se ha enviado nada.",
   conversationArchived: "La conversación de esta pregunta está archivada: desarchívela para responder.",
+  reloadedWhileRunning: "Solicitud interrumpida: la ventana de Alfred se ha recargado.",
+  reloadedWhileQueued: "Solicitud no enviada: la ventana de Alfred se ha recargado. Espera en la conversación.",
 };

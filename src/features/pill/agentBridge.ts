@@ -16,6 +16,7 @@
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent } from "../../lib/native";
+import { windowOwned } from "../../lib/windowOwned";
 import { isSecondaryWindow } from "../../shell/pageWindowMode";
 import { useShell } from "../../shell/store";
 import { stopEntrusted } from "../agent/delegation";
@@ -123,9 +124,53 @@ export async function runPillRequest(request: PillAgentRequest): Promise<PillAge
 
 const handled = new Set<string>();
 
+/**
+ * Demandes réservées par cette fenêtre et pas encore rendues. Un rechargement perd le suivi de leur tour, mais la
+ * réservation reste au cœur : personne d’autre ne répondrait, et la pastille attendrait son échéance d’une heure.
+ */
+const taken = windowOwned("alfred.pillRequests");
+/** Celles du chargement précédent : à clore, pas à suivre. */
+const orphans = new Set(taken.read());
+
+/**
+ * Ce qu’est devenue une demande coupée par le rechargement. Rien ne repart seul : l’agent a pu commencer le travail.
+ * Une réponse finie juste avant revient ; une demande restée dans la file y attend un geste, et la pastille le dit.
+ */
+async function interrupted(request: PillAgentRequest): Promise<PillAgentAnswer> {
+  const found = await target(request);
+  if (typeof found !== "string") return found;
+  const messageId = `${PILL_TURN}${request.requestId}`;
+  const { loaded, runtime } = useAgents.getState();
+  const last = loaded[found]?.turns.at(-1);
+  if (last?.id === messageId && last.status === "done")
+    return { conversation: found, status: "done", text: lastAssistantText(last), startedAt: last.startedAt };
+  const waits = runtime[found]?.queued.some((item) => item.id === messageId);
+  const p = messages().pill;
+  return {
+    conversation: found,
+    status: "cancelled",
+    text: "",
+    error: waits ? p.reloadedWhileQueued : p.reloadedWhileRunning,
+  };
+}
+
+/** Rend au cœur la réponse ou la panne d’une demande réservée, puis l’oublie. */
+async function settle(request: PillAgentRequest, work: (request: PillAgentRequest) => Promise<PillAgentAnswer>) {
+  const { requestId } = request;
+  try {
+    await invoke("ui.resolve", { requestId, result: await work(request) });
+  } catch (error) {
+    await invoke("ui.resolve", { requestId, error: errorMessage(error) }).catch((failure: unknown) =>
+      console.warn("Panne de la pastille non remise au cœur :", failure),
+    );
+  }
+  taken.disown(requestId);
+}
+
 async function handle(request: PillAgentRequest) {
   if (handled.has(request.requestId)) return;
   handled.add(request.requestId);
+  if (orphans.has(request.requestId)) return settle(request, interrupted);
   await letOwnerClaimFirst(request.conversation);
   let claimed: boolean;
   try {
@@ -136,14 +181,8 @@ async function handle(request: PillAgentRequest) {
     return;
   }
   if (!claimed) return;
-  try {
-    const answer = await runPillRequest(request);
-    await invoke("ui.resolve", { requestId: request.requestId, result: answer });
-  } catch (error) {
-    await invoke("ui.resolve", { requestId: request.requestId, error: errorMessage(error) }).catch((failure: unknown) =>
-      console.warn("Panne de la pastille non remise au cœur :", failure),
-    );
-  }
+  taken.own(request.requestId);
+  await settle(request, runPillRequest);
 }
 
 /** « Arrêter » une activité de la pastille (AP-10) : le tour d’une conversation, ou les tâches d’une coordinatrice. */
@@ -209,6 +248,9 @@ export function bindPillAgent() {
   onNativeEvent("pill:agent", (payload) => void handle(payload as PillAgentRequest));
   void invoke<PillAgentRequest[]>("ui.waiting", { name: "pill:agent" }).then(
     (waiting) => {
+      // Une demande close pendant le rechargement (échéance, arrêt) n’attend plus rien.
+      const open = new Set((waiting ?? []).map((request) => request.requestId));
+      taken.disown(...[...orphans].filter((id) => !open.has(id)));
       for (const request of waiting ?? []) void handle(request);
     },
     (error: unknown) => console.warn("Messages de la pastille en attente non lus :", error),

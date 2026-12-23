@@ -27,6 +27,7 @@ import { useVersionSections } from "../features/modules/page/ModuleCreation";
 import { MODULE_SETTINGS_PREFIX, useModulePageSections } from "../features/modules/page/ModuleSettings";
 import { messages, useT } from "../i18n";
 import type { ModuleSummary, ResolvedPage } from "../lib/types";
+import { NamedIcon } from "./icons";
 import { SETTINGS_SECTION } from "./navigationLayout";
 import { PageFrame } from "./PageFrame";
 import { useShell } from "./store";
@@ -51,6 +52,13 @@ function spacePageContent(page: ResolvedPage) {
     </Stack>
   );
 }
+
+/**
+ * Description de la page, dans le « ? » de son titre : pas de phrase sous un titre (D-810, AP-105). Le « ? » d’une
+ * section qui porte le nom de sa rubrique suit le titre de celle-ci.
+ */
+const pageHint = ({ title, description }: ResolvedPage): SettingsSection[] =>
+  description ? [{ id: "page", title, hint: description }] : [];
 
 /** Groupes de la navigation : chaque rubrique sans ses sections ; celles de la rubrique ouverte sont ajoutées. */
 function buildGroups(
@@ -100,7 +108,7 @@ function buildGroups(
       categories: pages.map((page) => ({
         id: page.reference,
         label: page.title,
-        icon: <FileText size={16} aria-hidden="true" />,
+        icon: page.icon ? <NamedIcon name={page.icon} size={16} /> : <FileText size={16} aria-hidden="true" />,
         hue: "steel" as const,
         sections: [],
       })),
@@ -215,7 +223,7 @@ function PlainSource({ id, tab, page }: { id: string; tab: BuiltInTab | undefine
   const view: OpenView = tab?.content
     ? { sections: [], content: tab.content() }
     : page
-      ? { sections: [], content: spacePageContent(page) }
+      ? { sections: pageHint(page), content: spacePageContent(page) }
       : { sections: tab ? fallbackSections(tab.id, tab.render?.()) : [] };
   return usePublishedRubric(id, view);
 }
