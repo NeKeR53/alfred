@@ -281,9 +281,13 @@ async fn consent_to_listen(state: &AppState, conversation: &str, progress: &watc
         return Consent::Given;
     }
     let alfred = crate::agent_roster::agent_of(state, conversation) == ALFRED;
+    #[cfg(test)]
+    tests::step(conversation, "agent lu");
     if alfred || !crate::consents::strict(state, conversation) {
         let reason = if alfred { "Écoute : lancée par Alfred dans la conversation, sans carte d’accord" } else { "Écoute : case « Accès au micro » de la fiche de l’agent" };
         crate::consents::record(state, conversation, "meeting_start", reason);
+        #[cfg(test)]
+        tests::step(conversation, "journal écrit");
         return Consent::Given;
     }
     let title = crate::i18n::tr("Je lance l’écoute de la réunion ?");
@@ -336,7 +340,10 @@ fn start_listening(state: Shared, conversation: String, fields: Value, progress:
 
 async fn listen(state: Shared, conversation: String, fields: Value, progress: watch::Sender<Starting>) {
     #[cfg(test)]
-    tests::slow_start(&conversation).await;
+    {
+        tests::step(&conversation, "tâche partie");
+        tests::slow_start(&conversation).await;
+    }
     let consent = consent_to_listen(&state, &conversation, &progress).await;
     let refused = matches!(consent, Consent::Refused);
     let outcome = match consent {
@@ -376,6 +383,8 @@ async fn meeting_start(state: &Shared, conversation: &str, args: &Value) -> AppR
     if let Some(refused) = microphone_off(state, conversation) {
         return Err(refused);
     }
+    #[cfg(test)]
+    tests::step(conversation, "micro permis");
     let mut fields = serde_json::Map::new();
     if let Some(title) = opt_arg::<String>(args, "title")? {
         fields.insert("title".into(), json!(title));

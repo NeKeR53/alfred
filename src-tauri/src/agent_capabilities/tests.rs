@@ -2,6 +2,9 @@
 //! agent a toutes les capacités (AP-101), l’écoute seule suit la case « Accès au micro », et l’activité
 //! « J’écoute la réunion » vit tant que l’écoute tourne.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
+
 use super::*;
 use crate::agent_roster::{bind, save_by_user};
 use crate::clients::testing::test_state;
@@ -15,6 +18,7 @@ pub(super) async fn fake_core(state: &Shared, command: &str, args: &Value) -> Op
     match command {
         "meetings.record.start" => {
             let title = args["title"].as_str().unwrap_or("Réunion").to_string();
+            step(&title, "enregistreur");
             let id = format!("essai-{}", title.to_lowercase().replace(' ', "-"));
             if title == "Sans micro" {
                 let cause = "Enregistrement impossible : aucun micro.";
@@ -41,6 +45,83 @@ pub(super) async fn fake_core(state: &Shared, command: &str, args: &Value) -> Op
             Some(Ok(json!({ "id": id, "status": "transcribing" })))
         }
         _ => None,
+    }
+}
+
+/// Étapes d’un démarrage de l’écoute, datées : un essai trop lent dit laquelle a pris le temps.
+static STEPS: Mutex<Vec<(String, &'static str, Instant)>> = Mutex::new(Vec::new());
+
+/// `of` : la conversation, ou le titre de la réunion une fois l’enregistreur atteint.
+pub(super) fn step(of: &str, name: &'static str) {
+    STEPS.lock().unwrap().push((of.to_string(), name, Instant::now()));
+}
+
+/// Ce que le poste fait pendant un essai, sans rien d’Alfred : retard d’un fil et d’une minuterie Tokio de 5 ms, et
+/// écriture de 4 Ko menée jusqu’au disque. Un essai trop lent dit ainsi si c’est le poste qui s’est arrêté.
+struct Witness {
+    since: Instant,
+    worst: Arc<Mutex<[Duration; 3]>>,
+    over: Arc<AtomicBool>,
+}
+
+impl Witness {
+    fn start() -> Self {
+        const TICK: Duration = Duration::from_millis(5);
+        let (worst, over) = (Arc::new(Mutex::new([Duration::ZERO; 3])), Arc::new(AtomicBool::new(false)));
+        let keep = |place: usize| {
+            let worst = worst.clone();
+            move |took: Duration| {
+                let mut worst = worst.lock().unwrap();
+                worst[place] = worst[place].max(took);
+            }
+        };
+        let (thread, timer, disk) = (keep(0), keep(1), keep(2));
+        let done = over.clone();
+        std::thread::spawn(move || {
+            while !done.load(Ordering::Relaxed) {
+                let at = Instant::now();
+                std::thread::sleep(TICK);
+                thread(at.elapsed().saturating_sub(TICK));
+            }
+        });
+        let done = over.clone();
+        tokio::spawn(async move {
+            while !done.load(Ordering::Relaxed) {
+                let at = Instant::now();
+                tokio::time::sleep(TICK).await;
+                timer(at.elapsed().saturating_sub(TICK));
+            }
+        });
+        let done = over.clone();
+        std::thread::spawn(move || {
+            let mut file = tempfile::tempfile().unwrap();
+            while !done.load(Ordering::Relaxed) {
+                let at = Instant::now();
+                let _ = std::io::Write::write_all(&mut file, &[0; 4096]).and_then(|()| file.sync_all());
+                disk(at.elapsed());
+                std::thread::sleep(TICK * 4);
+            }
+        });
+        Self { since: Instant::now(), worst, over }
+    }
+
+    /// Étapes de la conversation et de la réunion `of`, puis les pires retards du poste.
+    fn told(&self, of: &[&str]) -> String {
+        let steps: Vec<String> = STEPS
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(owner, _, at)| of.contains(&owner.as_str()) && *at >= self.since)
+            .map(|(_, name, at)| format!("{name} {} ms", (*at - self.since).as_millis()))
+            .collect();
+        let [thread, timer, disk] = *self.worst.lock().unwrap();
+        format!("étapes : {} ; retards du poste : fil {thread:?}, minuterie {timer:?}, disque {disk:?}", steps.join(", "))
+    }
+}
+
+impl Drop for Witness {
+    fn drop(&mut self) {
+        self.over.store(true, Ordering::Relaxed);
     }
 }
 
@@ -85,8 +166,9 @@ fn asking(state: &Shared, conversations: &[&'static str]) {
 async fn alfred_starts_listening_without_a_card() {
     let (state, _dir) = test_state();
     answer("ecoute-alfred", Some("deny"));
+    let witness = Witness::start();
     let reply = run(&state, "ecoute-alfred", "meeting_start", json!({ "title": "Point direct" })).await.unwrap();
-    assert_eq!(reply["meeting"]["id"], "essai-point-direct", "{reply}");
+    assert_eq!(reply["meeting"]["id"], "essai-point-direct", "{reply} {}", witness.told(&["ecoute-alfred", "Point direct"]));
     // Sans cette consigne, l’agent relisait la transcription en boucle et la pastille restait sur « réfléchit ».
     let next = reply["next"].as_str().unwrap();
     assert!(next.contains("termine ton tour") && next.contains("Ne la lis pas en boucle"), "{next}");
@@ -446,13 +528,15 @@ async fn a_microphone_that_never_answers_is_shown_then_told_and_does_not_block_t
     let _one = crate::meetings::ONE_RECORDING.lock().await;
     let (state, _dir) = test_state();
     let mut events = state.events.subscribe();
+    let witness = Witness::start();
     let asked = std::time::Instant::now();
     let start = tokio::spawn({
         let state = state.clone();
         async move { run(&state, "ecoute-bloquee", "meeting_start", json!({ "title": "Micro bloqué" })).await }
     });
     assert!(until(async || label(&state, "Micro bloqué").await.is_some()).await);
-    assert!(asked.elapsed() < Duration::from_millis(300), "montré en {:?}", asked.elapsed());
+    let shown = asked.elapsed();
+    assert!(shown < Duration::from_millis(300), "montré en {shown:?} ; {}", witness.told(&["ecoute-bloquee", "Micro bloqué"]));
     assert_eq!(label(&state, "Micro bloqué").await.as_deref(), Some("J’ouvre le micro"));
     let reply = start.await.unwrap().unwrap();
     assert_eq!(reply["status"], "starting", "{reply}");
