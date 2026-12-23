@@ -550,7 +550,9 @@ it("Alfred raconte : ses mots sous le contenu, l’avancée, la pause et la voix
   expect(document.querySelectorAll(".socle-tale-progress")).toHaveLength(1);
   expect(screen.queryByRole("img", { name: "En pause" })).not.toBeInTheDocument();
   act(() =>
-    usePill.setState({ view: { ...view, preview: { ...preview, tale: tale({ state: "paused", muted: true }) as PillTale } } }),
+    usePill.setState({
+      view: { ...view, preview: { ...preview, tale: tale({ state: "paused", muted: true }) as PillTale } },
+    }),
   );
   expect(screen.getByRole("img", { name: "En pause" })).toBeInTheDocument();
   expect(screen.getByRole("img", { name: "Son coupé" })).toBeInTheDocument();
