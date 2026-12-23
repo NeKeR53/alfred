@@ -69,7 +69,15 @@ let nextId = 1;
 /** Identifiant de la file Socle de chaque notification d’Alfred encore affichée. */
 const socleIds = new Map<number, string>();
 
-const socleTone = (tone: NotificationTone): SocleTone => (tone === "error" ? "danger" : tone);
+const socleTones: Readonly<Record<NotificationTone, SocleTone>> = {
+  info: "info",
+  success: "success",
+  warning: "warning",
+  error: "danger",
+};
+/** Le ton vient aussi d’une page ou d’un agent, sans contrôle de type : un ton inconnu viderait la fenêtre au rendu. */
+const knownTone = (tone: unknown): NotificationTone =>
+  tone === "danger" ? "error" : Object.hasOwn(socleTones, String(tone)) ? (tone as NotificationTone) : "info";
 
 export const useNotifications = create<NotificationState>((set, get) => {
   const dismissToast = (id: number) => {
@@ -84,7 +92,7 @@ export const useNotifications = create<NotificationState>((set, get) => {
     notify({
       title,
       description,
-      tone = "info",
+      tone: asked = "info",
       source,
       action: single,
       actions: more,
@@ -92,6 +100,7 @@ export const useNotifications = create<NotificationState>((set, get) => {
       persistent,
       dedupeKey,
     }) {
+      const tone = knownTone(asked);
       const actions = [...(single ? [single] : []), ...(more ?? [])].slice(0, 2);
       const [action] = actions;
       const state = get();
@@ -136,7 +145,7 @@ export const useNotifications = create<NotificationState>((set, get) => {
         notifications.notify({
           title,
           description,
-          tone: socleTone(tone),
+          tone: socleTones[tone],
           source,
           // Socle ne montre qu’une action par toast (D-155) : la première. La seconde reste dans l’historique.
           action: action ? { label: action.label, onAction: action.run } : undefined,
