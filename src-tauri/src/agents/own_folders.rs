@@ -113,8 +113,11 @@ fn cited_paths(command: &str, cwd: &Path, windows: bool) -> Option<Vec<PathBuf>>
             }
         } else if !text.is_empty() {
             let path = cwd.join(text);
-            // Un nom qui existe peut être un lien vers l’extérieur ; un autre mot n’est pas un chemin.
-            if text.split(['/', '\\']).any(|part| part == "..") || path.symlink_metadata().is_ok() {
+            // Un nom qui existe peut être un lien vers l’extérieur, même pour un fichier à y créer ; un autre mot n’est
+            // pas un chemin.
+            let mut parts = text.split(['/', '\\']).filter(|part| !part.is_empty() && *part != ".");
+            let known = parts.next().is_some_and(|first| cwd.join(first).symlink_metadata().is_ok());
+            if known || parts.any(|part| part == "..") {
                 found.push(path);
             }
         }
@@ -234,6 +237,7 @@ mod tests {
             "echo x >@/Ailleurs/a.txt",
             "gcc -I@/Ailleurs a.c",
             "cat sortie/a.txt",
+            "echo x > ./sortie/neuf.txt",
             "cat ../Ailleurs/a.txt",
             "cd src && cat ../../Ailleurs/a.txt",
             "cat ~/.ssh/config",

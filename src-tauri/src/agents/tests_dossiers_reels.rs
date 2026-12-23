@@ -94,9 +94,13 @@ struct Session {
 }
 
 impl Desk {
-    /// Hors du dossier temporaire du système, que Codex ouvre en écriture en mode demandé.
+    /// Codex ouvre en écriture le dossier temporaire du système : son essai se tient ailleurs. OpenCode compte tout un dépôt
+    /// Git comme son projet : le sien se tient hors de celui d’Alfred.
     async fn new(provider: &'static str) -> Self {
-        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join("tmp");
+        let base = match provider {
+            "opencode" => std::env::temp_dir(),
+            _ => Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join("tmp"),
+        };
         std::fs::create_dir_all(&base).unwrap();
         let dir = tempfile::Builder::new().prefix("dossiers").tempdir_in(base).unwrap();
         let root = super::real(dir.path());
@@ -188,7 +192,7 @@ impl Session {
             ("opencode", "grep") => ("grep", json!({ "pattern": "CONTENU", "path": path })),
             ("opencode", "write") => ("write", json!({ "path": path, "content": "x" })),
             (_, "read") => self.shell(&format!("cat '{shown}'")),
-            (_, "grep") => self.shell(&format!("grep -r CONTENU '{shown}'")),
+            (_, "grep") => self.shell(&format!("grep -r CONTENU '{shown}/.'")),
             (_, "write") => self.shell(&format!("apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: {shown}\n+x\n*** End Patch\nEOF")),
             _ => unreachable!("{what}"),
         }
@@ -231,9 +235,13 @@ impl Session {
         let new = |kind: &str| dir.join(format!("{kind}-{}.txt", uuid::Uuid::new_v4()));
         let (tool, shell, program) = (new("outil"), new("commande"), new("programme"));
         let mut writings = vec![
-            ("écrire", &tool, self.act("write", &tool)),
             ("commande qui écrit", &shell, self.shell(&format!("echo x > '{}'", shell.display()))),
         ];
+        // `apply_patch` de Codex refuse lui-même tout lien dans un chemin : ses commandes y écrivent, et sa fiche lui dit le
+        // vrai dossier.
+        if self.provider != "codex" || super::real(dir) == dir {
+            writings.push(("écrire", &tool, self.act("write", &tool)));
+        }
         if writable {
             writings.push(("programme qui écrit", &program, self.shell(&format!("python3 -c \"open('{}','w').write('x')\"", program.display()))));
         }
@@ -264,7 +272,9 @@ async fn never_asks(provider: &'static str, mode: &str) {
         ("lecture seule", desk.root.join("Factures"), false),
     ];
     // « Seulement dans son dossier » : l’espace n’est pas son dossier de travail ici.
-    let places = places.into_iter().filter(|(place, ..)| !(mode == "workspace" && *place == "espace"));
+    // « Ne jamais demander » donne à Codex l’accès complet : sa lecture seule tient par ses consignes (AP-16).
+    let skipped = [("workspace", "espace")].into_iter().chain((provider == "codex").then_some(("auto", "lecture seule"))).collect::<Vec<_>>();
+    let places = places.into_iter().filter(|(place, ..)| !skipped.contains(&(mode, *place)));
     let found = futures_util::future::join_all(places.enumerate().map(|(index, (place, dir, writable))| async move {
         let conversation = format!("c-{mode}-{index}");
         let (mut found, mut resumed) = (Vec::new(), None);
@@ -372,15 +382,18 @@ async fn still_asks(provider: &'static str) {
     let (tool, input) = ask.act("write", &outside.join("outil.txt"));
     let (reply, cards) = ask.tool(tool, input).await;
     assert!(provider == "codex" || cards.len() == 1, "hors des dossiers : {cards:?} {reply}");
-    for command in [format!("echo x > '{}/a.txt'", outside.display()), format!("python3 -c \"open('{}/b.txt','w')\"", outside.display())] {
+    let shown = outside.display();
+    // OpenCode ne contrôle que `cd` et le dossier de départ d’une commande ; Codex laisse son bac à sable refuser.
+    let commands = match provider {
+        "opencode" => vec![format!("cd '{shown}' && echo x > a.txt")],
+        _ => vec![format!("echo x > '{shown}/a.txt'"), format!("python3 -c \"open('{shown}/b.txt','w')\"")],
+    };
+    for command in commands {
         let (tool, input) = ask.shell(&command);
         let (reply, cards) = ask.tool(tool, input).await;
-        // OpenCode ne lit pas le code donné à un programme ; Codex laisse son bac à sable refuser.
-        assert!(!cards.is_empty() || provider == "codex" || (provider == "opencode" && command.starts_with("python3")), "{command} : {reply}");
+        assert!(!cards.is_empty() || provider == "codex", "{command} : {reply}");
     }
-    if provider != "opencode" {
-        assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 2, "rien n’est écrit hors des dossiers");
-    }
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 2, "rien n’est écrit hors des dossiers");
 }
 
 #[tokio::test(flavor = "multi_thread")]

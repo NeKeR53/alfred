@@ -3327,7 +3327,25 @@ en « Seulement dans son dossier ».
 - Un dossier en écriture rangé dans un dossier en lecture seule s’écrit : le chemin le plus précis gagne.
 - Le journal dit chaque carte et chaque refus : action, chemin, mode, dossier principal, dossiers de la fiche.
 - Une commande qu’OpenCode ne sait pas lire (guillemet jamais fermé) garde sa carte : son chemin est inconnu.
+- Hors des dossiers, OpenCode ne contrôle que `cd` et le dossier de départ d’une commande : `echo x > /ailleurs/a.txt` passe
+  sans carte. C’est son choix, lu dans sa source (`shell/parse.ts`).
 - Essais réels : `tests_dossiers_reels.rs`, à lancer à la main (`--ignored`).
+
+**Claude Code.** En « Libre dans ses dossiers », il demandait pour presque tout programme (`python3`, `git`), même dans le
+dossier principal, et pour un lien vers un dossier donné. Permettre `Bash` en entier retire aussi les cartes hors des
+dossiers : écarté après essai. `own_folders.rs` transmet l’accord si tous les chemins cités sont là où l’agent écrit déjà.
+
+- La carte reste dans le doute : variable ou substitution (`$X`, `` `…` ``), `sudo`, `..` après `cd`, chemin hors des dossiers.
+- Elle reste aussi pour un programme qui cite un dossier en lecture seule : il pourrait y écrire.
+- Elle reste pour une règle `ask` de l’utilisateur et pour les fichiers que Claude Code protège (`.git`, `.claude`).
+- Le code d’un programme n’est pas suivi : `python3 a.py` dans le dossier principal passe, quoi que fasse `a.py`. C’est déjà
+  le cas avec OpenCode.
+
+**Codex.** Aucune carte dans les dossiers donnés, sauf sa propre demande pour une suppression forcée (`rm -rf`).
+
+- `apply_patch` refuse tout lien dans un chemin, sans carte ; ses commandes y écrivent.
+- Sous Windows, d’après sa source (0.179), il refuse un dossier en écriture rangé dans un dossier en lecture seule.
+- En « Ne jamais demander », l’accès est complet : la lecture seule tient par les consignes (AP-16).
 
 **Non vérifié.** Windows : les chemins sont essayés sur le Mac, avec la forme de Windows. Le vrai poste reste à essayer.
 
