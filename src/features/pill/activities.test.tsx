@@ -343,7 +343,10 @@ describe("la carte d’un agent (AP-129)", () => {
       { text: "Préparer la réponse", status: "pending" as const },
     ];
     roster = [mails];
-    activities = { activities: [], workers: [{ ...mails, tasks: [{ ...task, title: "Mails relève la boîte", plan }] }] };
+    activities = {
+      activities: [],
+      workers: [{ ...mails, tasks: [{ ...task, title: "Mails relève la boîte", plan }] }],
+    };
     const user = userEvent.setup();
     render(<PillWindow />);
     await waitFor(() => expect(sent("pill.activities.state")).toHaveLength(1));

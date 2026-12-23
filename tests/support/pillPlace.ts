@@ -32,10 +32,7 @@ export async function restOn(user: UserEvent, target: Element): Promise<void> {
 }
 
 /** La pile ouverte sur sa première carte, comme le cœur la dit (AP-129). */
-export const stacked = (
-  cards: PillNotice[],
-  stack: Partial<PillStack> = {},
-): Pick<PillView, "cards" | "stack"> => ({
+export const stacked = (cards: PillNotice[], stack: Partial<PillStack> = {}): Pick<PillView, "cards" | "stack"> => ({
   cards,
   stack: { ...(cards[0] ? { front: noticeId(cards[0]) } : {}), list: false, keys: false, ...stack },
 });

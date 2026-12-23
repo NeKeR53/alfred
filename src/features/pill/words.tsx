@@ -172,7 +172,13 @@ function converses(phase: Extract<PillPhase, { kind: "live" }>, said: Said): Com
 /** Un résultat, une nouvelle ou une panne : une phrase. Un clic ouvre la pile sur sa carte. */
 function tells(phase: Extract<PillPhase, { kind: "report" | "failed" }>, { labels: p, on }: Said): CompanionState {
   if (phase.kind === "failed")
-    return { kind: "saying", id: `failed:${phase.message}`, text: headline(phase.message), isNew: true, onPress: on.read };
+    return {
+      kind: "saying",
+      id: `failed:${phase.message}`,
+      text: headline(phase.message),
+      isNew: true,
+      onPress: on.read,
+    };
   const { id, agent, title, failed, text } = phase;
   return {
     kind: "saying",

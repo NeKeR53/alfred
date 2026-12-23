@@ -7,8 +7,9 @@ import { beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, ((payload: unknown) => void)[]>(),
   // Le cœur ne répond jamais à la première lecture : les événements suffisent.
-  invoke: vi.fn((command: string, _args?: unknown): Promise<unknown> =>
-    command === "pill.state" ? new Promise(() => undefined) : Promise.resolve(null),
+  invoke: vi.fn(
+    (command: string, _args?: unknown): Promise<unknown> =>
+      command === "pill.state" ? new Promise(() => undefined) : Promise.resolve(null),
   ),
 }));
 vi.mock("../../lib/native", async (original) => ({

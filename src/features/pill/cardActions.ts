@@ -163,7 +163,10 @@ export function pressTool(id: string, tool: string, file: string | undefined, ag
     run(
       file
         ? copy(`${id}\n${file}`, copyFiles([file]))
-        : copy(id, paths.length > 0 ? copyFiles(paths) : copyText([notice.title, notice.text].filter(Boolean).join("\n"))),
+        : copy(
+            id,
+            paths.length > 0 ? copyFiles(paths) : copyText([notice.title, notice.text].filter(Boolean).join("\n")),
+          ),
     );
   else if (path) run(tool === CARD_TOOL.open ? openOut(notice, path) : revealFile(path));
 }

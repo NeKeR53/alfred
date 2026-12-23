@@ -39,7 +39,18 @@ import {
   writeInCard,
   writeInstead,
 } from "./api";
-import { answerCard, hushVoice, openAgentThread, pickItem, pressTool, quiet, replyTo, run, shutCard, stopWork } from "./cardActions";
+import {
+  answerCard,
+  hushVoice,
+  openAgentThread,
+  pickItem,
+  pressTool,
+  quiet,
+  replyTo,
+  run,
+  shutCard,
+  stopWork,
+} from "./cardActions";
 import { agentCard, cardOf, picturesOf } from "./cards";
 import { noticeId } from "./notices";
 import { escapePill, usePill } from "./store";
@@ -57,8 +68,7 @@ function onTool(id: string) {
   else if (id === TOOL.endLive) run(stopLive());
   else if (id === TOOL.silenceLive) quiet(silenceLive());
   else if (id === TOOL.silence) hushVoice();
-  else if (id === TOOL.open)
-    run(openAnnounced(undefined, "conversation" in phase ? phase.conversation : undefined));
+  else if (id === TOOL.open) run(openAnnounced(undefined, "conversation" in phase ? phase.conversation : undefined));
   else if (phase.kind === "meeting") run(cancelMeetingReply());
   else run(closeSurface("message"));
 }

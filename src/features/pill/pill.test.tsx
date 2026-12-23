@@ -292,10 +292,7 @@ it("« Répondre… » ouvre un champ dans la carte : ses mots partent à l’ag
   render(<PillWindow />);
   const card = await findCard(/Quelle version je livre/);
   await user.click(within(card).getByRole("button", { name: "Répondre…" }));
-  await user.type(
-    within(card).getByRole("textbox", { name: "Répondre à Quelle version je livre ?" }),
-    "La 4.2{Enter}",
-  );
+  await user.type(within(card).getByRole("textbox", { name: "Répondre à Quelle version je livre ?" }), "La 4.2{Enter}");
   expect(answers()).toEqual([
     { command: "pill.stack", args: { action: "field" } },
     { command: "pill.answer", args: { question: "q1", text: "La 4.2" } },

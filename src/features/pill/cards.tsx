@@ -177,9 +177,7 @@ const written = (text: string): Pick<CompanionCard, "text" | "content"> => {
 function sheetLines(sheet: CompanionSheet | undefined): CompanionItem[] {
   if (!sheet) return [];
   if (sheet.kind === "change")
-    return [
-      { id: "sheet", title: sheet.caption, detail: [sheet.before, sheet.after].filter(Boolean).join(" → ") },
-    ];
+    return [{ id: "sheet", title: sheet.caption, detail: [sheet.before, sheet.after].filter(Boolean).join(" → ") }];
   if (sheet.kind === "place")
     return [
       { id: "sheet", title: sheet.caption, detail: [sheet.days[sheet.at], sheet.slot].filter(Boolean).join(" · ") },
@@ -385,7 +383,10 @@ function newsCard(report: PillReport & { lines?: PillLine[] }, drawn: Drawn): Co
       ...(isTalk(conversation)
         ? { answers: [{ id: ANSWER.retry, label: cards.retry, isPrimary: true, done: cards.retried }] }
         : {}),
-      tools: [copyTool(report.id, cards.copyError, drawn), ...(isTalk(conversation) ? [talkTool(cards.conversation)] : [])],
+      tools: [
+        copyTool(report.id, cards.copyError, drawn),
+        ...(isTalk(conversation) ? [talkTool(cards.conversation)] : []),
+      ],
     };
   if (report.whole) {
     const { title: _none, ...rest } = base;

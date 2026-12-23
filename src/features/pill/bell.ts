@@ -101,7 +101,9 @@ export function bindBell() {
     const removed = now.length < last.length ? last.filter(({ id }) => !kept.has(id)) : [];
     const closed = removed.flatMap(({ id }) => cardOf(id) ?? []);
     if (closed.length > 1 && now.length === 0) quietly(closeAllCards(), "Notifications non fermées");
-    else for (const card of closed) quietly(isQuestion(card) ? closeCard(card) : readNews([card]), "Notification non fermée");
+    else
+      for (const card of closed)
+        quietly(isQuestion(card) ? closeCard(card) : readNews([card]), "Notification non fermée");
     const wasRead = new Set(last.flatMap(({ id, read }) => (read ? [id] : [])));
     const seen = now.filter(({ id, read }) => read && !wasRead.has(id) && lines.get(id)?.isPlain);
     const plain = seen.flatMap(({ id }) => cardOf(id) ?? []);

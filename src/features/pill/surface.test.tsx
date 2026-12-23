@@ -171,7 +171,10 @@ it("un document que la grande vue connaît se voit ici ; un autre s’ouvre dans
   expect(sent("pill.stack")).toEqual([]);
 
   const sheet = file("Budget.xlsx");
-  news = await card({ id: "news:2", title: "Le budget", content: "content:2", lines: [lineOf(sheet)] }, "Alfred. Le budget");
+  news = await card(
+    { id: "news:2", title: "Le budget", content: "content:2", lines: [lineOf(sheet)] },
+    "Alfred. Le budget",
+  );
   expect(within(news).queryByRole("button", { name: "Voir ici" })).not.toBeInTheDocument();
   await user.click(within(news).getByRole("button", { name: "Ouvrir dans l’application" }));
   expect(sent("files.open")).toEqual([{ path: sheet.path }]);
@@ -182,7 +185,13 @@ it("un document que la grande vue connaît se voit ici ; un autre s’ouvre dans
 it("cinq documents ont chacun leurs gestes ; « Copier les 5 » les prend tous", async () => {
   const user = userEvent.setup();
   render(<PillWindow />);
-  const files = [file("a.pdf", "pdf"), file("b.docx", "word"), file("c.xlsx", "sheet"), file("d.mp4", "video"), file("e.zip")];
+  const files = [
+    file("a.pdf", "pdf"),
+    file("b.docx", "word"),
+    file("c.xlsx", "sheet"),
+    file("d.mp4", "video"),
+    file("e.zip"),
+  ];
   const news = await card(
     { title: "5 documents", content: "content:1", lines: files.map(lineOf) },
     "Alfred. 5 documents",

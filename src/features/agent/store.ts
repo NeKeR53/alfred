@@ -810,7 +810,10 @@ export const useAgents = create<AgentState>((set, get) => {
         // Une panne se dit toujours, même après un contenu déjà annoncé.
         ...(turn.status === "error" ? { failed: true } : {}),
       };
-      const answer = await invoke<{ told: boolean; entrusted: boolean; news?: string | null } | null>("pill.report", report);
+      const answer = await invoke<{ told: boolean; entrusted: boolean; news?: string | null } | null>(
+        "pill.report",
+        report,
+      );
       return { told: Boolean(answer?.told || answer?.entrusted), card: answer?.news ?? undefined };
     } catch (error) {
       console.warn("Compte rendu non montré dans la pastille :", error);
