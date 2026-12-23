@@ -15,7 +15,7 @@
 //! **Les empreintes** servent pendant la réunion. À la fin du traitement elles s’effacent ([`drop_prints`]) ; il ne reste
 //! que les voix que l’utilisateur a accepté de garder (`meeting_voices`). Une nouvelle séparation rend alors les noms par
 //! les moments où chacun parle ([`heirs_by_time`]) : le son n’a pas changé. Celles des réunions d’avant s’effacent une fois
-//! ([`erase_old_prints`]). Leurs octets quittent aussi le fichier de la base ([`super::scrub`]).
+//! ([`erase_old_prints`]). Leurs octets quittent le fichier de la base au démarrage suivant ([`super::scrub`]).
 
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -557,8 +557,7 @@ pub fn will_drop_prints(db: &Connection, meeting: &str) -> AppResult<()> {
 }
 
 /// Efface d’un bloc, et marque le fichier de la base à nettoyer ([`scrub`]) : tout est écrit, ou rien. `secure_delete` met
-/// déjà des zéros sur la valeur effacée ; ses copies plus anciennes partent au nettoyage, que l’appelant lance
-/// ([`scrub::later`]).
+/// déjà des zéros sur la valeur effacée ; ses copies plus anciennes partent au démarrage suivant ([`scrub::at_start`]).
 pub fn erase<T>(db: &Connection, work: impl FnOnce(&Connection) -> AppResult<T>) -> AppResult<T> {
     let secure = |on: bool| db.query_row(&format!("PRAGMA secure_delete = {}", if on { "ON" } else { "OFF" }), [], |_| Ok(()));
     let all = || {
@@ -577,6 +576,10 @@ pub fn erase<T>(db: &Connection, work: impl FnOnce(&Connection) -> AppResult<T>)
 /// Le traitement est fini : efface les empreintes de la réunion. Celles d’une réunion d’avant ne changent pas ici
 /// ([`erase_old_prints`]).
 pub fn drop_prints(db: &Connection, meeting: &str) -> AppResult<()> {
+    // Aucune voix séparée : rien à effacer, et rien à nettoyer au démarrage.
+    if rows(db, meeting)?.is_empty() {
+        return Ok(());
+    }
     erase(db, |tx| {
         tx.execute(
             "UPDATE meeting_speakers SET embedding = NULL WHERE meeting = ?1 AND embedding IS NOT NULL AND (SELECT drops_prints FROM meetings WHERE id = ?1) = 1",

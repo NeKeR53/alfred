@@ -1,7 +1,6 @@
 //! Fenêtres de page : une page de l’espace ouverte seule dans sa propre fenêtre, dans le même processus que la
 //! fenêtre principale. Elle partage le backend (accords, clients, coffre, journal) ; seule sa coquille diffère.
 
-use std::sync::Arc;
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
@@ -80,12 +79,12 @@ pub fn window_title(snapshot: &Snapshot, reference: &str) -> Option<String> {
 #[tauri::command]
 pub async fn alfred_open_window(
     app: AppHandle,
-    state: tauri::State<'_, Arc<AppState>>,
     reference: String,
     params: Option<Value>,
     key: Option<String>,
     title: Option<String>,
 ) -> Result<(), AppError> {
+    let state = crate::startup::state(&app).await;
     open(&app, &state, &reference, checked_params(params)?, key, title)
 }
 

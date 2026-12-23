@@ -93,7 +93,7 @@ pub(super) fn tools() -> Vec<Value> {
         ),
         tool(
             "voice_forget",
-            "Oublie une voix gardée, à la demande de l’utilisateur : son extrait et ses empreintes s’effacent, dans les réunions passées aussi. Le nom écrit dans les réunions reste. Ne s’annule pas.",
+            "Oublie une voix gardée, à la demande de l’utilisateur : son extrait et ses empreintes s’effacent, dans les réunions passées aussi. Ses dernières traces quittent le fichier de la base au prochain démarrage d’Alfred. Le nom écrit dans les réunions reste. Ne s’annule pas.",
             json!({ "name": { "type": "string", "description": "Nom de la voix gardée." } }),
             &["name"],
         ),
