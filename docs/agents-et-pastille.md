@@ -2930,7 +2930,7 @@ d’AP-58, AP-60, AP-69 et AP-98. Dessin : `Companion` et `Tuxedo` de socle-ui (
   réponses, et l’anneau de l’icône sous Windows et sur Mac. La maquette était ronde ; un même agent garde une seule forme partout.
 - **Une seule icône**, près de l’heure sous Windows, dans la barre des menus sur Mac : un smoking en une couleur (`pill/face.rs`,
   `pill/icon.rs`). Le même visage partout dans Alfred. Plus de cloche, plus d’icône en couleur près de l’heure.
-- **L’anneau.** Il tourne quand Alfred ou un agent travaille. Il est plein quand Alfred a quelque chose à dire. Smoking barré : il se
+- **L’anneau.** Il tourne quand Alfred travaille lui-même (AP-115 : le travail d’un autre agent ne le fait plus tourner). Il est plein quand Alfred a quelque chose à dire. Smoking barré : il se
   tait (AP-89), et le survol dit pourquoi. Le cœur dessine ces images : au repos et pendant qu’elle tourne, l’icône ne réveille
   pas la page.
 - **Le texte sort de l’icône**, dans la barre du système. Sans place, il va au-dessus de l’icône, au-dessous sur Mac : barre pleine ou
@@ -3250,9 +3250,12 @@ donne un truc à faire, on ne le voit pas. » ; « Et les assets type photo ne d
 | Fil | Son tour seul (déjà le cas) | `transcript/Transcript.tsx` |
 | Fenêtre des agents | La ligne d’Alfred ne prend plus l’état d’une mission d’un autre ; une question, si | `conversationTree.ts`, `ConversationList.tsx` |
 | Pastille | L’anneau d’Alfred suit son travail ; chaque agent garde le sien | `pill/words.tsx`, `pill/team.ts` |
+| Icône près de l’heure | Même règle, dans le cœur | `pill/activities.rs`, `pill/mod.rs` |
 
 - **Rien n’est perdu.** Le travail d’un agent reste dans la pastille, dans le menu et dans son panneau. Le survol de l’icône nomme
   l’agent qui travaille. Alfred sait toujours répondre à « que fait tel agent ? » : ses outils ne changent pas.
+- **Menu du clic droit de l’icône.** Alfred au repos, « Je mène des tâches déléguées » n’y est plus : le menu nomme l’agent qui
+  travaille, et un clic ouvre son travail. Une activité déclarée par un agent porte son nom.
 - **« Arrêter » reste sur la saisie d’Alfred** tant que ce qu’il a confié tourne (AP-80) : un bouton, sans animation ni durée.
 - **Fichiers, pour tous les agents.** Le suivi montre ceux de la dernière demande. Ils partent à la demande suivante, et au plus
   tard 24 h après la réponse, à la minute près, sans rien relire. Rien n’est effacé, ni du disque ni du fil. Un onglet ouvert reste.

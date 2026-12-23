@@ -705,7 +705,8 @@ impl Pill {
         (self.speaks() || self.agents != Agents::Closed || self.hover || self.recording.is_some(), self.preview.is_some() || self.meeting.is_some())
     }
 
-    /// Ce que l’icône montre. `works` : un travail de fond ; `listens` : seulement une écoute de réunion.
+    /// Ce que l’icône montre. `works` : Alfred travaille lui-même ; `listens` : seulement une écoute de réunion. Une demande
+    /// confiée à un agent ne la fait pas tourner (AP-115).
     fn look(&self, works: bool, listens: bool, muted: bool) -> icon::Look {
         let tells = matches!(
             self.phase,
@@ -713,7 +714,7 @@ impl Pill {
         );
         if tells || self.done.is_some() || !self.unread.is_empty() || self.waiting() > 0 {
             icon::Look::Told
-        } else if self.awaits_reply() || works {
+        } else if self.thinks() || works {
             icon::Look::Working
         } else if listens {
             icon::Look::Listening
@@ -1537,9 +1538,9 @@ fn publish(state: &AppState, focus: bool) {
 
 /// L’icône dit où en est Alfred, sans la page.
 pub(crate) fn refresh_icon() {
-    let (works, listens) = activities::running();
+    let running = activities::running();
     let muted = crate::voice::reply::muted().is_some();
-    let look = pill().look(works, listens, muted);
+    let look = pill().look(running.alfred, running.listens, muted);
     icon::show(look);
 }
 
@@ -1647,8 +1648,8 @@ pub fn icon_pointed(icon: stage::Rect) {
 /// Le pointeur attend sur l’icône (`true`), ou a quitté l’icône et la pastille.
 fn hovered(over: bool) {
     let Some(state) = shared() else { return };
-    let (works, listens) = activities::running();
-    let busy = works || listens || crate::voice::reply::muted().is_some();
+    let running = activities::running();
+    let busy = running.anyone || running.listens || crate::voice::reply::muted().is_some();
     let (changed, says, agents) = {
         let mut pill = pill();
         (pill.point(over, busy), pill.hover, pill.agents == Agents::Pointed)
@@ -3545,12 +3546,13 @@ mod tests {
         pill.route("Trie mes tickets");
         assert_eq!((pill.phase.clone(), pill.windows()), (Phase::Thinking, (false, false)));
         assert_eq!(pill.look(false, false, false), icon::Look::Working);
-        // Confiée à Mails : il le dit une fois, puis l’anneau tourne seul.
+        // Confiée à Mails : il le dit une fois, puis se repose. Le survol dit encore qui s’en occupe (AP-115).
         pill.hand_to(pill.generation, "Trie mes tickets", "mails", "Mails");
         assert_eq!((pill.windows(), pill.passing()), ((true, false), Some((Passing::Sent, BRIEF_MS))));
         pill.pass(Passing::Sent);
         assert_eq!((pill.windows(), pill.passing()), ((false, false), None));
-        assert_eq!(pill.look(false, false, false), icon::Look::Working);
+        assert_eq!(pill.look(false, false, false), icon::Look::Rest);
+        assert!(pill.point(true, false) && pill.windows().0);
     }
 
     /// AP-103 : une nouvelle se dit un instant, puis attend dans l’icône ; un clic l’ouvre, la suivante après elle.
