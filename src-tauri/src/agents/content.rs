@@ -44,7 +44,7 @@ pub fn local_path(value: &str) -> Option<String> {
     if text.is_empty() {
         return None;
     }
-    if text.len() > 7 && text[..7].eq_ignore_ascii_case("file://") {
+    if text.len() > 7 && text.get(..7).is_some_and(|start| start.eq_ignore_ascii_case("file://")) {
         return url::Url::parse(text).ok()?.to_file_path().ok().map(|path| path.to_string_lossy().into_owned());
     }
     let windows_drive = text.len() > 2 && text.as_bytes()[1] == b':' && matches!(text.as_bytes()[2], b'\\' | b'/');
@@ -204,5 +204,15 @@ mod tests {
         assert_eq!(local_path("https://exemple.fr/a.png"), None);
         assert_eq!(local_path("C:\\Users\\a.pdf").as_deref(), Some("C:\\Users\\a.pdf"));
         assert!(image_data_url("image/png", "<script>").is_none());
+    }
+
+    /// L’octet 7 tombe au milieu du second « é » : un outil MCP de Codex fermait Alfred avec ce lien.
+    #[test]
+    fn a_link_with_accents_is_read() {
+        let found = content_files(&json!([
+            { "type": "resource_link", "uri": "Résumé.pdf" },
+            { "type": "resource_link", "uri": "doc://étude.pdf" },
+        ]));
+        assert_eq!(found.files, vec!["Résumé.pdf".to_string()]);
     }
 }
