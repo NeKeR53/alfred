@@ -75,6 +75,8 @@ export interface LocalModels {
   serving: string | null;
   /** Les modèles téléchargés se suppriment un par un (dictée, images). */
   removable: boolean;
+  /** Modèles d’avant, encore sur le disque et sans usage : à libérer, jamais à choisir. */
+  former?: LocalOption[];
   kokoro?: { python: string | null; model: string | null; voices: string | null };
   readError?: string;
 }

@@ -10,7 +10,7 @@
 //! | `ai.localModels` | Toutes les fonctionnalités, en un appel, hors du fil principal. |
 //! | `ai.useLocalModel` | `{ capability, model, path? }` : sert le modèle s’il est là ; sinon, il est retenu (`wanted`). |
 //! | `ai.downloadLocalModel` | `{ capability, model }` : le télécharge ; une fois là, il sert. |
-//! | `ai.removeLocalModel` | `{ capability, model }` : efface un modèle téléchargé (dictée, images). |
+//! | `ai.removeLocalModel` | `{ capability, model }` : efface un modèle téléchargé (dictée, images, et un modèle d’avant de la recherche par le sens). |
 //!
 //! Pendant un téléchargement lancé ici, le cœur annonce l’avancement par `ai:local` (`{ capability, downloading }`)
 //! chaque seconde, puis une dernière fois à la fin : l’interface n’a pas de minuterie à elle.
@@ -61,6 +61,8 @@ fn single(capability: Capability, status: &Value, label: &str) -> Value {
         // Recherche par le sens : un modèle plus ancien sert en attendant le nouveau.
         "serving": status.get("current").cloned().unwrap_or(Value::Null),
         "removable": false,
+        // Modèles d’avant, qui ne servent plus : à libérer, jamais à choisir.
+        "former": status.get("former").cloned().unwrap_or_else(|| json!([])),
     })
 }
 
@@ -292,11 +294,15 @@ fn watch_download(state: &Arc<AppState>, capability: Capability) {
     });
 }
 
-/// Efface un modèle téléchargé (dictée, images) pour libérer la place.
+/// Efface un modèle téléchargé (dictée, images, ancien modèle de la recherche par le sens) pour libérer la place.
 async fn remove(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let capability = capability_of(args)?;
     let level = json!({ "level": arg::<String>(args, "model")? });
     let removed = match capability {
+        Capability::Embeddings => {
+            let (state, model) = (state.clone(), arg::<String>(args, "model")?);
+            Some(crate::vault::blocking(move || crate::module_semantic::remove_former(&state, &model).map(|()| Value::Null)).await)
+        }
         Capability::Vision => crate::vision::handle(state, "vision.remove", &level).await,
         Capability::Transcription => crate::voice::handle(state, "voice.whisper.remove", &level).await,
         _ => None,

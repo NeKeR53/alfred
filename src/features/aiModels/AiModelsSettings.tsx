@@ -491,14 +491,15 @@ function useAiModels(only?: string): RubricView {
 
   // Téléchargement des modèles locaux : la source, et la place prise.
   const removable = (locals ?? []).flatMap((local) =>
-    local.removable
-      ? local.options
-          .filter((option) => option.installed && option.id !== local.current && option.bytes > 0)
-          .map((option) => ({ capability: local.capability, option }))
-      : [],
+    [
+      ...(local.removable ? local.options.filter((option) => option.installed && option.id !== local.current) : []),
+      ...(local.former ?? []),
+    ]
+      .filter((option) => option.bytes > 0)
+      .map((option) => ({ capability: local.capability, option })),
   );
   const used = (locals ?? [])
-    .flatMap((local) => local.options)
+    .flatMap((local) => [...local.options, ...(local.former ?? [])])
     .filter((option) => option.installed)
     .reduce((total, option) => total + option.bytes, 0);
   const free = async () => {

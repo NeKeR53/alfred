@@ -28,14 +28,14 @@ Trois niveaux, dans cet ordre :
    le module », « Comme le réglage de la fonctionnalité », « Sur cet ordinateur » ou « Par une API ».
 
 Puis la source des téléchargements et une ligne « Espace utilisé », avec « Libérer… » pour les modèles téléchargés
-qui ne servent pas. Aucune longue liste de modèles : seulement le modèle choisi.
+qui ne servent pas, dont l’ancien modèle de la recherche par le sens une fois l’index refait. Aucune longue liste de modèles : seulement le modèle choisi.
 
 Les modales sont des `useOpenForm` de socle-ui, enchaînées (mode, puis fournisseur et clé, puis modèle) : un
 formulaire de socle-ui n’a pas de champ conditionnel.
 
 | Capacité (`Capability`) | Identifiant | Modèle local | Point d’appel |
 | --- | --- | --- | --- |
-| Recherche par le sens | `embeddings` | bge-m3 | `module_semantic.rs` (`POST /embeddings`) |
+| Recherche par le sens | `embeddings` | EmbeddingGemma | `module_semantic.rs` (`POST /embeddings`) |
 | Transcription de la parole | `transcription` | Whisper, ou un fichier GGUF/ggml | `voice/service.rs` (`POST /audio/transcriptions`) |
 | Voix | `speech` | voix d’Alfred, voix du système | `voice/service.rs` (`POST /audio/speech`, PCM 24 kHz) |
 | Reconnaissance des locuteurs | `diarization` | à venir (branche `claude/reunions`) | réunions (`diarize`) |

@@ -565,6 +565,11 @@ fn overview(state: &AppState) -> AppResult<Value> {
     }))
 }
 
+/// Le modèle des vecteurs qui répondent dans la mémoire, s’il y en a.
+pub fn vector_model(state: &AppState) -> AppResult<Option<String>> {
+    index::vector_model(&folder_of(state)?.1)
+}
+
 /// Recherche, lecture et note : aussi les outils de l’agent (`agent_tools.rs`).
 pub fn search(state: &AppState, args: &Value) -> AppResult<Value> {
     let (_, folder) = folder_of(state)?;

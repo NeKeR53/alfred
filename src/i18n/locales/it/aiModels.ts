@@ -84,7 +84,8 @@ export const aiModels: typeof reference = {
   modulesReadFailed: "Non è stato possibile leggere i modelli dei moduli",
   free: {
     title: "Libera spazio",
-    description: "I modelli scaricati che non servono. Potranno essere scaricati di nuovo.",
+    description:
+      "I modelli scaricati che non servono. Potranno essere scaricati di nuovo. Anche un altro programma che li condivide dovrà scaricarli.",
     submit: "Elimina",
     field: "Modelli da eliminare",
     done: "Spazio liberato",

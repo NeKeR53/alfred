@@ -197,8 +197,25 @@ Un poste qui cherche déjà par le sens avec bge-m3 ou multilingual-e5-small re�
 arrière-plan, deux minutes après le démarrage. L’index se refait ensuite une fois, en arrière-plan. Pendant ce temps,
 l’ancien index répond avec l’ancien modèle et suit les lignes modifiées ; il est effacé quand le nouveau est complet.
 Un calcul interrompu reprend où il en était. Si EmbeddingGemma ne se charge ni sur la carte graphique ni sur le
-processeur, le modèle d’avant reprend. Un poste sans recherche par le sens ne télécharge rien tout seul. Alfred
-n’efface pas le modèle d’avant du disque.
+processeur, le modèle d’avant reprend. Un poste sans recherche par le sens ne télécharge rien tout seul.
+
+Alfred n’efface jamais seul le modèle d’avant (2,3 Go pour bge-m3) : le cache de Hugging Face peut servir à d’autres
+programmes. Quand ni l’espace ouvert ni la mémoire ne le lisent plus, « Réglages → Modèles d’IA → Espace utilisé →
+Libérer… » le propose.
+
+**Licence.** EmbeddingGemma suit les [conditions d’utilisation de Gemma](https://ai.google.dev/gemma/terms) (version du
+1er avril 2026) et la [liste des usages interdits](https://ai.google.dev/gemma/prohibited_use_policy) (21 février 2024),
+lues le 2026-12-23 :
+
+- L’usage au travail est permis. Se servir du modèle vaut acceptation, pour soi et pour son entreprise.
+- Chaque poste télécharge le modèle depuis Hugging Face. Le dépôt et l’application ne contiennent pas le modèle. Livrer
+  le modèle avec Alfred serait une distribution (§ 3.1) : il faudrait joindre les conditions, un fichier « Notice » et
+  reprendre les usages interdits dans nos conditions.
+- Usages interdits qui peuvent concerner un module : suivre des personnes sans leur accord, traiter des données
+  personnelles sensibles sans les droits nécessaires, décider automatiquement en matière d’emploi, de santé, de finance
+  ou de droit. Alfred n’en fait rien : le modèle sert seulement à chercher. L’utilisateur répond de son usage.
+
+Gemma is provided under and subject to the Gemma Terms of Use found at gemma.ai/resources/terms.
 
 Mesuré sur `docs/bancs/recherche.json` : le bon document en tête 89 % des fois (bge-m3 : 75 %), dans les trois premiers
 95 % (87 %). Sur `docs/bancs/memoire.json` : la bonne note en tête 65 fois sur 81 (61).

@@ -900,7 +900,67 @@ pub fn model_status(state: &AppState) -> Value {
         "damaged": damaged,
         "revision": installed.as_ref().filter(|_| ready).map(|(_, installed)| crate::model_files::short_revision(&installed.revision)),
         "current": installed.as_ref().filter(|_| !ready).map(|(model, _)| model.spec.repo),
+        "former": if ready { former_installed(state) } else { Vec::new() },
     })
+}
+
+/// Les modèles d’avant restés sur le disque, que plus aucun index ne lit : l’utilisateur peut en libérer la place.
+/// Alfred ne les efface jamais seul, le cache de Hugging Face peut servir à d’autres programmes.
+fn former_installed(state: &AppState) -> Vec<Value> {
+    let preferred = Model::preferred();
+    let kept: Vec<(&Model, crate::model_files::Installed)> = MODELS
+        .iter()
+        .filter(|model| model.spec.repo != preferred.spec.repo)
+        .filter_map(|model| Some((model, model.spec.installed(&state.data_dir)?)))
+        .collect();
+    if kept.is_empty() {
+        return Vec::new();
+    }
+    match models_in_use(state) {
+        Ok(used) => kept
+            .into_iter()
+            .filter(|(model, _)| !used.iter().any(|name| name == model.spec.repo))
+            .map(|(model, installed)| {
+                let bytes: u64 = model.spec.files.iter().filter_map(|file| std::fs::metadata(installed.dir.join(file)).ok()).map(|meta| meta.len()).sum();
+                json!({ "id": model.spec.repo, "label": model.spec.repo.rsplit('/').next(), "bytes": bytes, "installed": true, "recommended": false, "summary": model.spec.repo })
+            })
+            .collect(),
+        Err(error) => {
+            log::warn!("Recherche par le sens : modèles d’avant non proposés ({})", error.message);
+            Vec::new()
+        }
+    }
+}
+
+/// Les modèles dont les vecteurs répondent encore : ceux de l’espace ouvert et de la mémoire.
+fn models_in_use(state: &AppState) -> AppResult<Vec<String>> {
+    let mut used = Vec::new();
+    if let Some(space) = state.try_space() {
+        let db = crate::space_db::open(&space)?;
+        ensure_tables(&db)?;
+        used.extend(noted_model(&db)?);
+    }
+    used.extend(crate::memory::vector_model(state)?);
+    Ok(used)
+}
+
+/// Efface du disque un modèle d’avant, à la demande de l’utilisateur.
+pub fn remove_former(state: &AppState, repo: &str) -> AppResult<()> {
+    if !model_status(state)["former"].as_array().is_some_and(|former| former.iter().any(|model| model["id"] == repo)) {
+        return Err(AppError::new(format!("Modèle « {repo} » : il manque, ou il sert encore à la recherche par le sens.")));
+    }
+    let model = Model::of(repo).ok_or_else(|| model_error("inconnu"))?;
+    if let Ok(mut current) = model_state().lock() {
+        current.former.take_if(|former| former.model() == repo);
+    }
+    let failed = |error: std::io::Error| AppError::new(format!("{repo} n’a pas pu être supprimé : {error}."));
+    model.spec.remove_from_cache(&crate::model_files::hub_cache()).map_err(failed)?;
+    // La copie des premières versions d’Alfred, dans ses données.
+    for file in model.spec.files {
+        crate::best_effort::missing_ok(std::fs::remove_file(state.data_dir.join("models").join(model.spec.legacy_dir).join(file))).map_err(failed)?;
+    }
+    state.emit("semantic:changed", Value::Null);
+    Ok(())
 }
 
 /// Télécharge la dernière révision du modèle préféré depuis la source des modèles (Hugging Face ou un miroir),
@@ -957,6 +1017,7 @@ fn fetch(state: Arc<AppState>, automatic: bool) -> AppResult<()> {
         state.emit("semantic:changed", Value::Null);
         if result.is_ok() {
             kick();
+            crate::memory::kick();
         }
     });
     Ok(())
@@ -2002,6 +2063,22 @@ for line in sys.stdin:
         assert_eq!(status(&space, "notes", "sens").unwrap(), json!({ "indexed": 1, "pending": 0 }));
         let score = |question| search(&space, "notes", "sens", question, 5, &Words).unwrap()["results"][0]["score"].as_f64().unwrap();
         assert!(score("plombier cuisine") > score("facture électricité") + 0.3);
+    }
+
+    /// Le modèle d’avant ne se libère que lorsque ni l’espace ni la mémoire ne le lisent.
+    #[test]
+    fn a_former_model_is_free_only_when_no_index_reads_it() {
+        let (state, _dir) = crate::clients::testing::test_state();
+        let space = state.space().unwrap();
+        let db = crate::space_db::open(&space).unwrap();
+        ensure_tables(&db).unwrap();
+        db.execute("INSERT INTO _alfred_vector_model (id, model) VALUES (1, 'BAAI/bge-m3')", []).unwrap();
+        db.execute("INSERT INTO _alfred_vector_next_model (id, model, former) VALUES (1, 'nouveau', 1)", []).unwrap();
+        assert_eq!(models_in_use(&state).unwrap(), ["BAAI/bge-m3"]);
+        finish(&db, "nouveau").unwrap();
+        assert_eq!(models_in_use(&state).unwrap(), ["nouveau"]);
+        // Un modèle absent ou encore lu ne s’efface pas.
+        assert!(remove_former(&state, "org/inconnu").is_err());
     }
 
     #[test]

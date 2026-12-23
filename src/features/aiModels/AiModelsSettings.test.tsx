@@ -468,6 +468,31 @@ it("libère un modèle qui ne sert pas, après confirmation ; annuler ne supprim
   );
 });
 
+it("libère l’ancien modèle de la recherche par le sens, sans le proposer comme choix", async () => {
+  const user = userEvent.setup();
+  locals = [
+    local("embeddings", {
+      options: [
+        { id: "org/gemma", label: "EmbeddingGemma", bytes: GB, installed: true, recommended: true, summary: "" },
+      ],
+      current: "org/gemma",
+      former: [{ id: "BAAI/bge-m3", label: "bge-m3", bytes: 2 * GB, installed: true, recommended: false, summary: "" }],
+    }),
+  ];
+  renderSections(useAiModelsSections, "Modèles d’IA");
+  await screen.findByText("3 Go de modèles sur cet ordinateur, dont 1 qui ne sert pas.");
+  await pressRowAction(user, "Espace utilisé", "Libérer…");
+  const dialog = await screen.findByRole("dialog", { name: "Libérer de la place" });
+  await user.click(within(dialog).getByRole("checkbox", { name: /bge-m3 · 2 Go/ }));
+  await user.click(within(dialog).getByRole("button", { name: "Supprimer" }));
+  await waitFor(() =>
+    expect(calls.find((call) => call.command === "ai.removeLocalModel")?.args).toEqual({
+      capability: "embeddings",
+      model: "BAAI/bge-m3",
+    }),
+  );
+});
+
 it("la voix d’Alfred se télécharge depuis sa ligne ; en attendant, la voix du système parle", async () => {
   const user = userEvent.setup();
   providers.providers.push(feature("speech"));

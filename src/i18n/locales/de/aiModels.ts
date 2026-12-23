@@ -85,7 +85,8 @@ export const aiModels: typeof reference = {
   modulesReadFailed: "Die Modelle der Module konnten nicht gelesen werden",
   free: {
     title: "Speicherplatz freigeben",
-    description: "Heruntergeladene Modelle, die nicht genutzt werden. Sie können erneut heruntergeladen werden.",
+    description:
+      "Heruntergeladene Modelle, die nicht genutzt werden. Sie können erneut heruntergeladen werden. Andere Programme, die sie mitnutzen, müssen sie ebenfalls neu laden.",
     submit: "Löschen",
     field: "Zu löschende Modelle",
     done: "Speicherplatz freigegeben",

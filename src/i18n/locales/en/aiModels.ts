@@ -82,7 +82,8 @@ export const aiModels: typeof reference = {
   modulesReadFailed: "The module models could not be read",
   free: {
     title: "Free up space",
-    description: "Downloaded models that are not used. They can be downloaded again.",
+    description:
+      "Downloaded models that are not used. They can be downloaded again. Any other program that shares them will also have to download them.",
     submit: "Delete",
     field: "Models to delete",
     done: "Space freed",

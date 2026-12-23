@@ -298,6 +298,21 @@ fn load_vectors(folder: &Path, file: &str) -> Vectors {
         .unwrap_or_default()
 }
 
+/// Le modèle des vecteurs qui répondent, lu dans les premiers octets du cache (il pèse vite plusieurs mégaoctets).
+pub fn vector_model(folder: &Path) -> AppResult<Option<String>> {
+    use std::io::Read as _;
+    let file = match fs::File::open(cache(folder).join(VECTORS)) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let mut head = Vec::new();
+    file.take(400).read_to_end(&mut head)?;
+    let head = String::from_utf8_lossy(&head);
+    let model = head.split_once("\"model\"").and_then(|(_, rest)| rest.split('"').nth(1)).unwrap_or_default();
+    Ok(Some(model.to_string()).filter(|model| !model.is_empty()))
+}
+
 /// Les vecteurs de notes (chemin, contenu), et l’erreur qui a arrêté le calcul. Une note à moitié calculée passerait
 /// pour faite : elle n’est pas rendue et attend le prochain passage.
 fn vectors_of(notes: &[(String, String)], manifest: &Manifest, embedder: &dyn Embedder) -> (Vec<Chunk>, Option<String>) {
@@ -1028,6 +1043,7 @@ mod tests {
         assert!(update(folder, Some(&newer)).unwrap().semantic_error.is_some());
         assert_eq!(vectors(VECTORS).model, Words.model());
         assert_eq!(vectors(NEXT_VECTORS).model, "nouveau");
+        assert_eq!(vector_model(folder).unwrap().as_deref(), Some(Words.model()));
         // La question passe par l’ancien modèle : le nouveau est en panne, la note du jour est déjà là.
         let found = search(folder, "vacances", &Filters::default(), 5, Some(&newer)).unwrap();
         assert!(found["semanticError"].is_null(), "{found:#}");
@@ -1039,6 +1055,7 @@ mod tests {
         assert_eq!(update(folder, Some(&newer)).unwrap().embedded, total - done);
         assert_eq!((vectors(VECTORS).model.as_str(), vectors(VECTORS).chunks.len()), ("nouveau", total));
         assert!(!cache(folder).join(NEXT_VECTORS).exists());
+        assert_eq!(vector_model(folder).unwrap().as_deref(), Some("nouveau"));
         assert_eq!(update(folder, Some(&newer)).unwrap().embedded, 0);
         assert_eq!(search(folder, "vacances", &Filters::default(), 5, Some(&newer)).unwrap()["hits"][0]["title"], "Absences");
     }

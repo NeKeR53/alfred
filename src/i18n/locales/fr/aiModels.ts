@@ -81,7 +81,8 @@ export const aiModels = {
   modulesReadFailed: "Les modèles des modules n’ont pas pu être lus",
   free: {
     title: "Libérer de la place",
-    description: "Les modèles téléchargés qui ne servent pas. Ils pourront être téléchargés à nouveau.",
+    description:
+      "Les modèles téléchargés qui ne servent pas. Ils pourront être téléchargés à nouveau. Un autre programme qui les partage devra aussi les télécharger.",
     submit: "Supprimer",
     field: "Modèles à supprimer",
     done: "Place libérée",
