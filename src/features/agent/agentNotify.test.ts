@@ -6,7 +6,12 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (payload: unknown) => void>(),
-  invoke: vi.fn(async (command: string) => (command === "ui.claim" ? true : command === "ui.waiting" ? [] : null)),
+  invoke: vi.fn(async (command: string, _args?: unknown): Promise<unknown> => {
+    // Après un redémarrage : un mail annoncé, que personne n’a ouvert.
+    if (command === "ui.waiting")
+      return [{ title: "Mail d’hier", failed: false, source: "Mails", agent: "mails", content: "content:0" }];
+    return command === "ui.claim" ? true : null;
+  }),
   notifySystem: vi.fn(async () => true),
   openThread: vi.fn(async () => undefined),
   openConversation: vi.fn(async () => undefined),
@@ -30,12 +35,35 @@ import { bindAgentNotify } from "./agentNotify";
 
 bindAgentNotify();
 const bell = () => useNotifications.getState();
+await vi.waitFor(() => expect(bell().items).toHaveLength(1));
+const startLines = bell().items.map((item) => item.title);
+const startAction = bell().items[0].action;
 const emit = (name: string, payload: unknown) => mocks.handlers.get(name)!(payload);
 
 beforeEach(() => {
-  mocks.notifySystem.mockClear();
+  for (const mock of [mocks.notifySystem, mocks.openThread, mocks.openConversation]) mock.mockClear();
   bell().clear();
   useShell.setState({ openPage: mocks.openPage });
+});
+
+it("au démarrage, la cloche reprend les contenus non ouverts ; « Ouvrir » les montre en grand (AP-113)", () => {
+  expect(startLines).toEqual(["Mail d’hier"]);
+  startAction?.run();
+  expect(mocks.invoke).toHaveBeenCalledWith("pill.open", { content: "content:0", conversation: "agent:mails" });
+  expect(mocks.openThread).not.toHaveBeenCalled();
+});
+
+it("« Ouvrir » montre ce qu’un agent annonce, jamais son fil (AP-113)", async () => {
+  emit("pill:told", { title: "Mail de Paul", failed: false, source: "Mails", agent: "mails", content: "content:1" });
+  const ask = { title: "Devis", tone: "info", source: "Mails", conversation: "c1" };
+  emit("agent:notify", { ...ask, requestId: "r3", content: "content:2" });
+  emit("agent:notify", { ...ask, requestId: "r4", title: "Relevé fait" });
+  await vi.waitFor(() => expect(bell().items).toHaveLength(3));
+  for (const item of bell().items) item.action?.run();
+  expect(mocks.invoke).toHaveBeenCalledWith("pill.open", { content: "content:1", conversation: "agent:mails" });
+  expect(mocks.invoke).toHaveBeenCalledWith("pill.open", { content: "content:2", conversation: "c1" });
+  expect(mocks.openThread).not.toHaveBeenCalled();
+  expect(mocks.openConversation).not.toHaveBeenCalled();
 });
 
 it("ce que la pastille dit reste dans la cloche, et s’ouvre au même endroit", () => {

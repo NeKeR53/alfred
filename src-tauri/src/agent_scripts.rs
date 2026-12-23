@@ -2,8 +2,8 @@
 //! `docs/agents-et-pastille.md`).
 //!
 //! Une automatisation nomme un script gardé là où elle nommerait une fonction : « <agent>/scripts/<nom>.ts ». Le script
-//! tourne en Code Mode avec la fiche de son agent (skills, capacités), sans conversation ni harnais. Le fichier est relu à
-//! chaque passage : la version actuelle tourne.
+//! tourne en Code Mode avec la fiche de son agent (skills, capacités), sans conversation ni harnais, et avec les commandes
+//! `alfred` de cet agent (AP-113). Le fichier est relu à chaque passage : la version actuelle tourne.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -110,6 +110,27 @@ pub fn catalog(state: &AppState, space: &Space) -> Vec<Value> {
     found
 }
 
+/// Début du nom sous lequel les commandes `alfred` d’un script d’automatisation travaillent (AP-113) : un par
+/// automatisation et par agent, sans conversation à l’écran.
+const THREAD: &str = "auto-script-";
+
+/// `conversation` est-elle le nom d’un script d’automatisation ?
+pub fn is_thread(conversation: &str) -> bool {
+    conversation.starts_with(THREAD)
+}
+
+/// Le script d’un passage. Ce qu’il a délégué s’arrête avec lui, même coupé par « Arrêter » (AP-25).
+struct Passage<'a> {
+    state: &'a AppState,
+    thread: String,
+}
+
+impl Drop for Passage<'_> {
+    fn drop(&mut self) {
+        crate::blocking::run(|| crate::agents::delegation::passage_ended(self.state, &self.thread));
+    }
+}
+
 /// Lance le script pour un passage : sa sortie, et les modules dont une fonction ou un état a été lu, même après un échec.
 pub async fn run(state: &Arc<AppState>, space: &Space, reference: &str, scope: AgentScope, input: Value) -> (AppResult<Value>, Vec<String>) {
     let read = crate::blocking::run(|| -> AppResult<(String, String)> {
@@ -123,10 +144,15 @@ pub async fn run(state: &Arc<AppState>, space: &Space, reference: &str, scope: A
         Ok(read) => read,
         Err(error) => return (Err(error), Vec::new()),
     };
-    let (outcome, calls) = crate::code_mode::execute_for_agent(state, &agent, scope, &code, input).await;
+    let automation = scope.module.split(':').nth(1).unwrap_or_default();
+    let passage = Passage { state, thread: format!("{THREAD}{automation}-{agent}") };
+    let (outcome, calls) = crate::code_mode::execute_for_agent(state, &agent, scope, &passage.thread, &code, input).await;
+    // `alfred notify --failed` : le script déclare que le travail n’a pas pu se faire (AP-63).
+    let declared = crate::pill::tell::take_failure(&passage.thread);
+    let outcome = outcome.and_then(|output| declared.map_or(Ok(output), |cause| Err(AppError::new(cause))));
     let modules = calls
         .iter()
-        .filter(|call| !call.starts_with("skill:"))
+        .filter(|call| !call.starts_with("skill:") && !call.starts_with(crate::code_mode::ALFRED_CALL))
         .filter_map(|call| call.strip_prefix("état ").unwrap_or(call).split_once('/'))
         .map(|(module, _)| module.to_string())
         .collect();

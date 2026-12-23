@@ -348,9 +348,34 @@ mod native {
     pub fn noticed() -> bool {
         false
     }
+    #[cfg_attr(test, allow(dead_code))]
+    pub fn full_screen(_app: &AppHandle) -> bool {
+        false
+    }
 }
 
 pub use native::noticed;
+
+/// Une autre application occupe tout l’écran où l’on travaille : un film, une présentation, un partage. Sur le Mac, une
+/// barre des menus masquée automatiquement donne la même réponse. À appeler hors du fil principal.
+#[cfg(not(test))]
+pub fn full_screen() -> bool {
+    super::APP.get().is_some_and(native::full_screen)
+}
+
+/// Dans les tests, ce que [`pretend_full_screen`] a posé.
+#[cfg(test)]
+pub fn full_screen() -> bool {
+    FULL_SCREEN.load(Ordering::Relaxed)
+}
+
+#[cfg(test)]
+static FULL_SCREEN: AtomicBool = AtomicBool::new(false);
+
+#[cfg(test)]
+pub fn pretend_full_screen(covered: bool) {
+    FULL_SCREEN.store(covered, Ordering::Relaxed);
+}
 
 #[cfg(test)]
 mod tests {

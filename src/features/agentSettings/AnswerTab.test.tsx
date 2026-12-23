@@ -31,7 +31,8 @@ import { useAgentPreferences } from "../agent/panel/agentPreferences";
 import { useAgents } from "../agent/store";
 import { useSecrets } from "../aiModels/secret";
 import { renderSections } from "../space/sections.test-helper";
-import { useAnswerTab, versionNumber } from "./AnswerTab";
+import { useAnswerTab } from "./AnswerTab";
+import { versionNumber } from "./programs";
 
 const renderAnswer = () => renderSections(useAnswerTab, "Modèles");
 

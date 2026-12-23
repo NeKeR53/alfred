@@ -95,6 +95,27 @@ async fn alfred_starts_listening_without_a_card() {
     run(&state, "ecoute-alfred", "meeting_stop", json!({})).await.unwrap();
 }
 
+/// Démarrage retenu avant l’accord, comme sur un poste chargé, plus longtemps que la commande n’attend.
+pub(super) async fn slow_start(conversation: &str) {
+    if conversation.ends_with("-poste-lent") {
+        tokio::time::sleep(START_WAIT * 2).await;
+    }
+}
+
+/// Un poste lent ne fait pas annoncer une carte que personne ne verra : Alfred n’en demande aucune.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_start_never_claims_a_consent_card() {
+    let (state, _dir) = test_state();
+    let reply = run(&state, "ecoute-poste-lent", "meeting_start", json!({ "title": "Point sur poste lent" })).await.unwrap();
+    assert_eq!(reply["status"], "starting", "{reply}");
+    let next = reply["next"].as_str().unwrap();
+    assert!(next.contains("ne tourne pas encore") && !next.contains("accord est affichée"), "{next}");
+    // La commande est rendue, l’écoute démarre quand même.
+    assert!(until(async || listening(&state, "Point sur poste lent").await.is_some()).await);
+    assert_eq!(started("Point sur poste lent"), 1);
+    run(&state, "ecoute-poste-lent", "meeting_stop", json!({})).await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn strict_listening_waits_for_the_consent_once_per_conversation_and_its_activity_lives_while_it_runs() {
     let (state, _dir) = test_state();
@@ -173,22 +194,33 @@ async fn a_failure_after_the_command_is_gone_reaches_the_user() {
         let state = state.clone();
         async move {
             answer(conversation, Some(crate::agents::session::TEST_WAITS));
-            let args = json!({ "title": title });
-            let killed = tokio::time::timeout(Duration::from_millis(100), run(&state, conversation, "meeting_start", args)).await;
-            assert!(killed.is_err(), "la commande est coupée pendant l’attente");
-            crate::agents::session::answer_own(&format!("alfred-essai-{conversation}"), choice);
-            tokio::time::sleep(Duration::from_millis(300)).await;
+            let card = format!("alfred-essai-{conversation}");
+            // Coupée dès que la carte attend, pas après une durée : sur un poste lent, elle l’était avant d’avoir commencé.
+            tokio::select! {
+                biased;
+                shown = until(async || crate::agents::session::own_waits(&card)) => assert!(shown, "la carte attend"),
+                early = run(&state, conversation, "meeting_start", json!({ "title": title })) => panic!("la commande a rendu la main : {early:?}"),
+            }
+            crate::agents::session::answer_own(&card, choice);
+            assert!(until(async || !super::starts().contains_key(conversation)).await, "le démarrage finit");
         }
     };
     ask("ecoute-refusee", "Point refusé", "deny").await;
     assert_eq!(started("Point refusé"), 0);
     ask("ecoute-panne", "Sans micro", "once").await;
     let mut told = Vec::new();
-    while let Ok(event) = events.try_recv() {
-        if event.name == crate::pill::tell::TOLD_EVENT {
-            told.push(event.payload);
+    let mut listen = || {
+        while let Ok(event) = events.try_recv() {
+            if event.name == crate::pill::tell::TOLD_EVENT {
+                told.push(event.payload);
+            }
         }
-    }
+        !told.is_empty()
+    };
+    assert!(until(async || listen()).await, "la panne se dit");
+    // Une seule fois : une annonce de trop arriverait juste après.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    listen();
     assert_eq!(told.len(), 1, "{told:?}");
     assert_eq!(told[0]["conversation"], "ecoute-panne");
     assert!(told[0]["body"].as_str().unwrap().contains("aucun micro"), "{told:?}");

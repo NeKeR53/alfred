@@ -16,29 +16,46 @@ export interface StartProgress {
 interface StartState {
   progress?: StartProgress;
   finished: boolean;
+  /** Questions répondues sans rien changer aux réglages : l’IA reste ici, la copie attendra. */
+  answered: StartAnswer[];
 }
+
+export type StartAnswer = "ai" | "copy";
 
 function read(): StartState {
   try {
     const kept = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<StartState> | null;
-    return { progress: kept?.progress, finished: kept?.finished === true };
+    return {
+      progress: kept?.progress,
+      finished: kept?.finished === true,
+      answered: Array.isArray(kept?.answered) ? kept.answered : [],
+    };
   } catch (error) {
     console.warn("Avancée des premiers pas non lue :", error);
-    return { finished: false };
+    return { finished: false, answered: [] };
   }
 }
 
 export const useStartProgress = create<StartState>(read);
 
-export function rememberStart(progress: StartProgress) {
-  const { progress: known, finished } = useStartProgress.getState();
-  const next = { progress, finished: finished || progress.done >= progress.total };
-  const same = known?.space === progress.space && known.done === progress.done && known.total === progress.total;
-  if (same && next.finished === finished) return;
+function keep(next: Partial<StartState>) {
   useStartProgress.setState(next);
   try {
-    localStorage.setItem(KEY, JSON.stringify(next));
+    localStorage.setItem(KEY, JSON.stringify(useStartProgress.getState()));
   } catch (error) {
     console.warn("Avancée des premiers pas non gardée :", error);
   }
+}
+
+export function rememberStart(progress: StartProgress) {
+  const { progress: known, finished } = useStartProgress.getState();
+  const isFinished = finished || progress.done >= progress.total;
+  const same = known?.space === progress.space && known.done === progress.done && known.total === progress.total;
+  if (same && isFinished === finished) return;
+  keep({ progress, finished: isFinished });
+}
+
+export function rememberAnswer(answer: StartAnswer) {
+  const { answered } = useStartProgress.getState();
+  if (!answered.includes(answer)) keep({ answered: [...answered, answer] });
 }

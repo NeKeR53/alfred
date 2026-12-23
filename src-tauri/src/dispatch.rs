@@ -60,7 +60,17 @@ async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Va
         "ui.waiting" => {
             // Sans nom : toutes les demandes, avec le leur, pour une interface qui a perdu des événements.
             match opt_arg::<String>(&args, "name")? {
-                Some(name) => Ok(Value::Array(state.waiting_ui(&name))),
+                Some(name) => {
+                    let mut waiting = state.waiting_ui(&name);
+                    // La même lecture rend à la cloche les contenus annoncés que personne n’a ouverts (AP-113).
+                    if name == "agent:notify" {
+                        match crate::blocking::run(|| crate::pill::contents::unread(&state)) {
+                            Ok(unread) => waiting.extend(unread),
+                            Err(error) => log::warn!("Contenus annoncés non relus : {}", error.message),
+                        }
+                    }
+                    Ok(Value::Array(waiting))
+                }
                 None => Ok(json!(state.all_waiting_ui())),
             }
         }

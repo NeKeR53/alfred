@@ -396,7 +396,7 @@ async fn script(state: &Arc<AppState>, plan: &Plan, code: &str, prepared: &Prepa
             crate::code_mode::execute(state, &plan.conversation, code, input, false).await.0
         } else {
             let scope = crate::app_db::AgentScope { module: format!("pastille-{}", plan.agent), ..Default::default() };
-            crate::code_mode::execute_for_agent(state, &plan.agent, scope, code, input).await.0
+            crate::code_mode::execute_for_agent(state, &plan.agent, scope, &plan.conversation, code, input).await.0
         }
     };
     match tokio::time::timeout(MAX_DURATION, run).await {

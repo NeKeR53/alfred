@@ -636,6 +636,9 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
     if run.calls.iter().any(|call| call.starts_with("skill:")) {
         return Err(AppError::new("Une fonction de module n’a pas `api.skills` : ce script, qui lance la commande d’un skill, n’y tournerait pas. Garde-le dans ton carnet (`scripts/<nom>.ts`)."));
     }
+    if run.calls.iter().any(|call| call.starts_with(crate::code_mode::ALFRED_CALL)) {
+        return Err(AppError::new("Une fonction de module n’a pas `api.alfred` : ce script, qui lance une commande `alfred`, n’y tournerait pas. Garde-le dans ton carnet (`scripts/<nom>.ts`)."));
+    }
     if !run.ok {
         return Err(AppError::new("Seule une exécution réussie se garde : corriger le code, le relancer, puis le garder."));
     }

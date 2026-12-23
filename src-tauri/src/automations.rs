@@ -390,7 +390,7 @@ impl Step {
 pub const CAPABILITIES: &[(&str, &[&str], &[&str])] = &[
     ("ai.decide", &["text", "question", "type", "choices", "questions", "preset", "decision"], &["text"]),
     ("ai.oneShot", &["instruction", "context", "schema"], &["instruction", "schema"]),
-    ("shell.notify", &["title", "description", "tone"], &["title"]),
+    ("shell.notify", &["title", "description", "tone", "show", "openNow"], &["title"]),
 ];
 
 fn empty_object() -> Value {
@@ -1813,18 +1813,23 @@ async fn call_capability(
         // Comme `alfred notify` (AP-14) : la fenêtre principale la montre, et le système si Alfred est caché.
         "shell.notify" => {
             let title: String = args.get("title").and_then(as_text).unwrap_or_default().trim().chars().take(120).collect();
-            let body: Option<String> = args.get("description").and_then(as_text).map(|text| text.chars().take(2000).collect());
+            let body: Option<String> = args.get("description").and_then(as_text);
             let tone = args.get("tone").and_then(Value::as_str).unwrap_or("info").to_string();
             if !["info", "success", "warning", "error"].contains(&tone.as_str()) {
                 return Err(AppError::new("Ton inconnu : info, success, warning ou error."));
             }
             // AP-51 : la nouvelle d’une automatisation, Alfred la dit et la montre, au nom de son responsable.
             let owner = supervision::owner_of(automation, &supervision::trigger_owners(state));
-            crate::pill::tell::tell(
+            let shows = args.get("show").is_some_and(|show| !show.is_null());
+            let target = format!("{}{owner}", crate::pill::tell::AGENT_TARGET);
+            let show = if shows { Some(crate::pill::contents::of_shows(state, &target, &automation.name, &title, &Value::Object(args.clone()))?) } else { None };
+            let open_now = args.get("openNow").and_then(Value::as_bool).unwrap_or(false);
+            let at_once = open_now && crate::pill::may_cover().await;
+            let content = crate::pill::tell::tell(
                 state,
-                crate::pill::tell::Told { agent: &owner, title: &title, body: body.as_deref(), say: None, run: Some(&automation.id), ..Default::default() },
+                crate::pill::tell::Told { show, at_once, agent: &owner, title: &title, body: body.as_deref(), say: None, run: Some(&automation.id), ..Default::default() },
             );
-            let payload = json!({ "title": title, "body": body, "tone": tone, "source": automation.name, "told": true });
+            let payload = json!({ "title": title, "body": body, "tone": tone, "source": automation.name, "told": true, "content": content });
             let shown = state.ask_ui("agent:notify", payload, NOTIFY_WAIT).await?;
             let mut result = json!({ "shown": true, "system": shown["system"].as_bool().unwrap_or(false) });
             if let Some(error) = shown["systemError"].as_str() {

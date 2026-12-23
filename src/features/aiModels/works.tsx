@@ -3,7 +3,7 @@
  * Une ligne dit où le travail se fait, puis avec quel modèle, ou ce qui manque : un téléchargement, une clé.
  *
  * Chargement : la dernière valeur connue d’abord ; `ai.providers` et `ai.localModels` se lisent ensemble, sur ce poste.
- * Aucun appel au service en ligne avant un geste. Un travail ne change de place que si l’utilisateur le demande, et,
+ * Aucun appel au service en ligne avant un geste : sa liste de modèles se lit quand on ouvre le menu, une fois. Un travail ne change de place que si l’utilisateur le demande, et,
  * avec une nouvelle clé, seulement si elle marche. La clé ne passe que dans la commande : ni gardée, ni montrée, ni écrite.
  */
 import { Cloud, Download, KeyRound, Laptop } from "lucide-react";
@@ -50,6 +50,8 @@ import {
 /** Entrée « Autre service… » du choix du service, et « Autres modèles… » du menu. */
 const OTHER = "other";
 const MORE = "__more";
+
+const listKey = (capability: string, baseUrl: string) => `${capability}@${baseUrl}`;
 
 /** Ce que la ligne dit du travail. */
 export interface WorkText {
@@ -100,6 +102,10 @@ export function useWorks() {
   const [moving, setMoving] = useState<{ capability: string; place: string }>();
   /** Le travail dont on lit la liste des modèles en ligne. */
   const [reading, setReading] = useState<string>();
+  /** « Autres modèles… » attend cette liste : la ligne le dit, son menu est fermé. */
+  const [waiting, setWaiting] = useState<string>();
+  /** Les listes déjà lues, par travail et par adresse. Une liste muette n’y entre pas : elle se redemande. */
+  const [lists, setLists] = useState<Record<string, ModelList>>({});
   const openForm = useOpenForm();
   const t = useT();
   const p = t.aiModels.place;
@@ -208,16 +214,33 @@ export function useWorks() {
     }
   };
 
-  const moreModels = async (feature: FeatureStatus, label: string) => {
-    setReading(feature.capability);
+  /** La liste du service, lue une fois. Une liste muette ne retire rien : le modèle actuel reste, un nom se saisit. */
+  const readModels = async ({ capability, baseUrl }: FeatureStatus): Promise<ModelList> => {
+    const key = listKey(capability, baseUrl);
+    const known = lists[key];
+    if (known) return known;
+    setReading(capability);
+    const models = await listModels({ capability, mode: "remote", baseUrl }).catch(
+      (error): ModelList => ({ ok: false, models: [], message: errorMessage(error) }),
+    );
+    setReading((current) => (current === capability ? undefined : current));
+    if (models.ok) setLists((all) => ({ ...all, [key]: models }));
+    return models;
+  };
+
+  /** Un modèle pris dans le menu : essayé avant d’être rangé. Rejette si le service refuse. */
+  const takeOnline = async (feature: FeatureStatus, model: string) => {
+    if (model === feature.effectiveModel) return;
     const api = { baseUrl: feature.baseUrl, key: "" };
-    // Une liste muette ne retire rien : le nom du modèle se saisit.
-    const models = await listModels({
-      capability: feature.capability,
-      mode: "remote",
-      baseUrl: api.baseUrl,
-    }).catch((error): ModelList => ({ ok: false, models: [], message: errorMessage(error) }));
-    setReading(undefined);
+    await tryOnline(feature.capability, api, model);
+    keepFeature(await saveOnline(feature, api, model));
+  };
+
+  const moreModels = async (feature: FeatureStatus, label: string) => {
+    const api = { baseUrl: feature.baseUrl, key: "" };
+    setWaiting(feature.capability);
+    const models = await readModels(feature);
+    setWaiting(undefined);
     if (await chooseOnlineModel(openForm, feature, label, api, models)) await load();
   };
 
@@ -245,6 +268,7 @@ export function useWorks() {
         action: { id: "key", label: p.addKey, icon: listIcon(KeyRound), onPress: () => askKey(feature) },
       };
     const model = feature.effectiveModel ?? "";
+    const others = (lists[listKey(feature.capability, feature.baseUrl)]?.models ?? []).filter((id) => id !== model);
     return {
       type: "menu",
       menu: {
@@ -252,11 +276,13 @@ export function useWorks() {
         label: p.model,
         value: model,
         options: [
-          { options: [{ id: model, label: model }] },
+          { options: [model, ...(own ? others : [])].map((id) => ({ id, label: id })) },
           ...(own ? [{ options: [{ id: MORE, label: p.moreModels }] }] : []),
         ],
+        ...(own ? { onOpen: () => void readModels(feature), isLoading: reading === feature.capability } : {}),
         onChange: (id) => {
-          if (id === MORE) run(() => moreModels(feature, label));
+          if (id === MORE) return run(() => moreModels(feature, label));
+          return takeOnline(feature, id);
         },
         footerAction: { label: own ? p.changeKey : p.ownKey, onPress: () => askKey(feature) },
       },
@@ -325,7 +351,7 @@ export function useWorks() {
       ...text,
       type: "place",
       description:
-        reading === capability
+        waiting === capability
           ? p.reading
           : error && !isOnline
             ? t.aiModels.downloadFailed(error.message)
