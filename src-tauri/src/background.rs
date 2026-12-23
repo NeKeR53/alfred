@@ -21,6 +21,7 @@ use tauri_plugin_autostart::ManagerExt;
 
 use crate::error::{opt_arg, AppError, AppResult};
 use crate::i18n::tr;
+use crate::pill::home_life;
 use crate::state::AppState;
 
 /// Réglage « Garder Alfred en arrière-plan quand je ferme la fenêtre ».
@@ -130,6 +131,28 @@ fn tray_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     Ok(menu)
 }
 
+/// Montre la fenêtre principale, depuis la pastille.
+pub fn open() {
+    if let Some(app) = APP.get() {
+        reveal_main(app);
+    }
+}
+
+/// Le menu de l’icône, au pointeur, depuis cette fenêtre : Alfred vit dans la barre et son icône est partie (AP-125).
+pub fn show_menu(label: &'static str) {
+    let Some(app) = APP.get() else { return };
+    let main = app.clone();
+    let asked = app.run_on_main_thread(move || {
+        let Some(window) = main.get_webview_window(label) else { return };
+        if let Err(error) = tray_menu(&main).and_then(|menu| window.popup_menu(&menu)) {
+            log::warn!("menu d’Alfred non montré : {error}");
+        }
+    });
+    if let Err(error) = asked {
+        log::warn!("menu d’Alfred non montré : {error}");
+    }
+}
+
 /// Pose l’icône et garde l’application pour les réglages. Appelée une fois, au démarrage.
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let _ = APP.set(app.clone());
@@ -167,6 +190,11 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
 
 /// Nom de l’icône ; il s’efface pendant qu’Alfred dit lui-même ce qu’il fait.
 const TOOLTIP: &str = "Alfred";
+
+/// L’icône part quand Alfred vit dans la barre, et revient au repli (AP-125).
+pub fn show_icon(app: &AppHandle, shown: bool) {
+    crate::pill::icon::with_icon(app, move |tray| tray.set_visible(shown).ok());
+}
 
 pub fn show_tooltip(app: &AppHandle, shown: bool) {
     crate::pill::icon::with_icon(app, move |tray| tray.set_tooltip(shown.then_some(TOOLTIP)).ok());
@@ -226,13 +254,14 @@ fn set_launch_at_login(enabled: bool) -> AppResult<()> {
     result.map_err(|error| AppError::new(format!("Le démarrage avec la session n’a pas pu être changé : {error}")))
 }
 
-/// Les deux réglages ; une panne du démarrage avec la session ne cache pas l’autre réglage : elle est dite à part.
+/// Les réglages ; une panne du démarrage avec la session ne cache pas l’autre réglage : elle est dite à part.
 fn settings() -> Value {
     let (launch, error) = match launch_at_login() {
         Ok(enabled) => (Some(enabled), None),
         Err(error) => (None, Some(crate::i18n::translate(&error.message))),
     };
-    json!({ "keepOnClose": keeps_running(), "launchAtLogin": launch, "launchAtLoginError": error })
+    // Où vit Alfred (AP-125) : `null` quand ce système n’a pas ce choix.
+    json!({ "keepOnClose": keeps_running(), "launchAtLogin": launch, "launchAtLoginError": error, "home": home_life::setting() })
 }
 
 #[track_caller]
@@ -241,7 +270,7 @@ fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Conne
     state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))
 }
 
-/// `background.settings` lit les deux réglages ; `background.set` change ceux qu’il reçoit et rend leur état.
+/// `background.settings` lit les réglages ; `background.set` change ceux qu’il reçoit et rend leur état.
 /// Le système peut être lent (agent de lancement, registre) : `dispatch` traite déjà la commande hors des fils
 /// asynchrones.
 pub async fn handle(state: &AppState, command: &str, args: &Value) -> Option<AppResult<Value>> {
@@ -252,6 +281,14 @@ pub async fn handle(state: &AppState, command: &str, args: &Value) -> Option<App
     }
 }
 
+/// Où vit Alfred : sa place change tout de suite.
+pub fn apply_home(value: Option<&Value>) {
+    home_life::apply_setting(value);
+    if let Some(app) = APP.get() {
+        home_life::start(app);
+    }
+}
+
 fn set(state: &AppState, args: &Value) -> AppResult<Value> {
     if let Some(keep) = opt_arg::<bool>(args, "keepOnClose")? {
         crate::app_db::set_setting(&*lock_db(state)?, KEEP_SETTING, &Value::Bool(keep))?;
@@ -259,6 +296,11 @@ fn set(state: &AppState, args: &Value) -> AppResult<Value> {
     }
     if let Some(launch) = opt_arg::<bool>(args, "launchAtLogin")? {
         set_launch_at_login(launch)?;
+    }
+    if let Some(home) = opt_arg::<String>(args, "home")? {
+        let home = Value::String(home);
+        crate::app_db::set_setting(&*lock_db(state)?, home_life::SETTING, &home)?;
+        apply_home(Some(&home));
     }
     Ok(settings())
 }

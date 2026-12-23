@@ -21,7 +21,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowThreadProcessId, IsWindowVisible, SetWindowPos, GW_HWNDPREV, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
 };
 
-use super::{Bar, Rect, Side};
+use super::super::home::Button;
+use super::{Bar, Buttons, Glance, Rect, Side};
 
 /// La fenêtre de la pastille : la ronde la relit 25 fois par seconde sans passer par le fil principal.
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
@@ -83,8 +84,7 @@ fn program_of(window: HWND) -> (u32, String) {
 fn taskbar(monitor: HMONITOR) -> Option<(HWND, bool)> {
     // SAFETY : recherches de fenêtres par classe, sans effet.
     unsafe {
-        let main = FindWindowW(wide("Shell_TrayWnd").as_ptr(), std::ptr::null());
-        if !main.is_null() && MonitorFromWindow(main, MONITOR_DEFAULTTONEAREST) == monitor {
+        if let Some(main) = main_bar().filter(|main| MonitorFromWindow(*main, MONITOR_DEFAULTTONEAREST) == monitor) {
             return Some((main, true));
         }
         let class = wide("Shell_SecondaryTrayWnd");
@@ -98,6 +98,116 @@ fn taskbar(monitor: HMONITOR) -> Option<(HWND, bool)> {
                 return Some((other, false));
             }
         }
+    }
+}
+
+/// La barre principale : elle porte l’heure, et Alfred quand il y vit.
+fn main_bar() -> Option<HWND> {
+    // SAFETY : recherche d’une fenêtre par classe, sans effet.
+    let found = unsafe { FindWindowW(wide("Shell_TrayWnd").as_ptr(), std::ptr::null()) };
+    (!found.is_null()).then_some(found)
+}
+
+/// L’écran et son échelle.
+fn monitor_area(monitor: HMONITOR) -> Option<(Rect, f64)> {
+    // SAFETY : la structure a sa taille, et ne sert que si l’appel a réussi.
+    unsafe {
+        let mut info: MONITORINFO = std::mem::zeroed();
+        info.cbSize = size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(monitor, &mut info) == 0 {
+            return None;
+        }
+        let (mut dpi, mut same) = (96, 96);
+        GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut same);
+        Some((area(&info.rcMonitor), f64::from(dpi.max(96)) / 96.0))
+    }
+}
+
+/// Ce qui se voit d’une barre horizontale. Masquée automatiquement, elle laisse deux pixels : 0.
+fn seen(bar: &Rect, screen: &Rect, scale: f64) -> f64 {
+    let shown = bar.bottom().min(screen.bottom()) - bar.y.max(screen.y);
+    if shown > 20.0 * scale {
+        shown
+    } else {
+        0.0
+    }
+}
+
+/// La barre principale d’un coup d’œil, sans lire ses boutons (AP-125).
+pub fn glance() -> Option<Glance> {
+    let window = main_bar()?;
+    let bar = rect_of(window)?;
+    // SAFETY : lectures sans effet.
+    let (monitor, front) = unsafe { (MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), GetForegroundWindow()) };
+    let (screen, scale) = monitor_area(monitor)?;
+    let hidden = bar.width > bar.height && seen(&bar, &screen, scale) == 0.0;
+    Some(Glance { screen, bar, scale, centered: centered(), covered: hidden || covered(&screen), front: front as isize })
+}
+
+/// Démarrer est-il au centre ? Windows 11 le met là tant que l’utilisateur n’a rien choisi ; avant, il est à gauche.
+fn centered() -> bool {
+    use winreg::enums::HKEY_CURRENT_USER;
+    let chosen = winreg::RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced")
+        .and_then(|bar| bar.get_value::<u32, _>("TaskbarAl"));
+    chosen.map_or(true, |side| side != 0)
+}
+
+/// Les boutons de la barre principale et la zone de l’heure. Peut attendre Windows : à appeler sur un fil à part.
+pub fn buttons() -> Buttons {
+    let bar = main_bar().ok_or("barre des tâches introuvable")?;
+    // SAFETY : recherche d’une fenêtre fille, sans effet.
+    let clock = rect_of(unsafe { FindWindowExW(bar, std::ptr::null_mut(), wide("TrayNotifyWnd").as_ptr(), std::ptr::null()) });
+    if !crate::voice::elsewhere::keep_com_open() {
+        return Err("COM de Windows indisponible".into());
+    }
+    let buttons = all_buttons(bar).map_err(|error| format!("UI Automation : {error}"))?;
+    Ok((buttons, clock))
+}
+
+/// Tous les boutons de la barre, en une seule demande à Explorer : nom technique, classe et rectangle.
+fn all_buttons(bar: HWND) -> windows::core::Result<Vec<Button>> {
+    use windows::core::Interface;
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation8, IUIAutomation, IUIAutomation2, TreeScope_Descendants, UIA_AutomationIdPropertyId, UIA_BoundingRectanglePropertyId,
+        UIA_ButtonControlTypeId, UIA_ClassNamePropertyId, UIA_ControlTypePropertyId,
+    };
+    /// Explorer ne répond pas : la lecture échoue d’elle-même.
+    const WAIT_MS: u32 = 1500;
+    // SAFETY : COM reste ouvert pour la vie d’Alfred.
+    unsafe {
+        let automation: IUIAutomation = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)?;
+        if let Ok(patient) = automation.cast::<IUIAutomation2>() {
+            let _ = patient.SetConnectionTimeout(WAIT_MS);
+            let _ = patient.SetTransactionTimeout(WAIT_MS);
+        }
+        let bar = automation.ElementFromHandle(windows::Win32::Foundation::HWND(bar))?;
+        let wanted = automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_ButtonControlTypeId.0))?;
+        let kept = automation.CreateCacheRequest()?;
+        for property in [UIA_AutomationIdPropertyId, UIA_ClassNamePropertyId, UIA_BoundingRectanglePropertyId] {
+            kept.AddProperty(property)?;
+        }
+        let found = bar.FindAllBuildCache(TreeScope_Descendants, &wanted, &kept)?;
+        let mut buttons = Vec::new();
+        for index in 0..found.Length()? {
+            let element = found.GetElement(index)?;
+            // Un bouton qui disparaît pendant la lecture ne fait pas échouer les autres.
+            let Ok(at) = element.CachedBoundingRectangle() else { continue };
+            let text = |read: windows::core::Result<windows::core::BSTR>| read.map(|text| text.to_string()).unwrap_or_default();
+            buttons.push(Button {
+                id: text(element.CachedAutomationId()),
+                class: text(element.CachedClassName()),
+                at: Rect {
+                    x: f64::from(at.left),
+                    y: f64::from(at.top),
+                    width: f64::from(at.right - at.left),
+                    height: f64::from(at.bottom - at.top),
+                },
+            });
+        }
+        Ok(buttons)
     }
 }
 
@@ -141,32 +251,27 @@ pub fn full_screen(_app: &AppHandle) -> bool {
 
 /// `fresh` : la pastille s’ouvre, la place libre se relit ; sinon la dernière connue suffit.
 pub fn read(app: &AppHandle, fresh: bool) -> Option<Bar> {
+    // Chez lui dans la barre (AP-125), il y reste : sur l’écran principal, où que soit la souris.
+    let spot = crate::pill::home_life::spot();
+    let at_home = spot.and_then(|_| main_bar());
     let mut at = POINT { x: 0, y: 0 };
-    // SAFETY : chaque structure a sa taille, et ne sert que si l’appel a réussi.
-    let (monitor, screen, dpi) = unsafe {
+    // SAFETY : lectures sans effet.
+    let monitor = unsafe {
         GetCursorPos(&mut at);
-        let monitor = MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST);
-        let mut info: MONITORINFO = std::mem::zeroed();
-        info.cbSize = size_of::<MONITORINFO>() as u32;
-        if GetMonitorInfoW(monitor, &mut info) == 0 {
-            return None;
-        }
-        let (mut dpi, mut same) = (96, 96);
-        GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut same);
-        (monitor, area(&info.rcMonitor), dpi)
+        at_home.map_or_else(|| MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), |bar| MonitorFromWindow(bar, MONITOR_DEFAULTTONEAREST))
     };
-    let scale = f64::from(dpi.max(96)) / 96.0;
+    let (screen, scale) = monitor_area(monitor)?;
+    let mut home = None;
     let found = taskbar(monitor).and_then(|(window, main)| rect_of(window).map(|rect| (window, main, rect)));
     let (mut side, mut thickness, mut icon, mut free) = (Side::Bottom, 0.0, None, screen.x);
     // Une barre posée sur un côté (Windows 10) n’a pas de place pour une phrase : Alfred parle dans le coin.
     if let Some((window, main, rect)) = found.filter(|(_, _, rect)| rect.width > rect.height) {
         side = if rect.y <= screen.y && rect.bottom() < screen.bottom() { Side::Top } else { Side::Bottom };
-        let shown = rect.bottom().min(screen.bottom()) - rect.y.max(screen.y);
-        // Masquée automatiquement, la barre laisse deux pixels.
-        if shown > 20.0 * scale && !covered(&screen) {
-            thickness = shown;
+        if !covered(&screen) {
+            thickness = seen(&rect, &screen, scale);
         }
-        if main && thickness > 0.0 {
+        home = spot.filter(|_| main && thickness > 0.0);
+        if main && thickness > 0.0 && home.is_none() {
             icon = crate::background::icon_center(app).filter(|_| super::super::promotion::visible());
         }
         if icon.is_some() {
@@ -177,7 +282,7 @@ pub fn read(app: &AppHandle, fresh: bool) -> Option<Bar> {
             }
         }
     }
-    Some(Bar { screen, scale, side, thickness, icon, free, refused: UNDER.load(Ordering::Relaxed) >= REFUSED || system_panel() })
+    Some(Bar { screen, scale, side, thickness, icon, free, refused: UNDER.load(Ordering::Relaxed) >= REFUSED || system_panel(), home })
 }
 
 /// Où finissent les boutons de la barre : UI Automation le dit ; sinon, une barre centrée se devine par symétrie.
