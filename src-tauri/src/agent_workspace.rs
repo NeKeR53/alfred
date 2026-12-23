@@ -110,12 +110,14 @@ fn parse_changed_files(output: &str) -> Vec<GitChangedFile> {
         if entry.len() < 4 || files.len() >= MAX_GIT_CHANGED_FILES {
             break;
         }
-        let (code, path) = entry.split_at(3);
+        // Une entrée d’une autre forme ne se coupe pas au milieu d’un caractère.
+        let Some((code, path)) = entry.split_at_checked(3) else { continue };
         let state = match code.trim() {
             "??" => "nouveau",
-            code if code.contains('R') => {
+            // Une copie (`status.renames = copies` dans la configuration de git) donne aussi son fichier d’origine.
+            code if code.contains(['R', 'C']) => {
                 entries.next();
-                "renommé"
+                if code.contains('R') { "renommé" } else { "ajouté" }
             }
             code if code.contains('D') => "supprimé",
             code if code.contains('A') => "ajouté",
@@ -339,6 +341,14 @@ mod tests {
             .output()
             .unwrap();
         assert!(status.status.success(), "{}", String::from_utf8_lossy(&status.stderr));
+    }
+
+    /// Le fichier d’origine d’une copie était lu comme une entrée, et coupé au milieu d’une lettre accentuée.
+    #[test]
+    fn une_copie_donne_son_origine_sans_couper_une_lettre() {
+        let files = parse_changed_files("C  copie.txt\0abétat.txt\0 M suite.txt\0");
+        assert_eq!(files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(), ["copie.txt", "suite.txt"]);
+        assert!(parse_changed_files("abétat.txt\0").is_empty());
     }
 
     #[test]
