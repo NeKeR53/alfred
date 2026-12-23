@@ -1,7 +1,9 @@
 //! Base SQLite de l’espace. Chaque module y a ses propres tables, préfixées par son identifiant ; il les crée par des
 //! fichiers de migration versionnés avec lui, et ses pages et fonctions ne peuvent lire et écrire que celles-là.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
@@ -15,6 +17,8 @@ use crate::space::{valid_id, Space, LOCAL_DIR};
 use crate::state::AppState;
 
 const MAX_ROWS: usize = 5_000;
+/// Opérations de SQLite entre deux contrôles d’une requête suivie : quelques dixièmes de milliseconde de calcul.
+const WATCH_EVERY: i32 = 10_000;
 /// Préfixe des tables et des déclencheurs qu’Alfred gère lui-même dans la base de l’espace.
 pub const ALFRED_PREFIX: &str = "_alfred_";
 
@@ -143,6 +147,8 @@ fn sql_error(error: rusqlite::Error, module: &str) -> AppError {
             "Requête refusée : le module « {module} » n’accède qu’à ses propres tables, dont le nom commence par « {} ». La structure se modifie par un fichier de migration, pas depuis une page.",
             table_prefix(module)
         ))
+    } else if error.sqlite_error_code() == Some(rusqlite::ErrorCode::OperationInterrupted) {
+        AppError::new("La requête durait trop longtemps : elle a été arrêtée, et rien n’a été modifié. Ajouter un filtre, une clause LIMIT ou un index.")
     } else {
         AppError::new(format!("Erreur SQL : {text}"))
     }
@@ -191,6 +197,44 @@ pub fn run(space: &Space, module: &str, sql: &str, parameters: &[SqlValue], writ
 
 /// Comme `run`, en nommant l’auteur des écritures pour l’historique (« page:module/page », « agent »…).
 pub fn run_as(space: &Space, module: &str, actor: &str, sql: &str, parameters: &[SqlValue], write: bool) -> AppResult<Value> {
+    execute(space, module, actor, sql, parameters, write, None)
+}
+
+/// Une requête écrite par une page, une fonction ou un agent.
+pub struct Request {
+    pub module: String,
+    pub actor: String,
+    pub sql: String,
+    pub parameters: Vec<SqlValue>,
+    pub write: bool,
+    /// Durée au-delà de laquelle Alfred l’arrête. `None` : jamais, c’est à l’appelant d’abandonner.
+    pub limit: Option<Duration>,
+}
+
+/// Comme `run_as`, mais la requête s’arrête quand son appelant l’abandonne ou qu’elle dépasse sa durée. Sans cela, une
+/// requête sans fin gardait la base verrouillée et un cœur du processeur jusqu’à la fermeture d’Alfred.
+pub async fn run_watched(space: Space, request: Request) -> AppResult<Value> {
+    /// Abandonnée avec le futur de l’appelant : la requête, elle, tourne sur son fil.
+    struct Abandoned(Arc<AtomicBool>);
+    impl Drop for Abandoned {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+    let abandoned = Abandoned(Arc::default());
+    let stop = abandoned.0.clone();
+    let work = move || {
+        let deadline = request.limit.map(|limit| Instant::now() + limit);
+        let watch = Box::new(move || stop.load(Ordering::Relaxed) || deadline.is_some_and(|end| Instant::now() >= end));
+        execute(&space, &request.module, &request.actor, &request.sql, &request.parameters, request.write, Some(watch))
+    };
+    tokio::task::spawn_blocking(work).await.map_err(|_| AppError::new("La requête s’est arrêtée sans réponse."))?
+}
+
+/// Dit si la requête doit s’arrêter.
+type Watch = Box<dyn FnMut() -> bool + Send>;
+
+fn execute(space: &Space, module: &str, actor: &str, sql: &str, parameters: &[SqlValue], write: bool, watch: Option<Watch>) -> AppResult<Value> {
     if !valid_id(module) {
         return Err(AppError::new("Module inconnu."));
     }
@@ -198,6 +242,7 @@ pub fn run_as(space: &Space, module: &str, actor: &str, sql: &str, parameters: &
     let db = open(space)?;
     set_actor(&db, actor)?;
     restrict(&db, space, module, Scope::Data);
+    db.progress_handler(WATCH_EVERY, watch);
     let mut statement = db.prepare(sql).map_err(|error| sql_error(error, module))?;
     if statement.readonly() || statement.column_count() > 0 {
         if !statement.readonly() && !write {
@@ -484,11 +529,25 @@ pub fn drop_module(space: &Space, module: &str) -> AppResult<()> {
 
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
     Some(match command {
-        "frame.db.query" | "frame.db.execute" => (|| {
-            let subject: Subject = arg(args, "subject")?;
-            let sql: String = arg(args, "sql")?;
-            run_as(&state.space()?, &subject.module, &subject.key(), &sql, &bind(args), command == "frame.db.execute")
-        })(),
+        "frame.db.query" | "frame.db.execute" => {
+            let request = || {
+                let subject: Subject = arg(args, "subject")?;
+                let request = Request {
+                    actor: subject.key(),
+                    module: subject.module,
+                    sql: arg(args, "sql")?,
+                    parameters: bind(args),
+                    write: command == "frame.db.execute",
+                    // Une page fermée n’abandonne pas ses appels. La durée est celle d’une fonction entière.
+                    limit: Some(crate::scripts::TIMEOUT),
+                };
+                Ok((state.space()?, request))
+            };
+            match request() {
+                Ok((space, request)) => run_watched(space, request).await,
+                Err(error) => Err(error),
+            }
+        }
         "db.schema" => (|| {
             let module: Option<String> = opt_arg(args, "module")?;
             schema(&state.space()?, module.as_deref())
@@ -507,6 +566,36 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 mod tests {
     use super::*;
     use crate::space::{PlaceTarget, Space};
+
+    /// Une page fermée n’abandonne pas ses appels : une requête sans fin s’arrête alors à sa durée limite. Elle n’a rien
+    /// écrit, le dit, et la base est rendue.
+    #[tokio::test]
+    async fn an_endless_statement_stops_at_its_limit_and_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let space = Space::open_or_create(dir.path(), Some("Test")).unwrap();
+        space.place_page("Liste", None, "", &PlaceTarget::Menu { label: "Notes".into(), icon: None, color: None, hidden_by_default: false }, None).unwrap();
+        let migrations = space.module_dir("notes").join("migrations");
+        std::fs::create_dir_all(&migrations).unwrap();
+        std::fs::write(migrations.join("0001.sql"), "CREATE TABLE notes_notes (id INTEGER PRIMARY KEY, n INTEGER);").unwrap();
+        let ask = |sql: &str, limit| {
+            let request = Request {
+                module: "notes".into(),
+                actor: "page:notes/liste".into(),
+                sql: sql.into(),
+                parameters: Vec::new(),
+                write: true,
+                limit: Some(limit),
+            };
+            run_watched(space.clone(), request)
+        };
+        // Écrit 1 000 lignes, puis cherche sans fin la suivante.
+        let endless = "INSERT INTO notes_notes (n) WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s) SELECT i FROM s WHERE i <= 1000";
+        let stopped = ask(endless, Duration::from_millis(200)).await.unwrap_err();
+        assert!(stopped.message.contains("trop longtemps"), "{}", stopped.message);
+        let left = ask("SELECT count(*) AS n FROM notes_notes", Duration::from_secs(30)).await.unwrap();
+        assert_eq!(left, json!([{ "n": 0 }]));
+        ask("INSERT INTO notes_notes (n) VALUES (1)", Duration::from_secs(30)).await.unwrap();
+    }
 
     /// Une migration réécrite après application (cas d’un module recréé après une annulation) n’est plus ignorée
     /// en silence : `check` la signale, et elle redevient muette quand son contenu d’origine revient.

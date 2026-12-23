@@ -2797,7 +2797,9 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                         .collect()
                 })
                 .unwrap_or_default();
-            space_db::run_as(&space, &module, "agent", &sql, &parameters, true)
+            // Sans durée limite : le harnais décide. Sa commande abandonnée, la requête s’arrête avec elle.
+            let request = space_db::Request { module, actor: "agent".into(), sql, parameters, write: true, limit: None };
+            space_db::run_watched(space, request).await
         }
         "wait_for_event" => {
             let watch = crate::agents::watches::create(state, conversation, args)?;
