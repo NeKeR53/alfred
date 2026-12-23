@@ -34,7 +34,7 @@ pub struct Damaged {
 }
 
 /// Base ouverte, à jour, et dont les réglages se lisent.
-fn ready(path: &Path) -> AppResult<Connection> {
+pub fn ready(path: &Path) -> AppResult<Connection> {
     let db = Connection::open(path)?;
     migrate(&db)?;
     let mut settings = db.prepare("SELECT value FROM settings")?;

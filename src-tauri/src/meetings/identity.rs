@@ -15,11 +15,12 @@
 //! **Les empreintes** servent pendant la réunion. À la fin du traitement elles s’effacent ([`drop_prints`]) ; il ne reste
 //! que les voix que l’utilisateur a accepté de garder (`meeting_voices`). Une nouvelle séparation rend alors les noms par
 //! les moments où chacun parle ([`heirs_by_time`]) : le son n’a pas changé. Celles des réunions d’avant s’effacent une fois
-//! ([`erase_old_prints`]).
+//! ([`erase_old_prints`]). Leurs octets quittent aussi le fichier de la base ([`super::scrub`]).
 
 use rusqlite::{params, Connection, OptionalExtension};
 
 use super::providers::{Diarization, Turn};
+use super::scrub;
 use super::store::{self, Span};
 use crate::error::{AppError, AppResult};
 
@@ -555,11 +556,20 @@ pub fn will_drop_prints(db: &Connection, meeting: &str) -> AppResult<()> {
     Ok(())
 }
 
-/// Efface pour de bon : les octets d’une empreinte ne restent pas dans les pages libres de la base.
-fn erase(db: &Connection, work: impl FnOnce(&Connection) -> AppResult<usize>) -> AppResult<usize> {
+/// Efface d’un bloc, et marque le fichier de la base à nettoyer ([`scrub`]) : tout est écrit, ou rien. `secure_delete` met
+/// déjà des zéros sur la valeur effacée ; ses copies plus anciennes partent au nettoyage, que l’appelant lance
+/// ([`scrub::later`]).
+pub fn erase<T>(db: &Connection, work: impl FnOnce(&Connection) -> AppResult<T>) -> AppResult<T> {
     let secure = |on: bool| db.query_row(&format!("PRAGMA secure_delete = {}", if on { "ON" } else { "OFF" }), [], |_| Ok(()));
+    let all = || {
+        let tx = db.unchecked_transaction()?;
+        let done = work(&tx)?;
+        scrub::mark(&tx)?;
+        tx.commit()?;
+        Ok(done)
+    };
     secure(true)?;
-    let done = work(db);
+    let done = all();
     secure(false)?;
     done
 }
@@ -567,43 +577,38 @@ fn erase(db: &Connection, work: impl FnOnce(&Connection) -> AppResult<usize>) ->
 /// Le traitement est fini : efface les empreintes de la réunion. Celles d’une réunion d’avant ne changent pas ici
 /// ([`erase_old_prints`]).
 pub fn drop_prints(db: &Connection, meeting: &str) -> AppResult<()> {
-    erase(db, |db| {
-        Ok(db.execute(
+    erase(db, |tx| {
+        tx.execute(
             "UPDATE meeting_speakers SET embedding = NULL WHERE meeting = ?1 AND embedding IS NOT NULL AND (SELECT drops_prints FROM meetings WHERE id = ?1) = 1",
             params![meeting],
-        )?)
-    })?;
-    Ok(())
+        )?;
+        Ok(())
+    })
 }
 
 /// Les réunions d’avant gardaient l’empreinte de chacun sans le dire. Alexandre a demandé de les effacer (2026-12-23). Une
 /// seule fois, d’un bloc : coupé au milieu, rien n’est fait et le démarrage suivant recommence. Les voix gardées exprès
 /// (`meeting_voices`), les textes, les noms et le son ne changent pas. Une copie de la base remise en place les rapporte :
-/// l’effacement repart alors avec elle. Rend le nombre d’empreintes effacées ; `None` : déjà fait.
-pub fn erase_old_prints(db: &mut Connection) -> AppResult<Option<usize>> {
-    const DONE: &str = "meetings.oldPrintsErased";
-    if crate::app_db::get_setting(db, DONE)?.is_some() {
+/// l’effacement repart alors avec elle. Rend le nombre d’empreintes effacées ; `None` : déjà fait, fichier compris. C’est
+/// le nettoyage du fichier qui le dit fait ([`scrub::OLD_DONE`]).
+pub fn erase_old_prints(db: &Connection) -> AppResult<Option<usize>> {
+    if crate::app_db::get_setting(db, scrub::OLD_DONE)?.is_some() {
         return Ok(None);
     }
-    let erased = erase(db, |db| {
-        let tx = db.unchecked_transaction()?;
+    let erased = erase(db, |tx| {
         let erased = tx.execute(
             "UPDATE meeting_speakers SET embedding = NULL WHERE embedding IS NOT NULL AND meeting IN (SELECT id FROM meetings WHERE drops_prints = 0)",
             [],
         )?;
-        tx.execute("UPDATE meetings SET drops_prints = 1", [])?;
-        crate::app_db::set_setting(&tx, DONE, &serde_json::json!(crate::app_db::now()))?;
-        tx.commit()?;
+        tx.execute("UPDATE meetings SET drops_prints = 1 WHERE drops_prints = 0", [])?;
         Ok(erased)
     })?;
-    // Le journal de la base garde encore les anciennes pages ; occupé, il se vide au prochain passage de SQLite.
-    db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
     Ok(Some(erased))
 }
 
 /// « Oublier Paul » : ses empreintes partent aussi de toutes les réunions, reconnues par sa voix ou par son nom. Son nom
-/// reste écrit.
-pub fn forget_prints(db: &Connection, voice: &str, name: &str) -> AppResult<usize> {
+/// reste écrit. À appeler dans [`erase`].
+pub fn forget_prints(db: &Connection, voice: &str, name: &str) -> AppResult<()> {
     let theirs: Vec<(String, i64)> = {
         let mut statement = db.prepare("SELECT meeting, speaker, voice, name FROM meeting_speakers WHERE embedding IS NOT NULL")?;
         let rows = statement
@@ -614,12 +619,10 @@ pub fn forget_prints(db: &Connection, voice: &str, name: &str) -> AppResult<usiz
             .map(|(meeting, speaker, ..)| (meeting, speaker))
             .collect()
     };
-    erase(db, |db| {
-        for (meeting, speaker) in &theirs {
-            db.execute("UPDATE meeting_speakers SET embedding = NULL WHERE meeting = ?1 AND speaker = ?2", params![meeting, speaker])?;
-        }
-        Ok(theirs.len())
-    })
+    for (meeting, speaker) in &theirs {
+        db.execute("UPDATE meeting_speakers SET embedding = NULL WHERE meeting = ?1 AND speaker = ?2", params![meeting, speaker])?;
+    }
+    Ok(())
 }
 
 /// La voix demandée par cette marque est gardée.

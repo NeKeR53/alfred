@@ -433,15 +433,15 @@ pub fn get(db: &Connection, id: &str) -> AppResult<Value> {
     db.query_row(&format!("{SELECT} WHERE id = ?1"), params![id], meeting_row).optional()?.ok_or_else(not_found)
 }
 
-pub fn delete(db: &mut Connection, id: &str) -> AppResult<()> {
-    let tx = db.transaction()?;
-    for table in ["meeting_segments", "meeting_speakers", "meeting_search"] {
-        tx.execute(&format!("DELETE FROM {table} WHERE meeting = ?1"), params![id])?;
-    }
-    super::identity::delete(&tx, id)?;
-    tx.execute("DELETE FROM meetings WHERE id = ?1", params![id])?;
-    tx.commit()?;
-    Ok(())
+pub fn delete(db: &Connection, id: &str) -> AppResult<()> {
+    super::identity::erase(db, |tx| {
+        for table in ["meeting_segments", "meeting_speakers", "meeting_search"] {
+            tx.execute(&format!("DELETE FROM {table} WHERE meeting = ?1"), params![id])?;
+        }
+        super::identity::delete(tx, id)?;
+        tx.execute("DELETE FROM meetings WHERE id = ?1", params![id])?;
+        Ok(())
+    })
 }
 
 /// Recherche plein texte dans les titres, transcriptions et comptes rendus. Rend les passages trouvés, réunion par
@@ -556,11 +556,13 @@ pub fn rename_voice(db: &Connection, voice: &str, name: &str) -> AppResult<()> {
 /// partent aussi des réunions passées.
 pub fn forget_voice(db: &Connection, id: &str) -> AppResult<()> {
     let name: Option<String> = db.query_row("SELECT name FROM meeting_voices WHERE id = ?1", params![id], |row| row.get(0)).optional()?;
-    super::identity::forget_prints(db, id, name.as_deref().unwrap_or_default())?;
-    db.execute("DELETE FROM meeting_voices WHERE id = ?1", params![id])?;
-    db.execute("UPDATE meeting_speakers SET voice = NULL WHERE voice = ?1", params![id])?;
-    db.execute("UPDATE meeting_marks SET voice = NULL, remember = 0 WHERE voice = ?1", params![id])?;
-    Ok(())
+    super::identity::erase(db, |tx| {
+        super::identity::forget_prints(tx, id, name.as_deref().unwrap_or_default())?;
+        tx.execute("DELETE FROM meeting_voices WHERE id = ?1", params![id])?;
+        tx.execute("UPDATE meeting_speakers SET voice = NULL WHERE voice = ?1", params![id])?;
+        tx.execute("UPDATE meeting_marks SET voice = NULL, remember = 0 WHERE voice = ?1", params![id])?;
+        Ok(())
+    })
 }
 
 #[cfg(test)]
@@ -569,7 +571,7 @@ mod tests {
 
     fn db() -> Connection {
         let db = Connection::open_in_memory().unwrap();
-        migrate(&db).unwrap();
+        crate::app_db::migrate(&db).unwrap();
         db
     }
 
@@ -615,7 +617,7 @@ mod tests {
         assert_eq!(search(&db, "Marie", 10).unwrap().len(), 1);
         rename(&db, "r1", "Comité budget").unwrap();
         assert_eq!(search(&db, "comité", 10).unwrap()[0]["kind"], "title");
-        delete(&mut db, "r1").unwrap();
+        delete(&db, "r1").unwrap();
         assert!(search(&db, "budget", 10).unwrap().is_empty());
         assert!(get(&db, "r1").is_err());
     }
