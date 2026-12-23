@@ -101,6 +101,7 @@ function buildGroups(
         id: page.reference,
         label: page.title,
         icon: <FileText size={16} aria-hidden="true" />,
+        hue: "steel" as const,
         sections: [],
       })),
     });

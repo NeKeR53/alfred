@@ -14,20 +14,23 @@ import { useSecretModelsSection } from "../aiModels/secretSettings";
 import { usePalette } from "../palette/store";
 import { useProfileSection } from "../profile/ProfileSettings";
 import { useRosterSection } from "../roster/RosterSettings";
-import { useAppearanceSections } from "../space/AppearanceSettings";
+import { THEME_WINDOW, useAppearanceSections } from "../space/AppearanceSettings";
 import { useBackupsRubric as useBackupsOf, useTransferSections as useTransferOf } from "../space/BackupsSection";
 
 const visible = (section: SettingsSection): SettingsSection => ({ ...section, advanced: false });
 
+/** Les thèmes personnels, et la fenêtre du thème ouvert. */
+const THEME_SECTIONS = ["themes", THEME_WINDOW];
+
 /** Apparence : langue, mode, thème, densité, accent, taille du texte. Les thèmes personnels ont leur rubrique. */
 export function useAppearanceRubric(): SettingsSection[] {
-  return useAppearanceSections().filter((section) => section.id !== "themes");
+  return useAppearanceSections().filter((section) => !THEME_SECTIONS.includes(section.id));
 }
 
 /** Thèmes personnels (Avancé) : les fichiers de thème gardés sur cet ordinateur. */
 export function useThemesRubric(): SettingsSection[] {
   return useAppearanceSections()
-    .filter((section) => section.id === "themes")
+    .filter((section) => THEME_SECTIONS.includes(section.id))
     .map(visible);
 }
 

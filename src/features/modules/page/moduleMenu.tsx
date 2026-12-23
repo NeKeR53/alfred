@@ -185,7 +185,8 @@ export function useModuleMenu(): ModuleMenu {
   const openedUpdate =
     opened?.kind === "update" ? updates.find((update) => update.module === opened.module) : undefined;
   const close = () => setOpened(null);
-  const dialogs = (
+  // Fermées, rien du tout : la page ne monte pas de place pour elles.
+  const dialogs = opened ? (
     <>
       {openedUpdate ? (
         <UpdateDialog
@@ -281,7 +282,7 @@ export function useModuleMenu(): ModuleMenu {
         />
       ) : null}
     </>
-  );
+  ) : null;
 
   return {
     primary,
