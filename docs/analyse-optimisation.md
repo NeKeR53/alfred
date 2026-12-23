@@ -38,3 +38,34 @@ Parakeet Ultra tant que Cohere nano n’accepte pas la liste de noms ; le propos
 - En ligne (prix de blogs tiers, à vérifier) : environ 0,2 à 0,4 € par heure. Tout le son part chez l’éditeur. Non mesuré.
 
 **Non vérifié.** Windows, Vulkan, une vraie visio, une réunion de plus de 8 minutes, d’autres langues que le français.
+
+## 2. Recherche par le sens
+
+Banc gardé dans le dépôt : `docs/bancs/recherche.json`, 94 documents inventés et 69 questions, dont 6 sans réponse. Il se
+lance avec `ALFRED_E5_DIR=<dossier du modèle> cargo test --lib banc_ -- --ignored --nocapture`.
+Les trois nombres : bon document premier, dans les 3 premiers, dans les 10 premiers.
+
+| Ce qui change pour lui | Aujourd’hui (mesuré) | Proposé (mesuré) | Effort | Risque |
+|---|---|---|---|---|
+| Une question n’attend plus l’indexation, sans carte graphique | Jusqu’à la fin d’un lot de 32 : environ 8 s à 4 passages/s, 27 s sur Mac chargé | Au plus une part de 800 caractères | **Codé** | Aucun trouvé |
+| Comparaison plus rapide (23 131 passages) | 69 à 176 ms | 40 ms, mêmes résultats | **Codé** | Aucun trouvé |
+| Meilleur modèle, et beaucoup plus léger | bge-m3 : 75, 87, 94 % ; avec 800 documents parasites 76, 87, 92 %. 2 270 Mo à télécharger | EmbeddingGemma 300M : 89, 95, 98 % ; 84, 94, 95 %. 334 Mo | Moyen | Index à refaire ; licence Gemma à accepter |
+| Le même modèle sur processeur seul | 4 passages/s, question 76 ms, 2,6 Go de mémoire | 11 passages/s, question 18 ms, 0,8 Go | Compris | Mesuré sur Mac, pas sur Windows |
+| Un long texte se retrouve par sa fin | 0 sur 3 : seuls les 512 premiers jetons sont lus | 3 sur 3 avec des passages de 400 à 1 800 caractères ; textes courts inchangés | Moyen | Plusieurs vecteurs par ligne ; seules les lignes longues sont à recalculer |
+| Alfred peut dire « rien trouvé » | Impossible : une question sans réponse note jusqu’à 0,55, une bonne réponse sur deux moins de 0,57 | EmbeddingGemma : 0,18 à 0,29 sans réponse ; neuf bonnes réponses sur dix au-dessus de 0,34 | Faible, après le modèle | Seuil à vérifier sur ses vrais documents |
+
+**Recommandation.** Changer de modèle et découper les longs textes en même temps : l’index se refait une seule fois. C’est
+le plus gros gain de l’étape pour un poste Windows sans carte puissante.
+
+**Écarté, avec mesure.**
+- Recherche mixte, mots et sens par fusion des rangs : 63, 81, 97 % contre 75, 87, 94 %. Même conclusion que le 2026-12-08.
+- Qwen3-Embedding 0,6B : 73, 84, 90 % avec les parasites, moins bon sur les références exactes.
+- Vecteurs réduits à 256 nombres : 75, 90, 94 %. On perd presque tout le gain du modèle.
+- Reclassement par un second modèle : déjà mesuré à 2 s par question. Pas remesuré.
+
+**Déjà bon, ne pas toucher.** Les références exactes (numéros, codes, noms) : 12 sur 12 avec le modèle actuel.
+
+**À savoir.** La recherche par mots exige que tous les mots soient présents. Une vraie phrase n’y trouve rien : 0 sur 48.
+Accepter « au moins un mot » donne 31 % en tête. Cela change le sens de la recherche pour les modules : à décider, pas codé.
+
+**Non vérifié.** Windows, Vulkan, ses vrais documents, les filtres d’un module, la fraîcheur pendant une grosse indexation.
