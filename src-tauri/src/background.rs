@@ -138,7 +138,7 @@ pub fn open() {
     }
 }
 
-/// Le menu de l’icône, au pointeur, depuis cette fenêtre : Alfred vit dans la barre et son icône est partie (AP-125).
+/// Le menu de l’icône, au pointeur, depuis cette fenêtre : Alfred vit dans la barre et son icône est partie (AP-126).
 pub fn show_menu(label: &'static str) {
     let Some(app) = APP.get() else { return };
     let main = app.clone();
@@ -191,7 +191,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
 /// Nom de l’icône ; il s’efface pendant qu’Alfred dit lui-même ce qu’il fait.
 const TOOLTIP: &str = "Alfred";
 
-/// L’icône part quand Alfred vit dans la barre, et revient au repli (AP-125).
+/// L’icône part quand Alfred vit dans la barre, et revient au repli (AP-126).
 pub fn show_icon(app: &AppHandle, shown: bool) {
     crate::pill::icon::with_icon(app, move |tray| tray.set_visible(shown).ok());
 }
@@ -260,7 +260,7 @@ fn settings() -> Value {
         Ok(enabled) => (Some(enabled), None),
         Err(error) => (None, Some(crate::i18n::translate(&error.message))),
     };
-    // Où vit Alfred (AP-125) : `null` quand ce système n’a pas ce choix.
+    // Où vit Alfred (AP-126) : `null` quand ce système n’a pas ce choix.
     json!({ "keepOnClose": keeps_running(), "launchAtLogin": launch, "launchAtLoginError": error, "home": home_life::setting() })
 }
 

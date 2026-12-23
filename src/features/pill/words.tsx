@@ -310,7 +310,8 @@ function doingOf({ name, failed, tasks }: PillAgent, p: Labels): string {
   return afterName(name, headline(step || task.title)) || p.agents.works;
 }
 
-function agentsOf({ agents, own }: PillTeam, p: Labels): CompanionAgent[] {
+/** Les agents tels que la pastille les montre : sa ligne ouverte, ou toujours là quand Alfred vit dans la barre. */
+export function agentsOf({ agents, own }: PillTeam, p: Labels): CompanionAgent[] {
   const stop: CompanionTool = { id: TOOL.stop, label: p.activities.stop, icon: icon.stop };
   return [
     ...agents.map((agent) => ({

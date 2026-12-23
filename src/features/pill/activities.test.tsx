@@ -4,7 +4,7 @@
  */
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const native = vi.hoisted(() => {
   const handlers = new Map<string, Array<(payload: unknown) => void>>();
@@ -197,6 +197,66 @@ it("tous les agents sont sur la ligne, dans l’ordre du menu, et aucun ne chang
   // Refermée, la ligne rentre dans l’icône.
   act(() => native.emit("pill:state", { ...pill, agents: false }));
   await waitFor(() => expect(screen.queryByRole("group", { name: "Agents" })).not.toBeInTheDocument());
+});
+
+describe("chez lui dans la barre des tâches (AP-126)", () => {
+  const HOME = { ...PLACE, x: 527, room: 369, width: 1920, home: { step: 39 } };
+  const live = async () => {
+    roster = [{ id: "alfred", name: "Alfred" }, mails, jira, calme];
+    activities = { activities: [], workers: [{ ...jira, tasks: [task] }] };
+    render(<PillWindow />);
+    act(() => native.emit("pill:place", HOME));
+    await screen.findByRole("button", { name: "Calme" });
+  };
+
+  it("au repos, lui et tous ses agents restent en ligne, et la fenêtre ne se cache pas", async () => {
+    const user = userEvent.setup();
+    await live();
+    expect(pillRegion()).toHaveAttribute("data-state", "rest");
+    expect(names()).toEqual(["Mails", "Jira, au travail", "Calme"]);
+    expect(sent("pill.home").at(-1)).toEqual({ agents: 3 });
+    await pointAt(user, screen.getByRole("button", { name: "Jira, au travail" }));
+    await waitFor(() => expect(pillRegion()).toHaveTextContent(/Jira\s*Lire les 10 derniers mails|Mail 6 sur 10/));
+    await user.click(screen.getByRole("button", { name: "Alfred" }));
+    expect(sent("pill.icon")).toHaveLength(1);
+    await user.pointer({ target: screen.getByRole("button", { name: "Alfred" }), keys: "[MouseRight]" });
+    expect(sent("pill.menu")).toHaveLength(1);
+    expect(sent("pill.rest")).toHaveLength(0);
+  });
+
+  it("un agent de plus se dit au cœur, qui refait sa place", async () => {
+    await live();
+    roster = [...(roster as PillCard[]), { id: "agenda", name: "Agenda" }];
+    act(() =>
+      native.emit("pill:activities", {
+        activities: [],
+        workers: [{ id: "agenda", name: "Agenda", tasks: [{ ...task, conversation: "c9" }] }],
+      }),
+    );
+    await waitFor(() => expect(sent("pill.home").at(-1)).toEqual({ agents: 4 }));
+  });
+
+  it("quand il parle, ses agents rentrent ; puis ils reviennent", async () => {
+    await live();
+    act(() => native.emit("pill:state", { ...pill, phase: { kind: "reply", text: "C’est parti" } }));
+    expect(await screen.findByText("C’est parti")).toBeInTheDocument();
+    expect(line().querySelectorAll("[data-leaving]")).toHaveLength(3);
+    act(() => native.emit("pill:state", pill));
+    await waitFor(() => expect(line().querySelectorAll("[data-leaving]")).toHaveLength(0));
+  });
+
+  it("au survol, il ne parle que de lui", async () => {
+    await live();
+    act(() => native.emit("pill:state", { ...pill, hover: true, phase: { kind: "thinking" }, plan: "2/3 · Écrire" }));
+    expect(await screen.findByText("2/3 · Écrire")).toBeInTheDocument();
+  });
+
+  it("de retour près de l’heure, ses agents rentrent dans l’icône", async () => {
+    await live();
+    act(() => native.emit("pill:place", PLACE));
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Agents" })).not.toBeInTheDocument());
+    await waitFor(() => expect(sent("pill.rest").length).toBeGreaterThan(0));
+  });
 });
 
 it("aucun agent n’est choisi à l’ouverture ; son nom suit la souris ou le clavier, et part avec eux", async () => {

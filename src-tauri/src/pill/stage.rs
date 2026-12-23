@@ -5,7 +5,7 @@
 //!   masquée, icône rangée dans « ^ », autre écran, menu Démarrer ouvert, trop d’applications ouvertes.
 //! - Rien à dire : la fenêtre se cache, sans se fermer. Il ne reste que l’icône.
 //! - Hors de ce qu’Alfred montre, les clics traversent la fenêtre. Elle ne prend le clavier que pour la saisie.
-//! - Chez lui dans la barre des tâches (AP-125, `home.rs`), la fenêtre reste là, sur toute la largeur de l’écran : son
+//! - Chez lui dans la barre des tâches (AP-126, `home.rs`), la fenêtre reste là, sur toute la largeur de l’écran : son
 //!   visage et ses agents y glissent sans qu’elle bouge.
 //! - Tant qu’elle est là, et seulement là, une ronde suit le pointeur, garde la fenêtre devant la barre de Windows et
 //!   relit la place, qui peut changer (autre échelle, icônes voisines, barre masquée).

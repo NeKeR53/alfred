@@ -34,7 +34,7 @@ beforeEach(() => {
   forgetLastKnown();
   useShell.setState({ profile: "user", creatorAccess: null });
   calls = [];
-  settings = { keepOnClose: true, launchAtLogin: false, launchAtLoginError: null };
+  settings = { keepOnClose: true, launchAtLogin: false, launchAtLoginError: null, home: null };
   vi.mocked(invoke).mockImplementation(async (command, args) => {
     calls.push({ command, args });
     if (command === "background.settings") return settings;
@@ -65,6 +65,23 @@ it("s’affiche tout de suite quand le cœur ne répond jamais : aucun état inc
   expect(performance.now() - started).toBeLessThan(1000);
 });
 
+it("sous Windows, choisit où vit Alfred ; ailleurs, ce choix n’existe pas", async () => {
+  const user = userEvent.setup();
+  settings = { ...settings, home: "clock" };
+  renderSections(useSystemRubric);
+  const lives = () => within(screen.getByRole("radiogroup", { name: "Alfred vit" }));
+  await waitFor(() => expect(lives().getByRole("radio", { name: "Près de l’heure" })).toBeChecked());
+  await user.click(lives().getByRole("radio", { name: "Avec mes applications" }));
+  await waitFor(() => expect(lives().getByRole("radio", { name: "Avec mes applications" })).toBeChecked());
+  expect(calls.filter((call) => call.command === "background.set").map((call) => call.args)).toEqual([{ home: "bar" }]);
+});
+
+it("sans barre des tâches, le choix de la place ne se montre pas", async () => {
+  renderSections(useSystemRubric);
+  await waitFor(() => expect(stays()).toBeChecked());
+  expect(screen.queryByRole("radiogroup", { name: "Alfred vit" })).not.toBeInTheDocument();
+});
+
 it("arrête Alfred avec sa fenêtre : le choix se voit tout de suite et s’enregistre", async () => {
   const user = userEvent.setup();
   renderSections(useSystemRubric);
@@ -92,7 +109,7 @@ it("rend le choix d’avant quand le système refuse l’ouverture de session", 
 });
 
 it("dit que l’ouverture de session n’a pas pu être lue, et relit sur Réessayer", async () => {
-  settings = { keepOnClose: true, launchAtLogin: null, launchAtLoginError: "agent de lancement illisible" };
+  settings = { keepOnClose: true, launchAtLogin: null, launchAtLoginError: "agent de lancement illisible", home: null };
   const user = userEvent.setup();
   renderSections(useSystemRubric);
   expect(await screen.findByText("agent de lancement illisible")).toBeInTheDocument();
@@ -101,7 +118,7 @@ it("dit que l’ouverture de session n’a pas pu être lue, et relit sur Réess
   // L’autre réglage reste utilisable.
   expect(stays()).toBeEnabled();
 
-  settings = { keepOnClose: true, launchAtLogin: true, launchAtLoginError: null };
+  settings = { keepOnClose: true, launchAtLogin: true, launchAtLoginError: null, home: null };
   await user.click(screen.getByRole("button", { name: "Réessayer" }));
   await waitFor(() => expect(startsToo()).toBeChecked());
   expect(screen.queryByText("agent de lancement illisible")).not.toBeInTheDocument();

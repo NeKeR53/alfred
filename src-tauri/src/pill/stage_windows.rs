@@ -133,7 +133,7 @@ fn seen(bar: &Rect, screen: &Rect, scale: f64) -> f64 {
     }
 }
 
-/// La barre principale d’un coup d’œil, sans lire ses boutons (AP-125).
+/// La barre principale d’un coup d’œil, sans lire ses boutons (AP-126).
 pub fn glance() -> Option<Glance> {
     let window = main_bar()?;
     let bar = rect_of(window)?;
@@ -251,7 +251,7 @@ pub fn full_screen(_app: &AppHandle) -> bool {
 
 /// `fresh` : la pastille s’ouvre, la place libre se relit ; sinon la dernière connue suffit.
 pub fn read(app: &AppHandle, fresh: bool) -> Option<Bar> {
-    // Chez lui dans la barre (AP-125), il y reste : sur l’écran principal, où que soit la souris.
+    // Chez lui dans la barre (AP-126), il y reste : sur l’écran principal, où que soit la souris.
     let spot = crate::pill::home_life::spot();
     let at_home = spot.and_then(|_| main_bar());
     let mut at = POINT { x: 0, y: 0 };

@@ -170,6 +170,10 @@ export const pillRests = () => invoke<void>("pill.rest");
 export const setIconAccent = (color: string | undefined) => invoke<void>("pill.accent", color ? { color } : {});
 /** Clic sur Alfred : comme sur l’icône près de l’heure. */
 export const pressIcon = () => invoke<void>("pill.icon");
+/** Combien d’agents sont en ligne à côté de lui : le cœur leur trouve une place dans la barre (AP-126). */
+export const setHomeAgents = (agents: number) => invoke<void>("pill.home", { agents });
+/** Clic droit sur Alfred, dans la barre : le menu de son icône. */
+export const openPillMenu = () => invoke<void>("pill.menu");
 /** Un message d’une ligne s’ouvre en entier. */
 export const readMessage = () => invoke<PillView>("pill.read");
 export const dismissPill = () => invoke<PillView>("pill.dismiss");

@@ -1,5 +1,5 @@
 /**
- * Réglages › Système : ce que fait Alfred quand la fenêtre se ferme et quand l’ordinateur démarre, et à quoi il sert.
+ * Réglages › Système : où vit Alfred (Windows), ce que fait Alfred quand la fenêtre se ferme et quand l’ordinateur démarre, et à quoi il sert.
  *
  * Chargement : la dernière valeur connue s’affiche, puis `background.settings` la remplace. Une valeur que le système
  * n’a pas su dire ne se montre pas choisie. Un refus du cœur rend le choix d’avant et le dit (SettingsPage, D-204).
@@ -33,7 +33,7 @@ export function useSystemRubric(): SettingsSection[] {
   const retry = { label: t.common.retry, onPress: () => void reload() };
 
   const choice = (
-    id: keyof BackgroundPatch,
+    id: "keepOnClose" | "launchAtLogin",
     { label, yes, no }: YesNo,
     [open, closed]: ["open" | "closed", "closed" | "none"],
   ) => ({
@@ -50,10 +50,37 @@ export function useSystemRubric(): SettingsSection[] {
     onChange: (value: string) => update({ [id]: value === "yes" }),
   });
 
+  // Seul Windows a une barre où il peut vivre (AP-126) : ailleurs, le cœur ne donne pas ce choix.
+  const homes: SettingsSection["settings"] = settings?.home
+    ? [
+        {
+          id: "home",
+          type: "choice",
+          display: "tiles",
+          label: b.lives,
+          value: settings.home,
+          options: [
+            {
+              id: "clock",
+              label: b.byTheClock,
+              visual: <ChoiceDrawing type="taskbar" mark={<AlfredIcon />} markAt="clock" />,
+            },
+            {
+              id: "bar",
+              label: b.withMyApps,
+              visual: <ChoiceDrawing type="taskbar" mark={<AlfredIcon />} markAt="apps" />,
+            },
+          ],
+          onChange: (value: string) => update({ home: value === "bar" ? "bar" : "clock" }),
+        },
+      ]
+    : [];
+
   return [
     {
       id: "background",
       settings: [
+        ...homes,
         choice("keepOnClose", { label: b.whenClosed, yes: b.staysThere, no: b.stops }, ["closed", "closed"]),
         choice("launchAtLogin", { label: b.whenStarting, yes: b.startsToo, no: b.byMyself }, ["open", "none"]),
       ],

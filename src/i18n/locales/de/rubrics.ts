@@ -34,6 +34,9 @@ export const rubrics: typeof reference = {
     remove: (name: string) => `„${name}“ löschen`,
   },
   background: {
+    lives: "Alfred wohnt",
+    byTheClock: "Bei der Uhr",
+    withMyApps: "Bei meinen Apps",
     whenClosed: "Wenn ich das Fenster schließe",
     staysThere: "Alfred bleibt da",
     stops: "Alfred hört auf",

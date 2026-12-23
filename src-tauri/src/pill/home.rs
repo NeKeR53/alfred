@@ -1,4 +1,4 @@
-//! Alfred chez lui dans la barre des tâches de Windows (AP-125) : lui et tous ses agents en ligne, au milieu de la place
+//! Alfred chez lui dans la barre des tâches de Windows (AP-126) : lui et tous ses agents en ligne, au milieu de la place
 //! libre. Tout est calcul ici : des rectangles entrent, une place sort. La lecture de la barre est dans
 //! `stage_windows.rs`, la fenêtre dans `stage.rs`.
 //!
@@ -479,7 +479,7 @@ mod tests {
         assert_eq!(follower.log(Some(&bar), 4, &found), None, "rien de neuf");
     }
 
-    /// Combien d’agents tiennent en 1920 × 1080, avec 8 applications, la météo et Démarrer (AP-125).
+    /// Combien d’agents tiennent en 1920 × 1080, avec 8 applications, la météo et Démarrer (AP-126).
     #[test]
     fn how_many_agents_fit_on_a_common_screen() {
         for (scale, centered, wide, most) in WANTED_FITS {

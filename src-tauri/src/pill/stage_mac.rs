@@ -90,7 +90,7 @@ pub fn noticed() -> bool {
     false
 }
 
-/// La barre des menus n’a pas de place à lui : Alfred y vit par son icône (AP-125).
+/// La barre des menus n’a pas de place à lui : Alfred y vit par son icône (AP-126).
 pub fn glance() -> Option<super::Glance> {
     None
 }

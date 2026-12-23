@@ -1,4 +1,4 @@
-//! La vie d’Alfred dans la barre des tâches (AP-125) : le réglage, la relecture de la barre et ce qui en suit. La place
+//! La vie d’Alfred dans la barre des tâches (AP-126) : le réglage, la relecture de la barre et ce qui en suit. La place
 //! elle-même se calcule dans `home.rs`.
 //!
 //! - Rien ne tourne quand le réglage est « Près de l’heure ». Sinon, une seule ronde relit la barre : tout de suite quand

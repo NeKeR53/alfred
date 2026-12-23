@@ -1612,12 +1612,12 @@ fn wants_window() -> bool {
     pill().windows().0
 }
 
-/// La fenêtre reste à l’écran : elle a quelque chose à montrer, ou Alfred vit dans la barre (AP-125).
+/// La fenêtre reste à l’écran : elle a quelque chose à montrer, ou Alfred vit dans la barre (AP-126).
 fn stays() -> bool {
     wants_window() || home_life::spot().is_some()
 }
 
-/// Il parle, une phrase est affichée ou la souris est sur lui : sa place dans la barre ne bouge pas (AP-125).
+/// Il parle, une phrase est affichée ou la souris est sur lui : sa place dans la barre ne bouge pas (AP-126).
 fn holds_still() -> bool {
     let says = {
         let pill = pill();
@@ -3195,7 +3195,7 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
             }
             return Ok(Value::Null);
         }
-        // Les agents en ligne à côté de lui, dans la barre (AP-125).
+        // Les agents en ligne à côté de lui, dans la barre (AP-126).
         "pill.home" => {
             home_life::set_agents(arg(args, "agents")?);
             return Ok(Value::Null);
