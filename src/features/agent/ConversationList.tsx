@@ -6,6 +6,7 @@ import { useT } from "../../i18n";
 import { intlLocale } from "../../i18n/format";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
+import { isOwnWork } from "./backgroundWork";
 import {
   type ConversationNode,
   conversationLabel,
@@ -164,7 +165,11 @@ export function useConversationTasks(
   const t = useT();
   const stopTask = useAgents((state) => state.stopTask);
   const own = useAgents((state) => (active ? state.runtime[active]?.tasks : undefined));
-  const delegates = active ? conversations.filter((header) => header.parent === active) : [];
+  // Une mission menée par un autre agent se suit chez lui (AP-115).
+  const coordinator = conversations.find((header) => header.id === active);
+  const delegates = active
+    ? conversations.filter((header) => header.parent === active && isOwnWork(header, coordinator))
+    : [];
   const states = useAgents(
     useShallow((state) => delegates.map((header) => rowState(conversationState(header, state.runtime[header.id])))),
   );

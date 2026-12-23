@@ -1,7 +1,6 @@
 /**
  * Actions d’un élément suivi, décrites par des données (`Action` de socle-ui) : le bloc du Suivi les place (zone
- * `section` : une action à texte, deux icônes, le reste dans « … »), la fiche d’un module les reprend pour ses
- * automatisations. Une action ne relit rien : elle attend l’événement que le cœur émet (`domainStore.ts`).
+ * `section` : une action à texte, deux icônes, le reste dans « … »). Une action ne relit rien : elle attend l’événement que le cœur émet (`domainStore.ts`).
  */
 import {
   Boxes,
@@ -325,14 +324,14 @@ export function trackActions(item: Tracked, handlers: TrackHandlers): Action[] {
           message: t.stopMessage,
           confirmLabel: t.stop,
         },
-        onPress: () => attempt(() => actOnJob("*", job, "jobs.cancel"), t.notStopped),
+        onPress: () => attempt(() => actOnJob(job, "jobs.cancel"), t.notStopped),
       },
       {
         id: "resume",
         label: t.resume,
         icon: icon(RotateCcw),
         isHidden: job.status !== "failed",
-        onPress: () => attempt(() => actOnJob("*", job, "jobs.resume"), t.jobNotResumed),
+        onPress: () => attempt(() => actOnJob(job, "jobs.resume"), t.jobNotResumed),
       },
       journal,
       fiche(job.module),
@@ -346,7 +345,7 @@ export function trackActions(item: Tracked, handlers: TrackHandlers): Action[] {
           title: t.withdrawTitle(job.title),
           message: t.withdrawMessage,
         },
-        onPress: () => attempt(() => actOnJob("*", job, "jobs.remove"), t.notWithdrawn),
+        onPress: () => attempt(() => actOnJob(job, "jobs.remove"), t.notWithdrawn),
       },
     ];
   }

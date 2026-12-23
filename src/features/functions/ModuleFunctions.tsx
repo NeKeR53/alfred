@@ -1,9 +1,7 @@
 /**
- * Fonctions d’un module, dans sa vue Création, une section par groupe : ce que le module fait avec chacun de ses
- * services, puis ses autres fonctions ; chaque groupe dit ses lectures, ses écritures et l’état de ses tests, et
- * « Vérifier… » lance ses tests fonction par fonction sous les yeux de l’utilisateur.
+ * Vérification des fonctions d’un module, depuis sa page Création : ses tests se lancent fonction par fonction, sous les
+ * yeux de l’utilisateur.
  */
-import { ShieldCheck } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   Accordion,
@@ -13,7 +11,6 @@ import {
   type ListItemData,
   Modal,
   ProgressBar,
-  type SettingsSection,
   Stack as SocleStack,
   type StatusTone,
   TextInput,
@@ -22,12 +19,9 @@ import {
 import { messages, useT } from "../../i18n";
 import { Text } from "../../kit";
 import { errorMessage } from "../../lib/errors";
-import { invoke } from "../../lib/native";
 import type { ModuleSummary, ResolvedFunction } from "../../lib/types";
-import { notify } from "../../shell/notifications";
-import { useShell } from "../../shell/store";
-import { functionRow, stateOf, TryDialog } from "./FunctionParts";
-import { type FunctionTests, functionTestsApi, type TestResult } from "./tests";
+import { stateOf } from "./FunctionParts";
+import { functionTestsApi, type TestResult } from "./tests";
 
 /** Un test de la checklist : la fonction, le test, et ce qu’il faut pour le lancer. */
 interface Case {
@@ -262,98 +256,4 @@ export function VerifyDialog({
       </SocleStack>
     </Modal>
   );
-}
-
-/** État des tests d’un groupe de fonctions, en mots : « 3 vérifiées, 4 à vérifier ». */
-function summaryOf(functions: ResolvedFunction[], tests: FunctionTests[] | undefined) {
-  if (!tests) return null;
-  const t = messages().functions;
-  const mine = functions.map((fn) => tests.find((item) => item.function === fn.reference));
-  const withTests = mine.filter((item): item is FunctionTests => item !== undefined && item.state !== "none");
-  if (withTests.length === 0) return t.noTestDeclared;
-  const count = (state: FunctionTests["state"]) => withTests.filter((item) => item.state === state).length;
-  return [
-    count("passed") ? t.verified(count("passed")) : null,
-    count("failed") ? t.failing(count("failed")) : null,
-    count("toVerify") + count("partial") ? t.toVerify(count("toVerify") + count("partial")) : null,
-    functions.length - withTests.length ? t.withoutTest(functions.length - withTests.length) : null,
-  ]
-    .filter(Boolean)
-    .join(", ");
-}
-
-/** Un groupe de fonctions de la fiche : ce que le module fait avec un service, ou ses autres fonctions. */
-export interface FunctionGroupSpec {
-  key: string;
-  label: string;
-  functions: ResolvedFunction[];
-}
-
-/**
- * Sections « Fonctions » de la fiche d’un module : une par groupe, avec une ligne de bilan (lectures, écritures, état
- * des tests), « Vérifier… » qui lance les tests du groupe, puis une ligne par fonction. Les modales (essai,
- * vérification) vont dans le contenu libre de la dernière section.
- */
-export function useFunctionSections(
-  module: ModuleSummary | undefined,
-  groups: FunctionGroupSpec[],
-  tests: FunctionTests[] | undefined,
-  /** Une page du module appelle-t-elle cette fonction ? Sans réponse, rien n’est dit. */
-  usedBy?: (fn: ResolvedFunction) => boolean,
-): SettingsSection[] {
-  const [trying, setTrying] = useState<ResolvedFunction>();
-  const [verifying, setVerifying] = useState<FunctionGroupSpec>();
-  const t = useT().functions;
-  const shown = groups.filter((group) => group.functions.length > 0);
-  if (!module || shown.length === 0) return [];
-
-  const testsOf = (fn: ResolvedFunction) => tests?.find((item) => item.function === fn.reference);
-  const remove = async (fn: ResolvedFunction) => {
-    try {
-      await invoke("functions.remove", { reference: fn.reference });
-      await useShell.getState().refresh();
-    } catch (failure) {
-      notify({ title: t.removeFailed, description: errorMessage(failure), tone: "error" });
-    }
-  };
-
-  const dialogs = (
-    <>
-      {verifying ? (
-        <VerifyDialog module={module} functions={verifying.functions} onClose={() => setVerifying(undefined)} />
-      ) : null}
-      {trying ? <TryDialog key={trying.reference} fn={trying} onClose={() => setTrying(undefined)} /> : null}
-    </>
-  );
-
-  return shown.map((group, index) => {
-    const { functions, label } = group;
-    const testCount = functions.reduce((total, fn) => total + (fn.tests?.length ?? 0), 0);
-    return {
-      id: `functions:${group.key}`,
-      title: label,
-      description: summaryOf(functions, tests) ?? undefined,
-      actions:
-        testCount > 0
-          ? [
-              {
-                id: "verify",
-                label: t.verify(label),
-                icon: <ShieldCheck size={16} aria-hidden="true" />,
-                onPress: () => setVerifying(group),
-              },
-            ]
-          : undefined,
-      settings: functions.map((fn) =>
-        functionRow(fn, {
-          readOnly: module.readOnly,
-          tests: testsOf(fn),
-          unused: usedBy ? !usedBy(fn) : undefined,
-          onTry: () => setTrying(fn),
-          onRemove: () => remove(fn),
-        }),
-      ),
-      content: index === shown.length - 1 ? dialogs : undefined,
-    };
-  });
 }

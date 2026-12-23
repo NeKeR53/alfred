@@ -48,7 +48,14 @@ import {
 import { automationError } from "./automationLine";
 import { ruleBlocks, withRules } from "./cardRules";
 import { exchangeKindLabel, exchangeStatus, exchangeStatusLabel, isOpenMission } from "./exchanges";
-import { type OpenAgent, useAgentPanel, useOpenAgent, useRunningWork, useWaitingQuestions } from "./openAgent";
+import {
+  isOwnWorker,
+  type OpenAgent,
+  useAgentPanel,
+  useOpenAgent,
+  useRunningWork,
+  useWaitingQuestions,
+} from "./openAgent";
 import { Unread } from "./Unread";
 
 // Le carnet (et le rendu Markdown) ne se charge qu’à son ouverture.
@@ -409,7 +416,7 @@ function Profile({ agent }: { agent: OpenAgent }) {
   const state = useAgents((known) => (thread ? conversationState(thread, known.runtime[thread.id]) : "idle"));
   const working =
     state === "working" ||
-    work.workers?.some((worker) => worker.id === card.id) ||
+    work.workers?.some((worker) => isOwnWorker(card.id, worker.id)) ||
     work.activities.some(
       (activity) => activity.open?.kind === "conversation" && ownerOf(activity.open.target) === card.id,
     );

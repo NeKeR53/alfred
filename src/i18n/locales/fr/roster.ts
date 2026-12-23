@@ -180,7 +180,4 @@ export const roster = {
     note: "Une demande confiée seul et jamais corrigée n’entre pas dans ce compte : personne ne l’a vérifiée.",
     noModelNote: "Sans modèle, l’aiguilleur ne propose rien : cette demande n’entre pas dans le compte.",
   },
-  traces: {
-    label: "Échanges entre agents",
-  },
 };

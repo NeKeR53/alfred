@@ -3,7 +3,6 @@
  * scinder, exporter, retirer… et les fenêtres qu’elles ouvrent. Le hook rend les actions et les fenêtres ; l’écran qui
  * l’utilise place les fenêtres une fois.
  */
-import { Download, Settings2, SquareArrowOutUpRight, Upload } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import type { Action } from "socle-ui";
 import { messages, useT } from "../../../i18n";
@@ -12,11 +11,10 @@ import type { ModuleSummary, Snapshot } from "../../../lib/types";
 import { canWriteTo } from "../../../shell/creatorAccess";
 import { notify } from "../../../shell/notifications";
 import { useShell } from "../../../shell/store";
-import { openModuleSettings } from "../../settings/open";
 import { openOnboarding } from "../../setup/Onboarding";
 import { exportModuleData } from "../../space/moduleData";
 import type { ModuleUpdate } from "../api";
-import { PublishDialog, PublishManyDialog, UninstallDialog, UpdateAllDialog, UpdateDialog } from "../dialogs";
+import { PublishDialog, UninstallDialog, UpdateAllDialog, UpdateDialog } from "../dialogs";
 import { MergeDialog, modulePages, SplitDialog } from "../reorganize";
 import { type ModuleOverview, moduleActions, useModules } from "../store";
 import { ShareLinkDialog } from "./dialogs";
@@ -27,8 +25,7 @@ const NO_MODULES: ModuleSummary[] = [];
 type Opened =
   | { kind: "update"; module: string }
   | { kind: "uninstall" | "publish" | "merge" | "split" | "share"; module: ModuleSummary }
-  | { kind: "updateAll" }
-  | { kind: "publishMany" };
+  | { kind: "updateAll" };
 
 /** Ouvre la première section d’un module : celle du menu, sinon celle qui en est masquée. */
 export function openSectionOf(snapshot: Snapshot | null | undefined, module: string): (() => void) | undefined {
@@ -68,7 +65,6 @@ export interface ModuleMenu {
   /** Met à jour ; ce qui demande un accord se lit d’abord dans sa fenêtre. */
   update: (update: ModuleUpdate) => Promise<void>;
   uninstall: (module: ModuleSummary) => void;
-  publishMany: () => void;
   updateAll: () => void;
   dialogs: ReactNode;
 }
@@ -263,17 +259,6 @@ export function useModuleMenu(): ModuleMenu {
       ) : null}
       {opened?.kind === "share" ? <ShareLinkDialog module={opened.module} onClose={close} /> : null}
       {opened?.kind === "updateAll" ? <UpdateAllDialog onClose={close} onChanged={async () => undefined} /> : null}
-      {opened?.kind === "publishMany" ? (
-        <PublishManyDialog
-          marketplaces={writable}
-          onManage={() => {
-            close();
-            openModules({ tab: "catalog" });
-          }}
-          onClose={close}
-          onPublished={async () => undefined}
-        />
-      ) : null}
     </>
   ) : null;
 
@@ -285,7 +270,6 @@ export function useModuleMenu(): ModuleMenu {
       await applyUpdate(update, false).catch(failed(t.modules.skillsTab.updateFailed));
     },
     uninstall: (module) => setOpened({ kind: "uninstall", module }),
-    publishMany: () => setOpened({ kind: "publishMany" }),
     updateAll: () => setOpened({ kind: "updateAll" }),
     dialogs,
   };

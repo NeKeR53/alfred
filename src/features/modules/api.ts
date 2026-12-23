@@ -222,9 +222,6 @@ export const marketplaceApi = {
     invoke<{ version: string; commit: string }>("marketplace.publish", { module, marketplace, version, notes }),
   suggestVersion: (module: string, marketplace: string) =>
     invoke<PublishInfo>("marketplace.suggestVersion", { module, marketplace, refresh: true }),
-  /** Modules publiables sur ce marketplace, dans l’ordre des dépendances. */
-  publishPlan: (marketplace: string) =>
-    invoke<{ modules: PublishInfo[]; stale: string | null }>("marketplace.publishPlan", { marketplace }),
 };
 
 /** Problèmes précis (fichier, ligne) renvoyés par une publication refusée ; vide pour toute autre erreur. */

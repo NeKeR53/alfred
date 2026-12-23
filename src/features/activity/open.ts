@@ -1,6 +1,6 @@
 /**
  * Ce que montre la page Activité : son onglet fixe (Suivi, Historique), le filtre d’état du Suivi, et les filtres
- * venus d’ailleurs (la fiche d’un module ouvre Activité sur ses éléments ; un bloc ouvre l’Historique sur ses
+ * venus d’ailleurs (la page Création d’un module ouvre Activité sur ses éléments ; un bloc ouvre l’Historique sur ses
  * exécutions). Gardé le temps du lancement.
  */
 import { create } from "zustand";

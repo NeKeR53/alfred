@@ -18,9 +18,8 @@ vi.hoisted(() => {
 import { invoke } from "../../lib/native";
 import type { ModuleSummary, ResolvedFunction } from "../../lib/types";
 import { useShell } from "../../shell/store";
-import { renderSections } from "../modules/settingsHarness";
-import { useFunctionSections } from "./ModuleFunctions";
-import type { FunctionTests } from "./tests";
+import { renderWithSocle } from "../modules/settingsHarness";
+import { VerifyDialog } from "./ModuleFunctions";
 
 HTMLDialogElement.prototype.showModal = function () {
   this.open = true;
@@ -88,22 +87,6 @@ beforeEach(() => {
   });
   vi.mocked(invoke).mockImplementation((async (command: string, args: Record<string, unknown> = {}) => {
     switch (command) {
-      case "functions.tests":
-        return {
-          functions: [
-            { function: "jira/lister", effect: "read", state: "passed", passed: 1, failed: 0, pending: 0, tests: [] },
-            { function: "jira/lire", effect: "read", state: "toVerify", passed: 0, failed: 0, pending: 1, tests: [] },
-            {
-              function: "jira/commenter",
-              effect: "write",
-              state: "toVerify",
-              passed: 0,
-              failed: 0,
-              pending: 1,
-              tests: [],
-            },
-          ],
-        };
       case "functions.runTest":
         runs.push(args);
         if (args.function === "jira/lire")
@@ -115,34 +98,10 @@ beforeEach(() => {
   }) as typeof invoke);
 });
 
-const statuses: FunctionTests[] = [
-  { function: "jira/lister", effect: "read", state: "passed", passed: 1, failed: 0, pending: 0, tests: [] },
-  { function: "jira/lire", effect: "read", state: "toVerify", passed: 0, failed: 0, pending: 1, tests: [] },
-  { function: "jira/commenter", effect: "write", state: "toVerify", passed: 0, failed: 0, pending: 1, tests: [] },
-];
-
-const functions = () => useShell.getState().snapshot?.functions ?? [];
-
-it("montre ce que le module fait avec un service, puis vérifie les lectures d’office et les écritures avec accord", async () => {
+it("vérifie les lectures d’office, l’une après l’autre, et les écritures avec leur cible et l’accord", async () => {
   const user = userEvent.setup();
-  renderSections(() =>
-    useFunctionSections(
-      jira,
-      [{ key: "jira", label: "Ce que le module fait avec Jira", functions: functions() }],
-      statuses,
-    ),
-  );
-
-  // Le titre dit le groupe, sans compteur ; la description, l’état des tests.
-  expect(screen.getByRole("heading", { name: "Ce que le module fait avec Jira" })).toBeInTheDocument();
-  expect(screen.getByText("1 vérifiée, 2 à vérifier")).toBeInTheDocument();
-  // Pastilles discrètes : seulement l’écriture et ce qui reste à vérifier, jamais « Lecture » ni « Vérifiée ».
-  expect(screen.getAllByText("Écriture")).toHaveLength(1);
-  expect(screen.queryByText("Lecture")).not.toBeInTheDocument();
-  expect(screen.queryByText("Vérifiée")).not.toBeInTheDocument();
-  expect(screen.getAllByText("À vérifier")).toHaveLength(2);
-
-  await user.click(screen.getByRole("button", { name: "Vérifier : Ce que le module fait avec Jira" }));
+  const functions = useShell.getState().snapshot?.functions ?? [];
+  renderWithSocle(<VerifyDialog module={jira} functions={functions} onClose={() => {}} />);
   const dialog = await screen.findByRole("dialog");
   // Une consigne en tête : ce qui est testé, et ce qu’il reste à faire pour les écritures.
   expect(within(dialog).getByText(/Alfred lance les 3 tests déclarés.*indiquez une cible de test/)).toBeInTheDocument();
@@ -164,16 +123,4 @@ it("montre ce que le module fait avec un service, puis vérifie les lectures d�
   await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Lancer" }));
   await waitFor(() => expect(runs).toHaveLength(3));
   expect(runs[2]).toEqual({ function: "jira/commenter", test: "Commente", approved: true, target: "TEST-1" });
-});
-
-it("dit qu’une écriture ne fait qu’un brouillon (AP-31)", () => {
-  const draft = fn("preparer", { effect: "write", draft: true });
-  renderSections(() => useFunctionSections(jira, [{ key: "jira", label: "Jira", functions: [draft] }], undefined));
-  expect(screen.getByText("Écriture : brouillon")).toBeInTheDocument();
-  expect(screen.queryByText("Écriture")).not.toBeInTheDocument();
-});
-
-it("ne montre aucune section pour un groupe vide", () => {
-  renderSections(() => useFunctionSections(jira, [{ key: "autres", label: "Autres fonctions", functions: [] }], []));
-  expect(screen.queryByRole("heading", { name: /Autres fonctions/ })).toBeNull();
 });

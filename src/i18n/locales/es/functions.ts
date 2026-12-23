@@ -4,41 +4,6 @@ const plural = (count: number, one: string, many: string) => (count === 1 ? one 
 
 /** Libellés de la rubrique `functions` en espagnol. Mêmes clés et arguments que `../fr/functions.ts`. */
 export const functions: typeof reference = {
-  testStates: {
-    none: "Sin prueba",
-    toVerify: "Por verificar",
-    failed: "Con fallos",
-    partial: "Escrituras por verificar",
-    passed: "Verificada",
-  },
-  tags: {
-    toValidate: "Por validar",
-    fromModule: "Módulo",
-    unused: "Ninguna página",
-    fromSkill: (skill: string) => `Skill ${skill}`,
-    fromAgent: "Guardado por el agente",
-    write: "Escritura",
-    draft: "Escritura: borrador",
-    missing: "Aún no escrita",
-    noInterpreter: "Falta el intérprete",
-    noCompile: "No compila",
-  },
-  accepted: (id: string) => `Función «${id}» aceptada`,
-  acceptFailed: "La aprobación no se ha guardado",
-  errorLine: (line: number) => `Línea ${line}`,
-  errorColumn: (column: number) => `, columna ${column}`,
-  errorAt: (place: string, message: string) => `${place}: ${message}`,
-  noDescription: "Sin descripción.",
-  missingHint: "Declarada en el módulo, pero su archivo aún no existe: pida al agente que la escriba.",
-  keptHint: "Script conservado por el agente: solo se ejecuta tras su aprobación.",
-  accept: "Aceptar",
-  try: "Probar…",
-  remove: "Eliminar la función…",
-  removeTitle: (id: string) => `¿Eliminar la función «${id}»?`,
-  removeMessage:
-    "Su archivo y su declaración se retiran del módulo; las páginas que la llaman fallarán. La eliminación se guarda en el historial del espacio y se puede deshacer allí.",
-  delete: "Eliminar",
-  removeFailed: "La función no se ha eliminado",
   jsonInvalid: (error: string) => `Introduzca una entrada en JSON válido (${error}).`,
   tryTitle: (id: string) => `Probar «${id}»`,
   close: "Cerrar",
@@ -89,10 +54,4 @@ export const functions: typeof reference = {
   writesWarning:
     "Estas pruebas modifican el servicio: solo se lanzan con su aprobación. Indique para cada una un destino de prueba (un ticket o un mensaje desechable).",
   targetFor: (target: string, test: string) => `${target} para «${test}»`,
-  noTestDeclared: "ninguna prueba declarada",
-  verified: (count: number) => `${count} ${plural(count, "verificada", "verificadas")}`,
-  failing: (count: number) => `${count} con fallo`,
-  toVerify: (count: number) => `${count} por verificar`,
-  withoutTest: (count: number) => `${count} sin prueba`,
-  verify: (group: string) => `Verificar: ${group}`,
 };

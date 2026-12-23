@@ -294,7 +294,11 @@ it("une tâche sans agent de métier s’ouvre par sa conversation", async () =>
 
 it("l’anneau tourne tant qu’Alfred travaille, et s’arrête quand il demande ou répond", () => {
   const nobody = teamOf({ activities: [] }, [mails], "Alfred");
-  const busy = teamOf({ activities: [], workers: [{ ...mails, tasks: [task] }] }, [mails], "Alfred");
+  const busy = teamOf(
+    { activities: [], workers: [{ id: "alfred", name: "Alfred", tasks: [task] }] },
+    [mails],
+    "Alfred",
+  );
   const at = (patch: Partial<PillView>, team = nobody) => worksNow({ ...CLOSED_VIEW, ...patch }, team);
   expect(at({ phase: { kind: "thinking" } })).toBe(true);
   expect(at({ phase: { kind: "live", stage: "thinking" } })).toBe(true);
@@ -304,6 +308,33 @@ it("l’anneau tourne tant qu’Alfred travaille, et s’arrête quand il demand
   expect(at({ hover: true })).toBe(false);
   expect(at({ phase: { kind: "reply", text: "Fait" } }, busy)).toBe(false);
   expect(at({ phase: { kind: "listening" } }, busy)).toBe(false);
+});
+
+it("Alfred confie et finit : son anneau s’arrête, celui de l’agent tourne ; l’agent rend compte, Alfred repart (AP-115)", async () => {
+  const led = { ...mails, tasks: [task] };
+  const own = { id: "alfred", name: "Alfred", tasks: [{ ...task, conversation: "fil" }] };
+  // Un passage que personne ne mène encore n’est pas un travail d’Alfred.
+  const passage: PillActivity = {
+    ...reading,
+    id: "p1",
+    kind: "working",
+    source: "Automatisations",
+    open: { kind: "conversation", target: "auto-1" },
+  };
+  const at = (workers: object[], patch: Partial<PillView>) =>
+    worksNow({ ...CLOSED_VIEW, ...patch }, teamOf({ activities: [passage], workers } as never, [mails], "Alfred"));
+  const sent = { text: "Trie", agent: "Mails", told: false };
+  for (const patch of [{ hover: true }, { agents: true }, { sent }]) {
+    expect(at([own], patch)).toBe(true);
+    expect(at([led], patch)).toBe(false);
+    expect(at([led, own], patch)).toBe(true);
+    // Un worker n’a pas de fiche : c’est le travail d’Alfred.
+    expect(at([{ id: "worker", name: "Worker", tasks: [task] }], patch)).toBe(true);
+  }
+  activities = { activities: [], workers: [led] };
+  pill = { ...pill, agents: true };
+  render(<PillWindow />);
+  expect(await screen.findByRole("button", { name: "Mails, au travail" })).toBeInTheDocument();
 });
 
 it("sans aucun agent, la ligne n’est pas vide : Alfred dit comment lui parler", async () => {

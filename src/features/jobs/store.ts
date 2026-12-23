@@ -1,26 +1,38 @@
 /**
- * Store des tâches de fond : celles d’un module (sa fiche), ou les tâches ouvertes de l’espace (en attente, en
- * cours, en échec : la page Activité). Le cœur les lit sans plafond global (`jobs.list { module }` ou `{ open }`).
+ * Store des tâches de fond ouvertes de l’espace (en attente, en cours, en échec), pour la page Activité et les
+ * Réglages. Le cœur les lit sans plafond global (`jobs.list { open }`).
  */
 import { invoke } from "../../lib/native";
-import { createDomainStore, storeFamily } from "../../shell/domainStore";
-import type { JobItem } from "./ModuleJobs";
+import { createDomainStore } from "../../shell/domainStore";
 
-/** `"*"` : les tâches ouvertes de tout l’espace ; sinon un module. */
-export const jobsStore = storeFamily((scope: string) =>
-  createDomainStore<JobItem[]>({
-    name: `tâches ${scope}`,
-    read: async () => (await invoke<JobItem[]>("jobs.list", scope === "*" ? { open: true } : { module: scope })) ?? [],
-    events: ["jobs:changed"],
-  }),
-);
+export interface JobItem {
+  id: string;
+  module: string;
+  function: string;
+  title: string;
+  step: number;
+  status: "queued" | "running" | "done" | "failed" | "cancelled";
+  progress: number | null;
+  message: string | null;
+  error: string | null;
+  attempts: number;
+  cancelRequested: boolean;
+  createdAt: string;
+  updatedAt: string;
+  finishedAt: string | null;
+}
 
-export type JobAction = "jobs.cancel" | "jobs.resume" | "jobs.remove";
+export const openJobsStore = createDomainStore<JobItem[]>({
+  name: "tâches ouvertes",
+  read: async () => (await invoke<JobItem[]>("jobs.list", { open: true })) ?? [],
+  events: ["jobs:changed"],
+});
+
+type JobAction = "jobs.cancel" | "jobs.resume" | "jobs.remove";
 
 /** Annuler, reprendre, retirer : mise à jour optimiste, puis l’événement `jobs:changed` relit. */
-export async function actOnJob(scope: string, job: JobItem, command: JobAction): Promise<void> {
-  const store = jobsStore(scope);
-  const rollback = store.patch((jobs) =>
+export async function actOnJob(job: JobItem, command: JobAction): Promise<void> {
+  const rollback = openJobsStore.patch((jobs) =>
     command === "jobs.remove"
       ? jobs.filter((other) => other.id !== job.id)
       : jobs.map((other) =>

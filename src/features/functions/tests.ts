@@ -1,5 +1,4 @@
 /** Tests des fonctions : état gardé par Alfred et lancement d’un test (voir `function_tests.rs`). */
-import { messages } from "../../i18n";
 import { invoke } from "../../lib/native";
 import type { FunctionEffect } from "../../lib/types";
 
@@ -45,22 +44,4 @@ export const functionTestsApi = {
       test,
       ...options,
     }),
-};
-
-type TestStateTone = "neutral" | "pending" | "success" | "warning" | "danger";
-
-/** État avec son libellé dans la langue en cours. */
-const testState = (id: FunctionTestState, tone: TestStateTone) => ({
-  tone,
-  get label() {
-    return messages().functions.testStates[id];
-  },
-});
-
-export const TEST_STATE_LABELS: Record<FunctionTestState, { readonly label: string; tone: TestStateTone }> = {
-  none: testState("none", "neutral"),
-  toVerify: testState("toVerify", "pending"),
-  failed: testState("failed", "danger"),
-  partial: testState("partial", "pending"),
-  passed: testState("passed", "success"),
 };

@@ -214,6 +214,38 @@ describe("Suivi", () => {
     expect(within(block("Tickets ouverts")).getByText(/relu au-delà de 5 min/)).toBeInTheDocument();
   });
 
+  it("le secret d’un webhook se copie sans s’afficher, et se régénère après confirmation", async () => {
+    const user = userEvent.setup();
+    const secret = "a".repeat(64);
+    core.webhooks = [
+      {
+        module: "factures",
+        id: "paiement",
+        description: "Paiement reçu",
+        function: "encaisser",
+        url: "http://127.0.0.1:14731/webhooks/factures/paiement",
+        lastReceivedAt: null,
+        functionExists: true,
+      },
+    ];
+    core.secrets["factures/paiement"] = secret;
+    render(<ActivityPage />);
+    await screen.findByRole("heading", { name: "Paiement reçu" });
+    const action = async (name: string) => {
+      const direct = within(block("Paiement reçu")).queryByRole("button", { name });
+      if (direct) return user.click(direct);
+      await user.click(within(block("Paiement reçu")).getByRole("button", { name: /Plus d.actions/ }));
+      await user.click(await screen.findByRole("menuitem", { name }));
+    };
+    await action("Copier le secret");
+    await waitFor(() => expect(notifications()).toContain("Secret copié"));
+    expect(await navigator.clipboard.readText()).toBe(secret);
+    expect(document.body.textContent).not.toContain(secret);
+    await action("Régénérer le secret");
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Régénérer" }));
+    await waitFor(() => expect(callsOf("webhooks.rotate")[0]?.args).toEqual({ hook: "factures/paiement" }));
+  });
+
   it("relit un script gardé par l’agent et l’accepte", async () => {
     const user = userEvent.setup();
     render(<ActivityPage />);
