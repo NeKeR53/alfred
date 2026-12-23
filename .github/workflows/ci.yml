@@ -11,7 +11,9 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Sur main, le passage en cours va au bout : des push rapprochés les annulaient tous, sans aucun résultat Windows.
+  # Le dernier push attend son tour et remplace ceux qui attendaient.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   # socle-ui est installé en local par yalc (`.yalc/` n'est pas dans le dépôt). La CI le reconstruit depuis
