@@ -8,7 +8,7 @@ Quand : « crée une page », « un écran pour… », « ajoute un onglet », �
 3. Place la page. Entrée du menu : `alfred place_page "Mémo" --description "Mes notes" --icon notebook-pen --placement '{"kind":"menu","label":"Mémo","icon":"notebook-pen"}'`
    Onglet d’une section : `--placement '{"kind":"tab","section":"<module>/<section>"}'`. Panneau de droite : `--placement '{"kind":"panel","page":"<module>/<page>","role":"detail"}'`.
    Sortie : `page` et `file` (à écrire).
-4. Choisis la forme d’après ce que l’utilisateur vient faire (tableau ci-dessous) ; compose-la à ta façon. Un exemple entier : `alfred guide exemple <nom>`. Options exactes d’un composant : `alfred guide <Composant>` (plusieurs noms possibles).
+4. Choisis la forme d’après ce que l’utilisateur vient faire (tableau ci-dessous) ; compose-la à ta façon. Un exemple entier : `alfred guide exemple <nom>`. Options, types de champs et de colonnes : `alfred guide ListPage useOpenForm` (les noms que tu prends).
 5. Écris la migration s’il faut une table (`modules/<module>/migrations/0001_<nom>.sql`, tables préfixées `<module>_`), puis `file`.
 6. `alfred verify <module/page>` (`--examples true` sans données). Corrige ce qu’il signale, regarde la capture, relance. Tout est juste : `alfred verify <module/page> --review '{…}'`, avec tes réponses à `selfReview.answer`. Obligatoire : sans « Vérifié », Alfred te relance.
 7. `alfred plan --done`, puis ton compte rendu : ce qui est fait, où, la phrase `report` de `verify`, ce qui reste.
@@ -17,7 +17,7 @@ Quand : « crée une page », « un écran pour… », « ajoute un onglet », �
 
 | L’utilisateur vient… | Formes possibles | Exemple |
 |---|---|---|
-| retrouver, filtrer, ajouter | `ListPage` ; `layout="grid"` pour des images | `liste`, `panneau` |
+| retrouver, filtrer, ajouter | `ListPage` (`layout="grid"` : images) ; saisie : `useOpenForm` | `liste`, `panneau` |
 | voir où il en est | `Chart`, `BarList`, `UnitGrid`, `Breakdown`, `ProgressBar` dans une `PageGrid` | `chiffres` |
 | répondre, décider | `DecisionList`, `DateScale` | `a-decider` |
 | comprendre dans le temps | `EventTimeline`, `ScheduleGrid`, `DateScale` | `frise` |

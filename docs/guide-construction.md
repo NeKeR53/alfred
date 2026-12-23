@@ -8,8 +8,9 @@ composer ses pages. Mesures faites avec le banc (`scripts/banc/README.md`), sur 
 | Quand | Quoi | Avant | Maintenant |
 |---|---|---|---|
 | Au départ | consignes d’OpenCode et ses outils | 6 000 jetons | 6 000 jetons (à OpenCode) |
-| Au départ | guide de l’espace (`AGENTS.md`, index compris) | 23 Ko | DEPART_KO |
-| Au départ | consignes de Builder (`store.ts`, `agent_roster.rs`) | 5,5 Ko, en partie répétées du guide | sans répétition |
+| Au départ | guide de l’espace (`AGENTS.md`, index compris) | 23,9 Ko | 21,3 Ko |
+| Au départ | consignes de Builder et de la conversation (`store.ts`, `agent_roster.rs`) | 7,2 Ko, en partie répétées du guide | 6,7 Ko, sans répétition |
+| Au départ | total reçu avant le premier mot, mesuré | 13 161 jetons | 12 379 jetons |
 | À la demande | marche de l’intention (`alfred guide <intention>`) | 16 marches, 1 à 5 Ko | 18 marches (`agent` et `autre-module` manquaient) |
 | À la demande | options d’un composant | spec de 5 à 30 Ko, AI.md de 220 Ko | fiche de 1 à 7 Ko, `alfred guide <Composant>` |
 | À la demande | page entière | aucune hors DESIGN.md, section 14 | six pages, `alfred guide exemples` |
