@@ -58,6 +58,10 @@ session : Claude Code et OpenCode gardent celles du début, et un fait supprimé
 Claude Code, Codex et OpenCode (`agents/tests_souvenirs.rs`, avec les vrais harnais). La lecture a 500 ms ; au-delà, le
 message part sans. Une page, un passage d’automatisation et une tâche confiée ne reçoivent rien.
 
+Mesuré le 2026-12-23 avec de vrais modèles et un personnage inventé, 8 messages dont un mail piège, une contradiction et un
+« oubliez » (`a_real_model_keeps_the_lasting_facts_only`) : 8 sur 8 avec Haiku et Sonnet (Claude Code) et avec le modèle par
+défaut d’OpenCode. Codex : même contenu reçu par le modèle, vrai modèle non essayé.
+
 Rien à convertir : un dossier de mémoire d’avant n’a pas de `vous.md`, il se crée au premier fait.
 
 ## Fichiers des modules
