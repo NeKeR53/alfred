@@ -139,10 +139,8 @@ fn holds(question: &Question, wanted: &[&str]) -> bool {
 
 /// Ce que l’utilisateur voit ou ouvre en grand, depuis le début ; la pastille repart vide pour la demande suivante.
 fn shown() -> Vec<Question> {
-    let mut pill = super::pill();
-    let opened: Vec<Question> = pill.queue.drain(..).chain(pill.contents.drain(..).map(|known| known.question)).collect();
-    *pill = super::Pill::default();
-    opened
+    let super::Pill { queue, contents, .. } = std::mem::take(&mut *super::pill());
+    queue.into_iter().chain(contents.into_iter().map(|known| known.question)).collect()
 }
 
 fn only() -> Option<String> {
@@ -185,7 +183,8 @@ async fn automates_what_is_asked(provider: &str) {
         println!("--- action : {}", made["action"]);
         // Ce que l’agent a montré pendant ses essais ne compte pas.
         shown();
-        let run = crate::automations::handle(&desk.state, "automations.runNow", &json!({ "id": made["id"] }));
+        let id = json!({ "id": made["id"] });
+        let run = crate::automations::handle(&desk.state, "automations.runNow", &id);
         let done = tokio::time::timeout(Duration::from_secs(90), run).await.map(|done| done.unwrap().unwrap());
         let all = shown();
         let whole = wanted.iter().all(|mark| all.iter().any(|question| holds(question, &[mark])));

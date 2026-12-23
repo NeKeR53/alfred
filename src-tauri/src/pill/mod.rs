@@ -519,9 +519,10 @@ impl Pill {
         // Une action proposée tient dans la bulle, avec son objet et ses réponses (AP-104).
         let Ok(question) = self.question(id).cloned() else { return false };
         let Some(item) = question.items.first().filter(|_| question.only_shows() && question.proposal().is_none()) else { return false };
-        // L’utilisateur lit autre chose, ou une carte d’accord attend sa réponse : le contenu passe après.
-        let reads = self.preview.as_ref().and_then(|(front, _)| self.question(front).ok());
-        if reads.is_some_and(|front| front.conversation != question.conversation) || self.shown().is_some_and(|front| front.approval.is_some()) {
+        // Un autre contenu est ouvert, même du même agent, ou une carte d’accord attend : celui-ci passe après, dans sa
+        // carte. Demander autre chose ferme déjà celui qui est ouvert.
+        let reads = self.preview.as_ref().is_some_and(|(front, _)| self.question(front).is_ok());
+        if reads || self.shown().is_some_and(|front| front.approval.is_some()) {
             return false;
         }
         self.close_preview();
@@ -3861,6 +3862,21 @@ mod tests {
         pill.show_at_once(&asked.id);
         assert!(matches!(pill.route("montre-moi ma journée de demain"), Effect::Send { conversation: Some(c), .. } if c == "c1"));
         assert_eq!(pill.windows(), (false, false));
+    }
+
+    /// Deux contenus montrés de suite par le même agent : le second attend dans sa carte, aucun ne se perd (AP-113).
+    #[test]
+    fn a_second_content_waits_for_the_first_to_close() {
+        let mut pill = Pill::default();
+        let shows = |title: &str| question(json!({ "question": title, "items": [{ "title": title, "show": { "label": title, "body": "…" } }] }), "c1");
+        let (one, two) = (shows("Devis"), shows("Agenda"));
+        pill.enqueue(one.clone()).unwrap();
+        assert!(pill.show_at_once(&one.id));
+        pill.enqueue(two.clone()).unwrap();
+        assert!(!pill.show_at_once(&two.id));
+        assert_eq!(pill.preview, Some((one.id.clone(), "1".into())));
+        pill.close_preview();
+        assert_eq!(pill.shown().map(|question| question.id.clone()), Some(two.id));
     }
 
     /// Une réponse attendue ne se perd pas en fermant ; des boutons ou un élément sans contenu gardent la carte.
