@@ -1802,6 +1802,7 @@
   "Sortie du noyau Python indisponible.": "Ausgabe des Python-Kernels nicht verfügbar.",
   "Source inconnue. Exemples : « document-skills@anthropic-agent-skills », « anthropics/skills », « anthropics/skills/skills/pdf », ou l’adresse https du dépôt.": "Unbekannte Quelle. Beispiele: „document-skills@anthropic-agent-skills“, „anthropics/skills“, „anthropics/skills/skills/pdf“ oder die https-Adresse des Repositorys.",
   "Sous-agents": "Subagenten",
+  "Suite de l’échange": "Fortsetzung des Gesprächs",
   "Sujet trop long : {MAX_REASON} caractères au plus.": "Thema zu lang: höchstens {MAX_REASON} Zeichen.",
   "Supervision invalide : {{ \"exceptions\": true, \"exceptionIf\": \"$steps.2.confidence < 0.7\", \"review\": \"never\" | \"daily\" | \"weekly\", \"notify\": false }}.": "Ungültige Überwachung : {{ \"exceptions\": true, \"exceptionIf\": \"$steps.2.confidence < 0.7\", \"review\": \"never\" | \"daily\" | \"weekly\", \"notify\": false }}.",
   "Suppression impossible.": "Löschen nicht möglich.",
