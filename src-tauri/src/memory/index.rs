@@ -22,7 +22,7 @@ use sha2::{Digest, Sha256};
 use tantivy::collector::TopDocs;
 use tantivy::query::QueryParser;
 use tantivy::schema::{Schema, TextFieldIndexing, TextOptions, Value as _, STORED, STRING};
-use tantivy::tokenizer::{AsciiFoldingFilter, Language, LowerCaser, RemoveLongFilter, SimpleTokenizer, Stemmer, TextAnalyzer};
+use tantivy::tokenizer::{AsciiFoldingFilter, Language, LowerCaser, RemoveLongFilter, SimpleTokenizer, Stemmer, TextAnalyzer, TokenStream as _};
 use tantivy::{doc, Index, IndexWriter, TantivyDocument, Term};
 
 use super::files::{self, Field, CACHE_DIR, EVENTS_DIR, FOLDER_INDEX};
@@ -580,16 +580,53 @@ fn rank(words: Vec<(String, f32)>, meaning: Vec<(String, f32)>, manifest: &Manif
     ranked
 }
 
-/// L’extrait d’un fichier autour du premier mot de la question qu’il contient ; sinon son résumé.
-fn excerpt(folder: &Path, relative: &str, query: &str, meta: &FileMeta) -> String {
-    let words: Vec<String> = query.split_whitespace().filter(|word| word.chars().count() > 2).map(str::to_lowercase).collect();
-    if let Ok(content) = fs::read_to_string(folder.join(relative)) {
-        let (_, body) = files::parse(&content);
-        if let Some(line) = body.lines().map(str::trim).find(|line| !line.starts_with('#') && words.iter().any(|word| line.to_lowercase().contains(word.as_str()))) {
-            return files::shorten(line, 200);
+/// Les mots d’un texte comme l’index les voit (racine, sans accent), sans les mots de deux lettres.
+fn word_roots(analyzer: &mut TextAnalyzer, text: &str) -> BTreeSet<String> {
+    let long: Vec<&str> = text.split(|letter: char| !letter.is_alphanumeric()).filter(|word| word.chars().count() > 2).collect();
+    let mut roots = BTreeSet::new();
+    analyzer.token_stream(&long.join(" ")).process(&mut |token| {
+        roots.insert(token.text.clone());
+    });
+    roots
+}
+
+/// La ligne qui répond le mieux à la question : un mot rare dans la note compte plus qu’un mot présent partout, et un
+/// fait actuel passe devant un fait `[ancien]`. `None` si aucun mot de la question n’y est.
+///
+/// Mesuré sur `docs/bancs/extraits.json` : l’agent reçoit la réponse bien plus souvent qu’avec la première ligne qui
+/// contient un mot de la question, même « les » ou « que ».
+fn best_line<'a>(body: &'a str, query: &str) -> Option<&'a str> {
+    let mut analyzer = analyzer();
+    let asked = word_roots(&mut analyzer, query);
+    let lines: Vec<(&str, BTreeSet<String>)> = body
+        .lines()
+        .take(5_000)
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|line| (line, word_roots(&mut analyzer, line)))
+        .collect();
+    let mut found: HashMap<&String, f32> = HashMap::new();
+    for word in lines.iter().flat_map(|(_, words)| words.intersection(&asked)) {
+        *found.entry(word).or_default() += 1.0;
+    }
+    let mut best: Option<(f32, &str)> = None;
+    for (line, words) in &lines {
+        let score: f32 = words.iter().filter_map(|word| found.get(word)).map(|count| 1.0 / count).sum();
+        let score = if line.starts_with("- [ancien]") { score / 2.0 } else { score };
+        if score > best.map_or(0.0, |(top, _)| top) {
+            best = Some((score, line));
         }
     }
-    meta.summary.clone()
+    best.map(|(_, line)| line)
+}
+
+/// L’extrait d’un fichier : la ligne qui répond le mieux à la question ; sinon son résumé.
+fn excerpt(folder: &Path, relative: &str, query: &str, meta: &FileMeta) -> String {
+    let content = fs::read_to_string(folder.join(relative)).unwrap_or_default();
+    match best_line(files::parse(&content).1, query) {
+        Some(line) => files::shorten(line, 200),
+        None => meta.summary.clone(),
+    }
 }
 
 /// Cherche dans la mémoire : mots-clés et sens fusionnés, puis filtres. Sans question, les fichiers filtrés, du plus
@@ -871,6 +908,28 @@ mod tests {
         let again = update(folder, Some(&Words)).unwrap();
         assert!(again.embedded >= 19, "la note interrompue se recalcule en entier : {again:?}");
         assert_eq!(update(folder, Some(&Words)).unwrap().embedded, 0);
+    }
+
+    /// La ligne montrée à l’agent contient la réponse, et jamais un fait périmé quand le nouveau est écrit.
+    #[test]
+    fn the_excerpt_is_the_line_that_answers() {
+        let bench: Value = serde_json::from_str(include_str!("../../../docs/bancs/extraits.json")).unwrap();
+        let (mut right, mut asked, mut missed) = (0, 0, Vec::new());
+        for note in bench["notes"].as_array().unwrap() {
+            for question in note["questions"].as_array().unwrap() {
+                let line = best_line(note["texte"].as_str().unwrap(), question["question"].as_str().unwrap()).unwrap_or_default();
+                assert!(!line.contains("[ancien]"), "{} → {line}", question["question"]);
+                asked += 1;
+                if line.contains(question["reponse"].as_str().unwrap()) {
+                    right += 1;
+                } else {
+                    missed.push(format!("{} → {line}", question["question"]));
+                }
+            }
+        }
+        println!("extrait juste : {right} sur {asked} ; {missed:#?}");
+        // 8 sur 32 avec la première ligne qui contient un mot de la question.
+        assert!(right >= 28, "{right} sur {asked} : {missed:#?}");
     }
 
     /// Banc de la mémoire (`docs/bancs/memoire.json`, données inventées) : le bon souvenir arrive-t-il, par genre de

@@ -1,0 +1,173 @@
+{
+ "note": "Notes et fiches inventées, de plusieurs lignes : la ligne montrée à l’agent contient-elle la réponse ? Lu par memory/index.rs.",
+ "notes": [
+  {
+   "texte": "# Point budget\nRéunion avec les équipes pour préparer le trimestre.\nLes dépenses de l’équipe data dépassent de 12 000 € ce qui était prévu.\n- [decision] Le recrutement d’un développeur est repoussé à avril.\n- [decision] Les licences Figma passent à 40 postes.\n- [action] Ombeline envoie le tableau corrigé avant vendredi.\n- [fait] Le contrat avec Sentinel se termine le 30 juin.",
+   "questions": [
+    {
+     "question": "quand se termine le contrat avec Sentinel",
+     "reponse": "30 juin"
+    },
+    {
+     "question": "combien de licences Figma",
+     "reponse": "40 postes"
+    },
+    {
+     "question": "qui envoie le tableau corrigé",
+     "reponse": "Ombeline"
+    },
+    {
+     "question": "pour quand est le recrutement du développeur",
+     "reponse": "avril"
+    }
+   ]
+  },
+  {
+   "texte": "# Atelier migration\nL’atelier a réuni les trois équipes pour parler de la base de données.\nLa migration vers PostgreSQL 17 commence par le module des commandes.\nUne coupure de deux heures est nécessaire pour les clients.\n- [decision] La coupure a lieu le dimanche 14 à 6 h.\n- [action] Tancrède écrit le plan de retour en arrière.\n- [fait] La base actuelle pèse 340 Go.",
+   "questions": [
+    {
+     "question": "quelle est la taille de la base actuelle",
+     "reponse": "340 Go"
+    },
+    {
+     "question": "quand a lieu la coupure",
+     "reponse": "dimanche 14"
+    },
+    {
+     "question": "qui écrit le plan de retour en arrière",
+     "reponse": "Tancrède"
+    },
+    {
+     "question": "par quel module commence la migration",
+     "reponse": "commandes"
+    }
+   ]
+  },
+  {
+   "texte": "# Ghislain Aubry\n## Faits\n- [ancien] Ghislain est responsable de la facturation _(depuis le 2026-03-02)_ _(vrai jusqu’au 2026-11-04)_\n- [fait] Ghislain travaille à Nantes le lundi et le mardi _(depuis le 2026-04-12)_\n- [ancien] Son numéro de poste est le 4417 _(depuis le 2026-04-12)_ _(vrai jusqu’au 2026-09-01)_\n- [fait] Il préfère les comptes rendus d’une page _(depuis le 2026-06-20)_\n- [fait] Ghislain est responsable des achats _(depuis le 2026-11-04)_\n- [fait] Son numéro de poste est le 5820 _(depuis le 2026-09-01)_",
+   "questions": [
+    {
+     "question": "de quoi Ghislain est responsable",
+     "reponse": "responsable des achats"
+    },
+    {
+     "question": "quel est le numéro de poste de Ghislain",
+     "reponse": "5820"
+    },
+    {
+     "question": "quels jours Ghislain est à Nantes",
+     "reponse": "lundi"
+    },
+    {
+     "question": "comment Ghislain préfère les comptes rendus",
+     "reponse": "une page"
+    }
+   ]
+  },
+  {
+   "texte": "# Portail\n## Faits\n- [ancien] La mise en service est prévue le 17 novembre _(depuis le 2026-04-10)_ _(vrai jusqu’au 2026-10-21)_\n- [fait] Le portail est hébergé chez Scaleway _(depuis le 2026-04-10)_\n- [fait] Les clients se connectent avec FranceConnect _(depuis le 2026-05-02)_\n- [fait] La mise en service est reportée au 12 janvier _(depuis le 2026-10-21)_\n- [fait] Le budget du portail est de 85 000 € _(depuis le 2026-05-11)_",
+   "questions": [
+    {
+     "question": "quand est la mise en service du portail",
+     "reponse": "12 janvier"
+    },
+    {
+     "question": "où est hébergé le portail",
+     "reponse": "Scaleway"
+    },
+    {
+     "question": "quel est le budget du portail",
+     "reponse": "85 000"
+    },
+    {
+     "question": "comment les clients se connectent",
+     "reponse": "FranceConnect"
+    }
+   ]
+  },
+  {
+   "texte": "# Appel avec le cabinet Morvan\nMaître Morvan a rappelé les délais pour le dossier des locaux.\nLe bail peut être résilié avec un préavis de six mois.\nLes travaux de peinture sont à la charge du propriétaire.\n- [action] Alexis demande un devis pour le déménagement.\n- [fait] Le loyer passe à 3 150 € en septembre.\n- [fait] Le code de l’immeuble est affiché chez le gardien.",
+   "questions": [
+    {
+     "question": "quel est le préavis pour le bail",
+     "reponse": "six mois"
+    },
+    {
+     "question": "à combien passe le loyer",
+     "reponse": "3 150"
+    },
+    {
+     "question": "qui paie les travaux de peinture",
+     "reponse": "propriétaire"
+    },
+    {
+     "question": "qui demande le devis du déménagement",
+     "reponse": "Alexis"
+    }
+   ]
+  },
+  {
+   "texte": "# Incident du 8 octobre\nLes paiements ont été refusés pendant 47 minutes.\nLes alertes sont arrivées trop tard, car le seuil était trop haut.\nLa cause est un certificat expiré sur le serveur de paiement.\n- [decision] Les certificats se renouvellent tout seuls, 30 jours avant leur fin.\n- [action] Siobhan baisse le seuil des alertes à 2 %.\n- [fait] 212 clients ont été touchés.",
+   "questions": [
+    {
+     "question": "quelle est la cause de l’incident",
+     "reponse": "certificat expiré"
+    },
+    {
+     "question": "combien de clients ont été touchés",
+     "reponse": "212"
+    },
+    {
+     "question": "combien de temps les paiements ont été refusés",
+     "reponse": "47 minutes"
+    },
+    {
+     "question": "qui baisse le seuil des alertes",
+     "reponse": "Siobhan"
+    }
+   ]
+  },
+  {
+   "texte": "# Entretien annuel de Maëlys\nMaëlys est contente de son année et des projets avec les clients.\nElle veut apprendre à animer une équipe et demande une formation.\nSon salaire est revu en mars, avec les autres.\n- [decision] Formation « Animer une équipe » en février, trois jours.\n- [action] Alexandre écrit le compte rendu et le lui envoie.\n- [fait] Elle est absente du 22 décembre au 5 janvier.",
+   "questions": [
+    {
+     "question": "quand Maëlys est absente",
+     "reponse": "22 décembre"
+    },
+    {
+     "question": "quand le salaire de Maëlys est revu",
+     "reponse": "mars"
+    },
+    {
+     "question": "quelle formation pour Maëlys",
+     "reponse": "Animer une équipe"
+    },
+    {
+     "question": "qui écrit le compte rendu",
+     "reponse": "Alexandre écrit"
+    }
+   ]
+  },
+  {
+   "texte": "# Choix du fournisseur de cartes\nTrois fournisseurs ont été comparés sur le prix et la précision des cartes.\nMapbox est le plus cher : 1 200 € par mois pour notre usage.\nMapTiler donne les mêmes cartes pour 380 € par mois.\n- [decision] On prend MapTiler pour un an.\n- [action] Loan remplace la clé dans l’application avant le 1er mars.\n- [fait] Les adresses viennent de la Base Adresse Nationale.",
+   "questions": [
+    {
+     "question": "quel fournisseur a été choisi",
+     "reponse": "On prend MapTiler"
+    },
+    {
+     "question": "combien coûte Mapbox",
+     "reponse": "1 200"
+    },
+    {
+     "question": "d’où viennent les adresses",
+     "reponse": "Base Adresse Nationale"
+    },
+    {
+     "question": "qui remplace la clé",
+     "reponse": "Loan"
+    }
+   ]
+  }
+ ]
+}
