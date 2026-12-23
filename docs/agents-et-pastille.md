@@ -3446,6 +3446,37 @@ L’aiguilleur confie donc seul dès le premier jour. « 0 confiée » chez Alex
 **Non mesuré** : le temps de lecture sur un PC Windows sans carte graphique. Les compteurs `slow` et `cold` le diront. Le vrai micro et
 la vraie voix n’ont pas été essayés : la boucle est testée avec un faux micro.
 
+### AP-124. La grande vue se lit d’un coup d’œil
+
+Alexandre choisit la direction A, « La feuille », le 2026-12-23. Ses mots : « Aujourd’hui, c’est très gros dans l’IHM » ;
+puis, sur 18 mails ouverts : « ce n’est pas centré, et la manière dont on affiche les mails, ce n’est pas propre ».
+Modifie AP-90 et AP-92.
+
+**La vue se choisit seule** (`src/features/pill/reading/arrange.ts`).
+
+| Contenu | Vue |
+|---|---|
+| Un seul | Une feuille au centre. Une image seule est nue, son nom dessous |
+| `together`, une seule action : un mail et sa réponse | La réponse au centre ; le mail sur une ligne, qui l’ouvre à côté |
+| `together`, sans action, 3 au plus | Côte à côte |
+| Une suite de textes : 18 mails | La liste à gauche, un seul contenu à droite |
+| Une suite d’images | La présentation (AP-92) |
+
+- **Un mail reçu** montre qui, quand, l’objet et le texte. Les adresses, la signature, les mentions et chaque message cité
+  s’ouvrent d’un clic. Des règles les trouvent, aucun modèle ; dans le doute, le texte reste en place. Rien n’est résumé.
+- **Un mail à envoyer** se lit mot pour mot, signature comprise. Chaque destinataire, copie, copie cachée et pièce jointe se
+  voit sans clic. L’adresse d’un domaine jamais vu dans les mails reçus se montre d’office.
+- **Un mail en HTML** se lit comme les autres : ses titres, ses liens et ses tableaux deviennent du texte mis en forme.
+  « Message d’origine » montre le HTML nettoyé. Aucune image distante ne se charge sans demande.
+- **Un ticket** montre ses champs en colonnes ; **une journée**, une ligne par rendez-vous.
+- **Chargement.** La feuille s’affiche avec la vue du cœur, sans autre lecture. Dans une suite, seul le contenu regardé se lit
+  en entier ; les autres donnent leur ligne. Une image se charge en arrière-plan, son cadre et son nom déjà là.
+- **Clavier.** Gauche et droite changent de contenu ; haut, bas et Page défilent ; Échap ferme.
+- **Tailles.** 14 px sur 1 440 × 900, au lieu de 16. socle-ui 9.8.0 (D-867 à D-870).
+
+**Mesuré** dans WebKit avec 18 mails inventés : 0 px d’écart au centre sur 1 440 × 900, 1 512 × 982, 1 920 × 1 080,
+2 560 × 1 440, et sur un PC à 125 et 150 %, en clair et en sombre. **Non vérifié** : la vraie fenêtre, deux écrans, Windows.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -3530,6 +3561,7 @@ la vraie voix n’ont pas été essayés : la boucle est testée avec un faux mi
 80. AP-118 : un dossier de la fiche est déjà un accord.
 81. AP-119 : tout dossier donné est dans la liste, en lecture et écriture.
 82. AP-120 : Laya écoute partout où l’on parle à Alfred.
+83. AP-124 : la grande vue se lit d’un coup d’œil.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

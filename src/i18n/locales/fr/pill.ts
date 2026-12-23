@@ -48,8 +48,10 @@ export const pill = {
     see: "Voir",
   },
   preview: {
-    field: (label: string, value: string) => `${label} : ${value}`,
     sources: "Repris de la mémoire",
+    rest: "Signature et mentions",
+    original: "Message d’origine",
+    details: "Détails",
   },
   live: {
     listening: "Je vous écoute. Dites « c’est bon » pour finir.",
