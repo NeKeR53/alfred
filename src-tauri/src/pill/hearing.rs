@@ -208,7 +208,12 @@ pub(crate) fn enlarge(state: &AppState, meeting: Option<&str>, view: Option<Part
 
 /// Une réunion effacée ne reste pas à l’écran.
 pub(crate) fn forget(state: &AppState, meeting: &str) {
-    let changed = super::pill().reduce(Some(meeting));
+    let changed = {
+        let mut pill = super::pill();
+        let target = format!("{}{meeting}", super::tell::MEETING_TARGET);
+        // Chacun compte : la fenêtre, puis les nouvelles qui l’ouvraient.
+        [pill.reduce(Some(meeting)), pill.forget_source(&target), pill.forget_source(&format!("{target}{SUMMARY}"))].contains(&true)
+    };
     if changed {
         show(state);
     }
