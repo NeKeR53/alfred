@@ -12,7 +12,7 @@ import { notify } from "../../../shell/notifications";
 import type { Provider } from "../../agent/harness/types";
 import { type ImposedAgent, setImposedAgent } from "../../agent/moduleAgent";
 import type { ModelChoice } from "../../agent/panel/agentPreferences";
-import { useAgentChoiceRow } from "../../agentSettings/AgentSettings";
+import { useAgentChoiceRow } from "../../agentSettings/modelChoice";
 import { POLICIES, type UpdatePolicy, usePolicies } from "../../updates/policy";
 import { moduleActions, useModules } from "../store";
 

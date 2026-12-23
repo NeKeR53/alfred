@@ -566,13 +566,20 @@ export const fr = {
       workshop: ["éditeur de texte", "diagnostic", "performance", "historique", "git"],
     },
     activity: {
-      summary: (fail: number, run: number, ok: number) =>
-        [fail ? `${fail} en échec` : "", run ? `${run} en cours` : "", `${ok} en ordre`].filter(Boolean).join(" · "),
-      attention: "À regarder",
-      attentionEmpty: "Rien à regarder.",
-      automatic: "Ce qui tourne seul",
-      automaticEmpty: "Rien ne tourne seul pour l’instant.",
-      readFailed: "L’activité n’a pas pu être lue entièrement",
+      name: "Ce qui tourne seul",
+      pause: "Mettre en pause une automatisation",
+      stop: "Arrêter un travail en cours",
+      hours: (hours: string[]) =>
+        hours.length > 1 ? `${hours.slice(0, -1).join(", ")} et ${hours.at(-1)}` : (hours[0] ?? ""),
+      stopped: "Arrêté",
+      repair: "Réparer",
+      awaits: "Attend votre accord",
+      see: "Voir",
+      exampleTitle: "« Chaque matin, annonce-moi ma journée. »",
+      example: "Chaque matin, annonce-moi ma journée.",
+      ask: "Le demander à Alfred",
+      notOpened: "Alfred ne s’est pas ouvert",
+      readFailed: "Tout n’a pas pu être lu",
     },
     todo: {
       description: "Ce qui manque pour que tout marche.",

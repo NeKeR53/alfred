@@ -20,7 +20,7 @@ const TRIPLE = 3;
 const ENOUGH = 50;
 
 const names = (agents: Routing["chosen"]) => formatList(agents.map((agent) => agent.name));
-const megabytes = (bytes: number) => formatNumber(bytes / 1024 / 1024, { maximumFractionDigits: 0 });
+const megabytes = (bytes: number) => formatNumber(bytes / 1_000_000, { maximumFractionDigits: 0 });
 
 /** « 14 fois sur 17 », puis « 88 % (44 sur les 50 derniers) ». */
 function rateOf({ rate }: Routing, t: Texts): string {

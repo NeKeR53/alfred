@@ -5,7 +5,7 @@ import type { AiProviders, FeatureStatus, LocalModels } from "../aiModels/api";
 import type { LiveSettings } from "../pill/api";
 import type { VoiceConfig, VoiceStatus } from "./api";
 
-export const GO = 1024 ** 3;
+export const GO = 1000 ** 3;
 
 export const feature = (capability: string, more: Partial<FeatureStatus> = {}): FeatureStatus => ({
   capability,

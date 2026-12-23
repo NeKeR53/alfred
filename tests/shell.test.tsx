@@ -162,7 +162,7 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   await user.click(within(nav()).getByRole("button", { name: "Espaces" }));
   expect(await within(settings).findByRole("heading", { name: "Vos espaces" })).toBeVisible();
   const expected: Record<string, string> = {
-    Agents: "Autonomie",
+    Agents: "Un nouvel agent est",
     Atelier: "Historique",
     Menu: "Masquées",
     Accès: "Accès accordés",

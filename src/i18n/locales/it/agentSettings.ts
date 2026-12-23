@@ -20,15 +20,23 @@ export const agentSettings: typeof reference = {
         "L’agente chiede il tuo consenso prima di ogni scrittura e di ogni comando, anche nello spazio di lavoro.",
     },
   },
-  sessions: {
-    title: "Sessioni degli agenti",
-    description:
-      "Ogni agente tiene un solo filo con te. Dietro questo filo, riparte da una sessione nuova quando l’ultimo scambio è vecchio, con i suoi riassunti e la sua memoria.",
-    after: "Nuova sessione dopo",
-    afterDescription: "Tempo senza scambi oltre il quale l’agente non riprende la vecchia sessione.",
-    hours: (count: number) => `${count} h`,
-    byDefault: (label: string) => `${label} (predefinito)`,
+  /** Une fenêtre sans aucun modèle coché. */
+  keepOneModel: "Conserva almeno un modello",
+  readsSecrets: "Può leggere i dati segreti",
+  readsSecretsWith: (names: string) => `Può leggere i dati segreti: ${names}`,
+  answers: "Per risponderti",
+  titles: "Per dare un titolo",
+  forModules: "Per i tuoi moduli",
+  /** Ce qu’un agent fait sans demander. */
+  rights: {
+    title: "Un nuovo agente è",
+    description: "Anche Alfred, e ogni agente che segue Alfred.",
+    strict: "Chiede tutto",
+    ask: "Libero nelle sue cartelle",
+    auto: "Libero ovunque",
   },
+  pause: "Riparte da zero, con la sua memoria, dopo una pausa di",
+  hours: (count: number) => `${count} h`,
   editor: {
     missingCommand: "Inserisci il comando che avvia l’editor.",
     missingPlaceholder: (placeholder: string) => `Aggiungi ${placeholder} per passare la cartella all’editor.`,
@@ -40,25 +48,12 @@ export const agentSettings: typeof reference = {
     commandDescription: (placeholder: string) =>
       `Inserisci ${placeholder} dove la cartella deve essere passata. Le virgolette servono se il percorso contiene spazi.`,
   },
-  harness: {
-    checking: "Verifica…",
-    unknown: "Stato sconosciuto",
-    checkFailed: (label: string, error: string) => `Non è stato possibile verificare lo stato di ${label}: ${error}`,
-    notInstalled: "Non installato",
-    notInstalledDescription: (label: string) =>
-      `Non trovato su questo computer. Installa ${label}, poi accedi da un terminale; Alfred lo rileva alla prossima verifica.`,
-    notLoggedIn: "Non connesso",
-    notLoggedInDescription: (label: string) => `Accedi a ${label} in un terminale perché Alfred possa usarlo.`,
-    loggedIn: "Connesso",
-    installed: "Installato",
-  },
   model: {
     notSecret: "Non è un modello segreto: contrassegnalo in Impostazioni › Modelli.",
     notInstalled: (label: string) => `${label} (non installato)`,
     default: "Modello predefinito",
     list: "Elenco dei modelli",
     label: "Modello",
-    chooseShown: "Scegli i modelli mostrati…",
     listUnavailable: (error: string) =>
       `Elenco dei modelli non disponibile: ${error} Verifica che l’harness sia installato e connesso.`,
   },
@@ -78,27 +73,12 @@ export const agentSettings: typeof reference = {
     `${shown} ${plural(shown, "modello mostrato", "modelli mostrati")} su ${total}`,
   chooseShownOf: (provider: string) => `Scegli i modelli mostrati di ${provider}`,
   harnesses: "Harness",
-  harnessesDescription:
-    "I programmi che fanno funzionare i tuoi agenti: Claude Code, Codex, OpenCode. Installazione e accesso si fanno in un terminale.",
   checkAgain: "Verifica di nuovo gli harness",
-  noAgentTitle: "Nessun harness installato",
-  noAgentDescription:
-    "Installa Claude Code, Codex o OpenCode su questo computer, poi accedi da un terminale. Verifica di nuovo: l’harness comparirà qui e nel menu.",
   notSaved: "L’impostazione degli agenti non è stata salvata",
-  defaults: "Predefiniti",
-  conversations: "Conversazioni",
-  conversationsDescription: "L’harness e il modello che rispondono quando apri una conversazione.",
-  titling: "Titolo delle conversazioni",
-  titlingDescription: "Il modello che dà un titolo a ogni conversazione.",
-  pageModel: "Pagine e funzioni",
-  pageModelDescription: "Per riassumere, classificare o redigere dalle tue pagine e dalle tue funzioni.",
   sameAsConversations: "Come le conversazioni",
-  autonomy: "Autonomia",
-  autonomyDefault: "Autonomia predefinita",
-  autonomyDescription: "Ciò che l’agente può fare senza chiederti. Ogni conversazione può cambiarla.",
   archived: {
+    resume: "Riprendi",
     title: "Conversazioni archiviate",
-    titleWithCount: (count: number) => `Conversazioni archiviate · ${count}`,
     actionFailed: "L’azione non è riuscita.",
     restored: "Conversazione ripristinata",
     restoredDescription: (title: string) => `${title} è di nuovo nella pagina Agente.`,
@@ -110,14 +90,9 @@ export const agentSettings: typeof reference = {
     deletedAll: "Conversazioni eliminate",
     deletedCount: (count: number) =>
       `${count} ${plural(count, "conversazione cancellata", "conversazioni cancellate")}.`,
-    description: "Nascoste dalla pagina Agente, senza cancellare nulla. Ripristinarle le rimette nell’elenco.",
     deleteAll: "Elimina tutto",
     deleteAllTitle: (count: number) => `Eliminare le ${count} conversazioni archiviate?`,
     deleteAllMessage:
       "I loro registri e i loro file di scambio vengono cancellati e non potranno essere ripristinati. Ciò che gli agenti hanno creato nello spazio di lavoro resta al suo posto.",
-    empty: "Nessuna conversazione archiviata. Archivia una conversazione dalla pagina Agente.",
-    subtitle: (provider: string, date: string) => `${provider} · archiviata il ${date}`,
-    unarchive: (title: string) => `Ripristina ${title}`,
-    deleteOne: (title: string) => `Elimina definitivamente ${title}`,
   },
 };

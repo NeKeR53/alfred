@@ -761,13 +761,14 @@ export class FakeBackend {
     // Mémoire désactivée, comme au premier démarrage : chaque module de l’espace et l’agent suivent l’interrupteur.
     "memory.overview": (): MemoryOverview => ({
       settings: { enabled: false, paused: false, folder: null, modules: {}, files: [], rawDays: 90 },
+      general: false,
       folder: "/Users/lea/Documents/Alfred/Memoire",
       defaultFolder: "/Users/lea/Documents/Alfred/Memoire",
       folderExists: false,
       sources: [
         ...(this.space?.modules ?? []).map((module) => ({ id: module.id, name: module.name })),
         { id: "agent", name: "Notes de l’agent" },
-      ].map((source) => ({ ...source, mode: "herite" as const, active: false })),
+      ].map((source) => ({ ...source, mode: "herite" as const, noted: false, active: false })),
       status: {
         indexing: false,
         consolidating: false,
@@ -779,6 +780,7 @@ export class FakeBackend {
         writerError: null,
       },
     }),
+    "memory.weeks": () => ({ notes: Array(52).fill(0), raw: Array(52).fill(0) }),
     // Aucun modèle choisi pour la consolidation, ni service IA : rien n’est prêt.
     "memory.model": (): MemoryModel => ({
       mode: "auto",

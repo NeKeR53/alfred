@@ -3,7 +3,7 @@ import { Gauge } from "lucide-react";
 import type { SettingsSection } from "socle-ui";
 import { useT } from "../../../i18n";
 import { listIcon } from "../../../shell/icons";
-import { useAgentSections } from "../../agentSettings/AgentSettings";
+import { useTextEditorSection } from "../../agentSettings/textEditor";
 import { usePalette } from "../../palette/store";
 import { useHistoryRubric } from "../../space/SpaceSettings";
 
@@ -27,8 +27,8 @@ function useDiagnosticSection(): SettingsSection {
 }
 
 export function useWorkshopRubric(): SettingsSection[] {
-  const editor = useAgentSections().filter((section) => section.id === "text-editor");
+  const editor = useTextEditorSection();
   const diagnostic = useDiagnosticSection();
   const history = useHistoryRubric();
-  return [...editor.map((section) => ({ ...section, advanced: false })), diagnostic, ...history];
+  return [editor, diagnostic, ...history];
 }

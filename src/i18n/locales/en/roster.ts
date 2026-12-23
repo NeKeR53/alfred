@@ -8,12 +8,9 @@ export const roster = {
   notDelivered: "A message between agents could not be delivered",
   listFailed: "The list of agents could not be read",
   settings: {
+    find: "Find an agent",
     title: "Your agents",
-    create: "Create an agent",
-    builtIn: "Built in",
     unreadable: "Unreadable card",
-    creatorOnly: "Creator profile only",
-    edit: "Edit",
     remove: "Remove",
     removed: (name: string) => `${name} is removed`,
     notRemoved: "The agent could not be removed",

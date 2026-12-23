@@ -43,7 +43,7 @@ const icon = (Icon: typeof Play, filled = false) => (
   <Icon size={16} aria-hidden="true" {...(filled ? { fill: "currentColor" } : {})} />
 );
 
-async function attempt(work: () => Promise<unknown>, failed: string) {
+export async function attempt(work: () => Promise<unknown>, failed: string) {
   try {
     await work();
   } catch (failure) {
@@ -94,7 +94,7 @@ export async function runAutomation(automation: Automation) {
 const toggle = (automation: Automation) => setAutomationEnabled(automation, automation.status !== "active");
 
 /** Active ou met en pause : l’état change tout de suite, revient et le dit si le cœur refuse. */
-async function setAutomationEnabled(automation: Automation, enabled: boolean) {
+export async function setAutomationEnabled(automation: Automation, enabled: boolean) {
   const rollback = automationsStore.patch((data) =>
     automation.origin === "space"
       ? {
@@ -139,11 +139,11 @@ export function automationActions(automation: Automation, handlers: AutomationHa
   const ran = automation.lastRunAt !== null;
   return [
     {
-      // Le passage en cours s’arrête d’ici aussi (AP-81). Un passage de module n’a pas d’arrêt dans le cœur.
+      // Le passage en cours s’arrête d’ici aussi (AP-81), celui d’un module compris (`schedules.stop`).
       id: "stop",
       label: t.stop,
       icon: icon(Square, true),
-      isHidden: !automation.running || automation.origin !== "space",
+      isHidden: !automation.running || automation.origin === "webhook",
       onPress: () => attempt(() => stopRun(automation), t.runNotStopped),
     },
     {

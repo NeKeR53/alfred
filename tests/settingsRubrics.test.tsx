@@ -61,6 +61,11 @@ it("chaque réglage que la recherche promet est dans sa rubrique", async () => {
     if (!known.has(capability)) providers.providers.push({ ...providers.providers[0], capability, label: capability });
   backend.handlers["ai.providers"] = () => providers;
   backend.handlers["voice.settings.get"] = () => voiceConfig;
+  // La section des conversations archivées n’existe que s’il y en a.
+  backend.conversations.set("ancienne", {
+    ...{ id: "ancienne", title: "Ancienne", provider: "claude", cwd: "/espace", autonomy: "ask" },
+    ...{ createdAt: 1, updatedAt: 1, archived: true, unread: false, started: true, turns: [] },
+  });
   await openApp(backend);
   const user = userEvent.setup();
   const missing: string[] = [];

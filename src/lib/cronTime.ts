@@ -36,3 +36,37 @@ export function cronDays(cron: string): string | undefined {
     )
     .join(", ");
 }
+
+/** Un champ cron en liste de valeurs, comme le cœur le lit (`automations.rs`) ; `undefined` s’il est mal écrit. */
+function cronField(text: string, min: number, max: number): number[] | undefined {
+  const values = new Set<number>();
+  for (const part of text.split(",")) {
+    const [, from, to, step] = /^(\*|\d+)(?:-(\d+))?(?:\/([1-9]\d*))?$/.exec(part) ?? [];
+    if (from === undefined) return undefined;
+    const start = from === "*" ? min : Number(from);
+    const end = to !== undefined ? Number(to) : from === "*" || step !== undefined ? max : start;
+    if (start < min || end > max) return undefined;
+    for (let value = start; value <= end; value += Number(step ?? 1)) values.add(value);
+  }
+  return [...values].sort((a, b) => a - b);
+}
+
+/** Les heures où un planning part ce jour-là, de 0 à 24 (`7.5` : 7:30) ; vide un autre jour, ou s’il est mal écrit. */
+export function cronHours(cron: string, day: Date): number[] {
+  const texts = cron.trim().split(/\s+/);
+  if (texts.length !== 5) return [];
+  const [minutes, hours, dates, months, weekdays] = [
+    cronField(texts[0] as string, 0, 59),
+    cronField(texts[1] as string, 0, 23),
+    cronField(texts[2] as string, 1, 31),
+    cronField(texts[3] as string, 1, 12),
+    cronField(texts[4] as string, 0, 7),
+  ];
+  if (!minutes || !hours || !dates || !months || !weekdays) return [];
+  const onDate = dates.includes(day.getDate());
+  const onWeekday = weekdays.some((value) => value % 7 === day.getDay());
+  // Jour du mois et jour de la semaine donnés tous les deux : l’un ou l’autre suffit, comme dans le cœur.
+  const isDue = texts[2] !== "*" && texts[4] !== "*" ? onDate || onWeekday : onDate && onWeekday;
+  if (!isDue || !months.includes(day.getMonth() + 1)) return [];
+  return hours.flatMap((hour) => minutes.map((minute) => hour + minute / 60));
+}

@@ -197,6 +197,9 @@ export function resetCore() {
         return (args.modules as string[]).flatMap((module) => core.syncs.filter((sync) => sync.module === module));
       case "teamSync.run":
         return core.syncs.find((sync) => sync.module === args.module);
+      case "automations.stop":
+      case "schedules.stop":
+        return { stopped: true };
       case "automations.setEnabled":
       case "automations.remove":
       case "schedules.setEnabled":

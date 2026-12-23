@@ -26,10 +26,11 @@ function resolve(next: MemoryOverview): MemoryOverview {
   const { settings } = next;
   return {
     ...next,
+    general: settings.enabled || Object.values(settings.modules).includes("toujours"),
     sources: next.sources.map((source) => {
       const mode = settings.modules[source.id] ?? "herite";
-      const active = !settings.paused && (mode === "toujours" || (mode === "herite" && settings.enabled));
-      return { ...source, mode, active };
+      const noted = mode === "toujours" || (mode === "herite" && settings.enabled);
+      return { ...source, mode, noted, active: noted && !settings.paused };
     }),
   };
 }
@@ -38,13 +39,14 @@ beforeEach(() => {
   calls = [];
   overview = resolve({
     settings: { enabled: false, paused: false, folder: null, modules: {}, files: [], rawDays: 90 },
+    general: false,
     folder: "/Users/alex/Documents/Alfred/Memoire",
     defaultFolder: "/Users/alex/Documents/Alfred/Memoire",
     folderExists: false,
     sources: [
-      { id: "reunions", name: "Réunions", mode: "herite", active: false },
-      { id: "finances", name: "Finances", mode: "herite", active: false },
-      { id: "agent", name: "Notes de l’agent", mode: "herite", active: false },
+      { id: "reunions", name: "Réunions", mode: "herite", noted: false, active: false },
+      { id: "finances", name: "Finances", mode: "herite", noted: false, active: false },
+      { id: "agent", name: "Notes de l’agent", mode: "herite", noted: false, active: false },
     ],
     status: {
       indexing: false,

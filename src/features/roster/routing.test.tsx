@@ -198,7 +198,7 @@ describe("journal de l’aiguilleur dans le fil d’Alfred (AP-91)", () => {
     } as const;
     routingStore.set({
       entries: [],
-      model: { status: "downloading", received: 300 * 1024 * 1024, total: 858 * 1024 * 1024 },
+      model: { status: "downloading", received: 300_000_000, total: 858_000_000 },
     });
     const { rerender } = show(chosen(waiting));
     expect(line("Exemple gardé · modèle en téléchargement, 300 Mo sur 858 Mo")).toBeTruthy();
