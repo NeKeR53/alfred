@@ -34,6 +34,7 @@ pub(super) struct Note {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Recording {
     pub meeting: String,
+    pub title: String,
     pub phase: Mic,
 }
 
@@ -64,8 +65,15 @@ pub enum Part {
 }
 
 impl Pill {
-    fn records(&mut self, meeting: &str, phase: Mic) {
-        self.recording = Some(Recording { meeting: meeting.to_string(), phase });
+    fn records(&mut self, meeting: &str, title: &str, phase: Mic) {
+        self.recording = Some(Recording { meeting: meeting.to_string(), title: title.to_string(), phase });
+    }
+
+    /// Le micro se tait, ou revient. Une autre réunion ne change rien.
+    fn hears_mic(&mut self, meeting: &str, phase: Mic) {
+        if let Some(recording) = self.recording.as_mut().filter(|recording| recording.meeting == meeting) {
+            recording.phase = phase;
+        }
     }
 
     fn records_no_more(&mut self, meeting: &str) -> bool {
@@ -85,11 +93,6 @@ impl Pill {
     /// Ferme la réunion montrée en grand (celle-ci seulement, avec `id`). `false` : rien n’était ouvert.
     pub(super) fn reduce(&mut self, id: Option<&str>) -> bool {
         self.meeting.take_if(|big| id.is_none_or(|id| big.id == id)).is_some()
-    }
-
-    /// La réunion au centre de l’écran.
-    pub(super) fn enlarged(&self) -> Option<&str> {
-        self.meeting.as_ref().map(|big| big.id.as_str())
     }
 
     /// La phrase à montrer, si rien d’autre ne parle.
@@ -137,8 +140,12 @@ pub(super) fn say(state: &AppState, meeting: &str, text: String, opening: bool) 
 }
 
 /// L’enregistrement tourne, ou change d’état : le signe le montre à la prochaine publication.
-pub(super) fn records(meeting: &str, phase: Mic) {
-    super::pill().records(meeting, phase);
+pub(super) fn records(meeting: &str, title: &str, phase: Mic) {
+    super::pill().records(meeting, title, phase);
+}
+
+pub(super) fn hears_mic(meeting: &str, phase: Mic) {
+    super::pill().hears_mic(meeting, phase);
 }
 
 /// L’écoute est finie : il n’y a plus rien à en dire, et le signe s’en va.
@@ -207,6 +214,11 @@ mod tests {
     }
 
     /// Alfred réfléchit encore (son tour peut ne jamais finir) : l’écoute se voit quand même, sans survol.
+    /// La réunion au centre de l’écran.
+    fn enlarged(pill: &Pill) -> Option<&str> {
+        pill.meeting.as_ref().map(|big| big.id.as_str())
+    }
+
     #[test]
     fn listening_shows_by_itself_even_while_alfred_thinks() {
         let mut pill = Pill::default();
@@ -229,14 +241,15 @@ mod tests {
     fn the_sign_stays_as_long_as_the_meeting_records() {
         let recording = |pill: &Pill| serde_json::to_value(pill.view("")).unwrap()["recording"].clone();
         let mut pill = Pill::default();
-        pill.records("m1", Mic::Opening);
-        assert_eq!(recording(&pill), serde_json::json!({ "meeting": "m1", "phase": "opening" }));
-        pill.records("m1", Mic::On);
+        pill.records("m1", "Point projet", Mic::Opening);
+        assert_eq!(recording(&pill), serde_json::json!({ "meeting": "m1", "title": "Point projet", "phase": "opening" }));
+        pill.records("m1", "Point projet", Mic::On);
         pill.dismiss();
         pill.press();
         pill.dismiss();
         assert_eq!((recording(&pill)["phase"].as_str(), pill.windows()), (Some("on"), (true, false)));
-        pill.records("m1", Mic::Muted);
+        pill.hears_mic("m1", Mic::Muted);
+        pill.hears_mic("m2", Mic::On);
         assert_eq!(recording(&pill)["phase"], "muted");
         pill.start_listening();
         assert_eq!(recording(&pill)["phase"], "muted", "il reste pendant une dictée");
@@ -249,16 +262,16 @@ mod tests {
     #[test]
     fn a_meeting_in_big_closes_without_stopping_the_recording() {
         let mut pill = Pill::default();
-        pill.records("m1", Mic::On);
+        pill.records("m1", "Point projet", Mic::On);
         assert!(pill.enlarge("m1", None) && !pill.enlarge("m1", None));
         assert_eq!(pill.windows(), (true, true));
         assert!(pill.enlarge("m1", Some(Part::Summary)));
         assert_eq!(serde_json::to_value(pill.view("")).unwrap()["meeting"], serde_json::json!({ "id": "m1", "view": "summary" }));
         pill.start_typing();
         pill.step_back();
-        assert_eq!((pill.phase.clone(), pill.enlarged()), (Phase::Closed, Some("m1")));
+        assert_eq!((pill.phase.clone(), enlarged(&pill)), (Phase::Closed, Some("m1")));
         pill.step_back();
-        assert_eq!((pill.enlarged(), pill.windows()), (None, (true, false)));
+        assert_eq!((enlarged(&pill), pill.windows()), (None, (true, false)));
         pill.enlarge("m1", None);
         assert!(!pill.reduce(Some("m2")) && pill.reduce(Some("m1")));
     }

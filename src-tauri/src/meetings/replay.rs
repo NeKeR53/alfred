@@ -107,15 +107,11 @@ pub fn stop() -> bool {
     playing.is_some()
 }
 
-#[cfg(not(test))]
 fn sound(samples: &[f32], stop: &AtomicBool) -> Result<(), String> {
-    crate::voice::play_clip(samples, SAMPLE_RATE as u32, stop)
-}
-
-/// Aucun essai ne se fait entendre.
-#[cfg(test)]
-fn sound(samples: &[f32], stop: &AtomicBool) -> Result<(), String> {
-    let _ = samples;
+    if !cfg!(test) {
+        return crate::voice::play_clip(samples, SAMPLE_RATE as u32, stop);
+    }
+    // Aucun essai ne se fait entendre.
     let asked = std::time::Instant::now();
     while !stop.load(Ordering::SeqCst) && asked.elapsed() < std::time::Duration::from_millis(300) {
         std::thread::sleep(std::time::Duration::from_millis(5));

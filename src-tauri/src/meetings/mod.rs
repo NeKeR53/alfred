@@ -1174,7 +1174,7 @@ fn record(
         for item in done {
             let _ = chunks.send(item);
         }
-        live::emit(state, LEVEL, json!({ "id": id, "mic": capture::rms(&mic), "system": capture::rms(&other), "elapsedMs": total * 1000 / SAMPLE_RATE }));
+        live::emit(state, LEVEL, json!({ "id": id, "mic": capture::rms(&mic), "system": capture::rms(&other), "heard": heard, "elapsedMs": total * 1000 / SAMPLE_RATE }));
         let errors = opened.errors.lock().map(|errors| errors.clone()).unwrap_or_default();
         if errors.len() > last_reported_error {
             last_reported_error = errors.len();

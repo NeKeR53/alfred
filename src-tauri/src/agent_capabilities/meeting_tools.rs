@@ -168,6 +168,7 @@ async fn show(state: &Shared, args: &Value) -> AppResult<Value> {
         "shown": "conversation",
         "meetingCard": id,
         "title": meeting["title"],
+        "status": meeting["status"],
         "next": "La carte est dans la conversation et se met à jour seule. Dis-le en une phrase et termine ton tour ; ne recopie pas la transcription.",
     }))
 }
