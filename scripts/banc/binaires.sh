@@ -6,8 +6,8 @@ cd "$(dirname "$0")/../../src-tauri"
 dossier="${1:-$HOME/.cache/alfred-banc/binaires}"
 mkdir -p "$dossier" ../dist
 [ -f ../dist/index.html ] || echo '<!doctype html>' > ../dist/index.html
-nice cargo build -j 8
-coeur=$(nice cargo test -j 8 --no-run --lib --message-format=json | grep '"executable":"' | sed 's/.*"executable":"\([^"]*\)".*/\1/' | tail -1)
+nice -n 15 cargo build -j 6
+coeur=$(nice -n 15 cargo test -j 6 --no-run --lib --message-format=json | grep '"executable":"' | sed 's/.*"executable":"\([^"]*\)".*/\1/' | tail -1)
 cp -f target/debug/alfred "$dossier/alfred"
 cp -f "$coeur" "$dossier/coeur"
 echo "Binaires du banc : $dossier"
