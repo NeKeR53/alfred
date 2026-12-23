@@ -569,6 +569,15 @@ mod tests {
         effect
     }
 
+    /// « Montre mes notifications » parle de la pile (AP-130), pas du contenu raconté : aucun agent ne reçoit ces mots.
+    #[test]
+    fn notifications_are_shown_even_during_a_tale() {
+        let mut pill = album();
+        pill.keep(Phase::Report { report: super::super::Report::of("c1", "Le contrat est prêt.") });
+        assert!(matches!(says(&mut pill, "montre mes notifications"), Effect::None));
+        assert!(pill.stack_view().is_some());
+    }
+
     #[test]
     fn alfred_tells_page_after_page_and_nothing_closes_at_the_end() {
         let mut pill = deck();

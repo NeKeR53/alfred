@@ -164,9 +164,13 @@ it("un document que la grande vue connaît se voit ici ; un autre s’ouvre dans
   await user.click(within(news).getByRole("button", { name: "Voir ici" }));
   expect(sent("pill.open")).toEqual([{ content: "content:1", conversation: "c9" }]);
   await user.click(within(news).getByRole("button", { name: "Copier le fichier" }));
-  expect(sent("pill.copy")).toEqual([{ paths: [pdf.path], what: "news:1" }]);
+  expect(sent("pill.copy")).toEqual([{ paths: [pdf.path], what: `news:1\n${pdf.path}` }]);
   // Copier laisse la carte, et se lit sur l’icône : le cœur le dit, puis l’efface.
-  news = await card({ title: "Le contrat", content: "content:1", lines: [lineOf(pdf)] }, "Alfred. Le contrat", "news:1");
+  news = await card(
+    { title: "Le contrat", content: "content:1", lines: [lineOf(pdf)] },
+    "Alfred. Le contrat",
+    `news:1\n${pdf.path}`,
+  );
   expect(await within(news).findByRole("button", { name: "Copié" })).toBeInTheDocument();
   expect(sent("pill.stack")).toEqual([]);
 
@@ -246,7 +250,7 @@ it("le résultat d’un agent le nomme une fois ; un échec le dit, avec sa caus
   const news = await card(broken, "Mails. Je n’ai pas pu finir");
   expect(within(news).getByText(cause)).toBeInTheDocument();
   await user.click(within(news).getByRole("button", { name: "Copier l’erreur" }));
-  expect(sent("pill.copy")).toEqual([{ text: cause, what: "news:1" }]);
+  expect(sent("pill.copy")).toEqual([{ text: cause, what: "news:2" }]);
   await user.click(within(news).getByRole("button", { name: "Réessayer" }));
   expect(sent("pill.stack")).toEqual([
     { action: "tell", id: "agent:mails", text: "Réessaie." },

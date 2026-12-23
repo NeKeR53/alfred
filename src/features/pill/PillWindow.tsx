@@ -119,7 +119,14 @@ export function PillWindow() {
   // Les images de la carte de devant, ou de toutes dans la liste.
   const looked = stack?.list ? cards : cards.filter((notice) => noticeId(notice) === stack?.front);
   const pictures = usePictures(stack ? looked.flatMap(picturesOf) : []);
-  const drawn = { team, labels, isMac, copied: stack?.copied, pictures, stopVoice: speaking ? t.voice.stopVoice : null };
+  const drawn = {
+    team,
+    labels,
+    isMac,
+    copied: stack?.copied,
+    pictures,
+    stopVoice: speaking ? t.voice.stopVoice : null,
+  };
   const plan = stack?.agent ? agentCard(stack.agent, drawn) : null;
 
   if (!place) return null;

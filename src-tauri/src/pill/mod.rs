@@ -1091,13 +1091,14 @@ impl Pill {
             let (question, item) = (question.clone(), item.clone());
             return self.answer(&question, Answer::Change { item, text });
         }
-        if let Some(effect) = self.heard_in_tale(&text, heard) {
-            return effect;
-        }
+        // La pile d’abord : « montre mes notifications » vaut aussi pendant un récit ; le reste lui revient.
         let text = match self.said_to_stack(&text) {
             Ok(effect) => return effect,
             Err(text) => text,
         };
+        if let Some(effect) = self.heard_in_tale(&text, heard) {
+            return effect;
+        }
         // La vieille question que ces mots laissent en attente : l’agent qui les reçoit saura qu’ils peuvent y répondre.
         let mut behind = None;
         if let Some(screen) = self.screen() {

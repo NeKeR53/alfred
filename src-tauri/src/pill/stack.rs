@@ -928,6 +928,6 @@ mod tests {
         pill.list_stack(true);
         assert!(pill.stack_view().unwrap().list);
         pill.bring_front(&first);
-        assert_eq!(pill.stack_view(), Some(StackView { front: Some(first), list: false, agent: None, keys: false }));
+        assert_eq!(pill.stack_view(), Some(StackView { front: Some(first), list: false, agent: None, keys: false, copied: None }));
     }
 }
