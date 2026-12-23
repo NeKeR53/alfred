@@ -27,6 +27,7 @@ const store = vi.hoisted(() => ({
   queued: [] as Array<{ id: string }>,
   relaunched: [] as string[],
   threads: [] as string[],
+  recorded: [] as string[][],
   stopped: [] as string[],
   cancelled: [] as string[],
   thread: "fil-alfred",
@@ -56,6 +57,7 @@ vi.mock("../agent/store", () => ({
         queueMicrotask(() => store.finish?.({ id: queuedId, status: "done", text: "C’est fait." }));
       },
       ready: true,
+      record: async (...args: string[]) => void store.recorded.push(args),
       stop: async (id: string) => void store.stopped.push(id),
       cancel: async (id: string) => void store.cancelled.push(id),
       ensureLoaded: async () => {
@@ -135,6 +137,15 @@ it("envoie le message de la pastille dans le fil d’Alfred et rend la réponse,
   expect(store.messageId).toBe("pill-r1");
   // L’identifiant du fil revient au cœur, qui le garde à la place de l’ancienne conversation « Pastille ».
   expect(answer).toEqual({ conversation: "fil-alfred", status: "done", text: "C’est fait." });
+});
+
+it("une action déjà faite laisse sa trace dans le fil de l’agent, sans lui écrire (AP-111)", async () => {
+  store.loaded["c-mails"] = { id: "c-mails", archived: false };
+  const text = "Accord : « Envoyer » pour Paul.";
+  const done = { requestId: "r8", conversation: "c-mails", pastille: false, contexts: [], text, done: "Envoyé à Paul" };
+  expect(await runPillRequest(done)).toEqual({ conversation: "c-mails", status: "done", text: "" });
+  expect(store.recorded).toEqual([["c-mails", "pill-r8", text, "Envoyé à Paul"]]);
+  expect(store.sent).toEqual([]);
 });
 
 it("le message resté dans la file après une panne part quand même : la pastille ne réfléchit pas pour rien (AP-64)", async () => {

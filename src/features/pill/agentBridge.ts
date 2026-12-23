@@ -39,6 +39,8 @@ export interface PillAgentRequest {
   pastille: boolean;
   /** Ce que l’utilisateur a dit ou choisi lui-même, sans la mise en forme du message. */
   said?: string | null;
+  /** Action déjà faite par Alfred, sur l’accord de l’utilisateur (AP-111) : le fil en garde la trace, sans tour de l’agent. */
+  done?: string | null;
 }
 
 export interface PillAgentAnswer {
@@ -85,6 +87,10 @@ export async function runPillRequest(request: PillAgentRequest): Promise<PillAge
   const id = found;
   if (request.said) noteUserWords(id, request.said);
   const messageId = `${PILL_TURN}${request.requestId}`;
+  if (request.done) {
+    await useAgents.getState().record(id, messageId, request.text, request.done);
+    return { conversation: id, status: "done", text: "" };
+  }
   // Le tour attendu est le sien : un tour de l’utilisateur peut finir avant.
   const ours = (async () => {
     for (;;) {

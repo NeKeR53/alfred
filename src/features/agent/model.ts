@@ -118,6 +118,11 @@ export interface Turn {
    * rapporte pas (OpenCode) ou tour d’avant ce suivi ; l’activité de l’agent ne les montre alors pas.
    */
   usage?: { input: number; output: number };
+  /**
+   * Fait par Alfred sans tour du modèle (action préparée, AP-111), et pas encore dit au modèle : son prochain message le
+   * lui apprend.
+   */
+  untold?: boolean;
 }
 
 interface TurnSnapshot {

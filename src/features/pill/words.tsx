@@ -386,7 +386,12 @@ export function wordsOf(said: Said): CompanionState {
         kind: "saying",
         id: undo?.id ?? "confirmed",
         text: phase.message ?? p.done,
-        ...(undo ? { ...gesture(undo.id), undo: { onUndo: () => on.undo(undo.id), expiresAt: undo.expiresAt } } : {}),
+        ...(undo
+          ? {
+              ...(undo.waits ? {} : gesture(undo.id)),
+              undo: { onUndo: () => on.undo(undo.id), expiresAt: undo.expiresAt },
+            }
+          : {}),
       };
     }
     default:

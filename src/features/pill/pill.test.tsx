@@ -298,6 +298,29 @@ it("au oui, le geste joue sur l’objet, puis la phrase et « Annuler » ; refus
   expect(within(card).getByText("À Claire Fournier")).toBeInTheDocument();
 });
 
+it("une action préparée : la lettre attend l’envoi réel pour s’envoler", async () => {
+  view = { ...view, question: letter() };
+  render(<PillWindow />);
+  await screen.findByRole("alertdialog", { name: /J’envoie cette réponse/ });
+  const undo = { id: "q1", expiresAt: Date.now() + 5000, waits: true };
+  act(() =>
+    native.emit("pill:state", { ...view, question: null, phase: { kind: "confirmed", message: "Envoyer…", undo } }),
+  );
+  expect((await screen.findAllByText("Envoyer…")).length).toBeGreaterThan(0);
+  expect(screen.getByRole("button", { name: /Annuler/ })).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByText("À Claire Fournier")).not.toBeInTheDocument());
+  act(() =>
+    native.emit("pill:state", {
+      ...view,
+      question: null,
+      phase: { kind: "closed" },
+      done: { id: "q1", text: "Envoyé à Claire" },
+    }),
+  );
+  expect(await screen.findByText("Envoyé à Claire")).toBeInTheDocument();
+  expect(screen.getByText("À Claire Fournier")).toBeInTheDocument();
+});
+
 it("la carte d’accord d’Alfred se répond dans la pastille, ou ouvre la conversation", async () => {
   view = {
     ...view,

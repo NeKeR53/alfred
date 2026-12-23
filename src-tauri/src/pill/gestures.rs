@@ -175,8 +175,9 @@ pub fn act(gesture: Gesture, text: &str, screen: &Screen, known: &HashSet<String
             let answer = answers.swap_remove(index);
             let label = &names[index].text;
             let free = match &answer {
-                // Un bouton agit : même prudence qu’un accord.
+                // Un bouton agit, et un choix qui a une action préparée aussi : même prudence qu’un accord.
                 Answer::Action { .. } => consent::may_agree(text, known, label),
+                answer if super::prepared::of(question, answer).is_some() => consent::may_agree(text, known, label),
                 _ => !consent::reserved(text, label),
             };
             free.then_some(Act::Answer(answer))

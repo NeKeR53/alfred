@@ -13,7 +13,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::consent;
+use super::{consent, prepared};
 use crate::error::{AppError, AppResult};
 use crate::i18n;
 
@@ -220,6 +220,9 @@ pub struct Question {
     /// qui l’attend, pas à un agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub automation: Option<String>,
+    /// Ce qu’Alfred lance lui-même à l’accord (AP-111, `prepared.rs`). Jamais envoyé à la fenêtre.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<prepared::Plan>,
     pub asked_at: i64,
 }
 
@@ -601,6 +604,7 @@ pub fn parse(args: &Value, conversation: &str, agent: &str, now: i64) -> AppResu
         done: optional(object.and_then(|object| str_field(object, "done")), &i18n::fr("`object.done`"), MAX_DONE)?,
         approval: None,
         automation: None,
+        plan: None,
         asked_at: now,
     };
     if question.sheet.is_none() {
@@ -611,6 +615,11 @@ pub fn parse(args: &Value, conversation: &str, agent: &str, now: i64) -> AppResu
 
 /// Définition de l’outil `ask_user` pour la CLI `alfred`.
 pub fn tool() -> Value {
+    let run = json!({ "type": "object", "description": "Ce qu’Alfred lance lui-même dès l’accord, sans un tour de plus : `command` ou `script`.", "properties": {
+                        "command": { "type": "array", "items": { "type": "string" }, "description": "Programme et arguments, sans shell, comme `api.run`. `{{body}}`, `{{bodyFile}}` (un fichier UTF-8) et `{{À}}` (le libellé d’un champ) prennent ce qui est montré." },
+                        "stdin": { "type": "string" },
+                        "script": { "type": "string", "description": "Script gardé : `scripts/<nom>.ts`. Il reçoit `input`, et le contenu montré dans `input.shown`." },
+                        "input": { "type": "object" } } });
     let show = json!({ "type": "object", "required": ["label"], "properties": {
                     "label": { "type": "string", "description": "Titre de la fenêtre." },
                     "caption": { "type": "string", "maxLength": MAX_CAPTION, "description": "Petite ligne au-dessus du titre : « Claire Fournier, aujourd’hui à 16:52 », « Ta réponse à Claire, pas encore envoyée »." },
@@ -620,18 +629,18 @@ pub fn tool() -> Value {
                     "marks": { "type": "array", "items": { "type": "object", "required": ["text"], "properties": { "text": { "type": "string" }, "source": { "type": "string" } } } },
                     "sources": { "type": "array", "items": { "type": "string" } },
                     "action": { "type": "object", "required": ["label"], "properties": {
-                        "label": { "type": "string", "maxLength": MAX_LABEL }, "irreversible": { "type": "boolean" }, "done": { "type": "string" } } } } });
+                        "label": { "type": "string", "maxLength": MAX_LABEL }, "irreversible": { "type": "boolean" }, "done": { "type": "string" }, "run": run.clone() } } } });
     let action = json!({ "oneOf": [
         { "type": "string" },
         { "type": "object", "required": ["label"], "properties": {
-            "id": { "type": "string" }, "label": { "type": "string", "maxLength": MAX_LABEL }, "primary": { "type": "boolean" } } },
+            "id": { "type": "string" }, "label": { "type": "string", "maxLength": MAX_LABEL }, "primary": { "type": "boolean" }, "run": run.clone() } },
     ] });
     json!({
         "name": "ask_user",
         // Une ligne de l’aide courte pour la pastille : `ask_user` et les activités (AP-10).
         "group": "pastille",
         "description": format!(
-            "Pose une question courte à l’utilisateur dans la pastille d’Alfred, près de l’heure, sans qu’il ouvre la fenêtre. La réponse arrive plus tard dans cette conversation, comme un message : termine ton tour juste après. En ligne de commande, les choix se répètent, sans JSON : `alfred ask_user \"Question ?\" --choices \"Oui\" --choices \"Non\"` ; avec `items`, `actions` ou `show`, écris l’objet dans un fichier et passe `--json @fichier`. Une question à la fois ; les suivantes attendent. Au choix : des éléments numérotés (`items`, {MAX_ITEMS} au plus : titre ≤ {MAX_TITLE}, détail ≤ {MAX_DETAIL}, étiquette d’état ≤ {MAX_LABEL}) ou des choix courts (`choices`, {MAX_CHOICES} au plus, ≤ {MAX_LABEL} caractères), et des boutons (`actions`, {MAX_ACTIONS} au plus, ≤ {MAX_LABEL} caractères, des verbes : « Lance le 1 », « Plus tard »). Question ≤ {MAX_QUESTION} caractères, sans répéter ton nom. Un texte trop long est refusé : reformule, ne coupe pas. Le détail d’un élément va dans `show` : un contenu montré en grand (« Montre-moi ») avec `label` (son titre), `caption` (de qui, quand), `fields` (« À », « Objet »), `body`, `marks` (passages du corps repris de la mémoire, avec leur source), `sources`, et `action` (`label` « Envoyer », `irreversible`, `done` « Envoyé à Paul »). Pour montrer un mail, un ticket ou un document, même sans rien à valider, pose une question sans `actions`, avec un élément et son `show` par contenu : chacun a sa fenêtre au centre de l’écran, sur fond flouté, sans bouton ; l’utilisateur dit ou écrit la suite. Un contenu par fenêtre : un mail et ta réponse sont deux éléments. `together` les pose côte à côte (le mail et ta réponse, un mail et l’agenda ; 3 au plus). Une suite (des photos, les pages d’un document, plus de 3 contenus) : un élément par photo ou par page, {MAX_SHOWS} au plus, sans `together` ; Alfred la montre en présentation, un élément en grand, et l’utilisateur dit « suivant », « la 4 », « la photo de Boris ». L’utilisateur demande un contenu de plus : redonne aussi ceux qu’il regardait. Rien à demander : une phrase sans « ? ». Une maquette ou une capture se montre en grand par `show.image`, son chemin complet ; pour une maquette (`alfred mockup`), omets `action` : Alfred met « Valider », et l’accord permet `place_page`. `object` montre la chose en jeu, qui dépasse de la question, et choisit le geste joué au oui (le bouton `primary`, ou l’`action` du contenu) : `send` (une lettre : `caption` « À Claire Fournier », `body`), `change` (`caption`, `before`, `after` : « 14 200 € », « 12 400 € »), `place` (un rendez-vous : `caption` « Février », `days` 1 à {MAX_DAYS} cases « L 15 », `at` le rang de la case, `slot` « 9 h », `busy` les cases prises), `file` (ranger un document : `title`), `launch` (`caption`, `steps` {MAX_STEPS} au plus), `confirm` pour tout le reste (`caption`, `title`) ; `done` est ce qu’Alfred dit alors. Un envoi proposé par `show.action` a sa lettre sans `object`. Tout envoi ou changement chez un service (mail, ticket, message) se propose ainsi et attend l’accord : n’agis qu’après la réponse « Accord : … »."
+            "Pose une question courte à l’utilisateur dans la pastille d’Alfred, près de l’heure, sans qu’il ouvre la fenêtre. La réponse arrive plus tard dans cette conversation, comme un message : termine ton tour juste après. En ligne de commande, les choix se répètent, sans JSON : `alfred ask_user \"Question ?\" --choices \"Oui\" --choices \"Non\"` ; avec `items`, `actions` ou `show`, écris l’objet dans un fichier et passe `--json @fichier`. Une question à la fois ; les suivantes attendent. Au choix : des éléments numérotés (`items`, {MAX_ITEMS} au plus : titre ≤ {MAX_TITLE}, détail ≤ {MAX_DETAIL}, étiquette d’état ≤ {MAX_LABEL}) ou des choix courts (`choices`, {MAX_CHOICES} au plus, ≤ {MAX_LABEL} caractères), et des boutons (`actions`, {MAX_ACTIONS} au plus, ≤ {MAX_LABEL} caractères, des verbes : « Lance le 1 », « Plus tard »). Question ≤ {MAX_QUESTION} caractères, sans répéter ton nom. Un texte trop long est refusé : reformule, ne coupe pas. Le détail d’un élément va dans `show` : un contenu montré en grand (« Montre-moi ») avec `label` (son titre), `caption` (de qui, quand), `fields` (« À », « Objet »), `body`, `marks` (passages du corps repris de la mémoire, avec leur source), `sources`, et `action` (`label` « Envoyer », `irreversible`, `done` « Envoyé à Paul »). Pour montrer un mail, un ticket ou un document, même sans rien à valider, pose une question sans `actions`, avec un élément et son `show` par contenu : chacun a sa fenêtre au centre de l’écran, sur fond flouté, sans bouton ; l’utilisateur dit ou écrit la suite. Un contenu par fenêtre : un mail et ta réponse sont deux éléments. `together` les pose côte à côte (le mail et ta réponse, un mail et l’agenda ; 3 au plus). Une suite (des photos, les pages d’un document, plus de 3 contenus) : un élément par photo ou par page, {MAX_SHOWS} au plus, sans `together` ; Alfred la montre en présentation, un élément en grand, et l’utilisateur dit « suivant », « la 4 », « la photo de Boris ». L’utilisateur demande un contenu de plus : redonne aussi ceux qu’il regardait. Rien à demander : une phrase sans « ? ». Une maquette ou une capture se montre en grand par `show.image`, son chemin complet ; pour une maquette (`alfred mockup`), omets `action` : Alfred met « Valider », et l’accord permet `place_page`. `object` montre la chose en jeu, qui dépasse de la question, et choisit le geste joué au oui (le bouton `primary`, ou l’`action` du contenu) : `send` (une lettre : `caption` « À Claire Fournier », `body`), `change` (`caption`, `before`, `after` : « 14 200 € », « 12 400 € »), `place` (un rendez-vous : `caption` « Février », `days` 1 à {MAX_DAYS} cases « L 15 », `at` le rang de la case, `slot` « 9 h », `busy` les cases prises), `file` (ranger un document : `title`), `launch` (`caption`, `steps` {MAX_STEPS} au plus), `confirm` pour tout le reste (`caption`, `title`) ; `done` est ce qu’Alfred dit alors. Un envoi proposé par `show.action` a sa lettre sans `object`. Tout envoi ou changement chez un service (mail, ticket, message) se propose ainsi et attend l’accord : n’agis qu’après la réponse « Accord : … ». Prépare-le : `run`, dans l’`action` du contenu, un bouton ou un choix, dit la commande ou le script gardé qui le fait (`\"run\": {{\"command\": [\"gog\", \"gmail\", \"send\", \"--to\", \"{{{{À}}}}\", \"--subject\", \"{{{{Objet}}}}\", \"--body-file\", \"{{{{bodyFile}}}}\"]}}`). Alfred le lance dès l’accord, une seule fois, avec tes droits, et avec ce qui est montré ; ton fil en garde la trace. S’il échoue, tu reçois l’erreur et tu reprends la main."
         ),
         "inputSchema": { "type": "object", "required": ["question"], "additionalProperties": false, "properties": {
             "question": { "type": "string", "maxLength": MAX_QUESTION },
@@ -648,7 +657,7 @@ pub fn tool() -> Value {
             "choices": { "type": "array", "maxItems": MAX_CHOICES, "items": { "oneOf": [
                 { "type": "string" },
                 { "type": "object", "required": ["label"], "properties": {
-                    "id": { "type": "string" }, "label": { "type": "string", "maxLength": MAX_LABEL }, "description": { "type": "string" } } }] } },
+                    "id": { "type": "string" }, "label": { "type": "string", "maxLength": MAX_LABEL }, "description": { "type": "string" }, "run": run } }] } },
             "actions": { "type": "array", "maxItems": MAX_ACTIONS, "items": action },
             "object": { "type": "object", "required": ["kind"], "properties": {
                 "kind": { "enum": ["send", "change", "place", "file", "launch", "confirm"] },
@@ -681,6 +690,11 @@ pub enum Answer {
 
 /// Le message que reçoit l’agent : la question rappelée, puis la réponse.
 pub fn answer_text(question: &Question, answer: &Answer) -> String {
+    answer_told(question, answer, None)
+}
+
+/// `then` : ce qu’Alfred a déjà fait de cette réponse (AP-111), à la place de « Fais-le maintenant ».
+pub fn answer_told(question: &Question, answer: &Answer, then: Option<&str>) -> String {
     let item = |id: &str| match question.item(id) {
         Some((rank, item)) => format!("élément {rank} — {}", item.title),
         None => format!("élément {id}"),
@@ -703,6 +717,7 @@ pub fn answer_text(question: &Question, answer: &Answer) -> String {
             let action = question.item(id).and_then(|(_, item)| item.show.as_ref()).and_then(|show| show.action.as_ref());
             let verb = action.map(|action| action.label.clone()).unwrap_or_else(|| "Envoyer".into());
             match mockup_of(question, id) {
+                _ if then.is_some() => format!("Accord : « {verb} » pour l’{}.", item(id)),
                 Some((_, title)) => format!("Accord : « {verb} » pour l’{}. La maquette « {title} » est acceptée : la page peut être créée, telle que montrée. Fais-la créer maintenant, puis dis-le en une phrase.", item(id)),
                 None => format!("Accord : « {verb} » pour l’{}. Fais-le maintenant, tel que montré, puis dis-le en une phrase.", item(id)),
             }
@@ -711,6 +726,10 @@ pub fn answer_text(question: &Question, answer: &Answer) -> String {
         Answer::Change { item: id, text } => format!("l’utilisateur veut modifier l’{} : « {text} ». Prépare la nouvelle version et repose la question.", item(id)),
         Answer::Words(text) => format!("l’utilisateur répond : « {text} »."),
     };
+    let reply = match then {
+        Some(then) => format!("{reply} {then}"),
+        None => reply,
+    };
     let lead = format!("Réponse à ta question dans la pastille (« {} ») : ", question.question);
     if matches!(answer, Answer::Approve(_)) {
         format!("{lead}{reply}")
@@ -718,6 +737,24 @@ pub fn answer_text(question: &Question, answer: &Answer) -> String {
         let mut chars = reply.chars();
         let first = chars.next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default();
         format!("{lead}{first}{}", chars.as_str())
+    }
+}
+
+/// Ce que dit Alfred quand la réponse est faite (« Envoyé à Paul »).
+pub fn done_text(question: &Question, answer: &Answer) -> Option<String> {
+    match answer {
+        Answer::Approve(id) => question.item(id)?.1.show.as_ref()?.action.as_ref()?.done.clone(),
+        _ => question.done.clone(),
+    }
+}
+
+/// Le bouton ou le choix de cette réponse, tel que l’utilisateur le lit.
+pub fn label_of(question: &Question, answer: &Answer) -> Option<String> {
+    match answer {
+        Answer::Approve(id) => Some(question.item(id)?.1.show.as_ref()?.action.as_ref()?.label.clone()),
+        Answer::Action { id, .. } => question.actions.iter().find(|action| action.id == *id).map(|action| action.label.clone()),
+        Answer::Choice(id) => question.choices.iter().find(|choice| choice.id == *id).map(|choice| choice.label.clone()),
+        _ => None,
     }
 }
 
