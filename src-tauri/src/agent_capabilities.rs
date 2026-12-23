@@ -179,7 +179,7 @@ fn own_tools() -> Vec<Value> {
                 "title": { "type": "string", "description": "Titre court (120 caractères au plus)." },
                 "body": { "type": "string", "description": "Détail en une ou deux phrases. Trop long pour une carte, il se lit en grand par « Ouvrir »." },
                 "show": { "oneOf": [{ "type": "string" }, { "type": "object" }, { "type": "array" }], "description": "Le contenu que « Ouvrir » montre en grand, comme `show` de `ask_user` : le texte entier, le chemin d’une image, ou `{ label, caption, fields, body, image }` ; une liste en montre plusieurs." },
-                "openNow": { "type": "boolean", "description": "Ouvre `show` tout de suite, sans attendre « Ouvrir » : seulement si l’utilisateur l’a demandé (pour cette automatisation). Pendant un appel, une réunion écoutée ou un plein écran, la carte attend quand même." },
+                "openNow": { "type": "boolean", "description": "Sans effet : une annonce ne couvre jamais l’écran, « Ouvrir » montre `show` en grand." },
                 "say": { "type": "string", "maxLength": crate::voice::reply::MAX_SPOKEN, "description": "Dans un passage : la phrase qu’Alfred dit, sans lien ni liste. Omise : le titre et le détail, s’ils sont courts." },
                 "tone": { "enum": ["info", "success", "warning", "error"], "description": "`info` par défaut." },
                 "failed": { "type": "boolean", "description": "Tu n’as pas pu faire ton travail ; `title` dit la cause. Dans un passage, il est noté en échec et montré comme une erreur, sans voix. Jamais pour une mauvaise nouvelle trouvée en travaillant." },
@@ -675,8 +675,6 @@ async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<V
     let passage = crate::pill::tell::passage_of(state, conversation);
     let target = if passage.is_some() { format!("{}{agent}", crate::pill::tell::AGENT_TARGET) } else { conversation.to_string() };
     let show = if shows { Some(crate::pill::contents::of_shows(state, &target, &source, &title, args)?) } else { None };
-    let long = body.as_deref().is_some_and(crate::pill::contents::is_long);
-    let at_once = (shows || long) && opt_arg::<bool>(args, "openNow")?.unwrap_or(false) && crate::pill::may_cover().await;
     let say = opt_arg::<String>(args, "say")?.map(|say| crate::voice::reply::check(&say)).transpose()?;
     // Un travail de fond ne parle pas à l’utilisateur : Alfred vient le dire et le montrer (AP-51).
     if let Some(passage) = passage {
@@ -698,13 +696,12 @@ async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<V
                 open: None,
                 bell: true,
                 show,
-                at_once,
             },
         );
         return Ok(crate::pill::tell::answer(content.is_some()));
     }
     // Un contenu : « Ouvrir » le montre en grand (AP-113).
-    let content = crate::pill::tell::announce(state, conversation, &source, &title, body.as_deref(), show, at_once);
+    let content = crate::pill::tell::announce(state, conversation, &source, &title, body.as_deref(), show);
     let (told, content) = (content.as_ref().is_some_and(|(_, told)| *told), content.map(|(id, _)| id));
     // La coquille montre la notification (et l’envoie au système si Alfred est caché), comme `shell.notify`.
     let shown = state
@@ -715,8 +712,8 @@ async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<V
     if let Some(error) = shown["systemError"].as_str() {
         result["systemError"] = json!(error);
     }
-    if content.is_some() && !at_once {
-        result["hint"] = json!("« Ouvrir » montre le contenu en grand. L’utilisateur vient de demander à le voir : `alfred ask_user` avec `show` l’ouvre tout de suite.");
+    if content.is_some() {
+        result["hint"] = json!("« Ouvrir » montre le contenu en grand. L’utilisateur vient de demander à le voir : réponds-lui par `alfred ask_user` avec `show`, qui l’ouvre tout de suite.");
     }
     Ok(result)
 }

@@ -202,3 +202,20 @@ it("un fil regardé est dit lu au cœur, une fois ; sans le focus, rien ne part 
   window.dispatchEvent(new Event("focus"));
   expect(seen()).toEqual([{ conversation: "c1", agent: "alfred" }]);
 });
+
+it("un fil quitté est dit au cœur : ce qui y arrive repasse par la pastille (AP-116)", () => {
+  const left = () =>
+    vi
+      .mocked(invoke)
+      .mock.calls.filter(([command]) => command === "pill.left")
+      .map(([, args]) => args);
+  work("c1", {}, "idle");
+  const focus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  useAgents.setState({ activeId: "c1" });
+  window.dispatchEvent(new Event("focus"));
+  const before = left().length;
+  focus.mockReturnValue(false);
+  window.dispatchEvent(new Event("blur"));
+  window.dispatchEvent(new Event("blur"));
+  expect(left().slice(before)).toEqual([{ conversation: "c1" }]);
+});

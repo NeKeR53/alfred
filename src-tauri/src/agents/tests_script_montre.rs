@@ -56,8 +56,12 @@ async fn pass(state: &Arc<AppState>, id: &Value) -> Value {
     crate::automations::handle(state, "automations.runNow", id).await.unwrap().unwrap()
 }
 
-fn asked(answer: &Value) -> Question {
-    crate::pill::queued(answer["asked"].as_str().unwrap_or_else(|| panic!("rien de montré : {answer}"))).unwrap()
+/// Le contenu que la notification de `answer` annonce : rien n’est ouvert, rien n’attend dans la file.
+fn announced(answer: &Value) -> Question {
+    assert_eq!((&answer["shown"], &answer["opened"]), (&json!(true), &json!(false)), "{answer}");
+    let id = answer["asked"].as_str().unwrap_or_else(|| panic!("rien de montré : {answer}"));
+    assert!(crate::pill::queued(id).is_none(), "{answer}");
+    crate::pill::announced_content(id).unwrap()
 }
 
 fn body(question: &Question, rank: usize) -> &str {
@@ -88,15 +92,12 @@ async fn a_script_shows_a_content_everywhere_without_waiting() {
         ("délégué", run(&state, "montre-delegue", "montre", input.clone()).await),
         ("passage", passed["output"].clone()),
     ] {
-        let (one, by_run, many) = (asked(&shown["un"]), asked(&shown["lance"]), asked(&shown["plusieurs"]));
-        assert_eq!((one.question.as_str(), body(&one, 0), one.agent.as_str()), ("Mail de Paul", BODY, "Outlook"), "{place}");
-        assert_eq!(body(&by_run, 0), BODY, "{place}, api.run");
-        assert_eq!((many.items.len(), body(&many, 1), body(&many, 2)), (3, BODY, "Le dernier"), "{place}");
-        assert!(!one.awaits() && !many.awaits(), "{place} : personne n’a à répondre");
-        if place == "passage" {
-            assert_eq!(shown["un"]["shown"], true, "{shown}");
-            assert!(shown["un"]["next"].as_str().unwrap().contains("Rien à attendre"), "{shown}");
-        }
+        // Trois gestes d’un même travail : une seule notification, et « Ouvrir » montre les cinq contenus à la suite.
+        let whole = announced(&shown["un"]);
+        assert_eq!([&shown["lance"]["asked"], &shown["plusieurs"]["asked"]], [&shown["un"]["asked"]; 2], "{place}");
+        assert_eq!((whole.items.len(), whole.agent.as_str()), (5, "Outlook"), "{place}");
+        assert_eq!([0, 1, 2, 3, 4].map(|rank| body(&whole, rank)), [BODY, BODY, BODY, BODY, "Le dernier"], "{place}");
+        assert!(shown["un"]["next"].as_str().unwrap().contains("Rien à attendre"), "{place} : {shown}");
     }
 }
 
@@ -109,15 +110,16 @@ async fn the_script_of_the_guide_shows_each_mail_once() {
     keep(&state, "montre-guide", "mails-de-paul", code).await;
     let id = automate(&state, "montre-guide", "Mails de Paul", "mails-de-paul", json!({ "de": "Paul du guide" })).await;
     let mail = |id: &str| json!({ "id": id, "subject": format!("Devis {id}"), "from": "Paul", "date": "hier", "body": BODY });
+    let mut total = 0;
     for (known, expected) in [(vec!["a", "b"], 2), (vec!["a", "b"], 0), (vec!["a", "b", "c"], 1)] {
         mails(&state, known.iter().map(|id| mail(id)).collect());
         let done = pass(&state, &id).await;
         assert_eq!((&done["ok"], &done["output"]["montres"]), (&json!(true), &json!(expected)), "{done}");
-        let shown = crate::pill::queued_as("Nouveaux mails de Paul du guide");
-        assert_eq!(shown.iter().map(|question| question.items.len()).sum::<usize>(), expected);
-        for question in &shown {
-            assert_eq!(body(question, 0), BODY);
-        }
+        // Pas encore ouverte, la notification du passage d’avant porte aussi les nouveaux mails.
+        total += expected;
+        let shown = crate::pill::announced_as("Nouveaux mails de Paul du guide").expect("une notification");
+        assert_eq!(shown.items.iter().map(|item| item.title.as_str()).collect::<Vec<_>>(), ["Devis a", "Devis b", "Devis c"][..total]);
+        assert_eq!(body(&shown, total - 1), BODY);
     }
     // Service en panne : le passage échoue avec sa cause, au lieu de se taire.
     std::fs::remove_file(state.space().unwrap().root.join("skills/outlook/scripts/mails.json")).unwrap();
@@ -125,33 +127,69 @@ async fn the_script_of_the_guide_shows_each_mail_once() {
     assert!(failed["ok"] == false && failed["error"].as_str().unwrap().contains("boîte fermée"), "{failed}");
 }
 
-/// `openNow` ne couvre ni un appel, ni « Ne pas déranger », ni un plein écran : la carte attend.
+/// Un contenu ne s’ouvre seul que s’il répond à ce que l’utilisateur vient de demander (AP-113). `openNow` n’y change rien.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_content_waits_behind_its_card_during_a_call_or_a_full_screen() {
-    use crate::pill::stage::pretend_full_screen;
-    use crate::voice::elsewhere::tests::{pretend, pretend_call, pretend_quiet, ONE};
-    let _one = ONE.lock().await;
-    // La réunion qu’un autre essai enregistre occupe aussi l’utilisateur.
-    let _recording = crate::meetings::ONE_RECORDING.lock().await;
-    let (state, _dir) = desk("montre-appel");
-    keep(&state, "montre-appel", "ouvre", "return await api.alfred.ask_user({ question: 'Mail ouvert', show: 'Bonjour', openNow: true });").await;
-    let id = automate(&state, "montre-appel", "Ouvre", "ouvre", json!({})).await;
-    for busy in ["appel", "silence", "plein écran"] {
-        match busy {
-            "appel" => pretend_call(),
-            "silence" => pretend_quiet(),
-            _ => {
-                pretend(false, false);
-                pretend_full_screen(true);
-            }
-        }
-        let done = pass(&state, &id).await;
-        assert_eq!((&done["output"]["shown"], &done["output"]["opened"]), (&json!(true), &json!(false)), "{busy} : {done}");
-        asked(&done["output"]);
-        assert!(crate::pill::system_is_busy().await, "{busy}");
+async fn a_content_opens_alone_only_for_the_request_of_the_moment() {
+    use crate::pill::request::{asked, delivered, moved_on, spoke};
+    let (state, _dir) = desk("montre-origine");
+    super::delegation::test_entrust(&state, "montre-origine", "montre-origine-delegue");
+    crate::agent_roster::bind_delegate(&state, "montre-origine-delegue", "outlook").unwrap();
+    keep(&state, "montre-origine", "ouvre", "return await api.alfred.ask_user({ question: 'Mail ouvert', show: 'Bonjour', openNow: true });").await;
+    let show = json!({ "question": "Mail de Paul", "show": "Bonjour", "openNow": true });
+    let ask = |conversation: &'static str| {
+        let (state, show) = (state.clone(), show.clone());
+        async move { crate::agent_tools::run_tool(&state, conversation, "ask_user", &show).await.unwrap() }
+    };
+    // Personne n’a rien demandé : un agent en arrière-plan.
+    announced(&ask("montre-origine").await);
+    // Un script et un passage d’automatisation, même juste après une demande.
+    asked(&state, "montre-origine");
+    let id = automate(&state, "montre-origine", "Ouvre", "ouvre", json!({})).await;
+    announced(&pass(&state, &id).await["output"]);
+    // Un délégué de la conversation où il vient de parler.
+    announced(&ask("montre-origine-delegue").await);
+    // Une mission confiée, le retour d’un agent, un suivi, une automatisation dans le même fil.
+    for turn in ["mission-1:1", "task:1:1", "watch:1", "automation-1"] {
+        asked(&state, "montre-origine");
+        delivered(&state, "montre-origine", Some(turn));
+        announced(&ask("montre-origine").await);
     }
-    pretend_full_screen(false);
-    assert!(!crate::pill::system_is_busy().await);
+    // Il a parlé d’autre chose entre-temps, dans un autre fil ou à la pastille ; ou sa demande attend encore.
+    asked(&state, "montre-origine");
+    spoke(&state, "montre-ailleurs");
+    announced(&ask("montre-origine").await);
+    asked(&state, "montre-origine");
+    moved_on(&state);
+    announced(&ask("montre-origine").await);
+    spoke(&state, "montre-origine");
+    announced(&ask("montre-origine").await);
+    // `notify` avec `show` annonce toujours. Un brouillon à valider garde sa carte.
+    asked(&state, "montre-origine");
+    let told = crate::agent_tools::run_tool(&state, "montre-origine", "ask_user", &json!({ "question": "Je l’envoie ?", "show": { "label": "Réponse", "body": "D’accord.", "action": { "label": "Envoyer", "irreversible": true } } })).await.unwrap();
+    assert_eq!((told["opened"].as_bool(), crate::pill::queued(told["asked"].as_str().unwrap()).is_some()), (None, true), "{told}");
+}
+
+/// La demande directe : le contenu s’ouvre en grand, seul.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_answer_to_the_request_opens_at_once() {
+    let (state, _dir) = desk("montre-direct");
+    for message in ["7f1c-tour-de-la-conversation", "pill-r1"] {
+        // La pastille est commune aux essais : un autre peut y parler ou y lire à cet instant.
+        let mut opened = false;
+        for _ in 0..40 {
+            crate::pill::request::spoke(&state, "montre-direct");
+            crate::pill::request::delivered(&state, "montre-direct", Some(message));
+            let shown = crate::agent_tools::run_tool(&state, "montre-direct", "ask_user", &json!({ "question": "Dernier mail", "show": BODY })).await.unwrap();
+            if shown["opened"] == true {
+                let question = crate::pill::queued(shown["asked"].as_str().unwrap()).unwrap();
+                assert_eq!(body(&question, 0), BODY);
+                opened = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        assert!(opened, "{message}");
+    }
 }
 
 /// Un script qui se relance garde l’échéance du premier : il s’arrête, et le dit.
@@ -228,7 +266,8 @@ async fn a_file_is_shown_whatever_its_encoding() {
         let argv = json!(["ask_user", "Mail de Paul", "--show", format!("@{name}")]);
         let shown = crate::agent_cli::handle(&state, "montre-fichier", &json!({ "argv": argv, "cwd": folder })).await;
         let shown = shown.unwrap_or_else(|error| panic!("{name} : {}", error.message));
-        assert_eq!(body(&asked(&shown), 0), BODY, "{name}");
+        let whole = announced(&shown);
+        assert_eq!(body(&whole, whole.items.len() - 1), BODY, "{name}");
     }
     let argv = json!(["ask_user", "Mail de Paul", "--show", "@absent.txt"]);
     let error = crate::agent_cli::handle(&state, "montre-fichier", &json!({ "argv": argv, "cwd": folder })).await.unwrap_err();

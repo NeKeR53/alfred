@@ -37,9 +37,22 @@ pub struct Announced {
     saved: bool,
     /// Ouvert, ou lu dans son fil.
     read: bool,
+    /// Le travail qui l’a montré : son contenu suivant s’y ajoute tant que l’utilisateur n’a pas ouvert celui-ci.
+    pub(super) run: Option<String>,
+    /// Les contenus qu’il réunit (« 3 nouvelles », `news.rs`) : ouvert, ils sont lus.
+    held: Vec<String>,
 }
 
 impl Announced {
+    fn new(question: Question, bell: bool) -> Self {
+        Self { question, bell, saved: false, read: false, run: None, held: Vec::new() }
+    }
+
+    /// Son contenu a changé. La base l’apprendra.
+    pub(super) fn changed(&mut self) {
+        self.saved = false;
+    }
+
     /// `true` : il ne l’était pas encore. La base l’apprendra.
     pub(super) fn mark_read(&mut self) -> bool {
         let new = !std::mem::replace(&mut self.read, true);
@@ -81,6 +94,24 @@ fn announced(conversation: &str, agent: &str, title: &str, items: Vec<Item>, tog
         own: None,
         asked_at: super::now_ms(),
     }
+}
+
+/// Des contenus réunis, à parcourir l’un après l’autre.
+pub(super) fn of_items(conversation: &str, agent: &str, title: &str, mut items: Vec<Item>) -> Question {
+    renumber(&mut items);
+    announced(conversation, agent, title, items, false)
+}
+
+/// Chaque élément garde un identifiant à lui.
+pub(super) fn renumber(items: &mut [Item]) {
+    for (rank, item) in items.iter_mut().enumerate() {
+        item.id = (rank + 1).to_string();
+    }
+}
+
+/// Une question qui montre seulement : ce que la notification annonce.
+pub(super) fn of_question(question: Question) -> Question {
+    announced(&question.conversation, &question.agent, &question.question, question.items, question.together)
 }
 
 /// Un long texte, entier. `conversation` : où partent les mots dits devant lui.
@@ -133,7 +164,7 @@ pub(super) fn save_later() {
 fn write(db: &rusqlite::Connection, known: &Announced) -> AppResult<()> {
     let Announced { question, bell, read, .. } = known;
     db.execute(
-        "INSERT INTO pill_contents (id, at, bell, read, data) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (id) DO UPDATE SET read = excluded.read",
+        "INSERT INTO pill_contents (id, at, bell, read, data) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (id) DO UPDATE SET read = excluded.read, data = excluded.data",
         params![question.id, question.asked_at, bell, read, serde_json::to_string(question)?],
     )?;
     db.execute(
@@ -197,8 +228,22 @@ impl Question {
 impl Pill {
     /// Garde un contenu annoncé, et rend son identifiant.
     pub(super) fn announce(&mut self, question: Question, bell: bool) -> String {
-        let id = question.id.clone();
-        self.contents.push_back(Announced { question, bell, saved: false, read: false });
+        self.remember(Announced::new(question, bell))
+    }
+
+    /// Le contenu que montre un travail : un autre s’y ajoutera ([`Pill::joined`]).
+    pub(super) fn announce_from(&mut self, run: &str, question: Question) -> String {
+        self.remember(Announced { run: Some(run.to_string()), ..Announced::new(question, true) })
+    }
+
+    /// Un contenu qui en réunit d’autres. Chacun garde sa ligne dans la cloche.
+    pub(super) fn hold(&mut self, question: Question, held: Vec<String>) -> String {
+        self.remember(Announced { held, ..Announced::new(question, false) })
+    }
+
+    fn remember(&mut self, announced: Announced) -> String {
+        let id = announced.question.id.clone();
+        self.contents.push_back(announced);
         while self.contents.len() > AT_HAND && self.contents.front().is_some_and(|known| known.saved) {
             self.contents.pop_front();
         }
@@ -212,7 +257,8 @@ impl Pill {
 
     /// Le contenu est lu : ses annonces s’en vont.
     pub(super) fn content_read(&mut self, id: &str) {
-        for known in self.contents.iter_mut().filter(|known| known.question.id == id) {
+        let held: Vec<String> = self.contents.iter().filter(|known| known.question.id == id).flat_map(|known| known.held.clone()).collect();
+        for known in self.contents.iter_mut().filter(|known| known.question.id == id || held.contains(&known.question.id)) {
             known.mark_read();
         }
         let other = |phase: &super::Phase| phase.content() != Some(id);
@@ -318,7 +364,7 @@ pub fn with_hint(text: String) -> String {
     format!("{text}\n\n<contexte titre=\"Montrer\">\n{HINT}\n</contexte>")
 }
 
-const HINT: &str = "S’il demande à voir un contenu (mail, ticket, document, image, rapport), ouvre-le en grand sur son écran : `alfred ask_user \"<titre>\" --show \"<le texte entier, ou le chemin d’une image>\"` ; un texte long ou à guillemets va dans un fichier, `--show @mail.txt`. Plusieurs contenus : `--json @contenus.json`, avec `{\"question\": \"…\", \"show\": [{\"label\": \"…\", \"body\": \"…\"}]}`. Ensuite, une phrase courte dans ta réponse. Ni `alfred notify`, ni un résumé à la place du contenu.";
+const HINT: &str = "S’il demande à voir un contenu (mail, ticket, document, image, rapport), montre-le lui : `alfred ask_user \"<titre>\" --show \"<le texte entier, ou le chemin d’une image>\"` ; un texte long ou à guillemets va dans un fichier, `--show @mail.txt`. Plusieurs contenus : `--json @contenus.json`, avec `{\"question\": \"…\", \"show\": [{\"label\": \"…\", \"body\": \"…\"}]}`. Ensuite, une phrase courte dans ta réponse. Ni `alfred notify`, ni un résumé à la place du contenu.";
 
 #[cfg(test)]
 mod tests {
@@ -469,7 +515,7 @@ mod tests {
         {
             let db = state.app_db.lock().unwrap();
             for (question, bell) in [(&question, true), (&quiet, false)] {
-                write(&db, &Announced { question: question.clone(), bell, saved: true, read: false }).unwrap();
+                write(&db, &Announced::new(question.clone(), bell)).unwrap();
             }
         }
         let lines = unread(&state).unwrap();
@@ -487,7 +533,7 @@ mod tests {
         for rank in 0..KEPT + 5 {
             let mut question = of_text("c1", "Mails", &format!("Mail {rank}"), MAIL);
             question.asked_at = rank as i64;
-            write(&db, &Announced { question, bell: true, saved: true, read: false }).unwrap();
+            write(&db, &Announced::new(question, true)).unwrap();
         }
         let count: i64 = db.query_row("SELECT COUNT(*) FROM pill_contents WHERE at >= 5", [], |row| row.get(0)).unwrap();
         assert_eq!(count, KEPT as i64);

@@ -191,6 +191,8 @@ pub async fn handle(state: &std::sync::Arc<AppState>, command: &str, args: &Valu
     Some((|| {
         let conversation: String = arg(args, "conversation")?;
         let text: String = arg(args, "text")?;
+        // Ce qu’il vient de demander : le contenu qui y répond s’ouvre en grand (AP-113).
+        crate::pill::request::spoke(state, &conversation);
         said(state, &conversation, &text)?;
         Ok(json!(null))
     })())

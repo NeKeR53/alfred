@@ -1847,11 +1847,9 @@ async fn call_capability(
             let shows = args.get("show").is_some_and(|show| !show.is_null());
             let target = format!("{}{owner}", crate::pill::tell::AGENT_TARGET);
             let show = if shows { Some(crate::pill::contents::of_shows(state, &target, &automation.name, &title, &Value::Object(args.clone()))?) } else { None };
-            let open_now = args.get("openNow").and_then(Value::as_bool).unwrap_or(false);
-            let at_once = open_now && crate::pill::may_cover().await;
             let content = crate::pill::tell::tell(
                 state,
-                crate::pill::tell::Told { show, at_once, agent: &owner, title: &title, body: body.as_deref(), say: None, run: Some(&automation.id), ..Default::default() },
+                crate::pill::tell::Told { show, agent: &owner, title: &title, body: body.as_deref(), say: None, run: Some(&automation.id), ..Default::default() },
             );
             let payload = json!({ "title": title, "body": body, "tone": tone, "source": automation.name, "told": true, "content": content });
             let shown = state.ask_ui("agent:notify", payload, NOTIFY_WAIT).await?;

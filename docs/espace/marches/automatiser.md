@@ -55,7 +55,7 @@ if (nouveaux.length > 0) {
 return { montres: nouveaux.length };
 ```
 
-Essaie-le (`alfred run scripts/mails-de-paul.ts --input @entree.json`), puis : `"action": {"kind": "script", "function": "scripts/mails-de-paul.ts", "input": {"de": "Paul"}}`. Ouvert sans carte : `openNow: true`.
+Essaie-le (`alfred run scripts/mails-de-paul.ts --input @entree.json`), puis : `"action": {"kind": "script", "function": "scripts/mails-de-paul.ts", "input": {"de": "Paul"}}`.
 
 Un élément de liste (mail, message, ticket) ne se montre qu’une fois, même sans le demander. Retiens les identifiants montrés, jamais une durée : ce qui arrive quand Alfred est fermé se montre ensuite. Un agenda, un bilan, un état du jour : à chaque passage, sans suivi.
 

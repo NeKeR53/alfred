@@ -1,0 +1,579 @@
+//! Les nouvelles de la pastille (AP-116) : ce qu’un travail de fond annonce, sans que l’utilisateur l’ait demandé à
+//! l’instant. Elles sortent seules, sans clic, et sans jamais prendre le clavier.
+//!
+//! - Un contenu à ouvrir reste affiché jusqu’à ce que l’utilisateur l’ouvre ou le ferme. Une nouvelle simple reste
+//!   [`NEWS_MS`], comptés pendant qu’il est devant l’écran, et arrêtés sous le pointeur.
+//! - Plusieurs nouvelles qui attendent n’en font qu’une : « 3 nouvelles ». Celles d’un même travail ont un seul contenu :
+//!   « 3 mails ».
+//! - Elles attendent pendant une dictée, une saisie, une réflexion, une lecture en grand, un appel, un plein écran ou une
+//!   réunion écoutée, puis sortent d’elles-mêmes. Une question à laquelle il ne répond pas ne les retient que
+//!   [`BEHIND_QUESTION`] : elle revient après.
+
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use super::questions::{Item, Question};
+use super::{activities, contents, pill, publish, stage, tell, Phase, Pill, Report};
+use crate::state::AppState;
+
+/// Une nouvelle simple ou une panne reste ce temps sous les yeux de l’utilisateur ; puis elle attend dans l’icône.
+pub(super) const NEWS_MS: u64 = 12_000;
+/// Ni souris ni clavier depuis ce temps : il n’est pas devant l’écran. Jamais plus long que [`NEWS_MS`] : une nouvelle ne
+/// part pas si personne n’a bougé depuis qu’elle est là.
+pub(super) const AWAY: Duration = Duration::from_secs(12);
+/// Une question sans réponse, ou un message resté ouvert, laisse passer une nouvelle après ce temps.
+const BEHIND_QUESTION: Duration = Duration::from_secs(20);
+const BEHIND_READING: Duration = Duration::from_secs(120);
+/// Un travail qui montre plus de contenus que cela commence une autre nouvelle.
+const MAX_JOINED: usize = super::questions::MAX_SHOWS;
+const TICK: Duration = Duration::from_secs(1);
+
+/// Ce qui retient les nouvelles, et depuis quand.
+pub(super) type Behind = Option<(String, Instant)>;
+
+/// Le temps qu’une nouvelle a passé sous ses yeux, `step` plus tard. `held` : le pointeur est dessus, ou la voix la dit.
+/// `away` : il n’est pas là ; à son retour, elle a tout son temps.
+pub(super) fn counted(seen: u64, step: u64, held: bool, away: bool) -> u64 {
+    match (away, held) {
+        (true, _) => 0,
+        (false, true) => seen,
+        (false, false) => seen + step,
+    }
+}
+
+impl Pill {
+    /// Ce qu’un travail de fond a à dire (AP-51) : aucune nouvelle n’en efface une autre.
+    pub(super) fn told(&mut self, report: Report) {
+        self.reports.push_back(report);
+    }
+
+    /// Une nouvelle est à l’écran, et reste : la suivante s’y ajoute.
+    fn keeps_news(&self) -> bool {
+        !self.opened && matches!(&self.phase, Phase::Report { report } if report.content.is_some() && !report.asks)
+    }
+
+    /// La pastille peut-elle dire une nouvelle, tout de suite ?
+    fn lets_news(&self) -> bool {
+        if self.preview.is_some() || self.done.is_some() {
+            return false;
+        }
+        match self.phase {
+            Phase::Closed => !self.reports.is_empty() && self.shown().is_none(),
+            _ => self.keeps_news() && self.reports.iter().any(|report| !report.asks),
+        }
+    }
+
+    /// Pastille libre : ce qui attend paraît. `true` : quelque chose a paru.
+    pub(super) fn next_report(&mut self) -> bool {
+        let free = self.lets_news();
+        if free {
+            self.show_news();
+        }
+        free
+    }
+
+    /// Ce que l’utilisateur attendait lui-même paraît, même pendant un appel ou un plein écran.
+    fn next_wanted(&mut self) -> bool {
+        let Some(rank) = self.reports.iter().position(|report| report.wanted).filter(|_| self.lets_news()) else { return false };
+        if let Some(report) = self.reports.remove(rank) {
+            self.set_news_aside();
+            self.show_report(report);
+        }
+        true
+    }
+
+    /// Un compte rendu qui finit par une question paraît seul ; les autres, ensemble.
+    fn show_news(&mut self) {
+        self.set_news_aside();
+        let report = if self.reports.front().is_some_and(|report| report.asks) {
+            self.reports.pop_front()
+        } else {
+            let (asks, told): (Vec<_>, Vec<_>) = std::mem::take(&mut self.reports).into_iter().partition(|report| report.asks);
+            self.reports = asks.into();
+            self.together(told)
+        };
+        if let Some(report) = report {
+            self.show_report(report);
+        }
+    }
+
+    fn show_report(&mut self, report: Report) {
+        self.generation += 1;
+        self.dismissed = None;
+        self.asked = None;
+        self.opened = false;
+        self.phase = Phase::Report { report: Report { said: true, ..report } };
+        self.remember_content();
+    }
+
+    /// Plusieurs nouvelles n’en font qu’une : un titre, une ligne par nouvelle, et leurs contenus à la suite.
+    fn together(&mut self, told: Vec<Report>) -> Option<Report> {
+        let mut members = Vec::new();
+        for report in told {
+            if report.members.is_empty() {
+                members.push(report);
+            } else {
+                // Leur contenu commun se refait avec la suivante.
+                self.contents.retain(|known| Some(&known.question.id) != report.content.as_ref());
+                members.extend(report.members);
+            }
+        }
+        if members.len() < 2 {
+            return members.pop();
+        }
+        let same = |of: fn(&Report) -> Option<&str>| {
+            let first = of(&members[0]);
+            first.filter(|_| members.iter().all(|report| of(report) == first)).map(str::to_string)
+        };
+        let conversation = same(|report| Some(&report.conversation)).unwrap_or_else(|| format!("{}{}", tell::AGENT_TARGET, crate::agent_roster::ALFRED));
+        let agent = same(|report| report.agent.as_ref().map(|agent| agent.id.as_str())).and_then(|_| members[0].agent.clone());
+        let count = members.len();
+        let title = crate::i18n::tr(&crate::i18n::fr(format!("{count} nouvelles")));
+        let text = lines(members.iter().map(|report| match (&agent, &report.agent) {
+            (None, Some(from)) => tell::named(Some(&from.name), report.headline()),
+            _ => report.headline().to_string(),
+        }));
+        let content = members.iter().any(|report| report.content.is_some()).then(|| {
+            let mut items = Vec::new();
+            for report in &members {
+                let known = report.content.as_ref().and_then(|id| self.contents.iter().find(|known| known.question.id == *id));
+                match known {
+                    Some(known) => items.extend(known.question.items.iter().cloned()),
+                    // Une nouvelle simple se lit à sa place, avec les autres.
+                    None => items.extend(contents::of_text(&report.conversation, "Alfred", report.headline(), &report.text).items),
+                }
+            }
+            let name = agent.as_ref().map_or("Alfred", |agent: &activities::Worker| agent.name.as_str());
+            let held = members.iter().filter_map(|report| report.content.clone()).collect();
+            self.hold(contents::of_items(&conversation, name, &title, items), held)
+        });
+        let failed = members.iter().all(|report| report.failed);
+        let wanted = members.iter().any(|report| report.wanted);
+        Some(Report { title: Some(title), agent, failed, content, wanted, members, ..Report::of(&conversation, &text) })
+    }
+
+    /// Un travail montre un contenu de plus, et le précédent n’est pas encore ouvert : une seule nouvelle les porte.
+    /// Rend l’identifiant du contenu commun.
+    pub(super) fn joined(&mut self, run: &str, question: &Question) -> Option<String> {
+        let known = self.contents.iter_mut().rev().find(|known| known.run.as_deref() == Some(run))?;
+        let id = known.question.id.clone();
+        let on_screen = matches!(&self.phase, Phase::Report { report } if !self.opened && report.content.as_ref() == Some(&id));
+        if known.question.items.len() + question.items.len() > MAX_JOINED || !(on_screen || self.reports.iter().any(|report| report.content.as_ref() == Some(&id))) {
+            return None;
+        }
+        if known.question.question != question.question {
+            known.question.question = counted_title(known.question.items.iter().chain(&question.items));
+        }
+        known.question.items.extend(question.items.iter().cloned());
+        contents::renumber(&mut known.question.items);
+        // Des contenus de plusieurs gestes se parcourent, l’un après l’autre.
+        known.question.together = false;
+        known.changed();
+        let (title, text) = (known.question.question.clone(), lines(known.question.items.iter().map(|item| item.title.clone())));
+        let shown = match &mut self.phase {
+            Phase::Report { report } if on_screen => Some(report),
+            _ => self.reports.iter_mut().find(|report| report.content.as_ref() == Some(&id)),
+        };
+        if let Some(report) = shown {
+            (report.title, report.text) = (Some(title), text);
+        }
+        Some(id)
+    }
+
+    /// Une dictée, une question ou la ligne des agents prend la place d’une nouvelle : elle revient ensuite, seule.
+    pub(super) fn set_news_aside(&mut self) {
+        if matches!(self.phase, Phase::Report { .. }) {
+            let read = std::mem::replace(&mut self.opened, false);
+            if let Phase::Report { report } = std::mem::take(&mut self.phase) {
+                // Ouverte, une nouvelle simple est lue.
+                if !read || report.content.is_some() || report.asks {
+                    self.reports.push_front(report);
+                }
+            }
+        }
+    }
+
+    /// Ce qui est à l’écran sans fin, et combien de temps cela retient une nouvelle pas encore dite.
+    fn stays(&self) -> Option<(String, Duration)> {
+        if self.preview.is_some() || self.done.is_some() || !self.reports.iter().any(|report| !report.said) {
+            return None;
+        }
+        match &self.phase {
+            // Un accord attendu par un agent au travail passe plus longtemps devant.
+            Phase::Closed => self.shown().map(|question| (question.id.clone(), if question.approval.is_some() { BEHIND_READING } else { BEHIND_QUESTION })),
+            Phase::Report { report } if !self.opened && !report.asks => Some((format!("{report:?}"), BEHIND_QUESTION)),
+            reading @ (Phase::Report { .. } | Phase::LongReply { .. }) => Some((format!("{reading:?}"), BEHIND_READING)),
+            reading @ (Phase::Reply { .. } | Phase::Failed { .. }) if self.opened => Some((format!("{reading:?}"), BEHIND_READING)),
+            _ => None,
+        }
+    }
+
+    /// Une seconde passe : ce qui attend paraît dès que possible. `free` : ni appel, ni plein écran, ni réunion écoutée.
+    /// `pointed` : la souris est sur la pastille, ce qu’elle montre ne change pas sous elle. `true` : l’écran change.
+    pub(super) fn let_news(&mut self, free: bool, pointed: bool, now: Instant, behind: &mut Behind) -> bool {
+        if pointed {
+            *behind = None;
+            return self.phase == Phase::Closed && self.shown().is_none() && if free { self.next_report() } else { self.next_wanted() };
+        }
+        if !free {
+            *behind = None;
+            return self.next_wanted();
+        }
+        if self.next_report() {
+            *behind = None;
+            return true;
+        }
+        let Some((what, wait)) = self.stays() else {
+            *behind = None;
+            return false;
+        };
+        match behind {
+            Some((known, since)) if *known == what => {
+                if now.duration_since(*since) < wait {
+                    return false;
+                }
+            }
+            _ => {
+                *behind = Some((what, now));
+                return false;
+            }
+        }
+        *behind = None;
+        // Ce qui était là revient après, ou attend dans l’icône ; une question garde sa carte.
+        match std::mem::take(&mut self.phase) {
+            Phase::Closed => {}
+            Phase::Report { report } => self.reports.push_back(report),
+            read => self.keep(read),
+        }
+        self.opened = false;
+        // Les nouvelles pas encore dites d’abord.
+        let (said, fresh): (Vec<_>, Vec<_>) = std::mem::take(&mut self.reports).into_iter().partition(|report| report.said);
+        self.reports = fresh.into_iter().chain(said).collect();
+        self.show_news();
+        true
+    }
+
+    /// Une nouvelle attend de paraître, ou devrait être à l’écran.
+    fn has_news(&self) -> bool {
+        !self.reports.is_empty() || matches!(self.phase, Phase::Report { .. })
+    }
+}
+
+impl Report {
+    /// Ce qu’elle dit en une ligne.
+    fn headline(&self) -> &str {
+        self.title.as_deref().unwrap_or_else(|| self.text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default())
+    }
+}
+
+fn lines(of: impl Iterator<Item = String>) -> String {
+    of.map(|line| format!("- {line}")).collect::<Vec<_>>().join("\n")
+}
+
+/// « 3 mails », si leurs titres commencent tous par ce mot ; sinon « 3 contenus ».
+fn counted_title<'a>(items: impl Iterator<Item = &'a Item>) -> String {
+    const KINDS: &[(&str, &[&str])] = &[
+        ("mail", &["mail", "mails", "e-mail", "email", "courriel", "correo"]),
+        ("ticket", &["ticket", "tickets"]),
+        ("message", &["message", "messages", "nachricht", "mensaje", "messaggio"]),
+        ("document", &["document", "documents", "dokument", "documento"]),
+        ("image", &["image", "images", "photo", "bild", "foto", "imagen", "immagine"]),
+    ];
+    let kind = |item: &Item| {
+        let first = item.title.split_whitespace().next()?.to_lowercase();
+        KINDS.iter().find(|(_, words)| words.contains(&first.trim_end_matches(':'))).map(|(kind, _)| *kind)
+    };
+    let kinds: Vec<Option<&str>> = items.map(kind).collect();
+    let count = kinds.len();
+    let same = kinds[0].filter(|_| kinds.iter().all(|kind| *kind == kinds[0]));
+    let title = match same {
+        Some("mail") => crate::i18n::fr(format!("{count} mails")),
+        Some("ticket") => crate::i18n::fr(format!("{count} tickets")),
+        Some("message") => crate::i18n::fr(format!("{count} messages")),
+        Some("document") => crate::i18n::fr(format!("{count} documents")),
+        Some("image") => crate::i18n::fr(format!("{count} images")),
+        _ => crate::i18n::fr(format!("{count} contenus")),
+    };
+    crate::i18n::tr(&title)
+}
+
+/// Un appel, une réunion écoutée ou un plein écran : une nouvelle attend la fin, sans se perdre.
+pub(super) async fn may_come() -> bool {
+    !crate::voice::elsewhere::now().await.call
+        && !crate::meetings::alfred::recording()
+        && !tokio::task::spawn_blocking(stage::full_screen).await.unwrap_or(false)
+}
+
+/// Fait sortir ce qui attend, sans clic : une seule tâche, tant qu’il reste une nouvelle à montrer.
+pub(super) fn release(state: &AppState) {
+    static RUNNING: Mutex<bool> = Mutex::new(false);
+    let running = || RUNNING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if !pill().has_news() {
+        return;
+    }
+    // Sans fenêtre (tests), rien n’occupe l’écran.
+    if super::APP.get().is_none() {
+        if pill().next_report() {
+            publish(state, false);
+        }
+        return;
+    }
+    if std::mem::replace(&mut *running(), true) {
+        return;
+    }
+    super::background(async move {
+        let mut behind = None;
+        let mut unseen = 0;
+        loop {
+            let Some(state) = super::shared() else { break };
+            let free = may_come().await;
+            let changed = pill().let_news(free, stage::pointed_at(), Instant::now(), &mut behind);
+            // La fenêtre n’a pas pu se poser (barre illisible) : elle se redemande.
+            unseen = if !stage::shown() && matches!(pill().phase, Phase::Report { .. }) { unseen + 1 } else { 0 };
+            if changed || unseen > 0 && unseen % 5 == 0 {
+                publish(&state, false);
+            }
+            {
+                // Sous le verrou : une nouvelle arrivée ici est vue, ou relance la tâche.
+                let mut running = running();
+                let pill = pill();
+                if pill.reports.is_empty() && (stage::shown() || !pill.has_news()) {
+                    *running = false;
+                    return;
+                }
+            }
+            tokio::time::sleep(TICK).await;
+        }
+        *running() = false;
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{json, Value};
+
+    use super::super::{live, questions, Passing};
+    use super::*;
+
+    fn mail(pill: &mut Pill, run: &str, title: &str) -> String {
+        let question = contents::of_text("agent:mails", "Mails", title, "Bonjour,\n\nLe devis est prêt.");
+        pill.joined(run, &question).unwrap_or_else(|| {
+            let id = pill.announce_from(run, question);
+            pill.told(Report { title: Some(title.into()), content: Some(id.clone()), ..Report::of("agent:mails", "") });
+            id
+        })
+    }
+
+    fn fact(pill: &mut Pill, title: &str) {
+        pill.told(Report { title: Some(title.into()), ..Report::of("agent:veille", "Rien d’urgent.") });
+    }
+
+    fn asked(args: Value) -> Question {
+        questions::parse(&args, "c1", "Alfred", 0).unwrap()
+    }
+
+    fn title(pill: &Pill) -> Option<&str> {
+        match &pill.phase {
+            Phase::Report { report } => report.title.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// Le temps passe, seconde par seconde, jusqu’à ce que l’écran change ; `None` : rien n’a changé.
+    fn after(pill: &mut Pill, seconds: u64, free: bool, pointed: bool) -> Option<u64> {
+        let start = Instant::now();
+        let mut behind = None;
+        (0..=seconds).find(|second| pill.let_news(free, pointed, start + Duration::from_secs(*second), &mut behind))
+    }
+
+    /// Un contenu à ouvrir reste jusqu’à son geste ; une nouvelle simple passe.
+    #[test]
+    fn a_content_stays_until_it_is_opened_or_closed() {
+        let mut pill = Pill::default();
+        let id = mail(&mut pill, "p1", "Mail de Paul");
+        assert!(pill.next_report());
+        assert_eq!((title(&pill), pill.passing(), pill.windows().0), (Some("Mail de Paul"), None, true));
+        assert_eq!(pill.preview, None, "jamais ouvert seul");
+        // Dire « montre », ou « Ouvrir », la prend ; « Fermer » aussi.
+        let question = pill.contents[0].question.clone();
+        pill.open_content(question);
+        assert!(pill.preview.as_ref().is_some_and(|(shown, _)| *shown == id) && pill.phase == Phase::Closed && !pill.has_news());
+        let mut pill = Pill::default();
+        fact(&mut pill, "Relevé fait");
+        pill.next_report();
+        assert_eq!(pill.passing(), Some((Passing::News, NEWS_MS)));
+    }
+
+    /// Douze secondes sous ses yeux : le pointeur arrête le compte, une absence le remet à zéro.
+    #[test]
+    fn a_simple_news_counts_only_the_time_it_is_seen() {
+        assert!(AWAY <= Duration::from_millis(NEWS_MS));
+        assert_eq!(counted(3_000, 250, false, false), 3_250);
+        assert_eq!(counted(3_000, 250, true, false), 3_000);
+        assert_eq!(counted(3_000, 250, false, true), 0);
+        assert_eq!(counted(3_000, 250, true, true), 0);
+    }
+
+    /// Un même passage montre trois mails : une nouvelle, et « Ouvrir » les montre à la suite.
+    #[test]
+    fn one_work_makes_one_news() {
+        let mut pill = Pill::default();
+        let id = mail(&mut pill, "p1", "Mail de Paul");
+        pill.next_report();
+        assert_eq!([mail(&mut pill, "p1", "Mail de Claire"), mail(&mut pill, "p1", "Mail de Léa")], [id.clone(), id.clone()]);
+        assert_eq!((title(&pill), pill.reports.len()), (Some("3 mails"), 0));
+        assert!(matches!(&pill.phase, Phase::Report { report } if report.text == "- Mail de Paul\n- Mail de Claire\n- Mail de Léa"));
+        let question = pill.contents[0].question.clone();
+        assert_eq!(question.items.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(), ["1", "2", "3"]);
+        pill.open_content(question);
+        // Ouverts, le suivant est une autre nouvelle.
+        assert_ne!(mail(&mut pill, "p1", "Mail d’Éric"), id);
+        pill.close_preview();
+        pill.next_report();
+        assert_eq!(title(&pill), Some("Mail d’Éric"));
+        assert_eq!(counted_title(asked(json!({ "question": "x", "items": [{ "title": "Devis" }, { "title": "Mail de Paul" }] })).items.iter()), "2 contenus");
+    }
+
+    /// Plusieurs travaux : « 3 nouvelles ». Rien ne manque dans la carte ni en grand ; la suivante s’y ajoute.
+    #[test]
+    fn several_news_wait_as_one() {
+        let mut pill = Pill::default();
+        mail(&mut pill, "p1", "Mail de Paul");
+        fact(&mut pill, "Relevé fait");
+        mail(&mut pill, "p2", "Mail de Claire");
+        pill.next_report();
+        assert_eq!(title(&pill), Some("3 nouvelles"));
+        fact(&mut pill, "Sauvegarde faite");
+        assert!(pill.next_report() && !pill.next_report());
+        assert_eq!((title(&pill), pill.passing()), (Some("4 nouvelles"), None));
+        let Phase::Report { report } = pill.phase.clone() else { panic!() };
+        assert_eq!(report.text, "- Mail de Paul\n- Relevé fait\n- Mail de Claire\n- Sauvegarde faite");
+        let all = pill.contents.iter().find(|known| Some(&known.question.id) == report.content.as_ref()).unwrap().question.clone();
+        assert_eq!(all.items.iter().map(|item| item.title.as_str()).collect::<Vec<_>>(), ["Mail de Paul", "Relevé fait", "Mail de Claire", "Sauvegarde faite"]);
+        pill.open_content(all);
+        pill.close_preview();
+        assert!(!pill.next_report(), "ouvertes, elles ne reviennent pas");
+        // Des faits seuls : une carte à lire, qui passe.
+        let mut pill = Pill::default();
+        fact(&mut pill, "Relevé fait");
+        fact(&mut pill, "Sauvegarde faite");
+        pill.next_report();
+        assert_eq!((title(&pill), pill.passing()), (Some("2 nouvelles"), Some((Passing::News, NEWS_MS))));
+    }
+
+    /// Un appel, un plein écran, une réunion écoutée : rien ne sort, puis tout sort ensemble, sans clic.
+    #[test]
+    fn news_comes_out_alone_after_a_call() {
+        let mut pill = Pill::default();
+        for name in ["Paul", "Claire", "Léa"] {
+            mail(&mut pill, name, &format!("Mail de {name}"));
+        }
+        assert_eq!(after(&mut pill, 600, false, false), None);
+        assert_eq!((after(&mut pill, 1, true, false), title(&pill)), (Some(0), Some("3 nouvelles")));
+        // La réponse d’un agent à sa demande n’attend pas la fin de l’appel.
+        let mut pill = Pill::default();
+        fact(&mut pill, "Relevé fait");
+        pill.told(Report { title: Some("Il est 18 h".into()), wanted: true, ..Report::of("c1", "") });
+        assert_eq!((after(&mut pill, 1, false, false), title(&pill)), (Some(0), Some("Il est 18 h")));
+    }
+
+    /// Une question du 22 décembre, gardée par la base. Après un redémarrage elle est cachée ; un raccourci la remontre.
+    #[test]
+    fn an_old_question_never_holds_the_news() {
+        let old = asked(json!({ "question": "Je publie la page ?", "choices": ["Oui", "Non"] }));
+        let mut pill = Pill { queue: vec![old.clone()], card_hidden: true, ..Pill::default() };
+        mail(&mut pill, "p1", "Mail de Paul");
+        assert_eq!((after(&mut pill, 0, true, false), title(&pill)), (Some(0), Some("Mail de Paul")));
+
+        let mut pill = Pill { queue: vec![old.clone()], card_hidden: false, ..Pill::default() };
+        mail(&mut pill, "p1", "Mail de Paul");
+        assert_eq!(after(&mut pill, 60, true, true), None, "rien ne change sous la souris");
+        assert_eq!(after(&mut pill, 60, true, false), Some(BEHIND_QUESTION.as_secs()));
+        assert_eq!((title(&pill), pill.view("").question), (Some("Mail de Paul"), None));
+        // Fermée, la question revient, et la nouvelle ne repasse pas devant elle.
+        pill.close(super::super::Surface::Message);
+        assert_eq!(pill.shown().map(|question| question.id.as_str()), Some(old.id.as_str()));
+        assert_eq!(after(&mut pill, 600, true, false), None);
+        // Une nouvelle question passe devant les anciennes, fermées depuis longtemps.
+        let mut pill = Pill { queue: vec![old], card_hidden: true, ..Pill::default() };
+        pill.enqueue(asked(json!({ "question": "Je réponds à Paul ?", "choices": ["Oui", "Non"] }))).unwrap();
+        assert_eq!(pill.shown().map(|question| question.question.as_str()), Some("Je réponds à Paul ?"));
+    }
+
+    /// Un « oui » dit après une nouvelle n’atteint pas la question qui attendait derrière elle.
+    #[test]
+    fn a_yes_said_to_a_news_does_not_answer_the_question_behind() {
+        let mut pill = Pill::default();
+        pill.enqueue(asked(json!({ "question": "Je l’envoie ?", "actions": [{ "id": "go", "label": "Envoie", "primary": true }] }))).unwrap();
+        mail(&mut pill, "p1", "Mail de Paul");
+        after(&mut pill, 60, true, false);
+        assert_eq!(title(&pill), Some("Mail de Paul"));
+        pill.start_listening();
+        assert!(matches!(pill.route("oui"), super::super::Effect::Send { conversation: None, .. }));
+        assert_eq!(pill.waiting(), 1);
+    }
+
+    /// Une réponse longue laissée ouverte retient les nouvelles deux minutes au plus, sans se perdre.
+    #[test]
+    fn an_answer_left_open_gives_way_and_is_kept() {
+        let long = Phase::LongReply { conversation: "c1".into(), text: "…".into(), content: None };
+        let mut pill = Pill { phase: long.clone(), ..Pill::default() };
+        fact(&mut pill, "Relevé fait");
+        assert_eq!((after(&mut pill, 600, true, false), title(&pill)), (Some(BEHIND_READING.as_secs()), Some("Relevé fait")));
+        assert_eq!(pill.unread.back(), Some(&long));
+    }
+
+    /// Une dictée, une saisie, une conversation ou une lecture en grand : la nouvelle attend, sans limite, puis sort.
+    #[test]
+    fn news_never_covers_what_the_user_does() {
+        let doing: [fn(&mut Pill); 5] = [
+            |pill| pill.start_listening(),
+            |pill| pill.start_typing(),
+            |pill| pill.phase = Phase::Thinking,
+            |pill| pill.phase = Phase::Live { stage: live::Stage::Listening, text: None },
+            |pill| pill.preview = Some(("q1".into(), "1".into())),
+        ];
+        for begin in doing {
+            let mut pill = Pill::default();
+            begin(&mut pill);
+            let before = (pill.phase.clone(), pill.preview.clone());
+            mail(&mut pill, "p1", "Mail de Paul");
+            assert_eq!(after(&mut pill, 600, true, false), None);
+            assert_eq!((pill.phase.clone(), pill.preview.clone()), before);
+            (pill.phase, pill.preview) = (Phase::Closed, None);
+            assert_eq!(after(&mut pill, 1, true, false), Some(0), "elle sort ensuite, sans clic");
+        }
+    }
+
+    /// Il regarde le fil : une nouvelle simple y est lue ; un contenu à ouvrir l’attend.
+    #[test]
+    fn looking_at_the_thread_reads_a_simple_news_only() {
+        let mut pill = Pill::default();
+        fact(&mut pill, "Relevé fait");
+        pill.next_report();
+        assert!(pill.seen("fil-veille", Some("veille")) && pill.phase == Phase::Closed);
+        mail(&mut pill, "p1", "Mail de Paul");
+        pill.next_report();
+        pill.seen("fil-mails", Some("mails"));
+        assert_eq!(title(&pill), Some("Mail de Paul"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_call_a_full_screen_or_a_meeting_makes_the_news_wait() {
+        use crate::voice::elsewhere::tests::{pretend, pretend_call, pretend_quiet, ONE};
+        let _one = ONE.lock().await;
+        // La réunion qu’un autre essai enregistre occupe aussi l’utilisateur.
+        let _recording = crate::meetings::ONE_RECORDING.lock().await;
+        pretend_call();
+        assert!(!may_come().await);
+        pretend(false, false);
+        stage::pretend_full_screen(true);
+        assert!(!may_come().await);
+        stage::pretend_full_screen(false);
+        assert!(may_come().await);
+        // « Ne pas déranger » peut durer des jours, et un son n’est pas un appel : la carte sort, sans voix.
+        pretend_quiet();
+        assert!(may_come().await);
+        pretend(false, false);
+    }
+}

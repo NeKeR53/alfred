@@ -83,6 +83,21 @@ it("ce que la pastille dit reste dans la cloche, et s’ouvre au même endroit",
   expect(mocks.notifySystem).not.toHaveBeenCalled();
 });
 
+it("le fil est déjà sous ses yeux : la surimpression de l’app le montre, jamais le système (AP-116)", () => {
+  emit("pill:told", {
+    title: "3 mails",
+    failed: false,
+    source: "Mails",
+    conversation: "c1",
+    content: "content:3",
+    toast: true,
+  });
+  expect(bell().toasts).toHaveLength(1);
+  bell().items[0].action?.run();
+  expect(mocks.invoke).toHaveBeenCalledWith("pill.open", { content: "content:3", conversation: "c1" });
+  expect(mocks.notifySystem).not.toHaveBeenCalled();
+});
+
 it("la demande d’un agent se montre une fois ; déjà dite, elle ne passe pas par le système", async () => {
   const ask = { title: "Relevé fait", tone: "info", source: "Mails" };
   emit("agent:notify", { ...ask, requestId: "r1", told: true });

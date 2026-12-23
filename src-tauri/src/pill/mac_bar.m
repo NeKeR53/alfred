@@ -130,6 +130,16 @@ bool alfred_pointer(double *x, double *y) {
     return NSEvent.pressedMouseButtons != 0;
 }
 
+/// Secondes depuis le dernier geste de souris ou de clavier.
+double alfred_idle(void) {
+    return CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateHIDSystemState, kCGAnyInputEventType);
+}
+
+/// « Masquer automatiquement la barre des menus », pour le bureau.
+bool alfred_bar_hides_itself(void) {
+    return [NSUserDefaults.standardUserDefaults boolForKey:@"_HIHideMenuBar"];
+}
+
 static NSView *alfred_web_view(NSView *view) {
     if ([view isKindOfClass:NSClassFromString(@"WKWebView")]) return view;
     for (NSView *child in view.subviews) {

@@ -1930,5 +1930,12 @@
   "`title` est vide : donne le titre de l’annonce.": "`title` è vuoto: dai un titolo all’annuncio.",
   "Compte rendu": "Resoconto",
   "Réponse": "Risposta",
-  "Une fonction de module n’a pas `api.alfred` : ce script, qui lance une commande `alfred`, n’y tournerait pas. Garde-le dans ton carnet (`scripts/<nom>.ts`).": "Una funzione di modulo non ha `api.alfred`: questo script, che lancia un comando `alfred`, lì non funzionerebbe. Conservalo nel tuo taccuino (`scripts/<nome>.ts`)."
+  "Une fonction de module n’a pas `api.alfred` : ce script, qui lance une commande `alfred`, n’y tournerait pas. Garde-le dans ton carnet (`scripts/<nom>.ts`).": "Una funzione di modulo non ha `api.alfred`: questo script, che lancia un comando `alfred`, lì non funzionerebbe. Conservalo nel tuo taccuino (`scripts/<nome>.ts`).",
+  "{count} contenus": "{count} contenuti",
+  "{count} documents": "{count} documenti",
+  "{count} images": "{count} immagini",
+  "{count} mails": "{count} mail",
+  "{count} messages": "{count} messaggi",
+  "{count} nouvelles": "{count} novità",
+  "{count} tickets": "{count} ticket"
 }

@@ -127,6 +127,8 @@ async fn turn(state: &Arc<AppState>, provider: &str, conversation: &str, order: 
     }
     let opened = session::start(state, &args, Output::Events).await.unwrap_or_else(|error| panic!("{provider} : {error}"));
     let handle = opened["handle"].as_str().unwrap().to_owned();
+    // L’utilisateur vient de l’écrire dans cette conversation : la coquille le note avant d’envoyer.
+    super::request::spoke(state, conversation);
     session::handle(state, "agents.send", &json!({ "handle": handle, "text": order, "clientId": uuid::Uuid::new_v4().to_string() })).await.unwrap().unwrap();
     let mut text = String::new();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(240);
@@ -180,7 +182,7 @@ async fn shows_what_is_asked(provider: &str) {
         println!("=== {provider} · {name} : {order}");
         shown();
         turn(&desk.state, provider, &format!("montre-{provider}-{name}"), order).await;
-        // Ouvert tout de suite, sans carte à cliquer.
+        // Sa demande directe : ouvert tout de suite, sans carte à cliquer.
         let at_once = super::pill().preview.is_some();
         let all = shown();
         let whole = all.iter().any(|question| holds(question, wanted)) || wanted.iter().all(|mark| all.iter().any(|question| holds(question, &[mark])));

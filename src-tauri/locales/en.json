@@ -1930,5 +1930,12 @@
   "`title` est vide : donne le titre de l’annonce.": "`title` is empty: give the announcement a title.",
   "Compte rendu": "Report",
   "Réponse": "Answer",
-  "Une fonction de module n’a pas `api.alfred` : ce script, qui lance une commande `alfred`, n’y tournerait pas. Garde-le dans ton carnet (`scripts/<nom>.ts`).": "A module function has no `api.alfred`: this script, which runs an `alfred` command, would not work there. Keep it in your notebook (`scripts/<name>.ts`)."
+  "Une fonction de module n’a pas `api.alfred` : ce script, qui lance une commande `alfred`, n’y tournerait pas. Garde-le dans ton carnet (`scripts/<nom>.ts`).": "A module function has no `api.alfred`: this script, which runs an `alfred` command, would not work there. Keep it in your notebook (`scripts/<name>.ts`).",
+  "{count} contenus": "{count} items",
+  "{count} documents": "{count} documents",
+  "{count} images": "{count} images",
+  "{count} mails": "{count} emails",
+  "{count} messages": "{count} messages",
+  "{count} nouvelles": "{count} updates",
+  "{count} tickets": "{count} tickets"
 }
