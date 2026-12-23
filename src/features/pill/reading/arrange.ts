@@ -50,20 +50,31 @@ export function knownDomains(shows: readonly PillShow[]): Set<string> {
   return new Set(people.flatMap((person) => domainOf(person) ?? []));
 }
 
+/** « Mairie » et « Mairie de Vernois » : la petite ligne raccourcit souvent le nom. */
+const isSameName = (one: string, other: string) =>
+  plain(one).startsWith(plain(other)) || plain(other).startsWith(plain(one));
+
 /** L’en-tête seul : une ligne de liste ne lit pas le reste. */
 export function headOf(show: PillShow, known: ReadonlySet<string>): Head {
   const role = byRole(show);
   const others = (show.fields ?? []).filter((field) => !roleOf(field.label));
   const signed = signedLine(show.caption);
+  // « Jira, mis à jour à 15:40 » avec un statut et une priorité : un ticket, pas une personne.
+  const isSigned = signed !== undefined && !show.action && !isPicture(show) && others.length === 0;
   const isDraft = show.action !== undefined && role.to !== undefined;
-  if (!isDraft && !role.from && !(signed && !show.action && !isPicture(show)))
-    return { title: show.label, ...(show.caption ? { caption: show.caption } : {}), fields: show.fields ?? [], files: [] };
+  if (!isDraft && !role.from && !isSigned)
+    return {
+      title: show.label,
+      ...(show.caption ? { caption: show.caption } : {}),
+      fields: show.fields ?? [],
+      files: [],
+    };
   const from = role.from ? personOf(role.from) : isDraft ? undefined : signed?.from;
   // La petite ligne répète l’en-tête : elle ne se lit pas deux fois.
   const isSaid =
     signed !== undefined &&
     from !== undefined &&
-    (plain(signed.from.name) === plain(from.name) || (from.address !== undefined && signed.from.address === from.address));
+    (isSameName(signed.from.name, from.name) || (from.address !== undefined && signed.from.address === from.address));
   const shown = (person: SheetPerson): SheetPerson =>
     isDraft && person.address && !known.has(domainOf(person) ?? "") ? { ...person, isAddressShown: true } : person;
   const date = (isSaid ? signed.date : undefined) ?? role.date;
@@ -90,11 +101,12 @@ export function headOf(show: PillShow, known: ReadonlySet<string>): Head {
 }
 
 export const excerptOf = (show: PillShow) =>
-  isPicture(show) ? "" : firstWords(isHtml(show.body) ? htmlStart(show.body) : show.body);
+  isPicture(show) ? "" : firstWords(isHtml(show.body) ? htmlStart(show.body) : show.body, show.label);
 
 /** « **Statut** : En cours | **Priorité** : Haute » : les champs d’un ticket. */
 const META = /^\*\*[^*]+\*\*\s*:[^|]+(?:\|\s*\*\*[^*]+\*\*\s*:[^|]+)+$/;
-const APPOINTMENT = /^[-*]\s+\*{0,2}(\d{1,2}[:h]\d{2})\s*[-–]\s*(\d{1,2}[:h]\d{2})\*{0,2}\s*:?\s*(.+?)(?:\s*\(([^)]+)\))?$/;
+const APPOINTMENT =
+  /^[-*]\s+\*{0,2}(\d{1,2}[:h]\d{2})\s*[-–]\s*(\d{1,2}[:h]\d{2})\*{0,2}\s*:?\s*(.+?)(?:\s*\(([^)]+)\))?$/;
 
 /** Un titre du texte qui répète celui de la fenêtre ou le nom de qui écrit. */
 function withoutTitle(body: string, head: Head): string {

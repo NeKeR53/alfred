@@ -2,7 +2,7 @@
  * Le texte d’un mail reçu, rangé pour la lecture (AP-119) : des règles, aucun modèle, aucun résumé. Ce qui quitte le corps
  * va dans les messages cités ou sous « Signature et mentions » : rien ne se perd. Dans le doute, le texte reste en place.
  */
-import { personOf } from "./people";
+import { personOf, plain } from "./people";
 
 export interface Quoted {
   author: string;
@@ -14,10 +14,10 @@ export interface Quoted {
 }
 
 const FROM_LINE = /^\*{0,2}(?:De|From|Von|Da)\s*:\*{0,2}\s*(.+)$/i;
-const DATE_LINE = /^\*{0,2}(?:Envoyé|Sent|Date|Gesendet|Datum|Enviado|Fecha|Inviato|Data)\s*(?:le\s*)?:\*{0,2}\s*(.*)$/i;
+const DATE_LINE =
+  /^\*{0,2}(?:Envoyé|Sent|Date|Gesendet|Datum|Enviado|Fecha|Inviato|Data)\s*(?:le\s*)?:\*{0,2}\s*(.*)$/i;
 const SUBJECT_LINE = /^\*{0,2}(?:Objet|Subject|Betreff|Oggetto|Asunto)\s*:/i;
-const WROTE =
-  /^(?:Le|On|Am|El|Il)\s(.{6,160}?)\s*(?:a écrit|wrote|schrieb|escribió|ha scritto)\s*:?\s*$/i;
+const WROTE = /^(?:Le|On|Am|El|Il)\s(.{6,160}?)\s*(?:a écrit|wrote|schrieb|escribió|ha scritto)\s*:?\s*$/i;
 const NOTICE =
   /confidentiel|confidential|vertraulich|confidencial|riservat[oe]|intended solely|désinscrire|unsubscribe|abbestellen|abmelden|darse de baja|annulla(?:re)? l.iscrizione|ne pas (?:y )?répondre|do not reply|vous recevez (?:ce|cet|cette)\b|you(?:.re| are) receiving this|pensez à l.environnement|avant d.imprimer|before printing|voir (?:cette lettre )?dans le navigateur|view (?:it )?in (?:your )?browser|modifier mes préférences|\bRCS\b|décline toute responsabilité/i;
 const IMAGE_ONLY = /^\s*\[?(?:cid:[^\]\s]+|https?:\/\/\S+\.(?:gif|png|jpe?g)\S*)\]?\s*$/i;
@@ -29,7 +29,7 @@ export const bare = (text: string) => text.replace(/\\([\\*_`[\]<>|])/g, "$1");
 const isBlank = (line: string | undefined) => line === undefined || line.trim() === "";
 
 /** L’adresse d’un lien, courte : « boutique.example/… ». L’adresse entière reste sous le lien. */
-function shortUrl(url: string): string {
+export function shortUrl(url: string): string {
   try {
     const { hostname, pathname } = new URL(url);
     return `${hostname.replace(/^www\./, "")}${pathname.length > 1 ? "/…" : ""}`;
@@ -38,9 +38,10 @@ function shortUrl(url: string): string {
   }
 }
 
-/** « Suivre mon colis<https://…> » devient un lien nommé ; une adresse seule se raccourcit. */
+/** « Suivre mon colis<https://…> », « boutique ( https://… ) » : un lien nommé ; une adresse seule se raccourcit. */
 export function tidyLinks(text: string): string {
   return text
+    .replace(/([^\s:()[\]|][^:()[\]|\n]*?) \( (https?:\/\/[^\s)]+) \)/g, "[$1]($2)")
     .replace(/([^\s<>|*()[\]][^<>|\n()[\]]*?)<(https?:\/\/[^>\s]+)>/g, (_, words: string, url: string) => {
       // Le libellé est la dernière phrase avant l’adresse : « Un empêchement ? Changer la date<…> ».
       const cut = Math.max(words.lastIndexOf("? "), words.lastIndexOf(". "), words.lastIndexOf(": ")) + 1;
@@ -80,7 +81,8 @@ function splitRest(lines: string[]): { body: string[]; rest: string[] } {
   for (const line of signature >= 0 ? lines.slice(0, signature) : lines)
     (NOTICE.test(line) || IMAGE_ONLY.test(line) ? rest : body).push(line);
   // L’adresse postale qui suit une mention part avec elle.
-  const address = (line: string) => rest.length > 0 && /\b\d{5}\b/.test(line) && line.length < 80 && !line.includes(":");
+  const address = (line: string) =>
+    rest.length > 0 && /\b\d{5}\b/.test(line) && line.length < 80 && !line.includes(":");
   for (let last = body.at(-1); last !== undefined; last = body.at(-1)) {
     if (!isBlank(last) && !RULE.test(last) && !address(last)) break;
     body.pop();
@@ -168,20 +170,22 @@ export function readMail(text: string): { body: string; rest: string; earlier: Q
   return { body: tidyLinks(tidyBlocks(body)), rest: tidyLinks(rest.join("\n")), earlier };
 }
 
-const GREETING = /^(?:bonjour|bonsoir|salut|madame|monsieur|hello|hi|dear|hallo|guten tag|sehr geehrte|hola|buenos días|ciao|buongiorno|gentile)\b.{0,40}$/i;
+const GREETING =
+  /^(?:bonjour|bonsoir|salut|madame|monsieur|hello|hi|dear|hallo|guten tag|sehr geehrte|hola|buenos días|ciao|buongiorno|gentile)\b.{0,40}$/i;
 
-/** Les premiers mots utiles, tels qu’ils sont écrits : ni titre répété, ni salutation. */
-export function firstWords(text: string): string {
+/** Les premiers mots utiles, tels qu’ils sont écrits : ni titre répété (`said`), ni salutation. */
+export function firstWords(text: string, said = ""): string {
   const lines = text
     .slice(0, 6000)
     .split("\n")
     .map((line) =>
       bare(line)
         .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-        .replace(/<?https?:\/\/\S+>?/g, "")
+        .replace(/\(?\s*<?https?:\/\/[^\s)>]+>?\s*\)?/g, "")
         .replace(/^[\s>#|*-]+|[*_`|]/g, "")
         .trim(),
     )
     .filter((line) => /\p{L}/u.test(line) && !/^cid:|^\[/.test(line));
-  return (lines.find((line) => line.length > 12 && !GREETING.test(line)) ?? lines[0] ?? "").slice(0, 160);
+  const start = lines.findIndex((line) => line.length > 12 && !GREETING.test(line) && plain(line) !== plain(said));
+  return lines.slice(Math.max(0, start)).join(" ").slice(0, 160);
 }

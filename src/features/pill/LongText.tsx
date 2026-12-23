@@ -1,12 +1,6 @@
 /** Réponse longue lue dans la carte de la pastille (AP-54) : mise en forme, liens web cliquables. */
 import { Markdown, type MarkdownMark } from "socle-ui/markdown";
-import { followLink } from "../agent/files";
-import { markdownUrl } from "../agent/lib/markdown";
-
-export const openLink = (href: string) => {
-  const url = markdownUrl(href);
-  if (url) void followLink(url, "");
-};
+import { openLink } from "./openLink";
 
 /**
  * Un retour à la ligne reste un retour à la ligne : la signature et l’adresse d’un mail ne se recollent pas (AP-113). Un

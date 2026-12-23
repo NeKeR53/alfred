@@ -9,7 +9,9 @@ export const isHtml = (text: string) =>
 
 const HIDDEN = "script,style,head,template,title,noscript,iframe,object,svg,form input,[hidden]";
 const BLOCKS = new Set(
-  "address article aside blockquote center dd div dl dt fieldset figure footer form header main nav p section".split(" "),
+  "address article aside blockquote center dd div dl dt fieldset figure footer form header main nav p section".split(
+    " ",
+  ),
 );
 
 const isHidden = (element: Element) =>
@@ -137,5 +139,5 @@ export function htmlStart(html: string): string {
     .replace(/&nbsp;|&#160;/g, " ")
     .replace(/&amp;/g, "&")
     .replace(/&(?:#39|apos|rsquo);/g, "’")
-    .replace(/&quot;/g, "\"");
+    .replace(/&quot;/g, '"');
 }

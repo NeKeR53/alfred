@@ -1,11 +1,12 @@
 /** Les contenus d’un agent, en feuilles de la grande vue (`PreviewOverlay`, AP-119). */
 import { lazy, Suspense } from "react";
-import { DescriptionList, type PreviewSheet, Stack, Text } from "socle-ui";
+import { DescriptionList, Link, type PreviewSheet, Stack, Text } from "socle-ui";
 import { useT } from "../../../i18n";
 import type { PillShow } from "../api";
 import { FormattedText } from "../FormattedText";
+import { openLink } from "../openLink";
 import { excerptOf, headOf, isPicture, knownDomains, type Reading, readingOf } from "./arrange";
-import { firstWords, type Quoted } from "./text";
+import { firstWords, type Quoted, shortUrl } from "./text";
 import { shortWhen } from "./when";
 
 export interface Content {
@@ -36,7 +37,10 @@ function Body({ reading, show }: { reading: Reading; show: PillShow }) {
   if (reading.agenda.length > 0)
     return (
       <DescriptionList
-        items={reading.agenda.map(({ time, what, where }) => ({ label: time, value: where ? `${what} · ${where}` : what }))}
+        items={reading.agenda.map(({ time, what, where }) => ({
+          label: time,
+          value: where ? `${what} · ${where}` : what,
+        }))}
       />
     );
   return reading.body ? <FormattedText text={reading.body} {...(show.marks ? { marks: show.marks } : {})} /> : null;
@@ -82,6 +86,11 @@ function fullSheet({ id, show }: Content, known: ReadonlySet<string>, p: Labels)
   };
 }
 
+/** Une adresse dans un champ : un lien court. */
+function fieldValue(value: string) {
+  return /^https?:\/\/\S+$/i.test(value) ? <Link onPress={() => openLink(value)}>{shortUrl(value)}</Link> : value;
+}
+
 /** Une ligne de liste : qui, quoi, quand, les premiers mots. */
 function lightSheet({ id, show }: Content, known: ReadonlySet<string>): PreviewSheet {
   const { title, caption, message, fields, files } = headOf(show, known);
@@ -90,7 +99,7 @@ function lightSheet({ id, show }: Content, known: ReadonlySet<string>): PreviewS
     title,
     ...(caption ? { caption } : {}),
     ...(message ? { message: { ...message, ...(message.date ? { date: shortWhen(message.date) } : {}) } } : {}),
-    fields,
+    fields: fields.map(({ label, value }) => ({ label, value: fieldValue(value) })),
     files,
     excerpt: excerptOf(show),
   };
