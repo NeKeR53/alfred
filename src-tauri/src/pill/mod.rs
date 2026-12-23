@@ -3982,7 +3982,7 @@ mod tests {
         assert!(matches!(&pill.phase, Phase::Report { report } if report.text == "Réponse"), "un compte rendu à la fois");
         pill.dismiss();
         pill.next_report();
-        assert_eq!(pill.phase, Phase::Report { report: plain("c2", "La page **Builds** est prête.\n\n- liste\n- détail") });
+        assert!(matches!(&pill.phase, Phase::Report { report } if report.conversation == "c2" && report.text == "La page **Builds** est prête.\n\n- liste\n- détail" && report.content.is_some()));
         assert_eq!(shown_text(&"é".repeat(MAX_SHOWN)).chars().count(), MAX_SHOWN);
         assert!(shown_text(&"é".repeat(MAX_SHOWN + 1)).ends_with("é…"));
         // Une question posée pendant le tour parle pour lui.
