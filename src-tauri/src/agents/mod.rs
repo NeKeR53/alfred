@@ -36,6 +36,8 @@ mod tests_sans_garde_fou;
 #[cfg(test)]
 mod tests_scripts_gardes;
 #[cfg(test)]
+mod tests_script_montre;
+#[cfg(test)]
 mod tests_mesure;
 #[cfg(test)]
 mod tests_outils;

@@ -26,7 +26,7 @@ vi.setConfig({ testTimeout: 120_000 });
 beforeEach(() => {
   localStorage.setItem("alfred.agents.installed", JSON.stringify(["claude", "codex", "opencode"]));
   useHarnesses.setState({ probes: {} });
-  useStartProgress.setState({ progress: undefined, finished: false });
+  useStartProgress.setState({ progress: undefined, finished: false, answered: [] });
   useShell.setState({ ...useShell.getInitialState(), profile: "creator" }, true);
 });
 

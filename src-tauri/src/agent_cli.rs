@@ -42,12 +42,10 @@ pub fn main(argv: Vec<String>) -> i32 {
     // `--out` est propre à la CLI : où écrire une capture d’écran.
     let out = take_option(&mut argv, "--out");
     let (Ok(url), Ok(token)) = (std::env::var("ALFRED_SDK_URL"), std::env::var("ALFRED_SDK_TOKEN")) else {
-        tell!("alfred : cette commande ne sert que dans une conversation d’Alfred (ALFRED_SDK_URL absent).");
+        tell!("alfred : ALFRED_SDK_URL absent. La commande `alfred` marche dans le shell d’une conversation d’Alfred. {IN_A_SCRIPT}");
         return 2;
     };
-    let wants_stdin = argv.iter().any(|value| value == "-")
-        || (argv.first().map(String::as_str) == Some("run") && argv.len() == 1);
-    let stdin = if wants_stdin && !std::io::stdin().is_terminal() {
+    let stdin = if wants_stdin(&argv) && !std::io::stdin().is_terminal() {
         let mut text = String::new();
         if std::io::stdin().read_to_string(&mut text).is_err() {
             tell!("alfred : entrée standard illisible.");
@@ -83,6 +81,14 @@ pub fn main(argv: Vec<String>) -> i32 {
         }
     }
 }
+
+/// La commande lit-elle l’entrée standard ?
+fn wants_stdin(argv: &[String]) -> bool {
+    argv.iter().any(|value| value == "-") || (argv.first().map(String::as_str) == Some("run") && argv.len() == 1)
+}
+
+/// La ligne à écrire dans un script, où aucun shell n’est lancé (AP-113).
+pub const IN_A_SCRIPT: &str = "Dans un script (`alfred run`, automatisation), écris `await api.alfred.ask_user({ … })`, ou `await api.run(\"alfred\", [\"ask_user\", …])`.";
 
 /// Retire `--name valeur` (ou `--name=valeur`) des arguments et rend la valeur.
 fn take_option(argv: &mut Vec<String>, name: &str) -> Option<String> {
@@ -139,41 +145,48 @@ fn send(url: &str, token: &str, body: &Value) -> Result<Value, String> {
 }
 
 /// Affiche le résultat : un texte tel quel, le reste en JSON. Une image est écrite en PNG et la CLI rend son chemin.
-fn print_result(mut value: Value, out: Option<&str>) -> Result<(), String> {
-    if let Some(image) = value.get(IMAGE_KEY).cloned() {
-        use base64::Engine;
-        let data = image["data"].as_str().unwrap_or_default();
-        let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|_| "image illisible".to_string())?;
-        // Alfred garde déjà la capture pour la conversation (`capture`) : c’est ce fichier qui est rendu.
-        let kept = value["details"]["capture"].as_str().map(PathBuf::from).filter(|path| path.is_file());
-        let path = match (out, kept) {
-            (Some(out), _) => PathBuf::from(out),
-            (None, Some(kept)) => kept,
-            (None, None) => {
-                let dir = std::env::temp_dir().join("alfred-captures");
-                std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
-                let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S%3f");
-                let name = value.get("page").and_then(Value::as_str).unwrap_or("page").replace('/', "-");
-                dir.join(format!("{name}-{stamp}.png"))
-            }
-        };
-        if !path.is_file() || out.is_some() {
-            std::fs::write(&path, bytes).map_err(|error| format!("écriture de {} impossible : {error}", path.display()))?;
-        }
-        let mut shown = value.get("details").cloned().unwrap_or_else(|| json!({}));
-        if let Some(object) = shown.as_object_mut() {
-            object.insert("file".into(), json!(path.to_string_lossy()));
-        } else {
-            shown = json!({ "file": path.to_string_lossy(), "details": shown });
-        }
-        value = shown;
+fn print_result(value: Value, out: Option<&str>) -> Result<(), String> {
+    let text = printed(&with_image_file(value, out.map(Path::new))?);
+    writeln!(std::io::stdout(), "{text}").map_err(|error| error.to_string())
+}
+
+/// Un résultat tel qu’il s’affiche : un texte tel quel, le reste en JSON.
+fn printed(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        other => serde_json::to_string_pretty(other).unwrap_or_default(),
     }
-    let text = match value {
-        Value::String(text) => text,
-        other => serde_json::to_string_pretty(&other).unwrap_or_default(),
+}
+
+/// L’image d’un résultat devient un fichier PNG ; `file` donne son chemin.
+fn with_image_file(value: Value, out: Option<&Path>) -> Result<Value, String> {
+    let Some(image) = value.get(IMAGE_KEY).cloned() else { return Ok(value) };
+    use base64::Engine;
+    let data = image["data"].as_str().unwrap_or_default();
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|_| "image illisible".to_string())?;
+    // Alfred garde déjà la capture pour la conversation (`capture`) : c’est ce fichier qui est rendu.
+    let kept = value["details"]["capture"].as_str().map(PathBuf::from).filter(|path| path.is_file());
+    let path = match (out, kept) {
+        (Some(out), _) => out.to_path_buf(),
+        (None, Some(kept)) => kept,
+        (None, None) => {
+            let dir = std::env::temp_dir().join("alfred-captures");
+            std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+            let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S%3f");
+            let name = value.get("page").and_then(Value::as_str).unwrap_or("page").replace('/', "-");
+            dir.join(format!("{name}-{stamp}.png"))
+        }
     };
-    let mut stdout = std::io::stdout();
-    writeln!(stdout, "{text}").map_err(|error| error.to_string())
+    if !path.is_file() || out.is_some() {
+        std::fs::write(&path, bytes).map_err(|error| format!("écriture de {} impossible : {error}", path.display()))?;
+    }
+    let mut shown = value.get("details").cloned().unwrap_or_else(|| json!({}));
+    if let Some(object) = shown.as_object_mut() {
+        object.insert("file".into(), json!(path.to_string_lossy()));
+    } else {
+        shown = json!({ "file": path.to_string_lossy(), "details": shown });
+    }
+    Ok(shown)
 }
 
 // --- Côté cœur : les commandes -----------------------------------------------------------------------------------
@@ -190,6 +203,44 @@ const OWN_COMMANDS: &[(&str, &str, &str)] = &[
         "Marche à suivre d’une intention : étapes, commandes complètes, exemple entier. Avec des noms de composants (`alfred guide ListPage Drawer`) : leurs options et leurs types. `exemples` : des pages entières, une par forme. Sans valeur : la liste des intentions.",
     ),
 ];
+
+/// Une commande `alfred` écrite dans un script (AP-113) : le même service que la CLI, appelé dans le cœur, sans processus
+/// ni jeton. Une image devient un fichier, comme dans la CLI ; `--out` part du dossier du script.
+///
+/// La signature écrit le type du futur : `handle` peut relancer un script, qui revient ici.
+pub fn from_script<'a>(
+    state: &'a Arc<AppState>,
+    conversation: &'a str,
+    mut argv: Vec<String>,
+    stdin: Option<String>,
+    cwd: PathBuf,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = AppResult<Value>> + Send + 'a>> {
+    Box::pin(async move {
+        let out = take_option(&mut argv, "--out").map(|out| cwd.join(out));
+        let stdin = stdin.filter(|_| wants_stdin(&argv));
+        let body = json!({ "argv": argv, "stdin": stdin, "cwd": cwd.to_string_lossy() });
+        let value = handle(state, conversation, &body).await?;
+        crate::blocking::run(|| with_image_file(value, out.as_deref())).map_err(AppError::new)
+    })
+}
+
+/// Ce que `api.run("alfred", […])` rend : `{ code, stdout, stderr, json? }`, comme toute commande lancée par un script.
+pub fn as_process(outcome: AppResult<Value>) -> Value {
+    let error = match outcome {
+        Ok(value) => {
+            let stdout = printed(&value);
+            let mut shown = json!({ "code": 0, "stdout": format!("{stdout}\n"), "stderr": "" });
+            if let Ok(parsed) = serde_json::from_str::<Value>(stdout.trim()) {
+                shown["json"] = parsed;
+            }
+            return shown;
+        }
+        Err(error) => error,
+    };
+    let detail = error.detail.as_ref().filter(|detail| !detail.is_null());
+    let detail = detail.map(|detail| format!("{}\n", serde_json::to_string_pretty(detail).unwrap_or_default()));
+    json!({ "code": 1, "stdout": "", "stderr": format!("{}\n{}", crate::i18n::translate(&error.message), detail.unwrap_or_default()) })
+}
 
 /// Commande reçue par le pont : `{ argv, stdin, cwd }` pour la conversation du jeton.
 pub async fn handle(state: &Arc<AppState>, conversation: &str, body: &Value) -> AppResult<Value> {
@@ -319,6 +370,35 @@ fn typed_value(schema: &Value, raw: &str, stdin: Option<&str>) -> AppResult<Valu
         Some("array") => list_value(schema, raw)?,
         Some("object") => serde_json::from_str(raw).or_else(|_| if raw.trim_start().starts_with('{') { Err(unquoted_json()) } else { Ok(Value::String(raw.to_string())) })?,
         _ => serde_json::from_str(raw).unwrap_or_else(|_| Value::String(raw.to_string())),
+    })
+}
+
+/// Contenu à montrer (`--show`) : du texte, du JSON, ou `@fichier`, qui évite les guillemets et les retours à la ligne du
+/// terminal. Une image se montre par son chemin, avec ou sans `@`.
+fn shown_file(value: Value, cwd: Option<&Path>) -> AppResult<Value> {
+    let Value::String(raw) = &value else { return Ok(value) };
+    if raw.trim_start().starts_with('{') && raw.trim_end().ends_with('}') && !raw.contains('"') {
+        return Err(unquoted_json());
+    }
+    let file = raw.strip_prefix('@').unwrap_or(raw).trim();
+    let image = !file.contains('\n') && crate::pill::questions::is_image(file);
+    if !image && !raw.starts_with('@') {
+        return Ok(value);
+    }
+    let path = cwd.map(|cwd| cwd.join(file)).unwrap_or_else(|| PathBuf::from(file));
+    if image {
+        return Ok(Value::String(path.to_string_lossy().into_owned()));
+    }
+    let text = std::fs::read(&path).map_err(|error| AppError::new(format!("Lecture de {} impossible : {error}", path.display())))?;
+    // PowerShell 5 écrit ses fichiers en UTF-16.
+    let text = match text.strip_prefix(&[0xff, 0xfe]) {
+        Some(wide) => String::from_utf16_lossy(&wide.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect::<Vec<_>>()),
+        None => String::from_utf8_lossy(&text).into_owned(),
+    };
+    let text = text.trim_start_matches('\u{feff}');
+    Ok(match serde_json::from_str(text) {
+        Ok(json @ (Value::Object(_) | Value::Array(_))) => json,
+        _ => Value::String(text.to_string()),
     })
 }
 
@@ -480,6 +560,7 @@ pub(crate) fn parse_args(tool: &Value, argv: &[String], stdin: Option<&str>, cwd
                 typed_value(schema, &raw, stdin)?
             }
         };
+        let value = if property == "show" { shown_file(value, cwd)? } else { value };
         if value.is_array() {
             list = Some(property.clone());
         }

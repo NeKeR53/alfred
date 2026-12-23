@@ -555,6 +555,16 @@ mod tests {
         }
     }
 
+    /// Une panne du modèle se dit avec les mots d’OpenCode : « Provider blocked the response » vient du service du modèle,
+    /// jamais d’Alfred.
+    #[test]
+    fn a_failed_turn_keeps_the_words_of_opencode() {
+        let blocked = "Provider blocked the response";
+        for error in [json!({ "message": blocked }), json!({ "name": "APIError", "data": { "message": blocked } }), json!(blocked)] {
+            assert_eq!(error_text(&json!({ "error": error })), blocked);
+        }
+    }
+
     #[test]
     fn the_event_stream_becomes_normalized_events() {
         let mut decoder = SseDecoder::default();

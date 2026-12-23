@@ -26,6 +26,7 @@
 
 pub mod activities;
 pub(crate) mod consent;
+pub(crate) mod contents;
 mod face;
 mod gestures;
 pub mod hearing;
@@ -34,6 +35,8 @@ mod prepared;
 mod shown;
 #[cfg(all(test, unix))]
 mod tests_envoi_reel;
+#[cfg(all(test, unix))]
+mod tests_montre_reel;
 pub mod icon;
 pub mod live;
 pub mod meeting;
@@ -128,6 +131,9 @@ pub enum Phase {
     LongReply {
         conversation: String,
         text: String,
+        /// Ce que « Ouvrir » montre en grand : la réponse, entière (`contents.rs`).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        content: Option<String>,
     },
     /// Compte rendu d’un travail fini sans la pastille : elle paraît seule et reste jusqu’à « Fermer ».
     Report {
@@ -179,6 +185,27 @@ pub struct Report {
     /// Il finit par une question : il reste jusqu’au geste de l’utilisateur, il ne part jamais seul.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub asks: bool,
+    /// Le contenu annoncé : « Ouvrir » le montre en grand, à la place de la conversation (AP-113, `contents.rs`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
+}
+
+impl Report {
+    /// Un texte à dire pour cette conversation.
+    pub fn of(conversation: &str, text: &str) -> Self {
+        Self { conversation: conversation.into(), text: text.into(), title: None, agent: None, failed: false, asks: false, content: None }
+    }
+}
+
+impl Phase {
+    /// Le contenu qu’annonce ce message.
+    fn content(&self) -> Option<&str> {
+        match self {
+            Phase::LongReply { content, .. } => content.as_deref(),
+            Phase::Report { report } => report.content.as_deref(),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -277,6 +304,10 @@ pub struct Pill {
     lessons: Vec<lessons::Lesson>,
     /// Une dictée finie se transcrit : ses mots peuvent encore retenir l’accord qui attend (AP-111).
     transcribing: bool,
+    /// Contenus annoncés, les plus récents en dernier (AP-113).
+    contents: std::collections::VecDeque<contents::Announced>,
+    /// Le dernier montré par un message, et quand : « montre » en parle encore.
+    last_content: Option<(String, std::time::Instant)>,
 }
 
 /// La ligne des agents.
@@ -405,7 +436,7 @@ pub enum Effect {
     Approval { id: String, option: String },
     /// Lancer l’action que l’agent a préparée pour cette réponse (AP-111).
     Run { question: Box<Question>, answer: Answer, contexts: Vec<Value> },
-    /// La réponse à une question d’Alfred sur une voix de la réunion : il agit, sans agent (AP-113).
+    /// La réponse à une question d’Alfred sur une voix de la réunion : il agit, sans agent (AP-114).
     Own(voices::Step),
     /// Laisser courir le délai d’« Annuler ».
     Delay { id: String },
@@ -465,7 +496,7 @@ impl Pill {
             waiting: self
                 .queue
                 .iter()
-                .filter(|question| !self.answering.contains(&question.id) && question.approval.is_none() && question.automation.is_none() && question.own.is_none())
+                .filter(|question| !self.answering.contains(&question.id) && question.approval.is_none() && question.automation.is_none() && question.own.is_none() && !question.is_announced())
                 .map(|question| Waiting { id: question.id.clone(), conversation: question.conversation.clone(), question: question.question.clone() })
                 .collect(),
         }
@@ -476,7 +507,7 @@ impl Pill {
         self.question(id)?;
         self.queue.sort_by_key(|question| question.id != id);
         self.card_hidden = false;
-        self.preview = None;
+        self.close_preview();
         if matches!(self.phase, Phase::Reply { .. } | Phase::LongReply { .. } | Phase::Report { .. } | Phase::Failed { .. } | Phase::Confirmed { undo: None, .. }) {
             self.phase = Phase::Closed;
         }
@@ -501,18 +532,28 @@ impl Pill {
 
     /// Des mails, des tickets, une maquette à voir : ils s’ouvrent tout de suite au centre de l’écran, une fenêtre chacun,
     /// sur fond flouté (AP-58, AP-90). Pas pendant que l’utilisateur parle ou écrit, ni quand la question a des boutons.
-    fn show_at_once(&mut self, id: &str) {
-        if self.preview.is_some() || matches!(self.phase, Phase::Listening | Phase::Typing { .. } | Phase::Live { .. } | Phase::Meeting { .. }) {
-            return;
+    /// Demandés, ils passent devant une question qui attend, et la conversation vocale continue (AP-113). `true` : ouverts.
+    fn show_at_once(&mut self, id: &str) -> bool {
+        if matches!(self.phase, Phase::Listening | Phase::Typing { .. } | Phase::Meeting { .. }) {
+            return false;
         }
         // Une action proposée tient dans la bulle, avec son objet et ses réponses (AP-104).
-        let shows = |question: &&Question| question.id == id && question.only_shows() && question.proposal().is_none();
-        let Some(question) = self.shown().filter(shows) else { return };
-        let Some(item) = question.items.first() else { return };
+        let Ok(question) = self.question(id).cloned() else { return false };
+        let Some(item) = question.items.first().filter(|_| question.only_shows() && question.proposal().is_none()) else { return false };
+        // Un autre contenu est ouvert, même du même agent, ou une carte d’accord attend : celui-ci passe après, dans sa
+        // carte. Demander autre chose ferme déjà celui qui est ouvert.
+        let reads = self.preview.as_ref().is_some_and(|(front, _)| self.question(front).is_ok());
+        if reads || self.shown().is_some_and(|front| front.approval.is_some()) {
+            return false;
+        }
+        self.close_preview();
+        self.queue.sort_by_key(|known| known.id != id);
+        self.card_hidden = false;
         self.preview = Some((question.id.clone(), item.id.clone()));
-        if !matches!(self.phase, Phase::Confirmed { undo: Some(_), .. }) {
+        if !matches!(self.phase, Phase::Confirmed { undo: Some(_), .. } | Phase::Live { .. }) {
             self.phase = Phase::Closed;
         }
+        true
     }
 
     /// L’agent travaille à la demande en cours.
@@ -536,6 +577,11 @@ impl Pill {
     /// L’utilisateur parle, écrit ou écoute déjà autre chose.
     fn is_taken(&self) -> bool {
         matches!(self.phase, Phase::Listening | Phase::Typing { .. } | Phase::Live { .. } | Phase::Meeting { .. })
+    }
+
+    /// Rien n’est affiché ni en cours dans la pastille : un contenu peut s’ouvrir de lui-même.
+    fn is_free(&self) -> bool {
+        !self.is_taken() && self.preview.is_none() && self.shown().is_none()
     }
 
     /// La demande est confiée sans tour d’Alfred (aiguilleur sûr de lui, ou correction) : « → Mails », et la barre
@@ -742,7 +788,11 @@ impl Pill {
             Phase::Failed { conversation: Some(known), .. } => !read(known),
             _ => true,
         });
-        before != self.unread.len()
+        let mut changed = before != self.unread.len();
+        for known in self.contents.iter_mut().filter(|known| read(&known.question.conversation)) {
+            changed |= known.mark_read();
+        }
+        changed
     }
 
     /// Les contenus se ferment. L’agent ne demandait rien : c’est fini. Il attend une réponse : la question reste.
@@ -897,7 +947,12 @@ impl Pill {
         }
         if let Some(screen) = self.screen() {
             let heard = heard.filter(|heard| heard.holds_for(&screen));
-            let (act, read) = match (gestures::ruled(&text, &screen), heard) {
+            let ruled = match gestures::ruled(&text, &screen) {
+                // « Montre », devant la carte d’un contenu.
+                Act::Words => contents::asked_on(&text, &screen).map_or(Act::Words, Act::Show),
+                ruled => ruled,
+            };
+            let (act, read) = match (ruled, heard) {
                 (Act::Words, Some(heard)) => (heard.act.clone(), Some(heard.gesture)),
                 (ruled, _) => (ruled, None),
             };
@@ -905,13 +960,20 @@ impl Pill {
             if screen.question.own.is_none() {
                 self.corrected(&text, gestures::gesture_of(&act));
             }
-            if let Some(gesture) = read {
+            // Une annonce ne demande rien : Laya n’en apprend rien.
+            if let Some(gesture) = read.filter(|_| !screen.question.is_announced()) {
                 self.made(&screen, &text, gesture);
             }
             return self.act(&screen.question.id, act, text);
         }
         if let Some((question, approval)) = self.shown().and_then(|question| Some((question.clone(), question.approval.clone()?))) {
             return self.spoken_approval(&question, &approval, &text);
+        }
+        // « Montre » : la nouvelle dite à l’instant, ou celle qui attend dans l’icône, s’ouvre en grand (AP-113).
+        if let Some(question) = self.asked_content(&text) {
+            self.open_content(question);
+            self.phase = Phase::Closed;
+            return Effect::None;
         }
         // « Non, pas ça », juste après un geste de Laya : l’agent qui avait demandé répare.
         if let Some(made) = self.corrected(&text, None) {
@@ -971,7 +1033,7 @@ impl Pill {
             Act::Answer(answer) => self.answer_shown(question, answer),
             // Les mots portent un nom que la question attendait : elle n’est plus là, l’agent lit.
             Act::Named { .. } | Act::Words => {
-                let screen = self.screen().filter(|screen| screen.question.automation.is_none() && gestures::is_short(&text));
+                let screen = self.screen().filter(|screen| screen.question.automation.is_none() && !screen.question.is_announced() && gestures::is_short(&text));
                 let asks = screen.map(|screen| self.unclear(&screen, &text));
                 let mut effect = self.answer_shown(question, Answer::Words(text));
                 if let Effect::Send { contexts, .. } = &mut effect {
@@ -1193,8 +1255,11 @@ impl Pill {
             self.opened = false;
             Phase::Reply { text: text.to_string() }
         } else {
-            Phase::LongReply { conversation: conversation.to_string(), text: shown_text(text) }
+            let title = self.asked.clone().unwrap_or_else(|| crate::i18n::tr("Réponse"));
+            let content = self.announce_text(conversation, None, &title, text);
+            Phase::LongReply { conversation: conversation.to_string(), text: shown_text(text), content }
         };
+        self.remember_content();
     }
 
     /// Un autre agent a répondu à ce que l’utilisateur lui a dit : sa réponse paraît à son nom (AP-64). Une question posée
@@ -1202,12 +1267,13 @@ impl Pill {
     fn reported(&mut self, conversation: &str, agent: &str, name: &str, text: &str, started: i64) {
         // Le nouvel état de la pastille n’a plus à attendre : la barre peut encore dire « réfléchit ».
         self.hand_over();
-        let text = shown_text(text);
+        let (whole, text) = (text, shown_text(text));
         if text.is_empty() || self.queue.iter().any(|question| question.is_from(conversation) && question.asked_at >= started) {
             return;
         }
+        let content = self.announce_text(conversation, Some(name), &crate::i18n::tr("Compte rendu"), whole);
         let agent = activities::Worker { id: agent.to_string(), name: name.to_string(), icon: None };
-        self.told(Report { conversation: conversation.to_string(), text, title: None, agent: Some(agent), failed: false, asks: false });
+        self.told(Report { agent: Some(agent), content, ..Report::of(conversation, &text) });
     }
 
     /// Garde un compte rendu à montrer. Une question en attente de la même conversation parle déjà pour elle.
@@ -1222,7 +1288,8 @@ impl Pill {
         }
         // Le dernier compte rendu d’une conversation remplace celui qui n’a pas encore été montré.
         self.reports.retain(|known| known.conversation != conversation || known.title.is_some());
-        self.told(Report { conversation: conversation.to_string(), text: shown, title: None, agent: None, failed: false, asks });
+        let content = self.announce_text(conversation, None, &crate::i18n::tr("Compte rendu"), text);
+        self.told(Report { asks, content, ..Report::of(conversation, &shown) });
         true
     }
 
@@ -1248,6 +1315,14 @@ impl Pill {
             self.asked = None;
             self.opened = false;
             self.phase = Phase::Report { report };
+            self.remember_content();
+        }
+    }
+
+    /// « Montre », dit bientôt, parlera de ce contenu.
+    fn remember_content(&mut self) {
+        if let Some(id) = self.phase.content() {
+            self.last_content = Some((id.to_string(), std::time::Instant::now()));
         }
     }
 
@@ -1301,8 +1376,13 @@ impl Pill {
 
     /// Questions à garder dans la base : celles des agents (les doubles de cartes d’accord meurent avec Alfred).
     fn persisted(&self) -> Vec<Question> {
-        // Une question d’automatisation meurt avec le passage qui l’attend, celle d’Alfred avec la réunion.
-        self.queue.iter().filter(|question| question.approval.is_none() && question.automation.is_none() && question.own.is_none()).cloned().collect()
+        // Une question d’automatisation meurt avec le passage qui l’attend, celle d’Alfred avec la réunion ; un contenu annoncé
+        // ne demande rien.
+        self.queue
+            .iter()
+            .filter(|question| question.approval.is_none() && question.automation.is_none() && question.own.is_none() && !question.is_announced())
+            .cloned()
+            .collect()
     }
 
     /// La question `id` ne doit plus attendre (délai passé) : elle quitte la file.
@@ -1414,6 +1494,7 @@ fn publish(state: &AppState, focus: bool) {
     rest_later();
     sync_escape(view.hands_free);
     persist_questions(serde_json::to_value(&kept).unwrap_or(Value::Null));
+    contents::save_later();
 }
 
 /// L’icône dit où en est Alfred, sans la page.
@@ -2684,8 +2765,25 @@ fn check_images(state: &AppState, question: &mut Question) -> AppResult<()> {
     Ok(())
 }
 
+/// L’utilisateur a demandé que ce contenu s’ouvre tout seul : rien ne l’occupe en ce moment ? Ni appel, ni « Ne pas
+/// déranger », ni réunion écoutée, ni application en plein écran, ni rien à l’écran de la pastille. Sinon, la carte attend.
+pub(crate) async fn may_cover() -> bool {
+    // La garde de la pastille se rend avant l’attente.
+    let free = pill().is_free();
+    free && !system_is_busy().await
+}
+
+/// Un appel, une réunion écoutée, « Ne pas déranger » ou un plein écran.
+pub(crate) async fn system_is_busy() -> bool {
+    let elsewhere = crate::voice::elsewhere::settled().await;
+    elsewhere.mic || elsewhere.call || elsewhere.quiet || crate::meetings::alfred::recording() || tokio::task::spawn_blocking(stage::full_screen).await.unwrap_or(false)
+}
+
 /// Outil `ask_user` : la question entre dans la file de la pastille ; la réponse reviendra comme un message.
-pub fn ask(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
+pub async fn ask(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
+    // `show` seul devient un élément, avant toute lecture : son `action.run` se prépare comme les autres.
+    let args = &questions::spread(args);
+    let open_now = args["openNow"].as_bool().unwrap_or(false);
     let agent_id = crate::agent_roster::agent_of(state, conversation);
     let agent = crate::agent_roster::find(state, &agent_id)
         .ok()
@@ -2713,14 +2811,16 @@ pub fn ask(state: &AppState, conversation: &str, args: &Value) -> AppResult<Valu
     };
     let id = question.id.clone();
     let text = question.question.clone();
-    let waiting = {
+    let (shows, awaits) = (question.only_shows() && question.proposal().is_none(), question.awaits());
+    // Lu avant de prendre la pastille : l’état du micro et de l’écran vient du système.
+    let at_once = shows && open_now && may_cover().await;
+    let (waiting, opened) = {
         let mut pill = pill();
         let waiting = pill.enqueue(question)?;
-        // Un passage d’automatisation ne couvre pas l’écran sans prévenir : sa carte a « Montre-moi ».
-        if passage.is_none() {
-            pill.show_at_once(&id);
-        }
-        waiting
+        // Un passage d’automatisation ne couvre pas l’écran sans prévenir : sa carte a « Ouvrir ». Sauf demande de
+        // l’utilisateur (`openNow`), quand rien ne l’occupe (AP-113).
+        let opened = (passage.is_none() || at_once) && pill.show_at_once(&id);
+        (waiting, opened)
     };
     publish(state, false);
     // La réponse sera peut-être dite : Laya se tient prêt à la lire (AP-110).
@@ -2729,9 +2829,21 @@ pub fn ask(state: &AppState, conversation: &str, args: &Value) -> AppResult<Valu
     }
     if let Some(passage) = passage {
         tell::asked(state, &agent_id, &agent, &passage, &text);
+        if !awaits {
+            let next = if opened {
+                "Le contenu est ouvert en grand sur l’écran de l’utilisateur. Rien à attendre."
+            } else {
+                "Le contenu attend l’utilisateur dans une carte : « Ouvrir » le montre en grand. Rien à attendre."
+            };
+            return Ok(told(json!({ "asked": id, "shown": true, "opened": opened, "next": next })));
+        }
         return Ok(told(json!({ "asked": id, "waiting": waiting, "next": "Alfred pose la question à l’utilisateur. La réponse arrivera dans ton fil, avec ce que tu as montré : termine ton tour sans l’attendre." })));
     }
-    let next = if coordinator.is_some() {
+    let next = if !awaits && opened {
+        "Le contenu est ouvert en grand sur l’écran de l’utilisateur. Ne le recopie pas : une phrase suffit.".to_string()
+    } else if !awaits {
+        "Le contenu s’ouvrira en grand depuis sa carte : l’utilisateur parle, écrit ou lit autre chose. Ne le recopie pas : une phrase suffit.".to_string()
+    } else if coordinator.is_some() {
         "Question posée dans la pastille. La réponse arrivera à ta coordinatrice : finis ta tâche sans l’attendre, avec ce qu’il lui faut pour continuer dans ton rapport.".to_string()
     } else if waiting > 1 {
         format!("Question posée dans la pastille ; {} autres passent avant. La réponse arrivera comme un message dans cette conversation : termine ton tour sans l’attendre.", waiting - 1)
@@ -2776,6 +2888,19 @@ pub fn queued(id: &str) -> Option<Question> {
     let question = pill.queue.iter().find(|question| question.id == id).cloned();
     pill.forget(id);
     question
+}
+
+/// Retire de la file les questions intitulées `title` et les rend, pour les tests des autres domaines.
+#[cfg(test)]
+pub fn queued_as(title: &str) -> Vec<Question> {
+    let ids: Vec<String> = pill().queue.iter().filter(|question| question.question == title).map(|question| question.id.clone()).collect();
+    ids.iter().filter_map(|id| queued(id)).collect()
+}
+
+/// Le contenu annoncé `id`, pour les tests des autres domaines.
+#[cfg(test)]
+pub fn announced_content(id: &str) -> Option<Question> {
+    pill().contents.iter().find(|known| known.question.id == id).map(|known| known.question.clone())
 }
 
 /// Lance l’action préparée du bouton `action`, pour les tests des autres domaines.
@@ -3049,7 +3174,18 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
             lessons::learn_later(state);
             effect
         }
+        // « Ouvrir » : ce qui est annoncé, en grand (AP-113) ; sans contenu gardé, la conversation.
         "pill.open" => {
+            let shown = opt_arg::<String>(args, "content")?.is_some_and(|id| {
+                contents::open(state, &id).unwrap_or_else(|error| {
+                    log::warn!("Contenu annoncé non relu : {}", error.message);
+                    false
+                })
+            });
+            if shown {
+                run(state, Effect::None).await;
+                return Ok(view_value());
+            }
             let conversation = match opt_arg::<String>(args, "conversation")? {
                 Some(conversation) => conversation,
                 None => pill_conversation(state)?,
@@ -3156,7 +3292,7 @@ mod tests {
     use super::*;
 
     fn plain(conversation: &str, text: &str) -> Report {
-        Report { conversation: conversation.into(), text: text.into(), title: None, agent: None, failed: false, asks: false }
+        Report { conversation: conversation.into(), text: text.into(), title: None, agent: None, failed: false, asks: false, content: None }
     }
 
     fn question(args: Value, conversation: &str) -> Question {
@@ -3807,6 +3943,21 @@ mod tests {
         assert_eq!(pill.windows(), (false, false));
     }
 
+    /// Deux contenus montrés de suite par le même agent : le second attend dans sa carte, aucun ne se perd (AP-113).
+    #[test]
+    fn a_second_content_waits_for_the_first_to_close() {
+        let mut pill = Pill::default();
+        let shows = |title: &str| question(json!({ "question": title, "items": [{ "title": title, "show": { "label": title, "body": "…" } }] }), "c1");
+        let (one, two) = (shows("Devis"), shows("Agenda"));
+        pill.enqueue(one.clone()).unwrap();
+        assert!(pill.show_at_once(&one.id));
+        pill.enqueue(two.clone()).unwrap();
+        assert!(!pill.show_at_once(&two.id));
+        assert_eq!(pill.preview, Some((one.id.clone(), "1".into())));
+        pill.close_preview();
+        assert_eq!(pill.shown().map(|question| question.id.clone()), Some(two.id));
+    }
+
     /// Une réponse attendue ne se perd pas en fermant ; des boutons ou un élément sans contenu gardent la carte.
     #[test]
     fn closing_contents_keeps_a_question_that_waits() {
@@ -3905,7 +4056,7 @@ mod tests {
         pill.replied(generation, "pastille-1", "Il est 18 h 42 à Tokyo.", now_ms());
         assert_eq!(pill.phase, Phase::Reply { text: "Il est 18 h 42 à Tokyo.".into() });
         pill.replied(generation, "pastille-1", &"mot ".repeat(60), now_ms());
-        assert_eq!(pill.phase, Phase::LongReply { conversation: "pastille-1".into(), text: "mot ".repeat(60).trim().into() });
+        assert!(matches!(&pill.phase, Phase::LongReply { conversation, text, content: Some(_) } if conversation == "pastille-1" && text == "mot ".repeat(60).trim()));
         // La carte rappelle la demande ; le plan ne se montre que pendant la réflexion.
         assert_eq!(pill.view("").asked.as_deref(), Some("Quelle heure est-il à Tokyo ?"));
         pill.plan = Some("1/2 · Chercher".into());
@@ -3928,7 +4079,7 @@ mod tests {
         assert!(matches!(&pill.phase, Phase::Report { report } if report.text == "Réponse"), "un compte rendu à la fois");
         pill.dismiss();
         pill.next_report();
-        assert_eq!(pill.phase, Phase::Report { report: plain("c2", "La page **Builds** est prête.\n\n- liste\n- détail") });
+        assert!(matches!(&pill.phase, Phase::Report { report } if report.conversation == "c2" && report.text == "La page **Builds** est prête.\n\n- liste\n- détail" && report.content.is_some()));
         assert_eq!(shown_text(&"é".repeat(MAX_SHOWN)).chars().count(), MAX_SHOWN);
         assert!(shown_text(&"é".repeat(MAX_SHOWN + 1)).ends_with("é…"));
         // Une question posée pendant le tour parle pour lui.

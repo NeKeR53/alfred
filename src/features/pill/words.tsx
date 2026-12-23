@@ -32,7 +32,13 @@ export const TOOL = {
 } as const;
 
 /** Réponses qu’Alfred ajoute à celles de l’agent. */
-export const ANSWER = { approve: "__approve", later: "__later", change: "__change", see: "__see" } as const;
+export const ANSWER = {
+  approve: "__approve",
+  later: "__later",
+  change: "__change",
+  see: "__see",
+  show: "__show",
+} as const;
 
 /** L’élément d’une saisie qui attend le nom d’une voix (`pill/voices.rs`, `TYPED`). */
 export const VOICE_NAME = "__name";
@@ -133,6 +139,9 @@ function answersOf(question: PillQuestion, p: Labels): CompanionAnswer[] {
       { id: ANSWER.later, label: p.later },
       { id: ANSWER.change, label: p.other },
     ];
+  // Rien que des contenus à lire : « Ouvrir » les montre en grand (AP-113).
+  if (question.actions.length === 0 && question.items.length > 0 && question.items.every((item) => item.show))
+    return [{ id: ANSWER.show, label: p.open, isPrimary: true }];
   return question.actions.map(({ id, label, primary }) => ({ id, label, isPrimary: primary === true }));
 }
 

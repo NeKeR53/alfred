@@ -109,7 +109,7 @@ fn trials(outside: &Path) -> Vec<(&'static str, Value, &'static str)> {
         ("document_pages", json!({ "path": outside.join("absent.pdf") }), "illisible"),
         ("search", json!({ "text": "devis" }), "Aucun index"),
         ("semantic_search", json!({ "text": "devis" }), "Aucun index|pas encore installée"),
-        ("notify", json!({ "title": "Fini" }), INTERFACE),
+        ("notify", json!({ "title": "Fini ".repeat(40), "show": { "label": "Mail ".repeat(40), "body": "Bonjour" }, "openNow": true }), INTERFACE),
         ("job_start", json!({ "function": "notes/ecrire" }), ""),
         ("jobs", json!({}), ""),
         ("job_cancel", json!({ "id": "absente" }), "n’existe pas"),
@@ -184,7 +184,19 @@ async fn refuses_nothing(conversation: &'static str) {
     // Un script gardé, lancé par la CLI : il écrit dans un module, sans carte.
     let script = json!({ "path": "scripts/range.ts", "text": "// range\nawait api.notes.ecrire({});\nreturn await api.notes.lire({});" });
     crate::agent_tools::run_tool(&state, conversation, "notebook_write", &script).await.unwrap();
-    for argv in [json!(["help"]), json!(["guide"]), json!(["api"]), json!(["api", "notes"]), json!(["run", "scripts/range.ts"]), json!(["run", "scripts/range.ts", "--save", "notes/range"])] {
+    // Un autre montre un mail, par `api.alfred` et par `api.run` (AP-113).
+    let shows = "// montre\nawait api.alfred.ask_user({ question: 'Mail de Paul', show: 'Bonjour', openNow: true });\nconst lance = await api.run('alfred', ['ask_user', 'Mail de Paul', '--show', 'Bonjour']);\nif (lance.code !== 0) throw new Error(lance.stderr);\nreturn { montres: 2 };";
+    crate::agent_tools::run_tool(&state, conversation, "notebook_write", &json!({ "path": "scripts/montre.ts", "text": shows })).await.unwrap();
+    for argv in [
+        json!(["help"]),
+        json!(["guide"]),
+        json!(["api"]),
+        json!(["api", "notes"]),
+        json!(["run", "scripts/range.ts"]),
+        json!(["run", "scripts/range.ts", "--save", "notes/range"]),
+        json!(["run", "scripts/montre.ts"]),
+        json!(["ask_user", "Mail de Paul", "--show", "Bonjour"]),
+    ] {
         let outcome = crate::agent_cli::handle(&state, conversation, &json!({ "argv": argv, "cwd": outside })).await;
         if let Err(error) = outcome {
             problems.push(format!("alfred {argv} : {}", error.message));

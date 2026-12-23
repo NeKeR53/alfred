@@ -192,7 +192,7 @@ pub(crate) fn forget(state: &AppState, meeting: &str) {
 /// L’écoute demandée dans `conversation` n’a pas démarré : la pastille le dit, l’icône garde `reason`, la cloche aussi.
 pub fn failed(state: &Arc<AppState>, conversation: &str, reason: &str) {
     let title = crate::i18n::tr("L’écoute n’a pas démarré");
-    super::tell::ring(state, conversation, &title, Some(reason), true, "Alfred");
+    super::tell::ring(state, conversation, None, &title, Some(reason), true, "Alfred");
     let report = Report {
         conversation: conversation.to_string(),
         title: Some(title.clone()),
@@ -200,6 +200,7 @@ pub fn failed(state: &Arc<AppState>, conversation: &str, reason: &str) {
         agent: None,
         failed: true,
         asks: false,
+        content: None,
     };
     super::pill().cannot_hear(title, report);
     show(state);
@@ -220,7 +221,7 @@ mod tests {
     }
 
     fn report() -> Report {
-        Report { conversation: "c1".into(), title: Some("L’écoute n’a pas démarré".into()), text: "aucun micro".into(), agent: None, failed: true, asks: false }
+        Report { conversation: "c1".into(), title: Some("L’écoute n’a pas démarré".into()), text: "aucun micro".into(), agent: None, failed: true, asks: false, content: None }
     }
 
     /// La réunion au centre de l’écran.

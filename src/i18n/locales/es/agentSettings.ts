@@ -38,15 +38,11 @@ export const agentSettings: typeof reference = {
   pause: "Empieza de nuevo, con su memoria, tras una pausa de",
   hours: (count: number) => `${count} h`,
   editor: {
+    command: "Un comando",
+    title: "Abrir las carpetas en",
     missingCommand: "Introduzca el comando que inicia el editor.",
     missingPlaceholder: (placeholder: string) => `Añada ${placeholder} para pasar la carpeta al editor.`,
     unclosedQuote: "Cierre las comillas del comando del editor.",
-    title: "Editor de texto",
-    description: "Abre la carpeta de trabajo de una conversación desde la barra de la página Agente.",
-    enable: "Activar el editor de texto",
-    command: "Comando de inicio",
-    commandDescription: (placeholder: string) =>
-      `Inserte ${placeholder} donde deba pasarse la carpeta. Las comillas son necesarias si la ruta contiene espacios.`,
   },
   model: {
     notSecret: "No es un modelo secreto: márquelo en Ajustes › Modelos.",

@@ -278,7 +278,7 @@ pub fn gesture_of(act: &Act) -> Option<Gesture> {
 }
 
 /// Le nom d’un élément tel que l’utilisateur le lit : titre, nom du contenu, petite ligne.
-fn described(item: &Item) -> String {
+pub(super) fn described(item: &Item) -> String {
     let show = item.show.as_ref();
     let label = show.map(|show| show.label.as_str()).unwrap_or_default();
     let caption = show.and_then(|show| show.caption.as_deref()).unwrap_or_default();
@@ -377,7 +377,7 @@ pub fn is_short(text: &str) -> bool {
 pub(super) async fn understand(state: &Arc<AppState>, text: &str) -> Option<Heard> {
     let text = text.trim();
     let screen = super::pill().screen()?;
-    if text.is_empty() || ruled(text, &screen) != Act::Words {
+    if text.is_empty() || ruled(text, &screen) != Act::Words || super::contents::asked_on(text, &screen).is_some() {
         return None;
     }
     let gesture = gestes::read(state, text).await?;

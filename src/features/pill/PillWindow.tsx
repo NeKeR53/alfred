@@ -22,6 +22,7 @@ import {
   changeItem,
   closeSurface,
   openAgent,
+  openAnnounced,
   openConversation,
   type PillQuestion,
   pillRests,
@@ -61,7 +62,13 @@ function onTool(id: string) {
   else if (id === TOOL.silence) {
     usePill.setState({ speaking: false });
     quiet(stopSpeaking());
-  } else if (id === TOOL.open) run(openConversation("conversation" in phase ? phase.conversation : undefined));
+  } else if (id === TOOL.open)
+    run(
+      openAnnounced(
+        "content" in phase ? phase.content : undefined,
+        "conversation" in phase ? phase.conversation : undefined,
+      ),
+    );
   else if (phase.kind === "meeting") run(cancelMeetingReply());
   else run(closeSurface("message"));
 }
@@ -70,6 +77,7 @@ function onAnswer(question: PillQuestion, id: string) {
   const item = question.items[0]?.id ?? "";
   if (id === ANSWER.see) run(openConversation(question.conversation));
   else if (id === ANSWER.approve) run(approveItem(question.id, item));
+  else if (id === ANSWER.show) run(showItem(question.id, item));
   else if (id === ANSWER.change) run(changeItem(question.id, item));
   else if (id === ANSWER.later) run(closeSurface("question"));
   else run(answerAction(question.id, id));

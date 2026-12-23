@@ -8,10 +8,26 @@ const openLink = (href: string) => {
   if (url) void followLink(url, "");
 };
 
+/**
+ * Un retour à la ligne reste un retour à la ligne : la signature et l’adresse d’un mail ne se recollent pas (AP-113). Un
+ * bloc de code garde ses lignes telles quelles.
+ */
+export function keepLines(text: string): string {
+  let code = false;
+  return text
+    .split(/\r?\n/)
+    .map((line) => {
+      const fence = /^\s*(```|~~~)/.test(line);
+      if (fence) code = !code;
+      return fence || code || line.trim() === "" ? line : `${line.trimEnd()}  `;
+    })
+    .join("\n");
+}
+
 export default function LongText({ text }: { text: string }) {
   return (
     <Markdown headingLevel={3} onLinkPress={openLink}>
-      {text}
+      {keepLines(text)}
     </Markdown>
   );
 }

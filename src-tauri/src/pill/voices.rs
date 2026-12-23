@@ -1,4 +1,4 @@
-//! Les questions qu’Alfred pose lui-même sur les voix d’une réunion (AP-113) : « Qui est Locuteur 2 ? », pendant que la
+//! Les questions qu’Alfred pose lui-même sur les voix d’une réunion (AP-114) : « Qui est Locuteur 2 ? », pendant que la
 //! réunion est montrée en grand, puis « Reconnaître Paul la prochaine fois ? » à chaque nouveau nom.
 //!
 //! Elles passent par le chemin des autres questions de la pastille : carte, boutons, phrases exactes ([`ruled`]), Laya

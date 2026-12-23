@@ -97,7 +97,7 @@ pub fn check(gate: &Gate, program: &str, args: &[String]) -> AppResult<Checked> 
 /// n’importe laquelle. Dans un autre mode, le cœur ne sait pas encore entrer dans le bac à sable du harnais : il lance les
 /// commandes des skills cochés, comme le harnais, et rien d’autre.
 pub fn check_run(gate: &Gate, program: &str, args: &[String], cwd: Option<&str>) -> AppResult<Checked> {
-    let asked = cwd.map(|cwd| folder(gate, cwd)).transpose()?;
+    let asked = cwd.map(|cwd| folder(&gate.cwd, cwd)).transpose()?;
     if let Some((launch, rest)) = python_module(gate, program, args, asked.as_deref())? {
         return Ok(ready(gate, program, launch, rest));
     }
@@ -142,8 +142,9 @@ pub(crate) fn absolute(path: &str, dir: &Path) -> PathBuf {
     }
 }
 
-fn folder(gate: &Gate, cwd: &str) -> AppResult<PathBuf> {
-    let path = absolute(cwd, &gate.cwd);
+/// Le dossier de départ `cwd` d’une commande de script, lu depuis `dir`.
+pub fn folder(dir: &Path, cwd: &str) -> AppResult<PathBuf> {
+    let path = absolute(cwd, dir);
     if path.is_dir() {
         return Ok(path);
     }

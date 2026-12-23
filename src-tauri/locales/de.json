@@ -670,7 +670,6 @@
   "Donne le sujet de la session neuve en quelques mots (`reason`).": "Nenne das Thema der neuen Sitzung in wenigen Worten (`reason`).",
   "Donne les étapes en texte : `alfred plan \"Étape 1\" \"Étape 2\" --current 1`, ou `alfred plan --done`.": "Gib die Schritte als Text an: `alfred plan \"Étape 1\" \"Étape 2\" --current 1` oder `alfred plan --done`.",
   "Donne soit un module, soit `--cherche \"…\"`, pas les deux.": "Gib entweder ein Modul oder `--cherche \"…\"` an, nicht beides.",
-  "Donne un titre de 120 caractères au plus.": "Gib einen Titel mit höchstens 120 Zeichen an.",
   "Données d’exemple : aucune requête ne part vers le service « {client} ». Une fonction de connecteur déclare ce service dans `uses.clients` et rend alors ses `examples` à la place.": "Beispieldaten: Keine Anfrage geht an den Dienst „{client}“. Eine Connector-Funktion deklariert diesen Dienst in `uses.clients` und liefert dann stattdessen ihre `examples`.",
   "Donner l’adresse du service.": "Die Adresse des Dienstes angeben.",
   "Donner un nom au nouveau module.": "Dem neuen Modul einen Namen geben.",
@@ -1927,5 +1926,9 @@
   "Webhook désigné par « module/identifiant » attendu : « {hook} ».": "Webhook in der Form „module/kennung“ erwartet: „{hook}“.",
   "Windows refuse d’ouvrir le bureau à l’agent ({error}).": "Windows verweigert dem Agenten den Zugriff auf den Desktop ({error}).",
   "Windows refuse de lancer le processus (erreur {error}).": "Windows verweigert den Start des Prozesses (Fehler {error}).",
-  "Worker": "Worker"
+  "Worker": "Worker",
+  "`title` est vide : donne le titre de l’annonce.": "`title` ist leer: Gib der Meldung einen Titel.",
+  "Compte rendu": "Bericht",
+  "Réponse": "Antwort",
+  "Une fonction de module n’a pas `api.alfred` : ce script, qui lance une commande `alfred`, n’y tournerait pas. Garde-le dans ton carnet (`scripts/<nom>.ts`).": "Eine Modulfunktion hat kein `api.alfred`: Dieses Skript startet einen `alfred`-Befehl und würde dort nicht laufen. Behalte es in deinem Notizbuch (`scripts/<Name>.ts`)."
 }

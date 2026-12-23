@@ -288,12 +288,14 @@ impl StartOptions {
         if self.one_shot {
             return;
         }
-        let rule = crate::agent_outside::RULE;
-        self.instructions = Some(match self.instructions.take() {
-            Some(text) if text.contains(rule) => text,
-            Some(text) => format!("{text}\n\n{rule}"),
-            None => rule.to_string(),
-        });
+        // Annoncer un fait, ou montrer un contenu (AP-113) : dit au même endroit, donc aux trois harnais.
+        for rule in [crate::agent_outside::RULE, crate::pill::tell::WHICH] {
+            self.instructions = Some(match self.instructions.take() {
+                Some(text) if text.contains(rule) => text,
+                Some(text) => format!("{text}\n\n{rule}"),
+                None => rule.to_string(),
+            });
+        }
     }
 
     /// Une conversation de l’espace reçoit la liste de ses skills actifs dans ses consignes, quel que soit le harnais
@@ -781,6 +783,8 @@ pub async fn ask_in_conversation(
             request: super::event::ApprovalRequest { id: card.id.clone(), title: title.into(), detail: Some(detail.into()), options: options.clone(), in_pill },
         });
     }
+    // Un script qui attend cette carte garde ses 60 s de calcul.
+    let _pause = crate::code_mode::pause(wait);
     let started = std::time::Instant::now();
     let mut receiver = receiver;
     if let Some(after) = pill_after.filter(|after| *after < wait) {
@@ -1129,6 +1133,7 @@ async fn send(args: &Value, steer: bool) -> AppResult<Value> {
         }
         _ => text,
     };
+    let text = crate::pill::contents::with_hint(text);
     match (&entry.driver, steer) {
         (Driver::Claude(claude), false) => claude.send(&text, &files, client_id.as_deref()),
         (Driver::Codex(codex), false) => codex.send(&text, &files, client_id.as_deref()).await,

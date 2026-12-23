@@ -99,6 +99,7 @@ pub fn migrate(db: &Connection) -> AppResult<()> {
         db.execute_batch("ALTER TABLE conversations ADD COLUMN header TEXT;")?;
     }
     crate::meetings::store::migrate(db)?;
+    crate::pill::contents::migrate(db)?;
     Ok(())
 }
 

@@ -190,7 +190,7 @@ it("à la saisie, Entrée envoie les mots au cœur", async () => {
   await waitFor(() => expect(answers()).toEqual([{ command: "pill.submit", args: { text: "Où en est PROJ-12 ?" } }]));
 });
 
-it("une voix à nommer : ses trois réponses, puis la saisie demande un nom (AP-113)", async () => {
+it("une voix à nommer : ses trois réponses, puis la saisie demande un nom (AP-114)", async () => {
   const user = userEvent.setup();
   view = {
     ...view,

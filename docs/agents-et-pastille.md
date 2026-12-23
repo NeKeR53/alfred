@@ -46,9 +46,9 @@ droits sont dans `docs/audit-agents.md`.
 - Fermer la fenêtre principale ne quitte pas Alfred : la fenêtre se cache. Une icône reste dans la barre des menus
   (macOS) ou la zone de notification (Windows), avec un menu : Ouvrir Alfred, Parler à Alfred, Quitter.
 - « Quitter » (menu de l’icône, Cmd+Q) arrête vraiment Alfred.
-- Réglage « Ouvrir Alfred à l’ouverture de session » (plugin autostart), éteint par défaut ; au démarrage automatique,
+- Réglage « Quand l’ordinateur démarre : Alfred démarre aussi » (plugin autostart), éteint par défaut ; au démarrage automatique,
   Alfred part caché.
-- Réglage « Garder Alfred en arrière-plan quand je ferme la fenêtre », allumé par défaut.
+- Réglage « Quand je ferme la fenêtre : Alfred reste là », allumé par défaut.
 
 Raison : les automatisations, la pastille et les propositions n’ont de sens que si Alfred tourne sans sa fenêtre. Un
 démon séparé (comme Argos) coûterait cher : le cœur Rust vit déjà dans le processus Tauri. On le fera seulement si un
@@ -3059,7 +3059,7 @@ Le socle porte le dessin et le temps (`Toast`, `NotificationCenter`, D-820 à D-
   la ligne d’une archive l’annulait sans le dire.
 - **Où.** `src/shell/notifications.ts` ne choisit plus ni durée ni répétition. `quiet` : une ligne sans surimpression, pour ce que la
   pastille a déjà dit (AP-103).
-- **Hors de ce travail.** La cloche est vide après un redémarrage. Une fenêtre détachée a sa propre liste. La question d’un agent
+- **Hors de ce travail.** La cloche est vide après un redémarrage, sauf les contenus annoncés et non ouverts (AP-113). Une fenêtre détachée a sa propre liste. La question d’un agent
   garde l’icône d’alerte : son carré attend la fin du travail de la pastille sur `features/agent/store.ts` (option `mark` du socle).
 
 ### AP-110. La voix actionne ce qui est affiché
@@ -3133,7 +3133,35 @@ Demande d’Alexandre (2026-12-23) : « pas d’agent qui décide, sauf si Laya 
 - **Jamais appris** : un accord avec une négation, une réserve, un moment ou un destinataire ; une phrase longue ; un contenu
   montré. Alexandre ne corrige jamais lui-même.
 
-### AP-113. La réunion se voit et se nomme en direct
+### AP-113. « Ouvrir » montre ce qui est annoncé ; un script montre aussi
+
+Demande d’Alexandre (2026-12-23) : « quand il m’affiche un mail en notification avec le bouton Ouvrir, pour moi il ouvre en
+grande vue, et là il ouvre l’agent ». Et un script qui relève ses mails doit pouvoir les montrer.
+
+- **Le contenu d’une annonce** (`pill/contents.rs`) : `show` de `alfred notify`, de `shell.notify` ou d’un passage ; sans `show`, un
+  texte de plus de 140 caractères ou de plusieurs lignes, entier. « Ouvrir » le montre au centre de l’écran. Sans contenu, il
+  ouvre le fil, comme avant. Même règle pour la carte de la pastille, une réponse longue, un compte rendu et la cloche.
+- **Plus tard.** La base garde les 200 derniers (`pill_contents`). Après un redémarrage, la cloche reprend ceux que personne n’a
+  ouverts depuis 7 jours, 20 au plus.
+- **Le système.** Sa notification n’a pas de bouton. Quand Alfred est caché, une annonce qui a un contenu passe donc par la carte
+  de la pastille.
+- **À la voix.** « Montre », « ouvre-le », « affiche le mail de Paul » ouvrent la dernière annonce qu’ils désignent, dictée ou
+  conversation en continu, sans modèle. Laya n’en apprend rien. Tout autre mot part à Alfred : un accord ne touche jamais une
+  question qui attend derrière.
+- **Demandé, ouvert.** `ask_user` avec `show` s’ouvre tout de suite, devant une question qui attend, et pendant une conversation
+  vocale. Deux exceptions attendent : ce que l’utilisateur lit déjà, et une carte d’autorisation.
+- **Laquelle prendre** (`tell::WHICH`) : annoncer un fait, `notify` ; montrer un contenu, `ask_user` avec `show`. Dit dans l’aide des
+  deux, dans les consignes de chaque session, et avec un message qui demande à voir (`contents::with_hint`) : pareil pour Claude
+  Code, Codex et OpenCode.
+- **Dans une automatisation** : une carte avec « Ouvrir », sans rien attendre. `openNow` ouvre tout de suite, si l’utilisateur l’a
+  demandé ; pendant un appel, une réunion écoutée, « Ne pas déranger » ou un plein écran, la carte attend. Sur le Mac, une
+  barre des menus masquée automatiquement compte comme un plein écran.
+- **Dans un script** : `api.alfred.<commande>({ … })` et `api.run("alfred", […])` appellent le service de la CLI dans le cœur, sans
+  processus ni jeton, avec les outils et les droits de l’agent. Un script qui se relance garde l’échéance du premier.
+- **Rien n’est refusé pour un titre long** quand il n’y a rien à décider : le titre se raccourcit, le contenu reste entier. Une vraie
+  question garde ses limites (AP-3).
+
+### AP-114. La réunion se voit et se nomme en direct
 
 Demande d’Alexandre (2026-12-23) : voir que la réunion est écoutée, lire ce qui se dit, savoir qui parle.
 
@@ -3241,7 +3269,8 @@ Demande d’Alexandre (2026-12-23) : voir que la réunion est écoutée, lire ce
 72. AP-110 : la voix actionne ce qui est affiché.
 73. AP-111 : l’action préparée part dès l’accord.
 74. AP-112 : les gestes s’apprennent des mots de l’utilisateur.
-75. AP-113 : la réunion se voit et se nomme en direct.
+75. AP-113 : « Ouvrir » montre ce qui est annoncé ; un script montre aussi.
+76. AP-114 : la réunion se voit et se nomme en direct.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

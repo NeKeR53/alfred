@@ -95,6 +95,27 @@ async fn alfred_starts_listening_without_a_card() {
     run(&state, "ecoute-alfred", "meeting_stop", json!({})).await.unwrap();
 }
 
+/// Démarrage retenu avant l’accord, comme sur un poste chargé, plus longtemps que la commande n’attend.
+pub(super) async fn slow_start(conversation: &str) {
+    if conversation.ends_with("-poste-lent") {
+        tokio::time::sleep(START_WAIT * 2).await;
+    }
+}
+
+/// Un poste lent ne fait pas annoncer une carte que personne ne verra : Alfred n’en demande aucune.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_start_never_claims_a_consent_card() {
+    let (state, _dir) = test_state();
+    let reply = run(&state, "ecoute-poste-lent", "meeting_start", json!({ "title": "Point sur poste lent" })).await.unwrap();
+    assert_eq!(reply["status"], "starting", "{reply}");
+    let next = reply["next"].as_str().unwrap();
+    assert!(next.contains("ne tourne pas encore") && !next.contains("accord est affichée"), "{next}");
+    // La commande est rendue, l’écoute démarre quand même.
+    assert!(until(async || listening(&state, "Point sur poste lent").await.is_some()).await);
+    assert_eq!(started("Point sur poste lent"), 1);
+    run(&state, "ecoute-poste-lent", "meeting_stop", json!({})).await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn strict_listening_waits_for_the_consent_once_per_conversation_and_its_activity_lives_while_it_runs() {
     let (state, _dir) = test_state();

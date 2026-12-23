@@ -174,10 +174,12 @@ fn own_tools() -> Vec<Value> {
         ),
         tool(
             "notify",
-            "Prévient l’utilisateur d’un fait qu’il doit voir sans ouvrir la conversation (une tâche finie, une alerte) : une notification d’Alfred, et du système quand Alfred est caché. Dans un passage d’automatisation, Alfred vient le dire à voix haute et le montrer. Une question passe par `ask_user`, pas par ici.",
+            &format!("Prévient l’utilisateur d’un fait (une tâche finie, une alerte) par une carte courte, et par le système quand Alfred est caché. {} Une annonce qui a un contenu à lire le joint dans `show` : « Ouvrir » le montre en grand. Dans un passage d’automatisation, Alfred vient le dire à voix haute et le montrer. Une question passe par `ask_user`. Dans un script : `await api.alfred.notify({{ title, body, show }})`.", crate::pill::tell::WHICH),
             json!({
                 "title": { "type": "string", "description": "Titre court (120 caractères au plus)." },
-                "body": { "type": "string", "description": "Détail en une ou deux phrases." },
+                "body": { "type": "string", "description": "Détail en une ou deux phrases. Trop long pour une carte, il se lit en grand par « Ouvrir »." },
+                "show": { "oneOf": [{ "type": "string" }, { "type": "object" }, { "type": "array" }], "description": "Le contenu que « Ouvrir » montre en grand, comme `show` de `ask_user` : le texte entier, le chemin d’une image, ou `{ label, caption, fields, body, image }` ; une liste en montre plusieurs." },
+                "openNow": { "type": "boolean", "description": "Ouvre `show` tout de suite, sans attendre « Ouvrir » : seulement si l’utilisateur l’a demandé (pour cette automatisation). Pendant un appel, une réunion écoutée ou un plein écran, la carte attend quand même." },
                 "say": { "type": "string", "maxLength": crate::voice::reply::MAX_SPOKEN, "description": "Dans un passage : la phrase qu’Alfred dit, sans lien ni liste. Omise : le titre et le détail, s’ils sont courts." },
                 "tone": { "enum": ["info", "success", "warning", "error"], "description": "`info` par défaut." },
                 "failed": { "type": "boolean", "description": "Tu n’as pas pu faire ton travail ; `title` dit la cause. Dans un passage, il est noté en échec et montré comme une erreur, sans voix. Jamais pour une mauvaise nouvelle trouvée en travaillant." },
@@ -274,7 +276,7 @@ enum Consent {
 /// L’écoute du micro et du son du système. La case « Accès au micro » de la fiche vaut accord (AP-95) ; sans elle,
 /// `meeting_start` a déjà refusé. Une tâche déléguée suit la case de son agent. « Accord à chaque action » : une carte la première
 /// fois dans la conversation, sauf pour Alfred, à qui l’utilisateur le demande.
-async fn consent_to_listen(state: &AppState, conversation: &str) -> Consent {
+async fn consent_to_listen(state: &AppState, conversation: &str, progress: &watch::Sender<Starting>) -> Consent {
     if listening_granted().lock().is_ok_and(|granted| granted.contains(conversation)) {
         return Consent::Given;
     }
@@ -286,6 +288,7 @@ async fn consent_to_listen(state: &AppState, conversation: &str) -> Consent {
     }
     let title = crate::i18n::tr("Je lance l’écoute de la réunion ?");
     let detail = crate::i18n::tr("Alfred enregistre le micro et le son de l’ordinateur, et transcrit la réunion. La pastille le montre tant que l’écoute tourne.");
+    let _ = progress.send(Starting::Asking);
     match crate::consents::ask_beyond_turn(state, conversation, &title, &detail, Some(PILL_AFTER)).await.as_deref() {
         Some("once") => {
             crate::consents::record(state, conversation, "meeting_start", "Écoute : accord de l’utilisateur pour cette conversation");
@@ -309,6 +312,9 @@ const PILL_AFTER: Duration = if cfg!(test) { Duration::from_millis(300) } else {
 /// Où en est un démarrage de l’écoute.
 #[derive(Clone)]
 enum Starting {
+    /// Rien n’est encore demandé ni ouvert. Un poste chargé peut y rester plus longtemps que la commande.
+    Preparing,
+    /// La carte d’accord est demandée.
     Asking,
     Opening,
     Done(AppResult<Value>),
@@ -329,7 +335,9 @@ fn start_listening(state: Shared, conversation: String, fields: Value, progress:
 }
 
 async fn listen(state: Shared, conversation: String, fields: Value, progress: watch::Sender<Starting>) {
-    let consent = consent_to_listen(&state, &conversation).await;
+    #[cfg(test)]
+    tests::slow_start(&conversation).await;
+    let consent = consent_to_listen(&state, &conversation, &progress).await;
     let refused = matches!(consent, Consent::Refused);
     let outcome = match consent {
         Consent::Given => {
@@ -380,7 +388,7 @@ async fn meeting_start(state: &Shared, conversation: &str, args: &Value) -> AppR
         match starts.get(conversation) {
             Some(running) => running.clone(),
             None => {
-                let (progress, following) = watch::channel(Starting::Asking);
+                let (progress, following) = watch::channel(Starting::Preparing);
                 starts.insert(conversation.to_string(), following.clone());
                 crate::blocking::spawn(start_listening(state.clone(), conversation.to_string(), Value::Object(fields), progress));
                 following
@@ -397,6 +405,12 @@ async fn meeting_start(state: &Shared, conversation: &str, args: &Value) -> AppR
     };
     let started = match now {
         Starting::Done(outcome) => outcome?,
+        Starting::Preparing => {
+            return Ok(json!({
+                "status": "starting",
+                "next": "L’écoute se prépare : elle ne tourne pas encore. La pastille montrera « J’écoute la réunion », la panne, ou une demande d’accord s’il en faut une. Dis seulement que tu prépares l’écoute, jamais que tu écoutes, et termine ton tour ; ne relance pas la commande.",
+            }))
+        }
         Starting::Asking => {
             return Ok(json!({
                 "status": "waiting_for_consent",
@@ -624,10 +638,13 @@ fn search_blocking(state: &AppState, text: &str, module: Option<&str>, index: Op
 
 // --- Notifications -----------------------------------------------------------------------------------------------
 
+/// Une ligne de carte.
+const MAX_NOTIFY_TITLE: usize = 120;
+
 async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<Value> {
     let title: String = arg(args, "title")?;
-    if title.trim().is_empty() || title.chars().count() > 120 {
-        return Err(AppError::new("Donne un titre de 120 caractères au plus."));
+    if title.trim().is_empty() {
+        return Err(AppError::new("`title` est vide : donne le titre de l’annonce."));
     }
     let failed = opt_arg::<bool>(args, "failed")?.unwrap_or(false);
     let tone = opt_arg::<String>(args, "tone")?.unwrap_or_else(|| if failed { "error" } else { "info" }.into());
@@ -636,17 +653,31 @@ async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<V
     }
     let agent = crate::agent_roster::agent_of(state, conversation);
     let source = crate::agent_roster::find(state, &agent).ok().flatten().map(|found| found.definition.name).unwrap_or_else(|| "Alfred".into());
-    let body = opt_arg::<String>(args, "body")?.filter(|body| !body.trim().is_empty());
+    let mut body = opt_arg::<String>(args, "body")?.filter(|body| !body.trim().is_empty());
+    // Un titre trop long se raccourcit sur la carte ; il se lit entier avec le détail.
+    let whole = title.trim().to_string();
+    let title = if whole.chars().count() > MAX_NOTIFY_TITLE {
+        body = Some(body.map_or_else(|| whole.clone(), |body| format!("{whole}\n\n{body}")));
+        format!("{}…", whole.chars().take(MAX_NOTIFY_TITLE - 1).collect::<String>().trim_end())
+    } else {
+        whole
+    };
+    let shows = args.get("show").is_some_and(|show| !show.is_null());
+    let passage = crate::pill::tell::passage_of(state, conversation);
+    let target = if passage.is_some() { format!("{}{agent}", crate::pill::tell::AGENT_TARGET) } else { conversation.to_string() };
+    let show = if shows { Some(crate::pill::contents::of_shows(state, &target, &source, &title, args)?) } else { None };
+    let long = body.as_deref().is_some_and(crate::pill::contents::is_long);
+    let at_once = (shows || long) && opt_arg::<bool>(args, "openNow")?.unwrap_or(false) && crate::pill::may_cover().await;
     let say = opt_arg::<String>(args, "say")?.map(|say| crate::voice::reply::check(&say)).transpose()?;
     // Un travail de fond ne parle pas à l’utilisateur : Alfred vient le dire et le montrer (AP-51).
-    if let Some(passage) = crate::pill::tell::passage_of(state, conversation) {
+    if let Some(passage) = passage {
         // Le travail n’a pas pu se faire : le passage échoue avec cette cause, et l’alerte d’échec la montre (AP-63).
         if failed {
             let cause = body.as_deref().map(str::trim).map_or_else(|| title.trim().to_string(), |body| format!("{}\n\n{body}", title.trim()));
             crate::pill::tell::declare_failure(conversation, cause);
             return Ok(crate::pill::tell::failure_answer());
         }
-        crate::pill::tell::tell(
+        let content = crate::pill::tell::tell(
             state,
             crate::pill::tell::Told {
                 agent: &agent,
@@ -657,18 +688,26 @@ async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<V
                 failed: false,
                 open: None,
                 bell: true,
+                show,
+                at_once,
             },
         );
-        return Ok(crate::pill::tell::answer());
+        return Ok(crate::pill::tell::answer(content.is_some()));
     }
+    // Un contenu : « Ouvrir » le montre en grand (AP-113).
+    let content = crate::pill::tell::announce(state, conversation, &source, &title, body.as_deref(), show, at_once);
+    let (told, content) = (content.as_ref().is_some_and(|(_, told)| *told), content.map(|(id, _)| id));
     // La coquille montre la notification (et l’envoie au système si Alfred est caché), comme `shell.notify`.
     let shown = state
-        .ask_ui("agent:notify", json!({ "title": title.trim(), "body": body, "tone": tone, "source": source, "conversation": conversation }), NOTIFY_WAIT)
+        .ask_ui("agent:notify", json!({ "title": title.trim(), "body": body, "tone": tone, "source": source, "conversation": conversation, "content": content, "told": told }), NOTIFY_WAIT)
         .await?;
     // Une panne de la notification du système garde sa raison (`systemError`), jamais un simple « non reçue ».
     let mut result = json!({ "shown": true, "system": shown["system"].as_bool().unwrap_or(false) });
     if let Some(error) = shown["systemError"].as_str() {
         result["systemError"] = json!(error);
+    }
+    if content.is_some() && !at_once {
+        result["hint"] = json!("« Ouvrir » montre le contenu en grand. L’utilisateur vient de demander à le voir : `alfred ask_user` avec `show` l’ouvre tout de suite.");
     }
     Ok(result)
 }
