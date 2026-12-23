@@ -407,7 +407,10 @@ export function releaseFrame(identity: FrameIdentity, presentation = true) {
     removeTopBarSearch(identity.reference);
     setTopBarActions(identity.reference, []);
   }
-  void handleFrameRequest(identity, "voice.cancelListening", {}).catch(() => undefined);
+  // Son écoute et ses transcriptions de fichiers s’arrêtent : personne n’en lirait le texte.
+  for (const method of ["voice.cancelListening", "voice.cancelTranscription"]) {
+    void handleFrameRequest(identity, method, {}).catch(() => undefined);
+  }
   // Les flux et WebSocket que ce cadre était seul à lire se ferment avec lui.
   if (identity.kind !== "function") void handleFrameRequest(identity, "channels.release", {}).catch(() => undefined);
   // Les objets Python que ce cadre a créés sont libérés avec lui.
@@ -840,6 +843,10 @@ export async function handleFrameRequest(
       return invoke("frame.voice.listen.stop", { subject });
     case "voice.cancelListening":
       return invoke("frame.voice.listen.cancel", { subject });
+    case "voice.transcribe":
+      return invoke("frame.voice.transcribe", { ...pick(params, ["id"]), holder: holderOf(identity), subject });
+    case "voice.cancelTranscription":
+      return invoke("frame.voice.transcribe.cancel", { ...pick(params, ["id"]), holder: holderOf(identity), subject });
     // Les arguments sont recopiés un par un : un champ du message (`subject` en particulier) ne doit jamais
     // pouvoir remplacer ce que la coquille a fixé.
     case "db.query":
@@ -851,7 +858,10 @@ export async function handleFrameRequest(
         subject,
       });
     case "clients.download":
-      return invoke("frame.clients.download", { ...pick(params, [...CLIENT_CALL, "name"]), subject });
+      return invoke("frame.clients.download", {
+        ...pick(params, [...CLIENT_CALL, "name", "temporary", "maxSize", "prefix"]),
+        subject,
+      });
     case "clients.stream":
       return invoke("frame.clients.stream", { ...pick(params, [...CLIENT_CALL, "format"]), subject });
     case "clients.socket":

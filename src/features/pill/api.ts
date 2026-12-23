@@ -47,6 +47,8 @@ export interface PillShow {
   file?: PillFile;
   marks?: { text: string; source?: string }[];
   sources?: string[];
+  /** Ce qu’Alfred raconte devant lui (AP-129). Où il en est : `PillView.preview.tale`. */
+  say?: string[];
   action?: { label: string; irreversible?: boolean; done?: string };
 }
 
@@ -152,13 +154,23 @@ export type LiveStage = "listening" | "thinking" | "speaking";
 
 export type MeetingStage = "searching" | "ready" | "speaking" | "done" | "failed";
 
+/** Le récit devant le contenu montré (AP-129) : ses mots, ce qui est déjà dit, le temps qu’il reste en secondes. */
+export interface PillTale {
+  text: string;
+  said: number;
+  lasts: number;
+  state: "waiting" | "speaking" | "paused" | "done";
+  /** La voix est coupée : les mots avancent seuls. */
+  muted: boolean;
+}
+
 export interface PillView {
   phase: PillPhase;
   question: PillQuestion | null;
   /** Questions qui attendent derrière celle affichée. */
   pending: number;
   /** `page` : la page de devant d’un document seul, une fois ouvert. */
-  preview: { question: string; item: string; page?: number } | null;
+  preview: { question: string; item: string; page?: number; tale?: PillTale } | null;
   /** La demande à laquelle Alfred répond, si elle tient dans une carte. */
   asked?: string;
   /**

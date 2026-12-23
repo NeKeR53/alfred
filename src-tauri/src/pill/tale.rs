@@ -1,0 +1,836 @@
+//! Alfred raconte ce qu’il montre (AP-129) : la grande vue avance seule, ses mots se lisent sous l’image et se disent.
+//!
+//! L’agent donne les mots avec le contenu (`show.say`) ; Alfred ne les invente pas. L’état ([`Tale`]) est pur : où il en
+//! est, en pause ou non. Avant chaque affichage, [`Pill::follow_tale`] le met d’accord avec l’écran (une flèche, « la 4 »,
+//! une dictée qui commence) ; après, [`follow`] fait suivre la voix. Un seul chemin : personne d’autre ne la pilote.
+//!
+//! Voix coupée (silence, appel, réunion, voix éteinte) : les mots continuent, à la vitesse de lecture.
+
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use serde_json::{json, Value};
+use tokio::sync::oneshot;
+
+use super::exchange::Exchange;
+use super::gestures::{self, Act, Heard, Screen};
+use super::questions::{self, Answer, Browse, Question, SpokenPreview};
+use super::{Effect, Phase, Pill};
+use crate::state::AppState;
+use crate::voice::reply::{Speaker, Told};
+
+/// Débit de la voix tant qu’aucune étape n’a été dite, en caractères par seconde, et ses bornes.
+const RATE: f32 = 14.5;
+const RATES: (f32, f32) = (8.0, 24.0);
+/// Des mots lus en silence restent au moins ce temps ; une page sans mots, celui d’un coup d’œil.
+const SHORTEST: f32 = 2.5;
+const GLANCE: f32 = 4.0;
+/// Une touche tenue passe dix pages : la voix n’en commence qu’une.
+const SETTLE: Duration = Duration::from_millis(300);
+/// Entre deux étapes.
+const BREATH: Duration = Duration::from_millis(450);
+const TICK: Duration = Duration::from_millis(100);
+/// Un document qui ne s’ouvre pas n’arrête pas le récit.
+const OPENS_WITHIN: Duration = Duration::from_secs(15);
+
+/// Pourquoi le récit attend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hold {
+    /// L’utilisateur parle ou écrit : il repart de lui-même s’il n’en sort rien.
+    Hears,
+    /// « Pause », une question, « Arrêter la voix » : il attend « reprends » ou « suivant ».
+    Asked,
+}
+
+/// Une étape : un contenu ou une page, et ses mots.
+#[derive(Debug, Clone, PartialEq)]
+struct Step {
+    item: String,
+    /// La page d’un document montré seul.
+    page: Option<usize>,
+    say: String,
+}
+
+/// Le récit en cours.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Tale {
+    /// La question qui porte les contenus.
+    of: String,
+    steps: Vec<Step>,
+    at: usize,
+    /// Octets de l’étape déjà dits : le début d’une phrase.
+    said: usize,
+    /// Ce lancement : il change à chaque étape et à chaque reprise.
+    run: u64,
+    /// Quand ses mots ont commencé, et le temps prévu pour ce qui reste.
+    begun: Option<Instant>,
+    lasts: f32,
+    /// Temps passé avant la pause.
+    spent: Option<Duration>,
+    hold: Option<Hold>,
+    muted: bool,
+    done: bool,
+    rate: f32,
+}
+
+/// Le récit, pour la grande vue.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Telling {
+    pub text: String,
+    /// Longueur déjà dite, comme JavaScript la compte.
+    pub said: usize,
+    pub lasts: f32,
+    pub state: &'static str,
+    pub muted: bool,
+}
+
+fn new_run() -> u64 {
+    static RUN: AtomicU64 = AtomicU64::new(1);
+    RUN.fetch_add(1, Ordering::Relaxed)
+}
+
+fn steps_of(question: &Question) -> Vec<Step> {
+    let shown: Vec<_> = question.items.iter().filter_map(|item| Some((item, item.show.as_ref()?))).collect();
+    if shown.iter().all(|(_, show)| show.say.iter().all(String::is_empty)) {
+        return Vec::new();
+    }
+    match shown.as_slice() {
+        // Un document seul : des mots par page.
+        [(item, show)] if show.say.len() > 1 => {
+            show.say.iter().enumerate().map(|(index, say)| Step { item: item.id.clone(), page: Some(index + 1), say: say.clone() }).collect()
+        }
+        _ => shown.iter().map(|(item, show)| Step { item: item.id.clone(), page: None, say: show.say.join(" ").trim().to_string() }).collect(),
+    }
+}
+
+/// Le début de la phrase où tombe le caractère `reached`, en octets.
+fn sentence_at(text: &str, reached: usize) -> usize {
+    let (mut start, mut ended) = (0, false);
+    for (count, (at, c)) in text.char_indices().enumerate() {
+        if count > reached {
+            break;
+        }
+        match c {
+            '.' | '!' | '?' | '…' => ended = true,
+            c if c.is_whitespace() || matches!(c, '»' | '"' | ')') => {}
+            _ if ended && text[..at].ends_with(char::is_whitespace) => (start, ended) = (at, false),
+            _ => ended = false,
+        }
+    }
+    start
+}
+
+impl Tale {
+    fn of(question: &Question, rate: f32) -> Option<Self> {
+        let steps = steps_of(question);
+        let tale = Self { of: question.id.clone(), steps, at: 0, said: 0, run: new_run(), begun: None, lasts: 0.0, spent: None, hold: None, muted: false, done: false, rate };
+        (!tale.steps.is_empty()).then_some(tale)
+    }
+
+    fn step(&self) -> &Step {
+        &self.steps[self.at]
+    }
+
+    fn rest(&self) -> &str {
+        &self.step().say[self.said..]
+    }
+
+    /// Repart : à l’étape `at`, depuis `said`.
+    fn start(&mut self, at: usize, said: usize) {
+        (self.at, self.said, self.run) = (at, said, new_run());
+        (self.begun, self.spent, self.done) = (None, None, false);
+        self.lasts = 0.0;
+    }
+
+    fn pause(&mut self, hold: Hold) {
+        if self.hold.is_none() {
+            self.spent = self.begun.map(|begun| begun.elapsed());
+        }
+        self.hold = Some(hold);
+    }
+
+    /// Reprend au début de la phrase coupée ; un récit fini redit sa page.
+    fn resume(&mut self) {
+        // « Continue », alors qu’il raconte : il continue.
+        if self.hold.take().is_none() && !self.done {
+            return;
+        }
+        if self.done {
+            return self.start(self.at, 0);
+        }
+        let part = self.spent.map_or(0.0, |spent| spent.as_secs_f32() / self.lasts.max(0.1)).clamp(0.0, 1.0);
+        let reached = (self.rest().chars().count() as f32 * part) as usize;
+        let said = self.said + sentence_at(self.rest(), reached);
+        self.start(self.at, said);
+    }
+
+    fn state(&self) -> &'static str {
+        match (self.done, self.hold, self.begun) {
+            (true, ..) => "done",
+            (_, Some(_), _) => "paused",
+            (_, _, None) => "waiting",
+            _ => "speaking",
+        }
+    }
+
+    /// Le temps de lecture de ce qui reste.
+    fn reading(&self) -> f32 {
+        let chars = self.rest().chars().count();
+        if chars == 0 { GLANCE } else { (chars as f32 / self.rate).max(SHORTEST) }
+    }
+}
+
+impl Pill {
+    /// Le récit de ce qui est montré.
+    fn tale(&self) -> Option<&Tale> {
+        self.tale.as_ref().filter(|tale| self.preview.as_ref().is_some_and(|(question, _)| *question == tale.of))
+    }
+
+    /// Met le récit d’accord avec l’écran.
+    pub(super) fn follow_tale(&mut self) {
+        let Some((of, item)) = self.preview.clone() else {
+            self.tale = None;
+            return;
+        };
+        if self.tale.as_ref().is_none_or(|tale| tale.of != of) {
+            let rate = self.tale.take().map_or(RATE, |tale| tale.rate);
+            self.tale = self.question(&of).ok().and_then(|question| Tale::of(question, rate));
+        }
+        let page = self.pages().map(|pages| pages.at);
+        let talks = matches!(self.phase, Phase::Listening | Phase::Typing { .. });
+        let sent = self.transcribing || self.phase == Phase::Thinking;
+        let Some(tale) = &mut self.tale else { return };
+        // Une flèche, un clic ou des mots ont changé ce qui est devant.
+        let is_front = |step: &Step| step.item == item && (page.is_none() || step.page.is_none() || step.page == page);
+        if !is_front(tale.step()) {
+            match tale.steps.iter().position(is_front) {
+                Some(at) => {
+                    if tale.hold == Some(Hold::Asked) {
+                        tale.hold = None;
+                    }
+                    tale.start(at, 0);
+                }
+                // Une page dont l’agent n’a rien dit.
+                None => tale.pause(Hold::Asked),
+            }
+        }
+        match tale.hold {
+            None if talks && !tale.done => tale.pause(Hold::Hears),
+            Some(Hold::Hears) if !talks && !sent => tale.resume(),
+            _ => {}
+        }
+    }
+
+    pub(super) fn telling(&self) -> Option<Telling> {
+        let page = self.pages().map(|pages| pages.at);
+        let tale = self.tale().filter(|tale| page.is_none() || tale.step().page.is_none_or(|told| Some(told) == page))?;
+        Some(Telling {
+            text: tale.step().say.clone(),
+            said: tale.step().say[..tale.said].encode_utf16().count(),
+            lasts: tale.lasts,
+            state: tale.state(),
+            muted: tale.muted,
+        })
+    }
+
+    /// Le lancement que la voix doit suivre.
+    fn tale_cue(&self) -> Option<u64> {
+        self.tale().filter(|tale| tale.hold.is_none() && !tale.done).map(|tale| tale.run)
+    }
+
+    fn tale_of(&mut self, run: u64) -> Option<&mut Tale> {
+        self.tale_cue().filter(|cue| *cue == run)?;
+        self.tale.as_mut()
+    }
+
+    /// Le document de devant est ouvert : ses pages se tournent.
+    fn tale_opened(&self) -> bool {
+        self.pages.is_some() || self.tale().is_none_or(|tale| tale.step().page.is_none())
+    }
+
+    /// Les mots commencent, dits ou lus en silence.
+    fn tale_begins(&mut self, run: u64, muted: bool) -> Option<Duration> {
+        let question = self.tale_of(run)?.of.clone();
+        // La suite des mots de l’utilisateur va à celui qui raconte (AP-127).
+        self.exchange = self.question(&question).ok().and_then(Exchange::of_question);
+        let tale = self.tale_of(run)?;
+        tale.muted = muted;
+        // La voix vient d’être coupée en route : les mots continuent d’où ils en sont.
+        if tale.begun.is_none() {
+            tale.begun = Some(Instant::now());
+            tale.lasts = tale.reading();
+        }
+        Some(Duration::from_secs_f32(tale.lasts).saturating_sub(tale.begun?.elapsed()))
+    }
+
+    /// La voix a tout dit : son vrai débit règle la suite.
+    fn tale_measured(&mut self, run: u64) {
+        let Some(tale) = self.tale_of(run) else { return };
+        let (chars, took) = (tale.rest().chars().count() as f32, tale.begun.map_or(0.0, |begun| begun.elapsed().as_secs_f32()));
+        if chars > 40.0 && took > 1.0 {
+            tale.rate = ((tale.rate + chars / took) / 2.0).clamp(RATES.0, RATES.1);
+        }
+    }
+
+    /// L’étape est finie : la suivante passe devant. À la fin, rien ne se ferme.
+    fn tale_next(&mut self, run: u64) -> bool {
+        let count = self.pages().map(|pages| pages.count);
+        let Some(tale) = self.tale_of(run) else { return false };
+        let next = tale.at + 1;
+        let there = tale.steps.get(next).filter(|step| step.page.is_none() || count.is_none_or(|count| next < count)).cloned();
+        let Some(step) = there else {
+            tale.done = true;
+            return true;
+        };
+        tale.start(next, 0);
+        let of = tale.of.clone();
+        match step.page {
+            Some(page) => {
+                self.turn(&Browse::Page(page));
+            }
+            None => self.preview = Some((of, step.item)),
+        }
+        true
+    }
+
+    /// Des mots dits ou tapés pendant un récit (AP-129) : « pause », « reprends », ou une question au milieu. `None` : ils
+    /// se lisent comme devant tout contenu (« suivant », « la 4 », « ferme », « envoie »).
+    pub(super) fn heard_in_tale(&mut self, text: &str, heard: Option<&Heard>) -> Option<Effect> {
+        let screen = self.screen()?;
+        let (done, asked) = self.tale().map(|tale| (tale.done, tale.hold == Some(Hold::Asked)))?;
+        let resumes = is_said(text, RESUME);
+        if resumes || is_said(text, PAUSE) {
+            let tale = self.tale.as_mut()?;
+            if resumes {
+                tale.resume();
+            } else {
+                tale.pause(Hold::Asked);
+            }
+            return Some(self.back_to_tale());
+        }
+        // Un document qui défile n’a pas de pages à tourner : ses mots, si.
+        let alone = self.pages().is_none().then(|| self.tale().map_or(1, |tale| tale.steps.iter().filter(|step| step.page.is_some()).count())).filter(|count| *count > 1);
+        if let Some(count) = alone {
+            if let Some(SpokenPreview::Browse(to)) = questions::interpret_browse(text, &screen.question, count) {
+                let tale = self.tale.as_mut()?;
+                let at = match to {
+                    Browse::Next => tale.at + 1,
+                    Browse::Previous => tale.at.saturating_sub(1),
+                    Browse::First => 0,
+                    Browse::Last => count - 1,
+                    Browse::Page(page) => page.saturating_sub(1),
+                    Browse::Item(_) => tale.at,
+                };
+                tale.hold = None;
+                tale.start(at.min(count - 1), 0);
+                return Some(self.back_to_tale());
+            }
+        }
+        let act = match (gestures::ruled(text, &screen), heard.filter(|heard| heard.holds_for(&screen))) {
+            // « Vas-y », « enchaîne » : lu par Laya, il reprend un récit arrêté là où il en est.
+            (Act::Words, Some(Heard { act: Act::Browse(Browse::Next), .. })) if asked => {
+                self.tale.as_mut()?.resume();
+                return Some(self.back_to_tale());
+            }
+            (Act::Words, Some(heard)) => heard.act.clone(),
+            (ruled, _) => ruled,
+        };
+        // Le récit fini, une réponse attendue répond.
+        if !matches!(act, Act::Words | Act::Named { .. }) || (done && screen.question.awaits()) {
+            return None;
+        }
+        Some(self.asked_in_tale(&screen, text))
+    }
+
+    fn back_to_tale(&mut self) -> Effect {
+        self.phase = Phase::Closed;
+        Effect::None
+    }
+
+    /// Une question au milieu : elle part à celui qui raconte, la vue reste ouverte et le récit attend.
+    fn asked_in_tale(&mut self, screen: &Screen, text: &str) -> Effect {
+        let place = self.tale.as_mut().map(|tale| {
+            if !tale.done {
+                tale.pause(Hold::Asked);
+            }
+            tale_context(&screen.question, tale)
+        });
+        let unclear = !screen.question.is_announced() && screen.question.automation.is_none() && gestures::is_short(text);
+        let asks = unclear.then(|| self.unclear(screen, text));
+        self.generation += 1;
+        self.dismissed = None;
+        self.asked = Some(text.to_string()).filter(|text| text.chars().count() <= questions::MAX_QUESTION && !text.contains('\n'));
+        self.phase = Phase::Thinking;
+        let answer = Answer::Words(text.to_string());
+        let mut contexts = questions::shown_context(&screen.question, &answer);
+        contexts.extend(place.into_iter().chain(asks));
+        Effect::Send {
+            conversation: Some(screen.question.conversation.clone()),
+            text: format!("Devant ce que tu montres (« {} »), l’utilisateur dit : « {text} ».", screen.question.question),
+            // Elle ne répond pas à la question : la vue garde ses contenus.
+            question: None,
+            contexts,
+            said: questions::said(&screen.question, &answer),
+        }
+    }
+}
+
+/// Ce que l’agent apprend du récit que ces mots coupent.
+fn tale_context(question: &Question, tale: &Tale) -> Value {
+    let step = tale.step();
+    let title = question.item(&step.item).map(|(_, item)| item.title.clone()).unwrap_or_default();
+    let what = if step.page.is_some() { "page" } else { "contenu" };
+    let place = format!("{what} {} sur {}", tale.at + 1, tale.steps.len());
+    let state = if tale.done { format!("fini ; à l’écran : {place}") } else { format!("en pause : {place}") };
+    json!({
+        "title": "Récit en grand",
+        "text": format!(
+            "L’utilisateur regarde « {title} » en grand. Ton récit (`show.say`) est {state}. Tes mots à cet endroit : « {} » Réponds en une ou deux phrases courtes : ta réponse s’affiche et se dit, la vue reste ouverte. Ne remontre pas ces contenus et ne relance rien : l’utilisateur dit « reprends » ou « suivant ».",
+            step.say
+        ),
+    })
+}
+
+/// Phrases exactes, dans les cinq langues. « Vas-y » seul n’y est pas : c’est un accord (`consent.rs`).
+const PAUSE: &[&str] = &[
+    "pause", "mets en pause", "mets sur pause", "mets pause", "fais une pause", "fais pause", "attends", "attendez", "attends un peu", "attends une seconde",
+    "attends un instant", "une seconde", "un instant", "une minute", "stop", "arrête", "arrete", "arrête toi", "arrete toi",
+    "wait", "wait a second", "hold on", "hang on", "one second", "one moment", "just a moment",
+    "warte", "warte mal", "moment", "einen moment", "moment mal", "stopp", "halt", "pausiere",
+    "pausa", "espera", "espera un momento", "un momento", "para",
+    "aspetta", "aspetta un momento", "metti in pausa", "fermati", "fermo",
+];
+const RESUME: &[&str] = &[
+    "reprends", "reprenez", "reprend", "on reprend", "tu peux reprendre", "reprends la présentation", "reprends le récit", "reprends où tu en étais",
+    "continue", "continuez", "on continue", "tu peux continuer", "continue la présentation", "poursuis", "enchaîne", "la suite",
+    "resume", "go on", "keep going", "carry on", "continue please",
+    "weiter", "mach weiter", "weitermachen", "fortsetzen", "fahr fort", "du kannst weitermachen",
+    "continúa", "continua", "sigue", "reanuda", "puedes seguir", "sigue adelante",
+    "riprendi", "prosegui", "vai avanti", "puoi continuare",
+];
+/// Autour d’elles, ces mots ne changent rien.
+const POLITE: &[&str] = &["alfred", "ok", "okay", "stp", "svp", "please", "bitte", "por", "favor", "per", "favore", "merci"];
+
+fn is_said(text: &str, phrases: &[&str]) -> bool {
+    let said = questions::words(text);
+    let bare: Vec<&str> = said.iter().map(String::as_str).filter(|word| !POLITE.contains(word)).collect();
+    let phrase = bare.join(" ");
+    phrases.contains(&phrase.as_str())
+}
+
+/// La voix dit un récit en ce moment.
+static VOICED: AtomicBool = AtomicBool::new(false);
+
+/// Après chaque affichage : la voix suit le récit, ou se tait avec lui.
+pub(super) fn follow(state: &Arc<AppState>) {
+    static PLAYED: Mutex<Option<u64>> = Mutex::new(None);
+    let cue = super::pill().tale_cue();
+    if std::mem::replace(&mut *PLAYED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), cue) == cue {
+        return;
+    }
+    let state = state.clone();
+    super::background(async move {
+        if VOICED.load(Ordering::SeqCst) {
+            crate::voice::reply::stop().await;
+        }
+        let Some(run) = cue else { return };
+        play(
+            run,
+            super::pill,
+            || super::publish(&state, false),
+            |phrase, title, conversation, started| {
+                let state = state.clone();
+                async move {
+                    let source = crate::i18n::tr(&crate::i18n::fr(format!("Récit : {title}")));
+                    let speaker = Speaker { source: Some(source), ..Speaker::of_reply(&state, &conversation, "") };
+                    VOICED.store(true, Ordering::SeqCst);
+                    let told = crate::voice::reply::tell(&state, &phrase, &speaker, started).await;
+                    VOICED.store(false, Ordering::SeqCst);
+                    told
+                }
+            },
+        )
+        .await;
+    });
+}
+
+/// Joue une étape, puis passe à la suivante. `say` : la voix ; elle prévient quand elle se fait entendre.
+async fn play<P, V, F>(run: u64, pill: P, show: impl Fn(), say: V)
+where
+    P: Fn() -> crate::held::Guard<'static, Pill>,
+    V: FnOnce(String, String, String, oneshot::Sender<()>) -> F,
+    F: std::future::Future<Output = Told>,
+{
+    let current = || pill().tale_cue() == Some(run);
+    let since = Instant::now();
+    while since.elapsed() < SETTLE || (!pill().tale_opened() && since.elapsed() < OPENS_WITHIN) {
+        tokio::time::sleep(TICK).await;
+        if !current() {
+            return;
+        }
+    }
+    let Some((phrase, title, conversation)) = ({
+        let pill = pill();
+        pill.tale().filter(|tale| tale.run == run).and_then(|tale| {
+            let question = pill.question(&tale.of).ok()?;
+            Some((tale.rest().to_string(), question.question.clone(), question.conversation.clone()))
+        })
+    }) else {
+        return;
+    };
+    let told = if phrase.is_empty() {
+        Told::Silent
+    } else {
+        let (heard, starts) = oneshot::channel();
+        let begins = async {
+            if starts.await.is_ok() && pill().tale_begins(run, false).is_some() {
+                show();
+            }
+        };
+        tokio::join!(say(phrase, title, conversation, heard), begins).0
+    };
+    match told {
+        Told::Whole => pill().tale_measured(run),
+        // Un appel, ou une voix éteinte : les mots continuent seuls.
+        Told::Silent => {
+            let muted = !pill().tale_of(run).is_some_and(|tale| tale.rest().is_empty());
+            let Some(left) = pill().tale_begins(run, muted) else { return };
+            show();
+            let since = Instant::now();
+            while since.elapsed() < left {
+                tokio::time::sleep(TICK).await;
+                if !current() {
+                    return;
+                }
+            }
+        }
+        Told::Stopped => {
+            if let Some(tale) = pill().tale_of(run) {
+                tale.pause(Hold::Asked);
+            }
+            return show();
+        }
+    }
+    tokio::time::sleep(BREATH).await;
+    let moved = pill().tale_next(run);
+    if moved {
+        show();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::held::{Guard, Mutex as Held};
+    use serde_json::json;
+    use std::sync::OnceLock;
+
+    const THREE: [&str; 3] = ["Voici le chantier. Il avance bien.", "Côté coûts, la maçonnerie dépasse. Le reste tient.", "Des questions ?"];
+
+    fn shown(args: Value) -> Pill {
+        let mut pill = Pill::default();
+        let question = questions::parse(&questions::spread(&args), "agent:documents", "Documents", 1).unwrap();
+        pill.open_content(super::super::contents::of_question(question));
+        pill.follow_tale();
+        pill
+    }
+
+    fn deck() -> Pill {
+        let mut pill = shown(json!({ "question": "Revue de chantier", "show": { "file": "/tmp/revue.pptx" }, "say": THREE }));
+        pill.paged("1", 3);
+        pill.follow_tale();
+        pill
+    }
+
+    fn album() -> Pill {
+        shown(json!({ "question": "Chantier", "show": [{ "image": "/a.png", "label": "Façade", "say": "La façade est finie." }, { "image": "/b.png", "label": "Toit" }] }))
+    }
+
+    /// Ce que ferait la voix : l’étape commence, puis finit.
+    fn tell(pill: &mut Pill) {
+        let run = pill.tale_cue().expect("rien à dire");
+        pill.tale_begins(run, false).unwrap();
+        assert!(pill.tale_next(run));
+        pill.follow_tale();
+    }
+
+    fn at(pill: &Pill) -> (String, &'static str) {
+        let told = pill.telling().unwrap();
+        (told.text, told.state)
+    }
+
+    fn says(pill: &mut Pill, text: &str) -> Effect {
+        pill.start_listening();
+        pill.follow_tale();
+        let effect = pill.route(text);
+        pill.follow_tale();
+        effect
+    }
+
+    #[test]
+    fn alfred_tells_page_after_page_and_nothing_closes_at_the_end() {
+        let mut pill = deck();
+        assert_eq!(at(&pill), (THREE[0].into(), "waiting"));
+        tell(&mut pill);
+        assert_eq!(pill.pages().unwrap().at, 2);
+        assert_eq!(at(&pill), (THREE[1].into(), "waiting"));
+        // La suite des mots de l’utilisateur est pour celui qui raconte (AP-127).
+        assert!(pill.exchange.is_some());
+        tell(&mut pill);
+        tell(&mut pill);
+        assert_eq!(at(&pill), (THREE[2].into(), "done"));
+        assert!(pill.preview.is_some() && pill.tale_cue().is_none());
+    }
+
+    #[test]
+    fn a_picture_without_words_is_shown_a_moment() {
+        let mut pill = album();
+        tell(&mut pill);
+        assert_eq!(pill.preview.as_ref().unwrap().1, "2");
+        assert_eq!(at(&pill), (String::new(), "waiting"));
+        let run = pill.tale_cue().unwrap();
+        assert!(pill.tale_begins(run, false).unwrap() > Duration::from_secs(3));
+    }
+
+    #[test]
+    fn contents_without_words_are_not_told() {
+        let pill = shown(json!({ "question": "Chantier", "show": ["/a.png", "/b.png"] }));
+        assert!(pill.telling().is_none() && pill.tale_cue().is_none());
+    }
+
+    #[test]
+    fn pause_waits_and_resume_starts_the_sentence_again() {
+        for (pause, resume) in [("Pause", "Reprends"), ("Attends", "Alfred, continue"), ("Wait", "Go on"), ("Warte bitte", "Mach weiter"), ("Espera", "Sigue"), ("Aspetta", "Vai avanti")] {
+            let mut pill = deck();
+            tell(&mut pill);
+            let run = pill.tale_cue().unwrap();
+            pill.tale_begins(run, false).unwrap();
+            // Presque tout est dit : la dernière phrase est coupée.
+            let lasts = pill.tale.as_ref().unwrap().lasts;
+            pill.tale.as_mut().unwrap().begun = Instant::now().checked_sub(Duration::from_secs_f32(lasts * 0.9));
+            assert!(matches!(says(&mut pill, pause), Effect::None), "{pause}");
+            assert_eq!(at(&pill).1, "paused", "{pause}");
+            assert!(pill.tale_cue().is_none());
+            assert!(matches!(says(&mut pill, resume), Effect::None), "{resume}");
+            assert_eq!(at(&pill).1, "waiting", "{resume}");
+            assert_eq!(pill.tale.as_ref().unwrap().rest(), "Le reste tient.", "{resume}");
+            assert_eq!(pill.pages().unwrap().at, 2);
+        }
+    }
+
+    #[test]
+    fn speaking_pauses_and_saying_nothing_resumes() {
+        let mut pill = deck();
+        let run = pill.tale_cue().unwrap();
+        pill.tale_begins(run, false).unwrap();
+        pill.start_listening();
+        pill.follow_tale();
+        assert_eq!(at(&pill).1, "paused");
+        pill.route("");
+        pill.follow_tale();
+        assert!(pill.tale_cue().is_some_and(|cue| cue != run));
+        // Une saisie abandonnée aussi : Échap ferme d’abord la saisie, pas la vue.
+        pill.start_typing();
+        pill.follow_tale();
+        assert!(pill.tale_cue().is_none());
+        pill.step_back();
+        pill.follow_tale();
+        assert!(pill.tale_cue().is_some());
+    }
+
+    #[test]
+    fn next_back_and_arrows_tell_the_new_page() {
+        let mut pill = deck();
+        says(&mut pill, "Suivant");
+        assert_eq!(at(&pill), (THREE[1].into(), "waiting"));
+        says(&mut pill, "La 3");
+        assert_eq!(at(&pill).0, THREE[2]);
+        says(&mut pill, "Reviens");
+        assert_eq!(at(&pill).0, THREE[1]);
+        // En pause, « suivant » avance et raconte.
+        says(&mut pill, "Pause");
+        says(&mut pill, "Suivant");
+        assert_eq!(at(&pill), (THREE[2].into(), "waiting"));
+        // Une flèche, pendant la pause aussi.
+        says(&mut pill, "Pause");
+        pill.browse(&Browse::Page(1));
+        pill.follow_tale();
+        assert_eq!(at(&pill), (THREE[0].into(), "waiting"));
+        says(&mut pill, "Ferme");
+        assert!(pill.preview.is_none() && pill.tale.is_none());
+    }
+
+    #[test]
+    fn a_question_in_the_middle_keeps_the_view_and_waits() {
+        let mut pill = deck();
+        tell(&mut pill);
+        let effect = says(&mut pill, "Pourquoi la maçonnerie dépasse ?");
+        let Effect::Send { conversation, text, question, contexts, .. } = effect else { panic!("{effect:?}") };
+        assert_eq!((conversation.as_deref(), question), (Some("agent:documents"), None));
+        assert!(text.contains("Pourquoi la maçonnerie dépasse ?"));
+        assert!(contexts.iter().any(|context| context["text"].as_str().unwrap().contains("en pause : page 2 sur 3")), "{contexts:?}");
+        assert!(pill.preview.is_some());
+        assert_eq!(at(&pill), (THREE[1].into(), "paused"));
+        // Il répond, puis attend.
+        pill.replied(pill.generation, "agent:documents", "Le terrain était plus dur.", 0);
+        pill.follow_tale();
+        assert_eq!(at(&pill).1, "paused");
+        says(&mut pill, "Reprends");
+        assert_eq!(at(&pill), (THREE[1].into(), "waiting"));
+    }
+
+    /// Laya lit « enchaîne donc » comme « suivant » : un récit arrêté reprend sur place, un récit en cours avance.
+    #[test]
+    fn a_next_read_by_laya_resumes_a_paused_tale() {
+        use crate::learned::gestes::Gesture;
+        let heard = |pill: &Pill| Heard::read(&pill.screen().unwrap(), Gesture::Next, Act::Browse(Browse::Next));
+        let mut pill = deck();
+        says(&mut pill, "Pause");
+        pill.start_listening();
+        let next = heard(&pill);
+        pill.route_heard("Bon, on y retourne", Some(&next));
+        pill.follow_tale();
+        assert_eq!(at(&pill), (THREE[0].into(), "waiting"));
+        pill.start_listening();
+        pill.follow_tale();
+        let next = heard(&pill);
+        pill.route_heard("Bon, on y retourne", Some(&next));
+        pill.follow_tale();
+        assert_eq!(at(&pill).0, THREE[1]);
+    }
+
+    /// « Lequel choisir ? » : pendant le récit une question se pose, après lui les mots répondent.
+    #[test]
+    fn an_awaited_answer_is_read_once_the_tale_is_done() {
+        let args = json!({ "question": "Lequel choisir ?", "show": [{ "label": "Un", "body": "Devis A", "say": "Le moins cher." }, { "label": "Deux", "body": "Devis B", "say": "Le plus rapide." }] });
+        let question = questions::parse(&questions::spread(&args), "c1", "Alfred", 1).unwrap();
+        let mut pill = Pill::default();
+        let id = question.id.clone();
+        pill.enqueue(question).unwrap();
+        pill.show(&id, "1").unwrap();
+        pill.follow_tale();
+        assert!(matches!(says(&mut pill, "Combien de jours en tout ?"), Effect::Send { question: None, .. }));
+        pill.phase = Phase::Closed;
+        says(&mut pill, "Reprends");
+        tell(&mut pill);
+        tell(&mut pill);
+        assert_eq!(at(&pill).1, "done");
+        assert!(matches!(says(&mut pill, "Prends le moins cher"), Effect::Send { question: Some(_), .. }));
+    }
+
+    #[test]
+    fn a_letter_that_scrolls_is_told_part_after_part() {
+        let mut pill = shown(json!({ "question": "Compte rendu", "show": { "file": "/tmp/cr.docx" }, "say": THREE }));
+        assert!(!pill.tale_opened());
+        pill.paged("1", 1);
+        pill.follow_tale();
+        assert!(pill.tale_opened());
+        tell(&mut pill);
+        assert_eq!(at(&pill).0, THREE[1]);
+        says(&mut pill, "Suivant");
+        assert_eq!(at(&pill).0, THREE[2]);
+    }
+
+    #[test]
+    fn a_document_shorter_than_its_words_ends_on_its_last_page() {
+        let mut pill = deck();
+        pill.paged("1", 2);
+        tell(&mut pill);
+        tell(&mut pill);
+        assert_eq!(at(&pill), (THREE[1].into(), "done"));
+    }
+
+    #[test]
+    fn words_are_clean_and_found_at_every_level() {
+        let said = |args: Value| {
+            let question = questions::parse(&questions::spread(&args), "c", "Alfred", 1).unwrap();
+            question.items.iter().map(|item| item.show.as_ref().unwrap().say.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(said(json!({ "question": "Q", "show": "/a.png", "say": "**Bonjour**\n à tous." })), [["Bonjour à tous."]]);
+        assert_eq!(said(json!({ "question": "Q", "show": ["/a.png", "/b.png"], "say": ["Un.", "Deux."] })), [["Un."], ["Deux."]]);
+        assert_eq!(said(json!({ "question": "Q", "show": { "file": "/a.pdf", "say": ["Un.", "", "Trois.", ""] } })), [["Un.", "", "Trois."]]);
+        assert!(questions::unknown(&questions::spread(&json!({ "show": "/a.png", "say": "Un." }))).is_empty());
+    }
+
+    #[test]
+    fn a_sentence_is_never_cut_in_two() {
+        let text = "Un. Deux ! « Trois » est là. Voilà 3.5 jours.";
+        assert_eq!(&text[sentence_at(text, 0)..], text);
+        assert!(text[sentence_at(text, 6)..].starts_with("Deux"));
+        assert!(text[sentence_at(text, 20)..].starts_with("« Trois") || text[sentence_at(text, 20)..].starts_with("Trois"));
+        assert!(text[sentence_at(text, 999)..].starts_with("Voilà 3.5"));
+    }
+
+    type Stage = (Pill, fn() -> Guard<'static, Pill>);
+
+    fn on_stage((pill, stage): Stage) -> fn() -> Guard<'static, Pill> {
+        *stage() = pill;
+        stage
+    }
+
+    macro_rules! stage {
+        ($pill:expr) => {{
+            fn stage() -> Guard<'static, Pill> {
+                static PILL: OnceLock<Held<Pill>> = OnceLock::new();
+                PILL.get_or_init(|| Held::new("essai du récit", Pill::default())).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+            }
+            on_stage(($pill, stage))
+        }};
+    }
+
+    /// Une voix simulée : elle prévient, parle, puis finit.
+    async fn voice(told: Told, starts: bool, started: oneshot::Sender<()>) -> Told {
+        if starts {
+            let _ = started.send(());
+            tokio::time::sleep(Duration::from_millis(60)).await;
+        }
+        told
+    }
+
+    #[tokio::test]
+    async fn the_voice_says_a_page_then_the_next_one_comes() {
+        let pill = stage!(deck());
+        let run = pill().tale_cue().unwrap();
+        let heard = Mutex::new(None);
+        play(run, pill, || pill().follow_tale(), |phrase, title, _, started| {
+            *heard.lock().unwrap() = Some((phrase, title));
+            voice(Told::Whole, true, started)
+        })
+        .await;
+        assert_eq!(heard.into_inner().unwrap(), Some((THREE[0].to_string(), "Revue de chantier".to_string())));
+        assert_eq!(at(&pill()), (THREE[1].into(), "waiting"));
+        assert!(!pill().telling().unwrap().muted);
+    }
+
+    /// Un appel, une réunion, le silence : la voix se tait, les mots avancent quand même.
+    #[tokio::test]
+    async fn without_a_voice_the_words_go_on() {
+        let pill = stage!(album());
+        pill().tale.as_mut().unwrap().rate = 1_000.0;
+        let run = pill().tale_cue().unwrap();
+        let shown = Mutex::new(Vec::new());
+        let since = Instant::now();
+        play(run, pill, || shown.lock().unwrap().push(pill().telling().unwrap()), |_, _, _, started| voice(Told::Silent, false, started)).await;
+        assert!(since.elapsed().as_secs_f32() >= SHORTEST);
+        let shown = shown.into_inner().unwrap();
+        assert!(shown[0].muted && shown[0].state == "speaking" && shown[0].lasts >= SHORTEST, "{shown:?}");
+        assert_eq!(pill().preview.as_ref().unwrap().1, "2");
+    }
+
+    #[tokio::test]
+    async fn stopping_the_voice_pauses_and_another_page_ends_the_old_one() {
+        let pill = stage!(deck());
+        let run = pill().tale_cue().unwrap();
+        play(run, pill, || pill().follow_tale(), |_, _, _, started| voice(Told::Stopped, true, started)).await;
+        assert_eq!(at(&pill()), (THREE[0].into(), "paused"));
+
+        let pill = stage!(deck());
+        let run = pill().tale_cue().unwrap();
+        pill().browse(&Browse::Page(3));
+        pill().follow_tale();
+        play(run, pill, || panic!("rien à montrer"), |_, _, _, started| voice(Told::Whole, true, started)).await;
+        assert_eq!(at(&pill()).0, THREE[2]);
+    }
+}

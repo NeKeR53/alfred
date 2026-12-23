@@ -595,6 +595,8 @@ export class FakeBackend {
     "frame.voice.listen.start": () => this.handlers["voice.listen.start"]?.({}),
     "frame.voice.listen.stop": () => this.handlers["voice.listen.stop"]?.({}),
     "frame.voice.listen.cancel": () => this.handlers["voice.listen.cancel"]?.({}),
+    "frame.voice.transcribe": (args) => this.handlers["voice.transcribe"]?.(args),
+    "frame.voice.transcribe.cancel": () => ({ cancelled: 0 }),
     "frame.voice.speak": (args) => this.handlers["voice.speak"]?.(args),
     "frame.voice.speak.stop": () => null,
     // Canaux (flux, WebSocket) : aucun n’est ouvert dans les parcours ; un cadre qui disparaît en ferme zéro.

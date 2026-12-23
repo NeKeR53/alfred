@@ -168,7 +168,8 @@ export function arrangementOf(
   together: boolean,
 ): { arrangement: Arrangement; mainId?: string } {
   // Un fichier, ou une photo sans rien à décider : la visionneuse, seul ou dans une suite. Une maquette se juge.
-  if (contents.some(({ show }) => isFile(show))) return { arrangement: "present" };
+  // Un récit aussi : ses mots se lisent sous ce qu’il montre (AP-129).
+  if (contents.some(({ show }) => isFile(show) || show.say?.length)) return { arrangement: "present" };
   if (contents.length < 2) return { arrangement: "stack" };
   if (together) {
     const acting = contents.filter(({ show }) => show.action);

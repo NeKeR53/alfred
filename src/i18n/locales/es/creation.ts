@@ -166,6 +166,11 @@ export const creation: typeof reference = {
         help: "Alfred lee un texto en voz alta o escucha al usuario.",
         what: "habla o escucha (voice).",
       },
+      transcribe: {
+        label: "Transcripción de un archivo",
+        help: "Un mensaje de voz o una nota se convierte en texto, en este ordenador, con el modelo de transcripción elegido.",
+        what: "transcribe archivos de audio, por ejemplo mensajes de voz (voice.transcribe).",
+      },
       vision: {
         label: "Visión",
         help: "Describe una imagen o lee el texto de una imagen o de un escaneo.",

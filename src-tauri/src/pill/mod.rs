@@ -54,6 +54,7 @@ pub mod questions;
 pub mod shortcut;
 mod stack;
 pub mod stage;
+mod tale;
 pub mod tell;
 pub mod veil;
 #[cfg(windows)]
@@ -279,6 +280,8 @@ pub struct Pill {
     pub preview: Option<(String, String)>,
     /// Les pages du seul document montré, dites par la fenêtre une fois qu’il est ouvert.
     pages: Option<Pages>,
+    /// Alfred raconte ce que montre le calque (AP-129, `tale.rs`).
+    tale: Option<tale::Tale>,
     /// Numéro de la dernière demande de l’utilisateur ; une réponse d’agent plus ancienne ne remplace rien.
     pub generation: u64,
     /// Le raccourci qui a ouvert la dernière dictée : la pastille le rappelle.
@@ -474,6 +477,9 @@ pub struct Preview {
     /// La page de devant d’un document seul, à partir de 1.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<usize>,
+    /// Ce qu’Alfred en raconte (AP-129).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tale: Option<tale::Telling>,
 }
 
 /// Où en est un document qui se montre page par page.
@@ -540,6 +546,7 @@ impl Pill {
                 question: question.clone(),
                 item: item.clone(),
                 page: self.pages().map(|pages| pages.at),
+                tale: self.telling(),
             }),
             asked: self.asked.clone(),
             sent: self.sent().map(|sent| SentView {
@@ -1083,6 +1090,9 @@ impl Pill {
         if let Phase::Typing { change: Some((question, item)) } = &self.phase {
             let (question, item) = (question.clone(), item.clone());
             return self.answer(&question, Answer::Change { item, text });
+        }
+        if let Some(effect) = self.heard_in_tale(&text, heard) {
+            return effect;
         }
         let text = match self.said_to_stack(&text) {
             Ok(effect) => return effect,
@@ -1678,6 +1688,7 @@ fn publish(state: &AppState, focus: bool) {
         let _order = ORDER.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let (view, (pill_window, overlay), kept, passing) = {
             let mut pill = pill();
+            pill.follow_tale();
             pill.settle_stack();
             pill.hover &= !pill.speaks() && !pill.stack.open && pill.agents == Agents::Closed;
             (pill.view(&shortcut_text(&pill)), pill.windows(), pill.persisted(), pill.passing())
@@ -1697,6 +1708,9 @@ fn publish(state: &AppState, focus: bool) {
     pass_later(&view, passing);
     rest_later();
     news::release(state);
+    if let Some(state) = shared() {
+        tale::follow(&state);
+    }
     sync_escape(view.hands_free);
     persist_questions(serde_json::to_value(&kept).unwrap_or(Value::Null));
     contents::save_later();

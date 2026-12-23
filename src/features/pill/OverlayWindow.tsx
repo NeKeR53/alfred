@@ -3,7 +3,7 @@
  * fenêtre). Rien à presser : le contenu se lit, l’utilisateur dit ou écrit la suite ; la vraie pastille reste, nette,
  * par-dessus. Un contenu a sa feuille ; une réponse à juger garde le mail d’origine sur une ligne ; une suite de textes a
  * sa liste à gauche ; un fichier, une image ou une suite de tout type passe en présentation (`reading/arrange.ts`,
- * `reading/useFiles.tsx`).
+ * `reading/useFiles.tsx`). Alfred peut raconter ce qu’il montre : le cœur dit où il en est (`tale.rs`, AP-129).
  * La fenêtre s’ouvre sans fond et se ferme en fondu : la page dit quand elle a son contenu (`reading/veil.ts`), et garde
  * le dernier pendant la fermeture.
  * Seul ce qui est à l’écran se lit en entier ; une image (`image`, AP-57) se charge en arrière-plan.
@@ -104,11 +104,23 @@ export function OverlayWindow() {
     const caption = [sheet.caption, failure].filter(Boolean).join(" · ");
     return { ...sheet, ...(caption ? { caption } : {}), image: { alt: label, ...image } };
   });
+  const { tale } = preview;
   return (
     <PreviewOverlay
       sheets={sheets}
       frontId={preview.item}
       arrangement={arrangement}
+      {...(tale
+        ? {
+            narration: {
+              text: tale.text,
+              said: tale.said,
+              lasts: tale.lasts,
+              state: tale.state,
+              isMuted: tale.muted,
+            },
+          }
+        : {})}
       {...(mainId ? { mainId } : {})}
       clearEdge={place?.side ?? "bottom"}
       onBrowse={bringToFront}

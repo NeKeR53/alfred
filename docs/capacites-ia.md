@@ -344,6 +344,7 @@ résolution de la capacité :
 | Capacité | Outils d’agent | Service du cœur |
 | --- | --- | --- |
 | Transcription, séparation des voix | `meeting_start`, `meeting_stop`, `meetings`, `meeting_read`, `transcribe_audio` | `meetings.record.start`, `meetings.record.stop`, `meetings.list`, `meetings.get`, `meetings.transcript`, `meetings.import` |
+| Transcription d’un fichier, sans réunion | `transcribe_audio` (`textOnly: true`) | `voice.transcribe` (`voice/files.rs`), toujours en local |
 | OCR, compréhension des images | `read_document` (`ocr: true`), `look_at_image` | `documents::extract_text`, `documents::ocr_file`, `vision.describe`, `vision.ask` |
 | Pages d’un document en images | `document_pages` | `document_pages::pages` (rendu hayro de l’OCR, `ocr::render_page_at`) |
 | Vecteurs | `semantic_search` | `module_semantic::search` |

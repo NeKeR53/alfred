@@ -417,6 +417,10 @@ async fn each_tool_calls_the_service_the_sdk_already_uses() {
     assert_eq!(listed, json!({ "meetings": [], "recording": null }));
     let missing = run(&state, "outils", "transcribe_audio", json!({ "path": "/nulle/part.m4a" })).await.unwrap_err().message;
     assert!(missing.contains("introuvable"), "{missing}");
+    // `textOnly` : le texte seul, par le même service que `voice.transcribe` ; aucune réunion n’en reste.
+    let missing = run(&state, "outils", "transcribe_audio", json!({ "path": "/nulle/part.ogg", "textOnly": true })).await.unwrap_err().message;
+    assert!(missing.contains("introuvable"), "{missing}");
+    assert_eq!(run(&state, "outils", "meetings", json!({})).await.unwrap()["meetings"], json!([]));
     assert!(run(&state, "outils", "meeting_read", json!({})).await.unwrap_err().message.contains("Aucune réunion"));
     drop(one);
 

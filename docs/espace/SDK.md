@@ -34,7 +34,7 @@ export default async function (input: { texte?: string }) {
 }
 ```
 
-Une fonction utilise le même pont qu’une page (`db`, `commands`, `documents`, `events`, `history`, `jobs`, `search`, `semantic`, `files` sauf `pick`, `export` et `open`, `client`, `functions`, `ai`, `voice.speak`, `shell.notify`, `badge`, `menu`), sans les hooks React ni le micro. Elle répond en moins de 120 secondes (au-delà, une tâche de fond : section 11), ne tourne que pendant qu’Alfred est ouvert, et au-delà de 40 appels simultanés les suivants sont refusés.
+Une fonction utilise le même pont qu’une page (`db`, `commands`, `documents`, `events`, `history`, `jobs`, `search`, `semantic`, `files` sauf `pick`, `export` et `open`, `client`, `functions`, `ai`, `voice.speak`, `voice.transcribe`, `shell.notify`, `badge`, `menu`), sans les hooks React ni le micro. Elle répond en moins de 120 secondes (au-delà, une tâche de fond : section 11), ne tourne que pendant qu’Alfred est ouvert, et au-delà de 40 appels simultanés les suivants sont refusés.
 
 ### Fonction en script (bash, PowerShell, Python)
 
@@ -631,6 +631,8 @@ OpenBao userpass : `"login": { "path": "/v1/auth/userpass/login/{username}", "bo
 
 `secretUrl` : toute l’adresse du compte est secrète (agenda publié dont l’adresse porte un jeton). L’entrée du coffre est de type `token` et sa valeur est l’adresse complète ; le client n’a pas de `baseUrl`. `path` reste sous cette adresse et ses paramètres sont gardés ; l’adresse et ses morceaux sont masqués partout.
 
+`downloadPrefixes` (dans la méthode, ou dans `auth`) : un service qui sert ses fichiers sous un préfixe placé **devant** l’adresse secrète, sur le même hôte. Telegram répond sous `/bot<clé>/…` et sert ses fichiers sous `/file/bot<clé>/…` : `"downloadPrefixes": ["/file"]`, puis `client("telegram").download("/voice/file_1.oga", { prefix: "/file" })`. Seul `download` s’en sert, jamais une requête ordinaire. Un préfixe est fait de segments simples (`/file`, `/v2/media`). Sous un préfixe, une redirection vers un autre hôte n’est jamais suivie. Le préfixe fait partie de ce que l’utilisateur valide ; l’ajouter à un compte déjà validé ne coupe pas ses requêtes : seul le téléchargement attend `validate_client`.
+
 #### Secrets scellés : `sealed`, `secrets`
 
 Un service qui **rend** des secrets (valeurs d’un coffre OpenBao, secret d’un client Keycloak) déclare les champs à sceller dans son client :
@@ -692,10 +694,11 @@ interface ClientDownload {
 }
 ```
 
-`client(id).download(path, { name, query, temporary, maxSize, … })` écrit la réponse en flux dans les fichiers du module (2 Go au plus), avec son SHA-256, sans passer par la mémoire de la fonction ; le fichier n’apparaît qu’une fois complet. `name` omis : le nom donné par le service (`Content-Disposition`), sinon le dernier segment du chemin. Un statut d’erreur ne laisse aucun fichier : `file` vaut `null` et `body` porte la réponse. Une transmission muette plus de deux minutes est abandonnée. La fonction rend `file.id` à la page, qui l’affiche (`DocumentViewer`), l’ouvre (`files.open`) ou l’enregistre (`files.export`).
+`client(id).download(path, { name, query, temporary, maxSize, prefix, … })` écrit la réponse en flux dans les fichiers du module (2 Go au plus), avec son SHA-256, sans passer par la mémoire de la fonction ; le fichier n’apparaît qu’une fois complet. `name` omis : le nom donné par le service (`Content-Disposition`), sinon le dernier segment du chemin. Un statut d’erreur ne laisse aucun fichier : `file` vaut `null` et `body` porte la réponse. Une transmission muette plus de deux minutes est abandonnée. La fonction rend `file.id` à la page, qui l’affiche (`DocumentViewer`), l’ouvre (`files.open`) ou l’enregistre (`files.export`).
 
 - `temporary: true` : les octets vont dans un fichier temporaire de l’espace, pas dans les fichiers du module. `temporary.path` est son chemin absolu : un script le déplace où il en a besoin (un dossier de travail). Un fichier temporaire non déplacé est retiré après un jour.
 - `maxSize` : taille maximale en octets. Au-delà, le téléchargement échoue (« Fichier trop gros ») et ne laisse aucun fichier.
+- `prefix` : compte à adresse secrète (`secretUrl`), préfixe déclaré par `downloadPrefixes` (section 6).
 - Une redirection vers un hôte de `redirectHosts` du client est suivie, sans l’authentification (section 6). Un fichier servi par un **autre hôte** que le service (images sur un stockage, son sur un CDN) se joint par un client sans compte de cet hôte (`"auth": { "type": "none" }`), jamais par le réseau du script.
 
 ```ts
@@ -973,7 +976,7 @@ Une page placée `{ "kind": "conversation" }` est une **vue de conversation** : 
 
 Ses actions font un geste local (`files.open`, `files.export`), appellent une fonction du module (`functions.call`), ou parlent à l’agent : `conversation.send(text)` envoie `text` au nom de l’utilisateur, comme s’il l’avait tapé, marqué « Depuis la vue … » ; refusé hors d’une vue de conversation. Une conversation liée à un module (choisi sous la saisie) n’ouvre que les vues de ce module. Marche à suivre et exemple complet (PowerPoint) : `alfred guide vue`.
 
-### `voice` : lire à voix haute et dicter
+### `voice` : lire à voix haute, dicter et transcrire un fichier
 
 ```ts
 voice.speak(text: string): Promise<{ interrupted: boolean }>; // lit avec la voix d’Alfred, se résout à la fin
@@ -981,11 +984,30 @@ voice.stopSpeaking(): Promise<void>;                          // coupe la lectur
 voice.startListening(): Promise<void>;                        // page ou panneau : ouvre le micro
 voice.stopListening(): Promise<{ text: string }>;             // ferme le micro, rend la transcription
 voice.cancelListening(): Promise<void>;                       // ferme le micro sans transcrire
+voice.transcribe(id: string): Promise<{ text: string; durationMs: number }>; // un fichier audio du module devient du texte
+voice.cancelTranscription(id?: string): Promise<{ cancelled: number }>;      // l’arrête ; sans `id`, toutes celles de l’appelant
 ```
 
 Tout tourne sur l’ordinateur : la transcription par un modèle local (Parakeet, Whisper…), la lecture par la voix d’Alfred (un majordome âgé, Qwen3-TTS), la voix du système ou Kokoro, réglées dans Réglages › Voix. La voix d’Alfred commence à parler en moins d’une seconde. L’utilisateur peut couper la voix : chaque appel est alors rejeté (« La voix est désactivée »), à montrer tel quel. Une seule lecture à la fois : `speak` coupe la précédente (`interrupted: true` pour celle-ci), comme l’ouverture du micro. Pendant un appel, ou quand une autre application joue du son, rien n’est lu ou la lecture s’arrête (`interrupted: true`) : garde le texte visible. 20 000 caractères lus au plus ; donne du texte, pas du Markdown.
 
 Le micro est unique et réservé aux pages et panneaux. La première fois, l’utilisateur l’accorde à la page. `startListening` se résout quand l’écoute a commencé : au premier usage, après le chargement du modèle (quelques secondes), donc affiche un état en cours. Rejet si la dictée n’est pas réglée, si l’utilisateur refuse ou si le micro sert déjà ailleurs (la page Agent, une autre page) : montre `error.message`. Une transcription vide signifie que rien de net n’a été entendu. Le micro se ferme seul quand le cadre disparaît.
+
+`voice.transcribe(id)` transcrit un fichier du module (`FileInfo.id`, rendu par `files.save` ou par `client(id).download`) : un vocal reçu, un mémo. Formats : ogg et opus (vocaux de Telegram), mp3, m4a, mp4, wav, flac. Tout se passe sur cet ordinateur, avec le modèle de transcription choisi dans Réglages › Modèles, même si la dictée passe par un service. Rien n’est gardé : le module supprime son fichier quand il n’en a plus besoin. Un fichier à la fois : les autres attendent, et une dictée en cours passe devant. `text` est vide si le son ne dit rien. Rejet si aucun modèle n’est téléchargé (le message dit où le télécharger) ou si le fichier n’est pas un son lisible. Une fonction a deux minutes : pour un long enregistrement, `meetings.import` transcrit en arrière-plan. Un Alfred d’avant cette fonction n’a pas `voice.transcribe` : teste `typeof voice.transcribe === "function"` si le module doit aussi marcher avec lui.
+
+```ts
+// functions/lire-vocal.ts : un vocal reçu du service devient du texte.
+import { client, files, voice } from "@alfred/sdk";
+
+export default async function lireVocal({ chemin }: { chemin: string }) {
+  const recu = await client("telegram").download(chemin, { prefix: "/file", name: "vocal.ogg", maxSize: 10_000_000 });
+  if (!recu.file) throw new Error("Le service n’a pas rendu le vocal.");
+  try {
+    return await voice.transcribe(recu.file.id);
+  } finally {
+    await files.remove(recu.file.id);
+  }
+}
+```
 
 ```tsx
 import { voice } from "@alfred/sdk";
