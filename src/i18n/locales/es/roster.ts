@@ -180,7 +180,4 @@ export const roster = {
     note: "Una petición confiada solo y nunca corregida no entra en esta cuenta: nadie la ha comprobado.",
     noModelNote: "Sin modelo, el enrutador no propone nada: esta petición no entra en la cuenta.",
   },
-  traces: {
-    label: "Intercambios entre agentes",
-  },
 };

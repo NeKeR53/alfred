@@ -5,10 +5,11 @@
  * - Un délégué dont la coordinatrice n’est pas affichée (archivée, supprimée) reste en haut et dit de qui il est le
  *   délégué.
  * - Les délégués suivent l’ordre où la coordinatrice les a lancés : leur place ne change pas avec leur état.
- * - La coordinatrice montre l’état de ses délégués : l’un travaille, elle est « au travail » ; l’un attend une
- *   réponse, elle l’attend aussi. Elle s’ouvre dépliée quand l’un d’eux attend une réponse ou a échoué.
+ * - La coordinatrice montre l’état de ses délégués : l’un travaille, elle est « au travail », sauf s’il est un autre
+ *   agent ; l’un attend une réponse, elle l’attend aussi. Elle s’ouvre dépliée quand l’un d’eux attend une réponse ou a échoué.
  */
 import { messages } from "../../i18n";
+import { isOwnWork } from "./backgroundWork";
 import type { ConversationHeader } from "./model";
 import type { ConversationState } from "./summary";
 
@@ -85,13 +86,13 @@ const isWorking = (state: ConversationState) => state === "working" || state ===
 
 /**
  * État que montre la ligne : celui de la conversation, sauf qu’une coordinatrice prend celui d’un délégué qui attend
- * une réponse, puis d’un délégué au travail.
+ * une réponse, puis d’un délégué au travail. Une mission menée par un autre agent ne la met pas au travail (AP-115).
  */
 export function familyState(node: ConversationNode): ConversationState {
   const delegates = node.delegates.map((delegate) => delegate.state);
   if (node.state === "attention" || delegates.includes("attention")) return "attention";
   if (node.state === "error" || isWorking(node.state)) return node.state;
-  if (delegates.some(isWorking)) return "working";
+  if (node.delegates.some(({ header, state }) => isWorking(state) && isOwnWork(header, node.header))) return "working";
   return node.state;
 }
 

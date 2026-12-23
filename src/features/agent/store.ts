@@ -42,6 +42,7 @@ import {
   type TaskOutput,
   usableProvider,
 } from "./harness";
+import { MINUTE_MS, nextMinute } from "./minute";
 import {
   type AgentQuestion,
   AUTOMATION_TURN,
@@ -1891,7 +1892,10 @@ export const useAgents = create<AgentState>((set, get) => {
     if (backgroundStarted) return;
     backgroundStarted = true;
     // Une conversation qui a fini depuis longtemps libère son CLI ; son prochain message rouvre une session.
-    setInterval(() => void releaseIdleSessions(IDLE_SESSION_MS).catch(() => undefined), 60_000);
+    setInterval(() => {
+      nextMinute();
+      void releaseIdleSessions(IDLE_SESSION_MS).catch(() => undefined);
+    }, MINUTE_MS);
     // Péremption des sessions du fil (AP-15) : lue une fois, sans retenir le démarrage.
     if (useAgentPreferences.getState().status === "idle") void useAgentPreferences.getState().load();
     // `fresh_start` (AP-15) : l’agent veut une session neuve ; seule la fenêtre qui fait tourner sa session la note.

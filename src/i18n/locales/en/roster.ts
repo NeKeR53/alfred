@@ -180,7 +180,4 @@ export const roster = {
     note: "A request sent on its own and never corrected is not in this count: nobody checked it.",
     noModelNote: "Without its model, the router suggests nothing: this request is not in the count.",
   },
-  traces: {
-    label: "Exchanges between agents",
-  },
 };

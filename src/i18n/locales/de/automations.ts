@@ -40,21 +40,6 @@ export const automations: typeof reference = {
   onEachCall: "Bei jedem Aufruf seiner Adresse",
   functionMissingCalls: "Funktion nicht gefunden: Die Aufrufe werden fehlschlagen.",
   lastCallFailed: "Der letzte Aufruf ist fehlgeschlagen: siehe Verlauf.",
-  badge: {
-    invalid: "Zu korrigieren",
-    running: "Läuft",
-    failed: "Fehlgeschlagen",
-    paused: "Pausiert",
-    active: "Aktiv",
-  },
-
-  title: "Automatisierungen",
-  notRead: (error: string) => `Die Automatisierungen konnten nicht gelesen werden. ${error}`,
-  followInActivity: "In Aktivität verfolgen",
-  running: "läuft",
-  failedAt: (when: string) => `fehlgeschlagen um ${when}`,
-  succeededAt: (when: string) => `erfolgreich um ${when}`,
-  neverRun: "nie gestartet",
 
   triggerData: "Daten des Auslösers",
   marker: (name: string) => `Aus der Automatisierung „${name}“`,

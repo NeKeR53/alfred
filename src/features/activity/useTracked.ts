@@ -6,17 +6,15 @@ import { useT } from "../../i18n";
 import { useRetain } from "../../shell/domainStore";
 import { useShell } from "../../shell/store";
 import { automationsStore, unify } from "../automations/store";
-import { jobsStore } from "../jobs/store";
+import { openJobsStore } from "../jobs/store";
 import { runsStore } from "../journal/store";
 import { keptStore } from "../scripts/store";
 import { statesStore } from "../states/store";
 import { teamSyncStore } from "../teamSync/store";
 import { counts, type Tracked, tracked } from "./track";
 
-const openJobs = jobsStore("*");
-
 /** Tous les stores lus par le Suivi. */
-const TRACK_STORES = [automationsStore, runsStore, statesStore, openJobs, keptStore, teamSyncStore] as const;
+const TRACK_STORES = [automationsStore, runsStore, statesStore, openJobsStore, keptStore, teamSyncStore] as const;
 
 export function useTracked(): {
   /** Ce qui est déjà lu ; `undefined` tant que rien ne l’est. Chaque domaine s’ajoute à son arrivée. */
@@ -29,7 +27,7 @@ export function useTracked(): {
   updatedAt: number | undefined;
 } {
   // Les stores de TRACK_STORES, un par un : React Compiler 1.0 refuse un hook appelé avec `...`.
-  useRetain(automationsStore, runsStore, statesStore, openJobs, keptStore, teamSyncStore);
+  useRetain(automationsStore, runsStore, statesStore, openJobsStore, keptStore, teamSyncStore);
   // Les libellés des éléments suivent la langue : un changement de langue les recalcule.
   const labels = useT();
   const t = labels.activity.readErrors;
@@ -40,8 +38,8 @@ export function useTracked(): {
   const runsError = runsStore.useStore((state) => state.error);
   const states = statesStore.useStore((state) => state.data);
   const statesError = statesStore.useStore((state) => state.error);
-  const jobs = openJobs.useStore((state) => state.data);
-  const jobsError = openJobs.useStore((state) => state.error);
+  const jobs = openJobsStore.useStore((state) => state.data);
+  const jobsError = openJobsStore.useStore((state) => state.error);
   const kept = keptStore.useStore((state) => state.data);
   const keptError = keptStore.useStore((state) => state.error);
   const syncs = teamSyncStore.useStore((state) => state.data);

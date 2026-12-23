@@ -266,7 +266,7 @@ it("une demande confiée se dit une fois ; l’agent est nommé quand il est sû
   expect(await screen.findByText("Mails s’en occupe")).toBeInTheDocument();
   await show({ kind: "closed" }, { sent: { text, agent: "Agenda" } });
   expect(await screen.findByText("Agenda s’en occupe")).toBeInTheDocument();
-  // Dit : la pastille se replie, l’anneau de l’icône continue. Au survol, il le redit.
+  // Dit : la pastille se replie, Alfred se repose (AP-115). Au survol, il le redit.
   await show({ kind: "closed" }, { sent: { text, agent: "Agenda", told: true } });
   await waitFor(() => expect(screen.queryByText("Agenda s’en occupe")).not.toBeInTheDocument());
   await show({ kind: "closed" }, { sent: { text, agent: "Agenda", told: true }, hover: true });

@@ -179,7 +179,4 @@ export const roster = {
     note: "Una richiesta affidata da solo e mai corretta non entra in questo conto: nessuno l’ha verificata.",
     noModelNote: "Senza modello, lo smistatore non propone nulla: questa richiesta non entra nel conto.",
   },
-  traces: {
-    label: "Scambi tra agenti",
-  },
 };

@@ -2022,6 +2022,7 @@ Demande (2026-12-21) : « Alfred réfléchit alors qu’il ne fait rien, c’est
 Puis : « pas d’animation mais ça écoute quand même » ; « rien dans le flux d’Alfred, mais j’ai eu une réponse vocale, je
 ne sais pas d’où ça vient ».
 
+- *Étendu par AP-115 (2026-12-23) à tous les endroits où Alfred paraît au travail.*
 - **Réponse à la question d’un autre agent.** Elle part dans la conversation de cet agent. La barre d’Alfred passe au repos
   dès l’envoi ; l’avatar de l’agent tourne. En conversation vocale continue, le micro se rouvre tout de suite. Vaut aussi
   pour un worker.
@@ -2377,9 +2378,8 @@ en acceptant de perdre le choix du modèle par tâche. Remplace le worker d’AP
   réponse dans un tour à elle (`WORKER_TURN`), à voix haute dans le fil d’Alfred. Avant, elle la jetait.
 - **Petite tâche d’Alfred.** Ses six appels ne comptent pas pendant qu’un sous-agent travaille (`workers_of`) : le sous-agent
   porte le jeton de la conversation, le cœur ne sait pas qui appelle.
-- **Pour la vue des tâches de fond** (maquette à part) : `useBackgroundTasks(conversation)` et `backgroundTasksOf` donnent les
-  tâches de fond d’une session, sous-agents compris, avec ce que fait chacun, en lecture seule. Elles ne sont pas
-  enregistrées : elles vivent avec la session.
+- **Voir les tâches de fond.** Le panneau de droite les montre, sous-agents compris, avec ce que fait chacun
+  (`useConversationTasks`, `ConversationList.tsx`). Elles ne sont pas enregistrées : elles vivent avec la session.
 - **Ce qui se perd.** Le choix du modèle par tâche. La reprise d’un worker après un redémarrage d’Alfred. Sa conversation, à
   relire après coup. Une relance par Alfred (`relaunch_task`).
 
@@ -3026,7 +3026,8 @@ Maquette validée par Alexandre le 2026-12-22. Le socle porte le dessin (`Activi
 
 - **Suivi.** Affiché à droite d’office. Une seule liste : ce qui attend l’utilisateur, ce qui tourne, ce qui arrive, puis les fichiers
   produits. Aucun titre. Rien : une phrase. Fermé, il n’est ni monté ni lu ; le choix est gardé.
-- **Alfred suit tous les agents.** Chaque ligne porte le carré de celui qui travaille. Il montre trois automatisations, un autre agent
+- *Remplacé par AP-115 (2026-12-23) : Alfred ne suit plus que son propre travail.* **Alfred suit tous les agents.** Chaque ligne
+  porte le carré de celui qui travaille. Il montre trois automatisations, un autre agent
   cinq. Celles en échec s’ajoutent toujours, même en pause. « Tout voir » ouvre Activité.
 - **Automatisations.** Dans le suivi, le titre ouvre les passages. Sur la fiche, il ouvre le formulaire.
 - **Fiche.** Le bouton à côté du nom l’ouvre et la ferme (`toggleAgentProfile`, `useAgentProfileOpen`). Elle se règle sur place :
@@ -3034,7 +3035,7 @@ Maquette validée par Alexandre le 2026-12-22. Le socle porte le dessin (`Activi
   revient et le dit. « Tous ses réglages » ouvre le formulaire. Alfred et Builder n’ont pas de fiche : la leur se lit, sauf les heures.
 - **Harnais et modèle.** Choisis sur la fiche, ils changent aussi le fil de l’agent. Un autre harnais ne reprend pas la session.
 - **Échanges passés.** En bas de la fiche. Les échecs sont en rouge.
-- **Fichiers.** En vignettes, dans le suivi et dans le fil : à droite d’un message court, sinon dessous. Un clic ouvre le fichier dans
+- **Fichiers.** *Dans le suivi, seulement ceux de la dernière demande, 24 h au plus (AP-115).* En vignettes, dans le suivi et dans le fil : à droite d’un message court, sinon dessous. Un clic ouvre le fichier dans
   son onglet, à droite. Là où ce panneau n’est pas (page d’un module, fenêtre détachée), il s’ouvre dans une modale.
 - **Retirés.** Les chiffres d’activité, le plan (il est sur la saisie, AP-106) et toute différence Git, Builder compris.
 - **Tâches de fond.** Elles restent dans le fil, avec « Arrêter » : l’arrêt est possible quand le panneau est fermé.
@@ -3201,6 +3202,38 @@ Demande d’Alexandre (2026-12-23) : voir que la réunion est écoutée, lire ce
   `meeting_undo`, `meeting_play`, `meeting_people`, `meeting_summary`, `voice_rename`, `voice_forget`. Leur marche :
   `alfred guide reunion`.
 
+### AP-115. Alfred ne montre que son propre travail
+
+Demandes d’Alexandre (2026-12-23) : « Pk je vois les automatisations d’un autre agent ou même un agent qui tourne dans le panneau
+d’Alfred ? » ; « J’ai pas envie de voir tourner Alfred s’il ne fait rien et que ce sont les autres agents qui bossent. Donc s’il
+donne un truc à faire, on ne le voit pas. » ; « Et les assets type photo ne doivent pas être vu indéfiniment. » Modifie AP-103
+(l’anneau) et AP-108 (« Alfred suit tous les agents », les fichiers). Étend AP-64.
+
+- **En cours, chez Alfred** : ce qu’il fait lui-même, c’est-à-dire ses activités, ses tâches de fond, ses sous-agents et ses
+  workers sans fiche. Une mission confiée à un agent se suit dans le panneau de cet agent.
+- **Automatisations, chez Alfred** : les siennes. Celles d’un agent sont chez lui.
+- **Ce qui demande l’utilisateur reste chez Alfred**, de quelque agent que ce soit : une question en attente, une automatisation en
+  échec. La ligne porte le nom de l’agent.
+- **Alfred au repos.** Il a fini son tour et seul un autre agent travaille : ni animation, ni anneau, ni durée, ni « réfléchit ».
+  C’est l’agent qui s’anime. L’agent rend compte et Alfred parle : il s’anime à nouveau.
+
+| Endroit | Règle | Où |
+|---|---|---|
+| Panneau de droite | Son travail seul | `panel/AgentActivity.tsx` |
+| Menu de gauche | Le travail d’un agent compte pour lui, jamais pour Alfred | `shell/agentZone.ts` |
+| Fiche | Son état suit la même règle | `panel/AgentProfile.tsx`, `panel/openAgent.ts` |
+| Fil | Son tour seul (déjà le cas) | `transcript/Transcript.tsx` |
+| Fenêtre des agents | La ligne d’Alfred ne prend plus l’état d’une mission d’un autre ; une question, si | `conversationTree.ts`, `ConversationList.tsx` |
+| Pastille | L’anneau d’Alfred suit son travail ; chaque agent garde le sien | `pill/words.tsx`, `pill/team.ts` |
+
+- **Rien n’est perdu.** Le travail d’un agent reste dans la pastille, dans le menu et dans son panneau. Le survol de l’icône nomme
+  l’agent qui travaille. Alfred sait toujours répondre à « que fait tel agent ? » : ses outils ne changent pas.
+- **« Arrêter » reste sur la saisie d’Alfred** tant que ce qu’il a confié tourne (AP-80) : un bouton, sans animation ni durée.
+- **Fichiers, pour tous les agents.** Le suivi montre ceux de la dernière demande. Ils partent à la demande suivante, et au plus
+  tard 24 h après la réponse, à la minute près, sans rien relire. Rien n’est effacé, ni du disque ni du fil. Un onglet ouvert reste.
+- **Où.** `isOwnWork` (`backgroundWork.ts`), `latestFiles` (`transcript/turnFiles.ts`), `minute.ts` : l’heure vient de la minuterie
+  déjà présente dans le store des agents.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -3279,6 +3312,7 @@ Demande d’Alexandre (2026-12-23) : voir que la réunion est écoutée, lire ce
 74. AP-112 : les gestes s’apprennent des mots de l’utilisateur.
 75. AP-113 : « Ouvrir » montre ce qui est annoncé ; un script montre aussi.
 76. AP-114 : la réunion se voit et se nomme en direct.
+77. AP-115 : Alfred ne montre que son propre travail ; les fichiers de la dernière demande.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
