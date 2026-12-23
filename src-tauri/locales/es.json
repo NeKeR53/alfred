@@ -1577,7 +1577,7 @@
   "Parler à Alfred": "Hablar con Alfred",
   "Parler en continu": "Hablar sin parar",
   "Pas d’extrait de cette voix : nommez de nouveau cette personne dans une réunion pour en garder un.": "No hay fragmento de esta voz: vuelva a nombrar a esta persona en una reunión para guardar uno.",
-  "Pas d’import ni d’export en Code Mode : le code est le corps d’une fonction. Appelle les fonctions par `api.module.fonction(entrée)`.": "Sin import ni export en Code Mode: el código es el cuerpo de una función. Llama a las funciones con `api.module.fonction(entrée)`.",
+  "Pas d’import ni d’export dans `alfred run` : le code est le corps d’une fonction. Appelle les fonctions par `api.module.fonction(entrée)`.": "Sin import ni export en `alfred run`: el código es el cuerpo de una función. Llama a las funciones con `api.module.fonction(entrée)`.",
   "Pas de modèle local à télécharger pour cette fonctionnalité.": "No hay modelo local que descargar para esta función.",
   "Pas de modèle local pour cette fonctionnalité.": "No hay modelo local para esta función.",
   "Pas de réponse à la demande d’accord pour « {0} » : rien n’a été écrit. Le dire à l’utilisateur.": "Sin respuesta a la solicitud de aprobación para «{0}»: no se ha escrito nada. Díselo al usuario.",

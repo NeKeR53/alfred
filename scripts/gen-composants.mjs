@@ -61,7 +61,8 @@ function borrowed(node, at) {
 /** Texte d’un type tel qu’il est écrit dans la déclaration (alias gardés), sinon tel que TypeScript le calcule. */
 function typeText(symbol, at) {
   const declaration = symbol.valueDeclaration ?? symbol.declarations?.[0];
-  if (declaration?.type && ours(declaration) && !borrowed(declaration.type, at)) return simple(declaration.type.getText());
+  if (declaration?.type && ours(declaration) && !borrowed(declaration.type, at))
+    return simple(declaration.type.getText());
   const type = checker.getTypeOfSymbolAtLocation(symbol, at);
   return simple(checker.typeToString(checker.getNonNullableType(type), at, FORMAT));
 }

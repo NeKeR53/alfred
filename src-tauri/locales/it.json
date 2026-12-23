@@ -1577,7 +1577,7 @@
   "Parler à Alfred": "Parla con Alfred",
   "Parler en continu": "Parla di continuo",
   "Pas d’extrait de cette voix : nommez de nouveau cette personne dans une réunion pour en garder un.": "Nessun estratto di questa voce: dia di nuovo il nome a questa persona in una riunione per conservarne uno.",
-  "Pas d’import ni d’export en Code Mode : le code est le corps d’une fonction. Appelle les fonctions par `api.module.fonction(entrée)`.": "Niente import né export in Code Mode: il codice è il corpo di una funzione. Chiama le funzioni con `api.module.fonction(entrée)`.",
+  "Pas d’import ni d’export dans `alfred run` : le code est le corps d’une fonction. Appelle les fonctions par `api.module.fonction(entrée)`.": "Niente import né export in `alfred run`: il codice è il corpo di una funzione. Chiama le funzioni con `api.module.fonction(entrée)`.",
   "Pas de modèle local à télécharger pour cette fonctionnalité.": "Nessun modello locale da scaricare per questa funzionalità.",
   "Pas de modèle local pour cette fonctionnalité.": "Nessun modello locale per questa funzionalità.",
   "Pas de réponse à la demande d’accord pour « {0} » : rien n’a été écrit. Le dire à l’utilisateur.": "Nessuna risposta alla richiesta di consenso per «{0}»: non è stato scritto nulla. Dirlo all’utente.",
