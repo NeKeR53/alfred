@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::permissions::Subject;
+use crate::quiet::Quiet;
 use crate::space::{valid_id, Space};
 use crate::state::AppState;
 
@@ -278,11 +279,12 @@ pub fn kick() {
 
 /// Démarre la boucle qui fait avancer les tâches de l’espace ouvert.
 pub fn start(state: Arc<AppState>) {
+    static QUIET: Quiet = Quiet::new();
     crate::blocking::spawn(async move {
         loop {
-            let _ = tokio::time::timeout(Duration::from_secs(5), runner().wake.notified()).await;
+            let woken = tokio::time::timeout(Duration::from_secs(5), runner().wake.notified()).await.is_ok();
             if let Some(space) = state.try_space() {
-                if let Err(error) = dispatch_ready(&state, &space) {
+                if let Err(error) = QUIET.look(&space, "", woken, || dispatch_ready(&state, &space)) {
                     log::error!("tâches de fond : {}", error.message);
                 }
             }
@@ -290,7 +292,8 @@ pub fn start(state: Arc<AppState>) {
     });
 }
 
-fn dispatch_ready(state: &Arc<AppState>, space: &Space) -> AppResult<()> {
+/// Rend `true` si aucune tâche n’attend ni n’est en cours.
+fn dispatch_ready(state: &Arc<AppState>, space: &Space) -> AppResult<bool> {
     let db = open(space)?;
     let (running_ids, busy_modules): (HashSet<String>, HashSet<String>) = {
         let running = runner().running.lock().map_err(|_| AppError::new("Tâches indisponibles."))?;
@@ -306,6 +309,7 @@ fn dispatch_ready(state: &Arc<AppState>, space: &Space) -> AppResult<()> {
         db.prepare("SELECT id, module FROM _alfred_jobs WHERE status = 'queued' ORDER BY created_at, rowid")?;
     let queued: Vec<(String, String)> =
         statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.filter_map(Result::ok).collect();
+    let idle = stale.is_empty() && queued.is_empty();
     let mut busy = busy_modules;
     // Un module en cours de remplacement (mise à jour, retrait) ne relance aucune tâche avant la fin.
     busy.extend(held_modules());
@@ -338,7 +342,7 @@ fn dispatch_ready(state: &Arc<AppState>, space: &Space) -> AppResult<()> {
     if !stale.is_empty() {
         state.emit("jobs:changed", Value::Null);
     }
-    Ok(())
+    Ok(idle)
 }
 
 fn finish(space: &Space, id: &str, status: &str, message: Option<&str>, result: &Value, error: Option<&str>) -> AppResult<()> {

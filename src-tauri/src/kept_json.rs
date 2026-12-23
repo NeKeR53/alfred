@@ -22,7 +22,7 @@ const SETTLED: Duration = Duration::from_secs(3);
 const MAX_AGE: Duration = Duration::from_secs(60);
 
 #[derive(Clone, PartialEq)]
-struct Signature {
+pub(crate) struct Signature {
     modified: SystemTime,
     size: u64,
     /// Unix : numéro du fichier et date de son dernier changement, que rien ne permet de remettre en arrière. Windows :
@@ -32,7 +32,7 @@ struct Signature {
 
 impl Signature {
     /// `None` : date illisible, ce fichier ne se garde pas.
-    fn of(known: &Metadata) -> Option<Self> {
+    pub(crate) fn of(known: &Metadata) -> Option<Self> {
         #[cfg(unix)]
         let identity = {
             use std::os::unix::fs::MetadataExt;
@@ -44,7 +44,7 @@ impl Signature {
     }
 
     /// Assez ancien pour qu’une écriture suivante porte une autre date. Une date à venir ne l’est jamais.
-    fn settled(&self) -> bool {
+    pub(crate) fn settled(&self) -> bool {
         self.modified.elapsed().is_ok_and(|age| age >= SETTLED)
     }
 }

@@ -1631,18 +1631,24 @@ pub fn provider_changed() {
 
 /// Calcule en fond les vecteurs en attente, tant que le modèle est installé.
 pub fn start(state: Arc<AppState>) {
+    static QUIET: crate::quiet::Quiet = crate::quiet::Quiet::new();
     ensure_after_startup(&state);
     crate::blocking::spawn(async move {
         loop {
-            let _ = tokio::time::timeout(Duration::from_secs(10), wake().notified()).await;
+            let woken = tokio::time::timeout(Duration::from_secs(10), wake().notified()).await.is_ok();
             let _ = tokio::task::spawn_blocking(rest).await;
             let Some(space) = state.try_space() else { continue };
             let worker = state.clone();
             let result = tokio::task::spawn_blocking(move || -> AppResult<usize> {
-                match embedder(&worker)? {
-                    Some(model) => index_pending_except(&space, model.as_ref(), 512, &excluded(&worker)?),
-                    None => Ok(0),
-                }
+                let Some(model) = embedder(&worker)? else { return Ok(0) };
+                let excluded = excluded(&worker)?;
+                let mut count = 0;
+                // Un autre modèle ou un module qui n’est plus secret donnent du travail sans que la base change.
+                QUIET.look(&space, &format!("{} {excluded:?}", model.model()), woken, || {
+                    count = index_pending_except(&space, model.as_ref(), 512, &excluded)?;
+                    AppResult::Ok(count == 0)
+                })?;
+                Ok(count)
             })
             .await;
             match result {
