@@ -167,7 +167,23 @@
       "calls": ["meetings.", "useMeetingsLive(", "playVoiceSample("],
       "manifest": ["ai[capability=diarization]"],
       "agent": {
-        "tools": ["meeting_start", "meeting_stop", "meetings", "meeting_read", "transcribe_audio"]
+        "tools": [
+          "meeting_start",
+          "meeting_stop",
+          "meetings",
+          "meeting_read",
+          "meeting_show",
+          "meeting_voices",
+          "meeting_name",
+          "meeting_join",
+          "meeting_undo",
+          "meeting_play",
+          "meeting_people",
+          "meeting_summary",
+          "voice_rename",
+          "voice_forget",
+          "transcribe_audio"
+        ]
       }
     },
     {

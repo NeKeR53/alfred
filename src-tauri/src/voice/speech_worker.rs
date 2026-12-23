@@ -337,7 +337,7 @@ impl Speakers {
     fn output(&mut self) -> Result<&mut Output, String> {
         if self.output.as_ref().is_none_or(|output| output.queue.lost.load(Ordering::SeqCst)) {
             self.output = None;
-            self.output = Some(Output::open(None)?);
+            self.output = Some(Output::open(None, VOICE_RATE)?);
         }
         self.output.as_mut().ok_or_else(|| crate::i18n::fr("aucun haut-parleur").into())
     }
@@ -354,7 +354,7 @@ impl Speakers {
             return None;
         }
         if output.is_none() {
-            match Output::open(Some(name.as_str())) {
+            match Output::open(Some(name.as_str()), VOICE_RATE) {
                 Ok(opened) => *output = Some(opened),
                 Err(error) => {
                     self.also_error = Some(error);
@@ -440,8 +440,8 @@ impl Player for Speakers {
 }
 
 impl Output {
-    /// Ouvre la sortie par défaut (`None`) ou celle de ce nom.
-    fn open(device: Option<&str>) -> Result<Self, String> {
+    /// Ouvre la sortie par défaut (`None`) ou celle de ce nom, pour un son à `from` échantillons par seconde.
+    fn open(device: Option<&str>, from: u32) -> Result<Self, String> {
         let device = device.map(str::to_string);
         let queue = Arc::new(Queue::default());
         let (stop, stopped) = mpsc::channel::<()>();
@@ -458,8 +458,29 @@ impl Output {
             }
         });
         let rate = opened.recv_timeout(Duration::from_secs(10)).map_err(|_| crate::i18n::fr("le haut-parleur ne répond pas").to_string())??;
-        Ok(Self { queue, upsampler: Upsampler::new(24_000, rate), _stop: stop })
+        Ok(Self { queue, upsampler: Upsampler::new(from, rate), _stop: stop })
     }
+}
+
+/// Taux de la voix d’Alfred.
+const VOICE_RATE: u32 = 24_000;
+
+/// Joue un court extrait sur la sortie par défaut et attend sa fin, ou `stop`.
+pub(super) fn play_clip(samples: &[f32], rate: u32, stop: &std::sync::atomic::AtomicBool) -> Result<(), String> {
+    let mut output = Output::open(None, rate)?;
+    push(&mut output, samples);
+    finish_output(&mut output);
+    let longest = Duration::from_millis(samples.len() as u64 * 1_000 / u64::from(rate.max(1)) + 3_000);
+    let started = std::time::Instant::now();
+    while started.elapsed() < longest && !stop.load(Ordering::SeqCst) && !output.queue.lost.load(Ordering::SeqCst) {
+        if output.queue.samples.lock().map_or(true, |queue| queue.is_empty()) {
+            // Ce que le système a déjà pris se fait encore entendre.
+            std::thread::sleep(Duration::from_millis(150));
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    Ok(())
 }
 
 /// Ouvre la sortie à son taux natif : la voix y est convertie ici, avec soin ; la conversion au vol du système laisse

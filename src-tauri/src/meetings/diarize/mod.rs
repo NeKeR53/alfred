@@ -214,6 +214,9 @@ impl Models {
     /// `channel`, `wav` est un son mono ; avec, `wav` sont les pistes d’un enregistrement (`tracks.wav`) et `channel` la
     /// piste lue ([`MIC`] ou [`SYSTEM`]).
     fn answer(&self, args: &Value) -> AppResult<Value> {
+        if args["ranges"].is_array() {
+            return Ok(json!({ "embedding": self.print.embed(&listen::ranges_of(args)?)? }));
+        }
         let wav = PathBuf::from(args["wav"].as_str().ok_or_else(|| AppError::new("wav manquant"))?);
         let (from, to) = (args["from"].as_f64().unwrap_or(0.0), args["to"].as_f64().unwrap_or(0.0));
         let channel = args["channel"].as_u64().map(|c| c as usize);
@@ -686,6 +689,19 @@ fn call(state: &AppState, engine: Engine, args: &Value) -> AppResult<Value> {
         }
     }
     Err(model_error(last.map(|error| error.message).unwrap_or_else(|| "calcul impossible".into())))
+}
+
+/// L’empreinte d’une voix, prise sur ces plages (échantillons) d’une piste : pour garder la voix de quelqu’un après la
+/// réunion, quand les empreintes sont effacées.
+pub fn print(state: &AppState, wav: &Path, track: Option<usize>, ranges: &[[u64; 2]]) -> AppResult<Vec<f32>> {
+    let engine = engine_of(state).ok_or_else(missing_model)?;
+    let wav = if track.is_some() { tracks_of(wav) } else { wav.to_path_buf() };
+    let reply = call(state, engine, &json!({ "wav": wav, "channel": track, "ranges": ranges }))?;
+    let print: Vec<f32> = reply["embedding"].as_array().into_iter().flatten().map(|value| value.as_f64().unwrap_or(0.0) as f32).collect();
+    if print.is_empty() {
+        return Err(model_error("aucune empreinte"));
+    }
+    Ok(print)
 }
 
 /// Arrête le processus (fin d’une diarisation) : il rend sa mémoire.

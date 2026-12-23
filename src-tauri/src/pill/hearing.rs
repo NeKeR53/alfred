@@ -4,8 +4,15 @@
 //!
 //! La phrase paraît même pendant qu’Alfred réfléchit : un tour qui ne finit pas ne la cache pas. Elle laisse la place à
 //! une dictée, une question ou une réponse, puis revient si elle n’a pas été lue. Une panne garde sa raison dans l’icône.
+//!
+//! La phrase passe ; le signe ([`Recording`]) reste. Tant qu’une réunion s’enregistre, il est à l’écran avec « Arrêter » :
+//! Échap, une réponse ou une panne d’affichage ne le retirent pas, seule la fin de l’enregistrement le retire.
+//!
+//! La réunion se montre aussi en grand ([`Big`]) : l’état est ici, sa transcription se lit dans la page.
 
 use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
 
 use super::{Phase, Pill, Report};
 use crate::state::AppState;
@@ -23,7 +30,68 @@ pub(super) struct Note {
     failure: Option<Report>,
 }
 
+/// La réunion qui s’enregistre.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Recording {
+    pub meeting: String,
+    pub phase: Mic,
+}
+
+/// Où en est son micro.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mic {
+    Opening,
+    On,
+    /// Il ne donne aucun son.
+    Muted,
+}
+
+/// La réunion montrée en grand.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Big {
+    pub id: String,
+    pub view: Part,
+}
+
+/// Ce qui se lit d’abord, en grand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Part {
+    #[default]
+    Transcript,
+    Summary,
+}
+
 impl Pill {
+    fn records(&mut self, meeting: &str, phase: Mic) {
+        self.recording = Some(Recording { meeting: meeting.to_string(), phase });
+    }
+
+    fn records_no_more(&mut self, meeting: &str) -> bool {
+        self.recording.take_if(|recording| recording.meeting == meeting).is_some()
+    }
+
+    /// Montre la réunion en grand ; les contenus d’un agent lui laissent la place. `false` : elle y est déjà.
+    pub(super) fn enlarge(&mut self, id: &str, view: Option<Part>) -> bool {
+        let same = self.meeting.as_ref().filter(|big| big.id == id).map(|big| big.view);
+        let big = Big { id: id.to_string(), view: view.or(same).unwrap_or_default() };
+        let changed = self.preview.is_some() || self.meeting.as_ref() != Some(&big);
+        self.close_preview();
+        self.meeting = Some(big);
+        changed
+    }
+
+    /// Ferme la réunion montrée en grand (celle-ci seulement, avec `id`). `false` : rien n’était ouvert.
+    pub(super) fn reduce(&mut self, id: Option<&str>) -> bool {
+        self.meeting.take_if(|big| id.is_none_or(|id| big.id == id)).is_some()
+    }
+
+    /// La réunion au centre de l’écran.
+    pub(super) fn enlarged(&self) -> Option<&str> {
+        self.meeting.as_ref().map(|big| big.id.as_str())
+    }
+
     /// La phrase à montrer, si rien d’autre ne parle.
     pub(super) fn hearing(&self) -> Option<&Note> {
         let free = matches!(self.phase, Phase::Closed | Phase::Thinking) && self.shown().is_none() && self.done.is_none();
@@ -68,9 +136,38 @@ pub(super) fn say(state: &AppState, meeting: &str, text: String, opening: bool) 
     show(state);
 }
 
-/// L’écoute est finie : il n’y a plus rien à en dire.
+/// L’enregistrement tourne, ou change d’état : le signe le montre à la prochaine publication.
+pub(super) fn records(meeting: &str, phase: Mic) {
+    super::pill().records(meeting, phase);
+}
+
+/// L’écoute est finie : il n’y a plus rien à en dire, et le signe s’en va.
 pub(super) fn end(state: &AppState, meeting: &str) {
-    if super::pill().hears_no_more(meeting) {
+    let changed = {
+        let mut pill = super::pill();
+        let (said, recorded) = (pill.hears_no_more(meeting), pill.records_no_more(meeting));
+        said || recorded
+    };
+    if changed {
+        show(state);
+    }
+}
+
+/// Un agent montre la réunion en grand, ou la ferme (`meeting` absent).
+pub(crate) fn enlarge(state: &AppState, meeting: Option<&str>, view: Option<Part>) {
+    let changed = match meeting {
+        Some(id) => super::pill().enlarge(id, view),
+        None => super::pill().reduce(None),
+    };
+    if changed {
+        show(state);
+    }
+}
+
+/// Une réunion effacée ne reste pas à l’écran.
+pub(crate) fn forget(state: &AppState, meeting: &str) {
+    let changed = super::pill().reduce(Some(meeting));
+    if changed {
         show(state);
     }
 }
@@ -91,7 +188,7 @@ pub fn failed(state: &Arc<AppState>, conversation: &str, reason: &str) {
     show(state);
 }
 
-fn show(state: &AppState) {
+pub(super) fn show(state: &AppState) {
     if let Some(shared) = super::shared().filter(|shared| std::ptr::eq(Arc::as_ptr(shared), state)) {
         super::publish(&shared, false);
     }
@@ -125,6 +222,45 @@ mod tests {
         pill.pass(what);
         assert_eq!((text(&pill), pill.windows()), (None, (false, false)));
         assert_eq!(pill.phase, Phase::Thinking, "la demande en cours continue");
+    }
+
+    /// Le signe reste à l’écran du premier au dernier moment : ni Échap, ni une réponse, ni une panne ne le retirent.
+    #[test]
+    fn the_sign_stays_as_long_as_the_meeting_records() {
+        let recording = |pill: &Pill| serde_json::to_value(pill.view("")).unwrap()["recording"].clone();
+        let mut pill = Pill::default();
+        pill.records("m1", Mic::Opening);
+        assert_eq!(recording(&pill), serde_json::json!({ "meeting": "m1", "phase": "opening" }));
+        pill.records("m1", Mic::On);
+        pill.dismiss();
+        pill.press();
+        pill.dismiss();
+        assert_eq!((recording(&pill)["phase"].as_str(), pill.windows()), (Some("on"), (true, false)));
+        pill.records("m1", Mic::Muted);
+        assert_eq!(recording(&pill)["phase"], "muted");
+        pill.start_listening();
+        assert_eq!(recording(&pill)["phase"], "muted", "il reste pendant une dictée");
+        pill.dismiss();
+        assert!(!pill.records_no_more("m2") && pill.records_no_more("m1"));
+        assert_eq!((recording(&pill), pill.windows()), (serde_json::Value::Null, (false, false)));
+    }
+
+    /// En grand : Échap ferme d’abord ce qu’on dit, puis la réunion. L’enregistrement, lui, continue.
+    #[test]
+    fn a_meeting_in_big_closes_without_stopping_the_recording() {
+        let mut pill = Pill::default();
+        pill.records("m1", Mic::On);
+        assert!(pill.enlarge("m1", None) && !pill.enlarge("m1", None));
+        assert_eq!(pill.windows(), (true, true));
+        assert!(pill.enlarge("m1", Some(Part::Summary)));
+        assert_eq!(serde_json::to_value(pill.view("")).unwrap()["meeting"], serde_json::json!({ "id": "m1", "view": "summary" }));
+        pill.start_typing();
+        pill.step_back();
+        assert_eq!((pill.phase.clone(), pill.enlarged()), (Phase::Closed, Some("m1")));
+        pill.step_back();
+        assert_eq!((pill.enlarged(), pill.windows()), (None, (true, false)));
+        pill.enlarge("m1", None);
+        assert!(!pill.reduce(Some("m2")) && pill.reduce(Some("m1")));
     }
 
     /// Une dictée prend la place ; la phrase pas encore lue revient ensuite. L’écoute finie n’a plus rien à dire.

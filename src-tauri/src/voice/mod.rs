@@ -391,11 +391,16 @@ fn owner() -> Option<String> {
         .clone()
 }
 
+/// Qui tient le micro d’Alfred. Pendant une réunion, ce que l’utilisateur lui dit ne va pas dans la transcription.
 fn set_owner(value: Option<String>) {
-    *voice()
-        .owner
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = value;
+    let mut slot = voice().owner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    crate::meetings::alfred::dictation(value.is_some());
+    *slot = value;
+}
+
+/// Joue un court extrait de réunion sur le haut-parleur, jusqu’à sa fin ou `stop`.
+pub(crate) fn play_clip(samples: &[f32], rate: u32, stop: &std::sync::atomic::AtomicBool) -> Result<(), String> {
+    speech_worker::play_clip(samples, rate, stop)
 }
 
 fn describe(owner: &str) -> String {
@@ -444,7 +449,10 @@ pub(crate) async fn listen_start(state: &Arc<AppState>, who: &str) -> AppResult<
                     describe(current)
                 )))
             }
-            _ => *slot = Some(who.to_string()),
+            _ => {
+                crate::meetings::alfred::dictation(true);
+                *slot = Some(who.to_string());
+            }
         }
     }
     if let Err(error) = engine.press().await {
@@ -615,7 +623,10 @@ pub(crate) async fn stream_open(state: &Arc<AppState>, who: &str) -> AppResult<S
             Some(current) if current != who => {
                 return Err(AppError::new(format!("Le micro est déjà utilisé par {}.", describe(current))))
             }
-            _ => *slot = Some(who.to_string()),
+            _ => {
+                crate::meetings::alfred::dictation(true);
+                *slot = Some(who.to_string());
+            }
         }
     }
     match engine.open_stream().await {

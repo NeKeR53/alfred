@@ -97,7 +97,7 @@ fn voice(id: &str, name: &str, embedding: Vec<f32>) -> store::Voice {
 fn recorded_voices_are_recognized_once_each_above_the_threshold() {
     let voices = vec![voice("v1", "Marie", vec![1.0, 0.0, 0.0]), voice("v2", "Paul", vec![0.0, 1.0, 0.0])];
     let speakers = vec![vec![0.9, 0.3, 0.0], vec![0.95, 0.1, 0.0], vec![0.1, 0.2, 1.0], vec![0.1, 0.9, 0.1]];
-    let names = recognize(&voices, &speakers, VOICE_MATCH);
+    let names = recognize(&voices, &speakers, VOICE_MATCH, &[]);
     // Les deux premiers ressemblent à Marie : seul le plus proche la reçoit.
     assert_eq!(names[0], None);
     assert_eq!(names[1].as_ref().map(|n| n.1.as_str()), Some("Marie"));
@@ -111,7 +111,7 @@ fn recorded_voices_are_recognized_once_each_above_the_threshold() {
 fn an_expected_voice_still_goes_to_one_speaker_only() {
     let voices = vec![voice("v1", "Alexandre", vec![1.0, 0.0, 0.0])];
     let speakers = vec![vec![0.95, 0.3, 0.0], vec![0.6, 0.8, 0.0]];
-    let names = recognize(&voices, &speakers, EXPECTED_VOICE_MATCH);
+    let names = recognize(&voices, &speakers, EXPECTED_VOICE_MATCH, &[]);
     assert_eq!(names[0].as_ref().map(|n| n.1.as_str()), Some("Alexandre"));
     assert_eq!(names[1], None);
 }
@@ -277,7 +277,7 @@ async fn a_voice_named_during_the_recording_keeps_its_name_and_a_known_voice_is_
 }
 
 /// Fin de l’enregistrement : la séparation complète regroupe à neuf et renumérote. Un nom donné en direct retrouve sa
-/// voix par l’empreinte, et deux locuteurs proches de la même voix nommée héritent tous deux du nom.
+/// voix par l’empreinte, et une voix scindée en deux reste une seule personne.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_name_given_live_follows_its_voice_after_the_final_regrouping() {
     let (_dir, state) = state();
@@ -305,8 +305,9 @@ async fn a_name_given_live_follows_its_voice_after_the_final_regrouping() {
     apply_diarization(&state, id, &last, Names::Inherit, true).unwrap();
     let meeting = get(&state, id).unwrap();
     let names: Vec<&str> = meeting["speakers"].as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap()).collect();
-    assert_eq!(names, vec!["Paul", "Paul", "Locuteur 3"]);
-    assert_eq!(meeting["segments"][0]["speaker"], 0);
+    // La voix scindée de Paul reste une seule personne, avec tous ses passages.
+    assert_eq!(names, vec!["Paul", "Locuteur 3"]);
+    assert_eq!((meeting["segments"][0]["speaker"].as_i64(), meeting["segments"][2]["speaker"].as_i64()), (Some(0), Some(0)));
     assert_eq!(meeting["diarized"], true);
     // La séparation est écrite dans le journal de la réunion.
     let log = std::fs::read_to_string(dir(&state, id).join("separation.log")).unwrap();
@@ -1051,3 +1052,5 @@ async fn the_call_written_twice_before_the_echo_is_known_is_kept_once() {
     assert_eq!(left, [0, 2, 3, 4]);
     assert_eq!(store::search(&db(&state).unwrap(), "commence", 10).unwrap().len(), 1);
 }
+
+mod naming_tests;

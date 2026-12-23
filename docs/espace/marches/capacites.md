@@ -14,6 +14,15 @@ Ces commandes appellent les services d’Alfred que le SDK donne aux modules. Ri
 | Écouter une réunion (micro et son du système) | `alfred meeting_start --title "Point équipe"` |
 | Lire la transcription en cours ou finie | `alfred meeting_read` (la réunion en cours, sinon la plus récente) |
 | Arrêter l’écoute | `alfred meeting_stop` |
+| Montrer la réunion, en direct ou finie | `alfred meeting_show` (une carte ici), `alfred meeting_show --where center` (en grand), `--where closed` |
+| Dire qui parle | `alfred meeting_name "Paul"` (celui qui vient de parler), `--who "Locuteur 2"`, `--who 12:03` |
+| Corriger une seule phrase | `alfred meeting_name "Claire" --only 12:03` |
+| Réunir deux voix, annuler | `alfred meeting_join "Locuteur 3" "Paul"`, `alfred meeting_undo` |
+| Faire réécouter une voix | `alfred meeting_play --who "Locuteur 2"` |
+| Voir les voix de la réunion et les voix gardées | `alfred meeting_voices` |
+| Dire qui est présent | `alfred meeting_people --count 4`, `alfred meeting_people --people '["Paul","Claire"]'` |
+| Renommer ou oublier une voix gardée | `alfred voice_rename "Pol" "Paul"`, `alfred voice_forget "Paul"` |
+| Écrire le compte rendu | `alfred meeting_summary "…" --decisions '[…]' --actions '[{"task":"…","owner":"…"}]'` |
 | Retrouver une réunion | `alfred meetings`, `alfred meetings --text "budget"` |
 | Transcrire un fichier audio ou vidéo | `alfred transcribe_audio /chemin/entretien.m4a` |
 | Lire un PDF, un Word, un classeur, une image | `alfred read_document /chemin/contrat.pdf` ; `--ocr true` relit tout par l’OCR |
@@ -37,7 +46,10 @@ Alfred, dans sa conversation avec l’utilisateur, confie les documents, les ima
 - La pastille montre « J’écoute la réunion » tant que l’écoute tourne. L’utilisateur peut l’arrêter d’un clic.
 - Pendant l’écoute, la transcription arrive par morceaux de 30 secondes environ. Elle s’écrit sans toi : une fois l’écoute lancée, dis-le en une phrase et termine ton tour. `meeting_read` se lit une fois, quand l’utilisateur pose une question sur la réunion, jamais en boucle. Un long texte vient par parties : `next` donne la commande de la suite.
 - Après `meeting_stop` ou `transcribe_audio`, la transcription et la séparation des voix finissent en arrière-plan. `alfred meetings` montre l’état (`transcribing`, `diarizing`, `ready`).
-- Un compte rendu demandé par l’utilisateur : lis la transcription, puis écris-le dans ta réponse ou dans un fichier de ton dossier de travail.
+- Une voix garde le nom que l’utilisateur donne. N’invente jamais un nom : demande, ou laisse « Locuteur 2 ». « Celui qui vient de parler, c’est Paul » marche même avant la séparation des voix : le nom se pose tout seul.
+- Garder une voix (`--remember true`) sert à reconnaître la personne aux prochaines réunions. C’est une donnée biométrique : seulement si l’utilisateur l’a dit clairement. Sinon, ne mets rien : Alfred lui pose la question.
+- Ce que l’utilisateur dit à Alfred pendant la réunion n’entre pas dans la transcription. La visio, elle, l’entend s’il n’a pas coupé son micro dans l’appel : dis-le s’il s’en étonne.
+- Un compte rendu demandé par l’utilisateur : lis toute la transcription, écris-le par `meeting_summary`, puis montre-le (`alfred meeting_show --view summary`). Ne le recopie pas dans ta réponse.
 
 ## Exemple complet
 
@@ -50,9 +62,9 @@ Plus tard, à la demande de l’utilisateur :
 ```
 alfred meeting_stop
 alfred meeting_read
+alfred meeting_summary "Le budget de mars est validé." --decisions '["Budget de mars validé"]' --actions '[{"task":"Envoyer le devis","owner":"Paul"}]'
+alfred meeting_show --view summary
 ```
-
-Puis un compte rendu court : décisions, actions avec leur responsable, questions ouvertes.
 
 ## Pour aller plus loin
 

@@ -1005,8 +1005,8 @@ export const meetings = {
   setPeople(id: string, people: string[]): Promise<MeetingDetail> {
     return request("meetings.setPeople", { id, people });
   },
-  /** Nomme un locuteur ; `remember` (vrai par défaut) garde sa voix pour la reconnaître ensuite. */
-  nameSpeaker(id: string, speaker: number, name: string, remember = true): Promise<MeetingDetail> {
+  /** Nomme un locuteur ; `remember` garde sa voix pour la reconnaître ensuite. C’est une donnée biométrique : faux par défaut, vrai seulement quand l’utilisateur l’a accepté. */
+  nameSpeaker(id: string, speaker: number, name: string, remember = false): Promise<MeetingDetail> {
     return request("meetings.nameSpeaker", { id, speaker, name, remember });
   },
   /**

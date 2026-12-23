@@ -47,7 +47,7 @@ pub fn migrate(db: &Connection) -> AppResult<()> {
     if !has_source {
         db.execute_batch("ALTER TABLE meeting_voices ADD COLUMN source_meeting TEXT; ALTER TABLE meeting_voices ADD COLUMN source_speaker INTEGER;")?;
     }
-    Ok(())
+    super::identity::migrate(db)
 }
 
 fn people_of(text: Option<String>) -> Vec<String> {
@@ -105,6 +105,7 @@ pub fn create(db: &Connection, meeting: &NewMeeting<'_>) -> AppResult<()> {
         "INSERT INTO meetings (id, title, created_at, source, status, language, model) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![meeting.id, meeting.title, crate::app_db::now(), meeting.source, meeting.status, meeting.language, meeting.model],
     )?;
+    super::identity::will_drop_prints(db, meeting.id)?;
     db.execute(
         "INSERT INTO meeting_search (meeting, kind, ref, text) VALUES (?1, 'title', NULL, ?2)",
         params![meeting.id, meeting.title],
@@ -437,6 +438,7 @@ pub fn delete(db: &mut Connection, id: &str) -> AppResult<()> {
     for table in ["meeting_segments", "meeting_speakers", "meeting_search"] {
         tx.execute(&format!("DELETE FROM {table} WHERE meeting = ?1"), params![id])?;
     }
+    super::identity::delete(&tx, id)?;
     tx.execute("DELETE FROM meetings WHERE id = ?1", params![id])?;
     tx.commit()?;
     Ok(())
@@ -546,13 +548,18 @@ pub fn voice_list(db: &Connection) -> AppResult<Vec<Value>> {
 pub fn rename_voice(db: &Connection, voice: &str, name: &str) -> AppResult<()> {
     db.execute("UPDATE meeting_voices SET name = ?2 WHERE id = ?1", params![voice, name])?;
     db.execute("UPDATE meeting_speakers SET name = ?2 WHERE voice = ?1", params![voice, name])?;
+    db.execute("UPDATE meeting_marks SET name = ?2 WHERE voice = ?1 AND name IS NOT NULL", params![voice, name])?;
     Ok(())
 }
 
-/// Oublie une voix : elle n’est plus reconnue, et les locuteurs qui la portaient gardent leur nom sans lien.
+/// Oublie une voix : elle n’est plus reconnue, et les locuteurs qui la portaient gardent leur nom sans lien. Ses empreintes
+/// partent aussi des réunions passées.
 pub fn forget_voice(db: &Connection, id: &str) -> AppResult<()> {
+    let name: Option<String> = db.query_row("SELECT name FROM meeting_voices WHERE id = ?1", params![id], |row| row.get(0)).optional()?;
+    super::identity::forget_prints(db, id, name.as_deref().unwrap_or_default())?;
     db.execute("DELETE FROM meeting_voices WHERE id = ?1", params![id])?;
     db.execute("UPDATE meeting_speakers SET voice = NULL WHERE voice = ?1", params![id])?;
+    db.execute("UPDATE meeting_marks SET voice = NULL, remember = 0 WHERE voice = ?1", params![id])?;
     Ok(())
 }
 

@@ -32,11 +32,21 @@ type Shared = Arc<AppState>;
 /// Groupe des outils dans l’aide courte de la CLI : une seule ligne.
 const GROUP: &str = "capacites";
 /// Outils écrits ici : tous cités par le catalogue (test).
-pub const TOOL_NAMES: [&str; 13] = [
+pub const TOOL_NAMES: [&str; 23] = [
     "meeting_start",
     "meeting_stop",
     "meetings",
     "meeting_read",
+    "meeting_show",
+    "meeting_voices",
+    "meeting_name",
+    "meeting_join",
+    "meeting_undo",
+    "meeting_play",
+    "meeting_people",
+    "meeting_summary",
+    "voice_rename",
+    "voice_forget",
     "transcribe_audio",
     "read_document",
     "document_pages",
@@ -75,6 +85,12 @@ fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> 
 
 /// Définitions des outils, pour la CLI `alfred` (aide et lecture des options).
 pub fn tools() -> Vec<Value> {
+    let mut list = meeting_tools::tools();
+    list.extend(own_tools());
+    list
+}
+
+fn own_tools() -> Vec<Value> {
     vec![
         tool(
             "meeting_start",
@@ -203,6 +219,9 @@ pub async fn call(state: &Shared, conversation: &str, name: &str, args: &Value) 
         "meetings" => meetings(state, args).await,
         "meeting_read" => meeting_read(state, args).await,
         "transcribe_audio" => transcribe_audio(state, args).await,
+        "meeting_show" | "meeting_voices" | "meeting_name" | "meeting_join" | "meeting_undo" | "meeting_play" | "meeting_people" | "meeting_summary" | "voice_rename" | "voice_forget" => {
+            meeting_tools::call(state, name, args).await
+        }
         "read_document" => read_document(state, args).await,
         "document_pages" => document_pages(args).await,
         "search" => search(state, args, false).await,
@@ -422,16 +441,7 @@ fn part(text: &str, offset: usize) -> (String, Option<usize>) {
 
 async fn meeting_read(state: &Shared, args: &Value) -> AppResult<Value> {
     let recording = core(state, "meetings.recording", json!({})).await?;
-    let id = match opt_arg::<String>(args, "id")? {
-        Some(id) => id,
-        None => match recording.as_str() {
-            Some(id) => id.to_string(),
-            None => core(state, "meetings.list", json!({})).await?[0]["id"]
-                .as_str()
-                .map(str::to_string)
-                .ok_or_else(|| AppError::new("Aucune réunion enregistrée ni importée."))?,
-        },
-    };
+    let id = meeting_tools::wanted(state, args).await?;
     let meeting = core(state, "meetings.get", json!({ "id": id })).await?;
     let transcript = core(state, "meetings.transcript", json!({ "id": id })).await?;
     let offset = opt_arg::<usize>(args, "offset")?.unwrap_or(0);
@@ -706,5 +716,6 @@ async fn jobs(state: &Shared, args: &Value) -> AppResult<Value> {
     core(state, "jobs.list", request).await
 }
 
+mod meeting_tools;
 #[cfg(test)]
 mod tests;

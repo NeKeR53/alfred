@@ -250,6 +250,10 @@ pub struct Pill {
     plan: Option<String>,
     /// Ce que la pastille dit de l’écoute d’une réunion.
     hearing: Option<hearing::Note>,
+    /// La réunion qui s’enregistre : son signe reste à côté de l’icône, du premier au dernier moment.
+    recording: Option<hearing::Recording>,
+    /// La réunion montrée en grand, au centre de l’écran.
+    meeting: Option<hearing::Big>,
     /// Accord irréversible parti : son geste se joue quand l’action est faite (question, ce que dit Alfred).
     awaited: Option<(String, Option<String>)>,
     /// Accord annulable en attente de son délai : identifiant (celui de la question), réponse à envoyer.
@@ -341,6 +345,12 @@ pub struct View {
     /// « J’ouvre le micro », « J’écoute la réunion » ou « L’écoute n’a pas démarré », à dire maintenant.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hearing: Option<String>,
+    /// La réunion qui s’enregistre. Son signe est toujours à l’écran, avec « Arrêter ».
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recording: Option<hearing::Recording>,
+    /// La réunion montrée en grand, au centre de l’écran.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub meeting: Option<hearing::Big>,
     pub shortcut: String,
     /// Dictée mains libres (AP-34) : le micro reste ouvert sans tenir la touche.
     pub hands_free: bool,
@@ -431,6 +441,9 @@ impl Pill {
             }),
             plan: self.plan.clone().filter(|_| self.thinks()),
             hearing: self.hearing_text(),
+            recording: self.recording.clone(),
+            // Le contenu préparé par un agent passe devant ; la réunion revient quand il se ferme.
+            meeting: self.meeting.clone().filter(|_| self.preview.is_none()),
             shortcut: shortcut.to_string(),
             hands_free: self.is_hands_free(),
             agents: self.shows_agents(),
@@ -604,7 +617,7 @@ impl Pill {
     /// Fenêtres voulues : (pastille, calque). La pastille reste, nette, par-dessus le calque (AP-90). Rien à montrer :
     /// il ne reste que l’icône.
     pub fn windows(&self) -> (bool, bool) {
-        (self.speaks() || self.agents != Agents::Closed || self.hover, self.preview.is_some())
+        (self.speaks() || self.agents != Agents::Closed || self.hover || self.recording.is_some(), self.preview.is_some() || self.meeting.is_some())
     }
 
     /// Ce que l’icône montre. `works` : un travail de fond ; `listens` : seulement une écoute de réunion.
@@ -681,7 +694,7 @@ impl Pill {
         self.hover = false;
         if matches!(self.phase, Phase::Report { .. } | Phase::Failed { .. }) && !self.opened {
             self.opened = true;
-        } else if self.speaks() || self.agents != Agents::Closed || self.preview.is_some() {
+        } else if self.speaks() || self.agents != Agents::Closed || self.preview.is_some() || self.meeting.is_some() {
             self.dismiss();
         } else if self.open_news() {
         } else if self.waiting() > 0 {
@@ -805,14 +818,18 @@ impl Pill {
         self.done = None;
         self.heard();
         self.close_preview();
+        self.meeting = None;
         self.phase = Phase::Closed;
     }
 
-    /// Échap devant des contenus : d’abord ce qu’on dit ou écrit à leur sujet, puis les contenus (AP-90).
+    /// Échap devant des contenus : d’abord ce qu’on dit ou écrit à leur sujet, puis les contenus (AP-90), puis la
+    /// réunion en grand.
     fn step_back(&mut self) {
-        if self.preview.is_some() && self.phase != Phase::Closed {
+        if (self.preview.is_some() || self.meeting.is_some()) && self.phase != Phase::Closed {
             self.dismissed = Some(self.generation);
             self.phase = Phase::Closed;
+        } else if self.preview.is_some() && self.meeting.is_some() {
+            self.close_preview();
         } else {
             self.dismiss();
         }
@@ -1722,6 +1739,8 @@ fn on_talk(state: &Arc<AppState>, slot: shortcut::Slot, pressed: bool) {
         shortcut::Gesture::Start => {
             // La conversation vocale ou la réponse en réunion laisse la place à la dictée.
             stop_running();
+            // Dès l’appui, avant même que le micro d’Alfred s’ouvre : la réunion en cours n’écrit pas ces mots.
+            crate::meetings::alfred::dictation(true);
             {
                 let mut pill = pill();
                 pill.dictated_by = slot;
@@ -1736,6 +1755,7 @@ fn on_talk(state: &Arc<AppState>, slot: shortcut::Slot, pressed: bool) {
                 let _voice = voice_lock().lock().await;
                 wait_until_free().await;
                 if let Err(error) = crate::voice::listen_start(&state, crate::voice::PILL_OWNER).await {
+                    crate::meetings::alfred::dictation(false);
                     let generation = pill().generation;
                     pill().failed(generation, None, &error.message, None);
                     publish(&state, false);
@@ -2887,6 +2907,18 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
                 }
             }
             crate::voice::reply::stop().await;
+            Effect::None
+        }
+        // La réunion en grand, au centre de l’écran ; sans réunion, elle se ferme.
+        "pill.meeting" => {
+            let view = opt_arg::<hearing::Part>(args, "view")?;
+            let shown = match opt_arg::<String>(args, "id")? {
+                Some(id) => pill().enlarge(&id, view),
+                None => pill().reduce(None),
+            };
+            if !shown {
+                return Ok(view_value());
+            }
             Effect::None
         }
         // L’accord pour l’action d’un contenu, donné dans la bulle (AP-104).

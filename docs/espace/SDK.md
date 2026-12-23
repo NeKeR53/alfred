@@ -2097,7 +2097,7 @@ meetings.remove(id): Promise<void>;                    // le dossier de la réun
 meetings.diarize(id): Promise<MeetingInfo>;            // relance la séparation des voix
 meetings.setParticipants(id, count: number | null): Promise<MeetingDetail>; // au plus `count` voix ; une réunion prête est séparée de nouveau
 meetings.setPeople(id, people: string[]): Promise<MeetingDetail>; // voix des personnes présentes ([] : rien de dit) ; idem
-meetings.nameSpeaker(id, speaker, name, remember = true): Promise<MeetingDetail>; // `remember` : reconnaître cette voix ensuite
+meetings.nameSpeaker(id, speaker, name, remember = false): Promise<MeetingDetail>; // `remember` : reconnaître cette voix ensuite, si l’utilisateur l’accepte
 meetings.audio(id, startMs, endMs): Promise<VoiceSample>; // réécouter : une tranche du son, 60 s au plus ; lire la suivante en avance, au clic seulement
 meetings.voiceSample(id, speaker): Promise<VoiceSample>; // ~6 s de sa voix ; playVoiceSample(sample) la joue (sur un clic)
 meetings.voices(): Promise<KnownVoice[]>;               // voix connues, par nom
