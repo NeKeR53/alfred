@@ -41,5 +41,9 @@ fn main() {
     if std::env::args_os().nth(1).is_some_and(|flag| flag == alfred_lib::DIARIZE_WORKER_FLAG) {
         std::process::exit(alfred_lib::diarize_worker_main(std::env::args_os().skip(2).collect()));
     }
+    #[cfg(feature = "verify")]
+    if std::env::args_os().nth(1).is_some_and(|flag| flag == "--banc") {
+        return alfred_lib::banc_main(std::env::args_os().nth(2).expect("dossier du banc").into());
+    }
     alfred_lib::run();
 }

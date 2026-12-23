@@ -42,8 +42,8 @@ pub fn report() -> Value {
     json!({ "marks": marks, "counts": counts })
 }
 
-#[cfg(test)]
-mod tests {
+#[cfg(feature = "verify")]
+pub mod base {
     use std::path::Path;
     use std::time::Instant;
 
@@ -128,12 +128,10 @@ mod tests {
         repeat(&format!("{label} : ouverture et fermeture entières"), times, || drop(space_db::open(space).unwrap()));
     }
 
-    #[test]
-    #[ignore = "banc de la CI Windows"]
-    fn banc_base() {
+    /// `alfred --banc <dossier>` : le dossier doit être neuf.
+    pub fn run(root: &Path) {
         for count in [10, 40] {
-            let dir = tempfile::tempdir().unwrap();
-            let space = space(dir.path(), count);
+            let space = space(&root.join(count.to_string()), count);
             let label = |text: &str| format!("{count} modules : {text}");
             let select = "SELECT id, titre, fait FROM banc0_notes WHERE fait = 1 ORDER BY id DESC LIMIT 50";
             opening(&space, &label("base au repos"), 300);

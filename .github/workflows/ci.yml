@@ -128,7 +128,6 @@ jobs:
           CARGO_PROFILE_RELEASE_LTO: "off"
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
         run: |
-          cargo test --release --manifest-path src-tauri/Cargo.toml --lib --no-run
           cargo build --release --manifest-path src-tauri/Cargo.toml --features verify,custom-protocol
           ls src-tauri/target/release | head -80
 
@@ -141,10 +140,11 @@ jobs:
           Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`n0.0.0.0 huggingface.co`n0.0.0.0 cdn-lfs.huggingface.co"
 
       - name: Base et manifestes
-        env:
-          CARGO_PROFILE_RELEASE_LTO: "off"
-          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
-        run: cargo test --release --manifest-path src-tauri/Cargo.toml --lib banc::tests::banc_base -- --exact --ignored --nocapture --test-threads=1
+        timeout-minutes: 15
+        run: |
+          cp -n src-tauri/transcribe-libs/*.dll src-tauri/target/release/ || true
+          src-tauri/target/release/alfred.exe --banc "$RUNNER_TEMP/banc" 2>&1 | tee base.txt
+          test "$(grep -c '^BANC' base.txt)" -gt 50
 
       - name: Démarrage et repos
         if: ${{ !cancelled() }}

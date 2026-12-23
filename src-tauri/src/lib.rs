@@ -326,6 +326,11 @@ pub fn cli_main(args: Vec<String>) -> i32 {
     agent_cli::main(args)
 }
 
+#[cfg(feature = "verify")]
+pub fn banc_main(dir: std::path::PathBuf) {
+    banc::base::run(&dir);
+}
+
 pub fn run() {
     banc::mark("programme lancé");
     tauri::Builder::default()
