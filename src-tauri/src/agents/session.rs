@@ -831,6 +831,12 @@ pub fn answer_own(approval: &str, option: &str) {
     }
 }
 
+/// La carte `approval` attend-elle sa réponse ? Pour les essais.
+#[cfg(test)]
+pub fn own_waits(approval: &str) -> bool {
+    own_approvals().lock().is_ok_and(|pending| pending.contains_key(approval))
+}
+
 fn sessions() -> &'static Mutex<HashMap<String, Arc<Entry>>> {
     static SESSIONS: OnceLock<Mutex<HashMap<String, Arc<Entry>>>> = OnceLock::new();
     SESSIONS.get_or_init(|| Mutex::new(HashMap::new()))

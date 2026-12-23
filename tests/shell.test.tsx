@@ -177,6 +177,8 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   await user.click(await within(nav()).findByRole("button", { name: "Suivi" }));
   expect(await within(settings).findByRole("heading", { level: 1, name: "Suivi" })).toBeVisible();
   await user.clear(within(nav()).getByRole("searchbox"));
+  // Le titre de la fiche s’affiche avant son contenu, qui se charge à la première ouverture.
+  await within(settings).findAllByText("Préférences du suivi");
   await pressRowAction(user, "Préférences du suivi", "Ouvrir");
   expect(await within(settings).findByTitle("Préférences du suivi")).toBeInTheDocument();
   await user.click(within(settings).getByRole("button", { name: "Suivi" }));

@@ -2,7 +2,7 @@
  * La voix dans l’application entière (AP-11) : une demande dictée part comme un message, avec la consigne « Demande
  * vocale » ; à la fin du tour, Alfred dit seulement l’utile (un résumé sûr), jamais toute sa réponse ni ce qu’il a
  * écrit en chemin. Une demande tapée n’est pas lue. La phrase de `alfred say` et une voix qui ne répond jamais :
- * `voiceSay.test.tsx`.
+ * `voiceSay.test.tsx` et `voiceHang.test.tsx`.
  */
 import "./support/dom";
 import { waitFor } from "@testing-library/react";
