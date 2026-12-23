@@ -144,7 +144,7 @@ export function PillWindow() {
   }, [accent]);
 
   const team = teamOf(activities, roster, labels.name);
-  const agents = agentsOf(team, labels);
+  const agents = agentsOf(team, labels, view.sent?.agent);
   const count = agents.length;
   useEffect(() => {
     setHomeAgents(count).catch((error: unknown) => console.warn("Agents en ligne non dits :", error));

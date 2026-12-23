@@ -321,6 +321,11 @@ pub struct Pill {
     made: Option<lessons::Made>,
     /// Phrases à apprendre.
     lessons: Vec<lessons::Lesson>,
+    /// Gestes à noter dans le journal de l’aiguilleur : le fil d’Alfred les montre (AP-120).
+    noted: Vec<lessons::Noted>,
+    /// Alfred mène lui-même la demande en cours. Faux pendant que Laya lit, pour un geste, et quand un autre agent l’a :
+    /// son anneau ne tourne pas (AP-120).
+    took: bool,
     /// Une dictée finie se transcrit : ses mots peuvent encore retenir l’accord qui attend (AP-111).
     transcribing: bool,
     /// Contenus annoncés, les plus récents en dernier (AP-113).
@@ -400,6 +405,8 @@ pub struct View {
     /// Les mots de la demande en cours et l’agent qui l’a reçue, tant qu’elle attend sa réponse (AP-91).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sent: Option<SentView>,
+    /// Alfred a pris la demande et y réfléchit (AP-120).
+    pub thinks: bool,
     /// Étape en cours du plan de l’agent, pendant qu’il réfléchit.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plan: Option<String>,
@@ -503,7 +510,8 @@ impl Pill {
                     _ => None,
                 },
             }),
-            plan: self.plan.clone().filter(|_| self.thinks()),
+            thinks: self.reflects(),
+            plan: self.plan.clone().filter(|_| self.reflects()),
             hearing: self.hearing_text(),
             recording: self.recording.clone(),
             // Le contenu préparé par un agent passe devant ; la réunion revient quand il se ferme.
@@ -553,9 +561,32 @@ impl Pill {
         generation == self.generation && self.dismissed != Some(generation)
     }
 
-    /// L’agent travaille à la demande en cours.
+    /// Une demande est en cours : Laya la lit, ou un agent y travaille.
     fn thinks(&self) -> bool {
         matches!(self.phase, Phase::Thinking | Phase::Live { stage: live::Stage::Thinking, .. })
+    }
+
+    /// Alfred y réfléchit lui-même : son anneau tourne.
+    fn reflects(&self) -> bool {
+        self.took && self.thinks()
+    }
+
+    /// Alfred prend la demande, que Laya n’a confiée à personne. `live` : dite dans la conversation en continu. `true` :
+    /// ce que montre la pastille change.
+    fn takes(&mut self, generation: u64, live: bool) -> bool {
+        let current = if live { matches!(self.phase, Phase::Live { .. }) } else { self.phase == Phase::Thinking };
+        if !current || !self.waits_for(generation) || self.took {
+            return false;
+        }
+        self.took = true;
+        self.thinks()
+    }
+
+    /// Alfred a confié le travail : il attend le compte rendu, au repos. `true` : ce que montre la pastille change.
+    fn entrusts(&mut self) -> bool {
+        let thought = self.reflects();
+        self.took = false;
+        self.hand_over() || thought
     }
 
     /// La demande dont les mots se montrent : Alfred y réfléchit, ou un agent l’a reçue.
@@ -596,6 +627,7 @@ impl Pill {
         if self.phase == Phase::Closed {
             self.phase = Phase::Thinking;
         }
+        self.took = true;
     }
 
     /// Alfred confie à un agent la demande qu’il a reprise : la flèche suit. `true` : ce que montre la pastille change.
@@ -669,7 +701,7 @@ impl Pill {
         (self.speaks() || self.agents != Agents::Closed || self.hover || self.recording.is_some(), self.preview.is_some() || self.meeting.is_some())
     }
 
-    /// Ce que l’icône montre. `works` : Alfred travaille lui-même ; `listens` : seulement une écoute de réunion. Une demande
+    /// Ce que l’icône montre. Pendant que Laya lit, rien ne tourne (AP-120). `works` : Alfred travaille lui-même ; `listens` : seulement une écoute de réunion. Une demande
     /// confiée à un agent ne la fait pas tourner (AP-115).
     fn look(&self, works: bool, listens: bool, muted: bool) -> icon::Look {
         let tells = matches!(
@@ -678,7 +710,7 @@ impl Pill {
         );
         if tells || self.done.is_some() || !self.unread.is_empty() || self.waiting() > 0 {
             icon::Look::Told
-        } else if self.thinks() || works {
+        } else if self.reflects() || works {
             icon::Look::Working
         } else if listens {
             icon::Look::Listening
@@ -840,6 +872,7 @@ impl Pill {
         self.card_hidden = news;
         self.agents = Agents::Closed;
         self.opened = false;
+        self.took = false;
         self.phase = Phase::Listening;
     }
 
@@ -942,6 +975,7 @@ impl Pill {
         self.plan = None;
         self.asked = None;
         self.sent = None;
+        self.took = false;
         if let Some(effect) = self.corrects_name(&text) {
             return effect;
         }
@@ -1171,6 +1205,7 @@ impl Pill {
             return Effect::Approval { id: approval.id.clone(), option };
         }
         self.answering.insert(question.id.clone());
+        self.took = false;
         self.phase = Phase::Thinking;
         leaves(question, answer)
     }
@@ -1264,6 +1299,7 @@ impl Pill {
         match self.pending_undo.take() {
             Some((pending, question, answer)) if pending == id => {
                 if matches!(&self.phase, Phase::Confirmed { undo: Some(undo), .. } if undo.id == id) {
+                    self.took = false;
                     self.phase = if prepared::of(&question, &answer).is_some() { Phase::Thinking } else { Phase::Closed };
                 }
                 leaves(question, answer)
@@ -1698,11 +1734,11 @@ fn persist_questions(kept: Value) {
 /// encore dans ce tour se montre quand même.
 fn work_entrusted(conversation: &str) {
     let Some(state) = shared() else { return };
-    let ours = pill().phase == Phase::Thinking && pill_conversation(&state).is_ok_and(|id| id == conversation);
+    let ours = pill().thinks() && pill_conversation(&state).is_ok_and(|id| id == conversation);
     if !ours {
         return;
     }
-    let changed = pill().hand_over();
+    let changed = pill().entrusts();
     if changed {
         publish(&state, false);
     }
@@ -1994,6 +2030,7 @@ fn send_dictation(state: &Arc<AppState>) {
         if pill.phase != Phase::Listening {
             return;
         }
+        pill.took = false;
         pill.phase = Phase::Thinking;
         pill.transcribing = true;
     }
@@ -2462,6 +2499,10 @@ async fn send_to_alfred(
             given_back(state, generation, &text);
         }
     }
+    // Un autre agent avait posé la question : c’est lui qui tourne, pas Alfred (AP-120).
+    if (pastille || crate::blocking::run(|| other_leader(state, &conversation)).is_none()) && pill().takes(generation, false) {
+        publish(state, false);
+    }
     let asked = text.clone();
     let answer = ask_agent(state, turn, &conversation, pastille, text, contexts, said, None).await;
     if let Some(request) = &request {
@@ -2785,6 +2826,9 @@ pub(crate) async fn live_send(
     if let Some(request) = &request {
         contexts.extend(request.taken(state, &turn, &conversation, &text, started));
     }
+    if pill().takes(generation, true) {
+        publish(state, false);
+    }
     // À part : la conversation vocale peut finir avant ce tour, et le choix d’Alfred s’apprend quand même.
     let (answered, answer) = tokio::sync::oneshot::channel();
     {
@@ -2839,6 +2883,10 @@ fn live_show(state: &AppState, stage: live::Stage, text: Option<&str>) {
             pill.dismissed = None;
             pill.card_hidden = false;
             pill.agents = Agents::Closed;
+        }
+        // Une phrase finit : Laya la lit d’abord, Alfred ne réfléchit pas encore (AP-120).
+        if stage == live::Stage::Thinking {
+            pill.took = false;
         }
         pill.phase = Phase::Live { stage, text: text.map(str::to_string) };
     }
@@ -3353,7 +3401,7 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
                     let mut pill = pill();
                     let changed = pill.plan != plan;
                     pill.plan = plan;
-                    changed && pill.thinks()
+                    changed && pill.reflects()
                 };
                 if changed {
                     publish(state, false);
@@ -3629,7 +3677,7 @@ mod tests {
         assert_eq!(pill.windows(), (true, false));
         pill.route("Trie mes tickets");
         assert_eq!((pill.phase.clone(), pill.windows()), (Phase::Thinking, (false, false)));
-        assert_eq!(pill.look(false, false, false), icon::Look::Working);
+        assert_eq!(pill.look(false, false, false), icon::Look::Rest, "Laya lit : Alfred ne réfléchit pas (AP-120)");
         // Confiée à Mails : il le dit une fois, puis se repose. Le survol dit encore qui s’en occupe (AP-115).
         pill.hand_to(pill.generation, "Trie mes tickets", "mails", "Mails");
         assert_eq!((pill.windows(), pill.passing()), ((true, false), Some((Passing::Sent, BRIEF_MS))));
@@ -3763,6 +3811,59 @@ mod tests {
     }
 
     /// AP-103 : au repos, le clic montre les agents ; le survol n’ouvre rien si Alfred n’a rien à dire.
+    /// AP-120 : l’anneau d’Alfred ne part que quand Alfred prend vraiment la demande.
+    #[test]
+    fn the_ring_turns_only_once_alfred_has_the_request() {
+        let turns = |pill: &Pill| {
+            assert_eq!(pill.view("").thinks, pill.look(false, false, false) == icon::Look::Working);
+            pill.view("").thinks
+        };
+        let asked = || {
+            let mut pill = Pill::default();
+            pill.start_listening();
+            pill.route("Trie mes tickets");
+            pill
+        };
+        // Laya hésite : Alfred la prend, une seule fois. Il confie : il attend, au repos.
+        let mut pill = asked();
+        let generation = pill.generation;
+        assert!(!turns(&pill));
+        assert!(pill.takes(generation, false) && turns(&pill));
+        assert!(!pill.takes(generation, false), "rien à redessiner");
+        assert!(pill.entrusts() && !turns(&pill));
+        // Laya confie : jamais un tour d’anneau. L’agent la rend : Alfred la prend.
+        let mut pill = asked();
+        pill.hand_to(generation, "Trie mes tickets", "mails", "Mails");
+        assert!(!pill.takes(generation, false) && !turns(&pill));
+        pill.give_back(generation, "Trie mes tickets");
+        assert!(turns(&pill));
+        // Une autre demande est partie depuis : l’ancienne n’allume rien.
+        pill.start_listening();
+        assert!(!turns(&pill));
+        pill.route("Et mes mails ?");
+        assert!(!pill.takes(generation, false) && !turns(&pill));
+
+        // Un geste : la réponse part à l’agent qui demandait, Alfred ne bouge pas.
+        let mut pill = Pill::default();
+        let asked = question(json!({ "question": "Quel jour ?", "choices": ["Mardi", "Jeudi"] }), "fil-agenda");
+        pill.enqueue(asked.clone()).unwrap();
+        pill.answer(&asked.id, Answer::Choice(asked.choices[1].id.clone()));
+        assert_eq!((pill.phase.clone(), turns(&pill)), (Phase::Thinking, false));
+
+        // En continu : Laya lit chaque phrase d’abord.
+        let mut pill = Pill::default();
+        let thinking = || Phase::Live { stage: live::Stage::Thinking, text: Some("Lis mes mails".into()) };
+        pill.phase = thinking();
+        assert!(!turns(&pill));
+        assert!(!pill.takes(pill.generation, false), "une demande d’avant ne prend pas la conversation");
+        assert!(pill.takes(pill.generation, true) && turns(&pill));
+        pill.phase = Phase::Live { stage: live::Stage::Speaking, text: None };
+        assert!(!turns(&pill));
+        pill.phase = thinking();
+        assert!(pill.entrusts() && !turns(&pill), "confié : la conversation attend, sans réfléchir");
+        assert_eq!(pill.phase, thinking());
+    }
+
     #[test]
     fn a_click_at_rest_shows_the_agents_and_any_word_takes_their_place() {
         let mut pill = Pill::default();
@@ -4211,6 +4312,8 @@ mod tests {
         pill.plan = Some("1/2 · Chercher".into());
         assert_eq!(pill.view("").plan, None);
         pill.phase = Phase::Thinking;
+        assert_eq!(pill.view("").plan, None, "Laya lit, ou un autre agent l’a : ce n’est pas son plan (AP-120)");
+        assert!(pill.takes(generation, false));
         assert_eq!(pill.view("").plan.as_deref(), Some("1/2 · Chercher"));
         // Une réponse d’une demande plus ancienne ne remplace rien ; fermée par Échap, la pastille ne se rouvre pas.
         pill.start_listening();

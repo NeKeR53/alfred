@@ -130,7 +130,15 @@ it("au survol de l’icône, une phrase dit ce que fait Alfred ; un clic vaut un
   act(() => native.emit("pill:state", { ...view, hover: true }));
   await user.click(await screen.findByText("Je vous écoute dès que vous parlez"));
   expect(answers().map((call) => call.command)).toEqual(["pill.icon"]);
-  act(() => native.emit("pill:state", { ...view, hover: true, phase: { kind: "thinking" }, plan: "2/3 · Écrire" }));
+  act(() =>
+    native.emit("pill:state", {
+      ...view,
+      hover: true,
+      phase: { kind: "thinking" },
+      thinks: true,
+      plan: "2/3 · Écrire",
+    }),
+  );
   expect(await screen.findByText("2/3 · Écrire")).toBeInTheDocument();
   // Une nouvelle attend dans l’icône : c’est elle qu’il dit.
   const news = { kind: "report", conversation: "agent:mails", text: "…", title: "Paul attend une réponse" } as const;

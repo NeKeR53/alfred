@@ -407,8 +407,11 @@ it("l’anneau tourne tant qu’Alfred travaille, et s’arrête quand il demand
     "Alfred",
   );
   const at = (patch: Partial<PillView>, team = nobody) => worksNow({ ...CLOSED_VIEW, ...patch }, team);
-  expect(at({ phase: { kind: "thinking" } })).toBe(true);
-  expect(at({ phase: { kind: "live", stage: "thinking" } })).toBe(true);
+  expect(at({ phase: { kind: "thinking" }, thinks: true })).toBe(true);
+  expect(at({ phase: { kind: "live", stage: "thinking" }, thinks: true })).toBe(true);
+  // Laya lit la demande, fait un geste, ou un autre agent l’a : Alfred ne tourne pas (AP-120).
+  expect(at({ phase: { kind: "thinking" }, thinks: false })).toBe(false);
+  expect(at({ phase: { kind: "live", stage: "thinking" }, thinks: false })).toBe(false);
   expect(at({ phase: { kind: "meeting", stage: "searching" } })).toBe(true);
   expect(at({ hover: true }, busy)).toBe(true);
   expect(at({ agents: true }, busy)).toBe(true);
