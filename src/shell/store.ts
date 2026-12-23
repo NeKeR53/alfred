@@ -25,6 +25,18 @@ const RECENT_KEY = "spaces.recent";
 export const START_CACHE_KEY = "alfred.start";
 type StartCache = { info: AppInfo; snapshot: Snapshot };
 
+/** Mode choisi par l’utilisateur, gardé pour les fenêtres flottantes (`features/pill/mode.ts`) ; absent : le système. */
+export const MODE_CACHE_KEY = "alfred.mode";
+
+function keepMode(theme: Theme | null) {
+  try {
+    if (theme) localStorage.setItem(MODE_CACHE_KEY, theme);
+    else localStorage.removeItem(MODE_CACHE_KEY);
+  } catch (error) {
+    console.warn("Mode choisi non gardé pour la pastille :", error);
+  }
+}
+
 function readStartCache(): StartCache | undefined {
   if (isSecondaryWindow()) return undefined;
   let text: string | null;
@@ -373,6 +385,7 @@ export const useShell = create<ShellState>((set, get) => ({
           return;
         const resolved = theme ?? systemTheme();
         applyTheme(resolved, get().snapshot?.accent);
+        keepMode(theme);
         set({ theme: resolved, themeFollowsSystem: theme === null });
       });
       const startedCollapsed = get().sidebarCollapsed;
@@ -580,6 +593,7 @@ export const useShell = create<ShellState>((set, get) => ({
   setTheme(theme) {
     const resolved = theme ?? systemTheme();
     applyTheme(resolved, get().snapshot?.accent);
+    keepMode(theme);
     set({ theme: resolved, themeFollowsSystem: theme === null });
     void keepPreference("appearance.theme", theme, messages().shell.preferences.themeNotSaved);
   },
