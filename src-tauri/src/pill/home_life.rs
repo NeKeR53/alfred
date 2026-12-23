@@ -113,7 +113,7 @@ async fn live(app: AppHandle) {
                 (before, now, follower.log(bar.as_ref(), agents, &found))
             };
             if let Some(line) = line {
-                log::info!("{line}");
+                crate::journal_local::bar_place(&line);
             }
             settle(&app, now, before != now, &mut icon).await;
         }

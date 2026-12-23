@@ -3656,7 +3656,8 @@ bouton Windows à gauche, il faut plutôt que ce soit au milieu. »
 - **Plein écran ou barre masquée** : il part avec elle. **Démarrer ou recherche ouverts** : Windows met la barre devant tout, il
   disparaît le temps du menu (accepté par Alexandre). Toujours sur la barre de l’écran principal.
 - **Barre illisible**, sur un côté, Windows 10, ou lecture de plus de 3 s : près de l’heure. Rien n’entre dans Explorer.
-- **Journal.** À chaque changement, une ligne « Alfred vit… » donne les rectangles lus, le nombre d’agents et le choix.
+- **Journal.** À chaque changement de place, une ligne « Alfred vit… » d’`alfred.log` donne les rectangles lus, le nombre d’agents et
+  le choix. Les applications et les outils d’autres éditeurs n’y ont pas de nom.
 - **Chemin de chargement** (`pill/home_life.rs`). Alfred démarre près de l’heure. La barre se lit sur un fil à part, puis il s’y pose.
   Relecture : dès qu’elle change, sinon toutes les 2 s, ou 10 s sans personne. Réglage éteint : aucune ronde.
 - **La fenêtre** prend toute la largeur de l’écran et ne bouge pas ; la page y fait glisser Alfred. Hors de lui, les clics passent.
