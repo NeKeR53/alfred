@@ -1,0 +1,25 @@
+{
+  "id": "taches",
+  "name": "Tâches",
+  "version": "0.1.0",
+  "description": "Tâches à faire et leur échéance.",
+  "sections": [{ "id": "principal", "label": "Tâches", "icon": "list-checks", "color": "orange" }],
+  "pages": [
+    {
+      "id": "apropos",
+      "title": "À propos",
+      "description": "Ce que contient le module.",
+      "placement": { "kind": "tab", "section": "principal" }
+    }
+  ],
+  "functions": [
+    {
+      "id": "compter-retards",
+      "description": "Compte les tâches en retard : pas faites, échéance passée.",
+      "effect": "read",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "required": ["nombre"], "properties": { "nombre": { "type": "integer" } } },
+      "tests": [{ "name": "Compte les retards", "input": {}, "expect": { "has": ["nombre"] } }]
+    }
+  ]
+}

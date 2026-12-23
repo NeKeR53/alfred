@@ -53,20 +53,19 @@ export default function Apercu() {
   const octets = fichier.data ? Uint8Array.from(atob(fichier.data.data), (c) => c.charCodeAt(0)) : undefined;
   return (
     <Drawer
-      title={fichier.data?.info.name ?? "Présentation"}
+      header={{
+        title: fichier.data?.info.name ?? "Présentation",
+        actions: [
+          { id: "ouvrir", label: "Ouvrir dans PowerPoint", primary: true, onPress: () => files.open(data.fichier) },
+          { id: "refaire", label: "Raccourcir", onPress: () => conversation.send("Raccourcis cette présentation.") },
+        ],
+      }}
       isLoading={fichier.refreshing}
-      actions={[
-        { id: "ouvrir", label: "Ouvrir dans PowerPoint", primary: true, onPress: () => files.open(data.fichier) },
-        { id: "refaire", label: "Raccourcir", onPress: () => conversation.send("Raccourcis cette présentation.") },
-      ]}
-    >
-      <Drawer.Section id="diapositives" title="Diapositives">
-        {octets ? (
-          <DocumentViewer label={fichier.data!.info.name} data={octets} name={fichier.data!.info.name}
-            type={fichier.data!.info.mime} loadPdf={loadPdf} loadOffice={loadOffice} onDownload={() => files.export(data.fichier)} />
-        ) : null}
-      </Drawer.Section>
-    </Drawer>
+      sections={octets && fichier.data ? [{ id: "diapositives", title: "Diapositives", content: (
+        <DocumentViewer label={fichier.data.info.name} data={octets} name={fichier.data.info.name}
+          type={fichier.data.info.mime} loadPdf={loadPdf} loadOffice={loadOffice} onDownload={() => files.export(data.fichier)} />
+      ) }] : undefined}
+    />
   );
 }
 ```

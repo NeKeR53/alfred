@@ -789,17 +789,16 @@ export const lister = () =>
   db.query<Tache>("SELECT * FROM suivi_taches ORDER BY echeance IS NULL, echeance");
 export const lire = async (id: string) =>
   (await db.query<Tache>("SELECT * FROM suivi_taches WHERE id = ?", [id]))[0] ?? null;
-export const enregistrer = (valeurs: Record<string, unknown>, id = crypto.randomUUID()) =>
-  db.execute(
+export const enregistrer = async (valeurs: Record<string, unknown>, id: string = crypto.randomUUID()) => {
+  await db.execute(
     "INSERT INTO suivi_taches (id, titre, etat, echeance, description) VALUES (?, ?, ?, ?, ?) " +
       "ON CONFLICT(id) DO UPDATE SET titre = excluded.titre, etat = excluded.etat, " +
       "echeance = excluded.echeance, description = excluded.description",
     [id, valeurs.titre as string, valeurs.etat as string, (valeurs.echeance as string) || null, (valeurs.description as string) || null],
   );
+};
 export const supprimer = (id: string) => db.execute("DELETE FROM suivi_taches WHERE id = ?", [id]);
 ```
-
-(Vérifier dans SDK.md la forme exacte de `db.query` et `db.execute`.)
 
 ### 14.1 Liste : `modules/suivi/pages/taches.tsx`
 

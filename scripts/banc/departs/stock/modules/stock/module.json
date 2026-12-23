@@ -1,0 +1,33 @@
+{
+  "id": "stock",
+  "name": "Stock",
+  "version": "0.1.0",
+  "description": "Articles de la réserve et leur quantité.",
+  "sections": [{ "id": "principal", "label": "Stock", "icon": "boxes", "color": "red" }],
+  "pages": [
+    {
+      "id": "articles",
+      "title": "Articles",
+      "description": "Quantité restante de chaque article.",
+      "placement": { "kind": "tab", "section": "principal" },
+      "uses": { "functions": ["lister-articles"] }
+    }
+  ],
+  "functions": [
+    {
+      "id": "lister-articles",
+      "description": "Liste les articles et leur quantité.",
+      "effect": "read",
+      "input": { "type": "object", "properties": {} },
+      "output": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["id", "nom", "quantite"],
+          "properties": { "id": { "type": "string" }, "nom": { "type": "string" }, "quantite": { "type": "integer" } }
+        }
+      },
+      "tests": [{ "name": "Liste les articles", "input": {}, "expect": { "nonEmpty": [""] } }]
+    }
+  ]
+}

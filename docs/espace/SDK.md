@@ -334,6 +334,8 @@ import { RefreshCw } from "lucide-react";
 import { useAlfredState } from "@alfred/sdk";
 import { ListPage } from "socle-ui";
 
+interface Ticket { id: string; cle: string; titre: string }
+
 // Module « sprint », avec `"requires": [{ "module": "jira" }]`.
 export default function MesTickets() {
   const tickets = useAlfredState<Ticket[]>("jira/mes-tickets");
@@ -350,7 +352,11 @@ export default function MesTickets() {
     />
   );
 }
+```
 
+Autres abonnements. Comme tout hook, ils s’écrivent en tête du composant, jamais en dehors :
+
+```tsx
 // Seulement le nombre de non-lus : la page ne se redessine que si ce nombre change.
 const nonLus = useAlfredState<Mail[], number>("mail/boite-de-reception", {
   select: (boite) => boite.filter((mail) => !mail.lu).length,
@@ -1388,6 +1394,9 @@ import { db, files, notifyActionError, useAsync, useFileDrop, type FileInfo } fr
 import { Upload } from "lucide-react";
 import { ListPage } from "socle-ui";
 
+interface Document { id: string; nom: string; etat: string; ajout: string }
+const COLONNES = [{ id: "nom", label: "Nom" }, { id: "etat", label: "État" }, { id: "ajout", label: "Ajouté", type: "date" }] as const;
+
 export default function Documents() {
   const documents = useAsync(() => db.query<Document>("SELECT id, nom, etat, ajout FROM docs_documents ORDER BY ajout DESC"), []);
   const ajouter = async (fichiers: FileInfo[]) => {
@@ -1594,6 +1603,7 @@ export default function Recherche() {
   return (
     <Page toolbarAppearance="band" toolbar={<SearchInput label="les notes" onChange={({ text }) => setTexte(text)} />}>
       <List
+        label="Notes trouvées"
         selectionMode="none"
         searchTerms={texte ? texte.split(/\s+/) : undefined}
         items={(trouves.data?.results ?? []).map((resultat) => ({ id: String(resultat.key), title: resultat.snippet }))}
@@ -1635,7 +1645,9 @@ interface ModuleEvent<Payload> { event: string; from: string; payload: Payload; 
 ```ts
 // modules/support : après l’insertion du ticket.
 await events.publish("ticket-cree", { id: lastInsertId, titre });
+```
 
+```ts
 // modules/taches/functions/creer-tache.ts
 import { db, type ModuleEvent } from "@alfred/sdk";
 export default async function ({ payload }: ModuleEvent<{ id: number; titre: string }>) {
@@ -2041,6 +2053,7 @@ export default function GraphePage() {
           <ProgressBar label={suivi.progress.message ?? "Calcul"} value={(suivi.progress.fraction ?? 0) * 100} />
         )}
         <Table
+          label="Arêtes"
           columns={[{ id: "de", label: "De" }, { id: "vers", label: "Vers" }, { id: "poids", label: "Poids", align: "end" }]}
           rows={aretes.map((arete) => ({ id: `${arete.de}-${arete.vers}`, ...arete }))}
         />

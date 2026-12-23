@@ -1,0 +1,15 @@
+{
+  "id": "commandes",
+  "name": "Commandes",
+  "version": "0.1.0",
+  "description": "Commandes des clients de l’atelier.",
+  "sections": [{ "id": "principal", "label": "Commandes", "icon": "package", "color": "blue" }],
+  "pages": [
+    {
+      "id": "apropos",
+      "title": "À propos",
+      "description": "Ce que contient le module.",
+      "placement": { "kind": "tab", "section": "principal" }
+    }
+  ]
+}
