@@ -207,3 +207,27 @@ Un `module.json` inchangé n’est plus rouvert ni analysé. Chaque lecture comp
 changement à la main ou par git se voit à la lecture suivante. Un fichier modifié depuis moins de 3 s n’est jamais gardé.
 La surveillance de l’espace oublie tout à chaque changement. Une relecture entière a lieu au moins chaque minute : c’est la
 seule attente possible, pour un outil sous Windows qui remettrait la même date et la même taille, hors surveillance.
+
+## 6. Mémoire JavaScript, démarrage, reprise d’un agent : mesures (23 décembre 2026)
+
+Mesure seulement. Rien à coder : aucun gain visible à l’écran ni en mémoire. Chantier clos.
+
+**Mémoire JavaScript : pas de fuite trouvée.** Un essai d’endurance sous Windows montrait 16 → 78 Mo en 900 tours. Refait dans
+Chromium sur le Mac, interface de production et faux cœur, sans le pont de Tauri ni WebView2 :
+
+| 900 tours, relevé à la fin | Avant nettoyage | Après nettoyage forcé | Au départ, nettoyé |
+|---|---|---|---|
+| Par des scripts injectés, comme le pilote de l’essai | 29,2 Mo | 14,2 Mo | 14,0 Mo |
+| Même trafic, sans script injecté | 17,0 Mo | 14,2 Mo | 14,0 Mo |
+| Scripts injectés, espace ouvert | 32,5 Mo | 18,6 Mo | 17,4 Mo |
+
+Sans nettoyage forcé en route, la même dent de scie que sous Windows apparaît : 54,8 Mo à 900 tours, 104,6 Mo à 2 700, puis
+14,9 Mo après nettoyage. Ce qui monte est surtout laissé par les scripts du pilote, et le navigateur le reprend plus tard.
+Avant de conclure à une fuite, forcer un nettoyage (`HeapProfiler.collectGarbage`). Pas mesuré : pages de modules ouvertes, WebView2.
+
+**Démarrage** (Mac, version de production, petite base, cinq lancements, relevé par l’essai de stabilité) : serveur prêt en 0,16 à
+0,18 s, premier dessin en 0,40 à 0,44 s, menu en 0,41 à 0,50 s, à 0,1 s près. Pas mesuré : Mac juste allumé, gros espace, Windows.
+
+**Reprise d’un agent** (Mac, faux Claude Code, horloge avancée de 11 min) : 608, 608 et 668 ms après la fermeture de la session,
+contre 416, 487 et 1 315 ms session ouverte. La valeur 1 315 n’est pas expliquée. La part d’Alfred reste donc petite. Pas mesuré : un
+vrai Claude Code, Codex et OpenCode, dont le propre lancement s’ajoute.
