@@ -1,14 +1,18 @@
 /**
- * Les fonctionnalités d’IA d’un module (transcription, recherche par le sens…), sur sa page des Réglages : ce qui les fait
- * tourner, pourquoi, et de quoi le changer. `ai.moduleProviders` et `ai.localModels` se lisent ensemble ; la dernière
- * valeur connue s’affiche d’abord.
+ * « L’IA qu’il utilise », sur la page d’un module : pour chaque travail (transcrire, chercher par le sens…), où il se
+ * fait pour ce module. « Comme partout » suit Réglages › Modèles, « Conseillé » ce que propose le module.
+ *
+ * Chargement : la dernière valeur connue d’abord ; `ai.moduleProviders` et `ai.localModels` se lisent ensemble, sur ce
+ * poste. Aucun appel en ligne avant un geste. La clé d’un service ne passe que dans la fenêtre qui la demande.
  */
-import { useCallback, useEffect, useState } from "react";
-import { Alert, type Setting, type SettingsSection, useOpenForm } from "socle-ui";
-import { messages, useT } from "../../i18n";
+import { Cloud, Laptop, Settings2, Sparkles } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Alert, type PlaceSetting, type SettingPlaceDetail, type SettingsSection, useOpenForm } from "socle-ui";
+import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { onNativeEvent } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
+import { listIcon } from "../../shell/icons";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
 import type { AiSetupStep } from "../setup/api";
@@ -18,56 +22,38 @@ import {
   type ModuleProviders,
   readLocalModels,
   readModuleProviders,
-  testProvider,
+  setModuleProvider,
 } from "./api";
-import { configureModule, describeRecommended } from "./configure";
+import { configureModule } from "./configure";
+import { workIcon } from "./workIcons";
 
-/** Pourquoi un module utilise ce qu’il utilise. */
-function describeStep(step: AiSetupStep): string {
-  const t = messages().aiModels.step;
-  const what =
-    step.provider === "local"
-      ? step.model
-        ? t.localModel(step.model)
-        : t.local
-      : step.provider
-        ? t.modelAt(String(step.model), String(step.host))
-        : step.via === "secret"
-          ? t.secretNone
-          : t.nothing;
-  const why: Record<AiSetupStep["via"], string> = t.why;
-  const reason = why[step.via] ? ` · ${why[step.via]}` : "";
-  const proposed = describeRecommended(step);
-  const note = proposed && step.via !== "recommended" ? t.proposes(proposed) : "";
-  const secret = step.secret && step.provider ? t.secretOnly : "";
-  return `${what}${reason}.${note}${secret}`;
-}
+/** La place choisie pour ce module : la sienne, sinon celle de partout (ou celle que conseille le module). */
+const placeOf = ({ choice }: AiSetupStep) =>
+  choice.mode === "local" ? "here" : choice.mode === "remote" || choice.mode === "publisher" ? "online" : "auto";
 
 export function useModuleFeaturesSection(module: string): SettingsSection {
   const [locals, setLocals] = useLastKnown<LocalModels[] | undefined>("ia/modeles-locaux", undefined);
   const [modules, setModules] = useLastKnown<ModuleProviders["modules"] | undefined>("ia/modules", undefined);
-  const [error, setError] = useState<string>();
-  const [localsError, setLocalsError] = useState<string>();
+  const [errors, setErrors] = useState<{ modules?: string; locals?: string }>({});
+  /** La place demandée, tant que le geste n’est pas fini : y renoncer remontre la vraie. */
+  const [moving, setMoving] = useState<{ capability: string; place: string }>();
   const openForm = useOpenForm();
-  const m = useT().aiModels;
+  const t = useT();
+  const m = t.aiModels;
 
-  const load = useCallback(async () => {
-    // Les modèles d’ici ne servent qu’à la modale : leur panne se dit, sans cacher les lignes.
-    void readLocalModels().then(
-      (known) => {
-        setLocals(known);
-        setLocalsError(undefined);
-      },
-      (failure) => setLocalsError(errorMessage(failure)),
-    );
-    try {
-      setModules(await readModuleProviders());
-      setError(undefined);
-    } catch (failure) {
-      setError(errorMessage(failure));
-    }
-  }, [setLocals, setModules]);
-
+  const load = async () => {
+    const read = async <T,>(name: "modules" | "locals", ask: () => Promise<T>, keep: (value: T) => void) => {
+      let message: string | undefined;
+      try {
+        keep(await ask());
+      } catch (failure) {
+        message = errorMessage(failure);
+      }
+      setErrors((current) => ({ ...current, [name]: message }));
+    };
+    await Promise.all([read("modules", readModuleProviders, setModules), read("locals", readLocalModels, setLocals)]);
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: lu une fois à l’ouverture ; le cœur annonce la suite.
   useEffect(() => {
     void load();
     const stops = [
@@ -81,70 +67,99 @@ export function useModuleFeaturesSection(module: string): SettingsSection {
     return () => {
       for (const stop of stops) stop?.();
     };
-  }, [load]);
-
-  /** Une action des modales : l’échec se dit en message, puis tout se relit. */
-  const run = (work: () => Promise<unknown>, failure: string) => {
-    void work()
-      .catch((refusal) => notify({ title: failure, description: errorMessage(refusal), tone: "error" }))
-      .finally(load);
-  };
-
-  const test = (step: AiSetupStep) =>
-    run(async () => {
-      const result = await testProvider({ capability: step.capability, module: step.module });
-      notify({
-        title: result.ok ? m.testOk : m.testUnexpected,
-        description: result.message,
-        tone: result.ok ? "success" : "error",
-      });
-    }, m.testFailed);
+  }, []);
 
   const own = modules?.find((candidate) => candidate.module === module);
+  const run = (work: () => Promise<unknown>) =>
+    work()
+      .catch((failure) => notify({ title: m.moduleNotSaved, description: errorMessage(failure), tone: "error" }))
+      .then(load);
+  const configure = (step: AiSetupStep) =>
+    configureModule(
+      openForm,
+      step,
+      own?.name ?? module,
+      locals?.find((local) => local.capability === step.capability),
+    );
+  const move = (step: AiSetupStep, place: string) => {
+    const { baseUrl, model } = step.choice;
+    if (place === "online" && !(baseUrl && model)) return configure(step);
+    return setModuleProvider({
+      module,
+      capability: step.capability,
+      ...(place === "auto"
+        ? { mode: "auto" }
+        : place === "here"
+          ? { mode: "local" }
+          : { mode: "remote", remote: { baseUrl, model } }),
+    });
+  };
+
+  const detailOf = (step: AiSetupStep): SettingPlaceDetail => {
+    const open = () => void run(() => configure(step));
+    if (step.state !== "ready" || !step.model)
+      return {
+        type: "action",
+        action: {
+          id: "configure",
+          label: step.state === "ready" ? m.moduleOther : m.moduleFinish,
+          icon: listIcon(Settings2),
+          onPress: open,
+        },
+      };
+    return {
+      type: "menu",
+      menu: {
+        id: "model",
+        label: m.place.model,
+        value: step.model,
+        options: [{ id: step.model, label: step.model, ...(step.host ? { meta: step.host } : {}) }],
+        onChange: () => undefined,
+        footerAction: { label: m.moduleOther, onPress: open },
+      },
+    };
+  };
+
   return {
     id: "modules",
     title: m.moduleFeaturesTitle,
-    statusColumn: true,
-    isLoading: !modules && !error,
+    isLoading: !modules && !errors.modules,
     settings: (own?.steps ?? []).map(
-      (step): Setting => ({
+      (step): PlaceSetting => ({
         id: `module-${module}-${step.capability}`,
-        type: "item",
+        type: "place",
         label: step.label,
-        description: describeStep(step),
-        tags: [
-          step.state === "ready"
-            ? { label: m.tags.ready, tone: "success" }
-            : { label: step.optional ? m.tags.optional : m.tags.toConfigure, tone: "warning" },
-        ],
-        actions: [
+        icon: workIcon(step.capability),
+        ...(step.state === "ready"
+          ? {}
+          : { description: step.via === "secret" ? m.step.secretNone : step.optional ? m.tags.optional : undefined }),
+        value: moving?.capability === step.capability ? moving.place : placeOf(step),
+        places: [
           {
-            id: "configure",
-            label: m.configureAction,
-            onPress: () =>
-              run(
-                () =>
-                  configureModule(
-                    openForm,
-                    step,
-                    own?.name ?? module,
-                    locals?.find((local) => local.capability === step.capability),
-                  ),
-                m.moduleNotSaved,
-              ),
+            id: "auto",
+            label: step.recommended && step.choice.mode !== "capability" ? m.moduleAdvised : m.moduleEverywhere,
+            icon: listIcon(Sparkles),
           },
-          ...(step.provider && step.provider !== "local"
-            ? [{ id: "test", label: m.test, onPress: () => test(step) }]
+          ...(step.localReady || step.localInstallable || placeOf(step) === "here"
+            ? [{ id: "here", label: m.place.here, icon: listIcon(Laptop) }]
             : []),
+          { id: "online", label: m.place.online, icon: listIcon(Cloud) },
         ],
+        onChange: (place) => {
+          setMoving({ capability: step.capability, place });
+          void run(() => move(step, place)).finally(() => setMoving(undefined));
+        },
+        detail: detailOf(step),
       }),
     ),
-    emptyMessage: m.moduleFeaturesEmpty,
-    content:
-      error || localsError ? (
-        <Alert tone="danger" title={error ? m.modulesReadFailed : m.localStateFailed}>
-          {error ?? localsError}
-        </Alert>
-      ) : undefined,
+    ...(errors.modules || errors.locals
+      ? {
+          content: (
+            <Alert tone="danger" title={errors.modules ? m.modulesReadFailed : m.localStateFailed}>
+              {errors.modules ?? errors.locals}
+            </Alert>
+          ),
+        }
+      : {}),
   };
 }

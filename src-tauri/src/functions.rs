@@ -432,6 +432,18 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             state.emit(crate::permissions::GRANTS_CHANGED, Value::Null);
             Ok(Value::Null)
         })(),
+        // Réglages › Accès : « Annuler », juste après un retrait.
+        "grants.restore" => (|| {
+            let subject: String = arg(args, "subject")?;
+            let resource: String = arg(args, "resource")?;
+            let space = space_key(state)?;
+            {
+                let db = db(state)?;
+                app_db::grant(&db, &space, &subject, &resource)?;
+            }
+            state.emit(crate::permissions::GRANTS_CHANGED, Value::Null);
+            Ok(Value::Null)
+        })(),
         _ => return None,
     })
 }

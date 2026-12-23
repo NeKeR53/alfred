@@ -16,11 +16,11 @@ import {
   type TableColumn,
   useConfirm,
 } from "socle-ui";
-import { type AlfredMessages, messages, useT } from "../../i18n";
+import { type AlfredMessages, useT } from "../../i18n";
 import { formatNumber, formatDate as formatWith } from "../../i18n/format";
 import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent } from "../../lib/native";
-import type { Commit, ResolvedPage, Snapshot } from "../../lib/types";
+import type { Commit, Snapshot } from "../../lib/types";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
@@ -47,55 +47,6 @@ function fileManager(t: AlfredMessages, platform: string | undefined): string {
   if (platform === "macos") return t.space.fileManager.macos;
   if (platform === "windows") return t.space.fileManager.windows;
   return t.space.fileManager.other;
-}
-
-function allPages(snapshot: Snapshot): ResolvedPage[] {
-  const pages = [...snapshot.sections.flatMap((section) => section.pages), ...snapshot.settingsPages];
-  return [...pages, ...pages.flatMap((page) => (page.panel ? [page.panel] : []))];
-}
-
-function moduleName(snapshot: Snapshot | null | undefined, id: string): string {
-  return snapshot?.modules.find((module) => module.id === id)?.name ?? id;
-}
-
-/** Rend lisible le demandeur d’un accès : une page (ou son panneau) ou les fonctions d’un module. */
-export function describeSubject(subject: string, snapshot: Snapshot | null | undefined): string {
-  const t = messages().space;
-  const [kind, ...rest] = subject.split(":");
-  const reference = rest.join(":");
-  const [module, item] = reference.split("/");
-  if (kind === "page") {
-    const page = snapshot ? allPages(snapshot).find((candidate) => candidate.reference === reference) : undefined;
-    return t.page(page?.title ?? item ?? reference, moduleName(snapshot, module));
-  }
-  if (kind === "function") {
-    if (!item || item === "*") return t.moduleFunctions(moduleName(snapshot, module));
-    return t.moduleFunction(item, moduleName(snapshot, module));
-  }
-  return subject;
-}
-
-/** Rend lisible la ressource accordée : un client ou une fonction d’un autre module. */
-export function describeResource(resource: string, snapshot: Snapshot | null | undefined): string {
-  const t = messages().space;
-  const [kind, ...rest] = resource.split(":");
-  const reference = rest.join(":");
-  if (kind === "client") {
-    const client = snapshot?.modules
-      .flatMap((module) => module.clients)
-      .find((candidate) => candidate.id === reference);
-    return t.client(client?.label ?? reference);
-  }
-  if (kind === "function") {
-    const [module, item] = reference.split("/");
-    return t.moduleFunction(item ?? reference, moduleName(snapshot, module));
-  }
-  if (kind === "command") return t.program(reference);
-  if (kind === "event") {
-    const [module, item] = reference.split("/");
-    return t.moduleEvent(item ?? reference, moduleName(snapshot, module));
-  }
-  return resource;
 }
 
 /**

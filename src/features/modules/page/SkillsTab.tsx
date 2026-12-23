@@ -1,26 +1,54 @@
 /**
- * Onglet Dépendances de la page Création (recette « Liste et fiche ») : APM (sa version, dans la description), puis
- * tous les skills, une ligne chacun, qu’un module les apporte ou non ; chacun se retire depuis sa ligne : ceux de l’espace
- * (dont ceux livrés par un module ou posés par APM), ceux que les harnais trouvent sur le poste, et ceux disponibles
- * dans les marketplaces de skills ajoutés. L’interrupteur « Actif » active un skill de l’espace, installe puis active
- * un skill disponible, et reste grisé pour un skill du poste (à importer d’abord). Désactiver ne désinstalle pas ;
- * « Retirer » désinstalle. La fiche est dans le panneau de détail (SKILL.md, fichiers, état).
+ * Réglages › Skills, en trois onglets : ceux de l’espace, ceux de l’ordinateur, ceux que proposent les sources. Une
+ * ligne par skill, et sa fenêtre pour le lire. Mettre un skill à l’arrêt ne le retire pas.
  *
  * Chemin de chargement : la liste vient de `useSkills` (une commande locale, lue au premier affichage puis à chaque
- * changement) ; les skills disponibles s’y ajoutent quand le catalogue d’APM arrive (son cache, réseau seulement s’il
- * manque) ; un marketplace injoignable laisse la liste des skills de l’espace telle quelle ; la fiche lit le SKILL.md et les fichiers du skill choisi, à part, sans retenir la liste. Une fiche
- * qui change de skill garde l’ancienne jusqu’à la nouvelle ; une lecture abandonnée est ignorée.
+ * changement) ; l’état d’APM et ce que proposent les sources arrivent ensuite, de leur cache, le réseau seulement s’il
+ * manque ; une source muette laisse les skills de l’espace tels quels. La fenêtre lit le SKILL.md du skill choisi, à
+ * part, sans retenir la liste ; une lecture abandonnée est ignorée.
  */
-import { Blocks, Download, FolderInput, PackagePlus, Power, RefreshCw, Trash2, Undo2 } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
-import { type Action, ListPage, type ListPageColumn, Modal, Select, Stack, Text } from "socle-ui";
+import {
+  Blocks,
+  Download,
+  FileText,
+  FolderInput,
+  Laptop,
+  Plus,
+  Power,
+  RefreshCw,
+  Sparkles,
+  Trash2,
+  Undo2,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+import {
+  type Action,
+  Alert,
+  Button,
+  EmptyState,
+  Modal,
+  Select,
+  type Setting,
+  type SettingsSection,
+  Stack,
+  Text,
+  type Thing,
+} from "socle-ui";
 import { Markdown } from "socle-ui/markdown";
 import { type AlfredMessages, useT } from "../../../i18n";
 import { intlLocale } from "../../../i18n/format";
 import { errorMessage } from "../../../lib/errors";
+import { useRetain } from "../../../shell/domainStore";
+import { listIcon } from "../../../shell/icons";
 import { notify } from "../../../shell/notifications";
+import { useShell } from "../../../shell/store";
+import type { RubricView } from "../../../shell/types";
+import { AgentLogoIcon } from "../../roster/agentLogo";
+import { knownAgents, rosterStore } from "../../roster/store";
+import { openSettings } from "../../settings/open";
 import { AddSkillsDialog } from "../../skills/AddSkillsDialog";
 import {
+  type ApmMarketplace,
   type ApmStatus,
   type ApmUpdate,
   apmApi,
@@ -44,8 +72,17 @@ import {
 } from "../../skills/model";
 import { installAndActivate, offerRow, skillOffers } from "../../skills/offers";
 import { type SkillCard, skillsApi, startSkills, useSkills } from "../../skills/store";
-import { elementPolicy, POLICIES, startPolicies, type UpdatePolicy, usePolicies } from "../../updates/policy";
+import {
+  elementPolicy,
+  marketplacePolicy,
+  POLICIES,
+  startPolicies,
+  type UpdatePolicy,
+  usePolicies,
+} from "../../updates/policy";
+import { moduleTile } from "../moduleTile";
 import { shortList } from "./InstalledTab";
+import { sourceActions, sourcePolicy, useOpenedList, windowsSection } from "./ModulesRubric";
 import { openModules, useModulesPage } from "./open";
 
 const icon = { size: 16, "aria-hidden": true } as const;
@@ -64,9 +101,6 @@ function size(t: AlfredMessages, bytes: number): string {
   const mega = new Intl.NumberFormat(t.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   return `${mega.format(bytes / 1_000_000)} ${units.mega}`;
 }
-
-/** Un skill du poste s’importe tant que l’espace n’en a pas du même nom. */
-const canImport = (row: SkillRow) => row.local && !row.skill.inSpace;
 
 /** Actions d’un skill, communes à la ligne et à la fiche. */
 function skillActions(t: AlfredMessages, row: SkillRow, withRemove: boolean): Action[] {
@@ -249,153 +283,15 @@ function useCard(dir: string | undefined) {
   return card;
 }
 
-export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
+/** Un skill de l’espace, de l’ordinateur ou d’une source, ouvert dans sa fenêtre : ce qu’il dit et ce qu’on en fait. */
+function SkillWindow({ row, onClose }: { row: SkillRow; onClose: () => void }) {
   const t = useT();
   const s = t.modules.skillsTab;
-  const list = useSkills((state) => state.list);
-  const failure = useSkills((state) => state.failure);
-  const updatedAt = useSkills((state) => state.updatedAt);
-  const selected = useModulesPage((state) => state.skills);
   const apm = useApm((state) => state.status);
-  const checking = useApm((state) => state.checking);
-  const markets = useApm((state) => state.marketplaces);
-  const marketsFailure = useApm((state) => state.marketplacesFailure);
-  const [adding, setAdding] = useState(false);
-
   const policies = usePolicies((state) => state.policies);
-  useEffect(() => startSkills(), []);
-  useEffect(() => startApm(), []);
   useEffect(() => startPolicies(), []);
-  // Les skills disponibles se lisent dans le cache d’APM, à la première ouverture de l’onglet.
-  useEffect(() => {
-    if (apm?.installed && markets === undefined && marketsFailure === undefined)
-      void useApm.getState().loadMarketplaces();
-  }, [apm?.installed, markets, marketsFailure]);
-
-  const offers = list ? skillOffers(markets, list.space) : [];
-  const rows = list ? [...skillRows(list).map((row) => withUpdate(t, row, apm)), ...offers.map(offerRow)] : undefined;
-  const hasUpdates = rows?.some((row) => row.update) ?? false;
-  const columns: ListPageColumn<SkillRow>[] = [
-    { id: "name", label: t.modules.marketplaces.name },
-    { id: "description", label: t.modules.catalog.description },
-    // Avec des mises à jour à montrer, l’origine laisse sa place : elle reste dans le filtre et dans la fiche.
-    ...(hasUpdates ? [] : [{ id: "origin", label: s.origin, priority: 1 }]),
-    // Version et mise à jour : seulement s’il y en a une à montrer. Sinon, la place va à la description, et
-    // l’interrupteur reste visible sans défilement. Une version se lit comme un nombre, et se masque la première.
-    ...(rows?.some((row) => row.version)
-      ? [
-          {
-            id: "version",
-            label: t.modules.dialogs.version,
-            type: "number",
-            sortable: false,
-            priority: 2,
-          } satisfies ListPageColumn<SkillRow>,
-        ]
-      : []),
-    ...(hasUpdates
-      ? [
-          {
-            id: "update",
-            label: s.update,
-            type: "status",
-            statuses: updateStatuses(rows),
-          } satisfies ListPageColumn<SkillRow>,
-        ]
-      : []),
-    {
-      id: "active",
-      label: s.active,
-      switch: {
-        label: (row) => s.activateName(row.name),
-        // Un skill disponible s’installe puis s’active ; désactiver ne désinstalle rien.
-        onChange: (row, next) =>
-          row.offer ? (next ? installAndActivate(row.offer) : undefined) : toggleSkill(row.skill, next),
-        // Un skill du poste déjà importé s’active dans l’espace, par sa copie.
-        isDisabled: (row) => row.local && row.skill.inSpace,
-      },
-    },
-    // Toujours visible, pas seulement au survol : importer un skill du poste absent de l’espace.
-    ...(rows?.some(canImport)
-      ? [
-          {
-            id: "import",
-            label: t.skills.import,
-            iconActions: (row) =>
-              canImport(row)
-                ? [
-                    {
-                      label: t.skills.importName(row.name),
-                      icon: <Download {...icon} />,
-                      onPress: () => importLocalSkill(row.skill),
-                    },
-                  ]
-                : [],
-          } satisfies ListPageColumn<SkillRow>,
-        ]
-      : []),
-  ];
-  const origins = [...new Set((rows ?? []).map((row) => row.origin))].map((origin) => ({ id: origin, label: origin }));
-
-  const main = (
-    <ListPage<SkillRow>
-      title={t.modules.creator.tabs.dependencies}
-      storageId="plugins/skills"
-      rows={rows}
-      columns={columns}
-      itemName={s.itemName}
-      // Pas de pied qui compte : le nombre se voit dans le tableau (D-665).
-      count={false}
-      // Sans APM, rien ne s’installe ni ne se met à jour : le dire ici. Sa version se lit dans « Ajouter ».
-      summary={[apm && !apm.installed ? t.modules.creator.noApm : null]}
-      filters={[{ id: "origin", label: s.origin, allLabel: s.allOrigins, options: origins }]}
-      search={{ label: s.search }}
-      selectedId={null}
-      onSelect={(row) => {
-        if (row) useModulesPage.setState({ skills: row.id });
-      }}
-      onOpen={(row) => useModulesPage.setState({ skills: row.id })}
-      actions={[
-        {
-          id: "add",
-          label: s.add,
-          icon: <PackagePlus {...icon} />,
-          primary: true,
-          onPress: () => setAdding(true),
-        },
-        {
-          id: "import",
-          label: t.skills.importSkill,
-          icon: <FolderInput {...icon} />,
-          onPress: () => chooseAndImportSkill(),
-        },
-        ...(apm?.installed
-          ? [
-              {
-                id: "apm-check",
-                label: checking ? s.checking : s.check,
-                icon: <RefreshCw {...icon} />,
-                isDisabled: checking,
-                onPress: () => apmApi.checkUpdates().catch(failed(t.modules.dialogs.checkFailed)),
-              } satisfies Action,
-            ]
-          : []),
-      ]}
-      empty={{
-        title: t.modules.marketplaces.noSkill,
-        description: s.emptyHint,
-      }}
-      hasError={failure !== undefined}
-      onRetry={() => useSkills.getState().load()}
-      updatedAt={updatedAt}
-    />
-  );
-
-  const row = rows?.find((candidate) => candidate.id === selected);
-  const card = useCard(row?.skill.dir || undefined);
-  const shown = card && card.dir === row?.skill.dir ? card : undefined;
-
-  const close = () => useModulesPage.setState({ skills: null });
+  const card = useCard(row.skill.dir || undefined);
+  const shown = card && card.dir === row.skill.dir ? card : undefined;
   const heading = (text: string) => (
     <Text as="h3" weight="strong">
       {text}
@@ -479,12 +375,11 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
     );
   };
 
-  // Rien de choisi : pas de fenêtre.
-  const opened = row ? (
+  return (
     <Modal
       isOpen
       onOpenChange={(open) => {
-        if (!open) close();
+        if (!open) onClose();
       }}
       size="lg"
       title={row.name}
@@ -496,64 +391,343 @@ export function useSkillsTab(): { main: ReactNode; detail: ReactNode } {
     >
       {row.offer ? offerBody(row) : skillPanel(row)}
     </Modal>
-  ) : null;
-  // Un skill retiré quitte le choix : le panneau se ferme.
-  const gone = selected !== null && rows !== undefined && !row;
+  );
+}
+
+const byName = (a: SkillRow, b: SkillRow) => a.name.localeCompare(b.name, intlLocale());
+const openRow = (id: string) => useModulesPage.setState({ skills: id });
+
+/** Ce que les trois onglets partagent : les skills, l’état d’APM, et la fenêtre du skill ouvert. */
+function useSkillsView() {
+  const list = useSkills((state) => state.list);
+  const failure = useSkills((state) => state.failure);
+  const apm = useApm((state) => state.status);
+  const markets = useApm((state) => state.marketplaces);
+  const marketsFailure = useApm((state) => state.marketplacesFailure);
+  const selected = useModulesPage((state) => state.skills);
+  useOpenedList("skills");
+  useEffect(() => startSkills(), []);
+  useEffect(() => startApm(), []);
+
+  const rows = list ? skillRows(list).sort(byName) : undefined;
+  const offers = (list ? skillOffers(markets, list.space) : []).map(offerRow).sort(byName);
+  const row = [...(rows ?? []), ...offers].find((candidate) => candidate.id === selected);
+  const isRead = selected?.startsWith("offer:") ? markets !== undefined && rows !== undefined : rows !== undefined;
+  // Un skill retiré quitte le choix : sa fenêtre se ferme.
+  const gone = selected !== null && isRead && !row;
   useEffect(() => {
     if (gone) useModulesPage.setState({ skills: null });
   }, [gone]);
+  const close = () => useModulesPage.setState({ skills: null });
   return {
-    main: (
-      <>
-        {main}
-        {opened}
-        {adding ? <AddSkillsDialog onClose={() => setAdding(false)} /> : null}
-      </>
-    ),
-    detail: null,
+    space: rows?.filter((one) => !one.local),
+    local: rows?.filter((one) => one.local),
+    offers,
+    failure,
+    apm,
+    markets,
+    marketsFailure,
+    opened: row ? <SkillWindow key={row.id} row={row} onClose={close} /> : null,
   };
 }
 
-type Tone = "info" | "warning" | "neutral";
+const openAction = (t: AlfredMessages, row: SkillRow): Action => ({
+  id: "open",
+  label: t.rubrics.openPage,
+  icon: listIcon(FileText),
+  onPress: () => openRow(row.id),
+});
 
-/**
- * Pastille « Mise à jour » d’un skill APM, dans la liste : la version disponible quand elle est connue. Une nouvelle
- * version majeure passe avant une mise à jour dans la plage : elle attend toujours l’accord.
- */
-function updateBadge(
-  t: AlfredMessages,
-  row: SkillRow,
-  status: ApmStatus | undefined,
-): { label: string; tone: Tone } | undefined {
+/** Le store change la valeur tout de suite et la rend si le cœur refuse : la ligne la suit, sans attendre de promesse. */
+const toggleOf = (row: SkillRow) => ({
+  value: row.active,
+  onChange: (on: boolean) => {
+    void toggleSkill(row.skill, on);
+  },
+});
+
+/** La liste n’a pas pu être lue : ce n’est pas « aucun skill ». */
+function unread(t: AlfredMessages, failure: string): SettingsSection {
+  return {
+    id: "failure",
+    content: (
+      <Alert
+        tone="danger"
+        title={t.rubrics.skills.unread}
+        action={{ label: t.common.retry, onPress: () => void useSkills.getState().load() }}
+      >
+        {failure}
+      </Alert>
+    ),
+  };
+}
+
+/** Onglet « Dans cet espace » : un skill par ligne, qui s’en sert, d’où il vient. */
+export function useSpaceSkillsView(): RubricView {
+  const t = useT();
   const s = t.modules.skillsTab;
-  const versioned = (text: string, update: ApmUpdate) => (update.toVersion ? `${text} ${update.toVersion}` : text);
-  const major = majorUpdate(status, row.name);
-  if (major) return { label: versioned(s.major, major), tone: "warning" };
-  const pending = pendingUpdate(status, row.name);
-  if (pending)
-    return needsApproval(pending)
-      ? // Sans la version : l’étiquette tient dans sa colonne. La fiche dit la version et ce qui change.
-        { label: s.approval, tone: "warning" }
-      : { label: versioned(s.update, pending), tone: "info" };
-  const held = heldUpdate(status, row.name);
-  if (held) return { label: held.toVersion ? s.heldVersion(held.toVersion) : s.held, tone: "neutral" };
-  if (keptUpdate(status, row.name)) return { label: s.kept, tone: "neutral" };
-  return undefined;
+  const r = t.rubrics.skills;
+  const { space, failure, apm, opened } = useSkillsView();
+  const checking = useApm((state) => state.checking);
+  const snapshot = useShell((state) => state.snapshot);
+  useRetain(rosterStore);
+  const roster = rosterStore.useStore((state) => state.data);
+
+  const usedBy = (row: SkillRow): Thing[] => [
+    ...(row.skill.modules ?? []).map((module) => ({
+      id: `module:${module}`,
+      label: snapshot?.modules.find((one) => one.id === module)?.name || module,
+      ...moduleTile(module, snapshot?.sections),
+    })),
+    ...knownAgents(roster)
+      .filter((agent) => agent.skills.includes(row.name))
+      .map((agent) => ({
+        id: `agent:${agent.id}`,
+        label: agent.name,
+        icon: <AgentLogoIcon id={agent.id} icon={agent.icon} iconUrl={agent.iconUrl} size={14} />,
+        ...(agent.hue ? { hue: agent.hue } : {}),
+      })),
+  ];
+  const rowOf = (row: SkillRow): Setting => ({
+    id: row.id,
+    type: "item",
+    label: row.name,
+    usedBy: usedBy(row),
+    status: { text: row.skill.marketplace ?? row.skill.package ?? r.yours },
+    toggle: toggleOf(row),
+    actions: [
+      ...apmActions(t, row, apm).filter((action) => action.id !== "apm-rollback"),
+      openAction(t, row),
+      ...skillActions(t, row, true)
+        .filter((action) => action.id === "remove")
+        .map((action) => ({ ...action, label: r.remove })),
+    ],
+  });
+  return {
+    actions: apm?.installed
+      ? [
+          {
+            id: "apm-check",
+            kind: "refresh",
+            label: s.check,
+            isRefreshing: checking,
+            onPress: () => apmApi.checkUpdates().catch(failed(t.modules.dialogs.checkFailed)),
+          },
+        ]
+      : [],
+    sections: [
+      ...(failure ? [unread(t, failure)] : []),
+      space?.length === 0
+        ? {
+            id: "space",
+            content: (
+              <EmptyState
+                icon={<Sparkles aria-hidden="true" />}
+                title={r.none}
+                action={
+                  <Button variant="primary" icon={listIcon(Plus)} onPress={() => openSettings("skills:decouvrir")}>
+                    {r.choose}
+                  </Button>
+                }
+              />
+            ),
+          }
+        : { id: "space", isLoading: !space && !failure, filterLabel: r.find, settings: (space ?? []).map(rowOf) },
+      ...windowsSection(opened),
+    ],
+  };
 }
 
-function withUpdate(t: AlfredMessages, row: SkillRow, status: ApmStatus | undefined): SkillRow {
-  if (row.skill.source !== "APM") return row;
-  const badge = updateBadge(t, row, status);
-  return { ...row, version: row.skill.version ?? "", update: badge?.label, updateTone: badge?.tone };
+/** Onglet « Sur l’ordinateur » : les skills que les agents de l’ordinateur ont déjà, à copier ici ou à utiliser là-bas. */
+export function useComputerSkillsView(): RubricView {
+  const t = useT();
+  const r = t.rubrics.skills;
+  const { local, failure, opened } = useSkillsView();
+  const rowOf = (row: SkillRow): Setting => ({
+    id: row.id,
+    type: "item",
+    label: row.name,
+    detail: row.skill.origin,
+    // Déjà dans l’espace : il s’active là-bas, par sa copie.
+    ...(row.skill.inSpace ? { status: { text: r.alreadyHere, tone: "success" as const } } : { toggle: toggleOf(row) }),
+    actions: [
+      ...(row.skill.inSpace
+        ? []
+        : [
+            {
+              id: "import",
+              label: r.copyHere,
+              icon: listIcon(Plus),
+              primary: true,
+              onPress: () => importLocalSkill(row.skill),
+            },
+          ]),
+      openAction(t, row),
+    ],
+  });
+  return {
+    actions: [
+      {
+        id: "import-folder",
+        label: r.importFolder,
+        icon: listIcon(FolderInput),
+        primary: true,
+        onPress: () => chooseAndImportSkill(),
+      },
+    ],
+    sections: [
+      ...(failure ? [unread(t, failure)] : []),
+      local?.length === 0
+        ? { id: "computer", content: <EmptyState icon={<Laptop aria-hidden="true" />} title={r.noneHere} /> }
+        : { id: "computer", isLoading: !local && !failure, filterLabel: r.find, settings: (local ?? []).map(rowOf) },
+      ...windowsSection(opened),
+    ],
+  };
 }
 
-/** Les pastilles de la colonne « Mise à jour », d’après les lignes. */
-function updateStatuses(rows: SkillRow[] | undefined) {
-  return Object.fromEntries(
-    (rows ?? [])
-      .filter((row) => typeof row.update === "string")
-      .map((row) => [row.update as string, { label: row.update as string, tone: row.updateTone as Tone }]),
+/** Première phrase d’une description : une ligne suffit pour choisir, le reste est dans la fenêtre. */
+const firstSentence = (text: string) => /^.*?[.!?](?=\s|$)/s.exec(text)?.[0] ?? text;
+
+/** Onglet « Découvrir » : ce que chaque source propose et que l’espace n’a pas. */
+export function useOfferedSkillsView(): RubricView {
+  const t = useT();
+  const r = t.rubrics.skills;
+  const sources = t.rubrics.sources;
+  const { offers, failure, apm, markets, marketsFailure, opened } = useSkillsView();
+  const policies = usePolicies((state) => state.policies);
+  const [adding, setAdding] = useState(false);
+  const [reading, setReading] = useState(false);
+  useEffect(() => startPolicies(), []);
+  // Les skills proposés se lisent dans le cache d’APM, à la première ouverture de l’onglet.
+  useEffect(() => {
+    if (apm?.installed && markets === undefined && marketsFailure === undefined)
+      void useApm.getState().loadMarketplaces();
+  }, [apm?.installed, markets, marketsFailure]);
+
+  const read = () => {
+    setReading(true);
+    return useApm
+      .getState()
+      .loadMarketplaces(true)
+      .finally(() => setReading(false));
+  };
+  const rowOf = (row: SkillRow): Setting => ({
+    id: row.id,
+    type: "item",
+    label: row.name,
+    description: firstSentence(row.description) || undefined,
+    actions: [
+      {
+        id: "install",
+        label: r.add,
+        icon: listIcon(Plus),
+        primary: true,
+        onPress: () => (row.offer ? installAndActivate(row.offer) : undefined),
+      },
+      openAction(t, row),
+    ],
+  });
+  const sourceSection = (market: ApmMarketplace): SettingsSection => {
+    const own = offers.filter((row) => row.offer?.market.name === market.name);
+    return {
+      id: `source-${market.name}`,
+      title: market.name,
+      filterLabel: r.find,
+      actions: sourceActions(
+        { url: market.url ?? "", name: market.name },
+        t.modules.marketplaces.removeSkills,
+        () => apmApi.removeMarketplace(market.name),
+        t,
+      ),
+      settings: [
+        ...(sourcePolicy("skills", market.name, marketplacePolicy(policies, "skills", market.name), t) ?? []),
+        ...own.map(rowOf),
+      ],
+      ...(market.error || !own.length
+        ? {
+            content: market.error ? (
+              <Alert tone="warning" title={r.silent} action={{ label: t.common.retry, onPress: () => void read() }}>
+                {market.error}
+              </Alert>
+            ) : (
+              <Text tone="muted">{sources.nothing}</Text>
+            ),
+          }
+        : {}),
+    };
+  };
+  const problem = failure ?? marketsFailure;
+  const isMissing = apm?.installed === false;
+  const isEmpty = !markets?.length && (markets !== undefined || isMissing);
+  const addSource = (
+    <Button variant="primary" icon={listIcon(Plus)} onPress={() => setAdding(true)}>
+      {sources.add}
+    </Button>
   );
+  return {
+    actions: [
+      ...(markets?.length
+        ? [
+            {
+              id: "check",
+              kind: "refresh" as const,
+              label: sources.refresh,
+              isRefreshing: reading,
+              onPress: () => void read(),
+            },
+          ]
+        : []),
+      // Sans source, l’invitation au milieu de la page porte déjà ce bouton.
+      ...(isEmpty
+        ? []
+        : [{ id: "add", label: sources.add, icon: listIcon(Plus), primary: true, onPress: () => setAdding(true) }]),
+    ],
+    sections: [
+      ...(problem
+        ? [
+            {
+              id: "failure",
+              content: (
+                <Alert
+                  tone="danger"
+                  title={sources.unread}
+                  action={{ label: t.common.retry, onPress: () => void read() }}
+                >
+                  {problem}
+                </Alert>
+              ),
+            },
+          ]
+        : []),
+      ...(markets?.length
+        ? markets.map(sourceSection)
+        : isEmpty
+          ? [
+              {
+                id: "sources",
+                // Sans APM, le programme qui les télécharge, la fenêtre d’ajout l’installe d’abord.
+                content: (
+                  <EmptyState
+                    icon={<Sparkles aria-hidden="true" />}
+                    title={isMissing ? t.modules.creator.noApm : r.noSource}
+                    action={addSource}
+                  />
+                ),
+              },
+            ]
+          : problem
+            ? []
+            : [{ id: "sources", isLoading: true, settings: [] }]),
+      ...windowsSection(
+        opened || adding ? (
+          <>
+            {opened}
+            {adding ? <AddSkillsDialog onClose={() => setAdding(false)} /> : null}
+          </>
+        ) : null,
+      ),
+    ],
+  };
 }
 
 /** Version d’un skill APM, pour sa fiche. */

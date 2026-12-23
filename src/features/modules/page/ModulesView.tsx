@@ -9,8 +9,8 @@ const ModulePage = lazy(() => import("./creation/ModulePage"));
 
 /**
  * Contenu de la page Création : le tableau des modules faits ici, ou la page de création du module ouvert, à sa place
- * (retour « Modules »). Rien ne va au panneau de détail. Les rubriques d’usage (modules installés, marketplaces,
- * skills, comptes) sont dans Réglages > Extensions (`PluginsSettings`).
+ * (retour « Modules »). Rien ne va au panneau de détail. Les modules installés, les sources, les
+ * skills et les comptes sont dans les Réglages.
  */
 export default function ModulesView() {
   const opened = useModulesPage((state) => state.opened);

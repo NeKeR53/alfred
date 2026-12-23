@@ -9,7 +9,7 @@ import { invoke, onNativeEvent, openExternal } from "../../lib/native";
 import type { ModuleSummary, ResolvedFunction, ResolvedPage, ResolvedSection, Snapshot } from "../../lib/types";
 import { useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { useModuleContent } from "../modules/page/ModuleSettings";
+import { useModuleContent } from "../modules/page/useModuleContent";
 import { renderSections } from "../modules/settingsHarness";
 import type { VaultEntry } from "../vault/api";
 import type {

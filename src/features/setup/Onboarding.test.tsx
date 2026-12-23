@@ -17,14 +17,14 @@ import type {
 } from "../../lib/types";
 import { type FullLayout, project } from "../../shell/navigationLayout";
 import { useShell } from "../../shell/store";
+import type { RubricView } from "../../shell/types";
 import type { ClientConfig, ClientInstanceConfig, ClientInstanceItem, ClientItem } from "../clients/api";
-import { useModulesSections } from "../modules/page/ModulesRubric";
+import { useDiscoverView, useInstalledView } from "../modules/page/ModulesRubric";
 import { useModulesPage } from "../modules/page/open";
 import { renderWithSocle } from "../modules/settingsHarness";
 import { useModules } from "../modules/store";
 import { useApm } from "../skills/apm";
 import { type SkillsList, useSkills } from "../skills/store";
-import { pressRowAction } from "../space/sections.test-helper";
 import type { VaultEntry } from "../vault/api";
 import type { ModuleSetup, SetupStep } from "./api";
 import { useInstall } from "./install";
@@ -1050,17 +1050,18 @@ it("les services qui ne répondent jamais ne retiennent pas le parcours : chaque
 });
 
 /** Un onglet de Réglages › Modules : Découvrir, ou Installés. */
-function ModulesView({ part }: { part: "discover" | "installed" }) {
-  const sections = useModulesSections(part);
+function ModulesView({ view }: { view: RubricView }) {
   return (
-    <SettingsPage groups={[{ id: "space", categories: [{ id: "modules", label: "Modules", icon: null, sections }] }]} />
+    <SettingsPage groups={[{ id: "space", categories: [{ id: "modules", label: "Modules", icon: null, ...view }] }]} />
   );
 }
+const Discover = () => <ModulesView view={useDiscoverView()} />;
+const Installed = () => <ModulesView view={useInstalledView()} />;
 
 /** Réglages › Modules, comme les Réglages la montent : l’onglet ouvert suit `useModulesPage.tab`. */
 function ModulesSettings() {
   const discover = useModulesPage((state) => state.tab === "catalog");
-  return discover ? <ModulesView key="discover" part="discover" /> : <ModulesView key="installed" part="installed" />;
+  return discover ? <Discover /> : <Installed />;
 }
 
 it("installer en un clic ouvre l’onboarding ; annulé, le module reste installé, et l’icône le reprend", async () => {
@@ -1097,8 +1098,8 @@ it("installer en un clic ouvre l’onboarding ; annulé, le module reste install
     </>,
   );
   // Un clic : le panneau « Installation en cours », sans fenêtre d’accès.
-  await screen.findByText("Tout");
-  await pressRowAction(user, "Tout", "Installer Tout");
+  const tile = async () => (await screen.findByText("Tout")).closest("li") as HTMLElement;
+  await user.click(within(await tile()).getByRole("button", { name: /Installer/ }));
   const panel = await screen.findByRole("dialog", { name: "Installation de Tout" });
   expect(within(panel).getByText("La configuration s’ouvrira juste après.")).toBeTruthy();
   expect(callsOf("marketplace.install")).toEqual([{ marketplace: "equipe", module: "tout", version: "1.0.0" }]);
@@ -1107,15 +1108,18 @@ it("installer en un clic ouvre l’onboarding ; annulé, le module reste install
   let dialog = await screen.findByRole("dialog", { name: "Configurer Tout" });
   expect(await within(dialog).findByRole("radiogroup", { name: "Compte Prefect" })).toBeTruthy();
   expect(screen.queryByRole("dialog", { name: "Installation de Tout" })).toBeNull();
-  // Annulé : le module reste installé ; sa ligne offre « Lancer la configuration » et « Désinstaller ».
+  // Annulé : le module reste installé ; sa tuile offre de finir.
   await user.click(within(dialog).getByRole("button", { name: "Terminer plus tard" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(calls.map((call) => call.command)).not.toContain("marketplace.uninstall");
-  act(() => useModulesPage.setState({ tab: "modules" }));
-  expect(await screen.findByRole("button", { name: "Désinstaller Tout" })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Installer Tout" })).toBeNull();
-  // L’icône reprend à la première étape incomplète : le compte Jira.
-  await user.click(screen.getByRole("button", { name: "Lancer la configuration de Tout" }));
+  act(() => {
+    useModules.setState({
+      overview: [{ module: "tout", name: "Tout", hidden: false, setup: { ready: false, left: 1, total: 2 } }] as never,
+    });
+    useModulesPage.setState({ tab: "modules" });
+  });
+  // « Finir » reprend à la première étape incomplète : le compte Jira.
+  await user.click(within(await tile()).getByRole("button", { name: /Finir/ }));
   dialog = await screen.findByRole("dialog", { name: "Configurer Tout" });
   expect(await within(dialog).findByRole("heading", { name: "Connecter votre compte Jira" })).toBeTruthy();
 });

@@ -85,6 +85,29 @@ Le groupe « Alfred » est à la forme de la maquette (socle-ui 9.4.0).
 - **Panne** : un choix refusé ou abandonné remontre la valeur réelle. Un état illisible se dit à sa place, jamais comme une
   absence.
 
+## Décisions du 2026-12-23 : Modules, Skills, Comptes, Accès, Sauvegardes (lot A4)
+
+Le groupe de l’espace est à la forme de la maquette (socle-ui 9.4.0). Un « marketplace » s’appelle « source » à l’écran.
+
+- **Modules, « Installés »** : une tuile par module de l’espace, ceux faits ici et ceux qu’on a masqués compris. Une tuile
+  montre la seule chose que le module attend : finir son réglage, se mettre à jour, voir un partage en échec.
+- **Modules, « Découvrir »** : un morceau par source. Un module proposé par deux sources n’a qu’une tuile, chez la première.
+  Retirer une source demande un accord : ses modules restent.
+- **Page d’un module** (`ModuleSettings.tsx`) : ce qui l’attend, ses pages, son agent, ses comptes, ce qu’il peut toucher,
+  l’IA et les programmes qu’il utilise, puis ses interrupteurs, ses données et sa version. L’export et l’import de ses
+  données sont ici, plus dans Sauvegardes. « En faire ma version » se propose à un créateur, ou si la source n’est plus là.
+- **Skills** : trois onglets, l’espace, l’ordinateur, les sources. Un interrupteur coupe un skill sans le retirer.
+- **Comptes** (`AccountsRubric.tsx`, `accountRows.ts`) : une ligne par compte ou clé, ceux à réparer d’abord, la réparation
+  sous la ligne. « Garder et essayer » garde la clé puis essaie le compte : le cœur ne sait pas essayer une clé qu’il ne
+  garde pas. Le menu compte les mêmes lignes à réparer.
+- **Accès** (`accesses.tsx`) : un module, un trait, ce qu’il touche. Une croix retire tout de suite, « Annuler » remet
+  (`grants.restore`, et le nom du dossier dans `folders.grant`). Un compte relié n’a pas de croix : il se règle dans
+  Comptes.
+- **Sauvegardes** : la chaîne « ordinateur → disque », une barre par jour, soixante au plus. Un jour à plusieurs copies
+  laisse choisir laquelle.
+- **Chemin de chargement** : tout vient d’abord du store des modules, déjà en mémoire. Aucun service n’est appelé avant un
+  geste. Une source ou un compte muet le dit sur sa ligne et ne retient pas les autres.
+
 Ce qui suit est l’audit du 2026-12-01.
 
 Date : 2026-12-01. Statut : proposition, rien n'est implémenté.

@@ -76,13 +76,11 @@ export const memory = {
     readFailed: "Les souvenirs n’ont pas pu être lus",
   },
   files: {
-    title: "Mémoire",
-    toggle: "Envoyer dans la mémoire",
-    help: "Les fichiers texte que ce module produit.",
+    noted: "Alfred retient ce qui s’y passe",
+    toggle: "Alfred garde ses fichiers en mémoire",
     secret: "Les données de ce module sont secrètes : elles ne vont pas dans la mémoire.",
     off: "La mémoire n’est pas activée pour ce module",
     paused: "La mémoire est en pause",
-    waiting: "Rien n’est envoyé pour le moment.",
     open: "Ouvrir les réglages de la mémoire",
   },
 };

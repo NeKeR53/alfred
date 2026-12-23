@@ -71,20 +71,17 @@ it("la page Création n’a plus d’onglet : seul le tableau de bord de ses mod
   expect(views).toBeUndefined();
 });
 
-it("les modules, les marketplaces, les skills et les comptes s’ouvrent dans les Réglages, pour tout profil", () => {
+it("les modules, leurs sources, les skills et les comptes s’ouvrent dans les Réglages, pour tout profil", () => {
   const views = { modules: "modules", catalog: "modules:decouvrir", skills: "skills", accounts: "comptes" };
   for (const profile of ["creator", "user"] as const)
     for (const tab of ["modules", "catalog", "skills", "accounts"] as const) {
       act(() => useShell.setState({ profile, view: { kind: "modules" } }));
-      openModules({ tab, ...(tab === "catalog" ? { entry: "modules:equipe" } : {}) });
+      openModules({ tab });
       const shell = useShell.getState();
       expect(shell.view.kind, `${profile} ${tab}`).toBe("settings");
       expect(shell.activeTab[SETTINGS_SECTION]).toBe(views[tab]);
       expect(useModulesPage.getState().tab).toBe(tab);
     }
-  expect(useModulesPage.getState().catalog).toBeNull();
-  openModules({ tab: "catalog", entry: "modules:equipe" });
-  expect(useModulesPage.getState().catalog).toBe("modules:equipe");
 });
 
 it("un module fait ici s’ouvre sur la page Création ; un module installé, sur sa page des Réglages", () => {

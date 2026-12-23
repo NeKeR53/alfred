@@ -4,8 +4,8 @@
  * outil introuvable se choisit dans le sélecteur du système ; ce choix est gardé dans la base d’Alfred. La lecture
  * lance `--version` de chaque outil : elle se fait à l’ouverture, hors du fil principal du cœur.
  *
- * Deux usages : les Réglages du module (l’état seul, `useModuleCliUsageSection`) et sa création (l’état, plus la
- * déclaration à ajouter, modifier ou retirer, `useModuleCliSection`).
+ * Sur la page Création du module : l’état, plus la déclaration à ajouter, modifier ou retirer. Les Réglages du module
+ * montrent les mêmes outils avec `ProgramList` de Socle (`ModuleSettings.tsx`).
  */
 import { FileSearch, Pencil, Plus, Trash2, Undo2 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -127,11 +127,6 @@ function useCliSection(moduleId: string, edit: boolean): SettingsSection | null 
       />
     ) : undefined,
   };
-}
-
-/** Réglages du module : l’état de ses outils ; sans outil, pas de section. */
-export function useModuleCliUsageSection(moduleId: string): SettingsSection | null {
-  return useCliSection(moduleId, false);
 }
 
 /**

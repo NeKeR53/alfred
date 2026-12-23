@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 
@@ -15,6 +15,7 @@ vi.hoisted(() => {
 import { invoke, onNativeEvent, pickFile, pickFolder } from "../../../lib/native";
 import type { ModuleSummary, ResolvedFunction, Snapshot } from "../../../lib/types";
 import { SETTINGS_SECTION } from "../../../shell/navigationLayout";
+import { useNotifications } from "../../../shell/notifications";
 import { SettingsModal } from "../../../shell/SettingsModal";
 import { useShell } from "../../../shell/store";
 import { useModuleAgentConsents } from "../../agent/moduleAgent";
@@ -24,22 +25,16 @@ import { openModuleSettings, openSettings } from "../../settings/open";
 import { loadModulePage, settingsTabs } from "../../settings/tabs";
 import type { AiSetupStep } from "../../setup/api";
 import { useOnboarding } from "../../setup/Onboarding";
-import { pressRowAction } from "../../space/sections.test-helper";
 import { renderWithSocle } from "../settingsHarness";
 import { type ModuleOverview, useModules } from "../store";
 import ModulePage from "./creation/ModulePage";
 import { openModules, useModulesPage } from "./open";
 
 /**
- * Les réglages d’un module vivent dans Réglages, groupe « Modules », une page par module : son modèle d’IA, les
- * modèles de ses fonctionnalités, son contenu (fonctions avec leur provenance), puis son skill et sa mise en route.
+ * La page d’un module, dans Réglages › Modules : ce qui l’attend, son agent, ses comptes, ce qu’il peut toucher, l’IA
+ * et les programmes qu’il utilise, puis ses interrupteurs, ses données et sa version.
  */
-// Marketplaces garde ses sections : ses tests passent par elles.
-const tabs = settingsTabs.map((tab) =>
-  tab.id === "plugins:catalog"
-    ? tab
-    : { ...tab, useSections: undefined, useRubric: undefined, render: () => <p>Rubrique {tab.label}</p> },
-);
+const tabs = settingsTabs;
 
 function summary(id: string, name: string): ModuleSummary {
   return {
@@ -102,12 +97,12 @@ const step: AiSetupStep = {
 // Le code d’une vue se charge à l’ouverture : ici, le test ne mesure pas le temps de sa compilation.
 beforeAll(async () => {
   await loadModulePage();
-  await settingsTabs.find((tab) => tab.id === "skills")?.load?.();
+  await settingsTabs.find((tab) => tab.id === "skills")?.tabs?.[0]?.load?.();
 });
 
 beforeEach(() => {
   useShell.setState({ view: { kind: "agent" }, activeTab: {} });
-  useModules.setState({ overview: undefined, updates: [] });
+  useModules.setState({ overview: undefined, updates: [], accounts: undefined, cli: {}, failures: {} });
   const snapshot: Snapshot = {
     path: "/espace",
     name: "Démo",
@@ -167,14 +162,6 @@ it("un module n’a pas de ligne dans le menu : la recherche des Réglages le tr
   expect(useShell.getState().activeTab[SETTINGS_SECTION]).toBe("modules");
 });
 
-/** L’action d’une section : directe, ou dans son menu « … » quand la place manque. */
-async function pressSectionAction(user: ReturnType<typeof userEvent.setup>, scope: HTMLElement, name: string) {
-  const direct = within(scope).queryByRole("button", { name });
-  if (direct) return user.click(direct);
-  await user.click(within(scope).getAllByRole("button", { name: "Plus d'actions" })[0]);
-  await user.click(await screen.findByRole("menuitem", { name }));
-}
-
 /** Configuration du module Réunions : un compte à configurer, ou rien. */
 function mockSetup(waiting: boolean) {
   const base = vi.mocked(invoke).getMockImplementation()!;
@@ -195,7 +182,7 @@ function mockSetup(waiting: boolean) {
   });
 }
 
-it("la page d’un module ne montre que l’usage : mise en route, modèle d’IA, fonctionnalités, dossiers", async () => {
+it("la page d’un module ne montre que l’usage : ce qui l’attend, son agent, l’IA qu’il utilise, ce qu’il touche", async () => {
   const user = userEvent.setup();
   mockSetup(true);
   openModuleSettings("reunions");
@@ -206,52 +193,139 @@ it("la page d’un module ne montre que l’usage : mise en route, modèle d’I
   expect(within(nav).getByText("Modules").closest("[aria-current]")).toHaveAttribute("aria-current", "page");
   expect(screen.getByRole("heading", { level: 1, name: "Réunions" })).toBeInTheDocument();
 
-  // Le modèle de l’assistant, puis les modèles des fonctionnalités, sans le nom du module devant.
-  expect(await screen.findByText("Données secrètes")).toBeInTheDocument();
-  expect(await screen.findByText("Fonctionnalités d’IA")).toBeInTheDocument();
+  expect(await screen.findByRole("switch", { name: "Ses données sont secrètes" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "L’IA qu’il utilise" })).toBeInTheDocument();
   expect(await screen.findByText("Transcription des réunions")).toBeInTheDocument();
-  expect(screen.queryByText(/Réunions · Transcription/)).not.toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: "Dossiers" })).toBeInTheDocument();
-  // Plus de descriptions qui répètent les libellés.
-  expect(screen.queryByText(/Reprendre les étapes/)).not.toBeInTheDocument();
-  expect(screen.queryByText(/lit et écrit dans ces dossiers/)).not.toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Ce qu’il peut toucher" })).toBeInTheDocument();
 
   // Rien de ce qui sert à fabriquer le module : ni fonctions, ni skill, ni pages.
   expect(screen.queryByText("Skill bonjour")).not.toBeInTheDocument();
   expect(screen.queryByText("resumer")).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Pages" })).not.toBeInTheDocument();
 
-  // La mise en route : un seul bouton, en tête de page, nommé d’après ce qui reste à faire ; il ouvre cette étape.
-  expect(screen.queryByText("Mise en route")).not.toBeInTheDocument();
-  // La mise en route vient avant le modèle d’IA ; son action est directe, ou dans le menu « … » de sa section.
-  const secret = screen.getByText("Données secrètes");
-  const direct = screen.queryByRole("button", { name: "Configurer Clever Cloud" });
-  const trigger = direct ?? screen.getAllByRole("button", { name: "Plus d'actions" })[0];
-  expect(trigger.compareDocumentPosition(secret) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  if (direct) await user.click(direct);
-  else {
-    await user.click(trigger);
-    await user.click(await screen.findByRole("menuitem", { name: "Configurer Clever Cloud" }));
-  }
+  // Ce qui manque vient avant tout le reste, et s’ouvre à son étape.
+  const agent = screen.getByRole("heading", { name: "Son agent" });
+  const start = await screen.findByRole("button", { name: /Faire/ });
+  expect(screen.getByText("Relier Clever Cloud")).toBeInTheDocument();
+  expect(start.compareDocumentPosition(agent) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  await user.click(start);
   expect(useOnboarding.getState()).toMatchObject({ module: "reunions", start: "resume", step: "reunions/cloud" });
 });
 
-it("tout est prêt : « Reconfigurer » reprend le parcours du début", async () => {
+it("tout est prêt : rien ne l’attend, et « Refaire la mise en route » reprend le parcours du début", async () => {
   const user = userEvent.setup();
   mockSetup(false);
   openModuleSettings("reunions");
   renderSettings();
-  expect(await screen.findByText("Données secrètes")).toBeInTheDocument();
-  await waitFor(() => expect(screen.queryByText(/Configurer/)).not.toBeInTheDocument());
-  await pressSectionAction(user, document.body, "Reconfigurer");
+  expect(await screen.findByRole("switch", { name: "Ses données sont secrètes" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Faire/ })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Refaire la mise en route" }));
   expect(useOnboarding.getState()).toMatchObject({ module: "reunions", start: "first" });
 });
 
-it("un module sans fonctionnalité d’IA n’en montre pas la section", async () => {
+it("un module sans IA ni programme n’en montre pas la partie", async () => {
   openModuleSettings("crm");
   renderSettings();
-  expect(await screen.findByText("Données secrètes")).toBeInTheDocument();
-  await waitFor(() => expect(screen.queryByText("Fonctionnalités d’IA")).not.toBeInTheDocument());
+  expect(await screen.findByRole("switch", { name: "Ses données sont secrètes" })).toBeInTheDocument();
+  await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith("cli.list", { module: "crm" }));
+  expect(screen.queryByRole("heading", { name: "L’IA qu’il utilise" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Les programmes qu’il lance" })).toBeNull();
+});
+
+it("un module importé se met à jour seul ou garde sa version, passe à la suivante et se retire", async () => {
+  const user = userEvent.setup();
+  const base = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command: string, args?: unknown) => {
+    if (command === "updatePolicy.set") return { marketplaces: {}, modules: {}, skills: {} };
+    return base(command, args as never);
+  });
+  useModules.setState({
+    overview: [
+      {
+        module: "crm",
+        name: "CRM",
+        version: "1.0.0",
+        origin: { kind: "marketplace", name: "Équipe", pinned: false, edited: false },
+        setup: { ready: true, left: 0, total: 0 },
+        publications: [],
+      } as unknown as ModuleOverview,
+    ],
+    updates: [{ module: "crm", available: "1.1.0", blocked: null, policy: "manual", rollback: "0.9.0" }] as never,
+  });
+  openModuleSettings("crm");
+  renderSettings();
+  expect(await screen.findByRole("button", { name: "Passer à la version 1.1.0" })).toBeInTheDocument();
+  await user.click(await screen.findByRole("switch", { name: "Il se met à jour seul" }));
+  const policy = (value: string) => ["updatePolicy.set", { scope: "module", id: "crm", policy: value }] as const;
+  await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith(...policy("auto")));
+  await user.click(screen.getByRole("button", { name: "Garder cette version" }));
+  await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith(...policy("blocked")));
+
+  expect(screen.getByText("Version 1.0.0 · Équipe")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Revenir à la version d’avant" }));
+  await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Annuler" }));
+  await user.click(screen.getByRole("button", { name: "Retirer" }));
+  expect(await screen.findByRole("dialog", { name: /CRM/ })).toBeInTheDocument();
+  const sent = vi.mocked(invoke).mock.calls.map(([command]) => command);
+  expect(sent).not.toContain("marketplace.rollback");
+  expect(sent).not.toContain("marketplace.uninstall");
+});
+
+it("un refus rend la version suivie d’avant, et le dit une seule fois", async () => {
+  const user = userEvent.setup();
+  const base = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command: string, args?: unknown) => {
+    if (command === "updatePolicy.set") throw new Error("Le dossier est en lecture seule.");
+    return base(command, args as never);
+  });
+  const origin = { kind: "marketplace", name: "Équipe", pinned: false, edited: false };
+  useModules.setState({
+    overview: [
+      { module: "crm", name: "CRM", version: "1.0.0", origin, setup: { ready: true, left: 0, total: 0 } } as never,
+    ],
+    updates: [{ module: "crm", available: null, policy: "manual", inheritedPolicy: "manual" }] as never,
+  });
+  openModuleSettings("crm");
+  renderSettings();
+  await user.click(await screen.findByRole("button", { name: "Garder cette version" }));
+  const said = () => useNotifications.getState().items.map((item) => item.title);
+  await waitFor(() => expect(said()).toEqual(["Politique de mise à jour inchangée"]));
+  expect(screen.getByRole("button", { name: "Garder cette version" })).toBeInTheDocument();
+});
+
+it("ses comptes : celui à refaire le dit, et mène à sa ligne de Comptes", async () => {
+  const user = userEvent.setup();
+  useModules.setState({
+    accounts: {
+      clients: {
+        clients: [
+          {
+            id: "forge",
+            label: "Forge",
+            status: "missingSecret",
+            instances: [],
+            usedBy: [{ module: "crm", moduleName: "CRM" }],
+          },
+          {
+            id: "autre",
+            label: "Autre",
+            status: "ready",
+            instances: [],
+            usedBy: [{ module: "reunions", moduleName: "Réunions" }],
+          },
+        ],
+        needs: [],
+        redirectUri: null,
+      },
+      vault: [],
+    } as never,
+  });
+  openModuleSettings("crm");
+  renderSettings();
+  expect(screen.queryByText("Autre")).toBeNull();
+  await user.click(await screen.findByRole("button", { name: /Forge.*À refaire/ }));
+  expect(useShell.getState().activeTab[SETTINGS_SECTION]).toBe("comptes");
+  expect(useModulesPage.getState().accounts).toBe("client:forge");
 });
 
 it("la page de création montre les fonctions, celles du skill qu’il n’a pas reçues, et les skills qu’il utilise", async () => {
@@ -312,7 +386,8 @@ it("la page d’un module donne des dossiers à l’agent de ses pages : ajout p
   const base = vi.mocked(invoke).getMockImplementation()!;
   vi.mocked(invoke).mockImplementation(async (command: string, args?: unknown) => {
     const params = (args ?? {}) as Record<string, string>;
-    if (command === "folders.list") return [...granted];
+    if (command === "grants.list") return [];
+    if (command === "folders.listAll") return granted.map((folder) => ({ ...folder, module: "reunions" }));
     if (command === "folders.grant") {
       const folder = { id: "rapports", path: params.path, label: "Rapports", grantedAt: "", grantedBy: "user" };
       granted.push(folder);
@@ -327,18 +402,16 @@ it("la page d’un module donne des dossiers à l’agent de ses pages : ajout p
   vi.mocked(pickFolder).mockResolvedValue("/Users/a/Rapports");
   openModuleSettings("reunions");
   renderSettings();
-  expect(await screen.findByRole("heading", { name: "Dossiers" })).toBeInTheDocument();
-  // Liste vide : un seul mot, sans description ; le bouton d’ajout est l’action de la section, à côté du titre.
-  expect(await screen.findByText("Aucun dossier.")).toBeInTheDocument();
-  const section = screen.getByRole("heading", { name: "Dossiers" }).closest("section") as HTMLElement;
-  await pressSectionAction(user, section, "Ajouter un dossier");
+  await user.click(await screen.findByRole("button", { name: "Ajouter un dossier" }));
   expect(vi.mocked(invoke)).toHaveBeenCalledWith("folders.grant", { module: "reunions", path: "/Users/a/Rapports" });
-  expect(await screen.findByText("/Users/a/Rapports")).toBeInTheDocument();
-  await pressRowAction(user, "Rapports", "Retirer");
+  // L’événement du cœur fait relire la liste.
+  const heard = vi.mocked(onNativeEvent).mock.calls.filter(([name]) => name === "folders:granted");
+  for (const [, listener] of heard) act(() => listener(null));
+  await user.click(await screen.findByRole("button", { name: /Retirer.*Rapports/ }));
   expect(vi.mocked(invoke)).toHaveBeenCalledWith("folders.revoke", { module: "reunions", folder: "rapports" });
 });
 
-it("outils en ligne de commande du module : état, version, commande d’installation à copier, programme à choisir", async () => {
+it("les programmes qu’il lance : état, version, commande d’installation à copier, programme à choisir", async () => {
   const user = userEvent.setup();
   let chosen: string | null = null;
   const base = vi.mocked(invoke).getMockImplementation()!;
@@ -380,61 +453,44 @@ it("outils en ligne de commande du module : état, version, commande d’install
   vi.mocked(pickFile).mockResolvedValue("/Users/a/bin/gws");
   openModuleSettings("reunions");
   renderSettings();
-  const heading = await screen.findByRole("heading", { name: "Outils en ligne de commande" });
-  const section = heading.closest("section") as HTMLElement;
-  expect(
-    await within(section).findByText("Introuvable. Installation : brew install gws · Déclaré par le skill"),
-  ).toBeInTheDocument();
-  expect(within(section).getByText("Trop ancien : 2.1.0, attendu >=2.5 · /opt/homebrew/bin/gh")).toBeInTheDocument();
+  const list = () => screen.getByRole("list", { name: "Les programmes qu’il lance" });
+  await waitFor(() => expect(screen.getByText("Introuvable")).toBeInTheDocument());
+  // Les autres parties sont lues : plus rien ne s’ajoute à la page.
+  await waitFor(() => expect(screen.getByRole("heading", { name: "L’IA qu’il utilise" })).toBeInTheDocument());
+  expect(within(list()).getByText("Version 2.1.0, il faut la >=2.5")).toBeInTheDocument();
   // La commande d’installation se copie ; Alfred ne la lance pas.
-  await pressRowAction(user, "gws", "Copier la commande d’installation");
+  await user.click(within(list()).getByRole("button", { name: /brew install gws/ }));
   expect(await navigator.clipboard.readText()).toBe("brew install gws");
-  await pressRowAction(user, "gws", "Choisir le programme");
-  expect(vi.mocked(invoke)).toHaveBeenCalledWith("cli.choose", {
-    module: "reunions",
-    name: "gws",
-    path: "/Users/a/bin/gws",
-  });
-  expect(await within(section).findByText("0.4.2 · /Users/a/bin/gws · Déclaré par le skill")).toBeInTheDocument();
-  // Sans pastille : l’état est dans le texte, l’attente de version seulement si elle n’est pas satisfaite.
-  expect(within(section).queryByText(/attendu >=0.4/)).not.toBeInTheDocument();
-  await pressRowAction(user, "gws", "Revenir au programme trouvé");
-  expect(vi.mocked(invoke)).toHaveBeenCalledWith("cli.choose", { module: "reunions", name: "gws", path: null });
+  await user.click(within(list()).getByRole("button", { name: "Choisir le programme, gws" }));
+  await waitFor(() =>
+    expect(vi.mocked(invoke)).toHaveBeenCalledWith("cli.choose", {
+      module: "reunions",
+      name: "gws",
+      path: "/Users/a/bin/gws",
+    }),
+  );
+  expect(await within(list()).findByText("0.4.2")).toBeInTheDocument();
+  await user.click(within(list()).getByRole("button", { name: /Reprendre celui/ }));
+  await waitFor(() =>
+    expect(vi.mocked(invoke)).toHaveBeenCalledWith("cli.choose", { module: "reunions", name: "gws", path: null }),
+  );
 });
 
-it("un module sans outil en ligne de commande n’en montre pas la section", async () => {
-  openModuleSettings("reunions");
-  renderSettings();
-  expect(await screen.findByRole("heading", { name: "Dossiers" })).toBeInTheDocument();
-  await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith("cli.list", { module: "reunions" }));
-  expect(screen.queryByRole("heading", { name: "Outils en ligne de commande" })).not.toBeInTheDocument();
-});
-
-it("Découvrir : les modules proposés, puis les marketplaces de modules et ceux de skills, une section chacun", async () => {
+it("Découvrir : l’ancien lien des marketplaces y mène, et « Ajouter une source » ouvre sa fenêtre", async () => {
+  const user = userEvent.setup();
+  useModules.setState({ marketplaces: [], catalog: [] });
   openSettings("plugins:catalog");
   renderSettings();
   expect(await screen.findByRole("tab", { name: "Découvrir" })).toHaveAttribute("aria-selected", "true");
-  expect(await screen.findByRole("heading", { name: "Marketplaces de modules" })).toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: "Marketplaces de skills" })).toBeInTheDocument();
-  expect(useModulesPage.getState().tab).toBe("catalog");
-});
-
-it("Découvrir : « Ajouter… » des marketplaces de modules ouvre sa fenêtre", async () => {
-  const user = userEvent.setup();
-  useShell.setState({ activeTab: { [SETTINGS_SECTION]: "modules:decouvrir" } });
-  useModules.setState({ marketplaces: [], catalog: [] });
-  useModulesPage.setState({ catalog: null });
-  renderSettings();
-  await screen.findByRole("heading", { name: "Marketplaces de modules" });
-  // Le premier « Ajouter… » est celui des modules, la première section.
-  await user.click(screen.getAllByRole("button", { name: "Ajouter…" })[0]!);
+  await user.click((await screen.findAllByRole("button", { name: "Ajouter une source" }))[0] as HTMLElement);
   expect(await screen.findByRole("dialog", { name: "Ajouter un marketplace" })).toBeInTheDocument();
+  expect(useModulesPage.getState().tab).toBe("catalog");
 });
 
 it("profil utilisateur : les skills, à activer ou couper, sont dans les Réglages", async () => {
   useShell.setState({ profile: "user", activeTab: { [SETTINGS_SECTION]: "skills" } });
   renderSettings();
-  expect(await screen.findByRole("region", { name: "Skills" })).toBeInTheDocument();
+  expect(await screen.findByRole("tab", { name: "Dans cet espace" })).toHaveAttribute("aria-selected", "true");
   await waitFor(() => expect(useModulesPage.getState().tab).toBe("skills"));
 });
 
@@ -472,13 +528,13 @@ it("l’autorisation de l’agent du module : imposée plus large, elle attend l
   openModuleSettings("reunions");
   renderSettings();
   // Sans accord, le choix de l’utilisateur reste ; le module dit ce qu’il demande.
-  expect(await screen.findByText("Plus de liberté demandée")).toBeInTheDocument();
-  expect(screen.getByText(/Le module demande « Demander hors de ses dossiers »/)).toBeInTheDocument();
-  await pressRowAction(user, "Plus de liberté demandée", "Accepter");
+  expect(await screen.findByText(/Réunions demande : /)).toBeInTheDocument();
+  expect(screen.queryByText("Choisi par Réunions")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Accepter" }));
   await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith("moduleAgent.consent", { module: "reunions" }));
-  // Accepté : l’autorisation imposée s’applique, grisée, et l’accord se retire.
-  expect(await screen.findByText("Imposé par le module")).toBeInTheDocument();
-  expect(screen.getByText(/Vous avez accepté « Demander hors de ses dossiers »/)).toBeInTheDocument();
+  // Accepté : l’autorisation imposée s’applique, verrouillée, et l’accord se retire.
+  expect(await screen.findByRole("button", { name: /Choisi par Réunions/ })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Accepter" })).toBeNull();
 });
 
 it("la page de création impose l’agent du module : l’autorisation part dans module.json", async () => {

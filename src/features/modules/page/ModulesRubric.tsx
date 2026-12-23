@@ -1,272 +1,385 @@
 /**
- * Réglages › Modules. Onglet Installés : les modules installés depuis un marketplace, chacun avec sa tuile, son état et
- * le geste qu’il attend. Onglet Découvrir : ceux que les marketplaces proposent, à installer d’un clic. Les modules
- * faits ici sont sur la page Création ; ce qu’ils attendent se lit en tête d’Installés.
+ * Réglages › Modules. Installés : une tuile par module de l’espace, ceux qui attendent un geste d’abord ; la tuile
+ * ouvre sa page, son bouton fait la seule chose qu’il attend. Découvrir : un morceau par source, avec ce qu’elle
+ * propose et la façon dont ses modules se mettent à jour.
  *
  * Chemin de chargement :
- * - premier affichage : les modules de l’espace (`modules.overview`, lecture locale gardée entre deux visites) ;
- * - arrière-plan : le catalogue des marketplaces (lu une fois par session, suivi ensuite par le store) remplit
- *   « À découvrir » à son arrivée ; les mises à jour remplissent l’état ;
- * - requêtes : aucune par ligne ; tout vient de `overview`, `updates` et `catalog`, déjà groupés par le store ;
- * - panne : un catalogue qui ne répond pas n’empêche rien ; les modules installés restent ; une lecture en échec se
- *   dit dans sa section, elle n’est jamais prise pour une liste vide.
+ * - premier affichage : les modules de l’espace et les sources déjà connus (`modules.overview`, `marketplace.list`,
+ *   lectures locales gardées par le store) ;
+ * - arrière-plan : la vérification des mises à jour, partagée, ajoute les boutons « Mettre à jour » ; chaque source
+ *   remplit son morceau dès sa réponse ;
+ * - requêtes : aucune par module ; une par source, en parallèle ;
+ * - panne : une source muette garde son morceau en attente ou le dit, avec « Réessayer » ; les autres et les modules
+ *   installés restent. Une lecture en échec n’est jamais prise pour une liste vide.
  */
-import { Download, Info, ListChecks, Package, RefreshCw, Settings2, Trash2 } from "lucide-react";
-import { useEffect, useLayoutEffect } from "react";
-import { type Action, Alert, type Setting, type SettingsSection, type SettingTag } from "socle-ui";
-import { type AlfredMessages, useT } from "../../../i18n";
+import { Download, Package, Plus, RefreshCw, Settings2, Trash2, TriangleAlert } from "lucide-react";
+import { type ReactNode, useEffect, useLayoutEffect, useState } from "react";
+import {
+  type Action,
+  Alert,
+  Button,
+  EmptyState,
+  type GridTile,
+  type SettingSelectPart,
+  type SettingsSection,
+  Stack,
+  Text,
+  TileGrid,
+} from "socle-ui";
+import { useT } from "../../../i18n";
 import { intlLocale } from "../../../i18n/format";
+import { errorMessage } from "../../../lib/errors";
+import { listIcon } from "../../../shell/icons";
+import { notify } from "../../../shell/notifications";
 import { useShell } from "../../../shell/store";
+import type { RubricView } from "../../../shell/types";
 import { openModuleSettings } from "../../settings/open";
-import { todoRows } from "../../settings/TodoSettings";
 import { installModule } from "../../setup/install";
 import { openOnboarding } from "../../setup/Onboarding";
-import type { ModuleUpdate } from "../api";
+import { marketplacePolicy, startPolicies, type UpdatePolicy, usePolicies } from "../../updates/policy";
+import type { Marketplace } from "../api";
 import { moduleHue, moduleTile } from "../moduleTile";
 import { type CatalogEntry, countPendingUpdates, type ModuleOverview, useModules } from "../store";
-import { cannotInstall, useInstallActions } from "./installActions";
-import { ModuleWindow } from "./ModuleWindow";
+import { AddMarketplaceDialog } from "./dialogs";
+import { cannotInstall, ModuleWindow } from "./ModuleWindow";
 import { useModuleMenu } from "./moduleMenu";
-import { useModulesPage } from "./open";
+import { openModules, useModulesPage } from "./open";
 
-const iconProps = { size: 16, "aria-hidden": true } as const;
+const byLabel = (a: GridTile, b: GridTile) => a.label.localeCompare(b.label, intlLocale());
 
-function stateTag(t: AlfredMessages, module: ModuleOverview, update: ModuleUpdate | undefined): SettingTag {
-  if (!module.setup.ready) return { label: t.rubrics.modules.stepsLeft(module.setup.left), tone: "warning" };
-  if (update?.available && !update.blocked)
-    return { label: t.modules.creator.list.states.update(update.available), tone: "info" };
-  return module.status.tone === "success"
-    ? { label: t.modules.creator.list.states.upToDate, tone: "success" }
-    : { label: module.status.label, tone: module.status.tone };
+/** La liste ouverte, avant le premier dessin : elle ferme les fenêtres des autres. */
+export function useOpenedList(tab: "modules" | "catalog" | "skills" | "accounts") {
+  useLayoutEffect(() => {
+    if (useModulesPage.getState().tab !== tab) useModulesPage.setState({ tab });
+  }, [tab]);
 }
 
-/** Une partie de la rubrique : les modules installés, ou ceux que les marketplaces proposent. */
-export function useModulesSections(part: "installed" | "discover"): SettingsSection[] {
+/** Les fenêtres ont leur propre section, à la fin : les ouvrir ne change rien aux listes. */
+export const windowsSection = (windows: ReactNode): SettingsSection[] =>
+  windows ? [{ id: "windows", content: windows }] : [];
+
+/** Deux modules du même nom (atlassian et atls) : l’identifiant les distingue, entre parenthèses. */
+function namer(names: string[]): (name: string, id: string) => string {
+  return (name, id) => (names.filter((one) => one === name).length > 1 ? `${name} (${id})` : name);
+}
+
+export function useInstalledView(): RubricView {
   const t = useT();
   const r = t.rubrics.modules;
   const overview = useModules((state) => state.overview);
   const updates = useModules((state) => state.updates);
-  const catalog = useModules((state) => state.catalog);
-  const loading = useModules((state) => state.loading);
   const failure = useModules((state) => state.failures.overview);
   const checking = useModules((state) => state.checking);
-  const offer = useModulesPage((state) => state.offer);
   const sections = useShell((state) => state.snapshot?.sections);
   const menu = useModuleMenu();
-  const buttons = useInstallActions();
-
-  // La rubrique ouverte, avant le premier dessin : elle ferme les fenêtres des autres. Découvrir le dit par ses
-  // marketplaces (`useCatalogSections`).
-  useLayoutEffect(() => {
-    if (part === "installed" && useModulesPage.getState().tab !== "modules")
-      useModulesPage.setState({ tab: "modules" });
-  }, [part]);
-  // La fiche des modules se lit si personne ne l’a lue ; le catalogue une fois par session, puis le store le suit.
+  useOpenedList("modules");
+  // La fiche des modules se lit si personne ne l’a lue.
   useEffect(() => {
     if (!useModules.getState().overview) void useModules.getState().reload();
   }, []);
-  useEffect(() => {
-    if (catalog === undefined) void useModules.getState().loadCatalog();
-  }, [catalog]);
 
-  const openedEntry = offer ? catalog?.find((entry) => entry.key === offer) : undefined;
-  // Un module proposé installé ou retiré du catalogue quitte sa fenêtre : elle se ferme.
-  const gone = offer !== null && catalog !== undefined && (!openedEntry || openedEntry.module.installed != null);
+  /** La seule chose qu’un module attend ; un module coupé n’attend rien. */
+  const awaited = (module: ModuleOverview): GridTile["action"] => {
+    if (module.hidden) return undefined;
+    if (!module.setup.ready)
+      return { label: r.finish, icon: listIcon(Settings2), onPress: () => openOnboarding(module.module, "resume") };
+    const update = updates.find((candidate) => candidate.module === module.module);
+    if (update && countPendingUpdates([update]))
+      return { label: t.modules.dialogs.update, icon: listIcon(RefreshCw), onPress: () => menu.update(update) };
+    if (module.share?.lastError)
+      return {
+        label: t.settings.todo.see,
+        icon: listIcon(TriangleAlert),
+        onPress: () => openModuleSettings(module.module),
+      };
+    return undefined;
+  };
+  const shown = namer((overview ?? []).map((module) => module.name || module.module));
+  const tiles = (overview ?? [])
+    .map((module): GridTile => {
+      const action = awaited(module);
+      return {
+        id: module.module,
+        label: shown(module.name || module.module, module.module),
+        ...moduleTile(module.module, sections),
+        onPress: () => openModuleSettings(module.module),
+        ...(action ? { action } : {}),
+      };
+    })
+    .sort((a, b) => Number(Boolean(b.action)) - Number(Boolean(a.action)) || byLabel(a, b));
+
+  const isEmpty = overview?.length === 0;
+  const actions: Action[] = [
+    ...(isEmpty
+      ? []
+      : [
+          {
+            id: "check",
+            kind: "refresh" as const,
+            label: t.modules.installed.check,
+            isRefreshing: checking,
+            onPress: () => useModules.getState().check(),
+          },
+        ]),
+    ...(countPendingUpdates(updates) > 1
+      ? [
+          {
+            id: "update-all",
+            label: t.modules.dialogs.updateAll,
+            icon: listIcon(RefreshCw),
+            primary: true,
+            onPress: menu.updateAll,
+          },
+        ]
+      : []),
+  ];
+  return {
+    actions,
+    sections: [
+      {
+        id: "installed",
+        content:
+          !overview && failure ? (
+            <Alert
+              announce
+              tone="danger"
+              title={t.settings.todo.readFailed}
+              action={{ label: t.common.retry, onPress: () => void useModules.getState().reload() }}
+            >
+              {failure}
+            </Alert>
+          ) : isEmpty ? (
+            <EmptyState
+              icon={<Package aria-hidden="true" />}
+              title={r.none}
+              action={
+                <Button variant="primary" icon={listIcon(Plus)} onPress={() => openModules({ tab: "catalog" })}>
+                  {r.choose}
+                </Button>
+              }
+            />
+          ) : (
+            <TileGrid label={r.installed} tiles={tiles} filterLabel={r.find} {...(overview ? {} : { loading: 6 })} />
+          ),
+      },
+      ...windowsSection(menu.dialogs),
+    ],
+  };
+}
+
+const POLICY_ORDER: UpdatePolicy[] = ["auto", "manual", "blocked"];
+
+/** Comment les modules, ou les skills, d’une source se mettent à jour : un menu, à côté de son nom. */
+export function sourcePolicy(
+  kind: "modules" | "skills",
+  id: string,
+  policy: UpdatePolicy,
+  t: ReturnType<typeof useT>,
+): SettingsSection["settings"] {
+  const part: SettingSelectPart = {
+    id: "policy",
+    label: t.updates.policy,
+    value: policy,
+    options: POLICY_ORDER.map((one) => ({ id: one, label: t.rubrics.sources.policies[kind][one] })),
+    onChange: (next) =>
+      usePolicies.getState().set({ scope: "marketplace", kind, id }, next === "manual" ? null : (next as UpdatePolicy)),
+  };
+  return [{ id: `policy-${kind}-${id}`, type: "selects", label: t.updates.policy, hideLabel: true, selects: [part] }];
+}
+
+/** Ce qu’on fait d’une source : copier son adresse, ou la retirer. */
+export function sourceActions(
+  { url, name }: { url: string; name: string },
+  message: string,
+  remove: () => Promise<unknown>,
+  t: ReturnType<typeof useT>,
+): Action[] {
+  const m = t.modules.marketplaces;
+  return [
+    ...(url ? [{ id: "copy", kind: "copy" as const, label: t.modules.creator.copyLink, copyValue: url }] : []),
+    {
+      id: "remove",
+      label: t.rubrics.sources.remove,
+      icon: listIcon(Trash2),
+      danger: true,
+      confirm: { title: t.rubrics.sources.removeTitle(name), message, confirmLabel: t.modules.dialogs.remove },
+      onPress: () =>
+        remove().catch((failure) =>
+          notify({ title: m.removeFailed, description: errorMessage(failure), tone: "error" }),
+        ),
+    },
+  ];
+}
+
+export function useDiscoverView(): RubricView {
+  const t = useT();
+  const r = t.rubrics.modules;
+  const s = t.rubrics.sources;
+  const overview = useModules((state) => state.overview);
+  const catalog = useModules((state) => state.catalog);
+  const sources = useModules((state) => state.sources);
+  const marketplaces = useModules((state) => state.marketplaces);
+  const failure = useModules((state) => state.failures.marketplaces);
+  const checking = useModules((state) => state.checking);
+  const offer = useModulesPage((state) => state.offer);
+  const policies = usePolicies((state) => state.policies);
+  const [adding, setAdding] = useState(false);
+  useOpenedList("catalog");
+  useEffect(() => startPolicies(), []);
+  // Le catalogue se lit une fois, puis le store le suit.
+  useEffect(() => {
+    if (useModules.getState().catalog === undefined) void useModules.getState().loadCatalog();
+  }, []);
+
+  const read = () => {
+    void useModules.getState().check();
+    return useModules.getState().loadCatalog();
+  };
+
+  // Un module proposé par deux sources n’a qu’une tuile : celle de la première.
+  const taken = new Set((overview ?? []).map((module) => module.module));
+  const entriesOf = (source: Marketplace) =>
+    catalog?.filter((entry) => entry.marketplace.id === source.id) ?? sources[source.id]?.entries;
+  const proposals = new Map(
+    (marketplaces ?? []).map((source) => [
+      source.id,
+      entriesOf(source)?.filter(({ module }) => {
+        if (taken.has(module.id) || module.own || module.installed != null) return false;
+        taken.add(module.id);
+        return true;
+      }),
+    ]),
+  );
+  const all = [...proposals.values()].flatMap((entries) => entries ?? []);
+  const shown = namer(all.map(({ module }) => module.name || module.id));
+
+  // Un module installé, ou retiré par sa source, quitte sa fenêtre : elle se ferme.
+  const opened = all.find((entry) => entry.key === offer);
+  const gone = offer !== null && catalog !== undefined && overview !== undefined && !opened;
   useEffect(() => {
     if (gone) useModulesPage.setState({ offer: null });
   }, [gone]);
 
-  const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, intlLocale());
-
-  const installed = (overview ?? []).filter((module) => module.origin.kind === "marketplace" && !module.hidden);
-  // Un module proposé par deux marketplaces n’a qu’une ligne : celle du premier.
-  const known = new Set((overview ?? []).map((module) => module.module));
-  const seen = new Set<string>();
-  const unique = (catalog ?? []).filter((entry) => {
-    if (known.has(entry.module.id) || entry.module.own || seen.has(entry.module.id)) return false;
-    seen.add(entry.module.id);
-    return true;
-  });
-  const offers: CatalogEntry[] = unique.filter((entry) => entry.module.installed == null);
-  // Un module que le catalogue dit installé, pas encore dans la fiche des modules (elle se relit), garde sa ligne.
-  const arriving: CatalogEntry[] = unique.filter((entry) => entry.module.installed != null);
-  // Deux modules du même nom (atlassian et atls) : l’identifiant les distingue, entre parenthèses.
-  const counts = new Map<string, number>();
-  for (const name of [...installed.map((m) => m.name || m.module), ...unique.map((e) => e.module.name || e.module.id)])
-    counts.set(name, (counts.get(name) ?? 0) + 1);
-  const shown = (name: string, id: string) => ((counts.get(name) ?? 0) > 1 ? `${name} (${id})` : name);
-
-  const installedRows: Setting[] = installed
-    .map((module) => ({ module, name: shown(module.name || module.module, module.module) }))
-    .sort(byName)
-    .map(({ module, name }): Setting => {
-      const update = updates.find((candidate) => candidate.module === module.module);
-      const primary: Action | null = module.setup.ready
-        ? menu.primary(module)
-        : {
-            id: "resume",
-            label: r.resume,
-            primary: true,
-            onPress: () => openOnboarding(module.module, "resume"),
-          };
-      const uninstall = buttons.cell({ module: module.module, name, installed: true }).at(-1);
-      return {
-        id: `module:${module.module}`,
-        type: "item",
-        label: name,
-        ...moduleTile(module.module, sections),
-        description:
-          [module.description, r.describe(module.version, module.origin.name ?? "")].filter(Boolean).join(" · ") ||
-          undefined,
-        tags: [stateTag(t, module, update)],
-        actions: [
-          ...(primary ? [primary] : []),
-          ...(module.setup.ready
-            ? [
-                {
-                  id: "onboarding",
-                  label: t.modules.creator.list.onboarding(name),
-                  icon: <ListChecks {...iconProps} />,
-                  onPress: () => openOnboarding(module.module, "resume"),
-                },
-              ]
-            : []),
-          {
-            id: "settings",
-            label: r.settings,
-            icon: <Settings2 {...iconProps} />,
-            onPress: () => openModuleSettings(module.module),
-          },
-          ...(uninstall
-            ? [
-                {
-                  id: "uninstall",
-                  label: uninstall.label,
-                  icon: <Trash2 {...iconProps} />,
-                  onPress: () => void uninstall.onPress(),
-                },
-              ]
-            : []),
-        ],
-      };
-    });
-
-  const arrivingRows: Setting[] = arriving.map((entry): Setting => {
-    const name = shown(entry.module.name || entry.module.id, entry.module.id);
-    return {
-      id: `module:${entry.module.id}`,
-      type: "item",
-      label: name,
-      ...moduleTile(entry.module.id, sections),
-      description: r.describe(entry.module.installed ?? "", entry.marketplace.name) || undefined,
-      actions: buttons.cell({ module: entry.module.id, name, installed: true }).map((action, index) => ({
-        id: `cell-${index}`,
-        label: action.label,
-        icon: action.icon,
-        onPress: action.onPress,
-      })),
-    };
-  });
-
-  const offerRows: Setting[] = offers
-    .map((entry) => ({ entry, name: shown(entry.module.name || entry.module.id, entry.module.id) }))
-    .sort(byName)
-    .map(({ entry, name }): Setting => {
-      const blocked = cannotInstall(entry, t.modules.installed.cannotInstall);
-      return {
-        id: `offer:${entry.key}`,
-        type: "item",
-        label: name,
-        icon: <Package {...iconProps} />,
-        hue: moduleHue(entry.module.id),
-        description: entry.module.description || undefined,
-        actions: [
-          {
-            id: "install",
-            label: t.modules.creator.list.install(name),
-            icon: <Download {...iconProps} />,
-            ...(blocked ? { disabledReason: blocked } : {}),
+  const tileOf = (entry: CatalogEntry): GridTile => ({
+    id: entry.key,
+    label: shown(entry.module.name || entry.module.id, entry.module.id),
+    icon: listIcon(Package),
+    hue: moduleHue(entry.module.id),
+    onPress: () => useModulesPage.setState({ offer: entry.key }),
+    // Ce qui l’empêche se lit dans sa fenêtre.
+    ...(cannotInstall(entry, t.modules.installed.cannotInstall)
+      ? {}
+      : {
+          action: {
+            label: t.modules.creator.list.installButton,
+            icon: listIcon(Download),
             onPress: () => installModule(entry),
           },
-          {
-            id: "details",
-            label: r.details(name),
-            icon: <Info {...iconProps} />,
-            onPress: () => useModulesPage.setState({ offer: entry.key }),
-          },
-        ],
-      };
-    });
+        }),
+  });
 
-  const pending = countPendingUpdates(updates);
-  const unread = failure !== undefined && !overview;
-  const installedSection: SettingsSection = {
-    id: "installed",
-    title: r.installed,
-    statusColumn: true,
-    isLoading: overview === undefined && failure === undefined,
-    actions: [
-      {
-        id: "check",
-        label: checking ? t.modules.skillsTab.checking : t.modules.installed.check,
-        icon: <RefreshCw {...iconProps} />,
-        isDisabled: checking || loading,
-        onPress: () => useModules.getState().check(),
-      },
-      ...(pending > 0
-        ? [{ id: "update-all", label: t.modules.installed.updateAll(pending), onPress: menu.updateAll }]
-        : []),
-    ],
-    settings: [...installedRows, ...arrivingRows],
-    emptyMessage: unread ? undefined : r.installedEmpty,
-    content: unread ? (
-      <Alert announce tone="danger" title={t.settings.todo.readFailed}>
-        {failure}
-      </Alert>
-    ) : undefined,
+  const sourceSection = (source: Marketplace): SettingsSection => {
+    const error = source.error ?? sources[source.id]?.error;
+    const entries = proposals.get(source.id);
+    const tiles = (entries ?? []).map(tileOf).sort(byLabel);
+    return {
+      id: `source-${source.id}`,
+      title: source.name,
+      actions: sourceActions(
+        source,
+        t.modules.marketplaces.removeModules,
+        () => useModules.getState().removeMarketplace(source.id),
+        t,
+      ),
+      settings: sourcePolicy("modules", source.id, marketplacePolicy(policies, "modules", source.id), t),
+      content: (
+        <Stack gap={12}>
+          {error ? (
+            <Alert tone="warning" title={s.silent} action={{ label: t.common.retry, onPress: () => void read() }}>
+              {error}
+            </Alert>
+          ) : null}
+          {tiles.length || (!entries && !error) ? (
+            <TileGrid
+              label={s.offers(source.name)}
+              tiles={tiles}
+              filterLabel={r.find}
+              {...(entries ? {} : { loading: 6 })}
+            />
+          ) : error ? null : (
+            <Text tone="muted">{s.nothing}</Text>
+          )}
+        </Stack>
+      ),
+    };
   };
-  // Les fenêtres vont dans leur propre section, à la fin : les ouvrir ne change rien à la liste, ni à son état vide.
-  const windowsSection: SettingsSection = {
-    id: "windows",
-    content: (
+
+  const add: Action = {
+    id: "add",
+    label: s.add,
+    icon: listIcon(Plus),
+    primary: true,
+    onPress: () => setAdding(true),
+  };
+  const list = marketplaces?.length
+    ? marketplaces.map(sourceSection)
+    : [
+        {
+          id: "sources",
+          content:
+            !marketplaces && failure ? (
+              <Alert tone="danger" title={s.unread} action={{ label: t.common.retry, onPress: () => void read() }}>
+                {failure}
+              </Alert>
+            ) : marketplaces ? (
+              <EmptyState
+                icon={<Package aria-hidden="true" />}
+                title={s.none}
+                action={
+                  <Button variant="primary" icon={listIcon(Plus)} onPress={() => setAdding(true)}>
+                    {s.add}
+                  </Button>
+                }
+              />
+            ) : (
+              <TileGrid label={t.rubrics.tabs.discover} tiles={[]} loading={6} />
+            ),
+        },
+      ];
+  const windows =
+    adding || opened ? (
       <>
-        {menu.dialogs}
-        {buttons.dialogs}
-        {openedEntry ? (
+        {adding ? <AddMarketplaceDialog onClose={() => setAdding(false)} /> : null}
+        {opened ? (
           <ModuleWindow
-            key={openedEntry.key}
-            entry={openedEntry}
+            key={opened.key}
+            entry={opened}
             onInstall={() => {
-              // La fenêtre laisse la place au panneau de l’installation, puis à l’onboarding.
+              // La fenêtre laisse la place à l’installation, puis à la mise en route.
               useModulesPage.setState({ offer: null });
-              void installModule(openedEntry);
+              void installModule(opened);
             }}
             onClose={() => useModulesPage.setState({ offer: null })}
           />
         ) : null}
       </>
-    ),
+    ) : null;
+  return {
+    actions: [
+      ...(marketplaces?.length
+        ? [
+            {
+              id: "check",
+              kind: "refresh" as const,
+              label: s.refresh,
+              isRefreshing: checking,
+              onPress: read,
+            },
+          ]
+        : []),
+      // Sans source, l’invitation au milieu de la page porte déjà ce bouton.
+      ...(marketplaces?.length === 0 ? [] : [add]),
+    ],
+    sections: [...list, ...windowsSection(windows)],
   };
-  const discoverSection: SettingsSection = {
-    id: "discover",
-    title: r.discover,
-    isLoading: catalog === undefined,
-    settings: offerRows,
-    emptyMessage: r.discoverEmpty,
-  };
-
-  const windows = menu.dialogs || buttons.dialogs || openedEntry ? [windowsSection] : [];
-  if (part === "discover") return [discoverSection, ...windows];
-
-  // Un module fait ici n’a pas de ligne : ce qu’il attend se dit au-dessus. Un partage en échec se dit pour tous.
-  const listed = new Set(installed.map((module) => module.module));
-  const waiting = todoRows(
-    (overview ?? []).filter((module) => !listed.has(module.module) || module.share?.lastError),
-    t.settings.todo,
-  );
-  return [
-    ...(waiting.length ? [{ id: "waiting", title: r.waiting, settings: waiting }] : []),
-    installedSection,
-    ...windows,
-  ];
 }

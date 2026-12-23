@@ -5,21 +5,7 @@
  * Chargement : les dernières valeurs connues d’abord ; `ai.providers`, `ai.localModels`, `learned.model` et
  * `models.source` se lisent ensemble, sur ce poste. La liste d’un service en ligne ne se lit qu’à la demande.
  */
-import {
-  AudioLines,
-  Captions,
-  Download,
-  Eraser,
-  Laptop,
-  ListChecks,
-  type LucideIcon,
-  PenLine,
-  Route,
-  ScanEye,
-  ScanText,
-  TextSearch,
-  Users,
-} from "lucide-react";
+import { Download, Eraser, Laptop, Route } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Breakdown, type PlaceSetting, type SettingsSection, useOpenForm } from "socle-ui";
 import { useT } from "../../i18n";
@@ -32,19 +18,11 @@ import { notify } from "../../shell/notifications";
 import { formatSize } from "../space/BackupsSection";
 import { useModelSourceSections } from "../space/ModelSourceSection";
 import { downloadLearnedModel, type LearnedModel, readLearnedModel, removeLocalModel } from "./api";
+import { workIcon } from "./workIcons";
 import { useWorks } from "./works";
 
 /** Les travaux, dans l’ordre de la page. */
-const WORKS = [
-  ["transcription", Captions],
-  ["speech", AudioLines],
-  ["diarization", Users],
-  ["embeddings", TextSearch],
-  ["ocr", ScanText],
-  ["vision", ScanEye],
-  ["decisions", ListChecks],
-  ["llm", PenLine],
-] as const satisfies readonly (readonly [string, LucideIcon])[];
+const WORKS = ["transcription", "speech", "diarization", "embeddings", "ocr", "vision", "decisions", "llm"] as const;
 
 /** Parts montrées ; au-delà, les plus petites se regroupent. */
 const PARTS = 5;
@@ -128,8 +106,8 @@ export function useSensesSections(): SettingsSection[] {
     return texts[capability]?.label ?? capability;
   };
 
-  const rows = WORKS.flatMap(([capability, icon]) => {
-    const row = works.row(capability, { id: `work-${capability}`, ...m.works[capability], icon: listIcon(icon) });
+  const rows = WORKS.flatMap((capability) => {
+    const row = works.row(capability, { id: `work-${capability}`, ...m.works[capability], icon: workIcon(capability) });
     return row ? [row] : [];
   });
 
