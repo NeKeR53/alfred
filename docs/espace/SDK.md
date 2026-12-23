@@ -2075,6 +2075,8 @@ Casque ou haut-parleurs, sans réglage : le micro et le son du système s’écr
 
 Une voix mémorisée (`nameSpeaker` avec `remember`) garde l’empreinte du dernier locuteur nommé avec ce nom, sans moyenne : la dernière fois que l’utilisateur nomme une personne fait foi. Nommer de nouveau dans une réunion récente corrige donc une voix mal reconnue. À la fin de la séparation, l’empreinte prise en direct est remplacée par celle du locuteur sur toute la réunion ; relancer une réunion plus ancienne ne touche pas une voix nommée depuis.
 
+Garder une voix demande un oui explicite de l’utilisateur : la case qui passe `remember` est décochée au départ. Sans ce oui, l’empreinte de la réunion s’efface à la fin du traitement et la voix n’est pas reconnue ailleurs. `forgetVoice` efface aussi les empreintes de cette personne dans toutes les réunions ; les noms déjà écrits restent. Dans une réunion, un nom désigne une seule personne : donner à une voix le nom d’une autre réunit les deux. Les noms suivent les moments où la personne parle ; `diarize`, `setParticipants` et `setPeople` les gardent.
+
 Deux accords de l’utilisateur, demandés à la première utilisation, une fois par page ou par fonction : lire (« vos réunions »), puis enregistrer et modifier (« enregistrer et modifier vos réunions »). Les méthodes qui changent quelque chose demandent les deux.
 
 ```ts
