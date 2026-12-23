@@ -39,7 +39,10 @@ const VERSION: u32 = 1;
 const CHUNK: usize = 1_500;
 
 /// Un index à la fois par processus : la boucle de fond et une recherche ne s’ouvrent pas l’index en écriture ensemble.
+/// Jamais tenu pendant le calcul des vecteurs, qui peut durer des minutes sans carte graphique.
 static LOCK: Mutex<()> = Mutex::new(());
+/// Une mise à jour à la fois, du début à la fin ; une recherche ne l’attend pas.
+static UPDATE: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
@@ -319,7 +322,8 @@ fn write_folder_indexes(folder: &Path, manifest: &Manifest, dirs: &BTreeSet<Stri
 /// Met l’index à jour : relit les fichiers changés, retire ceux qui ont disparu. `embedder` : le modèle de la recherche
 /// par le sens, s’il y en a un.
 pub fn update(folder: &Path, embedder: Option<&dyn Embedder>) -> AppResult<Report> {
-    let _guard = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _update = UPDATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let guard = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if !folder.is_dir() {
         return Ok(Report::default());
     }
@@ -390,12 +394,19 @@ pub fn update(folder: &Path, embedder: Option<&dyn Embedder>) -> AppResult<Repor
         writer.commit().map_err(tantivy_error)?;
     }
 
+    manifest.version = VERSION;
+    manifest.files = next;
+    manifest.indexed_at = crate::app_db::now();
+    write_folder_indexes(folder, &manifest, &touched_dirs)?;
+    // Les `_index.md` réécrits ne sont pas des fichiers de la mémoire : le manifeste ne les compte pas.
+    save_json(&cache(folder).join(MANIFEST), &manifest)?;
+
     if let Some(embedder) = embedder {
         // À calculer : les fichiers changés, et ceux qui n’ont pas encore de vecteur (modèle arrivé après coup).
         let gone: BTreeSet<&String> = removed.iter().chain(changed.iter().map(|(path, _)| path)).collect();
         vectors.chunks.retain(|chunk| !gone.contains(&chunk.path));
         let mut todo: Vec<(String, String)> = changed.iter().filter(|(path, _)| !path.ends_with("brut.md")).cloned().collect();
-        for (path, meta) in &next {
+        for (path, meta) in &manifest.files {
             if meta.kind != "brut" && !todo.iter().any(|(todo, _)| todo == path) && (rebuild_vectors || !embedded_paths.contains(path)) {
                 if let Ok(content) = fs::read_to_string(folder.join(path)) {
                     todo.push((path.clone(), content));
@@ -405,35 +416,39 @@ pub fn update(folder: &Path, embedder: Option<&dyn Embedder>) -> AppResult<Repor
         let mut passages: Vec<(String, String)> = Vec::new();
         for (path, content) in &todo {
             let (_, body) = files::parse(content);
-            let title = next.get(path).map(|meta| meta.title.as_str()).unwrap_or_default();
+            let title = manifest.files.get(path).map(|meta| meta.title.as_str()).unwrap_or_default();
             passages.extend(chunks_of(title, body).into_iter().map(|text| (path.clone(), text)));
         }
+        vectors.version = VERSION;
+        vectors.model = embedder.model().to_string();
+        // Le cache part d’abord sans les notes à calculer : si Alfred s’arrête pendant le calcul, le prochain passage
+        // voit qu’il leur manque un vecteur.
+        save_json(&cache(folder).join(VECTORS), &vectors)?;
+        if passages.is_empty() {
+            return Ok(report);
+        }
+        // Une recherche passe pendant le calcul : par les mots pour ces notes, par le sens pour toutes les autres.
+        drop(guard);
+        let mut computed: Vec<Chunk> = Vec::new();
         for batch in passages.chunks(16) {
             let texts: Vec<String> = batch.iter().map(|(_, text)| text.clone()).collect();
             match embedder.embed(&texts, false) {
-                Ok(computed) => {
-                    for ((path, _), vector) in batch.iter().zip(computed) {
-                        vectors.chunks.push(Chunk { path: path.clone(), vector: encode(&vector) });
-                        report.embedded += 1;
-                    }
-                }
+                Ok(found) => computed.extend(batch.iter().zip(found).map(|((path, _), vector)| Chunk { path: path.clone(), vector: encode(&vector) })),
                 Err(error) => {
                     report.semantic_error = Some(error.message);
+                    // Une note à moitié calculée passerait pour faite : elle attend le prochain passage.
+                    if let Some((unfinished, _)) = passages.get(computed.len()) {
+                        computed.retain(|chunk| &chunk.path != unfinished);
+                    }
                     break;
                 }
             }
         }
-        vectors.version = VERSION;
-        vectors.model = embedder.model().to_string();
+        report.embedded = computed.len();
+        vectors.chunks.append(&mut computed);
+        let _guard = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         save_json(&cache(folder).join(VECTORS), &vectors)?;
     }
-
-    manifest.version = VERSION;
-    manifest.files = next;
-    manifest.indexed_at = crate::app_db::now();
-    write_folder_indexes(folder, &manifest, &touched_dirs)?;
-    // Les `_index.md` réécrits ne sont pas des fichiers de la mémoire : le manifeste ne les compte pas.
-    save_json(&cache(folder).join(MANIFEST), &manifest)?;
     Ok(report)
 }
 
@@ -813,6 +828,49 @@ mod tests {
             let found = search(dir.path(), "budget", &filters, 10, embedder).unwrap();
             assert_eq!(found["hits"].as_array().unwrap().len(), 1, "{found}");
         }
+    }
+
+    /// Pendant un long calcul des vecteurs, une recherche répond ; un calcul interrompu reprend au passage suivant.
+    #[test]
+    fn a_search_answers_while_the_vectors_are_computed() {
+        struct Slow(Mutex<Option<std::sync::mpsc::Sender<()>>>, Mutex<std::sync::mpsc::Receiver<bool>>);
+        impl Embedder for Slow {
+            fn embed(&self, texts: &[String], query: bool) -> AppResult<Vec<Vec<f32>>> {
+                if !query {
+                    if let Some(started) = self.0.lock().unwrap().take() {
+                        started.send(()).unwrap();
+                    }
+                    if !self.1.lock().unwrap().recv_timeout(std::time::Duration::from_secs(20)).unwrap_or(false) {
+                        return Err(AppError::new("moteur arrêté"));
+                    }
+                }
+                Words.embed(texts, query)
+            }
+            fn model(&self) -> &str {
+                Words.model()
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path();
+        write_entry(folder, &entry("reunions", "Point budget", "Le budget du trimestre.", 9, &[])).unwrap();
+        // Une note de 20 passages : le deuxième lot échouera.
+        write_entry(folder, &entry("reunions", "Longue", &"Congé de Marie. ".repeat(1_800), 8, &[])).unwrap();
+        let (started, wait) = std::sync::mpsc::channel();
+        let (go, gate) = std::sync::mpsc::channel();
+        let slow = Slow(Mutex::new(Some(started)), Mutex::new(gate));
+        std::thread::scope(|scope| {
+            let indexing = scope.spawn(|| update(folder, Some(&slow)).unwrap());
+            wait.recv().unwrap();
+            let found = search(folder, "trimestre", &Filters::default(), 5, Some(&Words)).unwrap();
+            assert!(!indexing.is_finished(), "la recherche a attendu l’index");
+            assert_eq!(found["hits"][0]["title"], "Point budget");
+            go.send(true).unwrap();
+            go.send(false).unwrap();
+            assert!(indexing.join().unwrap().semantic_error.is_some());
+        });
+        let again = update(folder, Some(&Words)).unwrap();
+        assert!(again.embedded >= 19, "la note interrompue se recalcule en entier : {again:?}");
+        assert_eq!(update(folder, Some(&Words)).unwrap().embedded, 0);
     }
 
     /// Banc de la mémoire (`docs/bancs/memoire.json`, données inventées) : le bon souvenir arrive-t-il, par genre de
