@@ -104,9 +104,14 @@ fn say_later(state: Arc<AppState>, phrase: String, speaker: reply::Speaker) {
     });
 }
 
+/// Le texte nomme-t-il déjà l’agent ?
+fn names(text: &str, name: &str) -> bool {
+    text.to_lowercase().contains(&name.to_lowercase())
+}
+
 /// La phrase avec le nom de l’agent devant, s’il n’y est pas déjà (AP-64). Trop longue avec lui, elle se dit sans.
 pub fn named(name: Option<&str>, phrase: &str) -> String {
-    name.filter(|name| !phrase.to_lowercase().contains(&name.to_lowercase()))
+    name.filter(|name| !names(phrase, name))
         .and_then(|name| reply::check(&format!("{name} : {phrase}")).ok())
         .unwrap_or_else(|| phrase.to_string())
 }
@@ -118,7 +123,7 @@ pub fn phrase(name: Option<&str>, title: &str, body: Option<&str>, say: Option<&
         return Some(named(name, say));
     }
     let title = title.trim().trim_end_matches(['.', ' ']);
-    let from = name.map(|name| format!("{name} : ")).unwrap_or_default();
+    let from = name.filter(|name| !names(title, name)).map(|name| format!("{name} : ")).unwrap_or_default();
     let end = if title.ends_with(['!', '?', '…']) { "" } else { "." };
     let whole = body.map(|body| format!("{from}{title}{end} {}", body.trim()));
     whole
@@ -194,6 +199,7 @@ mod tests {
         assert_eq!(phrase(Some("Mails"), "3 mails attendent une réponse", Some("Paul, Léa et Marc."), None).unwrap(), "Mails : 3 mails attendent une réponse. Paul, Léa et Marc.");
         // Un texte long ou à puces reste à lire : la voix dit le titre.
         assert_eq!(phrase(Some("Mails"), "3 mails attendent une réponse.", Some(&"mot ".repeat(90)), None).unwrap(), "Mails : 3 mails attendent une réponse.");
+        assert_eq!(phrase(Some("Mails"), "Mails a trié la boîte", None, None).unwrap(), "Mails a trié la boîte.");
         assert_eq!(phrase(None, "Relevé fait", Some("- un\n- deux"), None).unwrap(), "Relevé fait.");
         assert_eq!(phrase(Some("Mails"), "x", None, Some("Paul attend votre réponse.")).unwrap(), "Mails : Paul attend votre réponse.");
         assert_eq!(named(Some("Mails"), "Mails a trié la boîte."), "Mails a trié la boîte.");
