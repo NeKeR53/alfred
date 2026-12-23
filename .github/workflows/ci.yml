@@ -120,7 +120,11 @@ jobs:
       - name: Build de l'interface
         run: pnpm build
 
+      # Un avertissement du compilateur dans notre code fait échouer la tâche ; ceux des dépendances ne comptent pas. Posé
+      # ici seulement : une variable CARGO_* commune changerait la clé du cache Rust.
       - name: Tests Rust
+        env:
+          CARGO_BUILD_WARNINGS: deny
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
   interface:

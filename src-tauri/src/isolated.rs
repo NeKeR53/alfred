@@ -160,3 +160,22 @@ mod tests {
         assert!(matches!(run("exec sleep 30"), Err(Failure::TooLong)));
     }
 }
+
+#[cfg(all(test, windows))]
+mod tests_windows {
+    use super::*;
+
+    /// Sous Windows aussi, l’erreur du lecteur se dit, et sa panne ne montre pas son texte.
+    #[test]
+    fn a_reader_says_its_error_not_its_panic() {
+        let run = |script: &str| {
+            let mut child = Command::new("cmd").args(["/d", "/c", script]).stderr(Stdio::piped()).spawn().unwrap();
+            let errors = drain(child.stderr.take().unwrap());
+            outcome(child, errors, std::time::Duration::from_secs(10))
+        };
+        assert!(run("exit 0").is_ok());
+        let told = run("echo Feuille illisible>&2& exit 1");
+        assert!(matches!(&told, Err(Failure::Told(message)) if message == "Feuille illisible"), "{told:?}");
+        assert!(matches!(run("echo thread main panicked>&2& exit 101"), Err(Failure::Crashed)));
+    }
+}

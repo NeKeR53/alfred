@@ -36,8 +36,10 @@ pub struct Shape {
     muted: f64,
 }
 
-#[cfg_attr(target_os = "macos", allow(dead_code))]
+// Chaque dessin n’existe que sur son système ; les essais regardent les deux partout.
+#[cfg(any(not(target_os = "macos"), test))]
 pub const WINDOWS: Shape = Shape { alone: 1.0, ringed: 0.6, ring: 0.1, corner: 0.3, muted: 0.45 };
+#[cfg(any(target_os = "macos", test))]
 pub const MAC: Shape = Shape { alone: 0.9, ringed: 0.55, ring: 0.1, corner: 0.3, muted: 0.75 };
 
 /// Points par côté de pixel : les bords sont lisses.

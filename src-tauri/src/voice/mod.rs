@@ -81,7 +81,7 @@ fn lock_db(state: &AppState) -> AppResult<std::sync::MutexGuard<'_, rusqlite::Co
 
 /// Les messages de `VoiceError` tels que `voice_error` les rend (majuscule, point final) : relevés dans `fr.json`
 /// pour être traduits. `error.rs` les écrit dans ses attributs, que le relevé ne lit pas.
-#[allow(dead_code)]
+#[allow(dead_code)] // lue par `scripts/rust-messages.mjs`, jamais appelée : sans elle, ces textes perdent leur traduction
 fn voice_error_texts(value: &str, program: &str) -> [String; 8] {
     [
         crate::i18n::fr(format!("Réglages vocaux invalides : {value}.")),

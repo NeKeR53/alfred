@@ -159,16 +159,14 @@ pub struct Asked {
     pub label: String,
 }
 
-/// L’interface absente : elle exécute les fonctions (comme les cadres invisibles), répond aux demandes d’accord et
-/// aux cartes de l’agent selon ce que le parcours a prévu, et garde la trace de tout ce qu’elle a vu.
+/// L’interface absente : elle exécute les fonctions (comme les cadres invisibles), répond aux demandes d’accord
+/// selon ce que le parcours a prévu, ferme les cartes de l’agent, et garde la trace de tout ce qu’elle a vu.
 #[derive(Default)]
 pub struct Ui {
     functions: Mutex<HashMap<String, Handler>>,
     /// Réponses de l’utilisateur aux prochaines demandes d’accord, dans l’ordre ; vide → refus.
     permission_answers: Mutex<VecDeque<bool>>,
     pub asked: Mutex<Vec<Asked>>,
-    /// Réponses aux prochaines cartes de l’agent (placement d’une page).
-    question_answers: Mutex<VecDeque<Value>>,
     pub questions: Mutex<Vec<Value>>,
     /// Erreurs d’exécution que rapportent les pages affichées.
     pub frame_errors: Mutex<Vec<Value>>,
@@ -188,11 +186,6 @@ impl Ui {
 
     pub fn answer_permissions(&self, answers: &[bool]) {
         self.permission_answers.lock().unwrap().extend(answers.iter().copied());
-    }
-
-    #[allow(dead_code)]
-    pub fn answer_question(&self, answer: Value) {
-        self.question_answers.lock().unwrap().push_back(answer);
     }
 
     pub fn asked_resources(&self) -> Vec<String> {
@@ -279,10 +272,7 @@ impl Ui {
             }
             "agent:question" => {
                 self.questions.lock().unwrap().push(event.payload.clone());
-                match self.question_answers.lock().unwrap().pop_front() {
-                    Some(answer) => Ok(answer),
-                    None => Err("Carte fermée par l’utilisateur.".to_string()),
-                }
+                Err("Carte fermée par l’utilisateur.".to_string())
             }
             // La capture d’une maquette : elle s’affiche sans erreur.
             "agent:pageScreenshot" if event.payload["mockup"].is_object() => {
