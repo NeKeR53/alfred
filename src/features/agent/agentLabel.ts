@@ -5,17 +5,21 @@
  * l’automatisation, l’activité que l’agent déclare. Sans elle : le nom seul. Jamais un titre de conversation, ni le
  * texte d’un message : l’utilisateur parle à un agent, il ne voit plus de conversations.
  *
- * Un worker sans fiche n’a que son action. Une conversation ordinaire (page, ancienne conversation sans agent) garde
+ * Une archive d’un fil (AP-122) porte son mois. Un worker sans fiche n’a que son action. Une conversation ordinaire (page, ancienne conversation sans agent) garde
  * son titre.
  */
 import { messages } from "../../i18n";
+import { localDateTime } from "../../i18n/format";
 import { ALFRED_AGENT } from "../roster/ids";
 import { knownAgents, rosterStore } from "../roster/store";
 import { automationName, isAutomationRun, workAgent } from "./backgroundWork";
 import type { Conversation, ConversationHeader } from "./model";
 import { requestTurn } from "./model";
 
-type Named = Pick<ConversationHeader, "id" | "title" | "origin" | "parent" | "thread" | "agent" | "taskKey"> &
+type Named = Pick<
+  ConversationHeader,
+  "id" | "title" | "origin" | "parent" | "thread" | "agent" | "taskKey" | "archive"
+> &
   Partial<Pick<Conversation, "turns">>;
 type Known = Pick<ConversationHeader, "id" | "agent">;
 /** Ce qu’il faut d’une fiche pour nommer son agent. */
@@ -78,8 +82,18 @@ function workTitle(header: Named, agents: readonly AgentCard[]): string {
   return automation ? messages().automations.conversationTitle(automation) : header.title;
 }
 
+const monthName = localDateTime({ month: "long", year: "numeric" });
+
+/** « novembre 2026 », « novembre 2026 (2) » pour la deuxième partie d’un mois chargé (AP-122). */
+function archiveLabel({ month, part }: NonNullable<Named["archive"]>): string {
+  const [year = 0, number = 1] = month.split("-").map(Number);
+  const name = monthName.format(new Date(year, number - 1, 1));
+  return part > 1 ? `${name} (${part})` : name;
+}
+
 /** Une conversation dans une liste ou un en-tête : l’agent d’un fil, la tâche d’un travail de fond, sinon son titre. */
 export function conversationLabel(header: Named, agents: readonly AgentCard[]): string {
+  if (header.archive) return archiveLabel(header.archive);
   if (header.thread) return agentName(header.agent, agents);
   if (header.parent || isAutomationRun(header)) return workTitle(header, agents);
   return header.title || messages().agent.newConversation;

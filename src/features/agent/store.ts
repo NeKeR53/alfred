@@ -27,7 +27,7 @@ import { tracesStore } from "../roster/traces";
 import { hush, speakReply } from "../voice/api";
 import { currentLabel, isAgentConversation } from "./agentLabel";
 import { appliedAutonomy } from "./autonomy";
-import { backgroundNews, isAutomationRun, splitContract, threadShowing } from "./backgroundWork";
+import { backgroundNews, backgroundWorkOf, isAutomationRun, splitContract, threadShowing } from "./backgroundWork";
 import {
   type AgentTask,
   type ApprovalRequest,
@@ -309,6 +309,32 @@ const nextGeneration = (id: string) => {
 /** Attentes de fin de tour, pour les pages qui lancent un agent et en attendent la réponse. */
 const turnWaiters = new Map<string, Array<(turn: Turn) => void>>();
 const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+/** Échanges déjà rangés en archive (AP-122), encore montrés dans un fil que l’utilisateur regarde. */
+const movedTurns = new Map<string, Set<string>>();
+
+/** Ce qui part dans les archives d’un fil (`conversations.tidy`). */
+interface ArchivedPart {
+  id: string;
+  turns: string[];
+  archivedUntil: number;
+  archives: unknown[];
+}
+
+/** Fenêtres secondaires qui recopient les conversations : elles peuvent montrer un fil que celle-ci ne montre pas. */
+let mirrors = 0;
+export function noteMirrors(count: number) {
+  mirrors = count;
+}
+
+/** Rien à faire dans la première minute, puis une fois par heure. */
+const TIDY_EVERY_MS = 60 * 60_000;
+let nextTidy = 0;
+
+function withoutMoved(conversation: Conversation): Conversation {
+  const moved = movedTurns.get(conversation.id);
+  if (!moved) return conversation;
+  return { ...conversation, turns: conversation.turns.filter((turn) => !moved.has(turn.id)) };
+}
 /** Conversations dont le dernier enregistrement a échoué : retentées par `retrySave` et à la fermeture. */
 const failedSaves = new Set<string>();
 /**
@@ -534,6 +560,7 @@ let backgroundStarted = false;
 /** Rouages internes du magasin, pour les questions des outils d’Alfred et les tests. */
 interface Engine {
   flushStream: () => void;
+  tidyThreads: () => Promise<void>;
   releaseIdleSessions: (idleMs: number, now?: number) => Promise<number>;
   checkSilence: () => void;
   isViewed: (id: string) => boolean;
@@ -645,19 +672,29 @@ export const useAgents = create<AgentState>((set, get) => {
       failedSaves.delete(id);
       return true;
     }
+    // Les échanges déjà rangés en archive, encore à l’écran, ne reviennent pas dans le fil enregistré.
+    const kept = withoutMoved(conversation);
     const queued = (get().runtime[id]?.queued ?? []).map(({ id: queuedId, message: queuedMessage }) => ({
       id: queuedId,
       message: queuedMessage,
     }));
     try {
       await invoke("conversations.save", {
-        conversation: { ...compactForStorage(conversation), ...(queued.length ? { queued } : {}) },
+        conversation: { ...compactForStorage(kept), ...(queued.length ? { queued } : {}) },
       });
       failedSaves.delete(id);
       if (!failedSaves.size && get().saveError) set({ saveError: undefined });
       return true;
     } catch (error) {
       failedSaves.add(id);
+      // Hors de la conversation, son encart ne se voit pas : le refus se dit quand même, une fois.
+      if (!get().saveError && !isViewed(id))
+        notify({
+          title: messages().agent.store.notSaved,
+          description: message(error),
+          tone: "error",
+          action: { label: messages().agent.chat.retrySave, run: () => void get().retrySave() },
+        });
       // La cause native est gardée : sans elle, l’échec ne peut pas être diagnostiqué.
       set({ saveError: messages().agent.store.saveError(message(error)) });
       return false;
@@ -1901,6 +1938,9 @@ export const useAgents = create<AgentState>((set, get) => {
     setInterval(() => {
       nextMinute();
       void releaseIdleSessions(IDLE_SESSION_MS).catch(() => undefined);
+      if (isSecondaryWindow() || Date.now() < nextTidy) return;
+      nextTidy = Date.now() + TIDY_EVERY_MS;
+      void tidyThreads().catch((error: unknown) => console.warn("Fils non rangés :", error));
     }, MINUTE_MS);
     // Péremption des sessions du fil (AP-15) : lue une fois, sans retenir le démarrage.
     if (useAgentPreferences.getState().status === "idle") void useAgentPreferences.getState().load();
@@ -1977,6 +2017,65 @@ export const useAgents = create<AgentState>((set, get) => {
     return idle.length;
   };
 
+  /** Un tour, une question, un message en attente ou un travail de fond : le fil ne se range pas maintenant (AP-122). */
+  const isBusy = (thread: ConversationHeader): boolean => {
+    const { headers, runtime } = get();
+    const works = (id: string) => {
+      const state = runtime[id];
+      return (
+        state !== undefined &&
+        (state.status !== "idle" ||
+          state.approvals.length + state.questions.length + state.queued.length > 0 ||
+          hasNativeAgent(state))
+      );
+    };
+    return (
+      Boolean(thread.pendingQuestion) ||
+      current(thread.id)?.turns.at(-1)?.status === "running" ||
+      works(thread.id) ||
+      backgroundWorkOf(headers, thread.agent ?? ALFRED_AGENT).some(({ id }) => works(id))
+    );
+  };
+
+  /** Retire de la mémoire les échanges rangés d’un fil que personne ne regarde, ici ou ailleurs : l’écran ne bouge pas. */
+  const dropMoved = (id: string) => {
+    if (!movedTurns.has(id) || !get().loaded[id] || mirrors > 0 || isViewed(id)) return;
+    flushStream();
+    const conversation = current(id);
+    if (conversation) commit([withoutMoved(conversation)]);
+    movedTurns.delete(id);
+  };
+
+  /**
+   * Range les vieux échanges des fils dans leurs archives (AP-122), en arrière-plan : le cœur choisit et écrit, d’un
+   * seul coup. Un fil occupé attend le passage suivant ; un service lent ou en panne ne change rien à l’écran.
+   */
+  const tidyThreads = async () => {
+    const space = loadedSpace;
+    if (!get().ready || get().loadError) return;
+    for (const id of [...movedTurns.keys()]) dropMoved(id);
+    const threads = get().headers.filter((header) => header.thread && !header.archived);
+    // Le cœur découpe ce qui est enregistré : une écriture en attente part d’abord.
+    await Promise.all(threads.filter(({ id }) => saveTimers.has(id)).map(({ id }) => save(id)));
+    const answer = await invoke<{ moved?: ArchivedPart[] } | null>("conversations.tidy", {
+      busy: threads.filter(isBusy).map(({ id }) => id),
+    });
+    if (loadedSpace !== space) return;
+    for (const { id, turns, archivedUntil, archives } of answer?.moved ?? []) {
+      movedTurns.set(id, new Set([...(movedTurns.get(id) ?? []), ...turns]));
+      const added = validateHeaders(archives);
+      const ids = new Set(added.map((header) => header.id));
+      set((state) => ({ headers: [...state.headers.filter((header) => !ids.has(header.id)), ...added] }));
+      // Réenregistré ensuite : un message arrivé pendant le rangement a pu écrire le fil d’avant.
+      if (current(id)) patchConversation(id, (conversation) => ({ ...conversation, archivedUntil }));
+      else
+        set((state) => ({
+          headers: state.headers.map((header) => (header.id === id ? { ...header, archivedUntil } : header)),
+        }));
+      dropMoved(id);
+    }
+  };
+
   /** Lit les conversations et les choix par défaut de l’espace `spacePath`, et les affiche. */
   const loadSpace = async (spacePath: string | null) => {
     let headers: ConversationHeader[];
@@ -2045,6 +2144,7 @@ export const useAgents = create<AgentState>((set, get) => {
 
   engine = {
     flushStream,
+    tidyThreads,
     releaseIdleSessions,
     checkSilence: () => silenceWatch.check(),
     isViewed,
@@ -2055,6 +2155,7 @@ export const useAgents = create<AgentState>((set, get) => {
       earlyDeliveries.clear();
       pendingStream.clear();
       shownAt.clear();
+      movedTurns.clear();
       clearTimeout(streamTimer);
       streamTimer = undefined;
       silenceWatch.stop();
@@ -2079,6 +2180,8 @@ export const useAgents = create<AgentState>((set, get) => {
         // Les CLI se ferment en arrière-plan : les conversations du nouvel espace ne les attendent pas.
         void closeAllSessions();
         rememberSelected(null);
+        movedTurns.clear();
+        nextTidy = 0;
         set({ headers: [], loaded: {}, runtime: {}, activeId: null, follow: {}, ready: false });
       }
       loadedSpace = spacePath;
@@ -2115,7 +2218,9 @@ export const useAgents = create<AgentState>((set, get) => {
     },
 
     async open(id) {
+      const left = get().activeId;
       set({ activeId: id });
+      if (left && left !== id) dropMoved(left);
       rememberSelected(id);
       if (!id) return;
       await get().ensureLoaded(id);
@@ -2256,7 +2361,7 @@ export const useAgents = create<AgentState>((set, get) => {
       await save(id);
       // La conversation ouverte se lirait aussitôt : la page Agent passe à une autre, ou à un brouillon.
       if (get().activeId === id) {
-        const other = listedConversations(get().headers).find((header) => header.id !== id);
+        const other = listedConversations(get().headers).find((header) => header.id !== id && !header.archive);
         await get().open(other?.id ?? get().create().id);
       }
     },
@@ -2571,6 +2676,11 @@ function titlingModel(defaults: AgentDefaults, titling: TitlingModel | null | un
 /** Annonces retenues pendant une réponse, écrites tout de suite (tests, avant de lire le relevé). */
 export function flushAgentUpdates() {
   engine.flushStream();
+}
+
+/** Range les vieux échanges des fils (AP-122), fait d’elle-même une minute après l’ouverture, puis toutes les heures. */
+export function tidyAgentThreads() {
+  return engine.tidyThreads();
 }
 
 /** Ferme les CLI au repos depuis `idleMs` (10 min dans l’application) ; rend le nombre de sessions fermées. */

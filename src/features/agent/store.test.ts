@@ -12,7 +12,9 @@ import {
   flushAgentUpdates,
   isPlanCall,
   releaseIdleAgentSessions,
+  noteMirrors,
   resetAgentEngine,
+  tidyAgentThreads,
   useAgents,
   waitForTurn,
 } from "./store";
@@ -2933,5 +2935,168 @@ describe("fil d’un agent · sessions (AP-15)", () => {
     expect(sessions).toHaveLength(1);
     expect(first.session.send).toHaveBeenLastCalledWith("Deux", [], lastTurn(id).id);
     expect(notices(id)).toEqual([]);
+  });
+});
+
+describe("maximum du fil (AP-122)", () => {
+  const moved = (id: string, turns: string[]) => ({
+    moved: [
+      {
+        id,
+        turns,
+        archivedUntil: 5_000,
+        archives: [
+          {
+            ...conversation(id),
+            turns: undefined,
+            thread: undefined,
+            id: `${id}-2026-11`,
+            title: "2026-11",
+            archive: { of: id, month: "2026-11", part: 1, turns: turns.length },
+          },
+        ],
+      },
+    ],
+  });
+  /** Le cœur range : `answer` remplace sa réponse. */
+  const tidies = (answer: () => Promise<unknown>) => {
+    const base = native.invoke.getMockImplementation()!;
+    native.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
+      if (command !== "conversations.tidy") return base(command, args);
+      commands.push([command, args]);
+      return answer();
+    });
+  };
+  const savedTurns = (id: string) =>
+    called("conversations.save")
+      .map((args) => (args as { conversation: { id: string; turns: { id: string }[] } }).conversation)
+      .filter((saved) => saved.id === id)
+      .at(-1)
+      ?.turns.map((turn) => turn.id);
+  const elsewhere = () => useShell.setState({ view: { kind: "home" } as never });
+  /** Un fil de deux échanges terminés, enregistrés. */
+  const twoTurns = async () => {
+    const id = start({ thread: true });
+    await answeredTurn(id, "Un", "Réponse un.");
+    await answeredTurn(id, "Deux", "Réponse deux.");
+    await useAgents.getState().flush();
+    return { id, turns: conversation(id).turns.map((turn) => turn.id) };
+  };
+
+  it("un fil que personne ne regarde garde ses échanges récents ; son archive entre dans la liste", async () => {
+    const { id, turns } = await twoTurns();
+    elsewhere();
+    tidies(async () => moved(id, [turns[0]]));
+    await tidyAgentThreads();
+    expect(called("conversations.tidy")).toEqual([{ busy: [] }]);
+    expect(conversation(id).turns.map((turn) => turn.id)).toEqual([turns[1]]);
+    expect(conversation(id).archivedUntil).toBe(5_000);
+    const archive = useAgents.getState().headers.find((header) => header.archive);
+    expect(archive).toMatchObject({ id: `${id}-2026-11`, archive: { of: id, month: "2026-11" } });
+    await useAgents.getState().flush();
+    expect(savedTurns(id)).toEqual([turns[1]]);
+  });
+
+  it("le fil regardé ne bouge pas ; ce qui s’enregistre n’a déjà plus les échanges rangés", async () => {
+    const { id, turns } = await twoTurns();
+    await useAgents.getState().open(id);
+    tidies(async () => moved(id, [turns[0]]));
+    await tidyAgentThreads();
+    expect(conversation(id).turns.map((turn) => turn.id)).toEqual(turns);
+    await useAgents.getState().flush();
+    expect(savedTurns(id)).toEqual([turns[1]]);
+    // Le fil quitté pour un autre : ils partent.
+    await useAgents.getState().open(useAgents.getState().create().id);
+    expect(conversation(id).turns.map((turn) => turn.id)).toEqual([turns[1]]);
+  });
+
+  it("une fenêtre détachée montre peut-être le fil : il ne bouge pas non plus", async () => {
+    const { id, turns } = await twoTurns();
+    elsewhere();
+    noteMirrors(1);
+    tidies(async () => moved(id, [turns[0]]));
+    await tidyAgentThreads();
+    noteMirrors(0);
+    expect(conversation(id).turns.map((turn) => turn.id)).toEqual(turns);
+    tidies(async () => ({ moved: [] }));
+    await tidyAgentThreads();
+    expect(conversation(id).turns.map((turn) => turn.id)).toEqual([turns[1]]);
+  });
+
+  it("un fil au travail est dit occupé au cœur", async () => {
+    const id = start({ thread: true });
+    await useAgents.getState().send(id, message("Un long travail"));
+    tidies(async () => ({ moved: [] }));
+    await tidyAgentThreads();
+    expect(called("conversations.tidy")).toEqual([{ busy: [id] }]);
+  });
+
+  it("un cœur qui ne répond pas, ou en panne, ne retire rien et ne retient pas un message", async () => {
+    const { id, turns } = await twoTurns();
+    elsewhere();
+    let answer: (value: unknown) => void = () => undefined;
+    tidies(() => new Promise((resolve) => (answer = resolve)));
+    const slow = tidyAgentThreads();
+    const next = await answeredTurn(id, "Trois", "Réponse trois.");
+    expect(next.session.send).toHaveBeenCalled();
+    expect(conversation(id).turns).toHaveLength(3);
+    // Il répond enfin : le message arrivé entre-temps reste.
+    answer(moved(id, [turns[0]]));
+    await slow;
+    expect(conversation(id).turns.map((turn) => turn.user.text)).toEqual(["Deux", "Trois"]);
+    tidies(async () => Promise.reject(new Error("base occupée")));
+    await expect(tidyAgentThreads()).rejects.toThrow("base occupée");
+    expect(conversation(id).turns).toHaveLength(2);
+  });
+
+  it("une réponse arrivée après un changement d’espace ne touche à rien", async () => {
+    const { id, turns } = await twoTurns();
+    elsewhere();
+    tidies(async () => {
+      native.invoke.mockImplementation(async (command: string) => (command === "conversations.list" ? [] : null));
+      useShell.setState({ snapshot: { ...useShell.getState().snapshot!, path: "/espace-voisin" } });
+      await useAgents.getState().load();
+      return moved(id, [turns[0]]);
+    });
+    await tidyAgentThreads();
+    expect(useAgents.getState().headers.some((header) => header.archive)).toBe(false);
+  });
+
+  it("un enregistrement refusé hors de la conversation se dit une fois, avec « Réessayer », et rien ne se perd", async () => {
+    const { id } = await twoTurns();
+    elsewhere();
+    useNotifications.setState({ items: [], toasts: [] });
+    const base = native.invoke.getMockImplementation()!;
+    native.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
+      if (command === "conversations.save") throw new Error("disque plein");
+      return base(command, args);
+    });
+    await answeredTurn(id, "Trois", "Réponse trois.");
+    await useAgents
+      .getState()
+      .flush()
+      .catch(() => undefined);
+    await useAgents
+      .getState()
+      .flush()
+      .catch(() => undefined);
+    const told = useNotifications.getState().items.filter((item) => item.title === "Conversation non enregistrée");
+    expect(told).toHaveLength(1);
+    expect(told[0].description).toContain("disque plein");
+    native.invoke.mockImplementation(base);
+    told[0].action?.run();
+    await vi.waitFor(() => expect(useAgents.getState().saveError).toBeUndefined());
+    expect(savedTurns(id)).toHaveLength(3);
+  });
+
+  it("la session change au début d’un message, jamais au milieu d’un échange (voix continue)", async () => {
+    const id = start({ thread: true });
+    for (let turn = 0; turn < 39; turn += 1) await answeredTurn(id, `Message ${turn}`, "Oui.");
+    const before = sessions.length;
+    await useAgents.getState().send(id, message("Le quarantième"));
+    // Le même échange continue : la session ne change pas tant qu’il n’est pas fini.
+    sessions.at(-1)!.emit({ type: "status", status: "responding" });
+    expect(sessions).toHaveLength(before);
+    expect(sessions.at(-1)!.session.close).not.toHaveBeenCalled();
   });
 });

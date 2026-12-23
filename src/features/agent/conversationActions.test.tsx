@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { hoverRow } from "../../../tests/support/rows";
 import type { Snapshot } from "../../lib/types";
@@ -7,7 +8,13 @@ import { useShell } from "../../shell/store";
 import { useArchivedSection } from "../agentSettings/ArchivedConversations";
 import { renderSections } from "../space/sections.test-helper";
 import type { Conversation } from "./model";
-import { AgentPageWithTracking, chooseConversationAction, findConversationTitle, render } from "./socle.test-helper";
+import {
+  AgentPageWithTracking,
+  chooseConversationAction,
+  findConversationTitle,
+  MainAgentPage,
+  render,
+} from "./socle.test-helper";
 import { useAgents } from "./store";
 
 const native = vi.hoisted(() => {
@@ -122,5 +129,35 @@ describe("conversations d’agent", () => {
     fireEvent.click(await rows.findByRole("button", { name: "Reprendre" }));
     await waitFor(() => expect(database.c2.archived).toBe(false));
     await waitFor(() => expect(rows.queryByRole("button", { name: "Reprendre" })).toBeNull());
+  });
+
+  it("« Échanges passés » : absent sans archive ; il liste les mois et ouvre une archive en lecture seule (AP-122)", async () => {
+    const archive = (month: string, at: number) => ({
+      ...stored(`c2-${month}`, month, at),
+      archive: { of: "c2", month, part: 1 },
+    });
+    database = {
+      c2: { ...stored("c2", "Notes", 9_000), thread: true, archivedUntil: 2_000 },
+      "c2-2026-10": archive("2026-10", 1_000),
+      "c2-2026-11": archive("2026-11", 2_000),
+    };
+    render(<MainAgentPage />);
+    await waitFor(() => expect(useAgents.getState().activeId).toBe("c2"));
+    await chooseConversationAction("Échanges passés");
+    const modal = within(await screen.findByRole("dialog", { name: "Échanges passés" }));
+    const rows = await modal.findAllByRole("row");
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining("novembre 2026"),
+      expect.stringContaining("octobre 2026"),
+    ]);
+    await userEvent.setup().click(rows[0]);
+    await waitFor(() => expect(useAgents.getState().activeId).toBe("c2-2026-11"));
+    expect(await screen.findByText("Bonjour 2026-11")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // Elle se lit ; la suite s’écrit dans le fil.
+    expect(screen.queryByRole("textbox")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Revenir au fil" }));
+    await waitFor(() => expect(useAgents.getState().activeId).toBe("c2"));
+    expect(await screen.findByRole("textbox")).toBeInTheDocument();
   });
 });

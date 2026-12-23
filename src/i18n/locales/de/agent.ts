@@ -69,6 +69,7 @@ export const agent: typeof reference = {
       "Die gespeicherten Unterhaltungen konnten nicht geladen werden. Ihre Daten bleiben erhalten; versuchen Sie es erneut.",
     interruptedAtClose:
       "Diese Aufgabe wurde beim Schließen von Alfred unterbrochen. Nehmen Sie sie ausdrücklich wieder auf, um fortzufahren.",
+    notSaved: "Unterhaltung nicht gespeichert",
     saveError: (error: string) => `Die Unterhaltungen konnten nicht gespeichert werden: ${error}`,
     awaitsAnswer: (title: string) => `${title}: Ich warte auf Ihre Antwort`,
     finished: (title: string) => `${title}: Erledigt`,
@@ -156,6 +157,7 @@ export const agent: typeof reference = {
     openInExplorer: "Ordner im Dateiexplorer öffnen",
     openWindow: "Agent-Seite in einem Fenster öffnen",
     windowNotOpened: "Agent-Fenster nicht geöffnet",
+    pastExchanges: "Frühere Gespräche",
     markUnread: "Als ungelesen markieren",
     stopDelegating: "Arbeit nicht mehr aufteilen",
     delegate: "Arbeit auf mehrere Agenten aufteilen",

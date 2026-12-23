@@ -66,6 +66,7 @@ export const agent: typeof reference = {
   store: {
     loadError: "Could not load the saved conversations. Your data is kept; try loading again.",
     interruptedAtClose: "This task was interrupted when Alfred closed. Resume it explicitly to continue.",
+    notSaved: "Conversation not saved",
     saveError: (error: string) => `The conversations could not be saved: ${error}`,
     awaitsAnswer: (title: string) => `${title}: I am waiting for your answer`,
     finished: (title: string) => `${title}: it is done`,
@@ -152,6 +153,7 @@ export const agent: typeof reference = {
     openInExplorer: "Open the folder in the file explorer",
     openWindow: "Open the Agent page in a window",
     windowNotOpened: "Agent window not opened",
+    pastExchanges: "Past exchanges",
     markUnread: "Mark as unread",
     stopDelegating: "Stop sharing out the work",
     delegate: "Share out the work between agents",

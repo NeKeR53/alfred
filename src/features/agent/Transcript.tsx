@@ -822,6 +822,12 @@ function asidesOf(
   ].sort((left, right) => left.at - right.at);
 }
 
+/** Le début du fil est en archive (AP-122) : ce qui datait de ces échanges ne s’entasse pas au-dessus du premier gardé. */
+function since({ archivedUntil, turns }: Conversation, asides: Aside[]): Aside[] {
+  const first = turns[0]?.startedAt;
+  return archivedUntil && first ? asides.filter((aside) => aside.at >= first || aside.at > archivedUntil) : asides;
+}
+
 /**
  * Relevé d’une conversation (`ChatTranscript` de Socle) : chaque tour, puis les cartes de placement. Ses images se
  * parcourent ensemble, aux flèches (`ImageViewerScope`). Il suit le bas tant que l’utilisateur y reste, et s’y
@@ -866,7 +872,7 @@ export function Transcript({
   const told = routed ? traces?.filter((trace) => !routed.traces.has(trace.id)) : traces;
   const placed =
     told?.length || work.length || routed?.alone.length
-      ? placeTraces(turns, asidesOf(told ?? [], work, routed?.alone ?? NO_ROUTING))
+      ? placeTraces(turns, since(conversation, asidesOf(told ?? [], work, routed?.alone ?? NO_ROUTING)))
       : undefined;
 
   const lastTurn = turns.at(-1);

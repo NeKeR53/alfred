@@ -68,6 +68,7 @@ export const agent: typeof reference = {
     loadError:
       "No se pudieron cargar las conversaciones guardadas. Sus datos se conservan; vuelva a intentar la carga.",
     interruptedAtClose: "Esta tarea se interrumpió al cerrar Alfred. Retómela de forma explícita para continuar.",
+    notSaved: "Conversación no guardada",
     saveError: (error: string) => `No se pudieron guardar las conversaciones: ${error}`,
     awaitsAnswer: (title: string) => `${title}: espero su respuesta`,
     finished: (title: string) => `${title}: hecho`,
@@ -155,6 +156,7 @@ export const agent: typeof reference = {
     openInExplorer: "Abrir la carpeta en el explorador",
     openWindow: "Abrir la página Agente en una ventana",
     windowNotOpened: "Ventana Agente no abierta",
+    pastExchanges: "Intercambios anteriores",
     markUnread: "Marcar como no leída",
     stopDelegating: "Dejar de repartir el trabajo",
     delegate: "Repartir el trabajo entre agentes",

@@ -105,4 +105,11 @@ describe("nom d’un agent et de son action", () => {
   it("un agent dont la fiche n’est pas encore lue : son identifiant, pas un titre", () => {
     expect(labelOf(thread, [thread], [])).toBe("courrier");
   });
+
+  it("une archive du fil porte son mois ; la suite d’un mois chargé, son numéro (AP-122)", () => {
+    const archive = (part: number) =>
+      conversation({ agent: "courrier", archive: { of: "fil", month: "2026-11", part } } as Partial<Conversation>);
+    expect(conversationLabel(archive(1), agents)).toBe("novembre 2026");
+    expect(conversationLabel(archive(2), agents)).toBe("novembre 2026 (2)");
+  });
 });

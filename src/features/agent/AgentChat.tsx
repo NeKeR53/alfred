@@ -124,7 +124,7 @@ export function AgentChat({
         label={t.agent.conversationName}
         value={label ?? title ?? t.agent.agent}
         // Un fil porte le nom de son agent : il ne se renomme pas.
-        isDisabled={!conversation?.started || conversation.thread === true}
+        isDisabled={!conversation?.started || conversation.thread === true || Boolean(conversation.archive)}
         isEditing={renaming}
         onEditingChange={onRenamingChange}
         maxLength={MAX_TITLE_LENGTH}
@@ -179,8 +179,10 @@ export function AgentChat({
     conversation && shown && (runtime.approvals.length || agentQuestion(conversation, runtime)) ? (
       <ConversationQuestion conversation={conversation} runtime={runtime} />
     ) : undefined;
+  // Une archive du fil (AP-122) se lit ; la suite s’écrit dans le fil.
+  const writable = shown && !conversation?.archive;
   const composer =
-    conversation && shown ? (
+    conversation && writable ? (
       <Composer
         conversation={conversation}
         responding={runtime.status !== "idle"}
@@ -197,7 +199,7 @@ export function AgentChat({
   const waiting = runtime.queued.some((item) => !item.sending);
   const queue = conversation && shown && waiting ? <ConversationQueue conversationId={conversation.id} /> : undefined;
   const options =
-    conversation && shown ? <ConversationOptions conversation={conversation} responding={responding} /> : undefined;
+    conversation && writable ? <ConversationOptions conversation={conversation} responding={responding} /> : undefined;
   // Chargement, échec et conversation vide : l’emplacement vide du relevé de Socle.
   const transcript =
     loading && !loadError ? (

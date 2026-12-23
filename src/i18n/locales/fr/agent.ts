@@ -68,6 +68,7 @@ export const agent = {
       "Impossible de charger les conversations enregistrées. Vos données sont conservées ; réessayez le chargement.",
     interruptedAtClose:
       "Cette tâche a été interrompue à la fermeture d’Alfred. Reprenez-la explicitement pour continuer.",
+    notSaved: "Conversation non enregistrée",
     saveError: (error: string) => `Les conversations n’ont pas pu être enregistrées : ${error}`,
     awaitsAnswer: (title: string) => `${title} : j’attends votre réponse`,
     finished: (title: string) => `${title} : c’est fait`,
@@ -154,6 +155,7 @@ export const agent = {
     openInExplorer: "Ouvrir le dossier dans l’explorateur",
     openWindow: "Ouvrir la page Agent dans une fenêtre",
     windowNotOpened: "Fenêtre Agent non ouverte",
+    pastExchanges: "Échanges passés",
     markUnread: "Marquer comme non lue",
     stopDelegating: "Ne plus répartir le travail",
     delegate: "Répartir le travail entre des agents",
