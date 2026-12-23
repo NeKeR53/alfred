@@ -3807,6 +3807,7 @@ Demande du 2026-12-23, même règle qu’AP-123 : quand Alexandre choisit un dos
 87. AP-123 : lecteur réseau donné comme un autre dossier.
 88. AP-126 : Alfred vit dans la barre des tâches de Windows.
 89. AP-128 : le système décide pour le dossier d’un autre utilisateur.
+90. AP-129 : Alfred raconte ce qu’il montre.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
@@ -3816,6 +3817,31 @@ La pastille et le calque flouté passent d’abord par socle-ui (`/design propos
 - Le raccourci global peut entrer en conflit avec une autre app (Handy, Raycast) : il est réglable.
 - L’aiguilleur (AP-91) route peu au début : il lui faut 54 exemples pour 8 choix, puis une calibration sûre. Sur
   processeur seul, une lecture prend environ 320 ms ; le délai est de 900 ms (AP-120).
+
+### AP-129. Alfred raconte ce qu’il montre
+
+Maquette validée par Alexandre le 2026-12-23 (« les mots d’Alfred vont sous l’image »). « Présente-moi la revue de chantier » : la
+grande vue avance seule, Alfred explique chaque page, et l’utilisateur l’arrête quand il veut.
+
+- **Les mots viennent de l’agent**, avec le contenu : `alfred ask_user "Revue" --show revue.pptx --say "Page 1…" --say "Page 2…"`, ou
+  `show: { file, say: ["…", "…"] }` dans un script. Un texte par page d’un document montré seul ; un par contenu dans une suite. Une page
+  sans mots reste 4 secondes. Même outil pour Claude Code, Codex et OpenCode. La vue ne s’ouvre jamais seule (AP-125) : le récit
+  commence quand l’utilisateur l’ouvre.
+- **À l’écran** (socle-ui 9.13.0, D-877) : les mots sous l’image, éclairés au rythme de la voix, deux lignes au plus. La vignette de devant se
+  remplit. Deux petites icônes : en pause, son coupé. À la fin, rien ne se ferme.
+- **Il se pilote en parlant ou en écrivant.** « Pause », « attends », « reprends », « continue » : phrases exactes, dans les cinq langues,
+  sans modèle. « Suivant », « reviens », « la 4 », une flèche ou une vignette changent de page, et le récit y repart. « Ferme » ferme. « Vas-y »
+  seul reste un accord, sauf si Laya lit « suivant » devant un récit arrêté : il reprend alors là où il en est.
+- **Dès que l’utilisateur parle ou écrit**, Alfred se tait. S’il n’en sort rien, le récit reprend.
+- **Une question au milieu** part à l’agent qui raconte, avec la page et ses mots. La vue reste ouverte ; la réponse s’affiche et se dit.
+  Puis Alfred attend « reprends » ou « suivant ».
+- **Une reprise** repart au début de la phrase coupée.
+- **La voix se coupe** (silence, appel, réunion, voix éteinte, conversation en continu) : les mots avancent à la vitesse de lecture, réglée
+  sur le débit des pages déjà dites. « Arrêter la voix » met en pause.
+- **Un seul chemin** (`src-tauri/src/pill/tale.rs`) : avant chaque affichage, le récit se met d’accord avec l’écran ; après, la voix suit le
+  récit. Une touche tenue ne lance qu’une page (300 ms). Un document lent est attendu 15 secondes, puis les mots partent.
+- **Un petit tableau** (Excel, CSV) grandit pour se lire de loin, au plus 1,8 fois la taille de lecture. Un grand classeur ne change pas.
+- **Non vérifié** : la vraie voix d’Alfred (Qwen), Windows à l’écran.
 
 ### AP-127. Une suite va à celui qui vient de parler ; l’ordre des exemples ne change rien
 

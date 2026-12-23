@@ -19,6 +19,7 @@ Ces commandes appellent les services d’Alfred que le SDK donne aux modules. Ri
 | Chercher des mots dans les données des modules | `alfred search "facture acme"` (`--module`, `--index`) |
 | Chercher par le sens | `alfred semantic_search "clients mécontents"` |
 | Dire une phrase à voix haute | `alfred say "C’est fait."` |
+| Présenter à voix haute : la vue avance seule, tes mots se lisent et se disent | `alfred ask_user "Revue" --show revue.pptx --say "Page 1…" --say "Page 2…"`, deux ou trois phrases par page |
 | Montrer un texte mis en forme : titres, tableaux, cases, images | `alfred ask_user "Bilan" --show bilan.md`, un fichier Markdown |
 | Montrer un mail, un ticket, un document | `alfred ask_user "Mail de Paul" --show @mail.txt` l’annonce ; il l’ouvre en grand quand il veut |
 | Prévenir l’utilisateur | `alfred notify "Import terminé" --body "42 factures" --tone success` |

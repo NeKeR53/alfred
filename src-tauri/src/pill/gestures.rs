@@ -82,6 +82,12 @@ pub struct Heard {
 }
 
 impl Heard {
+    /// Un geste tel que Laya l’aurait lu.
+    #[cfg(test)]
+    pub fn read(screen: &Screen, gesture: Gesture, act: Act) -> Self {
+        Self { question: screen.question.id.clone(), front: screen.front.clone(), gesture, act }
+    }
+
     /// Vaut encore pour ce qui est affiché maintenant.
     pub fn holds_for(&self, screen: &Screen) -> bool {
         screen.is(&self.question, self.front.as_deref())

@@ -31,7 +31,7 @@ vi.mock("../../lib/native", () => ({
 
 import { PLACE } from "../../../tests/support/pillPlace";
 import { invoke } from "../../lib/native";
-import { CLOSED_VIEW, type PillFile, type PillQuestion, type PillView } from "./api";
+import { CLOSED_VIEW, type PillFile, type PillQuestion, type PillTale, type PillView } from "./api";
 import { OverlayWindow } from "./OverlayWindow";
 import { PillWindow } from "./PillWindow";
 import { levelOf, usePill } from "./store";
@@ -532,6 +532,28 @@ it("18 mails : la liste à gauche, un seul lu en entier ; un clic ou une flèche
   await waitFor(() =>
     expect(answers().at(-1)).toEqual({ command: "pill.preview", args: { action: "front", item: "12" } }),
   );
+});
+
+it("Alfred raconte : ses mots sous le contenu, l’avancée, la pause et la voix coupée (AP-129)", async () => {
+  const told = "Côté coûts, la maçonnerie dépasse. Le reste tient.";
+  showContents([
+    { id: "1", title: "Coûts", show: { label: "Coûts", body: "| Lot | Écart |", say: [told] } },
+    { id: "2", title: "Suite", show: { label: "Suite", body: "Rien d’autre." } },
+  ]);
+  const tale = (patch: object) => ({ text: told, said: 0, lasts: 3, state: "speaking", muted: false, ...patch });
+  const preview = view.preview as NonNullable<PillView["preview"]>;
+  view = { ...view, preview: { ...preview, tale: tale({}) as PillTale } };
+  render(<OverlayWindow />);
+  expect(await screen.findByText(told)).toBeInTheDocument();
+  // Des textes aussi se présentent un à un, pour garder la place des mots.
+  expect(screen.getByText("1 / 2")).toBeInTheDocument();
+  expect(document.querySelectorAll(".socle-tale-progress")).toHaveLength(1);
+  expect(screen.queryByRole("img", { name: "En pause" })).not.toBeInTheDocument();
+  act(() =>
+    usePill.setState({ view: { ...view, preview: { ...preview, tale: tale({ state: "paused", muted: true }) as PillTale } } }),
+  );
+  expect(screen.getByRole("img", { name: "En pause" })).toBeInTheDocument();
+  expect(screen.getByRole("img", { name: "Son coupé" })).toBeInTheDocument();
 });
 
 it("sans « ensemble », les contenus se parcourent un par un aux flèches (AP-90, AP-92)", async () => {

@@ -124,6 +124,7 @@ pub fn of_text(conversation: &str, agent: &str, title: &str, text: &str) -> Ques
         caption: None,
         fields: Vec::new(),
         body: text.trim().to_string(),
+        say: Vec::new(),
         base: None,
         image: None,
         file: None,

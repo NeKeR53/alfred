@@ -205,7 +205,7 @@ fn without_fences(markdown: &str) -> String {
 }
 
 /// Met une ligne de prose en texte à dire : liens réduits à leur texte, adresses et chemins retirés, emphase ôtée.
-fn speakable(prose: &str) -> String {
+pub(crate) fn speakable(prose: &str) -> String {
     let mut text = String::with_capacity(prose.len());
     let mut rest = prose;
     // [texte](adresse) → texte.
@@ -420,13 +420,49 @@ pub async fn hush() {
     stop().await;
 }
 
+/// Une phrase à la fois.
+static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Ce qu’est devenue une étape d’un récit (AP-129).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Told {
+    /// Dite jusqu’au bout.
+    Whole,
+    /// Voix éteinte, appel, réunion, autre son, panne : ses mots se lisent.
+    Silent,
+    /// « Arrêter la voix », ou un micro qui s’ouvre.
+    Stopped,
+}
+
+/// Dit une étape d’un récit (AP-129), sans attendre que la place se libère : ses mots avancent de toute façon. La
+/// conversation vocale garde sa voix pour elle. `started` est prévenu quand la voix se fait entendre.
+pub async fn tell(state: &Arc<AppState>, phrase: &str, speaker: &Speaker, started: tokio::sync::oneshot::Sender<()>) -> Told {
+    let _turn = TURN.lock().await;
+    let speaks = crate::blocking::run(|| super::load_config(state)).is_ok_and(|config| config.enabled && config.read_replies);
+    let busy = super::owner().is_some() || crate::pill::meeting::active() || crate::pill::live::active();
+    if !speaks || busy || silenced(true).await {
+        return Told::Silent;
+    }
+    SPEAKING.store(true, Ordering::Relaxed);
+    let spoken = until_a_call(super::speak_with_start(state, phrase, Some(started), speaker)).await;
+    SPEAKING.store(false, Ordering::Relaxed);
+    match spoken {
+        Some(Ok(said)) if said["interrupted"] == true => Told::Stopped,
+        Some(Ok(_)) => Told::Whole,
+        Some(Err(error)) => {
+            log::warn!("Récit non dit : {}", error.message);
+            Told::Silent
+        }
+        None => Told::Silent,
+    }
+}
+
 /// Dit la phrase quand son tour vient (AP-38) : une réponse n’en coupe pas une autre et ne parle ni par-dessus une
 /// dictée, ni pendant « Répondre en réunion ». La conversation vocale en cours la dit elle-même, entre deux écoutes.
 ///
 /// `asked` : l’utilisateur vient de parler à Alfred et attend sa réponse. Un retour de fond, lui, se tait aussi pendant
 /// une réunion qu’Alfred enregistre (AP-62). Rend `false` si rien n’est dit : le texte reste affiché.
 pub async fn say_in_turn(state: &Arc<AppState>, phrase: &str, asked: bool, speaker: &Speaker) -> AppResult<bool> {
-    static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let hushed = HUSHED.load(Ordering::SeqCst);
     let _turn = TURN.lock().await;
     let busy = || super::owner().is_some() || crate::pill::meeting::active();

@@ -474,6 +474,11 @@ fn put(flags: &mut Map<String, Value>, property: String, value: Value) {
     }
 }
 
+/// `--say "Côté coûts, tout va bien."` : une phrase garde ses virgules, elle n’est pas une liste.
+fn is_sentence(property: &str, raw: &str) -> bool {
+    property == "say" && !raw.trim_start().starts_with('[')
+}
+
 /// Arguments d’une commande d’après le schéma de son outil : `--nom valeur`, `--nom=valeur`, `--drapeau`, des
 /// valeurs sans nom dans l’ordre de `positional_order`, et `--json` (objet, `-` pour l’entrée standard, `@fichier`).
 pub(crate) fn parse_args(tool: &Value, argv: &[String], stdin: Option<&str>, cwd: Option<&Path>) -> AppResult<Value> {
@@ -536,6 +541,7 @@ pub(crate) fn parse_args(tool: &Value, argv: &[String], stdin: Option<&str>, cwd
             )));
         };
         let value = match inline {
+            Some(value) if is_sentence(&property, &value) => json!([value]),
             Some(value) => typed_value(schema, &value, stdin)?,
             // `--full-page true` comme `--full-page=true` ou `--full-page` seul : la valeur qui suit est prise si
             // c’est un booléen écrit, sinon elle reste un argument sans nom.
@@ -559,7 +565,7 @@ pub(crate) fn parse_args(tool: &Value, argv: &[String], stdin: Option<&str>, cwd
                         index += 1;
                     }
                 }
-                typed_value(schema, &raw, stdin)?
+                if is_sentence(&property, &raw) { json!([raw]) } else { typed_value(schema, &raw, stdin)? }
             }
         };
         let value = if property == "show" { shown_file(value, cwd)? } else { value };
@@ -823,6 +829,15 @@ mod tests {
     use super::*;
 
     /// Un long texte passe par un fichier : le titre et les images viennent de lui, rien n’est à échapper (AP-124).
+    /// Une phrase à dire garde ses virgules ; elle se répète, page après page (AP-129).
+    #[test]
+    fn a_sentence_to_say_is_not_a_list() {
+        let tool = crate::pill::questions::tool();
+        let argv: Vec<String> = ["Revue", "--say", "Côté coûts, tout va bien.", "--say=", "--say=Fin, merci."].map(String::from).into();
+        let args = parse_args(&tool, &argv, None, None).unwrap();
+        assert_eq!(args["say"], json!(["Côté coûts, tout va bien.", "", "Fin, merci."]));
+    }
+
     #[test]
     fn show_takes_a_markdown_file_with_or_without_an_at_sign() {
         let folder = tempfile::tempdir().unwrap();

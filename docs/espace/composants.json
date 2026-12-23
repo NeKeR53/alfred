@@ -1,5 +1,5 @@
 {
- "version": "9.12.0",
+ "version": "9.13.0",
  "kit": {
   "Stack": "# Stack\n\nEmpile des blocs à la verticale, avec un écart de l’échelle Socle (4, 8, 12 ou 24 px).\n\n`import { Stack } from \"@alfred/kit\";`\n\nOptions (sans `?` : obligatoire) :\n\n- `children: ReactNode`\n- `gap?: Gap`\n\nTypes :\n\n- `Gap` = `\"none\" | \"xs\" | \"sm\" | \"md\" | \"lg\"`\n\nDans une page entière : `alfred guide exemple a-decider`.",
   "Row": "# Row\n\nAligne des éléments sur une ligne, centrés, avec un écart de l’échelle Socle ; `wrap` passe à la ligne.\n\n`import { Row } from \"@alfred/kit\";`\n\nOptions (sans `?` : obligatoire) :\n\n- `children: ReactNode`\n- `gap?: Gap`\n- `wrap?: boolean`\n- `justify?: \"start\" | \"between\" | \"end\"`\n\nTypes :\n\n- `Gap` = `\"none\" | \"xs\" | \"sm\" | \"md\" | \"lg\"`",
