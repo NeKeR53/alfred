@@ -12,6 +12,7 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use super::exchange::Exchange;
 use super::questions::{Item, Question};
 use super::{activities, contents, pill, publish, stage, tell, Phase, Pill, Report};
 use crate::state::AppState;
@@ -44,6 +45,10 @@ pub(super) fn counted(seen: u64, step: u64, held: bool, away: bool) -> u64 {
 impl Pill {
     /// Ce qu’un travail de fond a à dire (AP-51) : aucune nouvelle n’en efface une autre.
     pub(super) fn told(&mut self, report: Report) {
+        // Pendant la conversation vocale, elle se dit entre deux phrases, sans paraître.
+        if matches!(self.phase, Phase::Live { .. }) {
+            self.exchange = Some(Exchange::of_report(&report));
+        }
         self.reports.push_back(report);
     }
 
@@ -102,6 +107,7 @@ impl Pill {
         self.dismissed = None;
         self.asked = None;
         self.opened = false;
+        self.exchange = Some(Exchange::of_report(&report));
         self.phase = Phase::Report { report: Report { said: true, ..report } };
         self.remember_content();
     }
@@ -192,6 +198,8 @@ impl Pill {
         if matches!(self.phase, Phase::Report { .. }) {
             let read = std::mem::replace(&mut self.opened, false);
             if let Phase::Report { report } = std::mem::take(&mut self.phase) {
+                // Elle était encore sous ses yeux : c’est d’elle qu’il va parler.
+                self.exchange = Some(Exchange::of_report(&report));
                 // Ouverte, une nouvelle simple est lue.
                 if !read || report.content.is_some() || report.asks {
                     self.reports.push_front(report);

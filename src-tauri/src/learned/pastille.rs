@@ -30,6 +30,9 @@ use crate::state::AppState;
 pub const ID: &str = "pastille/agent";
 /// Le choix « Alfred s’en occupe ».
 pub const ALFRED: &str = crate::agent_roster::ALFRED;
+/// Le choix « la suite de l’échange en cours » (AP-127) : à l’agent qui vient de parler, sinon à Alfred. Le modèle lit ce
+/// nom ; aucun agent ne peut le porter (« : »).
+pub const FOLLOWS: &str = "alfred:suite";
 /// Demandes de la pastille gardées en mémoire, pour reconnaître une correction.
 const RECENT: usize = 20;
 /// Une correction vise une demande de moins de 30 minutes.
@@ -37,6 +40,7 @@ const RECENT_MS: i64 = 30 * 60 * 1000;
 
 const INSTRUCTIONS: &str = "Quel agent doit traiter cette demande ? Réponds alfred si aucun agent ne la couvre, si elle concerne plusieurs agents ou si elle est floue.";
 const ALFRED_TEXT: &str = "Alfred : une petite question, une demande floue, une demande pour plusieurs agents, ou créer un agent.";
+pub const FOLLOWS_TEXT: &str = "Suite de l’échange : une phrase courte qui ne se comprend qu’avec ce qui vient d’être dit ou montré.";
 
 fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
@@ -60,6 +64,7 @@ pub fn definition(state: &AppState) -> AppResult<Definition> {
             (agent.id, agent.name, text)
         })
         .collect();
+    choices.push((FOLLOWS.to_string(), crate::i18n::tr("Suite de l’échange"), FOLLOWS_TEXT.to_string()));
     choices.push((ALFRED.to_string(), "Alfred".to_string(), ALFRED_TEXT.to_string()));
     Ok(Definition {
         id: ID.to_string(),
@@ -67,6 +72,7 @@ pub fn definition(state: &AppState) -> AppResult<Definition> {
         title: crate::i18n::fr("À quel agent va une demande dite dans la pastille ? (alfred : Alfred s’en occupe)").to_string(),
         instructions: INSTRUCTIONS.to_string(),
         choices,
+        rest: ALFRED,
     })
 }
 
@@ -90,6 +96,8 @@ struct Request {
     at: i64,
     /// L’agent qui l’a reçue tout seul (route `auto`), sinon `None` : Alfred.
     routed: Option<Target>,
+    /// Une suite, ou ce qui y ressemble : le choix qui en sort dépend de l’échange, pas des mots. Rien ne s’en apprend.
+    follows: bool,
 }
 
 /// Une demande en cours chez Alfred.
@@ -121,9 +129,9 @@ fn memory() -> std::sync::MutexGuard<'static, Memory> {
     MEMORY.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-fn remember(id: &str, text: &str, routed: Option<Target>) {
+fn remember(id: &str, text: &str, routed: Option<Target>, follows: bool) {
     let mut memory = memory();
-    memory.recent.push_back(Request { id: id.to_string(), text: text.to_string(), at: now_ms(), routed });
+    memory.recent.push_back(Request { id: id.to_string(), text: text.to_string(), at: now_ms(), routed, follows });
     while memory.recent.len() > RECENT {
         memory.recent.pop_front();
     }
@@ -133,6 +141,11 @@ fn recent(text: &str) -> Option<Request> {
     let wanted = normal(text);
     let since = now_ms() - RECENT_MS;
     memory().recent.iter().rev().find(|request| request.at >= since && normal(&request.text) == wanted).cloned()
+}
+
+/// Ces mots sont-ils une suite ?
+fn is_follow_up(id: &str) -> bool {
+    memory().recent.iter().any(|request| request.id == id && request.follows)
 }
 
 /// Une panne de l’aiguilleur : dite une fois dans le journal, jamais prise pour « aucun agent ».
@@ -154,19 +167,37 @@ fn failed(error: &AppError) {
 pub struct Routed {
     pub request: String,
     pub target: Option<Target>,
+    /// La suite de l’échange en cours, sans aucun doute : il continue.
+    pub follows: bool,
 }
 
-/// Choisit l’agent qui reçoit seul cette demande. N’attend jamais plus de [`WAIT`] ; une lecture plus lente continue en
-/// arrière-plan et complète la ligne du journal.
-pub async fn route(state: &Arc<AppState>, text: &str) -> Routed {
-    let Chosen { status, decided, error, target, reading } = choose(state, text).await;
+impl Routed {
+    /// Qui confie cette demande à l’agent, et pourquoi.
+    pub fn by(&self) -> By {
+        if self.follows {
+            By::Follow
+        } else {
+            By::Router
+        }
+    }
+}
+
+/// Choisit l’agent qui reçoit seul cette demande. `speaking` : l’agent qui vient de parler, à qui revient une suite.
+/// N’attend jamais plus de [`WAIT`] ; une lecture plus lente continue en arrière-plan et complète la ligne du journal.
+pub async fn route(state: &Arc<AppState>, text: &str, speaking: Option<Target>) -> Routed {
+    let Chosen { status, decided, error, target, reading } = choose(state, text, speaking).await;
     let request = uuid::Uuid::new_v4().to_string();
-    remember(&request, text, target.clone());
+    let looks = decided.as_ref().is_some_and(|decided| decided.choice == FOLLOWS);
+    let follows = looks && matches!(status, Status::Solo | Status::Alfred);
+    remember(&request, text, target.clone(), looks);
     crate::blocking::run(|| {
         let mut entry = Entry::new(&request, now_ms(), text, status);
         entry.error = error;
         if let Some(decided) = &decided {
-            entry.proposed = Some(named(state, &decided.choice));
+            // Une suite se montre par l’agent qui la reçoit, ou par Alfred.
+            let receives = target.as_ref().map_or(ALFRED, |target| target.id.as_str());
+            entry.proposed = Some(named(state, if follows { receives } else { &decided.choice }));
+            entry.follows = follows;
             entry.confidence = Some(decided.confidence);
         }
         if status == Status::Training {
@@ -193,7 +224,12 @@ pub async fn route(state: &Arc<AppState>, text: &str) -> Routed {
         let (state, request) = (state.clone(), request.clone());
         crate::blocking::spawn(async move {
             match reading.await {
-                Ok(Ok(decided)) => journal::late(&state, &request, named(&state, &decided.choice), decided.confidence),
+                Ok(Ok(decided)) => {
+                    if decided.choice == FOLLOWS {
+                        memory().recent.iter_mut().filter(|known| known.id == request).for_each(|known| known.follows = true);
+                    }
+                    journal::late(&state, &request, named(&state, &decided.choice), decided.confidence);
+                }
                 Ok(Err(error)) => {
                     failed(&error);
                     journal::failed(&state, &request, &error.message);
@@ -202,7 +238,7 @@ pub async fn route(state: &Arc<AppState>, text: &str) -> Routed {
             }
         });
     }
-    Routed { request, target }
+    Routed { request, target, follows }
 }
 
 struct Chosen {
@@ -229,7 +265,7 @@ impl Chosen {
     }
 }
 
-async fn choose(state: &Arc<AppState>, text: &str) -> Chosen {
+async fn choose(state: &Arc<AppState>, text: &str, speaking: Option<Target>) -> Chosen {
     let decided = match super::decide_soon(state, ID, text).await {
         Waited::Decided(decided) => decided,
         Waited::Missing => {
@@ -251,6 +287,11 @@ async fn choose(state: &Arc<AppState>, text: &str) -> Chosen {
     if decided.choice == ALFRED {
         return undecided(Status::Alfred, decided);
     }
+    if decided.choice == FOLLOWS {
+        let Some(target) = speaking else { return undecided(Status::Alfred, decided) };
+        log::info!("Aiguilleur de la pastille : suite de l’échange avec {} ({:.0} %, {} ms)", target.name, decided.confidence * 100.0, decided.ms);
+        return Chosen { target: Some(target), ..undecided(Status::Solo, decided) };
+    }
     // La sortie est vérifiée contre les agents du moment : un agent retiré entre-temps ne reçoit rien.
     let choice = decided.choice.clone();
     let target = crate::blocking::run(|| {
@@ -267,6 +308,8 @@ async fn choose(state: &Arc<AppState>, text: &str) -> Chosen {
 fn named(state: &AppState, id: &str) -> Named {
     let name = if id == ALFRED {
         "Alfred".to_string()
+    } else if id == FOLLOWS {
+        crate::i18n::tr("Suite de l’échange")
     } else {
         crate::agent_roster::find(state, id).ok().flatten().map_or_else(|| id.to_string(), |found| found.definition.name)
     };
@@ -293,6 +336,8 @@ fn trusted(state: &AppState, agents: &[crate::agent_roster::Routable], agent: &c
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum By {
     Router,
+    /// L’aiguilleur, parce que la phrase continue l’échange avec cet agent (AP-127).
+    Follow,
     Alfred,
 }
 
@@ -300,6 +345,7 @@ pub enum By {
 pub fn routed_context(by: By) -> Value {
     let by = match by {
         By::Router => "l’aiguilleur d’Alfred",
+        By::Follow => "l’aiguilleur d’Alfred, comme la suite de ce que tu viens de dire ou de montrer",
         By::Alfred => "Alfred, qui corrige l’aiguilleur",
     };
     json!({
@@ -344,7 +390,7 @@ pub fn alfred_context(rerouted_from: Option<&str>, missing: &[(String, String)])
     }
     if !lines.is_empty() {
         text.push_str(&format!(
-            "Dernières demandes de la pastille :\n{}\nSi l’une d’elles est allée au mauvais agent (tu le vois à sa réponse, ou l’utilisateur le dit), corrige l’aiguilleur toi-même, sans rien demander à l’utilisateur : appelle `alfred learned_correct --text \"<ses mots exacts de cette demande>\" --choice <agent ou alfred>` : la tâche de l’agent qui l’avait reçue s’arrête et la demande repart vers le bon agent.",
+            "Dernières demandes de la pastille :\n{}\nSi l’une d’elles est allée au mauvais agent (tu le vois à sa réponse, ou l’utilisateur le dit), corrige l’aiguilleur toi-même, sans rien demander à l’utilisateur : appelle `alfred learned_correct --text \"<ses mots exacts de cette demande>\" --choice <agent ou alfred>` (`--choice {FOLLOWS}` pour une phrase qui ne se comprend qu’avec ce qui précède) : la tâche de l’agent qui l’avait reçue s’arrête et la demande repart vers le bon agent.",
             lines.join("\n")
         ));
     }
@@ -407,16 +453,17 @@ pub fn alfred_finished(state: &AppState, asked_in: &str, used: &str, done: bool)
         _ => ALFRED.to_string(),
     };
     let source = if rerouted { Source::Correction } else { Source::Alfred };
-    let learned = super::learn(state, ID, &text, &label, source);
-    if let Err(error) = &learned {
+    // « Réponds-lui que oui » va à Mails aujourd’hui, à iMessage demain : l’apprendre pour l’un tromperait l’autre.
+    let learned = (!is_follow_up(&id)).then(|| super::learn(state, ID, &text, &label, source));
+    if let Some(Err(error)) = &learned {
         // Un agent hors des choix (Builder, agent pas encore valide) : pas d’exemple.
         log::info!("Aiguilleur de la pastille : choix d’Alfred non appris : {}", error.message);
     }
     let choice = Choice {
         label,
         chosen: agents.iter().map(|agent| named(state, agent)).collect(),
-        known: learned.is_ok(),
-        weight: learned.ok().map(Source::weight),
+        known: matches!(learned, Some(Ok(_))),
+        weight: learned.and_then(Result::ok).map(Source::weight),
         by_tool: false,
         rerouted,
         at: now_ms(),
@@ -501,7 +548,7 @@ pub fn correct_by_tool(state: &Arc<AppState>, conversation: &str, args: &Value) 
     let source = super::learn(state, ID, &request.text, &label, Source::Correction)?;
     let choice = Choice {
         label: label.clone(),
-        chosen: if label == ALFRED { Vec::new() } else { vec![named(state, &label)] },
+        chosen: if label == ALFRED || label == FOLLOWS { Vec::new() } else { vec![named(state, &label)] },
         known: true,
         weight: Some(source.weight()),
         by_tool: true,
@@ -519,7 +566,7 @@ pub fn correct_by_tool(state: &Arc<AppState>, conversation: &str, args: &Value) 
             }
         });
     }
-    if label == ALFRED {
+    if label == ALFRED || label == FOLLOWS {
         return Ok(json!({ "learned": true, "next": "Correction apprise. Fais la demande toi-même maintenant." }));
     }
     let name = definition.choices.iter().find(|(id, _, _)| *id == label).map(|(_, name, _)| name.clone()).unwrap_or_else(|| label.clone());

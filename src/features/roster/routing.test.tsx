@@ -248,6 +248,7 @@ describe("journal de l’aiguilleur dans le fil d’Alfred (AP-91)", () => {
 
   it.each([
     [{ status: "alfred" }, "Laissé à Alfred · Laya en était sûre"],
+    [{ status: "alfred", follows: true }, "Laissé à Alfred · suite de l’échange"],
     [{ status: "doubt" }, "Laissé à Alfred · Laya hésitait"],
     [{ status: "cold" }, "Laissé à Alfred · Laya démarrait"],
     [{ status: "slow" }, "Laissé à Alfred · Laya trop lente"],
@@ -257,6 +258,12 @@ describe("journal de l’aiguilleur dans le fil d’Alfred (AP-91)", () => {
     show(entry("t1", { turn: "t1", proposed: null, ...patch }));
     expect(line(text)).toBeTruthy();
     expect(screen.getAllByText("Demande t1")).toHaveLength(1);
+  });
+
+  it("une suite va à l’agent qui vient de parler, et la ligne le dit (AP-127)", async () => {
+    show(alone({ follows: true }));
+    const { rows } = await detail("Aiguillé vers Mails · suite de l’échange");
+    expect(rows[0]).toEqual(["Cette demande", "La suite de ce que Mails venait de dire ou de montrer"]);
   });
 
   it("un geste fait par Laya : ses mots, le geste, et l’agent qui demandait (AP-120)", async () => {

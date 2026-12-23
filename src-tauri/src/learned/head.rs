@@ -29,6 +29,18 @@ pub struct Head {
     /// `[axes][options]`, à plat.
     pub w: Vec<f32>,
     pub b: Vec<f32>,
+    /// Les exemples appris, pour demander l’avis des plus proches : `[n][axes]`, chacun de longueur 1, et leur option.
+    pub near: Vec<f32>,
+    pub near_of: Vec<usize>,
+}
+
+/// Exemples les plus proches dont l’avis compte.
+pub const NEIGHBORS: usize = 5;
+
+/// Ramène un vecteur à la longueur 1.
+fn unit(row: &mut [f32]) {
+    let norm = row.iter().map(|value| value * value).sum::<f32>().sqrt().max(1e-12);
+    row.iter_mut().for_each(|value| *value /= norm);
 }
 
 fn softmax_rows(z: &mut [f32], columns: usize) {
@@ -158,6 +170,8 @@ impl Head {
                 }
             }
         }
+        let mut near = zp.clone();
+        near.chunks_exact_mut(axes).for_each(unit);
         let mut s = vec![0f32; axes];
         for axis in 0..axes {
             let mean = (0..n).map(|i| f64::from(zp[i * axes + axis])).sum::<f64>() / n as f64;
@@ -170,11 +184,11 @@ impl Head {
             }
         }
         let (w, b) = logistic(&zp, n, axes, y, weights, labels.len());
-        Ok(Self { labels: labels.to_vec(), width, axes, mu, sd, c, p, s, w, b })
+        Ok(Self { labels: labels.to_vec(), width, axes, mu, sd, c, p, s, w, b, near, near_of: y.to_vec() })
     }
 
-    /// Probabilités de chaque option, dans l’ordre de `labels`.
-    pub fn predict(&self, x: &[f32]) -> Result<Vec<f64>, String> {
+    /// Les traits sur les axes de la tête.
+    fn project(&self, x: &[f32]) -> Result<Vec<f32>, String> {
         if x.len() != self.width {
             return Err("traits de taille inattendue pour cette tête".into());
         }
@@ -187,6 +201,24 @@ impl Head {
                 }
             }
         }
+        Ok(zp)
+    }
+
+    /// Parmi les [`NEIGHBORS`] exemples les plus proches de `x`, combien portent chaque option.
+    pub fn neighbors(&self, x: &[f32]) -> Result<Vec<usize>, String> {
+        let mut at = self.project(x)?;
+        unit(&mut at);
+        let mut near: Vec<(f32, usize)> =
+            self.near.chunks_exact(self.axes).zip(&self.near_of).map(|(row, of)| (row.iter().zip(&at).map(|(a, b)| a * b).sum(), *of)).collect();
+        near.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut counts = vec![0; self.labels.len()];
+        near.iter().take(NEIGHBORS).for_each(|(_, of)| counts[*of] += 1);
+        Ok(counts)
+    }
+
+    /// Probabilités de chaque option, dans l’ordre de `labels`.
+    pub fn predict(&self, x: &[f32]) -> Result<Vec<f64>, String> {
+        let zp = self.project(x)?;
         let classes = self.labels.len();
         let mut logits = self.b.clone();
         for (axis, value) in zp.iter().enumerate() {
@@ -218,50 +250,60 @@ fn shuffled(len: usize, seed: u64) -> Vec<usize> {
     order
 }
 
-/// Validation croisée stratifiée (`cross_val_accuracy`) : chaque exemple jugé par une tête qui ne l’a pas vu. Rend la
-/// justesse et les exemples jugés avec leur prédiction ; `None` s’il y a trop peu d’exemples pour juger.
-pub fn cross_validate(labels: &[String], x: &[Vec<f32>], y: &[usize], weights: &[f32], folds: usize) -> Result<Option<(f64, Vec<(usize, usize)>)>, String> {
-    if y.len() < 2 * folds {
-        return Ok(None);
-    }
+/// Un exemple jugé par des têtes qui ne l’ont pas vu.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Judged {
+    pub index: usize,
+    pub probs: Vec<f64>,
+    /// Combien de ses plus proches portent chaque option ([`Head::neighbors`]).
+    pub near: Vec<f64>,
+}
+
+/// Juge chaque exemple sans l’avoir vu (validation croisée stratifiée), en moyenne de `draws` tirages des plis. `None` s’il
+/// y a trop peu d’exemples pour juger ; un choix de moins de `folds` exemples n’est pas jugé.
+pub fn judge_unseen(labels: &[String], x: &[Vec<f32>], y: &[usize], weights: &[f32], folds: usize, draws: u64) -> Result<Option<Vec<Judged>>, String> {
     let mut by_class: Vec<Vec<usize>> = vec![Vec::new(); labels.len()];
     for (index, label) in y.iter().enumerate() {
         by_class[*label].push(index);
     }
     let kept: Vec<usize> = (0..labels.len()).filter(|class| by_class[*class].len() >= folds).collect();
-    if kept.len() < 2 {
+    if y.len() < 2 * folds || kept.len() < 2 || draws == 0 {
         return Ok(None);
     }
-    let mut fold_of = vec![usize::MAX; y.len()];
-    for class in &kept {
-        let members = &by_class[*class];
-        for (rank, member) in shuffled(members.len(), *class as u64).into_iter().enumerate() {
-            fold_of[members[member]] = rank % folds;
+    // Par exemple : ses probabilités, puis l’avis de ses voisins.
+    let draw = |draw: u64| -> Result<Vec<Vec<f64>>, String> {
+        let mut fold_of = vec![usize::MAX; y.len()];
+        for class in &kept {
+            let members = &by_class[*class];
+            for (rank, member) in shuffled(members.len(), draw * 1_000 + *class as u64).into_iter().enumerate() {
+                fold_of[members[member]] = rank % folds;
+            }
         }
-    }
-    let mut scored = Vec::new();
-    for fold in 0..folds {
-        let train: Vec<usize> = (0..y.len()).filter(|i| fold_of[*i] != usize::MAX && fold_of[*i] != fold).collect();
-        let test: Vec<usize> = (0..y.len()).filter(|i| fold_of[*i] == fold).collect();
-        let distinct: std::collections::HashSet<usize> = train.iter().map(|i| y[*i]).collect();
-        if train.is_empty() || distinct.len() < 2 {
-            continue;
+        let mut judged = vec![Vec::new(); y.len()];
+        for fold in 0..folds {
+            let train: Vec<usize> = (0..y.len()).filter(|i| fold_of[*i] != usize::MAX && fold_of[*i] != fold).collect();
+            let head = Head::fit(
+                labels,
+                &train.iter().map(|i| x[*i].clone()).collect::<Vec<_>>(),
+                &train.iter().map(|i| y[*i]).collect::<Vec<_>>(),
+                &train.iter().map(|i| weights[*i]).collect::<Vec<_>>(),
+            )?;
+            for i in (0..y.len()).filter(|i| fold_of[*i] == fold) {
+                judged[i] = head.predict(&x[i])?;
+                judged[i].extend(head.neighbors(&x[i])?.into_iter().map(|count| count as f64));
+            }
         }
-        let head = Head::fit(
-            labels,
-            &train.iter().map(|i| x[*i].clone()).collect::<Vec<_>>(),
-            &train.iter().map(|i| y[*i]).collect::<Vec<_>>(),
-            &train.iter().map(|i| weights[*i]).collect::<Vec<_>>(),
-        )?;
-        for i in test {
-            scored.push((i, crate::learned::vega::argmax(&head.predict(&x[i])?)));
-        }
-    }
-    if scored.is_empty() {
-        return Ok(None);
-    }
-    let hits = scored.iter().filter(|(i, guess)| y[*i] == *guess).count();
-    Ok(Some((hits as f64 / scored.len() as f64, scored)))
+        Ok(judged)
+    };
+    // Un fil par tirage : trois au plus (`teach`).
+    let drawn: Vec<Vec<Vec<f64>>> = std::thread::scope(|scope| {
+        let running: Vec<_> = (0..draws).map(|index| scope.spawn(move || draw(index))).collect();
+        running.into_iter().map(|thread| thread.join().unwrap_or_else(|_| Err("validation croisée interrompue".into()))).collect::<Result<_, _>>()
+    })?;
+    let mean = |i: usize, at: usize| drawn.iter().map(|judged| judged[i][at]).sum::<f64>() / draws as f64;
+    let options = labels.len();
+    let judged = |index: usize| Judged { index, probs: (0..options).map(|at| mean(index, at)).collect(), near: (options..2 * options).map(|at| mean(index, at)).collect() };
+    Ok(Some((0..y.len()).filter(|i| kept.contains(&y[*i])).map(judged).collect()))
 }
 
 /// Valeurs et vecteurs propres d’une matrice symétrique (Householder puis QL implicite, d’après JAMA, domaine public),
@@ -498,8 +540,12 @@ mod tests {
         for (row, class) in x.iter().zip(&y) {
             assert_eq!(crate::learned::vega::argmax(&head.predict(row).unwrap()), *class);
         }
-        let (accuracy, scored) = cross_validate(&labels, &x, &y, &weights, 5).unwrap().unwrap();
-        assert_eq!(scored.len(), 30);
-        assert!(accuracy > 0.9);
+        let judged = judge_unseen(&labels, &x, &y, &weights, 5, 3).unwrap().unwrap();
+        assert_eq!(judged.len(), 30);
+        assert!(judged.iter().filter(|judged| crate::learned::vega::argmax(&judged.probs) == y[judged.index] && judged.near[y[judged.index]] > 2.5).count() > 27);
+        for (row, class) in x.iter().zip(&y) {
+            let near = head.neighbors(row).unwrap();
+            assert_eq!((near[*class], near.iter().sum::<usize>()), (NEIGHBORS, NEIGHBORS), "les plus proches sont du même avis");
+        }
     }
 }

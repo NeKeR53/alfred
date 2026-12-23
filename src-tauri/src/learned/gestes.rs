@@ -76,6 +76,7 @@ pub fn definition() -> Definition {
         title: crate::i18n::fr("Que veut l’utilisateur pour ce qui est affiché dans la pastille ?").to_string(),
         instructions: INSTRUCTIONS.to_string(),
         choices: GESTURES.iter().map(|(_, id, name, text)| (id.to_string(), name.to_string(), text.to_string())).collect(),
+        rest: "autre",
     }
 }
 
