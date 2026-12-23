@@ -2976,8 +2976,8 @@ un texte. Le socle porte les formes (D-805 à D-815) ; Alfred retire les phrases
 - **Mesures.** Chaque graphique porte son chiffre et son évolution.
 - **Nouvel agent.** Le « + » ouvre une question, avec cinq réponses toutes prêtes et une saisie. La demande part dans le fil d’Alfred, qui
   crée l’agent. « Remplir la fiche » ouvre la fiche vide, comme avant (corrige AP-107).
-- **Modules déjà écrits.** Leur `description` passe dans le « ? », ou au pied d’une liste, et la console de la page le dit. Aucun module
-  n’est à modifier pour marcher.
+- **Modules déjà écrits.** Une phrase de leur `description` passe dans le « ? », ou au pied d’une liste. Un fait court (« Salon »,
+  « 5 branches ») reste visible à côté du titre. La console de la page le dit. Aucun module n’est à modifier pour marcher.
 - **Où.** `src/features/activity`, `src/features/settings`, `src/features/roster/NewAgentPage.tsx`, `src/runtime/socleCompat.tsx`.
 
 ### AP-106. La conversation : le travail sur une ligne, tout le reste sur la saisie

@@ -27,6 +27,20 @@ it("la description d’un bloc passe dans le « ? » du titre ; sans titre, elle
   expect(warn.mock.calls.filter(([text]) => String(text).includes("`PageSection`"))).toHaveLength(1);
 });
 
+it("un fait court reste visible à côté du titre ; une phrase va dans le « ? »", () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  render(
+    <SocleProvider>
+      <PageSection title="Lumière" description="Salon" />
+      <PageSection title="Code" description="5 branches · 3 pull requests" />
+      <PageSection title="Règles" description="Elles s’appliquent dans l’ordre." />
+    </SocleProvider>,
+  );
+  expect(screen.getByText("Salon")).toBeInTheDocument();
+  expect(screen.getByText("5 branches · 3 pull requests")).toBeInTheDocument();
+  expect(screen.queryByText("Elles s’appliquent dans l’ordre.")).toBeNull();
+});
+
 it("la description d’une liste passe à son pied, après le résumé du module", () => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
   render(
