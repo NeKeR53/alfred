@@ -656,7 +656,7 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
     let manifest = if module == PERSONAL_MODULE { personal_module(&space)? } else { space.module(&module)? };
     if manifest.read_only() {
         return Err(AppError::new(format!(
-            "Le module « {} » vient d’un marketplace : garder le script dans « {PERSONAL_MODULE}/{id} ».",
+            "Le module « {} » vient d’une source : garder le script dans « {PERSONAL_MODULE}/{id} ».",
             manifest.name
         )));
     }

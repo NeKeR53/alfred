@@ -6,6 +6,8 @@
 //! - **Masque** ([`mask_begin`], [`mask_voiced`], [`mask_end`]) : de « Dire » à [`TAIL_MS`] après la fin de la voix,
 //!   l’enregistreur écrit du silence à la place du micro et du son du système. La voix d’Alfred revient par le casque
 //!   (son du système) et, sans casque, par le micro : elle n’est ni transcrite ni séparée comme une voix inconnue.
+//! - **Dictée à Alfred** ([`dictation`]) : ce que l’utilisateur dit à Alfred n’est pas de la réunion. Le micro seul est
+//!   écrit en silence ; le son du système continue, avec ce que disent les autres.
 //! - **Passage d’Alfred** : la réponse dite entre au compte rendu en texte, à l’instant où la voix a commencé, au nom
 //!   d’Alfred : le locuteur réservé [`ALFRED_SPEAKER`], que la séparation des voix garde et ne renomme jamais.
 
@@ -63,11 +65,22 @@ pub struct Control {
     mask: Mutex<Mask>,
     /// Échantillons enregistrés.
     elapsed: std::sync::atomic::AtomicU64,
+    /// L’utilisateur parle à Alfred.
+    dictation: Mutex<Dictation>,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct Dictation {
+    on: bool,
+    /// Le silence du micro court jusque-là (échantillons).
+    until: u64,
+    /// Où la dernière dictée a commencé.
+    began: Option<u64>,
 }
 
 impl Default for Control {
     fn default() -> Self {
-        Self { flush: Mutex::new(None), mask: Mutex::new(Mask::Off), elapsed: std::sync::atomic::AtomicU64::new(0) }
+        Self { flush: Mutex::new(None), mask: Mutex::new(Mask::Off), elapsed: std::sync::atomic::AtomicU64::new(0), dictation: Mutex::default() }
     }
 }
 
@@ -113,6 +126,26 @@ impl Control {
             mic.fill(0.0);
             system.fill(0.0);
         }
+        let dictation = *self.dictation();
+        if dictation.on || total < dictation.until {
+            mic.fill(0.0);
+        }
+    }
+
+    fn dictation(&self) -> std::sync::MutexGuard<'_, Dictation> {
+        self.dictation.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn dictate(&self, on: bool) {
+        let at = self.elapsed();
+        let mut dictation = self.dictation();
+        if dictation.on == on {
+            return;
+        }
+        *dictation = match on {
+            true => Dictation { on, until: 0, began: Some(at) },
+            false => Dictation { on, until: at + TAIL_MS * RATE / 1_000, began: dictation.began },
+        };
     }
 
     /// Fin de l’enregistrement : un passage d’Alfred commencé part quand même.
@@ -147,6 +180,27 @@ pub fn ended(id: &str) {
     if slot.as_ref().is_some_and(|(current, _, _)| current == id) {
         *slot = None;
     }
+}
+
+/// L’utilisateur commence ou finit de parler à Alfred : son micro est écrit en silence pendant ce temps. Sans réunion, rien.
+pub fn dictation(on: bool) {
+    if let Some((_, _, control)) = current() {
+        control.dictate(on);
+    }
+}
+
+/// La réunion qui s’enregistre, et où elle en est (ms).
+pub fn now() -> Option<(String, u64)> {
+    current().map(|(id, _, control)| (id, control.elapsed() * 1_000 / RATE))
+}
+
+/// Où en est l’écoute de cette réunion, et quand l’utilisateur a parlé à Alfred pour la dernière fois (ms). `None` : elle ne
+/// s’enregistre pas.
+pub fn heard_until(meeting: &str) -> Option<(u64, Option<u64>)> {
+    let (_, _, control) = current().filter(|(id, _, _)| id == meeting)?;
+    let ms = |samples: u64| samples * 1_000 / RATE;
+    let began = control.dictation().began;
+    Some((ms(control.elapsed()), began.map(ms)))
 }
 
 /// Une réunion s’enregistre-t-elle ?
@@ -336,6 +390,25 @@ mod tests {
         // Après la traîne, le son revient.
         assert!(recorder.written[recorder.written.len() - 100..].iter().any(|sample| *sample != 0.0));
         assert_eq!(*recorder.control.mask(), Mask::Off);
+    }
+
+    /// Ce que l’utilisateur dit à Alfred n’entre pas dans la réunion ; les autres participants, oui.
+    #[test]
+    fn a_dictation_silences_the_microphone_only() {
+        let mut recorder = Recorder::new();
+        recorder.round(true);
+        recorder.control.dictate(true);
+        let (mut mic, mut system) = (tone(1_600), tone(1_600));
+        recorder.control.tick(&mut recorder.cutter, recorder.total, &mut mic, &mut system, &mut |_| {});
+        assert!(mic.iter().all(|sample| *sample == 0.0) && system.iter().any(|sample| *sample != 0.0));
+        // La fin du mot sonne encore : la traîne se tait aussi, puis le micro revient.
+        recorder.control.dictate(false);
+        for (after, silent) in [(1_600, true), (TAIL_MS * RATE / 1_000 + 1_600, false)] {
+            let (mut mic, mut system) = (tone(1_600), tone(1_600));
+            recorder.control.tick(&mut recorder.cutter, recorder.total + after, &mut mic, &mut system, &mut |_| {});
+            assert_eq!(mic.iter().all(|sample| *sample == 0.0), silent, "{after}");
+        }
+        assert_eq!(recorder.control.dictation().began, Some(0));
     }
 
     #[test]

@@ -32,11 +32,21 @@ type Shared = Arc<AppState>;
 /// Groupe des outils dans l’aide courte de la CLI : une seule ligne.
 const GROUP: &str = "capacites";
 /// Outils écrits ici : tous cités par le catalogue (test).
-pub const TOOL_NAMES: [&str; 13] = [
+pub const TOOL_NAMES: [&str; 23] = [
     "meeting_start",
     "meeting_stop",
     "meetings",
     "meeting_read",
+    "meeting_show",
+    "meeting_voices",
+    "meeting_name",
+    "meeting_join",
+    "meeting_undo",
+    "meeting_play",
+    "meeting_people",
+    "meeting_summary",
+    "voice_rename",
+    "voice_forget",
     "transcribe_audio",
     "read_document",
     "document_pages",
@@ -75,6 +85,14 @@ fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> 
 
 /// Définitions des outils, pour la CLI `alfred` (aide et lecture des options).
 pub fn tools() -> Vec<Value> {
+    let mut list = own_tools();
+    // Avec les autres outils de réunion.
+    let after = list.iter().rposition(|tool| tool["name"].as_str().is_some_and(|name| name.starts_with("meeting"))).map_or(0, |at| at + 1);
+    list.splice(after..after, meeting_tools::tools());
+    list
+}
+
+fn own_tools() -> Vec<Value> {
     vec![
         tool(
             "meeting_start",
@@ -145,7 +163,7 @@ pub fn tools() -> Vec<Value> {
         ),
         tool(
             "semantic_search",
-            "Recherche par le sens dans les index sémantiques des modules (`semantic` de module.json) : les lignes les plus proches d’une question, même sans les mêmes mots. Sans `module` : tous les modules. Modèle à installer dans Réglages › Général, sinon l’erreur le dit.",
+            "Recherche par le sens dans les index sémantiques des modules (`semantic` de module.json) : les lignes les plus proches d’une question, même sans les mêmes mots. Sans `module` : tous les modules. Modèle à installer dans Réglages › Modèles › Voir, entendre, chercher, sinon l’erreur le dit.",
             json!({
                 "text": { "type": "string", "description": "Question ou idée cherchée." },
                 "module": { "type": "string", "description": "Un seul module." },
@@ -205,6 +223,9 @@ pub async fn call(state: &Shared, conversation: &str, name: &str, args: &Value) 
         "meetings" => meetings(state, args).await,
         "meeting_read" => meeting_read(state, args).await,
         "transcribe_audio" => transcribe_audio(state, args).await,
+        "meeting_show" | "meeting_voices" | "meeting_name" | "meeting_join" | "meeting_undo" | "meeting_play" | "meeting_people" | "meeting_summary" | "voice_rename" | "voice_forget" => {
+            meeting_tools::call(state, name, args).await
+        }
         "read_document" => read_document(state, args).await,
         "document_pages" => document_pages(args).await,
         "search" => search(state, args, false).await,
@@ -260,9 +281,13 @@ async fn consent_to_listen(state: &AppState, conversation: &str, progress: &watc
         return Consent::Given;
     }
     let alfred = crate::agent_roster::agent_of(state, conversation) == ALFRED;
+    #[cfg(test)]
+    tests::step(conversation, "agent lu");
     if alfred || !crate::consents::strict(state, conversation) {
         let reason = if alfred { "Écoute : lancée par Alfred dans la conversation, sans carte d’accord" } else { "Écoute : case « Accès au micro » de la fiche de l’agent" };
         crate::consents::record(state, conversation, "meeting_start", reason);
+        #[cfg(test)]
+        tests::step(conversation, "journal écrit");
         return Consent::Given;
     }
     let title = crate::i18n::tr("Je lance l’écoute de la réunion ?");
@@ -315,7 +340,10 @@ fn start_listening(state: Shared, conversation: String, fields: Value, progress:
 
 async fn listen(state: Shared, conversation: String, fields: Value, progress: watch::Sender<Starting>) {
     #[cfg(test)]
-    tests::slow_start(&conversation).await;
+    {
+        tests::step(&conversation, "tâche partie");
+        tests::slow_start(&conversation).await;
+    }
     let consent = consent_to_listen(&state, &conversation, &progress).await;
     let refused = matches!(consent, Consent::Refused);
     let outcome = match consent {
@@ -355,6 +383,8 @@ async fn meeting_start(state: &Shared, conversation: &str, args: &Value) -> AppR
     if let Some(refused) = microphone_off(state, conversation) {
         return Err(refused);
     }
+    #[cfg(test)]
+    tests::step(conversation, "micro permis");
     let mut fields = serde_json::Map::new();
     if let Some(title) = opt_arg::<String>(args, "title")? {
         fields.insert("title".into(), json!(title));
@@ -436,16 +466,7 @@ fn part(text: &str, offset: usize) -> (String, Option<usize>) {
 
 async fn meeting_read(state: &Shared, args: &Value) -> AppResult<Value> {
     let recording = core(state, "meetings.recording", json!({})).await?;
-    let id = match opt_arg::<String>(args, "id")? {
-        Some(id) => id,
-        None => match recording.as_str() {
-            Some(id) => id.to_string(),
-            None => core(state, "meetings.list", json!({})).await?[0]["id"]
-                .as_str()
-                .map(str::to_string)
-                .ok_or_else(|| AppError::new("Aucune réunion enregistrée ni importée."))?,
-        },
-    };
+    let id = meeting_tools::wanted(state, args).await?;
     let meeting = core(state, "meetings.get", json!({ "id": id })).await?;
     let transcript = core(state, "meetings.transcript", json!({ "id": id })).await?;
     let offset = opt_arg::<usize>(args, "offset")?.unwrap_or(0);
@@ -745,5 +766,6 @@ async fn jobs(state: &Shared, args: &Value) -> AppResult<Value> {
     core(state, "jobs.list", request).await
 }
 
+mod meeting_tools;
 #[cfg(test)]
 mod tests;

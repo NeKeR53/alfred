@@ -12,8 +12,8 @@
 //! - **Garde-fous** : période minimale ([`MIN_EVERY`]), quatre lectures au plus à la fois, un écart entre deux départs
 //!   ([`GAP`]), un recul progressif après un échec (période × 2ⁿ, 30 minutes au plus), et l’état du dernier
 //!   rafraîchissement (heure, erreur, prochain passage) rendu aux abonnés avec la valeur.
-//! - **Fraîcheur** (`maxAge` de l’état, choisi par le fournisseur ; l’utilisateur peut le changer dans Réglages →
-//!   États) : à l’abonnement, à l’ouverture d’une page et au retour sur une page (`states.revisit`), l’état est relu
+//! - **Fraîcheur** (`maxAge` de l’état, choisi par le fournisseur ; l’utilisateur peut le changer sur la page
+//!   Activité) : à l’abonnement, à l’ouverture d’une page et au retour sur une page (`states.revisit`), l’état est relu
 //!   seulement si sa valeur (gardée sur le disque, `states_disk.rs`) est plus vieille que cet âge. Une valeur fraîche
 //!   s’affiche telle quelle, sans requête. Omis : `refresh.every`, sinon [`DEFAULT_MAX_AGE`].
 //! - **Période** (`refresh.every`) : tant qu’il a un abonné, un état à politique se relit à cette période, comptée

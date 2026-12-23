@@ -80,8 +80,8 @@ import {
   type UpdatePolicy,
   usePolicies,
 } from "../../updates/policy";
+import { shortList } from "../lists";
 import { moduleTile } from "../moduleTile";
-import { shortList } from "./InstalledTab";
 import { sourceActions, sourcePolicy, useOpenedList, windowsSection } from "./ModulesRubric";
 import { openModules, useModulesPage } from "./open";
 

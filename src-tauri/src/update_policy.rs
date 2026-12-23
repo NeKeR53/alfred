@@ -135,7 +135,7 @@ fn get(state: &AppState) -> AppResult<Value> {
 fn set(state: &Arc<AppState>, scope: &str, id: &str, kind: Option<&str>, policy: Option<Policy>) -> AppResult<Value> {
     match scope {
         "marketplace" => {
-            let kind = kind.filter(|kind| matches!(*kind, "modules" | "skills")).ok_or_else(|| AppError::new("Type de marketplace inconnu."))?;
+            let kind = kind.filter(|kind| matches!(*kind, "modules" | "skills")).ok_or_else(|| AppError::new("Type de source inconnu."))?;
             let space = state.space()?;
             let mut policies = load_space(&space)?;
             match policy {

@@ -285,7 +285,7 @@ Un réglage qui s’applique réussit en silence : pas de toast « Réglage enre
 Une préférence du module (un rappel, un tri par défaut, un seuil) va dans une page des **Réglages** (`place_page`, `kind: "settings"`, avec `module`) : une `Page` sans `width`, des `PageSection`, des réglages qui s’appliquent tout de suite (DESIGN.md, section 7 ; D-007, D-200).
 
 - Jamais une entrée du menu « Paramètres », ni un onglet « Réglages » dans l’entrée du module.
-- Les comptes d’un service (adresse, identifiant, jeton) ne sont pas un réglage du module : Alfred les gère dans la fiche du module (Réglages → Modules).
+- Les comptes d’un service (adresse, identifiant, jeton) ne sont pas un réglage du module : l’utilisateur les gère dans Réglages › Comptes.
 - Un réglage d’un seul élément (« suivre ce ticket ») est une propriété : il va dans le panneau, en interrupteur de sa ligne.
 
 ## 9. Quand tu ne sais pas : demander
@@ -358,7 +358,7 @@ Une nouvelle page ou un changement de structure (entrée du menu, onglet fixe, p
 {"question":"Le texte de chaque transcription doit-il aussi aller dans votre mémoire ?","options":[{"label":"Oui, dans ma mémoire","why":"Vous pourrez me demander plus tard ce qui a été dit."},{"label":"Non, seulement dans cette page","why":"Le texte reste avec l’enregistrement."}]}
 ```
 
-Mets en place chaque fonction choisie avec le code de la page, et rappelle ces choix dans ton compte rendu. Pour la mémoire, dis où l’activer : « Réglages → <le module> → Envoyer dans la mémoire ». Le partage en équipe et la mémoire s’activent par l’utilisateur seul.
+Mets en place chaque fonction choisie avec le code de la page, et rappelle ces choix dans ton compte rendu. Pour la mémoire, dis où l’activer : « Réglages › Modules, page du module, « Envoyer dans la mémoire » ». Le partage en équipe et la mémoire s’activent par l’utilisateur seul.
 
 **2. La maquette.** Montre la page, puis retravaille-la avec l’utilisateur.
 

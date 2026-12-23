@@ -10,6 +10,7 @@ import { creation } from "./en/creation";
 import { functions } from "./en/functions";
 import { jobs } from "./en/jobs";
 import { journal } from "./en/journal";
+import { meetings } from "./en/meetings";
 import { memory } from "./en/memory";
 import { modules } from "./en/modules";
 import { navigationSettings } from "./en/navigationSettings";
@@ -18,7 +19,6 @@ import { pill } from "./en/pill";
 import { roster } from "./en/roster";
 import { rubrics } from "./en/rubrics";
 import { schedules } from "./en/schedules";
-import { scripts } from "./en/scripts";
 import { setup } from "./en/setup";
 import { skills } from "./en/skills";
 import { states } from "./en/states";
@@ -26,7 +26,6 @@ import { teamSync } from "./en/teamSync";
 import { updates } from "./en/updates";
 import { vault } from "./en/vault";
 import { voice } from "./en/voice";
-import { webhooks } from "./en/webhooks";
 import type { AlfredMessages } from "./fr";
 
 /** Alfred’s labels in English. Same keys and arguments as `fr.ts`, the reference. */
@@ -38,14 +37,12 @@ export const en: AlfredMessages = {
   common: {
     cancel: "Cancel",
     undo: "Undo",
-    apply: "Apply",
     save: "Save",
     close: "Close",
     retry: "Retry",
     open: "Open",
     rename: "Rename",
     delete: "Delete",
-    edit: "Edit",
     loading: "Loading…",
     seeAll: (count: string) => `See all (${count})`,
   },
@@ -132,7 +129,7 @@ export const en: AlfredMessages = {
     keepSpaceDescription: "The workspace open right now.",
     modulesTitle: "Your modules",
     modulesIntro:
-      "Modules add ready-made pages: project tracking, tickets, deployments… They come from a marketplace your team shares.",
+      "Modules add ready-made pages: project tracking, tickets, deployments… They come from a source your team shares.",
     memoryTitle: "Your memory",
     memoryIntro:
       "I can keep track of what you do here: meetings, minutes, documents. Everything stays in a folder of your own, and nothing is recorded without your consent.",
@@ -185,27 +182,27 @@ export const en: AlfredMessages = {
     accessSchedules: (count: number) => `${count} ${plural(count, "scheduled read", "scheduled reads")}`,
     accessWebhooks: (count: number) => `${count} ${plural(count, "webhook", "webhooks")}`,
     accessAsks: (parts: string) => `Asks for: ${parts}`,
-    addMarketplace: "Add the marketplace",
+    addMarketplace: "Add the source",
     importModules: (count: number) => (count === 1 ? "Import 1 module" : `Import ${count} modules`),
-    readingMarketplaces: "Reading the marketplaces",
-    marketplaceUrl: "Marketplace git address",
-    marketplaceSuggested: "This is a suggestion: Alfred’s public marketplace. Use your team’s if you have one.",
+    readingMarketplaces: "Reading the sources",
+    marketplaceUrl: "Source git address",
+    marketplaceSuggested: "This is a suggestion: Alfred’s public source. Use your team’s if you have one.",
     marketplaceHelp: "The address of the git repository where your team shares its modules.",
     backToModules: "Back to modules",
     connected: (names: string) => `Connected: ${names} · `,
-    addAnother: "Add another marketplace",
+    addAnother: "Add another source",
     catalogError: "The catalog could not be read",
     readingCatalog: "Reading the catalog",
-    emptyCatalog: "This marketplace offers no modules yet.",
+    emptyCatalog: "This source offers no modules yet.",
     offered: "Available modules",
     alreadyThere: "Already here",
     unavailable: (reason: string) => `Unavailable: ${reason}`,
     from: (name: string) => `From ${name}`,
     importFailed: (reason: string) => `Cannot import: ${reason}`,
     readOnlyMany: (names: string) =>
-      `${names} will arrive read-only and receive updates from the marketplace. I will then guide you through setting them up.`,
+      `${names} will arrive read-only and receive updates from the source. I will then guide you through setting them up.`,
     readOnlyOne: (name: string) =>
-      `${name} will arrive read-only and receive updates from the marketplace. I will then guide you through setting it up.`,
+      `${name} will arrive read-only and receive updates from the source. I will then guide you through setting it up.`,
     memoryNotSet: "The memory was not set",
     memoryFolderPick: "Memory folder",
     memoryUnreadable: "The memory could not be read",
@@ -277,9 +274,6 @@ export const en: AlfredMessages = {
     emptySection: "Empty section",
     emptySectionHint: "Ask me to create a page in it.",
     openInWindow: "Open in a new window",
-    answersAwaited: (count: number) => `${count} ${plural(count, "answer awaited", "answers awaited")}`,
-    activityRunning: "Activity in progress",
-    toRead: (count: number) => `${count} to review`,
     renameNamed: (label: string) => `Rename “${label}”`,
     sectionActions: (label: string) => `Actions for the section ${label}`,
     noAgentTitle: "No harness installed",
@@ -476,25 +470,6 @@ export const en: AlfredMessages = {
       checking: "Checking your write access to your sources…",
       recheck: "Check my access",
       backToUser: "Back to the User profile",
-    },
-    /** Groupe des Réglages : skills et marketplaces, hors des modules. */
-    tabs: {
-      todo: "To do",
-      installed: "Installed modules",
-      modules: "Modules",
-      skills: "Skills",
-      accounts: "Accounts and keys",
-      marketplaces: "Marketplaces",
-      catalog: "Catalog",
-      activity: "Activity",
-      space: "General",
-      appearance: "Appearance and menu",
-      agents: "Agent",
-      aiModels: "AI models",
-      memory: "Memory",
-      voice: "Voice",
-      shortcuts: "Shortcuts",
-      access: "Access",
     },
     keywords: {
       appearance: ["dark mode", "light mode", "theme", "font", "colors", "density", "accent", "language", "text size"],
@@ -708,8 +683,8 @@ export const en: AlfredMessages = {
     removeKeep: "The workspace is removed from Alfred’s list. Its folder stays in place: nothing is erased.",
     alsoTrash: "Also move the folder to the trash",
     dialog: {
-      create: { title: "Create a workspace", submit: "Create the workspace", pending: "Opening…" },
-      open: { title: "Open a workspace", submit: "Open the workspace", pending: "Opening…" },
+      create: { title: "Create a workspace", submit: "Create the workspace" },
+      open: { title: "Open a workspace", submit: "Open the workspace" },
     },
     name: "Name",
     folder: "Folder",
@@ -722,6 +697,7 @@ export const en: AlfredMessages = {
   navigationSettings,
   agentSettings,
   aiModels,
+  meetings,
   memory,
   pill,
   roster,
@@ -733,7 +709,6 @@ export const en: AlfredMessages = {
   automations,
   jobs,
   schedules,
-  webhooks,
   rubrics,
   states,
   journal,
@@ -746,6 +721,5 @@ export const en: AlfredMessages = {
   teamSync,
   updates,
   setup,
-  scripts,
   performance,
 };

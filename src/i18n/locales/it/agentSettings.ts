@@ -7,17 +7,9 @@ export const agentSettings: typeof reference = {
   autonomyLevels: {
     ask: {
       label: "Chiedere fuori dalle sue cartelle",
-      description:
-        "L’agente legge e scrive senza chiedere nella cartella dello spazio di lavoro e nella cartella di lavoro. Ti mostra una scheda di consenso per eseguire un comando, scrivere altrove o accedere alla rete. Le funzioni dei tuoi moduli, invii compresi, partono senza scheda.",
-    },
-    auto: {
-      label: "Non chiedere mai",
-      description: "L’agente non chiede mai: comandi, scritture e rete, ovunque gli sia permesso.",
     },
     strict: {
       label: "Chiedere sempre",
-      description:
-        "L’agente chiede il tuo consenso prima di ogni scrittura e di ogni comando, anche nello spazio di lavoro.",
     },
   },
   /** Une fenêtre sans aucun modèle coché. */

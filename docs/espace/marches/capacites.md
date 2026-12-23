@@ -1,5 +1,5 @@
 # Capacités sans page
-Quand : réunion, transcription, document, recherche, notification, tâche de fond.
+Quand : transcription d’un fichier, document, recherche, notification, tâche de fond.
 
 Ces commandes appellent les services d’Alfred que le SDK donne aux modules. Rien à construire, rien à installer.
 
@@ -11,10 +11,7 @@ Ces commandes appellent les services d’Alfred que le SDK donne aux modules. Ri
 
 | Besoin | Commande |
 | --- | --- |
-| Écouter une réunion (micro et son du système) | `alfred meeting_start --title "Point équipe"` |
-| Lire la transcription en cours ou finie | `alfred meeting_read` (la réunion en cours, sinon la plus récente) |
-| Arrêter l’écoute | `alfred meeting_stop` |
-| Retrouver une réunion | `alfred meetings`, `alfred meetings --text "budget"` |
+| Écouter, montrer ou nommer une réunion | `alfred guide reunion` |
 | Transcrire un fichier audio ou vidéo | `alfred transcribe_audio /chemin/entretien.m4a` |
 | Lire un PDF, un Word, un classeur, une image | `alfred read_document /chemin/contrat.pdf` ; `--ocr true` relit tout par l’OCR |
 | Montrer les pages d’un PDF ou d’un PowerPoint | `alfred document_pages /chemin/revue.pptx` rend les images ; puis `ask_user`, une page par élément (`show.image`) |
@@ -32,30 +29,17 @@ Ces commandes appellent les services d’Alfred que le SDK donne aux modules. Ri
 
 Alfred, dans sa conversation avec l’utilisateur, confie les documents, les images, les recherches et les tâches de fond (`alfred send_to_agent`) ; il garde les réunions, la voix et les notifications.
 
-## Réunions
-
-- `meeting_start` se lance seulement si l’utilisateur le demande. Sa demande vaut accord : pas de carte. Un agent ou sa tâche déléguée l’a si « Accès au micro » est coché sur sa fiche ; sinon, l’erreur dit quelle case cocher. En « Accord à chaque action », un autre agent qu’Alfred attend une carte, une fois par conversation. La commande rend la main en 5 s. Avec `waiting_for_consent`, l’écoute démarre toute seule dès l’accord : dis-le en une phrase et termine ton tour, sans la relancer. Un refus arrête tout. `notice` signale ce qui manque (modèle de transcription, son du système) : dis-le à l’utilisateur.
-- La pastille montre « J’écoute la réunion » tant que l’écoute tourne. L’utilisateur peut l’arrêter d’un clic.
-- Pendant l’écoute, la transcription arrive par morceaux de 30 secondes environ. Elle s’écrit sans toi : une fois l’écoute lancée, dis-le en une phrase et termine ton tour. `meeting_read` se lit une fois, quand l’utilisateur pose une question sur la réunion, jamais en boucle. Un long texte vient par parties : `next` donne la commande de la suite.
-- Après `meeting_stop` ou `transcribe_audio`, la transcription et la séparation des voix finissent en arrière-plan. `alfred meetings` montre l’état (`transcribing`, `diarizing`, `ready`).
-- Un compte rendu demandé par l’utilisateur : lis la transcription, puis écris-le dans ta réponse ou dans un fichier de ton dossier de travail.
-
 ## Exemple complet
 
 ```
-alfred meeting_start --title "Comité produit"
-```
-
-Plus tard, à la demande de l’utilisateur :
-
-```
-alfred meeting_stop
+alfred transcribe_audio /chemin/entretien.m4a
+alfred meetings
 alfred meeting_read
+alfred notify "Entretien transcrit" --body "32 minutes, 2 voix" --tone success
 ```
-
-Puis un compte rendu court : décisions, actions avec leur responsable, questions ouvertes.
 
 ## Pour aller plus loin
 
+- Après `transcribe_audio`, le texte et les voix finissent en arrière-plan : `alfred meetings` montre l’état (`transcribing`, `diarizing`, `ready`).
 - Une tâche de fond lance une fonction faite pour cela : elle rend `{ state, done }` à chaque étape (`alfred guide fonction`). Une fonction qui écrit attend une carte en « Accord à chaque action » seulement, comme `alfred run`.
 - Les données des modules se lisent aussi par `alfred api` puis `alfred run` (`alfred guide lire`), et une table par `alfred db_query`.

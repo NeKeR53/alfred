@@ -7,17 +7,9 @@ export const agentSettings: typeof reference = {
   autonomyLevels: {
     ask: {
       label: "Außerhalb seiner Ordner fragen",
-      description:
-        "Der Agent liest und schreibt ohne Nachfrage im Ordner des Arbeitsbereichs und im Arbeitsordner. Für einen Befehl, Schreiben an anderer Stelle oder Netzwerkzugriff zeigt er Ihnen eine Zustimmungskarte. Die Funktionen Ihrer Module, auch das Senden, laufen ohne Karte.",
-    },
-    auto: {
-      label: "Nie fragen",
-      description: "Der Agent fragt nie: Befehle, Schreibzugriffe und Netzwerk, überall, wo er es darf.",
     },
     strict: {
       label: "Immer fragen",
-      description:
-        "Der Agent fragt vor jedem Schreibzugriff und jedem Befehl um Ihre Zustimmung, auch im Arbeitsbereich.",
     },
   },
   /** Une fenêtre sans aucun modèle coché. */

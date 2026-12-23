@@ -109,7 +109,7 @@ pub async fn store_secret(state: &Arc<AppState>, args: &Value) -> AppResult<Valu
         state,
         &format!("vault:{}", saved["id"].as_str().unwrap_or_default()),
         &format!("J’ai rangé « {label} » dans le coffre"),
-        "Vous la retrouverez dans Réglages → Mots de passe et clés.",
+        "Vous la retrouverez dans Réglages › Comptes.",
     );
     Ok(json!({
         "entry": saved["id"],
@@ -148,7 +148,7 @@ pub async fn validate_client(state: &Arc<AppState>, args: &Value) -> AppResult<V
         state,
         &format!("client:{id}"),
         &format!("J’ai validé le service « {label} »"),
-        &format!("Ses requêtes partent vers {base_url}. Vous le retrouverez dans Réglages → Modules."),
+        &format!("Ses requêtes partent vers {base_url}. Vous le retrouverez dans Réglages › Comptes."),
     );
     let mut report = json!({
         "client": id,

@@ -130,12 +130,12 @@ impl VoiceConfig {
     pub fn check(&self) -> Result<(), VoiceError> {
         if let Some(level) = &self.whisper_missing {
             return Err(VoiceError::Config(crate::i18n::fr(format!(
-                "le modèle {level} n'est pas téléchargé (Réglages → Modèles d’IA, Transcription de la parole : Télécharger)"
+                "le modèle {level} n'est pas téléchargé (Réglages › Modèles › Voir, entendre, chercher)"
             ))));
         }
         if !self.configured() {
             return Err(VoiceError::Config(
-                crate::i18n::fr("aucun modèle de dictée n'est choisi (Réglages → Modèles d’IA, Transcription de la parole)").into(),
+                crate::i18n::fr("aucun modèle de dictée n'est choisi (Réglages › Modèles › Voir, entendre, chercher)").into(),
             ));
         }
         if !self.whisper_model.is_file() {
@@ -162,7 +162,7 @@ impl VoiceConfig {
                 }
                 if ![&self.qwen_talker, &self.qwen_codec].iter().all(|path| path.as_ref().is_some_and(|p| p.is_file())) {
                     return Err(VoiceError::Config(
-                        crate::i18n::fr("la voix d'Alfred n'est pas installée (Réglages, onglet Voix : Télécharger)")
+                        crate::i18n::fr("la voix d'Alfred n'est pas installée (Réglages › Voix › Alfred parle)")
                             .into(),
                     ));
                 }

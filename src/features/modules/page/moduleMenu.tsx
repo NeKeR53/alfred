@@ -1,7 +1,7 @@
 /**
- * Les actions d’un module, communes à sa ligne (Mes modules, Installés) et à son panneau de détail : publier, mettre à
- * jour, fusionner, scinder, exporter, retirer… et les fenêtres qu’elles ouvrent. Le hook rend les actions et les
- * fenêtres ; l’écran qui l’utilise place les fenêtres une fois.
+ * Les actions d’un module, communes à sa page des Réglages et à sa page Création : publier, mettre à jour, fusionner,
+ * scinder, exporter, retirer… et les fenêtres qu’elles ouvrent. Le hook rend les actions et les fenêtres ; l’écran qui
+ * l’utilise place les fenêtres une fois.
  */
 import { Download, Settings2, SquareArrowOutUpRight, Upload } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -22,7 +22,6 @@ import { type ModuleOverview, moduleActions, useModules } from "../store";
 import { ShareLinkDialog } from "./dialogs";
 import { closeModule, openModules } from "./open";
 
-const icon = { size: 16, "aria-hidden": true } as const;
 const NO_MODULES: ModuleSummary[] = [];
 
 type Opened =
@@ -66,12 +65,9 @@ export interface ModuleMenu {
   primary: (module: ModuleOverview) => Action | null;
   /** Les actions du menu « … », sans la principale. */
   menu: (module: ModuleOverview) => Action[];
-  /** Les icônes de la page du module : sa page d’usage dans Réglages, sa première page. */
-  icons: (module: ModuleOverview) => Action[];
   /** Met à jour ; ce qui demande un accord se lit d’abord dans sa fenêtre. */
   update: (update: ModuleUpdate) => Promise<void>;
   uninstall: (module: ModuleSummary) => void;
-  share: (module: ModuleSummary) => void;
   publishMany: () => void;
   updateAll: () => void;
   dialogs: ReactNode;
@@ -191,19 +187,6 @@ export function useModuleMenu(): ModuleMenu {
     ];
   };
 
-  const icons = (module: ModuleOverview): Action[] => {
-    const open = openSectionOf(snapshot, module.module);
-    return [
-      {
-        id: "settings",
-        label: m.settings,
-        icon: <Settings2 {...icon} />,
-        onPress: () => openModuleSettings(module.module),
-      },
-      ...(open ? [{ id: "open", label: m.openPage, icon: <SquareArrowOutUpRight {...icon} />, onPress: open }] : []),
-    ];
-  };
-
   const openedUpdate =
     opened?.kind === "update" ? updates.find((update) => update.module === opened.module) : undefined;
   const close = () => setOpened(null);
@@ -297,22 +280,13 @@ export function useModuleMenu(): ModuleMenu {
   return {
     primary,
     menu,
-    icons,
     update: async (update) => {
       if (!isPlain(update)) return setOpened({ kind: "update", module: update.module });
       await applyUpdate(update, false).catch(failed(t.modules.skillsTab.updateFailed));
     },
     uninstall: (module) => setOpened({ kind: "uninstall", module }),
-    share: (module) => setOpened({ kind: "share", module }),
     publishMany: () => setOpened({ kind: "publishMany" }),
     updateAll: () => setOpened({ kind: "updateAll" }),
     dialogs,
   };
-}
-
-/** Icônes des actions de ligne qui en ont une : publier, mettre à jour. */
-export function withRowIcon(action: Action): Action {
-  if (action.id === "publish") return { ...action, primary: false, icon: <Upload {...icon} /> };
-  if (action.id === "update") return { ...action, primary: false, icon: <Download {...icon} /> };
-  return action;
 }

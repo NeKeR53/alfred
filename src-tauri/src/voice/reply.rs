@@ -543,6 +543,7 @@ pub async fn say_live(state: &Arc<AppState>, phrase: &str, started: tokio::sync:
 /// Coupe la lecture tout de suite (Échap, nouvelle dictée, « Arrêter la voix »).
 pub async fn stop() {
     SPEAKING.store(false, Ordering::Relaxed);
+    crate::meetings::replay::stop();
     let _ = super::stop_speaking().await;
 }
 

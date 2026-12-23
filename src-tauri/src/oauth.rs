@@ -66,7 +66,7 @@ pub fn redirect_uri(state: &AppState) -> AppResult<String> {
 
 fn not_connected(client: &Client) -> AppError {
     AppError::new(format!(
-        "Le client « {} » n’est pas connecté. Ouvrir Réglages → Modules et choisir « Se connecter » dans la fiche du module.",
+        "Le client « {} » n’est pas connecté. Le connecter dans Réglages › Comptes.",
         client.label
     ))
 }
@@ -254,7 +254,7 @@ pub async fn access_token(state: &Arc<AppState>, client: &Client, stale: Option<
     let result = if client.auth.kind == AuthKind::ClientCredentials {
         if client_secret.is_none() {
             return Err(AppError::new(format!(
-                "Le mot de passe ou la clé du service « {} » n’est pas renseigné. Le saisir dans Réglages → Mots de passe et clés.",
+                "Le mot de passe ou la clé du service « {} » n’est pas renseigné. Le saisir dans Réglages › Comptes.",
                 client.label
             )));
         }
@@ -283,7 +283,7 @@ pub async fn access_token(state: &Arc<AppState>, client: &Client, stale: Option<
             }
             state.emit("clients:changed", json!({ "client": client.id, "instance": client.instance, "connected": false }));
             Err(AppError::new(format!(
-                "La connexion du client « {} » a expiré. Ouvrir Réglages → Modules et choisir « Se connecter » dans la fiche du module.",
+                "La connexion du client « {} » a expiré. Le reconnecter dans Réglages › Comptes.",
                 client.label
             )))
         }
@@ -536,7 +536,7 @@ mod tests {
 
         // Avant la connexion, une page reçoit une consigne claire.
         let error = request(&state, &subject, "portail", json!({ "path": "/protected" })).await.unwrap_err();
-        assert!(error.message.contains("Se connecter"), "{}", error.message);
+        assert!(error.message.contains("Réglages › Comptes"), "{}", error.message);
 
         // Départ : l’adresse à ouvrir porte le défi PKCE, jamais le vérificateur.
         let started = invoke(&state, "clients.connect", json!({ "id": "portail" })).await.unwrap();
@@ -610,7 +610,7 @@ mod tests {
         remote.revoke_access_tokens();
         remote.state.refresh_tokens.lock().unwrap().clear();
         let error = request(&state, &subject, "portail", json!({ "path": "/protected" })).await.unwrap_err();
-        assert!(error.message.contains("a expiré") && error.message.contains("Se connecter"), "{}", error.message);
+        assert!(error.message.contains("a expiré") && error.message.contains("Réglages › Comptes"), "{}", error.message);
         outputs.push(format!("{} {:?}", error.message, error.detail));
         let list = invoke(&state, "clients.list", json!({})).await.unwrap();
         assert_eq!(status_of(&list, "portail"), json!("toConnect"));

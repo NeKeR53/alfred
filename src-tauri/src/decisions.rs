@@ -4,7 +4,7 @@
 //! Python. Les pages et les fonctions l’appellent par `ai.decide`.
 //!
 //! Le modèle (`convaiinnovations/laya-multilingual`, encodeur mmBERT-base et tête de décision, 647 Mo) se
-//! télécharge une fois, quand l’utilisateur l’accepte dans Réglages → Général, dans le cache Hugging Face (voir
+//! télécharge une fois, quand l’utilisateur l’accepte dans Réglages › Modèles, dans le cache Hugging Face (voir
 //! `model_files`).
 //! Il tourne en Rust par candle et reproduit le paquet Python `laya` 0.4.35 : même gabarit d’entrée
 //! (`[CLS] <type> question: … [SEP] [MASK] option … [SEP] texte [SEP]`), mêmes budgets de jetons, même décodage
@@ -1017,7 +1017,7 @@ fn turn() -> std::sync::MutexGuard<'static, ()> {
 }
 
 fn missing_model() -> AppError {
-    AppError::new("Les décisions locales ne sont pas encore installées : l’utilisateur télécharge leur modèle dans Réglages → Général.")
+    AppError::new("Les décisions locales ne sont pas encore installées : l’utilisateur télécharge leur modèle dans Réglages › Modèles › Voir, entendre, chercher.")
 }
 
 /// Le modèle chargé ; une erreur claire s’il manque ou s’il est abîmé.
@@ -1285,7 +1285,7 @@ mod tests {
         let state = AppState::new(&dir.path().join("data")).unwrap();
         assert_eq!(model_status(&state)["status"], "missing");
         let error = model(&state).err().unwrap();
-        assert!(error.message.contains("Réglages → Général"), "{}", error.message);
+        assert!(error.message.contains("Réglages › Modèles"), "{}", error.message);
     }
 
     #[test]

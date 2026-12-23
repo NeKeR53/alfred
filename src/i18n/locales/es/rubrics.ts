@@ -162,7 +162,6 @@ export const rubrics: typeof reference = {
     spaces: "Espacios",
     system: "Sistema",
     workshop: "Taller",
-    profile: "Perfil de creador",
   },
   tabs: {
     skillsHere: "En este espacio",
@@ -204,8 +203,5 @@ export const rubrics: typeof reference = {
     keep: "Conservar",
     reading: "Leyendo las copias de seguridad",
     none: "Ninguna copia por ahora",
-  },
-  ai: {
-    place: "Espacio en el ordenador",
   },
 };

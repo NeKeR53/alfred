@@ -4,14 +4,14 @@ Plusieurs fonctions d’Alfred calculent sur l’ordinateur avec un modèle tél
 
 | Rubrique | Modèle | Taille | Téléchargé par |
 | --- | --- | --- | --- |
-| Recherche par le sens (Réglages → Général) | `ggml-org/embeddinggemma-300M-GGUF` (Q8_0 ; EmbeddingGemma de Google, [conditions d’utilisation de Gemma](https://ai.google.dev/gemma/terms) : usage commercial permis, usages interdits listés par Google). Avant : `BAAI/bge-m3` (2,3 Go) puis `intfloat/multilingual-e5-small`, qui servent tant qu’il n’est pas là | 318 Mo | Alfred, et **tout seul** sur un poste qui a déjà un modèle d’avant (voir ci-dessous) |
-| Décisions locales, `ai.decide` (Réglages → Général) | `convaiinnovations/laya-multilingual` | 647 Mo | Alfred |
-| Dictée (Réglages → Voix) | `handy-computer/*-gguf` et `ggerganov/whisper.cpp`, un fichier par modèle | 74 Mo à 2,9 Go | Alfred |
-| Voix d’Alfred (Réglages → Voix) | `Serveurperso/Qwen3-TTS-GGUF` (0.6B 8 bits et son codec) | 1,2 Go | Alfred |
-| Lecture des images, OCR (Réglages → Général) | `PaddlePaddle/PP-OCRv6_small_det_onnx` et `PaddlePaddle/PP-OCRv6_small_rec_onnx` | 30 Mo | Alfred |
+| Recherche par le sens (Réglages › Modèles › Voir, entendre, chercher) | `ggml-org/embeddinggemma-300M-GGUF` (Q8_0 ; EmbeddingGemma de Google, [conditions d’utilisation de Gemma](https://ai.google.dev/gemma/terms) : usage commercial permis, usages interdits listés par Google). Avant : `BAAI/bge-m3` (2,3 Go) puis `intfloat/multilingual-e5-small`, qui servent tant qu’il n’est pas là | 318 Mo | Alfred, et **tout seul** sur un poste qui a déjà un modèle d’avant (voir ci-dessous) |
+| Décisions locales, `ai.decide` (Réglages › Modèles › Voir, entendre, chercher) | `convaiinnovations/laya-multilingual` | 647 Mo | Alfred |
+| Dictée (Réglages › Modèles › Voir, entendre, chercher) | `handy-computer/*-gguf` et `ggerganov/whisper.cpp`, un fichier par modèle | 74 Mo à 2,9 Go | Alfred |
+| Voix d’Alfred (Réglages › Voix › Alfred parle) | `Serveurperso/Qwen3-TTS-GGUF` (0.6B 8 bits et son codec) | 1,2 Go | Alfred |
+| Lecture des images, OCR (Réglages › Modèles › Voir, entendre, chercher) | `PaddlePaddle/PP-OCRv6_small_det_onnx` et `PaddlePaddle/PP-OCRv6_small_rec_onnx` | 30 Mo | Alfred |
 | Séparation des voix des réunions | `handy-computer/Nemotron-3-Diarization-gguf` (Q8_0 ; modèle de NVIDIA, licence OpenMDW 1.1) et `hbredin/wespeaker-voxceleb-resnet34-LM` (empreinte d’une voix). Avant : `onnx-community/pyannote-segmentation-3.0`, qui sert tant que Nemotron n’est pas là | 129 Mo | Alfred, et **tout seul** sur un poste qui a déjà le modèle d’avant (voir ci-dessous) |
 | Aiguilleur de la pastille, décisions apprises (AP-91) | `ggml-org/Qwen3.5-0.8B-GGUF` (Q8_0) et `nandakishorm/vega-U` (Laya 0.5) | 858 Mo | Alfred, **tout seul** (voir ci-dessous) |
-| Compréhension des images (Réglages → Général) | `Qwen/Qwen3-VL-4B-Instruct-GGUF` (conseillé), `ggml-org/Qwen2.5-VL-7B-Instruct-GGUF`, `ggml-org/Qwen2.5-VL-3B-Instruct-GGUF` : modèle Q4_K_M et projecteur d’images f16 | 3,1 à 5,6 Go | Alfred |
+| Compréhension des images (Réglages › Modèles › Voir, entendre, chercher) | `Qwen/Qwen3-VL-4B-Instruct-GGUF` (conseillé), `ggml-org/Qwen2.5-VL-7B-Instruct-GGUF`, `ggml-org/Qwen2.5-VL-3B-Instruct-GGUF` : modèle Q4_K_M et projecteur d’images f16 | 3,1 à 5,6 Go | Alfred |
 
 Tous passent par la même **source des modèles** (ci-dessous) : Hugging Face, ou le miroir de l’entreprise.
 
@@ -20,7 +20,7 @@ Tous passent par la même **source des modèles** (ci-dessous) : Hugging Face, o
 Alfred prend la **dernière révision**, celle que la source annonce pour `main` : la dernière version publiée sur
 huggingface.co, ou l’identifiant que renvoie un miroir (Artifactory ignore la révision demandée et annonce un
 identifiant à lui, qui n’existe pas sur huggingface.co). Une fois tous les fichiers en place, la révision est notée
-dans le cache (`refs/main`, comme Python) : c’est la révision installée, affichée discrètement dans Réglages → Général
+dans le cache (`refs/main`, comme Python) : c’est la révision installée, affichée discrètement dans Réglages › Modèles › Voir, entendre, chercher
 (« Version 614241f »).
 
 Une mise à jour ne se fait **jamais toute seule** : seulement quand l’utilisateur clique « Télécharger »,
@@ -75,7 +75,7 @@ donc accepté. Le proxy du système est suivi, ainsi que `HTTPS_PROXY`.
 
 Dans l’ordre :
 
-1. **Réglages → Général → Modèles locaux → Changer la source des modèles…**, « Miroir de l’entreprise » : l’adresse saisie ;
+1. **Réglages › Modèles › Voir, entendre, chercher → Les modèles d’ici viennent de**, « Miroir de l’entreprise » : l’adresse saisie ;
 2. la variable **`HF_ENDPOINT`** ;
 3. `https://huggingface.co`.
 
@@ -119,7 +119,7 @@ https://<serveur>/artifactory/api/huggingfaceml/<clé du dépôt>
 où `<clé du dépôt>` est le nom affiché dans « Set Up A Hugging Face Client » (champ Repository), par exemple
 `https://jfrog.exemple.fr/artifactory/api/huggingfaceml/huggingface`.
 
-- **Avec le réglage** (conseillé sur Mac) : Réglages → Général → Modèles locaux → Changer la source des modèles…, « Miroir de
+- **Avec le réglage** (conseillé sur Mac) : Réglages › Modèles › Voir, entendre, chercher, « Les modèles d’ici viennent de », « Miroir de
   l’entreprise », l’adresse ci-dessus, et le jeton d’identité Artifactory si le dépôt en demande un.
 - **Avec les variables** : `HF_ENDPOINT` (et `HF_TOKEN`), comme pour Python. Sur Mac, une application ouverte depuis le
   Dock ou le Finder ne voit pas les variables du terminal (`~/.zshrc`) : elles ne s’appliquent que si Alfred est
@@ -130,7 +130,7 @@ où `<clé du dépôt>` est le nom affiché dans « Set Up A Hugging Face Client
 
 ### Dictée
 
-Réglages → Voix → Dictée propose des modèles de Hugging Face, chacun avec sa taille et ce qu’il apporte. Tous
+Réglages › Modèles › Voir, entendre, chercher propose des modèles de Hugging Face, chacun avec sa taille et ce qu’il apporte. Tous
 comprennent le français. Alfred les lit avec **transcribe.cpp** (crate `transcribe-cpp`, le moteur de Handy, MIT).
 
 | Modèle | Dépôt | Taille | Licence |
@@ -200,8 +200,8 @@ Un calcul interrompu reprend où il en était. Si EmbeddingGemma ne se charge ni
 processeur, le modèle d’avant reprend. Un poste sans recherche par le sens ne télécharge rien tout seul.
 
 Alfred n’efface jamais seul le modèle d’avant (2,3 Go pour bge-m3) : le cache de Hugging Face peut servir à d’autres
-programmes. Quand ni l’espace ouvert ni la mémoire ne le lisent plus, « Réglages → Modèles d’IA → Espace utilisé →
-Libérer… » le propose.
+programmes. Quand ni l’espace ouvert ni la mémoire ne le lisent plus, « Libérer… », dans Réglages › Modèles ›
+Voir, entendre, chercher, le propose.
 
 **Licence.** EmbeddingGemma suit les [conditions d’utilisation de Gemma](https://ai.google.dev/gemma/terms) (version du
 1er avril 2026) et la [liste des usages interdits](https://ai.google.dev/gemma/prohibited_use_policy) (21 février 2024),
@@ -239,7 +239,7 @@ que les autres modèles ; tant qu’ils manquent, la voix du système parle.
 **Sans carte graphique**, une phrase courte demande plus de 80 s de calcul. La voix du système est alors le réglage de
 départ et le modèle conseillé (`voice/graphics.rs`). Sous Windows, il faut une carte avec 3 Go de mémoire à elle (lue par
 DXGI) ; une puce intégrée au processeur ne compte pas : sa vitesse n’est pas mesurée. Un choix déjà fait ne change jamais :
-la voix d’Alfred déjà téléchargée, ou demandée dans Réglages → Modèles d’IA, reste choisie.
+la voix d’Alfred déjà téléchargée, ou demandée dans Réglages › Modèles › Voir, entendre, chercher, reste choisie.
 
 **Processus de la voix** : l’exécutable d’Alfred relancé (`--speech-worker`, `voice/speech_worker.rs`). Il clone la voix
 de l’enregistrement (WAV), calcule les phrases d’avance et les joue au fil du calcul, converties au taux du haut-parleur.
@@ -326,7 +326,7 @@ l’exécution.
 | « le fichier … n’a pas l’empreinte que la source annonce : fichier écarté » | téléchargement abîmé : réessayer |
 | « le fichier … est incomplet (… octets sur …) : fichier écarté » | téléchargement tronqué : réessayer |
 | « la version … du modèle … n’est pas prise en charge par cette version d’Alfred » | la dernière révision a changé de format : mettre à jour Alfred |
-| « le modèle … n’est pas téléchargé » | niveau choisi absent du cache : Réglages → Voix, Télécharger |
-| « La lecture du texte des images (OCR) n’est pas encore installée » | modèle de l’OCR absent : Réglages → Général, Télécharger |
-| « La compréhension des images n’est pas installée » | ni modèle local ni service : Réglages → Général |
+| « le modèle … n’est pas téléchargé » | niveau choisi absent du cache : Réglages › Modèles › Voir, entendre, chercher |
+| « La lecture du texte des images (OCR) n’est pas encore installée » | modèle de l’OCR absent : Réglages › Modèles › Voir, entendre, chercher |
+| « La compréhension des images n’est pas installée » | ni modèle local ni service : Réglages › Modèles › Voir, entendre, chercher |
 | « le moteur de dictée s’est arrêté (…) » | il est retombé sur le processeur après relance : niveau plus léger, ou modèle à télécharger à nouveau |

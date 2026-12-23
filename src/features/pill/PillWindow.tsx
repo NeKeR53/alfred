@@ -9,6 +9,7 @@
 import { useEffect, useState } from "react";
 import { Companion, type CompanionArea, Tuxedo } from "socle-ui";
 import { useT } from "../../i18n";
+import { meterOf } from "../meetings/meter";
 import { stopSpeaking } from "../voice/api";
 import { useSpaceAccent } from "./accent";
 import { openActivity, stopActivity, stopTask, useActivities } from "./activities";
@@ -34,6 +35,7 @@ import {
   showItem,
   silenceLive,
   stopLive,
+  stopMeeting,
   submitText,
   undoAction,
   writeInstead,
@@ -107,6 +109,8 @@ function onAgent(agents: readonly PillAgent[], id: string) {
   const task = id === WORKER_AGENT ? agents.find((agent) => agent.id === id)?.tasks[0] : undefined;
   run(task ? openConversation(task.conversation) : openAgent(id));
 }
+
+const onStopMeeting = () => run(stopMeeting());
 
 const onAreas = (areas: readonly CompanionArea[]) =>
   void setAreas(areas).catch((error: unknown) => console.warn("Zones de la souris non dites :", error));
@@ -183,6 +187,16 @@ export function PillWindow() {
       name={labels.name}
       place={place}
       state={state}
+      {...(view.recording
+        ? {
+            recording: {
+              phase: view.recording.phase,
+              meter: meterOf(view.recording.meeting),
+              label: t.meetings.recording(view.recording.title || t.meetings.untitled),
+              onStop: onStopMeeting,
+            },
+          }
+        : {})}
       {...(muted ? { face: <Tuxedo isBarred /> } : {})}
       isWorking={worksNow(view, team)}
       onFace={on.press}

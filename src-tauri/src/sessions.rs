@@ -164,7 +164,7 @@ fn session_key(client: &Client, username: &str) -> String {
 
 fn missing(client: &Client) -> AppError {
     AppError::new(format!(
-        "L’identifiant ou le mot de passe du service « {} » n’est pas renseigné. Le saisir dans Réglages → Modules, dans la fiche du module.",
+        "L’identifiant ou le mot de passe du service « {} » n’est pas renseigné. Le saisir dans Réglages › Comptes.",
         client.label
     ))
 }

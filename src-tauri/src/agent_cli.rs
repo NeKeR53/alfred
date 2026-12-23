@@ -630,7 +630,7 @@ fn short_help(state: &AppState, conversation: &str) -> String {
         if hands_off {
             "Un travail se confie à l’agent de son métier : `alfred send_to_agent --agent <id> \"mission\"`. Aucun ne le couvre : fais-le s’il est court (`alfred api`, puis `alfred run`), sinon lance un sous-agent de ton harnais : c’est ton worker.".to_string()
         } else {
-            "Lire des données : `alfred api` (fonctions, ou modules s’il y en a beaucoup ; `alfred api --cherche \"mots\"` trouve les plus proches), puis un seul `alfred run` pour tous les appels.".to_string()
+            "Lire des données : `alfred api` (`--cherche \"mots\"` trouve les fonctions les plus proches), puis un seul `alfred run` pour tous les appels.".to_string()
         },
         String::new(),
     ];
@@ -640,10 +640,13 @@ fn short_help(state: &AppState, conversation: &str) -> String {
     for tool in crate::agent_tools::tools(state, conversation) {
         let name = tool["name"].as_str().unwrap_or_default();
         if let Some(group) = tool["group"].as_str() {
+            // Une famille décrite par sa marche (`guide`) tient en un mot : la marche donne ses commandes.
+            let name = tool["guide"].as_str().map_or_else(|| name.to_string(), |guide| format!("`alfred guide {guide}`"));
             match groups.iter_mut().find(|(known, _)| known == group) {
-                Some((_, names)) => names.push(name.to_string()),
+                Some((_, names)) if names.contains(&name) => {}
+                Some((_, names)) => names.push(name),
                 None => {
-                    groups.push((group.to_string(), vec![name.to_string()]));
+                    groups.push((group.to_string(), vec![name]));
                     lines.push(format!("\u{0}{group}"));
                 }
             }
@@ -959,6 +962,7 @@ mod tests {
         };
         let help = cli(&[], "jeton")["ok"].as_str().unwrap().to_string();
         assert!(help.contains("place_page") && help.contains("db_query"), "{help}");
+        assert!(help.contains("`alfred guide reunion`") && !help.contains("meeting_join"), "{help}");
         assert!(help.len() < 6000, "aide courte : {} octets", help.len());
         let detail = cli(&["help", "page-screenshot"], "jeton")["ok"].as_str().unwrap().to_string();
         assert!(detail.starts_with("alfred page_screenshot <page>") && detail.contains("--full-page (boolean)"), "{detail}");
