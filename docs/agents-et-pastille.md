@@ -3079,7 +3079,7 @@ tour d’agent.
   question, ni moment, ni nombre, ni destinataire, et aucun mot jamais entendu dans un accord. Un bouton nommé suit la même
   règle.
 - **Pas sûr** : les mots vont à l’agent, comme avant. De même si le modèle manque, démarre, tombe en panne ou dépasse
-  0,9 s.
+  0,9 s. *Devant une vieille question, ils partent comme une nouvelle demande (AP-117).*
 - **Partout** : dictée, saisie, conversation en continu.
 - Une carte d’autorisation du harnais garde ses phrases exactes : Laya n’y touche pas.
 - Le modèle se charge et les exemples de départ s’apprennent dès qu’une question paraît.
@@ -3275,6 +3275,26 @@ AP-103. Cœur : `pill/news.rs`.
   pastille.
 - **Chemin de chargement.** Une seule tâche d’arrière-plan essaie de la montrer chaque seconde, tant qu’il en reste. Aucun réseau.
 
+### AP-117. Une demande ne se perd jamais dans une vieille question
+
+Demande d’Alexandre (2026-12-23) : une demande dite à la pastille ne doit jamais se perdre dans une vieille question. Avant, toute
+question à l’écran prenait ses mots, même posée la veille.
+
+- **Question fraîche : rien ne change.** Posée il y a moins de 2 min, ou en jeu dans la conversation vocale en cours, elle prend ses
+  mots. Un contenu ouvert en grand aussi : il est sous ses yeux.
+- **Vieille question**, ou reposée après un redémarrage : les phrases exactes (« autoriser », le libellé d’un choix) y répondent
+  toujours. Pour le reste, Laya lit le geste (AP-110). Sûre d’une réponse, Alfred la donne. Sûre d’« autre » : nouvelle demande.
+  « Voir » et « modifier » nomment une chose qui peut être ailleurs : le modèle tranche.
+- **Laya absente, lente ou pas sûre** : les mots partent comme une nouvelle demande, par l’aiguilleur (AP-91), avec une courte
+  consigne qui cite la question. L’agent qui les reçoit traite la demande. S’il y lit clairement une réponse, il lance
+  `alfred pill_gesture <geste>`, ou `repondre` pour une réponse libre ; Alfred la transmet à l’agent qui a demandé. Même consigne et
+  même commande pour Claude Code, Codex et OpenCode.
+- **Dans le doute : nouvelle demande.** La question reste en attente, intacte, dans l’icône.
+- **Laya apprend** (AP-112) : le geste dit par l’agent, ou « autre » quand il a traité la demande. Des mots qui nomment un choix de la
+  carte n’apprennent rien sans son geste.
+- **Une vieille carte d’autorisation** garde ses phrases exactes ; les autres mots partent.
+- Une réponse par bouton ou dans le fil ne change pas. Aucune liste de mots-clés nouvelle. Aucun visuel nouveau.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -3355,6 +3375,7 @@ AP-103. Cœur : `pill/news.rs`.
 76. AP-114 : la réunion se voit et se nomme en direct.
 77. AP-115 : Alfred ne montre que son propre travail ; les fichiers de la dernière demande.
 78. AP-116 : une nouvelle se montre, sans clic, et reste.
+79. AP-117 : une demande ne se perd jamais dans une vieille question.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

@@ -21,6 +21,8 @@ use crate::state::AppState;
 
 /// Des mots dits après un geste le corrigent pendant ce temps.
 const AFTER: Duration = Duration::from_secs(15);
+/// Ce que l’agent dit d’une réponse libre à une vieille question. Laya n’en apprend rien.
+const REPLY: &str = "repondre";
 /// Phrases en attente d’un geste, au plus : une par question.
 const MAX_UNCLEAR: usize = 20;
 
@@ -29,6 +31,10 @@ const MAX_UNCLEAR: usize = 20;
 pub struct Unclear {
     screen: Screen,
     text: String,
+    /// Dits devant une vieille question : une nouvelle demande, sauf si l’agent y lit une réponse (AP-117).
+    behind: bool,
+    /// Vieille question : l’agent qui traite ces mots.
+    carrier: Option<String>,
 }
 
 /// Le dernier geste fait par Laya, tant qu’il peut être corrigé.
@@ -106,17 +112,86 @@ impl Pill {
 
     /// Ces mots partent à l’agent : il dira ce qu’ils voulaient. Rend la consigne à joindre.
     pub(super) fn unclear(&mut self, screen: &Screen, text: &str) -> Value {
-        self.unclear.retain(|known| known.screen.question.id != screen.question.id);
+        self.await_gesture(screen, text, false);
+        context(screen)
+    }
+
+    fn await_gesture(&mut self, screen: &Screen, text: &str, behind: bool) {
+        self.unclear.retain(|known| known.screen.question.id != screen.question.id && !(behind && known.behind));
         if self.unclear.len() >= MAX_UNCLEAR {
             self.unclear.remove(0);
         }
-        self.unclear.push(Unclear { screen: screen.clone(), text: text.to_string() });
-        context(screen)
+        self.unclear.push(Unclear { screen: screen.clone(), text: text.to_string(), behind, carrier: None });
+    }
+
+    /// Une demande part devant une vieille question, sans que Laya sache si elle y répond. Rend la consigne à joindre.
+    pub(super) fn left_behind(&mut self, screen: &Screen, text: &str) -> Value {
+        self.await_gesture(screen, text, true);
+        behind_context(screen)
+    }
+
+    /// L’agent `agent` reçoit ces mots : lui seul peut dire qu’ils répondaient à la vieille question.
+    pub(super) fn carried(&mut self, text: &str, agent: &str) {
+        for known in self.unclear.iter_mut().filter(|known| known.behind && known.text == text) {
+            known.carrier = Some(agent.to_string());
+        }
+    }
+
+    /// Le tour est fini. L’agent n’y a pas lu de réponse : c’était une nouvelle demande, et Laya l’apprend. Des mots qui
+    /// nomment un choix de la carte n’apprennent rien : l’agent a pu oublier de le dire.
+    pub(super) fn sorted(&mut self, text: &str, finished: bool) {
+        let Some(at) = self.unclear.iter().position(|known| known.behind && known.text == text) else { return };
+        let Unclear { screen, text, .. } = self.unclear.remove(at);
+        if finished && screen.question.own.is_none() && !gestures::names_something(&text, &screen) {
+            self.lessons.push(Lesson { text, gesture: Gesture::Other, source: Source::Alfred });
+        }
+    }
+
+    /// L’agent qui traite la demande y lit une réponse à la vieille question ; `None` : une réponse libre. `mine` : il l’a
+    /// posée lui-même, dans ce fil. Rend le reste à faire, et ce que l’agent lit.
+    fn answered_behind(&mut self, unclear: &Unclear, gesture: Option<Gesture>, target: Option<&str>, mine: bool) -> AppResult<(Effect, String)> {
+        let Unclear { screen, text, .. } = unclear;
+        let question = &screen.question;
+        let id = &question.id;
+        if gesture == Some(Gesture::Other) {
+            return Ok((Effect::None, "Compris : c’est une nouvelle demande, traite-la. La question reste en attente.".into()));
+        }
+        if self.answering.contains(id) || !self.queue.iter().any(|asked| asked.id == *id) {
+            return Ok((Effect::None, "Cette question n’attend plus de réponse : traite ces mots comme une nouvelle demande.".into()));
+        }
+        if mine || question.own.is_some() {
+            // Comme des mots dits devant une question fraîche : ce tour y répond.
+            self.answering.insert(id.clone());
+            let done = match gesture {
+                Some(gesture) => self.gestured(unclear, gesture, target),
+                None => Ok((Effect::None, "L’utilisateur répond à ta question avec ses mots. Continue avec cette réponse.".into())),
+            };
+            self.taken_back.remove(id);
+            let (effect, next) = done.inspect_err(|_| {
+                self.answering.remove(id);
+            })?;
+            if effect == Effect::None && self.answering.remove(id) {
+                self.queue.retain(|asked| asked.id != *id);
+            }
+            return Ok((effect, next));
+        }
+        let act = match gesture {
+            Some(gesture) => gestures::meant_by_agent(gesture, text, target, screen)?,
+            None => Act::Answer(Answer::Words(text.clone())),
+        };
+        let shows = matches!(act, Act::Show(_));
+        let effect = self.act(id, act, text.clone());
+        let next = if shows {
+            "Le contenu est ouvert à l’écran ; la question attend toujours. Termine ton tour sans rien dire.".to_string()
+        } else {
+            format!("Alfred transmet la réponse à {}, qui a posé la question. Termine ton tour sans rien dire.", question.agent)
+        };
+        Ok((effect, next))
     }
 
     /// L’agent a dit quel geste ces mots voulaient. Rend le reste à faire, et ce que l’agent lit.
     pub(super) fn gestured(&mut self, unclear: &Unclear, gesture: Gesture, target: Option<&str>) -> AppResult<(Effect, String)> {
-        let Unclear { screen, text } = unclear;
+        let Unclear { screen, text, .. } = unclear;
         let question = &screen.question;
         let act = gestures::meant_by_agent(gesture, text, target, screen)?;
         if question.own.is_some() {
@@ -206,6 +281,31 @@ fn context(screen: &Screen) -> Value {
     })
 }
 
+/// Ce que lit l’agent qui reçoit une demande dite devant une vieille question.
+fn behind_context(screen: &Screen) -> Value {
+    if let Some(context) = super::voices::context(&screen.question) {
+        return context;
+    }
+    let question = &screen.question;
+    let at = chrono::DateTime::from_timestamp_millis(question.asked_at).map(|at| at.with_timezone(&chrono::Local).format("%d/%m à %H:%M").to_string());
+    let ranked = question.items.iter().map(|item| item.title.as_str()).chain(question.choices.iter().map(|choice| choice.label.as_str()));
+    let mut offers: Vec<String> = ranked.enumerate().map(|(rank, title)| format!("{}. {title}", rank + 1)).collect();
+    offers.extend(question.actions.iter().filter(|action| action.id != questions::SHOW_ACTION).map(|action| format!("« {} »", action.label)));
+    let offers = if offers.is_empty() { String::new() } else { format!(" Réponses proposées : {}.", offers.join(" ; ")) };
+    let gestures: Vec<String> =
+        gestures::possible(screen).into_iter().filter(|gesture| *gesture != Gesture::Other).map(|gesture| format!("`{}`", gesture.id())).collect();
+    let gestures = if gestures.is_empty() { String::new() } else { format!("{} ou ", gestures.join(", ")) };
+    json!({
+        "title": "Vieille question en attente",
+        "text": format!(
+            "Une question de {}{} attend encore dans la pastille : « {} ».{offers} Les mots de l’utilisateur sont une nouvelle demande : traite-la, sans parler de cette question. Seule exception : ils répondent clairement à cette question. Alors ne fais rien d’autre que `alfred pill_gesture <geste>`, avec {gestures}`{REPLY}` pour une réponse libre ; pour `choisir` et `voir`, ajoute `--target` : le numéro ou le libellé. Alfred s’occupe de la suite. Dans le doute : une nouvelle demande, la question reste en attente.",
+            question.agent,
+            at.map(|at| format!(", posée le {at},")).unwrap_or_default(),
+            question.question,
+        ),
+    })
+}
+
 /// Range ce que les derniers mots ont appris, en arrière-plan : la pastille n’attend pas.
 pub(super) fn learn_later(state: &Arc<AppState>) {
     let lessons = std::mem::take(&mut super::pill().lessons);
@@ -241,9 +341,9 @@ pub fn tool() -> Value {
     json!({
         "name": "pill_gesture",
         "group": "pastille",
-        "description": "Dit à Alfred ce que voulaient les mots que l’utilisateur vient de dire devant ta question ou ton contenu (`ask_user`), quand un contexte te le demande. Alfred fait le geste à l’écran, lance ton action préparée (`run`) si c’est un accord, et retient la phrase : il comprendra seul la prochaine fois. `accord` seulement si l’utilisateur veut l’action telle quelle, maintenant ; `modifier` s’il change quelque chose ; `autre` pour une question, une attente ou une autre demande.",
+        "description": "Dit à Alfred ce que voulaient les mots que l’utilisateur vient de dire devant ta question ou ton contenu (`ask_user`), quand un contexte te le demande. Alfred fait le geste à l’écran, lance ton action préparée (`run`) si c’est un accord, et retient la phrase : il comprendra seul la prochaine fois. `accord` seulement si l’utilisateur veut l’action telle quelle, maintenant ; `modifier` s’il change quelque chose ; `autre` pour une question, une attente ou une autre demande ; `repondre` pour une réponse libre à une vieille question.",
         "inputSchema": { "type": "object", "required": ["gesture"], "additionalProperties": false, "properties": {
-            "gesture": { "enum": gestes::ids(), "description": "Ce que l’utilisateur veut." },
+            "gesture": { "enum": gestes::ids().into_iter().chain([REPLY]).collect::<Vec<_>>(), "description": "Ce que l’utilisateur veut." },
             "target": { "type": "string", "description": "Pour `choisir` et `voir` : le numéro ou le libellé." } } },
     })
 }
@@ -251,31 +351,50 @@ pub fn tool() -> Value {
 /// L’agent dit quel geste voulaient les mots reçus.
 pub async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: &Value) -> AppResult<Value> {
     let id: String = arg(args, "gesture")?;
-    let gesture = Gesture::from_id(&id).ok_or_else(|| AppError::new(format!("Geste inconnu : « {id} » ({}).", gestes::ids().join(", "))))?;
+    let gesture = match Gesture::from_id(&id) {
+        None if id == REPLY => None,
+        None => return Err(AppError::new(format!("Geste inconnu : « {id} » ({}, {REPLY}).", gestes::ids().join(", ")))),
+        known => known,
+    };
     let target = match &args["target"] {
         Value::Number(rank) => Some(rank.to_string()),
         value => value.as_str().map(|target| target.trim().to_string()).filter(|target| !target.is_empty()),
     };
     // La question d’un passage attend dans le fil de l’agent, sous son adresse.
-    let thread = format!("{}{}", super::tell::AGENT_TARGET, crate::blocking::run(|| crate::agent_roster::agent_of(state, conversation)));
+    let agent = crate::blocking::run(|| crate::agent_roster::agent_of(state, conversation));
+    let thread = format!("{}{agent}", super::tell::AGENT_TARGET);
     let (unclear, effect, next) = {
         let mut pill = super::pill();
         let mine = |known: &Unclear| known.screen.question.conversation == conversation || known.screen.question.conversation == thread;
-        let Some(at) = pill.unclear.iter().rposition(mine) else {
+        let carried = |known: &Unclear| if known.behind { known.carrier.as_deref() == Some(agent.as_str()) } else { mine(known) };
+        let Some(at) = pill.unclear.iter().rposition(carried) else {
             return Err(AppError::new("Aucune phrase de l’utilisateur n’attend un geste dans cette conversation."));
         };
         let unclear = pill.unclear[at].clone();
-        let (effect, next) = pill.gestured(&unclear, gesture, target.as_deref())?;
+        let (effect, next) = if unclear.behind {
+            pill.answered_behind(&unclear, gesture, target.as_deref(), mine(&unclear))?
+        } else {
+            pill.gestured(&unclear, gesture.unwrap_or(Gesture::Other), target.as_deref())?
+        };
         // Dite une fois : la même phrase n’actionne pas deux boutons.
         pill.unclear.remove(at);
         (unclear, effect, next)
     };
-    let learned = unclear.screen.question.own.is_none() && learn(state, &Lesson { text: unclear.text, gesture, source: Source::Alfred });
+    let lesson = gesture.filter(|_| unclear.screen.question.own.is_none()).map(|gesture| Lesson { text: unclear.text, gesture, source: Source::Alfred });
+    let learned = lesson.is_some_and(|lesson| learn(state, &lesson));
     match effect {
         Effect::None => publish(state, false),
         effect => run(state, effect).await,
     }
     Ok(json!({ "learned": learned, "next": next }))
+}
+
+/// `question` attend depuis la veille et `text` part comme une nouvelle demande, pour les tests des autres domaines.
+#[cfg(test)]
+pub fn left_since_yesterday(question: Question, text: &str) -> Value {
+    let mut pill = super::pill();
+    pill.queue.push(question.clone());
+    pill.left_behind(&Screen { question, front: None }, text)
 }
 
 #[cfg(test)]
@@ -422,6 +541,152 @@ mod tests {
         assert_eq!((conversation.as_deref(), question), (Some("c7"), None));
         assert!(text.contains("« disons mardi »") && text.contains("« non, pas mardi »"), "{text}");
         assert_eq!(pill.lessons.len(), 1);
+    }
+
+    const NEW: &str = "montre-moi mon dernier mail";
+    const SECOND: &str = "oui, la deuxième";
+
+    fn days(id: &str) -> Question {
+        asked(id, "c7", json!({ "question": "Quel jour ?", "choices": [{ "id": "ma", "label": "Mardi" }, { "id": "je", "label": "Jeudi" }] }))
+    }
+
+    /// La pastille après un redémarrage, ou devant une question de la veille.
+    fn old(question: Question) -> Pill {
+        let mut pill = facing(question, None);
+        pill.posed.clear();
+        pill
+    }
+
+    /// Partie comme une nouvelle demande : la question attend, intacte, dans l’icône. Rend la consigne jointe.
+    fn sent_as_new(pill: &mut Pill, text: &str, heard: Option<&Heard>) -> Option<String> {
+        let kept = pill.queue.clone();
+        let Effect::Send { conversation, text: sent, question, contexts, said } = pill.route_heard(text, heard) else { panic!("{text}") };
+        assert_eq!((conversation, sent.as_str(), question, said.words.as_deref()), (None, text, None, Some(text)));
+        assert!(pill.queue == kept && pill.answering.is_empty() && pill.shown().is_none() && pill.waiting() == kept.len(), "{text}");
+        assert_eq!(contexts[0]["title"], "Pastille");
+        contexts.get(1).map(|context| context["text"].as_str().unwrap().to_string())
+    }
+
+    /// Une demande ne se perd jamais dans une vieille question. Laya absente ou pas sûre : le modèle tranche.
+    #[test]
+    fn a_request_is_never_lost_in_an_old_question() {
+        let mut long = asked("l", "c7", json!({ "question": "Je réponds quoi à Paul ?", "actions": ["Plus tard"] }));
+        long.asked_at = 0;
+        for question in [days("q"), mails("q", "c7"), long] {
+            for text in [NEW, "affiche le mail", "change la date de ma réunion de demain", "et la suite du projet, ça donne quoi"] {
+                let mut pill = old(question.clone());
+                let rule = sent_as_new(&mut pill, text, None).expect("la consigne");
+                assert!(rule.contains(&question.question) && rule.contains("`repondre`") && rule.contains("Dans le doute : une nouvelle demande"), "{rule}");
+                // L’agent traite la demande sans parler de la question : Laya l’apprend.
+                pill.carried(text, "alfred");
+                pill.sorted(text, true);
+                assert_eq!(pill.lessons, [Lesson { text: text.into(), gesture: Gesture::Other, source: Source::Alfred }]);
+                assert!(pill.unclear.is_empty());
+            }
+        }
+        let rule = sent_as_new(&mut old(days("q")), NEW, None).unwrap();
+        assert!(rule.contains("1. Mardi ; 2. Jeudi") && rule.contains("`choisir` ou `repondre`") && rule.contains("Mails, posée le "), "{rule}");
+        // Laya est sûre que c’est autre chose : rien à demander.
+        let mut pill = old(days("q"));
+        let other = Heard::of(Gesture::Other, Act::Words, "q", None);
+        assert_eq!(sent_as_new(&mut pill, NEW, Some(&other)), None);
+        assert!(pill.unclear.is_empty() && pill.lessons.is_empty() && pill.made.is_none());
+        // Un tour en panne n’apprend rien, ni des mots qui nomment un choix.
+        for (text, finished) in [(NEW, false), (SECOND, true)] {
+            let mut pill = old(days("q"));
+            sent_as_new(&mut pill, text, None);
+            pill.sorted(text, finished);
+            assert!(pill.lessons.is_empty() && pill.unclear.is_empty(), "{text}");
+        }
+    }
+
+    /// « Oui, la deuxième » répond à la question de la veille : par Laya, ou par l’agent qui a reçu les mots.
+    #[test]
+    fn an_old_question_is_still_answered_by_the_voice() {
+        let answered = |effect: &Effect, id: &str| matches!(effect, Effect::Send { conversation, text, question, .. } if conversation.as_deref() == Some("c7") && question.as_deref() == Some(id) && text.contains("« Jeudi »"));
+        let mut pill = old(days("q"));
+        let effect = laya(&mut pill, SECOND, Gesture::Choose, Act::Answer(Answer::Choice("je".into())));
+        assert!(answered(&effect, "q"), "{effect:?}");
+        assert!(answered(&old(days("q")).route("jeudi"), "q"), "le libellé exact");
+        // Laya absente : l’agent le dit, Alfred transmet à celui qui a demandé.
+        let mut pill = old(days("q"));
+        sent_as_new(&mut pill, SECOND, None);
+        let unclear = pill.unclear[0].clone();
+        assert!(pill.answered_behind(&unclear, Some(Gesture::Choose), Some("7"), false).is_err());
+        let (effect, next) = pill.answered_behind(&unclear, Some(Gesture::Choose), Some("2"), false).unwrap();
+        assert!(answered(&effect, "q") && next.contains("transmet la réponse à Mails"), "{next} {effect:?}");
+        // Une réponse libre part mot pour mot.
+        let mut pill = old(days("q"));
+        sent_as_new(&mut pill, "plutôt en fin de semaine", None);
+        let unclear = pill.unclear[0].clone();
+        let (effect, _) = pill.answered_behind(&unclear, None, None, false).unwrap();
+        assert!(matches!(&effect, Effect::Send { text, .. } if text.contains("plutôt en fin de semaine")), "{effect:?}");
+        // La question a eu sa réponse par un bouton entre-temps.
+        let (effect, next) = pill.answered_behind(&unclear, None, None, false).unwrap();
+        assert!(effect == Effect::None && next.contains("nouvelle demande"), "{next}");
+        // L’agent qui reçoit les mots a posé la question : il continue, sans second message.
+        let mut pill = old(days("q"));
+        sent_as_new(&mut pill, SECOND, None);
+        let unclear = pill.unclear[0].clone();
+        assert!(pill.answered_behind(&unclear, Some(Gesture::Choose), None, true).is_err() && pill.queue.len() == 1 && pill.answering.is_empty());
+        let (effect, next) = pill.answered_behind(&unclear, Some(Gesture::Choose), Some("2"), true).unwrap();
+        assert!(effect == Effect::None && next.contains("« Jeudi »") && pill.queue.is_empty() && pill.answering.is_empty(), "{next}");
+        // « Autre » : rien ne bouge.
+        let mut pill = old(days("q"));
+        sent_as_new(&mut pill, NEW, None);
+        let unclear = pill.unclear[0].clone();
+        let (effect, _) = pill.answered_behind(&unclear, Some(Gesture::Other), None, false).unwrap();
+        assert!(effect == Effect::None && pill.queue.len() == 1);
+        // Un accord lance l’action préparée, avec son « Annuler ».
+        let mut pill = old(with_run(mails("q", "c7"), "item:b"));
+        sent_as_new(&mut pill, "mouais, ça ira comme ça", None);
+        let unclear = pill.unclear[0].clone();
+        for mine in [false, true] {
+            let mut pill = Pill { queue: pill.queue.clone(), ..Pill::default() };
+            assert_eq!(pill.answered_behind(&unclear, Some(Gesture::Agree), None, mine).unwrap().0, Effect::Delay { id: "q".into() });
+        }
+    }
+
+    /// Une question tout juste posée, ou en jeu dans la conversation vocale : ses mots y répondent, comme avant.
+    #[test]
+    fn a_fresh_question_takes_the_words() {
+        let ago = |pill: &mut Pill, minutes: u64| {
+            let then = std::time::Instant::now().checked_sub(Duration::from_secs(minutes * 60)).unwrap();
+            pill.posed.insert("q".into(), then);
+            then
+        };
+        let taken = |mut pill: Pill| matches!(pill.route("disons en fin de semaine"), Effect::Send { question: Some(id), .. } if id == "q");
+        assert!(taken(facing(days("q"), None)));
+        let mut pill = facing(days("q"), None);
+        let then = ago(&mut pill, 10);
+        assert!(!taken({
+            let mut pill = facing(days("q"), None);
+            pill.posed.insert("q".into(), then);
+            pill
+        }));
+        // Posée pendant la conversation vocale, ou juste avant qu’elle s’ouvre : dix minutes n’y changent rien.
+        pill.live_since = Some(then + Duration::from_secs(60));
+        assert!(taken(pill));
+        let mut pill = facing(days("q"), None);
+        ago(&mut pill, 10);
+        pill.live_since = Some(std::time::Instant::now());
+        assert!(!taken(pill), "la conversation s’ouvre devant une vieille question");
+        // Un contenu ouvert en grand est sous ses yeux.
+        let mut pill = facing(mails("q", "c7"), Some("b"));
+        pill.posed.clear();
+        assert!(matches!(pill.route("mouais, à voir"), Effect::Send { question: Some(_), .. }));
+    }
+
+    /// Une carte d’autorisation garde ses phrases exactes ; ancienne, elle ne retient plus les autres mots.
+    #[test]
+    fn an_old_permission_card_lets_a_request_go() {
+        let mut card = days("q");
+        card.choices.clear();
+        card.approval = serde_json::from_value(json!({ "id": "a", "options": [{ "id": "ok", "label": "Autoriser", "kind": "allow" }, { "id": "no", "label": "Refuser", "kind": "deny" }] })).unwrap();
+        let mut pill = facing(card.clone(), None);
+        assert!(pill.route(NEW) == Effect::None && matches!(pill.phase, Phase::Reply { .. }));
+        assert_eq!(sent_as_new(&mut old(card.clone()), NEW, None), None);
+        assert_eq!(old(card).route("autoriser"), Effect::Approval { id: "a".into(), option: "ok".into() });
     }
 
     /// Seuls les mots de l’utilisateur se rangent, et jamais un accord retenu, déplacé ou nié.

@@ -199,6 +199,11 @@ fn options(question: &Question) -> (Vec<Name>, Vec<Answer>) {
     items.chain(choices).chain(buttons).unzip()
 }
 
+/// Ces mots désignent-ils quelque chose de la carte : un élément, un choix, un bouton ?
+pub fn names_something(text: &str, screen: &Screen) -> bool {
+    named(text, &options(&screen.question).0) != Named::None
+}
+
 /// Les gestes possibles sur cet écran, pour l’agent qui lit les mots à la place de Laya.
 pub fn possible(screen: &Screen) -> Vec<Gesture> {
     let question = &screen.question;
@@ -376,11 +381,24 @@ pub fn is_short(text: &str) -> bool {
 /// compris, pas sûr, ou modèle absent, froid, lent ou en panne. Les mots vont alors à l’agent.
 pub(super) async fn understand(state: &Arc<AppState>, text: &str) -> Option<Heard> {
     let text = text.trim();
-    let screen = super::pill().screen()?;
-    if text.is_empty() || ruled(text, &screen) != Act::Words || super::contents::asked_on(text, &screen).is_some() {
+    let (screen, old) = {
+        let pill = super::pill();
+        let screen = pill.screen()?;
+        let old = pill.is_old(&screen);
+        (screen, old)
+    };
+    if text.is_empty() || ruled(text, &screen) != Act::Words || !old && super::contents::asked_on(text, &screen).is_some() {
         return None;
     }
     let gesture = gestes::read(state, text).await?;
+    if gesture == Gesture::Other {
+        // Devant une vieille question : une nouvelle demande, sans rien demander à l’agent.
+        return old.then(|| Heard { question: screen.question.id, front: None, gesture, act: Act::Words });
+    }
+    // « Montre-moi… », « change… » nomment une chose qui peut être ailleurs : devant une vieille question, le modèle tranche.
+    if old && matches!(gesture, Gesture::See | Gesture::Change) {
+        return None;
+    }
     let known = crate::blocking::run(|| gestes::agreements(state));
     let act = act(gesture, text, &screen, &known)?;
     Some(Heard { question: screen.question.id, front: screen.front, gesture, act })

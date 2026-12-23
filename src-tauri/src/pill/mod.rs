@@ -51,7 +51,7 @@ pub mod tell;
 pub mod voices;
 pub mod windows;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
@@ -308,6 +308,10 @@ pub struct Pill {
     asked_keeps: Vec<(String, String)>,
     /// Mots que Laya n’a pas compris : l’agent dira le geste qu’ils voulaient (AP-112, `lessons.rs`).
     unclear: Vec<lessons::Unclear>,
+    /// Quand chaque question en attente a été posée, depuis le lancement : une question gardée d’avant n’y est pas.
+    posed: HashMap<String, std::time::Instant>,
+    /// Début de la conversation vocale en cours.
+    live_since: Option<std::time::Instant>,
     /// Questions revenues à l’écran par un geste de l’agent : la fin de son tour ne les retire pas.
     taken_back: HashSet<String>,
     /// Le dernier geste de Laya : les mots suivants peuvent le corriger.
@@ -848,6 +852,8 @@ impl Pill {
     /// Une question de plus. Aucun plafond (AP-101) : elles attendent leur tour.
     pub fn enqueue(&mut self, question: Question) -> AppResult<usize> {
         self.set_news_aside();
+        self.posed.retain(|id, _| self.queue.iter().any(|asked| asked.id == *id));
+        self.posed.insert(question.id.clone(), std::time::Instant::now());
         if self.card_hidden {
             // Fermées ou anciennes, les autres ne passent pas devant celle qui vient d’arriver.
             self.queue.insert(0, question);
@@ -979,29 +985,41 @@ impl Pill {
             let (question, item) = (question.clone(), item.clone());
             return self.answer(&question, Answer::Change { item, text });
         }
+        // La vieille question que ces mots laissent en attente : l’agent qui les reçoit saura qu’ils peuvent y répondre.
+        let mut behind = None;
         if let Some(screen) = self.screen() {
+            let old = self.is_old(&screen);
             let heard = heard.filter(|heard| heard.holds_for(&screen));
             let ruled = match gestures::ruled(&text, &screen) {
                 // « Montre », devant la carte d’un contenu.
-                Act::Words => contents::asked_on(&text, &screen).map_or(Act::Words, Act::Show),
+                Act::Words if !old => contents::asked_on(&text, &screen).map_or(Act::Words, Act::Show),
                 ruled => ruled,
             };
             let (act, read) = match (ruled, heard) {
                 (Act::Words, Some(heard)) => (heard.act.clone(), Some(heard.gesture)),
                 (ruled, _) => (ruled, None),
             };
-            // Devant une question d’Alfred, « non » répond à elle, pas à un geste d’avant.
-            if screen.question.own.is_none() {
-                self.corrected(&text, gestures::gesture_of(&act));
+            if old && act == Act::Words {
+                // Une demande ne se perd jamais dans une vieille question (AP-117) : elle part, la question reste.
+                self.card_hidden = true;
+                behind = Some(screen).filter(|_| read.is_none());
+            } else {
+                // Devant une question d’Alfred, « non » répond à elle, pas à un geste d’avant.
+                if screen.question.own.is_none() {
+                    self.corrected(&text, gestures::gesture_of(&act));
+                }
+                // Une annonce ne demande rien : Laya n’en apprend rien.
+                if let Some(gesture) = read.filter(|_| !screen.question.is_announced()) {
+                    self.made(&screen, &text, gesture);
+                }
+                return self.act(&screen.question.id, act, text);
             }
-            // Une annonce ne demande rien : Laya n’en apprend rien.
-            if let Some(gesture) = read.filter(|_| !screen.question.is_announced()) {
-                self.made(&screen, &text, gesture);
-            }
-            return self.act(&screen.question.id, act, text);
         }
         if let Some((question, approval)) = self.shown().and_then(|question| Some((question.clone(), question.approval.clone()?))) {
-            return self.spoken_approval(&question, &approval, &text);
+            if self.is_fresh(&question.id) || consent::allows(&text) || consent::denies(&text) {
+                return self.spoken_approval(&question, &approval, &text);
+            }
+            self.card_hidden = true;
         }
         // « Montre » : la nouvelle dite à l’instant, ou celle qui attend dans l’icône, s’ouvre en grand (AP-113).
         if let Some(question) = self.asked_content(&text) {
@@ -1019,7 +1037,19 @@ impl Pill {
         self.asked = Some(text.clone()).filter(|text| text.chars().count() <= questions::MAX_QUESTION && !text.contains('\n'));
         self.sent = Some(Sent { generation: self.generation, text: text.clone(), to: Vec::new(), given_back: false, told: false });
         let said = questions::Said { words: Some(text.clone()), mockup: None };
-        Effect::Send { conversation: None, text, question: None, contexts: vec![pill_context()], said }
+        let contexts = [pill_context()].into_iter().chain(behind.map(|screen| self.left_behind(&screen, &text))).collect();
+        Effect::Send { conversation: None, text, question: None, contexts, said }
+    }
+
+    /// Posée il y a peu, ou en jeu dans la conversation vocale en cours : ses mots y répondent (AP-117).
+    fn is_fresh(&self, question: &str) -> bool {
+        let Some(posed) = self.posed.get(question) else { return false };
+        posed.elapsed() < request::STILL_THERE || self.live_since.is_some_and(|since| *posed + request::STILL_THERE > since)
+    }
+
+    /// Une vieille question, ou une question d’avant le redémarrage. Un contenu ouvert en grand est sous ses yeux.
+    fn is_old(&self, screen: &gestures::Screen) -> bool {
+        screen.front.is_none() && !self.is_fresh(&screen.question.id)
     }
 
     /// « Non », « attends », « annule… » pendant le délai d’« Annuler » : l’accord est retenu et la question revient. Les
@@ -2374,8 +2404,14 @@ async fn send_to_alfred(
             given_back(state, generation, &text);
         }
     }
+    if request.is_some() {
+        pill().carried(&text, crate::agent_roster::ALFRED);
+    }
+    let asked = text.clone();
     let answer = ask_agent(state, turn, &conversation, pastille, text, contexts, said, None).await;
     if request.is_some() {
+        pill().sorted(&asked, answer.as_ref().is_ok_and(|answer| answer["status"].as_str().unwrap_or("done") == "done"));
+        lessons::learn_later(state);
         pill().alfred_done(generation);
         let done = answer.as_ref().is_ok_and(|answer| answer["status"].as_str().unwrap_or("done") == "done");
         let used = answer.as_ref().ok().and_then(|answer| answer["conversation"].as_str()).unwrap_or(&conversation).to_string();
@@ -2469,11 +2505,14 @@ async fn send_routed(
     let conversation = format!("{}{}", tell::AGENT_TARGET, target.id);
     let started = now_ms();
     let voiced = voiced(&contexts);
+    pill().carried(&text, &target.id);
     let answer = ask_agent(state, uuid::Uuid::new_v4().to_string(), &conversation, false, text.clone(), contexts, said, None).await;
     if crate::learned::pastille::routed_finished(state, &target.id, &request) {
         log::info!("Aiguilleur : {} rend la demande, Alfred la reprend", target.name);
         return Box::pin(send_to_alfred(state, generation, None, text, None, kept_contexts, kept_said, Some(FreeRequest { id: request, rerouted: Some(target.name) }))).await;
     }
+    pill().sorted(&text, answer.as_ref().is_ok_and(|answer| answer["status"].as_str().unwrap_or("done") == "done"));
+    lessons::learn_later(state);
     pill().settle(&target.id);
     match answer {
         Ok(answer) => {
@@ -2672,7 +2711,15 @@ async fn live_request(state: &Arc<AppState>, text: &str) -> AppResult<Option<Str
         return Ok(None);
     }
     let started = now_ms();
+    if pastille {
+        pill().carried(&text, crate::agent_roster::ALFRED);
+    }
+    let asked = text.clone();
     let answer = ask_agent(state, uuid::Uuid::new_v4().to_string(), &conversation, pastille, text, contexts, said, None).await;
+    if pastille {
+        pill().sorted(&asked, answer.as_ref().is_ok_and(|answer| answer["status"].as_str().unwrap_or("done") == "done"));
+        lessons::learn_later(state);
+    }
     let answer = match answer {
         Ok(answer) => answer,
         Err(error) => {
@@ -2739,6 +2786,7 @@ fn live_read(state: &AppState) {
 fn live_ended(state: &AppState, end: live::End) {
     {
         let mut pill = pill();
+        pill.live_since = None;
         if !matches!(pill.phase, Phase::Live { .. }) {
             return;
         }
