@@ -438,10 +438,10 @@ mod tests {
         pill.next_report();
         assert_eq!(title(&pill), Some("Mail d’Éric"));
         let counted = |cards: [Value; 2]| counted_title(&cards.map(asked).iter().collect::<Vec<_>>());
-        let show = |label: &str| json!({ "label": label, "body": "Bonjour" });
-        assert_eq!(counted([json!({ "question": "Note", "show": show("Devis") }), json!({ "question": "Mail de Paul", "show": show("Planning") })]), "2 contenus");
+        let item = |title: &str| json!({ "title": title, "show": { "label": title, "body": "Bonjour" } });
+        assert_eq!(counted([json!({ "question": "Note", "items": [item("Devis")] }), json!({ "question": "Mail de Paul", "items": [item("Planning")] })]), "2 contenus");
         // Le mot est dans la carte, pas dans le titre du contenu ; un premier regroupement le garde.
-        assert_eq!(counted([json!({ "question": "2 mails", "show": [show("Devis"), show("Portail")] }), json!({ "question": "Mail de Claire", "show": show("Planning") })]), "3 mails");
+        assert_eq!(counted([json!({ "question": "2 mails", "items": [item("Devis"), item("Portail")] }), json!({ "question": "Mail de Claire", "items": [item("Planning")] })]), "3 mails");
     }
 
     /// Plusieurs travaux : « 3 nouvelles ». Rien ne manque dans la carte ni en grand ; la suivante s’y ajoute.
