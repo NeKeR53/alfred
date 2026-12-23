@@ -3081,6 +3081,27 @@ tour d’agent.
 - Le modèle se charge et les exemples de départ s’apprennent dès qu’une question paraît.
 - Mesures : `docs/analyse-decision-rapide.md`, § 8.
 
+### AP-111. L’action préparée part dès l’accord
+
+Demande d’Alexandre (2026-12-23) : « j’ai un brouillon avec l’option d’envoyer ; si je dis envoie, c’est Laya qui le fait en peu
+de temps ».
+
+- **L’agent prépare.** Il joint `run` à l’`action` du contenu, à un bouton ou à un choix d’`ask_user` : une commande
+  (`command`, `stdin`), lancée comme `api.run`, ou un script gardé (`script`, `input`). Rien d’autre à apprendre.
+- **Alfred lance** à l’accord, sans tour d’agent (`pill/prepared.rs`). Mêmes droits que l’agent : ceux de sa session, sinon
+  de sa fiche, relus au lancement. Claude Code, Codex et OpenCode passent par le même chemin.
+- **Ce qui part est ce qui est montré.** `{{body}}`, `{{bodyFile}}` et `{{À}}` (le libellé d’un champ) prennent le contenu
+  affiché ; un script le lit dans `input.shown`, et tourne tel qu’il était à la proposition.
+- **Pas prêt, pas refusé.** Un corps différent, une adresse que l’utilisateur ne voit pas, une commande introuvable : la question
+  est posée quand même, un `hint` dit pourquoi, et l’agent agit après l’accord, comme avant.
+- **Une seule fois.** Le lancement s’inscrit dans la base (`pill.prepared`) avant de partir. Double accord, rechargement ou
+  relance d’Alfred : rien ne repart.
+- **Dit vrai.** Fait : « Envoyé à Paul », et le fil de l’agent garde l’accord et le résultat, sans tour. Échoué : l’erreur en
+  clair, et l’agent reprend la main. Coupé ou sans réponse après 60 s : Alfred ne sait pas, l’agent vérifie chez le service
+  avant de refaire.
+- **« Annuler » reste.** 5 s pour une action réversible ; la pastille dit « Envoyer… », pas « Envoyé ». « Non », « attends »
+  ou « annule », dits pendant ce temps, retiennent l’envoi ; il patiente tant que l’utilisateur parle.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -3155,6 +3176,7 @@ tour d’agent.
 70. AP-108 : le panneau de droite : le suivi, la fiche, les fichiers.
 71. AP-109 : les notifications montrent leur temps ; la cloche garde leurs boutons.
 72. AP-110 : la voix actionne ce qui est affiché.
+73. AP-111 : l’action préparée part dès l’accord.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

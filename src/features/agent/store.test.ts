@@ -737,6 +737,32 @@ describe("conversation d’agent · un tour", () => {
   });
 });
 
+describe("conversation d’agent · action préparée déjà faite (AP-111)", () => {
+  it("reste dans le fil sans tour du modèle, et l’agent l’apprend une fois, avec le message suivant", async () => {
+    const id = start();
+    await useAgents.getState().send(id, message("Prépare la réponse"));
+    // Pendant une réponse : l’échange se range avant elle, sans la couper.
+    await useAgents.getState().record(id, "pill-1", "Accord : « Envoyer » pour Paul.", "Envoyé à Paul");
+    expect(lastTurn(id).status).toBe("running");
+    sessions[0].emit({ type: "status", status: "idle" });
+    await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
+    // Le même accord ne s’inscrit pas deux fois.
+    await useAgents.getState().record(id, "pill-1", "Accord : « Envoyer » pour Paul.", "Envoyé à Paul");
+    expect(conversation(id).turns.map((turn) => turn.id)).toEqual(["pill-1", expect.any(String)]);
+    expect(sessions[0].session.send).toHaveBeenCalledTimes(1);
+
+    await useAgents.getState().send(id, message("Et Claire ?"));
+    const sent = sessions[0].session.send.mock.calls.at(-1)?.[0] as string;
+    expect(sent).toContain("Et Claire ?");
+    expect(sent).toContain("ne la refais pas");
+    expect(sent).toContain("Envoyé à Paul");
+    sessions[0].emit({ type: "status", status: "idle" });
+    await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
+    await useAgents.getState().send(id, message("Merci"));
+    expect(sessions[0].session.send.mock.calls.at(-1)?.[0]).toBe("Merci");
+  });
+});
+
 describe("conversation d’agent · remise d’un message", () => {
   it("suit les accusés du harnais : en cours d’envoi, reçu, puis traité", async () => {
     const id = start({ provider: "opencode", model: "opencode/big-pickle" });

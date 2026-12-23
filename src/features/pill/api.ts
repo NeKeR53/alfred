@@ -86,7 +86,7 @@ export type PillPhase =
       message?: string;
       conversation?: string;
     }
-  | { kind: "confirmed"; message?: string; undo?: { id: string; expiresAt: number } };
+  | { kind: "confirmed"; message?: string; undo?: { id: string; expiresAt: number; waits?: boolean } };
 
 export type LiveStage = "listening" | "thinking" | "speaking";
 

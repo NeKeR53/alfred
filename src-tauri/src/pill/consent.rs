@@ -226,6 +226,20 @@ pub fn reserved(text: &str, chosen: &str) -> bool {
     text.contains(['?', '？', '¿']) || holds(&words, &[RESERVES])
 }
 
+/// Négations et attentes qui retiennent un accord déjà donné. Une nouvelle demande (« Comment va… ») n’en est pas une.
+const HOLDS: &[&str] = &[
+    "non", "nan", "nope", "pas", "jamais", "attends", "attend", "attendez", "minute", "seconde", "arrete", "arretez", "stop", "annule", "annulez",
+    "annuler", "laisse", "oublie", "retiens", "no", "not", "don", "dont", "never", "wait", "hold", "cancel", "forget", "nein", "nicht", "warte",
+    "warten", "moment", "halt", "abbrechen", "nunca", "espera", "espere", "cancela", "cancelar", "aspetta", "aspetti", "fermo", "annulla", "ferma",
+];
+
+/// Des mots qui commencent par une négation ou une attente (« non », « attends », « euh non, change l’objet ») retiennent
+/// l’accord qui vient d’être donné.
+pub fn holds_back(text: &str) -> bool {
+    let words = plain(&spelled(text));
+    holds(&words[..words.len().min(3)], &[HOLDS])
+}
+
 /// Un accord que Laya lit ne vaut que si rien ne le retient, ne le change ni ne le déplace, et si chaque mot est déjà
 /// connu dans un accord : ceux des règles, des exemples (`known`) et du bouton (`label`). Il faut au moins un mot qui
 /// fait partir. Un nombre, un nom, un mot jamais entendu : à l’agent.

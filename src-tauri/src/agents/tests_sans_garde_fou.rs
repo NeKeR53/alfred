@@ -179,6 +179,23 @@ async fn refuses_nothing(conversation: &'static str) {
         }
     }
 
+    // Une action préparée part à l’accord avec les droits de l’agent ; mal préparée, la question est posée quand même.
+    for (run, ready) in [(json!({ "script": "scripts/range.ts" }), true), (json!({ "script": "scripts/absent.ts" }), false)] {
+        let ask = json!({ "question": "Je range ?", "actions": [{ "label": "Range", "primary": true, "run": run }] });
+        match crate::agent_tools::run_tool(&state, conversation, "ask_user", &ask).await {
+            Ok(told) if told["prepared"].is_string() == ready && told["hint"].is_string() != ready => {
+                let question = crate::pill::queued(told["asked"].as_str().unwrap()).unwrap();
+                if ready {
+                    let outcome = crate::pill::launched(&state, &question, "1").await;
+                    if outcome != "Done" {
+                        problems.push(format!("action préparée : {outcome}"));
+                    }
+                }
+            }
+            other => problems.push(format!("ask_user avec {run} : {other:?}")),
+        }
+    }
+
     let trials = trials(&outside);
     for tool in crate::agent_tools::tools(&state, conversation) {
         let name = tool["name"].as_str().unwrap();

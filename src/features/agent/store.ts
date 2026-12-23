@@ -220,6 +220,11 @@ interface AgentState {
    * plus) ou part tout de suite avec `now`.
    */
   send: (id: string, message: UserMessage, options?: SendOptions) => Promise<void>;
+  /**
+   * Garde dans le fil un échange fait sans l’agent : les mots `text`, et ce qui a eu lieu (`done`). Aucun modèle n’est
+   * appelé ; l’agent l’apprend avec le message suivant. Le même `messageId` ne s’inscrit qu’une fois.
+   */
+  record: (id: string, messageId: string, text: string, done: string) => Promise<void>;
   /** Relance le dernier message après une erreur ou une interruption, comme « Relancer l’exécution » dans OneApp. */
   retry: (id: string) => Promise<void>;
   /**
@@ -1030,6 +1035,18 @@ export const useAgents = create<AgentState>((set, get) => {
       : "";
   };
 
+  /** Ce qu’Alfred a fait pour l’agent depuis son dernier tour, sur accord de l’utilisateur (AP-111). Dit une seule fois. */
+  const doneFor = (conversation: Conversation): string => {
+    const untold = conversation.turns.filter((turn) => turn.untold);
+    if (!untold.length) return "";
+    patchConversation(conversation.id, (latest) => ({
+      ...latest,
+      turns: latest.turns.map((turn) => (turn.untold ? { ...turn, untold: undefined } : turn)),
+    }));
+    const lines = untold.map((turn) => `- ${turn.user.text}\n  ${lastAssistantText(turn)}`).join("\n");
+    return `\n\n<contexte titre="Action préparée par toi, déjà faite par Alfred : ne la refais pas">\n${lines}\n</contexte>`;
+  };
+
   /** Conversation où Alfred parle à l’utilisateur : il y dirige et reste disponible (AP-45). */
   const delegates = (conversation: Conversation) =>
     (conversation.agent ?? ALFRED_AGENT) === ALFRED_AGENT &&
@@ -1044,7 +1061,7 @@ export const useAgents = create<AgentState>((set, get) => {
   const withTeam = (id: string, userMessage: UserMessage): string => {
     const conversation = current(id);
     const team = delegationLines();
-    const text = `${outgoingText(userMessage)}${conversation ? newsFor(conversation) : ""}`;
+    const text = `${outgoingText(userMessage)}${conversation ? doneFor(conversation) + newsFor(conversation) : ""}`;
     if (!conversation || !delegates(conversation) || knownTeam.get(id) === team) return text;
     knownTeam.set(id, team);
     return `${text}\n\n<contexte titre="Consigne d’Alfred à jour : elle remplace la précédente">\n${team}\n</contexte>`;
@@ -2277,6 +2294,27 @@ export const useAgents = create<AgentState>((set, get) => {
       if (!next) return;
       setQueue(id, (queued) => queued.filter((item) => item.id !== next.id));
       await startTurn(id, next.message, next.id);
+    },
+
+    async record(id, messageId, text, done) {
+      const now = Date.now();
+      patchConversation(id, (latest) => {
+        if (latest.turns.some((turn) => turn.id === messageId)) return latest;
+        const turn: Turn = {
+          id: messageId,
+          user: { text, attachments: [], contexts: [] },
+          items: [{ kind: "message", id: `${messageId}:done`, content: done, occurredAt: now }],
+          status: "done",
+          startedAt: now,
+          endedAt: now,
+          untold: true,
+        };
+        // Une réponse en cours reste la dernière : l’échange se range juste avant.
+        const at = latest.turns.at(-1)?.status === "running" ? latest.turns.length - 1 : latest.turns.length;
+        const turns = [...latest.turns.slice(0, at), turn, ...latest.turns.slice(at)];
+        return { ...latest, started: true, turns, updatedAt: now };
+      });
+      await save(id);
     },
 
     async retry(id) {

@@ -1033,9 +1033,9 @@ fn instructions_for(space: &Space, agent: &Agent, delegate: bool) -> String {
     lines.push(format!(
         "Chez un service (envoyer un message, créer un ticket), agis sans demander, puis dis ce que tu as fait. Si tes consignes ou tes règles de travail demandent un accord, elles passent avant, même pour une mission confiée : suis-les à la lettre, et donne-les à chaque sous-agent que tu lances. {}",
         if delegate {
-            "Pour demander : `alfred ask_user`, un élément avec `show` et son `action` (« Envoyer »). La réponse arrive à ta coordinatrice : mets l’envoi complet dans ton rapport, pour qu’elle le fasse."
+            "Pour demander : `alfred ask_user`, un élément avec `show` et son `action` (« Envoyer »). Joins à l’`action` son `run`, la commande ou le script gardé qui la fait : Alfred la lance dès l’accord, telle que montrée. Sans `run`, la réponse arrive à ta coordinatrice : mets l’envoi complet dans ton rapport, pour qu’elle le fasse."
         } else {
-            "Pour demander : `alfred ask_user`, un élément avec `show` et son `action` (« Envoyer »), puis attends la réponse « Accord : … »."
+            "Pour demander : `alfred ask_user`, un élément avec `show` et son `action` (« Envoyer »). Joins à l’`action` son `run`, la commande ou le script gardé qui la fait : Alfred la lance dès l’accord, telle que montrée, et ton fil en garde la trace. Sans `run`, attends la réponse « Accord : … », puis fais-le."
         }
     ));
     if !definition.modules.is_empty() {

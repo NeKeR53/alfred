@@ -29,6 +29,7 @@ pub(crate) mod consent;
 mod face;
 mod gestures;
 pub mod hearing;
+mod prepared;
 pub mod icon;
 pub mod live;
 pub mod meeting;
@@ -180,6 +181,9 @@ pub struct Report {
 pub struct Undo {
     pub id: String,
     pub expires_at: i64,
+    /// Le geste se joue quand l’action est faite, pas maintenant.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub waits: bool,
 }
 
 /// Ce que « Fermer » ferme, sans la pastille (AP-61).
@@ -249,6 +253,8 @@ pub struct Pill {
     awaited: Option<(String, Option<String>)>,
     /// Accord annulable en attente de son délai : identifiant (celui de la question), réponse à envoyer.
     pending_undo: Option<(String, Question, Answer)>,
+    /// Une dictée finie se transcrit : ses mots peuvent encore retenir l’accord qui attend (AP-111).
+    transcribing: bool,
 }
 
 /// La ligne des agents.
@@ -369,6 +375,8 @@ pub enum Effect {
     Send { conversation: Option<String>, text: String, question: Option<String>, contexts: Vec<Value>, said: questions::Said },
     /// Répondre à une carte d’accord d’Alfred.
     Approval { id: String, option: String },
+    /// Lancer l’action que l’agent a préparée pour cette réponse (AP-111).
+    Run { question: Box<Question>, answer: Answer, contexts: Vec<Value> },
     /// Laisser courir le délai d’« Annuler ».
     Delay { id: String },
     /// Ouvrir une conversation dans la fenêtre principale.
@@ -393,7 +401,10 @@ impl Pill {
     }
 
     pub fn view(&self, shortcut: &str) -> View {
-        let shown = self.shown().cloned();
+        let mut shown = self.shown().cloned();
+        if let Some(shown) = &mut shown {
+            shown.plan = None;
+        }
         let pending = self.waiting().saturating_sub(usize::from(shown.is_some()));
         View {
             phase: self.phase.clone(),
@@ -832,6 +843,7 @@ impl Pill {
         self.plan = None;
         self.asked = None;
         self.sent = None;
+        self.hold_back(&text);
         if let Phase::Typing { change: Some((question, item)) } = &self.phase {
             let (question, item) = (question.clone(), item.clone());
             return self.answer(&question, Answer::Change { item, text });
@@ -851,6 +863,18 @@ impl Pill {
         self.sent = Some(Sent { generation: self.generation, text: text.clone(), to: Vec::new(), given_back: false, told: false });
         let said = questions::Said { words: Some(text.clone()), mockup: None };
         Effect::Send { conversation: None, text, question: None, contexts: vec![pill_context()], said }
+    }
+
+    /// « Non », « attends », « annule… » pendant le délai d’« Annuler » : l’accord est retenu et la question revient. Les
+    /// mots se lisent ensuite pour elle : un refus, une modification.
+    fn hold_back(&mut self, text: &str) {
+        if !consent::holds_back(text) {
+            return;
+        }
+        if let Some((id, ..)) = self.pending_undo.take() {
+            self.release(&id);
+            self.phase = Phase::Closed;
+        }
     }
 
     /// Fait ce que les mots `text` veulent pour ce qui est affiché.
@@ -894,6 +918,7 @@ impl Pill {
     /// Les mots d’une dictée finie. Une autre dictée ou une saisie a pu commencer pendant leur transcription (`true`) :
     /// ils partent quand même, et la pastille garde ce que l’utilisateur fait maintenant.
     fn route_said(&mut self, text: &str, heard: Option<&Heard>, generation: u64) -> (Effect, bool) {
+        self.transcribing = false;
         if self.generation == generation {
             return (self.route_heard(text, heard), false);
         }
@@ -942,7 +967,8 @@ impl Pill {
         let waits = matches!(&answer, Answer::Approve(item) if question.item(item).is_some_and(|(_, item)| {
             item.show.as_ref().and_then(|show| show.action.as_ref()).is_some_and(|action| action.irreversible)
         }));
-        if agrees && !waits {
+        // Une action préparée aussi : « Envoyé » ne se dit que si c’est vrai.
+        if agrees && !waits && prepared::of(&question, &answer).is_none() {
             self.done = Some(Done { id: question.id.clone(), text: question.done.clone() });
         }
         // A-30 : la réponse revient au passage de l’automatisation qui attend (même registre que les cartes d’accord).
@@ -972,12 +998,24 @@ impl Pill {
         }
         self.answering.insert(question.id.clone());
         self.phase = Phase::Thinking;
-        Effect::Send {
-            conversation: Some(question.conversation.clone()),
-            text: questions::answer_text(&question, &answer),
-            question: Some(question.id.clone()),
-            contexts: questions::shown_context(&question, &answer),
-            said: questions::said(&question, &answer),
+        leaves(question, answer)
+    }
+
+    /// L’action préparée est faite : la question part, et Alfred le dit.
+    fn ran(&mut self, question: &Question, answer: &Answer) {
+        self.delivered(&question.id, false);
+        self.done = Some(Done { id: question.id.clone(), text: questions::done_text(question, answer) });
+        if self.phase == Phase::Thinking {
+            self.phase = Phase::Closed;
+        }
+    }
+
+    /// L’action préparée n’a pas marché : c’est dit, et l’agent reprend la main. La question reste prise jusque-là.
+    fn stumbled(&mut self, generation: u64, question: &Question, message: String) {
+        self.awaited.take_if(|(id, _)| *id == question.id);
+        if self.waits_for(generation) && !self.is_taken() {
+            self.opened = false;
+            self.phase = Phase::Failed { message, conversation: Some(question.conversation.clone()) };
         }
     }
 
@@ -1011,11 +1049,14 @@ impl Pill {
         self.generation += 1;
         self.dismissed = None;
         self.answering.insert(question.id.clone());
+        let answer = Answer::Approve(item_id.to_string());
+        // Rien n’est parti : « Envoyé à Paul » et son geste attendent que ce soit vrai (AP-111).
+        let waits = prepared::of(&question, &answer).is_some();
         self.phase = Phase::Confirmed {
-            message: action.done.clone(),
-            undo: Some(Undo { id: question.id.clone(), expires_at: now_ms() + UNDO_MS }),
+            message: if waits { Some(format!("{}…", action.label)) } else { action.done.clone() },
+            undo: Some(Undo { id: question.id.clone(), expires_at: now_ms() + UNDO_MS, waits }),
         };
-        self.pending_undo = Some((question.id.clone(), question, Answer::Approve(item_id.to_string())));
+        self.pending_undo = Some((question.id.clone(), question, answer));
         Effect::Delay { id: question_id.to_string() }
     }
 
@@ -1035,18 +1076,17 @@ impl Pill {
 
     /// Le délai d’« Annuler » est passé : l’accord part vers l’agent.
     pub fn undo_expired(&mut self, id: &str) -> Effect {
+        // L’utilisateur parle : il dit peut-être « attends ». Rien ne part avant ses mots.
+        let speaks = self.transcribing || self.phase == Phase::Listening;
+        if speaks && self.pending_undo.as_ref().is_some_and(|(pending, ..)| pending == id) {
+            return Effect::Delay { id: id.to_string() };
+        }
         match self.pending_undo.take() {
             Some((pending, question, answer)) if pending == id => {
                 if matches!(&self.phase, Phase::Confirmed { undo: Some(undo), .. } if undo.id == id) {
-                    self.phase = Phase::Closed;
+                    self.phase = if prepared::of(&question, &answer).is_some() { Phase::Thinking } else { Phase::Closed };
                 }
-                Effect::Send {
-                    conversation: Some(question.conversation.clone()),
-                    text: questions::answer_text(&question, &answer),
-                    question: Some(question.id.clone()),
-                    contexts: questions::shown_context(&question, &answer),
-                    said: questions::said(&question, &answer),
-                }
+                leaves(question, answer)
             }
             other => {
                 self.pending_undo = other;
@@ -1199,12 +1239,27 @@ fn shown_text(text: &str) -> String {
     }
 }
 
+/// La réponse part : l’action préparée se lance, sinon l’agent s’en charge.
+fn leaves(question: Question, answer: Answer) -> Effect {
+    let contexts = questions::shown_context(&question, &answer);
+    if prepared::of(&question, &answer).is_some() {
+        return Effect::Run { question: Box::new(question), answer, contexts };
+    }
+    Effect::Send {
+        conversation: Some(question.conversation.clone()),
+        text: questions::answer_text(&question, &answer),
+        question: Some(question.id.clone()),
+        contexts,
+        said: questions::said(&question, &answer),
+    }
+}
+
 /// Ce que l’agent apprend d’un message dit dans la pastille.
 fn pill_context() -> Value {
     json!({
         "title": "Pastille",
         "text": format!(
-            "Message dit dans la pastille d’Alfred, près de l’heure, sur l’écran de l’utilisateur. Réponds en une phrase courte ({SHORT_REPLY} caractères au plus), lisible d’un coup d’œil. Exception : l’utilisateur demande un contenu. Un mail, un ticket, un agenda, un document, ou ce qu’il demande de montrer : `ask_user` avec un élément et son `show` par contenu, qui s’ouvrent au centre de l’écran ; `together` s’ils se lisent ensemble. Des photos, des diapositives, plus de 3 contenus : un élément par photo ou par page, montrés en présentation. Une liste ou un résumé à lire vite : donne-le en entier, sans renvoyer à une conversation, la pastille le fait défiler. Pour une question ou un choix : `alfred ask_user`. Pour montrer un contenu préparé ou proposer une action chez un service (mail, ticket, message) : `ask_user` avec `show` et son `action`, puis attends l’accord."
+            "Message dit dans la pastille d’Alfred, près de l’heure, sur l’écran de l’utilisateur. Réponds en une phrase courte ({SHORT_REPLY} caractères au plus), lisible d’un coup d’œil. Exception : l’utilisateur demande un contenu. Un mail, un ticket, un agenda, un document, ou ce qu’il demande de montrer : `ask_user` avec un élément et son `show` par contenu, qui s’ouvrent au centre de l’écran ; `together` s’ils se lisent ensemble. Des photos, des diapositives, plus de 3 contenus : un élément par photo ou par page, montrés en présentation. Une liste ou un résumé à lire vite : donne-le en entier, sans renvoyer à une conversation, la pastille le fait défiler. Pour une question ou un choix : `alfred ask_user`. Pour montrer un contenu préparé ou proposer une action chez un service (mail, ticket, message) : `ask_user` avec `show`, son `action` et le `run` qui la fait, qu’Alfred lance dès l’accord ; sans `run`, attends l’accord."
         ),
     })
 }
@@ -1736,6 +1791,7 @@ fn send_dictation(state: &Arc<AppState>) {
             return;
         }
         pill.phase = Phase::Thinking;
+        pill.transcribing = true;
     }
     let generation = pill().generation;
     publish(state, false);
@@ -1765,8 +1821,9 @@ fn send_dictation(state: &Arc<AppState>) {
                 }
             }
             // Le micro n’a pas pu s’ouvrir : la panne est déjà dite par l’appui.
-            Err(_) if matches!(pill().phase, Phase::Failed { .. }) => {}
+            Err(_) if matches!(pill().phase, Phase::Failed { .. }) => pill().transcribing = false,
             Err(error) => {
+                pill().transcribing = false;
                 pill().failed(generation, None, &error.message, None);
                 publish(&state, false);
             }
@@ -1815,7 +1872,7 @@ fn voice_lock() -> &'static tokio::sync::Mutex<()> {
 /// La demande part à la voix (ou tapée, si le réglage le veut) : l’agent apprend qu’il doit donner sa phrase à dire
 /// (`alfred say`), et sa réponse sera dite.
 fn voice_request(effect: &mut Effect) {
-    if let Effect::Send { contexts, .. } = effect {
+    if let Effect::Send { contexts, .. } | Effect::Run { contexts, .. } = effect {
         contexts.push(json!({
             "title": crate::voice::reply::SPOKEN_CONTEXT_TITLE,
             "text": crate::voice::reply::spoken_context_text(),
@@ -1986,6 +2043,22 @@ fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dyn std::futu
                     run(&state, effect).await;
                 });
             }
+            Effect::Run { question, answer, contexts } => {
+                publish(state, false);
+                let generation = pill().generation;
+                let state = state.clone();
+                background(async move {
+                    let voiced = voiced(&contexts);
+                    let started = now_ms();
+                    let (said, rest) = perform(&state, generation, *question, answer, contexts).await;
+                    if let (true, Some(said)) = (voiced, &said) {
+                        speak_reply(&state, generation, "", said, started, false, None).await;
+                    }
+                    if let Effect::Send { conversation, text, question, contexts, said } = rest {
+                        send(&state, generation, conversation, text, question, contexts, said).await;
+                    }
+                });
+            }
             Effect::Send { conversation, text, question, contexts, said } => {
                 // La réponse va à l’agent qui a posé la question : c’est lui qui travaille, pas Alfred (AP-64).
                 if conversation.as_deref().is_some_and(|id| crate::blocking::run(|| other_leader(state, id)).is_some()) {
@@ -1998,6 +2071,47 @@ fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dyn std::futu
             }
         }
     })
+}
+
+/// Lance l’action préparée (AP-111). Rend ce qu’Alfred en dit, et ce qu’il reste à faire : rien si elle est faite (le fil de
+/// l’agent en garde la trace), sinon l’accord et l’erreur partent à l’agent, qui reprend la main.
+async fn perform(state: &Arc<AppState>, generation: u64, question: Question, answer: Answer, contexts: Vec<Value>) -> (Option<String>, Effect) {
+    let outcome = prepared::run(state, &question, &answer).await;
+    let label = questions::label_of(&question, &answer).unwrap_or_default();
+    let (message, told) = match outcome {
+        prepared::Outcome::Running => return (None, Effect::None),
+        prepared::Outcome::Done | prepared::Outcome::Already => {
+            pill().ran(&question, &answer);
+            publish(state, false);
+            let done = questions::done_text(&question, &answer).unwrap_or_else(|| crate::i18n::tr("C’est fait."));
+            let text = questions::answer_told(&question, &answer, Some("Alfred a lancé l’action que tu avais préparée, et elle est faite : ne la refais pas."));
+            let (state, said) = (state.clone(), done.clone());
+            background(async move {
+                let noted = ask_agent(&state, uuid::Uuid::new_v4().to_string(), &question.conversation, false, text, contexts, questions::said(&question, &answer), Some(&said)).await;
+                if let Err(error) = noted {
+                    log::warn!("Action préparée faite, sans trace dans le fil de l’agent : {}", error.message);
+                }
+            });
+            return (Some(done), Effect::None);
+        }
+        prepared::Outcome::Failed(error) => (
+            format!("{label} : {} {error}", crate::i18n::tr("ça n’a pas marché, l’agent s’en occupe.")),
+            format!("Alfred a lancé l’action que tu avais préparée, et elle a échoué : {error}\nVérifie d’abord qu’elle n’a rien fait, puis fais-la, telle que montrée, et dis-le en une phrase."),
+        ),
+        prepared::Outcome::Unknown(error) => (
+            format!("{label} : {} {error}", crate::i18n::tr("je ne sais pas si c’est fait, l’agent vérifie.")),
+            format!("Alfred a lancé l’action que tu avais préparée, et personne ne sait si elle a eu lieu : {error}\nVérifie chez le service. Ne la refais que si elle n’a pas eu lieu, telle que montrée, puis dis en une phrase ce qu’il en est."),
+        ),
+    };
+    pill().stumbled(generation, &question, message.clone());
+    let rest = Effect::Send {
+        conversation: Some(question.conversation.clone()),
+        text: questions::answer_told(&question, &answer, Some(&told)),
+        question: Some(question.id.clone()),
+        contexts,
+        said: questions::said(&question, &answer),
+    };
+    (Some(message), rest)
 }
 
 /// Dit le texte à l’agent par la coquille, puis montre sa réponse.
@@ -2069,7 +2183,7 @@ async fn send_to_alfred(
             given_back(state, generation, &text);
         }
     }
-    let answer = ask_agent(state, turn, &conversation, pastille, text, contexts, said).await;
+    let answer = ask_agent(state, turn, &conversation, pastille, text, contexts, said, None).await;
     if request.is_some() {
         pill().alfred_done(generation);
         let done = answer.as_ref().is_ok_and(|answer| answer["status"].as_str().unwrap_or("done") == "done");
@@ -2164,7 +2278,7 @@ async fn send_routed(
     let conversation = format!("{}{}", tell::AGENT_TARGET, target.id);
     let started = now_ms();
     let voiced = voiced(&contexts);
-    let answer = ask_agent(state, uuid::Uuid::new_v4().to_string(), &conversation, false, text.clone(), contexts, said).await;
+    let answer = ask_agent(state, uuid::Uuid::new_v4().to_string(), &conversation, false, text.clone(), contexts, said, None).await;
     if crate::learned::pastille::routed_finished(state, &target.id, &request) {
         log::info!("Aiguilleur : {} rend la demande, Alfred la reprend", target.name);
         return Box::pin(send_to_alfred(state, generation, None, text, None, kept_contexts, kept_said, Some(FreeRequest { id: request, rerouted: Some(target.name) }))).await;
@@ -2273,6 +2387,8 @@ pub(crate) fn send_corrected_later(state: &Arc<AppState>, request: String, text:
 /// `said` : l’avis donné sur une maquette est noté avant l’envoi, sinon l’agent créerait la page trop tôt et serait
 /// refusé. Les mots de l’utilisateur partent avec le message : la coquille connaît la conversation qui les reçoit.
 /// `id` : l’identifiant de la demande, que le message garde dans son fil.
+/// `done` : Alfred a déjà fait ce que dit le texte ; le fil le garde, sans tour d’agent.
+#[allow(clippy::too_many_arguments)]
 async fn ask_agent(
     state: &Arc<AppState>,
     id: String,
@@ -2281,6 +2397,7 @@ async fn ask_agent(
     text: String,
     contexts: Vec<Value>,
     said: questions::Said,
+    done: Option<&str>,
 ) -> AppResult<Value> {
     if let Some((image, accepted)) = &said.mockup {
         let noted = crate::blocking::run(|| crate::mockup_gate::judged_by_image(state, std::path::Path::new(image), *accepted));
@@ -2295,6 +2412,7 @@ async fn ask_agent(
         "text": text,
         "contexts": contexts,
         "pastille": pastille,
+        "done": done,
     });
     let answer = state.ask_ui_as(id, AGENT_REQUEST, payload, AGENT_WAIT).await?;
     let used = answer["conversation"].as_str().unwrap_or(conversation).to_string();
@@ -2327,9 +2445,20 @@ async fn live_request(state: &Arc<AppState>, text: &str) -> AppResult<Option<Str
         }
         effect
     };
-    let Effect::Send { conversation, text, question, mut contexts, said } = effect else {
-        run(state, effect).await;
-        return Ok(None);
+    let (conversation, text, question, mut contexts, said) = match effect {
+        Effect::Send { conversation, text, question, contexts, said } => (conversation, text, question, contexts, said),
+        // L’action préparée est faite, ou ne l’est pas : Alfred le dit, et l’agent reprend la main s’il le faut.
+        Effect::Run { question, answer, contexts } => {
+            let generation = pill().generation;
+            let (said, mut rest) = perform(state, generation, *question, answer, contexts).await;
+            voice_request(&mut rest);
+            run(state, rest).await;
+            return Ok(said);
+        }
+        effect => {
+            run(state, effect).await;
+            return Ok(None);
+        }
     };
     contexts.push(json!({
         "title": crate::voice::reply::SPOKEN_CONTEXT_TITLE,
@@ -2351,7 +2480,7 @@ async fn live_request(state: &Arc<AppState>, text: &str) -> AppResult<Option<Str
         return Ok(None);
     }
     let started = now_ms();
-    let answer = ask_agent(state, uuid::Uuid::new_v4().to_string(), &conversation, pastille, text, contexts, said).await;
+    let answer = ask_agent(state, uuid::Uuid::new_v4().to_string(), &conversation, pastille, text, contexts, said, None).await;
     let answer = match answer {
         Ok(answer) => answer,
         Err(error) => {
@@ -2470,6 +2599,18 @@ pub fn ask(state: &AppState, conversation: &str, args: &Value) -> AppResult<Valu
     let target = passage.as_ref().map(|_| format!("{}{agent_id}", tell::AGENT_TARGET)).or_else(|| coordinator.clone());
     let mut question = questions::parse(args, target.as_deref().unwrap_or(conversation), &agent, now_ms())?;
     crate::blocking::run(|| check_images(state, &mut question))?;
+    // Ce qui ne peut pas être préparé n’empêche pas la question : l’agent le fera après l’accord.
+    let unready = crate::blocking::run(|| prepared::attach(state, conversation, &agent_id, args, &mut question));
+    let ready = question.plan.is_some();
+    let told = |mut answer: Value| {
+        if ready {
+            answer["prepared"] = json!("Alfred lancera l’action dès l’accord, une seule fois ; ton fil en gardera la trace. Ne la fais pas toi-même.");
+        }
+        if !unready.is_empty() {
+            answer["hint"] = json!(format!("Action non préparée : {} La question est posée quand même ; après la réponse « Accord : … », fais-le toi-même.", unready.join(" ")));
+        }
+        answer
+    };
     let id = question.id.clone();
     let text = question.question.clone();
     let waiting = {
@@ -2488,7 +2629,7 @@ pub fn ask(state: &AppState, conversation: &str, args: &Value) -> AppResult<Valu
     }
     if let Some(passage) = passage {
         tell::asked(state, &agent_id, &agent, &passage, &text);
-        return Ok(json!({ "asked": id, "waiting": waiting, "next": "Alfred pose la question à l’utilisateur. La réponse arrivera dans ton fil, avec ce que tu as montré : termine ton tour sans l’attendre." }));
+        return Ok(told(json!({ "asked": id, "waiting": waiting, "next": "Alfred pose la question à l’utilisateur. La réponse arrivera dans ton fil, avec ce que tu as montré : termine ton tour sans l’attendre." })));
     }
     let next = if coordinator.is_some() {
         "Question posée dans la pastille. La réponse arrivera à ta coordinatrice : finis ta tâche sans l’attendre, avec ce qu’il lui faut pour continuer dans ton rapport.".to_string()
@@ -2497,7 +2638,7 @@ pub fn ask(state: &AppState, conversation: &str, args: &Value) -> AppResult<Valu
     } else {
         "Question posée dans la pastille. La réponse arrivera comme un message dans cette conversation : termine ton tour sans l’attendre.".to_string()
     };
-    Ok(json!({ "asked": id, "waiting": waiting, "next": next }))
+    Ok(told(json!({ "asked": id, "waiting": waiting, "next": next })))
 }
 
 /// Étape « Demander à l’utilisateur » d’une automatisation (A-30) : la carte entre dans la file de la pastille comme
@@ -2535,6 +2676,12 @@ pub fn queued(id: &str) -> Option<Question> {
     let question = pill.queue.iter().find(|question| question.id == id).cloned();
     pill.forget(id);
     question
+}
+
+/// Lance l’action préparée du bouton `action`, pour les tests des autres domaines.
+#[cfg(test)]
+pub async fn launched(state: &Arc<AppState>, question: &Question, action: &str) -> String {
+    format!("{:?}", prepared::run(state, question, &Answer::Action { id: action.into(), item: None }).await)
 }
 
 /// Question posée par l’étape « Demander à l’utilisateur » de l’automatisation `automation`, pour les tests.
@@ -2585,6 +2732,7 @@ pub fn mirror_approval(
             options: options.iter().map(|option| questions::ApprovalOption { id: option.id.clone(), kind: kind(option.kind).into() }).collect(),
         }),
         automation: None,
+        plan: None,
         asked_at: now_ms(),
     };
     let queued = pill().enqueue(question);
@@ -3428,6 +3576,42 @@ mod tests {
         pill.preview = None;
         pill.queue[0].approval = Some(questions::Approval { id: "a".into(), detail: String::new(), options: Vec::new() });
         assert!(pill.screen().is_none());
+    }
+
+    /// « Attends », dit pendant le délai d’« Annuler », retient l’envoi ; une dictée en cours le fait patienter.
+    #[test]
+    fn words_during_the_undo_delay_hold_the_mail_back() {
+        let mut pill = Pill::default();
+        let asked = question(json!({ "question": "Je l’envoie ?", "items": [reply_ready("Envoyé à Paul")] }), "c1");
+        let approved = |pill: &mut Pill| {
+            pill.queue.retain(|_| false);
+            pill.answering.clear();
+            pill.enqueue(asked.clone()).unwrap();
+            pill.phase = Phase::Closed;
+            assert!(matches!(pill.approve(&asked.id, "1"), Effect::Delay { .. }));
+        };
+        for (said, refused) in [("Non, annule", false), ("annule", true), ("attends, change l’objet", false), ("euh non, pas encore", false), ("Wait, not yet", false), ("Nein, warte", false), ("no, espera", false), ("aspetta", false)] {
+            approved(&mut pill);
+            let effect = pill.route(said);
+            assert!(pill.pending_undo.is_none(), "{said}");
+            let Effect::Send { conversation, text, .. } = effect else { panic!("{said}") };
+            assert_eq!(conversation.as_deref(), Some("c1"), "{said}");
+            assert!(!text.contains("Accord") && (!refused || text.contains("refuse")), "{said} : {text}");
+            assert!(matches!(pill.undo_expired(&asked.id), Effect::None), "{said} : rien ne part");
+        }
+        // Une autre demande ne retient rien.
+        approved(&mut pill);
+        assert!(matches!(pill.route("Quel temps fait-il demain ?"), Effect::Send { conversation: None, .. }));
+        assert!(matches!(pill.undo_expired(&asked.id), Effect::Send { text, .. } if text.contains("Accord")));
+        // Il parle encore, puis ses mots se transcrivent : l’envoi patiente.
+        approved(&mut pill);
+        pill.start_listening();
+        assert_eq!(pill.undo_expired(&asked.id), Effect::Delay { id: asked.id.clone() });
+        (pill.phase, pill.transcribing) = (Phase::Thinking, true);
+        assert_eq!(pill.undo_expired(&asked.id), Effect::Delay { id: asked.id.clone() });
+        let generation = pill.generation;
+        assert!(matches!(pill.route_said("annule", None, generation).0, Effect::Send { text, .. } if text.contains("refuse")));
+        assert!(matches!(pill.undo_expired(&asked.id), Effect::None));
     }
 
     fn letter() -> Value {
