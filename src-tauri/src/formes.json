@@ -1526,6 +1526,18 @@
     "a": [],
     "r": 0
    },
+   "voice.transcribe": {
+    "a": [
+     35
+    ],
+    "r": 1
+   },
+   "voice.cancelTranscription": {
+    "a": [
+     1
+    ],
+    "r": 0
+   },
    "views.open": {
     "a": [
      1727
@@ -1911,7 +1923,9 @@
    "stopSpeaking",
    "startListening",
    "stopListening",
-   "cancelListening"
+   "cancelListening",
+   "transcribe",
+   "cancelTranscription"
   ],
   "views": [
    "open",

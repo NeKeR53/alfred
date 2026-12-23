@@ -166,6 +166,11 @@ export const creation: typeof reference = {
         help: "Alfred liest einen Text vor oder hört dem Benutzer zu.",
         what: "spricht oder hört zu (voice).",
       },
+      transcribe: {
+        label: "Datei transkribieren",
+        help: "Eine Sprachnachricht oder ein Memo wird auf diesem Computer mit dem gewählten Transkriptionsmodell zu Text.",
+        what: "transkribiert Audiodateien, zum Beispiel Sprachnachrichten (voice.transcribe).",
+      },
       vision: {
         label: "Bilderkennung",
         help: "Beschreibt ein Bild oder liest den Text eines Bildes oder Scans.",

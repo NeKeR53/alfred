@@ -41,6 +41,8 @@ const METHODS: &[(&str, &str, &[&str])] = &[
     ("vision.describe", "frame.vision.describe", &["id"]),
     ("vision.ask", "frame.vision.ask", &["id", "question"]),
     ("vision.status", "frame.vision.status", &[]),
+    ("voice.transcribe", "frame.voice.transcribe", &["id"]),
+    ("voice.cancelTranscription", "frame.voice.transcribe.cancel", &["id"]),
     ("meetings.list", "frame.meetings.list", &[]),
     ("meetings.get", "frame.meetings.get", &["id"]),
     ("meetings.search", "frame.meetings.search", &["text", "limit"]),
@@ -94,7 +96,10 @@ const METHODS: &[(&str, &str, &[&str])] = &[
     (
         "clients.download",
         "frame.clients.download",
-        &["client", "instance", "method", "path", "query", "headers", "body", "form", "multipart", "file", "name"],
+        &[
+            "client", "instance", "method", "path", "query", "headers", "body", "form", "multipart", "file", "name",
+            "temporary", "maxSize", "prefix",
+        ],
     ),
     (
         "clients.stream",

@@ -139,7 +139,7 @@ fn models(state: &AppState) -> AppResult<Value> {
 
 /// Le modèle de transcription local qui sert, et son fichier. Un modèle choisi qui manque est nommé, avec où le
 /// télécharger ; jamais un autre modèle à sa place.
-fn transcription_model(state: &AppState) -> AppResult<(String, PathBuf)> {
+pub(crate) fn transcription_model(state: &AppState) -> AppResult<(String, PathBuf)> {
     let wanted = crate::ai_local::read_wanted(state, Capability::Transcription);
     let missing = |id: &str| {
         let label = crate::voice::dictation_models::find(id).map_or(id, |level| level.label);
@@ -229,26 +229,7 @@ pub fn voice_names(state: &AppState) -> AppResult<Vec<String>> {
 /// Le transcripteur local des réunions : le processus de dictée avec le modèle choisi dans Modèles d’IA.
 fn local_transcriber(state: &AppState, settings: &Settings) -> AppResult<Arc<dyn Transcriber>> {
     let (_, path) = transcription_model(state)?;
-    let config = crate::voice::VoiceConfig { whisper_model: path, language: settings.language.clone(), ..Default::default() };
-    let dictation = crate::voice::dictation::LocalDictation::new(&config).map_err(|error| AppError::new(error.to_string()))?;
-    dictation.set_names(crate::blocking::run(|| crate::voice::names::known(state)));
-    Ok(Arc::new(Owned(Arc::new(dictation))))
-}
-
-/// Un processus de dictée propre aux réunions, arrêté quand plus personne ne s’en sert.
-struct Owned(Arc<crate::voice::dictation::LocalDictation>);
-
-impl Transcriber for Owned {
-    fn transcribe(&self, samples: Vec<f32>) -> crate::voice::stt::BoxFuture<'_, Result<String, crate::voice::VoiceError>> {
-        self.0.transcribe(samples)
-    }
-}
-
-impl Drop for Owned {
-    fn drop(&mut self) {
-        let dictation = self.0.clone();
-        crate::blocking::spawn(async move { dictation.shutdown().await });
-    }
+    crate::voice::files::own_transcriber(state, path, &settings.language)
 }
 
 /// Le son d’un morceau : sa piste pour un enregistrement, le son entier pour un import.

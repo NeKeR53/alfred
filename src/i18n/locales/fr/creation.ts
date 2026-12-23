@@ -164,6 +164,11 @@ export const creation = {
         help: "Alfred lit un texte à voix haute ou écoute l’utilisateur.",
         what: "parle ou écoute (voice).",
       },
+      transcribe: {
+        label: "Transcription d’un fichier",
+        help: "Un vocal ou un mémo devient du texte, sur cet ordinateur, avec le modèle de transcription choisi.",
+        what: "transcrit des fichiers audio, par exemple des vocaux (voice.transcribe).",
+      },
       vision: {
         label: "Vision",
         help: "Décrit une image ou lit le texte d’une image ou d’un scan.",

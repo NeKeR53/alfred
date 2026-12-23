@@ -328,6 +328,16 @@ pub fn url_secrets(url: &Url) -> Vec<String> {
     secrets
 }
 
+/// L’adresse secrète lue sous un préfixe déclaré par le client (`/file` devant `/bot<clé>`) : même hôte, même secret.
+pub fn prefixed(base: &Url, prefix: &str) -> AppResult<Url> {
+    let mut url = base.clone();
+    url.set_path(&format!("{prefix}{}", base.path()));
+    if url.origin() != base.origin() || url.path() != format!("{prefix}{}", base.path()) {
+        return Err(AppError::new("Préfixe de téléchargement refusé."));
+    }
+    Ok(url)
+}
+
 /// Adresse appelée pour un compte `secretUrl` : le chemin de la fonction reste sous l’adresse secrète, et les
 /// paramètres de celle-ci sont gardés devant ceux de la requête.
 pub fn secret_target(base: &Url, path: &str, query: Option<&serde_json::Map<String, Value>>) -> AppResult<Url> {
@@ -465,6 +475,11 @@ mod tests {
             .route("/bao/v1/{mount}/data/{*path}", get(bao_read).post(bao_write))
             .route("/bao/v1/{mount}/metadata/{*path}", get(bao_read))
             .route("/cal/{*rest}", get(calendar))
+            // Comme Telegram : les méthodes sous `/bot<clé>`, les fichiers sous `/file/bot<clé>`.
+            .route("/bot/{token}/{*rest}", get(calendar))
+            .route("/file/bot/{token}/ailleurs", get(|| async { axum::response::Redirect::temporary("http://localhost:9/vol") }))
+            .route("/file/bot/{token}/perdu", get(|uri: Uri| async move { (StatusCode::NOT_FOUND, format!("absent : {uri}")) }))
+            .route("/file/bot/{token}/{*rest}", get(calendar))
             .with_state(state.clone());
         tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         (format!("http://127.0.0.1:{port}"), state)
@@ -694,6 +709,77 @@ mod tests {
         let outside = request(&state, &function, "agenda", json!({ "path": "/../../autre" })).await.unwrap_err();
         let everything = format!("{read} {} {} {}", outside.message, journal_text(&state), space_files(&state));
         assert_no_leak("agenda publié", &everything, &SECRETS);
+    }
+
+    #[tokio::test]
+    async fn a_secret_address_downloads_under_a_declared_prefix_only() {
+        let (state, _dir) = test_state();
+        let (origin, remote) = fake().await;
+        let entry = unique("bot");
+        let address = format!("{origin}/bot/{CAL_TOKEN}?key={CAL_KEY}");
+        invoke(&state, "vault.save", json!({ "id": entry, "label": "Bot", "kind": "token", "secrets": { "value": address } })).await.unwrap();
+        let client = |prefixes: Value| json!({ "id": "bot", "label": "Bot", "redirectHosts": ["localhost"],
+            "methods": [{ "id": "adresse", "label": "Adresse", "type": "secretUrl", "downloadPrefixes": prefixes }] });
+        for wrong in ["file", "/../bot", "/file//x", "https://pirate.example", "/fi%2fle", "/file?x=1", "/@pirate"] {
+            let error = invoke(&state, "clients.save", json!({ "client": client(json!([wrong])) })).await.unwrap_err();
+            assert!(error.message.contains("Préfixe de téléchargement invalide"), "{wrong} : {}", error.message);
+        }
+        invoke(&state, "clients.save", json!({ "client": client(json!([])) })).await.unwrap();
+        let instance = json!({ "id": "alfred", "label": "Alfred", "method": "adresse", "secret": entry });
+        invoke(&state, "clients.saveInstance", json!({ "client": "bot", "instance": instance, "create": true })).await.unwrap();
+        let function = function_subject("telegram");
+        grant(&state, &function, "bot");
+        let download = |path: &str, prefix: &str| {
+            let args = json!({ "subject": function, "client": "bot", "path": path, "prefix": prefix, "temporary": true });
+            let state = state.clone();
+            async move { invoke(&state, "frame.clients.download", args).await }
+        };
+        let mut told = Vec::new();
+
+        // Pas déclaré : refusé avant tout envoi.
+        let error = download("/voice/file_1.oga", "/file").await.unwrap_err();
+        assert!(error.message.contains("downloadPrefixes"), "{}", error.message);
+        told.push(error.message);
+        assert!(remote.calendar.lock().unwrap().is_empty());
+
+        // Déclaré dans le fichier du client, pas encore validé : le reste du compte marche, le préfixe attend.
+        let path = clients::client_path(&state.space().unwrap(), "bot");
+        let mut file: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        file["methods"][0]["downloadPrefixes"] = json!([" /file/ "]);
+        std::fs::write(&path, file.to_string()).unwrap();
+        assert_eq!(request(&state, &function, "bot", json!({ "path": "/getMe" })).await.unwrap()["status"], json!(200));
+        let error = download("/voice/file_1.oga", "/file").await.unwrap_err();
+        assert!(error.message.contains("n’est pas validé"), "{}", error.message);
+        told.push(error.message);
+        let listed = clients::validate_by_agent(&state, "bot").unwrap();
+        assert_eq!(listed["status"], json!("ready"), "{listed}");
+
+        let read = download("/voice/file_1.oga", "/file").await.unwrap();
+        assert_eq!((read["ok"].clone(), read["temporary"]["name"].clone()), (json!(true), json!("file_1.oga")), "{read}");
+        let seen = remote.calendar.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(seen, format!("/file/bot/{CAL_TOKEN}/voice/file_1.oga?key={CAL_KEY}"));
+        // Le service renvoie son adresse en écho : elle est masquée dans le fichier aussi.
+        told.push(std::fs::read_to_string(read["temporary"]["path"].as_str().unwrap()).unwrap());
+        told.push(read.to_string());
+
+        // Ni remontée, ni autre préfixe, ni redirection vers un autre hôte, même déclaré pour le reste du client.
+        for (path, prefix) in [("/../../bot", "/file"), ("//pirate.example/x", "/file"), ("/%2e%2e/x", "/file"), ("/x", "/autre")] {
+            let before = remote.calendar.lock().unwrap().len();
+            told.push(download(path, prefix).await.unwrap_err().message);
+            assert_eq!(remote.calendar.lock().unwrap().len(), before, "{path} : rien n’est parti");
+        }
+        let moved = download("/ailleurs", "/file").await.unwrap();
+        assert_eq!((moved["ok"].clone(), moved["status"].clone()), (json!(false), json!(307)), "{moved}");
+        let lost = download("/perdu", "/file").await.unwrap();
+        assert_eq!(lost["status"], json!(404), "{lost}");
+        told.extend([moved.to_string(), lost.to_string()]);
+        // Une requête ordinaire ne passe jamais sous le préfixe.
+        request(&state, &function, "bot", json!({ "path": "/getMe", "prefix": "/file" })).await.unwrap();
+        assert!(remote.calendar.lock().unwrap().last().unwrap().starts_with("/bot/"));
+
+        let journal = journal_text(&state);
+        assert!(journal.contains("/file/voice/file_1.oga"), "{journal}");
+        assert_no_leak("fichiers du bot", &format!("{} {journal} {}", told.join(" "), space_files(&state)), &SECRETS);
     }
 
     #[tokio::test]

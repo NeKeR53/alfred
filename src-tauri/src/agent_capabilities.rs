@@ -124,10 +124,11 @@ fn own_tools() -> Vec<Value> {
         ),
         tool(
             "transcribe_audio",
-            "Transcrit un fichier audio ou vidéo (mp3, m4a, wav, mp4…) de l’ordinateur : il devient une réunion importée, transcrite en arrière-plan avec la séparation des voix. Lire le résultat : `meeting_read <id>`.",
+            "Transcrit un fichier audio ou vidéo (mp3, m4a, wav, mp4…) de l’ordinateur : il devient une réunion importée, transcrite en arrière-plan avec la séparation des voix. Lire le résultat : `meeting_read <id>`. Pour un vocal ou un mémo, `textOnly: true` rend le texte tout de suite, sans créer de réunion.",
             json!({
                 "path": { "type": "string", "description": "Chemin absolu du fichier." },
                 "title": { "type": "string", "description": "Titre ; omis, le nom du fichier." },
+                "textOnly": { "type": "boolean", "description": "Rend seulement `{ text, durationMs }`, avec le modèle de cet ordinateur : ni réunion, ni séparation des voix." },
             }),
             &["path"],
         ),
@@ -487,6 +488,9 @@ async fn meeting_read(state: &Shared, args: &Value) -> AppResult<Value> {
 
 async fn transcribe_audio(state: &Shared, args: &Value) -> AppResult<Value> {
     let path: String = arg(args, "path")?;
+    if opt_arg::<bool>(args, "textOnly")?.unwrap_or(false) {
+        return core(state, "voice.transcribe", json!({ "path": path })).await;
+    }
     let mut fields = json!({ "path": path });
     if let Some(title) = opt_arg::<String>(args, "title")? {
         fields["title"] = json!(title);

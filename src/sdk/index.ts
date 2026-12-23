@@ -1308,6 +1308,11 @@ export type ClientDownloadRequest = ClientTransferRequest & {
   temporary?: boolean;
   /** Taille au-delà de laquelle le téléchargement est abandonné, en octets (2 Go au plus). */
   maxSize?: number;
+  /**
+   * Compte à adresse secrète (`secretUrl`) : préfixe placé devant elle, sur le même hôte. Il est déclaré dans
+   * `downloadPrefixes` de la méthode du client (Telegram sert ses fichiers sous `/file/bot<clé>/…` : `"/file"`).
+   */
+  prefix?: string;
 };
 
 /** Fichier temporaire d’un téléchargement `temporary: true`. */
@@ -2187,6 +2192,18 @@ export const voice = {
   /** Ferme le micro sans rien transcrire. */
   cancelListening(): Promise<void> {
     return request<void>("voice.cancelListening", {});
+  },
+  /**
+   * Transcrit un fichier audio du module (`FileInfo.id` : ogg/opus, mp3, m4a, wav, flac, mp4) sur cet ordinateur, avec
+   * le modèle de transcription choisi par l’utilisateur. `text` est vide si le son ne dit rien. Un fichier à la fois :
+   * les autres attendent. Rejet si aucun modèle n’est téléchargé, avec où le télécharger.
+   */
+  transcribe(id: string): Promise<{ text: string; durationMs: number }> {
+    return request("voice.transcribe", { id });
+  },
+  /** Arrête la transcription de ce fichier (`transcribe` est alors rejeté) ; sans `id`, toutes celles de l’appelant. */
+  cancelTranscription(id?: string): Promise<{ cancelled: number }> {
+    return request("voice.cancelTranscription", { ...(id ? { id } : {}) });
   },
 };
 

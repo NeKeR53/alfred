@@ -1,5 +1,5 @@
 //! Le son d’une réunion sur le disque : un WAV 16 kHz mono en entiers 16 bits, écrit au fil de l’eau et relu par
-//! morceaux ; l’import d’un fichier audio ou vidéo (wav, mp3, m4a, mp4, flac, ogg) par symphonia.
+//! morceaux ; l’import d’un fichier audio ou vidéo (wav, mp3, m4a, mp4, flac, ogg, opus) par symphonia.
 
 use std::fs::File;
 use std::io::{BufWriter, Read, Seek, SeekFrom};
@@ -146,6 +146,17 @@ pub fn import(input: &Path, output: &Path, each: impl FnMut(&[f32]) -> bool) -> 
     decode(input, output, each)
 }
 
+/// Les codecs de symphonia, et Opus (vocaux de Telegram et de WhatsApp, enregistrements d’un navigateur) par libopus.
+fn codecs() -> &'static symphonia::core::codecs::CodecRegistry {
+    static CODECS: std::sync::OnceLock<symphonia::core::codecs::CodecRegistry> = std::sync::OnceLock::new();
+    CODECS.get_or_init(|| {
+        let mut registry = symphonia::core::codecs::CodecRegistry::new();
+        symphonia::default::register_enabled_codecs(&mut registry);
+        registry.register_all::<symphonia_adapter_libopus::OpusDecoder>();
+        registry
+    })
+}
+
 fn decode(input: &Path, output: &Path, mut each: impl FnMut(&[f32]) -> bool) -> Result<u64, String> {
     use symphonia::core::audio::SampleBuffer;
     use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
@@ -172,7 +183,7 @@ fn decode(input: &Path, output: &Path, mut each: impl FnMut(&[f32]) -> bool) -> 
         .ok_or(crate::i18n::fr("aucune piste audio dans ce fichier"))?;
     let track_id = track.id;
     let rate = track.codec_params.sample_rate.unwrap_or(SAMPLE_RATE);
-    let mut decoder = symphonia::default::get_codecs()
+    let mut decoder = codecs()
         .make(&track.codec_params, &DecoderOptions::default())
         .map_err(|error| format!("codec non pris en charge : {error}"))?;
     let mut writer = create(output, 1)?;
