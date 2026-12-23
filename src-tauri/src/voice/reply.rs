@@ -465,13 +465,18 @@ pub async fn silenced(asked: bool) -> bool {
         return true;
     }
     let elsewhere = super::elsewhere::settled().await;
+    // « Ne pas déranger » : Alfred n’interrompt pas ; il répond à qui lui parle.
+    if elsewhere.quiet && !asked {
+        log::info!("Alfred se tait : Windows est en « Ne pas déranger ».");
+        return true;
+    }
     if elsewhere.silences() {
         log_silence(elsewhere);
     }
     elsewhere.silences()
 }
 
-/// Événement : la voix d’Alfred est coupée, et pourquoi (AP-89). `{ "reason": "call" | "mic" | "sound" | null }`.
+/// Événement : la voix d’Alfred est coupée, et pourquoi (AP-89). `{ "reason": "call" | "mic" | "sound" | "quiet" | null }`.
 pub const MUTED_EVENT: &str = "voice:muted";
 /// Écart entre deux relevés de ce qui coupe la voix.
 const MUTED_EVERY: std::time::Duration = std::time::Duration::from_secs(3);
@@ -507,6 +512,7 @@ async fn check_muted(state: &Arc<AppState>) {
     let before = std::mem::replace(&mut *MUTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), reason);
     if before != reason {
         state.emit(MUTED_EVENT, json!({ "reason": reason }));
+        crate::pill::refresh_icon();
     }
 }
 
@@ -695,6 +701,21 @@ mod tests {
         assert_eq!(music, (true, true), "de la musique : même une réponse demandée à la voix se montre seulement");
         assert_eq!(call, (true, true), "un appel : Alfred ne parle jamais par-dessus");
         assert!(!silenced(true).await);
+    }
+
+    /// « Ne pas déranger » : un retour de fond se montre sans voix, une réponse demandée se dit ; l’écran en sait la raison.
+    #[tokio::test(start_paused = true)]
+    async fn do_not_disturb_silences_only_what_was_not_asked() {
+        use crate::voice::elsewhere::tests::{pretend, pretend_quiet, ONE};
+        let _one = ONE.lock().await;
+        let (state, _dir) = crate::clients::testing::test_state();
+        pretend_quiet();
+        let silent = (silenced(false).await, silenced(true).await);
+        check_muted(&state).await;
+        let reason = muted();
+        pretend(false, false);
+        check_muted(&state).await;
+        assert_eq!((silent, reason, muted()), ((true, false), Some(crate::voice::elsewhere::Hush::Quiet), None));
     }
 
     /// AP-72 : un appel ou un son qui commence pendant qu’Alfred parle le coupe ; un son bref, non.

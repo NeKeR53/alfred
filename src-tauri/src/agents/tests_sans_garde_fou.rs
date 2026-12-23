@@ -186,6 +186,8 @@ async fn refuses_nothing(conversation: &'static str) {
             problems.push(format!("{name} : aucun essai. Ajoute-le à `trials`."));
             continue;
         };
+        // Un autre test enregistre peut-être une réunion : elle serait « la réunion en cours » de celui-ci.
+        let _alone = if name.starts_with("meeting") { Some(crate::meetings::ONE_RECORDING.lock().await) } else { None };
         let wait = Duration::from_millis(if *expected == INTERFACE { 300 } else { 10_000 });
         let said = match tokio::time::timeout(wait, crate::agent_tools::run_tool(&state, conversation, name, args)).await {
             Ok(Ok(_)) => String::new(),

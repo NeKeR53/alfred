@@ -7,36 +7,45 @@ export const pill = {
   typingLabel: "Message pour Alfred",
   changePlaceholder: "Que faut-il changer ?",
   thinking: "Alfred réfléchit…",
-  done: "C’est noté.",
+  done: "C’est noté",
+  failed: "Je n’ai pas pu finir",
+  report: "Le travail est fini",
+  later: "Plus tard",
+  other: "Autre chose",
+  /** « Mails s’en occupe ». */
+  handles: "s’en occupe",
+  entrusted: "C’est confié",
+  /** « Mails n’a pas pu finir ». */
+  failedWork: "n’a pas pu finir",
+  waiting: (count: number) => (count > 1 ? `${count} autres questions attendent` : "1 autre question attend"),
   open: "Ouvrir",
   close: "Fermer",
   send: "Envoyer",
   write: "Écrire",
-  showMe: "Montre-moi",
   conversationTitle: "Pastille",
   work: {
     step: (position: number, total: number) => `Étape ${position} sur ${total}`,
     works: (agent: string) => `${agent} travaille`,
   },
-  card: {
-    region: "Réponse d’Alfred",
-    answer: "Voici ma réponse.",
-    failed: "Je n’ai pas pu finir.",
-    report: "Le travail est fini.",
-    failure: "Échec",
+  /** À la suite du nom de l’agent : « Mails se repose ». */
+  agents: {
+    rests: "se repose",
+    works: "travaille",
+    failed: "n’a pas pu finir",
+    tasks: (count: number) => `mène ${count} tâches`,
+    working: (names: string) => `${names} travaillent`,
   },
   muted: {
     call: "Je me tais : un appel est en cours",
     mic: "Je me tais : une autre app utilise le micro",
     sound: "Je me tais : du son sort des haut-parleurs",
+    quiet: "Je ne parle que si vous me parlez : « Ne pas déranger » est actif",
   },
   approval: {
-    context: "Accord demandé",
     allow: "Autoriser",
     allowAlways: "Toujours ici",
     deny: "Refuser",
     see: "Voir",
-    hint: "ou dites « autorise »",
   },
   preview: {
     field: (label: string, value: string) => `${label} : ${value}`,
@@ -45,21 +54,18 @@ export const pill = {
   live: {
     listening: "Je vous écoute. Dites « c’est bon » pour finir.",
     end: "Terminer",
-    stopVoice: "Arrêter la voix",
   },
   meeting: {
     context: "Question en réunion",
-    answerLabel: "Réponse préparée",
     searching: "Je cherche…",
     say: "Dire",
     cancel: "Annuler",
     speaking: "Alfred parle dans la réunion…",
-    done: "C’est dit dans la réunion.",
-    failed: "Alfred n’a rien à proposer.",
+    done: "C’est dit dans la réunion",
+    failed: "Alfred n’a rien à proposer",
   },
   activities: {
     stop: "Arrêter",
-    open: "Ouvrir",
     stopFailed: "L’activité n’a pas pu être arrêtée.",
   },
   shortcuts: {
@@ -85,9 +91,9 @@ export const pill = {
         description: "La conversation à la voix commence ; un second appui ou Échap la finit.",
       },
       bar: {
-        label: "Afficher ou masquer la pastille",
+        label: "Voir les agents",
         description:
-          "La pastille reste à l’écran, sauf si vous la masquez ici. Une réponse, une question ou un autre raccourci la fait revenir. Échap ne la masque pas.",
+          "Les agents s’ouvrent à côté de l’icône d’Alfred, avec ce qu’ils font. Un second appui les referme.",
       },
       meeting: {
         label: "Répondre en réunion",
@@ -99,9 +105,9 @@ export const pill = {
   settings: {
     title: "Pastille",
     description:
-      "Parlez à Alfred sans ouvrir sa fenêtre : une pastille reste en bas de l’écran. Ses touches se règlent dans « Raccourcis ».",
+      "Parlez à Alfred sans ouvrir sa fenêtre : il répond à côté de son icône, près de l’heure. Ses touches se règlent dans « Raccourcis ».",
     showActivities: "Montrer ce qu’Alfred fait en arrière-plan",
-    showActivitiesDescription: "Écouter une réunion, lire, attendre : la pastille le montre tant que cela dure.",
+    showActivitiesDescription: "Écouter une réunion, lire, attendre : l’anneau de l’icône tourne tant que cela dure.",
     activitiesNotRead: "Le réglage des activités n’a pas pu être lu",
     live: "Conversation à la voix",
     liveDescription:

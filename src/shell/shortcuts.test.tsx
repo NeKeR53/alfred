@@ -141,7 +141,7 @@ it("montre un raccourci par action, tous là d’office, et change celui d’une
     ["Dicter à Alfred", "⌥SPACE"],
     ["Écrire à Alfred", "⌥⇧E"],
     ["Parler en continu", "⌥⇧C"],
-    ["Afficher ou masquer la pastille", "⌥⇧P"],
+    ["Voir les agents", "⌥⇧P"],
     ["Répondre en réunion", "⌥⇧SPACE"],
   ] as const)
     expect(pillButton(label)).toHaveTextContent(keys);

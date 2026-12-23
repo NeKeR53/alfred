@@ -31,10 +31,11 @@ vi.mock("../../lib/native", () => ({
   },
 }));
 
+import { PLACE } from "../../../tests/support/pillPlace";
 import { invoke } from "../../lib/native";
 import { CLOSED_VIEW, type LiveStage, type PillView } from "./api";
 import { PillWindow } from "./PillWindow";
-import { usePill } from "./store";
+import { levelOf, usePill } from "./store";
 
 let calls: string[];
 /** Le cœur ne répond jamais. */
@@ -44,7 +45,16 @@ let broken: boolean;
 
 beforeEach(() => {
   native.handlers.clear();
-  usePill.setState({ view: CLOSED_VIEW, error: null, levels: [], transcript: "", selected: null, speaking: false });
+  usePill.setState({
+    view: CLOSED_VIEW,
+    place: PLACE,
+    error: null,
+    level: undefined,
+    transcript: "",
+    speaking: false,
+    muted: null,
+    sheet: null,
+  });
   calls = [];
   hang = false;
   broken = false;
@@ -69,33 +79,33 @@ it("écoute, réflexion puis voix : chaque étape se voit, « Terminer » reste 
   act(() => native.emit("pill:state", live("listening")));
   expect(await screen.findByText("Je vous écoute. Dites « c’est bon » pour finir.")).toBeInTheDocument();
   expect(pill()).toHaveAttribute("data-state", "listening");
-  // Le micro ouvert se voit : le flux suit ses niveaux.
+  // Les vagues suivent la voix.
   act(() => {
     for (const rms of [0.01, 0.08, 0.12]) native.emit("voice:event", { type: "level", rms });
   });
-  expect(usePill.getState().levels).toHaveLength(3);
-  expect(screen.getByRole("img", { name: "Écoute en cours" })).toBeInTheDocument();
+  expect(usePill.getState().level).toBe(levelOf(0.12));
   expect(screen.getByRole("button", { name: "Terminer" })).toBeInTheDocument();
 
   act(() => native.emit("pill:state", live("thinking", "Quelle heure est-il à Tokyo ?")));
   expect(await screen.findByText("Quelle heure est-il à Tokyo ?")).toBeInTheDocument();
-  expect(pill()).toHaveAttribute("data-state", "thinking");
   expect(screen.getByRole("button", { name: "Terminer" })).toBeInTheDocument();
   // Hors de l’écoute, un niveau du micro ne redessine rien.
   act(() => native.emit("voice:event", { type: "level", rms: 0.2 }));
-  expect(usePill.getState().levels).toHaveLength(3);
+  expect(usePill.getState().level).toBe(levelOf(0.12));
+
+  // L’étape du plan remplace les mots, et avance en direct.
+  act(() => native.emit("pill:state", { ...live("thinking", "Quelle heure ?"), plan: "2/3 · Écrire la page" }));
+  expect(await screen.findByText("2/3 · Écrire la page")).toBeInTheDocument();
 
   act(() => native.emit("pill:state", live("speaking", "Il est 18 h 42 à Tokyo.")));
   expect(await screen.findByText("Il est 18 h 42 à Tokyo.")).toBeInTheDocument();
-  expect(pill()).toHaveAttribute("data-state", "speaking");
-  expect(screen.getByRole("img", { name: "Réponse à voix haute" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Arrêter la voix" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Terminer" })).toBeInTheDocument();
 
-  // La réécoute repart d’un flux vide.
+  // La réécoute repart de zéro.
   act(() => native.emit("pill:state", live("listening")));
   await waitFor(() => expect(pill()).toHaveAttribute("data-state", "listening"));
-  expect(usePill.getState().levels).toEqual([]);
+  expect(usePill.getState().level).toBeUndefined();
   // La fenêtre ne lit rien elle-même : le cœur dit la phrase.
   expect(calls.filter((command) => command.startsWith("voice.speak"))).toEqual([]);
 });
@@ -105,7 +115,6 @@ it("pendant un appel, la réponse se lit au lieu de se dire ; l’écoute contin
   render(<PillWindow />);
   act(() => native.emit("pill:state", live("listening", "Il est 18 h 42 à Tokyo.")));
   expect(await screen.findByText("Il est 18 h 42 à Tokyo.")).toBeInTheDocument();
-  expect(pill()).toHaveAttribute("data-state", "listening");
   expect(screen.queryByRole("button", { name: "Arrêter la voix" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Fermer" }));
   expect(calls).toContain("pill.live.silence");
@@ -124,7 +133,7 @@ it("« Arrêter la voix » coupe Alfred sans finir la conversation ; « Terminer
   expect(calls).toContain("pill.live.stop");
   // Le cœur ferme la pastille quand la conversation finit.
   act(() => native.emit("pill:state", { ...CLOSED_VIEW, shortcut: "Alt+Space" }));
-  await waitFor(() => expect(pill()).toHaveAttribute("data-state", "idle"));
+  await waitFor(() => expect(pill()).toHaveAttribute("data-state", "rest"));
 });
 
 it("Échap finit la conversation côté cœur", async () => {
@@ -154,7 +163,7 @@ it("un cœur qui ne répond jamais ne fige ni la pastille ni ses boutons", async
   expect(screen.getByRole("button", { name: "Terminer" })).toBeEnabled();
 });
 
-it("un arrêt refusé par le cœur se dit dans la pastille ; « Fermer » retire l’avis, la barre reste", async () => {
+it("un arrêt refusé par le cœur se dit dans la pastille ; « Fermer » retire l’avis, la conversation reste", async () => {
   const user = userEvent.setup();
   broken = true;
   render(<PillWindow />);
@@ -167,26 +176,21 @@ it("un arrêt refusé par le cœur se dit dans la pastille ; « Fermer » retire
   expect(calls).not.toContain("pill.dismiss");
 });
 
-/** Barres de la voix qui ondulent d’elles-mêmes (socle-ui, sans niveaux). */
-const waving = () => pill().querySelectorAll(".socle-voice-bar[data-idle]").length;
-
 it.each([
   ["touche tenue", { ...CLOSED_VIEW, phase: { kind: "listening" } } as PillView],
   ["mains libres", { ...CLOSED_VIEW, phase: { kind: "listening" }, handsFree: true } as PillView],
   ["en continu", live("listening")],
-])("l’écoute s’anime dès le départ, avant le premier niveau du micro : %s (AP-70)", async (_, view) => {
+])("l’écoute se voit dès le départ, avant le premier niveau du micro : %s (AP-70)", async (_, view) => {
   render(<PillWindow />);
   for (let turn = 0; turn < 2; turn += 1) {
     act(() => native.emit("pill:state", view));
-    // Micro qui s’ouvre, modèle qui se charge : l’écoute se voit déjà.
+    // Micro qui s’ouvre, modèle qui se charge : les vagues respirent déjà.
     expect(pill()).toHaveAttribute("data-state", "listening");
-    expect(screen.getByRole("img", { name: "Écoute en cours" })).toBeInTheDocument();
-    expect(waving()).toBeGreaterThan(0);
-    // Puis les barres suivent la voix.
+    expect(usePill.getState().level).toBeUndefined();
+    expect(pill().querySelectorAll('svg[viewBox="0 0 800 40"]').length).toBeGreaterThan(0);
+    // Puis elles suivent la voix ; la réécoute repart de même.
     act(() => native.emit("voice:event", { type: "level", rms: 0.1 }));
-    expect(waving()).toBe(0);
-    expect(pill().querySelector('.socle-voice-bar[style*="0.71"]')).not.toBeNull();
-    // La réécoute repart de même.
+    expect(usePill.getState().level).toBe(levelOf(0.1));
     act(() => native.emit("pill:state", { ...CLOSED_VIEW, phase: { kind: "thinking" } }));
   }
 });

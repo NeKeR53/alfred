@@ -641,6 +641,8 @@ async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<V
                 say: say.as_deref(),
                 run: Some(&passage),
                 failed: false,
+                open: None,
+                bell: true,
             },
         );
         return Ok(crate::pill::tell::answer());

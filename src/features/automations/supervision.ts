@@ -78,12 +78,13 @@ export function showAlert(alert: AutomationAlert) {
     ...(description ? { description } : {}),
     tone: failed ? "error" : "info",
     source: alert.ownerName,
+    // Alfred le dit et le montre dans la pastille (AP-51, `pill/tell.rs`) : la cloche en garde la trace.
+    quiet: true,
     action: { label: t.open, run: () => openActivity({ history: { kind: "automation", subject: alert.automation } }) },
     actions: [
       { label: t.resumeWith(alert.ownerName), run: () => void resumeWithAgent(alert.automation, alert.report) },
     ],
   });
-  // Pas de notification du système : Alfred le dit et le montre dans la pastille (AP-51, `pill/tell.rs`).
 }
 
 let bound = false;

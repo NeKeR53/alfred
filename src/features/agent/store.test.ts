@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import type { AppInfo, Snapshot } from "../../lib/types";
+import { useNotifications } from "../../shell/notifications";
 import { clearPerformanceMonitor, readMonitor } from "../../shell/performance/performanceMonitor";
 import { useShell } from "../../shell/store";
 import { builtInAgents, type RosterAgent, rosterStore } from "../roster/store";
@@ -27,6 +28,8 @@ vi.mock("../../lib/native", async (importOriginal) => ({
   invoke: native.invoke,
   onNativeEvent: native.onNativeEvent,
 }));
+const system = vi.hoisted(() => ({ notifySystem: vi.fn(async () => true) }));
+vi.mock("./systemNotification", () => ({ notifySystem: system.notifySystem }));
 vi.mock("./harness", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./harness")>()),
   createSession: vi.fn(),
@@ -213,6 +216,88 @@ describe("compte rendu dans la pastille (`pill.report`)", () => {
         { conversation: broken, text: "Le CLI s’est arrêté.", since: expect.any(Number) },
       ]),
     );
+  });
+
+  describe("une nouvelle se dit une seule fois, au bon endroit", () => {
+    const bell = () => useNotifications.getState();
+    beforeEach(() => {
+      system.notifySystem.mockClear();
+      bell().clear();
+    });
+    /** La pastille est là (`true`), n’a rien pu montrer (`false`), ou son appel échoue. */
+    const pill = (told: boolean | Error) => {
+      const base = native.invoke.getMockImplementation()!;
+      native.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
+        const known = await base(command, args);
+        if (command !== "pill.report") return known;
+        if (told instanceof Error) throw told;
+        return { told, entrusted: false };
+      });
+    };
+    const ends: [string, (id: string) => Promise<void>, string][] = [
+      ["un travail fini", (id) => turnTo(id, "La page est prête."), "success"],
+      [
+        "une question",
+        (id) => turnTo(id, 'Laquelle ?\n```alfred-question\n{"question":"Quelle couleur ?"}\n```'),
+        "warning",
+      ],
+      [
+        "une panne",
+        async (id) => {
+          await useAgents.getState().send(id, message("Fais-le"));
+          sessions.at(-1)!.emit({ type: "error", message: "Le CLI s’est arrêté." });
+          await vi.waitFor(() => expect(lastTurn(id).status).toBe("error"));
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        },
+        "error",
+      ],
+    ];
+    // Alfred réduit ou en arrière-plan : sa fenêtre n’a pas le clavier. Ouvert sur autre chose : elle l’a.
+    for (const [place, front] of [
+      ["ouvert sur une autre page", true],
+      ["réduit ou en arrière-plan", false],
+    ] as const)
+      for (const [what, run, tone] of ends)
+        it(`Alfred ${place}, ${what} : la pastille, une ligne dans la cloche, rien d’autre`, async () => {
+          focus(front);
+          pill(true);
+          const id = start();
+          useAgents.setState({ activeId: "autre" });
+          await run(id);
+          expect(called("pill.report")).toHaveLength(1);
+          expect(called("pill.report")[0]?.asks).toBe(tone === "warning" ? true : undefined);
+          expect(bell().items.map((item) => item.tone)).toEqual([tone]);
+          expect(bell().toasts).toEqual([]);
+          expect(system.notifySystem).not.toHaveBeenCalled();
+        });
+
+    for (const absent of [false, new Error("Cœur en panne")])
+      it(`sans pastille (${absent || "rien montré"}), le système et la surimpression prennent sa place`, async () => {
+        focus(false);
+        pill(absent);
+        vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        const id = start();
+        useAgents.setState({ activeId: "autre" });
+        await turnTo(id, "La page est prête.");
+        expect(system.notifySystem).toHaveBeenCalledTimes(1);
+        expect(bell().items).toHaveLength(1);
+        expect(bell().toasts).toHaveLength(1);
+      });
+
+    it("une carte d’accord déjà dans la pastille ne passe pas par le système ; une autre, si", async () => {
+      focus(false);
+      const id = start();
+      useAgents.setState({ activeId: "autre" });
+      await useAgents.getState().send(id, message("Fais-le"));
+      const card = { id: "a1", title: "Envoyer le mail", options: [] };
+      sessions.at(-1)!.emit({ type: "approval", request: { ...card, inPill: true } });
+      expect([system.notifySystem.mock.calls.length, bell().items.length, bell().toasts.length]).toEqual([0, 1, 0]);
+      const other = start();
+      useAgents.setState({ activeId: "autre" });
+      await useAgents.getState().send(other, message("Fais-le"));
+      sessions.at(-1)!.emit({ type: "approval", request: card });
+      expect([system.notifySystem.mock.calls.length, bell().items.length, bell().toasts.length]).toEqual([1, 2, 1]);
+    });
   });
 
   it("un cœur qui ne répond jamais au compte rendu ne retient pas le message suivant", async () => {

@@ -7,36 +7,45 @@ export const pill = {
   typingLabel: "Nachricht an Alfred",
   changePlaceholder: "Was soll sich ändern?",
   thinking: "Alfred denkt nach…",
-  done: "Notiert.",
+  done: "Notiert",
+  failed: "Ich konnte es nicht abschließen",
+  report: "Die Arbeit ist fertig",
+  later: "Später",
+  other: "Etwas anderes",
+  /** « Mails s’en occupe ». */
+  handles: "kümmert sich darum",
+  entrusted: "Es ist übergeben",
+  /** « Mails n’a pas pu finir ». */
+  failedWork: "konnte es nicht abschließen",
+  waiting: (count: number) => (count > 1 ? `${count} weitere Fragen warten` : "1 weitere Frage wartet"),
   open: "Öffnen",
   close: "Schließen",
   send: "Senden",
   write: "Schreiben",
-  showMe: "Zeig es mir",
   conversationTitle: "Blase",
   work: {
     step: (position: number, total: number) => `Schritt ${position} von ${total}`,
     works: (agent: string) => `${agent} arbeitet`,
   },
-  card: {
-    region: "Antwort von Alfred",
-    answer: "Hier ist meine Antwort.",
-    failed: "Ich konnte es nicht abschließen.",
-    report: "Die Arbeit ist fertig.",
-    failure: "Fehlgeschlagen",
+  /** À la suite du nom de l’agent : « Mails se repose ». */
+  agents: {
+    rests: "ruht sich aus",
+    works: "arbeitet",
+    failed: "konnte es nicht abschließen",
+    tasks: (count: number) => `hat ${count} Aufgaben`,
+    working: (names: string) => `${names} arbeiten`,
   },
   muted: {
     call: "Ich schweige: Ein Anruf läuft",
     mic: "Ich schweige: Eine App nutzt das Mikro",
     sound: "Ich schweige: Aus den Lautsprechern kommt Ton",
+    quiet: "Ich spreche nur auf Ansprache: „Nicht stören“ ist aktiv",
   },
   approval: {
-    context: "Zustimmung nötig",
     allow: "Erlauben",
     allowAlways: "Immer hier",
     deny: "Ablehnen",
     see: "Ansehen",
-    hint: "oder sagen Sie „erlaube“",
   },
   preview: {
     field: (label: string, value: string) => `${label}: ${value}`,
@@ -45,21 +54,18 @@ export const pill = {
   live: {
     listening: "Ich höre zu. Sagen Sie „das ist alles“, um zu enden.",
     end: "Beenden",
-    stopVoice: "Stimme stoppen",
   },
   meeting: {
     context: "Frage in der Besprechung",
-    answerLabel: "Vorbereitete Antwort",
     searching: "Ich suche…",
     say: "Sagen",
     cancel: "Abbrechen",
     speaking: "Alfred spricht in der Besprechung…",
-    done: "In der Besprechung gesagt.",
-    failed: "Alfred hat nichts vorzuschlagen.",
+    done: "In der Besprechung gesagt",
+    failed: "Alfred hat nichts vorzuschlagen",
   },
   activities: {
     stop: "Stoppen",
-    open: "Öffnen",
     stopFailed: "Die Aktivität konnte nicht gestoppt werden.",
   },
   shortcuts: {
@@ -85,9 +91,9 @@ export const pill = {
         description: "Das Sprachgespräch beginnt; ein zweiter Druck oder Esc beendet es.",
       },
       bar: {
-        label: "Blase ein- oder ausblenden",
+        label: "Agenten zeigen",
         description:
-          "Die Blase bleibt auf dem Bildschirm, außer Sie blenden sie hier aus. Eine Antwort, eine Frage oder ein anderes Tastenkürzel holt sie zurück. Esc blendet sie nicht aus.",
+          "Die Agenten öffnen sich neben dem Symbol von Alfred, mit dem, was sie tun. Ein zweiter Druck schließt sie.",
       },
       meeting: {
         label: "In der Besprechung antworten",
@@ -99,9 +105,10 @@ export const pill = {
   settings: {
     title: "Blase",
     description:
-      "Sprechen Sie mit Alfred, ohne sein Fenster zu öffnen: Unten auf dem Bildschirm bleibt eine Blase. Ihre Tasten stellen Sie unter „Tastenkürzel“ ein.",
+      "Sprechen Sie mit Alfred, ohne sein Fenster zu öffnen: Er antwortet neben seinem Symbol, bei der Uhr. Seine Tasten stellen Sie unter „Tastenkürzel“ ein.",
     showActivities: "Zeigen, was Alfred im Hintergrund tut",
-    showActivitiesDescription: "Einem Meeting zuhören, lesen, warten: Die Blase zeigt es, solange es dauert.",
+    showActivitiesDescription:
+      "Einem Meeting zuhören, lesen, warten: Der Ring um das Symbol dreht sich, solange es dauert.",
     activitiesNotRead: "Die Einstellung der Aktivitäten konnte nicht gelesen werden",
     live: "Sprachgespräch",
     liveDescription:
