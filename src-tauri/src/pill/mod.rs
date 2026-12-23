@@ -43,6 +43,7 @@ pub mod questions;
 pub mod shortcut;
 pub mod stage;
 pub mod tell;
+pub mod voices;
 pub mod windows;
 
 use std::collections::HashSet;
@@ -261,6 +262,11 @@ pub struct Pill {
     awaited: Option<(String, Option<String>)>,
     /// Accord annulable en attente de son délai : identifiant (celui de la question), réponse à envoyer.
     pending_undo: Option<(String, Question, Answer)>,
+    /// Le nom qu’Alfred vient de donner à une voix, tant qu’il s’annule.
+    named: Option<voices::Applied>,
+    /// Voix déjà demandées (réunion, moment), et personnes dont la voix a été proposée à garder (réunion, nom).
+    asked_voices: Vec<(String, crate::meetings::identity::Moment)>,
+    asked_keeps: Vec<(String, String)>,
     /// Mots que Laya n’a pas compris : l’agent dira le geste qu’ils voulaient (AP-112, `lessons.rs`).
     unclear: Vec<lessons::Unclear>,
     /// Questions revenues à l’écran par un geste de l’agent : la fin de son tour ne les retire pas.
@@ -399,6 +405,8 @@ pub enum Effect {
     Approval { id: String, option: String },
     /// Lancer l’action que l’agent a préparée pour cette réponse (AP-111).
     Run { question: Box<Question>, answer: Answer, contexts: Vec<Value> },
+    /// La réponse à une question d’Alfred sur une voix de la réunion : il agit, sans agent (AP-113).
+    Own(voices::Step),
     /// Laisser courir le délai d’« Annuler ».
     Delay { id: String },
     /// Ouvrir une conversation dans la fenêtre principale.
@@ -457,7 +465,7 @@ impl Pill {
             waiting: self
                 .queue
                 .iter()
-                .filter(|question| !self.answering.contains(&question.id) && question.approval.is_none() && question.automation.is_none())
+                .filter(|question| !self.answering.contains(&question.id) && question.approval.is_none() && question.automation.is_none() && question.own.is_none())
                 .map(|question| Waiting { id: question.id.clone(), conversation: question.conversation.clone(), question: question.question.clone() })
                 .collect(),
         }
@@ -822,6 +830,7 @@ impl Pill {
         self.heard();
         self.close_preview();
         self.meeting = None;
+        self.leaves_meeting();
         self.phase = Phase::Closed;
     }
 
@@ -851,7 +860,13 @@ impl Pill {
                     self.opened = false;
                 }
             }
-            Surface::Question => self.card_hidden = true,
+            // « Plus tard » à une question d’Alfred : elle ne revient pas.
+            Surface::Question => match self.shown().filter(|question| question.own.is_some()).map(|question| question.id.clone()) {
+                Some(own) => {
+                    self.forget(&own);
+                }
+                None => self.card_hidden = true,
+            },
         }
     }
 
@@ -872,6 +887,9 @@ impl Pill {
         self.plan = None;
         self.asked = None;
         self.sent = None;
+        if let Some(effect) = self.corrects_name(&text) {
+            return effect;
+        }
         self.hold_back(&text);
         if let Phase::Typing { change: Some((question, item)) } = &self.phase {
             let (question, item) = (question.clone(), item.clone());
@@ -883,7 +901,10 @@ impl Pill {
                 (Act::Words, Some(heard)) => (heard.act.clone(), Some(heard.gesture)),
                 (ruled, _) => (ruled, None),
             };
-            self.corrected(&text, gestures::gesture_of(&act));
+            // Devant une question d’Alfred, « non » répond à elle, pas à un geste d’avant.
+            if screen.question.own.is_none() {
+                self.corrected(&text, gestures::gesture_of(&act));
+            }
             if let Some(gesture) = read {
                 self.made(&screen, &text, gesture);
             }
@@ -919,6 +940,9 @@ impl Pill {
 
     /// Fait ce que les mots `text` veulent pour ce qui est affiché.
     fn act(&mut self, question: &str, act: Act, text: String) -> Effect {
+        if let Some(own) = self.own(question).filter(|_| act != Act::Words) {
+            return self.act_own(own, act, Some(&text));
+        }
         match act {
             Act::Browse(to) => {
                 let moved = self.browse(&to);
@@ -945,7 +969,8 @@ impl Pill {
             Act::Decline(item) => self.answer_shown(question, Answer::Decline(item)),
             Act::Change { item, text } => self.answer_shown(question, Answer::Change { item, text }),
             Act::Answer(answer) => self.answer_shown(question, answer),
-            Act::Words => {
+            // Les mots portent un nom que la question attendait : elle n’est plus là, l’agent lit.
+            Act::Named { .. } | Act::Words => {
                 let screen = self.screen().filter(|screen| screen.question.automation.is_none() && gestures::is_short(&text));
                 let asks = screen.map(|screen| self.unclear(&screen, &text));
                 let mut effect = self.answer_shown(question, Answer::Words(text));
@@ -1004,6 +1029,9 @@ impl Pill {
             self.phase = Phase::Reply { text: crate::i18n::tr("Cette question n’attend plus de réponse.") };
             return Effect::None;
         };
+        if question.own.is_some() && !matches!(answer, Answer::Words(_)) {
+            return self.act_own(question, Act::Answer(answer), None);
+        }
         // Un accord donné pendant que l’agent travaille à la demande de la pastille : elle attend toujours sa réponse.
         let still_thinking = question.approval.is_some() && self.awaits_reply();
         if !still_thinking {
@@ -1112,6 +1140,9 @@ impl Pill {
 
     /// « Annuler » pendant le délai : l’action ne part pas ; l’agent apprend le refus.
     pub fn undo(&mut self, id: &str) -> Effect {
+        if let Some(effect) = self.undo_name(id) {
+            return effect;
+        }
         match self.pending_undo.take() {
             Some((pending, question, Answer::Approve(item))) if pending == id => {
                 self.undone(&question.id);
@@ -1154,7 +1185,7 @@ impl Pill {
             self.report(conversation, text, false);
             return;
         }
-        let asked = self.queue.iter().any(|question| question.conversation == conversation && question.asked_at >= started);
+        let asked = self.queue.iter().any(|question| question.is_from(conversation) && question.asked_at >= started);
         let text = text.trim();
         self.phase = if asked || text.is_empty() {
             if matches!(self.phase, Phase::Thinking) { Phase::Closed } else { self.phase.clone() }
@@ -1172,7 +1203,7 @@ impl Pill {
         // Le nouvel état de la pastille n’a plus à attendre : la barre peut encore dire « réfléchit ».
         self.hand_over();
         let text = shown_text(text);
-        if text.is_empty() || self.queue.iter().any(|question| question.conversation == conversation && question.asked_at >= started) {
+        if text.is_empty() || self.queue.iter().any(|question| question.is_from(conversation) && question.asked_at >= started) {
             return;
         }
         let agent = activities::Worker { id: agent.to_string(), name: name.to_string(), icon: None };
@@ -1182,7 +1213,7 @@ impl Pill {
     /// Garde un compte rendu à montrer. Une question en attente de la même conversation parle déjà pour elle.
     /// `asks` : il finit par une question. Rend `false` si la pastille n’a rien à montrer : l’app prévient autrement.
     pub fn report(&mut self, conversation: &str, text: &str, asks: bool) -> bool {
-        if self.queue.iter().any(|question| question.conversation == conversation) {
+        if self.queue.iter().any(|question| question.is_from(conversation)) {
             return true;
         }
         let shown = shown_text(text);
@@ -1247,6 +1278,7 @@ impl Pill {
             return;
         }
         self.unclear.retain(|known| !known.is_for(question));
+        self.asks_again(question);
         self.answering.remove(question);
         if let Some(text) = self.awaited.take_if(|(id, _)| id == question).filter(|_| finished).map(|(_, text)| text) {
             self.done = Some(Done { id: question.to_string(), text });
@@ -1269,8 +1301,8 @@ impl Pill {
 
     /// Questions à garder dans la base : celles des agents (les doubles de cartes d’accord meurent avec Alfred).
     fn persisted(&self) -> Vec<Question> {
-        // Une question d’automatisation meurt avec le passage qui l’attend.
-        self.queue.iter().filter(|question| question.approval.is_none() && question.automation.is_none()).cloned().collect()
+        // Une question d’automatisation meurt avec le passage qui l’attend, celle d’Alfred avec la réunion.
+        self.queue.iter().filter(|question| question.approval.is_none() && question.automation.is_none() && question.own.is_none()).cloned().collect()
     }
 
     /// La question `id` ne doit plus attendre (délai passé) : elle quitte la file.
@@ -1955,7 +1987,7 @@ impl Pill {
         self.queue
             .iter()
             .rev()
-            .find(|question| question.conversation == conversation && question.asked_at >= since && question.approval.is_none())
+            .find(|question| question.is_from(conversation) && question.asked_at >= since && question.approval.is_none())
             .map(|question| question.question.clone())
     }
 }
@@ -2101,6 +2133,11 @@ fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dyn std::futu
                     let effect = pill().undo_expired(&id);
                     run(&state, effect).await;
                 });
+            }
+            Effect::Own(step) => {
+                publish(state, false);
+                let state = state.clone();
+                background(async move { voices::perform(&state, step).await });
             }
             Effect::Run { question, answer, contexts } => {
                 publish(state, false);
@@ -2796,6 +2833,7 @@ pub fn mirror_approval(
         }),
         automation: None,
         plan: None,
+        own: None,
         asked_at: now_ms(),
     };
     let queued = pill().enqueue(question);
@@ -2916,7 +2954,11 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
         "pill.meeting" => {
             let view = opt_arg::<hearing::Part>(args, "view")?;
             let shown = match opt_arg::<String>(args, "id")? {
-                Some(id) => pill().enlarge(&id, view),
+                Some(id) => {
+                    let shown = pill().enlarge(&id, view);
+                    voices::follow(state, &id);
+                    shown
+                }
                 None => pill().reduce(None),
             };
             if !shown {

@@ -6,6 +6,7 @@ export const pill = {
   typingPlaceholder: "Chieda ad Alfred…",
   typingLabel: "Messaggio per Alfred",
   changePlaceholder: "Che cosa va cambiato?",
+  namePlaceholder: "Il suo nome",
   thinking: "Alfred sta pensando…",
   done: "Preso nota",
   failed: "Non sono riuscito a finire",

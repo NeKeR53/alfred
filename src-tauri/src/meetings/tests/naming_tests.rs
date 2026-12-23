@@ -1,5 +1,6 @@
 //! Nommer, joindre, corriger, annuler et oublier des voix : ce que l’utilisateur a dit survit à chaque passe.
 
+use super::super::asking::{self, Why};
 use super::super::identity::{self, Kind};
 use super::super::naming::{self, Who};
 use super::*;
@@ -346,4 +347,83 @@ fn a_clicked_sentence_is_replayed_when_it_is_long_enough() {
     let played = |start| speaker_clip(&state, &db, ID, 0, start).map(|(from, to, _)| (from, to)).unwrap();
     assert_eq!((played(None), played(Some(6_000))), ((0, 5_000), (6_000, 8_000)));
     assert_eq!((played(Some(9_000)), played(Some(12_000))), ((0, 5_000), (0, 5_000)));
+}
+
+/// La voix à nommer est celle qui a le plus parlé, et une seule fois. Un nom ne se propose que s’il a une raison.
+#[test]
+fn a_voice_is_asked_with_a_name_only_for_a_reason() {
+    let (_dir, state) = state();
+    store::save_voice(&db(&state).unwrap(), &voice("v1", "Marie", axis(0))).unwrap();
+    meeting(&state, ID, 5);
+    assert_eq!(asking::unknown(&state, ID, &[]).unwrap(), None, "aucune voix séparée");
+    // Trop loin de Marie pour la reconnaître seul, assez près pour le demander.
+    let near = Diarization { turns: vec![turn(0.0, 5.0, 1), turn(5.0, 20.0, 0), turn(20.0, 25.0, 2)], embeddings: vec![vec![0.55, 0.835, 0.0, 0.0], axis(2), axis(3)], ..Default::default() };
+    live(&state, &near);
+    let guess = |asked: &[identity::Moment]| asking::unknown(&state, ID, asked).unwrap().map(|unknown| (unknown.at, unknown.guess.map(|guess| (guess.name, guess.why))));
+    let (at, proposed) = guess(&[]).unwrap();
+    assert_eq!(proposed, Some(("Marie".into(), Why::Sounds)));
+    // Déjà demandée ; les autres ont trop peu parlé.
+    assert_eq!(guess(&[at]), None);
+    // « Ce n’est pas Marie » : elle ne se propose plus.
+    asking::refuse(&state, ID, at, "v1").unwrap();
+    assert_eq!(guess(&[]), Some((at, None)));
+}
+
+/// « Tu confirmes, Paul ? », puis une voix sans nom répond : c’est sans doute Paul.
+#[test]
+fn the_person_who_was_just_called_is_proposed() {
+    let (_dir, state) = state();
+    meeting(&state, ID, 4);
+    live(&state, &found(vec![turn(0.0, 10.0, 0), turn(10.0, 20.0, 1)], &[0, 1]));
+    let say = |idx: i64, text: &str| db(&state).unwrap().execute("UPDATE meeting_segments SET text = ?2 WHERE meeting = ?1 AND idx = ?3", rusqlite::params![ID, text, idx]).unwrap();
+    assert_eq!(say(1, "On garde le budget. Tu confirmes, Paul ?"), 1);
+    let first = asking::unknown(&state, ID, &[]).unwrap().unwrap();
+    assert_eq!((first.number, first.guess), (1, None));
+    let called = || asking::unknown(&state, ID, &[first.at]).unwrap().unwrap().guess.map(|guess| (guess.name, guess.why));
+    assert_eq!(called(), Some(("Paul".into(), Why::Called { by: None, at: 5_000 })));
+    asking::give(&state, ID, first.at, "Claire Fournier").unwrap();
+    assert_eq!(called(), Some(("Paul".into(), Why::Called { by: Some("Claire Fournier".into()), at: 5_000 })));
+    // Deux noms possibles : Alfred n’en choisit aucun.
+    say(2, "Tu confirmes, Julie ?");
+    say(1, "Tu confirmes, Paul ?");
+    live(&state, &found(vec![turn(0.0, 5.0, 0), turn(5.0, 10.0, 1), turn(10.0, 15.0, 0), turn(15.0, 20.0, 1)], &[0, 1]));
+    say(0, "Tu confirmes, Sophie ?");
+    let second = asking::unknown(&state, ID, &[]).unwrap().unwrap();
+    assert_eq!((second.number, second.guess), (2, None));
+}
+
+/// Le nom donné par la question s’annule ; la voix ne se garde qu’après, si elle porte encore ce nom.
+#[test]
+fn a_name_given_near_the_clock_is_kept_only_when_it_is_asked() {
+    let (_dir, state) = state();
+    meeting(&state, ID, 4);
+    let two = found(vec![turn(0.0, 10.0, 0), turn(10.0, 20.0, 1)], &[0, 1]);
+    live(&state, &two);
+    let at = asking::unknown(&state, ID, &[]).unwrap().unwrap().at;
+    asking::give(&state, ID, at, "Paul").unwrap();
+    assert_eq!(asking::name_at(&state, ID, at).unwrap().as_deref(), Some("Paul"));
+    assert!(!asking::is_kept(&state, "Paul").unwrap());
+    naming::undo(&state, ID).unwrap();
+    assert_eq!(asking::name_at(&state, ID, at).unwrap(), None);
+    asking::give(&state, ID, at, "Julie").unwrap();
+    assert!(asking::keep(&state, ID, at, "Paul").is_err(), "la voix porte un autre nom");
+    assert!(!asking::is_kept(&state, "Paul").unwrap() && !asking::is_kept(&state, "Julie").unwrap());
+    let same = asking::moment_of(&state, ID, "julie").unwrap().unwrap();
+    asking::keep(&state, ID, same, "Julie").unwrap();
+    assert!(asking::is_kept(&state, "Julie").unwrap());
+}
+
+/// Un oui dit avant que la voix soit séparée : elle se garde dès qu’elle l’est.
+#[test]
+fn a_yes_said_too_early_keeps_the_voice_later() {
+    let (_dir, state) = state();
+    meeting(&state, ID, 2);
+    naming::name(&state, ID, &Who::Last, "Paul", false).unwrap();
+    let at = asking::moment_of(&state, ID, "Paul").unwrap().unwrap();
+    identity::remember_moment(&db(&state).unwrap(), ID, at, "Paul").unwrap();
+    assert_eq!(identity::marks(&db(&state).unwrap(), ID).unwrap().len(), 1);
+    let two = found(vec![turn(0.0, 5.0, 0), turn(5.0, 10.0, 1)], &[0, 1]);
+    live(&state, &two);
+    last(&state, &two);
+    assert!(asking::is_kept(&state, "Paul").unwrap());
 }

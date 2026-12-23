@@ -273,15 +273,21 @@ fn sample_of(state: &AppState, id: Option<&str>, speaker: Option<i64>, start: Op
     })
 }
 
-/// Comme [`name`], pour un agent : « celui qui vient de parler » attend d’abord que ses mots soient écrits.
-pub async fn name_said(state: &Arc<AppState>, id: &str, who: &str, called: &str, remember: bool) -> AppResult<Value> {
+/// Comme [`name`], pour un agent : « celui qui vient de parler » attend d’abord que ses mots soient écrits. `remember`
+/// absent : l’utilisateur n’a rien dit de sa voix, Alfred lui demande s’il la garde.
+pub async fn name_said(state: &Arc<AppState>, id: &str, who: &str, called: &str, remember: Option<bool>) -> AppResult<Value> {
     let (key, text) = (id.to_string(), who.to_string());
     let who = blocking(state, move |state| Who::parse(&text, &store::speakers(&*db(state)?, &key)?)).await?;
     if who == Who::Last && alfred::heard_until(id).is_some() {
         let _ = alfred::recent(state, Duration::from_secs(1), CATCH_UP).await;
     }
-    let (key, called) = (id.to_string(), called.to_string());
-    let named = blocking(state, move |state| name(state, &key, &who, &called, remember)).await?;
+    let asks = remember.is_none();
+    let remember = remember.unwrap_or(false);
+    let (key, wanted) = (id.to_string(), called.to_string());
+    let named = blocking(state, move |state| name(state, &key, &who, &wanted, remember)).await?;
+    if asks {
+        crate::blocking::run(|| crate::pill::voices::offer_and_show(state, id, called.trim()));
+    }
     match named["speaker"].as_i64().filter(|_| remember) {
         Some(speaker) => {
             let key = id.to_string();
@@ -299,7 +305,7 @@ pub(super) async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -
             Err(error) => Err(error),
         },
         "meetings.voice.name" => match (arg::<String>(args, "id"), arg::<String>(args, "who"), arg::<String>(args, "name"), opt_arg::<bool>(args, "remember")) {
-            (Ok(id), Ok(who), Ok(name), Ok(remember)) => name_said(state, &id, &who, &name, remember.unwrap_or(false)).await,
+            (Ok(id), Ok(who), Ok(name), Ok(remember)) => name_said(state, &id, &who, &name, remember).await,
             (Err(error), ..) | (_, Err(error), ..) | (_, _, Err(error), _) | (.., Err(error)) => Err(error),
         },
         "meetings.voice.keep" => match (arg::<String>(args, "id"), arg::<i64>(args, "speaker")) {

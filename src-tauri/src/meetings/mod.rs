@@ -12,6 +12,7 @@
 //! transcription relit chaque morceau (25 s au plus) dans le fichier.
 
 pub mod alfred;
+pub mod asking;
 pub mod audio_file;
 pub mod capture;
 pub mod chunker;
@@ -196,6 +197,7 @@ fn activity() -> crate::held::Guard<'static, Activity> {
 
 fn changed(state: &AppState, id: &str) {
     live::emit(state, CHANGED, json!({ "id": id }));
+    crate::pill::voices::follow(state, id);
 }
 
 fn set_status(state: &AppState, id: &str, status: &str, error: Option<&str>) {
@@ -838,7 +840,10 @@ async fn diarize_live(state: Arc<AppState>, id: String, stop: Arc<AtomicBool>) -
             Ok(Some(diarization)) => {
                 let (state2, id2) = (state.clone(), id.clone());
                 match tokio::task::spawn_blocking(move || apply_diarization(&state2, &id2, &diarization, Names::KeepNumbers, false)).await {
-                    Ok(Ok(())) => live::emit(&state, CHANGED, json!({ "id": id, "speakers": true })),
+                    Ok(Ok(())) => {
+                        live::emit(&state, CHANGED, json!({ "id": id, "speakers": true }));
+                        crate::pill::voices::follow(&state, &id);
+                    }
                     Ok(Err(error)) => log::warn!("Réunion {id} : voix en direct non enregistrées ({})", error.message),
                     Err(_) => return None,
                 }
@@ -1670,7 +1675,7 @@ fn check_summary(summary: &Value) -> AppResult<()> {
     }
 }
 
-fn clock(ms: i64) -> String {
+pub(crate) fn clock(ms: i64) -> String {
     let seconds = ms / 1000;
     if seconds >= 3600 {
         format!("{}:{:02}:{:02}", seconds / 3600, seconds / 60 % 60, seconds % 60)

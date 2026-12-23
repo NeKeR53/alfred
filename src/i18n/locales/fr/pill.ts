@@ -6,6 +6,8 @@ export const pill = {
   typingPlaceholder: "Demandez à Alfred…",
   typingLabel: "Message pour Alfred",
   changePlaceholder: "Que faut-il changer ?",
+  /** Pour nommer une voix de la réunion (AP-113). */
+  namePlaceholder: "Son nom",
   thinking: "Alfred réfléchit…",
   done: "C’est noté",
   failed: "Je n’ai pas pu finir",

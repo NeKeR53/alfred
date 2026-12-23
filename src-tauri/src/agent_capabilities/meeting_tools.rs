@@ -36,7 +36,7 @@ pub(super) fn tools() -> Vec<Value> {
                 "name": { "type": "string", "description": "Nom de la personne, dit par l’utilisateur ou écrit dans la réunion ; jamais deviné." },
                 "who": { "type": "string", "description": format!("{WHO} Omise : `last`.") },
                 "only": { "type": "string", "description": "Instant du seul passage à corriger (« 12:03 »), à la place de `who`." },
-                "remember": { "type": "boolean", "description": "Garder sa voix pour la reconnaître aux prochaines réunions. `true` seulement si l’utilisateur l’a dit clairement ; sinon, omets-le : Alfred lui pose la question." },
+                "remember": { "type": "boolean", "description": "Garder sa voix pour la reconnaître aux prochaines réunions. `true` seulement si l’utilisateur l’a dit clairement ; `false` s’il ne le veut pas. Sinon, omets-le : Alfred lui pose la question lui-même." },
                 "id": id(),
             }),
             &["name"],
@@ -206,7 +206,7 @@ async fn name_voice(state: &Shared, args: &Value) -> AppResult<Value> {
         let corrected = core(state, "meetings.passage.name", json!({ "id": id, "at": at, "name": name })).await?;
         return Ok(json!({ "voice": name, "voices": people(&corrected), "next": "Seul ce passage a changé. `alfred meeting_undo` l’annule." }));
     }
-    let remember = opt_arg::<bool>(args, "remember")?.unwrap_or(false);
+    let remember = opt_arg::<bool>(args, "remember")?;
     let who = opt_arg::<String>(args, "who")?.unwrap_or_else(|| "last".into());
     let named = core(state, "meetings.voice.name", json!({ "id": id, "who": who, "name": name, "remember": remember })).await?;
     let next = if named["waiting"] == true {
@@ -216,7 +216,7 @@ async fn name_voice(state: &Shared, args: &Value) -> AppResult<Value> {
     } else {
         "Tous ses passages ont pris ce nom. `alfred meeting_undo` l’annule."
     };
-    Ok(json!({ "voice": name, "kept": remember && named["waiting"] != true, "voices": people(&named), "next": next }))
+    Ok(json!({ "voice": name, "kept": remember == Some(true) && named["waiting"] != true, "voices": people(&named), "next": next }))
 }
 
 async fn play(state: &Shared, args: &Value) -> AppResult<Value> {

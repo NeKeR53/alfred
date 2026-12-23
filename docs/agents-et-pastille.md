@@ -3145,6 +3145,16 @@ Demande d’Alexandre (2026-12-23) : voir que la réunion est écoutée, lire ce
   marque un moment (`meetings/identity.rs`). La séparation suit ensuite ce nom.
 - **Un nom, une personne.** Deux voix de même nom dans une réunion n’en font qu’une. Les noms suivent les moments où la
   personne parle : une nouvelle séparation les garde.
+- **Alfred demande qui parle**, près de l’heure, pendant que la réunion est en grand : « Qui est Locuteur 2 ? ». Il attend
+  6 s de parole de cette voix, et pose une question à la fois (`meetings/asking.rs`, `pill/voices.rs`). Il propose un nom dans
+  deux cas : la voix ressemble à une voix gardée, ou quelqu’un vient d’appeler cette personne. Sinon il n’en propose pas.
+- **La réponse se dit, sans tour d’agent.** « Oui, c’est Paul », « la première », « réécouter », « autre nom » : même chemin que
+  les autres questions (AP-110, AP-112). « Non, c’est Julie » donne ce nom, écrit comme Alfred le connaît déjà. Un nom mal
+  compris se montre avant de s’appliquer. Le nom s’annule pendant quelques secondes ; « non, c’est Claire » le corrige.
+- **L’agent ne lit que ce que Laya n’a pas compris.** Il répond par `alfred pill_gesture`. Rien ne s’apprend de ces réponses :
+  le nom d’une personne n’est jamais un exemple.
+- **« Reconnaître Paul la prochaine fois ? »** suit chaque nouveau nom, une fois par personne et par réunion. Seul un oui clair
+  garde la voix : « ok », « mouais » ou « oui, si elle veut bien » ne gardent rien.
 - **Garder une voix demande un oui explicite.** Rien n’est gardé par défaut, ni sur un doute. Sans ce oui, l’empreinte de la
   réunion s’efface à la fin du traitement ; elle se recalcule depuis le son si l’utilisateur garde la voix plus tard.
 - **« Oublier Paul »** efface la voix gardée, son extrait et ses empreintes dans toutes les réunions. Les noms écrits restent.

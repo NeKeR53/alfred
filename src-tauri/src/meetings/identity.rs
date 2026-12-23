@@ -173,7 +173,7 @@ pub fn spoken(db: &Connection, meeting: &str) -> AppResult<Vec<(Span, Option<i64
 }
 
 /// Le plus long passage d’un locuteur : le moment qui le désigne le plus sûrement.
-fn longest(spans: &[(Span, Option<i64>)], speaker: i64) -> Option<Moment> {
+pub fn longest(spans: &[(Span, Option<i64>)], speaker: i64) -> Option<Moment> {
     spans.iter().filter(|(_, known)| *known == Some(speaker)).max_by_key(|(span, _)| span.end.saturating_sub(span.start)).map(|(span, _)| span.into())
 }
 
@@ -499,6 +499,16 @@ pub fn name_moment(db: &Connection, meeting: &str, at: Moment, name: &str, voice
         give(db, meeting, span, *before, speaker_named(db, meeting, name)?)?;
     }
     Ok(Named { speaker: None, merged: false })
+}
+
+/// La voix de ce moment sera gardée dès qu’elle est séparée des autres.
+pub fn remember_moment(db: &Connection, meeting: &str, at: Moment, name: &str) -> AppResult<()> {
+    let known = marks(db, meeting)?.into_iter().rev().find(|mark| mark.kind == Kind::Voice && mark.name.as_deref() == Some(name));
+    match known {
+        Some(mark) => db.execute("UPDATE meeting_marks SET remember = 1 WHERE id = ?1", params![mark.id]).map(|_| ())?,
+        None => add_mark(db, meeting, Kind::Voice, at, Some(name), None, true).map(|_| ())?,
+    }
+    Ok(())
 }
 
 /// Ce seul passage est de `name`. Rend son locuteur.

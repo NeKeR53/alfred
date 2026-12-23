@@ -73,6 +73,10 @@ pub struct Lesson {
 impl Pill {
     /// Laya vient de faire ce geste pour ces mots.
     pub(super) fn made(&mut self, screen: &Screen, text: &str, gesture: Gesture) {
+        // Devant une question d’Alfred, les mots portent des noms : ils ne s’apprennent pas.
+        if screen.question.own.is_some() {
+            return;
+        }
         self.made = Some(Made { question: screen.question.clone(), text: text.to_string(), gesture, at: std::time::Instant::now() });
     }
 
@@ -111,10 +115,13 @@ impl Pill {
     }
 
     /// L’agent a dit quel geste ces mots voulaient. Rend le reste à faire, et ce que l’agent lit.
-    fn gestured(&mut self, unclear: &Unclear, gesture: Gesture, target: Option<&str>) -> AppResult<(Effect, String)> {
+    pub(super) fn gestured(&mut self, unclear: &Unclear, gesture: Gesture, target: Option<&str>) -> AppResult<(Effect, String)> {
         let Unclear { screen, text } = unclear;
         let question = &screen.question;
         let act = gestures::meant_by_agent(gesture, text, target, screen)?;
+        if question.own.is_some() {
+            return Ok(self.gestured_own(screen, text, act));
+        }
         let answer = match &act {
             Act::Approve(item) => Some(Answer::Approve(item.clone())),
             Act::Answer(answer) => Some(answer.clone()),
@@ -153,6 +160,24 @@ impl Pill {
         })
     }
 
+    /// Alfred a posé cette question : il fait lui-même ce que l’agent a compris.
+    fn gestured_own(&mut self, screen: &Screen, text: &str, act: Act) -> (Effect, String) {
+        let id = &screen.question.id;
+        if act == Act::Words {
+            return (Effect::None, "Compris. Réponds à ses mots.".into());
+        }
+        if !self.take_back(screen) {
+            return (Effect::None, "Cette question n’est plus affichée : réponds à l’utilisateur.".into());
+        }
+        let effect = self.act(id, act, text.to_string());
+        let next = if effect == Effect::None && self.own(id).is_some() {
+            "La question reste affichée : garder une voix demande un oui clair, un nom mal compris se vérifie. Termine ton tour sans rien dire."
+        } else {
+            "Alfred l’a fait. Termine ton tour sans rien dire."
+        };
+        (effect, next.into())
+    }
+
     /// La question revient à l’écran pendant le tour de l’agent ; la fin de ce tour ne la retirera pas (`delivered`).
     fn take_back(&mut self, screen: &Screen) -> bool {
         let id = &screen.question.id;
@@ -168,6 +193,9 @@ impl Pill {
 
 /// Consigne jointe aux mots que Laya n’a pas compris. Elle ne nomme que les gestes possibles à l’écran.
 fn context(screen: &Screen) -> Value {
+    if let Some(context) = super::voices::context(&screen.question) {
+        return context;
+    }
     let gestures: Vec<String> = gestures::possible(screen).into_iter().map(|gesture| format!("`{}`", gesture.id())).collect();
     json!({
         "title": "Mots dits devant ta question",
@@ -242,7 +270,7 @@ pub async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: &Value)
         pill.unclear.remove(at);
         (unclear, effect, next)
     };
-    let learned = learn(state, &Lesson { text: unclear.text, gesture, source: Source::Alfred });
+    let learned = unclear.screen.question.own.is_none() && learn(state, &Lesson { text: unclear.text, gesture, source: Source::Alfred });
     match effect {
         Effect::None => publish(state, false),
         effect => run(state, effect).await,

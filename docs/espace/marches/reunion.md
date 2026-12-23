@@ -42,6 +42,6 @@ Plus tard, à la demande de l’utilisateur :
 alfred meeting_name "Paul"
 alfred meeting_stop
 alfred meeting_read
-alfred meeting_summary "Le budget de mars est validé." --decisions '["Budget validé"]' --actions '[{"task":"Envoyer le devis","owner":"Paul"}]'
+alfred meeting_summary "Le budget de mars est validé." --decisions '["Dépenses de mars validées"]' --actions '[{"task":"Envoyer le devis","owner":"Paul"}]'
 alfred meeting_show --view summary
 ```

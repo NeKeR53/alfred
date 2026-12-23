@@ -190,6 +190,39 @@ it("à la saisie, Entrée envoie les mots au cœur", async () => {
   await waitFor(() => expect(answers()).toEqual([{ command: "pill.submit", args: { text: "Où en est PROJ-12 ?" } }]));
 });
 
+it("une voix à nommer : ses trois réponses, puis la saisie demande un nom (AP-113)", async () => {
+  const user = userEvent.setup();
+  view = {
+    ...view,
+    question: question({
+      agent: "Alfred",
+      context: "Claire l’appelle Paul à 12:03",
+      question: "Qui est Locuteur 2 ?",
+      items: [],
+      actions: [
+        { id: "yes", label: "C’est Paul", primary: true },
+        { id: "play", label: "Réécouter" },
+        { id: "other", label: "Autre nom" },
+      ],
+    }),
+  };
+  render(<PillWindow />);
+  const card = await screen.findByRole("alertdialog", { name: /Qui est Locuteur 2/ });
+  expect(within(card).getByText("Claire l’appelle Paul à 12:03")).toBeInTheDocument();
+  for (const label of ["C’est Paul", "Réécouter", "Autre nom"])
+    await user.click(within(card).getByRole("button", { name: label }));
+  act(() => native.emit("pill:state", { ...view, phase: { kind: "typing", change: ["q1", "__name"] } }));
+  await user.type(await screen.findByRole("textbox", { name: "Son nom" }), "Julie Roux{Enter}");
+  await waitFor(() =>
+    expect(answers()).toEqual([
+      { command: "pill.answer", args: { question: "q1", action: "yes" } },
+      { command: "pill.answer", args: { question: "q1", action: "play" } },
+      { command: "pill.answer", args: { question: "q1", action: "other" } },
+      { command: "pill.submit", args: { text: "Julie Roux" } },
+    ]),
+  );
+});
+
 it("la demande dit combien d’autres attendent ; prendre un élément est la réponse, un bouton aussi", async () => {
   view = { ...view, question: question(), pending: 2 };
   const user = userEvent.setup();

@@ -13,7 +13,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::{consent, prepared};
+use super::{consent, prepared, voices};
 use crate::error::{AppError, AppResult};
 use crate::i18n;
 
@@ -223,10 +223,18 @@ pub struct Question {
     /// Ce qu’Alfred lance lui-même à l’accord (AP-111, `prepared.rs`). Jamais envoyé à la fenêtre.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<prepared::Plan>,
+    /// Posée par Alfred lui-même, sur une voix de la réunion (AP-113, `voices.rs`). Ni gardée, ni envoyée à la fenêtre.
+    #[serde(skip)]
+    pub own: Option<voices::Own>,
     pub asked_at: i64,
 }
 
 impl Question {
+    /// L’agent de cette conversation l’a posée ; pas Alfred lui-même (`voices.rs`), dont le tour de l’agent ne sait rien.
+    pub fn is_from(&self, conversation: &str) -> bool {
+        self.own.is_none() && self.conversation == conversation
+    }
+
     /// L’élément `id`, et son rang (à partir de 1).
     pub fn item(&self, id: &str) -> Option<(usize, &Item)> {
         self.items.iter().enumerate().find(|(_, item)| item.id == id).map(|(index, item)| (index + 1, item))
@@ -605,6 +613,7 @@ pub fn parse(args: &Value, conversation: &str, agent: &str, now: i64) -> AppResu
         approval: None,
         automation: None,
         plan: None,
+        own: None,
         asked_at: now,
     };
     if question.sheet.is_none() {

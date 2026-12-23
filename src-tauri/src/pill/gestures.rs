@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use super::consent;
 use super::questions::{self, Answer, Browse, Item, Question, Spoken, SpokenPreview};
-use super::Pill;
+use super::{voices, Pill};
 use crate::error::{AppError, AppResult};
 use crate::learned::gestes::{self, Gesture};
 use crate::state::AppState;
@@ -31,6 +31,8 @@ pub enum Act {
     AskChange(String),
     /// Un élément, un choix ou un bouton.
     Answer(Answer),
+    /// Le nom d’une voix, pour une question d’Alfred (`voices.rs`). `sure` : il s’applique ; sinon il se montre d’abord.
+    Named { name: String, sure: bool },
     /// Rien de reconnu : l’agent interprète.
     Words,
 }
@@ -82,6 +84,9 @@ impl Heard {
 /// Les phrases exactes.
 pub fn ruled(text: &str, screen: &Screen) -> Act {
     let question = &screen.question;
+    if let Some(act) = voices::ruled(text, question) {
+        return act;
+    }
     let Some(front) = &screen.front else {
         return match questions::interpret(text, question) {
             Spoken::Pick(rank) => match (question.items.get(rank - 1), question.choices.get(rank - 1)) {
@@ -129,6 +134,9 @@ fn carded(text: &str, screen: &Screen) -> Act {
 /// `known` : les mots déjà entendus dans un accord ([`gestes::agreements`]).
 pub fn act(gesture: Gesture, text: &str, screen: &Screen, known: &HashSet<String>) -> Option<Act> {
     let question = &screen.question;
+    if question.own.is_some() {
+        return voices::read_by_laya(gesture, text, question);
+    }
     let several = || question.items.iter().filter(|item| item.show.is_some()).count() > 1;
     match gesture {
         Gesture::Other => None,
@@ -215,6 +223,9 @@ pub fn possible(screen: &Screen) -> Vec<Gesture> {
 /// ce qui n’est pas à l’écran.
 pub fn meant_by_agent(gesture: Gesture, text: &str, target: Option<&str>, screen: &Screen) -> AppResult<Act> {
     let question = &screen.question;
+    if question.own.is_some() {
+        return voices::meant(gesture, target, question);
+    }
     let absent = |what: &str| AppError::new(format!("Rien à l’écran pour ce geste : {what}."));
     let item = || screen.proposed().map(|(item, _)| item.id.clone()).unwrap_or_default();
     let find = |names: &[Name]| {
@@ -261,7 +272,8 @@ pub fn gesture_of(act: &Act) -> Option<Gesture> {
         Act::Decline(_) => Gesture::Refuse,
         Act::Change { .. } | Act::AskChange(_) => Gesture::Change,
         Act::Answer(_) => Gesture::Choose,
-        Act::Words => return None,
+        // Le nom d’une personne n’est jamais un exemple.
+        Act::Named { .. } | Act::Words => return None,
     })
 }
 
@@ -288,7 +300,7 @@ enum Named {
 }
 
 /// Rang dit par un mot, dans les cinq langues, sans accents. « Un » n’en est pas un : c’est aussi un article.
-fn rank_of(word: &str, count: usize) -> Option<usize> {
+pub(super) fn rank_of(word: &str, count: usize) -> Option<usize> {
     const RANKS: [&[&str]; 9] = [
         &["premier", "premiere", "first", "1er", "1re", "erste", "ersten", "erster", "erstes", "primero", "primera", "primer", "primo", "prima"],
         &["deux", "deuxieme", "second", "seconde", "two", "zwei", "zweite", "zweiten", "zweites", "dos", "segundo", "segunda", "due", "secondo", "seconda"],
@@ -307,20 +319,6 @@ fn rank_of(word: &str, count: usize) -> Option<usize> {
     word.parse().ok().or_else(|| RANKS.iter().position(|words| words.contains(&word)).map(|index| index + 1)).filter(|rank| (1..=count).contains(rank))
 }
 
-/// Une lettre d’écart au plus : la transcription écrit parfois un nom de travers.
-fn close(a: &str, b: &str) -> bool {
-    if a == b {
-        return true;
-    }
-    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
-    if a.len().min(b.len()) < 5 || a.len().abs_diff(b.len()) > 1 {
-        return false;
-    }
-    let start = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
-    let end = a[start..].iter().rev().zip(b[start..].iter().rev()).take_while(|(x, y)| x == y).count();
-    a.len().max(b.len()) - start - end <= 1
-}
-
 /// Le seul nom que ces mots désignent : par son rang, ou par des mots qu’aucun autre ne porte.
 fn named(text: &str, names: &[Name]) -> Named {
     let said = consent::plain(text);
@@ -329,7 +327,7 @@ fn named(text: &str, names: &[Name]) -> Named {
     let mut found: Vec<usize> = Vec::new();
     let mut used: Vec<&String> = Vec::new();
     for word in said.iter().filter(|word| tells(word)) {
-        let holders: Vec<usize> = (0..names.len()).filter(|index| labels[*index].iter().any(|known| close(known, word))).collect();
+        let holders: Vec<usize> = (0..names.len()).filter(|index| labels[*index].iter().any(|known| consent::close(known, word))).collect();
         if let [only] = holders.as_slice() {
             used.push(word);
             found.push(*only);

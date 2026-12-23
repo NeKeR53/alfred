@@ -86,13 +86,20 @@ impl Pill {
         let big = Big { id: id.to_string(), view: view.or(same).unwrap_or_default() };
         let changed = self.preview.is_some() || self.meeting.as_ref() != Some(&big);
         self.close_preview();
+        if same.is_none() {
+            self.leaves_meeting();
+        }
         self.meeting = Some(big);
         changed
     }
 
     /// Ferme la réunion montrée en grand (celle-ci seulement, avec `id`). `false` : rien n’était ouvert.
     pub(super) fn reduce(&mut self, id: Option<&str>) -> bool {
-        self.meeting.take_if(|big| id.is_none_or(|id| big.id == id)).is_some()
+        let reduced = self.meeting.take_if(|big| id.is_none_or(|id| big.id == id)).is_some();
+        if reduced {
+            self.leaves_meeting();
+        }
+        reduced
     }
 
     /// La phrase à montrer, si rien d’autre ne parle.
@@ -168,6 +175,9 @@ pub(crate) fn enlarge(state: &AppState, meeting: Option<&str>, view: Option<Part
     };
     if changed {
         show(state);
+    }
+    if let Some(id) = meeting {
+        super::voices::follow(state, id);
     }
 }
 
