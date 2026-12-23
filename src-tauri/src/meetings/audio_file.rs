@@ -142,9 +142,55 @@ pub fn samples(path: &Path) -> u64 {
     std::fs::metadata(path).map(|meta| meta.len().saturating_sub(HEADER) / 2).unwrap_or(0)
 }
 
-/// Décode `input` (audio ou vidéo) vers `output`, WAV 16 kHz mono. `progress` reçoit les secondes décodées ; il rend
-/// `false` pour arrêter. Rend la durée en échantillons.
+/// Option de ligne de commande : le processus décode son premier argument vers le second et écrit les échantillons
+/// (`f32`) sur sa sortie.
+pub const DECODE_FLAG: &str = "--alfred-decoder-son";
+
+/// Point d’entrée du processus de décodage : rend le code de sortie.
+pub fn decode_main() -> i32 {
+    use crate::isolated;
+    use std::io::Write;
+    isolated::end_on_panic();
+    let paths: Vec<_> = std::env::args_os().skip(2).collect();
+    let [input, output] = &paths[..] else { return 2 };
+    let mut out = std::io::stdout();
+    let decoded = decode(Path::new(input), Path::new(output), |samples| {
+        let bytes: Vec<u8> = samples.iter().flat_map(|sample| sample.to_le_bytes()).collect();
+        // Personne ne lit plus : import annulé, ou Alfred fermé.
+        out.write_all(&bytes).is_ok()
+    });
+    isolated::answer(decoded.map(|_| Vec::new()).map_err(crate::error::AppError::new))
+}
+
+/// Décode `input` (audio ou vidéo) vers `output`, WAV 16 kHz mono. `each` reçoit les échantillons décodés ; il rend
+/// `false` pour arrêter. Rend la durée en échantillons. Le décodage se fait dans un processus à part : un en-tête
+/// abîmé (taux de 0) fait paniquer symphonia, ce qui fermait Alfred.
+#[cfg(not(test))]
 pub fn import(input: &Path, output: &Path, mut each: impl FnMut(&[f32]) -> bool) -> Result<u64, String> {
+    use crate::isolated::{stream, Failure};
+    let (mut total, mut pending) = (0u64, Vec::new());
+    let done = stream(&[DECODE_FLAG.as_ref(), input.as_os_str(), output.as_os_str()], |bytes| {
+        pending.extend_from_slice(bytes);
+        let (whole, rest) = pending.as_chunks::<4>();
+        let samples: Vec<f32> = whole.iter().map(|sample| f32::from_le_bytes(*sample)).collect();
+        pending = rest.to_vec();
+        total += samples.len() as u64;
+        each(&samples)
+    });
+    match done {
+        Ok(true) => Ok(total),
+        Ok(false) => Err(crate::i18n::fr("import annulé").into()),
+        Err(Failure::Told(message)) => Err(message),
+        Err(Failure::Crashed | Failure::TooLong) => Err(crate::i18n::fr("ce fichier est abîmé").into()),
+    }
+}
+
+#[cfg(test)]
+pub fn import(input: &Path, output: &Path, each: impl FnMut(&[f32]) -> bool) -> Result<u64, String> {
+    decode(input, output, each)
+}
+
+fn decode(input: &Path, output: &Path, mut each: impl FnMut(&[f32]) -> bool) -> Result<u64, String> {
     use symphonia::core::audio::SampleBuffer;
     use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
     use symphonia::core::errors::Error;

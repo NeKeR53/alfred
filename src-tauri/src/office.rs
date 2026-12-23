@@ -221,14 +221,45 @@ fn spreadsheet_cell(data: &calamine::Data) -> String {
 }
 
 /// Une feuille d’un classeur lu.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct SheetText {
     pub name: String,
     pub text: String,
 }
 
 /// Texte d’un classeur (xlsx, xlsm, xls, xlsb, ods) : une ligne par rangée, cellules séparées par une tabulation,
-/// les rangées vides omises. Les dates s’écrivent en jour/mois/année.
+/// les rangées vides omises. Les dates s’écrivent en jour/mois/année. Lu dans un processus à part : un .xls abîmé fait
+/// paniquer calamine, et la lecture des fichiers en arrière-plan fermait alors Alfred à chaque ouverture.
+#[cfg(not(test))]
 pub fn spreadsheet_sheets(bytes: &[u8]) -> AppResult<Vec<SheetText>> {
+    use crate::isolated::{read, Failure};
+    let unreadable = || AppError::new("Ce classeur est illisible (xlsx, xls, xlsb ou ods attendu).");
+    let reply = read(READ_SPREADSHEET_FLAG, bytes.to_vec(), SPREADSHEET_TIMEOUT).map_err(|failure| match failure {
+        Failure::Crashed => unreadable(),
+        Failure::TooLong => AppError::new("Ce classeur est trop long à lire : lecture arrêtée après 90 secondes."),
+        Failure::Told(message) => AppError::new(message),
+    })?;
+    serde_json::from_slice(&reply).map_err(|_| unreadable())
+}
+
+#[cfg(test)]
+pub fn spreadsheet_sheets(bytes: &[u8]) -> AppResult<Vec<SheetText>> {
+    spreadsheet_sheets_in_process(bytes)
+}
+
+/// Option de ligne de commande : le processus lit un classeur sur son entrée et écrit ses feuilles en JSON.
+pub const READ_SPREADSHEET_FLAG: &str = "--alfred-lire-classeur";
+#[cfg(not(test))]
+const SPREADSHEET_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(90);
+
+/// Point d’entrée du processus de lecture d’un classeur : rend le code de sortie.
+pub fn read_spreadsheet_from_stdin() -> i32 {
+    use crate::isolated;
+    isolated::end_on_panic();
+    isolated::answer(isolated::request().and_then(|bytes| Ok(serde_json::to_vec(&spreadsheet_sheets_in_process(&bytes)?)?)))
+}
+
+fn spreadsheet_sheets_in_process(bytes: &[u8]) -> AppResult<Vec<SheetText>> {
     use calamine::Reader;
     let mut workbook = calamine::open_workbook_auto_from_rs(std::io::Cursor::new(bytes))
         .map_err(|_| AppError::new("Ce classeur est illisible (xlsx, xls, xlsb ou ods attendu)."))?;

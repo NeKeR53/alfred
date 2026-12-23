@@ -51,6 +51,7 @@ mod function_tests;
 mod functions;
 mod git;
 mod i18n;
+mod isolated;
 mod git_network;
 mod harness_commands;
 mod hex;
@@ -238,15 +239,14 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     ]
 }
 
-/// Processus d’extraction de PDF (voir `documents::pdf_pages`) : lit stdin, écrit stdout, rend le code de sortie.
+/// Lecteurs de fichiers reçus, chacun dans son processus (voir `isolated.rs`) : son option et son point d’entrée.
 #[doc(hidden)]
-pub fn extract_pdf_from_stdin() -> i32 {
-    documents::extract_pdf_from_stdin()
-}
-
-/// L’option qui lance ce processus à la place de l’application.
-#[doc(hidden)]
-pub const EXTRACT_PDF_FLAG: &str = documents::EXTRACT_PDF_FLAG;
+pub const FILE_READERS: &[(&str, fn() -> i32)] = &[
+    (documents::EXTRACT_PDF_FLAG, documents::extract_pdf_from_stdin),
+    (office::READ_SPREADSHEET_FLAG, office::read_spreadsheet_from_stdin),
+    (document_pages::RENDER_PDF_FLAG, document_pages::render_from_stdin),
+    (meetings::audio_file::DECODE_FLAG, meetings::audio_file::decode_main),
+];
 
 /// Argument qui fait de l’exécutable la CLI `alfred` des agents (`agent_cli.rs`).
 pub const CLI_FLAG: &str = agent_cli::CLI_FLAG;
