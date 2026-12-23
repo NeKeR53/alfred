@@ -42,6 +42,8 @@ const { values: options } = parseArgs({
 
 const LIMITE = Number(options.minutes) * 60_000;
 const RELANCES = 3;
+/** Ce fichier arrête le banc entre deux essais ; `--reprendre` complète ensuite. */
+const ARRET = join(CACHE, "arret");
 const TRAVAIL = join(realpathSync(tmpdir()), "alfred-banc");
 const pause = (ms) => new Promise((fin) => setTimeout(fin, ms));
 
@@ -314,7 +316,12 @@ function resumer(racine, modele) {
 }
 
 const choisies = options.demandes?.split(",");
-const demandes = DEMANDES.filter((demande) => !choisies || choisies.includes(demande.id));
+// `--demandes` donne aussi l’ordre : les plus parlantes d’abord.
+const demandes = choisies
+  ? choisies.map((id) => DEMANDES.find((demande) => demande.id === id) ?? { inconnue: id })
+  : DEMANDES;
+const inconnue = demandes.find((demande) => demande.inconnue);
+if (inconnue) throw new Error(`Demande inconnue : ${inconnue.inconnue}. ${DEMANDES.map(({ id }) => id).join(", ")}.`);
 const binaires = { coeur: join(options.binaires, "coeur"), alfred: join(options.binaires, "alfred") };
 const racine = join(CACHE, "essais", options.etiquette);
 mkdirSync(racine, { recursive: true });
@@ -347,6 +354,7 @@ for (let numero = premier; numero < premier + Number(options.essais); numero += 
   for (const demande of demandes) {
     const garde = join(racine, `${demande.id}-${numero}`);
     if (options.reprendre && existsSync(join(garde, "resultat.json"))) continue;
+    if (existsSync(ARRET)) break;
     console.log(`▶ ${demande.id} · essai ${numero}`);
     const resultat = await essai({ demande, numero, garde, navigateur, relais, modele, binaires }).catch((error) => {
       console.log(`  banc en panne : ${error.stack}`);

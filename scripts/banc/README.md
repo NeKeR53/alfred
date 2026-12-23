@@ -18,7 +18,8 @@ Le modèle (`modeles/`, deux fichiers GGUF) et `llama-server` (`llama/`, version
 dans `~/.cache/alfred-banc/` : environ 35 Go. `lib/modele.mjs` donne la source et les réglages. Supprimer ce dossier les
 retire. Un essai prend 20 à 30 minutes sur un Mac de 24 Go, un
 passage complet quatre à cinq heures. Un essai s’arrête à 30 000 jetons écrits (`--jetons`) : la charge du poste ne
-change pas le budget. `--reprendre` complète un passage interrompu. Les résultats sont dans
+change pas le budget. Le fichier `~/.cache/alfred-banc/arret` arrête le banc entre
+deux essais ; `--reprendre` complète un passage interrompu. Les résultats sont dans
 `resultats/<etiquette>.json`, les traces dans `~/.cache/alfred-banc/essais/<etiquette>/`.
 
 Comparer deux versions : figer l’ancienne (`git worktree`, puis `binaires.sh <dossier>`) et la passer par `--code` et
