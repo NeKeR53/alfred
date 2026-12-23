@@ -5,7 +5,7 @@ Alfred suit socle-ui (2.12.0 et plus) : même liste de langues, mêmes thèmes. 
 
 ## Ce que l’utilisateur règle
 
-Réglages › Apparence et menu › Apparence :
+Réglages › Apparence :
 
 | Réglage | Clé de préférence (`settings.set`) | Portée |
 | --- | --- | --- |
@@ -103,7 +103,7 @@ socle-ui (`SOCLE_LOCALES[].label`).
 
 ### Un thème à soi (sans code)
 
-Réglages › Apparence et menu › Thèmes › Créer un thème. L’éditeur part du thème en cours, montre un aperçu clair et
+Réglages › Apparence › Créer un thème. L’éditeur part du thème en cours, montre un aperçu clair et
 sombre, et refuse un thème illisible (contrastes). Enregistrer écrit un fichier JSON dans le dossier des thèmes
 (`<données d’Alfred>/themes/<nom>.json`). « Afficher le dossier des thèmes » l’ouvre.
 
@@ -140,7 +140,7 @@ français est listé ci-dessous.
 
 - Coquille : menu de gauche, barre du haut, pages et sections, conversations, état « aucun agent », fenêtres de page.
 - Palette de commandes, raccourcis clavier.
-- Réglages : tous les onglets (Général, Apparence et menu, Agent, Modèles d’IA, Mémoire, Voix, Raccourcis, Accès).
+- Réglages : tous les onglets (les 17 rubriques et leurs vues).
 - Accueil et premier lancement (les cinq étapes et l’écran « Quel espace ouvrir ? »).
 - Panneau de l’agent : fil, saisie, tâches, choix du harnais, conversations archivées.
 - Activité (Suivi, Historique), automatisations, tâches de fond, relevés planifiés, webhooks, états.

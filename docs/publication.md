@@ -185,7 +185,7 @@ Sans le jeton, chaque route répond 401 ; sans la fonctionnalité, elles n’exi
 
 ## Donner le profil créateur à certaines personnes
 
-Tout le monde a le profil Utilisateur. Le profil Créateur (Réglages → Général) demande le droit d’écrire dans au moins
+Tout le monde a le profil Utilisateur. Le profil Créateur (Réglages › Système) demande le droit d’écrire dans au moins
 un des marketplaces branchés. Ce droit se gère chez l’hébergeur git, pas dans Alfred : pour donner le profil à une
 personne, lui donner l’écriture sur le dépôt d’un marketplace ; pour le retirer, la lui retirer.
 
@@ -194,7 +194,7 @@ personne, lui donner l’écriture sur le dépôt d’un marketplace ; pour le r
 - Sans ce droit, l’agent ne peut ni placer une page, ni déclarer une fonction, ni créer un module. La publication ne
   propose que les marketplaces où la personne peut écrire.
 - Le droit est vérifié au lancement, à chaque ajout, retrait ou rafraîchissement d’un marketplace (toutes les 30
-  minutes), et par « Vérifier mes droits » dans Réglages → Général.
+  minutes), et sous le choix grisé, dans Réglages › Système.
 - Aucune réponse n’est gardée : un marketplace injoignable (30 secondes au plus) ne donne pas le droit. Sans réseau, le
   profil redevient Utilisateur ; il revient à Créateur à la première vérification réussie.
 
@@ -225,7 +225,7 @@ commande, sans rien écrire dans la configuration git, et garde ce qui a réussi
   l’ancien : ce n’est qu’une copie du distant. Une panne du réseau ou du serveur ne fait rien refaire.
 - **Erreurs.** Le message dit la cause (certificat non reconnu, révocation, proxy qui demande une identification ou ne
   répond pas, hôte injoignable, accès refusé, dépôt introuvable, verrou, clone abîmé), sinon la dernière ligne de git ;
-  la sortie de git, sans identifiants, se déplie sous le message (« Message de git ») dans Réglages → Marketplace.
+  la sortie de git, sans identifiants, se déplie sous le message (« Message de git ») dans Réglages › Modules › Découvrir.
 
 Si le rafraîchissement échoue encore, à régler à la main dans un terminal du poste :
 

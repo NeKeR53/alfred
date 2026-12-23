@@ -25,13 +25,14 @@ import {
 import { messages, useT } from "../../../i18n";
 import { localRelativeTime } from "../../../i18n/format";
 import { errorMessage } from "../../../lib/errors";
+import type { ModuleSummary } from "../../../lib/types";
 import { listIcon } from "../../../shell/icons";
 import { notify } from "../../../shell/notifications";
 import { useShell } from "../../../shell/store";
 import type { RubricView } from "../../../shell/types";
-import { accountEditorHeading } from "../../clients/AccountEditor";
-import { accountUsers, usageSentence } from "../../clients/AccountPages";
-import { type ServiceEditing, ServiceEditor } from "../../clients/ServiceEditor";
+import { AccountEditor, accountEditorHeading } from "../../clients/AccountEditor";
+import { accountUsers, usageSentence } from "../../clients/accountPages";
+import type { ClientInstanceItem, ClientItem } from "../../clients/api";
 import { targetKey, useClients } from "../../clients/useClients";
 import { saveVaultEntry, type VaultEntry } from "../../vault/api";
 import { VaultEntryDialog } from "../../vault/VaultEntryDialog";
@@ -63,6 +64,16 @@ async function tryAccount({ client, instance }: Row): Promise<Checked & { refuse
   };
 }
 
+/** Ce qu’un module dit de ce compte : où trouver la clé, quel compte utiliser. */
+function helpOf(modules: ModuleSummary[] | undefined, client: ClientItem): string | undefined {
+  for (const { key, module } of client.usedBy) {
+    const needs = modules?.find((one) => one.id === module)?.clients;
+    const help = needs?.find((need) => `${module}/${need.id}` === key)?.help;
+    if (help) return help;
+  }
+  return undefined;
+}
+
 export function useAccountsRubric(): RubricView {
   const t = useT();
   const r = t.rubrics.accounts;
@@ -75,7 +86,7 @@ export function useAccountsRubric(): RubricView {
   /** Dernier essai de cette visite, par ligne. */
   const [checked, setChecked] = useState<Record<string, Checked>>({});
   const [changing, setChanging] = useState<string>();
-  const [editing, setEditing] = useState<ServiceEditing>();
+  const [editing, setEditing] = useState<{ client: ClientItem; instance?: ClientInstanceItem }>();
   const [vault, setVault] = useState<{ entry?: VaultEntry }>();
   useOpenedList("accounts");
 
@@ -88,7 +99,7 @@ export function useAccountsRubric(): RubricView {
   };
   const edit = (row: Row) =>
     row.client
-      ? setEditing({ kind: "account", client: row.client, ...(row.instance ? { instance: row.instance } : {}) })
+      ? setEditing({ client: row.client, ...(row.instance ? { instance: row.instance } : {}) })
       : setVault(row.entry ? { entry: row.entry } : {});
 
   /** Garde la clé, puis essaie le compte : une clé refusée le dit sous le champ, et peut être corrigée aussitôt. */
@@ -204,7 +215,7 @@ export function useAccountsRubric(): RubricView {
         ? [{ id: "disconnect", label: r.disconnect, onPress: () => services.disconnect(wanted) }]
         : []),
       ...(client && !client.simple && client.instances.length
-        ? [{ id: "add", label: r.addAccount, onPress: () => setEditing({ kind: "account", client }) }]
+        ? [{ id: "add", label: r.addAccount, onPress: () => setEditing({ client }) }]
         : []),
       ...(url && !repair ? [{ id: "copy", kind: "copy" as const, label: a.copyAddress, copyValue: url }] : []),
     ];
@@ -277,10 +288,13 @@ export function useAccountsRubric(): RubricView {
       }}
     >
       <Stack gap={16}>
-        <ServiceEditor
-          editing={editing}
+        <AccountEditor
+          client={editing.client}
+          initial={editing.instance}
+          help={helpOf(snapshot?.modules, editing.client)}
           redirectUri={(services.overview ?? accounts?.clients)?.redirectUri ?? null}
-          onDone={() => setEditing(undefined)}
+          onCancel={() => setEditing(undefined)}
+          onSaved={() => setEditing(undefined)}
         />
         {editing.instance && !editing.client.simple ? (
           <Text size="meta" tone="muted">

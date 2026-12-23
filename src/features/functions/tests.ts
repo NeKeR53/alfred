@@ -1,9 +1,7 @@
 /** Tests des fonctions : état gardé par Alfred et lancement d’un test (voir `function_tests.rs`). */
-import { useCallback, useEffect, useState } from "react";
 import { messages } from "../../i18n";
-import { invoke, onNativeEvent } from "../../lib/native";
+import { invoke } from "../../lib/native";
 import type { FunctionEffect } from "../../lib/types";
-import { onCoreCatchUp } from "../../shell/coreLag";
 
 type TestStatus = "passed" | "failed" | "skipped";
 
@@ -48,32 +46,6 @@ export const functionTestsApi = {
       ...options,
     }),
 };
-
-/** État des tests des fonctions d’un module, relu à chaque test lancé et à chaque changement de l’espace. */
-export function useFunctionTests(module: string) {
-  const [tests, setTests] = useState<FunctionTests[]>();
-  const load = useCallback(async () => {
-    if (!module) return;
-    try {
-      setTests(await functionTestsApi.status(module));
-    } catch {
-      setTests([]);
-    }
-  }, [module]);
-  useEffect(() => {
-    if (!module) return;
-    void load();
-    const offTested = onNativeEvent("functions:tested", () => void load());
-    const offSpace = onNativeEvent("space:changed", () => void load());
-    const offCatchUp = onCoreCatchUp(load);
-    return () => {
-      offTested();
-      offSpace();
-      offCatchUp();
-    };
-  }, [load, module]);
-  return { tests, reload: load };
-}
 
 type TestStateTone = "neutral" | "pending" | "success" | "warning" | "danger";
 

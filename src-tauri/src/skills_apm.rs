@@ -1064,7 +1064,7 @@ fn add_marketplace(state: &AppState, space: &Space, source: &str) -> AppResult<V
 
 fn remove_marketplace(state: &AppState, space: &Space, name: &str) -> AppResult<Value> {
     if !name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) || name.is_empty() {
-        return Err(AppError::new("Nom de marketplace invalide."));
+        return Err(AppError::new("Nom de source invalide."));
     }
     let result = run(state, &space.local_dir(), &["marketplace", "remove", name, "--yes"])?;
     if !result.ok {

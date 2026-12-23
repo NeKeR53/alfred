@@ -121,7 +121,7 @@ it("ouvre un espace existant, et dit simplement quand le dossier n’en est pas 
 it("marketplace passé : la suggestion est proposée sans être ajoutée, et « Plus tard » mène aux réglages", async () => {
   const { backend, user } = await begin();
   await createSpace(user);
-  const address = screen.getByRole("textbox", { name: "Adresse git du marketplace" });
+  const address = screen.getByRole("textbox", { name: "Adresse git de la source" });
   expect(address).toHaveValue(SUGGESTED_MARKETPLACE);
   expect(screen.getByText(/C’est une suggestion/)).toBeVisible();
   // Modifiable : on peut la remplacer.
@@ -146,7 +146,7 @@ it("marketplace ajouté : le catalogue s’affiche, les modules cochés sont imp
     { id: "ancien", name: "Ancien", blocked: "Demande une version plus récente d’Alfred." },
   ]);
   await createSpace(user);
-  await user.click(screen.getByRole("button", { name: "Ajouter le marketplace" }));
+  await user.click(screen.getByRole("button", { name: "Ajouter la source" }));
 
   const list = await screen.findByRole("group", { name: "Modules proposés" });
   expect(backend.lastCall("marketplace.add")).toEqual({ url: SUGGESTED_MARKETPLACE });

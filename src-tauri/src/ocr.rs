@@ -4,8 +4,8 @@
 //!
 //! **Modèle** : deux dépôts officiels de PaddlePaddle sur Hugging Face (`PP-OCRv6_small_det_onnx`,
 //! `PP-OCRv6_small_rec_onnx`, Apache 2.0), 31 Mo en tout, téléchargés comme les autres modèles d’Alfred
-//! (`model_files.rs` : même source, même cache, même vérification) avec l’accord de l’utilisateur, dans Réglages →
-//! Général. Le dictionnaire des caractères est lu dans `inference.yml` du modèle de reconnaissance.
+//! (`model_files.rs` : même source, même cache, même vérification) avec l’accord de l’utilisateur, dans Réglages ›
+//! Modèles. Le dictionnaire des caractères est lu dans `inference.yml` du modèle de reconnaissance.
 //!
 //! **Choix mesurés** (M5 Pro, facture A4 à 200 ppp) : small lit aussi bien que medium (139 Mo) et 4,7 fois plus
 //! vite (0,24 s contre 1,1 s). Le processeur va plus vite que CoreML (0,24 s contre 0,3 à 0,6 s ; 1,1 s contre 3,2 s
@@ -59,7 +59,7 @@ fn model_error(error: impl std::fmt::Display) -> AppError {
 
 pub fn missing_model() -> AppError {
     AppError::new(
-        "La lecture du texte des images (OCR) n’est pas encore installée : l’utilisateur télécharge son modèle dans Réglages → Général.",
+        "La lecture du texte des images (OCR) n’est pas encore installée : l’utilisateur télécharge son modèle dans Réglages › Modèles › Voir, entendre, chercher.",
     )
 }
 

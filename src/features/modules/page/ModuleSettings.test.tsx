@@ -483,7 +483,7 @@ it("Découvrir : l’ancien lien des marketplaces y mène, et « Ajouter une sou
   renderSettings();
   expect(await screen.findByRole("tab", { name: "Découvrir" })).toHaveAttribute("aria-selected", "true");
   await user.click((await screen.findAllByRole("button", { name: "Ajouter une source" }))[0] as HTMLElement);
-  expect(await screen.findByRole("dialog", { name: "Ajouter un marketplace" })).toBeInTheDocument();
+  expect(await screen.findByRole("dialog", { name: "Ajouter une source" })).toBeInTheDocument();
   expect(useModulesPage.getState().tab).toBe("catalog");
 });
 

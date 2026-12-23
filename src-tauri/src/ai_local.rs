@@ -1,6 +1,6 @@
 //! Modèles locaux des fonctionnalités d’IA, sous une seule forme : pour chaque fonctionnalité, les modèles proposés
 //! (taille, téléchargé ou non), celui qui sert, celui qui est choisi mais manque, et le téléchargement en cours.
-//! Réglages → « Modèles d’IA » n’en montre qu’un sélecteur par fonctionnalité.
+//! Réglages › Modèles n’en montre qu’un sélecteur par fonctionnalité.
 //!
 //! Rien n’est dupliqué : chaque commande passe par celles de la fonctionnalité (`semantic.*`, `ocr.*`,
 //! `decisions.*`, `vision.*`, `voice.whisper.*`, `voice.qwen.install`, `meetings.diarization.*`).

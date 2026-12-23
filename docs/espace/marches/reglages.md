@@ -10,7 +10,7 @@ Une page des Réglages : `Page` sans `width`, des `PageSection`, des `Toggle`, `
    `alfred place_page "Jenkins" --description "Préférences d’affichage des builds" --placement '{"kind":"settings"}' --module jenkins`
 3. Écris la migration d’une table clé-valeur `modules/<module>/migrations/<numéro suivant>_reglages.sql` (les numéros déjà pris : les noms de fichiers du dossier `migrations/`), puis le fichier `file`, d’après l’exemple.
 4. `alfred verify <module/page>` : `check`, capture, console. Corrige ce qu’il signale, puis relance `alfred verify`.
-5. `alfred plan --done` et ton compte rendu : où le trouver (« Réglages → Jenkins ») et la phrase `report` de `verify`.
+5. `alfred plan --done` et ton compte rendu : où le trouver (« Réglages › Modules › Jenkins, « Pages de ce module » ») et la phrase `report` de `verify`.
 
 ## Exemple complet
 
@@ -67,5 +67,5 @@ export default function ReglagesJenkins() {
 ## Pour aller plus loin
 
 - Une liste gérée (comptes, clés) dans une page des Réglages : `docs/alfred/sections/DESIGN-7.md`.
-- Les comptes d’un service ne sont pas un réglage : l’utilisateur les ajoute dans Réglages → Modules.
+- Les comptes d’un service ne sont pas un réglage : l’utilisateur les ajoute dans Réglages › Comptes.
 - Autre besoin : l’index d’AGENTS.md, section 2.

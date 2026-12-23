@@ -74,7 +74,7 @@ it("ne recharge rien quand l’espace annoncé est déjà celui affiché", async
 
 it("les écritures du menu disent l’espace affiché", async () => {
   await userPages.addPage("atlassian/jira", [{ page: "atlassian/jira", accounts: {} }]);
-  await userPages.addTab("atlassian/jira", { page: "atlassian/jira", accounts: {} });
+  await userPages.configure("atlassian/jira", { label: "Suivi" });
   const menu = calls.filter((call) => call.command.startsWith("space.menu."));
   expect(menu.map((call) => call.args.space)).toEqual(["/espaces/taff", "/espaces/taff"]);
 });

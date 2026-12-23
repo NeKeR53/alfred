@@ -17,10 +17,7 @@ import { describe, expect, it } from "vitest";
 const ROOT = process.cwd();
 
 /** Tableaux que socle-ui ne sait pas encore coller aux bords, par fichier, avec la raison. */
-const HORS_DESIGN: Record<string, string> = {
-  "src/features/modules/page/InstalledTab.tsx":
-    "ListPage sans appelant aujourd’hui (`useModulesTab`) : sa zone n’est pas connue",
-};
+const HORS_DESIGN: Record<string, string> = {};
 
 /** ListPage qui touchent les bords : sous le TopBarActionsProvider d’AppShell (D-608). */
 const LIST_PAGES_AT_EDGE: Record<string, string> = {

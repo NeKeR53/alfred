@@ -107,7 +107,7 @@ async fn chaque_authentification_valide_accordee_sans_fuite() {
 
     // OAuth 2 (PKCE) : la page reçoit une consigne, l’utilisateur se connecte chez le fournisseur, puis la page passe.
     let not_connected = page.request("portail", json!({ "path": "/protege" })).await.unwrap_err();
-    assert!(not_connected.contains("Se connecter"), "{not_connected}");
+    assert!(not_connected.contains("Réglages › Comptes"), "{not_connected}");
     let started = desk.invoke("clients.connect", json!({ "id": "portail" })).await;
     let authorization = query_of(started["authorizationUrl"].as_str().unwrap());
     assert_eq!((authorization["client_id"].as_str(), authorization["code_challenge_method"].as_str()), (REMOTE_CLIENT_ID, "S256"));

@@ -68,7 +68,7 @@ const POLITE: &[&str] = &[
 ];
 
 /// Mots d’une phrase, sans accents, ponctuation ni majuscules.
-pub(super) fn plain(text: &str) -> Vec<String> {
+pub(crate) fn plain(text: &str) -> Vec<String> {
     let fold = |c: char| match c {
         'à' | 'á' | 'â' | 'ä' | 'ã' => 'a',
         'è' | 'é' | 'ê' | 'ë' => 'e',
@@ -81,6 +81,20 @@ pub(super) fn plain(text: &str) -> Vec<String> {
     };
     let text: String = text.to_lowercase().chars().filter(|c| !('\u{300}'..='\u{36f}').contains(c)).map(fold).collect();
     text.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).map(str::to_string).collect()
+}
+
+/// Une lettre d’écart au plus : la transcription écrit parfois un nom de travers.
+pub(crate) fn close(a: &str, b: &str) -> bool {
+    if a == b {
+        return true;
+    }
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    if a.len().min(b.len()) < 5 || a.len().abs_diff(b.len()) > 1 {
+        return false;
+    }
+    let start = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let end = a[start..].iter().rev().zip(b[start..].iter().rev()).take_while(|(x, y)| x == y).count();
+    a.len().max(b.len()) - start - end <= 1
 }
 
 /// Toute la phrase est faite de `meant` et de `around`, avec au moins une expression de `meant`.
@@ -110,6 +124,11 @@ fn whole(text: &str, meant: &[&[&str]], around: &[&[&str]]) -> bool {
 /// « Oui », « envoie-le », « ok, envoie », « vas-y » : la phrase entière accorde l’action montrée.
 pub fn agrees(text: &str) -> bool {
     whole(text, &[GO], &[WITH, POLITE])
+}
+
+/// Toute la phrase dit l’une de ces expressions (sans accents ni majuscules), politesses comprises.
+pub(super) fn says(text: &str, meant: &[&str]) -> bool {
+    whole(text, &[meant], &[WITH, POLITE])
 }
 
 /// « Non », « annule », « non merci » : la phrase entière refuse.
@@ -209,6 +228,25 @@ fn spelled(text: &str) -> String {
         other => other.to_string(),
     };
     text.to_lowercase().split(|c: char| !c.is_alphanumeric()).map(said).collect::<Vec<_>>().join(" ")
+}
+
+/// Des ordres et des mots de salut : une majuscule en début de phrase n’en fait pas des noms.
+const ORDERS: &[&str] = &[
+    "montre", "affiche", "appelle", "ouvre", "ferme", "cherche", "trouve", "ecris", "lis", "dis", "demande", "prends", "note", "resume", "continue", "reviens",
+    "regarde", "ecoute", "coupe", "parle", "donne", "voila", "bonjour", "bonsoir", "salut",
+    "show", "call", "open", "close", "find", "write", "read", "tell", "ask", "give", "look", "hello", "hi", "hey",
+    "zeig", "zeige", "ruf", "offne", "schliess", "such", "frag", "sag", "gib", "hallo", "guten",
+    "muestra", "llama", "abre", "cierra", "busca", "pregunta", "escribe", "lee", "dime", "dame", "hola", "buenos",
+    "mostra", "chiama", "apri", "chiudi", "cerca", "chiedi", "scrivi", "leggi", "dimmi", "dammi", "ciao", "buongiorno",
+];
+
+/// Un mot de tous les jours : un accord, une réserve, un ordre. Jamais un nom de personne.
+pub(super) fn is_common(word: &str) -> bool {
+    let words = plain(word);
+    let known = |word: &String| {
+        [GO, WITH, POLITE, ACTS, FINE, RESERVES, MOVES, HOLDS, CANCEL, ORDERS].iter().flat_map(|list| list.iter()).any(|phrase| phrase.split(' ').any(|part| part == word))
+    };
+    !words.is_empty() && words.iter().any(known)
 }
 
 fn holds(words: &[String], lists: &[&[&str]]) -> bool {

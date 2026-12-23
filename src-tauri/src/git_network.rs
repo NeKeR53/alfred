@@ -539,7 +539,7 @@ pub(crate) fn explain(stderr: &str, action: &str, context: &Context) -> String {
     };
     if mentions(&["detected dubious ownership"]) {
         return format!(
-            "Git refuse le dossier du clone ({action}) : il appartient à un autre utilisateur du poste. Retirez puis rebranchez le marketplace."
+            "Git refuse le dossier du clone ({action}) : il appartient à un autre utilisateur du poste. Retirez puis rebranchez la source."
         );
     }
     if mentions(&["unable to create '"]) && mentions(&[".lock'"]) {
@@ -548,7 +548,7 @@ pub(crate) fn explain(stderr: &str, action: &str, context: &Context) -> String {
         );
     }
     if mentions(&["bad object", "is corrupt", "corrupt loose object", "not a git repository", "broken ref", "bad config"]) {
-        return format!("Le clone local est abîmé ({action}). Retirez puis rebranchez le marketplace pour le refaire.");
+        return format!("Le clone local est abîmé ({action}). Retirez puis rebranchez la source pour le refaire.");
     }
     if mentions(&["http code 407", "error: 407", "proxy authentication required"]) {
         return format!(

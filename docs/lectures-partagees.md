@@ -16,7 +16,7 @@ cache des `GET` dans le cœur avec relance des fonctions). Elles sont retirées 
 | **Alfred fermé** | **Rien.** Aucun rafraîchissement, aucune automatisation ; le magasin (en mémoire) est vide au lancement suivant, et chaque état est relu par son premier abonné. | |
 
 Un seul rafraîchissement par état et par jeu de paramètres, quel que soit le nombre d’abonnés. Les fenêtres ne
-relisent jamais le service elles-mêmes. Réglages → États montre ce qui tourne.
+relisent jamais le service elles-mêmes. La page Activité montre ce qui tourne.
 
 ## Ce qui est garanti, et ce qui ne l’est pas
 
@@ -165,7 +165,7 @@ champs rendus remplacent les anciens.
 Période minimale 10 s ; quatre lectures à la fois au plus ; 250 ms au moins entre deux départs ; après un échec, recul
 progressif (période × 2ⁿ, 30 minutes au plus), puis retour à la période après un succès. Chaque abonné lit l’état du
 dernier rafraîchissement avec la valeur (`refresh` : heure, dernière réussite, erreur, échecs, prochain passage ;
-`status` de `useAlfredState`). Un échec va au Journal. Réglages → États liste les cibles, leurs abonnés, leur politique
+`status` de `useAlfredState`). Un échec va au Journal. La page Activité liste les cibles, leurs abonnés, leur politique
 et leur dernier passage (lecture seule ; `/design check` : `SettingsPage` + `Table`, prévu par la spec).
 
 ### F6. Abonnés de toute sorte, et le déclencheur « un état change »
@@ -196,7 +196,7 @@ publier autre chose, le cœur appelle `states::feed` (sortie d’une fonction) ;
 - `src-tauri/src/states.rs` : le magasin (entités, états, paramètres, portée, fusion, annonces).
 - `src-tauri/src/state_refresh.rs` : abonnés, boucle du fournisseur, garde-fous, `states.overview`.
 - `src-tauri/src/automations.rs` : déclencheur `state`, `state_watchers`, `state_changed`.
-- `src/features/states/StatesSettings.tsx` : Réglages → États.
+- `src/features/states/store.ts` : ce que la page Activité montre des états.
 - `src-tauri/src/space.rs` : `entities`, `states` du manifeste ; `state`, `entity`, `param` des fonctions.
 - `src-tauri/src/functions.rs` : `call_in` range la sortie ; `declare_function` reçoit `state`, `entity`, `param`.
 - `src-tauri/src/module_events.rs` : `publish_internal`, événements `etat.` et `entite.`.

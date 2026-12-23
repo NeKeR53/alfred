@@ -7,7 +7,7 @@ Quand : « une fonction qui… », un calcul ou une action réutilisable, un scr
 2. `alfred declare_function --json -` : `module` (existant), `id` (minuscules et tirets), `description`, schémas `input` et `output`, `effect` (`read` ou `write`), `draft: true` pour une écriture qui ne crée ou ne modifie qu’un brouillon, au moins un test. Une lecture d’un service : `state` et `uses.clients` (`alfred guide service`). Un script : `runtime` (`bash`, `pwsh`, `python`).
 3. Écris le fichier rendu par `file` : `export default async function (input) { … }` en TypeScript ; un script lit l’entrée JSON sur stdin et écrit sa sortie JSON sur stdout.
 4. `alfred check --module <module>` : il lance les tests de lecture (`tests.failed`). Corrige jusqu’à ce qu’ils passent.
-5. Lecture seulement : essaie-la une fois avec `alfred run - <<'EOF'` … `return await api.<module>.<fonction>({…})` … `EOF`. Une écriture ne s’essaie pas : l’utilisateur la teste dans Réglages → Modules (« Tout vérifier »).
+5. Lecture seulement : essaie-la une fois avec `alfred run - <<'EOF'` … `return await api.<module>.<fonction>({…})` … `EOF`. Une écriture ne s’essaie pas : l’utilisateur la teste sur la page Création, dans la page du module (« Tester »).
 
 ## Exemple complet
 

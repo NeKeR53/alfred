@@ -681,7 +681,7 @@ fn declare(state: &AppState, args: &Value) -> AppResult<Value> {
     let mut manifest = space.module(&module)?;
     if manifest.read_only() {
         return Err(AppError::new(format!(
-            "Le module « {} » vient d’un marketplace : ses outils se règlent chez son auteur.",
+            "Le module « {} » vient d’une source : ses outils se règlent chez son auteur.",
             manifest.name
         )));
     }

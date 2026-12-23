@@ -790,7 +790,7 @@ impl ClientDef {
             }),
             None => self.instances.first().ok_or_else(|| {
                 AppError::new(format!(
-                    "Le service « {} » n’a aucun compte : en ajouter un dans Réglages → Modules, dans la fiche du module.",
+                    "Le service « {} » n’a aucun compte : en ajouter un dans Réglages › Comptes.",
                     self.label
                 ))
             }),
@@ -801,7 +801,7 @@ impl ClientDef {
     pub fn resolve_instance(&self, instance: &Instance) -> AppResult<Client> {
         let method = self.method(&instance.method).ok_or_else(|| {
             AppError::new(format!(
-                "L’instance « {} » du client « {} » utilise la méthode « {} », qui n’existe plus : en choisir une autre dans Réglages → Modules, dans la fiche du module.",
+                "L’instance « {} » du client « {} » utilise la méthode « {} », qui n’existe plus : en choisir une autre dans Réglages › Comptes.",
                 instance.display_label(),
                 self.label,
                 instance.method
@@ -989,13 +989,13 @@ fn resolve(space: &Space, module: &str, name: &str) -> AppResult<ClientDef> {
     if let Some(bound) = space.manifest()?.bindings.get(&need) {
         return load(space, bound)?.ok_or_else(|| {
             AppError::new(format!(
-                "La demande « {need} » est reliée au client « {bound} », qui n’existe plus. La relier à un autre service dans Réglages → Modules, dans la fiche du module."
+                "La demande « {need} » est reliée au client « {bound} », qui n’existe plus. La relier à un autre service dans Réglages › Modules, page du module, « Refaire la mise en route »."
             ))
         });
     }
     load(space, name)?.ok_or_else(|| {
         AppError::new(format!(
-            "Le client « {name} » n’existe pas dans cet espace de travail. Le configurer dans Réglages → Modules, ou y relier la demande « {need} » à un client existant."
+            "Le client « {name} » n’existe pas dans cet espace de travail. L’ajouter dans Réglages › Comptes, ou relier la demande « {need} » à un autre service dans Réglages › Modules, page du module, « Refaire la mise en route »."
         ))
     })
 }
@@ -1200,7 +1200,7 @@ pub fn ensure_trusted(state: &AppState, client: &Client) -> AppResult<()> {
         return Ok(());
     }
     Err(AppError::new(format!(
-        "Le client « {} » n’est pas validé dans son état actuel : l’agent le valide avec `validate_client`, ou l’utilisateur l’approuve dans Réglages → Modules.",
+        "Le client « {} » n’est pas validé dans son état actuel : l’agent le valide avec `validate_client`, ou l’utilisateur l’approuve dans Réglages › Comptes.",
         client.label
     )))
 }
@@ -1225,13 +1225,13 @@ fn trust_changes(stored: Option<&Value>, current: &Value) -> Vec<Value> {
 pub async fn secret_of(state: &Arc<AppState>, client: &Client) -> AppResult<(vault::Entry, Option<Value>)> {
     let id = client.auth.secret.as_deref().ok_or_else(|| {
         AppError::new(format!(
-            "Le service « {} » n’a pas de mot de passe ou de clé. Le choisir dans Réglages → Modules, dans la fiche du module.",
+            "Le service « {} » n’a pas de mot de passe ou de clé. Le choisir dans Réglages › Comptes.",
             client.label
         ))
     })?;
     let entry = vault::entry(state, id)?.ok_or_else(|| {
         AppError::new(format!(
-            "Le client « {} » attend l’entrée « {id} » du coffre, qui n’existe pas sur ce poste. La créer dans Réglages → Mots de passe et clés.",
+            "Le client « {} » attend l’entrée « {id} » du coffre, qui n’existe pas sur ce poste. La créer dans Réglages › Comptes.",
             client.label
         ))
     })?;
@@ -1260,7 +1260,7 @@ struct Credential {
 
 fn missing_secret(client: &Client) -> AppError {
     AppError::new(format!(
-        "Le mot de passe ou la clé du service « {} » n’est pas renseigné. Le saisir dans Réglages → Mots de passe et clés.",
+        "Le mot de passe ou la clé du service « {} » n’est pas renseigné. Le saisir dans Réglages › Comptes.",
         client.label
     ))
 }
@@ -4352,7 +4352,7 @@ mod tests {
         // Sans secret, la requête d’une page explique quoi faire.
         grant(&state, &subject, "jira-interne");
         let error = request(&state, &subject, "jira-interne", json!({ "path": "/x" })).await.unwrap_err();
-        assert!(error.message.contains("Mots de passe et clés"), "{}", error.message);
+        assert!(error.message.contains("Réglages › Comptes"), "{}", error.message);
 
         // Un module demande un client « jira » : sans liaison ni client de ce nom, la demande reste à relier.
         std::fs::create_dir_all(space.root.join("modules/crm")).unwrap();
@@ -4387,7 +4387,7 @@ mod tests {
         assert_eq!(client["usedBy"][0]["key"], json!("crm/jira"));
         let error = request(&state, &subject, "jira", json!({ "path": "/x" })).await.unwrap_err();
         assert!(
-            error.message.contains("Mots de passe et clés"),
+            error.message.contains("Réglages › Comptes"),
             "la liaison doit mener au client relié : {}",
             error.message
         );

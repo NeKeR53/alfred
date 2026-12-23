@@ -47,7 +47,7 @@ La conversation (`src/features/agent/`) est refaite avec les composants de chat 
 - Correction : Hors design → propose un sélecteur d'icône.
 
 ### mineur — Listes des réglages de modules
-- Où : `src/features/modules/ModuleUserPages.tsx` (15 `className`), `src/features/modules/lists.tsx` (6)
+- Où : `src/features/modules/lists.tsx` (6 `className`) ; `ModuleUserPages.tsx`, relevé aussi, est retiré depuis
 - Constat : liste à puces et paires libellé/valeur hors `Drawer`, faites du kit.
 - Correction : Hors design → propose.
 
