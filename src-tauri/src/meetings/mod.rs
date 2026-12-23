@@ -354,7 +354,6 @@ async fn finish(state: Arc<AppState>, id: String, live: Option<LiveVoices>) {
     if let Err(error) = db(&state).and_then(|db| identity::drop_prints(&db, &id)) {
         log::warn!("Réunion {id} : empreintes non effacées ({})", error.message);
     }
-    scrub::later(&state);
     activity().busy.remove(&id);
     set_status(&state, &id, "ready", None);
 }
@@ -1442,7 +1441,6 @@ fn delete(state: &AppState, id: &str) -> AppResult<Value> {
         return Err(AppError::new("Cette réunion est encore en cours de traitement : réessayez quand elle sera prête."));
     }
     store::delete(&*db(state)?, id)?;
-    scrub::later(state);
     crate::pill::hearing::forget(state, id);
     // Le son part à la corbeille du système, jamais définitivement.
     let folder = dir(state, id);
@@ -1638,7 +1636,6 @@ fn rename_voice(state: &AppState, voice: &str, name: &str) -> AppResult<Value> {
 fn forget_known_voice(state: &AppState, voice: &str) -> AppResult<Value> {
     let path = voice_clip_path(state, voice)?;
     store::forget_voice(&*db(state)?, voice)?;
-    scrub::later(state);
     crate::best_effort::remove_file(&path);
     live::emit(state, CHANGED, json!({ "voices": true }));
     voices_list(state)
@@ -2114,12 +2111,10 @@ pub fn start(state: Arc<AppState>) {
         let state3 = state.clone();
         let erased = tokio::task::spawn_blocking(move || identity::erase_old_prints(&*db(&state3)?)).await;
         match erased {
-            Ok(Ok(Some(count))) if count > 0 => log::info!("Réunions d’avant : {count} empreintes de voix retirées ; les voix gardées exprès restent. Le fichier de la base reste à nettoyer"),
+            Ok(Ok(Some(count))) if count > 0 => log::info!("Réunions d’avant : {count} empreintes de voix retirées ; les voix gardées exprès restent. Leurs dernières traces quittent le fichier de la base au prochain démarrage"),
             Ok(Err(error)) => log::warn!("Réunions d’avant : empreintes non effacées, Alfred réessaiera au prochain démarrage ({})", error.message),
             _ => {}
         }
-        // Aussi ce qu’un lancement d’avant n’a pas fini.
-        scrub::later(&state);
     });
 }
 

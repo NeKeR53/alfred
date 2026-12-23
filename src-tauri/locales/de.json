@@ -835,6 +835,7 @@
   "Identifiant OpenCode invalide.": "Ungültige OpenCode-Kennung.",
   "Identifiant refusé : « {id} ».": "Kennung abgelehnt: „{id}“.",
   "Identifiants d’application": "Anwendungs-Zugangsdaten",
+  "Il n’y a pas assez de place sur le disque.": "Auf der Festplatte ist nicht genug Platz.",
   "il ne répond pas après {0} s": "keine Antwort nach {0} s",
   "Image « {reference} » : donne son chemin complet.": "Bild „{reference}“: gib den vollständigen Pfad an.",
   "Image illisible.": "Bild unlesbar.",

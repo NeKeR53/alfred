@@ -3209,12 +3209,12 @@ Demande d’Alexandre (2026-12-23) : voir que la réunion est écoutée, lire ce
   réunion s’efface à la fin du traitement ; elle se recalcule depuis le son si l’utilisateur garde la voix plus tard.
 - **« Oublier Paul »** efface la voix gardée, son extrait et ses empreintes dans toutes les réunions. Les noms écrits restent.
 - **Les empreintes des anciennes réunions** s’effacent une fois, en arrière-plan, au démarrage. Les voix gardées restent.
-- **Une empreinte effacée quitte aussi le fichier de la base** (`meetings/scrub.rs`, `app_db_rewrite.rs`). SQLite en laisse
-  des copies dans la place libre. Chaque effacement marque donc le fichier à nettoyer. En arrière-plan, `VACUUM INTO` écrit
-  une copie propre à côté, puis elle prend la place de la base, si rien n’a été écrit entre-temps. Aucune écriture n’attend
-  la copie. Mesuré sur un Mac : 0,1 s pour 25 Mo, 0,4 s pour 270 Mo, 1,5 s pour 1 Go ; l’échange retient Alfred 1, 2 et
-  13 ms (8, 12 et 44 ms sur un Mac chargé). Base occupée : cinq essais, puis le démarrage suivant. Disque plein ou Alfred fermé : le démarrage
-  suivant. Rien n’est marqué fait avant la fin. Les copies de sauvegarde (`sauvegardes`, sept jours) ne changent pas.
+- **Une empreinte effacée quitte le fichier de la base au démarrage suivant** (`meetings/scrub.rs`). SQLite en laisse des
+  copies dans la place libre. Chaque effacement pose donc une marque. Au démarrage, si la marque est là, Alfred nettoie sa
+  base sur place (`VACUUM`, puis journal vidé) avant de l’ouvrir. La fenêtre se montre sans attendre ; ses commandes
+  attendent (`startup::state`). Base prise par un autre programme, place insuffisante, coupure : rien ne change, et le démarrage
+  d’après recommence. La base n’est jamais remplacée par un autre fichier : un programme qui y écrirait alors l’abîmerait.
+  Les copies de sauvegarde (`sauvegardes`, sept au plus) ne changent pas.
 - **Ce que l’utilisateur dit à Alfred n’entre pas dans la transcription.** La visio l’entend quand même, sauf micro coupé
   chez elle. Un extrait réécouté peut aussi s’entendre dans la visio ; Alfred ne l’écrit pas deux fois.
 - **Outils**, les mêmes pour Claude Code, Codex et OpenCode : `meeting_show`, `meeting_voices`, `meeting_name`, `meeting_join`,

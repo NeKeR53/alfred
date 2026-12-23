@@ -835,6 +835,7 @@
   "Identifiant OpenCode invalide.": "Identificador de OpenCode no válido.",
   "Identifiant refusé : « {id} ».": "Identificador rechazado: «{id}».",
   "Identifiants d’application": "Credenciales de aplicación",
+  "Il n’y a pas assez de place sur le disque.": "No hay suficiente espacio en el disco.",
   "il ne répond pas après {0} s": "no responde después de {0} s",
   "Image « {reference} » : donne son chemin complet.": "Imagen «{reference}»: indica su ruta completa.",
   "Image illisible.": "Imagen ilegible.",
