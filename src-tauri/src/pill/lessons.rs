@@ -580,12 +580,16 @@ mod tests {
                 // L’agent traite la demande sans parler de la question : Laya l’apprend.
                 pill.carried(text, "alfred");
                 pill.sorted(text, true);
-                assert_eq!(pill.lessons, [Lesson { text: text.into(), gesture: Gesture::Other, source: Source::Alfred }]);
+                // « Dernier » est aussi un rang de la carte, « mail » un mot de son titre : rien n’est appris.
+                let screen = Screen { question: question.clone(), front: None };
+                let other = Lesson { text: text.into(), gesture: Gesture::Other, source: Source::Alfred };
+                assert_eq!(pill.lessons, if gestures::names_something(text, &screen) { vec![] } else { vec![other] });
                 assert!(pill.unclear.is_empty());
             }
         }
         let rule = sent_as_new(&mut old(days("q")), NEW, None).unwrap();
         assert!(rule.contains("1. Mardi ; 2. Jeudi") && rule.contains("`choisir` ou `repondre`") && rule.contains("Mails, posée le "), "{rule}");
+        assert!(!gestures::names_something("change la date de ma réunion de demain", &Screen { question: days("q"), front: None }));
         // Laya est sûre que c’est autre chose : rien à demander.
         let mut pill = old(days("q"));
         let other = Heard::of(Gesture::Other, Act::Words, "q", None);
@@ -637,13 +641,15 @@ mod tests {
         let unclear = pill.unclear[0].clone();
         let (effect, _) = pill.answered_behind(&unclear, Some(Gesture::Other), None, false).unwrap();
         assert!(effect == Effect::None && pill.queue.len() == 1);
-        // Un accord lance l’action préparée, avec son « Annuler ».
-        let mut pill = old(with_run(mails("q", "c7"), "item:b"));
+        // Un accord lance l’action préparée du bouton, comme un clic.
+        let send = asked("q", "c7", json!({ "question": "J’envoie ?", "actions": [{ "label": "Envoyer", "primary": true }, "Plus tard"] }));
+        let mut pill = old(with_run(send, "action:1"));
         sent_as_new(&mut pill, "mouais, ça ira comme ça", None);
         let unclear = pill.unclear[0].clone();
         for mine in [false, true] {
             let mut pill = Pill { queue: pill.queue.clone(), ..Pill::default() };
-            assert_eq!(pill.answered_behind(&unclear, Some(Gesture::Agree), None, mine).unwrap().0, Effect::Delay { id: "q".into() });
+            let effect = pill.answered_behind(&unclear, Some(Gesture::Agree), None, mine).unwrap().0;
+            assert!(matches!(&effect, Effect::Run { answer: Answer::Action { id, .. }, .. } if id == "1"), "{mine} : {effect:?}");
         }
     }
 
@@ -682,7 +688,7 @@ mod tests {
     fn an_old_permission_card_lets_a_request_go() {
         let mut card = days("q");
         card.choices.clear();
-        card.approval = serde_json::from_value(json!({ "id": "a", "options": [{ "id": "ok", "label": "Autoriser", "kind": "allow" }, { "id": "no", "label": "Refuser", "kind": "deny" }] })).unwrap();
+        card.approval = serde_json::from_value(json!({ "id": "a", "detail": "git push", "options": [{ "id": "ok", "label": "Autoriser", "kind": "allow" }, { "id": "no", "label": "Refuser", "kind": "deny" }] })).unwrap();
         let mut pill = facing(card.clone(), None);
         assert!(pill.route(NEW) == Effect::None && matches!(pill.phase, Phase::Reply { .. }));
         assert_eq!(sent_as_new(&mut old(card.clone()), NEW, None), None);

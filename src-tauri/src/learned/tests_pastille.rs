@@ -437,13 +437,13 @@ async fn a_broken_reading_is_said_in_the_line() {
 async fn words_said_before_an_old_question_are_routed_then_sorted_by_the_agent() {
     for (provider, routed) in [("claude", true), ("codex", true), ("opencode", true), ("claude", false)] {
         let (state, _dir) = if routed { with_agents() } else { agents_only() };
-        let card = json!({ "id": "mails", "name": "Mails", "mission": "Lit, trie et rédige mes mails.", "instructions": "Lis.", "skills": [], "provider": provider });
+        let card = json!({ "id": "mails", "name": "Mails", "mission": "Lit, trie et rédige mes mails.", "instructions": "Lis.", "skills": [], "provider": provider, "existing": true });
         crate::agent_roster::save_by_user(&state, &card).unwrap();
         if routed {
             teach(&state);
             fit(&state, pastille::ID).unwrap();
         }
-        for (text, gesture) in [("Lis mon dernier mail", None), ("Pour les mails : la deuxième", Some(json!({ "gesture": "choisir", "target": "2" })))] {
+        for (text, gesture) in [("Lis les mails de Paul", None), ("Pour les mails : la deuxième", Some(json!({ "gesture": "choisir", "target": "2" })))] {
             let id = format!("vieille-{provider}-{routed}-{}", gesture.is_some());
             let asker = format!("fil-{id}");
             let args = json!({ "question": "Quel jour ?", "choices": ["Mardi", "Jeudi"] });

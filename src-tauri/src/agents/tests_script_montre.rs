@@ -242,10 +242,12 @@ return {};";
         }
     }
     let content = |title: &str| told.iter().find(|line| line["title"] == title).unwrap_or_else(|| panic!("{title} : {told:?}"))["content"].as_str();
-    for title in ["Mail joint", "Mail long"] {
-        let known = crate::pill::announced_content(content(title).expect("un contenu")).unwrap();
-        assert_eq!(body(&known, 0), BODY.trim(), "{title}");
-    }
+    // Une annonce par travail (AP-116) : le second contenu est derrière le même « Ouvrir », ou derrière le sien si la
+    // première nouvelle a quitté la pastille entre-temps (elle est commune à tous les essais).
+    assert!(content("Mail joint").is_some(), "{told:?}");
+    let opened: Vec<Question> = told.iter().filter_map(|line| line["content"].as_str()).map(|id| crate::pill::announced_content(id).unwrap()).collect();
+    let bodies: Vec<&str> = opened.iter().flat_map(|known| (0..known.items.len()).map(|item| body(known, item))).collect();
+    assert_eq!(bodies, [BODY.trim(), BODY.trim()], "les deux contenus, entiers");
     assert_eq!(content("Relevé fait"), None, "un fait court mène au fil");
 }
 

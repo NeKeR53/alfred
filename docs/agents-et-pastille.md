@@ -3299,6 +3299,9 @@ question à l’écran prenait ses mots, même posée la veille.
 - **Laya apprend** (AP-112) : le geste dit par l’agent, ou « autre » quand il a traité la demande. Des mots qui nomment un choix de la
   carte n’apprennent rien sans son geste.
 - **Une vieille carte d’autorisation** garde ses phrases exactes ; les autres mots partent.
+- **Mesuré sur le Mac** (2026-12-23). Vraie Laya : sur 10 demandes, aucune lue comme une réponse ; « montre-moi mon dernier mail »
+  est lue « voir », donc le modèle tranche. Vrai Claude Code (Haiku) : 5 phrases sur 5 bien triées. À la main : `tests_golden.rs`
+  (`laya_reads_the_gestures`), `tests_montre_reel.rs` (`…_sorts_before_an_old_question`).
 - Une réponse par bouton ou dans le fil ne change pas. Aucune liste de mots-clés nouvelle. Aucun visuel nouveau.
 
 ### AP-118. Un dossier de la fiche est déjà un accord
