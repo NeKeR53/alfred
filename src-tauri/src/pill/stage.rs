@@ -197,6 +197,10 @@ pub fn show(app: &AppHandle) {
         return;
     };
     put(&window, &bar, true);
+    // Refermée pendant cette lecture : personne ne la cachait, elle n’était pas encore à l’écran.
+    if !super::wants_window() {
+        return hide(app);
+    }
     if !WATCHED.swap(true, Ordering::Relaxed) {
         let app = app.clone();
         super::background(async move { watch(app).await });
