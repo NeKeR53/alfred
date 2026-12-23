@@ -109,6 +109,7 @@ fn trials(outside: &Path) -> Vec<(&'static str, Value, &'static str)> {
         ("agent_examples", json!({ "agent": "autre", "examples": ["Un", "Deux", "Trois", "Quatre", "Cinq", "Six", "Sept", "Huit"] }), ""),
         ("fresh_start", json!({ "reason": "Nouveau sujet" }), ""),
         ("ask_user", json!({ "question": "Envoyer ?", "choices": ["Oui", "Non"] }), ""),
+        ("pill_gesture", json!({ "gesture": "accord" }), "n’attend un geste"),
         ("say", json!({ "text": "C’est fait." }), ""),
         ("meeting_reply", json!({ "question": "Quand ?", "answer": "Lundi." }), ""),
         ("activity_start", json!({ "label": "Je range", "kind": "working" }), ""),

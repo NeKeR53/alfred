@@ -29,6 +29,7 @@ pub(crate) mod consent;
 mod face;
 mod gestures;
 pub mod hearing;
+pub mod lessons;
 mod prepared;
 pub mod icon;
 pub mod live;
@@ -253,6 +254,14 @@ pub struct Pill {
     awaited: Option<(String, Option<String>)>,
     /// Accord annulable en attente de son délai : identifiant (celui de la question), réponse à envoyer.
     pending_undo: Option<(String, Question, Answer)>,
+    /// Mots que Laya n’a pas compris : l’agent dira le geste qu’ils voulaient (AP-112, `lessons.rs`).
+    unclear: Vec<lessons::Unclear>,
+    /// Questions revenues à l’écran par un geste de l’agent : la fin de son tour ne les retire pas.
+    taken_back: HashSet<String>,
+    /// Le dernier geste de Laya : les mots suivants peuvent le corriger.
+    made: Option<lessons::Made>,
+    /// Phrases à apprendre.
+    lessons: Vec<lessons::Lesson>,
     /// Une dictée finie se transcrit : ses mots peuvent encore retenir l’accord qui attend (AP-111).
     transcribing: bool,
 }
@@ -849,14 +858,25 @@ impl Pill {
             return self.answer(&question, Answer::Change { item, text });
         }
         if let Some(screen) = self.screen() {
-            let act = match gestures::ruled(&text, &screen) {
-                Act::Words => heard.filter(|heard| heard.holds_for(&screen)).map_or(Act::Words, |heard| heard.act.clone()),
-                ruled => ruled,
+            let heard = heard.filter(|heard| heard.holds_for(&screen));
+            let (act, read) = match (gestures::ruled(&text, &screen), heard) {
+                (Act::Words, Some(heard)) => (heard.act.clone(), Some(heard.gesture)),
+                (ruled, _) => (ruled, None),
             };
+            self.corrected(&text, gestures::gesture_of(&act));
+            if let Some(gesture) = read {
+                self.made(&screen, &text, gesture);
+            }
             return self.act(&screen.question.id, act, text);
         }
         if let Some((question, approval)) = self.shown().and_then(|question| Some((question.clone(), question.approval.clone()?))) {
             return self.spoken_approval(&question, &approval, &text);
+        }
+        // « Non, pas ça », juste après un geste de Laya : l’agent qui avait demandé répare.
+        if let Some(made) = self.corrected(&text, None) {
+            self.phase = Phase::Thinking;
+            let said = questions::Said { words: Some(text.clone()), mockup: None };
+            return Effect::Send { conversation: Some(made.conversation()), text: made.complaint(&text), question: None, contexts: vec![pill_context()], said };
         }
         self.phase = Phase::Thinking;
         self.asked = Some(text.clone()).filter(|text| text.chars().count() <= questions::MAX_QUESTION && !text.contains('\n'));
@@ -905,7 +925,15 @@ impl Pill {
             Act::Decline(item) => self.answer_shown(question, Answer::Decline(item)),
             Act::Change { item, text } => self.answer_shown(question, Answer::Change { item, text }),
             Act::Answer(answer) => self.answer_shown(question, answer),
-            Act::Words => self.answer_shown(question, Answer::Words(text)),
+            Act::Words => {
+                let screen = self.screen().filter(|screen| screen.question.automation.is_none() && gestures::is_short(&text));
+                let asks = screen.map(|screen| self.unclear(&screen, &text));
+                let mut effect = self.answer_shown(question, Answer::Words(text));
+                if let Effect::Send { contexts, .. } = &mut effect {
+                    contexts.extend(asks);
+                }
+                effect
+            }
         }
     }
 
@@ -1003,7 +1031,9 @@ impl Pill {
 
     /// L’action préparée est faite : la question part, et Alfred le dit.
     fn ran(&mut self, question: &Question, answer: &Answer) {
-        self.delivered(&question.id, false);
+        self.answering.remove(&question.id);
+        self.queue.retain(|asked| asked.id != question.id);
+        self.awaited.take_if(|(id, _)| *id == question.id);
         self.done = Some(Done { id: question.id.clone(), text: questions::done_text(question, answer) });
         if self.phase == Phase::Thinking {
             self.phase = Phase::Closed;
@@ -1064,6 +1094,7 @@ impl Pill {
     pub fn undo(&mut self, id: &str) -> Effect {
         match self.pending_undo.take() {
             Some((pending, question, Answer::Approve(item))) if pending == id => {
+                self.undone(&question.id);
                 self.answering.remove(&question.id);
                 self.answer(&question.id, Answer::Decline(item))
             }
@@ -1171,7 +1202,7 @@ impl Pill {
 
     /// L’envoi a échoué : la question revient, la panne est dite.
     pub fn failed(&mut self, generation: u64, question: Option<&str>, message: &str, conversation: Option<String>) {
-        if let Some(question) = question {
+        if let Some(question) = question.filter(|question| !self.taken_back.remove(*question)) {
             self.answering.remove(question);
             self.card_hidden = false;
             // La feuille revient, et Alfred dit pourquoi.
@@ -1192,6 +1223,10 @@ impl Pill {
     /// La réponse est arrivée chez l’agent : la question part. `finished` : il a fini ; le geste d’une action irréversible,
     /// accordée et faite, se joue maintenant.
     pub fn delivered(&mut self, question: &str, finished: bool) {
+        if self.taken_back.remove(question) {
+            return;
+        }
+        self.unclear.retain(|known| !known.is_for(question));
         self.answering.remove(question);
         if let Some(text) = self.awaited.take_if(|(id, _)| id == question).filter(|_| finished).map(|(_, text)| text) {
             self.done = Some(Done { id: question.to_string(), text });
@@ -1810,6 +1845,7 @@ fn send_dictation(state: &Arc<AppState>) {
             Ok(text) => {
                 let heard = gestures::understand(&state, &text).await;
                 let (mut effect, newer) = pill().route_said(&text, heard.as_ref(), generation);
+                lessons::learn_later(&state);
                 voice_request(&mut effect);
                 match effect {
                     // La réponse de ces mots-là viendra en compte rendu, quand la pastille sera libre.
@@ -2445,6 +2481,7 @@ async fn live_request(state: &Arc<AppState>, text: &str) -> AppResult<Option<Str
         }
         effect
     };
+    lessons::learn_later(state);
     let (conversation, text, question, mut contexts, said) = match effect {
         Effect::Send { conversation, text, question, contexts, said } => (conversation, text, question, contexts, said),
         // L’action préparée est faite, ou ne l’est pas : Alfred le dit, et l’agent reprend la main s’il le faut.
@@ -2485,7 +2522,10 @@ async fn live_request(state: &Arc<AppState>, text: &str) -> AppResult<Option<Str
         Ok(answer) => answer,
         Err(error) => {
             if let Some(question) = &question {
-                pill().release(question);
+                let mut pill = pill();
+                if !pill.taken_back.remove(question) {
+                    pill.release(question);
+                }
             }
             publish(state, false);
             return Err(error);
@@ -2870,6 +2910,7 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
             let text: String = arg(args, "text")?;
             let heard = gestures::understand(state, &text).await;
             let mut effect = pill().route_heard(&text, heard.as_ref());
+            lessons::learn_later(state);
             // Tapée, la demande n’est dite que si le réglage le veut (Réglages › Voix, AP-11).
             if crate::voice::reply::reads_typed(state) {
                 voice_request(&mut effect);
@@ -2927,7 +2968,9 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
         }
         "pill.undo" => {
             let id: String = arg(args, "id")?;
-            pill().undo(&id)
+            let effect = pill().undo(&id);
+            lessons::learn_later(state);
+            effect
         }
         "pill.open" => {
             let conversation = match opt_arg::<String>(args, "conversation")? {

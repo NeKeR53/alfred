@@ -98,7 +98,7 @@ pub fn definition(state: &AppState, id: &str) -> AppResult<Definition> {
     Err(AppError::new(format!("Aucune décision apprise « {id} » : `alfred learned_decisions` les liste.")))
 }
 
-fn store(state: &AppState, id: &str) -> AppResult<Store> {
+pub(crate) fn store(state: &AppState, id: &str) -> AppResult<Store> {
     Store::open(&state.space()?.root, id)
 }
 

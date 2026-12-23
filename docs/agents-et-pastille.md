@@ -3102,6 +3102,22 @@ de temps ».
 - **« Annuler » reste.** 5 s pour une action réversible ; la pastille dit « Envoyer… », pas « Envoyé ». « Non », « attends »
   ou « annule », dits pendant ce temps, retiennent l’envoi ; il patiente tant que l’utilisateur parle.
 
+### AP-112. Les gestes s’apprennent des mots de l’utilisateur
+
+Demande d’Alexandre (2026-12-23) : « pas d’agent qui décide, sauf si Laya ne peut pas, et boucle d’apprentissage ».
+
+- **Laya n’est pas sûre.** Les mots partent à l’agent avec une courte consigne, la même pour Claude Code, Codex et OpenCode.
+  Elle ne nomme que les gestes possibles à l’écran. L’agent répond par `alfred pill_gesture <geste>` (`pill/lessons.rs`).
+- **Alfred fait le geste** : contenu suivant, autre contenu, fermeture, action préparée avec son « Annuler ». Sans action
+  préparée, l’agent agit lui-même. La question reste à l’écran après un geste de lecture.
+- **La phrase devient un exemple** de `pastille/geste` : même rangement, même poids et mêmes mesures que pour le choix de l’agent.
+  Si l’agent contredit Laya, l’exemple compte triple.
+- **Laya s’est trompée.** « Annuler », ou des mots qui commencent par « non », « attends », « pas ça » dans les 15 s : la première
+  phrase est corrigée. « Non, reviens » donne aussi le bon geste. Si l’action est déjà partie, l’agent qui avait demandé
+  reçoit la correction et répare.
+- **Jamais appris** : un accord avec une négation, une réserve, un moment ou un destinataire ; une phrase longue ; un contenu
+  montré. Alexandre ne corrige jamais lui-même.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -3177,6 +3193,7 @@ de temps ».
 71. AP-109 : les notifications montrent leur temps ; la cloche garde leurs boutons.
 72. AP-110 : la voix actionne ce qui est affiché.
 73. AP-111 : l’action préparée part dès l’accord.
+74. AP-112 : les gestes s’apprennent des mots de l’utilisateur.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
