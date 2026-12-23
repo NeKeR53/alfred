@@ -1,5 +1,5 @@
 /**
- * Le texte d’un mail reçu, rangé pour la lecture (AP-119) : des règles, aucun modèle, aucun résumé. Ce qui quitte le corps
+ * Le texte d’un mail reçu, rangé pour la lecture (AP-124) : des règles, aucun modèle, aucun résumé. Ce qui quitte le corps
  * va dans les messages cités ou sous « Signature et mentions » : rien ne se perd. Dans le doute, le texte reste en place.
  */
 import { personOf, plain } from "./people";

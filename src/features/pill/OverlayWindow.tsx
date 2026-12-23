@@ -1,5 +1,5 @@
 /**
- * Calque des contenus (AP-4, AP-90, AP-119) : plein écran, le système floute ce qui est derrière (effet natif de la
+ * Calque des contenus (AP-4, AP-90, AP-124) : plein écran, le système floute ce qui est derrière (effet natif de la
  * fenêtre). Rien à presser : le contenu se lit, l’utilisateur dit ou écrit la suite ; la vraie pastille reste, nette,
  * par-dessus. Un contenu a sa feuille ; une réponse à juger garde le mail d’origine sur une ligne ; une suite de textes a
  * sa liste à gauche ; une suite d’images passe en présentation (`reading/arrange.ts`).

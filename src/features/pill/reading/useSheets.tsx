@@ -1,4 +1,4 @@
-/** Les contenus d’un agent, en feuilles de la grande vue (`PreviewOverlay`, AP-119). */
+/** Les contenus d’un agent, en feuilles de la grande vue (`PreviewOverlay`, AP-124). */
 import { lazy, Suspense } from "react";
 import { DescriptionList, Link, type PreviewSheet, Stack, Text } from "socle-ui";
 import { useT } from "../../../i18n";

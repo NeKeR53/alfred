@@ -1,5 +1,5 @@
 /**
- * Le HTML d’un mail, en texte mis en forme (AP-119) : une lettre se lit comme les autres mails, avec les tailles et les
+ * Le HTML d’un mail, en texte mis en forme (AP-124) : une lettre se lit comme les autres mails, avec les tailles et les
  * couleurs d’Alfred. Rien ne se charge du réseau. L’original reste à portée, sous « Message d’origine ».
  */
 

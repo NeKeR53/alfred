@@ -1,4 +1,4 @@
-/** Le rangement d’un contenu pour la grande vue (AP-119) : rien ne se perd, un envoi reste mot pour mot. */
+/** Le rangement d’un contenu pour la grande vue (AP-124) : rien ne se perd, un envoi reste mot pour mot. */
 import { describe, expect, it } from "vitest";
 import type { PillShow } from "../api";
 import { arrangementOf, excerptOf, headOf, knownDomains, readingOf } from "./arrange";

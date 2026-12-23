@@ -1,5 +1,5 @@
 /**
- * Un contenu préparé par un agent, rangé pour la grande vue (AP-119). Un mail se reconnaît à ses champs (« De », « À »)
+ * Un contenu préparé par un agent, rangé pour la grande vue (AP-124). Un mail se reconnaît à ses champs (« De », « À »)
  * ou à sa petite ligne (« Paul Morel, 16:52 »). Un envoi garde son texte entier, signature comprise.
  */
 import type { SheetMessage, SheetPerson } from "socle-ui";

@@ -467,7 +467,7 @@ const REPLY = {
 const front = () =>
   [...document.querySelectorAll('[data-place="front"]')].map((sheet) => sheet.getAttribute("aria-label"));
 
-it("une réponse à juger est seule au centre ; le mail d’origine tient sur une ligne et s’ouvre à côté (AP-119)", async () => {
+it("une réponse à juger est seule au centre ; le mail d’origine tient sur une ligne et s’ouvre à côté (AP-124)", async () => {
   showContents([REPLY, LETTER], { together: true });
   render(<OverlayWindow />);
   const reply = await screen.findByRole("article", { name: "Re : Réunion de jeudi" });
@@ -483,7 +483,7 @@ it("une réponse à juger est seule au centre ; le mail d’origine tient sur un
   await waitFor(() => expect(answers().at(-1)).toEqual({ command: "pill.preview", args: { action: "close" } }));
 });
 
-it("un mail reçu dit qui et quand, et surligne les passages repris avec leur source (AP-119)", async () => {
+it("un mail reçu dit qui et quand, et surligne les passages repris avec leur source (AP-124)", async () => {
   showContents([LETTER]);
   render(<OverlayWindow />);
   const letter = await screen.findByRole("article", { name: "Réunion de jeudi" });
@@ -493,7 +493,7 @@ it("un mail reçu dit qui et quand, et surligne les passages repris avec leur so
   expect(within(letter).getByText(/Agenda/, { selector: "p" })).toBeInTheDocument();
 });
 
-it("18 mails : la liste à gauche, un seul lu en entier ; un clic ou une flèche change de mail (AP-119)", async () => {
+it("18 mails : la liste à gauche, un seul lu en entier ; un clic ou une flèche change de mail (AP-124)", async () => {
   const mails = Array.from({ length: 18 }, (_, index) => ({
     id: String(index + 1),
     title: `Mail ${index + 1}`,
@@ -554,7 +554,7 @@ it("une suite de 20 photos passe en présentation : « 1 / 20 », la bande des n
   );
 });
 
-it("trois contenus à lire ensemble restent côte à côte ; quatre passent en liste (AP-119)", async () => {
+it("trois contenus à lire ensemble restent côte à côte ; quatre passent en liste (AP-124)", async () => {
   const mail = (id: string) => ({ ...LETTER, id, show: { ...LETTER.show, label: `Mail ${id}` } });
   showContents([mail("1"), mail("2"), mail("3")], { together: true });
   const { unmount } = render(<OverlayWindow />);

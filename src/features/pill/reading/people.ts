@@ -1,4 +1,4 @@
-/** Qui écrit, à qui : les champs d’un contenu préparé par un agent, dans les cinq langues d’Alfred (AP-119). */
+/** Qui écrit, à qui : les champs d’un contenu préparé par un agent, dans les cinq langues d’Alfred (AP-124). */
 import type { SheetPerson } from "socle-ui";
 import type { PillShow } from "../api";
 
