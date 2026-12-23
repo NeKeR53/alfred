@@ -109,8 +109,10 @@ describe("conversations d’agent", () => {
 
     // Archiver depuis sa ligne de la liste, puis la retrouver dans les Réglages et la restaurer.
     const panel = await screen.findByLabelText("Suivi des conversations");
-    hoverRow(await within(panel).findByRole("row", { name: "Alfred" }));
-    fireEvent.click(await within(panel).findByRole("button", { name: "Archiver Alfred" }));
+    // Le fil archivé, « Factures » est devenue le fil d’Alfred à sa place : « Notes », plus ancienne, est la dernière.
+    const [line] = (await within(panel).findAllByRole("row", { name: "Alfred" })).slice(-1);
+    hoverRow(line);
+    fireEvent.click(await within(line).findByRole("button", { name: "Archiver Alfred" }));
     await waitFor(() => expect(database.c2.archived).toBe(true));
     const settings = renderSections(() => {
       const section = useArchivedSection();
