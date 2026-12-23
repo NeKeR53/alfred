@@ -580,6 +580,22 @@ function settle(): Promise<void> {
 }
 
 /**
+ * Mène les transitions CSS à leur fin. Un bouton passe d’un thème à l’autre en plus d’un dixième de seconde, et dans
+ * un cadre caché sa transition n’avance pas du tout : la mesure lisait une couleur intermédiaire et disait illisible un
+ * bouton qui se lit. Une couleur arrivée peut en lancer une autre chez un enfant qui en hérite : on recommence, avec
+ * une limite. Les animations d’une page (`@keyframes`), parfois sans fin, ne sont pas touchées.
+ */
+export function finishTransitions(doc: Document = document) {
+  for (let round = 0; round < 10; round += 1) {
+    const running = (doc.getAnimations?.() ?? []).filter(
+      (animation) => "transitionProperty" in animation && animation.playState !== "finished",
+    );
+    if (!running.length) return;
+    for (const transition of running) transition.finish();
+  }
+}
+
+/**
  * Fait dessiner toute la page le temps d’une mesure ou d’une capture, puis rend l’état d’avant. Une section de
  * socle-ui hors de l’écran n’est pas mise en page (`content-visibility: auto`, D-573) : dans un cadre invisible, toutes
  * le sont, et chacune comptait 240 px. L’examen trouvait de fausses bandes vides, et la capture les montrait.
@@ -611,6 +627,7 @@ export async function reviewPage(options: { themes?: ("light" | "dark")[] } = {}
     for (const theme of options.themes ?? []) {
       root.dataset.theme = theme;
       await settle();
+      finishTransitions();
       contrast.push({ theme, ...measureContrast() });
     }
   } finally {
