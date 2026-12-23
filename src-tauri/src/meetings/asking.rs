@@ -260,7 +260,7 @@ pub fn give(state: &AppState, id: &str, at: Moment, name: &str) -> AppResult<()>
         let before = identity::Before::read(&db, id)?;
         let voice = voice_of(&db, name)?;
         identity::name_moment(&db, id, at, name, voice.as_deref(), false)?;
-        naming::undoable(before);
+        naming::undoable(state, before);
     }
     changed(state, id);
     Ok(())

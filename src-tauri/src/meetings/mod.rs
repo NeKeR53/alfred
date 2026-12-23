@@ -1500,7 +1500,7 @@ fn name_speaker(state: &AppState, id: &str, speaker: i64, name: &str, remember: 
         identity::name_voice(&db, id, speaker, name, None)?.speaker.unwrap_or(speaker)
     };
     drop(db);
-    naming::undoable(before);
+    naming::undoable(state, before);
     changed(state, id);
     if remember && !name.is_empty() {
         // Le nom est donné quoi qu’il arrive ; sans empreinte ni modèle sur ce poste, la voix ne se garde pas.

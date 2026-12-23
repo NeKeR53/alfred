@@ -49,6 +49,8 @@ pub struct AppState {
     /// Session de délégué fermée à la demande d’une interface → cette interface : sa tâche y reprendra
     /// (`delegation::closing`). Propre à cette instance d’Alfred, jamais partagé avec une autre.
     pub delegate_closers: Mutex<HashMap<String, String>>,
+    /// Le dernier nom donné à une voix de réunion, tant qu’il s’annule (`meetings::naming`).
+    pub voice_undo: Mutex<Option<crate::meetings::identity::Before>>,
     /// Droit de créer des modules, demandé aux marketplaces ; jamais gardé d’un lancement à l’autre.
     pub creator: crate::creator_access::Access,
     /// Secret tiré à chaque lancement : il signe la clé qui ouvre le code d’un module à son seul cadre.
@@ -128,6 +130,7 @@ impl AppState {
             agent_tokens: Mutex::new(HashMap::new()),
             delegate_closers: Mutex::new(HashMap::new()),
             running: Mutex::new(HashMap::new()),
+            voice_undo: Mutex::new(None),
             creator: Default::default(),
             frame_secret: random_secret(),
             switches: AtomicU64::new(0),

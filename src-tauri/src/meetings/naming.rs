@@ -3,7 +3,7 @@
 //! Chaque geste agit tout de suite, puis s’annule : l’état d’avant ([`Before`]) reste en mémoire jusqu’au geste suivant.
 //! Garder la voix de quelqu’un demande un oui explicite ([`keep`]) : c’est une donnée biométrique.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -21,14 +21,12 @@ const RECENT_MS: u64 = 60_000;
 const CATCH_UP: Duration = Duration::from_secs(5);
 
 /// Le dernier geste, tant qu’il peut s’annuler.
-static LAST: Mutex<Option<Before>> = Mutex::new(None);
-
-fn last() -> std::sync::MutexGuard<'static, Option<Before>> {
-    LAST.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+fn last(state: &AppState) -> std::sync::MutexGuard<'_, Option<Before>> {
+    state.voice_undo.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-pub(super) fn undoable(before: Before) {
-    *last() = Some(before);
+pub(super) fn undoable(state: &AppState, before: Before) {
+    *last(state) = Some(before);
 }
 
 /// De qui l’on parle.
@@ -120,7 +118,7 @@ pub fn name(state: &AppState, id: &str, who: &Who, name: &str, remember: bool) -
             Who::At(at) => identity::name_moment(&db, id, moment(&db, id, *at)?, name, None, remember)?,
             Who::Last => identity::name_moment(&db, id, last_words(&db, id)?, name, None, remember)?,
         };
-        undoable(before);
+        undoable(state, before);
         named
     };
     changed(state, id);
@@ -183,7 +181,7 @@ fn join(state: &AppState, id: &str, a: i64, b: i64) -> AppResult<Value> {
         let db = db(state)?;
         let before = Before::read(&db, id)?;
         let kept = identity::join(&db, id, a, b)?;
-        undoable(before);
+        undoable(state, before);
         kept
     };
     changed(state, id);
@@ -203,7 +201,7 @@ fn correct(state: &AppState, id: &str, idx: i64, name: &str) -> AppResult<Value>
         let db = db(state)?;
         let before = Before::read(&db, id)?;
         let speaker = identity::name_passage(&db, id, idx, name)?;
-        undoable(before);
+        undoable(state, before);
         speaker
     };
     changed(state, id);
@@ -214,7 +212,7 @@ fn correct(state: &AppState, id: &str, idx: i64, name: &str) -> AppResult<Value>
 
 /// Annule le dernier nom, la dernière jonction ou la dernière correction de cette réunion.
 pub fn undo(state: &AppState, id: &str) -> AppResult<Value> {
-    let before = last().take_if(|before| before.meeting() == id).ok_or_else(|| AppError::new("Rien à annuler dans cette réunion."))?;
+    let before = last(state).take_if(|before| before.meeting() == id).ok_or_else(|| AppError::new("Rien à annuler dans cette réunion."))?;
     before.restore(&mut *db(state)?)?;
     changed(state, id);
     speakers(state, id)
