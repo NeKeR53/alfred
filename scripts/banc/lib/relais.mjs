@@ -8,22 +8,20 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 const PAUSE = "/tmp/alfred-mesure-en-cours";
-/** Mo de swap au-delà desquels le modèle attend. */
-const SWAP_MAX = 9000;
+const LIBRE_MIN = 10;
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function occupe() {
   if (existsSync(PAUSE)) return "une mesure d’une autre session";
   if (process.platform !== "darwin") return undefined;
-  const level = await run("sysctl", ["-n", "kern.memorystatus_vm_pressure_level"]).catch(() => undefined);
-  if (Number(level?.stdout) >= 4) return "la mémoire du poste";
+  // Part de mémoire libre selon le système : sous 10 %, tout le poste ralentit, le modèle aussi.
+  const libre = await run("sysctl", ["-n", "kern.memorystatus_level"]).catch(() => undefined);
+  if (Number(libre?.stdout) < LIBRE_MIN) return "la mémoire du poste";
   // La diarisation (`bench diar…`) se mesure en qualité, sur le processeur : le modèle ne la gêne pas.
   // Le modèle prend 13 Go. À côté de deux compilations Rust, un poste de 24 Go tient ; à côté de trois, il ne fait plus
   // que du swap. Le motif part du début de la ligne : sinon il trouve aussi le lanceur du banc.
   const rust = await run("pgrep", ["-f", "^[^ ]*rustc --crate-name alfred|^[^ ]*/alfred_lib-"]).catch(() => undefined);
   if ((rust?.stdout ?? "").trim().split("\n").filter(Boolean).length > 2) return "des compilations Rust";
-  const swap = await run("sysctl", ["-n", "vm.swapusage"]).catch(() => undefined);
-  if (Number(/used = ([\d.]+)M/.exec(swap?.stdout ?? "")?.[1]) > SWAP_MAX) return "la mémoire du poste";
   const bench = await run("pgrep", ["-fl", "^[^ ]*target/release/bench "]).catch(() => undefined);
   const autres = (bench?.stdout ?? "").split("\n").filter((ligne) => ligne && !/release\/bench diar/.test(ligne));
   return autres.length ? "un banc sur la carte graphique" : undefined;

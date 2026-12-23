@@ -668,6 +668,17 @@ mod tests {
         for (name, source) in crate::docs::EXAMPLES {
             let found: Vec<String> = check_source(source).into_iter().map(|found| format!("{:?} {}", found.line, found.message)).collect();
             assert!(found.is_empty(), "{name} : {found:#?}");
+            // Et aucune autre remarque de `check` : le modèle recopie ce qu’il lit.
+            let remarks = crate::design_lint::lint(source, crate::design_lint::Placement::Page);
+            assert!(remarks.is_empty(), "{name} : {remarks:#?}");
+            assert!(crate::page_recipes::problem(source).is_none(), "{name}");
+        }
+        // La page de la marche « page », et celle d’« autre-module ».
+        for (name, march) in crate::docs::MARCHES {
+            for page in march.split("```tsx\n").skip(1).filter_map(|rest| rest.split("\n```").next()) {
+                let remarks = crate::design_lint::lint(page, crate::design_lint::Placement::Page);
+                assert!(remarks.is_empty() || name == "vue", "{name} : {remarks:#?}");
+            }
         }
     }
 }

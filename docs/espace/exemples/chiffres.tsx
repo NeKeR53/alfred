@@ -48,7 +48,7 @@ export default function Chiffres() {
         </PageSection>
         <PageSection title="Factures payées" {...bloc}>
           <UnitGrid value={payees} total={ventes.length} label={`${payees} factures payées sur ${ventes.length}`}>
-            <b>{payees}</b> payées sur {ventes.length}
+            {payees} payées sur {ventes.length}
           </UnitGrid>
         </PageSection>
       </PageGrid>

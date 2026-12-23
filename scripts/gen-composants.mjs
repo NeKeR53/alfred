@@ -28,7 +28,8 @@ function help(symbol) {
     .replace(/\s+/g, " ")
     .replace(/\s*\((?:D|AP)-\d+[^)]*\)/g, "")
     .trim();
-  const sentence = /^.*?[.!?](?=\s|$)/.exec(text)?.[0] ?? text;
+  // « un « ? » : un signe entre guillemets ne finit pas la phrase.
+  const sentence = /^.*?[.!?](?=\s(?!»)|$)/.exec(text)?.[0] ?? text;
   return sentence.length > 150 ? `${sentence.slice(0, 147).trimEnd()}…` : sentence;
 }
 
