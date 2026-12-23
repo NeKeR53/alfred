@@ -9,8 +9,19 @@ use crate::error::AppError;
 use crate::i18n::{tr, translate};
 use crate::state::AppState;
 
+/// L’état d’Alfred. Au démarrage, la fenêtre peut parler avant que la base soit ouverte (`meetings::scrub`) : sa commande
+/// attend, au lieu d’échouer.
+pub async fn state(app: &AppHandle) -> Arc<AppState> {
+    loop {
+        if let Some(state) = app.try_state::<Arc<AppState>>() {
+            return state.inner().clone();
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
 /// Alfred ne peut pas s’ouvrir (disque plein, dossier sans droits) : il dit pourquoi, puis se ferme proprement.
-/// Appelée sur le fil principal, avant que la boucle d’événements tourne : la boîte de dialogue du système attend.
+/// Appelée sur le fil principal : la boîte de dialogue du système attend.
 pub fn give_up(app: &AppHandle, error: &AppError) -> ! {
     log::error!("Alfred n’a pas pu s’ouvrir : {error}");
     for (_, window) in app.webview_windows() {

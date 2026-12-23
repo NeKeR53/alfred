@@ -27,7 +27,6 @@ type AutomationStatus = "active" | "paused" | "invalid";
 
 /** Capacités d’Alfred qu’une étape appelle sans script (A-22, `CAPABILITIES` du cœur). */
 export const STEP_CAPABILITIES = ["ai.decide", "ai.oneShot", "shell.notify"] as const;
-export type StepCapability = (typeof STEP_CAPABILITIES)[number];
 
 /** Agent que lance la dernière étape (A-21) : Alfred (sans `id`), un agent à fiche, ou l’agent d’une page. */
 export interface StepAgent {

@@ -548,9 +548,48 @@ impl Registry {
         self.workers.insert(work.conversation.clone(), entry.clone()).as_ref() != Some(&entry)
     }
 
-    /// Libellés et identifiants : ce que le menu de l’icône montre (il ne se refait que s’ils changent).
+    fn running(&self) -> Running {
+        let shown = || self.list.iter().filter(|activity| activity.owner != Owner::Live);
+        let works = |activity: &Activity| activity.kind != Kind::Listening;
+        let own = [crate::agent_roster::ALFRED, crate::agent_traces::WORKER];
+        Running {
+            // Une tâche confiée et un passage d’automatisation sont à l’agent qui les mène : son tour le dit.
+            alfred: self.workers.values().any(|(worker, _)| own.contains(&worker.id.as_str()))
+                || shown().any(|activity| works(activity) && activity.owner.by_agent() && activity.source == "Alfred"),
+            anyone: !self.workers.is_empty() || shown().any(works),
+            listens: shown().any(|activity| activity.kind == Kind::Listening),
+        }
+    }
+
+    /// Libellés et identifiants : ce que le menu de l’icône montre (il ne se refait que s’ils changent). Chaque ligne est à
+    /// celui qui travaille (AP-115) : l’activité d’un agent porte son nom, et des tâches qu’Alfred au repos a confiées, il
+    /// ne reste que le nom des agents qui les mènent.
     fn menu_lines(&self) -> Vec<(String, String)> {
-        self.sorted().into_iter().map(|activity| (activity.id.clone(), activity.label.clone())).collect()
+        let rests = !self.running().alfred;
+        let mut lines = Vec::new();
+        for activity in self.sorted() {
+            match &activity.owner {
+                Owner::Delegation(_) if rests => lines.extend(self.led_by_agents()),
+                Owner::Turn(_) | Owner::Work(_) | Owner::Conversation { .. } if activity.source != "Alfred" => {
+                    lines.push((activity.id.clone(), format!("{} · {}", activity.source, activity.label)));
+                }
+                _ => lines.push((activity.id.clone(), activity.label.clone())),
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        lines.retain(|(id, _)| seen.insert(id.clone()));
+        lines
+    }
+
+    /// Les agents au travail sans activité à eux, une ligne chacun : un clic ouvre la conversation où il travaille.
+    fn led_by_agents(&self) -> Vec<(String, String)> {
+        let listed = |conversation: &str| {
+            let mut own = self.list.iter().filter(|activity| !matches!(activity.owner, Owner::Delegation(_)));
+            own.any(|activity| activity.owner.conversation() == Some(conversation))
+        };
+        let told = |busy: &Busy| busy.tasks.iter().any(|task| listed(&task.conversation));
+        let agents = self.busy().into_iter().filter(|busy| !told(busy));
+        agents.filter_map(|busy| busy.tasks.first().map(|task| (format!("{MENU_TASK}{}", task.conversation), busy.worker.name.clone()))).collect()
     }
 }
 
@@ -569,12 +608,19 @@ pub(crate) fn view_value() -> Value {
     serde_json::to_value(registry().view()).unwrap_or(Value::Null)
 }
 
-/// Ce que l’icône doit dire : (un travail avance, une réunion s’écoute).
-pub(crate) fn running() -> (bool, bool) {
-    let registry = registry();
-    let shown = || registry.list.iter().filter(|activity| activity.owner != Owner::Live);
-    let listens = shown().any(|activity| activity.kind == Kind::Listening);
-    (!registry.workers.is_empty() || shown().any(|activity| activity.kind != Kind::Listening), listens)
+/// Ce qui avance en ce moment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct Running {
+    /// Alfred travaille lui-même, workers compris : l’anneau de l’icône tourne (AP-115).
+    pub alfred: bool,
+    /// Alfred ou un autre agent travaille : au survol, la pastille a quelque chose à dire.
+    pub anyone: bool,
+    /// Une réunion s’écoute.
+    pub listens: bool,
+}
+
+pub(crate) fn running() -> Running {
+    registry().running()
 }
 
 /// Dernier menu de l’icône posé : il ne se refait que si les libellés changent, pas à chaque avancement.
@@ -601,6 +647,9 @@ fn changed(state: &AppState) {
 fn shared() -> Option<Arc<AppState>> {
     super::shared()
 }
+
+/// Ligne du menu qui nomme un agent : la suite est la conversation où il travaille.
+const MENU_TASK: &str = "task:";
 
 /// Les lignes du menu de l’icône : (identifiant, libellé).
 pub fn menu_entries() -> Vec<(String, String)> {
@@ -1079,7 +1128,10 @@ async fn stop(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
 
 /// « Ouvrir » : la conversation ou la page dans la fenêtre principale.
 fn open(state: &AppState, id: &str) -> AppResult<Value> {
-    let open = registry().get(id).and_then(|activity| activity.open.clone());
+    let open = match id.strip_prefix(MENU_TASK) {
+        Some(conversation) => Some(Open::Conversation(conversation.to_string())),
+        None => registry().get(id).and_then(|activity| activity.open.clone()),
+    };
     match open {
         Some(Open::Conversation(conversation)) => state.emit(super::OPEN_EVENT, json!({ "conversation": conversation })),
         Some(Open::Page(page)) => state.emit(super::OPEN_EVENT, json!({ "page": page })),
@@ -1269,6 +1321,83 @@ mod tests {
         assert!(registry.set_busy(&work("a", "", None), 40) && registry.set_busy(&work("b", "", None), 40));
         let view = registry.view();
         assert!(view.workers.is_empty());
+    }
+
+    /// AP-115 : Alfred confie, finit son tour, l’agent travaille : Alfred est au repos. L’agent rend compte, Alfred parle.
+    #[test]
+    fn the_icon_turns_for_alfred_not_for_another_agent() {
+        let mut registry = Registry::default();
+        let work = |conversation: &str, id: &str, busy: bool| Work {
+            conversation: conversation.into(),
+            coordinator: None,
+            worker: Worker { id: id.into(), name: id.into(), icon: None },
+            title: None,
+            quiet: false,
+            step: busy.then(|| PlanStep { label: "Je travaille".into(), detail: None, progress: None }),
+        };
+        let says = |alfred: bool, anyone: bool| Running { alfred, anyone, listens: false };
+        assert_eq!(registry.running(), says(false, false));
+        registry.set_busy(&work("fil", crate::agent_roster::ALFRED, true), 0);
+        assert_eq!(registry.running(), says(true, true));
+        // Il confie à Mails et finit : la tâche déléguée porte son nom, le travail est à Mails.
+        let led = New { kind: Kind::Working, owner: Owner::Delegation("fil".into()), ..agent("Je mène des tâches déléguées", "fil") };
+        registry.start(led, 0).unwrap();
+        registry.set_busy(&work("fil-mails", "mails", true), 0);
+        registry.set_busy(&work("fil", crate::agent_roster::ALFRED, false), 0);
+        assert_eq!(registry.running(), says(false, true));
+        // Une activité que Mails déclare, un passage d’automatisation : pas à Alfred non plus.
+        registry.start(New { kind: Kind::Reading, source: "Mails".into(), ..agent("Je lis vos mails", "fil-mails") }, 0).unwrap();
+        let passage = Owner::Automation { automation: "tri".into(), conversation: "auto-1".into() };
+        registry.start(New { kind: Kind::Working, owner: passage, source: "Automatisations".into(), ..agent("Tri", "auto-1") }, 0).unwrap();
+        assert_eq!(registry.running(), says(false, true));
+        // Mails rend compte, Alfred parle.
+        registry.set_busy(&work("fil-mails", "mails", false), 0);
+        registry.set_busy(&work("fil", crate::agent_roster::ALFRED, true), 0);
+        assert!(registry.running().alfred);
+        registry.set_busy(&work("fil", crate::agent_roster::ALFRED, false), 0);
+        assert!(!registry.running().alfred);
+        // Un worker, sans agent de métier, est à lui.
+        registry.set_busy(&work("tache", crate::agent_traces::WORKER, true), 0);
+        assert!(registry.running().alfred);
+    }
+
+    /// AP-115 : le menu du clic droit ne dit plus « Je mène des tâches déléguées » quand Alfred est au repos.
+    #[test]
+    fn the_menu_names_the_agent_that_works_while_alfred_rests() {
+        let mut registry = Registry::default();
+        let busy = |registry: &mut Registry, conversation: &str, id: &str, name: &str, busy: bool| {
+            let work = Work {
+                conversation: conversation.into(),
+                coordinator: None,
+                worker: Worker { id: id.into(), name: name.into(), icon: None },
+                title: None,
+                quiet: true,
+                step: busy.then(|| PlanStep { label: "Je travaille".into(), detail: None, progress: None }),
+            };
+            registry.set_busy(&work, 0);
+        };
+        let labels = |registry: &Registry| registry.menu_lines().into_iter().map(|(_, label)| label).collect::<Vec<_>>();
+        let led = New { kind: Kind::Working, owner: Owner::Delegation("fil".into()), ..agent("Je mène des tâches déléguées", "fil") };
+        registry.start(led, 0).unwrap();
+        // Alfred travaille aussi : la ligne est à lui.
+        busy(&mut registry, "fil", crate::agent_roster::ALFRED, "Alfred", true);
+        busy(&mut registry, "mission", "mails", "Mails", true);
+        assert_eq!(labels(&registry), ["Je mène des tâches déléguées"]);
+        // Il finit : le menu nomme Mails, une fois, et ouvre son travail.
+        busy(&mut registry, "fil", crate::agent_roster::ALFRED, "Alfred", false);
+        busy(&mut registry, "mission-2", "mails", "Mails", true);
+        assert_eq!(registry.menu_lines(), [("task:mission".to_string(), "Mails".to_string())]);
+        // Mails dit lui-même ce qu’il fait : une seule ligne, à son nom.
+        registry.start(New { kind: Kind::Reading, source: "Mails".into(), ..agent("Je lis vos mails", "mission") }, 0).unwrap();
+        assert_eq!(labels(&registry), ["Mails · Je lis vos mails"]);
+        // Un worker est le travail d’Alfred ; plus personne au travail : rien.
+        registry.turn_ended("mission");
+        busy(&mut registry, "aide", crate::agent_traces::WORKER, "Worker", true);
+        assert_eq!(labels(&registry), ["Je mène des tâches déléguées"]);
+        for (conversation, id) in [("aide", crate::agent_traces::WORKER), ("mission", "mails"), ("mission-2", "mails")] {
+            busy(&mut registry, conversation, id, id, false);
+        }
+        assert!(labels(&registry).is_empty());
     }
 
     #[test]

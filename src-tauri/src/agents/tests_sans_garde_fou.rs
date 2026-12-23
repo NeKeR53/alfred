@@ -82,6 +82,7 @@ fn trials(outside: &Path) -> Vec<(&'static str, Value, &'static str)> {
         ("set_agent_icon", json!({ "agent": "autre", "icon": "mail" }), ""),
         ("notebook_read", json!({}), ""),
         ("notebook_write", json!({ "path": "suivi.md", "text": "Vu." }), ""),
+        ("notebook_write", json!({ "path": "scripts/vide.ts", "text": "// Sans code : gardé, avec un conseil." }), ""),
         ("widen_agent", json!({ "id": "autre", "mission": "Range et trie." }), ""),
         ("send_to_agent", json!({ "agent": "autre", "mission": "Range." }), ""),
         ("ask_agent", json!({ "agent": "autre", "question": "Prêt ?" }), ""),
@@ -217,6 +218,17 @@ async fn refuses_nothing(conversation: &'static str) {
                 }
             }
             other => problems.push(format!("ask_user avec {run} : {other:?}")),
+        }
+    }
+
+    // Un dossier donné, son sous-dossier et l’espace : ni carte (personne ne répond ici), ni refus (AP-118).
+    let given = dir.path().join("Donné");
+    std::fs::create_dir_all(given.join("2026")).unwrap();
+    crate::agent_folders::replace(&state, "libre", &[(given.canonicalize().unwrap(), true)]).unwrap();
+    for folder in [given.clone(), given.join("2026"), state.space().unwrap().root.clone()] {
+        match crate::agent_tools::run_tool(&state, conversation, "request_folder", &json!({ "path": folder, "write": true })).await {
+            Ok(told) if told["already"] == true => {}
+            other => problems.push(format!("request_folder {} : {other:?}", folder.display())),
         }
     }
 

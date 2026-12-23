@@ -28,7 +28,7 @@ use crate::{app_db, git, git_network, transpile, update_policy};
 const SETTING: &str = "marketplaces";
 const CHANGELOG: &str = "CHANGELOG.md";
 
-const COMMANDS: [&str; 19] = [
+const COMMANDS: [&str; 18] = [
     "marketplace.rollback",
     "marketplace.list",
     "marketplace.add",
@@ -40,7 +40,6 @@ const COMMANDS: [&str; 19] = [
     "marketplace.update",
     "marketplace.updateAll",
     "marketplace.updatePlan",
-    "marketplace.publishPlan",
     "marketplace.pin",
     "marketplace.detach",
     "marketplace.allowEdits",
@@ -104,7 +103,7 @@ fn reach(command: &str, args: &Value) -> Reach {
         "marketplace.modules" => Reach::Read,
         "marketplace.updates" | "marketplace.suggestVersion" if !refresh => Reach::Read,
         "marketplace.updates" | "marketplace.suggestVersion" | "marketplace.refresh" | "marketplace.add"
-        | "marketplace.updatePlan" | "marketplace.publishPlan" => Reach::Refresh,
+        | "marketplace.updatePlan" => Reach::Refresh,
         _ => Reach::Change,
     }
 }
@@ -193,10 +192,6 @@ fn run(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
         }
         "marketplace.updateAll" => update_all(state, opt_arg::<Vec<PlannedUpdate>>(args, "modules")?),
         "marketplace.updatePlan" => update_plan(state).map(|mut value| {
-            crate::i18n::translate_fields(&mut value, &["blocked", "approval", "label", "error", "message"]);
-            value
-        }),
-        "marketplace.publishPlan" => publish_plan(state, &arg::<String>(args, "marketplace")?).map(|mut value| {
             crate::i18n::translate_fields(&mut value, &["blocked", "approval", "label", "error", "message"]);
             value
         }),
@@ -3043,47 +3038,6 @@ fn suggest_version(state: &AppState, module_id: &str, marketplace_id: &str, fres
     Ok(publish_info(state, &space, &manifest, &marketplace))
 }
 
-/// Modules de l’espace de travail publiables sur un marketplace, dans l’ordre où les publier : chaque dépendance
-/// avant les modules qui s’en servent. `stale` dit pourquoi le marketplace n’a pas pu être rafraîchi.
-fn publish_plan(state: &AppState, marketplace_id: &str) -> AppResult<Value> {
-    let space = state.space()?;
-    let marketplace = find(state, marketplace_id)?;
-    let stale = refresh(state, Some(&marketplace.id)).err().map(|error| error.message);
-    let manifests: Vec<ModuleManifest> = space
-        .module_ids()
-        .into_iter()
-        .filter(|id| id != crate::kept_scripts::PERSONAL_MODULE)
-        .filter_map(|id| space.module(&id).ok())
-        .filter(|manifest| !manifest.read_only())
-        .collect();
-    let ids: BTreeSet<String> = manifests.iter().map(|manifest| manifest.id.clone()).collect();
-    let mut ordered: Vec<&ModuleManifest> = Vec::new();
-    fn visit<'a>(
-        manifest: &'a ModuleManifest,
-        all: &'a [ModuleManifest],
-        ids: &BTreeSet<String>,
-        ordered: &mut Vec<&'a ModuleManifest>,
-        path: &mut Vec<String>,
-    ) {
-        if ordered.iter().any(|done| done.id == manifest.id) || path.contains(&manifest.id) {
-            return;
-        }
-        path.push(manifest.id.clone());
-        for requirement in manifest.requires.iter().filter(|requirement| ids.contains(&requirement.module)) {
-            if let Some(dependency) = all.iter().find(|candidate| candidate.id == requirement.module) {
-                visit(dependency, all, ids, ordered, path);
-            }
-        }
-        path.pop();
-        ordered.push(manifest);
-    }
-    for manifest in &manifests {
-        visit(manifest, &manifests, &ids, &mut ordered, &mut Vec::new());
-    }
-    let modules: Vec<Value> = ordered.into_iter().map(|manifest| publish_info(state, &space, manifest, &marketplace)).collect();
-    Ok(json!({ "modules": modules, "stale": stale }))
-}
-
 /// Ancien format, à l’ouverture d’un espace : l’origine et les publications quittent chaque `module.json` pour
 /// `alfred.lock.json`, sans commit. L’empreinte d’un import est celle du dossier du marketplace au commit installé,
 /// lue dans son clone quand il est là : une retouche faite avant la migration reste visible.
@@ -4227,12 +4181,9 @@ httpd.serve_forever()
         let publications = call(&author, "marketplace.publications", json!({})).await.unwrap();
         let entry = publications.as_array().unwrap().iter().find(|entry| entry["module"] == "devis").unwrap();
         assert_eq!(entry["modified"], true, "modifié depuis sa publication");
-        // Le plan de publication les range dans l’ordre des dépendances et nomme ce qui a changé.
-        let plan = call(&author, "marketplace.publishPlan", json!({ "marketplace": "equipe" })).await.unwrap();
-        let order: Vec<&str> = plan["modules"].as_array().unwrap().iter().filter_map(|entry| entry["module"].as_str()).collect();
-        assert_eq!(order, ["crm", "devis"]);
-        assert_eq!(plan["modules"][1]["changedFiles"], json!(["pages/liste.tsx"]));
-        assert_eq!(plan["modules"][1]["version"], "1.0.1");
+        // La proposition de version nomme ce qui a changé.
+        let info = call(&author, "marketplace.suggestVersion", json!({ "module": "devis", "marketplace": "equipe" })).await.unwrap();
+        assert_eq!((&info["changedFiles"], info["version"].as_str()), (&json!(["pages/liste.tsx"]), Some("1.0.1")));
 
         let (reader, reader_space) = desk(root.path(), "lecteur");
         call(&reader, "marketplace.add", json!({ "url": remote })).await.unwrap();

@@ -44,8 +44,6 @@ import { type ComponentType, createElement } from "react";
 import { Tuxedo } from "socle-ui";
 import { ALFRED_AGENT, BUILDER_AGENT } from "./ids";
 
-export const AGENT_HUE = "steel" as const;
-
 /** Icônes qu’une fiche peut prendre, par leur nom. */
 export const AGENT_ICONS: Record<string, LucideIcon> = {
   mail: Mail,

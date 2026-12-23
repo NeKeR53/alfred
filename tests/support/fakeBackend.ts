@@ -1082,6 +1082,7 @@ export class FakeBackend {
     // Travail d’un agent et compte rendu, montrés par la pastille.
     "pill.work": () => null,
     "pill.seen": () => null,
+    "pill.left": () => null,
     "pill.report": () => null,
     "pill.live.settings": () => (this.liveHang ? new Promise(() => undefined) : { ...this.live }),
     "pill.live.setSettings": (args) => {
@@ -1209,7 +1210,6 @@ export class FakeBackend {
       warnings: 0,
       checkedAt: new Date().toISOString(),
     }),
-    "python.envs": () => ({ uv: true, envs: [] }),
     "folders.list": () => [],
     // Outils en ligne de commande d’un module (panneau du module, page des Réglages) : aucun déclaré.
     "cli.list": () => [],

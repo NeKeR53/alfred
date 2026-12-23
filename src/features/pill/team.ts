@@ -83,6 +83,7 @@ export function teamOf(view: ActivitiesView, roster: readonly PillCard[], alfred
     };
   };
   const agents = cards.map((card) => withTasks(card, (activity) => activity.source === card.name));
-  const alfred = withTasks({ id: ALFRED_AGENT, name: alfredName }, () => true);
+  // Un tour d’Alfred est déjà une de ses tâches. Un autre « travail » sans tâche est le passage d’un agent pas encore connu.
+  const alfred = withTasks({ id: ALFRED_AGENT, name: alfredName }, (activity) => activity.kind !== "working");
   return { agents, alfred, own: activities.filter((activity) => !taken.has(activity.id)) };
 }

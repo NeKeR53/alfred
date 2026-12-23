@@ -73,7 +73,6 @@ export const setup: typeof reference = {
     skillMany: "A questa pagina mancano degli skill",
     installSkills: (names: string) => `Per mostrarla, installi ${names}.`,
     skillName: (name: string) => `lo skill «${name}»`,
-    openSkills: "Apri gli skill",
     installNow: "Installa",
   },
   wizard: {

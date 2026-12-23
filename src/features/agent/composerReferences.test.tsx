@@ -24,12 +24,15 @@ const native = vi.hoisted(() => {
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
   })) as unknown as typeof window.matchMedia;
-  return { invoke: vi.fn() };
+  return { invoke: vi.fn(), listeners: new Map<string, () => void>() };
 });
 vi.mock("../../lib/native", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/native")>()),
   invoke: native.invoke,
-  onNativeEvent: vi.fn(() => () => undefined),
+  onNativeEvent: vi.fn((name: string, handler: () => void) => {
+    native.listeners.set(name, handler);
+    return () => undefined;
+  }),
 }));
 
 const commands: ComposerReference[] = [
@@ -276,5 +279,121 @@ describe("références d’une conversation de page", () => {
     clearReferenceCatalogs();
     const free = await loadComposerReferences("/projet", "claude", "skill", "");
     expect(free.map((item) => item.name)).toEqual(["autre"]);
+  });
+});
+
+describe("références d’une conversation d’agent", () => {
+  const held = { ...conversation, id: "veille-1", agent: "veille" };
+  const skill = (name: string) => ({ kind: "skill", name, path: `/e/skills/${name}/SKILL.md` });
+  /** Skills de la fiche, dits par le cœur ; tout le reste vient du harnais. */
+  let card: string[];
+
+  beforeEach(() => {
+    card = ["un", "deux", "trois"];
+    native.invoke.mockImplementation(async (command: string, args: Record<string, unknown> = {}) => {
+      if (command === "composer.references" && args.agent === "veille") return card.map(skill);
+      return command === "composer.references" || command === "agents.skills" ? [...skills, ...commands] : null;
+    });
+  });
+
+  const offered = async () => {
+    const listed = await screen.findByRole("listbox");
+    const options = await within(listed).findAllByRole("option");
+    return options.map((option) => option.textContent?.match(/un|deux|trois|quatre|relire-page|publier/)?.[0]).sort();
+  };
+
+  it("« / » et « $ » ne proposent que les skills de la fiche, avec les trois harnais", async () => {
+    for (const provider of ["claude", "codex", "opencode"] as const) {
+      for (const trigger of ["/", "$"]) {
+        clearReferenceCatalogs();
+        resetComposerDrafts();
+        const user = userEvent.setup();
+        const { unmount } = render(<Composer conversation={{ ...held, provider }} responding={false} />);
+        await user.click(await editor());
+        await user.keyboard(trigger);
+        expect(await offered()).toEqual(["deux", "trois", "un"]);
+        unmount();
+      }
+    }
+    expect(native.invoke).not.toHaveBeenCalledWith("agents.skills", expect.anything());
+    expect(native.invoke).not.toHaveBeenCalledWith("composer.references", expect.objectContaining({ kind: "command" }));
+  });
+
+  it("une fiche modifiée vaut dès l’ouverture suivante ; un autre agent n’a pas la liste du premier", async () => {
+    const scope = { conversation: "veille-1", agent: "veille" };
+    const names = async (agent: string) =>
+      (await loadComposerReferences("/projet", "opencode", "command", "", { ...scope, agent })).map(({ name }) => name);
+    expect(await names("veille")).toEqual(["deux", "trois", "un"]);
+    card = ["quatre"];
+    expect(await names("veille")).toEqual(["deux", "trois", "un"]);
+    native.listeners.get("roster:changed")?.();
+    expect(await names("veille")).toEqual(["quatre"]);
+    expect(await names("autre")).toEqual(["publier", "relire-page"]);
+  });
+
+  it("d’Alfred à un agent, le menu ne montre jamais la liste d’avant, même avec une lecture lente", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Composer conversation={{ ...held, agent: undefined }} responding={false} />);
+    await user.click(await editor());
+    await user.keyboard("/");
+    expect(await offered()).toContain("publier");
+    await user.keyboard("{Backspace}");
+    native.invoke.mockClear();
+    let answer = (_skills: ReturnType<typeof skill>[]) => {};
+    native.invoke.mockImplementation((command: string) =>
+      command === "composer.references"
+        ? new Promise((resolve) => {
+            answer = resolve;
+          })
+        : Promise.resolve(null),
+    );
+    rerender(<Composer conversation={held} responding={false} />);
+    await user.click(await editor());
+    await user.keyboard("/");
+    expect(screen.queryByRole("option")).toBeNull();
+    await waitFor(() => expect(native.invoke).toHaveBeenCalledWith("composer.references", expect.anything()));
+    expect(screen.queryByRole("option")).toBeNull();
+    await act(async () => answer([skill("un")]));
+    expect(await offered()).toEqual(["un"]);
+  });
+
+  it("Alfred et Builder gardent les commandes et les skills du harnais", async () => {
+    for (const agent of [undefined, "alfred", "builder"]) {
+      clearReferenceCatalogs();
+      resetComposerDrafts();
+      const user = userEvent.setup();
+      const { unmount } = render(<Composer conversation={{ ...held, agent }} responding={false} />);
+      await user.click(await editor());
+      await user.keyboard("/");
+      expect(await offered()).toContain("publier");
+      unmount();
+    }
+  });
+
+  it("sans skill coché, le menu est vide ; une lecture qui échoue se dit ; une lecture sans réponse ne bloque pas la saisie", async () => {
+    const user = userEvent.setup();
+    card = [];
+    const first = render(<Composer conversation={held} responding={false} />);
+    await user.click(await editor());
+    await user.keyboard("/");
+    await waitFor(() => expect(native.invoke).toHaveBeenCalled());
+    expect(screen.queryByRole("option")).toBeNull();
+    first.unmount();
+
+    clearReferenceCatalogs();
+    resetComposerDrafts();
+    native.invoke.mockRejectedValue(new Error("La fiche est illisible."));
+    await expect(
+      loadComposerReferences("/projet", "opencode", "skill", "", { conversation: "veille-1", agent: "veille" }),
+    ).rejects.toThrow("La fiche est illisible.");
+
+    native.invoke.mockImplementation((command: string) =>
+      command === "composer.references" ? new Promise(() => undefined) : Promise.resolve(null),
+    );
+    render(<Composer conversation={held} responding={false} />);
+    const input = await editor();
+    await user.click(input);
+    await user.keyboard("/un et la suite");
+    expect(input).toHaveTextContent("/un et la suite");
   });
 });

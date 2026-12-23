@@ -4,10 +4,10 @@
  * émet `automations:changed` ou `schedules:changed` au début et à la fin de chaque passage, `webhooks:changed` à
  * chaque appel reçu. Les actions (`model.ts`) ne relisent pas : elles attendent ces événements.
  */
-import { type AlfredMessages, messages, useT } from "../../i18n";
+import { type AlfredMessages, messages } from "../../i18n";
 import { invoke } from "../../lib/native";
-import { createDomainStore, useRetain } from "../../shell/domainStore";
-import { type RecentRuns, runsStore } from "../journal/store";
+import { createDomainStore } from "../../shell/domainStore";
+import type { RecentRuns } from "../journal/store";
 import type { ScheduleItem } from "../schedules/api";
 import type { WebhookItem } from "../webhooks/api";
 import type { AutomationsList } from "./api";
@@ -54,21 +54,4 @@ export function unify(
       return fromWebhook(hook, last, t);
     }),
   ];
-}
-
-/** Les automatisations (d’un module, si donné) ; `undefined` avant la première lecture. */
-export function useAutomations(module?: string): {
-  automations: Automation[] | undefined;
-  data: AutomationsData | undefined;
-  error: string | undefined;
-} {
-  useRetain(automationsStore, runsStore);
-  const data = automationsStore.useStore((state) => state.data);
-  const error = automationsStore.useStore((state) => state.error);
-  const runs = runsStore.useStore((state) => state.data);
-  // Les libellés en clair (déclencheur, action, problème) suivent la langue : un changement de langue les recalcule.
-  const labels = useT().automations;
-  const all = data ? unify(data, runs, labels) : undefined;
-  const automations = all && module ? all.filter((automation) => automation.module === module) : all;
-  return { automations, data, error };
 }

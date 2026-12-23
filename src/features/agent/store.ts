@@ -42,6 +42,7 @@ import {
   type TaskOutput,
   usableProvider,
 } from "./harness";
+import { MINUTE_MS, nextMinute } from "./minute";
 import {
   type AgentQuestion,
   AUTOMATION_TURN,
@@ -366,6 +367,12 @@ const message = (error: unknown) => errorMessage(error);
 const modeOf = (conversation: Conversation) =>
   appliedAutonomy(conversation, knownAgents(rosterStore.useStore.getState().data));
 
+/**
+ * Changements de la fiche de chaque agent qui règlent son harnais (dossiers, skills, outils) : la session ouverte ne les
+ * a pas ; elle reprend avec eux au message suivant.
+ */
+const cardChanges = new Map<string, number>();
+
 /** Harnais et modèle demandés à l’ouverture d’une session. */
 type Asked = Pick<Conversation, "provider" | "model">;
 
@@ -377,6 +384,7 @@ function signature(conversation: Conversation) {
     modeOf(conversation),
     conversation.cwd,
     conversation.module ?? "",
+    cardChanges.get(conversation.agent ?? ALFRED_AGENT) ?? 0,
   ].join("|");
 }
 
@@ -1891,9 +1899,16 @@ export const useAgents = create<AgentState>((set, get) => {
     if (backgroundStarted) return;
     backgroundStarted = true;
     // Une conversation qui a fini depuis longtemps libère son CLI ; son prochain message rouvre une session.
-    setInterval(() => void releaseIdleSessions(IDLE_SESSION_MS).catch(() => undefined), 60_000);
+    setInterval(() => {
+      nextMinute();
+      void releaseIdleSessions(IDLE_SESSION_MS).catch(() => undefined);
+    }, MINUTE_MS);
     // Péremption des sessions du fil (AP-15) : lue une fois, sans retenir le démarrage.
     if (useAgentPreferences.getState().status === "idle") void useAgentPreferences.getState().load();
+    onNativeEvent("roster:changed", (payload) => {
+      const { agent, harness } = (payload ?? {}) as { agent?: string; harness?: boolean };
+      if (agent && harness) cardChanges.set(agent, (cardChanges.get(agent) ?? 0) + 1);
+    });
     // `fresh_start` (AP-15) : l’agent veut une session neuve ; seule la fenêtre qui fait tourner sa session la note.
     onNativeEvent("agent:fresh-start", (payload) => {
       const { conversation, reason, summarized } = payload as {

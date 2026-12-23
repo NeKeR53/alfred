@@ -24,6 +24,7 @@ pub mod live;
 pub mod naming;
 pub mod replay;
 pub mod providers;
+pub mod scrub;
 pub mod store;
 
 use std::path::{Path, PathBuf};
@@ -1439,7 +1440,7 @@ fn delete(state: &AppState, id: &str) -> AppResult<Value> {
         activity().cancelled.insert(id.to_string());
         return Err(AppError::new("Cette réunion est encore en cours de traitement : réessayez quand elle sera prête."));
     }
-    store::delete(&mut *db(state)?, id)?;
+    store::delete(&*db(state)?, id)?;
     crate::pill::hearing::forget(state, id);
     // Le son part à la corbeille du système, jamais définitivement.
     let folder = dir(state, id);
@@ -2081,6 +2082,9 @@ async fn frame(state: &Arc<AppState>, method: &str, args: Value) -> AppResult<Va
     }
 }
 
+/// Le démarrage passe d’abord : les empreintes effacées quittent la base après le premier affichage.
+const PRINTS_AFTER_START: Duration = Duration::from_secs(10);
+
 /// Au démarrage d’Alfred : une réunion restée « en cours » (Alfred fermé pendant un enregistrement ou un
 /// traitement) garde son son ; elle est marquée prête avec un message, et sa séparation des voix peut être relancée.
 pub fn start(state: Arc<AppState>) {
@@ -2103,10 +2107,11 @@ pub fn start(state: Arc<AppState>) {
             Ok(())
         })
         .await;
+        tokio::time::sleep(PRINTS_AFTER_START).await;
         let state3 = state.clone();
-        let erased = tokio::task::spawn_blocking(move || identity::erase_old_prints(&mut *db(&state3)?)).await;
+        let erased = tokio::task::spawn_blocking(move || identity::erase_old_prints(&*db(&state3)?)).await;
         match erased {
-            Ok(Ok(Some(count))) => log::info!("Réunions d’avant : {count} empreintes de voix effacées ; les voix gardées exprès restent"),
+            Ok(Ok(Some(count))) if count > 0 => log::info!("Réunions d’avant : {count} empreintes de voix retirées ; les voix gardées exprès restent. Leurs dernières traces quittent le fichier de la base au prochain démarrage"),
             Ok(Err(error)) => log::warn!("Réunions d’avant : empreintes non effacées, Alfred réessaiera au prochain démarrage ({})", error.message),
             _ => {}
         }

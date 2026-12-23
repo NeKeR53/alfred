@@ -546,7 +546,7 @@ pub fn save_by_user(state: &AppState, args: &Value) -> AppResult<Value> {
     // Dossiers de la fiche (AP-16), propres au poste : vérifiés avant d’écrire quoi que ce soit. Absents : inchangés
     // (la rubrique n’a pas pu les lire).
     let folders = match opt_arg::<Vec<crate::agent_folders::Wanted>>(args, "folders")? {
-        Some(wanted) => Some(crate::agent_folders::checked_all(state, &wanted)?),
+        Some(wanted) => Some((crate::agent_folders::checked_all(state, &wanted)?, wanted)),
         None => None,
     };
     write_files(&space, &definition, &instructions)?;
@@ -554,16 +554,27 @@ pub fn save_by_user(state: &AppState, args: &Value) -> AppResult<Value> {
     let db = lock_db(state)?;
     set_approval(&db, &space, &definition.id, Some(&fingerprint(&definition, &instructions)), &created_by)?;
     drop(db);
-    if let Some(folders) = folders {
+    if let Some((folders, wanted)) = folders {
+        crate::agent_folders::remember_all(state, &definition.id, &wanted)?;
         crate::agent_folders::replace(state, &definition.id, &folders)?;
     }
-    state.emit(CHANGED, Value::Null);
+    emit_changed(state, previous.as_ref().map(|agent| &agent.definition), &definition);
     Ok(json!({ "id": definition.id }))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Création ou extension d’un agent par un agent : active tout de suite (2026-12-22)
 // ---------------------------------------------------------------------------------------------------------------
+
+/// Dit que la fiche a changé. `harness` : ce que le harnais reçoit au lancement n’est plus le même ; la session ouverte
+/// reprend au message suivant (`agent/store.ts`). Le mode, la coquille le lit déjà dans la fiche.
+fn emit_changed(state: &AppState, before: Option<&Definition>, after: &Definition) {
+    let given = |definition: &Definition| {
+        (definition.skills.clone(), definition.modules.clone(), definition.removed_tools.clone(), definition.removed_servers.clone())
+    };
+    let harness = before.is_some_and(|before| given(before) != given(after));
+    state.emit(CHANGED, json!({ "agent": after.id, "harness": harness }));
+}
 
 fn joined(items: &[String]) -> String {
     items.join(", ")
@@ -748,7 +759,7 @@ pub fn propose(state: &AppState, conversation: &str, args: &Value) -> AppResult<
     };
     let author = agent_of(state, conversation);
     crate::functions::journal(state, "agent", &format!("agent:{}", definition.id), true, None, &title, Some(&json!({ "by": author, "changes": lines })));
-    state.emit(CHANGED, Value::Null);
+    emit_changed(state, previous.map(|(definition, _)| definition), &definition);
     state.emit(
         "agent:notice",
         json!({ "title": crate::i18n::tr(&title), "description": crate::i18n::tr("Sa fiche se change dans Réglages › Agents.") }),
@@ -1155,8 +1166,13 @@ pub fn notebook_write(state: &AppState, conversation: &str, args: &Value) -> App
     } else {
         format!("{}\n", text.trim_end())
     };
-    std::fs::write(&path, content)?;
-    Ok(json!({ "saved": true, "path": relative }))
+    std::fs::write(&path, &content)?;
+    let mut answer = json!({ "saved": true, "path": relative });
+    // Vu avec de vrais agents (AP-113) : le script gardé était sa seule description, et chaque passage réussissait à vide.
+    if path.extension().is_some_and(|extension| extension == "ts") && crate::space::Runtime::Ts.does_nothing(&content) {
+        answer["hint"] = json!(format!("Ce script est gardé, mais il n’a aucun code : lancé, il réussit sans rien faire. Envoie le code entier dans `text` : `alfred notebook_write --path {relative} --text -` lit l’entrée standard."));
+    }
+    Ok(answer)
 }
 
 fn inbox_has_messages(space: &Space, agent: &str) -> bool {

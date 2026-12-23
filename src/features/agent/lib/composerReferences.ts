@@ -6,7 +6,7 @@
  */
 
 import type { MentionReference } from "socle-ui";
-import { invoke } from "../../../lib/native";
+import { invoke, onNativeEvent } from "../../../lib/native";
 import type { Provider } from "../harness";
 
 export type ReferenceKind = "file" | "skill" | "command";
@@ -122,10 +122,22 @@ export function validComposerReferenceMentions(value: unknown): value is Compose
   );
 }
 
-/** Catalogues gardés 30 s par harnais et dossier : `/` et `$` ne relisent pas le disque à chaque lettre. */
+/**
+ * Catalogues gardés 30 s par harnais et dossier, ou par agent : `/` et `$` ne relisent pas le disque à chaque lettre. Une
+ * fiche, un skill ou un espace qui change les fait oublier : l’ouverture suivante du menu est juste.
+ */
 const catalogs = new Map<string, { expires: number; result: Promise<ComposerReference[]> }>();
+const CATALOG_EVENTS = ["roster:changed", "skills:changed", "space:changed", "space:switched", "events:lagged"];
+let listening = false;
+
+function forgetOnChange() {
+  if (listening) return;
+  listening = true;
+  for (const event of CATALOG_EVENTS) onNativeEvent(event, () => catalogs.clear());
+}
 
 function cached(key: string, load: () => Promise<ComposerReference[]>): Promise<ComposerReference[]> {
+  forgetOnChange();
   let entry = catalogs.get(key);
   if (!entry || entry.expires < Date.now()) {
     const result = load();
@@ -147,16 +159,19 @@ function codexSkills(cwd: string): Promise<ComposerReference[]> {
   return invoke<ComposerReference[]>("agents.skills", { cwd });
 }
 
-/** Conversation tenue à un module : celle d’une page, ou d’Alfred sur un module choisi. */
-export interface ModuleScope {
+/** Conversation tenue à un module (celle d’une page, ou d’Alfred sur un module choisi) ou à un agent à fiche. */
+export interface ReferenceScope {
   conversation: string;
   module?: string;
+  /** Agent à fiche, choisi dans la saisie : jamais Alfred ni Builder, qui ont tous les skills du harnais. */
+  agent?: string;
 }
 
-function skillCatalog(cwd: string, provider: Provider, scoped?: ModuleScope): Promise<ComposerReference[]> {
-  // Conversation tenue à un module : seuls les skills de ce module, lus par le cœur, quel que soit le harnais.
+function skillCatalog(cwd: string, provider: Provider, scoped?: ReferenceScope): Promise<ComposerReference[]> {
+  // Conversation tenue à un module ou à un agent : seuls les skills que son harnais reçoit, dits par le cœur, quel que
+  // soit le harnais.
   if (scoped)
-    return cached(`skill\n${scoped.conversation}\n${scoped.module ?? ""}`, () =>
+    return cached(`skill\n${scoped.conversation}\n${scoped.module ?? ""}\n${scoped.agent ?? ""}`, () =>
       invoke<ComposerReference[]>("composer.references", {
         cwd,
         provider,
@@ -164,6 +179,7 @@ function skillCatalog(cwd: string, provider: Provider, scoped?: ModuleScope): Pr
         query: "",
         conversation: scoped.conversation,
         ...(scoped.module ? { module: scoped.module } : {}),
+        ...(scoped.agent ? { agent: scoped.agent } : {}),
       }),
     );
   return cached(`skill\n${provider}\n${cwd}`, () =>
@@ -180,15 +196,15 @@ function commandCatalog(cwd: string, provider: Provider): Promise<ComposerRefere
 }
 
 /**
- * Références proposées à la saisie. `scoped` : conversation tenue à un module (page, ou Alfred sur un module) ; `$` et
- * `/` n’y proposent que les skills de ce module, ni les commandes ni les autres skills du harnais.
+ * Références proposées à la saisie. `scoped` : conversation tenue à un module (page, ou Alfred sur un module) ou à un
+ * agent à fiche ; `$` et `/` n’y proposent que ses skills, ni les commandes ni les autres skills du harnais.
  */
 export async function loadComposerReferences(
   cwd: string,
   provider: Provider,
   kind: ReferenceKind,
   query: string,
-  scoped?: ModuleScope,
+  scoped?: ReferenceScope,
 ): Promise<ComposerReference[]> {
   if (kind === "file") return invoke<ComposerReference[]>("composer.references", { cwd, provider, kind, query });
   const limit = query ? 50 : Number.POSITIVE_INFINITY;

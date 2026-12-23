@@ -1117,7 +1117,7 @@ dossiers… », ajout désactivé, enregistrement sans toucher aux dossiers.
   commandes (dit sous la rubrique). En « Accord à chaque action », aucun dossier n’est écrit sans demande.
 - OpenCode : la clôture Windows (jeton restreint, voir « OpenCode à parité ») est vérifiée dans la CI, pas sur un vrai
   poste ; un lecteur réseau ou le dossier d’un autre compte ne peut pas être accordé, et la session le dit.
-- Un dossier accordé vaut à la session suivante, pas dans la session en cours.
+- Un dossier accordé vaut à la session suivante, pas dans la session en cours. *Modifié par AP-118 : au message suivant.*
 - Lecteur réseau refusé à tous les agents sous Windows, même hors bac à sable. Le refus « autre propriétaire » est
   vérifié sous macOS et Linux seulement.
 - Le sélecteur de dossier est celui du système : il ne s’essaie pas dans Chrome (ajout vérifié par Vitest).
@@ -1991,7 +1991,7 @@ Demande (2026-12-21) : « quand j'appuie sur la croix ça ferme toute la pastill
 Demande (2026-12-21) : « j’ai des notifs toutes les 15 minutes, je suis en audio, il me parle ».
 
 - **Micro ouvert par une autre application** (appel, dictée) : Alfred ne dit rien, même une réponse attendue ; sa voix
-  entrerait dans l’appel. Tout reste montré dans la pastille.
+  entrerait dans l’appel. *Modifié par AP-116 (2026-12-23) : les nouvelles attendent la fin de l’appel, puis sortent seules.*
 - **Son joué par une autre application** : rien ne se dit non plus, même une réponse demandée à la voix (AP-72).
 - **Réunion qu’Alfred enregistre** : les retours de fond ne se disent pas.
 - « Répondre en réunion » ne change pas : « Dire » parle dans l’appel, c’est son but.
@@ -2022,6 +2022,7 @@ Demande (2026-12-21) : « Alfred réfléchit alors qu’il ne fait rien, c’est
 Puis : « pas d’animation mais ça écoute quand même » ; « rien dans le flux d’Alfred, mais j’ai eu une réponse vocale, je
 ne sais pas d’où ça vient ».
 
+- *Étendu par AP-115 (2026-12-23) à tous les endroits où Alfred paraît au travail.*
 - **Réponse à la question d’un autre agent.** Elle part dans la conversation de cet agent. La barre d’Alfred passe au repos
   dès l’envoi ; l’avatar de l’agent tourne. En conversation vocale continue, le micro se rouvre tout de suite. Vaut aussi
   pour un worker.
@@ -2377,9 +2378,8 @@ en acceptant de perdre le choix du modèle par tâche. Remplace le worker d’AP
   réponse dans un tour à elle (`WORKER_TURN`), à voix haute dans le fil d’Alfred. Avant, elle la jetait.
 - **Petite tâche d’Alfred.** Ses six appels ne comptent pas pendant qu’un sous-agent travaille (`workers_of`) : le sous-agent
   porte le jeton de la conversation, le cœur ne sait pas qui appelle.
-- **Pour la vue des tâches de fond** (maquette à part) : `useBackgroundTasks(conversation)` et `backgroundTasksOf` donnent les
-  tâches de fond d’une session, sous-agents compris, avec ce que fait chacun, en lecture seule. Elles ne sont pas
-  enregistrées : elles vivent avec la session.
+- **Voir les tâches de fond.** Le panneau de droite les montre, sous-agents compris, avec ce que fait chacun
+  (`useConversationTasks`, `ConversationList.tsx`). Elles ne sont pas enregistrées : elles vivent avec la session.
 - **Ce qui se perd.** Le choix du modèle par tâche. La reprise d’un worker après un redémarrage d’Alfred. Sa conversation, à
   relire après coup. Une relance par Alfred (`relaunch_task`).
 
@@ -2797,6 +2797,8 @@ grosse, et tu les rapproches », « j’ai changé la couleur dans Alfred, et la
 - **Un agent au repos se choisit** : « Aucune tâche en cours », et « Ouvrir » mène à son fil.
 - **Même avatar** pour Alfred et ses agents, 28 px, à 6 px de la barre (socle-ui 7.14.4, D-727).
 - **La couleur** suit l’espace ouvert dès qu’elle change (`src/features/pill/accent.ts`, événement `storage`).
+- **Le mode clair ou sombre** change en direct, lui aussi : le choix des Réglages, sinon le système (`src/features/pill/mode.ts`).
+  Les fenêtres détachées suivent la même clé (`followMode`, `src/shell/store.ts`).
 
 ### AP-99. Un script lance la commande d’un skill comme le shell
 
@@ -2890,6 +2892,12 @@ qui bloque. » Elle corrige AP-101, où un skill non coché restait ouvert.
 - **Décocher la recherche web ne coupe pas le réseau.** Une commande joint encore un site.
 - **Où.** `agent_native_skills.rs` écrit la configuration, `agent_skill_fence.rs` lit la fiche. Le fil, la tâche déléguée et le passage
   d’automatisation ouvrent leur session par le même chemin. Un script gardé est lancé par Alfred, sans harnais : rien ne s’y applique.
+- **`/` et `$` de la saisie (2026-12-23).** Le menu d’un agent montre ses skills cochés, et rien d’autre, avec les trois harnais. Le
+  menu et le harnais lisent la même liste (`agent_skill_fence.rs`). Une fiche modifiée vaut dès l’ouverture suivante. Une fiche ou un
+  dossier illisible est une erreur, pas un menu vide. Alfred, Builder et une conversation sans agent gardent tout.
+- **Commandes de l’utilisateur (`commands/`).** Claude Code les donnait au modèle avec les skills, même à un agent à fiche :
+  `skillOverrides` les retire. Codex 0.179 n’en a plus. OpenCode ne les montre pas au modèle. Le menu d’un agent n’en propose donc
+  aucune. Un module nommé par la fiche n’apporte aucun skill au harnais, donc aucun au menu.
 - **Réglages de l’utilisateur.** Rien n’est écrit chez lui. `syncClaudeAiSkills` n’est jamais utilisé : il peut déplacer ses skills.
 - **Commandes d’un skill.** Le chemin d’un script est reconnu nu, entre guillemets ou entre apostrophes, par son lien ou son chemin
   réel. Avant, Claude Code gardait dans son bac à sable un script écrit entre apostrophes.
@@ -2922,13 +2930,13 @@ d’AP-58, AP-60, AP-69 et AP-98. Dessin : `Companion` et `Tuxedo` de socle-ui (
   réponses, et l’anneau de l’icône sous Windows et sur Mac. La maquette était ronde ; un même agent garde une seule forme partout.
 - **Une seule icône**, près de l’heure sous Windows, dans la barre des menus sur Mac : un smoking en une couleur (`pill/face.rs`,
   `pill/icon.rs`). Le même visage partout dans Alfred. Plus de cloche, plus d’icône en couleur près de l’heure.
-- **L’anneau.** Il tourne quand Alfred ou un agent travaille. Il est plein quand Alfred a quelque chose à dire. Smoking barré : il se
+- **L’anneau.** Il tourne quand Alfred travaille lui-même (AP-115 : le travail d’un autre agent ne le fait plus tourner). Il est plein quand Alfred a quelque chose à dire. Smoking barré : il se
   tait (AP-89), et le survol dit pourquoi. Le cœur dessine ces images : au repos et pendant qu’elle tourne, l’icône ne réveille
   pas la page.
 - **Le texte sort de l’icône**, dans la barre du système. Sans place, il va au-dessus de l’icône, au-dessous sur Mac : barre pleine ou
   masquée, icône rangée dans « ^ », menu Démarrer ouvert, second écran sans icône. Le choix est automatique (`pill/stage.rs`).
-- **Ce qui passe s’en va seul.** Une réponse reste 6 s, et tant que la voix parle. Une nouvelle ou une panne reste 4,5 s, puis l’anneau
-  reste plein. Le pointeur dessus la retient. Le cœur tient ces délais, pas la page.
+- **Ce qui passe s’en va seul.** Une réponse reste 6 s, et tant que la voix parle. Une nouvelle ou une panne reste 12 s devant lui, et
+  un contenu à ouvrir reste (AP-116), puis l’anneau reste plein. Le pointeur dessus la retient. Le cœur tient ces délais, pas la page.
 - **Clic sur l’icône** : la nouvelle ou la question qui attend, sinon les agents. Survol : ce que fait Alfred. Clic droit : le menu.
 - **Les agents** sont sur une ligne, à gauche d’Alfred ; le contour serre leurs avatars. Sans place, un arc autour de l’icône. Une phrase
   dit ce que fait l’un d’eux, avec « Arrêter ». Un clic ouvre son fil.
@@ -2942,7 +2950,7 @@ d’AP-58, AP-60, AP-69 et AP-98. Dessin : `Companion` et `Tuxedo` de socle-ui (
   répètent pas : leur notification ne sert que si la pastille ne peut rien montrer. Vaut pour un travail fini, une question, une panne,
   une carte d’accord doublée et une réunion transcrite (`pill:told`, `pill.report` rend `told`). Une nouvelle d’un module passe par la
   fenêtre principale seule.
-- **Rien ne se perd.** Plusieurs nouvelles se disent une à une. Arrivée pendant qu’il parle, écrit ou répond en réunion, elle attend. Une
+- **Rien ne se perd.** Plusieurs nouvelles se disent une à une, ou regroupées si elles ont attendu (AP-116). Arrivée pendant qu’il parle, écrit ou répond en réunion, elle attend. Une
   dictée qui commence la range dans l’icône. Une question ne part jamais seule.
 - **« Ne pas déranger » de Windows** : un retour de fond se montre sans voix ; une réponse demandée se dit. macOS ne donne pas ce mode
   aux applications.
@@ -3024,7 +3032,8 @@ Maquette validée par Alexandre le 2026-12-22. Le socle porte le dessin (`Activi
 
 - **Suivi.** Affiché à droite d’office. Une seule liste : ce qui attend l’utilisateur, ce qui tourne, ce qui arrive, puis les fichiers
   produits. Aucun titre. Rien : une phrase. Fermé, il n’est ni monté ni lu ; le choix est gardé.
-- **Alfred suit tous les agents.** Chaque ligne porte le carré de celui qui travaille. Il montre trois automatisations, un autre agent
+- *Remplacé par AP-115 (2026-12-23) : Alfred ne suit plus que son propre travail.* **Alfred suit tous les agents.** Chaque ligne
+  porte le carré de celui qui travaille. Il montre trois automatisations, un autre agent
   cinq. Celles en échec s’ajoutent toujours, même en pause. « Tout voir » ouvre Activité.
 - **Automatisations.** Dans le suivi, le titre ouvre les passages. Sur la fiche, il ouvre le formulaire.
 - **Fiche.** Le bouton à côté du nom l’ouvre et la ferme (`toggleAgentProfile`, `useAgentProfileOpen`). Elle se règle sur place :
@@ -3032,7 +3041,7 @@ Maquette validée par Alexandre le 2026-12-22. Le socle porte le dessin (`Activi
   revient et le dit. « Tous ses réglages » ouvre le formulaire. Alfred et Builder n’ont pas de fiche : la leur se lit, sauf les heures.
 - **Harnais et modèle.** Choisis sur la fiche, ils changent aussi le fil de l’agent. Un autre harnais ne reprend pas la session.
 - **Échanges passés.** En bas de la fiche. Les échecs sont en rouge.
-- **Fichiers.** En vignettes, dans le suivi et dans le fil : à droite d’un message court, sinon dessous. Un clic ouvre le fichier dans
+- **Fichiers.** *Dans le suivi, seulement ceux de la dernière demande, 24 h au plus (AP-115).* En vignettes, dans le suivi et dans le fil : à droite d’un message court, sinon dessous. Un clic ouvre le fichier dans
   son onglet, à droite. Là où ce panneau n’est pas (page d’un module, fenêtre détachée), il s’ouvre dans une modale.
 - **Retirés.** Les chiffres d’activité, le plan (il est sur la saisie, AP-106) et toute différence Git, Builder compris.
 - **Tâches de fond.** Elles restent dans le fil, avec « Arrêter » : l’arrêt est possible quand le panneau est fermé.
@@ -3076,7 +3085,7 @@ tour d’agent.
   question, ni moment, ni nombre, ni destinataire, et aucun mot jamais entendu dans un accord. Un bouton nommé suit la même
   règle.
 - **Pas sûr** : les mots vont à l’agent, comme avant. De même si le modèle manque, démarre, tombe en panne ou dépasse
-  0,9 s.
+  0,9 s. *Devant une vieille question, ils partent comme une nouvelle demande (AP-117).*
 - **Partout** : dictée, saisie, conversation en continu.
 - Une carte d’autorisation du harnais garde ses phrases exactes : Laya n’y touche pas.
 - Le modèle se charge et les exemples de départ s’apprennent dès qu’une question paraît.
@@ -3148,14 +3157,33 @@ grande vue, et là il ouvre l’agent ». Et un script qui relève ses mails doi
 - **À la voix.** « Montre », « ouvre-le », « affiche le mail de Paul » ouvrent la dernière annonce qu’ils désignent, dictée ou
   conversation en continu, sans modèle. Laya n’en apprend rien. Tout autre mot part à Alfred : un accord ne touche jamais une
   question qui attend derrière.
-- **Demandé, ouvert.** `ask_user` avec `show` s’ouvre tout de suite, devant une question qui attend, et pendant une conversation
-  vocale. Deux exceptions attendent : ce que l’utilisateur lit déjà, et une carte d’autorisation.
+- **Demandé à l’instant, ouvert ; sinon, annoncé.** Retour d’Alexandre sur la 0.1.7 : « L’agent pop directement en grand écran. Ça doit
+  passer par la notification. » Alfred décide selon l’origine de l’appel, jamais selon la consigne de l’agent
+  (`pill/request.rs`). Pareil pour Claude Code, Codex et OpenCode.
+
+| Origine | Ce qu’il voit |
+|---|---|
+| L’agent à qui il vient de parler, à la pastille ou dans la conversation, répond en moins de 2 min | La grande vue |
+| Le même, plus tard, ou après une autre demande de l’utilisateur | Une notification, « Ouvrir » |
+| Automatisation, script, agent en arrière-plan, délégué, mission confiée, retour d’un agent, suivi | Une notification, « Ouvrir » |
+| `notify` ou `shell.notify` avec `show` | Une notification, « Ouvrir » |
+| Une question d’envoi (un choix, un bouton d’action) | Sa carte ; le brouillon ne s’ouvre pas seul |
+
+- **Une mission confiée par Alfred s’annonce**, même quand la demande était « montre-moi » : l’agent rend compte plus tard.
+- **La grande vue attend** ce que l’utilisateur lit déjà et une carte d’autorisation. Elle passe devant une question qui attend.
+- **Plusieurs contenus d’un même travail** : une seule notification (« 3 mails »), « Ouvrir » les montre en présentation. Déjà
+  ouverte, elle ne change plus : la suite s’annonce à part.
 - **Laquelle prendre** (`tell::WHICH`) : annoncer un fait, `notify` ; montrer un contenu, `ask_user` avec `show`. Dit dans l’aide des
   deux, dans les consignes de chaque session, et avec un message qui demande à voir (`contents::with_hint`) : pareil pour Claude
   Code, Codex et OpenCode.
-- **Dans une automatisation** : une carte avec « Ouvrir », sans rien attendre. `openNow` ouvre tout de suite, si l’utilisateur l’a
-  demandé ; pendant un appel, une réunion écoutée, « Ne pas déranger » ou un plein écran, la carte attend. Sur le Mac, une
-  barre des menus masquée automatiquement compte comme un plein écran.
+- **Dans une automatisation** : une notification avec « Ouvrir », sans rien attendre. `openNow` reste accepté, sans effet : les
+  scripts déjà écrits marchent.
+- **Une fois, ou à chaque passage** : un élément de liste (mail, message, ticket) ne se remontre pas, même si la demande ne le dit pas ;
+  un agenda, un bilan ou un état du jour se montre à chaque passage. Le script retient les identifiants montrés, jamais une durée :
+  ce qui arrive pendant qu’Alfred est fermé se montre au passage suivant. C’est une consigne (`automatiser.md`, aide de
+  `create_automation`), Alfred ne retient rien.
+- **Un script sans code** (seulement des commentaires) se garde et se programme. La réponse réussit, avec un `hint` :
+  `notebook_write` pour un script gardé, `create_automation` pour les quatre langages (`Runtime::does_nothing`).
 - **Dans un script** : `api.alfred.<commande>({ … })` et `api.run("alfred", […])` appellent le service de la CLI dans le cœur, sans
   processus ni jeton, avec les outils et les droits de l’agent. Un script qui se relance garde l’échéance du premier.
 - **Rien n’est refusé pour un titre long** quand il n’y a rien à décider : le titre se raccourcit, le contenu reste entier. Une vraie
@@ -3187,11 +3215,142 @@ Demande d’Alexandre (2026-12-23) : voir que la réunion est écoutée, lire ce
   réunion s’efface à la fin du traitement ; elle se recalcule depuis le son si l’utilisateur garde la voix plus tard.
 - **« Oublier Paul »** efface la voix gardée, son extrait et ses empreintes dans toutes les réunions. Les noms écrits restent.
 - **Les empreintes des anciennes réunions** s’effacent une fois, en arrière-plan, au démarrage. Les voix gardées restent.
+- **Une empreinte effacée quitte le fichier de la base au démarrage suivant** (`meetings/scrub.rs`). SQLite en laisse des
+  copies dans la place libre. Chaque effacement pose donc une marque. Au démarrage, si la marque est là, Alfred nettoie sa
+  base sur place (`VACUUM`, puis journal vidé) avant de l’ouvrir. La fenêtre se montre sans attendre ; ses commandes
+  attendent (`startup::state`). Base prise par un autre programme, place insuffisante, coupure : rien ne change, et le démarrage
+  d’après recommence. La base n’est jamais remplacée par un autre fichier : un programme qui y écrirait alors l’abîmerait.
+  Les copies de sauvegarde (`sauvegardes`, sept au plus) ne changent pas.
 - **Ce que l’utilisateur dit à Alfred n’entre pas dans la transcription.** La visio l’entend quand même, sauf micro coupé
   chez elle. Un extrait réécouté peut aussi s’entendre dans la visio ; Alfred ne l’écrit pas deux fois.
 - **Outils**, les mêmes pour Claude Code, Codex et OpenCode : `meeting_show`, `meeting_voices`, `meeting_name`, `meeting_join`,
   `meeting_undo`, `meeting_play`, `meeting_people`, `meeting_summary`, `voice_rename`, `voice_forget`. Leur marche :
   `alfred guide reunion`.
+
+### AP-115. Alfred ne montre que son propre travail
+
+Demandes d’Alexandre (2026-12-23) : « Pk je vois les automatisations d’un autre agent ou même un agent qui tourne dans le panneau
+d’Alfred ? » ; « J’ai pas envie de voir tourner Alfred s’il ne fait rien et que ce sont les autres agents qui bossent. Donc s’il
+donne un truc à faire, on ne le voit pas. » ; « Et les assets type photo ne doivent pas être vu indéfiniment. » Modifie AP-103
+(l’anneau) et AP-108 (« Alfred suit tous les agents », les fichiers). Étend AP-64.
+
+- **En cours, chez Alfred** : ce qu’il fait lui-même, c’est-à-dire ses activités, ses tâches de fond, ses sous-agents et ses
+  workers sans fiche. Une mission confiée à un agent se suit dans le panneau de cet agent.
+- **Automatisations, chez Alfred** : les siennes. Celles d’un agent sont chez lui.
+- **Ce qui demande l’utilisateur reste chez Alfred**, de quelque agent que ce soit : une question en attente, une automatisation en
+  échec. La ligne porte le nom de l’agent.
+- **Alfred au repos.** Il a fini son tour et seul un autre agent travaille : ni animation, ni anneau, ni durée, ni « réfléchit ».
+  C’est l’agent qui s’anime. L’agent rend compte et Alfred parle : il s’anime à nouveau.
+
+| Endroit | Règle | Où |
+|---|---|---|
+| Panneau de droite | Son travail seul | `panel/AgentActivity.tsx` |
+| Menu de gauche | Le travail d’un agent compte pour lui, jamais pour Alfred | `shell/agentZone.ts` |
+| Fiche | Son état suit la même règle | `panel/AgentProfile.tsx`, `panel/openAgent.ts` |
+| Fil | Son tour seul (déjà le cas) | `transcript/Transcript.tsx` |
+| Fenêtre des agents | La ligne d’Alfred ne prend plus l’état d’une mission d’un autre ; une question, si | `conversationTree.ts`, `ConversationList.tsx` |
+| Pastille | L’anneau d’Alfred suit son travail ; chaque agent garde le sien | `pill/words.tsx`, `pill/team.ts` |
+| Icône près de l’heure | Même règle, dans le cœur | `pill/activities.rs`, `pill/mod.rs` |
+
+- **Rien n’est perdu.** Le travail d’un agent reste dans la pastille, dans le menu et dans son panneau. Le survol de l’icône nomme
+  l’agent qui travaille. Alfred sait toujours répondre à « que fait tel agent ? » : ses outils ne changent pas.
+- **Menu du clic droit de l’icône.** Alfred au repos, « Je mène des tâches déléguées » n’y est plus : le menu nomme l’agent qui
+  travaille, et un clic ouvre son travail. Une activité déclarée par un agent porte son nom.
+- **« Arrêter » reste sur la saisie d’Alfred** tant que ce qu’il a confié tourne (AP-80) : un bouton, sans animation ni durée.
+- **Fichiers, pour tous les agents.** Le suivi montre ceux de la dernière demande. Ils partent à la demande suivante, et au plus
+  tard 24 h après la réponse, à la minute près, sans rien relire. Rien n’est effacé, ni du disque ni du fil. Un onglet ouvert reste.
+- **Où.** `isOwnWork` (`backgroundWork.ts`), `latestFiles` (`transcript/turnFiles.ts`), `minute.ts` : l’heure vient de la minuterie
+  déjà présente dans le store des agents.
+
+### AP-116. Une nouvelle se montre, sans clic
+
+Demande d’Alexandre (2026-12-23), sur la 0.1.7 : « J’ai pas souvent les notif. Faut que je clique sur Alfred et hop j’ai la notif. »
+Causes : une nouvelle rentrait dans l’icône après 4,5 s, même sans personne devant l’écran ; une question sans réponse gardait
+toutes les suivantes derrière elle ; une fenêtre d’Alfred au premier plan ne laissait qu’une ligne dans la cloche. Modifie AP-62 et
+AP-103. Cœur : `pill/news.rs`.
+
+- **Un contenu à ouvrir reste** jusqu’à « Ouvrir » ou « Fermer ».
+- **Une nouvelle simple reste 12 s**, puis va dans l’icône. Le compte s’arrête sous le pointeur, pendant que la voix parle, et quand la
+  souris et le clavier n’ont pas bougé depuis 12 s. Au retour de l’utilisateur, il repart de zéro.
+- **Une vieille question ne retient rien.** Cachée, elle ne compte pas. À l’écran, elle laisse la place après 20 s ; une carte
+  d’autorisation ou une longue réponse, après 2 min. Jamais sous le pointeur. Elle reste dans l’icône et revient au clic. Une
+  nouvelle question passe devant celles qui sont cachées.
+- **Pendant un appel, une réunion écoutée ou un plein écran**, les nouvelles attendent. Elles sortent ensuite seules, regroupées en une
+  (« 3 nouvelles »). Une réponse à ce qu’il vient de demander n’attend pas. Sur le Mac, une barre des menus toujours masquée
+  n’est pas un plein écran.
+- **Fenêtre d’Alfred devant** : la carte sort aussi. Exception : il regarde le fil de cet agent ; l’application le montre alors en
+  surimpression (`pill.seen`, `pill.left`).
+- **Elle ne dérange pas.** Elle ne prend jamais le clavier, et attend la fin d’une saisie, d’une dictée ou d’une lecture dans la
+  pastille.
+- **Chemin de chargement.** Une seule tâche d’arrière-plan essaie de la montrer chaque seconde, tant qu’il en reste. Aucun réseau.
+
+### AP-117. Une demande ne se perd jamais dans une vieille question
+
+Demande d’Alexandre (2026-12-23) : une demande dite à la pastille ne doit jamais se perdre dans une vieille question. Avant, toute
+question à l’écran prenait ses mots, même posée la veille.
+
+- **Question fraîche : rien ne change.** Posée il y a moins de 2 min, ou en jeu dans la conversation vocale en cours, elle prend ses
+  mots. Un contenu ouvert en grand aussi : il est sous ses yeux.
+- **Vieille question**, ou reposée après un redémarrage : les phrases exactes (« autoriser », le libellé d’un choix) y répondent
+  toujours. Pour le reste, Laya lit le geste (AP-110). Sûre d’une réponse, Alfred la donne. Sûre d’« autre » : nouvelle demande.
+  « Voir » et « modifier » nomment une chose qui peut être ailleurs : le modèle tranche.
+- **Laya absente, lente ou pas sûre** : les mots partent comme une nouvelle demande, par l’aiguilleur (AP-91), avec une courte
+  consigne qui cite la question. L’agent qui les reçoit traite la demande. S’il y lit clairement une réponse, il lance
+  `alfred pill_gesture <geste>`, ou `repondre` pour une réponse libre ; Alfred la transmet à l’agent qui a demandé. Même consigne et
+  même commande pour Claude Code, Codex et OpenCode.
+- **Dans le doute : nouvelle demande.** La question reste en attente, intacte, dans l’icône.
+- **Laya apprend** (AP-112) : le geste dit par l’agent, ou « autre » quand il a traité la demande. Des mots qui nomment un choix de la
+  carte n’apprennent rien sans son geste.
+- **Une vieille carte d’autorisation** garde ses phrases exactes ; les autres mots partent.
+- **Mesuré sur le Mac** (2026-12-23). Vraie Laya : sur 10 demandes, aucune lue comme une réponse ; « montre-moi mon dernier mail »
+  est lue « voir », donc le modèle tranche. Vrai Claude Code (Haiku) : 5 phrases sur 5 bien triées. À la main : `tests_golden.rs`
+  (`laya_reads_the_gestures`), `tests_montre_reel.rs` (`…_sorts_before_an_old_question`).
+- Une réponse par bouton ou dans le fil ne change pas. Aucune liste de mots-clés nouvelle. Aucun visuel nouveau.
+
+### AP-118. Un dossier de la fiche est déjà un accord
+
+Défaut dit par Alexandre le 2026-12-23 : « Je donne des dossiers pour qu’un agent puisse lire et écrire dedans mais il a pas les
+autorisations. Et le dossier principal il me demande une autorisation. »
+
+**Règle.** Dans le dossier principal, dans l’espace et dans un dossier de la fiche, aucune carte. Seul « Accord à chaque
+action » en garde. La carte ne revient ni à la session suivante, ni après un redémarrage.
+
+**Causes, avec OpenCode.** Reproduites avec le vrai programme et un faux modèle : 32 écarts en « Libre dans ses dossiers », 20
+en « Seulement dans son dossier ».
+
+| Cause | Correction |
+|---|---|
+| Un dossier ajouté pendant la conversation n’arrivait qu’à la session suivante | La même session reprend au message suivant (`storeCard.test.ts`) ; OpenCode reçoit ses règles tout de suite s’il demande |
+| L’espace n’était pas donné à OpenCode quand l’agent travaille dans un autre dossier | `home_rules` : le dossier principal et l’espace |
+| OpenCode demande toujours pour lire un `.env` | Le chemin est dans un dossier donné : Alfred transmet l’accord |
+| Un lien, une jonction ou un lecteur monté est un autre chemin pour OpenCode | Les deux chemins sont donnés ; `agent_folder_links` garde celui de l’utilisateur |
+| `request_folder` posait une carte pour un sous-dossier ou pour l’espace | Réponse « déjà accordé » |
+
+- L’agent d’une session reprise apprend ses nouveaux dossiers avec le message suivant, une fois.
+- Un dossier en écriture rangé dans un dossier en lecture seule s’écrit : le chemin le plus précis gagne.
+- Le journal dit chaque carte et chaque refus : action, chemin, mode, dossier principal, dossiers de la fiche.
+- Une commande qu’OpenCode ne sait pas lire (guillemet jamais fermé) garde sa carte : son chemin est inconnu.
+- Hors des dossiers, OpenCode ne contrôle que `cd` et le dossier de départ d’une commande : `echo x > /ailleurs/a.txt` passe
+  sans carte. C’est son choix, lu dans sa source (`shell/parse.ts`).
+- Essais réels : `tests_dossiers_reels.rs`, à lancer à la main (`--ignored`).
+
+**Claude Code.** En « Libre dans ses dossiers », il demandait pour presque tout programme (`python3`, `git`), même dans le
+dossier principal, et pour un lien vers un dossier donné. Permettre `Bash` en entier retire aussi les cartes hors des
+dossiers : écarté après essai. `own_folders.rs` transmet l’accord si tous les chemins cités sont là où l’agent écrit déjà.
+
+- La carte reste dans le doute : variable ou substitution (`$X`, `` `…` ``), `sudo`, `..` après `cd`, chemin hors des dossiers.
+- Elle reste aussi pour un programme qui cite un dossier en lecture seule : il pourrait y écrire.
+- Elle reste pour une règle `ask` de l’utilisateur et pour les fichiers que Claude Code protège (`.git`, `.claude`).
+- Le code d’un programme n’est pas suivi : `python3 a.py` dans le dossier principal passe, quoi que fasse `a.py`. C’est déjà
+  le cas avec OpenCode.
+
+**Codex.** Aucune carte dans les dossiers donnés, sauf sa propre demande pour une suppression forcée (`rm -rf`).
+
+- `apply_patch` refuse tout lien dans un chemin, sans carte ; ses commandes y écrivent.
+- Sous Windows, d’après sa source (0.179), il refuse un dossier en écriture rangé dans un dossier en lecture seule.
+- En « Ne jamais demander », l’accès est complet : la lecture seule tient par les consignes (AP-16).
+
+**Non vérifié.** Windows : les chemins sont essayés sur le Mac, avec la forme de Windows. Le vrai poste reste à essayer.
 
 ## Ordre de réalisation
 
@@ -3271,6 +3430,10 @@ Demande d’Alexandre (2026-12-23) : voir que la réunion est écoutée, lire ce
 74. AP-112 : les gestes s’apprennent des mots de l’utilisateur.
 75. AP-113 : « Ouvrir » montre ce qui est annoncé ; un script montre aussi.
 76. AP-114 : la réunion se voit et se nomme en direct.
+77. AP-115 : Alfred ne montre que son propre travail ; les fichiers de la dernière demande.
+78. AP-116 : une nouvelle se montre, sans clic, et reste.
+79. AP-117 : une demande ne se perd jamais dans une vieille question.
+80. AP-118 : un dossier de la fiche est déjà un accord.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

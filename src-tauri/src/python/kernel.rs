@@ -53,8 +53,8 @@ pub const RESTARTED: &str =
 /// Interpréteur du noyau d’un module. Point d’entrée unique : celui de son environnement isolé s’il déclare
 /// `python.requirements` ou `python.version` (`python::env`, installé avec uv au premier usage), sinon le Python du
 /// PATH de connexion. Bloquant : appelé hors de la boucle asynchrone ; l’erreur dit à l’utilisateur quoi faire.
-pub fn interpreter(state: &crate::state::AppState, space: &crate::space::Space, module: &str) -> AppResult<Interpreter> {
-    crate::python::env::interpreter(Some(state), space, &space.module(module)?)
+pub fn interpreter(space: &crate::space::Space, module: &str) -> AppResult<Interpreter> {
+    crate::python::env::interpreter(space, &space.module(module)?)
 }
 
 /// Ce qui doit vivre aussi longtemps que le noyau (jeton du pont du SDK).

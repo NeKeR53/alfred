@@ -3,7 +3,7 @@
  * coquille : la fenêtre s’ouvre vite et ne charge que ce qu’elle montre. Le cœur dit le rôle de la fenêtre par
  * `window.__ALFRED_FLOATING__` (script d’initialisation) ; `?role=overlay` le remplace hors de l’app, pour l’essai.
  * L’apparence est la dernière connue (cache partagé avec la fenêtre principale), puis celle du cœur. L’accent suit
- * l’espace ouvert dès qu’il change (`accent.ts`).
+ * l’espace ouvert dès qu’il change (`accent.ts`), et le mode clair ou sombre aussi (`mode.ts`).
  */
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -15,6 +15,7 @@ import { rootErrorOptions } from "../../shell/rootErrors";
 import { soclePlatform, socleStorageKey } from "../../shell/socle";
 import { useSpaceAccent } from "./accent";
 import { closePreview } from "./api";
+import { followMode } from "./mode";
 import { OverlayWindow } from "./OverlayWindow";
 import { PillWindow } from "./PillWindow";
 import { escapePill } from "./store";
@@ -53,6 +54,7 @@ function Root({ role }: { role: "pill" | "overlay" }) {
 }
 
 const role = floatingRole();
+followMode();
 void useAppearanceStore.getState().load();
 
 // Échap ferme aussi quand le focus n’est dans aucun composant (fenêtre tout juste activée) : la carte, la pastille et

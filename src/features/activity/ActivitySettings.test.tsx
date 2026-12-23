@@ -93,6 +93,14 @@ it("une tâche de fond montre son avancement, s’arrête, et s’enlève après
   await waitFor(() => expect(callsOf("jobs.remove")[0]?.args).toEqual({ id: "j2" }));
 });
 
+it("une tâche en échec recommence", async () => {
+  const user = userEvent.setup();
+  core.jobs = [job({ id: "j2", title: "Copie des photos", status: "failed", error: "Disque plein" })];
+  await show();
+  await user.click(line("job:j2").getByRole("button", { name: /^Recommencer/ }));
+  await waitFor(() => expect(callsOf("jobs.resume")[0]?.args).toEqual({ id: "j2" }));
+});
+
 it("rien ne tourne : une phrase à demander ; un arrêt se dit à la place de l’heure", async () => {
   renderSections(useActivitySections, "Automatisations");
   expect(await screen.findByText("« Chaque matin, annonce-moi ma journée. »")).toBeVisible();

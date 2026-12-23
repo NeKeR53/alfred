@@ -11,14 +11,14 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import { useHarnesses } from "../src/features/agent/harness";
+import type { ConversationHeader } from "../src/features/agent/model";
 import { useAgents } from "../src/features/agent/store";
 import { resetModules } from "../src/features/modules/store";
 import { usePalette } from "../src/features/palette/store";
-import { agentEntries, agentEntryLabel, useAgentZone } from "../src/shell/agentZone";
+import { agentEntries, useAgentZone } from "../src/shell/agentZone";
 import { forgetDomainStores } from "../src/shell/domainStore";
 import { useShortcuts } from "../src/shell/shortcuts";
 import { useShell } from "../src/shell/store";
-import type { AgentEntry } from "../src/shell/types";
 import { FakeBackend } from "./support/fakeBackend";
 import { builtModules } from "./support/fixtures";
 
@@ -226,6 +226,33 @@ it("une question posée pendant une automatisation compte pour l’agent qu’el
   ]);
 });
 
+it("Alfred confie et finit : seul l’agent est au travail ; il rend compte et Alfred parle : Alfred l’est (AP-115)", () => {
+  const thread = (id: string, patch: Record<string, unknown> = {}) =>
+    conversation(id, id, 1, patch) as never as ConversationHeader;
+  const headers = [
+    thread("fil-alfred"),
+    thread("fil-mails", { agent: "mails" }),
+    // Une seconde mission d’Alfred à Mails, et le worker que Mails a lancé.
+    thread("mission", { agent: "mails", parent: "fil-alfred" }),
+    thread("aide", { parent: "fil-mails" }),
+    thread("perdu", { agent: "retiré" }),
+    thread("worker", { parent: "fil-alfred" }),
+  ];
+  const working = (...busy: string[]) =>
+    agentEntries(headers, (header) => (busy.includes(header.id) ? "working" : "idle"), [
+      { id: "alfred", name: "Alfred" },
+      { id: "mails", name: "Mails" },
+    ]).flatMap((entry) => (entry.working ? [entry.id] : []));
+  expect(working("fil-alfred")).toEqual(["alfred"]);
+  expect(working("fil-mails")).toEqual(["mails"]);
+  expect(working("mission")).toEqual(["mails"]);
+  expect(working("aide")).toEqual(["mails"]);
+  expect(working("perdu")).toEqual([]);
+  expect(working("fil-alfred", "mission")).toEqual(["alfred", "mails"]);
+  // Un worker sans fiche est le travail d’Alfred.
+  expect(working("worker")).toEqual(["alfred"]);
+});
+
 it("les échecs pas encore vus des automatisations s’ajoutent au compteur de leur responsable (A-32)", () => {
   const [alfred, veilleEntry] = agentEntries(
     [],
@@ -239,10 +266,6 @@ it("les échecs pas encore vus des automatisations s’ajoutent au compteur de l
   expect(alfred).toMatchObject({ questions: 1 });
   expect(alfred?.alerts).toBeUndefined();
   expect(veilleEntry).toMatchObject({ questions: 0, alerts: 2 });
-  expect(agentEntryLabel(veilleEntry as AgentEntry)).toBe("Veille, 2 automatisations en échec");
-  expect(agentEntryLabel({ ...(veilleEntry as AgentEntry), questions: 1 })).toBe(
-    "Veille, 1 question vous attend, 2 automatisations en échec",
-  );
 });
 
 it("profil utilisateur sans fiche : Alfred seul sous le titre, sélectionné, avec ses questions à droite", async () => {

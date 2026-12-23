@@ -148,7 +148,7 @@ pub fn prepare(state: &Arc<AppState>) {
     });
 }
 
-/// Le geste que disent ces mots, s’il est sûr. N’attend jamais plus de [`WAIT`]. Modèle absent, froid, lent ou en panne :
+/// Le geste que disent ces mots, s’il est sûr ; [`Gesture::Other`] : autre chose, sans aucun doute. N’attend jamais plus de [`WAIT`]. Modèle absent, froid, lent ou en panne :
 /// `None`, et l’agent les lit.
 pub async fn read(state: &Arc<AppState>, text: &str) -> Option<Gesture> {
     if text.chars().count() > MAX_WORDS || text.contains('\n') {
@@ -183,7 +183,7 @@ pub async fn read(state: &Arc<AppState>, text: &str) -> Option<Gesture> {
         decided.ms,
         if gesture.is_some() { "sûr" } else { "pas sûr" }
     );
-    gesture.filter(|gesture| *gesture != Gesture::Other)
+    gesture
 }
 
 #[cfg(test)]
@@ -251,7 +251,7 @@ mod tests {
         assert_eq!(read(&state, "Bon allez envoie").await, None);
         crate::blocking::run(|| super::super::fit(&state, ID)).unwrap();
         assert_eq!(read(&state, "Bon allez envoie").await, Some(Gesture::Agree));
-        assert_eq!(read(&state, "Il fait beau").await, None);
+        assert_eq!(read(&state, "Il fait beau").await, Some(Gesture::Other));
         assert_eq!(read(&state, &"envoie ".repeat(40)).await, None);
     }
 

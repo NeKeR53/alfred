@@ -4,41 +4,6 @@ const plural = (count: number, one: string, many: string) => (count === 1 ? one 
 
 /** Libellés de la rubrique `functions` en allemand. Mêmes clés et arguments que `../fr/functions.ts`. */
 export const functions: typeof reference = {
-  testStates: {
-    none: "Ohne Test",
-    toVerify: "Zu prüfen",
-    failed: "Fehlgeschlagen",
-    partial: "Schreibvorgänge zu prüfen",
-    passed: "Geprüft",
-  },
-  tags: {
-    toValidate: "Zu genehmigen",
-    fromModule: "Modul",
-    unused: "Keine Seite",
-    fromSkill: (skill: string) => `Skill ${skill}`,
-    fromAgent: "Vom Agenten behalten",
-    write: "Schreiben",
-    draft: "Schreiben: Entwurf",
-    missing: "Noch nicht geschrieben",
-    noInterpreter: "Interpreter fehlt",
-    noCompile: "Kompiliert nicht",
-  },
-  accepted: (id: string) => `Funktion „${id}“ akzeptiert`,
-  acceptFailed: "Die Zustimmung wurde nicht gespeichert",
-  errorLine: (line: number) => `Zeile ${line}`,
-  errorColumn: (column: number) => `, Spalte ${column}`,
-  errorAt: (place: string, message: string) => `${place}: ${message}`,
-  noDescription: "Keine Beschreibung.",
-  missingHint: "Im Modul deklariert, aber ihre Datei existiert noch nicht: Bitten Sie den Agenten, sie zu schreiben.",
-  keptHint: "Vom Agenten behaltenes Skript: Es läuft erst nach Ihrer Zustimmung.",
-  accept: "Akzeptieren",
-  try: "Ausprobieren…",
-  remove: "Funktion löschen…",
-  removeTitle: (id: string) => `Die Funktion „${id}“ löschen?`,
-  removeMessage:
-    "Ihre Datei und ihre Deklaration werden aus dem Modul entfernt; die Seiten, die sie aufrufen, schlagen fehl. Das Löschen wird im Verlauf des Arbeitsbereichs gespeichert und kann dort rückgängig gemacht werden.",
-  delete: "Löschen",
-  removeFailed: "Die Funktion wurde nicht gelöscht",
   jsonInvalid: (error: string) => `Geben Sie eine gültige JSON-Eingabe ein (${error}).`,
   tryTitle: (id: string) => `„${id}“ ausprobieren`,
   close: "Schließen",
@@ -88,10 +53,4 @@ export const functions: typeof reference = {
   writesWarning:
     "Diese Tests ändern den Dienst: Sie laufen nur mit Ihrer Zustimmung. Geben Sie für jeden ein Testziel an (ein Wegwerf-Ticket oder eine Wegwerf-Nachricht).",
   targetFor: (target: string, test: string) => `${target} für „${test}“`,
-  noTestDeclared: "kein Test deklariert",
-  verified: (count: number) => `${count} geprüft`,
-  failing: (count: number) => `${count} fehlgeschlagen`,
-  toVerify: (count: number) => `${count} zu prüfen`,
-  withoutTest: (count: number) => `${count} ohne Test`,
-  verify: (group: string) => `Prüfen: ${group}`,
 };

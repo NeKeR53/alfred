@@ -18,7 +18,7 @@ import { Stack } from "../../kit";
 import { errorMessage } from "../../lib/errors";
 import { pickFile } from "../../lib/native";
 import { notify } from "../../shell/notifications";
-import { stateText } from "../modules/page/ModuleCliSection";
+import { stateText } from "../modules/page/cliState";
 import { type ModuleCli, moduleActions, useModules } from "../modules/store";
 import { AiNeedStep } from "./AiNeedStep";
 import type { AiSetupStep } from "./api";

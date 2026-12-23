@@ -514,6 +514,7 @@ struct Inner {
     granted: crate::harness_commands::Granted,
     conversation: Option<String>,
     limits: super::unattended::Limits,
+    own: super::own_folders::OwnFolders,
     cwd: String,
     state: Mutex<State>,
     process: Mutex<Option<std::sync::Weak<LineProcess>>>,
@@ -810,6 +811,27 @@ impl Inner {
         }
     }
 
+    /// L’outil reste-t-il dans les dossiers déjà donnés ? Claude Code demande alors pour une commande qu’il ne connaît pas,
+    /// un lien, ou un dossier ajouté à la fiche depuis l’ouverture. Une règle de l’utilisateur et les fichiers que Claude
+    /// Code protège (`.git`, `.claude`) gardent leur carte.
+    fn already_granted(&self, tool: &str, input: &Value, reason: Option<&str>, shell: Option<crate::harness_commands::Shell>) -> bool {
+        if self.one_shot || matches!(reason, Some("rule" | "safetyCheck" | "hook")) {
+            return false;
+        }
+        let state = self.sink.state();
+        let paths: Vec<String> = ["file_path", "notebook_path", "path"].iter().filter_map(|key| text(&input[*key]).map(str::to_owned)).collect();
+        match (tool, self.autonomy) {
+            ("Read" | "Glob" | "Grep", Autonomy::Ask | Autonomy::Workspace) => self.own.hold(state, &paths, false),
+            ("Edit" | "MultiEdit" | "Write" | "NotebookEdit", Autonomy::Ask | Autonomy::Workspace) => self.own.hold(state, &paths, true),
+            // « Seulement dans son dossier » : le bac à sable lance déjà ces commandes sans demande.
+            (_, Autonomy::Ask) if shell.is_some() => {
+                let windows = matches!(shell, Some(crate::harness_commands::Shell::PowerShell)) || cfg!(windows);
+                self.own.keep(state, input["command"].as_str().unwrap_or_default(), windows)
+            }
+            _ => false,
+        }
+    }
+
     fn handle_control(&self, request_id: &str, request: &Value) {
         if request["subtype"] == "hook_callback" && request["callback_id"] == RULE_HOOK {
             let rule = crate::agent_outside::RULE;
@@ -835,15 +857,19 @@ impl Inner {
                 crate::harness_commands::is_alfred_command(command, shell)
                     || crate::harness_commands::is_granted_command(command, shell, &self.granted, Path::new(&self.cwd))
             });
+        let known = known || self.already_granted(tool, &input, request["decision_reason_type"].as_str(), shell);
         let decision = if known { Decision::Allow } else { self.unattended(tool, &input) };
+        let what = || format!("{tool} {input} ({})", request["decision_reason"].as_str().unwrap_or("sans raison"));
         match decision {
             Decision::Allow => {
                 let _ = self.respond(request_id, json!({ "behavior": "allow", "updatedInput": input }));
             }
             Decision::Deny(message) => {
+                self.own.log(self.sink.state(), "Claude Code", "refus", &what());
                 let _ = self.respond(request_id, json!({ "behavior": "deny", "message": message }));
             }
             Decision::Ask => {
+                self.own.log(self.sink.state(), "Claude Code", "carte d’accord", &what());
                 let id = format!("claude-{request_id}");
                 let suggestions = request["permission_suggestions"]
                     .as_array()
@@ -1024,6 +1050,7 @@ impl Claude {
             granted: options.granted(),
             conversation: options.conversation.clone(),
             limits: super::unattended::Limits::of(options),
+            own: super::own_folders::OwnFolders::of(options),
             cwd: options.cwd.clone(),
             autonomy: options.autonomy,
             one_shot: options.one_shot,

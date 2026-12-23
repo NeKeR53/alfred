@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 
 use crate::agent_roster::{ALFRED, BUILDER};
 use crate::agents::real;
+use crate::error::AppResult;
 use crate::space::Space;
 use crate::state::AppState;
 
@@ -134,6 +135,18 @@ pub fn fence_of(space: &Space, skills: &[String], home: &Option<PathBuf>) -> Ski
         .collect();
     let modules = permitted.iter().flat_map(|skill| skill.modules.iter().cloned()).collect::<BTreeSet<_>>().into_iter().collect();
     SkillFence { agent: String::new(), allowed, given, closed, scripts, programs, homes, modules, folders: Vec::new(), removed: Default::default() }
+}
+
+/// Skills que le harnais reçoit pour cet agent, avec leur description, pour `/` et `$` de la saisie : les mêmes que
+/// `SkillFence::given`, donnés au harnais par `agent_native_skills.rs`. `None` : Alfred et Builder, qui gardent ceux du
+/// harnais. Une fiche ou un dossier illisible est une erreur, jamais une liste vide.
+pub fn given_skills(state: &AppState, agent: &str) -> AppResult<Option<Vec<crate::skills::Skill>>> {
+    if agent == ALFRED || agent == BUILDER {
+        return Ok(None);
+    }
+    let found = crate::agent_roster::usable(state, agent)?;
+    let space = state.space()?;
+    crate::skills::read_skills_named(&space, &crate::dispatch::home_dir(), &found.definition.skills).map(Some)
 }
 
 /// Clôture de la conversation, si elle appartient à un agent à fiche. `None` pour Alfred, Builder, une

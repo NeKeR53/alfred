@@ -49,8 +49,22 @@ fn module_dir(state: &AppState, module: &str) -> AppResult<PathBuf> {
     Ok(space.module_dir(module))
 }
 
+/// Un échec du noyau : si l’environnement du module est abîmé, il sera refait au prochain appel, et l’erreur le dit.
+async fn explain_failure(state: &AppState, module: &str, error: AppError) -> AppError {
+    let Ok(space) = state.space() else { return error };
+    let Ok(manifest) = space.module(module) else { return error };
+    crate::python::env::explain_failure(&space, &manifest, error).await
+}
+
 /// Noyau du module, démarré si besoin.
 pub async fn kernel_for(state: &Arc<AppState>, module: &str) -> AppResult<Arc<Kernel>> {
+    match start_kernel(state, module).await {
+        Err(error) => Err(explain_failure(state, module, error).await),
+        started => started,
+    }
+}
+
+async fn start_kernel(state: &Arc<AppState>, module: &str) -> AppResult<Arc<Kernel>> {
     let dir = module_dir(state, module)?;
     let state = state.clone();
     let module = module.to_string();
@@ -59,7 +73,7 @@ pub async fn kernel_for(state: &Arc<AppState>, module: &str) -> AppResult<Arc<Ke
         let result = kernel::kernels().get_or_start(&dir, || {
             launched = true;
             let space = state.space()?;
-            let interpreter = kernel::interpreter(&state, &space, &module)?;
+            let interpreter = kernel::interpreter(&space, &module)?;
             let (env, keep) = kernel::environment(&state, &space, &module)?;
             Ok(Launch { module: module.clone(), module_dir: dir.clone(), interpreter, env, keep })
         });
@@ -108,7 +122,10 @@ async fn request(
             crate::channels::push(&channel, json!({ "type": "data", "event": kind, "data": data.to_string() }));
         })
     });
-    let result = kernel.request(message, timeout, events).await;
+    let result = match kernel.request(message, timeout, events).await {
+        Err(error) => Err(explain_failure(state, &kernel.module, error).await),
+        done => done,
+    };
     if let Some(channel) = &channel {
         match &result {
             Ok(_) => crate::channels::finish(channel, "terminé", false),

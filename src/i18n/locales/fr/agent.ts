@@ -261,8 +261,6 @@ export const agent = {
     taskNotStopped: "Tâche non arrêtée",
     delegatesNotStopped: "Délégués non arrêtés",
     toHandle: (count: number) => `${count} à traiter`,
-    details: "Détails de la conversation",
-    noneOpen: "Aucune conversation ouverte.",
     none: "Aucune conversation.",
   },
   chat: {

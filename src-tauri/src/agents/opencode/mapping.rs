@@ -98,6 +98,17 @@ impl ExecutionEnd {
     }
 }
 
+/// Un refus d’OpenCode (« Permission denied: external_directory ») ne dit ni le chemin, ni le réglage : ils s’ajoutent.
+fn refusal(error: String, input: &Value) -> String {
+    if !error.starts_with("Permission denied") {
+        return error;
+    }
+    let named = ["path", "filePath", "workdir", "command", "pattern"].iter().find_map(|key| input[*key].as_str());
+    let place = named.map(|named| format!(" — {}", named.chars().take(300).collect::<String>())).unwrap_or_default();
+    log::warn!("OpenCode, refus : {error}{place} (dossiers et autorisations de la fiche de l’agent)");
+    format!("{error}{place}\nRéglage : dossiers et autorisations de la fiche de l’agent.")
+}
+
 fn error_text(data: &Value) -> String {
     let error = &data["error"];
     error["message"]
@@ -249,7 +260,7 @@ impl LiveMapper {
                 } else {
                     ToolState::Failed {
                         content: &data["content"],
-                        error: error_text(data),
+                        error: refusal(error_text(data), &call.input),
                     }
                 };
                 tool_event(id, &call.name, &call.input, state).into_iter().collect()
@@ -557,6 +568,14 @@ mod tests {
 
     /// Une panne du modèle se dit avec les mots d’OpenCode : « Provider blocked the response » vient du service du modèle,
     /// jamais d’Alfred.
+    /// Un refus dit le chemin et le réglage ; une autre erreur reste telle quelle.
+    #[test]
+    fn a_refusal_names_its_path_and_its_setting() {
+        let shown = refusal("Permission denied: external_directory".into(), &json!({ "path": "/x/Factures/a.txt" }));
+        assert!(shown.starts_with("Permission denied: external_directory — /x/Factures/a.txt\n") && shown.contains("fiche de l’agent"), "{shown}");
+        assert_eq!(refusal("File not found".into(), &json!({ "path": "/x" })), "File not found");
+    }
+
     #[test]
     fn a_failed_turn_keeps_the_words_of_opencode() {
         let blocked = "Provider blocked the response";

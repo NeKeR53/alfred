@@ -123,6 +123,22 @@ it("« Ouvrir » montre ce qui est annoncé, d’une nouvelle comme d’une cart
   expect(sent("pill.open")).toHaveLength(1);
 });
 
+it("une nouvelle qui a un contenu porte « Ouvrir » et « Fermer » sans clic ; une nouvelle simple, non (AP-116)", async () => {
+  const user = userEvent.setup();
+  render(<PillWindow />);
+  const told: PillPhase = { kind: "report", conversation: "agent:mails", title: "3 mails", text: "" };
+  await show(told);
+  expect(await screen.findByText("3 mails")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Ouvrir" })).toBeNull();
+
+  await show({ ...told, content: "content:1" });
+  await user.click(await screen.findByRole("button", { name: "Ouvrir" }));
+  expect(sent("pill.open")).toEqual([{ content: "content:1", conversation: "agent:mails" }]);
+  await user.click(screen.getByRole("button", { name: "Fermer" }));
+  expect(sent("pill.close")).toEqual([{ surface: "message" }]);
+  expect(sent("pill.read")).toHaveLength(0);
+});
+
 it("le résultat d’un agent le nomme ; un échec le dit, avec sa cause dans la bulle (AP-56, AP-63)", async () => {
   render(<PillWindow />);
   const mails = { id: "mails", name: "Mails" };
@@ -266,7 +282,7 @@ it("une demande confiée se dit une fois ; l’agent est nommé quand il est sû
   expect(await screen.findByText("Mails s’en occupe")).toBeInTheDocument();
   await show({ kind: "closed" }, { sent: { text, agent: "Agenda" } });
   expect(await screen.findByText("Agenda s’en occupe")).toBeInTheDocument();
-  // Dit : la pastille se replie, l’anneau de l’icône continue. Au survol, il le redit.
+  // Dit : la pastille se replie, Alfred se repose (AP-115). Au survol, il le redit.
   await show({ kind: "closed" }, { sent: { text, agent: "Agenda", told: true } });
   await waitFor(() => expect(screen.queryByText("Agenda s’en occupe")).not.toBeInTheDocument());
   await show({ kind: "closed" }, { sent: { text, agent: "Agenda", told: true }, hover: true });

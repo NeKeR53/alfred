@@ -149,19 +149,6 @@ export function fromWebhook(item: WebhookItem, last?: LastRun, t: Labels = messa
   };
 }
 
-/** Le ton et le mot de l’état, pour un `Badge`. Un échec du dernier passage passe avant « Active ». */
-export function badgeOf(automation: Automation): {
-  label: string;
-  tone: "success" | "warning" | "danger" | "neutral" | "info";
-} {
-  const t = messages().automations.badge;
-  if (automation.status === "invalid") return { label: t.invalid, tone: "danger" };
-  if (automation.running) return { label: t.running, tone: "info" };
-  if (automation.lastStatus === "error") return { label: t.failed, tone: "danger" };
-  if (automation.status === "paused") return { label: t.paused, tone: "neutral" };
-  return { label: t.active, tone: "success" };
-}
-
 // --- Actions : les mêmes pour toutes les sources ------------------------------------------------------------------
 
 /** Exécute maintenant. Le cœur émet l’événement de sa source au début et à la fin du passage. */

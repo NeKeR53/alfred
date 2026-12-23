@@ -4,41 +4,6 @@ const plural = (count: number, one: string, many: string) => (count === 1 ? one 
 
 /** Libellés de la rubrique `functions` en italien. Mêmes clés et arguments que `../fr/functions.ts`. */
 export const functions: typeof reference = {
-  testStates: {
-    none: "Senza test",
-    toVerify: "Da verificare",
-    failed: "Non riuscita",
-    partial: "Scritture da verificare",
-    passed: "Verificata",
-  },
-  tags: {
-    toValidate: "Da convalidare",
-    fromModule: "Modulo",
-    unused: "Nessuna pagina",
-    fromSkill: (skill: string) => `Skill ${skill}`,
-    fromAgent: "Conservato dall’agente",
-    write: "Scrittura",
-    draft: "Scrittura: bozza",
-    missing: "Non ancora scritta",
-    noInterpreter: "Interprete assente",
-    noCompile: "Non compila",
-  },
-  accepted: (id: string) => `Funzione «${id}» accettata`,
-  acceptFailed: "Il consenso non è stato salvato",
-  errorLine: (line: number) => `Riga ${line}`,
-  errorColumn: (column: number) => `, colonna ${column}`,
-  errorAt: (place: string, message: string) => `${place}: ${message}`,
-  noDescription: "Nessuna descrizione.",
-  missingHint: "Dichiarata nel modulo, ma il suo file non esiste ancora: chiedi all’agente di scriverla.",
-  keptHint: "Script tenuto dall’agente: gira solo dopo il tuo consenso.",
-  accept: "Accetta",
-  try: "Prova…",
-  remove: "Elimina la funzione…",
-  removeTitle: (id: string) => `Eliminare la funzione «${id}»?`,
-  removeMessage:
-    "Il suo file e la sua dichiarazione vengono tolti dal modulo; le pagine che la chiamano falliranno. L’eliminazione è registrata nella cronologia dello spazio e lì si può annullare.",
-  delete: "Elimina",
-  removeFailed: "La funzione non è stata eliminata",
   jsonInvalid: (error: string) => `Inserisci un input JSON valido (${error}).`,
   tryTitle: (id: string) => `Prova «${id}»`,
   close: "Chiudi",
@@ -89,10 +54,4 @@ export const functions: typeof reference = {
   writesWarning:
     "Questi test modificano il servizio: partono solo con il tuo consenso. Indica per ciascuno una destinazione di prova (un ticket o un messaggio usa e getta).",
   targetFor: (target: string, test: string) => `${target} per «${test}»`,
-  noTestDeclared: "nessun test dichiarato",
-  verified: (count: number) => `${count} ${plural(count, "verificata", "verificate")}`,
-  failing: (count: number) => `${count} non ${plural(count, "riuscita", "riuscite")}`,
-  toVerify: (count: number) => `${count} da verificare`,
-  withoutTest: (count: number) => `${count} senza test`,
-  verify: (group: string) => `Verifica: ${group}`,
 };

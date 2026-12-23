@@ -1,6 +1,7 @@
 //! Références de la saisie, reprises de OneApp (`composer_references.rs`) : `@` cherche un fichier du dossier de
 //! travail de la conversation, `command` et `skill` listent les commandes et les skills que le harnais de la
-//! conversation sait lire (l’interface les réunit pour `/`, n’affiche que les skills pour `$`).
+//! conversation sait lire (l’interface les réunit pour `/`, n’affiche que les skills pour `$`). Dans la conversation d’un
+//! agent à fiche, ce sont les skills que son harnais reçoit (`agent_skill_fence::given_skills`), et rien d’autre.
 //! La recherche est bornée (profondeur, nombre d’entrées visitées, nombre de résultats) et ne sort jamais du dossier.
 
 use std::collections::HashSet;
@@ -64,13 +65,27 @@ pub async fn handle(
             // Conversation d’Alfred sur un module (`module`, fixé par Ctrl+N) : de même, avant même sa première session.
             let conversation: Option<String> = crate::error::opt_arg(args, "conversation")?;
             let module: Option<String> = crate::error::opt_arg::<String>(args, "module")?.filter(|module| crate::space::valid_id(module));
+            // Le périmètre d’un passage d’automatisation n’est pas celui d’un module, comme dans `session::apply_scope`.
             let scoped = conversation
                 .as_deref()
                 .and_then(|conversation| crate::agent_tools::scope_of(state, conversation))
+                .filter(|scope| !crate::agents::unattended::is_run_scope(scope))
                 .map(|scope| scope.module)
                 .or(module);
             if let (Some(module), false) = (scoped, kind == "file") {
                 return Ok(serde_json::to_value(page_skills(state, &module))?);
+            }
+            // Agent choisi dans la saisie, avant même le premier message ; sinon celui que la conversation a déjà.
+            let agent = crate::error::opt_arg::<String>(args, "agent")?
+                .or_else(|| conversation.as_deref().map(|conversation| crate::agent_roster::agent_of(state, conversation)));
+            if let (Some(agent), false) = (agent, kind == "file") {
+                let state = state.clone();
+                let given = tokio::task::spawn_blocking(move || crate::agent_skill_fence::given_skills(&state, &agent))
+                    .await
+                    .map_err(|_| AppError::new("La recherche de références a été interrompue."))??;
+                if let Some(skills) = given {
+                    return Ok(serde_json::to_value(skills.into_iter().map(skill_reference).collect::<Vec<_>>())?);
+                }
             }
             if !["claude", "codex", "opencode"].contains(&provider.as_str())
                 || !["file", "command", "skill"].contains(&kind.as_str())
@@ -112,6 +127,10 @@ fn page_skills(state: &AppState, module: &str) -> Vec<Reference> {
             Reference { description: description_of(&file), name, path: file.to_string_lossy().into_owned(), kind: ReferenceKind::Skill }
         })
         .collect()
+}
+
+fn skill_reference(skill: crate::skills::Skill) -> Reference {
+    Reference { name: skill.name, path: skill.path, kind: ReferenceKind::Skill, description: skill.description }
 }
 
 fn home_dir() -> Option<PathBuf> {
@@ -263,6 +282,11 @@ pub(crate) fn skill_roots(cwd: &Path, home: &Option<PathBuf>) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Dossiers où Claude Code lit ses commandes, pour un dossier de travail.
+pub(crate) fn claude_command_roots(cwd: &Path, home: &Option<PathBuf>) -> Vec<PathBuf> {
+    catalog_roots(cwd, "claude", "command", home)
+}
+
 /// `description:` de l’en-tête YAML d’un fichier Markdown, pour la liste des suggestions.
 fn description_of(path: &Path) -> Option<String> {
     header_description(&fs::read_to_string(path).ok()?)
@@ -382,6 +406,90 @@ mod tests {
         assert_eq!(names(handle(&state, "composer.references", &bound).await.unwrap().unwrap()), ["pptx"]);
         let free = serde_json::json!({ "cwd": cwd, "provider": "claude", "kind": "skill", "query": "", "conversation": "libre" });
         assert!(names(handle(&state, "composer.references", &free).await.unwrap().unwrap()).contains(&"local".to_string()));
+        drop(dir);
+    }
+
+    /// Agent à fiche : `/` et `$` donnent les skills que le harnais reçoit (`SkillFence::given`), et rien d’autre, dans
+    /// les trois harnais, avant et après le rattachement de la conversation. La fiche se relit à chaque demande.
+    #[tokio::test]
+    async fn an_agent_conversation_lists_exactly_the_skills_its_harness_receives() {
+        let (state, dir) = crate::clients::testing::test_state();
+        let space = state.space().unwrap();
+        for name in ["un", "deux", "trois", "quatre"] {
+            let skill = space.root.join("skills").join(name);
+            fs::create_dir_all(&skill).unwrap();
+            fs::write(skill.join("SKILL.md"), format!("---\nname: {name}\ndescription: Skill {name}\n---\n")).unwrap();
+        }
+        fs::create_dir_all(space.root.join(".claude/skills/local")).unwrap();
+        fs::write(space.root.join(".claude/skills/local/SKILL.md"), "---\nname: local\n---\n").unwrap();
+        for folder in [".claude/commands", ".opencode/commands"] {
+            fs::create_dir_all(space.root.join(folder)).unwrap();
+            fs::write(space.root.join(folder).join("publier.md"), "Corps").unwrap();
+        }
+        let save = |skills: &[&str]| {
+            let existing = crate::agent_roster::find(&state, "veille").unwrap().is_some();
+            let card = json!({ "id": "veille", "name": "Veille", "mission": "Suit la presse.", "skills": skills, "existing": existing });
+            crate::agent_roster::save_by_user(&state, &card).unwrap();
+        };
+        let cwd = space.root.to_string_lossy().to_string();
+        let ask = async |provider: &str, kind: &str, extra: Value| {
+            let mut args = json!({ "cwd": cwd, "provider": provider, "kind": kind, "query": "" });
+            args.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            handle(&state, "composer.references", &args).await.unwrap()
+        };
+        let folders = |found: &Value| {
+            let mut dirs: Vec<PathBuf> =
+                found.as_array().unwrap().iter().map(|item| Path::new(item["path"].as_str().unwrap()).parent().unwrap().to_path_buf()).collect();
+            dirs.sort();
+            dirs
+        };
+        let given = || {
+            let mut dirs = crate::agent_skill_fence::skill_fence_of(&state, "veille").unwrap().given;
+            dirs.sort();
+            dirs
+        };
+
+        save(&["un", "deux", "trois"]);
+        assert_eq!(given().len(), 3);
+        crate::agent_roster::bind(&state, "ouverte", "veille").unwrap();
+        // Un passage d’automatisation : l’agent y garde sa fiche.
+        let run = crate::app_db::AgentScope { module: "automatisation:matin".into(), ..Default::default() };
+        crate::app_db::set_agent_scope(&state.app_db.lock().unwrap(), "passage", &run).unwrap();
+        for provider in ["claude", "codex", "opencode"] {
+            for kind in ["skill", "command"] {
+                for who in [
+                    json!({ "agent": "veille" }),
+                    json!({ "agent": "veille", "conversation": "neuve" }),
+                    json!({ "agent": "veille", "conversation": "passage" }),
+                    json!({ "conversation": "ouverte" }),
+                ] {
+                    let found = ask(provider, kind, who.clone()).await.unwrap();
+                    assert_eq!(folders(&found), given(), "{provider} {kind} {who}");
+                    assert!(found.as_array().unwrap().iter().all(|item| item["kind"] == "skill" && item["description"].is_string()), "{found}");
+                }
+            }
+        }
+
+        // Fiche modifiée, puis sans aucun skill.
+        save(&["quatre"]);
+        assert_eq!(ask("opencode", "command", json!({ "agent": "veille" })).await.unwrap()[0]["name"], "quatre");
+        save(&[]);
+        assert_eq!(ask("opencode", "skill", json!({ "agent": "veille" })).await.unwrap(), json!([]));
+
+        // Alfred et Builder gardent le catalogue du harnais ; `@` cherche toujours les fichiers.
+        for agent in ["alfred", "builder"] {
+            assert!(ask("claude", "skill", json!({ "agent": agent })).await.unwrap().to_string().contains("local"), "{agent}");
+            assert!(ask("claude", "command", json!({ "agent": agent })).await.unwrap().to_string().contains("publier"), "{agent}");
+        }
+        let args = json!({ "cwd": cwd, "provider": "claude", "kind": "file", "query": "publier", "agent": "veille" });
+        assert_eq!(handle(&state, "composer.references", &args).await.unwrap().unwrap()[0]["kind"], "file");
+
+        // Une fiche retirée, ou un dossier de skills illisible : une erreur, jamais une liste vide.
+        assert!(ask("claude", "skill", json!({ "agent": "absent" })).await.is_err());
+        save(&["un"]);
+        fs::rename(space.root.join("skills"), space.root.join("skills-avant")).unwrap();
+        fs::write(space.root.join("skills"), "").unwrap();
+        assert!(ask("claude", "skill", json!({ "agent": "veille" })).await.is_err());
         drop(dir);
     }
 

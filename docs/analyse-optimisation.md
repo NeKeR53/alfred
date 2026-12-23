@@ -133,12 +133,17 @@ premier plan), le temps d’un tour avec chaque harnais, la taille installée so
 
 ## 5. Base de l’espace et manifestes : plan (23 décembre 2026)
 
-État : banc Windows écrit sur la branche `banc-windows`, arrêté pendant sa compilation, donc sans aucun chiffre. Lot 2
-écrit, ni compilé ni essayé. Lot 1 pas écrit : ce plan d’abord.
+État : lot 2 et premier temps du lot 1 livrés le 23 décembre 2026. Essayés sur le Mac seulement : rien n’est vérifié ni
+mesuré sous Windows. Second temps du lot 1 (connexions gardées) : pas écrit, le plan reste ci-dessous.
 
-**Lu dans le code.** Une requête de module ouvre la base deux fois : une pour vérifier ses migrations, une pour la requête.
+**Livré, lot 1, premier temps.** Une requête de module ouvre la base une fois : la vérification des migrations passe sur la
+connexion d’Alfred, avant que ses droits ne se limitent au module (`space_db.rs`). Les boucles de fond (tâches, événements,
+texte des fichiers, recherche par le sens) ne rouvrent plus une base inchangée (`quiet.rs`) : dates et tailles de la base et
+de son journal, passage entier au moindre doute et au moins chaque minute.
+
+**Avant, lu dans le code.** Une requête de module ouvre la base deux fois : une pour vérifier ses migrations, une pour la requête.
 Elle relit et hache aussi chaque fichier de migration, et liste deux fois les modules. Les tâches de fond et les événements
-ouvrent la base toutes les 5 s. Les états relisent tous les `module.json` chaque seconde.
+ouvraient la base toutes les 5 s. Les états relisaient tous les `module.json` chaque seconde.
 
 ### Lot 1 : connexions gardées (`space_db.rs`)
 

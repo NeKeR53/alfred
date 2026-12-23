@@ -25,6 +25,46 @@ const RECENT_KEY = "spaces.recent";
 export const START_CACHE_KEY = "alfred.start";
 type StartCache = { info: AppInfo; snapshot: Snapshot };
 
+/**
+ * Mode choisi par l’utilisateur, gardé dans la vue web pour les autres fenêtres, qui le suivent en direct : la pastille
+ * et le calque (`features/pill/mode.ts`), les fenêtres détachées (`followMode`). Absent : le système.
+ */
+export const MODE_CACHE_KEY = "alfred.mode";
+
+function keepMode(theme: Theme | null) {
+  try {
+    if (theme) localStorage.setItem(MODE_CACHE_KEY, theme);
+    else localStorage.removeItem(MODE_CACHE_KEY);
+  } catch (error) {
+    console.warn("Mode choisi non gardé pour les autres fenêtres :", error);
+  }
+}
+
+/** Le système change, ou une autre fenêtre choisit un mode : celle-ci le prend, sans réécrire la préférence. */
+function followMode(): () => void {
+  const system = window.matchMedia("(prefers-color-scheme: dark)");
+  const onSystem = () => {
+    const { themeFollowsSystem, snapshot } = useShell.getState();
+    if (!themeFollowsSystem) return;
+    applyTheme(systemTheme(), snapshot?.accent);
+    useShell.setState({ theme: systemTheme() });
+  };
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== MODE_CACHE_KEY) return;
+    const { newValue } = event;
+    const chosen = newValue === "light" || newValue === "dark" ? newValue : null;
+    const theme = chosen ?? systemTheme();
+    applyTheme(theme, useShell.getState().snapshot?.accent);
+    useShell.setState({ theme, themeFollowsSystem: chosen === null });
+  };
+  system.addEventListener("change", onSystem);
+  window.addEventListener("storage", onStorage);
+  return () => {
+    system.removeEventListener("change", onSystem);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
 function readStartCache(): StartCache | undefined {
   if (isSecondaryWindow()) return undefined;
   let text: string | null;
@@ -373,6 +413,7 @@ export const useShell = create<ShellState>((set, get) => ({
           return;
         const resolved = theme ?? systemTheme();
         applyTheme(resolved, get().snapshot?.accent);
+        keepMode(theme);
         set({ theme: resolved, themeFollowsSystem: theme === null });
       });
       const startedCollapsed = get().sidebarCollapsed;
@@ -407,11 +448,6 @@ export const useShell = create<ShellState>((set, get) => ({
       if (snapshotArrives(request) && !unchanged) set({ info, snapshot, startupError: null });
       else set({ info, startupError: null });
       if (snapshot && !isSecondaryWindow()) rememberSpace(snapshot);
-      window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-        if (!get().themeFollowsSystem) return;
-        applyTheme(systemTheme(), get().snapshot?.accent);
-        set({ theme: systemTheme() });
-      });
     } catch (error) {
       // Une fenêtre secondaire garde l’espace déjà reçu, s’il y en a un ; la fenêtre principale montre l’accueil, avec
       // l’erreur.
@@ -580,6 +616,7 @@ export const useShell = create<ShellState>((set, get) => ({
   setTheme(theme) {
     const resolved = theme ?? systemTheme();
     applyTheme(resolved, get().snapshot?.accent);
+    keepMode(theme);
     set({ theme: resolved, themeFollowsSystem: theme === null });
     void keepPreference("appearance.theme", theme, messages().shell.preferences.themeNotSaved);
   },
@@ -590,7 +627,7 @@ function listenToCore() {
   // Un second démarrage remplace les abonnements du premier : jamais deux relectures par événement.
   for (const stop of stopListening) stop?.();
   const { getState: get, setState: set } = useShell;
-  stopListening = [onNativeEvent("space:changed", scheduleRefresh)];
+  stopListening = [onNativeEvent("space:changed", scheduleRefresh), followMode()];
   // Un autre espace ouvert (ou fermé) ailleurs, par le pont de développement par exemple : la fenêtre le suit,
   // plutôt que de montrer encore l’ancien pendant que ses écritures vont dans le nouveau.
   const switched = () => {

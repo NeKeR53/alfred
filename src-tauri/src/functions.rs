@@ -135,8 +135,8 @@ async fn call_script(
     env.extend(bridge.env.iter().cloned());
     // Python : l’interpréteur de l’environnement du module, installé au premier appel s’il déclare des paquets.
     let interpreter = if declared.runtime == crate::space::Runtime::Python {
-        let (state, space, manifest) = (state.clone(), space.clone(), manifest.clone());
-        match tokio::task::spawn_blocking(move || crate::python::env::interpreter(Some(&state), &space, &manifest)).await {
+        let (space, manifest) = (space.clone(), manifest.clone());
+        match tokio::task::spawn_blocking(move || crate::python::env::interpreter(&space, &manifest)).await {
             Ok(Ok(interpreter)) => Ok(Some(interpreter)),
             Ok(Err(error)) => Err(error),
             Err(_) => Err(AppError::new("La préparation de l’environnement Python a été interrompue.")),
@@ -160,6 +160,10 @@ async fn call_script(
             })
             .await
         }
+    };
+    let result = match result {
+        Err(error) if declared.runtime == Runtime::Python => Err(crate::python::env::explain_failure(space, manifest, error).await),
+        other => other,
     };
     // Ce que le script a écrit sur stderr part au journal : sans son jeton.
     let result = result.map_err(|error| crate::python::bridge::redact_error(error, bridge.token()));

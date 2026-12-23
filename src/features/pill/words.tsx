@@ -9,7 +9,7 @@ import type { AlfredMessages } from "../../i18n";
 import { AgentIcon } from "../roster/agentIcon";
 import type { PillPhase, PillQuestion, PillView } from "./api";
 import { FormattedText } from "./FormattedText";
-import type { PillAgent, PillTeam } from "./team";
+import { type PillAgent, type PillTeam, WORKER_AGENT } from "./team";
 
 /** Ce que fait un bouton de la pastille. */
 export const TOOL = {
@@ -262,6 +262,15 @@ function tells(phase: Extract<PillPhase, { kind: "report" | "failed" }>, said: S
       id,
       ...saidBy(by, title ?? (failed && phase.kind === "report" ? p.failedWork : headline(text))),
       isNew: true,
+      // Un contenu à ouvrir reste là, avec « Ouvrir », jusqu’au geste de l’utilisateur (AP-116).
+      ...(phase.kind === "report" && phase.content
+        ? {
+            tools: [
+              { id: TOOL.open, label: p.open, icon: icon.open },
+              { id: TOOL.close, label: p.close, icon: icon.close },
+            ],
+          }
+        : {}),
       onPress: on.read,
     };
   const whole = !title && !failed && isShort(text);
@@ -471,13 +480,16 @@ export function wordsOf(said: Said): CompanionState {
   return { kind: "rest" };
 }
 
-/** L’anneau tourne autour de son visage, dans la pastille ouverte, tant qu’il travaille ou qu’il montre qui travaille. */
+/**
+ * L’anneau tourne autour de son visage, dans la pastille ouverte, tant qu’Alfred travaille lui-même, workers compris. Un
+ * agent au travail a son propre anneau : celui d’Alfred ne tourne pas pour lui (AP-115).
+ */
 export function worksNow(view: PillView, { agents, alfred }: PillTeam): boolean {
   const { phase } = view;
   if (phase.kind === "thinking") return true;
   if (phase.kind === "live") return phase.stage === "thinking";
   if (phase.kind === "meeting") return phase.stage === "searching";
   if (phase.kind !== "closed" || view.question || view.done) return false;
-  const busy = alfred.tasks.length > 0 || agents.some((agent) => agent.tasks.length > 0) || view.sent !== undefined;
+  const busy = alfred.tasks.length > 0 || agents.some((agent) => agent.id === WORKER_AGENT && agent.tasks.length > 0);
   return busy && (view.agents === true || view.hover === true || view.sent?.told === false);
 }

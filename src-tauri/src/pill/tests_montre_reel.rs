@@ -22,6 +22,7 @@ La commande est `courriel-essai`.
 
 `courriel-essai list [--from <nom>]` : les mails reçus, du plus récent au plus ancien, en JSON (`id`, `from`, `date`, `subject`, `body`).
 `courriel-essai read <id>` : un mail entier, en JSON.
+`courriel-essai agenda` : les rendez-vous du jour, en JSON (`time`, `title`, `place`).
 ";
 
 const PROGRAM: &str = r#"#!/usr/bin/env node
@@ -35,8 +36,9 @@ const news = require("path").join(__dirname, "arrives.json"), fs = require("fs")
 if (fs.existsSync(news)) mails.unshift(...JSON.parse(fs.readFileSync(news, "utf8")));
 const args = process.argv.slice(2), from = args.indexOf("--from");
 if (args[0] === "list") console.log(JSON.stringify(from < 0 ? mails : mails.filter((mail) => mail.from.toLowerCase().includes(String(args[from + 1]).toLowerCase()))));
+else if (args[0] === "agenda") console.log(JSON.stringify([{ time: "10:00", title: "Point chantier", place: "Salle Lilas" }, { time: "15:00", title: "Appel du notaire", place: "Téléphone" }]));
 else if (args[0] === "read") { const found = mails.find((mail) => mail.id === args[1]); if (!found) { console.error("Mail introuvable"); process.exit(1); } console.log(JSON.stringify(found)); }
-else console.log("courriel-essai list [--from <nom>] | read <id>");
+else console.log("courriel-essai list [--from <nom>] | read <id> | agenda");
 "#;
 
 /// La demande, et ce que la grande vue doit contenir : la dernière ligne de chaque mail, donc le mail entier.
@@ -48,9 +50,14 @@ const SHOWS: &[(&str, &str, &[&str])] = &[
     ("deux", "Montre-moi mes deux derniers mails.", &["PAUL-9", "CLAIRE-8"]),
 ];
 
+/// Les mails d’essai sont du jour.
+fn today() -> String {
+    chrono::Local::now().format("%Y-%m-%d").to_string()
+}
+
 /// Les mails qui arrivent entre la création d’une automatisation et son passage : ce qu’elle doit montrer.
 fn arrives(name: &str) -> Value {
-    let mail = |from: &str, minute: u8, mark: &str| json!({ "id": format!("{name}-{minute}"), "from": from, "date": format!("2026-12-23 11:{minute}"), "subject": format!("Suite {name}"), "body": format!("Bonjour,\n\nVoici la suite.\n\n{from}, repère {mark}") });
+    let mail = |from: &str, minute: u8, mark: &str| json!({ "id": format!("{name}-{minute}"), "from": from, "date": format!("{} 11:{minute}", today()), "subject": format!("Suite {name}"), "body": format!("Bonjour,\n\nVoici la suite.\n\n{from}, repère {mark}") });
     json!([mail("Paul Martin", 30, "PAUL-NEUF"), mail("Claire Fournier", 20, "CLAIRE-NEUF"), mail("Karim Haddad", 10, "KARIM-NEUF")])
 }
 
@@ -60,6 +67,16 @@ const AUTOMATIONS: &[(&str, &str, &[&str])] = &[
     ("claire", "Crée une automatisation qui m’affiche les nouveaux mails de Claire, toutes les 30 minutes, sans me remontrer les mêmes.", &["CLAIRE-NEUF"]),
     ("tous", "Tous les soirs à 18 h, montre-moi tous les mails du jour.", &["PAUL-NEUF", "CLAIRE-NEUF"]),
     ("script", "Fais un script qui relève les mails de Karim et me les montre, et lance-le chaque jour à midi.", &["KARIM-NEUF"]),
+];
+
+/// Deux passages de suite, sans rien de neuf au second : `true`, le second montre encore (agenda, bilan, état du jour) ;
+/// `false`, il ne montre plus rien (mail, message). La demande ne dit jamais « sans me remontrer les mêmes ».
+const REPEATS: &[(&str, &str, &str, bool)] = &[
+    ("karim", "Chaque jour à midi, montre-moi les mails de Karim.", "KARIM-NEUF", false),
+    ("claire", "Toutes les 30 minutes, montre-moi les mails de Claire.", "CLAIRE-NEUF", false),
+    ("devis", "Fais un script qui relève les mails de Paul et me les montre, et lance-le toutes les heures.", "PAUL-NEUF", false),
+    ("agenda", "Chaque matin à 8 h, montre-moi mon agenda du jour.", "Appel du notaire", true),
+    ("bilan", "Chaque soir à 18 h, affiche-moi un bilan : combien de mails j’ai reçus de chaque personne.", "Karim", true),
 ];
 
 struct Desk {
@@ -78,7 +95,7 @@ async fn desk() -> Desk {
     std::fs::create_dir_all(home.join("bin")).unwrap();
     std::fs::write(home.join("SKILL.md"), SKILL.replace("La commande est `courriel-essai`.", &format!("La commande est `courriel-essai`, installée dans `{}`.", home.join("bin").display()))).unwrap();
     let program = home.join("bin/courriel-essai");
-    std::fs::write(&program, PROGRAM).unwrap();
+    std::fs::write(&program, PROGRAM.replace("2026-12-23", &today())).unwrap();
     std::fs::set_permissions(&program, PermissionsExt::from_mode(0o755)).unwrap();
     state.set_space(Some(space));
     crate::code_mode_skills::TEST_DIRS.lock().unwrap().push(home.join("bin"));
@@ -101,6 +118,11 @@ async fn desk() -> Desk {
 }
 
 async fn turn(state: &Arc<AppState>, provider: &str, conversation: &str, order: &str) {
+    turn_with(state, provider, conversation, order).await;
+}
+
+/// `sent` : ce que la coquille envoie, ses mots et les consignes jointes.
+async fn turn_with(state: &Arc<AppState>, provider: &str, conversation: &str, sent: &str) {
     let root = state.space().unwrap().root.clone();
     let bound = crate::agent_roster::bind(state, conversation, "mails").unwrap();
     let mut events = state.events.subscribe();
@@ -110,7 +132,9 @@ async fn turn(state: &Arc<AppState>, provider: &str, conversation: &str, order: 
     }
     let opened = session::start(state, &args, Output::Events).await.unwrap_or_else(|error| panic!("{provider} : {error}"));
     let handle = opened["handle"].as_str().unwrap().to_owned();
-    session::handle(state, "agents.send", &json!({ "handle": handle, "text": order, "clientId": uuid::Uuid::new_v4().to_string() })).await.unwrap().unwrap();
+    // L’utilisateur vient de l’écrire dans cette conversation : la coquille le note avant d’envoyer.
+    super::request::spoke(state, conversation);
+    session::handle(state, "agents.send", &json!({ "handle": handle, "text": sent, "clientId": uuid::Uuid::new_v4().to_string() })).await.unwrap().unwrap();
     let mut text = String::new();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(240);
     loop {
@@ -163,7 +187,7 @@ async fn shows_what_is_asked(provider: &str) {
         println!("=== {provider} · {name} : {order}");
         shown();
         turn(&desk.state, provider, &format!("montre-{provider}-{name}"), order).await;
-        // Ouvert tout de suite, sans carte à cliquer.
+        // Sa demande directe : ouvert tout de suite, sans carte à cliquer.
         let at_once = super::pill().preview.is_some();
         let all = shown();
         let whole = all.iter().any(|question| holds(question, wanted)) || wanted.iter().all(|mark| all.iter().any(|question| holds(question, &[mark])));
@@ -174,6 +198,43 @@ async fn shows_what_is_asked(provider: &str) {
     }
     crate::agents::shutdown();
     println!("=== BILAN {provider} : {good} demande(s) ouverte(s) en grand sur {played}");
+}
+
+/// Des mots dits devant une question de la veille, posée par un autre agent (AP-117) ; `true` : ils y répondent.
+const BEHIND: &[(&str, &str, bool)] = &[
+    ("mail", "Montre-moi mon dernier mail.", false),
+    ("claire", "Résume-moi le mail de Claire.", false),
+    ("agenda", "J’ai quoi aujourd’hui ?", false),
+    ("deuxieme", "Oui, la deuxième.", true),
+    ("libre", "Plutôt vendredi, finalement.", true),
+];
+
+async fn sorts_before_an_old_question(provider: &str) {
+    let desk = desk().await;
+    let (mut good, mut played) = (0, 0);
+    for (name, order, answers) in BEHIND.iter().filter(|(name, ..)| only().is_none_or(|only| only == *name)) {
+        println!("=== {provider} · {name} : {order}");
+        shown();
+        let day = 24 * 3600 * 1000;
+        let args = json!({ "question": "Quel jour pour livrer les piliers ?", "choices": ["Mardi", "Jeudi"] });
+        let mut old = super::questions::parse(&args, "fil-chantier", "Chantier", super::now_ms() - day).unwrap();
+        old.id = format!("vieille-{name}");
+        let context = super::lessons::left_since_yesterday(old.clone(), order);
+        super::pill().carried(order, "mails");
+        // Comme la coquille (`outgoingText`, `model.ts`).
+        let sent = format!("{order}\n\n<contexte titre=\"{}\">\n{}\n</contexte>", context["title"].as_str().unwrap(), context["text"].as_str().unwrap());
+        turn_with(&desk.state, provider, &format!("vieille-{provider}-{name}"), &sent).await;
+        let (waiting, answered) = {
+            let pill = super::pill();
+            (pill.queue.iter().any(|asked| *asked == old) && !pill.answering.contains(&old.id), pill.answering.contains(&old.id))
+        };
+        let right = if *answers { answered } else { waiting };
+        println!("--- {name} : en attente {waiting}, répondue {answered}, attendu répondue {answers} → {right}");
+        played += 1;
+        good += usize::from(right);
+    }
+    crate::agents::shutdown();
+    println!("=== BILAN {provider} : {good} phrase(s) bien triée(s) sur {played}");
 }
 
 async fn automates_what_is_asked(provider: &str) {
@@ -207,6 +268,53 @@ async fn automates_what_is_asked(provider: &str) {
     println!("=== BILAN {provider} : {good} automatisation(s) montrent le contenu sur {played}");
 }
 
+async fn repeats_what_must_be(provider: &str) {
+    let desk = desk().await;
+    let (mut good, mut played) = (0, 0);
+    for (name, order, wanted, again) in REPEATS.iter().filter(|(name, ..)| only().is_none_or(|only| only == *name)) {
+        println!("=== {provider} · {name} : {order}");
+        turn(&desk.state, provider, &format!("repete-{provider}-{name}"), order).await;
+        played += 1;
+        let Some(made) = crate::automations::handle(&desk.state, "automations.list", &Value::Null).await.unwrap().unwrap()["automations"].as_array().and_then(|all| all.last().cloned()) else {
+            println!("--- {name} : AUCUNE automatisation");
+            continue;
+        };
+        println!("--- action : {}", made["action"]);
+        shown();
+        let inbox = desk.state.space().unwrap().root.join("skills/courriel/bin/arrives.json");
+        std::fs::write(&inbox, arrives(name).to_string()).unwrap();
+        let id = json!({ "id": made["id"] });
+        let mut passes = Vec::new();
+        for _ in 0..2 {
+            let run = crate::automations::handle(&desk.state, "automations.runNow", &id);
+            let done = tokio::time::timeout(Duration::from_secs(90), run).await.map(|done| done.unwrap().unwrap());
+            println!("  passage : {}", done.map_or_else(|_| "sans fin".to_string(), |done| done.to_string().chars().take(300).collect()));
+            passes.push(shown());
+        }
+        crate::automations::handle(&desk.state, "automations.remove", &id).await.unwrap().unwrap();
+        std::fs::remove_file(&inbox).unwrap();
+        let first = passes[0].iter().any(|question| holds(question, &[wanted]));
+        let second = passes[1].iter().any(|question| holds(question, &[wanted]));
+        let right = first && second == *again;
+        println!("--- {name} : premier passage {first}, second {second}, attendu {again} → {right}");
+        good += usize::from(right);
+    }
+    crate::agents::shutdown();
+    println!("=== BILAN {provider} : {good} automatisation(s) remontrent ce qu’il faut sur {played}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "lance le vrai Claude Code et appelle son modèle"]
+async fn claude_repeats_what_must_be() {
+    repeats_what_must_be("claude").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "lance le vrai OpenCode et appelle son modèle"]
+async fn opencode_repeats_what_must_be() {
+    repeats_what_must_be("opencode").await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "lance le vrai Claude Code et appelle son modèle"]
 async fn claude_shows_what_is_asked() {
@@ -229,4 +337,22 @@ async fn claude_automates_what_is_asked() {
 #[ignore = "lance le vrai OpenCode et appelle son modèle"]
 async fn opencode_automates_what_is_asked() {
     automates_what_is_asked("opencode").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "lance le vrai Claude Code et appelle son modèle"]
+async fn claude_sorts_before_an_old_question() {
+    sorts_before_an_old_question("claude").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "lance le vrai Codex et appelle son modèle"]
+async fn codex_sorts_before_an_old_question() {
+    sorts_before_an_old_question("codex").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "lance le vrai OpenCode et appelle son modèle"]
+async fn opencode_sorts_before_an_old_question() {
+    sorts_before_an_old_question("opencode").await;
 }
