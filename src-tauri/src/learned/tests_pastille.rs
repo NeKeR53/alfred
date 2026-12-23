@@ -429,3 +429,59 @@ async fn a_broken_reading_is_said_in_the_line() {
     let line = journal_of(&state).remove(0);
     assert_eq!((line["status"].as_str(), line["error"].as_str()), (Some("failed"), Some("lecture interrompue")));
 }
+
+/// Des mots dits devant une question de la veille partent par l’aiguilleur, avec la consigne (AP-117). L’agent qui les
+/// reçoit traite la demande, ou dit qu’ils répondent à la question : Alfred transmet alors à celui qui l’a posée. Le
+/// même chemin pour les trois harnais, et sans modèle.
+#[tokio::test(flavor = "multi_thread")]
+async fn words_said_before_an_old_question_are_routed_then_sorted_by_the_agent() {
+    for (provider, routed) in [("claude", true), ("codex", true), ("opencode", true), ("claude", false)] {
+        let (state, _dir) = if routed { with_agents() } else { agents_only() };
+        let card = json!({ "id": "mails", "name": "Mails", "mission": "Lit, trie et rédige mes mails.", "instructions": "Lis.", "skills": [], "provider": provider, "existing": true });
+        crate::agent_roster::save_by_user(&state, &card).unwrap();
+        if routed {
+            teach(&state);
+            fit(&state, pastille::ID).unwrap();
+        }
+        for (text, gesture) in [("Lis les mails de Paul", None), ("Pour les mails : la deuxième", Some(json!({ "gesture": "choisir", "target": "2" })))] {
+            let id = format!("vieille-{provider}-{routed}-{}", gesture.is_some());
+            let asker = format!("fil-{id}");
+            let args = json!({ "question": "Quel jour ?", "choices": ["Mardi", "Jeudi"] });
+            let mut question = crate::pill::questions::parse(&args, &asker, "Agenda", 1).unwrap();
+            question.id = id.clone();
+            let context = crate::pill::lessons::left_since_yesterday(question, text);
+            let said = crate::pill::questions::Said { words: Some(text.into()), mockup: None };
+            let send = crate::pill::send(&state, 1, None, text.into(), None, vec![context], said);
+            let done = |conversation: &str| json!({ "conversation": conversation, "status": "done", "text": "" });
+            let mut replies = vec![done(if routed { "c-mails" } else { "c-alfred" })];
+            replies.extend(gesture.iter().map(|_| done(&asker)));
+            let (inside, told) = (state.clone(), gesture.clone());
+            let (_, seen) = tokio::join!(send, shell(&state, replies, move |request| {
+                let Some(gesture) = told.as_ref().filter(|_| request["said"] == text && request["conversation"] != json!(asker)) else { return };
+                let used = if routed {
+                    crate::agent_roster::bind(&inside, "c-mails", "mails").unwrap();
+                    "c-mails"
+                } else {
+                    request["conversation"].as_str().unwrap()
+                };
+                let call = crate::agent_tools::run_tool(&inside, used, "pill_gesture", gesture);
+                let told = tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(call)).unwrap();
+                assert!(told["next"].as_str().unwrap().contains("transmet la réponse à Agenda"), "{told}");
+            }));
+            assert_eq!((seen[0]["conversation"] == "agent:mails", seen[0]["said"].as_str()), (routed, Some(text)), "{provider} : {}", seen[0]);
+            let rule = seen[0]["contexts"].to_string();
+            assert!(rule.contains("Vieille question en attente") && rule.contains("1. Mardi ; 2. Jeudi"), "{rule}");
+            let gestures = store(&state, gestes::ID).unwrap().examples().unwrap();
+            let learned = gestures.iter().find(|example| example.text == text).unwrap_or_else(|| panic!("{provider} : rien d’appris de « {text} »"));
+            if gesture.is_some() {
+                assert_eq!(seen[1]["conversation"], json!(format!("fil-{id}")), "la réponse va à celui qui a demandé : {}", seen[1]);
+                assert!(seen[1]["text"].as_str().unwrap().contains("« Jeudi »"), "{}", seen[1]);
+                assert_eq!(learned.label, "choisir");
+            } else {
+                assert_eq!(learned.label, "autre");
+                assert!(crate::pill::queued(&id).is_some(), "la question attend, intacte");
+            }
+            crate::pill::queued(&id);
+        }
+    }
+}

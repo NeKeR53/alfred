@@ -363,7 +363,27 @@ fn laya_reads_the_gestures() {
             }
         }
     }
+    // Devant une vieille question (AP-117), une demande n’est jamais lue comme une réponse ; « voir » et « modifier » vont
+    // au modèle. Les réponses sont montrées : pas sûres, elles vont aussi au modèle.
+    let mut gesture = |text: &str| {
+        let answer = calibrate::route(head.predict(&read(text).features).unwrap(), None, None, calibration.as_ref());
+        (gestes::confident(&labels[answer.choice], answer.confidence), labels[answer.choice].clone(), answer.confidence)
+    };
+    for text in ["oui, la deuxième", "la première", "prends jeudi", "non, laisse tomber", "plutôt en fin de semaine"] {
+        eprintln!("réponse · {text} : {:?}", gesture(text));
+    }
+    for text in [
+        "montre-moi mon dernier mail", "lis-moi le mail de Paul", "quel temps fait-il demain", "envoie un message à Claire", "crée une réunion jeudi à 10 h",
+        "change la date de ma réunion de demain", "lance la musique", "où en est le build", "rappelle-moi d’appeler le notaire", "ouvre les réglages",
+    ] {
+        let (sure, best, confidence) = gesture(text);
+        eprintln!("demande · {text} : {sure:?} ({best}, {confidence:.2})");
+        if !matches!(sure, None | Some(gestes::Gesture::Other | gestes::Gesture::See | gestes::Gesture::Change)) {
+            wrong.push(format!("{text} : {best} devant une vieille question"));
+        }
+    }
     eprintln!("{done} gestes faits sur {wanted}, faux : {wrong:?}");
+    assert!(!wrong.iter().any(|line| line.contains("vieille question")), "{wrong:?}");
     assert!(!wrong.iter().any(|line| line.contains(": accord")), "{wrong:?}");
     assert!(done * 10 >= wanted * 7, "{done} sur {wanted}");
 }

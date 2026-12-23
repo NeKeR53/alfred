@@ -458,6 +458,7 @@ pub fn start(state: &Arc<AppState>) {
         announcements().clear();
         *slot = Some(Running { stop: sender });
     }
+    super::pill().live_since = Some(std::time::Instant::now());
     super::live_show(state, Stage::Listening, None);
     super::shortcut::escape(true);
     let state = state.clone();
