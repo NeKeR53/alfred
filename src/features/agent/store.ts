@@ -25,6 +25,7 @@ import {
 } from "../roster/store";
 import { tracesStore } from "../roster/traces";
 import { hush, speakReply } from "../voice/api";
+import { currentLabel, isAgentConversation } from "./agentLabel";
 import { appliedAutonomy } from "./autonomy";
 import { backgroundNews, isAutomationRun, splitContract, threadShowing } from "./backgroundWork";
 import {
@@ -713,15 +714,11 @@ export const useAgents = create<AgentState>((set, get) => {
     if (!conversation || conversation.archived || announced.has(key)) return;
     announced.add(key);
     const scope = PROVIDER_LABEL[conversation.provider];
+    const label = currentLabel(conversation, get().headers);
     const t = messages().agent.store;
     notify({
       tone: kind === "attention" ? "warning" : kind === "done" ? "success" : "error",
-      title:
-        kind === "attention"
-          ? t.awaitsAnswer(conversation.title)
-          : kind === "done"
-            ? t.finished(conversation.title)
-            : t.stopped(conversation.title),
+      title: kind === "attention" ? t.awaitsAnswer(label) : kind === "done" ? t.finished(label) : t.stopped(label),
       description: kind === "done" ? scope : (message ?? scope),
       source: scope,
       ...(kind === "attention" ? { duration: null } : {}),
@@ -767,13 +764,14 @@ export const useAgents = create<AgentState>((set, get) => {
 
   /** Dit la fin d’un tour. `told` : la pastille l’a déjà dit. */
   const announceEnd = (id: string, turn: Turn, question: string | undefined, viewed: boolean, told: boolean) => {
-    const title = current(id)?.title ?? "Alfred";
+    const conversation = current(id);
+    const title = conversation ? currentLabel(conversation, get().headers) : "Alfred";
     const t = messages().agent.store;
-    if (!told && question) announceSystem("attention", id, t.systemAwaitsAnswer(title), question);
+    if (!told && question) announceSystem("attention", id, t.awaitsAnswer(title), question);
     else if (!told && turn.status !== "cancelled") {
       const failed = turn.status === "error";
       const text = plainText(lastAssistantText(turn)) || undefined;
-      announceSystem(failed ? "error" : "done", id, failed ? t.systemError(title) : t.systemDone(title), text);
+      announceSystem(failed ? "error" : "done", id, failed ? t.systemError(title) : t.finished(title), text);
     }
     if (viewed) return;
     // Un tour arrêté que l’utilisateur n’a pas vu compte comme un échec, comme dans OneApp ; une question
@@ -1365,7 +1363,8 @@ export const useAgents = create<AgentState>((set, get) => {
       }
       case "approval": {
         patchRuntime(id, (runtime) => ({ ...runtime, approvals: [...runtime.approvals, event.request] }));
-        const title = current(id)?.title ?? "Alfred";
+        const asking = current(id);
+        const title = asking ? currentLabel(asking, get().headers) : "Alfred";
         const inPill = event.request.inPill === true;
         if (!inPill)
           announceSystem("attention", id, messages().agent.store.systemAwaitsApproval(title), event.request.title);
@@ -1651,7 +1650,7 @@ export const useAgents = create<AgentState>((set, get) => {
         history: history || undefined,
         resumeSessionId,
         autonomy,
-        title: conversation.title,
+        title: currentLabel(conversation, get().headers),
         onEvent: onEvent(conversation.id, generation, { provider: conversation.provider, model: conversation.model }),
       });
     };
@@ -1838,7 +1837,9 @@ export const useAgents = create<AgentState>((set, get) => {
     };
     itemTurns.set(id, new Map());
     patchConversation(id, (latest) => {
-      const title = first && isNewConversationTitle(latest.title) ? conversationTitle(userMessage.text) : latest.title;
+      // Un agent se nomme par son nom et son action (`agentLabel.ts`) : aucun titre tiré d’un message, ni d’un modèle.
+      const titled = first && !isAgentConversation(latest);
+      const title = titled && isNewConversationTitle(latest.title) ? conversationTitle(userMessage.text) : latest.title;
       const siblings = get()
         .headers.filter((header) => header.id !== id && header.started)
         .map((header) => header.title);
@@ -1846,9 +1847,7 @@ export const useAgents = create<AgentState>((set, get) => {
         ...latest,
         title,
         // Un titre générique, tronqué ou en double est confié au modèle de nommage, comme dans OneApp.
-        ...(first && !latest.forkedFrom && !latest.thread && needsAutoTitle(title, siblings)
-          ? { autoTitle: true }
-          : {}),
+        ...(titled && !latest.forkedFrom && needsAutoTitle(title, siblings) ? { autoTitle: true } : {}),
         turns: [...latest.turns, turn],
         started: true,
         updatedAt: Date.now(),
@@ -1938,7 +1937,7 @@ export const useAgents = create<AgentState>((set, get) => {
       {
         candidates: () =>
           Object.values(get().loaded)
-            .filter((conversation) => conversation.autoTitle)
+            .filter((conversation) => conversation.autoTitle && !isAgentConversation(conversation))
             .map((conversation) => ({ id: conversation.id, firstMessage: conversation.turns[0]?.user.text })),
         stillWanted: (id) => Boolean(current(id)?.autoTitle),
         setTitle: async (id, title) => {
@@ -2356,13 +2355,14 @@ export const useAgents = create<AgentState>((set, get) => {
       const history = structuredClone(source.turns.slice(0, from === "user" ? index : index + 1)).map((turn) =>
         turn.status === "running" ? { ...turn, status: "cancelled" as const, endedAt: Date.now() } : turn,
       );
+      const origin = currentLabel(source, get().headers);
       const created = get().create({
         provider: source.provider,
         model: source.model,
         effort: source.effort,
         cwd: source.cwd,
         autonomy: source.autonomy,
-        title: messages().agent.store.forkTitle(source.title),
+        title: messages().agent.store.forkTitle(origin),
         ...(source.origin ? { origin: source.origin } : {}),
       });
       // Comme OneApp, un titre déjà porté (deuxième reprise du même fil) est confié au modèle de nommage.
@@ -2374,7 +2374,7 @@ export const useAgents = create<AgentState>((set, get) => {
         ...conversation,
         turns: history,
         started: true,
-        forkedFrom: { id: source.id, title: source.title },
+        forkedFrom: { id: source.id, title: origin },
         ...(needsAutoTitle(conversation.title, siblings) ? { autoTitle: true } : {}),
       }));
       if (source.origin?.agent) {
@@ -2393,7 +2393,7 @@ export const useAgents = create<AgentState>((set, get) => {
       if (!source.origin?.agent || useShell.getState().view.kind === "agent") await get().open(created.id);
       notify({
         title: newConversationTitle(),
-        description: messages().agent.store.forkDescription(source.title),
+        description: messages().agent.store.forkDescription(origin),
         tone: "success",
       });
       return { id: created.id, ...(from === "user" ? { draft: structuredClone(source.turns[index].user) } : {}) };
@@ -2628,9 +2628,11 @@ export function bindAgentQuestions() {
       kind: AgentQuestion["kind"];
       payload: Record<string, unknown>;
     };
-    const title = useAgents.getState().loaded[question.conversation]?.title ?? "Alfred";
+    const { loaded, headers } = useAgents.getState();
+    const asking = loaded[question.conversation];
+    const title = asking ? currentLabel(asking, headers) : "Alfred";
     void notifySystem(
-      messages().agent.store.systemAwaitsAnswer(title),
+      messages().agent.store.awaitsAnswer(title),
       question.kind === "placement" ? messages().agent.store.wherePlacePage : undefined,
     );
     useAgents.setState((state) => {

@@ -1823,8 +1823,8 @@ clic. Maquette A choisie. Modifie AP-36 et AP-39. Composants de socle-ui 7.1.1 (
 - **Largeur.** 400 px dans tous les états. Le texte va à la ligne, la pastille grandit vers le haut.
 - **En haut.** Un avatar par agent de l’espace, avec l’icône de son métier. Un anneau tourne : il travaille. Libre, il est
   atténué. La liste vient de `roster.list` ; lente ou en panne, les agents au travail se montrent quand même.
-- **Au clic.** Ses tâches en cours : la demande, l’étape, la durée, « Arrêter » ; « Ouvrir » mène à son fil.
-- **Tâches.** `pill.work` porte le titre (`title`). `quiet` : déjà montrée ailleurs (fil regardé, passage), elle compte
+- **Au clic.** Ses tâches en cours : l’action (AP-121), l’étape, la durée, « Arrêter » ; « Ouvrir » mène à son fil.
+- **Tâches.** `pill.work` porte l’action (`title`) et la demande (`asked`, pour Alfred seul, AP-121). `quiet` : déjà montrée ailleurs (fil regardé, passage), elle compte
   parmi les tâches, sans activité de plus. `alfred agents` donne les mêmes tâches (`doing`) : Alfred répond à « que fait
   Mails ? » sans le déranger.
 - **Déplacement.** Prise hors d’un bouton ou d’un champ, au-delà de 4 px, elle suit la main (`pill.drag`). Sa place se
@@ -3354,6 +3354,37 @@ dossiers : écarté après essai. `own_folders.rs` transmet l’accord si tous l
 
 **Non vérifié.** Windows : les chemins sont essayés sur le Mac, avec la forme de Windows. Le vrai poste reste à essayer.
 
+### AP-121. Le nom de l’agent, puis son action ; jamais un titre de conversation
+
+Demande d’Alexandre le 2026-12-23 : « Quand il lance un agent, la notification dans Alfred reprend le titre d’une
+conversation. Il faudrait remplacer ça par le nom de l’agent, avec l’action. »
+
+**Règle.** Le nom de l’agent, puis ce qu’il fait en quelques mots : « Courrier · Relève tes mails ». Une seule source :
+`src/features/agent/agentLabel.ts`.
+
+- **L’action** vient de ce que le cœur sait : titre de la mission ou de la tâche, nom de l’automatisation, sinon activité
+  que l’agent déclare pendant cette demande (`activity_start`). Aucune connue : le nom seul.
+- Jamais le premier message, ni un titre généré, ni le numéro d’une mission sans titre (« Courrier · a3f1 »).
+- **Alfred** : « Alfred ». **Un worker sans fiche** : l’action seule. **Une conversation ordinaire** (page) garde son titre.
+- Même résultat avec Claude Code, Codex et OpenCode.
+
+| Où | Ce qui se dit |
+|---|---|
+| Cloche, notification de l’app et du système : fin, question, accord, erreur | Nom · action, puis ce qui arrive |
+| Compte rendu dans la pastille | Le nom de l’agent, sans titre |
+| Clic sur un agent de la pastille | L’action, puis l’étape |
+| Menu du clic droit, carte d’accord, voix | Le nom, comme avant |
+| Annonce (`alfred notify`) | Le nom, puis le titre écrit par l’agent : c’est la nouvelle |
+| Fil, fenêtre détachée, liste, Réglages, formulaire d’automatisation | Le nom de l’agent du fil |
+| Délégué ou passage, dans le fil ou le suivi | L’action : le nom est déjà dit au-dessus |
+| Erreur d’une automatisation qui vise un fil | Le nom de l’agent |
+
+- **Titres générés.** Un passage répété ou un délégué avait le titre du précédent : un modèle lui en écrivait un à chaque
+  fois. Aucune conversation d’agent n’a plus de titre généré.
+- **La demande** reste au cœur (`Task.asked`) : Alfred la lit par `alfred agents`, la pastille ne la reçoit pas.
+- Un échange d’avant le fil garde son titre dans les listes : c’est la seule façon de le reconnaître. Ses notifications
+  portent le nom de l’agent.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -3436,6 +3467,7 @@ dossiers : écarté après essai. `own_folders.rs` transmet l’accord si tous l
 78. AP-116 : une nouvelle se montre, sans clic, et reste.
 79. AP-117 : une demande ne se perd jamais dans une vieille question.
 80. AP-118 : un dossier de la fiche est déjà un accord.
+81. AP-121 : le nom de l’agent, puis son action ; jamais un titre de conversation.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

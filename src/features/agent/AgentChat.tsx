@@ -22,6 +22,7 @@ import { useShell } from "../../shell/store";
 import { useAlfredRouting } from "../roster/routing";
 import { ALFRED_AGENT } from "../roster/store";
 import { useAlfredTraces } from "../roster/traces";
+import { useConversationLabel } from "./agentLabel";
 import { backgroundWorkOf } from "./backgroundWork";
 import { Composer, ComposerNotices, ConversationOptions } from "./Composer";
 import { PROVIDER_LABEL } from "./harness";
@@ -90,6 +91,7 @@ export function AgentChat({
   asideLabel?: string;
 }) {
   const t = useT();
+  const label = useConversationLabel(conversation);
   const surface = useRef<HTMLDivElement>(null);
   const withinSurface = () => surface.current;
   const spacePath = useShell((state) => state.snapshot?.path);
@@ -120,8 +122,9 @@ export function AgentChat({
       <InlineEdit
         key={conversation?.id}
         label={t.agent.conversationName}
-        value={conversation?.title ?? title ?? t.agent.agent}
-        isDisabled={!conversation?.started}
+        value={label ?? title ?? t.agent.agent}
+        // Un fil porte le nom de son agent : il ne se renomme pas.
+        isDisabled={!conversation?.started || conversation.thread === true}
         isEditing={renaming}
         onEditingChange={onRenamingChange}
         maxLength={MAX_TITLE_LENGTH}
@@ -235,7 +238,7 @@ export function AgentChat({
         }}
       />
     ) : (
-      <ChatTranscript label={conversation ? t.agent.conversationOf(conversation.title) : undefined} empty={empty} />
+      <ChatTranscript label={label === undefined ? undefined : t.agent.conversationOf(label)} empty={empty} />
     );
   const container = embedded === "container";
   return (

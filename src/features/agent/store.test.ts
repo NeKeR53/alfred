@@ -2443,7 +2443,7 @@ describe("lot 3 · titres, archives, notifications", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(useNotifications.getState().items[0]).toMatchObject({
       tone: "error",
-      title: "Long travail s’est arrêté",
+      title: "Long travail : je me suis arrêté",
       dedupeKey: expect.stringMatching(/^agent-error:/),
     });
   });
@@ -2606,7 +2606,7 @@ describe("passe moteur · comportements de OneApp", () => {
     expect(conversation(id).pendingQuestion).toBe("Quelle couleur ?");
     expect(useNotifications.getState().items[0]).toMatchObject({
       tone: "warning",
-      title: "Prépare la page attend votre réponse",
+      title: "Prépare la page : j’attends votre réponse",
       description: "Quelle couleur ?",
       action: { label: "Répondre" },
     });

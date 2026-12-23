@@ -198,7 +198,8 @@ fn work_of(state: &AppState, conversation: &str) -> String {
     format!("{conversation} {turn}")
 }
 
-fn worker(state: &AppState, agent: &str) -> Option<super::activities::Worker> {
+/// L’agent au nom de qui parle la pastille ; rien pour Alfred.
+pub(super) fn worker(state: &AppState, agent: &str) -> Option<super::activities::Worker> {
     let name = (agent != ALFRED).then(|| crate::agent_roster::find(state, agent).ok().flatten().map(|found| found.definition.name)).flatten()?;
     Some(super::activities::Worker { id: agent.to_string(), name, icon: None })
 }

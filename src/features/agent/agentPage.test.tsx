@@ -450,17 +450,22 @@ describe("page Agent", () => {
     // La plus récemment créée d’abord, quel que soit son état, dans l’arbre des conversations (TreeView).
     const tree = within(list).getByRole("treegrid", { name: "Conversations" });
     const rows = within(tree).getAllByRole("row");
-    expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual(["Plus récente", "Récente", "Lue", "Ancienne"]);
+    expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual([
+      "Plus récente",
+      "Récente",
+      "Alfred",
+      "Ancienne",
+    ]);
     // L’état à droite de la ligne ; en veille, l’heure de la dernière activité.
     expect(within(tree).getByRole("row", { name: "Récente" })).toHaveTextContent("En échec");
     expect(within(tree).getByRole("row", { name: "Plus récente" })).toHaveTextContent("À consulter");
-    const read = within(tree).getByRole("row", { name: "Lue" });
+    const read = within(tree).getByRole("row", { name: "Alfred" });
     expect(read).toHaveTextContent("14:02");
     expect(read).not.toHaveTextContent("En échec");
     // Un autre jour : le jour et le mois.
     expect(within(tree).getByRole("row", { name: "Ancienne" })).toHaveTextContent("5 janv.");
     // Chaque conversation s’archive depuis sa ligne, pas seulement les terminées.
-    for (const title of ["Plus récente", "Récente", "Lue", "Ancienne"]) {
+    for (const title of ["Plus récente", "Récente", "Alfred", "Ancienne"]) {
       hoverRow(within(tree).getByRole("row", { name: title }));
       expect(within(tree).getByRole("button", { name: `Archiver ${title}`, hidden: true })).toBeInTheDocument();
     }
@@ -474,11 +479,11 @@ describe("page Agent", () => {
       d1: delegate("d1", "ventes", 1_100),
       d2: delegate("d2", "demandes", 1_200, { unread: true, lastStatus: "done" }),
       d3: delegate("d3", "documentation", 1_300),
-      // La plus récente : la page l’ouvre d’elle-même.
+      // La plus récente : la page l’ouvre d’elle-même, et en fait le fil d’Alfred.
       demo: stored("demo", "Préparer la démo", 5_000),
     };
     render(<AgentPageWithTracking />);
-    await findConversationTitle("Préparer la démo");
+    await findConversationTitle("Alfred");
     const panel = await screen.findByLabelText("Suivi des conversations");
     const tree = await within(panel).findByRole("treegrid", { name: "Conversations" });
     // Tant qu’aucun délégué ne travaille, la coordinatrice est repliée : ses délégués n’ont pas de ligne.
@@ -495,7 +500,7 @@ describe("page Agent", () => {
     );
     const rows = within(tree).getAllByRole("row");
     expect(rows.map((row) => [row.getAttribute("aria-label"), row.getAttribute("aria-level")])).toEqual([
-      ["Préparer la démo", "1"],
+      ["Alfred", "1"],
       ["Ventes Q3", "1"],
       ["ventes", "2"],
       ["demandes", "2"],
@@ -508,7 +513,7 @@ describe("page Agent", () => {
 
     // Un clic ouvre le délégué.
     await userEvent.setup().click(within(tree).getByRole("row", { name: "demandes" }));
-    await findConversationTitle("demandes · délégué");
+    await findConversationTitle("demandes");
 
     // Coordinatrice archivée : ses délégués remontent en haut et disent de qui ils sont les délégués.
     act(() =>
@@ -533,14 +538,14 @@ describe("page Agent", () => {
       useAgents.setState({ runtime: { c1: { status: "responding", approvals: [], questions: [], queued: [] } } }),
     );
     await waitFor(() => expect(list).toHaveTextContent("1 au travail"));
-    const row = within(list).getByRole("row", { name: "Factures" });
+    const row = within(list).getByRole("row", { name: "Alfred" });
     expect(row).toHaveTextContent("Au travail");
   });
 
   it("archiver notifie aussitôt, avec « Annuler »", async () => {
     render(<AgentPageWithTracking />);
-    await findConversationTitle("Factures");
-    fireEvent.click(screen.getAllByRole("button", { name: "Archiver Factures" })[0]);
+    await findConversationTitle("Alfred");
+    fireEvent.click(screen.getAllByRole("button", { name: "Archiver Alfred" })[0]);
     const item = useNotifications.getState().items[0];
     expect(item?.title).toBe("Conversation archivée");
     expect(item?.action?.label).toBe("Annuler");

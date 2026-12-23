@@ -10,6 +10,7 @@ import { useShortcut } from "../../shell/shortcuts";
 import { isCreator, useShell } from "../../shell/store";
 import { ALFRED_AGENT, agentOfConversation, knownAgents, rosterStore, workingAgents } from "../roster/store";
 import { AgentChat } from "./AgentChat";
+import { conversationLabel } from "./agentLabel";
 import { openAgentsWindow } from "./agentsWindow";
 import { type ConversationGroup, ConversationList } from "./ConversationList";
 import { ConversationViewPanel } from "./ConversationViewPanel";
@@ -98,7 +99,7 @@ function ConversationDetails() {
       known={headers}
       activeId={activeId}
       active={conversation}
-      onArchive={(header) => archiveConversation(header.id, header.title)}
+      onArchive={(header) => archiveConversation(header.id, conversationLabel(header, working))}
       groupOf={groupOf}
     />
   );
@@ -207,7 +208,7 @@ export function useAgentTitle(): string {
   const agent = header?.agent ?? ALFRED_AGENT;
   const name = knownAgents(roster).find((known) => known.id === agent)?.name ?? "Alfred";
   if (!header || header.thread || !header.title) return name;
-  return t.agent.thread.pageTitle(name, header.title);
+  return t.agent.thread.pageTitle(name, conversationLabel(header, knownAgents(roster)));
 }
 
 /** Actions de la page Agent dans la barre du haut de la fenêtre principale ; le nom s’y change dans un formulaire. */

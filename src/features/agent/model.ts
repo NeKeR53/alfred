@@ -46,6 +46,8 @@ export interface UserMessage {
   spoken?: boolean;
   /** Mission confiée par un autre agent dans ce fil (AP-46) : qui l’a confiée, et la tâche que ce tour mène. */
   mission?: MessageMission;
+  /** Ce que ce message fait faire, en quelques mots : titre de la mission, nom de l’automatisation (`agentLabel.ts`). */
+  action?: string;
 }
 
 export interface MessageMission {
@@ -728,6 +730,7 @@ function validUserMessage(value: unknown): boolean {
     value.contexts.every((context) => isObject(context) && isString(context.title) && isString(context.text)) &&
     optional(value.references, Array.isArray) &&
     optional(value.spoken, (flag) => typeof flag === "boolean") &&
+    optional(value.action, isString) &&
     optional(
       value.mission,
       (mission) =>
