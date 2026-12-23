@@ -132,6 +132,7 @@ mod skills_apm;
 mod update_policy;
 mod user_themes;
 mod spaces;
+mod startup;
 mod state;
 mod state_refresh;
 mod states;
@@ -388,8 +389,9 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             vault::init(&data_dir);
             git_network::init(&data_dir);
-            let state = AppState::new(&data_dir)?;
+            let state = AppState::new(&data_dir).unwrap_or_else(|error| startup::give_up(app.handle(), &error));
             app.manage(state.clone());
+            startup::tell_damaged_database(app.handle(), &state);
             // L’icône d’Alfred dans la barre des menus, dans la langue lue par `AppState::new`. Sans elle, une fenêtre
             // cachée ne se rouvrirait que par le Dock : son échec est écrit au journal sans arrêter Alfred.
             if let Err(error) = background::install(app.handle()) {
@@ -422,7 +424,9 @@ pub fn run() {
                 }
             });
 
-            tauri::async_runtime::block_on(server::start(state.clone()))?;
+            if let Err(error) = tauri::async_runtime::block_on(server::start(state.clone())) {
+                startup::give_up(app.handle(), &error);
+            }
             #[cfg(feature = "verify")]
             verify::attach(app.handle(), &data_dir, state.server()?.port)?;
             let _runtime = tauri::async_runtime::handle().inner().enter();
