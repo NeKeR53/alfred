@@ -65,16 +65,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("met l’étape en mots sans rien couper", () => {
-  expect(planStep(plan("completed", "inProgress", "pending"))).toEqual({
-    label: "2/3 · Écrire la page",
-    progress: 1 / 3,
-  });
+it("met l’étape en mots sans rien couper ; le plan entier part avec elle (AP-129)", () => {
+  const steps = plan("completed", "inProgress", "pending");
+  expect(planStep(steps)).toEqual({ label: "2/3 · Écrire la page", progress: 1 / 3, plan: steps });
   const long = "Relire les quarante tickets du sprint en cours";
   expect(planStep([{ text: long, status: "inProgress" }])).toEqual({
     label: "Étape 1 sur 1",
     detail: long,
     progress: 0,
+    plan: [{ text: long, status: "inProgress" }],
   });
   expect(planStep(plan("completed"))).toBeNull();
 });
@@ -91,7 +90,7 @@ it("dit le début, chaque étape, puis la fin ; un fragment de réponse n’envo
   const task = { conversation: "c1", worker: { id: "builder", name: "Builder" } };
   expect(sent).toEqual([
     { ...task, step: { label: "Builder travaille" } },
-    { ...task, step: { label: "2/2 · Écrire la page", progress: 0.5 } },
+    { ...task, step: { label: "2/2 · Écrire la page", progress: 0.5, plan: plan("completed", "inProgress") } },
     task,
   ]);
 });

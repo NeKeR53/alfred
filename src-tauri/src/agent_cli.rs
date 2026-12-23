@@ -375,7 +375,7 @@ fn typed_value(schema: &Value, raw: &str, stdin: Option<&str>) -> AppResult<Valu
 }
 
 /// Contenu à montrer (`--show`) : du texte, du JSON, ou `@fichier`, qui évite les guillemets et les retours à la ligne du
-/// terminal. Une image ou un fichier `.md` se montre par son chemin, avec ou sans `@`.
+/// terminal. Une image, un fichier `.md` ou un document (PDF, tableur, vidéo) se montre par son chemin, avec ou sans `@`.
 fn shown_file(value: Value, cwd: Option<&Path>) -> AppResult<Value> {
     let Value::String(raw) = &value else { return Ok(value) };
     if raw.trim_start().starts_with('{') && raw.trim_end().ends_with('}') && !raw.contains('"') {
@@ -389,7 +389,7 @@ fn shown_file(value: Value, cwd: Option<&Path>) -> AppResult<Value> {
     if !image && !markdown && !raw.starts_with('@') {
         return Ok(value);
     }
-    if image {
+    if image || files::is_whole(file) {
         return Ok(Value::String(path.to_string_lossy().into_owned()));
     }
     let text = files::text_of(&path)?;

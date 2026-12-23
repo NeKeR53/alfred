@@ -1,0 +1,111 @@
+/**
+ * La cloche d’Alfred et la pile de la pastille (AP-129) : un seul nombre, celui du cœur. Lire ou retirer d’un côté le fait
+ * de l’autre, une seule fois ; un cœur qui ne répond jamais ne retient pas la cloche.
+ */
+import { beforeEach, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  handlers: new Map<string, ((payload: unknown) => void)[]>(),
+  // Le cœur ne répond jamais à la première lecture : les événements suffisent.
+  invoke: vi.fn((command: string, _args?: unknown): Promise<unknown> =>
+    command === "pill.state" ? new Promise(() => undefined) : Promise.resolve(null),
+  ),
+}));
+vi.mock("../../lib/native", async (original) => ({
+  ...(await original<typeof import("../../lib/native")>()),
+  invoke: mocks.invoke,
+  onNativeEvent: (name: string, handler: (payload: unknown) => void) => {
+    mocks.handlers.set(name, [...(mocks.handlers.get(name) ?? []), handler]);
+    return () => undefined;
+  },
+}));
+
+import { newsOf } from "../../../tests/support/pillPlace";
+import { notify, useNotifications } from "../../shell/notifications";
+import { notifications } from "../../shell/socle";
+import { CLOSED_VIEW, type PillNotice, type PillQuestion } from "./api";
+import { bindBell, bindBellCount, readInPill } from "./bell";
+
+bindBellCount();
+bindBell();
+
+const show = (...cards: PillNotice[]) => {
+  for (const handler of mocks.handlers.get("pill:state") ?? []) handler({ ...CLOSED_VIEW, cards });
+};
+const ask = (id: string, patch: Partial<PillQuestion> = {}): PillNotice => ({
+  card: "question",
+  question: {
+    id,
+    conversation: "agent:builder",
+    agent: "Builder",
+    question: `Question ${id} ?`,
+    items: [],
+    choices: [],
+    actions: [],
+    askedAt: 1,
+    ...patch,
+  },
+});
+const stacks = () => mocks.invoke.mock.calls.flatMap(([command, args]) => (command === "pill.stack" ? [args] : []));
+const unread = () => notifications.getItems().flatMap(({ read, title }) => (read ? [] : [title]));
+const lineOf = (title: string) => notifications.getItems().find((item) => item.title === title)?.id ?? "";
+
+beforeEach(() => {
+  show();
+  useNotifications.getState().clear();
+  mocks.invoke.mockClear();
+});
+
+it("la cloche porte le nombre de cartes du cœur, pas celui de ses lignes", () => {
+  notify({ title: "Message de l’application", quiet: true });
+  show(ask("q1"), newsOf(), newsOf({ id: "news:2" }));
+  expect(notifications.getWaiting()).toBe(3);
+  show();
+  expect(notifications.getWaiting()).toBe(0);
+});
+
+it("une question a sa ligne, une fois ; « Voir » l’ouvre dans la pile ; traitée, elle est lue", () => {
+  show(ask("q2"), ask("q3"));
+  show(ask("q2"), ask("q3"));
+  expect(unread()).toEqual(["Question q2 ?", "Question q3 ?"]);
+  notifications.runAction(lineOf("Question q3 ?"));
+  expect(mocks.invoke).toHaveBeenCalledWith("pill.reveal", { question: "q3" });
+  show(ask("q2"));
+  expect(unread()).toEqual(["Question q2 ?"]);
+  // C’est le cœur qui l’a dit : rien ne lui est redit.
+  expect(stacks()).toEqual([]);
+});
+
+it("une carte d’accord garde la ligne de sa conversation", () => {
+  show(ask("q4", { approval: { id: "a1", detail: "", options: [] } }));
+  expect(notifications.getItems()).toEqual([]);
+});
+
+it("retirer une ligne ferme sa carte ; tout effacer vaut « Tout fermer »", () => {
+  show(ask("q5"), ask("q6"), ask("q7"));
+  notify({ title: "Relevé fait", quiet: true, card: "news:5", isPlain: true });
+  notifications.remove(lineOf("Question q5 ?"));
+  notifications.remove(lineOf("Relevé fait"));
+  expect(stacks()).toEqual([
+    { action: "close", id: "q5" },
+    { action: "read", ids: ["news:5"] },
+  ]);
+  mocks.invoke.mockClear();
+  notifications.clear();
+  expect(stacks()).toEqual([{ action: "closeAll" }]);
+});
+
+it("ouvrir la cloche lit les nouvelles simples ; un contenu et une question attendent leur geste", () => {
+  show(ask("q8"));
+  notify({ title: "Relevé fait", quiet: true, card: "news:8", isPlain: true });
+  notify({ title: "Mail de Paul", quiet: true, card: "content:8" });
+  notifications.markAllRead();
+  expect(stacks()).toEqual([{ action: "read", ids: ["news:8"] }]);
+});
+
+it("lue dans la pastille, une nouvelle l’est dans la cloche, sans retour au cœur", () => {
+  notify({ title: "Relevé fait", quiet: true, card: "news:9", isPlain: true });
+  readInPill(["news:9", "news:inconnue"]);
+  expect(unread()).toEqual([]);
+  expect(stacks()).toEqual([]);
+});

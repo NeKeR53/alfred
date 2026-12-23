@@ -37,6 +37,8 @@ pub const MAX_LABEL: usize = 40;
 pub const MAX_DETAIL: usize = 70;
 /// Titre d’une tâche d’agent, au plus ; plus long, il est coupé (c’est la demande de l’utilisateur, pas un libellé).
 const MAX_TITLE: usize = 120;
+/// Étapes d’un plan montrées, au plus.
+const MAX_STAGES: usize = 40;
 /// Activités d’une même conversation d’agent, au plus.
 pub const MAX_PER_CONVERSATION: usize = 8;
 /// Activités en tout, au plus.
@@ -179,6 +181,9 @@ pub struct Task {
     pub asked: String,
     /// L’étape en cours.
     pub step: String,
+    /// Toutes les étapes de son plan : la carte de l’agent les montre (AP-129).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub plan: Vec<Stage>,
     pub started_at: i64,
 }
 
@@ -241,6 +246,16 @@ pub struct PlanStep {
     /// Part des étapes faites, de 0 à 1 ; absente sans plan : le libellé dit seulement qu’il travaille.
     #[serde(default)]
     pub progress: Option<f64>,
+    /// Le plan entier.
+    #[serde(default)]
+    pub plan: Vec<Stage>,
+}
+
+/// Une étape du plan d’un agent. `status` : `completed`, `inProgress` ou `pending`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stage {
+    pub text: String,
+    pub status: String,
 }
 
 impl PlanStep {
@@ -249,6 +264,8 @@ impl PlanStep {
             label: check_label(&self.label)?,
             detail: self.detail.as_deref().map(check_detail).transpose()?.flatten(),
             progress: self.progress.map(check_progress).transpose()?,
+            // Un long plan se coupe, il ne se refuse pas.
+            plan: self.plan.into_iter().take(MAX_STAGES).map(|stage| Stage { text: stage.text.trim().chars().take(MAX_TITLE).collect(), ..stage }).collect(),
         })
     }
 }
@@ -558,6 +575,7 @@ impl Registry {
                 Some(detail) => format!("{} · {detail}", step.label),
                 None => step.label.clone(),
             },
+            plan: step.plan.clone(),
             started_at,
         };
         let entry = (work.worker.clone(), task);
@@ -1324,7 +1342,7 @@ mod tests {
             title: Some(title.into()),
             asked: None,
             quiet: true,
-            step: step.map(|label| PlanStep { label: label.into(), detail: None, progress: None }),
+            step: step.map(|label| PlanStep { label: label.into(), detail: None, progress: None, plan: Vec::new() }),
         };
         assert!(registry.set_busy(&work("b", "Trouver le contrat", Some("Je cherche")), 20));
         assert!(registry.set_busy(&work("a", "Lire les mails", Some("1/2 · Lire")), 10));
@@ -1351,7 +1369,7 @@ mod tests {
             title: title.map(Into::into),
             asked: Some("Peux-tu relever mes mails ?".into()),
             quiet: true,
-            step: Some(PlanStep { label: "Mails travaille".into(), detail: None, progress: None }),
+            step: Some(PlanStep { label: "Mails travaille".into(), detail: None, progress: None, plan: Vec::new() }),
         };
         registry.set_busy(&work("fil", None), 0);
         registry.set_busy(&work("mission", Some("Trier les factures")), 1);
@@ -1377,7 +1395,7 @@ mod tests {
             title: None,
             asked: None,
             quiet: false,
-            step: busy.then(|| PlanStep { label: "Je travaille".into(), detail: None, progress: None }),
+            step: busy.then(|| PlanStep { label: "Je travaille".into(), detail: None, progress: None, plan: Vec::new() }),
         };
         let says = |alfred: bool, anyone: bool| Running { alfred, anyone, listens: false };
         assert_eq!(registry.running(), says(false, false));
@@ -1417,7 +1435,7 @@ mod tests {
                 title: None,
                 asked: None,
                 quiet: true,
-                step: busy.then(|| PlanStep { label: "Je travaille".into(), detail: None, progress: None }),
+                step: busy.then(|| PlanStep { label: "Je travaille".into(), detail: None, progress: None, plan: Vec::new() }),
             };
             registry.set_busy(&work, 0);
         };
@@ -1450,13 +1468,13 @@ mod tests {
         let mut registry = Registry::default();
         registry.start(New { owner: Owner::Delegation("c1".into()), ..agent("Je mène des tâches déléguées", "c1") }, 0).unwrap();
         registry.delegated.insert("c1".into(), (0, 1));
-        let step = |label: &str| Some(PlanStep { label: label.into(), detail: None, progress: Some(0.25) });
+        let step = |label: &str| Some(PlanStep { label: label.into(), detail: None, progress: Some(0.25), plan: Vec::new() });
         assert!(registry.set_plan("c1", "builder-1", step("2/4 · Écrire la page")));
         assert!(!registry.set_plan("c1", "builder-1", step("2/4 · Écrire la page")), "rien de neuf : rien à redessiner");
         let shown = registry.find_owner(&Owner::Delegation("c1".into())).unwrap();
         assert_eq!((shown.label.as_str(), shown.progress), ("2/4 · Écrire la page", Some(0.25)));
         // Le travail d’Alfred dans son fil a sa propre activité, qui se ferme avec lui.
-        assert!(registry.set_work("c1", "Alfred", Some(PlanStep { label: "Je travaille".into(), detail: None, progress: None }), 0));
+        assert!(registry.set_work("c1", "Alfred", Some(PlanStep { label: "Je travaille".into(), detail: None, progress: None, plan: Vec::new() }), 0));
         assert_eq!(registry.find_owner(&Owner::Work("c1".into())).unwrap().label, "Je travaille");
         assert!(registry.set_work("c1", "Alfred", None, 0) && !registry.set_work("c1", "Alfred", None, 0));
         // Un autre délégué qui finit n’efface rien ; plusieurs tâches : le compte revient.

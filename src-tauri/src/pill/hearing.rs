@@ -104,7 +104,7 @@ impl Pill {
 
     /// La phrase à montrer, si rien d’autre ne parle.
     pub(super) fn hearing(&self) -> Option<&Note> {
-        let free = matches!(self.phase, Phase::Closed | Phase::Thinking) && self.shown().is_none() && self.done.is_none();
+        let free = matches!(self.phase, Phase::Closed | Phase::Thinking) && (self.stack.open || self.shown().is_none()) && self.done.is_none();
         self.hearing.as_ref().filter(|note| free && !note.told)
     }
 
@@ -222,8 +222,8 @@ pub(crate) fn forget(state: &AppState, meeting: &str) {
 /// L’écoute demandée dans `conversation` n’a pas démarré : la pastille le dit, l’icône garde `reason`, la cloche aussi.
 pub fn failed(state: &Arc<AppState>, conversation: &str, reason: &str) {
     let title = crate::i18n::tr("L’écoute n’a pas démarré");
-    super::tell::ring(state, conversation, None, &title, Some(reason), true, "Alfred", false);
     let report = Report { title: Some(title.clone()), failed: true, ..Report::of(conversation, reason) };
+    super::tell::ring(state, conversation, None, Some(&report.stamp.id), &title, Some(reason), true, "Alfred", false);
     super::pill().cannot_hear(title, report);
     show(state);
 }
@@ -333,7 +333,7 @@ mod tests {
         assert_eq!(text(&pill).as_deref(), Some("L’écoute n’a pas démarré"));
         let (what, _) = pill.passing().unwrap();
         pill.pass(what);
-        assert!(matches!(pill.unread.back(), Some(Phase::Report { report }) if report.failed && report.text == "aucun micro"));
+        assert!(matches!(pill.unread.back(), Some(report) if report.failed && report.text == "aucun micro"));
         pill.hears("m2", "J’ouvre le micro".into(), true);
         assert_eq!(text(&pill).as_deref(), Some("J’ouvre le micro"));
         // Échap ferme la phrase ; la suite se redit.

@@ -357,6 +357,12 @@ const lastEventAt = new Map<string, number>();
 const resuming = new Map<string, { errors: string[] }>();
 /** Notifications déjà montrées, une par tour et par sorte, comme dans OneApp. */
 const announced = new Set<string>();
+/** Ce que la pastille a déjà dit d’un tour, et sa carte dans la pile (AP-129). */
+interface InPill {
+  told: boolean;
+  card?: string | undefined;
+}
+const UNTOLD: InPill = { told: false };
 /**
  * Tour de chaque élément reçu depuis le dernier envoi, comme `itemTurnIds` de OneApp : après une orientation, la
  * suite d’une activité commencée avant elle reste dans son tour au lieu d’apparaître en double dans le suivant.
@@ -744,7 +750,12 @@ export const useAgents = create<AgentState>((set, get) => {
    * réponse » (jusqu’à ce qu’on la ferme, bouton « Répondre »), « a terminé » et « s’est arrêté » (bouton « Ouvrir »),
    * une seule par tour et par sorte.
    */
-  const announce = (kind: "attention" | "done" | "error", id: string, message?: string, quiet = false) => {
+  const announce = (
+    kind: "attention" | "done" | "error",
+    id: string,
+    message?: string,
+    { told: quiet, card }: InPill = UNTOLD,
+  ) => {
     const conversation = current(id);
     const turnId = conversation?.turns.at(-1)?.id ?? "";
     const key = `agent-${kind}:${id}:${turnId}`;
@@ -761,6 +772,7 @@ export const useAgents = create<AgentState>((set, get) => {
       ...(kind === "attention" ? { duration: null } : {}),
       dedupeKey: key,
       ...(quiet ? { quiet: true } : {}),
+      ...(card ? { card, ...(kind === "done" ? { isPlain: true } : {}) } : {}),
       action: { label: kind === "attention" ? t.answer : messages().common.open, run: () => void get().show(id) },
     });
   };
@@ -777,18 +789,18 @@ export const useAgents = create<AgentState>((set, get) => {
   /**
    * Un travail fini que l’utilisateur ne regarde pas : la pastille en montre le compte rendu d’elle-même. Rien pour un
    * tour arrêté, un délégué (sa coordinatrice rend compte), une demande de la pastille (elle a déjà sa réponse) ni un
-   * passage d’automatisation (il a son journal et ses alertes). Rend `true` quand la pastille le dit : l’app et le
+   * passage d’automatisation (il a son journal et ses alertes). `told` quand la pastille le dit : l’app et le
    * système ne le répètent pas. `entrusted` : le travail est confié à un autre, rien n’est fini.
    */
-  const reportToPill = async (id: string, turn: Turn, question?: string): Promise<boolean> => {
+  const reportToPill = async (id: string, turn: Turn, question?: string): Promise<InPill> => {
     const conversation = current(id);
-    if (!conversation || conversation.parent || conversation.archived || turn.status === "cancelled") return false;
+    if (!conversation || conversation.parent || conversation.archived || turn.status === "cancelled") return UNTOLD;
     // Une mission : Alfred en reçoit le compte rendu et le dit.
-    if (turn.user.mission) return false;
-    if (turn.id.startsWith(PILL_TURN) || requestTurn(conversation.turns)?.id.startsWith(AUTOMATION_TURN)) return false;
-    if (isViewed(id) && document.hasFocus()) return false;
+    if (turn.user.mission) return UNTOLD;
+    if (turn.id.startsWith(PILL_TURN) || requestTurn(conversation.turns)?.id.startsWith(AUTOMATION_TURN)) return UNTOLD;
+    if (isViewed(id) && document.hasFocus()) return UNTOLD;
     const text = question || lastAssistantText(turn) || turn.error;
-    if (!text) return false;
+    if (!text) return UNTOLD;
     try {
       const report = {
         conversation: id,
@@ -798,16 +810,17 @@ export const useAgents = create<AgentState>((set, get) => {
         // Une panne se dit toujours, même après un contenu déjà annoncé.
         ...(turn.status === "error" ? { failed: true } : {}),
       };
-      const answer = await invoke<{ told: boolean; entrusted: boolean } | null>("pill.report", report);
-      return Boolean(answer?.told || answer?.entrusted);
+      const answer = await invoke<{ told: boolean; entrusted: boolean; news?: string | null } | null>("pill.report", report);
+      return { told: Boolean(answer?.told || answer?.entrusted), card: answer?.news ?? undefined };
     } catch (error) {
       console.warn("Compte rendu non montré dans la pastille :", error);
-      return false;
+      return UNTOLD;
     }
   };
 
-  /** Dit la fin d’un tour. `told` : la pastille l’a déjà dit. */
-  const announceEnd = (id: string, turn: Turn, question: string | undefined, viewed: boolean, told: boolean) => {
+  /** Dit la fin d’un tour. `inPill` : la pastille l’a déjà dit. */
+  const announceEnd = (id: string, turn: Turn, question: string | undefined, viewed: boolean, inPill: InPill) => {
+    const { told } = inPill;
     const conversation = current(id);
     const title = conversation ? currentLabel(conversation, get().headers) : "Alfred";
     const t = messages().agent.store;
@@ -821,8 +834,8 @@ export const useAgents = create<AgentState>((set, get) => {
     // Un tour arrêté que l’utilisateur n’a pas vu compte comme un échec, comme dans OneApp ; une question
     // bloquante attend sa réponse.
     const failed = turn.status === "error" || turn.status === "cancelled";
-    if (question) announce("attention", id, question, told);
-    else announce(failed ? "error" : "done", id, turn.error, told);
+    if (question) announce("attention", id, question, inPill);
+    else announce(failed ? "error" : "done", id, turn.error, inPill);
   };
 
   const finishTurn = async (id: string, status: Turn["status"]) => {
@@ -923,7 +936,7 @@ export const useAgents = create<AgentState>((set, get) => {
     if (!finished) return;
     // Une seule fois, au bon endroit : la pastille le dit et la cloche le garde ; sans elle, la surimpression et le
     // système. Sans attendre : la fin du tour ne dépend pas de la pastille.
-    void reportToPill(id, finished, question).then((told) => announceEnd(id, finished, question, viewed, told));
+    void reportToPill(id, finished, question).then((inPill) => announceEnd(id, finished, question, viewed, inPill));
   };
 
   /**
@@ -1412,7 +1425,7 @@ export const useAgents = create<AgentState>((set, get) => {
         const inPill = event.request.inPill === true;
         if (!inPill)
           announceSystem("attention", id, messages().agent.store.systemAwaitsApproval(title), event.request.title);
-        if (!isViewed(id)) announce("attention", id, event.request.title, inPill);
+        if (!isViewed(id)) announce("attention", id, event.request.title, { told: inPill });
         return;
       }
       case "approvalClosed":

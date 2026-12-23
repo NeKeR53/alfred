@@ -125,4 +125,7 @@ it("la demande d’un agent se montre une fois ; déjà dite, elle ne passe pas 
     expect(mocks.invoke).toHaveBeenCalledWith("ui.resolve", expect.objectContaining({ requestId: "r2" })),
   );
   expect([bell().items.length, bell().toasts.length, mocks.notifySystem.mock.calls.length]).toEqual([2, 1, 1]);
+  // La pastille l’a dite : sa ligne et sa carte vont ensemble (AP-129).
+  emit("agent:notify", { ...ask, requestId: "r5", title: "Prix relevés", told: true, news: "news:5" });
+  await vi.waitFor(() => expect(bell().items[0]).toMatchObject({ card: "news:5", isPlain: true }));
 });

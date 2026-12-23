@@ -1,9 +1,9 @@
 //! Les nouvelles de la pastille (AP-116) : ce qu’un travail de fond annonce, sans que l’utilisateur l’ait demandé à
 //! l’instant. Elles sortent seules, sans clic, et sans jamais prendre le clavier.
 //!
-//! - Un contenu à ouvrir reste affiché jusqu’à ce que l’utilisateur l’ouvre ou le ferme. Une nouvelle simple reste
-//!   [`NEWS_MS`], comptés pendant qu’il est devant l’écran, et arrêtés sous le pointeur.
-//! - Plusieurs nouvelles qui attendent n’en font qu’une : « 3 nouvelles ». Celles d’un même travail ont un seul contenu :
+//! - Une nouvelle se dit [`NEWS_MS`], comptés pendant que l’utilisateur est devant l’écran, et arrêtés sous le pointeur.
+//!   Puis elle attend dans la pile (AP-129, `stack.rs`), et l’icône la compte.
+//! - Plusieurs nouvelles qui attendent leur tour se disent ensemble : « 3 nouvelles ». Celles d’un même travail ont un seul contenu :
 //!   « 3 mails ».
 //! - Elles attendent pendant une dictée, une saisie, une réflexion, une lecture en grand, un appel, un plein écran ou une
 //!   réunion écoutée, puis sortent d’elles-mêmes. Une question à laquelle il ne répond pas ne les retient que
@@ -16,10 +16,9 @@ use super::questions::{Item, Question};
 use super::{activities, contents, pill, publish, stage, tell, Phase, Pill, Report};
 use crate::state::AppState;
 
-/// Une nouvelle simple ou une panne reste ce temps sous les yeux de l’utilisateur ; puis elle attend dans l’icône.
-pub(super) const NEWS_MS: u64 = 12_000;
-/// Ni souris ni clavier depuis ce temps : il n’est pas devant l’écran. Jamais plus long que [`NEWS_MS`] : une nouvelle ne
-/// part pas si personne n’a bougé depuis qu’elle est là.
+/// La phrase d’une nouvelle ou d’une question reste ce temps sous les yeux de l’utilisateur ; puis sa carte attend.
+pub(super) const NEWS_MS: u64 = 5_000;
+/// Ni souris ni clavier depuis ce temps : il n’est pas devant l’écran. Lire sans bouger ne compte pas comme une absence.
 pub(super) const AWAY: Duration = Duration::from_secs(12);
 /// Une question sans réponse, ou un message resté ouvert, laisse passer une nouvelle après ce temps.
 const BEHIND_QUESTION: Duration = Duration::from_secs(20);
@@ -43,13 +42,18 @@ pub(super) fn counted(seen: u64, step: u64, held: bool, away: bool) -> u64 {
 
 impl Pill {
     /// Ce qu’un travail de fond a à dire (AP-51) : aucune nouvelle n’en efface une autre.
+    /// Dans la pile ouverte, sa carte suffit.
     pub(super) fn told(&mut self, report: Report) {
-        self.reports.push_back(report);
+        if self.stack.open {
+            self.keep(Phase::Report { report });
+        } else {
+            self.reports.push_back(report);
+        }
     }
 
-    /// Une nouvelle est à l’écran, et reste : la suivante s’y ajoute.
+    /// Un contenu est annoncé : la nouvelle suivante s’y ajoute.
     fn keeps_news(&self) -> bool {
-        !self.opened && matches!(&self.phase, Phase::Report { report } if report.content.is_some() && !report.asks)
+        matches!(&self.phase, Phase::Report { report } if report.content.is_some() && !report.asks)
     }
 
     /// La pastille peut-elle dire une nouvelle, tout de suite ?
@@ -101,7 +105,6 @@ impl Pill {
         self.generation += 1;
         self.dismissed = None;
         self.asked = None;
-        self.opened = false;
         self.phase = Phase::Report { report: Report { said: true, ..report } };
         self.remember_content();
     }
@@ -157,8 +160,10 @@ impl Pill {
     pub(super) fn joined(&mut self, run: &str, question: &Question) -> Option<String> {
         let known = self.contents.iter_mut().rev().find(|known| known.run.as_deref() == Some(run))?;
         let id = known.question.id.clone();
-        let on_screen = matches!(&self.phase, Phase::Report { report } if !self.opened && report.content.as_ref() == Some(&id));
-        if known.question.items.len() + question.items.len() > MAX_JOINED || !(on_screen || self.reports.iter().any(|report| report.content.as_ref() == Some(&id))) {
+        let holds = |report: &Report| report.content.as_ref() == Some(&id);
+        let on_screen = matches!(&self.phase, Phase::Report { report } if holds(report));
+        let kept = self.unread.iter().position(holds);
+        if known.question.items.len() + question.items.len() > MAX_JOINED || !(on_screen || kept.is_some() || self.reports.iter().any(holds)) {
             return None;
         }
         if known.question.question != question.question {
@@ -170,9 +175,14 @@ impl Pill {
         known.question.together = false;
         known.changed();
         let (title, text) = (known.question.question.clone(), lines(known.question.items.iter().map(|item| item.title.clone())));
+        // Déjà rangée : elle se redit, avec ce qui s’ajoute. Dans la pile ouverte, sa carte change seulement.
+        if let Some(mut report) = kept.filter(|_| !self.stack.open).and_then(|at| self.unread.remove(at)) {
+            (report.said, report.stamp.at) = (false, super::now_ms());
+            self.reports.push_back(report);
+        }
         let shown = match &mut self.phase {
             Phase::Report { report } if on_screen => Some(report),
-            _ => self.reports.iter_mut().find(|report| report.content.as_ref() == Some(&id)),
+            _ => self.reports.iter_mut().chain(&mut self.unread).find(|report| report.content.as_ref() == Some(&id)),
         };
         if let Some(report) = shown {
             (report.title, report.text) = (Some(title), text);
@@ -189,14 +199,9 @@ impl Pill {
 
     /// Une dictée, une question ou la ligne des agents prend la place d’une nouvelle : elle revient ensuite, seule.
     pub(super) fn set_news_aside(&mut self) {
-        if matches!(self.phase, Phase::Report { .. }) {
-            let read = std::mem::replace(&mut self.opened, false);
-            if let Phase::Report { report } = std::mem::take(&mut self.phase) {
-                // Ouverte, une nouvelle simple est lue.
-                if !read || report.content.is_some() || report.asks {
-                    self.reports.push_front(report);
-                }
-            }
+        match std::mem::take(&mut self.phase) {
+            Phase::Report { report } => self.reports.push_front(report),
+            other => self.phase = other,
         }
     }
 
@@ -208,9 +213,9 @@ impl Pill {
         match &self.phase {
             // Un accord attendu par un agent au travail passe plus longtemps devant.
             Phase::Closed => self.shown().map(|question| (question.id.clone(), if question.approval.is_some() { BEHIND_READING } else { BEHIND_QUESTION })),
-            Phase::Report { report } if !self.opened && !report.asks => Some((format!("{report:?}"), BEHIND_QUESTION)),
-            reading @ (Phase::Report { .. } | Phase::LongReply { .. }) => Some((format!("{reading:?}"), BEHIND_READING)),
-            reading @ (Phase::Reply { .. } | Phase::Failed { .. }) if self.opened => Some((format!("{reading:?}"), BEHIND_READING)),
+            Phase::Report { report } if !report.asks => Some((format!("{report:?}"), BEHIND_QUESTION)),
+            reading @ Phase::Report { .. } => Some((format!("{reading:?}"), BEHIND_READING)),
+            reading @ Phase::Reply { .. } if self.opened => Some((format!("{reading:?}"), BEHIND_READING)),
             _ => None,
         }
     }
@@ -246,11 +251,12 @@ impl Pill {
             }
         }
         *behind = None;
-        // Ce qui était là revient après, ou attend dans l’icône ; une question garde sa carte.
+        // Ce qui était là revient après, ou se retrouve d’un clic ; une question garde sa carte.
         match std::mem::take(&mut self.phase) {
             Phase::Closed => {}
             Phase::Report { report } => self.reports.push_back(report),
-            read => self.keep(read),
+            Phase::Reply { text } => self.recent = Some((text, now)),
+            other => self.keep(other),
         }
         self.opened = false;
         // Les nouvelles pas encore dites d’abord.
@@ -399,28 +405,36 @@ mod tests {
         (0..=seconds).find(|second| pill.let_news(free, pointed, start + Duration::from_secs(*second), &mut behind))
     }
 
-    /// Un contenu à ouvrir reste jusqu’à son geste ; une nouvelle simple passe.
+    /// Un contenu se dit comme une nouvelle simple, et ne s’ouvre jamais seul : sa carte l’attend.
     #[test]
-    fn a_content_stays_until_it_is_opened_or_closed() {
+    fn a_content_waits_until_it_is_opened_or_closed() {
         let mut pill = Pill::default();
         let id = mail(&mut pill, "p1", "Mail de Paul");
         assert!(pill.next_report());
-        assert_eq!((title(&pill), pill.passing(), pill.windows().0), (Some("Mail de Paul"), None, true));
+        assert_eq!((title(&pill), pill.passing(), pill.windows().0), (Some("Mail de Paul"), Some((Passing::News, NEWS_MS)), true));
         assert_eq!(pill.preview, None, "jamais ouvert seul");
         // Dire « montre », ou « Ouvrir », la prend ; « Fermer » aussi.
         let question = pill.contents[0].question.clone();
         pill.open_content(question);
         assert!(pill.preview.as_ref().is_some_and(|(shown, _)| *shown == id) && pill.phase == Phase::Closed && !pill.has_news());
+        assert_eq!(pill.count(), 0);
         let mut pill = Pill::default();
-        fact(&mut pill, "Relevé fait");
+        mail(&mut pill, "p1", "Mail de Paul");
         pill.next_report();
-        assert_eq!(pill.passing(), Some((Passing::News, NEWS_MS)));
+        pill.pass(Passing::News);
+        // Un second mail du même travail : la carte rangée se redit, avec les deux.
+        mail(&mut pill, "p1", "Mail de Claire");
+        assert!(pill.unread.is_empty() && pill.next_report());
+        assert_eq!((title(&pill), pill.count()), (Some("2 mails"), 1));
+        // Dans la pile ouverte, elle change sur place.
+        pill.press();
+        mail(&mut pill, "p1", "Mail de Léa");
+        assert_eq!((pill.reports.len(), pill.news()[0].title.as_deref()), (0, Some("3 mails")));
     }
 
-    /// Douze secondes sous ses yeux : le pointeur arrête le compte, une absence le remet à zéro.
+    /// Cinq secondes sous ses yeux : le pointeur arrête le compte, une absence le remet à zéro.
     #[test]
     fn a_simple_news_counts_only_the_time_it_is_seen() {
-        assert!(AWAY <= Duration::from_millis(NEWS_MS));
         assert_eq!(counted(3_000, 250, false, false), 3_250);
         assert_eq!(counted(3_000, 250, true, false), 3_000);
         assert_eq!(counted(3_000, 250, false, true), 0);
@@ -484,7 +498,7 @@ mod tests {
         assert_eq!(title(&pill), Some("3 nouvelles"));
         fact(&mut pill, "Sauvegarde faite");
         assert!(pill.next_report() && !pill.next_report());
-        assert_eq!((title(&pill), pill.passing()), (Some("4 nouvelles"), None));
+        assert_eq!((title(&pill), pill.passing()), (Some("4 nouvelles"), Some((Passing::News, NEWS_MS))));
         let Phase::Report { report } = pill.phase.clone() else { panic!() };
         assert_eq!(report.text, "- Mail de Paul\n- Relevé fait\n- Mail de Claire\n- Sauvegarde faite");
         let all = pill.contents.iter().find(|known| Some(&known.question.id) == report.content.as_ref()).unwrap().question.clone();
@@ -552,14 +566,26 @@ mod tests {
         assert_eq!(pill.waiting(), 1);
     }
 
-    /// Une réponse longue laissée ouverte retient les nouvelles deux minutes au plus, sans se perdre.
+    /// Une réponse rappelée et laissée ouverte retient les nouvelles deux minutes au plus, et se retrouve encore.
     #[test]
     fn an_answer_left_open_gives_way_and_is_kept() {
-        let long = Phase::LongReply { conversation: "c1".into(), text: "…".into(), content: None };
-        let mut pill = Pill { phase: long.clone(), ..Pill::default() };
+        let mut pill = Pill { phase: Phase::Reply { text: "Il est 18 h.".into() }, opened: true, ..Pill::default() };
         fact(&mut pill, "Relevé fait");
         assert_eq!((after(&mut pill, 600, true, false), title(&pill)), (Some(BEHIND_READING.as_secs()), Some("Relevé fait")));
-        assert_eq!(pill.unread.back(), Some(&long));
+        assert!(pill.recent.is_some());
+    }
+
+    /// La pile est ouverte : rien ne se dit à côté, la carte s’y ajoute derrière celle qu’il lit.
+    #[test]
+    fn news_joins_the_open_stack_in_silence() {
+        let mut pill = Pill::default();
+        fact(&mut pill, "Relevé fait");
+        pill.next_report();
+        pill.press();
+        fact(&mut pill, "Sauvegarde faite");
+        assert_eq!((after(&mut pill, 60, true, false), pill.phase.clone(), pill.count()), (None, Phase::Closed, 2));
+        let first = pill.news()[1].stamp.id.clone();
+        assert_eq!(pill.stack_view().unwrap().front, Some(first));
     }
 
     /// Une dictée, une saisie, une conversation ou une lecture en grand : la nouvelle attend, sans limite, puis sort.

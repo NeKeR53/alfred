@@ -28,6 +28,8 @@ export interface PillTask {
   title: string;
   /** L’étape en cours. */
   step: string;
+  /** Son plan entier, s’il en a un. */
+  plan?: { text: string; status: "completed" | "inProgress" | "pending" }[];
   startedAt: number;
 }
 

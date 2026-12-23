@@ -10,23 +10,19 @@
 import { useEffect, useState } from "react";
 import { Companion, type CompanionArea, Tuxedo } from "socle-ui";
 import { useT } from "../../i18n";
+import { soclePlatform } from "../../shell/socle";
 import { meterOf } from "../meetings/meter";
-import { stopSpeaking } from "../voice/api";
 import { useSpaceAccent } from "./accent";
-import { openActivity, stopActivity, stopTask, useActivities } from "./activities";
+import { useActivities } from "./activities";
 import {
-  answerAction,
-  answerChoice,
-  answerItem,
-  approveItem,
+  bringFront,
   cancelMeetingReply,
-  changeItem,
+  chooseAgent,
+  closeAllCards,
   closeSurface,
-  openAgent,
+  listStack,
   openAnnounced,
-  openConversation,
   openPillMenu,
-  type PillQuestion,
   pillRests,
   pressIcon,
   readMessage,
@@ -35,23 +31,21 @@ import {
   setAreas,
   setHomeAgents,
   setIconAccent,
-  showItem,
   silenceLive,
   stopLive,
   stopMeeting,
   submitText,
   undoAction,
+  writeInCard,
   writeInstead,
 } from "./api";
-import { escapePill, sayError, usePill } from "./store";
-import { type PillAgent, teamOf, WORKER_AGENT } from "./team";
-import { ANSWER, agentsOf, OWN_WORK, type Said, TOOL, wordsOf, worksNow } from "./words";
-
-/** Fait la commande ; un refus se dit dans la pastille. */
-const run = (command: Promise<unknown>) => void command.catch(sayError);
-/** La voix se coupe, ou le cœur se tait déjà : rien à dire à l’utilisateur. */
-const quiet = (command: Promise<unknown>) =>
-  void command.catch((error: unknown) => console.warn("Voix non coupée :", error));
+import { answerCard, hushVoice, openAgentThread, pickItem, pressTool, quiet, replyTo, run, shutCard, stopWork } from "./cardActions";
+import { agentCard, cardOf, picturesOf } from "./cards";
+import { noticeId } from "./notices";
+import { escapePill, usePill } from "./store";
+import { teamOf, WORKER_AGENT } from "./team";
+import { usePictures } from "./usePictures";
+import { agentsOf, type Said, TOOL, wordsOf, worksNow } from "./words";
 
 function onTool(id: string) {
   const { phase } = usePill.getState().view;
@@ -62,57 +56,30 @@ function onTool(id: string) {
   else if (id === TOOL.write) run(writeInstead());
   else if (id === TOOL.endLive) run(stopLive());
   else if (id === TOOL.silenceLive) quiet(silenceLive());
-  else if (id === TOOL.silence) {
-    usePill.setState({ speaking: false });
-    quiet(stopSpeaking());
-  } else if (id === TOOL.open)
-    run(
-      openAnnounced(
-        "content" in phase ? phase.content : undefined,
-        "conversation" in phase ? phase.conversation : undefined,
-      ),
-    );
+  else if (id === TOOL.silence) hushVoice();
+  else if (id === TOOL.open)
+    run(openAnnounced(undefined, "conversation" in phase ? phase.conversation : undefined));
   else if (phase.kind === "meeting") run(cancelMeetingReply());
   else run(closeSurface("message"));
 }
 
-function onAnswer(question: PillQuestion, id: string) {
-  const item = question.items[0]?.id ?? "";
-  if (id === ANSWER.see) run(openConversation(question.conversation));
-  else if (id === ANSWER.approve) run(approveItem(question.id, item));
-  else if (id === ANSWER.show) run(showItem(question.id));
-  else if (id === ANSWER.change) run(changeItem(question.id, item));
-  else if (id === ANSWER.later) run(closeSurface("question"));
-  else run(answerAction(question.id, id));
+/** L’heure des cartes avance tant que la pile est ouverte. */
+function useNow(isOpen: boolean): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!isOpen) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, [isOpen]);
+  return now;
 }
 
-/** Un élément qui a un contenu se montre en grand ; sinon, le prendre est la réponse. */
-function onItem(question: PillQuestion, id: string) {
-  const item = question.items.find((one) => one.id === id);
-  if (!item) run(answerChoice(question.id, id));
-  else if (item.show) run(showItem(question.id, id));
-  else run(answerItem(question.id, id));
-}
-
-/** « Arrêter » : un refus se dit, le travail reste. */
-async function halt(stops: Promise<{ stopped: boolean; message?: string | null }>[], refused: string) {
-  for (const stop of stops) {
-    try {
-      const answer = await stop;
-      if (answer && (!answer.stopped || answer.message)) sayError(answer.message || refused);
-    } catch (error) {
-      sayError(error);
-    }
-  }
-}
-
-function onAgent(agents: readonly PillAgent[], id: string) {
-  if (id.startsWith(OWN_WORK)) return run(openActivity(id.slice(OWN_WORK.length)));
-  // Un worker n’a pas de fil à lui : sa tâche s’ouvre.
-  const task = id === WORKER_AGENT ? agents.find((agent) => agent.id === id)?.tasks[0] : undefined;
-  run(task ? openConversation(task.conversation) : openAgent(id));
-}
-
+const isMac = soclePlatform() === "macos";
+const onFront = (id: string) => run(bringFront(id));
+const onList = (open: boolean) => run(listStack(open));
+const onCloseAll = () => run(closeAllCards());
+const onField = () => run(writeInCard());
 const onStopMeeting = () => run(stopMeeting());
 
 const onAreas = (areas: readonly CompanionArea[]) =>
@@ -132,6 +99,7 @@ export function PillWindow() {
   const speaking = usePill((state) => state.speaking);
   const muted = usePill((state) => state.muted);
   const sheet = usePill((state) => state.sheet);
+  const copied = usePill((state) => state.copied);
   const activities = useActivities((state) => state.view);
   const roster = useActivities((state) => state.roster);
   const [text, setText] = useState("");
@@ -150,6 +118,14 @@ export function PillWindow() {
     setHomeAgents(count).catch((error: unknown) => console.warn("Agents en ligne non dits :", error));
   }, [count]);
 
+  const { cards, stack } = view;
+  const now = useNow(stack !== undefined);
+  // Les images de la carte de devant, ou de toutes dans la liste.
+  const looked = stack?.list ? cards : cards.filter((notice) => noticeId(notice) === stack?.front);
+  const pictures = usePictures(stack ? looked.flatMap(picturesOf) : []);
+  const drawn = { team, labels, now, isMac, copied, pictures, stopVoice: speaking ? t.voice.stopVoice : null };
+  const plan = stack?.agent ? agentCard(stack.agent, drawn) : null;
+
   if (!place) return null;
   const livesInBar = place.home !== undefined;
   // Dans la barre, ses agents se voient et se nomment eux-mêmes : au survol, il ne parle que de lui.
@@ -163,21 +139,10 @@ export function PillWindow() {
     },
     undo: (id) => run(undoAction(id)),
     read: () => run(readMessage()),
-    show: (question, item) => run(showItem(question, item)),
-    item: onItem,
-    answer: onAnswer,
-    closeQuestion: () => run(closeSurface("question")),
     tool: onTool,
-    agent: (id) => onAgent(team.agents, id),
-    stop: (id) => {
-      const tasks = team.agents.find((agent) => agent.id === id)?.tasks ?? [];
-      void halt(
-        id.startsWith(OWN_WORK)
-          ? [stopActivity(id.slice(OWN_WORK.length))]
-          : tasks.map((task) => (task.activity ? stopActivity(task.activity) : stopTask(task.conversation))),
-        labels.activities.stopFailed,
-      );
-    },
+    agent: (id) => run(chooseAgent(id)),
+    openAgent: (id) => openAgentThread(team.agents, id),
+    stop: (id) => void stopWork(team.agents, id),
     press: () => run(pressIcon()),
   };
   // Cachée, la fenêtre ne montre rien : le premier mot se déroule quand elle est à l’écran.
@@ -217,11 +182,28 @@ export function PillWindow() {
       isWorking={worksNow(livesInBar ? { ...view, agents: true } : view, team)}
       {...(livesInBar
         ? {
-            team: { agents, onAgent: on.agent, onAgentTool: on.stop },
-            hasNews: view.news !== undefined || view.pending > 0,
+            team: { agents, onAgent: on.agent, onAgentOpen: on.openAgent, onAgentTool: on.stop },
+            count: cards.length,
             onFaceMenu: onMenu,
           }
         : {})}
+      stack={{
+        cards: cards.map((notice) => cardOf(notice, drawn)),
+        isOpen: stack !== undefined && place.visible,
+        isList: stack?.list === true,
+        hasKeyboard: stack?.keys === true,
+        ...(stack?.front ? { front: stack.front } : {}),
+        ...(plan ? { agent: { id: plan.id, card: plan } } : {}),
+        onFront,
+        onList,
+        onClose: shutCard,
+        onCloseAll,
+        onAnswer: answerCard,
+        onItem: pickItem,
+        onReply: (card, answer, words) => replyTo(card, answer, words, team.agents),
+        onTool: (card, tool, file) => pressTool(card, tool, file, team.agents),
+        onField,
+      }}
       onFace={on.press}
       onTool={onTool}
       onDismiss={escapePill}

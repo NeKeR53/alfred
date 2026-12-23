@@ -3674,6 +3674,54 @@ Nombre d’agents en 1920 × 1080, avec Démarrer, la recherche, 8 applications 
 **Vérifié sur le Mac** : le calcul sur 36 000 barres inventées, la page, et la compilation des fichiers de la barre pour la cible Windows.
 **Non vérifié** : la vraie barre. Seul un PC dira si la météo, l’échelle et Explorer donnent les rectangles attendus.
 
+### AP-129. Les notifications sont une pile
+
+Demande d’Alexandre du 2026-12-23 : « Peut-être faire juste un compteur de notifs dans l’icône, et l’incrémenter. Et quand je clique,
+j’ai les notifs empilées les unes sur les autres, et au fur et à mesure que je réponds, voilà. » Maquette validée, direction A.
+Remplace la bulle d’AP-103, « Plus tard » d’AP-104, l’anneau plein de l’icône et la bulle dépliée d’AP-125.
+
+- **Un nombre sur l’icône** (`pill/face.rs`) : 1 à 9, puis « 9+ », rien à zéro. Le même sur son visage dans la barre des tâches
+  (AP-126) et sur la cloche (`notifications.setWaiting` de socle-ui, D-877). Il vient du cœur : `view.cards`.
+- **Une phrase, puis elle se range.** Une nouvelle ou une question se dit en une phrase dans la barre. Le compteur la garde ensuite.
+- **Un clic sur l’icône ouvre la pile et les agents** (`pill/stack.rs`, `Companion` de socle-ui). La carte de devant est entière.
+  Répondre ou fermer amène la suivante. « 1 sur 20 » ouvre la liste, une ligne par carte.
+- **L’ordre** : ce qui retient un agent (accords, questions), les pannes, puis le plus récent.
+- **Une forme par genre** (`features/pill/cards.tsx`), un seul choix en avant, le reste en liens ou en petites icônes :
+
+  | Carte | En avant | Discret |
+  |---|---|---|
+  | Accord | Autoriser | Refuser, conversation |
+  | Question | l’action de l’agent, ou des réponses égales | Répondre… |
+  | Lettre à valider | son action (« Envoyer ») | Autre chose…, voir en grand |
+  | Réponse longue, entière | aucun | Répondre…, voir en grand, copier, arrêter la voix |
+  | Mails, contenus | Lire ici | |
+  | Images | Voir ici | ouvrir, dossier, copier |
+  | Un document | Voir ici, ou Ouvrir dans l’application | ouvrir, dossier, copier |
+  | Plusieurs documents | aucun | les mêmes icônes par ligne, Copier les 5 |
+  | Panne | Réessayer | copier l’erreur, conversation |
+  | Nouvelle simple | aucun | conversation |
+
+- **« Voir ici » suit la grande vue.** Il paraît seulement si `viewer::shown_as` connaît le format. Un agent donne un fichier avec
+  `show.file`, ou `--show devis.pdf`.
+- **Un clic sur le corps d’une carte n’ouvre rien** : il déplie un texte long. Ni l’application ni la grande vue ne s’ouvrent seules.
+- **Fermer une question la traite.** Elle ne revient pas. L’agent reçoit « fermée sans réponse » au tour suivant, jamais une
+  erreur. Une automatisation qui attend reçoit la même réponse. Une carte d’accord du harnais garde sa règle : × la passe derrière.
+- **Une nouvelle simple compte jusqu’à ce qu’elle soit lue** : devant dans la pile, ou vue dans la cloche. Un contenu, une panne
+  ou une question attend son geste.
+- **« Tout fermer »** s’annule pendant 5 secondes. Les cartes d’accord restent.
+- **Un agent** : un clic montre son plan et ce qu’il fait, dans la même carte, avec « Lui parler… » et « Arrêter ». Un second clic la
+  referme. Un double clic ouvre l’application sur sa conversation, sur Windows et sur le Mac. Le premier clic n’attend pas le second.
+- **Des mots écrits dans une carte** partent à celui qui parle, sans passer par Alfred (`pill.stack`, action `tell`).
+- **La cloche et la pile sont la même chose** (`features/pill/bell.ts`). Retirer une ligne ferme sa carte. Traiter une carte lit sa
+  ligne. Les messages propres à l’application (« Copié », « Archivé ») gardent leur ligne, mais n’entrent pas dans le nombre.
+- **Clavier.** La pile ne prend le clavier que si l’utilisateur le demande : raccourci de la barre, champ ouvert, « Voir » de la
+  cloche. ← → changent de carte ; 1, 2, 3 répondent ; V voit ; C copie ; Suppr ferme ; Maj + Suppr ferme tout ; Échap range sans rien perdre.
+- **Voix.** « Montre mes notifications », « la suivante », « la précédente », « montre-le », « réponds oui », « ferme », « ferme tout ».
+- **Copier** passe par le cœur (`pill.copy`, `arboard`) : la fenêtre n’a pas le clavier, le navigateur refuserait. Copier laisse la
+  carte ; répondre ou ouvrir le seul fichier la range.
+- **Chemin de chargement.** Les cartes arrivent avec l’état de la pastille, sans requête. Seules les images se lisent ensuite, pour la
+  carte de devant ou la liste ouverte. Lente ou illisible, une image ne retient pas sa carte.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -3764,6 +3812,7 @@ Nombre d’agents en 1920 × 1080, avec Démarrer, la recherche, 8 applications 
 86. AP-125 : la grande vue est un choix, jamais ouverte seule.
 87. AP-123 : lecteur réseau donné comme un autre dossier.
 88. AP-126 : Alfred vit dans la barre des tâches de Windows.
+89. AP-129 : les notifications sont une pile, avec un seul compte.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

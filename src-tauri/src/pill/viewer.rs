@@ -1,9 +1,6 @@
 //! Ce que la grande vue sait montrer (AP-124). Une seule réponse, donnée d’avance : la carte d’une notification la lit
 //! pour proposer « Voir ici » ou non, la grande vue pour choisir son affichage. Un format absent n’a jamais d’aperçu raté.
 
-// La carte des notifications et la visionneuse le liront ; d’ici là, seul son essai l’appelle.
-#![cfg_attr(not(test), allow(dead_code))]
-
 use serde::Serialize;
 
 /// L’affichage d’un fichier dans la grande vue.

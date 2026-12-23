@@ -1,5 +1,6 @@
 import type { UserEvent } from "@testing-library/user-event";
-import type { PillPlace } from "../../src/features/pill/api";
+import type { PillNotice, PillPlace, PillQuestion, PillReport, PillStack, PillView } from "../../src/features/pill/api";
+import { noticeId } from "../../src/features/pill/notices";
 
 /** L’icône d’Alfred près de l’heure, sous Windows : la fenêtre de la pastille est à l’écran, le texte tient dans la barre. */
 export const PLACE: PillPlace = {
@@ -29,3 +30,29 @@ export async function pointAt(user: UserEvent, target: Element): Promise<void> {
 export async function restOn(user: UserEvent, target: Element): Promise<void> {
   await user.pointer({ target, coords: at() });
 }
+
+/** La pile ouverte sur sa première carte, comme le cœur la dit (AP-129). */
+export const stacked = (
+  cards: PillNotice[],
+  stack: Partial<PillStack> = {},
+): Pick<PillView, "cards" | "stack"> => ({
+  cards,
+  stack: { ...(cards[0] ? { front: noticeId(cards[0]) } : {}), list: false, keys: false, ...stack },
+});
+/** Une question, dans la pile ouverte. */
+export const asked = (question: PillQuestion): Pick<PillView, "question" | "cards" | "stack"> => ({
+  question,
+  ...stacked([{ card: "question", question }]),
+});
+/** Une nouvelle d’Alfred ; `patch` dit le reste. */
+export const newsOf = (patch: Partial<Extract<PillNotice, { card: "news" }>> = {}): PillNotice => ({
+  card: "news",
+  ...reportOf(patch),
+});
+export const reportOf = (patch: Partial<PillReport> = {}): PillReport => ({
+  id: "news:1",
+  at: Date.now(),
+  conversation: "c9",
+  text: "",
+  ...patch,
+});

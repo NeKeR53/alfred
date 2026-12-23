@@ -1,12 +1,12 @@
-//! L’icône d’Alfred près de l’heure (AP-103) : la seule. Son anneau tourne quand il travaille, et se remplit quand il a
-//! quelque chose à dire. Elle change ici, sans réveiller la page : au repos, rien ne tourne.
+//! L’icône d’Alfred près de l’heure (AP-103) : la seule. Son anneau tourne quand il travaille. Un nombre
+//! dit ce qui attend l’utilisateur (AP-129). Elle change ici, sans réveiller la page : au repos, rien ne tourne.
 
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
 use tauri::AppHandle;
 
-use super::face::{self, Face, Rgb};
+use super::face::{self, Badge, Face, Rgb};
 use crate::background::TRAY_ID;
 
 /// Ce que l’icône doit montrer.
@@ -20,8 +20,6 @@ pub enum Look {
     Working,
     /// Il écoute une réunion, parfois une heure : l’anneau avance lentement, pour ne rien coûter.
     Listening,
-    /// Il a quelque chose à dire.
-    Told,
 }
 
 /// Un tour en 1,2 s, par pas : Windows remplace l’image à chaque pas.
@@ -33,7 +31,7 @@ impl Look {
         match self {
             Look::Working => Some(STEP),
             Look::Listening => Some(SLOW_STEP),
-            Look::Rest | Look::Muted | Look::Told => None,
+            Look::Rest | Look::Muted => None,
         }
     }
 
@@ -42,7 +40,6 @@ impl Look {
             Look::Rest => Face::Rest,
             Look::Muted => Face::Muted,
             Look::Working | Look::Listening => Face::Turning(step),
-            Look::Told => Face::Full,
         }
     }
 }
@@ -52,13 +49,15 @@ const ACCENT: Rgb = [0x16, 0x78, 0x6f];
 
 struct Wanted {
     look: Look,
+    /// Ce qui attend dans la pile.
+    count: usize,
     accent: Rgb,
     /// Change à chaque demande : le fil de l’icône se réveille.
     round: u64,
     running: bool,
 }
 
-static WANTED: Mutex<Wanted> = Mutex::new(Wanted { look: Look::Rest, accent: ACCENT, round: 0, running: false });
+static WANTED: Mutex<Wanted> = Mutex::new(Wanted { look: Look::Rest, count: 0, accent: ACCENT, round: 0, running: false });
 static CHANGED: Condvar = Condvar::new();
 
 fn wanted() -> std::sync::MutexGuard<'static, Wanted> {
@@ -86,9 +85,13 @@ pub fn with_icon<T: Send + 'static>(app: &AppHandle, act: impl FnOnce(&tauri::tr
     receiver.recv().ok().flatten()
 }
 
-/// Montre cet état.
-pub fn show(look: Look) {
-    change(|wanted| std::mem::replace(&mut wanted.look, look) != look);
+/// Montre cet état, et ce qui attend l’utilisateur.
+pub fn show(look: Look, count: usize) {
+    change(|wanted| {
+        let before = (wanted.look, wanted.count);
+        (wanted.look, wanted.count) = (look, count);
+        before != (look, count)
+    });
 }
 
 /// L’accent de l’espace ouvert, dit par la fenêtre de la pastille (`#rrggbb`).
@@ -121,9 +124,9 @@ pub fn start(app: &AppHandle) {
         let (mut step, mut last, mut kept) = (0u8, None, std::collections::HashMap::new());
         let mut bar = look_of_bar(&app);
         loop {
-            let (look, accent, round) = {
+            let (look, badge, accent, round) = {
                 let wanted = wanted();
-                (wanted.look, wanted.accent, wanted.round)
+                (wanted.look, Badge::of(wanted.count, wanted.accent), wanted.accent, wanted.round)
             };
             // La barre change de couleur ou d’échelle : relue une fois par tour, ou par minute au repos.
             if step == 0 || look.step().is_none() {
@@ -131,13 +134,13 @@ pub fn start(app: &AppHandle) {
             }
             let (ink, accent) = colors(bar.dark, accent);
             let face = look.face(step);
-            let picture = (bar.size, face, ink, accent);
+            let picture = (bar.size, face, badge, ink, accent);
             if last != Some(picture) {
                 if kept.len() > 4 * usize::from(face::STEPS) {
                     kept.clear();
                 }
-                let image = kept.entry(picture).or_insert_with(|| face::draw(bar.size, &SHAPE, face, ink, accent));
-                paint(&app, image, bar.size, face == Face::Rest || face == Face::Muted);
+                let image = kept.entry(picture).or_insert_with(|| face::draw(bar.size, &SHAPE, face, badge, ink, accent));
+                paint(&app, image, bar.size, badge.is_none() && (face == Face::Rest || face == Face::Muted));
                 last = Some(picture);
             }
             step = (step + 1) % face::STEPS;
@@ -189,7 +192,7 @@ mod system {
         BarLook { dark: dark.unwrap_or(false), size: SIZE }
     }
 
-    /// Seul, le smoking se laisse teinter par le système, comme les icônes voisines ; avec son anneau, il garde l’accent.
+    /// Seul, le smoking se laisse teinter par le système, comme les icônes voisines ; avec son anneau ou son compteur, il garde l’accent.
     pub fn paint(app: &AppHandle, image: &[u8], size: u32, tinted: bool) {
         let mut png = std::io::Cursor::new(Vec::new());
         let written = image::RgbaImage::from_raw(size, size, image.to_vec()).map(|image| image.write_to(&mut png, image::ImageFormat::Png));
@@ -249,7 +252,7 @@ use system::{look_of_bar, paint, SHAPE};
 /// L’image de départ, avant que le fil ne lise la barre.
 pub fn first() -> tauri::image::Image<'static> {
     const SIZE: u32 = 32;
-    tauri::image::Image::new_owned(face::draw(SIZE, &SHAPE, Face::Rest, colors(false, ACCENT).0, ACCENT), SIZE, SIZE)
+    tauri::image::Image::new_owned(face::draw(SIZE, &SHAPE, Face::Rest, None, colors(false, ACCENT).0, ACCENT), SIZE, SIZE)
 }
 
 #[cfg(test)]
@@ -297,10 +300,9 @@ mod tests {
     /// Au repos, rien ne bouge : l’icône n’a pas de pas.
     #[test]
     fn only_work_makes_the_ring_turn() {
-        assert_eq!([Look::Rest, Look::Muted, Look::Told].map(Look::step), [None; 3]);
+        assert_eq!([Look::Rest, Look::Muted].map(Look::step), [None; 2]);
         assert_eq!(Look::Working.step(), Some(STEP));
         assert!(Look::Listening.step() > Look::Working.step(), "une réunion d’une heure ne coûte presque rien");
-        assert_eq!(Look::Told.face(3), Face::Full);
         assert_eq!(Look::Working.face(3), Face::Turning(3));
     }
 }

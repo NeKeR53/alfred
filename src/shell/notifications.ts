@@ -27,8 +27,10 @@ interface AppNotification {
   /** Reste dans la surimpression jusqu’à ce qu’on la ferme ou qu’on choisisse une action. */
   persistent?: boolean;
   dedupeKey?: string;
-  /** Contenu annoncé aussi par la pastille : lu là-bas, il est lu ici. */
-  content?: string;
+  /** Sa carte dans la pile de la pastille : un contenu, une nouvelle ou une question. Lue là-bas, elle est lue ici. */
+  card?: string;
+  /** La voir ici suffit : elle n’a rien à ouvrir. */
+  isPlain?: boolean;
 }
 
 export interface NotificationAction {
@@ -52,8 +54,9 @@ export interface NotificationInput {
   dedupeKey?: string;
   /** Une ligne dans la cloche, sans surimpression : la pastille, ou le système, l’a déjà dit. */
   quiet?: boolean;
-  /** Contenu annoncé aussi par la pastille (AP-113). */
-  content?: string;
+  /** Sa carte dans la pile de la pastille (AP-129). */
+  card?: string;
+  isPlain?: boolean;
 }
 
 /** Surimpressions visibles en même temps (D-154 de socle-ui). */
@@ -65,8 +68,8 @@ interface NotificationState {
   toasts: number[];
   notify: (notification: NotificationInput) => number;
   dismissToast: (id: number) => void;
-  /** Ces contenus sont lus ou fermés dans la pastille : leurs lignes le sont aussi. */
-  markContentsRead: (contents: string[]) => void;
+  /** Ces cartes sont lues ou fermées dans la pastille : leurs lignes le sont aussi. */
+  markCardsRead: (cards: readonly string[]) => void;
   markAllRead: () => void;
   clear: () => void;
 }
@@ -102,7 +105,8 @@ export const useNotifications = create<NotificationState>((set, get) => {
       persistent,
       dedupeKey,
       quiet,
-      content,
+      card,
+      isPlain,
     }) {
       const tone = knownTone(asked);
       const actions = [...(single ? [single] : []), ...(more ?? [])].slice(0, 2);
@@ -132,7 +136,8 @@ export const useNotifications = create<NotificationState>((set, get) => {
         ...(second ? { actions: [second] } : {}),
         ...(persistent ? { persistent: true } : {}),
         dedupeKey,
-        ...(content ? { content } : {}),
+        ...(card ? { card } : {}),
+        ...(isPlain ? { isPlain } : {}),
         at: Date.now(),
         read: false,
       };
@@ -143,8 +148,8 @@ export const useNotifications = create<NotificationState>((set, get) => {
       return id;
     },
     dismissToast,
-    markContentsRead: (contents) => {
-      const lines = get().items.filter((item) => !item.read && item.content && contents.includes(item.content));
+    markCardsRead: (cards) => {
+      const lines = get().items.filter((item) => !item.read && item.card && cards.includes(item.card));
       if (!lines.length) return;
       notifications.markRead(...lines.map((item) => item.socleId));
       set((state) => ({

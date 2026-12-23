@@ -1,0 +1,849 @@
+//! La pile des notifications (AP-129) : tout ce qui attend l’utilisateur, une carte à la fois, à côté de la barre. Leur
+//! nombre est sur l’icône.
+//!
+//! - Une nouvelle ou une question se dit quelques secondes, puis se range ici. Rien ne s’ouvre seul, sauf ce que
+//!   l’utilisateur attend : la réponse longue à sa demande, ou la question qu’elle pose.
+//! - Répondre ou fermer passe à la suivante. Une nouvelle simple compte jusqu’à ce qu’elle soit lue : elle part quand la
+//!   pile se replie.
+//! - Fermer une question la traite : elle ne revient pas, et l’agent l’apprend ([`questions::closed_text`]). Une carte
+//!   d’accord du harnais attend toujours : elle passe seulement derrière.
+//! - « Tout fermer » s’annule pendant [`super::UNDO_MS`].
+
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use serde::Serialize;
+
+use super::questions::Question;
+use super::{consent, contents, now_ms, questions, tell, Agents, Effect, Phase, Pill, Report, Undo};
+
+/// L’identifiant du délai de « Tout fermer ».
+const CLOSING: &str = "stack:closing";
+
+/// Le numéro d’une nouvelle, et son heure. Deux nouvelles qui disent la même chose sont égales : seul leur texte compte.
+#[derive(Debug, Clone, Serialize)]
+pub struct Stamp {
+    pub id: String,
+    pub at: i64,
+    /// Départage deux nouvelles du même instant.
+    #[serde(skip)]
+    rank: u64,
+}
+
+impl Stamp {
+    pub fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let rank = NEXT.fetch_add(1, Ordering::Relaxed);
+        Self { id: format!("news:{rank}"), at: now_ms(), rank }
+    }
+}
+
+impl PartialEq for Stamp {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+/// Une carte de la pile.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "card")]
+pub enum Card {
+    /// Une question d’un agent, ou une carte d’accord.
+    Question { question: Box<Question> },
+    /// Une réponse, un compte rendu, une nouvelle ou une panne. `lines` : ce que porte son contenu (« Mail de Paul »),
+    /// avec son image s’il en est une.
+    News {
+        #[serde(flatten)]
+        report: Box<Report>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        lines: Vec<Line>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Line {
+    pub id: String,
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<questions::ShownFile>,
+}
+
+impl Card {
+    fn id(&self) -> &str {
+        match self {
+            Card::Question { question } => &question.id,
+            Card::News { report, .. } => &report.stamp.id,
+        }
+    }
+}
+
+/// Ce qui est ouvert.
+#[derive(Debug, Default)]
+pub struct Stack {
+    pub open: bool,
+    front: Option<String>,
+    list: bool,
+    /// Ouverte au clavier, ou un champ y est ouvert : ses touches agissent. Un simple clic ne prend pas le clavier.
+    keys: bool,
+    /// L’agent dont la carte prend la place de la pile.
+    agent: Option<String>,
+    /// Ouverte pour cet agent seulement : sa carte refermée, elle se replie.
+    alone: bool,
+    /// Les cartes, dans l’ordre du dernier regard : la suivante de celle qui part se lit ici.
+    known: Vec<String>,
+    /// Nouvelles vues devant : lues, elles partent quand la pile se replie.
+    seen: HashSet<String>,
+    /// « Tout fermer », tant qu’il s’annule.
+    closing: Option<Closing>,
+    /// Nouvelles lues ici : leurs lignes dans la cloche le deviennent (`contents::save_later`).
+    pub(super) gone: Vec<String>,
+}
+
+#[derive(Debug)]
+struct Closing {
+    questions: Vec<Question>,
+    news: Vec<Report>,
+    until: i64,
+}
+
+/// [`Stack`], pour la fenêtre.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct StackView {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub front: Option<String>,
+    pub list: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// Elle a le clavier.
+    pub keys: bool,
+}
+
+/// Ce que des mots demandent à la pile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Word {
+    Next,
+    Previous,
+    Close,
+    CloseAll,
+}
+
+/// Les phrases entières, sans accents, dans les cinq langues.
+const WORDS: &[(Word, &[&str])] = &[
+    (Word::CloseAll, &["ferme tout", "fermez tout", "tout fermer", "range tout", "ferme toutes les notifications", "ferme mes notifications", "close all", "close everything", "schliess alles", "schliesse alles", "alles schliessen", "alle schliessen", "cierra todo", "cerrar todo", "chiudi tutto"]),
+    (Word::Next, &["la suivante", "le suivant", "suivante", "suivant", "la prochaine", "next", "next one", "the next one", "nachste", "die nachste", "weiter", "siguiente", "la siguiente", "successiva", "la prossima", "prossima"]),
+    (Word::Previous, &["la precedente", "le precedent", "precedente", "precedent", "previous", "the previous one", "vorherige", "die vorherige", "zuruck", "anterior", "la anterior"]),
+    (Word::Close, &["ferme", "fermez", "ferme la", "ferme le", "ferme ca", "range la", "close", "close it", "schliess", "schliessen", "schliess sie", "cierra", "cierrala", "cierralo", "chiudi", "chiudila", "chiudilo"]),
+];
+
+/// « Mes notifications », dans les cinq langues.
+const NOTIFICATIONS: &[&str] = &["notification", "notifications", "notif", "notifs", "mitteilung", "mitteilungen", "benachrichtigungen", "notificacion", "notificaciones", "notifica", "notifiche"];
+const MINE: &[&str] = &["moi", "me", "les", "the", "die", "mir", "las", "le", "mes", "my", "meine", "mis", "mie", "toutes", "all", "alle", "todas", "tutte", "quelles", "sont", "ai", "ont"];
+/// « Réponds oui » : ce qui suit est la réponse.
+const REPLY: &[&str] = &["reponds", "repondez", "reponds lui", "answer", "reply", "antworte", "responde", "rispondi"];
+
+/// La lire suffit : une nouvelle simple, ou une réponse montrée entière dans sa carte.
+fn is_plain(report: &Report) -> bool {
+    (report.content.is_none() || report.whole) && !report.asks && !report.failed
+}
+
+impl Pill {
+    /// Les nouvelles qui attendent, dites ou non, chacune à part. La plus récente d’abord.
+    pub(super) fn news(&self) -> Vec<&Report> {
+        let said = match &self.phase {
+            Phase::Report { report } => Some(report),
+            _ => None,
+        };
+        let mut news: Vec<&Report> = said
+            .into_iter()
+            .chain(&self.reports)
+            .chain(&self.unread)
+            .flat_map(|report| if report.members.is_empty() { std::slice::from_ref(report) } else { &report.members })
+            .collect();
+        // Une panne passe devant : elle a peut-être arrêté un travail.
+        news.sort_by_key(|report| (!report.failed, std::cmp::Reverse((report.stamp.at, report.stamp.rank))));
+        news
+    }
+
+    /// Toutes les cartes : ce qui retient un agent, les pannes, puis le reste.
+    pub(super) fn cards(&self) -> Vec<Card> {
+        let asked = self
+            .queue
+            .iter()
+            .filter(|question| !self.answering.contains(&question.id) && !question.is_announced())
+            .map(|question| Card::Question { question: Box::new(Question { plan: None, ..question.clone() }) });
+        let told = self.news().into_iter().map(|report| {
+            let lines = self.lines_of(report);
+            Card::News { report: Box::new(report.clone()), lines }
+        });
+        asked.chain(told).collect()
+    }
+
+    /// Leur nombre, sur l’icône et dans la cloche.
+    pub(super) fn count(&self) -> usize {
+        let asked = self.queue.iter().filter(|question| !self.answering.contains(&question.id) && !question.is_announced()).count();
+        asked + self.news().len()
+    }
+
+    /// Ce que porte le contenu d’une nouvelle. Un seul texte : la carte le dit déjà.
+    fn lines_of(&self, report: &Report) -> Vec<Line> {
+        let Some(known) = report.content.as_ref().and_then(|id| self.contents.iter().find(|known| known.question.id == *id)) else { return Vec::new() };
+        let items = &known.question.items;
+        let image = |item: &questions::Item| item.show.as_ref().and_then(|show| show.image.clone());
+        let file = |item: &questions::Item| item.show.as_ref().and_then(|show| show.file.clone());
+        if items.len() < 2 && items.iter().all(|item| image(item).is_none() && file(item).is_none()) {
+            return Vec::new();
+        }
+        items
+            .iter()
+            .map(|item| Line {
+                id: item.id.clone(),
+                title: item.title.clone(),
+                detail: item.detail.clone().or_else(|| item.show.as_ref().and_then(|show| show.caption.clone())),
+                image: image(item),
+                file: file(item),
+            })
+            .collect()
+    }
+
+    pub(super) fn stack_view(&self) -> Option<StackView> {
+        self.stack.open.then(|| StackView { front: self.front(), list: self.stack.list, agent: self.stack.agent.clone(), keys: self.stack.keys })
+    }
+
+    /// Le clavier va à la pile ouverte.
+    pub(super) fn give_keys(&mut self) -> bool {
+        self.stack.keys = self.stack.open;
+        self.stack.keys
+    }
+
+    /// La carte devant.
+    fn front(&self) -> Option<String> {
+        let cards = self.cards();
+        let front = self.stack.front.as_deref().filter(|front| cards.iter().any(|card| card.id() == *front));
+        front.or_else(|| cards.first().map(Card::id)).map(str::to_string)
+    }
+
+    fn front_card(&self) -> Option<Card> {
+        let front = self.front()?;
+        self.cards().into_iter().find(|card| card.id() == front)
+    }
+
+    /// La question devant l’utilisateur, dans la pile ouverte.
+    pub(super) fn stacked_question(&self) -> Option<&Question> {
+        if self.stack.agent.is_some() {
+            return None;
+        }
+        let front = self.front()?;
+        self.queue.iter().find(|question| question.id == front)
+    }
+
+    /// La pile s’ouvre, sur cette carte ou sur la première.
+    pub(super) fn open_stack(&mut self, front: Option<String>) {
+        self.make_room();
+        (self.stack.agent, self.stack.list, self.stack.alone) = (None, false, false);
+        self.stack.front = front;
+        self.settle_stack();
+    }
+
+    /// Ce que disait Alfred se range : la pile prend sa place. Une dictée, une saisie ou une conversation continue.
+    fn make_room(&mut self) {
+        match std::mem::take(&mut self.phase) {
+            news @ (Phase::Report { .. } | Phase::Failed { .. }) => self.keep(news),
+            Phase::Reply { .. } | Phase::Confirmed { undo: None, .. } => {}
+            busy => self.phase = busy,
+        }
+        self.shelve();
+        self.heard();
+        (self.opened, self.hover) = (false, false);
+        self.agents = Agents::Closed;
+        self.stack.open = true;
+    }
+
+    /// Une nouvelle pas encore dite n’a plus à l’être : sa carte est dans la pile ouverte.
+    pub(super) fn shelve(&mut self) {
+        for report in std::mem::take(&mut self.reports) {
+            self.keep(Phase::Report { report });
+        }
+    }
+
+    /// La pile se replie. Ce qui a été lu part, le reste attend dans l’icône.
+    pub(super) fn fold_stack(&mut self) -> bool {
+        if !std::mem::take(&mut self.stack.open) {
+            return false;
+        }
+        let seen = std::mem::take(&mut self.stack.seen);
+        let read: Vec<String> = self.unread.iter().filter(|report| is_plain(report) && seen.contains(&report.stamp.id)).map(|report| report.stamp.id.clone()).collect();
+        for id in &read {
+            self.read_news(id);
+        }
+        (self.stack.front, self.stack.agent) = (None, None);
+        (self.stack.list, self.stack.alone, self.stack.keys) = (false, false, false);
+        self.card_hidden = true;
+        true
+    }
+
+    /// Un double clic ouvre l’application : la pile, ouverte par le premier clic, se replie sans que rien soit lu.
+    pub(super) fn leave_stack(&mut self) {
+        self.stack.seen.clear();
+        self.fold_stack();
+    }
+
+    /// Après chaque changement : la suivante passe devant, une nouvelle devant est lue, une pile vide se replie.
+    pub(super) fn settle_stack(&mut self) {
+        if !self.stack.open {
+            return;
+        }
+        let ids: Vec<String> = self.cards().iter().map(|card| card.id().to_string()).collect();
+        if let Some(gone) = self.stack.front.clone().filter(|front| !ids.contains(front)) {
+            let known = &self.stack.known;
+            let at = known.iter().position(|id| *id == gone).unwrap_or(0);
+            // Celle qui suivait, sinon celle d’avant.
+            self.stack.front = known.iter().skip(at).chain(known.iter().take(at).rev()).find(|id| ids.contains(id)).cloned();
+        }
+        self.stack.front = self.stack.front.take().or_else(|| ids.first().cloned());
+        self.stack.known = ids;
+        if self.stack.known.is_empty() && self.stack.agent.is_none() {
+            self.fold_stack();
+            return;
+        }
+        if self.stack.agent.is_none() && !self.stack.list {
+            self.stack.seen.extend(self.stack.front.clone());
+        }
+    }
+
+    /// Une autre carte devant.
+    pub(super) fn bring_front(&mut self, id: &str) {
+        (self.stack.agent, self.stack.list, self.stack.alone) = (None, false, false);
+        self.stack.front = Some(id.to_string());
+        self.settle_stack();
+    }
+
+    fn step(&mut self, forward: bool) {
+        let cards = self.cards();
+        let Some(at) = self.front().and_then(|front| cards.iter().position(|card| card.id() == front)) else { return };
+        let to = (at + if forward { 1 } else { cards.len() - 1 }) % cards.len();
+        self.bring_front(cards[to].id());
+    }
+
+    pub(super) fn list_stack(&mut self, list: bool) {
+        (self.stack.agent, self.stack.alone) = (None, false);
+        self.stack.list = list && !self.cards().is_empty();
+        self.settle_stack();
+    }
+
+    /// Un clic sur un agent : sa carte. Un second la referme.
+    pub(super) fn choose_agent(&mut self, id: &str) {
+        if self.stack.open && self.stack.agent.as_deref() == Some(id) {
+            return self.leave_agent();
+        }
+        if !self.stack.open {
+            self.make_room();
+            self.stack.alone = true;
+        }
+        self.stack.agent = Some(id.to_string());
+        self.stack.list = false;
+        self.settle_stack();
+    }
+
+    /// La carte d’un agent se referme : la pile revient, ou la ligne des agents si elle n’était pas ouverte.
+    fn leave_agent(&mut self) {
+        self.stack.agent = None;
+        if self.stack.alone {
+            self.fold_stack();
+        }
+        self.settle_stack();
+        if !self.stack.open {
+            self.agents = Agents::Pointed;
+        }
+    }
+
+    /// Des mots écrits dans la carte d’un agent : ils partent à lui, sans passer par Alfred.
+    pub(super) fn tell_agent(&mut self, target: &str, text: &str) -> Effect {
+        let text: String = text.trim().chars().take(super::MAX_TEXT).collect();
+        if text.is_empty() {
+            return Effect::None;
+        }
+        self.generation += 1;
+        self.dismissed = None;
+        self.took = false;
+        (self.plan, self.asked, self.sent) = (None, None, None);
+        self.phase = Phase::Thinking;
+        let alfred = target.strip_prefix(tell::AGENT_TARGET) == Some(crate::agent_roster::ALFRED);
+        Effect::Send {
+            conversation: (!alfred).then(|| target.to_string()),
+            text: text.clone(),
+            question: None,
+            contexts: vec![super::pill_context()],
+            said: questions::Said { words: Some(text), mockup: None },
+        }
+    }
+
+    /// × sur une carte. La question est traitée ; la nouvelle est lue.
+    pub(super) fn close_card(&mut self, id: &str) -> Effect {
+        if let Some(question) = self.queue.iter().find(|question| question.id == id).cloned() {
+            if question.approval.is_some() {
+                // L’agent attend toujours : la carte passe derrière. Seule, elle attend dans l’icône.
+                if self.cards().len() < 2 {
+                    self.fold_stack();
+                } else if self.front().as_deref() == Some(id) {
+                    self.step(true);
+                }
+                return Effect::None;
+            }
+            self.forget(id);
+            self.settle_stack();
+            return closed(question);
+        }
+        self.read_news(id);
+        self.settle_stack();
+        Effect::None
+    }
+
+    /// La nouvelle `id` s’en va, lue. Sa ligne dans la cloche aussi.
+    pub(super) fn read_news(&mut self, id: &str) {
+        let Some(report) = self.take_news(id) else { return };
+        self.told_read(report);
+    }
+
+    pub(super) fn told_read(&mut self, report: Report) {
+        match &report.content {
+            Some(content) => self.content_read(content),
+            None => self.stack.gone.push(report.stamp.id),
+        }
+    }
+
+    /// Lue dans la cloche : par son numéro, ou par le contenu qu’elle annonce.
+    pub(super) fn read_elsewhere(&mut self, id: &str) {
+        if id.starts_with(contents::PREFIX) {
+            self.content_read(id);
+        } else {
+            self.read_news(id);
+        }
+        self.settle_stack();
+    }
+
+    fn take_news(&mut self, id: &str) -> Option<Report> {
+        // Dites ensemble (« 3 nouvelles »), elles se séparent.
+        if matches!(&self.phase, Phase::Report { report } if report.stamp.id == id || report.members.iter().any(|one| one.stamp.id == id)) {
+            let news = std::mem::take(&mut self.phase);
+            self.keep(news);
+        }
+        if self.reports.iter().any(|report| report.members.iter().any(|one| one.stamp.id == id)) {
+            self.shelve();
+        }
+        for waiting in [&mut self.unread, &mut self.reports] {
+            if let Some(at) = waiting.iter().position(|report| report.stamp.id == id) {
+                return waiting.remove(at);
+            }
+        }
+        None
+    }
+
+    /// « Tout fermer ». Les cartes d’accord restent ; le reste s’annule encore quelques secondes.
+    pub(super) fn close_all(&mut self) -> Effect {
+        match std::mem::take(&mut self.phase) {
+            news @ (Phase::Report { .. } | Phase::Failed { .. }) => self.keep(news),
+            other => self.phase = other,
+        }
+        self.shelve();
+        let (questions, kept): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut self.queue).into_iter().partition(|question| question.approval.is_none() && !question.is_announced() && !self.answering.contains(&question.id));
+        self.queue = kept;
+        let news: Vec<Report> = std::mem::take(&mut self.unread).into();
+        self.fold_stack();
+        if questions.is_empty() && news.is_empty() {
+            return Effect::None;
+        }
+        let until = now_ms() + super::UNDO_MS;
+        let closing = self.stack.closing.get_or_insert_with(|| Closing { questions: Vec::new(), news: Vec::new(), until });
+        closing.questions.extend(questions);
+        closing.news.extend(news);
+        closing.until = until;
+        if !self.is_taken() {
+            self.phase = Phase::Confirmed {
+                message: Some(crate::i18n::tr("Tout est rangé")),
+                undo: Some(Undo { id: CLOSING.into(), expires_at: until, waits: true }),
+            };
+        }
+        Effect::Delay { id: CLOSING.into() }
+    }
+
+    /// « Annuler » : tout revient, la pile est ouverte.
+    pub(super) fn undo_closing(&mut self, id: &str) -> bool {
+        if id != CLOSING {
+            return false;
+        }
+        if let Some(closing) = self.stack.closing.take() {
+            drop(self.queue.splice(0..0, closing.questions));
+            self.unread.extend(closing.news);
+            self.leave_closing();
+            self.open_stack(None);
+        }
+        true
+    }
+
+    /// Le délai de « Tout fermer » est passé : les agents l’apprennent, la cloche aussi.
+    pub(super) fn closing_expired(&mut self, id: &str) -> Option<Effect> {
+        if id != CLOSING {
+            return None;
+        }
+        // L’utilisateur parle : il dit peut-être « annule ».
+        if self.stack.closing.is_some() && (self.transcribing || self.phase == Phase::Listening) {
+            return Some(Effect::Delay { id: CLOSING.into() });
+        }
+        // Refermée depuis : le second délai s’en charge.
+        let Some(closing) = self.stack.closing.take_if(|closing| closing.until <= now_ms() + 100) else { return Some(Effect::None) };
+        self.leave_closing();
+        for report in closing.news {
+            self.told_read(report);
+        }
+        let effects: Vec<Effect> = closing.questions.into_iter().map(closed).filter(|effect| *effect != Effect::None).collect();
+        Some(if effects.is_empty() { Effect::None } else { Effect::Several(effects) })
+    }
+
+    pub(super) fn closing_questions(&self) -> impl Iterator<Item = &Question> {
+        self.stack.closing.iter().flat_map(|closing| &closing.questions)
+    }
+
+    fn leave_closing(&mut self) {
+        if matches!(&self.phase, Phase::Confirmed { undo: Some(undo), .. } if undo.id == CLOSING) {
+            self.phase = Phase::Closed;
+        }
+    }
+
+    /// Les mots parlent de la pile : « la suivante », « ferme », « montre mes notifications ». `Err` : ils parlent d’autre
+    /// chose, ou répondent à la question devant (le texte rendu).
+    pub(super) fn said_to_stack(&mut self, text: &str) -> Result<Effect, String> {
+        let words = consent::plain(text);
+        let said = words.join(" ");
+        if self.stack.closing.is_some() && consent::holds_back(text) {
+            self.phase = Phase::Closed;
+            self.undo_closing(CLOSING);
+            return Ok(Effect::None);
+        }
+        if asks_for_all(&words) {
+            self.phase = Phase::Closed;
+            if self.count() == 0 {
+                self.phase = Phase::Reply { text: crate::i18n::tr("Aucune notification.") };
+            } else {
+                self.open_stack(None);
+            }
+            return Ok(Effect::None);
+        }
+        let word = WORDS.iter().find(|(_, phrases)| phrases.contains(&said.as_str())).map(|(word, _)| *word);
+        // « Suivant » devant un contenu ouvert en grand parle de lui.
+        if self.preview.is_some() || self.meeting.is_some() || (!self.stack.open && word != Some(Word::CloseAll)) || (word == Some(Word::CloseAll) && self.count() == 0) {
+            return Err(text.to_string());
+        }
+        if let Some(word) = word {
+            self.phase = Phase::Closed;
+            let front = self.stack.agent.is_none().then(|| self.front()).flatten();
+            return Ok(match (word, front) {
+                (Word::Next, _) => self.stepped(true),
+                (Word::Previous, _) => self.stepped(false),
+                (Word::Close, Some(front)) => self.close_card(&front),
+                (Word::Close, None) => {
+                    self.leave_agent();
+                    Effect::None
+                }
+                (Word::CloseAll, _) => self.close_all(),
+            });
+        }
+        // « Montre-le » : le contenu de la carte devant.
+        if let Some(Card::News { report, .. }) = self.front_card().filter(|_| self.stack.agent.is_none()) {
+            let known = report.content.as_ref().and_then(|id| self.contents.iter().find(|known| known.question.id == *id));
+            if let Some(question) = known.map(|known| known.question.clone()).filter(|question| contents::asked_for(text, question)) {
+                self.phase = Phase::Closed;
+                self.open_content(question);
+                return Ok(Effect::None);
+            }
+        }
+        if self.stacked_question().is_some() {
+            if let Some(start) = REPLY.iter().filter(|start| said.starts_with(&format!("{start} "))).map(|start| start.split(' ').count()).max() {
+                // Les mots eux-mêmes, pas leur forme sans accents.
+                return Err(text.split_whitespace().skip(start).collect::<Vec<_>>().join(" "));
+            }
+        }
+        Err(text.to_string())
+    }
+
+    fn stepped(&mut self, forward: bool) -> Effect {
+        if self.stack.agent.is_some() {
+            self.leave_agent();
+        } else {
+            self.step(forward);
+        }
+        Effect::None
+    }
+
+    /// Ce que l’utilisateur a devant lui quand ses mots partent à Alfred : il n’a pas à le redire.
+    pub(super) fn front_context(&self) -> Option<serde_json::Value> {
+        let Some(Card::News { report, .. }) = self.front_card().filter(|_| self.stack.open && self.stack.agent.is_none()) else { return None };
+        let from = report.agent.as_ref().map_or("Alfred", |agent| agent.name.as_str());
+        let title = report.title.clone().unwrap_or_default();
+        let text: String = report.text.chars().take(600).collect();
+        Some(serde_json::json!({
+            "title": "Notification",
+            "text": format!("L’utilisateur a cette notification devant lui, dans la pastille. Ses mots peuvent parler d’elle. De : {from}. Conversation : {}. {title}\n{text}", report.conversation),
+        }))
+    }
+}
+
+/// « Montre mes notifications », « mes notifs ».
+fn asks_for_all(words: &[String]) -> bool {
+    words.iter().any(|word| NOTIFICATIONS.contains(&word.as_str()))
+        && words.iter().all(|word| NOTIFICATIONS.contains(&word.as_str()) || MINE.contains(&word.as_str()) || contents::is_asking(word))
+}
+
+/// La question fermée, dite à qui l’a posée.
+fn closed(question: Question) -> Effect {
+    // Une question d’Alfred n’attend personne ; une annonce non plus.
+    if question.own.is_some() || question.is_announced() {
+        return Effect::None;
+    }
+    if question.automation.is_some() {
+        return Effect::Approval { id: question.id, option: crate::i18n::tr("Fermée sans réponse") };
+    }
+    Effect::Closed { conversation: question.conversation.clone(), text: questions::closed_text(&question) }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{json, Value};
+
+    use super::super::{pill_context, questions, Answer, Passing};
+    use super::*;
+
+    fn asked(pill: &mut Pill, title: &str, conversation: &str) -> String {
+        let args: Value = json!({ "question": title, "choices": ["Oui", "Plus tard"] });
+        let question = questions::parse(&args, conversation, "Alfred", now_ms()).unwrap();
+        let id = question.id.clone();
+        pill.enqueue(question).unwrap();
+        id
+    }
+
+    fn approval(pill: &mut Pill) -> String {
+        let id = asked(pill, "Écrire à Paul ?", "c9");
+        let question = pill.queue.iter_mut().find(|question| question.id == id).unwrap();
+        question.approval = Some(questions::Approval { id: "accord-1".into(), detail: String::new(), options: Vec::new() });
+        id
+    }
+
+    fn news(pill: &mut Pill, text: &str) -> String {
+        let report = Report::of("c1", text);
+        let id = report.stamp.id.clone();
+        pill.keep(Phase::Report { report });
+        id
+    }
+
+    fn front(pill: &Pill) -> Option<String> {
+        pill.stack_view().and_then(|stack| stack.front)
+    }
+
+    fn ids(pill: &Pill) -> Vec<String> {
+        pill.cards().iter().map(|card| card.id().to_string()).collect()
+    }
+
+    /// D’abord ce qui retient un agent, puis les pannes, puis le plus récent.
+    #[test]
+    fn the_cards_come_in_order_and_are_counted_once() {
+        let mut pill = Pill::default();
+        let (old, new) = (news(&mut pill, "Relevé fait"), news(&mut pill, "Sauvegarde faite"));
+        pill.keep(Phase::Failed { message: "Service injoignable".into(), conversation: None });
+        let broken = pill.unread.back().unwrap().stamp.id.clone();
+        let question = asked(&mut pill, "Je publie ?", "c2");
+        for (at, report) in pill.unread.iter_mut().enumerate() {
+            report.stamp.at = at as i64;
+        }
+        assert_eq!(ids(&pill), [question, broken, new, old]);
+        assert_eq!((pill.count(), pill.view("").cards.len()), (4, 4));
+        let view = serde_json::to_value(pill.view("")).unwrap();
+        assert_eq!((view["cards"][0]["card"].as_str(), view["cards"][1]["card"].as_str()), (Some("question"), Some("news")));
+        assert_eq!((view["cards"][2]["text"].as_str(), view["cards"][2]["at"].as_i64()), (Some("Sauvegarde faite"), Some(1)));
+    }
+
+    /// Répondre ou fermer passe à la suivante ; la dernière replie la pile.
+    #[test]
+    fn answering_or_closing_brings_the_next_one() {
+        let mut pill = Pill::default();
+        let (first, second) = (asked(&mut pill, "Un ?", "c1"), asked(&mut pill, "Deux ?", "c2"));
+        let told = news(&mut pill, "Relevé fait");
+        pill.press();
+        assert_eq!(front(&pill), Some(first.clone()));
+        pill.answer(&first, Answer::Choice("1".into()));
+        pill.delivered(&first, true);
+        pill.phase = Phase::Closed;
+        pill.settle_stack();
+        assert_eq!(front(&pill), Some(second.clone()));
+        let effect = pill.close_card(&second);
+        assert!(matches!(&effect, Effect::Closed { conversation, text } if conversation == "c2" && text.starts_with("Question fermée sans réponse.")));
+        assert!(pill.queue.is_empty() && pill.persisted().is_empty(), "elle ne revient pas, même après un redémarrage");
+        assert_eq!(front(&pill), Some(told.clone()));
+        assert_eq!(pill.close_card(&told), Effect::None);
+        assert_eq!((pill.stack.open, pill.count(), pill.windows().0), (false, 0, false));
+    }
+
+    /// Une carte d’accord retient l’agent : × la passe derrière. Seule, elle attend dans l’icône.
+    #[test]
+    fn an_approval_is_never_closed() {
+        let mut pill = Pill::default();
+        let id = approval(&mut pill);
+        let told = news(&mut pill, "Relevé fait");
+        pill.press();
+        assert_eq!((pill.close_card(&id), front(&pill), pill.count()), (Effect::None, Some(told), 2));
+        assert_eq!(pill.close_all(), Effect::Delay { id: CLOSING.into() });
+        assert_eq!(pill.count(), 1, "« Tout fermer » la garde");
+        pill.phase = Phase::Closed;
+        pill.press();
+        assert_eq!((pill.close_card(&id), pill.stack.open, pill.count()), (Effect::None, false, 1));
+    }
+
+    /// Une question d’automatisation rend sa réponse au passage qui l’attend, jamais une panne.
+    #[test]
+    fn an_automation_hears_that_its_question_is_closed() {
+        let mut pill = Pill::default();
+        let id = asked(&mut pill, "Je continue ?", "auto-1");
+        pill.queue[0].automation = Some("matin".into());
+        assert_eq!(pill.close_card(&id), Effect::Approval { id, option: "Fermée sans réponse".into() });
+    }
+
+    /// « Tout fermer » s’annule ; sinon chaque agent l’apprend.
+    #[test]
+    fn closing_everything_can_be_undone() {
+        let filled = || {
+            let mut pill = Pill::default();
+            asked(&mut pill, "Un ?", "c1");
+            asked(&mut pill, "Deux ?", "c2");
+            news(&mut pill, "Relevé fait");
+            pill.press();
+            assert_eq!(pill.close_all(), Effect::Delay { id: CLOSING.into() });
+            assert_eq!((pill.count(), pill.stack.open), (0, false));
+            assert_eq!(pill.persisted().len(), 2, "un arrêt d’Alfred ne les perd pas");
+            pill
+        };
+        let mut pill = filled();
+        assert_eq!(pill.undo(CLOSING), Effect::None);
+        assert_eq!((pill.count(), pill.stack.open, pill.phase.clone()), (3, true, Phase::Closed));
+        assert_eq!(pill.undo_expired(CLOSING), Effect::None, "annulé : rien ne part");
+
+        let mut pill = filled();
+        pill.start_listening();
+        assert_eq!(pill.undo_expired(CLOSING), Effect::Delay { id: CLOSING.into() }, "il dit peut-être « annule »");
+        assert_eq!(pill.route("Annule"), Effect::None);
+        assert_eq!(pill.count(), 3);
+
+        let mut pill = filled();
+        pill.stack.closing.as_mut().unwrap().until = now_ms();
+        let Effect::Several(effects) = pill.undo_expired(CLOSING) else { panic!("deux agents à prévenir") };
+        assert!(effects.len() == 2 && effects.iter().all(|effect| matches!(effect, Effect::Closed { .. })));
+        assert_eq!((pill.phase.clone(), pill.stack.gone.len(), pill.persisted().len()), (Phase::Closed, 1, 0));
+    }
+
+    /// Lue, une nouvelle simple part quand la pile se replie. Le double clic, lui, ne lit rien.
+    #[test]
+    fn a_plain_news_counts_until_it_is_read() {
+        let mut pill = Pill::default();
+        news(&mut pill, "Un");
+        let second = news(&mut pill, "Deux");
+        pill.press();
+        pill.leave_stack();
+        assert_eq!(pill.count(), 2, "ouvrir l’application d’un double clic ne lit rien");
+        pill.press();
+        pill.step(true);
+        pill.step(true);
+        assert_eq!(pill.stack.seen.len(), 2);
+        pill.bring_front(&second);
+        pill.press();
+        assert_eq!((pill.count(), pill.stack.gone.len()), (0, 2));
+    }
+
+    /// Un clic sur un agent montre sa carte ; un second la referme, et rend ce qui était là.
+    #[test]
+    fn the_card_of_an_agent_takes_the_place_of_the_stack() {
+        let mut pill = Pill::default();
+        pill.press();
+        pill.choose_agent("mails");
+        assert_eq!(pill.stack_view().unwrap().agent.as_deref(), Some("mails"));
+        assert!(pill.view("").agents && pill.windows().0);
+        pill.choose_agent("agenda");
+        assert_eq!(pill.stack_view().unwrap().agent.as_deref(), Some("agenda"));
+        pill.choose_agent("agenda");
+        assert!(!pill.stack.open && pill.shows_agents());
+        // Pile ouverte : elle revient, et une nouvelle couverte par la carte n’est pas lue.
+        pill.dismiss();
+        let told = news(&mut pill, "Relevé fait");
+        pill.press();
+        pill.stack.seen.clear();
+        pill.choose_agent("mails");
+        assert!(pill.stack.seen.is_empty());
+        pill.choose_agent("mails");
+        assert_eq!(front(&pill), Some(told));
+        // Ses mots vont à lui, sans passer par Alfred.
+        let effect = pill.tell_agent("agent:mails", " Range aussi les pubs ");
+        assert!(matches!(&effect, Effect::Send { conversation: Some(to), text, contexts, .. } if to == "agent:mails" && text == "Range aussi les pubs" && contexts[0] == pill_context()));
+        assert!(matches!(pill.tell_agent("agent:alfred", "Bonjour"), Effect::Send { conversation: None, .. }));
+    }
+
+    /// Tout se fait à la voix, dans la pile ouverte. Fermée, seuls « mes notifications » et « ferme tout » parlent d’elle.
+    #[test]
+    fn the_stack_obeys_the_voice() {
+        let say = |pill: &mut Pill, words: &str| {
+            pill.start_listening();
+            pill.phase = Phase::Thinking;
+            pill.route(words)
+        };
+        let mut pill = Pill::default();
+        say(&mut pill, "Montre mes notifications");
+        assert!(matches!(pill.phase, Phase::Reply { .. }) && !pill.stack.open);
+        let (first, second) = (asked(&mut pill, "Un ?", "c1"), asked(&mut pill, "Deux ?", "c2"));
+        let told = news(&mut pill, "Relevé fait");
+        say(&mut pill, "Montre-moi mes notifs");
+        assert_eq!((front(&pill), pill.phase.clone()), (Some(first.clone()), Phase::Closed));
+        say(&mut pill, "La suivante.");
+        assert_eq!(front(&pill), Some(second.clone()));
+        say(&mut pill, "la précédente");
+        assert_eq!(front(&pill), Some(first.clone()));
+        assert!(matches!(say(&mut pill, "Réponds demain matin plutôt"), Effect::Send { question: Some(id), said, .. } if id == first && said.words.as_deref() == Some("demain matin plutôt")));
+        pill.delivered(&first, true);
+        assert!(matches!(say(&mut pill, "Ferme"), Effect::Closed { .. }));
+        // Devant une nouvelle, ses mots vont à Alfred, qui sait de quoi ils parlent.
+        assert_eq!(front(&pill), Some(told));
+        assert!(matches!(say(&mut pill, "Refais-le demain"), Effect::Send { conversation: None, contexts, .. } if contexts.iter().any(|context| context["text"].as_str().unwrap().contains("Relevé fait"))));
+        assert_eq!(say(&mut pill, "Ferme tout"), Effect::Delay { id: CLOSING.into() });
+        assert_eq!(pill.count(), 0);
+        for words in ["la suivante", "ferme", "ferme tout"] {
+            pill.stack.closing = None;
+            assert!(matches!(say(&mut pill, words), Effect::Send { conversation: None, .. }), "{words} : rien n’est ouvert");
+        }
+    }
+
+    /// L’utilisateur attend une réponse : la question qu’elle pose s’ouvre devant lui. Une autre se dit seulement.
+    #[test]
+    fn only_what_he_waits_for_opens_alone() {
+        let mut pill = Pill::default();
+        asked(&mut pill, "Je publie ?", "c1");
+        assert_eq!((pill.stack.open, pill.passing().map(|(what, _)| what)), (false, Some(Passing::Question)));
+        let mut pill = Pill::default();
+        pill.start_listening();
+        pill.route("Trie mes tickets");
+        let id = asked(&mut pill, "Lesquels ?", "pastille-1");
+        assert_eq!((front(&pill), pill.phase.clone()), (Some(id), Phase::Thinking));
+    }
+
+    /// Un clic dans la liste, une carte devant : la liste se referme.
+    #[test]
+    fn the_list_opens_and_gives_back_the_chosen_card() {
+        let mut pill = Pill::default();
+        let first = news(&mut pill, "Un");
+        news(&mut pill, "Deux");
+        pill.press();
+        pill.list_stack(true);
+        assert!(pill.stack_view().unwrap().list);
+        pill.bring_front(&first);
+        assert_eq!(pill.stack_view(), Some(StackView { front: Some(first), list: false, agent: None, keys: false }));
+    }
+}

@@ -1,6 +1,7 @@
 /**
  * Pastille près de l’heure et calque « Montre-moi » (AP-2 à AP-5, AP-103) : ce que la fenêtre montre pour chaque état du
- * cœur, la file des questions, l’objet et son geste (AP-104), la réponse renvoyée au cœur, et un cœur qui se tait.
+ * cœur, une question et sa carte dans la pile (AP-129), le geste de son objet (AP-104), la réponse renvoyée au cœur, et
+ * un cœur qui se tait.
  */
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -29,7 +30,7 @@ vi.mock("../../lib/native", () => ({
   },
 }));
 
-import { PLACE } from "../../../tests/support/pillPlace";
+import { asked, newsOf, PLACE } from "../../../tests/support/pillPlace";
 import { invoke } from "../../lib/native";
 import { CLOSED_VIEW, type PillQuestion, type PillView } from "./api";
 import { OverlayWindow } from "./OverlayWindow";
@@ -65,6 +66,7 @@ beforeEach(() => {
     speaking: false,
     muted: null,
     sheet: null,
+    copied: null,
   });
   view = { ...CLOSED_VIEW, shortcut: "Alt+Space" };
   calls = [];
@@ -93,6 +95,7 @@ const READS = new Set([
 const answers = () => calls.filter((call) => !READS.has(call.command));
 
 const pill = () => screen.getByRole("region", { name: "Alfred" });
+const findCard = (name: RegExp) => screen.findByRole("article", { name });
 
 it("au repos, rien que l’icône ; la pastille prend l’état que le cœur annonce, puis se replie (AP-103)", async () => {
   render(<PillWindow />);
@@ -142,8 +145,8 @@ it("au survol de l’icône, une phrase dit ce que fait Alfred ; un clic vaut un
   );
   expect(await screen.findByText("2/3 · Écrire")).toBeInTheDocument();
   // Une nouvelle attend dans l’icône : c’est elle qu’il dit.
-  const news = { kind: "report", conversation: "agent:mails", text: "…", title: "Paul attend une réponse" } as const;
-  act(() => native.emit("pill:state", { ...view, hover: true, news }));
+  const cards = [newsOf({ conversation: "agent:mails", text: "…", title: "Paul attend une réponse" })];
+  act(() => native.emit("pill:state", { ...view, hover: true, cards }));
   expect(await screen.findByText("Paul attend une réponse")).toBeInTheDocument();
 });
 
@@ -204,21 +207,22 @@ it("une voix à nommer : ses trois réponses, puis la saisie demande un nom (AP-
   const user = userEvent.setup();
   view = {
     ...view,
-    question: question({
-      agent: "Alfred",
-      context: "Claire l’appelle Paul à 12:03",
-      question: "Qui est Locuteur 2 ?",
-      items: [],
-      actions: [
-        { id: "yes", label: "C’est Paul", primary: true },
-        { id: "play", label: "Réécouter" },
-        { id: "other", label: "Autre nom" },
-      ],
-    }),
+    ...asked(
+      question({
+        agent: "Alfred",
+        context: "Claire l’appelle Paul à 12:03",
+        question: "Qui est Locuteur 2 ?",
+        items: [],
+        actions: [
+          { id: "yes", label: "C’est Paul", primary: true },
+          { id: "play", label: "Réécouter" },
+          { id: "other", label: "Autre nom" },
+        ],
+      }),
+    ),
   };
   render(<PillWindow />);
-  const card = await screen.findByRole("alertdialog", { name: /Qui est Locuteur 2/ });
-  expect(within(card).getByText("Claire l’appelle Paul à 12:03")).toBeInTheDocument();
+  const card = await findCard(/Claire l’appelle Paul à 12:03. Qui est Locuteur 2/);
   for (const label of ["C’est Paul", "Réécouter", "Autre nom"])
     await user.click(within(card).getByRole("button", { name: label }));
   act(() => native.emit("pill:state", { ...view, phase: { kind: "typing", change: ["q1", "__name"] } }));
@@ -233,51 +237,84 @@ it("une voix à nommer : ses trois réponses, puis la saisie demande un nom (AP-
   );
 });
 
-it("la demande dit combien d’autres attendent ; prendre un élément est la réponse, un bouton aussi", async () => {
-  view = { ...view, question: question(), pending: 2 };
+it("une question se dit en une phrase et compte ; un clic ouvre la pile (AP-129)", async () => {
+  view = { ...view, question: question({ agent: "Builder" }), cards: [{ card: "question", question: question() }] };
   const user = userEvent.setup();
   render(<PillWindow />);
-  const card = await screen.findByRole("alertdialog", { name: /Quel ticket traiter d’abord/ });
-  expect(within(card).getByText("2 autres questions attendent")).toBeInTheDocument();
+  await user.click(await screen.findByText("Builder Quel ticket traiter d’abord ?"));
+  expect(screen.queryByRole("article")).not.toBeInTheDocument();
+  expect(answers()).toEqual([{ command: "pill.read", args: undefined }]);
+});
+
+it("la pile dit son rang ; prendre un élément est la réponse, un bouton aussi", async () => {
+  view = { ...view, ...asked(question()) };
+  view.cards = [...view.cards, newsOf({ text: "Fait" }), newsOf({ id: "news:2", text: "Fait aussi" })];
+  const user = userEvent.setup();
+  render(<PillWindow />);
+  const card = await findCard(/Quel ticket traiter d’abord/);
   expect(within(card).getByText("Urgent")).toBeInTheDocument();
   await user.click(within(card).getByText("PROJ-15 Mise à jour du site"));
   await user.click(within(card).getByRole("button", { name: "Lance-le" }));
+  await user.click(screen.getByRole("button", { name: "Suivante" }));
+  await user.click(screen.getByRole("button", { name: "1 sur 3, Voir la liste" }));
+  await user.click(screen.getByRole("button", { name: "Tout fermer" }));
   expect(answers()).toEqual([
     { command: "pill.answer", args: { question: "q1", item: "2" } },
     { command: "pill.answer", args: { question: "q1", action: "go" } },
+    { command: "pill.stack", args: { action: "front", id: "news:1" } },
+    { command: "pill.stack", args: { action: "list", open: true } },
+    { command: "pill.stack", args: { action: "closeAll" } },
   ]);
 });
 
-it("sans élément, un choix est la réponse", async () => {
-  view = {
-    ...view,
-    question: question({
-      items: [],
-      actions: [],
-      choices: [
-        { id: "oui", label: "Oui" },
-        { id: "plus-tard", label: "Plus tard" },
-      ],
-      question: "Je relance la build ?",
-    }),
-  };
+it("deux réponses courtes sont des boutons ; de longs choix, des lignes", async () => {
+  const choices = [
+    { id: "oui", label: "Oui" },
+    { id: "plus-tard", label: "Plus tard" },
+  ];
+  const ask = question({ items: [], actions: [], choices, question: "Je relance la build ?" });
+  view = { ...view, ...asked(ask) };
   const user = userEvent.setup();
   render(<PillWindow />);
   await user.click(await screen.findByRole("button", { name: "Oui" }));
-  expect(answers()).toEqual([{ command: "pill.answer", args: { question: "q1", choice: "oui" } }]);
+  const long = [{ id: "nuit", label: "Cette nuit", description: "Quand personne ne travaille" }, ...choices];
+  act(() => native.emit("pill:state", { ...view, ...asked({ ...ask, id: "q2", choices: long }) }));
+  await user.click(await screen.findByText("Quand personne ne travaille"));
+  expect(answers()).toEqual([
+    { command: "pill.answer", args: { question: "q1", choice: "oui" } },
+    { command: "pill.answer", args: { question: "q2", choice: "nuit" } },
+  ]);
+});
+
+it("« Répondre… » ouvre un champ dans la carte : ses mots partent à l’agent (AP-129)", async () => {
+  view = { ...view, ...asked(question({ items: [], question: "Quelle version je livre ?" })) };
+  const user = userEvent.setup();
+  render(<PillWindow />);
+  const card = await findCard(/Quelle version je livre/);
+  await user.click(within(card).getByRole("button", { name: "Répondre…" }));
+  await user.type(
+    within(card).getByRole("textbox", { name: "Répondre à Quelle version je livre ?" }),
+    "La 4.2{Enter}",
+  );
+  expect(answers()).toEqual([
+    { command: "pill.stack", args: { action: "field" } },
+    { command: "pill.answer", args: { question: "q1", text: "La 4.2" } },
+  ]);
 });
 
 it("un élément qui a un contenu se montre en grand au lieu de répondre", async () => {
   const show = { label: "Courriel à Léa", body: "Bonjour Léa", action: { label: "Envoyer" } };
   view = {
     ...view,
-    question: question({
-      items: [
-        { id: "1", title: "Réponse à Léa", show },
-        { id: "2", title: "Réponse à Marc", show: { ...show, label: "Courriel à Marc", body: "Bonjour Marc" } },
-      ],
-      actions: [],
-    }),
+    ...asked(
+      question({
+        items: [
+          { id: "1", title: "Réponse à Léa", show },
+          { id: "2", title: "Réponse à Marc", show: { ...show, label: "Courriel à Marc", body: "Bonjour Marc" } },
+        ],
+        actions: [],
+      }),
+    ),
   };
   const user = userEvent.setup();
   render(<PillWindow />);
@@ -300,32 +337,34 @@ const letter = (irreversible = false): PillQuestion =>
     sheet: { kind: "send", caption: "À Claire Fournier", body: "Bonjour Claire" },
   });
 
-it("l’objet d’une demande s’ouvre en grand ; Alfred met « Envoyer », « Plus tard » et « Autre chose » (AP-104)", async () => {
-  view = { ...view, question: letter() };
+it("une lettre se lit dans sa carte ; Alfred met « Envoyer » et « Autre chose… » (AP-104, AP-129)", async () => {
+  view = { ...view, ...asked(letter()) };
   const user = userEvent.setup();
   render(<PillWindow />);
-  const card = await screen.findByRole("alertdialog", { name: /J’envoie cette réponse/ });
-  expect(within(card).getByText("À Claire Fournier")).toBeInTheDocument();
-  // Un clic sur l’objet ou sur la question n’ouvre rien en grand (AP-125).
+  const card = await findCard(/J’envoie cette réponse/);
+  // À qui, et quoi. Un clic sur la carte n’ouvre rien (AP-125).
   await user.click(within(card).getByText("À Claire Fournier"));
+  await user.click(within(card).getByText("Bonjour Claire"));
   await user.click(within(card).getByText("J’envoie cette réponse ?"));
   expect(answers()).toEqual([]);
-  // Le contenu est l’objet : il ne se répète pas en ligne.
-  expect(within(card).queryByText("Réponse à Claire")).not.toBeInTheDocument();
-  for (const name of ["Voir en grand", "Envoyer", "Plus tard", "Autre chose"])
-    await user.click(within(card).getByRole("button", { name }));
+  await user.click(within(card).getByRole("button", { name: "Voir en grand" }));
+  await user.click(within(card).getByRole("button", { name: "Envoyer" }));
+  await user.click(within(card).getByRole("button", { name: "Autre chose…" }));
+  await user.type(within(card).getByRole("textbox"), "Plus court{Enter}");
+  await user.click(within(card).getByRole("button", { name: "Fermer" }));
   expect(answers()).toEqual([
-    { command: "pill.show", args: { question: "q1", item: "1" } },
+    { command: "pill.show", args: { question: "q1" } },
     { command: "pill.approve", args: { question: "q1", item: "1" } },
-    { command: "pill.close", args: { surface: "question" } },
-    { command: "pill.change", args: { question: "q1", item: "1" } },
+    { command: "pill.stack", args: { action: "field" } },
+    { command: "pill.answer", args: { question: "q1", text: "Plus court", item: "1" } },
+    { command: "pill.stack", args: { action: "close", id: "q1" } },
   ]);
 });
 
-it("au oui, le geste joue sur l’objet, puis la phrase et « Annuler » ; refusé, l’objet revient avec la raison", async () => {
+it("au oui, la lettre s’envole, puis la phrase et « Annuler » ; refusée, la raison se dit et la carte revient", async () => {
   view = { ...view, question: letter() };
   render(<PillWindow />);
-  await screen.findByRole("alertdialog", { name: /J’envoie cette réponse/ });
+  await screen.findByText("J’envoie cette réponse ?");
   act(() =>
     native.emit("pill:state", {
       ...view,
@@ -339,16 +378,20 @@ it("au oui, le geste joue sur l’objet, puis la phrase et « Annuler » ; refus
   await waitFor(() => expect(screen.queryByText("À Claire Fournier")).not.toBeInTheDocument(), { timeout: 4000 });
   expect(screen.getByRole("button", { name: /Annuler/ })).toBeInTheDocument();
   act(() =>
-    native.emit("pill:state", { ...view, question: letter(), phase: { kind: "failed", message: "Le serveur refuse" } }),
+    native.emit("pill:state", {
+      ...view,
+      ...asked(letter()),
+      phase: { kind: "failed", message: "Le serveur refuse" },
+    }),
   );
-  const card = await screen.findByRole("alertdialog", { name: /Le serveur refuse/ });
-  expect(within(card).getByText("À Claire Fournier")).toBeInTheDocument();
+  expect(await screen.findByText("Le serveur refuse")).toBeInTheDocument();
+  expect(within(await findCard(/J’envoie cette réponse/)).getByText("À Claire Fournier")).toBeInTheDocument();
 });
 
 it("une action préparée : la lettre attend l’envoi réel pour s’envoler", async () => {
   view = { ...view, question: letter() };
   render(<PillWindow />);
-  await screen.findByRole("alertdialog", { name: /J’envoie cette réponse/ });
+  await screen.findByText("J’envoie cette réponse ?");
   const undo = { id: "q1", expiresAt: Date.now() + 5000, waits: true };
   act(() =>
     native.emit("pill:state", { ...view, question: null, phase: { kind: "confirmed", message: "Envoyer…", undo } }),
@@ -368,32 +411,26 @@ it("une action préparée : la lettre attend l’envoi réel pour s’envoler", 
   expect(screen.getByText("À Claire Fournier")).toBeInTheDocument();
 });
 
-it("la carte d’accord d’Alfred se répond dans la pastille, ou ouvre la conversation", async () => {
-  view = {
-    ...view,
-    question: question({
-      question: "Écrire dans le module Tickets",
-      items: [],
-      actions: [],
-      approval: {
-        id: "a1",
-        detail: "",
-        options: [
-          { id: "allow", kind: "allow" },
-          { id: "always", kind: "allowAlways" },
-          { id: "deny", kind: "deny" },
-        ],
-      },
-    }),
+it("une carte d’accord se répond dans la pile, ou ouvre la conversation", async () => {
+  const approval = {
+    id: "a1",
+    detail: "pnpm publish",
+    options: [
+      { id: "allow", kind: "allow" as const },
+      { id: "always", kind: "allowAlways" as const },
+      { id: "deny", kind: "deny" as const },
+    ],
   };
+  view = { ...view, ...asked(question({ question: "Publier le module", items: [], actions: [], approval })) };
   const user = userEvent.setup();
   render(<PillWindow />);
-  const card = await screen.findByRole("alertdialog", { name: "Écrire dans le module Tickets" });
+  const card = await findCard(/Publier le module/);
+  expect(within(card).getByText("pnpm publish")).toBeInTheDocument();
   expect(within(card).getByRole("button", { name: "Refuser" })).toBeInTheDocument();
-  // « Toujours ici » reste dans la conversation : trois réponses au plus.
-  expect(within(card).queryByRole("button", { name: "Toujours ici" })).not.toBeInTheDocument();
+  // « Toujours ici » reste dans la conversation. Un accord ne se donne pas avec des mots.
+  expect(within(card).queryByRole("button", { name: /Toujours ici|Répondre/ })).not.toBeInTheDocument();
   await user.click(within(card).getByRole("button", { name: "Autoriser" }));
-  await user.click(within(card).getByRole("button", { name: "Voir" }));
+  await user.click(within(card).getByRole("button", { name: "Ouvrir la conversation" }));
   expect(answers()).toEqual([
     { command: "pill.answer", args: { question: "q1", action: "allow" } },
     { command: "pill.open", args: { conversation: "c1" } },
@@ -586,8 +623,8 @@ it("les contenus sont au centre : la pastille ne garde que la demande (AP-90)", 
   showContents([LETTER, REPLY], { together: true, question: "Je l’envoie ?" });
   render(<PillWindow />);
   expect(await screen.findByText("Je l’envoie ?")).toBeInTheDocument();
-  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /Envoyer|Autre chose|Plus tard/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("article")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Envoyer|Autre chose/ })).not.toBeInTheDocument();
 });
 
 it("un plan ou un ticket se lit mis en forme dans le calque (AP-56)", async () => {

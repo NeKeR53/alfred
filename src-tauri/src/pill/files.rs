@@ -1,10 +1,13 @@
-//! Un fichier texte à montrer (AP-124) : `show` accepte le chemin d’un `.md`, depuis la CLI comme depuis un script. Un
-//! fichier garde ses guillemets et ses retours à la ligne, que PowerShell et cmd abîment dans un argument.
+//! Un fichier à montrer (AP-124) : `show` accepte son chemin, depuis la CLI comme depuis un script. Un `.md` se lit : il
+//! garde ses guillemets et ses retours à la ligne, que PowerShell et cmd abîment dans un argument. Un autre fichier (PDF,
+//! tableur, vidéo) garde son format : sa carte l’ouvre, le copie ou le montre dans son dossier (AP-129).
 
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
+use super::questions::{self, ShownFile};
+use super::viewer;
 use crate::error::{AppError, AppResult};
 
 /// Ce texte est-il le chemin d’un fichier Markdown ?
@@ -48,22 +51,66 @@ pub fn opened(args: &Value, cwd: Option<&Path>) -> Value {
 }
 
 fn open(show: &mut Value, cwd: Option<&Path>) {
-    let Some(raw) = show.as_str().or_else(|| show.get("body").and_then(Value::as_str)).map(str::trim) else { return };
+    let given = |key: &str| show.get(key).and_then(Value::as_str);
+    let Some(raw) = show.as_str().or_else(|| given("file")).or_else(|| given("body")).map(str::trim) else { return };
     let named = raw.strip_prefix('@').unwrap_or(raw);
-    if named.contains('\n') || !(is_markdown(named) || named.len() < raw.len()) {
+    let as_text = is_markdown(named) || (named.len() < raw.len() && !is_whole(named));
+    // Une image a déjà son champ (`questions::spread`). Un mot seul n’est pas un chemin.
+    let as_file = !as_text && !questions::is_image(named) && Path::new(named).extension().is_some();
+    if named.contains('\n') || !(as_text || as_file) {
         return;
     }
     let path = cwd.map(|cwd| cwd.join(named)).unwrap_or_else(|| PathBuf::from(named));
-    if !path.is_file() {
+    let Ok(about) = std::fs::metadata(&path) else { return };
+    if !about.is_file() {
         return;
     }
-    let Ok(text) = text_of(&path) else { return };
-    let mut found = document(&path, &text);
-    // Ce que l’agent a dit passe avant : son titre, ses champs.
+    let mut found = if as_text {
+        let Ok(text) = text_of(&path) else { return };
+        document(&path, &text)
+    } else {
+        whole(&path, about.len())
+    };
+    // Ce que l’agent a dit passe avant : son titre, ses champs, et son texte à côté d’un fichier.
     if let (Some(found), Some(given)) = (found.as_object_mut(), show.as_object()) {
-        found.extend(given.iter().filter(|(key, _)| *key != "body").map(|(key, value)| (key.clone(), value.clone())));
+        let own = |key: &str, value: &Value| key != "file" && (key != "body" || value.as_str().map(str::trim) != Some(raw));
+        found.extend(given.iter().filter(|(key, value)| own(key, value)).map(|(key, value)| (key.clone(), value.clone())));
     }
     *show = found;
+}
+
+/// `@devis.pdf` : ce format n’est pas un texte, même avec `@`.
+pub fn is_whole(name: &str) -> bool {
+    const WHOLE: &[&str] = &[
+        "pdf", "doc", "docx", "odt", "rtf", "xls", "xlsx", "xlsm", "ods", "ppt", "pptx", "odp", "pages", "numbers", "key", "zip", "7z", "epub", "mp4", "mov", "m4v", "webm", "mkv", "avi", "mp3", "m4a",
+        "wav", "ogg", "flac",
+    ];
+    let name = name.trim();
+    !name.contains('\n') && Path::new(name).extension().is_some_and(|extension| WHOLE.iter().any(|known| extension.eq_ignore_ascii_case(known)))
+}
+
+/// Un fichier montré tel quel. `body` : ce qu’en dit la grande vue quand elle ne sait pas le montrer.
+fn whole(path: &Path, size: u64) -> Value {
+    let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let shown = path.to_string_lossy().into_owned();
+    let here = viewer::shown_as(&shown).is_some();
+    json!({ "label": name, "body": format!("`{shown}`"), "file": ShownFile { path: shown.clone(), name: name.clone(), size, here } })
+}
+
+/// Met ce texte, ou ces fichiers, dans le presse-papiers.
+pub fn copy(text: Option<&str>, paths: &[String]) -> AppResult<()> {
+    let failed = |error: arboard::Error| AppError::new(format!("Copie impossible : {error}"));
+    let mut clipboard = arboard::Clipboard::new().map_err(failed)?;
+    match text {
+        Some(text) => clipboard.set_text(text).map_err(failed),
+        None => {
+            // Un fichier parti depuis : le dire, au lieu de coller du vide.
+            if let Some(gone) = paths.iter().find(|path| !Path::new(path).exists()) {
+                return Err(AppError::new(format!("Fichier introuvable : {gone}")));
+            }
+            clipboard.set().file_list(paths).map_err(failed)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -85,6 +132,15 @@ mod tests {
         let item = json!({ "items": [{ "title": "Un", "show": { "label": "Mon titre", "body": whole, "caption": "Hier" } }] });
         let shown = opened(&item, None)["items"][0]["show"].clone();
         assert_eq!((shown["label"].as_str(), shown["body"].as_str(), shown["caption"].as_str()), (Some("Mon titre"), Some(text), Some("Hier")));
+        // Un autre format garde le sien : sa carte l’ouvre et le copie.
+        std::fs::write(folder.path().join("Devis Durand.pdf"), "%PDF-1.7").unwrap();
+        let pdf = folder.path().join("Devis Durand.pdf").to_string_lossy().into_owned();
+        for show in [json!("Devis Durand.pdf"), json!("@Devis Durand.pdf"), json!({ "file": "Devis Durand.pdf" }), json!({ "body": pdf })] {
+            let shown = opened(&json!({ "show": show }), Some(folder.path()))["show"].clone();
+            assert_eq!((shown["label"].as_str(), shown["file"]["path"].as_str(), shown["file"]["size"].as_u64()), (Some("Devis Durand.pdf"), Some(pdf.as_str()), Some(8)));
+        }
+        let said = opened(&json!({ "show": { "file": "Devis Durand.pdf", "label": "Devis", "body": "Valable un mois." } }), Some(folder.path()))["show"].clone();
+        assert_eq!((said["label"].as_str(), said["body"].as_str()), (Some("Devis"), Some("Valable un mois.")));
         // Ni un fichier, ni un seul mot : du texte, tel quel.
         for show in ["absent.md", "Lis\nbilan été.md", "@paul", "Bonjour"] {
             assert_eq!(opened(&json!({ "show": show }), Some(folder.path()))["show"], json!(show), "{show}");

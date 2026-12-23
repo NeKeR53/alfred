@@ -1,0 +1,172 @@
+/**
+ * Les gestes des cartes de la pile (AP-129). Chacun part au cœur, qui range la carte et rend la vue suivante ; un refus se
+ * dit dans la pastille. Répondre ou ouvrir un fichier range la carte ; copier la laisse.
+ */
+import { messages } from "../../i18n";
+import { stopSpeaking } from "../voice/api";
+import { openActivity, stopActivity, stopTask } from "./activities";
+import {
+  answerAction,
+  answerChoice,
+  answerItem,
+  answerText,
+  approveItem,
+  chooseAgent,
+  closeCard,
+  copyFiles,
+  copyText,
+  openAgent,
+  openAnnounced,
+  openConversation,
+  openFile,
+  type PillNotice,
+  revealFile,
+  showItem,
+  tellAgent,
+} from "./api";
+import { ANSWER, CARD_TOOL, CHOICE, pathsOf, proposalOf } from "./cards";
+import { noticeId } from "./notices";
+import { sayError, usePill } from "./store";
+import { type PillAgent, WORKER_AGENT } from "./team";
+import { OWN_WORK } from "./words";
+
+/** Fait la commande ; un refus se dit dans la pastille. */
+export const run = (command: Promise<unknown>) => void command.catch(sayError);
+
+/** La voix se coupe, ou le cœur se tait déjà : rien à dire à l’utilisateur. */
+export const quiet = (command: Promise<unknown>) =>
+  void command.catch((error: unknown) => console.warn("Voix non coupée :", error));
+
+/** « Arrêter la voix » : le bouton part tout de suite. */
+export function hushVoice() {
+  usePill.setState({ speaking: false });
+  quiet(stopSpeaking());
+}
+
+const noticeOf = (id: string): PillNotice | undefined =>
+  usePill.getState().view.cards.find((notice) => noticeId(notice) === id);
+
+/** « Copié » se lit un instant sur l’icône. */
+const COPIED_MS = 1_600;
+let copying: ReturnType<typeof setTimeout> | undefined;
+
+async function copy(key: string, command: Promise<unknown>) {
+  await command;
+  clearTimeout(copying);
+  usePill.setState({ copied: key });
+  copying = setTimeout(() => usePill.setState({ copied: null }), COPIED_MS);
+}
+
+/** Le contenu d’une carte, dans la grande vue. */
+function see(notice: PillNotice) {
+  if (notice.card === "question") return run(showItem(notice.question.id));
+  run(openAnnounced(notice.content, notice.conversation));
+}
+
+/** Ouvert dans son application, le fichier est vu : sa carte se range. */
+async function openOut(notice: PillNotice, path: string) {
+  await openFile(path);
+  if (pathsOf(notice).length === 1) await closeCard(noticeId(notice));
+}
+
+export function answerCard(id: string, answer: string) {
+  const notice = noticeOf(id);
+  if (!notice) return;
+  if (answer === ANSWER.see) return see(notice);
+  if (notice.card === "question") {
+    const { question } = notice;
+    const proposal = answer === ANSWER.approve ? proposalOf(question) : null;
+    if (proposal) return run(approveItem(question.id, proposal.item));
+    if (answer.startsWith(CHOICE)) return run(answerChoice(question.id, answer.slice(CHOICE.length)));
+    return run(answerAction(question.id, answer));
+  }
+  const paths = pathsOf(notice);
+  if (answer === ANSWER.open && paths[0]) run(openOut(notice, paths[0]));
+  else if (answer === ANSWER.copyAll) run(copy(id, copyFiles(paths)));
+  else if (answer === ANSWER.go) run(openConversation(notice.conversation));
+  else if (answer === ANSWER.retry)
+    run(tellAgent(notice.conversation, messages().pill.cards.retryWords).then(() => closeCard(id)));
+}
+
+/** Une ligne d’une question : son contenu se montre, sinon la prendre est la réponse. */
+export function pickItem(id: string, item: string) {
+  const notice = noticeOf(id);
+  if (notice?.card !== "question") return;
+  const { question } = notice;
+  const known = question.items.find((one) => one.id === item);
+  if (!known) run(answerChoice(id, item));
+  else if (known.show) run(showItem(id, item));
+  else run(answerItem(id, item));
+}
+
+/** À qui parle la carte d’un agent. Un worker n’a pas de fil à lui : sa tâche le remplace. */
+function targetOf(agent: PillAgent): string | undefined {
+  return agent.id === WORKER_AGENT ? agent.tasks[0]?.conversation : `agent:${agent.id}`;
+}
+
+export function replyTo(id: string, answer: string, text: string, agents: readonly PillAgent[]) {
+  const agent = agents.find((one) => one.id === id);
+  const target = agent && targetOf(agent);
+  if (target) return run(tellAgent(target, text));
+  const notice = noticeOf(id);
+  if (!notice) return;
+  if (notice.card === "news")
+    return run(
+      // Une réponse d’Alfred se poursuit avec lui.
+      tellAgent(notice.whole ? "agent:alfred" : notice.conversation, text).then(() => closeCard(id)),
+    );
+  const { question } = notice;
+  run(answerText(question.id, text, answer === ANSWER.change ? question.items[0]?.id : undefined));
+}
+
+/** L’application s’ouvre sur la conversation d’un agent, ou sur ce que mène Alfred. */
+export function openAgentThread(agents: readonly PillAgent[], id: string) {
+  if (id.startsWith(OWN_WORK)) return run(openActivity(id.slice(OWN_WORK.length)));
+  const agent = agents.find((one) => one.id === id);
+  const target = agent && targetOf(agent);
+  run(agent?.id === WORKER_AGENT && target ? openConversation(target) : openAgent(id));
+}
+
+/** « Arrêter » : un refus se dit, le travail reste. */
+export async function stopWork(agents: readonly PillAgent[], id: string) {
+  const tasks = agents.find((agent) => agent.id === id)?.tasks ?? [];
+  const stops = id.startsWith(OWN_WORK)
+    ? [stopActivity(id.slice(OWN_WORK.length))]
+    : tasks.map((task) => (task.activity ? stopActivity(task.activity) : stopTask(task.conversation)));
+  for (const stop of stops) {
+    try {
+      const answer = await stop;
+      if (answer && (!answer.stopped || answer.message))
+        sayError(answer.message || messages().pill.activities.stopFailed);
+    } catch (error) {
+      sayError(error);
+    }
+  }
+}
+
+export function pressTool(id: string, tool: string, file: string | undefined, agents: readonly PillAgent[]) {
+  if (usePill.getState().view.stack?.agent === id) {
+    if (tool === CARD_TOOL.stop) void stopWork(agents, id);
+    else openAgentThread(agents, id);
+    return;
+  }
+  const notice = noticeOf(id);
+  if (!notice) return;
+  if (tool === CARD_TOOL.silence) return hushVoice();
+  if (tool === CARD_TOOL.see) return see(notice);
+  if (notice.card === "question") return run(openConversation(notice.question.conversation));
+  const paths = pathsOf(notice);
+  const path = file ?? paths[0];
+  if (tool === CARD_TOOL.talk) run(openConversation(notice.conversation));
+  else if (tool === CARD_TOOL.copy)
+    run(
+      file
+        ? copy(`${id}\n${file}`, copyFiles([file]))
+        : copy(id, paths.length > 0 ? copyFiles(paths) : copyText([notice.title, notice.text].filter(Boolean).join("\n"))),
+    );
+  else if (path) run(tool === CARD_TOOL.open ? openOut(notice, path) : revealFile(path));
+}
+
+/** × : la carte d’un agent se referme, une question est traitée, une nouvelle est lue. */
+export const shutCard = (id: string) =>
+  run(usePill.getState().view.stack?.agent === id ? chooseAgent(id) : closeCard(id));

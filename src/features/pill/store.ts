@@ -40,6 +40,8 @@ interface PillStore {
   muted: Hush | null;
   /** L’objet de la dernière question montrée : le geste se joue sur lui, la question déjà partie (AP-104). */
   sheet: { question: string; sheet: CompanionSheet } | null;
+  /** Ce qui vient d’être copié d’une carte (« carte », ou « carte\nfichier ») : sa coche. */
+  copied: string | null;
   /** Abonne la fenêtre au cœur ; rend de quoi se désabonner. */
   bind: () => () => void;
 }
@@ -75,6 +77,7 @@ export const usePill = create<PillStore>((set, get) => ({
   speaking: false,
   muted: null,
   sheet: null,
+  copied: null,
   bind: () => {
     let fresh = false;
     const apply = (view: PillView) => {

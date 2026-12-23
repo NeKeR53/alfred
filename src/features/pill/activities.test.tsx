@@ -1,6 +1,7 @@
 /**
  * Qui travaille, dans la pastille (AP-58, AP-98, AP-103) : au survol, Alfred le dit ; ses agents tiennent sur une ligne à
- * côté de lui, avec « Arrêter ». Un arrêt refusé se dit, et un cœur qui ne répond jamais ne retient rien.
+ * côté de lui, avec « Arrêter ». Un clic montre le plan de l’un d’eux, un double clic ouvre l’application (AP-129). Un
+ * arrêt refusé se dit, et un cœur qui ne répond jamais ne retient rien.
  */
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -29,7 +30,7 @@ vi.mock("../../lib/native", () => ({
   },
 }));
 
-import { PLACE, pointAt, restOn } from "../../../tests/support/pillPlace";
+import { newsOf, PLACE, pointAt, restOn, stacked } from "../../../tests/support/pillPlace";
 import { invoke } from "../../lib/native";
 import { type ActivitiesView, NO_ACTIVITIES, type PillActivity, type PillCard, useActivities } from "./activities";
 import { CLOSED_VIEW, type PillView } from "./api";
@@ -79,6 +80,7 @@ beforeEach(() => {
     speaking: false,
     muted: null,
     sheet: null,
+    copied: null,
   });
   useActivities.setState({ view: NO_ACTIVITIES, roster: [] });
   roster = [];
@@ -191,8 +193,9 @@ it("tous les agents sont sur la ligne, dans l’ordre du menu, et aucun ne chang
   expect(names()).toEqual(["Mails", "Jira", "Calme"]);
   act(() => native.emit("pill:activities", { activities: [], workers: [{ ...jira, tasks: [task] }] }));
   await waitFor(() => expect(names()).toEqual(["Mails", "Jira, au travail", "Calme"]));
-  // Un clic ouvre son fil, même au repos.
-  await user.click(screen.getByRole("button", { name: "Calme" }));
+  // Un clic demande sa carte, même au repos. Un double clic ouvre son fil, dans l’application.
+  await user.dblClick(screen.getByRole("button", { name: "Calme" }));
+  expect(sent("pill.stack")).toEqual([{ action: "agent", id: "calme" }]);
   expect(sent("pill.open")).toEqual([{ conversation: "agent:calme" }]);
   // Refermée, la ligne rentre dans l’icône.
   act(() => native.emit("pill:state", { ...pill, agents: false }));
@@ -329,13 +332,80 @@ it("« Arrêter » arrête toutes les tâches de l’agent montré ; un refus se
   expect(await screen.findByRole("button", { name: "Mails, au travail" })).toBeInTheDocument();
 });
 
+describe("la carte d’un agent (AP-129)", () => {
+  const chosen = (agent: string, cards: PillView["cards"] = []) =>
+    act(() => native.emit("pill:state", { ...pill, ...stacked(cards, { agent }) }));
+
+  it("son plan suit son travail ; il s’arrête et s’ouvre de là, sans quitter la pastille", async () => {
+    const plan = [
+      { text: "Lire les mails", status: "completed" as const },
+      { text: "Chercher le devis", status: "inProgress" as const },
+      { text: "Préparer la réponse", status: "pending" as const },
+    ];
+    roster = [mails];
+    activities = { activities: [], workers: [{ ...mails, tasks: [{ ...task, title: "Mails relève la boîte", plan }] }] };
+    const user = userEvent.setup();
+    render(<PillWindow />);
+    await waitFor(() => expect(sent("pill.activities.state")).toHaveLength(1));
+    chosen("mails", [newsOf({ title: "Une nouvelle" })]);
+    const card = await screen.findByRole("article", { name: "Mails · relève la boîte" });
+    const steps = () =>
+      within(card)
+        .getAllByRole("listitem")
+        .map((step) => [step.textContent, step.getAttribute("data-step")]);
+    expect(steps()).toEqual([
+      ["Lire les mails", "done"],
+      ["Chercher le devis", "current"],
+      ["Préparer la réponse", "next"],
+    ]);
+    // Sa carte prend la place de la pile, qui garde son compte.
+    expect(screen.queryByRole("article", { name: /Une nouvelle/ })).not.toBeInTheDocument();
+
+    await user.click(within(card).getByRole("button", { name: "Arrêter" }));
+    await waitFor(() => expect(sent("pill.activities.stopTask")).toEqual([{ conversation: "c7" }]));
+    await user.click(within(card).getByRole("button", { name: "Ouvrir la conversation" }));
+    expect(sent("pill.open")).toEqual([{ conversation: "agent:mails" }]);
+    await user.click(within(card).getByRole("button", { name: "Lui parler…" }));
+    await user.type(within(card).getByRole("textbox", { name: "Répondre à Mails" }), "Passe à Paul{Enter}");
+    await user.click(within(card).getByRole("button", { name: "Fermer" }));
+    expect(sent("pill.stack")).toEqual([
+      { action: "field" },
+      { action: "tell", id: "agent:mails", text: "Passe à Paul" },
+      { action: "agent", id: "mails" },
+    ]);
+  });
+
+  it("au repos, il le dit ; parti de la liste, la pile revient", async () => {
+    roster = [calme];
+    activities = { activities: [] };
+    render(<PillWindow />);
+    await waitFor(() => expect(sent("pill.activities.state")).toHaveLength(1));
+    chosen("calme");
+    const card = await screen.findByRole("article", { name: "Calme" });
+    expect(within(card).getByText("Rien en cours")).toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Arrêter" })).not.toBeInTheDocument();
+    chosen("parti", [newsOf({ title: "Une nouvelle" })]);
+    expect(await screen.findByRole("article", { name: "Alfred. Une nouvelle" })).toBeInTheDocument();
+  });
+
+  it("dans la barre, le compte est sur son visage (AP-126)", async () => {
+    render(<PillWindow />);
+    const cards = Array.from({ length: 12 }, (_, index) => newsOf({ id: `news:${index}` }));
+    act(() => {
+      native.emit("pill:place", { ...PLACE, x: 527, room: 369, width: 1920, home: { step: 39 } });
+      native.emit("pill:state", { ...pill, cards });
+    });
+    expect(await screen.findByText("9+")).toBeInTheDocument();
+  });
+});
+
 it("une réunion écoutée par Alfred est sur la ligne : elle s’ouvre et s’arrête de là", async () => {
   activities = { activities: [listening] };
   pill = { ...pill, agents: true };
   const user = userEvent.setup();
   render(<PillWindow />);
   const face = await screen.findByRole("button", { name: /J’écoute la réunion/ });
-  await user.click(face);
+  await user.dblClick(face);
   expect(sent("pill.activities.open")).toEqual([{ id: "meeting:m1" }]);
   await pointAt(user, face);
   await user.click(await screen.findByRole("button", { name: "Arrêter" }));
@@ -399,7 +469,7 @@ it("une tâche sans agent de métier s’ouvre par sa conversation", async () =>
   pill = { ...pill, agents: true };
   const user = userEvent.setup();
   render(<PillWindow />);
-  await user.click(await screen.findByRole("button", { name: "Worker, au travail" }));
+  await user.dblClick(await screen.findByRole("button", { name: "Worker, au travail" }));
   expect(sent("pill.open")).toEqual([{ conversation: "c7" }]);
 });
 
@@ -488,7 +558,10 @@ it("des activités qui ne répondent jamais, ou en panne, ne retiennent pas une 
     activities = answer;
     const { unmount } = render(<PillWindow />);
     act(() => native.emit("pill:state", { ...pill, question }));
-    expect(await screen.findByRole("alertdialog", { name: "On ferme le ticket ?" })).toBeInTheDocument();
+    expect(await screen.findByText("On ferme le ticket ?")).toBeInTheDocument();
+    const cards: PillView["cards"] = [{ card: "question", question }];
+    act(() => native.emit("pill:state", { ...pill, question, ...stacked(cards) }));
+    expect(await screen.findByRole("article", { name: "Alfred. On ferme le ticket ?" })).toBeInTheDocument();
     unmount();
   }
 });

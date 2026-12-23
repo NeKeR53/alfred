@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect } from "react";
 import { ErrorBoundary, Stack } from "socle-ui";
 import { AgentPage, AgentTopBarActions, ConversationTracking, useAgentTitle } from "./features/agent/AgentPage";
 import { bindAgentNotify } from "./features/agent/agentNotify";
+import { bindBellCount } from "./features/pill/bell";
 import { isAgentsWindow, serveAgentsWindow } from "./features/agent/agentsWindow";
 import { useAgentDetailOpen, useAgentDetailTabs } from "./features/agent/conversationViews";
 import { checkHarnesses, useInstalledProviders } from "./features/agent/harness";
@@ -59,6 +60,8 @@ export function App() {
       // Les messages de la pastille aussi (conversation « Pastille » de l’agent Alfred).
       bindPillAgent();
     }
+    // La cloche porte le même nombre que l’icône d’Alfred, dans toutes les fenêtres.
+    bindBellCount();
     // Les fenêtres secondaires affichent et pilotent les conversations de la fenêtre principale.
     if (!isSecondaryWindow()) {
       serveAgentsWindow().catch((error: unknown) => console.warn("Échange entre fenêtres :", error));

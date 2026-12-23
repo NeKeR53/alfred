@@ -147,12 +147,15 @@ pub fn phrase(name: Option<&str>, title: &str, body: Option<&str>, say: Option<&
 }
 
 /// La cloche de l’app en garde une ligne, qui ouvre `content`, sinon `target`. `toast` : la pastille se tait, l’app le montre
-/// elle-même.
+/// elle-même. `news` : le numéro de sa carte dans la pile ; lue d’un côté, elle l’est de l’autre.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn ring(state: &AppState, target: &str, content: Option<&str>, title: &str, body: Option<&str>, failed: bool, source: &str, toast: bool) {
+pub(super) fn ring(state: &AppState, target: &str, content: Option<&str>, news: Option<&str>, title: &str, body: Option<&str>, failed: bool, source: &str, toast: bool) {
     let mut told = super::open_target(target);
     if let Some(content) = content {
         told["content"] = json!(content);
+    }
+    if let Some(news) = news {
+        told["news"] = json!(news);
     }
     told["title"] = json!(title);
     told["body"] = json!(body);
@@ -188,8 +191,11 @@ fn put(state: &AppState, run: &str, question: Question, report: super::Report, b
             }
         }
     };
-    if bell && !joins {
-        ring(state, &report.conversation, Some(&id), report.title.as_deref().unwrap_or_default(), Some(report.text.as_str()).filter(|text| !text.is_empty()), report.failed, source, viewed);
+    if bell {
+        // Un contenu de plus : « 3 mails » remplace la ligne d’avant.
+        let together = super::pill().contents.iter().find(|known| joins && known.question.id == id).map(|known| known.question.question.clone());
+        let title = together.as_deref().or(report.title.as_deref()).unwrap_or_default();
+        ring(state, &report.conversation, Some(&id), None, title, Some(report.text.as_str()).filter(|text| !text.is_empty()), report.failed, source, viewed && !joins);
     }
     (id, joins)
 }
@@ -283,7 +289,7 @@ pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) -> Option<String> {
     let speaker = reply::Speaker { agent: agent.to_string(), source, shown: None };
     let Some(question) = question else {
         if bell {
-            ring(state, &target, None, title, body, failed, shown_by, false);
+            ring(state, &target, None, Some(&report.stamp.id), title, body, failed, shown_by, false);
         }
         super::pill().told(report);
         super::publish(state, false);
@@ -307,7 +313,7 @@ pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) -> Option<String> {
 
 /// Laquelle prendre, partout où un agent apprend à parler à l’utilisateur : l’aide de `notify` et de `ask_user`, les
 /// chartes, un passage, la pastille.
-pub const WHICH: &str = "Annoncer un fait : `alfred notify \"<titre>\"`, une carte courte. Montrer un contenu (mail, ticket, document, image), ou répondre à « montre », « affiche », « ouvre », « lis-moi » : `alfred ask_user \"<titre>\" --show \"<le texte entier en Markdown, ou le chemin d’une image ou d’un fichier .md>\"`. Alfred l’annonce toujours par une notification, même quand l’utilisateur vient de le demander : il l’ouvre en grand quand il veut.";
+pub const WHICH: &str = "Annoncer un fait : `alfred notify \"<titre>\"`, une carte courte. Montrer un contenu (mail, ticket, document, image), ou répondre à « montre », « affiche », « ouvre », « lis-moi » : `alfred ask_user \"<titre>\" --show \"<le texte entier en Markdown, ou le chemin d’un fichier>\"`. Alfred l’annonce toujours par une notification, même quand l’utilisateur vient de le demander : il l’ouvre en grand quand il veut.";
 
 /// Consigne d’un passage sans l’utilisateur : comment lui faire dire un retour.
 pub const HOW_TO_TELL: &str = "Si l’utilisateur doit savoir quelque chose (un résultat demandé, une décision à prendre, un problème), appelle une seule fois, à la fin, `alfred notify \"<titre court>\" --body \"<l’essentiel>\" --say \"<une phrase à dire>\"` : Alfred vient le lui dire à voix haute et le lui montrer. Il doit lire un contenu (mail, ticket, document, long rapport) : ajoute `--show \"<le texte entier en Markdown>\"`, ou `--show rapport.md`, « Ouvrir » le montre en grand. Rien à attendre : le passage finit normalement. Une action à valider (envoyer la réponse que tu as préparée) : à la place, `alfred ask_user` avec l’élément à montrer (`show` : destinataire, texte entier, `action` « Envoyer »), puis termine ton tour ; tu recevras la réponse dans ton fil. Rien de neuf : n’appelle ni l’un ni l’autre. Tu n’as pas pu faire ton travail (connexion refusée, script introuvable, accès manquant) : n’écris pas de compte rendu, appelle `alfred notify \"<la cause en une phrase>\" --failed`, puis termine ton tour : Alfred le montre comme une erreur, une seule fois tant que ça dure.";

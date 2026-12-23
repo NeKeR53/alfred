@@ -1,0 +1,110 @@
+/**
+ * La cloche d’Alfred et la pile de la pastille sont la même chose, vue de deux endroits (AP-129) : un seul nombre, celui
+ * du cœur (`cards`). Lire ou retirer d’un côté le fait de l’autre.
+ *
+ * - Une nouvelle a déjà sa ligne (`pill:told`) ; une question reçoit la sienne ici, et « Voir » l’ouvre dans la pile.
+ * - Ouvrir la cloche lit les nouvelles simples. Un contenu, une panne ou une question attend encore son geste.
+ * - Retirer une ligne ferme sa carte ; « Tout effacer » vaut « Tout fermer », qui s’annule dans la pastille.
+ *
+ * Chemin de chargement : la cloche s’affiche sans attendre, avec ses lignes. Le nombre arrive avec l’état de la pastille ;
+ * une lecture en panne garde le dernier connu.
+ */
+import { messages } from "../../i18n";
+import { notify, useNotifications } from "../../shell/notifications";
+import { notifications } from "../../shell/socle";
+import { closeAllCards, closeCard, onPillState, type PillView, readNews, readPill, revealQuestion } from "./api";
+import { noticeId } from "./notices";
+
+const quietly = (command: Promise<unknown>, what: string) =>
+  void command.catch((error: unknown) => console.warn(`${what} :`, error));
+
+/** Suit la vue de la pastille ; un événement arrivé pendant la première lecture est plus récent. */
+function follow(apply: (view: PillView) => void) {
+  let fresh = false;
+  onPillState((view) => {
+    fresh = true;
+    apply(view);
+  });
+  quietly(
+    readPill().then((view) => {
+      if (!fresh && view) apply(view);
+    }),
+    "Pastille non lue par la cloche",
+  );
+}
+
+let counted = false;
+
+/** À appeler une fois par fenêtre. */
+export function bindBellCount() {
+  if (counted) return;
+  counted = true;
+  follow((view) => notifications.setWaiting(view.cards?.length ?? null));
+}
+
+/** Les cartes que le cœur vient de nous dire lues : la cloche n’a pas à les lui redire. */
+let isTold = false;
+
+/** Lues ou fermées dans la pastille : leurs lignes le sont aussi. */
+export function readInPill(cards: readonly string[]) {
+  isTold = true;
+  try {
+    useNotifications.getState().markCardsRead(cards);
+  } finally {
+    isTold = false;
+  }
+}
+
+function syncQuestions({ cards = [] }: PillView) {
+  const { items } = useNotifications.getState();
+  const known = new Set(items.map((item) => item.card));
+  // Une carte d’accord a déjà sa ligne, écrite par sa conversation.
+  const asked = cards.flatMap((notice) =>
+    notice.card === "question" && !notice.question.approval ? [notice.question] : [],
+  );
+  // La plus ancienne d’abord : la plus récente finit en haut.
+  for (const question of asked.filter(({ id }) => !known.has(id)).reverse())
+    notify({
+      title: question.question,
+      source: question.agent,
+      quiet: true,
+      card: question.id,
+      action: {
+        label: messages().pill.approval.see,
+        run: () => quietly(revealQuestion(question.id), "Question non montrée"),
+      },
+    });
+  const waiting = new Set(cards.map(noticeId));
+  const gone = items.filter((item) => !item.read && item.card && isQuestion(item.card) && !waiting.has(item.card));
+  if (gone.length > 0) readInPill(gone.flatMap(({ card }) => card ?? []));
+}
+
+const isQuestion = (card: string) => !card.startsWith("news:") && !card.startsWith("content:");
+
+let bound = false;
+
+/** À appeler une fois, dans la fenêtre principale : ses lignes et les cartes vont ensemble. */
+export function bindBell() {
+  if (bound) return;
+  bound = true;
+  follow(syncQuestions);
+  let before = notifications.getItems();
+  notifications.subscribe(() => {
+    const now = notifications.getItems();
+    const last = before;
+    before = now;
+    if (now === last || isTold) return;
+    const lines = new Map(useNotifications.getState().items.map((item) => [item.socleId, item]));
+    const cardOf = (id: string) => lines.get(id)?.card;
+    // Au-delà de cent, la plus ancienne ligne tombe d’elle-même : personne ne l’a retirée.
+    const kept = new Set(now.map(({ id }) => id));
+    const removed = now.length < last.length ? last.filter(({ id }) => !kept.has(id)) : [];
+    const closed = removed.flatMap(({ id }) => cardOf(id) ?? []);
+    if (closed.length > 1 && now.length === 0) quietly(closeAllCards(), "Notifications non fermées");
+    else for (const card of closed) quietly(isQuestion(card) ? closeCard(card) : readNews([card]), "Notification non fermée");
+    const wasRead = new Set(last.flatMap(({ id, read }) => (read ? [id] : [])));
+    const seen = now.filter(({ id, read }) => read && !wasRead.has(id) && lines.get(id)?.isPlain);
+    const plain = seen.flatMap(({ id }) => cardOf(id) ?? []);
+    if (plain.length > 0) quietly(readNews(plain), "Nouvelles non lues dans la pastille");
+  });
+}

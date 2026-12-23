@@ -23,9 +23,20 @@ export interface PillShow {
   base?: string;
   /** Image à juger, par son chemin complet : une maquette, une capture (AP-57). */
   image?: string;
+  /** Fichier montré tel quel : un PDF, un tableur (AP-129). */
+  file?: PillFile;
   marks?: { text: string; source?: string }[];
   sources?: string[];
   action?: { label: string; irreversible?: boolean; done?: string };
+}
+
+/** Un fichier du disque. `here` : la grande vue sait le montrer. */
+export interface PillFile {
+  path: string;
+  name: string;
+  /** En octets. */
+  size: number;
+  here?: boolean;
 }
 
 export interface PillItem {
@@ -54,28 +65,60 @@ export interface PillQuestion {
   askedAt: number;
 }
 
+/** Une nouvelle : un compte rendu, une réponse longue ou une panne. */
+export interface PillReport {
+  /** Son numéro (« news:12 ») : la cloche et la pile parlent de la même. */
+  id: string;
+  /** Quand, en millisecondes depuis l’époque. */
+  at: number;
+  conversation: string;
+  text: string;
+  title?: string;
+  agent?: { id: string; name: string; icon?: string };
+  /** Le travail n’a pas pu se faire : `text` en est la cause (AP-63). */
+  failed?: boolean;
+  /** Il finit par une question. */
+  asks?: boolean;
+  /** Le contenu annoncé, que « Lire ici » montre en grand (AP-113). */
+  content?: string;
+  /** La réponse longue à une demande : elle se lit entière dans sa carte. */
+  whole?: boolean;
+}
+
+/** Ce que porte le contenu d’une nouvelle : un mail, une image, un fichier. */
+export interface PillLine {
+  id: string;
+  title: string;
+  detail?: string;
+  image?: string;
+  file?: PillFile;
+}
+
+/** Une carte de la pile (AP-129) : une question, ou une nouvelle. */
+export type PillNotice =
+  | { card: "question"; question: PillQuestion }
+  | ({ card: "news"; lines?: PillLine[] } & PillReport);
+
+/** La pile ouverte. */
+export interface PillStack {
+  /** Carte de devant. */
+  front?: string;
+  /** Toutes les cartes, une ligne chacune. */
+  list: boolean;
+  /** L’agent dont la carte prend la place de la pile. */
+  agent?: string;
+  /** La fenêtre a le clavier. */
+  keys: boolean;
+}
+
 export type PillPhase =
   | { kind: "closed" }
   | { kind: "listening" }
   | { kind: "typing"; change?: [string, string] }
   | { kind: "thinking" }
   | { kind: "reply"; text: string }
-  /** Réponse entière d’Alfred (AP-54) : elle se lit et défile dans la carte. */
-  | { kind: "longReply"; conversation: string; text: string; content?: string }
-  /** Compte rendu d’un travail fini hors de la pastille : une ligne, puis l’anneau plein tant qu’il n’est pas lu. */
-  | {
-      kind: "report";
-      conversation: string;
-      text: string;
-      title?: string;
-      agent?: { id: string; name: string };
-      /** Le travail n’a pas pu se faire : la carte montre une erreur, `text` en est la cause (AP-63). */
-      failed?: boolean;
-      /** Il finit par une question : il reste jusqu’au geste de l’utilisateur. */
-      asks?: boolean;
-      /** Le contenu annoncé : « Ouvrir » le montre en grand, à la place de la conversation (AP-113). */
-      content?: string;
-    }
+  /** Une nouvelle, dite en une phrase ; elle attend ensuite dans la pile (AP-129). */
+  | ({ kind: "report" } & PillReport)
   | { kind: "failed"; message: string; conversation?: string }
   /** Conversation vocale continue (AP-12) : `text` est l’entendu (réflexion), le dit (voix), le non-dit (écoute, AP-72). */
   | { kind: "live"; stage: LiveStage; text?: string }
@@ -131,8 +174,10 @@ export interface PillView {
   opened?: boolean;
   /** Le oui à cette question a pris effet : son geste se joue (AP-104). */
   done?: { id: string; text?: string };
-  /** La nouvelle la plus récente qui attend dans l’icône. */
-  news?: PillPhase;
+  /** Ce qui attend l’utilisateur, une carte chacun, dans l’ordre (AP-129). Leur nombre est sur l’icône. */
+  cards: PillNotice[];
+  /** La pile est ouverte. */
+  stack?: PillStack;
   /** Questions `ask_user` en attente : le menu de gauche les compte par agent, le panneau de l’agent les nomme. */
   waiting?: { id: string; conversation: string; question: string }[];
 }
@@ -143,6 +188,7 @@ export const CLOSED_VIEW: PillView = {
   pending: 0,
   preview: null,
   shortcut: "",
+  cards: [],
 };
 
 export const readPill = () => invoke<PillView>("pill.state");
@@ -189,10 +235,11 @@ export const submitText = (text: string) => invoke<PillView>("pill.submit", { te
 export const answerItem = (question: string, item: string) => invoke<PillView>("pill.answer", { question, item });
 export const answerChoice = (question: string, choice: string) => invoke<PillView>("pill.answer", { question, choice });
 export const answerAction = (question: string, action: string) => invoke<PillView>("pill.answer", { question, action });
-/** L’accord pour l’action d’un contenu, donné dans la bulle (AP-104). */
+/** Des mots écrits dans la carte : une réponse, ou ce qu’il faut changer à `item`. */
+export const answerText = (question: string, text: string, item?: string) =>
+  invoke<PillView>("pill.answer", { question, text, ...(item ? { item } : {}) });
+/** L’accord pour l’action d’un contenu, donné dans sa carte (AP-104). */
 export const approveItem = (question: string, item: string) => invoke<PillView>("pill.approve", { question, item });
-/** « Autre chose » : ce qu’il faut changer s’écrit. */
-export const changeItem = (question: string, item: string) => invoke<PillView>("pill.change", { question, item });
 /** Sans élément : le cœur met devant celui qui se lit d’abord. */
 export const showItem = (question: string, item?: string) =>
   invoke<PillView>("pill.show", { question, ...(item ? { item } : {}) });
@@ -209,6 +256,32 @@ export const showInFront = (item: string) => invoke<PillView>("pill.preview", { 
 export const revealQuestion = (question: string) => invoke<PillView>("pill.reveal", { question });
 /** La question n’attend plus ; l’agent n’est pas relancé. */
 export const forgetQuestion = (question: string) => invoke<PillView>("pill.forget", { question });
+
+/** La pile des notifications (AP-129, `src-tauri/src/pill/stack.rs`). */
+const stack = (action: string, args: Record<string, unknown> = {}) =>
+  invoke<PillView>("pill.stack", { action, ...args });
+export const bringFront = (id: string) => stack("front", { id });
+export const listStack = (open: boolean) => stack("list", { open });
+/** Un clic sur un agent : sa carte. Un second la referme. */
+export const chooseAgent = (id: string) => stack("agent", { id });
+/** × : la question est traitée, la nouvelle est lue. */
+export const closeCard = (id: string) => stack("close", { id });
+export const closeAllCards = () => stack("closeAll");
+/** Un champ s’ouvre dans une carte : la fenêtre prend le clavier. */
+export const writeInCard = () => stack("field");
+/** Lues dans la cloche d’Alfred : par leur numéro, ou par le contenu qu’elles annoncent. */
+export const readNews = (ids: readonly string[]) => stack("read", { ids });
+/** Des mots pour un agent (`agent:<id>`) ou une conversation, sans passer par Alfred. */
+export const tellAgent = (target: string, text: string) => stack("tell", { id: target, text });
+/** Dans le presse-papiers, par le cœur : la fenêtre n’a pas le clavier, le navigateur refuserait. */
+export const copyText = (text: string) => invoke<void>("pill.copy", { text });
+export const copyFiles = (paths: readonly string[]) => invoke<void>("pill.copy", { paths });
+/** Dans l’application du système. */
+export const openFile = (path: string) => invoke<void>("files.open", { path });
+export const revealFile = (path: string) => invoke<void>("files.reveal", { path });
+export const readPicture = (path: string) =>
+  invoke<{ dataUrl: string }>("files.readImage", { path }).then(({ dataUrl }) => dataUrl);
+
 export const undoAction = (id: string) => invoke<PillView>("pill.undo", { id });
 export const openConversation = (conversation?: string) =>
   invoke<PillView>("pill.open", conversation ? { conversation } : {});

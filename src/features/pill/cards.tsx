@@ -1,0 +1,499 @@
+/**
+ * Les cartes de la pile (AP-129) : une question, une nouvelle ou un agent, dans la même forme (`CompanionCard`). Un seul
+ * choix est en avant ; le reste est un lien ou une petite icône. Un clic sur le corps n’ouvre rien : « Voir ici » et
+ * « Lire ici » ouvrent la grande vue, seulement pour ce qu’elle sait montrer. Leurs gestes sont dans `cardActions.ts`.
+ *
+ * Chemin de chargement : une carte s’affiche avec ce que le cœur a déjà dit. Une image arrive après, sans la retenir.
+ */
+import { Copy, ExternalLink, Eye, FolderOpen, MessageSquare, Square } from "lucide-react";
+import type {
+  CompanionCard,
+  CompanionCardAnswer,
+  CompanionCardTool,
+  CompanionFile,
+  CompanionItem,
+  CompanionSheet,
+  CompanionStep,
+} from "socle-ui";
+import { Tuxedo } from "socle-ui";
+import type { AlfredMessages } from "../../i18n";
+import { formatNumber } from "../../i18n/format";
+import { AgentIcon } from "../roster/agentIcon";
+import type { PillFile, PillItem, PillLine, PillNotice, PillQuestion, PillReport } from "./api";
+import { FormattedText } from "./FormattedText";
+import { excerptOf } from "./reading/arrange";
+import { isHtml } from "./reading/html";
+import type { PillAgent, PillTeam } from "./team";
+import { afterName, doingOf, headline, isShort, OWN_WORK } from "./words";
+
+/** Réponses qu’Alfred ajoute à celles de l’agent. */
+export const ANSWER = {
+  approve: "__approve",
+  /** « Autre chose… » : ce qu’il faut changer. */
+  change: "__change",
+  /** « Répondre… », « Lui parler… » : des mots pour celui qui parle. */
+  reply: "__reply",
+  retry: "__retry",
+  /** Le contenu, en grand. */
+  see: "__see",
+  /** Le fichier, dans son application. */
+  open: "__open",
+  copyAll: "__copyAll",
+  /** La page d’Alfred, ou la conversation. */
+  go: "__go",
+} as const;
+
+/** Un choix de la question ; la suite est son identifiant. */
+export const CHOICE = "choice:";
+
+export const CARD_TOOL = {
+  see: "see",
+  open: "open",
+  folder: "folder",
+  copy: "copy",
+  talk: "conversation",
+  stop: "stop",
+  /** « Arrêter la voix », pendant qu’Alfred lit la réponse. */
+  silence: "silence",
+} as const;
+
+/** Destinations d’une nouvelle qui ne sont pas une conversation (`tell.rs`, `hearing.rs`). */
+const PAGE = "page:";
+const MEETING = "meeting:";
+/** Une réponse courte tient dans un bouton. */
+const MAX_CHOICE = 24;
+const MAX_CHOICES = 3;
+
+type Labels = AlfredMessages["pill"];
+
+export interface Drawn {
+  team: PillTeam;
+  labels: Labels;
+  now: number;
+  isMac: boolean;
+  /** Ce qui vient d’être copié : « carte », ou « carte\nfichier ». */
+  copied: string | null;
+  /** Images lues, par chemin. */
+  pictures: Readonly<Record<string, string>>;
+  /** Alfred lit à voix haute : le nom du geste qui l’arrête. */
+  stopVoice: string | null;
+}
+
+/** « 4 min », « 2 h », « 3 j » : une carte se date d’un coup d’œil. */
+export function ageOf(at: number, now: number, justNow: string): string {
+  const minutes = Math.floor((now - at) / 60_000);
+  if (minutes < 1) return justNow;
+  const [value, unit] =
+    minutes < 60
+      ? [minutes, "minute"]
+      : minutes < 24 * 60
+        ? [Math.floor(minutes / 60), "hour"]
+        : [Math.floor(minutes / 1440), "day"];
+  return formatNumber(Number(value), { style: "unit", unit: String(unit), unitDisplay: "short" });
+}
+
+const KINDS: readonly [CompanionFile["kind"], RegExp][] = [
+  ["image", /^(?:png|jpe?g|gif|webp|avif|svg|heic|bmp|tiff?)$/],
+  ["pdf", /^pdf$/],
+  ["sheet", /^(?:xlsx?|xlsm|ods|csv|tsv|numbers)$/],
+  ["video", /^(?:mp4|mov|m4v|webm|mkv|avi)$/],
+  ["text", /^(?:docx?|odt|rtf|txt|md|pages)$/],
+];
+
+const extensionOf = (name: string) => (name.includes(".") ? (name.split(".").at(-1) ?? "").toLowerCase() : "");
+
+/** « PDF · 240 ko ». */
+function sizeOf({ name, size }: PillFile): string {
+  const units = ["byte", "kilobyte", "megabyte", "gigabyte"];
+  const rank = size < 1024 ? 0 : Math.min(units.length - 1, Math.floor(Math.log2(size) / 10));
+  const said = formatNumber(size / 1024 ** rank, {
+    style: "unit",
+    unit: units[rank] ?? "byte",
+    unitDisplay: "short",
+    maximumFractionDigits: rank > 1 ? 1 : 0,
+  });
+  return [extensionOf(name).toUpperCase(), said].filter(Boolean).join(" · ");
+}
+
+const icon = {
+  see: <Eye aria-hidden="true" />,
+  open: <ExternalLink aria-hidden="true" />,
+  folder: <FolderOpen aria-hidden="true" />,
+  copy: <Copy aria-hidden="true" />,
+  talk: <MessageSquare aria-hidden="true" />,
+  stop: <Square fill="currentColor" size={12} aria-hidden="true" />,
+};
+
+const copyTool = (key: string, label: string, { copied, labels }: Drawn): CompanionCardTool => ({
+  id: CARD_TOOL.copy,
+  label: copied === key ? labels.cards.copied : label,
+  icon: icon.copy,
+  shortcut: "c",
+  isDone: copied === key,
+});
+
+/** Les gestes d’un fichier. Celui déjà en avant, dans les réponses, ne se répète pas. */
+function fileTools(key: string, isShownHere: boolean, main: string | null, drawn: Drawn): CompanionCardTool[] {
+  const { cards } = drawn.labels;
+  return [
+    ...(isShownHere && main !== ANSWER.see
+      ? [{ id: CARD_TOOL.see, label: cards.see, icon: icon.see, shortcut: "v" }]
+      : []),
+    ...(main !== ANSWER.open ? [{ id: CARD_TOOL.open, label: cards.openFile, icon: icon.open }] : []),
+    { id: CARD_TOOL.folder, label: drawn.isMac ? cards.finder : cards.explorer, icon: icon.folder },
+    copyTool(key, cards.copyFile, drawn),
+  ];
+}
+
+const talkTool = (label: string): CompanionCardTool => ({ id: CARD_TOOL.talk, label, icon: icon.talk });
+
+/** Celui qui parle : son avatar est le même que dans la ligne des agents. */
+function speaker(who: { id?: string; name: string; icon?: string | null }, { team, labels }: Drawn) {
+  if (who.name === labels.name) return { by: labels.name, icon: <Tuxedo /> };
+  const agent = team.agents.find((one) => (who.id ? one.id === who.id : one.name === who.name));
+  const known = agent?.icon ?? who.icon;
+  return {
+    by: agent?.name ?? who.name,
+    icon: <AgentIcon id={agent?.id ?? who.id ?? ""} {...(known ? { icon: known } : {})} size={14} />,
+    ...(agent?.iconUrl ? { logo: agent.iconUrl } : {}),
+    ...(agent?.hue ? { hue: agent.hue } : {}),
+  };
+}
+
+/** Ce que fait l’agent dans cette conversation, à la suite de son nom (AP-121). */
+function actionIn(conversation: string, name: string, { team }: Drawn): string | undefined {
+  const task = team.agents.flatMap((agent) => agent.tasks).find((one) => one.conversation === conversation);
+  return task?.title ? headline(afterName(name, task.title)) || undefined : undefined;
+}
+
+/** Un texte sur la carte : court, tel quel ; long ou mis en forme, il défile. */
+const written = (text: string): Pick<CompanionCard, "text" | "content"> => {
+  const said = text.trim();
+  if (!said) return {};
+  return isShort(said) ? { text: headline(said) } : { content: <FormattedText text={said} /> };
+};
+
+/** La chose en jeu, en une ligne : la carte n’a pas d’objet qui dépasse. */
+function sheetLines(sheet: CompanionSheet | undefined): CompanionItem[] {
+  if (!sheet) return [];
+  if (sheet.kind === "change")
+    return [
+      { id: "sheet", title: sheet.caption, detail: [sheet.before, sheet.after].filter(Boolean).join(" → ") },
+    ];
+  if (sheet.kind === "place")
+    return [
+      { id: "sheet", title: sheet.caption, detail: [sheet.days[sheet.at], sheet.slot].filter(Boolean).join(" · ") },
+    ];
+  if (sheet.kind === "send") return [{ id: "sheet", title: sheet.caption, detail: sheet.body }];
+  if (sheet.kind === "launch") return [{ id: "sheet", title: sheet.caption, detail: sheet.steps.join(" · ") }];
+  return [{ id: "sheet", title: sheet.title, ...(sheet.kind === "confirm" ? { detail: sheet.caption } : {}) }];
+}
+
+/** Le seul contenu, s’il propose une action et que l’agent n’a pas mis de boutons : Alfred met les siens. */
+export function proposalOf(question: PillQuestion) {
+  const [item] = question.items;
+  if (!item?.show?.action || question.items.length !== 1 || question.actions.length > 0) return null;
+  return { item: item.id, show: item.show, action: item.show.action };
+}
+
+const pictureOf = (path: string, title: string, { pictures }: Drawn) =>
+  pictures[path] ? [{ id: path, src: pictures[path], alt: title }] : [];
+
+function askedLines(question: PillQuestion): CompanionItem[] {
+  if (question.items.length > 0)
+    return question.items.map(({ id, title, detail, status }, index) => ({
+      id,
+      title,
+      ...(detail ? { detail } : {}),
+      ...(status ? { status: status.label } : {}),
+      ...(question.items.length > 1 ? { number: index + 1 } : {}),
+    }));
+  return question.choices.map(({ id, label, description }, index) => ({
+    id,
+    title: label,
+    number: index + 1,
+    ...(description ? { detail: description } : {}),
+  }));
+}
+
+/** Des réponses courtes et égales tiennent sur la ligne des gestes. */
+const areButtons = ({ choices }: PillQuestion) =>
+  choices.length <= MAX_CHOICES &&
+  choices.every(({ label, description }) => !description && [...label].length <= MAX_CHOICE);
+
+function questionCard(question: PillQuestion, drawn: Drawn): CompanionCard {
+  const p = drawn.labels;
+  const { cards } = p;
+  const action = question.context ?? actionIn(question.conversation, question.agent, drawn);
+  const base = {
+    id: question.id,
+    ...speaker({ name: question.agent }, drawn),
+    ...(action ? { action } : {}),
+    time: ageOf(question.askedAt, drawn.now, cards.now),
+    title: question.question,
+    field: { label: cards.replyTo(question.question), placeholder: cards.replyHint },
+  };
+  if (question.approval) {
+    const { detail, options } = question.approval;
+    const said = { allow: p.approval.allow, allowAlways: p.approval.allowAlways, deny: p.approval.deny };
+    return {
+      ...base,
+      ...(detail.trim() ? (detail.includes("\n") ? written(detail) : { code: detail.trim() }) : {}),
+      // « Toujours ici » reste dans la conversation.
+      answers: options
+        .filter(({ kind }) => kind !== "allowAlways")
+        .map(({ id, kind }) => ({
+          id,
+          label: said[kind],
+          isPrimary: kind === "allow",
+          done: kind === "allow" ? cards.allowed : cards.denied,
+        })),
+      tools: [talkTool(cards.conversation)],
+    };
+  }
+  const see: CompanionCardTool = { id: CARD_TOOL.see, label: cards.large, icon: icon.see, shortcut: "v" };
+  const proposal = proposalOf(question);
+  if (proposal) {
+    const { show } = proposal;
+    const fields = (show.fields ?? []).map(({ label, value }, index) => ({
+      id: String(index),
+      title: label,
+      detail: value,
+    }));
+    // À qui part la lettre se lit toujours, même sans champs. Son texte est déjà sur la carte.
+    const { sheet } = question;
+    const stake = sheet?.kind === "send" ? [{ id: "sheet", title: sheet.caption }] : sheetLines(sheet);
+    const lines = fields.length > 0 ? fields : stake;
+    return {
+      ...base,
+      field: { label: p.changePlaceholder, placeholder: p.changePlaceholder },
+      ...(lines.length > 0 ? { items: lines } : {}),
+      ...(show.image ? { images: pictureOf(show.image, show.label, drawn) } : {}),
+      ...(isHtml(show.body) ? { text: excerptOf(show) } : written(show.body)),
+      answers: [
+        // « Envoyé à Paul » se dit dans la barre, avec « Annuler ».
+        { id: ANSWER.approve, label: proposal.action.label, isPrimary: true },
+        { id: ANSWER.change, label: cards.other, hasField: true, done: cards.told },
+      ],
+      tools: [see],
+    };
+  }
+  const reply: CompanionCardAnswer = { id: ANSWER.reply, label: cards.reply, hasField: true, done: cards.told };
+  const actions = question.actions.map(({ id, label, primary }) => ({
+    id,
+    label,
+    isPrimary: primary === true,
+    done: p.done,
+  }));
+  if (question.items.length === 0 && question.choices.length > 0 && areButtons(question))
+    return {
+      ...base,
+      items: sheetLines(question.sheet),
+      answers: [
+        ...question.choices.map(({ id, label }) => ({ id: `${CHOICE}${id}`, label, isChoice: true, done: p.done })),
+        ...actions,
+      ],
+    };
+  const lines = askedLines(question);
+  const hasShow = question.items.some((item) => item.show);
+  const image = question.items.length === 1 ? question.items[0]?.show?.image : undefined;
+  // Rien que des contenus à lire.
+  const isReading = actions.length === 0 && question.items.length > 0 && question.items.every((item) => item.show);
+  return {
+    ...base,
+    ...(lines.length > 0 ? { items: lines, hasItemChoice: true } : { items: sheetLines(question.sheet) }),
+    ...(image ? { images: pictureOf(image, question.question, drawn) } : {}),
+    answers: [
+      ...(isReading ? [{ id: ANSWER.see, label: cards.read, isPrimary: true }] : actions),
+      // Deux réponses déjà données suffisent : la voix et l’application restent pour le reste.
+      ...(actions.length < 2 ? [reply] : []),
+    ],
+    ...(hasShow && !isReading ? { tools: [see] } : {}),
+  };
+}
+
+/** Des images, des fichiers, ou une liste de contenus. */
+function contentsCard(report: PillReport, lines: readonly PillLine[], drawn: Drawn): Partial<CompanionCard> {
+  const { cards } = drawn.labels;
+  const files = lines.flatMap(({ file }) => (file ? [file] : []));
+  const [first] = files;
+  if (first && files.length === 1 && lines.length === 1) {
+    const main = first.here ? ANSWER.see : ANSWER.open;
+    return {
+      files: [companionFile(report.id, first, main, drawn)],
+      answers: [{ id: main, label: main === ANSWER.see ? cards.see : cards.openFile, isPrimary: true }],
+    };
+  }
+  if (files.length === lines.length)
+    return {
+      files: files.map((file) => companionFile(report.id, file, null, drawn)),
+      answers: [
+        { id: ANSWER.copyAll, label: drawn.copied === report.id ? cards.copied : cards.copyAll(files.length) },
+      ],
+    };
+  const images = lines.flatMap(({ image }) => (image ? [image] : []));
+  if (images.length === lines.length)
+    return {
+      images: lines.flatMap(({ image, title }) => (image ? pictureOf(image, title, drawn) : [])),
+      answers: [{ id: ANSWER.see, label: cards.see, isPrimary: true }],
+      tools:
+        images.length === 1
+          ? fileTools(report.id, true, ANSWER.see, drawn)
+          : [copyTool(report.id, cards.copyAll(images.length), drawn)],
+    };
+  return {
+    items: lines.map(({ id, title, detail }) => ({ id, title, ...(detail ? { detail } : {}) })),
+    answers: [{ id: ANSWER.see, label: cards.read, isPrimary: true }],
+  };
+}
+
+function companionFile(card: string, file: PillFile, main: string | null, drawn: Drawn): CompanionFile {
+  const kind = KINDS.find(([, known]) => known.test(extensionOf(file.name)))?.[0] ?? "other";
+  const src = drawn.pictures[file.path];
+  return {
+    id: file.path,
+    name: file.name,
+    detail: sizeOf(file),
+    kind,
+    ...(src ? { src } : {}),
+    tools: fileTools(`${card}\n${file.path}`, file.here === true, main, drawn),
+  };
+}
+
+const isTalk = (conversation: string) => !conversation.startsWith(PAGE) && !conversation.startsWith(MEETING);
+
+function newsCard(report: PillReport & { lines?: PillLine[] }, drawn: Drawn): CompanionCard {
+  const p = drawn.labels;
+  const { cards } = p;
+  const { agent, conversation, failed, title, text, lines = [] } = report;
+  const name = agent?.name ?? p.name;
+  const action = actionIn(conversation, name, drawn);
+  const isBrief = !title && isShort(text);
+  const reply = { id: ANSWER.reply, label: cards.reply, hasField: true, done: cards.told };
+  const base: CompanionCard = {
+    id: report.id,
+    ...speaker(agent ?? { name }, drawn),
+    ...(action ? { action } : {}),
+    time: ageOf(report.at, drawn.now, cards.now),
+    title: afterName(name, title ?? (failed ? p.failed : headline(text))) || headline(text),
+    field: { label: cards.replyTo(name), placeholder: cards.replyHint },
+  };
+  if (failed)
+    return {
+      ...base,
+      isFailed: true,
+      text,
+      ...(isTalk(conversation)
+        ? { answers: [{ id: ANSWER.retry, label: cards.retry, isPrimary: true, done: cards.retried }] }
+        : {}),
+      tools: [copyTool(report.id, cards.copyError, drawn), ...(isTalk(conversation) ? [talkTool(cards.conversation)] : [])],
+    };
+  if (report.whole) {
+    const { title: _none, ...rest } = base;
+    return {
+      ...rest,
+      ...(title ? { title } : {}),
+      isWhole: true,
+      content: <FormattedText text={text} />,
+      answers: [reply],
+      tools: [
+        ...(drawn.stopVoice ? [{ id: CARD_TOOL.silence, label: drawn.stopVoice, icon: icon.stop }] : []),
+        ...(report.content ? [{ id: CARD_TOOL.see, label: cards.large, icon: icon.see, shortcut: "v" }] : []),
+        copyTool(report.id, cards.copyAnswer, drawn),
+      ],
+    };
+  }
+  if (lines.length > 0) return { ...base, ...contentsCard(report, lines, drawn) };
+  const said = { ...base, ...(isBrief || !text.trim() ? {} : { text }) };
+  if (report.content || conversation.startsWith(MEETING))
+    return {
+      ...said,
+      answers: [{ id: ANSWER.see, label: report.content ? cards.read : cards.see, isPrimary: true }],
+    };
+  if (conversation.startsWith(PAGE))
+    return { ...said, answers: [{ id: ANSWER.go, label: cards.openPage, isPrimary: true }] };
+  return { ...said, ...(report.asks ? { answers: [reply] } : {}), tools: [talkTool(cards.conversation)] };
+}
+
+export const cardOf = (notice: PillNotice, drawn: Drawn): CompanionCard =>
+  notice.card === "question" ? questionCard(notice.question, drawn) : newsCard(notice, drawn);
+
+/** Les images d’une carte, à lire sur le disque. */
+export function picturesOf(notice: PillNotice): string[] {
+  const found: (string | undefined)[] =
+    notice.card === "question"
+      ? notice.question.items.length === 1
+        ? notice.question.items.map((item: PillItem) => item.show?.image)
+        : []
+      : (notice.lines ?? []).map(({ image, file }) => image ?? (file && isReadable(file.name) ? file.path : undefined));
+  return found.flatMap((path) => (path ? [path] : []));
+}
+
+/** Les images que le cœur sait lire (`files.readImage`). */
+const isReadable = (name: string) => /\.(?:png|jpe?g|gif|webp|avif|svg)$/i.test(name);
+
+/** Les fichiers d’une carte : ceux de « Copier les 5 ». */
+export const pathsOf = (notice: PillNotice) =>
+  notice.card === "news" ? (notice.lines ?? []).flatMap(({ image, file }) => file?.path ?? image ?? []) : [];
+
+/** Un agent, d’un clic : son plan et ce qu’il fait, dans la même carte. */
+export function agentCard(id: string, drawn: Drawn): CompanionCard | null {
+  const { team, labels: p, now } = drawn;
+  const { cards } = p;
+  const stop = { id: CARD_TOOL.stop, label: p.activities.stop, icon: icon.stop };
+  if (id.startsWith(OWN_WORK)) {
+    const activity = team.own.find((one) => `${OWN_WORK}${one.id}` === id);
+    if (!activity) return null;
+    return {
+      id,
+      by: p.name,
+      icon: <Tuxedo />,
+      time: ageOf(activity.startedAt, now, cards.now),
+      title: activity.label,
+      ...(activity.detail ? { text: activity.detail } : {}),
+      tools: [stop, ...(activity.open ? [talkTool(p.open)] : [])],
+    };
+  }
+  const agent = team.agents.find((one) => one.id === id);
+  return agent ? { id, ...speaker(agent, drawn), ...work(agent, stop, drawn) } : null;
+}
+
+function work(agent: PillAgent, stop: CompanionCardTool, { labels: p, now }: Drawn): Partial<CompanionCard> {
+  const { cards } = p;
+  const [task, ...others] = agent.tasks;
+  const talk = { id: ANSWER.reply, label: cards.talk, hasField: true, done: cards.told };
+  const common = {
+    isFailed: agent.failed === true,
+    field: { label: cards.replyTo(agent.name), placeholder: cards.replyHint },
+    answers: [talk],
+    tools: [...(task ? [stop] : []), talkTool(cards.conversation)],
+  };
+  if (!task) return { ...common, text: agent.failed ? p.agents.failed : cards.rests };
+  const time = ageOf(task.startedAt, now, cards.now);
+  if (others.length > 0)
+    return {
+      ...common,
+      time,
+      action: p.agents.tasks(agent.tasks.length),
+      items: agent.tasks.map((one) => ({
+        id: one.conversation,
+        title: headline(one.title) || p.agents.works,
+        ...(one.step && one.step !== one.title ? { detail: one.step } : {}),
+      })),
+    };
+  const action = headline(afterName(agent.name, task.title));
+  const steps = (task.plan ?? []).map(
+    ({ text, status }, index): CompanionStep => ({
+      id: String(index),
+      title: headline(text),
+      state: status === "completed" ? "done" : status === "inProgress" ? "current" : "next",
+    }),
+  );
+  const doing = doingOf(agent, p);
+  return {
+    ...common,
+    time,
+    ...(action ? { action } : {}),
+    ...(steps.length > 0 ? { steps } : doing && doing !== action ? { text: doing } : { text: p.agents.works }),
+  };
+}

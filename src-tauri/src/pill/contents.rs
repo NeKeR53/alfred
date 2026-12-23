@@ -51,9 +51,9 @@ impl Announced {
         Self { question, bell, saved: false, read: false, run: None, held: Vec::new() }
     }
 
-    /// Son contenu a changé. La base l’apprendra.
+    /// Un contenu s’y ajoute : il est de nouveau à lire. La base l’apprendra.
     pub(super) fn changed(&mut self) {
-        self.saved = false;
+        (self.saved, self.read) = (false, false);
     }
 
     /// `true` : il ne l’était pas encore. La base l’apprendra.
@@ -126,6 +126,7 @@ pub fn of_text(conversation: &str, agent: &str, title: &str, text: &str) -> Ques
         body: text.trim().to_string(),
         base: None,
         image: None,
+        file: None,
         mockup: None,
         marks: Vec::new(),
         sources: Vec::new(),
@@ -153,14 +154,18 @@ pub fn of_shows(state: &AppState, conversation: &str, agent: &str, title: &str, 
 /// pastille ni le fil principal.
 pub(super) fn save_later() {
     let Some(state) = super::shared() else { return };
-    let changed: Vec<Announced> = super::pill().contents.iter_mut().filter_map(|known| (!std::mem::replace(&mut known.saved, true)).then(|| known.clone())).collect();
-    if changed.is_empty() {
-        return;
-    }
+    let (changed, gone): (Vec<Announced>, Vec<String>) = {
+        let mut pill = super::pill();
+        let changed = pill.contents.iter_mut().filter_map(|known| (!std::mem::replace(&mut known.saved, true)).then(|| known.clone())).collect();
+        (changed, std::mem::take(&mut pill.stack.gone))
+    };
     // La cloche marque la même ligne lue : un seul compte.
-    let read: Vec<&str> = changed.iter().filter(|known| known.bell && known.read).map(|known| known.question.id.as_str()).collect();
+    let read: Vec<&str> = changed.iter().filter(|known| known.bell && known.read).map(|known| known.question.id.as_str()).chain(gone.iter().map(String::as_str)).collect();
     if !read.is_empty() {
         state.emit(READ_EVENT, json!({ "contents": read }));
+    }
+    if changed.is_empty() {
+        return;
     }
     drop(tauri::async_runtime::spawn_blocking(move || {
         let Ok(db) = state.app_db.lock() else { return };
@@ -206,15 +211,35 @@ pub(super) fn open(state: &AppState, id: &str) -> AppResult<bool> {
     Ok(true)
 }
 
+/// La même chose dans la pile, au lancement : l’icône et la cloche comptent pareil.
+pub(super) fn restore(db: &rusqlite::Connection, pill: &mut Pill) -> AppResult<()> {
+    for question in waiting(db)?.into_iter().rev() {
+        let agent = (question.agent != "Alfred").then(|| {
+            let id = question.conversation.strip_prefix(super::tell::AGENT_TARGET).unwrap_or(&question.agent);
+            super::activities::Worker { id: id.to_string(), name: question.agent.clone(), icon: None }
+        });
+        let body = question.items.first().and_then(|item| item.show.as_ref()).map(|show| super::shown_text(&show.body)).unwrap_or_default();
+        let mut report = super::Report { title: Some(question.question.clone()), agent, content: Some(question.id.clone()), ..super::Report::of(&question.conversation, &body) };
+        report.stamp.at = question.asked_at;
+        pill.unread.push_back(report);
+        pill.remember(Announced { saved: true, ..Announced::new(question, true) });
+    }
+    Ok(())
+}
+
+/// Annoncés et jamais ouverts, du plus récent au plus ancien.
+fn waiting(db: &rusqlite::Connection) -> AppResult<Vec<Question>> {
+    let mut rows = db.prepare("SELECT data FROM pill_contents WHERE bell = 1 AND read = 0 AND at > ?1 ORDER BY at DESC, rowid DESC LIMIT ?2")?;
+    let data: Vec<String> = rows.query_map(params![super::now_ms() - BACK_FOR_MS, BACK_AT_MOST as i64], |row| row.get(0))?.collect::<Result<_, _>>()?;
+    Ok(data.iter().filter_map(|data| serde_json::from_str(data).ok()).collect())
+}
+
 /// Ce que la cloche avait et que personne n’a ouvert, du plus ancien au plus récent : elle le reprend au démarrage.
 pub(crate) fn unread(state: &AppState) -> AppResult<Vec<Value>> {
     let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-    let mut rows = db.prepare("SELECT data FROM pill_contents WHERE bell = 1 AND read = 0 AND at > ?1 ORDER BY at DESC, rowid DESC LIMIT ?2")?;
-    let data: Vec<String> = rows.query_map(params![super::now_ms() - BACK_FOR_MS, BACK_AT_MOST as i64], |row| row.get(0))?.collect::<Result<_, _>>()?;
-    let lines = data
-        .iter()
+    let lines = waiting(&db)?
+        .into_iter()
         .rev()
-        .filter_map(|data| serde_json::from_str::<Question>(data).ok())
         .map(|question| {
             let mut line = super::open_target(&question.conversation);
             line["content"] = json!(question.id);
@@ -272,12 +297,22 @@ impl Pill {
         for known in self.contents.iter_mut().filter(|known| known.question.id == id || held.contains(&known.question.id)) {
             known.mark_read();
         }
-        let other = |phase: &super::Phase| phase.content() != Some(id);
+        // Annoncé avec d’autres (« 3 nouvelles »), il part seul.
+        let among = |report: &super::Report| report.members.iter().any(|one| one.content.as_deref() == Some(id));
+        if matches!(&self.phase, super::Phase::Report { report } if among(report) && report.content.as_deref() != Some(id)) {
+            let news = std::mem::take(&mut self.phase);
+            self.keep(news);
+        }
+        if self.reports.iter().any(among) {
+            self.shelve();
+        }
+        let other = |report: &super::Report| report.content.as_deref().is_none_or(|known| known != id && !held.iter().any(|one| one == known));
         self.unread.retain(other);
-        self.reports.retain(|report| report.content.as_deref() != Some(id));
-        if !other(&self.phase) {
-            self.phase = super::Phase::Closed;
-            self.opened = false;
+        self.reports.retain(other);
+        if self.phase.content() == Some(id) {
+            if let super::Phase::Report { report } = std::mem::take(&mut self.phase) {
+                self.stack.gone.extend(report.members.into_iter().filter(|one| one.content.is_none()).map(|one| one.stamp.id));
+            }
         }
     }
 
@@ -289,7 +324,7 @@ impl Pill {
         self.content_read(&id);
         self.close_preview();
         self.set_news_aside();
-        if matches!(self.phase, super::Phase::Reply { .. } | super::Phase::LongReply { .. } | super::Phase::Report { .. } | super::Phase::Failed { .. }) {
+        if matches!(self.phase, super::Phase::Reply { .. } | super::Phase::Report { .. } | super::Phase::Failed { .. }) {
             self.phase = super::Phase::Closed;
         }
         self.queue.retain(|known| known.id != id);
@@ -305,7 +340,7 @@ impl Pill {
     pub(super) fn asked_content(&self, text: &str) -> Option<Question> {
         let shown = self.last_content.as_ref().filter(|(_, at)| at.elapsed() < super::RECENT).map(|(id, _)| id.as_str());
         let waiting = self.reports.iter().rev().filter_map(|report| report.content.as_deref());
-        let unread = self.unread.iter().rev().filter_map(super::Phase::content);
+        let unread = self.unread.iter().rev().filter_map(|report| report.content.as_deref());
         self.phase
             .content()
             .into_iter()
@@ -313,7 +348,7 @@ impl Pill {
             .chain(unread)
             .chain(shown)
             .filter_map(|id| self.contents.iter().find(|known| known.question.id == id))
-            .find(|known| known.question.items.iter().any(|item| wants(text, item)))
+            .find(|known| asked_for(text, &known.question))
             .map(|known| known.question.clone())
     }
 
@@ -326,7 +361,7 @@ impl Pill {
         told(&self.phase)
             .into_iter()
             .chain(self.reports.iter().rev().cloned())
-            .chain(self.unread.iter().rev().filter_map(told))
+            .chain(self.unread.iter().rev().cloned())
             .filter(|report| super::hearing::offered(&report.conversation).is_some())
             .find(|report| asks_for(text, &format!("réunion meeting besprechung reunión riunione {}", report.title.as_deref().unwrap_or_default())))
             .map(|report| report.conversation)
@@ -368,6 +403,16 @@ fn wants(text: &str, item: &Item) -> bool {
     asks_for(text, &gestures::described(item))
 }
 
+/// Ce mot demande à voir (« montre »).
+pub(super) fn is_asking(word: &str) -> bool {
+    SEE.contains(&word)
+}
+
+/// Ces mots demandent-ils à voir un des éléments de `question` ?
+pub(super) fn asked_for(text: &str, question: &Question) -> bool {
+    question.items.iter().any(|item| wants(text, item))
+}
+
 fn asks_for(text: &str, described: &str) -> bool {
     let said = consent::plain(text);
     let named: Vec<String> = consent::plain(described);
@@ -394,7 +439,7 @@ pub fn with_hint(text: String) -> String {
     format!("{text}\n\n<contexte titre=\"Montrer\">\n{HINT}\n</contexte>")
 }
 
-const HINT: &str = "S’il demande à voir un contenu (mail, ticket, document, image, rapport), montre-le lui : `alfred ask_user \"<titre>\" --show \"<le texte entier en Markdown, ou le chemin d’une image ou d’un fichier .md>\"` ; un texte long ou à guillemets va dans un fichier : `--show bilan.md`, ou `--show @mail.txt` pour un mail tel quel. Plusieurs contenus : `--json @contenus.json`, avec `{\"question\": \"…\", \"show\": [{\"label\": \"…\", \"body\": \"…\"}]}`. L’utilisateur reçoit une notification et l’ouvre en grand quand il veut : ne dis pas que c’est ouvert. Ensuite, une phrase courte dans ta réponse. Ni `alfred notify`, ni un résumé à la place du contenu.";
+const HINT: &str = "S’il demande à voir un contenu (mail, ticket, document, image, rapport), montre-le lui : `alfred ask_user \"<titre>\" --show \"<le texte entier en Markdown, ou le chemin d’un fichier>\"` ; un texte long ou à guillemets va dans un fichier : `--show bilan.md`, ou `--show @mail.txt` pour un mail tel quel. Plusieurs contenus : `--json @contenus.json`, avec `{\"question\": \"…\", \"show\": [{\"label\": \"…\", \"body\": \"…\"}]}`. L’utilisateur reçoit une notification et l’ouvre en grand quand il veut : ne dis pas que c’est ouvert. Ensuite, une phrase courte dans ta réponse. Ni `alfred notify`, ni un résumé à la place du contenu.";
 
 #[cfg(test)]
 mod tests {
@@ -434,14 +479,26 @@ mod tests {
         assert!(pill.queue.is_empty() && pill.unread.is_empty() && pill.view("").question.is_none());
     }
 
-    /// Fermé d’un ×, d’Échap ou d’un clic sur l’icône, un contenu est lu : la cloche ne le reprend pas au démarrage. Une
-    /// dictée qui passe devant ne le ferme pas.
+    /// Fermé d’un ×, un contenu est lu : la cloche ne le reprend pas au démarrage. Échap, un clic sur l’icône ou une dictée
+    /// ne le ferme pas.
     #[test]
     fn a_closed_news_is_read_for_the_bell_too() {
-        let closes: [fn(&mut Pill); 3] = [|pill| pill.close(super::super::Surface::Message), |pill| pill.dismiss(), |pill| {
-            pill.press();
-            pill.press();
-        }];
+        let closes: [fn(&mut Pill); 3] = [
+            |pill| pill.close(super::super::Surface::Message),
+            |pill| {
+                pill.press();
+                let id = pill.news()[0].stamp.id.clone();
+                pill.close_card(&id);
+            },
+            |pill| {
+                pill.dismiss();
+                pill.press();
+                pill.press();
+                assert!(!pill.contents[0].read && pill.count() == 1, "ni Échap ni l’icône");
+                let id = pill.contents[0].question.id.clone();
+                pill.read_elsewhere(&id);
+            },
+        ];
         for close in closes {
             let mut pill = Pill::default();
             let id = news(&mut pill, "Mail de Paul");
@@ -582,7 +639,7 @@ mod tests {
         pill.start_typing();
         let generation = pill.generation;
         pill.replied(generation, "pastille", &long, 0);
-        assert!(pill.phase.content().is_some());
+        assert!(pill.news()[0].content.is_some() && pill.news()[0].whole);
     }
 
     #[test]

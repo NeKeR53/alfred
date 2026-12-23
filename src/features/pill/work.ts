@@ -29,6 +29,8 @@ export interface WorkStep {
   detail?: string;
   /** Part des étapes faites, de 0 à 1 ; absente sans plan. */
   progress?: number;
+  /** Le plan entier : la carte de l’agent le montre (AP-129). */
+  plan?: PlanStep[];
 }
 
 /** Longueur comptée comme le cœur : en caractères, pas en unités UTF-16. */
@@ -49,6 +51,7 @@ export function planStep(plan: readonly PlanStep[]): WorkStep | null {
     // Déjà dans le libellé, l’étape n’est pas répétée dessous.
     ...(!whole && text && fits(text, MAX_DETAIL) ? { detail: text } : {}),
     progress: plan.filter((step) => step.status === "completed").length / plan.length,
+    plan: plan.map(({ text, status }) => ({ text, status })),
   };
 }
 

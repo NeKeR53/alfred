@@ -1853,7 +1853,7 @@ async fn call_capability(
                 state,
                 crate::pill::tell::Told { show, agent: &owner, title: &title, body: body.as_deref(), say: None, run: Some(&automation.id), ..Default::default() },
             );
-            let payload = json!({ "title": title, "body": body, "tone": tone, "source": automation.name, "told": true, "content": content });
+            let payload = json!({ "title": title, "body": body, "tone": tone, "source": automation.name, "told": true, "content": content, "news": crate::pill::news_of(&target) });
             let shown = state.ask_ui("agent:notify", payload, NOTIFY_WAIT).await?;
             let mut result = json!({ "shown": true, "system": shown["system"].as_bool().unwrap_or(false) });
             if let Some(error) = shown["systemError"].as_str() {
