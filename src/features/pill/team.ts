@@ -18,7 +18,7 @@ interface AgentTask extends PillTask {
   activity?: string;
 }
 
-/** Un agent de la pastille et ce qu’il fait ; sans tâche, il se repose. */
+/** Un agent de la pastille et ce qu’il fait ; sans tâche, son nom seul. */
 export interface PillAgent {
   id: string;
   name: string;

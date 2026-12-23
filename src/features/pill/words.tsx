@@ -300,10 +300,10 @@ function saidBy(by: string | undefined, text: string): { text: string; by?: stri
   return by && rest ? { text: rest, by } : { text };
 }
 
-/** Ce que fait un agent, à la suite de son nom. */
+/** Ce que fait un agent, à la suite de son nom. Au repos, rien : son nom suffit. */
 function doingOf({ name, failed, tasks }: PillAgent, p: Labels): string {
   const [task, ...others] = tasks;
-  if (!task) return failed ? p.agents.failed : p.agents.rests;
+  if (!task) return failed ? p.agents.failed : "";
   if (others.length > 0) return p.agents.tasks(tasks.length);
   // Sans plan, l’étape dit seulement qu’il travaille ; un nom trop long y devient « Alfred » (`stepOf`).
   const step = [p.work.works(name), p.work.works("Alfred")].includes(task.step) ? "" : task.step;

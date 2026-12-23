@@ -2941,8 +2941,11 @@ d’AP-58, AP-60, AP-69 et AP-98. Dessin : `Companion` et `Tuxedo` de socle-ui (
 - **Ce qui passe s’en va seul.** Une réponse reste 6 s, et tant que la voix parle. Une nouvelle ou une panne reste 12 s devant lui, et
   un contenu à ouvrir reste (AP-116), puis l’anneau reste plein. Le pointeur dessus la retient. Le cœur tient ces délais, pas la page.
 - **Clic sur l’icône** : la nouvelle ou la question qui attend, sinon les agents. Survol : ce que fait Alfred. Clic droit : le menu.
-- **Les agents** sont sur une ligne, à gauche d’Alfred ; le contour serre leurs avatars. Sans place, un arc autour de l’icône. Une phrase
-  dit ce que fait l’un d’eux, avec « Arrêter ». Un clic ouvre son fil.
+- **Les agents** sont sur une ligne, à gauche d’Alfred ; le contour serre leurs avatars. Sans place, un arc autour de l’icône. À
+  l’ouverture, aucun n’est choisi. Son étiquette paraît quand la souris bouge sur lui, ou au clavier par Tab : son nom, ce qu’il fait
+  et « Arrêter ». Au repos, son nom seul. Elle part avec la souris, et rien n’en reste à l’ouverture suivante (Alexandre, 2026-12-23 ;
+  socle-ui D-865). Hors des zones, la fenêtre laisse passer les clics et ne voit plus la souris : le cœur le lui dit
+  (`pill:pointer`). Un clic ouvre son fil.
 - **Alt+Maj+P** montre les agents, au lieu de masquer la barre. La pastille ne se place plus à la main : `pill.hidden` et la place
   gardée ne servent plus.
 - **La fenêtre** est transparente, à taille fixe, et cachée au repos. Hors de ce qui est dessiné, les clics passent à travers. Elle ne
