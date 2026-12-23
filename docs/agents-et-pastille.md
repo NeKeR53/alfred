@@ -3093,8 +3093,22 @@ de temps ».
   de sa fiche, relus au lancement. Claude Code, Codex et OpenCode passent par le même chemin.
 - **Ce qui part est ce qui est montré.** `{{body}}`, `{{bodyFile}}` et `{{À}}` (le libellé d’un champ) prennent le contenu
   affiché ; un script le lit dans `input.shown`, et tourne tel qu’il était à la proposition.
-- **Pas prêt, pas refusé.** Un corps différent, une adresse que l’utilisateur ne voit pas, une commande introuvable : la question
-  est posée quand même, un `hint` dit pourquoi, et l’agent agit après l’accord, comme avant.
+- **Alfred compare, dans les deux sens** (`pill/shown.rs`). Rien de caché : destinataire, copie, copie cachée, objet, pièce jointe
+  (par son nom), numéro, texte de plusieurs mots et fichier de la commande sont montrés, et à leur place. Rien d’oublié :
+  chaque champ montré et le corps sont dans la commande. « Répondre à tous » n’est jamais préparé.
+- **Pas prêt, pas refusé.** Au moindre écart, ou si la commande est introuvable : la question est posée quand même, un `hint` dit
+  pourquoi, et l’agent agit après l’accord, comme avant.
+- **L’agent propose toujours par une question.** Un message à écrire, préparer, montrer ou proposer n’est pas un ordre d’envoi : la
+  consigne demande `ask_user`, même si le texte est aussi dans le fil. Essai du 2026-12-23 avec de vrais agents et un faux
+  programme d’envoi (`tests_envoi_reel.rs`), actions préparées : Claude Sonnet 3 sur 3, OpenCode Big Pickle 6 sur 6 et DeepSeek
+  Flash 2 sur 3, Claude Haiku 1 sur 6 (il écrit le mail dans le fil et s’arrête là). Codex reste à essayer.
+- **Ce qu’Alfred ne compare pas** : le contenu d’une pièce jointe, et un changement du fichier après la proposition ; un mot isolé
+  derrière une option qu’il ne connaît pas (identifiant du message auquel on répond, compte, format, priorité) ; ce que le
+  programme ajoute lui-même (signature, expéditeur par défaut, citation, mise en forme) ; ce qu’un script gardé fait de `input.shown`.
+  Pour un script, seuls ses ajouts dans `input` sont comparés.
+- **Sous Windows**, l’action n’est pas préparée quand le poste abîmerait le texte : un argument sur plusieurs lignes, ou de plus de
+  7 500 caractères, pour une commande `.cmd` ; des accents lus par PowerShell (l’entrée standard, et le fichier du corps pour
+  PowerShell 5.1). Un `.exe`, un `.cmd` avec `{{bodyFile}}` ou `stdin`, et Python passent.
 - **Une seule fois.** Le lancement s’inscrit dans la base (`pill.prepared`) avant de partir. Double accord, rechargement ou
   relance d’Alfred : rien ne repart.
 - **Dit vrai.** Fait : « Envoyé à Paul », et le fil de l’agent garde l’accord et le résultat, sans tour. Échoué : l’erreur en
