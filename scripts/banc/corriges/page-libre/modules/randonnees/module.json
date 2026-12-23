@@ -1,0 +1,33 @@
+{
+  "id": "randonnees",
+  "name": "Randonnées",
+  "version": "0.1.0",
+  "description": "Mes sorties en montagne, faites et prévues.",
+  "sections": [
+    {
+      "id": "principal",
+      "label": "Randonnées",
+      "icon": "mountain",
+      "color": "green"
+    }
+  ],
+  "pages": [
+    {
+      "id": "apropos",
+      "title": "À propos",
+      "description": "Ce que contient le module.",
+      "placement": {
+        "kind": "tab",
+        "section": "principal"
+      }
+    },
+    {
+      "id": "bilan",
+      "title": "Bilan",
+      "placement": {
+        "kind": "tab",
+        "section": "principal"
+      }
+    }
+  ]
+}

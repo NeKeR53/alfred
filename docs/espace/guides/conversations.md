@@ -9,7 +9,7 @@ Une conversation lancée par `ai.startAgent` porte la consigne d’une page, pas
 - **espace de travail** (par défaut) : tu lis, écris et lances tes commandes dans ce dossier, sans demander ; tout ce qui en sortirait est refusé. N’insiste pas après un refus : dis dans ta réponse ce qu’il t’aurait fallu.
 - **complet** : tu agis sans aucune demande d’autorisation. Reste quand même dans ce que la consigne demande.
 
-Elle n’a que `check`, `db_schema`, `db_query`, `wait_for_event` et `cancel_wait`, limités au module de la page, et Code Mode (`alfred api`, `alfred run`) pour les lectures du module et les fonctions que la page t’offre. Certaines ont des **entrées imposées** par la page : elles n’apparaissent pas dans leur type et tu ne peux pas les changer. Si la consigne demande autre chose (toucher à un autre module, à la structure de l’espace), ne le fais pas et dis-le dans ta réponse.
+Elle n’a que `check`, `db_schema`, `db_query`, `wait_for_event` et `cancel_wait`, limités au module de la page, et `alfred api`, `alfred run` pour les lectures du module et les fonctions que la page t’offre. Certaines ont des **entrées imposées** par la page : elles n’apparaissent pas dans leur type et tu ne peux pas les changer. Si la consigne demande autre chose (toucher à un autre module, à la structure de l’espace), ne le fais pas et dis-le dans ta réponse.
 
 ## Conversation d’une page
 

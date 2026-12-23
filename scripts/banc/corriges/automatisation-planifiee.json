@@ -1,0 +1,6 @@
+[
+  {
+    "argv": ["create_automation", "--json", "-"],
+    "entree": "{\"name\": \"Tâches en retard\", \"trigger\": {\"kind\": \"cron\", \"cron\": \"0 8 * * 1-5\"}, \"action\": {\"kind\": \"steps\", \"steps\": [{\"function\": \"taches/compter-retards\"}, {\"capability\": \"shell.notify\", \"input\": {\"title\": \"Tâches en retard\", \"description\": \"$prev.nombre\"}}]}}"
+  }
+]

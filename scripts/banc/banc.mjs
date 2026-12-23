@@ -27,6 +27,8 @@ const { values: options } = parseArgs({
     modele: { type: "string", default: "qwen4-35b-a3b" },
     /** Dossier des deux binaires (`coeur`, `alfred`) ; voir README. */
     binaires: { type: "string", default: join(CACHE, "binaires") },
+    /** Joue les réponses justes de `corriges/` au lieu du modèle : c’est le juge qu’on vérifie. */
+    corriges: { type: "boolean", default: false },
     minutes: { type: "string", default: "25" },
     /** Code dont l’interface est servie : ce dépôt, ou une copie figée. */
     code: { type: "string", default: resolve(ICI, "../..") },
@@ -142,6 +144,22 @@ const arreter = async () => {
   await Promise.all(Object.keys(etat.loaded).map((id) => etat.stop(id).catch(() => undefined)));
 };
 
+/** Pose le corrigé : des fichiers dans l’espace, puis des commandes `alfred`. */
+async function corriger(demande, coeur, service) {
+  const fichiers = join(ICI, "corriges", demande.id);
+  if (existsSync(fichiers)) cpSync(fichiers, coeur.espace, { recursive: true });
+  const commandes = `${fichiers}.json`;
+  let entry;
+  if (existsSync(commandes))
+    for (const { argv, entree } of JSON.parse(readFileSync(commandes, "utf8"))) {
+      // `{{adresse}}` et `{{cle}}` : le service de l’essai ; `{{entry}}` : l’entrée du coffre rendue juste avant.
+      const rempli = entree?.replace(/\{\{(\w+)\}\}/g, (_, nom) => ({ ...service, entry })[nom]);
+      const rendu = await coeur.cli(argv, rempli);
+      entry = rendu?.entry ?? entry;
+    }
+  if (existsSync(fichiers)) console.log(JSON.stringify(await coeur.cli(["check"])).slice(0, 700));
+}
+
 /** L’agent s’est arrêté pour demander : la demande d’origine disait de ne rien demander, l’utilisateur le confirme. */
 const interroge = (texte) =>
   /\?\s*(```\s*)?$|alfred-question|souhaitez-vous|voulez-vous/i.test(texte.trim().slice(-700));
@@ -166,10 +184,12 @@ async function essai({ demande, numero, garde, navigateur, relais, modele, binai
   try {
     const texte = typeof demande.texte === "function" ? demande.texte(guichet.service) : demande.texte;
     const id = await onglet.evaluer(preparer, { modele: `banc/${modele.nom}`, agent: demande.agent });
-    await onglet.evaluer(envoyer, id, texte);
+    // `check` lance les tests des fonctions dans l’interface : il attend qu’elle soit ouverte.
+    if (options.corriges) await corriger(demande, coeur, guichet?.service);
+    if (!options.corriges) await onglet.evaluer(envoyer, id, texte);
     await pause(1500);
     let calme = 0;
-    while (true) {
+    while (!options.corriges) {
       await pause(1000);
       etat = await onglet.evaluer(suivre, id);
       if (Date.now() - debut - attendu() > LIMITE) {
@@ -214,7 +234,7 @@ async function essai({ demande, numero, garde, navigateur, relais, modele, binai
     requete.outils.some(
       (appel) =>
         /^(write|edit|apply_patch|patch)$/.test(appel.nom) ||
-        /alfred (roster|automations?|agents?)[_ ]/.test(appel.arguments),
+        /alfred (propose_agent|create_automation|declare_function|declare_client)/.test(appel.arguments),
     ),
   );
   const resultat = {
@@ -295,7 +315,9 @@ const vite = await createServer({
 await vite.listen();
 const portVite = vite.httpServer.address().port;
 const navigateur = await lancerNavigateur(join(CACHE, "chrome", options.etiquette), portVite);
-const modele = await lancerModele(options.modele);
+const modele = options.corriges
+  ? { nom: "corriges", contexte: 8192, fermer: () => undefined }
+  : await lancerModele(options.modele);
 const relais = await lancerRelais(modele.adresse);
 const finir = async () => {
   relais.fermer();

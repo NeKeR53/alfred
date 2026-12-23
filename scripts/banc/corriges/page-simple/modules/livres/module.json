@@ -1,0 +1,8 @@
+{
+  "id": "livres",
+  "name": "Livres",
+  "version": "0.1.0",
+  "description": "Les livres lus, avec une note.",
+  "sections": [{ "id": "principal", "label": "Livres", "icon": "book-open", "color": "steel" }],
+  "pages": [{ "id": "livres", "title": "Livres", "placement": { "kind": "tab", "section": "principal" } }]
+}

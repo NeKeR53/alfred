@@ -1,0 +1,1 @@
+CREATE TABLE livres_livres (id TEXT PRIMARY KEY, titre TEXT NOT NULL, auteur TEXT NOT NULL, note INTEGER NOT NULL);

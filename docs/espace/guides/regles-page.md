@@ -4,7 +4,7 @@ Condensé de DESIGN.md, SDK.md (1 à 3), PLACEMENT.md et `page.md`, pour une pag
 
 ## Composer une page
 
-Avant d'écrire : remplis chaque zone de la coquille avec les éléments de son catalogue (liste ci-dessous ; détail dans PLACEMENT.md, section 2), puis `alfred layout_plan` (objet principal, éléments secondaires, `zones` avec les `id` du catalogue, panneau de droite et sa raison, recette, composants). Un élément hors de sa zone est refusé.
+Avant d'écrire : choisis l'objet principal, puis dis-le par `alfred layout_plan --page <module/page> --main "…" --recipe "…"`. Chaque chose a sa zone (liste ci-dessous ; détail dans PLACEMENT.md, section 2). `--zones` vérifie en plus que chaque élément est dans la sienne.
 
 <!-- coquille:court:début (généré par scripts/gen-coquille.mjs depuis docs/espace/coquille.json : ne pas modifier à la main) -->
 - Menu : Un nouveau domaine de travail que l’utilisateur rouvrira (`entree-menu`) ; Aller d’un clic à quelques objets suivis, toujours les mêmes (`sous-entrees`) ; Retrouver sous son nom une notion créée par l’utilisateur, et ses éléments (`section-menu`) ; Montrer ce qui attend l’utilisateur (`compteur`). Jamais : une vue d’un domaine (un onglet fixe), un élément de liste à parcourir, un réglage, du contenu de travail.
@@ -40,7 +40,7 @@ Avant d'écrire : remplis chaque zone de la coquille avec les éléments de son 
   - aucun : rien ne sert à côté du contenu (lecture, formulaire, tableau de bord sans élément à choisir).
   Hors `detail`, le panneau s'affiche sans sélection. Plan : `--panel <usage ou none> --panel-reason "…"`.
 - Actions sur l'objet → `actions` du gabarit, une seule `primary` : à droite du bandeau gris ; Actualiser (`kind: "refresh"`) monte seul dans la barre du haut.
-- Recette par archétype : collection → `ListDetail` ou `Catalog` ; synthèse → `aucune (raison)` avec `Table` et `Chart` ; suivi → `ListDetail` ; file à traiter → `TriageQueue` ; articles → `KnowledgeBase` ; objet produit et son assistant (présentation, rapport, HTML) → `Atelier`.
+- Recette par archétype : collection → `ListDetail` ou `Catalog` ; synthèse → `aucune (ta composition)` avec les formes qui expliquent (`Chart`, `BarList`, `Breakdown`, `UnitGrid`, `DateScale`, `Table`) ; suivi → `ListDetail` ; file à traiter → `TriageQueue` ; articles → `KnowledgeBase` ; objet produit et son assistant (présentation, rapport, HTML) → `Atelier`.
 - Un objet et son assistant = un seul usage, une seule page.
 - Composant absent (`missing`) : une phrase à l'utilisateur, puis le plus proche (`closest`).
 
@@ -59,7 +59,7 @@ Aucun choix par défaut. La demande ne tranche pas : demande.
 ## Où va la page
 
 - « Dans les réglages », « dans les settings », « dans les paramètres » = les Réglages d'Alfred : `alfred place_page "<titre>" --placement '{"kind":"settings"}' --module <module>`. `module` est une option de `place_page`, pas un champ de `placement`.
-- Une maquette n'a pas de place : `alfred mockup` la montre dans la conversation, sans module ni entrée du menu. `place_page` est refusé avant l'accord de l'utilisateur.
+- Une maquette n'a pas de place : `alfred mockup` la montre dans la conversation, sans module ni entrée du menu. `place_page` vient après l'accord de l'utilisateur, ou tout de suite s'il dit de faire au mieux.
 - Nouveau domaine de travail : nouvelle entrée du menu, `{"kind":"menu","label":"…","icon":"…"}`. C'est le défaut quand l'utilisateur dit « page ».
 - Autre vue d'une section existante, ou l'utilisateur dit « onglet » : `{"kind":"tab","section":"module/section"}`.
 - Ce qui sert à côté du contenu : panneau de droite, `{"kind":"panel","page":"module/page","role":"<usage>"}` (`detail`, `assistant`, `tools`, `preview`, `activity`). `detail` seulement si la page publie une sélection.

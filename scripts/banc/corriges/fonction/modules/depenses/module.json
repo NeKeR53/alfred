@@ -1,0 +1,67 @@
+{
+  "id": "depenses",
+  "name": "Dépenses",
+  "version": "0.1.0",
+  "description": "Dépenses de la maison, par catégorie.",
+  "sections": [
+    {
+      "id": "principal",
+      "label": "Dépenses",
+      "icon": "wallet",
+      "color": "yellow"
+    }
+  ],
+  "pages": [
+    {
+      "id": "apropos",
+      "title": "À propos",
+      "description": "Ce que contient le module.",
+      "placement": {
+        "kind": "tab",
+        "section": "principal"
+      }
+    }
+  ],
+  "functions": [
+    {
+      "id": "totaux-par-categorie",
+      "description": "Totaux d’un mois par catégorie.",
+      "effect": "read",
+      "input": {
+        "type": "object",
+        "required": ["mois"],
+        "properties": {
+          "mois": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["categorie", "total"],
+          "properties": {
+            "categorie": {
+              "type": "string"
+            },
+            "total": {
+              "type": "number"
+            }
+          }
+        }
+      },
+      "tests": [
+        {
+          "name": "Octobre",
+          "input": {
+            "mois": "2026-10"
+          },
+          "expect": {
+            "schema": true
+          }
+        }
+      ]
+    }
+  ]
+}

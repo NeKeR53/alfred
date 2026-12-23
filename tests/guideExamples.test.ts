@@ -31,6 +31,14 @@ function examples() {
       files.set(announced && !files.has(path) ? path : apart, { code, from });
     }
   }
+  // Les pages d’exemple (`alfred guide exemple <nom>`) sont des fichiers entiers.
+  for (const name of readdirSync(`${root}/docs/espace/exemples`)) {
+    const from = `docs/espace/exemples/${name}`;
+    files.set(`${root}/.guides/exemples/modules/essai/pages/${name}`, {
+      code: readFileSync(`${root}/${from}`, "utf8"),
+      from,
+    });
+  }
   return files;
 }
 

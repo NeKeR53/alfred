@@ -27,6 +27,7 @@ mod tool_accounts;
 mod code_mode;
 mod code_mode_skills;
 mod commands;
+mod composants;
 mod composer;
 mod consents;
 mod compute_worker;

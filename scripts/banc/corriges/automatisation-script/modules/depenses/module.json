@@ -1,0 +1,53 @@
+{
+  "id": "depenses",
+  "name": "Dépenses",
+  "version": "0.1.0",
+  "description": "Dépenses de la maison, par catégorie.",
+  "sections": [
+    {
+      "id": "principal",
+      "label": "Dépenses",
+      "icon": "wallet",
+      "color": "yellow"
+    }
+  ],
+  "pages": [
+    {
+      "id": "apropos",
+      "title": "À propos",
+      "description": "Ce que contient le module.",
+      "placement": {
+        "kind": "tab",
+        "section": "principal"
+      }
+    }
+  ],
+  "functions": [
+    {
+      "id": "surveiller-le-mois",
+      "description": "Prévient si les dépenses du mois dépassent 500 €.",
+      "effect": "write",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number"
+          }
+        }
+      },
+      "tests": [
+        {
+          "name": "Rend le total",
+          "input": {},
+          "expect": {
+            "has": ["total"]
+          }
+        }
+      ]
+    }
+  ]
+}

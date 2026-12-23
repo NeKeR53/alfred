@@ -18,7 +18,7 @@ pub mod unattended;
 pub mod watches;
 pub mod window;
 #[cfg(test)]
-mod banc_construction;
+mod tests_banc_construction;
 #[cfg(test)]
 mod tests_codex;
 #[cfg(test)]

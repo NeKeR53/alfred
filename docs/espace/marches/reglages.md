@@ -6,7 +6,7 @@ Une page des Réglages : `Page` sans `width`, des `PageSection`, des `Toggle`, `
 ## Étapes
 
 1. Annonce en 2 à 5 phrases, puis `alfred plan "Placer la page" "Écrire la table et la page" "Vérifier" --current 1`.
-2. Montre la maquette (`alfred mockup`) et attends l’accord (`docs/alfred/PLACEMENT.md`, section 10). Puis place la page dans le module concerné. `--module` est une option, jamais un champ de `placement` :
+2. Montre la maquette (`alfred mockup`) et attends l’accord, sauf si l’utilisateur te dit de faire au mieux. Puis place la page dans le module concerné. `--module` est une option, jamais un champ de `placement` :
    `alfred place_page "Jenkins" --description "Préférences d’affichage des builds" --placement '{"kind":"settings"}' --module jenkins`
 3. Écris la migration d’une table clé-valeur `modules/<module>/migrations/<numéro suivant>_reglages.sql` (les numéros déjà pris : les noms de fichiers du dossier `migrations/`), puis le fichier `file`, d’après l’exemple.
 4. `alfred verify <module/page>` : `check`, capture, console. Corrige ce qu’il signale, puis relance `alfred verify`.

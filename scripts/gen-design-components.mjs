@@ -33,6 +33,13 @@ const FORBIDDEN = new Set(
 const withoutForbidden = (role) =>
   role.replace(/\s*\([^)`]*`(\w+)[^)]*\)/g, (match, name) => (FORBIDDEN.has(name) ? "" : match));
 
+/** Première phrase du rôle, sans renvoi de décision (« (D-173) ») : la fiche et la spec disent le reste. */
+const short = (role) =>
+  role
+    .replace(/\s*\((?:D|AP)-\d+[^)]*\)/g, "")
+    .split(/(?<=[.!?]) (?=[A-ZÀÉ`])/)[0]
+    .trim();
+
 function section(text, title) {
   const start = text.indexOf(`\n## ${title}`);
   if (start < 0) throw new Error(`AI.md : section « ${title} » introuvable`);
@@ -70,10 +77,19 @@ export function readVersion(ai) {
   return /^# socle-ui (\S+)/.exec(ai)?.[1] ?? "?";
 }
 
+/** Composant réservé à la coquille ou refusé par Alfred : une page ne le rend pas. */
+export const isOutOfPages = (name) => SHELL.has(name) || FORBIDDEN.has(name);
+
+/** Ce qu’une page peut rendre, avec son rôle tel que l’agent le lit. */
+export const usableRows = (ai) =>
+  readExports(ai)
+    .filter((row) => !row.names.some(isOutOfPages))
+    .map((row) => ({ ...row, role: withoutForbidden(row.role) }));
+
 export function catalogue(ai) {
   const rows = readExports(ai);
   const version = readVersion(ai);
-  const usable = rows.filter((row) => !row.names.some((name) => SHELL.has(name) || FORBIDDEN.has(name)));
+  const usable = usableRows(ai);
   const forbidden = rows.filter((row) => row.names.some((name) => FORBIDDEN.has(name)));
   const shell = rows.filter((row) => row.names.some((name) => SHELL.has(name)));
   const lines = [
@@ -81,14 +97,9 @@ export function catalogue(ai) {
     "",
     `### Catalogue de socle-ui ${version}`,
     "",
-    "Tous les composants, motifs et gabarits de la version installée, avec leur rôle. Avant d’employer l’un d’eux, lire sa spec : ses options, ce qu’il exclut, son contenu.",
+    "Tous les composants, motifs et gabarits de la version installée, avec leur rôle. `alfred guide <Composant>` donne sa fiche : options, types, exemple. Ce qu’il exclut et son contenu : `docs/alfred/socle/specs/<Composant>.md`.",
     "",
-    "| Composant | Type | Rôle | Spec à lire |",
-    "|---|---|---|---|",
-    ...usable.map(
-      (row) =>
-        `| ${row.names.map((name) => `\`${name}\``).join(", ")} | ${row.kind} | ${withoutForbidden(row.role)} | ${row.spec ? `\`${row.spec}\`` : "—"} |`,
-    ),
+    ...usable.map((row) => `- ${row.names.map((name) => `\`${name}\``).join(", ")} : ${short(row.role)}`),
     "",
     `Réservés à la coquille d’Alfred ou à l’hôte du cadre, jamais rendus par une page : ${shell
       .flatMap((row) => row.names)

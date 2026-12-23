@@ -427,124 +427,122 @@ Composer ces composants dans une `Page`, une `PageSection`, une `PageGrid`, une 
 
 ### Catalogue de socle-ui 8.0.0
 
-Tous les composants, motifs et gabarits de la version installée, avec leur rôle. Avant d’employer l’un d’eux, lire sa spec : ses options, ce qu’il exclut, son contenu.
+Tous les composants, motifs et gabarits de la version installée, avec leur rôle. `alfred guide <Composant>` donne sa fiche : options, types, exemple. Ce qu’il exclut et son contenu : `docs/alfred/socle/specs/<Composant>.md`.
 
-| Composant | Type | Rôle | Spec à lire |
-|---|---|---|---|
-| `Accordion` | Composant | Bloc secondaire repliable, avec un titre toujours visible : « Options avancées » d'un formulaire, détails d'une erreur, éléments repliés d'un panneau (D-321). | `docs/alfred/socle/specs/Accordion.md` |
-| `AgentActivity` | Composant | `ActivityGroup` : le travail de l'agent sur **une seule ligne**, pour 3 actions comme pour 70 (D-741). `AgentActivity` : une action seule, ou un travail confié à un autre agent (`kind="delegate"`, D-444). `ActivityGroup exchange` : un échange direct entre deux agents (D-446). | `docs/alfred/socle/specs/AgentActivity.md` |
-| `ActivityVisual` | Composant | Ce qu'une action de l'agent a donné, dessiné sous sa ligne, dans la conversation (D-743). | `docs/alfred/socle/specs/ActivityVisual.md` |
-| `AgentMessage` | Composant | Montre, dans le relevé d'une conversation, un message échangé entre deux agents : qui écrit, à qui, de quelle nature ; le texte se lit au dépli (D-445). | `docs/alfred/socle/specs/AgentMessage.md` |
-| `AgentReport` | Composant | Montre le compte rendu d'un agent à qui du travail a été confié : une ligne repliée avec le statut, le détail au dépli (D-447). `AgentReportBatch` réunit les comptes rendus remis ensemble. | `docs/alfred/socle/specs/AgentReport.md` |
-| `WorkStatus` | Composant | L'agent travaille sans action en cours : il réfléchit, il écrit, il attend (D-740). | `docs/alfred/socle/specs/WorkStatus.md` |
-| `WorkSummary` | Composant | Travail d'un tour fini, avec les messages écrits entre les actions, sur une ligne (D-741). La réponse de l'agent reste visible, dehors. | `docs/alfred/socle/specs/WorkSummary.md` |
-| `Alert` | Composant | `Alert` est un encart de message dans le contenu, au-dessus de ce qu'il concerne : un stock bas sur une fiche, une synchronisation impossible au-dessus d'une liste, une adresse vérifiée sous un formulaire. Il dit aussi un état durable de la page ou de l'app (lecture seule, hors ligne, données d'exemple), en tête du contenu : la barre du haut n'en affiche plus (D-253). | `docs/alfred/socle/specs/Alert.md` |
-| `ArtifactPreview` | Composant | Afficher un document HTML **produit par l'app** (une présentation générée par un agent, un rapport, une page à publier) : isolé dans une iframe, page par page quand il est découpé en slides, avec la navigation, le plein écran et les actions de l'app (Publier, Exporter) dans sa barre. | `docs/alfred/socle/specs/ArtifactPreview.md` |
-| `AttachmentChip` | Composant | Pièce jointe d'un message, avant l'envoi : une image, un fichier, ou un long texte collé. On la voit, on l'ouvre (texte), on la retire. | `docs/alfred/socle/specs/AttachmentChip.md` |
-| `Avatar` | Composant | Représenter une personne (ou un compte) par son image ou ses initiales, à côté de son nom. | `docs/alfred/socle/specs/Avatar.md` |
-| `BackgroundTasks` | Composant | Tâches qui durent, lancées par un agent ou par l'app : une commande en arrière-plan (un serveur), un sous-agent, un script long. On voit ce qui tourne, depuis quand, et on l'arrête ; puis combien de tâches sont finies, et combien ont échoué (D-401). | `docs/alfred/socle/specs/BackgroundTasks.md` |
-| `Badge` | Composant | Montrer l'état d'un élément : « Terminé », « En retard », « À venir ». `Badge` montre un point et un libellé ; `BadgeDot` montre le point seul, nommé, quand le libellé ne tient pas. | `docs/alfred/socle/specs/Badge.md` |
-| `BarList` | Composant | Compare des éléments par une valeur : clients par chiffre d'affaires, pages par nombre de vues. | `docs/alfred/socle/specs/BarList.md` |
-| `Breakdown` | Composant | Montre ce qui compose un total : un devis, un budget, un espace disque. | `docs/alfred/socle/specs/Breakdown.md` |
-| `BulletList` | Composant | Une liste à puces en texte courant : des éléments d'une fiche, d'une modale. | `docs/alfred/socle/specs/BulletList.md` |
-| `Button` | Composant | Bouton avec un libellé, et une icône facultative. Il déclenche une action : envoyer un formulaire, confirmer, annuler, réessayer, exporter. | `docs/alfred/socle/specs/Button.md` |
-| `Chart` | Composant | `Chart` dessine un graphique simple aux tokens du socle : des barres pour comparer des quantités, des lignes pour suivre une évolution. `Sparkline` dessine la petite courbe d'un chiffre clé, sans axe. | `docs/alfred/socle/specs/Chart.md` |
-| `ChatComposer` | Composant | Zone de saisie d'un chat avec un agent : écrire un message, citer des ressources (`@fichier`, `/commande`), joindre des fichiers, mettre un message en file pendant une réponse, arrêter l'agent. | `docs/alfred/socle/specs/ChatComposer.md` |
-| `ChatOptions` | Composant | Rangée de réglages sous `ChatComposer` : à gauche où l'agent travaille (dossier, branche), à droite comment (modèle, réflexion, permission) (D-746). | `docs/alfred/socle/specs/ChatOptions.md` |
-| `ChatDock` | Composant | La saisie d'une conversation, et ce qui est posé dessus : le plan de l'agent, les messages en attente, sa question. Un seul tenant (D-742). | `docs/alfred/socle/specs/ChatDock.md` |
-| `ChatTranscript` | Composant | Zone défilante d'une conversation avec un agent : colonne centrée de 720 px qui reçoit les messages (`ChatMessage`) et le travail de l'agent (`ActivityGroup`, `WorkStatus`, `WorkSummary`). Elle suit la réponse en cours tant que l'utilisateur est en bas (D-375). Elle reçoit tout le fil et ne monte que les éléments à l'écran et à ses abords : une conversation de plusieurs centaines d'échanges s'ouvre aussi vite qu'une courte et se remonte jusqu'au début sans bouton ni saut (D-697). | `docs/alfred/socle/specs/ChatTranscript.md` |
-| `ChatMessage` | Composant | Un message d'une conversation dans `ChatTranscript` : la bulle de l'utilisateur ou la réponse de l'assistant, avec ses pièces jointes et ses actions (D-375). | `docs/alfred/socle/specs/ChatMessage.md` |
-| `MessageActions` | Composant | Barre d'actions d'un `ChatMessage` : Copier par défaut, puis Citer, Relancer, Repartir d'ici, Modifier, Envoyer maintenant et Retirer si l'app les fournit (D-375, D-442). | `docs/alfred/socle/specs/MessageActions.md` |
-| `Checkbox` | Composant | `Checkbox` : une valeur oui/non qui fait partie d'un formulaire qu'on envoie, ou une acceptation (« J'ai lu les conditions »). `CheckboxGroup` : plusieurs choix indépendants dans une liste courte, sous un libellé commun. | `docs/alfred/socle/specs/Checkbox.md` |
-| `ChoicePrompt` | Composant | Posé sur la saisie quand l'agent attend une réponse : une question ou une autorisation (D-377). Un ou deux choix courts tiennent sur une ligne (D-745). | `docs/alfred/socle/specs/ChoicePrompt.md` |
-| `Code` | Composant | Texte à chasse fixe : identifiant, chemin, commande, valeur technique (`Code`), ou extrait sur plusieurs lignes (`Code block`). | `docs/alfred/socle/specs/Code.md` |
-| `CodeField` | Composant | `CodeField` saisit un code à usage unique de 4 à 8 caractères : code reçu par SMS ou par e-mail, code d'une application d'authentification. | `docs/alfred/socle/specs/CodeField.md` |
-| `ColorPicker` | Composant | `ColorPicker` choisit une couleur dans un nuancier prédéfini : la couleur d'une étiquette, d'un projet, d'une catégorie d'agenda. | `docs/alfred/socle/specs/ColorPicker.md` |
-| `ComboBox` | Composant | Champ de formulaire qui propose une liste de choix pendant la saisie. On choisit un élément (choix simple) ou plusieurs (choix multiple, en étiquettes), dans une liste connue ou chargée par une API (D-140). La valeur choisie (un id, ou une liste d'ids) est enregistrée avec le formulaire. | `docs/alfred/socle/specs/ComboBox.md` |
-| `CommandPalette` | Composant | Aller vite à une action ou à un objet en tapant quelques lettres, de n'importe où dans l'app (Mod+K). | `docs/alfred/socle/specs/CommandPalette.md` |
-| `Companion` | Composant | L'assistant vit **près de l'heure** : une icône du système, et autour d'elle, dans une fenêtre transparente, tout ce qu'il dit, demande et montre. Au repos, seule l'icône reste. L'app dessine l'icône du système ; `Companion` dessine le reste. Remplace `FloatingWindow`, `FloatingDock` et leurs voisins dans une app qui a une icône près de l'heure. | `docs/alfred/socle/specs/Companion.md` |
-| `DataGrid` | Composant | Saisir et corriger des données en masse, comme dans un tableur : case active, plage, saisie dans la case, copier-coller avec un tableur, cases à cocher, annulation. | `docs/alfred/socle/specs/DataGrid.md` |
-| `DatePicker` | Composant | `DatePicker` saisit une date : une échéance, une date de livraison, une date de naissance ; ou une date et une heure (`granularity="minute"`, D-483) : le début d'une intervention. `DateRangePicker` saisit une période : du 3 au 24 novembre. | `docs/alfred/socle/specs/DatePicker.md` |
-| `DateScale` | Composant | Montre où l'on en est entre deux dates : la validité d'un devis, une période d'essai. | `docs/alfred/socle/specs/DateScale.md` |
-| `DecisionList` | Composant | Montre ce qui attend une réponse, et la prend sur place : un devis à relancer, une demande à accepter. | `docs/alfred/socle/specs/DecisionList.md` |
-| `DescriptionList` | Composant | Des paires libellé et valeur hors du panneau de détail : le détail d'une automatisation dans une modale. | `docs/alfred/socle/specs/DescriptionList.md` |
-| `DiffView` | Composant | Différences entre deux versions d'un texte (code, Markdown, configuration), ou lecture d'un diff unifié (`git diff`, `diff -u`). `DiffStat` montre seul les compteurs « +12 −3 » (D-290). | `docs/alfred/socle/specs/DiffView.md` |
-| `DocumentViewer` | Composant | Montrer l'aperçu d'un document dans une page : PDF (dessiné par pdf.js), image (D-310), document Word (.docx), présentation PowerPoint (.pptx) ou classeur (.xlsx, .ods), dessinés par le moteur `socle-ui/office` (D-645). | `docs/alfred/socle/specs/DocumentViewer.md` |
-| `DragHandle` | Composant | Poignée qui déplace un élément dans une vue que l'app dessine : une carte d'un tableau en colonnes, une ligne d'une liste ordonnée par l'app. On la glisse à la souris ou au doigt, ou on la saisit au clavier. Socle ne déplace rien : l'app suit le pointeur, choisit la place et enregistre ; la poignée porte l'apparence, le clavier et les annonces (D-492). | `docs/alfred/socle/specs/DragHandle.md` |
-| `DropdownMenu` | Composant | Liste d'actions ou de choix qui s'ouvre depuis un bouton : « … » d'un élément, « Plus d'actions », menu du compte, liste « Toutes les vues ». Il s'ouvre aussi au clic droit sur une zone (menu contextuel), au point du clic (D-327). | `docs/alfred/socle/specs/DropdownMenu.md` |
-| `EmptyState` | Composant | Dire qu'une zone est vide et proposer la suite : zone `empty` de ListPage (aucune donnée), panneau sans élément. | `docs/alfred/socle/specs/EmptyState.md` |
-| `ErrorBoundary` | Composant | Garder la page debout quand un de ses blocs plante au rendu : le bloc est remplacé par une alerte « Réessayer », le reste de la page continue. | `docs/alfred/socle/specs/ErrorBoundary.md` |
-| `EventTimeline` | Composant | `EventTimeline` montre ce qui s'est passé sur une période : une ligne par source (tickets, pipelines, demandes de fusion, déploiements), un point par événement, placé à sa date. On voit d'un coup d'œil quand les choses arrivent ensemble ; on choisit un point pour lire son détail. | `docs/alfred/socle/specs/EventTimeline.md` |
-| `Fieldset` | Composant | Regroupe des champs différents qui forment un tout, sous une légende : une adresse (rue, code postal, ville), une période (début, fin). | `docs/alfred/socle/specs/Fieldset.md` |
-| `FileThumbnail` | Composant | Un fichier produit par un agent ou par l'app, en vignette. Le même objet à deux endroits : dans le fil d'une conversation, à droite du texte qui l'annonce, et dans le suivi (`ActivityPanel`). | `docs/alfred/socle/specs/FileThumbnail.md` |
-| `FileUpload` | Composant | `FileUpload` ajoute des fichiers à un formulaire ou à un élément : par glisser-déposer ou par le bouton. Il vérifie le type et la taille avant de transmettre les fichiers à l'app. Il n'envoie rien : l'app envoie et rend l'état de chaque fichier (D-357). | `docs/alfred/socle/specs/FileUpload.md` |
-| `FloatingPill` | Composant | Un assistant parle à l'utilisateur **hors de la fenêtre de l'app** : une pastille posée au bas de l'écran, dans une fenêtre transparente sans bordure, toujours au premier plan (D-684). `FloatingPill` est la capsule d'une ligne : écoute, saisie, réflexion, parole, fait, demande. Pendant une conversation à la voix qui dure, l'écoute, la réflexion et la parole portent leurs actions (« Terminer ») (D-694). `FloatingCard` est la carte de question qui sort de la pastille et grandit vers le haut (D-685) ; elle peut porter un texte préparé sous la question, une réponse à dire par exemple (D-695). L'état `activity` montre une activité en arrière-plan sur deux lignes courtes, avec ses actions (D-690, D-707). `FloatingAgents` est l'étage du haut : un avatar par agent, avec un anneau qui tourne quand il travaille (D-709). Quand l'utilisateur parle à l'assistant, l'activité de l'assistant y monte : rien n'est jamais masqué (D-707). `FloatingTasks` montre les tâches en cours d'un agent, au clic sur son avatar (D-709). | `docs/alfred/socle/specs/FloatingPill.md` |
-| `FormattedValue` | Composant | Afficher une valeur de donnée d'après son **type** : texte, nombre, montant, date, statut, lien… Le type fixe le format de la langue, l'alignement, la largeur de colonne et le tri. L'app ne formate rien elle-même : elle déclare le type. | `docs/alfred/socle/specs/FormattedValue.md` |
-| `FrameView` | Composant | Montrer une page servie dans une iframe, qui remplit sa zone, avec des calques de l'hôte posés sur elle ; et, côté page servie, `FrameDocument` qui lui donne toute la hauteur de l'iframe. | `docs/alfred/socle/specs/FrameView.md` |
-| `Highlight` | Composant | Montrer les termes recherchés dans un texte libre (résultat de recherche, aperçu, nom dans une carte), avec le même rendu que les tableaux et les listes. | `docs/alfred/socle/specs/Highlight.md` |
-| `HtmlContent` | Composant | Afficher sans risque un HTML reçu de l'extérieur : corps d'un courriel, page enregistrée, description riche d'un service (D-317). | `docs/alfred/socle/specs/HtmlContent.md` |
-| `IconButton` | Composant | Bouton qui ne montre qu'une icône. Il sert aux actions fréquentes et connues : barre supérieure, actions d'une ligne, pied de sidebar, en-tête du panneau de détail. | `docs/alfred/socle/specs/IconButton.md` |
-| `IconPicker` | Composant | `IconPicker` choisit une icône dans une grille de vignettes ; `HuePicker` choisit une teinte d'identité (`--hue-*`). Ils servent à l'apparence d'un objet : l'icône et la couleur d'un produit, l'icône d'une commande ou d'un environnement. | `docs/alfred/socle/specs/IconPicker.md` |
-| `ImageThumbnail` | Composant | Montrer une image qu'on consulte (envoyée, citée, produite, capturée) en vignette ; un clic l'affiche en grand, seule (D-383, D-614). `ImageGallery` range plusieurs vignettes en groupes. `ImageViewerScope` fait de toutes les images d'une zone (le fil d'une conversation) une seule suite à parcourir avec ← →. | `docs/alfred/socle/specs/ImageThumbnail.md` |
-| `InlineEdit` | Composant | Texte modifiable sur place : le titre d'un élément, une valeur du panneau de détail (layout-rules : « propriétés modifiables sur place »), le nom d'une liste ou d'une vue. | `docs/alfred/socle/specs/InlineEdit.md` |
-| `Link` | Composant | Lien dans un texte, une cellule ou une ligne de détail : aller vers une page, un document, une adresse externe ; ou action secondaire dans une phrase (sans `href`). | `docs/alfred/socle/specs/Link.md` |
-| `List` | Composant | Liste d'éléments qui se lisent un par un : un titre, un sous-titre, une méta. Elle sert dans la zone `list` du gabarit `ListPage` (messages, demandes, tâches, contacts) et remplace le tableau sur mobile (spec de Table). | `docs/alfred/socle/specs/List.md` |
-| `LogViewer` | Composant | Journal en lignes horodatées : build, conteneur, tâche planifiée, service. On le lit, on y cherche, on le filtre par niveau, on le suit en direct et on le copie. Il tient des centaines de milliers de lignes. | `docs/alfred/socle/specs/LogViewer.md` |
-| `Mark` | Composant | Surligner, dans un texte, un passage repris d'une source : une date tirée d'un compte rendu, une phrase reprise d'un ticket, dans un contenu préparé par un agent (D-686). | `docs/alfred/socle/specs/Mark.md` |
-| `MentionInput` | Composant | Champ de texte multiligne où l'on cite des ressources de l'app par un caractère : `@` pour un fichier, `/` pour une commande, `#` pour un ticket. Chaque ressource choisie devient une pastille non éditable, à sa place dans le texte. | `docs/alfred/socle/specs/MentionInput.md` |
-| `MessageQueue` | Composant | Messages écrits pendant une réponse, qui partiront à leur tour. Posés sur la saisie, sous le plan (D-744). | `docs/alfred/socle/specs/MessageQueue.md` |
-| `Modal` | Composant | `Modal` ouvre une fenêtre secondaire, bloquante, posée sur l'app : un formulaire court (créer, renommer), un aperçu à vérifier, un espace à part comme les Réglages (D-015). AppShell y renvoie pour toute fenêtre secondaire de dialogue ; une fenêtre détachée qui montre une page entière avec sa navigation prend AppShell (D-490). | `docs/alfred/socle/specs/Modal.md` |
-| `NodeDiagram` | Composant | `NodeDiagram` dessine un schéma de blocs reliés par des flèches : vue C4 (contexte, conteneurs, composants), flux entre systèmes, dépendances. L'app place les blocs et trace les flèches ; le composant les dessine, zoome, et rend les blocs et les flèches cliquables, déplaçables et reliables. | `docs/alfred/socle/specs/NodeDiagram.md` |
-| `NumberField` | Composant | Champ de saisie d'un nombre : une quantité, un prix, un pourcentage, une durée en heures. | `docs/alfred/socle/specs/NumberField.md` |
-| `OffscreenStage` | Composant | Rendre des vues à une taille fixe pour les capturer ou les mesurer, sans qu'elles se voient ni se focalisent. | `docs/alfred/socle/specs/OffscreenStage.md` |
-| `Pagination` | Composant | `Pagination` permet d'aller d'une page de résultats à une autre : précédent, numéros, suivant. `ListPage` l'utilise en mode `pages` (D-175, D-359). | `docs/alfred/socle/specs/Pagination.md` |
-| `PlanTracker` | Composant | Plan de l'agent, posé sur la saisie : l'étape en cours sur une ligne ; tout le plan au survol (D-610, D-742). | `docs/alfred/socle/specs/PlanTracker.md` |
-| `Popover` | Composant | Volet flottant ouvert depuis un bouton, sans voile : un contenu court et riche (texte, quelques champs, liste courte) sans quitter la page. Exemples : partager, filtrer, aperçu rapide, réglages rapides. | `docs/alfred/socle/specs/Popover.md` |
-| `ProgressBar` | Composant | Montrer l'avancement d'une tâche (import, envoi) ou la part utilisée d'un quota. | `docs/alfred/socle/specs/ProgressBar.md` |
-| `ProgressIndicator` | Composant | Étapes numérotées d'un parcours guidé, avec leur état : installation, configuration d'un compte, import en plusieurs temps. | `docs/alfred/socle/specs/ProgressIndicator.md` |
-| `RadioButtonGroup` | Composant | Un seul choix parmi 2 à 5 options qu'on veut toutes voir, chacune avec une description courte si besoin. | `docs/alfred/socle/specs/RadioButtonGroup.md` |
-| `RegionPicker` | Composant | Désigner une zone d'une capture de la fenêtre : l'élément à corriger, à signaler, à décrire. | `docs/alfred/socle/specs/RegionPicker.md` |
-| `ScheduleGrid` | Composant | Frise de planning : une colonne de libellés, puis une colonne par jour. L'app pose ses en-têtes de période et de jours, ses lignes (libellé et piste), ses barres de travail, ses jalons et ses repères ; la grille les place et les dessine. | `docs/alfred/socle/specs/ScheduleGrid.md` |
-| `SearchInput` | Composant | Barre de recherche : elle recueille les critères de l'utilisateur (texte en cours, étiquettes) et les transmet à l'app (D-077). L'app s'en sert pour filtrer ou trier un tableau, une liste, souvent par une API. La barre n'affiche ni ne filtre de résultats. | `docs/alfred/socle/specs/SearchInput.md` |
-| `SegmentedControl` | Composant | `SegmentedControl` choisit une option parmi 2 à 4, et l'applique tout de suite : un mode d'affichage (liste, grille), une période (jour, semaine, mois). | `docs/alfred/socle/specs/SegmentedControl.md` |
-| `Select` | Composant | Choix d'une valeur dans une liste fermée et courte (2 à 15 options environ), sans saisie de texte. | `docs/alfred/socle/specs/Select.md` |
-| `Separator` | Composant | Séparer deux groupes d'une même zone par un trait, quand un écart ne suffit pas. | `docs/alfred/socle/specs/Separator.md` |
-| `Skeleton` | Composant | Réserver la place d'un contenu en cours de chargement, avec des formes qui annoncent sa disposition. | `docs/alfred/socle/specs/Skeleton.md` |
-| `Slider` | Composant | `Slider` règle une valeur approximative dans une étendue : un seuil d'alerte, un volume, une opacité, une fourchette de prix. | `docs/alfred/socle/specs/Slider.md` |
-| `SortableList` | Composant | Des lignes au contenu libre (titre, champs, menu) que l'utilisateur range lui-même : les pages d'un module, les onglets d'une page. | `docs/alfred/socle/specs/SortableList.md` |
-| `SourceList` | Composant | `SourceList` montre les sources citées par une réponse : une puce numérotée par source, sous la réponse. Un clic ouvre la source : le document à la bonne page, la page web citée, l'élément de l'app (D-411). | `docs/alfred/socle/specs/SourceList.md` |
-| `Spinner` | Composant | `Spinner` montre une attente courte et locale : une cellule, un panneau, une ligne qui se met à jour. C'est l'indicateur rotatif de `Button` et `SearchInput` (D-081), exposé. | `docs/alfred/socle/specs/Spinner.md` |
-| `SplitButton` | Composant | `SplitButton` lance une action par défaut et propose ses variantes dans un menu : « Enregistrer », puis « Enregistrer sous… » et « Enregistrer et fermer ». | `docs/alfred/socle/specs/SplitButton.md` |
-| `Stack` | Composant | Poser des blocs l'un sous l'autre ou côte à côte, avec un écart de l'échelle Socle, sans classe ni CSS de l'app : colonnes qui remplissent une zone, rangée de boutons, liste de lignes séparées. | `docs/alfred/socle/specs/Stack.md` |
-| `StartPrompt` | Composant | Ouvre une création par une question et quelques réponses toutes prêtes : un nouvel agent, un nouveau projet. | `docs/alfred/socle/specs/StartPrompt.md` |
-| `StateBar` | Composant | Montre comment une collection se répartit entre ses états, et la filtre. Chaque part est large comme son montant ou son nombre. | `docs/alfred/socle/specs/StateBar.md` |
-| `Table` | Composant | Tableau de données : des éléments en lignes, leurs propriétés en colonnes, avec tri et sélection. Il sert dans la zone `list` du gabarit `ListPage` quand on compare plusieurs propriétés d'un élément à l'autre. | `docs/alfred/socle/specs/Table.md` |
-| `Tag` | Composant | `TagGroup` affiche une liste d'étiquettes interactives (`Tag`) : des mots-clés qu'on retire (étiquettes d'un ticket), ou des filtres qu'on choisit (« Urgent », « Client »). | `docs/alfred/socle/specs/Tag.md` |
-| `Terminal` | Composant | Terminal interactif : console d'un conteneur, d'un serveur ou d'un processus local. Il affiche ce que le programme écrit et lui envoie ce que l'utilisateur tape. | `docs/alfred/socle/specs/Terminal.md` |
-| `Text` | Composant | Un texte courant hors gabarit : une phrase d'aide, une valeur, une méta, un titre d'écran sans gabarit. | `docs/alfred/socle/specs/Text.md` |
-| `TextArea` | Composant | Champ de saisie d'un texte libre sur plusieurs lignes : une note, une description, un commentaire. | `docs/alfred/socle/specs/TextArea.md` |
-| `TextInput` | Composant | Champ de saisie d'une ligne de texte libre : un nom, une adresse e-mail, une URL, un numéro de téléphone, un mot de passe. | `docs/alfred/socle/specs/TextInput.md` |
-| `Toggle` | Composant | Interrupteur marche/arrêt pour un réglage qui s'applique tout de suite (D-007, D-137). | `docs/alfred/socle/specs/Toggle.md` |
-| `Tooltip` | Composant | Info-bulle : un court texte qui nomme ou complète un élément au survol ou au focus clavier. Elle sert surtout aux boutons-icônes (`IconButton`) et aux textes tronqués. | `docs/alfred/socle/specs/Tooltip.md` |
-| `TreeView` | Composant | Arbre de nœuds dépliables, dans le contenu d'une page : fichiers et dossiers, chemins, catégories, toute hiérarchie de données. On y explore, on choisit un ou plusieurs nœuds, on agit sur eux. Une ligne par nœud, autant de niveaux que nécessaire. | `docs/alfred/socle/specs/TreeView.md` |
-| `UnitGrid` | Composant | Compte une part d'un tout, un carré par élément : 29 devis acceptés sur 48. | `docs/alfred/socle/specs/UnitGrid.md` |
-| `UsageRing` | Composant | `UsageRing` montre une part utilisée (contexte d'une conversation, quota) dans une petite jauge en anneau. Un clic ouvre le volet des limites, dont l'app donne le contenu, le plus souvent des lignes `UsageMeter`. | `docs/alfred/socle/specs/UsageRing.md` |
-| `VisuallyHidden` | Composant | Un texte pour les lecteurs d'écran seulement : une légende de groupe, une annonce de changement. | `docs/alfred/socle/specs/VisuallyHidden.md` |
-| `WorkSquares` | Composant | Neuf petits carrés qui bougent : un agent travaille. Le mouvement dit ce qu'il fait (D-740). | `docs/alfred/socle/specs/WorkSquares.md` |
-| `ActionBar` | Pattern | Une app décrit ses actions par des données (`Action`). `ActionBar` les dessine selon la zone où elle se trouve : bouton à texte, bouton-icône ou entrée du menu « … ». La page ne choisit aucun bouton. Les gabarits (ListPage, DetailPage, Drawer) s'appuient sur ce modèle. | `docs/alfred/socle/specs/ActionBar.md` |
-| `ActivityPanel` | Pattern | Le suivi, à droite d'une conversation : ce qui tourne, ce qui arrive, ce qui a été produit. Il se lit de haut en bas, de maintenant à plus tard. Il sert un agent, ou un assistant qui suit plusieurs agents. | `docs/alfred/socle/specs/ActivityPanel.md` |
-| `Drawer` | Pattern | Contenu du panneau de détail d'AppShell (D-018) : les propriétés et les réglages de l'élément sélectionné, rangés en sections. Il se place dans la zone droite d'un `Workspace`, seul ou dans un onglet (D-598), ou dans le slot `detail` d'AppShell. | `docs/alfred/socle/specs/Drawer.md` |
-| `ProfilePanel` | Pattern | La fiche d'un interlocuteur : un agent, une personne, un robot. Elle dit qui il est et comment il travaille, et elle se règle là où elle se lit. Elle s'ouvre à la demande, par le bouton de réglage à côté du nom dans la barre du haut (`pageSettings` d'AppShell, D-765). | `docs/alfred/socle/specs/ProfilePanel.md` |
-| `ThemeEditor` | Pattern | Composer un thème d'utilisateur à partir d'un thème prêt (`SOCLE_THEMES`, D-633), avec un aperçu en direct. Se place dans une page de réglages (« Apparence ») ou une modale ; dans un `Modal` `xl`, avec `bodyPadding="standard"` (D-638), pour garder la marge de `lg`. L'app garde le thème, l'enregistre (`serializeTheme`) et l'applique (`SocleProvider theme`). | `docs/alfred/socle/specs/ThemeEditor.md` |
-| `Workspace` | Pattern | Composer une page en **zones** : un centre, une zone à droite, une zone en bas. Chaque zone a un contenu libre, et un en-tête quand il a quelque chose à montrer (onglets ou titre à gauche, actions à droite). L'app, ou son IA, choisit ce qu'elle met où : la conversation au centre et l'aperçu d'un document à droite, des terminaux en bas, une liste au centre et le détail de l'élément choisi à droite. | `docs/alfred/socle/specs/Workspace.md` |
-| `ChatPage` | Gabarit | Gabarit d'une page de chat avec un agent, dans la zone `main` d'AppShell ou dans une fenêtre à part : barre d'outils, relevé (`ChatTranscript`), puis un pied aligné sur la colonne de 720 px du relevé (alertes, plan, messages en attente, question, saisie, options). Il porte la zone de dépôt de fichiers de toute la page (D-382). | `docs/alfred/socle/specs/ChatPage.md` |
-| `DetailPage` | Gabarit | Gabarit de la zone `main` d'AppShell pour un élément ouvert en entier : une demande, une facture, un document. Il montre le contenu principal de l'élément, en sections. | `docs/alfred/socle/specs/DetailPage.md` |
-| `FormPage` | Gabarit | `FormPage` montre un formulaire long, rangé en sections : créer un objet riche, modifier sa fiche, remplir une demande. L'app décrit ses champs par des données ; le gabarit les dessine avec les champs du lot 1 (D-190). | `docs/alfred/socle/specs/FormPage.md` |
-| `ListPage` | Gabarit | Gabarit d'une page qui liste des éléments de même nature : demandes, contacts, factures, fichiers. L'app **décrit** sa page par des données (titre, colonnes typées, filtres, actions) ; le gabarit dessine tout, y compris le chargement, le vide, l'absence de résultat et l'erreur (D-173). Il se place dans la zone `main` d'`AppShell`, ou dans une rubrique pleine de `SettingsPage` (`content` de la rubrique, D-644) quand la liste fait partie des réglages. Là, elle prend la marge des autres rubriques et son titre tombe à la même hauteur ; rien ne touche les bords (D-671). Dans un `Modal` ou un `Drawer`, il garde sa marge. | `docs/alfred/socle/specs/ListPage.md` |
-| `OnboardingPage` | Gabarit | Un écran d'accueil ou de mise en route, avant l'app : une étape à la fois, dans un panneau centré. | `docs/alfred/socle/specs/OnboardingPage.md` |
-| `Page` | Gabarit | Page composée : gabarit libre de la zone `main` d'AppShell, quand aucun autre gabarit ne convient (tableau de bord, éditeur, graphique, synthèse de quelques blocs). Elle pose les zones standard ; l'app y place des composants du socle, sans HTML stylé (D-217). Ses blocs s'empilent, ou se rangent côte à côte dans `PageGrid` pour tenir sur un écran (D-403, D-404). Elle reçoit les fichiers déposés n'importe où sur la page (D-418). | `docs/alfred/socle/specs/Page.md` |
-| `PreviewOverlay` | Gabarit | Montrer un contenu préparé avant d'agir (un courriel, un texte, un ticket), en plein écran, par-dessus tout ce que fait l'utilisateur, dans une fenêtre transparente sans bordure (D-687). Le système floute ce qui est derrière ; une feuille centrée montre le contenu ; la pastille d'action se pose en bas. | `docs/alfred/socle/specs/PreviewOverlay.md` |
-| `WindowFrame` | Gabarit | Cadre d'une fenêtre secondaire de l'app, ouverte sans barre de titre native : un log, une console, un document, un ticket détaché. Le même shell que la fenêtre principale, sans menu de gauche ni onglets (D-620) : la barre de titre (celle d'`AppShell` réduite au titre, D-020, D-422, D-458), un bandeau d'actions facultatif, puis le contenu accolé ; avec un `Workspace`, une zone droite et une zone du bas, affichables ou fixes. | `docs/alfred/socle/specs/WindowFrame.md` |
+- `Accordion` : Bloc secondaire repliable, avec un titre toujours visible : « Options avancées » d'un formulaire, détails d'une erreur, éléments repliés d'un panneau.
+- `AgentActivity` : `ActivityGroup` : le travail de l'agent sur **une seule ligne**, pour 3 actions comme pour 70.
+- `ActivityVisual` : Ce qu'une action de l'agent a donné, dessiné sous sa ligne, dans la conversation.
+- `AgentMessage` : Montre, dans le relevé d'une conversation, un message échangé entre deux agents : qui écrit, à qui, de quelle nature ; le texte se lit au dépli.
+- `AgentReport` : Montre le compte rendu d'un agent à qui du travail a été confié : une ligne repliée avec le statut, le détail au dépli.
+- `WorkStatus` : L'agent travaille sans action en cours : il réfléchit, il écrit, il attend.
+- `WorkSummary` : Travail d'un tour fini, avec les messages écrits entre les actions, sur une ligne.
+- `Alert` : `Alert` est un encart de message dans le contenu, au-dessus de ce qu'il concerne : un stock bas sur une fiche, une synchronisation impossible au-dessus d'une liste, une adresse vérifiée sous un formulaire.
+- `ArtifactPreview` : Afficher un document HTML **produit par l'app** (une présentation générée par un agent, un rapport, une page à publier) : isolé dans une iframe, page par page quand il est découpé en slides, avec la navigation, le plein écran et les actions de l'app (Publier, Exporter) dans sa barre.
+- `AttachmentChip` : Pièce jointe d'un message, avant l'envoi : une image, un fichier, ou un long texte collé.
+- `Avatar` : Représenter une personne (ou un compte) par son image ou ses initiales, à côté de son nom.
+- `BackgroundTasks` : Tâches qui durent, lancées par un agent ou par l'app : une commande en arrière-plan (un serveur), un sous-agent, un script long.
+- `Badge` : Montrer l'état d'un élément : « Terminé », « En retard », « À venir ».
+- `BarList` : Compare des éléments par une valeur : clients par chiffre d'affaires, pages par nombre de vues.
+- `Breakdown` : Montre ce qui compose un total : un devis, un budget, un espace disque.
+- `BulletList` : Une liste à puces en texte courant : des éléments d'une fiche, d'une modale.
+- `Button` : Bouton avec un libellé, et une icône facultative.
+- `Chart` : `Chart` dessine un graphique simple aux tokens du socle : des barres pour comparer des quantités, des lignes pour suivre une évolution.
+- `ChatComposer` : Zone de saisie d'un chat avec un agent : écrire un message, citer des ressources (`@fichier`, `/commande`), joindre des fichiers, mettre un message en file pendant une réponse, arrêter l'agent.
+- `ChatOptions` : Rangée de réglages sous `ChatComposer` : à gauche où l'agent travaille (dossier, branche), à droite comment (modèle, réflexion, permission).
+- `ChatDock` : La saisie d'une conversation, et ce qui est posé dessus : le plan de l'agent, les messages en attente, sa question.
+- `ChatTranscript` : Zone défilante d'une conversation avec un agent : colonne centrée de 720 px qui reçoit les messages (`ChatMessage`) et le travail de l'agent (`ActivityGroup`, `WorkStatus`, `WorkSummary`).
+- `ChatMessage` : Un message d'une conversation dans `ChatTranscript` : la bulle de l'utilisateur ou la réponse de l'assistant, avec ses pièces jointes et ses actions.
+- `MessageActions` : Barre d'actions d'un `ChatMessage` : Copier par défaut, puis Citer, Relancer, Repartir d'ici, Modifier, Envoyer maintenant et Retirer si l'app les fournit.
+- `Checkbox` : `Checkbox` : une valeur oui/non qui fait partie d'un formulaire qu'on envoie, ou une acceptation (« J'ai lu les conditions »).
+- `ChoicePrompt` : Posé sur la saisie quand l'agent attend une réponse : une question ou une autorisation.
+- `Code` : Texte à chasse fixe : identifiant, chemin, commande, valeur technique (`Code`), ou extrait sur plusieurs lignes (`Code block`).
+- `CodeField` : `CodeField` saisit un code à usage unique de 4 à 8 caractères : code reçu par SMS ou par e-mail, code d'une application d'authentification.
+- `ColorPicker` : `ColorPicker` choisit une couleur dans un nuancier prédéfini : la couleur d'une étiquette, d'un projet, d'une catégorie d'agenda.
+- `ComboBox` : Champ de formulaire qui propose une liste de choix pendant la saisie.
+- `CommandPalette` : Aller vite à une action ou à un objet en tapant quelques lettres, de n'importe où dans l'app (Mod+K).
+- `Companion` : L'assistant vit **près de l'heure** : une icône du système, et autour d'elle, dans une fenêtre transparente, tout ce qu'il dit, demande et montre.
+- `DataGrid` : Saisir et corriger des données en masse, comme dans un tableur : case active, plage, saisie dans la case, copier-coller avec un tableur, cases à cocher, annulation.
+- `DatePicker` : `DatePicker` saisit une date : une échéance, une date de livraison, une date de naissance ; ou une date et une heure (`granularity="minute"`, D-483) : le début d'une intervention.
+- `DateScale` : Montre où l'on en est entre deux dates : la validité d'un devis, une période d'essai.
+- `DecisionList` : Montre ce qui attend une réponse, et la prend sur place : un devis à relancer, une demande à accepter.
+- `DescriptionList` : Des paires libellé et valeur hors du panneau de détail : le détail d'une automatisation dans une modale.
+- `DiffView` : Différences entre deux versions d'un texte (code, Markdown, configuration), ou lecture d'un diff unifié (`git diff`, `diff -u`).
+- `DocumentViewer` : Montrer l'aperçu d'un document dans une page : PDF (dessiné par pdf.js), image, document Word (.docx), présentation PowerPoint (.pptx) ou classeur (.xlsx, .ods), dessinés par le moteur `socle-ui/office`.
+- `DragHandle` : Poignée qui déplace un élément dans une vue que l'app dessine : une carte d'un tableau en colonnes, une ligne d'une liste ordonnée par l'app.
+- `DropdownMenu` : Liste d'actions ou de choix qui s'ouvre depuis un bouton : « … » d'un élément, « Plus d'actions », menu du compte, liste « Toutes les vues ».
+- `EmptyState` : Dire qu'une zone est vide et proposer la suite : zone `empty` de ListPage (aucune donnée), panneau sans élément.
+- `ErrorBoundary` : Garder la page debout quand un de ses blocs plante au rendu : le bloc est remplacé par une alerte « Réessayer », le reste de la page continue.
+- `EventTimeline` : `EventTimeline` montre ce qui s'est passé sur une période : une ligne par source (tickets, pipelines, demandes de fusion, déploiements), un point par événement, placé à sa date.
+- `Fieldset` : Regroupe des champs différents qui forment un tout, sous une légende : une adresse (rue, code postal, ville), une période (début, fin).
+- `FileThumbnail` : Un fichier produit par un agent ou par l'app, en vignette.
+- `FileUpload` : `FileUpload` ajoute des fichiers à un formulaire ou à un élément : par glisser-déposer ou par le bouton.
+- `FloatingPill` : Un assistant parle à l'utilisateur **hors de la fenêtre de l'app** : une pastille posée au bas de l'écran, dans une fenêtre transparente sans bordure, toujours au premier plan.
+- `FormattedValue` : Afficher une valeur de donnée d'après son **type** : texte, nombre, montant, date, statut, lien… Le type fixe le format de la langue, l'alignement, la largeur de colonne et le tri.
+- `FrameView` : Montrer une page servie dans une iframe, qui remplit sa zone, avec des calques de l'hôte posés sur elle ; et, côté page servie, `FrameDocument` qui lui donne toute la hauteur de l'iframe.
+- `Highlight` : Montrer les termes recherchés dans un texte libre (résultat de recherche, aperçu, nom dans une carte), avec le même rendu que les tableaux et les listes.
+- `HtmlContent` : Afficher sans risque un HTML reçu de l'extérieur : corps d'un courriel, page enregistrée, description riche d'un service.
+- `IconButton` : Bouton qui ne montre qu'une icône.
+- `IconPicker` : `IconPicker` choisit une icône dans une grille de vignettes ; `HuePicker` choisit une teinte d'identité (`--hue-*`).
+- `ImageThumbnail` : Montrer une image qu'on consulte (envoyée, citée, produite, capturée) en vignette ; un clic l'affiche en grand, seule.
+- `InlineEdit` : Texte modifiable sur place : le titre d'un élément, une valeur du panneau de détail (layout-rules : « propriétés modifiables sur place »), le nom d'une liste ou d'une vue.
+- `Link` : Lien dans un texte, une cellule ou une ligne de détail : aller vers une page, un document, une adresse externe ; ou action secondaire dans une phrase (sans `href`).
+- `List` : Liste d'éléments qui se lisent un par un : un titre, un sous-titre, une méta.
+- `LogViewer` : Journal en lignes horodatées : build, conteneur, tâche planifiée, service.
+- `Mark` : Surligner, dans un texte, un passage repris d'une source : une date tirée d'un compte rendu, une phrase reprise d'un ticket, dans un contenu préparé par un agent.
+- `MentionInput` : Champ de texte multiligne où l'on cite des ressources de l'app par un caractère : `@` pour un fichier, `/` pour une commande, `#` pour un ticket.
+- `MessageQueue` : Messages écrits pendant une réponse, qui partiront à leur tour.
+- `Modal` : `Modal` ouvre une fenêtre secondaire, bloquante, posée sur l'app : un formulaire court (créer, renommer), un aperçu à vérifier, un espace à part comme les Réglages.
+- `NodeDiagram` : `NodeDiagram` dessine un schéma de blocs reliés par des flèches : vue C4 (contexte, conteneurs, composants), flux entre systèmes, dépendances.
+- `NumberField` : Champ de saisie d'un nombre : une quantité, un prix, un pourcentage, une durée en heures.
+- `OffscreenStage` : Rendre des vues à une taille fixe pour les capturer ou les mesurer, sans qu'elles se voient ni se focalisent.
+- `Pagination` : `Pagination` permet d'aller d'une page de résultats à une autre : précédent, numéros, suivant.
+- `PlanTracker` : Plan de l'agent, posé sur la saisie : l'étape en cours sur une ligne ; tout le plan au survol.
+- `Popover` : Volet flottant ouvert depuis un bouton, sans voile : un contenu court et riche (texte, quelques champs, liste courte) sans quitter la page.
+- `ProgressBar` : Montrer l'avancement d'une tâche (import, envoi) ou la part utilisée d'un quota.
+- `ProgressIndicator` : Étapes numérotées d'un parcours guidé, avec leur état : installation, configuration d'un compte, import en plusieurs temps.
+- `RadioButtonGroup` : Un seul choix parmi 2 à 5 options qu'on veut toutes voir, chacune avec une description courte si besoin.
+- `RegionPicker` : Désigner une zone d'une capture de la fenêtre : l'élément à corriger, à signaler, à décrire.
+- `ScheduleGrid` : Frise de planning : une colonne de libellés, puis une colonne par jour.
+- `SearchInput` : Barre de recherche : elle recueille les critères de l'utilisateur (texte en cours, étiquettes) et les transmet à l'app.
+- `SegmentedControl` : `SegmentedControl` choisit une option parmi 2 à 4, et l'applique tout de suite : un mode d'affichage (liste, grille), une période (jour, semaine, mois).
+- `Select` : Choix d'une valeur dans une liste fermée et courte (2 à 15 options environ), sans saisie de texte.
+- `Separator` : Séparer deux groupes d'une même zone par un trait, quand un écart ne suffit pas.
+- `Skeleton` : Réserver la place d'un contenu en cours de chargement, avec des formes qui annoncent sa disposition.
+- `Slider` : `Slider` règle une valeur approximative dans une étendue : un seuil d'alerte, un volume, une opacité, une fourchette de prix.
+- `SortableList` : Des lignes au contenu libre (titre, champs, menu) que l'utilisateur range lui-même : les pages d'un module, les onglets d'une page.
+- `SourceList` : `SourceList` montre les sources citées par une réponse : une puce numérotée par source, sous la réponse.
+- `Spinner` : `Spinner` montre une attente courte et locale : une cellule, un panneau, une ligne qui se met à jour.
+- `SplitButton` : `SplitButton` lance une action par défaut et propose ses variantes dans un menu : « Enregistrer », puis « Enregistrer sous… » et « Enregistrer et fermer ».
+- `Stack` : Poser des blocs l'un sous l'autre ou côte à côte, avec un écart de l'échelle Socle, sans classe ni CSS de l'app : colonnes qui remplissent une zone, rangée de boutons, liste de lignes séparées.
+- `StartPrompt` : Ouvre une création par une question et quelques réponses toutes prêtes : un nouvel agent, un nouveau projet.
+- `StateBar` : Montre comment une collection se répartit entre ses états, et la filtre.
+- `Table` : Tableau de données : des éléments en lignes, leurs propriétés en colonnes, avec tri et sélection.
+- `Tag` : `TagGroup` affiche une liste d'étiquettes interactives (`Tag`) : des mots-clés qu'on retire (étiquettes d'un ticket), ou des filtres qu'on choisit (« Urgent », « Client »).
+- `Terminal` : Terminal interactif : console d'un conteneur, d'un serveur ou d'un processus local.
+- `Text` : Un texte courant hors gabarit : une phrase d'aide, une valeur, une méta, un titre d'écran sans gabarit.
+- `TextArea` : Champ de saisie d'un texte libre sur plusieurs lignes : une note, une description, un commentaire.
+- `TextInput` : Champ de saisie d'une ligne de texte libre : un nom, une adresse e-mail, une URL, un numéro de téléphone, un mot de passe.
+- `Toggle` : Interrupteur marche/arrêt pour un réglage qui s'applique tout de suite.
+- `Tooltip` : Info-bulle : un court texte qui nomme ou complète un élément au survol ou au focus clavier.
+- `TreeView` : Arbre de nœuds dépliables, dans le contenu d'une page : fichiers et dossiers, chemins, catégories, toute hiérarchie de données.
+- `UnitGrid` : Compte une part d'un tout, un carré par élément : 29 devis acceptés sur 48.
+- `UsageRing` : `UsageRing` montre une part utilisée (contexte d'une conversation, quota) dans une petite jauge en anneau.
+- `VisuallyHidden` : Un texte pour les lecteurs d'écran seulement : une légende de groupe, une annonce de changement.
+- `WorkSquares` : Neuf petits carrés qui bougent : un agent travaille.
+- `ActionBar` : Une app décrit ses actions par des données (`Action`).
+- `ActivityPanel` : Le suivi, à droite d'une conversation : ce qui tourne, ce qui arrive, ce qui a été produit.
+- `Drawer` : Contenu du panneau de détail d'AppShell : les propriétés et les réglages de l'élément sélectionné, rangés en sections.
+- `ProfilePanel` : La fiche d'un interlocuteur : un agent, une personne, un robot.
+- `ThemeEditor` : Composer un thème d'utilisateur à partir d'un thème prêt (`SOCLE_THEMES`, D-633), avec un aperçu en direct.
+- `Workspace` : Composer une page en **zones** : un centre, une zone à droite, une zone en bas.
+- `ChatPage` : Gabarit d'une page de chat avec un agent, dans la zone `main` d'AppShell ou dans une fenêtre à part : barre d'outils, relevé (`ChatTranscript`), puis un pied aligné sur la colonne de 720 px du relevé (alertes, plan, messages en attente, question, saisie, options).
+- `DetailPage` : Gabarit de la zone `main` d'AppShell pour un élément ouvert en entier : une demande, une facture, un document.
+- `FormPage` : `FormPage` montre un formulaire long, rangé en sections : créer un objet riche, modifier sa fiche, remplir une demande.
+- `ListPage` : Gabarit d'une page qui liste des éléments de même nature : demandes, contacts, factures, fichiers.
+- `OnboardingPage` : Un écran d'accueil ou de mise en route, avant l'app : une étape à la fois, dans un panneau centré.
+- `Page` : Page composée : gabarit libre de la zone `main` d'AppShell, quand aucun autre gabarit ne convient (tableau de bord, éditeur, graphique, synthèse de quelques blocs).
+- `PreviewOverlay` : Montrer un contenu préparé avant d'agir (un courriel, un texte, un ticket), en plein écran, par-dessus tout ce que fait l'utilisateur, dans une fenêtre transparente sans bordure.
+- `WindowFrame` : Cadre d'une fenêtre secondaire de l'app, ouverte sans barre de titre native : un log, une console, un document, un ticket détaché.
 
 Réservés à la coquille d’Alfred ou à l’hôte du cadre, jamais rendus par une page : `SocleProvider`, `useSocle`, `Tabs`, `AppShell`, `NotificationCenter`, `Sidebar`, `LoginPage`, `SettingsPage`.
 

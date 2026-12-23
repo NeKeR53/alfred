@@ -6,19 +6,22 @@
 //! saisie dans ses lignes ni en-tête détourné (`rows`). Une page de la zone principale reçoit aussi des
 //! avertissements de mise en page (`layout`, D-404) : longue pile de blocs, colonne étroite, zone de dépôt posée en
 //! bloc, plusieurs actions principales, exemples hors d’un état vide. Toute page affiche son interface tout de suite,
-//! sans écran de chargement à la place de toute la page (`loading`). Une action d’arrêt a une icône pleine, et une
+//! sans écran de chargement à la place de toute la page (`loading`). Ce qu’elle écrit en clair se compare aux types de
+//! socle-ui et du SDK (`shapes`). Une action d’arrêt a une icône pleine, et une
 //! courbe (`Sparkline`) porte sa valeur (D-435, D-437). Chaque remarque dit quoi écrire à la place.
 
 mod layout;
 mod loading;
 mod mount;
 mod rows;
+mod shapes;
 pub(crate) use rows::with_appended_extension;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 pub use rows::is_warning;
+pub use shapes::check_source;
 
 use oxc::allocator::Allocator;
 use oxc::ast::ast::{
@@ -880,6 +883,10 @@ fn lint_with(source: &str, placement: Placement, path: &Path, sources: &rows::So
                 ),
             );
         }
+    }
+    // Une option, une valeur ou une fonction que socle-ui et le SDK n’ont pas : elle est ignorée, ou l’appel échoue.
+    for (offset, message) in shapes::check(&parsed.program) {
+        lint.report(offset, format!("Avertissement : {message}"));
     }
     for (offset, message) in rows::check(&parsed.program, path, sources, placement == Placement::Panel) {
         lint.report(offset, message);
@@ -1898,7 +1905,7 @@ export default function Base() {
         <FileUpload label="Documents PDF" onAdd={deposer} />
       </PageSection>
       <PageSection title="Documents indexés" empty={docs.length === 0 ? { title: "Aucun document" } : undefined}>
-        <List aria-label="Documents" items={[]} />
+        <List label="Documents" items={[]} />
       </PageSection>
     </Page>
   );
@@ -1920,7 +1927,7 @@ import { ChatComposer, ChatPage, ChatTranscript, EmptyState } from "socle-ui";
 const EXEMPLES = ["Quelle garantie ?", "Quel délai ?"];
 export default function Questions() {
   return (
-    <ChatPage composer={<ChatComposer label="Votre question" onSend={demander} />}>
+    <ChatPage composer={<ChatComposer label="Votre question" onSubmit={demander} />}>
       <ChatTranscript empty={<EmptyState title="Aucune question" suggestions={EXEMPLES.map((q) => ({ id: q, label: q, onPress: () => demander(q) }))} />}>
         {messages}
       </ChatTranscript>
@@ -2078,7 +2085,7 @@ export default function P() {
       <PageSection title="Pièces jointes">
         <Envoi />
       </PageSection>
-      <Modal isOpen={ouvert} title="Ajouter">
+      <Modal isOpen={ouvert} onOpenChange={fermer} title="Ajouter">
         <FileUpload label="Pièces" onAdd={ajouter} />
         <Envoi />
       </Modal>

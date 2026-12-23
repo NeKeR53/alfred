@@ -577,7 +577,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
                 "panelReason": { "type": "string", "description": "Pourquoi ce panneau, en une phrase, avec `panel`." },
                 "zones": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } }, "description": "La coquille remplie : pour chaque zone utilisée (`menu`, `barre-du-haut`, `bandeau`, `centre`, `panneau`, `bas`, `fenetre`, `messages`, `reglages`), les `id` des éléments du catalogue qu’elle reçoit (PLACEMENT.md, section 2, « Le catalogue »). Ex. `{\"centre\":[\"liste\"],\"bandeau\":[\"recherche-filtres\",\"actions-contenu\"],\"panneau\":[\"panneau-detail\"]}`. Alfred refuse un élément hors de sa zone ou absent du catalogue." },
             }),
-            &["main", "recipe", "components"],
+            &["main", "recipe"],
         ),
         tool(
             "delete_page",
@@ -587,7 +587,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "declare_function",
-            "Déclare (ou met à jour) une fonction d’un module et renvoie le fichier à écrire. Une fonction est appelable par les pages, par les agents (Code Mode, `alfred run`, pour une lecture), par les webhooks et par la planification. Elle s’écrit en TypeScript (par défaut, sans réseau ni disque, avec `@alfred/sdk`) ou en script bash, PowerShell ou Python (`runtime`) : le script reçoit l’entrée en JSON sur stdin, écrit sa sortie sur stdout (JSON, sinon texte) et tourne avec les droits de l’utilisateur, sans `@alfred/sdk`. Une fonction de connecteur (`uses.clients`) reçoit dès son écriture ses `tests` et deux ou trois `examples` : ses pages s’affichent ainsi en mode « données d’exemple », sans compte.",
+            "Déclare (ou met à jour) une fonction d’un module et renvoie le fichier à écrire. Une fonction est appelable par les pages, par les agents (`alfred run`, pour une lecture), par les webhooks et par la planification. Elle s’écrit en TypeScript (par défaut, sans réseau ni disque, avec `@alfred/sdk`) ou en script bash, PowerShell ou Python (`runtime`) : le script reçoit l’entrée en JSON sur stdin, écrit sa sortie sur stdout (JSON, sinon texte) et tourne avec les droits de l’utilisateur, sans `@alfred/sdk`. Une fonction de connecteur (`uses.clients`) reçoit dès son écriture ses `tests` et deux ou trois `examples` : ses pages s’affichent ainsi en mode « données d’exemple », sans compte.",
             json!({
                 "module": { "type": "string" },
                 "id": { "type": "string", "description": "Identifiant en minuscules et tirets." },
@@ -1845,7 +1845,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
             let plan_step = if planned {
                 String::new()
             } else {
-                format!("0. Avant d’écrire, `alfred layout_plan --page {} --main \"<objet principal, composant>\" --panel <usage ou none> --panel-reason \"…\" --recipe <recette> --components '[…]'` (guides/page.md, « Composer une page » et « Le panneau de droite »). ", placed.reference)
+                format!("0. Dis l’objet principal : `alfred layout_plan --page {} --main \"<ce que l’utilisateur regarde le plus, et son composant>\" --recipe \"<recette, ou aucune (ta composition)>\"`. ", placed.reference)
             };
             let next = if matches!(target, PlaceTarget::Settings) {
                 // Une page des Réglages n’a pas de recette : Codex en lisait une, puis les pages voisines.
@@ -1858,7 +1858,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
             } else {
                 let module = placed.reference.split('/').next().unwrap_or_default();
                 format!(
-                    "{plan_step}1. Prends dans `recipes` la plus proche (`when`) ; lis sa fiche (`sheet`) et regarde sa capture (`capture`). 2. Écris la migration s’il faut une table (`modules/{module}/migrations/0001_<nom>.sql`, tables préfixées `{prefix}_`) et `file` : export par défaut, première ligne `// Recette : <recipe>` (ou `// Recette : aucune (raison)`), selon `docs/alfred/guides/regles-page.md` et `designPreferences`. 3. `alfred verify {page}` (check, capture, essai de l’action principale, console ; ajoute `--examples true` sans données) : il rend « Contrôlé ». Regarde la capture, corrige, puis relance `alfred verify {page} --review '{{…}}'` avec tes réponses à `selfReview.answer` ; ton compte rendu cite sa phrase `report`.",
+                    "{plan_step}1. Choisis la forme : un exemple entier par `alfred guide exemples`, une recette de `recipes`, ou ta composition. Les options des composants que tu prends : `alfred guide <Composant> <Composant>`. 2. Écris la migration s’il faut une table (`modules/{module}/migrations/0001_<nom>.sql`, tables préfixées `{prefix}_`), puis `file` : export par défaut, première ligne `// Recette : <recipe>` ou `// Recette : aucune (ta composition, en une phrase)`. 3. `alfred verify {page}` (`--examples true` sans données). Regarde la capture, corrige, puis `alfred verify {page} --review '{{…}}'` avec tes réponses à `selfReview.answer` ; ton compte rendu cite sa phrase `report`.",
                     prefix = module.replace('-', "_"),
                     page = placed.reference,
                 )
@@ -1924,7 +1924,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
             let next = if !ready {
                 "Corrige `runtimeError` (message dans `logs`) et `design`, puis relance `alfred mockup` avec le même titre."
             } else {
-                "Regarde la capture et réponds à `selfReview`. L’utilisateur la voit déjà dans la conversation. Puis demande « Valider cette maquette » ou « La retravailler » (`alfred-question`) et termine ton tour. S’il te parle par la pastille, pose plutôt la question par `alfred ask_user`, avec `capture` dans `show.image`. `place_page` est refusé avant son accord."
+                "Regarde la capture et réponds à `selfReview`. L’utilisateur la voit déjà dans la conversation. Puis demande « Valider cette maquette » ou « La retravailler » (`alfred-question`) et termine ton tour. S’il te parle par la pastille, pose plutôt la question par `alfred ask_user`, avec `capture` dans `show.image`. Après son accord : `alfred place_page`."
             };
             let mut details = json!({
                 "page": page,
@@ -2049,11 +2049,11 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                 "file": declared["file"],
                 "runtime": runtime,
                 "next": if runtime == crate::space::Runtime::Python && opt_arg::<bool>(args, "kernel").ok().flatten() == Some(true) {
-                    "Écrire dans `file` une fonction `def main(input):` qui rend la sortie (du JSON) et lève une exception en cas d’erreur ; elle tourne dans le noyau Python du module et garde son état entre deux appels. Puis appeler `check` (il lance les tests de lecture) et l’essayer avec `alfred run` (`await api.module.fonction(entrée)` ; `--examples` pour ses données d’exemple ; une écriture ne s’essaie pas en Code Mode)."
+                    "Écrire dans `file` une fonction `def main(input):` qui rend la sortie (du JSON) et lève une exception en cas d’erreur ; elle tourne dans le noyau Python du module et garde son état entre deux appels. Puis appeler `check` (il lance les tests de lecture) et l’essayer avec `alfred run` (`await api.module.fonction(entrée)` ; `--examples` pour ses données d’exemple ; une écriture ne s’essaie pas ainsi)."
                 } else if runtime.is_script() {
-                    "Écrire le script dans `file` : lire l’entrée en JSON sur stdin, écrire la sortie sur stdout (JSON de préférence), sortir avec un code non nul et un message sur stderr en cas d’erreur. Puis appeler `check` (il lance les tests de lecture) et l’essayer avec `alfred run` (`await api.module.fonction(entrée)` ; `--examples` pour ses données d’exemple ; une écriture ne s’essaie pas en Code Mode)."
+                    "Écrire le script dans `file` : lire l’entrée en JSON sur stdin, écrire la sortie sur stdout (JSON de préférence), sortir avec un code non nul et un message sur stderr en cas d’erreur. Puis appeler `check` (il lance les tests de lecture) et l’essayer avec `alfred run` (`await api.module.fonction(entrée)` ; `--examples` pour ses données d’exemple ; une écriture ne s’essaie pas ainsi)."
                 } else {
-                    "Écrire la fonction dans `file` : `export default async function (input) { … }`, puis appeler `check` (il lance les tests de lecture) et l’essayer avec `alfred run` (`await api.module.fonction(entrée)` ; `--examples` pour ses données d’exemple ; une écriture ne s’essaie pas en Code Mode)."
+                    "Écrire la fonction dans `file` : `export default async function (input) { … }`, puis appeler `check` (il lance les tests de lecture) et l’essayer avec `alfred run` (`await api.module.fonction(entrée)` ; `--examples` pour ses données d’exemple ; une écriture ne s’essaie pas ainsi)."
                 },
                 "warning": if args.get("effect").is_none() && declared_effect(&space, &declared).is_none() {
                     Some("`effect` absent : la fonction compte comme une écriture et ses tests ne se lancent pas d’office. Redéclarer avec `effect: \"read\"` si elle ne fait que lire.")
@@ -2384,6 +2384,16 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                     }
                 })
                 .collect();
+            // Une fonction qui compile, comparée aux types du SDK : `db.run` n’existe pas, `shell.notify` veut `title`.
+            for function in snapshot.functions.iter().filter(|function| keep(&function.module) && !function.missing && function.errors.is_empty()) {
+                let file = space.function_file(&function.module, &function.id);
+                let warnings = crate::blocking::run(|| crate::best_effort::read_if_exists(&file).ok().flatten())
+                    .map(|source| crate::design_lint::check_source(&source))
+                    .unwrap_or_default();
+                if !warnings.is_empty() {
+                    design_warnings.push(json!({ "function": function.reference, "warnings": warnings }));
+                }
+            }
             // Données d’exemple : sorties conformes au schéma, et une fonction de connecteur en a toujours.
             functions.extend(crate::examples::problems(&space, &keep));
             let files = module_files(&space, &snapshot, &keep);
@@ -4207,7 +4217,7 @@ mod tests {
 
         // Placée sans plan : `check` le signale.
         let checked = call(&state, "check", json!({ "module": reference.split('/').next().unwrap() })).await.unwrap();
-        assert!(checked.to_string().contains("sans plan de mise en page"), "{checked:#}");
+        assert!(checked.to_string().contains("l’objet principal de la page n’est pas dit"), "{checked:#}");
 
         // Sans auto-revue : contrôlé, pas vérifié.
         let controlled = call(&state, "verify", json!({ "page": reference })).await.unwrap();

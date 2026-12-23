@@ -8,6 +8,8 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 const PAUSE = "/tmp/alfred-mesure-en-cours";
+/** Mo de swap au-delà desquels le modèle attend. */
+const SWAP_MAX = 9000;
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function occupe() {
@@ -16,6 +18,12 @@ async function occupe() {
   const level = await run("sysctl", ["-n", "kern.memorystatus_vm_pressure_level"]).catch(() => undefined);
   if (Number(level?.stdout) >= 4) return "la mémoire du poste";
   // La diarisation (`bench diar…`) se mesure en qualité, sur le processeur : le modèle ne la gêne pas.
+  // Le modèle prend 13 Go. À côté de deux compilations Rust, un poste de 24 Go tient ; à côté de trois, il ne fait plus
+  // que du swap. Le motif part du début de la ligne : sinon il trouve aussi le lanceur du banc.
+  const rust = await run("pgrep", ["-f", "^[^ ]*rustc --crate-name alfred|^[^ ]*/alfred_lib-"]).catch(() => undefined);
+  if ((rust?.stdout ?? "").trim().split("\n").filter(Boolean).length > 2) return "des compilations Rust";
+  const swap = await run("sysctl", ["-n", "vm.swapusage"]).catch(() => undefined);
+  if (Number(/used = ([\d.]+)M/.exec(swap?.stdout ?? "")?.[1]) > SWAP_MAX) return "la mémoire du poste";
   const bench = await run("pgrep", ["-fl", "^[^ ]*target/release/bench "]).catch(() => undefined);
   const autres = (bench?.stdout ?? "").split("\n").filter((ligne) => ligne && !/release\/bench diar/.test(ligne));
   return autres.length ? "un banc sur la carte graphique" : undefined;
@@ -32,6 +40,16 @@ async function attendreSonTour() {
 
 const texte = (content) =>
   typeof content === "string" ? content : (content ?? []).map((part) => part.text ?? "").join("\n");
+
+/** Le serveur local n’a que le texte du modèle : une image lue devient une phrase, au lieu d’une erreur sans fin. */
+function sansImages(body) {
+  for (const message of body.messages ?? []) {
+    if (!Array.isArray(message.content)) continue;
+    message.content = message.content.map((part) =>
+      part.type === "image_url" ? { type: "text", text: "[Image : ce modèle ne lit pas les images ici.]" } : part,
+    );
+  }
+}
 
 /** Titre d’une conversation (d’OpenCode, puis d’Alfred) : répondu ici, il viderait le cache du modèle pour rien. */
 const demandeDeTitre = (body) =>
@@ -61,6 +79,7 @@ export async function lancerRelais(amont, cle) {
     const attente = await attendreSonTour();
     const debut = Date.now();
     body.stream_options = { include_usage: true };
+    sansImages(body);
     const abort = new AbortController();
     response.on("close", () => abort.abort());
     let usage;

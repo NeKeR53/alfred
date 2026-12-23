@@ -3,7 +3,7 @@ Quand : « une fonction qui… », un calcul ou une action réutilisable, un scr
 
 ## Étapes
 
-1. Nouveau module avec des fonctions : si l’utilisateur n’a pas dit lequel, pose-lui une seule question, « module classique avec ses fonctions » ou « skill + module au-dessus ». Le skill se réutilise hors d’Alfred et par d’autres agents ; le module garde les pages, les comptes et la sécurité. Second cas : `alfred guide module-skill`.
+1. Le module : celui qui a les données (`alfred space_overview`). Il n’existe pas : crée `modules/<id>/module.json`, `{"id":"memo","name":"Mémo","version":"0.1.0","description":"…"}`. L’utilisateur parle d’un skill à réutiliser ailleurs : `alfred guide module-skill`.
 2. `alfred declare_function --json -` : `module` (existant), `id` (minuscules et tirets), `description`, schémas `input` et `output`, `effect` (`read` ou `write`), `draft: true` pour une écriture qui ne crée ou ne modifie qu’un brouillon, au moins un test. Une lecture d’un service : `state` et `uses.clients` (`alfred guide service`). Un script : `runtime` (`bash`, `pwsh`, `python`).
 3. Écris le fichier rendu par `file` : `export default async function (input) { … }` en TypeScript ; un script lit l’entrée JSON sur stdin et écrit sa sortie JSON sur stdout.
 4. `alfred check --module <module>` : il lance les tests de lecture (`tests.failed`). Corrige jusqu’à ce qu’ils passent.
@@ -38,6 +38,5 @@ Puis `alfred check --module memo`, et `alfred run - <<'EOF'` / `return await api
 ## Pour aller plus loin
 
 - Proposée à l’agent (`tool: true`), webhook, travail long, réaction à un autre module, Python vivant, paquets Python : `docs/alfred/guides/fonction.md`, « Variantes ».
-- Tests et données d’exemple, en détail : `docs/alfred/guides/fonction.md`.
 - Contrat exact d’une fonction : `docs/alfred/sections/SDK-2.md`.
 - Autre besoin : l’index d’AGENTS.md, section 2.

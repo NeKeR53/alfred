@@ -2,7 +2,7 @@
 //! dossier de données et un trousseau à lui. Il ne pose aucune question et ne juge rien : le banc le pilote par le pont
 //! de développement (`/__dev/invoke`), avec la vraie interface dans un navigateur sans écran.
 //! Lancé par `node scripts/banc/banc.mjs` ; à la main :
-//! `BANC_DOSSIER=<dossier> ALFRED_TEST_EXE=<alfred de développement> cargo test --lib agents::banc_construction -- --ignored`.
+//! `BANC_DOSSIER=<dossier> ALFRED_TEST_EXE=<alfred de développement> cargo test --lib agents::tests_banc_construction -- --ignored`.
 //! Il écrit `coeur.json` (port, jeton du juge) dans ce dossier et s’arrête quand le fichier `arret` y paraît.
 
 use std::path::PathBuf;

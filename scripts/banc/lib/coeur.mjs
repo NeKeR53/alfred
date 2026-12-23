@@ -1,4 +1,4 @@
-// Le cœur d’un essai : un Alfred sans fenêtre (`agents::banc_construction`), son espace neuf, ses événements.
+// Le cœur d’un essai : un Alfred sans fenêtre (`agents::tests_banc_construction`), son espace neuf, ses événements.
 import { execFile, spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -41,7 +41,7 @@ export async function lancerCoeur({ dossier, depart, binaires, modele }) {
   mkdirSync(espace, { recursive: true });
   if (depart) cpSync(depart, espace, { recursive: true });
   const sortie = openSync(join(dossier, "coeur.log"), "w");
-  const processus = spawn(binaires.coeur, ["agents::banc_construction", "--ignored", "--nocapture"], {
+  const processus = spawn(binaires.coeur, ["banc_construction::coeur", "--ignored", "--nocapture"], {
     env: {
       ...process.env,
       ...chezLui(dossier),

@@ -1,38 +1,43 @@
 # Créer une page
 Quand : « crée une page », « un écran pour… », « ajoute un onglet », « un panneau à droite ».
 
-Pour le code : l’exemple ci-dessous et les recettes, plutôt que les pages existantes.
-
 ## Étapes
 
-1. Annonce en 2 à 5 phrases, puis pose le plan : `alfred plan "Montrer la maquette" "Écrire la page" "Vérifier" --current 1`.
-   Un agent ou un chat dans la page : lis d’abord « Conversation d’agent dans une page » (`docs/alfred/guides/page.md`).
-2. Questions (écran, fonctions), maquette (`alfred mockup`), puis accord : `docs/alfred/PLACEMENT.md`, section 10. N’appelle pas `place_page` avant l’accord. Puis place la page. Entrée du menu :
-   `alfred place_page "Mémo" --description "Mes notes et idées" --icon notebook-pen --placement '{"kind":"menu","label":"Mémo","icon":"notebook-pen"}'`
-   Onglet d’une section : `--placement '{"kind":"tab","section":"<module>/<section>"}'`. Panneau de droite : `--placement '{"kind":"panel","page":"<module>/<page>","role":"<usage>"}'`.
-   Page tirée d’un skill : `--skill <nom>` (module de ce skill).
-   Sortie : `page`, `file` (à écrire), `recipes`.
-3. Lis `docs/alfred/guides/regles-page.md` (« Composer une page ») et la recette la plus proche (`recipes`). Déclare le plan : `alfred layout_plan --page <module/page> --main "<objet principal, composant>" --zones '{…}' --panel <usage> --panel-reason "…" --recipe <recette> --components '[…]'`. `zones` : zone → éléments du catalogue. Composant manquant (`missing`) : dis-le, prends `closest`. Puis écris la migration (`modules/<module>/migrations/0001_<nom>.sql`, tables préfixées : `memo_`) si la page garde des données, puis `file`.
-4. `alfred verify <module/page>` (`--examples true` sans données) : `check`, capture, action principale, console ; au mieux « Contrôlé ». Regarde la capture, juge chaque critère de `selfReview.answer`, corrige. Obligatoire : sans « Vérifié », Alfred te relance.
-5. Relance `alfred verify <module/page>`. Tout à oui : `alfred verify <module/page> --review '{"recette":{"ok":true,"pourquoi":"…"},…}'` rend « Vérifié ».
-6. `alfred plan --done`, puis ton compte rendu : ce qui est fait, où (« Menu → Mémo »), la phrase `report` de `verify` telle quelle, ce qui reste.
+1. Annonce en 2 à 5 phrases, puis pose le plan : `alfred plan "Placer la page" "L’écrire" "Vérifier" --current 1`.
+2. Questions qui changent l’écran, maquette (`alfred mockup`), accord : `docs/alfred/sections/PLACEMENT-10.md`. L’utilisateur dit de faire au mieux, sans question ou sans maquette : passe à l’étape 3.
+3. Place la page. Entrée du menu : `alfred place_page "Mémo" --description "Mes notes" --icon notebook-pen --placement '{"kind":"menu","label":"Mémo","icon":"notebook-pen"}'`
+   Onglet d’une section : `--placement '{"kind":"tab","section":"<module>/<section>"}'`. Panneau de droite : `--placement '{"kind":"panel","page":"<module>/<page>","role":"detail"}'`.
+   Sortie : `page` et `file` (à écrire).
+4. Choisis la forme d’après ce que l’utilisateur vient faire (tableau ci-dessous) ; compose-la à ta façon. Un exemple entier : `alfred guide exemple <nom>`. Options exactes d’un composant : `alfred guide <Composant>` (plusieurs noms possibles).
+5. Écris la migration s’il faut une table (`modules/<module>/migrations/0001_<nom>.sql`, tables préfixées `<module>_`), puis `file`.
+6. `alfred verify <module/page>` (`--examples true` sans données). Corrige ce qu’il signale, regarde la capture, relance. Tout est juste : `alfred verify <module/page> --review '{…}'`, avec tes réponses à `selfReview.answer`. Obligatoire : sans « Vérifié », Alfred te relance.
+7. `alfred plan --done`, puis ton compte rendu : ce qui est fait, où, la phrase `report` de `verify`, ce qui reste.
+
+## Quelle forme
+
+| L’utilisateur vient… | Formes possibles | Exemple |
+|---|---|---|
+| retrouver, filtrer, ajouter | `ListPage` ; `layout="grid"` pour des images | `liste`, `panneau` |
+| voir où il en est | `Chart`, `BarList`, `UnitGrid`, `Breakdown`, `ProgressBar` dans une `PageGrid` | `chiffres` |
+| répondre, décider | `DecisionList`, `DateScale` | `a-decider` |
+| comprendre dans le temps | `EventTimeline`, `ScheduleGrid`, `DateScale` | `frise` |
+| écrire, relire | `Workspace`, `MarkdownEditor`, `Markdown` | `ecrire` |
+| lire un élément entier | `DetailPage`, `DocumentViewer` | |
+| demander à un agent | page agent : `docs/alfred/guides/page.md`, « Conversation d’agent » | |
+
+Une forme domine, le reste l’aide. Deux formes se combinent. Jamais de carte (`Card`), ni de tuiles de chiffres.
+
+## Ce que `check` refuse
+
+- Première ligne : `// Recette : <nom>` (`ListDetail`, `Catalog`…) ou `// Recette : aucune (ta composition, en une phrase)`.
+- Ni balise HTML, ni `style`, ni `className`, ni couleur : composants de `socle-ui`, et `Stack`, `Row`, `Text` de `@alfred/kit`.
+- Un bouton est une action du gabarit : `actions={[{ id, label, icon, onPress }]}`, une seule `primary`.
+- La page se dessine sans attendre : pas de `if (x.loading) return` ; `state` sur chaque `PageSection`, `isLoading={x.refreshing}` sur une liste.
+- La base du module se lit par `useAsync(() => db.query(…), [])` ; un service ou un autre module, par `useAlfredState` (`alfred guide service`).
 
 ## Exemple complet
 
-`alfred place_page "Mémo" …` a rendu `page: memo/memo` et `file: modules/memo/pages/memo.tsx`.
-
-`modules/memo/migrations/0001_notes.sql` :
-
-```sql
-CREATE TABLE memo_notes (
-  id TEXT PRIMARY KEY,
-  titre TEXT NOT NULL,
-  texte TEXT NOT NULL DEFAULT '',
-  cree_le TEXT NOT NULL DEFAULT (datetime('now'))
-);
-```
-
-`modules/memo/pages/memo.tsx` :
+`modules/memo/migrations/0001_notes.sql` : `CREATE TABLE memo_notes (id TEXT PRIMARY KEY, titre TEXT NOT NULL, cree_le TEXT NOT NULL DEFAULT (datetime('now')));`
 
 ```tsx
 // Recette : Catalog
@@ -40,8 +45,7 @@ import { announceChange, db, notifyActionError, useAsync } from "@alfred/sdk";
 import { Plus } from "lucide-react";
 import { ListPage, useOpenForm } from "socle-ui";
 
-interface Note { id: string; titre: string; texte: string; cree_le: string }
-
+interface Note { id: string; titre: string; cree_le: string }
 const lister = () => db.query<Note>("SELECT * FROM memo_notes ORDER BY cree_le DESC");
 
 export default function Memo() {
@@ -50,15 +54,10 @@ export default function Memo() {
   const ajouter = () =>
     openForm({
       title: "Nouvelle note",
-      fields: [
-        { type: "text", name: "titre", label: "Titre", isRequired: true },
-        { type: "textarea", name: "texte", label: "Texte" },
-      ],
+      fields: [{ type: "text", name: "titre", label: "Titre", isRequired: true }],
       submitLabel: "Créer",
       onSubmit: async (v) => {
-        await db.execute("INSERT INTO memo_notes (id, titre, texte) VALUES (?, ?, ?)", [
-          crypto.randomUUID(), v.titre as string, (v.texte as string) || "",
-        ]);
+        await db.execute("INSERT INTO memo_notes (id, titre) VALUES (?, ?)", [crypto.randomUUID(), v.titre as string]);
         notes.reload();
         void announceChange();
       },
@@ -67,28 +66,17 @@ export default function Memo() {
     <ListPage
       title="Mémo"
       rows={notes.data}
-      columns={[
-        { id: "titre", label: "Titre" },
-        { id: "texte", label: "Texte" },
-        { id: "cree_le", label: "Créée", type: "date" },
-      ]}
-      empty={{ title: "Aucune note", description: "Notez votre première idée." }}
+      columns={[{ id: "titre", label: "Titre" }, { id: "cree_le", label: "Créée", type: "date" }]}
+      search
       actions={[{ id: "ajouter", label: "Nouvelle note", icon: <Plus size={16} />, primary: true, onPress: ajouter }]}
+      empty={{ title: "Aucune note" }}
       isLoading={notes.refreshing}
       hasError={Boolean(notes.error)}
       onRetry={notes.reload}
       onActionError={notifyActionError}
-      onActionDone={notes.reload}
     />
   );
 }
 ```
 
-Puis `alfred verify memo/memo --examples true` → « Contrôlé : … ». Chaque critère jugé : `alfred verify memo/memo --examples true --review '{…}'` → `verified: true`, et sa phrase `report` dans le compte rendu.
-
-## Pour aller plus loin
-
-- Données d’un service web (Jira, Outlook…) : `alfred guide service`, puis `useAlfredState`.
-- Panneau de droite : `docs/alfred/sections/DESIGN-6.md`. Tableau de bord : `DESIGN-10.md`. Exemples : `DESIGN-14.md`. Deux places possibles : `docs/alfred/PLACEMENT.md`, section 9.
-- Logo, notifications, recherche, menu, page riche : `docs/alfred/guides/page.md`.
-- Autre besoin (liste, saisie, base, fichiers, IA) : l’index d’AGENTS.md, section 2.
+Filtres, sélection et panneau : `alfred guide exemple liste`. Autre règle : `docs/alfred/guides/regles-page.md`.

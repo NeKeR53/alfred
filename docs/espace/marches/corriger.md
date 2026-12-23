@@ -23,6 +23,6 @@ Demande : « Renomme l’action Tout marquer comme lu en Tout lire. »
 
 ## Pour aller plus loin
 
-- Option d’un composant : sa spec, `docs/alfred/socle/specs/<Composant>.md`.
+- Option d’un composant : `alfred guide <Composant>`.
 - Règles d’écriture d’une page : `docs/alfred/guides/regles-page.md`.
 - Autre besoin : l’index d’AGENTS.md, section 2.

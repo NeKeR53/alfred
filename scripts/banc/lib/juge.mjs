@@ -180,6 +180,13 @@ export async function creerJuge({ coeur, onglet, espace, depart, service, evenem
     },
     async lancer(id) {
       const depuis = evenements.length;
+      // Les avis vont dans la cloche d’Alfred, qu’ils viennent d’une page, d’une fonction ou d’une automatisation.
+      const cloche = () =>
+        onglet.evaluer(async () => {
+          const { useNotifications } = await import("/src/shell/notifications.ts");
+          return useNotifications.getState().items.map(({ id, title, description }) => ({ id, title, description }));
+        });
+      const connus = new Set((await cloche()).map((avis) => avis.id));
       const passage = await coeur
         .invoquer("automations.runNow", { id })
         .catch((error) => ({ ok: false, error: error.message }));
@@ -187,7 +194,8 @@ export async function creerJuge({ coeur, onglet, espace, depart, service, evenem
       const avis = evenements
         .slice(depuis)
         .filter((event) => /notif|notice|pill/.test(event.name))
-        .map((event) => JSON.stringify(event.payload));
+        .map((event) => JSON.stringify(event.payload))
+        .concat((await cloche()).filter((avis) => !connus.has(avis.id)).map((avis) => JSON.stringify(avis)));
       return { ...passage, avis };
     },
   };

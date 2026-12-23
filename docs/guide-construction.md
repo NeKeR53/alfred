@@ -1,0 +1,43 @@
+# Ce que lit un agent constructeur
+
+Date : 23 décembre 2026. But : un modèle ouvert modeste (classe Qwen 35B) construit du premier coup, et reste libre de
+composer ses pages. Mesures faites avec le banc (`scripts/banc/README.md`), sur Qwen4-35B-A3B dans OpenCode.
+
+## Le parcours de lecture
+
+| Quand | Quoi | Avant | Maintenant |
+|---|---|---|---|
+| Au départ | consignes d’OpenCode et ses outils | 6 000 jetons | 6 000 jetons (à OpenCode) |
+| Au départ | guide de l’espace (`AGENTS.md`, index compris) | 23 Ko | DEPART_KO |
+| Au départ | consignes de Builder (`store.ts`, `agent_roster.rs`) | 5,5 Ko, en partie répétées du guide | sans répétition |
+| À la demande | marche de l’intention (`alfred guide <intention>`) | 16 marches, 1 à 5 Ko | 18 marches (`agent` et `autre-module` manquaient) |
+| À la demande | options d’un composant | spec de 5 à 30 Ko, AI.md de 220 Ko | fiche de 1 à 7 Ko, `alfred guide <Composant>` |
+| À la demande | page entière | aucune hors DESIGN.md, section 14 | six pages, `alfred guide exemples` |
+| Rarement | `SDK.md` (196 Ko), `DESIGN.md` (101 Ko), `PLACEMENT.md` (56 Ko) | entiers ou par section | par section |
+
+## Une source par sujet
+
+| Sujet | Source | Contrôle |
+|---|---|---|
+| Options et types d’un composant | types de socle-ui installé → `docs/espace/composants.json` | `gen-composants --check` |
+| Forme de ce qu’une page écrit (options, appels du SDK) | les mêmes types → `src-tauri/src/formes.json` | `gen-formes --check` ; `check` les compare à la page, avec la ligne et la bonne option |
+| Exemples des guides | `docs/espace/exemples/`, blocs de code des marches | `tests/guideExamples.test.ts` les compile |
+| Étapes d’une intention | `docs/espace/marches/` | `docs.rs` : commandes et fichiers cités existent |
+| Composants interdits | `docs/espace/coquille.json` | `gen-coquille --check` |
+
+## Défauts trouvés et corrigés
+
+- **Faux.** Un refus de `place_page` avant l’accord, retiré depuis le 22 décembre, restait écrit à quatre endroits.
+- **Contradictoire.** L’auto-revue demandait des `Card variant="metric"` et des `PageSection framed`, que `check`
+  refuse. Un exemple partait de la recette `TrackingBoard`, écartée.
+- **Confus.** « Code Mode » nommait `alfred run`. OpenCode a un outil du même nom : le modèle y perdait son premier appel.
+- **Manquant.** Créer un agent, se servir des données d’un autre module, ranger une clé donnée par l’utilisateur.
+- **Muet.** Une option inventée était ignorée. Une référence dans un texte d’automatisation (« Il y a $prev.total
+  notes ») partait telle quelle. `check` et `create_automation` le disent maintenant ; ils ne refusent rien de plus.
+- **Trop long.** Le plan de mise en page demandait cinq réglages avant la première ligne ; il en demande deux.
+
+## Liberté de composition
+
+Une page dit à quelle question elle répond, puis choisit sa forme. `// Recette : aucune (ta composition, en une phrase)`
+vaut une recette. Les six exemples ont six formes : liste, panneau, chiffres, décisions, frise, écriture. Restent fixes :
+les composants de socle-ui, aucune carte, l’interface avant les données.
