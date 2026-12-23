@@ -4315,6 +4315,8 @@ mod tests {
         pill.plan = Some("1/2 · Chercher".into());
         assert_eq!(pill.view("").plan, None);
         pill.phase = Phase::Thinking;
+        assert_eq!(pill.view("").plan, None, "Laya lit, ou un autre agent l’a : ce n’est pas son plan (AP-120)");
+        assert!(pill.takes(generation, false));
         assert_eq!(pill.view("").plan.as_deref(), Some("1/2 · Chercher"));
         // Une réponse d’une demande plus ancienne ne remplace rien ; fermée par Échap, la pastille ne se rouvre pas.
         pill.start_listening();

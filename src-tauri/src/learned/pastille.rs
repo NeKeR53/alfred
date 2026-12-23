@@ -182,7 +182,8 @@ pub async fn route(state: &Arc<AppState>, text: &str) -> Routed {
             Status::Slow => Some(Outcome::Slow),
             Status::Cold => Some(Outcome::Cold),
             Status::Failed => Some(Outcome::Failed),
-            Status::Missing | Status::Downloading => None,
+            // Un geste ne passe pas par ici : `lessons.rs` le note.
+            Status::Missing | Status::Downloading | Status::Gesture => None,
         };
         if let Some(outcome) = outcome {
             super::count(state, ID, outcome);
