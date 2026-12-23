@@ -78,7 +78,7 @@ pub fn entry(root: &Path, module: &str) -> Option<Entry> {
     // Un espace sans module importé ni publié n’a pas ce fichier.
     match LOCKS.read(&path, parse) {
         Ok(lock) => lock.modules.get(module).cloned(),
-        Err(_) if !path.exists() => None,
+        Err(_) if matches!(path.try_exists(), Ok(false)) => None,
         Err(error) => {
             log::warn!("{}", error.message);
             None
