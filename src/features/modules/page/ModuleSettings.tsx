@@ -55,7 +55,7 @@ import { openSettings } from "../../settings/open";
 import { openOnboarding } from "../../setup/Onboarding";
 import { useModuleSetup } from "../../setup/useModuleSetup";
 import { exportModuleData, useImportModuleData } from "../../space/moduleData";
-import { hasExampleMode } from "../ExampleModePart";
+import { hasExampleMode } from "../exampleMode";
 import { countPendingUpdates, moduleActions, useModules } from "../store";
 import { setModulePolicy, useShareSection } from "./ModuleCreation";
 import { windowsSection } from "./ModulesRubric";

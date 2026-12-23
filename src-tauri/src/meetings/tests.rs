@@ -640,7 +640,7 @@ async fn a_missing_model_or_system_sound_is_told_with_the_answer_while_the_micro
     let (started, took, done) = recorded(&state, 2.0, Err("aucune sortie son".into()), missing).await;
     assert!(took < Duration::from_secs(1), "réponse en {took:?}");
     let notice = started["notice"].as_str().unwrap();
-    assert!(notice.contains("Transcription impossible") && notice.contains("Réglages → Modèles d’IA"), "{notice}");
+    assert!(notice.contains("Transcription impossible") && notice.contains("Réglages › Modèles"), "{notice}");
     assert!(notice.contains("aucune sortie son") && notice.contains(capture::system_help()), "{notice}");
     assert_eq!(done["durationMs"], 2_000, "{done}");
 }
@@ -838,7 +838,7 @@ fn meetings_transcribe_with_the_model_chosen_in_ai_models() {
     assert_eq!(shown["transcription"]["recommended"], "parakeet-ultra", "{shown}");
     if crate::voice::dictation_models::find("parakeet-ultra").unwrap().path().is_none() {
         let error = transcription_model(&state).unwrap_err().message;
-        assert!(error.contains("Parakeet Ultra") && error.contains("Modèles d’IA"), "{error}");
+        assert!(error.contains("Parakeet Ultra") && error.contains("Réglages › Modèles"), "{error}");
         assert!(!error.contains("Whisper"), "{error}");
     }
 

@@ -26,7 +26,7 @@ const READY_TIMEOUT: Duration = Duration::from_secs(120);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 /// Lignes du journal gardées pour expliquer un échec.
 const STDERR_TAIL: usize = 20;
-const ADVICE: &str = crate::i18n::fr("choisissez un modèle plus léger dans Réglages, onglet Voix, ou téléchargez-le à nouveau");
+const ADVICE: &str = crate::i18n::fr("choisissez un modèle plus léger dans Réglages › Modèles › Voir, entendre, chercher, ou téléchargez-le à nouveau");
 
 /// Comment lancer le processus : l'exécutable d'Alfred ; un faux dans les tests.
 #[derive(Clone)]

@@ -794,7 +794,7 @@ pub fn automation_problem(db: &Connection, space: &Space, id: &str) -> Option<St
         return Some(crate::i18n::fr("Builder construit pages et modules : une automatisation lance Alfred ou un agent à fiche.").into());
     }
     let Some(agent) = valid_id(id).then(|| custom(db, space, id)).flatten() else {
-        return Some(crate::i18n::fr(format!("L’agent « {id} » n’existe pas : les agents se créent dans Réglages › Agent.")));
+        return Some(crate::i18n::fr(format!("L’agent « {id} » n’existe pas : les agents se créent dans Réglages › Agents.")));
     };
     agent.error.map(|error| crate::i18n::fr(format!("La fiche de l’agent « {id} » est illisible : {error}")))
 }

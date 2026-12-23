@@ -1020,7 +1020,7 @@ async fn record_opened(
         crate::blocking::spawn(async move {
             let transcriber = tokio::time::timeout(PREPARE_WAIT, transcriber)
                 .await
-                .unwrap_or_else(|_| Err(AppError::new("Le modèle de transcription ne répond pas : vérifiez-le dans Réglages → Modèles d’IA.")));
+                .unwrap_or_else(|_| Err(AppError::new("Le modèle de transcription ne répond pas : vérifiez-le dans Réglages › Modèles › Voir, entendre, chercher.")));
             if let Err(error) = &transcriber {
                 add_notice(&state, &id, &no_transcription(error));
             }

@@ -163,7 +163,7 @@ fn own_tools() -> Vec<Value> {
         ),
         tool(
             "semantic_search",
-            "Recherche par le sens dans les index sémantiques des modules (`semantic` de module.json) : les lignes les plus proches d’une question, même sans les mêmes mots. Sans `module` : tous les modules. Modèle à installer dans Réglages › Général, sinon l’erreur le dit.",
+            "Recherche par le sens dans les index sémantiques des modules (`semantic` de module.json) : les lignes les plus proches d’une question, même sans les mêmes mots. Sans `module` : tous les modules. Modèle à installer dans Réglages › Modèles › Voir, entendre, chercher, sinon l’erreur le dit.",
             json!({
                 "text": { "type": "string", "description": "Question ou idée cherchée." },
                 "module": { "type": "string", "description": "Un seul module." },

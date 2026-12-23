@@ -7,8 +7,8 @@
  */
 import { Modal, Stack, Text } from "socle-ui";
 import { useT } from "../../../i18n";
+import { shortList } from "../lists";
 import type { CatalogEntry } from "../store";
-import { shortList } from "./InstalledTab";
 
 /** Une raison de ne pas pouvoir installer ce module, ou rien. */
 export function cannotInstall(entry: CatalogEntry, reason: string): string | undefined {

@@ -224,7 +224,7 @@ it("la page d’un module s’affiche tout de suite quand la fiche des modules n
   );
   expect(within(features).queryByRole("button", { name: /^Ajouter :/ })).not.toBeInTheDocument();
   // La version attend la fiche des modules, sans dire « pas publié » à tort.
-  expect(screen.queryByText("Ce module n’est publié sur aucun marketplace.")).not.toBeInTheDocument();
+  expect(screen.queryByText("Ce module n’est publié dans aucune source.")).not.toBeInTheDocument();
 });
 
 it("un clic sur un module ouvre sa page ; « Modules » ramène au tableau", async () => {

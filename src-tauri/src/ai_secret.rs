@@ -1,8 +1,8 @@
 //! Modèles secrets : ce qu’un module déclaré secret peut utiliser, et ce qui le fait respecter.
 //!
 //! Dans l’entreprise, certains modèles sont publics (les données y partent chez un tiers) et d’autres secrets (sur cet
-//! ordinateur, ou chez un service de confiance). L’utilisateur estampille ses modèles secrets dans Réglages → Modèles
-//! d’IA ; tout le reste est public. Un module déclare `"confidentiality": "secret"` dans son `module.json` : la règle
+//! ordinateur, ou chez un service de confiance). L’utilisateur estampille ses modèles secrets dans Réglages › Modèles ;
+//! tout le reste est public. Un module déclare `"confidentiality": "secret"` dans son `module.json` : la règle
 //! voyage avec lui quand il est partagé. L’utilisateur peut aussi rendre secret un module chez lui, jamais l’inverse.
 //!
 //! **Règle** : les données d’un module secret ne passent que par un modèle secret. Elle est tenue ici, dans le cœur,
@@ -151,7 +151,7 @@ pub fn harness_secret(state: &AppState, provider: &str, model: Option<&str>) -> 
 pub fn refused(module: &str, what: &str) -> AppError {
     AppError::with_detail(
         format!(
-            "Le module « {module} » est secret : {what} Choisissez un modèle estampillé secret (Réglages → Modèles d’IA, ou les réglages du module)."
+            "Le module « {module} » est secret : {what} Choisissez un modèle estampillé secret (Réglages › Modèles, ou les réglages du module)."
         ),
         json!({ "code": "ai-secret", "module": module }),
     )

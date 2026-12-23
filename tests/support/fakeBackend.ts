@@ -540,7 +540,7 @@ export class FakeBackend {
       qwenInstalled: false,
     }),
     "voice.listen.start": () => {
-      if (!this.voice.dictation) throw new Error("La dictée est bloquée (Réglages, onglet Voix).");
+      if (!this.voice.dictation) throw new Error("La dictée est bloquée (Réglages › Voix).");
       if (!this.voice.configured) throw new Error("Réglages vocaux invalides : aucun modèle de dictée n’est choisi.");
       this.voice.listening = true;
       return null;
@@ -623,7 +623,7 @@ export class FakeBackend {
         // Comme le cœur : le cas se reconnaît à `detail.code`, le texte suit la langue.
         throw Object.assign(
           new Error(
-            `Le dossier ${path} n’est plus un espace de travail : il a été déplacé ou supprimé. Retirez-le de la liste dans Réglages › Général.`,
+            `Le dossier ${path} n’est plus un espace de travail : il a été déplacé ou supprimé. Retirez-le de la liste dans Réglages › Espaces.`,
           ),
           { detail: { code: "notASpace" } },
         );

@@ -476,7 +476,7 @@ impl Space {
                 Ok(client) if client.instances.is_empty() && !tab.accounts.get(&need).is_some_and(|value| value.contains('/')) => {
                     if follows && waiting.is_none() {
                         waiting = Some(crate::i18n::tr(&format!(
-                            "Le service « {} » n’a encore aucun compte. En ajouter un dans Réglages → Modules, fiche du module, puis le choisir pour cette page.",
+                            "Le service « {} » n’a encore aucun compte. En ajouter un dans Réglages › Comptes, puis le choisir pour cette page dans Réglages › Modules, page du module, « Refaire la mise en route ».",
                             client.label
                         )));
                     }
@@ -497,7 +497,7 @@ impl Space {
                         Some((value, _)) => {
                             if waiting.is_none() {
                                 waiting = Some(crate::i18n::tr(&format!(
-                                    "Le compte « {value} » choisi pour cette page n’existe plus. Choisir un autre compte dans Réglages → Modules, fiche du module."
+                                    "Le compte « {value} » choisi pour cette page n’existe plus. Choisir un autre compte dans Réglages › Modules, page du module, « Refaire la mise en route »."
                                 )));
                             }
                             None
@@ -510,7 +510,7 @@ impl Space {
                         None if follows => {
                             if waiting.is_none() {
                                 waiting = Some(crate::i18n::tr(&format!(
-                                    "Le service « {} » a plusieurs comptes : choisir celui de cette page dans Réglages → Modules, fiche du module.",
+                                    "Le service « {} » a plusieurs comptes : choisir celui de cette page dans Réglages › Modules, page du module, « Refaire la mise en route ».",
                                     client.label
                                 )));
                             }

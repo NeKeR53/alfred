@@ -70,7 +70,7 @@ Un module qui produit des fichiers (une transcription) les envoie par `memory.ad
 `memory::add_file` :
 
 1. le module déclare `memory` dans `module.json` ; sinon l’appel est une erreur ;
-2. l’utilisateur a activé « Envoyer dans la mémoire » dans Réglages › le module (`memory.settings`, `files`) ; éteint
+2. l’utilisateur a activé « Envoyer dans la mémoire » dans Réglages › Modules, page du module (`memory.settings`, `files`) ; éteint
    par défaut ;
 3. la mémoire est active pour ce module (règle ci-dessus).
 

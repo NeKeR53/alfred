@@ -6,8 +6,8 @@ Les étapes sont dans `alfred guide theme`. Ce guide donne le détail.
 
 - Thèmes prêts : livrés avec l’application (`neutre`, `contraste-eleve`, `ardoise`, `sable`, `foret`). On les lit, on ne les modifie pas ; leur nom est réservé.
 - Thèmes de l’utilisateur : un fichier JSON par thème, `<name>.json`, dans le dossier des thèmes des données de l’application (`folder` dans `alfred theme list`). Ils valent pour tous les espaces. Ne l’écris jamais toi-même : `alfred theme save` vérifie, écrit et met l’écran à jour.
-- Thème actif : une préférence de l’utilisateur, changée par `alfred theme use` ou dans Réglages → Apparence → Thème.
-- L’utilisateur peut aussi l’ouvrir dans l’éditeur : Réglages → Apparence → Thèmes, le modifier, l’exporter ou le supprimer.
+- Thème actif : une préférence de l’utilisateur, changée par `alfred theme use` ou dans Réglages › Apparence › Thème.
+- L’utilisateur peut aussi l’ouvrir dans l’éditeur : Réglages › Apparence, le modifier, l’exporter ou le supprimer.
 
 ## Forme d’un thème (`socle-theme/1`)
 
@@ -63,7 +63,7 @@ Une valeur qui n’est ni une couleur simple, ni une pile de polices simples est
 | « chaud », « doux » | fonds crème ou sable, accent ocre, brique ou terre |
 | « froid », « sobre », « pro » | gris bleutés, accent acier ou marine |
 | « arrondi », « carré », « net » | rien : les arrondis sont fixes, un thème ne les change pas. Dis-le |
-| « compact » | rien dans le thème : la densité est un réglage (Réglages → Apparence → Densité, compacte par défaut). Dis-le |
+| « compact » | rien dans le thème : la densité est un réglage (Réglages › Apparence › Densité, compacte par défaut). Dis-le |
 | « gros texte », « plus lisible » | `--textScale 1.1` à `1.2` sur `alfred theme use`, et peut-être `contraste-eleve` |
 | « marqué », « affirmé » | `signature` : `navIndicator: "bar"`, `tabs: "underline"`, `tableHeader: "tinted"` ; `headingWeight: "700"` |
 | « comme Windows » | police Segoe |
@@ -87,5 +87,5 @@ Chaque texte doit atteindre 4,5:1 (WCAG AA) sur chaque fond où il est posé :
 ## Activer, revenir en arrière
 
 - `alfred theme use <name>` : l’écran change tout de suite, dans toutes les fenêtres. La réponse donne `previous` et `undo`, la commande pour revenir au thème d’avant.
-- L’accent de l’espace (Réglages → Apparence → Accent) passe avant celui du thème. La réponse le signale (`note`) : `--accent default` rend l’accent du thème, seulement si l’utilisateur le veut.
-- Remplacer un thème existant de l’utilisateur : `replace: true` dans `alfred theme save`, seulement s’il l’a demandé. Le supprimer : il le fait dans Réglages → Apparence → Thèmes.
+- L’accent de l’espace (Réglages › Apparence › Accent) passe avant celui du thème. La réponse le signale (`note`) : `--accent default` rend l’accent du thème, seulement si l’utilisateur le veut.
+- Remplacer un thème existant de l’utilisateur : `replace: true` dans `alfred theme save`, seulement s’il l’a demandé. Le supprimer : il le fait dans Réglages › Apparence.

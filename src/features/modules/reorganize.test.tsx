@@ -5,10 +5,9 @@ import { invoke } from "../../lib/native";
 import type { ModuleSummary, ResolvedPage, Snapshot } from "../../lib/types";
 import { useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { useModulesTab } from "./page/InstalledTab";
-import { useModulesPage } from "./page/open";
+import { renderSections } from "../space/sections.test-helper";
+import { useModulePage } from "./page/ModuleSettings";
 import type { SplitPlan } from "./reorganize";
-import { renderWithSocle } from "./settingsHarness";
 import { resetModules, useModules } from "./store";
 
 vi.hoisted(() => {
@@ -130,6 +129,16 @@ function desk() {
         return { clients: [], needs: [], redirectUri: null };
       case "python.envs":
         return { uv: true, envs: [] };
+      case "ai.moduleProviders":
+        return { modules: [] };
+      case "ai.localModels":
+        return { models: [] };
+      case "ai.secret.list":
+        return { models: { remote: [], harness: [] }, modules: [], service: null };
+      case "settings.getMany":
+        return {};
+      case "cli.list":
+        return [];
       case "modules.overview":
         return {
           modules: modules.map((item) => ({
@@ -169,30 +178,23 @@ function desk() {
   return calls;
 }
 
-function Installed() {
-  const { main, detail } = useModulesTab("all");
-  return (
-    <>
-      {main}
-      {detail}
-    </>
-  );
-}
-
-/** Liste des modules de la page Plugins : le menu « … » de la ligne de `name`. */
-async function renderInstalled(_module: string, name: string) {
+/** La page d’un module, dans Réglages › Modules. */
+async function openPage(module: string) {
   resetModules();
-  useModulesPage.setState({ tab: "dashboard", opened: null });
-  renderWithSocle(<Installed />);
+  renderSections(() => useModulePage(module), module);
   await act(() => useModules.getState().reload());
-  await screen.findByRole("row", { name: new RegExp(name) });
 }
 
-/** Ouvre le menu « … » de la ligne du module. */
-async function openModuleMenu(user: ReturnType<typeof userEvent.setup>, name: string) {
-  const row = screen.getByRole("row", { name: new RegExp(name) });
-  await user.pointer({ keys: "[MouseRight]", target: within(row).getAllByRole("gridcell")[0] as HTMLElement });
+/** Une action de la page : son bouton dans la barre, ou son entrée dans « … » ; rien si elle n’y est pas. */
+async function actionOf(user: ReturnType<typeof userEvent.setup>, name: string) {
+  const direct = screen.queryByRole("button", { name });
+  if (direct) return direct;
+  const more = screen.queryAllByRole("button", { name: "Plus d'actions" })[0];
+  if (more && !screen.queryByRole("menu")) await user.click(more);
+  return screen.queryByRole("menuitem", { name });
 }
+const press = async (user: ReturnType<typeof userEvent.setup>, name: string) =>
+  user.click((await actionOf(user, name)) as HTMLElement);
 
 beforeEach(() => useNotifications.getState().clear());
 
@@ -200,10 +202,9 @@ describe("fusionner et scinder des modules", () => {
   it("fusionne un module local dans un autre, choisi parmi les modules locaux seulement", async () => {
     const user = userEvent.setup();
     const calls = desk();
-    await renderInstalled("notes", "Notes");
+    await openPage("notes");
 
-    await openModuleMenu(user, "Notes");
-    await user.click(await screen.findByRole("menuitem", { name: "Fusionner avec…" }));
+    await press(user, "Fusionner avec…");
     const dialog = await screen.findByRole("dialog", { name: "Fusionner Notes" });
     await user.click(within(dialog).getByRole("button", { name: /Module qui l’accueille/ }));
     const options = await screen.findByRole("listbox");
@@ -218,20 +219,18 @@ describe("fusionner et scinder des modules", () => {
   it("un module installé ne propose ni fusion ni scission", async () => {
     const user = userEvent.setup();
     desk();
-    await renderInstalled("achats", "Achats");
-    await openModuleMenu(user, "Achats");
-    await screen.findByRole("menuitem", { name: "Détacher…" });
-    expect(screen.queryByRole("menuitem", { name: "Fusionner avec…" })).toBeNull();
-    expect(screen.queryByRole("menuitem", { name: "Scinder…" })).toBeNull();
+    await openPage("achats");
+    expect(await actionOf(user, "Garder cette version")).toBeTruthy();
+    expect(await actionOf(user, "Fusionner avec…")).toBeNull();
+    expect(await actionOf(user, "Scinder…")).toBeNull();
   });
 
   it("scinde un module : montre ce qui part, bloque ce qui n’est pas sûr, puis crée le module", async () => {
     const user = userEvent.setup();
     const calls = desk();
-    await renderInstalled("ventes", "Ventes");
+    await openPage("ventes");
 
-    await openModuleMenu(user, "Ventes");
-    await user.click(await screen.findByRole("menuitem", { name: "Scinder…" }));
+    await press(user, "Scinder…");
     const dialog = await screen.findByRole("dialog", { name: "Scinder Ventes" });
     const create = within(dialog).getByRole("button", { name: "Créer le module" });
     await user.type(within(dialog).getByRole("textbox", { name: "Nom du nouveau module" }), "Archives");

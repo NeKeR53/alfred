@@ -130,6 +130,19 @@ Le groupe de l’espace est à la forme de la maquette (socle-ui 9.4.0). Un « m
   si la question a sa réponse.
 - **Premiers pas, « Plus tard »** pour la copie compte comme une réponse. Les réponses se gardent sur cet ordinateur.
 
+## Décisions du 2026-12-23 : nettoyage (lot A6)
+
+- **Écrans retirés** : l’ancienne fiche d’un module, ses pages par compte et l’ancienne fenêtre d’un service. Leur code,
+  leurs essais et leurs textes partent dans les cinq langues.
+- **Comptes** : la fenêtre d’un compte montre de nouveau l’aide du module (où trouver la clé). Le lot A4 l’avait perdue.
+- **« Source »** remplace « marketplace » dans tous les textes de l’écran et du cœur. Le mot reste dans les noms de
+  fichiers (`marketplace.json`), dans `plugin@marketplace`, dans les commandes, dans les consignes des agents, et comme
+  mot cherché dans les Réglages.
+- **Messages du cœur** : chaque chemin cité mène à la rubrique d’aujourd’hui (« Réglages › Comptes »). Un compte à choisir
+  pour une page mène à « Refaire la mise en route », sur la page du module.
+- **Documentation des agents** : mêmes chemins. Le secret d’un webhook, les tâches de fond et les états sont sur la page
+  Activité ; les essais d’une fonction et la publication sont sur la page Création.
+
 Ce qui suit est l’audit du 2026-12-01.
 
 Date : 2026-12-01. Statut : proposition, rien n'est implémenté.

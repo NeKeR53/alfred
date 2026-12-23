@@ -578,7 +578,7 @@ impl ModuleManifest {
 pub fn imported_refusal(manifest: &ModuleManifest) -> String {
     let name = if manifest.name.is_empty() { &manifest.id } else { &manifest.name };
     format!(
-        "Le module « {name} » est importé d’un marketplace et en lecture seule. Pour le modifier, demander d’abord l’accord de l’utilisateur avec `alfred edit_module --module {}` (lui le fait depuis Réglages → Modules → « Modifier sur place… »).",
+        "Le module « {name} » est importé d’un marketplace et en lecture seule. Pour le modifier, demander d’abord l’accord de l’utilisateur avec `alfred edit_module --module {}` (lui le fait depuis Réglages › Modules, page du module, « Modifier sur place… »).",
         manifest.id
     )
 }
@@ -1968,7 +1968,7 @@ impl Space {
                 }
                 Ok(client) => expanded.push(ResolvedSection {
                     waiting: Some(format!(
-                        "Le service « {} » n’a encore aucun compte. En ajouter un dans Réglages → Modules, fiche du module : ces pages apparaîtront pour chaque compte.",
+                        "Le service « {} » n’a encore aucun compte. En ajouter un dans Réglages › Comptes : ces pages apparaîtront pour chaque compte.",
                         client.label
                     )),
                     ..section

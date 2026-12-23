@@ -731,7 +731,7 @@ export interface JobStep<Input = unknown, State = unknown> {
 /**
  * Travail long, découpé en étapes : Alfred rappelle la fonction du module tant qu’elle ne rend pas `done: true`,
  * en lui passant l’état laissé par l’étape précédente. Une tâche reprend après une fermeture d’Alfred, s’annule
- * entre deux étapes, et l’utilisateur la suit dans la fiche du module (Réglages → Modules).
+ * entre deux étapes, et l’utilisateur la suit sur la page Activité.
  */
 export const jobs = {
   /** Lance la fonction `fonction` du module en tâche de fond ; rend la tâche, qui attend son tour. */
@@ -819,7 +819,7 @@ export interface MeetingHit {
 /** Réglages des réunions : modèle local de transcription, langue, son de l’ordinateur. */
 export interface MeetingSettings {
   /**
-   * Le modèle local de transcription d’Alfred (Réglages → Modèles d’IA), le même pour la dictée : le changer ici le
+   * Le modèle local de transcription d’Alfred (Réglages › Modèles › Voir, entendre, chercher), le même pour la dictée : le changer ici le
    * change partout. Vide : aucun n’est choisi.
    */
   model: string;
@@ -1177,7 +1177,7 @@ export const documents = {
   /**
    * Lit le texte d’une image (png, jpeg, webp…) ou de toutes les pages d’un PDF avec l’OCR local (PP-OCRv6, français
    * compris). Pour une image, `lines` donne chaque ligne avec sa certitude (0 à 1) et son cadre en pixels
-   * `[x0, y0, x1, y1]`. Erreur si le modèle n’est pas installé (Réglages → Général).
+   * `[x0, y0, x1, y1]`. Erreur si le modèle n’est pas installé (Réglages › Modèles › Voir, entendre, chercher).
    */
   ocr(id: string): Promise<{ text: string; pages: number | null; lines: OcrLine[] | null }> {
     return request("documents.ocr", { id });
@@ -1186,7 +1186,7 @@ export const documents = {
 
 /**
  * Compréhension des images : décrire une photo, un schéma, un graphique ou une capture d’écran, ou répondre à une
- * question dessus. Calculée sur l’ordinateur (modèle Qwen-VL, à télécharger dans Réglages → Général) ou par le
+ * question dessus. Calculée sur l’ordinateur (modèle Qwen-VL, à télécharger dans Réglages › Modèles › Voir, entendre, chercher) ou par le
  * service d’IA choisi par l’utilisateur. Compter quelques secondes par image sur la carte graphique, bien plus sur le
  * processeur : une série d’images se traite dans une tâche de fond (`jobs`).
  */
@@ -2079,7 +2079,7 @@ export interface AgentStartOptions {
   mode?: "espace-de-travail" | "complet";
   /**
    * Harnais, modèle et effort de la conversation ; `model` et `effort` demandent `provider`. Absent, ou harnais pas
-   * installé : « Dans les pages » (Réglages → Agent), et le journal l’explique. Le choix ne change ni l’accord ni le
+   * installé : « Pour vos modules » (Réglages › Modèles › Répondre), et le journal l’explique. Le choix ne change ni l’accord ni le
    * périmètre.
    */
   provider?: "claude" | "codex" | "opencode";
@@ -2094,8 +2094,8 @@ export interface AgentStartOptions {
 /**
  * Décision locale : le modèle de décision d’Alfred lit `text` et choisit parmi `choices`, avec la probabilité de
  * chaque choix. Calculé sur cet ordinateur, en une fraction de seconde, sans service ni coût. Avec `questions` ou
- * `preset`, plusieurs questions typées en un appel. Rejette tant que le modèle n’est pas téléchargé (Réglages →
- * Général).
+ * `preset`, plusieurs questions typées en un appel. Rejette tant que le modèle n’est pas téléchargé (Réglages ›
+ * Modèles › Voir, entendre, chercher).
  */
 function decide(options: DecideOptions): Promise<Decision>;
 function decide(options: DecideManyOptions): Promise<Decisions>;
@@ -2688,7 +2688,7 @@ export function useTopBarActions(
 
 /**
  * Vrai quand la page est affichée avec les données d’exemple de son module (mode réglé par l’utilisateur : page
- * d’attente, Réglages → Modules, pastille « Exemple »). Une page qui lit aussi sa propre base y montre alors ses
+ * d’attente, Réglages › Modules, pastille « Exemple »). Une page qui lit aussi sa propre base y montre alors ses
  * données fictives, jamais mêlées aux vraies. Le cadre est rechargé quand le mode change.
  */
 export function isExampleMode(): boolean {

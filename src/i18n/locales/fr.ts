@@ -25,7 +25,6 @@ import { pill } from "./fr/pill";
 import { roster } from "./fr/roster";
 import { rubrics } from "./fr/rubrics";
 import { schedules } from "./fr/schedules";
-import { scripts } from "./fr/scripts";
 import { setup } from "./fr/setup";
 import { skills } from "./fr/skills";
 import { states } from "./fr/states";
@@ -33,7 +32,6 @@ import { teamSync } from "./fr/teamSync";
 import { updates } from "./fr/updates";
 import { vault } from "./fr/vault";
 import { voice } from "./fr/voice";
-import { webhooks } from "./fr/webhooks";
 
 const plural = (count: number, one: string, many: string) => (count > 1 ? many : one);
 
@@ -43,14 +41,12 @@ export const fr = {
   common: {
     cancel: "Annuler",
     undo: "Annuler",
-    apply: "Appliquer",
     save: "Enregistrer",
     close: "Fermer",
     retry: "Réessayer",
     open: "Ouvrir",
     rename: "Renommer",
     delete: "Supprimer",
-    edit: "Modifier",
     loading: "Chargement…",
     seeAll: (count: string) => `Tout voir (${count})`,
   },
@@ -138,7 +134,7 @@ export const fr = {
     keepSpaceDescription: "L’espace ouvert en ce moment.",
     modulesTitle: "Vos modules",
     modulesIntro:
-      "Les modules ajoutent des pages toutes faites : suivi de projets, tickets, déploiements… Ils viennent d’un marketplace que votre équipe partage.",
+      "Les modules ajoutent des pages toutes faites : suivi de projets, tickets, déploiements… Ils viennent d’une source que votre équipe partage.",
     memoryTitle: "Votre mémoire",
     memoryIntro:
       "Je peux garder une trace de ce que vous faites ici : réunions, comptes rendus, documents. Tout reste dans un dossier à vous, et rien n’est noté sans votre accord.",
@@ -193,28 +189,28 @@ export const fr = {
     accessSchedules: (count: number) => `${count} ${plural(count, "relevé planifié", "relevés planifiés")}`,
     accessWebhooks: (count: number) => `${count} ${plural(count, "webhook", "webhooks")}`,
     accessAsks: (parts: string) => `Demande : ${parts}`,
-    addMarketplace: "Ajouter le marketplace",
+    addMarketplace: "Ajouter la source",
     importModules: (count: number) => (count === 1 ? "Importer 1 module" : `Importer ${count} modules`),
-    readingMarketplaces: "Lecture des marketplaces",
-    marketplaceUrl: "Adresse git du marketplace",
+    readingMarketplaces: "Lecture des sources",
+    marketplaceUrl: "Adresse git de la source",
     marketplaceSuggested:
-      "C’est une suggestion : le marketplace public d’Alfred. Mettez celle de votre équipe si vous en avez une.",
+      "C’est une suggestion : la source publique d’Alfred. Mettez celle de votre équipe si vous en avez une.",
     marketplaceHelp: "L’adresse du dépôt git où votre équipe partage ses modules.",
     backToModules: "Revenir aux modules",
     connected: (names: string) => `Branché : ${names} · `,
-    addAnother: "Ajouter un autre marketplace",
+    addAnother: "Ajouter une autre source",
     catalogError: "Le catalogue n’a pas pu être lu",
     readingCatalog: "Lecture du catalogue",
-    emptyCatalog: "Ce marketplace ne propose encore aucun module.",
+    emptyCatalog: "Cette source ne propose encore aucun module.",
     offered: "Modules proposés",
     alreadyThere: "Déjà là",
     unavailable: (reason: string) => `Indisponible : ${reason}`,
     from: (name: string) => `Depuis ${name}`,
     importFailed: (reason: string) => `Import impossible : ${reason}`,
     readOnlyMany: (names: string) =>
-      `${names} arriveront en lecture seule et recevront les mises à jour du marketplace. Je vous guiderai ensuite pour les configurer.`,
+      `${names} arriveront en lecture seule et recevront les mises à jour de la source. Je vous guiderai ensuite pour les configurer.`,
     readOnlyOne: (name: string) =>
-      `${name} arrivera en lecture seule et recevra les mises à jour du marketplace. Je vous guiderai ensuite pour le configurer.`,
+      `${name} arrivera en lecture seule et recevra les mises à jour de la source. Je vous guiderai ensuite pour le configurer.`,
     // Mémoire
     memoryNotSet: "La mémoire n’a pas été réglée",
     memoryFolderPick: "Dossier de la mémoire",
@@ -287,9 +283,6 @@ export const fr = {
     emptySection: "Section vide",
     emptySectionHint: "Demandez-moi d’y créer une page.",
     openInWindow: "Ouvrir dans une nouvelle fenêtre",
-    answersAwaited: (count: number) => `${count} ${plural(count, "réponse attendue", "réponses attendues")}`,
-    activityRunning: "Activité en cours",
-    toRead: (count: number) => `${count} à consulter`,
     renameNamed: (label: string) => `Renommer « ${label} »`,
     sectionActions: (label: string) => `Actions de la section ${label}`,
     noAgentTitle: "Aucun harnais installé",
@@ -488,25 +481,6 @@ export const fr = {
       checking: "Vérification de votre droit d’écrire dans vos sources…",
       recheck: "Vérifier mes droits",
       backToUser: "Retour au profil Utilisateur",
-    },
-    /** Groupe des Réglages : modules installés et proposés, marketplaces, skills, comptes et clés. */
-    tabs: {
-      todo: "À faire",
-      installed: "Modules installés",
-      modules: "Modules",
-      skills: "Skills",
-      accounts: "Comptes et clés",
-      marketplaces: "Marketplaces",
-      catalog: "Catalogue",
-      activity: "Activité",
-      space: "Général",
-      appearance: "Apparence et menu",
-      agents: "Agent",
-      aiModels: "Modèles d’IA",
-      memory: "Mémoire",
-      voice: "Voix",
-      shortcuts: "Raccourcis",
-      access: "Accès",
     },
     keywords: {
       appearance: [
@@ -729,8 +703,8 @@ export const fr = {
     removeKeep: "L’espace de travail est retiré de la liste d’Alfred. Son dossier reste en place : rien n’est effacé.",
     alsoTrash: "Mettre aussi le dossier à la corbeille",
     dialog: {
-      create: { title: "Créer un espace de travail", submit: "Créer l’espace de travail", pending: "Ouverture…" },
-      open: { title: "Ouvrir un espace de travail", submit: "Ouvrir l’espace de travail", pending: "Ouverture…" },
+      create: { title: "Créer un espace de travail", submit: "Créer l’espace de travail" },
+      open: { title: "Ouvrir un espace de travail", submit: "Ouvrir l’espace de travail" },
     },
     name: "Nom",
     folder: "Dossier",
@@ -755,7 +729,6 @@ export const fr = {
   automations,
   jobs,
   schedules,
-  webhooks,
   rubrics,
   states,
   journal,
@@ -768,7 +741,6 @@ export const fr = {
   teamSync,
   updates,
   setup,
-  scripts,
   performance,
 };
 

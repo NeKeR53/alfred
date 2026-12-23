@@ -131,10 +131,10 @@ fn entry(module: &ModuleSummary, setup: Option<&Value>, update: Option<&Value>, 
 fn status(module: &ModuleSummary, ready: bool, update: Option<&Value>) -> Value {
     let flag = |key: &str| update.is_some_and(|update| update[key] == json!(true));
     if flag("withdrawn") {
-        return json!({ "label": crate::i18n::tr("Retiré de son marketplace"), "tone": "danger" });
+        return json!({ "label": crate::i18n::tr("Retiré de sa source"), "tone": "danger" });
     }
     if flag("sourceMissing") {
-        return json!({ "label": crate::i18n::tr("Sans marketplace"), "tone": "danger" });
+        return json!({ "label": crate::i18n::tr("Sans source"), "tone": "danger" });
     }
     if module.hidden {
         return json!({ "label": crate::i18n::tr("Désactivé"), "tone": "neutral" });
@@ -236,7 +236,7 @@ mod tests {
             code: String::new(),
         };
         let withdrawn = json!({ "withdrawn": true, "available": "2.0.0", "blocked": null });
-        assert_eq!(status(&module, false, Some(&withdrawn))["label"], json!("Retiré de son marketplace"));
+        assert_eq!(status(&module, false, Some(&withdrawn))["label"], json!("Retiré de sa source"));
         let available = json!({ "available": "2.0.0", "blocked": null, "pinned": false });
         assert_eq!(status(&module, false, Some(&available))["label"], json!("Désactivé"));
         let shown = ModuleSummary { hidden: false, ..module.clone() };

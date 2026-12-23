@@ -1,6 +1,6 @@
 //! Capacités d’IA : chacune tourne sur le service IA fourni avec Alfred, sur cet ordinateur (un modèle téléchargé
 //! par la source des modèles, `model_files.rs`) ou sur un service compatible OpenAI choisi par l’utilisateur
-//! (adresse, modèle, clé API), fonctionnalité par fonctionnalité, dans Réglages → « Modèles d’IA ».
+//! (adresse, modèle, clé API), fonctionnalité par fonctionnalité, dans Réglages › Modèles.
 //!
 //! **Contrat** (voir `docs/capacites-ia.md`) : un point d’appel lit [`resolve`] (ou [`resolve_blocking`] dans un fil
 //! bloquant) ; pour un module, [`resolve_for_module`]. `Provider::Local` : il garde son code local.
@@ -1595,7 +1595,7 @@ fn status_failure(status: reqwest::StatusCode, body: &str, remote: &RemoteProvid
     let host = remote.host();
     let said = service_message(body, remote).map(|message| crate::i18n::fr(format!(" Le service dit : « {message} »"))).unwrap_or_default();
     AppError::new(match status.as_u16() {
-        401 | 403 => format!("{host} refuse l’accès ({status}) : clé API manquante ou refusée. Vérifiez la clé dans Réglages → Modèles d’IA.{said}"),
+        401 | 403 => format!("{host} refuse l’accès ({status}) : clé API manquante ou refusée. Vérifiez la clé dans Réglages › Modèles.{said}"),
         404 => format!("{host} ne connaît pas {what} (404) : vérifiez l’adresse (avec ou sans /v1) et le nom du modèle « {} ».{said}", remote.model),
         429 => format!("{host} limite les appels (429) : trop de demandes ou quota épuisé. Réessayez plus tard.{said}"),
         300..=399 => format!("{host} redirige {what} ({status}) : indiquez l’adresse finale du service."),

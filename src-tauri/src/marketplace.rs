@@ -140,7 +140,7 @@ async fn serve(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<
         }
     })
     .await;
-    outcome.unwrap_or_else(|_| Err(AppError::new("L’opération sur les marketplaces a été interrompue.")))
+    outcome.unwrap_or_else(|_| Err(AppError::new("L’opération sur les sources a été interrompue.")))
 }
 
 /// Rend les clones à la fin d’une opération, même interrompue par une panique.
@@ -249,7 +249,7 @@ fn load(state: &AppState) -> AppResult<Vec<Marketplace>> {
     match app_db::get_setting(&db, SETTING)? {
         None | Some(Value::Null) => Ok(Vec::new()),
         Some(value) => serde_json::from_value(value)
-            .map_err(|error| AppError::new(format!("La liste des marketplaces est illisible : {error}"))),
+            .map_err(|error| AppError::new(format!("La liste des sources est illisible : {error}"))),
     }
 }
 
@@ -271,7 +271,7 @@ fn find(state: &AppState, id: &str) -> AppResult<Marketplace> {
     load(state)?
         .into_iter()
         .find(|marketplace| marketplace.id == id)
-        .ok_or_else(|| AppError::new(format!("Le marketplace « {id} » n’est pas branché.")))
+        .ok_or_else(|| AppError::new(format!("La source « {id} » n’est pas branchée.")))
 }
 
 /// Deux écritures de la même adresse (`…/depot`, `…/depot.git`, `…/depot/`) désignent le même dépôt.
@@ -316,7 +316,7 @@ fn list(state: &AppState) -> AppResult<Value> {
 fn add(state: &AppState, url: &str, name: Option<String>) -> AppResult<Value> {
     let url = url.trim();
     if url.is_empty() {
-        return Err(AppError::new("Indiquer l’adresse git du marketplace."));
+        return Err(AppError::new("Indiquer l’adresse git de la source."));
     }
     if url.starts_with('-') {
         return Err(AppError::new("Adresse git invalide."));
@@ -328,7 +328,7 @@ fn add(state: &AppState, url: &str, name: Option<String>) -> AppResult<Value> {
     }
     let mut marketplaces = load(state)?;
     if marketplaces.iter().any(|marketplace| same_url(&marketplace.url, url)) {
-        return Err(AppError::new("Ce marketplace est déjà branché."));
+        return Err(AppError::new("Cette source est déjà branchée."));
     }
     let name = name.map(|name| name.trim().to_string()).filter(|name| !name.is_empty()).unwrap_or_else(|| default_name(url));
     let base = space::slug(&name);
@@ -344,7 +344,7 @@ fn add(state: &AppState, url: &str, name: Option<String>) -> AppResult<Value> {
     if target.join(space::SPACE_FILE).exists() {
         remove_tree(&target)?;
         return Err(AppError::new(
-            "Cette adresse est celle d’un espace de travail, pas d’un marketplace. Un marketplace est un dépôt git qui contient un dossier par module ; publiez-y vos modules depuis leur fiche.",
+            "Cette adresse est celle d’un espace de travail, pas d’une source. Une source est un dépôt git qui contient un dossier par module ; publiez-y vos modules depuis leur page.",
         ));
     }
 
@@ -368,7 +368,7 @@ fn add(state: &AppState, url: &str, name: Option<String>) -> AppResult<Value> {
 pub fn refuse_as_workspace(state: &AppState, path: &Path) -> AppResult<()> {
     let refusal = || {
         AppError::new(
-            "Ce dossier est un marketplace (un catalogue de modules partagé), pas un espace de travail. Ajoutez son adresse dans Réglages › Marketplace pour importer ses modules, et choisissez un autre dossier pour l’espace de travail.",
+            "Ce dossier est une source de modules (un catalogue partagé), pas un espace de travail. Ajoutez son adresse dans Réglages › Modules › Découvrir pour importer ses modules, et choisissez un autre dossier pour l’espace de travail.",
         )
     };
     let clones = state.data_dir.join("marketplaces");
@@ -390,7 +390,7 @@ pub fn refuse_as_workspace(state: &AppState, path: &Path) -> AppResult<()> {
         && path.join("refs").is_dir();
     if bare {
         return Err(AppError::new(
-            "Ce dossier est un dépôt git nu, comme celui d’un marketplace : il ne peut pas contenir un espace de travail. S’il s’agit d’un marketplace, ajoutez son adresse dans Réglages › Marketplace, et choisissez un autre dossier pour l’espace de travail.",
+            "Ce dossier est un dépôt git nu, comme celui d’une source de modules : il ne peut pas contenir un espace de travail. S’il s’agit d’une source, ajoutez son adresse dans Réglages › Modules › Découvrir, et choisissez un autre dossier pour l’espace de travail.",
         ));
     }
     Ok(())
@@ -401,7 +401,7 @@ fn remove(state: &AppState, id: &str) -> AppResult<Value> {
     let before = marketplaces.len();
     marketplaces.retain(|marketplace| marketplace.id != id);
     if marketplaces.len() == before {
-        return Err(AppError::new(format!("Le marketplace « {id} » n’est pas branché.")));
+        return Err(AppError::new(format!("La source « {id} » n’est pas branchée.")));
     }
     // Les modules déjà installés restent dans l’espace ; ils seront signalés sans source.
     save(state, &marketplaces)?;
@@ -418,7 +418,7 @@ fn refresh(state: &AppState, only: Option<&str>) -> AppResult<Value> {
     let mut marketplaces = load(state)?;
     if let Some(id) = only {
         if !marketplaces.iter().any(|marketplace| marketplace.id == id) {
-            return Err(AppError::new(format!("Le marketplace « {id} » n’est pas branché.")));
+            return Err(AppError::new(format!("La source « {id} » n’est pas branchée.")));
         }
     }
     let mut failure = None;
@@ -721,7 +721,7 @@ pub(crate) fn explain_remote(error: AppError, action: &str) -> AppError {
 
 /// Clone dans un dossier voisin puis le renomme : un clone interrompu ne laisse jamais un marketplace à moitié là.
 pub(crate) fn clone_into(url: &str, target: &Path) -> AppResult<()> {
-    let parent = target.parent().ok_or_else(|| AppError::new("Dossier des marketplaces invalide."))?;
+    let parent = target.parent().ok_or_else(|| AppError::new("Dossier des sources invalide."))?;
     fs::create_dir_all(parent)?;
     let staging_name = format!(".clone-{}", uuid::Uuid::new_v4().simple());
     let staging = parent.join(&staging_name);
@@ -1489,7 +1489,7 @@ fn fresh(state: &AppState, marketplace: &Marketplace, action: &str) -> AppResult
     refresh(state, Some(&marketplace.id)).map(|_| ()).map_err(|error| {
         AppError {
             message: crate::i18n::fr(format!(
-                "{action} impossible : le marketplace « {} » n’a pas pu être rafraîchi. Rien n’a changé. {}",
+                "{action} impossible : la source « {} » n’a pas pu être rafraîchie. Rien n’a changé. {}",
                 marketplace.name, error.message
             )),
             ..error
@@ -1501,7 +1501,7 @@ fn fresh(state: &AppState, marketplace: &Marketplace, action: &str) -> AppResult
 fn check_seen(name: &str, seen: Option<&str>, available: &str) -> AppResult<()> {
     match seen.map(str::trim).filter(|seen| !seen.is_empty()) {
         Some(seen) if seen.trim_start_matches('v') != available.trim_start_matches('v') => Err(AppError::new(format!(
-            "Le marketplace propose maintenant « {name} » en v{available} (et non plus la v{seen}). Rien n’a changé : relire ce qu’elle apporte, puis réessayer."
+            "La source propose maintenant « {name} » en v{available} (et non plus la v{seen}). Rien n’a changé : relire ce qu’elle apporte, puis réessayer."
         ))),
         _ => Ok(()),
     }
@@ -1521,7 +1521,7 @@ fn install(state: &AppState, marketplace_id: &str, module_id: &str, seen: Option
     let source = clone.join(module_id);
     if !source.join(MODULE_FILE).is_file() {
         return Err(AppError::new(format!(
-            "Le module « {module_id} » n’existe pas (ou plus) dans le marketplace « {} ».",
+            "Le module « {module_id} » n’existe pas (ou plus) dans la source « {} ».",
             marketplace.name
         )));
     }
@@ -1622,7 +1622,7 @@ fn dependency_plan(
                     } else {
                         if !from_here {
                             return Err(AppError::new(format!(
-                                "« {who} » demande le module {}, mais celui de l’espace de travail est en v{} et ne vient pas de ce marketplace : le mettre à jour d’abord.",
+                                "« {who} » demande le module {}, mais celui de l’espace de travail est en v{} et ne vient pas de cette source : le mettre à jour d’abord.",
                                 requirement.describe(),
                                 local.version
                             )));
@@ -1648,14 +1648,14 @@ fn dependency_plan(
             };
             let available = available.ok_or_else(|| {
                 AppError::new(format!(
-                    "« {who} » dépend du module {}, que le marketplace « {} » ne propose pas.",
+                    "« {who} » dépend du module {}, que la source « {} » ne propose pas.",
                     requirement.describe(),
                     marketplace.name
                 ))
             })?;
             if !requirement.accepts(&available.version) {
                 return Err(AppError::new(format!(
-                    "« {who} » dépend du module {}, mais le marketplace « {} » propose la v{}.",
+                    "« {who} » dépend du module {}, mais la source « {} » propose la v{}.",
                     requirement.describe(),
                     marketplace.name,
                     available.version
@@ -1770,11 +1770,11 @@ fn installed_module(space: &Space, module_id: &str) -> AppResult<(ModuleManifest
     match manifest.origin.clone() {
         Some(origin) if !origin.detached => Ok((manifest, origin)),
         Some(_) => Err(AppError::new(format!(
-            "Le module « {} » est détaché : il ne suit plus son marketplace.",
+            "Le module « {} » est détaché : il ne suit plus sa source.",
             display_name(&manifest)
         ))),
         None => Err(AppError::new(format!(
-            "Le module « {} » est local : il ne vient d’aucun marketplace.",
+            "Le module « {} » est local : il ne vient d’aucune source.",
             display_name(&manifest)
         ))),
     }
@@ -1924,13 +1924,13 @@ fn update_one(state: &AppState, space: &Space, module_id: &str, wanted: &Wanted)
         Source::Present { marketplace, dir, manifest } => (marketplace, dir, manifest),
         Source::Withdrawn(marketplace) => {
             return Err(AppError::new(format!(
-                "Le module « {name} » n’est plus proposé par le marketplace « {} ».",
+                "Le module « {name} » n’est plus proposé par la source « {} ».",
                 marketplace.name
             )))
         }
         Source::Unplugged => {
             return Err(AppError::new(format!(
-                "Le marketplace d’origine de « {name} » n’est plus branché. Le rebrancher pour recevoir les mises à jour."
+                "La source de « {name} » n’est plus branchée. La rebrancher pour recevoir les mises à jour."
             )))
         }
     };
@@ -2764,7 +2764,7 @@ fn publish_into_clone(clone: &Path, release: &Release<'_>, before_push: &mut dyn
         if let Ok(published) = catalog_manifest(clone, release.id) {
             if parse_version(&published.version).is_some_and(|published| release.version <= published) {
                 return Err(AppError::new(format!(
-                    "La version {version} n’est pas publiable : le marketplace propose déjà la v{}. Choisir un numéro strictement supérieur.",
+                    "La version {version} n’est pas publiable : la source propose déjà la v{}. Choisir un numéro strictement supérieur.",
                     published.version
                 )));
             }
@@ -2779,7 +2779,7 @@ fn publish_into_clone(clone: &Path, release: &Release<'_>, before_push: &mut dyn
         // Le skill est une dépendance : il ne part jamais avec le module. Une ancienne copie livrée est retirée.
         crate::skill_modules::drop_bundle(&target)?;
         let commit = commit_clone(clone, &format!("Publication du module {} v{version}", release.name))?
-            .ok_or_else(|| AppError::new("Rien à publier : le marketplace contient déjà exactement ce contenu."))?;
+            .ok_or_else(|| AppError::new("Rien à publier : la source contient déjà exactement ce contenu."))?;
 
         before_push();
         let branch = remote_branch(clone)
@@ -2790,7 +2790,7 @@ fn publish_into_clone(clone: &Path, release: &Release<'_>, before_push: &mut dyn
             Err(error) if attempt == 0 && remote_advanced(&error) => fetch_and_align(clone)?,
             Err(error) if remote_advanced(&error) => {
                 return Err(AppError::with_detail(
-                    "Le marketplace a reçu d’autres publications pendant l’envoi. Réessayer.",
+                    "La source a reçu d’autres publications pendant l’envoi. Réessayer.",
                     json!({ "stderr": stderr_of(&error) }),
                 ))
             }
@@ -2806,7 +2806,7 @@ fn publish(state: &AppState, module_id: &str, marketplace_id: &str, version: &st
     let name = display_name(&manifest).to_string();
     if manifest.read_only() {
         return Err(AppError::new(format!(
-            "Le module « {name} » est importé d’un marketplace et en lecture seule : autoriser d’abord sa modification sur place (« Modifier sur place… » dans sa fiche), puis publier une version supérieure."
+            "Le module « {name} » est importé d’une source et en lecture seule : autoriser d’abord sa modification sur place (« Modifier sur place… » sur sa page), puis publier une version supérieure."
         )));
     }
     let wanted = parse_version(version)
@@ -2863,7 +2863,7 @@ fn publish(state: &AppState, module_id: &str, marketplace_id: &str, version: &st
             line: None,
             column: None,
             message: crate::i18n::fr(format!(
-                "Dépendance {} absente du marketplace « {} » (ou en version trop ancienne) : la publier d’abord.",
+                "Dépendance {} absente de la source « {} » (ou en version trop ancienne) : la publier d’abord.",
                 requirement.describe(),
                 marketplace.name
             )),

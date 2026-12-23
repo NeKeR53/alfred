@@ -19,7 +19,6 @@ import { pill } from "./de/pill";
 import { roster } from "./de/roster";
 import { rubrics } from "./de/rubrics";
 import { schedules } from "./de/schedules";
-import { scripts } from "./de/scripts";
 import { setup } from "./de/setup";
 import { skills } from "./de/skills";
 import { states } from "./de/states";
@@ -27,7 +26,6 @@ import { teamSync } from "./de/teamSync";
 import { updates } from "./de/updates";
 import { vault } from "./de/vault";
 import { voice } from "./de/voice";
-import { webhooks } from "./de/webhooks";
 import type { AlfredMessages } from "./fr";
 
 /** Alfreds Beschriftungen auf Deutsch. Dieselben Schlüssel und Argumente wie `fr.ts`, die Referenz. */
@@ -39,14 +37,12 @@ export const de: AlfredMessages = {
   common: {
     cancel: "Abbrechen",
     undo: "Rückgängig",
-    apply: "Anwenden",
     save: "Speichern",
     close: "Schließen",
     retry: "Erneut versuchen",
     open: "Öffnen",
     rename: "Umbenennen",
     delete: "Löschen",
-    edit: "Bearbeiten",
     loading: "Wird geladen…",
     seeAll: (count: string) => `Alle anzeigen (${count})`,
   },
@@ -134,7 +130,7 @@ export const de: AlfredMessages = {
     keepSpaceDescription: "Der gerade geöffnete Arbeitsbereich.",
     modulesTitle: "Ihre Module",
     modulesIntro:
-      "Module fügen fertige Seiten hinzu: Projektverfolgung, Tickets, Deployments… Sie stammen aus einem Marketplace, den Ihr Team teilt.",
+      "Module fügen fertige Seiten hinzu: Projektverfolgung, Tickets, Deployments… Sie stammen aus einer Quelle, die Ihr Team teilt.",
     memoryTitle: "Ihr Gedächtnis",
     memoryIntro:
       "Ich kann festhalten, was Sie hier tun: Besprechungen, Protokolle, Dokumente. Alles bleibt in einem eigenen Ordner, und nichts wird ohne Ihre Zustimmung notiert.",
@@ -188,28 +184,28 @@ export const de: AlfredMessages = {
     accessSchedules: (count: number) => `${count} ${plural(count, "geplante Abfrage", "geplante Abfragen")}`,
     accessWebhooks: (count: number) => `${count} ${plural(count, "Webhook", "Webhooks")}`,
     accessAsks: (parts: string) => `Benötigt: ${parts}`,
-    addMarketplace: "Marketplace hinzufügen",
+    addMarketplace: "Quelle hinzufügen",
     importModules: (count: number) => (count === 1 ? "1 Modul importieren" : `${count} Module importieren`),
-    readingMarketplaces: "Marketplaces werden gelesen",
-    marketplaceUrl: "Git-Adresse des Marketplace",
+    readingMarketplaces: "Quellen werden gelesen",
+    marketplaceUrl: "Git-Adresse der Quelle",
     marketplaceSuggested:
-      "Das ist ein Vorschlag: der öffentliche Marketplace von Alfred. Tragen Sie den Ihres Teams ein, falls vorhanden.",
+      "Das ist ein Vorschlag: die öffentliche Quelle von Alfred. Tragen Sie die Ihres Teams ein, falls vorhanden.",
     marketplaceHelp: "Die Adresse des Git-Repositorys, in dem Ihr Team seine Module teilt.",
     backToModules: "Zurück zu den Modulen",
     connected: (names: string) => `Verbunden: ${names} · `,
-    addAnother: "Weiteren Marketplace hinzufügen",
+    addAnother: "Weitere Quelle hinzufügen",
     catalogError: "Der Katalog konnte nicht gelesen werden",
     readingCatalog: "Katalog wird gelesen",
-    emptyCatalog: "Dieser Marketplace bietet noch keine Module an.",
+    emptyCatalog: "Diese Quelle bietet noch keine Module an.",
     offered: "Angebotene Module",
     alreadyThere: "Bereits vorhanden",
     unavailable: (reason: string) => `Nicht verfügbar: ${reason}`,
     from: (name: string) => `Aus ${name}`,
     importFailed: (reason: string) => `Import nicht möglich: ${reason}`,
     readOnlyMany: (names: string) =>
-      `${names} kommen schreibgeschützt an und erhalten die Updates des Marketplace. Danach führe ich Sie durch ihre Einrichtung.`,
+      `${names} kommen schreibgeschützt an und erhalten die Updates der Quelle. Danach führe ich Sie durch ihre Einrichtung.`,
     readOnlyOne: (name: string) =>
-      `${name} kommt schreibgeschützt an und erhält die Updates des Marketplace. Danach führe ich Sie durch seine Einrichtung.`,
+      `${name} kommt schreibgeschützt an und erhält die Updates der Quelle. Danach führe ich Sie durch seine Einrichtung.`,
     memoryNotSet: "Das Gedächtnis wurde nicht eingestellt",
     memoryFolderPick: "Ordner des Gedächtnisses",
     memoryUnreadable: "Das Gedächtnis konnte nicht gelesen werden",
@@ -284,9 +280,6 @@ export const de: AlfredMessages = {
     emptySection: "Leerer Abschnitt",
     emptySectionHint: "Bitten Sie mich, darin eine Seite zu erstellen.",
     openInWindow: "In neuem Fenster öffnen",
-    answersAwaited: (count: number) => `${count} ${plural(count, "Antwort erwartet", "Antworten erwartet")}`,
-    activityRunning: "Laufende Aktivität",
-    toRead: (count: number) => `${count} zu prüfen`,
     renameNamed: (label: string) => `„${label}“ umbenennen`,
     sectionActions: (label: string) => `Aktionen des Abschnitts ${label}`,
     noAgentTitle: "Kein Harness installiert",
@@ -486,25 +479,6 @@ export const de: AlfredMessages = {
       checking: "Ihre Schreibrechte in Ihren Quellen werden geprüft…",
       recheck: "Meine Rechte prüfen",
       backToUser: "Zurück zum Profil „Benutzer“",
-    },
-    /** Groupe des Réglages : skills et marketplaces, hors des modules. */
-    tabs: {
-      todo: "Zu erledigen",
-      installed: "Installierte Module",
-      modules: "Module",
-      skills: "Skills",
-      accounts: "Konten und Schlüssel",
-      marketplaces: "Marketplaces",
-      catalog: "Katalog",
-      activity: "Aktivität",
-      space: "Allgemein",
-      appearance: "Darstellung und Menü",
-      agents: "Agent",
-      aiModels: "KI-Modelle",
-      memory: "Gedächtnis",
-      voice: "Stimme",
-      shortcuts: "Tastenkürzel",
-      access: "Zugriff",
     },
     keywords: {
       appearance: [
@@ -740,8 +714,8 @@ export const de: AlfredMessages = {
       "Der Arbeitsbereich wird aus der Liste von Alfred entfernt. Sein Ordner bleibt bestehen: Nichts wird gelöscht.",
     alsoTrash: "Den Ordner auch in den Papierkorb verschieben",
     dialog: {
-      create: { title: "Arbeitsbereich erstellen", submit: "Arbeitsbereich erstellen", pending: "Wird geöffnet…" },
-      open: { title: "Arbeitsbereich öffnen", submit: "Arbeitsbereich öffnen", pending: "Wird geöffnet…" },
+      create: { title: "Arbeitsbereich erstellen", submit: "Arbeitsbereich erstellen" },
+      open: { title: "Arbeitsbereich öffnen", submit: "Arbeitsbereich öffnen" },
     },
     name: "Name",
     folder: "Ordner",
@@ -767,7 +741,6 @@ export const de: AlfredMessages = {
   automations,
   jobs,
   schedules,
-  webhooks,
   rubrics,
   states,
   journal,
@@ -780,6 +753,5 @@ export const de: AlfredMessages = {
   teamSync,
   updates,
   setup,
-  scripts,
   performance,
 };

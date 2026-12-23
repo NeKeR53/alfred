@@ -152,7 +152,6 @@ export function AccountEditor({
   initial,
   help,
   redirectUri,
-  created = false,
   onCancel,
   onSaved,
 }: {
@@ -162,11 +161,8 @@ export function AccountEditor({
   /** Aide du module : où trouver la clé, quel compte utiliser. */
   help?: string;
   redirectUri: string | null;
-  /** Le compte vient d’être ajouté : le bouton de sortie devient « Terminer ». */
-  created?: boolean;
   onCancel: () => void;
-  /** `created` : le compte est nouveau ; `saved`, le service tel qu’il est maintenant. */
-  onSaved: (result: { saved: ClientItem; instance: string; created: boolean }) => void;
+  onSaved: () => void;
 }) {
   const t = useT();
   const simple = client.simple;
@@ -260,12 +256,12 @@ export function AccountEditor({
       if (insecureTls) instance.insecureTls = true;
       const values = paramValues(declaredParams, params);
       if (values) instance.params = values;
-      const saved = await saveInstance(client.id, instance, !simple && !initial);
+      await saveInstance(client.id, instance, !simple && !initial);
       notify({
         title: editing && (simple || initial) ? t.clients.accountSaved : t.clients.accountAdded,
         tone: "success",
       });
-      onSaved({ saved, instance: instance.id, created: !simple && !initial });
+      onSaved();
     };
     await attempt().catch((failure) => {
       notify({ title: t.clients.accountNotSaved, description: errorMessage(failure), tone: "error" });
@@ -373,7 +369,7 @@ export function AccountEditor({
         </Accordion>
         <Row gap="sm" justify="end">
           <Button onPress={onCancel} isDisabled={pending}>
-            {created ? t.clients.finish : t.clients.cancel}
+            {t.clients.cancel}
           </Button>
           <Button type="submit" variant="primary" isPending={pending}>
             {adding ? t.clients.add : t.clients.save}

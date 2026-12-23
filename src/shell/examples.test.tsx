@@ -13,7 +13,6 @@ vi.hoisted(() => {
   })) as unknown as typeof window.matchMedia;
 });
 
-import { ExampleModePart } from "../features/modules/ExampleModePart";
 import type { SetupStep } from "../features/setup/api";
 import { SetupGate } from "../features/setup/SetupGate";
 import { invoke, onNativeEvent } from "../lib/native";
@@ -170,28 +169,4 @@ it("l’encart « Données d’exemple » de la page dit le mode et son bouton l
 it("hors du mode, aucun encart", () => {
   render(<ExampleNotice module="tickets" />);
   expect(screen.queryByText("Données d’exemple")).toBeNull();
-});
-
-it("l’interrupteur de la fiche du module active et quitte les données d’exemple", async () => {
-  const user = userEvent.setup();
-  const { rerender } = render(<ExampleModePart module={module} snapshot={snapshot()} />);
-  expect(screen.getByText(/aucune requête ne part vers les services/)).toBeTruthy();
-  const toggle = screen.getByRole("switch", { name: "Données d’exemple" }) as HTMLInputElement;
-  expect(toggle.checked).toBe(false);
-  await user.click(toggle);
-  await waitFor(() => expect(useShell.getState().snapshot?.examples).toEqual(["tickets"]));
-  rerender(<ExampleModePart module={module} snapshot={useShell.getState().snapshot as Snapshot} />);
-  const on = screen.getByRole("switch", { name: "Données d’exemple" }) as HTMLInputElement;
-  expect(on.checked).toBe(true);
-  await user.click(on);
-  await waitFor(() => expect(useShell.getState().snapshot?.examples).toEqual([]));
-  expect(calls.filter((call) => call.command === "examples.set").map((call) => call.args)).toEqual([
-    { module: "tickets", on: true },
-    { module: "tickets", on: false },
-  ]);
-});
-
-it("la fiche signale une fonction de connecteur sans exemple", () => {
-  render(<ExampleModePart module={module} snapshot={snapshot([{ ...lister, examples: 0 }])} />);
-  expect(screen.getByText(/La fonction « lister » n’a pas encore d’exemple/)).toBeTruthy();
 });

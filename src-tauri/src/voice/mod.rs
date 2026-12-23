@@ -54,7 +54,7 @@ const MAX_SPEECH: Duration = Duration::from_secs(600);
 /// Texte lu en une fois, au plus.
 const MAX_SPEECH_CHARS: usize = 20_000;
 /// Refus d’ouvrir le micro quand l’utilisateur a bloqué la dictée.
-const DICTATION_BLOCKED: &str = "La dictée est bloquée (Réglages, onglet Voix).";
+const DICTATION_BLOCKED: &str = "La dictée est bloquée (Réglages › Voix).";
 /// Propriétaire de l’écoute ouverte depuis la page Agent.
 const AGENT_OWNER: &str = "agent";
 /// Propriétaire de l’écoute ouverte par le raccourci de la pastille (AP-2).
@@ -181,7 +181,7 @@ pub struct DictationChoice {
 
 /// Le message d’un modèle choisi mais absent : il nomme ce modèle et dit où le télécharger.
 pub fn missing_model_message(label: &str) -> String {
-    crate::i18n::fr(format!("Le modèle {label} n’est pas téléchargé : téléchargez-le dans Réglages → Modèles d’IA, Transcription de la parole."))
+    crate::i18n::fr(format!("Le modèle {label} n’est pas téléchargé : téléchargez-le dans Réglages › Modèles › Voir, entendre, chercher."))
 }
 
 /// Le modèle de transcription choisi, présent ou non. Rien de choisi : une erreur qui dit où choisir.
@@ -195,7 +195,7 @@ pub fn dictation_choice(state: &AppState) -> AppResult<DictationChoice> {
     let file = config::expand_home(&config.whisper_model);
     if file.as_os_str().is_empty() {
         return Err(AppError::new(
-            "Aucun modèle de transcription n’est choisi : Réglages → Modèles d’IA, Transcription de la parole.",
+            "Aucun modèle de transcription n’est choisi : Réglages › Modèles › Voir, entendre, chercher.",
         ));
     }
     let label = file.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_else(|| file.display().to_string());
@@ -231,7 +231,7 @@ async fn engine(state: &Arc<AppState>) -> AppResult<Arc<VoiceEngine>> {
     let mut config = effective_config(state)?;
     if !config.enabled {
         return Err(AppError::new(
-            "La voix est désactivée (Réglages, onglet Voix).",
+            "La voix est désactivée (Réglages › Voix).",
         ));
     }
     let mut slot = voice().engine.lock().await;
@@ -1102,7 +1102,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             error.message,
-            "La voix est désactivée (Réglages, onglet Voix)."
+            "La voix est désactivée (Réglages › Voix)."
         );
         let error = handle(&state, "voice.listen.start", &json!({}))
             .await
@@ -1110,7 +1110,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             error.message,
-            "La voix est désactivée (Réglages, onglet Voix)."
+            "La voix est désactivée (Réglages › Voix)."
         );
         let stored = handle(&state, "voice.settings.get", &json!({}))
             .await

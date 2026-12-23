@@ -7,31 +7,23 @@ Alfred se sert de plusieurs modèles d’IA. Chacun est une **capacité**. Chaqu
 - **mon propre service** : un service compatible OpenAI choisi par l’utilisateur (adresse, modèle, clé API).
 
 Le code est dans `src-tauri/src/ai_providers.rs` (où tourne chaque capacité) et `src-tauri/src/ai_local.rs` (le
-modèle local de chaque capacité, sous une seule forme). L’écran est la rubrique Réglages → **Modèles d’IA**
-(`src/features/aiModels/`). C’est le seul endroit où un modèle se choisit : la Voix, la Mémoire, Général et Agent y
-renvoient.
+modèle local de chaque capacité, sous une seule forme). L’écran est la rubrique Réglages › **Modèles**
+(`src/features/aiModels/`), et la page d’un module pour ses propres choix.
 
-## La rubrique « Modèles d’IA »
+## La rubrique « Modèles »
 
-Trois niveaux, dans cet ordre :
+1. **Répondre** : une carte par harnais, ses modèles, et ceux qui peuvent lire les données secrètes.
+2. **Voir, entendre, chercher** : une ligne par travail, avec sa place (« Sur cet ordinateur » ou « En ligne ») et son
+   modèle. « En ligne » ne remplace « ici » qu’après un essai réussi. Une clé connue n’est pas redemandée. La liste des
+   modèles d’un service (`ai.listModels`) se lit seulement sur demande.
+3. **La place prise** : les modèles téléchargés, avec « Libérer… » pour ceux qui ne servent pas, dont l’ancien modèle de
+   la recherche par le sens une fois l’index refait. Puis d’où viennent les modèles.
 
-1. **Par défaut** : « Sur cet ordinateur » ou « Par une API ». En API, un fournisseur par défaut (service IA d’Alfred,
-   OpenAI, Mistral, Groq, OpenRouter ou autre : adresse et clé) se saisit une seule fois. Réglage
-   `ai.provider.default`, clé au trousseau `ai-provider-default`.
-2. **Par fonctionnalité** : une ligne courte par capacité. « Configurer… » ouvre une modale : « Comme le réglage par
-   défaut », « Sur cet ordinateur » ou « Par une API ». Puis **un seul** choix de modèle : en local, un modèle absent
-   se télécharge à l’enregistrement (« Télécharger (taille) » sur la ligne s’il manque) ; en API, le modèle se choisit
-   dans la liste du fournisseur (`ai.listModels`, `GET {adresse}/models`, triée par capacité), ou se saisit si le
-   service ne donne pas de liste. L’API est essayée avant d’être enregistrée ; la modale reste ouverte si l’essai
-   échoue. « Tester » essaie l’API déjà réglée.
-3. **Par module** : pour chaque module qui déclare `ai` (et pour la consolidation de la mémoire) : « Comme proposé par
-   le module », « Comme le réglage de la fonctionnalité », « Sur cet ordinateur » ou « Par une API ».
+Le choix d’un module est sur sa page (Réglages › Modules, `src/features/aiModels/moduleFeatures.tsx`) : « Comme
+partout », « Conseillé » par le module, sur cet ordinateur ou en ligne.
 
-Puis la source des téléchargements et une ligne « Espace utilisé », avec « Libérer… » pour les modèles téléchargés
-qui ne servent pas, dont l’ancien modèle de la recherche par le sens une fois l’index refait. Aucune longue liste de modèles : seulement le modèle choisi.
-
-Les modales sont des `useOpenForm` de socle-ui, enchaînées (mode, puis fournisseur et clé, puis modèle) : un
-formulaire de socle-ui n’a pas de champ conditionnel.
+L’écran n’a plus de réglage par défaut commun à tous les travaux. Le cœur lit encore `ai.provider.default` et la clé
+`ai-provider-default` : un travail réglé ainsi garde sa place.
 
 | Capacité (`Capability`) | Identifiant | Modèle local | Point d’appel |
 | --- | --- | --- | --- |
@@ -181,7 +173,7 @@ La configuration du module (`modules.setup`, `aiSteps`) montre une étape par ca
 la recommandation du module. Elle propose : télécharger le modèle local, ou « Configurer… » (la même modale que la
 rubrique). Quand le service IA d’Alfred couvre la capacité, l’étape n’apparaît pas : il n’y a rien à demander. Le
 choix est rangé par module (`ai.module.<module>.<capacité>`, clé au trousseau `ai-module-<module>-<capacité>`) et se
-change ensuite dans Réglages → Modèles d’IA, section « Par module ».
+change ensuite sur la page du module, dans Réglages › Modules.
 
 ### Modules : recommander un modèle
 
@@ -204,16 +196,15 @@ en `remote`, `publisher-key` sans clé), et la clé de l’éditeur comme un ave
 Dans l’entreprise, certains modèles sont **publics** (les données partent chez un tiers) et d’autres **secrets** (sur
 cet ordinateur, ou chez un service de confiance). Le code est dans `src-tauri/src/ai_secret.rs`.
 
-- **Estampille** : Réglages → Modèles d’IA, section « Modèles secrets ». Un agent (harnais et modèle, ou tous ses
+- **Estampille** : Réglages › Modèles › Répondre. Un agent (harnais et modèle, ou tous ses
   modèles) ou une API (hôte et modèle, ou tous ses modèles). Réglage `ai.secret.models` =
   `{ remote: [{ host, model }], harness: [{ provider, model }] }`, `model: "*"` pour tous. Tout le reste est public.
   Le modèle local est toujours secret. Un harnais lancé sur son modèle par défaut n’est secret que si tous ses modèles
   le sont : le CLI peut changer ce défaut. Le service IA d’Alfred se déclare secret au déploiement (`"secret": true`
   dans `ai-service.json`, ou `ALFRED_AI_SERVICE_SECRET=1`).
 - **Module secret** : `"confidentiality": "secret"` dans `module.json`, qui voyage avec le module partagé.
-  L’utilisateur peut aussi rendre secret un module chez lui (`ai.secret.module.<module>`, réglages du module,
-  rubrique « Modèles d’IA »), jamais retirer le secret qu’un module déclare.
-- **Modèle par module** : les réglages du module (rubrique « Modèles d’IA ») règlent le harnais, le modèle et
+  L’utilisateur peut aussi rendre secret un module chez lui (`ai.secret.module.<module>`, page du module), jamais retirer le secret qu’un module déclare.
+- **Modèle par module** : la page du module règle le harnais, le modèle et
   l’effort de ses pages agent et de ses appels (`ai.oneShot`, `ai.startAgent`), préférence `agents.module.<module>`,
   en place de « Pages et fonctions ». Ordre d’une page agent : le choix pour la page, puis celui du module, puis
   celui prévu par la page, puis « Pages et fonctions ». Pour un module secret, les modèles publics sont inactifs dans

@@ -19,7 +19,6 @@ import { pill } from "./es/pill";
 import { roster } from "./es/roster";
 import { rubrics } from "./es/rubrics";
 import { schedules } from "./es/schedules";
-import { scripts } from "./es/scripts";
 import { setup } from "./es/setup";
 import { skills } from "./es/skills";
 import { states } from "./es/states";
@@ -27,7 +26,6 @@ import { teamSync } from "./es/teamSync";
 import { updates } from "./es/updates";
 import { vault } from "./es/vault";
 import { voice } from "./es/voice";
-import { webhooks } from "./es/webhooks";
 import type { AlfredMessages } from "./fr";
 
 /** Textos de Alfred en español. Mismas claves y argumentos que `fr.ts`, la referencia. */
@@ -39,14 +37,12 @@ export const es: AlfredMessages = {
   common: {
     cancel: "Cancelar",
     undo: "Deshacer",
-    apply: "Aplicar",
     save: "Guardar",
     close: "Cerrar",
     retry: "Reintentar",
     open: "Abrir",
     rename: "Renombrar",
     delete: "Eliminar",
-    edit: "Editar",
     loading: "Cargando…",
     seeAll: (count: string) => `Ver todo (${count})`,
   },
@@ -133,7 +129,7 @@ export const es: AlfredMessages = {
     keepSpaceDescription: "El espacio abierto ahora mismo.",
     modulesTitle: "Sus módulos",
     modulesIntro:
-      "Los módulos añaden páginas listas: seguimiento de proyectos, tickets, despliegues… Vienen de un marketplace que comparte su equipo.",
+      "Los módulos añaden páginas listas: seguimiento de proyectos, tickets, despliegues… Vienen de una fuente que comparte su equipo.",
     memoryTitle: "Su memoria",
     memoryIntro:
       "Puedo guardar un registro de lo que hace aquí: reuniones, actas, documentos. Todo queda en una carpeta suya, y nada se anota sin su permiso.",
@@ -187,27 +183,27 @@ export const es: AlfredMessages = {
     accessSchedules: (count: number) => `${count} ${plural(count, "lectura programada", "lecturas programadas")}`,
     accessWebhooks: (count: number) => `${count} ${plural(count, "webhook", "webhooks")}`,
     accessAsks: (parts: string) => `Pide: ${parts}`,
-    addMarketplace: "Añadir el marketplace",
+    addMarketplace: "Añadir la fuente",
     importModules: (count: number) => (count === 1 ? "Importar 1 módulo" : `Importar ${count} módulos`),
-    readingMarketplaces: "Leyendo los marketplaces",
-    marketplaceUrl: "Dirección git del marketplace",
-    marketplaceSuggested: "Es una sugerencia: el marketplace público de Alfred. Ponga el de su equipo si tiene uno.",
+    readingMarketplaces: "Leyendo las fuentes",
+    marketplaceUrl: "Dirección git de la fuente",
+    marketplaceSuggested: "Es una sugerencia: la fuente pública de Alfred. Ponga la de su equipo si tiene una.",
     marketplaceHelp: "La dirección del repositorio git donde su equipo comparte sus módulos.",
     backToModules: "Volver a los módulos",
     connected: (names: string) => `Conectado: ${names} · `,
-    addAnother: "Añadir otro marketplace",
+    addAnother: "Añadir otra fuente",
     catalogError: "No se ha podido leer el catálogo",
     readingCatalog: "Leyendo el catálogo",
-    emptyCatalog: "Este marketplace aún no ofrece ningún módulo.",
+    emptyCatalog: "Esta fuente aún no ofrece ningún módulo.",
     offered: "Módulos disponibles",
     alreadyThere: "Ya está",
     unavailable: (reason: string) => `No disponible: ${reason}`,
     from: (name: string) => `Desde ${name}`,
     importFailed: (reason: string) => `No se puede importar: ${reason}`,
     readOnlyMany: (names: string) =>
-      `${names} llegarán en solo lectura y recibirán las actualizaciones del marketplace. Después le guiaré para configurarlos.`,
+      `${names} llegarán en solo lectura y recibirán las actualizaciones de la fuente. Después le guiaré para configurarlos.`,
     readOnlyOne: (name: string) =>
-      `${name} llegará en solo lectura y recibirá las actualizaciones del marketplace. Después le guiaré para configurarlo.`,
+      `${name} llegará en solo lectura y recibirá las actualizaciones de la fuente. Después le guiaré para configurarlo.`,
     memoryNotSet: "La memoria no se ha configurado",
     memoryFolderPick: "Carpeta de la memoria",
     memoryUnreadable: "No se ha podido leer la memoria",
@@ -279,9 +275,6 @@ export const es: AlfredMessages = {
     emptySection: "Sección vacía",
     emptySectionHint: "Pídame que cree una página en ella.",
     openInWindow: "Abrir en una ventana nueva",
-    answersAwaited: (count: number) => `${count} ${plural(count, "respuesta esperada", "respuestas esperadas")}`,
-    activityRunning: "Actividad en curso",
-    toRead: (count: number) => `${count} por revisar`,
     renameNamed: (label: string) => `Renombrar «${label}»`,
     sectionActions: (label: string) => `Acciones de la sección ${label}`,
     noAgentTitle: "Ningún arnés instalado",
@@ -479,25 +472,6 @@ export const es: AlfredMessages = {
       checking: "Comprobando su permiso de escritura en sus fuentes…",
       recheck: "Comprobar mis permisos",
       backToUser: "Vuelta al perfil Usuario",
-    },
-    /** Groupe des Réglages : skills et marketplaces, hors des modules. */
-    tabs: {
-      todo: "Pendiente",
-      installed: "Módulos instalados",
-      modules: "Módulos",
-      skills: "Skills",
-      accounts: "Cuentas y claves",
-      marketplaces: "Marketplaces",
-      catalog: "Catálogo",
-      activity: "Actividad",
-      space: "General",
-      appearance: "Apariencia y menú",
-      agents: "Agente",
-      aiModels: "Modelos de IA",
-      memory: "Memoria",
-      voice: "Voz",
-      shortcuts: "Atajos",
-      access: "Accesos",
     },
     keywords: {
       appearance: [
@@ -721,8 +695,8 @@ export const es: AlfredMessages = {
     removeKeep: "El espacio de trabajo se quita de la lista de Alfred. Su carpeta sigue en su sitio: no se borra nada.",
     alsoTrash: "Mover también la carpeta a la papelera",
     dialog: {
-      create: { title: "Crear un espacio de trabajo", submit: "Crear el espacio de trabajo", pending: "Abriendo…" },
-      open: { title: "Abrir un espacio de trabajo", submit: "Abrir el espacio de trabajo", pending: "Abriendo…" },
+      create: { title: "Crear un espacio de trabajo", submit: "Crear el espacio de trabajo" },
+      open: { title: "Abrir un espacio de trabajo", submit: "Abrir el espacio de trabajo" },
     },
     name: "Nombre",
     folder: "Carpeta",
@@ -747,7 +721,6 @@ export const es: AlfredMessages = {
   automations,
   jobs,
   schedules,
-  webhooks,
   rubrics,
   states,
   journal,
@@ -760,6 +733,5 @@ export const es: AlfredMessages = {
   teamSync,
   updates,
   setup,
-  scripts,
   performance,
 };

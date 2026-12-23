@@ -6,7 +6,7 @@ export const creation = {
     title: "Modules développés ici",
     search: "les modules",
     itemName: { one: "module", other: "modules" },
-    columns: { name: "Module", version: "Version", state: "État", marketplace: "Marketplace" },
+    columns: { name: "Module", version: "Version", state: "État", marketplace: "Source" },
     states: {
       notPublished: "Pas publié",
       changed: "Modifié depuis la publication",
@@ -34,7 +34,6 @@ export const creation = {
   pages: {
     title: "Pages",
     label: "Pages du module",
-    count: (count: number) => `${count} ${plural(count, "page", "pages")}`,
     empty: "Ce module n’apporte aucune page.",
   },
   functions: {
@@ -249,8 +248,8 @@ export const creation = {
   version: {
     title: "Version et publication",
     label: "Publications du module",
-    columns: { marketplace: "Marketplace", version: "Version publiée", state: "État" },
-    empty: "Ce module n’est publié sur aucun marketplace.",
+    columns: { marketplace: "Source", version: "Version publiée", state: "État" },
+    empty: "Ce module n’est publié dans aucune source.",
     changes: "Ce qui a changé depuis la publication",
     changesLabel: "Fichiers modifiés",
     team: "Dépôt de l’équipe",
