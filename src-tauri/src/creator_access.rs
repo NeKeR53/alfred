@@ -248,9 +248,23 @@ fn prepare(dir: &Path) -> AppResult<()> {
     git::empty_commit(dir)
 }
 
+/// Variables de git pendant l’essai. Aucune dans Alfred : les identifiants du poste servent. Dans les tests, aucun
+/// gestionnaire d’identifiants : sur un 401, celui de Windows prend jusqu’à 3,7 s processeur plein, contre 0,5 s sans
+/// lui, et les tests mesuraient ce programme, pas Alfred. Pas dans la configuration du dépôt de l’essai : `prepare`
+/// refait un dépôt dont la configuration nomme un programme, et l’effaçait.
+fn probe_env() -> Vec<(&'static str, String)> {
+    if !cfg!(test) {
+        return Vec::new();
+    }
+    [("GIT_CONFIG_COUNT", "1"), ("GIT_CONFIG_KEY_0", "credential.helper"), ("GIT_CONFIG_VALUE_0", "")]
+        .map(|(name, value)| (name, value.to_string()))
+        .to_vec()
+}
+
 /// Demande au serveur le droit d’écrire, sans rien lui envoyer.
 fn ask(dir: &Path, url: &str) -> Right {
-    match marketplace::remote_git(dir, &["push", "--dry-run", "--quiet", "--no-verify", "--", url, PROBE_REF]) {
+    let push = ["push", "--dry-run", "--quiet", "--no-verify", "--", url, PROBE_REF];
+    match marketplace::remote_git_with(dir, &push, &probe_env()) {
         Ok(_) => Right::Writable,
         Err(error) if unanswered(&marketplace::stderr_of(&error)) => Right::Unreachable,
         Err(_) => Right::Refused,
@@ -368,12 +382,6 @@ mod tests {
             let root = tempfile::tempdir().unwrap();
             let state = AppState::new(&root.path().join("donnees")).unwrap();
             state.creator.grant(false);
-            // Sur un 401, git interroge le gestionnaire d’identifiants du poste. Sous Windows, il prend 1,7 s au premier
-            // appel ; processeur plein, l’envoi à blanc passe de 0,9 à 2,7 s. Le test mesurait ce programme, pas Alfred,
-            // et lui faisait noter l’adresse d’essai dans le `.gitconfig` du poste. Ici, l’essai n’en a donc aucun.
-            let probe = state.data_dir.join("droit-ecriture");
-            prepare(&probe).unwrap();
-            git::run(&probe, &["config", "credential.helper", ""]).unwrap();
             Self { root, state }
         }
 
@@ -426,6 +434,28 @@ mod tests {
         }
         // Le profil utilisateur, lui, se choisit toujours.
         dispatch(desk.state.clone(), "settings.set", json!({ "key": PROFILE_SETTING, "value": "user" })).await.unwrap();
+    }
+
+    /// Un gestionnaire d’identifiants du poste laisse une trace quand git l’appelle : l’essai des tests n’en laisse pas.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn l_essai_n_appelle_pas_le_gestionnaire_d_identifiants_du_poste() {
+        let desk = Desk::new();
+        let url = server(Some("401 Unauthorized"));
+        desk.plug(&[("a", &url)]);
+        // Le dépôt de l’essai tel que la vérification le laisse.
+        assert_eq!(check(&desk.state).await.marketplaces["a"], Right::Refused);
+        let probe = desk.state.data_dir.join("droit-ecriture");
+        let settings = desk.root.path().join("gitconfig");
+        std::fs::write(&settings, "[credential]\n\thelper = \"!echo appel >> appels; :\"\n").unwrap();
+        let system = [("GIT_CONFIG_SYSTEM", settings.to_string_lossy().into_owned())];
+        let push = ["push", "--dry-run", "--quiet", "--no-verify", "--", url.as_str(), PROBE_REF];
+        let called = |env: &[(&str, String)]| {
+            marketplace::remote_git_with(&probe, &push, env).unwrap_err();
+            probe.join("appels").exists()
+        };
+        assert!(!called(&[probe_env().as_slice(), &system].concat()));
+        // Contre-épreuve : sans ces variables, git l’appelle.
+        assert!(called(&system));
     }
 
     #[tokio::test(flavor = "multi_thread")]
