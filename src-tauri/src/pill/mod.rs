@@ -35,6 +35,8 @@ mod prepared;
 mod shown;
 #[cfg(all(test, unix))]
 mod tests_envoi_reel;
+#[cfg(all(test, unix))]
+mod tests_montre_reel;
 pub mod icon;
 pub mod live;
 pub mod meeting;
