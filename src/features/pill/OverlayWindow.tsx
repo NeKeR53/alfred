@@ -2,7 +2,8 @@
  * Calque des contenus (AP-4, AP-90, AP-124) : plein écran, le système floute ce qui est derrière (effet natif de la
  * fenêtre). Rien à presser : le contenu se lit, l’utilisateur dit ou écrit la suite ; la vraie pastille reste, nette,
  * par-dessus. Un contenu a sa feuille ; une réponse à juger garde le mail d’origine sur une ligne ; une suite de textes a
- * sa liste à gauche ; une suite d’images passe en présentation (`reading/arrange.ts`).
+ * sa liste à gauche ; un fichier, une image ou une suite de tout type passe en présentation (`reading/arrange.ts`,
+ * `reading/useFiles.tsx`).
  * La fenêtre s’ouvre sans fond et se ferme en fondu : la page dit quand elle a son contenu (`reading/veil.ts`), et garde
  * le dernier pendant la fermeture.
  * Seul ce qui est à l’écran se lit en entier ; une image (`image`, AP-57) se charge en arrière-plan.
@@ -13,8 +14,9 @@ import { loadConversationImage } from "../agent/lib/chatImages";
 import { useLoadedImages } from "../agent/transcript/LoadedImage";
 import { useMeetingSheets } from "../meetings/bigMeeting";
 import { closePreview, type PillView, reduceMeeting, showInFront } from "./api";
-import { arrangementOf } from "./reading/arrange";
-import { useSheets } from "./reading/useSheets";
+import { arrangementOf, isFile } from "./reading/arrange";
+import { useFiles } from "./reading/useFiles";
+import { type Content, useSheets } from "./reading/useSheets";
 import { useVeil } from "./reading/veil";
 import { usePill } from "./store";
 
@@ -88,16 +90,19 @@ export function OverlayWindow() {
   useVeil(isShowing && (contents.length > 0 || Boolean(view.meeting)));
   const { arrangement, mainId } = arrangementOf(contents, question?.together === true);
   const read = useSheets(contents, (id) => arrangement === "row" || arrangement === "recall" || id === preview?.item);
+  const withFile = useFiles(preview, contents);
   if (view.meeting && !preview)
     return <BigMeeting meeting={view.meeting} side={place?.side ?? "bottom"} isLeaving={!isShowing} />;
   if (!preview || contents.length === 0) return null;
-  const sheets = read.map((sheet, index): PreviewSheet => {
-    const { image: path, label } = contents[index]?.show ?? {};
+  const sheets = read.map((given, index): PreviewSheet => {
+    const { id, show } = contents[index] as Content;
+    const sheet = isFile(show) ? withFile(id, show, given) : given;
+    const { image: path, label } = show;
     if (!path) return sheet;
     // La feuille n’a pas de légende d’image : la raison d’un échec de lecture se lit dans la petite ligne.
     const { caption: failure, ...image } = source(path);
     const caption = [sheet.caption, failure].filter(Boolean).join(" · ");
-    return { ...sheet, ...(caption ? { caption } : {}), image: { alt: label ?? sheet.title, ...image } };
+    return { ...sheet, ...(caption ? { caption } : {}), image: { alt: label, ...image } };
   });
   return (
     <PreviewOverlay

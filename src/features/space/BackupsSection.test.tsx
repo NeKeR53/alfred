@@ -13,10 +13,11 @@ vi.hoisted(() => {
 });
 
 import { messages } from "../../i18n";
+import { formatSize } from "../../lib/formatSize";
 import { invoke, onNativeEvent } from "../../lib/native";
 import type { Snapshot } from "../../lib/types";
 import { useNotifications } from "../../shell/notifications";
-import { type BackupInfo, backupDays, formatSize, useBackupsView } from "./BackupsSection";
+import { type BackupInfo, backupDays, useBackupsView } from "./BackupsSection";
 import { renderSections } from "./sections.test-helper";
 
 /** Heure du 16 novembre à l’heure du poste : la CI est à l’heure universelle, un poste à l’heure de Paris. */

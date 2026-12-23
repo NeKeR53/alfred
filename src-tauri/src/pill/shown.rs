@@ -265,7 +265,7 @@ impl<'a> Seen<'a> {
     }
 
     fn body(&self) -> Option<String> {
-        self.show.filter(|show| show.image.is_none()).map(|show| same_text(&show.body)).filter(|body| !body.is_empty())
+        self.show.filter(|show| super::viewer::path_of(show).is_none()).map(|show| same_text(&show.body)).filter(|body| !body.is_empty())
     }
 }
 

@@ -435,7 +435,7 @@ pub async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: &Value)
 pub fn left_since_yesterday(question: Question, text: &str) -> Value {
     let mut pill = super::pill();
     pill.queue.push(question.clone());
-    pill.left_behind(&Screen { question, front: None }, text)
+    pill.left_behind(&Screen { question, front: None, pages: 1 }, text)
 }
 
 #[cfg(test)]
@@ -647,7 +647,7 @@ mod tests {
                 pill.carried(text, "alfred");
                 pill.sorted(text, true);
                 // « Dernier » est aussi un rang de la carte, « mail » un mot de son titre : rien n’est appris.
-                let screen = Screen { question: question.clone(), front: None };
+                let screen = Screen { question: question.clone(), front: None, pages: 1 };
                 let other = Lesson { text: text.into(), gesture: Gesture::Other, source: Source::Alfred };
                 assert_eq!(pill.lessons, if gestures::names_something(text, &screen) { vec![] } else { vec![other] });
                 assert!(pill.unclear.is_empty());
@@ -655,7 +655,7 @@ mod tests {
         }
         let rule = sent_as_new(&mut old(days("q")), NEW, None).unwrap();
         assert!(rule.contains("1. Mardi ; 2. Jeudi") && rule.contains("`choisir` ou `repondre`") && rule.contains("Mails, posée le "), "{rule}");
-        assert!(!gestures::names_something("change la date de ma réunion de demain", &Screen { question: days("q"), front: None }));
+        assert!(!gestures::names_something("change la date de ma réunion de demain", &Screen { question: days("q"), front: None, pages: 1 }));
         // Laya est sûre que c’est autre chose : rien à demander.
         let mut pill = old(days("q"));
         let other = Heard::of(Gesture::Other, Act::Words, "q", None);
@@ -788,7 +788,7 @@ mod tests {
         };
         assert!(call(gesture("autre")).await.unwrap_err().message.contains("n’attend un geste"));
         let question = mails("gestes-outil-q", "gestes-outil");
-        let screen = Screen { question, front: Some("b".into()) };
+        let screen = Screen { question, front: Some("b".into()), pages: 1 };
         super::super::pill().unclear(&screen, "bof, refais-la plus courte");
         assert!(call(gesture("danser")).await.is_err());
         let told = call(gesture("modifier")).await.unwrap();

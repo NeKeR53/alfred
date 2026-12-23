@@ -11,12 +11,12 @@ import { type ReactNode, useEffect, useState } from "react";
 import { KeyForm, type PlaceSetting, type SettingPlaceDetail, useOpenForm } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
+import { formatSize } from "../../lib/formatSize";
 import { onNativeEvent } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { listIcon } from "../../shell/icons";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
-import { formatSize } from "../space/BackupsSection";
 import {
   AI_EVENTS,
   type AiProviders,

@@ -52,6 +52,13 @@ export const pill = {
     rest: "Signature et mentions",
     original: "Message d’origine",
     details: "Détails",
+    file: {
+      openWith: "Ouvrir avec l’application",
+      reveal: "Montrer dans le dossier",
+      copy: "Copier le fichier",
+      /** Une présentation que ce poste ne sait pas convertir. */
+      rough: "Aperçu simplifié, sans les graphiques",
+    },
   },
   live: {
     listening: "Je vous écoute. Dites « c’est bon » pour finir.",

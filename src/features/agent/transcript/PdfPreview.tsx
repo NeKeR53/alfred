@@ -1,22 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DocumentViewer, EmptyState, Skeleton, SkeletonGroup } from "socle-ui";
 import { messages, useT } from "../../../i18n";
+import { loadOffice, loadPdf } from "../../../lib/documentEngines";
 import { notify } from "../../../shell/notifications";
-
-/** Charge pdf.js et son worker, à la demande : le premier aperçu seul paie le chargement. */
-async function loadPdf() {
-  const pdfjs = await import("pdfjs-dist");
-  if (!pdfjs.GlobalWorkerOptions.workerSrc) {
-    const { default: workerUrl } = await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
-    pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
-  }
-  return pdfjs;
-}
-
-/** Charge le moteur Office de Socle (Word, PowerPoint, classeurs), à la demande, dans un morceau à part. */
-function loadOffice() {
-  return import("socle-ui/office");
-}
 
 /**
  * Aperçu d’un document (PDF, Word, PowerPoint, classeur), repris de `PdfPreview` de OneApp : le document est lu

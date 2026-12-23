@@ -375,22 +375,24 @@ fn typed_value(schema: &Value, raw: &str, stdin: Option<&str>) -> AppResult<Valu
 }
 
 /// Contenu à montrer (`--show`) : du texte, du JSON, ou `@fichier`, qui évite les guillemets et les retours à la ligne du
-/// terminal. Une image ou un fichier `.md` se montre par son chemin, avec ou sans `@`.
+/// terminal. Une image, un document ou un fichier `.md` se montre par son chemin, avec ou sans `@`.
 fn shown_file(value: Value, cwd: Option<&Path>) -> AppResult<Value> {
     let Value::String(raw) = &value else { return Ok(value) };
     if raw.trim_start().starts_with('{') && raw.trim_end().ends_with('}') && !raw.contains('"') {
         return Err(unquoted_json());
     }
     let file = raw.strip_prefix('@').unwrap_or(raw).trim();
-    let image = !file.contains('\n') && crate::pill::questions::is_image(file);
+    let image = crate::pill::questions::is_image(file);
     let path = cwd.map(|cwd| cwd.join(file)).unwrap_or_else(|| PathBuf::from(file));
+    // Un document (PDF, Word, vidéo…) se montre par son chemin, comme une image.
+    let whole = !file.contains('\n') && files::is_whole(file, raw.starts_with('@')) && path.is_file();
+    if image || whole {
+        return Ok(Value::String(path.to_string_lossy().into_owned()));
+    }
     // `bilan.md` sans `@` : le fichier s’il existe, sinon un texte.
     let markdown = files::is_markdown(file) && (raw.starts_with('@') || path.is_file());
-    if !image && !markdown && !raw.starts_with('@') {
+    if !markdown && !raw.starts_with('@') {
         return Ok(value);
-    }
-    if image {
-        return Ok(Value::String(path.to_string_lossy().into_owned()));
     }
     let text = files::text_of(&path)?;
     if markdown {
@@ -564,6 +566,15 @@ pub(crate) fn parse_args(tool: &Value, argv: &[String], stdin: Option<&str>, cwd
         if value.is_array() {
             list = Some(property.clone());
         }
+        // `--show a.pdf --show b.docx` : une suite.
+        let value = match (property == "show").then(|| flags.remove("show")).flatten() {
+            Some(Value::Array(mut known)) => {
+                known.push(value);
+                Value::Array(known)
+            }
+            Some(known) => json!([known, value]),
+            None => value,
+        };
         put(&mut flags, property, value);
     }
     // `alfred plan "Étape 1" "Étape 2" --current 1` : chaque valeur sans nom est une étape. Sans JSON, la commande
@@ -825,6 +836,11 @@ mod tests {
         }
         assert_eq!(show("Lis absent.md"), json!("Lis absent.md"));
         assert_eq!(show("**Fini**"), json!("**Fini**"));
+        // Un document se donne par son chemin.
+        std::fs::write(folder.path().join("Revue.pptx"), "PK").unwrap();
+        for raw in ["Revue.pptx", "@Revue.pptx"] {
+            assert_eq!(show(raw), json!(folder.path().join("Revue.pptx").to_string_lossy()), "{raw}");
+        }
         // Un vieux JSON marche toujours.
         std::fs::write(folder.path().join("mail.json"), "{\"label\": \"Devis\", \"body\": \"Bonjour\"}").unwrap();
         assert_eq!(show("@mail.json"), json!({ "label": "Devis", "body": "Bonjour" }));

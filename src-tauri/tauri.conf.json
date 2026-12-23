@@ -33,8 +33,8 @@
     ],
     "security": {
       "dangerousDisableAssetCspModification": ["style-src"],
-      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; frame-src alfred-page: http://alfred-page.localhost; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-      "devCsp": "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost ws://localhost:14730 http://127.0.0.1:14731; frame-src alfred-page: http://alfred-page.localhost http://127.0.0.1:14731; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src alfred-view: http://alfred-view.localhost; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost alfred-view: http://alfred-view.localhost; frame-src alfred-page: http://alfred-page.localhost; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      "devCsp": "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src alfred-view: http://alfred-view.localhost; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost alfred-view: http://alfred-view.localhost ws://localhost:14730 http://127.0.0.1:14731; frame-src alfred-page: http://alfred-page.localhost http://127.0.0.1:14731; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     }
   },
   "bundle": {

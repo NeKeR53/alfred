@@ -42,9 +42,16 @@ pub enum Act {
 pub struct Screen {
     pub question: Question,
     pub front: Option<String>,
+    /// Les pages du seul document montré ; 1 s’il ne se parcourt pas.
+    pub pages: usize,
 }
 
 impl Screen {
+    /// Il y a un suivant et un précédent : plusieurs contenus, ou les pages d’un seul.
+    fn has_several(&self) -> bool {
+        self.pages > 1 || self.question.items.iter().filter(|item| item.show.is_some()).count() > 1
+    }
+
     /// L’élément dont « envoie » parle, et le libellé de son bouton.
     fn proposed(&self) -> Option<(&Item, &str)> {
         let item = match &self.front {
@@ -99,7 +106,7 @@ pub fn ruled(text: &str, screen: &Screen) -> Act {
             Spoken::Free => carded(text, screen),
         };
     };
-    match questions::interpret_browse(text, question) {
+    match questions::interpret_browse(text, question, screen.pages) {
         Some(SpokenPreview::Browse(to)) => return Act::Browse(to),
         Some(SpokenPreview::Close) => return Act::Close,
         _ => {}
@@ -137,7 +144,6 @@ pub fn act(gesture: Gesture, text: &str, screen: &Screen, known: &HashSet<String
     if question.own.is_some() {
         return voices::read_by_laya(gesture, text, question);
     }
-    let several = || question.items.iter().filter(|item| item.show.is_some()).count() > 1;
     match gesture {
         Gesture::Other => None,
         Gesture::Agree => {
@@ -149,10 +155,11 @@ pub fn act(gesture: Gesture, text: &str, screen: &Screen, known: &HashSet<String
         }
         Gesture::Refuse => screen.proposed().map(|(item, _)| Act::Decline(item.id.clone())),
         Gesture::Change => screen.proposed().map(|(item, _)| Act::Change { item: item.id.clone(), text: text.to_string() }),
-        Gesture::Next | Gesture::Previous if screen.front.is_none() || !several() => None,
+        Gesture::Next | Gesture::Previous if screen.front.is_none() || !screen.has_several() => None,
         Gesture::Next => Some(Act::Browse(Browse::Next)),
         Gesture::Previous => Some(Act::Browse(Browse::Previous)),
         Gesture::Close => screen.front.is_some().then_some(Act::Close),
+        Gesture::See if screen.pages > 1 => page_in(text).map(|page| Act::Browse(Browse::Page(page))),
         Gesture::See => {
             let shows: Vec<(usize, &Item)> = question.items.iter().enumerate().filter(|(_, item)| item.show.is_some()).collect();
             let names: Vec<Name> = shows.iter().map(|(rank, item)| Name { rank: rank + 1, text: described(item) }).collect();
@@ -186,6 +193,12 @@ pub fn act(gesture: Gesture, text: &str, screen: &Screen, known: &HashSet<String
     }
 }
 
+/// La page que ces mots nomment, si un seul nombre s’y lit.
+fn page_in(text: &str) -> Option<usize> {
+    let mut numbers = text.split(|c: char| !c.is_alphanumeric()).filter_map(|word| word.parse::<usize>().ok());
+    numbers.next().filter(|page| *page > 0 && numbers.next().is_none())
+}
+
 /// Ce qui se choisit : éléments, choix, boutons.
 fn options(question: &Question) -> (Vec<Name>, Vec<Answer>) {
     let items = question.items.iter().enumerate().map(|(rank, item)| (Name { rank: rank + 1, text: described(item) }, Answer::Item(item.id.clone())));
@@ -214,9 +227,9 @@ pub fn possible(screen: &Screen) -> Vec<Gesture> {
         (proposed || (!front && screen.primary().is_some()), Gesture::Agree),
         (proposed, Gesture::Refuse),
         (proposed, Gesture::Change),
-        (front && shows > 1, Gesture::Next),
-        (front && shows > 1, Gesture::Previous),
-        (shows > usize::from(front), Gesture::See),
+        (front && screen.has_several(), Gesture::Next),
+        (front && screen.has_several(), Gesture::Previous),
+        (shows > usize::from(front) || screen.pages > 1, Gesture::See),
         (front, Gesture::Close),
         (!front && !options(question).0.is_empty(), Gesture::Choose),
         (true, Gesture::Other),
@@ -252,6 +265,10 @@ pub fn meant_by_agent(gesture: Gesture, text: &str, target: Option<&str>, screen
         Gesture::Next => open(Browse::Next),
         Gesture::Previous => open(Browse::Previous),
         Gesture::Close => screen.front.is_some().then_some(Act::Close).ok_or_else(|| absent("aucun contenu n’est ouvert")),
+        Gesture::See if screen.pages > 1 => {
+            let page = target.or(Some(text)).and_then(page_in);
+            page.map(|page| Act::Browse(Browse::Page(page))).ok_or_else(|| AppError::new("`target` manque : le numéro de la page."))
+        }
         Gesture::See => {
             let shows: Vec<(usize, &Item)> = question.items.iter().enumerate().filter(|(_, item)| item.show.is_some()).collect();
             let names: Vec<Name> = shows.iter().map(|(rank, item)| Name { rank: rank + 1, text: described(item) }).collect();
@@ -374,9 +391,13 @@ impl Pill {
             return None;
         }
         if let Some((question, front)) = &self.preview {
-            return self.question(question).ok().map(|question| Screen { question: question.clone(), front: Some(front.clone()) });
+            return self.question(question).ok().map(|question| Screen {
+                question: question.clone(),
+                front: Some(front.clone()),
+                pages: self.pages().map_or(1, |pages| pages.count),
+            });
         }
-        self.shown().filter(|question| question.approval.is_none()).map(|question| Screen { question: question.clone(), front: None })
+        self.shown().filter(|question| question.approval.is_none()).map(|question| Screen { question: question.clone(), front: None, pages: 1 })
     }
 }
 
@@ -426,7 +447,7 @@ mod tests {
     use super::*;
 
     fn screen(args: Value, front: Option<&str>) -> Screen {
-        Screen { question: questions::parse(&args, "c1", "Mails", 0).unwrap(), front: front.map(str::to_string) }
+        Screen { question: questions::parse(&args, "c1", "Mails", 0).unwrap(), front: front.map(str::to_string), pages: 1 }
     }
 
     fn known() -> HashSet<String> {
@@ -454,6 +475,22 @@ mod tests {
     fn days() -> Screen {
         let choices = json!([{ "id": "mer", "label": "Mercredi" }, { "id": "jeu", "label": "Jeudi" }, { "id": "no", "label": "Pas cette semaine" }]);
         screen(json!({ "question": "Quel jour ?", "choices": choices }), None)
+    }
+
+    /// Un document seul : « suivant » et « la 42 » tournent ses pages, pour Laya comme pour l’agent (AP-124).
+    #[test]
+    fn the_pages_of_a_document_are_browsed_like_contents() {
+        let file = json!({ "question": "Bilan", "items": [{ "title": "Bilan.pptx", "show": { "label": "Bilan.pptx", "file": "/tmp/Bilan.pptx" } }] });
+        let mut shown = screen(file, Some("1"));
+        assert!(!possible(&shown).contains(&Gesture::Next), "pas encore de pages");
+        assert_eq!(act(Gesture::Next, "on avance", &shown, &HashSet::new()), None);
+        shown.pages = 100;
+        assert!([Gesture::Next, Gesture::Previous, Gesture::See].iter().all(|gesture| possible(&shown).contains(gesture)));
+        assert_eq!(act(Gesture::Next, "on avance", &shown, &HashSet::new()), Some(Act::Browse(Browse::Next)));
+        assert_eq!(act(Gesture::See, "je veux revoir la 42", &shown, &HashSet::new()), Some(Act::Browse(Browse::Page(42))));
+        assert_eq!(act(Gesture::See, "entre la 4 et la 6", &shown, &HashSet::new()), None);
+        assert_eq!(meant_by_agent(Gesture::See, "celle des coûts", Some("12"), &shown).unwrap(), Act::Browse(Browse::Page(12)));
+        assert!(meant_by_agent(Gesture::See, "celle des coûts", None, &shown).is_err());
     }
 
     #[test]

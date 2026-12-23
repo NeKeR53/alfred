@@ -433,7 +433,7 @@ export function AgentForm({
         name={name}
         state={folders.state}
         draft={folders.draft}
-        missing={folders.missing}
+        troubles={folders.troubles}
         home={threadFolder || spaceFolder}
         onChange={folders.edit}
       />

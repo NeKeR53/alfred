@@ -210,6 +210,12 @@ it("le contenu choisit sa vue", () => {
     arrangement: "list",
   });
   expect(arrangementOf([photo, photo], false)).toEqual({ arrangement: "present" });
+  // Un fichier, seul ou parmi des textes, a la visionneuse ; une maquette à juger garde sa feuille.
+  const file = { id: "f", show: { label: "Revue.pptx", body: "", file: { path: "/tmp/Revue.pptx" } } };
+  expect(arrangementOf([file], false)).toEqual({ arrangement: "present" });
+  expect(arrangementOf([text("a"), file], false)).toEqual({ arrangement: "present" });
+  const mockup = { id: "m", show: { label: "Maquette", body: "", image: "/tmp/m.png", action: { label: "Valider" } } };
+  expect(arrangementOf([mockup], false)).toEqual({ arrangement: "stack" });
 });
 
 describe("du Markdown pour un document, un texte d’origine pour un mail", () => {

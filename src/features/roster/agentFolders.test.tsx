@@ -16,6 +16,7 @@ vi.hoisted(() => {
 import { invoke, onNativeEvent, pickFolder } from "../../lib/native";
 import { useShell } from "../../shell/store";
 import { renderWithSocle } from "../space/sections.test-helper";
+import type { FolderTroubles } from "./AgentFolders";
 import { AgentForm } from "./AgentForm";
 import type { RosterAgent } from "./store";
 
@@ -35,13 +36,13 @@ const veille: RosterAgent = {
 /** Rubrique « Dossiers » de la fiche (AP-16). */
 describe("fiche d’un agent : dossiers du poste", () => {
   let folders: unknown[] | "hang";
-  let missing: string[] | "hang";
+  let troubles: FolderTroubles | "hang";
   let changed: (payload: unknown) => void;
   let calls: Array<{ command: string; args: Record<string, unknown> }>;
 
   beforeEach(() => {
     folders = [];
-    missing = [];
+    troubles = {};
     calls = [];
     const listeners = new Set<(payload: unknown) => void>();
     changed = (payload) =>
@@ -63,7 +64,7 @@ describe("fiche d’un agent : dossiers du poste", () => {
       calls.push({ command, args: args as Record<string, unknown> });
       if (command === "skills.list" || command === "automations.list") return new Promise(() => {});
       if (command === "roster.folders.list") return folders === "hang" ? new Promise(() => {}) : folders;
-      if (command === "roster.folders.missing") return missing === "hang" ? new Promise(() => {}) : missing;
+      if (command === "roster.folders.check") return troubles === "hang" ? new Promise(() => {}) : troubles;
       if (command === "roster.save") return { id: "veille" };
       throw new Error(`Commande inattendue : ${command}`);
     });
@@ -146,7 +147,7 @@ describe("fiche d’un agent : dossiers du poste", () => {
       { path: "/Volumes/Disque/Plans", label: "Plans", writable: true, grantedAt: "x", grantedBy: "user" },
       { path: "/Users/a/Notes", label: "Notes", writable: true, grantedAt: "x", grantedBy: "user" },
     ];
-    missing = ["/Volumes/Disque/Plans"];
+    troubles = { "/Volumes/Disque/Plans": "missing" };
     renderWithSocle(<AgentForm initial={veille} onClose={() => {}} />);
     const list = await screen.findByRole("grid", { name: "Dossiers de Veille" });
     expect(within(list).getByText("/Users/a/Espace")).toBeTruthy();
@@ -156,9 +157,25 @@ describe("fiche d’un agent : dossiers du poste", () => {
     expect(within(list).getAllByText("Lecture et écriture")).toHaveLength(2);
   });
 
+  it("la ligne dit ce que le système refuse ; en lecture seule, l’écriture ne manque plus", async () => {
+    folders = [
+      { path: "/Users/b/Prive", label: "Prive", writable: true, grantedAt: "x", grantedBy: "user" },
+      { path: "/usr/share", label: "share", writable: true, grantedAt: "x", grantedBy: "user" },
+    ];
+    troubles = { "/Users/b/Prive": "refused", "/usr/share": "unwritable" };
+    renderWithSocle(<AgentForm initial={veille} onClose={() => {}} />);
+    const list = within(await screen.findByRole("grid", { name: "Dossiers de Veille" }));
+    expect(await list.findByText("Accès refusé")).toBeTruthy();
+    expect(list.getByText("Écriture refusée")).toBeTruthy();
+    await userEvent.setup().click(list.getByRole("switch", { name: "Permettre l’écriture dans share" }));
+    expect(list.queryByText("Écriture refusée")).toBeNull();
+    expect(list.getByText("Lecture seule")).toBeTruthy();
+    expect(list.getByText("Accès refusé")).toBeTruthy();
+  });
+
   it("une vérification sans réponse ne retient pas la liste", async () => {
     folders = [{ path: "/Volumes/Partage", label: "Partage", writable: true, grantedAt: "x", grantedBy: "user" }];
-    missing = "hang";
+    troubles = "hang";
     renderWithSocle(<AgentForm initial={veille} onClose={() => {}} />);
     const list = await screen.findByRole("grid", { name: "Dossiers de Veille" });
     expect(await within(list).findByText("Partage")).toBeTruthy();

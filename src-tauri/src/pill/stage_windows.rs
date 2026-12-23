@@ -161,7 +161,7 @@ pub fn buttons() -> Buttons {
     if !crate::voice::elsewhere::keep_com_open() {
         return Err("COM de Windows indisponible".into());
     }
-    let buttons = all_buttons(bar).map_err(|error| format!("UI Automation : {error}"))?;
+    let buttons = all_buttons(bar).map_err(|error| format!("UI Automation : {}", error.code()))?;
     Ok((buttons, clock))
 }
 

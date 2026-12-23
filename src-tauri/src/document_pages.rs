@@ -11,7 +11,9 @@
 //! - **Hors des fils d’exécution** : l’appelant lance `pages` dans `spawn_blocking` (rendu et conversion prennent des
 //!   secondes).
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -30,7 +32,7 @@ const SHOW_DPI: f32 = 150.0;
 const SHOW_MAX_SIDE: f32 = 1_600.0;
 
 /// Extensions lues comme une présentation.
-const DECKS: [&str; 4] = ["pptx", "ppt", "odp", "key"];
+const DECKS: [&str; 5] = ["pptx", "pptm", "ppt", "odp", "key"];
 
 /// D’où viennent les pages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,27 +66,80 @@ pub fn pages(path: &Path, from: usize, options: &Options) -> AppResult<Value> {
         return Err(AppError::new("Seuls un PDF ou une présentation (pptx, ppt, odp, key) se montrent en pages."));
     }
     let metadata = std::fs::metadata(path).map_err(|error| AppError::new(format!("Ce fichier est illisible : {error}")))?;
-    let dir = options.cache.join(fingerprint(path, &metadata));
-    std::fs::create_dir_all(&dir).map_err(|error| AppError::new(format!("Le cache des pages n’a pas pu être créé : {error}")))?;
+    let dir = cache_of(path, &metadata, options)?;
     if !is_deck {
         return render(path, &dir, from, options, "pdf");
     }
-    if let Some(beside) = pdf_beside(path, &metadata) {
-        return render(&beside, &dir, from, options, "pdf-voisin");
+    match deck_pdf(path, &metadata, &dir, options) {
+        Ok((pdf, source)) => render(&pdf, &dir, from, options, source),
+        Err(failures) => slides_as_text(path, &extension, from, &failures),
+    }
+}
+
+/// Le PDF d’une présentation, pour la montrer telle qu’elle est : le voisin, ou une conversion gardée. `None` : ce poste
+/// ne sait pas la convertir.
+pub fn as_pdf(path: &Path, options: &Options) -> AppResult<Option<PathBuf>> {
+    let metadata = std::fs::metadata(path).map_err(|error| AppError::new(format!("Ce fichier est illisible : {error}")))?;
+    let dir = cache_of(path, &metadata, options)?;
+    // Une conversion qui a échoué échouera encore : elle ne refait pas attendre.
+    let has_failed = || failed().contains(&dir);
+    if pdf_beside(path, &metadata).is_none() && has_failed() {
+        return Ok(None);
+    }
+    Ok(match deck_pdf(path, &metadata, &dir, options) {
+        Ok((pdf, _)) => Some(pdf),
+        Err(failures) => {
+            if !failures.is_empty() {
+                log::warn!("Présentation non convertie : {}", failures.join(" ; "));
+                failed().insert(dir);
+            }
+            None
+        }
+    })
+}
+
+/// Les présentations que ce poste n’a pas su convertir, jusqu’au redémarrage.
+fn failed() -> MutexGuard<'static, HashSet<PathBuf>> {
+    static FAILED: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Default::default);
+    FAILED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Dossier du cache d’un fichier, prêt à écrire.
+fn cache_of(path: &Path, metadata: &std::fs::Metadata, options: &Options) -> AppResult<PathBuf> {
+    let dir = options.cache.join(fingerprint(path, metadata));
+    std::fs::create_dir_all(&dir).map_err(|error| AppError::new(format!("Le cache des pages n’a pas pu être créé : {error}")))?;
+    Ok(dir)
+}
+
+/// Le PDF d’une présentation, et d’où il vient ; sinon les conversions échouées.
+fn deck_pdf(path: &Path, metadata: &std::fs::Metadata, dir: &Path, options: &Options) -> Result<(PathBuf, &'static str), Vec<String>> {
+    /// Une conversion à la fois : la seconde demande du même fichier trouve le PDF de la première.
+    static ONE: Mutex<()> = Mutex::new(());
+    if let Some(beside) = pdf_beside(path, metadata) {
+        return Ok((beside, "pdf-voisin"));
     }
     let converted = dir.join("presentation.pdf");
     if converted.is_file() {
-        return render(&converted, &dir, from, options, "conversion");
+        return Ok((converted, "conversion"));
     }
+    let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+    if converted.is_file() {
+        return Ok((converted, "conversion"));
+    }
+    // Écrit à côté puis renommé : personne ne lit un PDF à moitié écrit.
+    let partial = dir.join("conversion.pdf");
     let mut failures = Vec::new();
     for converter in options.converters {
-        match convert(*converter, path, &dir, &converted) {
-            Ok(Some(source)) => return render(&converted, &dir, from, options, source),
+        match convert(*converter, path, dir, &partial) {
+            Ok(Some(source)) => match std::fs::rename(&partial, &converted) {
+                Ok(()) => return Ok((converted, source)),
+                Err(error) => failures.push(error.to_string()),
+            },
             Ok(None) => {}
             Err(error) => failures.push(error.message),
         }
     }
-    slides_as_text(path, &extension, from, &failures)
+    Err(failures)
 }
 
 /// Dossier du cache d’un fichier : son chemin, sa taille et sa date. Un fichier modifié est rendu à nouveau.
@@ -217,7 +272,7 @@ fn unreadable() -> AppError {
 /// Sans convertisseur : le texte de chaque diapositive d’un pptx, à montrer en texte.
 fn slides_as_text(path: &Path, extension: &str, from: usize, failures: &[String]) -> AppResult<Value> {
     let advice = "Pour voir les diapositives telles qu’elles sont, enregistre-la aussi en PDF à côté, ou installe LibreOffice.";
-    if extension != "pptx" {
+    if !["pptx", "pptm"].contains(&extension) {
         return Err(AppError::new(format!("Cette présentation n’a pas pu être convertie en images. {advice}")));
     }
     let bytes = std::fs::read(path).map_err(|error| AppError::new(format!("Ce fichier est illisible : {error}")))?;

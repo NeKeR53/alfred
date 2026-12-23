@@ -443,6 +443,14 @@ pub fn run() {
                 });
             });
         })
+        // Les fichiers de la grande vue, pour elle seule. Un son, une vidéo ou un document lourd ne passe pas par une
+        // commande : il se lit par morceaux.
+        .register_asynchronous_uri_scheme_protocol(pill::viewer::SCHEME, |context, request, responder| {
+            let is_overlay = context.webview_label() == pill::windows::OVERLAY;
+            let query = request.uri().query().filter(|_| is_overlay).unwrap_or_default().to_string();
+            let range = request.headers().get("Range").and_then(|range| range.to_str().ok()).map(str::to_string);
+            tauri::async_runtime::spawn_blocking(move || responder.respond(pill::shown_bytes(&query, range.as_deref())));
+        })
         .setup(|app| {
             // D’abord : une panique plus tard laisse une trace (en release, elle ferme Alfred sans message).
             if let Ok(log_dir) = app.path().app_log_dir() {

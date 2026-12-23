@@ -15,6 +15,7 @@ import {
 } from "socle-ui";
 import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
+import { formatSize } from "../../lib/formatSize";
 import { AlfredIcon } from "../../shell/AlfredIcon";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
@@ -22,7 +23,6 @@ import type { RubricView } from "../../shell/types";
 import { setProvider } from "../aiModels/api";
 import { useWorks } from "../aiModels/works";
 import { openSettings } from "../settings/open";
-import { formatSize } from "../space/BackupsSection";
 import { listSystemVoices, type SystemVoice, type VoiceConfig } from "./api";
 import { pathSetting } from "./PathField";
 import { useVoiceRubric } from "./rubric";
