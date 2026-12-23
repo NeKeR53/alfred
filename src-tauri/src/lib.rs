@@ -468,6 +468,12 @@ pub fn run() {
                     }
                 }
             }
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                let windows = window.app_handle().webview_windows();
+                if background::nothing_left(window.label(), windows.keys().map(String::as_str)) {
+                    window.app_handle().exit(0);
+                }
+            }
         })
         .invoke_handler(handlers())
         .build(tauri::generate_context!())

@@ -66,6 +66,12 @@ pub fn on_close(label: &str, keep_on_close: bool) -> OnClose {
     }
 }
 
+/// Une fenêtre vient d’être détruite : reste-t-il de quoi se servir d’Alfred ? Les fenêtres cachées de la pastille ne
+/// comptent pas : elles gardaient en vie un Alfred sans fenêtre principale, que rien ne pouvait rouvrir.
+pub fn nothing_left<'a>(destroyed: &str, mut windows: impl Iterator<Item = &'a str>) -> bool {
+    !windows.any(|label| label != destroyed && (label == MAIN || label.starts_with(crate::page_windows::PREFIX)))
+}
+
 /// Le réglage en cours (allumé tant qu’il n’a jamais été changé).
 pub fn keeps_running() -> bool {
     KEEP_ON_CLOSE.load(Ordering::Relaxed)
@@ -259,6 +265,16 @@ pub async fn alfred_close_hides() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn alfred_ends_when_only_hidden_pill_windows_are_left() {
+        let left = |destroyed: &str, windows: &[&str]| nothing_left(destroyed, windows.iter().copied());
+        assert!(left("main", &["main", "pill", "pill-agents"]));
+        assert!(!left("main", &["main", "page-agents", "pill"]), "une page se ferme encore");
+        assert!(left("page-agents", &["page-agents", "pill"]));
+        assert!(!left("page-notes", &["main", "page-notes", "pill"]));
+        assert!(!left("pill", &["main", "pill"]));
+    }
 
     #[test]
     fn closing_the_main_window_hides_it_only_when_the_setting_is_on() {
