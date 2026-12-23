@@ -3722,7 +3722,7 @@ j’ai les notifs empilées les unes sur les autres, et au fur et à mesure que 
 Remplace la bulle d’AP-103, « Plus tard » d’AP-104, l’anneau plein de l’icône et la bulle dépliée d’AP-125.
 
 - **Un nombre sur l’icône** (`pill/face.rs`) : 1 à 9, puis « 9+ », rien à zéro. Le même sur son visage dans la barre des tâches
-  (AP-126) et sur la cloche (`notifications.setWaiting` de socle-ui, D-877). Il vient du cœur : `view.cards`.
+  (AP-126) et sur la cloche (`notifications.setWaiting` de socle-ui, D-878). Il vient du cœur : `view.cards`.
 - **Une phrase, puis elle se range.** Une nouvelle ou une question se dit en une phrase dans la barre. Le compteur la garde ensuite.
 - **Un clic sur l’icône ouvre la pile et les agents** (`pill/stack.rs`, `Companion` de socle-ui). La carte de devant est entière.
   Répondre ou fermer amène la suivante. « 1 sur 20 » ouvre la liste, une ligne par carte.
@@ -3747,6 +3747,12 @@ Remplace la bulle d’AP-103, « Plus tard » d’AP-104, l’anneau plein de l�
 - **Un clic sur le corps d’une carte n’ouvre rien** : il déplie un texte long. Ni l’application ni la grande vue ne s’ouvrent seules.
 - **Fermer une question la traite.** Elle ne revient pas. L’agent reçoit « fermée sans réponse » au tour suivant, jamais une
   erreur. Une automatisation qui attend reçoit la même réponse. Une carte d’accord du harnais garde sa règle : × la passe derrière.
+- **Répondre dans un fil ferme la question** (`pill/typed.rs`), pareil pour Claude Code, Codex et OpenCode : elle quitte la pile, la
+  pastille et le compteur dès l’envoi. Un envoi refusé la rend. L’agent lit à quelle question ces mots répondent ; une action
+  préparée qui n’est pas partie lui revient. Un message répond à une seule question : celle qu’il nomme (« 14 h »), sinon la dernière
+  posée dans ce tour. Une question plus vieille part sur un oui ou un non clair ; sinon elle reste, et l’agent dit avec
+  `pill_gesture` si ces mots y répondaient (AP-117). Même règle pour des mots écrits dans la carte d’un agent, pour une vue de
+  conversation, et pour le fil d’Alfred quand la question vient d’un autre agent.
 - **Une nouvelle simple compte jusqu’à ce qu’elle soit lue** : devant dans la pile, ou vue dans la cloche. Un contenu, une panne
   ou une question attend son geste.
 - **« Tout fermer »** s’annule pendant 5 secondes. Les cartes d’accord restent.

@@ -78,7 +78,7 @@ pub struct Line {
 }
 
 impl Card {
-    fn id(&self) -> &str {
+    pub(super) fn id(&self) -> &str {
         match self {
             Card::Question { question } => &question.id,
             Card::News { report, .. } => &report.stamp.id,
@@ -226,8 +226,8 @@ impl Pill {
         self.stack.open.then(|| StackView { front: self.front(), list: self.stack.list, agent: self.stack.agent.clone(), keys: self.stack.keys, copied: self.stack.copied.clone() })
     }
 
-    /// Un geste de la pile, demandé par une fenêtre (`pill.stack`).
-    pub(super) fn stack_command(&mut self, args: &Value) -> AppResult<Effect> {
+    /// Un geste de la pile, demandé par une fenêtre (`pill.stack`). `threads` : les fils de l’agent à qui l’utilisateur écrit.
+    pub(super) fn stack_command(&mut self, args: &Value, threads: &[String]) -> AppResult<Effect> {
         let id = opt_arg::<String>(args, "id")?;
         let wanted = || id.clone().ok_or_else(|| AppError::new("Carte sans identifiant."));
         match arg::<String>(args, "action")?.as_str() {
@@ -247,7 +247,7 @@ impl Pill {
                 }
             }
             // Des mots pour l’agent dont la carte est ouverte.
-            "tell" => return Ok(self.tell_agent(&wanted()?, &arg::<String>(args, "text")?)),
+            "tell" => return Ok(self.tell_agent(&wanted()?, &arg::<String>(args, "text")?, threads)),
             other => return Err(AppError::new(format!("Action inconnue : « {other} »."))),
         }
         Ok(Effect::None)
@@ -431,7 +431,8 @@ impl Pill {
     }
 
     /// Des mots écrits dans la carte d’un agent : ils partent à lui, sans passer par Alfred.
-    pub(super) fn tell_agent(&mut self, target: &str, text: &str) -> Effect {
+    /// `threads` : les fils où il attend une réponse ; ces mots peuvent la donner (`typed.rs`).
+    pub(super) fn tell_agent(&mut self, target: &str, text: &str, threads: &[String]) -> Effect {
         let text: String = text.trim().chars().take(super::MAX_TEXT).collect();
         if text.is_empty() {
             return Effect::None;
@@ -441,12 +442,15 @@ impl Pill {
         self.took = false;
         (self.plan, self.asked, self.sent) = (None, None, None);
         self.phase = Phase::Thinking;
-        let alfred = target.strip_prefix(tell::AGENT_TARGET) == Some(crate::agent_roster::ALFRED);
+        let agent = target.strip_prefix(tell::AGENT_TARGET).unwrap_or_default();
+        let mine = |question: &Question| question.is_from(target) || threads.contains(&question.conversation);
+        // Sa carte montre son plan, pas sa question : elle part seulement si ces mots y répondent clairement.
+        let (question, contexts) = self.answered_by(&text, agent, mine, i64::MAX, false);
         Effect::Send {
-            conversation: (!alfred).then(|| target.to_string()),
+            conversation: (agent != crate::agent_roster::ALFRED).then(|| target.to_string()),
             text: text.clone(),
-            question: None,
-            contexts: vec![super::pill_context()],
+            question,
+            contexts: [super::pill_context()].into_iter().chain(contexts).collect(),
             said: questions::Said { words: Some(text), mockup: None },
         }
     }
@@ -867,9 +871,23 @@ mod tests {
         pill.choose_agent("mails");
         assert_eq!(front(&pill), Some(told));
         // Ses mots vont à lui, sans passer par Alfred.
-        let effect = pill.tell_agent("agent:mails", " Range aussi les pubs ");
+        let effect = pill.tell_agent("agent:mails", " Range aussi les pubs ", &[]);
         assert!(matches!(&effect, Effect::Send { conversation: Some(to), text, contexts, .. } if to == "agent:mails" && text == "Range aussi les pubs" && contexts[0] == pill_context()));
-        assert!(matches!(pill.tell_agent("agent:alfred", "Bonjour"), Effect::Send { conversation: None, .. }));
+        assert!(matches!(pill.tell_agent("agent:alfred", "Bonjour", &[]), Effect::Send { conversation: None, .. }));
+    }
+
+    /// Une réponse claire, écrite dans la carte de l’agent, ferme la question qu’il a posée dans son fil.
+    #[test]
+    fn an_answer_written_to_the_agent_closes_its_question() {
+        let mut pill = Pill::default();
+        let id = asked(&mut pill, "Je range les pubs ?", "c1");
+        let threads = ["c1".to_string()];
+        let other = pill.tell_agent("agent:mails", "Relève mes mails", &threads);
+        assert!(matches!(&other, Effect::Send { question: None, contexts, .. } if contexts.len() == 2) && pill.count() == 1, "{other:?}");
+        let answer = pill.tell_agent("agent:mails", "Oui", &threads);
+        assert!(matches!(&answer, Effect::Send { question: Some(asked), .. } if *asked == id) && pill.count() == 0, "{answer:?}");
+        pill.release(&id);
+        assert_eq!(pill.count(), 1, "l’envoi a échoué : elle attend de nouveau");
     }
 
     /// Tout se fait à la voix, dans la pile ouverte. Fermée, seuls « mes notifications » et « ferme tout » parlent d’elle.

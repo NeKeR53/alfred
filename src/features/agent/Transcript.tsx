@@ -66,7 +66,7 @@ import { MeetingCards } from "./transcript/MeetingCards";
 import { PageCaptures } from "./transcript/PageCaptures";
 import { type ConversationResources, ConversationResourcesContext } from "./transcript/resources";
 import { producedFiles, producedImages, uniqueFiles } from "./transcript/turnFiles";
-import { noteUserWords } from "./userWords";
+import { sendUserWords } from "./userWords";
 
 /*
  * Relevé d’une conversation, repris de `ChatTranscript` de OneApp : le message de l’utilisateur en bulle à droite,
@@ -624,8 +624,9 @@ export function ConversationQuestion({
       permission={permission as ApprovalRequest | undefined}
       disabled={!permission && runtime.status !== "idle"}
       onAnswer={(text) => {
-        noteUserWords(id, text);
-        void send(id, { text, attachments: [], contexts: [] }).catch(report(t.agent.transcript.notSent));
+        void sendUserWords(id, text, () => send(id, { text, attachments: [], contexts: [] })).catch(
+          report(t.agent.transcript.notSent),
+        );
       }}
       onRespond={(optionId) =>
         permission && void answerApproval(id, permission.id, optionId).catch(report(t.agent.transcript.answerNotSent))

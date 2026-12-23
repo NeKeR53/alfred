@@ -22,6 +22,7 @@ import { conversationFileName, conversationFilePath } from "./lib/conversationFi
 import { type ViewLink, viewFromLink } from "./lib/viewLinks";
 import { type ConversationHeader, type ConversationView, DETAILS_TAB } from "./model";
 import { useAgents } from "./store";
+import { sendAnswer } from "./userWords";
 
 /** Onglets d’éléments par conversation, au plus : au-delà, le plus ancien part. */
 export const MAX_VIEWS = 20;
@@ -213,20 +214,22 @@ export async function sendFromView(identity: FrameIdentity, text: string) {
   const title =
     useAgents.getState().loaded[id]?.views?.find((view) => viewHost(id, view.key) === identity.host)?.title ??
     identity.reference;
-  await agents.send(
-    id,
-    {
-      text,
-      attachments: [],
-      contexts: [
-        {
-          id: `vue-${Date.now()}`,
-          title: messages().agent.views.fromView(title),
-          text: messages().agent.views.fromViewDetail(title, identity.reference),
-        },
-      ],
-    },
-    { now: false },
+  await sendAnswer(id, text, () =>
+    agents.send(
+      id,
+      {
+        text,
+        attachments: [],
+        contexts: [
+          {
+            id: `vue-${Date.now()}`,
+            title: messages().agent.views.fromView(title),
+            text: messages().agent.views.fromViewDetail(title, identity.reference),
+          },
+        ],
+      },
+      { now: false },
+    ),
   );
 }
 

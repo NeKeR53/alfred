@@ -56,6 +56,7 @@ mod stack;
 pub mod stage;
 mod tale;
 pub mod tell;
+pub(crate) mod typed;
 pub mod veil;
 #[cfg(windows)]
 mod veil_windows;
@@ -329,6 +330,8 @@ pub struct Pill {
     asked_keeps: Vec<(String, String)>,
     /// Mots que Laya n’a pas compris : l’agent dira le geste qu’ils voulaient (AP-112, `lessons.rs`).
     unclear: Vec<lessons::Unclear>,
+    /// Ce que l’agent d’un fil lira avec le prochain message de l’utilisateur (AP-130, `typed.rs`).
+    notes: Vec<typed::Note>,
     /// Quand chaque question en attente a été posée, depuis le lancement : une question gardée d’avant n’y est pas.
     posed: HashMap<String, std::time::Instant>,
     /// Début de la conversation vocale en cours.
@@ -3509,7 +3512,18 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
             return Ok(view_value());
         }
         // La pile (AP-130).
-        "pill.stack" => pill().stack_command(args)?,
+        "pill.stack" => {
+            let target = opt_arg::<String>(args, "id")?.filter(|_| args["action"] == "tell");
+            let threads = match target.as_deref().and_then(|target| target.strip_prefix(tell::AGENT_TARGET)) {
+                Some(agent) => {
+                    // La base se lit sans tenir la pastille.
+                    let asking = pill().asking();
+                    crate::blocking::run(|| asking.into_iter().filter(|thread| crate::agent_roster::agent_of(state, thread) == agent).collect())
+                }
+                None => Vec::new(),
+            };
+            pill().stack_command(args, &threads)?
+        }
         // L’utilisateur regarde cette conversation dans Alfred : ses nouvelles sont lues.
         "pill.seen" => {
             let (conversation, agent) = (arg::<String>(args, "conversation")?, opt_arg::<String>(args, "agent")?);
@@ -3627,6 +3641,24 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
         // « Retirer » une question du panneau de l’agent : elle n’attend plus, l’agent n’est pas relancé.
         "pill.forget" => {
             pill().forget(&arg::<String>(args, "question")?);
+            Effect::None
+        }
+        // L’utilisateur répond dans un fil. Rend la question traitée : la fenêtre dit ensuite si le message est parti.
+        "pill.typed" => {
+            let typed: typed::Typed = serde_json::from_value(args.clone())?;
+            let answered = pill().typed(&typed);
+            if answered.is_some() {
+                publish(state, false);
+            }
+            return Ok(json!(answered));
+        }
+        "pill.typed.sent" => {
+            let question: String = arg(args, "question")?;
+            if arg::<bool>(args, "sent")? {
+                pill().delivered(&question, false);
+            } else {
+                pill().release(&question);
+            }
             Effect::None
         }
         "pill.withdraw" => {

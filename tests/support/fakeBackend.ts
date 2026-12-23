@@ -1098,6 +1098,8 @@ export class FakeBackend {
     // Travail d’un agent et compte rendu, montrés par la pastille.
     "pill.work": () => null,
     "pill.seen": () => null,
+    "pill.typed": () => null,
+    "pill.typed.sent": () => null,
     "pill.left": () => null,
     "pill.report": () => null,
     "pill.live.settings": () => (this.liveHang ? new Promise(() => undefined) : { ...this.live }),

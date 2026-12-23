@@ -29,7 +29,7 @@ import { declaredModel, type ModuleRule, pageAgentModelOf, sameModel } from "./p
 import { type ModelChoice, useAgentPreferences, usePreferences } from "./panel/agentPreferences";
 import { type AgentDefaults, bindAgentQuestions, useAgents } from "./store";
 import { useRenameConversation } from "./useRenameConversation";
-import { noteUserWords } from "./userWords";
+import { sendUserWords } from "./userWords";
 
 const reportLoad = (error: unknown) => {
   if (!useAgents.getState().loadError)
@@ -256,8 +256,7 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
   const ask = (text: string) => {
     if (!draft || asking.current) return;
     asking.current = true;
-    noteUserWords(draft.id, text);
-    void send(draft.id, { text, attachments: [], contexts: [] })
+    void sendUserWords(draft.id, text, () => send(draft.id, { text, attachments: [], contexts: [] }))
       .catch((error) => notify({ title: t.agent.transcript.notSent, description: errorMessage(error), tone: "error" }))
       .finally(() => {
         asking.current = false;

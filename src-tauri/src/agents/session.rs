@@ -679,6 +679,13 @@ impl FolderNews {
     }
 }
 
+impl Entry {
+    /// Conversation de la session, par le jeton de ses outils ; `None` : appel unique.
+    fn conversation(&self) -> Option<String> {
+        self.sink.state.agent_tokens.lock().ok()?.get(self.token.as_ref()?).cloned()
+    }
+}
+
 /// Session ouverte pour `conversation`, retrouvée par le jeton de ses outils.
 fn entry_of(state: &AppState, conversation: &str) -> Option<Arc<Entry>> {
     let tokens = state.agent_tokens.lock().ok()?;
@@ -1182,6 +1189,11 @@ async fn send(args: &Value, steer: bool) -> AppResult<Value> {
     };
     let text = if steer { text } else { FolderNews::with(&entry.folders, message_text(&text, &files)) };
     let text = crate::pill::contents::with_hint(text);
+    // Ce que ces mots font des questions de la pastille : pareil pour les trois harnais (AP-130).
+    let text = match entry.conversation() {
+        Some(conversation) => crate::pill::typed::with_notes(&conversation, text),
+        None => text,
+    };
     match (&entry.driver, steer) {
         (Driver::Claude(claude), false) => claude.send(&text, &files, client_id.as_deref()),
         (Driver::Codex(codex), false) => codex.send(&text, &files, client_id.as_deref()).await,

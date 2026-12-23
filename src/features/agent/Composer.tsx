@@ -54,7 +54,7 @@ import { AgentChoice } from "./panel/AgentChoice";
 import { ChoicePicker } from "./panel/ChoicePicker";
 import { useAgents } from "./store";
 import { QUOTE_EVENT } from "./Transcript";
-import { noteUserWords } from "./userWords";
+import { sendUserWords } from "./userWords";
 import { useWatches, WatchLines } from "./watches";
 
 const AUTONOMIES: Autonomy[] = ["ask", "auto", "strict", "workspace"];
@@ -590,8 +590,7 @@ export function Composer({
     const delivery = withFinally(
       () => {
         clear(conversationId);
-        noteUserWords(conversationId, message.text);
-        return send(conversationId, message, { now: !queue });
+        return sendUserWords(conversationId, message.text, () => send(conversationId, message, { now: !queue }));
       },
       () => {
         sending.current = false;

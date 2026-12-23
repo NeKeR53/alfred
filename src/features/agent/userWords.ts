@@ -1,4 +1,6 @@
 import { invoke } from "../../lib/native";
+import { workAgent } from "./backgroundWork";
+import { useAgents } from "./store";
 
 /**
  * Dit au cœur ce que l’utilisateur vient d’écrire ou de choisir lui-même : c’est ainsi qu’une maquette est acceptée
@@ -9,4 +11,38 @@ export function noteUserWords(conversation: string, text: string): void {
   void invoke("agents.mockupGate.said", { conversation, text }).catch((error: unknown) =>
     console.error("accord de la maquette", error),
   );
+}
+
+/**
+ * Un message de l’utilisateur part dans un fil par `send`. La question de la pastille à laquelle ils répondent la quitte
+ * tout de suite, et revient si l’envoi échoue (AP-130, `typed.rs`). L’envoi n’attend pas la pastille.
+ */
+export async function sendAnswer(conversation: string, text: string, send: () => Promise<void>): Promise<void> {
+  const { headers, loaded } = useAgents.getState();
+  const thread = loaded[conversation];
+  const warn = (error: unknown) => console.warn("Réponse dans un fil non dite à la pastille :", error);
+  const answered = invoke<string | null>("pill.typed", {
+    conversation,
+    agent: workAgent(headers, thread ?? {}),
+    thread: thread?.thread === true,
+    since: thread?.turns.at(-1)?.startedAt ?? 0,
+    text,
+  }).catch(warn);
+  const settle = (sent: boolean) =>
+    void answered
+      .then((question) => (question ? invoke("pill.typed.sent", { question, sent }) : undefined))
+      .catch(warn);
+  try {
+    await send();
+  } catch (error) {
+    settle(false);
+    throw error;
+  }
+  settle(true);
+}
+
+/** Les mots qu’il vient d’écrire ou de choisir partent dans un fil. */
+export function sendUserWords(conversation: string, text: string, send: () => Promise<void>): Promise<void> {
+  noteUserWords(conversation, text);
+  return sendAnswer(conversation, text, send);
 }
