@@ -69,3 +69,36 @@ le plus gros gain de l’étape pour un poste Windows sans carte puissante.
 Accepter « au moins un mot » donne 31 % en tête. Cela change le sens de la recherche pour les modules : à décider, pas codé.
 
 **Non vérifié.** Windows, Vulkan, ses vrais documents, les filtres d’un module, la fraîcheur pendant une grosse indexation.
+
+## 3. Mémoire d’Alfred et des agents
+
+Bancs gardés dans le dépôt, sur données inventées : `docs/bancs/memoire.json` (239 notes d’une ligne, 81 questions) et
+`docs/bancs/extraits.json` (8 notes et fiches de plusieurs lignes, 32 questions, écrites avec les mots de la note).
+
+| Ce qui change pour lui | Avant (mesuré) | Maintenant ou proposé (mesuré) | Effort | Risque |
+|---|---|---|---|---|
+| Le bon souvenir arrive en tête | 47 sur 81 ; dans les 3 premiers, 59 | 61 ; 72 | **Codé** | Poids réglés sur ce banc |
+| L’agent reçoit la ligne qui répond | 8 sur 32 : la première ligne avec un mot de la question, même « les » | 29 sur 32 | **Codé** | Banc facile : mots de la note |
+| Un fait périmé n’est plus montré à la place du nouveau | 7 extraits sur 32 | 0 | **Codé** | Aucun trouvé |
+| Un fait contredit est bien marqué « ancien » dans une fiche | Seulement si le modèle le recopie au caractère près ; sinon les deux restent vrais | Majuscule, accent, point ou puce ne comptent plus (test) | **Codé** | Fréquence en vrai : non mesurée |
+| Une session neuve reçoit ses souvenirs même pendant l’indexation | La recherche attendait la fin du calcul ; après 3 s, la session partait sans souvenirs | Elle répond pendant le calcul (test) | **Codé** | Les notes en cours de calcul se trouvent par les mots |
+| Sans modèle de recherche par le sens, la mémoire reste utile | 35 en tête sur 81, contre 61 avec le modèle | Le petit modèle de l’étape 2 (334 Mo) | Compris dans l’étape 2 | Banc à refaire avec ce modèle |
+
+**Recommandation.** Garder les cinq gains codés. Ensuite, le petit modèle de l’étape 2 : c’est lui qui rend la mémoire
+utile sur un poste Windows où bge-m3 (2,3 Go) n’est pas installé.
+
+**Retenu, oublié, retrouvé : ce que dit le code.**
+- Une conversation n’entre jamais seule dans la mémoire. L’agent note seulement sur demande (« retiens que… »).
+- Les fiches des personnes et des projets sont écrites par un modèle distant. Sans lui, il n’y a aucune fiche, donc aucun
+  fait marqué « ancien ».
+- Une même note écrite deux fois donne deux notes. Un fait contredit dans une simple note reste vrai : seule la date aide.
+  Le nouveau fait est alors dans les 3 premiers 6 fois sur 6, mais en tête 2 fois sur 6.
+- Le modèle ne voit que les fiches des personnes et des projets nommés dans la journée.
+
+**Place dans le contexte.** Une session neuve reçoit au plus 3 000 caractères de souvenirs et 6 000 de résumés, soit
+environ 2 500 jetons (estimé). L’index court se lit seulement à la demande. Rien à réduire.
+
+**Déjà bon, ne pas toucher.** Le fichier des vecteurs relu à chaque question : 1 ms pour 240 passages, 12 ms pour 2 000,
+57 ms pour 10 000. Une base ne se justifie pas.
+
+**Non vérifié.** Windows, sa vraie mémoire, la qualité des synthèses et des fiches écrites par un vrai modèle.

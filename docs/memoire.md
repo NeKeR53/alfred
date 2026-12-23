@@ -70,7 +70,9 @@ Memoire/
 - `vecteurs.json` : passages calculés par le modèle de la recherche par le sens d’Alfred, s’il y en a un.
 - Une recherche filtre (dates, module, personne, projet, type), puis classe : le sens d’abord, avec un bonus pour les
   mots exacts et un petit bonus pour la date (à sens proche, la note récente passe devant celle qu’elle remplace). Banc :
-  `docs/bancs/memoire.json`. Un fichier modifié à la main est relu au passage suivant : le fichier gagne toujours.
+  `docs/bancs/memoire.json`. L’extrait rendu est la ligne qui répond le mieux ; un fait `[ancien]` passe après un fait
+  actuel (`docs/bancs/extraits.json`). Une recherche répond pendant le calcul des vecteurs. Un fichier
+  modifié à la main est relu au passage suivant : le fichier gagne toujours.
 
 ## Consolidation
 
