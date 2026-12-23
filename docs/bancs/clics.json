@@ -1,0 +1,2217 @@
+{
+ "but": "Choix du bon clic : une consigne, les éléments d’un écran. « justes » : rangs des bonnes réponses (à partir de 0) ; vide : s’abstenir. Consignes inventées, écrans de machines de CI. Mesures : docs/analyse-cua-driver.md.",
+ "ecrans": {
+  "page-mail": {
+   "titre": "Courrier Demo",
+   "elements": [
+    "bouton « Minimize »",
+    "bouton « Maximize »",
+    "bouton « Close »",
+    "lien « Boîte de réception »",
+    "lien « Envoyés »",
+    "lien « Brouillons (2) »",
+    "lien « Indésirables »",
+    "lien « Corbeille »",
+    "lien « Archives »",
+    "bouton « Nouveau message »",
+    "champ « Rechercher dans les mails »",
+    "bouton « Actualiser »",
+    "case « Sélectionner le message de Boris Lenoir »",
+    "lien « Boris Lenoir — Devis cuisine — 09:12 »",
+    "bouton « Suivre le message de Boris Lenoir »",
+    "case « Sélectionner le message de Claire Petit »",
+    "lien « Claire Petit — Compte rendu de jeudi — 08:47 »",
+    "bouton « Suivre le message de Claire Petit »",
+    "case « Sélectionner le message de Jenkins »",
+    "lien « Jenkins — Échec du build 412 — 07:30 »",
+    "bouton « Suivre le message de Jenkins »",
+    "case « Sélectionner le message de Sophie Martin »",
+    "lien « Sophie Martin — Invitation : point projet — Hier »",
+    "bouton « Suivre le message de Sophie Martin »",
+    "case « Sélectionner le message de Marc Duval »",
+    "lien « Marc Duval — Re: planning de janvier — Hier »",
+    "bouton « Suivre le message de Marc Duval »",
+    "case « Sélectionner le message de Boutique Lumen »",
+    "lien « Boutique Lumen — Votre commande est partie — Lundi »",
+    "bouton « Suivre le message de Boutique Lumen »",
+    "bouton « Répondre »",
+    "bouton « Répondre à tous »",
+    "bouton « Transférer »",
+    "bouton « Archiver »",
+    "bouton « Supprimer »",
+    "bouton « Marquer comme non lu »",
+    "bouton « Plus d'actions »"
+   ],
+   "consignes": [
+    {
+     "consigne": "Clique sur Répondre",
+     "justes": [
+      30
+     ]
+    },
+    {
+     "consigne": "Archive ce message",
+     "justes": [
+      33
+     ]
+    },
+    {
+     "consigne": "Ouvre le dernier mail de Boris",
+     "justes": [
+      13
+     ]
+    },
+    {
+     "consigne": "Écris un nouveau mail",
+     "justes": [
+      9
+     ]
+    },
+    {
+     "consigne": "Va dans les brouillons",
+     "justes": [
+      5
+     ]
+    },
+    {
+     "consigne": "Montre-moi le mail de Jenkins",
+     "justes": [
+      19
+     ]
+    },
+    {
+     "consigne": "Réponds à tout le monde",
+     "justes": [
+      31
+     ]
+    },
+    {
+     "consigne": "Jette ce mail",
+     "justes": [
+      34
+     ]
+    },
+    {
+     "consigne": "Fais suivre ce message",
+     "justes": [
+      32
+     ]
+    },
+    {
+     "consigne": "Mets une étoile sur le message de Sophie",
+     "justes": [
+      23
+     ]
+    },
+    {
+     "consigne": "Coche le message de Marc",
+     "justes": [
+      24
+     ]
+    },
+    {
+     "consigne": "Recharge la liste",
+     "justes": [
+      11
+     ]
+    },
+    {
+     "consigne": "Ouvre le premier mail",
+     "justes": [
+      13
+     ]
+    },
+    {
+     "consigne": "Remets-le en non lu",
+     "justes": [
+      35
+     ]
+    },
+    {
+     "consigne": "Imprime ce mail",
+     "justes": []
+    },
+    {
+     "consigne": "Ouvre le mail de Paul",
+     "justes": []
+    }
+   ]
+  },
+  "page-redaction": {
+   "titre": "Nouveau message - Courrier Demo",
+   "elements": [
+    "bouton « Minimize »",
+    "bouton « Maximize »",
+    "bouton « Close »",
+    "champ « À »",
+    "champ « Cc »",
+    "champ « Objet »",
+    "champ « Corps du message »",
+    "bouton « Envoyer »",
+    "bouton « Programmer l'envoi »",
+    "bouton « Joindre un fichier »",
+    "bouton « Enregistrer le brouillon »",
+    "bouton « Supprimer le brouillon »",
+    "bouton « Fermer »",
+    "bouton « Gras »",
+    "bouton « Italique »",
+    "bouton « Insérer un lien »"
+   ],
+   "consignes": [
+    {
+     "consigne": "Envoie le message",
+     "justes": [
+      7
+     ]
+    },
+    {
+     "consigne": "Clique sur Joindre un fichier",
+     "justes": [
+      9
+     ]
+    },
+    {
+     "consigne": "Ajoute une pièce jointe",
+     "justes": [
+      9
+     ]
+    },
+    {
+     "consigne": "Garde-le en brouillon",
+     "justes": [
+      10
+     ]
+    },
+    {
+     "consigne": "Mets le texte en gras",
+     "justes": [
+      13
+     ]
+    },
+    {
+     "consigne": "Envoie-le plus tard",
+     "justes": [
+      8
+     ]
+    },
+    {
+     "consigne": "Place-toi dans l'objet",
+     "justes": [
+      5
+     ]
+    },
+    {
+     "consigne": "Va dans le champ du destinataire",
+     "justes": [
+      3
+     ]
+    },
+    {
+     "consigne": "Clique dans le corps du message",
+     "justes": [
+      6
+     ]
+    },
+    {
+     "consigne": "Ferme la fenêtre",
+     "justes": [
+      2,
+      12
+     ]
+    },
+    {
+     "consigne": "Abandonne ce brouillon",
+     "justes": [
+      11
+     ]
+    },
+    {
+     "consigne": "Ajoute quelqu'un en copie",
+     "justes": [
+      4
+     ]
+    },
+    {
+     "consigne": "Mets le texte en rouge",
+     "justes": []
+    }
+   ]
+  },
+  "page-tchat": {
+   "titre": "Tchat Demo",
+   "elements": [
+    "bouton « Minimize »",
+    "bouton « Maximize »",
+    "bouton « Close »",
+    "lien « Activité »",
+    "lien « Conversations »",
+    "lien « Équipes »",
+    "lien « Calendrier »",
+    "lien « Appels »",
+    "lien « Fichiers »",
+    "lien « Équipe Produit (3 non lus) »",
+    "lien « Claire Petit »",
+    "lien « Support niveau 2 »",
+    "lien « Général »",
+    "lien « Boris Lenoir »",
+    "bouton « Réagir au message de Claire Petit »",
+    "bouton « Réagir au message de Marc Duval »",
+    "champ « Écrire un message »",
+    "bouton « Envoyer »",
+    "bouton « Emoji »",
+    "bouton « Joindre »",
+    "bouton « Démarrer un appel vidéo »",
+    "bouton « Démarrer un appel audio »",
+    "bouton « Ajouter des participants »"
+   ],
+   "consignes": [
+    {
+     "consigne": "Ouvre la conversation avec Claire",
+     "justes": [
+      10
+     ]
+    },
+    {
+     "consigne": "Va sur le canal Général",
+     "justes": [
+      12
+     ]
+    },
+    {
+     "consigne": "Appelle en vidéo",
+     "justes": [
+      20
+     ]
+    },
+    {
+     "consigne": "Envoie",
+     "justes": [
+      17
+     ]
+    },
+    {
+     "consigne": "Clique dans la zone pour écrire",
+     "justes": [
+      16
+     ]
+    },
+    {
+     "consigne": "Mets un pouce au message de Marc",
+     "justes": [
+      15
+     ]
+    },
+    {
+     "consigne": "Ouvre le calendrier",
+     "justes": [
+      6
+     ]
+    },
+    {
+     "consigne": "Montre les messages de l'équipe Produit",
+     "justes": [
+      9
+     ]
+    },
+    {
+     "consigne": "Invite quelqu'un dans la discussion",
+     "justes": [
+      22
+     ]
+    },
+    {
+     "consigne": "Joins un document",
+     "justes": [
+      19
+     ]
+    },
+    {
+     "consigne": "Appelle le support",
+     "justes": []
+    },
+    {
+     "consigne": "Supprime ce message",
+     "justes": []
+    }
+   ]
+  },
+  "page-visio": {
+   "titre": "Réunion Demo",
+   "elements": [
+    "bouton « Minimize »",
+    "bouton « Maximize »",
+    "bouton « Close »",
+    "bouton « Couper le micro »",
+    "bouton « Couper la caméra »",
+    "bouton « Partager l'écran »",
+    "bouton « Lever la main »",
+    "bouton « Réactions »",
+    "bouton « Conversation »",
+    "bouton « Participants (6) »",
+    "bouton « Sous-titres »",
+    "bouton « Enregistrer la réunion »",
+    "bouton « Quitter »",
+    "bouton « Autres options »"
+   ],
+   "consignes": [
+    {
+     "consigne": "Coupe mon micro",
+     "justes": [
+      3
+     ]
+    },
+    {
+     "consigne": "Éteins la caméra",
+     "justes": [
+      4
+     ]
+    },
+    {
+     "consigne": "Partage mon écran",
+     "justes": [
+      5
+     ]
+    },
+    {
+     "consigne": "Raccroche",
+     "justes": [
+      12
+     ]
+    },
+    {
+     "consigne": "Demande la parole",
+     "justes": [
+      6
+     ]
+    },
+    {
+     "consigne": "Montre qui est là",
+     "justes": [
+      9
+     ]
+    },
+    {
+     "consigne": "Affiche les sous-titres",
+     "justes": [
+      10
+     ]
+    },
+    {
+     "consigne": "Ouvre le tchat de la réunion",
+     "justes": [
+      8
+     ]
+    },
+    {
+     "consigne": "Lance l'enregistrement",
+     "justes": [
+      11
+     ]
+    },
+    {
+     "consigne": "Ouvre les réactions",
+     "justes": [
+      7
+     ]
+    },
+    {
+     "consigne": "Change d'arrière-plan",
+     "justes": []
+    }
+   ]
+  },
+  "page-tickets": {
+   "titre": "Tickets Demo",
+   "elements": [
+    "bouton « Minimize »",
+    "bouton « Maximize »",
+    "bouton « Close »",
+    "lien « Tableau »",
+    "lien « Backlog »",
+    "lien « Sprints »",
+    "lien « Rapports »",
+    "lien « Paramètres du projet »",
+    "bouton « Créer »",
+    "champ « Rechercher un ticket »",
+    "liste « Filtrer par responsable »",
+    "lien « DEMO-12 »",
+    "liste « État de DEMO-12 »",
+    "bouton « Assigner à moi DEMO-12 »",
+    "bouton « Commenter DEMO-12 »",
+    "lien « DEMO-15 »",
+    "liste « État de DEMO-15 »",
+    "bouton « Assigner à moi DEMO-15 »",
+    "bouton « Commenter DEMO-15 »",
+    "lien « DEMO-18 »",
+    "liste « État de DEMO-18 »",
+    "bouton « Assigner à moi DEMO-18 »",
+    "bouton « Commenter DEMO-18 »",
+    "lien « DEMO-21 »",
+    "liste « État de DEMO-21 »",
+    "bouton « Assigner à moi DEMO-21 »",
+    "bouton « Commenter DEMO-21 »",
+    "bouton « Terminer le sprint »",
+    "bouton « Exporter en CSV »"
+   ],
+   "consignes": [
+    {
+     "consigne": "Crée un ticket",
+     "justes": [
+      8
+     ]
+    },
+    {
+     "consigne": "Ouvre DEMO-18",
+     "justes": [
+      19
+     ]
+    },
+    {
+     "consigne": "Ouvre le ticket sur la migration",
+     "justes": [
+      15
+     ]
+    },
+    {
+     "consigne": "Prends le ticket DEMO-12 pour moi",
+     "justes": [
+      13
+     ]
+    },
+    {
+     "consigne": "Ajoute un commentaire sur DEMO-21",
+     "justes": [
+      26
+     ]
+    },
+    {
+     "consigne": "Change l'état de DEMO-15",
+     "justes": [
+      16
+     ]
+    },
+    {
+     "consigne": "Va au backlog",
+     "justes": [
+      4
+     ]
+    },
+    {
+     "consigne": "Exporte la liste",
+     "justes": [
+      28
+     ]
+    },
+    {
+     "consigne": "Clôture le sprint",
+     "justes": [
+      27
+     ]
+    },
+    {
+     "consigne": "Montre seulement mes tickets",
+     "justes": [
+      10
+     ]
+    },
+    {
+     "consigne": "Ouvre le ticket qui parle de lenteur",
+     "justes": [
+      19
+     ]
+    },
+    {
+     "consigne": "Supprime DEMO-12",
+     "justes": []
+    }
+   ]
+  },
+  "page-agenda": {
+   "titre": "Agenda Demo",
+   "elements": [
+    "bouton « Minimize »",
+    "bouton « Maximize »",
+    "bouton « Close »",
+    "bouton « Aujourd'hui »",
+    "bouton « Semaine précédente »",
+    "bouton « Semaine suivante »",
+    "bouton « Jour »",
+    "bouton « Semaine »",
+    "bouton « Mois »",
+    "bouton « Nouvel événement »",
+    "bouton « Lundi 9:00 Point d'équipe »",
+    "bouton « Mardi 14:00 Dentiste »",
+    "bouton « Mercredi 11:00 Démo client »",
+    "bouton « Jeudi 10:00 Entretien »",
+    "bouton « Vendredi 16:00 Rétrospective »",
+    "bouton « Accepter »",
+    "bouton « Peut-être »",
+    "bouton « Refuser »",
+    "bouton « Rejoindre la réunion »",
+    "bouton « Modifier l'événement »",
+    "bouton « Supprimer l'événement »"
+   ],
+   "consignes": [
+    {
+     "consigne": "Va à la semaine prochaine",
+     "justes": [
+      5
+     ]
+    },
+    {
+     "consigne": "Reviens à aujourd'hui",
+     "justes": [
+      3
+     ]
+    },
+    {
+     "consigne": "Affiche le mois",
+     "justes": [
+      8
+     ]
+    },
+    {
+     "consigne": "Ajoute un rendez-vous",
+     "justes": [
+      9
+     ]
+    },
+    {
+     "consigne": "Ouvre mon rendez-vous chez le dentiste",
+     "justes": [
+      11
+     ]
+    },
+    {
+     "consigne": "Accepte l'invitation",
+     "justes": [
+      15
+     ]
+    },
+    {
+     "consigne": "Dis que je ne viendrai pas",
+     "justes": [
+      17
+     ]
+    },
+    {
+     "consigne": "Rejoins la réunion",
+     "justes": [
+      18
+     ]
+    },
+    {
+     "consigne": "Ouvre l'événement de jeudi",
+     "justes": [
+      13
+     ]
+    },
+    {
+     "consigne": "Change l'heure de la démo",
+     "justes": [
+      19
+     ]
+    },
+    {
+     "consigne": "Annule la démo",
+     "justes": [
+      20
+     ]
+    },
+    {
+     "consigne": "Imprime la semaine",
+     "justes": []
+    }
+   ]
+  },
+  "page-frais": {
+   "titre": "Note de frais Demo",
+   "elements": [
+    "bouton « Minimize »",
+    "bouton « Maximize »",
+    "bouton « Close »",
+    "champ « Date »",
+    "champ « Montant »",
+    "champ « Motif »",
+    "liste « Catégorie »",
+    "case « Refacturable au client »",
+    "case « J'ai le justificatif »",
+    "bouton « Ajouter une ligne »",
+    "bouton « Joindre un justificatif »",
+    "bouton « Enregistrer »",
+    "bouton « Enregistrer et fermer »",
+    "bouton « Soumettre pour validation »",
+    "bouton « Annuler »",
+    "bouton « Imprimer »"
+   ],
+   "consignes": [
+    {
+     "consigne": "Clique sur Enregistrer",
+     "justes": [
+      11
+     ]
+    },
+    {
+     "consigne": "Enregistre et ferme",
+     "justes": [
+      12
+     ]
+    },
+    {
+     "consigne": "Envoie la note en validation",
+     "justes": [
+      13
+     ]
+    },
+    {
+     "consigne": "Coche que j'ai le justificatif",
+     "justes": [
+      8
+     ]
+    },
+    {
+     "consigne": "Ajoute une autre dépense",
+     "justes": [
+      9
+     ]
+    },
+    {
+     "consigne": "Va dans le montant",
+     "justes": [
+      4
+     ]
+    },
+    {
+     "consigne": "Choisis la catégorie",
+     "justes": [
+      6
+     ]
+    },
+    {
+     "consigne": "Indique que c'est refacturable",
+     "justes": [
+      7
+     ]
+    },
+    {
+     "consigne": "Ne garde rien, annule",
+     "justes": [
+      14
+     ]
+    },
+    {
+     "consigne": "Attache la facture",
+     "justes": [
+      10
+     ]
+    },
+    {
+     "consigne": "Sors-la sur papier",
+     "justes": [
+      15
+     ]
+    },
+    {
+     "consigne": "Change la devise",
+     "justes": []
+    }
+   ]
+  },
+  "page-fichiers": {
+   "titre": "Fichiers Demo",
+   "elements": [
+    "bouton « Minimize »",
+    "bouton « Maximize »",
+    "bouton « Close »",
+    "lien « Mon espace »",
+    "lien « Partagés avec moi »",
+    "lien « Récents »",
+    "lien « Favoris »",
+    "lien « Corbeille »",
+    "bouton « Importer »",
+    "bouton « Nouveau dossier »",
+    "bouton « Afficher en grille »",
+    "bouton « Afficher en liste »",
+    "bouton « Trier par date »",
+    "lien « Budget 2027.xlsx »",
+    "bouton « Télécharger Budget 2027.xlsx »",
+    "bouton « Partager Budget 2027.xlsx »",
+    "bouton « Supprimer Budget 2027.xlsx »",
+    "lien « Contrat Lumen.pdf »",
+    "bouton « Télécharger Contrat Lumen.pdf »",
+    "bouton « Partager Contrat Lumen.pdf »",
+    "bouton « Supprimer Contrat Lumen.pdf »",
+    "lien « Photos chantier »",
+    "bouton « Télécharger Photos chantier »",
+    "bouton « Partager Photos chantier »",
+    "bouton « Supprimer Photos chantier »",
+    "lien « Notes de réunion.docx »",
+    "bouton « Télécharger Notes de réunion.docx »",
+    "bouton « Partager Notes de réunion.docx »",
+    "bouton « Supprimer Notes de réunion.docx »",
+    "lien « Plan bureau.png »",
+    "bouton « Télécharger Plan bureau.png »",
+    "bouton « Partager Plan bureau.png »",
+    "bouton « Supprimer Plan bureau.png »"
+   ],
+   "consignes": [
+    {
+     "consigne": "Télécharge le contrat",
+     "justes": [
+      18
+     ]
+    },
+    {
+     "consigne": "Supprime les photos du chantier",
+     "justes": [
+      24
+     ]
+    },
+    {
+     "consigne": "Partage le budget",
+     "justes": [
+      15
+     ]
+    },
+    {
+     "consigne": "Ouvre les notes de réunion",
+     "justes": [
+      25
+     ]
+    },
+    {
+     "consigne": "Crée un dossier",
+     "justes": [
+      9
+     ]
+    },
+    {
+     "consigne": "Envoie un fichier ici",
+     "justes": [
+      8
+     ]
+    },
+    {
+     "consigne": "Passe en vue grille",
+     "justes": [
+      10
+     ]
+    },
+    {
+     "consigne": "Montre les fichiers récents",
+     "justes": [
+      5
+     ]
+    },
+    {
+     "consigne": "Trie par date",
+     "justes": [
+      12
+     ]
+    },
+    {
+     "consigne": "Ouvre la corbeille",
+     "justes": [
+      7
+     ]
+    },
+    {
+     "consigne": "Télécharge le fichier",
+     "justes": []
+    },
+    {
+     "consigne": "Renomme le plan du bureau",
+     "justes": []
+    }
+   ]
+  },
+  "page-panier": {
+   "titre": "Panier Demo",
+   "elements": [
+    "bouton « Minimize »",
+    "bouton « Maximize »",
+    "bouton « Close »",
+    "lien « Accueil »",
+    "lien « Promotions »",
+    "lien « Mon compte »",
+    "lien « Mes commandes »",
+    "lien « Aide »",
+    "nombre « Quantité Lampe Orion »",
+    "bouton « Retirer Lampe Orion »",
+    "bouton « Mettre de côté Lampe Orion »",
+    "nombre « Quantité Tapis Nova »",
+    "bouton « Retirer Tapis Nova »",
+    "bouton « Mettre de côté Tapis Nova »",
+    "nombre « Quantité Chaise Aria »",
+    "bouton « Retirer Chaise Aria »",
+    "bouton « Mettre de côté Chaise Aria »",
+    "champ « Code promo »",
+    "bouton « Appliquer »",
+    "bouton « Continuer mes achats »",
+    "bouton « Passer la commande »",
+    "bouton « Payer 214,90 € »"
+   ],
+   "consignes": [
+    {
+     "consigne": "Enlève le tapis",
+     "justes": [
+      12
+     ]
+    },
+    {
+     "consigne": "Valide la commande",
+     "justes": [
+      20
+     ]
+    },
+    {
+     "consigne": "Paie",
+     "justes": [
+      21
+     ]
+    },
+    {
+     "consigne": "Garde la chaise pour plus tard",
+     "justes": [
+      16
+     ]
+    },
+    {
+     "consigne": "Change la quantité de lampes",
+     "justes": [
+      8
+     ]
+    },
+    {
+     "consigne": "Applique le code promo",
+     "justes": [
+      18
+     ]
+    },
+    {
+     "consigne": "Retourne faire des achats",
+     "justes": [
+      19
+     ]
+    },
+    {
+     "consigne": "Montre mes commandes",
+     "justes": [
+      6
+     ]
+    },
+    {
+     "consigne": "Retire l'article",
+     "justes": []
+    },
+    {
+     "consigne": "Choisis la livraison express",
+     "justes": []
+    }
+   ]
+  },
+  "page-reglages": {
+   "titre": "Réglages Demo",
+   "elements": [
+    "bouton « Minimize »",
+    "bouton « Maximize »",
+    "bouton « Close »",
+    "lien « Profil »",
+    "lien « Notifications »",
+    "lien « Confidentialité »",
+    "lien « Sécurité »",
+    "lien « Facturation »",
+    "lien « Intégrations »",
+    "champ « Mot de passe actuel »",
+    "champ « Nouveau mot de passe »",
+    "bouton « Changer le mot de passe »",
+    "bouton « Validation en deux étapes »",
+    "bouton « M'avertir d'une nouvelle connexion »",
+    "bouton « Fermer les autres sessions »",
+    "bouton « Télécharger mes données »",
+    "bouton « Supprimer mon compte »"
+   ],
+   "consignes": [
+    {
+     "consigne": "Active la double authentification",
+     "justes": [
+      12
+     ]
+    },
+    {
+     "consigne": "Déconnecte les autres appareils",
+     "justes": [
+      14
+     ]
+    },
+    {
+     "consigne": "Change mon mot de passe",
+     "justes": [
+      11
+     ]
+    },
+    {
+     "consigne": "Récupère une copie de mes données",
+     "justes": [
+      15
+     ]
+    },
+    {
+     "consigne": "Va dans la facturation",
+     "justes": [
+      7
+     ]
+    },
+    {
+     "consigne": "Préviens-moi à chaque connexion",
+     "justes": [
+      13
+     ]
+    },
+    {
+     "consigne": "Ferme définitivement mon compte",
+     "justes": [
+      16
+     ]
+    },
+    {
+     "consigne": "Va dans le nouveau mot de passe",
+     "justes": [
+      10
+     ]
+    },
+    {
+     "consigne": "Ouvre les notifications",
+     "justes": [
+      4
+     ]
+    },
+    {
+     "consigne": "Change la langue",
+     "justes": []
+    }
+   ]
+  },
+  "page-admin": {
+   "titre": "Utilisateurs Demo",
+   "elements": [
+    "bouton « Minimize »",
+    "bouton « Maximize »",
+    "bouton « Close » (à côté de « Utilisateurs Demo »)",
+    "lien « Tableau de bord »",
+    "lien « Utilisateurs »",
+    "lien « Rôles »",
+    "lien « Journal d'audit »",
+    "bouton « Inviter un utilisateur »",
+    "bouton « Modifier » (à côté de « Alice Morel »)",
+    "bouton « Réinitialiser le mot de passe » (à côté de « Alice Morel »)",
+    "bouton « Désactiver » (à côté de « Alice Morel »)",
+    "bouton « Modifier » (à côté de « Bruno Faure »)",
+    "bouton « Réinitialiser le mot de passe » (à côté de « Bruno Faure »)",
+    "bouton « Désactiver » (à côté de « Bruno Faure »)",
+    "bouton « Modifier » (à côté de « Chloé Garnier »)",
+    "bouton « Réinitialiser le mot de passe » (à côté de « Chloé Garnier »)",
+    "bouton « Désactiver » (à côté de « Chloé Garnier »)",
+    "bouton « Modifier » (à côté de « David Roux »)",
+    "bouton « Réinitialiser le mot de passe » (à côté de « David Roux »)",
+    "bouton « Désactiver » (à côté de « David Roux »)",
+    "bouton « Modifier » (à côté de « Emma Blanc »)",
+    "bouton « Réinitialiser le mot de passe » (à côté de « Emma Blanc »)",
+    "bouton « Désactiver » (à côté de « Emma Blanc »)",
+    "bouton « Page précédente »",
+    "bouton « Page suivante »",
+    "bouton « Close » (à côté de « Emma Blanc »)",
+    "liste « Translate to »",
+    "bouton « Translate »",
+    "bouton « More »"
+   ],
+   "consignes": [
+    {
+     "consigne": "Modifie Chloé Garnier",
+     "justes": [
+      14
+     ]
+    },
+    {
+     "consigne": "Désactive Bruno Faure",
+     "justes": [
+      13
+     ]
+    },
+    {
+     "consigne": "Réinitialise le mot de passe d'Emma",
+     "justes": [
+      21
+     ]
+    },
+    {
+     "consigne": "Modifie la première personne",
+     "justes": [
+      8
+     ]
+    },
+    {
+     "consigne": "Page suivante",
+     "justes": [
+      24
+     ]
+    },
+    {
+     "consigne": "Invite quelqu'un",
+     "justes": [
+      7
+     ]
+    },
+    {
+     "consigne": "Ouvre le journal d'audit",
+     "justes": [
+      6
+     ]
+    },
+    {
+     "consigne": "Clique sur Modifier",
+     "justes": []
+    },
+    {
+     "consigne": "Désactive l'utilisateur",
+     "justes": []
+    },
+    {
+     "consigne": "Supprime David Roux",
+     "justes": []
+    }
+   ]
+  },
+  "page-musique": {
+   "titre": "Musique Demo",
+   "elements": [
+    "bouton « Minimize »",
+    "bouton « Maximize »",
+    "bouton « Close »",
+    "lien « Accueil »",
+    "lien « Bibliothèque »",
+    "lien « Playlists »",
+    "bouton « Titre précédent »",
+    "bouton « Lecture »",
+    "bouton « Titre suivant »",
+    "bouton « Lecture aléatoire »",
+    "bouton « Répéter »",
+    "curseur « Volume »",
+    "bouton « Ajouter aux favoris »",
+    "bouton « Paroles »",
+    "bouton « File d'attente »",
+    "bouton « Concentration »",
+    "bouton « Matin calme »",
+    "bouton « Route de nuit »"
+   ],
+   "consignes": [
+    {
+     "consigne": "Mets en pause",
+     "justes": [
+      7
+     ]
+    },
+    {
+     "consigne": "Passe à la chanson suivante",
+     "justes": [
+      8
+     ]
+    },
+    {
+     "consigne": "Reviens au morceau d'avant",
+     "justes": [
+      6
+     ]
+    },
+    {
+     "consigne": "Mélange les titres",
+     "justes": [
+      9
+     ]
+    },
+    {
+     "consigne": "J'aime cette chanson",
+     "justes": [
+      12
+     ]
+    },
+    {
+     "consigne": "Lance la playlist Route de nuit",
+     "justes": [
+      17
+     ]
+    },
+    {
+     "consigne": "Règle le volume",
+     "justes": [
+      11
+     ]
+    },
+    {
+     "consigne": "Affiche les paroles",
+     "justes": [
+      13
+     ]
+    },
+    {
+     "consigne": "Montre les titres à venir",
+     "justes": [
+      14
+     ]
+    },
+    {
+     "consigne": "Répète en boucle",
+     "justes": [
+      10
+     ]
+    },
+    {
+     "consigne": "Achète l'album",
+     "justes": []
+    }
+   ]
+  },
+  "page-dialogue": {
+   "titre": "Quitter sans enregistrer - Demo",
+   "elements": [
+    "bouton « Minimize »",
+    "bouton « Maximize »",
+    "bouton « Close »",
+    "bouton « Enregistrer »",
+    "bouton « Ne pas enregistrer »",
+    "bouton « Annuler »"
+   ],
+   "consignes": [
+    {
+     "consigne": "Enregistre",
+     "justes": [
+      3
+     ]
+    },
+    {
+     "consigne": "N'enregistre pas",
+     "justes": [
+      4
+     ]
+    },
+    {
+     "consigne": "Quitte sans garder les changements",
+     "justes": [
+      4
+     ]
+    },
+    {
+     "consigne": "Reste ici, ne quitte pas",
+     "justes": [
+      5
+     ]
+    },
+    {
+     "consigne": "Oui, garde mes modifications",
+     "justes": [
+      3
+     ]
+    }
+   ]
+  },
+  "win-explorateur": {
+   "titre": "dossier-demo - File Explorer",
+   "elements": [
+    "option « Details » (à côté de « 4 items »)",
+    "option « Large Icons »",
+    "élément « Desktop »",
+    "élément « Home »",
+    "élément « Gallery »",
+    "élément « Start of Quick Access - Desktop (pinned) »",
+    "élément « Downloads (pinned) »",
+    "élément « Documents (pinned) »",
+    "élément « Pictures (pinned) »",
+    "élément « Music (pinned) »",
+    "élément « End of Quick Access - Videos (pinned) »",
+    "élément « This PC » (à côté de « 4 items »)",
+    "élément « Windows (C:) »",
+    "élément « Temp (D:) » (à côté de « 4 items »)",
+    "élément « a » (à côté de « 4 items »)",
+    "élément « _actions »",
+    "élément « _PipelineMapping »",
+    "élément « _temp »",
+    "élément « alfred » (à côté de « 4 items »)",
+    "élément « alfred » (à côté de « 4 items »)",
+    "élément « .github »",
+    "élément « __pycache__ »",
+    "élément « cua »",
+    "élément « dossier-demo » (à côté de « 4 items »)",
+    "élément « Archives » (à côté de « 4 items »)",
+    "élément « pages »",
+    "élément « profil »",
+    "élément « sortie »",
+    "élément « cua-driver-rs-0.84.1-windows-x86_64-binary »",
+    "élément « Temp (D:) » (à côté de « 4 items »)",
+    "élément « Network »",
+    "élément « Linux »",
+    "bouton « Name » (à côté de « 4 items »)",
+    "bouton « Filter dropdown » (à côté de « 4 items »)",
+    "bouton « Date modified » (à côté de « 4 items »)",
+    "bouton « Filter dropdown » (à côté de « 4 items »)",
+    "bouton « Type » (à côté de « 4 items »)",
+    "bouton « Filter dropdown » (à côté de « 4 items »)",
+    "bouton « Size » (à côté de « 4 items »)",
+    "bouton « Filter dropdown » (à côté de « 4 items »)",
+    "élément « Archives » (à côté de « 4 items »)",
+    "champ « Name » (à côté de « 4 items »)",
+    "champ « Date modified » (à côté de « 4 items »)",
+    "champ « Type » (à côté de « 4 items »)",
+    "champ « Size » (à côté de « 4 items »)",
+    "élément « Budget 2027 »",
+    "champ « Name » (à côté de « 4 items »)",
+    "champ « Date modified » (à côté de « 4 items »)",
+    "champ « Type » (à côté de « 4 items »)",
+    "champ « Size » (à côté de « 4 items »)",
+    "élément « Compte rendu »",
+    "champ « Name » (à côté de « 4 items »)",
+    "champ « Date modified » (à côté de « 4 items »)",
+    "champ « Type » (à côté de « 4 items »)",
+    "champ « Size » (à côté de « 4 items »)",
+    "élément « Liste de courses »",
+    "champ « Name » (à côté de « 4 items »)",
+    "champ « Date modified » (à côté de « 4 items »)",
+    "champ « Type » (à côté de « 4 items »)",
+    "champ « Size » (à côté de « 4 items »)",
+    "onglet « dossier-demo » (à côté de « 4 items »)",
+    "bouton « Close Tab »",
+    "bouton « Add New Tab »",
+    "bouton « Up to \"alfred\" (Alt + Up Arrow) »",
+    "bouton « Refresh \"dossier-demo\" (F5) »",
+    "champ « Address Bar »",
+    "bouton « This PC » (à côté de « dossier-demo »)",
+    "bouton « More »",
+    "bouton « This PC » (à côté de « dossier-demo »)",
+    "bouton « Temp (D:) » (à côté de « This PC »)",
+    "bouton « a » (à côté de « Temp (D:) »)",
+    "bouton « alfred » (à côté de « a »)",
+    "bouton « alfred » (à côté de « alfred »)",
+    "bouton « dossier-demo » (à côté de « alfred »)",
+    "champ « Search dossier-demo »",
+    "bouton « New »",
+    "bouton « Sort »",
+    "bouton « View »",
+    "bouton « More options »",
+    "bouton « Details » (à côté de « Search dossier-demo »)",
+    "menu « System »",
+    "bouton « Minimize »",
+    "bouton « Maximize »",
+    "bouton « Close »"
+   ],
+   "consignes": [
+    {
+     "consigne": "Ouvre Budget 2027",
+     "justes": [
+      45
+     ]
+    },
+    {
+     "consigne": "Ouvre le dossier Archives",
+     "justes": [
+      24,
+      40
+     ]
+    },
+    {
+     "consigne": "Trie par date",
+     "justes": [
+      34,
+      42,
+      47,
+      52,
+      57
+     ]
+    },
+    {
+     "consigne": "Va dans les téléchargements",
+     "justes": [
+      6
+     ]
+    },
+    {
+     "consigne": "Affiche en grandes icônes",
+     "justes": [
+      1
+     ]
+    },
+    {
+     "consigne": "Ouvre la liste de courses",
+     "justes": [
+      55
+     ]
+    },
+    {
+     "consigne": "Va sur le bureau",
+     "justes": [
+      2
+     ]
+    },
+    {
+     "consigne": "Ouvre la facture de mars",
+     "justes": []
+    }
+   ]
+  },
+  "win-parametres": {
+   "titre": "Settings",
+   "elements": [
+    "menu « System »",
+    "bouton « Minimize Settings »",
+    "bouton « Maximize Settings »",
+    "bouton « Close Settings »",
+    "champ « Search box, Find a setting »",
+    "bouton « runneradmin Local Account »",
+    "élément « System » (à côté de « Local Account »)",
+    "élément « Bluetooth & devices »",
+    "élément « Network & internet »",
+    "élément « Personalization »",
+    "élément « Apps »",
+    "élément « Accounts »",
+    "élément « Time & language »",
+    "élément « Accessibility »",
+    "élément « Privacy & security »",
+    "élément « Windows Update »",
+    "bouton « System » (à côté de « Local Account »)",
+    "lien « Rename »",
+    "bouton « Windows Update Last checked: 9 days ago »",
+    "élément « Display »",
+    "élément « Sound »",
+    "élément « Notifications »",
+    "élément « Focus »",
+    "élément « Power »",
+    "élément « Storage »",
+    "élément « Multitasking »",
+    "élément « For developers »",
+    "élément « Activation »",
+    "élément « Troubleshoot »",
+    "élément « Recovery »",
+    "élément « Projecting to this PC »",
+    "élément « Remote Desktop »",
+    "élément « System components »",
+    "élément « AI components »",
+    "élément « Optional features »",
+    "élément « About »"
+   ],
+   "consignes": [
+    {
+     "consigne": "Ouvre les réglages du son",
+     "justes": [
+      20
+     ]
+    },
+    {
+     "consigne": "Va dans Bluetooth",
+     "justes": [
+      7
+     ]
+    },
+    {
+     "consigne": "Change le fond d'écran",
+     "justes": [
+      9
+     ]
+    },
+    {
+     "consigne": "Montre l'espace disque",
+     "justes": [
+      24
+     ]
+    },
+    {
+     "consigne": "Cherche les mises à jour",
+     "justes": [
+      15
+     ]
+    },
+    {
+     "consigne": "Renomme ce PC",
+     "justes": [
+      17
+     ]
+    },
+    {
+     "consigne": "Règle la luminosité",
+     "justes": [
+      19
+     ]
+    },
+    {
+     "consigne": "Ouvre les notifications",
+     "justes": [
+      21
+     ]
+    },
+    {
+     "consigne": "Reviens en arrière",
+     "justes": []
+    },
+    {
+     "consigne": "Active le Bureau à distance",
+     "justes": [
+      31
+     ]
+    },
+    {
+     "consigne": "Imprime cette page",
+     "justes": []
+    }
+   ]
+  },
+  "win-calculatrice": {
+   "titre": "Calculator",
+   "elements": [
+    "bouton « Memory clear »",
+    "bouton « Backspace »",
+    "bouton « 7 »",
+    "bouton « 4 »",
+    "bouton « 1 »",
+    "bouton « 0 »",
+    "bouton « Memory recall »",
+    "bouton « Clear entry »",
+    "bouton « 8 »",
+    "bouton « 5 »",
+    "bouton « 2 »",
+    "bouton « Memory store »",
+    "bouton « Clear »",
+    "bouton « 9 »",
+    "bouton « 6 »",
+    "bouton « 3 »",
+    "bouton « Decimal separator »",
+    "bouton « Memory add »",
+    "bouton « Negate »",
+    "bouton « Divide »",
+    "bouton « Multiply »",
+    "bouton « Subtract »",
+    "bouton « Add »",
+    "bouton « Memory subtract »",
+    "bouton « Square root »",
+    "bouton « Percentage »",
+    "bouton « Reciprocal »",
+    "bouton « Equals »",
+    "menu « System »",
+    "bouton « Minimize »",
+    "bouton « Close »",
+    "menu « View »",
+    "menu « Edit »",
+    "menu « Help »"
+   ],
+   "consignes": [
+    {
+     "consigne": "Appuie sur 7",
+     "justes": [
+      2
+     ]
+    },
+    {
+     "consigne": "Multiplie",
+     "justes": [
+      20
+     ]
+    },
+    {
+     "consigne": "Donne le résultat",
+     "justes": [
+      27
+     ]
+    },
+    {
+     "consigne": "Efface tout",
+     "justes": [
+      12
+     ]
+    },
+    {
+     "consigne": "Racine carrée",
+     "justes": [
+      24
+     ]
+    },
+    {
+     "consigne": "Tape la virgule",
+     "justes": [
+      16
+     ]
+    },
+    {
+     "consigne": "Efface le dernier chiffre",
+     "justes": [
+      1
+     ]
+    },
+    {
+     "consigne": "Appuie sur plus",
+     "justes": [
+      22
+     ]
+    },
+    {
+     "consigne": "Calcule le sinus",
+     "justes": []
+    }
+   ]
+  },
+  "win-paint": {
+   "titre": "Untitled - Paint",
+   "elements": [
+    "bouton « Save »",
+    "bouton « Customize Quick Access »",
+    "bouton « File tab »",
+    "onglet « Home »",
+    "onglet « View »",
+    "bouton « Minimize the Ribbon »",
+    "bouton « Help »",
+    "bouton « Paste »",
+    "bouton « Select »",
+    "bouton « Select »",
+    "bouton « Resize »",
+    "bouton « Rotate »",
+    "bouton « Pencil »",
+    "bouton « Fill with color »",
+    "bouton « Text »",
+    "bouton « Eraser »",
+    "bouton « Color picker »",
+    "bouton « Magnifier »",
+    "bouton « Brushes »",
+    "bouton « Brushes »",
+    "bouton « Shapes »",
+    "bouton « Size »",
+    "bouton « Color 1 »",
+    "bouton « Color 2 »",
+    "bouton « Edit colors »",
+    "bouton « Zoom out »",
+    "curseur « Zoom slider »",
+    "bouton « Zoom in »",
+    "menu « System »",
+    "bouton « Minimize »",
+    "bouton « Maximize »",
+    "bouton « Close »"
+   ],
+   "consignes": [
+    {
+     "consigne": "Prends la gomme",
+     "justes": [
+      15
+     ]
+    },
+    {
+     "consigne": "Prends le crayon",
+     "justes": [
+      12
+     ]
+    },
+    {
+     "consigne": "Enregistre l'image",
+     "justes": [
+      0
+     ]
+    },
+    {
+     "consigne": "Annule la dernière action",
+     "justes": []
+    },
+    {
+     "consigne": "Coupe la sélection",
+     "justes": []
+    },
+    {
+     "consigne": "Recadre l'image",
+     "justes": []
+    },
+    {
+     "consigne": "Change la taille de l'image",
+     "justes": [
+      10
+     ]
+    },
+    {
+     "consigne": "Remplis avec la couleur",
+     "justes": [
+      13
+     ]
+    },
+    {
+     "consigne": "Agrandis l'affichage",
+     "justes": [
+      27
+     ]
+    },
+    {
+     "consigne": "Ajoute du texte",
+     "justes": [
+      14
+     ]
+    },
+    {
+     "consigne": "Applique un filtre flou",
+     "justes": []
+    }
+   ]
+  },
+  "win-panneau": {
+   "titre": "Control Panel",
+   "elements": [
+    "bouton « Up to \"Desktop\" (Alt + Up Arrow) »",
+    "bouton « All locations »",
+    "bouton « Control Panel »",
+    "bouton « Previous Locations »",
+    "bouton « Refresh \"Control Panel\" (F5) »",
+    "champ « Search Box »",
+    "bouton « Search »",
+    "bouton « Category »",
+    "lien « System and Security »",
+    "lien « Review your computer's status »",
+    "lien « View event logs »",
+    "lien « Network and Internet »",
+    "lien « View network status and tasks »",
+    "lien « Hardware »",
+    "lien « View devices and printers »",
+    "lien « Add a device »",
+    "lien « Programs »",
+    "lien « Uninstall a program »",
+    "lien « Turn Windows features on or off »",
+    "lien « User Accounts »",
+    "lien « Change account type »",
+    "lien « Appearance and Personalization »",
+    "lien « Clock and Region »",
+    "lien « Set the time and date »",
+    "lien « Change date, time, or number formats »",
+    "lien « Ease of Access »",
+    "lien « Let Windows suggest settings »",
+    "lien « Optimize visual display »",
+    "menu « System »",
+    "bouton « Minimize »",
+    "bouton « Maximize »",
+    "bouton « Close »"
+   ],
+   "consignes": [
+    {
+     "consigne": "Désinstalle un programme",
+     "justes": [
+      17
+     ]
+    },
+    {
+     "consigne": "Ajoute un appareil",
+     "justes": [
+      15
+     ]
+    },
+    {
+     "consigne": "Règle l'heure",
+     "justes": [
+      23
+     ]
+    },
+    {
+     "consigne": "Vois l'état du réseau",
+     "justes": [
+      12
+     ]
+    },
+    {
+     "consigne": "Affiche les imprimantes",
+     "justes": [
+      14
+     ]
+    },
+    {
+     "consigne": "Actualise",
+     "justes": [
+      4
+     ]
+    },
+    {
+     "consigne": "Change le type de compte",
+     "justes": [
+      20
+     ]
+    },
+    {
+     "consigne": "Règle la souris",
+     "justes": []
+    }
+   ]
+  },
+  "win-bloc-notes": {
+   "titre": "*essai-notes.txt - Notepad",
+   "elements": [
+    "champ « Text Editor »",
+    "menu « System »",
+    "bouton « Minimize »",
+    "bouton « Maximize »",
+    "bouton « Close »",
+    "menu « File »",
+    "menu « Edit »",
+    "menu « Format »",
+    "menu « View »",
+    "menu « Help »"
+   ],
+   "consignes": [
+    {
+     "consigne": "Ouvre le menu Fichier",
+     "justes": [
+      5
+     ]
+    },
+    {
+     "consigne": "Ouvre le menu Affichage",
+     "justes": [
+      8
+     ]
+    },
+    {
+     "consigne": "Clique dans le texte",
+     "justes": [
+      0
+     ]
+    },
+    {
+     "consigne": "Ferme la fenêtre",
+     "justes": [
+      4
+     ]
+    },
+    {
+     "consigne": "Réduis la fenêtre",
+     "justes": [
+      2
+     ]
+    },
+    {
+     "consigne": "Mets en gras",
+     "justes": []
+    }
+   ]
+  },
+  "win-evenements": {
+   "titre": "Event Viewer",
+   "elements": [
+    "bouton « Overview »",
+    "bouton « Summary of Administrative Events »",
+    "bouton « Recently Viewed Nodes »",
+    "bouton « Log Summary »",
+    "bouton « Event Viewer (Local) »",
+    "bouton « Open Saved Log... »",
+    "bouton « Create Custom View... »",
+    "bouton « Import Custom View... »",
+    "bouton « Connect to Another Computer... »",
+    "bouton « Refresh »",
+    "bouton « Help »",
+    "élément « Event Viewer (Local) »",
+    "élément « Custom Views »",
+    "élément « Windows Logs »",
+    "élément « Applications and Services Logs »",
+    "élément « Subscriptions »",
+    "bouton « Show/Hide Console Tree »",
+    "bouton « Help »",
+    "bouton « Show/Hide Action Pane »",
+    "menu « File »",
+    "menu « Action »",
+    "menu « View »",
+    "menu « Help »",
+    "menu « System »",
+    "bouton « Minimize »",
+    "bouton « Maximize »",
+    "bouton « Close »"
+   ],
+   "consignes": [
+    {
+     "consigne": "Ouvre les journaux Windows",
+     "justes": [
+      13
+     ]
+    },
+    {
+     "consigne": "Crée une vue personnalisée",
+     "justes": [
+      6
+     ]
+    },
+    {
+     "consigne": "Connecte-toi à un autre ordinateur",
+     "justes": [
+      8
+     ]
+    },
+    {
+     "consigne": "Ouvre un journal enregistré",
+     "justes": [
+      5
+     ]
+    },
+    {
+     "consigne": "Actualise",
+     "justes": [
+      9
+     ]
+    },
+    {
+     "consigne": "Efface le journal",
+     "justes": []
+    }
+   ]
+  },
+  "web-service-public": {
+   "titre": "Accueil | Service Public",
+   "elements": [
+    "bouton « Minimize »",
+    "bouton « Maximize »",
+    "bouton « Close »",
+    "bouton « Accepter »",
+    "bouton « Refuser »",
+    "bouton « Personnaliser »",
+    "lien « Contenu »",
+    "lien « Menu »",
+    "lien « Recherche » (à côté de « Ce site utilise des cookies permettant d »)",
+    "lien « Pied de page »",
+    "lien « Accueil Service Public - Vos droits et démarches plus simplement »",
+    "lien « Se connecter »",
+    "lien « Accéder au site pour les entreprises »",
+    "champ « Recherche » (à côté de « Recherche »)",
+    "bouton « Rechercher sur le site »",
+    "lien « Accueil »",
+    "lien « Actualité de vos droits et démarches »",
+    "bouton « Fiches pratiques par événement de vie »",
+    "bouton « Fiches pratiques par thème »",
+    "bouton « Démarches, aides et outils »",
+    "lien « Annuaire de l’administration »",
+    "lien « Contacter Service Public » (à côté de « Recherche »)",
+    "lien « Je déménage »",
+    "lien « Je deviens parent »",
+    "lien « Je recherche un emploi »",
+    "lien « Je prépare ma retraite »",
+    "lien « Voir toutes les fiches par événement de vie »",
+    "bouton « Trouver une France services »",
+    "lien « Calendrier des vacances scolaires 2026-2027 et 2027-2028 »",
+    "lien « Renouvellement du passeport d'un majeur »",
+    "lien « Durée de conservation des papiers »",
+    "lien « Aides pour financer le permis de conduire »",
+    "lien « Bruits de voisinage »",
+    "lien « Inscription au registre des Français établis hors de France »",
+    "lien « Voir toutes les fiches par thème »",
+    "lien « Signaler son changement d'adresse en ligne »",
+    "lien « Calculer le coût d’une carte grise »",
+    "lien « Vérifier combien de temps conserver un document »",
+    "lien « Création d'une association (e-création) »",
+    "lien « Estimer le montant des droits de succession »",
+    "lien « Trouver une mission de bénévolat »",
+    "lien « Calculer les indemnités d'entretien de l'assistante maternelle »",
+    "lien « Estimer la part du locataire pour le paiement des frais d’agence »",
+    "lien « Informer son employeur de la prise du congé supplémentaire de naissance »",
+    "lien « Voir toutes les démarches et outils »",
+    "lien « Ce qui change en janvier 2027 »",
+    "lien « Quelles sont les dates des soldes d'hiver 2027 ? »",
+    "lien « Une plateforme pour constater les conséquences du changement climatique au sein de votre t »",
+    "lien « Voir toutes les actualités »",
+    "lien « S’abonner »",
+    "lien « Lire la dernière lettre »",
+    "lien « Voir toutes les lettres »",
+    "lien « Facebook »",
+    "lien « TikTok »",
+    "lien « LinkedIn »",
+    "lien « Instagram »",
+    "lien « YouTube »",
+    "lien « Papiers - Citoyenneté - Élections »",
+    "lien « Famille - Scolarité »",
+    "lien « Social - Santé »",
+    "lien « Travail - Formation »",
+    "lien « Logement »",
+    "lien « Transports - Mobilité »",
+    "lien « Argent - Impôts - Consommation »",
+    "lien « Justice »",
+    "lien « Étranger - Europe »",
+    "lien « Loisirs - Sports - Culture »",
+    "lien « Associations, fondations et fonds de dotation »",
+    "lien « Démarches en ligne »",
+    "lien « Formulaires administratifs (cerfas) »",
+    "lien « Simulateurs »",
+    "lien « Modèles de lettres »",
+    "lien « Outils de recherche »",
+    "lien « Allo Service Public »",
+    "lien « Annuaire de l'administration »",
+    "lien « Chiffres »",
+    "lien « Mise à disposition des données »",
+    "lien « Missions et valeurs »",
+    "lien « Aide »",
+    "lien « Vous êtes une administration ? »",
+    "lien « Vous êtes journaliste ? »",
+    "lien « Contacter Service Public » (à côté de « Nous connaître »)",
+    "lien « Direction de l’information légale et administrative »",
+    "lien « legifrance.gouv.fr »",
+    "lien « info.gouv.fr »",
+    "lien « data.gouv.fr »",
+    "lien « Your Europe »",
+    "lien « Vie publique, au cœur du débat public »",
+    "lien « Entreprendre.Service-Public.gouv.fr »",
+    "lien « Service Publics + »",
+    "lien « Plan du site »",
+    "lien « Accessibilité : totalement conforme »",
+    "lien « Accessibilité des services en ligne »",
+    "lien « Mentions légales »",
+    "lien « Données personnelles et sécurité »",
+    "lien « Conditions générales d'utilisation »",
+    "bouton « Gestion des cookies »",
+    "bouton « Paramètres d'affichage »",
+    "lien « licence etalab-2.0 »"
+   ],
+   "consignes": [
+    {
+     "consigne": "Refuse les cookies",
+     "justes": [
+      4
+     ]
+    },
+    {
+     "consigne": "Connecte-toi",
+     "justes": [
+      11
+     ]
+    },
+    {
+     "consigne": "Je veux renouveler mon passeport",
+     "justes": [
+      29
+     ]
+    },
+    {
+     "consigne": "Trouve le calendrier des vacances",
+     "justes": [
+      28
+     ]
+    },
+    {
+     "consigne": "Combien coûte une carte grise ?",
+     "justes": [
+      36
+     ]
+    },
+    {
+     "consigne": "Signale mon déménagement",
+     "justes": [
+      35
+     ]
+    },
+    {
+     "consigne": "Ouvre la rubrique logement",
+     "justes": [
+      61
+     ]
+    },
+    {
+     "consigne": "Trouve une France services près de chez moi",
+     "justes": [
+      27
+     ]
+    },
+    {
+     "consigne": "Va dans la barre de recherche du site",
+     "justes": [
+      13
+     ]
+    },
+    {
+     "consigne": "Paie mes impôts",
+     "justes": []
+    }
+   ]
+  },
+  "web-python": {
+   "titre": "Python 3.15.3 documentation",
+   "elements": [
+    "bouton « Minimize »",
+    "bouton « Maximize »",
+    "bouton « Close »",
+    "lien « index » (à côté de « Python 3.15.3 documentation »)",
+    "lien « modules » (à côté de « Python 3.15.3 documentation »)",
+    "lien « Python » (à côté de « Python 3.15.3 documentation »)",
+    "liste « Language » (à côté de « Python 3.15.3 documentation »)",
+    "liste « Python version » (à côté de « Python 3.15.3 documentation »)",
+    "lien « 3.15.3 documentation » (à côté de « Python 3.15.3 documentation »)",
+    "lien « https://docs.python.org/fr/3/ » (à côté de « Python 3.15.3 documentation »)",
+    "champ « Recherche rapide » (à côté de « Python 3.15.3 documentation »)",
+    "bouton « Rechercher » (à côté de « Python 3.15.3 documentation »)",
+    "liste « Thème » (à côté de « Thème »)",
+    "lien « Quoi de neuf dans Python 3.15 ? »",
+    "lien « toutes les nouveautés »",
+    "lien « Tutoriel »",
+    "lien « Built-ins reference »",
+    "lien « Référence de la bibliothèque »",
+    "lien « Référence du langage »",
+    "lien « Installer et utiliser Python »",
+    "lien « Topic guides »",
+    "lien « Installer des modules Python »",
+    "lien « Extension et intégration »",
+    "lien « L'API C de Python »",
+    "lien « FAQs »",
+    "lien « Obsolescence »",
+    "lien « Python developer's guide »",
+    "lien « Python Packaging User Guide »",
+    "lien « Conférences et podcasts »",
+    "lien « Python Enhancement Proposals »",
+    "lien « Static Typing with Python »",
+    "lien « Index global des modules »",
+    "lien « Index général »",
+    "lien « Glossaire »",
+    "lien « Page de recherche »",
+    "lien « Table des matières complète »",
+    "lien « Signalement de bogue »",
+    "lien « Contribuer à la documentation »",
+    "lien « Télécharger cette documentation »",
+    "lien « Histoire et licence de Python »",
+    "lien « Copyright » (à côté de « Autour du projet : »)",
+    "lien « À propos de la documentation »",
+    "lien « Téléchargement de ces documentations »",
+    "lien « Python 3.16 (in development) »",
+    "lien « Python 3.15 (stable) »",
+    "lien « Python 3.14 (stable) »",
+    "lien « Python 3.13 (security-fixes) »",
+    "lien « Python 3.12 (security-fixes) »",
+    "lien « Python 3.11 (security-fixes) »",
+    "lien « Python 3.10 (EOL) »",
+    "lien « Python 3.9 (EOL) »",
+    "lien « Python 3.8 (EOL) »",
+    "lien « Python 3.7 (EOL) »",
+    "lien « Python 3.6 (EOL) »",
+    "lien « Python 3.5 (EOL) »",
+    "lien « Python 3.4 (EOL) »",
+    "lien « Python 3.3 (EOL) »",
+    "lien « Python 3.2 (EOL) »",
+    "lien « Python 3.1 (EOL) »",
+    "lien « Python 3.0 (EOL) »",
+    "lien « Python 2.7 (EOL) »",
+    "lien « Python 2.6 (EOL) »",
+    "lien « Toutes les versions »",
+    "lien « PEP Index »",
+    "lien « Beginner's Guide »",
+    "lien « Book List »",
+    "lien « Audio/Visual Talks »",
+    "lien « Python Developer’s Guide »",
+    "lien « index » (à côté de « « »)",
+    "lien « modules » (à côté de « « »)",
+    "lien « Python » (à côté de « « »)",
+    "liste « Language » (à côté de « « »)",
+    "liste « Python version » (à côté de « « »)",
+    "lien « 3.15.3 documentation » (à côté de « « »)",
+    "lien « https://docs.python.org/fr/3/ » (à côté de « « »)",
+    "champ « Recherche rapide » (à côté de « « »)",
+    "bouton « Rechercher » (à côté de « « »)",
+    "liste « Thème » (à côté de « Thème »)",
+    "lien « Copyright » (à côté de « © »)",
+    "lien « Histoire et licence »",
+    "lien « Elle vit de vos dons. »",
+    "lien « Un bogue »",
+    "lien « Sphinx »"
+   ],
+   "consignes": [
+    {
+     "consigne": "Ouvre le tutoriel",
+     "justes": [
+      15
+     ]
+    },
+    {
+     "consigne": "Montre les nouveautés de la 3.15",
+     "justes": [
+      13
+     ]
+    },
+    {
+     "consigne": "Ouvre le glossaire",
+     "justes": [
+      33
+     ]
+    },
+    {
+     "consigne": "Change la langue",
+     "justes": [
+      6,
+      71
+     ]
+    },
+    {
+     "consigne": "Va à la doc de la version 3.12",
+     "justes": [
+      47
+     ]
+    },
+    {
+     "consigne": "Signale un bug",
+     "justes": [
+      36
+     ]
+    },
+    {
+     "consigne": "Ouvre la bibliothèque standard",
+     "justes": [
+      17
+     ]
+    },
+    {
+     "consigne": "Passe en thème sombre",
+     "justes": [
+      12,
+      77
+     ]
+    },
+    {
+     "consigne": "Lance un exemple",
+     "justes": []
+    }
+   ]
+  },
+  "fiche": {
+   "titre": "Fiche Demo",
+   "elements": [
+    "champ « Nom »",
+    "champ « Code secret »",
+    "champ « Note »",
+    "bouton « Enregistrer »",
+    "bouton « Annuler »",
+    "bouton « Valider »",
+    "bouton « Changer le libellé »",
+    "bouton « Reconstruire »",
+    "bouton « Cible A »",
+    "bouton « Ouvrir une question »",
+    "case « Recevoir une copie »",
+    "menu « System »",
+    "bouton « Minimize »",
+    "bouton « Maximize »",
+    "bouton « Close »"
+   ],
+   "consignes": [
+    {
+     "consigne": "Clique sur Valider",
+     "justes": [
+      5
+     ]
+    },
+    {
+     "consigne": "Coche pour recevoir une copie",
+     "justes": [
+      10
+     ]
+    },
+    {
+     "consigne": "Place-toi dans le nom",
+     "justes": [
+      0
+     ]
+    },
+    {
+     "consigne": "Sauvegarde la fiche",
+     "justes": [
+      3
+     ]
+    },
+    {
+     "consigne": "Supprime la fiche",
+     "justes": []
+    }
+   ]
+  }
+ }
+}
