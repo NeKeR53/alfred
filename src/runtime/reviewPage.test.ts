@@ -154,6 +154,31 @@ describe("examen d’une page : mesures dans le document", () => {
     expect(document.documentElement.dataset.theme).toBe("light");
   });
 
+  it("mesure la couleur d’arrivée d’un bouton, pas celle de sa transition", async () => {
+    document.body.innerHTML = `<div id="fond" style="background: ${DARK}"><b id="nom" style="color: ${DIM}">Ajouter</b></div>`;
+    restore = place({ fond: [0, 0, 400, 100], nom: [0, 0, 60, 20] });
+    const label = document.getElementById("nom") as HTMLElement;
+    // Le cadre est caché : la transition reste à son début. Son parent finit d’abord, puis le texte qui en hérite.
+    let left = 2;
+    const transition = {
+      transitionProperty: "color",
+      playState: "running",
+      finish: () => {
+        left -= 1;
+        if (!left) label.style.color = LIGHT;
+      },
+    };
+    const endless = { animationName: "tourne", playState: "running", finish: vi.fn() };
+    Object.assign(document, { getAnimations: () => (left ? [endless, transition] : [endless]) });
+    try {
+      const review = await reviewPage({ themes: ["dark"] });
+      expect(review.contrast).toEqual([{ theme: "dark", items: [], count: 0 }]);
+      expect(endless.finish).not.toHaveBeenCalled();
+    } finally {
+      Reflect.deleteProperty(document, "getAnimations");
+    }
+  });
+
   it("dessine les sections hors écran le temps d’une mesure, puis les rend telles quelles (D-573)", () => {
     document.body.innerHTML = `
       <section id="a" style="content-visibility: auto"></section>
