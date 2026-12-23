@@ -23,8 +23,8 @@ const NOTICE =
 const IMAGE_ONLY = /^\s*\[?(?:cid:[^\]\s]+|https?:\/\/\S+\.(?:gif|png|jpe?g)\S*)\]?\s*$/i;
 const RULE = /^\s*(?:-{3,}|_{8,}|\*{3,})\s*$/;
 
-/** Sans les signes posés devant la ponctuation par la lecture du HTML. */
-export const bare = (text: string) => text.replace(/\\([\\*_`[\]<>|])/g, "$1");
+/** Sans les signes posés devant la ponctuation par la lecture du HTML, ou par `literal`. */
+export const bare = (text: string) => text.replace(/\\([\\*_`~#=+.)[\]<>|-])/g, "$1");
 
 const isBlank = (line: string | undefined) => line === undefined || line.trim() === "";
 
@@ -54,6 +54,66 @@ export function tidyLinks(text: string): string {
     );
 }
 
+const LIST = /^\s*(?:[-+*]|\d{1,3}[.)])\s+/;
+
+/**
+ * Le texte d’un mail, tel qu’il est écrit : ses `*`, `#` et `--` ne deviennent pas de la mise en forme. Une vraie liste
+ * (deux lignes au moins) et un tableau en restent. `hasBold` : un `**mot**` reçu était du gras, jamais un hasard ; un envoi,
+ * lui, part avec ses étoiles.
+ */
+export function literal(text: string, hasBold = true): string {
+  const lines = text.split("\n");
+  const filled = lines.filter((line) => !isBlank(line));
+  const inList = new Set(
+    filled.filter(
+      (line, index) => LIST.test(line) && (LIST.test(filled[index - 1] ?? "") || LIST.test(filled[index + 1] ?? "")),
+    ),
+  );
+  const signs = (part: string) =>
+    part
+      .replace(/[\\*`~]|<(?!https?:)/g, "\\$&")
+      .replace(/(^|[^\p{L}\p{N}])_|_(?=[^\p{L}\p{N}]|$)/gu, (found) => found.replace("_", "\\_"));
+  // Une adresse garde ses signes ; `split` rend les morceaux gardés aux rangs impairs.
+  const kept = hasBold ? /(https?:\/\/[^\s<>]+|\*\*[^*\s](?:[^*]*[^*\s])?\*\*)/ : /(https?:\/\/[^\s<>]+)/;
+  const said = (part: string) =>
+    part
+      .split(kept)
+      .map((piece, index) => (index % 2 ? piece : signs(piece)))
+      .join("");
+  return lines
+    .map((line) => {
+      if (/^\s*\|.*\|\s*$/.test(line)) return line;
+      if (inList.has(line)) {
+        const [mark = ""] = LIST.exec(line) ?? [];
+        return mark + said(line.slice(mark.length));
+      }
+      return said(line)
+        .replace(/^(?: {4,}|\t+)/, (space) => "\u00a0".repeat(space.replace(/\t/g, "    ").length))
+        .replace(/^(\s*)(#{1,6}(?=\s|$)|[-+](?=\s|$)|-{2,}\s*$|={2,}\s*$)/, "$1\\$2")
+        .replace(/^(\s*\d{1,9})([.)])(?=\s|$)/, "$1\\$2");
+    })
+    .join("\n");
+}
+
+/** Les blocs de code gardent leurs lignes ; le reste passe par `change`. */
+const outsideCode = (text: string, change: (part: string) => string) =>
+  text
+    .split(/(^[ \t]*```[\s\S]*?^[ \t]*```[ \t]*$|^[ \t]*~~~[\s\S]*?^[ \t]*~~~[ \t]*$)/m)
+    .map((part, index) => (index % 2 ? part : change(part)))
+    .join("");
+
+/**
+ * Un document en Markdown : sans son en-tête technique (`---`), et ses paragraphes coupés à 80 colonnes recollés. Dans un
+ * fichier (`isFile`), toute longue ligne continue ; dans un texte donné, seulement si la suite est en minuscule.
+ */
+export function documentText(text: string, isFile: boolean): string {
+  const next = isFile ? "(?!\\s*(?:[-+*>#|]|\\d+[.)]\\s|!\\[|$))" : "(?=\\p{Ll})";
+  const cut = new RegExp(`^(?!\\s*[#|])(.{58,}[^\\s\\\\])\\n${next}`, "gmu");
+  return outsideCode(text.replace(/\r\n?/g, "\n").replace(/^---\n[\s\S]*?\n---\n/, ""), (part) =>
+    part.replace(cut, "$1 "),
+  );
+}
+
 /** Un texte coupé à 72 colonnes redevient des paragraphes. */
 const rejoin = (lines: string[]) =>
   lines
@@ -73,9 +133,17 @@ const layoutTables = (lines: string[]) =>
     return cells.length === 1 && !/^:?-+:?$/.test(cells[0] as string) ? ["", cells[0] as string, ""] : [line];
   });
 
+/** Une signature est courte et sans liste ni tableau ; sinon le trait sépare deux parties du message, qui restent lisibles. */
+const isSignature = (lines: string[]) =>
+  !lines.some((line) => /^\s*(?:[-*+•]\s|\d+[.)]\s|\|)/.test(line)) &&
+  lines.filter((line) => !isBlank(line) && !NOTICE.test(line)).length <= 14;
+
 /** Le texte propre et ce qui se replie : signature, mentions, images sans fichier. */
 function splitRest(lines: string[]): { body: string[]; rest: string[] } {
-  const signature = lines.findIndex((line, index) => index > 0 && (/^--\s*$/.test(line) || /^_{8,}\s*$/.test(line)));
+  const signature = lines.findIndex(
+    (line, index) =>
+      index > 0 && (/^--\s*$/.test(line) || /^_{8,}\s*$/.test(line)) && isSignature(lines.slice(index + 1)),
+  );
   const rest = signature >= 0 ? lines.slice(signature + 1).filter((line) => !/^_{8,}\s*$/.test(line)) : [];
   const body: string[] = [];
   for (const line of signature >= 0 ? lines.slice(0, signature) : lines)
@@ -119,7 +187,7 @@ function headerAt(lines: string[], index: number): { size: number; author: strin
 }
 
 /** Le message, puis ceux qu’il cite, du plus récent au plus ancien. */
-function thread(lines: string[]): { head: string[]; earlier: Quoted[] } {
+function thread(lines: string[], said: (text: string) => string): { head: string[]; earlier: Quoted[] } {
   for (let index = 0; index < lines.length; index++) {
     const header = headerAt(lines, index);
     if (!header) continue;
@@ -127,7 +195,7 @@ function thread(lines: string[]): { head: string[]; earlier: Quoted[] } {
     const filled = after.filter((line) => !isBlank(line));
     if (filled.filter((line) => /^\s*>/.test(line)).length > filled.length / 2)
       after = after.map((line) => line.replace(/^\s*>\s?/, ""));
-    const inside = thread(after);
+    const inside = thread(after, said);
     const { body, rest } = splitRest(inside.head);
     return {
       head: lines.slice(0, index),
@@ -136,8 +204,8 @@ function thread(lines: string[]): { head: string[]; earlier: Quoted[] } {
           author: header.author,
           ...(header.date ? { date: header.date } : {}),
           header: bare(lines.slice(index, index + header.size).join("\n")).replace(/\*\*/g, ""),
-          body: tidyLinks(rejoin(body)),
-          rest: tidyLinks(rest.join("\n")),
+          body: tidyLinks(said(rejoin(body))),
+          rest: tidyLinks(said(rest.join("\n"))),
         },
         ...inside.earlier,
       ],
@@ -155,19 +223,20 @@ export const linesOf = (text: string) =>
 
 /** Sans vides ni traits en trop ; un trait collé sous une phrase en ferait un gros titre. */
 export function tidyBlocks(lines: string[]): string {
-  return lines
-    .join("\n")
-    .replace(/\n{3,}/g, "\n\n")
+  return outsideCode(lines.join("\n"), (part) =>
+    part.replace(/\n{3,}/g, "\n\n").replace(/([^\n])\n(-{2,}|={2,})(?=\n|$)/g, "$1\n\n$2"),
+  )
     .replace(/(?:\n\s*-{3,}\s*)+$/, "")
     .replace(/^(?:\s*-{3,}\s*\n)+/, "")
-    .replace(/([^\n])\n(-{2,}|={2,})(?=\n|$)/g, "$1\n\n$2")
     .trim();
 }
 
-export function readMail(text: string): { body: string; rest: string; earlier: Quoted[] } {
-  const { head, earlier } = thread(layoutTables(linesOf(text)));
+/** `isPlain` : le texte brut d’un mail. Lu dans du HTML, ses signes sont déjà protégés. */
+export function readMail(text: string, isPlain = true): { body: string; rest: string; earlier: Quoted[] } {
+  const said = isPlain ? literal : (kept: string) => kept;
+  const { head, earlier } = thread(layoutTables(linesOf(text)), said);
   const { body, rest } = splitRest(head);
-  return { body: tidyLinks(tidyBlocks(body)), rest: tidyLinks(rest.join("\n")), earlier };
+  return { body: tidyLinks(said(tidyBlocks(body))), rest: tidyLinks(said(rest.join("\n"))), earlier };
 }
 
 const GREETING =

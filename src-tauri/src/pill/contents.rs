@@ -121,6 +121,7 @@ pub fn of_text(conversation: &str, agent: &str, title: &str, text: &str) -> Ques
         caption: None,
         fields: Vec::new(),
         body: text.trim().to_string(),
+        base: None,
         image: None,
         mockup: None,
         marks: Vec::new(),
@@ -134,6 +135,8 @@ pub fn of_text(conversation: &str, agent: &str, title: &str, text: &str) -> Ques
 /// Les contenus que l’agent joint à son annonce (`show` de `alfred notify`), lus comme ceux de `ask_user`.
 pub fn of_shows(state: &AppState, conversation: &str, agent: &str, title: &str, args: &Value) -> AppResult<Question> {
     let given = json!({ "question": title, "show": args["show"], "together": args["together"] });
+    let cwd = crate::agents::session::cwd_of(state, conversation).map(std::path::PathBuf::from);
+    let given = crate::blocking::run(|| super::files::opened(&given, cwd.as_deref()));
     let mut question = questions::parse(&questions::spread(&given), conversation, agent, super::now_ms())?;
     crate::blocking::run(|| super::check_images(state, &mut question))?;
     // Une annonce ne demande rien : pas de « Valider » sous une maquette, ni de « Envoyer ».

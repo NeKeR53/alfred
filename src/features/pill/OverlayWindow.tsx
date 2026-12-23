@@ -3,9 +3,11 @@
  * fenêtre). Rien à presser : le contenu se lit, l’utilisateur dit ou écrit la suite ; la vraie pastille reste, nette,
  * par-dessus. Un contenu a sa feuille ; une réponse à juger garde le mail d’origine sur une ligne ; une suite de textes a
  * sa liste à gauche ; une suite d’images passe en présentation (`reading/arrange.ts`).
+ * La fenêtre s’ouvre sans fond et se ferme en fondu : la page dit quand elle a son contenu (`reading/veil.ts`), et garde
+ * le dernier pendant la fermeture.
  * Seul ce qui est à l’écran se lit en entier ; une image (`image`, AP-57) se charge en arrière-plan.
  */
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { PreviewOverlay, type PreviewSheet } from "socle-ui";
 import { loadConversationImage } from "../agent/lib/chatImages";
 import { useLoadedImages } from "../agent/transcript/LoadedImage";
@@ -13,6 +15,7 @@ import { useMeetingSheets } from "../meetings/bigMeeting";
 import { closePreview, type PillView, reduceMeeting, showInFront } from "./api";
 import { arrangementOf } from "./reading/arrange";
 import { useSheets } from "./reading/useSheets";
+import { useVeil } from "./reading/veil";
 import { usePill } from "./store";
 
 /** Une image se cite par son chemin complet : aucun dossier de départ. */
@@ -31,7 +34,15 @@ const closeMeeting = () => void reduceMeeting().catch(refused);
 const bringToFront = (item: string) => void showInFront(item).catch(refused);
 
 /** La réunion en grand : la transcription en direct, avec le compte rendu à côté quand il existe. */
-function BigMeeting({ meeting, side }: { meeting: NonNullable<PillView["meeting"]>; side: "top" | "bottom" }) {
+function BigMeeting({
+  meeting,
+  side,
+  isLeaving,
+}: {
+  meeting: NonNullable<PillView["meeting"]>;
+  side: "top" | "bottom";
+  isLeaving: boolean;
+}) {
   const sheets = useMeetingSheets(meeting.id, meeting.view);
   const [front] = sheets;
   if (!front) return null;
@@ -43,12 +54,18 @@ function BigMeeting({ meeting, side }: { meeting: NonNullable<PillView["meeting"
       clearEdge={side}
       onBrowse={() => undefined}
       onDismiss={closeMeeting}
+      isLeaving={isLeaving}
     />
   );
 }
 
 export function OverlayWindow() {
-  const view = usePill((state) => state.view);
+  const now = usePill((state) => state.view);
+  // À la fermeture, le contenu parti reste à l’écran, le temps du fondu : la fenêtre ne se vide pas avant de disparaître.
+  const isShowing = Boolean(now.preview || now.meeting);
+  const [last, setLast] = useState(now);
+  if (isShowing && last !== now) setLast(now);
+  const view = isShowing ? now : last;
   const place = usePill((state) => state.place);
 
   useEffect(() => usePill.getState().bind(), []);
@@ -68,9 +85,11 @@ export function OverlayWindow() {
       .flatMap(({ show }) => (show.image ? [show.image] : [])),
     loadImage,
   );
+  useVeil(isShowing && (contents.length > 0 || Boolean(view.meeting)));
   const { arrangement, mainId } = arrangementOf(contents, question?.together === true);
   const read = useSheets(contents, (id) => arrangement === "row" || arrangement === "recall" || id === preview?.item);
-  if (view.meeting && !preview) return <BigMeeting meeting={view.meeting} side={place?.side ?? "bottom"} />;
+  if (view.meeting && !preview)
+    return <BigMeeting meeting={view.meeting} side={place?.side ?? "bottom"} isLeaving={!isShowing} />;
   if (!preview || contents.length === 0) return null;
   const sheets = read.map((sheet, index): PreviewSheet => {
     const { image: path, label } = contents[index]?.show ?? {};
@@ -89,6 +108,7 @@ export function OverlayWindow() {
       clearEdge={place?.side ?? "bottom"}
       onBrowse={bringToFront}
       onDismiss={close}
+      isLeaving={!isShowing}
     />
   );
 }

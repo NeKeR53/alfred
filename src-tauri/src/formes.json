@@ -2790,7 +2790,7 @@
 {"x":1},
 {"o":[{"f":{"label":34,"href":34},"r":["label","href"]}]},
 {"o":[{"f":{"title":34,"children":46,"contentBar":46,"contentBarActions":46,"contentFrame":363},"r":["title"]}]},
-{"o":[{"f":{"label":34,"fields":833,"image":835,"children":46,"sources":836,"pill":46,"onDismiss":837},"r":["label"]},{"f":{"sheets":838,"frontId":1,"arrangement":855,"mainId":1,"clearEdge":856,"onBrowse":857,"onDismiss":858},"r":["sheets"]}]},
+{"o":[{"f":{"label":34,"fields":833,"image":835,"children":46,"sources":836,"pill":46,"onDismiss":837},"r":["label"]},{"f":{"sheets":838,"frontId":1,"arrangement":855,"mainId":1,"clearEdge":856,"onBrowse":857,"onDismiss":858,"isLeaving":5},"r":["sheets"]}]},
 {"a":834},
 {"o":[{"f":{"label":34,"value":46},"r":["label"]}]},
 {"x":1},
