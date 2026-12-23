@@ -48,19 +48,19 @@ async function openProfile(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("button", { name: "Réglages" }));
   const settings = await screen.findByRole("dialog", { name: "Réglages" });
   await user.click(within(settings).getByRole("button", { name: "Système" }));
-  return { settings, creator: await within(settings).findByRole("radio", { name: /Créateur/ }) };
+  return { settings, creator: await within(settings).findByRole("radio", { name: "Mes pages, et en créer" }) };
 }
 
-it("sans droit d’écrire : Créateur est désactivé et dit pourquoi ; le droit donné, il se choisit", async () => {
+it("sans droit d’écrire : créer est désactivé et dit pourquoi ; le droit donné, il se choisit", async () => {
   const backend = await open(refused, "user");
   const user = userEvent.setup();
   const { settings, creator } = await openProfile(user);
   expect(creator).toBeDisabled();
-  expect(within(settings).getByText("Aucun de vos marketplaces ne vous donne le droit d’écrire.")).toBeVisible();
+  expect(within(settings).getByText("Aucune de vos sources ne vous donne le droit d’écrire.")).toBeVisible();
 
   backend.creatorAccess = granted;
   await user.click(within(settings).getByRole("button", { name: "Vérifier mes droits" }));
-  await user.click(await within(settings).findByRole("radio", { name: /Créateur/ }));
+  await user.click(await within(settings).findByRole("radio", { name: "Mes pages, et en créer" }));
   expect(isCreator(useShell.getState())).toBe(true);
   expect(within(settings).queryByRole("button", { name: "Vérifier mes droits" })).not.toBeInTheDocument();
 });

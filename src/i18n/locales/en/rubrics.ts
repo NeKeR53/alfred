@@ -1,9 +1,54 @@
 import type { rubrics as reference } from "../fr/rubrics";
 
 /** Settings rubrics in English. Same keys and arguments as `../fr/rubrics.ts`. */
-const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
 export const rubrics: typeof reference = {
+  start: {
+    check: "Check again",
+    steps: { space: "Your workspace", agent: "Your agent", ai: "Your data", module: "A module", copy: "A copy" },
+    ask: {
+      space: "Where should your pages and data live?",
+      agent: "Who does the thinking for Alfred?",
+      ai: "Where does the AI work?",
+      module: "What do you want to do first?",
+      copy: "Where should a copy go, in case of trouble?",
+    },
+    here: "On this computer",
+    online: "Online",
+    disk: "A drive",
+    later: "Later",
+    next: "Continue",
+    allModules: "All modules",
+    unread: "This state could not be read",
+    finished: "At your service.",
+    talk: "Talk to Alfred",
+  },
+  spaces: {
+    yours: "Your workspaces",
+    none: "A workspace is a folder. It keeps your modules and their data.",
+    openFolder: "Open a folder",
+    create: "New workspace",
+    openNamed: (name: string) => `Open “${name}”`,
+    closeNamed: (name: string) => `Close “${name}”`,
+    showFolder: (name: string) => `Show the folder of “${name}”`,
+    remove: (name: string) => `Delete “${name}”`,
+  },
+  background: {
+    whenClosed: "When I close the window",
+    staysThere: "Alfred stays",
+    stops: "Alfred stops",
+    whenStarting: "When the computer starts",
+    startsToo: "Alfred starts too",
+    byMyself: "I open Alfred myself",
+    welcome: "See the welcome again",
+    notRead: "Background settings not read",
+    loginNotRead: "Launch at login not read",
+  },
+  workshop: { changes: "Latest changes", undo: "Go back" },
+  diagnostic: {
+    monitor: "Performance monitor",
+    copy: "Copy the diagnostic",
+  },
   accounts: {
     none: "Your accounts and keys stay encrypted on this computer.",
     addOne: "Add one",
@@ -132,47 +177,6 @@ export const rubrics: typeof reference = {
   askFailed: "Question not sent",
   modulePages: "Pages of this module",
   openPage: "Open",
-  start: {
-    waiting: "What needs your attention",
-    readFailed: "The modules could not be read",
-    loading: "Reading Alfred’s state",
-    space: "Choose your workspace",
-    spaceDone: (name: string) => `“${name}” is open. It keeps your modules, your pages and your history.`,
-    spaceTodo: "A workspace is a folder that keeps your modules and your pages.",
-    spaceAction: "See workspaces",
-    agent: "Connect an agent",
-    agentTodo: "Install Claude Code, Codex or OpenCode: the agent answers in the Agent page.",
-    agentDone: (names: string, count: number) => `${names} ${plural(count, "answers", "answer")} in the Agent page.`,
-    agentAction: "See the agent",
-    ai: "Choose where AI runs",
-    aiTodo: "On this computer, private and free, or through an online service, more powerful.",
-    aiDoneLocal: "AI runs on this computer.",
-    aiDoneOnline: (host: string) => `AI goes through ${host}.`,
-    aiAction: "See the models",
-    module: "Install a first module",
-    moduleTodo: "A module adds pages and functions: a task tracker, your notes, your meetings.",
-    moduleDone: (count: number) =>
-      `${count} ${plural(count, "module installed", "modules installed")} in this workspace.`,
-    moduleAction: "Browse modules",
-    accounts: "Test your accounts",
-    accountsTodo: (count: number) =>
-      `${count} ${plural(count, "account is not ready yet", "accounts are not ready yet")}. Alfred tests an account before using it.`,
-    accountsDone: "All your accounts are tested and ready.",
-    accountsAction: "See accounts",
-    backups: "Keep your backups safe",
-    backupsTodo:
-      "Alfred copies your data every day on this computer. Add a copy on an external drive or a synced folder.",
-    backupsDone: (folder: string) => `A copy of your data also goes to “${folder}”.`,
-    backupsAction: "Choose a folder…",
-    unreadable: (detail: string) => `This state could not be read: ${detail}`,
-  },
-  spaces: {
-    yours: "Your workspaces",
-    leave: "Leave this workspace",
-    welcome: "See the welcome again",
-    welcomeDescription: "The first-launch tour, to show it to someone.",
-    closeNamed: (name: string) => `Close “${name}”`,
-  },
   backups: {
     thisComputer: "This computer",
     addDisk: "Add a disk",
@@ -203,19 +207,5 @@ export const rubrics: typeof reference = {
   },
   ai: {
     place: "Space on this computer",
-  },
-  background: {
-    keepOnClose: "Keep Alfred in the background when I close the window",
-    keepOnCloseDescription:
-      "The window hides and Alfred keeps working. Its icon, near the clock, opens it again; “Quit Alfred” stops it.",
-    launchAtLogin: "Open Alfred when I log in",
-    launchAtLoginDescription: "Alfred starts hidden: only its icon appears, near the clock.",
-    notRead: "Background settings not read",
-    loginNotRead: "Launch at login not read",
-  },
-  diagnostic: {
-    monitor: "Performance monitor",
-    monitorDescription: "Measures what slows the display down. It also opens with Ctrl+K.",
-    open: "Open",
   },
 };

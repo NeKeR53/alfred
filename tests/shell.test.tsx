@@ -160,10 +160,10 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
   // Les Réglages s’ouvrent sur « Premiers pas » ; Espaces montre la liste des espaces.
   expect(await within(settings).findByRole("heading", { level: 1, name: "Premiers pas" })).toBeVisible();
   await user.click(within(nav()).getByRole("button", { name: "Espaces" }));
-  expect(await within(settings).findByRole("heading", { name: "Vos espaces" })).toBeVisible();
+  expect(await within(settings).findByRole("list", { name: "Vos espaces" })).toBeVisible();
   const expected: Record<string, string> = {
     Agents: "Un nouvel agent est",
-    Atelier: "Historique",
+    Atelier: "Derniers changements",
     Menu: "Masquées",
     Accès: "Aucun module ne touche",
   };

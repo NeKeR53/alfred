@@ -108,6 +108,28 @@ Le groupe de l’espace est à la forme de la maquette (socle-ui 9.4.0). Un « m
 - **Chemin de chargement** : tout vient d’abord du store des modules, déjà en mémoire. Aucun service n’est appelé avant un
   geste. Une source ou un compte muet le dit sur sa ligne et ne retient pas les autres.
 
+## Décisions du 2026-12-23 : Espaces, Système, Atelier, Premiers pas (lot A5)
+
+- **Espaces** : un dossier dessiné par espace, l’ouvert d’abord avec ses modules (`FolderCards`). Le nom se change sur
+  place. Le contenu d’un espace fermé n’est pas lu : son dossier est vide.
+- **Fermer un espace** : sans confirmation, car rien n’est effacé. S’il y a un travail en cours, la garde habituelle
+  demande avant (`confirmLeaving`). L’espace ouvert ne se supprime plus : on le ferme, ou on en ouvre un autre.
+- **Supprimer un espace fermé** : la confirmation garde ses deux choix, le retirer de la liste ou le mettre à la
+  corbeille.
+- **Système** : trois choix dessinés. Une valeur que le système n’a pas su dire ne se montre pas choisie. Un refus rend
+  le choix d’avant. « Revoir l’accueil » vient d’Espaces.
+- **Créer des modules** : sans le droit d’écrire dans une source, le choix est grisé, dit pourquoi et se vérifie là.
+- **Atelier, éditeur** : VS Code, Zed ou une commande. Une commande déjà écrite reste telle quelle. Une commande vide
+  retire l’éditeur.
+- **Atelier, « Revenir avant »** : la confirmation reste, car les réglages changés depuis sont remplacés sans retour.
+- **Atelier, diagnostic** : la copie contient des versions seulement, ni nom, ni chemin, ni clé.
+- **Premiers pas** : cinq questions, une à la fois. L’étape « Tester vos comptes » et « Ce qui attend un geste » sont
+  retirées : le menu compte déjà ce qui attend, à côté de Modules et de Comptes.
+- **Premiers pas, « Où travaille l’IA ? »** : « Sur cet ordinateur » n’écrit rien si l’IA y est déjà. « En ligne » mène à
+  Modèles : aucun travail ne part en ligne sans un choix fait là. L’étape est faite si un travail a sa place choisie, ou
+  si la question a sa réponse.
+- **Premiers pas, « Plus tard »** pour la copie compte comme une réponse. Les réponses se gardent sur cet ordinateur.
+
 Ce qui suit est l’audit du 2026-12-01.
 
 Date : 2026-12-01. Statut : proposition, rien n'est implémenté.

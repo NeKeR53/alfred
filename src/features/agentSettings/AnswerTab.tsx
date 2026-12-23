@@ -10,7 +10,6 @@ import { useState } from "react";
 import {
   Button,
   CheckTiles,
-  type Hue,
   type ProgramCard,
   ProgramCards,
   type SettingsSection,
@@ -20,12 +19,10 @@ import {
 } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { openExternal } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import type { RubricView } from "../../shell/types";
 import { effortLabel } from "../agent/effort";
 import { ALL_PROVIDERS, checkHarnesses, PROVIDER_LABEL, type Provider, useHarnesses } from "../agent/harness";
-import type { Probe } from "../agent/harness/installed";
 import {
   type ModelChoice,
   modelOptionLabel,
@@ -37,38 +34,11 @@ import { ANY_MODEL, setSecretModel, useSecrets } from "../aiModels/secret";
 import { useSecretModelsSection } from "../aiModels/secretSettings";
 import { useAgentDefaults } from "./defaults";
 import { choiceRowOf, effortPart, modelPart, useHarnessCatalog } from "./modelChoice";
+import { programCard } from "./programs";
 import { ShownModelsDialog } from "./ShownModelsDialog";
 
 /** Au-delà, les modèles d’un harnais se choisissent dans une fenêtre avec recherche. */
 const MAX_TILES = 12;
-
-/** Ce que l’utilisateur fait hors d’Alfred : prendre le programme, puis s’y connecter dans un terminal. */
-const PROGRAMS: Record<Provider, { site: string; login: string; hue: Hue; letter: string }> = {
-  claude: {
-    site: "https://claude.com/product/claude-code",
-    login: "claude auth login",
-    hue: "orange",
-    letter: "C",
-  },
-  codex: { site: "https://developers.openai.com/codex/cli", login: "codex login", hue: "steel", letter: "X" },
-  opencode: { site: "https://opencode.ai", login: "opencode auth login", hue: "violet", letter: "O" },
-};
-
-/** Le numéro seul : « codex-cli 0.169.0 » ou « 2.1.3 (Claude Code) » donnent « 0.169.0 » et « 2.1.3 ». */
-export function versionNumber(raw: string | null | undefined): string | undefined {
-  if (!raw) return undefined;
-  return raw.match(/\d+(?:\.\d+)+(?:[-+][\w.]+)?/)?.[0] ?? raw.trim();
-}
-
-/** Ce que dit la dernière vérification ; pendant une nouvelle, celle d’avant reste affichée. */
-function stateOf(probe: Probe | undefined): Pick<ProgramCard, "state" | "version"> {
-  const known = probe?.status === "loading" ? probe.known : probe;
-  if (!known || known.status === "loading") return { state: "checking" };
-  if (known.status === "error") return { state: "unreachable" };
-  if (!known.value.installed) return { state: "missing" };
-  if (known.value.loggedIn === false) return { state: "setup" };
-  return { state: "ready", version: versionNumber(known.value.version) };
-}
 
 /** Une action hors d’une ligne de réglage : son échec se dit ici. */
 const run = (work: Promise<unknown>) =>
@@ -158,19 +128,8 @@ export function useAnswerTab(): RubricView {
   };
 
   const programs = ALL_PROVIDERS.map((provider): ProgramCard => {
-    const { site, login, hue, letter } = PROGRAMS[provider];
-    const known = stateOf(probes[provider]);
-    return {
-      id: provider,
-      label: PROVIDER_LABEL[provider],
-      icon: <Text weight="strong">{letter}</Text>,
-      hue,
-      ...known,
-      command: login,
-      onOpenSite: () => void openExternal(site),
-      onCheck: check,
-      ...(known.state === "ready" ? { content: modelsOf(provider), footer: secretOf(provider) } : {}),
-    };
+    const card = programCard(provider, probes[provider], check);
+    return card.state === "ready" ? { ...card, content: modelsOf(provider), footer: secretOf(provider) } : card;
   });
 
   const isChecking = ALL_PROVIDERS.some((provider) => probes[provider]?.status === "loading");

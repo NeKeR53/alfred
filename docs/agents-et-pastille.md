@@ -46,9 +46,9 @@ droits sont dans `docs/audit-agents.md`.
 - Fermer la fenêtre principale ne quitte pas Alfred : la fenêtre se cache. Une icône reste dans la barre des menus
   (macOS) ou la zone de notification (Windows), avec un menu : Ouvrir Alfred, Parler à Alfred, Quitter.
 - « Quitter » (menu de l’icône, Cmd+Q) arrête vraiment Alfred.
-- Réglage « Ouvrir Alfred à l’ouverture de session » (plugin autostart), éteint par défaut ; au démarrage automatique,
+- Réglage « Quand l’ordinateur démarre : Alfred démarre aussi » (plugin autostart), éteint par défaut ; au démarrage automatique,
   Alfred part caché.
-- Réglage « Garder Alfred en arrière-plan quand je ferme la fenêtre », allumé par défaut.
+- Réglage « Quand je ferme la fenêtre : Alfred reste là », allumé par défaut.
 
 Raison : les automatisations, la pastille et les propositions n’ont de sens que si Alfred tourne sans sa fenêtre. Un
 démon séparé (comme Argos) coûterait cher : le cœur Rust vit déjà dans le processus Tauri. On le fera seulement si un
