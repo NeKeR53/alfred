@@ -17,7 +17,7 @@ import { workAgent } from "../features/agent/backgroundWork";
 import { toggleAgentProfile, useAgentProfileOpen } from "../features/agent/conversationViews";
 import type { ConversationHeader } from "../features/agent/model";
 import { useAgents } from "../features/agent/store";
-import { CONVERSATION_STATE_LABEL, type ConversationState, conversationState } from "../features/agent/summary";
+import { type ConversationState, conversationState } from "../features/agent/summary";
 import { openThread } from "../features/agent/threadActions";
 import { markFailuresSeen } from "../features/automations/supervision";
 import { pillWaitingStore, threadTarget, type WaitingQuestion } from "../features/pill/waiting";
@@ -69,17 +69,6 @@ export function agentEntries(
       (header) => !header.archived && leaders.get(header.id) === agent.id && BUSY.includes(stateOf(header)),
     ),
   }));
-}
-
-/** Libellé lu d’une entrée : son nom, puis ses questions ou « En cours ». */
-export function agentEntryLabel(entry: AgentEntry): string {
-  const t = messages().shell;
-  const said = [
-    ...(entry.questions > 0 ? [t.agentQuestions(entry.questions)] : []),
-    ...(entry.alerts ? [t.agentAlerts(entry.alerts)] : []),
-  ];
-  if (said.length > 0) return `${entry.name}, ${said.join(", ")}`;
-  return entry.working ? `${entry.name}, ${CONVERSATION_STATE_LABEL.working}` : entry.name;
 }
 
 /** Entrées des agents du menu, et l’agent dont le fil (ou un ancien échange) est ouvert. */

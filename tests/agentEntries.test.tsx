@@ -15,11 +15,10 @@ import type { ConversationHeader } from "../src/features/agent/model";
 import { useAgents } from "../src/features/agent/store";
 import { resetModules } from "../src/features/modules/store";
 import { usePalette } from "../src/features/palette/store";
-import { agentEntries, agentEntryLabel, useAgentZone } from "../src/shell/agentZone";
+import { agentEntries, useAgentZone } from "../src/shell/agentZone";
 import { forgetDomainStores } from "../src/shell/domainStore";
 import { useShortcuts } from "../src/shell/shortcuts";
 import { useShell } from "../src/shell/store";
-import type { AgentEntry } from "../src/shell/types";
 import { FakeBackend } from "./support/fakeBackend";
 import { builtModules } from "./support/fixtures";
 
@@ -267,10 +266,6 @@ it("les échecs pas encore vus des automatisations s’ajoutent au compteur de l
   expect(alfred).toMatchObject({ questions: 1 });
   expect(alfred?.alerts).toBeUndefined();
   expect(veilleEntry).toMatchObject({ questions: 0, alerts: 2 });
-  expect(agentEntryLabel(veilleEntry as AgentEntry)).toBe("Veille, 2 automatisations en échec");
-  expect(agentEntryLabel({ ...(veilleEntry as AgentEntry), questions: 1 })).toBe(
-    "Veille, 1 question vous attend, 2 automatisations en échec",
-  );
 });
 
 it("profil utilisateur sans fiche : Alfred seul sous le titre, sélectionné, avec ses questions à droite", async () => {

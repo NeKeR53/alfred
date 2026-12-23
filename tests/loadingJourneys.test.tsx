@@ -84,14 +84,9 @@ it("réseau, agents et partage muets : espace, page, modules, activité et régl
   // Muet : ce qui joint un service ou lance un processus, et une lecture du cœur par écran.
   const mute = ({ command, args }: Call) =>
     (command === "marketplace.updates" && args.refresh === true) ||
-    [
-      "agents.probe",
-      "clients.test",
-      "python.envs",
-      "marketplace.publications",
-      "automations.list",
-      "modules.setup",
-    ].includes(command) ||
+    ["agents.probe", "clients.test", "marketplace.publications", "automations.list", "modules.setup"].includes(
+      command,
+    ) ||
     (command === "settings.get" && String(args.key).startsWith("appearance."));
   const backend = backendWith({ mute }, builtModules());
   // Agent trouvé au lancement précédent : son entrée et sa page n’attendent pas que chaque CLI réponde.
