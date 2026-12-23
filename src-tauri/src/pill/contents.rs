@@ -1,0 +1,494 @@
+//! Les contenus annoncés (AP-113) : un mail, un document, un long compte rendu, dit en une ligne par une notification ou
+//! par la pastille. « Ouvrir » les montre en grand, comme `ask_user` avec `show`, au lieu d’ouvrir le fil de l’agent.
+//!
+//! Un contenu annoncé est une [`Question`] qui ne demande rien. Il entre dans la file seulement quand il s’ouvre, et la
+//! quitte quand il se ferme. La base en garde les derniers : la cloche les ouvre encore après un redémarrage.
+//!
+//! « Montre », « ouvre-le », « lis-moi ce mail » se lisent ici, mot à mot, sans modèle : Laya n’en apprend rien. Tout
+//! autre mot part à Alfred ; un accord ne vaut jamais pour une annonce.
+
+use rusqlite::{params, OptionalExtension};
+use serde_json::{json, Value};
+
+use super::consent;
+use super::gestures::{self, Screen};
+use super::questions::{self, Item, Question, Show};
+use super::Pill;
+use crate::error::{AppError, AppResult};
+use crate::state::AppState;
+
+/// Début de l’identifiant d’un contenu annoncé : il ne se confond avec aucune question.
+pub const PREFIX: &str = "content:";
+/// Contenus gardés dans la base.
+const KEPT: usize = 200;
+/// Contenus gardés en mémoire, pour les ouvrir sans attendre la base et les nommer à la voix.
+const AT_HAND: usize = 30;
+/// La cloche reprend au démarrage ce qui n’a pas été ouvert depuis ce temps.
+const BACK_FOR_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+const BACK_AT_MOST: usize = 20;
+
+/// Un contenu annoncé, en mémoire.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Announced {
+    pub question: Question,
+    /// La cloche en a une ligne : elle la reprendra au démarrage.
+    pub bell: bool,
+    /// Déjà dans la base.
+    saved: bool,
+    /// Ouvert, ou lu dans son fil.
+    read: bool,
+}
+
+impl Announced {
+    /// `true` : il ne l’était pas encore. La base l’apprendra.
+    pub(super) fn mark_read(&mut self) -> bool {
+        let new = !std::mem::replace(&mut self.read, true);
+        self.saved &= !new;
+        new
+    }
+}
+
+pub fn migrate(db: &rusqlite::Connection) -> AppResult<()> {
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS pill_contents (
+           id TEXT PRIMARY KEY, at INTEGER NOT NULL, bell INTEGER NOT NULL, read INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL);",
+    )?;
+    Ok(())
+}
+
+/// Le texte ne se lit pas d’un coup d’œil : c’est un contenu.
+pub fn is_long(text: &str) -> bool {
+    let text = text.trim();
+    text.contains('\n') || text.chars().count() > super::SHORT_REPLY
+}
+
+fn announced(conversation: &str, agent: &str, title: &str, items: Vec<Item>, together: bool) -> Question {
+    Question {
+        id: format!("{PREFIX}{}", uuid::Uuid::new_v4().simple()),
+        conversation: conversation.to_string(),
+        agent: agent.to_string(),
+        context: None,
+        question: title.to_string(),
+        items,
+        together,
+        choices: Vec::new(),
+        actions: Vec::new(),
+        sheet: None,
+        done: None,
+        approval: None,
+        automation: None,
+        plan: None,
+        asked_at: super::now_ms(),
+    }
+}
+
+/// Un long texte, entier. `conversation` : où partent les mots dits devant lui.
+pub fn of_text(conversation: &str, agent: &str, title: &str, text: &str) -> Question {
+    let show = Show {
+        label: title.to_string(),
+        caption: None,
+        fields: Vec::new(),
+        body: text.trim().to_string(),
+        image: None,
+        mockup: None,
+        marks: Vec::new(),
+        sources: Vec::new(),
+        action: None,
+    };
+    let item = Item { id: "1".into(), title: title.to_string(), detail: None, status: None, show: Some(show) };
+    announced(conversation, agent, title, vec![item], false)
+}
+
+/// Les contenus que l’agent joint à son annonce (`show` de `alfred notify`), lus comme ceux de `ask_user`.
+pub fn of_shows(state: &AppState, conversation: &str, agent: &str, title: &str, args: &Value) -> AppResult<Question> {
+    let given = json!({ "question": title, "show": args["show"], "together": args["together"] });
+    let mut question = questions::parse(&questions::spread(&given), conversation, agent, super::now_ms())?;
+    crate::blocking::run(|| super::check_images(state, &mut question))?;
+    // Une annonce ne demande rien : pas de « Valider » sous une maquette, ni de « Envoyer ».
+    for show in question.items.iter_mut().filter_map(|item| item.show.as_mut()) {
+        (show.action, show.mockup) = (None, None);
+    }
+    Ok(announced(conversation, agent, title, question.items, question.together))
+}
+
+/// Écrit dans la base ce que la pastille vient d’annoncer ou d’ouvrir, en arrière-plan : une base occupée n’arrête ni la
+/// pastille ni le fil principal.
+pub(super) fn save_later() {
+    let Some(state) = super::shared() else { return };
+    let changed: Vec<Announced> = super::pill().contents.iter_mut().filter(|known| !std::mem::replace(&mut known.saved, true)).map(|known| known.clone()).collect();
+    if changed.is_empty() {
+        return;
+    }
+    drop(tauri::async_runtime::spawn_blocking(move || {
+        let Ok(db) = state.app_db.lock() else { return };
+        for known in &changed {
+            if let Err(error) = write(&db, known) {
+                log::warn!("Contenu annoncé non gardé : {}", error.message);
+            }
+        }
+    }));
+}
+
+fn write(db: &rusqlite::Connection, known: &Announced) -> AppResult<()> {
+    let Announced { question, bell, read, .. } = known;
+    db.execute(
+        "INSERT INTO pill_contents (id, at, bell, read, data) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (id) DO UPDATE SET read = excluded.read",
+        params![question.id, question.asked_at, bell, read, serde_json::to_string(question)?],
+    )?;
+    db.execute(
+        "DELETE FROM pill_contents WHERE id NOT IN (SELECT id FROM pill_contents ORDER BY at DESC, rowid DESC LIMIT ?1)",
+        params![KEPT as i64],
+    )?;
+    Ok(())
+}
+
+fn stored(state: &AppState, id: &str) -> AppResult<Option<Question>> {
+    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let data: Option<String> = db.query_row("SELECT data FROM pill_contents WHERE id = ?1", params![id], |row| row.get(0)).optional()?;
+    db.execute("UPDATE pill_contents SET read = 1 WHERE id = ?1", params![id])?;
+    data.map(|data| serde_json::from_str(&data).map_err(AppError::from)).transpose()
+}
+
+/// « Ouvrir » : le contenu `id` se montre en grand. `false` : il n’est plus gardé, le fil le remplace.
+pub(super) fn open(state: &AppState, id: &str) -> AppResult<bool> {
+    let known = super::pill().contents.iter().find(|known| known.question.id == id).map(|known| known.question.clone());
+    let question = match known {
+        Some(question) => question,
+        None => match crate::blocking::run(|| stored(state, id))? {
+            Some(question) => question,
+            None => return Ok(false),
+        },
+    };
+    super::pill().open_content(question);
+    Ok(true)
+}
+
+/// Ce que la cloche avait et que personne n’a ouvert, du plus ancien au plus récent : elle le reprend au démarrage.
+pub(super) fn unread(state: &AppState) -> AppResult<Value> {
+    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let mut rows = db.prepare("SELECT data FROM pill_contents WHERE bell = 1 AND read = 0 AND at > ?1 ORDER BY at DESC, rowid DESC LIMIT ?2")?;
+    let data: Vec<String> = rows.query_map(params![super::now_ms() - BACK_FOR_MS, BACK_AT_MOST as i64], |row| row.get(0))?.collect::<Result<_, _>>()?;
+    let lines: Vec<Value> = data
+        .iter()
+        .rev()
+        .filter_map(|data| serde_json::from_str::<Question>(data).ok())
+        .map(|question| {
+            let mut line = super::open_target(&question.conversation);
+            line["content"] = json!(question.id);
+            line["title"] = json!(question.question);
+            line["body"] = json!(question.items.first().and_then(|item| item.show.as_ref()).map(|show| super::shown_text(&show.body)));
+            line["failed"] = json!(false);
+            line["source"] = json!(question.agent);
+            line["at"] = json!(question.asked_at);
+            line
+        })
+        .collect();
+    Ok(json!(lines))
+}
+
+impl Question {
+    /// Un contenu annoncé : rien à répondre, il s’en va quand il se ferme.
+    pub fn is_announced(&self) -> bool {
+        self.id.starts_with(PREFIX)
+    }
+}
+
+impl Pill {
+    /// Garde un contenu annoncé, et rend son identifiant.
+    pub(super) fn announce(&mut self, question: Question, bell: bool) -> String {
+        let id = question.id.clone();
+        self.contents.push_back(Announced { question, bell, saved: false, read: false });
+        while self.contents.len() > AT_HAND && self.contents.front().is_some_and(|known| known.saved) {
+            self.contents.pop_front();
+        }
+        id
+    }
+
+    /// Le contenu d’un texte trop long pour se lire d’un coup d’œil.
+    pub(super) fn announce_text(&mut self, conversation: &str, agent: Option<&str>, title: &str, text: &str) -> Option<String> {
+        is_long(text).then(|| self.announce(of_text(conversation, agent.unwrap_or("Alfred"), title, text), false))
+    }
+
+    /// Le contenu est lu : ses annonces s’en vont.
+    pub(super) fn content_read(&mut self, id: &str) {
+        for known in self.contents.iter_mut().filter(|known| known.question.id == id) {
+            known.mark_read();
+        }
+        let other = |phase: &super::Phase| phase.content() != Some(id);
+        self.unread.retain(other);
+        self.reports.retain(|report| report.content.as_deref() != Some(id));
+        if !other(&self.phase) {
+            self.phase = super::Phase::Closed;
+            self.opened = false;
+        }
+    }
+
+    /// Le contenu s’ouvre au centre de l’écran, devant ce qui attend. Une dictée, une saisie ou une conversation vocale
+    /// continue dessous.
+    pub(super) fn open_content(&mut self, question: Question) {
+        let Some(first) = question.items.first().map(|item| item.id.clone()) else { return };
+        let id = question.id.clone();
+        self.content_read(&id);
+        self.close_preview();
+        self.set_news_aside();
+        if matches!(self.phase, super::Phase::Reply { .. } | super::Phase::LongReply { .. } | super::Phase::Report { .. } | super::Phase::Failed { .. }) {
+            self.phase = super::Phase::Closed;
+        }
+        self.queue.retain(|known| known.id != id);
+        self.queue.insert(0, question);
+        (self.card_hidden, self.opened, self.hover) = (false, false, false);
+        self.agents = super::Agents::Closed;
+        self.last_content = None;
+        self.preview = Some((id, first));
+    }
+
+    /// L’annonce dont ces mots demandent le contenu (« montre », « ouvre le mail de Paul ») : la plus récente qu’ils
+    /// peuvent désigner.
+    pub(super) fn asked_content(&self, text: &str) -> Option<Question> {
+        let shown = self.last_content.as_ref().filter(|(_, at)| at.elapsed() < super::RECENT).map(|(id, _)| id.as_str());
+        let waiting = self.reports.iter().rev().filter_map(|report| report.content.as_deref());
+        let unread = self.unread.iter().rev().filter_map(super::Phase::content);
+        self.phase
+            .content()
+            .into_iter()
+            .chain(waiting)
+            .chain(unread)
+            .chain(shown)
+            .filter_map(|id| self.contents.iter().find(|known| known.question.id == id))
+            .find(|known| known.question.items.iter().any(|item| wants(text, item)))
+            .map(|known| known.question.clone())
+    }
+}
+
+/// L’élément que « montre » ou « ouvre le mail de Paul » désigne sur la carte affichée ; `None` : autre chose est dit.
+pub(super) fn asked_on(text: &str, screen: &Screen) -> Option<String> {
+    if screen.front.is_some() {
+        return None;
+    }
+    screen.question.items.iter().find(|item| item.show.is_some() && wants(text, item)).map(|item| item.id.clone())
+}
+
+/// Verbes qui demandent à voir, dans les cinq langues, sans accents.
+const SEE: &[&str] = &[
+    "montre", "montrez", "montrer", "affiche", "affichez", "afficher", "ouvre", "ouvrez", "ouvrir", "voir", "lis", "lisez", "lire",
+    "show", "open", "display", "see", "read",
+    "zeig", "zeige", "zeigen", "offne", "offnen", "lies", "lesen", "anzeigen", "sehen",
+    "muestra", "muestre", "muestrame", "muestralo", "muestramelo", "mostrar", "abre", "abra", "abrelo", "abrir", "lee", "leeme", "leer", "ver",
+    "mostra", "mostri", "mostrami", "mostralo", "mostramelo", "mostrare", "apri", "apra", "aprilo", "aprire", "leggi", "leggimi", "leggere", "vedere",
+];
+
+/// Ce qui accompagne « montre » sans désigner autre chose : pronoms, politesses, genre du contenu.
+const WITH: &[&str] = &[
+    "le", "la", "les", "l", "un", "une", "ce", "cet", "cette", "ces", "ca", "cela", "moi", "me", "m", "nous", "vous", "te", "t", "tu", "je", "j",
+    "veux", "voudrais", "aimerais", "peux", "pouvez", "fais", "faites", "donc", "alors", "oui", "ok", "vas", "y", "allez", "en", "grand", "au", "du",
+    "de", "des", "d", "s", "il", "plait", "stp", "svp", "merci", "alfred", "bien", "maintenant", "tout", "entier", "ecran", "sur", "l",
+    "mail", "message", "ticket", "document", "image", "photo", "contenu", "texte", "compte", "rendu", "rapport", "reponse", "resultat", "nouvelle", "notification",
+    "it", "that", "this", "the", "to", "please", "yes", "can", "you", "i", "want", "let", "us", "email", "report", "now",
+    "es", "das", "den", "die", "der", "mir", "bitte", "ja", "ich", "will", "kannst", "du", "sie", "nachricht", "bericht",
+    "lo", "el", "por", "favor", "si", "quiero", "puedes", "correo", "mensaje", "informe",
+    "per", "favore", "voglio", "puoi", "messaggio", "rapporto", "documento",
+];
+
+/// Ces mots demandent-ils à voir `item`, et rien d’autre ? Un mot qui ne le désigne pas (« montre mes tickets »), un refus
+/// (« ne l’ouvre pas ») : non.
+fn wants(text: &str, item: &Item) -> bool {
+    let said = consent::plain(text);
+    let named: Vec<String> = consent::plain(&gestures::described(item));
+    said.iter().any(|word| SEE.contains(&word.as_str()))
+        && said.iter().all(|word| {
+            SEE.contains(&word.as_str()) || WITH.contains(&word.as_str()) || named.iter().any(|known| gestures::close(known, word))
+        })
+}
+
+/// Débuts de demande à voir, sans accents.
+const ASKS_TO_SEE: &[&str] = &["montre", "montrez", "affiche", "affichez", "ouvre", "ouvrez", "lis", "lisez", "show", "display", "zeig", "zeige", "muestra", "muestrame", "mostra", "mostrami"];
+
+/// « Montre-moi ce mail », écrit ou confié à un agent : le message dit comment l’ouvrir en grand (AP-113). Il part du cœur,
+/// donc pareil pour Claude Code, Codex et OpenCode, même dans un fil commencé avant cette règle.
+pub fn with_hint(text: String) -> String {
+    let said = text.split("\n\n<contexte ").next().unwrap_or_default();
+    // La pastille donne déjà la sienne.
+    if text.starts_with('/') || said.chars().count() > 1_000 || text.contains("<contexte titre=\"Pastille\">") {
+        return text;
+    }
+    if !consent::plain(said).iter().any(|word| ASKS_TO_SEE.contains(&word.as_str())) {
+        return text;
+    }
+    format!("{text}\n\n<contexte titre=\"Montrer\">\n{HINT}\n</contexte>")
+}
+
+const HINT: &str = "S’il demande à voir un contenu (mail, ticket, document, image, rapport), ouvre-le en grand sur son écran : `alfred ask_user \"<titre>\" --show \"<le texte entier, ou le chemin d’une image>\"` ; un texte long ou à guillemets va dans un fichier, `--show @mail.txt`. Plusieurs contenus : `--json @contenus.json`, avec `{\"question\": \"…\", \"show\": [{\"label\": \"…\", \"body\": \"…\"}]}`. Ensuite, une phrase courte dans ta réponse. Ni `alfred notify`, ni un résumé à la place du contenu.";
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Effect, Phase, Report};
+    use super::*;
+    use crate::clients::testing::test_state;
+
+    const MAIL: &str = "Bonjour,\n\nLe devis du portail est prêt : 12 400 €. Pouvez-vous le valider avant vendredi ?\n\nPaul";
+
+    fn news(pill: &mut Pill, title: &str) -> String {
+        let id = pill.announce_text("agent:mails", Some("Mails"), title, MAIL).unwrap();
+        pill.told(Report { title: Some(title.into()), content: Some(id.clone()), ..Report::of("agent:mails", MAIL) });
+        id
+    }
+
+    fn sent(effect: Effect) -> Option<Option<String>> {
+        match effect {
+            Effect::Send { conversation, .. } => Some(conversation),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn opening_the_news_shows_what_it_announces_whole() {
+        let mut pill = Pill::default();
+        let id = news(&mut pill, "Mail de Paul");
+        pill.next_report();
+        assert_eq!(pill.phase.content(), Some(id.as_str()));
+        let question = pill.contents[0].question.clone();
+        pill.open_content(question);
+        let view = pill.view("");
+        assert_eq!(view.preview.unwrap().question, id);
+        assert_eq!(view.question.unwrap().items[0].show.as_ref().unwrap().body, MAIL, "rien n’est coupé");
+        assert_eq!((view.phase, pill.windows()), (Phase::Closed, (true, true)));
+        // Fermé, il n’attend rien : ni carte, ni nouvelle.
+        pill.close_preview();
+        assert!(pill.queue.is_empty() && pill.unread.is_empty() && pill.view("").question.is_none());
+    }
+
+    #[test]
+    fn saying_show_opens_the_last_news_and_nothing_else() {
+        for said in ["Montre", "Montre-moi", "ouvre-le", "Vas-y, montre-moi ça", "lis-moi ce mail", "affiche le mail de Paul", "Show me", "zeig es mir", "ábrelo", "mostramelo"] {
+            let mut pill = Pill::default();
+            let id = news(&mut pill, "Mail de Paul");
+            pill.next_report();
+            pill.start_listening();
+            assert_eq!(pill.route(said), Effect::None, "{said}");
+            assert_eq!(pill.preview.as_ref().map(|(question, _)| question.clone()), Some(id), "{said}");
+            assert!(pill.lessons.is_empty() && pill.made.is_none(), "Laya n’apprend rien d’une annonce");
+        }
+        for said in ["montre-moi mes tickets", "affiche le mail de Claire", "ne l’ouvre pas", "oui", "vas-y", "envoie", "réponds-lui que c’est d’accord", "ouvre-le demain"] {
+            let mut pill = Pill::default();
+            news(&mut pill, "Mail de Paul");
+            pill.next_report();
+            pill.start_listening();
+            assert_eq!(sent(pill.route(said)), Some(None), "{said} : des mots pour Alfred");
+            assert!(pill.preview.is_none(), "{said}");
+        }
+    }
+
+    #[test]
+    fn a_named_news_opens_even_when_another_came_after() {
+        let mut pill = Pill::default();
+        let paul = news(&mut pill, "Mail de Paul");
+        news(&mut pill, "Mail de Claire");
+        assert_eq!(pill.asked_content("montre le mail de Paul").unwrap().id, paul);
+        assert_eq!(pill.asked_content("montre").unwrap().question, "Mail de Claire");
+    }
+
+    /// Un accord dit devant une annonce n’atteint jamais une question qui attend derrière.
+    #[test]
+    fn an_agreement_said_to_a_news_never_reaches_a_waiting_question() {
+        let mut pill = Pill::default();
+        let show = json!({ "label": "Réponse", "body": "D’accord.", "action": { "label": "Envoyer", "irreversible": true } });
+        let asked = questions::parse(&json!({ "question": "Je l’envoie ?", "items": [{ "title": "Réponse", "show": show }] }), "c1", "Mails", 0).unwrap();
+        pill.enqueue(asked.clone()).unwrap();
+        news(&mut pill, "Mail de Paul");
+        let question = pill.contents[0].question.clone();
+        pill.open_content(question);
+        for said in ["envoie", "oui", "vas-y"] {
+            let mut pill = Pill { queue: pill.queue.clone(), preview: pill.preview.clone(), contents: pill.contents.clone(), ..Pill::default() };
+            match pill.route(said) {
+                Effect::Send { conversation, question, text, .. } => {
+                    assert_eq!(conversation.as_deref(), Some("agent:mails"), "{said}");
+                    assert_ne!(question, Some(asked.id.clone()));
+                    assert!(!text.contains("Accord :"), "{text}");
+                }
+                other => panic!("{said} : {other:?}"),
+            }
+            assert!(pill.question(&asked.id).is_ok(), "la question attend toujours");
+        }
+    }
+
+    #[test]
+    fn during_a_live_conversation_the_news_opens_and_the_voice_goes_on() {
+        let mut pill = Pill { phase: Phase::Live { stage: super::super::live::Stage::Listening, text: None }, ..Pill::default() };
+        let id = news(&mut pill, "Mail de Paul");
+        pill.next_report();
+        let kept = pill.phase.clone();
+        assert_eq!(pill.route("montre"), Effect::None);
+        pill.phase = kept.clone();
+        assert_eq!(pill.preview.as_ref().map(|(question, _)| question), Some(&id));
+        // Une nouvelle ouverte d’un clic ne coupe pas non plus la conversation.
+        let question = pill.contents[0].question.clone();
+        pill.open_content(question);
+        assert_eq!(pill.phase, kept);
+    }
+
+    #[test]
+    fn a_long_answer_or_report_opens_whole_and_a_short_one_leads_to_its_thread() {
+        let long = "ligne\n".repeat(4_000);
+        let mut pill = Pill::default();
+        assert!(pill.report("c1", &long, false));
+        pill.next_report();
+        let id = pill.phase.content().expect("un contenu").to_string();
+        let kept = pill.contents.iter().find(|known| known.question.id == id).unwrap();
+        assert_eq!(kept.question.items[0].show.as_ref().unwrap().body, long.trim());
+        assert_eq!(kept.question.conversation, "c1");
+        let mut pill = Pill::default();
+        assert!(pill.report("c1", "La page est prête", false));
+        pill.next_report();
+        assert_eq!(pill.phase.content(), None);
+        // Une réponse longue d’Alfred aussi.
+        let mut pill = Pill::default();
+        pill.start_typing();
+        let generation = pill.generation;
+        pill.replied(generation, "pastille", &long, 0);
+        assert!(pill.phase.content().is_some());
+    }
+
+    #[test]
+    fn a_message_that_asks_to_see_says_how_to_show() {
+        for said in ["Montre-moi le dernier mail de Paul", "affiche le ticket PRJ-412", "Lis-moi ce mail", "Show me the report"] {
+            let sent = with_hint(said.to_string());
+            assert!(sent.starts_with(said) && sent.contains("ask_user") && sent.ends_with("</contexte>"), "{sent}");
+        }
+        for said in ["Trie mes mails", "/compact montre", "Bonjour\n\n<contexte titre=\"Note\">\nmontre\n</contexte>", "Montre\n\n<contexte titre=\"Pastille\">\n…\n</contexte>"] {
+            assert_eq!(with_hint(said.to_string()), said);
+        }
+    }
+
+    /// Après un redémarrage, la mémoire est vide : la base rend le contenu, et la cloche ses lignes non lues.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_content_still_opens_after_a_restart() {
+        let (state, _dir) = test_state();
+        let question = of_text("agent:mails", "Mails", "Mail de Paul", MAIL);
+        let quiet = of_text("agent:mails", "Mails", "Réponse longue", MAIL);
+        {
+            let db = state.app_db.lock().unwrap();
+            for (question, bell) in [(&question, true), (&quiet, false)] {
+                write(&db, &Announced { question: question.clone(), bell, saved: true, read: false }).unwrap();
+            }
+        }
+        let lines = unread(&state).unwrap();
+        assert_eq!((lines[0]["title"].as_str(), lines[0]["agent"].as_str(), lines[0]["content"].as_str()), (Some("Mail de Paul"), Some("mails"), Some(question.id.as_str())));
+        assert_eq!(lines.as_array().unwrap().len(), 1, "une réponse n’a pas de ligne dans la cloche");
+        assert_eq!(stored(&state, &question.id).unwrap().unwrap().items[0].show.as_ref().unwrap().body, MAIL);
+        assert_eq!(unread(&state).unwrap(), json!([]), "ouvert, il ne revient pas");
+        assert_eq!(stored(&state, "content:inconnu").unwrap(), None);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn only_the_last_contents_are_kept() {
+        let (state, _dir) = test_state();
+        let db = state.app_db.lock().unwrap();
+        for rank in 0..KEPT + 5 {
+            let mut question = of_text("c1", "Mails", &format!("Mail {rank}"), MAIL);
+            question.asked_at = rank as i64;
+            write(&db, &Announced { question, bell: true, saved: true, read: false }).unwrap();
+        }
+        let count: i64 = db.query_row("SELECT COUNT(*) FROM pill_contents WHERE at >= 5", [], |row| row.get(0)).unwrap();
+        assert_eq!(count, KEPT as i64);
+    }
+}

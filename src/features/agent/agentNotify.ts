@@ -11,6 +11,7 @@ import { invoke, notifySystem, onNativeEvent } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { openConversation } from "../automations/agentRuns";
+import { openAnnounced } from "../pill/api";
 import { openThread } from "./threadActions";
 
 export interface AgentNotifyRequest {
@@ -21,6 +22,9 @@ export interface AgentNotifyRequest {
   source: string;
   /** Alfred l’a déjà dit et montré dans la pastille (AP-51) : le système n’a rien à répéter. */
   told?: boolean;
+  /** Contenu annoncé : « Ouvrir » le montre en grand (AP-113). */
+  content?: string | null;
+  conversation?: string;
 }
 
 const handled = new Set<string>();
@@ -45,6 +49,7 @@ async function handle(request: AgentNotifyRequest) {
       tone: request.tone,
       source: request.source,
       ...(request.told ? { quiet: true } : {}),
+      ...(request.content ? { action: openAction(request) } : {}),
     });
     if (request.told) {
       await invoke("ui.resolve", { requestId: request.requestId, result: { system: false } });
@@ -72,24 +77,34 @@ export interface PillTold {
   agent?: string;
   conversation?: string;
   page?: string;
+  /** Contenu annoncé : la ligne l’ouvre en grand, au lieu de la conversation (AP-113). */
+  content?: string | null;
+}
+
+type Target = Pick<PillTold, "agent" | "conversation" | "page" | "content">;
+
+/** « Ouvrir » : ce qui est annoncé, en grand ; sans contenu, la page, le fil ou la conversation. */
+function openAction({ agent, conversation, page, content }: Target) {
+  const target = agent ? `agent:${agent}` : conversation;
+  const open = () => {
+    if (content) return openAnnounced(content, target);
+    if (page) return useShell.getState().openPage(page);
+    return agent ? openThread(agent) : conversation ? openConversation(conversation) : undefined;
+  };
+  return {
+    label: messages().common.open,
+    run: () => void Promise.resolve(open()).catch((error: unknown) => console.warn("Nouvelle non ouverte :", error)),
+  };
 }
 
 function keepTold(told: PillTold) {
-  const { agent, conversation, page } = told;
   notify({
     title: told.title,
     description: told.body ?? undefined,
     tone: told.failed ? "error" : "info",
     source: told.source,
     quiet: true,
-    action: {
-      label: messages().common.open,
-      run: () => {
-        if (page) return useShell.getState().openPage(page);
-        const opened = agent ? openThread(agent) : conversation ? openConversation(conversation) : undefined;
-        opened?.catch((error: unknown) => console.warn("Nouvelle non ouverte :", error));
-      },
-    },
+    action: openAction(told),
   });
 }
 
@@ -100,6 +115,13 @@ export function bindAgentNotify() {
   if (bound) return;
   bound = true;
   onNativeEvent("pill:told", (payload) => keepTold(payload as PillTold));
+  // Après un redémarrage, la cloche est vide : elle reprend les contenus que personne n’a ouverts.
+  void invoke<PillTold[] | null>("pill.contents").then(
+    (waiting) => {
+      for (const told of waiting ?? []) keepTold(told);
+    },
+    (error: unknown) => console.warn("Contenus annoncés non relus :", error),
+  );
   onNativeEvent("agent:notify", (payload) => void handle(payload as AgentNotifyRequest));
   void invoke<AgentNotifyRequest[]>("ui.waiting", { name: "agent:notify" }).then(
     (waiting) => {

@@ -62,10 +62,46 @@ struct Run {
     scope: Option<AgentScope>,
     js: String,
     /// Échéance : repoussée du temps passé à attendre un accord.
-    deadline: Mutex<Instant>,
+    deadline: Arc<Mutex<Instant>>,
     calls: Mutex<Vec<String>>,
     /// Les fonctions rendent leurs données d’exemple, sans joindre aucun service.
     examples: bool,
+    /// Conversation au nom de laquelle partent ses commandes `alfred` (AP-113).
+    thread: String,
+    /// Passage d’automatisation que mène le script : `thread` y est rattachée à la première commande.
+    passage: Option<AgentScope>,
+    /// Script dont une commande `alfred run` ou `alfred call` a lancé celle-ci : même échéance, et ses appels comptent
+    /// aussi pour lui.
+    parent: Option<Arc<Run>>,
+}
+
+tokio::task_local! {
+    /// Le script dont une commande `alfred` est en cours.
+    static CALLER: Arc<Run>;
+}
+
+fn caller() -> Option<Arc<Run>> {
+    CALLER.try_with(Arc::clone).ok()
+}
+
+/// Repousse l’échéance du script qui attend la réponse de l’utilisateur à une carte, jusqu’à la fin de l’attente : la
+/// carte a tout son temps, le calcul garde ses 60 s.
+pub(crate) struct Pause(Option<(Arc<Run>, Instant, Instant)>);
+
+pub(crate) fn pause(wait: Duration) -> Pause {
+    Pause(caller().map(|run| {
+        let before = run.deadline_at();
+        run.set_deadline(before + wait + Duration::from_secs(5));
+        (run, before, Instant::now())
+    }))
+}
+
+impl Drop for Pause {
+    fn drop(&mut self) {
+        if let Some((run, before, since)) = &self.0 {
+            run.set_deadline(*before + since.elapsed());
+        }
+    }
 }
 
 fn runs() -> &'static Mutex<HashMap<String, Arc<Run>>> {
@@ -723,7 +759,7 @@ async fn run_command(
 
 /// Exécute `code` pour la conversation : `{ result, logs, calls, ms }`, et les appels faits.
 pub async fn execute(state: &Arc<AppState>, conversation: &str, code: &str, input: Value, examples: bool) -> (AppResult<Value>, Vec<String>) {
-    let who = Who { conversation: conversation.to_string(), owner: None, scope: crate::agent_tools::tool_scope(state, conversation) };
+    let who = Who::of(state, conversation);
     match execute_inner(state, who, code, input, examples).await {
         Ok((answer, calls, ms)) => (answer.and_then(|answer| shape(answer, &calls, ms)), calls),
         Err(error) => (Err(error), Vec::new()),
@@ -731,10 +767,18 @@ pub async fn execute(state: &Arc<AppState>, conversation: &str, code: &str, inpu
 }
 
 /// Exécute le script gardé d’un agent dans un passage d’automatisation (AP-97), avec les droits de cet agent et rien de
-/// plus : sa fiche, ses skills, ses dossiers. `scope` : celui du passage, où personne ne répond à une carte. Rend la
-/// sortie du script, entière, et les appels faits, même après un échec.
-pub async fn execute_for_agent(state: &Arc<AppState>, agent: &str, scope: AgentScope, code: &str, input: Value) -> (AppResult<Value>, Vec<String>) {
-    let who = Who { conversation: scope.module.clone(), owner: Some(agent.to_string()), scope: None };
+/// plus : sa fiche, ses skills, ses dossiers. `scope` : celui du passage, où personne ne répond à une carte. `thread` :
+/// la conversation au nom de laquelle partent ses commandes `alfred`. Rend la sortie du script, entière, et les appels
+/// faits, même après un échec.
+pub async fn execute_for_agent(state: &Arc<AppState>, agent: &str, scope: AgentScope, thread: &str, code: &str, input: Value) -> (AppResult<Value>, Vec<String>) {
+    let who = Who {
+        conversation: scope.module.clone(),
+        owner: Some(agent.to_string()),
+        scope: None,
+        thread: thread.to_string(),
+        passage: Some(scope).filter(crate::agent_tools::plain_passage),
+        parent: None,
+    };
     match execute_inner(state, who, code, input, false).await {
         Ok((answer, calls, _)) => (answer.and_then(|answer| failure(&answer, &calls).map_or_else(|| Ok(answer["output"].clone()), Err)), calls),
         Err(error) => (Err(error), Vec::new()),
@@ -753,11 +797,54 @@ fn allowed_time(_run: &str) -> Duration {
 #[cfg(test)]
 pub static TEST_SHORT: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// Pour qui tourne une exécution.
+/// Pour qui tourne une exécution (voir `Run`).
 struct Who {
     conversation: String,
     owner: Option<String>,
     scope: Option<AgentScope>,
+    thread: String,
+    passage: Option<AgentScope>,
+    parent: Option<Arc<Run>>,
+}
+
+impl Who {
+    /// La conversation ; dans un script, celle et les droits de ce script.
+    fn of(state: &AppState, conversation: &str) -> Self {
+        if let Some(run) = caller() {
+            return Who {
+                conversation: run.conversation.clone(),
+                owner: run.owner.clone(),
+                scope: run.scope.clone(),
+                thread: run.thread.clone(),
+                passage: run.passage.clone(),
+                parent: Some(run),
+            };
+        }
+        Who {
+            conversation: conversation.to_string(),
+            owner: None,
+            scope: crate::agent_tools::tool_scope(state, conversation),
+            thread: conversation.to_string(),
+            passage: None,
+            parent: None,
+        }
+    }
+
+    fn run(self, js: String, time: Duration, examples: bool) -> Arc<Run> {
+        let deadline = self.parent.as_ref().map_or_else(|| Arc::new(Mutex::new(Instant::now() + time)), |parent| parent.deadline.clone());
+        Arc::new(Run {
+            conversation: self.conversation,
+            owner: self.owner,
+            scope: self.scope,
+            js,
+            deadline,
+            calls: Mutex::new(Vec::new()),
+            examples,
+            thread: self.thread,
+            passage: self.passage,
+            parent: self.parent,
+        })
+    }
 }
 
 /// Réponse brute du cadre, appels faits et durée.
@@ -768,15 +855,7 @@ async fn execute_inner(state: &Arc<AppState>, who: Who, code: &str, input: Value
     let id = uuid::Uuid::new_v4().simple().to_string();
     let conversation = who.conversation.clone();
     let owner = who.owner.clone();
-    let run = Arc::new(Run {
-        conversation: who.conversation,
-        owner: who.owner,
-        scope: who.scope,
-        js,
-        deadline: Mutex::new(Instant::now() + allowed_time(&conversation)),
-        calls: Mutex::new(Vec::new()),
-        examples,
-    });
+    let run = who.run(js, allowed_time(&conversation), examples);
     runs().lock().map_err(|_| AppError::new("Code Mode indisponible."))?.insert(id.clone(), run.clone());
     let _registered = Registered(id.clone());
     let started = Instant::now();
@@ -908,8 +987,11 @@ fn active(args: &Value) -> AppResult<Arc<Run>> {
 }
 
 fn count(run: &Run, what: String) -> AppResult<()> {
-    let mut calls = run.calls.lock().map_err(|_| AppError::new("Code Mode indisponible."))?;
-    calls.push(what);
+    let mut counted = Some(run);
+    while let Some(run) = counted {
+        run.calls.lock().map_err(|_| AppError::new("Code Mode indisponible."))?.push(what.clone());
+        counted = run.parent.as_deref();
+    }
     Ok(())
 }
 
@@ -923,8 +1005,16 @@ pub async fn handle_command(state: &Arc<AppState>, command: &str, args: &Value) 
 }
 
 async fn call_function(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
-    if args.get("skill").or(args.get("program")).is_some() {
-        return call_skill(state, args).await;
+    if let Some(command) = args.get("alfred").and_then(Value::as_str) {
+        return call_alfred(state, args, words_of(command, args.get("input"))).await;
+    }
+    if let Some(program) = args.get("skill").or(args.get("program")) {
+        if !program.as_str().is_some_and(is_alfred) {
+            return call_skill(state, args).await;
+        }
+        let words: Vec<String> = opt_arg(args, "args")?.unwrap_or_default();
+        active(args)?;
+        return Ok(crate::agent_cli::as_process(call_alfred(state, args, words).await));
     }
     let run = active(args)?;
     let snapshot = state.space()?.snapshot()?;
@@ -959,6 +1049,75 @@ async fn call_function(state: &Arc<AppState>, args: &Value) -> AppResult<Value> 
     tokio::time::timeout(remaining, crate::functions::call_in(state, &reference, input, "agent-code", run.examples))
         .await
         .map_err(|_| AppError::new(format!("Durée maximale dépassée ({} s).", MAX_DURATION.as_secs())))?
+}
+
+/// Début d’un appel d’une commande `alfred` parmi les appels d’une exécution.
+pub const ALFRED_CALL: &str = "alfred:";
+
+/// `alfred`, tel qu’un script l’écrit sur chaque système.
+fn is_alfred(program: &str) -> bool {
+    ["alfred", "alfred.cmd", "alfred.exe"].iter().any(|name| program.trim().eq_ignore_ascii_case(name))
+}
+
+/// Les mots d’`api.alfred.<commande>(entrée)` : un objet passe par `--json`, un texte est l’argument, une liste les donne
+/// tous. `askUser` vaut `ask_user`.
+fn words_of(command: &str, input: Option<&Value>) -> Vec<String> {
+    let mut name = String::new();
+    for character in command.chars() {
+        if character.is_uppercase() {
+            name.push('_');
+        }
+        name.extend(character.to_lowercase());
+    }
+    let text = |value: &Value| value.as_str().map_or_else(|| value.to_string(), str::to_string);
+    let rest = match input {
+        None | Some(Value::Null) => Vec::new(),
+        Some(object @ Value::Object(_)) => vec!["--json".to_string(), object.to_string()],
+        Some(Value::Array(words)) => words.iter().map(text).collect(),
+        Some(value) => vec![text(value)],
+    };
+    std::iter::once(name).chain(rest).collect()
+}
+
+/// `api.run("alfred", […])` et `api.alfred.<commande>(…)` (AP-113) : le service de la CLI, appelé ici, avec les outils et
+/// les droits de l’agent du script. Ni processus, ni jeton remis au script.
+async fn call_alfred(state: &Arc<AppState>, args: &Value, words: Vec<String>) -> AppResult<Value> {
+    let run = active(args)?;
+    let stdin: Option<String> = opt_arg(args, "stdin")?;
+    let cwd: Option<String> = opt_arg(args, "cwd")?;
+    let cwd = crate::blocking::run(|| {
+        if let (Some(agent), Some(scope)) = (&run.owner, &run.passage) {
+            crate::agent_roster::bind_delegate(state, &run.thread, agent)?;
+            let passage = AgentScope { module: scope.module.clone(), ..AgentScope::default() };
+            let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+            crate::app_db::set_agent_scope(&db, &run.thread, &passage)?;
+        }
+        let start = crate::agents::session::skill_gate(state, &run.thread).map(|gate| gate.cwd);
+        let start = start.map_or_else(|| state.space().map(|space| space.root), Ok)?;
+        cwd.map_or(Ok(start.clone()), |cwd| crate::code_mode_skills::folder(&start, &cwd))
+    })?;
+    let command = words.first().cloned().unwrap_or_else(|| "help".to_string());
+    count(&run, format!("{ALFRED_CALL}{command}"))?;
+    let started = Instant::now();
+    let work = CALLER.scope(run.clone(), crate::agent_cli::from_script(state, &run.thread, words, stdin, cwd));
+    tokio::pin!(work);
+    let outcome = loop {
+        // L’échéance recule pendant qu’une carte attend l’utilisateur : elle se relit.
+        tokio::select! {
+            outcome = &mut work => break outcome,
+            _ = tokio::time::sleep(Duration::from_millis(250)) => {
+                if Instant::now() > run.deadline_at() {
+                    break Err(AppError::new(format!("Durée maximale dépassée ({} s).", MAX_DURATION.as_secs())));
+                }
+            }
+        }
+    };
+    let summary = match &outcome {
+        Ok(_) => format!("alfred {command}"),
+        Err(error) => format!("alfred {command} → {}", error.message.chars().take(300).collect::<String>()),
+    };
+    crate::functions::journal(state, "agent-code", &format!("alfred {command}"), outcome.is_ok(), Some(started.elapsed().as_millis() as u64), &summary, None);
+    outcome
 }
 
 /// `api.skills.<commande>(args, { stdin })` (AP-88) et `api.run(programme, args, { cwd, stdin })` (AP-99) : une commande
@@ -1012,6 +1171,12 @@ impl Run {
 
     fn deadline_at(&self) -> Instant {
         self.deadline.lock().map(|deadline| *deadline).unwrap_or_else(|_| Instant::now())
+    }
+
+    fn set_deadline(&self, at: Instant) {
+        if let Ok(mut deadline) = self.deadline.lock() {
+            *deadline = at;
+        }
     }
 }
 
@@ -1100,15 +1265,11 @@ async fn approve(state: &AppState, conversation: &str, function: &ResolvedFuncti
     // Pendant l’attente, l’échéance recule d’autant : la carte a tout son temps, le calcul garde ses 60 s.
     let before = run.map(Run::deadline_at);
     if let (Some(run), Some(before)) = (run, before) {
-        if let Ok(mut deadline) = run.deadline.lock() {
-            *deadline = before + APPROVAL_WAIT + Duration::from_secs(5);
-        }
+        run.set_deadline(before + APPROVAL_WAIT + Duration::from_secs(5));
     }
     let answer = ask_user(state, conversation, function, input).await;
     if let (Some(run), Some(before)) = (run, before) {
-        if let Ok(mut deadline) = run.deadline.lock() {
-            *deadline = before + started.elapsed();
-        }
+        run.set_deadline(before + started.elapsed());
     }
     match answer.as_deref() {
         Some("once") => {
@@ -1170,15 +1331,7 @@ pub async fn call_as_agent(state: &Arc<AppState>, conversation: &str, reference:
 /// Un seul appel, avec les mêmes contrôles que le code d’un agent : périmètre, entrées imposées, accord, durée.
 async fn call_once(state: &Arc<AppState>, conversation: &str, reference: &str, input: Value) -> AppResult<Value> {
     let id = uuid::Uuid::new_v4().simple().to_string();
-    let run = Arc::new(Run {
-        conversation: conversation.to_string(),
-        owner: None,
-        scope: crate::agent_tools::tool_scope(state, conversation),
-        js: String::new(),
-        deadline: Mutex::new(Instant::now() + MAX_DURATION),
-        calls: Mutex::new(Vec::new()),
-        examples: false,
-    });
+    let run = Who::of(state, conversation).run(String::new(), MAX_DURATION, false);
     runs().lock().map_err(|_| AppError::new("Code Mode indisponible."))?.insert(id.clone(), run);
     let _registered = Registered(id.clone());
     call_function(state, &json!({ "run": id, "function": reference, "input": input })).await
@@ -1200,9 +1353,10 @@ const ask = (method, body) => new Promise((resolve, reject) => { waiting.set(++n
 (async () => { for await (const line of lines) { const { id, ok, error } = JSON.parse(line); const { resolve, reject } = waiting.get(id); error === undefined ? resolve(ok) : reject(new Error(error)); } })();
 const call = (body) => ask("agentCode.call", body);
 const run = (program, args = [], options = {}) => call({ program, args: [args].flat().map(String), cwd: options.cwd, stdin: options.stdin });
+const alfred = new Proxy({}, { get: (_, command) => (input, options = {}) => call({ alfred: command, input, stdin: options.stdin, cwd: options.cwd }) });
 const skills = new Proxy({}, { get: (_, skill) => (args = [], options = {}) => call({ skill, args: [args].flat().map(String), stdin: options.stdin }) });
 const states = { get: (name, options = {}) => ask("agentCode.state", { name, ...options }) };
-const api = new Proxy({}, { get: (_, module) => module === "then" ? undefined : module === "call" ? (reference, input) => call({ function: reference, input }) : module === "states" ? states : module === "skills" ? skills : module === "run" ? run : new Proxy({}, { get: (__, name) => (input) => call({ module, name, input }) }) });
+const api = new Proxy({}, { get: (_, module) => module === "then" ? undefined : module === "call" ? (reference, input) => call({ function: reference, input }) : module === "states" ? states : module === "skills" ? skills : module === "run" ? run : module === "alfred" ? alfred : new Proxy({}, { get: (__, name) => (input) => call({ module, name, input }) }) });
 try {
   const { default: code } = await import(file);
   say({ result: { output: (await code(api, input)) ?? null, logs: [] } });

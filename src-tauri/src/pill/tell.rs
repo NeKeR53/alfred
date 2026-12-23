@@ -42,6 +42,10 @@ pub struct Told<'a> {
     pub open: Option<String>,
     /// La cloche en garde une ligne. `false` : l’appelant l’écrit lui-même.
     pub bell: bool,
+    /// Le contenu à ouvrir en grand (AP-113, `contents::of_shows`) ; sans lui, un texte trop long pour une carte.
+    pub show: Option<super::questions::Question>,
+    /// L’utilisateur a demandé qu’il s’ouvre tout seul, et rien ne l’occupe (`super::may_cover`).
+    pub at_once: bool,
 }
 
 fn failures() -> std::sync::MutexGuard<'static, HashMap<String, String>> {
@@ -135,9 +139,12 @@ pub fn phrase(name: Option<&str>, title: &str, body: Option<&str>, say: Option<&
         .or_else(|| reply::fallback(title))
 }
 
-/// La cloche de l’app en garde une ligne, qui ouvre `target`.
-pub(super) fn ring(state: &AppState, target: &str, title: &str, body: Option<&str>, failed: bool, source: &str) {
+/// La cloche de l’app en garde une ligne, qui ouvre `content`, sinon `target`.
+pub(super) fn ring(state: &AppState, target: &str, content: Option<&str>, title: &str, body: Option<&str>, failed: bool, source: &str) {
     let mut told = super::open_target(target);
+    if let Some(content) = content {
+        told["content"] = json!(content);
+    }
     told["title"] = json!(title);
     told["body"] = json!(body);
     told["failed"] = json!(failed);
@@ -145,9 +152,41 @@ pub(super) fn ring(state: &AppState, target: &str, title: &str, body: Option<&st
     state.emit(TOLD_EVENT, told);
 }
 
-/// Alfred le dit, le montre et s’en souvient.
-pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) {
-    let Told { agent, title, body, say, run, failed, open, bell } = told_by;
+/// Le contenu d’une annonce : celui que l’agent a joint, sinon son texte entier s’il est trop long pour une carte. Rend son
+/// identifiant. `conversation` : où partent les mots dits devant lui.
+fn content_of(conversation: &str, name: &str, title: &str, body: Option<&str>, show: Option<super::questions::Question>, bell: bool) -> Option<String> {
+    let question = show.or_else(|| body.filter(|body| super::contents::is_long(body)).map(|body| super::contents::of_text(conversation, name, title, body)))?;
+    Some(super::pill().announce(question, bell))
+}
+
+/// Une annonce faite dans une conversation (`alfred notify`), qui porte un contenu. L’app en garde une ligne ; quand elle
+/// n’est pas devant l’utilisateur, la pastille montre la carte, sans voix : la notification du système n’a pas de
+/// « Ouvrir ». Rend l’identifiant du contenu, et si la pastille le montre.
+pub fn announce(state: &AppState, conversation: &str, name: &str, title: &str, body: Option<&str>, show: Option<super::questions::Question>, at_once: bool) -> Option<(String, bool)> {
+    let id = content_of(conversation, name, title, body, show, true)?;
+    let hidden = super::APP.get().is_some_and(|app| !super::windows::alfred_focused(app));
+    let opened = at_once && open_now(&id);
+    if hidden && !opened {
+        let agent = (name != "Alfred").then(|| super::activities::Worker { id: crate::agent_roster::agent_of(state, conversation), name: name.to_string(), icon: None });
+        super::pill().told(super::Report { title: Some(title.to_string()), agent, content: Some(id.clone()), ..super::Report::of(conversation, body.unwrap_or_default()) });
+    }
+    super::publish(state, false);
+    Some((id, hidden || opened))
+}
+
+fn open_now(id: &str) -> bool {
+    let mut pill = super::pill();
+    let question = pill.contents.iter().find(|known| known.question.id == id).map(|known| known.question.clone());
+    let opens = question.is_some();
+    if let Some(question) = question {
+        pill.open_content(question);
+    }
+    opens
+}
+
+/// Alfred le dit, le montre et s’en souvient. Rend le contenu annoncé, s’il y en a un.
+pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) -> Option<String> {
+    let Told { agent, title, body, say, run, failed, open, bell, show, at_once } = told_by;
     if let Some(run) = run {
         told().insert(run.to_string());
     }
@@ -162,29 +201,41 @@ pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) {
     if agent != ALFRED {
         crate::agent_traces::record_from(state, Kind::Information, agent, ALFRED, &text, source.as_deref());
     }
-    let target = open.unwrap_or_else(|| format!("{AGENT_TARGET}{agent}"));
+    let thread = format!("{AGENT_TARGET}{agent}");
+    let shown_by = name.as_deref().unwrap_or("Alfred");
+    // Une page à ouvrir est déjà ce qui est annoncé ; un contenu joint passe avant elle.
+    let page = show.is_none() && open.as_ref().is_some_and(|open| open.starts_with(PAGE_TARGET));
+    let content = if page { None } else { content_of(open.as_deref().filter(|open| !open.starts_with(PAGE_TARGET)).unwrap_or(&thread), shown_by, title, body, show, true) };
+    let target = open.unwrap_or(thread);
     if bell {
-        ring(state, &target, title, body, failed, name.as_deref().unwrap_or("Alfred"));
+        ring(state, &target, content.as_deref(), title, body, failed, shown_by);
     }
-    super::pill().told(super::Report {
-        conversation: target,
-        title: Some(title.to_string()),
-        text: body.unwrap_or_default().to_string(),
-        agent: name.clone().map(|name| super::activities::Worker { id: agent.to_string(), name, icon: None }),
-        failed,
-        asks: false,
-    });
+    if !(at_once && content.as_deref().is_some_and(open_now)) {
+        super::pill().told(super::Report {
+            title: Some(title.to_string()),
+            agent: name.clone().map(|name| super::activities::Worker { id: agent.to_string(), name, icon: None }),
+            failed,
+            content: content.clone(),
+            ..super::Report::of(&target, &super::shown_text(body.unwrap_or_default()))
+        });
+    }
     super::publish(state, false);
     // Sans fenêtre (tests), Alfred n’a pas de voix ; une panne se lit, elle ne se dit pas.
     if failed || super::APP.get().is_none() {
-        return;
+        return content;
     }
-    let Some(phrase) = phrase(name.as_deref(), title, body, say) else { return };
-    say_later(state.clone(), phrase, reply::Speaker { agent: agent.to_string(), source, shown: None });
+    if let Some(phrase) = phrase(name.as_deref(), title, body, say) {
+        say_later(state.clone(), phrase, reply::Speaker { agent: agent.to_string(), source, shown: None });
+    }
+    content
 }
 
+/// Laquelle prendre, partout où un agent apprend à parler à l’utilisateur : l’aide de `notify` et de `ask_user`, les
+/// chartes, un passage, la pastille.
+pub const WHICH: &str = "Annoncer un fait : `alfred notify \"<titre>\"`, une carte courte. Montrer un contenu (mail, ticket, document, image), ou répondre à « montre », « affiche », « ouvre », « lis-moi » : `alfred ask_user \"<titre>\" --show \"<le texte entier, ou le chemin d’une image>\"`, il s’ouvre en grand au centre de l’écran.";
+
 /// Consigne d’un passage sans l’utilisateur : comment lui faire dire un retour.
-pub const HOW_TO_TELL: &str = "Si l’utilisateur doit savoir quelque chose (un résultat demandé, une décision à prendre, un problème), appelle une seule fois, à la fin, `alfred notify \"<titre court>\" --body \"<l’essentiel>\" --say \"<une phrase à dire>\"` : Alfred vient le lui dire à voix haute et le lui montrer. Une action à valider (envoyer la réponse que tu as préparée) : à la place, `alfred ask_user` avec l’élément à montrer (`show` : destinataire, texte entier, `action` « Envoyer »), puis termine ton tour ; tu recevras la réponse dans ton fil. Rien de neuf : n’appelle ni l’un ni l’autre. Tu n’as pas pu faire ton travail (connexion refusée, script introuvable, accès manquant) : n’écris pas de compte rendu, appelle `alfred notify \"<la cause en une phrase>\" --failed`, puis termine ton tour : Alfred le montre comme une erreur, une seule fois tant que ça dure.";
+pub const HOW_TO_TELL: &str = "Si l’utilisateur doit savoir quelque chose (un résultat demandé, une décision à prendre, un problème), appelle une seule fois, à la fin, `alfred notify \"<titre court>\" --body \"<l’essentiel>\" --say \"<une phrase à dire>\"` : Alfred vient le lui dire à voix haute et le lui montrer. Il doit lire un contenu (mail, ticket, document, long rapport) : ajoute `--show \"<le texte entier>\"`, « Ouvrir » le montre en grand ; `--open-now` l’ouvre tout de suite, seulement si l’utilisateur l’a demandé pour cette automatisation. Rien à attendre : le passage finit normalement. Une action à valider (envoyer la réponse que tu as préparée) : à la place, `alfred ask_user` avec l’élément à montrer (`show` : destinataire, texte entier, `action` « Envoyer »), puis termine ton tour ; tu recevras la réponse dans ton fil. Rien de neuf : n’appelle ni l’un ni l’autre. Tu n’as pas pu faire ton travail (connexion refusée, script introuvable, accès manquant) : n’écris pas de compte rendu, appelle `alfred notify \"<la cause en une phrase>\" --failed`, puis termine ton tour : Alfred le montre comme une erreur, une seule fois tant que ça dure.";
 
 /// Ce que `notify --failed` rend à un agent de fond.
 pub fn failure_answer() -> serde_json::Value {
@@ -192,8 +243,13 @@ pub fn failure_answer() -> serde_json::Value {
 }
 
 /// Ce que `notify` rend à un agent de fond.
-pub fn answer() -> serde_json::Value {
-    json!({ "shown": true, "told": true, "next": "Alfred le dit à l’utilisateur et le lui montre. Ne le répète pas." })
+pub fn answer(content: bool) -> serde_json::Value {
+    let next = if content {
+        "Alfred le dit à l’utilisateur ; « Ouvrir » lui montre le contenu en grand. Rien à attendre, ne le répète pas."
+    } else {
+        "Alfred le dit à l’utilisateur et le lui montre. Ne le répète pas."
+    };
+    json!({ "shown": true, "told": true, "next": next })
 }
 
 #[cfg(test)]

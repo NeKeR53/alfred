@@ -1765,7 +1765,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
     match name {
         "theme" => crate::user_themes::agent_tool(state, args).await,
         "view" => crate::conversation_views::agent_tool(state, conversation, args).await,
-        "ask_user" => crate::pill::ask(state, conversation, args),
+        "ask_user" => crate::pill::ask(state, conversation, args).await,
         "pill_gesture" => crate::pill::lessons::agent_tool(state, conversation, args).await,
         "say" => crate::voice::reply::agent_tool(conversation, args),
         "meeting_reply" => crate::pill::meeting::agent_tool(conversation, args),

@@ -57,7 +57,7 @@ function asJson(output: unknown): unknown {
 /**
  * API de Code Mode : `api.module.fonction(entrée)`, `api.call("module/fonction", entrée)`,
  * `api.states.get("module/etat", { params, key })`, `api.skills.commande(["arg"], { stdin })`,
- * `api.run("programme", ["arg"], { cwd, stdin })`. Chaque appel est une
+ * `api.run("programme", ["arg"], { cwd, stdin })`, `api.alfred.commande({ champ: valeur })`. Chaque appel est une
  * requête au cœur, qui décide.
  */
 function codeApi(): unknown {
@@ -81,6 +81,18 @@ function codeApi(): unknown {
               cwd: options.cwd,
               stdin: options.stdin,
             });
+        // Commande `alfred` (AP-113) : un objet, un texte ou une liste de mots ; rend sa réponse, ou lève son erreur.
+        if (module === "alfred")
+          return new Proxy(
+            {},
+            {
+              get(__, command) {
+                if (typeof command !== "string" || command === "then") return undefined;
+                return (input?: unknown, options: { cwd?: string; stdin?: string } = {}) =>
+                  call({ alfred: command, input, cwd: options.cwd, stdin: options.stdin });
+              },
+            },
+          );
         // Commande d’un skill (AP-88) : le cœur la lance depuis le dossier du skill.
         if (module === "skills")
           return new Proxy(
@@ -97,15 +109,18 @@ function codeApi(): unknown {
               },
             },
           );
-        return new Proxy(
-          {},
-          {
-            get(__, name) {
-              if (typeof name !== "string" || name === "then") return undefined;
-              return (input?: unknown) => call({ module, name, input });
-            },
+        // Une fonction fléchée porte le module : `api.ask_user(…)`, sans module, dit la ligne à écrire.
+        return new Proxy(() => undefined, {
+          get(__, name) {
+            if (typeof name !== "string" || name === "then") return undefined;
+            return (input?: unknown) => call({ module, name, input });
           },
-        );
+          apply() {
+            throw new Error(
+              `« api.${module}(…) » n’existe pas. Une commande alfred s’écrit \`await api.alfred.${module}({ … })\`, une fonction de module \`await api.module.fonction({ … })\`.`,
+            );
+          },
+        });
       },
     },
   );
