@@ -111,6 +111,8 @@ qwentts-sys = { path = "crates/qwentts-sys" }
 # Compréhension des images : Qwen-VL par llama.cpp et libmtmd (crates/llamavl-sys).
 llamavl-sys = { path = "crates/llamavl-sys" }
 hound = "3.5"
+# Annulation d’écho des réunions (AEC3 de WebRTC, porté en Rust ; BSD-3-Clause).
+sonora = "=0.3.0"
 image = { version = "0.25", default-features = false, features = ["png", "webp", "ico"] }
 quick-xml = "0.42"
 # Modèles locaux (dictée, décisions, recherche par le sens) : téléchargés depuis huggingface.co par la bibliothèque de

@@ -25,6 +25,8 @@ const MIN_VOICED_FRAMES: usize = 300 / 30;
 pub struct Chunk {
     pub start: u64,
     pub end: u64,
+    /// Piste de l’enregistrement (`tracks.wav`) : 0 micro, 1 son du système. `None` : le son entier (import).
+    pub track: Option<usize>,
 }
 
 pub struct Chunker {
@@ -95,10 +97,15 @@ impl Chunker {
         None
     }
 
+    /// Début du morceau en cours, en échantillons : aucun morceau à venir ne commence avant.
+    pub fn open_since(&self) -> u64 {
+        self.start * FRAME as u64
+    }
+
     /// Termine le morceau aux `at` premières trames ; le reste ouvre le suivant. Rend le morceau s’il a de la voix.
     fn cut(&mut self, at: usize) -> Option<Chunk> {
         let voiced = self.voiced[..at].iter().filter(|v| **v).count();
-        let chunk = Chunk { start: self.start * FRAME as u64, end: (self.start + at as u64) * FRAME as u64 };
+        let chunk = Chunk { start: self.start * FRAME as u64, end: (self.start + at as u64) * FRAME as u64, track: None };
         self.start += at as u64;
         self.levels.drain(..at);
         self.voiced.drain(..at);

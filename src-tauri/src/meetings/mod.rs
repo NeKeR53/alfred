@@ -15,7 +15,9 @@ pub mod alfred;
 pub mod audio_file;
 pub mod capture;
 pub mod chunker;
+pub mod cutter;
 pub mod diarize;
+pub mod echo;
 pub mod live;
 pub mod providers;
 pub mod store;
@@ -160,44 +162,6 @@ pub fn audio_path(state: &AppState, id: &str) -> PathBuf {
     dir(state, id).join("audio.wav")
 }
 
-/// Le son où séparer les voix. Porte d’écho désactivée ([`capture::ECHO_GATE`]) : le son complet, `audio.wav`, et un
-/// `voices.wav` déjà écrit est ignoré. Sinon, `voices.wav` (sans l’écho des haut-parleurs) quand il existe. La
-/// transcription garde toujours le son complet.
-pub fn separation_path(state: &AppState, id: &str) -> PathBuf {
-    let voices = dir(state, id).join("voices.wav");
-    if capture::ECHO_GATE && voices.is_file() {
-        voices
-    } else {
-        audio_path(state, id)
-    }
-}
-
-/// Une réunion enregistrée avant `voices.wav` (ses pistes existent, pas son son des voix) : on le refait avec la
-/// porte d’écho de l’enregistrement, sur un fil bloquant, avant de séparer les voix. En cas d’échec, la séparation
-/// lit le son de la réunion, comme avant.
-async fn rebuild_voices(state: &Arc<AppState>, id: &str) {
-    let folder = dir(state, id);
-    let (tracks, voices) = (folder.join("tracks.wav"), folder.join("voices.wav"));
-    if !capture::ECHO_GATE || voices.is_file() || !tracks.is_file() {
-        return;
-    }
-    let started = Instant::now();
-    let (from, to) = (tracks.clone(), voices.clone());
-    let result = tokio::task::spawn_blocking(move || audio_file::rebuild_voices(&from, &to)).await.unwrap_or_else(|_| Err("calcul interrompu".into()));
-    let line = match result {
-        Ok((blocks, gated)) => format!(
-            "Son des voix refait depuis tracks.wav en {:.1} s : écho retiré sur {gated} blocs de 10 ms sur {blocks} ({:.1} %)",
-            started.elapsed().as_secs_f64(),
-            if blocks == 0 { 0.0 } else { gated as f64 * 100.0 / blocks as f64 }
-        ),
-        Err(error) => {
-            log::warn!("Réunion {id} : {error}, séparation sur le son complet");
-            format!("{error} : la séparation lit audio.wav")
-        }
-    };
-    diarize::journal(&folder, &line);
-}
-
 fn valid_id(id: &str) -> AppResult<()> {
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         return Err(store::not_found());
@@ -278,9 +242,17 @@ impl Drop for Owned {
     }
 }
 
+/// Le son d’un morceau : sa piste pour un enregistrement, le son entier pour un import.
+fn read_track(folder: &Path, track: Option<usize>, start: u64, end: u64) -> Result<Vec<f32>, String> {
+    match track {
+        Some(track) => audio_file::read_channel(&folder.join("tracks.wav"), track, start, end),
+        None => audio_file::read_range(&folder.join("audio.wav"), start, end),
+    }
+}
+
 /// Transcrit les morceaux au fur et à mesure qu’ils arrivent, dans l’ordre. Rend quand le canal se ferme.
 async fn transcribe_chunks(state: Arc<AppState>, id: String, transcriber: AppResult<Arc<dyn Transcriber>>, mut chunks: mpsc::UnboundedReceiver<Item>) {
-    let wav = audio_path(&state, &id);
+    let folder = dir(&state, &id);
     let transcriber = match transcriber {
         Ok(transcriber) => Some(transcriber),
         Err(error) => {
@@ -302,8 +274,8 @@ async fn transcribe_chunks(state: Arc<AppState>, id: String, transcriber: AppRes
             }
         };
         let Some(transcriber) = transcriber.as_ref() else { continue };
-        let path = wav.clone();
-        let samples = match tokio::task::spawn_blocking(move || audio_file::read_range(&path, chunk.start, chunk.end)).await {
+        let path = folder.clone();
+        let samples = match tokio::task::spawn_blocking(move || read_track(&path, chunk.track, chunk.start, chunk.end)).await {
             Ok(Ok(samples)) => samples,
             _ => continue,
         };
@@ -311,7 +283,11 @@ async fn transcribe_chunks(state: Arc<AppState>, id: String, transcriber: AppRes
             Ok(text) if chunker::is_hallucination(&text) => {}
             Ok(text) => {
                 let (start_ms, end_ms) = (chunk.start * 1000 / SAMPLE_RATE, chunk.end * 1000 / SAMPLE_RATE);
-                let added = db(&state).and_then(|db| store::add_segment(&db, &id, start_ms, end_ms, &text));
+                let added = db(&state).and_then(|db| {
+                    let idx = store::add_segment(&db, &id, start_ms, end_ms, &text)?;
+                    store::set_segment_track(&db, &id, idx, chunk.track)?;
+                    Ok(idx)
+                });
                 if let Ok(idx) = added {
                     live::emit(&state, SEGMENT, json!({ "id": id, "segment": { "idx": idx, "startMs": start_ms, "endMs": end_ms, "text": text, "speaker": null } }));
                 }
@@ -375,8 +351,7 @@ fn tell_ready(state: &Arc<AppState>, id: &str, open: Option<String>) {
 }
 
 async fn run_diarization(state: &Arc<AppState>, id: &str, language: &str, live: Option<diarize::Live>) -> AppResult<()> {
-    rebuild_voices(state, id).await;
-    let wav = separation_path(state, id);
+    let wav = audio_path(state, id);
     if audio_file::samples(&wav) < SAMPLE_RATE * 2 {
         diarize::release();
         return Ok(());
@@ -422,7 +397,7 @@ async fn split_and_apply(
     transcriber: impl std::future::Future<Output = AppResult<Arc<dyn Transcriber>>>,
     names: Names,
 ) -> AppResult<()> {
-    let plan = split_plan(&*db(state)?, id, &diarization.turns)?;
+    let plan = split_plan(&*db(state)?, id, &diarization)?;
     if !plan.is_empty() {
         match transcriber.await {
             Ok(transcriber) => split_at_speaker_changes(state, id, plan, transcriber.as_ref()).await,
@@ -434,26 +409,30 @@ async fn split_and_apply(
     tokio::task::spawn_blocking(move || apply_diarization(&state, &id, &diarization, names, true)).await.map_err(|_| AppError::new("Séparation des voix interrompue."))?
 }
 
-/// Les passages à couper : `(numéro, morceaux (début, fin) en ms)`.
-type SplitPlan = Vec<(i64, Vec<(u64, u64)>)>;
+/// Les passages à couper : `(numéro, piste, morceaux (début, fin) en ms)`.
+type SplitPlan = Vec<(i64, Option<usize>, Vec<(u64, u64)>)>;
+
+/// Les pistes d’un passage : le son entier, le micro, le son du système.
+const TRACKS: [Option<usize>; 3] = [None, Some(diarize::MIC), Some(diarize::SYSTEM)];
 
 /// Les passages à couper, du dernier au premier (une coupe renumérote ceux qui suivent).
-fn split_plan(db: &rusqlite::Connection, id: &str, turns: &[providers::Turn]) -> AppResult<SplitPlan> {
+fn split_plan(db: &rusqlite::Connection, id: &str, diarization: &Diarization) -> AppResult<SplitPlan> {
+    let turns = TRACKS.map(|track| diarization.turns_on(track));
     let mut plan: SplitPlan = store::segment_spans(db, id)?
         .into_iter()
-        .filter_map(|(idx, start, end)| {
-            let pieces = diarize::cluster::pieces(turns, start as f64 / 1000.0, end as f64 / 1000.0, diarize::cluster::MIN_SPLIT_SPEECH);
+        .filter_map(|store::Span { idx, start, end, track }| {
+            let pieces = diarize::cluster::pieces(&turns[track.map_or(0, |t| t + 1)], start as f64 / 1000.0, end as f64 / 1000.0, diarize::cluster::MIN_SPLIT_SPEECH);
             let ms: Vec<(u64, u64)> = pieces.iter().map(|(a, b, _)| ((a * 1000.0).round() as u64, (b * 1000.0).round() as u64)).collect();
             (ms.len() > 1).then(|| {
                 // Les bornes extrêmes restent celles du passage, au milliseconde près.
                 let mut ms = ms;
                 ms[0].0 = start;
                 ms.last_mut().expect("deux morceaux").1 = end;
-                (idx, ms)
+                (idx, track, ms)
             })
         })
         .collect();
-    plan.sort_by_key(|(idx, _)| std::cmp::Reverse(*idx));
+    plan.sort_by_key(|(idx, ..)| std::cmp::Reverse(*idx));
     Ok(plan)
 }
 
@@ -462,13 +441,13 @@ fn split_plan(db: &rusqlite::Connection, id: &str, turns: &[providers::Turn]) ->
 /// son, et le passage est remplacé par ses morceaux. Si un morceau ne se transcrit pas, le passage reste entier :
 /// aucun texte n’est perdu. Un morceau qui ne rend aucun texte rejoint le morceau voisin.
 async fn split_at_speaker_changes(state: &Arc<AppState>, id: &str, plan: SplitPlan, transcriber: &dyn Transcriber) {
-    let wav = audio_path(state, id);
+    let folder = dir(state, id);
     let mut split = 0;
-    'passages: for (idx, pieces) in plan {
+    'passages: for (idx, track, pieces) in plan {
         let mut parts: Vec<(u64, u64, String)> = Vec::with_capacity(pieces.len());
         for (start, end) in pieces {
-            let path = wav.clone();
-            let samples = match tokio::task::spawn_blocking(move || audio_file::read_range(&path, start * SAMPLE_RATE / 1000, end * SAMPLE_RATE / 1000)).await {
+            let path = folder.clone();
+            let samples = match tokio::task::spawn_blocking(move || read_track(&path, track, start * SAMPLE_RATE / 1000, end * SAMPLE_RATE / 1000)).await {
                 Ok(Ok(samples)) => samples,
                 _ => continue 'passages,
             };
@@ -527,9 +506,14 @@ pub fn apply_diarization(state: &AppState, id: &str, diarization: &Diarization, 
     // Le verrou de la base est tenu de la lecture des noms à l’écriture : un nom donné pendant ce temps n’est pas perdu.
     let mut db = db(state)?;
     let spans = store::segment_spans(&db, id)?;
+    // Un passage du micro ne va qu’à une voix du micro, un passage de la visio qu’à une voix de la visio.
+    let turns = TRACKS.map(|track| diarization.turns_on(track));
     let assignments: Vec<(i64, Option<i64>)> = spans
         .iter()
-        .map(|(idx, start, end)| (*idx, diarize::cluster::speaker_of(&diarization.turns, *start as f64 / 1000.0, *end as f64 / 1000.0).map(|s| s as i64)))
+        .map(|span| {
+            let turns = &turns[span.track.map_or(0, |t| t + 1)];
+            (span.idx, diarization.speaker_of(turns, span.track, span.start as f64 / 1000.0, span.end as f64 / 1000.0).map(|s| s as i64))
+        })
         .collect();
     let count = diarization.turns.iter().map(|t| t.speaker + 1).max().unwrap_or(0).max(diarization.embeddings.len());
     let mut speech = vec![0u64; count];
@@ -737,10 +721,7 @@ async fn local_diarization(state: &Arc<AppState>) -> bool {
 /// la réunion (`changed` avec `speakers`) ; un locuteur sans nom est une voix à nommer. Rend la séparation à l’arrêt ;
 /// `None` après une panne, et la séparation finale reprend alors tout le son.
 async fn diarize_live(state: Arc<AppState>, id: String, stop: Arc<AtomicBool>) -> Option<diarize::Live> {
-    // `voices.wav` (porte d’écho active seulement) : l’enregistreur l’écrit toujours, mais il peut ne pas encore
-    // exister à cet instant.
-    let wav = if capture::ECHO_GATE { dir(&state, &id).join("voices.wav") } else { audio_path(&state, &id) };
-    let mut live = diarize::Live::new(state.clone(), wav);
+    let mut live = diarize::Live::new(state.clone(), audio_path(&state, &id));
     loop {
         let wake = Instant::now() + LIVE_EVERY;
         while Instant::now() < wake {
@@ -939,6 +920,11 @@ fn after_recording(
     })
 }
 
+/// Les deux pistes, entrelacées : micro à gauche, son du système à droite.
+fn write_tracks(tracks: &mut audio_file::Writer, mic: &[f32], system: &[f32]) -> Result<(), hound::Error> {
+    mic.iter().zip(system).try_for_each(|(mic, system)| tracks.write_sample(audio_file::to_i16(*mic)).and_then(|()| tracks.write_sample(audio_file::to_i16(*system))))
+}
+
 /// La boucle d’enregistrement : toutes les 100 ms, mélange, écrit et découpe. Rend à l’arrêt.
 fn record(
     state: &AppState,
@@ -951,10 +937,10 @@ fn record(
 ) -> Result<(), String> {
     let mut mix = audio_file::create(&audio_path(state, id), 1)?;
     let mut tracks = audio_file::create(&dir(state, id).join("tracks.wav"), 2)?;
-    let mut voices = if capture::ECHO_GATE { Some(audio_file::create(&dir(state, id).join("voices.wav"), 1)?) } else { None };
-    let mut gate = capture::EchoGate::default();
-    let mut gated_out = Vec::new();
-    let mut chunker = Chunker::new();
+    // Le micro sans l’écho des haut-parleurs, et le son du système au même instant, un peu en retard sur le mélange.
+    let mut echo = echo::Echo::default();
+    let (mut clean, mut far) = (Vec::new(), Vec::new());
+    let mut cutter = cutter::Cutter::default();
     let mut total = 0u64;
     let mut last_flush = Instant::now();
     let mut last_reported_error = 0;
@@ -999,26 +985,21 @@ fn record(
             crate::pill::activities::meeting_mic(state, id, heard);
         }
         // AP-13 : coupe demandée par la pastille, et silence à la place de la voix d’Alfred.
-        control.tick(&mut chunker, total, &mut mic, &mut other, &mut |item| {
+        control.tick(&mut cutter, total, &mut mic, &mut other, &mut |item| {
             let _ = chunks.send(item);
         });
         let mixed = capture::mix(&mic, &other);
-        gated_out.clear();
-        if voices.is_some() {
-            gate.push(&mic, &other, &mixed, &mut gated_out);
+        clean.clear();
+        far.clear();
+        echo.push(&mic, &other, &mut clean, &mut far);
+        if cutter.waiting() {
+            echo.hurry(&mut clean, &mut far);
         }
         let mut write = || -> Result<(), hound::Error> {
-            if let Some(voices) = voices.as_mut() {
-                for sample in &gated_out {
-                    voices.write_sample(audio_file::to_i16(*sample))?;
-                }
-            }
-            for (i, sample) in mixed.iter().enumerate() {
+            for sample in &mixed {
                 mix.write_sample(audio_file::to_i16(*sample))?;
-                tracks.write_sample(audio_file::to_i16(mic[i]))?;
-                tracks.write_sample(audio_file::to_i16(other[i]))?;
             }
-            Ok(())
+            write_tracks(&mut tracks, &clean, &far)
         };
         if let Err(error) = write() {
             break Err(format!("écriture du son impossible : {error}"));
@@ -1027,16 +1008,16 @@ fn record(
         if system.is_some() && capture::rms(&other) < 1e-6 {
             silent_system += mixed.len() as u64;
         }
-        let done = chunker.push(&mixed);
+        let done = cutter.push(&clean, &far);
         if !done.is_empty() || last_flush.elapsed() > Duration::from_secs(5) {
             // Le morceau doit être sur le disque avant que la transcription le relise.
-            if let Err(error) = mix.flush().and_then(|()| tracks.flush()).and_then(|()| voices.as_mut().map_or(Ok(()), |v| v.flush())) {
+            if let Err(error) = mix.flush().and_then(|()| tracks.flush()) {
                 break Err(format!("écriture du son impossible : {error}"));
             }
             last_flush = Instant::now();
         }
-        for chunk in done {
-            let _ = chunks.send(chunk.into());
+        for item in done {
+            let _ = chunks.send(item);
         }
         live::emit(state, LEVEL, json!({ "id": id, "mic": capture::rms(&mic), "system": capture::rms(&other), "elapsedMs": total * 1000 / SAMPLE_RATE }));
         let errors = opened.errors.lock().map(|errors| errors.clone()).unwrap_or_default();
@@ -1049,18 +1030,15 @@ fn record(
         }
     };
     opened.stop();
-    let voices_done: Result<(), hound::Error> = match voices {
-        Some(mut voices) => {
-            gated_out.clear();
-            gate.finish(&mut gated_out);
-            gated_out.iter().try_for_each(|sample| voices.write_sample(audio_file::to_i16(*sample))).and_then(|()| voices.finalize())
-        }
-        None => Ok(()),
-    };
-    let last = chunker.finish();
-    let finalized = voices_done.and_then(|()| mix.finalize()).and_then(|()| tracks.finalize()).map_err(|error| format!("écriture du son impossible : {error}"));
-    if let Some(chunk) = last {
-        let _ = chunks.send(chunk.into());
+    clean.clear();
+    far.clear();
+    echo.finish(&mut clean, &mut far);
+    let written = write_tracks(&mut tracks, &clean, &far);
+    let mut last = cutter.push(&clean, &far);
+    last.extend(cutter.finish());
+    let finalized = written.and_then(|()| mix.finalize()).and_then(|()| tracks.finalize()).map_err(|error| format!("écriture du son impossible : {error}"));
+    for item in last {
+        let _ = chunks.send(item);
     }
     control.finish(total, &mut |item| {
         let _ = chunks.send(item);
@@ -1074,16 +1052,11 @@ fn record(
             "Enregistrement : {:.0} s, son du système {}, {}. {}",
             total as f64 / SAMPLE_RATE as f64,
             if system.is_some() { "enregistré" } else { "absent" },
-            if capture::ECHO_GATE {
-                format!(
-                    "écho retiré sur {} blocs de 10 ms sur {} ({:.1} %)",
-                    gate.gated,
-                    gate.blocks,
-                    if gate.blocks == 0 { 0.0 } else { gate.gated as f64 * 100.0 / gate.blocks as f64 }
-                )
-            } else {
-                "porte d’écho désactivée".to_string()
-            },
+            format_args!(
+                "écho des haut-parleurs reconnu pendant {:.1} % du temps, micro réduit à cet écho pendant {:.1} %",
+                echo.on_speakers as f64 * 100.0 / echo.total.max(1) as f64,
+                echo.muted as f64 * 100.0 / echo.total.max(1) as f64
+            ),
             diarize::track_levels(&audio_file::read_energies(&dir(state, id).join("tracks.wav"), 0, diarize::FRAME_SAMPLES).unwrap_or_default())
         ),
     );

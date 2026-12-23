@@ -250,7 +250,7 @@ pub fn worker_main(args: Vec<std::ffi::OsString>) -> i32 {
 /// Une voix vient du micro quand son énergie y est au moins `SOURCE_RATIO` fois celle du son du système sur les images
 /// où elle parle (et l’inverse pour le son du système) ; entre les deux, sa source reste inconnue.
 pub const SOURCE_RATIO: f32 = 4.0;
-/// Le marquage micro / son du système est désactivé : comme la porte d’écho ([`super::capture::ECHO_GATE`]), il compare
+/// Le marquage micro / son du système est désactivé : il compare
 /// des niveaux sans tenir compte du bruit de fond de chaque piste, que le son du système a presque toujours sous
 /// Windows. Désactivé, toutes les sources restent inconnues et le regroupement ne sépare rien d’office. À reprendre
 /// avec le plancher de bruit de chaque piste ([`track_levels`] le mesure dans le journal).
@@ -436,8 +436,6 @@ fn by_source(sources: &[Source]) -> String {
 /// Une séparation complète, avec ce qu’il faut pour le journal de la réunion.
 pub struct Separation {
     pub diarization: Diarization,
-    /// Source de chaque locuteur final.
-    pub sources: Vec<Source>,
     pub locals: usize,
     pub embeddings: usize,
     /// Groupes avant la fusion des groupes proches.
@@ -449,7 +447,7 @@ pub fn separate(locals: Vec<LocalSpeaker>, duration: f64, max_groups: Option<usi
     let total = locals.len();
     let with: Vec<usize> = (0..locals.len()).filter(|&i| locals[i].embedding.is_some()).collect();
     if with.is_empty() {
-        return Separation { diarization: Diarization::default(), sources: Vec::new(), locals: total, embeddings: 0, groups_before: 0 };
+        return Separation { diarization: Diarization::default(), locals: total, embeddings: 0, groups_before: 0 };
     }
     let embeddings: Vec<Vec<f32>> = with.iter().map(|&i| locals[i].embedding.clone().unwrap_or_default()).collect();
     let real = cluster::real_speech(&locals);
@@ -475,8 +473,7 @@ pub fn separate(locals: Vec<LocalSpeaker>, duration: f64, max_groups: Option<usi
         turn.speaker = order.iter().position(|s| *s == turn.speaker).unwrap_or(0);
     }
     Separation {
-        diarization: Diarization { turns, embeddings: order.iter().map(|&s| centroids[s].clone()).collect() },
-        sources: order.iter().map(|&s| kinds[s]).collect(),
+        diarization: Diarization { turns, embeddings: order.iter().map(|&s| centroids[s].clone()).collect(), sources: order.iter().map(|&s| kinds[s]).collect() },
         locals: total,
         embeddings: with.len(),
         groups_before,
@@ -515,7 +512,7 @@ fn journal_separation(dir: &Path, what: &str, separation: &Separation, max_group
         }
     }
     let speakers: Vec<String> = (0..count)
-        .map(|s| format!("locuteur {} : {:.1} s, {}", s + 1, speech[s], separation.sources.get(s).copied().unwrap_or_default().label()))
+        .map(|s| format!("locuteur {} : {:.1} s, {}", s + 1, speech[s], separation.diarization.sources.get(s).copied().unwrap_or_default().label()))
         .collect();
     journal(
         dir,
@@ -527,7 +524,7 @@ fn journal_separation(dir: &Path, what: &str, separation: &Separation, max_group
             max_groups.map_or("inconnu".to_string(), |m| m.to_string()),
             elapsed.as_secs_f64(),
             tracks.describe(),
-            by_source(&separation.sources),
+            by_source(&separation.diarization.sources),
             speakers.join(" ; "),
             similarities(&separation.diarization.embeddings)
         ),
@@ -1016,12 +1013,12 @@ mod tests {
         let separation = separate(locals, duration, None);
         // Deux voix au micro (la personne au micro et une personne de la salle), une dans la visio ; l’écho ne fait
         // pas de voix de plus.
-        let mut sources = separation.sources.clone();
+        let mut sources = separation.diarization.sources.clone();
         sources.sort_by_key(|s| *s as usize);
         assert_eq!(sources, vec![Source::Mic, Source::Mic, Source::System]);
         // Le nombre de participants reste global : deux, et jamais le micro avec la visio.
         let capped = separate(all_windows(&mut fake_worker(true, &mut Vec::new()), wav, true, upper, duration, &|_| {}).unwrap().0, duration, Some(2));
-        let mut capped_sources = capped.sources.clone();
+        let mut capped_sources = capped.diarization.sources.clone();
         capped_sources.sort_by_key(|s| *s as usize);
         assert_eq!(capped_sources, vec![Source::Mic, Source::System]);
     }

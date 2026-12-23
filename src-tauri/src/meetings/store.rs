@@ -35,6 +35,11 @@ pub fn migrate(db: &Connection) -> AppResult<()> {
     if !has_people {
         db.execute_batch("ALTER TABLE meetings ADD COLUMN people TEXT")?;
     }
+    // Piste d’où vient un passage (0 micro, 1 son du système ; NULL : le son entier). Ajouté aux bases d’avant.
+    let has_track: bool = db.query_row("SELECT COUNT(*) FROM pragma_table_info('meeting_segments') WHERE name = 'track'", [], |row| row.get::<_, i64>(0))? > 0;
+    if !has_track {
+        db.execute_batch("ALTER TABLE meeting_segments ADD COLUMN track INTEGER")?;
+    }
     // D’où vient l’empreinte d’une voix enregistrée : la réunion et le locuteur nommés en dernier. Ajouté aux bases
     // d’avant (NULL : inconnu).
     let has_source: bool =
@@ -182,14 +187,30 @@ pub fn segments(db: &Connection, meeting: &str) -> AppResult<Vec<Value>> {
     Ok(rows)
 }
 
+/// Note la piste d’où vient un passage.
+pub fn set_segment_track(db: &Connection, meeting: &str, idx: i64, track: Option<usize>) -> AppResult<()> {
+    db.execute("UPDATE meeting_segments SET track = ?3 WHERE meeting = ?1 AND idx = ?2", params![meeting, idx, track.map(|t| t as i64)])?;
+    Ok(())
+}
+
+/// Un passage à attribuer : son numéro, ses bornes en ms et sa piste.
+pub struct Span {
+    pub idx: i64,
+    pub start: u64,
+    pub end: u64,
+    pub track: Option<usize>,
+}
+
 /// Bornes des segments, pour leur attribuer un locuteur. Les passages d’Alfred (AP-13) n’en font pas partie : ils
 /// gardent son nom.
-pub fn segment_spans(db: &Connection, meeting: &str) -> AppResult<Vec<(i64, u64, u64)>> {
+pub fn segment_spans(db: &Connection, meeting: &str) -> AppResult<Vec<Span>> {
     let mut statement = db.prepare(
-        "SELECT idx, start_ms, end_ms FROM meeting_segments WHERE meeting = ?1 AND (speaker IS NULL OR speaker >= 0) ORDER BY idx",
+        "SELECT idx, start_ms, end_ms, track FROM meeting_segments WHERE meeting = ?1 AND (speaker IS NULL OR speaker >= 0) ORDER BY idx",
     )?;
     let rows = statement
-        .query_map(params![meeting], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)? as u64, row.get::<_, i64>(2)? as u64)))?
+        .query_map(params![meeting], |row| {
+            Ok(Span { idx: row.get(0)?, start: row.get::<_, i64>(1)? as u64, end: row.get::<_, i64>(2)? as u64, track: row.get::<_, Option<i64>>(3)?.map(|t| t as usize) })
+        })?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
 }
@@ -202,10 +223,10 @@ pub fn split_segment(db: &mut Connection, meeting: &str, idx: i64, parts: &[(u64
     }
     let shift = parts.len() as i64 - 1;
     let tx = db.transaction()?;
-    let speaker: Option<Option<i64>> = tx
-        .query_row("SELECT speaker FROM meeting_segments WHERE meeting = ?1 AND idx = ?2", params![meeting, idx], |row| row.get(0))
+    let kept: Option<(Option<i64>, Option<i64>)> = tx
+        .query_row("SELECT speaker, track FROM meeting_segments WHERE meeting = ?1 AND idx = ?2", params![meeting, idx], |row| Ok((row.get(0)?, row.get(1)?)))
         .optional()?;
-    let Some(speaker) = speaker else { return Err(AppError::new("Ce passage n’existe plus.")) };
+    let Some((speaker, track)) = kept else { return Err(AppError::new("Ce passage n’existe plus.")) };
     // En deux temps, par des numéros négatifs : la clé (réunion, numéro) reste unique à chaque ligne modifiée.
     tx.execute("UPDATE meeting_segments SET idx = -(idx + ?3) - 1 WHERE meeting = ?1 AND idx > ?2", params![meeting, idx, shift])?;
     tx.execute("UPDATE meeting_segments SET idx = -idx - 1 WHERE meeting = ?1 AND idx < 0", params![meeting])?;
@@ -218,8 +239,8 @@ pub fn split_segment(db: &mut Connection, meeting: &str, idx: i64, parts: &[(u64
     for (i, (start, end, text)) in parts.iter().enumerate() {
         let at = idx + i as i64;
         tx.execute(
-            "INSERT INTO meeting_segments (meeting, idx, start_ms, end_ms, text, speaker) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![meeting, at, *start as i64, *end as i64, text, speaker],
+            "INSERT INTO meeting_segments (meeting, idx, start_ms, end_ms, text, speaker, track) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![meeting, at, *start as i64, *end as i64, text, speaker, track],
         )?;
         tx.execute("INSERT INTO meeting_search (meeting, kind, ref, text) VALUES (?1, 'segment', ?2, ?3)", params![meeting, at, text])?;
     }

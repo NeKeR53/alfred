@@ -9,7 +9,8 @@
 //!
 //! Les deux flux ont chacun leur horloge : le micro donne la cadence, le son du système est pris à la même longueur
 //! (complété de silence s’il manque, son retard au-delà d’une seconde est abandonné). Le mélange part dans le WAV de
-//! la réunion ; les deux pistes séparées dans un second WAV (gauche : micro, droite : système).
+//! la réunion ; les deux pistes séparées dans un second WAV (gauche : micro sans l’écho des haut-parleurs, voir
+//! [`super::echo`] ; droite : système).
 
 use std::collections::VecDeque;
 use std::sync::mpsc as std_mpsc;
@@ -27,6 +28,12 @@ const START_TIMEOUT: Duration = Duration::from_secs(8);
 const RETRY_EVERY: Duration = Duration::from_secs(5);
 /// Retard toléré du son du système sur le micro.
 const MAX_SYSTEM_BACKLOG: usize = SAMPLE_RATE as usize;
+
+/// Retard normal, dû aux morceaux que rend chaque flux. Au-delà, le son du système rattrape le micro : l’annuleur d’écho
+/// ([`super::echo`]) a besoin des deux au même instant.
+const SYSTEM_JITTER: usize = SAMPLE_RATE as usize * 15 / 100;
+/// Ce qu’un rattrapage retire : 10 ms.
+const CATCH_UP: usize = SAMPLE_RATE as usize / 100;
 
 /// File d’échantillons 16 kHz mono remplie par le thread audio d’un flux.
 pub type Queue = Arc<Mutex<VecDeque<f32>>>;
@@ -288,6 +295,9 @@ pub fn drain(mic: &Queue, system: Option<&Queue>) -> (Vec<f32>, Vec<f32>) {
     let mut other = vec![0.0; mic.len()];
     if let Some(system) = system {
         if let Ok(mut queue) = system.lock() {
+            if !mic.is_empty() && queue.len() > mic.len() + SYSTEM_JITTER {
+                drop_quietest(&mut queue);
+            }
             let excess = queue.len().saturating_sub(mic.len() + MAX_SYSTEM_BACKLOG);
             queue.drain(..excess);
             let take = queue.len().min(mic.len());
@@ -297,6 +307,15 @@ pub fn drain(mic: &Queue, system: Option<&Queue>) -> (Vec<f32>, Vec<f32>) {
         }
     }
     (mic, other)
+}
+
+/// Retire de la file ses 10 ms les plus calmes : un silence entre deux mots, jamais le milieu d’un mot si un silence existe.
+fn drop_quietest(queue: &mut VecDeque<f32>) {
+    let samples = queue.make_contiguous();
+    let quietest = samples.chunks_exact(CATCH_UP).map(rms).enumerate().min_by(|a, b| a.1.total_cmp(&b.1)).map(|(at, _)| at * CATCH_UP);
+    if let Some(at) = quietest {
+        queue.drain(at..at + CATCH_UP);
+    }
 }
 
 /// Micro perdu : le son du système donne la cadence, le micro est un silence. Rend (micro, système).
@@ -310,79 +329,6 @@ pub fn mix(mic: &[f32], system: &[f32]) -> Vec<f32> {
     mic.iter().zip(system).map(|(a, b)| (a + b).clamp(-1.0, 1.0)).collect()
 }
 
-/// La porte d’écho est désactivée : sous Windows, le son du système (loopback) n’est presque jamais muet (souffle,
-/// bruit de confort de la visio, autres applications), il dépassait `ECHO_LEVEL` en continu, et la porte remplaçait
-/// alors la voix du micro par ce bruit : la séparation ne trouvait plus aucune voix. À reprendre : plancher de bruit
-/// de chaque piste, et écho reconnu par la corrélation du micro avec le son du système, pas par le seul niveau.
-/// Désactivée, `voices.wav` n’est ni écrit ni refait, et la séparation lit le son complet (`audio.wav`).
-pub const ECHO_GATE: bool = false;
-/// Niveau (RMS) au-dessus duquel le son du système est actif : quelqu’un parle dans la visio.
-pub const ECHO_LEVEL: f32 = 0.005;
-/// Sans casque, la voix de la visio sort des haut-parleurs et revient dans le micro, en retard et colorée : le mélange
-/// contient alors chaque voix distante deux fois, et la séparation en fait autant de voix de plus. Quand le son du
-/// système est actif et que le micro n’est pas au moins `ECHO_RATIO` fois plus fort, le micro n’est que cet écho : le
-/// son des voix ne garde que le son du système. Plus fort, c’est l’utilisateur qui parle par-dessus : on garde tout.
-pub const ECHO_RATIO: f32 = 2.0;
-/// Blocs de la porte d’écho : 10 ms à 16 kHz.
-pub const ECHO_BLOCK: usize = 160;
-
-/// Le son des voix pour la séparation (`voices.wav`), bloc de 10 ms par bloc : le son du système seul là où le micro
-/// n’est que son écho, le mélange ailleurs. Rend le nombre de blocs et celui des blocs où l’écho a été retiré.
-pub fn echo_gate(mic: &[f32], system: &[f32], mixed: &[f32], out: &mut Vec<f32>) -> (u64, u64) {
-    let (mut blocks, mut gated) = (0, 0);
-    for ((mic, system), mixed) in mic.chunks(ECHO_BLOCK).zip(system.chunks(ECHO_BLOCK)).zip(mixed.chunks(ECHO_BLOCK)) {
-        blocks += 1;
-        let level = rms(system);
-        if level > ECHO_LEVEL && rms(mic) < ECHO_RATIO * level {
-            gated += 1;
-            out.extend_from_slice(system);
-        } else {
-            out.extend_from_slice(mixed);
-        }
-    }
-    (blocks, gated)
-}
-
-/// La porte d’écho au fil de l’eau : les blocs de 10 ms sont comptés depuis le début du son, quelle que soit la
-/// taille des morceaux reçus (le reste attend le morceau suivant). Pendant l’enregistrement comme en refaisant
-/// `voices.wav` depuis `tracks.wav`, les mêmes blocs prennent donc les mêmes décisions.
-#[derive(Default)]
-pub struct EchoGate {
-    mic: Vec<f32>,
-    system: Vec<f32>,
-    mixed: Vec<f32>,
-    pub blocks: u64,
-    pub gated: u64,
-}
-
-impl EchoGate {
-    /// Ajoute un morceau ; écrit dans `out` le son des blocs complets.
-    pub fn push(&mut self, mic: &[f32], system: &[f32], mixed: &[f32], out: &mut Vec<f32>) {
-        self.mic.extend_from_slice(mic);
-        self.system.extend_from_slice(system);
-        self.mixed.extend_from_slice(mixed);
-        let ready = self.mixed.len() / ECHO_BLOCK * ECHO_BLOCK;
-        self.drain(ready, out);
-    }
-
-    /// Fin du son : le dernier bloc, incomplet.
-    pub fn finish(&mut self, out: &mut Vec<f32>) {
-        self.drain(self.mixed.len(), out);
-    }
-
-    fn drain(&mut self, count: usize, out: &mut Vec<f32>) {
-        if count == 0 {
-            return;
-        }
-        let (blocks, gated) = echo_gate(&self.mic[..count], &self.system[..count], &self.mixed[..count], out);
-        self.blocks += blocks;
-        self.gated += gated;
-        self.mic.drain(..count);
-        self.system.drain(..count);
-        self.mixed.drain(..count);
-    }
-}
-
 pub fn rms(samples: &[f32]) -> f32 {
     if samples.is_empty() {
         return 0.0;
@@ -393,32 +339,6 @@ pub fn rms(samples: &[f32]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn wave(amplitude: f32, step: f32) -> Vec<f32> {
-        (0..ECHO_BLOCK * 3).map(|i| amplitude * (i as f32 * step).sin()).collect()
-    }
-
-    #[test]
-    fn the_echo_gate_keeps_the_system_alone_when_the_microphone_only_hears_the_speakers() {
-        let remote = wave(0.2, 0.05);
-        // L’écho : la voix distante, plus faible et décalée, dans le micro.
-        let echo: Vec<f32> = remote.iter().map(|s| s * 0.4).rev().collect();
-        let mut out = Vec::new();
-        assert_eq!(echo_gate(&echo, &remote, &mix(&echo, &remote), &mut out), (3, 3));
-        assert_eq!(out, remote);
-        // L’utilisateur seul : le micro tel quel.
-        let local = wave(0.3, 0.03);
-        let silent = vec![0.0; local.len()];
-        out.clear();
-        assert_eq!(echo_gate(&local, &silent, &mix(&local, &silent), &mut out), (3, 0));
-        assert_eq!(out, local);
-        // Les deux forts (l’utilisateur parle par-dessus la visio) : le mélange.
-        let loud = wave(0.6, 0.03);
-        let mixed = mix(&loud, &remote);
-        out.clear();
-        assert_eq!(echo_gate(&loud, &remote, &mixed, &mut out), (3, 0));
-        assert_eq!(out, mixed);
-    }
 
     #[test]
     fn the_microphone_sets_the_pace_and_system_backlog_is_bounded() {
@@ -438,5 +358,25 @@ mod tests {
         assert_eq!(system.lock().unwrap().len(), MAX_SYSTEM_BACKLOG);
         let mixed = mix(&a, &b);
         assert!((mixed[0] - 0.3).abs() < 1e-6);
+    }
+
+    /// Un retard du son du système se rattrape sur les silences : les mots restent entiers.
+    #[test]
+    fn a_late_system_sound_catches_up_on_silences_only() {
+        let (mic, system) = (Queue::default(), Queue::default());
+        // 0,5 s de retard, puis 200 ms de voix et 100 ms de silence, en boucle.
+        let sound = |from: usize, count: usize| (from..from + count).map(|i| if i % 4_800 < 3_200 { 0.2 } else { 0.0 });
+        system.lock().unwrap().extend(sound(0, 8_000));
+        let (mut at, mut voice) = (8_000, 0);
+        for _ in 0..60 {
+            mic.lock().unwrap().extend([0.1f32; 1_600]);
+            system.lock().unwrap().extend(sound(at, 1_600));
+            at += 1_600;
+            voice += drain(&mic, Some(&system)).1.iter().filter(|s| **s > 0.0).count();
+        }
+        let left = system.lock().unwrap();
+        assert!(left.len() <= SYSTEM_JITTER, "retard restant : {}", left.len());
+        voice += left.iter().filter(|s| **s > 0.0).count();
+        assert_eq!(voice, sound(0, at).filter(|s| *s > 0.0).count(), "aucune voix retirée");
     }
 }

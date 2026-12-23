@@ -29,6 +29,11 @@ pub enum Source {
 }
 
 impl Source {
+    /// La source d’une piste de `tracks.wav`.
+    pub fn of_track(track: usize) -> Source {
+        if track == super::MIC { Source::Mic } else { Source::System }
+    }
+
     /// Micro d’un côté, son du système de l’autre.
     pub fn conflicts(self, other: Source) -> bool {
         matches!((self, other), (Source::Mic, Source::System) | (Source::System, Source::Mic))
@@ -715,7 +720,7 @@ impl Tracker {
         let with: Vec<usize> = (0..self.locals.len()).filter(|&i| self.locals[i].embedding.is_some()).collect();
         self.last = Pass { embeddings: with.len(), tracked: self.centroids.len(), ..Pass::default() };
         if with.is_empty() {
-            return Diarization { turns: Vec::new(), embeddings: self.centroids.clone() };
+            return Diarization { turns: Vec::new(), embeddings: self.centroids.clone(), sources: self.kinds.clone() };
         }
         let embeddings: Vec<Vec<f32>> = with.iter().map(|&i| self.locals[i].embedding.clone().unwrap_or_default()).collect();
         let real = real_speech(&self.locals);
@@ -753,7 +758,7 @@ impl Tracker {
         for (&i, &label) in with.iter().zip(&self.labels) {
             labelled[i].1 = Some(label);
         }
-        Diarization { turns: turns(&labelled, self.centroids.len(), duration), embeddings: self.centroids.clone() }
+        Diarization { turns: turns(&labelled, self.centroids.len(), duration), embeddings: self.centroids.clone(), sources: self.kinds.clone() }
     }
 
     /// Le numéro stable de chaque groupe, un pour un : les paires groupe / locuteur suivi les plus proches d’abord,

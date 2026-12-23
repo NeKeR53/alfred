@@ -80,7 +80,7 @@ async fn a_missing_transcriber_is_told_not_hidden() {
     let id = "20261208-100000-aaaaaa";
     store::create(&db(&state).unwrap(), &store::NewMeeting { id, title: "Essai", source: "record", status: "recording", language: "fr", model: "large-v3-turbo" }).unwrap();
     let (sender, receiver) = mpsc::unbounded_channel();
-    sender.send(Chunk { start: 0, end: 16_000 }.into()).unwrap();
+    sender.send(Chunk { start: 0, end: 16_000, track: None }.into()).unwrap();
     drop(sender);
     transcribe_chunks(state.clone(), id.into(), Err(AppError::new("Le modèle Whisper large-v3-turbo n’est pas téléchargé.")), receiver).await;
     let meeting = store::get(&db(&state).unwrap(), id).unwrap();
@@ -154,6 +154,7 @@ async fn a_named_voice_is_recognized_in_the_next_meeting_and_can_be_forgotten() 
     let diarization = |a: Vec<f32>, b: Vec<f32>| Diarization {
         turns: vec![providers::Turn { start: 0.0, end: 4.0, speaker: 0 }, providers::Turn { start: 4.2, end: 9.0, speaker: 1 }],
         embeddings: vec![a, b],
+        ..Default::default()
     };
     apply_diarization(&state, first, &diarization(vec![1.0, 0.0, 0.1], vec![0.0, 1.0, 0.0]), Names::Fresh, true).unwrap();
     let meeting = get(&state, first).unwrap();
@@ -198,7 +199,7 @@ async fn the_final_print_replaces_the_live_one_and_an_older_meeting_does_not_ove
         std::fs::create_dir_all(dir(&state, id)).unwrap();
     }
     let turn = |start: f64, end: f64, speaker: usize| providers::Turn { start, end, speaker };
-    let two = |a: Vec<f32>, b: Vec<f32>| Diarization { turns: vec![turn(0.0, 5.0, 0), turn(5.0, 10.0, 1)], embeddings: vec![a, b] };
+    let two = |a: Vec<f32>, b: Vec<f32>| Diarization { turns: vec![turn(0.0, 5.0, 0), turn(5.0, 10.0, 1)], embeddings: vec![a, b], ..Default::default() };
     let stored = || store::voices(&db(&state).unwrap()).unwrap().remove(0);
     // En direct : Marie est nommée sur une empreinte prise tôt.
     let live = vec![0.8, 0.6, 0.0];
@@ -244,10 +245,10 @@ async fn a_voice_named_during_the_recording_keeps_its_name_and_a_known_voice_is_
     let turn = |start: f64, end: f64, speaker: usize| providers::Turn { start, end, speaker };
     // Marie est connue d’une réunion précédente.
     let marie = vec![0.0, 0.0, 1.0];
-    apply_diarization(&state, earlier, &Diarization { turns: vec![turn(0.0, 4.0, 0)], embeddings: vec![marie.clone()] }, Names::Fresh, true).unwrap();
+    apply_diarization(&state, earlier, &Diarization { turns: vec![turn(0.0, 4.0, 0)], embeddings: vec![marie.clone()], ..Default::default() }, Names::Fresh, true).unwrap();
     name_speaker(&state, earlier, 0, "Marie", true).unwrap();
     // Première passe : deux voix inconnues.
-    let first = Diarization { turns: vec![turn(0.0, 5.0, 0), turn(5.0, 10.0, 1)], embeddings: vec![vec![1.0, 0.0, 0.0], vec![0.0, 1.0, 0.0]] };
+    let first = Diarization { turns: vec![turn(0.0, 5.0, 0), turn(5.0, 10.0, 1)], embeddings: vec![vec![1.0, 0.0, 0.0], vec![0.0, 1.0, 0.0]], ..Default::default() };
     apply_diarization(&state, id, &first, Names::KeepNumbers, false).unwrap();
     let meeting = get(&state, id).unwrap();
     assert_eq!(meeting["speakers"][0]["named"], false);
@@ -258,6 +259,7 @@ async fn a_voice_named_during_the_recording_keeps_its_name_and_a_known_voice_is_
     let second = Diarization {
         turns: vec![turn(0.0, 5.0, 0), turn(5.0, 10.0, 1), turn(10.0, 15.0, 2)],
         embeddings: vec![vec![1.0, 0.0, 0.0], vec![0.1, 0.95, 0.0], vec![0.05, 0.0, 0.98]],
+        ..Default::default()
     };
     apply_diarization(&state, id, &second, Names::KeepNumbers, false).unwrap();
     let meeting = get(&state, id).unwrap();
@@ -289,13 +291,14 @@ async fn a_name_given_live_follows_its_voice_after_the_final_regrouping() {
     let turn = |start: f64, end: f64, speaker: usize| providers::Turn { start, end, speaker };
     let (paul, lea) = (vec![1.0, 0.0, 0.0], vec![0.0, 1.0, 0.0]);
     // En direct : Léa est le locuteur 1, Paul le 2 ; l’utilisateur nomme Paul.
-    let live = Diarization { turns: vec![turn(0.0, 5.0, 0), turn(5.0, 10.0, 1)], embeddings: vec![lea.clone(), paul.clone()] };
+    let live = Diarization { turns: vec![turn(0.0, 5.0, 0), turn(5.0, 10.0, 1)], embeddings: vec![lea.clone(), paul.clone()], ..Default::default() };
     apply_diarization(&state, id, &live, Names::KeepNumbers, false).unwrap();
     name_speaker(&state, id, 1, "Paul", false).unwrap();
     // Séparation finale : Paul parle en premier et sa voix est scindée en deux locuteurs ; Léa est le troisième.
     let last = Diarization {
         turns: vec![turn(0.0, 5.0, 0), turn(5.0, 10.0, 2), turn(10.0, 15.0, 1)],
         embeddings: vec![vec![0.95, 0.1, 0.0], vec![0.9, 0.0, 0.3], vec![0.05, 0.98, 0.0]],
+        ..Default::default()
     };
     apply_diarization(&state, id, &last, Names::Inherit, true).unwrap();
     let meeting = get(&state, id).unwrap();
@@ -321,12 +324,12 @@ async fn a_speaker_without_speech_or_name_is_not_listed() {
     }
     let turn = |start: f64, end: f64, speaker: usize| providers::Turn { start, end, speaker };
     let voices = vec![vec![1.0, 0.0, 0.0], vec![0.0, 1.0, 0.0], vec![0.0, 0.0, 1.0]];
-    let first = Diarization { turns: vec![turn(0.0, 3.0, 0), turn(3.0, 5.0, 1)], embeddings: voices.clone() };
+    let first = Diarization { turns: vec![turn(0.0, 3.0, 0), turn(3.0, 5.0, 1)], embeddings: voices.clone(), ..Default::default() };
     apply_diarization(&state, id, &first, Names::KeepNumbers, false).unwrap();
     let speakers = store::speakers(&db(&state).unwrap(), id).unwrap();
     assert_eq!(speakers.iter().map(|s| s["speaker"].as_i64().unwrap()).collect::<Vec<_>>(), vec![0, 1]);
     name_speaker(&state, id, 1, "Marie", false).unwrap();
-    let second = Diarization { turns: vec![turn(0.0, 5.0, 0)], embeddings: voices };
+    let second = Diarization { turns: vec![turn(0.0, 5.0, 0)], embeddings: voices, ..Default::default() };
     apply_diarization(&state, id, &second, Names::KeepNumbers, false).unwrap();
     let speakers = store::speakers(&db(&state).unwrap(), id).unwrap();
     assert_eq!(speakers.len(), 2);
@@ -375,6 +378,7 @@ async fn only_the_people_present_are_recognized_with_a_lower_threshold() {
     let diarization = Diarization {
         turns: vec![providers::Turn { start: 0.0, end: 4.0, speaker: 0 }, providers::Turn { start: 4.2, end: 9.0, speaker: 1 }],
         embeddings: vec![marie_far, vec![0.0, 1.0, 0.0]],
+        ..Default::default()
     };
     let names = |state: &AppState| -> Vec<String> {
         get(state, id).unwrap()["speakers"].as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap().to_string()).collect()
@@ -391,26 +395,6 @@ async fn only_the_people_present_are_recognized_with_a_lower_threshold() {
     assert!(set(json!(["inconnu"])).await.is_err());
     assert_eq!(store::people(&db(&state).unwrap(), id).unwrap(), vec!["marie".to_string()]);
     assert_eq!(set(Value::Null).await.unwrap()["people"], json!([]));
-}
-
-/// Porte d’écho désactivée : la séparation lit le son complet, même quand un `voices.wav` d’avant existe (il pouvait
-/// ne contenir que le bruit du son du système), et aucun `voices.wav` n’est refait depuis les pistes.
-#[tokio::test(flavor = "multi_thread")]
-async fn the_separation_reads_the_full_sound_while_the_echo_gate_is_off() {
-    let (_dir, state) = state();
-    let id = "20261211-070000-777777";
-    std::fs::create_dir_all(dir(&state, id)).unwrap();
-    std::fs::write(dir(&state, id).join("voices.wav"), b"ancien").unwrap();
-    const { assert!(!capture::ECHO_GATE) };
-    assert_eq!(separation_path(&state, id), audio_path(&state, id));
-    std::fs::remove_file(dir(&state, id).join("voices.wav")).unwrap();
-    let mut tracks = audio_file::create(&dir(&state, id).join("tracks.wav"), 2).unwrap();
-    for _ in 0..32_000 {
-        tracks.write_sample(1000i16).unwrap();
-    }
-    tracks.finalize().unwrap();
-    rebuild_voices(&state, id).await;
-    assert!(!dir(&state, id).join("voices.wav").exists());
 }
 
 #[test]
@@ -603,6 +587,7 @@ fn diarization_with(turns: Vec<(f64, f64, usize)>) -> Diarization {
     Diarization {
         turns: turns.into_iter().map(|(start, end, speaker)| providers::Turn { start, end, speaker }).collect(),
         embeddings: vec![vec![1.0, 0.0], vec![0.0, 1.0]],
+        ..Default::default()
     }
 }
 
@@ -807,6 +792,7 @@ async fn a_known_voice_keeps_a_clip_and_can_be_renamed_or_forgotten() {
     let diarization = Diarization {
         turns: vec![turn(0.0, 4.0, 0), turn(4.0, 24.0, 1), turn(24.0, 30.0, 0)],
         embeddings: vec![vec![1.0, 0.0, 0.0], vec![0.0, 1.0, 0.0]],
+        ..Default::default()
     };
     for meeting in [id, other] {
         apply_diarization(&state, meeting, &diarization, Names::Fresh, true).unwrap();
@@ -860,11 +846,12 @@ async fn alfreds_reply_keeps_his_name_through_diarization() {
         store::add_alfred_segment(&db, id, 4_000, 6_000, "Ici Alfred. La livraison est prévue jeudi.").unwrap();
         store::add_segment(&db, id, 6_000, 9_000, "Merci.").unwrap();
         let spans = store::segment_spans(&db, id).unwrap();
-        assert_eq!(spans.iter().map(|span| span.0).collect::<Vec<_>>(), vec![0, 2], "la voix d’Alfred ne se sépare pas");
+        assert_eq!(spans.iter().map(|span| span.idx).collect::<Vec<_>>(), vec![0, 2], "la voix d’Alfred ne se sépare pas");
     }
     let diarization = Diarization {
         turns: vec![providers::Turn { start: 0.0, end: 4.0, speaker: 0 }, providers::Turn { start: 6.0, end: 9.0, speaker: 1 }],
         embeddings: vec![vec![1.0, 0.0, 0.0], vec![0.0, 1.0, 0.0]],
+        ..Default::default()
     };
     apply_diarization(&state, id, &diarization, Names::Fresh, true).unwrap();
     let meeting = get(&state, id).unwrap();
@@ -877,4 +864,49 @@ async fn alfreds_reply_keeps_his_name_through_diarization() {
     let (transcript, passages) = alfred::read_recent(&db(&state).unwrap(), id, 0).unwrap();
     assert_eq!(passages, 3);
     assert!(transcript.contains("[00:04] Alfred : Ici Alfred."), "{transcript}");
+}
+
+/// Casque ou haut-parleurs : une réponse au micro pendant une longue phrase de la visio garde son texte, lu sur sa
+/// piste, et va à la voix du micro, même si la visio parle bien plus longtemps au même moment.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_microphone_passage_never_goes_to_a_voice_of_the_call() {
+    let (_dir, state) = state();
+    let id = "20261223-100000-aaaaaa";
+    std::fs::create_dir_all(dir(&state, id)).unwrap();
+    store::create(&db(&state).unwrap(), &store::NewMeeting { id, title: "Visio", source: "record", status: "recording", language: "fr", model: "large-v3-turbo" }).unwrap();
+    let mut tracks = audio_file::create(&dir(&state, id).join("tracks.wav"), 2).unwrap();
+    write_tracks(&mut tracks, &tone(2.0), &vec![0.0; 32_000]).unwrap();
+    tracks.finalize().unwrap();
+    let (sender, receiver) = mpsc::unbounded_channel();
+    for (start, end, track) in [(0, 32_000, 1), (0, 32_000, 0), (32_000, 48_000, 0)] {
+        sender.send(Chunk { start, end, track: Some(track) }.into()).unwrap();
+    }
+    drop(sender);
+    let heard = Arc::new(Levels::default());
+    transcribe_chunks(state.clone(), id.into(), Ok(heard.clone()), receiver).await;
+    assert_eq!(*heard.0.lock().unwrap(), ["muet", "voix", "vide"], "chaque morceau se lit sur sa piste");
+    let diarization = Diarization {
+        turns: vec![
+            providers::Turn { start: 0.0, end: 2.0, speaker: 0 },
+            providers::Turn { start: 0.5, end: 0.9, speaker: 1 },
+        ],
+        embeddings: vec![vec![1.0, 0.0], vec![0.0, 1.0]],
+        sources: vec![diarize::cluster::Source::System, diarize::cluster::Source::Mic],
+    };
+    apply_diarization(&state, id, &diarization, Names::Fresh, true).unwrap();
+    // Le dernier passage du micro n’a pas de tour de parole : le micro n’a qu’une voix, c’est elle.
+    let speakers: Vec<i64> = store::segments(&db(&state).unwrap(), id).unwrap().iter().map(|s| s["speaker"].as_i64().unwrap()).collect();
+    assert_eq!(speakers, [0, 1, 1]);
+}
+
+/// Dit si le son reçu est une voix, un silence ou rien.
+#[derive(Default)]
+struct Levels(Mutex<Vec<&'static str>>);
+
+impl Transcriber for Levels {
+    fn transcribe(&self, samples: Vec<f32>) -> BoxFuture<'_, Result<String, VoiceError>> {
+        let level = if samples.is_empty() { "vide" } else if capture::rms(&samples) > 0.01 { "voix" } else { "muet" };
+        self.0.lock().unwrap().push(level);
+        Box::pin(async move { Ok(format!("Un passage {level}.")) })
+    }
 }

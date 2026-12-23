@@ -13,6 +13,7 @@ use crate::ai_providers::{self, Capability, Provider, RemoteProvider};
 
 /// Le module qui porte les réunions : son choix de modèle (Réglages → Modèles d’IA, Par module) passe en premier.
 pub const MODULE: &str = "reunions";
+use super::diarize::cluster::{self, Source};
 use crate::error::AppResult;
 use crate::state::AppState;
 use crate::voice::stt::{BoxFuture, Transcriber};
@@ -32,6 +33,32 @@ pub struct Turn {
 pub struct Diarization {
     pub turns: Vec<Turn>,
     pub embeddings: Vec<Vec<f32>>,
+    /// Piste de chaque locuteur (voir [`Source`]) ; vide quand le séparateur ne lit que le son entier.
+    pub sources: Vec<Source>,
+}
+
+impl Diarization {
+    /// Un locuteur peut-il parler sur cette piste ? Une voix de la visio ne parle jamais dans la piste du micro, et
+    /// l’inverse. Piste ou source inconnue : oui.
+    fn speaks_on(&self, speaker: usize, track: Option<usize>) -> bool {
+        let source = self.sources.get(speaker).copied().unwrap_or_default();
+        track.is_none_or(|track| !source.conflicts(Source::of_track(track)))
+    }
+
+    /// Les tours de parole d’une piste.
+    pub fn turns_on(&self, track: Option<usize>) -> Vec<Turn> {
+        self.turns.iter().filter(|turn| self.speaks_on(turn.speaker, track)).cloned().collect()
+    }
+
+    /// Le locuteur d’un passage de cette piste (secondes) : celui des tours, ou la seule voix de la piste quand la
+    /// séparation n’a pas vu un mot trop court.
+    pub fn speaker_of(&self, turns: &[Turn], track: Option<usize>, start: f64, end: f64) -> Option<usize> {
+        cluster::speaker_of(turns, start, end).or_else(|| {
+            let source = Source::of_track(track?);
+            let mut voices = (0..self.sources.len()).filter(|&s| self.sources[s] == source && self.turns.iter().any(|turn| turn.speaker == s));
+            voices.next().filter(|_| voices.next().is_none())
+        })
+    }
 }
 
 /// Qui sépare les locuteurs d’un WAV 16 kHz mono. `participants` : le nombre de personnes, s’il est connu (un
@@ -120,7 +147,7 @@ impl Diarizer for RemoteDiarizer {
                 start = end;
                 part += 1;
             }
-            Ok(Diarization { turns, embeddings: Vec::new() })
+            Ok(Diarization { turns, ..Default::default() })
         })
     }
 }

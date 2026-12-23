@@ -15,7 +15,8 @@ use std::time::Duration;
 use serde::Serialize;
 use tokio::sync::oneshot;
 
-use super::chunker::{Chunk, Chunker};
+use super::chunker::Chunk;
+use super::cutter::Cutter;
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
@@ -78,24 +79,20 @@ impl Control {
     }
 
     /// Une ronde de l’enregistreur, avant le mélange : coupe demandée, masque (le son devient silence). `total` :
-    /// échantillons déjà écrits avant cette ronde.
-    pub fn tick(&self, chunker: &mut Chunker, total: u64, mic: &mut [f32], system: &mut [f32], send: &mut dyn FnMut(Item)) {
+    /// échantillons déjà reçus avant cette ronde. Une coupe tombe là : le découpeur, en retard sur le micro, la fait
+    /// quand il y arrive.
+    pub fn tick(&self, cutter: &mut Cutter, total: u64, mic: &mut [f32], system: &mut [f32], send: &mut dyn FnMut(Item)) {
         self.elapsed.store(total, std::sync::atomic::Ordering::SeqCst);
         let flush = self.flush.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
         if let Some(done) = flush {
-            if let Some(chunk) = chunker.flush() {
-                send(Item::Audio(chunk));
-            }
-            send(Item::Mark(done));
+            cutter.cut_at(total, Some(done));
         }
         let mut mask = self.mask();
         let masked = match &*mask {
             Mask::Off => false,
             Mask::Wanted { text } => {
                 // Le morceau en cours part avant le masque : rien d’antérieur ne viendra après le passage d’Alfred.
-                if let Some(chunk) = chunker.flush() {
-                    send(Item::Audio(chunk));
-                }
+                cutter.cut_at(total, None);
                 *mask = Mask::On { text: text.clone(), voice_at: None };
                 true
             }
@@ -258,7 +255,7 @@ mod tests {
     /// Fait tourner l’enregistreur par rondes de 100 ms : rend les éléments envoyés et le son écrit.
     struct Recorder {
         control: Control,
-        chunker: Chunker,
+        cutter: Cutter,
         total: u64,
         sent: Vec<String>,
         said: Vec<(u64, u64, String)>,
@@ -267,25 +264,24 @@ mod tests {
 
     impl Recorder {
         fn new() -> Self {
-            Self { control: Control::default(), chunker: Chunker::new(), total: 0, sent: Vec::new(), said: Vec::new(), written: Vec::new() }
+            Self { control: Control::default(), cutter: Cutter::default(), total: 0, sent: Vec::new(), said: Vec::new(), written: Vec::new() }
         }
 
         fn round(&mut self, loud: bool) {
             let mut mic = if loud { tone(1_600) } else { vec![0.0005; 1_600] };
             let mut system = tone(1_600);
-            let Self { control, chunker, sent, said, .. } = self;
-            control.tick(chunker, self.total, &mut mic, &mut system, &mut |item| match item {
-                Item::Audio(chunk) => sent.push(format!("audio {}-{}", chunk.start, chunk.end)),
+            let Self { control, cutter, sent, said, .. } = self;
+            let mut receive = |item| match item {
+                Item::Audio(chunk) => sent.push(format!("piste {} {}-{}", chunk.track.unwrap(), chunk.start, chunk.end)),
                 Item::Mark(done) => {
                     let _ = done.send(());
                     sent.push("mark".into());
                 }
                 Item::Said { start_ms, end_ms, text } => said.push((start_ms, end_ms, text)),
-            });
+            };
+            control.tick(cutter, self.total, &mut mic, &mut system, &mut receive);
+            cutter.push(&mic, &system).into_iter().for_each(&mut receive);
             let mixed: Vec<f32> = mic.iter().zip(&system).map(|(a, b)| a + b).collect();
-            for chunk in self.chunker.push(&mixed) {
-                self.sent.push(format!("audio {}-{}", chunk.start, chunk.end));
-            }
             self.written.extend(mixed);
             self.total += 1_600;
         }
@@ -301,7 +297,7 @@ mod tests {
         let (done, mut transcribed) = oneshot::channel();
         *recorder.control.flush.lock().unwrap() = Some(done);
         recorder.round(true);
-        assert_eq!(recorder.sent, ["audio 0-31680", "mark"], "le morceau en cours part, puis la marque");
+        assert_eq!(recorder.sent, ["piste 0 0-33600", "piste 1 0-33600", "mark"], "le morceau en cours part, puis la marque");
         assert!(transcribed.try_recv().is_ok());
     }
 
@@ -313,7 +309,7 @@ mod tests {
         }
         *recorder.control.mask() = Mask::Wanted { text: "Ici Alfred. La livraison est le 15 janvier.".into() };
         recorder.round(true);
-        assert_eq!(recorder.sent, ["audio 0-15840"], "le morceau en cours part avant le masque");
+        assert_eq!(recorder.sent, ["piste 0 0-17280", "piste 1 0-17280"], "le morceau en cours part avant le masque");
         // La voix commence une ronde plus tard et dure 1 s.
         let voice_at = recorder.total;
         *recorder.control.mask() = Mask::On { text: "Ici Alfred. La livraison est le 15 janvier.".into(), voice_at: Some(voice_at) };
