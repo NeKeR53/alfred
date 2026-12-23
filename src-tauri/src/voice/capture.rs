@@ -17,6 +17,8 @@ const LEVEL_WINDOW: usize = SAMPLE_RATE as usize / 20;
 /// indéfiniment (vu sur macOS 27) : on rend la main avec une erreur plutôt que de geler
 /// le push-to-talk.
 const START_TIMEOUT: Duration = Duration::from_secs(5);
+/// Fermer un flux prend quelques millisecondes.
+const CLOSE_TIMEOUT: Duration = Duration::from_millis(if cfg!(test) { 200 } else { 2_000 });
 
 /// Une source audio. `start` ouvre le flux et rend la main dès qu'il tourne ; les
 /// échantillons arrivent ensuite dans `sink` depuis le thread de la source.
@@ -175,11 +177,27 @@ impl AudioSource for CpalSource {
     }
 }
 
+/// Attend la fin du fil d’un flux qui se ferme, au plus [`CLOSE_TIMEOUT`]. Un pilote peut ne jamais rendre la main (casque
+/// débranché, WASAPI) : sans borne, « Arrêter » ne revenait pas, le verrou de la voix restait pris et Alfred n’entendait
+/// plus rien. Le fil abandonné finit seul ; son flux n’écrit plus que dans un tampon oublié. `false` : abandonné.
+pub(crate) fn closed(thread: std::thread::JoinHandle<()>) -> bool {
+    let asked = std::time::Instant::now();
+    while !thread.is_finished() {
+        if asked.elapsed() >= CLOSE_TIMEOUT {
+            log::warn!("Le son ne se ferme pas après {} s : son fil est abandonné.", CLOSE_TIMEOUT.as_secs_f32());
+            return false;
+        }
+        std::thread::park_timeout(Duration::from_millis(5));
+    }
+    let _ = thread.join();
+    true
+}
+
 impl ActiveCapture for CpalCapture {
     fn stop(mut self: Box<Self>) {
         let _ = self.stop.send(());
         if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+            closed(thread);
         }
     }
 }
@@ -243,6 +261,22 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Un pilote qui ne ferme jamais son flux : « Arrêter » rend quand même la main, à temps.
+    #[test]
+    fn a_stream_that_never_closes_does_not_hold_the_stop() {
+        let (stop, stopped) = std_mpsc::channel::<()>();
+        let (release, blocked) = std_mpsc::channel::<()>();
+        let thread = std::thread::spawn(move || {
+            let _ = stopped.recv();
+            let _ = blocked.recv();
+        });
+        let asked = std::time::Instant::now();
+        Box::new(CpalCapture { stop, thread: Some(thread) }).stop();
+        assert!(asked.elapsed() < Duration::from_secs(1), "{:?}", asked.elapsed());
+        drop(release);
+        assert!(closed(std::thread::spawn(|| ())), "un flux sain se ferme normalement");
+    }
 
     #[test]
     fn a_poisoned_buffer_keeps_working() {

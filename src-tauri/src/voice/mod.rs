@@ -6,7 +6,7 @@
 //! La lecture, elle, est une file unique : une nouvelle lecture coupe la précédente.
 
 pub(crate) mod audio;
-mod capture;
+pub(crate) mod capture;
 mod config;
 pub(crate) mod dictation;
 pub(crate) mod elsewhere;
