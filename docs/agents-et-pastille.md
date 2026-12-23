@@ -2975,6 +2975,24 @@ Maquette validée par Alexandre le 2026-12-22. Le socle porte le dessin (`Activi
 - **Limites.** `roster.panel` calcule encore les chiffres d’activité, que rien ne montre. Non vérifié : la vraie application, Windows,
   un vrai harnais.
 
+### AP-109. Les notifications montrent leur temps
+
+Choix de l’orchestrateur, à confirmer par Alexandre. Sa demande : « Il manque un timer pour les notifications dans l’app. »
+Le socle porte le dessin et le temps (`Toast`, `NotificationCenter`, D-820 à D-822).
+
+- **Temps.** Un anneau autour de la croix se vide. 5 s ; 8 s avec un bouton ou pour une alerte ; 12 s pour une erreur. Un agent qui
+  attend une réponse n’a pas d’anneau : la notification reste, et son bouton est plein.
+- **Arrêt.** Le temps s’arrête sous la souris, au focus au clavier et quand la fenêtre d’Alfred est inactive. Une notification arrivée
+  pendant une absence attend le retour.
+- **Répétition.** Une erreur ou une alerte identique, sans bouton, garde une seule carte et une seule ligne : « 2 fois ». Avec un
+  bouton, il faut la même `dedupeKey`.
+- **Cloche.** Elle garde les deux boutons d’une notification. Chacun sert une fois. La ligne elle-même ne fait plus rien : un clic sur
+  la ligne d’une archive l’annulait sans le dire.
+- **Où.** `src/shell/notifications.ts` ne choisit plus ni durée ni répétition. `quiet` : une ligne sans surimpression, pour ce que la
+  pastille a déjà dit (AP-103).
+- **Hors de ce travail.** La cloche est vide après un redémarrage. Une fenêtre détachée a sa propre liste. La question d’un agent
+  garde l’icône d’alerte : son carré attend la fin du travail de la pastille sur `features/agent/store.ts` (option `mark` du socle).
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -3045,6 +3063,7 @@ Maquette validée par Alexandre le 2026-12-22. Le socle porte le dessin (`Activi
 66. AP-106 : la conversation : travail sur une ligne, plan, file et question sur la saisie.
 67. AP-107 : la bande de gauche : recherche en haut, agents en bas.
 68. AP-108 : le panneau de droite : le suivi, la fiche, les fichiers.
+69. AP-109 : les notifications montrent leur temps ; la cloche garde leurs boutons.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
