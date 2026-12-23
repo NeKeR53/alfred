@@ -51,7 +51,7 @@ Exemple, pour « Crée une page Mémo pour mes notes » : « Vous voulez noter d
   - données remplies ou lues à plusieurs → **partage en équipe** ; données qui comptent → **historique** (les sauvegardes sont automatiques) ; beaucoup de texte → **recherche**, et **recherche par le sens** ;
   - « qu’ai-je fait mardi ? » → `alfred memory_search` puis `memory_read` ; « note que… » → `memory_note` ; un fait durable sur lui → `memory_fact` ;
   - à heure fixe, quand un état change, quand un service appelle → une **automatisation** ; quelque chose à surveiller → une **notification** et un **compteur** du menu ;
-  - « montre », « affiche », « ouvre », « lis-moi » un mail, un ticket, un document → `alfred ask_user "<titre>" --show @fichier` : il s’ouvre en grand ; `alfred notify` annonce seulement un fait ;
+  - « montre », « affiche », « ouvre », « lis-moi » un mail, un ticket, un document → `alfred ask_user "<titre>" --show @fichier` : une notification, qu’il ouvre en grand quand il veut ; `alfred notify` annonce seulement un fait ;
   - un métier qui juge ou rédige → un **agent** ; un chat dans une page → une **conversation d’agent** (`page.md`), jamais un faux chat ;
   - un traitement long → une **tâche de fond** ; pièces jointes et rapports → les **fichiers** et les **documents** (PDF, Excel, CSV) ;
   - une question fermée sur un texte (urgent ou non, quelle équipe) → `ai.decide`, local et gratuit ; résumer, extraire, rédiger, raisonner ou lire plus de 4 000 caractères → `ai.oneShot` (`SDK-7.md`) ;

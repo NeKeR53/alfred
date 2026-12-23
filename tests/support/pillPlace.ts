@@ -19,8 +19,11 @@ const at = () => ({ screenX: step, screenY: 0, clientX: step, clientY: 0 });
 export async function pointAt(user: UserEvent, target: Element): Promise<void> {
   step += 1;
   await user.pointer({ target: document.body, coords: at() });
-  step += 1;
-  await user.pointer({ target, coords: at() });
+  // jsdom ne donne pas le déplacement : elle avance encore d’un pas sur l’élément, comme une vraie souris.
+  for (let i = 0; i < 2; i++) {
+    step += 1;
+    await user.pointer({ target, coords: at() });
+  }
 }
 /** La souris est là sans bouger : le navigateur annonce quand même un survol. */
 export async function restOn(user: UserEvent, target: Element): Promise<void> {

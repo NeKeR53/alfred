@@ -688,11 +688,6 @@ fn entry_of(state: &AppState, conversation: &str) -> Option<Arc<Entry>> {
         .cloned()
 }
 
-/// Conversation que mène cette session.
-fn conversation_of(entry: &Entry) -> Option<String> {
-    entry.sink.state.agent_tokens.lock().ok()?.get(entry.token.as_ref()?).cloned()
-}
-
 /// Pose le plan de l’agent dans le tour en cours de la conversation, comme une liste de tâches du harnais. `false` :
 /// aucune session ouverte pour cette conversation.
 pub fn post_plan(state: &AppState, conversation: &str, steps: Vec<super::event::PlanStep>) -> bool {
@@ -1177,9 +1172,6 @@ async fn send(args: &Value, steer: bool) -> AppResult<Value> {
         if let Ok(mut turn) = entry.turn.lock() {
             turn.clone_from(&client_id);
         }
-    }
-    if let Some(conversation) = conversation_of(&entry) {
-        crate::pill::request::delivered(&entry.sink.state, &conversation, client_id.as_deref());
     }
     let text = match &entry.memory {
         Some(memory) if !steer => {

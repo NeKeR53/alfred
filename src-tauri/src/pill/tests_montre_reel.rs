@@ -132,8 +132,6 @@ async fn turn_with(state: &Arc<AppState>, provider: &str, conversation: &str, se
     }
     let opened = session::start(state, &args, Output::Events).await.unwrap_or_else(|error| panic!("{provider} : {error}"));
     let handle = opened["handle"].as_str().unwrap().to_owned();
-    // L’utilisateur vient de l’écrire dans cette conversation : la coquille le note avant d’envoyer.
-    super::request::spoke(state, conversation);
     session::handle(state, "agents.send", &json!({ "handle": handle, "text": sent, "clientId": uuid::Uuid::new_v4().to_string() })).await.unwrap().unwrap();
     let mut text = String::new();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(240);
@@ -187,17 +185,17 @@ async fn shows_what_is_asked(provider: &str) {
         println!("=== {provider} · {name} : {order}");
         shown();
         turn(&desk.state, provider, &format!("montre-{provider}-{name}"), order).await;
-        // Sa demande directe : ouvert tout de suite, sans carte à cliquer.
-        let at_once = super::pill().preview.is_some();
+        // Même sa demande directe s’annonce : rien ne couvre l’écran sans son geste (AP-125).
+        let alone = super::pill().preview.is_some();
         let all = shown();
         let whole = all.iter().any(|question| holds(question, wanted)) || wanted.iter().all(|mark| all.iter().any(|question| holds(question, &[mark])));
         let notified = std::mem::take(&mut *desk.notified.lock().unwrap());
-        println!("--- {name} : ouvert tout de suite {at_once}, contenu entier {whole}, notifications {notified:?}");
+        println!("--- {name} : ouvert seul {alone}, contenu entier {whole}, notifications {notified:?}");
         played += 1;
-        good += usize::from(at_once && whole);
+        good += usize::from(!alone && whole);
     }
     crate::agents::shutdown();
-    println!("=== BILAN {provider} : {good} demande(s) ouverte(s) en grand sur {played}");
+    println!("=== BILAN {provider} : {good} demande(s) annoncée(s) en entier sur {played}");
 }
 
 /// Des mots dits devant une question de la veille, posée par un autre agent (AP-117) ; `true` : ils y répondent.
