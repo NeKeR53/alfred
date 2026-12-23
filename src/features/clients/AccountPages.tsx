@@ -41,7 +41,7 @@ export function accountPagesSection(
   return {
     id: "account-pages",
     title: t.pagesTitle,
-    description: t.pagesDescription,
+    hint: t.pagesDescription,
     content: <Text tone="muted">{usageSentence(accountUsers(snapshot, client.id, instance.id))}</Text>,
   };
 }

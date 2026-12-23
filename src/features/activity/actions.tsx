@@ -70,7 +70,7 @@ function copied(title: string) {
 }
 
 /** Exécute une automatisation maintenant et dit le résultat. */
-async function runAutomation(automation: Automation) {
+export async function runAutomation(automation: Automation) {
   const t = messages().activity.actions;
   try {
     const result = await runNow(automation);

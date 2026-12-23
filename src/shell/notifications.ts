@@ -3,14 +3,16 @@ import { create } from "zustand";
 import { notifications } from "./socle";
 
 /**
- * Notifications d’Alfred : la file de socle-ui (toasts et centre de notifications de la barre du haut, D-150 à
- * D-158) les affiche. Alfred garde ici l’API de ses modules (`notify`, tons `error`, dédoublonnage, actions) et une
- * copie de l’historique, lue par les badges et les tests.
+ * Notifications d’Alfred : la file de socle-ui (toasts et centre de notifications de la barre du haut) les affiche.
+ * Elle décide seule des durées et du temps visible (D-820), des répétitions (D-821) et des actions gardées (D-822).
+ * Alfred garde ici l’API de ses modules (`notify`, ton `error`, `persistent`) et une copie de l’historique.
  */
 export type NotificationTone = "info" | "success" | "warning" | "error";
 
 interface AppNotification {
   id: number;
+  /** Sa ligne dans la file de socle-ui. */
+  socleId: string;
   title: string;
   description?: string;
   tone: NotificationTone;
@@ -38,22 +40,20 @@ export interface NotificationInput {
   tone?: NotificationTone;
   source?: string;
   action?: NotificationAction;
-  /** Actions proposées (deux au plus, avec `action`) : la surimpression montre les deux, la cloche les garde. */
+  /** Actions proposées (deux au plus, avec `action`) : la surimpression montre la première, la cloche garde les deux. */
   actions?: NotificationAction[];
-  /** Durée d’affichage en millisecondes ; `null` : jusqu’à ce qu’on la ferme. Par défaut selon le ton. */
+  /** Durée d’affichage en millisecondes ; `null` : jusqu’à ce qu’on la ferme. Par défaut selon le ton (D-820). */
   duration?: number | null;
   /** Reste affichée jusqu’à ce qu’on la ferme (un agent qui attend une réponse) ; équivaut à `duration: null`. */
   persistent?: boolean;
-  /** Une notification identique (même clé, ton, titre et texte) remplace la précédente au lieu de s’empiler. */
+  /** Une notification identique (même clé, ton, titre et texte) remplace la précédente ; une alerte compte ses fois. */
   dedupeKey?: string;
+  /** Une ligne dans la cloche, sans surimpression : la pastille, ou le système, l’a déjà dit. */
+  quiet?: boolean;
 }
 
-/** Surimpressions visibles en même temps, comme dans OneApp. */
+/** Surimpressions visibles en même temps (D-154 de socle-ui). */
 const maximumVisibleNotifications = 3;
-
-function notificationDuration(tone: NotificationTone) {
-  return tone === "error" || tone === "warning" ? 8_000 : 5_000;
-}
 
 interface NotificationState {
   items: AppNotification[];
@@ -66,17 +66,21 @@ interface NotificationState {
 }
 
 let nextId = 1;
-/** Identifiant de la file Socle de chaque notification d’Alfred encore affichée. */
-const socleIds = new Map<number, string>();
-
-const socleTone = (tone: NotificationTone): SocleTone => (tone === "error" ? "danger" : tone);
+const socleTones: Readonly<Record<NotificationTone, SocleTone>> = {
+  info: "info",
+  success: "success",
+  warning: "warning",
+  error: "danger",
+};
+/** Le ton vient aussi d’une page ou d’un agent, sans contrôle de type : un ton inconnu viderait la fenêtre au rendu. */
+const knownTone = (tone: unknown): NotificationTone =>
+  tone === "danger" ? "error" : Object.hasOwn(socleTones, String(tone)) ? (tone as NotificationTone) : "info";
 
 export const useNotifications = create<NotificationState>((set, get) => {
   const dismissToast = (id: number) => {
-    if (!get().toasts.includes(id)) return;
     set((state) => ({ toasts: state.toasts.filter((toast) => toast !== id) }));
-    const socleId = socleIds.get(id);
-    if (socleId) notifications.dismiss(socleId);
+    const item = get().items.find((known) => known.id === id);
+    if (item) notifications.dismiss(item.socleId);
   };
   return {
     items: [],
@@ -84,67 +88,50 @@ export const useNotifications = create<NotificationState>((set, get) => {
     notify({
       title,
       description,
-      tone = "info",
+      tone: asked = "info",
       source,
       action: single,
       actions: more,
       duration,
       persistent,
       dedupeKey,
+      quiet,
     }) {
+      const tone = knownTone(asked);
       const actions = [...(single ? [single] : []), ...(more ?? [])].slice(0, 2);
-      const [action] = actions;
-      const state = get();
-      const duplicate = state.items.find(
-        (item) =>
-          state.toasts.includes(item.id) &&
-          item.dedupeKey === dedupeKey &&
-          item.tone === tone &&
-          item.title === title &&
-          item.description === description,
-      );
-      const id = duplicate?.id ?? nextId++;
+      const [action, second] = actions;
+      const socleId = notifications.notify({
+        title,
+        description,
+        tone: socleTones[tone],
+        source,
+        action: action && { label: action.label, onAction: action.run },
+        secondaryAction: second && { label: second.label, onAction: second.run },
+        duration: persistent ? null : duration,
+        dedupeKey,
+        ...(quiet ? { toast: false } : {}),
+      });
+      const { items, toasts } = get();
+      // Socle rend le même identifiant pour une notification répétée : la ligne d’Alfred est la même aussi.
+      const id = items.find((item) => item.socleId === socleId)?.id ?? nextId++;
       const item: AppNotification = {
         id,
+        socleId,
         title,
         description,
         tone,
         source,
         action,
-        ...(actions.length > 1 ? { actions: actions.slice(1) } : {}),
+        ...(second ? { actions: [second] } : {}),
         ...(persistent ? { persistent: true } : {}),
         dedupeKey,
         at: Date.now(),
         read: false,
       };
-      const toasts = [...state.toasts.filter((toast) => toast !== id), id];
-      const hidden = toasts.slice(0, -maximumVisibleNotifications);
       set({
-        items: [item, ...state.items.filter((known) => known.id !== id)].slice(0, 200),
-        toasts: toasts.slice(-maximumVisibleNotifications),
+        items: [item, ...items.filter((known) => known.id !== id)].slice(0, 200),
+        toasts: quiet ? toasts : [...toasts.filter((toast) => toast !== id), id].slice(-maximumVisibleNotifications),
       });
-      for (const old of hidden) dismissToast(old);
-      // Une notification identique remplace la précédente : sa ligne du centre aussi.
-      const previous = socleIds.get(id);
-      if (previous) {
-        notifications.dismiss(previous);
-        notifications.remove(previous);
-      }
-      const shown = persistent ? null : duration === undefined ? notificationDuration(tone) : duration;
-      socleIds.set(
-        id,
-        notifications.notify({
-          title,
-          description,
-          tone: socleTone(tone),
-          source,
-          // Socle ne montre qu’une action par toast (D-155) : la première. La seconde reste dans l’historique.
-          action: action ? { label: action.label, onAction: action.run } : undefined,
-          // Dans le centre, la ligne ouvre ce que fait la première action (« Ouvrir », « Journal »).
-          onOpen: action?.run,
-          duration: shown === null ? null : Math.max(5_000, shown),
-        }),
-      );
       return id;
     },
     dismissToast,
@@ -155,7 +142,6 @@ export const useNotifications = create<NotificationState>((set, get) => {
     clear: () => {
       for (const id of get().toasts) dismissToast(id);
       notifications.clear();
-      socleIds.clear();
       set({ items: [], toasts: [] });
     },
   };

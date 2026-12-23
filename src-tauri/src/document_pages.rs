@@ -14,6 +14,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -106,37 +107,107 @@ fn pdf_beside(path: &Path, metadata: &std::fs::Metadata) -> Option<PathBuf> {
 
 /// Rend les pages `from..from + MAX_PAGES` du PDF dans `dir`, en gardant celles déjà rendues.
 fn render(pdf_path: &Path, dir: &Path, from: usize, options: &Options, source: &str) -> AppResult<Value> {
-    let bytes = std::fs::read(pdf_path).map_err(|error| AppError::new(format!("Ce PDF est illisible : {error}")))?;
-    // Un PDF mal formé peut faire paniquer le moteur : c’est une erreur de ce fichier, pas d’Alfred.
-    let pdf = std::panic::catch_unwind(|| crate::ocr::open_pdf(bytes)).map_err(|_| unreadable())??;
-    let total = pdf.pages().len();
+    let wanted = Wanted { pdf: pdf_path.into(), dir: dir.into(), pages: Pages::From(from), dpi: SHOW_DPI, max_side: options.max_side };
+    let Rendered { total, images } = rendered(&wanted)?;
     if total == 0 {
         return Err(unreadable());
     }
     if from >= total {
         return Err(AppError::new(format!("Ce document a {total} pages.")));
     }
-    let end = (from + MAX_PAGES).min(total);
-    let side = options.max_side.round() as u32;
-    let mut pages = Vec::with_capacity(end - from);
-    for index in from..end {
-        let image = dir.join(format!("page-{:03}-{side}.png", index + 1));
+    let end = from + images.len();
+    let pages: Vec<Value> = images.iter().map(|(index, image)| json!({ "page": index + 1, "image": image.to_string_lossy() })).collect();
+    let mut found = json!({ "total": total, "source": source, "pages": pages });
+    if end < total {
+        found["next"] = json!(format!("Suite : `--from {}`.", end + 1));
+    }
+    Ok(found)
+}
+
+// --- Rendu dans un processus à part ------------------------------------------------------------------------------
+
+/// Option de ligne de commande : le processus lit une demande [`Wanted`] sur son entrée et écrit [`Rendered`].
+pub const RENDER_PDF_FLAG: &str = "--alfred-rendre-pdf";
+/// Temps laissé au rendu de `MAX_PAGES` pages.
+#[cfg(not(test))]
+const RENDER_WAIT: Duration = Duration::from_secs(300);
+
+/// Les pages à rendre, à partir de 0.
+#[derive(Debug, Serialize, Deserialize)]
+pub enum Pages {
+    /// Au plus [`MAX_PAGES`], à partir de celle-ci.
+    From(usize),
+    These(Vec<usize>),
+    All,
+}
+
+/// Ce qu’Alfred demande au processus de rendu.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Wanted {
+    pub pdf: PathBuf,
+    /// Dossier des images ; une page déjà rendue y est gardée.
+    pub dir: PathBuf,
+    pub pages: Pages,
+    pub dpi: f32,
+    pub max_side: f32,
+}
+
+/// Nombre de pages du PDF, et l’image de chaque page rendue.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct Rendered {
+    pub total: usize,
+    pub images: Vec<(usize, PathBuf)>,
+}
+
+/// Rend les pages demandées. Un PDF mal formé peut faire paniquer le moteur : seul son processus tombe, et c’est une
+/// erreur de ce fichier.
+#[cfg(not(test))]
+pub fn rendered(wanted: &Wanted) -> AppResult<Rendered> {
+    use crate::isolated::{read, Failure};
+    let reply = read(RENDER_PDF_FLAG, serde_json::to_vec(wanted)?, RENDER_WAIT).map_err(|failure| match failure {
+        Failure::Crashed => unreadable(),
+        Failure::TooLong => AppError::new("Ce PDF est trop long à rendre : rendu arrêté après cinq minutes."),
+        Failure::Told(message) => AppError::new(message),
+    })?;
+    serde_json::from_slice(&reply).map_err(|_| unreadable())
+}
+
+#[cfg(test)]
+pub fn rendered(wanted: &Wanted) -> AppResult<Rendered> {
+    render_in_process(wanted)
+}
+
+/// Point d’entrée du processus de rendu : rend le code de sortie.
+pub fn render_from_stdin() -> i32 {
+    use crate::isolated;
+    isolated::end_on_panic();
+    isolated::answer(isolated::request().and_then(|bytes| Ok(serde_json::to_vec(&render_in_process(&serde_json::from_slice(&bytes)?)?)?)))
+}
+
+fn render_in_process(wanted: &Wanted) -> AppResult<Rendered> {
+    let bytes = std::fs::read(&wanted.pdf).map_err(|error| AppError::new(format!("Ce PDF est illisible : {error}")))?;
+    let pdf = crate::ocr::open_pdf(bytes)?;
+    let total = pdf.pages().len();
+    let indexes: Vec<usize> = match &wanted.pages {
+        Pages::From(from) => (*from..from.saturating_add(MAX_PAGES).min(total)).collect(),
+        Pages::These(pages) => pages.clone(),
+        Pages::All => (0..total).collect(),
+    };
+    let side = wanted.max_side.round() as u32;
+    let mut images = Vec::with_capacity(indexes.len());
+    for index in indexes {
+        let image = wanted.dir.join(format!("page-{:03}-{side}.png", index + 1));
         if !image.is_file() {
-            let rendered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::ocr::render_page_at(&pdf, index, SHOW_DPI, options.max_side)))
-                .map_err(|_| unreadable())??;
+            let rendered = crate::ocr::render_page_at(&pdf, index, wanted.dpi, wanted.max_side)?;
             let partial = image.with_extension("tmp");
             rendered
                 .save_with_format(&partial, image::ImageFormat::Png)
                 .and_then(|()| std::fs::rename(&partial, &image).map_err(image::ImageError::IoError))
                 .map_err(|error| AppError::new(format!("La page {} n’a pas pu être écrite : {error}", index + 1)))?;
         }
-        pages.push(json!({ "page": index + 1, "image": image.to_string_lossy() }));
+        images.push((index, image));
     }
-    let mut found = json!({ "total": total, "source": source, "pages": pages });
-    if end < total {
-        found["next"] = json!(format!("Suite : `--from {}`.", end + 1));
-    }
-    Ok(found)
+    Ok(Rendered { total, images })
 }
 
 fn unreadable() -> AppError {

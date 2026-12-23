@@ -317,12 +317,13 @@ fn dispatch_ready(state: &Arc<AppState>, space: &Space) -> AppResult<()> {
         if busy.contains(&module) {
             continue;
         }
+        // La base d’abord : si elle refuse, la tâche ne garde pas une place que rien ne rendrait.
+        db.execute("UPDATE _alfred_jobs SET status = 'running', updated_at = ?2 WHERE id = ?1", params![id, crate::app_db::now()])?;
         busy.insert(module.clone());
         slots -= 1;
         if let Ok(mut running) = runner().running.lock() {
             running.insert((id.clone(), module.clone()));
         }
-        db.execute("UPDATE _alfred_jobs SET status = 'running', updated_at = ?2 WHERE id = ?1", params![id, crate::app_db::now()])?;
         let state = state.clone();
         let space = space.clone();
         crate::blocking::spawn(async move {
@@ -630,5 +631,21 @@ if [ "$step" -ge 2 ]; then echo '{"done":true,"result":{"etapes":3}}'; else echo
         assert_eq!(failed["attempts"], 3);
         assert!(failed["error"].as_str().unwrap().contains("service indisponible"), "{failed}");
         assert_eq!(resume(&space, &broken_id, None).unwrap()["status"], "queued");
+    }
+
+    /// La base refuse le départ d’une tâche : elle repart au passage suivant, sans garder sa place.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_job_the_database_refused_to_start_starts_later() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(&dir.path().join("data")).unwrap();
+        let space = Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
+        let mut manifest = crate::space::ModuleManifest { id: "refus".into(), name: "Refus".into(), ..Default::default() };
+        manifest.functions.push(crate::space::FunctionDecl { id: "lire".into(), ..Default::default() });
+        space.write_module(&manifest).unwrap();
+        create(&space, "refus", "lire", json!({}), None, "refus/page").unwrap();
+        let db = open(&space).unwrap();
+        db.execute_batch("CREATE TRIGGER refus BEFORE UPDATE ON _alfred_jobs BEGIN SELECT RAISE(ABORT, 'disque plein'); END;").unwrap();
+        assert!(dispatch_ready(&state, &space).is_err());
+        assert!(!runner().running.lock().unwrap().iter().any(|(_, module)| module == "refus"), "la place est rendue");
     }
 }

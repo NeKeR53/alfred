@@ -168,7 +168,7 @@ it("dit qu’un cœur en panne n’a rien laissé lire, et relit sur Réessayer"
   expect(screen.queryByText("Réglages de l’arrière-plan non lus")).not.toBeInTheDocument();
 });
 
-it("montre les activités dans la pastille par défaut, et les cache dès que l’interrupteur s’éteint", async () => {
+it("l’icône montre les activités par défaut, et plus dès que l’interrupteur s’éteint", async () => {
   const user = userEvent.setup();
   renderSections(useBackgroundSections);
   const toggle = await screen.findByRole("switch", { name: ACTIVITIES });
@@ -216,7 +216,7 @@ it("montre la conversation à la voix (AP-12) telle que le cœur la garde, et en
   expect(silence).toHaveTextContent("0,9 seconde");
   expect(screen.getByRole("button", { name: IDLE })).toHaveTextContent("Jamais");
   expect(screen.getByRole("switch", { name: BARGE_IN })).toBeChecked();
-  expect(screen.getByText(/Appuyez sur le raccourci « Parler en continu »/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Appuyez sur le raccourci « Parler en continu »/ })).toBeInTheDocument();
 
   await user.click(silence);
   await user.click(await screen.findByRole("option", { name: "1,6 seconde" }));

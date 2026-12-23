@@ -557,7 +557,6 @@ export const modules: typeof reference = {
     usedBy: "Used by",
     status: "Status",
     tested: "Last test",
-    description: "The vault and the service accounts, for all modules. Secrets stay in this computer’s keychain.",
     itemName: { one: "account or key", other: "accounts and keys" },
     allTypes: "All types",
     module: "Module",

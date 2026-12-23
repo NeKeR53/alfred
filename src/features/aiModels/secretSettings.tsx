@@ -213,7 +213,7 @@ export function useSecretModelsSection(): SettingsSection {
   return {
     id: "secret",
     title: t.title,
-    description: t.description,
+    hint: t.description,
     statusColumn: true,
     isLoading: !listing && !error,
     actions: [{ id: "add", label: t.addAction, onPress: () => void add() }],

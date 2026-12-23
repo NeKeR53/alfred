@@ -20,7 +20,9 @@ function row(item: Tracked): Setting {
     id: item.key,
     type: "item",
     label: item.title,
-    description: [item.error ?? item.description, item.at ? whenLabel(item) : ""].filter(Boolean).join(" · "),
+    description: [item.error ?? `${item.nature} · ${item.where} · ${item.rhythm}`, item.at ? whenLabel(item) : ""]
+      .filter(Boolean)
+      .join(" · "),
     tags: [{ label: item.statusLabel ?? status.label, tone: status.tone }],
     actions: trackActions(item, handlers).filter((action) => action.id !== undefined && KEPT.has(action.id)),
   };
@@ -38,7 +40,7 @@ export function useActivitySections(): SettingsSection[] {
   return [
     {
       id: "summary",
-      description: loading ? t.description : `${t.description} ${t.summary(n.fail, n.run, ok)}.`,
+      description: loading ? undefined : `${t.summary(n.fail, n.run, ok)}.`,
       content: errors.length ? (
         <Alert tone="warning" title={t.readFailed}>
           {errors.join(" ")}

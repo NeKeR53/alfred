@@ -158,9 +158,7 @@ export const en: AlfredMessages = {
     memoryIntro:
       "I can keep track of what you do here: meetings, minutes, documents. Everything stays in a folder of your own, and nothing is recorded without your consent.",
     basicsTitle: "A few settings",
-    basicsIntro: "Each one already has a sensible value: change only what matters to you.",
     readyTitle: "All set",
-    readyIntro: "Here is what we set up. You can change everything later in Settings.",
     readySpace: "Workspace",
     readyModules: "Modules",
     readyMemory: "Memory",
@@ -242,10 +240,9 @@ export const en: AlfredMessages = {
     memoryModules: "Modules to remember",
     memoryLater: "You can exclude a module, pause the memory or forget everything in Settings › Memory.",
     memoryFolder: "Folder",
-    memoryFolderDescription: "Text files of your own, that you can read and edit.",
     changeFolder: "Change folder…",
     consolidation: "Consolidation",
-    consolidationDescription: "Once a day, I tidy up past days: summaries, decisions, actions and notes.",
+    consolidationHint: "Once a day, I tidy up past days: summaries, decisions, actions and notes.",
     chooseConsolidationModel: "Choose the consolidation model…",
     checking: "Checking…",
     unknownState: "Unknown state",
@@ -254,7 +251,7 @@ export const en: AlfredMessages = {
     installedConnected: "Installed and connected",
     installed: "Installed",
     agent: "Agent",
-    agentDescription: "I rely on a coding agent installed on this computer to write your pages.",
+    agentHint: "I rely on a coding agent installed on this computer to write your pages.",
     checkAgain: "Check again",
     codeAgents: "Coding agents",
     connectIn: (name: string) => `Sign in to ${name} in a terminal so that I can use it.`,
@@ -262,16 +259,12 @@ export const en: AlfredMessages = {
     installHint: "Install one, then sign in from a terminal; I will detect it on my own.",
     howToInstall: "How to install it",
     appearance: "Appearance",
-    appearanceDescription: "Applies at once.",
     accentNotChanged: "The accent color was not changed",
     modelSourceHelp:
       "If your company does not allow access to Hugging Face, enter its mirror address here and, if needed, a token. I will use it to download local models.",
     modelSourceError: (error: string) => `The model source could not be read: ${error}`,
     editModelSource: "Change the model source…",
     companyNetwork: "Company network (optional)",
-    voice: "Voice",
-    voiceDescription: "Dictate your requests and hear my answers.",
-    voiceLater: "Optional: turn it on whenever you like, in Settings › Voice. Nothing is downloaded now.",
   },
 
   shell: {
@@ -281,7 +274,8 @@ export const en: AlfredMessages = {
     activityTrack: "Tracking",
     activityHistory: "History",
     agentsSection: "Agents",
-    agentSettings: "Agent settings",
+    newAgent: "New agent",
+    agentCard: (name: string) => `${name} settings`,
     agentAlerts: (count: number) => (count === 1 ? "1 automation failed" : `${count} automations failed`),
     agentQuestions: (count: number) =>
       count === 1 ? "1 question is waiting for you" : `${count} questions are waiting for you`,
@@ -406,6 +400,9 @@ export const en: AlfredMessages = {
       noSpaceOpen: "No workspace is open. Open one in Alfred’s main window.",
       untitled: "Page",
       spaceNotRead: "The workspace could not be read",
+      windowBroken: "The window could not be displayed",
+      windowBrokenHint: "Reload it to continue.",
+      reload: "Reload",
       content: "Content",
       rightPanel: "Right panel",
       enlargeConversation: "Enlarge this area to show it.",
@@ -493,7 +490,6 @@ export const en: AlfredMessages = {
     title: "Settings",
     profile: {
       title: "Profile",
-      description: "What you see in Alfred.",
       user: "User",
       userDescription: "Alfred and your modules’ pages.",
       creator: "Creator",
@@ -572,7 +568,6 @@ export const en: AlfredMessages = {
       ],
     },
     activity: {
-      description: "What runs for you, and what needs a hand.",
       summary: (fail: number, run: number, ok: number) =>
         [fail ? `${fail} failed` : "", run ? `${run} running` : "", `${ok} fine`].filter(Boolean).join(" · "),
       attention: "Needs a look",

@@ -567,8 +567,6 @@ export const modules: typeof reference = {
     usedBy: "Usato da",
     status: "Stato",
     tested: "Ultima prova",
-    description:
-      "La cassaforte e gli account dei servizi, per tutti i moduli. I segreti restano nel portachiavi di questo computer.",
     itemName: { one: "account o chiave", other: "account e chiavi" },
     allTypes: "Tutti i tipi",
     module: "Modulo",

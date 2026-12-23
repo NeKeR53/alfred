@@ -92,12 +92,20 @@ export function useTaskClock(tasks: readonly AgentTask[]) {
 /** Tâches finies listées : les plus récentes ; le compte les dit toutes. */
 export const SHOWN_FINISHED = 50;
 
+/** Tâches d’une conversation, prêtes pour `BackgroundTasks` et `ActivityPanel` de socle-ui. */
+export interface TaskRows {
+  running: BackgroundTask[];
+  /** Les finies, la plus récente d’abord, au plus `SHOWN_FINISHED` ; `finished` les compte toutes. */
+  history: FinishedBackgroundTask[];
+  finished: number;
+  failed: number;
+}
+
 /**
- * Section « Tâches en arrière-plan » du panneau de la conversation : commandes de fond, sous-agents et commandes
- * longues. Une tâche en cours tient sur une ligne : son titre et sa durée, sans étape ni icône. Elle s’arrête quand
- * l’agent sait l’arrêter seule, et s’ouvre dans une modale ; les tâches finies se déplient depuis leur compte. Rien tant qu’aucune tâche n’a été vue.
+ * Commandes de fond, sous-agents et commandes longues. Une tâche s’arrête quand l’agent sait l’arrêter seule, et s’ouvre
+ * dans une modale.
  */
-export function tasksSection(
+export function taskRows(
   tasks: readonly AgentTask[],
   now: number,
   {
@@ -109,9 +117,8 @@ export function tasksSection(
     /** Ouvre la modale d’une tâche. */
     onOpen: (taskId: string) => void;
   },
-): DetailSection | undefined {
+): TaskRows {
   const { running, finished } = shownTasks(tasks, now);
-  if (!running.length && !finished.length) return undefined;
   const common = (task: AgentTask) => ({
     id: task.taskId,
     title: task.title,
@@ -119,15 +126,28 @@ export function tasksSection(
     startedAt: task.startedAt,
     onOpen: () => onOpen(task.taskId),
   });
-  const items: BackgroundTask[] = running.map((task) => ({
-    ...common(task),
-    ...(task.stoppable ? { onStop: () => onStop(task.taskId) } : {}),
-  }));
-  const history: FinishedBackgroundTask[] = finished.slice(0, SHOWN_FINISHED).map((task) => ({
-    ...common(task),
-    status: task.status === "failed" ? "error" : task.status === "stopped" ? "stopped" : "done",
-    endedAt: task.endedAt ?? task.startedAt,
-  }));
+  return {
+    running: running.map((task) => ({
+      ...common(task),
+      ...(task.stoppable ? { onStop: () => onStop(task.taskId) } : {}),
+    })),
+    history: finished.slice(0, SHOWN_FINISHED).map((task) => ({
+      ...common(task),
+      status: task.status === "failed" ? "error" : task.status === "stopped" ? "stopped" : "done",
+      endedAt: task.endedAt ?? task.startedAt,
+    })),
+    finished: finished.length,
+    failed: finished.filter((task) => task.status === "failed").length,
+  };
+}
+
+/**
+ * Section « Tâches en arrière-plan » du suivi des conversations (fenêtre Agent détachée, page agent d’un module) ; rien
+ * tant qu’aucune tâche n’a été vue. À droite de la page Agent, les mêmes lignes sont dans le suivi
+ * (`AgentActivity.tsx`).
+ */
+export function tasksSection({ running, history, finished, failed }: TaskRows): DetailSection | undefined {
+  if (!running.length && !finished) return undefined;
   return {
     id: "conversation-tasks",
     title: messages().agent.tasks.background,
@@ -141,13 +161,6 @@ export function tasksSection(
           },
         }
       : {}),
-    content: (
-      <BackgroundTasks
-        tasks={items}
-        history={history}
-        finished={finished.length}
-        failed={finished.filter((task) => task.status === "failed").length}
-      />
-    ),
+    content: <BackgroundTasks tasks={running} history={history} finished={finished} failed={failed} />,
   };
 }

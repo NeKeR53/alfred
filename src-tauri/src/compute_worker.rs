@@ -37,6 +37,8 @@ struct Pipes {
     child: std::process::Child,
     input: std::process::ChildStdin,
     replies: std::sync::mpsc::Receiver<String>,
+    /// Une réponse a manqué ou n’a pas pu être lue : la suivante répondrait peut-être à la demande d’avant.
+    lost: bool,
 }
 
 impl Drop for Pipes {
@@ -65,7 +67,7 @@ impl Worker {
                 }
             }
         });
-        let pipes = Pipes { child, input, replies };
+        let pipes = Pipes { child, input, replies, lost: false };
         let ready = pipes.replies.recv_timeout(WORKER_READY).map_err(|_| crashed("s’est arrêté au chargement"))?;
         let ready: Value = serde_json::from_str(&ready).map_err(|_| crashed("a mal répondu"))?;
         match ready["device"].as_str() {
@@ -84,9 +86,17 @@ impl Worker {
         use std::io::Write;
         let crashed = || Failure::Crashed("le processus de calcul s’est arrêté".into());
         let mut pipes = self.pipes.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        writeln!(pipes.input, "{args}").and_then(|()| pipes.input.flush()).map_err(|_| crashed())?;
-        let reply = pipes.replies.recv_timeout(timeout).map_err(|_| crashed())?;
-        let mut reply: Value = serde_json::from_str(&reply).map_err(|_| crashed())?;
+        if pipes.lost {
+            return Err(crashed());
+        }
+        let asked = writeln!(pipes.input, "{args}").and_then(|()| pipes.input.flush()).is_ok();
+        let reply = asked.then(|| pipes.replies.recv_timeout(timeout).ok()).flatten();
+        let Some(mut reply) = reply.and_then(|reply| serde_json::from_str::<Value>(&reply).ok()) else {
+            // Un autre appel attend peut-être déjà son tour sur ce processus : il s’arrête, et ne répond plus.
+            pipes.lost = true;
+            let _ = pipes.child.kill();
+            return Err(crashed());
+        };
         match reply.get_mut("result") {
             Some(result) => Ok(result.take()),
             // Un calcul qui échoue sur la carte (mémoire, résultat invalide) est refait sur le processeur.
@@ -98,20 +108,28 @@ impl Worker {
 
 /// Le côté processus : annonce le moteur, puis répond aux demandes jusqu’à la fin de l’entrée. Rend le code de sortie.
 pub fn serve<M>(load: impl FnOnce() -> AppResult<(M, String)>, answer: impl Fn(&M, &Value) -> AppResult<Value>) -> i32 {
-    use std::io::BufRead;
+    use std::io::{BufRead, Write};
+    crate::isolated::end_on_panic();
+    // Faux quand plus personne ne lit : Alfred s’est fermé, ou a abandonné ce calcul. `println!` paniquerait.
+    let say = |message: Value| {
+        let mut out = std::io::stdout().lock();
+        writeln!(out, "{message}").and_then(|()| out.flush()).is_ok()
+    };
     let model = match load() {
         Ok((model, device)) => {
-            println!("{}", json!({ "device": device }));
+            say(json!({ "device": device }));
             model
         }
         Err(error) => {
-            println!("{}", json!({ "error": error.message }));
+            say(json!({ "error": error.message }));
             return 1;
         }
     };
     for line in std::io::stdin().lock().lines().map_while(Result::ok) {
         let reply = serde_json::from_str::<Value>(&line).map_err(|error| AppError::new(error.to_string())).and_then(|args| answer(&model, &args));
-        println!("{}", reply.map_or_else(|error| json!({ "error": error.message }), |result| json!({ "result": result })));
+        if !say(reply.map_or_else(|error| json!({ "error": error.message }), |result| json!({ "result": result }))) {
+            break;
+        }
     }
     0
 }
@@ -142,5 +160,16 @@ mod tests {
         assert!(matches!(start(r#"echo '{"error":"aucune carte"}'"#), Err(Failure::Crashed(reason)) if reason == "aucune carte"));
         assert!(matches!(start("exit 3"), Err(Failure::Crashed(_))));
         assert!(matches!(Worker::start(Path::new("/absent"), &[], dir.path()), Err(Failure::Crashed(_))));
+    }
+
+    /// Un calcul trop long : son processus est arrêté. Sa réponse tardive ne sert jamais à la demande suivante.
+    #[test]
+    fn a_late_reply_never_answers_the_next_call() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = r#"echo '{"device":"cpu"}'; read -r line; sleep 1; echo '{"result":"ancienne"}'; read -r line; sleep 5"#;
+        let worker = Worker::start(Path::new("/bin/sh"), &["-c", script, "faux"], dir.path()).ok().unwrap();
+        assert!(worker.call_for(&json!(1), std::time::Duration::from_millis(200)).is_err());
+        std::thread::sleep(std::time::Duration::from_millis(1200));
+        assert!(worker.call_for(&json!(2), std::time::Duration::from_millis(500)).is_err());
     }
 }

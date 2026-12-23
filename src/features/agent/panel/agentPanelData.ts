@@ -1,5 +1,5 @@
 /**
- * Données du panneau de droite d’un agent (AP-17, docs/agents-et-pastille.md).
+ * Données du panneau de droite d’un agent (AP-17, AP-108, docs/agents-et-pastille.md).
  *
  * Chemin de chargement :
  * - Premier affichage, sans attendre le cœur : identité, accès (skills, capacités, règle d’action) et historique

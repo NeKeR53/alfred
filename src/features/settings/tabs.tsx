@@ -68,7 +68,7 @@ function useMenuSections() {
 
 /**
  * Rubriques des Réglages, dans l’ordre de la barre latérale (refonte en îlots, socle-ui 3.11) : une rubrique = un
- * sujet, avec sa tuile teintée, sa phrase d’intro et son état. « Bien démarrer » d’abord (le parcours, puis ce qui
+ * sujet, avec sa tuile teintée et son état, sans phrase d’intro (AP-105). « Bien démarrer » d’abord (le parcours, puis ce qui
  * attend un geste). Puis Vous (ce qui ne regarde que vous), Cet espace de travail, Assistant, Extensions, et Avancé
  * (le détail technique). Puis le groupe Modules : une page par module installé (SettingsModal). Rien de la création
  * des modules : c’est la page Création. Les pages de l’espace de travail placées dans les Réglages suivent. Libellés
@@ -76,7 +76,7 @@ function useMenuSections() {
  */
 export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
   const { keywords } = t.settings;
-  const { labels, groups, intros } = t.rubrics;
+  const { labels, groups } = t.rubrics;
   return [
     {
       id: "start",
@@ -84,7 +84,6 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       group: "start",
       icon: icon(ListTodo),
       hue: "blue",
-      intro: intros.start,
       useRubric: useStartRubric,
     },
     {
@@ -94,7 +93,6 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       groupTitle: groups.you,
       icon: icon(Palette),
       hue: "violet",
-      intro: intros.appearance,
       useSections: useAppearanceRubric,
       keywords: keywords.appearance,
     },
@@ -104,7 +102,6 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       group: "you",
       icon: icon(PanelLeft),
       hue: "steel",
-      intro: intros.menu,
       useSections: useMenuSections,
       keywords: keywords.appearance,
     },
@@ -114,7 +111,6 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       group: "you",
       icon: icon(Keyboard),
       hue: "steel",
-      intro: intros.shortcuts,
       useSections: useShortcutSections,
       keywords: keywords.shortcuts,
     },
@@ -124,7 +120,6 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       group: "you",
       icon: icon(Mic),
       hue: "pink",
-      intro: intros.voice,
       useSections: useVoiceSections,
     },
     // Alfred sans sa fenêtre (AP-1) : fermer la cache, et l’ouvrir à l’ouverture de session.
@@ -134,7 +129,6 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       group: "you",
       icon: icon(Power),
       hue: "steel",
-      intro: intros.background,
       useSections: useBackgroundSections,
     },
     {
@@ -144,7 +138,6 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       groupTitle: groups.space,
       icon: icon(FolderOpen),
       hue: "blue",
-      intro: intros.spaces,
       useRubric: useSpacesRubric,
     },
     {
@@ -153,7 +146,6 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       group: "space",
       icon: icon(Archive),
       hue: "teal",
-      intro: intros.backups,
       useRubric: useBackupsRubric,
     },
     {
@@ -162,7 +154,6 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       group: "space",
       icon: icon(ArrowLeftRight),
       hue: "orange",
-      intro: intros.transfer,
       useSections: useTransferRubric,
     },
     // L’activité de l’espace : ce qui tourne seul et ce qui demande un regard.
@@ -172,7 +163,6 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       group: "space",
       icon: icon(Activity),
       hue: "green",
-      intro: intros.activity,
       useSections: useActivitySections,
     },
     {
@@ -182,7 +172,6 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       groupTitle: groups.assistant,
       icon: icon(Bot),
       hue: "violet",
-      intro: intros.agents,
       useSections: useAgentRubric,
     },
     {
@@ -191,7 +180,6 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       group: "assistant",
       icon: icon(MessagesSquare),
       hue: "blue",
-      intro: intros.conversations,
       useSections: useConversationsRubric,
     },
     {
@@ -200,7 +188,6 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       group: "assistant",
       icon: icon(Cpu),
       hue: "teal",
-      intro: intros.aiModels,
       useRubric: useAiModelsRubric,
       keywords: keywords.aiModels,
     },
@@ -210,7 +197,6 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       group: "assistant",
       icon: icon(Brain),
       hue: "pink",
-      intro: intros.memory,
       useSections: useMemorySections,
       keywords: keywords.memory,
     },
@@ -220,7 +206,6 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       group: "assistant",
       icon: icon(ShieldCheck),
       hue: "red",
-      intro: intros.access,
       useSections: useAccessRubric,
       keywords: keywords.access,
     },
@@ -234,7 +219,6 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       groupTitle: groups.extensions,
       icon: icon(Package),
       hue: "green",
-      intro: intros.modules,
       useRubric: useModulesRubric,
       keywords: keywords.plugins,
     },
@@ -244,7 +228,6 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       group: "extensions",
       icon: icon(Store),
       hue: "orange",
-      intro: intros.marketplaces,
       useSections: useCatalogSections,
       keywords: keywords.plugins,
     },
@@ -272,7 +255,6 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       groupTitle: groups.advanced,
       icon: icon(History),
       hue: "steel",
-      intro: intros.history,
       useSections: useHistoryRubric,
     },
     {
@@ -281,7 +263,6 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       group: "advanced",
       icon: icon(CloudDownload),
       hue: "steel",
-      intro: intros.modelSource,
       useSections: useModelSourceSections,
     },
     {
@@ -290,7 +271,6 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       group: "advanced",
       icon: icon(SquarePen),
       hue: "steel",
-      intro: intros.textEditor,
       useSections: useTextEditorRubric,
     },
     {
@@ -299,7 +279,6 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       group: "advanced",
       icon: icon(Paintbrush),
       hue: "steel",
-      intro: intros.themes,
       useSections: useThemesRubric,
     },
     {
@@ -308,7 +287,6 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       group: "advanced",
       icon: icon(UserCog),
       hue: "steel",
-      intro: intros.profile,
       useSections: useProfileRubric,
     },
     {
@@ -317,7 +295,6 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       group: "advanced",
       icon: icon(Gauge),
       hue: "steel",
-      intro: intros.diagnostic,
       useSections: useDiagnosticRubric,
     },
   ];

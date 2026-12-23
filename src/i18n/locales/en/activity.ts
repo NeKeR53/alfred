@@ -5,7 +5,6 @@ const plural = (count: number, one: string, many: string) => (count === 1 ? one 
 
 export const activity: typeof reference = {
   title: "Activity",
-  tracked: (count: number) => `${count} ${plural(count, "tracked item", "tracked items")}`,
   running: "Run in progress",
   lastDurations: (count: number) => `Duration of the last ${count} runs`,
   lastDurationsRange: (count: number, from: string, to: string) =>
@@ -40,10 +39,6 @@ export const activity: typeof reference = {
   freshnessNotChanged: "The freshness did not change",
   stateUndeclared: "Its module no longer declares this state.",
 
-  filterAll: "All",
-  filterFail: (count: number) => `Failed (${count})`,
-  filterRun: (count: number) => `Running (${count})`,
-  filterReview: (count: number) => `To approve (${count})`,
   emptyInModule: (module: string) => `Nothing runs on its own in ${module}`,
   empty: "Nothing runs on its own",
   emptyDescription:
@@ -51,8 +46,6 @@ export const activity: typeof reference = {
   createAutomation: "Create an automation",
   noneInState: "No items with this status",
   seeAll: "See all",
-  footerFailed: (count: number) => `${count} failed`,
-  footerReview: (count: number) => `${count} to approve`,
   updated: (when: string) => `updated ${when}`,
   stateFilter: "Status",
   filter: "Filter",
@@ -82,6 +75,16 @@ export const activity: typeof reference = {
     sync: (error: string) => `team sharing (${error})`,
   },
 
+  /** Les mêmes états, au pluriel : la barre d’états en compte les éléments. */
+  states: {
+    fail: "Failed",
+    review: "To approve",
+    run: "Running",
+    ok: "Succeeded",
+    waiting: "Scheduled",
+    paused: "Paused",
+    idle: "Never run",
+  },
   status: {
     ok: "Succeeded",
     fail: "Failed",

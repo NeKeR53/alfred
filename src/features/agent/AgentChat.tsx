@@ -16,21 +16,24 @@ import {
 import { useShallow } from "zustand/react/shallow";
 import { useT } from "../../i18n";
 import { Row, Text } from "../../kit";
+import { errorMessage } from "../../lib/errors";
+import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { useAlfredRouting } from "../roster/routing";
 import { ALFRED_AGENT } from "../roster/store";
 import { useAlfredTraces } from "../roster/traces";
 import { backgroundWorkOf } from "./backgroundWork";
-import { Composer } from "./Composer";
+import { Composer, ComposerNotices, ConversationOptions } from "./Composer";
 import { PROVIDER_LABEL } from "./harness";
 import { type Conversation, type ConversationHeader, type ConversationRuntime, MAX_TITLE_LENGTH } from "./model";
 import { modelChoiceLabel, useHarnessCatalog } from "./panel/agentPreferences";
 import { livePlan } from "./panel/PlanSteps";
 import { useRunningPassages } from "./passages";
-import { usePlanInPanel } from "./planPanel";
+import { ConversationQueue } from "./QueueList";
 import { useStopRunning } from "./stopRunning";
 import { useAgents } from "./store";
 import { ConversationQuestion, Transcript } from "./Transcript";
+import { agentQuestion } from "./transcript/agentQuestions";
 
 const NO_WORK: ConversationHeader[] = [];
 const idle: ConversationRuntime = { status: "idle", approvals: [], questions: [], queued: [] };
@@ -141,7 +144,7 @@ export function AgentChat({
     </Row>
   );
   const notices =
-    saveError || alerts ? (
+    saveError || alerts || (conversation && shown) ? (
       <>
         {saveError ? (
           <Alert
@@ -155,14 +158,24 @@ export function AgentChat({
           </Alert>
         ) : null}
         {alerts}
+        {conversation && shown ? <ComposerNotices conversationId={conversation.id} /> : null}
       </>
     ) : undefined;
-  // Le plan de la réponse en cours : une ligne au-dessus de la question et de la saisie, tout le plan au survol ;
-  // rien quand un panneau de droite ouvert le montre déjà.
-  const planInPanel = usePlanInPanel(conversation?.id);
-  const plan = conversation && shown && !planInPanel ? livePlan(conversation.plan, runtime) : undefined;
+  // Posés sur la saisie, dans cet ordre (D-742) : le plan de la réponse en cours, les messages en attente, la question
+  // de l’agent.
+  const retry = useAgents((state) => state.retry);
+  const onResume = () => {
+    if (conversation)
+      void retry(conversation.id).catch((error) =>
+        notify({ title: t.agent.transcript.notSent, description: errorMessage(error), tone: "error" }),
+      );
+  };
+  const plan = conversation && shown ? livePlan(conversation, runtime, onResume) : undefined;
+  // Montée seulement quand l’agent demande quelque chose.
   const question =
-    conversation && shown ? <ConversationQuestion conversation={conversation} runtime={runtime} /> : undefined;
+    conversation && shown && (runtime.approvals.length || agentQuestion(conversation, runtime)) ? (
+      <ConversationQuestion conversation={conversation} runtime={runtime} />
+    ) : undefined;
   const composer =
     conversation && shown ? (
       <Composer
@@ -176,16 +189,24 @@ export function AgentChat({
         dropWithin={embedded === "container" || quiet ? withinSurface : undefined}
       />
     ) : undefined;
+  const responding = runtime.status !== "idle";
+  // Montée seulement quand un message attend.
+  const waiting = runtime.queued.some((item) => !item.sending);
+  const queue = conversation && shown && waiting ? <ConversationQueue conversationId={conversation.id} /> : undefined;
+  const options =
+    conversation && shown ? <ConversationOptions conversation={conversation} responding={responding} /> : undefined;
   // Chargement, échec et conversation vide : l’emplacement vide du relevé de Socle.
   const transcript =
     loading && !loadError ? (
       <ChatTranscript
         empty={
           <SkeletonGroup label={t.agent.chat.loading}>
-            <Skeleton width="60%" />
-            <Skeleton />
-            <Skeleton width="80%" />
-            <Skeleton width="40%" />
+            <SocleStack gap={8}>
+              <Skeleton width="60%" />
+              <Skeleton />
+              <Skeleton width="80%" />
+              <Skeleton width="40%" />
+            </SocleStack>
           </SkeletonGroup>
         }
       />
@@ -229,10 +250,11 @@ export function AgentChat({
       // Le dépôt de fichiers arrive par le système (Tauri) : la saisie le signale, la page montre le cadre.
       isDraggingFiles={dragging}
       alerts={notices}
-      // Comme OneApp : la question de l’agent ou l’autorisation attendue se pose au-dessus de la saisie.
       {...(plan ? { plan } : {})}
+      queue={queue}
       question={question}
       composer={composer}
+      options={options}
       {...(aside ? { aside } : {})}
       {...(asideLabel ? { asideLabel } : {})}
     >

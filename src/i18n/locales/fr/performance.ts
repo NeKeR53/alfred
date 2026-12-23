@@ -39,7 +39,6 @@ export const performance = {
   listeners: "Écouteurs d’événements",
   blocked: "Fil bloqué, dernière minute",
   reactRender: (duration: string) => `Rendu React : ${duration}`,
-  heapChartTitle: "Mémoire JS (Mo)",
   heapChart: "Mémoire JS utilisée",
   domChartTitle: "Nœuds DOM et écouteurs",
   domChart: "Nœuds DOM et écouteurs d’événements",
@@ -51,7 +50,7 @@ export const performance = {
   blockedChart: "Temps bloqué par les images longues, par seconde",
   blockedSeries: "Fil bloqué",
   navigations: "Navigations",
-  navigationsDescription: "Délai entre le clic dans le menu et la première image de la page choisie.",
+  navigationsHint: "Délai entre le clic dans le menu et la première image de la page choisie.",
   noNavigation: "Aucune navigation",
   noNavigationDescription: "Changez de page dans le menu.",
   columns: {
@@ -87,32 +86,30 @@ export const performance = {
   rendersNotTrackedText:
     "Le suivi des rendus s’installe avant React : un outil de développement React déjà présent le remplace.",
   slowRenders: "Rendus lents",
-  slowRendersDescription:
+  slowRendersHint:
     "Validations React de plus de 16 ms : une image sautée à 60 im/s. Les composants les plus coûteux de chacune.",
   noSlowRender: "Aucun rendu lent",
   noSlowRenderDescription: "Tous les rendus tiennent dans une image.",
   byComponent: "Par composant",
-  byComponentDescription:
+  byComponentHint:
     "Depuis l’ouverture ou la remise à zéro. « Vivants » : montages moins démontages ; un nombre qui grimpe à chaque aller-retour est une fuite.",
   noSocleComponent: "Aucun composant de socle-ui suivi",
   noRender: "Aucun rendu suivi",
   socleNamesAtBuild: "Les noms du socle ne sont connus qu’en build (pnpm tauri build).",
   rendersByComponent: "Rendus par composant",
   longFrames: "Images longues",
-  longFramesDescription: "Images de plus de 50 ms : scripts, styles et mise en page qui les ont retenues.",
-  longTasksDescription: "Tâches de plus de 50 ms. Le détail par script n’existe que sous WebView2 (Windows).",
+  longFramesHint: "Images de plus de 50 ms : scripts, styles et mise en page qui les ont retenues.",
+  longTasksHint: "Tâches de plus de 50 ms. Le détail par script n’existe que sous WebView2 (Windows).",
   noLongFrame: "Aucune image longue",
   slowInteractions: "Interactions lentes",
-  slowInteractionsDescription:
+  slowInteractionsHint:
     "Clics et touches de plus de 100 ms. « Affichage » : styles, mise en page et peinture jusqu’à l’image ; un affichage long montre un CSS coûteux.",
   noSlowInteraction: "Aucune interaction lente",
   loads: "Chargements et requêtes",
-  loadsDescription: "Premier contenu de chaque page, démarrage et requêtes lentes.",
   noEvent: "Aucun événement",
   audit: "Analyse de l’affichage",
-  auditDone: (time: string, duration: string) =>
-    `Analyse de ${time}, en ${duration} ms : ce qui coûte au moteur de rendu à chaque image.`,
-  auditIntro: "Flous, filtres, ombres, animations, polices et échelle de l’écran : ce qui pèse plus sous Windows.",
+  auditDone: (time: string) => `à ${time}`,
+  auditHint: "Flous, filtres, ombres, animations, polices et échelle de l’écran : ce qui pèse plus sous Windows.",
   rerunAudit: "Relancer l’analyse",
   runAudit: "Analyser l’affichage",
   noAudit: "Pas encore d’analyse",
@@ -121,7 +118,7 @@ export const performance = {
   normal: "Normal",
   examples: (note: string, examples: string) => `${note} Exemples : ${examples}.`,
   listenersByType: "Écouteurs par type",
-  listenersByTypeDescription:
+  listenersByTypeHint:
     "Écouteurs actifs posés depuis l’ouverture de la fenêtre ; un type qui grimpe à chaque navigation fuit.",
   noListener: "Aucun écouteur suivi",
   saveReport: "Exporter le rapport de performance",

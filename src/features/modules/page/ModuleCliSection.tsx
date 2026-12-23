@@ -71,7 +71,8 @@ function useCliSection(moduleId: string, edit: boolean): SettingsSection | null 
   return {
     id: "cli",
     title: m.cliTitle,
-    description: failure && !tools ? failure : m.cliHint,
+    hint: m.cliHint,
+    description: failure && !tools ? failure : undefined,
     isLoading: tools === undefined && !failure,
     emptyMessage: m.cliNone,
     actions: edit

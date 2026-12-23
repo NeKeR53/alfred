@@ -6,9 +6,9 @@ import type { Snapshot } from "../../lib/types";
 import { useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { ConversationTracking } from "./AgentPage";
-// Le panneau de l’agent (`lazy()` dans AgentPage) déjà chargé : sur le runner Windows de la CI, sa première
+// Le suivi (`lazy()` dans AgentPage) déjà chargé : sur le runner Windows de la CI, sa première
 // transformation par Vitest dépassait l’attente de `findByRole`. Le panneau se monte toujours par son `Suspense`.
-import "./panel/AgentDetails";
+import "./panel/AgentActivity";
 import { compareConversations } from "./ConversationList";
 import type { AgentTask } from "./harness";
 import type { Conversation, ConversationHeader } from "./model";
@@ -79,6 +79,8 @@ beforeEach(() => {
     if (command === "settings.get") return settings[args.key as string] ?? null;
     if (command === "settings.getMany")
       return Object.fromEntries((args.keys as string[]).map((key) => [key, settings[key] ?? null]));
+    if (command === "roster.panel")
+      return { agent: args.agent, exchanges: { items: [] }, notebook: { notes: 0 }, activity: { days: 7, turns: 0 } };
     return null;
   });
   useNotifications.setState({ items: [], toasts: [] });
@@ -218,80 +220,12 @@ describe("page Agent", () => {
     await findConversationTitle("Alfred");
     const panel = screen.getByLabelText("Détail");
     // Une seule conversation par agent (AP-42).
-    await within(panel).findByRole("region", { name: "Travaux en cours" });
+    expect(await within(panel).findByText(/^Rien pour l.instant$/)).toBeInTheDocument();
     expect(within(panel).queryByRole("button", { name: "Modifications et dossier" })).toBeNull();
     expect(within(panel).queryByRole("region", { name: "Conversations" })).toBeNull();
   });
 
-  it("montre le plan de l’agent en tête du panneau de détail, avec l’état de chaque étape, mis à jour en direct", async () => {
-    database.c1 = stored("c1", "Factures", 2_000, {
-      plan: [
-        { text: "Lire le guide", status: "completed" },
-        { text: "Créer la page", status: "inProgress" },
-        { text: "Vérifier la page", status: "pending" },
-      ],
-    });
-    render(
-      <>
-        <MainAgentPage />
-        <aside aria-label="Détail">
-          <ConversationTracking withList={false} />
-        </aside>
-      </>,
-    );
-    await findConversationTitle("Alfred");
-    const panel = screen.getByLabelText("Détail");
-    const runs = (status: "responding" | "idle") =>
-      act(() =>
-        useAgents.setState((state) => ({
-          runtime: { ...state.runtime, c1: { status, approvals: [], questions: [], queued: [], planLive: true } },
-        })),
-      );
-    // L’agent est en veille : le plan d’une réponse passée n’est pas un travail en cours, ni un sujet du reste.
-    await within(panel).findByRole("region", { name: "Travaux en cours" });
-    expect(panel).not.toHaveTextContent("Créer la page");
-    expect(within(panel).queryByRole("button", { name: /^Plan/ })).toBeNull();
-    runs("responding");
-    // Le plan est un travail en cours : son étape du moment, le reste au dépli.
-    const section = await within(panel).findByRole("region", { name: "Travaux en cours" });
-    const regions = within(panel).getAllByRole("region");
-    expect(regions.indexOf(section)).toBe(1);
-    expect(section).toHaveTextContent("Étape 2 sur 3");
-    fireEvent.click(within(section).getByRole("button", { name: /Créer la page/ }));
-    const steps = within(section).getAllByRole("row");
-    // L’icône porte seule l’état, nommé pour les lecteurs d’écran ; aucun texte d’état à droite.
-    expect(steps.map((row) => [row.textContent, within(row).getByRole("img").getAttribute("aria-label")])).toEqual([
-      ["Lire le guide", "Faite"],
-      ["Créer la page", "En cours"],
-      ["Vérifier la page", "À faire"],
-    ]);
-
-    // Arrêté avant la fin de son plan : il ne reste pas affiché.
-    runs("idle");
-    expect(section).not.toHaveTextContent("Créer la page");
-    runs("responding");
-    expect(section).toHaveTextContent("Créer la page");
-
-    act(() =>
-      useAgents.setState((state) => ({
-        loaded: {
-          ...state.loaded,
-          c1: {
-            ...state.loaded.c1!,
-            plan: [
-              { text: "Lire le guide", status: "completed" },
-              { text: "Créer la page", status: "completed" },
-              { text: "Vérifier la page", status: "completed" },
-            ],
-          },
-        },
-      })),
-    );
-    // Terminé, il quitte les travaux en cours.
-    expect(section).not.toHaveTextContent("Créer la page");
-  });
-
-  it("sans panneau de droite, le plan de la réponse en cours tient sur une ligne au-dessus de la saisie, tout le plan au survol", async () => {
+  it("le plan de la réponse en cours tient sur une ligne au-dessus de la saisie, tout le plan au survol", async () => {
     database.c1 = stored("c1", "Factures", 2_000, {
       plan: [
         { text: "Lire le guide", status: "completed" },
@@ -313,7 +247,6 @@ describe("page Agent", () => {
       })),
     );
     const line = await screen.findByRole("button", { name: "Étape 2 sur 3 : Créer la page" });
-    expect(line).toHaveTextContent("2/3");
     expect(line).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("list", { name: "Étapes du plan" })).toBeNull();
     await user.hover(line);
@@ -322,7 +255,7 @@ describe("page Agent", () => {
       within(list)
         .getAllByRole("listitem")
         .map((item) => item.textContent),
-    ).toEqual(["1/3Lire le guide", "2/3Créer la page", "3/3Vérifier la page"]);
+    ).toEqual(["Lire le guide", "Créer la page", "Vérifier la page"]);
     await user.unhover(line);
     await waitFor(() => expect(screen.queryByRole("list", { name: "Étapes du plan" })).toBeNull());
 
@@ -342,9 +275,31 @@ describe("page Agent", () => {
         },
       })),
     );
-    expect(await screen.findByRole("button", { name: "Étape 3 sur 3 : Vérifier la page" })).toHaveTextContent("3/3");
+    expect(await screen.findByRole("button", { name: "Étape 3 sur 3 : Vérifier la page" })).toBeInTheDocument();
+
+    // Réponse arrêtée : le plan reste, en pause, et se reprend d’ici.
+    const last = (status: "cancelled" | "done") =>
+      act(() =>
+        useAgents.setState((state) => ({
+          loaded: {
+            ...state.loaded,
+            c1: { ...state.loaded.c1!, turns: state.loaded.c1!.turns.map((turn) => ({ ...turn, status })) },
+          },
+        })),
+      );
+    const retry = vi.fn(async () => undefined);
+    act(() => useAgents.setState({ retry } as never));
+    last("cancelled");
+    act(() =>
+      useAgents.setState((state) => ({
+        runtime: { ...state.runtime, c1: { status: "idle", approvals: [], questions: [], queued: [], planLive: true } },
+      })),
+    );
+    await user.click(await screen.findByRole("button", { name: /^Reprendre/ }));
+    expect(retry).toHaveBeenCalledWith("c1");
 
     // Réponse finie : la ligne s’en va.
+    last("done");
     act(() =>
       useAgents.setState((state) => ({
         runtime: { ...state.runtime, c1: { status: "idle", approvals: [], questions: [], queued: [], planLive: true } },
@@ -353,7 +308,7 @@ describe("page Agent", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: /^Étape \d/ })).toBeNull());
   });
 
-  it("panneau de droite ouvert, le plan n’est que dans le panneau ; replié, il revient au-dessus de la saisie", async () => {
+  it("panneau de droite ouvert ou non, le plan n’est que sur la saisie", async () => {
     database.c1 = stored("c1", "Factures", 2_000, {
       plan: [
         { text: "Lire le guide", status: "completed" },
@@ -370,14 +325,11 @@ describe("page Agent", () => {
         },
       })),
     );
-    expect(await within(screen.getByLabelText("Détail")).findByText("Étape 2 sur 2")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Étape \d/ })).toBeNull();
-    // Le panneau se replie (AppShell le démonte) : la ligne apparaît.
+    const step = { name: "Étape 2 sur 2 : Créer la page" };
+    expect(await screen.findByRole("button", step)).toBeInTheDocument();
+    expect(screen.getByLabelText("Détail")).not.toHaveTextContent("Créer la page");
     view.rerender(<AgentPageAndPanel panel={false} />);
-    expect(await screen.findByRole("button", { name: "Étape 2 sur 2 : Créer la page" })).toBeInTheDocument();
-    // Il se rouvre : elle disparaît.
-    view.rerender(<AgentPageAndPanel panel />);
-    await waitFor(() => expect(screen.queryByRole("button", { name: /^Étape \d/ })).toBeNull());
+    expect(screen.getByRole("button", step)).toBeInTheDocument();
   });
 
   it("montre les tâches de fond de la conversation, leur durée, un arrêt par tâche et le compte des finies", async () => {
@@ -437,10 +389,8 @@ describe("page Agent", () => {
         },
       })),
     );
-    const section = await within(screen.getByLabelText("Détail")).findByRole("region", {
-      name: "Travaux en cours",
-    });
-    const rows = within(within(section).getByRole("list")).getAllByRole("listitem");
+    const section = screen.getByLabelText("Détail");
+    const rows = within(await within(section).findByRole("list")).getAllByRole("listitem");
     expect(rows.map((row) => row.textContent?.replace(/\d+ s$/, ""))).toEqual([
       "npm run dev1 min ",
       "sleep 601 min ",
@@ -454,8 +404,6 @@ describe("page Agent", () => {
     expect(dialog).toHaveTextContent("cat a.txt");
     fireEvent.click(within(dialog).getAllByRole("button", { name: "Fermer" })[0] as HTMLElement);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    // Panneau de l’agent (AP-17) : ce qui tourne en arrière-plan est dans les travaux en cours, juste après l’en-tête.
-    expect(within(screen.getByLabelText("Détail")).getAllByRole("region").indexOf(section)).toBe(1);
     // Sans arrêt possible (Codex), pas de bouton.
     expect(within(section).queryByRole("button", { name: "Arrêter sleep 60" })).toBeNull();
     fireEvent.click(within(section).getByRole("button", { name: "Arrêter npm run dev" }));
@@ -464,21 +412,6 @@ describe("page Agent", () => {
     expect(within(section).getByText("1 en échec")).toBeInTheDocument();
     fireEvent.click(within(section).getByRole("button", { name: /2 terminées/ }));
     expect(within(section).getByText("cargo build")).toBeInTheDocument();
-  });
-
-  it("sans plan, le panneau de détail n’a pas de section Plan", async () => {
-    render(
-      <aside aria-label="Détail">
-        <MainAgentPage />
-        <ConversationTracking withList={false} />
-      </aside>,
-    );
-    await findConversationTitle("Alfred");
-    expect(
-      await within(screen.getByLabelText("Détail")).findByRole("region", { name: "Travaux en cours" }),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Plan/ })).toBeNull();
-    expect(screen.queryByText(/^Étape \d/)).toBeNull();
   });
 
   it("comme OneApp : pas de suppression dans la barre, origine et date au-dessus du relevé", async () => {

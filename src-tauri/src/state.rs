@@ -30,6 +30,8 @@ pub struct AppState {
     pub events: broadcast::Sender<AppEvent>,
     space: RwLock<Option<Space>>,
     pub app_db: Mutex<Connection>,
+    /// Où est gardée la base du poste trouvée abîmée à ce lancement : l’utilisateur en est prévenu.
+    pub damaged_db: Option<PathBuf>,
     pub server: OnceLock<ServerInfo>,
     pub pending: Mutex<HashMap<String, Pending>>,
     /// Demandes déjà prises en charge par une interface (`ui.claim`) : chacune ne s’exécute qu’une fois, même si
@@ -103,8 +105,7 @@ impl AppState {
         std::fs::create_dir_all(data_dir)?;
         // Les processus d’agent orphelins d’une instance précédente (fermée sans s’arrêter proprement) s’arrêtent.
         crate::process_tree::start(data_dir);
-        let app_db = Connection::open(data_dir.join("alfred.sqlite"))?;
-        crate::app_db::migrate(&app_db)?;
+        let (app_db, damaged_db) = crate::app_db::open(&data_dir.join("alfred.sqlite"))?;
         // Langue des messages du cœur : celle que l’utilisateur a choisie pour l’interface.
         crate::i18n::apply_setting(crate::app_db::get_setting(&app_db, crate::i18n::SETTING)?.as_ref());
         // Garder Alfred en arrière-plan à la fermeture (AP-1) : lu une fois, gardé en mémoire pour la croix.
@@ -115,6 +116,7 @@ impl AppState {
             events,
             space: RwLock::new(None),
             app_db: Mutex::new(app_db),
+            damaged_db,
             server: OnceLock::new(),
             pending: Mutex::new(HashMap::new()),
             claimed: Mutex::new(HashSet::new()),

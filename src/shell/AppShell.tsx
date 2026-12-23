@@ -1,16 +1,17 @@
 /**
  * Coquille d’Alfred sur `AppShell` et `Sidebar` de socle-ui.
  *
- * - Menu de gauche : une entrée par section (icône, compteur, menu « … »), les entrées de zone de ses pages en
- *   sous-pages, puis la section « Agents » : Alfred en haut, puis les autres agents, au même niveau (AP-15) ; en
+ * - Menu de gauche : la recherche (palette de commandes), une entrée par section (icône, compteur, menu « … »), les entrées de zone de ses pages en
+ *   sous-pages, puis, calée en bas, la section « Agents » : Alfred en haut, puis les autres agents, chacun dans un
+ *   carré à sa couleur, et un « + » qui crée une fiche (AP-15, AP-107) ; en
  *   pied, Création et Activité pour un créateur, l’espace de travail ouvert et le compte, qui ouvre les Réglages.
- * - Barre du haut : nom de la section, onglets de ses pages (vues fixes) puis onglets ouverts sur un élément
+ * - Barre du haut : nom de la section, ou carré et nom de l’agent puis sa fiche, onglets de ses pages (vues fixes) puis onglets ouverts sur un élément
  *   (`views.open`, fermables, D-021), actions de la page (`ActionBar` zone `topbar`),
  *   outils de la coquille et cloche du centre de notifications. Le mode « données d’exemple » se dit par un encart en
  *   haut de la page (D-253).
  * - Panneau de droite : le panneau déclaré par la page, ou la conversation d’agent qu’elle a lancée.
  */
-import { Activity, AppWindow, Bot, Boxes, MoreHorizontal, Settings2 } from "lucide-react";
+import { Activity, AppWindow, Boxes, MoreHorizontal, Plus } from "lucide-react";
 import {
   createRef,
   lazy,
@@ -29,6 +30,7 @@ import {
   Button,
   DropdownMenu,
   EmptyState,
+  ErrorBoundary,
   IconButton,
   NotificationCenter,
   Sidebar,
@@ -39,6 +41,7 @@ import {
 import { type ActivityTab, activityViews, useActivityView } from "../features/activity/open";
 import { useActivityAttention } from "../features/activity/useTracked";
 import { ModulesView, useModulesFrame } from "../features/modules/page/ModulesPage";
+import { usePalette } from "../features/palette/store";
 import { useIsCreator } from "../features/profile/profile";
 import { agentIconOf } from "../features/roster/agentIcon";
 import { ALFRED_AGENT } from "../features/roster/store";
@@ -74,6 +77,7 @@ import { closeView, type OpenedView, startOpenViews, useSectionViews, viewKey } 
 import { PageFrame } from "./PageFrame";
 import { openZoneEntry, runZoneAction } from "./PageZones";
 import { sectionHues } from "./sectionHues";
+import { useShortcutKeys } from "./shortcuts";
 import { useShell, type View } from "./store";
 import { activateTopBarAction, type TopBarActionDescriptor, useTopBarActionStore } from "./topBarActions";
 import type {
@@ -98,6 +102,30 @@ import { useViewTiming } from "./performance/navigationTiming";
 
 // Pages et modale chargées à leur ouverture : le bundle du démarrage ne les porte pas.
 const ActivityPage = lazy(() => import("../features/activity/ActivityPage").then((m) => ({ default: m.ActivityPage })));
+const NewAgentPage = lazy(() => import("../features/roster/NewAgentPage"));
+
+// Hors du composant : toujours le même élément, que la coquille ne redessine pas.
+const modulesPage = (
+  <ErrorBoundary>
+    <Suspense fallback={null}>
+      <ModulesView />
+    </Suspense>
+  </ErrorBoundary>
+);
+const activityPage = (
+  <ErrorBoundary>
+    <Suspense fallback={null}>
+      <ActivityPage />
+    </Suspense>
+  </ErrorBoundary>
+);
+const newAgentPage = (
+  <ErrorBoundary>
+    <Suspense fallback={null}>
+      <NewAgentPage />
+    </Suspense>
+  </ErrorBoundary>
+);
 const SettingsModal = lazy(() => import("./SettingsModal").then((m) => ({ default: m.SettingsModal })));
 /**
  * La cloche, un seul élément pour toute l’app : la coquille la repasse à chaque rendu sans la redessiner (budgets de
@@ -141,7 +169,8 @@ const SpacePage = memo(function SpacePage({
     if (!renderAgentPage || kind === "panel") return <EmptyState title={t.shell.agentPage} size="compact" />;
     return (
       <SetupGate module={page.module} uses={page.uses}>
-        {renderAgentPage.main(page, shown)}
+        {/* Dessinée ici, pas dans un cadre : si elle plante, elle seule est remplacée par l’alerte. */}
+        <ErrorBoundary>{renderAgentPage.main(page, shown)}</ErrorBoundary>
       </SetupGate>
     );
   }
@@ -270,6 +299,7 @@ export function useSectionFrame({
   renderAgentPage,
   renderPageTools,
   pageActions,
+  hidden = false,
 }: {
   title: string;
   sectionId: string;
@@ -287,6 +317,8 @@ export function useSectionFrame({
   renderPageTools?: PageToolsRenderer;
   /** Actions de la coquille sur la page affichée (renommer, déplacer…), dans le « … » de la barre du haut. */
   pageActions?: (reference: string) => Action[];
+  /** Aucune section à l’écran : `main` reste monté, caché, pour les seules pages gardées ; sans elles, il est vide. */
+  hidden?: boolean;
 }): SectionFrame {
   const t = useT();
   const activeTab = useShell((state) => state.activeTab[sectionId]);
@@ -455,28 +487,29 @@ export function useSectionFrame({
     detail,
     isDetailOpen: page && panelHidden !== undefined ? !panelHidden : undefined,
     onDetailOpenChange: page ? (isOpen: boolean) => setPanelVisible(page.reference, isOpen) : undefined,
-    main: (
-      <Stack rootRef={main} fill>
-        {live && page ? (
-          <Stack padding={{ x: 16, top: 12 }} collapseEmpty>
-            <ExampleNotice module={page.module} />
-          </Stack>
-        ) : null}
-        {kept.pages.map((entry) => (
-          // L’espace dans la clé : une page de même nom dans un autre espace est un autre cadre.
-          <Stack key={`${kept.space}\u0000${entry.key}`} hidden={entry.key !== shownKey} fill>
-            <SpacePage
-              page={entry.page}
-              kind="page"
-              view={entry.view}
-              shown={entry.key === shownKey}
-              renderAgentPage={renderAgentPage}
-            />
-          </Stack>
-        ))}
-        {body ? <Stack fill>{body}</Stack> : null}
-      </Stack>
-    ),
+    main:
+      hidden && !kept.pages.length ? null : (
+        <Stack rootRef={main} hidden={hidden} fill>
+          {live && page ? (
+            <Stack padding={{ x: 16, top: 12 }} collapseEmpty>
+              <ExampleNotice module={page.module} />
+            </Stack>
+          ) : null}
+          {kept.pages.map((entry) => (
+            // L’espace dans la clé : une page de même nom dans un autre espace est un autre cadre.
+            <Stack key={`${kept.space}\u0000${entry.key}`} hidden={entry.key !== shownKey} fill>
+              <SpacePage
+                page={entry.page}
+                kind="page"
+                view={entry.view}
+                shown={entry.key === shownKey}
+                renderAgentPage={renderAgentPage}
+              />
+            </Stack>
+          ))}
+          {body && !hidden ? <Stack fill>{body}</Stack> : null}
+        </Stack>
+      ),
   };
 }
 
@@ -497,7 +530,11 @@ const FIXED_HUES = { agent: "steel", modules: "violet", activity: "blue" } as co
 
 type Rename = (title: string, initial: string, apply: (value: string) => void) => void;
 
-/** Une ligne de zone, en sous-page de la section : compteur, ou activité pour une entrée au travail. */
+/** Point d’une entrée sans compteur : au travail, ou réponse attendue. */
+const zoneIndicator = ({ badge, status }: Pick<ZoneRow, "badge" | "status">) =>
+  badge ? undefined : status === "running" ? "activity" : status === "waiting" ? "waiting" : undefined;
+
+/** Une ligne de zone, en sous-page de la section : compteur, ou point pour une entrée au travail ou en attente. */
 function zoneItem(id: string, row: ZoneRow, onAction: (action: string) => void) {
   const actions = (row.actions ?? []).slice(0, 2).map((action) => ({
     icon: <NamedIcon name={action.icon} size={14} />,
@@ -510,7 +547,7 @@ function zoneItem(id: string, row: ZoneRow, onAction: (action: string) => void) 
       id={id}
       label={row.label}
       count={row.badge ? row.badge : undefined}
-      indicator={!row.badge && (row.status === "running" || row.status === "waiting") ? "activity" : undefined}
+      indicator={zoneIndicator(row)}
       actions={actions.length ? actions : undefined}
     />
   );
@@ -605,9 +642,7 @@ function createdSectionNode(created: CreatedSection, zone: MenuZone | undefined,
             icon={<NamedIcon name={entry.icon ?? "dot"} size={16} />}
             label={entry.label}
             count={entry.badge ? entry.badge : undefined}
-            indicator={
-              !entry.badge && (entry.status === "running" || entry.status === "waiting") ? "activity" : undefined
-            }
+            indicator={zoneIndicator(entry)}
             actions={actions.length ? actions : undefined}
           />
         );
@@ -618,7 +653,7 @@ function createdSectionNode(created: CreatedSection, zone: MenuZone | undefined,
 
 /**
  * Icônes des agents de la section Agents : un seul élément par icône, pour que leurs entrées (mémorisées) ne se
- * redessinent pas. Alfred a sa clochette, Builder son marteau, chaque fiche l’icône de son métier (AP-52).
+ * redessinent pas. Alfred a son smoking, Builder son marteau, chaque fiche l’icône de son métier (AP-52).
  */
 const entryIcons = new Map<string, ReactElement>();
 function agentEntryIcon(id: string, icon?: string, iconUrl?: string): ReactElement {
@@ -629,6 +664,23 @@ function agentEntryIcon(id: string, icon?: string, iconUrl?: string): ReactEleme
   entryIcons.set(key, known);
   return known;
 }
+
+/**
+ * Ce qu’un agent a à dire (AP-107) : le nombre de ses questions et de ses échecs pas encore vus (A-32), et l’anneau de
+ * son carré, plein quand il attend une réponse, qui tourne quand il travaille.
+ */
+function agentSigns(entry: AgentEntry) {
+  const count = entry.questions + (entry.alerts ?? 0);
+  return {
+    count: count > 0 ? count : undefined,
+    indicator: entry.questions > 0 ? ("waiting" as const) : entry.working ? ("activity" as const) : undefined,
+  };
+}
+
+/** Couleur du carré d’un agent. Alfred n’en a pas : son carré est à l’encre du texte (AP-107). */
+const agentHue = (entry: AgentEntry) => (entry.id === ALFRED_AGENT ? undefined : (entry.hue ?? FIXED_HUES.agent));
+
+const openPalette = () => usePalette.getState().setOpen(true);
 
 export function AppShell({
   agent,
@@ -685,6 +737,7 @@ export function AppShell({
   const badgeCounts = useBadges((state) => state.counts);
   const editor = useNavigationEditor();
   const spaces = useSpaceActions();
+  const paletteKeys = useShortcutKeys("palette");
   useEffect(() => startBadges(), []);
   useEffect(() => startMenuZones(), []);
   useEffect(() => startOpenViews(), []);
@@ -705,7 +758,9 @@ export function AppShell({
   const creatorOnly = !creator && (wanted.kind === "modules" || wanted.kind === "activity");
   const asked: View = creatorOnly ? { kind: "agent" } : wanted;
   const effective: View =
-    asked.kind === "agent" && agentAvailable === false && fallback ? { kind: "section", id: fallback.id } : asked;
+    (asked.kind === "agent" || asked.kind === "newAgent") && agentAvailable === false && fallback
+      ? { kind: "section", id: fallback.id }
+      : asked;
   const shownSection =
     effective.kind === "section" ? allSections.find((section) => section.id === effective.id) : undefined;
   // Le seul onglet de la section affichée : changer de rubrique dans les Réglages ne redessine pas la coquille.
@@ -720,6 +775,7 @@ export function AppShell({
     renderAgentPage,
     renderPageTools,
     pageActions: shownSection ? (reference) => editor.pageActions(reference, shownSection.id) : undefined,
+    hidden: !shownSection,
   });
   const modulesFrame = useModulesFrame();
   useViewTiming(effective.kind === "section" ? `section:${effective.id}` : effective.kind);
@@ -737,6 +793,9 @@ export function AppShell({
         : navId.entry(opened.zone, opened.id);
   } else if (effective.kind === "modules") {
     selectedId = navId.modules;
+  } else if (effective.kind === "newAgent") {
+    // L’agent n’existe pas encore : aucune entrée du menu n’est la sienne.
+    selectedId = "";
   }
 
   const select = (id: string) => {
@@ -780,7 +839,7 @@ export function AppShell({
     <Sidebar.Item
       key={navId.modules}
       id={navId.modules}
-      icon={<Boxes size={16} aria-hidden="true" />}
+      icon={listIcon(Boxes)}
       hue={FIXED_HUES.modules}
       label={t.shell.creation}
       tabbar
@@ -791,7 +850,7 @@ export function AppShell({
     <Sidebar.Item
       key={navId.activity}
       id={navId.activity}
-      icon={<Activity size={16} aria-hidden="true" />}
+      icon={listIcon(Activity)}
       hue={FIXED_HUES.activity}
       label={t.shell.activity}
       tabbar
@@ -799,20 +858,13 @@ export function AppShell({
     />
   );
 
-  /**
-   * Questions qui attendent l’utilisateur et échecs pas encore vus de ses automatisations (A-32), sinon le point
-   * « En cours » : à droite de l’entrée d’un agent.
-   */
-  const agentBadge = (entry: AgentEntry) => {
-    const count = entry.questions + (entry.alerts ?? 0);
-    return count > 0 ? { count } : entry.working ? { indicator: "activity" as const } : {};
-  };
   const agents = agentZone?.agents ?? [];
 
   const sidebar = (
     <Sidebar
       selectedId={selectedId}
       onSelectionChange={select}
+      search={{ onPress: openPalette, shortcut: paletteKeys }}
       // Un tableau, pas un fragment : `Sidebar` lit ses entrées fixes une à une (clavier, barre d’onglets mobile).
       footer={creator ? [modulesItem, activityItem] : undefined}
       workspace={
@@ -844,32 +896,24 @@ export function AppShell({
         createdSectionNode(created, zones[sectionZone(created.module, created.id)], editor.rename),
       )}
       {/* Section « Agents » (AP-15) : Alfred toujours en haut, puis Builder et les fiches validées, tous au même niveau
-          que les pages (une icône, puis le nom). Un clic ouvre le fil de l’agent. */}
+          (AP-15). Calée en bas, chacun dans un carré à sa couleur ou avec son logo (AP-107). Un clic ouvre son fil. */}
       {agentAvailable === true && agents.length ? (
         <Sidebar.Section
           id="agents"
           title={t.shell.agentsSection}
-          actions={[
-            {
-              icon: <Settings2 size={14} aria-hidden="true" />,
-              label: t.shell.agentSettings,
-              onPress: () => {
-                const shell = useShell.getState();
-                shell.setView({ kind: "settings" });
-                shell.setActiveTab(SETTINGS_SECTION, "agents");
-              },
-            },
-          ]}
+          placement="bottom"
+          actions={[{ icon: listIcon(Plus), label: t.shell.newAgent, onPress: () => setView({ kind: "newAgent" }) }]}
         >
           {agents.map((entry) => (
             <Sidebar.Item
               key={entry.id}
               id={navId.agent(entry.id)}
               icon={agentEntryIcon(entry.id, entry.icon, entry.iconUrl)}
-              hue={entry.hue ?? FIXED_HUES.agent}
+              tile={entry.iconUrl ? "logo" : "hue"}
+              hue={agentHue(entry)}
               label={entry.name}
               tabbar={entry.id === ALFRED_AGENT}
-              {...agentBadge(entry)}
+              {...agentSigns(entry)}
             />
           ))}
         </Sidebar.Section>
@@ -901,19 +945,31 @@ export function AppShell({
   const onAgent = effective.kind === "agent";
   const onModules = effective.kind === "modules";
   const onActivity = effective.kind === "activity";
-  const onSection = !onAgent && !onModules && !onActivity;
+  const onNewAgent = effective.kind === "newAgent";
+  const onSection = !onAgent && !onModules && !onActivity && !onNewAgent;
   // L’icône et la teinte de l’entrée ouverte, reprises avant le nom de la page (D-466).
-  const pageIcon = onAgent ? (
-    <Bot size={16} aria-hidden="true" />
+  const activeAgent = onAgent
+    ? (agents.find((entry) => entry.id === (agentZone?.activeAgent ?? ALFRED_AGENT)) ?? agents[0])
+    : undefined;
+  const pageIcon = activeAgent ? (
+    // Le carré de son entrée dans le menu, anneau compris (AP-107).
+    <Sidebar.Mark
+      icon={agentEntryIcon(activeAgent.id, activeAgent.icon, activeAgent.iconUrl)}
+      hue={agentHue(activeAgent)}
+      logo={Boolean(activeAgent.iconUrl)}
+      indicator={agentSigns(activeAgent).indicator}
+    />
   ) : onModules ? (
     <Boxes size={16} aria-hidden="true" />
   ) : onActivity ? (
     <Activity size={16} aria-hidden="true" />
+  ) : onNewAgent ? (
+    <Plus size={16} aria-hidden="true" />
   ) : shownSection ? (
     <SectionIcon section={shownSection} size={16} />
   ) : undefined;
   const pageHue = onAgent
-    ? FIXED_HUES.agent
+    ? undefined
     : onModules
       ? FIXED_HUES.modules
       : onActivity
@@ -925,6 +981,16 @@ export function AppShell({
         sidebar={sidebar}
         pageIcon={pageIcon}
         pageHue={pageHue}
+        // Sa fiche, à côté de son nom : elle s’ouvre à droite de son fil, un second clic la ferme (AP-107, AP-108).
+        pageSettings={
+          activeAgent && agentAvailable && agentZone
+            ? {
+                onPress: () => agentZone.onToggleProfile(activeAgent.id),
+                label: t.shell.agentCard(activeAgent.name),
+                isOpen: agentZone.profileOpen,
+              }
+            : undefined
+        }
         pageTitle={
           onAgent
             ? (agentAvailable && agentTitle) || t.shell.agent
@@ -932,7 +998,9 @@ export function AppShell({
               ? t.shell.creation
               : onActivity
                 ? t.shell.activity
-                : frame.pageTitle
+                : onNewAgent
+                  ? t.shell.newAgent
+                  : frame.pageTitle
         }
         views={onModules ? modulesFrame.views : onActivity ? activityViews(t) : onSection ? frame.views : undefined}
         activeView={
@@ -969,35 +1037,29 @@ export function AppShell({
               ? "modules"
               : onActivity
                 ? "activity"
-                : (frame.panelKey ?? `section:${shownSection?.id ?? ""}`),
+                : onNewAgent
+                  ? "newAgent"
+                  : (frame.panelKey ?? `section:${shownSection?.id ?? ""}`),
           detail: onAgent
             ? agentAvailable
               ? agentDetail
               : undefined
             : onModules
               ? modulesFrame.detail
-              : onActivity
+              : onActivity || onNewAgent
                 ? undefined
                 : frame.detail,
           ...detailOpen(onSection ? frame : onModules ? modulesFrame : onAgent ? agentDetailOpen : undefined),
           ...(onAgent && agentDetailTabs ? { tabs: agentDetailTabs } : {}),
           children: (
             <>
-              {onAgent ? agentPage : null}
-              {onModules ? (
-                <Suspense fallback={null}>
-                  <ModulesView />
-                </Suspense>
-              ) : null}
-              {onActivity ? (
-                <Suspense fallback={null}>
-                  <ActivityPage />
-                </Suspense>
-              ) : null}
-              {/* Toujours monté : les pages gardées d’une section survivent à un passage par l’Agent. */}
-              <Stack hidden={!onSection || !shownSection} fill>
-                {frame.main}
-              </Stack>
+              {/* Une page qui plante au rendu se dit à sa place : le menu et les autres pages restent. */}
+              {onAgent ? <ErrorBoundary>{agentPage}</ErrorBoundary> : null}
+              {onModules ? modulesPage : null}
+              {onActivity ? activityPage : null}
+              {onNewAgent ? newAgentPage : null}
+              {/* Toujours à cette place : les pages gardées d’une section survivent à un passage par l’Agent. */}
+              {frame.main}
             </>
           ),
         })}

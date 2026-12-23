@@ -32,6 +32,8 @@ pub struct Elsewhere {
     pub sound: bool,
     /// Une même autre application prend le micro et joue du son : un appel.
     pub call: bool,
+    /// Windows est en « Ne pas déranger ». macOS ne le dit à aucune application sans l’accès complet au disque.
+    pub quiet: bool,
 }
 
 /// Pourquoi la voix d’Alfred est coupée, pour l’écran (AP-89).
@@ -44,6 +46,8 @@ pub enum Hush {
     Mic,
     /// Du son sort des haut-parleurs.
     Sound,
+    /// « Ne pas déranger » : Alfred ne parle que si on lui parle.
+    Quiet,
 }
 
 impl Elsewhere {
@@ -60,6 +64,8 @@ impl Elsewhere {
             Some(Hush::Mic)
         } else if self.sound {
             Some(Hush::Sound)
+        } else if self.quiet {
+            Some(Hush::Quiet)
         } else {
             None
         }
@@ -133,6 +139,7 @@ fn read() -> Elsewhere {
         mic: using(|process| process.input),
         sound: using(|process| process.output),
         call: using(|process| process.input && process.output),
+        quiet: false,
     }
 }
 
@@ -201,19 +208,35 @@ mod macos {
 
 #[cfg(windows)]
 fn read() -> Elsewhere {
-    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
-    // SAFETY : COM ouvert et refermé sur ce fil ; les objets de `sessions` sont rendus avant la fermeture.
-    unsafe {
-        let opened = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
-        let found = sessions().unwrap_or_else(|error| {
-            log::warn!("Sessions audio de Windows non lues : {error}");
-            Elsewhere::default()
-        });
-        if opened {
-            CoUninitialize();
-        }
-        found
+    if !keep_com_open() {
+        log::warn!("COM de Windows indisponible : micro et son des autres applications non lus.");
+        return Elsewhere::default();
     }
+    // SAFETY : COM reste ouvert pour la vie d’Alfred ; les objets de `sessions` sont rendus avant son retour.
+    let mut found = unsafe { sessions() }.unwrap_or_else(|error| {
+        log::warn!("Sessions audio de Windows non lues : {error}");
+        Elsewhere::default()
+    });
+    // Une version de Windows sans cette lecture : Alfred parle comme avant.
+    found.quiet = do_not_disturb().unwrap_or(false);
+    found
+}
+
+/// COM reste ouvert pour la vie d’Alfred, sur tous les fils qui ne l’ouvrent pas eux-mêmes. Le fermer après chaque
+/// lecture déchargeait les bibliothèques de Windows, alors que la fabrique des notifications reste gardée en mémoire :
+/// la lecture suivante appelait du code parti.
+#[cfg(windows)]
+pub(crate) fn keep_com_open() -> bool {
+    static OPEN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    // SAFETY : un seul appel, jamais rendu.
+    *OPEN.get_or_init(|| unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() }.is_ok())
+}
+
+/// Le mode « Ne pas déranger » de Windows, lu par son API publique.
+#[cfg(windows)]
+fn do_not_disturb() -> windows::core::Result<bool> {
+    use windows::UI::Notifications::{ToastNotificationManager, ToastNotificationMode};
+    Ok(ToastNotificationManager::GetDefault()?.NotificationMode()? != ToastNotificationMode::Unrestricted)
 }
 
 #[cfg(windows)]
@@ -263,7 +286,7 @@ unsafe fn sessions() -> windows::core::Result<Elsewhere> {
     // une session de sortie active.
     if mic {
         let call = others(playing.iter().map(|(pid, _)| *pid).filter(|pid| capturing.contains(pid)).collect());
-        return Ok(Elsewhere { mic, sound: false, call });
+        return Ok(Elsewhere { mic, sound: false, call, quiet: false });
     }
     let ours = crate::process_tree::ours(&playing.iter().map(|(pid, _)| *pid).collect::<Vec<_>>());
     let meters: Vec<IAudioMeterInformation> =
@@ -273,7 +296,7 @@ unsafe fn sessions() -> windows::core::Result<Elsewhere> {
     }
     for _ in 0..SOUND_CHECKS {
         if meters.iter().any(|meter| meter.GetPeakValue().is_ok_and(|peak| peak > AUDIBLE)) {
-            return Ok(Elsewhere { mic, sound: true, call: false });
+            return Ok(Elsewhere { mic, sound: true, call: false, quiet: false });
         }
         std::thread::sleep(SOUND_EVERY);
     }
@@ -284,18 +307,34 @@ unsafe fn sessions() -> windows::core::Result<Elsewhere> {
 pub(crate) mod tests {
     use super::*;
 
-    pub(crate) static PRETEND: std::sync::Mutex<Elsewhere> = std::sync::Mutex::new(Elsewhere { mic: false, sound: false, call: false });
+    pub(crate) static PRETEND: std::sync::Mutex<Elsewhere> = std::sync::Mutex::new(Elsewhere { mic: false, sound: false, call: false, quiet: false });
 
     /// Un test à la fois pose ce que font les autres applications.
     pub(crate) static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     pub(crate) fn pretend(mic: bool, sound: bool) {
-        *PRETEND.lock().unwrap() = Elsewhere { mic, sound, call: false };
+        *PRETEND.lock().unwrap() = Elsewhere { mic, sound, call: false, quiet: false };
     }
 
     /// Un appel : la même application prend le micro et joue du son.
     pub(crate) fn pretend_call() {
-        *PRETEND.lock().unwrap() = Elsewhere { mic: true, sound: true, call: true };
+        *PRETEND.lock().unwrap() = Elsewhere { mic: true, sound: true, call: true, quiet: false };
+    }
+
+    pub(crate) fn pretend_quiet() {
+        *PRETEND.lock().unwrap() = Elsewhere { quiet: true, ..Default::default() };
+    }
+
+    /// Windows rend son mode sans erreur ni panique, sur la version de la CI.
+    #[cfg(windows)]
+    #[test]
+    fn windows_says_whether_it_is_in_do_not_disturb() {
+        // Un fil neuf à chaque lecture, comme `spawn_blocking` : la fabrique gardée doit rester vivante de l’un à l’autre.
+        for _ in 0..5 {
+            std::thread::spawn(read).join().expect("aucune panique");
+            let mode = std::thread::spawn(do_not_disturb).join().expect("aucune panique");
+            assert!(mode.is_ok(), "{mode:?}");
+        }
     }
 
     #[test]
@@ -304,7 +343,7 @@ pub(crate) mod tests {
         assert!(mic.silences() && music.silences());
         assert!(!Elsewhere::default().silences());
         // La raison montrée : un appel avant le micro seul, le micro avant le son.
-        let call = Elsewhere { mic: true, sound: true, call: true };
+        let call = Elsewhere { mic: true, sound: true, call: true, quiet: true };
         assert_eq!((call.hush(), mic.hush(), music.hush(), Elsewhere::default().hush()), (Some(Hush::Call), Some(Hush::Mic), Some(Hush::Sound), None));
         assert_eq!(serde_json::to_value(Hush::Sound).unwrap(), serde_json::json!("sound"));
     }

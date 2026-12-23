@@ -50,7 +50,7 @@ function AgentSection() {
   return (
     <PageSection
       title={t.welcome.agent}
-      description={t.welcome.agentDescription}
+      hint={t.welcome.agentHint}
       actions={[
         {
           id: "verifier",
@@ -104,7 +104,7 @@ function AppearanceBlock() {
   const t = useT();
   const appearance = useAppearance();
   return (
-    <PageSection title={t.welcome.appearance} description={t.welcome.appearanceDescription}>
+    <PageSection title={t.welcome.appearance}>
       <Row gap="md" wrap>
         <Select
           label={t.appearance.mode}
@@ -169,12 +169,6 @@ export function BasicsStep({ footer }: { footer: ReactNode }) {
         <Accordion title={t.welcome.companyNetwork}>
           <ModelSourceBlock />
         </Accordion>
-        <Separator />
-        <PageSection title={t.welcome.voice} description={t.welcome.voiceDescription}>
-          <Text size="meta" tone="muted">
-            {t.welcome.voiceLater}
-          </Text>
-        </PageSection>
       </Stack>
       {footer}
     </>

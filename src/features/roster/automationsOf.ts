@@ -32,7 +32,7 @@ export function automationsOf(
   const claimed = new Set(agents.flatMap((agent) => agent.triggers));
   const launches = (item: AutomationItem) =>
     card.id === ALFRED_AGENT
-      ? (isAgentRun(item) && !claimed.has(item.id)) || stepAgentOf(item) === ALFRED_AGENT
+      ? (isAgentRun(item) && !item.owner && !claimed.has(item.id)) || stepAgentOf(item) === ALFRED_AGENT
       : card.triggers.includes(item.id) || stepAgentOf(item) === card.id;
   return automations.filter((item) => item.owner === card.id || launches(item));
 }

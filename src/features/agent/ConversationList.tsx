@@ -1,6 +1,7 @@
 import { Archive, FileText } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { type Action, type DetailSection, Drawer, type TreeNode, TreeView } from "socle-ui";
+import { useShallow } from "zustand/react/shallow";
 import { useT } from "../../i18n";
 import { intlLocale } from "../../i18n/format";
 import { errorMessage } from "../../lib/errors";
@@ -12,11 +13,10 @@ import {
   delegatesActive,
   familyState,
 } from "./conversationTree";
+import type { AgentTask } from "./harness";
 import type { Conversation, ConversationHeader } from "./model";
-import { planSection } from "./panel/PlanSteps";
 import { TaskModal } from "./panel/TaskModal";
-import { delegateTasks, tasksSection, useTaskClock } from "./panel/TasksSection";
-import { useShowsPlanInPanel } from "./planPanel";
+import { delegateTasks, type TaskRows, taskRows, tasksSection, useTaskClock } from "./panel/TasksSection";
 import { useAgents } from "./store";
 import { CONVERSATION_STATE_LABEL, type ConversationState, conversationState } from "./summary";
 
@@ -151,56 +151,78 @@ function useDelegatesExpansion(nodes: readonly ConversationNode[], activeId: str
 }
 
 /**
- * Tâches de la conversation ouverte : celles du harnais, puis les délégués qu’elle a lancés (`alfred delegate`), en
- * section du panneau, et la modale d’une tâche ouverte. Partagé par le suivi et le panneau d’un agent (AP-17).
+ * Tâches de la conversation ouverte : celles du harnais, puis les délégués qu’elle a lancés (`alfred delegate`), et la
+ * modale d’une tâche ouverte. Partagé par le suivi des conversations et celui d’un agent (`panel/AgentActivity.tsx`).
+ *
+ * Seuls ses tâches et l’état de ses délégués le redessinent, pas chaque fragment reçu pendant une réponse.
  */
 export function useConversationTasks(
-  active: Conversation | undefined,
+  active: string | undefined,
   conversations: readonly ConversationHeader[],
   openConversation: (id: string) => unknown,
-): { section: DetailSection | undefined; modal: ReactNode } {
+): { rows: TaskRows; modal: ReactNode } {
   const t = useT();
-  const runtime = useAgents((state) => state.runtime);
   const stopTask = useAgents((state) => state.stopTask);
-  const stateOf = (id: string) => {
-    const header = conversations.find((candidate) => candidate.id === id);
-    return header ? rowState(conversationState(header, runtime[id])) : "idle";
-  };
+  const own = useAgents((state) => (active ? state.runtime[active]?.tasks : undefined));
+  const delegates = active ? conversations.filter((header) => header.parent === active) : [];
+  const states = useAgents(
+    useShallow((state) => delegates.map((header) => rowState(conversationState(header, state.runtime[header.id])))),
+  );
   const activeTasks = [
-    ...Object.values((active && runtime[active.id]?.tasks) ?? {}),
-    ...(active ? delegateTasks(conversations, active.id, stateOf) : []),
+    ...Object.values(own ?? {}),
+    ...(active
+      ? delegateTasks(
+          delegates,
+          active,
+          (id) => states[delegates.findIndex((header) => header.id === id)] ?? ("idle" as const),
+        )
+      : []),
   ];
   const taskClock = useTaskClock(activeTasks);
   // Tâche ouverte dans sa modale : elle se ferme si une autre conversation prend la place.
   const [opened, setOpened] = useState<{ conversation: string; taskId: string }>();
   const openedTask =
-    opened && opened.conversation === active?.id
-      ? activeTasks.find((task) => task.taskId === opened.taskId)
-      : undefined;
+    opened && opened.conversation === active ? activeTasks.find((task) => task.taskId === opened.taskId) : undefined;
   const stop = async (taskId: string) => {
     if (!active) return;
-    await stopTask(active.id, taskId).catch((error: unknown) => {
+    await stopTask(active, taskId).catch((error: unknown) => {
       notify({ title: t.agent.list.taskNotStopped, description: errorMessage(error), tone: "error" });
     });
   };
   const modal =
     active && openedTask ? (
-      <TaskModal
-        conversation={active}
+      <OpenedTask
+        conversationId={active}
         task={openedTask}
-        activities={runtime[active.id]?.taskActivities?.[openedTask.taskId]}
         onStop={() => stop(openedTask.taskId)}
         onOpenConversation={(id) => void openConversation(id)}
         onClose={() => setOpened(undefined)}
       />
     ) : null;
-  const section = active
-    ? tasksSection(activeTasks, taskClock, {
-        onStop: stop,
-        onOpen: (taskId) => setOpened({ conversation: active.id, taskId }),
-      })
-    : undefined;
-  return { section, modal };
+  const rows = taskRows(activeTasks, taskClock, {
+    onStop: stop,
+    onOpen: (taskId) => active && setOpened({ conversation: active, taskId }),
+  });
+  return { rows, modal };
+}
+
+/** Modale d’une tâche : elle seule suit la conversation et les outils du sous-agent. */
+function OpenedTask({
+  conversationId,
+  task,
+  ...actions
+}: {
+  conversationId: string;
+  task: AgentTask;
+  onStop: () => Promise<void>;
+  onOpenConversation: (id: string) => void;
+  onClose: () => void;
+}) {
+  const conversation = useAgents((state) => state.loaded[conversationId]);
+  const activities = useAgents((state) => state.runtime[conversationId]?.taskActivities?.[task.taskId]);
+  return conversation ? (
+    <TaskModal conversation={conversation} task={task} activities={activities} {...actions} />
+  ) : null;
 }
 
 /**
@@ -244,8 +266,6 @@ export function ConversationList({
    */
   groupOf?: (header: ConversationHeader) => ConversationGroup | undefined;
 }) {
-  // Le plan de la conversation ouverte est dans ce panneau : la ligne de plan au-dessus de la saisie s’efface.
-  useShowsPlanInPanel(active?.id);
   const t = useT();
   const open = useAgents((state) => state.open);
   const runtime = useAgents((state) => state.runtime);
@@ -253,7 +273,9 @@ export function ConversationList({
   const states = new Map(
     conversations.map((header) => [header.id, rowState(conversationState(header, runtime[header.id]))]),
   );
-  const { section: tasks, modal: taskModal } = useConversationTasks(active, conversations, onOpen ?? open);
+  const { rows, modal: taskModal } = useConversationTasks(active?.id, conversations, onOpen ?? open);
+  // Le plan de la réponse est sur la saisie, pas ici : il ne se montre qu’une fois.
+  const tasks = tasksSection(rows);
   const sorted = [...conversations].sort(compareConversations);
   const attention = sorted.filter(({ id }) => ["attention", "error"].includes(states.get(id) ?? ""));
   const working = sorted.filter(({ id }) => states.get(id) === "working");
@@ -322,17 +344,6 @@ export function ConversationList({
       ),
     },
   ];
-  // Le plan vaut pour la réponse qui l’a posé : ensuite, il n’est plus d’actualité.
-  const activeRuntime = active && runtime[active.id];
-  const planLive = Boolean(activeRuntime?.planLive) && activeRuntime?.status !== "idle";
-  const plan = planLive ? planSection(active?.plan) : undefined;
-  const detailSections: DetailSection[] = active
-    ? [
-        ...(plan ? [plan] : []),
-        // Ce que l’agent a lancé en arrière-plan vient après ce qu’il prévoit.
-        ...(tasks ? [tasks] : []),
-      ]
-    : [];
   // Sans conversation, la liste n’afficherait qu’une phrase « Aucune… » : le suivi n’a pas de section.
   return (
     <>
@@ -341,7 +352,7 @@ export function ConversationList({
           title: title ?? t.agent.page.tracking,
           actions: onShowMore ? [{ id: "more", label: t.agent.showMoreConversations, onPress: onShowMore }] : [],
         }}
-        sections={conversations.length ? [...listSection, ...detailSections] : []}
+        sections={conversations.length ? [...listSection, ...(tasks ? [tasks] : [])] : []}
         reorderable
         orderKey={orderKey}
         sectionIndicators

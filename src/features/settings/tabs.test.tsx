@@ -71,10 +71,10 @@ it("range les rubriques par sujet : Bien démarrer, Vous, Cet espace de travail,
     "Extensions",
     "Avancé",
   ]);
-  // Une rubrique à sections a sa tuile et sa phrase d’intro (D-675) ; Skills et Comptes sont des rubriques pleines.
+  // Une rubrique à sections a sa tuile (D-675), sans phrase d’intro (AP-105) ; Skills et Comptes sont des rubriques pleines.
   for (const tab of settingsTabs.filter((candidate) => !candidate.content)) {
     expect(tab.hue, tab.id).toBeTruthy();
-    expect(tab.intro, tab.id).toBeTruthy();
+    expect(tab, tab.id).not.toHaveProperty("intro");
   }
   expect(settingsTabs[0]).toMatchObject({ id: "start" });
   for (const moved of ["Automatisations", "Scripts de l’agent", "États", "Journal", "À faire", "Général"])

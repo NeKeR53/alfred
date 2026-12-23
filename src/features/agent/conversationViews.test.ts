@@ -9,11 +9,15 @@ import {
   closeViewTab,
   followViewLink,
   MAX_VIEWS,
+  openFileTab,
   selectViewTab,
   sendFromView,
   setViewOpen,
   shownView,
+  toggleAgentProfile,
   useAgentDetailTabs,
+  useAgentProfileOpen,
+  useShownFile,
   viewHost,
 } from "./conversationViews";
 import { createSession, type HarnessSession, type SessionOptions } from "./harness";
@@ -247,7 +251,7 @@ describe("vue de conversation", () => {
     expect(shownView(conversation(id))?.key).toBe("devis-12");
     expect(selectionOf(viewHost(id, "bilan"))).toEqual({ fichier: "f_1" });
 
-    // L’utilisateur passe sur « Détails » : son choix est gardé avec la conversation.
+    // L’utilisateur passe sur « Suivi » : son choix est gardé avec la conversation.
     selectViewTab(id, DETAILS_TAB);
     expect(conversation(id).tab).toBe(DETAILS_TAB);
     expect(shownView(conversation(id))).toBeUndefined();
@@ -266,7 +270,7 @@ describe("vue de conversation", () => {
     await open(id, "Devis", {}, "devis");
     closeViewTab(id, "devis");
     expect(conversation(id).views?.map((view) => view.key)).toEqual(["bilan"]);
-    // L’onglet affiché est parti : le panneau revient au dernier élément, ou à « Détails » sans élément.
+    // L’onglet affiché est parti : le panneau revient au dernier élément, ou à « Suivi » sans élément.
     expect(shownView(conversation(id))?.key).toBe("bilan");
     await open(id, "Devis", {}, "devis");
     await answerViewRequest({ action: "close", conversation: id, key: "bilan" });
@@ -316,14 +320,14 @@ describe("vue de conversation", () => {
     expect(validateHeaders([header])[0]?.views).toEqual([item]);
   });
 
-  it("ne met des onglets en tête du panneau qu’avec un élément : « Détails » d’abord, puis les éléments", async () => {
+  it("ne met des onglets en tête du panneau qu’avec un élément : « Suivi » d’abord, puis les éléments", async () => {
     const id = start("presentations");
     await act(() => useAgents.getState().open(id));
     const { result } = renderHook(() => useAgentDetailTabs());
     expect(result.current).toBeUndefined();
     await act(() => open(id, "Bilan", {}, "bilan"));
     expect(result.current?.tabs).toEqual([
-      { id: DETAILS_TAB, label: "Détails" },
+      { id: DETAILS_TAB, label: "Suivi" },
       { id: "bilan", label: "Bilan", closable: true },
     ]);
     expect(result.current?.selectedTab).toBe("bilan");
@@ -333,7 +337,7 @@ describe("vue de conversation", () => {
     expect(result.current).toBeUndefined();
   });
 
-  it("met deux éléments d’une même vue au même niveau que « Détails », sous leur propre titre", async () => {
+  it("met deux éléments d’une même vue au même niveau que « Suivi », sous leur propre titre", async () => {
     const id = start("atls");
     await act(() => useAgents.getState().open(id));
     const show = (key: string, title: string) =>
@@ -341,8 +345,46 @@ describe("vue de conversation", () => {
     const { result } = renderHook(() => useAgentDetailTabs());
     await act(() => show("page:1", "Architecture du portail"));
     await act(() => show("jira:PORTAIL-40", "PORTAIL-40"));
-    expect(result.current?.tabs.map((tab) => tab.label)).toEqual(["Détails", "Architecture du portail", "PORTAIL-40"]);
+    expect(result.current?.tabs.map((tab) => tab.label)).toEqual(["Suivi", "Architecture du portail", "PORTAIL-40"]);
     expect(result.current?.selectedTab).toBe("jira:PORTAIL-40");
+  });
+
+  it("ouvre un fichier de l’agent dans son onglet, une fois, et la fiche par le bouton à côté du nom", async () => {
+    const id = start();
+    await act(() => useAgents.getState().open(id));
+    const { result } = renderHook(() => ({
+      tabs: useAgentDetailTabs()?.tabs.map((tab) => tab.label),
+      file: useShownFile(id),
+      profile: useAgentProfileOpen(),
+    }));
+    act(() => void expect(openFileTab(id, "sorties/Devis Vega.pdf")).toBe(true));
+    act(() => void openFileTab(id, "sorties/Devis Vega.pdf"));
+    expect(result.current).toEqual({
+      tabs: ["Suivi", "Devis Vega.pdf"],
+      file: "sorties/Devis Vega.pdf",
+      profile: false,
+    });
+    act(() => toggleAgentProfile());
+    expect(result.current).toEqual({ tabs: ["Suivi", "Devis Vega.pdf", "Fiche"], file: undefined, profile: true });
+    // Un module qui ferme ses vues ne ferme pas ce que l’utilisateur a ouvert.
+    await act(() => answerViewRequest({ action: "close", conversation: id }));
+    expect(result.current.tabs).toEqual(["Suivi", "Devis Vega.pdf", "Fiche"]);
+    act(() => toggleAgentProfile());
+    expect(result.current).toMatchObject({ tabs: ["Suivi", "Devis Vega.pdf"], profile: false });
+  });
+
+  it("panneau fermé : la fiche et un fichier le rouvrent ; ailleurs que sur la page Agent, le fichier reste sur place", async () => {
+    const id = start();
+    await act(() => useAgents.getState().open(id));
+    openFileTab(id, "a.pdf");
+    setViewOpen(id, false);
+    toggleAgentProfile();
+    expect(conversation(id).viewsHidden).toBeUndefined();
+    expect(shownView(conversation(id))?.key).toBe("alfred:profile");
+    useShell.setState({ view: { kind: "activity" } });
+    expect(openFileTab(id, "b.pdf")).toBe(false);
+    useShell.setState({ view: { kind: "agent" } });
+    expect(openFileTab("autre", "b.pdf")).toBe(false);
   });
 
   it("refuse une conversation inconnue", async () => {

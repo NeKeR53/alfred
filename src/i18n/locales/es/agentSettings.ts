@@ -86,7 +86,6 @@ export const agentSettings: typeof reference = {
     "Instale Claude Code, Codex u OpenCode en este equipo e inicie sesión en un terminal. Luego vuelva a comprobar: el arnés aparecerá aquí y en el menú.",
   notSaved: "No se ha guardado el ajuste de los agentes",
   defaults: "Por defecto",
-  defaultsDescription: "El modelo y el razonamiento de partida. Cada conversación puede cambiarlos.",
   conversations: "Conversaciones",
   conversationsDescription: "El arnés y el modelo que responden cuando usted abre una conversación.",
   titling: "Título de las conversaciones",

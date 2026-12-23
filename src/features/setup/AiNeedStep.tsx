@@ -95,7 +95,7 @@ export function AiNeedStep({
 
   const recommended = describeRecommended(step);
   return (
-    <PageSection title={step.label} description={step.help || t.needHint(moduleName)}>
+    <PageSection title={step.label} {...(step.help ? { hint: step.help } : {})}>
       <Stack gap="md">
         {step.recommended?.mode === "remote" && step.via === "recommended" ? (
           <Alert tone="info" title={t.recommendedTitle}>

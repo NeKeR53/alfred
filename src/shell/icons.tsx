@@ -1,5 +1,5 @@
 import { icons, type LucideIcon, Square } from "lucide-react";
-import { createElement, type ReactElement, useState } from "react";
+import { type ComponentType, createElement, memo, type ReactElement, useState } from "react";
 
 /** Icône Lucide désignée par son nom en minuscules et tirets (« list-checks »), tel qu’écrit dans un manifeste. */
 function iconByName(name: string | null | undefined): LucideIcon {
@@ -16,15 +16,15 @@ function iconByName(name: string | null | undefined): LucideIcon {
  * `forwardRef`. Un composant monté par icône au lieu de deux (budgets de rendu, AGENTS.md). Mesure du parcours des
  * budgets, étape « Réglages, Marketplaces » : 410 composants montés avec les 24 rubriques, 385 avec cette icône.
  */
-export function listIcon(Icon: LucideIcon, size = 16): ReactElement {
+export function listIcon(Icon: ComponentType<{ size?: number; "aria-hidden"?: "true" }>, size = 16): ReactElement {
   const props = { size, "aria-hidden": "true" as const };
   const render = (Icon as unknown as { render?: (props: object, ref: null) => ReactElement }).render;
   return render ? render(props, null) : createElement(Icon, props);
 }
 
 export function NamedIcon({ name, size = 15 }: { name: string | null | undefined; size?: number }) {
-  // Une icône de lucide-react, composant du module : la même à chaque affichage pour un même nom.
-  return createElement(iconByName(name), { size, "aria-hidden": "true" });
+  // Une icône de lucide-react : la même à chaque affichage pour un même nom, sans son enveloppe (budgets de rendu).
+  return listIcon(iconByName(name), size);
 }
 
 /** Une icône de section qui désigne une image du module (`icons/jira.svg`) plutôt qu’un nom Lucide. */
@@ -35,8 +35,9 @@ export function isImageIcon(icon: string | null | undefined): boolean {
 /**
  * Icône d’une entrée du menu : le logo posé dans le module (adresse `data:` fournie par Alfred), dans ses propres
  * couleurs, sinon l’icône Lucide nommée. Une image absente ou illisible retombe sur l’icône par défaut.
+ * `memo` mesuré (budgets de rendu) : les icônes du menu ne se redessinent plus à chaque rendu de la coquille.
  */
-export function SectionIcon({
+export const SectionIcon = memo(function SectionIcon({
   section,
   size = 15,
 }: {
@@ -59,5 +60,6 @@ export function SectionIcon({
       />
     );
   }
-  return <NamedIcon name={isImageIcon(icon) ? null : icon} size={size} />;
-}
+  // Sans passer par `NamedIcon` : un composant monté de moins par section du menu (budgets de rendu).
+  return listIcon(iconByName(isImageIcon(icon) ? null : icon), size);
+});

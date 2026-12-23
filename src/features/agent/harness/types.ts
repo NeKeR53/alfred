@@ -30,6 +30,8 @@ export interface ApprovalRequest {
   /** Commande, chemins ou arguments concernés. */
   detail?: string;
   options: Array<{ id: string; label: string; kind: "allow" | "allowAlways" | "deny" }>;
+  /** La pastille montre déjà cette carte : ni surimpression, ni notification du système. */
+  inPill?: boolean;
 }
 
 export type HarnessEvent =

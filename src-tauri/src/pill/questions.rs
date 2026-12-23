@@ -37,6 +37,10 @@ const MAX_SOURCES: usize = 6;
 const MAX_SOURCE: usize = 80;
 const MAX_DONE: usize = 60;
 const MAX_ID: usize = 40;
+const MAX_VALUE: usize = 40;
+const MAX_SLOT: usize = 12;
+const MAX_DAYS: usize = 5;
+const MAX_STEPS: usize = 3;
 
 /// Action « Montre-moi » ajoutée par Alfred quand un élément porte un contenu : elle compte parmi les 3 boutons.
 pub const SHOW_ACTION: &str = "__show";
@@ -135,6 +139,37 @@ pub struct Action {
     pub primary: bool,
 }
 
+/// L’objet d’une demande (AP-104) : il dépasse de la bulle, et son genre est le geste joué au oui. Six genres, les mêmes
+/// pour tous (`CompanionSheet` de socle-ui) ; « Valider » sert à tout le reste.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum Sheet {
+    /// Envoyer : la lettre s’envole.
+    Send { caption: String, body: String },
+    /// Changer : la nouvelle valeur part vers le document.
+    Change {
+        caption: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before: Option<String>,
+        after: String,
+    },
+    /// Poser : l’étiquette tombe dans sa case. `at` et `busy` : rangs des cases, à partir de 0.
+    Place {
+        caption: String,
+        days: Vec<String>,
+        at: usize,
+        slot: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        busy: Vec<usize>,
+    },
+    /// Ranger : les feuilles entrent dans le dossier.
+    File { title: String },
+    /// Lancer : les étapes s’allument.
+    Launch { caption: String, steps: Vec<String> },
+    /// Valider : la case se coche.
+    Confirm { caption: String, title: String },
+}
+
 /// Option d’une carte d’accord d’Alfred doublée dans la pastille (AP-5) : son identifiant et sa nature (`allow`,
 /// `allowAlways`, `deny`), dont l’interface tire le libellé.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -174,6 +209,11 @@ pub struct Question {
     #[serde(default)]
     pub actions: Vec<Action>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sheet: Option<Sheet>,
+    /// Ce que dit la pastille quand le geste se joue (« Devis à 12 400 € »).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approval: Option<Approval>,
     /// Posée par l’étape « Demander à l’utilisateur » de cette automatisation (A-30) : la réponse revient au passage
     /// qui l’attend, pas à un agent.
@@ -196,6 +236,25 @@ impl Question {
     /// Rien que des contenus à lire : ils s’ouvrent au centre, sans passer par une carte.
     pub fn only_shows(&self) -> bool {
         self.actions.is_empty() && !self.items.is_empty() && self.items.iter().all(|item| item.show.is_some())
+    }
+
+    /// Le seul contenu, s’il propose une action : la bulle le montre comme son objet, et ses réponses portent l’action.
+    pub fn proposal(&self) -> Option<(&Item, &ShowAction)> {
+        let [item] = self.items.as_slice() else { return None };
+        let show = item.show.as_ref().filter(|show| show.image.is_none())?;
+        show.action.as_ref().filter(|_| self.actions.is_empty()).map(|action| (item, action))
+    }
+
+    /// Un oui : le geste se joue. Une réponse sans objet n’en a pas.
+    pub fn agrees(&self, answer: &Answer) -> bool {
+        match answer {
+            Answer::Approve(_) => true,
+            Answer::Action { id, .. } => match &self.approval {
+                Some(approval) => approval.options.iter().any(|option| option.id == *id && option.kind.starts_with("allow")),
+                None => self.sheet.is_some() && self.actions.iter().any(|action| action.id == *id && action.primary),
+            },
+            _ => false,
+        }
     }
 
     /// L’agent attend une réponse. Sinon il montre seulement : la fenêtre fermée, il n’y a plus rien à demander.
@@ -373,6 +432,53 @@ fn show_of(value: &Value) -> AppResult<Show> {
     Ok(Show { label, caption, fields, body, image, mockup: None, marks, sources, action })
 }
 
+/// L’objet de la demande (`object`), tel que l’agent le décrit.
+fn sheet_of(value: &Value) -> AppResult<Sheet> {
+    let text = |key: &str, max: usize| bounded(str_field(value, key).unwrap_or_default(), &i18n::fr(format!("`object.{key}`")), max);
+    let texts = |key: &str, count: usize, max: usize| -> AppResult<Vec<String>> {
+        let list = array(value, key)?;
+        if list.is_empty() || list.len() > count {
+            return Err(AppError::new(format!("`object.{key}` a de 1 à {count} éléments.")));
+        }
+        list.into_iter().map(|text| bounded(text.as_str().unwrap_or_default(), &i18n::fr(format!("`object.{key}`")), max)).collect()
+    };
+    Ok(match str_field(value, "kind").unwrap_or_default() {
+        "send" => Sheet::Send { caption: text("caption", MAX_VALUE)?, body: text("body", MAX_QUESTION)? },
+        "change" => Sheet::Change {
+            caption: text("caption", MAX_VALUE)?,
+            before: optional(str_field(value, "before"), &i18n::fr("`object.before`"), MAX_LABEL)?,
+            after: text("after", MAX_LABEL)?,
+        },
+        "place" => {
+            let days = texts("days", MAX_DAYS, MAX_SLOT)?;
+            let rank = |value: &Value| value.as_u64().map(|rank| rank as usize).filter(|rank| *rank < days.len());
+            let at = value.get("at").and_then(rank);
+            let at = at.ok_or_else(|| AppError::new("`object.at` est le rang de la case choisie dans `days`, à partir de 0."))?;
+            let busy = array(value, "busy")?.into_iter().filter_map(rank).collect();
+            Sheet::Place { caption: text("caption", MAX_VALUE)?, at, slot: text("slot", MAX_SLOT)?, busy, days }
+        }
+        "file" => Sheet::File { title: text("title", MAX_TITLE)? },
+        "launch" => Sheet::Launch { caption: text("caption", MAX_VALUE)?, steps: texts("steps", MAX_STEPS, MAX_VALUE)? },
+        "confirm" => Sheet::Confirm { caption: text("caption", MAX_VALUE)?, title: text("title", MAX_TITLE)? },
+        other => {
+            return Err(AppError::new(format!("Genre d’objet inconnu : « {other} » (send, change, place, file, launch ou confirm).")));
+        }
+    })
+}
+
+/// Sans `object`, l’objet se lit dans le contenu proposé : une lettre pour un envoi, une case à cocher pour le reste.
+fn sheet_from(question: &Question) -> Option<Sheet> {
+    let (item, action) = question.proposal()?;
+    let show = item.show.as_ref()?;
+    let sends = ["envo", "send", "répond", "repond", "reply", "transf", "forward"];
+    let label = action.label.to_lowercase();
+    if !sends.iter().any(|verb| label.starts_with(verb)) {
+        return Some(Sheet::Confirm { caption: item.detail.clone().unwrap_or_else(|| question.agent.clone()), title: item.title.clone() });
+    }
+    let to = show.fields.first().map(|field| format!("{} {}", field.label, field.value));
+    Some(Sheet::Send { caption: to.unwrap_or_else(|| item.title.clone()), body: show.body.chars().take(MAX_QUESTION).collect() })
+}
+
 /// Lit et vérifie les arguments de `ask_user`. Rien n’est coupé : tout dépassement est refusé avec sa raison.
 pub fn parse(args: &Value, conversation: &str, agent: &str, now: i64) -> AppResult<Question> {
     let question = bounded(str_field(args, "question").unwrap_or_default(), i18n::fr("La question"), MAX_QUESTION)?;
@@ -479,7 +585,8 @@ pub fn parse(args: &Value, conversation: &str, agent: &str, now: i64) -> AppResu
     unique(items.iter().map(|item| item.id.as_str()), i18n::fr("éléments"))?;
     unique(choices.iter().map(|choice| choice.id.as_str()), i18n::fr("choix"))?;
     unique(actions.iter().map(|action| action.id.as_str()), i18n::fr("boutons"))?;
-    Ok(Question {
+    let object = args.get("object").filter(|object| !object.is_null());
+    let mut question = Question {
         id: uuid::Uuid::new_v4().simple().to_string(),
         conversation: conversation.to_string(),
         agent: agent.to_string(),
@@ -489,10 +596,16 @@ pub fn parse(args: &Value, conversation: &str, agent: &str, now: i64) -> AppResu
         together: args.get("together").and_then(Value::as_bool).unwrap_or(false),
         choices,
         actions,
+        sheet: object.map(sheet_of).transpose()?,
+        done: optional(object.and_then(|object| str_field(object, "done")), &i18n::fr("`object.done`"), MAX_DONE)?,
         approval: None,
         automation: None,
         asked_at: now,
-    })
+    };
+    if question.sheet.is_none() {
+        question.sheet = sheet_from(&question);
+    }
+    Ok(question)
 }
 
 /// Définition de l’outil `ask_user` pour la CLI `alfred`.
@@ -517,7 +630,7 @@ pub fn tool() -> Value {
         // Une ligne de l’aide courte pour la pastille : `ask_user` et les activités (AP-10).
         "group": "pastille",
         "description": format!(
-            "Pose une question courte à l’utilisateur dans la pastille d’Alfred, en bas de son écran, sans qu’il ouvre la fenêtre. La réponse arrive plus tard dans cette conversation, comme un message : termine ton tour juste après. En ligne de commande, les choix se répètent, sans JSON : `alfred ask_user \"Question ?\" --choices \"Oui\" --choices \"Non\"` ; avec `items`, `actions` ou `show`, écris l’objet dans un fichier et passe `--json @fichier`. Une question à la fois ; les suivantes attendent. Au choix : des éléments numérotés (`items`, {MAX_ITEMS} au plus : titre ≤ {MAX_TITLE}, détail ≤ {MAX_DETAIL}, étiquette d’état ≤ {MAX_LABEL}) ou des choix courts (`choices`, {MAX_CHOICES} au plus, ≤ {MAX_LABEL} caractères), et des boutons (`actions`, {MAX_ACTIONS} au plus, ≤ {MAX_LABEL} caractères, des verbes : « Lance le 1 », « Plus tard »). Question ≤ {MAX_QUESTION} caractères, sans répéter ton nom. Un texte trop long est refusé : reformule, ne coupe pas. Le détail d’un élément va dans `show` : un contenu montré en grand (« Montre-moi ») avec `label` (son titre), `caption` (de qui, quand), `fields` (« À », « Objet »), `body`, `marks` (passages du corps repris de la mémoire, avec leur source), `sources`, et `action` (`label` « Envoyer », `irreversible`, `done` « Envoyé à Paul »). Pour montrer un mail, un ticket ou un document, même sans rien à valider, pose une question sans `actions`, avec un élément et son `show` par contenu : chacun a sa fenêtre au centre de l’écran, sur fond flouté, sans bouton ; l’utilisateur dit ou écrit la suite. Un contenu par fenêtre : un mail et ta réponse sont deux éléments. `together` les pose côte à côte (le mail et ta réponse, un mail et l’agenda ; 3 au plus). Une suite (des photos, les pages d’un document, plus de 3 contenus) : un élément par photo ou par page, {MAX_SHOWS} au plus, sans `together` ; Alfred la montre en présentation, un élément en grand, et l’utilisateur dit « suivant », « la 4 », « la photo de Boris ». L’utilisateur demande un contenu de plus : redonne aussi ceux qu’il regardait. Rien à demander : une phrase sans « ? ». Une maquette ou une capture se montre en grand par `show.image`, son chemin complet ; pour une maquette (`alfred mockup`), omets `action` : Alfred met « Valider », et l’accord permet `place_page`. Tout envoi ou changement chez un service (mail, ticket, message) se propose ainsi et attend l’accord : n’agis qu’après la réponse « Accord : … »."
+            "Pose une question courte à l’utilisateur dans la pastille d’Alfred, près de l’heure, sans qu’il ouvre la fenêtre. La réponse arrive plus tard dans cette conversation, comme un message : termine ton tour juste après. En ligne de commande, les choix se répètent, sans JSON : `alfred ask_user \"Question ?\" --choices \"Oui\" --choices \"Non\"` ; avec `items`, `actions` ou `show`, écris l’objet dans un fichier et passe `--json @fichier`. Une question à la fois ; les suivantes attendent. Au choix : des éléments numérotés (`items`, {MAX_ITEMS} au plus : titre ≤ {MAX_TITLE}, détail ≤ {MAX_DETAIL}, étiquette d’état ≤ {MAX_LABEL}) ou des choix courts (`choices`, {MAX_CHOICES} au plus, ≤ {MAX_LABEL} caractères), et des boutons (`actions`, {MAX_ACTIONS} au plus, ≤ {MAX_LABEL} caractères, des verbes : « Lance le 1 », « Plus tard »). Question ≤ {MAX_QUESTION} caractères, sans répéter ton nom. Un texte trop long est refusé : reformule, ne coupe pas. Le détail d’un élément va dans `show` : un contenu montré en grand (« Montre-moi ») avec `label` (son titre), `caption` (de qui, quand), `fields` (« À », « Objet »), `body`, `marks` (passages du corps repris de la mémoire, avec leur source), `sources`, et `action` (`label` « Envoyer », `irreversible`, `done` « Envoyé à Paul »). Pour montrer un mail, un ticket ou un document, même sans rien à valider, pose une question sans `actions`, avec un élément et son `show` par contenu : chacun a sa fenêtre au centre de l’écran, sur fond flouté, sans bouton ; l’utilisateur dit ou écrit la suite. Un contenu par fenêtre : un mail et ta réponse sont deux éléments. `together` les pose côte à côte (le mail et ta réponse, un mail et l’agenda ; 3 au plus). Une suite (des photos, les pages d’un document, plus de 3 contenus) : un élément par photo ou par page, {MAX_SHOWS} au plus, sans `together` ; Alfred la montre en présentation, un élément en grand, et l’utilisateur dit « suivant », « la 4 », « la photo de Boris ». L’utilisateur demande un contenu de plus : redonne aussi ceux qu’il regardait. Rien à demander : une phrase sans « ? ». Une maquette ou une capture se montre en grand par `show.image`, son chemin complet ; pour une maquette (`alfred mockup`), omets `action` : Alfred met « Valider », et l’accord permet `place_page`. `object` montre la chose en jeu, qui dépasse de la question, et choisit le geste joué au oui (le bouton `primary`, ou l’`action` du contenu) : `send` (une lettre : `caption` « À Claire Fournier », `body`), `change` (`caption`, `before`, `after` : « 14 200 € », « 12 400 € »), `place` (un rendez-vous : `caption` « Février », `days` 1 à {MAX_DAYS} cases « L 15 », `at` le rang de la case, `slot` « 9 h », `busy` les cases prises), `file` (ranger un document : `title`), `launch` (`caption`, `steps` {MAX_STEPS} au plus), `confirm` pour tout le reste (`caption`, `title`) ; `done` est ce qu’Alfred dit alors. Un envoi proposé par `show.action` a sa lettre sans `object`. Tout envoi ou changement chez un service (mail, ticket, message) se propose ainsi et attend l’accord : n’agis qu’après la réponse « Accord : … »."
         ),
         "inputSchema": { "type": "object", "required": ["question"], "additionalProperties": false, "properties": {
             "question": { "type": "string", "maxLength": MAX_QUESTION },
@@ -536,6 +649,14 @@ pub fn tool() -> Value {
                 { "type": "object", "required": ["label"], "properties": {
                     "id": { "type": "string" }, "label": { "type": "string", "maxLength": MAX_LABEL }, "description": { "type": "string" } } }] } },
             "actions": { "type": "array", "maxItems": MAX_ACTIONS, "items": action },
+            "object": { "type": "object", "required": ["kind"], "properties": {
+                "kind": { "enum": ["send", "change", "place", "file", "launch", "confirm"] },
+                "caption": { "type": "string", "maxLength": MAX_VALUE }, "body": { "type": "string", "maxLength": MAX_QUESTION },
+                "before": { "type": "string", "maxLength": MAX_LABEL }, "after": { "type": "string", "maxLength": MAX_LABEL },
+                "days": { "type": "array", "maxItems": MAX_DAYS, "items": { "type": "string", "maxLength": MAX_SLOT } },
+                "at": { "type": "integer" }, "slot": { "type": "string", "maxLength": MAX_SLOT }, "busy": { "type": "array", "items": { "type": "integer" } },
+                "title": { "type": "string", "maxLength": MAX_TITLE }, "steps": { "type": "array", "maxItems": MAX_STEPS, "items": { "type": "string", "maxLength": MAX_VALUE } },
+                "done": { "type": "string", "maxLength": MAX_DONE } } },
         } },
     })
 }

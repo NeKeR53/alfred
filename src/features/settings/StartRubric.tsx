@@ -200,13 +200,13 @@ export function useStartRubric(): RubricView {
     action: { id: step.id, label: step.action.label, onPress: step.action.onPress },
   }));
 
-  const waiting: SettingsSection = {
-    id: "waiting",
-    title: s.waiting,
-    isLoading: overview === undefined && overviewFailure === undefined,
-    emptyMessage: overviewFailure && !overview ? `${s.readFailed} : ${overviewFailure}` : s.waitingEmpty,
-    settings: overview ? todoRows(overview, t.settings.todo) : [],
-  };
+  // Rien n’attend : pas de section vide sous les étapes (AP-105). Une lecture en échec se dit.
+  const rows = overview ? todoRows(overview, t.settings.todo) : [];
+  const failure = overview ? undefined : overviewFailure;
+  const waiting: SettingsSection[] =
+    rows.length || failure
+      ? [{ id: "waiting", title: s.waiting, emptyMessage: `${s.readFailed} : ${failure}`, settings: rows }]
+      : [];
 
   // Une lecture sans réponse cache son étape ; la progression attend toutes les réponses, sinon « 3 sur 3 » se
   // lirait comme fini alors que des étapes manquent encore.
@@ -217,7 +217,7 @@ export function useStartRubric(): RubricView {
     (accounts !== undefined || accountsFailure !== undefined);
 
   return {
-    sections: [{ id: "steps", settings: stepRows }, waiting],
+    sections: [{ id: "steps", settings: stepRows }, ...waiting],
     progress: settled ? { done: steps.filter((step) => step.done).length, total: steps.length } : undefined,
   };
 }

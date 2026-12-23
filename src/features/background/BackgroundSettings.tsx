@@ -2,9 +2,9 @@
  * Réglages › Arrière-plan (AP-1, `docs/agents-et-pastille.md`) : garder Alfred ouvert quand on ferme sa fenêtre, et
  * l’ouvrir à l’ouverture de session. Chaque interrupteur s’applique tout de suite ; si le cœur refuse, il revient à sa
  * valeur et un message le dit (SettingsPage, D-204). La dernière valeur connue s’affiche d’abord, puis se met à jour.
- * Section « Pastille » (AP-10) : l’interrupteur qui montre ou non les activités en arrière-plan dans la pastille ; ses
- * raccourcis se règlent dans Réglages › Raccourcis (AP-34). Section « Conversation à la voix » (AP-12) : silence de fin de phrase, délai d’arrêt, interruption par la
- * voix.
+ * Section « Pastille » (AP-10, AP-103) : l’interrupteur qui fait tourner ou non l’anneau de l’icône pour une activité en
+ * arrière-plan ; ses raccourcis se règlent dans Réglages › Raccourcis (AP-34). Section « Conversation à la voix » (AP-12) :
+ * silence de fin de phrase, délai d’arrêt, interruption par la voix.
  */
 import { useEffect, useState } from "react";
 import { Alert, type SettingsSection } from "socle-ui";
@@ -61,7 +61,7 @@ export function useBackgroundSettings() {
   return { settings, error, reload: load, update };
 }
 
-/** Montrer ou non les activités en arrière-plan dans la pastille (AP-10) ; la dernière valeur connue s’affiche d’abord. */
+/** L’anneau de l’icône tourne ou non pour une activité en arrière-plan (AP-10) ; la dernière valeur connue s’affiche d’abord. */
 export function usePillActivitiesSetting() {
   const [show, setShow] = useLastKnown<boolean | undefined>("pastille-activites", undefined);
   const [error, setError] = useState<string>();
@@ -127,7 +127,7 @@ function useLiveSection(): SettingsSection {
   return {
     id: "pillLive",
     title: p.live,
-    description: p.liveDescription,
+    hint: p.liveDescription,
     settings: [
       {
         id: "liveSilence",
@@ -179,7 +179,7 @@ function usePillSection(): SettingsSection {
   return {
     id: "pill",
     title: p.title,
-    description: p.description,
+    hint: p.description,
     settings: [
       {
         id: "pillActivities",

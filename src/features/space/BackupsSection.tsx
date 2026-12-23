@@ -282,6 +282,7 @@ export function useBackupsRubric(snapshot: Snapshot | null): RubricView {
         ) : null}
         <Table
           label={t.backups.table}
+          headers="hidden"
           columns={columns(t)}
           rows={rows}
           density="compact"

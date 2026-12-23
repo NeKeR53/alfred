@@ -5,7 +5,6 @@ const plural = (count: number, one: string, many: string) => (count === 1 ? one 
 
 export const activity: typeof reference = {
   title: "Attività",
-  tracked: (count: number) => `${count} ${plural(count, "elemento monitorato", "elementi monitorati")}`,
   running: "Esecuzione in corso",
   lastDurations: (count: number) => `Durata delle ultime ${count} esecuzioni`,
   lastDurationsRange: (count: number, from: string, to: string) =>
@@ -41,10 +40,6 @@ export const activity: typeof reference = {
   freshnessNotChanged: "La freschezza non è cambiata",
   stateUndeclared: "Il suo modulo non dichiara più questo stato.",
 
-  filterAll: "Tutto",
-  filterFail: (count: number) => `Non riuscite (${count})`,
-  filterRun: (count: number) => `In corso (${count})`,
-  filterReview: (count: number) => `Da convalidare (${count})`,
   emptyInModule: (module: string) => `Niente gira da solo in ${module}`,
   empty: "Niente gira da solo",
   emptyDescription:
@@ -52,8 +47,6 @@ export const activity: typeof reference = {
   createAutomation: "Crea un’automazione",
   noneInState: "Nessun elemento in questo stato",
   seeAll: "Vedi tutto",
-  footerFailed: (count: number) => `${count} non ${plural(count, "riuscito", "riusciti")}`,
-  footerReview: (count: number) => `${count} da convalidare`,
   updated: (when: string) => `aggiornato ${when}`,
   stateFilter: "Stato",
   filter: "Filtro",
@@ -83,6 +76,16 @@ export const activity: typeof reference = {
     sync: (error: string) => `la condivisione in team (${error})`,
   },
 
+  /** Les mêmes états, au pluriel : la barre d’états en compte les éléments. */
+  states: {
+    fail: "Non riuscite",
+    review: "Da convalidare",
+    run: "In corso",
+    ok: "Riuscite",
+    waiting: "Pianificate",
+    paused: "In pausa",
+    idle: "Mai avviate",
+  },
   status: {
     ok: "Riuscita",
     fail: "Non riuscita",

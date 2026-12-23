@@ -1,9 +1,6 @@
 /** Libellés de la rubrique `activity`, en français : la référence des autres langues (`../<langue>/activity.ts`). */
-const plural = (count: number, one: string, many: string) => (count > 1 ? many : one);
-
 export const activity = {
   title: "Activité",
-  tracked: (count: number) => `${count} ${plural(count, "élément suivi", "éléments suivis")}`,
   running: "Exécution en cours",
   lastDurations: (count: number) => `Durée des ${count} dernières exécutions`,
   lastDurationsRange: (count: number, from: string, to: string) =>
@@ -39,10 +36,6 @@ export const activity = {
   freshnessNotChanged: "La fraîcheur n’a pas changé",
   stateUndeclared: "Cet état n’est plus déclaré par son module.",
 
-  filterAll: "Tout",
-  filterFail: (count: number) => `En échec (${count})`,
-  filterRun: (count: number) => `En cours (${count})`,
-  filterReview: (count: number) => `À valider (${count})`,
   emptyInModule: (module: string) => `Rien ne tourne seul dans ${module}`,
   empty: "Rien ne tourne seul",
   emptyDescription:
@@ -50,8 +43,6 @@ export const activity = {
   createAutomation: "Créer une automatisation",
   noneInState: "Aucun élément dans cet état",
   seeAll: "Voir tout",
-  footerFailed: (count: number) => `${count} en échec`,
-  footerReview: (count: number) => `${count} à valider`,
   updated: (when: string) => `mis à jour ${when}`,
   stateFilter: "État",
   filter: "Filtre",
@@ -82,6 +73,16 @@ export const activity = {
     sync: (error: string) => `le partage en équipe (${error})`,
   },
 
+  /** Les mêmes états, au pluriel : la barre d’états en compte les éléments. */
+  states: {
+    fail: "En échec",
+    review: "À valider",
+    run: "En cours",
+    ok: "Réussies",
+    waiting: "Planifiées",
+    paused: "En pause",
+    idle: "Jamais lancées",
+  },
   status: {
     ok: "Réussie",
     fail: "En échec",

@@ -514,7 +514,7 @@ export function useAgentSections(): SettingsSection[] {
       advanced: !none,
       title: a.harnesses,
       statusColumn: true,
-      description: a.harnessesDescription,
+      hint: a.harnessesDescription,
       actions: [
         {
           id: "check",
@@ -555,7 +555,6 @@ export function useAgentSections(): SettingsSection[] {
     sections.push({
       id: "defaults",
       title: a.defaults,
-      description: a.defaultsDescription,
       isLoading: installed === null,
       settings: [
         choiceRow("conversations", a.conversations, a.conversationsDescription, conversations, saveConversations),
@@ -603,7 +602,7 @@ export function useAgentSections(): SettingsSection[] {
       // Un fil par agent (AP-15) : la péremption de ses sessions, derrière le fil.
       id: "sessions",
       title: a.sessions.title,
-      description: a.sessions.description,
+      hint: a.sessions.description,
       settings: [
         {
           id: "session-hours",
@@ -625,7 +624,7 @@ export function useAgentSections(): SettingsSection[] {
       id: "text-editor",
       advanced: true,
       title: a.editor.title,
-      description: a.editor.description,
+      hint: a.editor.description,
       settings: [
         {
           id: "enabled",

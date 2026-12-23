@@ -182,22 +182,46 @@ export function syncWork() {
   }
 }
 
+/** Le fil regardé, tel que dit au cœur ; vide si l’utilisateur n’en regarde aucun. */
+let read = "";
+
+/** Un fil regardé n’a plus de nouvelle à annoncer : l’anneau plein de l’icône s’éteint (AP-103). */
+function syncSeen() {
+  const { activeId, loaded, headers } = useAgents.getState();
+  const conversation = activeId && document.hasFocus() && isViewed(activeId) ? loaded[activeId] : undefined;
+  // Un tour de plus dans le fil regardé est lu aussi.
+  const now = conversation ? `${conversation.id}:${conversation.turns.length}` : "";
+  if (now === read) return;
+  read = now;
+  if (!conversation) return;
+  const agent = workAgent(headers, conversation);
+  invoke<unknown>("pill.seen", { conversation: conversation.id, agent }).catch((error: unknown) =>
+    console.warn("Fil lu non dit à la pastille :", error),
+  );
+}
+
+function sync() {
+  syncWork();
+  syncSeen();
+}
+
 /** Suit les conversations de cette fenêtre ; rend de quoi arrêter. */
 export function bindWork() {
   const stopAgents = useAgents.subscribe((state, before) => {
     if (state.loaded !== before.loaded || state.runtime !== before.runtime || state.activeId !== before.activeId)
-      syncWork();
+      sync();
   });
   // Changer de page, ou quitter la fenêtre d’Alfred, montre le travail dans la pastille ; y revenir le retire.
-  const stopShell = useShell.subscribe(syncWork);
-  window.addEventListener("focus", syncWork);
-  window.addEventListener("blur", syncWork);
-  syncWork();
+  const stopShell = useShell.subscribe(sync);
+  window.addEventListener("focus", sync);
+  window.addEventListener("blur", sync);
+  sync();
   return () => {
     stopAgents();
     stopShell();
-    window.removeEventListener("focus", syncWork);
-    window.removeEventListener("blur", syncWork);
+    window.removeEventListener("focus", sync);
+    window.removeEventListener("blur", sync);
     known.clear();
+    read = "";
   };
 }

@@ -344,7 +344,7 @@ function useAiModels(only?: string): RubricView {
   const defaultSection: SettingsSection = {
     id: "default",
     title: m.defaultTitle,
-    description: m.defaultDescription,
+    hint: m.defaultDescription,
     isLoading: !providers && !errors.providers,
     settings: providers
       ? [
@@ -421,7 +421,7 @@ function useAiModels(only?: string): RubricView {
   const featureSection: SettingsSection = {
     id: "features",
     title: m.featuresTitle,
-    description: m.featuresDescription,
+    hint: m.featuresDescription,
     statusColumn: true,
     isLoading: !providers && !errors.providers,
     settings: withLearned(
@@ -477,7 +477,7 @@ function useAiModels(only?: string): RubricView {
   const moduleSection: SettingsSection = {
     id: "modules",
     title: only ? m.moduleFeaturesTitle : m.modulesTitle,
-    description: only ? undefined : m.modulesDescription,
+    hint: only ? undefined : m.modulesDescription,
     statusColumn: true,
     isLoading: !modules && !errors.modules,
     settings: moduleRows,
@@ -531,7 +531,7 @@ function useAiModels(only?: string): RubricView {
   const placeSection: SettingsSection = {
     id: "downloads",
     title: t.rubrics.ai.place,
-    description: m.downloads.description,
+    hint: m.downloads.description,
     settings: [
       {
         id: "space",

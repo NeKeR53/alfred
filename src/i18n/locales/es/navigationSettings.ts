@@ -27,8 +27,6 @@ export const navigationSettings: typeof reference = {
   sectionsEmpty: "Ninguna sección. Pida al agente que cree una página.",
   tabsTitle: (label: string) => `Pestañas de «${label}»`,
   settingsPagesTitle: "Páginas de Ajustes",
-  settingsPagesDescription:
-    "Las páginas del espacio de trabajo colocadas en Ajustes, después de los apartados integrados.",
   settingsPagesEmpty: "Ninguna página.",
   pageHistory: {
     change: "Cambio",

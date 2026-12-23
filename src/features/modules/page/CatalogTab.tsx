@@ -321,6 +321,7 @@ function MarketTable({ label, rows }: { label: string; rows: Market[] }) {
   return (
     <Table<Market>
       label={label}
+      headers="hidden"
       rows={rows}
       columns={[
         { id: "name", label: m.name },
@@ -417,7 +418,7 @@ export function useCatalogSections(): SettingsSection[] {
     {
       id: "modules",
       title: m.modulesTitle,
-      description: m.modulesHint,
+      hint: m.modulesHint,
       actions: [
         { id: "add", label: m.add, primary: true, onPress: () => setAdding("Modules") },
         ...(moduleRows?.length ? [syncAction("Modules")] : []),
@@ -437,7 +438,7 @@ export function useCatalogSections(): SettingsSection[] {
     {
       id: "skills",
       title: m.skillsTitle,
-      description: m.skillsHint,
+      hint: m.skillsHint,
       actions: [
         { id: "add", label: m.add, primary: true, onPress: () => setAdding("Skills") },
         ...(skillRows?.length ? [syncAction("Skills")] : []),

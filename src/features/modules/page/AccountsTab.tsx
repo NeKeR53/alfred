@@ -148,7 +148,6 @@ export function useAccountsTab(): { main: ReactNode; detail: ReactNode } {
   const main = (
     <ListPage<Row>
       title={t.modules.tabs.accounts}
-      description={a.description}
       storageId="modules/comptes"
       rows={rows}
       columns={columns}

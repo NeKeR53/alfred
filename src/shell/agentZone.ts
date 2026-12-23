@@ -12,12 +12,14 @@
  * Chemin de chargement : Alfred et Builder sont connus sans le cœur, les fiches arrivent avec `roster.list`, les
  * questions avec `pill.state`. Une panne garde les entrées connues.
  */
+import { toggleAgentProfile, useAgentProfileOpen } from "../features/agent/conversationViews";
 import type { ConversationHeader } from "../features/agent/model";
 import { useAgents } from "../features/agent/store";
 import { CONVERSATION_STATE_LABEL, type ConversationState, conversationState } from "../features/agent/summary";
 import { openThread } from "../features/agent/threadActions";
 import { markFailuresSeen } from "../features/automations/supervision";
 import { pillWaitingStore, threadTarget, type WaitingQuestion } from "../features/pill/waiting";
+import { openAgentCard } from "../features/roster/editRequest";
 import {
   ALFRED_AGENT,
   agentOfConversation,
@@ -91,11 +93,19 @@ export function useAgentZone(): AgentZone {
   // Questions qui attendent l’utilisateur : lues avec l’espace, comme la liste des agents.
   useRetain(spaceKnown ? pillWaitingStore : undefined);
   const waiting = pillWaitingStore.useStore((state) => state.data);
+  // Avant `working` : un hook placé après empêcherait le compilateur de garder la liste, et la bande se redessinerait à
+  // chaque morceau de réponse.
+  const profileOpen = useAgentProfileOpen();
   const working = workingAgents(knownAgents(roster), creator);
   const active = activeId ? headers.find((header) => header.id === activeId) : undefined;
   return {
     agents: agentEntries(headers, (header) => conversationState(header, runtime[header.id]), working, waiting),
     activeAgent: active ? agentOfConversation(active, working) : undefined,
+    profileOpen,
+    // Sans conversation, il n’y a pas de panneau : sa fiche s’ouvre dans les Réglages.
+    onToggleProfile: (agent) => {
+      if (!toggleAgentProfile()) openAgentCard(agent);
+    },
     onOpen: (agent) => {
       if (working.find((known) => known.id === agent)?.alerts) markFailuresSeen(agent);
       void openThread(agent).catch((error: unknown) =>

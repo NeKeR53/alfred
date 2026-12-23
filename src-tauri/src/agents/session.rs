@@ -703,10 +703,10 @@ pub async fn ask_in_conversation(
     own_approvals().lock().ok()?.insert(id.clone(), sender);
     let card = Card { state, id, sink };
     // L’utilisateur n’est peut-être pas dans Alfred : la carte est doublée dans la pastille (AP-5).
-    crate::pill::mirror_approval(state, conversation, &card.id, title, detail, &options, false);
+    let in_pill = crate::pill::mirror_approval(state, conversation, &card.id, title, detail, &options, false);
     if let Some(sink) = &card.sink {
         sink.emit(HarnessEvent::Approval {
-            request: super::event::ApprovalRequest { id: card.id.clone(), title: title.into(), detail: Some(detail.into()), options: options.clone() },
+            request: super::event::ApprovalRequest { id: card.id.clone(), title: title.into(), detail: Some(detail.into()), options: options.clone(), in_pill },
         });
     }
     let started = std::time::Instant::now();
@@ -1152,15 +1152,15 @@ async fn close(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
 pub fn shutdown() {
     let running: Vec<Arc<Entry>> =
         sessions().lock().map(|sessions| sessions.values().cloned().collect()).unwrap_or_default();
-    for entry in running {
-        match &entry.driver {
+    let sessions = running.into_iter().map(|entry| -> Box<dyn FnOnce() + Send> {
+        Box::new(move || match &entry.driver {
             Driver::Claude(claude) => claude.close(),
             Driver::Codex(codex) => codex.close(),
             Driver::Opencode(opencode) => opencode.stop_now(),
-        }
-    }
-    opencode::shutdown();
-    codex::shutdown();
+        })
+    });
+    crate::process_tree::all_at_once(sessions.collect());
+    crate::process_tree::all_at_once(vec![Box::new(opencode::shutdown), Box::new(codex::shutdown)]);
 }
 
 /// Catalogue des modèles d’un harnais.

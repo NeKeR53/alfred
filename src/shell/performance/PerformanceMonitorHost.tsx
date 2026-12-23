@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { usePalette } from "../../features/palette/CommandPalette";
+import { usePalette } from "../../features/palette/store";
 
 /** Le moniteur n’est ni chargé ni monté avant d’être ouvert depuis la palette (Ctrl+K). */
 const PerformanceMonitor = lazy(() => import("./PerformanceView"));

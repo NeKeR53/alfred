@@ -1,4 +1,5 @@
 import { messages } from "../../i18n";
+import { cronDays, cronTime } from "../../lib/cronTime";
 import { invoke } from "../../lib/native";
 import { useShell } from "../../shell/store";
 
@@ -183,12 +184,21 @@ export const saveAutomation = (draft: AutomationDraft) => invoke<{ id: string }>
 export const newAutomationScript = (name: string, runtime: "python" | "ts") =>
   invoke<{ reference: string; file: string }>("automations.newScript", { name, runtime });
 
+/** « Chaque jour à 8:00 », « lun. – ven. à 8:00 » ; l’expression cron seulement pour un rythme plus riche. */
+function cronLabel(cron: string): string {
+  const t = messages().automations;
+  const time = cronTime(cron)?.replace(/^0/, "");
+  const days = cronDays(cron);
+  if (time === undefined || days === undefined) return t.triggerCron(cron);
+  return days ? t.triggerDays(days, time) : t.triggerDaily(time);
+}
+
 /** Le déclencheur, en clair. */
 export function triggerLabel(trigger: AutomationTrigger): string {
   const t = messages().automations;
   switch (trigger.kind) {
     case "cron":
-      return t.triggerCron(trigger.cron);
+      return cronLabel(trigger.cron);
     case "webhook":
       return t.triggerWebhook;
     case "script":

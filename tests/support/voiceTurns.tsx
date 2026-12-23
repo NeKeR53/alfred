@@ -24,8 +24,10 @@ export function openAppWithVoice() {
 }
 
 export async function finishTurn(user: User) {
-  // ChoicePrompt : la carte est nommée par l’action à autoriser, sous l’en-tête « Autorisation demandée ».
-  const approval = (await screen.findByText("Autorisation demandée")).closest<HTMLElement>("section") as HTMLElement;
+  // ChoicePrompt : la carte est nommée par l’action à autoriser, sa marque dit « Autorisation demandée ».
+  const approval = (await screen.findByRole("img", { name: "Autorisation demandée" })).closest<HTMLElement>(
+    "section",
+  ) as HTMLElement;
   await user.click(within(approval).getByRole("option", { name: /Autoriser/ }));
   const card = await screen.findByRole("form", { name: "Emplacement de la nouvelle page" });
   await user.click(within(card).getByRole("radio", { name: "Nouvelle entrée du menu de gauche" }));

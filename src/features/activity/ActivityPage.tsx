@@ -1,9 +1,9 @@
 /**
  * Page Activité : ce qui tourne seul dans l’espace (docs/refonte-reglages.md, 2.3). Entrée fixe du pied de la barre
  * latérale. Deux onglets fixes dans la barre du haut :
- * - Suivi : recette « Tableau de suivi » de socle-ui. Un bloc par élément (automatisations de l’espace et des
- *   modules, états rafraîchis, tâches de fond, partages en équipe, scripts à valider), filtre d’état, et sous la
- *   grille les dernières exécutions.
+ * - Suivi : recette « Tableau de suivi » de socle-ui. Une barre d’états proportionnelle, qui filtre ; un bloc par
+ *   élément (automatisations de l’espace et des modules, états rafraîchis, tâches de fond, partages en équipe, scripts
+ *   à valider) ; sous la grille, les dernières exécutions.
  * - Historique : le Journal en `LogViewer`, filtrable par source et par élément.
  * Les données viennent des stores de chaque domaine : la page n’appelle jamais `invoke` pour lire.
  */
@@ -20,9 +20,9 @@ import {
   PageGrid,
   PageSection,
   ProgressBar,
-  SegmentedControl,
   Select,
   Sparkline,
+  StateBar,
   Table,
   type TableColumn,
   Tag,
@@ -45,10 +45,18 @@ import { ageOptions } from "../states/model";
 import { chooseMaxAge, statesStore } from "../states/store";
 import { trackActions } from "./actions";
 import { useActivityView } from "./open";
-import { counts, filtered, formatMs, relativeTime, statusOf, type Tracked, type TrackFilter, whenLabel } from "./track";
+import {
+  counts,
+  filtered,
+  formatMs,
+  relativeTime,
+  statusOf,
+  TRACK_STATUSES,
+  type Tracked,
+  type TrackFilter,
+  whenLabel,
+} from "./track";
 import { refreshAll, useTracked } from "./useTracked";
-
-/** Onglets fixes de la page, dans la barre du haut. */
 
 /** L’heure, rafraîchie régulièrement : « il y a 3 min » avance seul. */
 function useNow(every = 30_000) {
@@ -58,6 +66,12 @@ function useNow(every = 30_000) {
     return () => clearInterval(timer);
   }, [every]);
   return now;
+}
+
+/** D’où vient une activité : son module, et sa nature si ce n’est pas une automatisation. */
+function originOf(item: Tracked): string | undefined {
+  if (item.kind !== "automation") return `${item.nature} · ${item.where}`;
+  return item.module ? item.where : undefined;
 }
 
 function BlockFooter({ item, now }: { item: Tracked; now: number }) {
@@ -71,7 +85,7 @@ function BlockFooter({ item, now }: { item: Tracked; now: number }) {
       <Row justify="between" gap="sm">
         <Badge tone={status.tone}>{item.statusLabel ?? status.label}</Badge>
         <Text as="span" size="meta" tone="muted">
-          {whenLabel(item, now)}
+          {`${item.rhythm} · ${whenLabel(item, now)}`}
         </Text>
       </Row>
     </Stack>
@@ -159,6 +173,7 @@ function LastRuns({ items, onHistory, now }: { items: Tracked[]; onHistory: () =
         label={t.activity.lastRuns}
         density="compact"
         selectionMode="none"
+        headers="hidden"
         columns={runColumns(t)}
         rows={rows}
         renderCell={(row, column) =>
@@ -294,7 +309,7 @@ function Track() {
   }, [items, starting]);
 
   const scoped = items ? filtered(items, "all", view.module) : undefined;
-  const n = scoped ? counts(scoped) : { fail: 0, run: 0, review: 0 };
+  const n = counts(scoped ?? []);
   const visible = scoped ? filtered(scoped, view.filter) : undefined;
   const moduleName = modules?.find((module) => module.id === view.module)?.name ?? view.module;
   const editing =
@@ -315,12 +330,7 @@ function Track() {
       }),
   };
 
-  const filters: Array<{ value: TrackFilter; label: string }> = [
-    { value: "all", label: t.filterAll },
-    { value: "fail", label: t.filterFail(n.fail) },
-    { value: "run", label: t.filterRun(n.run) },
-    { value: "review", label: t.filterReview(n.review) },
-  ];
+  const states = TRACK_STATUSES.map((id) => ({ id, label: t.states[id], tone: statusOf(id).tone, value: n[id] }));
 
   let grid: ReactNode;
   if (!visible || !scoped || (scoped.length === 0 && !complete)) {
@@ -364,7 +374,8 @@ function Track() {
             <PageSection
               key={item.key}
               title={item.title}
-              description={item.description}
+              // Une automatisation de l’espace ne dit ni l’un ni l’autre : c’est le cas de presque toutes.
+              meta={originOf(item)}
               isRefreshing={starting.has(item.key)}
               actions={trackActions(item, handlers)}
               footer={<BlockFooter item={item} now={now} />}
@@ -380,42 +391,26 @@ function Track() {
     );
   }
 
-  const footer =
-    scoped && (complete || scoped.length > 0)
-      ? [
-          t.tracked(scoped.length),
-          t.footerFailed(n.fail),
-          t.footerReview(n.review),
-          updatedAt ? t.updated(relativeTime(updatedAt, now)) : undefined,
-        ]
-          .filter(Boolean)
-          .join(" · ")
-      : undefined;
+  // Les comptes se lisent sur la barre d’états : le pied dit seulement l’âge des données.
+  const footer = scoped && updatedAt ? t.updated(relativeTime(updatedAt, now)) : undefined;
 
   return (
     <Page
       // Filtres de la vue dans le bandeau de la page (D-532, même aspect que le bandeau d’AppShell, D-533).
       toolbarAppearance="band"
       toolbar={
-        <Row gap="md">
-          <SegmentedControl
-            label={t.stateFilter}
-            options={filters}
-            value={view.filter}
-            onChange={(value) => useActivityView.getState().set({ filter: value as TrackFilter })}
-          />
-          {view.module ? (
-            <TagGroup label={t.filter} hideLabel onRemove={() => useActivityView.getState().set({ module: undefined })}>
-              <Tag id="module">{t.moduleTag(moduleName ?? "")}</Tag>
-            </TagGroup>
-          ) : null}
-        </Row>
+        view.module ? (
+          <TagGroup label={t.filter} hideLabel onRemove={() => useActivityView.getState().set({ module: undefined })}>
+            <Tag id="module">{t.moduleTag(moduleName ?? "")}</Tag>
+          </TagGroup>
+        ) : undefined
       }
       actions={[
         {
           id: "new",
           label: t.newAutomation,
           icon: <Plus size={16} aria-hidden="true" />,
+          primary: true,
           onPress: () => useActivityView.getState().set({ editing: "new" }),
         },
         {
@@ -433,6 +428,14 @@ function Track() {
         <Alert tone="danger" action={{ label: t.retry, onPress: () => void refreshAll() }}>
           {t.readFailed(errors.join(", "))}
         </Alert>
+      ) : null}
+      {scoped && scoped.length > 1 ? (
+        <StateBar
+          label={t.stateFilter}
+          items={states}
+          value={view.filter === "all" ? null : view.filter}
+          onChange={(id) => useActivityView.getState().set({ filter: (id as TrackFilter | null) ?? "all" })}
+        />
       ) : null}
       {grid}
       {editing && automations ? (

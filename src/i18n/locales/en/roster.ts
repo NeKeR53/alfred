@@ -9,7 +9,6 @@ export const roster = {
   listFailed: "The list of agents could not be read",
   settings: {
     title: "Your agents",
-    description: "Each agent has a mission, instructions and its skills.",
     create: "Create an agent",
     builtIn: "Built in",
     unreadable: "Unreadable card",
@@ -21,6 +20,23 @@ export const roster = {
     removeTitle: (name: string) => `Remove ${name}?`,
     removeMessage:
       "Its card and instructions are removed from the space. Its notebook stays, and its conversations move under Alfred.",
+  },
+  /** « Nouvel agent » (AP-105) : la création par la conversation. */
+  start: {
+    label: "New agent",
+    question: "What should it do?",
+    placeholder: "Or say it in your own words",
+    fill: "Fill in the card",
+    failed: "The request was not sent",
+    /** Le message envoyé à Alfred. */
+    request: (wish: string) => `Create an agent. What it should do: ${wish}`,
+    wishes: {
+      mail: "Sort my emails every morning",
+      meetings: "Prepare my meetings",
+      watch: "Watch a topic or a website",
+      invoices: "Track my invoices",
+      press: "Give me a press review",
+    },
   },
   form: {
     newTitle: "New agent",

@@ -11,7 +11,7 @@ import type { RubricView } from "../../shell/types";
 import { useAccessSections } from "../access/AccessSettings";
 import { useAgentSections } from "../agentSettings/AgentSettings";
 import { useSecretModelsSection } from "../aiModels/secretSettings";
-import { usePalette } from "../palette/CommandPalette";
+import { usePalette } from "../palette/store";
 import { useProfileSection } from "../profile/ProfileSettings";
 import { useRosterSection } from "../roster/RosterSettings";
 import { useAppearanceSections } from "../space/AppearanceSettings";
@@ -21,12 +21,7 @@ const visible = (section: SettingsSection): SettingsSection => ({ ...section, ad
 
 /** Apparence : langue, mode, thème, densité, accent, taille du texte. Les thèmes personnels ont leur rubrique. */
 export function useAppearanceRubric(): SettingsSection[] {
-  const t = useT();
-  return useAppearanceSections()
-    .filter((section) => section.id !== "themes")
-    .map((section) =>
-      section.id === "appearance" ? { ...section, title: section.title ?? t.appearance.title } : section,
-    );
+  return useAppearanceSections().filter((section) => section.id !== "themes");
 }
 
 /** Thèmes personnels (Avancé) : les fichiers de thème gardés sur cet ordinateur. */

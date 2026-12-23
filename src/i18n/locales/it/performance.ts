@@ -40,7 +40,6 @@ export const performance: typeof reference = {
   listeners: "Listener di eventi",
   blocked: "Thread bloccato, ultimo minuto",
   reactRender: (duration: string) => `Rendering React: ${duration}`,
-  heapChartTitle: "Memoria JS (MB)",
   heapChart: "Memoria JS usata",
   domChartTitle: "Nodi DOM e listener",
   domChart: "Nodi DOM e listener di eventi",
@@ -52,7 +51,7 @@ export const performance: typeof reference = {
   blockedChart: "Tempo bloccato dai frame lunghi, al secondo",
   blockedSeries: "Thread bloccato",
   navigations: "Navigazioni",
-  navigationsDescription: "Tempo tra il clic nel menu e il primo frame della pagina scelta.",
+  navigationsHint: "Tempo tra il clic nel menu e il primo frame della pagina scelta.",
   noNavigation: "Nessuna navigazione",
   noNavigationDescription: "Cambia pagina nel menu.",
   columns: {
@@ -88,32 +87,29 @@ export const performance: typeof reference = {
   rendersNotTrackedText:
     "Il monitoraggio dei rendering si installa prima di React: uno strumento di sviluppo React già presente lo sostituisce.",
   slowRenders: "Rendering lenti",
-  slowRendersDescription:
-    "Commit React di oltre 16 ms: un frame saltato a 60 fps. I componenti più costosi di ciascuno.",
+  slowRendersHint: "Commit React di oltre 16 ms: un frame saltato a 60 fps. I componenti più costosi di ciascuno.",
   noSlowRender: "Nessun rendering lento",
   noSlowRenderDescription: "Tutti i rendering stanno in un frame.",
   byComponent: "Per componente",
-  byComponentDescription:
+  byComponentHint:
     "Dall’apertura o dall’azzeramento. «Vivi»: montaggi meno smontaggi; un numero che sale a ogni andata e ritorno è una perdita.",
   noSocleComponent: "Nessun componente di socle-ui monitorato",
   noRender: "Nessun rendering monitorato",
   socleNamesAtBuild: "I nomi del socle sono noti solo in una build (pnpm tauri build).",
   rendersByComponent: "Rendering per componente",
   longFrames: "Frame lunghi",
-  longFramesDescription: "Frame di oltre 50 ms: script, stili e layout che li hanno trattenuti.",
-  longTasksDescription: "Attività di oltre 50 ms. Il dettaglio per script esiste solo con WebView2 (Windows).",
+  longFramesHint: "Frame di oltre 50 ms: script, stili e layout che li hanno trattenuti.",
+  longTasksHint: "Attività di oltre 50 ms. Il dettaglio per script esiste solo con WebView2 (Windows).",
   noLongFrame: "Nessun frame lungo",
   slowInteractions: "Interazioni lente",
-  slowInteractionsDescription:
+  slowInteractionsHint:
     "Clic e tasti di oltre 100 ms. «Visualizzazione»: stili, layout e disegno fino al frame; una visualizzazione lunga indica un CSS costoso.",
   noSlowInteraction: "Nessuna interazione lenta",
   loads: "Caricamenti e richieste",
-  loadsDescription: "Primo contenuto di ogni pagina, avvio e richieste lente.",
   noEvent: "Nessun evento",
   audit: "Analisi della visualizzazione",
-  auditDone: (time: string, duration: string) =>
-    `Analisi delle ${time}, in ${duration} ms: ciò che costa al motore di rendering a ogni frame.`,
-  auditIntro: "Sfocature, filtri, ombre, animazioni, font e scala dello schermo: ciò che pesa di più su Windows.",
+  auditDone: (time: string) => `alle ${time}`,
+  auditHint: "Sfocature, filtri, ombre, animazioni, font e scala dello schermo: ciò che pesa di più su Windows.",
   rerunAudit: "Rilancia l’analisi",
   runAudit: "Analizza la visualizzazione",
   noAudit: "Ancora nessuna analisi",
@@ -122,7 +118,7 @@ export const performance: typeof reference = {
   normal: "Normale",
   examples: (note: string, examples: string) => `${note} Esempi: ${examples}.`,
   listenersByType: "Listener per tipo",
-  listenersByTypeDescription:
+  listenersByTypeHint:
     "Listener attivi aggiunti dall’apertura della finestra; un tipo che sale a ogni navigazione ha una perdita.",
   noListener: "Nessun listener monitorato",
   saveReport: "Esporta il rapporto delle prestazioni",

@@ -342,6 +342,44 @@ pub fn merge_close(labels: &mut [usize], embeddings: &[Vec<f32>], sources: &[Sou
     }
 }
 
+/// Empreintes comparées deux à deux par la séparation finale, au plus. La matrice des distances grandit au carré :
+/// 256 Mo ici (plus de deux heures de parole), 5 Go pour une réunion oubliée toute une journée, de quoi fermer Alfred.
+pub const MAX_TOGETHER: usize = 8_000;
+
+/// [`agglomerate`] sans jamais comparer plus de `limit` empreintes deux à deux : au-delà, des empreintes prises du
+/// début à la fin forment les groupes, et les autres rejoignent le groupe compatible le plus proche. Une par tranche,
+/// jamais à la même place : les voix d’une fenêtre se suivent toujours dans le même ordre.
+fn agglomerate_within(embeddings: &[Vec<f32>], sources: &[Source], limit: usize) -> Vec<usize> {
+    let every = embeddings.len().div_ceil(limit.max(1));
+    if every <= 1 {
+        return agglomerate(embeddings, sources, DISTANCE_THRESHOLD, None);
+    }
+    let source = |i: usize| sources.get(i).copied().unwrap_or_default();
+    let taken: Vec<usize> = (0..embeddings.len())
+        .step_by(every)
+        .map(|start| start + ((start as u32).wrapping_mul(2_654_435_761) >> 16) as usize % every.min(embeddings.len() - start))
+        .collect();
+    let picked: Vec<Vec<f32>> = taken.iter().map(|&i| embeddings[i].clone()).collect();
+    let picked_sources: Vec<Source> = taken.iter().map(|&i| source(i)).collect();
+    let labels = agglomerate(&picked, &picked_sources, DISTANCE_THRESHOLD, None);
+    let count = labels.iter().copied().max().map_or(0, |m| m + 1);
+    let centroids = centroids(&labels, &picked, count);
+    let kinds = group_sources(&labels, &picked_sources, count);
+    (0..embeddings.len())
+        .map(|i| {
+            if taken[i / every] == i {
+                return labels[i / every];
+            }
+            (0..count)
+                .filter(|&group| !kinds[group].conflicts(source(i)))
+                .map(|group| (group, cosine(&embeddings[i], &centroids[group])))
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+                // Aucun groupe de cette piste parmi les empreintes prises : elles en forment un.
+                .map_or(count, |(group, _)| group)
+        })
+        .collect()
+}
+
 /// Le regroupement complet : liaison moyenne, petits groupes rattachés, groupes proches fusionnés. Rend le groupe de
 /// chaque empreinte et le nombre de groupes avant la fusion des groupes proches.
 ///
@@ -350,7 +388,7 @@ pub fn merge_close(labels: &mut [usize], embeddings: &[Vec<f32>], sources: &[Sou
 /// empreintes isolées, rattaché ensuite (mesuré : deux participants donnés, un seul locuteur trouvé). Il s’applique
 /// aussi après la fusion des groupes proches : un groupe de trop est d’abord une même voix scindée.
 pub fn regroup(embeddings: &[Vec<f32>], speech: &[f32], sources: &[Source], max_groups: Option<usize>) -> (Vec<usize>, usize) {
-    let mut labels = agglomerate(embeddings, sources, DISTANCE_THRESHOLD, None);
+    let mut labels = agglomerate_within(embeddings, sources, MAX_TOGETHER);
     absorb_small(&mut labels, embeddings, speech, sources, MIN_SPEECH);
     let before = labels.iter().copied().max().map_or(0, |m| m + 1);
     merge_close(&mut labels, embeddings, sources);
@@ -813,6 +851,18 @@ impl Tracker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Une réunion oubliée toute une journée : les voix sont trouvées sans comparer toutes les empreintes entre elles.
+    #[test]
+    fn a_very_long_meeting_is_grouped_within_the_limit() {
+        let voices = [[1.0, 0.2, 0.0, 0.0, 0.1, 0.0], [0.0, 0.0, 1.0, 0.3, 0.0, 0.2], [0.0, 1.0, 0.0, 0.0, 0.9, 0.0]];
+        let sources: Vec<Source> = (0..1_000).map(|i| if i % 3 == 0 { Source::Mic } else { Source::System }).collect();
+        let embeddings: Vec<Vec<f32>> = (0..1_000).map(|i| around(&voices[i % 3], 0.1, i as u32)).collect();
+        let labels = agglomerate_within(&embeddings, &sources, 90);
+        assert_eq!(labels.iter().collect::<std::collections::HashSet<_>>().len(), 3);
+        assert!((0..1_000).all(|i| labels[i] == labels[i % 3]), "chaque empreinte reste avec sa voix");
+        assert_eq!(agglomerate_within(&embeddings, &sources, 1_000), agglomerate(&embeddings, &sources, DISTANCE_THRESHOLD, None));
+    }
 
     fn around(base: &[f32], noise: f32, seed: u32) -> Vec<f32> {
         base.iter().enumerate().map(|(i, v)| v + noise * (((i as u32).wrapping_mul(2_654_435_761u32) ^ seed) % 1000) as f32 / 1000.0).collect()

@@ -84,7 +84,6 @@ export const agentSettings: typeof reference = {
     "Install Claude Code, Codex or OpenCode on this computer, then sign in from a terminal. Then check again: the harness will appear here and in the menu.",
   notSaved: "The agent setting was not saved",
   defaults: "Defaults",
-  defaultsDescription: "The starting model and reasoning. Each conversation can change them.",
   conversations: "Conversations",
   conversationsDescription: "The harness and model that answer when you open a conversation.",
   titling: "Conversation titles",

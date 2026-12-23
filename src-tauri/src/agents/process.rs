@@ -85,9 +85,10 @@ impl LineProcess {
         self.stderr.lock().ok().and_then(|tail| super::event::last_line(&tail))
     }
 
-    /// Ferme l’entrée puis arrête tout l’arbre du processus.
+    /// Ferme l’entrée puis arrête tout l’arbre du processus. Une écriture en cours tient l’entrée tant que l’agent ne
+    /// la lit pas : l’arrêt ne l’attend pas, c’est lui qui la libère.
     pub fn terminate(&self) {
-        if let Ok(mut stdin) = self.stdin.lock() {
+        if let Ok(mut stdin) = self.stdin.try_lock() {
             stdin.take();
         }
         let _ = self.process.terminate();
@@ -114,5 +115,26 @@ fn read_lines(stdout: impl Read, mut on_line: impl FnMut(&str)) {
                 }
             }
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    /// Un harnais vivant qui ne lit plus son entrée : l’écriture attend, l’arrêt non. Alfred restait figé en quittant.
+    #[test]
+    fn a_harness_that_stops_reading_can_still_be_stopped() {
+        let (ended, end) = std::sync::mpsc::channel();
+        let process = LineProcess::spawn(Command::new("/bin/sleep").arg("60"), "essai", |_| {}, move |_| ended.send(()).unwrap_or_default()).unwrap();
+        let writer = process.clone();
+        let writing = std::thread::spawn(move || writer.write(&Value::String("x".repeat(1_000_000))));
+        std::thread::sleep(Duration::from_millis(200));
+        let started = Instant::now();
+        std::thread::spawn(move || process.terminate());
+        assert!(end.recv_timeout(Duration::from_secs(4)).is_ok(), "le processus est arrêté");
+        assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+        assert!(writing.join().unwrap().is_err());
     }
 }

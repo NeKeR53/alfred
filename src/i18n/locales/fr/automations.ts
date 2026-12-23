@@ -2,6 +2,8 @@
 export const automations = {
   // Déclencheur et action, en clair (`api.ts`).
   triggerCron: (cron: string) => `Planning ${cron}`,
+  triggerDaily: (time: string) => `Chaque jour à ${time}`,
+  triggerDays: (days: string, time: string) => `${days} à ${time}`,
   triggerWebhook: "Appel HTTP local",
   triggerScript: "Script",
   triggerState: (state: string, params: string) => `Quand ${state} change${params ? ` (${params})` : ""}`,
@@ -49,7 +51,6 @@ export const automations = {
   // Section de la fiche d’un module (`ModuleAutomations.tsx`).
   title: "Automatisations",
   notRead: (error: string) => `Les automatisations n’ont pas pu être lues. ${error}`,
-  sectionDescription: "Ce que le module lance de lui-même, tant qu’Alfred est ouvert.",
   followInActivity: "Suivre dans Activité",
   running: "en cours",
   failedAt: (when: string) => `échec à ${when}`,

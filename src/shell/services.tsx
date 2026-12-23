@@ -18,7 +18,7 @@ import { frameErrors } from "./frameErrors";
 import { type FrameLogQuery, readFrameLogs } from "./frameLogs";
 import { callFunction, cancelAgentCode, receiveStatesChanged, rereadStates, runAgentCode } from "./functionHost";
 import type { MockupRequest } from "./mockups";
-import { notify } from "./notifications";
+import { type NotificationInput, notify } from "./notifications";
 import {
   capturePage,
   pressPrimaryAction,
@@ -252,6 +252,13 @@ function bind() {
   });
   // Micro de réunion en panne (AP-13) : la réunion n’entend plus l’utilisateur ; dit une fois, par la fenêtre principale.
   if (!pageWindowReference() && !isAgentsWindow()) watchMeetingMic();
+  // Toutes les fenêtres reçoivent ces nouvelles. La surimpression paraît dans la fenêtre que l’utilisateur regarde ; la
+  // cloche et le système reviennent à la fenêtre principale, une seule fois.
+  const isMain = () => !pageWindowReference() && !isAgentsWindow();
+  const tellOnce = (notification: NotificationInput) => {
+    const watched = document.hasFocus();
+    if (isMain() || watched) notify({ ...notification, ...(watched ? {} : { quiet: true }) });
+  };
   // Notification venue du code d’un module hors page (`alfred.notify` en Python, script) : comme `shell.notify`.
   onNativeEvent("module:notify", (payload) => {
     const message = payload as {
@@ -262,15 +269,15 @@ function bind() {
     };
     const module = useShell.getState().snapshot?.modules.find((candidate) => candidate.id === message.module)?.name;
     const description = message.description ?? undefined;
-    notify({ title: message.title, description, tone: message.tone ?? "info", source: module ?? message.module });
-    void notifySystem(message.title, description).catch(() => false);
+    tellOnce({ title: message.title, description, tone: message.tone ?? "info", source: module ?? message.module });
+    if (isMain()) void notifySystem(message.title, description).catch(() => false);
   });
   // Une tâche de fond se termine pendant que l’utilisateur fait autre chose : il en est prévenu.
   onNativeEvent("jobs:finished", (payload) => {
     const job = payload as { title: string; status: "done" | "failed"; error?: string; module: string };
     const module = useShell.getState().snapshot?.modules.find((candidate) => candidate.id === job.module)?.name;
     const text = messages().shell.services;
-    notify({
+    tellOnce({
       title: job.status === "done" ? text.jobDone(job.title) : text.jobFailed(job.title),
       description: job.status === "done" ? module : job.error,
       tone: job.status === "done" ? "success" : "error",

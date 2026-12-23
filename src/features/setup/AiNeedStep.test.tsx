@@ -90,7 +90,7 @@ it("propose le modèle local et la configuration, même si le cœur ne répond j
   vi.mocked(invoke).mockImplementation(() => new Promise(() => {}));
   const changed = vi.fn();
   renderWithSocle(<AiNeedStep step={step()} moduleName="Réunions" onChanged={changed} />);
-  expect(screen.getByText("Pour lire les slides partagées.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Pour lire les slides partagées." })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Télécharger le modèle sur cet ordinateur" }));
   // L’appel attend : l’étape reste là, l’autre choix aussi.
   expect(screen.getByRole("button", { name: "Configurer…" })).toBeInTheDocument();

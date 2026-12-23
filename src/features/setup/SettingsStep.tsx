@@ -70,7 +70,7 @@ export function SettingsStep({
         <AiNeedStep key={step.key} step={step} moduleName={moduleName} onChanged={onSetupChanged} />
       ))}
       {tools.length > 0 ? (
-        <PageSection title={m.cliTitle} description={f.toolsHint(moduleName)}>
+        <PageSection title={m.cliTitle}>
           <Stack gap="md">
             {failure ? (
               <Alert tone="danger" title={f.toolsUnreadable} action={{ label: f.retry, onPress: () => void reload() }}>

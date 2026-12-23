@@ -1,64 +1,54 @@
-import { Accordion, Button, Stack as SocleStack, Text as SocleText } from "socle-ui";
-import { useT } from "../../../i18n";
-import { Row, Stack, Text } from "../../../kit";
-import { conversationFileName, conversationFilePath, hasDocumentPreview } from "../lib/conversationFileKinds";
-import { DocumentPreview } from "./PdfPreview";
+import { lazy, Suspense, useState } from "react";
+import { FileThumbnail, Stack } from "socle-ui";
+import { useShownFile } from "../conversationViews";
+import { conversationFileName, conversationFilePath } from "../lib/conversationFileKinds";
 import { useConversationResources } from "./resources";
+import { uniqueFiles } from "./turnFiles";
+
+// L’aperçu d’un document ne se charge qu’à l’ouverture d’un fichier.
+const FileModal = lazy(() => import("../panel/FilePanel").then((module) => ({ default: module.FileModal })));
 
 /**
- * Fichier produit ou cité par l’agent, repris de `ConversationFile` de OneApp : son nom (sans carte : `coquille.json`), son dossier,
- * l’ouverture avec l’application du système, l’enregistrement d’une copie et l’aperçu d’un PDF, d’un document Word, d’une présentation ou d’un classeur.
+ * Fichiers produits ou cités par l’agent, en vignettes, dans son message ou sous son tour. Un clic ouvre le fichier dans
+ * son onglet, à droite ; là où ce panneau n’est pas (page d’un module, fenêtre Agent détachée), dans une modale.
  */
-function ConversationFile({ reference }: { reference: string }) {
-  const t = useT();
-  const { files } = useConversationResources();
-  const label = conversationFileName(reference);
-  const folder = conversationFilePath(reference).split(/[\\/]/).slice(0, -1).join("/");
-  return (
-    <Stack gap="sm">
-      <SocleText as="h3">{label}</SocleText>
-      <Stack gap="sm">
-        {folder ? (
-          <Text tone="muted" size="meta">
-            {folder}
-          </Text>
-        ) : null}
-        {files ? (
-          <Row gap="sm">
-            <Button size="sm" aria-label={t.agent.files.openNamed(label)} onPress={() => files.open(reference)}>
-              {t.common.open}
-            </Button>
-            <Button size="sm" aria-label={t.agent.files.saveCopyOf(label)} onPress={() => files.save(reference)}>
-              {t.agent.files.saveAs}
-            </Button>
-          </Row>
-        ) : null}
-        {files && hasDocumentPreview(reference) ? (
-          <Accordion title={t.agent.files.preview}>
-            <DocumentPreview
-              label={t.agent.files.previewOf(label)}
-              name={label}
-              source={reference}
-              generate={() => files.read(reference)}
-            />
-          </Accordion>
-        ) : null}
-      </Stack>
-    </Stack>
-  );
-}
-
-/** Documents produits ou cités par l’agent, montrés sous le message ou sous le tour. */
-export function ConversationFiles({ files, label }: { files: readonly string[]; label: string }) {
-  const shown = [...new Set(files)];
+export function ConversationFiles({
+  files,
+  label,
+  direction = "row",
+}: {
+  files: readonly string[];
+  label: string;
+  /** `column` : à droite du texte. */
+  direction?: "row" | "column";
+}) {
+  const { files: actions, conversation, cwd = "", openFile } = useConversationResources();
+  const [opened, setOpened] = useState<string>();
+  const beside = useShownFile(conversation);
+  const shown = uniqueFiles(files);
   if (!shown.length) return null;
   return (
-    <SocleStack as="section" aria-label={label}>
-      <Stack gap="sm">
-        {shown.map((reference) => (
-          <ConversationFile key={reference} reference={reference} />
-        ))}
+    <>
+      <Stack as="ul" direction={direction} gap={16} align="start" wrap={direction === "row"} aria-label={label}>
+        {shown.map((reference) => {
+          const path = conversationFilePath(reference);
+          return (
+            <Stack as="li" key={path}>
+              <FileThumbnail
+                size="sm"
+                name={conversationFileName(reference)}
+                isSelected={beside === path}
+                {...(actions ? { onPress: () => !openFile?.(reference) && setOpened(path) } : {})}
+              />
+            </Stack>
+          );
+        })}
       </Stack>
-    </SocleStack>
+      {opened ? (
+        <Suspense fallback={null}>
+          <FileModal cwd={cwd} path={opened} onClose={() => setOpened(undefined)} />
+        </Suspense>
+      ) : null}
+    </>
   );
 }

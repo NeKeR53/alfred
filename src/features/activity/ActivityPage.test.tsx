@@ -112,18 +112,18 @@ describe("Suivi", () => {
     ])
       expect(await screen.findByRole("heading", { name: title })).toBeInTheDocument();
     // Un seul modèle : l’automatisation de l’espace et la planification du module ont le même bloc.
-    expect(
-      within(block("Relance des impayés")).getByText("Automatisation · Factures · Toutes les 15 minutes"),
-    ).toBeInTheDocument();
-    expect(within(block("Relevé du matin")).getByText(/^Automatisation · Espace · Planning/)).toBeInTheDocument();
+    expect(within(block("Relance des impayés")).getByText("Factures")).toBeInTheDocument();
+    expect(within(block("Relance des impayés")).getByText(/^Toutes les 15 minutes · /)).toBeInTheDocument();
+    expect(within(block("Relevé du matin")).queryByText(/Automatisation|Espace/)).toBeNull();
+    expect(within(block("Relevé du matin")).getByText(/à \d+:\d\d/)).toBeInTheDocument();
     expect(
       within(block("Synthèse du matin")).getByText("La conversation n’a pas répondu en 10 minutes."),
     ).toBeInTheDocument();
     expect(within(block("Partage · Support")).getByText("Le dossier partagé est hors ligne.")).toBeInTheDocument();
     expect(within(block("Relevé du matin")).getByText("Durée des 2 dernières exécutions")).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "En échec (2)" })).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "En cours (1)" })).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "À valider (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^En échec.*2/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^En cours.*1/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^À valider.*1/ })).toBeInTheDocument();
     // Une notification dit l’échec du partage.
     expect(notifications()).toContain("Partage de Support en échec");
   });
@@ -146,7 +146,7 @@ describe("Suivi", () => {
     const user = userEvent.setup();
     render(<ActivityPage />);
     await screen.findByRole("heading", { name: "Relevé du matin" });
-    await user.click(screen.getByRole("radio", { name: "En échec (2)" }));
+    await user.click(screen.getByRole("button", { name: /^En échec.*2/ }));
     expect(screen.queryByRole("heading", { name: "Relevé du matin" })).toBeNull();
     expect(screen.getByRole("heading", { name: "Synthèse du matin" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Partage · Support" })).toBeInTheDocument();

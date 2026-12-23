@@ -192,10 +192,7 @@ export function SummaryStep({
     });
 
   return (
-    <PageSection
-      title={left.length === 0 ? f.allReady(setup.name) : f.almostReady}
-      description={left.length === 0 ? f.summaryHint : f.summaryLeftHint}
-    >
+    <PageSection title={left.length === 0 ? f.allReady(setup.name) : f.almostReady}>
       <Stack gap="md">
         {left.length > 0 ? (
           <Alert tone="warning" title={f.leftTitle}>

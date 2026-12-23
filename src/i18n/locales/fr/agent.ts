@@ -41,7 +41,6 @@ export const agent = {
   transcript: {
     from: (origin: string) => `Depuis ${origin} · `,
     citedImages: "Images citées",
-    citedFiles: "Fichiers cités",
     approvalRequired: "Autorisation requise",
     connecting: "Connexion en cours",
     writing: "Rédaction en cours",
@@ -125,7 +124,8 @@ export const agent = {
     agentConversationFailed: (model: string, error: string) => `Conversation d’agent via ${model} : ${error}`,
   },
   views: {
-    details: "Détails",
+    details: "Suivi",
+    profile: "Fiche",
     fromView: (title: string) => `Depuis la vue « ${title} »`,
     fromViewDetail: (title: string, view: string) =>
       `Message envoyé par une action de la vue « ${title} » (${view}), au nom de l’utilisateur.`,
@@ -331,7 +331,27 @@ export const agent = {
     theTool: "l’outil",
     imagesOf: (tool: string) => `Images de ${tool}`,
     filesOf: (tool: string) => `Fichiers de ${tool}`,
-    verbs: { ran: "Exécuté", read: "Lu", edited: "Modifié", searched: "Recherché", listed: "Listé" },
+    verbs: {
+      ran: "Exécuté",
+      read: "Lu",
+      edited: "Modifié",
+      searched: "Recherché",
+      listed: "Listé",
+      web: "Cherché sur le Web",
+      delegated: "Confié",
+      viewed: "Regardé",
+    },
+    /** Verbe d’une action en cours, sur la ligne de travail. */
+    verbsNow: {
+      ran: "Lance",
+      read: "Lit",
+      edited: "Modifie",
+      searched: "Cherche",
+      listed: "Liste",
+      web: "Cherche sur le Web",
+      delegated: "Confie",
+      viewed: "Regarde",
+    },
   },
   drafts: {
     notSaved: "Brouillon non enregistré",
@@ -353,12 +373,6 @@ export const agent = {
     continueWith: (harness: string) => `Continuer avec ${harness}`,
     gone: (harness: string) => `${harness}, utilisé par cette conversation, n’est plus installé.`,
   },
-  plan: {
-    steps: { pending: "À faire", inProgress: "En cours", completed: "Faite" },
-    label: "Étapes du plan",
-    title: "Plan",
-    done: (done: number, total: number) => `${done} sur ${total}`,
-  },
   pdf: {
     unavailable: "Aperçu indisponible",
     notRead: "Le document n’a pas pu être lu.",
@@ -369,11 +383,9 @@ export const agent = {
     attachedImages: "Images jointes",
     image: "Image",
     imageUnavailable: "Image indisponible",
-    openNamed: (name: string) => `Ouvrir ${name}`,
-    saveCopyOf: (name: string) => `Enregistrer… une copie de ${name}`,
     saveAs: "Enregistrer…",
-    preview: "Aperçu",
     previewOf: (name: string) => `Aperçu de ${name}`,
+    noPreview: "Aucun aperçu pour ce fichier",
     desktopOnly: "Les fichiers de l’agent s’ouvrent dans l’application de bureau.",
     saveCopy: "Enregistrer une copie",
     copySaved: "Copie enregistrée",
@@ -382,11 +394,6 @@ export const agent = {
     agentCaptures: "Captures de l’agent",
     fullPage: (title: string) => `${title} · page entière`,
     page: "Page",
-  },
-  question: {
-    pendingApproval: "Autorisation demandée en attente",
-    pendingQuestion: "Question de l’agent en attente",
-    fold: "Replier la question",
   },
   verification: {
     fields: {

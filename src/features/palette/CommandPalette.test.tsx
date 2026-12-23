@@ -8,7 +8,8 @@ import { useShell } from "../../shell/store";
 import type { ConversationHeader } from "../agent/model";
 import { useAgents } from "../agent/store";
 import { renderWithSocle as render } from "../space/sections.test-helper";
-import { CommandPalette, usePalette } from "./CommandPalette";
+import { CommandPalette } from "./CommandPalette";
+import { usePalette } from "./store";
 
 vi.mock("../../lib/native", () => ({
   invoke: vi.fn(),

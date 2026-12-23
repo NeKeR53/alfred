@@ -1,9 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    // Extraction du texte d’un PDF, isolée dans son propre processus : voir `documents::pdf_pages`.
-    if std::env::args_os().nth(1).is_some_and(|flag| flag == alfred_lib::EXTRACT_PDF_FLAG) {
-        std::process::exit(alfred_lib::extract_pdf_from_stdin());
+    // Lecture d’un fichier reçu (PDF, classeur, son), isolée dans son propre processus : voir `isolated.rs`.
+    if let Some((_, read)) = std::env::args_os().nth(1).and_then(|flag| alfred_lib::FILE_READERS.iter().find(|(known, _)| flag == *known)) {
+        std::process::exit(read());
     }
     // CLI des agents : le script `alfred` placé dans le PATH des harnais relance l’exécutable ainsi.
     if std::env::args_os().nth(1).is_some_and(|flag| flag == alfred_lib::CLI_FLAG) {

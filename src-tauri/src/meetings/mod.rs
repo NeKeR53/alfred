@@ -356,6 +356,24 @@ async fn finish(state: Arc<AppState>, id: String, live: Option<LiveVoices>) {
     set_status(&state, &id, "ready", None);
 }
 
+/// La réunion enregistrée est prête : la pastille le dit une fois, et la cloche le garde. Supprimée entre-temps : rien.
+fn tell_ready(state: &Arc<AppState>, id: &str, open: Option<String>) {
+    let Some(meeting) = db(state).ok().and_then(|db| store::get(&db, id).ok()) else { return };
+    let name = meeting["title"].as_str().unwrap_or_default();
+    let title = crate::i18n::fr(format!("La réunion « {name} » est transcrite"));
+    crate::pill::tell::tell(
+        state,
+        crate::pill::tell::Told {
+            agent: crate::agent_roster::ALFRED,
+            title: &crate::i18n::translate(&title),
+            body: meeting["notice"].as_str(),
+            open,
+            bell: true,
+            ..Default::default()
+        },
+    );
+}
+
 async fn run_diarization(state: &Arc<AppState>, id: &str, language: &str, live: Option<diarize::Live>) -> AppResult<()> {
     rebuild_voices(state, id).await;
     let wav = separation_path(state, id);
@@ -910,12 +928,14 @@ fn after_recording(
     }
     activity().recording.take_if(|(current, _)| *current == id);
     alfred::ended(&id);
+    let open = crate::pill::activities::meeting_target(&id);
     crate::pill::activities::meeting_ended(&state, &id);
     set_status(&state, &id, "transcribing", None);
     let _runtime = runtime.enter();
     crate::blocking::spawn(async move {
         let _ = transcription.await;
-        finish(state, id, voices).await;
+        finish(state.clone(), id.clone(), voices).await;
+        tell_ready(&state, &id, open);
     })
 }
 

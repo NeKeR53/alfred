@@ -1,18 +1,15 @@
 /**
  * Activités en arrière-plan dans la pastille (AP-10, `docs/agents-et-pastille.md`) : ce qu’Alfred fait sans attendre
- * l’utilisateur. Le cœur tient la liste (`src-tauri/src/pill/activities.rs`) ; la fenêtre de la pastille la montre
- * (`pill.activities.state`, événement `pill:activities`). Les niveaux du son d’une écoute arrivent à part
- * (`pill:levels`, 10 fois par seconde) et ne sont lus que par la pastille d’activité : la carte d’une question ne se
- * redessine pas à chaque niveau.
+ * l’utilisateur. Le cœur tient la liste (`src-tauri/src/pill/activities.rs`) et fait tourner l’icône ; la pastille dit ce
+ * qui avance au survol et dans la ligne des agents (`pill.activities.state`, événement `pill:activities`).
  */
-import type { FloatingActivityKind, Hue } from "socle-ui";
+import type { Hue } from "socle-ui";
 import { create } from "zustand";
-import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent } from "../../lib/native";
 
 export interface PillActivity {
   id: string;
-  kind: FloatingActivityKind;
+  kind: "listening" | "reading" | "writing" | "searching" | "waiting" | "working";
   /** 40 caractères au plus : le cœur refuse plus long, rien n’est coupé ici. */
   label: string;
   detail?: string;
@@ -55,15 +52,11 @@ export interface PillCard {
 export interface ActivitiesView {
   /** La principale d’abord. */
   activities: PillActivity[];
-  /** Les montrer au repos : réglage allumé, et de quoi montrer. */
-  shown: boolean;
   /** Agents au travail, chacun une fois. */
   workers?: PillWorker[];
-  /** Agents qui ont travaillé depuis l’ouverture d’Alfred et n’ont plus rien en cours. */
-  rested?: PillCard[];
 }
 
-export const NO_ACTIVITIES: ActivitiesView = { activities: [], shown: false, workers: [], rested: [] };
+export const NO_ACTIVITIES: ActivitiesView = { activities: [], workers: [] };
 
 /** Une réponse illisible (cœur d’une autre version) n’est pas une liste vide déguisée : elle est écartée. */
 export function asView(value: unknown): ActivitiesView | null {
@@ -71,9 +64,7 @@ export function asView(value: unknown): ActivitiesView | null {
   if (!view || !Array.isArray(view.activities)) return null;
   return {
     activities: view.activities,
-    shown: view.shown === true,
     workers: Array.isArray(view.workers) ? view.workers : [],
-    rested: Array.isArray(view.rested) ? view.rested : [],
   };
 }
 
@@ -91,30 +82,19 @@ interface ActivitiesStore {
   view: ActivitiesView;
   /** Agents qui peuvent travailler ici (`roster.list`), Alfred compris ; vide tant que la liste n’est pas lue. */
   roster: PillCard[];
-  /** Un « Arrêter » refusé : dit dans la pastille, l’activité reste. */
-  notice: string | null;
-  setNotice: (notice: string | null) => void;
-  /** Agent, ou Alfred, dont les tâches se lisent. */
-  chosen: string | null;
-  choose: (agent: string | null) => void;
   bind: () => () => void;
 }
 
 export const useActivities = create<ActivitiesStore>((set) => ({
   view: NO_ACTIVITIES,
   roster: [],
-  notice: null,
-  setNotice: (notice) => set({ notice }),
-  chosen: null,
-  choose: (chosen) => set({ chosen }),
   bind: () => {
     let fresh = false;
     const apply = (value: unknown) => {
       const view = asView(value);
       if (!view) return;
       fresh = true;
-      // Plus d’activité : l’avis d’arrêt refusé s’en va.
-      set({ view, ...(view.activities.length === 0 ? { notice: null } : {}) });
+      set({ view });
     };
     const stopState = onNativeEvent("pill:activities", apply);
     // Sans le magasin de la coquille, que la pastille ne charge pas. En panne, les avatars connus restent.
@@ -134,10 +114,8 @@ export const useActivities = create<ActivitiesStore>((set) => ({
       (view) => {
         if (!fresh) apply(view);
       },
-      // Une erreur n’est jamais une absence : la pastille la dit, le prochain événement la remplace.
-      (error: unknown) => {
-        if (!fresh) set({ notice: errorMessage(error) });
-      },
+      // L’icône tourne par le cœur ; le prochain changement remplace la liste.
+      (error: unknown) => console.warn("Activités non lues par la pastille :", error),
     );
     return () => {
       stopState();

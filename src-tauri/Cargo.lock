@@ -103,6 +103,7 @@ dependencies = [
  "regress",
  "reqwest 0.12.28",
  "reqwest 0.13.5",
+ "rfd",
  "rusqlite",
  "rust_xlsxwriter",
  "rustfft",
@@ -138,6 +139,7 @@ dependencies = [
  "uuid",
  "windows",
  "windows-sys 0.61.2",
+ "winreg",
  "zip 7.4.0",
 ]
 

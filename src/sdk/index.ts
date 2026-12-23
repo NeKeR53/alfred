@@ -2306,7 +2306,7 @@ export interface NotifyOptions {
   tone?: "info" | "success" | "warning" | "error";
   /** Reste à l’écran jusqu’à ce que l’utilisateur la ferme ou choisisse une action. */
   persistent?: boolean;
-  /** Deux au plus, en boutons dans la surimpression et dans la cloche. */
+  /** Deux au plus, en boutons : la surimpression montre la première, la cloche garde les deux. */
   actions?: NotificationAction[];
 }
 
@@ -2485,8 +2485,8 @@ export interface TopBarAction {
   /** Bascule de vue : même `group` pour ses boutons, `selected` pour la vue affichée. */
   group?: string;
   selected?: boolean;
-  /** Question posée avant d’agir ; une action `danger` est toujours confirmée. */
-  confirm?: string | { title: string; message?: string; confirmLabel?: string };
+  /** Question posée avant d’agir ; une action `danger` est confirmée, sauf `false` : la page pose sa question elle-même. */
+  confirm?: false | string | { title: string; message?: string; confirmLabel?: string };
   /** Notification après réussite : « Export terminé ». */
   success?: string;
   /**
@@ -2579,7 +2579,7 @@ export function notifyActionError(action: { label: string }, error?: unknown) {
 
 /** Exécute une action comme une `ActionBar` : confirmation (`danger`, `confirm`), puis `success` ou l’échec notifié. */
 export async function runTopBarAction(action: TopBarAction): Promise<void> {
-  if (action.danger || action.confirm) {
+  if (action.confirm !== false && (action.danger || action.confirm)) {
     const asked =
       typeof action.confirm === "object"
         ? action.confirm

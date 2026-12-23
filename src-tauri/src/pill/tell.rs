@@ -20,6 +20,10 @@ use crate::voice::reply;
 
 /// Destination d’un compte rendu dans la pastille : le fil d’un agent, pas une conversation.
 pub const AGENT_TARGET: &str = "agent:";
+/// Destination d’un compte rendu : une page d’Alfred.
+pub const PAGE_TARGET: &str = "page:";
+/// Événement : une nouvelle dite par la pastille, à garder dans la cloche de l’app, sans surimpression.
+pub const TOLD_EVENT: &str = "pill:told";
 
 /// Ce qu’un travail de fond a à dire.
 #[derive(Debug, Default)]
@@ -34,6 +38,10 @@ pub struct Told<'a> {
     pub run: Option<&'a str>,
     /// Une panne : montrée comme une erreur, jamais dite (AP-63).
     pub failed: bool,
+    /// Ce que « Ouvrir » ouvre, à la place du fil de l’agent : une conversation, ou `page:<référence>`.
+    pub open: Option<String>,
+    /// La cloche en garde une ligne. `false` : l’appelant l’écrit lui-même.
+    pub bell: bool,
 }
 
 fn failures() -> std::sync::MutexGuard<'static, HashMap<String, String>> {
@@ -122,7 +130,7 @@ pub fn phrase(name: Option<&str>, title: &str, body: Option<&str>, say: Option<&
 
 /// Alfred le dit, le montre et s’en souvient.
 pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) {
-    let Told { agent, title, body, say, run, failed } = told_by;
+    let Told { agent, title, body, say, run, failed, open, bell } = told_by;
     if let Some(run) = run {
         told().insert(run.to_string());
     }
@@ -137,12 +145,22 @@ pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) {
     if agent != ALFRED {
         crate::agent_traces::record_from(state, Kind::Information, agent, ALFRED, &text, source.as_deref());
     }
+    let target = open.unwrap_or_else(|| format!("{AGENT_TARGET}{agent}"));
+    if bell {
+        let mut told = super::open_target(&target);
+        told["title"] = json!(title);
+        told["body"] = json!(body);
+        told["failed"] = json!(failed);
+        told["source"] = json!(name.as_deref().unwrap_or("Alfred"));
+        state.emit(TOLD_EVENT, told);
+    }
     super::pill().told(super::Report {
-        conversation: format!("{AGENT_TARGET}{agent}"),
+        conversation: target,
         title: Some(title.to_string()),
         text: body.unwrap_or_default().to_string(),
         agent: name.clone().map(|name| super::activities::Worker { id: agent.to_string(), name, icon: None }),
         failed,
+        asks: false,
     });
     super::publish(state, false);
     // Sans fenêtre (tests), Alfred n’a pas de voix ; une panne se lit, elle ne se dit pas.
@@ -193,6 +211,23 @@ mod tests {
         assert_eq!((traces[0]["from"].as_str(), traces[0]["to"].as_str(), traces[0]["kind"].as_str()), (Some(id.as_str()), Some("alfred"), Some("information")));
         assert!(take_told("auto-1") && !take_told("auto-1"));
     }
+
+    /// Une nouvelle : une seule ligne pour la cloche, qui ouvre ce que la pastille ouvre ; aucune si l’appelant l’écrit.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_bell_keeps_one_line_of_what_the_pill_says() {
+        let (state, _dir) = test_state();
+        let mut events = state.events.subscribe();
+        tell(&state, Told { agent: ALFRED, title: "La réunion est transcrite", open: Some("page:reunions/liste".into()), bell: true, ..Told::default() });
+        tell(&state, Told { agent: ALFRED, title: "Relevé fait", ..Told::default() });
+        let mut kept = Vec::new();
+        while let Ok(event) = events.try_recv() {
+            if event.name == TOLD_EVENT {
+                kept.push(event.payload.clone());
+            }
+        }
+        assert_eq!(kept, [json!({ "page": "reunions/liste", "title": "La réunion est transcrite", "body": null, "failed": false, "source": "Alfred" })]);
+    }
+
     /// AP-53 : le brouillon d’un passage se valide dans la pastille ; l’accord part au fil de l’agent, avec le texte lu.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_background_draft_is_approved_in_the_pill_and_sent_by_the_thread() {

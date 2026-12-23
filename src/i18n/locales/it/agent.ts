@@ -41,7 +41,6 @@ export const agent: typeof reference = {
   transcript: {
     from: (origin: string) => `Da ${origin} · `,
     citedImages: "Immagini citate",
-    citedFiles: "File citati",
     approvalRequired: "Autorizzazione richiesta",
     connecting: "Connessione in corso",
     writing: "Scrittura in corso",
@@ -126,7 +125,8 @@ export const agent: typeof reference = {
     agentConversationFailed: (model: string, error: string) => `Conversazione d’agente tramite ${model}: ${error}`,
   },
   views: {
-    details: "Dettagli",
+    details: "Attività",
+    profile: "Scheda",
     fromView: (title: string) => `Dalla vista «${title}»`,
     fromViewDetail: (title: string, view: string) =>
       `Messaggio inviato da un’azione della vista «${title}» (${view}), a nome dell’utente.`,
@@ -332,7 +332,26 @@ export const agent: typeof reference = {
     theTool: "lo strumento",
     imagesOf: (tool: string) => `Immagini di ${tool}`,
     filesOf: (tool: string) => `File di ${tool}`,
-    verbs: { ran: "Eseguito", read: "Letto", edited: "Modificato", searched: "Cercato", listed: "Elencato" },
+    verbs: {
+      ran: "Eseguito",
+      read: "Letto",
+      edited: "Modificato",
+      searched: "Cercato",
+      listed: "Elencato",
+      web: "Cercato sul Web",
+      delegated: "Affidato",
+      viewed: "Guardato",
+    },
+    verbsNow: {
+      ran: "Esegue",
+      read: "Legge",
+      edited: "Modifica",
+      searched: "Cerca",
+      listed: "Elenca",
+      web: "Cerca sul Web",
+      delegated: "Affida",
+      viewed: "Guarda",
+    },
   },
   drafts: {
     notSaved: "Bozza non salvata",
@@ -354,12 +373,6 @@ export const agent: typeof reference = {
     continueWith: (harness: string) => `Continua con ${harness}`,
     gone: (harness: string) => `${harness}, usato da questa conversazione, non è più installato.`,
   },
-  plan: {
-    steps: { pending: "Da fare", inProgress: "In corso", completed: "Fatta" },
-    label: "Passi del piano",
-    title: "Piano",
-    done: (done: number, total: number) => `${done} su ${total}`,
-  },
   pdf: {
     unavailable: "Anteprima non disponibile",
     notRead: "Non è stato possibile leggere il documento.",
@@ -370,11 +383,9 @@ export const agent: typeof reference = {
     attachedImages: "Immagini allegate",
     image: "Immagine",
     imageUnavailable: "Immagine non disponibile",
-    openNamed: (name: string) => `Apri ${name}`,
-    saveCopyOf: (name: string) => `Salva… una copia di ${name}`,
     saveAs: "Salva…",
-    preview: "Anteprima",
     previewOf: (name: string) => `Anteprima di ${name}`,
+    noPreview: "Nessuna anteprima per questo file",
     desktopOnly: "I file dell’agente si aprono nell’applicazione desktop.",
     saveCopy: "Salva una copia",
     copySaved: "Copia salvata",
@@ -383,11 +394,6 @@ export const agent: typeof reference = {
     agentCaptures: "Catture dell’agente",
     fullPage: (title: string) => `${title} · pagina intera`,
     page: "Pagina",
-  },
-  question: {
-    pendingApproval: "Autorizzazione richiesta in attesa",
-    pendingQuestion: "Domanda dell’agente in attesa",
-    fold: "Comprimi la domanda",
   },
   verification: {
     fields: {

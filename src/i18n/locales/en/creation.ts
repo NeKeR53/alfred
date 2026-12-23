@@ -38,7 +38,6 @@ export const creation: typeof reference = {
   functions: {
     title: "Functions",
     label: "Module functions",
-    description: "Click a function to test it.",
     testAll: "Test the functions",
     columns: { name: "Function", purpose: "What it does", access: "Access", check: "Check" },
     access: { read: "Read", write: "Write", draft: "Draft" },
@@ -57,12 +56,10 @@ export const creation: typeof reference = {
     noDescription: "No description.",
     empty: "This module has no function.",
     leftovers: (skill: string) => `Functions of skill ${skill} not taken`,
-    leftoversHint: "The module did not take them. Each one gives the reason.",
   },
   automations: {
     title: "Automations",
     label: "Module automations",
-    description: "What the module runs on its own.",
     columns: { what: "Automation", when: "When", fn: "Function run" },
     webhook: "On each call to its webhook",
     empty: "This module automates nothing.",
@@ -70,7 +67,7 @@ export const creation: typeof reference = {
   features: {
     title: "Features",
     label: "Alfred features",
-    description: "What Alfred offers a module. “+” asks the module’s agent to add it.",
+    hint: "What Alfred offers a module. “+” asks the module’s agent to add it.",
     reading: "Reading the module…",
     readFailed: "Cannot read the code",
     retry: "Read again",

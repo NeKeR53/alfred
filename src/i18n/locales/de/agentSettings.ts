@@ -88,7 +88,6 @@ export const agentSettings: typeof reference = {
     "Installieren Sie Claude Code, Codex oder OpenCode auf diesem Computer und melden Sie sich in einem Terminal an. Prüfen Sie dann erneut: Das Harness erscheint hier und im Menü.",
   notSaved: "Die Agenteneinstellung wurde nicht gespeichert",
   defaults: "Standard",
-  defaultsDescription: "Modell und Denkaufwand zu Beginn. Jede Unterhaltung kann sie ändern.",
   conversations: "Unterhaltungen",
   conversationsDescription: "Das Harness und das Modell, die antworten, wenn Sie eine Unterhaltung öffnen.",
   titling: "Titel der Unterhaltungen",

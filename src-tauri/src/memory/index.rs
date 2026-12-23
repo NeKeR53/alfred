@@ -131,7 +131,8 @@ fn date_of(relative: &str, fields: &BTreeMap<String, Field>) -> String {
     let bytes = relative.as_bytes();
     (0..bytes.len().saturating_sub(9))
         .find(|&start| {
-            let part = &relative[start..start + 10];
+            // Un nom accentué : `start` peut tomber au milieu d’une lettre.
+            let Some(part) = relative.get(start..start + 10) else { return false };
             part.chars().enumerate().all(|(index, character)| if index == 4 || index == 7 { character == '-' } else { character.is_ascii_digit() })
         })
         .map(|start| relative[start..start + 10].to_string())
@@ -194,6 +195,22 @@ fn analyzer() -> TextAnalyzer {
 
 fn tantivy_error(error: impl std::fmt::Display) -> AppError {
     AppError::new(format!("Index de la mémoire : {error}"))
+}
+
+/// Attente du verrou de l’index. [`LOCK`] garde un seul écrivain ici, mais un programme lancé pendant une écriture hérite
+/// du fichier verrouillé et le garde un court instant après elle.
+const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+fn writer(index: &Index) -> AppResult<IndexWriter<TantivyDocument>> {
+    let started = std::time::Instant::now();
+    loop {
+        match index.writer(30_000_000) {
+            Err(tantivy::TantivyError::LockFailure(tantivy::directory::error::LockError::LockBusy, _)) if started.elapsed() < LOCK_WAIT => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            writer => return writer.map_err(tantivy_error),
+        }
+    }
 }
 
 /// Ouvre l’index plein texte ; `fresh` : il vient d’être créé (tout est à indexer).
@@ -380,7 +397,7 @@ pub fn update(folder: &Path, embedder: Option<&dyn Embedder>) -> AppResult<Repor
     report.removed = removed.len();
 
     if !changed.is_empty() || !removed.is_empty() {
-        let mut writer: IndexWriter<TantivyDocument> = full_text.index.writer(30_000_000).map_err(tantivy_error)?;
+        let mut writer: IndexWriter<TantivyDocument> = writer(&full_text.index)?;
         for path in removed.iter().chain(changed.iter().map(|(path, _)| path)) {
             writer.delete_term(Term::from_field_text(full_text.path, path));
         }
@@ -753,6 +770,21 @@ mod tests {
         assert_eq!((again.changed, again.removed), (0, 0));
     }
 
+    /// Le verrou de l’index est gardé un instant de plus par un programme lancé au même moment : l’index l’attend.
+    #[test]
+    fn a_lock_held_for_a_moment_does_not_fail_the_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path();
+        let (full_text, _) = open_full_text(folder).unwrap();
+        let held: IndexWriter<TantivyDocument> = full_text.index.writer(30_000_000).unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            drop(held);
+        });
+        assert!(writer(&full_text.index).is_ok());
+        release.join().unwrap();
+    }
+
     #[test]
     fn a_changed_or_removed_file_is_reindexed() {
         let dir = tempfile::tempdir().unwrap();
@@ -992,5 +1024,12 @@ mod tests {
             }
             println!("{name} : {:?} par question", spent / bench["questions"].as_array().unwrap().len() as u32);
         }
+    }
+
+    /// Un nom accentué ajouté par l’utilisateur (`notes/Réunion équipe.md`) fermait Alfred à chaque ouverture.
+    #[test]
+    fn a_date_is_found_in_a_path_with_accents() {
+        assert_eq!(date_of("notes/Réunion équipe.md", &BTreeMap::new()), "");
+        assert_eq!(date_of("été/Réunion 2026-12-22 équipe.md", &BTreeMap::new()), "2026-12-22");
     }
 }

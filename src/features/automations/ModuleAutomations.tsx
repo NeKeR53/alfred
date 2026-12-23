@@ -41,7 +41,6 @@ export function useAutomationsSection(module: string | undefined): SettingsSecti
   return {
     id: "automations",
     title: t.title,
-    description: t.sectionDescription,
     actions: [
       {
         id: "activity",

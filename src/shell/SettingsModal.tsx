@@ -68,7 +68,6 @@ function buildGroups(
       keywords: tab.keywords,
       ...(tab.count !== undefined ? { count: tab.count } : {}),
       ...(tab.hue ? { hue: tab.hue } : {}),
-      ...(tab.intro ? { intro: tab.intro } : {}),
       sections: [],
     };
     const name = tab.group ?? "";

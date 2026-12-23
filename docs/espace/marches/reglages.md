@@ -1,7 +1,7 @@
 # Créer une page dans les Réglages
 Quand : « dans les réglages », « settings », « paramètres », une préférence du module.
 
-Une page des Réglages : `Page` sans `width`, des `PageSection`, des `Toggle`, `Select`, `TextInput` enregistrés tout de suite. Ni bouton « Enregistrer », ni toast, ni `FormPage`. Elle n’a pas de recette (`// Recette : aucune (page des Réglages)`) et ne dépend pas des autres pages du module : sa table et l’exemple complet ci-dessous (lecture, écriture, `announceChange`, champs) suffisent. Les règles communes à toute page : `docs/alfred/guides/regles-page.md`.
+Une page des Réglages : `Page` sans `width`, des `PageSection`, des `Toggle`, `Select`, `TextInput` enregistrés tout de suite. Ni bouton « Enregistrer », ni toast, ni `FormPage`. Elle n’a pas de recette (`// Recette : aucune (page des Réglages)`) et ne dépend pas des autres pages du module : sa table et l’exemple complet ci-dessous (lecture, écriture, `announceChange`, champs) suffisent. Un titre qui ne se comprend pas seul prend un `hint` (un « ? » avec info-bulle), jamais une phrase dessous. Les règles communes à toute page : `docs/alfred/guides/regles-page.md`.
 
 ## Étapes
 
@@ -45,7 +45,7 @@ export default function ReglagesJenkins() {
     ecrire(cle, valeur).then(() => { reglages.reload(); void announceChange(); }, (e) => notifyActionError({ label: "Enregistrer le réglage" }, e));
   return (
     <Page>
-      <PageSection title="Builds" description="Ce que montrent les pages Jenkins."
+      <PageSection title="Builds"
         state={reglages.error ? "error" : v ? "ready" : "loading"} onRetry={reglages.reload}>
         <Stack gap="md">
           <Select label="Builds affichés" width="md" value={v?.nombre ?? "20"}
