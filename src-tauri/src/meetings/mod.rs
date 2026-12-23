@@ -800,10 +800,58 @@ pub(crate) static ONE_RECORDING: tokio::sync::Mutex<()> = tokio::sync::Mutex::co
 
 /// Une réunion qui commence.
 struct NewRecording {
+    id: String,
     title: String,
     model: String,
     participants: Option<u32>,
     people: Vec<String>,
+}
+
+/// Au-delà, le micro ne s’est pas ouvert. Le micro lui-même a 8 s ([`capture`]) ; le reste couvre l’attente d’un autre
+/// démarrage et des réglages.
+const OPENING_WAIT: Duration = Duration::from_millis(if cfg!(test) { 900 } else { 10_000 });
+
+/// Écoutes dont le micro s’ouvre encore : « Arrêter » les abandonne.
+#[track_caller]
+fn openings() -> crate::held::Guard<'static, std::collections::HashMap<String, Arc<tokio::sync::Notify>>> {
+    static OPENINGS: OnceLock<crate::held::Mutex<std::collections::HashMap<String, Arc<tokio::sync::Notify>>>> = OnceLock::new();
+    OPENINGS.get_or_init(|| crate::held::Mutex::new("ouvertures", Default::default())).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// L’ouverture du micro d’une réunion : la pastille la montre dès la demande, elle a une fin, et « Arrêter » l’abandonne.
+struct Opening<'a> {
+    state: &'a Arc<AppState>,
+    id: String,
+    stopped: Arc<tokio::sync::Notify>,
+}
+
+impl<'a> Opening<'a> {
+    fn new(state: &'a Arc<AppState>, title: &str) -> Self {
+        let (id, stopped) = (new_id(), Arc::new(tokio::sync::Notify::new()));
+        openings().insert(id.clone(), stopped.clone());
+        crate::pill::activities::meeting_opening(state, &id, title);
+        Self { state, id, stopped }
+    }
+
+    /// Mène `work` au plus tard à [`OPENING_WAIT`]. Abandonné, un micro qui répond ensuite se referme seul.
+    async fn within<T>(&self, work: impl std::future::Future<Output = AppResult<T>>) -> AppResult<T> {
+        tokio::select! {
+            done = tokio::time::timeout(OPENING_WAIT, work) => done.unwrap_or_else(|_| {
+                Err(AppError::new(format!("Enregistrement impossible : le micro ne répond pas. {}", capture::mic_help())))
+            }),
+            () = self.stopped.notified() => Err(AppError::new("L’écoute a été arrêtée avant que le micro s’ouvre.")),
+        }
+    }
+}
+
+impl Drop for Opening<'_> {
+    fn drop(&mut self) {
+        openings().remove(&self.id);
+        // L’enregistrement a pris la suite : lui seul ferme l’activité.
+        if activity().recording.as_ref().is_none_or(|(id, _)| *id != self.id) {
+            crate::pill::activities::meeting_ended(self.state, &self.id);
+        }
+    }
 }
 
 /// Commence l’enregistrement d’une réunion. Rend la réunion créée ; le micro enregistre quand elle revient. Le reste
@@ -819,24 +867,32 @@ pub(crate) async fn start_recording(
 ) -> AppResult<Value> {
     // Deux démarrages à la fois (la page et un agent) ouvriraient deux fois le micro.
     static STARTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    let _starting = STARTING.lock().await;
+    let free = || match activity().recording.clone() {
+        Some((id, _)) => Err(AppError::with_detail("Une réunion est déjà en cours d’enregistrement.", json!({ "id": id }))),
+        None => Ok(()),
+    };
     check_participants(participants)?;
-    if let Some((id, _)) = activity().recording.clone() {
-        return Err(AppError::with_detail("Une réunion est déjà en cours d’enregistrement.", json!({ "id": id })));
-    }
-    let (people, settings, model) = blocking(state, move |state| {
-        // La base se relâche avant `settings`, qui la reprend : dans une même expression, ce fil s’attendrait lui-même
-        // et tout Alfred avec lui.
-        let people = check_people(&*db(state)?, people)?;
-        Ok((people, settings(state)?, transcription_model_id(state)))
-    })
-    .await?;
-    let opened = {
-        let system = settings.system_audio;
-        tokio::task::spawn_blocking(move || open(system)).await.map_err(|_| AppError::new("Le micro ne s’ouvre pas."))?
-    }
-    .map_err(|error| AppError::new(format!("Enregistrement impossible : {error}. {}", capture::mic_help())))?;
+    free()?;
     let title = title.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| default_title(&crate::i18n::tr("Réunion")));
+    let opening = Opening::new(state, title.trim());
+    let prepared = async {
+        let starting = STARTING.lock().await;
+        free()?;
+        let (people, settings, model) = blocking(state, move |state| {
+            // La base se relâche avant `settings`, qui la reprend : dans une même expression, ce fil s’attendrait
+            // lui-même et tout Alfred avec lui.
+            let people = check_people(&*db(state)?, people)?;
+            Ok((people, settings(state)?, transcription_model_id(state)))
+        })
+        .await?;
+        let system = settings.system_audio;
+        let opened = tokio::task::spawn_blocking(move || open(system))
+            .await
+            .map_err(|_| AppError::new("Le micro ne s’ouvre pas."))?
+            .map_err(|error| AppError::new(format!("Enregistrement impossible : {error}. {}", capture::mic_help())))?;
+        Ok((starting, people, settings, model, opened))
+    };
+    let (_starting, people, settings, model, opened) = opening.within(prepared).await?;
     let transcriber = {
         let (state, settings) = (state.clone(), settings.clone());
         async move { providers::transcriber(&state, &settings.language, || local_transcriber(&state, &settings)).await.map(|(transcriber, _)| transcriber) }
@@ -845,7 +901,7 @@ pub(crate) async fn start_recording(
         let state = state.clone();
         async move { local_diarization(&state).await }
     };
-    let new = NewRecording { title: title.trim().to_string(), model, participants, people };
+    let new = NewRecording { id: opening.id.clone(), title: title.trim().to_string(), model, participants, people };
     record_opened(state, &settings.language, new, opened, transcriber, voices).await
 }
 
@@ -859,7 +915,7 @@ async fn record_opened(
     transcriber: impl std::future::Future<Output = AppResult<Arc<dyn Transcriber>>> + Send + 'static,
     voices: impl std::future::Future<Output = bool> + Send + 'static,
 ) -> AppResult<Value> {
-    let id = new_id();
+    let id = new.id.clone();
     tokio::fs::create_dir_all(dir(state, &id)).await.map_err(|error| AppError::new(format!("Dossier des réunions inaccessible : {error}")))?;
     {
         let db = db(state)?;
@@ -1105,6 +1161,12 @@ pub fn stop_recording_from_pill(state: &AppState) -> AppResult<Value> {
 
 fn stop_recording(state: &AppState) -> AppResult<Value> {
     let Some((id, stop)) = activity().recording.clone() else {
+        // Le micro s’ouvre encore : l’écoute s’abandonne.
+        let opening: Vec<Arc<tokio::sync::Notify>> = openings().values().cloned().collect();
+        if !opening.is_empty() {
+            opening.iter().for_each(|opening| opening.notify_one());
+            return Ok(json!({ "status": "cancelled" }));
+        }
         return Err(AppError::new("Aucune réunion n’est en cours d’enregistrement."));
     };
     stop.store(true, Ordering::SeqCst);

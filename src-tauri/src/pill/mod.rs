@@ -28,6 +28,7 @@ pub mod activities;
 pub(crate) mod consent;
 mod face;
 mod gestures;
+pub mod hearing;
 pub mod lessons;
 mod prepared;
 pub mod icon;
@@ -202,6 +203,8 @@ enum Passing {
     Message,
     /// « Mails s’en occupe ».
     Sent,
+    /// « J’écoute la réunion », ou sa panne.
+    Hearing,
     /// Le geste.
     Done,
 }
@@ -245,6 +248,8 @@ pub struct Pill {
     reports: std::collections::VecDeque<Report>,
     /// Étape du plan de l’agent pendant cette demande (« 2/4 · Écrire la page »).
     plan: Option<String>,
+    /// Ce que la pastille dit de l’écoute d’une réunion.
+    hearing: Option<hearing::Note>,
     /// Accord irréversible parti : son geste se joue quand l’action est faite (question, ce que dit Alfred).
     awaited: Option<(String, Option<String>)>,
     /// Accord annulable en attente de son délai : identifiant (celui de la question), réponse à envoyer.
@@ -333,6 +338,9 @@ pub struct View {
     /// Étape en cours du plan de l’agent, pendant qu’il réfléchit.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plan: Option<String>,
+    /// « J’ouvre le micro », « J’écoute la réunion » ou « L’écoute n’a pas démarré », à dire maintenant.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hearing: Option<String>,
     pub shortcut: String,
     /// Dictée mains libres (AP-34) : le micro reste ouvert sans tenir la touche.
     pub hands_free: bool,
@@ -422,6 +430,7 @@ impl Pill {
                 },
             }),
             plan: self.plan.clone().filter(|_| self.thinks()),
+            hearing: self.hearing_text(),
             shortcut: shortcut.to_string(),
             hands_free: self.is_hands_free(),
             agents: self.shows_agents(),
@@ -588,6 +597,7 @@ impl Pill {
         !matches!(self.phase, Phase::Closed | Phase::Thinking)
             || self.shown().is_some()
             || self.done.is_some()
+            || self.hearing().is_some()
             || self.sent().is_some_and(|sent| !sent.told && !sent.to.is_empty())
     }
 
@@ -621,6 +631,9 @@ impl Pill {
         if self.done.is_some() {
             return Some((Passing::Done, BRIEF_MS));
         }
+        if self.hearing().is_some() {
+            return self.hearing_passes().then_some((Passing::Hearing, NEWS_MS));
+        }
         match &self.phase {
             _ if self.opened => None,
             Phase::Reply { .. } => Some((Passing::Message, REPLY_MS)),
@@ -636,6 +649,7 @@ impl Pill {
     fn pass(&mut self, what: Passing) {
         match what {
             Passing::Done => self.done = None,
+            Passing::Hearing => self.heard(),
             Passing::Sent => {
                 if let Some(sent) = self.sent.as_mut() {
                     sent.told = true;
@@ -789,6 +803,7 @@ impl Pill {
         self.agents = Agents::Closed;
         self.opened = false;
         self.done = None;
+        self.heard();
         self.close_preview();
         self.phase = Phase::Closed;
     }
@@ -1368,6 +1383,7 @@ fn pass_later(view: &View, passing: Option<(Passing, u64)>) {
     let said = match what {
         Passing::Message => format!("{:?}", view.phase),
         Passing::Sent => format!("{:?}", view.sent),
+        Passing::Hearing => format!("{:?}", view.hearing),
         Passing::Done => format!("{:?}", view.done),
     };
     let key = format!("{what:?} {said}");

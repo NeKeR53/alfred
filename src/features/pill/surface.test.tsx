@@ -232,3 +232,16 @@ it("la première ligne se lit sans mise en forme, coupée entre deux mots", () =
   expect(headline("é".repeat(90))).toBe("é".repeat(90));
   expect(headline("")).toBe("");
 });
+
+it("l’écoute d’une réunion se lit sans survol, même pendant qu’Alfred réfléchit, puis laisse la place", async () => {
+  render(<PillWindow />);
+  show({ kind: "thinking" }, { hearing: "J’ouvre le micro" });
+  expect(screen.getByText("J’ouvre le micro")).toBeVisible();
+  show({ kind: "closed" }, { hearing: "J’écoute la réunion" });
+  expect(screen.getByText("J’écoute la réunion")).toBeVisible();
+  await waitFor(() => expect(screen.queryByText("J’ouvre le micro")).toBeNull());
+  show({ kind: "closed" }, { hearing: "L’écoute n’a pas démarré" });
+  expect(screen.getByText("L’écoute n’a pas démarré")).toBeVisible();
+  show({ kind: "closed" });
+  await waitFor(() => expect(screen.queryByText("L’écoute n’a pas démarré")).toBeNull());
+});

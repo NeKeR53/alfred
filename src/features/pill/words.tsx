@@ -438,6 +438,7 @@ export function wordsOf(said: Said): CompanionState {
       return tells(phase, said);
     default:
   }
+  if (view.hearing) return { kind: "saying", id: `hearing:${view.hearing}`, text: view.hearing };
   if (view.agents) {
     const agents = agentsOf(team, p);
     // Sans aucun agent, la ligne serait vide : Alfred dit comment lui parler.

@@ -11,7 +11,7 @@ static CALLS: Mutex<Vec<(String, Value)>> = Mutex::new(Vec::new());
 
 /// L’enregistreur des réunions sans micro ni son du système : il fait ce que fait le vrai à l’ouverture et à la
 /// fermeture (`meetings/mod.rs` : `meeting_started`, `meeting_ended` de la pastille), sans rien enregistrer.
-pub(super) fn fake_core(state: &Shared, command: &str, args: &Value) -> Option<AppResult<Value>> {
+pub(super) async fn fake_core(state: &Shared, command: &str, args: &Value) -> Option<AppResult<Value>> {
     match command {
         "meetings.record.start" => {
             let title = args["title"].as_str().unwrap_or("Réunion").to_string();
@@ -19,6 +19,10 @@ pub(super) fn fake_core(state: &Shared, command: &str, args: &Value) -> Option<A
             if title == "Sans micro" {
                 let cause = "Enregistrement impossible : aucun micro.";
                 return Some(Err(AppError::new(cause)));
+            }
+            // Le vrai démarrage, sur un micro d’essai.
+            if let Some(open) = microphone(&title) {
+                return Some(crate::meetings::start_recording(state, Some(title), None, Vec::new(), open).await);
             }
             CALLS.lock().unwrap().push((command.to_string(), json!({ "title": args["title"], "state": space_of(state) })));
             crate::pill::activities::meeting_started(state, &id, &title);
@@ -181,7 +185,7 @@ async fn a_failure_after_the_command_is_gone_reaches_the_user() {
     ask("ecoute-panne", "Sans micro", "once").await;
     let mut told = Vec::new();
     while let Ok(event) = events.try_recv() {
-        if event.name == "agent:notify" {
+        if event.name == crate::pill::tell::TOLD_EVENT {
             told.push(event.payload);
         }
     }
@@ -294,11 +298,13 @@ async fn each_tool_calls_the_service_the_sdk_already_uses() {
     assert!(run(&state, "outils", "semantic_search", json!({ "text": "x" })).await.is_err(), "aucun index sémantique : dit");
 
     // Réunions : la liste et l’import du cœur (`meetings.list`, `meetings.import`).
+    let one = crate::meetings::ONE_RECORDING.lock().await;
     let listed = run(&state, "outils", "meetings", json!({})).await.unwrap();
     assert_eq!(listed, json!({ "meetings": [], "recording": null }));
     let missing = run(&state, "outils", "transcribe_audio", json!({ "path": "/nulle/part.m4a" })).await.unwrap_err().message;
     assert!(missing.contains("introuvable"), "{missing}");
     assert!(run(&state, "outils", "meeting_read", json!({})).await.unwrap_err().message.contains("Aucune réunion"));
+    drop(one);
 
     // Tâches de fond (`frame.jobs.start`) : une lecture part ; en « Accord à chaque action », une écriture attend
     // la carte. Les autres modes : `code_mode::tests`.
@@ -347,4 +353,131 @@ fn the_catalogue_names_every_capability_tool_and_only_known_ones() {
     }
     let defined: Vec<String> = tools().iter().filter_map(|tool| tool["name"].as_str().map(str::to_string)).collect();
     assert_eq!(defined, TOOL_NAMES.map(str::to_string).to_vec());
+}
+
+/// Micros des essais de démarrage : combien de fois chacun s’est ouvert, et sa file, pour voir s’il se referme.
+static OPENED: Mutex<Vec<(String, crate::meetings::capture::Queue)>> = Mutex::new(Vec::new());
+
+type Open = Box<dyn FnOnce(bool) -> Result<crate::meetings::capture::Opened, String> + Send>;
+
+/// Le micro d’essai de cette réunion : « Micro bloqué » ne répond qu’après la fin de l’attente, « Micro tardif » avant.
+fn microphone(title: &str) -> Option<Open> {
+    let wait = match title {
+        "Micro bloqué" => Duration::from_millis(2_500),
+        "Micro tardif" => Duration::from_millis(600),
+        "Micro en panne" => return Some(Box::new(|_| Err("le micro ne s’ouvre pas : pris par une autre app".into()))),
+        "Micro prêt" => Duration::ZERO,
+        _ => return None,
+    };
+    let title = title.to_string();
+    Some(Box::new(move |_| {
+        std::thread::sleep(wait);
+        let mic = crate::meetings::capture::Queue::default();
+        mic.lock().unwrap().extend([0.1f32; 16_000]);
+        OPENED.lock().unwrap().push((title, mic.clone()));
+        let (ready, answer) = std::sync::mpsc::channel();
+        ready.send(Err("désactivé".into())).unwrap();
+        Ok(crate::meetings::capture::Opened::fake(mic, answer))
+    }))
+}
+
+async fn label(state: &Shared, title: &str) -> Option<String> {
+    listening(state, title).await.and_then(|activity| activity["label"].as_str().map(str::to_string))
+}
+
+/// Attend au plus trois secondes.
+async fn until(mut done: impl AsyncFnMut() -> bool) -> bool {
+    for _ in 0..150 {
+        if done().await {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    false
+}
+
+/// Pannes d’écoute annoncées par la pastille depuis `events`.
+fn failures(events: &mut tokio::sync::broadcast::Receiver<crate::events::AppEvent>) -> Vec<String> {
+    let mut told = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        if event.name == crate::pill::tell::TOLD_EVENT && event.payload["failed"] == true {
+            told.push(event.payload["body"].as_str().unwrap_or_default().to_string());
+        }
+    }
+    told
+}
+
+/// Le micro ne répond jamais : la pastille le montre dès la demande, l’agent apprend que rien ne tourne encore, la panne
+/// se dit après un délai borné, et une nouvelle demande repart.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_microphone_that_never_answers_is_shown_then_told_and_does_not_block_the_next_start() {
+    let _one = crate::meetings::ONE_RECORDING.lock().await;
+    let (state, _dir) = test_state();
+    let mut events = state.events.subscribe();
+    let asked = std::time::Instant::now();
+    let start = tokio::spawn({
+        let state = state.clone();
+        async move { run(&state, "ecoute-bloquee", "meeting_start", json!({ "title": "Micro bloqué" })).await }
+    });
+    assert!(until(async || label(&state, "Micro bloqué").await.is_some()).await);
+    assert!(asked.elapsed() < Duration::from_millis(300), "montré en {:?}", asked.elapsed());
+    assert_eq!(label(&state, "Micro bloqué").await.as_deref(), Some("J’ouvre le micro"));
+    let reply = start.await.unwrap().unwrap();
+    assert_eq!(reply["status"], "starting", "{reply}");
+    assert!(reply["next"].as_str().unwrap().contains("ne tourne pas encore"), "{reply}");
+
+    let mut told = Vec::new();
+    assert!(until(async || { told.extend(failures(&mut events)); !told.is_empty() }).await, "la panne se dit");
+    assert!(asked.elapsed() < Duration::from_millis(2_400), "sans attendre le micro : {:?}", asked.elapsed());
+    assert!(told.len() == 1 && told[0].contains("le micro ne répond pas"), "{told:?}");
+    assert!(label(&state, "Micro bloqué").await.is_none(), "rien ne prétend plus écouter");
+
+    // Une nouvelle demande dans la même conversation, pendant que l’ancien micro est encore bloqué.
+    let reply = run(&state, "ecoute-bloquee", "meeting_start", json!({ "title": "Micro prêt" })).await.unwrap();
+    assert!(reply["status"] == "starting" || reply["meeting"]["status"] == "recording", "{reply}");
+    assert!(until(async || label(&state, "Micro prêt").await.as_deref() == Some("J’écoute la réunion")).await);
+    // Le micro abandonné répond enfin : il se referme, rien ne l’enregistre.
+    let abandoned = || OPENED.lock().unwrap().iter().find(|(title, _)| title == "Micro bloqué").map(|(_, mic)| Arc::strong_count(mic));
+    assert!(until(async || abandoned() == Some(1)).await, "{:?}", abandoned());
+    crate::meetings::stop_recording_from_pill(&state).unwrap();
+    assert!(until(async || label(&state, "Micro prêt").await.is_none()).await);
+}
+
+/// Le micro répond après la commande : l’agent n’a pas dit qu’il écoute, la pastille le dit quand c’est vrai. Une panne
+/// franche se dit aussi dans la pastille, même si l’agent l’a reçue.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_microphone_is_announced_when_it_listens_and_a_failure_is_always_shown() {
+    let _one = crate::meetings::ONE_RECORDING.lock().await;
+    let (state, _dir) = test_state();
+    let mut events = state.events.subscribe();
+    let reply = run(&state, "ecoute-tardive", "meeting_start", json!({ "title": "Micro tardif" })).await.unwrap();
+    assert_eq!(reply["status"], "starting", "{reply}");
+    assert_eq!(label(&state, "Micro tardif").await.as_deref(), Some("J’ouvre le micro"));
+    assert!(until(async || label(&state, "Micro tardif").await.as_deref() == Some("J’écoute la réunion")).await);
+    crate::meetings::stop_recording_from_pill(&state).unwrap();
+    assert!(until(async || label(&state, "Micro tardif").await.is_none()).await);
+    assert!(failures(&mut events).is_empty());
+
+    let refused = run(&state, "ecoute-tardive", "meeting_start", json!({ "title": "Micro en panne" })).await.unwrap_err().message;
+    assert!(refused.contains("pris par une autre app"), "{refused}");
+    let told = failures(&mut events);
+    assert!(told.len() == 1 && told[0].contains("pris par une autre app"), "{told:?}");
+    assert!(label(&state, "Micro en panne").await.is_none());
+}
+
+/// « Arrêter » pendant l’ouverture : l’écoute s’abandonne tout de suite, sans attendre le micro.
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_while_the_microphone_opens_gives_up_at_once() {
+    let _one = crate::meetings::ONE_RECORDING.lock().await;
+    let (state, _dir) = test_state();
+    let start = tokio::spawn({
+        let state = state.clone();
+        async move { run(&state, "ecoute-arretee", "meeting_start", json!({ "title": "Micro bloqué" })).await }
+    });
+    assert!(until(async || label(&state, "Micro bloqué").await.is_some()).await);
+    let asked = std::time::Instant::now();
+    crate::meetings::stop_recording_from_pill(&state).unwrap();
+    assert!(start.await.unwrap().unwrap_err().message.contains("arrêtée avant"));
+    assert!(asked.elapsed() < Duration::from_millis(300), "{:?}", asked.elapsed());
+    assert!(label(&state, "Micro bloqué").await.is_none());
 }
