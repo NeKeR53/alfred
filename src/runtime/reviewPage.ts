@@ -579,8 +579,30 @@ function settle(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 30));
 }
 
+/**
+ * Fait dessiner toute la page le temps d’une mesure ou d’une capture, puis rend l’état d’avant. Une section de
+ * socle-ui hors de l’écran n’est pas mise en page (`content-visibility: auto`, D-573) : dans un cadre invisible, toutes
+ * le sont, et chacune comptait 240 px. L’examen trouvait de fausses bandes vides, et la capture les montrait.
+ */
+export function drawOffscreen(doc: Document = document): () => void {
+  const view = doc.defaultView;
+  const drawn: { element: HTMLElement; before: string }[] = [];
+  for (const element of doc.body?.querySelectorAll<HTMLElement>("*") ?? []) {
+    if (view?.getComputedStyle(element).getPropertyValue("content-visibility") !== "auto") continue;
+    drawn.push({ element, before: element.style.getPropertyValue("content-visibility") });
+  }
+  for (const { element } of drawn) element.style.setProperty("content-visibility", "visible");
+  return () => {
+    for (const { element, before } of drawn) {
+      if (before) element.style.setProperty("content-visibility", before);
+      else element.style.removeProperty("content-visibility");
+    }
+  };
+}
+
 /** Examine la page : sa mise en page dans la taille du cadre, puis le contraste dans chaque thème demandé. */
 export async function reviewPage(options: { themes?: ("light" | "dark")[] } = {}): Promise<PageReview> {
+  const restore = drawOffscreen();
   const layout = measureLayout();
   const contrast: ContrastMeasure[] = [];
   const root = document.documentElement;
@@ -592,6 +614,7 @@ export async function reviewPage(options: { themes?: ("light" | "dark")[] } = {}
       contrast.push({ theme, ...measureContrast() });
     }
   } finally {
+    restore();
     if (original === undefined) delete root.dataset.theme;
     else root.dataset.theme = original;
   }

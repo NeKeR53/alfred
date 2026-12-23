@@ -20,7 +20,7 @@ const ALLOWED: Record<string, { rules: Rule[]; why: string }> = {
   },
   "src/runtime/reviewPage.ts": {
     rules: ["dom-style"],
-    why: "sonde invisible qui lit la couleur calculée de --primary pour mesurer un contraste",
+    why: "sonde invisible qui lit la couleur calculée de --primary pour mesurer un contraste ; sections hors écran dessinées le temps d’une mesure (D-573), puis rendues telles quelles",
   },
   "src/runtime/accent.ts": {
     rules: ["color"],

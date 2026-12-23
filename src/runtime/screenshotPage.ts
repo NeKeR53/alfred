@@ -6,6 +6,7 @@
  * Ce que le dessin ne reproduit pas : les images chargées depuis une autre origine (remplacées par un cadre vide),
  * les vidéos, et les polices non installées sur le système (Alfred n’en charge aucune).
  */
+import { drawOffscreen } from "./reviewPage";
 
 export interface PageScreenshot {
   /** PNG encodé en base64, sans préfixe `data:`. */
@@ -107,6 +108,22 @@ function hasPseudo(element: Element, pseudo: "::before" | "::after"): boolean {
   return content !== "" && content !== "none" && content !== "normal";
 }
 
+/**
+ * Texte écrit sur une seule ligne. L’image n’a pas la police de la page : un peu plus large, le texte passait à la
+ * ligne dans la largeur recopiée, par-dessus la ligne suivante.
+ */
+export function onOneLine(element: Element): boolean {
+  const range = document.createRange();
+  if (typeof range.getClientRects !== "function") return false;
+  const lines = new Set<number>();
+  for (const node of element.childNodes) {
+    if (node.nodeType !== Node.TEXT_NODE || !(node.textContent ?? "").trim()) continue;
+    range.selectNodeContents(node);
+    for (const rect of range.getClientRects()) lines.add(Math.round(rect.top));
+  }
+  return lines.size === 1;
+}
+
 /** Image d’un élément `img` ou `canvas` en adresse `data:`, si le navigateur la laisse lire. */
 function pixels(source: HTMLImageElement | HTMLCanvasElement): string | null {
   try {
@@ -151,7 +168,7 @@ function cloneTree(node: Node, parent: CSSStyleDeclaration | null, state: CloneS
       if (attribute.name.startsWith("on") || attribute.name === "srcset") copy.removeAttribute(attribute.name);
     }
   }
-  copy.setAttribute("style", styleText(element, parent));
+  copy.setAttribute("style", `${styleText(element, parent)}${onOneLine(element) ? ";white-space:nowrap" : ""}`);
 
   // Valeurs saisies : elles vivent dans les propriétés, pas dans les attributs que la copie emporte.
   if (element instanceof HTMLInputElement) {
@@ -212,6 +229,15 @@ export function xmlSafe(markup: string): string {
 /** Dessine le document du cadre et renvoie un PNG : la partie visible, ou toute la hauteur avec `fullPage`. */
 export async function screenshotPage(options: ScreenshotOptions = {}): Promise<PageScreenshot> {
   await document.fonts?.ready;
+  const restore = drawOffscreen();
+  try {
+    return await drawPage(options);
+  } finally {
+    restore();
+  }
+}
+
+async function drawPage(options: ScreenshotOptions): Promise<PageScreenshot> {
   const root = document.documentElement;
   const width = Math.max(1, Math.round(window.innerWidth));
   const fullHeight = Math.max(root.scrollHeight, document.body?.scrollHeight ?? 0);
