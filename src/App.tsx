@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect } from "react";
+import { ErrorBoundary } from "socle-ui";
 import { AgentPage, AgentTopBarActions, ConversationTracking, useAgentTitle } from "./features/agent/AgentPage";
 import { bindAgentNotify } from "./features/agent/agentNotify";
 import { isAgentsWindow, serveAgentsWindow } from "./features/agent/agentsWindow";
@@ -102,7 +103,9 @@ export function App() {
   if (isAgentsWindow()) {
     return (
       <>
-        <AgentPage detached />
+        <ErrorBoundary>
+          <AgentPage detached />
+        </ErrorBoundary>
         <ShellServices />
       </>
     );

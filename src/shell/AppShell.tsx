@@ -29,6 +29,7 @@ import {
   Button,
   DropdownMenu,
   EmptyState,
+  ErrorBoundary,
   IconButton,
   NotificationCenter,
   Sidebar,
@@ -98,6 +99,22 @@ import { useViewTiming } from "./performance/navigationTiming";
 
 // Pages et modale chargées à leur ouverture : le bundle du démarrage ne les porte pas.
 const ActivityPage = lazy(() => import("../features/activity/ActivityPage").then((m) => ({ default: m.ActivityPage })));
+
+// Hors du composant : toujours le même élément, que la coquille ne redessine pas.
+const modulesPage = (
+  <ErrorBoundary>
+    <Suspense fallback={null}>
+      <ModulesView />
+    </Suspense>
+  </ErrorBoundary>
+);
+const activityPage = (
+  <ErrorBoundary>
+    <Suspense fallback={null}>
+      <ActivityPage />
+    </Suspense>
+  </ErrorBoundary>
+);
 const SettingsModal = lazy(() => import("./SettingsModal").then((m) => ({ default: m.SettingsModal })));
 /**
  * La cloche, un seul élément pour toute l’app : la coquille la repasse à chaque rendu sans la redessiner (budgets de
@@ -141,7 +158,8 @@ const SpacePage = memo(function SpacePage({
     if (!renderAgentPage || kind === "panel") return <EmptyState title={t.shell.agentPage} size="compact" />;
     return (
       <SetupGate module={page.module} uses={page.uses}>
-        {renderAgentPage.main(page, shown)}
+        {/* Dessinée ici, pas dans un cadre : si elle plante, elle seule est remplacée par l’alerte. */}
+        <ErrorBoundary>{renderAgentPage.main(page, shown)}</ErrorBoundary>
       </SetupGate>
     );
   }
@@ -264,6 +282,7 @@ export function useSectionFrame({
   sectionId,
   pages,
   builtIn = [],
+  hidden = false,
   waiting: sectionWaiting,
   detachable = true,
   renderAgentPanel,
@@ -275,6 +294,8 @@ export function useSectionFrame({
   sectionId: string;
   pages: ResolvedPage[];
   builtIn?: BuiltInTab[];
+  /** Le corps reste monté sans se voir : une autre page de la coquille est affichée. */
+  hidden?: boolean;
   /**
    * Section par instance qui attend encore une instance : ce qu’il faut faire, à la place de ses pages par compte
    * (une page commune de la section, `perInstance` nul, s’affiche).
@@ -456,7 +477,7 @@ export function useSectionFrame({
     isDetailOpen: page && panelHidden !== undefined ? !panelHidden : undefined,
     onDetailOpenChange: page ? (isOpen: boolean) => setPanelVisible(page.reference, isOpen) : undefined,
     main: (
-      <Stack rootRef={main} fill>
+      <Stack rootRef={main} hidden={hidden} fill>
         {live && page ? (
           <Stack padding={{ x: 16, top: 12 }} collapseEmpty>
             <ExampleNotice module={page.module} />
@@ -474,7 +495,7 @@ export function useSectionFrame({
             />
           </Stack>
         ))}
-        {body ? <Stack fill>{body}</Stack> : null}
+        {body && !hidden ? <Stack fill>{body}</Stack> : null}
       </Stack>
     ),
   };
@@ -715,6 +736,7 @@ export function AppShell({
     title: shownSection?.label ?? t.shell.agent,
     sectionId: shownSection?.id ?? "agent",
     pages: shownSection?.pages ?? [],
+    hidden: !shownSection,
     waiting: shownSection?.waiting,
     renderAgentPanel,
     renderAgentPage,
@@ -983,21 +1005,11 @@ export function AppShell({
           ...(onAgent && agentDetailTabs ? { tabs: agentDetailTabs } : {}),
           children: (
             <>
-              {onAgent ? agentPage : null}
-              {onModules ? (
-                <Suspense fallback={null}>
-                  <ModulesView />
-                </Suspense>
-              ) : null}
-              {onActivity ? (
-                <Suspense fallback={null}>
-                  <ActivityPage />
-                </Suspense>
-              ) : null}
+              {/* Une page qui plante au rendu se dit à sa place : le menu et les autres pages restent. */}
+              {onAgent ? <ErrorBoundary>{agentPage}</ErrorBoundary> : onModules ? modulesPage : null}
+              {onActivity ? activityPage : null}
               {/* Toujours monté : les pages gardées d’une section survivent à un passage par l’Agent. */}
-              <Stack hidden={!onSection || !shownSection} fill>
-                {frame.main}
-              </Stack>
+              {frame.main}
             </>
           ),
         })}
