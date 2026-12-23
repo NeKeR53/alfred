@@ -221,6 +221,17 @@ async fn refuses_nothing(conversation: &'static str) {
         }
     }
 
+    // Un dossier donné, son sous-dossier et l’espace : ni carte (personne ne répond ici), ni refus (AP-118).
+    let given = dir.path().join("Donné");
+    std::fs::create_dir_all(given.join("2026")).unwrap();
+    crate::agent_folders::replace(&state, "libre", &[(given.canonicalize().unwrap(), true)]).unwrap();
+    for folder in [given.clone(), given.join("2026"), state.space().unwrap().root.clone()] {
+        match crate::agent_tools::run_tool(&state, conversation, "request_folder", &json!({ "path": folder, "write": true })).await {
+            Ok(told) if told["already"] == true => {}
+            other => problems.push(format!("request_folder {} : {other:?}", folder.display())),
+        }
+    }
+
     let trials = trials(&outside);
     for tool in crate::agent_tools::tools(&state, conversation) {
         let name = tool["name"].as_str().unwrap();

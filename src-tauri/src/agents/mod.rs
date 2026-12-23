@@ -10,6 +10,7 @@ pub mod delegation;
 pub mod event;
 mod opencode;
 pub(crate) use opencode::enclosure::real;
+mod own_folders;
 mod pool;
 mod process;
 pub mod session;
@@ -27,6 +28,8 @@ mod tests_codex_droits;
 mod tests_delegues;
 #[cfg(test)]
 mod tests_dossiers;
+#[cfg(test)]
+mod tests_dossiers_reels;
 #[cfg(test)]
 mod tests_politique;
 #[cfg(test)]

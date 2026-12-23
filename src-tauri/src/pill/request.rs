@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use crate::state::AppState;
 
 /// Au-delà, il est passé à autre chose : le contenu s’annonce.
-const STILL_THERE: Duration = Duration::from_secs(2 * 60);
+pub(super) const STILL_THERE: Duration = Duration::from_secs(2 * 60);
 
 /// Débuts des messages qu’Alfred envoie lui-même à un agent (`src/features/agent/model.ts`, `watches.tsx`) : retour d’une
 /// tâche, mission, passage d’automatisation, suivi.

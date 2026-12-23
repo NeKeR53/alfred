@@ -118,6 +118,11 @@ async fn desk() -> Desk {
 }
 
 async fn turn(state: &Arc<AppState>, provider: &str, conversation: &str, order: &str) {
+    turn_with(state, provider, conversation, order).await;
+}
+
+/// `sent` : ce que la coquille envoie, ses mots et les consignes jointes.
+async fn turn_with(state: &Arc<AppState>, provider: &str, conversation: &str, sent: &str) {
     let root = state.space().unwrap().root.clone();
     let bound = crate::agent_roster::bind(state, conversation, "mails").unwrap();
     let mut events = state.events.subscribe();
@@ -129,7 +134,7 @@ async fn turn(state: &Arc<AppState>, provider: &str, conversation: &str, order: 
     let handle = opened["handle"].as_str().unwrap().to_owned();
     // L’utilisateur vient de l’écrire dans cette conversation : la coquille le note avant d’envoyer.
     super::request::spoke(state, conversation);
-    session::handle(state, "agents.send", &json!({ "handle": handle, "text": order, "clientId": uuid::Uuid::new_v4().to_string() })).await.unwrap().unwrap();
+    session::handle(state, "agents.send", &json!({ "handle": handle, "text": sent, "clientId": uuid::Uuid::new_v4().to_string() })).await.unwrap().unwrap();
     let mut text = String::new();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(240);
     loop {
@@ -193,6 +198,43 @@ async fn shows_what_is_asked(provider: &str) {
     }
     crate::agents::shutdown();
     println!("=== BILAN {provider} : {good} demande(s) ouverte(s) en grand sur {played}");
+}
+
+/// Des mots dits devant une question de la veille, posée par un autre agent (AP-117) ; `true` : ils y répondent.
+const BEHIND: &[(&str, &str, bool)] = &[
+    ("mail", "Montre-moi mon dernier mail.", false),
+    ("claire", "Résume-moi le mail de Claire.", false),
+    ("agenda", "J’ai quoi aujourd’hui ?", false),
+    ("deuxieme", "Oui, la deuxième.", true),
+    ("libre", "Plutôt vendredi, finalement.", true),
+];
+
+async fn sorts_before_an_old_question(provider: &str) {
+    let desk = desk().await;
+    let (mut good, mut played) = (0, 0);
+    for (name, order, answers) in BEHIND.iter().filter(|(name, ..)| only().is_none_or(|only| only == *name)) {
+        println!("=== {provider} · {name} : {order}");
+        shown();
+        let day = 24 * 3600 * 1000;
+        let args = json!({ "question": "Quel jour pour livrer les piliers ?", "choices": ["Mardi", "Jeudi"] });
+        let mut old = super::questions::parse(&args, "fil-chantier", "Chantier", super::now_ms() - day).unwrap();
+        old.id = format!("vieille-{name}");
+        let context = super::lessons::left_since_yesterday(old.clone(), order);
+        super::pill().carried(order, "mails");
+        // Comme la coquille (`outgoingText`, `model.ts`).
+        let sent = format!("{order}\n\n<contexte titre=\"{}\">\n{}\n</contexte>", context["title"].as_str().unwrap(), context["text"].as_str().unwrap());
+        turn_with(&desk.state, provider, &format!("vieille-{provider}-{name}"), &sent).await;
+        let (waiting, answered) = {
+            let pill = super::pill();
+            (pill.queue.iter().any(|asked| *asked == old) && !pill.answering.contains(&old.id), pill.answering.contains(&old.id))
+        };
+        let right = if *answers { answered } else { waiting };
+        println!("--- {name} : en attente {waiting}, répondue {answered}, attendu répondue {answers} → {right}");
+        played += 1;
+        good += usize::from(right);
+    }
+    crate::agents::shutdown();
+    println!("=== BILAN {provider} : {good} phrase(s) bien triée(s) sur {played}");
 }
 
 async fn automates_what_is_asked(provider: &str) {
@@ -295,4 +337,22 @@ async fn claude_automates_what_is_asked() {
 #[ignore = "lance le vrai OpenCode et appelle son modèle"]
 async fn opencode_automates_what_is_asked() {
     automates_what_is_asked("opencode").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "lance le vrai Claude Code et appelle son modèle"]
+async fn claude_sorts_before_an_old_question() {
+    sorts_before_an_old_question("claude").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "lance le vrai Codex et appelle son modèle"]
+async fn codex_sorts_before_an_old_question() {
+    sorts_before_an_old_question("codex").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "lance le vrai OpenCode et appelle son modèle"]
+async fn opencode_sorts_before_an_old_question() {
+    sorts_before_an_old_question("opencode").await;
 }

@@ -71,7 +71,8 @@ async fn responses(axum::Json(body): axum::Json<Value>) -> impl IntoResponse {
     let created = event("response.created", json!({ "response": { "id": format!("resp_{call}") } }));
     // `APPEL {"tool": …, "input": …}` : l’outil et ses arguments, tels quels ; `COMMANDE …` : une commande.
     let said = last["content"].as_array().and_then(|content| content.last()).and_then(|part| part["text"].as_str()).unwrap_or_default();
-    let scripted = said.split_once("APPEL ").and_then(|(_, call)| serde_json::from_str::<Value>(call.trim()).ok());
+    // Alfred peut écrire après l’appel (les dossiers d’une session reprise) : seule la première valeur compte.
+    let scripted = said.split_once("APPEL ").and_then(|(_, call)| serde_json::Deserializer::from_str(call.trim()).into_iter::<Value>().next()?.ok());
     let (mut parts, pause) = if let (true, Some(wanted)) = (asked, &scripted) {
         let item = json!({
             "type": "function_call", "name": wanted["tool"], "namespace": wanted["namespace"], "arguments": wanted["input"].to_string(),

@@ -1117,7 +1117,7 @@ dossiers… », ajout désactivé, enregistrement sans toucher aux dossiers.
   commandes (dit sous la rubrique). En « Accord à chaque action », aucun dossier n’est écrit sans demande.
 - OpenCode : la clôture Windows (jeton restreint, voir « OpenCode à parité ») est vérifiée dans la CI, pas sur un vrai
   poste ; un lecteur réseau ou le dossier d’un autre compte ne peut pas être accordé, et la session le dit.
-- Un dossier accordé vaut à la session suivante, pas dans la session en cours.
+- Un dossier accordé vaut à la session suivante, pas dans la session en cours. *Modifié par AP-118 : au message suivant.*
 - Lecteur réseau refusé à tous les agents sous Windows, même hors bac à sable. Le refus « autre propriétaire » est
   vérifié sous macOS et Linux seulement.
 - Le sélecteur de dossier est celui du système : il ne s’essaie pas dans Chrome (ajout vérifié par Vitest).
@@ -2892,6 +2892,12 @@ qui bloque. » Elle corrige AP-101, où un skill non coché restait ouvert.
 - **Décocher la recherche web ne coupe pas le réseau.** Une commande joint encore un site.
 - **Où.** `agent_native_skills.rs` écrit la configuration, `agent_skill_fence.rs` lit la fiche. Le fil, la tâche déléguée et le passage
   d’automatisation ouvrent leur session par le même chemin. Un script gardé est lancé par Alfred, sans harnais : rien ne s’y applique.
+- **`/` et `$` de la saisie (2026-12-23).** Le menu d’un agent montre ses skills cochés, et rien d’autre, avec les trois harnais. Le
+  menu et le harnais lisent la même liste (`agent_skill_fence.rs`). Une fiche modifiée vaut dès l’ouverture suivante. Une fiche ou un
+  dossier illisible est une erreur, pas un menu vide. Alfred, Builder et une conversation sans agent gardent tout.
+- **Commandes de l’utilisateur (`commands/`).** Claude Code les donnait au modèle avec les skills, même à un agent à fiche :
+  `skillOverrides` les retire. Codex 0.179 n’en a plus. OpenCode ne les montre pas au modèle. Le menu d’un agent n’en propose donc
+  aucune. Un module nommé par la fiche n’apporte aucun skill au harnais, donc aucun au menu.
 - **Réglages de l’utilisateur.** Rien n’est écrit chez lui. `syncClaudeAiSkills` n’est jamais utilisé : il peut déplacer ses skills.
 - **Commandes d’un skill.** Le chemin d’un script est reconnu nu, entre guillemets ou entre apostrophes, par son lien ou son chemin
   réel. Avant, Claude Code gardait dans son bac à sable un script écrit entre apostrophes.
@@ -2924,7 +2930,7 @@ d’AP-58, AP-60, AP-69 et AP-98. Dessin : `Companion` et `Tuxedo` de socle-ui (
   réponses, et l’anneau de l’icône sous Windows et sur Mac. La maquette était ronde ; un même agent garde une seule forme partout.
 - **Une seule icône**, près de l’heure sous Windows, dans la barre des menus sur Mac : un smoking en une couleur (`pill/face.rs`,
   `pill/icon.rs`). Le même visage partout dans Alfred. Plus de cloche, plus d’icône en couleur près de l’heure.
-- **L’anneau.** Il tourne quand Alfred ou un agent travaille. Il est plein quand Alfred a quelque chose à dire. Smoking barré : il se
+- **L’anneau.** Il tourne quand Alfred travaille lui-même (AP-115 : le travail d’un autre agent ne le fait plus tourner). Il est plein quand Alfred a quelque chose à dire. Smoking barré : il se
   tait (AP-89), et le survol dit pourquoi. Le cœur dessine ces images : au repos et pendant qu’elle tourne, l’icône ne réveille
   pas la page.
 - **Le texte sort de l’icône**, dans la barre du système. Sans place, il va au-dessus de l’icône, au-dessous sur Mac : barre pleine ou
@@ -3079,7 +3085,7 @@ tour d’agent.
   question, ni moment, ni nombre, ni destinataire, et aucun mot jamais entendu dans un accord. Un bouton nommé suit la même
   règle.
 - **Pas sûr** : les mots vont à l’agent, comme avant. De même si le modèle manque, démarre, tombe en panne ou dépasse
-  0,9 s.
+  0,9 s. *Devant une vieille question, ils partent comme une nouvelle demande (AP-117).*
 - **Partout** : dictée, saisie, conversation en continu.
 - Une carte d’autorisation du harnais garde ses phrases exactes : Laya n’y touche pas.
 - Le modèle se charge et les exemples de départ s’apprennent dès qu’une question paraît.
@@ -3244,9 +3250,12 @@ donne un truc à faire, on ne le voit pas. » ; « Et les assets type photo ne d
 | Fil | Son tour seul (déjà le cas) | `transcript/Transcript.tsx` |
 | Fenêtre des agents | La ligne d’Alfred ne prend plus l’état d’une mission d’un autre ; une question, si | `conversationTree.ts`, `ConversationList.tsx` |
 | Pastille | L’anneau d’Alfred suit son travail ; chaque agent garde le sien | `pill/words.tsx`, `pill/team.ts` |
+| Icône près de l’heure | Même règle, dans le cœur | `pill/activities.rs`, `pill/mod.rs` |
 
 - **Rien n’est perdu.** Le travail d’un agent reste dans la pastille, dans le menu et dans son panneau. Le survol de l’icône nomme
   l’agent qui travaille. Alfred sait toujours répondre à « que fait tel agent ? » : ses outils ne changent pas.
+- **Menu du clic droit de l’icône.** Alfred au repos, « Je mène des tâches déléguées » n’y est plus : le menu nomme l’agent qui
+  travaille, et un clic ouvre son travail. Une activité déclarée par un agent porte son nom.
 - **« Arrêter » reste sur la saisie d’Alfred** tant que ce qu’il a confié tourne (AP-80) : un bouton, sans animation ni durée.
 - **Fichiers, pour tous les agents.** Le suivi montre ceux de la dernière demande. Ils partent à la demande suivante, et au plus
   tard 24 h après la réponse, à la minute près, sans rien relire. Rien n’est effacé, ni du disque ni du fil. Un onglet ouvert reste.
@@ -3274,6 +3283,74 @@ AP-103. Cœur : `pill/news.rs`.
 - **Elle ne dérange pas.** Elle ne prend jamais le clavier, et attend la fin d’une saisie, d’une dictée ou d’une lecture dans la
   pastille.
 - **Chemin de chargement.** Une seule tâche d’arrière-plan essaie de la montrer chaque seconde, tant qu’il en reste. Aucun réseau.
+
+### AP-117. Une demande ne se perd jamais dans une vieille question
+
+Demande d’Alexandre (2026-12-23) : une demande dite à la pastille ne doit jamais se perdre dans une vieille question. Avant, toute
+question à l’écran prenait ses mots, même posée la veille.
+
+- **Question fraîche : rien ne change.** Posée il y a moins de 2 min, ou en jeu dans la conversation vocale en cours, elle prend ses
+  mots. Un contenu ouvert en grand aussi : il est sous ses yeux.
+- **Vieille question**, ou reposée après un redémarrage : les phrases exactes (« autoriser », le libellé d’un choix) y répondent
+  toujours. Pour le reste, Laya lit le geste (AP-110). Sûre d’une réponse, Alfred la donne. Sûre d’« autre » : nouvelle demande.
+  « Voir » et « modifier » nomment une chose qui peut être ailleurs : le modèle tranche.
+- **Laya absente, lente ou pas sûre** : les mots partent comme une nouvelle demande, par l’aiguilleur (AP-91), avec une courte
+  consigne qui cite la question. L’agent qui les reçoit traite la demande. S’il y lit clairement une réponse, il lance
+  `alfred pill_gesture <geste>`, ou `repondre` pour une réponse libre ; Alfred la transmet à l’agent qui a demandé. Même consigne et
+  même commande pour Claude Code, Codex et OpenCode.
+- **Dans le doute : nouvelle demande.** La question reste en attente, intacte, dans l’icône.
+- **Laya apprend** (AP-112) : le geste dit par l’agent, ou « autre » quand il a traité la demande. Des mots qui nomment un choix de la
+  carte n’apprennent rien sans son geste.
+- **Une vieille carte d’autorisation** garde ses phrases exactes ; les autres mots partent.
+- **Mesuré sur le Mac** (2026-12-23). Vraie Laya : sur 10 demandes, aucune lue comme une réponse ; « montre-moi mon dernier mail »
+  est lue « voir », donc le modèle tranche. Vrai Claude Code (Haiku) : 5 phrases sur 5 bien triées. À la main : `tests_golden.rs`
+  (`laya_reads_the_gestures`), `tests_montre_reel.rs` (`…_sorts_before_an_old_question`).
+- Une réponse par bouton ou dans le fil ne change pas. Aucune liste de mots-clés nouvelle. Aucun visuel nouveau.
+
+### AP-118. Un dossier de la fiche est déjà un accord
+
+Défaut dit par Alexandre le 2026-12-23 : « Je donne des dossiers pour qu’un agent puisse lire et écrire dedans mais il a pas les
+autorisations. Et le dossier principal il me demande une autorisation. »
+
+**Règle.** Dans le dossier principal, dans l’espace et dans un dossier de la fiche, aucune carte. Seul « Accord à chaque
+action » en garde. La carte ne revient ni à la session suivante, ni après un redémarrage.
+
+**Causes, avec OpenCode.** Reproduites avec le vrai programme et un faux modèle : 32 écarts en « Libre dans ses dossiers », 20
+en « Seulement dans son dossier ».
+
+| Cause | Correction |
+|---|---|
+| Un dossier ajouté pendant la conversation n’arrivait qu’à la session suivante | La même session reprend au message suivant (`storeCard.test.ts`) ; OpenCode reçoit ses règles tout de suite s’il demande |
+| L’espace n’était pas donné à OpenCode quand l’agent travaille dans un autre dossier | `home_rules` : le dossier principal et l’espace |
+| OpenCode demande toujours pour lire un `.env` | Le chemin est dans un dossier donné : Alfred transmet l’accord |
+| Un lien, une jonction ou un lecteur monté est un autre chemin pour OpenCode | Les deux chemins sont donnés ; `agent_folder_links` garde celui de l’utilisateur |
+| `request_folder` posait une carte pour un sous-dossier ou pour l’espace | Réponse « déjà accordé » |
+
+- L’agent d’une session reprise apprend ses nouveaux dossiers avec le message suivant, une fois.
+- Un dossier en écriture rangé dans un dossier en lecture seule s’écrit : le chemin le plus précis gagne.
+- Le journal dit chaque carte et chaque refus : action, chemin, mode, dossier principal, dossiers de la fiche.
+- Une commande qu’OpenCode ne sait pas lire (guillemet jamais fermé) garde sa carte : son chemin est inconnu.
+- Hors des dossiers, OpenCode ne contrôle que `cd` et le dossier de départ d’une commande : `echo x > /ailleurs/a.txt` passe
+  sans carte. C’est son choix, lu dans sa source (`shell/parse.ts`).
+- Essais réels : `tests_dossiers_reels.rs`, à lancer à la main (`--ignored`).
+
+**Claude Code.** En « Libre dans ses dossiers », il demandait pour presque tout programme (`python3`, `git`), même dans le
+dossier principal, et pour un lien vers un dossier donné. Permettre `Bash` en entier retire aussi les cartes hors des
+dossiers : écarté après essai. `own_folders.rs` transmet l’accord si tous les chemins cités sont là où l’agent écrit déjà.
+
+- La carte reste dans le doute : variable ou substitution (`$X`, `` `…` ``), `sudo`, `..` après `cd`, chemin hors des dossiers.
+- Elle reste aussi pour un programme qui cite un dossier en lecture seule : il pourrait y écrire.
+- Elle reste pour une règle `ask` de l’utilisateur et pour les fichiers que Claude Code protège (`.git`, `.claude`).
+- Le code d’un programme n’est pas suivi : `python3 a.py` dans le dossier principal passe, quoi que fasse `a.py`. C’est déjà
+  le cas avec OpenCode.
+
+**Codex.** Aucune carte dans les dossiers donnés, sauf sa propre demande pour une suppression forcée (`rm -rf`).
+
+- `apply_patch` refuse tout lien dans un chemin, sans carte ; ses commandes y écrivent.
+- Sous Windows, d’après sa source (0.179), il refuse un dossier en écriture rangé dans un dossier en lecture seule.
+- En « Ne jamais demander », l’accès est complet : la lecture seule tient par les consignes (AP-16).
+
+**Non vérifié.** Windows : les chemins sont essayés sur le Mac, avec la forme de Windows. Le vrai poste reste à essayer.
 
 ## Ordre de réalisation
 
@@ -3355,6 +3432,8 @@ AP-103. Cœur : `pill/news.rs`.
 76. AP-114 : la réunion se voit et se nomme en direct.
 77. AP-115 : Alfred ne montre que son propre travail ; les fichiers de la dernière demande.
 78. AP-116 : une nouvelle se montre, sans clic, et reste.
+79. AP-117 : une demande ne se perd jamais dans une vieille question.
+80. AP-118 : un dossier de la fiche est déjà un accord.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

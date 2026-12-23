@@ -941,6 +941,15 @@ impl Inner {
             self.emit(HarnessEvent::error("Le CLI demande une interaction non prise en charge. Reprenez la tâche dans le CLI."));
             return;
         };
+        // Fichiers d’un dossier déjà donné, même par un lien ou ajouté depuis l’ouverture : pas de carte.
+        let own = crate::agents::own_folders::OwnFolders::of(&self.options);
+        if method == "item/fileChange/requestApproval" && !self.options.one_shot && matches!(self.options.autonomy, Autonomy::Ask | Autonomy::Workspace) {
+            let changed = params["itemId"].as_str().and_then(|item| self.state.lock().ok()?.file_changes.get(item).cloned()).unwrap_or_default();
+            if own.hold(self.sink.state(), &changed, true) {
+                let _ = rpc.write(&json!({ "id": id, "result": { "decision": "accept" } }));
+                return;
+            }
+        }
         // Passage d’automatisation : personne ne répond à une carte, le cœur répond (AP-68).
         if let Some(verdict) = self.unattended(method, params) {
             let decision = if verdict.is_ok() { "accept" } else { "decline" };
@@ -962,6 +971,9 @@ impl Inner {
             (_, Autonomy::Auto) => Some("accept"),
             _ => None,
         };
+        if decision != Some("accept") {
+            own.log(self.sink.state(), "Codex", if decision.is_some() { "refus" } else { "carte d’accord" }, &format!("{title} : {detail}"));
+        }
         if let Some(decision) = decision {
             let _ = rpc.write(&json!({ "id": id, "result": { "decision": decision } }));
             return;
