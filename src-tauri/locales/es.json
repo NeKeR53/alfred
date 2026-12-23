@@ -1044,6 +1044,7 @@
   "La décision locale est indisponible.": "La decisión local no está disponible.",
   "La délégation est indisponible.": "La delegación no está disponible.",
   "La demande « {need} » est reliée au client « {bound} », qui n’existe plus. La relier à un autre service dans Réglages › Modules, page du module, « Refaire la mise en route ».": "La solicitud «{need}» está vinculada al cliente «{bound}», que ya no existe. Vincúlela a otro servicio en Ajustes › Módulos, página del módulo, «Volver a configurarlo».",
+  "La demande a été interrompue.": "La solicitud se interrumpió.",
   "La demande OpenCode est invalide.": "La solicitud de OpenCode no es válida.",
   "La dictée est bloquée (Réglages › Voix).": "El dictado está bloqueado (Ajustes › Voz).",
   "La discussion Codex est fermée.": "La conversación de Codex está cerrada.",
