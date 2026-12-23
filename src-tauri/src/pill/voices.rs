@@ -97,14 +97,17 @@ fn is_them(name: &str) -> String {
 /// Une question d’Alfred. Les mots qu’il ne comprend pas vont à `conversation`, la sienne.
 fn question(id: Option<String>, own: Own, conversation: &str) -> Question {
     let (context, text, actions) = match &own {
-        Own::Name { number, guess, .. } => {
+        Own::Name { number, guess, known, .. } => {
             let text = tr(&format!("Qui est Locuteur {number} ?"));
             let play = action(PLAY, tr("Réécouter"), false);
             match guess {
                 None => (None, text, vec![action(OTHER, tr("Dire son nom"), true), play]),
                 Some(guess) => {
-                    let name = &guess.name;
-                    let yes = fitting(questions::MAX_LABEL, [is_them(name), is_them(first_of(name))]).unwrap_or_else(|| tr("Oui"));
+                    let (name, first) = (&guess.name, first_of(&guess.name));
+                    // Le prénom suffit : les trois boutons tiennent sur une ligne. Deux Paul connus : le nom entier.
+                    let shared = known.iter().any(|other| plain(other) != plain(name) && plain(first_of(other)) == plain(first));
+                    let labels = if shared { [is_them(name), is_them(first)] } else { [is_them(first), is_them(name)] };
+                    let yes = fitting(questions::MAX_LABEL, labels).unwrap_or_else(|| tr("Oui"));
                     let actions = vec![action(YES, yes, true), play, action(OTHER, tr("Autre nom"), false)];
                     (reason(guess), text, actions)
                 }
@@ -810,7 +813,7 @@ mod tests {
         let question = pill.shown().unwrap();
         assert_eq!((question.question.as_str(), question.context.as_deref()), ("Qui est Locuteur 2 ?", Some("Claire l’appelle Paul à 12:03")));
         let labels: Vec<&str> = question.actions.iter().map(|action| action.label.as_str()).collect();
-        assert_eq!(labels, ["C’est Paul Meunier", "Réécouter", "Autre nom"]);
+        assert_eq!(labels, ["C’est Paul", "Réécouter", "Autre nom"]);
         assert!(question.actions[0].primary && question.actions.iter().all(|action| action.label.chars().count() <= questions::MAX_LABEL));
         // Ni la réunion, ni le moment, ni la voix gardée ne partent vers la fenêtre ; rien n’attend dans la base ni le menu.
         let view = serde_json::to_string(&pill.view("")).unwrap();
@@ -818,6 +821,12 @@ mod tests {
         // Sans nom à proposer, Alfred n’en invente pas.
         let (pill, _) = asked(None);
         assert_eq!(pill.shown().unwrap().actions.iter().map(|action| action.label.as_str()).collect::<Vec<_>>(), ["Dire son nom", "Réécouter"]);
+        // Deux Paul connus : le bouton dit lequel.
+        let mut pill = Pill::default();
+        pill.enlarge("m1", None);
+        let two = Unknown { known: vec!["Paul Meunier".into(), "Paul Roux".into()], ..unknown(Some(paul(Why::Sounds))) };
+        assert!(pill.ask_name("m1", two, "c-alfred"));
+        assert_eq!(pill.shown().unwrap().actions[0].label, "C’est Paul Meunier");
         // Un nom trop long pour un bouton.
         let long = Guess { name: "Marie-Christine de La Rochefoucauld".into(), voice: None, why: Why::Sounds };
         let (pill, _) = asked(Some(long));
