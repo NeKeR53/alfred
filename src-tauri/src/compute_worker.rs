@@ -98,20 +98,28 @@ impl Worker {
 
 /// Le côté processus : annonce le moteur, puis répond aux demandes jusqu’à la fin de l’entrée. Rend le code de sortie.
 pub fn serve<M>(load: impl FnOnce() -> AppResult<(M, String)>, answer: impl Fn(&M, &Value) -> AppResult<Value>) -> i32 {
-    use std::io::BufRead;
+    use std::io::{BufRead, Write};
+    crate::isolated::end_on_panic();
+    // Faux quand plus personne ne lit : Alfred s’est fermé, ou a abandonné ce calcul. `println!` paniquerait.
+    let say = |message: Value| {
+        let mut out = std::io::stdout().lock();
+        writeln!(out, "{message}").and_then(|()| out.flush()).is_ok()
+    };
     let model = match load() {
         Ok((model, device)) => {
-            println!("{}", json!({ "device": device }));
+            say(json!({ "device": device }));
             model
         }
         Err(error) => {
-            println!("{}", json!({ "error": error.message }));
+            say(json!({ "error": error.message }));
             return 1;
         }
     };
     for line in std::io::stdin().lock().lines().map_while(Result::ok) {
         let reply = serde_json::from_str::<Value>(&line).map_err(|error| AppError::new(error.to_string())).and_then(|args| answer(&model, &args));
-        println!("{}", reply.map_or_else(|error| json!({ "error": error.message }), |result| json!({ "result": result })));
+        if !say(reply.map_or_else(|error| json!({ "error": error.message }), |result| json!({ "result": result }))) {
+            break;
+        }
     }
     0
 }

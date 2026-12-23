@@ -43,3 +43,11 @@ fn the_agents_cli_ends_without_a_panic() {
         assert_eq!(ended.code(), Some(code), "{reply}");
     }
 }
+
+/// Un calcul finit alors qu’Alfred est déjà fermé : le processus s’arrête, sans panique.
+#[test]
+fn a_reader_ends_without_a_panic_when_alfred_is_gone() {
+    // Un PDF illisible, puis un modèle absent.
+    assert_eq!(alfred(&["--alfred-extraire-pdf"]).status().unwrap().code(), Some(1));
+    assert_eq!(alfred(&["--ocr-worker", "absent", "absent"]).status().unwrap().code(), Some(1));
+}
