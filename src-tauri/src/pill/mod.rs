@@ -28,6 +28,7 @@ pub mod activities;
 pub(crate) mod consent;
 pub(crate) mod contents;
 mod face;
+pub mod files;
 mod gestures;
 pub mod hearing;
 mod home;
@@ -49,6 +50,10 @@ pub mod questions;
 pub mod shortcut;
 pub mod stage;
 pub mod tell;
+pub mod veil;
+#[cfg(windows)]
+mod veil_windows;
+pub mod viewer;
 pub mod voices;
 pub mod windows;
 
@@ -1622,6 +1627,10 @@ fn wants_window() -> bool {
     pill().windows().0
 }
 
+fn wants_overlay() -> bool {
+    pill().windows().1
+}
+
 /// La fenêtre reste à l’écran : elle a quelque chose à montrer, ou Alfred vit dans la barre (AP-126).
 fn stays() -> bool {
     wants_window() || home_life::spot().is_some()
@@ -2960,7 +2969,9 @@ fn is_viewed(conversation: &str) -> bool {
 /// Outil `ask_user` : la question entre dans la file de la pastille ; la réponse reviendra comme un message.
 pub async fn ask(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
     // `show` seul devient un élément, avant toute lecture : son `action.run` se prépare comme les autres.
-    let args = &questions::spread(args);
+    let cwd = crate::agents::session::cwd_of(state, conversation).map(std::path::PathBuf::from);
+    let args = &questions::spread(&crate::blocking::run(|| files::opened(args, cwd.as_deref())));
+    let ignored = questions::unknown(args);
     let agent_id = crate::agent_roster::agent_of(state, conversation);
     let agent = crate::agent_roster::find(state, &agent_id)
         .ok()
@@ -2981,8 +2992,15 @@ pub async fn ask(state: &AppState, conversation: &str, args: &Value) -> AppResul
         if ready {
             answer["prepared"] = json!("Alfred lancera l’action dès l’accord, une seule fois ; ton fil en gardera la trace. Ne la fais pas toi-même.");
         }
+        let mut hints = Vec::new();
         if !unready.is_empty() {
-            answer["hint"] = json!(format!("Action non préparée : {} La question est posée quand même ; après la réponse « Accord : … », fais-le toi-même.", unready.join(" ")));
+            hints.push(format!("Action non préparée : {} La question est posée quand même ; après la réponse « Accord : … », fais-le toi-même.", unready.join(" ")));
+        }
+        if !ignored.is_empty() {
+            hints.push(format!("Champs inconnus de `show`, ignorés : {}. Un texte libre va dans `body`, en Markdown.", ignored.join(", ")));
+        }
+        if !hints.is_empty() {
+            answer["hint"] = json!(hints.join(" "));
         }
         answer
     };
@@ -3190,6 +3208,14 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
         // La pastille s’est repliée : la fenêtre se cache.
         "pill.rest" => {
             rest();
+            return Ok(Value::Null);
+        }
+        // La grande vue a son contenu : le fond flou monte avec lui.
+        "pill.drawn" => {
+            let dark: bool = arg(args, "dark")?;
+            if let Some(app) = APP.get().cloned() {
+                background(async move { veil::drawn(&app, dark).await });
+            }
             return Ok(Value::Null);
         }
         "pill.accent" => {
