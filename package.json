@@ -1,13 +1,13 @@
 {
   "name": "alfred",
   "private": true,
-  "version": "0.1.5",
+  "version": "0.1.6",
   "packageManager": "pnpm@12.3.4",
   "type": "module",
   "scripts": {
-    "check": "node scripts/gen-design-components.mjs --check && node scripts/gen-coquille.mjs --check && node scripts/rust-messages.mjs --check && biome check . && eslint src && socle-check-css \"src/{shell,features,runtime,sdk}/**/*.css\" \"src/*.css\"",
+    "check": "node scripts/gen-design-components.mjs --check && node scripts/gen-composants.mjs --check && node scripts/gen-formes.mjs --check && node scripts/gen-coquille.mjs --check && node scripts/rust-messages.mjs --check && biome check . && eslint src && socle-check-css \"src/{shell,features,runtime,sdk}/**/*.css\" \"src/*.css\"",
     "check:fix": "biome check --write .",
-    "design:gen": "node scripts/gen-design-components.mjs && node scripts/gen-coquille.mjs",
+    "design:gen": "node scripts/gen-design-components.mjs && node scripts/gen-composants.mjs && node scripts/gen-formes.mjs && node scripts/gen-coquille.mjs",
     "test": "vitest run",
     "dev": "node scripts/socle-check.mjs && vite",
     "build:runtime": "node scripts/gen-runtime-shims.mjs && vite build --config vite.runtime.config.ts",

@@ -5,7 +5,7 @@ Une **vue de conversation** est un panneau d’un module, ouvert à droite d’u
 
 ## Étapes
 
-1. Après une maquette acceptée (`alfred mockup`) : `alfred place_page --title "Aperçu" --description "…" --module <module> --placement '{"kind":"conversation"}'` : rend le fichier `.tsx` à écrire.
+1. `alfred place_page --title "Aperçu" --description "…" --module <module> --placement '{"kind":"conversation"}'` : rend le fichier `.tsx` à écrire.
 2. Écris la vue : un `Drawer` de socle-ui, qui montre un seul élément, celui de `data`, sans onglets à elle. `useConversationView()` (`@alfred/sdk`) rend `data` (`undefined` avant réception, `null` sans données), à jour à chaque envoi.
 3. Actions, dans les `actions` du `Drawer` : un geste local (`files.open`, `files.export`), une fonction du module (`functions.call`) ou un message à l’agent (`conversation.send("…")`).
 4. Écris la fonction qui produit l’objet montré et rend son `id` : l’agent l’appelle, puis ouvre la vue.
@@ -53,20 +53,19 @@ export default function Apercu() {
   const octets = fichier.data ? Uint8Array.from(atob(fichier.data.data), (c) => c.charCodeAt(0)) : undefined;
   return (
     <Drawer
-      title={fichier.data?.info.name ?? "Présentation"}
+      header={{
+        title: fichier.data?.info.name ?? "Présentation",
+        actions: [
+          { id: "ouvrir", label: "Ouvrir dans PowerPoint", primary: true, onPress: () => files.open(data.fichier) },
+          { id: "refaire", label: "Raccourcir", onPress: () => conversation.send("Raccourcis cette présentation.") },
+        ],
+      }}
       isLoading={fichier.refreshing}
-      actions={[
-        { id: "ouvrir", label: "Ouvrir dans PowerPoint", primary: true, onPress: () => files.open(data.fichier) },
-        { id: "refaire", label: "Raccourcir", onPress: () => conversation.send("Raccourcis cette présentation.") },
-      ]}
-    >
-      <Drawer.Section id="diapositives" title="Diapositives">
-        {octets ? (
-          <DocumentViewer label={fichier.data!.info.name} data={octets} name={fichier.data!.info.name}
-            type={fichier.data!.info.mime} loadPdf={loadPdf} loadOffice={loadOffice} onDownload={() => files.export(data.fichier)} />
-        ) : null}
-      </Drawer.Section>
-    </Drawer>
+      sections={octets && fichier.data ? [{ id: "diapositives", title: "Diapositives", content: (
+        <DocumentViewer label={fichier.data.info.name} data={octets} name={fichier.data.info.name}
+          type={fichier.data.info.mime} loadPdf={loadPdf} loadOffice={loadOffice} onDownload={() => files.export(data.fichier)} />
+      ) }] : undefined}
+    />
   );
 }
 ```

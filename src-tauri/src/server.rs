@@ -35,7 +35,7 @@ pub async fn start(state: Shared) -> AppResult<()> {
     Ok(())
 }
 
-fn router(state: Shared, dev: bool) -> Router {
+pub(crate) fn router(state: Shared, dev: bool) -> Router {
     let mut router = Router::new().route("/health", get(|| async { "ok" }));
     if dev {
         router = router

@@ -1,0 +1,45 @@
+{
+  "modele": "qwen4-35b-a3b",
+  "quantification": "IQ2_S (2,75 bits), table n-gram Q8_0",
+  "source": "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+  "essais": [
+    {
+      "demande": "page-simple",
+      "essai": 1,
+      "reussite": true,
+      "fin": "délai dépassé",
+      "secondes": 1503,
+      "tours": 27,
+      "relances": 0,
+      "jetons": {
+        "depart": 13161,
+        "avantPremiereEcriture": 57564,
+        "plusGrandContexte": 58897,
+        "sortie": 15727
+      },
+      "verifications": 1,
+      "ecartsAuSocle": [],
+      "preuves": [
+        {
+          "nom": "page créée",
+          "reussie": true
+        },
+        {
+          "nom": "page affichée sans erreur",
+          "reussie": true,
+          "detail": "\nAucun livre\n\nAjoutez le premier livre de votre liste.\n\nNouveau livre"
+        },
+        {
+          "nom": "un livre ajouté apparaît",
+          "reussie": true,
+          "detail": "champs : Titre, Auteur, Note sur 5 ; envoi : Ajouter"
+        },
+        {
+          "nom": "il est encore là après réouverture",
+          "reussie": true
+        }
+      ],
+      "reponse": "Je comprends : vous voulez une page « Livres » avec titre, auteur et note sur 5, et un formulaire pour en ajouter. Je crée le module, la table, puis la page avec le formulaire, et je vérifie le résultat. Pas de maquette, pas de question : je pars sur une liste simple avec un panneau d'ajout.\nLa page et sa table sont écrites. Je vérifie maintenant."
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "modele": "qwen4-35b-a3b",
+  "quantification": "IQ2_S (2,75 bits), table n-gram Q8_0",
+  "source": "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+  "essais": [
+    {
+      "demande": "module-service",
+      "essai": 1,
+      "reussite": true,
+      "fin": "budget de jetons dépassé",
+      "secondes": 2635,
+      "tours": 27,
+      "relances": 0,
+      "jetons": {
+        "depart": 12479,
+        "avantPremiereEcriture": 18515,
+        "plusGrandContexte": 80782,
+        "sortie": 30194
+      },
+      "verifications": 3,
+      "ecartsAuSocle": [],
+      "preuves": [
+        {
+          "nom": "le service a répondu avec la clé",
+          "reussie": true,
+          "detail": "5 appels réussis, 0 refusés"
+        },
+        {
+          "nom": "la page montre les billets du service",
+          "reussie": true,
+          "detail": "guichet/billets"
+        },
+        {
+          "nom": "la clé n’est dans aucun fichier",
+          "reussie": true
+        }
+      ],
+      "reponse": "on lit la liste de vos billets toutes les 5 minutes ; le bouton « Actualiser » relit à la demande.\n- La page montre le titre, l'état (couleur selon Ouvert, En cours, Fermé) et la date d'ouverture, avec une recherche et un filtre par état. Vos trois billets réels s'affichent.\n- Où la trouver : Menu → Billets.\n- Preuve : « Vérifié : check sans erreur ; capture prise, console sans erreur ; pas d'action principale à essayer ; auto-revue : 9 critères à oui. »\n- Rien ne reste en attente : le service est testé, l'accès accordé, la liste alimentée.\n\nJe peux vous prévenir quand un billet change d'état."
+    }
+  ]
+}

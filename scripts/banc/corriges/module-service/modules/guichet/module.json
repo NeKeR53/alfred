@@ -1,0 +1,92 @@
+{
+  "id": "guichet",
+  "name": "Guichet",
+  "version": "0.1.0",
+  "description": "Billets du service Guichet.",
+  "sections": [
+    {
+      "id": "principal",
+      "label": "Billets",
+      "icon": "ticket",
+      "color": "blue"
+    }
+  ],
+  "pages": [
+    {
+      "id": "billets",
+      "title": "Billets",
+      "description": "Billets du service Guichet.",
+      "placement": {
+        "kind": "tab",
+        "section": "principal"
+      }
+    }
+  ],
+  "states": [
+    {
+      "id": "billets",
+      "description": "Billets du service.",
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        }
+      },
+      "refresh": {
+        "function": "lister-billets",
+        "every": 300
+      },
+      "maxAge": 300
+    }
+  ],
+  "functions": [
+    {
+      "id": "lister-billets",
+      "description": "Liste les billets.",
+      "effect": "read",
+      "state": "billets",
+      "uses": {
+        "clients": ["guichet"]
+      },
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        }
+      },
+      "tests": [
+        {
+          "name": "Liste les billets",
+          "input": {},
+          "expect": {
+            "schema": true
+          }
+        }
+      ],
+      "examples": [
+        {
+          "name": "Un billet",
+          "input": {},
+          "output": [
+            {
+              "id": 1,
+              "titre": "Porte bloquée",
+              "etat": "ouvert",
+              "ouvert_le": "2026-12-01"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "id": "guichet",
+      "label": "Guichet"
+    }
+  ]
+}

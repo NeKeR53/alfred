@@ -276,6 +276,7 @@ const PILL_LEVEL: isize = 26;
 /// Comportement d’espace d’un panneau flottant (`NSWindowCollectionBehavior`) : sur tous les espaces
 /// (`CanJoinAllSpaces`), y compris celui d’une app en plein écran (`FullScreenAuxiliary`). Retire ce qui les contredit :
 /// `MoveToActiveSpace`, `FullScreenPrimary`, `FullScreenNone`.
+#[cfg(any(target_os = "macos", test))]
 pub fn floating_behavior(current: usize) -> usize {
     const CAN_JOIN_ALL_SPACES: usize = 1 << 0;
     const MOVE_TO_ACTIVE_SPACE: usize = 1 << 1;

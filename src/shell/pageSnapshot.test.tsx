@@ -167,4 +167,17 @@ describe("capture d’une page pour l’agent", () => {
     expect(absente.error).toContain("n’existe pas");
     await vi.waitFor(() => expect(view.queryByTestId("cadre-suivi/taches")).toBeNull());
   });
+
+  it("relit l’espace avant de dire qu’une page n’existe pas : son `module.json` vient d’être écrit", async () => {
+    const pages = [{ reference: "suivi/neuve", module: "suivi", id: "neuve", title: "Neuve" }];
+    const refresh = useShell.getState().refresh;
+    useShell.setState({
+      snapshot: { sections: [], settingsPages: [] },
+      refresh: async () => useShell.setState({ snapshot: { sections: [{ pages }], settingsPages: [] } } as never),
+    } as never);
+    const view = render(<SnapshotFrames />);
+    await expect(capturePage("suivi/neuve")).resolves.toMatchObject({ page: "suivi/neuve", title: "Neuve" });
+    await vi.waitFor(() => expect(view.queryByTestId("cadre-suivi/neuve")).toBeNull());
+    useShell.setState({ refresh });
+  });
 });

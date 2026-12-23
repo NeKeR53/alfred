@@ -186,8 +186,8 @@ const OWN_COMMANDS: &[(&str, &str, &str)] = &[
     ("help", "alfred help [commande]", "Cette aide ; avec une commande, son détail."),
     (
         "guide",
-        "alfred guide [intention | mots de la demande]",
-        "Marche à suivre d’une intention (page, reglages, deboguer, corriger, lire, service, fonction, table, automatiser, module-importe, publier, supprimer) : les étapes exactes, les commandes complètes et un exemple entier. Sans valeur : la liste des intentions.",
+        "alfred guide [intention | Composant… | exemples | exemple nom | mots de la demande]",
+        "Marche à suivre d’une intention : étapes, commandes complètes, exemple entier. Avec des noms de composants (`alfred guide ListPage Drawer`) : leurs options et leurs types. `exemples` : des pages entières, une par forme. Sans valeur : la liste des intentions.",
     ),
 ];
 

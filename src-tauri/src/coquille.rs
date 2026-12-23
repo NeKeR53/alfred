@@ -13,14 +13,13 @@ use serde::Deserialize;
 
 const SOURCE: &str = include_str!("../../docs/espace/coquille.json");
 
+/// Le cœur ne lit pas `placements`, les sortes de place de `place_page` : `tests/coquille.test.ts` les vérifie contre son
+/// schéma.
 #[derive(Debug, Deserialize)]
 pub struct Coquille {
     pub zones: Vec<Zone>,
     pub elements: Vec<Element>,
     pub panneau: Vec<PanelUse>,
-    /// Sortes de place de `place_page` : vérifiées contre son schéma par `tests/coquille.test.ts`.
-    #[allow(dead_code)]
-    pub placements: Vec<String>,
     pub interdits: Interdits,
 }
 

@@ -796,7 +796,6 @@ pub fn memory_writer(state: &AppState) -> AppResult<Option<RemoteProvider>> {
 }
 
 /// Où tourne `capability` pour `module`. Rien d’utilisable : l’erreur [`setup_needed`].
-#[allow(dead_code)] // Contrat public : réunions, vision (voir docs/capacites-ia.md).
 pub async fn resolve_for_module(state: &Arc<AppState>, capability: Capability, module: &str) -> AppResult<Provider> {
     let (state, module) = (state.clone(), module.to_string());
     crate::vault::blocking(move || resolve_for_module_blocking(&state, &module, capability)).await
@@ -1692,7 +1691,6 @@ pub async fn transcribe(remote: &RemoteProvider, wav: Vec<u8>, language: Option<
 /// Qui parle quand : les passages et leur locuteur (`POST /audio/transcriptions`, `diarized_json`). Accepte toute
 /// réponse avec `segments[].speaker` : le format d’OpenAI (`gpt-4o-transcribe-diarize`) comme un petit serveur maison
 /// (pyannote derrière une route compatible). Un passage sans locuteur est écarté.
-#[allow(dead_code)] // Contrat public : réunions (voir docs/capacites-ia.md).
 pub async fn diarize(remote: &RemoteProvider, wav: Vec<u8>, language: Option<&str>) -> AppResult<Vec<Segment>> {
     let form = audio_form(remote, &wav, "diarized_json", language)?;
     let value = send_json(remote, request(remote, reqwest::Method::POST, "audio/transcriptions", AUDIO_TIMEOUT)?.multipart(form), crate::i18n::fr("la reconnaissance des locuteurs")).await?;

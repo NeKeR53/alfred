@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   composite,
   contrastRatio,
+  drawOffscreen,
   emptyBands,
   measureContrast,
   measureLayout,
@@ -151,5 +152,17 @@ describe("examen d’une page : mesures dans le document", () => {
     const review = await reviewPage({ themes: ["light", "dark"] });
     expect(review.contrast.map((item) => item.theme)).toEqual(["light", "dark"]);
     expect(document.documentElement.dataset.theme).toBe("light");
+  });
+
+  it("dessine les sections hors écran le temps d’une mesure, puis les rend telles quelles (D-573)", () => {
+    document.body.innerHTML = `
+      <section id="a" style="content-visibility: auto"></section>
+      <section id="b" style="content-visibility: hidden"></section>
+      <section id="c"></section>`;
+    const value = (id: string) => document.getElementById(id)?.style.getPropertyValue("content-visibility");
+    const undo = drawOffscreen();
+    expect(["a", "b", "c"].map(value)).toEqual(["visible", "hidden", ""]);
+    undo();
+    expect(["a", "b", "c"].map(value)).toEqual(["auto", "hidden", ""]);
   });
 });

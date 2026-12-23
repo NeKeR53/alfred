@@ -252,7 +252,7 @@ Où va chaque champ :
 | `loading` | aucune valeur encore, jamais | `state="loading"` de la `PageSection` qui montre cette donnée ; `DetailPage` d’un élément jamais vu |
 | `refreshing` | une lecture tourne, `data` reste à l’écran | `isLoading` de `ListPage`, `Table`, `List` ou `Drawer` : squelettes sans données, **barre fine de 2 px** avec données (socle-ui D-084) ; `isRefreshing` de `PageSection`, `Page` ou `DetailPage` (D-426) |
 | `error` | la dernière lecture a échoué | `hasError={Boolean(x.error)}` et `updatedAt={x.checkedAt}` : `ListPage` (ou `Table`, `List`) garde ses lignes et dit « Résultats non mis à jour … Dernière mise à jour il y a 12 minutes. » (socle-ui D-434) (jamais `&& !x.data`, que `check` refuse) ; `state="error"` d’une `PageSection` seulement sans `data`, sinon l’âge en `footer` |
-| `checkedAt` | dernière lecture réussie (`useAlfredState`) | l’âge des données : `updatedAt` de `ListPage`, `Table`, `List` (dit en cas d’échec, D-434) ; `footer` de la `Page` (« mis à jour il y a 30 s », recette `TrackingBoard`), ou de la `PageSection` gardée après un échec, avec `<FormattedValue type="relative" value={x.checkedAt} />` |
+| `checkedAt` | dernière lecture réussie (`useAlfredState`) | l’âge des données : `updatedAt` de `ListPage`, `Table`, `List` (dit en cas d’échec, D-434) ; `footer` de la `Page` (« mis à jour il y a 30 s »), ou de la `PageSection` gardée après un échec, avec `<FormattedValue type="relative" value={x.checkedAt} />` |
 
 **Indicateur de mise à jour.** Une relecture se voit dans le bloc qui la subit, jamais en bandeau ni dans la barre du haut (D-253) : la barre fine de `ListPage`, `Table`, `List` et `Drawer` (`isLoading={x.refreshing}`), et l’attente du bouton « Actualiser » (`onPress: tickets.refresh` : la promesse court jusqu’à la fin de la lecture, socle-ui D-116). `PageSection`, `Page` et `DetailPage` ont la même barre : `isRefreshing={x.refreshing}` (socle-ui 1.27.0, D-426).
 
@@ -334,6 +334,8 @@ import { RefreshCw } from "lucide-react";
 import { useAlfredState } from "@alfred/sdk";
 import { ListPage } from "socle-ui";
 
+interface Ticket { id: string; cle: string; titre: string }
+
 // Module « sprint », avec `"requires": [{ "module": "jira" }]`.
 export default function MesTickets() {
   const tickets = useAlfredState<Ticket[]>("jira/mes-tickets");
@@ -350,7 +352,11 @@ export default function MesTickets() {
     />
   );
 }
+```
 
+Autres abonnements. Comme tout hook, ils s’écrivent en tête du composant, jamais en dehors :
+
+```tsx
 // Seulement le nombre de non-lus : la page ne se redessine que si ce nombre change.
 const nonLus = useAlfredState<Mail[], number>("mail/boite-de-reception", {
   select: (boite) => boite.filter((mail) => !mail.lu).length,
@@ -1388,6 +1394,9 @@ import { db, files, notifyActionError, useAsync, useFileDrop, type FileInfo } fr
 import { Upload } from "lucide-react";
 import { ListPage } from "socle-ui";
 
+interface Document { id: string; nom: string; etat: string; ajout: string }
+const COLONNES = [{ id: "nom", label: "Nom" }, { id: "etat", label: "État" }, { id: "ajout", label: "Ajouté", type: "date" }] as const;
+
 export default function Documents() {
   const documents = useAsync(() => db.query<Document>("SELECT id, nom, etat, ajout FROM docs_documents ORDER BY ajout DESC"), []);
   const ajouter = async (fichiers: FileInfo[]) => {
@@ -1594,6 +1603,7 @@ export default function Recherche() {
   return (
     <Page toolbarAppearance="band" toolbar={<SearchInput label="les notes" onChange={({ text }) => setTexte(text)} />}>
       <List
+        label="Notes trouvées"
         selectionMode="none"
         searchTerms={texte ? texte.split(/\s+/) : undefined}
         items={(trouves.data?.results ?? []).map((resultat) => ({ id: String(resultat.key), title: resultat.snippet }))}
@@ -1635,7 +1645,9 @@ interface ModuleEvent<Payload> { event: string; from: string; payload: Payload; 
 ```ts
 // modules/support : après l’insertion du ticket.
 await events.publish("ticket-cree", { id: lastInsertId, titre });
+```
 
+```ts
 // modules/taches/functions/creer-tache.ts
 import { db, type ModuleEvent } from "@alfred/sdk";
 export default async function ({ payload }: ModuleEvent<{ id: number; titre: string }>) {
@@ -1788,7 +1800,7 @@ export async function versionDePandoc() {
 
 ### Outils déclarés par le module : `cli`
 
-Un module qui dépend d’un outil en ligne de commande (`gws`, `gh`, `az`) le déclare dans `"cli"` de son `module.json` (guide `module-json`), ou son skill dans `alfred.skill.json`. Ses pages l’appellent alors directement, sans fonction ni accord à demander :
+Un module qui dépend d’un outil en ligne de commande (`gws`, `gh`, `az`) le déclare dans `"cli"` de son `module.json` (guide `module-json-plus`), ou son skill dans `alfred.skill.json`. Ses pages l’appellent alors directement, sans fonction ni accord à demander :
 
 ```ts
 cli(name: string, args?: string[], options?: {
@@ -1803,7 +1815,7 @@ cli(name: string, args?: string[], options?: {
 - `stopAfter` (secondes, 600 au plus) : arrêt voulu d’un programme qui ne finit pas seul (une écoute). Alfred l’arrête, avec ce qu’il a lancé, et rend `{ code: null, stdout, stderr, stopped: true }`. Au-delà de 1 Mo, la sortie est coupée après une ligne entière (`truncated: true`). Ne va pas avec `json`.
 - `channel` : nom d’un canal du module (`"ecoute"`). La sortie standard et stderr y arrivent au fil de l’eau, par lignes entières, masquées comme le reste ; `stream` (`"stdout"` ou `"stderr"`) dit laquelle : lis les données dans `stdout`, montre les erreurs de `stderr` dès leur arrivée. La page les lit par `useChannel("<module>:ecoute")` pendant que l’outil tourne (section 6, « Fichiers, flux et WebSocket »), puis le canal se ferme avec l’outil. Le fermer (`channels.close("<module>:ecoute")`, un bouton Arrêter) ou quitter la page arrête l’outil, comme `stopAfter`. La promesse rend toujours la sortie entière à la fin. Exemple : `mqttx sub` avec `stopAfter: 600` et `channel`, les messages affichés dès leur arrivée. Ne va pas avec `json`.
 - Environnement réduit, sans secret : l’outil garde sa propre connexion (son dossier de configuration, sous `HOME`). Lancé dans le dossier du module, ou dans un dossier accordé avec `cwd: { folder, path? }` (`folder` : l’identifiant rendu par `folders`). Chaque appel va au journal (`kind: "cli"`).
-- `account` : l’identifiant d’un compte du module (`client("api").instances()`), pour un outil qui déclare `account` dans `"cli"` (guide `module-json`). Alfred remplit les variables et le fichier déclarés avec l’adresse et l’authentification du compte, jeton OAuth renouvelé compris. La page ne reçoit aucune valeur secrète : elles sont masquées dans `stdout` et `stderr`. L’utilisateur accorde une fois, par page, l’usage des comptes par ce programme. Le compte doit être validé. En mode exemple, l’appel est refusé. Sans `account`, rien n’est ajouté.
+- `account` : l’identifiant d’un compte du module (`client("api").instances()`), pour un outil qui déclare `account` dans `"cli"` (guide `module-json-plus`). Alfred remplit les variables et le fichier déclarés avec l’adresse et l’authentification du compte, jeton OAuth renouvelé compris. La page ne reçoit aucune valeur secrète : elles sont masquées dans `stdout` et `stderr`. L’utilisateur accorde une fois, par page, l’usage des comptes par ce programme. Le compte doit être validé. En mode exemple, l’appel est refusé. Sans `account`, rien n’est ajouté.
 - `skipEnv` : noms de variables déclarées à ne pas poser pour cet appel. La page n’en ajoute jamais.
 - Un appel qui lit un service suit les règles des lectures (section 3) : jamais à l’ouverture de la page, dans un état partagé ou sur un geste.
 
@@ -2041,6 +2053,7 @@ export default function GraphePage() {
           <ProgressBar label={suivi.progress.message ?? "Calcul"} value={(suivi.progress.fraction ?? 0) * 100} />
         )}
         <Table
+          label="Arêtes"
           columns={[{ id: "de", label: "De" }, { id: "vers", label: "Vers" }, { id: "poids", label: "Poids", align: "end" }]}
           rows={aretes.map((arete) => ({ id: `${arete.de}-${arete.vers}`, ...arete }))}
         />

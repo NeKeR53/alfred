@@ -131,6 +131,10 @@ pub async fn validate_client(state: &Arc<AppState>, args: &Value) -> AppResult<V
     if !tests.is_empty() {
         validated["tests"] = json!(tests);
     }
+    let reply = match opt_arg::<String>(args, "path")? {
+        Some(path) if validated["status"] == json!("ready") => Some(clients::sample(state, &id, &path).await?),
+        _ => None,
+    };
     let label = validated["label"].as_str().unwrap_or(&id).to_string();
     // Adresses réellement appelées : celle de chaque instance.
     let addresses: Vec<&str> = validated["instances"]
@@ -146,7 +150,7 @@ pub async fn validate_client(state: &Arc<AppState>, args: &Value) -> AppResult<V
         &format!("J’ai validé le service « {label} »"),
         &format!("Ses requêtes partent vers {base_url}. Vous le retrouverez dans Réglages → Modules."),
     );
-    Ok(json!({
+    let mut report = json!({
         "client": id,
         "status": validated["status"],
         "problem": validated["problem"],
@@ -159,7 +163,11 @@ pub async fn validate_client(state: &Arc<AppState>, args: &Value) -> AppResult<V
             Some("toConnect") => "Client OAuth 2 pas encore connecté : `connect_client` ouvre la page de connexion du service.",
             _ => "Client prêt. Accorder l’accès aux pages et fonctions qui l’utilisent avec `grant_access`.",
         },
-    }))
+    });
+    if let Some(reply) = reply {
+        report["reply"] = reply;
+    }
+    Ok(report)
 }
 
 /// `grant_access` : accorde à une page (« module/page ») ou aux fonctions d’un module (« module/* ») l’accès à un

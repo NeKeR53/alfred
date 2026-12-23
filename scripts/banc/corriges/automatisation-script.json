@@ -1,0 +1,6 @@
+[
+  {
+    "argv": ["create_automation", "--json", "-"],
+    "entree": "{\"name\": \"Dépenses du mois\", \"trigger\": {\"kind\": \"cron\", \"cron\": \"0 * * * *\"}, \"function\": \"depenses/surveiller-le-mois\", \"input\": {}}"
+  }
+]

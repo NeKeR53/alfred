@@ -1,0 +1,29 @@
+{
+  "id": "anniversaires",
+  "name": "Anniversaires",
+  "version": "0.1.0",
+  "description": "Les anniversaires du mois.",
+  "requires": [
+    {
+      "module": "contacts"
+    }
+  ],
+  "sections": [
+    {
+      "id": "principal",
+      "label": "Anniversaires",
+      "icon": "cake",
+      "color": "purple"
+    }
+  ],
+  "pages": [
+    {
+      "id": "mois",
+      "title": "Ce mois-ci",
+      "placement": {
+        "kind": "tab",
+        "section": "principal"
+      }
+    }
+  ]
+}

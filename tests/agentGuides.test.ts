@@ -66,6 +66,8 @@ const otherComponents = new Set([
   "Text",
   "Notice",
   "Fragment",
+  // `alfred guide <Composant>` : le nom à remplacer.
+  "Composant",
   ...Object.keys(lucide),
 ]);
 const deprecated: [string, string][] = readDeprecated(ai);

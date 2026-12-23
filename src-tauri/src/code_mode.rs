@@ -43,14 +43,14 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (
         "run",
         "alfred run <fichier.ts | scripts/nom.ts | -> [--input '{…}' | @fichier] [--examples] [--again <id>] [--save module/nom] [--description …] [--params '[…]'] [--new]",
-        "Code Mode. Exécute du TypeScript qui enchaîne des lectures : `await api.module.fonction(entrée)`, `await api.call(\"module/fonction\", entrée)`, `await api.states.get(\"module/etat\", { params })`, `await api.skills.<commande>([\"arg\", …], { stdin })` (la commande d’un de tes skills, lancée depuis le dossier du skill ; rend `{ code, stdout, stderr, json }`), `await api.run(\"python\", [\"-m\", \"paquet\", …], { cwd, stdin })` (une commande de ton shell : le programme et ses arguments à part, sans ligne de shell ; `cwd` au choix, inutile pour le paquet d’un skill ; même résultat ; en « Ne jamais demander », n’importe quelle commande, sinon celles de tes skills). Un `code` non nul est une erreur du programme : lis `stderr`. Le code est le corps d’une fonction asynchrone : `await`, `return` et `console.log` permis, `input` vaut `--input` (sous PowerShell, qui retire les guillemets d’un JSON : `--input @fichier.json`), pas d’import. `scripts/<nom>.ts` : un script de ton carnet, d’où que tu lances la commande. Il tourne sans réseau ni disque. Rend `result` (la valeur rendue), `logs` et `calls`. Une lecture part tout de suite ; une écriture (fonction qui n’est pas `effect: read`) part aussi tout de suite, sauf en « Accord à chaque action » : là, elle attend l’accord de l’utilisateur, par une carte dans la conversation (90 s au plus, sinon rien n’est écrit) ; il peut l’accorder pour toute la conversation. Si tes consignes ou tes règles disent de demander avant un envoi, suis-les : Alfred ne le fait pas pour toi. Limites : 60 s, 50 appels, 20 000 caractères de sortie. `--examples` : les fonctions de connecteur rendent leurs données d’exemple, sans joindre le service. Écrire le code dans un fichier, ou `alfred run - <<'EOF'` … `EOF` (une commande `alfred` seule passe sans demande d’accord). Chaque exécution est gardée 7 jours (`alfred runs`) : `--again <id>` la relance (avec son entrée, ou `--input`). `--save module/nom` garde une exécution réussie comme vraie fonction du module (une écriture si elle a écrit) (`--save nom` : dans le module le plus appelé, sinon `mes-scripts`) ; acceptée tout de suite ; en « Accord à chaque action », une écriture attend une fois l’accord de l’utilisateur. Avant de garder, généraliser : chaque valeur en dur (identifiant, date, seuil, nom de projet, filtre) devient un paramètre lu dans `input`, déclaré par `--params '[{\"id\":\"equipe\",\"description\":\"Équipe suivie\",\"default\":\"Data\",\"example\":\"Ventes\"}]'` : description et défaut obligatoires (le défaut vaut quand l’appelant ne le donne pas). Un script proche d’un script gardé (mêmes appels, code voisin) est refusé : généraliser celui-là et le garder sous son nom. `--save` sur un nom déjà gardé met la fonction à jour : ses paramètres restent, un nouveau champ d’entrée a un défaut, ses anciens tests restent et doivent passer, un test s’ajoute pour les nouveaux paramètres. `--new` : garder à part un script vraiment différent.",
+        "Lance un script TypeScript. Il enchaîne des lectures : `await api.module.fonction(entrée)`, `await api.call(\"module/fonction\", entrée)`, `await api.states.get(\"module/etat\", { params })`, `await api.skills.<commande>([\"arg\", …], { stdin })` (la commande d’un de tes skills, lancée depuis le dossier du skill ; rend `{ code, stdout, stderr, json }`), `await api.run(\"python\", [\"-m\", \"paquet\", …], { cwd, stdin })` (une commande de ton shell : le programme et ses arguments à part, sans ligne de shell ; `cwd` au choix, inutile pour le paquet d’un skill ; même résultat ; en « Ne jamais demander », n’importe quelle commande, sinon celles de tes skills). Un `code` non nul est une erreur du programme : lis `stderr`. Le code est le corps d’une fonction asynchrone : `await`, `return` et `console.log` permis, `input` vaut `--input` (sous PowerShell, qui retire les guillemets d’un JSON : `--input @fichier.json`), pas d’import. `scripts/<nom>.ts` : un script de ton carnet, d’où que tu lances la commande. Il tourne sans réseau ni disque. Rend `result` (la valeur rendue), `logs` et `calls`. Une lecture part tout de suite ; une écriture (fonction qui n’est pas `effect: read`) part aussi tout de suite, sauf en « Accord à chaque action » : là, elle attend l’accord de l’utilisateur, par une carte dans la conversation (90 s au plus, sinon rien n’est écrit) ; il peut l’accorder pour toute la conversation. Si tes consignes ou tes règles disent de demander avant un envoi, suis-les : Alfred ne le fait pas pour toi. Limites : 60 s, 50 appels, 20 000 caractères de sortie. `--examples` : les fonctions de connecteur rendent leurs données d’exemple, sans joindre le service. Écrire le code dans un fichier, ou `alfred run - <<'EOF'` … `EOF` (une commande `alfred` seule passe sans demande d’accord). Chaque exécution est gardée 7 jours (`alfred runs`) : `--again <id>` la relance (avec son entrée, ou `--input`). `--save module/nom` garde une exécution réussie comme vraie fonction du module (une écriture si elle a écrit) (`--save nom` : dans le module le plus appelé, sinon `mes-scripts`) ; acceptée tout de suite ; en « Accord à chaque action », une écriture attend une fois l’accord de l’utilisateur. Avant de garder, généraliser : chaque valeur en dur (identifiant, date, seuil, nom de projet, filtre) devient un paramètre lu dans `input`, déclaré par `--params '[{\"id\":\"equipe\",\"description\":\"Équipe suivie\",\"default\":\"Data\",\"example\":\"Ventes\"}]'` : description et défaut obligatoires (le défaut vaut quand l’appelant ne le donne pas). Un script proche d’un script gardé (mêmes appels, code voisin) est refusé : généraliser celui-là et le garder sous son nom. `--save` sur un nom déjà gardé met la fonction à jour : ses paramètres restent, un nouveau champ d’entrée a un défaut, ses anciens tests restent et doivent passer, un test s’ajoute pour les nouveaux paramètres. `--new` : garder à part un script vraiment différent.",
     ),
     (
         "call",
         "alfred call <module/fonction> [--champ valeur …] [--json '{…}']",
         "Appelle une seule fonction et rend sa sortie. Une option par champ de l’entrée (`--mot \"ACME\"`), d’après son schéma (`alfred api module/fonction`). Aucun document en ligne ni guillemet JSON : la même commande vaut sous sh, PowerShell et cmd. Mêmes règles que `alfred run` : périmètre, entrées imposées, carte pour une écriture en « Accord à chaque action » seulement.",
     ),
-    ("runs", "alfred runs [--limit n]", "Exécutions de Code Mode gardées 7 jours : id, date, réussite, nombre d’appels, début du code."),
+    ("runs", "alfred runs [--limit n]", "Exécutions d’`alfred run` gardées 7 jours : id, date, réussite, nombre d’appels, début du code."),
 ];
 
 /// Exécution en cours : ce que ses requêtes peuvent faire, et ce qu’elles ont fait.
@@ -523,7 +523,7 @@ fn api_with(state: &Arc<AppState>, conversation: &str, argv: &[String], full_max
         }
         None => {
             let mut lines = vec![
-                "Code Mode. Enchaîne toutes les lectures dans un seul `alfred run` :".to_string(),
+                "Enchaîne toutes les lectures dans un seul `alfred run` :".to_string(),
                 "  alfred run - <<'EOF'".to_string(),
                 "  const a = await api.module.fonction({ … });".to_string(),
                 "  const b = await api.module.autre({ champ: a[0].champ });".to_string(),
@@ -657,7 +657,7 @@ pub fn wrap(code: &str) -> AppResult<String> {
         line.starts_with("import ") || line.starts_with("import{") || line.starts_with("export ")
     }) {
         return Err(AppError::new(
-            "Pas d’import ni d’export en Code Mode : le code est le corps d’une fonction. Appelle les fonctions par `api.module.fonction(entrée)`.",
+            "Pas d’import ni d’export dans `alfred run` : le code est le corps d’une fonction. Appelle les fonctions par `api.module.fonction(entrée)`.",
         ));
     }
     let source = format!("export default async function (api, input) {{\n{code}\n}}\n");
@@ -869,6 +869,12 @@ fn shape(answer: Value, calls: &[String], ms: u64) -> AppResult<Value> {
         shown["logs"] = json!(logs);
     }
     Ok(shown)
+}
+
+/// Appel exact d’une fonction dans un script : `suivi-projets/lister-taches` → `api.suiviProjets.listerTaches`.
+pub fn call_of(reference: &str) -> String {
+    let (module, name) = reference.split_once('/').unwrap_or((reference, ""));
+    format!("api.{}.{}", ident(module), ident(name))
 }
 
 /// Fonction visée par `api.module.fonction` (noms d’API ou identifiants) ou par `api.call("module/fonction")`.
@@ -1455,6 +1461,7 @@ mod tests {
         assert_eq!(ts_type(&json!({}), false), "unknown");
         assert_eq!(ident("list-tickets"), "listTickets");
         assert_eq!(ident("mes-scripts"), "mesScripts");
+        assert_eq!(call_of("guichet/lister-billets"), "api.guichet.listerBillets");
     }
 
     #[test]

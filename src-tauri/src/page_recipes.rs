@@ -109,11 +109,11 @@ pub fn problem(source: &str) -> Option<String> {
             ))
         }
         Some(Declared::Unknown(name)) => Some(format!(
-            "Recette inconnue « {name} » : refusé. Recettes de socle-ui : {}. Ou `// Recette : aucune (raison)` quand aucune ne convient (docs/alfred/guides/page.md, étape 3).",
+            "Recette inconnue « {name} » : refusé. Recettes de socle-ui : {}. Ou `// Recette : aucune (ta composition, en une phrase)` si tu la composes toi-même.",
             names()
         )),
         None => Some(format!(
-            "Page sans recette : refusé. La page dit en première ligne de quelle recette de socle-ui elle part. Choisis la plus proche, lis sa fiche et regarde sa capture dans docs/alfred/socle/recipes/, reprends ses zones et ses composants, puis écris-la en première ligne : `// Recette : ListDetail`. Recettes : {}. `// Recette : aucune (raison)` seulement quand aucune ne convient (docs/alfred/guides/page.md, étape 3).",
+            "Page sans recette : refusé. Ajouter en première ligne du fichier `// Recette : <nom>` si la page part d’une recette de socle-ui, ou `// Recette : aucune (ta composition, en une phrase)` si tu la composes toi-même. Recettes : {}.",
             names()
         )),
     }
@@ -140,8 +140,8 @@ pub fn listing() -> Value {
 /// Les critères de l’auto-revue, à passer sur chaque capture avant de rendre la main (guides/page.md, étape 7 ter).
 pub const CRITERIA: [&str; 8] = [
     "Recette : la capture a les mêmes zones et la même densité que la capture de la recette déclarée (ouvre les deux).",
-    "Premier coup d’œil : l’essentiel se lit en haut, sans défiler ; une page qui résume montre ses chiffres clés en `Card variant=\"metric\"` dans une `PageGrid`.",
-    "Écran rempli : pas de grand vide. Des blocs courts de même rang vont côte à côte (`PageGrid`, `PageSection framed`) ; une collection prend toute la page (`ListPage`).",
+    "Premier coup d’œil : l’essentiel se lit en haut, sans défiler ; une page qui résume montre ses chiffres clés dans la forme qui les explique (`Chart` avec `figure`, `BarList`, `Breakdown`, `UnitGrid`, ou une ligne de tableau), jamais en cartes.",
+    "Écran rempli : pas de grand vide. Des blocs courts de même rang vont côte à côte (`PageGrid`) ; une collection prend toute la page (`ListPage`).",
     "Données mises en forme : un état est un `Badge` ou une colonne `status` avec son ton, une date, un montant ou une durée suivent leur type (`FormattedValue`, `type` de colonne), une personne a son `Avatar`, un avancement sa `ProgressBar`, un identifiant son `Code`. Pas de `Text` brut pour une valeur typée.",
     "Hiérarchie : chaque bloc a un titre et une description courte ; un seul bouton plein à l’écran ; les actions sont dans l’en-tête, la barre du haut ou la section qu’elles concernent.",
     "UI d’abord : l’interface et les données déjà gardées s’affichent tout de suite ; seul le bloc qui attend montre son attente (`PageSection state=\"loading\"`), jamais tout l’écran. Une donnée qui n’a pas pu être relue le dit dans son bloc (`hasError` de `ListPage`, son âge en pied de section).",
@@ -208,7 +208,7 @@ pub fn components() -> Vec<&'static str> {
 }
 
 /// Distance d’édition, sans casse.
-fn distance(left: &str, right: &str) -> usize {
+pub(crate) fn distance(left: &str, right: &str) -> usize {
     let left: Vec<char> = left.to_lowercase().chars().collect();
     let right: Vec<char> = right.to_lowercase().chars().collect();
     let mut row: Vec<usize> = (0..=right.len()).collect();
@@ -413,7 +413,7 @@ pub fn plan_of(space: &crate::space::Space, reference: &str) -> Option<Option<La
 /// Avertissement de `check` pour une page placée sans plan de mise en page.
 pub fn missing_plan_warning(reference: &str) -> String {
     format!(
-        "Avertissement : page placée sans plan de mise en page. Avant d’écrire la page, déclare son objet principal, le reste, le panneau de droite et sa raison, la recette et les composants : `alfred layout_plan --page {reference} --main \"…\" --panel … --panel-reason \"…\" --recipe … --components '[…]'` (guides/page.md, « Composer une page »). `verify` juge ensuite la zone principale contre ce plan."
+        "Avertissement : l’objet principal de la page n’est pas dit. En une commande : `alfred layout_plan --page {reference} --main \"<ce que l’utilisateur regarde le plus, et son composant>\" --recipe \"<recette, ou aucune (ta composition)>\"`. `verify` juge ensuite la capture contre lui."
     )
 }
 
@@ -433,29 +433,43 @@ pub fn main_object_criterion(plan: Option<&LayoutPlan>) -> String {
     }
 }
 
-/// Les réponses de l’agent à l’auto-revue (`verify --review`) : `{ critère: { ok, pourquoi } }`. Rend les critères à
-/// « non », ou l’erreur qui dit ce qui manque.
+/// Une réponse à un critère : « oui : … » ou « non : … », ou l’ancienne forme `{ ok, pourquoi }`. Rend le choix et sa
+/// raison.
+fn answer_of(answer: &Value) -> Option<(bool, &str)> {
+    if let Some(text) = answer.as_str() {
+        let text = text.trim();
+        // La fin de « oui » ou « non » : « nonante lignes » n’est pas un « non ».
+        let after = |word: &str| {
+            let head = text.get(..word.len()).filter(|head| head.eq_ignore_ascii_case(word))?;
+            let rest = &text[head.len()..];
+            (!rest.starts_with(char::is_alphanumeric)).then(|| rest.trim_start_matches(|c: char| !c.is_alphanumeric()))
+        };
+        return after("oui").map(|why| (true, why)).or_else(|| after("non").map(|why| (false, why)));
+    }
+    let ok = answer.get("ok").and_then(Value::as_bool)?;
+    Some((ok, answer.get("pourquoi").and_then(Value::as_str).map(str::trim).unwrap_or("")))
+}
+
+/// Les réponses de l’agent à l’auto-revue (`verify --review`) : `{ critère: "oui : ce qu’il voit" }`. Rend les critères
+/// à « non », ou l’erreur qui dit ce qui manque.
 pub fn read_review(review: &Value) -> Result<Vec<String>, String> {
     let Some(answers) = review.as_object() else {
-        return Err("`review` doit être un objet `{ \"critère\": { \"ok\": true, \"pourquoi\": \"…\" } }`.".into());
+        return Err("`review` doit être un objet `{ \"critère\": \"oui : ce que tu vois\" }`.".into());
     };
     let expected: Vec<&str> = CRITERION_IDS.iter().copied().chain([MAIN_OBJECT_ID]).collect();
     let mut missing = Vec::new();
     let mut no = Vec::new();
     for id in &expected {
-        let answer = answers.get(*id);
-        let ok = answer.and_then(|answer| answer.get("ok")).and_then(Value::as_bool);
-        let why = answer.and_then(|answer| answer.get("pourquoi")).and_then(Value::as_str).map(str::trim).unwrap_or("");
-        match ok {
-            Some(_) if why.chars().count() < 8 => missing.push(format!("{id} (sans `pourquoi`)")),
-            Some(true) => {}
-            Some(false) => no.push(format!("{id} : {why}")),
+        match answers.get(*id).and_then(answer_of) {
+            Some((_, why)) if why.chars().count() < 8 => missing.push(format!("{id} (sans raison)")),
+            Some((true, _)) => {}
+            Some((false, why)) => no.push(format!("{id} : {why}")),
             None => missing.push((*id).to_string()),
         }
     }
     if !missing.is_empty() {
         return Err(format!(
-            "Réponses incomplètes : {}. Réponds à chaque critère de `selfReview.answer`, avec `ok` et un `pourquoi` qui dit ce que tu vois sur la capture.",
+            "Réponses incomplètes : {}. Réponds à chaque critère de `selfReview.answer` par « oui : … » ou « non : … », avec ce que tu vois, en quelques mots.",
             missing.join(", ")
         ));
     }
@@ -466,7 +480,7 @@ pub fn read_review(review: &Value) -> Result<Vec<String>, String> {
 pub fn answer_template() -> Value {
     let mut template = serde_json::Map::new();
     for id in CRITERION_IDS.iter().copied().chain([MAIN_OBJECT_ID]) {
-        template.insert(id.to_string(), json!({ "ok": "oui ou non (true / false)", "pourquoi": "ce que tu vois sur la capture" }));
+        template.insert(id.to_string(), json!("oui ou non : ce que tu vois, en huit mots"));
     }
     Value::Object(template)
 }
@@ -505,7 +519,17 @@ mod tests {
         answers.insert(MAIN_OBJECT_ID.into(), json!({ "ok": false, "pourquoi": "le chat prend la moitié" }));
         assert_eq!(read_review(&Value::Object(answers.clone())).unwrap().len(), 1);
         answers.insert("etats".into(), json!({ "ok": true, "pourquoi": "oui" }));
-        assert!(read_review(&Value::Object(answers.clone())).unwrap_err().contains("etats (sans `pourquoi`)"));
+        assert!(read_review(&Value::Object(answers.clone())).unwrap_err().contains("etats (sans raison)"));
+        // La forme courte : une phrase par critère.
+        answers.insert("etats".into(), json!("Oui : la liste vide propose « Ajouter »"));
+        answers.insert(MAIN_OBJECT_ID.into(), json!("oui, la liste prend toute la page"));
+        assert_eq!(read_review(&Value::Object(answers.clone())), Ok(vec![]));
+        answers.insert("etats".into(), json!("non : rien ne dit pourquoi c’est vide"));
+        assert_eq!(read_review(&Value::Object(answers.clone())), Ok(vec!["etats : rien ne dit pourquoi c’est vide".to_string()]));
+        for sans_choix in ["nonante lignes affichées", "la liste est là", "oui"] {
+            answers.insert("etats".into(), json!(sans_choix));
+            assert!(read_review(&Value::Object(answers.clone())).is_err(), "{sans_choix}");
+        }
         answers.remove("themes");
         assert!(read_review(&Value::Object(answers)).unwrap_err().contains("themes"));
         assert!(read_review(&json!("oui")).is_err());

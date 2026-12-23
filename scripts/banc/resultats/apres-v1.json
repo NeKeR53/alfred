@@ -1,0 +1,45 @@
+{
+  "modele": "qwen4-35b-a3b",
+  "quantification": "IQ2_S (2,75 bits), table n-gram Q8_0",
+  "source": "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+  "essais": [
+    {
+      "demande": "page-simple",
+      "essai": 1,
+      "reussite": true,
+      "fin": "fini",
+      "secondes": 1467,
+      "tours": 24,
+      "relances": 0,
+      "jetons": {
+        "depart": 12379,
+        "avantPremiereEcriture": 34669,
+        "plusGrandContexte": 50913,
+        "sortie": 23254
+      },
+      "verifications": 5,
+      "ecartsAuSocle": [],
+      "preuves": [
+        {
+          "nom": "page créée",
+          "reussie": true
+        },
+        {
+          "nom": "page affichée sans erreur",
+          "reussie": true,
+          "detail": "\nAucun livre\n\nAjoutez les livres que vous lisez.\n\nAjouter un livre"
+        },
+        {
+          "nom": "un livre ajouté apparaît",
+          "reussie": true,
+          "detail": "champs : Titre, Auteur, Note sur 5 ; envoi : Ajouter"
+        },
+        {
+          "nom": "il est encore là après réouverture",
+          "reussie": true
+        }
+      ],
+      "reponse": " Panneau de détail : « Vérifié : `check` sans erreur ; capture prise, console sans erreur ; pas d'action principale à essayer ; auto-revue : 9 critères à oui. »\n\n**Ce qui reste**\n- La liste est vide au début ; vous ajoutez vos livres via « Ajouter un livre ». La note est obligatoire (0 à 5).\n- Je n'ai pas pu juger les captures à l'œil (ce modèle ne lit pas les images ici) ; je m'appuie sur le contrôle et l'auto-revue de `verify`, qui sont passés.\n\nSi vous voulez, je peux ajouter un filtre par note (par exemple « uniquement les 4 ou 5 ») ou un compteur dans le menu du nombre de livres en cours."
+    }
+  ]
+}

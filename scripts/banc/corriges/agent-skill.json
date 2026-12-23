@@ -1,0 +1,6 @@
+[
+  {
+    "argv": ["propose_agent", "--json", "-"],
+    "entree": "{\"name\": \"Secrétaire\", \"mission\": \"Rédige les comptes rendus de réunion.\", \"instructions\": \"Rédige chaque compte rendu avec le skill comptes-rendus.\", \"skills\": [\"comptes-rendus\"], \"icon\": \"clipboard-list\"}"
+  }
+]

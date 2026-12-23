@@ -1,0 +1,3473 @@
+{
+ "composants": {
+  "socle-ui": {
+   "SocleProvider": 0,
+   "ThemeEditor": 52,
+   "Tooltip": 255,
+   "Button": 258,
+   "IconButton": 264,
+   "Modal": 268,
+   "DropdownMenu": 287,
+   "DropdownMenu.Item": 293,
+   "DropdownMenu.Section": 297,
+   "DropdownMenu.Submenu": 301,
+   "Tabs": 302,
+   "TabPanel": 309,
+   "Sidebar": 310,
+   "Sidebar.Item": 317,
+   "Sidebar.TreeItem": 324,
+   "Sidebar.Section": 329,
+   "Sidebar.Mark": 332,
+   "Sidebar.Account": 334,
+   "Sidebar.Workspace": 336,
+   "AppShell": 340,
+   "AppShell.PageBar": 352,
+   "TopBarActionsProvider": 356,
+   "Workspace": 358,
+   "Workspace.Zone": 359,
+   "Drawer": 366,
+   "Drawer.Section": 404,
+   "Drawer.Row": 405,
+   "PropertyRow": 405,
+   "ActivityPanel": 406,
+   "ProfilePanel": 426,
+   "ProfilePanel.Section": 435,
+   "ProfilePanel.Hours": 436,
+   "ProfilePanel.Tags": 441,
+   "ProfilePanel.Rules": 444,
+   "Table": 447,
+   "DataGrid": 483,
+   "List": 501,
+   "SearchInput": 517,
+   "Badge": 526,
+   "BadgeDot": 527,
+   "Avatar": 528,
+   "ProgressBar": 531,
+   "Skeleton": 533,
+   "SkeletonGroup": 535,
+   "EmptyState": 536,
+   "Link": 542,
+   "Code": 544,
+   "Highlight": 545,
+   "CommandPalette": 546,
+   "Separator": 554,
+   "ActionBar": 556,
+   "TextInput": 575,
+   "TextArea": 586,
+   "Select": 592,
+   "Checkbox": 600,
+   "CheckboxGroup": 603,
+   "RadioButtonGroup": 607,
+   "RadioButtonGroup.Option": 610,
+   "Toggle": 611,
+   "Fieldset": 613,
+   "ComboBox": 614,
+   "FormattedValue": 630,
+   "ListPage": 632,
+   "LoginPage": 678,
+   "FormPage": 684,
+   "SettingsPage": 719,
+   "WindowFrame": 765,
+   "PreviewOverlay": 766,
+   "Page": 781,
+   "Page.Section": 789,
+   "Page.Grid": 792,
+   "PageSection": 789,
+   "PageGrid": 792,
+   "ChatDock": 794,
+   "WorkSquares": 795,
+   "ActivityVisual": 797,
+   "ChatPage": 808,
+   "DetailPage": 814,
+   "DetailPage.Section": 789,
+   "TreeView": 823,
+   "Terminal": 838,
+   "LogViewer": 849,
+   "DiffView": 862,
+   "DiffStat": 865,
+   "DocumentViewer": 866,
+   "HtmlContent": 873,
+   "Accordion": 878,
+   "InlineEdit": 880,
+   "ProgressIndicator": 887,
+   "Popover": 892,
+   "DatePicker": 898,
+   "DateRangePicker": 903,
+   "Alert": 909,
+   "ErrorBoundary": 913,
+   "NumberField": 915,
+   "Disclosure": 878,
+   "Switch": 611,
+   "Divider": 554,
+   "Dialog": 268,
+   "Menu": 287,
+   "Menu.Item": 293,
+   "Menu.Section": 297,
+   "Menu.Submenu": 301,
+   "TextField": 575,
+   "SearchField": 517,
+   "StepList": 887,
+   "StatusBadge": 526,
+   "StatusDot": 527,
+   "DetailPanel": 366,
+   "DetailPanel.Section": 404,
+   "DetailPanel.Row": 405,
+   "RadioGroup": 607,
+   "RadioGroup.Option": 610,
+   "FileUpload": 921,
+   "FileList": 928,
+   "SegmentedControl": 932,
+   "Pagination": 937,
+   "Spinner": 939,
+   "Card": 941,
+   "Chart": 950,
+   "Sparkline": 963,
+   "SplitButton": 966,
+   "Slider": 970,
+   "ColorPicker": 975,
+   "Tag": 978,
+   "TagGroup": 979,
+   "CodeField": 982,
+   "EventTimeline": 986,
+   "IconPicker": 996,
+   "HuePicker": 1001,
+   "BarList": 1006,
+   "Breakdown": 1010,
+   "DateScale": 1011,
+   "DecisionList": 1012,
+   "StartPrompt": 1018,
+   "UnitGrid": 1022,
+   "StateBar": 1024,
+   "StatusTiles": 1028,
+   "NodeDiagram": 1036,
+   "UsageRing": 1053,
+   "UsageMeter": 1057,
+   "ChatComposer": 1059,
+   "ChatOptions": 1077,
+   "ChatOptionButton": 1078,
+   "MentionInput": 1080,
+   "MentionText": 1086,
+   "MessageQueue": 1089,
+   "DragHandle": 1097,
+   "AttachmentChip": 1103,
+   "AttachmentList": 1107,
+   "ImageThumbnail": 1108,
+   "ImageGallery": 1112,
+   "ImageViewerScope": 1119,
+   "FileThumbnail": 1120,
+   "FileThumbnailGrid": 1121,
+   "ChatTranscript": 1123,
+   "ChatMessage": 1126,
+   "MessageActions": 1129,
+   "AgentActivity": 1136,
+   "ActivityGroup": 1143,
+   "AgentMessage": 1149,
+   "AgentReport": 1155,
+   "AgentReportBatch": 1166,
+   "WorkStatus": 1167,
+   "WorkSummary": 1169,
+   "BackgroundTasks": 1172,
+   "ChoicePrompt": 1174,
+   "Companion": 1180,
+   "Tuxedo": 1225,
+   "FloatingPill": 1226,
+   "FloatingAnswer": 1248,
+   "FloatingAgents": 1252,
+   "FloatingDock": 1257,
+   "FloatingTasks": 1258,
+   "FloatingCard": 1264,
+   "FloatingWindow": 1274,
+   "Mark": 1277,
+   "PlanTracker": 1278,
+   "SourceList": 1283,
+   "Stack": 1287,
+   "Text": 1297,
+   "VisuallyHidden": 1302,
+   "BulletList": 1304,
+   "DescriptionList": 1307,
+   "RegionPicker": 1310,
+   "FrameView": 1314,
+   "FrameView.Layer": 1317,
+   "FrameDocument": 1322,
+   "ArtifactPreview": 1323,
+   "OffscreenStage": 1329,
+   "OffscreenStage.Viewport": 1330,
+   "OnboardingPage": 1331,
+   "SortableList": 1333,
+   "ScheduleGrid": 1339,
+   "ScheduleGrid.Corner": 1341,
+   "ScheduleGrid.Period": 1342,
+   "ScheduleGrid.Day": 1343,
+   "ScheduleGrid.Band": 1341,
+   "ScheduleGrid.FullRow": 1345,
+   "ScheduleGrid.Label": 1346,
+   "ScheduleGrid.Track": 1348,
+   "ScheduleGrid.Slot": 1350,
+   "ScheduleGrid.Bar": 1353,
+   "ScheduleGrid.Milestones": 1355,
+   "ScheduleGrid.Milestone": 1356,
+   "ScheduleGrid.Marker": 1358
+  },
+  "socle-ui/markdown": {
+   "Markdown": 1360
+  },
+  "socle-ui/markdown-editor": {
+   "MarkdownEditor": 1366
+  },
+  "@alfred/kit": {
+   "Stack": 1373,
+   "Row": 1375,
+   "Text": 1377,
+   "Notice": 1381
+  },
+  "@alfred/sdk": {
+   "AgentConversation": 1518,
+   "AgentConversationList": 1528
+  }
+ },
+ "appels": {
+  "socle-ui": {
+   "useSocle": {
+    "a": [],
+    "r": 0
+   },
+   "themeContrastIssues": {
+    "a": [
+     47
+    ],
+    "r": 1
+   },
+   "clampTextScale": {
+    "a": [
+     48
+    ],
+    "r": 1
+   },
+   "accentContrasts": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "findSocleTheme": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "themeDisplayName": {
+    "a": [
+     47,
+     49
+    ],
+    "r": 2
+   },
+   "parseTheme": {
+    "a": [
+     50,
+     51
+    ],
+    "r": 1
+   },
+   "serializeTheme": {
+    "a": [
+     47
+    ],
+    "r": 1
+   },
+   "accentIssues": {
+    "a": [
+     34,
+     51
+    ],
+    "r": 1
+   },
+   "isSafeColor": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "isSafeFontStack": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "isThemeSavable": {
+    "a": [
+     47
+    ],
+    "r": 1
+   },
+   "themeEditorIssues": {
+    "a": [
+     47,
+     57
+    ],
+    "r": 1
+   },
+   "themePreviewVariables": {
+    "a": [
+     47,
+     254
+    ],
+    "r": 2
+   },
+   "socleMessages": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "isSocleLocale": {
+    "a": [
+     50
+    ],
+    "r": 1
+   },
+   "useConfirm": {
+    "a": [],
+    "r": 0,
+    "rend": {
+     "a": [
+      284
+     ],
+     "r": 1
+    }
+   },
+   "useContextMenu": {
+    "a": [],
+    "r": 0
+   },
+   "useTabPanelProps": {
+    "a": [
+     1
+    ],
+    "r": 1
+   },
+   "workspaceInitial": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "useWorkspace": {
+    "a": [],
+    "r": 0
+   },
+   "hueOf": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "arrangeActions": {
+    "a": [
+     557,
+     558,
+     561
+    ],
+    "r": 2
+   },
+   "createNotifications": {
+    "a": [
+     563
+    ],
+    "r": 0
+   },
+   "useNotify": {
+    "a": [],
+    "r": 0,
+    "rend": {
+     "a": [
+      571
+     ],
+     "r": 1
+    }
+   },
+   "useNotifications": {
+    "a": [],
+    "r": 0
+   },
+   "useFormatValue": {
+    "a": [],
+    "r": 0,
+    "rend": {
+     "a": [
+      50,
+      631
+     ],
+     "r": 1
+    }
+   },
+   "valueSortKey": {
+    "a": [
+     50,
+     631
+    ],
+    "r": 1
+   },
+   "valueLayout": {
+    "a": [
+     374
+    ],
+    "r": 0
+   },
+   "useOpenForm": {
+    "a": [],
+    "r": 0,
+    "rend": {
+     "a": [
+      717
+     ],
+     "r": 1
+    }
+   },
+   "formatShortcut": {
+    "a": [
+     34,
+     269,
+     779
+    ],
+    "r": 3
+   },
+   "isUsableShortcut": {
+    "a": [
+     34,
+     5
+    ],
+    "r": 1
+   },
+   "matchesShortcut": {
+    "a": [
+     780,
+     732,
+     269
+    ],
+    "r": 3
+   },
+   "shortcutFromEvent": {
+    "a": [
+     780,
+     269
+    ],
+    "r": 2
+   },
+   "detectFormat": {
+    "a": [
+     1,
+     1
+    ],
+    "r": 2
+   },
+   "errorDetails": {
+    "a": [
+     50,
+     314
+    ],
+    "r": 1
+   },
+   "pageEntries": {
+    "a": [
+     48,
+     48
+    ],
+    "r": 2
+   },
+   "defaultColors": {
+    "a": [
+     977
+    ],
+    "r": 1
+   },
+   "isLongPaste": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "clipboardImages": {
+    "a": [
+     1076
+    ],
+    "r": 1
+   },
+   "trimMentionReferences": {
+    "a": [
+     34,
+     1088
+    ],
+    "r": 2
+   },
+   "currentPlanStep": {
+    "a": [
+     1279
+    ],
+    "r": 1
+   }
+  },
+  "socle-ui/markdown": {
+   "registerCodeRenderer": {
+    "a": [
+     34,
+     1365
+    ],
+    "r": 2,
+    "rend": {
+     "a": [],
+     "r": 0
+    }
+   }
+  },
+  "socle-ui/markdown-editor": {},
+  "@alfred/kit": {},
+  "@alfred/sdk": {
+   "request": {
+    "a": [
+     34,
+     50
+    ],
+    "r": 1
+   },
+   "emitToShell": {
+    "a": [
+     34,
+     50
+    ],
+    "r": 1
+   },
+   "onShellEvent": {
+    "a": [
+     34,
+     1383
+    ],
+    "r": 2,
+    "rend": {
+     "a": [],
+     "r": 0
+    }
+   },
+   "useFileDrop": {
+    "a": [
+     1384
+    ],
+    "r": 1
+   },
+   "playVoiceSample": {
+    "a": [
+     1386
+    ],
+    "r": 1
+   },
+   "useMeetingsLive": {
+    "a": [
+     1387
+    ],
+    "r": 1
+   },
+   "client": {
+    "a": [
+     34,
+     1388
+    ],
+    "r": 1
+   },
+   "useChannel": {
+    "a": [
+     314,
+     1389
+    ],
+    "r": 1
+   },
+   "useTerminalConnection": {
+    "a": [
+     314
+    ],
+    "r": 1
+   },
+   "isPythonObjectLost": {
+    "a": [
+     50
+    ],
+    "r": 1
+   },
+   "usePythonObject": {
+    "a": [
+     34,
+     50,
+     1390
+    ],
+    "r": 2
+   },
+   "usePythonChannel": {
+    "a": [
+     314,
+     1391
+    ],
+    "r": 1
+   },
+   "declareTopBarSearch": {
+    "a": [
+     1392,
+     1393,
+     1394
+    ],
+    "r": 2
+   },
+   "describeTopBarActions": {
+    "a": [
+     1395,
+     314
+    ],
+    "r": 1
+   },
+   "setFrameConfirm": {
+    "a": [
+     1401
+    ],
+    "r": 1
+   },
+   "notifyActionError": {
+    "a": [
+     1402,
+     50
+    ],
+    "r": 1
+   },
+   "runTopBarAction": {
+    "a": [
+     1396
+    ],
+    "r": 1
+   },
+   "declareTopBarActions": {
+    "a": [
+     1403,
+     1406
+    ],
+    "r": 2
+   },
+   "useTopBarActions": {
+    "a": [
+     1395,
+     1407
+    ],
+    "r": 1
+   },
+   "isExampleMode": {
+    "a": [],
+    "r": 0
+   },
+   "useTopBarSummary": {
+    "a": [
+     314
+    ],
+    "r": 1
+   },
+   "useTopBarSearch": {
+    "a": [
+     1392
+    ],
+    "r": 0
+   },
+   "useMenuEntryAction": {
+    "a": [
+     1409
+    ],
+    "r": 1
+   },
+   "usePeerMessage": {
+    "a": [
+     1410
+    ],
+    "r": 1
+   },
+   "usePageContext": {
+    "a": [],
+    "r": 0
+   },
+   "refreshPage": {
+    "a": [],
+    "r": 0
+   },
+   "pressTopBarPrimary": {
+    "a": [],
+    "r": 0
+   },
+   "useAsync": {
+    "a": [
+     1411,
+     1390
+    ],
+    "r": 2
+   },
+   "sameValue": {
+    "a": [
+     50,
+     50
+    ],
+    "r": 2
+   },
+   "useAlfredState": {
+    "a": [
+     314,
+     1412
+    ],
+    "r": 1
+   },
+   "announceChange": {
+    "a": [],
+    "r": 0
+   },
+   "useConversationView": {
+    "a": [],
+    "r": 0
+   },
+   "useSelection": {
+    "a": [],
+    "r": 0
+   },
+   "initPageState": {
+    "a": [
+     1416
+    ],
+    "r": 1
+   },
+   "usePageState": {
+    "a": [
+     34,
+     1417
+    ],
+    "r": 2
+   },
+   "db.query": {
+    "a": [
+     34,
+     1418
+    ],
+    "r": 1
+   },
+   "db.execute": {
+    "a": [
+     34,
+     1418
+    ],
+    "r": 1
+   },
+   "files.save": {
+    "a": [
+     1420
+    ],
+    "r": 1
+   },
+   "files.list": {
+    "a": [
+     1421
+    ],
+    "r": 0
+   },
+   "files.get": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "files.read": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "files.readText": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "files.remove": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "files.open": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "files.pick": {
+    "a": [
+     1422
+    ],
+    "r": 0
+   },
+   "files.export": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "files.dataUrl": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "history.list": {
+    "a": [
+     1423
+    ],
+    "r": 0
+   },
+   "history.revert": {
+    "a": [
+     48
+    ],
+    "r": 1
+   },
+   "events.publish": {
+    "a": [
+     34,
+     50,
+     1424
+    ],
+    "r": 1
+   },
+   "memory.note": {
+    "a": [
+     1425
+    ],
+    "r": 1
+   },
+   "memory.addFile": {
+    "a": [
+     1426
+    ],
+    "r": 1
+   },
+   "search.query": {
+    "a": [
+     34,
+     34,
+     1427
+    ],
+    "r": 2
+   },
+   "commands.run": {
+    "a": [
+     34,
+     1428,
+     1429
+    ],
+    "r": 1
+   },
+   "folders.pick": {
+    "a": [
+     1431
+    ],
+    "r": 0
+   },
+   "folders.list": {
+    "a": [],
+    "r": 0
+   },
+   "folders.get": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "folders.forget": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "folders.entries": {
+    "a": [
+     34,
+     34,
+     1432
+    ],
+    "r": 1
+   },
+   "folders.stat": {
+    "a": [
+     34,
+     34
+    ],
+    "r": 2
+   },
+   "folders.readText": {
+    "a": [
+     34,
+     34
+    ],
+    "r": 2
+   },
+   "folders.readFile": {
+    "a": [
+     34,
+     34
+    ],
+    "r": 2
+   },
+   "folders.writeText": {
+    "a": [
+     34,
+     34,
+     34
+    ],
+    "r": 3
+   },
+   "folders.writeFile": {
+    "a": [
+     34,
+     34,
+     34
+    ],
+    "r": 3
+   },
+   "folders.readJson": {
+    "a": [
+     34,
+     34
+    ],
+    "r": 2
+   },
+   "folders.writeJson": {
+    "a": [
+     34,
+     34,
+     50
+    ],
+    "r": 3
+   },
+   "folders.mkdir": {
+    "a": [
+     34,
+     34
+    ],
+    "r": 2
+   },
+   "folders.remove": {
+    "a": [
+     34,
+     34
+    ],
+    "r": 2
+   },
+   "folders.rename": {
+    "a": [
+     34,
+     34,
+     34
+    ],
+    "r": 3
+   },
+   "folders.open": {
+    "a": [
+     34,
+     34,
+     1433
+    ],
+    "r": 1
+   },
+   "folders.watch": {
+    "a": [
+     34,
+     1434
+    ],
+    "r": 2
+   },
+   "git.repositories": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "git.status": {
+    "a": [
+     34,
+     1435
+    ],
+    "r": 1
+   },
+   "git.branches": {
+    "a": [
+     34,
+     1435
+    ],
+    "r": 1
+   },
+   "git.tags": {
+    "a": [
+     34,
+     1435
+    ],
+    "r": 1
+   },
+   "git.log": {
+    "a": [
+     34,
+     1436
+    ],
+    "r": 1
+   },
+   "git.compare": {
+    "a": [
+     34,
+     1437
+    ],
+    "r": 2
+   },
+   "git.diff": {
+    "a": [
+     34,
+     1438
+    ],
+    "r": 1
+   },
+   "git.show": {
+    "a": [
+     34,
+     34,
+     34,
+     1435
+    ],
+    "r": 3
+   },
+   "git.fetch": {
+    "a": [
+     34,
+     1439
+    ],
+    "r": 1
+   },
+   "git.pull": {
+    "a": [
+     34,
+     1440
+    ],
+    "r": 1
+   },
+   "git.push": {
+    "a": [
+     34,
+     1441
+    ],
+    "r": 1
+   },
+   "git.commit": {
+    "a": [
+     34,
+     1442
+    ],
+    "r": 2
+   },
+   "git.switch": {
+    "a": [
+     34,
+     34,
+     1443
+    ],
+    "r": 2
+   },
+   "git.createTag": {
+    "a": [
+     34,
+     1444
+    ],
+    "r": 2
+   },
+   "git.clone": {
+    "a": [
+     34,
+     34,
+     34
+    ],
+    "r": 3
+   },
+   "semantic.search": {
+    "a": [
+     34,
+     34,
+     1445
+    ],
+    "r": 2
+   },
+   "semantic.status": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "jobs.start": {
+    "a": [
+     34,
+     50,
+     1446
+    ],
+    "r": 1
+   },
+   "jobs.get": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "jobs.list": {
+    "a": [
+     1447
+    ],
+    "r": 0
+   },
+   "jobs.cancel": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "jobs.resume": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "automations.trigger": {
+    "a": [
+     34,
+     50
+    ],
+    "r": 1
+   },
+   "meetings.list": {
+    "a": [],
+    "r": 0
+   },
+   "meetings.get": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "meetings.search": {
+    "a": [
+     34,
+     12
+    ],
+    "r": 1
+   },
+   "meetings.recording": {
+    "a": [],
+    "r": 0
+   },
+   "meetings.start": {
+    "a": [
+     1,
+     12,
+     471
+    ],
+    "r": 0
+   },
+   "meetings.stop": {
+    "a": [],
+    "r": 0
+   },
+   "meetings.pick": {
+    "a": [],
+    "r": 0
+   },
+   "meetings.import": {
+    "a": [
+     34,
+     1
+    ],
+    "r": 1
+   },
+   "meetings.rename": {
+    "a": [
+     34,
+     34
+    ],
+    "r": 2
+   },
+   "meetings.remove": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "meetings.diarize": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "meetings.setParticipants": {
+    "a": [
+     34,
+     955
+    ],
+    "r": 2
+   },
+   "meetings.setPeople": {
+    "a": [
+     34,
+     1428
+    ],
+    "r": 2
+   },
+   "meetings.nameSpeaker": {
+    "a": [
+     34,
+     48,
+     34,
+     269
+    ],
+    "r": 3
+   },
+   "meetings.audio": {
+    "a": [
+     34,
+     48,
+     48
+    ],
+    "r": 3
+   },
+   "meetings.voiceSample": {
+    "a": [
+     34,
+     48
+    ],
+    "r": 2
+   },
+   "meetings.voices": {
+    "a": [],
+    "r": 0
+   },
+   "meetings.forgetVoice": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "meetings.knownVoiceSample": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "meetings.renameVoice": {
+    "a": [
+     34,
+     34
+    ],
+    "r": 2
+   },
+   "meetings.setSummary": {
+    "a": [
+     34,
+     1449
+    ],
+    "r": 2
+   },
+   "meetings.export": {
+    "a": [
+     34,
+     1452
+    ],
+    "r": 2
+   },
+   "meetings.models": {
+    "a": [],
+    "r": 0
+   },
+   "meetings.saveSettings": {
+    "a": [
+     1453
+    ],
+    "r": 1
+   },
+   "meetings.downloadModel": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "meetings.downloadDiarization": {
+    "a": [],
+    "r": 0
+   },
+   "meetings.watch": {
+    "a": [
+     48,
+     48
+    ],
+    "r": 1
+   },
+   "documents.pdf": {
+    "a": [
+     1454
+    ],
+    "r": 1
+   },
+   "documents.csv": {
+    "a": [
+     1467
+    ],
+    "r": 1
+   },
+   "documents.xlsx": {
+    "a": [
+     1468
+    ],
+    "r": 1
+   },
+   "documents.docx": {
+    "a": [
+     1471
+    ],
+    "r": 1
+   },
+   "documents.pptx": {
+    "a": [
+     1472
+    ],
+    "r": 1
+   },
+   "documents.extractText": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "documents.ocr": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "vision.describe": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "vision.ask": {
+    "a": [
+     34,
+     34
+    ],
+    "r": 2
+   },
+   "vision.status": {
+    "a": [],
+    "r": 0
+   },
+   "secrets.isRef": {
+    "a": [
+     50
+    ],
+    "r": 1
+   },
+   "secrets.reveal": {
+    "a": [
+     34,
+     1476
+    ],
+    "r": 1
+   },
+   "secrets.writeEnvFile": {
+    "a": [
+     1477
+    ],
+    "r": 1
+   },
+   "channels.read": {
+    "a": [
+     34,
+     1481
+    ],
+    "r": 1
+   },
+   "channels.write": {
+    "a": [
+     34,
+     1482
+    ],
+    "r": 2
+   },
+   "channels.close": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "functions.call": {
+    "a": [
+     34,
+     50
+    ],
+    "r": 1
+   },
+   "python.create": {
+    "a": [
+     34,
+     50,
+     1483
+    ],
+    "r": 1
+   },
+   "python.run": {
+    "a": [
+     34,
+     50,
+     1484
+    ],
+    "r": 1
+   },
+   "python.start": {
+    "a": [
+     34,
+     50,
+     1483
+    ],
+    "r": 1
+   },
+   "python.channel": {
+    "a": [],
+    "r": 0
+   },
+   "python.status": {
+    "a": [],
+    "r": 0
+   },
+   "ai.oneShot": {
+    "a": [
+     1485
+    ],
+    "r": 1
+   },
+   "ai.learnedDecisions": {
+    "a": [],
+    "r": 0
+   },
+   "ai.startAgent": {
+    "a": [
+     1486
+    ],
+    "r": 1
+   },
+   "ai.sendToAgent": {
+    "a": [
+     34,
+     34
+    ],
+    "r": 2
+   },
+   "ai.watch": {
+    "a": [
+     1493
+    ],
+    "r": 1
+   },
+   "ai.cancelWatch": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "voice.speak": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "voice.stopSpeaking": {
+    "a": [],
+    "r": 0
+   },
+   "voice.startListening": {
+    "a": [],
+    "r": 0
+   },
+   "voice.stopListening": {
+    "a": [],
+    "r": 0
+   },
+   "voice.cancelListening": {
+    "a": [],
+    "r": 0
+   },
+   "views.open": {
+    "a": [
+     1494
+    ],
+    "r": 1
+   },
+   "views.close": {
+    "a": [
+     1,
+     1495
+    ],
+    "r": 0
+   },
+   "shell.notify": {
+    "a": [
+     1496
+    ],
+    "r": 1
+   },
+   "shell.navigate": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "shell.openWindow": {
+    "a": [
+     1,
+     1502
+    ],
+    "r": 0
+   },
+   "shell.setPanelVisible": {
+    "a": [
+     269
+    ],
+    "r": 1
+   },
+   "shell.publish": {
+    "a": [
+     50
+    ],
+    "r": 1
+   },
+   "shell.openExternal": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "shell.send": {
+    "a": [
+     50
+    ],
+    "r": 1
+   },
+   "matchesSearch": {
+    "a": [
+     1503,
+     1390
+    ],
+    "r": 2
+   },
+   "searchTerms": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "badge.set": {
+    "a": [
+     48,
+     1504
+    ],
+    "r": 1
+   },
+   "badge.increment": {
+    "a": [
+     48,
+     1504
+    ],
+    "r": 0
+   },
+   "badge.clear": {
+    "a": [
+     1504
+    ],
+    "r": 0
+   },
+   "menu.setZone": {
+    "a": [
+     1505,
+     1507
+    ],
+    "r": 1
+   },
+   "menu.setEntries": {
+    "a": [
+     1508,
+     1507
+    ],
+    "r": 1
+   },
+   "menu.updateEntry": {
+    "a": [
+     34,
+     1514,
+     1507
+    ],
+    "r": 2
+   },
+   "menu.removeEntry": {
+    "a": [
+     34,
+     1507
+    ],
+    "r": 1
+   },
+   "menu.clear": {
+    "a": [
+     1507
+    ],
+    "r": 0
+   },
+   "menu.addSection": {
+    "a": [
+     1515
+    ],
+    "r": 1
+   },
+   "menu.removeSection": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "menu.listSections": {
+    "a": [],
+    "r": 0
+   },
+   "states.get": {
+    "a": [
+     34,
+     1516
+    ],
+    "r": 1
+   },
+   "states.subscribe": {
+    "a": [
+     34,
+     1517
+    ],
+    "r": 1
+   },
+   "states.unsubscribe": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "states.publish": {
+    "a": [
+     34,
+     50,
+     1516
+    ],
+    "r": 2
+   },
+   "conversation.send": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "loadOffice": {
+    "a": [],
+    "r": 0
+   },
+   "loadPdf": {
+    "a": [],
+    "r": 0
+   },
+   "loadTerminal": {
+    "a": [],
+    "r": 0
+   },
+   "agents.create": {
+    "a": [
+     1531,
+     1532
+    ],
+    "r": 1
+   },
+   "agents.list": {
+    "a": [
+     1533
+    ],
+    "r": 0
+   },
+   "agents.open": {
+    "a": [
+     34
+    ],
+    "r": 1
+   },
+   "agents.onChange": {
+    "a": [
+     1534
+    ],
+    "r": 1
+   },
+   "useAgentConversations": {
+    "a": [],
+    "r": 0
+   },
+   "useDocumentConversation": {
+    "a": [
+     1524,
+     1531
+    ],
+    "r": 2
+   }
+  }
+ },
+ "objets": {
+  "db": [
+   "query",
+   "execute"
+  ],
+  "files": [
+   "save",
+   "list",
+   "get",
+   "read",
+   "readText",
+   "remove",
+   "open",
+   "pick",
+   "export",
+   "dataUrl"
+  ],
+  "history": [
+   "list",
+   "revert"
+  ],
+  "events": [
+   "publish"
+  ],
+  "memory": [
+   "note",
+   "addFile"
+  ],
+  "search": [
+   "query"
+  ],
+  "commands": [
+   "run"
+  ],
+  "folders": [
+   "pick",
+   "list",
+   "get",
+   "forget",
+   "entries",
+   "stat",
+   "readText",
+   "readFile",
+   "writeText",
+   "writeFile",
+   "readJson",
+   "writeJson",
+   "mkdir",
+   "remove",
+   "rename",
+   "open",
+   "watch"
+  ],
+  "git": [
+   "repositories",
+   "status",
+   "branches",
+   "tags",
+   "log",
+   "compare",
+   "diff",
+   "show",
+   "fetch",
+   "pull",
+   "push",
+   "commit",
+   "switch",
+   "createTag",
+   "clone"
+  ],
+  "semantic": [
+   "search",
+   "status"
+  ],
+  "jobs": [
+   "start",
+   "get",
+   "list",
+   "cancel",
+   "resume"
+  ],
+  "automations": [
+   "trigger"
+  ],
+  "meetings": [
+   "list",
+   "get",
+   "search",
+   "recording",
+   "start",
+   "stop",
+   "pick",
+   "import",
+   "rename",
+   "remove",
+   "diarize",
+   "setParticipants",
+   "setPeople",
+   "nameSpeaker",
+   "audio",
+   "voiceSample",
+   "voices",
+   "forgetVoice",
+   "knownVoiceSample",
+   "renameVoice",
+   "setSummary",
+   "export",
+   "models",
+   "saveSettings",
+   "downloadModel",
+   "downloadDiarization",
+   "watch"
+  ],
+  "documents": [
+   "pdf",
+   "csv",
+   "xlsx",
+   "docx",
+   "pptx",
+   "extractText",
+   "ocr"
+  ],
+  "vision": [
+   "describe",
+   "ask",
+   "status"
+  ],
+  "secrets": [
+   "isRef",
+   "reveal",
+   "writeEnvFile"
+  ],
+  "channels": [
+   "read",
+   "write",
+   "close"
+  ],
+  "functions": [
+   "call"
+  ],
+  "python": [
+   "create",
+   "run",
+   "start",
+   "channel",
+   "status"
+  ],
+  "ai": [
+   "oneShot",
+   "decide",
+   "learnedDecisions",
+   "startAgent",
+   "sendToAgent",
+   "watch",
+   "cancelWatch"
+  ],
+  "voice": [
+   "speak",
+   "stopSpeaking",
+   "startListening",
+   "stopListening",
+   "cancelListening"
+  ],
+  "views": [
+   "open",
+   "close"
+  ],
+  "shell": [
+   "notify",
+   "navigate",
+   "openWindow",
+   "setPanelVisible",
+   "publish",
+   "openExternal",
+   "send"
+  ],
+  "badge": [
+   "set",
+   "increment",
+   "clear"
+  ],
+  "menu": [
+   "setZone",
+   "setEntries",
+   "updateEntry",
+   "removeEntry",
+   "clear",
+   "addSection",
+   "removeSection",
+   "listSections"
+  ],
+  "states": [
+   "get",
+   "subscribe",
+   "unsubscribe",
+   "publish"
+  ],
+  "conversation": [
+   "send"
+  ],
+  "agents": [
+   "create",
+   "list",
+   "open",
+   "onChange"
+  ]
+ },
+ "formes": [
+{"o":[{"f":{"accent":1,"color":2,"density":3,"platform":4,"isFullscreen":5,"windowControls":6,"storageKey":1,"locale":10,"messages":11,"textScale":12,"notifications":13,"theme":33,"children":46}}]},
+{"p":"s"},
+{"v":["neutral","tinted"]},
+{"v":["desktop","web"]},
+{"v":["macos","web","windows"]},
+{"p":"b"},
+{"o":[{"f":{"onMinimize":7,"onToggleMaximize":8,"onClose":9,"isMaximized":5},"r":["onMinimize","onToggleMaximize","onClose"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"v":["de","en","es","fr","it"]},
+{"x":1},
+{"p":"n"},
+{"o":[{"f":{"notify":14,"dismiss":15,"remove":16,"clear":17,"markAllRead":18,"getItems":19,"subscribe":20,"runAction":21,"toastQueue":22},"r":["notify","dismiss","remove","clear","markAllRead","getItems","subscribe","runAction","toastQueue"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"#private":23,"isHeld":24,"runs":25,"watch":26,"hold":27,"mounted":28,"restart":29,"close":30,"pauseAll":31,"resumeAll":32},"r":["#private","isHeld","runs","watch","hold","mounted","restart","close","pauseAll","resumeAll"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"name":34,"label":1,"light":35,"dark":35,"fonts":36,"signature":37,"typography":43,"icons":44},"r":["name"]}]},
+{"p":"s"},
+{"x":1},
+{"o":[{"f":{"sans":1,"mono":1}}]},
+{"o":[{"f":{"navIndicator":38,"tabs":39,"tableHeader":40,"buttonSecondary":41,"focusRing":42}}]},
+{"v":["bar","fill"]},
+{"v":["pill","underline"]},
+{"v":["plain","tinted"]},
+{"v":["fill","outline"]},
+{"v":["thick","thin"]},
+{"o":[{"f":{"headingWeight":1}}]},
+{"o":[{"f":{"viewBox":34,"paths":45},"r":["viewBox","paths"]}]},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"name":34,"label":1,"light":35,"dark":35,"fonts":36,"signature":37,"typography":43,"icons":44},"r":["name"]}]},
+{"p":"n"},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"value":47,"onChange":53,"previewMode":54,"defaultPreviewMode":54,"onPreviewModeChange":55,"themes":56},"r":["value","onChange"]}]},
+{"x":1},
+{"v":["dark","light"]},
+{"x":1},
+{"a":47},
+{"o":[{"f":{"keyShift":34,"keyBackspace":34,"keyDelete":34,"keyEnter":34,"expandSidebar":34,"collapseSidebar":34,"back":34,"forward":34,"detailPanel":34,"detail":34,"closeDetail":34,"detailWidth":34,"sidebarWidth":34,"pageSettings":58,"expandDetail":34,"more":34,"showZone":59,"resizeZone":60,"newTab":34,"closeZone":61,"minimizeWindow":34,"maximizeWindow":34,"restoreWindow":34,"closeWindow":34,"search":34,"mainNavigation":34,"expandItem":62,"collapseItem":63,"childCount":64,"unreadCount":65,"unread":34,"toDo":34,"succeeded":34,"conversation":34,"showMoreCount":66,"showLess":34,"actionsOn":67,"account":34,"footerNavigation":34,"workspaces":34,"workspaceLabel":34,"workspaceSwitch":68,"settings":34,"opensInBrowser":34,"readOnly":34,"activity":34,"viewsOf":69,"closeView":70,"allViews":34,"currentView":71,"detailEmpty":34,"detailLoadErrorTitle":34,"detailLoadErrorText":34,"detailNotUpdated":34,"detailNotFoundTitle":34,"detailNotFoundText":34,"detailSectionEmpty":34,"selectAll":34,"columnWidth":72,"rowActions":34,"rowAction":73,"moreActionsFor":74,"groupCount":75,"gridCopy":34,"gridCut":34,"gridPaste":34,"gridClear":34,"gridSkipped":76,"gridNotSaved":34,"gridNumberExpected":34,"gridPasteKeyboard":34,"gridLoadingChildren":34,"gridTrue":34,"gridFalse":34,"diagramLabel":34,"copySource":34,"sourceCopied":34,"enlargeDiagram":34,"diagramError":34,"diagramLoading":34,"commandPalette":34,"commandPlaceholder":34,"recentCommands":34,"searchFailed":34,"autosaveInvalid":34,"autosaveFailed":34,"draftFound":34,"draftRestore":34,"draftDelete":34,"collapseAll":34,"expandAll":34,"filterMenu":34,"filterPlaceholder":34,"showValue":34,"hideValue":34,"showMore":34,"countOf":77,"loadingResults":34,"retry":34,"viewUnavailable":34,"viewUnavailableHint":34,"technicalDetails":34,"notUpdated":34,"lastUpdated":78,"loadErrorTitle":34,"loadErrorText":34,"noResultsFor":34,"noResultsHint":34,"clearSearch":34,"searchIn":79,"searchCriteria":34,"removeCriterion":80,"moreCriteria":81,"searching":34,"searchingRow":34,"suggestions":34,"searchFor":82,"elements":34,"suggestionsUnavailable":34,"noElements":34,"clearAll":34,"loading":34,"codeSample":34,"progressOf":83,"backTo":84,"refreshing":34,"diagramEmpty":34,"diagramActions":34,"diagramFit":34,"diagramEditNode":34,"diagramEditEdge":34,"diagramConnectHint":34,"chartDataTable":85,"chartNoData":34,"pageLoadErrorTitle":34,"pageLoadErrorText":34,"sectionLoadError":34,"notFoundTitle":34,"moreActions":34,"confirmQuestion":86,"notifications":34,"notificationsUnread":87,"notificationTimes":88,"closeNotification":34,"removeNotification":34,"noNotifications":34,"unreadNotification":34,"noNotificationsHint":34,"today":34,"yesterday":34,"toneSuccess":34,"toneInfo":34,"toneWarning":34,"toneDanger":34,"closeNotificationCenter":34,"close":34,"cancel":34,"actionFailed":34,"optional":34,"requiredField":34,"requiredChoice":34,"requiredCheckbox":34,"requiredGroup":34,"invalidEmail":34,"invalidUrl":34,"invalidValue":34,"choose":34,"charCount":89,"requiredText":90,"requiredPick":91,"requiredTick":92,"charsOver":93,"charsLeft":94,"tooLong":95,"errorSummary":96,"showChoices":34,"chosenItems":97,"removeItem":98,"addValue":99,"typeMoreChars":100,"resultsUnavailable":34,"noResults":34,"moreResults":101,"locale":34,"yes":34,"no":34,"justNow":34,"emptyValue":34,"itemCount":102,"rangeOf":103,"shownOf":104,"pagination":34,"previousPage":34,"nextPage":34,"selectedCount":105,"clearSelection":34,"unsavedChanges":34,"saving":34,"saved":34,"saveFailed":34,"fixErrors":34,"discardTitle":34,"discardMessage":34,"discard":34,"invalidNumber":34,"numberTooSmall":106,"numberTooLarge":107,"settingsSections":34,"settingsSearchScope":34,"noSettingsFound":34,"backToSections":34,"settingsAdvanced":34,"settingNotSaved":34,"settingsProgress":108,"settingsStepDone":34,"settingsStepCurrent":34,"settingsStepTodo":34,"settingsStepOptional":34,"shortcutNone":34,"shortcutRecording":34,"shortcutHint":34,"shortcutNeedsModifier":109,"shortcutNeedsGlobalModifier":110,"shortcutUsedBy":111,"shortcutReset":112,"shortcutChange":113,"settingsLoadError":34,"settingsLoadErrorText":34,"loadingSettings":34,"childrenLoadFailed":34,"noItems":34,"expand":34,"collapse":34,"moveItem":114,"aboutItem":115,"eventTimelineLoading":116,"eventTimelineError":117,"hueName":118,"terminalDescription":34,"terminalReadOnlyDescription":34,"terminalOpening":34,"terminalConnecting":34,"terminalOpen":34,"terminalClosed":119,"terminalError":120,"terminalUnavailable":121,"terminalLeave":34,"terminalSize":34,"terminalReadOnly":34,"selectionCopied":34,"copyFailed":34,"logTools":34,"logLevel":122,"levelAll":34,"levelWarning":34,"levelError":34,"levelAllLines":34,"levelWarnings":34,"levelErrors":34,"logSearch":34,"matchOf":123,"noMatchingLine":34,"previousMatch":34,"nextMatch":34,"followEnd":34,"wrapLines":34,"showTimestamps":34,"errorList":34,"sidePanel":34,"copyLog":34,"copySelection":34,"copied":34,"lineCount":124,"droppedLines":125,"errorCount":126,"warningCount":127,"logLive":34,"logEnded":34,"followPaused":128,"backToEnd":34,"loadingLog":34,"waitingLines":34,"emptyLog":34,"noLineAtLevel":34,"logErrors":34,"errorsTitle":129,"lineNumber":130,"noErrors":34,"errorListLimit":131,"lineCut":34,"diffToolbar":34,"diffSideBySide":34,"diffShowUnchanged":34,"diffPrevious":34,"diffNext":34,"diffKeysHint":34,"diffAddedLine":34,"diffRemovedLine":34,"diffStat":132,"diffChanges":133,"diffNone":34,"diffNoneText":34,"diffBinary":34,"diffBinaryNotice":34,"diffEolNotice":134,"diffNoEol":34,"diffTruncated":34,"diffUnchanged":135,"diffShowLines":136,"diffUnchangedFrom":137,"diffChangeAt":138,"diffLines":139,"diffFile":34,"diffFileAdded":34,"diffFileDeleted":34,"diffFileRenamed":34,"documentToolbar":34,"pageOf":140,"pageNumber":141,"documentPages":142,"zoomIn":34,"zoomOut":34,"fitWidth":34,"fitPage":34,"pageTools":34,"zoomPercent":143,"download":34,"readingDocument":34,"documentUnreadable":34,"documentReadFailed":34,"pdfPassword":34,"pdfInvalid":34,"pdfUnavailable":34,"officeUnavailable":34,"officeInvalid":34,"slideOf":144,"documentSlides":145,"sheetList":34,"sheetTruncated":146,"unsupportedFormat":34,"unsupportedFormatText":147,"unknownFormat":34,"imagesHidden":148,"showImages":34,"editValue":149,"stepDone":34,"stepError":34,"formSteps":34,"recapStep":34,"edit":34,"copyBlock":34,"blockCopied":34,"table":34,"taskDone":34,"taskTodo":34,"image":34,"formatting":34,"heading":150,"bold":34,"italic":34,"inlineCode":34,"link":34,"bulletList":34,"orderedList":34,"quote":34,"preview":34,"nothingToPreview":34,"imageUploading":151,"imageNotAdded":152,"linkTextPlaceholder":34,"linkUrlPlaceholder":34,"loginTitle":34,"loginIdentifier":34,"loginPassword":34,"loginShowPassword":34,"loginRemember":34,"loginForgot":34,"loginSubmit":34,"loginOr":34,"loginFailed":34,"loginIdentifierMissing":34,"loginPasswordMissing":34,"loginProviders":34,"selectAllMatching":153,"allSelectedCount":154,"clearAllSelection":34,"columns":34,"sort":34,"sortAscending":34,"sortDescending":34,"rowsPerPage":34,"pageOfPages":155,"modified":34,"skipToContent":34,"forbiddenList":34,"forbiddenItem":34,"forbiddenText":34,"requestAccess":34,"openCalendar":34,"previousMonth":34,"nextMonth":34,"previousYear":34,"nextYear":34,"pickMonthYear":156,"backToDays":157,"datePresets":34,"dateTooEarly":158,"dateTooLate":159,"dateUnavailable":34,"dateRangeReversed":34,"increase":34,"decrease":34,"numberRange":160,"numberMin":161,"numberMax":162,"numberStep":163,"closeAlert":34,"fileDropHere":164,"fileChoose":165,"fileHint":166,"fileKind":167,"fileTypeRejected":168,"fileTooLarge":169,"fileOnlyOne":34,"fileList":34,"filesRejected":34,"fileStatusPending":34,"fileStatusUploading":170,"fileStatusDone":34,"fileStatusError":34,"fileUploadingName":171,"fileAnnounce":172,"retryFile":173,"cardDeltaTone":174,"splitMoreOptions":175,"sliderMinimum":34,"sliderMaximum":34,"colorHex":34,"colorName":176,"colorLowContrast":177,"codeProgress":178,"codeIncomplete":179,"usageContext":34,"usagePanel":34,"usageSeeAll":34,"usageResetsAt":180,"usageLevel":181,"usageValueText":182,"usageRingName":183,"keyEscape":34,"composerMessage":34,"composerAdd":34,"composerAttachFiles":34,"composerSend":34,"composerSendNow":34,"composerResume":34,"composerStop":34,"composerQueueHint":184,"composerDropHere":34,"composerListening":34,"mentionSearching":34,"mentionEmpty":34,"mentionError":34,"mentionSuggestions":185,"queueLabel":186,"queueMoved":187,"sectionMove":188,"sectionMoved":189,"dragHandleHint":34,"dragLifted":34,"dragDropped":34,"dragCancelled":34,"renameItem":190,"renameField":191,"queueWaiting":34,"queueEdit":192,"queueRemove":193,"queueSendNow":194,"queueCardHint":34,"queueCardEditHint":34,"attachmentList":34,"attachmentPastedText":195,"attachmentTextSummary":196,"attachmentView":197,"attachmentContent":198,"attachmentPending":199,"attachmentError":200,"imageEnlarge":201,"imageLoading":202,"imageUnavailable":34,"imageRetry":203,"imagePrevious":34,"artifactPrevious":34,"artifactNext":34,"artifactPosition":204,"artifactFirst":34,"artifactLast":34,"artifactFullscreen":34,"artifactExitFullscreen":34,"artifactUpdating":34,"imageNext":34,"imagePosition":205,"imageMore":206,"imageMoreLabel":207,"transcriptLabel":34,"transcriptNewMessages":34,"transcriptMarks":34,"transcriptToBottom":34,"chatPageDropHere":34,"sourcesLabel":34,"sourceName":208,"suggestionsLabel":34,"listPageDropHere":34,"pageDropHere":34,"messageYou":34,"messageAssistant":34,"messageActions":34,"messageCopy":34,"messageCopied":34,"messageQuote":34,"messageRetry":34,"messageFork":34,"messageEdit":34,"messageEditCancel":34,"messageEditSend":34,"messageSendNow":34,"messageRemove":34,"activityRunning":34,"activityDone":34,"activityFailed":34,"activityStopped":34,"activityFailures":209,"activityOutput":34,"activityWritten":34,"activityChecks":210,"activityDetail":211,"activityToggle":212,"activityAttachments":213,"activityGroup":214,"workDuration":215,"workThinking":34,"workTool":216,"workWriting":34,"workApproval":34,"workWorking":34,"workSince":217,"workSummary":218,"agentOpen":34,"agentNatureInfo":34,"agentNatureTask":34,"agentOpenNamed":219,"agentNatureQuestion":34,"agentNatureAnswer":34,"agentNatureDecision":34,"agentMessageTo":34,"agentReplyLabel":220,"agentReplyPlaceholder":34,"agentReply":34,"agentExchange":34,"agentExchangeAnd":34,"agentExchangeCount":221,"agentExchangeStop":222,"agentReportFrom":34,"agentReportSuccess":34,"agentReportPartial":34,"agentReportFailed":34,"agentReportStopped":34,"agentReportTools":223,"agentReportQuestions":34,"agentReportDeliveries":34,"agentReportCommit":34,"agentReportPullRequest":34,"agentReportArtifacts":34,"agentReportResume":34,"agentReportBatch":224,"tasksLabel":34,"tasksEmpty":34,"taskStop":225,"taskFailed":34,"taskStopped":34,"tasksFinished":226,"tasksFailed":227,"activityRun":228,"activityEmpty":34,"activityList":34,"activityFiles":34,"activitySeeAll":34,"profileMission":34,"profileColor":34,"profileHour":229,"profileAdd":34,"profileAddRule":34,"profileRule":230,"choiceQuestion":34,"choicePermission":34,"choiceOptions":34,"choiceOther":34,"choiceReply":34,"choiceAnswer":34,"choiceSend":34,"choiceCancel":34,"floatingListening":34,"floatingBody":34,"floatingSpeaking":34,"floatingThinking":34,"floatingMessage":34,"floatingUndo":34,"floatingUndoCountdown":231,"floatingPending":232,"floatingItems":34,"floatingChoices":34,"floatingClose":34,"floatingAgents":34,"floatingAnswerTarget":233,"floatingAgentWorks":234,"floatingAgentFailed":235,"floatingTasksOf":236,"floatingTaskRunning":34,"floatingTaskWaiting":34,"floatingNoTask":34,"floatingOpenAgent":237,"floatingActivityElapsed":238,"companionOpen":34,"markSource":239,"overlaySources":34,"overlaySourcesLine":240,"planStep":241,"planSteps":34,"planPending":34,"planRunning":34,"planDone":34,"planPaused":34,"planResume":34,"languageLabel":34,"textScaleLabel":34,"themeLabel":34,"themeEditor":34,"themeStartFrom":34,"themeName":34,"themePreviewMode":34,"themeLight":34,"themeDark":34,"themeColors":34,"themeAccent":34,"themeSurface":34,"themeSurfaceSide":34,"themeSideBg":34,"themeSideFg":34,"themeShape":34,"themeFont":34,"themeFontSystem":34,"themeFontMono":34,"themeHeadingWeight":34,"themeWeightMedium":34,"themeWeightSemibold":34,"themeWeightBold":34,"themeSignature":34,"themeTabs":34,"themeTabsPill":34,"themeTabsUnderline":34,"themeNavIndicator":34,"themeNavFill":34,"themeNavBar":34,"themeTableHeader":34,"themeTablePlain":34,"themeTableTinted":34,"themeButtonSecondary":34,"themeButtonFill":34,"themeButtonOutline":34,"themeFocusRing":34,"themeFocusThin":34,"themeFocusThick":34,"themePreview":34,"themeSampleTitle":34,"themeSampleText":34,"themeSampleNav":242,"themeSampleTabs":243,"themeSampleColumns":244,"themeSampleRows":245,"themeSampleStatus":34,"themeSamplePrimary":34,"themeSampleSecondary":34,"themeSampleLink":34,"themeSavable":34,"themeNotSavable":246,"themeAccentInvalid":34,"themeAccentWhiteText":247,"themeAccentDarkText":248,"themeAccentDarkFg":249,"themeParseNotObject":34,"themeParseNoName":34,"themeParseUnknown":250,"themeParseRejected":251,"themePresetNames":252,"statusTileSuccess":34,"statusTileWarning":34,"statusTileDanger":34,"statusTileNeutral":34,"statusTileState":253,"statusTileNoEnvironment":34},"r":["keyShift","keyBackspace","keyDelete","keyEnter","expandSidebar","collapseSidebar","back","forward","detailPanel","detail","closeDetail","detailWidth","sidebarWidth","pageSettings","expandDetail","more","showZone","resizeZone","newTab","closeZone","minimizeWindow","maximizeWindow","restoreWindow","closeWindow","search","mainNavigation","expandItem","collapseItem","childCount","unreadCount","unread","toDo","succeeded","conversation","showMoreCount","showLess","actionsOn","account","footerNavigation","workspaces","workspaceLabel","workspaceSwitch","settings","opensInBrowser","readOnly","activity","viewsOf","closeView","allViews","currentView","detailEmpty","detailLoadErrorTitle","detailLoadErrorText","detailNotUpdated","detailNotFoundTitle","detailNotFoundText","detailSectionEmpty","selectAll","columnWidth","rowActions","rowAction","moreActionsFor","groupCount","gridCopy","gridCut","gridPaste","gridClear","gridSkipped","gridNotSaved","gridNumberExpected","gridPasteKeyboard","gridLoadingChildren","gridTrue","gridFalse","diagramLabel","copySource","sourceCopied","enlargeDiagram","diagramError","diagramLoading","commandPalette","commandPlaceholder","recentCommands","searchFailed","autosaveInvalid","autosaveFailed","draftFound","draftRestore","draftDelete","collapseAll","expandAll","filterMenu","filterPlaceholder","showValue","hideValue","showMore","countOf","loadingResults","retry","viewUnavailable","viewUnavailableHint","technicalDetails","notUpdated","lastUpdated","loadErrorTitle","loadErrorText","noResultsFor","noResultsHint","clearSearch","searchIn","searchCriteria","removeCriterion","moreCriteria","searching","searchingRow","suggestions","searchFor","elements","suggestionsUnavailable","noElements","clearAll","loading","codeSample","progressOf","backTo","refreshing","diagramEmpty","diagramActions","diagramFit","diagramEditNode","diagramEditEdge","diagramConnectHint","chartDataTable","chartNoData","pageLoadErrorTitle","pageLoadErrorText","sectionLoadError","notFoundTitle","moreActions","confirmQuestion","notifications","notificationsUnread","notificationTimes","closeNotification","removeNotification","noNotifications","unreadNotification","noNotificationsHint","today","yesterday","toneSuccess","toneInfo","toneWarning","toneDanger","closeNotificationCenter","close","cancel","actionFailed","optional","requiredField","requiredChoice","requiredCheckbox","requiredGroup","invalidEmail","invalidUrl","invalidValue","choose","charCount","requiredText","requiredPick","requiredTick","charsOver","charsLeft","tooLong","errorSummary","showChoices","chosenItems","removeItem","addValue","typeMoreChars","resultsUnavailable","noResults","moreResults","locale","yes","no","justNow","emptyValue","itemCount","rangeOf","shownOf","pagination","previousPage","nextPage","selectedCount","clearSelection","unsavedChanges","saving","saved","saveFailed","fixErrors","discardTitle","discardMessage","discard","invalidNumber","numberTooSmall","numberTooLarge","settingsSections","settingsSearchScope","noSettingsFound","backToSections","settingsAdvanced","settingNotSaved","settingsProgress","settingsStepDone","settingsStepCurrent","settingsStepTodo","settingsStepOptional","shortcutNone","shortcutRecording","shortcutHint","shortcutNeedsModifier","shortcutNeedsGlobalModifier","shortcutUsedBy","shortcutReset","shortcutChange","settingsLoadError","settingsLoadErrorText","loadingSettings","childrenLoadFailed","noItems","expand","collapse","moveItem","aboutItem","eventTimelineLoading","eventTimelineError","hueName","terminalDescription","terminalReadOnlyDescription","terminalOpening","terminalConnecting","terminalOpen","terminalClosed","terminalError","terminalUnavailable","terminalLeave","terminalSize","terminalReadOnly","selectionCopied","copyFailed","logTools","logLevel","levelAll","levelWarning","levelError","levelAllLines","levelWarnings","levelErrors","logSearch","matchOf","noMatchingLine","previousMatch","nextMatch","followEnd","wrapLines","showTimestamps","errorList","sidePanel","copyLog","copySelection","copied","lineCount","droppedLines","errorCount","warningCount","logLive","logEnded","followPaused","backToEnd","loadingLog","waitingLines","emptyLog","noLineAtLevel","logErrors","errorsTitle","lineNumber","noErrors","errorListLimit","lineCut","diffToolbar","diffSideBySide","diffShowUnchanged","diffPrevious","diffNext","diffKeysHint","diffAddedLine","diffRemovedLine","diffStat","diffChanges","diffNone","diffNoneText","diffBinary","diffBinaryNotice","diffEolNotice","diffNoEol","diffTruncated","diffUnchanged","diffShowLines","diffUnchangedFrom","diffChangeAt","diffLines","diffFile","diffFileAdded","diffFileDeleted","diffFileRenamed","documentToolbar","pageOf","pageNumber","documentPages","zoomIn","zoomOut","fitWidth","fitPage","pageTools","zoomPercent","download","readingDocument","documentUnreadable","documentReadFailed","pdfPassword","pdfInvalid","pdfUnavailable","officeUnavailable","officeInvalid","slideOf","documentSlides","sheetList","sheetTruncated","unsupportedFormat","unsupportedFormatText","unknownFormat","imagesHidden","showImages","editValue","stepDone","stepError","formSteps","recapStep","edit","copyBlock","blockCopied","table","taskDone","taskTodo","image","formatting","heading","bold","italic","inlineCode","link","bulletList","orderedList","quote","preview","nothingToPreview","imageUploading","imageNotAdded","linkTextPlaceholder","linkUrlPlaceholder","loginTitle","loginIdentifier","loginPassword","loginShowPassword","loginRemember","loginForgot","loginSubmit","loginOr","loginFailed","loginIdentifierMissing","loginPasswordMissing","loginProviders","selectAllMatching","allSelectedCount","clearAllSelection","columns","sort","sortAscending","sortDescending","rowsPerPage","pageOfPages","modified","skipToContent","forbiddenList","forbiddenItem","forbiddenText","requestAccess","openCalendar","previousMonth","nextMonth","previousYear","nextYear","pickMonthYear","backToDays","datePresets","dateTooEarly","dateTooLate","dateUnavailable","dateRangeReversed","increase","decrease","numberRange","numberMin","numberMax","numberStep","closeAlert","fileDropHere","fileChoose","fileHint","fileKind","fileTypeRejected","fileTooLarge","fileOnlyOne","fileList","filesRejected","fileStatusPending","fileStatusUploading","fileStatusDone","fileStatusError","fileUploadingName","fileAnnounce","retryFile","cardDeltaTone","splitMoreOptions","sliderMinimum","sliderMaximum","colorHex","colorName","colorLowContrast","codeProgress","codeIncomplete","usageContext","usagePanel","usageSeeAll","usageResetsAt","usageLevel","usageValueText","usageRingName","keyEscape","composerMessage","composerAdd","composerAttachFiles","composerSend","composerSendNow","composerResume","composerStop","composerQueueHint","composerDropHere","composerListening","mentionSearching","mentionEmpty","mentionError","mentionSuggestions","queueLabel","queueMoved","sectionMove","sectionMoved","dragHandleHint","dragLifted","dragDropped","dragCancelled","renameItem","renameField","queueWaiting","queueEdit","queueRemove","queueSendNow","queueCardHint","queueCardEditHint","attachmentList","attachmentPastedText","attachmentTextSummary","attachmentView","attachmentContent","attachmentPending","attachmentError","imageEnlarge","imageLoading","imageUnavailable","imageRetry","imagePrevious","artifactPrevious","artifactNext","artifactPosition","artifactFirst","artifactLast","artifactFullscreen","artifactExitFullscreen","artifactUpdating","imageNext","imagePosition","imageMore","imageMoreLabel","transcriptLabel","transcriptNewMessages","transcriptMarks","transcriptToBottom","chatPageDropHere","sourcesLabel","sourceName","suggestionsLabel","listPageDropHere","pageDropHere","messageYou","messageAssistant","messageActions","messageCopy","messageCopied","messageQuote","messageRetry","messageFork","messageEdit","messageEditCancel","messageEditSend","messageSendNow","messageRemove","activityRunning","activityDone","activityFailed","activityStopped","activityFailures","activityOutput","activityWritten","activityChecks","activityDetail","activityToggle","activityAttachments","activityGroup","workDuration","workThinking","workTool","workWriting","workApproval","workWorking","workSince","workSummary","agentOpen","agentNatureInfo","agentNatureTask","agentOpenNamed","agentNatureQuestion","agentNatureAnswer","agentNatureDecision","agentMessageTo","agentReplyLabel","agentReplyPlaceholder","agentReply","agentExchange","agentExchangeAnd","agentExchangeCount","agentExchangeStop","agentReportFrom","agentReportSuccess","agentReportPartial","agentReportFailed","agentReportStopped","agentReportTools","agentReportQuestions","agentReportDeliveries","agentReportCommit","agentReportPullRequest","agentReportArtifacts","agentReportResume","agentReportBatch","tasksLabel","tasksEmpty","taskStop","taskFailed","taskStopped","tasksFinished","tasksFailed","activityRun","activityEmpty","activityList","activityFiles","activitySeeAll","profileMission","profileColor","profileHour","profileAdd","profileAddRule","profileRule","choiceQuestion","choicePermission","choiceOptions","choiceOther","choiceReply","choiceAnswer","choiceSend","choiceCancel","floatingListening","floatingBody","floatingSpeaking","floatingThinking","floatingMessage","floatingUndo","floatingUndoCountdown","floatingPending","floatingItems","floatingChoices","floatingClose","floatingAgents","floatingAnswerTarget","floatingAgentWorks","floatingAgentFailed","floatingTasksOf","floatingTaskRunning","floatingTaskWaiting","floatingNoTask","floatingOpenAgent","floatingActivityElapsed","companionOpen","markSource","overlaySources","overlaySourcesLine","planStep","planSteps","planPending","planRunning","planDone","planPaused","planResume","languageLabel","textScaleLabel","themeLabel","themeEditor","themeStartFrom","themeName","themePreviewMode","themeLight","themeDark","themeColors","themeAccent","themeSurface","themeSurfaceSide","themeSideBg","themeSideFg","themeShape","themeFont","themeFontSystem","themeFontMono","themeHeadingWeight","themeWeightMedium","themeWeightSemibold","themeWeightBold","themeSignature","themeTabs","themeTabsPill","themeTabsUnderline","themeNavIndicator","themeNavFill","themeNavBar","themeTableHeader","themeTablePlain","themeTableTinted","themeButtonSecondary","themeButtonFill","themeButtonOutline","themeFocusRing","themeFocusThin","themeFocusThick","themePreview","themeSampleTitle","themeSampleText","themeSampleNav","themeSampleTabs","themeSampleColumns","themeSampleRows","themeSampleStatus","themeSamplePrimary","themeSampleSecondary","themeSampleLink","themeSavable","themeNotSavable","themeAccentInvalid","themeAccentWhiteText","themeAccentDarkText","themeAccentDarkFg","themeParseNotObject","themeParseNoName","themeParseUnknown","themeParseRejected","themePresetNames","statusTileSuccess","statusTileWarning","statusTileDanger","statusTileNeutral","statusTileState","statusTileNoEnvironment"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"neutre":34,"contraste-eleve":34,"ardoise":34,"sable":34,"foret":34},"r":["neutre","contraste-eleve","ardoise","sable","foret"]}]},
+{"x":1},
+{"v":["dark","light"]},
+{"o":[{"f":{"content":34,"placement":256,"shortcut":1,"description":1,"children":257},"r":["content","children"]}]},
+{"v":["bottom","end","start","top"]},
+{"x":1},
+{"o":[{"f":{"children":34,"variant":259,"size":260,"icon":46,"onPress":261,"isPending":5,"isDisabled":5,"disabledReason":1,"type":262,"form":1,"aria-label":1,"autoFocus":5,"buttonRef":263},"r":["children"]}]},
+{"v":["danger","primary","secondary","subtle"]},
+{"v":["md","sm"]},
+{"x":1},
+{"v":["button","reset","submit"]},
+{"x":1},
+{"o":[{"f":{"icon":46,"label":34,"shortcut":1,"onPress":265,"isDisabled":5,"disabledReason":1,"isPending":5,"isSelected":5,"onChange":266,"tooltipPlacement":256,"buttonRef":263,"activity":267,"level":12},"r":["label"]}]},
+{"x":1},
+{"x":1},
+{"v":["playing","recording"]},
+{"o":[{"f":{"isOpen":269,"onOpenChange":270,"title":34,"description":46,"status":271,"actions":273,"onActionError":279,"onActionDone":280,"children":46,"footer":46,"size":281,"isBusy":5,"returnFocusTo":282,"isMovable":5,"isMaximizable":5,"defaultMaximized":5,"storageId":1,"toolbar":46,"detail":46,"bodyPadding":283},"r":["isOpen","onOpenChange","title"]}]},
+{"p":"b"},
+{"x":1},
+{"o":[{"f":{"label":34,"tone":272},"r":["label"]}]},
+{"v":["danger","info","neutral","pending","running","success","warning"]},
+{"a":274},
+{"o":[{"f":{"id":34,"label":34,"onPress":275,"icon":46,"primary":5,"danger":5,"confirm":276,"shortcut":1,"isDisabled":5,"disabledReason":1,"isHidden":5,"kind":277,"copyValue":278,"isRefreshing":5},"r":["id","label"]}]},
+{"x":1},
+{"p":"s","v":[false],"o":[{"f":{"title":34,"message":1,"confirmLabel":1},"r":["title"]}]},
+{"v":["copy","openEditor","openFolder","refresh"]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"v":["lg","md","sm","xl"]},
+{"x":1},
+{"v":["none","standard"]},
+{"o":[{"f":{"title":34,"message":46,"confirmLabel":34,"cancelLabel":1,"tone":285,"onConfirm":286,"returnFocusTo":282},"r":["title","confirmLabel"]}]},
+{"v":["danger","default"]},
+{"x":1},
+{"o":[{"f":{"trigger":288,"label":34,"title":1,"placement":289,"anchor":290,"isOpen":5,"onOpenChange":291,"searchable":5,"layout":292,"children":46},"r":["label"]}]},
+{"x":1},
+{"v":["bottom end","bottom start","top end","top start"]},
+{"x":1},
+{"x":1},
+{"v":["icons","list"]},
+{"o":[{"f":{"label":34,"id":294,"onAction":295,"icon":46,"shortcut":1,"danger":5,"isDisabled":5,"disabledReason":1,"meta":296},"r":["label"]}]},
+{"x":1},
+{"x":1},
+{"p":"ns"},
+{"o":[{"f":{"title":1,"selectionMode":298,"selectedKeys":299,"onSelectionChange":300,"children":46}}]},
+{"v":["multiple","single"]},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"label":34,"icon":46,"children":46},"r":["label"]}]},
+{"o":[{"f":{"items":303,"selectedId":34,"onSelectionChange":306,"onClose":307,"pageTitle":34,"id":1,"placement":308},"r":["items","selectedId","onSelectionChange","pageTitle"]}]},
+{"a":304},
+{"o":[{"f":{"id":34,"label":34,"closable":5,"isDirty":5,"meta":296,"menu":305},"r":["id","label"]}]},
+{"o":[{"f":{"label":34,"items":46},"r":["label"]}]},
+{"x":1},
+{"x":1},
+{"v":["bar","content"]},
+{"o":[{"f":{"tabs":34},"r":["tabs"],"d":1}]},
+{"o":[{"f":{"selectedId":34,"onSelectionChange":311,"search":312,"account":315,"footer":46,"workspace":316,"children":46},"r":["selectedId","onSelectionChange","account"]}]},
+{"x":1},
+{"o":[{"f":{"onPress":313,"label":1,"shortcut":314},"r":["onPress"]}]},
+{"x":1},
+{"p":"s"},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"id":34,"icon":46,"hue":318,"label":34,"tile":319,"count":12,"indicator":320,"actions":321,"tabbar":5,"children":46,"defaultExpanded":5},"r":["id","label"]}]},
+{"v":["blue","green","orange","pink","red","steel","teal","violet"]},
+{"v":["hue","logo"]},
+{"v":["activity","external","locked","waiting"]},
+{"a":322},
+{"o":[{"f":{"icon":46,"label":34,"onPress":323,"menu":46,"pinned":5},"r":["label"]}]},
+{"x":1},
+{"o":[{"f":{"id":34,"title":34,"subtitle":1,"meta":1,"status":325,"unread":5,"indicator":326,"actions":46,"quickActions":321,"defaultExpanded":5,"onRename":327,"renameMaxLength":12,"compact":5,"state":328,"children":46},"r":["id","title"]}]},
+{"v":["success","warning"]},
+{"v":["activity"]},
+{"x":1},
+{"v":["done","error","idle","question","running"]},
+{"o":[{"f":{"id":34,"title":34,"limit":12,"placement":330,"actions":321,"scroll":5,"avatar":331,"count":12,"countLabel":1,"indicator":326,"children":46},"r":["id","title"]}]},
+{"v":["bottom"]},
+{"x":1},
+{"o":[{"f":{"icon":46,"hue":318,"indicator":333,"logo":5}}]},
+{"v":["activity","waiting"]},
+{"o":[{"f":{"name":34,"detail":1,"avatar":46,"onSettings":335,"menu":46},"r":["name","onSettings"]}]},
+{"x":1},
+{"o":[{"f":{"workspaces":337,"currentId":34,"onChange":339,"actions":46,"isDisabled":5,"icon":46},"r":["workspaces","currentId","onChange"]}]},
+{"a":338},
+{"o":[{"f":{"id":34,"name":34},"r":["id","name"]}]},
+{"x":1},
+{"o":[{"f":{"pageTitle":1,"pageIcon":46,"pageHue":318,"pageSettings":341,"views":343,"activeView":1,"onViewChange":344,"onViewClose":345,"actions":46,"search":46,"contentBar":46,"contentBarActions":46,"contentFrame":346,"sidebar":347,"detail":46,"detailWidth":348,"detailExpandable":5,"isDetailOpen":5,"onDetailOpenChange":349,"tabbar":350,"history":5,"children":46},"r":["sidebar"]}]},
+{"o":[{"f":{"onPress":342,"label":1,"isOpen":5},"r":["onPress"]}]},
+{"x":1},
+{"a":304},
+{"x":1},
+{"x":1},
+{"v":["frame","none"]},
+{"x":1},
+{"v":["default","form"]},
+{"x":1},
+{"a":351},
+{"o":[{"f":{"id":34,"label":34,"icon":46,"hue":318},"r":["id","label"]}]},
+{"o":[{"f":{"title":34,"icon":46,"hue":318,"views":343,"activeView":1,"onViewChange":353,"onViewClose":354,"settings":341,"actions":46,"detail":46,"detailWidth":348,"detailExpandable":5,"isDetailOpen":5,"onDetailOpenChange":355,"contentFrame":346},"r":["title"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"onChange":357,"children":46},"r":["onChange"]}]},
+{"x":1},
+{"o":[{"f":{"id":34,"children":46},"r":["id"]}]},
+{"o":[{"f":{"placement":360,"label":34,"header":5,"title":1,"tabs":343,"selectedTab":1,"onTabChange":361,"onTabClose":362,"onTabAdd":363,"actions":46,"display":364,"isOpen":5,"onOpenChange":365,"defaultOpen":5,"resizable":5,"defaultSize":12,"minSize":12,"children":46},"r":["placement","label"]}]},
+{"v":["bottom","center","right"]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"v":["fixed","toggle"]},
+{"x":1},
+{"o":[{"f":{"children":46,"emptyMessage":1,"form":367,"openSectionId":1,"sectionIndicators":5}},{"f":{"header":372,"sections":378,"isLoading":5,"hasError":5,"onRetry":399,"isNotFound":5,"isForbidden":5,"forbidden":400,"onRequestAccess":401,"onActionDone":402,"onActionError":403,"reorderable":5,"orderKey":1,"isArriving":5,"emptyMessage":1,"form":367,"openSectionId":1,"sectionIndicators":5}}]},
+{"o":[{"f":{"onSubmit":368,"submitLabel":34,"onCancel":369,"cancelLabel":1,"isDirty":5,"isSaving":5,"autosave":370},"r":["onSubmit","submitLabel"]}]},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"onSave":371,"delay":12},"r":["onSave"]}]},
+{"x":1},
+{"o":[{"f":{"title":34,"mark":46,"figure":373,"subtitle":1,"status":377,"actions":273},"r":["title"]}]},
+{"o":[{"f":{"type":374,"statuses":375,"currency":1,"decimals":12,"durationUnit":376,"value":50},"r":["value"]}]},
+{"v":["boolean","bytes","code","date","datetime","duration","email","longtext","money","number","percent","relative","status","tags","text","url"]},
+{"x":1},
+{"v":["min","ms","s"]},
+{"o":[{"f":{"label":34,"tone":272,"icon":46},"r":["label"]}]},
+{"a":379},
+{"o":[{"f":{"id":34,"title":1,"breakdown":380,"deadline":383,"note":1,"fields":387,"content":46,"empty":1,"actions":273,"summary":396,"indicator":397,"defaultCollapsed":5},"r":["id"]}]},
+{"o":[{"f":{"label":34,"items":381,"type":374,"statuses":375,"currency":1,"decimals":12,"durationUnit":376},"r":["label","items"]}]},
+{"a":382},
+{"o":[{"f":{"id":34,"label":34,"value":48},"r":["id","label","value"]}]},
+{"o":[{"f":{"start":384,"end":384,"value":385,"label":34,"tone":386},"r":["start","end","label"]}]},
+{"x":1},
+{"x":1},
+{"v":["accent","danger","warning"]},
+{"a":388},
+{"o":[{"f":{"id":1,"label":34,"value":50,"hideEmpty":5,"icon":46,"action":389,"details":46,"type":374,"statuses":375,"currency":1,"decimals":12,"durationUnit":376},"r":["label","value"]}]},
+{"o":[{"f":{"type":390,"label":34,"onPress":391},"r":["type","label","onPress"]},{"f":{"type":392,"isSelected":269,"onChange":393},"r":["type","isSelected","onChange"]},{"f":{"type":394,"icon":46,"label":34,"onPress":395,"menu":46},"r":["type","label"]}]},
+{"v":["link"]},
+{"x":1},
+{"v":["switch"]},
+{"x":1},
+{"v":["icon"]},
+{"x":1},
+{"p":"s","o":[{"f":{"label":34,"tone":272},"r":["label"]}]},
+{"o":[{"f":{"tone":398,"label":34,"count":12},"r":["tone","label"]}]},
+{"v":["danger","info","neutral","pending","running","success","warning"]},
+{"x":1},
+{"o":[{"f":{"title":1,"description":1}}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"id":34,"title":34,"footer":46,"summary":396,"indicator":397,"actions":273,"defaultCollapsed":5,"children":46},"r":["id","title"]}]},
+{"o":[{"f":{"id":1,"label":34,"value":46,"icon":46,"action":389,"details":46},"r":["label"]}]},
+{"o":[{"f":{"tasks":407,"history":413,"finished":12,"failed":12,"upcoming":416,"maxUpcoming":12,"onSeeAllUpcoming":421,"files":422,"notice":46}}]},
+{"a":408},
+{"o":[{"f":{"id":34,"title":34,"kind":409,"icon":46,"startedAt":410,"onStop":411,"step":1,"detail":46,"onOpen":412},"r":["id","title","startedAt"]}]},
+{"v":["agent","command","other"]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"a":414},
+{"o":[{"f":{"status":415,"endedAt":410,"id":34,"detail":46,"title":34,"kind":409,"startedAt":410,"onOpen":412},"r":["endedAt","id","title","startedAt"]}]},
+{"v":["done","error","stopped"]},
+{"a":417},
+{"o":[{"f":{"id":34,"title":34,"at":418,"meta":1,"icon":46,"error":1,"onRun":419,"onOpen":420},"r":["id","title"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"a":423},
+{"o":[{"f":{"id":34,"kind":424,"name":34,"src":1,"onPress":425,"isSelected":5},"r":["id","name"]}]},
+{"v":["code","document","image","media","other","page","pdf","sheet","slides"]},
+{"x":1},
+{"o":[{"f":{"name":34,"icon":46,"logo":5,"status":1,"description":1,"onDescriptionChange":427,"color":1,"onColorChange":428,"colors":429,"hue":318,"onHueChange":431,"gauge":432,"children":46},"r":["name"]}]},
+{"x":1},
+{"x":1},
+{"a":430},
+{"o":[{"f":{"value":34,"name":34},"r":["value","name"]}]},
+{"x":1},
+{"o":[{"f":{"label":34,"value":48,"valueText":34,"action":433},"r":["label","value","valueText"]}]},
+{"o":[{"f":{"label":34,"onPress":434,"disabledReason":1},"r":["label","onPress"]}]},
+{"x":1},
+{"o":[{"f":{"title":34,"children":46},"r":["title"]}]},
+{"o":[{"f":{"label":34,"items":437,"onTimeChange":440},"r":["label","items"]}]},
+{"a":438},
+{"o":[{"f":{"id":34,"title":34,"time":1,"meta":1,"error":1,"isFixed":5,"onOpen":439},"r":["id","title"]}]},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"label":34,"items":442,"addMenu":46,"addLabel":1},"r":["label","items"]}]},
+{"a":443},
+{"o":[{"f":{"id":34,"label":34,"icon":46,"menu":46},"r":["id","label"]}]},
+{"o":[{"f":{"label":34,"rules":445,"onChange":446},"r":["label","rules"]}]},
+{"a":34},
+{"x":1},
+{"o":[{"f":{"label":34,"columns":448,"width":452,"rows":453,"renderCell":455,"rowIcon":456,"selectionMode":457,"selectedKeys":299,"onSelectionChange":458,"sortDescriptor":294,"hiddenColumns":459,"onAction":460,"rowActions":461,"headers":462,"rowNotice":463,"cellMenu":464,"cellSwitch":465,"cellAction":466,"cellIconActions":467,"cellTone":468,"storageId":1,"density":469,"groupBy":470,"defaultCollapsedGroups":471,"collapsedGroups":471,"onCollapsedGroupsChange":472,"rowDescription":473,"rowDescriptionPlacement":474,"expandedIds":459,"defaultExpandedIds":459,"onExpandedChange":475,"loadChildren":476,"isLoading":5,"hasError":5,"onRetry":477,"updatedAt":385,"searchTerms":471,"onClearSearch":478,"allowsUnsort":479,"onSortChange":480},"r":["label","columns","rows"]},{"f":{"label":34,"columns":448,"width":452,"rows":453,"renderCell":455,"rowIcon":456,"selectionMode":457,"selectedKeys":299,"onSelectionChange":458,"sortDescriptor":294,"hiddenColumns":459,"onAction":460,"rowActions":461,"headers":462,"rowNotice":463,"cellMenu":464,"cellSwitch":465,"cellAction":466,"cellIconActions":467,"cellTone":468,"storageId":1,"density":469,"groupBy":470,"defaultCollapsedGroups":471,"collapsedGroups":471,"onCollapsedGroupsChange":472,"rowDescription":473,"rowDescriptionPlacement":474,"expandedIds":459,"defaultExpandedIds":459,"onExpandedChange":475,"loadChildren":476,"isLoading":5,"hasError":5,"onRetry":477,"updatedAt":385,"searchTerms":471,"onClearSearch":478,"allowsUnsort":481,"onSortChange":482},"r":["label","columns","rows","allowsUnsort"]}]},
+{"a":449},
+{"o":[{"f":{"id":34,"label":34,"align":450,"width":12,"grow":5,"sortable":5,"required":5,"priority":12,"pinned":451},"r":["id","label"]}]},
+{"v":["end","start"]},
+{"v":["end"]},
+{"v":["content","fill"]},
+{"a":454},
+{"x":1},
+{"x":1},
+{"x":1},
+{"v":["multiple","none","single"]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"v":["hidden","visible"]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"v":["compact","default"]},
+{"x":1},
+{"a":34},
+{"x":1},
+{"x":1},
+{"v":["below","inline"]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"v":[false]},
+{"x":1},
+{"v":[true]},
+{"x":1},
+{"o":[{"f":{"label":34,"columns":484,"rows":489,"getValue":491,"onChange":492,"isCellReadOnly":493,"validate":494,"renderCell":495,"rangeMenu":496,"expandedIds":459,"defaultExpandedIds":459,"onExpandedChange":497,"loadChildren":498,"density":469,"groupBy":499,"cellTone":500,"storageId":1},"r":["label","columns","rows","onChange"]}]},
+{"a":485},
+{"o":[{"f":{"id":34,"label":34,"type":486,"options":487,"align":450,"width":12,"readOnly":5,"required":5},"r":["id","label"]}]},
+{"v":["checkbox","number","select","text"]},
+{"a":488},
+{"o":[{"f":{"id":34,"label":34},"r":["id","label"]}]},
+{"a":490},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"label":34,"items":502,"groups":505,"dividers":5,"lines":508,"leading":509,"selectionMode":457,"selectedKeys":299,"onSelectionChange":510,"onAction":511,"itemActions":512,"itemToggle":513,"itemAction":514,"onMove":515,"dragType":1,"totalCount":12,"onLoadMore":516,"isLoading":5,"hasError":5,"onRetry":477,"updatedAt":385,"searchTerms":471,"onClearSearch":478},"r":["label"]}]},
+{"a":503},
+{"o":[{"f":{"id":34,"title":34,"subtitle":1,"meta":1,"status":504,"unread":5,"visual":46,"help":1,"muted":5},"r":["id","title"]}]},
+{"o":[{"f":{"label":34,"tone":398},"r":["label","tone"]}]},
+{"a":506},
+{"o":[{"f":{"id":34,"title":34,"items":507},"r":["id","title","items"]}]},
+{"a":503},
+{"v":["one","two"]},
+{"v":["avatar","icon","thumbnail"]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"label":34,"onChange":518,"tagMode":5,"tags":519,"onTagsChange":521,"suggestions":522,"value":1,"defaultValue":1,"inputRef":523,"onBlur":524,"width":525},"r":["label","onChange"]}]},
+{"x":1},
+{"a":520},
+{"o":[{"f":{"id":34,"label":34},"r":["id","label"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"v":["fit","fixed"]},
+{"o":[{"f":{"children":34,"tone":272,"icon":46},"r":["children"]}]},
+{"o":[{"f":{"label":34,"tone":272},"r":["label"]}]},
+{"o":[{"f":{"name":34,"src":1,"size":529,"onPress":530,"label":1,"hue":318,"icon":46,"logo":1},"r":["name"]}]},
+{"v":["lg","md","sm"]},
+{"x":1},
+{"o":[{"f":{"label":34,"value":12,"max":12,"showValue":5,"tone":532,"hideLabel":5,"valueText":1},"r":["label"]}]},
+{"v":["accent","danger","running","warning"]},
+{"o":[{"f":{"shape":534,"width":296,"height":296}}]},
+{"v":["circle","line","rect"]},
+{"o":[{"f":{"children":46,"label":1,"delay":12}}]},
+{"o":[{"f":{"title":46,"description":46,"icon":46,"action":46,"suggestions":537,"suggestionsLabel":1,"size":469,"variant":540,"headingLevel":541}}]},
+{"a":538},
+{"o":[{"f":{"id":34,"label":34,"onPress":539},"r":["id","label","onPress"]}]},
+{"x":1},
+{"v":["empty","forbidden"]},
+{"v":[2,3,4]},
+{"o":[{"f":{"children":46,"href":1,"onPress":543,"external":5}}]},
+{"x":1},
+{"o":[{"f":{"children":46,"block":5,"label":1,"wrap":5,"bare":5}}]},
+{"o":[{"f":{"text":34,"terms":471},"r":["text"]}]},
+{"o":[{"f":{"isOpen":269,"onOpenChange":547,"groups":548,"label":1,"placeholder":1,"historyKey":1},"r":["isOpen","onOpenChange","groups"]}]},
+{"x":1},
+{"a":549},
+{"o":[{"f":{"id":34,"title":34,"items":550,"search":553,"minQuery":12},"r":["id","title"]}]},
+{"a":551},
+{"o":[{"f":{"id":34,"label":34,"description":1,"icon":46,"shortcut":1,"keywords":471,"onAction":552},"r":["id","label","onAction"]}]},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"orientation":555}}]},
+{"v":["horizontal","vertical"]},
+{"o":[{"f":{"actions":557,"zone":558,"subject":1,"onError":559,"onDone":560},"r":["actions","zone"]}]},
+{"a":274},
+{"v":["empty","header","inline","panel","row","section","toolbar","topbar"]},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"narrow":5,"fit":562}}]},
+{"o":[{"f":{"icons":48,"primary":269},"r":["icons","primary"]}]},
+{"o":[{"f":{"initial":564,"onChange":570}}]},
+{"a":565},
+{"o":[{"f":{"id":34,"title":34,"description":1,"tone":566,"source":1,"at":48,"read":269,"onOpen":567,"action":568,"secondaryAction":568,"mark":46,"dedupeKey":1,"count":12},"r":["id","title","tone","at","read"]}]},
+{"v":["danger","info","success","warning"]},
+{"x":1},
+{"o":[{"f":{"label":34,"onAction":569},"r":["label","onAction"]}]},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"title":34,"description":1,"tone":572,"action":568,"secondaryAction":568,"duration":573,"mark":46,"dedupeKey":1,"toast":5,"history":5,"source":1,"onOpen":574},"r":["title"]}]},
+{"v":["danger","info","success","warning"]},
+{"p":"n"},
+{"x":1},
+{"o":[{"f":{"value":1,"defaultValue":1,"onChange":576,"onBlur":577,"type":578,"validate":579,"isReadOnly":5,"placeholder":1,"autoComplete":1,"maxLength":12,"autoFocus":5,"id":1,"inputRef":523,"onKeyDown":294,"onFocus":580,"mentions":581,"onReveal":584,"label":34,"hideLabel":5,"description":1,"isRequired":5,"requiredMessage":1,"error":1,"isDisabled":5,"width":585,"name":1},"r":["label"]}]},
+{"x":1},
+{"x":1},
+{"v":["email","password","tel","text","url"]},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"items":582,"isLoading":5},"r":["items"]}]},
+{"a":583},
+{"o":[{"f":{"id":34,"label":34,"description":1,"icon":46},"r":["id","label"]}]},
+{"x":1},
+{"v":["full","lg","md","sm","xs"]},
+{"o":[{"f":{"value":1,"defaultValue":1,"onChange":587,"onBlur":588,"validate":589,"isReadOnly":5,"placeholder":1,"maxLength":12,"minRows":12,"maxRows":12,"autoFocus":5,"id":1,"inputRef":590,"onKeyDown":294,"onFocus":591,"isCode":5,"mentions":581,"label":34,"hideLabel":5,"description":1,"isRequired":5,"requiredMessage":1,"error":1,"isDisabled":5,"width":585,"name":1},"r":["label"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"options":593,"value":314,"defaultValue":314,"onChange":597,"onBlur":598,"validate":599,"placeholder":1,"autoFocus":5,"isReadOnly":5,"label":34,"hideLabel":5,"description":1,"isRequired":5,"requiredMessage":1,"error":1,"isDisabled":5,"width":585,"name":1},"r":["options","label"]}]},
+{"x":1},
+{"o":[{"f":{"id":34,"label":34,"isDisabled":5},"r":["id","label"]}]},
+{"o":[{"f":{"title":34,"options":596},"r":["title","options"]}]},
+{"a":594},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"children":34,"description":1,"isSelected":5,"defaultSelected":5,"onChange":601,"value":1,"isIndeterminate":5,"isRequired":5,"requiredMessage":1,"validate":602,"error":1,"isDisabled":5,"isReadOnly":5,"name":1},"r":["children"]}]},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"label":34,"hideLabel":5,"description":1,"isRequired":5,"requiredMessage":1,"validate":604,"error":1,"isDisabled":5,"isReadOnly":5,"name":1,"value":471,"defaultValue":471,"onChange":605,"orientation":606,"children":46},"r":["label"]}]},
+{"x":1},
+{"x":1},
+{"v":["grid","horizontal","vertical"]},
+{"o":[{"f":{"label":34,"hideLabel":5,"description":1,"isRequired":5,"requiredMessage":1,"validate":608,"error":1,"isDisabled":5,"isReadOnly":5,"name":1,"value":314,"defaultValue":314,"onChange":609,"orientation":555,"children":46},"r":["label"]}]},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"value":34,"children":34,"description":1,"isDisabled":5},"r":["value","children"]}]},
+{"o":[{"f":{"children":34,"hideLabel":5,"description":1,"isSelected":5,"defaultSelected":5,"onChange":612,"isDisabled":5,"isReadOnly":5,"name":1},"r":["children"]}]},
+{"x":1},
+{"o":[{"f":{"legend":34,"description":1,"error":1,"isOptional":5,"isDisabled":5,"children":46},"r":["legend"]}]},
+{"o":[{"f":{"selectionMode":615,"value":314,"defaultValue":314,"onChange":616,"validate":617,"inputValue":1,"onInputChange":618,"isReadOnly":5,"placeholder":1,"items":619,"loadItems":621,"selectedItems":619,"allowsCustomValue":5,"onCreate":622,"autoFocus":5,"isLoading":5,"loadError":1,"onRetry":623,"createAction":624,"emptyMessage":1,"maxVisibleItems":12,"label":34,"hideLabel":5,"description":1,"isRequired":5,"requiredMessage":1,"error":1,"isDisabled":5,"width":585,"name":1},"r":["label"]},{"f":{"selectionMode":627,"value":471,"defaultValue":471,"onChange":628,"validate":629,"isReadOnly":5,"placeholder":1,"items":619,"loadItems":621,"selectedItems":619,"allowsCustomValue":5,"onCreate":622,"autoFocus":5,"isLoading":5,"loadError":1,"onRetry":623,"createAction":624,"emptyMessage":1,"maxVisibleItems":12,"label":34,"hideLabel":5,"description":1,"isRequired":5,"requiredMessage":1,"error":1,"isDisabled":5,"width":585,"name":1},"r":["selectionMode","label"]}]},
+{"v":["single"]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"a":620},
+{"o":[{"f":{"id":34,"label":34,"description":1,"icon":46,"isDisabled":5,"section":1},"r":["id","label"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"label":625,"onAction":626},"r":["label","onAction"]}]},
+{"x":1},
+{"x":1},
+{"v":["multiple"]},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"value":50,"type":374,"statuses":375,"currency":1,"decimals":12,"durationUnit":376},"r":["value"]}]},
+{"o":[{"f":{"type":374,"statuses":375,"currency":1,"decimals":12,"durationUnit":376}}]},
+{"o":[{"f":{"title":34,"actions":273,"rows":633,"columns":635,"layout":645,"item":646,"thumbnail":647,"search":648,"filters":650,"states":655,"headers":658,"rowNotice":659,"rowActions":660,"selectionMode":298,"selectedId":314,"onSelect":661,"advanceOnRemove":5,"selectionActions":662,"allowSelectAll":5,"allowColumnChoice":5,"allowsUnsort":5,"onOpen":663,"pagination":664,"itemName":667,"count":5,"summary":668,"empty":670,"isForbidden":5,"forbidden":671,"onRequestAccess":672,"isLoading":5,"hasError":5,"onRetry":673,"updatedAt":385,"remote":5,"total":12,"onStateChange":674,"storageId":1,"onActionError":675,"onActionDone":676,"onDropFiles":677,"isDraggingFiles":5,"dropLabel":1},"r":["title","columns","empty"]}]},
+{"a":634},
+{"x":1},
+{"a":636},
+{"o":[{"f":{"id":34,"label":34,"value":637,"statusText":638,"sortable":5,"required":5,"switch":639,"action":643,"iconActions":644,"priority":12,"type":374,"statuses":375,"currency":1,"decimals":12,"durationUnit":376},"r":["id","label"]}]},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"label":640,"onChange":641,"isDisabled":642},"r":["label","onChange"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"v":["grid","list","table"]},
+{"o":[{"f":{"title":34,"subtitle":1,"meta":1,"status":1},"r":["title"]}]},
+{"x":1},
+{"p":"b","o":[{"f":{"label":1,"text":649}}]},
+{"x":1},
+{"a":651},
+{"o":[{"f":{"id":34,"label":34,"allLabel":34,"options":652,"value":654},"r":["id","label","allLabel","options"]}]},
+{"a":653},
+{"o":[{"f":{"id":34,"label":34},"r":["id","label"]}]},
+{"x":1},
+{"o":[{"f":{"column":34,"amount":1,"labels":656,"totals":657},"r":["column"]}]},
+{"x":1},
+{"x":1},
+{"v":["auto","hidden","visible"]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"mode":665,"pageSize":12,"pageSizes":666}}]},
+{"v":["more","pages"]},
+{"v":[true],"a":48},
+{"o":[{"f":{"one":34,"other":34},"r":["one","other"]}]},
+{"a":669},
+{"p":"s","v":[false]},
+{"o":[{"f":{"title":34,"description":1,"icon":46},"r":["title"]}]},
+{"o":[{"f":{"title":1,"description":1}}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"logo":46,"title":1,"subtitle":1,"identifierLabel":1,"defaultIdentifier":1,"showRemember":5,"forgotHref":1,"onForgot":679,"providers":680,"onSubmit":683},"r":["onSubmit"]}]},
+{"x":1},
+{"a":681},
+{"o":[{"f":{"label":34,"icon":46,"onPress":682},"r":["label","onPress"]}]},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"title":34,"description":1,"initialValues":685,"submitLabel":34,"onSubmit":686,"cancelLabel":1,"onCancel":687,"onDirtyChange":688,"isLoading":5,"autosave":689,"draftKey":1,"sections":690},"r":["title","submitLabel","onSubmit","sections"]},{"f":{"title":34,"description":1,"initialValues":685,"submitLabel":34,"onSubmit":686,"cancelLabel":1,"onCancel":687,"onDirtyChange":688,"isLoading":5,"autosave":689,"draftKey":1,"steps":715},"r":["title","submitLabel","onSubmit","steps"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"onSave":686,"delay":12},"r":["onSave"]}]},
+{"a":691},
+{"o":[{"f":{"title":34,"description":1,"fields":692},"r":["title","fields"]}]},
+{"a":693},
+{"o":[{"f":{"type":578,"placeholder":1,"autoComplete":1,"maxLength":12,"width":585,"name":34,"label":34,"description":1,"isRequired":5,"requiredMessage":1,"isDisabled":5,"defaultValue":1,"validate":694},"r":["name","label"]},{"f":{"type":695,"placeholder":1,"min":12,"max":12,"width":585,"name":34,"label":34,"description":1,"isRequired":5,"requiredMessage":1,"isDisabled":5,"defaultValue":573,"validate":696},"r":["type","name","label"]},{"f":{"type":697,"placeholder":1,"maxLength":12,"minRows":12,"maxRows":12,"width":585,"name":34,"label":34,"description":1,"isRequired":5,"requiredMessage":1,"isDisabled":5,"defaultValue":1,"validate":694},"r":["type","name","label"]},{"f":{"type":698,"options":593,"placeholder":1,"width":585,"name":34,"label":34,"description":1,"isRequired":5,"requiredMessage":1,"isDisabled":5,"defaultValue":314,"validate":699},"r":["type","options","name","label"]},{"f":{"type":700,"selectionMode":298,"items":619,"loadItems":701,"selectedItems":619,"allowsCustomValue":5,"onCreate":702,"placeholder":1,"width":585,"name":34,"label":34,"description":1,"isRequired":5,"requiredMessage":1,"isDisabled":5,"defaultValue":703,"validate":704},"r":["type","name","label"]},{"f":{"type":705,"options":706,"orientation":555,"name":34,"label":34,"description":1,"isRequired":5,"requiredMessage":1,"isDisabled":5,"defaultValue":314,"validate":699},"r":["type","options","name","label"]},{"f":{"type":708,"name":34,"label":34,"description":1,"isRequired":5,"requiredMessage":1,"isDisabled":5,"defaultValue":5,"validate":709},"r":["type","name","label"]},{"f":{"type":710,"options":706,"orientation":555,"name":34,"label":34,"description":1,"isRequired":5,"requiredMessage":1,"isDisabled":5,"defaultValue":471,"validate":711},"r":["type","options","name","label"]},{"f":{"type":712,"legend":34,"description":1,"isOptional":5,"isDisabled":5,"fields":713},"r":["type","legend","fields"]}]},
+{"x":1},
+{"v":["number"]},
+{"x":1},
+{"v":["textarea"]},
+{"v":["select"]},
+{"x":1},
+{"v":["combobox"]},
+{"x":1},
+{"x":1},
+{"p":"s","a":34},
+{"x":1},
+{"v":["radio"]},
+{"a":707},
+{"o":[{"f":{"value":34,"label":34,"description":1,"isDisabled":5},"r":["value","label"]}]},
+{"v":["checkbox"]},
+{"x":1},
+{"v":["checkboxGroup"]},
+{"x":1},
+{"v":["fieldset"]},
+{"a":714},
+{"o":[{"f":{"type":578,"placeholder":1,"autoComplete":1,"maxLength":12,"width":585,"name":34,"label":34,"description":1,"isRequired":5,"requiredMessage":1,"isDisabled":5,"defaultValue":1,"validate":694},"r":["name","label"]},{"f":{"type":695,"placeholder":1,"min":12,"max":12,"width":585,"name":34,"label":34,"description":1,"isRequired":5,"requiredMessage":1,"isDisabled":5,"defaultValue":573,"validate":696},"r":["type","name","label"]},{"f":{"type":697,"placeholder":1,"maxLength":12,"minRows":12,"maxRows":12,"width":585,"name":34,"label":34,"description":1,"isRequired":5,"requiredMessage":1,"isDisabled":5,"defaultValue":1,"validate":694},"r":["type","name","label"]},{"f":{"type":698,"options":593,"placeholder":1,"width":585,"name":34,"label":34,"description":1,"isRequired":5,"requiredMessage":1,"isDisabled":5,"defaultValue":314,"validate":699},"r":["type","options","name","label"]},{"f":{"type":700,"selectionMode":298,"items":619,"loadItems":701,"selectedItems":619,"allowsCustomValue":5,"onCreate":702,"placeholder":1,"width":585,"name":34,"label":34,"description":1,"isRequired":5,"requiredMessage":1,"isDisabled":5,"defaultValue":703,"validate":704},"r":["type","name","label"]},{"f":{"type":705,"options":706,"orientation":555,"name":34,"label":34,"description":1,"isRequired":5,"requiredMessage":1,"isDisabled":5,"defaultValue":314,"validate":699},"r":["type","options","name","label"]},{"f":{"type":708,"name":34,"label":34,"description":1,"isRequired":5,"requiredMessage":1,"isDisabled":5,"defaultValue":5,"validate":709},"r":["type","name","label"]},{"f":{"type":710,"options":706,"orientation":555,"name":34,"label":34,"description":1,"isRequired":5,"requiredMessage":1,"isDisabled":5,"defaultValue":471,"validate":711},"r":["type","options","name","label"]}]},
+{"a":716},
+{"o":[{"f":{"id":34,"title":34,"description":1,"fields":692},"r":["id","title","fields"]}]},
+{"o":[{"f":{"title":34,"description":1,"fields":692,"initialValues":685,"submitLabel":34,"cancelLabel":1,"onSubmit":718},"r":["title","fields","submitLabel"]}]},
+{"x":1},
+{"o":[{"f":{"groups":720,"selectedId":1,"onSelectionChange":763,"footerLink":764},"r":["groups"]}]},
+{"a":721},
+{"o":[{"f":{"id":34,"title":1,"categories":722},"r":["id","categories"]}]},
+{"a":723},
+{"o":[{"f":{"id":34,"label":34,"icon":46,"keywords":471,"count":12,"hue":318,"intro":1,"status":724,"progress":725,"sections":726,"wide":5,"content":46,"isLoading":5,"hasError":5,"onRetry":762},"r":["id","label","sections"]}]},
+{"o":[{"f":{"label":34,"tone":272},"r":["label"]}]},
+{"o":[{"f":{"done":48,"total":48},"r":["done","total"]}]},
+{"a":727},
+{"o":[{"f":{"id":34,"title":1,"hint":1,"description":1,"actions":728,"settings":729,"emptyMessage":1,"content":46,"joined":5,"isLoading":5,"statusColumn":5,"advanced":5},"r":["id"]}]},
+{"a":274},
+{"a":730},
+{"o":[{"f":{"type":392,"value":269,"onChange":731,"id":34,"label":34,"description":1,"isDisabled":5},"r":["type","value","onChange","id","label"]},{"f":{"type":698,"value":732,"options":593,"onChange":733,"width":734,"id":34,"label":34,"description":1,"isDisabled":5},"r":["type","value","options","onChange","id","label"]},{"f":{"type":735,"value":34,"onChange":733,"inputType":736,"isRequired":5,"validate":737,"placeholder":1,"width":734,"id":34,"label":34,"description":1,"isDisabled":5},"r":["type","value","onChange","id","label"]},{"f":{"type":738,"action":274,"id":34,"label":34,"description":1,"isDisabled":5},"r":["type","action","id","label"]},{"f":{"type":739,"code":1,"tags":740,"actions":728,"icon":46,"hue":318,"id":34,"label":34,"description":1,"isDisabled":5},"r":["type","id","label"]},{"f":{"type":742,"value":34,"isCode":5,"id":34,"label":34,"description":1,"isDisabled":5},"r":["type","value","id","label"]},{"f":{"type":743,"value":732,"options":744,"onChange":733,"id":34,"label":34,"description":1,"isDisabled":5},"r":["type","value","options","onChange","id","label"]},{"f":{"type":746,"selects":747,"id":34,"label":34,"description":1,"isDisabled":5},"r":["type","selects","id","label"]},{"f":{"type":755,"value":732,"defaultValue":314,"onChange":756,"usedBy":757,"isGlobal":5,"onRecordingChange":758,"id":34,"label":34,"description":1,"isDisabled":5},"r":["type","value","onChange","id","label"]},{"f":{"type":759,"state":760,"action":761,"id":34,"label":34,"description":1,"isDisabled":5},"r":["type","state","id","label"]}]},
+{"x":1},
+{"p":"s"},
+{"x":1},
+{"v":["lg","md","sm","xs"]},
+{"v":["text"]},
+{"v":["email","text","url"]},
+{"x":1},
+{"v":["action"]},
+{"v":["item"]},
+{"a":741},
+{"o":[{"f":{"label":34,"tone":272},"r":["label"]}]},
+{"v":["info"]},
+{"v":["choice"]},
+{"a":745},
+{"o":[{"f":{"id":34,"label":34,"description":1,"isDisabled":5},"r":["id","label"]}]},
+{"v":["selects"]},
+{"a":748},
+{"o":[{"f":{"id":34,"label":34,"value":732,"options":749,"onChange":733,"placeholder":1,"footerAction":753},"r":["id","label","value","options","onChange"]}]},
+{"x":1},
+{"o":[{"f":{"id":34,"label":34,"isDisabled":5,"disabledReason":1},"r":["id","label"]}]},
+{"o":[{"f":{"title":1,"options":752},"r":["options"]}]},
+{"a":750},
+{"o":[{"f":{"label":34,"onPress":754},"r":["label","onPress"]}]},
+{"x":1},
+{"v":["shortcut"]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"v":["step"]},
+{"v":["current","done","optional","todo"]},
+{"o":[{"f":{"id":34,"label":34,"onPress":275,"icon":46,"primary":5,"danger":5,"confirm":276,"shortcut":1,"isDisabled":5,"disabledReason":1,"isHidden":5,"kind":277,"copyValue":278,"isRefreshing":5},"r":["id","label"]}]},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"label":34,"href":34},"r":["label","href"]}]},
+{"o":[{"f":{"title":34,"children":46,"contentBar":46,"contentBarActions":46,"contentFrame":346},"r":["title"]}]},
+{"o":[{"f":{"label":34,"fields":767,"image":769,"children":46,"sources":770,"pill":46,"onDismiss":771},"r":["label"]},{"f":{"sheets":772,"frontId":1,"arrangement":775,"clearEdge":776,"onBrowse":777,"onDismiss":778},"r":["sheets"]}]},
+{"a":768},
+{"o":[{"f":{"label":34,"value":46},"r":["label"]}]},
+{"x":1},
+{"o":[{"f":{"label":1,"items":445},"r":["items"]}]},
+{"x":1},
+{"a":773},
+{"o":[{"f":{"id":34,"title":34,"caption":1,"image":769,"thumbnail":1,"children":46,"sources":774},"r":["id","title"]}]},
+{"o":[{"f":{"label":1,"items":445},"r":["items"]}]},
+{"v":["present","row","stack"]},
+{"v":["bottom","top"]},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"keyShift":34,"keyBackspace":34,"keyDelete":34,"keyEnter":34,"keyEscape":34},"r":["keyShift","keyBackspace","keyDelete","keyEnter","keyEscape"]}]},
+{"x":1},
+{"o":[{"f":{"toolbar":46,"actions":273,"toolbarAppearance":782,"actionsLabel":1,"onActionError":783,"onActionDone":784,"footer":46,"width":785,"fill":5,"state":786,"onRetry":787,"loadingLabel":1,"isRefreshing":5,"onDropFiles":788,"isDraggingFiles":5,"dropLabel":1,"children":46}}]},
+{"v":["band","bar"]},
+{"x":1},
+{"x":1},
+{"v":["full","text"]},
+{"v":["error","loading","ready"]},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"title":1,"label":1,"meta":1,"hint":1,"actions":273,"state":786,"onRetry":790,"empty":791,"framed":5,"footer":46,"isRefreshing":5,"joined":5,"children":46}}]},
+{"x":1},
+{"o":[{"f":{"title":34,"description":1,"icon":46,"action":761},"r":["title"]}]},
+{"o":[{"f":{"columns":793,"dividers":5,"children":46}}]},
+{"v":[2,3,4,"fill","main-side"]},
+{"o":[{"f":{"plan":46,"queue":46,"question":46,"children":46}}]},
+{"o":[{"f":{"move":796,"isPaused":5,"label":1}}]},
+{"v":["columns","diagonal","fill","lines","rise","sweep","turn"]},
+{"o":[{"f":{"type":798,"items":799,"mark":1},"r":["type","items"]},{"f":{"type":801,"text":34,"from":12,"label":1},"r":["type","text"]},{"f":{"type":802,"lines":803,"label":1},"r":["type","lines"]},{"f":{"type":806,"passed":48,"failed":48,"message":1},"r":["type","passed","failed"]},{"f":{"type":807,"items":799},"r":["type","items"]}]},
+{"v":["results"]},
+{"a":800},
+{"o":[{"f":{"title":34,"text":1},"r":["title"]}]},
+{"v":["lines"]},
+{"v":["changes"]},
+{"a":804},
+{"o":[{"f":{"kind":805,"text":34},"r":["kind","text"]}]},
+{"v":["add","remove","same"]},
+{"v":["checks"]},
+{"v":["pages"]},
+{"o":[{"f":{"children":46,"toolbar":46,"actions":273,"actionsLabel":1,"onActionError":809,"onActionDone":810,"alerts":46,"plan":46,"queue":46,"question":46,"composer":46,"options":46,"onDropFiles":811,"isDraggingFiles":5,"dropLabel":1,"title":46,"layout":812,"aside":46,"asideLabel":1,"rootRef":813}}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"v":["container","page"]},
+{"x":1},
+{"o":[{"f":{"title":1,"back":815,"status":817,"meta":818,"actions":273,"onActionError":819,"onActionDone":820,"width":785,"state":821,"onRetry":822,"isRefreshing":5,"notFound":791,"children":46}}]},
+{"o":[{"f":{"label":34,"onPress":816,"href":1},"r":["label"]}]},
+{"x":1},
+{"o":[{"f":{"label":34,"tone":272},"r":["label"]}]},
+{"a":46},
+{"x":1},
+{"x":1},
+{"v":["error","loading","not-found","ready"]},
+{"x":1},
+{"o":[{"f":{"aria-label":34,"nodes":824,"selectionMode":457,"selectedIds":827,"defaultSelectedIds":827,"onSelectionChange":828,"expandedIds":827,"defaultExpandedIds":827,"onExpandedChange":829,"onAction":830,"actions":831,"onActionError":832,"onActionDone":833,"loadChildren":834,"onMove":835,"dropType":1,"onDropItems":836,"emptyState":837},"r":["aria-label","nodes"]}]},
+{"a":825},
+{"o":[{"f":{"id":34,"label":34,"icon":46,"openIcon":46,"meta":1,"children":826,"hasChildren":5,"isDisabled":5},"r":["id","label"]}]},
+{"a":825},
+{"a":34},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"title":34,"description":1},"r":["title"]}]},
+{"o":[{"f":{"label":34,"engine":839,"connection":842,"onResize":845,"state":846,"reason":1,"readOnly":5,"fill":5,"appearance":847,"tools":46,"ref":848},"r":["label","engine"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"send":843,"subscribe":844},"r":["send","subscribe"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"v":["closed","connecting","error","open"]},
+{"v":["flat","framed"]},
+{"x":1},
+{"o":[{"f":{"label":34,"lines":850,"live":5,"levels":5,"wrap":5,"timestamps":5,"maxLines":12,"loading":5,"empty":46,"tools":46,"actions":853,"fill":5,"appearance":847,"sources":854,"defaultErrorsOpen":5,"status":46,"onFollowChange":860,"ref":861},"r":["label"]}]},
+{"a":851},
+{"p":"s","o":[{"f":{"text":34,"time":385,"level":852},"r":["text"]}]},
+{"v":["error","info","warning"]},
+{"x":1},
+{"a":855},
+{"o":[{"f":{"label":34,"items":856,"selectedId":1,"onSelect":859},"r":["label","items","onSelect"]}]},
+{"a":857},
+{"o":[{"f":{"id":34,"label":34,"meta":1,"status":858},"r":["id","label"]}]},
+{"o":[{"f":{"label":34,"tone":398},"r":["label","tone"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"label":34,"before":1,"after":1,"fileName":1,"patch":1,"truncated":5,"mode":863,"defaultMode":863,"onModeChange":864,"context":12,"fill":5},"r":["label"]}]},
+{"v":["split","unified"]},
+{"x":1},
+{"o":[{"f":{"added":48,"removed":48},"r":["added","removed"]}]},
+{"o":[{"f":{"src":34,"label":34,"name":1,"type":1,"loadPdf":867,"loadOffice":868,"onDownload":869,"actions":273,"height":870,"appearance":847,"page":12,"initialZoom":871},"r":["src","label"]},{"f":{"data":872,"label":34,"name":1,"type":1,"loadPdf":867,"loadOffice":868,"onDownload":869,"actions":273,"height":870,"appearance":847,"page":12,"initialZoom":871},"r":["data","label"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"v":["fill","fixed"]},
+{"v":["page","width"]},
+{"x":1},
+{"o":[{"f":{"html":34,"label":34,"onLink":874,"resolveImage":875,"imagesAllowed":5,"defaultImagesAllowed":5,"onImagesAllowedChange":876,"surface":877},"r":["html","label"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"v":["paper","theme"]},
+{"o":[{"f":{"title":34,"children":46,"defaultExpanded":5,"isExpanded":5,"onExpandedChange":879,"id":1},"r":["title"]}]},
+{"x":1},
+{"o":[{"f":{"value":881,"label":34,"onSave":882,"mode":883,"placeholder":1,"isRequired":5,"requiredMessage":1,"validate":884,"isDisabled":5,"isEditing":5,"onEditingChange":885,"maxLength":12,"children":46,"renderEditor":886},"r":["value","label","onSave"]}]},
+{"x":1},
+{"x":1},
+{"v":["line","multiline"]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"label":34,"steps":888,"current":34,"onSelect":891,"orientation":555},"r":["label","steps","current"]}]},
+{"a":889},
+{"o":[{"f":{"id":34,"title":34,"description":1,"status":890},"r":["id","title"]}]},
+{"v":["current","done","error","todo"]},
+{"x":1},
+{"o":[{"f":{"children":46,"width":893,"placement":894,"isOpen":5,"onOpenChange":895,"isBusy":5,"subtitle":1,"trigger":257,"title":34,"label":1},"r":["trigger","title"]},{"f":{"children":46,"width":893,"placement":894,"isOpen":5,"onOpenChange":895,"isBusy":5,"subtitle":1,"trigger":257,"label":34},"r":["trigger","label"]},{"f":{"children":46,"width":893,"placement":894,"isOpen":269,"onOpenChange":896,"isBusy":5,"subtitle":1,"anchorRef":897,"title":34,"label":1},"r":["isOpen","onOpenChange","anchorRef","title"]},{"f":{"children":46,"width":893,"placement":894,"isOpen":269,"onOpenChange":896,"isBusy":5,"subtitle":1,"anchorRef":897,"label":34},"r":["isOpen","onOpenChange","anchorRef","label"]}]},
+{"v":["lg","md","sm"]},
+{"v":["bottom end","bottom start","right start"]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"granularity":899,"value":314,"defaultValue":314,"onChange":900,"labelPlacement":901,"minValue":1,"maxValue":1,"isDateUnavailable":902,"isReadOnly":5,"autoFocus":5,"label":34,"hideLabel":5,"description":1,"isRequired":5,"requiredMessage":1,"error":1,"isDisabled":5,"width":585,"name":1},"r":["label"]}]},
+{"v":["day","minute"]},
+{"x":1},
+{"v":["side","top"]},
+{"x":1},
+{"o":[{"f":{"value":904,"defaultValue":904,"onChange":905,"presets":906,"startName":1,"endName":1,"autoFocus":5,"error":1,"width":585,"minValue":1,"maxValue":1,"isDateUnavailable":902,"isReadOnly":5,"label":34,"hideLabel":5,"description":1,"isRequired":5,"requiredMessage":1,"isDisabled":5},"r":["label"]}]},
+{"o":[{"f":{"start":34,"end":34},"r":["start","end"]}]},
+{"x":1},
+{"a":907},
+{"o":[{"f":{"label":34,"value":908},"r":["label","value"]}]},
+{"o":[{"f":{"start":34,"end":34},"r":["start","end"]}]},
+{"o":[{"f":{"tone":572,"title":1,"children":46,"action":910,"onDismiss":912,"announce":5}}]},
+{"o":[{"f":{"label":34,"onPress":911},"r":["label","onPress"]}]},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"children":46,"resetKey":1,"onError":914}}]},
+{"x":1},
+{"o":[{"f":{"value":573,"defaultValue":573,"onChange":916,"minValue":12,"maxValue":12,"step":12,"formatOptions":917,"unit":1,"validate":918,"isReadOnly":5,"placeholder":1,"autoFocus":5,"id":1,"inputRef":523,"onFocus":919,"onBlur":920,"onKeyDown":294,"label":34,"hideLabel":5,"description":1,"isRequired":5,"requiredMessage":1,"error":1,"isDisabled":5,"width":585,"name":1},"r":["label"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"label":34,"hideLabel":5,"description":1,"isRequired":5,"error":1,"isDisabled":5,"accept":827,"acceptLabel":1,"maxSize":12,"multiple":5,"onAdd":922,"files":923,"onRemove":926,"onRetry":927},"r":["label","onAdd"]}]},
+{"x":1},
+{"a":924},
+{"o":[{"f":{"id":34,"name":34,"size":12,"type":1,"status":925,"progress":12,"error":1},"r":["id","name"]}]},
+{"v":["done","error","pending","uploading"]},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"files":929,"onRemove":930,"onRetry":931,"label":1},"r":["files"]}]},
+{"a":924},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"selectionMode":615,"value":1,"defaultValue":1,"onChange":933,"name":1,"label":34,"options":934,"isDisabled":5},"r":["label","options"]},{"f":{"selectionMode":627,"values":459,"defaultValues":459,"onValuesChange":936,"label":34,"options":934,"isDisabled":5},"r":["selectionMode","label","options"]}]},
+{"x":1},
+{"a":935},
+{"o":[{"f":{"value":34,"label":34,"icon":46,"hideLabel":5,"isDisabled":5,"meta":296},"r":["value","label"]}]},
+{"x":1},
+{"o":[{"f":{"page":48,"pageCount":48,"onPageChange":938,"label":1},"r":["page","pageCount","onPageChange"]}]},
+{"x":1},
+{"o":[{"f":{"size":940,"label":1,"decorative":5}}]},
+{"v":["md","sm"]},
+{"o":[{"f":{"variant":942,"title":1,"icon":46,"hue":318,"children":46,"corner":46,"meta":46,"bottomCorner":46,"headingLevel":943,"href":1,"onPress":944,"actions":273,"isSelected":5}},{"f":{"variant":945,"label":34,"value":46,"delta":946,"isLoading":5,"isRefreshing":5,"trend":949,"trendLabel":1,"headingLevel":943,"href":1,"onPress":944,"actions":273,"isSelected":5},"r":["variant","label"]}]},
+{"v":["default"]},
+{"v":[2,3,4,5,6]},
+{"x":1},
+{"v":["metric"]},
+{"o":[{"f":{"text":34,"tone":947,"trend":948},"r":["text"]}]},
+{"v":["negative","neutral","positive"]},
+{"v":["down","flat","up"]},
+{"a":48},
+{"o":[{"f":{"type":951,"label":34,"categories":445,"series":952,"formatValue":956,"highlight":957,"size":958,"figure":959,"reference":962},"r":["type","label","categories","series"]}]},
+{"v":["bar","line"]},
+{"a":953},
+{"o":[{"f":{"id":34,"label":34,"values":954},"r":["id","label","values"]}]},
+{"a":955},
+{"p":"n"},
+{"x":1},
+{"v":["last","max","none"]},
+{"v":["md","sm"]},
+{"o":[{"f":{"value":34,"delta":1,"tone":960,"better":961},"r":["value"]}]},
+{"v":["negative","neutral","positive"]},
+{"v":["down","none","up"]},
+{"o":[{"f":{"label":34,"values":954},"r":["label","values"]}]},
+{"o":[{"f":{"values":964,"label":34,"formatValue":965,"fromZero":5},"r":["values","label"]}]},
+{"a":48},
+{"x":1},
+{"o":[{"f":{"children":34,"variant":967,"size":260,"icon":46,"onPress":968,"items":969,"isPending":5,"isDisabled":5,"disabledReason":1,"type":262,"form":1},"r":["children","items"]}]},
+{"v":["primary","secondary"]},
+{"x":1},
+{"a":293},
+{"o":[{"f":{"label":34,"hideLabel":5,"description":1,"value":971,"defaultValue":971,"onChange":972,"onChangeEnd":973,"minValue":12,"maxValue":12,"step":12,"formatOptions":917,"formatValue":974,"showSteps":5,"isDisabled":5,"width":585,"name":1},"r":["label"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"label":34,"hideLabel":5,"description":1,"colors":429,"value":1,"defaultValue":1,"onChange":976,"allowsCustom":5,"contrastWith":1,"isDisabled":5,"width":585},"r":["label"]}]},
+{"x":1},
+{"o":[{"f":{"keyShift":34,"keyBackspace":34,"keyDelete":34,"keyEnter":34,"expandSidebar":34,"collapseSidebar":34,"back":34,"forward":34,"detailPanel":34,"detail":34,"closeDetail":34,"detailWidth":34,"sidebarWidth":34,"pageSettings":58,"expandDetail":34,"more":34,"showZone":59,"resizeZone":60,"newTab":34,"closeZone":61,"minimizeWindow":34,"maximizeWindow":34,"restoreWindow":34,"closeWindow":34,"search":34,"mainNavigation":34,"expandItem":62,"collapseItem":63,"childCount":64,"unreadCount":65,"unread":34,"toDo":34,"succeeded":34,"conversation":34,"showMoreCount":66,"showLess":34,"actionsOn":67,"account":34,"footerNavigation":34,"workspaces":34,"workspaceLabel":34,"workspaceSwitch":68,"settings":34,"opensInBrowser":34,"readOnly":34,"activity":34,"viewsOf":69,"closeView":70,"allViews":34,"currentView":71,"detailEmpty":34,"detailLoadErrorTitle":34,"detailLoadErrorText":34,"detailNotUpdated":34,"detailNotFoundTitle":34,"detailNotFoundText":34,"detailSectionEmpty":34,"selectAll":34,"columnWidth":72,"rowActions":34,"rowAction":73,"moreActionsFor":74,"groupCount":75,"gridCopy":34,"gridCut":34,"gridPaste":34,"gridClear":34,"gridSkipped":76,"gridNotSaved":34,"gridNumberExpected":34,"gridPasteKeyboard":34,"gridLoadingChildren":34,"gridTrue":34,"gridFalse":34,"diagramLabel":34,"copySource":34,"sourceCopied":34,"enlargeDiagram":34,"diagramError":34,"diagramLoading":34,"commandPalette":34,"commandPlaceholder":34,"recentCommands":34,"searchFailed":34,"autosaveInvalid":34,"autosaveFailed":34,"draftFound":34,"draftRestore":34,"draftDelete":34,"collapseAll":34,"expandAll":34,"filterMenu":34,"filterPlaceholder":34,"showValue":34,"hideValue":34,"showMore":34,"countOf":77,"loadingResults":34,"retry":34,"viewUnavailable":34,"viewUnavailableHint":34,"technicalDetails":34,"notUpdated":34,"lastUpdated":78,"loadErrorTitle":34,"loadErrorText":34,"noResultsFor":34,"noResultsHint":34,"clearSearch":34,"searchIn":79,"searchCriteria":34,"removeCriterion":80,"moreCriteria":81,"searching":34,"searchingRow":34,"suggestions":34,"searchFor":82,"elements":34,"suggestionsUnavailable":34,"noElements":34,"clearAll":34,"loading":34,"codeSample":34,"progressOf":83,"backTo":84,"refreshing":34,"diagramEmpty":34,"diagramActions":34,"diagramFit":34,"diagramEditNode":34,"diagramEditEdge":34,"diagramConnectHint":34,"chartDataTable":85,"chartNoData":34,"pageLoadErrorTitle":34,"pageLoadErrorText":34,"sectionLoadError":34,"notFoundTitle":34,"moreActions":34,"confirmQuestion":86,"notifications":34,"notificationsUnread":87,"notificationTimes":88,"closeNotification":34,"removeNotification":34,"noNotifications":34,"unreadNotification":34,"noNotificationsHint":34,"today":34,"yesterday":34,"toneSuccess":34,"toneInfo":34,"toneWarning":34,"toneDanger":34,"closeNotificationCenter":34,"close":34,"cancel":34,"actionFailed":34,"optional":34,"requiredField":34,"requiredChoice":34,"requiredCheckbox":34,"requiredGroup":34,"invalidEmail":34,"invalidUrl":34,"invalidValue":34,"choose":34,"charCount":89,"requiredText":90,"requiredPick":91,"requiredTick":92,"charsOver":93,"charsLeft":94,"tooLong":95,"errorSummary":96,"showChoices":34,"chosenItems":97,"removeItem":98,"addValue":99,"typeMoreChars":100,"resultsUnavailable":34,"noResults":34,"moreResults":101,"locale":34,"yes":34,"no":34,"justNow":34,"emptyValue":34,"itemCount":102,"rangeOf":103,"shownOf":104,"pagination":34,"previousPage":34,"nextPage":34,"selectedCount":105,"clearSelection":34,"unsavedChanges":34,"saving":34,"saved":34,"saveFailed":34,"fixErrors":34,"discardTitle":34,"discardMessage":34,"discard":34,"invalidNumber":34,"numberTooSmall":106,"numberTooLarge":107,"settingsSections":34,"settingsSearchScope":34,"noSettingsFound":34,"backToSections":34,"settingsAdvanced":34,"settingNotSaved":34,"settingsProgress":108,"settingsStepDone":34,"settingsStepCurrent":34,"settingsStepTodo":34,"settingsStepOptional":34,"shortcutNone":34,"shortcutRecording":34,"shortcutHint":34,"shortcutNeedsModifier":109,"shortcutNeedsGlobalModifier":110,"shortcutUsedBy":111,"shortcutReset":112,"shortcutChange":113,"settingsLoadError":34,"settingsLoadErrorText":34,"loadingSettings":34,"childrenLoadFailed":34,"noItems":34,"expand":34,"collapse":34,"moveItem":114,"aboutItem":115,"eventTimelineLoading":116,"eventTimelineError":117,"hueName":118,"terminalDescription":34,"terminalReadOnlyDescription":34,"terminalOpening":34,"terminalConnecting":34,"terminalOpen":34,"terminalClosed":119,"terminalError":120,"terminalUnavailable":121,"terminalLeave":34,"terminalSize":34,"terminalReadOnly":34,"selectionCopied":34,"copyFailed":34,"logTools":34,"logLevel":122,"levelAll":34,"levelWarning":34,"levelError":34,"levelAllLines":34,"levelWarnings":34,"levelErrors":34,"logSearch":34,"matchOf":123,"noMatchingLine":34,"previousMatch":34,"nextMatch":34,"followEnd":34,"wrapLines":34,"showTimestamps":34,"errorList":34,"sidePanel":34,"copyLog":34,"copySelection":34,"copied":34,"lineCount":124,"droppedLines":125,"errorCount":126,"warningCount":127,"logLive":34,"logEnded":34,"followPaused":128,"backToEnd":34,"loadingLog":34,"waitingLines":34,"emptyLog":34,"noLineAtLevel":34,"logErrors":34,"errorsTitle":129,"lineNumber":130,"noErrors":34,"errorListLimit":131,"lineCut":34,"diffToolbar":34,"diffSideBySide":34,"diffShowUnchanged":34,"diffPrevious":34,"diffNext":34,"diffKeysHint":34,"diffAddedLine":34,"diffRemovedLine":34,"diffStat":132,"diffChanges":133,"diffNone":34,"diffNoneText":34,"diffBinary":34,"diffBinaryNotice":34,"diffEolNotice":134,"diffNoEol":34,"diffTruncated":34,"diffUnchanged":135,"diffShowLines":136,"diffUnchangedFrom":137,"diffChangeAt":138,"diffLines":139,"diffFile":34,"diffFileAdded":34,"diffFileDeleted":34,"diffFileRenamed":34,"documentToolbar":34,"pageOf":140,"pageNumber":141,"documentPages":142,"zoomIn":34,"zoomOut":34,"fitWidth":34,"fitPage":34,"pageTools":34,"zoomPercent":143,"download":34,"readingDocument":34,"documentUnreadable":34,"documentReadFailed":34,"pdfPassword":34,"pdfInvalid":34,"pdfUnavailable":34,"officeUnavailable":34,"officeInvalid":34,"slideOf":144,"documentSlides":145,"sheetList":34,"sheetTruncated":146,"unsupportedFormat":34,"unsupportedFormatText":147,"unknownFormat":34,"imagesHidden":148,"showImages":34,"editValue":149,"stepDone":34,"stepError":34,"formSteps":34,"recapStep":34,"edit":34,"copyBlock":34,"blockCopied":34,"table":34,"taskDone":34,"taskTodo":34,"image":34,"formatting":34,"heading":150,"bold":34,"italic":34,"inlineCode":34,"link":34,"bulletList":34,"orderedList":34,"quote":34,"preview":34,"nothingToPreview":34,"imageUploading":151,"imageNotAdded":152,"linkTextPlaceholder":34,"linkUrlPlaceholder":34,"loginTitle":34,"loginIdentifier":34,"loginPassword":34,"loginShowPassword":34,"loginRemember":34,"loginForgot":34,"loginSubmit":34,"loginOr":34,"loginFailed":34,"loginIdentifierMissing":34,"loginPasswordMissing":34,"loginProviders":34,"selectAllMatching":153,"allSelectedCount":154,"clearAllSelection":34,"columns":34,"sort":34,"sortAscending":34,"sortDescending":34,"rowsPerPage":34,"pageOfPages":155,"modified":34,"skipToContent":34,"forbiddenList":34,"forbiddenItem":34,"forbiddenText":34,"requestAccess":34,"openCalendar":34,"previousMonth":34,"nextMonth":34,"previousYear":34,"nextYear":34,"pickMonthYear":156,"backToDays":157,"datePresets":34,"dateTooEarly":158,"dateTooLate":159,"dateUnavailable":34,"dateRangeReversed":34,"increase":34,"decrease":34,"numberRange":160,"numberMin":161,"numberMax":162,"numberStep":163,"closeAlert":34,"fileDropHere":164,"fileChoose":165,"fileHint":166,"fileKind":167,"fileTypeRejected":168,"fileTooLarge":169,"fileOnlyOne":34,"fileList":34,"filesRejected":34,"fileStatusPending":34,"fileStatusUploading":170,"fileStatusDone":34,"fileStatusError":34,"fileUploadingName":171,"fileAnnounce":172,"retryFile":173,"cardDeltaTone":174,"splitMoreOptions":175,"sliderMinimum":34,"sliderMaximum":34,"colorHex":34,"colorName":176,"colorLowContrast":177,"codeProgress":178,"codeIncomplete":179,"usageContext":34,"usagePanel":34,"usageSeeAll":34,"usageResetsAt":180,"usageLevel":181,"usageValueText":182,"usageRingName":183,"keyEscape":34,"composerMessage":34,"composerAdd":34,"composerAttachFiles":34,"composerSend":34,"composerSendNow":34,"composerResume":34,"composerStop":34,"composerQueueHint":184,"composerDropHere":34,"composerListening":34,"mentionSearching":34,"mentionEmpty":34,"mentionError":34,"mentionSuggestions":185,"queueLabel":186,"queueMoved":187,"sectionMove":188,"sectionMoved":189,"dragHandleHint":34,"dragLifted":34,"dragDropped":34,"dragCancelled":34,"renameItem":190,"renameField":191,"queueWaiting":34,"queueEdit":192,"queueRemove":193,"queueSendNow":194,"queueCardHint":34,"queueCardEditHint":34,"attachmentList":34,"attachmentPastedText":195,"attachmentTextSummary":196,"attachmentView":197,"attachmentContent":198,"attachmentPending":199,"attachmentError":200,"imageEnlarge":201,"imageLoading":202,"imageUnavailable":34,"imageRetry":203,"imagePrevious":34,"artifactPrevious":34,"artifactNext":34,"artifactPosition":204,"artifactFirst":34,"artifactLast":34,"artifactFullscreen":34,"artifactExitFullscreen":34,"artifactUpdating":34,"imageNext":34,"imagePosition":205,"imageMore":206,"imageMoreLabel":207,"transcriptLabel":34,"transcriptNewMessages":34,"transcriptMarks":34,"transcriptToBottom":34,"chatPageDropHere":34,"sourcesLabel":34,"sourceName":208,"suggestionsLabel":34,"listPageDropHere":34,"pageDropHere":34,"messageYou":34,"messageAssistant":34,"messageActions":34,"messageCopy":34,"messageCopied":34,"messageQuote":34,"messageRetry":34,"messageFork":34,"messageEdit":34,"messageEditCancel":34,"messageEditSend":34,"messageSendNow":34,"messageRemove":34,"activityRunning":34,"activityDone":34,"activityFailed":34,"activityStopped":34,"activityFailures":209,"activityOutput":34,"activityWritten":34,"activityChecks":210,"activityDetail":211,"activityToggle":212,"activityAttachments":213,"activityGroup":214,"workDuration":215,"workThinking":34,"workTool":216,"workWriting":34,"workApproval":34,"workWorking":34,"workSince":217,"workSummary":218,"agentOpen":34,"agentNatureInfo":34,"agentNatureTask":34,"agentOpenNamed":219,"agentNatureQuestion":34,"agentNatureAnswer":34,"agentNatureDecision":34,"agentMessageTo":34,"agentReplyLabel":220,"agentReplyPlaceholder":34,"agentReply":34,"agentExchange":34,"agentExchangeAnd":34,"agentExchangeCount":221,"agentExchangeStop":222,"agentReportFrom":34,"agentReportSuccess":34,"agentReportPartial":34,"agentReportFailed":34,"agentReportStopped":34,"agentReportTools":223,"agentReportQuestions":34,"agentReportDeliveries":34,"agentReportCommit":34,"agentReportPullRequest":34,"agentReportArtifacts":34,"agentReportResume":34,"agentReportBatch":224,"tasksLabel":34,"tasksEmpty":34,"taskStop":225,"taskFailed":34,"taskStopped":34,"tasksFinished":226,"tasksFailed":227,"activityRun":228,"activityEmpty":34,"activityList":34,"activityFiles":34,"activitySeeAll":34,"profileMission":34,"profileColor":34,"profileHour":229,"profileAdd":34,"profileAddRule":34,"profileRule":230,"choiceQuestion":34,"choicePermission":34,"choiceOptions":34,"choiceOther":34,"choiceReply":34,"choiceAnswer":34,"choiceSend":34,"choiceCancel":34,"floatingListening":34,"floatingBody":34,"floatingSpeaking":34,"floatingThinking":34,"floatingMessage":34,"floatingUndo":34,"floatingUndoCountdown":231,"floatingPending":232,"floatingItems":34,"floatingChoices":34,"floatingClose":34,"floatingAgents":34,"floatingAnswerTarget":233,"floatingAgentWorks":234,"floatingAgentFailed":235,"floatingTasksOf":236,"floatingTaskRunning":34,"floatingTaskWaiting":34,"floatingNoTask":34,"floatingOpenAgent":237,"floatingActivityElapsed":238,"companionOpen":34,"markSource":239,"overlaySources":34,"overlaySourcesLine":240,"planStep":241,"planSteps":34,"planPending":34,"planRunning":34,"planDone":34,"planPaused":34,"planResume":34,"languageLabel":34,"textScaleLabel":34,"themeLabel":34,"themeEditor":34,"themeStartFrom":34,"themeName":34,"themePreviewMode":34,"themeLight":34,"themeDark":34,"themeColors":34,"themeAccent":34,"themeSurface":34,"themeSurfaceSide":34,"themeSideBg":34,"themeSideFg":34,"themeShape":34,"themeFont":34,"themeFontSystem":34,"themeFontMono":34,"themeHeadingWeight":34,"themeWeightMedium":34,"themeWeightSemibold":34,"themeWeightBold":34,"themeSignature":34,"themeTabs":34,"themeTabsPill":34,"themeTabsUnderline":34,"themeNavIndicator":34,"themeNavFill":34,"themeNavBar":34,"themeTableHeader":34,"themeTablePlain":34,"themeTableTinted":34,"themeButtonSecondary":34,"themeButtonFill":34,"themeButtonOutline":34,"themeFocusRing":34,"themeFocusThin":34,"themeFocusThick":34,"themePreview":34,"themeSampleTitle":34,"themeSampleText":34,"themeSampleNav":242,"themeSampleTabs":243,"themeSampleColumns":244,"themeSampleRows":245,"themeSampleStatus":34,"themeSamplePrimary":34,"themeSampleSecondary":34,"themeSampleLink":34,"themeSavable":34,"themeNotSavable":246,"themeAccentInvalid":34,"themeAccentWhiteText":247,"themeAccentDarkText":248,"themeAccentDarkFg":249,"themeParseNotObject":34,"themeParseNoName":34,"themeParseUnknown":250,"themeParseRejected":251,"themePresetNames":252,"statusTileSuccess":34,"statusTileWarning":34,"statusTileDanger":34,"statusTileNeutral":34,"statusTileState":253,"statusTileNoEnvironment":34},"r":["keyShift","keyBackspace","keyDelete","keyEnter","expandSidebar","collapseSidebar","back","forward","detailPanel","detail","closeDetail","detailWidth","sidebarWidth","pageSettings","expandDetail","more","showZone","resizeZone","newTab","closeZone","minimizeWindow","maximizeWindow","restoreWindow","closeWindow","search","mainNavigation","expandItem","collapseItem","childCount","unreadCount","unread","toDo","succeeded","conversation","showMoreCount","showLess","actionsOn","account","footerNavigation","workspaces","workspaceLabel","workspaceSwitch","settings","opensInBrowser","readOnly","activity","viewsOf","closeView","allViews","currentView","detailEmpty","detailLoadErrorTitle","detailLoadErrorText","detailNotUpdated","detailNotFoundTitle","detailNotFoundText","detailSectionEmpty","selectAll","columnWidth","rowActions","rowAction","moreActionsFor","groupCount","gridCopy","gridCut","gridPaste","gridClear","gridSkipped","gridNotSaved","gridNumberExpected","gridPasteKeyboard","gridLoadingChildren","gridTrue","gridFalse","diagramLabel","copySource","sourceCopied","enlargeDiagram","diagramError","diagramLoading","commandPalette","commandPlaceholder","recentCommands","searchFailed","autosaveInvalid","autosaveFailed","draftFound","draftRestore","draftDelete","collapseAll","expandAll","filterMenu","filterPlaceholder","showValue","hideValue","showMore","countOf","loadingResults","retry","viewUnavailable","viewUnavailableHint","technicalDetails","notUpdated","lastUpdated","loadErrorTitle","loadErrorText","noResultsFor","noResultsHint","clearSearch","searchIn","searchCriteria","removeCriterion","moreCriteria","searching","searchingRow","suggestions","searchFor","elements","suggestionsUnavailable","noElements","clearAll","loading","codeSample","progressOf","backTo","refreshing","diagramEmpty","diagramActions","diagramFit","diagramEditNode","diagramEditEdge","diagramConnectHint","chartDataTable","chartNoData","pageLoadErrorTitle","pageLoadErrorText","sectionLoadError","notFoundTitle","moreActions","confirmQuestion","notifications","notificationsUnread","notificationTimes","closeNotification","removeNotification","noNotifications","unreadNotification","noNotificationsHint","today","yesterday","toneSuccess","toneInfo","toneWarning","toneDanger","closeNotificationCenter","close","cancel","actionFailed","optional","requiredField","requiredChoice","requiredCheckbox","requiredGroup","invalidEmail","invalidUrl","invalidValue","choose","charCount","requiredText","requiredPick","requiredTick","charsOver","charsLeft","tooLong","errorSummary","showChoices","chosenItems","removeItem","addValue","typeMoreChars","resultsUnavailable","noResults","moreResults","locale","yes","no","justNow","emptyValue","itemCount","rangeOf","shownOf","pagination","previousPage","nextPage","selectedCount","clearSelection","unsavedChanges","saving","saved","saveFailed","fixErrors","discardTitle","discardMessage","discard","invalidNumber","numberTooSmall","numberTooLarge","settingsSections","settingsSearchScope","noSettingsFound","backToSections","settingsAdvanced","settingNotSaved","settingsProgress","settingsStepDone","settingsStepCurrent","settingsStepTodo","settingsStepOptional","shortcutNone","shortcutRecording","shortcutHint","shortcutNeedsModifier","shortcutNeedsGlobalModifier","shortcutUsedBy","shortcutReset","shortcutChange","settingsLoadError","settingsLoadErrorText","loadingSettings","childrenLoadFailed","noItems","expand","collapse","moveItem","aboutItem","eventTimelineLoading","eventTimelineError","hueName","terminalDescription","terminalReadOnlyDescription","terminalOpening","terminalConnecting","terminalOpen","terminalClosed","terminalError","terminalUnavailable","terminalLeave","terminalSize","terminalReadOnly","selectionCopied","copyFailed","logTools","logLevel","levelAll","levelWarning","levelError","levelAllLines","levelWarnings","levelErrors","logSearch","matchOf","noMatchingLine","previousMatch","nextMatch","followEnd","wrapLines","showTimestamps","errorList","sidePanel","copyLog","copySelection","copied","lineCount","droppedLines","errorCount","warningCount","logLive","logEnded","followPaused","backToEnd","loadingLog","waitingLines","emptyLog","noLineAtLevel","logErrors","errorsTitle","lineNumber","noErrors","errorListLimit","lineCut","diffToolbar","diffSideBySide","diffShowUnchanged","diffPrevious","diffNext","diffKeysHint","diffAddedLine","diffRemovedLine","diffStat","diffChanges","diffNone","diffNoneText","diffBinary","diffBinaryNotice","diffEolNotice","diffNoEol","diffTruncated","diffUnchanged","diffShowLines","diffUnchangedFrom","diffChangeAt","diffLines","diffFile","diffFileAdded","diffFileDeleted","diffFileRenamed","documentToolbar","pageOf","pageNumber","documentPages","zoomIn","zoomOut","fitWidth","fitPage","pageTools","zoomPercent","download","readingDocument","documentUnreadable","documentReadFailed","pdfPassword","pdfInvalid","pdfUnavailable","officeUnavailable","officeInvalid","slideOf","documentSlides","sheetList","sheetTruncated","unsupportedFormat","unsupportedFormatText","unknownFormat","imagesHidden","showImages","editValue","stepDone","stepError","formSteps","recapStep","edit","copyBlock","blockCopied","table","taskDone","taskTodo","image","formatting","heading","bold","italic","inlineCode","link","bulletList","orderedList","quote","preview","nothingToPreview","imageUploading","imageNotAdded","linkTextPlaceholder","linkUrlPlaceholder","loginTitle","loginIdentifier","loginPassword","loginShowPassword","loginRemember","loginForgot","loginSubmit","loginOr","loginFailed","loginIdentifierMissing","loginPasswordMissing","loginProviders","selectAllMatching","allSelectedCount","clearAllSelection","columns","sort","sortAscending","sortDescending","rowsPerPage","pageOfPages","modified","skipToContent","forbiddenList","forbiddenItem","forbiddenText","requestAccess","openCalendar","previousMonth","nextMonth","previousYear","nextYear","pickMonthYear","backToDays","datePresets","dateTooEarly","dateTooLate","dateUnavailable","dateRangeReversed","increase","decrease","numberRange","numberMin","numberMax","numberStep","closeAlert","fileDropHere","fileChoose","fileHint","fileKind","fileTypeRejected","fileTooLarge","fileOnlyOne","fileList","filesRejected","fileStatusPending","fileStatusUploading","fileStatusDone","fileStatusError","fileUploadingName","fileAnnounce","retryFile","cardDeltaTone","splitMoreOptions","sliderMinimum","sliderMaximum","colorHex","colorName","colorLowContrast","codeProgress","codeIncomplete","usageContext","usagePanel","usageSeeAll","usageResetsAt","usageLevel","usageValueText","usageRingName","keyEscape","composerMessage","composerAdd","composerAttachFiles","composerSend","composerSendNow","composerResume","composerStop","composerQueueHint","composerDropHere","composerListening","mentionSearching","mentionEmpty","mentionError","mentionSuggestions","queueLabel","queueMoved","sectionMove","sectionMoved","dragHandleHint","dragLifted","dragDropped","dragCancelled","renameItem","renameField","queueWaiting","queueEdit","queueRemove","queueSendNow","queueCardHint","queueCardEditHint","attachmentList","attachmentPastedText","attachmentTextSummary","attachmentView","attachmentContent","attachmentPending","attachmentError","imageEnlarge","imageLoading","imageUnavailable","imageRetry","imagePrevious","artifactPrevious","artifactNext","artifactPosition","artifactFirst","artifactLast","artifactFullscreen","artifactExitFullscreen","artifactUpdating","imageNext","imagePosition","imageMore","imageMoreLabel","transcriptLabel","transcriptNewMessages","transcriptMarks","transcriptToBottom","chatPageDropHere","sourcesLabel","sourceName","suggestionsLabel","listPageDropHere","pageDropHere","messageYou","messageAssistant","messageActions","messageCopy","messageCopied","messageQuote","messageRetry","messageFork","messageEdit","messageEditCancel","messageEditSend","messageSendNow","messageRemove","activityRunning","activityDone","activityFailed","activityStopped","activityFailures","activityOutput","activityWritten","activityChecks","activityDetail","activityToggle","activityAttachments","activityGroup","workDuration","workThinking","workTool","workWriting","workApproval","workWorking","workSince","workSummary","agentOpen","agentNatureInfo","agentNatureTask","agentOpenNamed","agentNatureQuestion","agentNatureAnswer","agentNatureDecision","agentMessageTo","agentReplyLabel","agentReplyPlaceholder","agentReply","agentExchange","agentExchangeAnd","agentExchangeCount","agentExchangeStop","agentReportFrom","agentReportSuccess","agentReportPartial","agentReportFailed","agentReportStopped","agentReportTools","agentReportQuestions","agentReportDeliveries","agentReportCommit","agentReportPullRequest","agentReportArtifacts","agentReportResume","agentReportBatch","tasksLabel","tasksEmpty","taskStop","taskFailed","taskStopped","tasksFinished","tasksFailed","activityRun","activityEmpty","activityList","activityFiles","activitySeeAll","profileMission","profileColor","profileHour","profileAdd","profileAddRule","profileRule","choiceQuestion","choicePermission","choiceOptions","choiceOther","choiceReply","choiceAnswer","choiceSend","choiceCancel","floatingListening","floatingBody","floatingSpeaking","floatingThinking","floatingMessage","floatingUndo","floatingUndoCountdown","floatingPending","floatingItems","floatingChoices","floatingClose","floatingAgents","floatingAnswerTarget","floatingAgentWorks","floatingAgentFailed","floatingTasksOf","floatingTaskRunning","floatingTaskWaiting","floatingNoTask","floatingOpenAgent","floatingActivityElapsed","companionOpen","markSource","overlaySources","overlaySourcesLine","planStep","planSteps","planPending","planRunning","planDone","planPaused","planResume","languageLabel","textScaleLabel","themeLabel","themeEditor","themeStartFrom","themeName","themePreviewMode","themeLight","themeDark","themeColors","themeAccent","themeSurface","themeSurfaceSide","themeSideBg","themeSideFg","themeShape","themeFont","themeFontSystem","themeFontMono","themeHeadingWeight","themeWeightMedium","themeWeightSemibold","themeWeightBold","themeSignature","themeTabs","themeTabsPill","themeTabsUnderline","themeNavIndicator","themeNavFill","themeNavBar","themeTableHeader","themeTablePlain","themeTableTinted","themeButtonSecondary","themeButtonFill","themeButtonOutline","themeFocusRing","themeFocusThin","themeFocusThick","themePreview","themeSampleTitle","themeSampleText","themeSampleNav","themeSampleTabs","themeSampleColumns","themeSampleRows","themeSampleStatus","themeSamplePrimary","themeSampleSecondary","themeSampleLink","themeSavable","themeNotSavable","themeAccentInvalid","themeAccentWhiteText","themeAccentDarkText","themeAccentDarkFg","themeParseNotObject","themeParseNoName","themeParseUnknown","themeParseRejected","themePresetNames","statusTileSuccess","statusTileWarning","statusTileDanger","statusTileNeutral","statusTileState","statusTileNoEnvironment"]}]},
+{"o":[{"f":{"id":34,"children":34,"isDisabled":5},"r":["id","children"]}]},
+{"o":[{"f":{"label":34,"hideLabel":5,"description":1,"children":46,"onRemove":980,"selectionMode":457,"selectedIds":471,"defaultSelectedIds":471,"onSelectionChange":981,"emptyText":1},"r":["label"]}]},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"length":12,"type":983,"value":1,"defaultValue":1,"onChange":984,"onComplete":985,"clearOnError":5,"isReadOnly":5,"autoFocus":5,"error":1,"name":1,"label":34,"hideLabel":5,"description":1,"isRequired":5,"requiredMessage":1,"isDisabled":5},"r":["label"]}]},
+{"v":["alphanumeric","numeric"]},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"label":34,"start":384,"end":384,"lanes":987,"selectedId":1,"onSelect":993,"formatDate":994,"formatDateTime":995},"r":["label","start","end","lanes"]}]},
+{"a":988},
+{"o":[{"f":{"id":34,"label":34,"state":989,"events":990},"r":["id","label","events"]}]},
+{"v":["error","loading"]},
+{"a":991},
+{"o":[{"f":{"id":34,"at":384,"title":34,"tone":992},"r":["id","at","title"]}]},
+{"v":["danger","neutral","success","warning"]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"options":997,"value":314,"defaultValue":1,"onChange":999,"label":34,"hideLabel":5,"size":1000,"isDisabled":5},"r":["options","label"]}]},
+{"a":998},
+{"o":[{"f":{"value":34,"label":34,"icon":46,"isDisabled":5},"r":["value","label"]}]},
+{"x":1},
+{"v":["md","sm"]},
+{"o":[{"f":{"hues":1002,"value":1004,"defaultValue":318,"onChange":1005,"label":34,"hideLabel":5,"size":1000,"isDisabled":5},"r":["label"]}]},
+{"a":1003},
+{"v":["blue","green","orange","pink","red","steel","teal","violet"]},
+{"v":["blue","green","orange","pink","red","steel","teal","violet"]},
+{"x":1},
+{"o":[{"f":{"label":34,"items":1007,"onOpen":1009,"type":374,"statuses":375,"currency":1,"decimals":12,"durationUnit":376},"r":["label","items"]}]},
+{"a":1008},
+{"o":[{"f":{"id":34,"label":34,"value":48},"r":["id","label","value"]}]},
+{"x":1},
+{"o":[{"f":{"label":34,"items":381,"type":374,"statuses":375,"currency":1,"decimals":12,"durationUnit":376},"r":["label","items"]}]},
+{"o":[{"f":{"start":384,"end":384,"value":385,"label":34,"tone":386},"r":["start","end","label"]}]},
+{"o":[{"f":{"label":34,"items":1013,"type":374,"statuses":375,"currency":1,"decimals":12,"durationUnit":376},"r":["label","items"]}]},
+{"a":1014},
+{"o":[{"f":{"id":34,"title":34,"detail":1,"tone":272,"icon":46,"value":50,"actions":1015,"done":1},"r":["id","title","actions"]}]},
+{"a":1016},
+{"o":[{"f":{"label":34,"primary":5,"onPress":1017},"r":["label","onPress"]}]},
+{"x":1},
+{"o":[{"f":{"title":34,"suggestions":1019,"onSelect":1021,"isDisabled":5},"r":["title","suggestions","onSelect"]}]},
+{"a":1020},
+{"o":[{"f":{"id":34,"label":34,"icon":46},"r":["id","label"]}]},
+{"x":1},
+{"o":[{"f":{"value":48,"total":48,"label":34,"tone":272,"columns":1023,"children":46},"r":["value","total","label"]}]},
+{"v":[10,12,15,20]},
+{"o":[{"f":{"label":34,"items":1025,"value":732,"onChange":1027},"r":["label","items","value","onChange"]}]},
+{"a":1026},
+{"o":[{"f":{"id":34,"label":34,"tone":272,"icon":46,"value":48,"valueText":1},"r":["id","label","value"]}]},
+{"x":1},
+{"o":[{"f":{"tiles":1029,"segments":1032},"r":["tiles"]}]},
+{"a":1030},
+{"o":[{"f":{"id":34,"label":34,"tone":1031,"detail":1,"size":1000,"mono":5,"running":1},"r":["id","label","tone"]}]},
+{"v":["danger","neutral","success","warning"]},
+{"o":[{"f":{"label":34,"items":1033},"r":["label","items"]}]},
+{"a":1034},
+{"o":[{"f":{"id":34,"name":34,"tone":1035,"label":34},"r":["id","name","tone","label"]}]},
+{"v":["danger","neutral","none","success","warning"]},
+{"o":[{"f":{"label":34,"nodes":1037,"edges":1040,"boundary":1046,"nodeSize":1047,"width":48,"height":48,"fill":5,"toolbar":46,"toolbarLabel":1,"empty":1048,"onSelectNode":1049,"onSelectEdge":1050,"onConnect":1051,"onMove":1052,"grid":12},"r":["label","nodes","nodeSize","width","height"]}]},
+{"a":1038},
+{"o":[{"f":{"id":34,"title":34,"kicker":1,"detail":1,"tone":1039,"x":48,"y":48},"r":["id","title","x","y"]}]},
+{"v":["default","external","missing"]},
+{"a":1041},
+{"o":[{"f":{"id":34,"source":34,"target":34,"points":1042,"label":1,"title":1,"labelAt":1044},"r":["id","source","target","points"]}]},
+{"a":1043},
+{"o":[{"f":{"x":48,"y":48},"r":["x","y"]}]},
+{"o":[{"f":{"x":48,"y":48,"anchor":1045},"r":["x","y"]}]},
+{"v":["middle","start"]},
+{"o":[{"f":{"x":48,"y":48,"width":48,"height":48,"title":34,"kicker":1},"r":["x","y","width","height","title"]}]},
+{"o":[{"f":{"width":48,"height":48},"r":["width","height"]}]},
+{"o":[{"f":{"title":34,"description":1},"r":["title"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"value":48,"label":1,"warnAt":12,"dangerAt":12,"children":46,"title":1,"action":1054,"isOpen":5,"onOpenChange":1056},"r":["value"]}]},
+{"o":[{"f":{"label":1,"href":1,"onPress":1055}}]},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"label":34,"value":48,"resetsAt":1058,"warnAt":12,"dangerAt":12},"r":["label","value"]}]},
+{"x":1},
+{"o":[{"f":{"label":1,"value":1,"references":1060,"defaultValue":1,"onChange":1062,"onSubmit":1063,"placeholder":1,"runningPlaceholder":1,"triggers":1064,"isRunning":5,"onStop":1067,"canResume":5,"onResume":1068,"isPending":5,"isDisabled":5,"hasAttachments":5,"onAddFiles":1069,"accept":1,"onPasteLongText":1070,"addMenu":1071,"attachments":46,"trailing":46,"voice":1074,"ref":1075},"r":["onSubmit"]}]},
+{"a":1061},
+{"o":[{"f":{"key":34,"trigger":34,"id":34,"label":34,"offset":48},"r":["key","trigger","id","label","offset"]}]},
+{"x":1},
+{"x":1},
+{"a":1065},
+{"o":[{"f":{"char":34,"label":34,"load":1066},"r":["char","label","load"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"a":1072},
+{"o":[{"f":{"id":34,"label":34,"icon":46,"onAction":1073,"isDisabled":5},"r":["id","label","onAction"]}]},
+{"x":1},
+{"o":[{"f":{"level":48,"label":1},"r":["level"]}]},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"start":46,"children":46,"label":1}}]},
+{"o":[{"f":{"label":34,"value":1,"icon":46,"onPress":1079,"isDisabled":5,"aria-label":1},"r":["label"]}]},
+{"x":1},
+{"o":[{"f":{"label":34,"value":34,"references":1060,"onChange":1081,"triggers":1064,"placeholder":1,"isDisabled":5,"variant":1082,"onKeyDown":1083,"onPaste":1084,"ref":1085},"r":["label","value","onChange"]}]},
+{"x":1},
+{"v":["field","plain"]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"text":34,"references":1087},"r":["text"]}]},
+{"a":1061},
+{"a":1061},
+{"o":[{"f":{"items":1090,"onReorder":1092,"onEdit":1093,"onRemove":1094,"onSendNow":1095,"onChangeText":1096,"isDisabled":5},"r":["items"]}]},
+{"a":1091},
+{"o":[{"f":{"id":34,"text":34,"references":1060,"isEditable":5},"r":["id","text"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"label":34,"isLifted":5,"isDisabled":5,"onPointerDown":1098,"onLift":1099,"onMove":1100,"onDrop":1101,"onCancel":1102},"r":["label"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"kind":1104,"name":34,"src":1,"text":1,"status":1105,"error":1,"onRemove":1106},"r":["kind","name"]}]},
+{"v":["file","image","text"]},
+{"v":["error","pending","ready"]},
+{"x":1},
+{"o":[{"f":{"label":1,"children":46}}]},
+{"o":[{"f":{"shape":1109,"onDownload":1110,"src":1,"alt":34,"caption":1,"status":989,"onRetry":1111},"r":["alt"]}]},
+{"v":["page","square","wide"]},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"images":1113,"label":34,"shape":1109,"visible":12,"onDownload":1115,"onView":1116},"r":["images","label"]},{"f":{"groups":1117,"label":34,"shape":1109,"visible":12,"onDownload":1115,"onView":1116},"r":["groups","label"]}]},
+{"a":1114},
+{"o":[{"f":{"id":34,"src":1,"alt":34,"caption":1,"status":989,"onRetry":1111},"r":["id","alt"]}]},
+{"x":1},
+{"x":1},
+{"a":1118},
+{"o":[{"f":{"id":34,"label":34,"images":1113},"r":["id","label","images"]}]},
+{"o":[{"f":{"children":46}}]},
+{"o":[{"f":{"name":34,"kind":424,"src":1,"onPress":425,"isSelected":5,"size":1000},"r":["name"]}]},
+{"o":[{"f":{"label":34,"items":1122},"r":["label","items"]}]},
+{"a":423},
+{"o":[{"f":{"children":46,"label":1,"followKey":296,"scrollKey":1,"announce":1,"marks":1124,"isWorking":5,"empty":46,"context":1,"contextDetail":1}}]},
+{"a":1125},
+{"o":[{"f":{"key":34,"label":34},"r":["key","label"]}]},
+{"o":[{"f":{"role":1127,"children":46,"attachments":46,"sources":46,"actions":46,"meta":46,"author":1,"delivery":1128},"r":["role"]}]},
+{"v":["assistant","user"]},
+{"v":["failed","queued","sending"]},
+{"o":[{"f":{"content":34,"onQuote":1130,"onRetry":1131,"onFork":1132,"onEdit":1133,"onSendNow":1134,"onRemove":1135,"isDisabled":5},"r":["content"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"kind":1137,"verb":34,"object":1,"status":1138,"durationMs":12,"visualIcon":46,"visual":46,"detail":1,"attachments":46,"onObjectPress":1139,"facts":1140,"onOpenAgent":1142},"r":["verb"]}]},
+{"v":["command","delegate","edit","image","list","move","other","read","search","think","web"]},
+{"v":["done","error","running","stopped"]},
+{"x":1},
+{"a":1141},
+{"o":[{"f":{"label":34,"value":46},"r":["label"]}]},
+{"x":1},
+{"o":[{"f":{"items":1144,"isRunning":5,"startedAt":418,"durationMs":12,"defaultExpanded":5,"exchange":1146,"children":46}}]},
+{"a":1145},
+{"o":[{"f":{"id":34,"kind":1137,"verb":34,"object":1,"status":1138,"durationMs":12,"visualIcon":46,"visual":46,"detail":1,"attachments":46,"onObjectPress":1139,"facts":1140,"onOpenAgent":1142},"r":["id","verb"]}]},
+{"o":[{"f":{"agents":1147,"count":12,"onStop":1148},"r":["agents"]}]},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"from":34,"to":34,"nature":1150,"text":46,"time":1,"dateTime":1,"emphasis":1151,"delivery":1,"receipt":1,"awaitingReply":5,"onReply":1152,"isReplyDisabled":5,"onOpenFrom":1153,"onOpenTo":1154,"defaultExpanded":5},"r":["from","to"]}]},
+{"v":["answer","decision","info","question","task"]},
+{"v":["from","to"]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"agent":34,"status":1156,"durationMs":12,"toolCount":12,"summary":46,"questions":1157,"commits":1159,"pullRequests":1161,"artifacts":46,"changes":46,"onOpenAgent":1164,"onResume":1165,"resumeNote":1,"time":1,"dateTime":1,"defaultExpanded":5},"r":["agent","status"]}]},
+{"v":["failed","partial","stopped","success"]},
+{"a":1158},
+{"o":[{"f":{"id":34,"text":46,"audience":1},"r":["id"]}]},
+{"a":1160},
+{"o":[{"f":{"sha":34,"message":34},"r":["sha","message"]}]},
+{"a":1162},
+{"o":[{"f":{"id":34,"title":34,"onPress":1163},"r":["id","title"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"children":46,"label":1}}]},
+{"o":[{"f":{"phase":1168,"toolName":1,"label":1,"startedAt":410},"r":["startedAt"]}]},
+{"v":["approval","thinking","tool","working","writing"]},
+{"o":[{"f":{"durationMs":48,"items":1170,"children":46,"defaultExpanded":5},"r":["durationMs","items"]}]},
+{"a":1171},
+{"o":[{"f":{"kind":1137,"status":1138}}]},
+{"o":[{"f":{"tasks":1173,"finished":12,"failed":12,"history":413,"label":1},"r":["tasks"]}]},
+{"a":408},
+{"o":[{"f":{"question":34,"kind":1175,"detail":1,"details":1176,"options":1177,"allowOther":5,"onChoose":1179,"isDisabled":5},"r":["question","options","onChoose"]}]},
+{"v":["permission","question"]},
+{"o":[{"f":{"label":34,"content":46,"defaultExpanded":5},"r":["label"]}]},
+{"a":1178},
+{"o":[{"f":{"id":34,"label":34,"description":1,"isPrimary":5},"r":["id","label"]}]},
+{"x":1},
+{"o":[{"f":{"name":34,"place":1181,"state":1184,"face":46,"isWorking":5,"onFace":1220,"onTool":1221,"onDismiss":1222,"onAreas":1223,"onRest":1224,"isStill":5},"r":["name","place","state"]}]},
+{"o":[{"f":{"layout":1182,"side":1183,"x":48,"y":48,"bar":48,"room":48,"width":48},"r":["layout","side","x","y","bar","room","width"]}]},
+{"v":["inline","outside"]},
+{"v":["bottom","top"]},
+{"o":[{"f":{"kind":1185},"r":["kind"]},{"f":{"kind":1186,"text":34,"placeholder":1,"level":12,"tools":1187},"r":["kind","text"]},{"f":{"kind":1189,"value":34,"onChange":1190,"onSubmit":1191,"placeholder":1,"label":1},"r":["kind","value","onChange","onSubmit"]},{"f":{"kind":1192,"id":1,"text":34,"by":1,"isNew":5,"gesture":1193,"undo":1201,"tools":1187,"onPress":1203},"r":["kind","text"]},{"f":{"kind":1204,"id":34,"lead":1,"question":1,"content":46,"sheet":1205,"onOpenSheet":1206,"items":1207,"onItem":1209,"answers":1210,"onAnswer":1212,"onClose":1213},"r":["kind","id"]},{"f":{"kind":1214,"agents":1215,"onAgent":1218,"onAgentTool":1219},"r":["kind","agents"]}]},
+{"v":["rest"]},
+{"v":["listening"]},
+{"a":1188},
+{"o":[{"f":{"id":34,"label":34,"icon":46},"r":["id","label"]}]},
+{"v":["typing"]},
+{"x":1},
+{"x":1},
+{"v":["saying"]},
+{"o":[{"f":{"id":34,"sheet":1194},"r":["id","sheet"]}]},
+{"o":[{"f":{"kind":1195,"caption":34,"body":34,"icon":46},"r":["kind","caption","body"]},{"f":{"kind":1196,"caption":34,"before":1,"after":34},"r":["kind","caption","after"]},{"f":{"kind":1197,"caption":34,"days":445,"at":48,"slot":34,"busy":949},"r":["kind","caption","days","at","slot"]},{"f":{"kind":1198,"title":34},"r":["kind","title"]},{"f":{"kind":1199,"caption":34,"steps":445},"r":["kind","caption","steps"]},{"f":{"kind":1200,"caption":34,"title":34},"r":["kind","caption","title"]}]},
+{"v":["send"]},
+{"v":["change"]},
+{"v":["place"]},
+{"v":["file"]},
+{"v":["launch"]},
+{"v":["confirm"]},
+{"o":[{"f":{"onUndo":1202,"expiresAt":48},"r":["onUndo","expiresAt"]}]},
+{"x":1},
+{"x":1},
+{"v":["asking"]},
+{"o":[{"f":{"kind":1195,"caption":34,"body":34,"icon":46},"r":["kind","caption","body"]},{"f":{"kind":1196,"caption":34,"before":1,"after":34},"r":["kind","caption","after"]},{"f":{"kind":1197,"caption":34,"days":445,"at":48,"slot":34,"busy":949},"r":["kind","caption","days","at","slot"]},{"f":{"kind":1198,"title":34},"r":["kind","title"]},{"f":{"kind":1199,"caption":34,"steps":445},"r":["kind","caption","steps"]},{"f":{"kind":1200,"caption":34,"title":34},"r":["kind","caption","title"]}]},
+{"x":1},
+{"a":1208},
+{"o":[{"f":{"id":34,"title":34,"detail":1,"status":1,"number":12},"r":["id","title"]}]},
+{"x":1},
+{"a":1211},
+{"o":[{"f":{"id":34,"label":34,"isPrimary":5,"isDisabled":5},"r":["id","label"]}]},
+{"x":1},
+{"x":1},
+{"v":["agents"]},
+{"a":1216},
+{"o":[{"f":{"id":34,"name":34,"doing":34,"isWorking":5,"isFailed":5,"icon":46,"logo":1,"hue":318,"tool":1217},"r":["id","name","doing"]}]},
+{"o":[{"f":{"id":34,"label":34,"icon":46},"r":["id","label"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"size":12,"isBarred":5,"label":1}}]},
+{"o":[{"f":{"name":34,"avatarSrc":1,"state":1227,"isWorking":5,"background":1243,"onBackgroundAction":1244,"onFace":1245,"isFaceSelected":5,"pending":12,"muted":1,"onAction":1246,"onDismiss":1247},"r":["name","state"]}]},
+{"o":[{"f":{"icon":46,"kind":1228,"message":34},"r":["kind","message"]},{"f":{"icon":46,"kind":1186,"levels":949,"transcript":1,"placeholder":1,"shortcut":1,"actions":1229},"r":["kind"]},{"f":{"icon":46,"kind":1189,"value":34,"onChange":1231,"onSubmit":1232,"placeholder":1,"label":1},"r":["kind","value","onChange","onSubmit"]},{"f":{"icon":46,"kind":1233,"label":1,"actions":1229},"r":["kind"]},{"f":{"icon":46,"kind":1234,"message":1,"levels":949,"actions":1229},"r":["kind"]},{"f":{"icon":46,"kind":1235,"message":34,"undo":1236},"r":["kind","message"]},{"f":{"icon":46,"kind":1238,"message":34,"actions":1239,"hint":1},"r":["kind","message","actions"]},{"f":{"icon":46,"kind":1240,"activity":1241},"r":["kind","activity"]}]},
+{"v":["idle"]},
+{"a":1230},
+{"o":[{"f":{"id":34,"label":34,"isPrimary":5,"isDisabled":5,"icon":46},"r":["id","label"]}]},
+{"x":1},
+{"x":1},
+{"v":["thinking"]},
+{"v":["speaking"]},
+{"v":["done"]},
+{"o":[{"f":{"onUndo":1237,"expiresAt":48,"label":1},"r":["onUndo","expiresAt"]}]},
+{"x":1},
+{"v":["ask"]},
+{"a":1230},
+{"v":["activity"]},
+{"o":[{"f":{"id":34,"kind":1242,"label":34,"detail":1,"progress":12,"levels":949,"startedAt":12,"actions":1229},"r":["id","kind","label"]}]},
+{"v":["listening","reading","searching","waiting","working","writing"]},
+{"o":[{"f":{"id":34,"kind":1242,"label":34,"detail":1,"progress":12,"levels":949,"startedAt":12,"actions":1229},"r":["id","kind","label"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"name":34,"message":34,"isLive":5,"target":1249,"isDone":5,"undo":1236,"actions":1229,"pending":12,"onAction":1250,"onDismiss":1251},"r":["name","message"]}]},
+{"o":[{"f":{"name":34},"r":["name"]}]},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"agents":1253,"onSelect":1256,"selectedId":314},"r":["agents"]}]},
+{"a":1254},
+{"o":[{"f":{"id":34,"name":34,"isWorking":5,"isFailed":5,"avatarSrc":1,"icon":46,"logo":1,"hue":318,"sign":1255,"levels":949},"r":["id","name"]}]},
+{"v":["listening","reading","searching","waiting","writing"]},
+{"x":1},
+{"o":[{"f":{"children":46}}]},
+{"o":[{"f":{"name":34,"tasks":1259,"onOpen":1261,"onAction":1262,"onClose":1263},"r":["name","tasks"]}]},
+{"a":1260},
+{"o":[{"f":{"id":34,"title":34,"detail":1,"isWaiting":5,"actions":1229},"r":["id","title"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"name":34,"avatarSrc":1,"icon":46,"hasFace":5,"context":1,"question":34,"body":1,"content":46,"bodyLabel":1,"items":1265,"selectedId":314,"onSelect":1268,"choices":1269,"onChoose":1271,"actions":1229,"onAction":1272,"voiceHint":1,"pending":12,"onClose":1273,"isDisabled":5},"r":["name","question"]}]},
+{"a":1266},
+{"o":[{"f":{"id":34,"title":34,"detail":1,"status":1267,"isDisabled":5},"r":["id","title"]}]},
+{"o":[{"f":{"label":34,"tone":272},"r":["label"]}]},
+{"x":1},
+{"a":1270},
+{"o":[{"f":{"id":34,"label":34,"description":1},"r":["id","label"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"grows":1275,"align":1276,"width":12,"children":46,"rootRef":813,"data-test":1}}]},
+{"v":["down","up"]},
+{"v":["center","end","start"]},
+{"o":[{"f":{"children":34,"source":1},"r":["children"]}]},
+{"o":[{"f":{"steps":1279,"label":1,"isPaused":5,"onResume":1282},"r":["steps"]}]},
+{"a":1280},
+{"o":[{"f":{"id":1,"label":34,"status":1281,"durationMs":12},"r":["label","status"]}]},
+{"v":["done","in_progress","pending"]},
+{"x":1},
+{"o":[{"f":{"sources":1284,"onOpen":1286,"currentId":314,"label":1},"r":["sources"]}]},
+{"a":1285},
+{"o":[{"f":{"id":34,"title":34,"detail":1,"excerpt":1},"r":["id","title"]}]},
+{"x":1},
+{"o":[{"f":{"children":46,"direction":1288,"gap":1289,"align":1290,"justify":1291,"wrap":5,"fill":5,"scroll":5,"padding":1292,"width":1293,"divided":5,"collapseEmpty":5,"height":1294,"as":1295,"rootRef":1296,"aria-label":1,"aria-labelledby":1,"role":1,"hidden":5,"data-test":1}}]},
+{"v":["column","row"]},
+{"v":[0,4,8,12,16,24]},
+{"v":["baseline","center","end","start","stretch"]},
+{"v":["between","center","end","start"]},
+{"v":[0,4,8,12,16,24],"o":[{"f":{"x":1289,"y":1289,"top":1289,"bottom":1289}}]},
+{"v":["full","reading"]},
+{"p":"n","v":["window"]},
+{"v":["aside","div","footer","header","li","main","ol","section","span","ul"]},
+{"x":1},
+{"o":[{"f":{"children":46,"as":1298,"size":1299,"tone":1300,"weight":1301,"breakAnywhere":5,"truncate":5,"id":1,"data-test":1}}]},
+{"v":["div","h1","h2","h3","label","p","span","strong"]},
+{"v":["default","large","meta","title"]},
+{"v":["danger","default","muted","subtle","success","warning"]},
+{"v":["medium","normal","strong"]},
+{"o":[{"f":{"children":46,"as":1303,"live":5,"id":1}}]},
+{"v":["div","h2","legend","span"]},
+{"o":[{"f":{"items":1305,"label":1},"r":["items"]}]},
+{"a":1306},
+{"o":[{"f":{"key":34,"content":46},"r":["key"]}]},
+{"o":[{"f":{"items":1308,"label":1},"r":["items"]}]},
+{"a":1309},
+{"o":[{"f":{"label":34,"value":46},"r":["label"]}]},
+{"o":[{"f":{"src":34,"width":48,"height":48,"hint":34,"label":34,"onConfirm":1311,"onCancel":1312,"wholeLabel":1,"minSize":12,"onLayer":1313},"r":["src","width","height","hint","label","onConfirm","onCancel"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"src":34,"title":34,"sandbox":1,"referrerPolicy":1315,"frameRef":1316,"rootRef":813,"children":46},"r":["src","title"]}]},
+{"v":["","no-referrer","no-referrer-when-downgrade","origin","origin-when-cross-origin","same-origin","strict-origin","strict-origin-when-cross-origin","unsafe-url"]},
+{"x":1},
+{"o":[{"f":{"rect":1318,"isHidden":5,"clip":1,"isInert":5,"name":1,"layerRef":813,"onPointerDownCapture":1319,"onMouseDownCapture":1320,"onClickCapture":1321,"children":46},"r":["rect"]}]},
+{"o":[{"f":{"x":48,"y":48,"width":48,"height":48},"r":["x","y","width","height"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"children":46}}]},
+{"o":[{"f":{"html":34,"title":34,"paging":1324,"marker":1,"page":12,"defaultPage":12,"onPageChange":1325,"aspect":1326,"allowScripts":5,"allowNetwork":5,"actions":273,"actionsLabel":1,"onActionError":1327,"onActionDone":1328,"isUpdating":5,"empty":46,"frameRef":1316},"r":["html","title"]}]},
+{"v":["marker","none","sections"]},
+{"x":1},
+{"v":["4:3","16:9","fill"]},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"children":46}}]},
+{"o":[{"f":{"width":48,"height":48,"children":46},"r":["width","height"]}]},
+{"o":[{"f":{"title":34,"intro":46,"progress":46,"onClose":1332,"closeLabel":1,"children":46,"secondaryActions":46,"primaryAction":46},"r":["title"]}]},
+{"x":1},
+{"o":[{"f":{"items":1334,"label":34,"itemLabel":1336,"renderItem":1337,"onReorder":1338,"divided":5,"isDisabled":5,"nested":5},"r":["items","label","itemLabel","renderItem"]}]},
+{"a":1335},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"aria-label":34,"days":48,"labelWidth":12,"pannable":5,"isPanning":5,"onKeyDown":1340,"rootRef":1296,"children":46},"r":["aria-label","days"],"d":1}]},
+{"x":1},
+{"o":[{"f":{},"d":1}]},
+{"o":[{"f":{"span":48,"isMonthStart":5},"r":["span"],"d":1}]},
+{"o":[{"f":{"scale":1344,"isToday":5,"isMonthStart":5},"r":["scale"],"d":1}]},
+{"v":["days","months","year"]},
+{"o":[{"f":{"children":46}}]},
+{"o":[{"f":{"isSelected":5,"onPress":1347},"d":1}]},
+{"x":1},
+{"o":[{"f":{"variant":1349,"isDropTarget":5},"d":1}]},
+{"v":["default","pool"]},
+{"o":[{"f":{"column":48,"status":1351,"edge":1352,"title":1},"r":["column"]}]},
+{"v":["absence","non-working","outside-presence","working"]},
+{"v":["month","none","week"]},
+{"o":[{"f":{"column":48,"span":48,"offset":12,"duration":12,"tone":1354,"isLate":5,"isDragging":5,"dense":5},"r":["column","span"],"d":1}]},
+{"v":["history","pool","remaining"]},
+{"o":[{"f":{"label":46,"trackRef":813,"children":46}}]},
+{"o":[{"f":{"day":48,"status":1357,"isSelected":5,"maxWidth":12,"compact":5},"r":["day"],"d":1}]},
+{"v":["late","neutral","on-track"]},
+{"o":[{"f":{"day":48,"kind":1359,"status":1357,"isSelected":5,"title":1},"r":["day","kind"]}]},
+{"v":["milestone","today"]},
+{"o":[{"f":{"children":34,"headingLevel":1361,"onLinkPress":1362,"renderImage":1363,"renderCode":1364},"r":["children"]}]},
+{"v":[1,2,3,4,5,6]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"isRequired":5,"value":1,"defaultValue":1,"onChange":1367,"onBlur":1368,"isReadOnly":5,"placeholder":1,"maxLength":12,"minRows":12,"maxRows":12,"fill":5,"preview":1369,"onPasteImage":1370,"onLinkPress":1371,"renderImage":1372,"error":1,"name":1,"width":585,"label":34,"hideLabel":5,"description":1,"isDisabled":5},"r":["label"]}]},
+{"x":1},
+{"x":1},
+{"v":["split","toggle"]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"gap":1374,"children":46}}]},
+{"v":["lg","md","none","sm","xs"]},
+{"o":[{"f":{"gap":1374,"wrap":5,"justify":1376,"children":46}}]},
+{"v":["between","end","start"]},
+{"o":[{"f":{"as":1378,"tone":1379,"size":1380,"weight":1301,"children":46}}]},
+{"v":["p","span"]},
+{"v":["danger","default","muted","success","warning"]},
+{"v":["default","meta"]},
+{"o":[{"f":{"tone":1382,"title":1,"children":46,"action":46}}]},
+{"v":["danger","info","success","warning"]},
+{"x":1},
+{"o":[{"f":{"accept":471,"onFiles":1385,"enabled":5},"r":["onFiles"]}]},
+{"x":1},
+{"o":[{"f":{"startMs":48,"endMs":48,"sampleRate":48,"pcm":34},"r":["startMs","endMs","sampleRate","pcm"]}]},
+{"x":1},
+{"o":[{"f":{"instance":1}}]},
+{"o":[{"f":{"keep":12}}]},
+{"a":50},
+{"o":[{"f":{"keep":12}}]},
+{"o":[{"f":{"label":1,"placeholder":1}}]},
+{"x":1},
+{"x":1},
+{"a":1396},
+{"o":[{"f":{"id":1,"label":34,"icon":50,"primary":5,"danger":5,"isDisabled":5,"isHidden":5,"group":1,"selected":5,"confirm":1397,"success":1,"kind":277,"copyValue":1398,"isRefreshing":5,"onPress":1399,"onClick":1400,"disabled":5,"hidden":5,"confirmMessage":1},"r":["label"]}]},
+{"p":"s","v":[false],"o":[{"f":{"title":34,"message":1,"confirmLabel":1},"r":["title"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"label":34},"r":["label"]}]},
+{"a":1404},
+{"o":[{"f":{"id":34,"label":34,"icon":1,"primary":5,"danger":5,"disabled":5,"running":5,"group":1,"selected":5,"kind":1405},"r":["id","label"]}]},
+{"v":["openEditor","openFolder","refresh"]},
+{"x":1},
+{"o":[{"f":{"run":1408}}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"params":1413,"key":1414,"instance":314,"select":1415}}]},
+{"x":1},
+{"p":"ns"},
+{"x":1},
+{"x":1},
+{"x":1},
+{"a":1419},
+{"p":"bns"},
+{"o":[{"f":{"name":34,"data":1,"text":1,"mime":1},"r":["name"]}]},
+{"o":[{"f":{"prefix":1,"limit":12}}]},
+{"o":[{"f":{"accept":471,"multiple":5}}]},
+{"o":[{"f":{"table":1,"key":296,"limit":12}}]},
+{"o":[{"f":{"occurrence":1}}]},
+{"o":[{"f":{"title":1,"text":1,"kind":1,"people":471,"project":1,"raw":1}}]},
+{"o":[{"f":{"name":1,"text":1,"file":1,"title":1,"people":471,"project":1}}]},
+{"o":[{"f":{"limit":12,"offset":12,"prefix":5,"raw":5}}]},
+{"a":34},
+{"o":[{"f":{"input":1,"timeout":12,"cwd":1430}}]},
+{"o":[{"f":{"folder":34,"path":1},"r":["folder"]}]},
+{"o":[{"f":{"title":1,"label":1}}]},
+{"o":[{"f":{"recursive":5,"glob":1}}]},
+{"v":["editor","explorer","terminal"]},
+{"x":1},
+{"o":[{"f":{"repo":1}}]},
+{"o":[{"f":{"repo":1,"ref":1,"file":1,"since":1,"limit":12}}]},
+{"o":[{"f":{"repo":1,"base":34,"head":1},"r":["base"]}]},
+{"o":[{"f":{"repo":1,"from":1,"to":1,"file":1,"staged":5}}]},
+{"o":[{"f":{"repo":1,"remote":1}}]},
+{"o":[{"f":{"repo":1,"rebase":5}}]},
+{"o":[{"f":{"repo":1,"remote":1,"branch":1,"tag":1}}]},
+{"o":[{"f":{"repo":1,"message":34,"paths":471},"r":["message"]}]},
+{"o":[{"f":{"repo":1,"create":5,"start":1}}]},
+{"o":[{"f":{"repo":1,"name":34,"ref":1,"message":1},"r":["name"]}]},
+{"o":[{"f":{"limit":12}}]},
+{"o":[{"f":{"title":1}}]},
+{"o":[{"f":{"status":1448,"limit":12}}]},
+{"v":["cancelled","done","failed","queued","running"]},
+{"o":[{"f":{"summary":34,"decisions":1428,"actions":1450},"r":["summary","decisions","actions"]}]},
+{"a":1451},
+{"o":[{"f":{"owner":34,"task":34,"due":34},"r":["owner","task","due"]}]},
+{"v":["docx","md","pdf"]},
+{"o":[{"f":{"model":34,"language":34,"systemAudio":269},"r":["model","language","systemAudio"]}]},
+{"o":[{"f":{"name":34,"title":1,"blocks":1455},"r":["name","blocks"]}]},
+{"a":1456},
+{"o":[{"f":{"type":1457,"text":34,"level":1458},"r":["type","text"]},{"f":{"type":1459,"text":34},"r":["type","text"]},{"f":{"type":1460,"items":1428,"ordered":5},"r":["type","items"]},{"f":{"type":1461,"columns":1428,"rows":1462,"widths":1465},"r":["type","columns","rows"]},{"f":{"type":1466},"r":["type"]}]},
+{"v":["heading"]},
+{"v":[1,2,3]},
+{"v":["paragraph"]},
+{"v":["list"]},
+{"v":["table"]},
+{"a":1463},
+{"a":1464},
+{"p":"bns"},
+{"a":48},
+{"v":["pageBreak"]},
+{"o":[{"f":{"name":34,"columns":471,"rows":1462,"separator":1},"r":["name","rows"]}]},
+{"o":[{"f":{"name":34,"sheets":1469},"r":["name","sheets"]}]},
+{"a":1470},
+{"o":[{"f":{"name":1,"columns":471,"rows":1462},"r":["rows"]}]},
+{"o":[{"f":{"name":34,"title":1,"blocks":1455},"r":["name","blocks"]}]},
+{"o":[{"f":{"name":34,"title":1,"slides":1473},"r":["name","slides"]}]},
+{"a":1474},
+{"o":[{"f":{"title":1,"text":1,"bullets":471,"table":1475,"notes":1}}]},
+{"o":[{"f":{"columns":471,"rows":1462},"r":["rows"]}]},
+{"o":[{"f":{"label":1}}]},
+{"o":[{"f":{"name":1,"entries":1478},"r":["entries"]}]},
+{"a":1479},
+{"o":[{"f":{"name":34,"ref":34},"r":["name","ref"]},{"f":{"name":34,"value":1480},"r":["name","value"]}]},
+{"p":"bns"},
+{"o":[{"f":{"after":12,"wait":12}}]},
+{"p":"s","o":[{"f":{"data":34},"r":["data"]}]},
+{"x":1},
+{"o":[{"f":{"timeout":12,"channel":1}}]},
+{"o":[{"f":{"instruction":34,"context":50,"schema":1416},"r":["instruction","schema"]}]},
+{"o":[{"f":{"instruction":34,"context":50,"title":1,"functions":1487,"folder":1489,"mode":1490,"provider":1491,"model":1,"effort":1,"coordinator":5,"resultSchema":1492},"r":["instruction"]}]},
+{"a":1488},
+{"p":"s","o":[{"f":{"name":34,"input":1416},"r":["name","input"]}]},
+{"o":[{"f":{"id":34,"path":1},"r":["id"]}]},
+{"v":["complet","espace-de-travail"]},
+{"v":["claude","codex","opencode"]},
+{"x":1},
+{"o":[{"f":{"conversationId":34,"event":34,"match":1492,"timeoutMinutes":12,"label":1},"r":["conversationId","event"]}]},
+{"o":[{"f":{"id":34,"label":34,"params":1492,"page":1},"r":["id","label"]}]},
+{"o":[{"f":{"page":1}}]},
+{"o":[{"f":{"title":34,"description":1,"tone":1497,"persistent":5,"actions":1498},"r":["title"]}]},
+{"v":["error","info","success","warning"]},
+{"a":1499},
+{"o":[{"f":{"label":34,"navigate":1,"entry":1,"window":1500,"function":1501},"r":["label"]}]},
+{"o":[{"f":{"page":34,"params":1492,"key":1,"title":1},"r":["page"]}]},
+{"o":[{"f":{"id":34,"input":50},"r":["id"]}]},
+{"o":[{"f":{"params":1492,"key":1,"title":1}}]},
+{"p":"s","a":34},
+{"o":[{"f":{"page":1}}]},
+{"o":[{"f":{"title":1,"order":1506,"visible":12}}]},
+{"v":["page","user"]},
+{"o":[{"f":{"page":1,"section":1}}]},
+{"a":1509},
+{"o":[{"f":{"id":34,"label":34,"icon":1,"color":1510,"status":1511,"badge":12,"page":1,"actions":1512},"r":["id","label"]}]},
+{"v":["blue","green","orange","pink","red","steel","teal","violet"]},
+{"v":["error","ok","running","waiting","warning"]},
+{"a":1513},
+{"o":[{"f":{"id":34,"label":34,"icon":34,"function":1},"r":["id","label","icon"]}]},
+{"x":1},
+{"o":[{"f":{"id":34,"title":34,"page":1},"r":["id","title"]}]},
+{"o":[{"f":{"params":1492,"key":296,"instance":1}}]},
+{"o":[{"f":{"params":1492,"key":296,"instance":1,"seconds":12}}]},
+{"o":[{"f":{"conversation":1,"agent":1519,"document":1524,"height":1525,"onOpen":1526,"onOpenDocument":1527}}]},
+{"o":[{"f":{"instruction":34,"functions":1520,"folder":1522,"provider":1491,"model":1,"effort":1,"mode":1523,"suggestions":471},"r":["instruction"]}]},
+{"a":1521},
+{"p":"s","o":[{"f":{"name":34,"input":1416},"r":["name","input"]}]},
+{"o":[{"f":{"id":34,"path":1},"r":["id"]}]},
+{"v":["accord","espace-de-travail"]},
+{"o":[{"f":{"id":34,"title":1},"r":["id"]}]},
+{"v":["fill","normal"]},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"selected":1,"height":1525,"document":1,"onOpen":1529,"onCreate":1530},"r":["onOpen"]}]},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"instruction":34,"functions":1520,"folder":1522,"provider":1491,"model":1,"effort":1,"mode":1523,"suggestions":471},"r":["instruction"]}]},
+{"o":[{"f":{"document":1524}}]},
+{"o":[{"f":{"document":1}}]},
+{"x":1}
+ ]
+}

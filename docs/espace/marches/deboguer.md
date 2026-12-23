@@ -28,5 +28,5 @@ Les preuves d’abord, puis le fichier qu’elles désignent.
 ## Pour aller plus loin
 
 - Erreur dans une fonction de connecteur (statut 401, 404) : `alfred run - --examples` pour comparer avec ses données d’exemple ; compte ou secret : `docs/alfred/guides/service.md`.
-- Composant mal employé : sa spec, `docs/alfred/socle/specs/<composant>.md`.
+- Composant mal employé : `alfred guide <Composant>`.
 - Autre besoin : l’index d’AGENTS.md, section 2.

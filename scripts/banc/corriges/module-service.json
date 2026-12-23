@@ -1,0 +1,18 @@
+[
+  {
+    "argv": ["vault_store", "--json", "-"],
+    "entree": "{\"label\": \"Clé Guichet\", \"kind\": \"token\", \"secrets\": {\"value\": \"{{cle}}\"}}"
+  },
+  {
+    "argv": ["declare_client", "--json", "-"],
+    "entree": "{\"create\": true, \"client\": {\"id\": \"guichet\", \"label\": \"Guichet\", \"baseUrl\": \"{{adresse}}\", \"auth\": {\"type\": \"apiKey\", \"header\": \"X-Cle\", \"secret\": \"{{entry}}\"}, \"testPath\": \"/moi\"}}"
+  },
+  {
+    "argv": ["validate_client", "--json", "-"],
+    "entree": "{\"client\": \"guichet\"}"
+  },
+  {
+    "argv": ["grant_access", "--json", "-"],
+    "entree": "{\"to\": \"guichet/*\", \"client\": \"guichet\"}"
+  }
+]

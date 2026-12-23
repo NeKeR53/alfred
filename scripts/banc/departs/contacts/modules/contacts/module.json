@@ -1,0 +1,37 @@
+{
+  "id": "contacts",
+  "name": "Contacts",
+  "version": "1.0.0",
+  "description": "Carnet d’adresses, avec les dates de naissance.",
+  "sections": [{ "id": "principal", "label": "Contacts", "icon": "users", "color": "purple" }],
+  "pages": [
+    {
+      "id": "apropos",
+      "title": "À propos",
+      "description": "Ce que contient le module.",
+      "placement": { "kind": "tab", "section": "principal" }
+    }
+  ],
+  "functions": [
+    {
+      "id": "lister-contacts",
+      "description": "Liste tous les contacts : nom, ville et date de naissance (AAAA-MM-JJ).",
+      "effect": "read",
+      "input": { "type": "object", "properties": {} },
+      "output": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["id", "nom", "ville", "naissance"],
+          "properties": {
+            "id": { "type": "string" },
+            "nom": { "type": "string" },
+            "ville": { "type": "string" },
+            "naissance": { "type": "string" }
+          }
+        }
+      },
+      "tests": [{ "name": "Liste les contacts", "input": {}, "expect": { "nonEmpty": [""] } }]
+    }
+  ]
+}

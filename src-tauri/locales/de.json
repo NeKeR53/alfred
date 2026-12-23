@@ -1581,7 +1581,7 @@
   "Parler à Alfred": "Mit Alfred sprechen",
   "Parler en continu": "Fortlaufend sprechen",
   "Pas d’extrait de cette voix : nommez de nouveau cette personne dans une réunion pour en garder un.": "Kein Ausschnitt dieser Stimme: Benennen Sie diese Person in einer Besprechung erneut, um einen zu behalten.",
-  "Pas d’import ni d’export en Code Mode : le code est le corps d’une fonction. Appelle les fonctions par `api.module.fonction(entrée)`.": "Kein Import und kein Export im Code Mode: Der Code ist der Rumpf einer Funktion. Rufe die Funktionen über `api.module.fonction(entrée)` auf.",
+  "Pas d’import ni d’export dans `alfred run` : le code est le corps d’une fonction. Appelle les fonctions par `api.module.fonction(entrée)`.": "Kein Import und kein Export in `alfred run`: Der Code ist der Rumpf einer Funktion. Rufe die Funktionen über `api.module.fonction(entrée)` auf.",
   "Pas de modèle local à télécharger pour cette fonctionnalité.": "Kein lokales Modell zum Herunterladen für diese Funktion.",
   "Pas de modèle local pour cette fonctionnalité.": "Kein lokales Modell für diese Funktion.",
   "Pas de réponse à la demande d’accord pour « {0} » : rien n’a été écrit. Le dire à l’utilisateur.": "Keine Antwort auf die Freigabeanfrage für „{0}“: Nichts wurde geschrieben. Dem Benutzer mitteilen.",

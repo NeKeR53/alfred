@@ -3216,6 +3216,54 @@ async fn test_client(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     Ok(outcome)
 }
 
+/// Extrait d’une vraie réponse du service (GET `path`, compte par défaut) : l’agent y lit la forme des données au lieu de
+/// la deviner. Une panne est dite, jamais rendue comme une réponse vide.
+pub async fn sample(state: &Arc<AppState>, id: &str, path: &str) -> AppResult<Value> {
+    let space = state.space()?;
+    let client = require_instance(&space, &json!({ "id": id }))?;
+    let call = Call {
+        method: Method::GET,
+        path: fill_params(path, &client.params),
+        query: None,
+        headers: None,
+        payload: Payload::None,
+        response_type: ResponseType::Auto,
+        handshake: None,
+        sealed: Default::default(),
+    };
+    let started = Instant::now();
+    let result = perform(state, &client, &call).await;
+    journal(state, &space, &client, &call, ("agent", "validate_client"), started, outcome_of(&result));
+    Ok(match result {
+        Ok(reply) => json!({ "path": path, "status": reply["status"], "body": shortened(&reply["body"], 0) }),
+        Err(error) => json!({ "path": path, "problem": error.message }),
+    })
+}
+
+/// La forme d’une réponse, en peu de texte : deux éléments par liste, le début des longs textes, six niveaux.
+fn shortened(value: &Value, depth: usize) -> Value {
+    match value {
+        Value::Array(items) => {
+            let mut short: Vec<Value> = items.iter().take(2).map(|item| shortened(item, depth + 1)).collect();
+            if items.len() > 2 {
+                short.push(json!(format!("… {} éléments en tout", items.len())));
+            }
+            Value::Array(short)
+        }
+        Value::Object(_) if depth >= 6 => json!("…"),
+        Value::Object(fields) => {
+            let mut short: Map<String, Value> =
+                fields.iter().take(40).map(|(key, field)| (key.clone(), shortened(field, depth + 1))).collect();
+            if fields.len() > 40 {
+                short.insert("…".to_string(), json!(format!("{} champs en tout", fields.len())));
+            }
+            Value::Object(short)
+        }
+        Value::String(text) if text.chars().count() > 160 => json!(format!("{}…", text.chars().take(160).collect::<String>())),
+        other => other.clone(),
+    }
+}
+
 /// Teste une instance et garde le résultat (voir `test_client`).
 pub async fn test_instance(state: &Arc<AppState>, id: &str, instance: &str) -> AppResult<Value> {
     test_client(state, &json!({ "id": id, "instance": instance })).await
@@ -3640,6 +3688,28 @@ mod tests {
 
     async fn save_client(state: &Arc<AppState>, client: Value) -> Value {
         invoke(state, "clients.save", json!({ "client": client })).await.unwrap()
+    }
+
+    #[test]
+    fn a_sample_keeps_the_shape_and_little_text() {
+        let long = "x".repeat(400);
+        let short = shortened(&json!([{ "id": 1, "note": long }, { "id": 2 }, { "id": 3 }]), 0);
+        assert_eq!((short[0]["id"].clone(), short[1].clone()), (json!(1), json!({ "id": 2 })));
+        assert_eq!(short[2], json!("… 3 éléments en tout"));
+        assert_eq!(short[0]["note"].as_str().unwrap().chars().count(), 161);
+    }
+
+    #[tokio::test]
+    async fn an_agent_sees_the_real_answer_of_a_path() {
+        let (state, _dir) = test_state();
+        let remote = remote().await;
+        let base = format!("{}/api", remote.origin);
+        save_client(&state, json!({ "id": "relais", "label": "Relais", "baseUrl": base, "testPath": "/texte", "auth": { "type": "none" } })).await;
+        let args = json!({ "client": "relais", "path": "/lent" });
+        let validated = crate::agent_setup::validate_client(&state, &args).await.unwrap();
+        assert_eq!(validated["reply"], json!({ "path": "/lent", "status": 200, "body": { "tickets": ["ALF-1"] } }), "{validated}");
+        let without = crate::agent_setup::validate_client(&state, &json!({ "client": "relais" })).await.unwrap();
+        assert!(without.get("reply").is_none(), "{without}");
     }
 
     #[tokio::test]

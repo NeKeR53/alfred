@@ -1,0 +1,15 @@
+{
+  "id": "depenses",
+  "name": "Dépenses",
+  "version": "0.1.0",
+  "description": "Dépenses de la maison, par catégorie.",
+  "sections": [{ "id": "principal", "label": "Dépenses", "icon": "wallet", "color": "yellow" }],
+  "pages": [
+    {
+      "id": "apropos",
+      "title": "À propos",
+      "description": "Ce que contient le module.",
+      "placement": { "kind": "tab", "section": "principal" }
+    }
+  ]
+}
