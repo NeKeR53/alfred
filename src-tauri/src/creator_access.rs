@@ -368,6 +368,12 @@ mod tests {
             let root = tempfile::tempdir().unwrap();
             let state = AppState::new(&root.path().join("donnees")).unwrap();
             state.creator.grant(false);
+            // Sur un 401, git interroge le gestionnaire d’identifiants du poste. Sous Windows, il prend 1,7 s au premier
+            // appel ; processeur plein, l’envoi à blanc passe de 0,9 à 2,7 s. Le test mesurait ce programme, pas Alfred,
+            // et lui faisait noter l’adresse d’essai dans le `.gitconfig` du poste. Ici, l’essai n’en a donc aucun.
+            let probe = state.data_dir.join("droit-ecriture");
+            prepare(&probe).unwrap();
+            git::run(&probe, &["config", "credential.helper", ""]).unwrap();
             Self { root, state }
         }
 
@@ -512,6 +518,8 @@ mod tests {
         for stderr in [
             "remote: Permission to a/b.git denied to c.\nfatal: unable to access 'https://github.com/a/b.git/': The requested URL returned error: 403",
             "fatal: could not read Username for 'https://github.com': terminal prompts disabled",
+            // Git for Windows, gestionnaire d’identifiants sans compte pour cette adresse.
+            "fatal: Cannot prompt because user interactivity has been disabled.\nfatal: unable to get password from user",
             "ERROR: Permission to a/b.git denied to c.\nfatal: Could not read from remote repository.",
             "git@h: Permission denied (publickey).\nfatal: Could not read from remote repository.",
         ] {
