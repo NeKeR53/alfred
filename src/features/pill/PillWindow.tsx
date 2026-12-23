@@ -80,7 +80,7 @@ function onAnswer(question: PillQuestion, id: string) {
   const item = question.items[0]?.id ?? "";
   if (id === ANSWER.see) run(openConversation(question.conversation));
   else if (id === ANSWER.approve) run(approveItem(question.id, item));
-  else if (id === ANSWER.show) run(showItem(question.id, item));
+  else if (id === ANSWER.show) run(showItem(question.id));
   else if (id === ANSWER.change) run(changeItem(question.id, item));
   else if (id === ANSWER.later) run(closeSurface("question"));
   else run(answerAction(question.id, id));

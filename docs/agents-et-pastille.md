@@ -3162,20 +3162,10 @@ grande vue, et là il ouvre l’agent ». Et un script qui relève ses mails doi
 - **À la voix.** « Montre », « ouvre-le », « affiche le mail de Paul » ouvrent la dernière annonce qu’ils désignent, dictée ou
   conversation en continu, sans modèle. Laya n’en apprend rien. Tout autre mot part à Alfred : un accord ne touche jamais une
   question qui attend derrière.
-- **Demandé à l’instant, ouvert ; sinon, annoncé.** Retour d’Alexandre sur la 0.1.7 : « L’agent pop directement en grand écran. Ça doit
-  passer par la notification. » Alfred décide selon l’origine de l’appel, jamais selon la consigne de l’agent
-  (`pill/request.rs`). Pareil pour Claude Code, Codex et OpenCode.
-
-| Origine | Ce qu’il voit |
-|---|---|
-| L’agent à qui il vient de parler, à la pastille ou dans la conversation, répond en moins de 2 min | La grande vue |
-| Le même, plus tard, ou après une autre demande de l’utilisateur | Une notification, « Ouvrir » |
-| Automatisation, script, agent en arrière-plan, délégué, mission confiée, retour d’un agent, suivi | Une notification, « Ouvrir » |
-| `notify` ou `shell.notify` avec `show` | Une notification, « Ouvrir » |
-| Une question d’envoi (un choix, un bouton d’action) | Sa carte ; le brouillon ne s’ouvre pas seul |
-
-- **Une mission confiée par Alfred s’annonce**, même quand la demande était « montre-moi » : l’agent rend compte plus tard.
-- **La grande vue attend** ce que l’utilisateur lit déjà et une carte d’autorisation. Elle passe devant une question qui attend.
+- **Toujours annoncé, jamais ouvert seul** (AP-125). Retour d’Alexandre sur la 0.1.7 : « L’agent pop directement en grand
+  écran. Ça doit passer par la notification. » Pareil pour Claude Code, Codex et OpenCode, quelle que soit l’origine : l’agent
+  à qui il vient de parler, une automatisation, un script, un délégué, une mission confiée. Une question d’envoi garde sa
+  carte ; le brouillon ne s’ouvre pas seul.
 - **Plusieurs contenus d’un même travail** : une seule notification (« 3 mails »), « Ouvrir » les montre en présentation. Déjà
   ouverte, elle ne change plus : la suite s’annonce à part.
 - **Laquelle prendre** (`tell::WHICH`) : annoncer un fait, `notify` ; montrer un contenu, `ask_user` avec `show`. Dit dans l’aide des
@@ -3523,6 +3513,24 @@ Modifie AP-90 et AP-92.
 **Mesuré** dans WebKit avec 18 mails inventés : 0 px d’écart au centre sur 1 440 × 900, 1 512 × 982, 1 920 × 1 080,
 2 560 × 1 440, et sur un PC à 125 et 150 %, en clair et en sombre. **Non vérifié** : la vraie fenêtre, deux écrans, Windows.
 
+### AP-125. La grande vue est un choix, l’application est le journal
+
+Demande d’Alexandre du 2026-12-23 : « Le grand écran ne s’ouvre jamais tout seul, je peux être en cours de quelque chose. C’est
+un choix, je passe toujours par une notif. » Puis : « Il faut qu’il y ait vraiment une action. Là, je clique sur la notif, ça
+me l’ouvre en grand alors que je ne veux pas. »
+
+- **Rien ne couvre l’écran sans un geste.** L’exception d’AP-113 (la réponse à une demande de moins de 2 min s’ouvrait) est
+  retirée, avec `pill/request.rs`. `ask_user --show` réussit et rend `announced: true`, `opened: false` : l’agent sait qu’il ne
+  doit pas dire que c’est ouvert. Aucune erreur, aucun refus. `openNow` reste accepté, sans effet.
+- **Trois gestes l’ouvrent** : l’élément prévu de la carte (« Ouvrir », l’icône « Voir en grand », la ligne d’un contenu), le
+  clavier sur cet élément, ou la voix devant l’annonce (« montre », « ouvre »).
+- **Un clic sur le corps de la carte n’ouvre rien en grand**, ni l’application. Sur une nouvelle, il déplie le texte dans la
+  bulle. Sur une demande, l’objet et la bulle ne se cliquent plus (D-871 de socle-ui).
+- **Une réunion montrée par un agent** (`meeting_show --where center`) s’annonce aussi : une nouvelle `meeting:<id>`, que
+  « Ouvrir » ou « montre la réunion » met en grand sans ouvrir l’application. Déjà en grand, elle change seulement de partie.
+- **Ce qui passe devant** : dans une question dont les contenus se lisent ensemble, celui qui a l’action, s’il est le seul ;
+  sinon le premier (`Question::front`).
+
 ### AP-126. Alfred vit dans la barre des tâches de Windows
 
 Demande d’Alexandre (2026-12-23), maquette validée. Ses mots : « Tu as de la place pour afficher tous les agents, sans avoir un bouton
@@ -3650,7 +3658,8 @@ Nombre d’agents en 1920 × 1080, avec Démarrer, la recherche, 8 applications 
 83. AP-121 : le nom de l’agent, puis son action ; jamais un titre de conversation.
 84. AP-122 : le fil a un maximum ; le reste va dans des archives, rien n’est supprimé.
 85. AP-124 : la grande vue se lit d’un coup d’œil.
-86. AP-126 : Alfred vit dans la barre des tâches de Windows.
+86. AP-125 : la grande vue est un choix, jamais ouverte seule.
+87. AP-126 : Alfred vit dans la barre des tâches de Windows.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
