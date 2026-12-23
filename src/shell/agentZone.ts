@@ -93,8 +93,10 @@ export function useAgentZone(): AgentZone {
   // Questions qui attendent l’utilisateur : lues avec l’espace, comme la liste des agents.
   useRetain(spaceKnown ? pillWaitingStore : undefined);
   const waiting = pillWaitingStore.useStore((state) => state.data);
-  const working = workingAgents(knownAgents(roster), creator);
+  // Avant `working` : un hook placé après empêcherait le compilateur de garder la liste, et la bande se redessinerait à
+  // chaque morceau de réponse.
   const profileOpen = useAgentProfileOpen();
+  const working = workingAgents(knownAgents(roster), creator);
   const active = activeId ? headers.find((header) => header.id === activeId) : undefined;
   return {
     agents: agentEntries(headers, (header) => conversationState(header, runtime[header.id]), working, waiting),

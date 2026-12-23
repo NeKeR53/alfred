@@ -6,7 +6,7 @@
  * (`ask_user`) qui attendent. Les entrées s’affichent même quand la liste des agents et la pastille ne répondent jamais.
  */
 import "./support/dom";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/App";
@@ -14,7 +14,7 @@ import { useHarnesses } from "../src/features/agent/harness";
 import { useAgents } from "../src/features/agent/store";
 import { resetModules } from "../src/features/modules/store";
 import { usePalette } from "../src/features/palette/store";
-import { agentEntries, agentEntryLabel } from "../src/shell/agentZone";
+import { agentEntries, agentEntryLabel, useAgentZone } from "../src/shell/agentZone";
 import { forgetDomainStores } from "../src/shell/domainStore";
 import { useShortcuts } from "../src/shell/shortcuts";
 import { useShell } from "../src/shell/store";
@@ -317,4 +317,18 @@ it("les entrées s’affichent quand la liste des agents et la pastille ne répo
   expect(within(tree).getByRole("row", { name: "Builder" })).toBeInTheDocument();
   expect(within(tree).queryByRole("row", { name: "Veille" })).toBeNull();
   expect(screen.getByText("Que puis-je faire pour vous ?")).toBeVisible();
+});
+
+it("un morceau de réponse ne redessine pas la bande : les entrées gardent la même valeur", async () => {
+  const backend = setup("Flux");
+  backend.roster = [veille];
+  render(<App />);
+  const tree = await agentsTree();
+  await within(tree).findByRole("row", { name: "Veille" });
+  const { result, rerender } = renderHook(() => useAgentZone());
+  await waitFor(() => expect(result.current.agents).toHaveLength(3));
+  const before = result.current;
+  // `App` se rend à chaque morceau : la zone, elle, ne change pas.
+  rerender();
+  expect(result.current).toBe(before);
 });
