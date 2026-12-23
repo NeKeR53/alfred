@@ -8,6 +8,9 @@ import { useShell } from "../../shell/store";
 import { useArchivedSection } from "../agentSettings/ArchivedConversations";
 import { renderSections } from "../space/sections.test-helper";
 import type { Conversation } from "./model";
+// « Échanges passés » (`lazy()` dans AgentPage) déjà chargé : dans la suite complète, sa première transformation par
+// Vitest dépassait l’attente de `findByRole`. La fenêtre se monte toujours par son `Suspense`.
+import "./PastExchanges";
 import {
   AgentPageWithTracking,
   chooseConversationAction,

@@ -250,6 +250,12 @@ refus est levé dans la fiche, par `request_folder` et par `propose_agent`. La r
 
 Ce qui reste est une limite des bacs à sable, dans deux modes : voir AP-123 dans `agents-et-pastille.md`. Alfred n’y refuse rien.
 
+## Retiré le 2026-12-23 : dossier d’un autre utilisateur (AP-128)
+
+Sur Mac et Linux, Alfred refusait un dossier qui appartient à un autre utilisateur, et un dossier qu’il ne pouvait pas lire. Les
+droits du système suffisent : ils valent pour Alfred, donc pour ses agents. Le dossier se donne, et sa ligne dit ce que le
+système refuse. Sous Windows, il n’arrête plus l’ouverture d’OpenCode en « Seulement dans son dossier ».
+
 ## Signalent sans bloquer
 
 - `alfred verify` : l’encart « Non vérifié ». Aucune relance.

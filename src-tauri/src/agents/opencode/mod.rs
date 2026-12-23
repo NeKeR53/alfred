@@ -784,15 +784,16 @@ fn enclosed(launch: &Launch, server_dir: &Path) -> AppResult<Option<Enclosed>> {
         };
         let runtime = Runtime { writable, programs, temp: enclosure::real(server_dir).join("tmp").join(&key) };
         let sandbox = enclosure::sandbox(&enclosure, &runtime)?;
-        // Windows : les accès du SID de l’agent, posés avant le serveur ; un dossier qui ne peut pas être accordé arrête
-        // l’ouverture et le dit.
+        // Windows : les accès du SID de l’agent, posés avant le serveur ; un dossier indispensable qui ne peut pas être
+        // accordé arrête l’ouverture et le dit, un dossier de la fiche non.
         #[cfg(windows)]
         if let Some(enclosure::Sandbox::Restricted { agent }) = &sandbox {
             for dir in runtime.writable.iter().chain([&runtime.temp]) {
                 std::fs::create_dir_all(dir)?;
             }
             let noted = server_dir.join("enclos").join(format!("{}.json", enclosure::agent_sid(agent)));
-            enclosure_windows::prepare(&noted, agent, &enclosure.acl_plan(&runtime)).map_err(AppError::new)?;
+            let given: Vec<PathBuf> = options.agent_folders.iter().map(|folder| enclosure::real(&folder.path)).filter(|dir| *dir != enclosure.cwd).collect();
+            enclosure_windows::prepare(&noted, agent, &enclosure.acl_plan(&runtime), &given).map_err(AppError::new)?;
         }
         Ok(sandbox.map(|sandbox| Enclosed { key, program, sandbox, runtime }))
     })
