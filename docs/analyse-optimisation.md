@@ -130,3 +130,64 @@ automatisations se réveillent toutes les 15 s, les planifications toutes les 30
 
 **Non vérifié.** Windows, un disque froid, la vraie application (processeur au repos, démarrage, préparation du modèle au
 premier plan), le temps d’un tour avec chaque harnais, la taille installée sous Windows.
+
+## 5. Base de l’espace et manifestes : plan (23 décembre 2026)
+
+État : lot 2 et premier temps du lot 1 livrés le 23 décembre 2026. Essayés sur le Mac seulement : rien n’est vérifié ni
+mesuré sous Windows. Second temps du lot 1 (connexions gardées) : pas écrit, le plan reste ci-dessous.
+
+**Livré, lot 1, premier temps.** Une requête de module ouvre la base une fois : la vérification des migrations passe sur la
+connexion d’Alfred, avant que ses droits ne se limitent au module (`space_db.rs`). Les boucles de fond (tâches, événements,
+texte des fichiers, recherche par le sens) ne rouvrent plus une base inchangée (`quiet.rs`) : dates et tailles de la base et
+de son journal, passage entier au moindre doute et au moins chaque minute.
+
+**Avant, lu dans le code.** Une requête de module ouvre la base deux fois : une pour vérifier ses migrations, une pour la requête.
+Elle relit et hache aussi chaque fichier de migration, et liste deux fois les modules. Les tâches de fond et les événements
+ouvraient la base toutes les 5 s. Les états relisaient tous les `module.json` chaque seconde.
+
+### Lot 1 : connexions gardées (`space_db.rs`)
+
+**Qui a une connexion.** Une connexion a un propriétaire, fixé à sa création : le cœur, ou un module (données seulement).
+Elle n’en change jamais. Une migration, une restauration et une suppression gardent leur propre connexion, ouverte puis
+fermée, comme aujourd’hui.
+
+**Prêt et retour.** On emprunte une connexion, on la rend. Une seule requête à la fois par connexion ; une seconde requête
+du même module en ouvre une autre, fermée après usage.
+- À l’emprunt : auteur, surveillance de durée et droits reposés. Les droits dépendent de la liste des modules : un module
+  installé depuis peut avoir pris un préfixe plus long.
+- Au retour : si une transaction est ouverte, elle est annulée. Table temporaire, réglage changé, erreur de SQLite ou
+  requête interrompue : la connexion est fermée, pas rendue. Dans le doute, elle se ferme.
+- `BEGIN` puis `COMMIT` dans deux requêtes d’une page ne marche pas aujourd’hui (chaque requête a sa connexion). Cela ne
+  marchera pas davantage : le comportement ne change pas.
+
+**Bornes.** 8 connexions au repos par espace, une par propriétaire, la moins récente fermée d’abord. Une connexion au repos
+depuis 60 s se ferme. Mémoire mesurée à 1, 8 et 40 modules.
+
+**Fermeture prouvée.** Une porte par espace compte les connexions prêtées. Avant un changement d’espace, une restauration,
+le retrait d’un module ou le remplacement du fichier, elle se ferme : plus aucun prêt, connexions au repos fermées, attente
+bornée des prêts en cours, requêtes de modules interrompues au terme. Sans confirmation, l’action échoue avec sa raison ;
+elle ne continue jamais sur un doute. Un essai sous Windows renomme et supprime `data.sqlite` juste après : Windows le
+refuse s’il reste une connexion.
+
+**Migrations.** Les relire à chaque requête garantit qu’une table déclarée existe. On garde cette garantie, avec la règle du
+lot 2 : liste du dossier et signature de chaque fichier inchangées, et base non restaurée depuis → rien à refaire.
+
+**Essais à ajouter.**
+1. Le module A, puis B, puis A : jamais une table de l’autre, ni par une requête préparée avant.
+2. Le cœur emprunte après un module : ses droits sont entiers. Un module emprunte après le cœur : les siens sont bornés.
+3. `BEGIN` et `BEGIN IMMEDIATE` laissés ouverts par un module : un autre module et le cœur écrivent aussitôt.
+4. Module `x-ajouts` installé entre deux requêtes de `x` : ses tables se ferment à `x` tout de suite.
+5. Auteur de l’historique juste entre une page, une fonction et un agent du même module.
+6. Requête interrompue, puis requête suivante saine.
+7. Changement d’espace, restauration, retrait, fichier supprimé : essais ci-dessus, sous Windows.
+8. 200 requêtes en parallèle de 40 modules : jamais plus de connexions au repos que la borne.
+
+**Ordre.** D’abord une seule ouverture par requête au lieu de deux, et les tâches de fond qui ne se réveillent plus pour
+rien : peu de risque. Ensuite les connexions gardées, si le banc le justifie.
+
+### Lot 2 : manifestes gardés (`kept_json.rs`)
+
+Un `module.json` inchangé n’est plus rouvert ni analysé. Chaque lecture compare dates, taille et identité du fichier : un
+changement à la main ou par git se voit à la lecture suivante. Un fichier modifié depuis moins de 3 s n’est jamais gardé.
+La surveillance de l’espace oublie tout à chaque changement. Une relecture entière a lieu au moins chaque minute : c’est la
+seule attente possible, pour un outil sous Windows qui remettrait la même date et la même taille, hors surveillance.

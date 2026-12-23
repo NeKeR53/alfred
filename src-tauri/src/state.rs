@@ -177,6 +177,7 @@ impl AppState {
         if let Ok(mut current) = self.space.write() {
             *current = space;
         }
+        crate::space::forget_manifests();
     }
 
     pub fn server(&self) -> AppResult<&ServerInfo> {

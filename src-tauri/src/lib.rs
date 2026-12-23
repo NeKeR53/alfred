@@ -60,6 +60,8 @@ mod held;
 mod hex;
 mod jobs;
 mod journal_local;
+mod kept_json;
+mod quiet;
 mod kept_scripts;
 mod learned;
 mod libraries;
