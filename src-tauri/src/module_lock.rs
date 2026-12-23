@@ -51,10 +51,22 @@ impl Entry {
 /// Une seule écriture du fichier à la fois dans ce processus : lecture, changement et écriture forment un tout.
 static WRITING: Mutex<()> = Mutex::new(());
 
+/// Fichiers déjà lus, pour les lectures module par module ; relus dès qu’ils changent.
+static LOCKS: crate::kept_json::Kept<Lock> = crate::kept_json::Kept::new();
+
+pub fn forget() {
+    LOCKS.forget();
+}
+
+fn parse(text: &str) -> AppResult<Lock> {
+    serde_json::from_str(text)
+        .map_err(|error| AppError::new(format!("Le fichier {LOCK_FILE} de l’espace de travail est illisible : {error}")))
+}
+
+/// Toujours relu : une écriture part de ce que dit le disque.
 pub fn read(root: &Path) -> AppResult<Lock> {
     match fs::read_to_string(root.join(LOCK_FILE)) {
-        Ok(text) => serde_json::from_str(&text)
-            .map_err(|error| AppError::new(format!("Le fichier {LOCK_FILE} de l’espace de travail est illisible : {error}"))),
+        Ok(text) => parse(&text),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Lock::default()),
         Err(error) => Err(error.into()),
     }
@@ -62,8 +74,11 @@ pub fn read(root: &Path) -> AppResult<Lock> {
 
 /// Entrée d’un module, s’il en a une ; un fichier illisible vaut une absence (signalée au journal).
 pub fn entry(root: &Path, module: &str) -> Option<Entry> {
-    match read(root) {
+    let path = root.join(LOCK_FILE);
+    // Un espace sans module importé ni publié n’a pas ce fichier.
+    match LOCKS.read(&path, parse) {
         Ok(lock) => lock.modules.get(module).cloned(),
+        Err(_) if !path.exists() => None,
         Err(error) => {
             log::warn!("{}", error.message);
             None

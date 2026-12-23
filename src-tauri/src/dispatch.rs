@@ -506,6 +506,7 @@ fn open_space(state: &Arc<AppState>, path: &std::path::Path, name: Option<&str>)
             })
         });
         if relevant {
+            crate::space::forget_manifests();
             changed.notify();
         }
     })
