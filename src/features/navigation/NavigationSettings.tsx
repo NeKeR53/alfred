@@ -1,16 +1,19 @@
 /**
- * « Ordre du menu » : toutes les sections et pages, masquées comprises, avec de quoi les réafficher, les renommer et
- * les réordonner. Décrit par données pour `SettingsPage` de Socle : une ligne par section, puis les onglets de chaque
- * section qui en a plusieurs, puis les pages placées dans les Réglages.
+ * Réglages › Menu : le vrai menu, à prendre en main. À gauche ce qu’il montre, dans son ordre ; à droite ce qui est
+ * masqué. Chaque ligne se tire, change d’icône et de nom sur place, montre ses onglets, se masque ou revient. Tout vient
+ * du snapshot de l’espace, déjà en mémoire ; un geste se voit tout de suite et revient si le cœur le refuse.
  */
-import { ArrowDown, ArrowUp, Eye, EyeOff, History, Pencil, SquareArrowOutUpRight } from "lucide-react";
-import { useState } from "react";
-import { type Action, type ItemSetting, type SettingsSection, type SettingTag, useOpenForm } from "socle-ui";
-import { type AlfredMessages, useT } from "../../i18n";
-import type { ModuleSummary, ResolvedPage, Snapshot } from "../../lib/types";
-import { applyLayoutChange } from "../../shell/navigationEditing";
+import { ChevronDown, ChevronRight, Eye, EyeOff, Package, SquareArrowOutUpRight } from "lucide-react";
+import { type ReactNode, useState } from "react";
+import { Button, EmptyState, IconButton, InlineEdit, type SettingsSection, SortableList, Stack, Text } from "socle-ui";
+import { useT } from "../../i18n";
+import type { ModuleSummary, ResolvedPage, ResolvedSection, Snapshot } from "../../lib/types";
+import { isImageIcon, SectionIcon } from "../../shell/icons";
+import { applyLayoutChange, IconDialog } from "../../shell/navigationEditing";
 import {
+  findSection,
   isModuleHidden,
+  isTabHidden,
   pagesOf,
   renamePage,
   renameSection,
@@ -19,240 +22,276 @@ import {
   SETTINGS_SECTION,
   setPageHidden,
   setSectionHidden,
-  shift,
+  setSectionIcon,
 } from "../../shell/navigationLayout";
 import { useShell } from "../../shell/store";
 import { openModules } from "../modules/page/open";
-import { PageHistoryDialog } from "./PageHistory";
+import { openSettings } from "../settings/open";
 
-const icon = (Icon: typeof Eye) => <Icon size={16} aria-hidden="true" />;
+/** Un nom vidé rend celui du module ; au-delà, il ne tient plus dans le menu. */
+const NAME_MAX = 120;
 
-/**
- * Module désactivé qui emporte cette ligne. Activer un module se fait seulement dans sa fiche (page Modules) : la
- * ligne le dit et mène à la fiche, elle ne le réactive pas.
- */
-function hiddenModuleOf(snapshot: Snapshot, module: string): ModuleSummary | undefined {
-  return isModuleHidden(snapshot, module) ? snapshot.modules.find((candidate) => candidate.id === module) : undefined;
+/** Module désactivé qui emporte la section : il se réactive seulement dans sa fiche, où la ligne mène. */
+const disabledModule = (snapshot: Snapshot, module: string): ModuleSummary | undefined =>
+  isModuleHidden(snapshot, module) ? snapshot.modules.find((candidate) => candidate.id === module) : undefined;
+
+/** Une section d’une seule page tient sur une ligne : la section et sa page s’affichent et se masquent ensemble. */
+const onlyPage = (section: ResolvedSection) => (section.pages.length === 1 ? section.pages[0] : undefined);
+const isHidden = (section: ResolvedSection) => section.hidden || Boolean(onlyPage(section)?.hidden);
+
+/** L’ordre complet : une section masquée garde sa place, et la retrouve quand elle revient dans le menu. */
+function withHidden(snapshot: Snapshot, shown: string[]): string[] {
+  const next = shown.values();
+  const moved = new Set(shown);
+  return snapshot.sections.map(({ id }) => (moved.has(id) ? (next.next().value ?? id) : id));
 }
 
-const moduleName = (module: ModuleSummary) => module.name || module.id;
-
-/**
- * État d’une ligne, dans la colonne d’état (`statusColumn`) : masquée (par elle-même ou par son module), en lecture
- * seule, sinon son nombre d’onglets. Un seul, sur la ligne du nom : masquer une page ne change pas la hauteur de la
- * ligne et ne décale rien.
- */
-function tagsOf(
-  t: AlfredMessages,
-  owner: ModuleSummary | undefined,
-  hidden: boolean,
-  readOnly: boolean | undefined,
-  tabs?: string,
-): SettingTag[] {
-  const tags: SettingTag[] = [
-    ...(owner
-      ? [{ label: t.navigationSettings.moduleDisabled(moduleName(owner)), tone: "neutral" as const }]
-      : hidden
-        ? [{ label: t.navigationSettings.hidden, tone: "neutral" as const }]
-        : []),
-    ...(readOnly ? [{ label: t.navigationSettings.readOnly, tone: "neutral" as const }] : []),
-    ...(tabs ? [{ label: tabs, tone: "neutral" as const }] : []),
-  ];
-  return tags.slice(0, 1);
+function showSection(section: ResolvedSection, shown: boolean) {
+  void applyLayoutChange((current) => setSectionHidden(current, section.id, !shown));
+  const only = onlyPage(section);
+  if (shown && only?.hidden) void applyLayoutChange((current) => setPageHidden(current, only.reference, false));
 }
 
-/** Actions d’une ligne : l’affichage d’abord (l’icône visible), puis monter, descendre, renommer, l’historique. */
-function rowActions({
-  t,
-  subject,
-  hidden,
-  first,
-  last,
-  owner,
-  onMove,
+const showPage = (page: ResolvedPage, shown: boolean) =>
+  void applyLayoutChange((current) => setPageHidden(current, page.reference, !shown));
+
+/** Le nom sur place, puis les boutons de la ligne. */
+function NamedLine({
+  start,
+  name,
   onRename,
-  onToggle,
-  onHistory,
+  note,
+  children,
 }: {
-  t: AlfredMessages;
-  subject: string;
-  hidden: boolean;
-  first: boolean;
-  last: boolean;
-  owner: ModuleSummary | undefined;
-  onMove: (offset: -1 | 1) => void;
-  onRename: () => void;
-  onToggle: () => void;
-  onHistory?: () => void;
-}): Action[] {
-  return [
-    owner
-      ? {
-          id: "module",
-          label: t.navigationSettings.openModule(moduleName(owner)),
-          icon: icon(SquareArrowOutUpRight),
-          onPress: () => openModules({ module: owner.id }),
-        }
-      : {
-          id: "toggle",
-          label: hidden ? t.navigationSettings.show(subject) : t.navigationSettings.hide(subject),
-          icon: icon(hidden ? Eye : EyeOff),
-          onPress: onToggle,
-        },
-    {
-      id: "up",
-      label: t.navigationSettings.moveUp(subject),
-      icon: icon(ArrowUp),
-      isDisabled: first,
-      onPress: () => onMove(-1),
-    },
-    {
-      id: "down",
-      label: t.navigationSettings.moveDown(subject),
-      icon: icon(ArrowDown),
-      isDisabled: last,
-      onPress: () => onMove(1),
-    },
-    { id: "rename", label: t.navigationSettings.rename(subject), icon: icon(Pencil), onPress: onRename },
-    ...(onHistory
-      ? [{ id: "history", label: t.navigationSettings.history(subject), icon: icon(History), onPress: onHistory }]
-      : []),
-  ];
+  start?: ReactNode;
+  name: string;
+  onRename: (name: string) => void;
+  note?: string;
+  children: ReactNode;
+}) {
+  const t = useT();
+  return (
+    <Stack direction="row" gap={8} justify="between">
+      <Stack direction="row" gap={8}>
+        {start}
+        <Stack>
+          <InlineEdit value={name} label={t.navigationSettings.nameOf(name)} maxLength={NAME_MAX} onSave={onRename} />
+          {note ? (
+            <Text size="meta" tone="muted" truncate>
+              {note}
+            </Text>
+          ) : null}
+        </Stack>
+      </Stack>
+      <Stack direction="row" gap={8}>
+        {children}
+      </Stack>
+    </Stack>
+  );
 }
 
-function pageRows(
-  t: AlfredMessages,
-  snapshot: Snapshot,
-  place: string,
-  pages: ResolvedPage[],
-  rename: (page: ResolvedPage) => void,
-  history: (page: ResolvedPage) => void,
-): ItemSetting[] {
-  return pages.map((page, index) => {
-    const owner = hiddenModuleOf(snapshot, page.module);
-    return {
-      id: `page:${page.reference}`,
-      type: "item",
-      label: page.title,
-      tags: tagsOf(t, owner, page.hidden, page.readOnly),
-      actions: rowActions({
-        t,
-        subject: t.navigationSettings.pageSubject(page.title),
-        hidden: page.hidden || Boolean(owner),
-        first: index === 0,
-        last: index === pages.length - 1,
-        owner,
-        onMove: (offset) =>
-          void applyLayoutChange((current) => {
-            const order = shift(
-              pagesOf(current, place).map((candidate) => candidate.reference),
-              page.reference,
-              offset,
-            );
-            return order ? reorderTabs(current, place, order, page.reference) : null;
-          }),
-        onRename: () => rename(page),
-        onHistory: () => history(page),
-        onToggle: () => void applyLayoutChange((current) => setPageHidden(current, page.reference, !page.hidden)),
-      }),
-    };
-  });
+function EyeButton({ name, shown, onChange }: { name: string; shown: boolean; onChange: (shown: boolean) => void }) {
+  const t = useT();
+  return (
+    <IconButton
+      icon={shown ? <Eye size={16} aria-hidden="true" /> : <EyeOff size={16} aria-hidden="true" />}
+      label={shown ? t.navigationSettings.hide(name) : t.navigationSettings.show(name)}
+      onPress={() => onChange(!shown)}
+    />
+  );
+}
+
+/** Les onglets d’une section, dépliés sous sa ligne. */
+function SectionTabs({ snapshot, section }: { snapshot: Snapshot; section: ResolvedSection }) {
+  const t = useT();
+  return (
+    <SortableList
+      nested
+      divided={false}
+      label={t.navigationSettings.tabsTitle(section.label)}
+      items={section.pages.map((page) => ({ id: page.reference, page }))}
+      itemLabel={({ page }) => page.title}
+      onReorder={(order, moved) => void applyLayoutChange((current) => reorderTabs(current, section.id, order, moved))}
+      renderItem={({ page }, { handle }) => (
+        <NamedLine
+          start={handle}
+          name={page.title}
+          onRename={(name) => void applyLayoutChange((current) => renamePage(current, page.reference, name))}
+        >
+          <EyeButton
+            name={page.title}
+            shown={!isTabHidden(snapshot, page)}
+            onChange={(shown) => showPage(page, shown)}
+          />
+        </NamedLine>
+      )}
+    />
+  );
+}
+
+/** Une ligne du menu : poignée, icône, nom, onglets, œil. */
+function SectionLine({
+  snapshot,
+  section,
+  handle,
+  isOpen,
+  onOpen,
+  onIcon,
+}: {
+  snapshot: Snapshot;
+  section: ResolvedSection;
+  handle?: ReactNode;
+  isOpen: boolean;
+  onOpen: (id: string) => void;
+  onIcon: (id: string) => void;
+}) {
+  const t = useT();
+  const owner = disabledModule(snapshot, section.module);
+  const { label } = section;
+  return (
+    <Stack>
+      <NamedLine
+        start={
+          <>
+            {handle}
+            <IconButton
+              icon={<SectionIcon section={section} size={16} />}
+              label={t.navigationSettings.iconOf(label)}
+              onPress={() => onIcon(section.id)}
+            />
+          </>
+        }
+        name={label}
+        note={owner ? t.navigationSettings.moduleDisabled(owner.name || owner.id) : undefined}
+        onRename={(name) => void applyLayoutChange((current) => renameSection(current, section.id, name))}
+      >
+        {section.pages.length > 1 ? (
+          <IconButton
+            icon={isOpen ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
+            label={isOpen ? t.navigationSettings.closeTabs(label) : t.navigationSettings.openTabs(label)}
+            onPress={() => onOpen(section.id)}
+          />
+        ) : null}
+        {owner ? (
+          <IconButton
+            icon={<SquareArrowOutUpRight size={16} aria-hidden="true" />}
+            label={t.navigationSettings.openModule(owner.name || owner.id)}
+            onPress={() => openModules({ module: owner.id })}
+          />
+        ) : (
+          <EyeButton name={label} shown={!isHidden(section)} onChange={(shown) => showSection(section, shown)} />
+        )}
+      </NamedLine>
+      {isOpen && section.pages.length > 1 ? <SectionTabs snapshot={snapshot} section={section} /> : null}
+    </Stack>
+  );
+}
+
+function SectionIconDialog({ section, onClose }: { section: ResolvedSection; onClose: () => void }) {
+  return (
+    <IconDialog
+      section={section.label}
+      initial={isImageIcon(section.icon) ? "" : (section.icon ?? "")}
+      logo={section.iconUrl}
+      onSubmit={(value) => {
+        // « Par défaut » garde le logo en place : rien à enregistrer.
+        if (value === "" && isImageIcon(section.icon)) return;
+        void applyLayoutChange((current) => setSectionIcon(current, section.id, value));
+      }}
+      onClose={onClose}
+    />
+  );
 }
 
 export function useNavigationSections(): SettingsSection[] {
   const t = useT();
+  const text = t.navigationSettings;
   const snapshot = useShell((state) => state.snapshot);
-  const openForm = useOpenForm();
-  const [history, setHistory] = useState<ResolvedPage>();
+  const [open, setOpen] = useState<string[]>([]);
+  const [iconOf, setIconOf] = useState<string>();
   if (!snapshot) return [];
-  const { sections, settingsPages } = snapshot;
 
-  const rename = (kind: "section" | "page", id: string, label: string) =>
-    void openForm({
-      title:
-        kind === "section"
-          ? t.navigationSettings.renameSectionTitle(label)
-          : t.navigationSettings.renamePageTitle(label),
-      submitLabel: t.navigationSettings.renameSubmit,
-      initialValues: { name: label },
-      fields: [{ name: "name", label: t.navigationSettings.name, isRequired: true, autoComplete: "off" }],
-    }).then((values) => {
-      const name = String(values?.name ?? "").trim();
-      if (!values || !name || name === label) return;
-      void applyLayoutChange((current) =>
-        kind === "section" ? renameSection(current, id, name) : renamePage(current, id, name),
-      );
-    });
-  const renamePageOf = (page: ResolvedPage) => rename("page", page.reference, page.title);
+  const shown = snapshot.sections.filter((section) => !isHidden(section));
+  const hidden = snapshot.sections.filter(isHidden);
+  // Une page placée dans les Réglages puis masquée ne se retrouve qu’ici.
+  const hiddenPages = pagesOf(snapshot, SETTINGS_SECTION).filter((page) => isTabHidden(snapshot, page));
+  if (!snapshot.sections.length && !hiddenPages.length)
+    return [
+      {
+        id: "sections",
+        content: (
+          <EmptyState
+            title={text.empty}
+            action={
+              <Button variant="primary" icon={<Package size={16} />} onPress={() => openSettings("modules:decouvrir")}>
+                {text.chooseModule}
+              </Button>
+            }
+          />
+        ),
+      },
+    ];
 
-  const sectionRows: ItemSetting[] = sections.map((section, index) => {
-    const owner = hiddenModuleOf(snapshot, section.module);
-    // Une section d’une seule page tient sur une ligne : la section et sa page s’affichent ensemble.
-    const only = section.pages.length === 1 ? section.pages[0] : undefined;
-    const hidden = section.hidden || Boolean(only?.hidden);
-    return {
-      id: `section:${section.id}`,
-      type: "item",
-      label: section.label,
-      tags: tagsOf(
-        t,
-        owner,
-        hidden,
-        only?.readOnly,
-        only ? undefined : t.navigationSettings.tabCount(section.pages.length),
-      ),
-      actions: rowActions({
-        t,
-        subject: t.navigationSettings.sectionSubject(section.label),
-        hidden: hidden || Boolean(owner),
-        first: index === 0,
-        last: index === sections.length - 1,
-        owner,
-        onMove: (offset) =>
-          void applyLayoutChange((current) => {
-            const order = shift(
-              current.sections.map((candidate) => candidate.id),
-              section.id,
-              offset,
-            );
-            return order ? reorderSections(current, order, section.id) : null;
-          }),
-        onRename: () => rename("section", section.id, section.label),
-        onHistory: only ? () => setHistory(only) : undefined,
-        onToggle: () => {
-          void applyLayoutChange((current) => setSectionHidden(current, section.id, !hidden));
-          // Réafficher la ligne réaffiche aussi la page seule, si elle avait été masquée à part.
-          if (hidden && only?.hidden)
-            void applyLayoutChange((current) => setPageHidden(current, only.reference, false));
-        },
-      }),
-    };
-  });
+  const toggle = (id: string) =>
+    setOpen((current) => (current.includes(id) ? current.filter((one) => one !== id) : [...current, id]));
+  const line = (section: ResolvedSection, handle?: ReactNode) => (
+    <SectionLine
+      snapshot={snapshot}
+      section={section}
+      handle={handle}
+      isOpen={open.includes(section.id)}
+      onOpen={toggle}
+      onIcon={setIconOf}
+    />
+  );
+  const edited = iconOf ? findSection(snapshot, iconOf) : undefined;
 
   return [
     {
       id: "sections",
-      title: t.navigationSettings.sectionsTitle,
-      hint: t.navigationSettings.sectionsDescription,
-      statusColumn: true,
-      settings: sectionRows,
-      emptyMessage: t.navigationSettings.sectionsEmpty,
-      content: history ? <PageHistoryDialog page={history} onClose={() => setHistory(undefined)} /> : undefined,
+      title: text.shownTitle,
+      width: "half",
+      emptyMessage: shown.length ? undefined : text.allHidden,
+      content: (
+        <>
+          {shown.length ? (
+            <SortableList
+              label={text.shownTitle}
+              items={shown}
+              itemLabel={(section) => section.label}
+              onReorder={(order, moved) =>
+                void applyLayoutChange((current) => reorderSections(current, withHidden(current, order), moved))
+              }
+              renderItem={(section, { handle }) => line(section, handle)}
+            />
+          ) : null}
+          {edited ? <SectionIconDialog section={edited} onClose={() => setIconOf(undefined)} /> : null}
+        </>
+      ),
     },
-    ...sections
-      .filter((section) => section.pages.length > 1)
-      .map((section) => ({
-        id: `tabs:${section.id}`,
-        title: t.navigationSettings.tabsTitle(section.label),
-        statusColumn: true,
-        settings: pageRows(t, snapshot, section.id, section.pages, renamePageOf, setHistory),
-      })),
     {
-      id: "settings-pages",
-      title: t.navigationSettings.settingsPagesTitle,
-      statusColumn: true,
-      settings: pageRows(t, snapshot, SETTINGS_SECTION, settingsPages, renamePageOf, setHistory),
-      emptyMessage: t.navigationSettings.settingsPagesEmpty,
+      id: "hidden",
+      title: text.hiddenTitle,
+      width: "half",
+      emptyMessage: hidden.length + hiddenPages.length ? undefined : text.nothingHidden,
+      content:
+        hidden.length + hiddenPages.length ? (
+          <Stack divided>
+            {hidden.map((section) => (
+              <Stack key={section.id}>{line(section)}</Stack>
+            ))}
+            {hiddenPages.map((page) => (
+              <NamedLine
+                key={page.reference}
+                name={page.title}
+                note={text.inSettings}
+                onRename={(name) => void applyLayoutChange((current) => renamePage(current, page.reference, name))}
+              >
+                <EyeButton name={page.title} shown={false} onChange={(visible) => showPage(page, visible)} />
+              </NamedLine>
+            ))}
+          </Stack>
+        ) : undefined,
     },
   ];
 }

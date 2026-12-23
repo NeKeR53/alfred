@@ -1,33 +1,24 @@
 import type { navigationSettings as reference } from "../fr/navigationSettings";
 
 /** Libellés de la rubrique `navigationSettings` en anglais. Mêmes clés et arguments que `../fr/navigationSettings.ts`. */
-const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
 export const navigationSettings: typeof reference = {
   moduleDisabled: (name: string) => `Module ${name} turned off`,
-  hidden: "Hidden",
-  readOnly: "Read-only",
   openModule: (name: string) => `Open the ${name} module card`,
-  show: (subject: string) => `Show ${subject}`,
-  hide: (subject: string) => `Hide ${subject}`,
-  moveUp: (subject: string) => `Move ${subject} up`,
-  moveDown: (subject: string) => `Move ${subject} down`,
-  rename: (subject: string) => `Rename ${subject}`,
-  history: (subject: string) => `History of ${subject}`,
-  pageSubject: (title: string) => `the page ${title}`,
-  sectionSubject: (label: string) => `the section ${label}`,
-  renameSectionTitle: (label: string) => `Rename the section “${label}”`,
-  renamePageTitle: (label: string) => `Rename the page “${label}”`,
-  renameSubmit: "Rename",
-  name: "Name",
-  tabCount: (count: number) => `${count} ${plural(count, "tab", "tabs")}`,
-  sectionsTitle: "Menu sections",
-  sectionsDescription:
-    "The order and names of the sections in the left menu. Pages are turned on from their module card (Modules).",
-  sectionsEmpty: "No sections. Ask the agent to create a page.",
   tabsTitle: (label: string) => `Tabs of “${label}”`,
-  settingsPagesTitle: "Settings pages",
-  settingsPagesEmpty: "No pages.",
+  show: (name: string) => `Put ${name} back in the menu`,
+  hide: (name: string) => `Hide ${name}`,
+  nameOf: (name: string) => `Name of ${name}`,
+  iconOf: (name: string) => `Change the icon of ${name}`,
+  openTabs: (name: string) => `Show the tabs of ${name}`,
+  closeTabs: (name: string) => `Fold the tabs of ${name}`,
+  shownTitle: "In the menu",
+  hiddenTitle: "Hidden",
+  nothingHidden: "Nothing is hidden.",
+  allHidden: "All your pages are hidden.",
+  empty: "The menu fills up with your modules",
+  chooseModule: "Choose a module",
+  inSettings: "In Settings",
   pageHistory: {
     change: "Change",
     date: "Date",

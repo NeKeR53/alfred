@@ -12,6 +12,7 @@ pub(crate) mod dictation;
 pub(crate) mod elsewhere;
 mod engine;
 mod error;
+mod graphics;
 pub(crate) mod names;
 pub(crate) mod meeting_mic;
 mod resample;
@@ -121,6 +122,14 @@ fn voice_dir(state: &AppState) -> std::path::PathBuf {
     state.data_dir.join("voice")
 }
 
+pub(crate) use graphics::fits_alfred_voice;
+
+/// La voix qui sert vraiment, d’après les réglages enregistrés, ce qui est téléchargé et la carte graphique.
+pub(crate) fn backend_in_use(state: &AppState, config: &VoiceConfig) -> String {
+    let wanted = crate::ai_local::read_wanted(state, crate::ai_providers::Capability::Speech).as_deref() == Some(config::TTS_QWEN);
+    graphics::backend_in_use(&config.tts_backend, speech_model::paths().is_some(), wanted, fits_alfred_voice()).to_string()
+}
+
 /// Les réglages, avec les chemins par défaut de la voix d’Alfred : le Python qu’Alfred installe, et
 /// l’échantillon fourni avec l’application (écrit au besoin dans le dossier de la voix).
 fn effective_config(state: &AppState) -> AppResult<VoiceConfig> {
@@ -135,6 +144,7 @@ fn effective_config(state: &AppState) -> AppResult<VoiceConfig> {
             }
         }
     }
+    config.tts_backend = backend_in_use(state, &config);
     if let Some((talker, codec)) = speech_model::paths() {
         (config.qwen_talker, config.qwen_codec) = (Some(talker), Some(codec));
     }
@@ -694,7 +704,7 @@ pub(crate) async fn route_speech(state: &Arc<AppState>, also: Option<&str>) -> A
         Ok(())
     } else {
         Err(AppError::new(
-            "Pour parler dans la réunion, Alfred a besoin de sa propre voix, installée sur ce poste (Réglages › Voix › Voix d’Alfred).",
+            "Pour parler dans la réunion, Alfred a besoin de sa propre voix, installée sur ce poste (Réglages › Voix › Alfred parle).",
         ))
     }
 }
@@ -875,11 +885,18 @@ pub async fn handle(
 ) -> Option<AppResult<Value>> {
     let result = match command {
         "voice.settings.get" => {
-            load_config(state).and_then(|config| Ok(serde_json::to_value(config)?))
+            load_config(state).and_then(|mut config| {
+                config.tts_backend = backend_in_use(state, &config);
+                Ok(serde_json::to_value(config)?)
+            })
         }
         "voice.settings.set" => match arg::<VoiceConfig>(args, "config") {
             Ok(config) => {
                 let saved = (|| {
+                    // La voix d’Alfred choisie le reste jusqu’à son téléchargement, même sans carte graphique : la
+                    // lecture rend la voix qui sert, donc « qwen » ici est un choix.
+                    let wanted = (config.tts_backend == config::TTS_QWEN).then_some(config::TTS_QWEN);
+                    crate::ai_local::write_wanted(state, crate::ai_providers::Capability::Speech, wanted)?;
                     app_db::set_setting(
                         &*lock_db(state)?,
                         SETTING,
@@ -1016,10 +1033,13 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("modèle de dictée"));
-        // Par défaut, la voix d’Alfred ; tant qu’elle n’est pas téléchargée, Réglages le dit.
+        // Par défaut, la voix d’Alfred ; tant qu’elle n’est pas téléchargée, Réglages le dit. Sans carte graphique, la
+        // voix du système : rien ne manque.
         let installed = speech_model::paths().is_some();
         assert_eq!(status["qwenInstalled"], installed);
-        if !installed {
+        if !installed && !fits_alfred_voice() {
+            assert!(status["speakError"].is_null(), "{status}");
+        } else if !installed {
             let reason = status["speakError"].as_str().unwrap();
             assert!(reason.contains("pas installée") || reason.contains("n'existe pas"), "{reason}");
         }
@@ -1039,6 +1059,20 @@ mod tests {
             .unwrap();
         assert_eq!(stored["language"], "en");
         assert_eq!(stored["readReplies"], false);
+    }
+
+    /// La voix choisie dans Réglages › Voix reste choisie, téléchargée ou non, avec ou sans carte graphique.
+    #[tokio::test]
+    async fn the_voice_chosen_in_the_settings_stays_chosen() {
+        let (state, _dir) = crate::clients::testing::test_state();
+        let wanted = || crate::ai_local::read_wanted(&state, crate::ai_providers::Capability::Speech);
+        for (backend, wish) in [(config::TTS_QWEN, Some("qwen")), (config::TTS_SYSTEM, None)] {
+            let config = json!({ "ttsBackend": backend });
+            handle(&state, "voice.settings.set", &json!({ "config": config })).await.unwrap().unwrap();
+            let stored = handle(&state, "voice.settings.get", &json!({})).await.unwrap().unwrap();
+            assert_eq!(stored["ttsBackend"], backend);
+            assert_eq!(wanted().as_deref(), wish);
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]

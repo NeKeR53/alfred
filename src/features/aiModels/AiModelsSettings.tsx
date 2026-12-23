@@ -11,6 +11,7 @@ import { openModuleSettings } from "../settings/open";
 import type { AiSetupStep } from "../setup/api";
 import { formatSize } from "../space/BackupsSection";
 import {
+  AI_EVENTS,
   type AiProviders,
   downloadLearnedModel,
   downloadLocalModel,
@@ -69,19 +70,6 @@ function featureTile(capability: string): { icon?: ReactNode; hue?: Hue } {
 function features(t: AlfredMessages): { capability: string; label: string }[] {
   return CAPABILITIES.map((capability) => ({ capability, label: t.aiModels.features[capability] }));
 }
-
-/** Ce qui annonce un changement d’un modèle ou d’un réglage. */
-const EVENTS = [
-  "ai:providers",
-  "ai:secret",
-  "ai:local",
-  "semantic:changed",
-  "ocr:changed",
-  "decisions:changed",
-  "vision:changed",
-  "voice:whisper",
-  "voice:qwen",
-];
 
 type Tag = NonNullable<Extract<Setting, { type: "item" }>["tags"]>[number];
 
@@ -286,7 +274,7 @@ export function useAiModelsSections(only?: string): SettingsSection[] {
   useEffect(() => {
     loadAll();
     const stops = [
-      ...EVENTS.filter((event) => event !== "ai:local").map((event) => onNativeEvent(event, loadAll)),
+      ...AI_EVENTS.map((event) => onNativeEvent(event, loadAll)),
       // Pendant un téléchargement, le cœur annonce l’avancement chaque seconde : seule la ligne change, sans relecture.
       onNativeEvent("ai:local", (payload) => {
         const { capability, downloading } = (payload ?? {}) as {

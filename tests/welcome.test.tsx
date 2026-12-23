@@ -176,7 +176,7 @@ it("réglages par défaut : thème du système, accent par défaut, agent détec
   await user.click(screen.getByRole("button", { name: "Plus tard" }));
   await skipMemory(user);
 
-  expect(await selectButton("Mode")).toHaveTextContent("Comme l’ordinateur");
+  expect(await selectButton("Clair ou sombre")).toHaveTextContent("Comme l’ordinateur");
   expect(await selectButton("Couleur d’accent")).toHaveTextContent("Par défaut");
   expect(await screen.findAllByText("Installé et connecté")).toHaveLength(3);
   expect(screen.getByRole("button", { name: "Réseau d’entreprise (facultatif)" })).toHaveAttribute(
@@ -186,7 +186,7 @@ it("réglages par défaut : thème du système, accent par défaut, agent détec
   expect(backend.commandsCalled()).not.toContain("voice.whisper.install");
 
   // Un choix s’applique tout de suite, et le résumé le reprend.
-  await user.click(await selectButton("Mode"));
+  await user.click(await selectButton("Clair ou sombre"));
   await user.click(await screen.findByRole("option", { name: "Sombre" }));
   expect(document.documentElement.dataset.theme).toBe("dark");
   await user.click(screen.getByRole("button", { name: "Continuer" }));

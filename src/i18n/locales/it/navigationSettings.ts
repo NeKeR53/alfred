@@ -1,33 +1,24 @@
 import type { navigationSettings as reference } from "../fr/navigationSettings";
 
 /** Libellés de la rubrique `navigationSettings` en italien. Mêmes clés et arguments que `../fr/navigationSettings.ts`. */
-const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
 export const navigationSettings: typeof reference = {
   moduleDisabled: (name: string) => `Modulo ${name} disattivato`,
-  hidden: "Nascosta",
-  readOnly: "Sola lettura",
   openModule: (name: string) => `Apri la scheda del modulo ${name}`,
-  show: (subject: string) => `Mostra di nuovo ${subject}`,
-  hide: (subject: string) => `Nascondi ${subject}`,
-  moveUp: (subject: string) => `Sposta in alto ${subject}`,
-  moveDown: (subject: string) => `Sposta in basso ${subject}`,
-  rename: (subject: string) => `Rinomina ${subject}`,
-  history: (subject: string) => `Cronologia di ${subject}`,
-  pageSubject: (title: string) => `la pagina ${title}`,
-  sectionSubject: (label: string) => `la sezione ${label}`,
-  renameSectionTitle: (label: string) => `Rinomina la sezione «${label}»`,
-  renamePageTitle: (label: string) => `Rinomina la pagina «${label}»`,
-  renameSubmit: "Rinomina",
-  name: "Nome",
-  tabCount: (count: number) => `${count} ${plural(count, "scheda", "schede")}`,
-  sectionsTitle: "Sezioni del menu",
-  sectionsDescription:
-    "L’ordine e il nome delle sezioni del menu a sinistra. Le pagine si attivano dalla scheda del loro modulo (Moduli).",
-  sectionsEmpty: "Nessuna sezione. Chiedi all’agente di creare una pagina.",
   tabsTitle: (label: string) => `Schede di «${label}»`,
-  settingsPagesTitle: "Pagine delle Impostazioni",
-  settingsPagesEmpty: "Nessuna pagina.",
+  show: (name: string) => `Rimetti ${name} nel menu`,
+  hide: (name: string) => `Nascondi ${name}`,
+  nameOf: (name: string) => `Nome di ${name}`,
+  iconOf: (name: string) => `Cambia l’icona di ${name}`,
+  openTabs: (name: string) => `Mostra le schede di ${name}`,
+  closeTabs: (name: string) => `Chiudi le schede di ${name}`,
+  shownTitle: "Nel menu",
+  hiddenTitle: "Nascoste",
+  nothingHidden: "Niente è nascosto.",
+  allHidden: "Tutte le tue pagine sono nascoste.",
+  empty: "Il menu si riempie con i tuoi moduli",
+  chooseModule: "Scegli un modulo",
+  inSettings: "Nelle Impostazioni",
   pageHistory: {
     change: "Modifica",
     date: "Data",

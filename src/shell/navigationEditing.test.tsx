@@ -4,7 +4,6 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { hoverRow } from "../../tests/support/rows";
 import { useModulesPage } from "../features/modules/page/open";
 import { useNavigationSections } from "../features/navigation/NavigationSettings";
-import { pressRowAction } from "../features/space/sections.test-helper";
 import { invoke, openPageWindow } from "../lib/native";
 import type { ResolvedPage, ResolvedSection, Snapshot } from "../lib/types";
 import { AppShell } from "./AppShell";
@@ -153,11 +152,13 @@ beforeAll(async () => {
   await import("./SettingsModal");
 }, 60_000);
 
-/** Ouvre les Réglages et attend leur contenu : les actions des lignes se cherchent sans attente. */
+/** Ouvre Réglages › Menu et attend son contenu. */
 async function openSettings() {
   act(() => useShell.getState().setView({ kind: "settings" }));
-  await screen.findByRole("group", { name: "Actions sur Notes" });
+  await screen.findByRole("button", { name: "Voir les onglets de Suivi" });
 }
+/** Colonne de la rubrique Menu : « Dans le menu » ou « Masquées ». */
+const column = (name: string) => within(screen.getByRole("region", { name }));
 
 /** Ouvre le menu « … » d’une section de la navigation. */
 async function openSectionMenu(user: ReturnType<typeof userEvent.setup>, label: string) {
@@ -331,8 +332,10 @@ describe("réorganisation de la navigation", () => {
     await waitFor(() => expect(lastLayoutCall()?.message).toBe("Masquage de la section Clients"));
 
     await openSettings();
-    expect(await screen.findByText("Masquée")).toBeInTheDocument();
-    await pressRowAction(user, "Clients", "Réafficher la section Clients");
+    expect(column("Dans le menu").queryByText("Clients")).not.toBeInTheDocument();
+    await user.click(column("Masquées").getByRole("button", { name: "Remettre Clients dans le menu" }));
+    expect(column("Dans le menu").getByText("Clients")).toBeInTheDocument();
+    expect(screen.getByText("Rien n’est masqué.")).toBeInTheDocument();
     expect(sidebarLabels()).toEqual(["Suivi", "Clients", "Compta"]);
     await waitFor(() => expect(lastLayoutCall()?.message).toBe("Réaffichage de la section Clients"));
     expect(lastLayoutCall()?.layout.overrides).toEqual({});
@@ -390,14 +393,28 @@ describe("réorganisation de la navigation", () => {
     expect(useShell.getState().snapshot?.sections[0].pages[1].hidden).toBe(true);
   });
 
-  it("masquer une page garde une étiquette par ligne, dans la colonne d’état", async () => {
+  it("les onglets se déplient sous leur ligne : l’un se masque et revient sans quitter sa place", async () => {
     const user = userEvent.setup();
     renderShell(true);
     await openSettings();
-    await pressRowAction(user, "Notes", "Masquer la page Notes");
-    const tag = await screen.findByText("Masquée");
-    // L’étiquette est à côté du texte, pas dessous : la ligne garde sa hauteur.
-    expect(tag.closest("[data-status-cell]")).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "Voir les onglets de Suivi" }));
+    const tabs = within(screen.getByRole("list", { name: "Onglets de « Suivi »" }));
+    await user.click(tabs.getByRole("button", { name: "Masquer Notes" }));
+    await waitFor(() => expect(lastLayoutCall()?.layout.overrides).toEqual({ "page:suivi/notes": { hidden: true } }));
+    await user.click(tabs.getByRole("button", { name: "Remettre Notes dans le menu" }));
+    await waitFor(() => expect(lastLayoutCall()?.layout.overrides).toEqual({}));
+  });
+
+  it("une page des Réglages masquée se retrouve parmi les masquées", async () => {
+    const placed = fixture();
+    placed.settingsPages = [page("suivi", "options", "Options", { hidden: true })];
+    backend = placed;
+    useShell.setState({ snapshot: placed });
+    const user = userEvent.setup();
+    renderShell(true);
+    await openSettings();
+    await user.click(column("Masquées").getByRole("button", { name: "Remettre Options dans le menu" }));
+    await waitFor(() => expect(useShell.getState().snapshot?.settingsPages[0].hidden).toBe(false));
   });
 
   it("masque un module entier ; l’ordre du menu le dit désactivé et mène à sa fiche, sans le réactiver", async () => {
@@ -410,31 +427,53 @@ describe("réorganisation de la navigation", () => {
     await waitFor(() => expect(lastLayoutCall()?.message).toBe("Masquage du module CRM partagé"));
     expect(lastLayoutCall()?.layout.overrides).toEqual({ "module:crm": { hidden: true } });
     expect(await screen.findByText("Module CRM partagé désactivé")).toBeInTheDocument();
-    await pressRowAction(userEvent.setup(), "Clients", "Ouvrir la fiche du module CRM partagé");
+    await userEvent
+      .setup()
+      .click(column("Masquées").getByRole("button", { name: "Ouvrir la fiche du module CRM partagé" }));
     // Le module ouvre sa fiche dans le panneau de la page Création.
     expect(useShell.getState().view).toEqual({ kind: "modules" });
     expect(useModulesPage.getState().opened).toBe("crm");
     expect(lastLayoutCall()?.layout.overrides).toEqual({ "module:crm": { hidden: true } });
   });
 
-  it("réordonne et renomme sans glisser-déposer depuis les Réglages", async () => {
+  it("réordonne au clavier, renomme et change l’icône sur place depuis les Réglages", async () => {
+    backend = project(fixture(), { sections: [], tabs: {}, settings: [], overrides: {} });
+    backend.sections[1].hidden = true;
+    useShell.setState({ snapshot: structuredClone(backend) });
     renderShell(true);
     await openSettings();
     const user = userEvent.setup();
-    await pressRowAction(user, "Tâches", "Descendre la page Tâches");
+    screen.getByRole("button", { name: /Déplacer Suivi/ }).focus();
+    await user.keyboard(" {ArrowDown}{Enter}");
+    // « Clients », masquée, garde sa place au milieu.
     await waitFor(() =>
-      expect(lastLayoutCall()?.message).toBe("Déplacement de l’onglet Tâches en position 2 de la section Suivi"),
+      expect(lastLayoutCall()?.layout.sections).toEqual(["compta/principal", "crm/principal", "suivi/principal"]),
     );
-    await pressRowAction(user, "Compta", "Monter la section Compta");
+
+    await user.click(screen.getByRole("button", { name: /Nom de Compta/ }));
+    const field = screen.getByRole("textbox", { name: "Nom de Compta" });
+    await user.clear(field);
+    await user.type(field, "Comptes{Enter}");
+    await waitFor(() => expect(lastLayoutCall()?.message).toBe("Renommage de la section Compta en Comptes"));
+
+    await user.click(screen.getByRole("button", { name: "Changer l’icône de Comptes" }));
+    fireEvent.change(await screen.findByRole("combobox", { name: /icônes/ }), { target: { value: "wallet" } });
+    fireEvent.click(await screen.findByRole("radio", { name: "wallet" }));
+    await user.click(screen.getByRole("button", { name: "Enregistrer" }));
     await waitFor(() =>
-      expect(lastLayoutCall()?.layout.sections).toEqual(["suivi/principal", "compta/principal", "crm/principal"]),
+      expect(lastLayoutCall()?.layout.overrides["section:compta/principal"]).toEqual({
+        label: "Comptes",
+        icon: "wallet",
+      }),
     );
-    await pressRowAction(user, "Notes", "Renommer la page Notes");
-    const form = within(await screen.findByRole("dialog", { name: /Renommer la page/ }));
-    await user.clear(form.getByRole("textbox", { name: /Nom/ }));
-    await user.type(form.getByRole("textbox", { name: /Nom/ }), "Carnet");
-    await user.click(form.getByRole("button", { name: "Renommer" }));
-    await waitFor(() => expect(lastLayoutCall()?.message).toBe("Renommage de la page Notes en Carnet"));
+  });
+
+  it("sans module, le menu le dit et mène au choix d’un module", async () => {
+    useShell.setState({ snapshot: { ...fixture(), sections: [] } });
+    renderShell(true);
+    act(() => useShell.getState().setView({ kind: "settings" }));
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Choisir un module" }));
+    expect(useShell.getState().activeTab[SETTINGS_SECTION]).toBe("modules:decouvrir");
   });
 
   it("revient en arrière et notifie quand le backend refuse un changement", async () => {

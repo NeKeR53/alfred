@@ -595,7 +595,7 @@ fait perdre du temps et peut dire à voix haute ce qui ne devait que se montrer.
 - Page Agent : la lecture au fil de l’eau est retirée (`liveReading.ts`). À la fin d’un tour dicté, la coquille appelle
   `voice.reply.speak` (conversation, réponse, début du tour) sans l’attendre ; le cœur choisit la phrase et la dit.
   Une panne est notifiée.
-- Réglages › Voix et dictée › Agent : « Lire aussi les réponses tapées dans la pastille » (`readPillTyped`, éteint par
+- Réglages › Voix › Alfred parle : « Et quand j’écris dans la pastille » (`readPillTyped`, éteint par
   défaut), enregistré sans recharger la voix (`voice.preferences.set`). La description de « Lire les réponses aux
   demandes dictées » dit la nouvelle règle.
 - `say` n’est ni une fonction du SDK, ni un champ de `module.json`, ni une capacité d’IA : il n’entre pas dans
@@ -638,7 +638,7 @@ appuyer de nouveau.
   dite, avec « Arrêter la voix »). « Terminer » reste présent à chaque étape. La conversation est une activité du
   registre (AP-10), « Conversation à la voix ».
 - Rien n’est enregistré hors de la conversation : le son reste en mémoire, le temps de la transcription.
-- Réglages › Arrière-plan, rubrique « Conversation à la voix » : fin d’une phrase (600 à 1 600 ms), arrêt sans parole
+- Réglages › Voix › Vous parlez, « Conversation à la voix » : fin d’une phrase (600 à 1 600 ms), arrêt sans parole
   (15 s à 2 min, ou jamais), couper Alfred en parlant.
 
 Raison : la dictée maintenue convient à une demande. Un échange de plusieurs tours demande les mains libres, et
@@ -753,9 +753,9 @@ actions (Arrêter, Ouvrir). Sans réunion enregistrée, le raccourci le dit dans
 
 - Dans l’app de réunion, le micro choisi est un micro virtuel : BlackHole 2ch sous macOS, VB-Cable (« CABLE Output »)
   sous Windows.
-- Réglages › Voix › « Micro de réunion » : Alfred cherche BlackHole ou VB-Cable. Absent, il dit comment l’installer et
-  quoi choisir dans l’app de réunion. Présent, un interrupteur « Envoyer mon micro dans le micro de réunion » (éteint
-  par défaut).
+- Réglages › Voix › En réunion : Alfred cherche BlackHole ou VB-Cable. Absent, il dit comment l’installer et
+  quoi choisir dans l’app de réunion. Présent, deux interrupteurs : « La réunion entend Alfred » et « Envoyer mon
+  micro » (éteint par défaut).
 - Deux réglages indépendants dans le cœur : envoyer mon micro (`voice.meetingMic`) et « La réunion entend Alfred »
   (`voice.meetingVoice`). Le second prend la valeur du premier une fois, au premier démarrage qui le connaît.
   `voice.meetingMic.set` prend `mic`, `alfred`, ou `enabled` pour les deux (l’interrupteur unique de l’écran actuel).

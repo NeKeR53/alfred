@@ -12,7 +12,7 @@ import { useShell } from "./store";
 
 const KEY = "shell.shortcuts";
 
-/** Combinaison par défaut de chaque raccourci ; son nom et sa description sont dans `shortcuts.actions` des libellés. */
+/** Combinaison par défaut de chaque raccourci ; son nom est dans `shortcuts.actions` des libellés. */
 export const SHORTCUTS = {
   palette: { keys: "Mod+K" },
   newConversation: { keys: "Mod+N" },
@@ -23,9 +23,12 @@ export const SHORTCUTS = {
 export type ShortcutId = keyof typeof SHORTCUTS;
 export const SHORTCUT_IDS = Object.keys(SHORTCUTS) as ShortcutId[];
 
+type FixedId = keyof ReturnType<typeof messages>["shortcuts"]["fixed"];
+
 /** Combinaisons fixes, que l’utilisateur ne peut pas prendre : la clé du libellé de chacune. */
-const FIXED_KEYS: Record<string, keyof ReturnType<typeof messages>["shortcuts"]["fixed"]> = {
+const FIXED_KEYS: Record<string, FixedId> = {
   "Mod+F": "find",
+  "Mod+R": "refresh",
   F5: "refresh",
   "Mod+C": "copy",
   "Mod+X": "cut",
@@ -39,32 +42,46 @@ const FIXED_KEYS: Record<string, keyof ReturnType<typeof messages>["shortcuts"][
   ...Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`Mod+${index + 1}`, "views" as const])),
 };
 
+/** Combinaisons fixes à lire dans les Réglages : une par action, celle de ce système quand il y en a deux. */
+export const fixedShortcuts = (): { id: FixedId; keys: string }[] => [
+  { id: "find", keys: "Mod+F" },
+  { id: "refresh", keys: "Mod+R" },
+  { id: "copy", keys: "Mod+C" },
+  { id: "cut", keys: "Mod+X" },
+  { id: "paste", keys: "Mod+V" },
+  { id: "selectAll", keys: "Mod+A" },
+  { id: "undo", keys: "Mod+Z" },
+  { id: "redo", keys: isMac() ? "Mod+Shift+Z" : "Mod+Y" },
+  { id: "send", keys: "Enter" },
+  { id: "detail", keys: "Mod+." },
+  { id: "views", keys: "Mod+1" },
+];
+
 /** Libellé d’une combinaison fixe dans la langue de l’interface, ou `undefined`. */
 function fixedShortcut(keys: string): string | undefined {
   const key = FIXED_KEYS[keys];
   return key ? messages().shortcuts.fixed[key] : undefined;
 }
 
-/** Nom et description d’un raccourci dans la langue de l’interface. */
-export function shortcutText(id: ShortcutId): { label: string; description: string | undefined } {
-  const { label, description } = messages().shortcuts.actions[id];
-  return { label, description: description || undefined };
-}
+/** Nom d’un raccourci dans la langue de l’interface. */
+export const shortcutText = (id: ShortcutId): string => messages().shortcuts.actions[id];
 
-type Custom = Partial<Record<ShortcutId, string | null>>;
+export type CustomShortcuts = Partial<Record<ShortcutId, string | null>>;
 
 interface ShortcutsState {
-  custom: Custom;
+  custom: CustomShortcuts;
   /** Les réglages enregistrés ont été lus : sans cela, en écrire un effacerait les autres. */
   loaded: boolean;
   load: () => Promise<void>;
   set: (id: ShortcutId, keys: string | null) => Promise<void>;
+  /** Remplace tous les raccourcis changés : « Touches d’origine » (aucun), et son « Annuler ». */
+  replace: (custom: CustomShortcuts) => Promise<void>;
 }
 
 /** Ne garde que ce qu’Alfred connaît : une action connue, une combinaison ou rien. */
-function readCustom(stored: unknown): Custom {
+function readCustom(stored: unknown): CustomShortcuts {
   if (typeof stored !== "object" || stored === null) return {};
-  const custom: Custom = {};
+  const custom: CustomShortcuts = {};
   for (const id of SHORTCUT_IDS) {
     const keys = (stored as Record<string, unknown>)[id];
     if (keys === null || typeof keys === "string") custom[id] = keys;
@@ -83,9 +100,12 @@ export const useShortcuts = create<ShortcutsState>((set, get) => ({
   /** Un refus rejette : la ligne des Réglages reprend l’ancienne valeur et le signale (D-204). */
   async set(id, keys) {
     if (!get().loaded) await get().load();
+    const { [id]: _, ...others } = get().custom;
+    await get().replace(keys === SHORTCUTS[id].keys ? others : { ...others, [id]: keys });
+  },
+
+  async replace(custom) {
     const previous = get().custom;
-    const { [id]: _, ...others } = previous;
-    const custom = keys === SHORTCUTS[id].keys ? others : { ...others, [id]: keys };
     set({ custom });
     try {
       await invoke("settings.set", { key: KEY, value: Object.keys(custom).length ? custom : null });
@@ -97,7 +117,7 @@ export const useShortcuts = create<ShortcutsState>((set, get) => ({
 }));
 
 /** Le raccourci du moment ; nul si l’utilisateur l’a retiré. */
-export function shortcutOf(id: ShortcutId, custom: Custom = useShortcuts.getState().custom): string | null {
+export function shortcutOf(id: ShortcutId, custom: CustomShortcuts = useShortcuts.getState().custom): string | null {
   const keys = custom[id];
   return keys === undefined ? SHORTCUTS[id].keys : keys;
 }
@@ -108,13 +128,13 @@ export const useShortcutKeys = (id: ShortcutId): string | null => useShortcuts((
 export function useShortcutLabel(id: ShortcutId): string {
   const { messages: names } = useSocle();
   const keys = useShortcutKeys(id);
-  return keys ? formatShortcut(keys, isMac(), names) : shortcutText(id).label;
+  return keys ? formatShortcut(keys, isMac(), names) : shortcutText(id);
 }
 
 /** L’action qui a déjà cette combinaison, autre que `id` (`null` : toutes, pour un raccourci hors de cette liste). */
-export function shortcutOwner(keys: string, id: ShortcutId | null, custom: Custom): string | undefined {
+export function shortcutOwner(keys: string, id: ShortcutId | null, custom: CustomShortcuts): string | undefined {
   const other = SHORTCUT_IDS.find((known) => known !== id && shortcutOf(known, custom) === keys);
-  return other ? shortcutText(other).label : fixedShortcut(keys);
+  return other ? shortcutText(other) : fixedShortcut(keys);
 }
 
 export const isMac = () => {

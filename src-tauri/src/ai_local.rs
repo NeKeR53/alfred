@@ -131,15 +131,17 @@ async fn speech(state: &Arc<AppState>) -> AppResult<Value> {
     let config = crate::voice::load_config(state)?;
     let kokoro = config.kokoro_model.is_some() && config.kokoro_voices.is_some() && config.kokoro_python.is_some();
     let download = &status["qwenDownload"];
+    // Sans la carte graphique qu’il lui faut, la voix d’Alfred parle trop tard : la voix du système est conseillée.
+    let fits = crate::voice::fits_alfred_voice();
     Ok(json!({
         "capability": Capability::Speech.id(),
         "available": true,
         "options": [
-            { "id": "qwen", "label": crate::i18n::fr("Voix d’Alfred (Qwen3-TTS)"), "bytes": crate::voice::speech_model::BYTES, "installed": status["qwenInstalled"], "recommended": true, "summary": crate::i18n::fr("Un majordome à la voix grave, calculée sur cet ordinateur.") },
-            { "id": "system", "label": crate::i18n::fr("Voix du système"), "bytes": 0, "installed": true, "recommended": false, "summary": crate::i18n::fr("Les voix fournies avec l’ordinateur.") },
+            { "id": "qwen", "label": crate::i18n::fr("Voix d’Alfred (Qwen3-TTS)"), "bytes": crate::voice::speech_model::BYTES, "installed": status["qwenInstalled"], "recommended": fits, "summary": crate::i18n::fr("Un majordome à la voix grave, calculée sur cet ordinateur.") },
+            { "id": "system", "label": crate::i18n::fr("Voix du système"), "bytes": 0, "installed": true, "recommended": !fits, "summary": crate::i18n::fr("Les voix fournies avec l’ordinateur.") },
             { "id": "kokoro", "label": "Kokoro", "bytes": 0, "installed": kokoro, "recommended": false, "summary": crate::i18n::fr("kokoro-onnx, avec ses fichiers indiqués à la main.") },
         ],
-        "current": config.tts_backend,
+        "current": crate::voice::backend_in_use(state, &config),
         "wanted": Value::Null,
         "downloading": download.get("total").map(|_| json!({ "model": "qwen", "received": download["received"], "total": download["total"] })),
         "error": download.get("error").map(|message| json!({ "model": "qwen", "message": message })),
@@ -210,7 +212,8 @@ async fn use_model(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         }
         Capability::Transcription if model == "file" => {
             let path: String = opt_arg(args, "path")?.ok_or_else(|| AppError::new("Indiquez le fichier du modèle."))?;
-            let mut config = serde_json::to_value(crate::voice::load_config(state)?)?;
+            // La voix lue est celle qui sert : la rendre telle quelle ne choisit pas la voix d’Alfred à la place de l’utilisateur.
+            let mut config = voice(state, "voice.settings.get", json!({})).await?;
             config["whisperLevel"] = Value::Null;
             config["whisperModel"] = json!(path.trim());
             voice(state, "voice.settings.set", json!({ "config": config })).await?;
@@ -351,6 +354,22 @@ mod tests {
         // Un modèle inconnu est refusé, sans rien changer.
         let error = crate::clients::testing::invoke(&state, "ai.useLocalModel", json!({ "capability": "ocr", "model": "inconnu" })).await.unwrap_err();
         assert!(error.message.contains("inconnu"), "{}", error.message);
+    }
+
+    /// La voix demandée reste celle des Réglages, téléchargée ou non, avec ou sans carte graphique.
+    #[tokio::test]
+    async fn a_chosen_voice_stays_the_current_one() {
+        let (state, _dir) = crate::clients::testing::test_state();
+        for model in ["system", "qwen", "system"] {
+            let chosen = crate::clients::testing::invoke(&state, "ai.useLocalModel", json!({ "capability": "speech", "model": model })).await.unwrap();
+            assert_eq!(chosen["current"], model);
+            let settings = crate::clients::testing::invoke(&state, "voice.settings.get", json!({})).await.unwrap();
+            assert_eq!(settings["ttsBackend"], model);
+        }
+        let shape = one(&state, Capability::Speech).await.unwrap().unwrap();
+        let recommended: Vec<&Value> = shape["options"].as_array().unwrap().iter().filter(|option| option["recommended"] == true).collect();
+        assert_eq!(recommended.len(), 1);
+        assert_eq!(recommended[0]["id"] == "qwen", crate::voice::fits_alfred_voice());
     }
 
     #[tokio::test]

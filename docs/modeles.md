@@ -236,6 +236,11 @@ La voix est calculée par **qwentts.cpp** (MIT), dont les sources figées sont d
 leur ggml). Ni Python ni uv. « Télécharger » prend le modèle 0.6B en 8 bits et son codec (Apache 2.0) par le même code
 que les autres modèles ; tant qu’ils manquent, la voix du système parle.
 
+**Sans carte graphique**, une phrase courte demande plus de 80 s de calcul. La voix du système est alors le réglage de
+départ et le modèle conseillé (`voice/graphics.rs`). Sous Windows, il faut une carte avec 3 Go de mémoire à elle (lue par
+DXGI) ; une puce intégrée au processeur ne compte pas : sa vitesse n’est pas mesurée. Un choix déjà fait ne change jamais :
+la voix d’Alfred déjà téléchargée, ou demandée dans Réglages → Modèles d’IA, reste choisie.
+
 **Processus de la voix** : l’exécutable d’Alfred relancé (`--speech-worker`, `voice/speech_worker.rs`). Il clone la voix
 de l’enregistrement (WAV), calcule les phrases d’avance et les joue au fil du calcul, converties au taux du haut-parleur.
 Carte graphique : Metal sur Mac Apple Silicon, Vulkan sous Windows x64. S’il tombe, il est relancé sur le processeur

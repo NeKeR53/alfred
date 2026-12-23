@@ -126,7 +126,7 @@ it("chaque ancien lien mène à la vue qui a pris sa place", async () => {
     appearance: "Apparence",
     themes: "Apparence",
     shortcuts: "Raccourcis",
-    voice: "Voix",
+    voice: "Alfred parle",
     background: "Système",
     profile: "Système",
     agents: "Agents",

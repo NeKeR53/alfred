@@ -22,6 +22,8 @@ export interface VoiceConfig {
   kokoroVoice: string;
   /** Échantillon de la voix à cloner ; `null` : la voix d’Alfred. */
   qwenReference: string | null;
+  /** L’enregistrement de l’utilisateur, gardé quand Alfred reprend sa voix. */
+  qwenOwnReference?: string | null;
   qwenReferenceText: string;
   partialIntervalMs: number;
   /** Lire à voix haute la réponse de l’agent à une demande dictée. */
@@ -53,6 +55,8 @@ export interface VoiceStatus {
   readNotifications: boolean;
   /** Dictée : un silence de cette durée après avoir parlé envoie le message (0 : jamais). */
   pauseSendMs: number;
+  /** Ce qui passe par un service en ligne. */
+  service?: { transcription: boolean; speech: boolean };
   /** Le modèle de la voix d’Alfred est téléchargé. */
   qwenInstalled: boolean;
   /** Son téléchargement en cours, ou le dernier échec. */

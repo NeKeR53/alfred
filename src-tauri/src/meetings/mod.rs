@@ -805,7 +805,15 @@ struct NewRecording {
 
 /// Commence l’enregistrement d’une réunion. Rend la réunion créée ; le micro enregistre quand elle revient. Le reste
 /// (son du système, transcripteur, séparation des voix) se prépare pendant que le son s’écrit.
-async fn start_recording(state: &Arc<AppState>, title: Option<String>, participants: Option<u32>, people: Vec<String>) -> AppResult<Value> {
+///
+/// `open` ouvre le micro, puis le son du système si demandé : [`capture::open`], ou un micro d’essai.
+pub(crate) async fn start_recording(
+    state: &Arc<AppState>,
+    title: Option<String>,
+    participants: Option<u32>,
+    people: Vec<String>,
+    open: impl FnOnce(bool) -> Result<capture::Opened, String> + Send + 'static,
+) -> AppResult<Value> {
     // Deux démarrages à la fois (la page et un agent) ouvriraient deux fois le micro.
     static STARTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _starting = STARTING.lock().await;
@@ -813,11 +821,16 @@ async fn start_recording(state: &Arc<AppState>, title: Option<String>, participa
     if let Some((id, _)) = activity().recording.clone() {
         return Err(AppError::with_detail("Une réunion est déjà en cours d’enregistrement.", json!({ "id": id })));
     }
-    let (people, settings, model) =
-        blocking(state, move |state| Ok((check_people(&*db(state)?, people)?, settings(state)?, transcription_model_id(state)))).await?;
+    let (people, settings, model) = blocking(state, move |state| {
+        // La base se relâche avant `settings`, qui la reprend : dans une même expression, ce fil s’attendrait lui-même
+        // et tout Alfred avec lui.
+        let people = check_people(&*db(state)?, people)?;
+        Ok((people, settings(state)?, transcription_model_id(state)))
+    })
+    .await?;
     let opened = {
         let system = settings.system_audio;
-        tokio::task::spawn_blocking(move || capture::open(system)).await.map_err(|_| AppError::new("Le micro ne s’ouvre pas."))?
+        tokio::task::spawn_blocking(move || open(system)).await.map_err(|_| AppError::new("Le micro ne s’ouvre pas."))?
     }
     .map_err(|error| AppError::new(format!("Enregistrement impossible : {error}. {}", capture::mic_help())))?;
     let title = title.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| default_title(&crate::i18n::tr("Réunion")));
@@ -1684,7 +1697,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         },
         "meetings.record.start" => match (opt_arg::<u32>(&args, "participants"), opt_arg::<Vec<String>>(&args, "people")) {
             (Ok(participants), Ok(people)) => {
-                start_recording(state, opt_arg::<String>(&args, "title").ok().flatten(), participants, people.unwrap_or_default()).await
+                start_recording(state, opt_arg::<String>(&args, "title").ok().flatten(), participants, people.unwrap_or_default(), capture::open).await
             }
             (Err(error), _) | (_, Err(error)) => Err(error),
         },

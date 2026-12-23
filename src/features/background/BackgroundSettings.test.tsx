@@ -14,7 +14,6 @@ vi.hoisted(() => {
 
 import { invoke } from "../../lib/native";
 import { forgetLastKnown } from "../../shell/lastKnown";
-import type { LiveSettings } from "../pill/api";
 import { renderSections } from "../space/sections.test-helper";
 import { type BackgroundSettings, useBackgroundSections } from "./BackgroundSettings";
 
@@ -23,31 +22,13 @@ const LOGIN = "Ouvrir Alfred à l’ouverture de session";
 
 let settings: BackgroundSettings;
 let calls: { command: string; args: unknown }[];
-let live: LiveSettings | Error;
-
-/** Les réglages de la conversation vocale continue (AP-12) ; `undefined` pour une autre commande. */
-function liveCommand(command: string, args: unknown): LiveSettings | undefined {
-  if (command === "pill.live.settings") {
-    if (live instanceof Error) throw live;
-    return live;
-  }
-  if (command === "pill.live.setSettings") {
-    if (live instanceof Error) throw live;
-    live = { ...live, ...(args as Partial<LiveSettings>) };
-    return live;
-  }
-  return undefined;
-}
 
 beforeEach(() => {
   forgetLastKnown();
   calls = [];
   settings = { keepOnClose: true, launchAtLogin: false, launchAtLoginError: null };
-  live = { endSilenceMs: 900, idleSeconds: 0, bargeIn: true };
   vi.mocked(invoke).mockImplementation(async (command, args) => {
     calls.push({ command, args });
-    const voiceTalk = liveCommand(command, args);
-    if (voiceTalk) return voiceTalk;
     if (command === "background.settings") return settings;
     if (command === "background.set") {
       settings = { ...settings, ...(args as Partial<BackgroundSettings>) };
@@ -126,9 +107,7 @@ it("dit que l’ouverture de session n’a pas pu être lue, sans la montrer ét
 
 it("dit qu’un cœur en panne n’a rien laissé lire, et relit sur Réessayer", async () => {
   let fail = true;
-  vi.mocked(invoke).mockImplementation(async (command, args) => {
-    const voiceTalk = liveCommand(command, args);
-    if (voiceTalk) return voiceTalk;
+  vi.mocked(invoke).mockImplementation(async (command) => {
     if (command === "background.settings") {
       if (fail) throw new Error("cœur injoignable");
       return settings;
@@ -152,63 +131,5 @@ it("montre les interrupteurs tout de suite quand le cœur ne répond jamais, san
   const started = performance.now();
   renderSections(useBackgroundSections);
   expect(screen.getByRole("switch", { name: KEEP })).toBeDisabled();
-  expect(performance.now() - started).toBeLessThan(1000);
-});
-
-const SILENCE = /Fin d’une phrase/;
-const IDLE = /Arrêt sans parole/;
-const BARGE_IN = "Couper Alfred en parlant";
-
-it("montre la conversation à la voix (AP-12) telle que le cœur la garde, et enregistre chaque choix tout de suite", async () => {
-  const user = userEvent.setup();
-  renderSections(useBackgroundSections);
-  const silence = await screen.findByRole("button", { name: SILENCE });
-  await waitFor(() => expect(silence).toBeEnabled());
-  expect(silence).toHaveTextContent("0,9 seconde");
-  expect(screen.getByRole("button", { name: IDLE })).toHaveTextContent("Jamais");
-  expect(screen.getByRole("switch", { name: BARGE_IN })).toBeChecked();
-  expect(screen.getByRole("button", { name: /Appuyez sur le raccourci « Parler en continu »/ })).toBeInTheDocument();
-
-  await user.click(silence);
-  await user.click(await screen.findByRole("option", { name: "1,6 seconde" }));
-  await waitFor(() => expect(screen.getByRole("button", { name: SILENCE })).toHaveTextContent("1,6 seconde"));
-  await user.click(screen.getByRole("button", { name: IDLE }));
-  await user.click(await screen.findByRole("option", { name: "1 minute" }));
-  await user.click(screen.getByRole("switch", { name: BARGE_IN }));
-  await waitFor(() => expect(screen.getByRole("switch", { name: BARGE_IN })).not.toBeChecked());
-  expect(calls.filter((call) => call.command === "pill.live.setSettings").map((call) => call.args)).toEqual([
-    { endSilenceMs: 1600 },
-    { idleSeconds: 60 },
-    { bargeIn: false },
-  ]);
-});
-
-it("dit que la conversation à la voix n’a pas pu être lue, sans rien laisser changer, et relit sur Réessayer", async () => {
-  live = new Error("base indisponible");
-  const user = userEvent.setup();
-  renderSections(useBackgroundSections);
-  expect(
-    await screen.findByText("Les réglages de la conversation à la voix n’ont pas pu être lus"),
-  ).toBeInTheDocument();
-  expect(screen.getByRole("switch", { name: BARGE_IN })).toBeDisabled();
-  expect(screen.getByRole("button", { name: SILENCE })).toBeDisabled();
-  // Une erreur n’est pas une absence : aucun défaut ne se fait passer pour la valeur gardée.
-  expect(calls.some((call) => call.command === "pill.live.setSettings")).toBe(false);
-
-  live = { endSilenceMs: 1200, idleSeconds: 60, bargeIn: false };
-  await user.click(screen.getByRole("button", { name: "Réessayer" }));
-  await waitFor(() => expect(screen.getByRole("switch", { name: BARGE_IN })).toBeEnabled());
-  expect(screen.getByRole("switch", { name: BARGE_IN })).not.toBeChecked();
-  expect(screen.getByRole("button", { name: SILENCE })).toHaveTextContent("1,2 seconde");
-  expect(screen.getByRole("button", { name: IDLE })).toHaveTextContent("1 minute");
-});
-
-it("montre la conversation à la voix tout de suite quand le cœur ne répond jamais, sans la laisser changer", () => {
-  vi.mocked(invoke).mockImplementation(() => new Promise(() => undefined));
-  const started = performance.now();
-  renderSections(useBackgroundSections);
-  expect(screen.getByRole("switch", { name: BARGE_IN })).toBeDisabled();
-  expect(screen.getByRole("button", { name: SILENCE })).toBeDisabled();
-  expect(screen.getByRole("button", { name: IDLE })).toBeDisabled();
   expect(performance.now() - started).toBeLessThan(1000);
 });
