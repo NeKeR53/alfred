@@ -629,8 +629,8 @@ Avant : une demande dite partait seulement pendant que le raccourci restait enfo
 appuyer de nouveau.
 
 - Lancement : son raccourci (Alt+Maj+C, AP-71), ou « Parler en continu » dans le menu de l’icône.
-- Fin de phrase : un silence de 900 ms par défaut, détecté par le cœur. La phrase part sans touche à l’agent Alfred,
-  dans la conversation « Pastille ».
+- Fin de phrase : un silence de 900 ms par défaut, détecté par le cœur. La phrase part sans touche, par l’aiguilleur
+  (AP-120) : à l’agent dont il est sûr, sinon à Alfred, dans la conversation « Pastille ».
 - Alfred répond à voix haute, en disant seulement l’utile (AP-11), puis la pastille réécoute.
 - Couper Alfred en parlant : seulement quand la sortie est un casque (voir les limites).
 - Fin : « c’est bon », « merci Alfred », « that’s all », « thank you »… (fr, en, de, es, it, cinq mots au plus),
@@ -2530,8 +2530,8 @@ d’Alfred. Le routage n’est que le premier usage d’un mécanisme commun de 
   (`exemples.jsonl`, ajout seul), tête (`tete.json`), lectures gardées, mesures. Local, jamais versionné : ce sont des
   données privées.
 - **Le parcours de la pastille.** Les règles d’affichage passent d’abord. Ensuite, l’aiguilleur choisit parmi les agents
-  valides (nom, mission, skills et leur description, comme `covers`) et « alfred ». Il attend 400 ms au plus ; froid, en
-  panne ou trop lent, il ne route pas. S’il est sûr (route `auto`) d’un agent autre qu’Alfred, la demande entre dans le
+  valides (nom, mission, skills et leur description, comme `covers`) et « alfred ». Il attend 900 ms au plus (AP-120) ;
+  froid, en panne ou trop lent, il ne route pas. S’il est sûr (route `auto`) d’un agent autre qu’Alfred, la demande entre dans le
   fil unique de cet agent avec la marque de demande de l’utilisateur (AP-83). Le fil d’Alfred garde la trace « Confié à
   X par l’aiguilleur ». La réponse est dite de la voix d’Alfred, nom de l’agent d’abord. Dans tous les autres cas
   (doute, « alfred », trop peu d’exemples, modèle absent, panne), un tour d’Alfred, comme avant.
@@ -2577,8 +2577,7 @@ d’Alfred. Le routage n’est que le premier usage d’un mécanisme commun de 
   jamais (la pastille passe chez Alfred en moins de 2,5 s), et un vrai modèle (tests ignorés `tests_golden`, à lancer
   avec `ALFRED_LAYA_GGUF` et `ALFRED_LAYA_ENGINE`).
 - **Non vérifié** : Windows (Vulkan ou processeur), le vrai harnais (Claude Code, Codex, OpenCode) qui appelle `reroute`,
-  `learned_correct` et `agent_examples`, la vraie app, le téléchargement tout seul dans la vraie app. Le mode vocal
-  continu (`live_request`) ne passe pas par l’aiguilleur.
+  `learned_correct` et `agent_examples`, la vraie app, le téléchargement tout seul dans la vraie app.
 - **Réglages, fait.** Réglages › Modèles d’IA, sous « Décisions » : la ligne « Décisions apprises · Laya 0.5 », avec la
   même tuile. Sous-titre « Apprend de vos choix à quel agent va une demande. Sur cet ordinateur · 858 Mo », puis
   l’avancement ou l’erreur. État : À télécharger, Téléchargement, Prêt. « Télécharger (858 Mo) » dans ses actions quand
@@ -2606,7 +2605,7 @@ d’Alfred. Le routage n’est que le premier usage d’un mécanisme commun de 
     À 50 : le pourcentage des 50 dernières. Une demande confiée seule et jamais corrigée n’y entre pas ; elle est comptée
     à part. Chaque ligne garde les comptes du moment de sa décision.
   - **Journal** (`learned/journal.rs`) : `journal.json`, à côté des mesures, 500 demandes au plus. Une lecture finie après
-    les 400 ms complète sa ligne. Local : le dossier des décisions est fermé à git par son propre `.gitignore`, et ni les
+    le délai complète sa ligne. Local : le dossier des décisions est fermé à git par son propre `.gitignore`, et ni les
     sauvegardes ni la publication d’un module ne le prennent. Un fichier abîmé est mis de côté, jamais écrasé.
   - **Chargement** : le fil s’affiche sans attendre ; `learned.journal` lit les 100 dernières lignes et l’état du modèle en
     une commande, relue à chaque `learned:journal` et `learned:changed`. Muet : le fil et la trace restent. En panne : les
@@ -3383,6 +3382,49 @@ la liste des dossiers. […] Si je lui donne un dossier, il faut qu’il l’ait
 - **Un agent à fiche** ne se donne pas de dossier par `propose_agent` : la carte de `request_folder` reste. La réponse le dit.
 - **Pas changé.** Sous Windows, un lecteur réseau est refusé, avec sa raison.
 
+### AP-120. Laya écoute partout où l’on parle à Alfred
+
+Demande d’Alexandre (2026-12-23) : « Je n’ai vraiment pas l’impression que quand j’envoie un message en vocal, l’IA décisionnelle
+fasse quelque chose. » Il avait raison : la conversation en continu ne passait pas par l’aiguilleur.
+
+**Règle.** Laya lit d’abord, sur chaque chemin de la pastille. Sûre, elle décide. Dans le doute, Alfred. Son choix lui apprend.
+
+| Entrée | Quel agent | Quel geste (question ou contenu affiché) | Modèle réveillé | Apprend |
+|---|---|---|---|---|
+| Raccourci, maintenu ou un appui ; « Dicter » | oui | oui | à l’appui | oui |
+| Conversation en continu | oui (avant : non) | oui | au lancement, gardé jusqu’à la fin (avant : non) | oui (avant : le geste seulement) |
+| Saisie dans la pastille | oui | oui | à l’ouverture, clic compris (avant : raccourci seulement) | oui |
+| Vieille question affichée (AP-117) | oui | oui | comme son entrée | oui |
+| Carte d’autorisation | non : phrases exactes | non | — | non |
+| Fil d’Alfred, écrit | non | non | — | non |
+
+- **Fil d’Alfred, écrit : inchangé.** On y écrit à Alfred exprès, et beaucoup de messages sont des suites (« oui, vas-y »).
+- **En continu.** Demande confiée seule : le micro se rouvre tout de suite, et la réponse de l’agent est dite entre deux phrases
+  (AP-64). L’agent la rend (`alfred reroute`) : Alfred la reprend, avec la consigne vocale. Une panne se dit aussi, sans quitter
+  l’écoute. La conversation s’arrête pendant qu’Alfred travaille : son choix s’apprend quand même.
+- **Lecture d’avance.** Après 200 ms de silence, Laya lit les mots déjà transcrits. La phrase finit à 900 ms : si ce sont les mêmes
+  mots, la décision est prête. Une lecture d’avance à la fois, jamais sur un modèle qui dort. Elle ne compte ni n’apprend rien.
+- **Délai : 900 ms au plus**, pour l’agent comme pour le geste (avant : 400 et 900). Une lecture normale rend la main bien avant. Un
+  modèle qui dort n’est pas attendu ; s’il démarre déjà, il l’est.
+- **Apprentissage d’avance.** Les gestes de départ s’apprenaient à la première question : 42 s sur le Mac, pendant lesquelles tout
+  partait à l’agent. Ils s’apprennent maintenant 20 s après le démarrage, ou dès le téléchargement.
+- **Compteurs** (`mesures.json`, par décision) : `sure`, `unsure`, `slow`, `cold`, `failed`. Aucun mot de l’utilisateur.
+- Rien ne change selon le harnais : Claude Code, Codex et OpenCode reçoivent la même demande. Laya ne refuse rien.
+
+**Mesuré sur le Mac** (2026-12-23, vrai modèle, `bench_close_agents`) : trois agents proches (mails, iMessage, Telegram), 16 exemples
+écrits par agent, aucun vrai exemple. Phrases inventées.
+
+| Jeu | Bon choix | Partent seules | Fausses |
+|---|---|---|---|
+| 30 demandes pour un agent | 27 | 13 | 0 |
+| 12 demandes pour Alfred | 11 | 7 | 0 |
+| 20 phrases de suite (« oui, vas-y », « réponds-lui que oui ») | 20 | 13, chez Alfred | 0 |
+
+L’aiguilleur confie donc seul dès le premier jour. « 0 confiée » chez Alexandre venait de deux demandes, toutes deux pour Alfred.
+
+**Non mesuré** : le temps de lecture sur un PC Windows sans carte graphique. Les compteurs `slow` et `cold` le diront. Le vrai micro et
+la vraie voix n’ont pas été essayés : la boucle est testée avec un faux micro.
+
 ### AP-121. Le nom de l’agent, puis son action ; jamais un titre de conversation
 
 Demande d’Alexandre le 2026-12-23 : « Quand il lance un agent, la notification dans Alfred reprend le titre d’une
@@ -3413,6 +3455,42 @@ conversation. Il faudrait remplacer ça par le nom de l’agent, avec l’action
 - **La demande** reste au cœur (`Task.asked`) : Alfred la lit par `alfred agents`, la pastille ne la reçoit pas.
 - Un échange d’avant le fil garde son titre dans les listes : c’est la seule façon de le reconnaître. Ses notifications
   portent le nom de l’agent.
+
+### AP-122. Le fil a un maximum ; le reste va dans des archives
+
+Demande d’Alexandre le 2026-12-23 : « Le fil d’Alfred, il faudrait peut-être le nettoyer au bout d’un moment, peut-être un
+truc max. »
+
+**Règle.** Le fil garde ses échanges des 30 derniers jours, 500 au plus, 3 Mo au plus : le premier plafond atteint compte.
+Le reste va dans des archives du même agent, une par mois. **Rien n’est supprimé.** Même règle pour tous les agents et les
+trois harnais. Une conversation ordinaire ne change pas.
+
+- **Quand.** Une minute après l’ouverture d’Alfred, puis toutes les heures, en arrière-plan (`conversations.tidy`).
+- **Jamais au milieu.** Un tour, une question, un message en attente ou un travail de fond : le fil attend le passage
+  suivant. La session en cours reste toujours dans le fil, même si elle dépasse un plafond.
+- **L’écran ne bouge pas.** Un fil affiché, ici ou dans une fenêtre détachée, garde ses échanges jusqu’à ce qu’on le quitte.
+- **Arrêt brutal.** Le fil et ses archives s’écrivent dans une seule transaction : tout avant, ou tout après. Un échange
+  déjà dans l’archive n’y entre pas deux fois.
+- **Lire.** Menu « … » du fil, « Échanges passés » : la liste des mois. Une archive se lit ; la suite s’écrit dans le fil.
+  L’entrée est absente sans archive. Un mois de plus de 4 Mo continue dans « novembre 2026 (2) ».
+- **Retrouver.** Chaque archive a sa note dans la mémoire (`echanges/<agent>/`), si la mémoire est active pour cet agent :
+  `alfred memory_search` la trouve. Une note oubliée ne revient pas. Une archive supprimée emporte sa note.
+- **Voix continue.** La session du harnais change (6 h, 40 tours ou 150 Ko) au début d’un message, jamais pendant un
+  échange. Le rangement ne touche pas à la session.
+
+**Mesures** (fil inventé, 3,5 Ko par échange, processeur ralenti 4 fois pour l’écran) :
+
+| Échanges | Poids | Préparer l’enregistrement | Écrire | Mémoire |
+|---|---|---|---|---|
+| 100 | 0,3 Mo | 0,5 ms | < 0,1 ms | 4 Mo |
+| 500 | 1,7 Mo | 2 ms | 0,1 ms | 5 Mo |
+| 1 000 | 3,5 Mo | 3,5 ms | 0,5 ms | 6 Mo |
+| 5 000 | 17,5 Mo | 60 ms | 12 ms | 18 Mo |
+
+**Enregistrement refusé.** Le cœur refusait une conversation de plus de 8 Mo (environ 2 400 échanges) : la suite n’était
+plus gardée, et seule la page de la conversation le disait. La limite passe à 64 Mo. Un refus se dit maintenant partout, une
+fois, avec « Réessayer ». Un fil déjà trop lourd s’enregistre, puis se découpe. Un seul échange très lourd reste entier.
+Une conversation ordinaire n’a pas d’archives : elle continue de s’enregistrer, plus lentement avec son poids.
 
 ## Ordre de réalisation
 
@@ -3497,7 +3575,9 @@ conversation. Il faudrait remplacer ça par le nom de l’agent, avec l’action
 79. AP-117 : une demande ne se perd jamais dans une vieille question.
 80. AP-118 : un dossier de la fiche est déjà un accord.
 81. AP-119 : tout dossier donné est dans la liste, en lecture et écriture.
-82. AP-121 : le nom de l’agent, puis son action ; jamais un titre de conversation.
+82. AP-120 : Laya écoute partout où l’on parle à Alfred.
+83. AP-121 : le nom de l’agent, puis son action ; jamais un titre de conversation.
+84. AP-122 : le fil a un maximum ; le reste va dans des archives, rien n’est supprimé.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
@@ -3506,4 +3586,4 @@ La pastille et le calque flouté passent d’abord par socle-ui (`/design propos
 - Les effets de flou natifs se vérifient sur la vraie machine ; WebView2 (Windows) reste à mesurer.
 - Le raccourci global peut entrer en conflit avec une autre app (Handy, Raycast) : il est réglable.
 - L’aiguilleur (AP-91) route peu au début : il lui faut 54 exemples pour 8 choix, puis une calibration sûre. Sur
-  processeur seul, une lecture prend environ 320 ms, près du délai de 400 ms.
+  processeur seul, une lecture prend environ 320 ms ; le délai est de 900 ms (AP-120).

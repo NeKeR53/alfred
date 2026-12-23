@@ -33,9 +33,10 @@ mod tests_pastille;
 #[cfg(test)]
 mod tests_golden;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -249,6 +250,167 @@ pub fn refresh(state: &AppState, id: &str) -> AppResult<()> {
     Ok(())
 }
 
+/// Apprend en arrière-plan ce qui manque à chaque décision. Sans effet quand tout est à jour.
+pub fn refresh_all(state: &Arc<AppState>) {
+    if cfg!(test) || model::installed(state).is_none() {
+        return;
+    }
+    let state = state.clone();
+    crate::blocking::spawn(async move {
+        let _ = tokio::task::spawn_blocking(move || {
+            for id in [pastille::ID, gestes::ID] {
+                let _ = refresh(&state, id);
+            }
+        })
+        .await;
+    });
+}
+
+/// L’utilisateur commence à parler ou à écrire à Alfred : le modèle se charge et les décisions se mettent à jour pendant
+/// ce temps. Sa demande ne les attendra pas.
+pub fn ready(state: &Arc<AppState>) {
+    model::ensure(state);
+    model::preload(state);
+    refresh_all(state);
+}
+
+/// Lectures faites d’avance, par décision : (clé de lecture, traits, durée). Le verrou tient pendant une lecture : qui
+/// demande les mêmes mots pendant qu’ils se lisent reçoit ce résultat, au lieu de les relire.
+type Ahead = Arc<Mutex<VecDeque<(String, Kept, u64)>>>;
+
+/// Lectures d’avance gardées par décision.
+const AHEAD: usize = 4;
+
+fn ahead_of(memory_key: String) -> Ahead {
+    static READ: OnceLock<Mutex<HashMap<String, Ahead>>> = OnceLock::new();
+    READ.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(memory_key).or_default().clone()
+}
+
+/// Lit `text`, ou rend sa lecture d’avance. `keep` : garde la lecture pour la demande qui vient.
+fn read_once(state: &AppState, id: &str, asked: &Asked, key: &str, text: &str, keep: bool) -> AppResult<(Kept, u64)> {
+    let ahead = ahead_of(memory_key(state, id)?);
+    let mut ahead = ahead.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((_, kept, ms)) = ahead.iter().find(|(known, ..)| known == key) {
+        return Ok((kept.clone(), *ms));
+    }
+    let read = model::read(state, text, &asked.question())?;
+    let kept = Kept { features: read.features, engine: read.engine };
+    if keep {
+        ahead.push_back((key.to_string(), kept.clone(), read.ms));
+        if ahead.len() > AHEAD {
+            ahead.pop_front();
+        }
+    }
+    Ok((kept, read.ms))
+}
+
+/// La question que lit le modèle pour `id` : celle de la tête apprise si les choix n’ont pas changé, sinon celle du moment.
+fn asked_now(state: &AppState, id: &str) -> AppResult<Asked> {
+    let current = definition(state, id)?.asked();
+    Ok(trained(state, id)?.filter(|trained| trained.asked.labels == current.labels).map_or(current, |trained| trained.asked.clone()))
+}
+
+/// Lit `text` d’avance pour la décision `id`. Bloquant. Ne décide, ne compte et n’apprend rien.
+fn read_ahead(state: &AppState, id: &str, text: &str) -> AppResult<()> {
+    let text = text.trim();
+    let asked = asked_now(state, id)?;
+    let key = store::read_key(&asked, text);
+    if kept_read(state, id, &key)?.is_none() {
+        read_once(state, id, &asked, &key, text, true)?;
+    }
+    Ok(())
+}
+
+/// L’utilisateur se tait : ses mots sont sans doute complets. Ils se lisent pendant que la fin de la phrase se confirme ;
+/// si ce sont eux qui partent, la décision est déjà prête. Une lecture d’avance à la fois, jamais sur un modèle froid.
+pub fn ahead(state: &Arc<AppState>, ids: &'static [&'static str], text: &str) {
+    static READING: AtomicBool = AtomicBool::new(false);
+    if text.trim().is_empty() || text.chars().count() > MAX_TEXT || !model::warm() || READING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let (state, text) = (state.clone(), text.to_string());
+    crate::blocking::spawn(async move {
+        // Une panne se dira à la vraie lecture.
+        let _ = tokio::task::spawn_blocking(move || ids.iter().try_for_each(|id| read_ahead(&state, id, &text))).await;
+        READING.store(false, Ordering::Release);
+    });
+}
+
+/// Attente maximale de la pastille pour une décision. Un tour d’agent prend plusieurs secondes : un ordinateur sans carte
+/// graphique, qui lit en un tiers de seconde environ, a le temps de lui en éviter un. Une lecture normale finit bien avant.
+pub const WAIT: Duration = Duration::from_millis(900);
+
+pub type Reading = tokio::task::JoinHandle<AppResult<Decided>>;
+
+/// Une décision attendue par la pastille.
+pub enum Waited {
+    Decided(Decided),
+    Missing,
+    /// Le processus démarre encore ; la lecture continue.
+    Cold(Reading),
+    /// Plus lent que [`WAIT`] ; la lecture continue.
+    Slow(Reading),
+    Failed(AppError),
+}
+
+/// Décide `text`, sans retenir la pastille plus de [`WAIT`]. Un modèle qui dort se réveille sans être attendu ; s’il
+/// démarrait déjà ([`ready`]), il est presque prêt et s’attend.
+pub async fn decide_soon(state: &Arc<AppState>, id: &'static str, text: &str) -> Waited {
+    if !cfg!(test) && model::installed(state).is_none() {
+        return Waited::Missing;
+    }
+    let cold = !cfg!(test) && !model::warm();
+    let asleep = cold && !model::loading();
+    let (worker, owned) = (state.clone(), text.to_string());
+    let mut reading: Reading = tokio::task::spawn_blocking(move || decide(&worker, id, &owned));
+    if asleep {
+        return Waited::Cold(reading);
+    }
+    match tokio::time::timeout(WAIT, &mut reading).await {
+        Ok(Ok(Ok(decided))) => Waited::Decided(decided),
+        Ok(Ok(Err(error))) => Waited::Failed(error),
+        Ok(Err(_)) => Waited::Failed(AppError::new("lecture interrompue")),
+        Err(_) if cold => Waited::Cold(reading),
+        Err(_) => Waited::Slow(reading),
+    }
+}
+
+/// Ce que la pastille a tiré d’une lecture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// Sûre : Laya a décidé seule (un agent, Alfred, un geste).
+    Sure,
+    /// Pas sûre : un agent tranche.
+    Unsure,
+    Slow,
+    Cold,
+    Failed,
+}
+
+/// Compte l’issue d’une lecture demandée par la pastille.
+pub fn count(state: &AppState, id: &str, outcome: Outcome) {
+    let _ = measure(state, id, |measures| {
+        *match outcome {
+            Outcome::Sure => &mut measures.sure,
+            Outcome::Unsure => &mut measures.unsure,
+            Outcome::Slow => &mut measures.slow,
+            Outcome::Cold => &mut measures.cold,
+            Outcome::Failed => &mut measures.failed,
+        } += 1;
+    });
+}
+
+/// Change les mesures d’une décision ; une à la fois : une lecture en retard n’efface pas le compte d’une autre.
+fn measure(state: &AppState, id: &str, change: impl FnOnce(&mut Measures)) -> AppResult<Measures> {
+    static CHANGING: Mutex<()> = Mutex::new(());
+    let _changing = CHANGING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let store = store(state, id)?;
+    let mut measures = store.measures();
+    change(&mut measures);
+    store.save_measures(&measures)?;
+    Ok(measures)
+}
+
 /// Décide `text` avec la décision `id`. Bloquant (lecture par le processus du modèle) : jamais sur le fil de la
 /// fenêtre ni dans le moteur asynchrone. Une décision absente ou un modèle manquant est une erreur claire, jamais un
 /// choix inventé ; trop peu d’exemples ou des choix changés rendent `review`.
@@ -275,17 +437,15 @@ pub fn decide(state: &AppState, id: &str, text: &str) -> AppResult<Decided> {
     let kept = match kept_read(state, id, &key)? {
         Some(kept) => kept,
         None => {
-            let read = model::read(state, text, &asked.question())?;
-            let kept = Kept { features: read.features, engine: read.engine };
+            let (kept, ms) = read_once(state, id, &asked, &key, text, false)?;
             if asked == current {
                 // Gardée pour l’apprentissage : la même demande ne sera pas relue.
                 keep_read(state, id, key, kept.clone())?;
             }
-            let store = store(state, id)?;
-            let mut measures = store.measures();
-            measures.reads += 1;
-            measures.read_ms += read.ms;
-            let _ = store.save_measures(&measures);
+            let _ = measure(state, id, |measures| {
+                measures.reads += 1;
+                measures.read_ms += ms;
+            });
             kept
         }
     };
@@ -363,19 +523,20 @@ pub fn learn(state: &AppState, id: &str, text: &str, label: &str, source: Source
         _ => source,
     };
     store.add(&Example { text: text.to_string(), label: label.to_string(), source, weight: source.weight(), at: now_ms() })?;
-    let mut measures = store.measures();
     if let Some(predicted) = &predicted {
         let agreed = predicted.choice == label;
-        measures.compared += 1;
-        measures.agreed += u64::from(agreed);
-        if predicted.shadow {
-            measures.shadow_compared += 1;
-            measures.shadow_agreed += u64::from(agreed);
-        }
-        // Une seule fois par demande, et seulement si elle était partie seule.
-        if predicted.routed && !agreed {
-            measures.corrected += 1;
-        }
+        let measures = measure(state, id, |measures| {
+            measures.compared += 1;
+            measures.agreed += u64::from(agreed);
+            if predicted.shadow {
+                measures.shadow_compared += 1;
+                measures.shadow_agreed += u64::from(agreed);
+            }
+            // Une seule fois par demande, et seulement si elle était partie seule.
+            if predicted.routed && !agreed {
+                measures.corrected += 1;
+            }
+        })?;
         log::info!(
             "Décision apprise {id} : prédit « {} », retenu « {label} » ({}) ; accord {}/{}{}",
             predicted.choice,
@@ -385,7 +546,6 @@ pub fn learn(state: &AppState, id: &str, text: &str, label: &str, source: Source
             if predicted.shadow { " (mode ombre)" } else { "" }
         );
     }
-    store.save_measures(&measures)?;
     schedule_fit(state, id);
     Ok(source)
 }
@@ -397,11 +557,7 @@ pub fn routed(state: &AppState, id: &str, text: &str) {
             predicted.routed = true;
         }
     }
-    if let Ok(store) = store(state, id) {
-        let mut measures = store.measures();
-        measures.routed += 1;
-        let _ = store.save_measures(&measures);
-    }
+    let _ = measure(state, id, |measures| measures.routed += 1);
 }
 
 /// Apprentissages demandés, par décision : un seul à la fois ; une demande pendant qu’il tourne le relance après.
@@ -569,6 +725,11 @@ fn measures_json(measures: &Measures) -> Value {
         "corrected": measures.corrected,
         "reads": measures.reads,
         "readMsAverage": (measures.reads > 0).then(|| measures.read_ms / measures.reads),
+        "sure": measures.sure,
+        "unsure": measures.unsure,
+        "slow": measures.slow,
+        "cold": measures.cold,
+        "failed": measures.failed,
     })
 }
 

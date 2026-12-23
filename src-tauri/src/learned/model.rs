@@ -218,6 +218,13 @@ pub fn warm() -> bool {
     lock().loaded.is_some()
 }
 
+/// Le processus démarre : il sera prêt dans un instant.
+pub fn loading() -> bool {
+    PRELOADING.load(std::sync::atomic::Ordering::Acquire)
+}
+
+static PRELOADING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn watch_idle() {
     static WATCHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if WATCHING.swap(true, std::sync::atomic::Ordering::SeqCst) {
@@ -225,10 +232,16 @@ fn watch_idle() {
     }
     std::thread::spawn(|| loop {
         std::thread::sleep(Duration::from_secs(30));
+        // Pendant une conversation vocale, la phrase suivante peut venir à tout moment : il reste prêt.
+        let talking = crate::pill::live::active();
         let mut current = lock();
         if current.loaded.is_none() {
             WATCHING.store(false, std::sync::atomic::Ordering::SeqCst);
             return;
+        }
+        if talking {
+            current.last_use = Some(Instant::now());
+            continue;
         }
         if current.last_use.is_none_or(|used| used.elapsed() >= IDLE) {
             log::info!("Décisions apprises : processus arrêté après {} min sans usage", IDLE.as_secs() / 60);
@@ -319,7 +332,6 @@ pub fn read(state: &AppState, text: &str, question: &Question) -> AppResult<Read
 /// Charge le processus en arrière-plan (la pastille s’ouvre : la première demande n’attendra pas). Sans effet si le
 /// modèle manque ou s’il est déjà chargé.
 pub fn preload(state: &Arc<AppState>) {
-    static PRELOADING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     use std::sync::atomic::Ordering;
     if cfg!(test) || warm() || installed(state).is_none() || lock().damaged.is_some() || PRELOADING.swap(true, Ordering::AcqRel) {
         return;
@@ -389,6 +401,7 @@ pub fn ensure_after_startup(state: &Arc<AppState>) {
         std::thread::sleep(STARTUP_DELAY);
         if let Some(state) = state.upgrade() {
             ensure(&state);
+            super::refresh_all(&state);
         }
     });
 }
@@ -440,7 +453,7 @@ fn fetch_all(state: Arc<AppState>, automatic: bool) -> AppResult<()> {
             Ok(_) => {
                 log::info!("Aiguilleur de la pastille : modèle téléchargé ({MODEL_SIZE_MB} Mo)");
                 // Les exemples de départ s’apprennent tout de suite ; le processus se charge pour la première demande.
-                super::schedule_fit(&state, super::pastille::ID);
+                super::refresh_all(&state);
                 preload(&state);
             }
             Err(error) if automatic => {

@@ -1307,7 +1307,7 @@ impl Pill {
     /// La réponse de l’agent est arrivée. `started` : quand la demande est partie ; une question posée depuis par la
     /// même conversation parle pour elle.
     pub fn replied(&mut self, generation: u64, conversation: &str, text: &str, started: i64) {
-        if !self.waits_for(generation) {
+        if !self.waits_for(generation) || matches!(self.phase, Phase::Live { .. }) {
             // Fermée ou occupée depuis : la réponse n’est pas perdue, elle paraît dès que la pastille est libre.
             self.report(conversation, text, false);
             return;
@@ -1852,11 +1852,8 @@ fn keep_icon_visible(state: &Arc<AppState>) {
 /// Événement d’un raccourci global (plugin `global-shortcut`).
 pub fn on_shortcut(slot: shortcut::Slot, pressed: bool) {
     let Some(state) = shared() else { return };
-    // L’aiguilleur se charge pendant que l’utilisateur parle ou écrit (AP-91) : sa demande ne l’attendra pas.
-    if pressed && matches!(slot, shortcut::Slot::Pill | shortcut::Slot::Write) {
-        crate::learned::model::ensure(&state);
-        crate::learned::model::preload(&state);
-        crate::module_semantic::warm(&state);
+    if pressed && matches!(slot, shortcut::Slot::Pill | shortcut::Slot::Dictate) {
+        prepare_to_hear(&state);
     }
     match slot {
         shortcut::Slot::Pill | shortcut::Slot::Dictate => on_talk(&state, slot, pressed),
@@ -2066,8 +2063,31 @@ pub(crate) async fn listening_failed(state: &Arc<AppState>, message: &str) {
     publish(state, false);
 }
 
+/// L’utilisateur commence à parler ou à écrire, par n’importe quel chemin : Laya et la recherche se chargent pendant ce
+/// temps (AP-91, AP-120). Sa demande ne les attendra pas.
+fn prepare_to_hear(state: &Arc<AppState>) {
+    crate::learned::ready(state);
+    crate::module_semantic::warm(state);
+}
+
+/// L’utilisateur vient de se taire : Laya lit ses mots avant même que la phrase soit finie, pour les décisions qu’ils
+/// demanderont (AP-120).
+fn read_ahead(state: &Arc<AppState>, text: &str) {
+    use crate::learned::{gestes, pastille};
+    let ids: &'static [&'static str] = {
+        let pill = pill();
+        match pill.screen().filter(|_| gestures::is_short(text)) {
+            Some(screen) if pill.is_old(&screen) => &[gestes::ID, pastille::ID],
+            Some(_) => &[gestes::ID],
+            None => &[pastille::ID],
+        }
+    };
+    crate::learned::ahead(state, ids, text);
+}
+
 /// La pastille s’ouvre en saisie au clavier ; la voix d’Alfred et le micro se ferment.
 fn write(state: &Arc<AppState>) {
+    prepare_to_hear(state);
     pill().start_typing();
     publish(state, true);
     cancel_listening(state);
@@ -2093,11 +2113,15 @@ fn voice_lock() -> &'static tokio::sync::Mutex<()> {
 /// (`alfred say`), et sa réponse sera dite.
 fn voice_request(effect: &mut Effect) {
     if let Effect::Send { contexts, .. } | Effect::Run { contexts, .. } = effect {
-        contexts.push(json!({
-            "title": crate::voice::reply::SPOKEN_CONTEXT_TITLE,
-            "text": crate::voice::reply::spoken_context_text(),
-        }));
+        contexts.push(voice_context());
     }
+}
+
+fn voice_context() -> Value {
+    json!({
+        "title": crate::voice::reply::SPOKEN_CONTEXT_TITLE,
+        "text": crate::voice::reply::spoken_context_text(),
+    })
 }
 
 /// La demande porte la consigne vocale : sa réponse se dit (AP-38). Chaque demande porte la sienne : la suivante ne
@@ -2373,6 +2397,47 @@ struct FreeRequest {
     rerouted: Option<String>,
 }
 
+impl FreeRequest {
+    /// Alfred la prend, dictée, écrite ou dite dans la conversation vocale : elle se suit de la même façon. Rend la
+    /// consigne à joindre.
+    fn taken(&self, state: &AppState, turn: &str, conversation: &str, text: &str, started: i64) -> Option<Value> {
+        let missing = crate::blocking::run(|| crate::learned::pastille::missing_examples(state));
+        let context = crate::learned::pastille::alfred_context(self.rerouted.as_deref(), &missing);
+        crate::learned::pastille::sent_to_alfred(conversation, &self.id, text, started, self.rerouted.is_some());
+        // Le message garde cet identifiant dans le fil d’Alfred (`PILL_TURN`, `agentBridge.ts`).
+        crate::blocking::run(|| crate::learned::journal::in_turn(state, &self.id, &format!("pill-{turn}")));
+        pill().carried(text, crate::agent_roster::ALFRED);
+        context
+    }
+
+    /// Le tour d’Alfred est fini : son choix devient un exemple.
+    fn finished(&self, state: &Arc<AppState>, generation: u64, conversation: &str, text: &str, answer: &AppResult<Value>) {
+        let done = answer.as_ref().is_ok_and(|answer| answer["status"].as_str().unwrap_or("done") == "done");
+        pill().sorted(text, done);
+        lessons::learn_later(state);
+        pill().alfred_done(generation);
+        let used = answer.as_ref().ok().and_then(|answer| answer["conversation"].as_str()).unwrap_or(conversation);
+        crate::blocking::run(|| crate::learned::pastille::alfred_finished(state, conversation, used, done));
+    }
+}
+
+/// La demande n’a pas abouti. Pendant la conversation vocale, Alfred le dit entre deux phrases et l’écoute reste
+/// montrée ; sinon la pastille le montre.
+fn not_done(generation: u64, question: Option<&str>, agent: Option<&str>, message: &str, conversation: Option<String>) {
+    let failed = crate::i18n::tr("Je n’ai pas pu répondre. Vous pouvez réessayer.");
+    if live::announce(&tell::named(agent, &failed)) {
+        log::warn!("Conversation vocale, demande sans réponse : {message}");
+        if let Some(question) = question {
+            let mut pill = pill();
+            if !pill.taken_back.remove(question) {
+                pill.release(question);
+            }
+        }
+        return;
+    }
+    pill().failed(generation, question, message, conversation);
+}
+
 /// La demande va chez Alfred (ou chez l’agent qui a posé la question). `request` : une demande libre de la pastille ; le
 /// choix final d’Alfred est noté pour l’aiguilleur.
 #[allow(clippy::too_many_arguments)]
@@ -2400,29 +2465,16 @@ async fn send_to_alfred(
     let started = now_ms();
     let voiced = voiced(&contexts);
     let turn = uuid::Uuid::new_v4().to_string();
-    if let Some(FreeRequest { id, rerouted }) = &request {
-        let missing = crate::blocking::run(|| crate::learned::pastille::missing_examples(state));
-        contexts.extend(crate::learned::pastille::alfred_context(rerouted.as_deref(), &missing));
-        crate::learned::pastille::sent_to_alfred(&conversation, id, &text, started, rerouted.is_some());
-        // Le message garde cet identifiant dans le fil d’Alfred (`PILL_TURN`, `agentBridge.ts`).
-        crate::blocking::run(|| crate::learned::journal::in_turn(state, id, &format!("pill-{turn}")));
-        if rerouted.is_some() {
+    if let Some(request) = &request {
+        contexts.extend(request.taken(state, &turn, &conversation, &text, started));
+        if request.rerouted.is_some() {
             given_back(state, generation, &text);
         }
     }
-    if request.is_some() {
-        pill().carried(&text, crate::agent_roster::ALFRED);
-    }
     let asked = text.clone();
     let answer = ask_agent(state, turn, &conversation, pastille, text, contexts, said, None).await;
-    if request.is_some() {
-        pill().sorted(&asked, answer.as_ref().is_ok_and(|answer| answer["status"].as_str().unwrap_or("done") == "done"));
-        lessons::learn_later(state);
-        pill().alfred_done(generation);
-        let done = answer.as_ref().is_ok_and(|answer| answer["status"].as_str().unwrap_or("done") == "done");
-        let used = answer.as_ref().ok().and_then(|answer| answer["conversation"].as_str()).unwrap_or(&conversation).to_string();
-        let asked_in = conversation.clone();
-        crate::blocking::run(|| crate::learned::pastille::alfred_finished(state, &asked_in, &used, done));
+    if let Some(request) = &request {
+        request.finished(state, generation, &conversation, &asked, &answer);
     }
     match answer {
         Ok(answer) => {
@@ -2452,13 +2504,11 @@ async fn send_to_alfred(
                     pill.reported(&used, agent, name, text, started);
                 } else if status == "done" {
                     pill.replied(generation, &used, text, started);
-                } else {
-                    let message = answer["error"]
-                        .as_str()
-                        .map(str::to_string)
-                        .unwrap_or_else(|| crate::i18n::tr("L’agent n’a pas fini sa réponse."));
-                    pill.failed(generation, None, &message, Some(used.clone()));
                 }
+            }
+            if status != "done" {
+                let from = other.as_ref().map(|(_, name)| name.as_str());
+                not_done(generation, None, from, &unfinished(&answer), Some(used.clone()));
             }
             publish(state, false);
             if status == "done" && voiced {
@@ -2467,7 +2517,7 @@ async fn send_to_alfred(
             }
         }
         Err(error) => {
-            pill().failed(generation, question.as_deref(), &error.message, None);
+            not_done(generation, question.as_deref(), None, &error.message, None);
             publish(state, false);
         }
     }
@@ -2530,17 +2580,10 @@ async fn send_routed(
                     crate::agent_traces::record(state, crate::agent_traces::Kind::Answer, &target.id, crate::agent_roster::ALFRED, text);
                 });
             }
-            {
-                let mut pill = pill();
-                if status == "done" {
-                    pill.reported(&used, &target.id, &target.name, text, started);
-                } else {
-                    let message = answer["error"]
-                        .as_str()
-                        .map(str::to_string)
-                        .unwrap_or_else(|| crate::i18n::tr("L’agent n’a pas fini sa réponse."));
-                    pill.failed(generation, None, &message, Some(used.clone()));
-                }
+            if status == "done" {
+                pill().reported(&used, &target.id, &target.name, text, started);
+            } else {
+                not_done(generation, None, Some(&target.name), &unfinished(&answer), Some(used.clone()));
             }
             publish(state, false);
             if status == "done" && voiced {
@@ -2548,10 +2591,15 @@ async fn send_routed(
             }
         }
         Err(error) => {
-            pill().failed(generation, None, &error.message, None);
+            not_done(generation, None, Some(&target.name), &error.message, None);
             publish(state, false);
         }
     }
+}
+
+/// Pourquoi le tour n’a pas abouti.
+fn unfinished(answer: &Value) -> String {
+    answer["error"].as_str().map(str::to_string).unwrap_or_else(|| crate::i18n::tr("L’agent n’a pas fini sa réponse."))
 }
 
 /// « → Mails » : la demande est chez cet agent, sans tour d’Alfred (AP-91).
@@ -2613,7 +2661,10 @@ pub(crate) fn send_corrected_later(state: &Arc<AppState>, request: String, text:
     handed_to(&state, generation, &text, &target);
     background(async move {
         let said = questions::Said { words: Some(text.clone()), mockup: None };
-        send_routed(&state, generation, request, text, vec![pill_context()], said, target, By::Alfred).await;
+        let mut contexts = vec![pill_context()];
+        // Dans la conversation vocale, la réponse du bon agent se dit aussi.
+        contexts.extend(live::active().then(voice_context));
+        send_routed(&state, generation, request, text, contexts, said, target, By::Alfred).await;
     });
 }
 
@@ -2697,11 +2748,34 @@ async fn live_request(state: &Arc<AppState>, text: &str) -> AppResult<Option<Str
             return Ok(None);
         }
     };
-    contexts.push(json!({
-        "title": crate::voice::reply::SPOKEN_CONTEXT_TITLE,
-        "text": crate::voice::reply::spoken_context_text(),
-    }));
+    contexts.push(voice_context());
+    live_send(state, conversation, text, question, contexts, said).await
+}
+
+/// La phrase part à son agent. Rend ce qu’Alfred dit, ou rien quand un autre agent travaille : sa réponse sera annoncée.
+pub(crate) async fn live_send(
+    state: &Arc<AppState>,
+    conversation: Option<String>,
+    text: String,
+    question: Option<String>,
+    mut contexts: Vec<Value>,
+    said: questions::Said,
+) -> AppResult<Option<String>> {
     let pastille = conversation.is_none();
+    let generation = pill().generation;
+    // Une demande libre passe par l’aiguilleur, comme une dictée (AP-120). Confiée seule, le micro se rouvre tout de suite ;
+    // la réponse de l’agent sera dite entre deux phrases.
+    let mut request = None;
+    if pastille && question.is_none() {
+        request::moved_on(state);
+        let routed = crate::learned::pastille::route(state, &text).await;
+        if let Some(target) = routed.target {
+            let state = state.clone();
+            background(async move { send_routed(&state, generation, routed.request, text, contexts, said, target, By::Router).await });
+            return Ok(None);
+        }
+        request = Some(FreeRequest { id: routed.request, rerouted: None });
+    }
     let conversation = match conversation {
         Some(conversation) => conversation,
         None => {
@@ -2712,20 +2786,29 @@ async fn live_request(state: &Arc<AppState>, text: &str) -> AppResult<Option<Str
     if crate::blocking::run(|| other_leader(state, &conversation)).is_some() {
         // Un autre agent travaille : le micro se rouvre tout de suite, sa réponse sera annoncée entre deux phrases (AP-64).
         let state = state.clone();
-        let generation = pill().generation;
-        background(async move { send(&state, generation, Some(conversation), text, question, contexts, said).await });
+        let conversation = Some(conversation).filter(|_| !pastille);
+        background(async move { send_to_alfred(&state, generation, conversation, text, question, contexts, said, request).await });
         return Ok(None);
     }
     let started = now_ms();
-    if pastille {
-        pill().carried(&text, crate::agent_roster::ALFRED);
+    let turn = uuid::Uuid::new_v4().to_string();
+    if let Some(request) = &request {
+        contexts.extend(request.taken(state, &turn, &conversation, &text, started));
     }
-    let asked = text.clone();
-    let answer = ask_agent(state, uuid::Uuid::new_v4().to_string(), &conversation, pastille, text, contexts, said, None).await;
-    if pastille {
-        pill().sorted(&asked, answer.as_ref().is_ok_and(|answer| answer["status"].as_str().unwrap_or("done") == "done"));
-        lessons::learn_later(state);
+    // À part : la conversation vocale peut finir avant ce tour, et le choix d’Alfred s’apprend quand même.
+    let (answered, answer) = tokio::sync::oneshot::channel();
+    {
+        let (state, conversation) = (state.clone(), conversation.clone());
+        background(async move {
+            let asked = text.clone();
+            let answer = ask_agent(&state, turn, &conversation, pastille, text, contexts, said, None).await;
+            if let Some(request) = &request {
+                request.finished(&state, generation, &conversation, &asked, &answer);
+            }
+            let _ = answered.send(answer);
+        });
     }
+    let answer = answer.await.unwrap_or_else(|_| Err(AppError::new("La demande a été interrompue.")));
     let answer = match answer {
         Ok(answer) => answer,
         Err(error) => {
@@ -2745,9 +2828,7 @@ async fn live_request(state: &Arc<AppState>, text: &str) -> AppResult<Option<Str
     publish(state, false);
     let used = answer["conversation"].as_str().unwrap_or(&conversation).to_string();
     if answer["status"].as_str().unwrap_or("done") != "done" {
-        let message =
-            answer["error"].as_str().map(str::to_string).unwrap_or_else(|| crate::i18n::tr("L’agent n’a pas fini sa réponse."));
-        return Err(AppError::new(message));
+        return Err(AppError::new(unfinished(&answer)));
     }
     let reply = answer["text"].as_str().unwrap_or_default();
     let since = answer["startedAt"].as_i64().unwrap_or(started).max(started);
@@ -2893,7 +2974,7 @@ pub async fn ask(state: &AppState, conversation: &str, args: &Value) -> AppResul
     publish(state, false);
     // La réponse sera peut-être dite : Laya se tient prêt à la lire (AP-110).
     if let Some(shared) = shared() {
-        crate::learned::gestes::prepare(&shared);
+        crate::learned::ready(&shared);
     }
     if let Some(passage) = passage {
         tell::asked(state, &agent_id, &agent, &passage, &text);

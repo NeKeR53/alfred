@@ -643,7 +643,7 @@ pub(crate) fn follow(state: &AppState, meeting: &str) {
     super::background(async move {
         match refresh(&shared, &meeting) {
             Ok(true) => {
-                crate::learned::gestes::prepare(&shared);
+                crate::learned::ready(&shared);
                 super::publish(&shared, false);
             }
             Ok(false) => {}
@@ -709,7 +709,7 @@ pub(crate) fn offer(state: &AppState, meeting: &str, name: &str) -> AppResult<bo
 pub(crate) fn offer_and_show(state: &Arc<AppState>, meeting: &str, name: &str) {
     match offer(state, meeting, name) {
         Ok(true) => {
-            crate::learned::gestes::prepare(state);
+            crate::learned::ready(state);
             super::hearing::show(state);
         }
         Ok(false) => {}
