@@ -159,6 +159,9 @@ export type PillPlace = CompanionPlace & { visible: boolean };
 export const readPlace = () => invoke<PillPlace | null>("pill.place");
 export const onPlace = (handler: (place: PillPlace) => void) =>
   onNativeEvent("pill:place", (payload) => handler(payload as PillPlace));
+/** La souris a quitté ces zones, ou y revient : la fenêtre laisse alors passer les clics et ne la voit plus. */
+export const onPointer = (handler: (away: boolean) => void) =>
+  onNativeEvent("pill:pointer", (payload) => handler((payload as { away: boolean }).away));
 /** Où la souris agit ; ailleurs, les clics traversent la fenêtre. */
 export const setAreas = (areas: readonly CompanionArea[]) => invoke<void>("pill.areas", { areas });
 /** La pastille s’est repliée : le cœur cache la fenêtre. */

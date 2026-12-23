@@ -15,6 +15,7 @@ import {
   onPillLag,
   onPillState,
   onPlace,
+  onPointer,
   type PillPlace,
   type PillView,
   readMuted,
@@ -26,6 +27,8 @@ interface PillStore {
   view: PillView;
   /** Où est l’icône ; `null` tant que le cœur ne l’a pas dit. */
   place: PillPlace | null;
+  /** La souris est hors des zones de la pastille : le nom d’un agent s’en va. */
+  away: boolean;
   /** Une commande refusée, ou la vue illisible : dit dans la pastille, sans rien cacher. */
   error: string | null;
   /** Force de la voix, de 0 à 1 ; absente tant que le micro n’a rien donné. */
@@ -66,6 +69,7 @@ export function escapePill(): void {
 export const usePill = create<PillStore>((set, get) => ({
   view: CLOSED_VIEW,
   place: null,
+  away: false,
   error: null,
   transcript: "",
   speaking: false,
@@ -110,6 +114,7 @@ export const usePill = create<PillStore>((set, get) => ({
       placeFresh = true;
       set({ place });
     });
+    const stopPointer = onPointer((away) => set({ away }));
     const readBar = () => {
       placeFresh = false;
       readPlace().then(
@@ -145,6 +150,7 @@ export const usePill = create<PillStore>((set, get) => ({
     readAll();
     return () => {
       stopPlace();
+      stopPointer();
       stopMuted();
       stopLag();
       stopState();
