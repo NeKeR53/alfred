@@ -514,18 +514,13 @@ impl Io for AlfredIo {
     }
 
     fn ready(&self) -> AppResult<String> {
-        let status = crate::voice::meeting_mic::status();
-        if let Some(device) = status.ready_device() {
-            return Ok(device.to_string());
-        }
-        Err(AppError::new(match status {
-            crate::voice::meeting_mic::Status::Missing => crate::i18n::tr(
+        use crate::voice::meeting_mic::Voice;
+        Err(AppError::new(match crate::voice::meeting_mic::voice() {
+            Voice::Ready(device) => return Ok(device),
+            Voice::Missing => crate::i18n::tr(
                 "Aucun micro de réunion : installez BlackHole (macOS) ou VB-Cable (Windows), puis choisissez-le dans Réglages › Voix › Micro de réunion.",
             ),
-            crate::voice::meeting_mic::Status::Failed { .. } => crate::i18n::tr(
-                "Le micro de réunion est en panne : Alfred ne peut pas parler dans la réunion. Voir Réglages › Voix › Micro de réunion.",
-            ),
-            _ => crate::i18n::tr(
+            Voice::Off => crate::i18n::tr(
                 "Le micro de réunion est éteint : allumez-le dans Réglages › Voix › Micro de réunion, puis choisissez-le comme micro dans l’app de réunion.",
             ),
         }))

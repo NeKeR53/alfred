@@ -164,6 +164,7 @@
   "{reason}. Alfred le relance à la prochaine dictée ; si cela se reproduit, {ADVICE}": "{reason}. Alfred startet es beim nächsten Diktat neu; wenn es erneut passiert, {ADVICE}",
   "{seconds} s : l’âge maximal vaut {MIN_AGE_SETTING} secondes au moins.": "{seconds} s: Das Höchstalter beträgt mindestens {MIN_AGE_SETTING} Sekunden.",
   "{subject} est introuvable : {path}": "{subject} ist nicht auffindbar: {path}",
+  "{summary}, arrêtée par l’utilisateur": "{summary}, vom Benutzer gestoppt",
   "{title} n’est pas un modèle secret, la tâche ne part pas.": "{title} ist kein geheimes Modell, die Aufgabe startet nicht.",
   "{url} a répondu {status} : {0}": "{url} hat mit {status} geantwortet: {0}",
   "{what} : texte, nombre ou booléen attendu.": "{what}: Text, Zahl oder Boolean erwartet.",
@@ -1022,6 +1023,7 @@
   "La fonction « {reference} » n’est pas déclarée dans son module.": "Die Funktion „{reference}“ ist in ihrem Modul nicht deklariert.",
   "La fonction « {reference} » n’existe pas : `alfred api` liste les fonctions.": "Die Funktion „{reference}“ existiert nicht: `alfred api` listet die Funktionen auf.",
   "La fonction a été arrêtée : son module est remplacé ou retiré.": "Die Funktion wurde gestoppt: Ihr Modul wird ersetzt oder entfernt.",
+  "La fonction a été arrêtée.": "Die Funktion wurde gestoppt.",
   "La fonction n’est pas encore écrite.": "Die Funktion ist noch nicht geschrieben.",
   "la langue ne peut pas être vide": "die Sprache darf nicht leer sein",
   "La lecture des skills a été interrompue.": "Das Lesen der Skills wurde unterbrochen.",
@@ -1102,6 +1104,7 @@
   "La requête n’a pas abouti : {reason}.": "Die Anfrage ist nicht gelungen: {reason}.",
   "La requête renvoie plus de {MAX_ROWS} lignes : ajouter un filtre ou une clause LIMIT.": "Die Abfrage liefert mehr als {MAX_ROWS} Zeilen: Einen Filter oder eine LIMIT-Klausel hinzufügen.",
   "La requête s’est arrêtée sans réponse.": "Die Abfrage wurde ohne Antwort beendet.",
+  "La réunion « {name} » est transcrite": "Die Besprechung „{name}“ ist transkribiert",
   "La section « {reference} » n’existe pas.": "Der Abschnitt „{reference}“ existiert nicht.",
   "La section « {section} » n’existe pas.": "Der Abschnitt „{section}“ existiert nicht.",
   "La section doit être désignée par « module/section ».": "Der Abschnitt muss als „module/section“ angegeben werden.",
@@ -1277,7 +1280,6 @@
   "Le message envoyé à l’agent est trop volumineux.": "Die an den Agenten gesendete Nachricht ist zu umfangreich.",
   "le micro": "das Mikrofon",
   "Le micro a cessé de donner du son pendant l’écoute : Alfred le rouvre dès qu’il répond. {0}": "Das Mikrofon hat während des Zuhörens keinen Ton mehr geliefert: Alfred öffnet es wieder, sobald es antwortet. {0}",
-  "Le micro de réunion est en panne : Alfred ne peut pas parler dans la réunion. Voir Réglages › Voix › Micro de réunion.": "Das Besprechungsmikrofon ist ausgefallen: Alfred kann in der Besprechung nicht sprechen. Siehe Einstellungen › Stimme › Besprechungsmikrofon.",
   "Le micro de réunion est éteint : allumez-le dans Réglages › Voix › Micro de réunion, puis choisissez-le comme micro dans l’app de réunion.": "Das Besprechungsmikrofon ist aus: Schalten Sie es unter Einstellungen › Stimme › Besprechungsmikrofon ein und wählen Sie es in der Besprechungs-App als Mikrofon.",
   "Le micro est déjà utilisé par {0}.": "Das Mikrofon wird bereits von {0} verwendet.",
   "Le micro est utilisé par {0}.": "Das Mikrofon wird von {0} verwendet.",
@@ -1451,6 +1453,7 @@
   "Les paramètres d’une fenêtre font au plus 16 Kio.": "Die Parameter eines Fensters umfassen höchstens 16 KiB.",
   "Les paramètres d’une fenêtre sont un objet : {{ params: {{ id: \"42\" }} }}.": "Die Parameter eines Fensters sind ein Objekt: {{ params: {{ id: \"42\" }} }}.",
   "Les paramètres de l’état sont un objet : {{ \"jql\": \"…\" }}.": "Die Parameter des Zustands sind ein Objekt: {{ \"jql\": \"…\" }}.",
+  "Les réglages de l’IA changent pendant leur reprise.": "Die KI-Einstellungen ändern sich während ihrer Übernahme.",
   "Les réglages des sauvegardes sont abîmés ({0}) : {error}": "Die Einstellungen der Sicherungen sind beschädigt ({0}): {error}",
   "Les règles ont changé depuis : retire ou remplace la règle voulue.": "Die Regeln haben sich seitdem geändert: Entferne oder ersetze die gewünschte Regel.",
   "Les skills de l’agent sont illisibles.": "Die Skills des Agenten sind nicht lesbar.",
@@ -1871,6 +1874,5 @@
   "Webhook désigné par « module/identifiant » attendu : « {hook} ».": "Webhook in der Form „module/kennung“ erwartet: „{hook}“.",
   "Windows refuse d’ouvrir le bureau à l’agent ({error}).": "Windows verweigert dem Agenten den Zugriff auf den Desktop ({error}).",
   "Windows refuse de lancer le processus (erreur {error}).": "Windows verweigert den Start des Prozesses (Fehler {error}).",
-  "Worker": "Worker",
-  "La réunion « {name} » est transcrite": "Die Besprechung „{name}“ ist transkribiert"
+  "Worker": "Worker"
 }

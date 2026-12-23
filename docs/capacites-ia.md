@@ -71,15 +71,33 @@ Pour une capacité, sans module (`resolve`, `resolve_blocking`, `decide_global`)
 
 Une API incomplète (sans adresse ou sans modèle) ne sert pas : la résolution passe au niveau suivant.
 
+### Reprise des places (une fois)
+
+Au premier démarrage qui la connaît, `ai_providers/upgrade.rs` écrit la place réelle de chaque fonctionnalité, dans
+les mêmes clés :
+
+- ici reste ici ; une API par défaut devient l’API de la fonctionnalité, avec la même adresse, le même modèle, la même
+  voix et la même clé (`sharedKey` : la clé de l’hôte, commune ; la changer une fois la change partout) ;
+- le service d’Alfred reste le service là où il servait ; une API incomplète devient « ici » et garde son adresse
+  (sous un défaut « ici » imposé, elle reste telle quelle : le travail se fait déjà ici) ;
+- le réglage par défaut passe à `here` : cet ordinateur, sans que personne l’ait imposé. Un service ajouté plus tard ne
+  prend rien tout seul. Une fonctionnalité que personne n’a réglée reste sans choix : les modules gardent leur suite.
+
+Les clés du trousseau s’écrivent d’abord, puis tous les réglages en une transaction, avec la trace `ai.upgrade` (les
+anciennes valeurs y sont). Coupée avant, la reprise recommence au démarrage suivant. Trousseau fermé : rien ne change.
+
 Pour une capacité demandée par un module (`resolve_for_module`, `decide_for_module`) :
 
 1. le choix forcé de l’utilisateur pour ce module (`ai.module.<module>.<capacité>`) : local, une API, ou le service
    par défaut de l’éditeur ;
 2. la recommandation du module (`ai[].recommended`), si elle est utilisable, sauf si l’utilisateur a choisi « Comme le
-   réglage de la fonctionnalité » ;
+   réglage de la fonctionnalité ». Un service en ligne proposé par un module **nouveau** attend un clic (« Comme
+   proposé par le module ») : `ai.modules.online` garde les services acceptés, par module, capacité et hôte. Les
+   modules installés avant la reprise y sont déjà. En attendant : `waiting: true` dans l’étape du module, et la
+   résolution passe à la suite ;
 3. le réglage de la fonctionnalité, puis le réglage par défaut, puis le service IA d’Alfred (comme ci-dessus) ;
 4. le modèle local, s’il est installé ;
-5. le service par défaut du module (`ai[].default` de `module.json`) ;
+5. le service par défaut du module (`ai[].default` de `module.json`), avec la même attente du clic qu’au 2 ;
 6. sinon, l’erreur « à configurer » : `AppError` avec `detail.code = "ai-setup"`, `detail.module`,
    `detail.capability`. L’interface en fait une invitation à la configuration du module. Jamais un échec silencieux.
 
@@ -348,9 +366,9 @@ guide de l’agent est `alfred guide capacites` (`docs/espace/marches/capacites.
 
 | Commande | Rôle |
 | --- | --- |
-| `ai.providers` | `{ providers, service, default }` : pour chaque capacité, mode (`default`, `local`, `remote`, `managed`), API, `hasKey`, `defaultModel`, ce qui sert (`effective`, `via`, `effectiveHost`, `effectiveModel`), modèle local ; le réglage par défaut. |
+| `ai.providers` | `{ providers, service, default }` : pour chaque capacité, mode (`default`, `local`, `remote`, `managed`), API, `hasKey`, `sharedKey`, `defaultModel`, ce qui sert (`effective`, `via`, `effectiveHost`, `effectiveModel`), modèle local ; le réglage par défaut. |
 | `ai.setProvider` | Réglage d’une fonctionnalité, ou par défaut avec `capability: "default"` : `{ capability, mode: "default" \| "local" \| "remote" \| "managed", remote: { baseUrl, model, voice }, defaultModel, key }`. `key` absente : inchangée ; vide : effacée. |
-| `ai.moduleProviders` | En une commande, pour chaque module qui déclare `ai` (et la mémoire, `_memoire`) : ses étapes (`via`, `recommended`, `general`) et ses avertissements. |
+| `ai.moduleProviders` | En une commande, pour chaque module qui déclare `ai` (et la mémoire, `_memoire`) : ses étapes (`via`, `recommended` et `publisher` avec `waiting`, `general`) et ses avertissements. |
 | `ai.setModuleProvider` | Choix pour un module : `{ module, capability, mode: "auto" \| "capability" \| "local" \| "remote" \| "publisher", remote, key }`. Rend ses étapes. |
 | `ai.testProvider` | Essai : `GET /models`, sinon un petit appel de la capacité. Valeurs de l’écran essayées avant l’enregistrement. |
 | `ai.listModels` | Les modèles d’une API (`GET {adresse}/models`), triés pour la capacité : `{ ok, models, filtered }`, ou `{ ok: false, reason: "unlisted" \| "failed", message }`. `unlisted` : saisie libre du modèle. |
@@ -363,7 +381,8 @@ guide de l’agent est `alfred guide capacites` (`docs/espace/marches/capacites.
 `cargo test --lib ai_providers` : faux serveurs HTTP locaux (réponse, 401 sans fuite de clé, serveur qui ne répond
 jamais, port fermé), formats (vecteurs, transcription, locuteurs, voix PCM et WAV, image en data URI), résolution
 (module, recommandation, fonctionnalité, défaut, service d’Alfred, éditeur, rien d’utilisable), clé par hôte, liste
-des modèles. `cargo test --lib ai_local` : une forme par capacité. Côté interface : `AiModelsSettings.test.tsx` et
+des modèles, reprise des places (`upgrade/tests.rs` : chaque combinaison, deux démarrages, coupure au milieu, service
+ajouté après, module nouveau, espace injoignable). `cargo test --lib ai_local` : une forme par capacité. Côté interface : `AiModelsSettings.test.tsx` et
 `AiNeedStep.test.tsx` (le cœur qui ne répond jamais n’empêche pas l’affichage).
 
 Non vérifié par les tests : un vrai service (OpenAI, vLLM, le service de l’entreprise), et Windows.

@@ -12,7 +12,6 @@ import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
 import { useLastKnown } from "../../shell/lastKnown";
-import { readActivitiesSetting, saveActivitiesSetting } from "../pill/activities";
 import { type LiveSettings, readLiveSettings, saveLiveSettings } from "../pill/api";
 
 /** Silences de fin de phrase et délais d’arrêt proposés (AP-12) ; le cœur borne toute autre valeur. */
@@ -59,33 +58,6 @@ export function useBackgroundSettings() {
   };
 
   return { settings, error, reload: load, update };
-}
-
-/** L’anneau de l’icône tourne ou non pour une activité en arrière-plan (AP-10) ; la dernière valeur connue s’affiche d’abord. */
-export function usePillActivitiesSetting() {
-  const [show, setShow] = useLastKnown<boolean | undefined>("pastille-activites", undefined);
-  const [error, setError] = useState<string>();
-
-  const load = async () => {
-    try {
-      setShow((await readActivitiesSetting()).show);
-      setError(undefined);
-    } catch (failure) {
-      setError(errorMessage(failure));
-    }
-  };
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: lu une fois à l’ouverture de la rubrique ; « Réessayer » relit.
-  useEffect(() => {
-    void load();
-  }, []);
-
-  /** Rejette si le cœur refuse : l’interrupteur revient alors à sa valeur. */
-  const save = async (wanted: boolean) => {
-    setShow((await saveActivitiesSetting(wanted)).show);
-  };
-
-  return { show, error, reload: load, save };
 }
 
 /** Réglages de la conversation vocale continue (AP-12) ; la dernière valeur connue s’affiche d’abord. */
@@ -171,44 +143,11 @@ function useLiveSection(): SettingsSection {
   };
 }
 
-/** Section « Pastille » : les activités en arrière-plan. Ses raccourcis sont dans Réglages › Raccourcis (AP-34). */
-function usePillSection(): SettingsSection {
-  const t = useT();
-  const p = t.pill.settings;
-  const activities = usePillActivitiesSetting();
-  return {
-    id: "pill",
-    title: p.title,
-    hint: p.description,
-    settings: [
-      {
-        id: "pillActivities",
-        type: "switch",
-        label: p.showActivities,
-        description: p.showActivitiesDescription,
-        value: activities.show ?? true,
-        isDisabled: activities.show === undefined,
-        onChange: (show: boolean) => activities.save(show),
-      },
-    ],
-    content: activities.error ? (
-      <Alert
-        tone="danger"
-        title={p.activitiesNotRead}
-        action={{ label: t.common.retry, onPress: () => void activities.reload() }}
-      >
-        {activities.error}
-      </Alert>
-    ) : undefined,
-  };
-}
-
 export function useBackgroundSections(): SettingsSection[] {
   const t = useT();
   const b = t.rubrics.background;
   const { settings, error, reload, update } = useBackgroundSettings();
   const loginError = settings?.launchAtLoginError ?? null;
-  const pill = usePillSection();
   const live = useLiveSection();
 
   return [
@@ -255,7 +194,6 @@ export function useBackgroundSections(): SettingsSection[] {
           </Alert>
         ) : undefined,
     },
-    pill,
     live,
   ];
 }

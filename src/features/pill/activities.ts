@@ -75,8 +75,6 @@ export const stopActivity = (id: string) =>
 export const stopTask = (conversation: string) =>
   invoke<{ stopped: boolean; message?: string | null }>("pill.activities.stopTask", { conversation });
 export const openActivity = (id: string) => invoke<ActivitiesView>("pill.activities.open", { id });
-export const readActivitiesSetting = () => invoke<{ show: boolean }>("pill.activities.settings");
-export const saveActivitiesSetting = (show: boolean) => invoke<{ show: boolean }>("pill.activities.setShow", { show });
 
 interface ActivitiesStore {
   view: ActivitiesView;

@@ -241,9 +241,24 @@ impl Drop for Slot {
     }
 }
 
+tokio::task_local! {
+    /// Arrêt demandé par l’utilisateur pour ce que cette tâche exécute : vrai, le script en cours est arrêté, et aucun
+    /// autre ne part (`with_stop`).
+    static STOP: Arc<AtomicBool>;
+}
+
+/// Exécute `work` ; dès que `stop` est vrai, le script qu’il a lancé est arrêté, avec tout ce que ce script a lancé.
+pub async fn with_stop<F: std::future::Future>(stop: Arc<AtomicBool>, work: F) -> F::Output {
+    STOP.scope(stop, work).await
+}
+
 pub async fn run(call: ScriptCall) -> AppResult<Value> {
+    let stop = STOP.try_with(Clone::clone).ok();
+    if stop.as_ref().is_some_and(|stop| stop.load(Ordering::SeqCst)) {
+        return Err(AppError::new("La fonction a été arrêtée."));
+    }
     let slot = Slot::take()?;
-    let result = tokio::task::spawn_blocking(move || run_blocking(&call))
+    let result = tokio::task::spawn_blocking(move || run_blocking(&call, stop))
         .await
         .map_err(|_| AppError::new("L’exécution du script a été interrompue."))?;
     drop(slot);
@@ -540,7 +555,7 @@ fn command_line_args(input: &Value) -> AppResult<Vec<String>> {
     }
 }
 
-fn run_blocking(call: &ScriptCall) -> AppResult<Value> {
+fn run_blocking(call: &ScriptCall, stop: Option<Arc<AtomicBool>>) -> AppResult<Value> {
     let interpreter = match &call.interpreter {
         Some(chosen) => chosen.clone(),
         None => interpreter(call.runtime).ok_or_else(|| AppError::new(call.runtime.missing_message()))?,
@@ -556,7 +571,8 @@ fn run_blocking(call: &ScriptCall) -> AppResult<Value> {
     } else {
         serde_json::to_vec(&call.input)?
     };
-    let output = execute(&Process {
+    let alive = stop.map(|stop| Box::new(move || !stop.load(Ordering::SeqCst)) as Box<dyn Fn() -> bool + Send>);
+    let process = Process {
         program: interpreter.program.clone(),
         args,
         dir: call.dir.clone(),
@@ -564,7 +580,11 @@ fn run_blocking(call: &ScriptCall) -> AppResult<Value> {
         input,
         timeout: call.timeout,
         timeout_message: format!("La fonction n’a pas répondu en {} s : elle a été arrêtée.", call.timeout.as_secs()),
-    })?;
+    };
+    let output = execute_streaming(&process, None, None, None, alive)?;
+    if output.stopped {
+        return Err(AppError::new("La fonction a été arrêtée."));
+    }
     let stderr = output.stderr.as_str();
     let detail = |extra: Value| {
         let mut detail = json!({ "stderr": stderr.trim_end() });

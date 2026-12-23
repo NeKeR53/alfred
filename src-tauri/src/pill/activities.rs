@@ -15,7 +15,6 @@
 //! - État à part de celui de la pastille (`pill.activities.state`, événement `pill:activities`) : un avancement ne
 //!   redessine pas la carte d’une question.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -33,8 +32,6 @@ pub const TURN_WATCH_EVENT: &str = "pill:turnWatch";
 pub const STOP_REQUEST: &str = "pill:stop";
 /// Attente de la coquille pour « Arrêter ».
 const STOP_WAIT: Duration = Duration::from_secs(10);
-/// Réglage « Montrer les activités dans la pastille ».
-pub const SHOW_SETTING: &str = "pill.showActivities";
 
 pub const MAX_LABEL: usize = 40;
 pub const MAX_DETAIL: usize = 70;
@@ -51,8 +48,6 @@ const MAX_MINUTES: u32 = 8 * 60;
 const TURN_SAFETY_MS: i64 = 4 * 60 * 60 * 1000;
 /// Ronde des activités périmées.
 const SWEEP_EVERY: Duration = Duration::from_secs(30);
-
-static SHOW: AtomicBool = AtomicBool::new(true);
 
 /// Genre d’une activité : le signe et l’animation de la pastille (`FloatingActivityKind` de socle-ui).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -573,11 +568,8 @@ pub(crate) fn view_value() -> Value {
     serde_json::to_value(registry().view()).unwrap_or(Value::Null)
 }
 
-/// Ce que l’icône doit dire : (un travail avance, une réunion s’écoute). Rien si le réglage est éteint.
+/// Ce que l’icône doit dire : (un travail avance, une réunion s’écoute).
 pub(crate) fn running() -> (bool, bool) {
-    if !SHOW.load(Ordering::Relaxed) {
-        return (false, false);
-    }
     let registry = registry();
     let shown = || registry.list.iter().filter(|activity| activity.owner != Owner::Live);
     let listens = shown().any(|activity| activity.kind == Kind::Listening);
@@ -614,10 +606,8 @@ pub fn menu_entries() -> Vec<(String, String)> {
     registry().menu_lines()
 }
 
-/// Réglage gardé, et ronde des activités périmées.
+/// Ronde des activités périmées.
 pub fn install(state: &Arc<AppState>) {
-    let stored = state.app_db.lock().ok().and_then(|db| crate::app_db::get_setting(&db, SHOW_SETTING).ok().flatten());
-    SHOW.store(stored.and_then(|value| value.as_bool()).unwrap_or(true), Ordering::Relaxed);
     let weak = Arc::downgrade(state);
     super::background(async move {
         loop {
@@ -1098,18 +1088,6 @@ pub async fn command(state: &Arc<AppState>, command: &str, args: &Value) -> AppR
         "pill.activities.stop" => stop(state, &arg::<String>(args, "id")?).await,
         "pill.activities.stopTask" => stop_task(state, &arg::<String>(args, "conversation")?).await,
         "pill.activities.open" => open(state, &arg::<String>(args, "id")?),
-        "pill.activities.settings" => Ok(json!({ "show": SHOW.load(Ordering::Relaxed) })),
-        "pill.activities.setShow" => {
-            let show: bool = arg(args, "show")?;
-            crate::blocking::run(|| -> AppResult<()> {
-                let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-                crate::app_db::set_setting(&db, SHOW_SETTING, &json!(show))?;
-                Ok(())
-            })?;
-            SHOW.store(show, Ordering::Relaxed);
-            changed(state);
-            Ok(json!({ "show": show }))
-        }
         _ => Err(AppError::new(format!("Commande inconnue : {command}"))),
     }
 }

@@ -164,6 +164,7 @@
   "{reason}. Alfred le relance à la prochaine dictée ; si cela se reproduit, {ADVICE}": "{reason}. Alfred restarts it at the next dictation; if it happens again, {ADVICE}",
   "{seconds} s : l’âge maximal vaut {MIN_AGE_SETTING} secondes au moins.": "{seconds} s: the maximum age is at least {MIN_AGE_SETTING} seconds.",
   "{subject} est introuvable : {path}": "{subject} cannot be found: {path}",
+  "{summary}, arrêtée par l’utilisateur": "{summary}, stopped by the user",
   "{title} n’est pas un modèle secret, la tâche ne part pas.": "{title} is not a secret model, the task does not start.",
   "{url} a répondu {status} : {0}": "{url} answered {status}: {0}",
   "{what} : texte, nombre ou booléen attendu.": "{what}: text, number or boolean expected.",
@@ -1022,6 +1023,7 @@
   "La fonction « {reference} » n’est pas déclarée dans son module.": "The function “{reference}” is not declared in its module.",
   "La fonction « {reference} » n’existe pas : `alfred api` liste les fonctions.": "The function “{reference}” does not exist: `alfred api` lists the functions.",
   "La fonction a été arrêtée : son module est remplacé ou retiré.": "The function was stopped: its module is replaced or removed.",
+  "La fonction a été arrêtée.": "The function was stopped.",
   "La fonction n’est pas encore écrite.": "The function is not written yet.",
   "la langue ne peut pas être vide": "the language cannot be empty",
   "La lecture des skills a été interrompue.": "Reading the skills was interrupted.",
@@ -1102,6 +1104,7 @@
   "La requête n’a pas abouti : {reason}.": "The request did not go through: {reason}.",
   "La requête renvoie plus de {MAX_ROWS} lignes : ajouter un filtre ou une clause LIMIT.": "The query returns more than {MAX_ROWS} rows: add a filter or a LIMIT clause.",
   "La requête s’est arrêtée sans réponse.": "The query stopped without an answer.",
+  "La réunion « {name} » est transcrite": "The meeting “{name}” is transcribed",
   "La section « {reference} » n’existe pas.": "The section “{reference}” does not exist.",
   "La section « {section} » n’existe pas.": "The section “{section}” does not exist.",
   "La section doit être désignée par « module/section ».": "The section must be named “module/section”.",
@@ -1277,7 +1280,6 @@
   "Le message envoyé à l’agent est trop volumineux.": "The message sent to the agent is too large.",
   "le micro": "the microphone",
   "Le micro a cessé de donner du son pendant l’écoute : Alfred le rouvre dès qu’il répond. {0}": "The microphone stopped giving sound while listening: Alfred reopens it as soon as it responds. {0}",
-  "Le micro de réunion est en panne : Alfred ne peut pas parler dans la réunion. Voir Réglages › Voix › Micro de réunion.": "The meeting microphone has failed: Alfred cannot speak in the meeting. See Settings › Voice › Meeting microphone.",
   "Le micro de réunion est éteint : allumez-le dans Réglages › Voix › Micro de réunion, puis choisissez-le comme micro dans l’app de réunion.": "The meeting microphone is off: turn it on in Settings › Voice › Meeting microphone, then choose it as the microphone in the meeting app.",
   "Le micro est déjà utilisé par {0}.": "The microphone is already used by {0}.",
   "Le micro est utilisé par {0}.": "The microphone is used by {0}.",
@@ -1451,6 +1453,7 @@
   "Les paramètres d’une fenêtre font au plus 16 Kio.": "A window’s parameters are 16 KiB at most.",
   "Les paramètres d’une fenêtre sont un objet : {{ params: {{ id: \"42\" }} }}.": "A window’s parameters are an object: {{ params: {{ id: \"42\" }} }}.",
   "Les paramètres de l’état sont un objet : {{ \"jql\": \"…\" }}.": "The state’s parameters are an object: {{ \"jql\": \"…\" }}.",
+  "Les réglages de l’IA changent pendant leur reprise.": "The AI settings are changing while they are being carried over.",
   "Les réglages des sauvegardes sont abîmés ({0}) : {error}": "The backup settings are damaged ({0}): {error}",
   "Les règles ont changé depuis : retire ou remplace la règle voulue.": "The rules have changed since: remove or replace the rule you want.",
   "Les skills de l’agent sont illisibles.": "The agent’s skills cannot be read.",
@@ -1871,6 +1874,5 @@
   "Webhook désigné par « module/identifiant » attendu : « {hook} ».": "Expected a webhook named “module/identifiant”: “{hook}”.",
   "Windows refuse d’ouvrir le bureau à l’agent ({error}).": "Windows refuses to open the desktop to the agent ({error}).",
   "Windows refuse de lancer le processus (erreur {error}).": "Windows refuses to start the process (error {error}).",
-  "Worker": "Worker",
-  "La réunion « {name} » est transcrite": "The meeting “{name}” is transcribed"
+  "Worker": "Worker"
 }

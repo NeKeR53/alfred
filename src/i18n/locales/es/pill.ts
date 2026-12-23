@@ -101,12 +101,6 @@ export const pill = {
     },
   },
   settings: {
-    title: "Burbuja",
-    description:
-      "Hable con Alfred sin abrir su ventana: responde junto a su icono, al lado de la hora. Sus teclas se ajustan en «Atajos».",
-    showActivities: "Mostrar lo que Alfred hace en segundo plano",
-    showActivitiesDescription: "Escuchar una reunión, leer, esperar: el anillo del icono gira mientras dura.",
-    activitiesNotRead: "No se ha podido leer el ajuste de las actividades",
     live: "Conversación por voz",
     liveDescription:
       "Pulse el atajo «Hablar sin parar», o elíjalo en el menú del icono: hable, Alfred responde en voz alta y vuelve a escuchar. «Eso es todo», Esc o el atajo terminan.",

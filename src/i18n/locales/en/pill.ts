@@ -101,13 +101,6 @@ export const pill = {
     },
   },
   settings: {
-    title: "Bubble",
-    description:
-      "Talk to Alfred without opening its window: it answers beside its icon, next to the clock. Its keys are set in “Shortcuts”.",
-    showActivities: "Show what Alfred is doing in the background",
-    showActivitiesDescription:
-      "Listening to a meeting, reading, waiting: the ring around the icon turns while it lasts.",
-    activitiesNotRead: "The activities setting could not be read",
     live: "Voice conversation",
     liveDescription:
       "Press the “Talk continuously” shortcut, or choose it in the icon menu: speak, Alfred answers aloud then listens again. “That’s all”, Esc or the shortcut end it.",

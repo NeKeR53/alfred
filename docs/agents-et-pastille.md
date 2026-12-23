@@ -527,13 +527,12 @@ Raison : voir ce qu’Alfred fait sans ouvrir sa fenêtre, et pouvoir l’arrêt
   pastille compacte lit les niveaux : ni la fenêtre ni la liste ne se redessinent à chaque niveau (test). La fenêtre
   de la pastille est toujours là (AP-69). Échap replie la liste. Un arrêt refusé se dit dans la pastille (« Cette activité n’a pas pu être
   arrêtée d’ici : … »).
-- Réglage `pill.showActivities` (allumé par défaut), interrupteur « Montrer ce qu’Alfred fait en arrière-plan ».
+- Les activités se montrent toujours : l’ancien réglage `pill.showActivities` n’est plus lu.
   Menu de l’icône : « En cours », puis une ligne par activité ; un clic l’ouvre.
 - Tests : 9 tests Rust (création et ordre, libellé refusé, plafond de 8, fermeture avec le propriétaire, activités
   d’un autre agent, Échap, réunion et son arrêt impossible, sources réunion et délégation, tâches déléguées avec leur
   avancement). Vitest : pastille compacte, liste avec Arrêter et Ouvrir, arrêt refusé, question et dictée devant,
-  réglage éteint, service muet et lecture en panne, niveaux sans rendu de la fenêtre ; réglage allumé, éteint,
-  illisible, service muet. Essai dans le navigateur avec le faux cœur : écoute animée et deux autres activités, liste,
+  service muet et lecture en panne, niveaux sans rendu de la fenêtre. Essai dans le navigateur avec le faux cœur : écoute animée et deux autres activités, liste,
   arrêt refusé, Ouvrir, Arrêter, question devant, Échap ; processeur ralenti 4 fois, flux du son : aucune tâche de
   plus de 50 ms.
 
@@ -744,7 +743,7 @@ actions (Arrêter, Ouvrir). Sans réunion enregistrée, le raccourci le dit dans
   - Transcription en retard au-delà de 10 s : l’agent reçoit ce qui est là, et la consigne le dit.
   - Agent muet : 90 s au plus, puis « Alfred n’a pas répondu à temps », avec « Ouvrir » la conversation.
   - Agent sans `meeting_reply` : « Alfred n’a pas trouvé de question à laquelle répondre », avec « Ouvrir ».
-  - Micro de réunion absent ou en panne au moment de « Dire » : refusé avec la raison ; la réponse reste lisible.
+  - La réunion n’entend pas Alfred, ou micro virtuel absent, au moment de « Dire » : refusé avec la raison ; la réponse reste lisible.
   - Voix en panne : la raison est dite ; la question et la réponse restent affichées, pour les lire soi-même.
 - Annulation : Échap (pris pour tout le système pendant le parcours, comme AP-12), le raccourci, « Annuler ». La voix
   se tait, l’attente de l’agent est abandonnée (sa réponse reste dans la conversation), la sortie vers la réunion se
@@ -757,6 +756,10 @@ actions (Arrêter, Ouvrir). Sans réunion enregistrée, le raccourci le dit dans
 - Réglages › Voix › « Micro de réunion » : Alfred cherche BlackHole ou VB-Cable. Absent, il dit comment l’installer et
   quoi choisir dans l’app de réunion. Présent, un interrupteur « Envoyer mon micro dans le micro de réunion » (éteint
   par défaut).
+- Deux réglages indépendants dans le cœur : envoyer mon micro (`voice.meetingMic`) et « La réunion entend Alfred »
+  (`voice.meetingVoice`). Le second prend la valeur du premier une fois, au premier démarrage qui le connaît.
+  `voice.meetingMic.set` prend `mic`, `alfred`, ou `enabled` pour les deux (l’interrupteur unique de l’écran actuel).
+  Alfred parle dès que son réglage est allumé et que le micro virtuel est là, même pont éteint ou en panne.
 - Allumé, un pont du cœur envoie le vrai micro (entrée par défaut) dans le micro virtuel, en continu : fil audio à
   part, tampon de 60 ms au plus. Le micro est donc ouvert tant que l’interrupteur est allumé ; macOS le montre.
 - La voix d’Alfred s’y ajoute pendant « Dire » : le processus de la voix ouvre une seconde sortie sur le micro virtuel
