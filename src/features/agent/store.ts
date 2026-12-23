@@ -341,6 +341,8 @@ const earlyDeliveries = new Map<string, "received" | "processing">();
 export const IDLE_SESSION_MS = 10 * 60_000;
 /** Après la fin d’un sous-agent natif, le temps où une réponse du harnais est la sienne (AP-87). */
 const WORKER_WAKE_MS = 2 * 60_000;
+/** Attente la plus longue de l’enregistrement d’un tour avant l’envoi de son message : ensuite, il part quand même. */
+const SAVE_BEFORE_SEND_MS = 2_000;
 /** Annonces regroupées pendant une réponse : au plus une mise à jour toutes les 120 ms (8 rendus par seconde). */
 const STREAM_INTERVAL_MS = 120;
 const SELECTED_KEY = "alfred.agents.selected";
@@ -1450,6 +1452,8 @@ export const useAgents = create<AgentState>((set, get) => {
             updatedAt: Date.now(),
           };
         });
+        // Le harnais a le message : une fenêtre rechargée ne doit plus le trouver dans la file.
+        void save(id);
         return;
       } catch {
         // L’agent refuse d’orienter sa réponse : elle est interrompue, puis le message part. Si la session s’est fermée
@@ -1834,6 +1838,9 @@ export const useAgents = create<AgentState>((set, get) => {
     patchRuntime(id, (runtime) => ({ ...runtime, status: "connecting", launching, planLive: false }));
     lastEventAt.set(id, Date.now());
     silenceWatch.start();
+    // Le message a quitté la file : c’est écrit avant qu’il parte. Une fenêtre rechargée relirait sinon l’ancienne
+    // file et l’enverrait une seconde fois. L’écriture se fait pendant l’ouverture de la session, avec une limite.
+    const recorded = Promise.race([save(id), new Promise((resolve) => setTimeout(resolve, SAVE_BEFORE_SEND_MS))]);
     // La session s’ouvre (ou reprend) pendant la photo de l’espace : lancer un harnais prend plusieurs secondes, et
     // le message ne part qu’après la photo, avant que l’agent puisse écrire.
     const opening = ensureSession(current(id) ?? conversation, turn.id);
@@ -1846,6 +1853,7 @@ export const useAgents = create<AgentState>((set, get) => {
     if (current(id)?.turns.at(-1)?.id === turn.id) patchTurn(id, (latest) => ({ ...latest, ...start }));
     try {
       const session = await opening;
+      await recorded;
       // Arrêté pendant l’ouverture : le message ne part pas.
       if (current(id)?.turns.at(-1)?.id !== turn.id || current(id)?.turns.at(-1)?.status !== "running") return;
       await timeStep("send", session.send(withTeam(id, userMessage), userMessage.attachments, turn.id));

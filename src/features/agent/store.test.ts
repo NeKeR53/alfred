@@ -132,6 +132,10 @@ const conversation = (id: string) => useAgents.getState().loaded[id]!;
 const lastTurn = (id: string) => conversation(id).turns.at(-1)!;
 const runtime = (id: string) => useAgents.getState().runtime[id];
 const called = (command: string) => commands.filter(([name]) => name === command).map(([, args]) => args);
+/** État du dernier tour dans le dernier enregistrement : le départ d’un tour est écrit aussi, avant sa fin. */
+const savedStatus = () =>
+  (called("conversations.save").at(-1)?.conversation as { turns: Array<{ status: string }> } | undefined)?.turns.at(-1)
+    ?.status;
 
 function start(options: Parameters<ReturnType<typeof useAgents.getState>["create"]>[0] = {}) {
   const created = useAgents.getState().create({ provider: "codex", model: "gpt-5", autonomy: "ask", ...options });
@@ -519,7 +523,7 @@ describe("conversation d’agent · un tour", () => {
     await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
     // Deux photos de l’espace, sans commit : au début et à la fin du tour. La seconde complète le tour déjà fini ; les
     // fichiers changés se calculent ensuite entre les deux.
-    await vi.waitFor(() => expect(called("conversations.save")).not.toEqual([]));
+    await vi.waitFor(() => expect(savedStatus()).toBe("done"));
     expect(called("space.turnStart")).toHaveLength(1);
     expect(called("space.turnEnd")).toHaveLength(1);
     expect(called("space.turnChanges")).toEqual([{ before: "debut1", after: "fin1" }]);
@@ -1541,6 +1545,83 @@ describe("conversation d’agent · arrêt et message suivant", () => {
   });
 });
 
+describe("conversation d’agent · fenêtre rechargée pendant un envoi", () => {
+  /** Ce que le cœur garde : `conversations.save` y écrit, une fenêtre neuve le relit. */
+  function disk() {
+    const saved = new Map<string, string>();
+    const base = native.invoke.getMockImplementation() as (
+      command: string,
+      args?: Record<string, unknown>,
+    ) => Promise<unknown>;
+    native.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
+      if (command === "conversations.save") {
+        const written = args?.conversation as { id: string };
+        saved.set(written.id, JSON.stringify(written));
+      }
+      if (command === "conversations.get") return JSON.parse(saved.get(String(args?.id)) ?? "null");
+      return base(command, args);
+    });
+    return saved;
+  }
+
+  /** La fenêtre repart sans rien en mémoire. Son harnais, lui, a déjà reçu ce qui est parti. */
+  function reload() {
+    resetAgentEngine();
+    useAgents.setState({ loaded: {}, runtime: {} });
+  }
+
+  const received = (text: string) =>
+    sessions.flatMap(({ session }) => session.send.mock.calls).filter(([sent]) => String(sent).includes(text)).length;
+
+  it("un message sorti de la file ne part pas une seconde fois", async () => {
+    disk();
+    const id = start();
+    await useAgents.getState().send(id, message("Un"));
+    await useAgents.getState().send(id, message("Deux"), { messageId: "pill-deux" });
+    await useAgents.getState().send(id, message("Trois"), { messageId: "pill-trois" });
+    // La fin du tour enregistre la file, puis « Deux » part. La fenêtre se recharge aussitôt.
+    sessions[0].emit({ type: "status", status: "idle" });
+    await vi.waitFor(() => expect(received("Deux")).toBe(1));
+    reload();
+    await useAgents.getState().ensureLoaded(id);
+    expect(lastTurn(id)).toMatchObject({ id: "pill-deux", status: "cancelled" });
+    expect(runtime(id).queued.map((item) => item.id)).toEqual(["pill-trois"]);
+
+    await useAgents.getState().send(id, message("Quatre"), { messageId: "pill-quatre" });
+    await vi.waitFor(() => expect(received("Trois")).toBe(1));
+    expect(received("Deux")).toBe(1);
+  });
+
+  it("un message glissé dans la réponse est enregistré dès que le harnais l’a pris", async () => {
+    const saved = disk();
+    const id = start();
+    await useAgents.getState().send(id, message("Un"));
+    sessions[0].emit({ type: "status", status: "responding" });
+    await useAgents.getState().send(id, message("Deux"), { messageId: "pill-deux" });
+    await useAgents.getState().flush();
+    await useAgents.getState().sendQueuedNow(id, "pill-deux");
+    expect(sessions[0].session.steer).toHaveBeenCalledTimes(1);
+    const written = JSON.parse(saved.get(id)!) as { turns: Array<{ id: string }>; queued?: unknown[] };
+    expect(written.turns.at(-1)?.id).toBe("pill-deux");
+    expect(written.queued).toBeUndefined();
+  });
+
+  it("un enregistrement qui ne répond pas ne retient pas le message", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 100 });
+    try {
+      const base = native.invoke.getMockImplementation() as (command: string, args?: unknown) => Promise<unknown>;
+      native.invoke.mockImplementation((command: string, args?: unknown) =>
+        command === "conversations.save" ? new Promise(() => undefined) : base(command, args),
+      );
+      const id = start();
+      await useAgents.getState().send(id, message("Un"));
+      expect(received("Un")).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("lot 3 · envoi et file", () => {
   it("refuse un message vide et envoie « Analyse les fichiers joints. » pour des pièces jointes seules", async () => {
     const id = start();
@@ -1785,7 +1866,7 @@ describe("lot 3 · enregistrement et chargement", () => {
     live.emit({ type: "status", status: "idle" });
     await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
 
-    await vi.waitFor(() => expect(called("conversations.save")).not.toEqual([]));
+    await vi.waitFor(() => expect(savedStatus()).toBe("done"));
     const saved = called("conversations.save").at(-1)?.conversation as Record<string, unknown>;
     expect(saved.plan).toEqual(conversation(id).plan);
     resetAgentEngine();
