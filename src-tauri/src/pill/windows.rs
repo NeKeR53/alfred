@@ -74,8 +74,12 @@ pub async fn apply(app: &AppHandle, change: Change) {
         // Lire la barre attend le fil principal et UI Automation.
         let _ = tokio::task::spawn_blocking(move || stage::show(&shown)).await;
         raise_pill(app);
-        if change.focus {
+        // Refermée pendant qu’elle s’ouvrait : elle ne prend pas le clavier, ou le rend.
+        if change.focus && super::wants_window() {
             focus_pill(app);
+            if !super::wants_window() {
+                release_keyboard(app);
+            }
         }
     }
 }

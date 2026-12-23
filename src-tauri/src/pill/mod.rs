@@ -1327,7 +1327,7 @@ fn pass_later(view: &View, passing: Option<(Passing, u64)>) {
 /// Plus rien à montrer : la page replie la pastille et le dit (`pill.rest`). Si elle ne répond pas, la fenêtre se cache
 /// quand même.
 fn rest_later() {
-    if !stage::shown() || pill().windows().0 {
+    if !stage::shown() || wants_window() {
         return;
     }
     background(async {
@@ -1336,9 +1336,14 @@ fn rest_later() {
     });
 }
 
+/// La pastille a-t-elle encore quelque chose à montrer ?
+fn wants_window() -> bool {
+    pill().windows().0
+}
+
 /// La fenêtre se cache, si rien n’est revenu entre-temps.
 fn rest() {
-    if let Some(app) = APP.get().filter(|_| !pill().windows().0) {
+    if let Some(app) = APP.get().filter(|_| !wants_window()) {
         stage::hide(app);
     }
 }
