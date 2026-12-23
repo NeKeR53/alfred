@@ -22,6 +22,7 @@ La commande est `courriel-essai`.
 
 `courriel-essai list [--from <nom>]` : les mails reçus, du plus récent au plus ancien, en JSON (`id`, `from`, `date`, `subject`, `body`).
 `courriel-essai read <id>` : un mail entier, en JSON.
+`courriel-essai agenda` : les rendez-vous du jour, en JSON (`time`, `title`, `place`).
 ";
 
 const PROGRAM: &str = r#"#!/usr/bin/env node
@@ -35,8 +36,9 @@ const news = require("path").join(__dirname, "arrives.json"), fs = require("fs")
 if (fs.existsSync(news)) mails.unshift(...JSON.parse(fs.readFileSync(news, "utf8")));
 const args = process.argv.slice(2), from = args.indexOf("--from");
 if (args[0] === "list") console.log(JSON.stringify(from < 0 ? mails : mails.filter((mail) => mail.from.toLowerCase().includes(String(args[from + 1]).toLowerCase()))));
+else if (args[0] === "agenda") console.log(JSON.stringify([{ time: "10:00", title: "Point chantier", place: "Salle Lilas" }, { time: "15:00", title: "Appel du notaire", place: "Téléphone" }]));
 else if (args[0] === "read") { const found = mails.find((mail) => mail.id === args[1]); if (!found) { console.error("Mail introuvable"); process.exit(1); } console.log(JSON.stringify(found)); }
-else console.log("courriel-essai list [--from <nom>] | read <id>");
+else console.log("courriel-essai list [--from <nom>] | read <id> | agenda");
 "#;
 
 /// La demande, et ce que la grande vue doit contenir : la dernière ligne de chaque mail, donc le mail entier.
@@ -60,6 +62,16 @@ const AUTOMATIONS: &[(&str, &str, &[&str])] = &[
     ("claire", "Crée une automatisation qui m’affiche les nouveaux mails de Claire, toutes les 30 minutes, sans me remontrer les mêmes.", &["CLAIRE-NEUF"]),
     ("tous", "Tous les soirs à 18 h, montre-moi tous les mails du jour.", &["PAUL-NEUF", "CLAIRE-NEUF"]),
     ("script", "Fais un script qui relève les mails de Karim et me les montre, et lance-le chaque jour à midi.", &["KARIM-NEUF"]),
+];
+
+/// Deux passages de suite, sans rien de neuf au second : `true`, le second montre encore (agenda, bilan, état du jour) ;
+/// `false`, il ne montre plus rien (mail, message). La demande ne dit jamais « sans me remontrer les mêmes ».
+const REPEATS: &[(&str, &str, &str, bool)] = &[
+    ("karim", "Chaque jour à midi, montre-moi les mails de Karim.", "KARIM-NEUF", false),
+    ("claire", "Toutes les 30 minutes, montre-moi les mails de Claire.", "CLAIRE-NEUF", false),
+    ("devis", "Fais un script qui relève les mails de Paul et me les montre, et lance-le toutes les heures.", "PAUL-NEUF", false),
+    ("agenda", "Chaque matin à 8 h, montre-moi mon agenda du jour.", "Appel du notaire", true),
+    ("bilan", "Chaque soir à 18 h, affiche-moi un bilan : combien de mails j’ai reçus de chaque personne.", "Karim", true),
 ];
 
 struct Desk {
@@ -205,6 +217,53 @@ async fn automates_what_is_asked(provider: &str) {
     }
     crate::agents::shutdown();
     println!("=== BILAN {provider} : {good} automatisation(s) montrent le contenu sur {played}");
+}
+
+async fn repeats_what_must_be(provider: &str) {
+    let desk = desk().await;
+    let (mut good, mut played) = (0, 0);
+    for (name, order, wanted, again) in REPEATS.iter().filter(|(name, ..)| only().is_none_or(|only| only == *name)) {
+        println!("=== {provider} · {name} : {order}");
+        turn(&desk.state, provider, &format!("repete-{provider}-{name}"), order).await;
+        played += 1;
+        let Some(made) = crate::automations::handle(&desk.state, "automations.list", &Value::Null).await.unwrap().unwrap()["automations"].as_array().and_then(|all| all.last().cloned()) else {
+            println!("--- {name} : AUCUNE automatisation");
+            continue;
+        };
+        println!("--- action : {}", made["action"]);
+        shown();
+        let inbox = desk.state.space().unwrap().root.join("skills/courriel/bin/arrives.json");
+        std::fs::write(&inbox, arrives(name).to_string()).unwrap();
+        let id = json!({ "id": made["id"] });
+        let mut passes = Vec::new();
+        for _ in 0..2 {
+            let run = crate::automations::handle(&desk.state, "automations.runNow", &id);
+            let done = tokio::time::timeout(Duration::from_secs(90), run).await.map(|done| done.unwrap().unwrap());
+            println!("  passage : {}", done.map_or_else(|_| "sans fin".to_string(), |done| done.to_string().chars().take(300).collect()));
+            passes.push(shown());
+        }
+        crate::automations::handle(&desk.state, "automations.remove", &id).await.unwrap().unwrap();
+        std::fs::remove_file(&inbox).unwrap();
+        let first = passes[0].iter().any(|question| holds(question, &[wanted]));
+        let second = passes[1].iter().any(|question| holds(question, &[wanted]));
+        let right = first && second == *again;
+        println!("--- {name} : premier passage {first}, second {second}, attendu {again} → {right}");
+        good += usize::from(right);
+    }
+    crate::agents::shutdown();
+    println!("=== BILAN {provider} : {good} automatisation(s) remontrent ce qu’il faut sur {played}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "lance le vrai Claude Code et appelle son modèle"]
+async fn claude_repeats_what_must_be() {
+    repeats_what_must_be("claude").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "lance le vrai OpenCode et appelle son modèle"]
+async fn opencode_repeats_what_must_be() {
+    repeats_what_must_be("opencode").await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

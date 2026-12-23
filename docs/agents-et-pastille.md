@@ -2797,6 +2797,8 @@ grosse, et tu les rapproches », « j’ai changé la couleur dans Alfred, et la
 - **Un agent au repos se choisit** : « Aucune tâche en cours », et « Ouvrir » mène à son fil.
 - **Même avatar** pour Alfred et ses agents, 28 px, à 6 px de la barre (socle-ui 7.14.4, D-727).
 - **La couleur** suit l’espace ouvert dès qu’elle change (`src/features/pill/accent.ts`, événement `storage`).
+- **Le mode clair ou sombre** change en direct, lui aussi : le choix des Réglages, sinon le système (`src/features/pill/mode.ts`).
+  Les fenêtres détachées suivent la même clé (`followMode`, `src/shell/store.ts`).
 
 ### AP-99. Un script lance la commande d’un skill comme le shell
 
@@ -3156,6 +3158,9 @@ grande vue, et là il ouvre l’agent ». Et un script qui relève ses mails doi
 - **Dans une automatisation** : une carte avec « Ouvrir », sans rien attendre. `openNow` ouvre tout de suite, si l’utilisateur l’a
   demandé ; pendant un appel, une réunion écoutée, « Ne pas déranger » ou un plein écran, la carte attend. Sur le Mac, une
   barre des menus masquée automatiquement compte comme un plein écran.
+- **Une fois, ou à chaque passage** : un élément de liste (mail, message, ticket) ne se remontre pas, même si la demande ne le dit pas ;
+  un agenda, un bilan ou un état du jour se montre à chaque passage. C’est une consigne (`automatiser.md`, aide de
+  `create_automation`), Alfred ne retient rien.
 - **Dans un script** : `api.alfred.<commande>({ … })` et `api.run("alfred", […])` appellent le service de la CLI dans le cœur, sans
   processus ni jeton, avec les outils et les droits de l’agent. Un script qui se relance garde l’échéance du premier.
 - **Rien n’est refusé pour un titre long** quand il n’y a rien à décider : le titre se raccourcit, le contenu reste entier. Une vraie
