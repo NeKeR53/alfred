@@ -300,6 +300,7 @@ Raison : un assistant personnel ne doit pas faire redire les mêmes faits à cha
   paire en 10 minutes (`_alfred_agent_lateral` dans la base de l’espace). La coquille dépose le message
   (`src/features/roster/lateral.ts`) : une réponse dans la conversation qui a posé la question, le reste dans une
   conversation « Échanges avec … » de l’agent visé, créée au premier message.
+- Souvenirs : `memory_fact` retient un fait durable que l’utilisateur dit lui-même (`docs/memoire.md`).
 - Mémoire : `memory_note` signe avec la source de l’agent (`agent` pour Alfred, `agent:<id>` sinon) ; chaque agent
   est une source réglable dans Réglages › Mémoire. Carnet privé : `<espace>/.alfred/agents/<id>/carnet/*.md` (local,
   jamais versionné), 200 Ko par note.

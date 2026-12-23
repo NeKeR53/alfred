@@ -37,6 +37,7 @@ import {
   readMemoryWeeks,
   updateMemory,
 } from "./api";
+import { useRememberedFacts } from "./RememberedFacts";
 
 /** Un an de barres, en jours, et les durées permises des textes complets. */
 const YEAR = 365;
@@ -172,6 +173,7 @@ export function useMemoryRubric(): RubricView {
   const editModel = useEditMemoryModel(model, setModel);
   /** L’état au moment du clic sur « Ranger maintenant » : le cœur en envoie un autre dès qu’il commence. */
   const [asked, setAsked] = useState<MemoryOverview>();
+  const facts = useRememberedFacts();
   const roster = rosterStore.useStore((state) => state.data);
   const shellSections = useShell((state) => state.snapshot?.sections);
   const openForm = useOpenForm();
@@ -393,6 +395,7 @@ export function useMemoryRubric(): RubricView {
             },
           ]
         : []),
+      ...(facts ? [facts] : []),
       {
         id: "do",
         description: folderExists ? statusLine(overview) : undefined,

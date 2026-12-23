@@ -40,6 +40,8 @@ mod tests_mesure;
 #[cfg(test)]
 mod tests_outils;
 #[cfg(test)]
+mod tests_souvenirs;
+#[cfg(test)]
 mod tests_opencode;
 #[cfg(test)]
 mod tests_reel;

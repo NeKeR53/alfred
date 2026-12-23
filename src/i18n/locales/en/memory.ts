@@ -63,6 +63,17 @@ export const memory: typeof reference = {
   weeksFailed: "The year could not be read",
   stateFailed: "Memory has a problem",
   modelUnreadable: "The tidying model could not be read",
+  facts: {
+    title: "What I remember about you",
+    hint: "I note lasting facts by myself, when you tell me them in a conversation and memory is on. A fact you contradict stays here, marked “Old”.",
+    old: "Old",
+    until: (day: string) => `until ${day}`,
+    remove: "Delete",
+    removed: "Memory deleted",
+    notRemoved: "The memory was not deleted",
+    notRestored: "The memory was not restored",
+    readFailed: "The memories could not be read",
+  },
   files: {
     title: "Memory",
     toggle: "Send to memory",

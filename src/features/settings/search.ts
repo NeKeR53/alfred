@@ -90,6 +90,7 @@ export function settingsEntries(t: AlfredMessages): Record<string, SettingsSearc
     memoire: [
       entry("memoire/keep", memory.rawKept, [memory.recentKept]),
       entry("noted", memory.notedFrom),
+      entry("memoire/facts", memory.facts.title),
       entry("tidy", memory.consolidateNow),
       entry("folder", memory.showFolder),
       entry("model", memory.model),

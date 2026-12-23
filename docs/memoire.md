@@ -41,6 +41,29 @@ Un seul point de contrôle, `memory::record`, applique la règle avant toute éc
 - l’agent, par l’outil `memory_note`, seulement quand l’utilisateur le demande ;
 - numéros de carte et mots de passe sont masqués avant l’écriture (`files::redact`).
 
+## Ce qu’Alfred retient de l’utilisateur
+
+Des faits durables, une phrase chacun, que l’utilisateur dit lui-même en conversation (`facts.rs`, `vous.md`). Règles
+validées par Alexandre le 2026-12-23, avec la maquette `docs/maquettes/memoire-faits/` :
+
+- Alfred et ses agents retiennent seuls, par l’outil `memory_fact`, quand la mémoire est activée pour eux ; ils le disent
+  en une courte phrase. Ni mail, ni document, ni réunion, ni autre agent : seulement ses messages.
+- Un fait contredit (`replaces`) n’est jamais effacé : il devient `[ancien]`, daté, sous celui qui le remplace.
+- L’utilisateur les voit et les supprime dans Réglages › Mémoire. « Supprimer » agit tout de suite, avec « Annuler ». Un fait
+  supprimé quitte le fichier, puis l’index ; il n’est ni dans le journal, ni dans la notification.
+
+Le cœur joint au message de l’utilisateur la consigne et les faits actuels, 4 000 caractères au plus
+(`agents/session.rs`, `Memory`) : une fois par session, puis seulement quand ils changent. Pas dans les consignes de la
+session : Claude Code et OpenCode gardent celles du début, et un fait supprimé y resterait. Le contenu est le même pour
+Claude Code, Codex et OpenCode (`agents/tests_souvenirs.rs`, avec les vrais harnais). La lecture a 500 ms ; au-delà, le
+message part sans. Une page, un passage d’automatisation et une tâche confiée ne reçoivent rien.
+
+Mesuré le 2026-12-23 avec de vrais modèles et un personnage inventé, 8 messages dont un mail piège, une contradiction et un
+« oubliez » (`a_real_model_keeps_the_lasting_facts_only`) : 8 sur 8 avec Haiku et Sonnet (Claude Code) et avec le modèle par
+défaut d’OpenCode. Codex : même contenu reçu par le modèle, vrai modèle non essayé.
+
+Rien à convertir : un dossier de mémoire d’avant n’a pas de `vous.md`, il se crée au premier fait.
+
 ## Fichiers des modules
 
 Un module qui produit des fichiers (une transcription) les envoie par `memory.addFile`. Trois conditions, vérifiées par
@@ -60,6 +83,7 @@ sont pas des textes bruts : ils ne s’effacent pas avec le temps, seulement par
 ```
 Memoire/
   MEMOIRE.md                          index court, lu en premier par l’agent
+  vous.md                             faits durables sur l’utilisateur : [fait] …, [ancien] …
   journal/2026/12/2026-12-09.md       une ligne par action, on n’y fait qu’ajouter
   evenements/2026/12/2026-12-09_1400_point-budget/
     note.md                           front-matter + résumé + lignes [decision] [action] [fait]
@@ -117,9 +141,10 @@ fiches, synthèses des semaines et des mois terminés, `MEMOIRE.md`.
 | `memory.consolidate` | Consolidation tout de suite, en arrière-plan |
 | `frame.memory.addFile` | Fichier envoyé par un module (`memory.addFile` du SDK) |
 | `memory.search`, `memory.read`, `memory.note`, `memory.forget` | Aussi outils de l’agent : `memory_search`, `memory_read`, `memory_note` |
+| `memory.facts`, `memory.facts.forget`, `memory.facts.restore` | Les faits retenus : liste, suppression, « Annuler » (événement `memory:facts`). Outil de l’agent : `memory_fact` |
 
 ## Pas encore fait
 
 - Pas d’indicateur par module dans la barre du haut : il demande un composant de socle-ui (`/design propose`).
-- Les conversations de l’agent ne sont pas notées d’elles-mêmes, seulement à la demande (« retiens que… »).
+- Les conversations de l’agent ne sont pas notées d’elles-mêmes, sauf les faits durables dits par l’utilisateur.
 - Pas de chiffrement du dossier.

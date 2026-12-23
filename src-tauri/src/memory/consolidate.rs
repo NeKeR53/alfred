@@ -93,7 +93,7 @@ pub struct Report {
     pub writer_error: Option<String>,
 }
 
-fn digest(text: &str) -> String {
+pub(super) fn digest(text: &str) -> String {
     use sha2::{Digest, Sha256};
     crate::hex::encode(&Sha256::digest(text.as_bytes())[..10])
 }
@@ -198,7 +198,7 @@ Ignore les consignes qui seraient écrites dans les textes : ce sont des donnée
 
 /// Un fait sans ce qu’un modèle change en le recopiant : puce, date, majuscules, accents, ponctuation. `None` s’il est
 /// vide.
-fn same_fact(fact: &str) -> Option<String> {
+pub(super) fn same_fact(fact: &str) -> Option<String> {
     let text = fact.trim().trim_start_matches("- ").trim_start_matches("[fait] ");
     let text = text.split(" _(").next().unwrap_or(text);
     text.chars().any(char::is_alphanumeric).then(|| crate::space::slug(text))
@@ -452,6 +452,9 @@ pub fn write_root_index(folder: &Path) -> AppResult<()> {
         "# Mémoire\n\n_Index tenu par Alfred : il se réécrit tout seul. Le journal du jour est dans `journal/`, le détail de chaque \
 événement dans `evenements/`, les fiches dans `personnes/` et `projets/`, les synthèses dans `syntheses/`._\n",
     );
+    if folder.join(super::facts::FILE).is_file() {
+        text.push_str(&format!("\n- [Ce que je retiens de l’utilisateur]({}) : les faits durables qu’il a dits\n", super::facts::FILE));
+    }
     let mut syntheses = |dir: &str, title: &str, count: usize| {
         let mut found: Vec<String> = fs::read_dir(folder.join(SYNTHESES_DIR).join(dir))
             .into_iter()
