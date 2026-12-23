@@ -3588,6 +3588,13 @@ me l’ouvre en grand alors que je ne veux pas. »
   « Ouvrir » ou « montre la réunion » met en grand sans ouvrir l’application. Déjà en grand, elle change seulement de partie.
 - **Ce qui passe devant** : dans une question dont les contenus se lisent ensemble, celui qui a l’action, s’il est le seul ;
   sinon le premier (`Question::front`).
+- **Un seul compte avec la cloche.** Un contenu ouvert ou fermé dans la pastille est lu : sa ligne de la cloche aussi
+  (`pill:contentsRead`, `notifications.markRead` de socle-ui, D-875), et elle ne le reprend pas au démarrage. Une page ouverte
+  depuis la cloche éteint l’icône (`pill.seen`). La ligne reste : la cloche est un historique.
+- **Une nouvelle par travail.** Un contenu attend encore, et le travail qui l’a montré finit par une phrase courte (« Voilà le
+  mail ») : elle ne se dit pas en plus. Une question, une panne et un long compte rendu se disent toujours.
+- **Une conversation ou une réunion effacée** retire de la pastille ses questions et ses nouvelles simples. Un contenu annoncé
+  se lit encore.
 
 ### AP-123. Un lecteur réseau se donne comme un autre dossier
 

@@ -8,7 +8,7 @@
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { invoke, notifySystem, onNativeEvent } from "../../lib/native";
-import { notify } from "../../shell/notifications";
+import { notify, useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { openConversation } from "../automations/agentRuns";
 import { openAnnounced } from "../pill/api";
@@ -49,7 +49,7 @@ async function handle(request: AgentNotifyRequest) {
       tone: request.tone,
       source: request.source,
       ...(request.told ? { quiet: true } : {}),
-      ...(request.content ? { action: openAction(request) } : {}),
+      ...(request.content ? { action: openAction(request), content: request.content } : {}),
     });
     if (request.told) {
       await invoke("ui.resolve", { requestId: request.requestId, result: { system: false } });
@@ -90,7 +90,11 @@ function openAction({ agent, conversation, page, content }: Target) {
   const target = agent ? `agent:${agent}` : conversation;
   const open = () => {
     if (content) return openAnnounced(content, target);
-    if (page) return useShell.getState().openPage(page);
+    if (page) {
+      useShell.getState().openPage(page);
+      // La pastille annonçait la même page : son icône ne la compte plus.
+      return invoke<unknown>("pill.seen", { conversation: `page:${page}` });
+    }
     return agent ? openThread(agent) : conversation ? openConversation(conversation) : undefined;
   };
   return {
@@ -107,6 +111,7 @@ function keepTold(told: PillTold) {
     source: told.source,
     ...(told.toast ? {} : { quiet: true }),
     action: openAction(told),
+    ...(told.content ? { content: told.content } : {}),
   });
 }
 
@@ -117,6 +122,9 @@ export function bindAgentNotify() {
   if (bound) return;
   bound = true;
   onNativeEvent("pill:told", (payload) => keepTold(payload as PillTold));
+  onNativeEvent("pill:contentsRead", (payload) =>
+    useNotifications.getState().markContentsRead((payload as { contents: string[] }).contents),
+  );
   onNativeEvent("agent:notify", (payload) => void handle(payload as AgentNotifyRequest));
   // La même lecture rend les contenus annoncés que personne n’a ouverts (sans `requestId`) : après un redémarrage, la
   // cloche est vide.

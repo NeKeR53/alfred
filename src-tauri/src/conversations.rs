@@ -366,6 +366,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 crate::best_effort::remove_dir_all(&dir);
             }
             crate::agents::session::forget_first_instructions(state, &id);
+            crate::pill::conversation_deleted(state, &id);
             Ok(Value::Null)
         }),
 

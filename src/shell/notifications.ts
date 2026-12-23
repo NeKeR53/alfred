@@ -27,6 +27,8 @@ interface AppNotification {
   /** Reste dans la surimpression jusqu’à ce qu’on la ferme ou qu’on choisisse une action. */
   persistent?: boolean;
   dedupeKey?: string;
+  /** Contenu annoncé aussi par la pastille : lu là-bas, il est lu ici. */
+  content?: string;
 }
 
 export interface NotificationAction {
@@ -50,6 +52,8 @@ export interface NotificationInput {
   dedupeKey?: string;
   /** Une ligne dans la cloche, sans surimpression : la pastille, ou le système, l’a déjà dit. */
   quiet?: boolean;
+  /** Contenu annoncé aussi par la pastille (AP-113). */
+  content?: string;
 }
 
 /** Surimpressions visibles en même temps (D-154 de socle-ui). */
@@ -61,6 +65,8 @@ interface NotificationState {
   toasts: number[];
   notify: (notification: NotificationInput) => number;
   dismissToast: (id: number) => void;
+  /** Ces contenus sont lus ou fermés dans la pastille : leurs lignes le sont aussi. */
+  markContentsRead: (contents: string[]) => void;
   markAllRead: () => void;
   clear: () => void;
 }
@@ -96,6 +102,7 @@ export const useNotifications = create<NotificationState>((set, get) => {
       persistent,
       dedupeKey,
       quiet,
+      content,
     }) {
       const tone = knownTone(asked);
       const actions = [...(single ? [single] : []), ...(more ?? [])].slice(0, 2);
@@ -125,6 +132,7 @@ export const useNotifications = create<NotificationState>((set, get) => {
         ...(second ? { actions: [second] } : {}),
         ...(persistent ? { persistent: true } : {}),
         dedupeKey,
+        ...(content ? { content } : {}),
         at: Date.now(),
         read: false,
       };
@@ -135,6 +143,15 @@ export const useNotifications = create<NotificationState>((set, get) => {
       return id;
     },
     dismissToast,
+    markContentsRead: (contents) => {
+      const lines = get().items.filter((item) => !item.read && item.content && contents.includes(item.content));
+      if (!lines.length) return;
+      notifications.markRead(...lines.map((item) => item.socleId));
+      set((state) => ({
+        items: state.items.map((item) => (lines.includes(item) ? { ...item, read: true } : item)),
+        toasts: state.toasts.filter((toast) => !lines.some((item) => item.id === toast)),
+      }));
+    },
     markAllRead: () => {
       notifications.markAllRead();
       set((state) => ({ items: state.items.map((item) => ({ ...item, read: true })) }));
