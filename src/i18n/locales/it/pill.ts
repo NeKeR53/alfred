@@ -7,36 +7,45 @@ export const pill = {
   typingLabel: "Messaggio per Alfred",
   changePlaceholder: "Che cosa va cambiato?",
   thinking: "Alfred sta pensando…",
-  done: "Preso nota.",
+  done: "Preso nota",
+  failed: "Non sono riuscito a finire",
+  report: "Il lavoro è finito",
+  later: "Più tardi",
+  other: "Altro",
+  /** « Mails s’en occupe ». */
+  handles: "se ne occupa",
+  entrusted: "È stato affidato",
+  /** « Mails n’a pas pu finir ». */
+  failedWork: "non è riuscito a finire",
+  waiting: (count: number) => (count > 1 ? `Altre ${count} domande in attesa` : "Un’altra domanda in attesa"),
   open: "Apri",
   close: "Chiudi",
   send: "Invia",
   write: "Scrivi",
-  showMe: "Mostrami",
   conversationTitle: "Bolla",
   work: {
     step: (position: number, total: number) => `Passo ${position} di ${total}`,
     works: (agent: string) => `${agent} sta lavorando`,
   },
-  card: {
-    region: "Risposta di Alfred",
-    answer: "Ecco la mia risposta.",
-    failed: "Non sono riuscito a finire.",
-    report: "Il lavoro è finito.",
-    failure: "Non riuscito",
+  /** À la suite du nom de l’agent : « Mails se repose ». */
+  agents: {
+    rests: "riposa",
+    works: "lavora",
+    failed: "non è riuscito a finire",
+    tasks: (count: number) => `segue ${count} attività`,
+    working: (names: string) => `${names} lavorano`,
   },
   muted: {
     call: "Sto zitto: è in corso una chiamata",
     mic: "Sto zitto: un'altra app usa il micro",
     sound: "Sto zitto: dagli altoparlanti esce del suono",
+    quiet: "Parlo solo se mi parli: «Non disturbare» è attivo",
   },
   approval: {
-    context: "Serve un consenso",
     allow: "Consenti",
     allowAlways: "Sempre qui",
     deny: "Rifiuta",
     see: "Vedi",
-    hint: "oppure dica «consenti»",
   },
   preview: {
     field: (label: string, value: string) => `${label}: ${value}`,
@@ -45,21 +54,18 @@ export const pill = {
   live: {
     listening: "La ascolto. Dica «è tutto» per finire.",
     end: "Termina",
-    stopVoice: "Ferma la voce",
   },
   meeting: {
     context: "Domanda in riunione",
-    answerLabel: "Risposta preparata",
     searching: "Sto cercando…",
     say: "Di’",
     cancel: "Annulla",
     speaking: "Alfred sta parlando nella riunione…",
-    done: "Detto nella riunione.",
-    failed: "Alfred non ha nulla da proporre.",
+    done: "Detto nella riunione",
+    failed: "Alfred non ha nulla da proporre",
   },
   activities: {
     stop: "Ferma",
-    open: "Apri",
     stopFailed: "Non è stato possibile fermare l’attività.",
   },
   shortcuts: {
@@ -85,9 +91,9 @@ export const pill = {
         description: "La conversazione a voce inizia; una seconda pressione o Esc la termina.",
       },
       bar: {
-        label: "Mostrare o nascondere la bolla",
+        label: "Vedere gli agenti",
         description:
-          "La bolla resta sullo schermo, a meno che non la nasconda qui. Una risposta, una domanda o un’altra scorciatoia la fa tornare. Esc non la nasconde.",
+          "Gli agenti si aprono accanto all’icona di Alfred, con quello che fanno. Una seconda pressione li chiude.",
       },
       meeting: {
         label: "Rispondi in riunione",
@@ -99,9 +105,9 @@ export const pill = {
   settings: {
     title: "Bolla",
     description:
-      "Parli con Alfred senza aprire la sua finestra: una bolla resta in fondo allo schermo. I suoi tasti si impostano in «Scorciatoie».",
+      "Parli con Alfred senza aprire la sua finestra: risponde accanto alla sua icona, vicino all’ora. I suoi tasti si impostano in «Scorciatoie».",
     showActivities: "Mostra cosa fa Alfred in background",
-    showActivitiesDescription: "Ascoltare una riunione, leggere, attendere: la bolla lo mostra finché dura.",
+    showActivitiesDescription: "Ascoltare una riunione, leggere, attendere: l’anello dell’icona gira finché dura.",
     activitiesNotRead: "Non è stato possibile leggere l’impostazione delle attività",
     live: "Conversazione a voce",
     liveDescription:

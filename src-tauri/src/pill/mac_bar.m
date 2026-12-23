@@ -1,0 +1,185 @@
+// La barre des menus du Mac et l’icône d’Alfred (AP-103), lues et réglées par AppKit.
+//
+// En Objective-C, comme `float_panel.m` : une exception d’AppKit s’arrête ici, sans traverser Rust. Les distances sont en
+// points, depuis le coin haut gauche de l’écran principal. Tout s’appelle sur le fil principal, sauf `alfred_pointer`.
+#import <AppKit/AppKit.h>
+
+typedef struct {
+    /// Écran du pointeur : Alfred se montre là où l’on travaille.
+    double x, y, width, height;
+    /// Hauteur de la barre des menus ; 0 : cachée (app en plein écran, masquage automatique).
+    double bar;
+    /// Centre de l’icône d’Alfred ; négatif, loin : elle n’a pas de place dans la barre.
+    double icon;
+    /// Bord gauche de la place libre : l’encoche, sinon le milieu de l’écran, où finissent les menus.
+    double free;
+} AlfredBar;
+
+static double alfred_top(void) {
+    return NSMaxY(NSScreen.screens.firstObject.frame);
+}
+
+static bool alfred_bar_shown(NSRect screen) {
+    CFArrayRef list = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID);
+    if (!list) return true;
+    bool shown = false;
+    for (NSDictionary *window in (NSArray *)list) {
+        if ([window[(id)kCGWindowLayer] intValue] != CGWindowLevelForKey(kCGMainMenuWindowLevelKey)) continue;
+        CGRect bounds = CGRectZero;
+        CGRectMakeWithDictionaryRepresentation((CFDictionaryRef)window[(id)kCGWindowBounds], &bounds);
+        if (fabs(bounds.origin.x - screen.origin.x) < 2 && fabs(bounds.origin.y - (alfred_top() - NSMaxY(screen))) < 2) {
+            shown = true;
+            break;
+        }
+    }
+    CFRelease(list);
+    return shown;
+}
+
+/// `item` : l’icône d’Alfred (`NSStatusItem`), ou rien. Rend faux si aucun écran n’est lisible.
+bool alfred_read_bar(void *item, AlfredBar *out) {
+    @autoreleasepool {
+        @try {
+            NSPoint pointer = NSEvent.mouseLocation;
+            NSScreen *target = NSScreen.mainScreen;
+            for (NSScreen *screen in NSScreen.screens) {
+                if (NSMouseInRect(pointer, screen.frame, NO)) target = screen;
+            }
+            if (!target) return false;
+            NSRect frame = target.frame;
+            out->x = frame.origin.x;
+            out->y = alfred_top() - NSMaxY(frame);
+            out->width = frame.size.width;
+            out->height = frame.size.height;
+            // L’encoche n’existe que depuis macOS 12.
+            double notch = 0;
+            NSRect right = NSZeroRect;
+            if (@available(macOS 12.0, *)) {
+                notch = target.safeAreaInsets.top;
+                right = target.auxiliaryTopRightArea;
+            }
+            out->bar = alfred_bar_shown(frame) ? MAX(NSMaxY(frame) - NSMaxY(target.visibleFrame), notch) : 0;
+            out->free = NSIsEmptyRect(right) ? NSMidX(frame) : NSMinX(right);
+            out->icon = -1e9;
+            NSWindow *window = ((NSStatusItem *)item).button.window;
+            NSScreen *home = window.screen;
+            if (window && home) {
+                // Sur un autre écran, la barre se répète : la même distance au bord droit.
+                double x = NSMidX(window.frame) - NSMaxX(home.frame) + NSMaxX(frame);
+                if (x > out->free && x < NSMaxX(frame)) out->icon = x;
+            }
+            return true;
+        } @catch (NSException *exception) {
+            NSLog(@"Alfred, barre des menus : %@", exception);
+            return false;
+        }
+    }
+}
+
+/// Pose l’image de l’icône. `tinted` : le système la teinte selon la barre ; sinon elle garde ses couleurs.
+void alfred_set_icon(void *item, const void *png, size_t length, double side, bool tinted) {
+    @autoreleasepool {
+        @try {
+            NSImage *image = [[[NSImage alloc] initWithData:[NSData dataWithBytes:png length:length]] autorelease];
+            image.size = NSMakeSize(side, side);
+            image.template = tinted;
+            ((NSStatusItem *)item).button.image = image;
+        } @catch (NSException *exception) {
+            NSLog(@"Alfred, icône de la barre des menus : %@", exception);
+        }
+    }
+}
+
+/// La barre des menus est-elle sombre ? Elle suit le fond d’écran, pas seulement le thème.
+bool alfred_bar_is_dark(void *item) {
+    @autoreleasepool {
+        @try {
+            NSAppearance *appearance = ((NSStatusItem *)item).button.effectiveAppearance;
+            NSArray *names = @[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSAppearanceNameVibrantLight, NSAppearanceNameVibrantDark ];
+            NSString *name = [appearance bestMatchFromAppearancesWithNames:names];
+            return [name isEqualToString:NSAppearanceNameDarkAqua] || [name isEqualToString:NSAppearanceNameVibrantDark];
+        } @catch (NSException *exception) {
+            return false;
+        }
+    }
+}
+
+/// Met la fenêtre à sa place, puis la montre sans prendre le clavier. `shown` faux : la cache, sans la fermer.
+void alfred_place_window(void *handle, double x, double y, double width, double height, bool shown) {
+    @autoreleasepool {
+        @try {
+            NSWindow *window = (NSWindow *)handle;
+            if (!shown) {
+                [window orderOut:nil];
+                return;
+            }
+            NSRect frame = NSMakeRect(x, alfred_top() - y - height, width, height);
+            if (!NSEqualRects(window.frame, frame)) [window setFrame:frame display:YES];
+            if (!window.visible) [window orderFrontRegardless];
+        } @catch (NSException *exception) {
+            NSLog(@"Alfred, place de la pastille : %@", exception);
+        }
+    }
+}
+
+/// Le pointeur ; rend vrai si un bouton de la souris est tenu.
+bool alfred_pointer(double *x, double *y) {
+    NSPoint at = NSEvent.mouseLocation;
+    *x = at.x;
+    *y = CGDisplayBounds(CGMainDisplayID()).size.height - at.y;
+    return NSEvent.pressedMouseButtons != 0;
+}
+
+static NSView *alfred_web_view(NSView *view) {
+    if ([view isKindOfClass:NSClassFromString(@"WKWebView")]) return view;
+    for (NSView *child in view.subviews) {
+        NSView *found = alfred_web_view(child);
+        if (found) return found;
+    }
+    return nil;
+}
+
+/// WebKit ne suit le pointeur que dans la fenêtre qui a le clavier. La pastille ne le prend pas : cette zone lui dit
+/// quand même où est la souris, et le survol d’un agent montre ce qu’il fait.
+void alfred_follow_pointer(void *handle) {
+    @autoreleasepool {
+        @try {
+            NSView *web = alfred_web_view(((NSWindow *)handle).contentView);
+            if (!web) return;
+            NSTrackingAreaOptions options = NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited | NSTrackingInVisibleRect | NSTrackingActiveAlways;
+            [web addTrackingArea:[[[NSTrackingArea alloc] initWithRect:NSZeroRect options:options owner:web userInfo:nil] autorelease]];
+            ((NSWindow *)handle).acceptsMouseMovedEvents = YES;
+        } @catch (NSException *exception) {
+            NSLog(@"Alfred, survol de la pastille : %@", exception);
+        }
+    }
+}
+
+/// Donne le clavier à la pastille sans activer Alfred : cachée, elle le rend à l’app en cours.
+void alfred_take_keyboard(void *handle) {
+    @autoreleasepool {
+        @try {
+            NSWindow *window = (NSWindow *)handle;
+            [window makeKeyAndOrderFront:nil];
+            NSView *web = alfred_web_view(window.contentView);
+            if (web) [window makeFirstResponder:web];
+        } @catch (NSException *exception) {
+            NSLog(@"Alfred, clavier de la pastille : %@", exception);
+        }
+    }
+}
+
+/// Rend le clavier : la pastille reste, l’app en cours le reprend.
+void alfred_release_keyboard(void *handle) {
+    @autoreleasepool {
+        @try {
+            NSWindow *window = (NSWindow *)handle;
+            if (!window.keyWindow) return;
+            // AppKit n’a pas d’appel pour « ne plus être la fenêtre active » : la retirer puis la remettre le fait.
+            [window orderOut:nil];
+            [window orderFrontRegardless];
+        } @catch (NSException *exception) {
+            NSLog(@"Alfred, clavier de la pastille : %@", exception);
+        }
+    }
+}

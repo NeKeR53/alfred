@@ -980,6 +980,7 @@ impl Inner {
                     ApprovalOption::new("acceptForSession", "Autoriser pour cette conversation", OptionKind::AllowAlways),
                     ApprovalOption::new("decline", "Refuser", OptionKind::Deny),
                 ],
+                in_pill: false,
             },
         });
     }

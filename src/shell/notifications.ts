@@ -46,6 +46,8 @@ export interface NotificationInput {
   persistent?: boolean;
   /** Une notification identique (même clé, ton, titre et texte) remplace la précédente au lieu de s’empiler. */
   dedupeKey?: string;
+  /** Une ligne dans la cloche, sans surimpression : la pastille, ou le système, l’a déjà dit. */
+  quiet?: boolean;
 }
 
 /** Surimpressions visibles en même temps, comme dans OneApp. */
@@ -99,19 +101,22 @@ export const useNotifications = create<NotificationState>((set, get) => {
       duration,
       persistent,
       dedupeKey,
+      quiet = false,
     }) {
       const tone = knownTone(asked);
       const actions = [...(single ? [single] : []), ...(more ?? [])].slice(0, 2);
       const [action] = actions;
       const state = get();
-      const duplicate = state.items.find(
-        (item) =>
-          state.toasts.includes(item.id) &&
-          item.dedupeKey === dedupeKey &&
-          item.tone === tone &&
-          item.title === title &&
-          item.description === description,
-      );
+      const duplicate = quiet
+        ? undefined
+        : state.items.find(
+            (item) =>
+              state.toasts.includes(item.id) &&
+              item.dedupeKey === dedupeKey &&
+              item.tone === tone &&
+              item.title === title &&
+              item.description === description,
+          );
       const id = duplicate?.id ?? nextId++;
       const item: AppNotification = {
         id,
@@ -126,7 +131,7 @@ export const useNotifications = create<NotificationState>((set, get) => {
         at: Date.now(),
         read: false,
       };
-      const toasts = [...state.toasts.filter((toast) => toast !== id), id];
+      const toasts = quiet ? state.toasts : [...state.toasts.filter((toast) => toast !== id), id];
       const hidden = toasts.slice(0, -maximumVisibleNotifications);
       set({
         items: [item, ...state.items.filter((known) => known.id !== id)].slice(0, 200),
@@ -152,6 +157,7 @@ export const useNotifications = create<NotificationState>((set, get) => {
           // Dans le centre, la ligne ouvre ce que fait la première action (« Ouvrir », « Journal »).
           onOpen: action?.run,
           duration: shown === null ? null : Math.max(5_000, shown),
+          ...(quiet ? { toast: false } : {}),
         }),
       );
       return id;

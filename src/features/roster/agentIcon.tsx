@@ -1,5 +1,5 @@
 /**
- * Icône et teinte d’un agent, les mêmes partout : menu, panneau, réglages et pastille (AP-52). La clochette d’Alfred, le
+ * Icône et teinte d’un agent, les mêmes partout : menu, panneau, réglages et pastille (AP-52). Le smoking d’Alfred (AP-103), le
  * marteau de Builder, et pour chaque fiche l’icône de son métier. Le cœur la donne toujours (`icon` de `roster.list`) :
  * celle de la fiche, sinon tirée de sa mission. Liste courte, nommée une à une : la fenêtre de la pastille ne charge pas
  * toutes les icônes de Lucide. `agentIcons.json` est la source des noms, que le cœur lit aussi.
@@ -11,7 +11,6 @@ import {
   ChartColumn,
   ClipboardList,
   Code,
-  ConciergeBell,
   Database,
   FileText,
   GitPullRequest,
@@ -41,7 +40,8 @@ import {
   Users,
   Wallet,
 } from "lucide-react";
-import { createElement } from "react";
+import { type ComponentType, createElement } from "react";
+import { Tuxedo } from "socle-ui";
 import { ALFRED_AGENT, BUILDER_AGENT } from "./ids";
 
 export const AGENT_HUE = "steel" as const;
@@ -83,9 +83,15 @@ export const AGENT_ICONS: Record<string, LucideIcon> = {
   bot: Bot,
 };
 
+/** Un dessin d’icône, à la taille du texte sans `size`. */
+export type AgentGlyph = ComponentType<{ size?: number; "aria-hidden"?: "true" }>;
+
+/** Le visage d’Alfred, partout le même : sans nom, il est décoratif. */
+const AlfredGlyph: AgentGlyph = ({ size }) => <Tuxedo {...(size === undefined ? {} : { size })} />;
+
 /** Icône d’un agent ; `icon` : celle que le cœur donne pour sa fiche. */
-export function agentIconOf(id: string, icon?: string | null): LucideIcon {
-  if (id === ALFRED_AGENT) return ConciergeBell;
+export function agentIconOf(id: string, icon?: string | null): AgentGlyph {
+  if (id === ALFRED_AGENT) return AlfredGlyph;
   if (id === BUILDER_AGENT) return Hammer;
   return AGENT_ICONS[icon ?? ""] ?? Bot;
 }

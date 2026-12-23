@@ -31,6 +31,7 @@ vi.mock("../../lib/native", () => ({
   },
 }));
 
+import { PLACE } from "../../../tests/support/pillPlace";
 import { invoke } from "../../lib/native";
 import { CLOSED_VIEW, type MeetingStage, type PillView } from "./api";
 import { PillWindow } from "./PillWindow";
@@ -42,7 +43,16 @@ let hang: boolean;
 
 beforeEach(() => {
   native.handlers.clear();
-  usePill.setState({ view: CLOSED_VIEW, error: null, levels: [], transcript: "", selected: null, speaking: false });
+  usePill.setState({
+    view: CLOSED_VIEW,
+    place: PLACE,
+    error: null,
+    level: undefined,
+    transcript: "",
+    speaking: false,
+    muted: null,
+    sheet: null,
+  });
   calls = [];
   hang = false;
   vi.mocked(invoke).mockImplementation((command) => {
@@ -69,37 +79,32 @@ const meeting = (
   },
 });
 
-const pill = () => screen.getByRole("region", { name: "Alfred" });
+const card = () => screen.getByRole("alertdialog", { name: new RegExp(QUESTION.replace("?", "\\?")) });
 
 it("« Je cherche… » tout de suite, puis la carte avec la question et la réponse ; « Dire » la fait entendre", async () => {
   const user = userEvent.setup();
   render(<PillWindow />);
   act(() => native.emit("pill:state", meeting("searching")));
   expect(await screen.findByText("Je cherche…")).toBeInTheDocument();
-  expect(pill()).toHaveAttribute("data-state", "thinking");
   expect(screen.getByRole("button", { name: "Annuler" })).toBeInTheDocument();
 
   act(() => native.emit("pill:state", meeting("ready")));
   expect(await screen.findByText(QUESTION)).toBeInTheDocument();
   expect(screen.getByText(/Question en réunion/)).toBeInTheDocument();
-  // La réponse préparée, nommée, en entier : rien n’est coupé.
-  const prepared = screen.getByRole("group", { name: "Réponse préparée" });
-  expect(within(prepared).getByText(ANSWER)).toBeInTheDocument();
-  // Pas d’indice « Répondre à la voix » : la réponse se dit par « Dire ».
-  expect(screen.queryByText("Répondre à la voix")).not.toBeInTheDocument();
+  // La réponse préparée, en entier : rien n’est coupé.
+  expect(await within(card()).findByText(ANSWER)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Dire" }));
   expect(calls).toContain("pill.meeting.say");
 
   act(() => native.emit("pill:state", meeting("speaking")));
   expect(await screen.findByText("Alfred parle dans la réunion…")).toBeInTheDocument();
-  expect(pill()).toHaveAttribute("data-state", "speaking");
-  // La carte reste pendant la voix, sans « Dire » : on lit ce qu’Alfred dit.
-  expect(within(screen.getByRole("group", { name: "Réponse préparée" })).getByText(ANSWER)).toBeInTheDocument();
+  // La bulle reste pendant la voix, sans « Dire » : on lit ce qu’Alfred dit.
+  expect(within(card()).getByText(ANSWER)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Dire" })).not.toBeInTheDocument();
 
   act(() => native.emit("pill:state", meeting("done")));
-  expect(await screen.findByText("C’est dit dans la réunion.")).toBeInTheDocument();
-  expect(screen.queryByRole("group", { name: "Réponse préparée" })).not.toBeInTheDocument();
+  expect(await screen.findByText("C’est dit dans la réunion")).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByText(ANSWER)).not.toBeInTheDocument());
   // La fenêtre ne fait rien parler elle-même : le cœur dit la réponse. Lire si la voix est coupée n’est pas parler.
   expect(calls.filter((command) => command.startsWith("voice.") && command !== "voice.muted")).toEqual([]);
 });
@@ -109,21 +114,21 @@ it("« Annuler » marche à chaque étape, même pendant la voix", async () => {
   render(<PillWindow />);
   for (const stage of ["searching", "ready", "speaking"] as const) {
     act(() => native.emit("pill:state", meeting(stage)));
+    // La phrase qui part garde un instant son bouton : celui de l’état annoncé est le dernier.
     const cancel = await screen.findAllByRole("button", { name: "Annuler" });
-    await user.click(cancel[0] as HTMLElement);
+    await user.click(cancel.at(-1) as HTMLElement);
   }
   expect(calls.filter((command) => command === "pill.meeting.cancel")).toHaveLength(3);
   expect(calls).not.toContain("pill.meeting.say");
 });
 
-it("Échap sur la carte annule tout", async () => {
+it("Échap sur la bulle : le cœur arrête la réponse en réunion", async () => {
   const user = userEvent.setup();
   render(<PillWindow />);
   act(() => native.emit("pill:state", meeting("ready")));
   (await screen.findByRole("button", { name: "Dire" })).focus();
   await user.keyboard("{Escape}");
-  expect(calls).toContain("pill.meeting.cancel");
-  expect(calls).not.toContain("pill.dismiss");
+  expect(calls).toContain("pill.dismiss");
 });
 
 it("un micro de réunion absent ou une voix en panne laisse la réponse lisible, avec la raison", async () => {
@@ -133,7 +138,7 @@ it("un micro de réunion absent ou une voix en panne laisse la réponse lisible,
     "Aucun micro de réunion : installez BlackHole (macOS) ou VB-Cable (Windows), puis choisissez-le dans Réglages › Voix › Micro de réunion.";
   act(() => native.emit("pill:state", meeting("ready", { message: reason })));
   expect(await screen.findByText(reason)).toBeInTheDocument();
-  expect(within(screen.getByRole("group", { name: "Réponse préparée" })).getByText(ANSWER)).toBeInTheDocument();
+  expect(await within(card()).findByText(ANSWER)).toBeInTheDocument();
   // « Dire » reste : un nouvel essai, une fois le micro branché.
   await user.click(screen.getByRole("button", { name: "Dire" }));
   expect(calls).toContain("pill.meeting.say");

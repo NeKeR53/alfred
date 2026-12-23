@@ -165,6 +165,9 @@ pub struct ApprovalRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
     pub options: Vec<ApprovalOption>,
+    /// La pastille montre déjà cette carte : ni surimpression, ni notification du système.
+    #[serde(rename = "inPill", skip_serializing_if = "std::ops::Not::not")]
+    pub in_pill: bool,
 }
 
 /// État d’une étape du plan de l’agent.

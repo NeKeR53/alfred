@@ -57,9 +57,8 @@ vrai besoin apparaît.
 **Réalisé (2026-12-19).**
 
 - Icône : `src-tauri/src/background.rs`, fonction `tray-icon` de Tauri 2. Menu Ouvrir Alfred, Parler à Alfred,
-  Quitter Alfred, dans les cinq langues (`src-tauri/locales`), refait quand la langue change. macOS : icône
-  monochrome « template » (`icons/tray-template.png`, un smoking à nœud papillon), un clic ouvre le menu. Windows :
-  l’icône en couleur ; clic gauche ouvre Alfred, clic droit le menu.
+  Quitter Alfred, dans les cinq langues (`src-tauri/locales`), refait quand la langue change. Un smoking en une
+  couleur, le même sous Windows et macOS ; clic gauche : Alfred parle, clic droit : le menu (AP-103).
 - « Parler à Alfred » émet l’événement `alfred:talk` vers toutes les fenêtres, puis montre la fenêtre principale. La
   pastille (AP-2) l’écoutera.
 - Fermeture : `CloseRequested` de la fenêtre principale → `prevent_close` + `hide`, si le réglage est allumé
@@ -112,7 +111,7 @@ vrai besoin apparaît.
 - Après un appui court (sans maintien), le micro reste ouvert ; un second appui envoie (AP-71).
 - La pastille est une fenêtre à part : transparente, sans bordure, toujours au premier plan, sans icône dans le Dock
   ni la barre des tâches, et elle ne vole pas le focus pendant la dictée.
-- Elle est toujours là ; seul son raccourci la masque (AP-69).
+- *Remplacé par AP-103 : au repos, il ne reste que l’icône près de l’heure.*
 - Ce que tu dis part dans une conversation « Pastille » de l’agent Alfred, visible ensuite dans la page Agent.
 
 Raison : parler à Alfred sans quitter ce qu’on fait, sans ouvrir la grande fenêtre.
@@ -1925,6 +1924,8 @@ Demande (2026-12-21) : « Oui, ajoute le champ image pour valider les maquettes.
 
 ### AP-58. La pastille suit le rendu validé
 
+*Dessin remplacé par AP-103 (2026-12-22) : plus de barre en bas de l’écran. Ce qui suit dit l’état d’avant.*
+
 Demande (2026-12-21) : « quand je valide une maquette, avoir exactement le rendu ». Rendu validé le même jour, variante
 « Teintée », avec une demande en plus : utiliser la largeur de l’écran. Il remplace la première maquette.
 
@@ -2105,6 +2106,8 @@ aussi oublier la fiche : ni ses skills, ni leurs commandes, ni ses dossiers n’
 
 ### AP-69. La barre est toujours là
 
+*Remplacé par AP-103 (2026-12-22) : l’icône est toujours là, la pastille ne se masque plus.*
+
 Demande (2026-12-21) : une pastille qui reste visible, que seul un raccourci masque. Modifie AP-2, AP-10, AP-58 et AP-61.
 Le dessin ne change pas.
 
@@ -2139,7 +2142,7 @@ AP-41.
 | Alt+Espace | Dicter. Maintenu, relâcher envoie. Appui court : le micro s’ouvre, un second appui envoie. |
 | Alt+Maj+E | Écrire. |
 | Alt+Maj+C | Parler en continu. Un second appui arrête. |
-| Alt+Maj+P | Afficher ou masquer la pastille (AP-69). |
+| Alt+Maj+P | Voir les agents ; un second appui les referme (AP-103). |
 | Alt+Maj+Espace | Répondre en réunion (AP-13), sans changement. |
 
 - **Plus de double appui**, plus d’envoi au silence. Après un appui court, si personne ne parle pendant 8 s, le micro se
@@ -2776,6 +2779,8 @@ droits actuels. »
 
 ### AP-98. Tous les agents dès l’ouverture, au même avatar qu’Alfred
 
+*Place et dessin remplacés par AP-103 : une ligne dans la barre du système. Tous les agents et leur ordre restent.*
+
 Demande (2026-12-22) : « j’aimerais bien qu’on voie dès le début toutes les vignettes », « tu mets la même taille, assez
 grosse, et tu les rapproches », « j’ai changé la couleur dans Alfred, et la pastille n’a pas évolué tout de suite ».
 
@@ -2900,6 +2905,64 @@ qui bloque. » Elle corrige AP-101, où un skill non coché restait ouvert.
   dans son dossier », avec et sans fiche), `tests_outils.rs` (outils
   reçus par le modèle avec les trois harnais, dans un fil, une tâche confiée et un passage).
 
+### AP-103. La pastille près de l’heure
+
+Demande (2026-12-22) : la maquette « Alfred compagnon » validée, à mettre dans l’application. Précisions du même jour : « les agents
+dans la même barre, en horizontal », « le contour s’adapte », « s’il n’y a pas de place dans la ligne, un arc ». Remplace le dessin
+d’AP-58, AP-60, AP-69 et AP-98. Dessin : `Companion` et `Tuxedo` de socle-ui (D-728 à D-734).
+
+- **Tout est en carré arrondi**, comme l’application (choix d’Alexandre du 2026-12-23, devant trois rendus) : avatars, pastille, bulle,
+  réponses, et l’anneau de l’icône sous Windows et sur Mac. La maquette était ronde ; un même agent garde une seule forme partout.
+- **Une seule icône**, près de l’heure sous Windows, dans la barre des menus sur Mac : un smoking en une couleur (`pill/face.rs`,
+  `pill/icon.rs`). Le même visage partout dans Alfred. Plus de cloche, plus d’icône en couleur près de l’heure.
+- **L’anneau.** Il tourne quand Alfred ou un agent travaille. Il est plein quand Alfred a quelque chose à dire. Smoking barré : il se
+  tait (AP-89), et le survol dit pourquoi. Le cœur dessine ces images : au repos et pendant qu’elle tourne, l’icône ne réveille
+  pas la page.
+- **Le texte sort de l’icône**, dans la barre du système. Sans place, il va au-dessus de l’icône, au-dessous sur Mac : barre pleine ou
+  masquée, icône rangée dans « ^ », menu Démarrer ouvert, second écran sans icône. Le choix est automatique (`pill/stage.rs`).
+- **Ce qui passe s’en va seul.** Une réponse reste 6 s, et tant que la voix parle. Une nouvelle ou une panne reste 4,5 s, puis l’anneau
+  reste plein. Le pointeur dessus la retient. Le cœur tient ces délais, pas la page.
+- **Clic sur l’icône** : la nouvelle ou la question qui attend, sinon les agents. Survol : ce que fait Alfred. Clic droit : le menu.
+- **Les agents** sont sur une ligne, à gauche d’Alfred ; le contour serre leurs avatars. Sans place, un arc autour de l’icône. Une phrase
+  dit ce que fait l’un d’eux, avec « Arrêter ». Un clic ouvre son fil.
+- **Alt+Maj+P** montre les agents, au lieu de masquer la barre. La pastille ne se place plus à la main : `pill.hidden` et la place
+  gardée ne servent plus.
+- **La fenêtre** est transparente, à taille fixe, et cachée au repos. Hors de ce qui est dessiné, les clics passent à travers. Elle ne
+  prend le clavier que pour la saisie. Sur Mac, elle naît panneau et ne change jamais de classe.
+- **Windows 11 range une nouvelle icône dans « ^ ».** Alfred sort la sienne une seule fois (`pill/promotion.rs`, `pill.trayPromoted`).
+  Rangée ensuite par l’utilisateur, elle y reste.
+- **Une nouvelle se dit une seule fois.** La pastille la dit, et la cloche en garde une ligne, sans surimpression. Windows et macOS ne la
+  répètent pas : leur notification ne sert que si la pastille ne peut rien montrer. Vaut pour un travail fini, une question, une panne,
+  une carte d’accord doublée et une réunion transcrite (`pill:told`, `pill.report` rend `told`). Une nouvelle d’un module passe par la
+  fenêtre principale seule.
+- **Rien ne se perd.** Plusieurs nouvelles se disent une à une. Arrivée pendant qu’il parle, écrit ou répond en réunion, elle attend. Une
+  dictée qui commence la range dans l’icône. Une question ne part jamais seule.
+- **« Ne pas déranger » de Windows** : un retour de fond se montre sans voix ; une réponse demandée se dit. macOS ne donne pas ce mode
+  aux applications.
+- **L’icône ne se touche que sur le fil principal**, par `pill::icon::with_icon` : Tauri compte ses copies sans verrou.
+  Un test refuse tout autre accès. La fenêtre suit la barre seulement si elle est encore à l’écran.
+- **Une nouvelle est lue** quand son fil s’affiche dans Alfred (`pill.seen`) : l’anneau s’éteint.
+- **Le mouvement** est celui de la maquette, comparé image par image : la pastille se déroule depuis l’icône, les mots arrivent un par un,
+  puis tout rentre dans l’icône et s’efface.
+- **Chemin de chargement.** La fenêtre se charge cachée au démarrage. Le cœur donne la place, puis la montre. Un cœur, une liste
+  d’agents ou des activités qui ne répondent pas ne retiennent ni une question, ni une réponse.
+- **Limites.** Windows donne 16 px à une icône : l’anneau est dedans, accepté par Alexandre. Le texte passe au-dessus tant que le menu
+  Démarrer est ouvert.
+
+### AP-104. L’objet d’une demande et son geste
+
+Même demande. Une demande montre son objet, qui dépasse de la bulle ; le « oui » joue un geste d’une seconde.
+
+- **Six objets, six gestes** (`object` de `ask_user`) : `send` une lettre s’envole, `change` un montant change, `place` un rendez-vous
+  tombe dans sa case, `file` des feuilles entrent dans le dossier, `launch` des étapes s’allument, `confirm` une case se coche. Un module
+  ou un agent choisit dans cette liste ; aucun n’apporte son animation.
+- **Sans `object`**, Alfred le déduit de l’action du contenu. Un accord (AP-5) prend `confirm`.
+- **Réponses** sous la bulle : le verbe de l’action, « Plus tard », « Autre chose ». « Autre chose » ouvre la saisie.
+- **Le geste part au clic**, sans attendre le service. « Annuler » reste 5 s. Refusée, la demande revient avec la raison. Une action
+  irréversible attend la confirmation du service avant son geste.
+- **Animations réduites** : le texte seul.
+- **Limite.** Pour `change`, Alfred ne sait pas où est le document à l’écran : le montant part toujours vers le haut à gauche.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -2966,6 +3029,8 @@ qui bloque. » Elle corrige AP-101, où un skill non coché restait ouvert.
 62. AP-101 : zéro garde-fou dans Alfred, le harnais décide.
 63. AP-100 : la fiche dit les skills, les modules, les autorisations et le micro.
 64. AP-102 : la fiche règle le harnais : skills, outils et serveurs MCP.
+65. AP-103 : la pastille près de l’heure.
+66. AP-104 : l’objet d’une demande et son geste.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

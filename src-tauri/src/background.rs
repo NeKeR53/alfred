@@ -1,6 +1,7 @@
 //! Alfred en arrière-plan (AP-1, `docs/agents-et-pastille.md`) : une icône dans la barre des menus (macOS) ou la zone
-//! de notification (Windows), avec Ouvrir Alfred, Parler à Alfred, Parler en continu (AP-12) et Quitter. Fermer la fenêtre principale la cache
-//! au lieu de quitter, si le réglage le permet (allumé par défaut) : le cœur, les automatisations, les planifications
+//! de notification (Windows), avec Ouvrir Alfred, Parler à Alfred, Parler en continu (AP-12) et Quitter. Un clic gauche
+//! montre ce qu’Alfred a à dire, sinon ses agents (AP-103, `pill/icon.rs`) ; un clic droit ouvre le menu ; sous Windows, un
+//! double clic ouvre Alfred. Fermer la fenêtre principale la cache au lieu de quitter, si le réglage le permet (allumé par défaut) : le cœur, les automatisations, les planifications
 //! et les conversations continuent, fenêtre cachée. « Quitter » et Cmd+Q arrêtent vraiment Alfred.
 //!
 //! - Le réglage « Garder Alfred en arrière-plan » vit dans la base d’Alfred (`background.keepOnClose`) ; sa valeur est
@@ -14,7 +15,7 @@ use std::sync::OnceLock;
 
 use serde_json::{json, Value};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
-use tauri::tray::TrayIconBuilder;
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_autostart::ManagerExt;
 
@@ -32,17 +33,14 @@ pub const HIDDEN_FLAG: &str = "--hidden";
 pub const TALK_EVENT: &str = "alfred:talk";
 
 const MAIN: &str = "main";
-const TRAY_ID: &str = "alfred";
+/// La seule icône d’Alfred près de l’heure.
+pub const TRAY_ID: &str = "alfred";
 const OPEN_ITEM: &str = "background.open";
 const TALK_ITEM: &str = "background.talk";
 const LIVE_ITEM: &str = "background.live";
 const QUIT_ITEM: &str = "background.quit";
 /// Préfixe des lignes d’activité du menu (AP-10) : la suite est l’identifiant de l’activité.
 const ACTIVITY_ITEM: &str = "background.activity:";
-
-/// Icône monochrome de la barre des menus de macOS : noire sur fond transparent, le système la teinte (« template »).
-#[cfg(target_os = "macos")]
-const TEMPLATE_ICON: &[u8] = include_bytes!("../icons/tray-template.png");
 
 static KEEP_ON_CLOSE: AtomicBool = AtomicBool::new(true);
 static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -136,11 +134,12 @@ fn tray_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let _ = APP.set(app.clone());
     let builder = TrayIconBuilder::with_id(TRAY_ID)
-        .tooltip("Alfred")
+        .tooltip(TOOLTIP)
+        .icon(crate::pill::icon::first())
+        .icon_as_template(true)
         .menu(&tray_menu(app)?)
-        // macOS : un clic ouvre le menu, comme toute icône de la barre des menus. Windows : le clic gauche ouvre
-        // Alfred, le clic droit le menu.
-        .show_menu_on_left_click(cfg!(target_os = "macos"))
+        // Le clic gauche est à Alfred ; le menu s’ouvre au clic droit.
+        .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             OPEN_ITEM => reveal_main(app),
             TALK_ITEM => talk(app),
@@ -152,37 +151,44 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
                 }
             }
         })
-        .on_tray_icon_event(|tray, event| {
-            if cfg!(not(target_os = "macos")) {
-                if let tauri::tray::TrayIconEvent::Click {
-                    button: tauri::tray::MouseButton::Left,
-                    button_state: tauri::tray::MouseButtonState::Up,
-                    ..
-                } = event
-                {
-                    reveal_main(tray.app_handle());
-                }
+        .on_tray_icon_event(|tray, event| match event {
+            TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } => crate::pill::icon_pressed(),
+            TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } => {
+                crate::pill::icon_left();
+                reveal_main(tray.app_handle());
             }
+            TrayIconEvent::Enter { rect, .. } => crate::pill::icon_pointed(icon_rect(rect)),
+            _ => {}
         });
-    #[cfg(target_os = "macos")]
-    let builder = builder.icon(template_icon()?).icon_as_template(true);
-    // Windows : l’icône en couleur de l’application, lisible sur une barre des tâches claire comme sombre.
-    #[cfg(not(target_os = "macos"))]
-    let builder = match app.default_window_icon() {
-        Some(icon) => builder.icon(icon.clone()),
-        None => builder,
-    };
     builder.build(app)?;
+    crate::pill::icon::start(app);
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
-fn template_icon() -> tauri::Result<tauri::image::Image<'static>> {
-    let decoded = image::load_from_memory_with_format(TEMPLATE_ICON, image::ImageFormat::Png)
-        .map_err(|error| tauri::Error::InvalidIcon(std::io::Error::other(error)))?
-        .into_rgba8();
-    let (width, height) = decoded.dimensions();
-    Ok(tauri::image::Image::new_owned(decoded.into_raw(), width, height))
+/// Nom de l’icône ; il s’efface pendant qu’Alfred dit lui-même ce qu’il fait.
+const TOOLTIP: &str = "Alfred";
+
+pub fn show_tooltip(app: &AppHandle, shown: bool) {
+    crate::pill::icon::with_icon(app, move |tray| tray.set_tooltip(shown.then_some(TOOLTIP)).ok());
+}
+
+/// Le rectangle de l’icône, dans l’unité du système : pixels, ou points sur le Mac.
+fn icon_rect(rect: tauri::Rect) -> crate::pill::stage::Rect {
+    // tray-icon multiplie les points du Mac par l’échelle : deux fois plus de pixels que de points ici.
+    let scale = if cfg!(target_os = "macos") { APP.get().and_then(tray_scale).unwrap_or(1.0) } else { 1.0 };
+    let (at, size) = (rect.position.to_physical::<f64>(1.0), rect.size.to_physical::<f64>(1.0));
+    crate::pill::stage::Rect { x: at.x / scale, y: at.y / scale, width: size.width / scale, height: size.height / scale }
+}
+
+fn tray_scale(app: &AppHandle) -> Option<f64> {
+    app.primary_monitor().ok().flatten().map(|monitor| monitor.scale_factor())
+}
+
+/// Centre de l’icône dans la barre des tâches, en pixels.
+#[cfg(windows)]
+pub fn icon_center(app: &AppHandle) -> Option<f64> {
+    let rect = icon_rect(crate::pill::icon::with_icon(app, |tray| tray.rect().ok().flatten())?);
+    Some(rect.x + rect.width / 2.0)
 }
 
 /// La langue a changé, ou les activités en cours (AP-10) : le menu de l’icône se refait. Tout se passe sur le fil
@@ -343,13 +349,5 @@ mod tests {
         let value = settings();
         assert_eq!(value["launchAtLogin"], Value::Null);
         assert!(value["launchAtLoginError"].as_str().is_some_and(|error| !error.is_empty()));
-    }
-
-    #[test]
-    fn the_template_icon_is_monochrome_with_transparency() {
-        let icon = image::load_from_memory(include_bytes!("../icons/tray-template.png")).unwrap().into_rgba8();
-        assert!(icon.pixels().all(|pixel| pixel[0] == 0 && pixel[1] == 0 && pixel[2] == 0));
-        assert!(icon.pixels().any(|pixel| pixel[3] == 0));
-        assert!(icon.pixels().any(|pixel| pixel[3] == 255));
     }
 }
