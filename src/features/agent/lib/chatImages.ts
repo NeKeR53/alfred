@@ -1,5 +1,10 @@
 import { invoke } from "../../../lib/native";
-import { citedLocalPaths, isAgentFileReference, normalizeAgentFileReference } from "./agentFileLinks";
+import {
+  citedLocalPaths,
+  isAgentFileReference,
+  normalizeAgentFileReference,
+  replaceMarkdownImages,
+} from "./agentFileLinks";
 import { markdownUrl } from "./markdown";
 
 const maxImagePreviewLength = 2 * 1024 * 1024;
@@ -76,7 +81,6 @@ export function isLocalImageReference(value: string): boolean {
   return Boolean(imageFileType(path.split(/[\\/]/).at(-1) ?? ""));
 }
 
-const markdownImage = /!\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g;
 const codeFence = /```[\s\S]*?```/g;
 
 /**
@@ -84,9 +88,12 @@ const codeFence = /```[\s\S]*?```/g;
  * sous le message, une seule fois chacune.
  */
 export function referencedLocalImages(content: string): string[] {
-  const text = content.replace(codeFence, "");
-  const inserted = new Set([...text.matchAll(markdownImage)].map((match) => match[1]));
-  return citedLocalPaths(text.replace(markdownImage, ""), "png|jpe?g|gif|webp|avif")
+  const inserted = new Set<string>();
+  const text = replaceMarkdownImages(content.replace(codeFence, ""), (target) => {
+    inserted.add(target);
+    return "";
+  });
+  return citedLocalPaths(text, "png|jpe?g|gif|webp|avif")
     .filter((reference) => !inserted.has(reference) && isLocalImageReference(reference))
     .slice(0, 8);
 }

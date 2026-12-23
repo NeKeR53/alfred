@@ -545,6 +545,8 @@ it("l’image illisible se dit dans la feuille, et « Réessayer » la relit", a
     return { dataUrl: PIXEL };
   });
   const retry = await screen.findByRole("button", { name: /Réessayer/ });
+  // Avec sa raison, qui part avec l’échec.
+  expect(screen.getByText("Image introuvable")).toBeInTheDocument();
   broken = false;
   await userEvent.setup().click(retry);
   expect(await screen.findByRole("img", { name: "Maquette : Builds" })).toHaveAttribute("src", PIXEL);

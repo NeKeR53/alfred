@@ -242,7 +242,9 @@ fn resolve_path(reference: &str, base: Option<&str>) -> PathBuf {
         }
         _ => reference,
     };
-    if let Some(rest) = trimmed.strip_prefix("~/") {
+    // `/C:/…`, écrit par certains agents sous Windows, y serait relatif.
+    let trimmed = trimmed.strip_prefix('/').filter(|rest| starts_with_drive(rest)).unwrap_or(trimmed);
+    if let Some(rest) = trimmed.strip_prefix("~/").or_else(|| trimmed.strip_prefix("~\\")) {
         if let Some(home) = crate::dispatch::home_dir() {
             return home.join(rest);
         }
@@ -255,15 +257,22 @@ fn resolve_path(reference: &str, base: Option<&str>) -> PathBuf {
     }
 }
 
+/// Le texte commence par un lecteur Windows et un séparateur : `C:/` ou `C:\`.
+fn starts_with_drive(path: &str) -> bool {
+    matches!(path.as_bytes(), [letter, b':', b'/' | b'\\', ..] if letter.is_ascii_alphabetic())
+}
+
 /// Chemin local d’une adresse `file://` : les `%20` sont décodés, `file:///C:/…` devient `C:/…` (sans quoi Windows
-/// y voit un chemin relatif) et `file://serveur/partage/…` devient le chemin UNC `//serveur/partage/…`.
+/// y voit un chemin relatif), `file://C:/…` aussi, et `file://serveur/partage/…` devient le chemin UNC
+/// `//serveur/partage/…`.
 fn file_url_path(reference: &str) -> Option<String> {
     let rest = reference.get(..7).filter(|scheme| scheme.eq_ignore_ascii_case("file://")).map(|_| &reference[7..])?;
     let rest = rest.strip_prefix("localhost").filter(|rest| rest.starts_with('/')).unwrap_or(rest);
     let path = percent_decode(rest);
-    let bytes = path.as_bytes();
-    Some(if bytes.len() >= 3 && bytes[0] == b'/' && bytes[1].is_ascii_alphabetic() && bytes[2] == b':' {
-        path[1..].to_string()
+    Some(if let Some(drive) = path.strip_prefix('/').filter(|rest| starts_with_drive(rest)) {
+        drive.to_string()
+    } else if starts_with_drive(&path) {
+        path
     } else if !path.starts_with('/') {
         format!("//{path}")
     } else {
@@ -579,6 +588,41 @@ mod tests {
         assert_eq!(file_url_path("file://serveur/partage/note%C3%A9.md").as_deref(), Some("//serveur/partage/noteé.md"));
         assert_eq!(file_url_path("file:///tmp/100%.txt").as_deref(), Some("/tmp/100%.txt"));
         assert_eq!(file_url_path("C:\\Users\\a.pdf"), None);
+        // Écrites à la main par un agent : deux barres seulement, ou des `\`.
+        assert_eq!(file_url_path("file://C:/Users/a.png").as_deref(), Some("C:/Users/a.png"));
+        assert_eq!(file_url_path("file:///C:\\Users\\Jean Paul\\a.png").as_deref(), Some("C:\\Users\\Jean Paul\\a.png"));
+        assert_eq!(resolve_path("/C:/Users/a.png", None), PathBuf::from("C:/Users/a.png"));
+    }
+
+    /// Sous Windows, chaque écriture d’un chemin retrouve la même image, lue pour de vrai.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn reads_an_image_from_every_windows_spelling() {
+        let (state, _dir) = crate::clients::testing::test_state();
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("Jean Paul (été)");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("x.png"), b"\x89PNG").unwrap();
+        let native = folder.join("x.png").to_string_lossy().into_owned();
+        let slashes = native.replace('\\', "/");
+        for reference in [
+            native.clone(),
+            slashes.clone(),
+            format!("file:///{slashes}"),
+            format!("file:///{}", slashes.replace(' ', "%20")),
+            format!("file://{slashes}"),
+            format!("/{slashes}"),
+            format!("\\\\?\\{native}"),
+        ] {
+            let read = handle(&state, "files.readImage", &json!({ "path": reference })).await.unwrap();
+            assert!(read.is_ok(), "{reference} : {read:?}");
+            assert!(image_to_show(&reference).is_ok(), "{reference}");
+        }
+        let relative = json!({ "path": "Jean Paul (été)/x.png", "base": root.path().to_string_lossy() });
+        assert!(handle(&state, "files.readImage", &relative).await.unwrap().is_ok());
+        let missing = json!({ "path": "absente.png", "base": root.path().to_string_lossy() });
+        let error = handle(&state, "files.readImage", &missing).await.unwrap().unwrap_err();
+        assert!(error.message.contains("introuvable"), "{error:?}");
     }
 
     /// Copie d’un fichier cité : lecture bornée, refus d’un dossier, destination absolue.

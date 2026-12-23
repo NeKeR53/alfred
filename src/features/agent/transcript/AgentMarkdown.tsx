@@ -4,7 +4,7 @@ import { Markdown } from "socle-ui/markdown";
 import { mermaidRenderer } from "socle-ui/mermaid";
 import { useT } from "../../../i18n";
 import { followLink } from "../files";
-import { fileFromLink, linkAgentFiles } from "../lib/agentFileLinks";
+import { fileFromLink, imageFromLink, linkAgentFiles } from "../lib/agentFileLinks";
 import { chatImageUrl, isLocalImageReference } from "../lib/chatImages";
 import { markdownUrl } from "../lib/markdown";
 import { isViewLink } from "../lib/viewLinks";
@@ -26,14 +26,15 @@ export const AgentMarkdown = memo(function AgentMarkdown({ text, cwd }: { text: 
     const url = markdownUrl(href);
     if (url) void followLink(url, cwd);
   };
-  const renderImage = (src: string, alt: string) => {
+  const renderImage = (address: string, alt: string) => {
+    const src = imageFromLink(address);
     if (loadImage && isLocalImageReference(src)) return <LoadedImage reference={src} alt={alt} load={loadImage} />;
     const url = chatImageUrl(src);
     return url ? (
       <ImageThumbnail src={url} alt={alt || t.agent.files.image} />
     ) : (
       <Text as="span" tone="muted">
-        {alt || t.agent.files.imageUnavailable}
+        {[alt, t.agent.files.imageUnavailable].filter(Boolean).join(" · ")}
       </Text>
     );
   };
