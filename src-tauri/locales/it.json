@@ -694,6 +694,8 @@
   "Dossier des réunions inaccessible : {error}": "Cartella delle riunioni inaccessibile: {error}",
   "Dossier des sources invalide.": "Cartella delle fonti non valida.",
   "Dossier des voix non créé : {e}": "Cartella delle voci non creata: {e}",
+  "Dossiers donnés : {0}": "Cartelle date: {0}",
+  "Dossiers en moins : {0}": "Cartelle tolte: {0}",
   "Durée maximale dépassée ({0} s).": "Durata massima superata ({0} s).",
   "échantillon de voix": "campione di voce",
   "échec": "non riuscito",
@@ -1276,6 +1278,7 @@
   "Le dossier de départ « {cwd} » est introuvable. Dans un script, écris un chemin Windows avec des « / » : `C:/dossier`.": "La cartella di partenza «{cwd}» non è stata trovata. In uno script, scrivi un percorso Windows con «/»: `C:/cartella`.",
   "Le dossier de l’agent demande son `id`.": "La cartella dell’agente richiede il suo `id`.",
   "Le dossier de la coordinatrice est introuvable.": "La cartella della coordinatrice non è stata trovata.",
+  "Le dossier de skills « {0} » est illisible : {error}": "Impossibile leggere la cartella delle skill «{0}»: {error}",
   "Le dossier de travail de l’agent est introuvable : {0}": "La cartella di lavoro dell’agente non è stata trovata: {0}",
   "Le dossier de travail de l’agent est introuvable.": "La cartella di lavoro dell’agente non è stata trovata.",
   "Le dossier de travail de la conversation est inaccessible.": "La cartella di lavoro della conversazione è inaccessibile.",
@@ -1470,11 +1473,13 @@
   "Lecture des images (OCR) : {error}": "Lettura delle immagini (OCR): {error}",
   "lecture du son impossible : {error}": "lettura dell’audio impossibile: {error}",
   "Lecture du texte des images": "Lettura del testo delle immagini",
+  "lecture et écriture": "lettura e scrittura",
   "Lecture impossible : {message}": "Lettura impossibile: {message}",
   "Lecture impossible ({url}) : {error}": "Lettura impossibile ({url}): {error}",
   "lecture impossible dans le cache des modèles ({failure}).": "lettura impossibile nella cache dei modelli ({failure}).",
   "Lecture impossible.": "Lettura impossibile.",
   "lecture interrompue": "lettura interrotta",
+  "lecture seule": "sola lettura",
   "Léger, encore des fautes fréquentes en français.": "Leggero, ancora errori frequenti in francese.",
   "Lent et gourmand en mémoire ; 99 langues.": "Lento e avido di memoria; 99 lingue.",
   "Les accords sont indisponibles.": "I consensi non sono disponibili.",
@@ -1935,6 +1940,5 @@
   "Webhook désigné par « module/identifiant » attendu : « {hook} ».": "Atteso un webhook indicato come «module/identifiant»: «{hook}».",
   "Windows refuse d’ouvrir le bureau à l’agent ({error}).": "Windows rifiuta di aprire il desktop all’agente ({error}).",
   "Windows refuse de lancer le processus (erreur {error}).": "Windows rifiuta di avviare il processo (errore {error}).",
-  "Worker": "Worker",
-  "Le dossier de skills « {0} » est illisible : {error}": "Impossibile leggere la cartella delle skill «{0}»: {error}"
+  "Worker": "Worker"
 }

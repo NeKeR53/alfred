@@ -118,6 +118,7 @@ export const roster = {
     pickFolder: "Folder to give the agent",
     readOnly: "Read only",
     readWrite: "Read and write",
+    folderMissing: "Not found",
     allowWrite: (label: string) => `Allow writing in ${label}`,
     removeFolder: (label: string) => `Remove ${label}`,
     save: "Save",

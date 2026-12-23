@@ -19,6 +19,8 @@ use super::windows::PILL;
 
 /// La place, vers la fenêtre de la pastille.
 pub const PLACE_EVENT: &str = "pill:place";
+/// La souris a quitté les zones de la pastille, ou y revient : la page, traversée par les clics, ne le voit pas.
+const POINTER_EVENT: &str = "pill:pointer";
 
 /// Place de l’icône dans la fenêtre, en pixels CSS : `CompanionPlace` de socle-ui.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -293,6 +295,9 @@ async fn watch(app: AppHandle) {
         if catching != Some(over) && !(catching == Some(true) && native::pointer().1) {
             catching = Some(over);
             let _ = window.set_ignore_cursor_events(!over);
+            if let Some(state) = super::shared() {
+                state.emit(POINTER_EVENT, serde_json::json!({ "away": !over }));
+            }
         }
         native::keep_in_front(&window);
         away = if near { 0 } else { away + 1 };

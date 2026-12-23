@@ -187,6 +187,9 @@ export class FakeBackend {
   /** Dossiers accordés par agent (AP-16, `agent_folders.rs`) ; `agentFoldersHang` laisse leur lecture sans réponse. */
   agentFolders: Record<string, Json[]> = {};
   agentFoldersHang = false;
+  /** Dossiers introuvables sur le poste ; `missingFoldersHang` laisse leur vérification sans réponse. */
+  missingFolders: string[] = [];
+  missingFoldersHang = false;
   /** Serveurs MCP du harnais (AP-102). */
   mcpServers: string[] = [];
   /** Traces des échanges entre agents dans le fil d’Alfred (AP-16, `agent_traces.rs`). */
@@ -1017,12 +1020,12 @@ export class FakeBackend {
         this.agentFolders[id] = folders.map((folder) => ({
           path: folder.path,
           label: folder.path.split(/[\\/]/).filter(Boolean).at(-1) ?? folder.path,
-          writable: Boolean(folder.writable),
+          writable: folder.writable ?? true,
           grantedAt: "2026-12-20T10:00:00Z",
           grantedBy: "user",
         }));
       this.roster = [...this.roster.filter((agent) => (agent as { id: string }).id !== id), card as Json];
-      this.emit("roster:changed", null);
+      this.emit("roster:changed", folders ? { agent: id, folders: true } : null);
       return { id };
     },
     "roster.remove": (args) => {
@@ -1036,6 +1039,10 @@ export class FakeBackend {
     "roster.folders.list": (args) => {
       if (this.agentFoldersHang) return new Promise(() => undefined);
       return clone(this.agentFolders[String(args.agent)] ?? []);
+    },
+    "roster.folders.missing": () => {
+      if (this.missingFoldersHang) return new Promise(() => undefined);
+      return clone(this.missingFolders);
     },
     "roster.traces": () => clone(this.traces),
     "learned.journal": () => {

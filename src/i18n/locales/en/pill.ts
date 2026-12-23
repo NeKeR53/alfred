@@ -27,9 +27,8 @@ export const pill = {
     step: (position: number, total: number) => `Step ${position} of ${total}`,
     works: (agent: string) => `${agent} is working`,
   },
-  /** À la suite du nom de l’agent : « Mails se repose ». */
+  /** À la suite du nom de l’agent : « Mails travaille ». */
   agents: {
-    rests: "is resting",
     works: "is working",
     failed: "could not finish",
     tasks: (count: number) => `is on ${count} tasks`,

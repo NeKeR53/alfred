@@ -1,18 +1,20 @@
 /**
  * Rubrique « Dossiers » de la fiche d’un agent (AP-16) : les dossiers du poste qu’il lit en plus de son espace, chacun
- * en lecture seule ou en lecture et écriture. Ils se gardent dans la base d’Alfred, sur ce poste, jamais dans l’espace
- * (`agent_folders.rs`) ; chaque harnais les impose à la session suivante (Claude, Codex, OpenCode).
+ * en lecture et écriture (d’office) ou en lecture seule. Ils se gardent dans la base d’Alfred, sur ce poste, jamais dans
+ * l’espace (`agent_folders.rs`) ; chaque harnais les impose au message suivant (Claude, Codex, OpenCode).
  *
- * Chemin de chargement : la fiche s’affiche sans attendre ; la liste d’un agent existant se lit à part
- * (`roster.folders.list`), car un dossier sur un partage lent ne doit retenir que cette rubrique. Tant qu’elle n’est
- * pas lue (ou en panne), on ne peut pas l’éditer et l’enregistrement ne l’envoie pas : elle reste telle quelle.
+ * Chemin de chargement : la fiche s’affiche sans attendre ; la liste d’un agent existant se lit à part, dans la base
+ * (`roster.folders.list`), puis se relit quand un dossier est donné ailleurs (`roster:changed`). Les dossiers introuvables
+ * arrivent ensuite (`roster.folders.missing`) : un partage qui ne répond pas ne retient que cette mention. Tant que la liste
+ * n’est pas lue (ou en panne), on ne peut pas l’éditer et l’enregistrement ne l’envoie pas : elle reste telle quelle.
  */
 import { FolderPlus, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, List, Stack, Text } from "socle-ui";
 import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { invoke, pickFolder } from "../../lib/native";
+import { invoke, onNativeEvent, pickFolder } from "../../lib/native";
+import { onCoreCatchUp } from "../../shell/coreLag";
 
 export interface FolderDraft {
   path: string;
@@ -32,45 +34,93 @@ export function folderLabel(path: string): string {
 
 /**
  * Les dossiers de la fiche : lus pour un agent existant, vides pour un nouveau. `draft` vaut `undefined` tant que la
- * liste n’est pas lue ; l’enregistrement n’envoie alors pas `folders` (le cœur les garde).
+ * liste n’est pas lue ; l’enregistrement n’envoie alors pas `folders` (le cœur les garde). Un dossier donné ailleurs (carte
+ * d’accord, Alfred) entre dans la liste, sans écraser ce qui est en cours d’édition.
  */
 export function useAgentFolders(agent: string | undefined) {
   const [state, setState] = useState<FoldersState>(agent ? { status: "loading" } : { status: "ready" });
   const [draft, setDraft] = useState<FolderDraft[] | undefined>(agent ? undefined : []);
+  const [missing, setMissing] = useState<string[]>([]);
   const [touched, setTouched] = useState(false);
+  /** `known` : chemins de la dernière lecture ; `edits` : changements faits ici, `0` une fois enregistrés. */
+  const seen = useRef<{ known: string[]; edits: number; read: () => void }>({ known: [], edits: 0, read: () => {} });
   useEffect(() => {
     if (!agent) return;
-    let alive = true;
-    invoke<FolderDraft[] | null>("roster.folders.list", { agent }).then(
-      (list) => {
-        if (!alive) return;
-        setDraft((list ?? []).map(({ path, label, writable }) => ({ path, label, writable })));
+    const now = seen.current;
+    let last = 0;
+    const read = () => {
+      last += 1;
+      const turn = last;
+      const failed = (error: unknown) => {
+        if (turn === last) setState({ status: "error", error: errorMessage(error) });
+      };
+      invoke<FolderDraft[] | null>("roster.folders.list", { agent }).then((answer) => {
+        if (turn !== last) return;
+        const list = (answer ?? []).map(({ path, label, writable }) => ({ path, label, writable }));
+        const added = list.filter((folder) => !now.known.includes(folder.path));
+        now.known = list.map((folder) => folder.path);
+        setDraft((shown) =>
+          now.edits && shown
+            ? [...shown, ...added.filter((folder) => !shown.some((known) => known.path === folder.path))]
+            : list,
+        );
         setState({ status: "ready" });
-      },
-      (error: unknown) => alive && setState({ status: "error", error: errorMessage(error) }),
-    );
+        if (!list.length) return setMissing([]);
+        // Sans réponse, rien n’est affirmé : le dossier garde sa ligne. Une panne se dit, la liste reste.
+        invoke<string[] | null>("roster.folders.missing", { agent }).then(
+          (paths) => turn === last && setMissing(paths ?? []),
+          failed,
+        );
+      }, failed);
+    };
+    now.read = read;
+    read();
+    const stops = [
+      onNativeEvent("roster:changed", (payload) => {
+        const change = payload as { agent?: string; folders?: boolean } | null;
+        if (change?.folders && change.agent === agent) read();
+      }),
+      onCoreCatchUp(read),
+    ];
     return () => {
-      alive = false;
+      last = -1;
+      for (const stop of stops) stop();
     };
   }, [agent]);
+  /** Change la liste ; rend de quoi dire que ce changement est enregistré (ou refusé) : la liste du cœur fait alors foi. */
   const edit = (next: FolderDraft[]) => {
+    const now = seen.current;
+    now.edits += 1;
+    const mine = now.edits;
     setDraft(next);
     setTouched(true);
+    return () => {
+      if (now.edits !== mine) return;
+      now.edits = 0;
+      setTouched(false);
+      now.read();
+    };
   };
   /** Ce que `roster.save` reçoit : seulement une liste lue et changée. */
   const toSave = touched && draft ? draft.map(({ path, writable }) => ({ path, writable })) : undefined;
-  return { state, draft, edit, toSave };
+  return { state, draft, missing, edit, toSave };
 }
 
 export function AgentFolders({
   name,
   state,
   draft,
+  missing,
+  home,
   onChange,
 }: {
   name: string;
   state: FoldersState;
   draft: FolderDraft[] | undefined;
+  /** Chemins introuvables : débranchés, déplacés ou supprimés. Ils restent dans la liste. */
+  missing: readonly string[];
+  /** Son dossier principal : celui de son fil, sinon l’espace. */
+  home: string;
   onChange: (next: FolderDraft[]) => void;
 }) {
   const t = useT();
@@ -80,8 +130,7 @@ export function AgentFolders({
   const add = async () => {
     const path = await pickFolder(f.pickFolder);
     if (!path || folders.some((folder) => folder.path === path)) return;
-    // Lecture seule d’abord : l’écriture se donne en plus, sur la ligne.
-    onChange([...folders, { path, label: folderLabel(path), writable: false }]);
+    onChange([...folders, { path, label: folderLabel(path), writable: true }]);
   };
 
   const help =
@@ -102,12 +151,12 @@ export function AgentFolders({
         selectionMode="none"
         items={[
           // Le sien, fourni d’office : il ne se retire pas.
-          { id: OWN_FOLDER, title: f.ownFolder },
+          { id: OWN_FOLDER, title: f.ownFolder, ...(home ? { subtitle: home } : {}), meta: f.readWrite },
           ...folders.map((folder) => ({
             id: folder.path,
             title: folder.label,
             subtitle: folder.path,
-            meta: folder.writable ? f.readWrite : f.readOnly,
+            meta: missing.includes(folder.path) ? f.folderMissing : folder.writable ? f.readWrite : f.readOnly,
           })),
         ]}
         itemAction={(item) =>

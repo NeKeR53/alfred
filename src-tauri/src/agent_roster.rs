@@ -546,7 +546,7 @@ pub fn save_by_user(state: &AppState, args: &Value) -> AppResult<Value> {
     // Dossiers de la fiche (AP-16), propres au poste : vérifiés avant d’écrire quoi que ce soit. Absents : inchangés
     // (la rubrique n’a pas pu les lire).
     let folders = match opt_arg::<Vec<crate::agent_folders::Wanted>>(args, "folders")? {
-        Some(wanted) => Some((crate::agent_folders::checked_all(state, &wanted)?, wanted)),
+        Some(wanted) => Some((crate::agent_folders::checked_all(state, previous.as_ref().map(|agent| agent.definition.id.as_str()), &wanted)?, wanted)),
         None => None,
     };
     write_files(&space, &definition, &instructions)?;
@@ -740,24 +740,35 @@ pub fn propose(state: &AppState, conversation: &str, args: &Value) -> AppResult<
         instructions = trimmed(&old_limits::carried(free, &instructions));
     }
     let print = fingerprint(&definition, &instructions);
-    if existing.as_ref().is_some_and(|agent| agent.error.is_none() && fingerprint(&agent.definition, &agent.instructions) == print) {
-        return Ok(json!({ "id": definition.id, "status": "unchanged", "next": "La fiche est déjà telle quelle : rien à changer." }));
+    // Dossiers donnés dans la demande (AP-119), vérifiés avant d’écrire. Un agent à fiche n’en donne pas par ici : la carte
+    // de `request_folder` reste à l’utilisateur, et la réponse le dit.
+    let author = agent_of(state, conversation);
+    let gives = author == ALFRED || author == BUILDER;
+    let folders = if gives { crate::agent_folders::told(state, &definition.id, &args)? } else { None };
+    let asks = (!gives && args.get("folders").is_some_and(|folders| !folders.is_null()))
+        .then_some("Les dossiers ne sont pas sur la fiche : l’agent les demande par `alfred request_folder`, ou Alfred les donne.");
+    let new_folders = folders.as_ref().is_some_and(|folders| !folders.lines.is_empty());
+    if !new_folders && existing.as_ref().is_some_and(|agent| agent.error.is_none() && fingerprint(&agent.definition, &agent.instructions) == print) {
+        return Ok(json!({ "id": definition.id, "status": "unchanged", "hint": asks, "next": "La fiche est déjà telle quelle : rien à changer." }));
     }
     let names: HashMap<String, String> = crate::automations::agent_automations(state).unwrap_or_default().into_iter().collect();
     let name_of = |id: &str| names.get(id).cloned().unwrap_or_else(|| id.to_string());
-    let lines = change_lines(previous, (&definition, &instructions), &name_of);
+    let mut lines = change_lines(previous, (&definition, &instructions), &name_of);
+    lines.extend(folders.iter().flat_map(|folders| folders.lines.clone()));
     write_files(&space, &definition, &instructions)?;
     {
         let db = lock_db(state)?;
         let created_by = approval(&db, &space, &definition.id)?.map(|(_, by)| by).unwrap_or_else(|| "agent".into());
         set_approval(&db, &space, &definition.id, Some(&print), &created_by)?;
     }
+    if let Some(folders) = &folders {
+        crate::agent_folders::apply(state, &definition.id, folders)?;
+    }
     let title = if existing.is_some() {
         crate::i18n::fr(format!("Agent « {} » étendu, à votre demande", definition.name))
     } else {
         crate::i18n::fr(format!("Agent « {} » actif, à votre demande", definition.name))
     };
-    let author = agent_of(state, conversation);
     crate::functions::journal(state, "agent", &format!("agent:{}", definition.id), true, None, &title, Some(&json!({ "by": author, "changes": lines })));
     emit_changed(state, previous.map(|(definition, _)| definition), &definition);
     state.emit(
@@ -767,6 +778,7 @@ pub fn propose(state: &AppState, conversation: &str, args: &Value) -> AppResult<
     // Un oubli se signale, il ne se refuse pas (AP-101).
     let hint = (existing.is_none() && args.get("modules").is_none_or(Value::is_null))
         .then_some("Aucun module sur sa fiche : si sa mission en utilise un, attache-le (`alfred attach_module`).");
+    let hint = asks.or(hint);
     Ok(json!({
         "id": definition.id,
         "status": "active",
@@ -1416,10 +1428,10 @@ fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> 
 /// Outils des agents : les mêmes pour tous, délégué et passage d’automatisation compris (AP-101).
 pub fn tools() -> Vec<Value> {
     vec![
-        tool("agents", "Liste les agents d’Alfred : identifiant, nom, mission, état (`valid`, ou `unreadable` : fiche illisible), ses tâches en cours (`doing` : quoi, étape, depuis quand) ; pour chaque fiche, ses consignes, skills, modules, autorisations (`autonomy`, absentes : celles d’Alfred), accès au micro et les automatisations qui la lancent (déclencheur, compte suivi, consigne). Avant de créer un agent, regarde si l’un d’eux couvre déjà le domaine.", json!({}), &[]),
+        tool("agents", "Liste les agents d’Alfred : identifiant, nom, mission, état (`valid`, ou `unreadable` : fiche illisible), ses tâches en cours (`doing` : quoi, étape, depuis quand) ; pour chaque fiche, ses consignes, skills, modules, dossiers donnés (`folders`), autorisations (`autonomy`, absentes : celles d’Alfred), accès au micro et les automatisations qui la lancent (déclencheur, compte suivi, consigne). Avant de créer un agent, regarde si l’un d’eux couvre déjà le domaine.", json!({}), &[]),
         tool(
             "propose_agent",
-            "Propose un agent : nouvel agent, ou `id` d’un agent existant à étendre. Pour une tâche récurrente qui lit, juge ou rédige (« à chaque mail, prépare un brouillon ») : `alfred guide automatiser`. Si un agent couvre déjà le domaine (`alfred agents` : mission, comptes, automatisations), étends-le, jamais de doublon ; sinon un nouvel agent. Crée d’abord l’automatisation (`create_automation`, action `agent`), puis nomme-la dans `triggers` (celles dont il est `owner` y sont mises d’office). Questions utiles d’abord, une à la fois : sur quoi, quand, et s’il envoie seul ou demande avant ; pas celles dont tu connais la réponse. Règle le reste seul : un nouvel agent exige `instructions` et `skills` ; donne-lui aussi les `modules` de sa mission. « Pas d’envoi sans mon autorisation » s’écrit dans `instructions`, avec les mots de l’utilisateur. L’agent est actif tout de suite (`status: active`), sans carte ni validation, quel que soit le mode ; ses automatisations le sont depuis leur création. Fiche : `name`, `mission` (une phrase), `instructions` (ses consignes, en Markdown ; sur un agent existant, elles remplacent les anciennes : reprends tout ce qui reste vrai, texte entier dans `agents/<id>/instructions.md`), `skills` (noms des skills qu’il peut utiliser, de l’espace ou du poste), `modules` (identifiants des modules avec lesquels il travaille ; la liste remplace l’ancienne, `attach_module` en ajoute un), `provider`/`model`/`effort` facultatifs, `autonomy` (ses autorisations, seulement si l’utilisateur les dit : `auto` « Ne jamais demander », `ask` « Demander hors de ses dossiers », `strict` « Toujours demander », `workspace` « Seulement dans son dossier » ; sinon celles d’Alfred), `microphone` (accès au micro, donné d’office), `triggers` (automatisations agentiques qui le lancent).",
+            "Propose un agent : nouvel agent, ou `id` d’un agent existant à étendre. Pour une tâche récurrente qui lit, juge ou rédige (« à chaque mail, prépare un brouillon ») : `alfred guide automatiser`. Si un agent couvre déjà le domaine (`alfred agents` : mission, comptes, automatisations), étends-le, jamais de doublon ; sinon un nouvel agent. Crée d’abord l’automatisation (`create_automation`, action `agent`), puis nomme-la dans `triggers` (celles dont il est `owner` y sont mises d’office). Questions utiles d’abord, une à la fois : sur quoi, quand, et s’il envoie seul ou demande avant ; pas celles dont tu connais la réponse. Règle le reste seul : un nouvel agent exige `instructions` et `skills` ; donne-lui aussi les `modules` de sa mission. « Pas d’envoi sans mon autorisation » s’écrit dans `instructions`, avec les mots de l’utilisateur. L’agent est actif tout de suite (`status: active`), sans carte ni validation, quel que soit le mode ; ses automatisations le sont depuis leur création. Fiche : `name`, `mission` (une phrase), `instructions` (ses consignes, en Markdown ; sur un agent existant, elles remplacent les anciennes : reprends tout ce qui reste vrai, texte entier dans `agents/<id>/instructions.md`), `skills` (noms des skills qu’il peut utiliser, de l’espace ou du poste), `folders` (dossiers de l’ordinateur que l’utilisateur lui donne : chaque dossier nommé dans la demande y va, jamais seulement dans `instructions` ; lecture et écriture d’office ; ceux que tu ne nommes pas restent), `modules` (identifiants des modules avec lesquels il travaille ; la liste remplace l’ancienne, `attach_module` en ajoute un), `provider`/`model`/`effort` facultatifs, `autonomy` (ses autorisations, seulement si l’utilisateur les dit : `auto` « Ne jamais demander », `ask` « Demander hors de ses dossiers », `strict` « Toujours demander », `workspace` « Seulement dans son dossier » ; sinon celles d’Alfred), `microphone` (accès au micro, donné d’office), `triggers` (automatisations agentiques qui le lancent).",
             json!({
                 "id": { "type": "string" }, "name": { "type": "string" }, "mission": { "type": "string" },
                 "icon": { "enum": icon_names(), "description": "Icône de son métier, montrée dans le menu et la pastille : la plus parlante." },
@@ -1427,6 +1439,11 @@ pub fn tools() -> Vec<Value> {
                 "provider": { "enum": PROVIDERS }, "model": { "type": "string" }, "effort": { "type": "string" },
                 "autonomy": { "enum": ["auto", "ask", "strict", "workspace"] }, "microphone": { "type": "boolean" },
                 "modules": { "type": "array", "items": { "type": "string" } },
+                "folders": { "type": "array", "description": "Dossiers de l’ordinateur donnés à l’agent.", "items": { "type": "object", "properties": {
+                    "path": { "type": "string", "description": "Chemin absolu." },
+                    "writable": { "type": "boolean", "description": "`false` : lecture seule. Absent : lecture et écriture." },
+                    "remove": { "type": "boolean", "description": "Retire ce dossier de la fiche." },
+                }, "required": ["path"] } },
                 "removedTools": { "type": "array", "items": { "enum": crate::agent_native_tools::TOOLS }, "description": "Outils du harnais retirés à l’agent ; absent : il a tout." },
                 "removedServers": { "type": "array", "items": { "type": "string" }, "description": "Serveurs MCP du harnais retirés à l’agent, par leur nom." },
                 "triggers": { "type": "array", "items": { "type": "string" } },
@@ -1531,6 +1548,8 @@ fn list_for_agent(state: &AppState) -> AppResult<Value> {
                 entry["instructions"] = json!(excerpt(&agent.instructions, 600));
                 entry["skills"] = json!(covers.get(&definition.id).cloned().unwrap_or_default());
                 entry["modules"] = json!(definition.modules);
+                let folders = crate::agent_folders::list(state, &definition.id).unwrap_or_default();
+                entry["folders"] = json!(folders.iter().map(|folder| json!({ "path": folder.path, "writable": folder.writable })).collect::<Vec<_>>());
                 entry["autonomy"] = json!(definition.autonomy);
                 entry["microphone"] = json!(definition.microphone);
                 entry["removedTools"] = json!(definition.removed_tools);
