@@ -92,11 +92,13 @@ async fn a_script_shows_a_content_everywhere_without_waiting() {
         ("délégué", run(&state, "montre-delegue", "montre", input.clone()).await),
         ("passage", passed["output"].clone()),
     ] {
-        // Trois gestes d’un même travail : une seule notification, et « Ouvrir » montre les cinq contenus à la suite.
-        let whole = announced(&shown["un"]);
-        assert_eq!([&shown["lance"]["asked"], &shown["plusieurs"]["asked"]], [&shown["un"]["asked"]; 2], "{place}");
-        assert_eq!((whole.items.len(), whole.agent.as_str()), (5, "Outlook"), "{place}");
-        assert_eq!([0, 1, 2, 3, 4].map(|rank| body(&whole, rank)), [BODY, BODY, BODY, BODY, "Le dernier"], "{place}");
+        // Trois gestes, cinq contenus, tous derrière « Ouvrir ». Réunis en une annonce, sauf si la pastille groupe déjà
+        // la première avec celles d’un autre travail (`pill/news.rs` essaie les deux).
+        let mut told = ["un", "lance", "plusieurs"].map(|way| announced(&shown[way])).to_vec();
+        told.dedup_by(|next, known| next.id == known.id);
+        let bodies: Vec<&str> = told.iter().flat_map(|question| (0..question.items.len()).map(|rank| body(question, rank))).collect();
+        assert_eq!(bodies, [BODY, BODY, BODY, BODY, "Le dernier"], "{place}");
+        assert!(told.iter().all(|question| question.agent == "Outlook"), "{place}");
         assert!(shown["un"]["next"].as_str().unwrap().contains("Rien à attendre"), "{place} : {shown}");
     }
 }
@@ -110,16 +112,14 @@ async fn the_script_of_the_guide_shows_each_mail_once() {
     keep(&state, "montre-guide", "mails-de-paul", code).await;
     let id = automate(&state, "montre-guide", "Mails de Paul", "mails-de-paul", json!({ "de": "Paul du guide" })).await;
     let mail = |id: &str| json!({ "id": id, "subject": format!("Devis {id}"), "from": "Paul", "date": "hier", "body": BODY });
-    let mut total = 0;
-    for (known, expected) in [(vec!["a", "b"], 2), (vec!["a", "b"], 0), (vec!["a", "b", "c"], 1)] {
+    for (known, expected, told) in [(vec!["a", "b"], 2, vec!["Devis a", "Devis b"]), (vec!["a", "b"], 0, vec!["Devis a", "Devis b"]), (vec!["a", "b", "c"], 1, vec!["Devis c"])] {
         mails(&state, known.iter().map(|id| mail(id)).collect());
         let done = pass(&state, &id).await;
         assert_eq!((&done["ok"], &done["output"]["montres"]), (&json!(true), &json!(expected)), "{done}");
-        // Pas encore ouverte, la notification du passage d’avant porte aussi les nouveaux mails.
-        total += expected;
+        // Chaque passage annonce ses nouveaux mails, ensemble ; sans rien de neuf, aucune annonce de plus.
         let shown = crate::pill::announced_as("Nouveaux mails de Paul du guide").expect("une notification");
-        assert_eq!(shown.items.iter().map(|item| item.title.as_str()).collect::<Vec<_>>(), ["Devis a", "Devis b", "Devis c"][..total]);
-        assert_eq!(body(&shown, total - 1), BODY);
+        assert_eq!(shown.items.iter().map(|item| item.title.as_str()).collect::<Vec<_>>(), told);
+        assert_eq!(body(&shown, told.len() - 1), BODY);
     }
     // Service en panne : le passage échoue avec sa cause, au lieu de se taire.
     std::fs::remove_file(state.space().unwrap().root.join("skills/outlook/scripts/mails.json")).unwrap();

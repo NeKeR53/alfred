@@ -2892,13 +2892,6 @@ pub fn queued(id: &str) -> Option<Question> {
     question
 }
 
-/// Retire de la file les questions intitulées `title` et les rend, pour les tests des autres domaines.
-#[cfg(test)]
-pub fn queued_as(title: &str) -> Vec<Question> {
-    let ids: Vec<String> = pill().queue.iter().filter(|question| question.question == title).map(|question| question.id.clone()).collect();
-    ids.iter().filter_map(|id| queued(id)).collect()
-}
-
 /// Le contenu annoncé `id`, pour les tests des autres domaines.
 #[cfg(test)]
 pub fn announced_content(id: &str) -> Option<Question> {
