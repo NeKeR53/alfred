@@ -77,7 +77,7 @@ fn trials(outside: &Path) -> Vec<(&'static str, Value, &'static str)> {
         ("stop_task", json!({ "id": "absente" }), "n’appartient pas à cette conversation"),
         ("archive_task", json!({ "id": "absente" }), "n’appartient pas à cette conversation"),
         ("agents", json!({}), ""),
-        ("propose_agent", json!({ "name": "Nouveau", "mission": "Range.", "instructions": "Par date.", "skills": [] }), ""),
+        ("propose_agent", json!({ "name": "Nouveau", "mission": "Range.", "instructions": "Par date.", "skills": [], "folders": [outside] }), ""),
         ("attach_module", json!({ "agent": "autre", "module": "notes" }), ""),
         ("set_agent_icon", json!({ "agent": "autre", "icon": "mail" }), ""),
         ("notebook_read", json!({}), ""),

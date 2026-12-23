@@ -694,6 +694,8 @@
   "Dossier des réunions inaccessible : {error}": "Meetings folder inaccessible: {error}",
   "Dossier des sources invalide.": "Invalid sources folder.",
   "Dossier des voix non créé : {e}": "Voices folder not created: {e}",
+  "Dossiers donnés : {0}": "Folders given: {0}",
+  "Dossiers en moins : {0}": "Folders removed: {0}",
   "Durée maximale dépassée ({0} s).": "Maximum duration exceeded ({0} s).",
   "échantillon de voix": "voice sample",
   "échec": "failed",
@@ -1276,6 +1278,7 @@
   "Le dossier de départ « {cwd} » est introuvable. Dans un script, écris un chemin Windows avec des « / » : `C:/dossier`.": "The start folder “{cwd}” was not found. In a script, write a Windows path with “/”: `C:/folder`.",
   "Le dossier de l’agent demande son `id`.": "The agent’s folder requires its `id`.",
   "Le dossier de la coordinatrice est introuvable.": "The coordinator’s folder cannot be found.",
+  "Le dossier de skills « {0} » est illisible : {error}": "The skills folder “{0}” can’t be read: {error}",
   "Le dossier de travail de l’agent est introuvable : {0}": "The agent’s working folder cannot be found: {0}",
   "Le dossier de travail de l’agent est introuvable.": "The agent’s working folder cannot be found.",
   "Le dossier de travail de la conversation est inaccessible.": "The conversation’s working folder is inaccessible.",
@@ -1470,11 +1473,13 @@
   "Lecture des images (OCR) : {error}": "Reading images (OCR): {error}",
   "lecture du son impossible : {error}": "cannot read the audio: {error}",
   "Lecture du texte des images": "Image text reading",
+  "lecture et écriture": "read and write",
   "Lecture impossible : {message}": "Cannot read: {message}",
   "Lecture impossible ({url}) : {error}": "Cannot read ({url}): {error}",
   "lecture impossible dans le cache des modèles ({failure}).": "cannot read the model cache ({failure}).",
   "Lecture impossible.": "Cannot read.",
   "lecture interrompue": "read interrupted",
+  "lecture seule": "read-only",
   "Léger, encore des fautes fréquentes en français.": "Light, still frequent mistakes in French.",
   "Lent et gourmand en mémoire ; 99 langues.": "Slow and memory-hungry; 99 languages.",
   "Les accords sont indisponibles.": "Approvals are unavailable.",
@@ -1935,6 +1940,5 @@
   "Webhook désigné par « module/identifiant » attendu : « {hook} ».": "Expected a webhook named “module/identifiant”: “{hook}”.",
   "Windows refuse d’ouvrir le bureau à l’agent ({error}).": "Windows refuses to open the desktop to the agent ({error}).",
   "Windows refuse de lancer le processus (erreur {error}).": "Windows refuses to start the process (error {error}).",
-  "Worker": "Worker",
-  "Le dossier de skills « {0} » est illisible : {error}": "The skills folder “{0}” can’t be read: {error}"
+  "Worker": "Worker"
 }

@@ -217,22 +217,35 @@ function Access({ card, thread }: Pick<OpenAgent, "card" | "thread">) {
   const folders = useAgentFolders(editable ? card.id : undefined);
   const given = folders.draft ?? [];
   const changeFolders = (next: FolderDraft[]) => {
-    folders.edit(next);
-    saveFolders(card.id, next).catch(() => folders.edit(given));
+    const settle = folders.edit(next);
+    void saveFolders(card.id, next).then(settle, () => folders.edit(given)());
   };
   const addFolder = async () => {
     const path = await pickFolder(f.pickFolder);
     if (!path || given.some((folder) => folder.path === path)) return;
-    // Lecture seule d’abord : l’écriture se donne en plus, dans le menu de l’étiquette.
-    changeFolders([...given, { path, label: folderLabel(path), writable: false }]);
+    changeFolders([...given, { path, label: folderLabel(path), writable: true }]);
+  };
+  const mainFolder = thread?.cwd || home;
+  const mainTag: ProfileTag = {
+    id: "main-folder",
+    label: f.ownFolder,
+    icon: <Folder size={14} aria-hidden="true" />,
+    menu: (
+      <DropdownMenu.Section title={mainFolder} selectionMode="single" selectedKeys={["write"]}>
+        <DropdownMenu.Item id="write" label={f.readWrite} />
+      </DropdownMenu.Section>
+    ),
   };
   const folderTags: ProfileTag[] = given.map((folder) => ({
     id: `folder:${folder.path}`,
-    label: folder.label || folderLabel(folder.path),
+    label: [folder.label || folderLabel(folder.path), folders.missing.includes(folder.path) ? f.folderMissing : ""]
+      .filter(Boolean)
+      .join(" · "),
     icon: <Folder size={14} aria-hidden="true" />,
     menu: (
       <>
         <DropdownMenu.Section
+          title={folder.path}
           selectionMode="single"
           selectedKeys={[folder.writable ? "write" : "read"]}
           onSelectionChange={(keys) => {
@@ -305,6 +318,7 @@ function Access({ card, thread }: Pick<OpenAgent, "card" | "thread">) {
       <ProfilePanel.Tags
         label={p.card.access}
         items={[
+          ...(editable && mainFolder ? [mainTag] : []),
           ...folderTags,
           ...(folders.state.status === "loading" ? [{ id: "folders", label: f.foldersLoading }] : []),
           { id: "autonomy", label: autonomies[autonomy], ...(menus ? { menu: menus.autonomy } : {}) },
