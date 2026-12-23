@@ -6,6 +6,7 @@
  *
  * Ce fichier ne contient que des règles pures sur les en-têtes, déjà chargés : aucune lecture de plus.
  */
+import { ALFRED_LOCALES, alfredMessages } from "../../i18n";
 import { ALFRED_AGENT } from "../roster/ids";
 import type { Conversation, ConversationHeader } from "./model";
 import { lastAssistantText, splitReport } from "./model";
@@ -21,6 +22,18 @@ type WorkHeader = Pick<ConversationHeader, "origin" | "parent" | "thread" | "sta
 /** Passage d’une automatisation, dans sa propre conversation. */
 export const isAutomationRun = (header: Pick<ConversationHeader, "origin">) =>
   header.origin?.reference.startsWith("automation:") === true;
+
+/** Nom de l’automatisation d’un passage : son origine le garde, dans la langue du jour où il a tourné. */
+export function automationName(header: Pick<ConversationHeader, "origin">): string | undefined {
+  if (!header.origin || !isAutomationRun(header)) return undefined;
+  const { title } = header.origin;
+  for (const { id } of ALFRED_LOCALES) {
+    const [before = "", after = ""] = alfredMessages(id).automations.conversationOrigin("\n").split("\n");
+    if (title.length > before.length + after.length && title.startsWith(before) && title.endsWith(after))
+      return title.slice(before.length, title.length - after.length);
+  }
+  return undefined;
+}
 
 /** Conversation de fond : ni le fil d’un agent, ni une conversation de page. */
 export const isBackgroundWork = (header: WorkHeader) =>
@@ -101,7 +114,7 @@ export function backgroundNews(headers: readonly ConversationHeader[], agent: st
     .slice(-5)
     .map(
       (header) =>
-        `- ${header.title} : ${header.lastStatus === "done" ? "fait" : "non abouti"}. ${header.preview ?? ""}`,
+        `- ${automationName(header) ?? header.title} : ${header.lastStatus === "done" ? "fait" : "non abouti"}. ${header.preview ?? ""}`,
     )
     .join("\n");
 }

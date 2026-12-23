@@ -6,14 +6,10 @@ import { useT } from "../../i18n";
 import { intlLocale } from "../../i18n/format";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
+import { knownAgents, rosterStore } from "../roster/store";
+import { conversationLabel } from "./agentLabel";
 import { isOwnWork } from "./backgroundWork";
-import {
-  type ConversationNode,
-  conversationLabel,
-  conversationTree,
-  delegatesActive,
-  familyState,
-} from "./conversationTree";
+import { type ConversationNode, conversationTree, delegatesActive, familyState } from "./conversationTree";
 import type { AgentTask } from "./harness";
 import type { Conversation, ConversationHeader } from "./model";
 import { TaskModal } from "./panel/TaskModal";
@@ -165,6 +161,7 @@ export function useConversationTasks(
   const t = useT();
   const stopTask = useAgents((state) => state.stopTask);
   const own = useAgents((state) => (active ? state.runtime[active]?.tasks : undefined));
+  const agents = knownAgents(rosterStore.useStore((state) => state.data));
   // Une mission menée par un autre agent se suit chez lui (AP-115).
   const coordinator = conversations.find((header) => header.id === active);
   const delegates = active
@@ -180,6 +177,7 @@ export function useConversationTasks(
           delegates,
           active,
           (id) => states[delegates.findIndex((header) => header.id === id)] ?? ("idle" as const),
+          agents,
         )
       : []),
   ];
@@ -274,6 +272,7 @@ export function ConversationList({
   const t = useT();
   const open = useAgents((state) => state.open);
   const runtime = useAgents((state) => state.runtime);
+  const agents = knownAgents(rosterStore.useStore((state) => state.data));
   const today = useToday();
   const states = new Map(
     conversations.map((header) => [header.id, rowState(conversationState(header, runtime[header.id]))]),
@@ -284,7 +283,7 @@ export function ConversationList({
   const sorted = [...conversations].sort(compareConversations);
   const attention = sorted.filter(({ id }) => ["attention", "error"].includes(states.get(id) ?? ""));
   const working = sorted.filter(({ id }) => states.get(id) === "working");
-  const tree = conversationTree(sorted, (header) => states.get(header.id) ?? "idle", known);
+  const tree = conversationTree(sorted, (header) => states.get(header.id) ?? "idle", known, agents);
   const expansion = useDelegatesExpansion(tree, activeId);
   const grouped = useGroups(t, tree, groupOf, expansion);
   const byId = new Map(sorted.map((header) => [header.id, header]));
@@ -338,7 +337,7 @@ export function ConversationList({
                   ...(rowActions?.(header) ?? []),
                   {
                     id: "archive",
-                    label: t.agent.archiveNamed(conversationLabel(header)),
+                    label: t.agent.archiveNamed(conversationLabel(header, agents)),
                     icon: <Archive size={14} />,
                     onPress: () => onArchive(header),
                   },

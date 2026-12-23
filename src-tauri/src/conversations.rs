@@ -12,8 +12,12 @@ use crate::app_db;
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::state::AppState;
 
-/// Taille maximale d’une conversation enregistrée : au-delà, l’interface doit alléger le relevé.
-const MAX_CONVERSATION_BYTES: usize = 8 * 1024 * 1024;
+mod archives;
+
+/// Taille maximale d’une conversation enregistrée. Un refus perd ce qui suit : il reste loin de ce qu’on atteint en vrai.
+/// À 8 Mo, un fil de 2 400 échanges n’était plus gardé ; en écrire 17 prend 70 ms. Le fil d’un agent est rangé bien avant
+/// (`archives.rs`).
+const MAX_CONVERSATION_BYTES: usize = 64 * 1024 * 1024;
 const MAX_FILE_BYTES: u64 = 20 * 1024 * 1024;
 
 #[track_caller]
@@ -343,8 +347,16 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             save(&*db(state)?, &id, &space, &text, &header)?;
             Ok(Value::Null)
         }),
+        "conversations.tidy" => crate::blocking::run(|| archives::tidy(state, args)),
         "conversations.delete" => crate::blocking::run(|| {
             let id: String = arg(args, "id")?;
+            let header: Option<String> = db(state)?
+                .query_row("SELECT COALESCE(header, json_remove(data, '$.turns')) FROM conversations WHERE id = ?1", params![id], |row| row.get(0))
+                .optional()?;
+            // D’abord la mémoire : si elle refuse, la suppression se refait en entier.
+            if let Some(header) = header {
+                archives::forget(state, &serde_json::from_str(&header)?)?;
+            }
             {
                 let db = db(state)?;
                 db.execute("DELETE FROM conversations WHERE id = ?1", params![id])?;

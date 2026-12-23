@@ -1823,8 +1823,8 @@ clic. Maquette A choisie. Modifie AP-36 et AP-39. Composants de socle-ui 7.1.1 (
 - **Largeur.** 400 px dans tous les états. Le texte va à la ligne, la pastille grandit vers le haut.
 - **En haut.** Un avatar par agent de l’espace, avec l’icône de son métier. Un anneau tourne : il travaille. Libre, il est
   atténué. La liste vient de `roster.list` ; lente ou en panne, les agents au travail se montrent quand même.
-- **Au clic.** Ses tâches en cours : la demande, l’étape, la durée, « Arrêter » ; « Ouvrir » mène à son fil.
-- **Tâches.** `pill.work` porte le titre (`title`). `quiet` : déjà montrée ailleurs (fil regardé, passage), elle compte
+- **Au clic.** Ses tâches en cours : l’action (AP-121), l’étape, la durée, « Arrêter » ; « Ouvrir » mène à son fil.
+- **Tâches.** `pill.work` porte l’action (`title`) et la demande (`asked`, pour Alfred seul, AP-121). `quiet` : déjà montrée ailleurs (fil regardé, passage), elle compte
   parmi les tâches, sans activité de plus. `alfred agents` donne les mêmes tâches (`doing`) : Alfred répond à « que fait
   Mails ? » sans le déranger.
 - **Déplacement.** Prise hors d’un bouton ou d’un champ, au-delà de 4 px, elle suit la main (`pill.drag`). Sa place se
@@ -3425,6 +3425,73 @@ L’aiguilleur confie donc seul dès le premier jour. « 0 confiée » chez Alex
 **Non mesuré** : le temps de lecture sur un PC Windows sans carte graphique. Les compteurs `slow` et `cold` le diront. Le vrai micro et
 la vraie voix n’ont pas été essayés : la boucle est testée avec un faux micro.
 
+### AP-121. Le nom de l’agent, puis son action ; jamais un titre de conversation
+
+Demande d’Alexandre le 2026-12-23 : « Quand il lance un agent, la notification dans Alfred reprend le titre d’une
+conversation. Il faudrait remplacer ça par le nom de l’agent, avec l’action. »
+
+**Règle.** Le nom de l’agent, puis ce qu’il fait en quelques mots : « Courrier · Relève tes mails ». Une seule source :
+`src/features/agent/agentLabel.ts`.
+
+- **L’action** vient de ce que le cœur sait : titre de la mission ou de la tâche, nom de l’automatisation, sinon activité
+  que l’agent déclare pendant cette demande (`activity_start`). Aucune connue : le nom seul.
+- Jamais le premier message, ni un titre généré, ni le numéro d’une mission sans titre (« Courrier · a3f1 »).
+- **Alfred** : « Alfred ». **Un worker sans fiche** : l’action seule. **Une conversation ordinaire** (page) garde son titre.
+- Même résultat avec Claude Code, Codex et OpenCode.
+
+| Où | Ce qui se dit |
+|---|---|
+| Cloche, notification de l’app et du système : fin, question, accord, erreur | Nom · action, puis ce qui arrive |
+| Compte rendu dans la pastille | Le nom de l’agent, sans titre |
+| Clic sur un agent de la pastille | L’action, puis l’étape |
+| Menu du clic droit, carte d’accord, voix | Le nom, comme avant |
+| Annonce (`alfred notify`) | Le nom, puis le titre écrit par l’agent : c’est la nouvelle |
+| Fil, fenêtre détachée, liste, Réglages, formulaire d’automatisation | Le nom de l’agent du fil |
+| Délégué ou passage, dans le fil ou le suivi | L’action : le nom est déjà dit au-dessus |
+| Erreur d’une automatisation qui vise un fil | Le nom de l’agent |
+
+- **Titres générés.** Un passage répété ou un délégué avait le titre du précédent : un modèle lui en écrivait un à chaque
+  fois. Aucune conversation d’agent n’a plus de titre généré.
+- **La demande** reste au cœur (`Task.asked`) : Alfred la lit par `alfred agents`, la pastille ne la reçoit pas.
+- Un échange d’avant le fil garde son titre dans les listes : c’est la seule façon de le reconnaître. Ses notifications
+  portent le nom de l’agent.
+
+### AP-122. Le fil a un maximum ; le reste va dans des archives
+
+Demande d’Alexandre le 2026-12-23 : « Le fil d’Alfred, il faudrait peut-être le nettoyer au bout d’un moment, peut-être un
+truc max. »
+
+**Règle.** Le fil garde ses échanges des 30 derniers jours, 500 au plus, 3 Mo au plus : le premier plafond atteint compte.
+Le reste va dans des archives du même agent, une par mois. **Rien n’est supprimé.** Même règle pour tous les agents et les
+trois harnais. Une conversation ordinaire ne change pas.
+
+- **Quand.** Une minute après l’ouverture d’Alfred, puis toutes les heures, en arrière-plan (`conversations.tidy`).
+- **Jamais au milieu.** Un tour, une question, un message en attente ou un travail de fond : le fil attend le passage
+  suivant. La session en cours reste toujours dans le fil, même si elle dépasse un plafond.
+- **L’écran ne bouge pas.** Un fil affiché, ici ou dans une fenêtre détachée, garde ses échanges jusqu’à ce qu’on le quitte.
+- **Arrêt brutal.** Le fil et ses archives s’écrivent dans une seule transaction : tout avant, ou tout après. Un échange
+  déjà dans l’archive n’y entre pas deux fois.
+- **Lire.** Menu « … » du fil, « Échanges passés » : la liste des mois. Une archive se lit ; la suite s’écrit dans le fil.
+  L’entrée est absente sans archive. Un mois de plus de 4 Mo continue dans « novembre 2026 (2) ».
+- **Retrouver.** Chaque archive a sa note dans la mémoire (`echanges/<agent>/`), si la mémoire est active pour cet agent :
+  `alfred memory_search` la trouve. Une note oubliée ne revient pas. Une archive supprimée emporte sa note.
+- **Voix continue.** La session du harnais change (6 h, 40 tours ou 150 Ko) au début d’un message, jamais pendant un
+  échange. Le rangement ne touche pas à la session.
+
+**Mesures** (fil inventé, 3,5 Ko par échange, processeur ralenti 4 fois pour l’écran) :
+
+| Échanges | Poids | Préparer l’enregistrement | Écrire | Mémoire |
+|---|---|---|---|---|
+| 100 | 0,3 Mo | 0,5 ms | < 0,1 ms | 4 Mo |
+| 500 | 1,7 Mo | 2 ms | 0,1 ms | 5 Mo |
+| 1 000 | 3,5 Mo | 3,5 ms | 0,5 ms | 6 Mo |
+| 5 000 | 17,5 Mo | 60 ms | 12 ms | 18 Mo |
+
+**Enregistrement refusé.** Le cœur refusait une conversation de plus de 8 Mo (environ 2 400 échanges) : la suite n’était
+plus gardée, et seule la page de la conversation le disait. La limite passe à 64 Mo. Un refus se dit maintenant partout, une
+fois, avec « Réessayer ». Un fil déjà trop lourd s’enregistre, puis se découpe. Un seul échange très lourd reste entier.
+Une conversation ordinaire n’a pas d’archives : elle continue de s’enregistrer, plus lentement avec son poids.
+
 ### AP-124. La grande vue se lit d’un coup d’œil
 
 Alexandre choisit la direction A, « La feuille », le 2026-12-23. Ses mots : « Aujourd’hui, c’est très gros dans l’IHM » ;
@@ -3580,8 +3647,10 @@ Nombre d’agents en 1920 × 1080, avec Démarrer, la recherche, 8 applications 
 80. AP-118 : un dossier de la fiche est déjà un accord.
 81. AP-119 : tout dossier donné est dans la liste, en lecture et écriture.
 82. AP-120 : Laya écoute partout où l’on parle à Alfred.
-83. AP-124 : la grande vue se lit d’un coup d’œil.
-84. AP-126 : Alfred vit dans la barre des tâches de Windows.
+83. AP-121 : le nom de l’agent, puis son action ; jamais un titre de conversation.
+84. AP-122 : le fil a un maximum ; le reste va dans des archives, rien n’est supprimé.
+85. AP-124 : la grande vue se lit d’un coup d’œil.
+86. AP-126 : Alfred vit dans la barre des tâches de Windows.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

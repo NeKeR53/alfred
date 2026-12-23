@@ -26,6 +26,7 @@ import { openSettings } from "../settings/open";
 import { DictationButton } from "../voice/DictationButton";
 import { spokenContext } from "../voice/spokenRequest";
 import { useVoice } from "../voice/store";
+import { useConversationLabel } from "./agentLabel";
 import { appliedAutonomy, chosenAutonomy } from "./autonomy";
 import { blankDraft, type ComposerDraft, hasDraft, useComposerDrafts, useComposerLocked } from "./drafts";
 import {
@@ -534,6 +535,7 @@ export function Composer({
     scopedAgent ? state.data?.agents.find(({ id }) => id === scopedAgent)?.skills.join(",") : undefined,
   );
   const offer = [conversationId, scopedAgent, cardSkills].join("\n");
+  const label = useConversationLabel(conversation) ?? conversation.title;
   const triggers: MentionTrigger[] = TRIGGERS.map(({ char, kind }) => ({
     char,
     label: c.triggers[kind],
@@ -617,7 +619,7 @@ export function Composer({
     <ChatComposer
       key={offer}
       ref={composer}
-      label={c.messageTo(conversation.title)}
+      label={c.messageTo(label)}
       value={live.text}
       references={live.mentions}
       onChange={type}

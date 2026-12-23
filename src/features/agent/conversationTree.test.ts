@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  conversationLabel,
   conversationTree,
   delegatesActive,
   delegatesAlert,
@@ -49,13 +48,6 @@ describe("arbre des conversations", () => {
     expect(nodes[1].delegates).toEqual([]);
   });
 
-  it("sous sa coordinatrice, un délégué perd « · délégué » ; renommé, il garde son titre", () => {
-    expect(conversationLabel({ title: "ventes · délégué", parent: "c" })).toBe("ventes");
-    expect(conversationLabel({ title: "Synthèse des ventes", parent: "c" })).toBe("Synthèse des ventes");
-    // Une conversation ordinaire garde son titre, même s’il finit par ces mots.
-    expect(conversationLabel({ title: "Un agent · délégué" })).toBe("Un agent · délégué");
-  });
-
   it("coordinatrice archivée ou absente : le délégué reste en haut et dit de qui il est le délégué", () => {
     const coordinator = header("ventes-q3", 10, { title: "Ventes Q3", coordinator: true, archived: true });
     const headers = [coordinator, delegate("ventes", "ventes-q3", 11), delegate("orphelin", "disparue", 12)];
@@ -70,7 +62,7 @@ describe("arbre des conversations", () => {
     const nodes = tree([header("c", 1, { coordinator: true }), delegate("d", "c", 2), delegate("e", "d", 3)]);
     expect(nodes.map((node) => node.header.id)).toEqual(["c", "e"]);
     expect(nodes[0].delegates.map((node) => node.header.id)).toEqual(["d"]);
-    expect(nodes[1].delegateOf).toBe("Délégué de d · délégué");
+    expect(nodes[1].delegateOf).toBe("Délégué de d");
   });
 
   it("plus de trois délégués : tous sous la coordinatrice, comptés dans le résumé", () => {

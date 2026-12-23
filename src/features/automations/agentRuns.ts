@@ -157,6 +157,7 @@ async function runInExisting(request: AgentRunRequest, wait: Wait): Promise<Agen
         text: `${automationMarker(request.name)} :\n\n${request.text}`,
         attachments: [],
         contexts: triggerContext(request.context, request.stepData),
+        action: request.name,
       },
       { messageId },
     );

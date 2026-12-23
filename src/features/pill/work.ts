@@ -10,13 +10,15 @@
  * - Rien ne part si rien n’a changé : un flux de réponse modifie le store à chaque fragment, la pastille non.
  */
 import { messages } from "../../i18n";
-import { invoke } from "../../lib/native";
+import { invoke, onNativeEvent } from "../../lib/native";
 import { useShell } from "../../shell/store";
+import { actionOf, isAgentConversation, noteDeclared } from "../agent/agentLabel";
 import { workAgent } from "../agent/backgroundWork";
 import type { PlanStep } from "../agent/harness";
 import { AUTOMATION_TURN, type Conversation, type ConversationRuntime, PILL_TURN, requestTurn } from "../agent/model";
 import { isViewed, useAgents } from "../agent/store";
 import { ALFRED_AGENT, knownAgents, rosterStore } from "../roster/store";
+import { asView } from "./activities";
 
 /** Limites du cœur (`MAX_LABEL`, `MAX_DETAIL`) : plus long, il refuse. */
 const MAX_LABEL = 40;
@@ -53,13 +55,21 @@ export function planStep(plan: readonly PlanStep[]): WorkStep | null {
 /** Titre d’une tâche, au plus (`MAX_TITLE` du cœur). */
 const MAX_TITLE = 120;
 
-/** Ce que l’agent fait là : la tâche confiée, l’automatisation, sinon la demande de l’utilisateur. */
-function taskTitle(conversation: Conversation): string {
-  const asked = conversation.thread
-    ? (requestTurn(conversation.turns)?.user.text ?? "")
-    : (conversation.taskKey ?? conversation.title);
-  const line = asked.trim().split("\n", 1)[0] ?? "";
+const firstLine = (text: string) => {
+  const line = text.trim().split("\n", 1)[0] ?? "";
   return [...line].length > MAX_TITLE ? `${[...line].slice(0, MAX_TITLE - 1).join("")}…` : line;
+};
+
+/**
+ * Ce que l’agent fait là : `title`, montré à la suite de son nom (AP-121) ; `asked`, la demande, jamais montrée : Alfred
+ * la lit pour répondre à « que fait Mails ? » (`alfred agents`).
+ */
+function taskOf(conversation: Conversation, name: string): Pick<WorkPayload, "title" | "asked"> {
+  const title = firstLine(
+    isAgentConversation(conversation) ? (actionOf(conversation, name) ?? "") : conversation.title,
+  );
+  const asked = firstLine(requestTurn(conversation.turns)?.user.text ?? "");
+  return { ...(title ? { title } : {}), ...(asked && asked !== title ? { asked } : {}) };
 }
 
 function agentOf(conversation: Conversation) {
@@ -88,8 +98,10 @@ interface WorkPayload {
   coordinator?: string;
   /** Demande de la pastille : son plan se montre pendant la réflexion. */
   pill?: true;
-  /** Ce qui est demandé, pour la liste des tâches de l’agent. */
+  /** L’action, pour la liste des tâches de l’agent. */
   title?: string;
+  /** La demande qui l’a lancée, pour Alfred seul. */
+  asked?: string;
   /** Déjà montrée ailleurs : une tâche de l’agent, sans activité. */
   quiet?: true;
 }
@@ -145,14 +157,13 @@ function workOf(id: string, conversation: Conversation, state: ConversationRunti
   // Un passage d’automatisation a déjà son activité, tenue par le cœur.
   const quiet = turn?.startsWith(AUTOMATION_TURN) || (!fromPill && isViewed(id) && document.hasFocus());
   const worker = agentOf(conversation);
-  const title = taskTitle(conversation);
   return {
     conversation: id,
     worker,
     step: stepOf(conversation, state, worker.name),
     ...(coordinator ? { coordinator } : {}),
     ...(fromPill ? { pill: true } : {}),
-    ...(title ? { title } : {}),
+    ...taskOf(conversation, worker.name),
     ...(quiet ? { quiet: true } : {}),
   };
 }
@@ -216,8 +227,15 @@ function sync() {
   syncSeen();
 }
 
+/** Le cœur nomme une tâche sans titre par l’activité que l’agent déclare : les notifications la disent aussi. */
+function keepDeclared(payload: unknown) {
+  for (const { tasks = [] } of asView(payload)?.workers ?? [])
+    for (const task of tasks) if (task.title) noteDeclared(task.conversation, task.title, task.startedAt);
+}
+
 /** Suit les conversations de cette fenêtre ; rend de quoi arrêter. */
 export function bindWork() {
+  const stopDeclared = onNativeEvent("pill:activities", keepDeclared);
   const stopAgents = useAgents.subscribe((state, before) => {
     if (state.loaded !== before.loaded || state.runtime !== before.runtime || state.activeId !== before.activeId)
       sync();
@@ -228,6 +246,7 @@ export function bindWork() {
   window.addEventListener("blur", sync);
   sync();
   return () => {
+    stopDeclared();
     stopAgents();
     stopShell();
     window.removeEventListener("focus", sync);
