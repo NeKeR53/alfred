@@ -76,7 +76,7 @@ export const aiModels: typeof reference = {
   moduleNotSaved: "No se ha guardado la elección del módulo",
   modulesTitle: "Por módulo",
   modulesDescription:
-    "Un módulo puede recomendar un modelo: pasa por delante del ajuste de la función. Usted puede sustituirlo. Cada módulo tiene también su página en Ajustes, grupo «Módulos».",
+    "Un módulo puede recomendar un modelo: pasa por delante del ajuste de la función. Usted puede sustituirlo. Cada módulo tiene también su página en Ajustes › Módulos.",
   moduleSettings: "Ajustes del módulo…",
   moduleFeaturesTitle: "Funciones de IA",
   moduleFeaturesEmpty: "Este módulo no usa ninguna función de IA.",
@@ -104,7 +104,7 @@ export const aiModels: typeof reference = {
   secret: {
     anyModel: "todos los modelos",
     refused: (module: string, what: string) =>
-      `El módulo «${module}» es secreto: ${what} Elija un modelo marcado como secreto (Ajustes → Modelos de IA, o los ajustes del módulo).`,
+      `El módulo «${module}» es secreto: ${what} Elija un modelo marcado como secreto (Ajustes › Modelos, o los ajustes del módulo).`,
     addTitle: "Añadir un modelo secreto",
     addDescription: "Los datos de los módulos secretos podrán pasar por él. Los demás modelos siguen siendo públicos.",
     continue: "Continuar",

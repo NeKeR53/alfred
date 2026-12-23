@@ -40,7 +40,7 @@ export const setup: typeof reference = {
     ready: "Ready",
     missingWhat: (model: string) =>
       `The module recommends ${model}, but something is missing to use it. Choose where to run it.`,
-    chooseWhere: "Choose where to run it. You will find this choice in Settings, AI models.",
+    chooseWhere: "Choose where to run it. You will find this choice in Settings › Models.",
     downloadLocal: "Download the model to this computer",
     change: "Change…",
     configure: "Set up…",

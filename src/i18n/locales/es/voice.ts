@@ -62,7 +62,7 @@ export const voice: typeof reference = {
   rateDefault: "La de la voz",
   wordsPerMinute: (rate: number) => `${rate} palabras por minuto`,
   models: "Modelos de la voz",
-  modelsDescription: "El modelo del dictado y la voz de Alfred se eligen en Modelos de IA.",
+  modelsDescription: "El modelo del dictado y la voz de Alfred se eligen en Modelos.",
   chooseModels: "Elegir los modelos…",
   enable: "Activar la voz",
   enableDescription:
@@ -74,7 +74,7 @@ export const voice: typeof reference = {
   languageDescription: "El idioma en el que usted dicta.",
   dictationBlocked: "El dictado está bloqueado: no se abre ningún micrófono.",
   dictationReady: "El dictado está listo: botón de micrófono en la página Agente.",
-  readingDescription: "La voz de Alfred es la de un mayordomo mayor de voz grave. Se elige en Modelos de IA.",
+  readingDescription: "La voz de Alfred es la de un mayordomo mayor de voz grave. Se elige en Modelos.",
   trial: "Prueba",
   stop: "Detener",
   listen: "Escuchar una prueba",

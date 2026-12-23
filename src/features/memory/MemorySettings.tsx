@@ -352,7 +352,7 @@ export function useMemorySections(): SettingsSection[] {
             ? [model.ready ? { label: m.tags.ready, tone: "success" } : { label: m.tags.noWriting, tone: "warning" }]
             : undefined,
           actions: [
-            { id: "edit", label: m.editInAiModels, onPress: () => openSettings("ai-models") },
+            { id: "edit", label: m.editInAiModels, onPress: () => openSettings("modeles:autres") },
             ...(model?.ready ? [{ id: "test", label: m.test, onPress: () => void testModel() }] : []),
           ],
         },

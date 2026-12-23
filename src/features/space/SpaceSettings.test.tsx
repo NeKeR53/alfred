@@ -18,7 +18,6 @@ import type { Commit, Snapshot } from "../../lib/types";
 import { useAppearanceStore } from "../../shell/appearance";
 import { useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { useThemesRubric } from "../settings/rubrics";
 import { type Grant, useAppearanceSections, useHistoryRubric, useSpacesRubric } from "./SpaceSettings";
 import { pressRowAction, renderSections } from "./sections.test-helper";
 
@@ -165,9 +164,8 @@ it("renomme l’espace de travail, montre son dossier, règle l’apparence et r
   const user = userEvent.setup();
   const { unmount } = renderGeneral();
 
-  // La rubrique s’ouvre sur son titre, « Espaces de travail », et son état : l’espace ouvert.
-  expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Espaces de travail");
-  expect(screen.getByText("« Atelier » est ouvert")).toBeInTheDocument();
+  // La rubrique s’ouvre sur son titre, « Espaces de travail ».
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Espaces de travail");
   // L’espace ouvert, marqué ; son chemin ne s’affiche pas : « Afficher dans le Finder » y mène.
   expect(screen.getByText("Atelier")).toBeInTheDocument();
   expect(screen.getByText("Ouvert")).toBeInTheDocument();
@@ -348,14 +346,14 @@ it("un historique vide le dit d’une phrase", async () => {
   expect(await screen.findByText("Aucun changement pour l’instant.")).toBeInTheDocument();
 });
 
-it("sans thème personnel, la rubrique le dit d’une phrase", () => {
+it("sans thème personnel, Apparence le dit d’une phrase", () => {
   useAppearanceStore.setState({ userThemes: [], themesError: undefined });
-  const empty = renderSections(useThemesRubric, "Thèmes personnels");
+  const empty = renderSections(useAppearanceSections, "Apparence");
   expect(screen.getByText("Aucun thème personnel pour l’instant.")).toBeInTheDocument();
   empty.unmount();
 
   useAppearanceStore.setState({ userThemes: undefined, themesError: "Dossier illisible" });
-  renderSections(useThemesRubric, "Thèmes personnels");
+  renderSections(useAppearanceSections, "Apparence");
   expect(screen.getByText("Dossier illisible")).toBeInTheDocument();
   expect(screen.queryByText("Aucun thème personnel pour l’instant.")).toBeNull();
 });

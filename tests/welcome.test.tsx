@@ -6,7 +6,7 @@
 import "./support/dom";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { App } from "../src/App";
 import { useHarnesses } from "../src/features/agent/harness/installed";
 import { closeOnboarding } from "../src/features/setup/Onboarding";
@@ -16,7 +16,12 @@ import { SUGGESTED_MARKETPLACE } from "../src/shell/welcome/ModulesStep";
 import { closeWelcome } from "../src/shell/welcome/store";
 import { FakeBackend } from "./support/fakeBackend";
 import { hoverRow } from "./support/rows";
+import { compileRubrics } from "./support/settings";
 import { findShellNavigation } from "./support/shell";
+
+beforeAll(async () => {
+  await Promise.all([compileRubrics(), import("../src/shell/welcome/Accueil")]);
+}, 60_000);
 
 beforeEach(() => {
   closeWelcome();
@@ -130,7 +135,7 @@ it("marketplace passé : la suggestion est proposée sans être ajoutée, et « 
   expect(backend.commandsCalled()).not.toContain("marketplace.add");
 
   await user.click(screen.getByRole("button", { name: "Continuer" }));
-  expect(screen.getByText("Aucun pour l’instant. Vous en trouverez dans Réglages › Marketplace.")).toBeVisible();
+  expect(screen.getByText("Aucun pour l’instant. Vous en trouverez dans Réglages › Modules.")).toBeVisible();
 });
 
 it("marketplace ajouté : le catalogue s’affiche, les modules cochés sont importés puis configurés", async () => {
@@ -227,15 +232,15 @@ it("le dernier espace fermé : la version courte, créer ou ouvrir, avec les esp
   expect(backend.lastCall("space.open")).toEqual({ path: "/Users/lea/Maison", existing: true });
 });
 
-it("relancé depuis Réglages › Espaces de travail : garder l’espace ouvert, puis revenir à Alfred", async () => {
+it("relancé depuis Réglages › Espaces : garder l’espace ouvert, puis revenir à Alfred", async () => {
   const backend = new FakeBackend().withSpace("/Users/lea/Maison", "Maison", []).install();
   const user = userEvent.setup();
   render(<App />);
   await findShellNavigation();
   await user.click(screen.getByRole("button", { name: "Réglages" }));
   const settings = await screen.findByRole("dialog", { name: "Réglages" });
-  // Les Réglages s’ouvrent sur « Bien démarrer » ; l’accueil se revoit depuis Espaces de travail.
-  await user.click(within(settings).getByRole("button", { name: "Espaces de travail" }));
+  // Les Réglages s’ouvrent sur « Premiers pas » ; l’accueil se revoit depuis Espaces.
+  await user.click(within(settings).getByRole("button", { name: "Espaces" }));
   await user.click(await within(settings).findByRole("button", { name: "Revoir l’accueil" }));
 
   expect(screen.getByRole("heading", { name: "Bonjour, je suis Alfred" })).toBeVisible();

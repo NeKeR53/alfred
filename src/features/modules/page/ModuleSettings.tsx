@@ -32,9 +32,6 @@ import { useModuleCliUsageSection } from "./ModuleCliSection";
 
 const NO_MODULES: ModuleSummary[] = [];
 
-/** Préfixe des entrées de module dans les Réglages : `module:<id>`. */
-export const MODULE_SETTINGS_PREFIX = "module:";
-
 const icon = { size: 16, "aria-hidden": true } as const;
 
 /**

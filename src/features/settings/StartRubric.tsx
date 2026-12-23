@@ -1,6 +1,7 @@
 /**
- * Rubrique « Bien démarrer », en tête des Réglages (socle-ui 3.11, parcours d’étapes, D-677) : les étapes qui font
- * qu’Alfred travaille pour vous, avec leur progression, puis « Ce qui attend un geste » (ex-« À faire »).
+ * Rubrique « Premiers pas », en tête des Réglages (parcours d’étapes de socle-ui, D-677) : les étapes qui font
+ * qu’Alfred travaille pour vous, puis « Ce qui attend un geste ». Leur avancée se lit dans le menu
+ * (`startProgress.ts`) ; quand tout est fait, l’entrée disparaît.
  *
  * Chaque étape se calcule depuis l’état d’Alfred ; aucune n’est supposée. Une étape dont l’état n’est pas encore connu
  * n’apparaît pas ; une lecture en échec reste à faire et le dit.
@@ -21,12 +22,12 @@ import { inTauri, invoke, pickFolder } from "../../lib/native";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import type { RubricView } from "../../shell/types";
 import { useInstalledProviders } from "../agent/harness/installed";
 import { PROVIDER_LABEL } from "../agent/harness/types";
 import { type AiProviders, readProviders } from "../aiModels/api";
 import { useModules } from "../modules/store";
 import { openSettings } from "./open";
+import { rememberStart } from "./startProgress";
 import { todoRows } from "./TodoSettings";
 
 interface BackupSettings {
@@ -61,7 +62,7 @@ function aiDone(s: AlfredMessages["rubrics"]["start"], providers: AiProviders): 
   return host ? s.aiDoneOnline(host) : s.aiDoneLocal;
 }
 
-export function useStartRubric(): RubricView {
+export function useStartRubric(): SettingsSection[] {
   const t = useT();
   const s = t.rubrics.start;
   const snapshot = useShell((state) => state.snapshot);
@@ -108,7 +109,7 @@ export function useStartRubric(): RubricView {
   }, [space]);
 
   const chooseCopyDir = async () => {
-    if (!inTauri) return openSettings("backups");
+    if (!inTauri) return openSettings("sauvegardes");
     const dir = await pickFolder(t.backups.copyDirPick);
     if (!dir) return;
     try {
@@ -124,7 +125,7 @@ export function useStartRubric(): RubricView {
       label: s.space,
       done: Boolean(snapshot),
       description: snapshot ? s.spaceDone(snapshot.name) : s.spaceTodo,
-      action: { label: s.spaceAction, onPress: () => openSettings("spaces") },
+      action: { label: s.spaceAction, onPress: () => openSettings("espaces") },
     },
   ];
   if (installed !== null)
@@ -136,7 +137,7 @@ export function useStartRubric(): RubricView {
         installed.length > 0
           ? s.agentDone(formatList(installed.map((id) => PROVIDER_LABEL[id])), installed.length)
           : s.agentTodo,
-      action: { label: s.agentAction, onPress: () => openSettings("agents") },
+      action: { label: s.agentAction, onPress: () => openSettings("modeles") },
     });
   // Un réglage par défaut lu : l’utilisateur a choisi où tourne l’IA s’il n’est plus « automatique ».
   const fallback = providers?.default;
@@ -148,7 +149,7 @@ export function useStartRubric(): RubricView {
       done: chosen,
       description:
         providers && chosen ? aiDone(s, providers) : errors.ai && !fallback ? s.unreadable(errors.ai) : s.aiTodo,
-      action: { label: s.aiAction, onPress: () => openSettings("ai-models") },
+      action: { label: s.aiAction, onPress: () => openSettings("modeles:autres") },
     });
   }
   if (snapshot) {
@@ -158,7 +159,7 @@ export function useStartRubric(): RubricView {
       label: s.module,
       done: count > 0,
       description: count > 0 ? s.moduleDone(count) : s.moduleTodo,
-      action: { label: s.moduleAction, onPress: () => openSettings("plugins:modules") },
+      action: { label: s.moduleAction, onPress: () => openSettings("modules:decouvrir") },
     });
   }
   const clients = accounts?.clients.clients;
@@ -174,7 +175,7 @@ export function useStartRubric(): RubricView {
           : left === 0
             ? s.accountsDone
             : s.accountsTodo(left),
-      action: { label: s.accountsAction, onPress: () => openSettings("plugins:accounts") },
+      action: { label: s.accountsAction, onPress: () => openSettings("comptes") },
     });
   }
   if (backups || errors.backups)
@@ -216,8 +217,11 @@ export function useStartRubric(): RubricView {
     (backups !== undefined || errors.backups !== undefined) &&
     (accounts !== undefined || accountsFailure !== undefined);
 
-  return {
-    sections: [{ id: "steps", settings: stepRows }, ...waiting],
-    progress: settled ? { done: steps.filter((step) => step.done).length, total: steps.length } : undefined,
-  };
+  const done = steps.filter((step) => step.done).length;
+  const total = steps.length;
+  useEffect(() => {
+    if (settled && space) rememberStart({ space, done, total });
+  }, [settled, space, done, total]);
+
+  return [{ id: "steps", settings: stepRows }, ...waiting];
 }

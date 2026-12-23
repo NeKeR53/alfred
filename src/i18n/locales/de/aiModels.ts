@@ -77,7 +77,7 @@ export const aiModels: typeof reference = {
   moduleNotSaved: "Die Wahl des Moduls wurde nicht gespeichert",
   modulesTitle: "Pro Modul",
   modulesDescription:
-    "Ein Modul kann ein Modell empfehlen: Es hat Vorrang vor der Einstellung der Funktion. Sie können es ersetzen. Jedes Modul hat außerdem eine eigene Seite in den Einstellungen, Gruppe „Module“.",
+    "Ein Modul kann ein Modell empfehlen: Es hat Vorrang vor der Einstellung der Funktion. Sie können es ersetzen. Jedes Modul hat außerdem eine eigene Seite unter Einstellungen › Module.",
   moduleSettings: "Moduleinstellungen…",
   moduleFeaturesTitle: "KI-Funktionen",
   moduleFeaturesEmpty: "Dieses Modul nutzt keine KI-Funktion.",
@@ -105,7 +105,7 @@ export const aiModels: typeof reference = {
   secret: {
     anyModel: "alle Modelle",
     refused: (module: string, what: string) =>
-      `Das Modul „${module}“ ist geheim: ${what} Wählen Sie ein als geheim gekennzeichnetes Modell (Einstellungen → KI-Modelle oder die Einstellungen des Moduls).`,
+      `Das Modul „${module}“ ist geheim: ${what} Wählen Sie ein als geheim gekennzeichnetes Modell (Einstellungen › Modelle oder die Einstellungen des Moduls).`,
     addTitle: "Geheimes Modell hinzufügen",
     addDescription: "Daten geheimer Module dürfen darüber laufen. Die anderen Modelle bleiben öffentlich.",
     continue: "Weiter",

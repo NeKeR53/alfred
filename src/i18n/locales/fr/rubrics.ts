@@ -1,58 +1,50 @@
 /**
- * Rubriques des Réglages (socle-ui 3.11, îlots) : noms des groupes et des rubriques, phrase d’intro, état, et les
- * textes de « Bien démarrer ». Une rubrique = un sujet ; le détail technique va sous « Avancé ».
+ * Rubriques des Réglages : noms des groupes, des rubriques et de leurs onglets, et les textes de « Premiers pas ».
+ * Une rubrique = un sujet ; le détail technique va sous « Avancé ».
  */
 const plural = (count: number, one: string, many: string) => (count > 1 ? many : one);
 
 export const rubrics = {
   groups: {
     you: "Vous",
-    space: "Cet espace de travail",
-    assistant: "Assistant",
-    extensions: "Extensions",
-    advanced: "Avancé",
+    alfred: "Alfred",
+    space: "Cet espace",
+    computer: "Ordinateur",
   },
   labels: {
-    start: "Bien démarrer",
+    start: "Premiers pas",
     appearance: "Apparence",
-    menu: "Menu de gauche",
+    menu: "Menu",
+    voice: "Voix",
     shortcuts: "Raccourcis",
-    voice: "Voix et dictée",
-    background: "Arrière-plan",
-    spaces: "Espaces de travail",
-    backups: "Sauvegardes",
-    transfer: "Exporter et importer",
-    activity: "Activité",
-    agents: "Agent",
-    conversations: "Conversations",
-    aiModels: "Modèles d’IA",
+    agents: "Agents",
+    models: "Modèles",
     memory: "Mémoire",
-    access: "Accès et confidentialité",
+    automations: "Automatisations",
     modules: "Modules",
-    marketplaces: "Marketplaces",
     skills: "Skills",
-    accounts: "Comptes et clés",
-    history: "Historique des réglages",
-    modelSource: "Source des modèles",
-    textEditor: "Éditeur de texte",
-    themes: "Thèmes personnels",
+    accounts: "Comptes",
+    access: "Accès",
+    backups: "Sauvegardes",
+    spaces: "Espaces",
+    system: "Système",
+    workshop: "Atelier",
     profile: "Profil créateur",
-    diagnostic: "Diagnostic",
   },
-  status: {
-    spaceOpen: (name: string) => `« ${name} » est ouvert`,
-    noSpace: "Aucun espace de travail ouvert",
-    backedUpHere: (when: string) => `Dernière sauvegarde : ${when}, sur cet ordinateur seulement`,
-    backedUpTwice: (when: string) => `Dernière sauvegarde : ${when}, avec une copie dans un autre dossier`,
-    noBackup: "Aucune sauvegarde pour l’instant",
-    aiReady: (ready: number, total: number) =>
-      `${ready} ${plural(ready, "fonction prête", "fonctions prêtes")} sur ${total}`,
-    modules: (installed: number, waiting: number) =>
-      waiting > 0
-        ? `${installed} ${plural(installed, "module installé", "modules installés")}, ${waiting} ${plural(waiting, "demande", "demandent")} un geste`
-        : `${installed} ${plural(installed, "module installé", "modules installés")}, tout est prêt`,
-    noModule: "Aucun module installé",
+  tabs: {
+    answer: "Répondre",
+    senses: "Voir, entendre, chercher",
+    installed: "Installés",
+    discover: "Découvrir",
   },
+  /** Nom de la flèche qui quitte les Réglages. */
+  back: "Revenir à Alfred",
+  /** Recherche sans résultat : le texte tapé part à Alfred. */
+  ask: "Demander à Alfred",
+  askFailed: "Question non envoyée",
+  /** Pages qu’un module place dans les Réglages : elles s’ouvrent depuis la page de ce module. */
+  modulePages: "Pages de ce module",
+  openPage: "Ouvrir",
   start: {
     waiting: "Ce qui attend un geste",
     readFailed: "Les modules n’ont pas pu être lus",
@@ -98,6 +90,7 @@ export const rubrics = {
     setting: "Réglage",
     list: (name: string) => `Sauvegardes de l’espace « ${name} »`,
     toDo: "À faire",
+    none: "Aucune sauvegarde pour l’instant",
     copyIn: (folder: string) => `Une copie va aussi dans « ${folder} ».`,
     copyNone: "Aucun dossier choisi. Un disque externe ou un dossier synchronisé vous protège d’une panne.",
   },
@@ -127,6 +120,7 @@ export const rubrics = {
     open: "Ouvrir",
   },
   modules: {
+    waiting: "À voir",
     installed: "Installés",
     discover: "À découvrir dans vos marketplaces",
     discoverEmpty: "Vos marketplaces ne proposent pas d’autre module.",

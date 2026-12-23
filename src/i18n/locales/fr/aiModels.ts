@@ -73,7 +73,7 @@ export const aiModels = {
   moduleNotSaved: "Le choix du module n’a pas été enregistré",
   modulesTitle: "Par module",
   modulesDescription:
-    "Un module peut recommander un modèle : il passe devant le réglage de la fonctionnalité. Vous pouvez le remplacer. Chaque module a aussi sa page dans Réglages, groupe « Modules ».",
+    "Un module peut recommander un modèle : il passe devant le réglage de la fonctionnalité. Vous pouvez le remplacer. Chaque module a aussi sa page dans Réglages › Modules.",
   moduleSettings: "Réglages du module…",
   moduleFeaturesTitle: "Fonctionnalités d’IA",
   moduleFeaturesEmpty: "Ce module n’utilise aucune fonctionnalité d’IA.",
@@ -101,7 +101,7 @@ export const aiModels = {
   secret: {
     anyModel: "tous les modèles",
     refused: (module: string, what: string) =>
-      `Le module « ${module} » est secret : ${what} Choisissez un modèle marqué secret (Réglages → Modèles d’IA, ou les réglages du module).`,
+      `Le module « ${module} » est secret : ${what} Choisissez un modèle marqué secret (Réglages › Modèles, ou les réglages du module).`,
     addTitle: "Ajouter un modèle secret",
     addDescription: "Les données des modules secrets pourront passer par lui. Les autres modèles restent publics.",
     continue: "Continuer",

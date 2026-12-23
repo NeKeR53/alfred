@@ -42,7 +42,7 @@ export const setup = {
     ready: "Prêt",
     missingWhat: (model: string) =>
       `Le module recommande ${model}, mais il manque de quoi l’utiliser. Choisissez où le faire tourner.`,
-    chooseWhere: "Choisissez où le faire tourner. Vous retrouverez ce choix dans Réglages, Modèles d’IA.",
+    chooseWhere: "Choisissez où le faire tourner. Vous retrouverez ce choix dans Réglages › Modèles.",
     downloadLocal: "Télécharger le modèle sur cet ordinateur",
     change: "Changer…",
     configure: "Configurer…",

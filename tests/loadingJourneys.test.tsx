@@ -6,7 +6,7 @@
 import "./support/dom";
 import { act, configure, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import { useHarnesses } from "../src/features/agent/harness";
 import { resetCreatorStatus, useCreatorStatus } from "../src/features/modules/page/creatorStatus";
@@ -20,7 +20,10 @@ import { clearPageMemory } from "../src/shell/pageMemory";
 import { useShell } from "../src/shell/store";
 import { type Call, FakeBackend, type FakeModule } from "./support/fakeBackend";
 import { builtModules } from "./support/fixtures";
+import { compileRubrics } from "./support/settings";
 import { findNavigation } from "./support/shell";
+
+beforeAll(compileRubrics, 60_000);
 
 afterEach(() => {
   source ??= (globalThis.EventSource as unknown as { instances: unknown[] }).instances[0];
@@ -199,10 +202,10 @@ it("tableau de bord du créateur : git, tests et check muets, une ligne par modu
   // Le « … » attend la fin de check : il montre son chargement, et Alfred garde la vérification en cours.
   expect(await screen.findByRole("button", { name: "Plus d'actions Chargement…" })).toBeVisible();
   expect(useCreatorStatus.getState().checks.suivi?.running).toBe(true);
-  // La page répond : Réglages > Extensions > Modules s’ouvre, check toujours en cours.
+  // La page répond : Réglages › Modules s’ouvre, check toujours en cours.
   await user.click(screen.getByRole("button", { name: "Réglages" }));
   await user.click(await screen.findByRole("button", { name: "Modules" }));
-  expect(await screen.findByRole("heading", { level: 2, name: "Modules" })).toBeVisible();
+  expect(await screen.findByRole("heading", { level: 1, name: "Modules" })).toBeVisible();
 });
 
 it("gros volume et rafale : le menu s’affiche, et une rafale continue se relit peu, sans être repoussée", async () => {

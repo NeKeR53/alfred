@@ -171,7 +171,7 @@ export const fr = {
     readyAgent: "Agent",
     none: "Aucun",
     quoted: (name: string) => `« ${name} »`,
-    noModules: "Aucun pour l’instant. Vous en trouverez dans Réglages › Marketplace.",
+    noModules: "Aucun pour l’instant. Vous en trouverez dans Réglages › Modules.",
     modulesImported: (names: string, count: number) => `${names} ${count > 1 ? "sont importés" : "est importé"}.`,
     appearanceSummary: (mode: string, accent: string | null) =>
       `Thème ${mode.toLocaleLowerCase("fr")}${accent ? `, accent ${accent.toLocaleLowerCase("fr")}` : ""}.`,
@@ -316,7 +316,6 @@ export const fr = {
     noAgentDescription:
       "Alfred se construit en parlant à un agent, et un agent tourne dans un harnais. Installez Claude Code, Codex ou OpenCode sur ce poste et connectez-vous-y dans un terminal : il apparaîtra ici.",
     checkInSettings: "Vérifier dans les Réglages",
-    spacePages: "Pages de l’espace de travail",
     conversation: "Conversation",
     navigation: {
       notChanged: "La navigation n’a pas été modifiée",
@@ -458,7 +457,7 @@ export const fr = {
       /** `contracted` : le libellé du cœur précédé de « à », contracté (« au client Jira »). */
       accessTitle: (_label: string, contracted: string) => `Autoriser l’accès ${contracted} ?`,
       accessDescription: (subject: string, label: string) =>
-        `${subject} veut utiliser ${label}. L’accord est mémorisé ; il se retire dans Réglages → Général.`,
+        `${subject} veut utiliser ${label}. L’accord est mémorisé ; il se retire dans Réglages › Accès.`,
       refuse: "Refuser",
       allow: "Autoriser",
     },
@@ -469,7 +468,7 @@ export const fr = {
       notFound: (reference: string) => `La fonction « ${reference} » n’existe pas.`,
       notWritten: (reference: string) => `La fonction « ${reference} » n’est pas encore écrite.`,
       toValidate: (reference: string) =>
-        `La fonction « ${reference} » est un script gardé par l’agent : elle attend votre accord (Réglages → Modules).`,
+        `La fonction « ${reference} » est un script gardé par l’agent : elle attend votre accord (Réglages › Modules).`,
       tooManyCalls: "Trop d’appels de fonctions en cours : une fonction s’appelle peut-être en boucle.",
       noAnswer: (reference: string, seconds: number) => `La fonction « ${reference} » n’a pas répondu en ${seconds} s.`,
       calledBy: (caller: string) => `Appelée par ${caller}`,
@@ -513,7 +512,6 @@ export const fr = {
       backToUser: "Retour au profil Utilisateur",
     },
     /** Groupe des Réglages : modules installés et proposés, marketplaces, skills, comptes et clés. */
-    extensionsGroup: "Extensions",
     tabs: {
       todo: "À faire",
       installed: "Modules installés",
@@ -534,17 +532,20 @@ export const fr = {
     },
     keywords: {
       appearance: [
-        "thème",
-        "langue",
-        "taille du texte",
         "mode sombre",
+        "mode clair",
+        "thème",
+        "police",
+        "couleurs",
         "densité",
         "accent",
-        "ordre du menu",
-        "sections",
-        "onglets",
-        "masquer",
+        "langue",
+        "taille du texte",
       ],
+      menu: ["ordre du menu", "sections", "onglets", "masquer", "renommer"],
+      voice: ["micro", "dictée", "lecture", "notifications", "réunion", "parler", "écouter"],
+      shortcuts: ["raccourci", "clavier", "touche", "dictée", "palette", "pastille", "voix", "réunion", "micro"],
+      agents: ["agent", "autonomie", "autorisations", "permissions", "session", "fiche"],
       aiModels: [
         "modèle",
         "IA",
@@ -563,20 +564,26 @@ export const fr = {
         "source des modèles",
       ],
       memory: ["mémoire", "journal", "souvenir", "consolidation", "synthèse", "oublier", "pause"],
-      shortcuts: ["raccourci", "clavier", "touche", "dictée", "palette", "pastille", "voix", "réunion", "micro"],
-      access: ["accès accordés", "autorisation", "permission", "dossiers du poste", "dossier"],
-      plugins: [
-        "plugins",
+      automations: ["activité", "tâches", "planification", "échec", "webhook"],
+      modules: [
         "extensions",
+        "plugins",
+        "marketplace",
+        "catalogue",
         "installer",
         "désinstaller",
         "mise à jour",
-        "catalogue",
-        "compte",
-        "clé",
-        "skill",
-        "marketplace",
+        "exporter",
+        "importer",
+        "données",
       ],
+      skills: ["savoir-faire", "skill", "installer un skill"],
+      accounts: ["compte", "mot de passe", "clé", "clé API", "coffre", "connexion"],
+      access: ["accès accordés", "autorisation", "permission", "confidentialité", "dossiers du poste"],
+      backups: ["sauvegarde", "copie", "restaurer", "disque externe"],
+      spaces: ["espace de travail", "dossier de travail", "créer", "renommer", "fermer"],
+      system: ["arrière-plan", "démarrage", "session", "fermeture", "créateur", "utilisateur"],
+      workshop: ["éditeur de texte", "diagnostic", "performance", "historique", "git"],
     },
     activity: {
       summary: (fail: number, run: number, ok: number) =>

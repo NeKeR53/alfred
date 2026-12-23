@@ -62,7 +62,7 @@ export function useModuleMemorySection(module: ModuleSummary | undefined): Setti
                 type: "action" as const,
                 label: overview.settings.paused ? t.paused : t.off,
                 description: t.waiting,
-                action: { id: "open-memory", label: t.open, onPress: () => openSettings("memory") },
+                action: { id: "open-memory", label: t.open, onPress: () => openSettings("memoire") },
               },
             ]
           : []),

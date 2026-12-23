@@ -25,7 +25,6 @@ import { onCoreCatchUp } from "../../shell/coreLag";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import type { RubricView } from "../../shell/types";
 import { startWelcome } from "../../shell/welcome/store";
 import { spaceList, useSpaceActions } from "./spaceActions";
 
@@ -318,14 +317,14 @@ const noSpace = (t: AlfredMessages): SettingsSection => ({
   content: <EmptyState title={t.space.noSpace} description={t.space.noSpaceHint} />,
 });
 
-/** Rubrique « Espaces de travail » : la liste, puis fermer l’espace ou revoir l’accueil ; l’état dit l’ouvert. */
-export function useSpacesRubric(): RubricView {
+/** Rubrique « Espaces de travail » : la liste, puis fermer l’espace ou revoir l’accueil. */
+export function useSpacesRubric(): SettingsSection[] {
   const t = useT();
   const snapshot = useShell((state) => state.snapshot);
   const sections = useSpacesSections(snapshot ?? null);
-  if (snapshot === undefined) return { sections: waitingForSpace(t, sections) };
-  if (snapshot === null) return { sections: [noSpace(t)], status: { label: t.rubrics.status.noSpace } };
-  return { sections, status: { label: t.rubrics.status.spaceOpen(snapshot.name), tone: "success" } };
+  if (snapshot === undefined) return waitingForSpace(t, sections);
+  if (snapshot === null) return [noSpace(t)];
+  return sections;
 }
 
 export { useAppearanceSections } from "./AppearanceSettings";

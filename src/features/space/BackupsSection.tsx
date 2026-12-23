@@ -1,14 +1,6 @@
 import { Download, FolderOpen, FolderX, MoreHorizontal, Upload, type X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  Alert,
-  DropdownMenu,
-  type SettingsCategoryStatus,
-  type SettingsSection,
-  Table,
-  type TableColumn,
-  useConfirm,
-} from "socle-ui";
+import { Alert, DropdownMenu, type SettingsSection, Table, type TableColumn, useConfirm } from "socle-ui";
 import { type AlfredMessages, messages, useT } from "../../i18n";
 import { formatNumber, formatDate as formatWith } from "../../i18n/format";
 import { errorMessage } from "../../lib/errors";
@@ -18,7 +10,6 @@ import { onCoreCatchUp } from "../../shell/coreLag";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import type { RubricView } from "../../shell/types";
 import { ModuleExportDialog } from "./ModuleDataDialog";
 
 export interface BackupInfo {
@@ -119,26 +110,11 @@ export function useBackupsData(space: string | undefined): BackupsData {
   return { backups, settings, error, loading, load, setSettings };
 }
 
-/** État de la rubrique Sauvegardes : la dernière copie, et si une copie part dans un autre dossier. */
-export function backupsStatus(
-  t: AlfredMessages,
-  backups: BackupInfo[] | undefined,
-  settings: BackupSettings | undefined,
-): SettingsCategoryStatus | undefined {
-  if (!backups || !settings) return undefined;
-  const last = backups[0];
-  if (!last) return { label: t.rubrics.status.noBackup, tone: "warning" };
-  const when = formatDate(last.createdAt);
-  return settings.copyDir
-    ? { label: t.rubrics.status.backedUpTwice(when), tone: "success" }
-    : { label: t.rubrics.status.backedUpHere(when), tone: "warning" };
-}
-
 /**
  * Rubrique Sauvegardes : le réglage (durée gardée, copie dans un autre dossier), puis la liste des copies de l’espace,
  * avec la restauration de tout l’espace de travail ou d’un module.
  */
-export function useBackupsRubric(snapshot: Snapshot | null): RubricView {
+export function useBackupsSections(snapshot: Snapshot | null): SettingsSection[] {
   const t = useT();
   const { backups, settings, error, loading, load, setSettings } = useBackupsData(snapshot?.path);
   const confirm = useConfirm();
@@ -266,6 +242,7 @@ export function useBackupsRubric(snapshot: Snapshot | null): RubricView {
     ],
   };
 
+  const none = backups?.length === 0 && !error;
   const list: SettingsSection = {
     id: "backups",
     title: snapshot ? t.rubrics.backups.list(snapshot.name) : t.backups.title,
@@ -273,7 +250,8 @@ export function useBackupsRubric(snapshot: Snapshot | null): RubricView {
       { id: "create", label: t.backups.now, primary: true, onPress: backupNow },
       { id: "reload", label: t.backups.reload, kind: "refresh", onPress: load },
     ],
-    content: (
+    emptyMessage: none ? t.rubrics.backups.none : undefined,
+    content: none ? undefined : (
       <>
         {error ? (
           <Alert announce tone="danger" title={t.backups.unreadable}>
@@ -314,7 +292,7 @@ export function useBackupsRubric(snapshot: Snapshot | null): RubricView {
     ),
   };
 
-  return { sections: [setting, list], status: backupsStatus(t, backups, settings) };
+  return [setting, list];
 }
 
 /** Dernier dossier d’un chemin : le nom que l’on reconnaît, sans le chemin complet. */

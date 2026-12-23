@@ -123,7 +123,7 @@ export function ConversationOptions({ conversation, responding }: { conversation
         launched={conversation.launched}
         cwd={conversation.cwd || spaceDir}
         disabled={locked}
-        onChooseShown={() => openSettings("agents")}
+        onChooseShown={() => openSettings("modeles")}
         onChange={(choice) => {
           // Page agent d’un module : ce choix vaut aussi pour ses conversations suivantes.
           if (conversation.origin?.agent) rememberPageChoice(conversation.origin.reference, choice);

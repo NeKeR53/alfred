@@ -80,16 +80,14 @@ export function App() {
   // L’entrée Agent n’apparaît qu’une fois la vérification faite, et seulement si un agent est installé.
   const agentAvailable = installed === null ? null : installed.length > 0;
 
-  // Les mises à jour de modules disponibles se lisent sur l’onglet, sans ouvrir les Réglages.
-  const updates = useModuleUpdates();
+  // Les données des modules se lisent dès l’ouverture : le menu des Réglages dit ce qui attend, sans rien relire.
+  useModuleUpdates();
   const agentZone = useAgentZone();
   const agentTitle = useAgentTitle();
   const agentDetailOpen = useAgentDetailOpen();
   const agentDetailTabs = useAgentDetailTabs();
   const t = useT();
-  const tabs = buildSettingsTabs(t).map((tab) =>
-    tab.id === "plugins:modules" && updates > 0 ? { ...tab, count: updates } : tab,
-  );
+  const tabs = buildSettingsTabs(t);
   const screen = startScreen({ started, welcoming, snapshotOpen: snapshot !== null, firstRun });
   // Raccourci et moniteur de la fenêtre principale seulement, une fois l’espace ouvert (ni accueil, ni fenêtre
   // détachée). Des hooks, pas des composants hôtes vides : rien de plus n’est monté sur chaque page.

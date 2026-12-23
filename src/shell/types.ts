@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from "react";
-import type { Hue, SettingsCategoryStatus, SettingsSection } from "socle-ui";
+import type { Action, Hue, SettingsMainSwitch, SettingsSearchEntry, SettingsSection } from "socle-ui";
 import type { ResolvedPage } from "../lib/types";
 
 /** Affiche une conversation d’agent dans le panneau de droite ; `close` rend la place au panneau de la page. */
@@ -17,46 +17,59 @@ export interface AgentPageRenderer {
  */
 export type PageToolsRenderer = (page: ResolvedPage, container: RefObject<HTMLDivElement | null>) => ReactNode;
 
+/** Ce qu’une rubrique des Réglages montre. Un simple tableau de sections suffit le plus souvent. */
+export interface RubricView {
+  sections: SettingsSection[];
+  /** Rubrique pleine (socle-ui, D-644) : une liste sur toute la hauteur, à la place des sections. */
+  content?: ReactNode;
+  /** Boutons de la rubrique, dans la barre du haut (D-825). */
+  actions?: Action[];
+  /** Interrupteur de toute la rubrique, au bout de la barre du haut (D-825). */
+  mainSwitch?: SettingsMainSwitch;
+}
+
 /**
- * Rubrique intégrée des Réglages, dessinée par `SettingsPage` de Socle. Elle décrit ses sections par des données
- * (`useSections`, un crochet React appelé seulement quand la rubrique est ouverte). `render` reste le repli : son
- * contenu devient le contenu libre d’une section unique.
+ * Crochet React d’une rubrique, d’un onglet ou de la page d’un module : seul celui de la vue ouverte tourne. Il
+ * reçoit le module de la page, et `""` ailleurs.
+ */
+export type RubricHook = (module: string) => RubricView | SettingsSection[];
+
+/**
+ * Charge le crochet à l’ouverture de la vue (`import()`) : le code d’une rubrique fermée n’est ni chargé ni monté. Une
+ * fonction écrite une fois, hors des composants : elle identifie la vue déjà chargée.
+ */
+export type RubricLoader = () => Promise<RubricHook>;
+
+/** Onglet d’une rubrique, dans la barre du haut. Le premier s’ouvre avec la rubrique. */
+export interface RubricTab {
+  id: string;
+  label: string;
+  load: RubricLoader;
+}
+
+/**
+ * Rubrique intégrée des Réglages, dessinée par `SettingsPage` de Socle. Le menu et la recherche lisent cette
+ * description : aucune commande, aucune rubrique montée.
  */
 export interface BuiltInTab {
   id: string;
   label: string;
-  /** Sections de la rubrique (`SettingsSection` de socle-ui) : lignes de réglage, actions, contenu libre. */
-  useSections?: () => SettingsSection[];
-  /** Repli : contenu libre de la rubrique, en une seule section. */
-  render?: () => ReactNode;
-  /** Rubrique pleine (socle-ui, D-644) : une liste et sa fiche sur toute la rubrique, à la place des sections. */
-  content?: () => ReactNode;
-  /** Mots de plus pour la recherche des Réglages (D-202). */
-  keywords?: string[];
-  /** Réglages : icône de l’entrée dans la navigation, 16 px. */
+  /** Icône de l’entrée du menu, 16 px. */
   icon?: ReactNode;
-  /** Réglages : groupe de l’entrée ; un trait sépare deux groupes. */
+  /** Groupe de l’entrée dans le menu. */
   group?: string;
-  /** Réglages : titre affiché au-dessus du groupe, porté par sa première entrée (« Espace de travail », « Alfred »). */
+  /** Titre du groupe, porté par sa première entrée. */
   groupTitle?: string;
-  /** Réglages : compteur gris de l’entrée du menu, jamais dans l’en-tête (socle-ui, D-680). */
-  count?: number;
-  /** Réglages : teinte de la tuile de l’en-tête (socle-ui, D-675, D-676). Le menu ne change pas. */
-  hue?: Hue;
-  /** Réglages : la phrase sous le titre de la rubrique (D-675). */
-  intro?: string;
-  /**
-   * Rubrique décrite avec son état : ses sections, et ce qui marche ou manque (`status`) ou la progression d’un
-   * parcours (`progress`), sous l’intro (D-675, D-677). À la place de `useSections`.
-   */
-  useRubric?: () => RubricView;
-}
-
-/** Ce qu’une rubrique des Réglages montre : ses sections, et son état ou sa progression. */
-export interface RubricView {
-  sections: SettingsSection[];
-  status?: SettingsCategoryStatus;
-  progress?: { done: number; total: number };
+  /** Vue de la rubrique sans onglets. */
+  load?: RubricLoader;
+  /** Onglets de la rubrique, deux au moins, à la place de `load`. */
+  tabs?: RubricTab[];
+  /** Mots de plus pour trouver la rubrique (D-202). */
+  keywords?: string[];
+  /** Réglages que la recherche trouve sans ouvrir la rubrique (D-826). */
+  searchEntries?: SettingsSearchEntry[];
+  /** Rubrique du profil créateur seulement. */
+  creatorOnly?: boolean;
 }
 
 /**

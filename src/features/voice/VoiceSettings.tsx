@@ -243,7 +243,7 @@ export function useVoiceSections(): SettingsSection[] {
     type: "item",
     label: v.models,
     description: v.modelsDescription,
-    actions: [{ id: "open", label: v.chooseModels, onPress: () => openSettings("ai-models") }],
+    actions: [{ id: "open", label: v.chooseModels, onPress: () => openSettings("modeles:autres") }],
   };
 
   return [

@@ -83,7 +83,7 @@ export const memory = {
     "Une fois par jour, au démarrage puis toutes les heures, je range les journées passées : synthèses, décisions, actions et fiches des personnes et des projets.",
   model: "Modèle du rangement",
   modelReloadFailed: (error: string) => `Le réglage n’a pas pu être relu : ${error}`,
-  editInAiModels: "Modifier dans Modèles d’IA…",
+  editInAiModels: "Modifier dans Modèles…",
   test: "Tester",
   files: {
     title: "Mémoire",

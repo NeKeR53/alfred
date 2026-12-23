@@ -1,12 +1,20 @@
 import { SETTINGS_SECTION } from "../../shell/navigationLayout";
 import { useShell } from "../../shell/store";
 import { openActivity } from "../activity/open";
-import { openModules } from "../modules/page/open";
 
 /**
- * Anciennes rubriques des Réglages, devenues la page Activité : un lien qui y menait ouvre Activité, sur le Suivi ou
- * sur l’Historique.
+ * Adresse d’une vue des Réglages, gardée dans `activeTab` :
+ * - `voix` : une rubrique, sur son premier onglet ;
+ * - `modeles:autres` : un onglet d’une rubrique ;
+ * - `module:<id>` : la page d’un module, dans « Modules » ;
+ * - `<module>/<page>` : une page de module placée dans les Réglages, ouverte depuis la page de ce module.
  */
+export const MODULE_SETTINGS_PREFIX = "module:";
+/** La rubrique qui tient la page de chaque module. */
+export const MODULES_RUBRIC = "modules";
+export const START_RUBRIC = "premiers";
+
+/** Anciens liens vers les Réglages, devenus la page Activité : Suivi ou Historique. */
 const MOVED_TO_ACTIVITY: Record<string, "track" | "history"> = {
   automations: "track",
   scripts: "track",
@@ -14,32 +22,50 @@ const MOVED_TO_ACTIVITY: Record<string, "track" | "history"> = {
   journal: "history",
 };
 
-/**
- * Rubriques renommées par la refonte en îlots (socle-ui 3.11) : « À faire » est devenu « Bien démarrer », « Général »
- * s’est éclaté et ses espaces de travail ont leur rubrique ; « modules » était l’ancien identifiant de Modules.
- */
-const RENAMED: Record<string, string> = { todo: "start", space: "spaces", modules: "plugins:modules" };
+/** Anciennes rubriques (25 lignes, plus une par module) et la vue qui a pris leur place. Un ancien lien reste valable. */
+const RENAMED: Record<string, string> = {
+  todo: START_RUBRIC,
+  start: START_RUBRIC,
+  appearance: "apparence",
+  themes: "apparence",
+  shortcuts: "raccourcis",
+  voice: "voix",
+  background: "systeme",
+  profile: "systeme",
+  conversations: "modeles",
+  "ai-models": "modeles:autres",
+  "model-source": "modeles:autres",
+  memory: "memoire",
+  activity: "autos",
+  access: "acces",
+  transfer: MODULES_RUBRIC,
+  "plugins:modules": MODULES_RUBRIC,
+  "plugins:catalog": `${MODULES_RUBRIC}:decouvrir`,
+  "plugins:skills": "skills",
+  "plugins:accounts": "comptes",
+  backups: "sauvegardes",
+  space: "espaces",
+  spaces: "espaces",
+  history: "atelier",
+  "text-editor": "atelier",
+  diagnostic: "atelier",
+};
 
-/** Identifiant actuel d’une rubrique, depuis un ancien lien. */
+/** Adresse actuelle d’une vue, depuis un ancien lien. */
 export function currentSettingsTab(tab: string): string {
   return RENAMED[tab] ?? tab;
 }
 
-/** Ouvre les Réglages sur une rubrique. */
+/** Ouvre les Réglages sur une vue. */
 export function openSettings(tab: string) {
   const moved = MOVED_TO_ACTIVITY[tab];
   if (moved) return openActivity({ tab: moved });
   const shell = useShell.getState();
-  shell.setView({ kind: "settings" });
+  if (shell.view.kind !== "settings") shell.setView({ kind: "settings" });
   shell.setActiveTab(SETTINGS_SECTION, currentSettingsTab(tab));
 }
 
-/** Ouvre la page d’un module dans les Réglages (groupe « Modules ») : tous ses réglages au même endroit. */
+/** Ouvre la page d’un module dans les Réglages : tous ses réglages au même endroit. */
 export function openModuleSettings(module: string) {
-  openSettings(`module:${module}`);
-}
-
-/** Ouvre les marketplaces branchés (sources de modules et de skills) : onglet Marketplaces de la page Plugins. */
-export function openMarketplaces() {
-  openModules({ tab: "catalog" });
+  openSettings(`${MODULE_SETTINGS_PREFIX}${module}`);
 }

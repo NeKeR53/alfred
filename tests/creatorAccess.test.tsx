@@ -5,13 +5,16 @@
 import "./support/dom";
 import { act, configure, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import { type CreatorAccess, canWriteTo } from "../src/shell/creatorAccess";
 import { isCreator, useShell } from "../src/shell/store";
 import { FakeBackend } from "./support/fakeBackend";
 import { builtModules } from "./support/fixtures";
+import { compileRubrics } from "./support/settings";
 import { findNavigation } from "./support/shell";
+
+beforeAll(compileRubrics, 60_000);
 
 const refused: CreatorAccess = { allowed: false, reason: "refused", marketplaces: { equipe: "refused" } };
 const unreachable: CreatorAccess = { allowed: false, reason: "unreachable", marketplaces: { equipe: "unreachable" } };
@@ -44,7 +47,7 @@ async function open(access: CreatorAccess, profile: "user" | "creator") {
 async function openProfile(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("button", { name: "Réglages" }));
   const settings = await screen.findByRole("dialog", { name: "Réglages" });
-  await user.click(within(settings).getByRole("button", { name: "Profil créateur" }));
+  await user.click(within(settings).getByRole("button", { name: "Système" }));
   return { settings, creator: await within(settings).findByRole("radio", { name: /Créateur/ }) };
 }
 

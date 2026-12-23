@@ -1,7 +1,6 @@
 /**
  * Pour les tests des rubriques des Réglages : rend les sections d’un crochet `useXxxSections()` (ou la vue d’un
- * crochet `useXxxRubric()`, avec son état et sa progression) dans `SettingsPage`,
- * sous le `SocleProvider` que `tests/setup.ts` pose autour de chaque rendu.
+ * crochet `useXxxRubric()`, avec ses boutons et son interrupteur) dans `SettingsPage`, sous le `SocleProvider` que `tests/setup.ts` pose autour de chaque rendu.
  */
 import { render } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -20,11 +19,7 @@ export function renderSections(
   // biome-ignore lint/correctness/noComponentHookFactories: hôte de test, créé une fois par rendu pour le crochet donné.
   function Host() {
     const described = useSections();
-    const {
-      sections: all,
-      status,
-      progress,
-    }: RubricView = Array.isArray(described) ? { sections: described } : described;
+    const { sections: all, ...view }: RubricView = Array.isArray(described) ? { sections: described } : described;
     const sections = fold ? all : all.map((section) => ({ ...section, advanced: false }));
     return (
       <SettingsPage
@@ -37,8 +32,7 @@ export function renderSections(
                 label,
                 icon: <span />,
                 sections,
-                ...(status ? { status } : {}),
-                ...(progress ? { progress } : {}),
+                ...view,
               },
             ],
           },

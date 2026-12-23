@@ -1,8 +1,7 @@
 /**
- * Réglages > Extensions : Modules liste les modules installés, avec leur état et leurs gestes (reprendre, lancer la
- * configuration, réglages, désinstaller), puis ceux à découvrir, à installer d’un clic (îlots, socle-ui 3.11) ; Marketplaces liste les marketplaces, et leurs modules s’installent de même dans
- * leur fenêtre ; Skills liste les skills et ce que les
- * marketplaces de skills proposent. Un marketplace injoignable laisse les listes afficher ce qui est installé.
+ * Réglages › Modules : Installés liste les modules installés, avec leur état et leurs gestes (reprendre, lancer la
+ * configuration, réglages, désinstaller) ; Découvrir, ceux à installer d’un clic, puis les marketplaces, dont les modules
+ * s’installent de même dans leur fenêtre. Skills liste les skills et ce que les marketplaces de skills proposent. Un marketplace injoignable laisse les listes afficher ce qui est installé.
  */
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -19,10 +18,11 @@ vi.hoisted(() => {
   })) as unknown as typeof window.matchMedia;
 });
 
-import { SettingsPage, SocleProvider } from "socle-ui";
+import { SettingsPage, type SettingsSection, SocleProvider } from "socle-ui";
 import { invoke, onNativeEvent } from "../../../lib/native";
 import { SETTINGS_SECTION } from "../../../shell/navigationLayout";
 import { useShell } from "../../../shell/store";
+import { useDiscoverSections, useInstalledSections } from "../../settings/rubrics/modules";
 import { InstallPanel, useInstall } from "../../setup/install";
 import { useOnboarding } from "../../setup/Onboarding";
 import { useApm } from "../../skills/apm";
@@ -30,8 +30,6 @@ import { type SkillsList, useSkills } from "../../skills/store";
 import { pressRowAction } from "../../space/sections.test-helper";
 import { type UpdatePolicies, usePolicies } from "../../updates/policy";
 import { useModules } from "../store";
-import { useCatalogSections } from "./CatalogTab";
-import { useModulesRubric } from "./ModulesRubric";
 import { closeModule, useModulesDetail, useModulesPage } from "./open";
 import { PluginsRubric } from "./PluginsSettings";
 import { useSkillsTab } from "./SkillsTab";
@@ -65,44 +63,41 @@ function Tab({ use }: { use: () => { main: ReactNode; detail: ReactNode } }) {
   );
 }
 
-/** La rubrique Marketplaces, à sections, dans un gabarit de Réglages. */
-function Marketplaces() {
-  const sections = useCatalogSections();
+/** La rubrique Modules, avec ses deux onglets ; l’onglet ouvert suit `useModulesPage.tab`, comme dans les Réglages. */
+function ModulesRubric({ tab, sections }: { tab: "modules" | "catalog"; sections: SettingsSection[] }) {
   return (
     <SettingsPage
       groups={[
         {
-          id: "extensions",
-          categories: [{ id: "plugins:catalog", label: "Marketplaces", icon: null, sections }],
-        },
-      ]}
-    />
-  );
-}
-
-/** La rubrique Modules, à sections, avec son état. */
-function Modules() {
-  const { sections, status } = useModulesRubric();
-  return (
-    <SettingsPage
-      groups={[
-        {
-          id: "extensions",
+          id: "space",
           categories: [
-            { id: "plugins:modules", label: "Modules", icon: null, sections, ...(status ? { status } : {}) },
+            {
+              id: "modules",
+              label: "Modules",
+              icon: null,
+              tabs: [
+                { id: "modules", label: "Installés" },
+                { id: "catalog", label: "Découvrir" },
+              ],
+              activeTab: tab,
+              onTabChange: (next) => useModulesPage.setState({ tab: next as "modules" | "catalog" }),
+              sections,
+            },
           ],
         },
       ]}
     />
   );
 }
+const Installed = () => <ModulesRubric tab="modules" sections={useInstalledSections()} />;
+const Discover = () => <ModulesRubric tab="catalog" sections={useDiscoverSections()} />;
 
-/** Réglages > Extensions comme les Réglages le montent : la rubrique ouverte (`useModulesPage.tab`). */
+/** Modules, Skills et Comptes comme les Réglages les montent : la vue ouverte (`useModulesPage.tab`). */
 function Extensions() {
   const tab = useModulesPage((state) => state.tab);
   if (tab === "dashboard") return null;
-  if (tab === "modules") return <Modules />;
-  return tab === "catalog" ? <Marketplaces /> : <PluginsRubric tab={tab} />;
+  if (tab === "modules") return <Installed />;
+  return tab === "catalog" ? <Discover /> : <PluginsRubric tab={tab} />;
 }
 
 /** Les Extensions, avec le panneau d’installation que l’app monte à côté de l’onboarding. */
@@ -242,7 +237,12 @@ const gridRows = (name: RegExp) =>
     .map((row) => row.textContent ?? "");
 
 const installedList = () => screen.findByRole("region", { name: "Installés" });
-const discoverList = () => screen.findByRole("region", { name: "À découvrir dans vos marketplaces" });
+/** Onglet Découvrir, ouvert par son nom s’il ne l’est pas. */
+const discoverList = async () => {
+  const tab = await screen.findByRole("tab", { name: "Découvrir" });
+  if (tab.getAttribute("aria-selected") !== "true") await userEvent.setup().click(tab);
+  return screen.findByRole("region", { name: "À découvrir dans vos marketplaces" });
+};
 
 it("Modules : les installés avec leur état, puis ceux à découvrir ; un clic installe", async () => {
   const user = userEvent.setup();
@@ -251,7 +251,6 @@ it("Modules : les installés avec leur état, puis ceux à découvrir ; un clic 
   expect(within(installed).getByText("Factures PDF")).toBeInTheDocument();
   expect(within(installed).getByText("version 1.0.0 · marketplace Équipe")).toBeInTheDocument();
   expect(within(installed).getByText("À jour")).toBeInTheDocument();
-  expect(screen.getByText("1 module installé, tout est prêt")).toBeInTheDocument();
   const discover = await discoverList();
   expect(await within(discover).findByText("Bonjour")).toBeInTheDocument();
   expect(within(discover).getByText("Salue")).toBeInTheDocument();
@@ -277,7 +276,6 @@ it("Modules : un réglage à finir se signale, et son bouton le reprend", async 
   showExtensions();
   const installed = await installedList();
   expect(within(installed).getByText("2 étapes à finir")).toBeInTheDocument();
-  expect(screen.getByText("1 module installé, 1 demande un geste")).toBeInTheDocument();
   await user.click(within(installed).getByRole("button", { name: "Reprendre le réglage" }));
   expect(useOnboarding.getState()).toMatchObject({ module: "factures", start: "resume" });
 });
@@ -389,7 +387,6 @@ it("le catalogue ne répond jamais : Modules et Marketplaces s’affichent quand
   const discover = await discoverList();
   expect(within(discover).getByRole("status", { name: "Chargement des réglages" })).toBeInTheDocument();
   expect(within(discover).queryByText("Vos marketplaces ne proposent pas d’autre module.")).toBeNull();
-  act(() => useModulesPage.setState({ tab: "catalog" }));
   expect(await screen.findByRole("heading", { name: "Marketplaces de modules" }, { timeout: 5000 })).toBeVisible();
   expect(screen.getByRole("heading", { name: "Marketplaces de skills" })).toBeVisible();
 });
@@ -401,8 +398,12 @@ it("Marketplaces : modules puis skills, une section chacune ; ni adresse ni fen�
   expect(gridRows(/^Marketplaces de modules/)).toEqual([expect.stringMatching(/Équipe.*2 modules/)]);
   await screen.findByRole("grid", { name: "Marketplaces de skills" });
   expect(gridRows(/^Marketplaces de skills/)).toEqual([expect.stringMatching(/outils.*2 skills/)]);
-  const [modules, skills] = screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent);
-  expect([modules, skills]).toEqual(["Marketplaces de modules", "Marketplaces de skills"]);
+  // Ce qu’ils proposent d’abord, puis d’où cela vient.
+  expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([
+    "À découvrir dans vos marketplaces",
+    "Marketplaces de modules",
+    "Marketplaces de skills",
+  ]);
   expect(screen.queryByText("https://git.example/equipe.git")).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
 });

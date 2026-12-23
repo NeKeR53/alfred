@@ -151,7 +151,7 @@ export const agent: typeof reference = {
   page: {
     notArchived: "Conversación no archivada",
     archived: "Conversación archivada",
-    archivedDescription: (title: string) => `${title} · la encontrará en Ajustes, pestaña Agente.`,
+    archivedDescription: (title: string) => `${title} · la encontrará en Ajustes › Agentes.`,
     editorFailed: "No se pudo abrir en el editor",
     openInEditor: "Abrir la carpeta en el editor",
     openInExplorer: "Abrir la carpeta en el explorador",

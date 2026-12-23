@@ -425,7 +425,7 @@ Composer ces composants dans une `Page`, une `PageSection`, une `PageGrid`, une 
 
 <!-- socle-ui:catalogue:début : généré par scripts/gen-design-components.mjs depuis node_modules/socle-ui/ai/AI.md ; ne pas modifier à la main -->
 
-### Catalogue de socle-ui 8.1.0
+### Catalogue de socle-ui 9.2.1
 
 Tous les composants, motifs et gabarits de la version installée, avec leur rôle. `alfred guide <Composant>` donne sa fiche : options, types, exemple. Ce qu’il exclut et son contenu : `docs/alfred/socle/specs/<Composant>.md`.
 
@@ -455,6 +455,7 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 - `MessageActions` : Barre d'actions d'un `ChatMessage` : Copier par défaut, puis Citer, Relancer, Repartir d'ici, Modifier, Envoyer maintenant et Retirer si l'app les fournit.
 - `Checkbox` : `Checkbox` : une valeur oui/non qui fait partie d'un formulaire qu'on envoie, ou une acceptation (« J'ai lu les conditions »).
 - `ChoicePrompt` : Posé sur la saisie quand l'agent attend une réponse : une question ou une autorisation.
+- `ChoiceTiles` : Un choix parmi quelques tuiles dessinées : le dessin dit ce qui change, le nom dit le reste.
 - `Code` : Texte à chasse fixe : identifiant, chemin, commande, valeur technique (`Code`), ou extrait sur plusieurs lignes (`Code block`).
 - `CodeField` : `CodeField` saisit un code à usage unique de 4 à 8 caractères : code reçu par SMS ou par e-mail, code d'une application d'authentification.
 - `ColorPicker` : `ColorPicker` choisit une couleur dans un nuancier prédéfini : la couleur d'une étiquette, d'un projet, d'une catégorie d'agenda.
@@ -482,7 +483,11 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 - `IconPicker` : `IconPicker` choisit une icône dans une grille de vignettes ; `HuePicker` choisit une teinte d'identité (`--hue-*`).
 - `ImageThumbnail` : Montrer une image qu'on consulte (envoyée, citée, produite, capturée) en vignette ; un clic l'affiche en grand, seule.
 - `InlineEdit` : Texte modifiable sur place : le titre d'un élément, une valeur du panneau de détail (layout-rules : « propriétés modifiables sur place »), le nom d'une liste ou d'une vue.
+- `KeyForm` : Donner la clé d'un service là où elle manque : un champ, un bouton qui l'essaie et la garde.
+- `Keyboard` : Un clavier dessiné : on voit les touches déjà prises, et celles d'un raccourci.
+- `LevelScale` : Une échelle de niveaux nommés, du plus bas au plus haut, en barres qui montent : combien, avant de lire le mot.
 - `Link` : Lien dans un texte, une cellule ou une ligne de détail : aller vers une page, un document, une adresse externe ; ou action secondaire dans une phrase (sans `href`).
+- `LinkChain` : Ce qui passe d'un point à un autre : un micro vers une réunion, un ordinateur vers un disque.
 - `List` : Liste d'éléments qui se lisent un par un : un titre, un sous-titre, une méta.
 - `LogViewer` : Journal en lignes horodatées : build, conteneur, tâche planifiée, service.
 - `Mark` : Surligner, dans un texte, un passage repris d'une source : une date tirée d'un compte rendu, une phrase reprise d'un ticket, dans un contenu préparé par un agent.
@@ -493,6 +498,7 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 - `NumberField` : Champ de saisie d'un nombre : une quantité, un prix, un pourcentage, une durée en heures.
 - `OffscreenStage` : Rendre des vues à une taille fixe pour les capturer ou les mesurer, sans qu'elles se voient ni se focalisent.
 - `Pagination` : `Pagination` permet d'aller d'une page de résultats à une autre : précédent, numéros, suivant.
+- `PauseScale` : Le silence qu'on attend avant d'agir, en secondes.
 - `PlanTracker` : Plan de l'agent, posé sur la saisie : l'étape en cours sur une ligne ; tout le plan au survol.
 - `Popover` : Volet flottant ouvert depuis un bouton, sans voile : un contenu court et riche (texte, quelques champs, liste courte) sans quitter la page.
 - `ProgressBar` : Montrer l'avancement d'une tâche (import, envoi) ou la part utilisée d'un quota.
@@ -507,6 +513,7 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 - `Skeleton` : Réserver la place d'un contenu en cours de chargement, avec des formes qui annoncent sa disposition.
 - `Slider` : `Slider` règle une valeur approximative dans une étendue : un seuil d'alerte, un volume, une opacité, une fourchette de prix.
 - `SortableList` : Des lignes au contenu libre (titre, champs, menu) que l'utilisateur range lui-même : les pages d'un module, les onglets d'une page.
+- `SoundWave` : L'onde d'un son en barres : on voit qu'une voix est là, ou ce que le micro entend.
 - `SourceList` : `SourceList` montre les sources citées par une réponse : une puce numérotée par source, sous la réponse.
 - `Spinner` : `Spinner` montre une attente courte et locale : une cellule, un panneau, une ligne qui se met à jour.
 - `SplitButton` : `SplitButton` lance une action par défaut et propose ses variantes dans un menu : « Enregistrer », puis « Enregistrer sous… » et « Enregistrer et fermer ».
@@ -519,12 +526,14 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 - `Text` : Un texte courant hors gabarit : une phrase d'aide, une valeur, une méta, un titre d'écran sans gabarit.
 - `TextArea` : Champ de saisie d'un texte libre sur plusieurs lignes : une note, une description, un commentaire.
 - `TextInput` : Champ de saisie d'une ligne de texte libre : un nom, une adresse e-mail, une URL, un numéro de téléphone, un mot de passe.
+- `ThemePreview` : La miniature d'une fenêtre, dans les couleurs d'un thème : on voit un thème avant de le choisir.
 - `Toggle` : Interrupteur marche/arrêt pour un réglage qui s'applique tout de suite.
 - `Tooltip` : Info-bulle : un court texte qui nomme ou complète un élément au survol ou au focus clavier.
 - `TreeView` : Arbre de nœuds dépliables, dans le contenu d'une page : fichiers et dossiers, chemins, catégories, toute hiérarchie de données.
 - `UnitGrid` : Compte une part d'un tout, un carré par élément : 29 devis acceptés sur 48.
 - `UsageRing` : `UsageRing` montre une part utilisée (contexte d'une conversation, quota) dans une petite jauge en anneau.
 - `VisuallyHidden` : Un texte pour les lecteurs d'écran seulement : une légende de groupe, une annonce de changement.
+- `VoicePreview` : Écouter une voix avant de la choisir : un bouton, la phrase dite, son onde.
 - `WorkSquares` : Neuf petits carrés qui bougent : un agent travaille.
 - `ActionBar` : Une app décrit ses actions par des données (`Action`).
 - `ActivityPanel` : Le suivi, à droite d'une conversation : ce qui tourne, ce qui arrive, ce qui a été produit.

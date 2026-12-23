@@ -788,6 +788,8 @@ export class FakeBackend {
     // Aucun modèle estampillé secret, aucun module secret.
     "ai.secret.list": () => ({ models: { remote: [], harness: [] }, modules: [], service: null }),
     // Aucun service IA fourni : chaque capacité tourne sur cet ordinateur.
+    "ai.localModels": () => ({ models: [] }),
+    "ai.moduleProviders": () => ({ modules: [] }),
     "ai.providers": () => ({
       service: null,
       providers: [
