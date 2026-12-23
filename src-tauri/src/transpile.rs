@@ -117,9 +117,31 @@ fn kept_errors(key: [u8; 32], check: impl FnOnce() -> Vec<Diagnostic>) -> Vec<Di
     errors
 }
 
+/// Pile du fil qui analyse du code : réservée, prise en mémoire seulement si l’analyse descend.
+const DEEP_STACK: usize = 256 * 1024 * 1024;
+
+/// Analyse du code sur une grande pile. L’analyseur descend d’un cran par niveau du code, et une longue addition compte un
+/// niveau par terme : une librairie minifiée ou un texte construit par `+` débordait la pile, ce qui ferme Alfred sans
+/// message.
+pub(crate) fn on_a_deep_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    std::thread::scope(|scope| {
+        let reading = std::thread::Builder::new().name("lecture-du-code".into()).stack_size(DEEP_STACK).spawn_scoped(scope, work);
+        reading.expect("un fil pour lire le code").join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
 /// Comme `transpile_at`, avec les librairies du module (nom importé → fichier d’entrée de `vendor/`) : une page les
 /// importe par leur nom, et ce nom devient le chemin du fichier.
 pub fn transpile_in(
+    source: &str,
+    file_name: &str,
+    depth: usize,
+    libraries: &BTreeMap<String, String>,
+) -> Result<String, Vec<Diagnostic>> {
+    on_a_deep_stack(|| transpile_here(source, file_name, depth, libraries))
+}
+
+fn transpile_here(
     source: &str,
     file_name: &str,
     depth: usize,
@@ -206,6 +228,19 @@ mod tests {
         assert!(!check("const x = ;").is_empty());
         assert!(check("const x = 1;").is_empty());
         assert!(!check("const x = ;").is_empty());
+    }
+
+    /// Une pile débordée ne se rattrape pas : elle fermait Alfred. Page, librairie et remarques de design.
+    #[test]
+    fn deeply_nested_code_does_not_overflow_the_stack() {
+        let sum = format!("export const total = {}1;\n", "1 + ".repeat(20_000));
+        let nested = format!("export const arbre = {}{};\n", "[".repeat(3_000), "]".repeat(3_000));
+        let library = BTreeMap::from([("d3".to_string(), "d3.mjs".to_string())]);
+        for source in [&sum, &nested] {
+            let page = format!("import * as d3 from \"d3\";\nconsole.log(d3);\n{source}");
+            assert!(transpile_in(&page, "page.tsx", 1, &library).is_ok());
+            crate::design_lint::lint(&page, crate::design_lint::Placement::Page);
+        }
     }
 
     #[test]
