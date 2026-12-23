@@ -256,7 +256,7 @@ export function useAgentProfileOpen(): boolean {
   return useAgents((state) => showsProfile(state.activeId ? state.loaded[state.activeId] : undefined));
 }
 
-/** Panneau de l’agent fermé par l’utilisateur (AP-17), gardé dans cette fenêtre : lu sans attente au démarrage. */
+/** Panneau de l’agent fermé par l’utilisateur (AP-108), gardé dans cette fenêtre : lu sans attente au démarrage. */
 const DETAILS_OPEN_KEY = "alfred.agents.detailsOpen";
 
 /** Ouverture choisie du panneau ; ouvert tant que l’utilisateur ne l’a pas fermé (demande d’Alexandre, 2026-12-22). */

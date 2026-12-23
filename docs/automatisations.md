@@ -238,7 +238,7 @@ Règle des modèles secrets (`ai_secret.rs`) : les données d’un module secret
 
 ### A-25. Une étape agent compte parmi les déclencheurs de son agent
 
-- Le panneau de droite d’un agent (AP-17, section « Déclencheurs », devenue « Automatisations » en A-27) montre les automatisations de sa fiche (AP-6) **et** celles dont l’étape agent le vise. Pour Alfred : les actions agentiques qu’aucune fiche ne réclame, et les étapes agent sans `id`.
+- Le panneau de droite d’un agent (AP-108) montre les automatisations de sa fiche (AP-6) **et** celles dont l’étape agent le vise. Pour Alfred : les actions agentiques qu’aucune fiche ne réclame, et les étapes agent sans `id`.
 - La fiche n’est pas modifiée : son champ `triggers` reste la liste des actions agentiques qui la lancent (A-14). Une étape agent nomme son agent elle-même ; l’écrire aussi dans la fiche créerait deux sources pour le même lien. La liste des déclencheurs du formulaire de la fiche ne propose donc pas les automatisations à étape agent.
 
 Raison : l’utilisateur cherche « ce qui lance cet agent » dans le panneau de l’agent ; peu importe que le lien soit écrit dans la fiche ou dans l’automatisation.
@@ -264,8 +264,8 @@ données ; superviser une automatisation sans être sur le chemin de chaque pass
   en répond ; un responsable figé à Alfred le cacherait.
 - `automations.list` et `list_automations` donnent le responsable en vigueur (`owner`) et le choix (`ownerSet`).
 - **Changer de responsable** prend effet tout de suite (A-3). « Me prévenir quand elle agit » : prévenir n’exécute rien.
-- Le panneau de droite d’un agent (AP-17) montre, dans « Automatisations » (ex-« Déclencheurs »), celles dont il est
-  responsable et celles qui le lancent (A-25) ; « Responsable : X » quand c’est un autre agent (AP-28).
+- Le panneau de droite d’un agent (AP-108) montre celles dont il est responsable et celles qui le lancent (A-25) : les
+  prochaines dans le suivi, toutes sur la fiche.
 
 ### A-28. Compte rendu de chaque passage, sans tour ; réveil seulement sur exception
 

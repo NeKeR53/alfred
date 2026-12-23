@@ -1,5 +1,5 @@
 /**
- * Suivi, à droite de la conversation d’un agent (AP-17, docs/agents-et-pastille.md), sur `ActivityPanel` de socle-ui :
+ * Suivi, à droite de la conversation d’un agent (AP-108, docs/agents-et-pastille.md), sur `ActivityPanel` de socle-ui :
  * ce qui tourne, ce qui arrive, ce qui a été produit, dans une seule liste. Ses réglages sont sur sa fiche
  * (`AgentProfile.tsx`), le plan de la réponse sur la saisie.
  *

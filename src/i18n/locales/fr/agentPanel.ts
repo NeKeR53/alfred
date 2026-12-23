@@ -1,6 +1,6 @@
 const plural = (count: number, one: string, many: string) => (count > 1 ? many : one);
 
-/** Panneau de droite d’un agent (AP-17) : ses sections, dans l’ordre du panneau. */
+/** Panneau de droite d’un agent (AP-108) : ses sections, dans l’ordre du panneau. */
 export const agentPanel = {
   failed: "Échec",
   paused: "En pause",

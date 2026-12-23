@@ -274,6 +274,7 @@ export function useSectionFrame({
   renderAgentPage,
   renderPageTools,
   pageActions,
+  hidden = false,
 }: {
   title: string;
   sectionId: string;
@@ -291,6 +292,8 @@ export function useSectionFrame({
   renderPageTools?: PageToolsRenderer;
   /** Actions de la coquille sur la page affichée (renommer, déplacer…), dans le « … » de la barre du haut. */
   pageActions?: (reference: string) => Action[];
+  /** Aucune section à l’écran : `main` reste monté, caché, pour les seules pages gardées ; sans elles, il est vide. */
+  hidden?: boolean;
 }): SectionFrame {
   const t = useT();
   const activeTab = useShell((state) => state.activeTab[sectionId]);
@@ -459,28 +462,29 @@ export function useSectionFrame({
     detail,
     isDetailOpen: page && panelHidden !== undefined ? !panelHidden : undefined,
     onDetailOpenChange: page ? (isOpen: boolean) => setPanelVisible(page.reference, isOpen) : undefined,
-    main: (
-      <Stack rootRef={main} fill>
-        {live && page ? (
-          <Stack padding={{ x: 16, top: 12 }} collapseEmpty>
-            <ExampleNotice module={page.module} />
-          </Stack>
-        ) : null}
-        {kept.pages.map((entry) => (
-          // L’espace dans la clé : une page de même nom dans un autre espace est un autre cadre.
-          <Stack key={`${kept.space}\u0000${entry.key}`} hidden={entry.key !== shownKey} fill>
-            <SpacePage
-              page={entry.page}
-              kind="page"
-              view={entry.view}
-              shown={entry.key === shownKey}
-              renderAgentPage={renderAgentPage}
-            />
-          </Stack>
-        ))}
-        {body ? <Stack fill>{body}</Stack> : null}
-      </Stack>
-    ),
+    main:
+      hidden && !kept.pages.length ? null : (
+        <Stack rootRef={main} hidden={hidden} fill>
+          {live && page ? (
+            <Stack padding={{ x: 16, top: 12 }} collapseEmpty>
+              <ExampleNotice module={page.module} />
+            </Stack>
+          ) : null}
+          {kept.pages.map((entry) => (
+            // L’espace dans la clé : une page de même nom dans un autre espace est un autre cadre.
+            <Stack key={`${kept.space}\u0000${entry.key}`} hidden={entry.key !== shownKey} fill>
+              <SpacePage
+                page={entry.page}
+                kind="page"
+                view={entry.view}
+                shown={entry.key === shownKey}
+                renderAgentPage={renderAgentPage}
+              />
+            </Stack>
+          ))}
+          {body && !hidden ? <Stack fill>{body}</Stack> : null}
+        </Stack>
+      ),
   };
 }
 
@@ -744,6 +748,7 @@ export function AppShell({
     renderAgentPage,
     renderPageTools,
     pageActions: shownSection ? (reference) => editor.pageActions(reference, shownSection.id) : undefined,
+    hidden: !shownSection,
   });
   const modulesFrame = useModulesFrame();
   useViewTiming(effective.kind === "section" ? `section:${effective.id}` : effective.kind);
@@ -1018,10 +1023,8 @@ export function AppShell({
                   <ActivityPage />
                 </Suspense>
               ) : null}
-              {/* Toujours monté : les pages gardées d’une section survivent à un passage par l’Agent. */}
-              <Stack hidden={!onSection || !shownSection} fill>
-                {frame.main}
-              </Stack>
+              {/* Toujours à cette place : les pages gardées d’une section survivent à un passage par l’Agent. */}
+              {frame.main}
             </>
           ),
         })}

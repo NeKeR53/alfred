@@ -33,6 +33,7 @@ import { ConversationQueue } from "./QueueList";
 import { useStopRunning } from "./stopRunning";
 import { useAgents } from "./store";
 import { ConversationQuestion, Transcript } from "./Transcript";
+import { agentQuestion } from "./transcript/agentQuestions";
 
 const NO_WORK: ConversationHeader[] = [];
 const idle: ConversationRuntime = { status: "idle", approvals: [], questions: [], queued: [] };
@@ -170,8 +171,11 @@ export function AgentChat({
       );
   };
   const plan = conversation && shown ? livePlan(conversation, runtime, onResume) : undefined;
+  // Montée seulement quand l’agent demande quelque chose.
   const question =
-    conversation && shown ? <ConversationQuestion conversation={conversation} runtime={runtime} /> : undefined;
+    conversation && shown && (runtime.approvals.length || agentQuestion(conversation, runtime)) ? (
+      <ConversationQuestion conversation={conversation} runtime={runtime} />
+    ) : undefined;
   const composer =
     conversation && shown ? (
       <Composer

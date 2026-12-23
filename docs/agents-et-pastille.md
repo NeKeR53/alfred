@@ -1124,6 +1124,9 @@ dossiers… », ajout désactivé, enregistrement sans toucher aux dossiers.
 
 ### AP-17. Panneau de droite d’un agent
 
+*Remplacé par AP-108 (2026-12-22) pour ce que le panneau montre et pour son ouverture. La commande `roster.panel`, le
+démarrage sur le fil et le relevé des jetons restent.*
+
 Décision du 2026-12-20 (délégation : tranché sans question, selon la recommandation). Maquette :
 `docs/maquettes/panneau-agent.html`.
 
@@ -2930,6 +2933,32 @@ Maquette validée par Alexandre le 2026-12-22. Le socle porte le dessin (D-740 �
 - **Clavier.** Entrée envoie maintenant ; ⌘/Ctrl + Entrée met en file. Rien ne change.
 - **Où.** `src/features/agent/` : `Activities.tsx`, `lib/activityOutput.ts`, `Transcript.tsx`, `Composer.tsx`, `QueueList.tsx`, `AgentChat.tsx`.
 
+### AP-108. Le panneau de droite : le suivi, la fiche, les fichiers
+
+Maquette validée par Alexandre le 2026-12-22. Le socle porte le dessin (`ActivityPanel`, `ProfilePanel`, `FileThumbnail`, 8.0.0).
+
+- **Suivi.** Affiché à droite d’office. Une seule liste : ce qui attend l’utilisateur, ce qui tourne, ce qui arrive, puis les fichiers
+  produits. Aucun titre. Rien : une phrase. Fermé, il n’est ni monté ni lu ; le choix est gardé.
+- **Alfred suit tous les agents.** Chaque ligne porte le carré de celui qui travaille. Il montre trois automatisations, un autre agent
+  cinq. Celles en échec s’ajoutent toujours, même en pause. « Tout voir » ouvre Activité.
+- **Automatisations.** Dans le suivi, le titre ouvre les passages. Sur la fiche, il ouvre le formulaire.
+- **Fiche.** Le bouton à côté du nom l’ouvre et la ferme (`toggleAgentProfile`, `useAgentProfileOpen`). Elle se règle sur place :
+  mission, teinte, heures, modules, skills, dossiers, autonomie, harnais, modèle, consignes. Chaque réglage part seul. Refusé, il
+  revient et le dit. « Tous ses réglages » ouvre le formulaire. Alfred et Builder n’ont pas de fiche : la leur se lit, sauf les heures.
+- **Harnais et modèle.** Choisis sur la fiche, ils changent aussi le fil de l’agent. Un autre harnais ne reprend pas la session.
+- **Échanges passés.** En bas de la fiche. Les échecs sont en rouge.
+- **Fichiers.** En vignettes, dans le suivi et dans le fil : à droite d’un message court, sinon dessous. Un clic ouvre le fichier dans
+  son onglet, à droite. Là où ce panneau n’est pas (page d’un module, fenêtre détachée), il s’ouvre dans une modale.
+- **Retirés.** Les chiffres d’activité, le plan (il est sur la saisie, AP-106) et toute différence Git, Builder compris.
+- **Tâches de fond.** Elles restent dans le fil, avec « Arrêter » : l’arrêt est possible quand le panneau est fermé.
+- **Panne.** Chaque lecture a la sienne, à sa place, avec « Réessayer ». Une lecture lente ne retient pas les autres.
+- **Où.** `src/features/agent/` : `panel/AgentActivity.tsx`, `panel/AgentProfile.tsx`, `panel/FilePanel.tsx`, `panel/agentCard.ts`,
+  `conversationViews.ts`, `transcript/ConversationFiles.tsx`, `transcript/turnFiles.ts`.
+- **Vérifié.** Vitest, et Chromium avec le faux cœur, en 1440 × 1000 : clair, sombre, service lent, muet, en panne, vide ; fichier
+  ouvert depuis le suivi et le fil ; teinte, mission, skill et heure changés sur la fiche.
+- **Limites.** `roster.panel` calcule encore les chiffres d’activité, que rien ne montre. Non vérifié : la vraie application, Windows,
+  un vrai harnais.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -2998,6 +3027,7 @@ Maquette validée par Alexandre le 2026-12-22. Le socle porte le dessin (D-740 �
 64. AP-102 : la fiche règle le harnais : skills, outils et serveurs MCP.
 65. AP-103 : la bande de gauche : recherche en haut, agents en bas.
 66. AP-106 : la conversation : travail sur une ligne, plan, file et question sur la saisie.
+67. AP-108 : le panneau de droite : le suivi, la fiche, les fichiers.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

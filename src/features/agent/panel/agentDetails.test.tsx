@@ -1,5 +1,5 @@
 /**
- * Panneau de droite d’un agent (AP-17) : le suivi d’office (ce qui attend, tourne, arrive, a été produit), la fiche par le
+ * Panneau de droite d’un agent (AP-108) : le suivi d’office (ce qui attend, tourne, arrive, a été produit), la fiche par le
  * bouton à côté du nom (réglée sur place). Panne dite à sa place, service muet, aucune différence Git.
  */
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -257,7 +257,7 @@ async function openProfile(name: string) {
   return inPanel().findByRole("region", { name });
 }
 
-describe("suivi d’un agent (AP-17)", () => {
+describe("suivi d’un agent (AP-108)", () => {
   it("Alfred suit tous les agents : ce qui attend, ce qui tourne, ce qui arrive ; aucun titre", async () => {
     panels.alfred = alfredData;
     waiting = [{ id: "q1", conversation: "agent:veille", question: "Quel projet Jira ?" }];
@@ -544,13 +544,14 @@ describe("fiche d’un agent, ouverte par le bouton à côté du nom", () => {
     expect(useAgents.getState().loaded["veille-fil"]?.sessionId).toBeUndefined();
   });
 
-  it("une heure réglée au clavier garde ses jours, et ne s’enregistre qu’une fois", async () => {
+  it("une heure réglée au clavier garde ses jours ; la dernière est enregistrée", async () => {
     const profile = await openVeille();
     const slider = within(profile).getByRole("slider", { name: /Relever les mails/ });
     fireEvent.keyDown(slider, { key: "ArrowRight" });
     fireEvent.keyDown(within(profile).getByRole("slider", { name: /Relever les mails/ }), { key: "ArrowRight" });
-    await waitFor(() => expect(calls("automations.save")).toHaveLength(1));
-    expect(calls("automations.save")[0]).toMatchObject({
+    expect(slider).toHaveValue(510);
+    await waitFor(() => expect(calls("automations.save")).toHaveLength(2));
+    expect(calls("automations.save")[1]).toMatchObject({
       id: "releve",
       name: "Relever les mails",
       enabled: true,

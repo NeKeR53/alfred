@@ -1,5 +1,5 @@
 /**
- * Carnet d’un agent en lecture (AP-17) : ses notes, la plus récente d’abord, et le texte de celle choisie. L’agent seul
+ * Carnet d’un agent en lecture (AP-108) : ses notes, la plus récente d’abord, et le texte de celle choisie. L’agent seul
  * y écrit (`notebook_write`) ; ici rien ne se modifie. La liste et la note se lisent à part (`roster.notebook`) : la
  * modale s’ouvre sans les attendre, une panne se dit dans la modale.
  */

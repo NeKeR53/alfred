@@ -1,5 +1,5 @@
 /**
- * Fiche d’un agent, à droite de sa conversation (AP-17, docs/agents-et-pastille.md), sur `ProfilePanel` de socle-ui :
+ * Fiche d’un agent, à droite de sa conversation (AP-108, docs/agents-et-pastille.md), sur `ProfilePanel` de socle-ui :
  * qui il est et comment il travaille, réglé là où il se lit. Chaque réglage part tout de suite (`agentCard.ts`). Ce qui
  * tourne et ce qui arrive est dans le suivi (`AgentActivity.tsx`). Elle s’ouvre par le bouton à côté du nom
  * (`toggleAgentProfile`).
@@ -35,7 +35,7 @@ import { formatDateTimeShort } from "../lib/delivery";
 import { useAgents } from "../store";
 import { conversationState } from "../summary";
 import { alfredAutonomy } from "../threadActions";
-import { changeAutomationTime, chooseHarness, chooseOnCard, saveCard, saveFolders } from "./agentCard";
+import { changeAutomationTime, chooseHarness, chooseOnCard, saveCard, saveFolders, useChosenTimes } from "./agentCard";
 import { failed, sandboxOf, sessionFill, value } from "./agentPanelData";
 import {
   modelNameOf,
@@ -68,12 +68,13 @@ function Automations({ card, agents }: Pick<OpenAgent, "card" | "agents">) {
     useShallow((state) => automationsOf(card, agents, state.data?.automations ?? [])),
   );
   const error = automationsStore.useStore((state) => (state.data ? undefined : state.error));
+  const chosen = useChosenTimes();
   if (error)
     return <Unread title={p.notRead.automations} reason={error} onRetry={() => void automationsStore.refresh()} />;
   if (!items.length) return null;
   const hours = items.map((item) => {
     const automation = fromSpace(item);
-    const cron = item.trigger.kind === "cron" ? item.trigger.cron : undefined;
+    const cron = item.trigger.kind === "cron" ? (chosen[item.id] ?? item.trigger.cron) : undefined;
     const time = cron && cronTime(cron);
     const rhythm = cron && time ? (cronDays(cron) ?? automation.trigger) : automation.trigger;
     const meta = [rhythm, automation.status === "paused" ? p.paused : ""].filter(Boolean).join(" · ");
@@ -271,7 +272,7 @@ function Access({ card, thread }: Pick<OpenAgent, "card" | "thread">) {
         ),
         provider: choice(
           card.provider ?? DEFAULT,
-          (id) => chooseHarness(card.id, id === DEFAULT ? null : (id as Provider), null, thread?.id),
+          (id) => void chooseHarness(card.id, id === DEFAULT ? null : (id as Provider), null, thread?.id),
           [
             { id: DEFAULT, label: f.sameAsAlfred },
             ...ALL_PROVIDERS.map((harness) => ({ id: harness, label: PROVIDER_LABEL[harness] })),
@@ -280,7 +281,7 @@ function Access({ card, thread }: Pick<OpenAgent, "card" | "thread">) {
         model: choice(
           card.model ?? DEFAULT,
           // Un modèle appartient à son harnais : le choisir fixe les deux.
-          (id) => chooseHarness(card.id, provider, id === DEFAULT ? null : id, thread?.id),
+          (id) => void chooseHarness(card.id, provider, id === DEFAULT ? null : id, thread?.id),
           [
             { id: DEFAULT, label: f.providerDefault },
             ...shownModelsOf(models, visible, card.model ?? undefined).map((known) => ({

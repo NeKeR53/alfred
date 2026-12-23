@@ -1,5 +1,5 @@
 /**
- * Suivi de l’agent dans l’application entière (AP-17) : affiché à droite au premier lancement ; fermé, il ne se monte
+ * Suivi de l’agent dans l’application entière (AP-108) : affiché à droite au premier lancement ; fermé, il ne se monte
  * pas et ne lit pas `roster.panel`. L’ouverture choisie est gardée pour le lancement suivant.
  */
 import "./support/dom";
