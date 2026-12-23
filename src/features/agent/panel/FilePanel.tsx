@@ -5,10 +5,10 @@
  *
  * Chemin de chargement : les actions tout de suite ; le contenu se lit ensuite, sans les retenir.
  */
-import { Button, EmptyState, Modal, Stack } from "socle-ui";
+import { Button, EmptyState, Modal, Stack, Text } from "socle-ui";
 import { useT } from "../../../i18n";
 import { imageFileType, loadConversationImage } from "../lib/chatImages";
-import { conversationFileName, hasDocumentPreview } from "../lib/conversationFileKinds";
+import { conversationFileName, conversationFilePath, hasDocumentPreview } from "../lib/conversationFileKinds";
 import { useAgents } from "../store";
 import { conversationFileActions } from "../transcript/fileActions";
 import { LoadedImage } from "../transcript/LoadedImage";
@@ -19,8 +19,15 @@ function FileContent({ cwd, path }: { cwd: string; path: string }) {
   const files = conversationFileActions(cwd);
   const load = (reference: string) => loadConversationImage(cwd, reference);
   const name = conversationFileName(path);
+  // Deux fichiers peuvent avoir le même nom : le dossier dit lequel est affiché.
+  const folder = conversationFilePath(path).split(/[\\/]/).slice(0, -1).join("/");
   return (
     <Stack gap={16}>
+      {folder ? (
+        <Text size="meta" tone="muted">
+          {folder}
+        </Text>
+      ) : null}
       <Stack direction="row" gap={8} wrap>
         <Button size="sm" onPress={() => files.open(path)}>
           {t.common.open}

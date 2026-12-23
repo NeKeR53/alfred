@@ -201,10 +201,12 @@ export function AgentChat({
       <ChatTranscript
         empty={
           <SkeletonGroup label={t.agent.chat.loading}>
-            <Skeleton width="60%" />
-            <Skeleton />
-            <Skeleton width="80%" />
-            <Skeleton width="40%" />
+            <SocleStack gap={8}>
+              <Skeleton width="60%" />
+              <Skeleton />
+              <Skeleton width="80%" />
+              <Skeleton width="40%" />
+            </SocleStack>
           </SkeletonGroup>
         }
       />
