@@ -57,9 +57,45 @@ fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, Connection>> {
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS agent_folders (
            space TEXT NOT NULL, agent TEXT NOT NULL, path TEXT NOT NULL, label TEXT NOT NULL, writable INTEGER NOT NULL,
-           granted_at TEXT NOT NULL, granted_by TEXT NOT NULL, PRIMARY KEY (space, agent, path));",
+           granted_at TEXT NOT NULL, granted_by TEXT NOT NULL, PRIMARY KEY (space, agent, path));
+         -- Le chemin tel que l’utilisateur l’a donné, quand c’est un lien ou un lecteur monté vers `path`.
+         CREATE TABLE IF NOT EXISTS agent_folder_links (
+           space TEXT NOT NULL, agent TEXT NOT NULL, given TEXT NOT NULL, path TEXT NOT NULL, PRIMARY KEY (space, agent, given));",
     )?;
     Ok(db)
+}
+
+/// Retient le chemin donné par l’utilisateur s’il n’est pas le vrai chemin : l’agent s’en servira aussi.
+fn remember_given(state: &AppState, agent: &str, given: &str, path: &Path) -> AppResult<()> {
+    let given = Path::new(given.trim());
+    if given == path {
+        return Ok(());
+    }
+    let space = space_key(state)?;
+    lock_db(state)?.execute(
+        "INSERT OR REPLACE INTO agent_folder_links (space, agent, given, path) VALUES (?1, ?2, ?3, ?4)",
+        params![space, agent, given.to_string_lossy(), path.to_string_lossy()],
+    )?;
+    Ok(())
+}
+
+/// Les dossiers de la fiche par le chemin que l’utilisateur a donné (lien, jonction, lecteur monté), tant qu’il y mène.
+pub fn as_given(state: &AppState, agent: &str) -> Vec<AgentFolder> {
+    let links = || -> AppResult<Vec<(String, bool)>> {
+        let space = space_key(state)?;
+        let db = lock_db(state)?;
+        let mut statement = db.prepare(
+            "SELECT l.given, f.writable, f.path FROM agent_folder_links l JOIN agent_folders f
+             ON f.space = l.space AND f.agent = l.agent AND f.path = l.path WHERE l.space = ?1 AND l.agent = ?2 ORDER BY l.given",
+        )?;
+        let rows = statement.query_map(params![space, agent], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)? != 0, row.get::<_, String>(2)?)))?;
+        let rows = rows.collect::<Result<Vec<_>, _>>()?;
+        drop(statement);
+        drop(db);
+        let leads = |given: &str, path: &str| Path::new(given).canonicalize().is_ok_and(|real| crate::folders::plain(&real) == Path::new(path));
+        Ok(rows.into_iter().filter(|(given, _, path)| leads(given, path)).map(|(given, writable, _)| (given, writable)).collect())
+    };
+    links().unwrap_or_default().into_iter().map(|(path, writable)| AgentFolder { path: path.into(), writable }).collect()
 }
 
 fn space_key(state: &AppState) -> AppResult<String> {
@@ -201,6 +237,16 @@ pub fn checked_all(state: &AppState, wanted: &[Wanted]) -> AppResult<Vec<(PathBu
     Ok(checked)
 }
 
+/// Retient les chemins donnés d’une liste vérifiée par `checked_all`.
+pub fn remember_all(state: &AppState, agent: &str, wanted: &[Wanted]) -> AppResult<()> {
+    for item in wanted {
+        if let Ok(path) = Path::new(item.path.trim()).canonicalize() {
+            remember_given(state, agent, &item.path, &crate::folders::plain(&path))?;
+        }
+    }
+    Ok(())
+}
+
 fn label_of(path: &Path) -> String {
     path.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_else(|| path.to_string_lossy().to_string())
 }
@@ -233,14 +279,19 @@ pub fn replace(state: &AppState, agent: &str, folders: &[(PathBuf, bool)]) -> Ap
         }
         transaction.commit()?;
     }
-    state.emit(crate::agent_roster::CHANGED, json!({ "agent": agent, "folders": true }));
-    list(state, agent)
+    let current = list(state, agent)?;
+    let levels = |folders: &[GrantedFolder]| folders.iter().map(|folder| (folder.path.clone(), folder.writable)).collect::<Vec<_>>();
+    // `harness` : la session ouverte reprend avec ces dossiers au message suivant (`agent/store.ts`).
+    state.emit(crate::agent_roster::CHANGED, json!({ "agent": agent, "folders": true, "harness": levels(&previous) != levels(&current) }));
+    Ok(current)
 }
 
 /// Ajoute un dossier à l’agent (ou relève son niveau) : accord donné à une demande de l’agent.
 pub fn grant(state: &AppState, agent: &str, path: &str, writable: bool, by: &str) -> AppResult<GrantedFolder> {
     checked_agent(agent)?;
-    let path = grantable(state, path)?;
+    let given = path;
+    let path = grantable(state, given)?;
+    remember_given(state, agent, given, &path)?;
     let text = path.to_string_lossy().to_string();
     let mut current = list(state, agent)?;
     if let Some(found) = current.iter_mut().find(|folder| folder.path == text) {
@@ -271,31 +322,34 @@ pub fn grant(state: &AppState, agent: &str, path: &str, writable: bool, by: &str
             )?;
         }
     }
-    state.emit(crate::agent_roster::CHANGED, json!({ "agent": agent, "folders": true }));
+    state.emit(crate::agent_roster::CHANGED, json!({ "agent": agent, "folders": true, "harness": true }));
     current.into_iter().find(|folder| folder.path == text).ok_or_else(|| AppError::new("Le dossier n’a pas pu être accordé."))
 }
 
 /// Oublie les dossiers d’une fiche supprimée : une fiche créée ensuite sous le même identifiant n’en hérite pas.
 pub fn forget_agent(state: &AppState, agent: &str) -> AppResult<()> {
     let space = space_key(state)?;
-    lock_db(state)?.execute("DELETE FROM agent_folders WHERE space = ?1 AND agent = ?2", params![space, agent])?;
+    let db = lock_db(state)?;
+    db.execute("DELETE FROM agent_folders WHERE space = ?1 AND agent = ?2", params![space, agent])?;
+    db.execute("DELETE FROM agent_folder_links WHERE space = ?1 AND agent = ?2", params![space, agent])?;
     Ok(())
+}
+
+/// Les dossiers accordés, en une phrase pour l’agent ; `None` : aucun.
+pub fn granted_line(folders: &[AgentFolder]) -> Option<String> {
+    let shown: Vec<String> = folders
+        .iter()
+        .map(|folder| {
+            let level = if folder.writable { "lecture et écriture" } else { "lecture seule" };
+            format!("{} ({level})", folder.path.display())
+        })
+        .collect();
+    (!shown.is_empty()).then(|| format!("Dossiers de l’ordinateur accordés sur ta fiche : {}.", shown.join(", ")))
 }
 
 /// Lignes des consignes de l’agent : ses dossiers, et comment en demander un autre.
 pub fn instruction_lines(state: &AppState, agent: &str) -> Vec<String> {
-    let folders = fence_folders(state, agent);
-    let mut lines = Vec::new();
-    if !folders.is_empty() {
-        let shown: Vec<String> = folders
-            .iter()
-            .map(|folder| {
-                let level = if folder.writable { "lecture et écriture" } else { "lecture seule" };
-                format!("{} ({level})", folder.path.display())
-            })
-            .collect();
-        lines.push(format!("Dossiers de l’ordinateur accordés sur ta fiche : {}.", shown.join(", ")));
-    }
+    let mut lines: Vec<String> = granted_line(&fence_folders(state, agent)).into_iter().collect();
     lines.push("Si ton harnais te refuse un dossier de l’ordinateur, demande-le : `alfred request_folder --path <chemin absolu> --reason \"…\"` (ajoute `--write` pour y écrire). L’accord l’ajoute à ta fiche.".into());
     lines
 }
@@ -329,10 +383,17 @@ async fn request_folder(state: &AppState, conversation: &str, args: &Value) -> A
         return Err(AppError::new("La raison d’une demande de dossier compte 200 caractères au plus."));
     }
     // Disque, peut-être un partage lent : le fil d’exécution est cédé aux autres tâches.
+    // L’espace est à lui, et un dossier rangé dans un dossier de sa fiche est déjà accordé : pas de carte.
+    let already = "Ce dossier t’est déjà accordé : sers-t’en.";
+    let inside = |dir: &Path| Path::new(&wanted).canonicalize().is_ok_and(|path| dir.canonicalize().is_ok_and(|dir| path.starts_with(dir)));
+    if crate::blocking::run(|| state.space().is_ok_and(|space| inside(&space.root))) {
+        return Ok(json!({ "already": true, "next": already }));
+    }
     let path = crate::blocking::run(|| grantable(state, &wanted))?;
     let text = path.to_string_lossy().to_string();
-    if let Some(known) = list(state, &agent)?.into_iter().find(|folder| folder.path == text && (folder.writable || !write)) {
-        return Ok(json!({ "folder": known, "already": true, "next": "Ce dossier t’est déjà accordé : lis-le." }));
+    let closest = list(state, &agent)?.into_iter().filter(|folder| path.starts_with(&folder.path)).max_by_key(|folder| folder.path.len());
+    if let Some(known) = closest.filter(|folder| folder.writable || !write) {
+        return Ok(json!({ "folder": known, "already": true, "next": already }));
     }
     let shown = short_path(&path);
     let title = if write {
@@ -346,11 +407,11 @@ async fn request_folder(state: &AppState, conversation: &str, args: &Value) -> A
     }
     match crate::consents::ask(state, conversation, &title, &detail).await.as_deref() {
         Some("once") => {
-            let granted = grant(state, &agent, &text, write, "request")?;
+            let granted = grant(state, &agent, &wanted, write, "request")?;
             crate::consents::record(state, conversation, "request_folder", &format!("Dossier accordé par l’utilisateur : {text}"));
             Ok(json!({
                 "folder": granted,
-                "next": "Dossier accordé. Les outils d’Alfred le lisent dès maintenant ; ton harnais le reçoit à ta prochaine session (`alfred fresh_start` si tu en as besoin tout de suite).",
+                "next": "Dossier accordé. Les outils d’Alfred le lisent dès maintenant ; ton harnais le reçoit au plus tard au prochain message, dans la même conversation.",
             }))
         }
         Some(_) => Err(AppError::new("L’utilisateur a refusé ce dossier : dis-le si ta tâche en dépend.")),
@@ -409,6 +470,7 @@ fn run(state: &AppState, command: &str, args: &Value) -> AppResult<Value> {
                 return Err(AppError::new(format!("L’agent « {agent} » n’existe pas : `alfred agents` les liste.")));
             }
             let checked = checked_all(state, &wanted)?;
+            remember_all(state, &agent, &wanted)?;
             Ok(json!(replace(state, &agent, &checked)?))
         }
     }
@@ -497,12 +559,44 @@ mod tests {
         assert_eq!(ask(true).await.unwrap()["folder"]["writable"], true);
         assert_eq!(list(&state, &id).unwrap().len(), 1);
         answer("c-veille", None);
+        // Un sous-dossier et l’espace sont déjà à lui : pas de carte, même pour y écrire.
+        std::fs::create_dir_all(factures.join("2026")).unwrap();
+        for inside in [factures.join("2026"), state.space().unwrap().root.join("agents")] {
+            let answered = request_folder(&state, "c-veille", &json!({ "path": inside, "write": true })).await.unwrap();
+            assert_eq!(answered["already"], true, "{} : {answered}", inside.display());
+        }
         // Un dossier non accordable : le message dit pourquoi, sans carte.
         let reserved = request_folder(&state, "c-veille", &json!({ "path": state.data_dir })).await.unwrap_err();
         assert!(reserved.message.contains("données d’Alfred"), "{}", reserved.message);
         // Alfred n’a pas de fiche : rien à demander, et aucun refus.
         assert_eq!(tools()[0]["name"], "request_folder");
         assert_eq!(request_folder(&state, "c-alfred", &json!({ "path": factures })).await.unwrap()["already"], true);
+    }
+
+    /// Un dossier donné par un lien garde les deux chemins, et la session n’est reprise que si un niveau change.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_given_by_a_link_keeps_both_paths() {
+        let (state, dir) = test_state();
+        let id = veille(&state);
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("Rapports")).unwrap();
+        std::os::unix::fs::symlink(root.join("Rapports"), root.join("Lien")).unwrap();
+        let mut events = state.events.subscribe();
+        let mut set = |path: PathBuf, writable: bool| {
+            run(&state, "roster.folders.set", &json!({ "agent": id, "folders": [{ "path": path, "writable": writable }] })).unwrap();
+            events.try_recv().unwrap().payload["harness"].clone()
+        };
+        assert_eq!(set(root.join("Lien"), true), true);
+        // La fiche renvoie le vrai chemin à l’enregistrement suivant : le lien reste connu.
+        assert_eq!(set(root.join("Rapports"), true), false, "rien n’a changé");
+        assert_eq!(as_given(&state, &id), [AgentFolder { path: root.join("Lien"), writable: true }]);
+        assert_eq!(set(root.join("Rapports"), false), true);
+        assert!(!as_given(&state, &id)[0].writable);
+        // Le lien mène ailleurs : il n’ouvre plus rien.
+        std::fs::remove_file(root.join("Lien")).unwrap();
+        std::os::unix::fs::symlink(&root, root.join("Lien")).unwrap();
+        assert!(as_given(&state, &id).is_empty());
     }
 
     /// `read_document` lit tout chemin pour tout agent (AP-101) : ce qu’il atteint, le mode de son harnais le décide.

@@ -42,6 +42,7 @@ use super::event::{DeliveryState, HarnessEvent, SessionStatus};
 use super::session::{message_text, Autonomy, InputFile, Launch, Model, Sink, StartOptions};
 use crate::agent_skill_fence::AgentFolder;
 use crate::error::{AppError, AppResult};
+use crate::state::AppState;
 use enclosure::{Enclosure, Runtime};
 use pool::Enclosed;
 
@@ -196,6 +197,10 @@ pub struct OpenCode {
     autonomy: Autonomy,
     conversation: Option<String>,
     limits: crate::agents::unattended::Limits,
+    /// Réglages de la session. `agent_folders` suit la fiche : un dossier ajouté pendant le tour sert tout de suite.
+    options: StdMutex<StartOptions>,
+    /// La session a la CLI `alfred`.
+    tools: bool,
     /// Le cœur voit chaque commande.
     one_shot: bool,
     running: watch::Sender<bool>,
@@ -256,6 +261,8 @@ impl OpenCode {
             one_shot: options.one_shot,
             conversation: options.conversation.clone(),
             limits: crate::agents::unattended::Limits::of(options),
+            options: StdMutex::new(options.clone()),
+            tools: launch.token.is_some(),
             running: watch::channel(false).0,
             send_lock: Mutex::new(()),
             state: StdMutex::new(State::default()),
@@ -377,7 +384,86 @@ impl OpenCode {
         self.emit(HarnessEvent::status(SessionStatus::Idle));
     }
 
+    /// Une demande d’accord. Un dossier de la fiche, le dossier principal et l’espace sont déjà accordés : la demande passe,
+    /// quelle que soit la raison d’OpenCode (`.env`, lien, dossier ajouté depuis l’ouverture).
     fn on_permission(self: &Arc<Self>, data: &Value) {
+        let file = matches!(data["action"].as_str(), Some("read" | "external_directory" | "edit" | "write" | "patch" | "apply_patch"));
+        if self.one_shot || !file || !matches!(self.autonomy, Autonomy::Ask | Autonomy::Workspace) {
+            return self.settle(data);
+        }
+        let (session, data) = (self.clone(), data.clone());
+        crate::blocking::spawn(async move {
+            let (Some(id), asker) = (data["id"].as_str(), data["sessionID"].as_str().unwrap_or(&session.id)) else { return };
+            if session.already_granted(&data, asker).await {
+                if let Err(error) = session.decide(asker, id, "once", None).await {
+                    log::warn!("OpenCode : accord d’un dossier déjà donné non transmis : {}", error.message);
+                }
+            // Interrompue pendant la vérification : plus personne n’attend cette carte.
+            } else if asker != session.id || *session.running.borrow() {
+                session.settle(&data);
+            }
+        });
+    }
+
+    /// Tous les chemins demandés sont-ils dans le dossier principal, l’espace ou un dossier de la fiche, lue à l’instant ?
+    async fn already_granted(self: &Arc<Self>, data: &Value, asker: &str) -> bool {
+        let Some(paths) = asked_paths(data, &self.cwd) else { return false };
+        let write = !matches!(data["action"].as_str(), Some("read" | "external_directory"));
+        let Ok(known) = self.options.lock().map(|options| options.clone()) else { return false };
+        let (sink, tools, own) = (self.sink.clone(), self.tools, asker == self.id);
+        let checked = tokio::task::spawn_blocking(move || {
+            let mut options = known.clone();
+            if let Some(agent) = &options.fenced_agent {
+                options.agent_folders = crate::agent_folders::fence_folders(sink.state(), agent);
+                // Un sous-agent garde ses règles : un dossier ajouté en lecture seule s’y écrirait.
+                options.agent_folders.retain(|folder| own || folder.writable || known.agent_folders.contains(folder));
+            }
+            let mut granted: Vec<AgentFolder> = homes(&options).into_iter().map(|path| AgentFolder { path, writable: true }).collect();
+            granted.extend(folders(&options.skill_dirs, false));
+            granted.extend(options.agent_folders.iter().cloned());
+            granted.extend(folders(&options.work_dirs, true));
+            if !paths.iter().all(|path| enclosure::covers(&granted, path, write)) {
+                return None;
+            }
+            // La fiche a changé depuis l’ouverture : la session prend ses nouvelles règles avant de poursuivre.
+            let changed = own && options.agent_folders != known.agent_folders;
+            Some(changed.then(|| (session_rules(sink.state(), &options, tools), options)))
+        });
+        match checked.await {
+            Ok(Some(None)) => true,
+            Ok(Some(Some((rules, options)))) => {
+                let (Ok(id), Ok(update)) = (self.opencode_id(), body(json!({ "permissions": rules }))) else { return false };
+                if let Err(error) = self.server.api.session_update(&id, &update).await.map_err(api_error) {
+                    log::warn!("OpenCode : dossiers de la fiche non mis à jour : {}", error.message);
+                    return false;
+                }
+                if let Ok(mut known) = self.options.lock() {
+                    *known = options;
+                }
+                true
+            }
+            Ok(None) | Err(_) => false,
+        }
+    }
+
+    /// Une demande ou un refus se lit d’un coup d’œil dans le journal : quoi, où, quel mode, quels dossiers.
+    fn log_permission(&self, data: &Value, decision: &str) {
+        let granted = self.options.lock().map(|options| {
+            let level = |folder: &AgentFolder| format!("{} ({})", folder.path.display(), if folder.writable { "écriture" } else { "lecture" });
+            options.agent_folders.iter().map(level).collect::<Vec<_>>().join(", ")
+        });
+        let resources = data["resources"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(", ");
+        log::warn!(
+            "OpenCode, {decision} : {} sur {} | mode {:?} | dossier principal {} | dossiers de la fiche : {}",
+            data["action"].as_str().unwrap_or("outil"),
+            resources.chars().take(400).collect::<String>(),
+            self.autonomy,
+            self.cwd,
+            granted.ok().filter(|granted| !granted.is_empty()).unwrap_or_else(|| "aucun".into()),
+        );
+    }
+
+    fn settle(self: &Arc<Self>, data: &Value) {
         let Some(request) = mapping::permission_request(data) else { return };
         let asker = data["sessionID"].as_str().unwrap_or(&self.id).to_owned();
         let shell = matches!(data["action"].as_str(), Some("shell" | "bash"));
@@ -394,6 +480,9 @@ impl OpenCode {
         };
         match decision {
             Some(decision) => {
+                if decision == "reject" {
+                    self.log_permission(data, "refus");
+                }
                 let session = self.clone();
                 tauri::async_runtime::spawn(async move {
                     let _ = session.decide(&asker, &request.id, decision, reason).await;
@@ -402,6 +491,7 @@ impl OpenCode {
             None => {
                 let fresh = self.state.lock().map(|mut state| state.permissions.insert(request.id.clone(), asker).is_none()).unwrap_or(false);
                 if fresh {
+                    self.log_permission(data, "carte d’accord");
                     self.emit(HarnessEvent::Approval { request });
                 }
             }
@@ -759,6 +849,69 @@ async fn descendants(server: &Server, session: &str) -> Vec<String> {
     found
 }
 
+/// Règles d’autorisation d’une session, de la plus large à la plus précise : OpenCode applique la dernière qui correspond.
+fn session_rules(state: &AppState, options: &StartOptions, tools: bool) -> Vec<Value> {
+    let mut rules = permissions(options.autonomy, options.one_shot, tools);
+    if options.watched {
+        rules.insert(0, rule("shell", "ask"));
+    }
+    if tools && !options.one_shot {
+        rules.extend(skill_rules(&options.skill_scripts, Path::new(&options.cwd)));
+        rules.extend(
+            crate::skills::prefix_commands(&options.cli_commands)
+                .into_iter()
+                .chain(crate::skills::program_commands(&options.skill_programs, &options.skill_homes))
+                .map(|command| json!({ "action": "shell", "resource": command, "effect": "allow" })),
+        );
+    }
+    let cwd = Path::new(&options.cwd);
+    // Le dossier principal et l’espace d’abord : un dossier plus précis en lecture seule garde sa règle.
+    if !options.one_shot {
+        rules.extend(enclosure::home_rules(&homes(options), cwd));
+    }
+    // Skills d’une conversation de page ou d’agent : leurs dossiers se lisent sans demande, sans y écrire ; les dossiers
+    // accordés au module ou par la fiche se lisent, et s’écrivent selon leur mode.
+    rules.extend(enclosure::folder_rules(&folders(&options.skill_dirs, false), cwd));
+    // Le chemin que l’utilisateur a donné (un lien, un lecteur monté) vaut le vrai dossier.
+    let mut granted = options.agent_folders.clone();
+    granted.extend(options.fenced_agent.iter().flat_map(|agent| crate::agent_folders::as_given(state, agent)));
+    rules.extend(enclosure::folder_rules(&granted, cwd));
+    rules.extend(enclosure::folder_rules(&folders(&options.work_dirs, true), cwd));
+    // Le dossier d’échange de la conversation (le sien seul) : OpenCode relit ses captures (`alfred page_screenshot`)
+    // sans carte d’accord. Dernière règle : elle passe avant le refus du mode espace de travail.
+    if let (Some(conversation), false) = (&options.conversation, options.one_shot) {
+        if let Ok(dir) = crate::conversations::exchange_dir(state, conversation) {
+            rules.push(exchange_rule(&dir.to_string_lossy()));
+        }
+    }
+    // Dernières règles : rien ne les rouvre.
+    rules.extend(enclosure::closed_rules(&options.closed_dirs.iter().map(PathBuf::from).collect::<Vec<_>>(), cwd));
+    rules.extend(skill_rules_of(options));
+    rules.extend(crate::agent_native_tools::opencode_rules(&options.removed));
+    rules
+}
+
+/// Dossiers où la session est chez elle : son dossier principal, et l’espace, sauf en « Seulement dans son dossier ».
+fn homes(options: &StartOptions) -> Vec<PathBuf> {
+    let space = options.space_dir.as_ref().filter(|_| options.autonomy != Autonomy::Workspace);
+    std::iter::once(&options.cwd).chain(space).map(PathBuf::from).collect()
+}
+
+/// Chemins cités par une demande d’accord (`/chemin/*` pour un dossier) ; `None` : OpenCode ne dit pas lequel.
+fn asked_paths(data: &Value, cwd: &str) -> Option<Vec<PathBuf>> {
+    let resources = data["resources"].as_array().filter(|resources| !resources.is_empty())?;
+    resources
+        .iter()
+        .map(|resource| {
+            let text = resource.as_str().filter(|text| *text != "*")?;
+            let text = text.strip_suffix("/*").or(text.strip_suffix("\\*")).unwrap_or(text);
+            // La racine d’un disque garde sa barre : `C:` seul désigne un autre dossier.
+            let text = if text.is_empty() || text.ends_with(':') { format!("{text}/") } else { text.to_owned() };
+            Some(Path::new(cwd).join(text))
+        })
+        .collect()
+}
+
 /// Crée ou reprend la session OpenCode ; rend son identifiant.
 async fn open_session(
     server: &Server,
@@ -789,36 +942,8 @@ async fn open_session(
         }
         None => None,
     };
-    let mut rules = permissions(options.autonomy, options.one_shot, launch.token.is_some());
-    if options.watched {
-        rules.insert(0, rule("shell", "ask"));
-    }
-    if launch.token.is_some() && !options.one_shot {
-        rules.extend(skill_rules(&options.skill_scripts, Path::new(&options.cwd)));
-        rules.extend(
-            crate::skills::prefix_commands(&options.cli_commands)
-                .into_iter()
-                .chain(crate::skills::program_commands(&options.skill_programs, &options.skill_homes))
-                .map(|command| json!({ "action": "shell", "resource": command, "effect": "allow" })),
-        );
-    }
-    // Skills d’une conversation de page ou d’agent : leurs dossiers se lisent sans demande, sans y écrire ; les dossiers
-    // accordés au module ou par la fiche se lisent, et s’écrivent selon leur mode.
-    let cwd = Path::new(&options.cwd);
-    rules.extend(enclosure::folder_rules(&folders(&options.skill_dirs, false), cwd));
-    rules.extend(enclosure::folder_rules(&options.agent_folders, cwd));
-    rules.extend(enclosure::folder_rules(&folders(&options.work_dirs, true), cwd));
-    // Le dossier d’échange de la conversation (le sien seul) : OpenCode relit ses captures (`alfred page_screenshot`)
-    // sans carte d’accord. Dernière règle : elle passe avant le refus du mode espace de travail.
-    if let (Some(conversation), false) = (&options.conversation, options.one_shot) {
-        if let Ok(dir) = crate::conversations::exchange_dir(&launch.state, conversation) {
-            rules.push(exchange_rule(&dir.to_string_lossy()));
-        }
-    }
-    // Dernières règles : rien ne les rouvre.
-    rules.extend(enclosure::closed_rules(&options.closed_dirs.iter().map(PathBuf::from).collect::<Vec<_>>(), cwd));
-    rules.extend(skill_rules_of(options));
-    rules.extend(crate::agent_native_tools::opencode_rules(&options.removed));
+    // Disque et base : le fil d’exécution est cédé aux autres tâches.
+    let rules = crate::blocking::run(|| session_rules(&launch.state, options, launch.token.is_some()));
     let id = match &options.resume_session_id {
         Some(resumed) => {
             // Reprise : l’historique reste dans OpenCode ; la politique et le modèle courants remplacent les anciens.
@@ -1148,6 +1273,9 @@ mod tests {
         assert_eq!(permissions(Autonomy::Ask, false, false), vec![rule("external_directory", "ask")]);
         assert_eq!(permissions(Autonomy::Strict, false, false).len(), 4);
         assert!(permissions(Autonomy::Auto, true, false).iter().all(|rule| rule["effect"] == "deny"));
+        assert_eq!(asked_paths(&json!({ "resources": ["/a/b/*", "c/.env"] }), "/x"), Some(vec!["/a/b".into(), "/x/c/.env".into()]));
+        assert_eq!(asked_paths(&json!({ "resources": ["*"] }), "/x"), None, "commande illisible : le chemin est inconnu");
+        assert_eq!(asked_paths(&json!({}), "/x"), None);
         assert_eq!(exchange_rule("/data/echanges/c1/")["resource"], "/data/echanges/c1/*");
         assert_eq!(settings_error("x").detail, Some(json!({ "kind": "settings" })));
     }

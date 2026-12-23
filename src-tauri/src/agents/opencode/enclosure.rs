@@ -115,9 +115,24 @@ impl Enclosure {
         self.folders.iter().filter(|folder| !folder.writable).map(|folder| &folder.path)
     }
 
+    /// Dossiers d’écriture placés dans un dossier en lecture seule, et ce qu’ils contiennent de plus fermé, du plus
+    /// large au plus précis : à redire après la lecture seule du dossier qui les contient.
+    fn nested(&self, runtime: &Runtime) -> Vec<(PathBuf, bool)> {
+        let inside = |dir: &Path, above: &Path| dir != above && dir.starts_with(above);
+        let writable: Vec<PathBuf> =
+            self.writable(runtime).into_iter().filter(|dir| self.read_only().any(|above| inside(dir, above))).collect();
+        let closer = self.read_only().filter(|dir| writable.iter().any(|above| dir.starts_with(above)));
+        let mut found: Vec<(PathBuf, bool)> = closer.map(|dir| (dir.clone(), false)).collect();
+        found.extend(writable.iter().filter(|dir| !self.read_only().any(|known| known == *dir)).map(|dir| (dir.clone(), true)));
+        found.sort();
+        found
+    }
+
     /// Profil Seatbelt (macOS) : tout se lit, sauf les dossiers refusés ; l’écriture est permise seulement dans les
     /// dossiers d’écriture et `/dev`. Seatbelt applique la dernière règle qui correspond : les refus viennent après.
     /// Le réseau reste ouvert : le serveur joint le fournisseur du modèle, et la CLI `alfred` le cœur.
+    ///
+    /// Un dossier accordé en écriture dans un dossier en lecture seule s’écrit : le chemin le plus précis gagne.
     #[cfg_attr(windows, allow(dead_code))]
     pub fn seatbelt_profile(&self, runtime: &Runtime) -> String {
         let paths = |dirs: &mut dyn Iterator<Item = &PathBuf>| -> String {
@@ -132,6 +147,10 @@ impl Enclosure {
         let read_only = paths(&mut self.read_only());
         if !read_only.is_empty() {
             profile.push_str(&format!("(deny file-write*{read_only})\n"));
+        }
+        for (dir, writable) in self.nested(runtime) {
+            let effect = if writable { "allow" } else { "deny" };
+            profile.push_str(&format!("({effect} file-write* (subpath {}))\n", sbpl_string(&dir)));
         }
         let denied = paths(&mut self.denied.iter());
         if !denied.is_empty() {
@@ -153,6 +172,9 @@ impl Enclosure {
         }
         for dir in self.read_only() {
             args.extend(["--ro-bind".into(), text(dir), text(dir)]);
+        }
+        for (dir, writable) in self.nested(runtime) {
+            args.extend([if writable { "--bind" } else { "--ro-bind" }.into(), text(&dir), text(&dir)]);
         }
         for dir in &self.denied {
             args.extend(["--tmpfs".into(), text(dir), "--remount-ro".into(), text(dir)]);
@@ -226,42 +248,102 @@ pub fn agent_sid(agent: &str) -> String {
     format!("S-1-9-1446-{}", parts.join("-"))
 }
 
-/// Ressources d’une règle OpenCode pour ce dossier : son chemin absolu et, s’il est dans le dossier de la session,
-/// son chemin relatif (forme que prennent `read` et `edit` à l’intérieur), avec et sans `/*`.
+/// Ressources d’une règle OpenCode pour ce dossier : son chemin absolu et son chemin depuis le dossier de la session
+/// (forme que prennent `read` et `edit` dans ce dossier, et dans le dépôt git qui le contient : `../autre`), avec et
+/// sans `/*`.
 fn resources(dir: &Path, cwd: &Path) -> Vec<String> {
-    let absolute = dir.to_string_lossy().trim_end_matches(['/', '\\']).to_string();
-    let mut found = vec![absolute.clone(), format!("{absolute}/*")];
-    if cfg!(windows) && absolute.contains('\\') {
+    resources_of(&dir.to_string_lossy(), &cwd.to_string_lossy(), cfg!(windows))
+}
+
+/// Le texte des ressources, sans lire le disque : `windows` dit comment les chemins s’écrivent.
+fn resources_of(dir: &str, cwd: &str, windows: bool) -> Vec<String> {
+    let absolute = dir.trim_end_matches(['/', '\\']);
+    let mut found = vec![absolute.to_string(), format!("{absolute}/*")];
+    if windows && absolute.contains('\\') {
         found.push(format!("{absolute}\\*"));
     }
-    if let Ok(relative) = dir.strip_prefix(cwd) {
-        let relative = relative.to_string_lossy().replace('\\', "/");
-        if !relative.is_empty() {
-            found.push(relative.clone());
-            found.push(format!("{relative}/*"));
-        }
+    if let Some(relative) = relative(absolute, cwd, windows) {
+        found.push(relative.clone());
+        found.push(format!("{relative}/*"));
     }
     found
+}
+
+/// Chemin de `dir` depuis `cwd`, écrit avec `/` ; `None` pour `cwd` lui-même, un autre disque, ou deux chemins sans
+/// dossier commun.
+fn relative(dir: &str, cwd: &str, windows: bool) -> Option<String> {
+    let parts = |path: &str| -> Vec<String> {
+        let path = if windows { path.replace('\\', "/") } else { path.to_string() };
+        path.split('/').filter(|part| !part.is_empty()).map(str::to_string).collect()
+    };
+    let same = |a: &String, b: &String| if windows { a.to_lowercase() == b.to_lowercase() } else { a == b };
+    let (dir, cwd) = (parts(dir), parts(cwd));
+    let shared = dir.iter().zip(&cwd).take_while(|(a, b)| same(a, b)).count();
+    if shared == 0 {
+        return None;
+    }
+    let steps: Vec<&str> = std::iter::repeat_n("..", cwd.len() - shared).chain(dir[shared..].iter().map(String::as_str)).collect();
+    (!steps.is_empty()).then(|| steps.join("/"))
 }
 
 fn rule(action: &str, resource: &str, effect: &str) -> Value {
     json!({ "action": action, "resource": resource, "effect": effect })
 }
 
+/// Un dossier tel qu’il est écrit, puis son vrai chemin : l’agent, un lien ou une jonction donnent l’un ou l’autre.
+fn spelled(dir: &Path) -> Vec<PathBuf> {
+    let target = real(dir);
+    if target == dir { vec![target] } else { vec![dir.to_path_buf(), target] }
+}
+
 /// Dossiers accordés (AP-16 : liste `{chemin, lecture seule ou lecture-écriture}` de la fiche) : lus sans demande,
 /// même hors du dossier de travail (`external_directory`) ; écrits sans demande s’ils sont en lecture-écriture,
 /// jamais sinon (`edit`, qui vaut aussi pour `write`).
 pub fn folder_rules(folders: &[AgentFolder], cwd: &Path) -> Vec<Value> {
+    let cwds = spelled(cwd);
     folders
         .iter()
         .flat_map(|folder| {
-            let resources = resources(&folder.path, cwd);
+            let mut resources: Vec<String> =
+                spelled(&folder.path).iter().flat_map(|dir| cwds.iter().flat_map(|cwd| resources(dir, cwd))).collect();
+            let mut seen = std::collections::HashSet::new();
+            resources.retain(|resource| seen.insert(resource.clone()));
             let edit = if folder.writable { "allow" } else { "deny" };
             let mut rules: Vec<Value> = resources.iter().map(|resource| rule("external_directory", resource, "allow")).collect();
             rules.extend(resources.iter().map(|resource| rule("edit", resource, edit)));
             rules
         })
         .collect()
+}
+
+/// Dossiers où la session travaille chez elle, le dossier principal et l’espace : en sortir vers eux ne demande rien.
+/// Leurs écritures gardent la règle du mode.
+pub fn home_rules(homes: &[PathBuf], cwd: &Path) -> Vec<Value> {
+    let homes = homes.iter().map(|path| AgentFolder { path: path.clone(), writable: true }).collect::<Vec<_>>();
+    folder_rules(&homes, cwd).into_iter().filter(|rule| rule["action"] == "external_directory").collect()
+}
+
+/// Ce chemin est-il dans un de ces dossiers, liens suivis ? Pour une écriture, le dossier le plus précis doit la permettre.
+pub fn covers(folders: &[AgentFolder], path: &Path, write: bool) -> bool {
+    let target = resolved(path);
+    folders
+        .iter()
+        .map(|folder| (real(&folder.path), folder.writable))
+        .filter(|(dir, _)| target.starts_with(dir))
+        // À chemin égal, la lecture seule l’emporte, comme dans le bac à sable.
+        .max_by_key(|(dir, writable)| (dir.components().count(), !writable))
+        .is_some_and(|(_, writable)| writable || !write)
+}
+
+/// Vrai chemin d’un fichier, même à créer : celui du premier dossier qui existe au-dessus, puis le reste.
+fn resolved(path: &Path) -> PathBuf {
+    if path.exists() {
+        return real(path);
+    }
+    match (path.parent(), path.file_name()) {
+        (Some(parent), Some(name)) => resolved(parent).join(name),
+        _ => path.to_path_buf(),
+    }
 }
 
 /// Skills non cochés : `read` et `edit` refusés (chemin relatif et absolu), et la sortie vers eux (`external_directory`).
@@ -364,6 +446,64 @@ mod tests {
         assert!(rules.contains(&rule("edit", "skills/meteo/*", "deny")));
         assert!(rules.contains(&rule("edit", "/espace/skills/meteo/*", "deny")));
         assert!(!rules.contains(&rule("edit", "/espace/skills/meteo/*", "allow")));
+    }
+
+    /// Les chemins tels que Windows les écrit : OpenCode compare avec `/`, sans tenir compte de la casse.
+    #[test]
+    fn a_windows_folder_has_every_spelling_opencode_asks_for() {
+        let given = resources_of(r"C:\Users\a\Rapports\", r"C:\Users\a\Espace", true);
+        for resource in [r"C:\Users\a\Rapports", r"C:\Users\a\Rapports/*", r"C:\Users\a\Rapports\*", "../Rapports/*"] {
+            assert!(given.contains(&resource.to_string()), "{resource} : {given:?}");
+        }
+        let inside = resources_of(r"C:\Users\a\Espace\skills\meteo", r"c:\users\A\espace", true);
+        assert!(inside.contains(&"skills/meteo/*".to_string()), "{inside:?}");
+        // Un autre disque n’a pas de chemin relatif ; le dossier de travail non plus.
+        assert_eq!(resources_of(r"D:\Rapports", r"C:\Espace", true).len(), 3);
+        assert_eq!(resources_of(r"C:\Espace", r"C:\Espace", true).len(), 3);
+        assert!(resources_of("/x/a", "/x/b/c", false).contains(&"../../a/*".to_string()));
+    }
+
+    /// Le dossier le plus précis décide ; un lien vaut son vrai dossier ; un fichier à créer compte comme son dossier.
+    #[test]
+    fn a_path_is_judged_by_its_closest_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("lecture/ecriture")).unwrap();
+        std::fs::create_dir_all(root.join("ailleurs")).unwrap();
+        let folders =
+            [AgentFolder { path: root.join("lecture"), writable: false }, AgentFolder { path: root.join("lecture/ecriture"), writable: true }];
+        assert!(covers(&folders, &root.join("lecture/a.txt"), false) && !covers(&folders, &root.join("lecture/a.txt"), true));
+        assert!(covers(&folders, &root.join("lecture/ecriture/neuf/a.txt"), true));
+        assert!(!covers(&folders, &root.join("ailleurs/a.txt"), false) && !covers(&folders, &root.join("lecture2"), false));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(root.join("lecture"), root.join("lien")).unwrap();
+            std::os::unix::fs::symlink(root.join("ailleurs"), root.join("lecture/sortie")).unwrap();
+            assert!(covers(&folders, &root.join("lien/a.txt"), false));
+            assert!(!covers(&folders, &root.join("lecture/sortie/a.txt"), false), "un lien qui sort du dossier n’y est pas");
+        }
+    }
+
+    /// Un dossier d’écriture rangé dans un dossier en lecture seule s’écrit.
+    #[test]
+    fn a_writable_folder_inside_a_read_only_one_is_written() {
+        let enclosure = Enclosure {
+            cwd: "/projet".into(),
+            folders: vec![
+                AgentFolder { path: "/docs".into(), writable: false },
+                AgentFolder { path: "/docs/notes".into(), writable: true },
+                AgentFolder { path: "/docs/notes/archives".into(), writable: false },
+            ],
+            ..Enclosure::default()
+        };
+        let runtime = Runtime { temp: "/tmp/x".into(), ..Runtime::default() };
+        let profile = enclosure.seatbelt_profile(&runtime);
+        assert!(
+            profile.ends_with("(allow file-write* (subpath \"/docs/notes\"))\n(deny file-write* (subpath \"/docs/notes/archives\"))\n"),
+            "{profile}"
+        );
+        let args = enclosure.bwrap_args(&runtime).join(" ");
+        assert!(args.ends_with("--bind /docs/notes /docs/notes --ro-bind /docs/notes/archives /docs/notes/archives --"), "{args}");
     }
 
     /// Seatbelt : écriture fermée sauf les dossiers d’écriture ; lecture seule puis refus, dans cet ordre (la dernière
