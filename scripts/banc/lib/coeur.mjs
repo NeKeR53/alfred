@@ -20,6 +20,16 @@ function chezLui(dossier) {
   return { HOME: maison, ...xdg };
 }
 
+const lire = (programme, arguments_) =>
+  new Promise((resolve) => execFile(programme, arguments_, (_, stdout) => resolve(stdout ?? "")));
+
+/** Les serveurs OpenCode de cet essai, reconnus à leur dossier de travail : 300 Mo chacun s’ils restaient. */
+async function fermerHarnais(dossier) {
+  const serveurs = (await lire("pgrep", ["-f", "^[^ ]*opencode( serve|-)"])).split("\n").filter(Boolean);
+  for (const pid of serveurs)
+    if ((await lire("lsof", ["-a", "-p", pid, "-d", "cwd", "-Fn"])).includes(dossier)) process.kill(Number(pid));
+}
+
 /** Configuration d’OpenCode : un seul modèle, servi par le relais du banc. */
 const configuration = ({ adresse, nom, contexte }) =>
   JSON.stringify({
@@ -129,6 +139,7 @@ export async function lancerCoeur({ dossier, depart, binaires, modele }) {
       writeFileSync(join(dossier, "arret"), "");
       for (let tour = 0; !fini && tour < 50; tour += 1) await pause(100);
       if (!fini) processus.kill();
+      await fermerHarnais(dossier);
     },
   };
 }

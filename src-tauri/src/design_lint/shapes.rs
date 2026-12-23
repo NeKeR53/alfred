@@ -671,7 +671,8 @@ mod tests {
             // Et aucune autre remarque de `check` : le modèle recopie ce qu’il lit.
             let remarks = crate::design_lint::lint(source, crate::design_lint::Placement::Page);
             assert!(remarks.is_empty(), "{name} : {remarks:#?}");
-            assert!(crate::page_recipes::problem(source).is_none(), "{name}");
+            // Un panneau de droite n’a pas de recette.
+            assert!(name == "panneau" || crate::page_recipes::problem(source).is_none(), "{name}");
         }
         // La page de la marche « page », et celle d’« autre-module ».
         for (name, march) in crate::docs::MARCHES {
