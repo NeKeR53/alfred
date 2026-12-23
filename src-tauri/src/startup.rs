@@ -2,18 +2,22 @@
 
 use std::sync::Arc;
 
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, Runtime};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 use crate::error::AppError;
 use crate::i18n::{tr, translate};
 use crate::state::AppState;
 
-/// L’état d’Alfred. Au démarrage, la fenêtre peut parler avant que la base soit ouverte (`meetings::scrub`) : sa commande
-/// attend, au lieu d’échouer.
-pub async fn state(app: &AppHandle) -> Arc<AppState> {
+/// Posé quand Alfred est ouvert en entier : base, serveur local et tâches de fond (`lib.rs`, `open`).
+pub struct Opened;
+
+/// L’état d’Alfred, une fois ouvert en entier. Au démarrage, la fenêtre peut parler avant (`meetings::scrub`) : sa
+/// commande attend, au lieu d’échouer. La base ouverte ne suffit pas : `app.info` donne le port du serveur, et son
+/// échec montrait l’accueil à la place de l’espace.
+pub async fn state<R: Runtime>(app: &AppHandle<R>) -> Arc<AppState> {
     loop {
-        if let Some(state) = app.try_state::<Arc<AppState>>() {
+        if let Some(state) = app.try_state::<Opened>().and_then(|_| app.try_state::<Arc<AppState>>()) {
             return state.inner().clone();
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
@@ -51,4 +55,27 @@ pub fn tell_damaged_database(app: &AppHandle, state: &Arc<AppState>) {
         .title("Alfred")
         .kind(MessageDialogKind::Warning)
         .show(|_| ());
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    /// Une commande partie entre la base et le serveur local échouait, et l’accueil remplaçait l’espace.
+    #[tokio::test]
+    async fn an_early_command_waits_until_alfred_is_fully_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = tauri::test::mock_app();
+        let handle = app.handle().clone();
+        let command = tokio::spawn(async move { state(&handle).await });
+
+        app.manage(AppState::new(dir.path()).unwrap());
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!command.is_finished(), "la base seule ne suffit pas");
+
+        app.manage(Opened);
+        tokio::time::timeout(Duration::from_secs(5), command).await.unwrap().unwrap();
+    }
 }

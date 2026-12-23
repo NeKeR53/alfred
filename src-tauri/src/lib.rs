@@ -384,6 +384,7 @@ fn open(app: &tauri::AppHandle, data_dir: &std::path::Path) -> Result<(), Box<dy
     state_refresh::start(state.clone());
     app_update::start(state.clone());
     schedules::start(state);
+    app.manage(startup::Opened);
     Ok(())
 }
 

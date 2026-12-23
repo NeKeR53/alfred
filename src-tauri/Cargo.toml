@@ -131,6 +131,8 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 
 [dev-dependencies]
 tempfile = "3"
+# Une application sans fenêtre pour les essais (`startup.rs`).
+tauri = { version = "2", features = ["test"] }
 tokio = { version = "1", features = ["test-util"] }
 
 [profile.dev]
