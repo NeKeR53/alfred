@@ -1,5 +1,20 @@
 # Refonte des Réglages — audit et proposition
 
+## Décisions du 2026-12-23 : nouveaux Réglages, reprise des réglages (lot A0)
+
+Maquette validée par Alexandre le 2026-12-23. La reprise protège les réglages mieux que la lettre du plan, sur ces points :
+
+- **Mémoire, « pas noté »** : rien de nouveau n’est noté, ce qui est déjà noté reste. La reprise n’écrit jamais « jamais »,
+  qui sort aussi le passé des synthèses. Effacer passe par « Oublier », avec sa confirmation (`docs/memoire.md`).
+- **IA, travail que personne n’a réglé** : il reste sans choix, donc ici. Écrire « ici » couperait le service propre de
+  certains modules (`docs/capacites-ia.md`, « Reprise des places »).
+- **IA, API incomplète sous un défaut « Sur cet ordinateur » choisi** : elle reste telle quelle. Le travail se fait déjà
+  ici, et les modules gardent leur service.
+- **Module nouveau** : son service par défaut attend aussi le clic, comme son service recommandé.
+- **Réunion** : « La réunion entend Alfred » et « Envoyer mon micro » sont deux réglages indépendants.
+
+Ce qui suit est l’audit du 2026-12-01.
+
 Date : 2026-12-01. Statut : proposition, rien n'est implémenté.
 
 ## 1. Constat

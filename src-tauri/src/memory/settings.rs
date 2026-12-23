@@ -47,6 +47,10 @@ pub struct Settings {
     pub folder: Option<String>,
     /// Réglage par module ; un module absent hérite.
     pub modules: BTreeMap<String, ModuleMode>,
+    /// Modules « jamais » dont le passé reste : l’interrupteur « noté » éteint, qui n’efface rien. Un « jamais » d’avant
+    /// n’y est pas : ses notes passées restent hors des synthèses.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub kept: BTreeSet<String>,
     /// Modules dont l’utilisateur a activé « Envoyer dans la mémoire » : eux seuls y déposent des fichiers
     /// (`memory.addFile`), et seulement si la mémoire est active pour eux.
     pub files: BTreeSet<String>,
@@ -56,7 +60,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { enabled: false, general: None, paused: false, folder: None, modules: BTreeMap::new(), files: BTreeSet::new(), raw_days: DEFAULT_RAW_DAYS }
+        Self { enabled: false, general: None, paused: false, folder: None, modules: BTreeMap::new(), kept: BTreeSet::new(), files: BTreeSet::new(), raw_days: DEFAULT_RAW_DAYS }
     }
 }
 
@@ -86,6 +90,27 @@ impl Settings {
             ModuleMode::Always => true,
             ModuleMode::Never => false,
             ModuleMode::Inherit => self.enabled,
+        }
+    }
+
+    /// Ce que ce module a déjà noté reste-t-il hors des synthèses ? Seulement un « jamais » d’avant l’interrupteur
+    /// « noté ».
+    pub fn past_excluded(&self, module: &str) -> bool {
+        self.mode(module) == ModuleMode::Never && !self.kept.contains(module)
+    }
+
+    /// Interrupteur d’un module : noté ou pas à partir de maintenant. Éteint, ce qui est déjà noté reste ; seul
+    /// « Oublier » efface. Un « jamais » d’avant garde son état.
+    fn set_noted(&mut self, module: &str, noted: bool) {
+        if noted {
+            self.kept.remove(module);
+            if self.enabled {
+                self.modules.remove(module);
+            } else {
+                self.modules.insert(module.to_string(), ModuleMode::Always);
+            }
+        } else if self.modules.insert(module.to_string(), ModuleMode::Never) != Some(ModuleMode::Never) {
+            self.kept.insert(module.to_string());
         }
     }
 
@@ -139,8 +164,8 @@ pub fn folder(state: &AppState, settings: &Settings) -> PathBuf {
     settings.folder.as_deref().filter(|path| !path.trim().is_empty()).map(PathBuf::from).unwrap_or_else(|| default_folder(state))
 }
 
-/// Applique les champs présents de `patch` (`general`, `enabled`, `paused`, `folder`, `rawDays`, `module` + `mode` ou
-/// `files`). `enabled` seul est l’interrupteur unique d’avant : il redevient aussi l’interrupteur général.
+/// Applique les champs présents de `patch` (`general`, `enabled`, `paused`, `folder`, `rawDays`, `module` + `noted`,
+/// `mode` ou `files`). `enabled` seul est l’interrupteur unique d’avant : il redevient aussi l’interrupteur général.
 pub fn apply(settings: &mut Settings, patch: &Value) -> AppResult<()> {
     if let Some(enabled) = patch.get("enabled").and_then(Value::as_bool) {
         settings.enabled = enabled;
@@ -179,9 +204,14 @@ pub fn apply(settings: &mut Settings, patch: &Value) -> AppResult<()> {
             settings.files.remove(module);
         }
     }
-    if let Some(module) = module.filter(|_| files.is_none() || patch.get("mode").is_some()) {
+    let noted = patch.get("noted").and_then(Value::as_bool);
+    if let (Some(module), Some(noted)) = (module, noted) {
+        settings.set_noted(module, noted);
+    }
+    if let Some(module) = module.filter(|_| (files.is_none() && noted.is_none()) || patch.get("mode").is_some()) {
         let mode: ModuleMode = serde_json::from_value(patch.get("mode").cloned().unwrap_or(Value::Null))
             .map_err(|_| AppError::new("Réglage de module inconnu : « herite », « toujours » ou « jamais »."))?;
+        settings.kept.remove(module);
         if mode == ModuleMode::Inherit {
             settings.modules.remove(module);
         } else {
@@ -270,6 +300,26 @@ mod tests {
         let mut fresh = Settings::default();
         apply(&mut fresh, &json!({ "general": true })).unwrap();
         assert!(fresh.active("ocr"));
+    }
+
+    /// « Noté » par module : éteint, le passé reste ; un « jamais » d’avant garde son état ; rallumé, le module note.
+    #[test]
+    fn the_switch_of_a_module_never_excludes_its_past() {
+        for enabled in [false, true] {
+            let mut settings = Settings { general: Some(true), ..with(enabled, &[("ancien", ModuleMode::Never)]) };
+            for module in ["reunions", "ancien"] {
+                apply(&mut settings, &json!({ "module": module, "noted": false })).unwrap();
+                assert!(!settings.active(module));
+            }
+            assert!(!settings.past_excluded("reunions") && settings.past_excluded("ancien"));
+            for module in ["reunions", "ancien"] {
+                apply(&mut settings, &json!({ "module": module, "noted": true })).unwrap();
+                assert!(settings.active(module) && !settings.past_excluded(module));
+                apply(&mut settings, &json!({ "module": module, "noted": false })).unwrap();
+                assert!(!settings.active(module) && !settings.past_excluded(module));
+            }
+            assert_eq!(settings.noted("installe-apres"), enabled);
+        }
     }
 
     #[test]

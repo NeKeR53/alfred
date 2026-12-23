@@ -150,7 +150,7 @@ struct Day {
 
 fn read_day(folder: &Path, date: NaiveDate, settings: &Settings) -> Day {
     let lines: Vec<files::JournalLine> =
-        files::journal_lines(folder, date).into_iter().filter(|line| line.module == "agent" || settings.mode(&line.module) != super::settings::ModuleMode::Never).collect();
+        files::journal_lines(folder, date).into_iter().filter(|line| line.module == "agent" || !settings.past_excluded(&line.module)).collect();
     let mut text = String::new();
     let (mut tagged, mut people, mut projects) = (Vec::new(), BTreeSet::new(), BTreeSet::new());
     for line in &lines {
@@ -813,6 +813,48 @@ mod tests {
         let report = run(folder, &settings, None, NaiveDate::from_ymd_opt(2027, 1, 2).unwrap(), &|| false).unwrap();
         assert_eq!(report.months, 1);
         assert!(fs::read_to_string(folder.join("syntheses/mois/2026-12.md")).unwrap().contains("# Mois de décembre 2026"));
+    }
+
+    /// Tous les fichiers du dossier, avec leur contenu.
+    fn contents(folder: &Path) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
+        let mut found = std::collections::BTreeMap::new();
+        let mut dirs = vec![folder.to_path_buf()];
+        while let Some(dir) = dirs.pop() {
+            for item in fs::read_dir(dir).unwrap() {
+                let path = item.unwrap().path();
+                if path.is_dir() {
+                    dirs.push(path);
+                } else {
+                    found.insert(path.clone(), fs::read(&path).unwrap());
+                }
+            }
+        }
+        found
+    }
+
+    /// L’interrupteur « noté » d’un module, éteint puis rallumé : ni note, ni ligne du journal, ni synthèse ne part,
+    /// même quand tout est consolidé de nouveau. Seul « Oublier » efface.
+    #[test]
+    fn switching_a_module_off_never_erases_anything() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path();
+        write_entry(folder, &entry("finances", 2, "Banque", "- [action] Rappeler la banque", &["Marie"])).unwrap();
+        let mut settings = Settings { enabled: true, ..Default::default() };
+        run(folder, &settings, None, date(15), &|| false).unwrap();
+        assert!(day_synthesis_path(folder, date(2)).is_file());
+        // L’état de la consolidation, dans le cache, dit seulement quand elle est passée.
+        let kept = || contents(folder).into_iter().filter(|(path, _)| !path.starts_with(folder.join(CACHE_DIR))).collect::<Vec<_>>();
+        let before = kept();
+        for noted in [false, true, false] {
+            super::super::settings::apply(&mut settings, &serde_json::json!({ "module": "finances", "noted": noted })).unwrap();
+            assert_eq!(settings.active("finances"), noted);
+            run(folder, &settings, None, date(15), &|| false).unwrap();
+            assert_eq!(kept(), before, "noté : {noted}");
+            // Toute la journée refaite : le passé y est encore.
+            reset_day(folder, "2026-12-02").unwrap();
+            run(folder, &settings, None, date(15), &|| false).unwrap();
+            assert!(fs::read_to_string(day_synthesis_path(folder, date(2))).unwrap().contains("Rappeler la banque"));
+        }
     }
 
     #[test]

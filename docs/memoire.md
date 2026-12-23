@@ -24,6 +24,11 @@ qu’un module est noté, comme ci-dessus. La reprise (`settings::upgrade`, au d
 était coupée avec un module sur « toujours » : chaque module garde son comportement. Elle n’écrit jamais « jamais » : ce
 réglage efface aussi les synthèses passées d’un module. `memory.overview` rend `general` et, par source, `noted`.
 
+« Noté » par module (`memory.update` avec `module` et `noted`) : éteint, Alfred ne note plus rien de nouveau pour ce
+module, et ce qui est déjà noté reste, synthèses comprises (`kept`). Effacer passe seulement par « Oublier »
+(`memory.forget`). Un module en « jamais » avant cet interrupteur garde son état : ses notes passées restent hors des
+synthèses tant que l’utilisateur ne le rallume pas.
+
 ## Capture
 
 Un seul point de contrôle, `memory::record`, applique la règle avant toute écriture :
@@ -106,7 +111,7 @@ fiches, synthèses des semaines et des mois terminés, `MEMOIRE.md`.
 | Commande | Rôle |
 | --- | --- |
 | `memory.overview` | Réglages, dossier, sources et leur état résolu, état de la boucle |
-| `memory.update` | `general`, `enabled`, `paused`, `folder`, `rawDays`, ou `module` + `mode` ou `files` |
+| `memory.update` | `general`, `enabled`, `paused`, `folder`, `rawDays`, ou `module` + `noted`, `mode` ou `files` |
 | `memory.model`, `memory.setModel` | Modèle de la consolidation (essai : `ai.testProvider` avec `module: "_memoire"`) |
 | `memory.consolidate` | Consolidation tout de suite, en arrière-plan |
 | `frame.memory.addFile` | Fichier envoyé par un module (`memory.addFile` du SDK) |
