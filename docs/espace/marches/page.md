@@ -10,7 +10,7 @@ Quand : « crée une page », « un écran pour… », « ajoute un onglet », �
    Sortie : `page` et `file` (à écrire).
 4. Choisis la forme d’après ce que l’utilisateur vient faire (tableau ci-dessous) ; compose-la à ta façon. Un exemple entier : `alfred guide exemple <nom>`. Options, types de champs et de colonnes : `alfred guide ListPage useOpenForm` (les noms que tu prends).
 5. Écris la migration s’il faut une table (`modules/<module>/migrations/0001_<nom>.sql`, tables préfixées `<module>_`), puis `file`.
-6. `alfred verify <module/page>` (`--examples true` sans données). Corrige ce qu’il signale, regarde la capture (tu ne lis pas les images : `alfred page_snapshot <page>`), relance. Tout est juste : `alfred verify <module/page> --review '{…}'`, avec tes réponses à `selfReview.answer`. Obligatoire : sans « Vérifié », Alfred te relance.
+6. `alfred verify <module/page>` (`--examples true` sans données). Corrige ce qu’il signale, regarde la capture (sans vision : `alfred page_snapshot <page>`), relance. Tout est juste : `alfred verify <module/page> --review '{…}'`, avec tes réponses à `selfReview.answer`. Obligatoire : sans « Vérifié », Alfred te relance.
 7. `alfred plan --done`, puis ton compte rendu : ce qui est fait, où, la phrase `report` de `verify`, ce qui reste.
 
 ## Quelle forme

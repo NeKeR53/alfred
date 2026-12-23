@@ -9,13 +9,21 @@
       "id": "articles",
       "title": "Articles",
       "description": "Quantité restante de chaque article.",
-      "placement": { "kind": "tab", "section": "principal" },
-      "uses": { "functions": ["lister-articles"] }
+      "placement": { "kind": "tab", "section": "principal" }
+    }
+  ],
+  "states": [
+    {
+      "id": "articles",
+      "description": "Tous les articles et leur quantité.",
+      "schema": { "type": "array", "items": { "type": "object" } },
+      "maxAge": 60
     }
   ],
   "functions": [
     {
       "id": "lister-articles",
+      "state": "articles",
       "description": "Liste les articles et leur quantité.",
       "effect": "read",
       "input": { "type": "object", "properties": {} },

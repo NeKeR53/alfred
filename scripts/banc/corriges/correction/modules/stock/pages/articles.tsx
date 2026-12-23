@@ -1,5 +1,5 @@
 // Recette : Catalog
-import { functions, notifyActionError, useAsync } from "@alfred/sdk";
+import { notifyActionError, useAlfredState } from "@alfred/sdk";
 import { ListPage } from "socle-ui";
 
 interface Article {
@@ -8,10 +8,8 @@ interface Article {
   quantite: number;
 }
 
-const lister = () => functions.call<Article[]>("lister-articles", {});
-
 export default function Articles() {
-  const articles = useAsync(lister, []);
+  const articles = useAlfredState<Article[]>("stock/articles");
   return (
     <ListPage
       title="Articles"
@@ -23,7 +21,7 @@ export default function Articles() {
       empty={{ title: "Aucun article", description: "La réserve est vide." }}
       isLoading={articles.refreshing}
       hasError={Boolean(articles.error)}
-      onRetry={articles.reload}
+      onRetry={articles.refresh}
       onActionError={notifyActionError}
     />
   );
