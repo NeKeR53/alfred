@@ -103,11 +103,11 @@ environ 2 500 jetons (estimé). L’index court se lit seulement à la demande. 
 
 **Non vérifié.** Windows, sa vraie mémoire, la qualité des synthèses et des fiches écrites par un vrai modèle.
 
-## 4. Le reste, fonction par fonction (brouillon : calculs suspendus, Mac saturé)
+## 4. Le reste, fonction par fonction (brouillon)
 
 | Ce qui change pour lui | Aujourd’hui | Proposé | Effort | Risque |
 |---|---|---|---|---|
-| Une demande à la pastille part tout de suite | 1,5 s d’attente fixe quand Alfred est au repos | 0 s si le cœur sait qu’aucune fenêtre ne fait tourner la conversation (test d’interface) | Écrit, pas commité | Test Rust à lancer |
+| Une demande à la pastille part tout de suite | 1,5 s d’attente fixe quand Alfred est au repos | 0 s si le cœur sait qu’aucune fenêtre ne fait tourner la conversation (tests) | **Codé** | Fenêtre fermée en plein tour : l’attente d’avant reste |
 | Moins de mémoire prise au repos | bge-m3, s’il est installé, se charge au démarrage et reste : 1 960 Mo sur processeur, 2 016 Mo sur la carte (Mac) | Le petit modèle de l’étape 2 (0,8 Go mesurés sur processeur), ou un arrêt après 10 min sans usage | Faible | Arrêt : la première question d’après attend le chargement |
 | Un démarrage plus léger | 4,2 Mo de JavaScript au premier écran (1,3 Mo compressés) | Ne plus garder les noms des fonctions dans la release : gain non mesuré | Faible | Le moniteur de performance perd les noms des composants |
 

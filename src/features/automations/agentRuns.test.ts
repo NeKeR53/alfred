@@ -80,7 +80,15 @@ vi.mock("../agent/panel/agentPreferences", () => ({
 
 import { invoke } from "../../lib/native";
 import { rosterStore } from "../roster/store";
-import { type AgentRunPage, type AgentRunRequest, haltPassage, runAgentRequest, runsHere } from "./agentRuns";
+import {
+  type AgentRunPage,
+  type AgentRunRequest,
+  bindAutomationAgents,
+  haltPassage,
+  letOwnerClaimFirst,
+  runAgentRequest,
+  runsHere,
+} from "./agentRuns";
 
 const request: AgentRunRequest = {
   requestId: "r1",
@@ -337,4 +345,53 @@ it("arrêté pendant qu’il attend son tour, le passage sort de la file sans co
   expect((await running).status).toBe("cancelled");
   expect(queued).toEqual([]);
   expect(cancelled).toEqual([]);
+});
+
+it("une demande pour une conversation au repos partout part tout de suite ; sinon elle attend 1,5 s", async () => {
+  vi.useFakeTimers();
+  try {
+    const waited = async (idle: () => Promise<unknown>) => {
+      vi.mocked(invoke).mockImplementation(idle);
+      const start = Date.now();
+      const waiting = letOwnerClaimFirst("fil-alfred");
+      await vi.runAllTimersAsync();
+      await waiting;
+      return Date.now() - start;
+    };
+    expect(await waited(async () => true)).toBe(0);
+    expect(vi.mocked(invoke)).toHaveBeenCalledWith("ui.idle", { conversation: "fil-alfred" });
+    // Une autre fenêtre la fait tourner, ou le cœur ne sait pas le dire.
+    expect(await waited(async () => false)).toBe(1500);
+    expect(await waited(() => Promise.reject(new Error("commande inconnue")))).toBe(1500);
+    // Elle tourne ici : la fenêtre la réserve sans rien demander.
+    runtime["fil-alfred"] = { status: "running", queued: [] };
+    vi.mocked(invoke).mockClear();
+    expect(await waited(async () => false)).toBe(0);
+    expect(vi.mocked(invoke)).not.toHaveBeenCalled();
+  } finally {
+    delete runtime["fil-alfred"];
+    vi.useRealTimers();
+  }
+});
+
+it("la fenêtre dit au cœur ses conversations qui tournent, une fois par changement", () => {
+  const told = () =>
+    vi
+      .mocked(invoke)
+      .mock.calls.filter(([command]) => command === "ui.running")
+      .map(([, args]) => (args as { conversations: string[] }).conversations);
+  bindAutomationAgents();
+  const change = () => {
+    for (const listener of listeners) (listener as (...states: unknown[]) => void)({ runtime: {}, loaded }, { loaded });
+  };
+  runtime.a = { status: "running", queued: [] };
+  runtime.b = { status: "idle", queued: [] };
+  change();
+  change();
+  runtime.b = { status: "idle", queued: ["suite"] };
+  change();
+  delete runtime.a;
+  delete runtime.b;
+  change();
+  expect(told()).toEqual([["a"], ["a", "b"], []]);
 });

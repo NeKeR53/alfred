@@ -40,6 +40,9 @@ pub struct AppState {
     /// Demandes encore en attente, avec leur nom : une fenêtre ouverte après coup montre les accords, et une interface
     /// qui a perdu des événements les reprend toutes.
     asked: Mutex<Vec<AppEvent>>,
+    /// Conversations qui tournent (tour ou file), par interface ouverte : une demande pour une conversation au repos
+    /// partout part tout de suite, sans laisser à une autre interface le temps de la réserver.
+    running: Mutex<HashMap<String, HashSet<String>>>,
     pub watcher: Mutex<Option<notify::RecommendedWatcher>>,
     /// Jeton des outils d’Alfred remis à chaque processus d’agent → conversation qui l’a lancé.
     pub agent_tokens: Mutex<HashMap<String, String>>,
@@ -124,6 +127,7 @@ impl AppState {
             watcher: Mutex::new(None),
             agent_tokens: Mutex::new(HashMap::new()),
             delegate_closers: Mutex::new(HashMap::new()),
+            running: Mutex::new(HashMap::new()),
             creator: Default::default(),
             frame_secret: random_secret(),
             switches: AtomicU64::new(0),
@@ -213,6 +217,23 @@ impl AppState {
         waiting && self.claimed.lock().is_ok_and(|mut claimed| claimed.insert(id.to_string()))
     }
 
+    /// Une interface donne la liste entière de ses conversations qui tournent, à chaque changement.
+    pub fn set_running(&self, interface: String, conversations: HashSet<String>) {
+        if let Ok(mut running) = self.running.lock() {
+            if conversations.is_empty() {
+                running.remove(&interface);
+            } else {
+                running.insert(interface, conversations);
+            }
+        }
+    }
+
+    /// La conversation est-elle au repos dans toutes les interfaces ? Une interface fermée pendant un tour y reste : la
+    /// demande attend alors un peu, comme si elle tournait.
+    pub fn is_idle(&self, conversation: &str) -> bool {
+        self.running.lock().is_ok_and(|running| !running.values().any(|list| list.contains(conversation)))
+    }
+
     /// Questions `name` encore en attente, dans l’ordre où elles ont été posées.
     pub fn waiting_ui(&self, name: &str) -> Vec<Value> {
         self.asked
@@ -241,6 +262,26 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Au repos partout : aucune interface n’a la conversation. Chacune ne change que sa liste.
+    #[tokio::test]
+    async fn a_conversation_is_idle_when_no_window_runs_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(dir.path()).unwrap();
+        let running = |interface: &str, conversations: serde_json::Value| {
+            crate::dispatch::dispatch(state.clone(), "ui.running", serde_json::json!({ "interface": interface, "conversations": conversations }))
+        };
+        let idle = |id: &str| crate::dispatch::dispatch(state.clone(), "ui.idle", serde_json::json!({ "conversation": id }));
+        assert_eq!(idle("alfred").await.unwrap(), true);
+        running("principale", serde_json::json!(["alfred"])).await.unwrap();
+        running("agents", serde_json::json!(["builder"])).await.unwrap();
+        assert_eq!(idle("alfred").await.unwrap(), false);
+        running("agents", serde_json::json!([])).await.unwrap();
+        assert_eq!(idle("alfred").await.unwrap(), false, "la liste d’une autre fenêtre ne compte pas");
+        assert_eq!(idle("builder").await.unwrap(), true);
+        running("principale", serde_json::json!([])).await.unwrap();
+        assert_eq!(idle("alfred").await.unwrap(), true);
+    }
 
     /// Une fenêtre ouverte pendant qu’une question attend la retrouve, et elle disparaît une fois tranchée.
     #[tokio::test]
