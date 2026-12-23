@@ -25,7 +25,7 @@ const KEEP: i64 = 2_000;
 /// Contenu d’un événement : 256 Ko au plus (un événement signale, il ne transporte pas un fichier).
 const MAX_PAYLOAD: usize = 256 * 1024;
 
-fn open(space: &Space) -> AppResult<Connection> {
+pub(crate) fn open(space: &Space) -> AppResult<Connection> {
     let db = crate::space_db::open(space)?;
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS _alfred_event_deliveries (

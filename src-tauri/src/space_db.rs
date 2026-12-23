@@ -28,6 +28,7 @@ pub fn table_prefix(module: &str) -> String {
 }
 
 pub(crate) fn open(space: &Space) -> AppResult<Connection> {
+    let _count = crate::banc::count("base ouverte");
     std::fs::create_dir_all(space.root.join(LOCAL_DIR))?;
     let db = Connection::open(space.root.join(LOCAL_DIR).join("data.sqlite"))?;
     db.execute_batch(
@@ -61,7 +62,7 @@ pub(crate) fn checksum(sql: &str) -> String {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Scope {
+pub(crate) enum Scope {
     /// Lecture et écriture des lignes : ce qu’une page ou une fonction fait.
     Data,
     /// Structure comprise : réservé aux migrations.
@@ -70,7 +71,7 @@ enum Scope {
 
 /// Limite la connexion aux tables du module. Un module d’ajouts (`x-ajouts`) lit aussi les tables du module `x`
 /// qu’il complète, sans pouvoir y écrire.
-fn restrict(db: &Connection, space: &Space, module: &str, scope: Scope) {
+pub(crate) fn restrict(db: &Connection, space: &Space, module: &str, scope: Scope) {
     let own = table_prefix(module);
     let base = module.strip_suffix("-ajouts").map(table_prefix);
     // Une table appartient au module dont le préfixe est le plus long : « suivi » ne possède pas celles de
@@ -322,7 +323,7 @@ pub fn has_pending_migrations(space: &Space) -> bool {
 /// Migrations en attente d’un module et, pour un module d’ajouts, du module qu’il complète : appliquées avant chaque
 /// requête d’une page ou d’une fonction, pour qu’une table déclarée existe sans attendre un rafraîchissement de
 /// l’interface ni un `check` de l’agent. Une migration en échec reste signalée par `check`.
-fn apply_pending_for(space: &Space, module: &str) -> AppResult<()> {
+pub(crate) fn apply_pending_for(space: &Space, module: &str) -> AppResult<()> {
     for target in std::iter::once(module).chain(module.strip_suffix("-ajouts")) {
         if space.module_dir(target).is_dir() && apply_module_migrations(space, target, &mut Vec::new())? {
             sync_managed(space, target, &mut Vec::new());

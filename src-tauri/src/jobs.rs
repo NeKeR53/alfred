@@ -25,7 +25,7 @@ const MAX_STEPS: i64 = 100_000;
 /// Tâches terminées gardées par module.
 const KEEP_FINISHED: i64 = 200;
 
-fn open(space: &Space) -> AppResult<Connection> {
+pub(crate) fn open(space: &Space) -> AppResult<Connection> {
     let db = crate::space_db::open(space)?;
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS _alfred_jobs (

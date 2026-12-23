@@ -67,6 +67,25 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/__verify/drop", post(drop_files))
         .route("/__verify/snapshot", post(snapshot))
         .route("/__verify/tool", post(tool))
+        .route("/__verify/banc", post(banc))
+        .route("/__verify/quit", post(quit))
+}
+
+async fn banc(headers: HeaderMap) -> Response {
+    if !authorized(&headers) {
+        return refused();
+    }
+    reply(StatusCode::OK, crate::banc::report())
+}
+
+async fn quit(headers: HeaderMap) -> Response {
+    if !authorized(&headers) {
+        return refused();
+    }
+    if let Some(app) = bench().app.get() {
+        app.exit(0);
+    }
+    reply(StatusCode::OK, Value::Null)
 }
 
 fn authorized(headers: &HeaderMap) -> bool {

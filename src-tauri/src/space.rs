@@ -1405,6 +1405,7 @@ impl Space {
     }
 
     pub fn module_ids(&self) -> Vec<String> {
+        let _count = crate::banc::count("liste des modules");
         let Ok(entries) = fs::read_dir(self.modules_dir()) else { return Vec::new() };
         let mut ids: Vec<String> = entries
             .flatten()
@@ -1417,6 +1418,7 @@ impl Space {
     }
 
     pub fn module(&self, id: &str) -> AppResult<ModuleManifest> {
+        let _count = crate::banc::count("module.json lu");
         check_id("module", id)?;
         let path = self.module_dir(id).join(MODULE_FILE);
         let text =

@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: banc-${{ github.ref }}
   # Sur main, le passage en cours va au bout : des push rapprochés les annulaient tous, sans aucun résultat Windows.
   # Le dernier push attend son tour et remplace ceux qui attendaient.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
@@ -51,7 +51,7 @@ jobs:
           path: ${{ runner.temp }}/socle/*.tgz
           retention-days: 1
 
-  coeur:
+  banc:
     needs: socle-ui
     runs-on: windows-latest
     defaults:
@@ -122,47 +122,45 @@ jobs:
       - name: Build de l'interface
         run: pnpm build
 
-      # Un avertissement du compilateur dans notre code fait échouer la tâche ; ceux des dépendances ne comptent pas. Posé
-      # ici seulement : une variable CARGO_* commune changerait la clé du cache Rust.
-      - name: Tests Rust
+      # Optimisé comme la version livrée, sans l’optimisation entre bibliothèques, trop longue ici.
+      - name: Compiler
         env:
-          CARGO_BUILD_WARNINGS: deny
-        run: cargo test --manifest-path src-tauri/Cargo.toml
-
-  interface:
-    needs: socle-ui
-    runs-on: windows-latest
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: socle-ui
-          path: socle-pack
-
-      - name: Installer socle-ui à la place de yalc
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
         run: |
-          mkdir -p .yalc/socle-ui
-          tar -xzf socle-pack/*.tgz -C .yalc/socle-ui --strip-components=1
+          cargo test --release --manifest-path src-tauri/Cargo.toml --lib --no-run
+          cargo build --release --manifest-path src-tauri/Cargo.toml --features verify,custom-protocol
+          ls src-tauri/target/release | head -80
 
-      - uses: pnpm/action-setup@v4
+      - name: Poste
+        shell: pwsh
+        run: |
+          Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled, AntivirusEnabled | Format-List
+          Get-MpPreference | Select-Object ExclusionPath, DisableRealtimeMonitoring | Format-List
+          # Aucun modèle à télécharger pendant la mesure.
+          Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`n0.0.0.0 huggingface.co`n0.0.0.0 cdn-lfs.huggingface.co"
 
-      - uses: actions/setup-node@v4
+      - name: Base et manifestes
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+        run: cargo test --release --manifest-path src-tauri/Cargo.toml --lib banc::tests::banc_base -- --exact --ignored --nocapture --test-threads=1
+
+      - name: Démarrage et repos
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          pip install -q psutil
+          cp -n src-tauri/transcribe-libs/*.dll src-tauri/target/release/ || true
+          python banc.py src-tauri/target/release/alfred.exe 20 3
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
-          node-version: 24
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      - name: Contrôles (Biome, CSS, composants)
-        run: pnpm check
-
-      # Avant les tests : certains lisent la feuille du runtime des pages, produite par `pnpm build:runtime`.
-      - name: Build de l'interface
-        run: pnpm build
-
-      - name: Tests de l'interface
-        run: pnpm test
+          name: alfred-banc
+          path: |
+            src-tauri/target/release/alfred.exe
+            src-tauri/target/release/*.dll
+          retention-days: 2

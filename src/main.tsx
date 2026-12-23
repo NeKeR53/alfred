@@ -48,6 +48,12 @@ void useAppearanceStore.getState().load();
 bindDevtoolsShortcut();
 bindRefreshShortcut();
 
+performance.mark("script");
+new MutationObserver((_, observer) => {
+  if (!document.querySelector('[role="treegrid"]')) return;
+  observer.disconnect();
+  requestAnimationFrame(() => setTimeout(() => performance.mark("menu")));
+}).observe(document.documentElement, { childList: true, subtree: true });
 const root = document.getElementById("root");
 if (root) {
   createWindowRoot(root).render(

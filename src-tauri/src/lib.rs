@@ -17,6 +17,7 @@ mod app_update;
 mod automations;
 mod backups;
 mod background;
+mod banc;
 mod badges;
 mod best_effort;
 mod blocking;
@@ -326,6 +327,7 @@ pub fn cli_main(args: Vec<String>) -> i32 {
 }
 
 pub fn run() {
+    banc::mark("programme lancé");
     tauri::Builder::default()
         // Un second lancement montre la fenêtre de celui qui tourne déjà, même cachée (AP-1) ; un second démarrage
         // à l’ouverture de session (`--hidden`) ne la montre pas.
@@ -377,6 +379,7 @@ pub fn run() {
             });
         })
         .setup(|app| {
+            banc::mark("fenêtre créée");
             // D’abord : une panique plus tard laisse une trace (en release, elle ferme Alfred sans message).
             if let Ok(log_dir) = app.path().app_log_dir() {
                 panics::install(&log_dir);
@@ -391,10 +394,13 @@ pub fn run() {
                     let _ = window.show();
                 }
             }
+            banc::mark("fenêtre montrée");
             let data_dir = app.path().app_data_dir()?;
             vault::init(&data_dir);
             git_network::init(&data_dir);
+            banc::mark("coffre et git");
             let state = AppState::new(&data_dir).unwrap_or_else(|error| startup::give_up(app.handle(), &error));
+            banc::mark("base du poste");
             app.manage(state.clone());
             startup::tell_damaged_database(app.handle(), &state);
             // L’icône d’Alfred dans la barre des menus, dans la langue lue par `AppState::new`. Sans elle, une fenêtre
@@ -403,7 +409,9 @@ pub fn run() {
                 log::error!("Icône de la barre des menus impossible : {error}");
             }
             // La pastille : questions gardées, raccourci global. Un raccourci refusé est dit dans les réglages.
+            banc::mark("icône de la barre");
             pill::install(app.handle(), &state);
+            banc::mark("pastille et raccourcis");
             // La voix d’Alfred se charge pendant que la fenêtre s’ouvre.
             {
                 let state = state.clone();
@@ -432,27 +440,45 @@ pub fn run() {
             if let Err(error) = tauri::async_runtime::block_on(server::start(state.clone())) {
                 startup::give_up(app.handle(), &error);
             }
+            banc::mark("serveur local");
             #[cfg(feature = "verify")]
             verify::attach(app.handle(), &data_dir, state.server()?.port)?;
             let _runtime = tauri::async_runtime::handle().inner().enter();
             app_backups::start(&state);
+            banc::mark("service app_backups");
             backups::start(state.clone());
+            banc::mark("service backups");
             jobs::start(state.clone());
+            banc::mark("service jobs");
             module_events::start(state.clone());
+            banc::mark("service module_events");
             agents::watches::start(state.clone());
+            banc::mark("service agents::watches");
             ai_providers::start(state.clone());
+            banc::mark("service ai_providers");
             meetings::start(state.clone());
+            banc::mark("service meetings");
             // Micro de réunion (AP-13) : le pont du vrai micro vers le micro virtuel, si l’interrupteur est allumé.
             voice::meeting_mic::install(&state);
+            banc::mark("service voice::meeting_mic");
             module_semantic::start(state.clone());
+            banc::mark("service module_semantic");
             memory::start(state.clone());
+            banc::mark("service memory");
             file_text::start(state.clone());
+            banc::mark("service file_text");
             team_sync::start(state.clone());
+            banc::mark("service team_sync");
             creator_access::start(state.clone());
+            banc::mark("service creator_access");
             automations::start(state.clone());
+            banc::mark("service automations");
             state_refresh::start(state.clone());
+            banc::mark("service state_refresh");
             app_update::start(state.clone());
+            banc::mark("service app_update");
             schedules::start(state);
+            banc::mark("service schedules");
             Ok(())
         })
         .on_window_event(|window, event| {

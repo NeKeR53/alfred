@@ -129,7 +129,9 @@ async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Va
             match last.as_ref().and_then(Value::as_str).map(PathBuf::from) {
                 Some(path) if path.join(crate::space::SPACE_FILE).is_file() => {
                     open_space(&state, &path, None)?;
-                    ui_snapshot(&state, &state.space()?)
+                    let shown = ui_snapshot(&state, &state.space()?);
+                    crate::banc::mark("espace : description rendue");
+                    shown
                 }
                 _ => Ok(Value::Null),
             }
@@ -430,13 +432,17 @@ pub fn home_dir() -> Option<PathBuf> {
 fn open_space(state: &Arc<AppState>, path: &std::path::Path, name: Option<&str>) -> AppResult<()> {
     use notify::Watcher;
 
+    crate::banc::mark("espace : début");
     crate::marketplace::refuse_as_workspace(state, path)?;
     let space = Space::open_or_create(path, name)?;
     // Ancien format : origine et publications des modules passent de module.json à alfred.lock.json, sans commit.
+    crate::banc::mark("espace : ouvert");
     crate::marketplace::migrate_space(state, &space);
+    crate::banc::mark("espace : modules repris");
     crate::docs::materialize(&space)?;
     // La copie du jour passe avant les migrations en attente, qui feraient sinon la leur. Sans migration en attente,
     // rien ne change la base : la copie se fait en arrière-plan, et l’espace s’affiche sans l’attendre.
+    crate::banc::mark("espace : guide écrit");
     if crate::space_db::has_pending_migrations(&space) {
         if let Err(error) = crate::backups::ensure_daily(&space) {
             log::error!("sauvegarde quotidienne impossible : {}", error.message);
@@ -444,32 +450,39 @@ fn open_space(state: &Arc<AppState>, path: &std::path::Path, name: Option<&str>)
     } else {
         crate::backups::daily_in_background(state, &space);
     }
+    crate::banc::mark("espace : sauvegarde");
     // Skills APM : mises à jour vérifiées en arrière-plan, à l’ouverture puis chaque jour.
     crate::skills_apm::check_in_background(state, &space);
     // Modules en Automatique : mis à jour en arrière-plan, à l’ouverture puis chaque jour.
     crate::marketplace::auto_update_in_background(state, &space);
+    crate::banc::mark("espace : mises à jour lancées");
     // Les migrations écrites pendant qu’Alfred était fermé passent dès l’ouverture : les pages trouvent leurs tables.
     // Une migration en échec n’empêche pas d’ouvrir l’espace ; `check` la signale.
     if let Err(error) = crate::space_db::apply_migrations(&space) {
         log::error!("migrations non appliquées à l’ouverture : {}", error.message);
     }
+    crate::banc::mark("espace : migrations");
     // Les services restés après la suppression de leur module (avant que le retrait ne les emporte) s’en vont.
     if let Err(error) = crate::clients::forget_unused(state, &space) {
         log::error!("services sans module non retirés : {}", error.message);
     }
+    crate::banc::mark("espace : services");
     // Une seule écriture du menu, ici : un espace d’avant les pages de l’utilisateur reprend son menu tel qu’il
     // s’affichait ; ailleurs, les modèles nouveaux y entrent une fois. Rien n’est commité : le git de l’espace
     // appartient à l’utilisateur.
     if let Err(error) = space.persist_menu() {
         log::error!("menu non repris : {}", error.message);
     }
+    crate::banc::mark("espace : menu");
     // Les tâches de fond et les livraisons d’événements interrompues à la fermeture reprennent.
     crate::jobs::kick();
     crate::module_events::kick();
+    crate::banc::mark("espace : tâches");
     // Un espace injoignable pendant la reprise des places de l’IA : ses modules gardent leur service.
     if let Err(error) = crate::ai_providers::adopt_space(state, &space.root) {
         log::error!("services des modules non repris : {}", error.message);
     }
+    crate::banc::mark("espace : IA");
     let root = space.root.clone();
     let previous = state.try_space().map(|space| space.root);
     state.set_space(Some(space));
@@ -482,6 +495,7 @@ fn open_space(state: &Arc<AppState>, path: &std::path::Path, name: Option<&str>)
         app_db::set_setting(&db, LAST_SPACE, &Value::String(root.to_string_lossy().to_string()))?;
     }
 
+    crate::banc::mark("espace : états");
     let watched = Arc::downgrade(state);
     let watch_root = root.clone();
     // macOS annonce le chemin réel : un espace ouvert par un lien (`/tmp`, dossier lié) ne serait jamais relu.
@@ -516,5 +530,6 @@ fn open_space(state: &Arc<AppState>, path: &std::path::Path, name: Option<&str>)
     if let Ok(mut current) = state.watcher.lock() {
         *current = Some(watcher);
     }
+    crate::banc::mark("espace : surveillance");
     Ok(())
 }

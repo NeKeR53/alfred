@@ -100,7 +100,7 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
     ("_alfred_agent_coordinators", "marked", "INTEGER NOT NULL DEFAULT 0"),
 ];
 
-fn open(space: &Space) -> AppResult<Connection> {
+pub(crate) fn open(space: &Space) -> AppResult<Connection> {
     let db = crate::space_db::open(space)?;
     // `provider`, `model`, `effort` : le harnais de la coordinatrice (`remember_harness`), ce que la tâche précise.
     db.execute_batch(
