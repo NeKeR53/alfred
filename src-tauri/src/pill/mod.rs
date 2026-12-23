@@ -31,6 +31,8 @@ mod face;
 pub mod files;
 mod gestures;
 pub mod hearing;
+mod home;
+pub mod home_life;
 pub mod lessons;
 mod prepared;
 mod shown;
@@ -1658,7 +1660,7 @@ fn pass_later(view: &View, passing: Option<(Passing, u64)>) {
 /// Plus rien à montrer : la page replie la pastille et le dit (`pill.rest`). Si elle ne répond pas, la fenêtre se cache
 /// quand même.
 fn rest_later() {
-    if !stage::shown() || wants_window() {
+    if !stage::shown() || stays() {
         return;
     }
     background(async {
@@ -1676,9 +1678,23 @@ fn wants_overlay() -> bool {
     pill().windows().1
 }
 
+/// La fenêtre reste à l’écran : elle a quelque chose à montrer, ou Alfred vit dans la barre (AP-126).
+fn stays() -> bool {
+    wants_window() || home_life::spot().is_some()
+}
+
+/// Il parle, une phrase est affichée ou la souris est sur lui : sa place dans la barre ne bouge pas (AP-126).
+fn holds_still() -> bool {
+    let says = {
+        let pill = pill();
+        pill.speaks() || pill.agents != Agents::Closed || pill.hover
+    };
+    says || stage::pointed_at()
+}
+
 /// La fenêtre se cache, si rien n’est revenu entre-temps.
 fn rest() {
-    if let Some(app) = APP.get().filter(|_| !wants_window()) {
+    if let Some(app) = APP.get().filter(|_| !stays()) {
         stage::hide(app);
     }
 }
@@ -1715,7 +1731,9 @@ pub fn icon_pointed(icon: stage::Rect) {
 fn hovered(over: bool) {
     let Some(state) = shared() else { return };
     let running = activities::running();
-    let busy = running.anyone || running.listens || crate::voice::reply::muted().is_some();
+    // Chez lui dans la barre, ses agents se voient déjà : il ne parle que de lui.
+    let works = if home_life::spot().is_some() { running.alfred } else { running.anyone };
+    let busy = works || running.listens || crate::voice::reply::muted().is_some();
     let (changed, says, agents) = {
         let mut pill = pill();
         (pill.point(over, busy), pill.hover, pill.agents == Agents::Pointed)
@@ -1889,6 +1907,7 @@ pub fn install(app: &AppHandle, state: &Arc<AppState>) {
     // La page se charge cachée : le premier mot d’Alfred n’attendra pas.
     let prepared = app.clone();
     background(async move { windows::prepare(&prepared) });
+    home_life::start(app);
     #[cfg(windows)]
     keep_icon_visible(state);
     // L’aiguilleur télécharge son modèle s’il manque (AP-91).
@@ -3260,7 +3279,22 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
         }
         // Clic sur Alfred dans la fenêtre : le même que sur l’icône.
         "pill.icon" => {
-            icon_pressed();
+            if home_life::pressed_twice() {
+                icon_left();
+                crate::background::open();
+            } else {
+                icon_pressed();
+            }
+            return Ok(Value::Null);
+        }
+        // Les agents en ligne à côté de lui, dans la barre (AP-126).
+        "pill.home" => {
+            home_life::set_agents(arg(args, "agents")?);
+            return Ok(Value::Null);
+        }
+        // Clic droit sur son visage, dans la barre : le menu de son icône.
+        "pill.menu" => {
+            crate::background::show_menu(windows::PILL);
             return Ok(Value::Null);
         }
         // Un message d’une ligne s’ouvre en entier.

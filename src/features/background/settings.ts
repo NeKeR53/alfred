@@ -1,4 +1,4 @@
-/** Garder Alfred ouvert quand on ferme sa fenêtre, et l’ouvrir avec la session (AP-1, `docs/agents-et-pastille.md`). */
+/** Où vit Alfred, le garder ouvert quand on ferme sa fenêtre, l’ouvrir avec la session (AP-1, AP-126, `docs/agents-et-pastille.md`). */
 import { useEffect, useState } from "react";
 import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
@@ -11,14 +11,20 @@ export interface BackgroundSettings {
   launchAtLogin: boolean | null;
   /** Pourquoi le système n’a pas pu le dire. */
   launchAtLoginError: string | null;
+  /** Où vit Alfred sous Windows : près de l’heure, ou dans la barre avec les applications. `null` : pas de choix ici. */
+  home: AlfredHome | null;
 }
 
-export type BackgroundPatch = Partial<Pick<BackgroundSettings, "keepOnClose" | "launchAtLogin">>;
+export type AlfredHome = "clock" | "bar";
+
+export type BackgroundPatch = Partial<Pick<BackgroundSettings, "keepOnClose" | "launchAtLogin">> & {
+  home?: AlfredHome;
+};
 
 export const readBackground = () => invoke<BackgroundSettings>("background.settings");
 export const updateBackground = (patch: BackgroundPatch) => invoke<BackgroundSettings>("background.set", patch);
 
-/** Les deux réglages, lus à l’ouverture de la rubrique ; la dernière valeur connue reste affichée pendant la relecture. */
+/** Les réglages, lus à l’ouverture de la rubrique ; la dernière valeur connue reste affichée pendant la relecture. */
 export function useBackgroundSettings() {
   const [settings, setSettings] = useLastKnown<BackgroundSettings | undefined>("arriere-plan", undefined);
   const [error, setError] = useState<string>();

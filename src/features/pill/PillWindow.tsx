@@ -4,7 +4,8 @@
  * l’icône ; cette fenêtre affiche, et lui dit ce que fait l’utilisateur.
  *
  * Chemin de chargement : la fenêtre se charge cachée au démarrage. Le cœur donne la place, puis montre la fenêtre ; la
- * page joue ses animations à partir de là. Au repos elle ne dessine rien : l’icône tourne sans elle.
+ * page joue ses animations à partir de là. Au repos elle ne dessine rien : l’icône tourne sans elle. Quand Alfred vit
+ * dans la barre (AP-126), la fenêtre reste là : son visage et ses agents sont en ligne, avec ce qui est déjà connu.
  */
 import { useEffect, useState } from "react";
 import { Companion, type CompanionArea, Tuxedo } from "socle-ui";
@@ -24,6 +25,7 @@ import {
   openAgent,
   openAnnounced,
   openConversation,
+  openPillMenu,
   type PillQuestion,
   pillRests,
   pressIcon,
@@ -31,6 +33,7 @@ import {
   sayMeetingReply,
   sendDictation,
   setAreas,
+  setHomeAgents,
   setIconAccent,
   showItem,
   silenceLive,
@@ -42,7 +45,7 @@ import {
 } from "./api";
 import { escapePill, sayError, usePill } from "./store";
 import { type PillAgent, teamOf, WORKER_AGENT } from "./team";
-import { ANSWER, OWN_WORK, type Said, TOOL, wordsOf, worksNow } from "./words";
+import { ANSWER, agentsOf, OWN_WORK, type Said, TOOL, wordsOf, worksNow } from "./words";
 
 /** Fait la commande ; un refus se dit dans la pastille. */
 const run = (command: Promise<unknown>) => void command.catch(sayError);
@@ -114,6 +117,7 @@ const onStopMeeting = () => run(stopMeeting());
 
 const onAreas = (areas: readonly CompanionArea[]) =>
   void setAreas(areas).catch((error: unknown) => console.warn("Zones de la souris non dites :", error));
+const onMenu = () => run(openPillMenu());
 const onRest = () => void pillRests().catch((error: unknown) => console.warn("Pastille non cachée :", error));
 
 export function PillWindow() {
@@ -139,8 +143,18 @@ export function PillWindow() {
     setIconAccent(accent).catch((error: unknown) => console.warn("Accent de l’icône non dit :", error));
   }, [accent]);
 
-  if (!place) return null;
   const team = teamOf(activities, roster, labels.name);
+  const agents = agentsOf(team, labels, view.sent?.agent);
+  const count = agents.length;
+  useEffect(() => {
+    setHomeAgents(count).catch((error: unknown) => console.warn("Agents en ligne non dits :", error));
+  }, [count]);
+
+  if (!place) return null;
+  const livesInBar = place.home !== undefined;
+  // Dans la barre, ses agents se voient et se nomment eux-mêmes : au survol, il ne parle que de lui.
+  const told =
+    livesInBar && view.hover ? { ...team, agents: team.agents.filter((agent) => agent.id === WORKER_AGENT) } : team;
   const on: Said["on"] = {
     type: setText,
     submit: (words) => {
@@ -176,7 +190,7 @@ export function PillWindow() {
         speaking,
         hush: muted ? labels.muted[muted] : null,
         sheet,
-        team,
+        team: told,
         text,
         labels,
         stopVoice: t.voice.stopVoice,
@@ -199,7 +213,15 @@ export function PillWindow() {
           }
         : {})}
       {...(muted ? { face: <Tuxedo isBarred /> } : {})}
-      isWorking={worksNow(view, team)}
+      // Chez lui dans la barre, son anneau tourne aussi au repos : rien d’autre ne dit qu’il travaille.
+      isWorking={worksNow(livesInBar ? { ...view, agents: true } : view, team)}
+      {...(livesInBar
+        ? {
+            team: { agents, onAgent: on.agent, onAgentTool: on.stop },
+            hasNews: view.news !== undefined || view.pending > 0,
+            onFaceMenu: onMenu,
+          }
+        : {})}
       onFace={on.press}
       onTool={onTool}
       onDismiss={escapePill}

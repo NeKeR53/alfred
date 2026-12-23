@@ -42,6 +42,7 @@ pub fn read(app: &AppHandle, _fresh: bool) -> Option<Bar> {
         icon: (found.icon > -1e8).then_some(found.icon),
         free: found.free,
         refused: false,
+        home: None,
     })
 }
 
@@ -87,4 +88,13 @@ pub fn keep_in_front(_window: &tauri::WebviewWindow) {}
 /// Sur le Mac, la pastille est au centre de son icône, à côté des notifications : elle n’attend pas.
 pub fn noticed() -> bool {
     false
+}
+
+/// La barre des menus n’a pas de place à lui : Alfred y vit par son icône (AP-126).
+pub fn glance() -> Option<super::Glance> {
+    None
+}
+
+pub fn buttons() -> super::Buttons {
+    Err(String::new())
 }
