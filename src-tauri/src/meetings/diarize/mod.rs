@@ -1263,6 +1263,29 @@ mod tests {
         assert_eq!(track_levels(&[]), "pistes absentes");
     }
 
+    /// Une empreinte effacée à la fin de la réunion se recalcule depuis le son : elle reconnaît la même personne, et pas une
+    /// autre. Deux voix de synthèse, un fichier chacune : `ALFRED_PRINT_A=… ALFRED_PRINT_B=… cargo test --lib
+    /// a_print_comes_back_from_the_sound -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "vrais modèles : lit le cache de Hugging Face"]
+    fn a_print_comes_back_from_the_sound() {
+        let installed = |spec: &ModelSpec| spec.installed_in(Path::new("/nonexistent"), &crate::model_files::hub_cache()).expect("modèle dans le cache").dir;
+        let models = load(&installed(&SEGMENTATION), &installed(&EMBEDDING)).unwrap();
+        // Les deux moitiés d’un son : ce qu’il a dit d’abord, puis le reste.
+        let halves = |name: &str| {
+            let wav = PathBuf::from(std::env::var(name).unwrap_or_else(|_| panic!("{name}")));
+            let end = super::super::audio_file::samples(&wav) as u64;
+            [[0, end / 2], [end / 2, end]].map(|range| {
+                let reply = models.answer(&json!({ "wav": wav, "channel": null, "ranges": [range] })).unwrap();
+                reply["embedding"].as_array().unwrap().iter().map(|value| value.as_f64().unwrap() as f32).collect::<Vec<f32>>()
+            })
+        };
+        let (a, b) = (halves("ALFRED_PRINT_A"), halves("ALFRED_PRINT_B"));
+        let (same, other) = ([cluster::cosine(&a[0], &a[1]), cluster::cosine(&b[0], &b[1])], cluster::cosine(&a[0], &b[1]));
+        eprintln!("même voix : {same:.2?} ; l’autre : {other:.2}");
+        assert!(same.iter().all(|same| *same >= super::super::VOICE_MATCH) && other < super::super::EXPECTED_VOICE_MATCH);
+    }
+
     /// Bout à bout sur les vrais modèles, s’ils sont dans le cache de Hugging Face, et un son de test :
     /// `MEETING_TEST_WAV=… cargo test diarize_a_real_recording -- --ignored --nocapture`.
     #[test]
