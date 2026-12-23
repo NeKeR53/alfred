@@ -33,7 +33,7 @@ EOF
 
 ## Relève puis montre
 
-« Chaque heure, montre-moi les nouveaux mails de Paul. » Un script suffit, sans agent : `ask_user` avec `show` pose une carte, « Ouvrir » le montre en grand. Garde-le : `alfred notebook_write --path scripts/mails-de-paul.ts --text -` lit l’entrée standard.
+« Chaque heure, montre-moi les nouveaux mails de Paul. » Un script suffit : `ask_user` avec `show` l’annonce, il l’ouvre en grand. Garde-le : `alfred notebook_write --path scripts/mails-de-paul.ts --text -` lit l’entrée standard.
 
 ```ts
 // Montre les nouveaux mails d’une personne. input : { de }
@@ -50,11 +50,7 @@ const nouveaux = releve.json.filter((m) => !vus.includes(m.id)).slice(0, 20);
 if (nouveaux.length > 0) {
   const show = nouveaux.map((m) => ({
     label: m.subject,
-    fields: [
-      { label: "De", value: m.from },
-      { label: "À", value: m.to },
-      { label: "Date", value: m.date },
-    ],
+    fields: [{ label: "De", value: m.from }, { label: "Date", value: m.date }],
     body: m.body,
   }));
   await api.alfred.ask_user({ question: `Nouveaux mails de ${input.de}`, show });
@@ -65,9 +61,7 @@ return { montres: nouveaux.length };
 
 Essaie-le (`alfred run scripts/mails-de-paul.ts --input @entree.json`), puis : `"action": {"kind": "script", "function": "scripts/mails-de-paul.ts", "input": {"de": "Paul"}}`.
 
-Un mail met ses adresses et sa date dans `fields` (« De », « À », « Cc », « Date », « Pièces jointes »), jamais en double dans `body`. Son texte passe tel quel, HTML compris. Plusieurs mails se lisent en liste.
-
-Un élément de liste (mail, message, ticket) ne se montre qu’une fois, même sans le demander. Retiens les identifiants montrés, jamais une durée : ce qui arrive quand Alfred est fermé se montre ensuite. Un agenda, un bilan, un état du jour : à chaque passage, sans suivi.
+Adresses (« De », « Cc ») et date : dans `fields`, pas `body`. Un élément de liste (mail, ticket) ne se montre qu’une fois. Retiens les identifiants montrés, jamais une durée : ce qui arrive Alfred fermé se montre ensuite. Un agenda, un bilan : à chaque passage, sans suivi.
 
 ## Tâche qui juge ou rédige
 

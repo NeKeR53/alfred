@@ -484,7 +484,10 @@ fn show_of(value: &Value, only_read: bool) -> AppResult<Show> {
     if length(&body) > MAX_BODY {
         return Err(too_long(i18n::fr("Le corps du contenu (`show.body`)"), &body.chars().take(60).collect::<String>(), MAX_BODY));
     }
+    // Un champ sans valeur (un mail relevé sans « À ») ne montre rien : il part, le contenu reste.
     let fields = array(value, "fields")?;
+    let empty = |field: &&Value| field.get("value").is_none_or(|said| said.is_null() || said.as_str().is_some_and(|text| text.trim().is_empty()));
+    let fields: Vec<_> = fields.into_iter().filter(|field| !empty(field)).collect();
     if fields.len() > MAX_FIELDS {
         return Err(AppError::new(format!("Trop de champs dans `show.fields` : {} pour {MAX_FIELDS} au plus.", fields.len())));
     }
@@ -1135,6 +1138,15 @@ pub fn interpret_preview(text: &str, action_label: Option<&str>) -> SpokenPrevie
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Un script montre ce qu’il a relevé : une valeur absente ne fait pas perdre le mail (AP-124).
+    #[test]
+    fn a_field_without_a_value_is_left_out() {
+        let fields = json!([{ "label": "De", "value": "Paul" }, { "label": "À" }, { "label": "Cc", "value": null }, { "label": "Date", "value": " " }]);
+        let question = ask(json!({ "question": "Mail de Paul", "items": [{ "title": "Devis", "show": { "label": "Devis", "fields": fields, "body": "Bonjour" } }] })).unwrap();
+        let shown = question.items[0].show.as_ref().unwrap();
+        assert_eq!(shown.fields.iter().map(|field| field.label.as_str()).collect::<Vec<_>>(), ["De"]);
+    }
 
     /// Un champ inconnu ne bloque rien : il est ignoré, et l’agent l’apprend (AP-124).
     #[test]
