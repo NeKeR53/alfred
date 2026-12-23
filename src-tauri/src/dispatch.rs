@@ -464,6 +464,10 @@ fn open_space(state: &Arc<AppState>, path: &std::path::Path, name: Option<&str>)
     // Les tâches de fond et les livraisons d’événements interrompues à la fermeture reprennent.
     crate::jobs::kick();
     crate::module_events::kick();
+    // Un espace injoignable pendant la reprise des places de l’IA : ses modules gardent leur service.
+    if let Err(error) = crate::ai_providers::adopt_space(state, &space.root) {
+        log::error!("services des modules non repris : {}", error.message);
+    }
     let root = space.root.clone();
     let previous = state.try_space().map(|space| space.root);
     state.set_space(Some(space));

@@ -34,8 +34,13 @@ pub enum ModuleMode {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
-    /// Interrupteur global. Désactivée par défaut : rien n’est écrit tant que l’utilisateur ne l’a pas demandé.
+    /// Valeur d’un module sans réglage à lui, installé plus tard compris. Désactivée par défaut : rien n’est écrit tant
+    /// que l’utilisateur ne l’a pas demandé. Sans `general`, c’est aussi l’interrupteur global.
     pub enabled: bool,
+    /// Interrupteur général, séparé de `enabled` : éteint, il coupe aussi les modules en « toujours ». Absent (version
+    /// d’avant, écran d’avant) : la mémoire marche dès qu’un module au moins est noté.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub general: Option<bool>,
     /// « Pause mémoire » : coupe tout, quels que soient les autres réglages.
     pub paused: bool,
     /// Dossier choisi par l’utilisateur ; absent, le dossier par défaut (`default_folder`).
@@ -51,7 +56,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { enabled: false, paused: false, folder: None, modules: BTreeMap::new(), files: BTreeSet::new(), raw_days: DEFAULT_RAW_DAYS }
+        Self { enabled: false, general: None, paused: false, folder: None, modules: BTreeMap::new(), files: BTreeSet::new(), raw_days: DEFAULT_RAW_DAYS }
     }
 }
 
@@ -60,12 +65,23 @@ impl Settings {
         self.modules.get(module).copied().unwrap_or_default()
     }
 
-    /// Règle de résolution : la pause coupe tout ; sinon le réglage du module gagne s’il est « toujours » ou
-    /// « jamais » ; sinon l’interrupteur global.
+    /// La mémoire marche-t-elle, la pause mise à part ?
+    pub fn general(&self) -> bool {
+        self.general.unwrap_or_else(|| self.notes_something())
+    }
+
+    fn notes_something(&self) -> bool {
+        self.enabled || self.modules.values().any(|mode| *mode == ModuleMode::Always)
+    }
+
+    /// Règle de résolution : la pause et l’interrupteur général coupent tout ; sinon le module est noté ou pas.
     pub fn active(&self, module: &str) -> bool {
-        if self.paused {
-            return false;
-        }
+        !self.paused && self.general() && self.noted(module)
+    }
+
+    /// Ce module est-il noté quand la mémoire marche ? Son réglage gagne s’il est « toujours » ou « jamais » ; sinon la
+    /// valeur commune.
+    pub fn noted(&self, module: &str) -> bool {
         match self.mode(module) {
             ModuleMode::Always => true,
             ModuleMode::Never => false,
@@ -75,7 +91,7 @@ impl Settings {
 
     /// La mémoire écrit-elle pour au moins une source ?
     pub fn any_active(&self) -> bool {
-        !self.paused && (self.enabled || self.modules.values().any(|mode| *mode == ModuleMode::Always))
+        !self.paused && self.general() && self.notes_something()
     }
 
     pub fn raw_days(&self) -> u32 {
@@ -93,6 +109,23 @@ pub fn save(state: &AppState, settings: &Settings) -> AppResult<()> {
     crate::app_db::set_setting(&db, SETTING, &serde_json::to_value(settings)?)
 }
 
+/// Reprise des réglages d’avant : mémoire coupée, mais un module en « toujours » — l’interrupteur général s’écrit
+/// allumé, et les autres modules restent non notés (`enabled` faux). Rien d’autre à écrire : chaque module garde son
+/// comportement. Les autres ne passent pas en « jamais » : ce réglage efface aussi leurs synthèses passées. Sans effet
+/// une seconde fois.
+pub fn upgrade(state: &AppState) -> AppResult<bool> {
+    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let Some(mut settings) = crate::app_db::get_setting(&db, SETTING)?.and_then(|value| serde_json::from_value::<Settings>(value).ok()) else {
+        return Ok(false);
+    };
+    if settings.general.is_some() || settings.enabled || !settings.general() {
+        return Ok(false);
+    }
+    settings.general = Some(true);
+    crate::app_db::set_setting(&db, SETTING, &serde_json::to_value(settings)?)?;
+    Ok(true)
+}
+
 /// Dossier par défaut : `Documents/Alfred/Memoire` dans le dossier de l’utilisateur ; à défaut, à côté des données
 /// d’Alfred.
 pub fn default_folder(state: &AppState) -> PathBuf {
@@ -106,10 +139,19 @@ pub fn folder(state: &AppState, settings: &Settings) -> PathBuf {
     settings.folder.as_deref().filter(|path| !path.trim().is_empty()).map(PathBuf::from).unwrap_or_else(|| default_folder(state))
 }
 
-/// Applique les champs présents de `patch` (`enabled`, `paused`, `folder`, `rawDays`, `module` + `mode` ou `files`).
+/// Applique les champs présents de `patch` (`general`, `enabled`, `paused`, `folder`, `rawDays`, `module` + `mode` ou
+/// `files`). `enabled` seul est l’interrupteur unique d’avant : il redevient aussi l’interrupteur général.
 pub fn apply(settings: &mut Settings, patch: &Value) -> AppResult<()> {
     if let Some(enabled) = patch.get("enabled").and_then(Value::as_bool) {
         settings.enabled = enabled;
+        settings.general = None;
+    }
+    if let Some(general) = patch.get("general").and_then(Value::as_bool) {
+        // Allumée pour la première fois : tous les modules sont notés, sinon rien ne le serait.
+        if general && settings.general.is_none() && !settings.notes_something() {
+            settings.enabled = true;
+        }
+        settings.general = Some(general);
     }
     if let Some(paused) = patch.get("paused").and_then(Value::as_bool) {
         settings.paused = paused;
@@ -176,6 +218,58 @@ mod tests {
         // Partout sauf un module.
         let except = with(true, &[("finances", ModuleMode::Never)]);
         assert!(except.active("reunions") && !except.active("finances"));
+    }
+
+    /// Reprise : chaque combinaison garde le comportement de chaque module, présent ou installé plus tard, et deux
+    /// démarrages valent un seul.
+    #[test]
+    fn the_upgrade_keeps_the_behaviour_of_every_module() {
+        let mut general_on = 0;
+        for enabled in [false, true] {
+            for paused in [false, true] {
+                for modules in [&[][..], &[("a", ModuleMode::Always)], &[("b", ModuleMode::Never)], &[("a", ModuleMode::Always), ("b", ModuleMode::Never)]] {
+                    let (state, _dir) = crate::clients::testing::test_state();
+                    let before = Settings { paused, ..with(enabled, modules) };
+                    save(&state, &before).unwrap();
+                    let expected = |module: &str| {
+                        !paused && match before.mode(module) {
+                            ModuleMode::Always => true,
+                            ModuleMode::Never => false,
+                            ModuleMode::Inherit => enabled,
+                        }
+                    };
+                    let written = upgrade(&state).unwrap();
+                    general_on += u32::from(written);
+                    assert_eq!(written, !enabled && before.modules.values().any(|mode| *mode == ModuleMode::Always));
+                    let after = load(&state).unwrap();
+                    for module in ["a", "b", "installe-apres"] {
+                        assert_eq!(after.active(module), expected(module), "{before:?} : {module}");
+                    }
+                    // Le réglage d’un module ne change pas : aucune synthèse passée n’est effacée.
+                    assert_eq!((&after.modules, after.enabled), (&before.modules, before.enabled));
+                    assert!(!upgrade(&state).unwrap());
+                    assert_eq!(load(&state).unwrap(), after);
+                }
+            }
+        }
+        assert_eq!(general_on, 4);
+    }
+
+    #[test]
+    fn the_general_switch_cuts_every_module_and_gives_them_back() {
+        let mut settings = with(false, &[("reunions", ModuleMode::Always)]);
+        apply(&mut settings, &json!({ "general": false })).unwrap();
+        assert!(!settings.active("reunions") && !settings.any_active() && settings.noted("reunions"));
+        apply(&mut settings, &json!({ "general": true })).unwrap();
+        assert!(settings.active("reunions") && !settings.active("ocr"));
+        // L’interrupteur de l’écran d’aujourd’hui garde son sens.
+        apply(&mut settings, &json!({ "general": false })).unwrap();
+        apply(&mut settings, &json!({ "enabled": true })).unwrap();
+        assert!(settings.active("ocr") && settings.general.is_none());
+        // Première mise en marche : tout est noté.
+        let mut fresh = Settings::default();
+        apply(&mut fresh, &json!({ "general": true })).unwrap();
+        assert!(fresh.active("ocr"));
     }
 
     #[test]

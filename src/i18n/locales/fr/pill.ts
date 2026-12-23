@@ -103,12 +103,6 @@ export const pill = {
     },
   },
   settings: {
-    title: "Pastille",
-    description:
-      "Parlez à Alfred sans ouvrir sa fenêtre : il répond à côté de son icône, près de l’heure. Ses touches se règlent dans « Raccourcis ».",
-    showActivities: "Montrer ce qu’Alfred fait en arrière-plan",
-    showActivitiesDescription: "Écouter une réunion, lire, attendre : l’anneau de l’icône tourne tant que cela dure.",
-    activitiesNotRead: "Le réglage des activités n’a pas pu être lu",
     live: "Conversation à la voix",
     liveDescription:
       "Appuyez sur le raccourci « Parler en continu », ou choisissez-le dans le menu de l’icône : parlez, Alfred répond à voix haute puis vous réécoute. « C’est bon », Échap ou le raccourci finissent.",

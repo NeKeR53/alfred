@@ -164,6 +164,7 @@
   "{reason}. Alfred le relance à la prochaine dictée ; si cela se reproduit, {ADVICE}": "{reason}. Alfred lo reinicia en el próximo dictado; si vuelve a ocurrir, {ADVICE}",
   "{seconds} s : l’âge maximal vaut {MIN_AGE_SETTING} secondes au moins.": "{seconds} s: la antigüedad máxima es de {MIN_AGE_SETTING} segundos como mínimo.",
   "{subject} est introuvable : {path}": "{subject} no se encuentra: {path}",
+  "{summary}, arrêtée par l’utilisateur": "{summary}, detenida por el usuario",
   "{title} n’est pas un modèle secret, la tâche ne part pas.": "{title} no es un modelo secreto, la tarea no se inicia.",
   "{url} a répondu {status} : {0}": "{url} ha respondido {status}: {0}",
   "{what} : texte, nombre ou booléen attendu.": "{what}: se espera texto, número o booleano.",
@@ -1022,6 +1023,7 @@
   "La fonction « {reference} » n’est pas déclarée dans son module.": "La función «{reference}» no está declarada en su módulo.",
   "La fonction « {reference} » n’existe pas : `alfred api` liste les fonctions.": "La función «{reference}» no existe: `alfred api` enumera las funciones.",
   "La fonction a été arrêtée : son module est remplacé ou retiré.": "La función se ha detenido: su módulo se ha reemplazado o quitado.",
+  "La fonction a été arrêtée.": "La función se ha detenido.",
   "La fonction n’est pas encore écrite.": "La función aún no está escrita.",
   "la langue ne peut pas être vide": "el idioma no puede estar vacío",
   "La lecture des skills a été interrompue.": "La lectura de los skills se ha interrumpido.",
@@ -1102,6 +1104,7 @@
   "La requête n’a pas abouti : {reason}.": "La petición no se ha completado: {reason}.",
   "La requête renvoie plus de {MAX_ROWS} lignes : ajouter un filtre ou une clause LIMIT.": "La consulta devuelve más de {MAX_ROWS} filas: añada un filtro o una cláusula LIMIT.",
   "La requête s’est arrêtée sans réponse.": "La consulta se ha detenido sin respuesta.",
+  "La réunion « {name} » est transcrite": "La reunión «{name}» está transcrita",
   "La section « {reference} » n’existe pas.": "La sección «{reference}» no existe.",
   "La section « {section} » n’existe pas.": "La sección «{section}» no existe.",
   "La section doit être désignée par « module/section ».": "La sección debe designarse con «module/section».",
@@ -1277,7 +1280,6 @@
   "Le message envoyé à l’agent est trop volumineux.": "El mensaje enviado al agente es demasiado grande.",
   "le micro": "el micrófono",
   "Le micro a cessé de donner du son pendant l’écoute : Alfred le rouvre dès qu’il répond. {0}": "El micrófono ha dejado de dar sonido durante la escucha: Alfred lo vuelve a abrir en cuanto responda. {0}",
-  "Le micro de réunion est en panne : Alfred ne peut pas parler dans la réunion. Voir Réglages › Voix › Micro de réunion.": "El micrófono de reunión ha fallado: Alfred no puede hablar en la reunión. Vea Ajustes › Voz › Micrófono de reunión.",
   "Le micro de réunion est éteint : allumez-le dans Réglages › Voix › Micro de réunion, puis choisissez-le comme micro dans l’app de réunion.": "El micrófono de reunión está apagado: enciéndalo en Ajustes › Voz › Micrófono de reunión y elíjalo como micrófono en la app de reuniones.",
   "Le micro est déjà utilisé par {0}.": "{0} ya está usando el micrófono.",
   "Le micro est utilisé par {0}.": "{0} está usando el micrófono.",
@@ -1451,6 +1453,7 @@
   "Les paramètres d’une fenêtre font au plus 16 Kio.": "Los parámetros de una ventana ocupan 16 KiB como máximo.",
   "Les paramètres d’une fenêtre sont un objet : {{ params: {{ id: \"42\" }} }}.": "Los parámetros de una ventana son un objeto: {{ params: {{ id: \"42\" }} }}.",
   "Les paramètres de l’état sont un objet : {{ \"jql\": \"…\" }}.": "Los parámetros del estado son un objeto: {{ \"jql\": \"…\" }}.",
+  "Les réglages de l’IA changent pendant leur reprise.": "Los ajustes de la IA cambian mientras se trasladan.",
   "Les réglages des sauvegardes sont abîmés ({0}) : {error}": "Los ajustes de las copias de seguridad están dañados ({0}): {error}",
   "Les règles ont changé depuis : retire ou remplace la règle voulue.": "Las reglas han cambiado desde entonces: quita o sustituye la regla deseada.",
   "Les skills de l’agent sont illisibles.": "Los skills del agente no se pueden leer.",
@@ -1872,6 +1875,5 @@
   "Webhook désigné par « module/identifiant » attendu : « {hook} ».": "Se espera un webhook designado por «module/identifiant»: «{hook}».",
   "Windows refuse d’ouvrir le bureau à l’agent ({error}).": "Windows se niega a abrir el escritorio al agente ({error}).",
   "Windows refuse de lancer le processus (erreur {error}).": "Windows se niega a iniciar el proceso (error {error}).",
-  "Worker": "Worker",
-  "La réunion « {name} » est transcrite": "La reunión «{name}» está transcrita"
+  "Worker": "Worker"
 }

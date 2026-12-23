@@ -488,6 +488,10 @@ fn tick(state: &AppState, catch_up: bool) {
 
 pub fn start(state: Arc<AppState>) {
     crate::blocking::spawn(async move {
+        let worker = state.clone();
+        if let Ok(Err(error)) = tokio::task::spawn_blocking(move || settings::upgrade(&worker)).await {
+            log::warn!("réglages de la mémoire non repris : {}", error.message);
+        }
         let started = Instant::now();
         let mut last_catch_up: Option<Instant> = None;
         loop {
@@ -521,13 +525,13 @@ fn sources(state: &AppState, settings: &Settings) -> Vec<Value> {
     if let Some(space) = state.try_space() {
         for id in space.module_ids() {
             let name = space.module(&id).map(|manifest| manifest.name).ok().filter(|name| !name.is_empty()).unwrap_or_else(|| id.clone());
-            list.push(json!({ "id": id, "name": name, "mode": settings.mode(&id), "active": settings.active(&id), "secret": secret.contains(&id) }));
+            list.push(json!({ "id": id, "name": name, "mode": settings.mode(&id), "noted": settings.noted(&id), "active": settings.active(&id), "secret": secret.contains(&id) }));
         }
     }
-    list.push(json!({ "id": AGENT_SOURCE, "name": "Notes de l’agent", "mode": settings.mode(AGENT_SOURCE), "active": settings.active(AGENT_SOURCE) }));
+    list.push(json!({ "id": AGENT_SOURCE, "name": "Notes de l’agent", "mode": settings.mode(AGENT_SOURCE), "noted": settings.noted(AGENT_SOURCE), "active": settings.active(AGENT_SOURCE) }));
     // Chaque agent est une source réglable (AP-9) : ses notes sont signées `agent:<id>`.
     for (id, name) in crate::agent_roster::memory_sources(state) {
-        list.push(json!({ "id": id, "name": format!("Notes de l’agent {name}"), "mode": settings.mode(&id), "active": settings.active(&id), "agent": true }));
+        list.push(json!({ "id": id, "name": format!("Notes de l’agent {name}"), "mode": settings.mode(&id), "noted": settings.noted(&id), "active": settings.active(&id), "agent": true }));
     }
     list
 }
@@ -542,6 +546,8 @@ fn overview(state: &AppState) -> AppResult<Value> {
     };
     Ok(json!({
         "settings": settings,
+        // L’interrupteur général tel qu’il agit, même quand personne ne l’a écrit.
+        "general": settings.general(),
         "folder": folder.to_string_lossy(),
         "defaultFolder": settings::default_folder(state).to_string_lossy(),
         "folderExists": folder.is_dir(),

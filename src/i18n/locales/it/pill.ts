@@ -103,12 +103,6 @@ export const pill = {
     },
   },
   settings: {
-    title: "Bolla",
-    description:
-      "Parli con Alfred senza aprire la sua finestra: risponde accanto alla sua icona, vicino all’ora. I suoi tasti si impostano in «Scorciatoie».",
-    showActivities: "Mostra cosa fa Alfred in background",
-    showActivitiesDescription: "Ascoltare una riunione, leggere, attendere: l’anello dell’icona gira finché dura.",
-    activitiesNotRead: "Non è stato possibile leggere l’impostazione delle attività",
     live: "Conversazione a voce",
     liveDescription:
       "Prema la scorciatoia «Parlare di continuo», o la scelga nel menu dell’icona: parli, Alfred risponde ad alta voce e poi riascolta. «È tutto», Esc o la scorciatoia terminano.",

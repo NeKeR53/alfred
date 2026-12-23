@@ -3,7 +3,8 @@
 //! `{ nextInSeconds }` : son prochain passage est avancé ou repoussé d’autant, une fois. Tout repose sur l’horloge d’Alfred ouvert : rien ne tourne quand il est fermé, et une heure
 //! fixe manquée part au premier réveil qui suit, le jour même.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -118,9 +119,9 @@ pub fn is_due_with(
 }
 
 /// Prochains passages demandés par les fonctions, par planification ; perdus à la fermeture d’Alfred.
-fn requested() -> &'static Mutex<std::collections::HashMap<String, NaiveDateTime>> {
-    static REQUESTED: OnceLock<Mutex<std::collections::HashMap<String, NaiveDateTime>>> = OnceLock::new();
-    REQUESTED.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+fn requested() -> &'static Mutex<HashMap<String, NaiveDateTime>> {
+    static REQUESTED: OnceLock<Mutex<HashMap<String, NaiveDateTime>>> = OnceLock::new();
+    REQUESTED.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 fn requested_at(space: &str, schedule: &str) -> Option<NaiveDateTime> {
@@ -212,22 +213,48 @@ fn record(state: &AppState, space: &str, schedule: &str, status: &str, error: Op
 // Exécution
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Planifications en cours d’exécution, par espace : une même planification ne tourne jamais deux fois à la fois.
-fn running() -> &'static Mutex<HashSet<String>> {
-    static RUNNING: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-    RUNNING.get_or_init(|| Mutex::new(HashSet::new()))
+/// Un passage en cours, et de quoi l’arrêter.
+#[derive(Default)]
+struct Passage {
+    /// L’utilisateur a demandé l’arrêt : le script en cours s’arrête (`scripts::with_stop`).
+    stop: Arc<AtomicBool>,
+    /// Coupe l’attente d’une fonction qui ne s’arrête pas d’elle-même.
+    cut: tokio::sync::Notify,
+    /// Le passage a fini comme arrêté.
+    stopped: AtomicBool,
+}
+
+/// Passages en cours, par espace : une même planification ne tourne jamais deux fois à la fois.
+fn running() -> &'static Mutex<HashMap<String, Arc<Passage>>> {
+    static RUNNING: OnceLock<Mutex<HashMap<String, Arc<Passage>>>> = OnceLock::new();
+    RUNNING.get_or_init(Default::default)
+}
+
+fn passage_key(space: &str, schedule: &str) -> String {
+    format!("{space}\u{0}{schedule}")
+}
+
+fn passage(space: &str, schedule: &str) -> Option<Arc<Passage>> {
+    running().lock().ok()?.get(&passage_key(space, schedule)).cloned()
 }
 
 /// Place réservée dans `running` ; libérée quand l’exécution se termine, même sur une erreur.
-struct Slot(String);
+struct Slot(String, Arc<Passage>);
 
 impl Slot {
     fn take(space: &str, schedule: &str) -> Option<Self> {
-        let key = format!("{space}\u{0}{schedule}");
+        let key = passage_key(space, schedule);
         // Le verrou est relâché avant de construire la place : un `Slot` refusé ne doit jamais être créé, car sa
         // libération retirerait la place de l’exécution en cours (et reprendrait ce verrou).
-        let inserted = running().lock().ok()?.insert(key.clone());
-        inserted.then(|| Self(key))
+        let passage = Arc::new(Passage::default());
+        {
+            let mut running = running().lock().ok()?;
+            if running.contains_key(&key) {
+                return None;
+            }
+            running.insert(key.clone(), passage.clone());
+        }
+        Some(Self(key, passage))
     }
 }
 
@@ -240,10 +267,54 @@ impl Drop for Slot {
 }
 
 fn is_running(space: &str, schedule: &str) -> bool {
-    running().lock().is_ok_and(|running| running.contains(&format!("{space}\u{0}{schedule}")))
+    passage(space, schedule).is_some()
 }
 
-/// Exécute la fonction de la planification ; la place `slot` est déjà prise.
+/// Attente au plus qu’un script arrêté rende la main ; au-delà, le passage est coupé sans lui. Son arrêt propre prend
+/// déjà jusqu’à 1,5 s (`process_tree`).
+const STOP_GRACE: Duration = Duration::from_secs(5);
+/// Une fonction de page ne sait pas s’arrêter : son passage est coupé après ce délai.
+const PAGE_GRACE: Duration = Duration::from_millis(300);
+
+/// « Arrêter » un passage en cours. Un script est arrêté, avec ce qu’il a lancé. Une fonction qui tourne dans la page
+/// (TypeScript) n’a pas de quoi être coupée : le passage finit comme arrêté, et `ended` dit faux — elle peut encore finir
+/// son travail. La planification reste active : son prochain passage part à son heure. `stopped` faux : rien ne
+/// tournait, ou la fonction a fini avant l’arrêt.
+async fn stop(state: &AppState, args: &Value) -> AppResult<Value> {
+    let space = state.space()?;
+    let schedule: String = arg(args, "schedule")?;
+    let (module, declaration) = split_schedule(&schedule).and_then(|_| declared(&space, &schedule))?;
+    let key = space_key(&space);
+    let Some(passage) = passage(&key, &schedule) else { return Ok(json!({ "stopped": false, "ended": true })) };
+    let script = space
+        .module(&module)?
+        .functions
+        .iter()
+        .any(|function| function.id == declaration.function && function.runtime.is_script());
+    passage.stop.store(true, Ordering::SeqCst);
+    let ended = wait_end(&key, &schedule, &passage, if script { STOP_GRACE } else { PAGE_GRACE }).await;
+    if !ended {
+        passage.cut.notify_one();
+        wait_end(&key, &schedule, &passage, STOP_GRACE).await;
+    }
+    Ok(json!({ "stopped": passage.stopped.load(Ordering::SeqCst), "ended": ended }))
+}
+
+/// Attend la fin de ce passage, au plus `limit`. Vrai : il est fini.
+async fn wait_end(space: &str, schedule: &str, awaited: &Arc<Passage>, limit: Duration) -> bool {
+    let started = Instant::now();
+    loop {
+        if !passage(space, schedule).is_some_and(|now| Arc::ptr_eq(&now, awaited)) {
+            return true;
+        }
+        if started.elapsed() >= limit {
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// Exécute la fonction de la planification ; la place `slot` est déjà prise. `None` : l’utilisateur a arrêté ce passage.
 async fn run(
     state: &Arc<AppState>,
     space: String,
@@ -251,17 +322,24 @@ async fn run(
     declaration: ScheduleDecl,
     manual: bool,
     slot: Slot,
-) -> AppResult<Value> {
+) -> Option<AppResult<Value>> {
     let schedule = format!("{module}/{}", declaration.id);
     let reference = format!("{module}/{}", declaration.function);
     record(state, &space, &schedule, "running", None, true);
     state.emit("schedules:changed", Value::Null);
     let input = if declaration.input.is_null() { json!({}) } else { declaration.input.clone() };
     let started = Instant::now();
-    let result = crate::functions::call(state, &reference, input, "planification").await;
+    let passage = slot.1.clone();
+    let result = tokio::select! {
+        biased;
+        result = crate::scripts::with_stop(passage.stop.clone(), crate::functions::call(state, &reference, input, "planification")) => Some(result),
+        _ = passage.cut.notified() => None,
+    };
+    // Une fonction finie avant l’arrêt a fait son travail : son passage est réussi.
+    let result = result.filter(|result| result.is_ok() || !passage.stop.load(Ordering::SeqCst));
     // Une fonction à intervalle peut avancer ou repousser son prochain passage ; sinon l’intervalle reprend.
     let next = match (&result, Trigger::of(&declaration)) {
-        (Ok(output), Ok(Trigger::Every(_))) => requested_next(output)
+        (Some(Ok(output)), Ok(Trigger::Every(_))) => requested_next(output)
             .map(|seconds| Local::now().naive_local() + chrono::Duration::seconds(seconds as i64)),
         _ => None,
     };
@@ -269,11 +347,17 @@ async fn run(
     let duration = Some(started.elapsed().as_millis() as u64);
     let summary = crate::i18n::fr(format!("{} → fonction {reference}", if manual { crate::i18n::fr("exécution manuelle") } else { crate::i18n::fr("planification") }));
     match &result {
-        Ok(_) => {
+        None => {
+            record(state, &space, &schedule, "stopped", None, false);
+            let summary = crate::i18n::fr(format!("{summary}, arrêtée par l’utilisateur"));
+            crate::functions::journal(state, "schedule", &schedule, true, duration, &summary, Some(&json!({ "stopped": true })));
+            passage.stopped.store(true, Ordering::SeqCst);
+        }
+        Some(Ok(_)) => {
             record(state, &space, &schedule, "ok", None, false);
             crate::functions::journal(state, "schedule", &schedule, true, duration, &summary, None);
         }
-        Err(error) => {
+        Some(Err(error)) => {
             record(state, &space, &schedule, "error", Some(&error.message), false);
             crate::functions::journal(
                 state,
@@ -382,7 +466,13 @@ fn list(state: &AppState, now: NaiveDateTime, only: Option<&str>) -> AppResult<V
         let Ok(manifest) = space.module(&module) else { continue };
         for declaration in &manifest.schedules {
             let schedule = format!("{module}/{}", declaration.id);
-            let run_state = read_state(&db, &key, &schedule)?;
+            let running = is_running(&key, &schedule);
+            let mut run_state = read_state(&db, &key, &schedule)?;
+            let running = running || is_running(&key, &schedule);
+            // Alfred s’est fermé pendant ce passage : il ne tourne plus.
+            if !running && run_state.last_status.as_deref() == Some("running") {
+                run_state.last_status = Some("stopped".into());
+            }
             let trigger = Trigger::of(declaration);
             let last = run_state.last_run_at.as_deref().and_then(to_local);
             let next = match &trigger {
@@ -401,7 +491,7 @@ fn list(state: &AppState, now: NaiveDateTime, only: Option<&str>) -> AppResult<V
                 "everySeconds": declaration.every_seconds,
                 "at": declaration.at,
                 "enabled": run_state.enabled,
-                "running": is_running(&key, &schedule),
+                "running": running,
                 "lastRunAt": run_state.last_run_at,
                 "lastStatus": run_state.last_status,
                 // Enregistrée en français ; montrée dans la langue de l’utilisateur.
@@ -497,8 +587,9 @@ async fn run_now(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let slot = Slot::take(&key, &schedule)
         .ok_or_else(|| AppError::new("Cette planification est déjà en cours d’exécution."))?;
     Ok(match run(state, key, module, declaration, true, slot).await {
-        Ok(output) => json!({ "ok": true, "output": output }),
-        Err(error) => json!({ "ok": false, "error": crate::i18n::translate(&error.message) }),
+        Some(Ok(output)) => json!({ "ok": true, "output": output }),
+        None => json!({ "ok": true, "stopped": true }),
+        Some(Err(error)) => json!({ "ok": false, "error": crate::i18n::translate(&error.message) }),
     })
 }
 
@@ -511,6 +602,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         },
         "schedules.setEnabled" => set_enabled(state, args),
         "schedules.runNow" => run_now(state, args).await,
+        "schedules.stop" => stop(state, args).await,
         "schedules.declare" => declare(state, args),
         "schedules.remove" => remove(state, args),
         _ => return None,
@@ -630,6 +722,99 @@ mod tests {
             }
         });
         calls
+    }
+
+    fn last_journal(state: &AppState, space: &Space) -> Value {
+        let db = state.app_db.lock().unwrap();
+        crate::app_db::read_journal(&db, &space_key(space), Some("schedule"), 1).unwrap()[0].clone()
+    }
+
+    fn stoppable(functions: Vec<FunctionDecl>) -> (Arc<AppState>, Space, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(&dir.path().join("data")).unwrap();
+        let space = Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
+        let schedules = functions
+            .iter()
+            .map(|function| ScheduleDecl { id: function.id.clone(), function: function.id.clone(), every_minutes: Some(15), ..ScheduleDecl::default() })
+            .collect();
+        space.write_module(&ModuleManifest { id: "releves".into(), name: "Relevés".into(), functions, schedules, ..ModuleManifest::default() }).unwrap();
+        state.set_space(Some(space.clone()));
+        (state, space, dir)
+    }
+
+    async fn wait_running(state: &AppState, space: &Space, schedule: &str) {
+        for _ in 0..200 {
+            if is_running(&space_key(space), schedule) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("{schedule} n’est pas partie : {}", list(state, Local::now().naive_local(), None).unwrap());
+    }
+
+    /// Une fonction de page qui ne finit jamais : le passage s’arrête, sans erreur, et la planification reste active.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_running_schedule_stops_without_an_error_and_runs_again() {
+        let (state, space, _dir) = stoppable(vec![FunctionDecl { id: "relever".into(), ..FunctionDecl::default() }]);
+        let target = json!({ "schedule": "releves/relever" });
+        let invoke = |command: &'static str| {
+            let (state, target) = (state.clone(), target.clone());
+            async move { handle(&state, command, &target).await.unwrap() }
+        };
+        assert_eq!(invoke("schedules.stop").await.unwrap(), json!({ "stopped": false, "ended": true }), "rien ne tourne");
+        let started = Instant::now();
+        let running = tokio::spawn(invoke("schedules.runNow"));
+        wait_running(&state, &space, "releves/relever").await;
+        assert_eq!(invoke("schedules.stop").await.unwrap(), json!({ "stopped": true, "ended": false }));
+        assert_eq!(running.await.unwrap().unwrap(), json!({ "ok": true, "stopped": true }));
+        assert!(started.elapsed() < Duration::from_secs(5));
+        let item = settle(&state, "releves/relever").await;
+        assert_eq!((&item["lastStatus"], &item["lastError"], &item["enabled"], &item["running"]), (&json!("stopped"), &Value::Null, &json!(true), &json!(false)));
+        assert!(item["nextRunAt"].is_string());
+        let journal = last_journal(&state, &space);
+        assert_eq!(journal["status"], "ok", "{journal}");
+        assert!(journal["summary"].as_str().unwrap().ends_with("arrêtée par l’utilisateur"), "{journal}");
+        // Elle repart, et finit.
+        let _calls = fake_ui(&state, Arc::new(AtomicBool::new(false)));
+        assert_eq!(invoke("schedules.runNow").await.unwrap()["ok"], true);
+        assert_eq!(settle(&state, "releves/relever").await["lastStatus"], "ok");
+        assert!(handle(&state, "schedules.stop", &json!({ "schedule": "releves/inconnue" })).await.unwrap().is_err());
+    }
+
+    /// Un script est vraiment arrêté : ce qu’il devait écrire ensuite n’arrive jamais.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn stopping_a_script_kills_it() {
+        let function = FunctionDecl { id: "copier".into(), runtime: crate::space::Runtime::Bash, ..FunctionDecl::default() };
+        let (state, space, dir) = stoppable(vec![function]);
+        let (begun, done) = (dir.path().join("debut"), dir.path().join("fin"));
+        let file = space.function_file("releves", "copier");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, format!("touch '{}'\nsleep 3\ntouch '{}'\necho '{{}}'\n", begun.display(), done.display())).unwrap();
+        let target = json!({ "schedule": "releves/copier" });
+        let (worker, run) = (state.clone(), target.clone());
+        let running = tokio::spawn(async move { handle(&worker, "schedules.runNow", &run).await.unwrap() });
+        for _ in 0..500 {
+            if begun.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(begun.exists(), "le script n’est pas parti");
+        assert_eq!(handle(&state, "schedules.stop", &target).await.unwrap().unwrap(), json!({ "stopped": true, "ended": true }));
+        assert_eq!(running.await.unwrap().unwrap(), json!({ "ok": true, "stopped": true }));
+        tokio::time::sleep(Duration::from_millis(3_200)).await;
+        assert!(!done.exists(), "le script a continué après l’arrêt");
+        assert_eq!(settle(&state, "releves/copier").await["lastStatus"], "stopped");
+    }
+
+    /// Alfred fermé pendant un passage : au retour, il ne se dit plus en cours.
+    #[test]
+    fn a_run_cut_by_closing_alfred_is_not_shown_as_running() {
+        let (state, space, _dir) = stoppable(vec![FunctionDecl { id: "relever".into(), ..FunctionDecl::default() }]);
+        record(&state, &space_key(&space), "releves/relever", "running", None, true);
+        let item = list(&state, Local::now().naive_local(), None).unwrap()[0].clone();
+        assert_eq!((&item["running"], &item["lastStatus"]), (&json!(false), &json!("stopped")));
     }
 
     async fn settle(state: &Arc<AppState>, schedule: &str) -> Value {

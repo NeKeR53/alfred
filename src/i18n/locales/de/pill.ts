@@ -103,13 +103,6 @@ export const pill = {
     },
   },
   settings: {
-    title: "Blase",
-    description:
-      "Sprechen Sie mit Alfred, ohne sein Fenster zu öffnen: Er antwortet neben seinem Symbol, bei der Uhr. Seine Tasten stellen Sie unter „Tastenkürzel“ ein.",
-    showActivities: "Zeigen, was Alfred im Hintergrund tut",
-    showActivitiesDescription:
-      "Einem Meeting zuhören, lesen, warten: Der Ring um das Symbol dreht sich, solange es dauert.",
-    activitiesNotRead: "Die Einstellung der Aktivitäten konnte nicht gelesen werden",
     live: "Sprachgespräch",
     liveDescription:
       "Drücken Sie das Tastenkürzel „Fortlaufend sprechen“ oder wählen Sie es im Symbolmenü: Sprechen Sie, Alfred antwortet laut und hört dann wieder zu. „Das ist alles“, Esc oder das Tastenkürzel beenden.",

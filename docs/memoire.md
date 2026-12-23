@@ -18,6 +18,12 @@ Règle de résolution (`settings.rs`, `Settings::active`) : la pause coupe tout 
 est « toujours » ou « jamais » ; sinon l’interrupteur global. L’agent est une source réglable comme un module
 (`agent`). Les réglages sont rangés dans la base d’Alfred (`memory.settings`).
 
+Pour les nouveaux Réglages, un interrupteur général à part (`general`) coupe tout, modules sur « toujours » compris ;
+`enabled` n’est alors que la valeur d’un module sans réglage, installé plus tard compris. Absent, la mémoire marche dès
+qu’un module est noté, comme ci-dessus. La reprise (`settings::upgrade`, au démarrage) l’écrit allumé quand la mémoire
+était coupée avec un module sur « toujours » : chaque module garde son comportement. Elle n’écrit jamais « jamais » : ce
+réglage efface aussi les synthèses passées d’un module. `memory.overview` rend `general` et, par source, `noted`.
+
 ## Capture
 
 Un seul point de contrôle, `memory::record`, applique la règle avant toute écriture :
@@ -100,7 +106,7 @@ fiches, synthèses des semaines et des mois terminés, `MEMOIRE.md`.
 | Commande | Rôle |
 | --- | --- |
 | `memory.overview` | Réglages, dossier, sources et leur état résolu, état de la boucle |
-| `memory.update` | `enabled`, `paused`, `folder`, `rawDays`, ou `module` + `mode` ou `files` |
+| `memory.update` | `general`, `enabled`, `paused`, `folder`, `rawDays`, ou `module` + `mode` ou `files` |
 | `memory.model`, `memory.setModel` | Modèle de la consolidation (essai : `ai.testProvider` avec `module: "_memoire"`) |
 | `memory.consolidate` | Consolidation tout de suite, en arrière-plan |
 | `frame.memory.addFile` | Fichier envoyé par un module (`memory.addFile` du SDK) |

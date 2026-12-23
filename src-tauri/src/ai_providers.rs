@@ -9,7 +9,8 @@
 //!
 //! **Réglage de l’utilisateur** : `ai.provider.<capacité>` dans la base d’Alfred, `{ mode: "auto" | "local" |
 //! "remote", remote: { baseUrl, model, format: "openai", voice } }`. Absent : `auto`, c’est-à-dire le service IA
-//! d’Alfred s’il propose la capacité, sinon le modèle local, comme avant.
+//! d’Alfred s’il propose la capacité, sinon le modèle local, comme avant. Au premier démarrage, la reprise
+//! (`upgrade`) écrit la place réelle de chaque capacité ; ensuite, rien ne passe en ligne sans un choix de l’utilisateur.
 //!
 //! **Service IA d’Alfred** (`service`) : fourni au déploiement, jamais dans le dépôt (voir [`ServiceConfig`]).
 //!
@@ -18,7 +19,7 @@
 //! (même un message renvoyé par le service en est nettoyé). Elles ne partent qu’à l’hôte de l’adresse : les
 //! redirections ne sont pas suivies.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -28,6 +29,9 @@ use serde_json::{json, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::state::AppState;
+
+mod upgrade;
+pub use upgrade::adopt_space;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Capacités
@@ -387,11 +391,15 @@ pub fn install_service_key(state: &AppState) -> AppResult<()> {
     Ok(())
 }
 
-/// Démarrage : copie la clé du service au trousseau, en arrière-plan.
+/// Démarrage : copie la clé du service au trousseau, puis reprend les places de l’IA, en arrière-plan.
 pub fn start(state: Arc<AppState>) {
     tokio::task::spawn_blocking(move || {
         if let Err(error) = install_service_key(&state) {
             log::warn!("service IA : {}", error.message);
+        }
+        // Un échec (trousseau fermé) ne change rien : les réglages d’avant servent, la reprise repart au prochain démarrage.
+        if let Err(error) = upgrade::run(&state) {
+            log::warn!("reprise des places de l’IA remise au prochain démarrage : {}", error.message);
         }
     });
 }
@@ -430,8 +438,10 @@ fn managed(state: &AppState, capability: Capability) -> AppResult<Option<RemoteP
 struct Stored {
     /// Fonctionnalité : `auto` (suit le réglage par défaut ; `default` à l’écran), `local`, `remote`, `managed` (le
     /// service IA d’Alfred). Réglage par défaut : `auto` (le service d’Alfred s’il existe, sinon cet ordinateur),
-    /// `local`, `remote`, `managed`. Module : `auto` (proposition du module, puis la fonctionnalité), `capability`
-    /// (la fonctionnalité, sans la proposition), `local`, `remote`, `publisher` (le service par défaut du module).
+    /// `local`, `remote`, `managed`, et `here` après la reprise (cet ordinateur, sans que personne l’ait imposé : un
+    /// service ajouté plus tard ne prend rien tout seul). Module : `auto` (proposition du module, puis la
+    /// fonctionnalité), `capability` (la fonctionnalité, sans la proposition), `local`, `remote`, `publisher` (le
+    /// service par défaut du module).
     mode: String,
     remote: Option<StoredRemote>,
     /// Fonctionnalité qui suit un réglage par défaut « API » : le modèle à demander à ce fournisseur.
@@ -448,12 +458,16 @@ struct StoredRemote {
     /// Voix demandée au service (synthèse seulement) ; vide : celle du service.
     #[serde(skip_serializing_if = "String::is_empty")]
     voice: String,
+    /// La clé est celle rangée pour l’hôte de l’adresse, commune à toutes les fonctionnalités chez ce fournisseur : la
+    /// changer ici la change pour toutes. Posé par la reprise d’une fonctionnalité qui suivait l’API par défaut.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    shared_key: bool,
 }
 
 impl Stored {
     fn mode(&self) -> &str {
         match self.mode.as_str() {
-            "local" | "remote" | "publisher" | "managed" | "capability" => &self.mode,
+            "local" | "remote" | "publisher" | "managed" | "capability" | "here" => &self.mode,
             // `default` (nom montré à l’écran) et l’ancien `auto` : suivre le niveau au-dessus.
             _ => "auto",
         }
@@ -518,9 +532,14 @@ fn host_secret(base_url: &str) -> String {
 
 /// La clé d’un choix : la sienne, sinon celle rangée pour l’hôte de son adresse. Elle ne part qu’à cet hôte.
 fn key_for(scope: &Scope, base_url: &str) -> AppResult<Option<String>> {
-    if let Some(key) = key_of(scope)? {
-        return Ok(Some(key));
+    match key_of(scope)? {
+        Some(key) => Ok(Some(key)),
+        None => host_key(base_url),
     }
+}
+
+/// La clé rangée pour l’hôte de cette adresse.
+fn host_key(base_url: &str) -> AppResult<Option<String>> {
     if base_url.trim().is_empty() {
         return Ok(None);
     }
@@ -528,11 +547,16 @@ fn key_for(scope: &Scope, base_url: &str) -> AppResult<Option<String>> {
     Ok(crate::vault::field(secret.as_ref(), "key").map(str::to_string).filter(|key| !key.trim().is_empty()))
 }
 
+/// La clé d’un choix enregistré, pour cette adresse : celle de l’hôte quand elle est commune (`shared_key`).
+fn choice_key(scope: &Scope, remote: Option<&StoredRemote>, base_url: &str) -> AppResult<Option<String>> {
+    if remote.is_some_and(|remote| remote.shared_key) { host_key(base_url) } else { key_for(scope, base_url) }
+}
+
 /// Le service de l’utilisateur rangé dans ce choix, avec sa clé.
 fn user_remote(scope: &Scope, stored: &Stored) -> AppResult<Option<RemoteProvider>> {
     let Some(remote) = stored.remote.as_ref() else { return Ok(None) };
     let Ok(base_url) = normalize_base_url(&remote.base_url) else { return Ok(None) };
-    let api_key = key_for(scope, &base_url)?.map(|key| key.trim().to_string());
+    let api_key = choice_key(scope, Some(remote), &base_url)?.map(|key| key.trim().to_string());
     Ok(Some(RemoteProvider { base_url, model: remote.model.trim().to_string(), api_key, voice: remote.voice.trim().to_string() }))
 }
 
@@ -577,6 +601,8 @@ fn decide_global(state: &AppState, capability: Capability) -> AppResult<(Option<
     match default.mode() {
         "local" => Ok((Some(Provider::Local), "default")),
         "remote" => Ok((default_remote(&default, &stored.default_model)?.map(Provider::Remote), "default")),
+        // Personne n’a choisi : cet ordinateur, jamais un service arrivé après la reprise.
+        "here" => Ok((None, "default")),
         _ => Ok((managed(state, capability)?.map(Provider::Managed), "service")),
     }
 }
@@ -609,7 +635,7 @@ pub fn uses_service(state: &AppState, capability: Capability) -> bool {
         "local" => false,
         "managed" => offered(),
         _ => match read_stored(state, &Scope::Default).map(|default| default.mode().to_string()).as_deref() {
-            Ok("local") | Err(_) => false,
+            Ok("local" | "here") | Err(_) => false,
             Ok("remote") => !stored.default_model.trim().is_empty(),
             Ok(_) => offered(),
         },
@@ -686,11 +712,50 @@ fn need_of(state: &AppState, module: &str, capability: Capability) -> Option<cra
     manifest.ai.into_iter().find(|need| need.capability == capability.id())
 }
 
+/// Services en ligne que des modules proposent et qui peuvent servir : ceux des modules installés avant la reprise, et
+/// ceux que l’utilisateur a acceptés d’un clic. Absent avant la reprise : tout sert, comme avant.
+const ONLINE_SETTING: &str = "ai.modules.online";
+
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+struct Online {
+    /// `<module>/<capacité>@<hôte>` : une mise à jour du module qui vise un autre service attend un nouveau clic.
+    agreed: BTreeSet<String>,
+    /// Espaces déjà connus, injoignables pendant la reprise : leurs modules y entrent à leur prochaine ouverture.
+    unread_spaces: BTreeSet<String>,
+}
+
+fn online_entry(module: &str, capability: Capability, remote: &RemoteProvider) -> String {
+    format!("{module}/{}@{}", capability.id(), remote.host())
+}
+
+fn read_online(db: &rusqlite::Connection) -> AppResult<Option<Online>> {
+    Ok(crate::app_db::get_setting(db, ONLINE_SETTING)?.map(|value| serde_json::from_value(value).unwrap_or_default()))
+}
+
+/// Ce service proposé par un module attend-il le clic de l’utilisateur avant que le travail parte en ligne ?
+fn waits_for_click(state: &AppState, module: &str, capability: Capability, remote: &RemoteProvider) -> AppResult<bool> {
+    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    Ok(read_online(&db)?.is_some_and(|online| !online.agreed.contains(&online_entry(module, capability, remote))))
+}
+
+/// L’utilisateur choisit « Comme proposé par le module » : le service proposé peut servir.
+fn agree(state: &AppState, module: &str, capability: Capability) -> AppResult<()> {
+    let Some(remote) = need_of(state, module, capability).as_ref().and_then(recommended_remote) else { return Ok(()) };
+    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let Some(mut online) = read_online(&db)? else { return Ok(()) };
+    if online.agreed.insert(online_entry(module, capability, &remote)) {
+        crate::app_db::set_setting(&db, ONLINE_SETTING, &serde_json::to_value(online)?)?;
+    }
+    Ok(())
+}
+
 /// Où tourne `capability` pour `module`, avec ce qui le décide. Ordre : le choix forcé par l’utilisateur pour ce
 /// module, puis le modèle recommandé par le module (`recommended`), puis le réglage de la fonctionnalité et le
 /// réglage par défaut (dont le service IA d’Alfred), puis le modèle local installé, puis le service par défaut du
 /// module (`default`). Une recommandation inutilisable (clé absente, adresse invalide, modèle local absent) passe
-/// à la suite. Rien d’utilisable : `None`.
+/// à la suite, comme un service en ligne proposé par un module nouveau, tant que l’utilisateur ne l’a pas accepté
+/// ([`ONLINE_SETTING`]). Rien d’utilisable : `None`.
 fn decide_for_module(state: &AppState, module: &str, capability: Capability) -> AppResult<(Option<Provider>, &'static str)> {
     // Module secret : un fournisseur public est écarté à chaque niveau, comme s’il n’était pas réglé (`ai_secret`).
     let secret = module != MEMORY_SCOPE && crate::ai_secret::module_secret(state, module);
@@ -713,8 +778,12 @@ fn decide_for_module(state: &AppState, module: &str, capability: Capability) -> 
         }
         _ => {}
     }
+    let agreed = |remote: Option<RemoteProvider>| -> AppResult<Option<Provider>> {
+        let Some(remote) = remote else { return Ok(None) };
+        Ok((!waits_for_click(state, module, capability, &remote)?).then_some(Provider::Remote(remote)))
+    };
     if chosen.mode() != "capability" {
-        if let Some(decided) = found(need.as_ref().and_then(recommended_remote).map(Provider::Remote), "recommended") {
+        if let Some(decided) = found(agreed(need.as_ref().and_then(recommended_remote))?, "recommended") {
             return Ok(decided);
         }
         let local_recommended = need.as_ref().and_then(|need| need.recommended.as_ref()).is_some_and(|recommended| recommended.mode == "local");
@@ -729,7 +798,7 @@ fn decide_for_module(state: &AppState, module: &str, capability: Capability) -> 
     if local_ready(state, capability) {
         return Ok((Some(Provider::Local), "local"));
     }
-    if let Some(decided) = found(need.as_ref().and_then(publisher).map(Provider::Remote), "publisher") {
+    if let Some(decided) = found(agreed(need.as_ref().and_then(publisher))?, "publisher") {
         return Ok(decided);
     }
     Ok((None, if secret { "secret" } else { "none" }))
@@ -822,12 +891,17 @@ pub fn module_steps(state: &AppState, manifest: &crate::space::ModuleManifest) -
                 Some(Provider::Local) => local_model_label(state, capability),
                 provider => provider.and_then(Provider::remote).map(|remote| remote.model.clone()),
             };
+            // Un service en ligne proposé, pas encore accepté : `waiting`. Le travail ne part pas en ligne avant le clic.
+            let waiting = |remote: Option<RemoteProvider>| {
+                remote.is_some_and(|remote| waits_for_click(state, &manifest.id, capability, &remote).unwrap_or(true))
+            };
             let recommended = need.recommended.as_ref().map(|recommended| {
                 json!({
                     "mode": recommended.mode,
                     "host": (recommended.mode == "remote").then(|| crate::model_files::host(&recommended.base_url)),
                     "model": recommended.model,
                     "usable": if recommended.mode == "remote" { recommended_remote(need).is_some() } else { local_ready(state, capability) },
+                    "waiting": waiting(recommended_remote(need)),
                 })
             });
             let local = local_ready(state, capability);
@@ -850,7 +924,11 @@ pub fn module_steps(state: &AppState, manifest: &crate::space::ModuleManifest) -
                 "service": service(state).filter(|config| config.model(capability).is_some()).map(|config| config.display_name()),
                 "localReady": local,
                 "localInstallable": local_installable,
-                "publisher": need.default.as_ref().map(|default| json!({ "host": crate::model_files::host(&default.base_url), "model": default.model })),
+                "publisher": need.default.as_ref().map(|default| json!({
+                    "host": crate::model_files::host(&default.base_url),
+                    "model": default.model,
+                    "waiting": waiting(publisher(need)),
+                })),
                 "recommended": recommended,
                 "general": {
                     "secret": general.as_ref().map(|provider| crate::ai_secret::provider_secret(state, provider)),
@@ -1001,12 +1079,13 @@ fn shown_mode(stored: &Stored) -> &str {
 }
 
 /// Ce que donne le réglage de la fonctionnalité, tel que l’écran le montre. Réglage par défaut jamais touché (`auto`)
-/// et pas de service d’Alfred pour cette fonctionnalité : le défaut est cet ordinateur, comme l’écran le dit ; la
-/// fonctionnalité qui le suit n’est pas « à configurer ».
+/// et pas de service d’Alfred pour cette fonctionnalité, ou places reprises (`here`) : le défaut est cet ordinateur,
+/// comme l’écran le dit ; la fonctionnalité qui le suit n’est pas « à configurer ».
 fn decide_shown(state: &AppState, capability: Capability) -> (Option<Provider>, &'static str) {
     let (decided, via) = decide_global(state, capability).unwrap_or((None, "none"));
-    let untouched = |scope: &Scope| read_stored(state, scope).is_ok_and(|stored| stored.mode() == "auto");
-    if decided.is_none() && via == "service" && capability.has_local() && untouched(&Scope::Global(capability)) && untouched(&Scope::Default) {
+    let is = |scope: &Scope, mode: &str| read_stored(state, scope).is_ok_and(|stored| stored.mode() == mode);
+    let nobody_chose = || is(&Scope::Global(capability), "auto") && (is(&Scope::Default, "here") || (via == "service" && is(&Scope::Default, "auto")));
+    if decided.is_none() && capability.has_local() && nobody_chose() {
         return (Some(Provider::Local), "default");
     }
     (decided, via)
@@ -1039,6 +1118,8 @@ fn status_of(state: &AppState, capability: Capability, stored: &Stored, has_key:
         "defaultModel": stored.default_model,
         "format": "openai",
         "hasKey": has_key,
+        // La clé est commune aux fonctionnalités chez ce fournisseur : la changer ici la change pour toutes.
+        "sharedKey": stored.remote.as_ref().is_some_and(|remote| remote.shared_key),
         "effective": effective.kind(),
         // Ce qui décide (`capability`, `default`, `service`) ; `complete` faux : l’API choisie n’est pas complète.
         "via": via,
@@ -1059,11 +1140,11 @@ fn default_status(state: &AppState) -> AppResult<Value> {
     // `auto` : le service d’Alfred s’il existe (montré comme une API), sinon cet ordinateur.
     let effective = match stored.mode() {
         "auto" if service.is_some() => "managed",
-        "auto" => "local",
+        "auto" | "here" => "local",
         mode => mode,
     };
     Ok(json!({
-        "mode": stored.mode(),
+        "mode": if stored.mode() == "here" { "local" } else { stored.mode() },
         "effective": effective,
         "baseUrl": remote.base_url,
         "host": (!remote.base_url.is_empty()).then(|| crate::model_files::host(&remote.base_url)),
@@ -1082,7 +1163,7 @@ async fn providers(state: &Arc<AppState>) -> AppResult<Value> {
                 let scope = Scope::Global(capability);
                 let stored = read_stored(&state, &scope)?;
                 let url = stored.remote.as_ref().map(|remote| remote.base_url.clone()).unwrap_or_default();
-                Ok(status_of(&state, capability, &stored, key_for(&scope, &url)?.is_some()))
+                Ok(status_of(&state, capability, &stored, choice_key(&scope, stored.remote.as_ref(), &url)?.is_some()))
             })
             .collect::<AppResult<Vec<Value>>>()?;
         let service = service(&state).map(|config| json!({ "name": config.display_name(), "host": crate::model_files::host(&config.base_url) }));
@@ -1123,7 +1204,7 @@ fn given_choice(args: &Value, scope: &Scope) -> AppResult<Stored> {
     }
     Ok(Stored {
         mode,
-        remote: Some(StoredRemote { base_url, model: given.model.trim().to_string(), format: "openai".into(), voice: given.voice.trim().to_string() }),
+        remote: Some(StoredRemote { base_url, model: given.model.trim().to_string(), format: "openai".into(), voice: given.voice.trim().to_string(), shared_key: false }),
         default_model,
     })
 }
@@ -1134,8 +1215,10 @@ fn given_choice(args: &Value, scope: &Scope) -> AppResult<Stored> {
 fn save_choice(state: &AppState, scope: &Scope, args: &Value) -> AppResult<()> {
     let mut stored = given_choice(args, scope)?;
     let previous = read_stored(state, scope)?;
-    if stored.remote.is_none() {
-        stored.remote = previous.remote;
+    let shared = previous.remote.as_ref().is_some_and(|remote| remote.shared_key);
+    match stored.remote.as_mut() {
+        Some(remote) => remote.shared_key = shared,
+        None => stored.remote = previous.remote,
     }
     if args.get("defaultModel").is_none() {
         stored.default_model = previous.default_model;
@@ -1143,6 +1226,7 @@ fn save_choice(state: &AppState, scope: &Scope, args: &Value) -> AppResult<()> {
     write_stored(state, scope, &stored)?;
     if let Some(key) = args.get("key") {
         match key.as_str().map(str::trim).filter(|text| !text.is_empty()) {
+            text if shared => save_shared_key(state, stored.remote.as_ref().map(|remote| remote.base_url.as_str()).unwrap_or_default(), text)?,
             Some(text) => {
                 crate::vault::write_secret(&scope.secret(), &json!({ "key": text }))?;
                 if let Some(remote) = stored.remote.as_ref().filter(|remote| !remote.base_url.is_empty()) {
@@ -1167,6 +1251,27 @@ fn save_choice(state: &AppState, scope: &Scope, args: &Value) -> AppResult<()> {
     Ok(())
 }
 
+/// Range (ou efface) la clé commune d’une adresse. Le réglage par défaut chez ce fournisseur, s’il avait la même, suit.
+fn save_shared_key(state: &AppState, base_url: &str, key: Option<&str>) -> AppResult<()> {
+    if base_url.is_empty() {
+        return Ok(());
+    }
+    let previous = host_key(base_url)?;
+    let default = read_stored(state, &Scope::Default)?.remote.unwrap_or_default();
+    let follows = crate::model_files::host(&default.base_url) == crate::model_files::host(base_url) && previous.is_some() && key_of(&Scope::Default)? == previous;
+    let mut entries = vec![host_secret(base_url)];
+    if follows {
+        entries.push(Scope::Default.secret());
+    }
+    for entry in entries {
+        match key {
+            Some(text) => crate::vault::write_secret(&entry, &json!({ "key": text }))?,
+            None => crate::vault::delete_secret(&entry)?,
+        }
+    }
+    Ok(())
+}
+
 /// Enregistre le choix d’une fonctionnalité (`capability`), ou le réglage par défaut (`capability: "default"`) :
 /// `default` (suivre le niveau au-dessus), `local`, `remote` (`remote: { baseUrl, model, voice }`) ou `managed`.
 async fn set_provider(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
@@ -1183,7 +1288,7 @@ async fn set_provider(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
             save_choice(&worker, &scope, &args)?;
             let stored = read_stored(&worker, &scope)?;
             let url = stored.remote.as_ref().map(|remote| remote.base_url.clone()).unwrap_or_default();
-            Ok(status_of(&worker, capability, &stored, key_for(&scope, &url)?.is_some()))
+            Ok(status_of(&worker, capability, &stored, choice_key(&scope, stored.remote.as_ref(), &url)?.is_some()))
         }
     })
     .await?;
@@ -1211,6 +1316,9 @@ async fn set_module_provider(state: &Arc<AppState>, args: &Value) -> AppResult<V
     let (worker, args) = (state.clone(), args.clone());
     let steps = crate::vault::blocking(move || {
         save_choice(&worker, &Scope::Module(module.clone(), capability), &args)?;
+        if args["mode"] == "auto" {
+            agree(&worker, &module, capability)?;
+        }
         let manifest = if module == MEMORY_SCOPE { memory_manifest() } else { worker.space()?.module(&module)? };
         Ok(module_steps(&worker, &manifest))
     })
@@ -1279,13 +1387,14 @@ impl Probe {
             let base_url = normalize_base_url(&base).map_err(AppError::new)?;
             let api_key = match self.typed_key.clone() {
                 Some(key) => Some(key),
+                None if saved.is_some_and(|remote| remote.shared_key) => host_key(&base_url)?,
                 None => key_for(scope, &base_url)?.or(key_for(&Scope::Default, &base_url)?),
             };
             let voice = saved.map(|remote| remote.voice.clone()).unwrap_or_default();
             Ok(Some(RemoteProvider { base_url, model: model.unwrap_or_default(), api_key, voice }))
         };
         match (&self.scope, mode.as_str()) {
-            (_, "local") => Ok(None),
+            (_, "local" | "here") => Ok(None),
             (_, "managed") => managed(state, self.capability),
             (_, "remote") => {
                 let model = self.model.clone().or_else(|| stored.remote.as_ref().map(|remote| remote.model.clone()));
@@ -1299,7 +1408,7 @@ impl Probe {
                         let model = self.model.clone().or_else(|| Some(stored.default_model.clone()));
                         with(&Scope::Default, default.remote.as_ref(), model)
                     }
-                    "local" => Ok(None),
+                    "local" | "here" => Ok(None),
                     _ => managed(state, *capability),
                 }
             }
@@ -1887,6 +1996,11 @@ pub fn json_in(text: &str) -> Option<Value> {
 mod tests {
     use super::*;
     use axum::routing::{get, post};
+
+    /// Les clés des fonctionnalités (`ai-provider-…`) sont communes à tout le trousseau des tests : ceux qui en écrivent
+    /// passent un par un.
+    pub(super) static KEYS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     use axum::Router;
 
     async fn serve(router: Router) -> String {
@@ -2060,6 +2174,7 @@ mod tests {
 
     #[tokio::test]
     async fn settings_round_trip_without_ever_returning_the_key() {
+        let _keys = KEYS.lock().await;
         let (state, _dir) = crate::clients::testing::test_state();
         let router = Router::new().route("/v1/models", get(|| async { axum::Json(json!({ "data": [{ "id": "vision-1" }] })) }));
         let base = serve(router).await;
@@ -2276,6 +2391,7 @@ mod tests {
 
     #[tokio::test]
     async fn features_follow_the_default_provider_with_one_key_per_host() {
+        let _keys = KEYS.lock().await;
         let (state, _dir) = crate::clients::testing::test_state();
         let router = Router::new().route(
             "/v1/models",
