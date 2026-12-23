@@ -128,69 +128,29 @@ async fn the_script_of_the_guide_shows_each_mail_once() {
     assert!(failed["ok"] == false && failed["error"].as_str().unwrap().contains("boîte fermée"), "{failed}");
 }
 
-/// Un contenu ne s’ouvre seul que s’il répond à ce que l’utilisateur vient de demander (AP-113). `openNow` n’y change rien.
+/// Un contenu ne s’ouvre jamais seul (AP-125) : ni pour la demande de l’instant, ni en arrière-plan, ni avec `openNow`. Il
+/// s’annonce, entier, et l’agent n’a pas d’erreur.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_content_opens_alone_only_for_the_request_of_the_moment() {
-    use crate::pill::request::{asked, delivered, moved_on, spoke};
+async fn a_content_never_opens_alone() {
     let (state, _dir) = desk("montre-origine");
     super::delegation::test_entrust(&state, "montre-origine", "montre-origine-delegue");
     crate::agent_roster::bind_delegate(&state, "montre-origine-delegue", "outlook").unwrap();
     keep(&state, "montre-origine", "ouvre", "return await api.alfred.ask_user({ question: 'Mail ouvert', show: 'Bonjour', openNow: true });").await;
-    let show = json!({ "question": "Mail de Paul", "show": "Bonjour", "openNow": true });
-    let ask = |conversation: &'static str| {
-        let (state, show) = (state.clone(), show.clone());
-        async move { crate::agent_tools::run_tool(&state, conversation, "ask_user", &show).await.unwrap() }
-    };
-    // Personne n’a rien demandé : un agent en arrière-plan.
-    announced(&ask("montre-origine").await);
-    // Un script et un passage d’automatisation, même juste après une demande.
-    asked(&state, "montre-origine");
+    // L’agent de la conversation, celui qui répond à la pastille, puis un délégué.
+    for conversation in ["montre-origine", "montre-origine-delegue"] {
+        for open_now in [true, false] {
+            let show = json!({ "question": "Mail de Paul", "show": BODY, "openNow": open_now });
+            let told = crate::agent_tools::run_tool(&state, conversation, "ask_user", &show).await.unwrap();
+            assert_eq!((&told["announced"], told["next"].as_str().unwrap().starts_with("Annoncé")), (&json!(true), true), "{told}");
+            assert_eq!(body(&announced(&told), 0), BODY);
+        }
+    }
+    // Un passage d’automatisation.
     let id = automate(&state, "montre-origine", "Ouvre", "ouvre", json!({})).await;
     announced(&pass(&state, &id).await["output"]);
-    // Un délégué de la conversation où il vient de parler.
-    announced(&ask("montre-origine-delegue").await);
-    // Une mission confiée, le retour d’un agent, un suivi, une automatisation dans le même fil.
-    for turn in ["mission-1:1", "task:1:1", "watch:1", "automation-1"] {
-        asked(&state, "montre-origine");
-        delivered(&state, "montre-origine", Some(turn));
-        announced(&ask("montre-origine").await);
-    }
-    // Il a parlé d’autre chose entre-temps, dans un autre fil ou à la pastille ; ou sa demande attend encore.
-    asked(&state, "montre-origine");
-    spoke(&state, "montre-ailleurs");
-    announced(&ask("montre-origine").await);
-    asked(&state, "montre-origine");
-    moved_on(&state);
-    announced(&ask("montre-origine").await);
-    spoke(&state, "montre-origine");
-    announced(&ask("montre-origine").await);
-    // `notify` avec `show` annonce toujours. Un brouillon à valider garde sa carte.
-    asked(&state, "montre-origine");
+    // Un brouillon à valider garde sa carte.
     let told = crate::agent_tools::run_tool(&state, "montre-origine", "ask_user", &json!({ "question": "Je l’envoie ?", "show": { "label": "Réponse", "body": "D’accord.", "action": { "label": "Envoyer", "irreversible": true } } })).await.unwrap();
     assert_eq!((told["opened"].as_bool(), crate::pill::queued(told["asked"].as_str().unwrap()).is_some()), (None, true), "{told}");
-}
-
-/// La demande directe : le contenu s’ouvre en grand, seul.
-#[tokio::test(flavor = "multi_thread")]
-async fn the_answer_to_the_request_opens_at_once() {
-    let (state, _dir) = desk("montre-direct");
-    for message in ["7f1c-tour-de-la-conversation", "pill-r1"] {
-        // La pastille est commune aux essais : un autre peut y parler ou y lire à cet instant.
-        let mut opened = false;
-        for _ in 0..40 {
-            crate::pill::request::spoke(&state, "montre-direct");
-            crate::pill::request::delivered(&state, "montre-direct", Some(message));
-            let shown = crate::agent_tools::run_tool(&state, "montre-direct", "ask_user", &json!({ "question": "Dernier mail", "show": BODY })).await.unwrap();
-            if shown["opened"] == true {
-                let question = crate::pill::queued(shown["asked"].as_str().unwrap()).unwrap();
-                assert_eq!(body(&question, 0), BODY);
-                opened = true;
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        }
-        assert!(opened, "{message}");
-    }
 }
 
 /// Un script qui se relance garde l’échéance du premier : il s’arrête, et le dit.

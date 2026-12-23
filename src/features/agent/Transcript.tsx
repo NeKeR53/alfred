@@ -27,6 +27,7 @@ import { knownAgents, rosterStore } from "../roster/store";
 import { TraceLine } from "../roster/TraceLine";
 import { type AgentTrace, placeTraces } from "../roster/traces";
 import { Activities, type Activity, activityItems, hasActivityOutput, isRunning } from "./Activities";
+import { conversationLabel, useConversationLabel } from "./agentLabel";
 import { isAutomationRun, OPEN_REPORTS, splitContract, workAgent, workOutcome } from "./backgroundWork";
 import { restoreMessageDraft } from "./Composer";
 import { followViewLink, openFileTab } from "./conversationViews";
@@ -643,8 +644,8 @@ function WorkRequest({ header, turn }: { header: ConversationHeader; turn: Turn 
   const nameOf = (id: string) => names.find((agent) => agent.id === id)?.name ?? id;
   return (
     <AgentMessage
-      from={isAutomationRun(header) ? header.title : nameOf(asker)}
-      to={header.taskKey ?? nameOf(worker)}
+      from={isAutomationRun(header) ? conversationLabel(header, names) : nameOf(asker)}
+      to={header.parent ? conversationLabel(header, names) : nameOf(worker)}
       nature="task"
       text={<AgentMarkdown text={turn.user.text} cwd={header.cwd} />}
       time={formatDateTimeShort(turn.startedAt)}
@@ -720,6 +721,7 @@ const BackgroundEntry = memo(function BackgroundEntry({
 }) {
   const conversation = useAgents((state) => state.loaded[header.id]);
   const runtime = useAgents((state) => state.runtime[header.id]) ?? restingRuntime;
+  const title = useConversationLabel(header) ?? header.title;
   const turn = conversation?.turns.at(-1);
   if (conversation && turn?.status === "running" && runtime.status !== "idle")
     return (
@@ -734,7 +736,7 @@ const BackgroundEntry = memo(function BackgroundEntry({
         />
         <RunningWork
           id={header.id}
-          title={header.title}
+          title={title}
           step={workingLabel(turn, runtime)}
           startedAt={turn.startedAt}
           onStop={() => stopWork(header)}
@@ -747,7 +749,7 @@ const BackgroundEntry = memo(function BackgroundEntry({
     return (
       <RunningWork
         id={header.id}
-        title={header.title}
+        title={title}
         startedAt={turn?.startedAt ?? header.updatedAt}
         onStop={() => stopWork(header)}
       />
@@ -755,7 +757,7 @@ const BackgroundEntry = memo(function BackgroundEntry({
   const endedAt = turn?.endedAt ?? header.updatedAt;
   return (
     <AgentReport
-      agent={header.taskKey ?? header.title}
+      agent={title}
       status={workOutcome(header, conversation)}
       {...(turn?.endedAt ? { durationMs: turn.endedAt - turn.startedAt, toolCount: turnToolCount(turn) } : {})}
       summary={<WorkDetail header={header} onOpenFile={onOpenFile} />}
@@ -773,7 +775,8 @@ const BackgroundEntry = memo(function BackgroundEntry({
  */
 const RoutedRequest = memo(function RoutedRequest({ entry, cwd }: { entry: Routing; cwd: string }) {
   return (
-    <Stack gap={4}>
+    // Aucune réponse ne suit : l’espace dessous rend la ligne à sa demande, pas à la suivante.
+    <Stack padding={{ bottom: 24 }}>
       <UserBubble
         message={{ text: entry.text, attachments: [], contexts: [] }}
         cwd={cwd}
@@ -820,6 +823,12 @@ function asidesOf(
   ].sort((left, right) => left.at - right.at);
 }
 
+/** Le début du fil est en archive (AP-122) : ce qui datait de ces échanges ne s’entasse pas au-dessus du premier gardé. */
+function since({ archivedUntil, turns }: Conversation, asides: Aside[]): Aside[] {
+  const first = turns[0]?.startedAt;
+  return archivedUntil && first ? asides.filter((aside) => aside.at >= first || aside.at > archivedUntil) : asides;
+}
+
 /**
  * Relevé d’une conversation (`ChatTranscript` de Socle) : chaque tour, puis les cartes de placement. Ses images se
  * parcourent ensemble, aux flèches (`ImageViewerScope`). Il suit le bas tant que l’utilisateur y reste, et s’y
@@ -855,6 +864,7 @@ export function Transcript({
   const send = useAgents((state) => state.send);
   const sent = useAgents((state) => state.follow?.[conversation.id] ?? 0);
   const { id: conversationId, cwd, turns } = conversation;
+  const label = useConversationLabel(conversation) ?? conversation.title;
 
   // Tout le fil va au relevé, qui ne monte que l’écran et ses abords (socle-ui 4, D-697) : une longue conversation
   // s’ouvre aussi vite qu’une courte et se remonte jusqu’au début sans rien recharger.
@@ -863,7 +873,7 @@ export function Transcript({
   const told = routed ? traces?.filter((trace) => !routed.traces.has(trace.id)) : traces;
   const placed =
     told?.length || work.length || routed?.alone.length
-      ? placeTraces(turns, asidesOf(told ?? [], work, routed?.alone ?? NO_ROUTING))
+      ? placeTraces(turns, since(conversation, asidesOf(told ?? [], work, routed?.alone ?? NO_ROUTING)))
       : undefined;
 
   const lastTurn = turns.at(-1);
@@ -943,7 +953,7 @@ export function Transcript({
         {/* Toutes les images du fil forment une seule suite : ← → passent d’un message à l’autre (D-614). */}
         <ImageViewerScope>
           <ChatTranscript
-            label={t.agent.conversationOf(conversation.title)}
+            label={t.agent.conversationOf(label)}
             context={context ? contextLine(conversation) : undefined}
             contextDetail={context?.modelLabel}
             // Une conversation ouverte part du bas ; un envoi de l’utilisateur l’y recolle, même s’il était remonté.

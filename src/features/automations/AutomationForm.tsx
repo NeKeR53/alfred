@@ -23,6 +23,7 @@ import type { Snapshot } from "../../lib/types";
 import { useRetain } from "../../shell/domainStore";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
+import { conversationLabel } from "../agent/agentLabel";
 import { appliedAutonomy } from "../agent/autonomy";
 import type { ConversationHeader } from "../agent/model";
 import { ALFRED_AGENT, knownAgents, rosterStore } from "../roster/store";
@@ -550,6 +551,7 @@ export function AutomationForm({
   // Avec le mode réellement appliqué : celui de la fiche de l’agent, s’il n’est pas choisi dans la conversation (AP-100).
   const conversations = listed?.map((choice) => ({
     ...choice,
+    title: conversationLabel(choice as ConversationHeader, knownAgents(roster)),
     autonomy: appliedAutonomy(choice as ConversationHeader, knownAgents(roster)),
   }));
   // Sans choix (`null`), le responsable est celui du cœur : l’agent à fiche de l’étape agent, sinon Alfred (A-27).

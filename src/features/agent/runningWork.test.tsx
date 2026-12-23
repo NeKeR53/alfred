@@ -59,7 +59,14 @@ it("un passage d’automatisation en cours se nomme et s’arrête depuis le fil
 
 it("une tâche confiée s’arrête par sa conversation (AP-66)", async () => {
   native.invoke.mockResolvedValue({ stopped: true });
-  const task = { ...run, id: "tache-1", title: "Trier", parent: "fil-alfred", origin: undefined } as ConversationHeader;
+  const task = {
+    ...run,
+    id: "tache-1",
+    title: "Trier · délégué",
+    taskKey: "Trier",
+    parent: "fil-alfred",
+    origin: undefined,
+  } as ConversationHeader;
   render(<Transcript conversation={thread} runtime={idle} work={[task]} />);
   fireEvent.click(screen.getByRole("button", { name: "Arrêter Trier" }));
   await waitFor(() =>

@@ -2034,7 +2034,13 @@ fn conversation_problem(state: &AppState, space: &Space, id: &str, run: AgentRun
     let Some(data) = row.and_then(|text| serde_json::from_str::<Value>(&text).ok()) else {
         return (id.to_string(), Some(crate::i18n::fr(format!("la conversation « {id} » a été supprimée"))));
     };
-    let title = data["title"].as_str().unwrap_or(id).to_string();
+    // Un fil se nomme par son agent, jamais par son titre (AP-121).
+    let title = if data["thread"] == json!(true) {
+        let agent = data["agent"].as_str().unwrap_or(crate::agent_roster::ALFRED);
+        crate::agent_roster::find(state, agent).ok().flatten().map_or_else(|| agent.to_string(), |found| found.definition.name)
+    } else {
+        data["title"].as_str().unwrap_or(id).to_string()
+    };
     let owner = data["origin"]["reference"].as_str().map(|reference| reference.split('@').next().unwrap_or_default());
     let problem = if let Some(page) = page.filter(|page| data["origin"]["agent"] != json!(true) || owner != Some(page.reference.as_str())) {
         Some(crate::i18n::fr(format!("la conversation « {title} » n’est pas une conversation de la page {}", page.reference)))
@@ -3850,6 +3856,11 @@ mod tests {
         assert!(failure().await.contains("a été supprimée"));
         save("conv-1", true, "workspace");
         assert!(failure().await.contains("« Suivi des ventes » est archivée"));
+        // Le fil d’un agent se nomme par son agent, jamais par son titre (AP-121).
+        state.app_db.lock().unwrap().execute(
+            "UPDATE conversations SET data = json_set(data, '$.thread', json('true')) WHERE id = 'conv-1'", [],
+        ).unwrap();
+        assert!(failure().await.contains("« Alfred » est archivée"));
         save("conv-1", false, "strict");
         assert!(failure().await.contains("Toujours demander"));
         assert!(asked.lock().unwrap().is_empty(), "rien n’a été envoyé");

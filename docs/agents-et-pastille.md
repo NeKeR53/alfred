@@ -1823,8 +1823,8 @@ clic. Maquette A choisie. Modifie AP-36 et AP-39. Composants de socle-ui 7.1.1 (
 - **Largeur.** 400 px dans tous les états. Le texte va à la ligne, la pastille grandit vers le haut.
 - **En haut.** Un avatar par agent de l’espace, avec l’icône de son métier. Un anneau tourne : il travaille. Libre, il est
   atténué. La liste vient de `roster.list` ; lente ou en panne, les agents au travail se montrent quand même.
-- **Au clic.** Ses tâches en cours : la demande, l’étape, la durée, « Arrêter » ; « Ouvrir » mène à son fil.
-- **Tâches.** `pill.work` porte le titre (`title`). `quiet` : déjà montrée ailleurs (fil regardé, passage), elle compte
+- **Au clic.** Ses tâches en cours : l’action (AP-121), l’étape, la durée, « Arrêter » ; « Ouvrir » mène à son fil.
+- **Tâches.** `pill.work` porte l’action (`title`) et la demande (`asked`, pour Alfred seul, AP-121). `quiet` : déjà montrée ailleurs (fil regardé, passage), elle compte
   parmi les tâches, sans activité de plus. `alfred agents` donne les mêmes tâches (`doing`) : Alfred répond à « que fait
   Mails ? » sans le déranger.
 - **Déplacement.** Prise hors d’un bouton ou d’un champ, au-delà de 4 px, elle suit la main (`pill.drag`). Sa place se
@@ -3162,20 +3162,10 @@ grande vue, et là il ouvre l’agent ». Et un script qui relève ses mails doi
 - **À la voix.** « Montre », « ouvre-le », « affiche le mail de Paul » ouvrent la dernière annonce qu’ils désignent, dictée ou
   conversation en continu, sans modèle. Laya n’en apprend rien. Tout autre mot part à Alfred : un accord ne touche jamais une
   question qui attend derrière.
-- **Demandé à l’instant, ouvert ; sinon, annoncé.** Retour d’Alexandre sur la 0.1.7 : « L’agent pop directement en grand écran. Ça doit
-  passer par la notification. » Alfred décide selon l’origine de l’appel, jamais selon la consigne de l’agent
-  (`pill/request.rs`). Pareil pour Claude Code, Codex et OpenCode.
-
-| Origine | Ce qu’il voit |
-|---|---|
-| L’agent à qui il vient de parler, à la pastille ou dans la conversation, répond en moins de 2 min | La grande vue |
-| Le même, plus tard, ou après une autre demande de l’utilisateur | Une notification, « Ouvrir » |
-| Automatisation, script, agent en arrière-plan, délégué, mission confiée, retour d’un agent, suivi | Une notification, « Ouvrir » |
-| `notify` ou `shell.notify` avec `show` | Une notification, « Ouvrir » |
-| Une question d’envoi (un choix, un bouton d’action) | Sa carte ; le brouillon ne s’ouvre pas seul |
-
-- **Une mission confiée par Alfred s’annonce**, même quand la demande était « montre-moi » : l’agent rend compte plus tard.
-- **La grande vue attend** ce que l’utilisateur lit déjà et une carte d’autorisation. Elle passe devant une question qui attend.
+- **Toujours annoncé, jamais ouvert seul** (AP-125). Retour d’Alexandre sur la 0.1.7 : « L’agent pop directement en grand
+  écran. Ça doit passer par la notification. » Pareil pour Claude Code, Codex et OpenCode, quelle que soit l’origine : l’agent
+  à qui il vient de parler, une automatisation, un script, un délégué, une mission confiée. Une question d’envoi garde sa
+  carte ; le brouillon ne s’ouvre pas seul.
 - **Plusieurs contenus d’un même travail** : une seule notification (« 3 mails »), « Ouvrir » les montre en présentation. Déjà
   ouverte, elle ne change plus : la suite s’annonce à part.
 - **Laquelle prendre** (`tell::WHICH`) : annoncer un fait, `notify` ; montrer un contenu, `ask_user` avec `show`. Dit dans l’aide des
@@ -3411,48 +3401,122 @@ fasse quelque chose. » Il avait raison : la conversation en continu ne passait 
 - **Compteurs** (`mesures.json`, par décision) : `sure`, `unsure`, `slow`, `cold`, `failed`. Aucun mot de l’utilisateur.
 - Rien ne change selon le harnais : Claude Code, Codex et OpenCode reçoivent la même demande. Laya ne refuse rien.
 
-**Mesuré sur le Mac** (2026-12-23, vrai modèle, `bench_close_agents`) : trois agents proches (mails, iMessage, Telegram), 16 exemples
-écrits par agent, aucun vrai exemple. Phrases inventées.
+**Ce qui se voit** (mots d’Alexandre, 2026-12-23) : « Je n’ai pas envie de voir ça visuellement dans la barre. C’est plutôt dans la
+conversation que j’ai envie de voir : ce choix a été aiguillé, ou pas. […] L’agent qui a été aiguillé tourne, et Alfred ne tourne
+pas. »
 
-| Jeu | Bon choix | Partent seules | Fausses |
-|---|---|---|---|
-| 30 demandes pour un agent | 27 | 13 | 0 |
-| 12 demandes pour Alfred | 11 | 7 | 0 |
-| 20 phrases de suite (« oui, vas-y », « réponds-lui que oui ») | 20 | 13, chez Alfred | 0 |
+- **Dans la barre, rien de plus.** L’anneau d’Alfred part seulement quand Alfred prend la demande (`Pill::took`, `thinks` dans la vue).
+  Il ne tourne pas pendant que Laya lit, pour un geste, quand un autre agent a la demande, ni quand Alfred attend un compte rendu.
+  L’agent qui la reçoit tourne tout de suite.
+- **Dans le fil d’Alfred**, une ligne sous chaque demande de la pastille, dès l’envoi (`RoutingLine`). Le clic donne le détail.
 
-L’aiguilleur confie donc seul dès le premier jour. « 0 confiée » chez Alexandre venait de deux demandes, toutes deux pour Alfred.
+| Ligne | Quand | Bouton |
+|---|---|---|
+| « Aiguillé vers Mails » | Laya a confié seule | plein |
+| « Geste compris : accord · Mails » | Laya a fait le geste devant une question de Mails | plein |
+| « Laissé à Alfred · Laya hésitait » | aussi : en était sûre, démarrait, trop lente, absente, se télécharge, en panne, apprend encore | discret |
+| « Alfred a choisi Agenda · Laya hésitait » | le même, une fois le choix d’Alfred fait | discret |
+| « Rendue par Mails, Alfred la reprend », « Corrigé par Alfred… », « Geste repris… » | l’aiguillage ou le geste était faux | discret |
+
+- Un geste est une ligne du journal (`Status::Gesture`), sans tour d’agent. Il n’entre dans aucun taux. Une phrase exacte (« oui »,
+  « suivant ») ne passe pas par Laya : elle n’a pas de ligne.
+- Pas de compteurs dans les Réglages.
+
+**Bon choix, mesuré sur le Mac** (2026-12-23, vrai modèle, par le chemin de l’app, `bench_words_to_agent`) : trois agents proches
+(mails, iMessage, Telegram), 16 exemples écrits par agent, aucun vrai exemple. Phrases inventées.
+
+| Jeu | Partent seules | Chez le mauvais |
+|---|---|---|
+| 30 demandes pour un agent | 27 | 0 |
+| 12 demandes pour Alfred | 1 | 1 (« C’est quoi la différence entre un mail et un SMS ? ») |
+| 20 phrases de suite, pour Alfred | 1 | 1 (« Réponds-lui que oui ») |
+
+- L’agent qui reçoit une demande à tort la rend (`alfred reroute`). `bench_close_agents`, qui range les mêmes exemples dans un autre
+  ordre, n’en confie que 13 sur 30, sans faute : avec si peu d’exemples, le calibrage dépend de ceux mis de côté. Les vrais
+  exemples le stabilisent.
+- « 0 confiée » chez Alexandre venait de deux demandes, toutes deux pour Alfred.
+
+**Vitesse, des mots écrits au départ de la demande** (même essai, version optimisée, Metal, 30 demandes) :
+
+| Chemin | Médiane | Au plus |
+|---|---|---|
+| Dictée | 106 ms | 166 ms |
+| En continu | 76 ms | 89 ms |
+| En continu, lue d’avance | 4 ms | 4 ms |
+| Sans Laya : la demande part chez Alfred, qui doit encore choisir | 2 ms | 5 ms |
+
+Ne sont pas dedans : la transcription, le démarrage de l’agent, le tour d’Alfred sans Laya, et en continu les 900 ms de silence qui
+finissent la phrase.
 
 **Non mesuré** : le temps de lecture sur un PC Windows sans carte graphique. Les compteurs `slow` et `cold` le diront. Le vrai micro et
 la vraie voix n’ont pas été essayés : la boucle est testée avec un faux micro.
 
-### AP-123. Un lecteur réseau se donne comme un autre dossier
+### AP-121. Le nom de l’agent, puis son action ; jamais un titre de conversation
 
-Demande du 2026-12-23 : le refus sous Windows contredit « Zéro garde-fou » quand Alexandre choisit lui-même le dossier.
+Demande d’Alexandre le 2026-12-23 : « Quand il lance un agent, la notification dans Alfred reprend le titre d’une
+conversation. Il faudrait remplacer ça par le nom de l’agent, avec l’action. »
 
-**Raison du refus, relue.** « Le bac à sable des agents ne l’atteint pas » (AP-16). C’était une prudence pour tous, alors que
-la plupart des modes n’ont pas de bac à sable sous Windows.
+**Règle.** Le nom de l’agent, puis ce qu’il fait en quelques mots : « Courrier · Relève tes mails ». Une seule source :
+`src/features/agent/agentLabel.ts`.
 
-| Harnais sous Windows | Ne jamais demander | Libre dans ses dossiers | Accord à chaque action | Seulement dans son dossier |
+- **L’action** vient de ce que le cœur sait : titre de la mission ou de la tâche, nom de l’automatisation, sinon activité
+  que l’agent déclare pendant cette demande (`activity_start`). Aucune connue : le nom seul.
+- Jamais le premier message, ni un titre généré, ni le numéro d’une mission sans titre (« Courrier · a3f1 »).
+- **Alfred** : « Alfred ». **Un worker sans fiche** : l’action seule. **Une conversation ordinaire** (page) garde son titre.
+- Même résultat avec Claude Code, Codex et OpenCode.
+
+| Où | Ce qui se dit |
+|---|---|
+| Cloche, notification de l’app et du système : fin, question, accord, erreur | Nom · action, puis ce qui arrive |
+| Compte rendu dans la pastille | Le nom de l’agent, sans titre |
+| Clic sur un agent de la pastille | L’action, puis l’étape |
+| Menu du clic droit, carte d’accord, voix | Le nom, comme avant |
+| Annonce (`alfred notify`) | Le nom, puis le titre écrit par l’agent : c’est la nouvelle |
+| Fil, fenêtre détachée, liste, Réglages, formulaire d’automatisation | Le nom de l’agent du fil |
+| Délégué ou passage, dans le fil ou le suivi | L’action : le nom est déjà dit au-dessus |
+| Erreur d’une automatisation qui vise un fil | Le nom de l’agent |
+
+- **Titres générés.** Un passage répété ou un délégué avait le titre du précédent : un modèle lui en écrivait un à chaque
+  fois. Aucune conversation d’agent n’a plus de titre généré.
+- **La demande** reste au cœur (`Task.asked`) : Alfred la lit par `alfred agents`, la pastille ne la reçoit pas.
+- Un échange d’avant le fil garde son titre dans les listes : c’est la seule façon de le reconnaître. Ses notifications
+  portent le nom de l’agent.
+
+### AP-122. Le fil a un maximum ; le reste va dans des archives
+
+Demande d’Alexandre le 2026-12-23 : « Le fil d’Alfred, il faudrait peut-être le nettoyer au bout d’un moment, peut-être un
+truc max. »
+
+**Règle.** Le fil garde ses échanges des 30 derniers jours, 500 au plus, 3 Mo au plus : le premier plafond atteint compte.
+Le reste va dans des archives du même agent, une par mois. **Rien n’est supprimé.** Même règle pour tous les agents et les
+trois harnais. Une conversation ordinaire ne change pas.
+
+- **Quand.** Une minute après l’ouverture d’Alfred, puis toutes les heures, en arrière-plan (`conversations.tidy`).
+- **Jamais au milieu.** Un tour, une question, un message en attente ou un travail de fond : le fil attend le passage
+  suivant. La session en cours reste toujours dans le fil, même si elle dépasse un plafond.
+- **L’écran ne bouge pas.** Un fil affiché, ici ou dans une fenêtre détachée, garde ses échanges jusqu’à ce qu’on le quitte.
+- **Arrêt brutal.** Le fil et ses archives s’écrivent dans une seule transaction : tout avant, ou tout après. Un échange
+  déjà dans l’archive n’y entre pas deux fois.
+- **Lire.** Menu « … » du fil, « Échanges passés » : la liste des mois. Une archive se lit ; la suite s’écrit dans le fil.
+  L’entrée est absente sans archive. Un mois de plus de 4 Mo continue dans « novembre 2026 (2) ».
+- **Retrouver.** Chaque archive a sa note dans la mémoire (`echanges/<agent>/`), si la mémoire est active pour cet agent :
+  `alfred memory_search` la trouve. Une note oubliée ne revient pas. Une archive supprimée emporte sa note.
+- **Voix continue.** La session du harnais change (6 h, 40 tours ou 150 Ko) au début d’un message, jamais pendant un
+  échange. Le rangement ne touche pas à la session.
+
+**Mesures** (fil inventé, 3,5 Ko par échange, processeur ralenti 4 fois pour l’écran) :
+
+| Échanges | Poids | Préparer l’enregistrement | Écrire | Mémoire |
 |---|---|---|---|---|
-| Claude Code | libre | libre | libre | libre |
-| Codex | libre | libre | son bac à sable | son bac à sable |
-| OpenCode | libre | libre | libre | jeton restreint |
+| 100 | 0,3 Mo | 0,5 ms | < 0,1 ms | 4 Mo |
+| 500 | 1,7 Mo | 2 ms | 0,1 ms | 5 Mo |
+| 1 000 | 3,5 Mo | 3,5 ms | 0,5 ms | 6 Mo |
+| 5 000 | 17,5 Mo | 60 ms | 12 ms | 18 Mo |
 
-« Libre » : aucun bac à sable ne borne le partage.
-
-- **Levé.** Fiche, carte de `request_folder`, `propose_agent` : le partage se donne, sa racine comprise (`\\serveur\Commun`, `Z:\`).
-- **Partage muet** (`reach.rs`). Chaque dossier se cherche sur son fil, tous ensemble. La fiche attend 3 secondes au plus, et
-  l’ouverture d’une session 1 seconde. Une deuxième demande n’attend pas de nouveau.
-  - Ajouté pendant qu’il est muet, il est gardé tel qu’il est écrit. La ligne dit « Introuvable ».
-  - La session s’ouvre sans lui. S’il répond ensuite, `roster:changed` la fait reprendre avec lui au message suivant.
-- **OpenCode, « Seulement dans son dossier ».** Son bac à sable demande d’écrire une autorisation sur chaque dossier. Sur un
-  partage, elle changerait les droits chez le serveur, pour tout le monde. Alfred ne la pose pas : la session s’ouvre, le journal
-  le dit, et Windows décide de l’accès. Avant, la session ne s’ouvrait pas.
-- **Codex, « Seulement dans son dossier » et « Accord à chaque action ».** Alfred lui donne le partage. D’après sa source (0.179),
-  Codex y pose lui-même une autorisation. Si le serveur la refuse, il continue sans écrire dans le partage avec le bac à sable
-  qu’Alfred choisit (`unelevated`). Avec `sandbox = "elevated"` dans le `config.toml` de l’utilisateur, il peut arrêter la commande.
-
-**Non vérifié.** Un vrai partage et un vrai Windows. Le partage muet est simulé sur le Mac.
+**Enregistrement refusé.** Le cœur refusait une conversation de plus de 8 Mo (environ 2 400 échanges) : la suite n’était
+plus gardée, et seule la page de la conversation le disait. La limite passe à 64 Mo. Un refus se dit maintenant partout, une
+fois, avec « Réessayer ». Un fil déjà trop lourd s’enregistre, puis se découpe. Un seul échange très lourd reste entier.
+Une conversation ordinaire n’a pas d’archives : elle continue de s’enregistrer, plus lentement avec son poids.
 
 ### AP-124. La grande vue se lit d’un coup d’œil
 
@@ -3484,6 +3548,53 @@ Modifie AP-90 et AP-92.
 
 **Mesuré** dans WebKit avec 18 mails inventés : 0 px d’écart au centre sur 1 440 × 900, 1 512 × 982, 1 920 × 1 080,
 2 560 × 1 440, et sur un PC à 125 et 150 %, en clair et en sombre. **Non vérifié** : la vraie fenêtre, deux écrans, Windows.
+
+### AP-125. La grande vue est un choix, l’application est le journal
+
+Demande d’Alexandre du 2026-12-23 : « Le grand écran ne s’ouvre jamais tout seul, je peux être en cours de quelque chose. C’est
+un choix, je passe toujours par une notif. » Puis : « Il faut qu’il y ait vraiment une action. Là, je clique sur la notif, ça
+me l’ouvre en grand alors que je ne veux pas. »
+
+- **Rien ne couvre l’écran sans un geste.** L’exception d’AP-113 (la réponse à une demande de moins de 2 min s’ouvrait) est
+  retirée, avec `pill/request.rs`. `ask_user --show` réussit et rend `announced: true`, `opened: false` : l’agent sait qu’il ne
+  doit pas dire que c’est ouvert. Aucune erreur, aucun refus. `openNow` reste accepté, sans effet.
+- **Trois gestes l’ouvrent** : l’élément prévu de la carte (« Ouvrir », l’icône « Voir en grand », la ligne d’un contenu), le
+  clavier sur cet élément, ou la voix devant l’annonce (« montre », « ouvre »).
+- **Un clic sur le corps de la carte n’ouvre rien en grand**, ni l’application. Sur une nouvelle, il déplie le texte dans la
+  bulle. Sur une demande, l’objet et la bulle ne se cliquent plus (D-871 de socle-ui).
+- **Une réunion montrée par un agent** (`meeting_show --where center`) s’annonce aussi : une nouvelle `meeting:<id>`, que
+  « Ouvrir » ou « montre la réunion » met en grand sans ouvrir l’application. Déjà en grand, elle change seulement de partie.
+- **Ce qui passe devant** : dans une question dont les contenus se lisent ensemble, celui qui a l’action, s’il est le seul ;
+  sinon le premier (`Question::front`).
+
+### AP-123. Un lecteur réseau se donne comme un autre dossier
+
+Demande du 2026-12-23 : le refus sous Windows contredit « Zéro garde-fou » quand Alexandre choisit lui-même le dossier.
+
+**Raison du refus, relue.** « Le bac à sable des agents ne l’atteint pas » (AP-16). C’était une prudence pour tous, alors que
+la plupart des modes n’ont pas de bac à sable sous Windows.
+
+| Harnais sous Windows | Ne jamais demander | Libre dans ses dossiers | Accord à chaque action | Seulement dans son dossier |
+|---|---|---|---|---|
+| Claude Code | libre | libre | libre | libre |
+| Codex | libre | libre | son bac à sable | son bac à sable |
+| OpenCode | libre | libre | libre | jeton restreint |
+
+« Libre » : aucun bac à sable ne borne le partage.
+
+- **Levé.** Fiche, carte de `request_folder`, `propose_agent` : le partage se donne, sa racine comprise (`\\serveur\Commun`, `Z:\`).
+- **Partage muet** (`reach.rs`). Chaque dossier se cherche sur son fil, tous ensemble. La fiche attend 3 secondes au plus, et
+  l’ouverture d’une session 1 seconde. Une deuxième demande n’attend pas de nouveau.
+  - Ajouté pendant qu’il est muet, il est gardé tel qu’il est écrit. La ligne dit « Introuvable ».
+  - La session s’ouvre sans lui. S’il répond ensuite, `roster:changed` la fait reprendre avec lui au message suivant.
+- **OpenCode, « Seulement dans son dossier ».** Son bac à sable demande d’écrire une autorisation sur chaque dossier. Sur un
+  partage, elle changerait les droits chez le serveur, pour tout le monde. Alfred ne la pose pas : la session s’ouvre, le journal
+  le dit, et Windows décide de l’accès. Avant, la session ne s’ouvrait pas.
+- **Codex, « Seulement dans son dossier » et « Accord à chaque action ».** Alfred lui donne le partage. D’après sa source (0.179),
+  Codex y pose lui-même une autorisation. Si le serveur la refuse, il continue sans écrire dans le partage avec le bac à sable
+  qu’Alfred choisit (`unelevated`). Avec `sandbox = "elevated"` dans le `config.toml` de l’utilisateur, il peut arrêter la commande.
+
+**Non vérifié.** Un vrai partage et un vrai Windows. Le partage muet est simulé sur le Mac.
 
 ## Ordre de réalisation
 
@@ -3569,8 +3680,11 @@ Modifie AP-90 et AP-92.
 80. AP-118 : un dossier de la fiche est déjà un accord.
 81. AP-119 : tout dossier donné est dans la liste, en lecture et écriture.
 82. AP-120 : Laya écoute partout où l’on parle à Alfred.
-83. AP-123 : lecteur réseau donné comme un autre dossier.
-84. AP-124 : la grande vue se lit d’un coup d’œil.
+83. AP-121 : le nom de l’agent, puis son action ; jamais un titre de conversation.
+84. AP-122 : le fil a un maximum ; le reste va dans des archives, rien n’est supprimé.
+85. AP-124 : la grande vue se lit d’un coup d’œil.
+86. AP-125 : la grande vue est un choix, jamais ouverte seule.
+87. AP-123 : lecteur réseau donné comme un autre dossier.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

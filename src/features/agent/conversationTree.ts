@@ -9,21 +9,16 @@
  *   agent ; l’un attend une réponse, elle l’attend aussi. Elle s’ouvre dépliée quand l’un d’eux attend une réponse ou a échoué.
  */
 import { messages } from "../../i18n";
+import { type AgentCard, conversationLabel } from "./agentLabel";
 import { isOwnWork } from "./backgroundWork";
 import type { ConversationHeader } from "./model";
 import type { ConversationState } from "./summary";
-
-/**
- * Fin du titre d’un délégué (`delegation.ts`) ; sous sa coordinatrice, sa place le dit déjà. Marque enregistrée dans le
- * titre et toujours retirée à l’affichage : elle ne se traduit pas.
- */
-const DELEGATE_SUFFIX = " · délégué";
 
 export interface ConversationNode {
   header: ConversationHeader;
   /** État de la conversation elle-même. */
   state: ConversationState;
-  /** Titre affiché : celui d’un délégué perd « · délégué ». */
+  /** Titre affiché : l’agent d’un fil, la tâche d’un délégué. */
   label: string;
   /** Délégués de la coordinatrice, dans l’ordre où elle les a lancés. */
   delegates: ConversationNode[];
@@ -31,38 +26,35 @@ export interface ConversationNode {
   delegateOf?: string;
 }
 
-/** Titre d’une conversation, sans « · délégué » pour un délégué (un délégué renommé garde son titre). */
-export function conversationLabel(header: Pick<ConversationHeader, "title" | "parent">): string {
-  const title = header.title || messages().agent.newConversation;
-  if (!header.parent || !title.endsWith(DELEGATE_SUFFIX)) return title;
-  return title.slice(0, -DELEGATE_SUFFIX.length).trim() || title;
-}
-
 /** Rôle d’un délégué hors de sa coordinatrice : « Délégué de Ventes Q3 », ou « Délégué » si elle n’existe plus. */
 export function delegateRole(
   header: Pick<ConversationHeader, "parent">,
-  known: readonly Pick<ConversationHeader, "id" | "title">[],
+  known: readonly ConversationHeader[],
+  agents: readonly AgentCard[],
 ): string | undefined {
   if (!header.parent) return undefined;
   const coordinator = known.find((candidate) => candidate.id === header.parent);
-  return coordinator ? messages().agent.tree.delegateOf(coordinator.title) : messages().agent.tree.delegate;
+  return coordinator
+    ? messages().agent.tree.delegateOf(conversationLabel(coordinator, agents))
+    : messages().agent.tree.delegate;
 }
 
 /**
  * Arbre des conversations `visible` (commencées, non archivées), dans leur ordre : les délégués passent sous leur
  * coordinatrice quand elle est visible et n’est pas elle-même déléguée (un seul niveau). `known` contient toutes
- * les conversations, archivées comprises, pour nommer la coordinatrice d’un délégué resté en haut.
+ * les conversations, archivées comprises, pour nommer la coordinatrice d’un délégué resté en haut ; `agents`, les noms.
  */
 export function conversationTree(
   visible: readonly ConversationHeader[],
   stateOf: (header: ConversationHeader) => ConversationState,
   known: readonly ConversationHeader[] = visible,
+  agents: readonly AgentCard[] = [],
 ): ConversationNode[] {
   const byId = new Map(visible.map((header) => [header.id, header]));
   const nodes = new Map<string, ConversationNode>(
     visible.map((header) => [
       header.id,
-      { header, state: stateOf(header), label: conversationLabel(header), delegates: [] },
+      { header, state: stateOf(header), label: conversationLabel(header, agents), delegates: [] },
     ]),
   );
   const top: ConversationNode[] = [];
@@ -74,7 +66,7 @@ export function conversationTree(
     if (coordinator && !coordinator.parent && coordinator.id !== header.id)
       nodes.get(coordinator.id)?.delegates.push(node);
     else {
-      node.delegateOf = delegateRole(header, known);
+      node.delegateOf = delegateRole(header, known, agents);
       top.push(node);
     }
   }

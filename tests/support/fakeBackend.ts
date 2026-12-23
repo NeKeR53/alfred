@@ -708,6 +708,8 @@ export class FakeBackend {
       this.conversations.set(String(conversation.id), clone(conversation));
       return null;
     },
+    // Rien à ranger (AP-122) : les fils d’essai sont courts.
+    "conversations.tidy": () => ({ moved: [] }),
     "conversations.delete": (args) => {
       this.conversations.delete(String(args.id));
       return null;

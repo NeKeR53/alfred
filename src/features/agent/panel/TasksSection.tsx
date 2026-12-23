@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { type BackgroundTask, BackgroundTasks, type DetailSection, type FinishedBackgroundTask } from "socle-ui";
 import { messages } from "../../../i18n";
-import { conversationLabel } from "../conversationTree";
+import { type AgentCard, conversationLabel } from "../agentLabel";
 import { type AgentTask, knownModels } from "../harness";
 import { PROVIDER_LABEL } from "../harness/types";
 import type { ConversationHeader } from "../model";
@@ -17,6 +17,7 @@ export function delegateTasks(
   conversations: readonly ConversationHeader[],
   coordinator: string,
   stateOf: (id: string) => ConversationState,
+  agents: readonly AgentCard[] = [],
 ): AgentTask[] {
   return conversations
     .filter((header) => header.parent === coordinator)
@@ -27,8 +28,8 @@ export function delegateTasks(
         taskId: `delegue:${header.id}`,
         kind: "agent" as const,
         title: header.entrusted
-          ? `${entrustedLine(header.entrusted, header.launched)} · ${conversationLabel(header)}`
-          : header.title,
+          ? `${entrustedLine(header.entrusted, header.launched)} · ${conversationLabel(header, agents)}`
+          : conversationLabel(header, agents),
         background: true,
         status: running ? ("running" as const) : state === "error" ? ("failed" as const) : ("completed" as const),
         startedAt: header.createdAt,

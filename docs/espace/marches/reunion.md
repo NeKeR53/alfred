@@ -11,7 +11,7 @@ Quand : écouter une réunion, la montrer, dire qui parle, la réécouter, écri
 
 | Besoin | Commande |
 | --- | --- |
-| Montrer la réunion | `alfred meeting_show` (une carte ici), `--where center` (en grand), `--where closed` |
+| Montrer la réunion | `alfred meeting_show` (une carte ici), `--where center` (une notification, qu’il ouvre en grand), `--where closed` |
 | Lire la transcription | `alfred meeting_read` (la réunion en cours, sinon la plus récente) |
 | Dire qui parle | `alfred meeting_name "Paul"` (celui qui vient de parler), `--who "Locuteur 2"`, `--who 12:03` |
 | Corriger une seule phrase | `alfred meeting_name "Claire" --only 12:03` |

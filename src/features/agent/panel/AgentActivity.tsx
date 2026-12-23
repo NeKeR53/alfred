@@ -192,7 +192,7 @@ export function AgentActivity() {
     })),
     ...others.map((task) => ({
       id: `conversation:${task.conversation}`,
-      title: task.title,
+      title: task.title || nameOf(card.id) || card.name,
       step: task.step,
       startedAt: task.startedAt,
       onStop: () => told(() => stopTask(task.conversation)),

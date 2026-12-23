@@ -9,6 +9,8 @@
  * - **Session neuve** au message suivant quand le dernier échange est trop ancien (péremption, 6 h par défaut), quand
  *   la session devient trop longue (40 tours, ou 150 Ko de messages), ou quand l’agent l’a demandé (`fresh_start`).
  *   Elle reçoit un relevé borné (résumés du carnet, mémoire, derniers messages), jamais l’ancienne conversation.
+ * - **Maximum** (AP-122) : le fil garde 30 jours, 500 échanges ou 3 Mo. Le cœur range le reste dans des archives du
+ *   même agent, une par mois (`conversations/archives.rs`) ; rien n’est supprimé.
  *
  * Ce fichier ne contient que des règles pures ; le magasin (`store.ts`) les applique.
  */
@@ -38,9 +40,9 @@ export type SessionReason = "stale" | "long" | "fresh";
 /** Agent d’une conversation, sans repli : `undefined` vaut Alfred. */
 const ownerOf = (header: Pick<ConversationHeader, "agent">) => header.agent ?? ALFRED_AGENT;
 
-/** Conversation qui peut devenir le fil de son agent : ni de page, ni d’automatisation, ni tâche déléguée. */
+/** Conversation qui peut devenir le fil de son agent : ni de page, ni d’automatisation, ni tâche déléguée, ni archive. */
 export function isThreadCandidate(header: ConversationHeader): boolean {
-  return !header.archived && header.started && !header.origin && !header.parent;
+  return !header.archived && header.started && !header.origin && !header.parent && !header.archive;
 }
 
 /**

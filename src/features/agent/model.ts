@@ -46,6 +46,8 @@ export interface UserMessage {
   spoken?: boolean;
   /** Mission confiée par un autre agent dans ce fil (AP-46) : qui l’a confiée, et la tâche que ce tour mène. */
   mission?: MessageMission;
+  /** Ce que ce message fait faire, en quelques mots : titre de la mission, nom de l’automatisation (`agentLabel.ts`). */
+  action?: string;
 }
 
 export interface MessageMission {
@@ -247,6 +249,13 @@ export interface Conversation {
   thread?: boolean;
   /** Session du harnais en cours dans le fil : son premier tour, quand et pourquoi elle s’est ouverte. */
   session?: { turn: string; startedAt: number; reason: "stale" | "long" | "fresh"; topic?: string };
+  /**
+   * Anciens échanges du fil d’un agent, rangés par le cœur (AP-122) : le fil d’où ils viennent (`of`), leur mois
+   * (« 2026-11 ») et la partie quand le mois en a plusieurs. Une archive se lit, on n’y écrit pas.
+   */
+  archive?: { of: string; month: string; part: number };
+  /** Fin du dernier échange rangé en archive ; absente tant que le fil est entier. */
+  archivedUntil?: number;
   /** L’agent a demandé une session neuve (`fresh_start`) : elle s’ouvre au message suivant. */
   freshStart?: { reason: string; at: number; summarized?: boolean };
   /** Statut du dernier tour, gardé dans l’en-tête : la liste en tire l’état sans charger les tours. */
@@ -714,6 +723,11 @@ function validHeader(value: unknown): boolean {
         ["stale", "long", "fresh"].includes(String(session.reason)) &&
         optional(session.topic, isString),
     ) &&
+    optional(value.archivedUntil, isTime) &&
+    optional(
+      value.archive,
+      (archive) => isObject(archive) && isText(archive.of) && isText(archive.month) && isTime(archive.part),
+    ) &&
     optional(value.freshStart, (fresh) => isObject(fresh) && isString(fresh.reason) && isTime(fresh.at))
   );
 }
@@ -728,6 +742,7 @@ function validUserMessage(value: unknown): boolean {
     value.contexts.every((context) => isObject(context) && isString(context.title) && isString(context.text)) &&
     optional(value.references, Array.isArray) &&
     optional(value.spoken, (flag) => typeof flag === "boolean") &&
+    optional(value.action, isString) &&
     optional(
       value.mission,
       (mission) =>

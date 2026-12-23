@@ -15,7 +15,7 @@ pub(super) fn tools() -> Vec<Value> {
     let mut list = vec![
         tool(
             "meeting_show",
-            "Montre une réunion à l’utilisateur, en direct ou finie : `conversation`, une carte qui se met à jour ici ; `center`, en grand au centre de l’écran ; `closed`, ferme l’affichage en grand (l’enregistrement continue). La transcription s’affiche sans toi : ne la recopie pas.",
+            "Montre une réunion à l’utilisateur, en direct ou finie : `conversation`, une carte qui se met à jour ici ; `center`, une notification qu’il ouvre en grand quand il veut ; `closed`, ferme l’affichage en grand (l’enregistrement continue). La transcription s’affiche sans toi : ne la recopie pas.",
             json!({
                 "where": { "enum": ["conversation", "center", "closed"], "description": "`conversation` par défaut." },
                 "view": { "enum": ["transcript", "summary"], "description": "Ce qui s’affiche en grand : la transcription (par défaut) ou le compte rendu." },
@@ -163,8 +163,10 @@ async fn show(state: &Shared, args: &Value) -> AppResult<Value> {
     let meeting = core(state, "meetings.get", json!({ "id": wanted(state, args).await? })).await?;
     let id = meeting["id"].as_str().unwrap_or_default();
     if place.as_deref() == Some("center") {
-        hearing::enlarge(state, Some(id), view);
-        return Ok(json!({ "shown": "center", "meeting": brief(&meeting), "next": "La réunion est affichée en grand et se met à jour seule. Dis-le en une phrase et termine ton tour." }));
+        // Rien ne couvre l’écran sans son geste (AP-125). Déjà en grand, elle change seulement de partie.
+        let opened = hearing::offer(state, id, meeting["title"].as_str().unwrap_or_default(), view);
+        let next = if opened { "La réunion est affichée en grand et se met à jour seule." } else { "Annoncé : l’utilisateur a une notification et ouvre la réunion en grand quand il veut. Ne dis pas qu’elle est ouverte." };
+        return Ok(json!({ "shown": "center", "announced": !opened, "opened": opened, "meeting": brief(&meeting), "next": format!("{next} Une phrase, puis termine ton tour.") }));
     }
     // La conversation reconnaît `meetingCard` dans la sortie de la commande, et montre la carte vivante.
     Ok(json!({

@@ -107,6 +107,8 @@ export interface PillView {
    * quand l’aiguilleur la confie seul ou après une correction ; absent, Alfred s’en occupe. `told` : déjà annoncé.
    */
   sent?: { text: string; agent?: string; told?: boolean };
+  /** Alfred a pris la demande et y réfléchit. Absent pendant que Laya lit, ou quand un autre agent l’a (AP-120). */
+  thinks?: boolean;
   /** Étape en cours du plan de l’agent, pendant qu’il réfléchit (« 2/4 · Écrire la page »). */
   plan?: string;
   /** « J’ouvre le micro », « J’écoute la réunion » ou « L’écoute n’a pas démarré », à dire maintenant. */
@@ -183,7 +185,9 @@ export const answerAction = (question: string, action: string) => invoke<PillVie
 export const approveItem = (question: string, item: string) => invoke<PillView>("pill.approve", { question, item });
 /** « Autre chose » : ce qu’il faut changer s’écrit. */
 export const changeItem = (question: string, item: string) => invoke<PillView>("pill.change", { question, item });
-export const showItem = (question: string, item: string) => invoke<PillView>("pill.show", { question, item });
+/** Sans élément : le cœur met devant celui qui se lit d’abord. */
+export const showItem = (question: string, item?: string) =>
+  invoke<PillView>("pill.show", { question, ...(item ? { item } : {}) });
 /** Ferme les contenus montrés au centre ; une question qui attend encore garde sa carte. */
 export const closePreview = () => invoke<PillView>("pill.preview", { action: "close" });
 /** Montre une réunion en grand ; Échap la ferme, l’enregistrement continue. */

@@ -171,8 +171,12 @@ pub struct Busy {
 #[serde(rename_all = "camelCase")]
 pub struct Task {
     pub conversation: String,
-    /// Ce qui est demandé ; vide si la coquille ne le sait pas.
+    /// L’action, montrée à la suite du nom de l’agent (AP-121) : mission, automatisation, sinon l’activité qu’il déclare.
+    /// Vide : il travaille, sans plus.
     pub title: String,
+    /// La demande de l’utilisateur, jamais montrée : Alfred la lit pour dire ce que fait un agent.
+    #[serde(skip)]
+    pub asked: String,
     /// L’étape en cours.
     pub step: String,
     pub started_at: i64,
@@ -185,6 +189,7 @@ pub struct Work {
     pub coordinator: Option<String>,
     pub worker: Worker,
     pub title: Option<String>,
+    pub asked: Option<String>,
     /// La conversation est à l’écran, ou a déjà son activité (automatisation) : elle compte parmi les tâches de son
     /// agent, sans ouvrir d’activité.
     pub quiet: bool,
@@ -526,18 +531,29 @@ impl Registry {
             }
         }
         for agent in &mut agents {
+            for task in agent.tasks.iter_mut().filter(|task| task.title.is_empty()) {
+                task.title = self.declared(&task.conversation).unwrap_or_default();
+            }
             agent.tasks.sort_by_key(|task| task.started_at);
         }
         agents
+    }
+
+    /// La dernière activité que l’agent de cette conversation déclare (`activity_start`).
+    fn declared(&self, conversation: &str) -> Option<String> {
+        let own = self.list.iter().filter(|activity| activity.owner.by_agent() && activity.owner.conversation() == Some(conversation));
+        own.max_by_key(|activity| activity.started_at).map(|activity| activity.label.clone())
     }
 
     /// Note le travail de la conversation ; `true` si ce que montre son agent change.
     fn set_busy(&mut self, work: &Work, now: i64) -> bool {
         let Some(step) = &work.step else { return self.workers.remove(&work.conversation).is_some() };
         let started_at = self.workers.get(&work.conversation).map_or(now, |(_, task)| task.started_at);
+        let short = |text: &Option<String>| text.as_deref().map(|text| text.trim().chars().take(MAX_TITLE).collect()).unwrap_or_default();
         let task = Task {
             conversation: work.conversation.clone(),
-            title: work.title.as_deref().map(|title| title.trim().chars().take(MAX_TITLE).collect()).unwrap_or_default(),
+            title: short(&work.title),
+            asked: short(&work.asked),
             step: match &step.detail {
                 Some(detail) => format!("{} · {detail}", step.label),
                 None => step.label.clone(),
@@ -1306,6 +1322,7 @@ mod tests {
             coordinator: None,
             worker: Worker { id: "mails".into(), name: "Mails".into(), icon: Some("mail".into()) },
             title: Some(title.into()),
+            asked: None,
             quiet: true,
             step: step.map(|label| PlanStep { label: label.into(), detail: None, progress: None }),
         };
@@ -1323,6 +1340,32 @@ mod tests {
         assert!(view.workers.is_empty());
     }
 
+    /// AP-121 : sans mission ni automatisation, l’action est l’activité que l’agent déclare. La demande reste au cœur.
+    #[test]
+    fn a_task_without_a_title_takes_the_declared_activity_never_the_request() {
+        let mut registry = Registry::default();
+        let work = |conversation: &str, title: Option<&str>| Work {
+            conversation: conversation.into(),
+            coordinator: None,
+            worker: Worker { id: "mails".into(), name: "Mails".into(), icon: None },
+            title: title.map(Into::into),
+            asked: Some("Peux-tu relever mes mails ?".into()),
+            quiet: true,
+            step: Some(PlanStep { label: "Mails travaille".into(), detail: None, progress: None }),
+        };
+        registry.set_busy(&work("fil", None), 0);
+        registry.set_busy(&work("mission", Some("Trier les factures")), 1);
+        let titles = |registry: &Registry| registry.view().workers[0].tasks.iter().map(|task| task.title.clone()).collect::<Vec<_>>();
+        assert_eq!(titles(&registry), ["", "Trier les factures"], "rien de connu : le nom seul");
+        for conversation in ["fil", "mission"] {
+            registry.start(New { kind: Kind::Reading, source: "Mails".into(), ..agent("Je lis vos mails", conversation) }, 2).unwrap();
+        }
+        assert_eq!(titles(&registry), ["Je lis vos mails", "Trier les factures"]);
+        let view = registry.view();
+        assert_eq!(view.workers[0].tasks[0].asked, "Peux-tu relever mes mails ?", "Alfred sait ce qui est demandé");
+        assert!(!serde_json::to_string(&view).unwrap().contains("Peux-tu"), "la demande ne s’affiche nulle part");
+    }
+
     /// AP-115 : Alfred confie, finit son tour, l’agent travaille : Alfred est au repos. L’agent rend compte, Alfred parle.
     #[test]
     fn the_icon_turns_for_alfred_not_for_another_agent() {
@@ -1332,6 +1375,7 @@ mod tests {
             coordinator: None,
             worker: Worker { id: id.into(), name: id.into(), icon: None },
             title: None,
+            asked: None,
             quiet: false,
             step: busy.then(|| PlanStep { label: "Je travaille".into(), detail: None, progress: None }),
         };
@@ -1371,6 +1415,7 @@ mod tests {
                 coordinator: None,
                 worker: Worker { id: id.into(), name: name.into(), icon: None },
                 title: None,
+                asked: None,
                 quiet: true,
                 step: busy.then(|| PlanStep { label: "Je travaille".into(), detail: None, progress: None }),
             };

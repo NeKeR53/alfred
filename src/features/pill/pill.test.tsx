@@ -129,7 +129,15 @@ it("au survol de l’icône, une phrase dit ce que fait Alfred ; un clic vaut un
   act(() => native.emit("pill:state", { ...view, hover: true }));
   await user.click(await screen.findByText("Je vous écoute dès que vous parlez"));
   expect(answers().map((call) => call.command)).toEqual(["pill.icon"]);
-  act(() => native.emit("pill:state", { ...view, hover: true, phase: { kind: "thinking" }, plan: "2/3 · Écrire" }));
+  act(() =>
+    native.emit("pill:state", {
+      ...view,
+      hover: true,
+      phase: { kind: "thinking" },
+      thinks: true,
+      plan: "2/3 · Écrire",
+    }),
+  );
   expect(await screen.findByText("2/3 · Écrire")).toBeInTheDocument();
   // Une nouvelle attend dans l’icône : c’est elle qu’il dit.
   const news = { kind: "report", conversation: "agent:mails", text: "…", title: "Paul attend une réponse" } as const;
@@ -296,6 +304,10 @@ it("l’objet d’une demande s’ouvre en grand ; Alfred met « Envoyer », « 
   render(<PillWindow />);
   const card = await screen.findByRole("alertdialog", { name: /J’envoie cette réponse/ });
   expect(within(card).getByText("À Claire Fournier")).toBeInTheDocument();
+  // Un clic sur l’objet ou sur la question n’ouvre rien en grand (AP-125).
+  await user.click(within(card).getByText("À Claire Fournier"));
+  await user.click(within(card).getByText("J’envoie cette réponse ?"));
+  expect(answers()).toEqual([]);
   // Le contenu est l’objet : il ne se répète pas en ligne.
   expect(within(card).queryByText("Réponse à Claire")).not.toBeInTheDocument();
   for (const name of ["Voir en grand", "Envoyer", "Plus tard", "Autre chose"])
