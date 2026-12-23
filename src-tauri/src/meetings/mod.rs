@@ -268,6 +268,17 @@ async fn transcribe_chunks(state: Arc<AppState>, id: String, transcriber: AppRes
                 let _ = done.send(());
                 continue;
             }
+            Item::Unsure { from_ms, to_ms } => {
+                match db(&state).and_then(|mut db| store::drop_repeats(&mut db, &id, from_ms, to_ms)) {
+                    Ok(0) => {}
+                    Ok(count) => {
+                        diarize::journal(&folder, &format!("{count} passages du micro répétaient la visio avant que l’écho soit reconnu : retirés"));
+                        changed(&state, &id);
+                    }
+                    Err(error) => log::warn!("Réunion {id} : début non revu ({})", error.message),
+                }
+                continue;
+            }
             Item::Said { start_ms, end_ms, text } => {
                 said_by_alfred(&state, &id, start_ms, end_ms, &text);
                 continue;
@@ -1039,6 +1050,9 @@ fn record(
     let finalized = written.and_then(|()| mix.finalize()).and_then(|()| tracks.finalize()).map_err(|error| format!("écriture du son impossible : {error}"));
     for item in last {
         let _ = chunks.send(item);
+    }
+    for (from, to) in &echo.unsure {
+        let _ = chunks.send(Item::Unsure { from_ms: from * 1000 / SAMPLE_RATE, to_ms: to * 1000 / SAMPLE_RATE });
     }
     control.finish(total, &mut |item| {
         let _ = chunks.send(item);

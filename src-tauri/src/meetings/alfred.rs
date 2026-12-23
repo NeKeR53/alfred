@@ -34,6 +34,8 @@ pub enum Item {
     Audio(Chunk),
     /// Tout ce qui précède est traité : prévenir celui qui a demandé la coupe.
     Mark(oneshot::Sender<()>),
+    /// L’écho a été reconnu après ce son : les passages du micro qui répètent la visio s’y retirent.
+    Unsure { from_ms: u64, to_ms: u64 },
     /// La réponse dite par Alfred, à écrire en son nom.
     Said { start_ms: u64, end_ms: u64, text: String },
 }
@@ -278,6 +280,7 @@ mod tests {
                     sent.push("mark".into());
                 }
                 Item::Said { start_ms, end_ms, text } => said.push((start_ms, end_ms, text)),
+                Item::Unsure { .. } => {}
             };
             control.tick(cutter, self.total, &mut mic, &mut system, &mut receive);
             cutter.push(&mic, &system).into_iter().for_each(&mut receive);

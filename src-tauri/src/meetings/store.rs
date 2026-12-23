@@ -193,6 +193,30 @@ pub fn set_segment_track(db: &Connection, meeting: &str, idx: i64, track: Option
     Ok(())
 }
 
+/// Retire les passages du micro, entre `from` et `to` (ms), qui répètent la visio au même moment (l’écho des
+/// haut-parleurs, écrit avant d’être reconnu). Rend leur nombre.
+pub fn drop_repeats(db: &mut Connection, meeting: &str, from: u64, to: u64) -> AppResult<usize> {
+    let passages = |db: &Connection, track: usize, from: i64, to: i64| -> AppResult<Vec<(i64, i64, i64, String)>> {
+        let mut statement = db.prepare("SELECT idx, start_ms, end_ms, text FROM meeting_segments WHERE meeting = ?1 AND track = ?2 AND end_ms > ?3 AND start_ms < ?4 ORDER BY idx")?;
+        let rows = statement.query_map(params![meeting, track as i64, from, to], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?.collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    };
+    let mut repeats = Vec::new();
+    for (idx, start, end, text) in passages(db, super::diarize::MIC, from as i64, to as i64)? {
+        let call: Vec<String> = passages(db, super::diarize::SYSTEM, start, end)?.into_iter().map(|(.., text)| text).collect();
+        if super::echo::repeats(&text, &call.join(" ")) {
+            repeats.push(idx);
+        }
+    }
+    let tx = db.transaction()?;
+    for idx in &repeats {
+        tx.execute("DELETE FROM meeting_segments WHERE meeting = ?1 AND idx = ?2", params![meeting, idx])?;
+        tx.execute("DELETE FROM meeting_search WHERE meeting = ?1 AND kind = 'segment' AND ref = ?2", params![meeting, idx])?;
+    }
+    tx.commit()?;
+    Ok(repeats.len())
+}
+
 /// Un passage à attribuer : son numéro, ses bornes en ms et sa piste.
 pub struct Span {
     pub idx: i64,

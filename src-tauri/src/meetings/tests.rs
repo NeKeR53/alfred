@@ -910,3 +910,33 @@ impl Transcriber for Levels {
         Box::pin(async move { Ok(format!("Un passage {level}.")) })
     }
 }
+
+/// Des haut-parleurs reconnus après quelques secondes : le début de la visio, écrit aussi au micro, n’y reste pas. La
+/// réponse de l’utilisateur au même moment reste, comme tout passage plus tardif.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_call_written_twice_before_the_echo_is_known_is_kept_once() {
+    let (_dir, state) = state();
+    let id = "20261223-110000-bbbbbb";
+    std::fs::create_dir_all(dir(&state, id)).unwrap();
+    {
+        let db = db(&state).unwrap();
+        store::create(&db, &store::NewMeeting { id, title: "Visio", source: "record", status: "recording", language: "fr", model: "large-v3-turbo" }).unwrap();
+        for (start, end, track, text) in [
+            (0, 5_000, 1, "Bonjour à tous, on commence par le budget de janvier."),
+            (0, 5_000, 0, "Bonjour à tous, on commence par le budget de janvier"),
+            (5_000, 9_000, 0, "Oui, bonjour, je vous entends bien."),
+            (60_000, 65_000, 1, "Le budget de janvier est validé."),
+            (60_000, 65_000, 0, "Le budget de janvier est validé."),
+        ] {
+            let idx = store::add_segment(&db, id, start, end, text).unwrap();
+            store::set_segment_track(&db, id, idx, Some(track)).unwrap();
+        }
+    }
+    let (sender, receiver) = mpsc::unbounded_channel();
+    sender.send(Item::Unsure { from_ms: 0, to_ms: 6_000 }).unwrap();
+    drop(sender);
+    transcribe_chunks(state.clone(), id.into(), Ok(Arc::new(Levels::default())), receiver).await;
+    let left: Vec<i64> = store::segments(&db(&state).unwrap(), id).unwrap().iter().map(|s| s["idx"].as_i64().unwrap()).collect();
+    assert_eq!(left, [0, 2, 3, 4]);
+    assert_eq!(store::search(&db(&state).unwrap(), "commence", 10).unwrap().len(), 1);
+}

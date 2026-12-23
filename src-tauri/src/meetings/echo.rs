@@ -33,6 +33,8 @@ const LEAD: usize = SAMPLE_RATE as usize / 5;
 const HALF: usize = 20;
 /// Attente d’une trame, le temps de savoir si le micro contient l’écho : 1,4 s.
 const HOLD: usize = 140;
+/// Avec un écho fort dans une pièce qui résonne, la preuve vient en 5 s (mesuré) : on revoit les 10 s d’avant.
+const UNSURE: u64 = SAMPLE_RATE as u64 * 10;
 /// Part de l’énergie du micro qui reste quand il n’était que l’écho : −9 dB.
 const ERASED: f32 = 0.126;
 /// Énergie sous laquelle le son du système est muet.
@@ -68,6 +70,8 @@ pub struct Echo {
     heard: bool,
     received: u64,
     given: u64,
+    /// Son rendu juste avant que l’écho soit reconnu, en échantillons : la visio a pu y passer dans la piste du micro.
+    pub unsure: Vec<(u64, u64)>,
     /// Trames rendues, celles nettoyées de l’écho, et celles tues (journal).
     pub total: u64,
     pub on_speakers: u64,
@@ -90,6 +94,7 @@ impl Default for Echo {
             heard: false,
             received: 0,
             given: 0,
+            unsure: Vec::new(),
             total: 0,
             on_speakers: 0,
             muted: 0,
@@ -211,7 +216,11 @@ impl Echo {
     /// longueur, en retard de [`LAG`] au plus.
     pub fn push(&mut self, mic: &[f32], system: &[f32], mic_out: &mut Vec<f32>, system_out: &mut Vec<f32>) {
         self.received += mic.len() as u64;
+        let known = self.detector.echo;
         self.feed(mic, system);
+        if self.detector.echo && !known && self.given > 0 {
+            self.unsure.push((self.given.saturating_sub(UNSURE), self.given));
+        }
         while self.frames.len() > self.past + HOLD {
             self.give(mic_out, system_out);
         }
@@ -295,6 +304,15 @@ impl Echo {
     }
 }
 
+/// Un passage du micro répète-t-il ce que dit la visio au même moment ? Sept mots sur dix au moins s’y retrouvent, sur
+/// trois mots ou plus : une réponse courte (« oui, d’accord ») reste toujours.
+pub fn repeats(text: &str, call: &str) -> bool {
+    let words = |text: &str| -> Vec<String> { text.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect() };
+    let (said, mut heard) = (words(text), words(call));
+    let found = said.iter().filter(|word| heard.iter().position(|other| other == *word).map(|at| heard.swap_remove(at)).is_some()).count();
+    said.len() >= 3 && found * 10 >= said.len() * 7
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -376,6 +394,14 @@ mod tests {
         let out = clean(&mic, &system);
         let left = energy(&out[from + 16_000..]) / energy(&mic[from + 16_000..]);
         assert!(left < 0.01, "reste d’écho : {left}");
+    }
+
+    #[test]
+    fn only_a_passage_with_the_words_of_the_call_is_a_repeat() {
+        let call = "Bonjour à tous, on commence par le budget de janvier.";
+        assert!(repeats("Bonjour à tous, on commence par le budjet de janvier", call));
+        assert!(!repeats("Oui, bonjour. Je partage mon écran sur le budget.", call));
+        assert!(!repeats("Bonjour à", call), "trop court pour juger");
     }
 
     /// Une coupe demandée n’attend pas la preuve : seule l’avance du son du système reste due.
