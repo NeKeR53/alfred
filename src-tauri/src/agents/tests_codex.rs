@@ -168,6 +168,10 @@ impl Chat {
 
 /// Nombre de `codex app-server` lancés depuis ce `CODEX_HOME`.
 fn app_servers(home: &std::path::Path) -> usize {
+    app_server_pids(home).len()
+}
+
+fn app_server_pids(home: &std::path::Path) -> Vec<String> {
     let found = std::process::Command::new("pgrep").args(["-f", "codex app-server"]).output().unwrap();
     String::from_utf8_lossy(&found.stdout)
         .lines()
@@ -175,7 +179,8 @@ fn app_servers(home: &std::path::Path) -> usize {
             let env = std::process::Command::new("ps").args(["eww", "-o", "command=", "-p", pid]).output().unwrap();
             String::from_utf8_lossy(&env.stdout).contains(&home.to_string_lossy().to_string())
         })
-        .count()
+        .map(str::to_owned)
+        .collect()
 }
 
 /// `CODEX_HOME` à part, dont le modèle est le faux modèle de l’essai.
@@ -255,6 +260,40 @@ async fn conversations_share_one_app_server_and_keep_their_own_token() {
         assert!(before.elapsed() < Duration::from_secs(10), "un codex app-server sans conversation tourne encore");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
+}
+
+/// Codex ne répond plus du tout (processus gelé) au milieu d’une réponse : « Arrêter » et la fermeture rendent la main en
+/// quelques secondes, et la conversation repart. Avant, l’arrêt attendait 30 s, et le message suivant avec lui.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "lance le vrai codex du poste"]
+async fn a_frozen_codex_does_not_hold_the_stop_nor_the_next_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let _servers = Servers;
+    let root = dir.path().canonicalize().unwrap();
+    let home = scripted_codex(&root).await;
+    let state = AppState::new(&root.join("data")).unwrap();
+    let _ = state.server.set(ServerInfo { port: 9 });
+    let mut chat = Chat::open(&state, "gel", &root, None).await;
+    chat.call("agents.send", json!({ "text": "LENT" })).await;
+    chat.until(|event| event["type"] == "message").await;
+    let frozen = app_server_pids(&home);
+    let signal = |name: &str| frozen.iter().for_each(|pid| drop(std::process::Command::new("kill").args([name, pid]).status()));
+    assert!(!frozen.is_empty());
+    signal("-STOP");
+    let before = Instant::now();
+    let answer = chat.call("agents.cancel", json!({})).await;
+    let stopped = before.elapsed();
+    chat.call("agents.close", json!({})).await;
+    let closed = before.elapsed();
+    println!("arrêt rendu en {} ms, fermeture en {} ms", stopped.as_millis(), closed.as_millis());
+    assert_eq!(answer, json!({ "interrupted": false }));
+    assert!(stopped < Duration::from_secs(6) && closed < Duration::from_secs(16), "{stopped:?} {closed:?}");
+    // Codex reste gelé : la conversation suivante a un serveur neuf.
+    let mut again = Chat::open(&state, "gel", &root, None).await;
+    assert_eq!(again.ask("encore").await, "pong");
+    println!("réponse suivante {} ms après la demande d’arrêt", before.elapsed().as_millis());
+    signal("-KILL");
 }
 
 /// Sous-agent natif de Codex : il reçoit la règle des ordres, lance ce qu’on lui confie, et le skill d’un agent lui reste

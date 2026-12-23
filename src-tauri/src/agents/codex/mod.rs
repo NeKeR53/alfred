@@ -1397,6 +1397,11 @@ impl Codex {
         self.rpc().write(&json!({ "id": rpc_id, "result": { "decision": option } }))
     }
 
+    /// Ce serveur ne répond plus : les prochaines conversations en lancent un neuf, les autres gardent le leur.
+    pub fn set_aside(&self) {
+        self.server.retire();
+    }
+
     /// `true` : Codex a arrêté son tour ; `false` : aucun tour ne tournait.
     pub async fn cancel(&self) -> AppResult<bool> {
         self.inner.close_approvals(self.rpc(), Some("cancel"));

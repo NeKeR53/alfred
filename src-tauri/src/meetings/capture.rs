@@ -114,11 +114,11 @@ impl Opened {
     pub fn stop(self) {
         if let Some((stop, thread)) = self.mic_stream {
             drop(stop);
-            let _ = thread.join();
+            crate::voice::capture::closed(thread);
         }
         drop(self.stops);
         for thread in self.threads {
-            let _ = thread.join();
+            crate::voice::capture::closed(thread);
         }
     }
 
