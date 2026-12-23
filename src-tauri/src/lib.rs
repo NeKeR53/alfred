@@ -11,6 +11,7 @@ mod ai_secret;
 mod agent_setup;
 mod agent_workspace;
 mod agents;
+mod app_backups;
 mod app_db;
 mod app_update;
 mod automations;
@@ -57,6 +58,7 @@ mod git_network;
 mod harness_commands;
 mod hex;
 mod jobs;
+mod journal_local;
 mod kept_scripts;
 mod learned;
 mod libraries;
@@ -377,6 +379,7 @@ pub fn run() {
             // D’abord : une panique plus tard laisse une trace (en release, elle ferme Alfred sans message).
             if let Ok(log_dir) = app.path().app_log_dir() {
                 panics::install(&log_dir);
+                journal_local::install(&log_dir);
             }
             // Avant tout chargement de page : aucun document de la fenêtre n’a WebRTC.
             if let Some(window) = app.get_webview_window("main") {
@@ -431,6 +434,7 @@ pub fn run() {
             #[cfg(feature = "verify")]
             verify::attach(app.handle(), &data_dir, state.server()?.port)?;
             let _runtime = tauri::async_runtime::handle().inner().enter();
+            app_backups::start(&state);
             backups::start(state.clone());
             jobs::start(state.clone());
             module_events::start(state.clone());
@@ -451,6 +455,15 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            let focused = match event {
+                tauri::WindowEvent::Focused(focused) => Some(*focused),
+                tauri::WindowEvent::Destroyed => Some(false),
+                _ => None,
+            };
+            if let Some(focused) = focused {
+                let state = window.app_handle().try_state::<std::sync::Arc<state::AppState>>();
+                module_semantic::focus(state.as_deref(), window.label(), focused);
+            }
             // La croix de la fenêtre principale la cache, si le réglage le demande (AP-1) : Alfred continue en
             // arrière-plan, avec ses fenêtres de page. L’interface l’apprend par `alfred_close_hides` et ne la ferme
             // pas (`src/shell/windowClose.ts`).
@@ -483,6 +496,7 @@ pub fn run() {
             tauri::RunEvent::Exit => {
                 agents::shutdown();
                 python::kernel::kernels().stop_all("Alfred se ferme.");
+                journal_local::closed();
             }
             // Clic sur l’icône du Dock : la fenêtre principale revient, même cachée (AP-1).
             #[cfg(target_os = "macos")]

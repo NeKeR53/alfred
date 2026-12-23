@@ -104,6 +104,13 @@ fn say_later(state: Arc<AppState>, phrase: String, speaker: reply::Speaker) {
     });
 }
 
+/// Le texte commence-t-il par le nom de l’agent ? « Mailsoft » n’est pas « Mails », comme à l’écran (`words.tsx`).
+fn starts_with_name(text: &str, name: &str) -> bool {
+    text.to_lowercase()
+        .strip_prefix(&name.to_lowercase())
+        .is_some_and(|rest| !rest.starts_with(|next: char| next.is_alphanumeric() || "_’'-".contains(next)))
+}
+
 /// La phrase avec le nom de l’agent devant, s’il n’y est pas déjà (AP-64). Trop longue avec lui, elle se dit sans.
 pub fn named(name: Option<&str>, phrase: &str) -> String {
     name.filter(|name| !phrase.to_lowercase().contains(&name.to_lowercase()))
@@ -118,7 +125,7 @@ pub fn phrase(name: Option<&str>, title: &str, body: Option<&str>, say: Option<&
         return Some(named(name, say));
     }
     let title = title.trim().trim_end_matches(['.', ' ']);
-    let from = name.map(|name| format!("{name} : ")).unwrap_or_default();
+    let from = name.filter(|name| !starts_with_name(title, name)).map(|name| format!("{name} : ")).unwrap_or_default();
     let end = if title.ends_with(['!', '?', '…']) { "" } else { "." };
     let whole = body.map(|body| format!("{from}{title}{end} {}", body.trim()));
     whole
@@ -194,6 +201,8 @@ mod tests {
         assert_eq!(phrase(Some("Mails"), "3 mails attendent une réponse", Some("Paul, Léa et Marc."), None).unwrap(), "Mails : 3 mails attendent une réponse. Paul, Léa et Marc.");
         // Un texte long ou à puces reste à lire : la voix dit le titre.
         assert_eq!(phrase(Some("Mails"), "3 mails attendent une réponse.", Some(&"mot ".repeat(90)), None).unwrap(), "Mails : 3 mails attendent une réponse.");
+        assert_eq!(phrase(Some("Mails"), "Mails a trié la boîte", None, None).unwrap(), "Mails a trié la boîte.");
+        assert_eq!(phrase(Some("Mails"), "Mailsoft est à jour", None, None).unwrap(), "Mails : Mailsoft est à jour.");
         assert_eq!(phrase(None, "Relevé fait", Some("- un\n- deux"), None).unwrap(), "Relevé fait.");
         assert_eq!(phrase(Some("Mails"), "x", None, Some("Paul attend votre réponse.")).unwrap(), "Mails : Paul attend votre réponse.");
         assert_eq!(named(Some("Mails"), "Mails a trié la boîte."), "Mails a trié la boîte.");

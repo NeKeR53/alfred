@@ -51,3 +51,17 @@ async fn passer_d_un_espace_a_l_autre_renommer_et_proteger_la_corbeille() {
     desk.invoke("space.open", json!({ "path": atelier.to_string_lossy(), "existing": true })).await;
     assert_eq!(desk.snapshot().await["name"], json!("Atelier"));
 }
+
+/// La pastille et les listes partagées se chargent avant l’espace : sans annonce, elles restent vides jusqu’au prochain
+/// changement. Le premier espace ouvert s’annonce donc comme les suivants, et le rouvrir n’annonce rien.
+#[tokio::test(flavor = "multi_thread")]
+async fn le_premier_espace_ouvert_s_annonce_aussi() {
+    let desk = Desk::open("poste").await;
+    let switched = || desk.ui.event_names().iter().filter(|name| *name == "space:switched").count();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(switched(), 1, "{:?}", desk.ui.event_names());
+
+    desk.invoke("space.open", json!({ "path": desk.space.to_string_lossy() })).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(switched(), 1, "le même espace, rouvert, n’est pas un changement");
+}

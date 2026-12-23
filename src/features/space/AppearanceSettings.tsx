@@ -305,6 +305,9 @@ function themeRow(
   };
 }
 
+/** Section de la fenêtre d’un thème ouvert : elle suit la rubrique « Thèmes personnels ». */
+export const THEME_WINDOW = "theme-window";
+
 /** Rubrique « Apparence » : langue, mode, thème, densité, accent ; taille du texte ; thèmes de l’utilisateur. */
 export function useAppearanceSections(): SettingsSection[] {
   const t = useT();
@@ -466,30 +469,34 @@ export function useAppearanceSections(): SettingsSection[] {
           remove,
         }),
       ),
-      content: (
-        <>
-          {themesError ? (
-            <Alert
-              announce
-              tone="danger"
-              title={t.appearance.themesError}
-              action={{ label: t.common.retry, onPress: () => void reloadThemes() }}
-            >
-              {themesError}
-            </Alert>
-          ) : null}
-          {editing ? (
-            <Suspense fallback={null}>
-              <ThemeEditorModal
-                initial={editing.theme}
-                original={editing.original}
-                importIssues={editing.issues}
-                onClose={() => setEditing(null)}
-              />
-            </Suspense>
-          ) : null}
-        </>
-      ),
+      content: themesError ? (
+        <Alert
+          announce
+          tone="danger"
+          title={t.appearance.themesError}
+          action={{ label: t.common.retry, onPress: () => void reloadThemes() }}
+        >
+          {themesError}
+        </Alert>
+      ) : undefined,
     },
+    // La fenêtre va dans sa propre section, à la fin : l’ouvrir ne change rien à la liste, ni à son état vide.
+    ...(editing
+      ? [
+          {
+            id: THEME_WINDOW,
+            content: (
+              <Suspense fallback={null}>
+                <ThemeEditorModal
+                  initial={editing.theme}
+                  original={editing.original}
+                  importIssues={editing.issues}
+                  onClose={() => setEditing(null)}
+                />
+              </Suspense>
+            ),
+          },
+        ]
+      : []),
   ];
 }

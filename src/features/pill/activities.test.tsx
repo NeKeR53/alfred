@@ -147,6 +147,40 @@ it("ce qu’Alfred fait en arrière-plan ne prend pas de place : il le dit au su
   expect(await screen.findByText("Mails, Jira travaillent")).toBeInTheDocument();
 });
 
+it("le nom de l’agent se dit une seule fois, au survol comme sur la ligne (AP-103)", async () => {
+  activities = { activities: [] };
+  const user = userEvent.setup();
+  render(<PillWindow />);
+  await waitFor(() => expect(sent("pill.activities.state")).toHaveLength(1));
+  act(() => native.emit("pill:state", { ...pill, hover: true }));
+  const long = { id: "long", name: "Relecture des contrats du magasin" };
+  const says = async (agent: PillCard, title: string, step: string, text: string) => {
+    act(() =>
+      native.emit("pill:activities", { activities: [], workers: [{ ...agent, tasks: [{ ...task, title, step }] }] }),
+    );
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  };
+  await says(mails, "Mails, cherche le devis de Claire", "Mails travaille", "Mails cherche le devis de Claire");
+  await says(mails, "Mails travaille", "Mails travaille", "Mails travaille");
+  await says(mails, "Mails", "Mails travaille", "Mails travaille");
+  // Un mot qui commence pareil n’est pas son nom.
+  await says(mails, "Mailsoft à mettre à jour", "Mails travaille", "Mails Mailsoft à mettre à jour");
+  // Un nom trop long pour l’étape : jamais « Alfred travaille » derrière lui.
+  await says(long, "Lire le bail", "Alfred travaille", "Relecture des contrats du magasin Lire le bail");
+
+  roster = [mails];
+  act(() => {
+    native.emit("pill:activities", {
+      activities: [],
+      workers: [{ ...mails, tasks: [{ ...task, title: "Mails : trie la boîte", step: "Mails travaille" }] }],
+    });
+    native.emit("pill:state", { ...pill, agents: true });
+  });
+  await user.hover(await screen.findByRole("button", { name: "Mails, au travail" }));
+  await waitFor(() => expect(pillRegion()).toHaveTextContent(/Mails\s*trie la boîte/));
+  expect(pillRegion()).not.toHaveTextContent(/Mails\W*Mails/);
+});
+
 it("tous les agents sont sur la ligne, dans l’ordre du menu, et aucun ne change de place (AP-98, AP-103)", async () => {
   roster = [{ id: "alfred", name: "Alfred" }, mails, jira, calme];
   activities = { activities: [] };

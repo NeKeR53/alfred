@@ -318,15 +318,44 @@ export function runsHere(id: string): boolean {
   return runtime !== undefined && (runtime.status !== "idle" || runtime.queued.length > 0);
 }
 
+/** Cette fenêtre, pour le cœur : chacune y tient la liste de ses conversations qui tournent. */
+const INTERFACE = crypto.randomUUID();
+
+/** Dit au cœur quelles conversations tournent ici, à chaque changement. */
+function reportRunning() {
+  let told = "";
+  const report = () => {
+    const conversations = Object.keys(useAgents.getState().runtime).filter(runsHere).sort();
+    const list = conversations.join("\n");
+    if (list === told) return;
+    told = list;
+    void invoke("ui.running", { interface: INTERFACE, conversations }).catch((error: unknown) => {
+      // Non dite : la prochaine fois, elle repart.
+      told = "?";
+      console.warn("Conversations en cours non remises au cœur :", error);
+    });
+  };
+  useAgents.subscribe((state, before) => {
+    if (state.runtime !== before.runtime) report();
+  });
+  report();
+}
+
 /** Délai laissé à l’interface qui fait tourner une conversation existante pour réserver la demande la première. */
 const OWNER_FIRST_MS = 1500;
 
 /**
  * Une demande diffusée à toutes les interfaces (automatisation, pastille) : celle qui fait tourner la conversation
- * réserve tout de suite, les autres attendent, pour ne pas lancer un tour à côté de celui de l’utilisateur.
+ * réserve tout de suite, les autres attendent, pour ne pas lancer un tour à côté de celui de l’utilisateur. Au repos
+ * partout, d’après le cœur, personne n’attend. Le cœur ne sait pas le dire : on attend.
  */
 export async function letOwnerClaimFirst(id: string) {
-  if (!runsHere(id)) await sleep(OWNER_FIRST_MS);
+  if (runsHere(id)) return;
+  const idle = await invoke<boolean>("ui.idle", { conversation: id }).catch((error: unknown) => {
+    console.warn("Le cœur ne sait pas si la conversation tourne ailleurs, attente :", error);
+    return false;
+  });
+  if (idle !== true) await sleep(OWNER_FIRST_MS);
 }
 
 /** Vrai à la première réception d’une demande du cœur : elle peut arriver par l’événement et par `ui.waiting`. */
@@ -404,6 +433,7 @@ let bound = false;
 export function bindAutomationAgents() {
   if (bound) return;
   bound = true;
+  reportRunning();
   listen("automation:agent", handle);
   listen("automation:oneShot", handleOneShot);
   onNativeEvent("automation:stop", (payload) => haltPassage((payload as { conversation: string }).conversation));

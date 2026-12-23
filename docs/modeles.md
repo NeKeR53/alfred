@@ -139,6 +139,9 @@ comprennent le français. Alfred les lit avec **transcribe.cpp** (crate `transcr
 | Qwen3-ASR 0.6B | `handy-computer/Qwen3-ASR-0.6B-gguf` | 811 Mo | Apache 2.0 |
 | Whisper tiny à large-v3 | `ggerganov/whisper.cpp` (`ggml-<niveau>.bin`) | 74 Mo à 2,9 Go | MIT |
 
+Parakeet reçoit les noms connus du poste (voix enregistrées, agents, modules ; `voice/names.rs`) pour les écrire juste. Whisper
+non : il mettrait presque deux fois plus de temps.
+
 « Télécharger » passe par le même code que e5 et Laya (`model_files.rs`) : mêmes variables, empreinte, progression et
 erreurs. Le niveau téléchargé sert aussitôt ; un niveau déjà là se choisit d’un clic
 (« Utiliser »). Le dépôt de Whisper range tous ses niveaux : télécharger un niveau avance `refs/main`, et ceux déjà téléchargés

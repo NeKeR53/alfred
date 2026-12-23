@@ -452,7 +452,8 @@ pub fn separate(locals: Vec<LocalSpeaker>, duration: f64, max_groups: Option<usi
         return Separation { diarization: Diarization::default(), sources: Vec::new(), locals: total, embeddings: 0, groups_before: 0 };
     }
     let embeddings: Vec<Vec<f32>> = with.iter().map(|&i| locals[i].embedding.clone().unwrap_or_default()).collect();
-    let speech: Vec<f32> = with.iter().map(|&i| locals[i].exclusive).collect();
+    let real = cluster::real_speech(&locals);
+    let speech: Vec<f32> = with.iter().map(|&i| real[i]).collect();
     let sources: Vec<Source> = with.iter().map(|&i| locals[i].source).collect();
     let (labels, groups_before) = cluster::regroup(&embeddings, &speech, &sources, max_groups);
     let count = labels.iter().copied().max().map_or(0, |m| m + 1);

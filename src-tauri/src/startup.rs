@@ -24,12 +24,19 @@ pub fn give_up(app: &AppHandle, error: &AppError) -> ! {
     std::process::exit(1)
 }
 
-/// La base du poste était abîmée : une base neuve l’a remplacée, l’ancienne est gardée. L’ouverture n’attend pas.
+/// La base du poste était abîmée : sa dernière copie, ou une base neuve, l’a remplacée ; l’ancienne est gardée.
+/// L’ouverture n’attend pas.
 pub fn tell_damaged_database(app: &AppHandle, state: &Arc<AppState>) {
-    let Some(kept) = &state.damaged_db else { return };
-    let text = tr("La base d’Alfred sur cet ordinateur (réglages, accords, conversations) était abîmée et ne s’ouvrait plus. Alfred repart d’une base neuve. Votre espace de travail n’est pas touché. L’ancienne base est gardée ici :");
+    let Some(damaged) = &state.damaged_db else { return };
+    let text = match damaged.restored {
+        Some(at) => translate(&crate::i18n::fr(format!(
+            "La base d’Alfred sur cet ordinateur (réglages, accords, conversations) était abîmée et ne s’ouvrait plus. Alfred a repris sa copie du {}. Votre espace de travail n’est pas touché. L’ancienne base est gardée ici :",
+            at.with_timezone(&chrono::Local).format("%d/%m/%Y %H:%M")
+        ))),
+        None => tr("La base d’Alfred sur cet ordinateur (réglages, accords, conversations) était abîmée et ne s’ouvrait plus. Alfred repart d’une base neuve. Votre espace de travail n’est pas touché. L’ancienne base est gardée ici :"),
+    };
     app.dialog()
-        .message(format!("{text}\n\n{}", kept.display()))
+        .message(format!("{text}\n\n{}", damaged.kept.display()))
         .title("Alfred")
         .kind(MessageDialogKind::Warning)
         .show(|_| ());

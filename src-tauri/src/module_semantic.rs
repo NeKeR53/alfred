@@ -101,6 +101,10 @@ pub trait Embedder: Send + Sync {
     fn embed(&self, texts: &[String], query: bool) -> AppResult<Vec<Vec<f32>>>;
     /// Le modèle, noté avec l’index : un autre modèle fait tout recalculer.
     fn model(&self) -> &str;
+    /// Charge le modèle d’avance, s’il se charge.
+    fn warm(&self) {}
+    /// Rend la mémoire du modèle s’il n’a pas servi depuis `idle`.
+    fn rest(&self, _idle: Duration) {}
 }
 
 fn model_error(error: impl std::fmt::Display) -> AppError {
@@ -384,6 +388,46 @@ struct Remote {
     dir: PathBuf,
     info: &'static Model,
     engine: Mutex<RemoteEngine>,
+    /// Questions qui attendent l’encodeur : l’indexation leur laisse la place entre deux parts.
+    questions: std::sync::atomic::AtomicUsize,
+}
+
+/// Une question annoncée à l’indexation, jusqu’à sa réponse.
+struct Question<'a>(&'a std::sync::atomic::AtomicUsize);
+
+impl<'a> Question<'a> {
+    fn new(waiting: &'a std::sync::atomic::AtomicUsize) -> Self {
+        waiting.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Self(waiting)
+    }
+}
+
+impl Drop for Question<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// Caractères d’une part d’indexation. Une question attend au plus la part en cours : sur un processeur seul, un lot
+/// entier (`BATCH`) la retenait plusieurs secondes.
+const PART_CHARS: usize = 800;
+
+/// Les textes en parts d’au plus [`PART_CHARS`] caractères, dans l’ordre ; un texte plus long est une part à lui seul.
+fn parts(texts: &[String]) -> Vec<&[String]> {
+    let mut out = Vec::new();
+    let (mut start, mut size) = (0, 0);
+    for (i, text) in texts.iter().enumerate() {
+        let length = text.chars().count();
+        if i > start && size + length > PART_CHARS {
+            out.push(&texts[start..i]);
+            (start, size) = (i, 0);
+        }
+        size += length;
+    }
+    if start < texts.len() {
+        out.push(&texts[start..]);
+    }
+    out
 }
 
 enum RemoteEngine {
@@ -393,7 +437,7 @@ enum RemoteEngine {
 
 impl Remote {
     fn load(dir: &Path, info: &'static Model) -> AppResult<Self> {
-        Ok(Self { dir: dir.into(), info, engine: Mutex::new(Self::start(dir, info)?) })
+        Ok(Self { dir: dir.into(), info, engine: Mutex::new(Self::start(dir, info)?), questions: Default::default() })
     }
 
     fn start(dir: &Path, info: &'static Model) -> AppResult<RemoteEngine> {
@@ -418,6 +462,28 @@ impl Remote {
 
 impl Embedder for Remote {
     fn embed(&self, texts: &[String], query: bool) -> AppResult<Vec<Vec<f32>>> {
+        if query {
+            let _waiting = Question::new(&self.questions);
+            return self.compute(texts, true);
+        }
+        let mut vectors = Vec::with_capacity(texts.len());
+        for part in parts(texts) {
+            while self.questions.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            vectors.extend(self.compute(part, false)?);
+        }
+        Ok(vectors)
+    }
+
+    fn model(&self) -> &str {
+        self.info.spec.repo
+    }
+}
+
+impl Remote {
+    /// Un calcul d’un seul tenant.
+    fn compute(&self, texts: &[String], query: bool) -> AppResult<Vec<Vec<f32>>> {
         if texts.is_empty() {
             return Ok(Vec::new());
         }
@@ -436,10 +502,6 @@ impl Embedder for Remote {
             fall_back(&reason);
             *engine = Self::start(&self.dir, self.info)?;
         }
-    }
-
-    fn model(&self) -> &str {
-        self.info.spec.repo
     }
 }
 
@@ -464,6 +526,130 @@ impl Embedder for ServiceEmbedder {
 
     fn model(&self) -> &str {
         &self.id
+    }
+}
+
+/// Sans usage pendant ce temps, et aucune fenêtre d’Alfred devant : le modèle rend sa mémoire (2 à 2,5 Go pour bge-m3).
+const IDLE: Duration = Duration::from_secs(600);
+
+type Load = dyn Fn() -> AppResult<Arc<dyn Embedder>> + Send + Sync;
+
+/// Le modèle local, chargé au premier calcul (0,7 à 0,9 s, fichier en cache) et rendu au repos ([`IDLE`]). Son nom se lit
+/// sans le charger : la boucle de fond et l’index de la mémoire n’en ont besoin que s’il y a un texte à calculer.
+struct OnDemand {
+    name: &'static str,
+    load: Box<Load>,
+    /// Le verrou est gardé pendant le chargement : un second calcul attend le même modèle.
+    loaded: Mutex<Option<Arc<dyn Embedder>>>,
+    used: Mutex<std::time::Instant>,
+}
+
+impl OnDemand {
+    fn new(name: &'static str, load: Box<Load>) -> Self {
+        Self { name, load, loaded: Mutex::default(), used: Mutex::new(std::time::Instant::now()) }
+    }
+
+    fn touch(&self) {
+        *self.used.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = std::time::Instant::now();
+    }
+
+    fn engine(&self) -> AppResult<Arc<dyn Embedder>> {
+        self.touch();
+        let mut loaded = self.loaded.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(engine) = &*loaded {
+            return Ok(engine.clone());
+        }
+        let engine = (self.load)()?;
+        self.touch();
+        *loaded = Some(engine.clone());
+        Ok(engine)
+    }
+}
+
+impl Embedder for OnDemand {
+    fn embed(&self, texts: &[String], query: bool) -> AppResult<Vec<Vec<f32>>> {
+        if texts.is_empty() {
+            return Ok(Vec::new());
+        }
+        let vectors = self.engine()?.embed(texts, query);
+        self.touch();
+        vectors
+    }
+
+    fn model(&self) -> &str {
+        self.name
+    }
+
+    fn warm(&self) {
+        if let Err(error) = self.engine() {
+            log::warn!("{}", error.message);
+        }
+    }
+
+    fn rest(&self, idle: Duration) {
+        // Verrou pris : il se charge, donc il sert.
+        let Ok(mut loaded) = self.loaded.try_lock() else { return };
+        let unused = self.used.lock().unwrap_or_else(std::sync::PoisonError::into_inner).elapsed();
+        if loaded.is_some() && unused >= idle {
+            log::info!("Recherche par le sens : modèle rendu après {} min sans usage", unused.as_secs() / 60);
+            *loaded = None;
+        }
+    }
+}
+
+/// Les fenêtres d’Alfred qui ont le focus (une au plus, deux un instant quand il passe de l’une à l’autre).
+static FOCUSED: Mutex<std::collections::BTreeSet<String>> = Mutex::new(std::collections::BTreeSet::new());
+
+/// Une fenêtre passe devant : le modèle se prépare pendant que l’utilisateur va à sa recherche.
+pub fn focus(state: Option<&Arc<AppState>>, window: &str, focused: bool) {
+    {
+        let mut windows = FOCUSED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !focused {
+            windows.remove(window);
+            return;
+        }
+        windows.insert(window.to_string());
+    }
+    if let Some(state) = state {
+        warm(state);
+    }
+}
+
+/// Une recherche par le sens est-elle possible : un module a un index, ou la mémoire sert ?
+fn searchable(state: &AppState) -> bool {
+    let module = state.try_space().is_some_and(|space| space.module_ids().iter().any(|id| space.module(id).is_ok_and(|manifest| !manifest.semantic.is_empty())));
+    module || crate::memory::settings::load(state).is_ok_and(|settings| settings.any_active())
+}
+
+/// Charge le modèle en arrière-plan, s’il peut servir : la première question ne l’attendra pas.
+pub fn warm(state: &Arc<AppState>) {
+    static WARMING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    use std::sync::atomic::Ordering;
+    if cfg!(test) || WARMING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let state = state.clone();
+    let spawned = std::thread::Builder::new().name("semantic-warm".into()).spawn(move || {
+        if searchable(&state) {
+            if let Ok(Some(model)) = embedder(&state) {
+                model.warm();
+            }
+        }
+        WARMING.store(false, Ordering::Release);
+    });
+    if spawned.is_err() {
+        WARMING.store(false, Ordering::Release);
+    }
+}
+
+/// Le modèle au repos rend sa mémoire, sauf si une fenêtre d’Alfred est devant.
+fn rest() {
+    if !FOCUSED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_empty() {
+        return;
+    }
+    let loaded = model_state().lock().ok().and_then(|current| current.loaded.clone());
+    if let Some(model) = loaded {
+        model.rest(IDLE);
     }
 }
 
@@ -492,7 +678,7 @@ fn use_embedder(embedder: Arc<dyn Embedder>) {
     model_state().lock().unwrap().loaded = Some(embedder);
 }
 
-/// Le modèle chargé, s’il est installé ; `None` sinon. Un modèle qu’Alfred n’a pas su charger (une révision au
+/// Le modèle, s’il est installé ; `None` sinon. Un modèle local se charge à son premier calcul ([`OnDemand`]). Un modèle qu’Alfred n’a pas su charger (une révision au
 /// format changé) n’est pas rechargé à chaque passage : l’erreur reste jusqu’au prochain téléchargement.
 pub(crate) fn embedder(state: &AppState) -> AppResult<Option<Arc<dyn Embedder>>> {
     // Un service (celui de l’utilisateur ou le service IA d’Alfred) : aucun modèle local à charger.
@@ -511,16 +697,21 @@ pub(crate) fn embedder(state: &AppState) -> AppResult<Option<Arc<dyn Embedder>>>
     let Some((info, installed)) = installed(state) else {
         return Ok(None);
     };
-    let loaded: Arc<dyn Embedder> = match Remote::load(&installed.dir, info) {
-        Ok(model) => Arc::new(model),
-        Err(error) => {
+    let events = state.events.clone();
+    let load = move || -> AppResult<Arc<dyn Embedder>> {
+        Remote::load(&installed.dir, info).map(|model| Arc::new(model) as Arc<dyn Embedder>).map_err(|error| {
             let detail = error.message.trim_start_matches("Modèle de recherche sémantique : ").to_string();
             let error = model_error(crate::model_files::unsupported(&info.spec, &installed, &detail));
-            model_state().lock().map_err(|_| model_error("indisponible"))?.damaged = Some(error.message.clone());
-            state.emit("semantic:changed", Value::Null);
-            return Err(error);
-        }
+            if let Ok(mut current) = model_state().lock() {
+                current.damaged = Some(error.message.clone());
+                current.loaded = None;
+            }
+            // Aucun abonné : l’événement est simplement perdu.
+            let _ = events.send(crate::events::AppEvent { name: "semantic:changed".into(), payload: Value::Null });
+            error
+        })
     };
+    let loaded: Arc<dyn Embedder> = Arc::new(OnDemand::new(info.spec.repo, Box::new(load)));
     model_state().lock().map_err(|_| model_error("indisponible"))?.loaded = Some(loaded.clone());
     Ok(Some(loaded))
 }
@@ -806,8 +997,19 @@ fn to_blob(vector: &[f32]) -> Vec<u8> {
     vector.iter().flat_map(|value| value.to_le_bytes()).collect()
 }
 
-fn from_blob(bytes: &[u8]) -> Vec<f32> {
-    bytes.as_chunks::<4>().0.iter().map(|chunk| f32::from_le_bytes(*chunk)).collect()
+/// Produit scalaire d’un vecteur rangé (`to_blob`) et de la question, lu dans la base sans copie. Seize sommes
+/// avancent ensemble : le compilateur les calcule en parallèle. Mesuré sur 23 131 vecteurs : 40 ms au lieu de 69 à 176.
+fn similarity(bytes: &[u8], query: &[f32]) -> f32 {
+    let (blocks, rest) = bytes.as_chunks::<4>().0.as_chunks::<16>();
+    let (query_blocks, query_rest) = query.as_chunks::<16>();
+    let mut sums = [0f32; 16];
+    for (block, values) in blocks.iter().zip(query_blocks) {
+        for i in 0..16 {
+            sums[i] += f32::from_le_bytes(block[i]) * values[i];
+        }
+    }
+    let tail: f32 = rest.iter().zip(query_rest).map(|(a, b)| f32::from_le_bytes(*a) * b).sum();
+    sums.iter().sum::<f32>() + tail
 }
 
 /// Calcule les vecteurs en attente de l’espace, par lots ; rend le nombre de lignes traitées.
@@ -920,9 +1122,8 @@ pub fn search(space: &Space, module: &str, index: &str, text: &str, limit: usize
     let query = model.embed(&[text.trim().to_string()], true)?.into_iter().next().unwrap_or_default();
     let mut statement = db.prepare("SELECT row_id, vector FROM _alfred_vectors WHERE module = ?1 AND idx = ?2")?;
     let mut scored: Vec<(i64, f32)> = statement
-        .query_map(params![module, index], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Vec<u8>>(1)?)))?
+        .query_map(params![module, index], |row| Ok((row.get::<_, i64>(0)?, similarity(row.get_ref(1)?.as_blob()?, &query))))?
         .filter_map(Result::ok)
-        .map(|(row_id, blob)| (row_id, from_blob(&blob).iter().zip(&query).map(|(a, b)| a * b).sum()))
         .collect();
     scored.sort_by(|a, b| b.1.total_cmp(&a.1));
     scored.truncate(limit.min(MAX_RESULTS));
@@ -967,6 +1168,7 @@ pub fn start(state: Arc<AppState>) {
     crate::blocking::spawn(async move {
         loop {
             let _ = tokio::time::timeout(Duration::from_secs(10), wake().notified()).await;
+            let _ = tokio::task::spawn_blocking(rest).await;
             let Some(space) = state.try_space() else { continue };
             let worker = state.clone();
             let result = tokio::task::spawn_blocking(move || -> AppResult<usize> {
@@ -1039,10 +1241,138 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::space::ModuleManifest;
     use crate::space_db::{apply_migrations, run};
+
+    #[test]
+    fn a_stored_vector_is_compared_without_a_copy() {
+        for size in [0, 5, 16, 37, 1024] {
+            let a: Vec<f32> = (0..size).map(|i| (i as f32 * 0.37).sin()).collect();
+            let b: Vec<f32> = (0..size).map(|i| (i as f32 * 0.11).cos()).collect();
+            let plain: f32 = a.iter().zip(&b).map(|(a, b)| a * b).sum();
+            assert!((similarity(&to_blob(&a), &b) - plain).abs() < 1e-3, "{size}");
+        }
+    }
+
+    /// Le modèle ne se charge que pour un texte, une seule fois ; au repos il rend sa mémoire, puis revient.
+    #[test]
+    fn a_local_model_is_loaded_for_a_text_and_given_back_at_rest() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        struct Fake;
+        impl Embedder for Fake {
+            fn embed(&self, texts: &[String], _: bool) -> AppResult<Vec<Vec<f32>>> {
+                Ok(vec![vec![1.0]; texts.len()])
+            }
+            fn model(&self) -> &str {
+                "faux"
+            }
+        }
+        let loads = Arc::new(AtomicUsize::new(0));
+        let counted = loads.clone();
+        let model = OnDemand::new("faux", Box::new(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            counted.fetch_add(1, SeqCst);
+            Ok(Arc::new(Fake))
+        }));
+        // Rien à calculer : la boucle de fond et l’index de la mémoire ne chargent rien.
+        assert_eq!(model.model(), "faux");
+        assert!(model.embed(&[], false).unwrap().is_empty());
+        assert_eq!(loads.load(SeqCst), 0);
+        let text = ["Bonjour".to_string()];
+        std::thread::scope(|scope| {
+            for _ in 0..3 {
+                scope.spawn(|| assert_eq!(model.embed(&text, true).unwrap(), [[1.0]]));
+            }
+        });
+        model.warm();
+        model.rest(Duration::from_secs(60));
+        assert_eq!((loads.load(SeqCst), model.loaded.lock().unwrap().is_some()), (1, true));
+        model.rest(Duration::ZERO);
+        assert!(model.loaded.lock().unwrap().is_none());
+        assert_eq!(model.embed(&text, true).unwrap(), [[1.0]]);
+        assert_eq!(loads.load(SeqCst), 2);
+        // Un modèle illisible : l’erreur revient à chaque calcul, sans rien garder.
+        let broken = OnDemand::new("faux", Box::new(|| Err(AppError::new("Image illisible."))));
+        assert_eq!(broken.embed(&text, true).unwrap_err().message, "Image illisible.");
+    }
+
+    #[test]
+    fn indexing_is_cut_in_parts_that_keep_every_text() {
+        let texts: Vec<String> = [300, 400, 200, 2_000, 10, 10].iter().map(|n| "é".repeat(*n)).collect();
+        assert_eq!(parts(&texts).iter().map(|part| part.len()).collect::<Vec<_>>(), [2, 1, 1, 2]);
+        assert!(parts(&[]).is_empty());
+    }
+
+    /// Une question posée pendant une longue indexation répond avant sa fin, et tous les vecteurs arrivent dans l’ordre.
+    #[cfg(unix)]
+    #[test]
+    fn a_question_does_not_wait_for_the_whole_batch() {
+        let dir = tempfile::tempdir().unwrap();
+        // Faux encodeur : 0,1 s par demande ; le vecteur d’un texte est sa longueur.
+        let script = r#"
+import sys, json, time
+print(json.dumps({"device": "essai"}), flush=True)
+for line in sys.stdin:
+    texts = json.loads(line)["texts"]
+    time.sleep(0.1)
+    print(json.dumps({"result": [[len(t)] for t in texts]}), flush=True)
+"#;
+        let Ok(worker) = Worker::start(Path::new("python3"), &["-c", script], dir.path()) else { panic!("faux encodeur") };
+        let remote = Remote { dir: dir.path().into(), info: &MODELS[0], engine: Mutex::new(RemoteEngine::Worker(worker)), questions: Default::default() };
+        let texts: Vec<String> = (0..20).map(|i| "a".repeat(700 + i)).collect();
+        std::thread::scope(|scope| {
+            let indexing = scope.spawn(|| {
+                let vectors = remote.embed(&texts, false).unwrap();
+                (std::time::Instant::now(), vectors)
+            });
+            std::thread::sleep(Duration::from_millis(250));
+            assert_eq!(remote.embed(&["question".into()], true).unwrap(), [[8.0]]);
+            let answered = std::time::Instant::now();
+            let (indexed, vectors) = indexing.join().unwrap();
+            assert!(indexed > answered + Duration::from_millis(500), "la question a attendu l’indexation");
+            assert_eq!(vectors, (0..20).map(|i| vec![(700 + i) as f32]).collect::<Vec<_>>());
+        });
+    }
+
+    /// Le vrai modèle, pour les bancs (`ALFRED_E5_DIR`, et `ALFRED_EMBED_MODEL` si ce n’est pas bge-m3).
+    #[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
+    pub(crate) fn real_model() -> Option<Box<dyn Embedder>> {
+        let dir = std::env::var_os("ALFRED_E5_DIR")?;
+        Some(Box::new(Ggml::load(Path::new(&dir), tested_model(), false).unwrap()))
+    }
+
+    /// Banc de pertinence (`docs/bancs/recherche.json`, données inventées) : part des questions dont le bon document est
+    /// premier, dans les 3 et dans les 10 premiers. Ne descend pas sous la mesure du 2026-12-23 (75, 87, 94).
+    /// `ALFRED_E5_DIR=… cargo test --lib banc_ -- --ignored --nocapture`.
+    #[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
+    #[test]
+    #[ignore]
+    fn banc_de_la_recherche_par_le_sens() {
+        let Some(model) = real_model() else { return };
+        let bench: Value = serde_json::from_str(include_str!("../../docs/bancs/recherche.json")).unwrap();
+        let documents: Vec<(&String, String)> = bench["documents"].as_object().unwrap().iter().map(|(id, text)| (id, text.as_str().unwrap().to_string())).collect();
+        let vectors = model.embed(&documents.iter().map(|(_, text)| text.clone()).collect::<Vec<_>>(), false).unwrap();
+        let (mut found, mut asked) = ([0; 3], 0);
+        for question in bench["questions"].as_array().unwrap() {
+            let expected: Vec<&str> = question["attendu"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+            if expected.is_empty() {
+                continue;
+            }
+            asked += 1;
+            let query = &model.embed(&[question["question"].as_str().unwrap().to_string()], true).unwrap()[0];
+            let mut ranked: Vec<(f32, &str)> = vectors.iter().zip(&documents).map(|(vector, (id, _))| (similarity(&to_blob(vector), query), id.as_str())).collect();
+            ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let rank = ranked.iter().position(|(_, id)| expected.contains(id)).unwrap();
+            for (slot, limit) in found.iter_mut().zip([1, 3, 10]) {
+                *slot += usize::from(rank < limit);
+            }
+        }
+        let shares = found.map(|count| (100.0 * count as f64 / asked as f64).round());
+        println!("recherche par le sens, {} : premier {} %, 3 premiers {} %, 10 premiers {} %", model.model(), shares[0], shares[1], shares[2]);
+        assert!(shares[0] >= 74.0 && shares[1] >= 86.0 && shares[2] >= 93.0, "{shares:?}");
+    }
 
     /// Vecteurs de test : un sac de mots haché, assez pour vérifier que la ligne qui partage les mots de la question
     /// sort la première.

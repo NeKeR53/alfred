@@ -15,8 +15,10 @@ vi.hoisted(() => {
 
 import { invoke, onNativeEvent } from "../../lib/native";
 import type { Commit, Snapshot } from "../../lib/types";
+import { useAppearanceStore } from "../../shell/appearance";
 import { useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
+import { useThemesRubric } from "../settings/rubrics";
 import { type Grant, useAppearanceSections, useHistoryRubric, useSpacesRubric } from "./SpaceSettings";
 import { pressRowAction, renderSections } from "./sections.test-helper";
 
@@ -338,4 +340,22 @@ it("supprimer l’espace ouvert passe sur le plus récent des autres encore pré
   expect(lastCall("space.close")).toEqual({});
   expect(useShell.getState().recentSpaces).toEqual([]);
   expect(lastCall("spaces.trash")).toBeUndefined();
+});
+
+it("un historique vide le dit d’une phrase", async () => {
+  history = [];
+  renderHistory();
+  expect(await screen.findByText("Aucun changement pour l’instant.")).toBeInTheDocument();
+});
+
+it("sans thème personnel, la rubrique le dit d’une phrase", () => {
+  useAppearanceStore.setState({ userThemes: [], themesError: undefined });
+  const empty = renderSections(useThemesRubric, "Thèmes personnels");
+  expect(screen.getByText("Aucun thème personnel pour l’instant.")).toBeInTheDocument();
+  empty.unmount();
+
+  useAppearanceStore.setState({ userThemes: undefined, themesError: "Dossier illisible" });
+  renderSections(useThemesRubric, "Thèmes personnels");
+  expect(screen.getByText("Dossier illisible")).toBeInTheDocument();
+  expect(screen.queryByText("Aucun thème personnel pour l’instant.")).toBeNull();
 });

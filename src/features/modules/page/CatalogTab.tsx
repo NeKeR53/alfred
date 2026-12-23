@@ -397,7 +397,8 @@ export function useCatalogSections(): SettingsSection[] {
     onPress: () => synchronize(kind),
   });
 
-  // Les fenêtres vont avec la rubrique ; rien n’est monté tant qu’aucun marketplace n’est ouvert.
+  // Les fenêtres vont dans leur propre section, à la fin : les ouvrir ne change rien aux listes, ni à leur état vide.
+  // Rien n’est monté tant qu’aucune n’est ouverte.
   const windows = (
     <>
       {chosen ? (
@@ -425,15 +426,12 @@ export function useCatalogSections(): SettingsSection[] {
       ],
       isLoading: moduleRows === undefined && listFailure === undefined,
       emptyMessage: m.noModuleMarket,
-      content: (
-        <>
-          {moduleRows === undefined && listFailure !== undefined
-            ? failure(listFailure, () => void useModules.getState().reload())
-            : null}
-          {moduleRows?.length ? <MarketTable label={m.modulesTitle} rows={moduleRows} /> : null}
-          {windows}
-        </>
-      ),
+      content:
+        moduleRows === undefined && listFailure !== undefined ? (
+          failure(listFailure, () => void useModules.getState().reload())
+        ) : moduleRows?.length ? (
+          <MarketTable label={m.modulesTitle} rows={moduleRows} />
+        ) : undefined,
     },
     {
       id: "skills",
@@ -452,5 +450,6 @@ export function useCatalogSections(): SettingsSection[] {
           <MarketTable label={m.skillsTitle} rows={skillRows} />
         ) : undefined,
     },
+    ...(chosen || adding ? [{ id: "windows", content: windows }] : []),
   ];
 }

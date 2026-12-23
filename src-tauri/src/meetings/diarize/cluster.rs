@@ -60,8 +60,10 @@ pub const FRAME_CENTER: f64 = 991.0 / 2.0 / 16_000.0;
 /// Deux groupes dont les voix ont une similarité cosinus moyenne au-dessus de `1 - threshold` sont le même locuteur.
 /// Calibré sur des voix de synthèse et des enregistrements réels (voir les tests de `mod.rs`).
 pub const DISTANCE_THRESHOLD: f32 = 0.55;
-/// Un groupe qui parle moins longtemps (en secondes de parole seule) est rattaché au locuteur le plus proche.
-pub const MIN_SPEECH: f32 = 4.0;
+/// Un groupe qui parle moins longtemps (en secondes réelles de parole seule, [`real_speech`]) est rattaché au locuteur
+/// le plus proche. Mesuré sur 15 extraits de réunions françaises (SUMM-RE) : en dessous, des voix fantômes restent ;
+/// une personne qui dit 3 s en tout garde sa voix.
+pub const MIN_SPEECH: f32 = 2.5;
 /// Après le regroupement, deux groupes dont les empreintes moyennes ont au moins cette similarité cosinus sont la même
 /// voix : ils fusionnent. Le regroupement en liaison moyenne laisse parfois une même voix en plusieurs groupes quand
 /// elle change de ton, de micro ou passe par l’écho des haut-parleurs ; leurs moyennes, elles, restent très proches.
@@ -86,6 +88,40 @@ pub const ECHO_DELAY: f64 = 0.3;
 /// calcul que pour le vote de [`turns`].
 fn frame_at(window_start: f64, i: usize) -> i64 {
     ((window_start + FRAME_CENTER + i as f64 * FRAME_STEP) / FRAME_STEP) as i64
+}
+
+/// Les secondes réelles de parole seule de chaque fenêtre-locuteur. Les fenêtres se recouvrent (10 s, toutes les 2 s) :
+/// une même seconde y est vue jusqu’à 5 fois. Chaque image compte donc pour sa part, 1 / nombre de fenêtres qui la
+/// couvrent ; les bords du son, vus par moins de fenêtres, gardent leur vraie durée.
+pub fn real_speech(locals: &[Local]) -> Vec<f32> {
+    let mut windows: Vec<(i64, i64)> =
+        locals.iter().map(|l| (frame_at(l.window_start, 0).max(0), frame_at(l.window_start, l.active.len()).max(0))).collect();
+    windows.sort_unstable();
+    windows.dedup();
+    let end = windows.iter().map(|w| w.1).max().unwrap_or(0) as usize;
+    let mut change = vec![0i32; end + 1];
+    for (from, to) in windows {
+        change[from as usize] += 1;
+        change[to as usize] -= 1;
+    }
+    let mut open = 0;
+    let seen: Vec<i32> = change
+        .iter()
+        .map(|c| {
+            open += c;
+            open.max(1)
+        })
+        .collect();
+    let share = |local: &Local| {
+        let (mut sum, mut count) = (0f32, 0usize);
+        for (i, _) in local.active.iter().enumerate().filter(|(_, active)| **active) {
+            let frame = frame_at(local.window_start, i).clamp(0, end as i64) as usize;
+            sum += 1.0 / seen[frame] as f32;
+            count += 1;
+        }
+        if count == 0 { 1.0 } else { sum / count as f32 }
+    };
+    locals.iter().map(|local| local.exclusive * share(local)).collect()
 }
 
 /// Retire l’écho des voix du micro : une fenêtre-locuteur du micro qui parle surtout pendant la parole du son du
@@ -682,7 +718,8 @@ impl Tracker {
             return Diarization { turns: Vec::new(), embeddings: self.centroids.clone() };
         }
         let embeddings: Vec<Vec<f32>> = with.iter().map(|&i| self.locals[i].embedding.clone().unwrap_or_default()).collect();
-        let speech: Vec<f32> = with.iter().map(|&i| self.locals[i].exclusive).collect();
+        let real = real_speech(&self.locals);
+        let speech: Vec<f32> = with.iter().map(|&i| real[i]).collect();
         let sources: Vec<Source> = with.iter().map(|&i| self.locals[i].source).collect();
         let (groups, before) = if embeddings.len() <= MAX_RECLUSTER || self.centroids.is_empty() {
             regroup(&embeddings, &speech, &sources, self.max_groups)
@@ -879,6 +916,37 @@ mod tests {
         let mut labels = vec![0, 0, 1, 2];
         absorb_small(&mut labels, &embeddings, &[5.0, 5.0, 6.0, 1.0], &[], MIN_SPEECH);
         assert_eq!(labels, vec![0, 0, 1, 0]);
+    }
+
+    /// Une voix fantôme de 1 s, vue par cinq fenêtres, ne compte plus pour 5 s ; une personne qui dit 3 s reste, même au
+    /// tout début du son, que peu de fenêtres couvrent.
+    #[test]
+    fn overlapping_windows_do_not_multiply_the_speech_of_a_voice() {
+        let frames = (10.0 / FRAME_STEP) as usize;
+        let mut locals = Vec::new();
+        let mut say = |from: f64, to: f64, embedding: [f32; 3]| {
+            for start in (0..=10).map(|i| f64::from(i) * 2.0) {
+                let active: Vec<bool> = (0..frames).map(|i| (from..to).contains(&(start + i as f64 * FRAME_STEP))).collect();
+                let exclusive = active.iter().filter(|a| **a).count() as f32 * FRAME_STEP as f32;
+                if exclusive >= 0.9 {
+                    locals.push(Local { window_start: start, active, exclusive, embedding: Some(embedding.to_vec()), source: Source::Unknown });
+                }
+            }
+        };
+        say(0.0, 3.0, [0.0, 1.0, 0.0]);
+        say(4.0, 14.0, [1.0, 0.0, 0.0]);
+        say(14.5, 15.5, [0.3, 0.0, 1.0]);
+        say(16.0, 30.0, [1.0, 0.0, 0.0]);
+        let total = |voice: usize| -> f32 {
+            real_speech(&locals).iter().zip(&locals).filter(|(_, l)| l.embedding.as_ref().unwrap()[voice] == 1.0).map(|(s, _)| s).sum()
+        };
+        assert!((total(1) - 3.0).abs() < 0.6, "{}", total(1));
+        assert!((total(2) - 1.0).abs() < 0.3, "{}", total(2));
+        let embeddings: Vec<Vec<f32>> = locals.iter().map(|l| l.embedding.clone().unwrap()).collect();
+        let raw: Vec<f32> = locals.iter().map(|l| l.exclusive).collect();
+        let voices = |speech: &[f32]| regroup(&embeddings, speech, &[], None).0.into_iter().max().unwrap() + 1;
+        assert_eq!(voices(&raw), 3, "comptée plusieurs fois, la voix fantôme restait");
+        assert_eq!(voices(&real_speech(&locals)), 2);
     }
 
     #[test]

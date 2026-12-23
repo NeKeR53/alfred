@@ -9,9 +9,10 @@ use serde_json::Value;
 use crate::error::AppResult;
 
 /// Ouvre la base du poste. Un fichier abîmé (arrêt brutal du poste, copie interrompue) n’empêche plus Alfred de
-/// s’ouvrir : il est mis de côté, jamais effacé, et une base neuve prend sa place. Rend alors où il est gardé. Une autre
-/// panne (disque plein, base verrouillée, droits) ne dit rien du fichier : il reste en place et l’erreur remonte.
-pub fn open(path: &Path) -> AppResult<(Connection, Option<PathBuf>)> {
+/// s’ouvrir : il est mis de côté, jamais effacé, et la dernière copie saine (`app_backups`) prend sa place, ou une base
+/// neuve. Une autre panne (disque plein, base verrouillée, droits) ne dit rien du fichier : il reste en place et l’erreur
+/// remonte.
+pub fn open(path: &Path) -> AppResult<(Connection, Option<Damaged>)> {
     let failure = match ready(path) {
         Ok(db) => return Ok((db, None)),
         Err(error) => error,
@@ -20,7 +21,16 @@ pub fn open(path: &Path) -> AppResult<(Connection, Option<PathBuf>)> {
         return Err(failure);
     }
     let kept = set_aside(path)?;
-    Ok((ready(path)?, Some(kept)))
+    let restored = crate::app_backups::restore(path);
+    Ok((ready(path)?, Some(Damaged { kept, restored })))
+}
+
+/// Une base abîmée, remplacée à l’ouverture.
+pub struct Damaged {
+    /// Où elle est gardée.
+    pub kept: PathBuf,
+    /// Date de la copie qui la remplace ; `None` : une base neuve.
+    pub restored: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 /// Base ouverte, à jour, et dont les réglages se lisent.
@@ -455,13 +465,13 @@ mod tests {
             damage(&path);
             let before = std::fs::read(&path).unwrap();
             let state = crate::state::AppState::new(dir.path()).unwrap();
-            let kept = state.damaged_db.clone().expect("l’utilisateur sera prévenu");
+            let kept = state.damaged_db.as_ref().expect("l’utilisateur sera prévenu").kept.clone();
             assert_eq!(std::fs::read(kept).unwrap(), before, "le fichier abîmé est gardé tel quel");
             set_setting(&state.app_db.lock().unwrap(), "essai", &serde_json::json!(1)).unwrap();
             drop(state);
             // Au lancement suivant : la base neuve, sans rien mettre de côté.
             let (db, damaged) = open(&path).unwrap();
-            assert_eq!(damaged, None);
+            assert!(damaged.is_none());
             assert_eq!(get_setting(&db, "essai").unwrap(), Some(serde_json::json!(1)));
             assert_eq!(kept_ones(dir.path()), 1);
         }

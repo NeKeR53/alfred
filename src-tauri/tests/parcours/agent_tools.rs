@@ -336,3 +336,31 @@ async fn un_passage_transmet_une_demande_a_alfred_qui_la_confie_dans_les_trois_h
         assert!(!after.to_string().contains(&passage), "{provider} : {after}");
     }
 }
+
+/// Une requête sans fin : quand le harnais abandonne la commande, la requête s’arrête. Elle gardait sinon la base de
+/// l’espace verrouillée (toute écriture échouait) et un cœur du processeur, jusqu’à la fermeture d’Alfred.
+#[tokio::test(flavor = "multi_thread")]
+async fn une_requete_sans_fin_abandonnee_rend_la_base() {
+    let desk = Desk::open("Cuisine").await;
+    let target = json!({ "kind": "menu", "label": "Courses" });
+    desk.invoke("space.placePage", json!({ "title": "Liste", "target": target })).await;
+    desk.write("modules/courses/migrations/0001_articles.sql", "CREATE TABLE courses_articles (id INTEGER PRIMARY KEY, nom TEXT);\n");
+    desk.invoke("db.applyMigrations", json!({})).await;
+
+    let agent = Agent::new(&desk, "conversation-1");
+    let endless = "INSERT INTO courses_articles (nom) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT 'x' FROM n WHERE i < 0";
+    let argv = json!({ "argv": ["db_query", "--json", json!({ "module": "courses", "sql": endless }).to_string()] });
+    let abandoned = agent
+        .http
+        .post(desk.url("/sdk/agent.cli"))
+        .bearer_auth(&agent.token)
+        .json(&argv)
+        .timeout(std::time::Duration::from_secs(1))
+        .send()
+        .await;
+    assert!(abandoned.is_err_and(|error| error.is_timeout()), "la requête ne se termine pas d’elle-même");
+
+    let page = Frame::page(&desk, "courses/liste");
+    let written = page.execute("INSERT INTO courses_articles (nom) VALUES ('Pain')", json!([])).await;
+    assert_eq!(written.map(|answer| answer["changes"].clone()), Ok(json!(1)), "la base est rendue");
+}
