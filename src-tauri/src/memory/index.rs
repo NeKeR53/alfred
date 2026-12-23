@@ -756,4 +756,62 @@ mod tests {
         assert_eq!(date_of("syntheses/jours/2026-12-08.md", &BTreeMap::new()), "2026-12-08");
         assert_eq!(date_of("personnes/marie.md", &BTreeMap::new()), "");
     }
+
+    /// Banc de la mémoire (`docs/bancs/memoire.json`, données inventées) : le bon souvenir arrive-t-il, par genre de
+    /// question ? `ALFRED_E5_DIR=… cargo test --lib banc_ -- --ignored --nocapture`.
+    #[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
+    #[test]
+    #[ignore]
+    fn banc_de_la_memoire() {
+        let Some(model) = crate::module_semantic::tests::real_model() else { return };
+        let bench: Value = serde_json::from_str(include_str!("../../../docs/bancs/memoire.json")).unwrap();
+        let documents: Value = serde_json::from_str(include_str!("../../../docs/bancs/recherche.json")).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path();
+        let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
+        let write = |id: &str, note: &Value| {
+            let date = text(&note["date"]);
+            let people = note["personnes"].as_array().into_iter().flatten().map(text).collect();
+            let body = text(&note["texte"]);
+            let head = files::front_matter(&[
+                ("type", Field::Text(text(&note["type"]))),
+                ("titre", Field::Text(files::shorten(&body, 60))),
+                ("date", Field::Text(date.clone())),
+                ("module", Field::Text(text(&note["module"]))),
+                ("personnes", Field::List(people)),
+                ("projet", Field::Text(text(&note["projet"]))),
+            ]);
+            files::write_atomic(&folder.join(format!("evenements/{}/{}/{}/{id}.md", &date[..4], &date[5..7], &date[8..10])), &format!("{head}{body}\n")).unwrap();
+        };
+        for note in bench["notes"].as_array().unwrap() {
+            write(note["id"].as_str().unwrap(), note);
+        }
+        for (id, body) in documents["documents"].as_object().unwrap() {
+            write(id, &serde_json::json!({ "date": "2026-05-19", "texte": body, "type": "note", "module": "mes-fichiers" }));
+        }
+        let started = std::time::Instant::now();
+        let report = update(folder, Some(model.as_ref())).unwrap();
+        println!("index : {} notes, {} passages, {:?}", report.files, report.embedded, started.elapsed());
+        for (name, embedder) in [("mots et sens", Some(model.as_ref())), ("mots seuls", None)] {
+            let mut found: BTreeMap<String, [usize; 4]> = BTreeMap::new();
+            let mut spent = std::time::Duration::ZERO;
+            for question in bench["questions"].as_array().unwrap() {
+                let expected: Vec<String> = question["attendu"].as_array().unwrap().iter().map(|id| format!("/{}.md", text(id))).collect();
+                let filters: Filters = serde_json::from_value(question["filtres"].clone()).unwrap();
+                let started = std::time::Instant::now();
+                let answer = search(folder, question["question"].as_str().unwrap(), &filters, 20, embedder).unwrap();
+                spent += started.elapsed();
+                let rank = answer["hits"].as_array().unwrap().iter().position(|hit| expected.iter().any(|id| hit["path"].as_str().unwrap().ends_with(id.as_str()))).unwrap_or(99);
+                let row = found.entry(text(&question["genre"])).or_default();
+                for (slot, limit) in row.iter_mut().zip([1, 3, 20]) {
+                    *slot += usize::from(rank < limit);
+                }
+                row[3] += 1;
+            }
+            for (kind, [first, three, twenty, asked]) in &found {
+                println!("{name}, {kind} : premier {first}, 3 premiers {three}, 20 premiers {twenty}, sur {asked}");
+            }
+            println!("{name} : {:?} par question", spent / bench["questions"].as_array().unwrap().len() as u32);
+        }
+    }
 }

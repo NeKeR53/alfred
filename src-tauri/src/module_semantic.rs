@@ -1107,7 +1107,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::space::ModuleManifest;
     use crate::space_db::{apply_migrations, run};
@@ -1158,6 +1158,44 @@ for line in sys.stdin:
             assert!(indexed > answered + Duration::from_millis(500), "la question a attendu l’indexation");
             assert_eq!(vectors, (0..20).map(|i| vec![(700 + i) as f32]).collect::<Vec<_>>());
         });
+    }
+
+    /// Le vrai modèle, pour les bancs (`ALFRED_E5_DIR`, et `ALFRED_EMBED_MODEL` si ce n’est pas bge-m3).
+    #[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
+    pub(crate) fn real_model() -> Option<Box<dyn Embedder>> {
+        let dir = std::env::var_os("ALFRED_E5_DIR")?;
+        Some(Box::new(Ggml::load(Path::new(&dir), tested_model(), false).unwrap()))
+    }
+
+    /// Banc de pertinence (`docs/bancs/recherche.json`, données inventées) : part des questions dont le bon document est
+    /// premier, dans les 3 et dans les 10 premiers. Ne descend pas sous la mesure du 2026-12-23 (75, 87, 94).
+    /// `ALFRED_E5_DIR=… cargo test --lib banc_ -- --ignored --nocapture`.
+    #[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
+    #[test]
+    #[ignore]
+    fn banc_de_la_recherche_par_le_sens() {
+        let Some(model) = real_model() else { return };
+        let bench: Value = serde_json::from_str(include_str!("../../docs/bancs/recherche.json")).unwrap();
+        let documents: Vec<(&String, String)> = bench["documents"].as_object().unwrap().iter().map(|(id, text)| (id, text.as_str().unwrap().to_string())).collect();
+        let vectors = model.embed(&documents.iter().map(|(_, text)| text.clone()).collect::<Vec<_>>(), false).unwrap();
+        let (mut found, mut asked) = ([0; 3], 0);
+        for question in bench["questions"].as_array().unwrap() {
+            let expected: Vec<&str> = question["attendu"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+            if expected.is_empty() {
+                continue;
+            }
+            asked += 1;
+            let query = &model.embed(&[question["question"].as_str().unwrap().to_string()], true).unwrap()[0];
+            let mut ranked: Vec<(f32, &str)> = vectors.iter().zip(&documents).map(|(vector, (id, _))| (similarity(&to_blob(vector), query), id.as_str())).collect();
+            ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let rank = ranked.iter().position(|(_, id)| expected.contains(id)).unwrap();
+            for (slot, limit) in found.iter_mut().zip([1, 3, 10]) {
+                *slot += usize::from(rank < limit);
+            }
+        }
+        let shares = found.map(|count| (100.0 * count as f64 / asked as f64).round());
+        println!("recherche par le sens, {} : premier {} %, 3 premiers {} %, 10 premiers {} %", model.model(), shares[0], shares[1], shares[2]);
+        assert!(shares[0] >= 74.0 && shares[1] >= 86.0 && shares[2] >= 93.0, "{shares:?}");
     }
 
     /// Vecteurs de test : un sac de mots haché, assez pour vérifier que la ligne qui partage les mots de la question

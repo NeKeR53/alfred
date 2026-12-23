@@ -1,0 +1,1996 @@
+{
+ "note": "Données inventées. Les documents de recherche.json sont ajoutés comme notes du 2026-05-19. « perime » : un fait récent contredit un ancien.",
+ "notes": [
+  {
+   "id": "resp-fact-1",
+   "date": "2026-03-02",
+   "texte": "Le responsable de la facturation est Ghislain Aubry.",
+   "personnes": [
+    "Ghislain Aubry"
+   ],
+   "projet": "Portail",
+   "module": "agent",
+   "type": "note"
+  },
+  {
+   "id": "resp-fact-2",
+   "date": "2026-11-04",
+   "texte": "Maëlys Tanguy est maintenant responsable de la facturation.",
+   "personnes": [
+    "Maëlys Tanguy"
+   ],
+   "projet": "Portail",
+   "module": "agent",
+   "type": "note"
+  },
+  {
+   "id": "mes-1",
+   "date": "2026-04-10",
+   "texte": "Mise en service du portail prévue le 17 novembre.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "agent",
+   "type": "note"
+  },
+  {
+   "id": "mes-2",
+   "date": "2026-10-21",
+   "texte": "La mise en service du portail est reportée au 12 janvier.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "agent",
+   "type": "note"
+  },
+  {
+   "id": "prefer-1",
+   "date": "2026-02-01",
+   "texte": "Alexis préfère les comptes rendus en tableau.",
+   "personnes": [],
+   "projet": "",
+   "module": "agent",
+   "type": "note"
+  },
+  {
+   "id": "prefer-2",
+   "date": "2026-09-15",
+   "texte": "Alexis préfère désormais les comptes rendus en phrases courtes, sans tableau.",
+   "personnes": [],
+   "projet": "",
+   "module": "agent",
+   "type": "note"
+  },
+  {
+   "id": "tel-1",
+   "date": "2026-01-12",
+   "texte": "Le numéro de Siobhan est le poste 4410.",
+   "personnes": [
+    "Siobhan Marzouki"
+   ],
+   "projet": "",
+   "module": "agent",
+   "type": "note"
+  },
+  {
+   "id": "tel-2",
+   "date": "2026-08-20",
+   "texte": "Siobhan a changé de poste : appeler le 5127.",
+   "personnes": [
+    "Siobhan Marzouki"
+   ],
+   "projet": "",
+   "module": "agent",
+   "type": "note"
+  },
+  {
+   "id": "base-1",
+   "date": "2026-01-20",
+   "texte": "La base de données du portail est MySQL 8.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "agent",
+   "type": "note"
+  },
+  {
+   "id": "base-2",
+   "date": "2026-06-03",
+   "texte": "Le portail est passé de MySQL à PostgreSQL 16.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "agent",
+   "type": "note"
+  },
+  {
+   "id": "budget-1",
+   "date": "2026-05-05",
+   "texte": "Budget du portail : 440 000 €.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "agent",
+   "type": "note"
+  },
+  {
+   "id": "budget-2",
+   "date": "2026-10-02",
+   "texte": "Budget du portail ramené à 410 000 €.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "agent",
+   "type": "note"
+  },
+  {
+   "id": "pref-mail",
+   "date": "2026-03-08",
+   "texte": "Alexis veut des courriels de trois phrases, sans formule longue à la fin.",
+   "personnes": [],
+   "projet": "",
+   "module": "agent",
+   "type": "note"
+  },
+  {
+   "id": "pref-matin",
+   "date": "2026-04-22",
+   "texte": "Ne jamais poser de réunion avant 9 h 30 pour Alexis.",
+   "personnes": [],
+   "projet": "",
+   "module": "agent",
+   "type": "note"
+  },
+  {
+   "id": "pref-cafe",
+   "date": "2026-05-11",
+   "texte": "Alexis prend un café sans sucre en réunion chez le client.",
+   "personnes": [],
+   "projet": "",
+   "module": "agent",
+   "type": "note"
+  },
+  {
+   "id": "pref-langue",
+   "date": "2026-02-14",
+   "texte": "Les messages pour l’équipe de Porto s’écrivent en anglais simple.",
+   "personnes": [],
+   "projet": "",
+   "module": "agent",
+   "type": "note"
+  },
+  {
+   "id": "pers-0",
+   "date": "2026-10-28",
+   "texte": "Nadège chiffre l’export par agence demandé par Orvalis.",
+   "personnes": [
+    "Nadège Kerouédan"
+   ],
+   "projet": "",
+   "module": "agent",
+   "type": "note"
+  },
+  {
+   "id": "pers-1",
+   "date": "2026-11-06",
+   "texte": "Nadège revient de congé le lundi 16.",
+   "personnes": [
+    "Nadège Kerouédan"
+   ],
+   "projet": "",
+   "module": "agent",
+   "type": "note"
+  },
+  {
+   "id": "pers-2",
+   "date": "2026-11-02",
+   "texte": "Yannick prépare la bascule du serveur de nuit.",
+   "personnes": [
+    "Yannick Le Bihan"
+   ],
+   "projet": "",
+   "module": "agent",
+   "type": "note"
+  },
+  {
+   "id": "pers-3",
+   "date": "2026-07-13",
+   "texte": "Yannick demande une clé USB chiffrée pour les sauvegardes.",
+   "personnes": [
+    "Yannick Le Bihan"
+   ],
+   "projet": "",
+   "module": "agent",
+   "type": "note"
+  },
+  {
+   "id": "pers-4",
+   "date": "2026-11-20",
+   "texte": "Solenn arrive dans l’équipe le 1er février, son tuteur est Yannick.",
+   "personnes": [
+    "Solenn Prigent"
+   ],
+   "projet": "",
+   "module": "agent",
+   "type": "note"
+  },
+  {
+   "id": "pers-5",
+   "date": "2026-06-18",
+   "texte": "Oussama signe les versions et garde la clé dans un coffre.",
+   "personnes": [
+    "Oussama Benhaddou"
+   ],
+   "projet": "",
+   "module": "agent",
+   "type": "note"
+  },
+  {
+   "id": "suivi-0",
+   "date": "2026-01-01",
+   "texte": "Point de suivi numéro 1 sur la recette du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-1",
+   "date": "2026-02-02",
+   "texte": "Point de suivi numéro 2 sur l’avancement du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-2",
+   "date": "2026-03-03",
+   "texte": "Point de suivi numéro 3 sur les tests du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-3",
+   "date": "2026-04-04",
+   "texte": "Point de suivi numéro 4 sur les anomalies du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-4",
+   "date": "2026-05-05",
+   "texte": "Point de suivi numéro 5 sur la charge du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-5",
+   "date": "2026-06-06",
+   "texte": "Point de suivi numéro 6 sur la recette du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-6",
+   "date": "2026-07-07",
+   "texte": "Point de suivi numéro 7 sur l’avancement du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-7",
+   "date": "2026-08-08",
+   "texte": "Point de suivi numéro 8 sur les tests du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-8",
+   "date": "2026-09-09",
+   "texte": "Point de suivi numéro 9 sur les anomalies du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-9",
+   "date": "2026-01-10",
+   "texte": "Point de suivi numéro 10 sur la charge du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-10",
+   "date": "2026-02-11",
+   "texte": "Point de suivi numéro 11 sur la recette du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-11",
+   "date": "2026-03-12",
+   "texte": "Point de suivi numéro 12 sur l’avancement du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-12",
+   "date": "2026-04-13",
+   "texte": "Point de suivi numéro 13 sur les tests du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-13",
+   "date": "2026-05-14",
+   "texte": "Point de suivi numéro 14 sur les anomalies du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-14",
+   "date": "2026-06-15",
+   "texte": "Point de suivi numéro 15 sur la charge du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-15",
+   "date": "2026-07-16",
+   "texte": "Point de suivi numéro 16 sur la recette du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-16",
+   "date": "2026-08-17",
+   "texte": "Point de suivi numéro 17 sur l’avancement du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-17",
+   "date": "2026-09-18",
+   "texte": "Point de suivi numéro 18 sur les tests du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-18",
+   "date": "2026-01-19",
+   "texte": "Point de suivi numéro 19 sur les anomalies du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-19",
+   "date": "2026-02-20",
+   "texte": "Point de suivi numéro 20 sur la charge du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-20",
+   "date": "2026-03-21",
+   "texte": "Point de suivi numéro 21 sur la recette du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-21",
+   "date": "2026-04-22",
+   "texte": "Point de suivi numéro 22 sur l’avancement du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-22",
+   "date": "2026-05-23",
+   "texte": "Point de suivi numéro 23 sur les tests du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-23",
+   "date": "2026-06-24",
+   "texte": "Point de suivi numéro 24 sur les anomalies du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-24",
+   "date": "2026-07-25",
+   "texte": "Point de suivi numéro 25 sur la charge du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-25",
+   "date": "2026-08-26",
+   "texte": "Point de suivi numéro 26 sur la recette du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-26",
+   "date": "2026-09-27",
+   "texte": "Point de suivi numéro 27 sur l’avancement du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-27",
+   "date": "2026-01-28",
+   "texte": "Point de suivi numéro 28 sur les tests du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-28",
+   "date": "2026-02-01",
+   "texte": "Point de suivi numéro 29 sur les anomalies du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-29",
+   "date": "2026-03-02",
+   "texte": "Point de suivi numéro 30 sur la charge du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-30",
+   "date": "2026-04-03",
+   "texte": "Point de suivi numéro 31 sur la recette du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-31",
+   "date": "2026-05-04",
+   "texte": "Point de suivi numéro 32 sur l’avancement du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-32",
+   "date": "2026-06-05",
+   "texte": "Point de suivi numéro 33 sur les tests du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-33",
+   "date": "2026-07-06",
+   "texte": "Point de suivi numéro 34 sur les anomalies du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-34",
+   "date": "2026-08-07",
+   "texte": "Point de suivi numéro 35 sur la charge du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-35",
+   "date": "2026-09-08",
+   "texte": "Point de suivi numéro 36 sur la recette du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-36",
+   "date": "2026-01-09",
+   "texte": "Point de suivi numéro 37 sur l’avancement du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-37",
+   "date": "2026-02-10",
+   "texte": "Point de suivi numéro 38 sur les tests du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-38",
+   "date": "2026-03-11",
+   "texte": "Point de suivi numéro 39 sur les anomalies du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-39",
+   "date": "2026-04-12",
+   "texte": "Point de suivi numéro 40 sur la charge du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-40",
+   "date": "2026-05-13",
+   "texte": "Point de suivi numéro 41 sur la recette du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-41",
+   "date": "2026-06-14",
+   "texte": "Point de suivi numéro 42 sur l’avancement du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-42",
+   "date": "2026-07-15",
+   "texte": "Point de suivi numéro 43 sur les tests du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-43",
+   "date": "2026-08-16",
+   "texte": "Point de suivi numéro 44 sur les anomalies du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-44",
+   "date": "2026-09-17",
+   "texte": "Point de suivi numéro 45 sur la charge du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-45",
+   "date": "2026-01-18",
+   "texte": "Point de suivi numéro 46 sur la recette du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-46",
+   "date": "2026-02-19",
+   "texte": "Point de suivi numéro 47 sur l’avancement du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-47",
+   "date": "2026-03-20",
+   "texte": "Point de suivi numéro 48 sur les tests du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-48",
+   "date": "2026-04-21",
+   "texte": "Point de suivi numéro 49 sur les anomalies du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-49",
+   "date": "2026-05-22",
+   "texte": "Point de suivi numéro 50 sur la charge du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-50",
+   "date": "2026-06-23",
+   "texte": "Point de suivi numéro 51 sur la recette du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-51",
+   "date": "2026-07-24",
+   "texte": "Point de suivi numéro 52 sur l’avancement du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-52",
+   "date": "2026-08-25",
+   "texte": "Point de suivi numéro 53 sur les tests du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-53",
+   "date": "2026-09-26",
+   "texte": "Point de suivi numéro 54 sur les anomalies du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-54",
+   "date": "2026-01-27",
+   "texte": "Point de suivi numéro 55 sur la charge du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-55",
+   "date": "2026-02-28",
+   "texte": "Point de suivi numéro 56 sur la recette du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-56",
+   "date": "2026-03-01",
+   "texte": "Point de suivi numéro 57 sur l’avancement du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-57",
+   "date": "2026-04-02",
+   "texte": "Point de suivi numéro 58 sur les tests du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-58",
+   "date": "2026-05-03",
+   "texte": "Point de suivi numéro 59 sur les anomalies du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-59",
+   "date": "2026-06-04",
+   "texte": "Point de suivi numéro 60 sur la charge du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-60",
+   "date": "2026-07-05",
+   "texte": "Point de suivi numéro 61 sur la recette du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-61",
+   "date": "2026-08-06",
+   "texte": "Point de suivi numéro 62 sur l’avancement du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-62",
+   "date": "2026-09-07",
+   "texte": "Point de suivi numéro 63 sur les tests du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-63",
+   "date": "2026-01-08",
+   "texte": "Point de suivi numéro 64 sur les anomalies du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-64",
+   "date": "2026-02-09",
+   "texte": "Point de suivi numéro 65 sur la charge du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-65",
+   "date": "2026-03-10",
+   "texte": "Point de suivi numéro 66 sur la recette du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-66",
+   "date": "2026-04-11",
+   "texte": "Point de suivi numéro 67 sur l’avancement du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-67",
+   "date": "2026-05-12",
+   "texte": "Point de suivi numéro 68 sur les tests du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-68",
+   "date": "2026-06-13",
+   "texte": "Point de suivi numéro 69 sur les anomalies du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-69",
+   "date": "2026-07-14",
+   "texte": "Point de suivi numéro 70 sur la charge du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-70",
+   "date": "2026-08-15",
+   "texte": "Point de suivi numéro 71 sur la recette du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-71",
+   "date": "2026-09-16",
+   "texte": "Point de suivi numéro 72 sur l’avancement du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-72",
+   "date": "2026-01-17",
+   "texte": "Point de suivi numéro 73 sur les tests du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-73",
+   "date": "2026-02-18",
+   "texte": "Point de suivi numéro 74 sur les anomalies du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-74",
+   "date": "2026-03-19",
+   "texte": "Point de suivi numéro 75 sur la charge du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-75",
+   "date": "2026-04-20",
+   "texte": "Point de suivi numéro 76 sur la recette du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-76",
+   "date": "2026-05-21",
+   "texte": "Point de suivi numéro 77 sur l’avancement du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-77",
+   "date": "2026-06-22",
+   "texte": "Point de suivi numéro 78 sur les tests du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-78",
+   "date": "2026-07-23",
+   "texte": "Point de suivi numéro 79 sur les anomalies du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-79",
+   "date": "2026-08-24",
+   "texte": "Point de suivi numéro 80 sur la charge du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-80",
+   "date": "2026-09-25",
+   "texte": "Point de suivi numéro 81 sur la recette du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-81",
+   "date": "2026-01-26",
+   "texte": "Point de suivi numéro 82 sur l’avancement du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-82",
+   "date": "2026-02-27",
+   "texte": "Point de suivi numéro 83 sur les tests du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-83",
+   "date": "2026-03-28",
+   "texte": "Point de suivi numéro 84 sur les anomalies du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-84",
+   "date": "2026-04-01",
+   "texte": "Point de suivi numéro 85 sur la charge du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-85",
+   "date": "2026-05-02",
+   "texte": "Point de suivi numéro 86 sur la recette du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-86",
+   "date": "2026-06-03",
+   "texte": "Point de suivi numéro 87 sur l’avancement du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-87",
+   "date": "2026-07-04",
+   "texte": "Point de suivi numéro 88 sur les tests du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-88",
+   "date": "2026-08-05",
+   "texte": "Point de suivi numéro 89 sur les anomalies du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-89",
+   "date": "2026-09-06",
+   "texte": "Point de suivi numéro 90 sur la charge du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-90",
+   "date": "2026-01-07",
+   "texte": "Point de suivi numéro 91 sur la recette du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-91",
+   "date": "2026-02-08",
+   "texte": "Point de suivi numéro 92 sur l’avancement du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-92",
+   "date": "2026-03-09",
+   "texte": "Point de suivi numéro 93 sur les tests du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-93",
+   "date": "2026-04-10",
+   "texte": "Point de suivi numéro 94 sur les anomalies du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-94",
+   "date": "2026-05-11",
+   "texte": "Point de suivi numéro 95 sur la charge du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-95",
+   "date": "2026-06-12",
+   "texte": "Point de suivi numéro 96 sur la recette du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-96",
+   "date": "2026-07-13",
+   "texte": "Point de suivi numéro 97 sur l’avancement du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-97",
+   "date": "2026-08-14",
+   "texte": "Point de suivi numéro 98 sur les tests du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-98",
+   "date": "2026-09-15",
+   "texte": "Point de suivi numéro 99 sur les anomalies du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-99",
+   "date": "2026-01-16",
+   "texte": "Point de suivi numéro 100 sur la charge du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-100",
+   "date": "2026-02-17",
+   "texte": "Point de suivi numéro 101 sur la recette du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-101",
+   "date": "2026-03-18",
+   "texte": "Point de suivi numéro 102 sur l’avancement du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-102",
+   "date": "2026-04-19",
+   "texte": "Point de suivi numéro 103 sur les tests du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-103",
+   "date": "2026-05-20",
+   "texte": "Point de suivi numéro 104 sur les anomalies du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-104",
+   "date": "2026-06-21",
+   "texte": "Point de suivi numéro 105 sur la charge du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-105",
+   "date": "2026-07-22",
+   "texte": "Point de suivi numéro 106 sur la recette du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-106",
+   "date": "2026-08-23",
+   "texte": "Point de suivi numéro 107 sur l’avancement du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-107",
+   "date": "2026-09-24",
+   "texte": "Point de suivi numéro 108 sur les tests du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-108",
+   "date": "2026-01-25",
+   "texte": "Point de suivi numéro 109 sur les anomalies du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-109",
+   "date": "2026-02-26",
+   "texte": "Point de suivi numéro 110 sur la charge du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-110",
+   "date": "2026-03-27",
+   "texte": "Point de suivi numéro 111 sur la recette du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-111",
+   "date": "2026-04-28",
+   "texte": "Point de suivi numéro 112 sur l’avancement du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-112",
+   "date": "2026-05-01",
+   "texte": "Point de suivi numéro 113 sur les tests du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-113",
+   "date": "2026-06-02",
+   "texte": "Point de suivi numéro 114 sur les anomalies du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-114",
+   "date": "2026-07-03",
+   "texte": "Point de suivi numéro 115 sur la charge du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-115",
+   "date": "2026-08-04",
+   "texte": "Point de suivi numéro 116 sur la recette du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-116",
+   "date": "2026-09-05",
+   "texte": "Point de suivi numéro 117 sur l’avancement du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-117",
+   "date": "2026-01-06",
+   "texte": "Point de suivi numéro 118 sur les tests du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-118",
+   "date": "2026-02-07",
+   "texte": "Point de suivi numéro 119 sur les anomalies du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "suivi-119",
+   "date": "2026-03-08",
+   "texte": "Point de suivi numéro 120 sur la charge du portail : rien à signaler, prochaine étape la semaine suivante.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "taches",
+   "type": "note"
+  },
+  {
+   "id": "mod-0",
+   "date": "2026-05-19",
+   "texte": "Point de suivi du portail reçu par courriel : le client signale une lenteur à l’ouverture.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "courrier",
+   "type": "note"
+  },
+  {
+   "id": "mod-1",
+   "date": "2026-05-19",
+   "texte": "Point de suivi du portail déplacé au jeudi, salle Belle-Île.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "agenda",
+   "type": "note"
+  },
+  {
+   "id": "mod-2",
+   "date": "2026-05-19",
+   "texte": "Point de suivi du portail : on retire le module de statistiques.",
+   "personnes": [],
+   "projet": "Portail",
+   "module": "reunions",
+   "type": "note"
+  }
+ ],
+ "questions": [
+  {
+   "question": "qui s’occupe de la facturation",
+   "attendu": [
+    "resp-fact-2"
+   ],
+   "genre": "perime",
+   "filtres": {}
+  },
+  {
+   "question": "quand le portail sort-il",
+   "attendu": [
+    "mes-2"
+   ],
+   "genre": "perime",
+   "filtres": {}
+  },
+  {
+   "question": "comment présenter un compte rendu à Alexis",
+   "attendu": [
+    "prefer-2"
+   ],
+   "genre": "perime",
+   "filtres": {}
+  },
+  {
+   "question": "numéro de Siobhan",
+   "attendu": [
+    "tel-2"
+   ],
+   "genre": "perime",
+   "filtres": {}
+  },
+  {
+   "question": "quelle base de données utilise le portail",
+   "attendu": [
+    "base-2"
+   ],
+   "genre": "perime",
+   "filtres": {}
+  },
+  {
+   "question": "budget du portail",
+   "attendu": [
+    "budget-2"
+   ],
+   "genre": "perime",
+   "filtres": {}
+  },
+  {
+   "question": "à quelle heure proposer un rendez-vous",
+   "attendu": [
+    "pref-matin"
+   ],
+   "genre": "sens",
+   "filtres": {}
+  },
+  {
+   "question": "quel ton pour un message à envoyer",
+   "attendu": [
+    "pref-mail"
+   ],
+   "genre": "sens",
+   "filtres": {}
+  },
+  {
+   "question": "dans quelle langue écrire à Porto",
+   "attendu": [
+    "pref-langue"
+   ],
+   "genre": "sens",
+   "filtres": {}
+  },
+  {
+   "question": "ce que fait Nadège pour le client",
+   "attendu": [
+    "pers-0"
+   ],
+   "genre": "sens",
+   "filtres": {}
+  },
+  {
+   "question": "retour de vacances de Nadège",
+   "attendu": [
+    "pers-1"
+   ],
+   "genre": "sens",
+   "filtres": {}
+  },
+  {
+   "question": "tuteur de la nouvelle",
+   "attendu": [
+    "pers-4"
+   ],
+   "genre": "sens",
+   "filtres": {}
+  },
+  {
+   "question": "travail en cours",
+   "attendu": [
+    "pers-2"
+   ],
+   "genre": "filtre",
+   "filtres": {
+    "person": "Yannick Le Bihan",
+    "from": "2026-11-01"
+   }
+  },
+  {
+   "question": "sauvegarde",
+   "attendu": [
+    "pers-3"
+   ],
+   "genre": "filtre",
+   "filtres": {
+    "person": "Yannick Le Bihan"
+   }
+  },
+  {
+   "question": "version",
+   "attendu": [
+    "pers-5"
+   ],
+   "genre": "filtre",
+   "filtres": {
+    "person": "Oussama Benhaddou"
+   }
+  },
+  {
+   "question": "point de suivi du portail",
+   "attendu": [
+    "mod-0"
+   ],
+   "genre": "filtre",
+   "filtres": {
+    "module": "courrier"
+   }
+  },
+  {
+   "question": "point de suivi du portail",
+   "attendu": [
+    "mod-1"
+   ],
+   "genre": "filtre",
+   "filtres": {
+    "module": "agenda"
+   }
+  },
+  {
+   "question": "point de suivi du portail",
+   "attendu": [
+    "mod-2"
+   ],
+   "genre": "filtre",
+   "filtres": {
+    "module": "reunions"
+   }
+  },
+  {
+   "question": "combien j’ai payé d’électricité au printemps",
+   "attendu": [
+    "edf-mars"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "facture d’électricité",
+   "attendu": [
+    "edf-mars",
+    "edf-contrat"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "quand passe le chauffagiste",
+   "attendu": [
+    "chaudiere"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "le chauffage ne démarre plus",
+   "attendu": [
+    "chaudiere-panne"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "prix pour réparer le toit",
+   "attendu": [
+    "toiture",
+    "toiture-2"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "quel couvreur est le moins cher",
+   "attendu": [
+    "toiture-2"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "papier d’assurance de la maison",
+   "attendu": [
+    "assurance-hab"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "fuite chez le voisin",
+   "attendu": [
+    "degat-eaux"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "combien coûte la taxe sur la maison",
+   "attendu": [
+    "taxe-fonciere"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "quand refaire le contrôle de la voiture",
+   "attendu": [
+    "ct-voiture"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "on a changé les pneus où et pour combien",
+   "attendu": [
+    "revision-voiture"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "la pièce d’identité de ma fille expire quand",
+   "attendu": [
+    "passeport-lea"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "orthodontiste remboursement",
+   "attendu": [
+    "dentiste-lea"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "sortie en Espagne avec la classe",
+   "attendu": [
+    "ecole-voyage"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "activité sportive de Tim",
+   "attendu": [
+    "tim-judo"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "nourriture pour l’animal malade",
+   "attendu": [
+    "chat"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "où dormir pendant les vacances en Grèce",
+   "attendu": [
+    "vacances-crete"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "taux de mon crédit pour la maison",
+   "attendu": [
+    "pret"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "lunettes remboursées combien",
+   "attendu": [
+    "mutuelle"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "la machine à laver est-elle encore garantie",
+   "attendu": [
+    "lave-linge"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "mot de passe Wi-Fi pour les amis",
+   "attendu": [
+    "wifi"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "comment couper le système antivol de la maison",
+   "attendu": [
+    "alarme"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "dessert ou plat au four de grand-mère",
+   "attendu": [
+    "recette-lasagnes"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "donner un bien à ses enfants, quels papiers",
+   "attendu": [
+    "notaire"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "panne de connexion à cause d’un certificat",
+   "attendu": [
+    "oneapp-inc"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "l’application est lente au démarrage",
+   "attendu": [
+    "oneapp-perf"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "qui a le droit d’exporter",
+   "attendu": [
+    "oneapp-droits"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "les gros fichiers joints ne passent pas",
+   "attendu": [
+    "jira-1533"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "comment annuler une livraison ratée",
+   "attendu": [
+    "retour-arriere"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "étapes pour livrer en production",
+   "attendu": [
+    "deploiement"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "accélérer l’intégration continue",
+   "attendu": [
+    "jenkins-lent"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "pourquoi pas Kafka",
+   "attendu": [
+    "archi-files"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "combien de temps gardons-nous les logs",
+   "attendu": [
+    "rgpd"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "failles trouvées par l’audit",
+   "attendu": [
+    "audit-secu"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "les droits ne changent pas tout de suite",
+   "attendu": [
+    "archi-cache"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "qui est de garde fin novembre",
+   "attendu": [
+    "astreinte"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "nouvelle date de lancement du projet",
+   "attendu": [
+    "cr-pilotage"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "qui s’occupe de la facturation maintenant",
+   "attendu": [
+    "cr-equipe"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "que demande le client Orvalis",
+   "attendu": [
+    "cr-orvalis"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "combien de jours chez soi par semaine",
+   "attendu": [
+    "teletravail"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "jours de repos restants",
+   "attendu": [
+    "conges"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "le conteneur manque de mémoire",
+   "attendu": [
+    "k8s-memoire"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "je suis déconnecté au bout d’un quart d’heure",
+   "attendu": [
+    "keycloak"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "les clients ne reçoivent pas les courriels",
+   "attendu": [
+    "mail-client"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "engagement de disponibilité et pénalités",
+   "attendu": [
+    "contrat-orvalis"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "problème de lisibilité pour les malvoyants",
+   "attendu": [
+    "accessibilite"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "candidate au poste de développeur",
+   "attendu": [
+    "recrutement"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "la connexion à distance tombe en Wi-Fi",
+   "attendu": [
+    "vpn"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "où a lieu le séminaire",
+   "attendu": [
+    "long-seminaire"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "où se garer pendant les travaux",
+   "attendu": [
+    "long-parking"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "qui renouvelle la clé de signature",
+   "attendu": [
+    "long-cle"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "PORT-1507",
+   "attendu": [
+    "jira-1507"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "PORT-1482 export",
+   "attendu": [
+    "jira-1482"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "erreur F28",
+   "attendu": [
+    "chaudiere-panne"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "6 021 447 893",
+   "attendu": [
+    "edf-contrat"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "23CV41187",
+   "attendu": [
+    "passeport-lea"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "MS4419X",
+   "attendu": [
+    "velo"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "erreur 407",
+   "attendu": [
+    "proxy-npm"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "Thermi Ouest",
+   "attendu": [
+    "chaudiere",
+    "chaudiere-panne"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "maître Jaouen",
+   "attendu": [
+    "notaire"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "sprint 42",
+   "attendu": [
+    "cr-retro"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "Belmont",
+   "attendu": [
+    "contrat-belmont"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  },
+  {
+   "question": "code famille cantine",
+   "attendu": [
+    "cantine"
+   ],
+   "genre": "notes",
+   "filtres": {}
+  }
+ ]
+}
