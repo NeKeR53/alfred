@@ -306,6 +306,37 @@ describe("réunions", () => {
     ]);
   });
 
+  it("télécharge un fichier et le transcrit avec les seuls champs prévus", async () => {
+    await handleFrameRequest(page, "clients.download", {
+      client: "bot",
+      path: "/voice/1.oga",
+      name: "vocal.ogg",
+      temporary: true,
+      maxSize: 10,
+      prefix: "/file",
+      cache: 60,
+      subject: forged,
+    });
+    await handleFrameRequest(page, "voice.transcribe", { id: "f_1", path: "/etc/passwd", holder: "page:autre/x" });
+    await handleFrameRequest(page, "voice.cancelTranscription", { id: "f_1", holder: "page:autre/x" });
+    expect(native.invoke.mock.calls).toEqual([
+      [
+        "frame.clients.download",
+        {
+          subject: own,
+          client: "bot",
+          path: "/voice/1.oga",
+          name: "vocal.ogg",
+          temporary: true,
+          maxSize: 10,
+          prefix: "/file",
+        },
+      ],
+      ["frame.voice.transcribe", { subject: own, id: "f_1", holder: "page:notes/liste" }],
+      ["frame.voice.transcribe.cancel", { subject: own, id: "f_1", holder: "page:notes/liste" }],
+    ]);
+  });
+
   it("montre le sélecteur d’enregistrements dans la coquille, jamais à une fonction", async () => {
     native.pickFiles.mockResolvedValue(["/Users/x/reunion.m4a"]);
     await handleFrameRequest(page, "meetings.pick", { paths: ["/etc/passwd"] });

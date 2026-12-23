@@ -162,6 +162,11 @@ export const creation: typeof reference = {
         help: "Alfred reads a text aloud or listens to the user.",
         what: "speaks or listens (voice).",
       },
+      transcribe: {
+        label: "File transcription",
+        help: "A voice message or memo becomes text, on this computer, with the chosen transcription model.",
+        what: "transcribes audio files, such as voice messages (voice.transcribe).",
+      },
       vision: {
         label: "Vision",
         help: "Describes an image or reads the text of an image or a scan.",

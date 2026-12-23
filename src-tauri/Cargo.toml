@@ -97,6 +97,9 @@ ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std"] }
 rustfft = "6.4"
 # Réunions : lecture des fichiers audio et vidéo importés (wav, mp3, m4a, mp4), en Rust pur.
 symphonia = { version = "0.5", default-features = false, features = ["wav", "pcm", "mp3", "aac", "isomp4", "flac", "ogg", "vorbis"] }
+# Opus, que symphonia ne décode pas (vocaux de Telegram) : libopus, l’original en C (BSD-3), compilé par cmake comme les
+# moteurs de transcription. Lié dans Alfred, rien à installer.
+symphonia-adapter-libopus = "0.2.9"
 # Pages des PDF scannés rendues en images pour l’OCR : moteur PDF en Rust pur, sans pdfium à embarquer.
 hayro = "0.10"
 zip = { version = "7", default-features = false, features = ["deflate"] }

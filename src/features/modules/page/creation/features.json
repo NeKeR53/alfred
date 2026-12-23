@@ -144,10 +144,24 @@
       "id": "voice",
       "group": "ai",
       "setting": "module",
-      "calls": ["voice."],
+      "calls": [
+        "voice.speak(",
+        "voice.stopSpeaking(",
+        "voice.startListening(",
+        "voice.stopListening(",
+        "voice.cancelListening("
+      ],
       "manifest": ["ai[capability=speech]", "ai[capability=transcription]"],
       "agent": {
         "tools": ["say"]
+      }
+    },
+    {
+      "id": "transcribe",
+      "group": "ai",
+      "calls": ["voice.transcribe(", "voice.cancelTranscription("],
+      "agent": {
+        "tools": ["transcribe_audio"]
       }
     },
     {

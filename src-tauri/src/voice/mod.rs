@@ -26,6 +26,7 @@ mod stt_worker;
 mod tts;
 pub(crate) mod vad;
 pub(crate) mod output;
+pub(crate) mod files;
 pub(crate) mod dictation_models;
 
 use std::sync::{Arc, Mutex as StdMutex, OnceLock};
@@ -1005,6 +1006,9 @@ pub async fn handle(
             Err(error) => Err(error),
         },
         "frame.voice.speak.stop" => stop_speaking().await,
+        "voice.transcribe" => files::of_path(state, args).await,
+        "frame.voice.transcribe" => files::of_module(state, args).await,
+        "frame.voice.transcribe.cancel" => files::cancel_of_module(args),
         _ => return None,
     };
     Some(result)
