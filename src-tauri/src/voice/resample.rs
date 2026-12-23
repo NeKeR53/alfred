@@ -89,6 +89,10 @@ pub fn read_wav(path: &Path, rate: u32) -> Result<Vec<f32>, String> {
     let failed = |error: hound::Error| crate::i18n::fr(format!("l'enregistrement à cloner n'est pas un fichier WAV lisible ({error})"));
     let mut reader = hound::WavReader::open(path).map_err(failed)?;
     let spec = reader.spec();
+    // Un taux nul ferait tourner le calcul sans fin, en prenant toute la mémoire.
+    if !(1_000..=768_000).contains(&spec.sample_rate) {
+        return Err(failed(hound::Error::FormatError("taux d'échantillonnage")));
+    }
     let samples: Vec<f32> = match spec.sample_format {
         hound::SampleFormat::Float => reader.samples::<f32>().collect::<Result<_, _>>().map_err(failed)?,
         hound::SampleFormat::Int => {
@@ -152,6 +156,21 @@ mod tests {
         assert!((samples.len() as i64 - 24_000).abs() <= 2);
         assert!((samples[12_000] - 0.25).abs() < 0.001);
         std::fs::write(&path, b"pas un WAV").unwrap();
+        assert!(read_wav(&path, 24_000).unwrap_err().contains("WAV"));
+    }
+
+    #[test]
+    fn a_recording_with_a_zero_rate_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("voix.wav");
+        let spec = hound::WavSpec { channels: 1, sample_rate: 24_000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+        let mut writer = hound::WavWriter::create(&path, spec).unwrap();
+        (0..2_000).for_each(|_| writer.write_sample(1_000i16).unwrap());
+        writer.finalize().unwrap();
+        assert!(read_wav(&path, 24_000).is_ok());
+        let mut bytes = std::fs::read(&path).unwrap();
+        bytes[24..28].fill(0);
+        std::fs::write(&path, bytes).unwrap();
         assert!(read_wav(&path, 24_000).unwrap_err().contains("WAV"));
     }
 }

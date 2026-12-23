@@ -52,6 +52,7 @@ mod function_tests;
 mod functions;
 mod git;
 mod i18n;
+mod isolated;
 mod git_network;
 mod harness_commands;
 mod hex;
@@ -132,6 +133,7 @@ mod skills_apm;
 mod update_policy;
 mod user_themes;
 mod spaces;
+mod startup;
 mod state;
 mod state_refresh;
 mod states;
@@ -239,15 +241,14 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     ]
 }
 
-/// Processus d’extraction de PDF (voir `documents::pdf_pages`) : lit stdin, écrit stdout, rend le code de sortie.
+/// Lecteurs de fichiers reçus, chacun dans son processus (voir `isolated.rs`) : son option et son point d’entrée.
 #[doc(hidden)]
-pub fn extract_pdf_from_stdin() -> i32 {
-    documents::extract_pdf_from_stdin()
-}
-
-/// L’option qui lance ce processus à la place de l’application.
-#[doc(hidden)]
-pub const EXTRACT_PDF_FLAG: &str = documents::EXTRACT_PDF_FLAG;
+pub const FILE_READERS: &[(&str, fn() -> i32)] = &[
+    (documents::EXTRACT_PDF_FLAG, documents::extract_pdf_from_stdin),
+    (office::READ_SPREADSHEET_FLAG, office::read_spreadsheet_from_stdin),
+    (document_pages::RENDER_PDF_FLAG, document_pages::render_from_stdin),
+    (meetings::audio_file::DECODE_FLAG, meetings::audio_file::decode_main),
+];
 
 /// Argument qui fait de l’exécutable la CLI `alfred` des agents (`agent_cli.rs`).
 pub const CLI_FLAG: &str = agent_cli::CLI_FLAG;
@@ -389,8 +390,9 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             vault::init(&data_dir);
             git_network::init(&data_dir);
-            let state = AppState::new(&data_dir)?;
+            let state = AppState::new(&data_dir).unwrap_or_else(|error| startup::give_up(app.handle(), &error));
             app.manage(state.clone());
+            startup::tell_damaged_database(app.handle(), &state);
             // L’icône d’Alfred dans la barre des menus, dans la langue lue par `AppState::new`. Sans elle, une fenêtre
             // cachée ne se rouvrirait que par le Dock : son échec est écrit au journal sans arrêter Alfred.
             if let Err(error) = background::install(app.handle()) {
@@ -423,7 +425,9 @@ pub fn run() {
                 }
             });
 
-            tauri::async_runtime::block_on(server::start(state.clone()))?;
+            if let Err(error) = tauri::async_runtime::block_on(server::start(state.clone())) {
+                startup::give_up(app.handle(), &error);
+            }
             #[cfg(feature = "verify")]
             verify::attach(app.handle(), &data_dir, state.server()?.port)?;
             let _runtime = tauri::async_runtime::handle().inner().enter();
@@ -463,6 +467,12 @@ pub fn run() {
                     if label.starts_with(page_windows::PREFIX) {
                         let _ = page.close();
                     }
+                }
+            }
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                let windows = window.app_handle().webview_windows();
+                if background::nothing_left(window.label(), windows.keys().map(String::as_str)) {
+                    window.app_handle().exit(0);
                 }
             }
         })

@@ -698,29 +698,37 @@ fn matches_library(source: &str, library: &str) -> bool {
 /// `placement` : où la page est placée (zone principale, Réglages ou panneau de droite). Sans le chemin du fichier,
 /// les composants importés d’un autre fichier du module ne sont pas suivis : voir `lint_file`.
 pub fn lint(source: &str, placement: Placement) -> Vec<Diagnostic> {
-    let none = |_: &Path| None;
-    lint_with(source, placement, Path::new("page.tsx"), &rows::Sources::new(&none))
+    crate::transpile::on_a_deep_stack(|| {
+        let none = |_: &Path| None;
+        lint_with(source, placement, Path::new("page.tsx"), &rows::Sources::new(&none))
+    })
 }
 
 /// Remarques de design sur le fichier d’une page, en suivant les composants qu’elle importe du module (`./…`).
 pub fn lint_file(path: &Path, placement: Placement) -> Vec<Diagnostic> {
     let Ok(source) = std::fs::read_to_string(path) else { return Vec::new() };
-    let read = |file: &Path| std::fs::read_to_string(file).ok();
-    lint_with(&source, placement, path, &rows::Sources::new(&read))
+    crate::transpile::on_a_deep_stack(|| {
+        let read = |file: &Path| std::fs::read_to_string(file).ok();
+        lint_with(&source, placement, path, &rows::Sources::new(&read))
+    })
 }
 
 /// Sources des fichiers du module que la page importe (`../lib/…`), de proche en proche.
 pub fn imported_sources(path: &Path) -> Vec<String> {
-    let read = |file: &Path| std::fs::read_to_string(file).ok();
-    mount::imported_sources(path, &read)
+    crate::transpile::on_a_deep_stack(|| {
+        let read = |file: &Path| std::fs::read_to_string(file).ok();
+        mount::imported_sources(path, &read)
+    })
 }
 
 /// La page est un texte à lire ou une conversation : l’examen de sa capture ne juge ni sa hauteur ni sa largeur.
 pub fn is_reading_file(path: &Path) -> bool {
     let Ok(source) = std::fs::read_to_string(path) else { return false };
-    let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, &source, SourceType::tsx()).parse();
-    !parsed.fatal_error && layout::is_reading(&parsed.program)
+    crate::transpile::on_a_deep_stack(|| {
+        let allocator = Allocator::default();
+        let parsed = Parser::new(&allocator, &source, SourceType::tsx()).parse();
+        !parsed.fatal_error && layout::is_reading(&parsed.program)
+    })
 }
 
 fn lint_with(source: &str, placement: Placement, path: &Path, sources: &rows::Sources) -> Vec<Diagnostic> {

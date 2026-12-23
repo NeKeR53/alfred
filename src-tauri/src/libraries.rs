@@ -176,6 +176,10 @@ fn host_import(path: &str) -> Option<Result<&'static str, String>> {
 
 /// Imports d’un fichier ES : leur texte et la place de la chaîne (guillemets compris) dans la source.
 fn imports(source: &str) -> Result<Vec<(String, u32, u32)>, String> {
+    crate::transpile::on_a_deep_stack(|| imports_here(source))
+}
+
+fn imports_here(source: &str) -> Result<Vec<(String, u32, u32)>, String> {
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, SourceType::mjs()).parse();
     if parsed.fatal_error {

@@ -51,8 +51,14 @@ bool alfred_read_bar(void *item, AlfredBar *out) {
             out->y = alfred_top() - NSMaxY(frame);
             out->width = frame.size.width;
             out->height = frame.size.height;
-            out->bar = alfred_bar_shown(frame) ? MAX(NSMaxY(frame) - NSMaxY(target.visibleFrame), target.safeAreaInsets.top) : 0;
-            NSRect right = target.auxiliaryTopRightArea;
+            // L’encoche n’existe que depuis macOS 12.
+            double notch = 0;
+            NSRect right = NSZeroRect;
+            if (@available(macOS 12.0, *)) {
+                notch = target.safeAreaInsets.top;
+                right = target.auxiliaryTopRightArea;
+            }
+            out->bar = alfred_bar_shown(frame) ? MAX(NSMaxY(frame) - NSMaxY(target.visibleFrame), notch) : 0;
             out->free = NSIsEmptyRect(right) ? NSMidX(frame) : NSMinX(right);
             out->icon = -1e9;
             NSWindow *window = ((NSStatusItem *)item).button.window;

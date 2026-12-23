@@ -1152,15 +1152,15 @@ async fn close(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
 pub fn shutdown() {
     let running: Vec<Arc<Entry>> =
         sessions().lock().map(|sessions| sessions.values().cloned().collect()).unwrap_or_default();
-    for entry in running {
-        match &entry.driver {
+    let sessions = running.into_iter().map(|entry| -> Box<dyn FnOnce() + Send> {
+        Box::new(move || match &entry.driver {
             Driver::Claude(claude) => claude.close(),
             Driver::Codex(codex) => codex.close(),
             Driver::Opencode(opencode) => opencode.stop_now(),
-        }
-    }
-    opencode::shutdown();
-    codex::shutdown();
+        })
+    });
+    crate::process_tree::all_at_once(sessions.collect());
+    crate::process_tree::all_at_once(vec![Box::new(opencode::shutdown), Box::new(codex::shutdown)]);
 }
 
 /// Catalogue des modèles d’un harnais.

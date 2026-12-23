@@ -782,7 +782,7 @@ async fn remove_whisper_level(state: &Arc<AppState>, id: &str) -> AppResult<Valu
 fn download_whisper_level(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
     dictation_models::download(state.clone(), id, |state, level| async move {
         if let Err(error) = use_whisper_level(&state, level).await {
-            eprintln!("[voix] niveau {level} téléchargé mais pas choisi : {}", error.message);
+            log::warn!("[voix] niveau {level} téléchargé mais pas choisi : {}", error.message);
         }
     })?;
     whisper_levels(state)

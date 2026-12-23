@@ -64,6 +64,12 @@ pub fn on_close(label: &str, keep_on_close: bool) -> OnClose {
     }
 }
 
+/// Une fenêtre vient d’être détruite : reste-t-il de quoi se servir d’Alfred ? Les fenêtres cachées de la pastille ne
+/// comptent pas : elles gardaient en vie un Alfred sans fenêtre principale, que rien ne pouvait rouvrir.
+pub fn nothing_left<'a>(destroyed: &str, mut windows: impl Iterator<Item = &'a str>) -> bool {
+    !windows.any(|label| label != destroyed && (label == MAIN || label.starts_with(crate::page_windows::PREFIX)))
+}
+
 /// Le réglage en cours (allumé tant qu’il n’a jamais été changé).
 pub fn keeps_running() -> bool {
     KEEP_ON_CLOSE.load(Ordering::Relaxed)
@@ -163,9 +169,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
 const TOOLTIP: &str = "Alfred";
 
 pub fn show_tooltip(app: &AppHandle, shown: bool) {
-    if let Some(tray) = app.tray_by_id(TRAY_ID) {
-        let _ = tray.set_tooltip(shown.then_some(TOOLTIP));
-    }
+    crate::pill::icon::with_icon(app, move |tray| tray.set_tooltip(shown.then_some(TOOLTIP)).ok());
 }
 
 /// Le rectangle de l’icône, dans l’unité du système : pixels, ou points sur le Mac.
@@ -183,17 +187,24 @@ fn tray_scale(app: &AppHandle) -> Option<f64> {
 /// Centre de l’icône dans la barre des tâches, en pixels.
 #[cfg(windows)]
 pub fn icon_center(app: &AppHandle) -> Option<f64> {
-    let rect = icon_rect(app.tray_by_id(TRAY_ID)?.rect().ok()??);
+    let rect = icon_rect(crate::pill::icon::with_icon(app, |tray| tray.rect().ok().flatten())?);
     Some(rect.x + rect.width / 2.0)
 }
 
-/// La langue a changé, ou les activités en cours (AP-10) : le menu de l’icône se refait.
+/// La langue a changé, ou les activités en cours (AP-10) : le menu de l’icône se refait. Tout se passe sur le fil
+/// principal, recherche de l’icône comprise : `TrayIcon` compte ses copies sans verrou, et une copie prise ou lâchée
+/// sur un autre fil abîme la mémoire d’Alfred. L’appelant n’attend pas : il peut tenir un verrou.
 pub fn refresh_menu() {
     let Some(app) = APP.get() else { return };
-    if let Some(tray) = app.tray_by_id(TRAY_ID) {
-        if let Ok(menu) = tray_menu(app) {
-            let _ = tray.set_menu(Some(menu));
+    let main = app.clone();
+    let asked = app.run_on_main_thread(move || {
+        let Some(tray) = main.tray_by_id(TRAY_ID) else { return };
+        if let Err(error) = tray_menu(&main).and_then(|menu| tray.set_menu(Some(menu))) {
+            log::warn!("menu de l’icône d’Alfred non refait : {error}");
         }
+    });
+    if let Err(error) = asked {
+        log::warn!("menu de l’icône d’Alfred non refait : {error}");
     }
 }
 
@@ -262,6 +273,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn alfred_ends_when_only_hidden_pill_windows_are_left() {
+        let left = |destroyed: &str, windows: &[&str]| nothing_left(destroyed, windows.iter().copied());
+        assert!(left("main", &["main", "pill", "pill-agents"]));
+        assert!(!left("main", &["main", "page-agents", "pill"]), "une page se ferme encore");
+        assert!(left("page-agents", &["page-agents", "pill"]));
+        assert!(!left("page-notes", &["main", "page-notes", "pill"]));
+        assert!(!left("pill", &["main", "pill"]));
+    }
+
+    #[test]
     fn closing_the_main_window_hides_it_only_when_the_setting_is_on() {
         assert_eq!(on_close("main", true), OnClose::Hide);
         assert_eq!(on_close("main", false), OnClose::Close);
@@ -283,6 +304,18 @@ mod tests {
         assert!(!keeps_running());
         apply_setting(Some(&json!(true)));
         assert!(keeps_running());
+    }
+
+    /// `TrayIcon` contient un `Rc`, que Tauri déclare à tort utilisable sur tout fil : l’icône ne se cherche que dans
+    /// une fermeture envoyée au fil principal. Aucun essai ne le provoque à coup sûr : la source est relue.
+    #[test]
+    fn the_tray_icon_is_only_touched_on_the_main_thread() {
+        let source = include_str!("background.rs").split("mod tests {").next().unwrap();
+        let refresh = source.split("pub fn refresh_menu()").nth(1).unwrap().split("\n}\n").next().unwrap();
+        let (before, inside) = refresh.split_once("run_on_main_thread(move || {").expect("le menu se refait sur le fil principal");
+        assert!(!before.contains("tray_by_id"));
+        assert!(inside.split("\n    });").next().unwrap().contains("tray_by_id(TRAY_ID)"));
+        assert_eq!(source.matches("tray_by_id").count(), 1, "une seule recherche de l’icône");
     }
 
     #[test]

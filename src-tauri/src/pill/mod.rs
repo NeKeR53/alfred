@@ -1267,7 +1267,7 @@ fn publish(state: &AppState, focus: bool) {
     pass_later(&view, passing);
     rest_later();
     sync_escape(view.hands_free);
-    persist_questions(state, serde_json::to_value(&kept).unwrap_or(Value::Null));
+    persist_questions(serde_json::to_value(&kept).unwrap_or(Value::Null));
 }
 
 /// L’icône dit où en est Alfred, sans la page.
@@ -1327,7 +1327,7 @@ fn pass_later(view: &View, passing: Option<(Passing, u64)>) {
 /// Plus rien à montrer : la page replie la pastille et le dit (`pill.rest`). Si elle ne répond pas, la fenêtre se cache
 /// quand même.
 fn rest_later() {
-    if !stage::shown() || pill().windows().0 {
+    if !stage::shown() || wants_window() {
         return;
     }
     background(async {
@@ -1336,9 +1336,14 @@ fn rest_later() {
     });
 }
 
+/// La pastille a-t-elle encore quelque chose à montrer ?
+fn wants_window() -> bool {
+    pill().windows().0
+}
+
 /// La fenêtre se cache, si rien n’est revenu entre-temps.
 fn rest() {
-    if let Some(app) = APP.get().filter(|_| !pill().windows().0) {
+    if let Some(app) = APP.get().filter(|_| !wants_window()) {
         stage::hide(app);
     }
 }
@@ -1407,19 +1412,25 @@ fn hovered(over: bool) {
 }
 
 /// Garde les questions en attente, seulement quand elles changent : un appui sur le raccourci (fil des événements)
-/// ne touche pas la base.
-fn persist_questions(state: &AppState, kept: Value) {
+/// ne touche pas la base. L’écriture part en arrière-plan : une base occupée n’arrête ni le fil principal ni l’icône.
+fn persist_questions(kept: Value) {
     static LAST: Mutex<Option<Value>> = Mutex::new(None);
     {
         let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if last.as_ref() == Some(&kept) {
             return;
         }
-        *last = Some(kept.clone());
+        *last = Some(kept);
     }
-    if let Ok(db) = state.app_db.lock() {
-        let _ = crate::app_db::set_setting(&db, QUESTIONS_SETTING, &kept);
-    }
+    let Some(state) = shared() else { return };
+    drop(tauri::async_runtime::spawn_blocking(move || {
+        let Ok(db) = state.app_db.lock() else { return };
+        // La dernière valeur, relue une fois la base libre : deux écritures croisées gardent la plus récente.
+        let last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        if let Err(error) = crate::app_db::set_setting(&db, QUESTIONS_SETTING, &last.unwrap_or(Value::Null)) {
+            log::warn!("Questions de la pastille non gardées : {}", error.message);
+        }
+    }));
 }
 
 /// La conversation de la pastille a confié le travail : Alfred ne réfléchit plus, il attend (AP-58). Ce qu’il répondrait

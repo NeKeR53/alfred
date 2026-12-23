@@ -294,19 +294,23 @@ impl Kernel {
             }
             *stopped = Some(reason.to_string());
         }
-        locked(&self.stdin).take();
+        // Une écriture en cours tient l’entrée tant que Python ne la lit pas : l’arrêt, plus bas, la libère.
+        if let Ok(mut stdin) = self.stdin.try_lock() {
+            stdin.take();
+        }
         for (_, waiter) in locked(&self.pending).drain() {
             let _ = waiter.reply.send(Err(AppError::new(reason)));
         }
         locked(&self.objects).clear();
         let child = locked(&self.child).take();
         let pid = self.pid;
+        // Tout de suite, pas dans le fil : quand Alfred se ferme, le fil n’aurait pas le temps de partir.
+        #[cfg(unix)]
+        // SAFETY: kill(2) on the kernel's own process group; a stale id only fails with ESRCH.
+        unsafe {
+            libc::kill(-(pid as i32), libc::SIGKILL);
+        }
         std::thread::spawn(move || {
-            #[cfg(unix)]
-            // SAFETY: kill(2) on the kernel's own process group; a stale id only fails with ESRCH.
-            unsafe {
-                libc::kill(-(pid as i32), libc::SIGKILL);
-            }
             #[cfg(windows)]
             let _ = crate::process_tree::terminate_tree(pid);
             if let Some(mut child) = child {
@@ -628,6 +632,11 @@ class Compteur:
     def _secret(self):
         return 'non'
 
+def bloquer():
+    # Tient l’interpréteur sans jamais le rendre : le fil qui lit l’entrée ne tourne plus.
+    import re
+    re.match('(a*)*b', 'a' * 60)
+
 def resumer(texte, mots=3):
     return ' '.join(texte.split()[:mots])
 ";
@@ -814,5 +823,30 @@ def resumer(texte, mots=3):
         let broken = Interpreter { program: PathBuf::from("/chemin/absent/python3"), args: Vec::new() };
         let error = kernels.get_or_start(dir.path(), || Ok(launch(dir.path(), &broken))).err().unwrap();
         assert!(error.message.contains("Impossible de lancer Python"), "{}", error.message);
+    }
+
+    /// Un appel calcule sans lire son entrée ; un second envoie plus que le tube ne contient. Au délai du premier,
+    /// l’arrêt attendait la fin de cette écriture, qui n’arrivait jamais.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_busy_kernel_stops_even_with_a_blocked_write() {
+        let Some(interpreter) = python() else { return };
+        let dir = module(&[("compteur.py", COMPTEUR)]);
+        let kernels = Kernels::new(IDLE);
+        let kernel = kernels.get_or_start(dir.path(), || Ok(launch(dir.path(), &interpreter))).unwrap();
+        call(&kernel, json!({ "op": "create", "class": "compteur.Compteur", "handle": "h1", "args": {} })).await.unwrap();
+        // Le premier verrouille l’objet, le second attend son tour, le troisième remplit le tube.
+        let slow = kernel.clone();
+        let computing = tokio::spawn(async move {
+            slow.request(json!({ "op": "run", "function": "compteur.bloquer", "args": {} }), Duration::from_secs(2), None).await
+        });
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let big = kernel.clone();
+        let writing = tokio::spawn(async move {
+            big.request(json!({ "op": "run", "function": "compteur.resumer", "args": { "texte": "x".repeat(4_000_000) } }), Duration::from_secs(20), None).await
+        });
+        let stopped = tokio::time::timeout(Duration::from_secs(8), computing).await;
+        assert!(stopped.is_ok(), "l’arrêt n’attend pas l’écriture");
+        assert!(tokio::time::timeout(Duration::from_secs(5), writing).await.is_ok());
+        assert!(!kernel.is_alive());
     }
 }

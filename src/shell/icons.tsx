@@ -1,5 +1,5 @@
 import { icons, type LucideIcon, Square } from "lucide-react";
-import { type ComponentType, createElement, type ReactElement, useState } from "react";
+import { type ComponentType, createElement, memo, type ReactElement, useState } from "react";
 
 /** Icône Lucide désignée par son nom en minuscules et tirets (« list-checks »), tel qu’écrit dans un manifeste. */
 function iconByName(name: string | null | undefined): LucideIcon {
@@ -35,8 +35,9 @@ export function isImageIcon(icon: string | null | undefined): boolean {
 /**
  * Icône d’une entrée du menu : le logo posé dans le module (adresse `data:` fournie par Alfred), dans ses propres
  * couleurs, sinon l’icône Lucide nommée. Une image absente ou illisible retombe sur l’icône par défaut.
+ * `memo` mesuré (budgets de rendu) : les icônes du menu ne se redessinent plus à chaque rendu de la coquille.
  */
-export function SectionIcon({
+export const SectionIcon = memo(function SectionIcon({
   section,
   size = 15,
 }: {
@@ -59,5 +60,6 @@ export function SectionIcon({
       />
     );
   }
-  return <NamedIcon name={isImageIcon(icon) ? null : icon} size={size} />;
-}
+  // Sans passer par `NamedIcon` : un composant monté de moins par section du menu (budgets de rendu).
+  return listIcon(iconByName(isImageIcon(icon) ? null : icon), size);
+});

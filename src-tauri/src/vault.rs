@@ -306,7 +306,7 @@ impl<Store: SecretStore> SecretStore for Bundled<Store> {
         let Some(value) = self.separate.get(account)? else { return Ok(None) };
         // Copie ratée : la valeur lue reste bonne, et l’entrée séparée permet d’essayer au prochain lancement.
         if let Err(error) = self.set(account, &value) {
-            eprintln!("Coffre : « {account} » n’a pas pu rejoindre l’entrée unique ({}).", error.message);
+            log::warn!("Coffre : « {account} » n’a pas pu rejoindre l’entrée unique ({}).", error.message);
         }
         Ok(Some(value))
     }

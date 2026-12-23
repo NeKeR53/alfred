@@ -1761,6 +1761,10 @@ fn pcm16(bytes: &[u8], channels: usize) -> Vec<f32> {
         .collect()
 }
 
+/// Taux d’échantillonnage qu’un son peut avoir. Hors de là, l’en-tête est faux : rééchantillonner demanderait une
+/// mémoire démesurée.
+const WAV_RATES: std::ops::RangeInclusive<u32> = 8_000..=192_000;
+
 /// Un WAV PCM 16 bits, ramené en mono.
 fn parse_wav(bytes: &[u8]) -> Option<Audio> {
     if !bytes.starts_with(b"RIFF") || bytes.get(8..12)? != b"WAVE" {
@@ -1778,7 +1782,7 @@ fn parse_wav(bytes: &[u8]) -> Option<Audio> {
             format = Some((channels, rate, bits));
         } else if id == b"data" {
             let (channels, rate, bits) = format?;
-            if bits != 16 {
+            if bits != 16 || !WAV_RATES.contains(&rate) {
                 return None;
             }
             // Un flux en continu annonce parfois une taille de données fausse : on prend ce qui est là.
@@ -2370,5 +2374,14 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(module_warnings(&module_with("m", need)).len(), 1);
+    }
+
+    /// Un taux absurde demandait des gigaoctets au lecteur du son, ou le faisait paniquer.
+    #[test]
+    fn a_wav_with_an_absurd_rate_is_unreadable() {
+        assert!(parse_wav(&wav_bytes(&[0.5; 100], 24_000)).is_some());
+        for rate in [0, 1, 1_000_000_000] {
+            assert_eq!(parse_wav(&wav_bytes(&[0.5; 100], rate)), None, "{rate}");
+        }
     }
 }

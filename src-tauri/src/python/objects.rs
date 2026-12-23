@@ -36,7 +36,8 @@ fn timeout(args: &Value) -> AppResult<Duration> {
     match opt_arg::<f64>(args, "timeout")? {
         None => Ok(kernel::DEFAULT_TIMEOUT),
         Some(seconds) if seconds.is_finite() && seconds > 0.0 => {
-            Ok(Duration::from_secs_f64(seconds).clamp(Duration::from_secs(1), kernel::MAX_TIMEOUT))
+            // Borné avant la conversion : une durée démesurée la ferait paniquer.
+            Ok(Duration::from_secs_f64(seconds.clamp(1.0, kernel::MAX_TIMEOUT.as_secs_f64())))
         }
         Some(_) => Err(AppError::new("`timeout` est un nombre de secondes positif (120 par défaut).")),
     }
@@ -495,5 +496,12 @@ def main(entree):
         let second = crate::functions::call(&state, "reseau/somme", json!({ "nombres": [4] }), "test").await.unwrap();
         assert_eq!(second, json!({ "somme": 4, "appels": 2 }));
         kernel::kernels().stop(&module, "fin du test");
+    }
+
+    #[test]
+    fn a_huge_timeout_is_capped() {
+        assert_eq!(timeout(&json!({ "timeout": 1e300 })).unwrap(), kernel::MAX_TIMEOUT);
+        assert_eq!(timeout(&json!({ "timeout": 0.001 })).unwrap(), Duration::from_secs(1));
+        assert_eq!(timeout(&json!({ "timeout": 30 })).unwrap(), Duration::from_secs(30));
     }
 }
