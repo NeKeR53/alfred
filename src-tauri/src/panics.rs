@@ -6,9 +6,15 @@
 //! macOS : une exception Objective-C (AppKit, WebKit) ferme aussi Alfred, de deux façons. Elle traverse une fonction
 //! Rust : la panique dit seulement « panic in a function that cannot unwind ». Ou personne ne la rattrape : le système
 //! arrête Alfred sans panique. Le journal donne alors son nom, sa raison et sa pile, prise là où elle est levée.
+//!
+//! Borné : deux fichiers de 512 Ko (`panics.log`, puis `panics.1.log`), et une entrée de 128 Ko au plus.
 
 use std::io::Write;
 use std::path::Path;
+
+const OLDER: &str = "panics.1.log";
+const MAX_BYTES: u64 = 512 * 1024;
+const MAX_ENTRY: usize = 128 * 1024;
 
 pub fn install(log_dir: &Path) {
     let path = log_dir.join("panics.log");
@@ -41,6 +47,10 @@ fn write(path: &Path, entry: &str) {
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
+    crate::journal_local::rotate(path, OLDER, MAX_BYTES);
+    // Le début dit la panne ; seule la fin d’une pile sans fin se perd.
+    let end = (0..=MAX_ENTRY.min(entry.len())).rev().find(|&end| entry.is_char_boundary(end)).unwrap_or(0);
+    let entry = &entry[..end];
     if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
         let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f %z");
         let _ = writeln!(file, "{now} Alfred {} : {entry}\n", env!("CARGO_PKG_VERSION"));
@@ -153,11 +163,28 @@ mod objc {
     }
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(test)]
 mod tests {
+    #[cfg(target_os = "macos")]
     use objc2::{class, msg_send, runtime::AnyObject};
 
+    /// Des paniques à répétition, même énormes, ne remplissent pas le disque ; la dernière se lit toujours.
+    #[test]
+    fn the_log_stays_bounded() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("panics.log");
+        for index in 0..40 {
+            super::write(&path, &format!("panique {index} : {}", "é".repeat(100_000)));
+        }
+        let files: Vec<u64> = std::fs::read_dir(dir.path()).unwrap().map(|file| file.unwrap().metadata().unwrap().len()).collect();
+        assert_eq!(files.len(), 2, "{files:?}");
+        assert!(files.iter().all(|&size| size < super::MAX_BYTES + super::MAX_ENTRY as u64 + 200), "{files:?}");
+        let last = std::fs::read_to_string(&path).unwrap();
+        assert!(last.contains("panique 39 : é"), "la dernière panique manque");
+    }
+
     /// Le rapport d’une panique due à AppKit dit laquelle : nom, raison et pile, pas seulement « cannot unwind ».
+    #[cfg(target_os = "macos")]
     #[test]
     fn an_objective_c_exception_keeps_its_name_and_reason() {
         let dir = std::env::temp_dir().join(format!("alfred-panics-{}", std::process::id()));
