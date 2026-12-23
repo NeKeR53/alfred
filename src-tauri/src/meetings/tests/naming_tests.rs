@@ -383,12 +383,19 @@ fn the_person_who_was_just_called_is_proposed() {
     assert_eq!(called(), Some(("Paul".into(), Why::Called { by: None, at: 5_000 })));
     asking::give(&state, ID, first.at, "Claire Fournier").unwrap();
     assert_eq!(called(), Some(("Paul".into(), Why::Called { by: Some("Claire Fournier".into()), at: 5_000 })));
-    // Deux noms possibles : Alfred n’en choisit aucun.
-    say(2, "Tu confirmes, Julie ?");
-    say(1, "Tu confirmes, Paul ?");
+}
+
+/// Une voix qui répond à deux noms différents : Alfred n’en choisit aucun.
+#[test]
+fn a_voice_called_by_two_names_is_asked_without_a_name() {
+    let (_dir, state) = state();
+    meeting(&state, ID, 4);
     live(&state, &found(vec![turn(0.0, 5.0, 0), turn(5.0, 10.0, 1), turn(10.0, 15.0, 0), turn(15.0, 20.0, 1)], &[0, 1]));
-    say(0, "Tu confirmes, Sophie ?");
-    let second = asking::unknown(&state, ID, &[]).unwrap().unwrap();
+    for (idx, text) in [(0, "Tu confirmes, Sophie ?"), (2, "Tu confirmes, Julie ?")] {
+        db(&state).unwrap().execute("UPDATE meeting_segments SET text = ?2 WHERE meeting = ?1 AND idx = ?3", rusqlite::params![ID, text, idx]).unwrap();
+    }
+    let first = asking::unknown(&state, ID, &[]).unwrap().unwrap();
+    let second = asking::unknown(&state, ID, &[first.at]).unwrap().unwrap();
     assert_eq!((second.number, second.guess), (2, None));
 }
 
