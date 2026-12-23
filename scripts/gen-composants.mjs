@@ -220,6 +220,11 @@ function card(name, entry, exported, row) {
       next.push(...cited(described.raw, exported));
     }
   }
+  // Au-delà des niveaux montrés, une liste de valeurs (`"info" | "success" | …`) reste donnée : sans elle, on la devine.
+  for (const wanted of new Set(next)) {
+    const described = seen.has(wanted) ? undefined : describeType(wanted, exported);
+    if (described?.text && /^"[^"]*"(\s*\|\s*"[^"]*")+$/.test(described.raw)) types.push(described);
+  }
   if (types.length) lines.push("", "Types :", "", ...typeLines(types));
   const code = example(row.spec);
   if (code) lines.push("", "Exemple :", "", "```tsx", code, "```");
