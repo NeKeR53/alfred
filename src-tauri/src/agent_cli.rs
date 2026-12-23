@@ -811,6 +811,25 @@ pub fn is_alfred_powershell(command: &str) -> bool {
 mod tests {
     use super::*;
 
+    /// Un long texte passe par un fichier : le titre et les images viennent de lui, rien n’est à échapper (AP-124).
+    #[test]
+    fn show_takes_a_markdown_file_with_or_without_an_at_sign() {
+        let folder = tempfile::tempdir().unwrap();
+        let text = "# Bilan\n\n| Lot | Coût |\n|---|---:|\n| Toit | \"9 400 €\" |\n";
+        std::fs::write(folder.path().join("bilan.md"), text).unwrap();
+        let show = |raw: &str| shown_file(json!(raw), Some(folder.path())).unwrap();
+        for raw in ["bilan.md", "@bilan.md"] {
+            let shown = show(raw);
+            assert_eq!((shown["label"].as_str(), shown["body"].as_str()), (Some("Bilan"), Some(text)), "{raw}");
+            assert_eq!(shown["base"], json!(folder.path().to_string_lossy()));
+        }
+        assert_eq!(show("Lis absent.md"), json!("Lis absent.md"));
+        assert_eq!(show("**Fini**"), json!("**Fini**"));
+        // Un vieux JSON marche toujours.
+        std::fs::write(folder.path().join("mail.json"), "{\"label\": \"Devis\", \"body\": \"Bonjour\"}").unwrap();
+        assert_eq!(show("@mail.json"), json!({ "label": "Devis", "body": "Bonjour" }));
+    }
+
     #[test]
     fn powershell_lets_only_a_plain_alfred_command_through() {
         assert!(is_alfred_powershell("alfred call mes-docs/chercher --mot \"contrat ACME\""));

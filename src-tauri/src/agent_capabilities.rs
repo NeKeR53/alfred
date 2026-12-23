@@ -178,7 +178,7 @@ fn own_tools() -> Vec<Value> {
             json!({
                 "title": { "type": "string", "description": "Titre court (120 caractères au plus)." },
                 "body": { "type": "string", "description": "Détail en une ou deux phrases. Trop long pour une carte, il se lit en grand par « Ouvrir »." },
-                "show": { "oneOf": [{ "type": "string" }, { "type": "object" }, { "type": "array" }], "description": "Le contenu que « Ouvrir » montre en grand, comme `show` de `ask_user` : le texte entier, le chemin d’une image, ou `{ label, caption, fields, body, image }` ; une liste en montre plusieurs." },
+                "show": { "oneOf": [{ "type": "string" }, { "type": "object" }, { "type": "array" }], "description": "Le contenu que « Ouvrir » montre en grand, comme `show` de `ask_user` : le texte entier en Markdown, le chemin d’un fichier `.md` ou d’une image, ou `{ label, caption, fields, body, image }` ; une liste en montre plusieurs." },
                 "openNow": { "type": "boolean", "description": "Sans effet : une annonce ne couvre jamais l’écran, « Ouvrir » montre `show` en grand." },
                 "say": { "type": "string", "maxLength": crate::voice::reply::MAX_SPOKEN, "description": "Dans un passage : la phrase qu’Alfred dit, sans lien ni liste. Omise : le titre et le détail, s’ils sont courts." },
                 "tone": { "enum": ["info", "success", "warning", "error"], "description": "`info` par défaut." },
@@ -713,7 +713,7 @@ async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<V
         result["systemError"] = json!(error);
     }
     if content.is_some() {
-        result["hint"] = json!("« Ouvrir » montre le contenu en grand. L’utilisateur vient de demander à le voir : réponds-lui par `alfred ask_user` avec `show`, qui l’ouvre tout de suite.");
+        result["hint"] = json!("« Ouvrir » montre le contenu en grand. Il l’ouvre quand il veut : ne dis pas que c’est ouvert.");
     }
     Ok(result)
 }

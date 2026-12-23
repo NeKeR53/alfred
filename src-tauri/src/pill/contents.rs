@@ -276,7 +276,7 @@ impl Pill {
     /// Le contenu s’ouvre au centre de l’écran, devant ce qui attend. Une dictée, une saisie ou une conversation vocale
     /// continue dessous.
     pub(super) fn open_content(&mut self, question: Question) {
-        let Some(first) = question.items.first().map(|item| item.id.clone()) else { return };
+        let Some(first) = question.front() else { return };
         let id = question.id.clone();
         self.content_read(&id);
         self.close_preview();
@@ -307,6 +307,21 @@ impl Pill {
             .filter_map(|id| self.contents.iter().find(|known| known.question.id == id))
             .find(|known| known.question.items.iter().any(|item| wants(text, item)))
             .map(|known| known.question.clone())
+    }
+
+    /// La réunion annoncée que ces mots demandent (« montre la réunion ») : la plus récente.
+    pub(super) fn asked_meeting(&self, text: &str) -> Option<String> {
+        let told = |phase: &super::Phase| match phase {
+            super::Phase::Report { report } => Some(report.clone()),
+            _ => None,
+        };
+        told(&self.phase)
+            .into_iter()
+            .chain(self.reports.iter().rev().cloned())
+            .chain(self.unread.iter().rev().filter_map(told))
+            .filter(|report| super::hearing::offered(&report.conversation).is_some())
+            .find(|report| asks_for(text, &format!("réunion meeting besprechung reunión riunione {}", report.title.as_deref().unwrap_or_default())))
+            .map(|report| report.conversation)
     }
 }
 
@@ -342,8 +357,12 @@ const WITH: &[&str] = &[
 /// Ces mots demandent-ils à voir `item`, et rien d’autre ? Un mot qui ne le désigne pas (« montre mes tickets »), un refus
 /// (« ne l’ouvre pas ») : non.
 fn wants(text: &str, item: &Item) -> bool {
+    asks_for(text, &gestures::described(item))
+}
+
+fn asks_for(text: &str, described: &str) -> bool {
     let said = consent::plain(text);
-    let named: Vec<String> = consent::plain(&gestures::described(item));
+    let named: Vec<String> = consent::plain(described);
     said.iter().any(|word| SEE.contains(&word.as_str()))
         && said.iter().all(|word| {
             SEE.contains(&word.as_str()) || WITH.contains(&word.as_str()) || named.iter().any(|known| consent::close(known, word))
@@ -353,7 +372,7 @@ fn wants(text: &str, item: &Item) -> bool {
 /// Débuts de demande à voir, sans accents.
 const ASKS_TO_SEE: &[&str] = &["montre", "montrez", "affiche", "affichez", "ouvre", "ouvrez", "lis", "lisez", "show", "display", "zeig", "zeige", "muestra", "muestrame", "mostra", "mostrami"];
 
-/// « Montre-moi ce mail », écrit ou confié à un agent : le message dit comment l’ouvrir en grand (AP-113). Il part du cœur,
+/// « Montre-moi ce mail », écrit ou confié à un agent : le message dit comment le lui montrer (AP-113). Il part du cœur,
 /// donc pareil pour Claude Code, Codex et OpenCode, même dans un fil commencé avant cette règle.
 pub fn with_hint(text: String) -> String {
     let said = text.split("\n\n<contexte ").next().unwrap_or_default();
@@ -367,7 +386,7 @@ pub fn with_hint(text: String) -> String {
     format!("{text}\n\n<contexte titre=\"Montrer\">\n{HINT}\n</contexte>")
 }
 
-const HINT: &str = "S’il demande à voir un contenu (mail, ticket, document, image, rapport), montre-le lui : `alfred ask_user \"<titre>\" --show \"<le texte entier, ou le chemin d’une image>\"` ; un texte long ou à guillemets va dans un fichier, `--show @mail.txt`. Plusieurs contenus : `--json @contenus.json`, avec `{\"question\": \"…\", \"show\": [{\"label\": \"…\", \"body\": \"…\"}]}`. Ensuite, une phrase courte dans ta réponse. Ni `alfred notify`, ni un résumé à la place du contenu.";
+const HINT: &str = "S’il demande à voir un contenu (mail, ticket, document, image, rapport), montre-le lui : `alfred ask_user \"<titre>\" --show \"<le texte entier en Markdown, ou le chemin d’une image ou d’un fichier .md>\"` ; un texte long ou à guillemets va dans un fichier : `--show bilan.md`, ou `--show @mail.txt` pour un mail tel quel. Plusieurs contenus : `--json @contenus.json`, avec `{\"question\": \"…\", \"show\": [{\"label\": \"…\", \"body\": \"…\"}]}`. L’utilisateur reçoit une notification et l’ouvre en grand quand il veut : ne dis pas que c’est ouvert. Ensuite, une phrase courte dans ta réponse. Ni `alfred notify`, ni un résumé à la place du contenu.";
 
 #[cfg(test)]
 mod tests {
@@ -459,6 +478,23 @@ mod tests {
             }
             assert!(pill.question(&asked.id).is_ok(), "la question attend toujours");
         }
+    }
+
+    /// Une réunion montrée par un agent attend dans une nouvelle ; « montre la réunion » l’ouvre, à la bonne partie (AP-125).
+    #[test]
+    fn a_told_meeting_opens_only_when_asked() {
+        let mut pill = Pill::default();
+        pill.told(Report { title: Some("Chantier de la médiathèque".into()), ..Report::of("meeting:m1#summary", "") });
+        pill.next_report();
+        assert_eq!((pill.windows().1, pill.meeting.is_some()), (false, false), "rien ne couvre l’écran");
+        assert!(matches!(pill.route("envoie le devis"), Effect::Send { .. }));
+        pill.told(Report { title: Some("Chantier de la médiathèque".into()), ..Report::of("meeting:m1#summary", "") });
+        for said in ["montre", "ouvre la réunion", "affiche le chantier de la médiathèque"] {
+            assert_eq!(pill.asked_meeting(said).as_deref(), Some("meeting:m1#summary"), "{said}");
+        }
+        assert_eq!(pill.asked_meeting("montre mes tickets"), None);
+        assert!(matches!(pill.route("montre la réunion"), Effect::Open { conversation } if super::super::hearing::offered(&conversation) == Some(("m1", super::super::hearing::Part::Summary))));
+        assert_eq!(pill.asked_meeting("montre la réunion"), None, "ouverte, elle n’attend plus");
     }
 
     #[test]

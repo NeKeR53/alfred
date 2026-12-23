@@ -119,7 +119,7 @@ it("« Ouvrir » montre ce qui est annoncé, d’une nouvelle comme d’une cart
   };
   await show({ kind: "closed" }, { question });
   await user.click(await screen.findByRole("button", { name: "Ouvrir" }));
-  expect(sent("pill.show")).toEqual([{ question: "q1", item: "1" }]);
+  expect(sent("pill.show")).toEqual([{ question: "q1" }]);
   expect(sent("pill.open")).toHaveLength(1);
 });
 

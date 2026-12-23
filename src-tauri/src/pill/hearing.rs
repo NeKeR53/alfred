@@ -167,7 +167,32 @@ pub(super) fn end(state: &AppState, meeting: &str) {
     }
 }
 
-/// Un agent montre la réunion en grand, ou la ferme (`meeting` absent).
+/// Un agent propose la réunion en grand : une nouvelle, que l’utilisateur ouvre d’un geste (AP-125). `true` : elle est déjà
+/// en grand, et montre la partie demandée.
+pub(crate) fn offer(state: &AppState, meeting: &str, title: &str, view: Option<Part>) -> bool {
+    if super::pill().meeting.as_ref().is_some_and(|big| big.id == meeting) {
+        enlarge(state, Some(meeting), view);
+        return true;
+    }
+    let target = match view.unwrap_or_default() {
+        Part::Transcript => format!("{}{meeting}", super::tell::MEETING_TARGET),
+        Part::Summary => format!("{}{meeting}{SUMMARY}", super::tell::MEETING_TARGET),
+    };
+    let title = if title.is_empty() { crate::i18n::tr("Réunion") } else { title.to_string() };
+    super::pill().told(Report { title: Some(title), ..Report::of(&target, "") });
+    show(state);
+    false
+}
+
+const SUMMARY: &str = "#summary";
+
+/// Ce que l’utilisateur ouvre depuis cette nouvelle : la réunion et sa partie.
+pub(super) fn offered(target: &str) -> Option<(&str, Part)> {
+    let meeting = target.strip_prefix(super::tell::MEETING_TARGET)?;
+    Some(meeting.strip_suffix(SUMMARY).map_or((meeting, Part::Transcript), |meeting| (meeting, Part::Summary)))
+}
+
+/// L’utilisateur montre la réunion en grand, ou la ferme (`meeting` absent).
 pub(crate) fn enlarge(state: &AppState, meeting: Option<&str>, view: Option<Part>) {
     let changed = match meeting {
         Some(id) => super::pill().enlarge(id, view),
