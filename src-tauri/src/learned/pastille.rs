@@ -23,15 +23,13 @@ use serde_json::{json, Value};
 
 use super::journal::{self, Choice, Entry, Named, Status};
 use super::store::{normal, Source};
-use super::{model, Decided, Definition, Owner};
+use super::{model, Decided, Definition, Outcome, Owner, Reading, Waited, WAIT};
 use crate::error::{arg, AppError, AppResult};
 use crate::state::AppState;
 
 pub const ID: &str = "pastille/agent";
 /// Le choix « Alfred s’en occupe ».
 pub const ALFRED: &str = crate::agent_roster::ALFRED;
-/// Attente maximale de la pastille pour l’aiguilleur.
-pub const WAIT: Duration = Duration::from_millis(400);
 /// Demandes de la pastille gardées en mémoire, pour reconnaître une correction.
 const RECENT: usize = 20;
 /// Une correction vise une demande de moins de 30 minutes.
@@ -178,6 +176,17 @@ pub async fn route(state: &Arc<AppState>, text: &str) -> Routed {
             }
         }
         journal::add(state, entry);
+        let outcome = match status {
+            Status::Solo | Status::Alfred => Some(Outcome::Sure),
+            Status::Doubt | Status::Training => Some(Outcome::Unsure),
+            Status::Slow => Some(Outcome::Slow),
+            Status::Cold => Some(Outcome::Cold),
+            Status::Failed => Some(Outcome::Failed),
+            Status::Missing | Status::Downloading => None,
+        };
+        if let Some(outcome) = outcome {
+            super::count(state, ID, outcome);
+        }
     });
     if let Some(reading) = reading {
         let (state, request) = (state.clone(), request.clone());
@@ -194,8 +203,6 @@ pub async fn route(state: &Arc<AppState>, text: &str) -> Routed {
     }
     Routed { request, target }
 }
-
-type Reading = tokio::task::JoinHandle<AppResult<Decided>>;
 
 struct Chosen {
     status: Status,
@@ -222,22 +229,16 @@ impl Chosen {
 }
 
 async fn choose(state: &Arc<AppState>, text: &str) -> Chosen {
-    if !cfg!(test) && model::installed(state).is_none() {
-        let downloading = model::status(state)["status"] == "downloading";
-        return Chosen::without(if downloading { Status::Downloading } else { Status::Missing });
-    }
-    let cold = !cfg!(test) && !model::warm();
-    let (worker, owned) = (state.clone(), text.to_string());
-    let mut reading: Reading = tokio::task::spawn_blocking(move || super::decide(&worker, ID, &owned));
-    if cold {
-        // Le processus démarre : la demande ne l’attend pas ; la prédiction complétera le journal.
-        return Chosen { reading: Some(reading), ..Chosen::without(Status::Cold) };
-    }
-    let decided = match tokio::time::timeout(WAIT, &mut reading).await {
-        Ok(Ok(Ok(decided))) => decided,
-        Ok(Ok(Err(error))) => return Chosen::broken(&error),
-        Ok(Err(_)) => return Chosen::broken(&AppError::new("lecture interrompue")),
-        Err(_) => {
+    let decided = match super::decide_soon(state, ID, text).await {
+        Waited::Decided(decided) => decided,
+        Waited::Missing => {
+            let downloading = model::status(state)["status"] == "downloading";
+            return Chosen::without(if downloading { Status::Downloading } else { Status::Missing });
+        }
+        Waited::Failed(error) => return Chosen::broken(&error),
+        // La lecture finira après : elle complète la ligne du journal.
+        Waited::Cold(reading) => return Chosen { reading: Some(reading), ..Chosen::without(Status::Cold) },
+        Waited::Slow(reading) => {
             log::info!("Aiguilleur de la pastille : plus de {} ms, Alfred prend la demande", WAIT.as_millis());
             return Chosen { reading: Some(reading), ..Chosen::without(Status::Slow) };
         }

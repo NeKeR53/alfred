@@ -324,6 +324,29 @@ fn bench_start_examples() {
     }
 }
 
+/// Trois agents proches (mails, iMessage, Telegram) dès le premier jour, avec les exemples de départ seulement : combien de
+/// demandes partent seules, combien se trompent, et ce que deviennent les phrases de suite d’une conversation (AP-120). À
+/// la main (`--ignored`) ; `ALFRED_LAYA_CPU` pour le processeur seul.
+#[test]
+#[ignore]
+fn bench_close_agents() {
+    let Some(mut laya) = laya() else { panic!("ALFRED_LAYA_GGUF et ALFRED_LAYA_ENGINE") };
+    let fixture: Value = serde_json::from_str(include_str!("essai_proches.json")).unwrap();
+    let agents: Vec<crate::agent_roster::Routable> = fixture["agents"].as_array().unwrap().iter().map(routable_of).collect();
+    let question = question_for(&agents);
+    let weight = store::Source::Depart.weight();
+    let mut starts: Vec<(String, String, f32)> = depart::ALFRED_EXAMPLES.iter().map(|text| (text.to_string(), "alfred".to_string(), weight)).collect();
+    for agent in &agents {
+        starts.extend(fixture["depart"][&agent.id].as_array().unwrap().iter().map(|text| (text.as_str().unwrap().to_string(), agent.id.clone(), weight)));
+    }
+    let (head, calibration, summary) = train_like_fit(&mut laya, &question, &starts);
+    println!("trois agents proches ({}) : {summary}", laya.device());
+    let test: Vec<(String, String)> = fixture["test"].as_array().unwrap().iter().map(|row| (row[0].as_str().unwrap().into(), row[1].as_str().unwrap().into())).collect();
+    println!("  demandes : {}", evaluate(&mut laya, &question, &head, calibration.as_ref(), &test, true));
+    let follow: Vec<(String, String)> = fixture["suite"].as_array().unwrap().iter().map(|text| (text.as_str().unwrap().into(), "alfred".into())).collect();
+    println!("  phrases de suite : {}", evaluate(&mut laya, &question, &head, calibration.as_ref(), &follow, true));
+}
+
 /// Les gestes de la voix (`gestes.rs`) avec le vrai modèle : appris sur les exemples de départ, mesurés sur le jeu de
 /// vérification. Aucun accord sur une phrase piège, et la plupart des gestes se font sans agent. À la main (`--ignored`).
 #[test]

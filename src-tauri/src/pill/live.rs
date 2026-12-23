@@ -5,8 +5,8 @@
 //!   `pill.live.start`.
 //! - **Écoute** : le micro reste ouvert toute la conversation (`voice::Stream`) ; la détection de la voix
 //!   (`voice::vad`) repère la fin d’une phrase (silence réglable, 0,9 s par défaut). La phrase est transcrite, puis part
-//!   à l’agent Alfred dans la conversation « Pastille » (ou répond à la question affichée), avec la consigne de la
-//!   demande vocale (AP-11).
+//!   comme une dictée, avec la consigne de la demande vocale (AP-11) : à la question affichée, sinon à l’agent que
+//!   l’aiguilleur choisit seul, sinon à Alfred (AP-91, AP-120). Ses mots se lisent d’avance, pendant ce silence.
 //! - **Voix** : la phrase utile de la réponse (AP-11) est dite, puis l’écoute reprend. Parler pendant qu’Alfred parle
 //!   coupe sa voix, seulement au casque (`voice::output`) : sans annulation d’écho, le micro entendrait Alfred.
 //! - **Fin** : « c’est bon », « merci Alfred » (cinq langues), Échap, le raccourci ou « Terminer ». Elle ne finit pas
@@ -113,9 +113,14 @@ pub trait Io: Send + Sync {
     /// Échantillons du micro arrivés depuis le dernier relevé.
     fn take(&self) -> Vec<f32>;
     fn transcribe(&self, samples: Vec<f32>) -> impl Future<Output = AppResult<String>> + Send;
-    /// Montre ce qui est dit pendant la phrase, d’après l’audio déjà pris ; rend la main quand la suite peut partir.
-    fn partial(&self, _samples: Vec<f32>) -> impl Future<Output = ()> + Send {
+    /// Montre ce qui est dit pendant la phrase, d’après l’audio déjà pris. `pausing` : l’utilisateur vient de se taire,
+    /// ces mots sont sans doute toute sa phrase.
+    fn partial(&self, _samples: Vec<f32>, _pausing: bool) -> impl Future<Output = ()> + Send {
         async {}
+    }
+    /// Le temps à laisser entre deux textes de la phrase en cours.
+    fn cadence(&self) -> Duration {
+        Duration::ZERO
     }
     /// Dit le texte à l’agent ; rend la phrase à dire (ou rien).
     fn ask(&self, text: String) -> impl Future<Output = AppResult<Option<String>>> + Send;
@@ -196,6 +201,9 @@ pub async fn converse<I: Io>(io: &I, settings: &Settings, mut stop: watch::Recei
         // Le texte paraît pendant la phrase : une transcription à la fois, sur tout ce qui a été dit (AP-50).
         let mut spoken: Vec<f32> = Vec::new();
         let mut partial: Option<Pin<Box<dyn Future<Output = ()> + Send + '_>>> = None;
+        let mut next_partial = Instant::now();
+        // Le texte de cette pause est demandé : une fois par pause, sans attendre la cadence.
+        let mut paused = false;
         // 1. Écoute jusqu’à la fin d’une phrase, ou jusqu’à une annonce (jamais pendant que l’utilisateur parle).
         let heard_now = 'listen: loop {
             tokio::select! {
@@ -204,6 +212,7 @@ pub async fn converse<I: Io>(io: &I, settings: &Settings, mut stop: watch::Recei
                 _ = tick.tick() => {}
                 _ = async { if let Some(running) = partial.as_mut() { running.await } }, if partial.is_some() => {
                     partial = None;
+                    next_partial = Instant::now() + io.cadence();
                     continue;
                 }
             }
@@ -228,10 +237,13 @@ pub async fn converse<I: Io>(io: &I, settings: &Settings, mut stop: watch::Recei
                 }
             }
             spoken.extend_from_slice(&samples);
+            let pausing = vad.pausing();
+            paused &= pausing;
             if !talking {
                 spoken.drain(..spoken.len().saturating_sub(LEAD_SAMPLES));
-            } else if partial.is_none() && spoken.len() >= MIN_SHOWN_SAMPLES {
-                partial = Some(Box::pin(io.partial(spoken.clone())));
+            } else if partial.is_none() && spoken.len() >= MIN_SHOWN_SAMPLES && (Instant::now() >= next_partial || pausing && !paused) {
+                paused = pausing;
+                partial = Some(Box::pin(io.partial(spoken.clone(), pausing)));
             }
         };
         // Phrase finie : la transcription entière remplace celle en cours.
@@ -406,8 +418,14 @@ impl Io for AlfredIo {
         self.stream.transcribe(samples)
     }
 
-    fn partial(&self, samples: Vec<f32>) -> impl Future<Output = ()> + Send {
-        self.stream.partial(&self.state, samples)
+    async fn partial(&self, samples: Vec<f32>, pausing: bool) {
+        if let Some(text) = self.stream.partial(&self.state, samples).await.filter(|_| pausing) {
+            super::read_ahead(&self.state, &text);
+        }
+    }
+
+    fn cadence(&self) -> Duration {
+        self.stream.partial_interval()
     }
 
     fn ask(&self, text: String) -> impl Future<Output = AppResult<Option<String>>> + Send {
@@ -459,6 +477,8 @@ pub fn start(state: &Arc<AppState>) {
         *slot = Some(Running { stop: sender });
     }
     super::pill().live_since = Some(std::time::Instant::now());
+    // Laya et la recherche se préparent pendant la première phrase.
+    super::prepare_to_hear(state);
     super::live_show(state, Stage::Listening, None);
     super::shortcut::escape(true);
     let state = state.clone();
@@ -580,6 +600,7 @@ mod tests {
         shown: Mutex<Vec<(Stage, Option<String>)>>,
         latencies: Mutex<Vec<Latency>>,
         partials: Mutex<Vec<usize>>,
+        pauses: Mutex<Vec<bool>>,
         stop_wake: tokio::sync::Notify,
     }
 
@@ -604,6 +625,7 @@ mod tests {
                 shown: Mutex::new(Vec::new()),
                 latencies: Mutex::new(Vec::new()),
                 partials: Mutex::new(Vec::new()),
+                pauses: Mutex::new(Vec::new()),
                 stop_wake: tokio::sync::Notify::new(),
             }
         }
@@ -654,8 +676,9 @@ mod tests {
             }
         }
 
-        fn partial(&self, samples: Vec<f32>) -> impl Future<Output = ()> + Send {
+        fn partial(&self, samples: Vec<f32>, pausing: bool) -> impl Future<Output = ()> + Send {
             self.partials.lock().unwrap().push(samples.len());
+            self.pauses.lock().unwrap().push(pausing);
             tokio::time::sleep(Duration::from_millis(700))
         }
 
@@ -777,6 +800,7 @@ mod tests {
         // Une passe à la fois : 4 s de voix et 0,9 s de silence, une passe toutes les 0,7 s au plus vite.
         assert!((4..=7).contains(&sentences[0].len()), "{partials:?}");
         assert!(partials[0] < RATE, "le silence d’avant n’y est pas : {partials:?}");
+        assert!(fake.pauses.lock().unwrap().contains(&true), "la phrase se lit d’avance pendant le silence qui la finit");
         assert_eq!(fake.asked.lock().unwrap().len(), 1, "seule la phrase entière part à Alfred");
     }
 

@@ -23,6 +23,8 @@ const TAIL: usize = SAMPLE_RATE as usize / 5;
 const MIN_SPEECH_MS: u32 = 250;
 /// Une phrase sans fin (bruit continu) part au plus tard après ce temps.
 const MAX_UTTERANCE_MS: u32 = 30_000;
+/// Silence à partir duquel la phrase est peut-être finie (`Endpointer::pausing`) : bien avant celui qui la finit.
+const PAUSE_MS: u32 = 200;
 /// Apprentissage du bruit de fond à l’ouverture : aucune phrase ne commence avant.
 const CALIBRATION_FRAMES: u32 = 10;
 /// Seuil absolu : en deçà, jamais de la voix (micro coupé, pièce calme).
@@ -95,6 +97,11 @@ impl Endpointer {
     #[cfg(test)]
     pub fn in_speech(&self) -> bool {
         self.speech.is_some()
+    }
+
+    /// L’utilisateur vient de se taire : la phrase est peut-être finie, sans que ce soit encore sûr.
+    pub fn pausing(&self) -> bool {
+        self.speech.is_some() && self.silence_ms >= PAUSE_MS
     }
 
     /// Repart d’un silence : phrase en cours oubliée, compteur d’inactivité remis à zéro. Le bruit appris reste.
