@@ -1,0 +1,575 @@
+{
+ "note": "Données inventées. `attendu` vide : aucune réponse n’existe.",
+ "documents": {
+  "edf-mars": "Note EDF de mars : 142,60 € prélevés le 12. Consommation 612 kWh, en hausse de 8 % par rapport à février.",
+  "edf-contrat": "Contrat EDF Tempo, puissance 9 kVA, référence client 6 021 447 893. Heures creuses de 22 h à 6 h.",
+  "eau-2026": "Relevé Veolia 2026 : 96 m³ consommés, solde de 38,12 € à régler avant le 30 juin.",
+  "internet": "Abonnement fibre Orange Livebox 7, 49,99 € par mois, engagement jusqu’en septembre 2027.",
+  "chaudiere": "Entretien annuel de la chaudière Viessmann fait le 4 octobre par Thermi Ouest. Prochaine visite en octobre prochain. Pression remise à 1,5 bar.",
+  "chaudiere-panne": "La chaudière affiche F28 et s’arrête : le brûleur ne s’allume pas. Thermi Ouest a changé l’électrode d’allumage, 118 €.",
+  "toiture": "Devis Couverture Lebrun pour refaire le versant nord : 11 480 € TTC, dépose des ardoises comprise, délai six semaines.",
+  "toiture-2": "Devis Toits d’Armor, versant nord : 9 950 € TTC, sans la dépose ni l’évacuation des ardoises.",
+  "assurance-hab": "Attestation d’assurance habitation MAIF, contrat multirisque 2 431 908, valable du 1er janvier au 31 décembre 2026. Franchise dégât des eaux 150 €.",
+  "degat-eaux": "Constat amiable : fuite du lave-vaisselle du voisin du dessus, plafond de la cuisine taché. Déclaré le 9 février, expert le 23.",
+  "taxe-fonciere": "Avis de taxe foncière 2026 : 1 734 €, mensualisé, dernière échéance le 15 décembre.",
+  "impots": "Avis d’impôt sur les revenus 2025 : revenu fiscal de référence 58 214 €, trois parts, reste à payer 412 €.",
+  "ct-voiture": "Contrôle technique du Scenic : favorable, défaut mineur sur les plaquettes arrière. À refaire avant le 18 mai 2028.",
+  "revision-voiture": "Révision du Scenic chez Garage Pasteur : vidange, filtres, quatre pneus Michelin CrossClimate. 684 €.",
+  "assurance-auto": "Assurance du Scenic, formule tous risques avec Matmut, bonus 0,50, assistance zéro kilomètre.",
+  "passeport-lea": "Passeport de Léa délivré le 3 avril 2023, valable cinq ans. Numéro 23CV41187.",
+  "vaccins-lea": "Carnet de santé de Léa : rappel DTP fait à onze ans, deuxième dose HPV prévue en mars.",
+  "dentiste-lea": "Appareil dentaire de Léa : semestre 2 sur 4, docteur Prigent, 640 € dont 193,50 € remboursés.",
+  "cantine": "Inscription à la cantine du collège : quatre repas par semaine, prélèvement le 5 du mois, code famille 88120.",
+  "ecole-voyage": "Voyage scolaire à Séville du 6 au 11 avril : 395 € en trois fois, carte européenne d’assurance maladie demandée.",
+  "tim-judo": "Tim : judo le mercredi à 14 h 30 au dojo municipal, certificat médical à rendre avant la Toussaint.",
+  "chat": "Le chat Moka : vaccin typhus et leucose le 14 janvier, croquettes rénales prescrites par la clinique des Tilleuls.",
+  "recette-lasagnes": "Lasagnes de mamie : 500 g de bœuf, béchamel à la muscade, trois couches, 45 minutes à 180 degrés.",
+  "recette-pain": "Pain au levain : 500 g de farine T65, 350 g d’eau, 100 g de levain, une nuit au frais, four à 240 degrés.",
+  "vacances-crete": "Vacances en Crète du 8 au 22 août : vol Nantes Héraklion, maison louée à Plakias, voiture chez AutoCandia.",
+  "vacances-ski": "Semaine au ski à Valloire : appartement pour six, forfaits 212 € par adulte, casques à louer sur place.",
+  "jardin": "Tailler la haie de lauriers avant mars, puis pailler. Le compost est à retourner toutes les six semaines.",
+  "piscine": "Piscine hors sol : hivernage fait le 10 octobre, pH 7,2, pompe rangée au garage.",
+  "wifi": "Le code du réseau invité de la maison est écrit sur l’étiquette sous la box, dans l’entrée.",
+  "notaire": "Rendez-vous chez maître Jaouen pour la donation : apporter livret de famille, titres de propriété et pièce d’identité.",
+  "pret": "Prêt immobilier Crédit Mutuel : 1,35 %, échéance 1 046 €, fin en avril 2039. Renégociation refusée en 2024.",
+  "mutuelle": "Mutuelle Harmonie, niveau 3 : optique 300 € tous les deux ans, dentaire 250 % de la base.",
+  "lave-linge": "Facture du lave-linge Bosch Série 6, achetée chez Darty le 2 mai 2025, 599 €, garantie étendue cinq ans.",
+  "velo": "Vélo électrique Moustache : batterie changée sous garantie, numéro de cadre MS4419X, antivol certifié.",
+  "alarme": "Alarme Somfy : pile du détecteur du garage faible, à changer. Désactiver le mode absence avant d’ouvrir.",
+  "oneapp-inc": "Incident OneApp du 14 octobre : connexion impossible pendant 47 minutes. Cause : certificat du serveur d’identité expiré. Action : alerte 30 jours avant l’expiration.",
+  "oneapp-perf": "OneApp met neuf secondes à s’ouvrir sur les postes sans carte graphique. Le découpage du code fait passer à quatre secondes.",
+  "oneapp-droits": "Dans OneApp, un prestataire voit seulement les projets où il est inscrit. L’export est réservé aux chefs de projet.",
+  "jira-1482": "PORT-1482 : l’export CSV coupe les lignes qui contiennent un point-virgule. Corrigé en 3.8.2, à vérifier chez Orvalis.",
+  "jira-1507": "PORT-1507 : le bouton Valider reste gris après une saisie au clavier. Reproduit sous Edge seulement.",
+  "jira-1533": "PORT-1533 : les pièces jointes de plus de 20 Mo échouent sans message. Limite du proxy, à relever à 50 Mo.",
+  "jira-1540": "PORT-1540 : ajouter une double authentification par application mobile pour les administrateurs.",
+  "release-38": "Notes de version 3.8 : nouveau tableau de bord, export CSV, recherche globale. Migration de base obligatoire avant l’installation.",
+  "release-39": "Notes de version 3.9 : mode sombre, notifications par courriel, API publique en lecture. Pas de migration.",
+  "deploiement": "Procédure de mise en production : geler la branche, lancer la recette, sauvegarder la base, déployer le mardi avant 8 h, surveiller une heure.",
+  "retour-arriere": "Revenir à la version précédente : relancer la chaîne Jenkins avec l’étiquette stable, puis restaurer la sauvegarde de la nuit.",
+  "jenkins-lent": "La chaîne Jenkins prend 38 minutes. Les tests de bout en bout tournent un par un ; en parallèle sur quatre agents, 14 minutes.",
+  "sonar": "SonarQube bloque la fusion : couverture sous 80 % sur le module facturation, et trois mots de passe écrits en dur.",
+  "keycloak": "Keycloak : la session expire après 15 minutes d’inactivité, 10 heures au plus. Réglage dans le royaume « interne ».",
+  "vpn": "Le VPN se coupe quand le poste passe du câble au Wi-Fi. Contournement : fermer puis rouvrir le client Pulse.",
+  "poste-nouveau": "Nouveau poste : demander les droits d’administration au support, installer Git et Node par le portail logiciel, pas par internet.",
+  "proxy-npm": "Sur le réseau interne, npm passe par Artifactory. Une erreur 407 veut dire que le mot de passe du proxy a changé.",
+  "archi-files": "Choix d’architecture : RabbitMQ pour les événements entre services, car Kafka demande une équipe dédiée. Décidé le 3 juin.",
+  "archi-base": "Choix d’architecture : PostgreSQL 16, un schéma par service, aucune jointure entre services.",
+  "archi-cache": "Le cache Redis garde les droits dix minutes. Après un changement de rôle, l’utilisateur attend ou se reconnecte.",
+  "rgpd": "Les journaux applicatifs sont supprimés après treize mois. Aucune donnée personnelle ne doit y figurer.",
+  "audit-secu": "Audit de sécurité de septembre : deux failles hautes, injection dans la recherche et cookie sans attribut Secure. Corrigées le 2 octobre.",
+  "sauvegardes": "Sauvegarde complète le dimanche, incrémentale chaque nuit à 2 h, conservée 35 jours. Essai de restauration chaque trimestre.",
+  "astreinte": "Astreinte de novembre : Siobhan semaines 45 et 47, Yannick semaines 46 et 48. Prime de 180 € par semaine.",
+  "cr-pilotage": "Comité de pilotage du 21 octobre : la mise en service glisse au 12 janvier, le budget ne change pas. Orvalis accepte sans pénalité.",
+  "cr-equipe": "Point d’équipe du 4 novembre : Maëlys reprend la facturation, Ghislain part en formation, les congés de Noël sont à poser avant le 15.",
+  "cr-orvalis": "Réunion Orvalis du 28 octobre : ils veulent un export par agence et des droits plus fins. Nadège chiffre pour le 10.",
+  "cr-retro": "Rétrospective du sprint 42 : trop de réunions le lundi, revues de code trop lentes. On essaie deux relecteurs au lieu de trois.",
+  "budget-2027": "Budget 2027 : 410 000 € dont 260 000 € de prestations. Baisse de 6 % demandée par la direction.",
+  "licences": "Les licences JetBrains arrivent à échéance le 31 janvier : 24 postes, 7 inutilisés à rendre.",
+  "recrutement": "Entretien de Solenn, développeuse Java, six ans d’expérience : très bon échange, prétention 48 k€, préavis de trois mois.",
+  "teletravail": "Accord télétravail : deux jours par semaine, présence obligatoire le mardi, indemnité de 2,50 € par jour.",
+  "notes-frais": "Notes de frais : déposer les justificatifs avant le 25, repas plafonné à 20,20 €, train en seconde classe.",
+  "conges": "Solde de congés : 11,5 jours à prendre avant le 31 mai, 6 RTT avant la fin de l’année.",
+  "formation": "Formation Kubernetes de trois jours en février, prise en charge par l’entreprise, examen CKA en option.",
+  "k8s-memoire": "Le service de paiement redémarre en boucle : mémoire limitée à 512 Mo, il en demande 700. Limite portée à 1 Go.",
+  "grafana": "Tableau Grafana « Santé » : temps de réponse, taux d’erreur, file d’attente. Alerte si le taux d’erreur dépasse 2 % pendant cinq minutes.",
+  "api-pagination": "L’API rend 50 éléments par page. Suivre le lien « next » ; le paramètre « offset » est retiré en 4.0.",
+  "api-401": "Erreur 401 après une heure : le jeton d’accès a expiré, le renouveler avec le jeton de rafraîchissement.",
+  "style-code": "Règles de code : fonctions courtes, noms en anglais, commentaires en français, pas de valeur magique.",
+  "accessibilite": "Audit d’accessibilité : contraste insuffisant sur les boutons gris, focus invisible au clavier, 14 images sans texte.",
+  "mail-client": "Courriel d’Orvalis : « les utilisateurs de Brest ne reçoivent plus les confirmations depuis lundi ». L’adresse d’envoi était sur liste noire.",
+  "salle": "La salle Belle-Île se réserve dans Outlook. Écran tactile, douze places, code du placard 4471.",
+  "imprimante": "L’imprimante du troisième étage demande un badge. En cas de bourrage, ouvrir le bac 2 puis la trappe arrière.",
+  "contrat-orvalis": "Contrat Orvalis : 36 mois, disponibilité garantie de 99,5 %, pénalité de 2 % par tranche d’heure au-delà.",
+  "contrat-belmont": "Contrat Belmont : 12 mois reconductibles, support en heures ouvrées, pas de pénalité.",
+  "long-seminaire": "Le comité rappelle le contexte du projet, les participants, l’ordre du jour et les décisions déjà prises lors des séances précédentes. Chaque responsable présente l’avancement de son lot, les écarts constatés, les risques suivis et les prochaines étapes. Les échanges portent sur la qualité des livrables, la charge des équipes et la coordination avec les autres directions. Le comité rappelle le contexte du projet, les participants, l’ordre du jour et les décisions déjà prises lors des séances précédentes. Chaque responsable présente l’avancement de son lot, les écarts constatés, les risques suivis et les prochaines étapes. Les échanges portent sur la qualité des livrables, la charge des équipes et la coordination avec les autres directions. Le comité rappelle le contexte du projet, les participants, l’ordre du jour et les décisions déjà prises lors des séances précédentes. Chaque responsable présente l’avancement de son lot, les écarts constatés, les risques suivis et les prochaines étapes. Les échanges portent sur la qualité des livrables, la charge des équipes et la coordination avec les autres directions. Le comité rappelle le contexte du projet, les participants, l’ordre du jour et les décisions déjà prises lors des séances précédentes. Chaque responsable présente l’avancement de son lot, les écarts constatés, les risques suivis et les prochaines étapes. Les échanges portent sur la qualité des livrables, la charge des équipes et la coordination avec les autres directions. Le comité rappelle le contexte du projet, les participants, l’ordre du jour et les décisions déjà prises lors des séances précédentes. Chaque responsable présente l’avancement de son lot, les écarts constatés, les risques suivis et les prochaines étapes. Les échanges portent sur la qualité des livrables, la charge des équipes et la coordination avec les autres directions. Le comité rappelle le contexte du projet, les participants, l’ordre du jour et les décisions déjà prises lors des séances précédentes. Chaque responsable présente l’avancement de son lot, les écarts constatés, les risques suivis et les prochaines étapes. Les échanges portent sur la qualité des livrables, la charge des équipes et la coordination avec les autres directions. Le comité rappelle le contexte du projet, les participants, l’ordre du jour et les décisions déjà prises lors des séances précédentes. Chaque responsable présente l’avancement de son lot, les écarts constatés, les risques suivis et les prochaines étapes. Les échanges portent sur la qualité des livrables, la charge des équipes et la coordination avec les autres directions. Point divers : le séminaire de l’équipe aura lieu à Saint-Malo les 18 et 19 juin, à l’hôtel des Remparts.",
+  "long-parking": "Le comité rappelle le contexte du projet, les participants, l’ordre du jour et les décisions déjà prises lors des séances précédentes. Chaque responsable présente l’avancement de son lot, les écarts constatés, les risques suivis et les prochaines étapes. Les échanges portent sur la qualité des livrables, la charge des équipes et la coordination avec les autres directions. Le comité rappelle le contexte du projet, les participants, l’ordre du jour et les décisions déjà prises lors des séances précédentes. Chaque responsable présente l’avancement de son lot, les écarts constatés, les risques suivis et les prochaines étapes. Les échanges portent sur la qualité des livrables, la charge des équipes et la coordination avec les autres directions. Le comité rappelle le contexte du projet, les participants, l’ordre du jour et les décisions déjà prises lors des séances précédentes. Chaque responsable présente l’avancement de son lot, les écarts constatés, les risques suivis et les prochaines étapes. Les échanges portent sur la qualité des livrables, la charge des équipes et la coordination avec les autres directions. Le comité rappelle le contexte du projet, les participants, l’ordre du jour et les décisions déjà prises lors des séances précédentes. Chaque responsable présente l’avancement de son lot, les écarts constatés, les risques suivis et les prochaines étapes. Les échanges portent sur la qualité des livrables, la charge des équipes et la coordination avec les autres directions. Le comité rappelle le contexte du projet, les participants, l’ordre du jour et les décisions déjà prises lors des séances précédentes. Chaque responsable présente l’avancement de son lot, les écarts constatés, les risques suivis et les prochaines étapes. Les échanges portent sur la qualité des livrables, la charge des équipes et la coordination avec les autres directions. Le comité rappelle le contexte du projet, les participants, l’ordre du jour et les décisions déjà prises lors des séances précédentes. Chaque responsable présente l’avancement de son lot, les écarts constatés, les risques suivis et les prochaines étapes. Les échanges portent sur la qualité des livrables, la charge des équipes et la coordination avec les autres directions. Information pratique : le parking souterrain ferme pour travaux du 3 au 28 mars, les places de repli sont rue Lanoë.",
+  "long-cle": "Le comité rappelle le contexte du projet, les participants, l’ordre du jour et les décisions déjà prises lors des séances précédentes. Chaque responsable présente l’avancement de son lot, les écarts constatés, les risques suivis et les prochaines étapes. Les échanges portent sur la qualité des livrables, la charge des équipes et la coordination avec les autres directions. Le comité rappelle le contexte du projet, les participants, l’ordre du jour et les décisions déjà prises lors des séances précédentes. Chaque responsable présente l’avancement de son lot, les écarts constatés, les risques suivis et les prochaines étapes. Les échanges portent sur la qualité des livrables, la charge des équipes et la coordination avec les autres directions. Le comité rappelle le contexte du projet, les participants, l’ordre du jour et les décisions déjà prises lors des séances précédentes. Chaque responsable présente l’avancement de son lot, les écarts constatés, les risques suivis et les prochaines étapes. Les échanges portent sur la qualité des livrables, la charge des équipes et la coordination avec les autres directions. Le comité rappelle le contexte du projet, les participants, l’ordre du jour et les décisions déjà prises lors des séances précédentes. Chaque responsable présente l’avancement de son lot, les écarts constatés, les risques suivis et les prochaines étapes. Les échanges portent sur la qualité des livrables, la charge des équipes et la coordination avec les autres directions. Le comité rappelle le contexte du projet, les participants, l’ordre du jour et les décisions déjà prises lors des séances précédentes. Chaque responsable présente l’avancement de son lot, les écarts constatés, les risques suivis et les prochaines étapes. Les échanges portent sur la qualité des livrables, la charge des équipes et la coordination avec les autres directions. Le comité rappelle le contexte du projet, les participants, l’ordre du jour et les décisions déjà prises lors des séances précédentes. Chaque responsable présente l’avancement de son lot, les écarts constatés, les risques suivis et les prochaines étapes. Les échanges portent sur la qualité des livrables, la charge des équipes et la coordination avec les autres directions. Le comité rappelle le contexte du projet, les participants, l’ordre du jour et les décisions déjà prises lors des séances précédentes. Chaque responsable présente l’avancement de son lot, les écarts constatés, les risques suivis et les prochaines étapes. Les échanges portent sur la qualité des livrables, la charge des équipes et la coordination avec les autres directions. Le comité rappelle le contexte du projet, les participants, l’ordre du jour et les décisions déjà prises lors des séances précédentes. Chaque responsable présente l’avancement de son lot, les écarts constatés, les risques suivis et les prochaines étapes. Les échanges portent sur la qualité des livrables, la charge des équipes et la coordination avec les autres directions. Sécurité : la clé de signature des versions est renouvelée chaque année par Oussama, la prochaine fois le 9 avril.",
+  "bruit-dashboard": "dashboard.html revenus dépenses mois total graphique",
+  "bruit-catalogue": "catalogue.json produit prix stock référence couleur",
+  "bruit-journal": "journal.html INFO start request ok 200 duration 12ms",
+  "bruit-config": "config.json { \"theme\": \"dark\", \"lang\": \"fr\", \"cache\": true }",
+  "bruit-donnees": "donnees.html 2026;12;34;56;OK;NON;1,20;3,40",
+  "bruit-page": "page.json div class container row button valider annuler",
+  "bruit-script": "script.html function total(lignes) { return lignes.reduce((s, l) => s + l.prix, 0) }",
+  "bruit-style": "style.json .facture { color: #333; margin: 0 }",
+  "bruit-ocr": "ocr.html FACTURE N TOTAL TTC DATE CLIENT MERCI DE VOTRE VISITE",
+  "bruit-menu": "menu.json Accueil Réglages Documents Recherche Aide Quitter"
+ },
+ "questions": [
+  {
+   "question": "combien j’ai payé d’électricité au printemps",
+   "attendu": [
+    "edf-mars"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "facture d’électricité",
+   "attendu": [
+    "edf-mars",
+    "edf-contrat"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "quand passe le chauffagiste",
+   "attendu": [
+    "chaudiere"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "le chauffage ne démarre plus",
+   "attendu": [
+    "chaudiere-panne"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "prix pour réparer le toit",
+   "attendu": [
+    "toiture",
+    "toiture-2"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "quel couvreur est le moins cher",
+   "attendu": [
+    "toiture-2"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "papier d’assurance de la maison",
+   "attendu": [
+    "assurance-hab"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "fuite chez le voisin",
+   "attendu": [
+    "degat-eaux"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "combien coûte la taxe sur la maison",
+   "attendu": [
+    "taxe-fonciere"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "quand refaire le contrôle de la voiture",
+   "attendu": [
+    "ct-voiture"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "on a changé les pneus où et pour combien",
+   "attendu": [
+    "revision-voiture"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "la pièce d’identité de ma fille expire quand",
+   "attendu": [
+    "passeport-lea"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "orthodontiste remboursement",
+   "attendu": [
+    "dentiste-lea"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "sortie en Espagne avec la classe",
+   "attendu": [
+    "ecole-voyage"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "activité sportive de Tim",
+   "attendu": [
+    "tim-judo"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "nourriture pour l’animal malade",
+   "attendu": [
+    "chat"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "où dormir pendant les vacances en Grèce",
+   "attendu": [
+    "vacances-crete"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "taux de mon crédit pour la maison",
+   "attendu": [
+    "pret"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "lunettes remboursées combien",
+   "attendu": [
+    "mutuelle"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "la machine à laver est-elle encore garantie",
+   "attendu": [
+    "lave-linge"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "mot de passe Wi-Fi pour les amis",
+   "attendu": [
+    "wifi"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "comment couper le système antivol de la maison",
+   "attendu": [
+    "alarme"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "dessert ou plat au four de grand-mère",
+   "attendu": [
+    "recette-lasagnes"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "donner un bien à ses enfants, quels papiers",
+   "attendu": [
+    "notaire"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "panne de connexion à cause d’un certificat",
+   "attendu": [
+    "oneapp-inc"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "l’application est lente au démarrage",
+   "attendu": [
+    "oneapp-perf"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "qui a le droit d’exporter",
+   "attendu": [
+    "oneapp-droits"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "les gros fichiers joints ne passent pas",
+   "attendu": [
+    "jira-1533"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "comment annuler une livraison ratée",
+   "attendu": [
+    "retour-arriere"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "étapes pour livrer en production",
+   "attendu": [
+    "deploiement"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "accélérer l’intégration continue",
+   "attendu": [
+    "jenkins-lent"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "pourquoi pas Kafka",
+   "attendu": [
+    "archi-files"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "combien de temps gardons-nous les logs",
+   "attendu": [
+    "rgpd"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "failles trouvées par l’audit",
+   "attendu": [
+    "audit-secu"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "les droits ne changent pas tout de suite",
+   "attendu": [
+    "archi-cache"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "qui est de garde fin novembre",
+   "attendu": [
+    "astreinte"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "nouvelle date de lancement du projet",
+   "attendu": [
+    "cr-pilotage"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "qui s’occupe de la facturation maintenant",
+   "attendu": [
+    "cr-equipe"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "que demande le client Orvalis",
+   "attendu": [
+    "cr-orvalis"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "combien de jours chez soi par semaine",
+   "attendu": [
+    "teletravail"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "jours de repos restants",
+   "attendu": [
+    "conges"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "le conteneur manque de mémoire",
+   "attendu": [
+    "k8s-memoire"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "je suis déconnecté au bout d’un quart d’heure",
+   "attendu": [
+    "keycloak"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "les clients ne reçoivent pas les courriels",
+   "attendu": [
+    "mail-client"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "engagement de disponibilité et pénalités",
+   "attendu": [
+    "contrat-orvalis"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "problème de lisibilité pour les malvoyants",
+   "attendu": [
+    "accessibilite"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "candidate au poste de développeur",
+   "attendu": [
+    "recrutement"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "la connexion à distance tombe en Wi-Fi",
+   "attendu": [
+    "vpn"
+   ],
+   "genre": "sens"
+  },
+  {
+   "question": "où a lieu le séminaire",
+   "attendu": [
+    "long-seminaire"
+   ],
+   "genre": "long"
+  },
+  {
+   "question": "où se garer pendant les travaux",
+   "attendu": [
+    "long-parking"
+   ],
+   "genre": "long"
+  },
+  {
+   "question": "qui renouvelle la clé de signature",
+   "attendu": [
+    "long-cle"
+   ],
+   "genre": "long"
+  },
+  {
+   "question": "PORT-1507",
+   "attendu": [
+    "jira-1507"
+   ],
+   "genre": "exact"
+  },
+  {
+   "question": "PORT-1482 export",
+   "attendu": [
+    "jira-1482"
+   ],
+   "genre": "exact"
+  },
+  {
+   "question": "erreur F28",
+   "attendu": [
+    "chaudiere-panne"
+   ],
+   "genre": "exact"
+  },
+  {
+   "question": "6 021 447 893",
+   "attendu": [
+    "edf-contrat"
+   ],
+   "genre": "exact"
+  },
+  {
+   "question": "23CV41187",
+   "attendu": [
+    "passeport-lea"
+   ],
+   "genre": "exact"
+  },
+  {
+   "question": "MS4419X",
+   "attendu": [
+    "velo"
+   ],
+   "genre": "exact"
+  },
+  {
+   "question": "erreur 407",
+   "attendu": [
+    "proxy-npm"
+   ],
+   "genre": "exact"
+  },
+  {
+   "question": "Thermi Ouest",
+   "attendu": [
+    "chaudiere",
+    "chaudiere-panne"
+   ],
+   "genre": "exact"
+  },
+  {
+   "question": "maître Jaouen",
+   "attendu": [
+    "notaire"
+   ],
+   "genre": "exact"
+  },
+  {
+   "question": "sprint 42",
+   "attendu": [
+    "cr-retro"
+   ],
+   "genre": "exact"
+  },
+  {
+   "question": "Belmont",
+   "attendu": [
+    "contrat-belmont"
+   ],
+   "genre": "exact"
+  },
+  {
+   "question": "code famille cantine",
+   "attendu": [
+    "cantine"
+   ],
+   "genre": "exact"
+  },
+  {
+   "question": "horaires de la bibliothèque municipale",
+   "attendu": [],
+   "genre": "absent"
+  },
+  {
+   "question": "résultat du match de rugby",
+   "attendu": [],
+   "genre": "absent"
+  },
+  {
+   "question": "numéro de sécurité sociale de mon frère",
+   "attendu": [],
+   "genre": "absent"
+  },
+  {
+   "question": "tarif des billets pour Tokyo",
+   "attendu": [],
+   "genre": "absent"
+  },
+  {
+   "question": "adoption d’un chien au refuge",
+   "attendu": [],
+   "genre": "absent"
+  },
+  {
+   "question": "recette de sushi",
+   "attendu": [],
+   "genre": "absent"
+  }
+ ]
+}
