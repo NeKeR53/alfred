@@ -121,6 +121,7 @@ export function PillWindow() {
   const labels = t.pill;
   const view = usePill((state) => state.view);
   const place = usePill((state) => state.place);
+  const away = usePill((state) => state.away);
   const error = usePill((state) => state.error);
   const level = usePill((state) => state.level);
   const transcript = usePill((state) => state.transcript);
@@ -203,6 +204,7 @@ export function PillWindow() {
       onTool={onTool}
       onDismiss={escapePill}
       onAreas={onAreas}
+      isPointerAway={away}
       onRest={onRest}
     />
   );

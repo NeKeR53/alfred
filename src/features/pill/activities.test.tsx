@@ -29,7 +29,7 @@ vi.mock("../../lib/native", () => ({
   },
 }));
 
-import { PLACE } from "../../../tests/support/pillPlace";
+import { PLACE, pointAt, restOn } from "../../../tests/support/pillPlace";
 import { invoke } from "../../lib/native";
 import { type ActivitiesView, NO_ACTIVITIES, type PillActivity, type PillCard, useActivities } from "./activities";
 import { CLOSED_VIEW, type PillView } from "./api";
@@ -176,7 +176,7 @@ it("le nom de l’agent se dit une seule fois, au survol comme sur la ligne (AP-
     });
     native.emit("pill:state", { ...pill, agents: true });
   });
-  await user.hover(await screen.findByRole("button", { name: "Mails, au travail" }));
+  await pointAt(user, await screen.findByRole("button", { name: "Mails, au travail" }));
   await waitFor(() => expect(pillRegion()).toHaveTextContent(/Mails\s*trie la boîte/));
   expect(pillRegion()).not.toHaveTextContent(/Mails\W*Mails/);
 });
@@ -199,6 +199,53 @@ it("tous les agents sont sur la ligne, dans l’ordre du menu, et aucun ne chang
   await waitFor(() => expect(screen.queryByRole("group", { name: "Agents" })).not.toBeInTheDocument());
 });
 
+it("aucun agent n’est choisi à l’ouverture ; son nom suit la souris ou le clavier, et part avec eux", async () => {
+  roster = [{ ...mails, alerts: 1 }, jira, calme];
+  activities = { activities: [], workers: [{ ...jira, tasks: [task] }] };
+  const user = userEvent.setup();
+  render(<PillWindow />);
+  await waitFor(() => expect(sent("pill.activities.state")).toHaveLength(1));
+  const open = async () => {
+    act(() => native.emit("pill:state", { ...pill, agents: true }));
+    return screen.findByRole("button", { name: "Calme" });
+  };
+  const close = async () => {
+    act(() => native.emit("pill:state", { ...pill, agents: false }));
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Agents" })).not.toBeInTheDocument());
+  };
+  // Un nom ne s’écrit que dans l’étiquette : les avatars ne portent qu’une icône.
+  const said = () => pillRegion().textContent ?? "";
+
+  // Au raccourci ou au clic, personne n’est nommé, même au travail ou en panne. La souris était déjà là, sans bouger.
+  await restOn(user, await open());
+  await restOn(user, screen.getByRole("button", { name: "Calme" }));
+  expect(said()).not.toMatch(/Calme|Mails|Jira/);
+
+  // Elle bouge : au repos, son nom seul. En panne, sa phrase.
+  await pointAt(user, screen.getByRole("button", { name: "Calme" }));
+  await waitFor(() => expect(said()).toMatch(/Calme$/));
+  await pointAt(user, screen.getByRole("button", { name: "Mails, en échec" }));
+  await waitFor(() => expect(said()).toMatch(/Mails n’a pas pu finir$/));
+
+  // La fenêtre laisse passer les clics : le cœur dit que la souris est partie.
+  act(() => native.emit("pill:pointer", { away: true }));
+  await waitFor(() => expect(said()).not.toMatch(/Mails/));
+  act(() => native.emit("pill:pointer", { away: false }));
+
+  // Fermée sous la souris, elle se rouvre sans rien garder.
+  await pointAt(user, screen.getByRole("button", { name: "Calme" }));
+  await waitFor(() => expect(said()).toMatch(/Calme$/));
+  await close();
+  await open();
+  expect(said()).not.toMatch(/Calme|Mails|Jira/);
+
+  // Au clavier.
+  await user.tab();
+  for (let i = 0; i < 6 && !screen.getByRole("button", { name: "Jira, au travail" }).matches(":focus"); i++)
+    await user.tab();
+  await waitFor(() => expect(said()).toMatch(/Jira Mail 6 sur 10$/));
+});
+
 it("« Arrêter » arrête toutes les tâches de l’agent montré ; un refus se dit, et il reste", async () => {
   roster = [mails];
   const led: PillActivity = { ...reading, id: "a4", source: "Mails", open: { kind: "conversation", target: "c9" } };
@@ -206,7 +253,7 @@ it("« Arrêter » arrête toutes les tâches de l’agent montré ; un refus se
   pill = { ...pill, agents: true };
   const user = userEvent.setup();
   render(<PillWindow />);
-  await user.hover(await screen.findByRole("button", { name: "Mails, au travail" }));
+  await pointAt(user, await screen.findByRole("button", { name: "Mails, au travail" }));
   await user.click(await screen.findByRole("button", { name: "Arrêter" }));
   await waitFor(() => expect(sent("pill.activities.stopTask")).toEqual([{ conversation: "c7" }]));
   expect(sent("pill.activities.stop")).toEqual([{ id: "a4" }]);
@@ -226,7 +273,7 @@ it("une réunion écoutée par Alfred est sur la ligne : elle s’ouvre et s’a
   const face = await screen.findByRole("button", { name: /J’écoute la réunion/ });
   await user.click(face);
   expect(sent("pill.activities.open")).toEqual([{ id: "meeting:m1" }]);
-  await user.hover(face);
+  await pointAt(user, face);
   await user.click(await screen.findByRole("button", { name: "Arrêter" }));
   await waitFor(() => expect(sent("pill.activities.stop")).toEqual([{ id: "meeting:m1" }]));
 });
