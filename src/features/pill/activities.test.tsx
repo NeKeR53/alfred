@@ -247,7 +247,11 @@ describe("chez lui dans la barre des tâches (AP-126)", () => {
 
   it("au survol, il ne parle que de lui", async () => {
     await live();
-    act(() => native.emit("pill:state", { ...pill, hover: true, phase: { kind: "thinking" }, plan: "2/3 · Écrire" }));
+    // Jira travaille, et se montre déjà : Alfred ne le dit pas à sa place.
+    act(() => native.emit("pill:state", { ...pill, hover: true }));
+    expect(await screen.findByText("Je vous écoute dès que vous parlez")).toBeInTheDocument();
+    const thinking = { phase: { kind: "thinking" }, thinks: true, plan: "2/3 · Écrire" };
+    act(() => native.emit("pill:state", { ...pill, hover: true, ...thinking }));
     expect(await screen.findByText("2/3 · Écrire")).toBeInTheDocument();
   });
 
