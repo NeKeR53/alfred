@@ -15,7 +15,7 @@ vi.hoisted(() => {
 import { invoke, onNativeEvent } from "../../lib/native";
 import { forgetLastKnown } from "../../shell/lastKnown";
 import type { AiSetupStep } from "../setup/api";
-import { pressRowAction, renderSections } from "../space/sections.test-helper";
+import { renderSections } from "../space/sections.test-helper";
 import type { ModuleProviders } from "./api";
 import { useModuleFeaturesSection } from "./moduleFeatures";
 
@@ -67,8 +67,11 @@ it("un module recommande son modèle ; on le voit, avec la raison, et on peut le
   };
   modules = [{ module: "reunions", name: "Réunions", steps: [step], warnings: [] }];
   show();
-  expect(await screen.findByText("whisper-large-v3 chez api.groq.com · recommandé par le module.")).toBeInTheDocument();
-  await pressRowAction(user, "Transcription des réunions", "Configurer…");
+  // Ce que conseille le module est choisi, et se nomme.
+  expect(await screen.findByRole("radio", { name: "Conseillé" })).toBeChecked();
+  expect(screen.queryByRole("radio", { name: "Ici" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: /whisper-large-v3/ }));
+  await user.click(await screen.findByRole("menuitem", { name: "Autre modèle…" }));
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByRole("radio", { name: /Comme proposé par le module/ })).toBeChecked();
   expect(within(dialog).getByText(/vos données y sont envoyées/)).toBeInTheDocument();
@@ -107,11 +110,25 @@ it("un module sans choix à lui suit le réglage général et le nomme : Parakee
   };
   modules = [{ module: "reunions", name: "Réunions", steps: [step], warnings: [] }];
   show();
-  expect(await screen.findByText("Parakeet Ultra, sur cet ordinateur · réglage général.")).toBeInTheDocument();
-  await pressRowAction(user, "Transcription", "Configurer…");
+  expect(await screen.findByRole("radio", { name: "Comme partout" })).toBeChecked();
+  await user.click(screen.getByRole("button", { name: /Parakeet Ultra/ }));
+  await user.click(await screen.findByRole("menuitem", { name: "Autre modèle…" }));
   const dialog = await screen.findByRole("dialog");
   const general = within(dialog).getByRole("radio", { name: /Comme le réglage général \(Parakeet Ultra\)/ });
   expect(general).toBeChecked();
   expect(within(dialog).getByText("Aujourd’hui : Parakeet Ultra, sur cet ordinateur.")).toBeInTheDocument();
   expect(within(dialog).queryByText(/Whisper|par défaut/)).not.toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Annuler" }));
+
+  // « Ici » s’enregistre d’un clic ; « En ligne » demande d’abord le service, et y renoncer ne change rien.
+  await user.click(screen.getByRole("radio", { name: "Ici" }));
+  await waitFor(() =>
+    expect(calls.filter((call) => call.command === "ai.setModuleProvider").map((call) => call.args)).toEqual([
+      { module: "reunions", capability: "transcription", mode: "local" },
+    ]),
+  );
+  await user.click(screen.getByRole("radio", { name: "En ligne" }));
+  await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Annuler" }));
+  await waitFor(() => expect(screen.getByRole("radio", { name: "Comme partout" })).toBeChecked());
+  expect(calls.filter((call) => call.command === "ai.setModuleProvider")).toHaveLength(1);
 });

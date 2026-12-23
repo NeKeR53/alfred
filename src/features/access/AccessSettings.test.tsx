@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 
@@ -12,22 +12,14 @@ vi.hoisted(() => {
   })) as unknown as typeof window.matchMedia;
 });
 
-import { hoverRow } from "../../../tests/support/rows";
 import { invoke, onNativeEvent } from "../../lib/native";
 import type { Snapshot } from "../../lib/types";
+import { useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
+import { useModules } from "../modules/store";
 import type { Grant } from "../space/SpaceSettings";
-import { pressRowAction, renderSections } from "../space/sections.test-helper";
+import { renderSections } from "../space/sections.test-helper";
 import { useAccessSections } from "./AccessSettings";
-
-// jsdom n’implémente pas les modales natives.
-HTMLDialogElement.prototype.showModal = function () {
-  this.open = true;
-};
-HTMLDialogElement.prototype.close = function () {
-  this.open = false;
-  this.dispatchEvent(new Event("close"));
-};
 
 let grants: Grant[];
 let folders: Array<Record<string, string>>;
@@ -74,6 +66,8 @@ beforeEach(() => {
     },
   ];
   useShell.setState({ snapshot });
+  useModules.setState({ accounts: undefined });
+  useNotifications.getState().clear();
   vi.mocked(onNativeEvent).mockImplementation((name: string, handler: (payload: unknown) => void) => {
     listeners.set(name, [...(listeners.get(name) ?? []), handler]);
     return () => {};
@@ -86,6 +80,11 @@ beforeEach(() => {
       case "grants.revoke":
         grants = [];
         return null;
+      case "grants.restore":
+        grants = [{ ...(args as unknown as Grant), grantedAt: "2026-11-11T08:00:00Z" }];
+        return null;
+      case "folders.grant":
+        return null;
       case "folders.listAll":
         return folders;
       case "folders.revoke":
@@ -97,42 +96,76 @@ beforeEach(() => {
   });
 });
 
-it("retire un accès accordé ; la liste se relit à l’événement du cœur, sans bouton Actualiser", async () => {
+const undo = () =>
+  useNotifications
+    .getState()
+    .items.find((item) => item.action?.label === "Annuler")
+    ?.action?.run();
+
+it("retire un accès d’un clic ; « Annuler » le remet ; la liste suit l’événement du cœur", async () => {
   const user = userEvent.setup();
   renderSections(useAccessSections, "Accès");
-  // Le demandeur et la ressource sont nommés comme l’utilisateur les connaît.
-  const access = await screen.findByRole("grid", { name: "Accès accordés" });
-  const named = "Page « Tableau des ventes » (module Ventes) · Client « Jira de l’équipe »";
-  expect(within(access).getByText(named)).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Actualiser les accès" })).toBeNull();
-  // L’action reprend l’accès entier : la page et le client.
-  hoverRow(within(access).getByText(named));
-  await user.click(within(access).getByRole("button", { name: `Retirer l’accès ${named}` }));
-  const dialog = await screen.findByRole("alertdialog");
-  await user.click(within(dialog).getByRole("button", { name: "Retirer" }));
-  await waitFor(() =>
-    expect(calls.at(-1)).toEqual({
-      command: "grants.revoke",
-      args: { subject: "page:ventes/tableau", resource: "client:jira" },
-    }),
-  );
+  // Le module et la ressource sont nommés comme l’utilisateur les connaît.
+  expect(await screen.findByText("Ventes")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: /Retirer.*Jira de l’équipe/ }));
+  const jira = { subject: "page:ventes/tableau", resource: "client:jira" };
+  await waitFor(() => expect(calls.at(-1)).toEqual({ command: "grants.revoke", args: jira }));
   // L’action ne relit pas : c’est l’événement qui le fait.
   await emit("grants:changed");
-  expect(await screen.findByText("Aucun accès accordé")).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByText("Jira de l’équipe")).toBeNull());
   expect(calls.filter((call) => call.command === "grants.list")).toHaveLength(2);
+  act(() => undo());
+  await waitFor(() => expect(calls.at(-1)).toEqual({ command: "grants.restore", args: jira }));
+  await emit("grants:changed");
+  expect(await screen.findByText("Jira de l’équipe")).toBeInTheDocument();
 });
 
-it("montre les dossiers du poste de tous les modules et en retire un", async () => {
+it("retire un dossier de l’ordinateur ; « Annuler » le redonne sous son nom", async () => {
   const user = userEvent.setup();
   renderSections(useAccessSections, "Accès");
-  expect(await screen.findByText("Factures")).toBeInTheDocument();
-  expect(screen.getByText(/\/Users\/test\/Factures · module Ventes · accordé par l’agent le/)).toBeInTheDocument();
-  await pressRowAction(user, "Factures", "Retirer l’accès à Factures");
-  const dialog = await screen.findByRole("alertdialog");
-  await user.click(within(dialog).getByRole("button", { name: "Retirer l’accès" }));
+  await user.click(await screen.findByRole("button", { name: /Retirer.*Factures/ }));
   await waitFor(() =>
     expect(calls.at(-1)).toEqual({ command: "folders.revoke", args: { module: "ventes", folder: "factures" } }),
   );
-  await emit("folders:revoked", { module: "ventes", folder: "factures" });
-  expect(await screen.findByText("Aucun dossier de l’ordinateur n’est accordé à un module.")).toBeInTheDocument();
+  act(() => undo());
+  await waitFor(() =>
+    expect(calls.at(-1)).toEqual({
+      command: "folders.grant",
+      args: { module: "ventes", path: "/Users/test/Factures", label: "Factures" },
+    }),
+  );
+});
+
+it("un compte dont le module se sert se montre sans croix ; accordé aussi, il n’a qu’une puce", async () => {
+  useModules.setState({
+    accounts: {
+      clients: {
+        clients: [
+          { id: "jira", label: "Jira de l’équipe", usedBy: [{ module: "ventes" }] },
+          { id: "banque", label: "Banque", usedBy: [{ module: "ventes" }, { module: "ventes" }] },
+        ],
+      },
+      vault: [],
+    } as never,
+  });
+  renderSections(useAccessSections, "Accès");
+  expect(await screen.findByRole("button", { name: /Retirer.*Jira/ })).toBeInTheDocument();
+  expect(screen.getAllByText("Jira de l’équipe")).toHaveLength(1);
+  expect(screen.getAllByText("Banque")).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: /Retirer.*Banque/ })).toBeNull();
+});
+
+it("une lecture en échec le dit, et garde ce que l’autre a lu ; aucune lecture n’est prise pour « aucun accès »", async () => {
+  const answer = vi.mocked(invoke).getMockImplementation() as typeof invoke;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === "grants.list") throw new Error("base illisible");
+    return answer(command, args);
+  });
+  const { unmount } = renderSections(useAccessSections, "Accès");
+  expect(await screen.findByText("base illisible")).toBeInTheDocument();
+  expect(screen.getByText("Factures")).toBeInTheDocument();
+  unmount();
+  vi.mocked(invoke).mockImplementation(() => new Promise(() => {}));
+  renderSections(useAccessSections, "Accès");
+  expect(screen.queryByText("Aucun module ne touche à vos dossiers ni à vos comptes.")).toBeNull();
 });

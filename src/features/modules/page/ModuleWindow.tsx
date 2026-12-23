@@ -9,7 +9,11 @@ import { Modal, Stack, Text } from "socle-ui";
 import { useT } from "../../../i18n";
 import type { CatalogEntry } from "../store";
 import { shortList } from "./InstalledTab";
-import { cannotInstall } from "./installActions";
+
+/** Une raison de ne pas pouvoir installer ce module, ou rien. */
+export function cannotInstall(entry: CatalogEntry, reason: string): string | undefined {
+  return entry.module.blocked ?? (entry.module.conflict || entry.module.error ? reason : undefined);
+}
 
 /** La fenêtre d’un module proposé. */
 export function ModuleWindow({
@@ -68,7 +72,7 @@ export function ModuleWindow({
       ]}
     >
       <Stack gap={16}>
-        {module.error ? <Text tone="danger">{module.error}</Text> : null}
+        {(module.error ?? module.blocked) ? <Text tone="danger">{module.error ?? module.blocked}</Text> : null}
         {module.description ? <Text>{module.description}</Text> : null}
         {brings.length ? (
           <Text size="meta" tone="muted">

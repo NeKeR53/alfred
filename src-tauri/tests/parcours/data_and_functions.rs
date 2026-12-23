@@ -115,6 +115,13 @@ async fn donnees_cloisonnees_fonctions_et_accords() {
     );
     desk.invoke("grants.revoke", json!({ "subject": "page:banque/comptes", "resource": "function:notes/compter" })).await;
     assert_eq!(desk.invoke("grants.list", json!({})).await, json!([]));
+
+    // « Annuler » dans les Réglages rend l’accord : la page appelle de nouveau sans rien demander.
+    desk.invoke("grants.restore", json!({ "subject": "page:banque/comptes", "resource": "function:notes/compter" })).await;
+    assert_eq!(comptes.call("notes/compter", json!({})).await.unwrap(), json!({ "total": 1 }));
+    assert_eq!(desk.ui.asked_resources().len(), 1, "accord rendu : pas de seconde question");
+    desk.invoke("grants.revoke", json!({ "subject": "page:banque/comptes", "resource": "function:notes/compter" })).await;
+
     desk.ui.answer_permissions(&[false]);
     let denied = comptes.call("notes/compter", json!({})).await.unwrap_err();
     assert!(denied.starts_with("Accès refusé"), "{denied}");

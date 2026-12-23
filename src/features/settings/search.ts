@@ -103,15 +103,21 @@ export function settingsEntries(t: AlfredMessages): Record<string, SettingsSearc
       entry("autos/jobs", t.settings.activity.stop),
     ],
     modules: [
-      ...inTab("installes", [entry("export", rubrics.transfer.export), entry("import", rubrics.transfer.import)]),
-      ...inTab("decouvrir", [
-        entry("modules/discover", rubrics.modules.discover),
-        entry("modules/market-modules", t.modules.marketplaces.modulesTitle),
-        entry("modules/market-skills", t.modules.marketplaces.skillsTitle),
-      ]),
+      ...inTab("installes", [entry("modules/installed", rubrics.modules.installed)]),
+      ...inTab("decouvrir", [entry("modules/sources", rubrics.sources.add, [t.modules.marketplaces.modulesTitle])]),
     ],
-    acces: [entry("acces/grants", access.grantsTitle), entry("acces/folders", access.foldersTitle)],
-    sauvegardes: [entry("sauvegardes/backups", backups.now), entry("keep", backups.keep), entry("copy", backups.copy)],
+    skills: [
+      ...inTab("espace", [entry("skills/space", rubrics.tabs.skillsHere)]),
+      ...inTab("poste", [entry("skills/computer", rubrics.skills.importFolder)]),
+      ...inTab("decouvrir", [entry("skills/sources", rubrics.sources.add, [t.modules.marketplaces.skillsTitle])]),
+    ],
+    comptes: [entry("comptes/accounts", t.modules.accounts.addKey)],
+    acces: [entry("acces/access", access.grantsTitle), entry("acces/access", access.foldersTitle)],
+    sauvegardes: [
+      entry("sauvegardes/backups", backups.now),
+      entry("keep", rubrics.backups.keep),
+      entry("sauvegardes/copy", rubrics.backups.addDisk),
+    ],
     espaces: [
       entry("espaces/spaces", t.space.create),
       entry("espaces/spaces", t.space.openOther),

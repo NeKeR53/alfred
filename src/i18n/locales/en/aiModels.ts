@@ -2,6 +2,10 @@ import type { aiModels as reference } from "../fr/aiModels";
 
 /** Libellés de la rubrique `aiModels` en anglais. Mêmes clés et arguments que `../fr/aiModels.ts`. */
 export const aiModels: typeof reference = {
+  moduleOther: "Another model…",
+  moduleFinish: "Choose the model",
+  moduleAdvised: "Advised",
+  moduleEverywhere: "As everywhere",
   place: {
     here: "Here",
     online: "Online",
@@ -44,7 +48,6 @@ export const aiModels: typeof reference = {
     optional: "Optional",
   },
   step: {
-    localModel: (model: string) => `${model}, on this computer`,
     local: "On this computer",
     modelAt: (model: string, host: string) => `${model} at ${host}`,
     secretNone: "Secret module: no secret model for this feature",
@@ -60,13 +63,9 @@ export const aiModels: typeof reference = {
       secret: "local, or an API marked secret",
       none: "",
     },
-    proposes: (proposed: string) => ` The module suggests ${proposed}.`,
-    secretOnly: " Secret module: only secret models are used.",
   },
   testOk: "API reached",
-  testUnexpected: "The API does not respond as expected",
   testFailed: "Test not possible",
-  configureAction: "Set up…",
   test: "Test",
   notSaved: "The setting was not saved",
   readFailed: "The AI models could not be read",
@@ -76,8 +75,7 @@ export const aiModels: typeof reference = {
   },
   localStateFailed: "The status of local models could not be read",
   moduleNotSaved: "The module choice was not saved",
-  moduleFeaturesTitle: "AI features",
-  moduleFeaturesEmpty: "This module uses no AI feature.",
+  moduleFeaturesTitle: "The AI it uses",
   modulesReadFailed: "The module models could not be read",
   free: {
     title: "Free up space",
@@ -160,13 +158,11 @@ export const aiModels: typeof reference = {
     notRemoved: "The secret mark was not removed",
     tag: "Secret",
     module: {
-      secretData: "Secret data",
+      secretData: "Its data is secret",
       declared: "Required by the module.",
       stamped: "Secret models only.",
       agents: "Assistant and model",
       notSecret: (model: string) => `${model} is not secret: choose a secret model.`,
-      agentsDescription: "By default, as everywhere.",
-      sameAsPages: "Same as pages",
       title: "AI models",
       readFailed: "The module’s AI models could not be read",
     },
@@ -176,7 +172,6 @@ export const aiModels: typeof reference = {
     downloaded: "downloaded",
     toDownload: "to download",
     recommended: " · recommended",
-    noKey: " · no key",
     local: "On this computer",
     continue: "Continue",
     where: "Where it runs",

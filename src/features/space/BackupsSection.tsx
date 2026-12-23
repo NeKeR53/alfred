@@ -1,16 +1,40 @@
-import { Download, FolderOpen, FolderX, MoreHorizontal, Upload, type X } from "lucide-react";
+/**
+ * Rubrique « Sauvegardes » : où vont les copies, à quel jour revenir, combien on en garde. Une barre par jour ; un jour
+ * à plusieurs copies laisse choisir laquelle.
+ *
+ * Chemin de chargement : la chaîne « ordinateur → disque » et la dernière liste connue tout de suite ; `backups.list`
+ * et `backups.settings` partent ensemble, sans réseau. Un disque de copie absent se dit sous la chaîne, les jours
+ * restent ; une liste illisible le dit, elle n’est jamais prise pour « aucune sauvegarde ».
+ */
+import { Archive, ChevronDown, HardDrive, Laptop, Package, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, DropdownMenu, type SettingsSection, Table, type TableColumn, useConfirm } from "socle-ui";
+import {
+  Alert,
+  Button,
+  type ChainPoint,
+  DropdownMenu,
+  EmptyState,
+  type HistoryBar,
+  HistoryBars,
+  IconButton,
+  LinkChain,
+  type Setting,
+  type SettingsSection,
+  Stack,
+  useConfirm,
+} from "socle-ui";
 import { type AlfredMessages, messages, useT } from "../../i18n";
 import { formatNumber, formatDate as formatWith } from "../../i18n/format";
 import { errorMessage } from "../../lib/errors";
-import { inTauri, invoke, onNativeEvent, pickFile, pickFolder } from "../../lib/native";
+import { inTauri, invoke, onNativeEvent, pickFolder } from "../../lib/native";
 import type { Snapshot } from "../../lib/types";
 import { onCoreCatchUp } from "../../shell/coreLag";
+import { listIcon } from "../../shell/icons";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
-import { useShell } from "../../shell/store";
-import { ModuleExportDialog } from "./ModuleDataDialog";
+import type { RubricView } from "../../shell/types";
+import { moduleTile } from "../modules/moduleTile";
+import { LoadingRows } from "./SpaceSettings";
 
 export interface BackupInfo {
   id: string;
@@ -50,17 +74,60 @@ function moduleName(snapshot: Snapshot, id: string): string {
   return snapshot.modules.find((module) => module.id === id)?.name ?? id;
 }
 
-const icon = (Icon: typeof X) => <Icon size={16} aria-hidden="true" />;
+/** Barres au plus (socle-ui, `HistoryBars`) : une copie plus ancienne se choisit sous la première barre. */
+const MAX_DAYS = 60;
 
-type BackupRow = BackupInfo & { when: string; kind: string; weight: string };
+/** Les copies d’un jour, de la plus récente à la plus ancienne. */
+interface BackupDay {
+  id: string;
+  label: string;
+  backups: BackupInfo[];
+}
 
-function columns(t: AlfredMessages): TableColumn[] {
-  return [
-    { id: "when", label: t.backups.columns.when, width: 170 },
-    // La première colonne a sa largeur et se règle : le type prend la place restante (Table, D-530).
-    { id: "kind", label: t.backups.columns.kind, grow: true },
-    { id: "weight", label: t.backups.columns.weight, width: 90, align: "end" },
-  ];
+const dayKey = (iso: string) => {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? iso : `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+};
+
+/** « Dimanche 6 décembre », avec l’année si ce n’est pas celle-ci. */
+function dayName(iso: string): string {
+  const isThisYear = new Date(iso).getFullYear() === new Date().getFullYear();
+  const name = formatWith(iso, {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    ...(isThisYear ? {} : { year: "numeric" as const }),
+  });
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+/** Les copies rangées par jour, du plus ancien au plus récent. Au-delà de 60 jours, le premier porte le reste. */
+export function backupDays(backups: readonly BackupInfo[]): BackupDay[] {
+  const days = new Map<string, BackupInfo[]>();
+  for (const backup of [...backups].sort((a, b) => b.createdAt.localeCompare(a.createdAt))) {
+    const key = dayKey(backup.createdAt);
+    const same = days.get(key);
+    if (same) same.push(backup);
+    else days.set(key, [backup]);
+  }
+  const all = [...days].map(([id, own]) => ({ id, label: dayName(own[0]?.createdAt ?? id), backups: own }));
+  const shown = all.slice(0, MAX_DAYS);
+  const oldest = shown.at(-1);
+  if (oldest && all.length > shown.length)
+    shown[shown.length - 1] = {
+      ...oldest,
+      label: messages().rubrics.backups.andBefore(oldest.label),
+      backups: all.slice(MAX_DAYS - 1).flatMap((day) => day.backups),
+    };
+  return shown.reverse();
+}
+
+/** Ce qu’une copie a de particulier : « avant la mise à jour de Devis ». Celle du jour n’a rien à dire. */
+function markOf(t: AlfredMessages, backup: BackupInfo, nameOf: (id: string) => string): string | undefined {
+  const { marks } = t.rubrics.backups;
+  if (backup.reason === "quotidienne") return undefined;
+  if (backup.reason === "migration") return marks.migration(nameOf((backup.note ?? "").split(":")[0]?.trim() ?? ""));
+  return marks[backup.reason];
 }
 
 interface BackupsData {
@@ -111,47 +178,39 @@ export function useBackupsData(space: string | undefined): BackupsData {
   return { backups, settings, error, loading, load, setSettings };
 }
 
-/**
- * Rubrique Sauvegardes : le réglage (durée gardée, copie dans un autre dossier), puis la liste des copies de l’espace,
- * avec la restauration de tout l’espace de travail ou d’un module.
- */
-export function useBackupsSections(snapshot: Snapshot | null): SettingsSection[] {
+/** Rubrique « Sauvegardes » de l’espace ouvert. */
+export function useBackupsView(snapshot: Snapshot | null): RubricView {
   const t = useT();
-  const { backups, settings, error, loading, load, setSettings } = useBackupsData(snapshot?.path);
+  const r = t.rubrics.backups;
+  const { backups, settings, error, load, setSettings } = useBackupsData(snapshot?.path);
   const confirm = useConfirm();
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const nameOf = (id: string) => (snapshot ? moduleName(snapshot, id) : id);
+  const failed = (title: string) => (failure: unknown) =>
+    notify({ title, description: errorMessage(failure), tone: "error" });
 
   /** Un échec rejette : la ligne reprend l’ancienne valeur et le signale (D-204). */
   const changeSettings = async (next: Partial<BackupSettings>) => {
     setSettings(await invoke<BackupSettings>("backups.setSettings", next));
   };
-
-  const changeOrReport = async (next: Partial<BackupSettings>) => {
-    try {
-      await changeSettings(next);
-    } catch (failure) {
-      notify({ title: t.backups.notChanged, description: errorMessage(failure), tone: "error" });
-    }
-  };
-
   const chooseCopyDir = async () => {
     const dir = await pickFolder(t.backups.copyDirPick);
-    if (dir) await changeOrReport({ copyDir: dir });
+    if (dir) await changeSettings({ copyDir: dir }).catch(failed(t.backups.notChanged));
   };
 
   const backupNow = async () => {
-    const attempt = async () => {
-      const backup = await invoke<BackupInfo>("backups.create");
-      notify({
-        title: t.backups.done,
-        description: backup.copyError ? t.backups.copyFailed(backup.copyError) : undefined,
-        tone: backup.copyError ? "warning" : "success",
-      });
-      await load();
-    };
-    await attempt().catch((failure) => {
-      notify({ title: t.backups.failed, description: errorMessage(failure), tone: "error" });
-    });
+    setSaving(true);
+    await invoke<BackupInfo>("backups.create")
+      .then(async (backup) => {
+        notify({
+          title: t.backups.done,
+          description: backup.copyError ? t.backups.copyFailed(backup.copyError) : undefined,
+          tone: backup.copyError ? "warning" : "success",
+        });
+        await load();
+      }, failed(t.backups.failed))
+      .finally(() => setSaving(false));
   };
 
   const restore = async (backup: BackupInfo, target?: string) => {
@@ -163,14 +222,10 @@ export function useBackupsSections(snapshot: Snapshot | null): SettingsSection[]
       tone: "danger",
     });
     if (!accepted) return;
-    const attempt = async () => {
-      await invoke("backups.restore", { id: backup.id, ...(target ? { module: target } : {}) });
+    await invoke("backups.restore", { id: backup.id, ...(target ? { module: target } : {}) }).then(async () => {
       notify({ title: t.backups.restored, description: formatDate(backup.createdAt), tone: "success" });
       await load();
-    };
-    await attempt().catch((failure) => {
-      notify({ title: t.backups.restoreFailed, description: errorMessage(failure), tone: "error" });
-    });
+    }, failed(t.backups.restoreFailed));
   };
 
   const remove = async (backup: BackupInfo) => {
@@ -181,201 +236,217 @@ export function useBackupsSections(snapshot: Snapshot | null): SettingsSection[]
       tone: "danger",
     });
     if (!accepted) return;
-    try {
-      await invoke("backups.delete", { id: backup.id });
-      await load();
-    } catch (failure) {
-      notify({ title: t.backups.notDeleted, description: errorMessage(failure), tone: "error" });
-    }
+    await invoke("backups.delete", { id: backup.id }).then(load, failed(t.backups.notDeleted));
   };
+
+  const days = backupDays(backups ?? []);
+  const day = days.find((one) => one.backups.some((backup) => backup.id === chosen));
+  const backup = day?.backups.find((one) => one.id === chosen);
+  const last = days.at(-1);
+  const isLastToday = last?.id === dayKey(new Date().toISOString());
+  const bars = days.map((one): HistoryBar => {
+    const marks = [...new Set(one.backups.map((own) => markOf(t, own, nameOf)).filter((mark) => mark !== undefined))];
+    return {
+      id: one.id,
+      label: one.label,
+      value: one.backups[0]?.size ?? 0,
+      ...(marks.length ? { mark: marks.join(", ") } : {}),
+    };
+  });
+
+  const copyDir = settings?.copyDir;
+  const disk = copyDir ? folderName(copyDir) : "";
+  // La dernière sauvegarde dit si sa copie est arrivée sur le disque.
+  const copyError = copyDir ? backups?.[0]?.copyError : undefined;
+  const target: ChainPoint = copyDir
+    ? {
+        id: "disk",
+        label: disk,
+        icon: <HardDrive />,
+        state: copyError ? "error" : "on",
+        ...(inTauri
+          ? { action: { label: r.changeDisk, icon: listIcon(Pencil), onPress: () => void chooseCopyDir() } }
+          : {}),
+      }
+    : {
+        id: "disk",
+        label: r.addDisk,
+        icon: <Plus />,
+        state: "missing",
+        ...(inTauri && settings ? { onPress: () => void chooseCopyDir() } : {}),
+      };
 
   const keep = settings?.keep ?? 14;
-  const rows: BackupRow[] = (backups ?? []).map((backup) => ({
-    ...backup,
-    when: formatDate(backup.createdAt),
-    kind: backup.note ? `${t.backups.reasons[backup.reason]} (${backup.note})` : t.backups.reasons[backup.reason],
-    weight: formatSize(backup.size),
-  }));
-  const copyDir = settings?.copyDir;
-
-  const setting: SettingsSection = {
-    id: "backup-settings",
-    title: t.rubrics.backups.setting,
-    statusColumn: true,
-    settings: [
-      {
-        id: "keep",
-        type: "select",
-        label: t.backups.keep,
-        description: t.backups.keepDescription,
-        value: String(keep),
-        isDisabled: !settings,
-        width: "sm",
-        options: [...new Set([...KEEP_CHOICES, keep])]
-          .sort((a, b) => a - b)
-          .map((days) => ({ id: String(days), label: t.backups.days(days) })),
-        onChange: (value) => changeSettings({ keep: Number(value) }),
-      },
-      {
-        id: "copy",
-        type: "item",
-        label: t.backups.copy,
-        description: copyDir ? t.rubrics.backups.copyIn(folderName(copyDir)) : t.rubrics.backups.copyNone,
-        tags: settings && !copyDir ? [{ label: t.rubrics.backups.toDo, tone: "warning" }] : undefined,
-        actions: [
-          {
-            id: "choose",
-            label: copyDir ? t.backups.changeFolder : t.backups.chooseFolder,
-            icon: icon(FolderOpen),
-            isHidden: !inTauri,
-            isDisabled: !settings,
-            onPress: chooseCopyDir,
-          },
-          {
-            id: "stop",
-            label: t.backups.stopCopy,
-            icon: icon(FolderX),
-            isHidden: !copyDir,
-            onPress: () => changeOrReport({ copyDir: "" }),
-          },
-        ],
-      },
-    ],
+  const durations = [...new Set([...KEEP_CHOICES, keep])]
+    .sort((a, b) => a - b)
+    .map((count) => ({ id: String(count), label: t.backups.days(count) }));
+  const keepBase = {
+    id: "keep",
+    label: r.keep,
+    value: String(keep),
+    options: durations,
+    isDisabled: !settings,
+    onChange: (value: string) => changeSettings({ keep: Number(value) }),
   };
+  // Une durée écrite à la main dans le fichier s’ajoute : cinq choix ne tiennent plus en segments.
+  const keepSetting: Setting =
+    durations.length > KEEP_CHOICES.length
+      ? { ...keepBase, type: "select", width: "sm" }
+      : { ...keepBase, type: "choice", display: "segments" };
 
-  const none = backups?.length === 0 && !error;
-  const list: SettingsSection = {
-    id: "backups",
-    title: snapshot ? t.rubrics.backups.list(snapshot.name) : t.backups.title,
-    actions: [
-      { id: "create", label: t.backups.now, primary: true, onPress: backupNow },
-      { id: "reload", label: t.backups.reload, kind: "refresh", onPress: load },
-    ],
-    emptyMessage: none ? t.rubrics.backups.none : undefined,
-    content: none ? undefined : (
-      <>
-        {error ? (
-          <Alert announce tone="danger" title={t.backups.unreadable}>
-            {error}
-          </Alert>
-        ) : null}
-        <Table
-          label={t.backups.table}
-          headers="hidden"
-          columns={columns(t)}
-          rows={rows}
-          density="compact"
-          isLoading={loading && backups === undefined}
-          rowActions={(backup) => [
-            {
-              icon: icon(MoreHorizontal),
-              label: t.backups.rowActions(backup.when),
-              menu: (
-                <>
-                  <DropdownMenu.Section title={t.backups.restoreSection}>
-                    <DropdownMenu.Item label={t.backups.everything} onAction={() => void restore(backup)} />
-                    {backup.modules.map((saved) => (
-                      <DropdownMenu.Item
-                        key={saved.id}
-                        label={t.backups.only(nameOf(saved.id))}
-                        onAction={() => void restore(backup, saved.id)}
-                      />
-                    ))}
-                  </DropdownMenu.Section>
-                  <DropdownMenu.Separator />
-                  <DropdownMenu.Item label={t.backups.deleteBackup} danger onAction={() => void remove(backup)} />
-                </>
-              ),
-            },
-          ]}
-        />
-      </>
-    ),
+  const sections: SettingsSection[] = [
+    {
+      id: "copy",
+      content: (
+        <Stack gap={16}>
+          <LinkChain
+            label={copyError ? r.chain.failed(disk) : copyDir ? r.chain.copied(disk) : r.chain.none}
+            isActive={saving}
+            steps={[{ id: "computer", label: r.thisComputer, icon: <Laptop /> }, target]}
+          />
+          {copyError ? (
+            <Alert tone="danger" action={{ label: t.common.retry, onPress: () => void backupNow() }}>
+              {r.copyFailed(copyError)}
+            </Alert>
+          ) : null}
+        </Stack>
+      ),
+    },
+    {
+      id: "backups",
+      title: r.backTo,
+      content: (
+        <Stack gap={16}>
+          {error ? (
+            <Alert
+              announce
+              tone="danger"
+              title={t.backups.unreadable}
+              action={{ label: t.common.retry, onPress: () => void load() }}
+            >
+              {error}
+            </Alert>
+          ) : null}
+          {backups === undefined ? (
+            error ? null : (
+              <LoadingRows label={r.reading} />
+            )
+          ) : bars.length === 0 ? (
+            error ? null : (
+              <EmptyState size="compact" title={r.none} />
+            )
+          ) : (
+            <HistoryBars
+              label={r.backTo}
+              items={bars}
+              selectedId={day?.id ?? null}
+              onSelectionChange={(id) => setChosen(days.find((one) => one.id === id)?.backups[0]?.id ?? null)}
+              {...(isLastToday ? { endLabel: r.today } : {})}
+              {...(backup ? { detail: formatSize(backup.size) } : {})}
+              actions={
+                day && backup ? (
+                  <>
+                    {day.backups.length > 1 ? (
+                      <CopyMenu day={day} chosen={backup.id} onChoose={setChosen} nameOf={nameOf} />
+                    ) : null}
+                    <Button variant="primary" icon={listIcon(RotateCcw)} onPress={() => void restore(backup)}>
+                      {r.restoreAll}
+                    </Button>
+                    {backup.modules.length > 0 ? (
+                      <DropdownMenu
+                        label={r.oneModule}
+                        placement="bottom end"
+                        trigger={<Button icon={listIcon(Package)}>{r.oneModule}</Button>}
+                      >
+                        {backup.modules.map(({ id }) => (
+                          <DropdownMenu.Item
+                            key={id}
+                            label={nameOf(id)}
+                            icon={moduleTile(id, snapshot?.sections).icon}
+                            onAction={() => void restore(backup, id)}
+                          />
+                        ))}
+                      </DropdownMenu>
+                    ) : null}
+                    <IconButton icon={listIcon(Trash2)} label={r.remove} onPress={() => void remove(backup)} />
+                  </>
+                ) : undefined
+              }
+            />
+          )}
+        </Stack>
+      ),
+    },
+    { id: "keep", settings: [keepSetting] },
+  ];
+
+  return {
+    sections: snapshot
+      ? sections
+      : [{ id: "none", content: <EmptyState title={t.space.noSpace} description={t.space.noSpaceHint} /> }],
+    actions: snapshot
+      ? [
+          { id: "create", label: t.backups.now, icon: listIcon(Archive), primary: true, onPress: backupNow },
+          ...(copyDir
+            ? [
+                {
+                  id: "stop",
+                  label: t.backups.stopCopy,
+                  onPress: () => changeSettings({ copyDir: "" }).catch(failed(t.backups.notChanged)),
+                },
+              ]
+            : []),
+        ]
+      : [],
   };
+}
 
-  return [setting, list];
+/** Un jour à plusieurs copies : laquelle reprendre, par son heure et sa raison. */
+function CopyMenu({
+  day,
+  chosen,
+  onChoose,
+  nameOf,
+}: {
+  day: BackupDay;
+  chosen: string;
+  onChoose: (id: string) => void;
+  nameOf: (id: string) => string;
+}) {
+  const t = useT();
+  const isOneDay = new Set(day.backups.map((backup) => dayKey(backup.createdAt))).size === 1;
+  const when = (backup: BackupInfo) =>
+    isOneDay ? formatWith(backup.createdAt, { timeStyle: "short" }) : formatDate(backup.createdAt);
+  const current = day.backups.find((backup) => backup.id === chosen);
+  return (
+    <DropdownMenu
+      label={t.rubrics.backups.sameDay}
+      placement="bottom end"
+      trigger={<Button icon={listIcon(ChevronDown)}>{current ? when(current) : t.rubrics.backups.sameDay}</Button>}
+    >
+      <DropdownMenu.Section
+        title={t.rubrics.backups.sameDay}
+        selectionMode="single"
+        selectedKeys={[chosen]}
+        onSelectionChange={(keys) => {
+          const [id] = [...keys];
+          if (typeof id === "string") onChoose(id);
+        }}
+      >
+        {day.backups.map((backup) => (
+          <DropdownMenu.Item
+            key={backup.id}
+            id={backup.id}
+            label={`${when(backup)} · ${markOf(t, backup, nameOf) ?? t.rubrics.backups.daily}`}
+            onAction={() => onChoose(backup.id)}
+          />
+        ))}
+      </DropdownMenu.Section>
+    </DropdownMenu>
+  );
 }
 
 /** Dernier dossier d’un chemin : le nom que l’on reconnaît, sans le chemin complet. */
 function folderName(path: string): string {
   return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
-}
-
-/** Rubrique « Exporter et importer » : les données d’un module dans un fichier, et leur reprise depuis un fichier. */
-export function useTransferSections(snapshot: Snapshot | null): SettingsSection[] {
-  const t = useT();
-  /** Modale d’export ou d’import des données d’un module. */
-  const [transfer, setTransfer] = useState<"export" | "import">();
-  const confirm = useConfirm();
-  const modules = snapshot?.modules ?? [];
-  const nameOf = (id: string) => (snapshot ? moduleName(snapshot, id) : id);
-
-  const importModule = async (module: string) => {
-    setTransfer(undefined);
-    const path = await pickFile(t.backups.importPick);
-    if (!path) return;
-    const accepted = await confirm({
-      title: t.backups.importTitle(nameOf(module)),
-      message: t.backups.importMessage,
-      confirmLabel: t.backups.import,
-      tone: "danger",
-    });
-    if (!accepted) return;
-    try {
-      await invoke("backups.importModule", { module, path });
-      notify({ title: t.backups.imported, description: nameOf(module), tone: "success" });
-      await useShell.getState().refresh();
-    } catch (failure) {
-      notify({ title: t.backups.importFailed, description: errorMessage(failure), tone: "error" });
-    }
-  };
-
-  const unavailable = modules.length === 0 ? t.rubrics.transfer.none : undefined;
-  return [
-    {
-      id: "module-data",
-      title: t.rubrics.transfer.title,
-      settings: [
-        {
-          id: "export",
-          type: "item",
-          label: t.rubrics.transfer.export,
-          description: t.rubrics.transfer.exportDescription,
-          actions: [
-            {
-              id: "export",
-              label: t.backups.exportAction,
-              icon: icon(Download),
-              isHidden: !inTauri,
-              disabledReason: unavailable,
-              onPress: () => setTransfer("export"),
-            },
-          ],
-        },
-        {
-          id: "import",
-          type: "item",
-          label: t.rubrics.transfer.import,
-          description: t.rubrics.transfer.importDescription,
-          actions: [
-            {
-              id: "import",
-              label: t.backups.importAction,
-              icon: icon(Upload),
-              isHidden: !inTauri,
-              disabledReason: unavailable,
-              onPress: () => setTransfer("import"),
-            },
-          ],
-        },
-      ],
-      content: transfer ? (
-        <ModuleExportDialog
-          modules={modules}
-          onClose={() => setTransfer(undefined)}
-          onImport={transfer === "import" ? (module) => void importModule(module) : undefined}
-        />
-      ) : null,
-    },
-  ];
 }

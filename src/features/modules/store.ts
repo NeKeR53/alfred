@@ -90,6 +90,12 @@ export interface CatalogEntry {
   module: CatalogModule;
 }
 
+/** Ce qu’un marketplace a répondu : ses modules, ou pourquoi il n’a pas pu être lu (ses modules connus restent). */
+export interface CatalogSource {
+  entries?: CatalogEntry[];
+  error?: string;
+}
+
 /** Dossier du poste accordé à un module. */
 export interface GrantedFolder {
   id: string;
@@ -172,6 +178,8 @@ interface ModulesState {
   marketplaces: Marketplace[] | undefined;
   /** `undefined` tant que le catalogue n’a pas été demandé. */
   catalog: CatalogEntry[] | undefined;
+  /** Chaque marketplace à part, dès sa réponse : un marketplace muet ne retient pas les autres. */
+  sources: Record<string, CatalogSource>;
   accounts: Accounts | undefined;
   python: PythonEnv[];
   /** Dossiers accordés, par module, pour les fiches ouvertes. */
@@ -223,7 +231,6 @@ export const moduleActions = {
     await invoke("teamSync.unlink", { module });
     await useModules.getState().reload();
   },
-  revokeFolder: (module: string, folder: string) => invoke("folders.revoke", { module, folder }),
   /** Dossier choisi par l’utilisateur dans le sélecteur du système : c’est son accord. */
   grantFolder: (module: string, path: string) => invoke<GrantedFolder>("folders.grant", { module, path }),
   /** Programme d’un outil choisi par l’utilisateur dans le sélecteur du système, ou `null` pour l’oublier. */
@@ -291,18 +298,25 @@ function readCatalog(marketplaces: Marketplace[], request: number) {
     async () => {
       const known = useModules.getState().catalog ?? [];
       const failed: string[] = [];
+      const answer = (id: string, source: CatalogSource) => {
+        if (request < (applied.catalog ?? 0)) return;
+        useModules.setState(({ sources }) => ({ sources: { ...sources, [id]: { ...sources[id], ...source } } }));
+      };
       const lists = await Promise.all(
         marketplaces.map(async (marketplace) => {
           try {
             const modules = await marketplaceApi.modules(marketplace.id);
-            return modules.map(
+            const entries = modules.map(
               (module: CatalogModule): CatalogEntry => ({
                 key: `${marketplace.id}/${module.id}`,
                 marketplace,
                 module,
               }),
             );
+            answer(marketplace.id, { entries, error: undefined });
+            return entries;
           } catch (failure) {
+            answer(marketplace.id, { error: errorMessage(failure) });
             failed.push(messages().modules.store.marketplaceFailed(marketplace.name, errorMessage(failure)));
             return known.filter((entry) => entry.marketplace.id === marketplace.id);
           }
@@ -337,6 +351,7 @@ export const useModules = create<ModulesState>((set, get) => ({
   publications: [],
   marketplaces: undefined,
   catalog: undefined,
+  sources: {},
   accounts: undefined,
   python: [],
   folders: {},
@@ -551,6 +566,7 @@ function forgetModules() {
     publications: [],
     marketplaces: undefined,
     catalog: undefined,
+    sources: {},
     accounts: undefined,
     python: [],
     folders: {},
