@@ -85,6 +85,17 @@ export const memory: typeof reference = {
   modelReloadFailed: (error: string) => `The setting could not be read again: ${error}`,
   editInAiModels: "Change in Models…",
   test: "Test",
+  facts: {
+    title: "What I remember about you",
+    hint: "I note lasting facts by myself, when you tell me them in a conversation and memory is on. A fact you contradict stays here, marked “Old”.",
+    old: "Old",
+    until: (day: string) => `until ${day}`,
+    remove: "Delete",
+    removed: "Memory deleted",
+    notRemoved: "The memory was not deleted",
+    notRestored: "The memory was not restored",
+    readFailed: "The memories could not be read",
+  },
   files: {
     title: "Memory",
     toggle: "Send to memory",

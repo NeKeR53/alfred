@@ -87,6 +87,17 @@ export const memory: typeof reference = {
   modelReloadFailed: (error: string) => `Die Einstellung konnte nicht erneut gelesen werden: ${error}`,
   editInAiModels: "In Modelle ändern…",
   test: "Testen",
+  facts: {
+    title: "Was ich mir über Sie merke",
+    hint: "Ich notiere dauerhafte Fakten selbst, wenn Sie sie mir in einem Gespräch sagen und das Gedächtnis eingeschaltet ist. Ein widerlegter Fakt bleibt hier, als „Veraltet“ markiert.",
+    old: "Veraltet",
+    until: (day: string) => `bis ${day}`,
+    remove: "Löschen",
+    removed: "Erinnerung gelöscht",
+    notRemoved: "Die Erinnerung wurde nicht gelöscht",
+    notRestored: "Die Erinnerung wurde nicht wiederhergestellt",
+    readFailed: "Die Erinnerungen konnten nicht gelesen werden",
+  },
   files: {
     title: "Gedächtnis",
     toggle: "Ins Gedächtnis senden",

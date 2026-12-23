@@ -779,6 +779,13 @@ export class FakeBackend {
         writerError: null,
       },
     }),
+    // Deux souvenirs : un actuel, et celui qu’il remplace.
+    "memory.facts": () => ({
+      facts: [
+        { id: "f1", text: "Je travaille à Lyon", since: "2026-12-20", until: null, old: false },
+        { id: "f2", text: "Je travaille à Paris", since: "2026-12-03", until: "2026-12-20", old: true },
+      ],
+    }),
     // Aucun modèle choisi pour la consolidation, ni service IA : rien n’est prêt.
     "memory.model": (): MemoryModel => ({
       mode: "auto",

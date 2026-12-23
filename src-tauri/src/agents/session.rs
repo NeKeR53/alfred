@@ -542,6 +542,71 @@ pub enum Driver {
     Opencode(Arc<opencode::OpenCode>),
 }
 
+/// Les souvenirs donnés à une session : ils partent avec un message, une fois, puis seulement quand ils changent.
+struct Memory {
+    conversation: String,
+    /// Source réglable de l’agent (`agent`, `agent:<id>`).
+    source: String,
+    given: Mutex<Option<String>>,
+}
+
+/// Temps laissé à la lecture des souvenirs : au-delà (dossier sur un partage), le message part sans eux et le suivant
+/// réessaie.
+const MEMORY_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+const MEMORY_OFF: &str = "La mémoire est coupée : ne retiens plus rien de toi-même, et ne te sers plus des souvenirs donnés plus haut.";
+
+impl Memory {
+    /// Le texte du message, avec les souvenirs s’ils ont changé depuis le dernier envoi. Une commande du harnais
+    /// (`/compact`) reste seule.
+    async fn with<F>(&self, text: String, read: F) -> String
+    where
+        F: FnOnce(&str) -> AppResult<Option<String>> + Send + 'static,
+    {
+        if text.starts_with('/') {
+            return text;
+        }
+        let source = self.source.clone();
+        let current = match tokio::time::timeout(MEMORY_WAIT, tokio::task::spawn_blocking(move || read(&source))).await {
+            Ok(Ok(Ok(current))) => current,
+            Ok(Ok(Err(error))) => {
+                log::warn!("souvenirs non donnés à l’agent : {}", error.message);
+                return text;
+            }
+            Ok(Err(_)) | Err(_) => {
+                log::warn!("souvenirs non donnés à l’agent : lecture trop longue ou arrêtée");
+                return text;
+            }
+        };
+        let Ok(mut given) = self.given.lock() else { return text };
+        let Some(news) = current.or_else(|| given.as_ref().map(|_| MEMORY_OFF.to_string())) else { return text };
+        if given.as_ref() == Some(&news) {
+            return text;
+        }
+        let context = format!("{text}\n\n<contexte titre=\"Ta mémoire de l’utilisateur ; elle remplace la précédente\">\n{news}\n</contexte>");
+        *given = Some(news);
+        context
+    }
+}
+
+/// Outil `memory_fact` : la session qui vient de retenir un fait le connaît, il ne lui est pas redonné au message suivant.
+pub fn memory_fact(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
+    use crate::memory::facts;
+    let source = crate::agent_roster::memory_source(&crate::agent_roster::agent_of(state, conversation));
+    let before = facts::context(state, &source).ok().flatten();
+    let answer = facts::agent_tool(state, &source, args)?;
+    let live: Vec<Arc<Entry>> = sessions().lock().map(|all| all.values().cloned().collect()).unwrap_or_default();
+    if let Some(after) = facts::context(state, &source).ok().flatten() {
+        for memory in live.iter().filter_map(|entry| entry.memory.as_ref()).filter(|memory| memory.conversation == conversation) {
+            if let Ok(mut given) = memory.given.lock() {
+                if given.is_some() && *given == before {
+                    *given = Some(after.clone());
+                }
+            }
+        }
+    }
+    Ok(answer)
+}
+
 struct Entry {
     driver: Driver,
     token: Option<String>,
@@ -557,6 +622,9 @@ struct Entry {
     owner: Option<String>,
     /// Tour en cours, ou le dernier : ce que l’agent confie retient d’où vient la demande (AP-80).
     turn: Mutex<Option<String>>,
+    /// Ce que l’agent sait de l’utilisateur (`memory::facts`) ; `None` : appel unique, page, passage ou tâche confiée, où
+    /// l’utilisateur ne parle pas.
+    memory: Option<Memory>,
 }
 
 /// Session ouverte pour `conversation`, retrouvée par le jeton de ses outils.
@@ -964,6 +1032,15 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
         workers: Default::default(),
     };
     let own_sink = sink.clone();
+    let memory = options
+        .conversation
+        .as_deref()
+        .filter(|conversation| !options.one_shot && scope.is_none() && !super::delegation::is_delegate_conversation(state, conversation))
+        .map(|conversation| Memory {
+            conversation: conversation.to_string(),
+            source: crate::agent_roster::memory_source(&crate::agent_roster::agent_of(state, conversation)),
+            given: Mutex::new(None),
+        });
     let autonomy = options.autonomy;
     let cwd = options.cwd.clone();
     let owner = options.owner.clone();
@@ -996,7 +1073,7 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
     sessions()
         .lock()
         .map_err(|_| gone())?
-        .insert(handle.clone(), Arc::new(Entry { driver, token, sink: own_sink, autonomy, cwd, harness, owner, turn: Mutex::new(None) }));
+        .insert(handle.clone(), Arc::new(Entry { driver, token, sink: own_sink, autonomy, cwd, harness, owner, turn: Mutex::new(None), memory }));
     Ok(json!({ "handle": handle, "sessionId": session_id }))
 }
 
@@ -1035,6 +1112,13 @@ async fn send(args: &Value, steer: bool) -> AppResult<Value> {
             turn.clone_from(&client_id);
         }
     }
+    let text = match &entry.memory {
+        Some(memory) if !steer => {
+            let state = entry.sink.state.clone();
+            memory.with(message_text(&text, &files), move |source| crate::memory::facts::context(&state, source)).await
+        }
+        _ => text,
+    };
     match (&entry.driver, steer) {
         (Driver::Claude(claude), false) => claude.send(&text, &files, client_id.as_deref()),
         (Driver::Codex(codex), false) => codex.send(&text, &files, client_id.as_deref()).await,
@@ -1211,6 +1295,30 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Les souvenirs partent une fois, puis à chaque changement ; une lecture lente ou en panne ne retient jamais le message.
+    #[tokio::test]
+    async fn what_alfred_remembers_goes_with_a_message_only_when_it_changes() {
+        let memory = Memory { conversation: "c".into(), source: "agent".into(), given: Mutex::new(None) };
+        let says = |facts: Option<&'static str>| move |_: &str| Ok(facts.map(str::to_string));
+        assert_eq!(memory.with("Un".into(), says(None)).await, "Un", "mémoire coupée depuis le début : rien");
+        assert_eq!(memory.with("/compact".into(), says(Some("A"))).await, "/compact");
+        let first = memory.with("Deux".into(), says(Some("A"))).await;
+        assert!(first.starts_with("Deux\n\n<contexte titre=") && first.contains("\nA\n</contexte>"), "{first}");
+        assert_eq!(memory.with("Trois".into(), says(Some("A"))).await, "Trois");
+        assert!(memory.with("Quatre".into(), says(Some("B"))).await.contains("\nB\n"));
+
+        let started = std::time::Instant::now();
+        let slow = |_: &str| {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            Ok(Some("C".to_string()))
+        };
+        assert_eq!(memory.with("Cinq".into(), slow).await, "Cinq");
+        assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
+        assert_eq!(memory.with("Six".into(), |_: &str| Err(AppError::new("illisible"))).await, "Six");
+        assert!(memory.with("Sept".into(), says(None)).await.contains(MEMORY_OFF));
+        assert_eq!(memory.with("Huit".into(), says(None)).await, "Huit");
+    }
 
     #[test]
     fn un_appel_au_plan_se_reconnait_dans_toutes_les_enveloppes() {

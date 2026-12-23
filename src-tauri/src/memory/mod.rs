@@ -6,6 +6,7 @@
 //!   contrôle : la règle de résolution est appliquée ici, et rien n’est écrit pour un module qui n’est pas actif.
 //! - Envoi (`add_file`) : un fichier texte d’un module (`frame.memory.addFile`), si le module le déclare (`memory` de
 //!   `module.json`) et si l’utilisateur a activé « Envoyer dans la mémoire » dans ses réglages.
+//! - Faits durables sur l’utilisateur (`facts.rs`) : `vous.md`, retenus par les agents au fil des conversations.
 //! - Fichiers (`files.rs`) : journal du jour et dossier d’événement ; ils font foi.
 //! - Index (`index.rs`) : manifeste JSON, `_index.md` par dossier, Tantivy et vecteurs, dans `.index/`.
 //! - Consolidation (`consolidate.rs`) : synthèses, fiches, `MEMOIRE.md`, par un modèle propre à la mémoire
@@ -16,6 +17,7 @@
 //! principal.
 
 pub mod consolidate;
+pub mod facts;
 pub mod files;
 pub mod index;
 pub mod settings;
@@ -603,12 +605,17 @@ pub fn note(state: &AppState, module: &str, source: &str, args: &Value) -> AppRe
         Some(path) => Ok(json!({ "saved": true, "path": files::relative(&folder, &path) })),
         None => Ok(json!({
             "saved": false,
-            "reason": if settings.paused { "La mémoire est en pause." } else { "La mémoire n’est pas activée pour cette source." },
+            "reason": why_not(&settings),
         })),
     }
 }
 
-const COMMANDS: [&str; 11] = [
+/// Pourquoi une source n’est pas notée.
+fn why_not(settings: &Settings) -> &'static str {
+    if settings.paused { "La mémoire est en pause." } else { "La mémoire n’est pas activée pour cette source." }
+}
+
+const COMMANDS: [&str; 14] = [
     "memory.overview",
     "memory.update",
     "memory.model",
@@ -620,6 +627,9 @@ const COMMANDS: [&str; 11] = [
     "frame.memory.note",
     "frame.memory.addFile",
     "memory.forget",
+    "memory.facts",
+    "memory.facts.forget",
+    "memory.facts.restore",
 ];
 
 /// Toutes les commandes touchent la base, le disque ou le trousseau : elles passent hors des fils d’exécution.
@@ -648,8 +658,12 @@ fn run(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
             }
             kick();
             state.emit(CHANGED, Value::Null);
+            if current.folder != before.folder {
+                state.emit(facts::CHANGED, Value::Null);
+            }
             overview(state)
         })(),
+        "memory.facts" | "memory.facts.forget" | "memory.facts.restore" => facts::command(state, command, args),
         "memory.model" => crate::ai_providers::memory_model(state),
         "memory.setModel" => crate::ai_providers::set_memory_model(state, args),
         "memory.consolidate" => {

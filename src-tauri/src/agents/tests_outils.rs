@@ -38,7 +38,7 @@ for line in sys.stdin:
 "#;
 
 /// Configure le harnais dans `root` : le faux modèle, et deux serveurs MCP, « essai » et « garde ».
-fn configure(provider: &str, root: &Path, url: &str) -> Value {
+pub(super) fn configure(provider: &str, root: &Path, url: &str) -> Value {
     let script = root.join("mcp.py");
     std::fs::write(&script, MCP).unwrap();
     let home = root.join("harnais");

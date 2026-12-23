@@ -85,6 +85,17 @@ export const memory = {
   modelReloadFailed: (error: string) => `Le réglage n’a pas pu être relu : ${error}`,
   editInAiModels: "Modifier dans Modèles…",
   test: "Tester",
+  facts: {
+    title: "Ce que je retiens de vous",
+    hint: "Je note seul les faits qui durent, quand vous me les dites en conversation et que la mémoire est activée. Un fait contredit reste ici, marqué « Ancienne ».",
+    old: "Ancienne",
+    until: (day: string) => `jusqu’au ${day}`,
+    remove: "Supprimer",
+    removed: "Souvenir supprimé",
+    notRemoved: "Le souvenir n’a pas été supprimé",
+    notRestored: "Le souvenir n’a pas été remis",
+    readFailed: "Les souvenirs n’ont pas pu être lus",
+  },
   files: {
     title: "Mémoire",
     toggle: "Envoyer dans la mémoire",

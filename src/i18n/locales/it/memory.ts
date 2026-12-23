@@ -86,6 +86,17 @@ export const memory: typeof reference = {
   modelReloadFailed: (error: string) => `Non è stato possibile rileggere l’impostazione: ${error}`,
   editInAiModels: "Modifica in Modelli…",
   test: "Prova",
+  facts: {
+    title: "Che cosa ricordo di Lei",
+    hint: "Annoto da solo i fatti che durano, quando me li dice in una conversazione e la memoria è attiva. Un fatto contraddetto resta qui, segnato come «Vecchio».",
+    old: "Vecchio",
+    until: (day: string) => `fino al ${day}`,
+    remove: "Elimina",
+    removed: "Ricordo eliminato",
+    notRemoved: "Il ricordo non è stato eliminato",
+    notRestored: "Il ricordo non è stato ripristinato",
+    readFailed: "Non è stato possibile leggere i ricordi",
+  },
   files: {
     title: "Memoria",
     toggle: "Invia alla memoria",

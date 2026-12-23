@@ -67,6 +67,7 @@ fn trials(outside: &Path) -> Vec<(&'static str, Value, &'static str)> {
         ("memory_search", json!({ "query": "devis" }), ""),
         ("memory_read", json!({}), "n’existe pas"),
         ("memory_note", json!({ "text": "Vu." }), ""),
+        ("memory_fact", json!({ "text": "Je travaille à Lyon." }), ""),
         ("plan", json!({ "steps": ["Lire"] }), "Aucune conversation ouverte"),
         ("delegate", json!({ "tasks": [{ "key": "a", "goal": "x", "agent": "autre" }, { "key": "b", "goal": "y", "provider": "codex", "mode": "complet", "path": outside }] }), ""),
         ("task_status", json!({}), ""),
