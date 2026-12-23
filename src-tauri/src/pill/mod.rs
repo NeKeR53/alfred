@@ -48,6 +48,7 @@ pub mod request;
 pub mod shortcut;
 pub mod stage;
 pub mod tell;
+pub mod viewer;
 pub mod voices;
 pub mod windows;
 
