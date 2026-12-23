@@ -6,12 +6,14 @@
  *
  * À droite de chaque entrée : le nombre de questions qui attendent l’utilisateur (`ask_user`, `pillWaitingStore`) et
  * d’échecs pas encore vus des automatisations dont il est responsable (A-32, `alerts` de `roster.list`), sinon le
- * point « En cours » tant qu’une conversation de l’agent (son fil, une tâche) travaille. Ouvrir l’agent vaut avoir vu
+ * point « En cours » tant qu’une conversation de l’agent (son fil, une tâche) travaille ; Alfred ne l’a pas quand seul un
+ * autre agent travaille, même à sa demande (AP-115). Ouvrir l’agent vaut avoir vu
  * ses échecs : son panneau les montre.
  *
  * Chemin de chargement : Alfred et Builder sont connus sans le cœur, les fiches arrivent avec `roster.list`, les
  * questions avec `pill.state`. Une panne garde les entrées connues.
  */
+import { workAgent } from "../features/agent/backgroundWork";
 import { toggleAgentProfile, useAgentProfileOpen } from "../features/agent/conversationViews";
 import type { ConversationHeader } from "../features/agent/model";
 import { useAgents } from "../features/agent/store";
@@ -51,9 +53,10 @@ export function agentEntries(
 ): AgentEntry[] {
   const alfred = agents.find((agent) => agent.id === ALFRED_AGENT) ?? { id: ALFRED_AGENT, name: "Alfred" };
   const all = [alfred, ...agents.filter((agent) => agent.id !== ALFRED_AGENT)];
-  const byId = new Map(headers.map((header) => [header.id, header]));
+  // Le worker d’un agent est à cet agent, pas à Alfred ; un agent absent de la liste non plus (AP-115).
+  const leaders = new Map(headers.map((header) => [header.id, workAgent(headers, header)]));
   const agentOf = (conversation: string) =>
-    agentOfConversation(byId.get(conversation) ?? { agent: threadTarget(conversation) }, agents);
+    agentOfConversation({ agent: leaders.get(conversation) ?? threadTarget(conversation) }, agents);
   return all.map((agent) => ({
     id: agent.id,
     name: agent.name,
@@ -63,8 +66,7 @@ export function agentEntries(
     questions: waiting.filter(({ conversation }) => agentOf(conversation) === agent.id).length,
     ...(agent.alerts ? { alerts: agent.alerts } : {}),
     working: headers.some(
-      (header) =>
-        !header.archived && agentOfConversation(header, agents) === agent.id && BUSY.includes(stateOf(header)),
+      (header) => !header.archived && leaders.get(header.id) === agent.id && BUSY.includes(stateOf(header)),
     ),
   }));
 }

@@ -123,6 +123,16 @@ describe("arbre des conversations", () => {
     expect(familyState(at({ c: "error", a: "working" }))).toBe("error");
   });
 
+  it("une mission menée par un autre agent ne met pas Alfred au travail ; sa question, elle, l’appelle (AP-115)", () => {
+    const mission = { ...delegate("m", "c", 2), agent: "veille" } as ConversationHeader;
+    const at = (state: ConversationState) => tree([header("c", 1), mission], { c: "idle", m: state })[0];
+    expect(familyState(at("working"))).toBe("idle");
+    expect(familyState(at("attention"))).toBe("attention");
+    // La même fiche travaille des deux côtés : le délégué est à elle.
+    const own = tree([header("c", 1, { agent: "veille" }), mission], { c: "idle", m: "working" })[0];
+    expect(familyState(own)).toBe("working");
+  });
+
   it("une conversation sans délégué : son icône d’état, comme dans OneApp", () => {
     const state = (value: ConversationState) => rowState(tree([header("x", 1)], { x: value })[0]);
     expect(state("working")).toBe("running");

@@ -18,6 +18,8 @@ import { useAgents } from "../store";
 import "./AgentActivity";
 import "./AgentProfile";
 import "./FilePanel";
+import { nextMinute } from "../minute";
+import { FILES_KEPT_MS } from "../transcript/turnFiles";
 import { sandboxOf } from "./agentPanelData";
 import { useAgentPreferences } from "./agentPreferences";
 
@@ -258,45 +260,56 @@ async function openProfile(name: string) {
 }
 
 describe("suivi d’un agent (AP-108)", () => {
-  it("Alfred suit tous les agents : ce qui attend, ce qui tourne, ce qui arrive ; aucun titre", async () => {
+  it("Alfred ne montre que son travail ; ce qu’il a confié se suit chez l’agent, les questions restent (AP-115)", async () => {
+    // Même quand rien ne tourne d’autre : la mission ne se dit pas sous la marque d’Alfred.
     panels.alfred = alfredData;
     waiting = [{ id: "q1", conversation: "agent:veille", question: "Quel projet Jira ?" }];
+    const mission = stored("mission", "Devis · délégué", NOW, {
+      agent: "veille",
+      parent: "alfred",
+      lastStatus: "running",
+    });
+    const worker = stored("worker", "Recherche · délégué", NOW, { parent: "passe", lastStatus: "running" });
+    Object.assign(database, { mission, worker });
+    const activity = (id: string, label: string, source: string, target?: string) => ({
+      id,
+      kind: "work",
+      label,
+      source,
+      startedAt: NOW - 5_000,
+      stoppable: true,
+      ...(target ? { open: { kind: "conversation", target } } : {}),
+    });
     activities = [
-      {
-        id: "a1",
-        kind: "work",
-        label: "Je relis les nouveaux tickets",
-        source: "Alfred",
-        startedAt: NOW - 5_000,
-        stoppable: true,
-        open: { kind: "conversation", target: "alfred" },
-      },
+      activity("a1", "Je relis les nouveaux tickets", "Alfred", "alfred"),
+      activity("a2", "J’écoute la réunion", "Réunions"),
+      activity("a3", "Je lis la boîte", "Veille", "veille-fil"),
+      activity("a4", "Tri des mails", "Automatisations", "passage-inconnu"),
     ];
+    const task = (conversation: string, title: string) => ({
+      conversation,
+      title,
+      step: "Lit",
+      startedAt: NOW - 9_000,
+    });
     workers = [
-      {
-        id: "veille",
-        name: "Veille",
-        tasks: [{ conversation: "veille-fil", title: "Trie les mails", step: "Lit la boîte", startedAt: NOW - 9_000 }],
-      },
+      { id: "veille", name: "Veille", tasks: [task("veille-fil", "Trie les mails"), task("mission", "Devis")] },
       // La réponse en cours d’Alfred se lit et s’arrête à gauche : elle ne se répète pas ici.
-      { id: "alfred", name: "Alfred", tasks: [{ conversation: "alfred", title: "Fil", step: "", startedAt: NOW }] },
+      { id: "alfred", name: "Alfred", tasks: [task("alfred", "Fil")] },
+      { id: "worker", name: "Worker", tasks: [task("worker", "Recherche")] },
     ];
     automations = [
-      automation("matin", "Point du matin", { lastStatus: "error", lastError: "Le service n’a pas répondu." }),
-      automation("tri", "Tri des mails", { owner: "veille", nextRunAt: inMinutes(5) }),
+      automation("tri", "Tri des mails", { owner: "veille", running: true, lastRunAt: inMinutes(-1) }),
+      automation("matin", "Point du matin"),
     ];
     render(<Page />);
     await findConversationTitle("Alfred");
     await waitFor(() => expect(lines()).toHaveLength(4));
     expect(lines()[0]).toContain("Je relis les nouveaux tickets");
-    expect(lines()[1]).toContain("Trie les mails");
-    expect(lines()[1]).toContain("Lit la boîte");
-    expect(lines()[2]).toContain("Tri des mails");
-    // L’échec se lit sur la ligne.
-    expect(lines()[3]).toMatch(/Point du matin.*Le service n’a pas répondu\./);
+    expect(lines()[1]).toContain("J’écoute la réunion");
+    expect(lines()[2]).toContain("Recherche");
+    expect(lines()[3]).toContain("Point du matin");
     expect(inPanel().queryByRole("heading")).toBeNull();
-    // Une mission confiée à un autre agent se suit chez lui.
-    expect(panel()).not.toHaveTextContent("Trier les mails de la semaine.");
     // La question dit qui la pose ; « Voir » ramène la carte, la croix la retire.
     expect(panel()).toHaveTextContent("VeilleQuel projet Jira ?");
     fireEvent.click(inPanel().getByRole("button", { name: "Voir" }));
@@ -305,8 +318,32 @@ describe("suivi d’un agent (AP-108)", () => {
     expect(calls("pill.forget")).toEqual([{ question: "q1" }]);
     fireEvent.click(inPanel().getByRole("button", { name: "Arrêter Je relis les nouveaux tickets" }));
     await waitFor(() => expect(calls("pill.activities.stop")).toEqual([{ id: "a1" }]));
-    fireEvent.click(inPanel().getByRole("button", { name: "Arrêter Trie les mails" }));
-    await waitFor(() => expect(calls("pill.activities.stopTask")).toEqual([{ conversation: "veille-fil" }]));
+    fireEvent.click(inPanel().getByRole("button", { name: "Arrêter Recherche" }));
+    await waitFor(() => expect(calls("pill.activities.stopTask")).toEqual([{ conversation: "worker" }]));
+    // Rien n’est perdu : tout est chez Veille.
+    await openAgent("veille-fil", "Veille");
+    await waitFor(() => expect(panel()).toHaveTextContent("Je lis la boîte"));
+    await waitFor(() => expect(panel()).toHaveTextContent("Tri des mails"));
+    expect(panel()).toHaveTextContent("Devis");
+    for (const other of ["tickets", "réunion", "Recherche"]) expect(panel()).not.toHaveTextContent(other);
+  });
+
+  it("Alfred n’a que ses automatisations ; celle d’un autre agent n’y est qu’en échec, avec son nom (AP-115)", async () => {
+    automations = [
+      automation("matin", "Point du matin"),
+      automation("tri", "Tri des mails", { owner: "veille", nextRunAt: inMinutes(5) }),
+      automation("releve", "Relève", { owner: "veille", lastStatus: "error", lastError: "Jeton expiré" }),
+    ];
+    render(<Page />);
+    await findConversationTitle("Alfred");
+    await waitFor(() => expect(lines()).toHaveLength(2));
+    expect(lines().join()).toContain("Point du matin");
+    expect(await line(/^Relève/)).toHaveTextContent("Veille · Jeton expiré");
+    expect(panel()).not.toHaveTextContent("Tri des mails");
+    // Chez Veille, son nom ne se répète pas.
+    await openAgent("veille-fil", "Veille");
+    await waitFor(() => expect(panel()).toHaveTextContent("Tri des mails"));
+    expect(panel()).not.toHaveTextContent("Veille · Jeton expiré");
   });
 
   it("Alfred montre trois automatisations, et toujours celles en échec, même en pause ; le reste est dans Activité", async () => {
@@ -383,10 +420,10 @@ describe("suivi d’un agent (AP-108)", () => {
     expect(useActivityView.getState()).toMatchObject({ tab: "history", history: { subject: "tickets" } });
   });
 
-  it("les fichiers produits sont en vignettes, le plus récent d’abord, et s’ouvrent à droite", async () => {
+  it("les fichiers de la dernière demande sont en vignettes, et s’ouvrent à droite ; la suivante les retire", async () => {
     const [first] = database.alfred!.turns;
     database.alfred!.turns = [
-      { ...first!, items: [{ kind: "message", id: "m1", content: "Fait : `devis.pdf`." }] },
+      { ...first!, items: [{ kind: "message", id: "m1", content: "Fait : `ancienne.png`." }] },
       { ...first!, id: "t2", items: [{ kind: "message", id: "m2", content: "Fait : `ventes.xlsx` et `devis.pdf`." }] },
     ];
     render(<Page />);
@@ -401,7 +438,59 @@ describe("suivi d’un agent (AP-108)", () => {
     // L’onglet montre le fichier, sans répéter son nom.
     fireEvent.click(await inPanel().findByRole("button", { name: "Ouvrir" }));
     await waitFor(() => expect(calls("files.open")).toEqual([{ path: "ventes.xlsx", base: "/espace" }]));
+    const next = { ...first!, id: "t3", items: [], status: "running" as const, endedAt: undefined };
+    act(() =>
+      useAgents.setState((state) => {
+        const alfred = state.loaded.alfred!;
+        return { loaded: { ...state.loaded, alfred: { ...alfred, turns: [...alfred.turns, next] } } };
+      }),
+    );
+    // L’onglet ouvert reste ; le suivi, lui, n’a plus ces fichiers.
+    expect(inPanel().getByRole("button", { name: "Ouvrir" })).toBeInTheDocument();
     expect(useAgents.getState().loaded.alfred?.views?.map((view) => view.title)).toEqual(["ventes.xlsx"]);
+    act(() => useAgents.getState().update("alfred", { views: [], tab: undefined }));
+    expect(await inPanel().findByText(/^Rien pour l.instant$/)).toBeInTheDocument();
+    expect(inPanel().queryByRole("list", { name: "Fichiers produits" })).toBeNull();
+  });
+
+  it("la fiche d’Alfred : « Disponible » quand seul un agent travaille, « Au travail » quand il parle (AP-115)", async () => {
+    const task = (conversation: string) => ({ conversation, title: "Tri", step: "Lit", startedAt: NOW - 9_000 });
+    workers = [{ id: "veille", name: "Veille", tasks: [task("veille-fil")] }];
+    render(<Page />);
+    await findConversationTitle("Alfred");
+    act(() => toggleAgentProfile());
+    expect(await inPanel().findByText("Disponible")).toBeInTheDocument();
+    expect(inPanel().queryByText("Au travail")).toBeNull();
+    act(() =>
+      useAgents.setState((state) => ({
+        headers: state.headers.map((header) =>
+          header.id === "alfred" ? { ...header, lastStatus: "running" as const } : header,
+        ),
+      })),
+    );
+    expect(await inPanel().findByText("Au travail")).toBeInTheDocument();
+  });
+
+  it("un fichier part seul après 24 h, sans rien relire", async () => {
+    const [first] = database.alfred!.turns;
+    const endedAt = Date.now() - FILES_KEPT_MS + 60_000;
+    database.alfred!.turns = [
+      { ...first!, endedAt, items: [{ kind: "message", id: "m1", content: "Fait : `devis.pdf`." }] },
+    ];
+    render(<Page />);
+    await findConversationTitle("Alfred");
+    expect(await inPanel().findByRole("button", { name: "devis.pdf" })).toBeInTheDocument();
+    const before = native.invoke.mock.calls.length;
+    // La minute suivante, l’heure a passé : personne n’a rien fait.
+    act(nextMinute);
+    expect(inPanel().getByRole("button", { name: "devis.pdf" })).toBeInTheDocument();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(endedAt + FILES_KEPT_MS);
+    act(nextMinute);
+    clock.mockRestore();
+    await waitFor(() => expect(inPanel().queryByRole("button", { name: "devis.pdf" })).toBeNull());
+    expect(native.invoke.mock.calls.slice(before).filter(([name]) => String(name).startsWith("files."))).toEqual([]);
+    // Il reste dans le fil.
+    expect(useAgents.getState().loaded.alfred?.turns[0]?.items).toHaveLength(1);
   });
 
   it("rien : une phrase ; aucun agent, Builder compris, ne lit Git", async () => {
