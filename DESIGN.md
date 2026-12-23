@@ -425,10 +425,11 @@ Composer ces composants dans une `Page`, une `PageSection`, une `PageGrid`, une 
 
 <!-- socle-ui:catalogue:début : généré par scripts/gen-design-components.mjs depuis node_modules/socle-ui/ai/AI.md ; ne pas modifier à la main -->
 
-### Catalogue de socle-ui 9.2.1
+### Catalogue de socle-ui 9.4.0
 
 Tous les composants, motifs et gabarits de la version installée, avec leur rôle. `alfred guide <Composant>` donne sa fiche : options, types, exemple. Ce qu’il exclut et son contenu : `docs/alfred/socle/specs/<Composant>.md`.
 
+- `AccessList` : Qui touche à quoi : un élément, un trait, ses accès.
 - `Accordion` : Bloc secondaire repliable, avec un titre toujours visible : « Options avancées » d'un formulaire, détails d'une erreur, éléments repliés d'un panneau.
 - `AgentActivity` : `ActivityGroup` : le travail de l'agent sur **une seule ligne**, pour 3 actions comme pour 70.
 - `ActivityVisual` : Ce qu'une action de l'agent a donné, dessiné sous sa ligne, dans la conversation.
@@ -453,6 +454,7 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 - `ChatTranscript` : Zone défilante d'une conversation avec un agent : colonne centrée de 720 px qui reçoit les messages (`ChatMessage`) et le travail de l'agent (`ActivityGroup`, `WorkStatus`, `WorkSummary`).
 - `ChatMessage` : Un message d'une conversation dans `ChatTranscript` : la bulle de l'utilisateur ou la réponse de l'assistant, avec ses pièces jointes et ses actions.
 - `MessageActions` : Barre d'actions d'un `ChatMessage` : Copier par défaut, puis Citer, Relancer, Repartir d'ici, Modifier, Envoyer maintenant et Retirer si l'app les fournit.
+- `CheckTiles` : Plusieurs choix à la fois, en tuiles : ce qui est pris se voit d'un coup d'œil.
 - `Checkbox` : `Checkbox` : une valeur oui/non qui fait partie d'un formulaire qu'on envoie, ou une acceptation (« J'ai lu les conditions »).
 - `ChoicePrompt` : Posé sur la saisie quand l'agent attend une réponse : une question ou une autorisation.
 - `ChoiceTiles` : Un choix parmi quelques tuiles dessinées : le dessin dit ce qui change, le nom dit le reste.
@@ -460,6 +462,7 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 - `CodeField` : `CodeField` saisit un code à usage unique de 4 à 8 caractères : code reçu par SMS ou par e-mail, code d'une application d'authentification.
 - `ColorPicker` : `ColorPicker` choisit une couleur dans un nuancier prédéfini : la couleur d'une étiquette, d'un projet, d'une catégorie d'agenda.
 - `ComboBox` : Champ de formulaire qui propose une liste de choix pendant la saisie.
+- `CopyCommand` : Une commande à taper dans un terminal : un clic la copie.
 - `DataGrid` : Saisir et corriger des données en masse, comme dans un tableur : case active, plage, saisie dans la case, copier-coller avec un tableur, cases à cocher, annulation.
 - `DatePicker` : `DatePicker` saisit une date : une échéance, une date de livraison, une date de naissance ; ou une date et une heure (`granularity="minute"`, D-483) : le début d'une intervention.
 - `DateScale` : Montre où l'on en est entre deux dates : la validité d'un devis, une période d'essai.
@@ -475,14 +478,17 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 - `Fieldset` : Regroupe des champs différents qui forment un tout, sous une légende : une adresse (rue, code postal, ville), une période (début, fin).
 - `FileThumbnail` : Un fichier produit par un agent ou par l'app, en vignette.
 - `FileUpload` : `FileUpload` ajoute des fichiers à un formulaire ou à un élément : par glisser-déposer ou par le bouton.
+- `FolderCards` : Des dossiers qu'on ouvre, dessinés : celui qui est ouvert, et ce que chacun contient.
 - `FormattedValue` : Afficher une valeur de donnée d'après son **type** : texte, nombre, montant, date, statut, lien… Le type fixe le format de la langue, l'alignement, la largeur de colonne et le tri.
 - `FrameView` : Montrer une page servie dans une iframe, qui remplit sa zone, avec des calques de l'hôte posés sur elle ; et, côté page servie, `FrameDocument` qui lui donne toute la hauteur de l'iframe.
 - `Highlight` : Montrer les termes recherchés dans un texte libre (résultat de recherche, aperçu, nom dans une carte), avec le même rendu que les tableaux et les listes.
+- `HistoryBars` : Une barre par jour, à choisir : revenir à une sauvegarde.
 - `HtmlContent` : Afficher sans risque un HTML reçu de l'extérieur : corps d'un courriel, page enregistrée, description riche d'un service.
 - `IconButton` : Bouton qui ne montre qu'une icône.
 - `IconPicker` : `IconPicker` choisit une icône dans une grille de vignettes ; `HuePicker` choisit une teinte d'identité (`--hue-*`).
 - `ImageThumbnail` : Montrer une image qu'on consulte (envoyée, citée, produite, capturée) en vignette ; un clic l'affiche en grand, seule.
 - `InlineEdit` : Texte modifiable sur place : le titre d'un élément, une valeur du panneau de détail (layout-rules : « propriétés modifiables sur place »), le nom d'une liste ou d'une vue.
+- `JobList` : Des travaux et l'heure où ils partent seuls : ce qui tourne, depuis quand, ce qui part ensuite, ce qui a échoué.
 - `KeyForm` : Donner la clé d'un service là où elle manque : un champ, un bouton qui l'essaie et la garde.
 - `Keyboard` : Un clavier dessiné : on voit les touches déjà prises, et celles d'un raccourci.
 - `LevelScale` : Une échelle de niveaux nommés, du plus bas au plus haut, en barres qui montent : combien, avant de lire le mot.
@@ -501,10 +507,13 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 - `PauseScale` : Le silence qu'on attend avant d'agir, en secondes.
 - `PlanTracker` : Plan de l'agent, posé sur la saisie : l'étape en cours sur une ligne ; tout le plan au survol.
 - `Popover` : Volet flottant ouvert depuis un bouton, sans voile : un contenu court et riche (texte, quelques champs, liste courte) sans quitter la page.
+- `ProgramCards` : Deux à quatre grands programmes côte à côte, chacun avec ce qu'il propose.
+- `ProgramList` : Les programmes de l'ordinateur dont un élément a besoin : trouvé, trop ancien, introuvable.
 - `ProgressBar` : Montrer l'avancement d'une tâche (import, envoi) ou la part utilisée d'un quota.
 - `ProgressIndicator` : Étapes numérotées d'un parcours guidé, avec leur état : installation, configuration d'un compte, import en plusieurs temps.
 - `RadioButtonGroup` : Un seul choix parmi 2 à 5 options qu'on veut toutes voir, chacune avec une description courte si besoin.
 - `RegionPicker` : Désigner une zone d'une capture de la fenêtre : l'élément à corriger, à signaler, à décrire.
+- `RetentionBars` : Des barres dans le temps, et une poignée : jusqu'où l'on garde tout, et ce qui reste ensuite.
 - `ScheduleGrid` : Frise de planning : une colonne de libellés, puis une colonne par jour.
 - `SearchInput` : Barre de recherche : elle recueille les critères de l'utilisateur (texte en cours, étiquettes) et les transmet à l'app.
 - `SegmentedControl` : `SegmentedControl` choisit une option parmi 2 à 4, et l'applique tout de suite : un mode d'affichage (liste, grille), une période (jour, semaine, mois).
@@ -527,6 +536,7 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 - `TextArea` : Champ de saisie d'un texte libre sur plusieurs lignes : une note, une description, un commentaire.
 - `TextInput` : Champ de saisie d'une ligne de texte libre : un nom, une adresse e-mail, une URL, un numéro de téléphone, un mot de passe.
 - `ThemePreview` : La miniature d'une fenêtre, dans les couleurs d'un thème : on voit un thème avant de le choisir.
+- `TileGrid` : Des éléments qu'on reconnaît à leur icône : des modules, des agents.
 - `Toggle` : Interrupteur marche/arrêt pour un réglage qui s'applique tout de suite.
 - `Tooltip` : Info-bulle : un court texte qui nomme ou complète un élément au survol ou au focus clavier.
 - `TreeView` : Arbre de nœuds dépliables, dans le contenu d'une page : fichiers et dossiers, chemins, catégories, toute hiérarchie de données.

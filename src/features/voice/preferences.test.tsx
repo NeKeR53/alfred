@@ -18,8 +18,9 @@ import { invoke, onNativeEvent } from "../../lib/native";
 import { frameServices } from "../../shell/frameBridge";
 import { renderSections, renderWithSocle } from "../space/sections.test-helper";
 import { DictationButton } from "./DictationButton";
+import { useListensTab } from "./ListensTab";
+import { useSpeaksTab } from "./SpeaksTab";
 import { useVoice } from "./store";
-import { useVoiceSections } from "./VoiceSettings";
 
 let preferences: { dictation: boolean; readNotifications: boolean };
 const spoken: string[] = [];
@@ -43,6 +44,9 @@ beforeEach(() => {
     if (command === "voice.status") return status();
     if (command === "voice.settings.get") return { ...status(), language: "fr", ttsBackend: "qwen", voice: "" };
     if (command === "voice.voices") return [];
+    if (command === "pill.live.settings") return { endSilenceMs: 900, idleSeconds: 0, bargeIn: true };
+    if (command === "ai.providers") return { providers: [], service: null, default: { baseUrl: "", hasKey: false } };
+    if (command === "ai.localModels") return { models: [] };
     if (command === "voice.preferences.set") {
       preferences = { ...preferences, ...(args as Partial<typeof preferences>) };
       return status();
@@ -57,14 +61,14 @@ beforeEach(() => {
 
 it("bloquer la dictée retire le micro, sans couper la voix", async () => {
   const user = userEvent.setup();
-  renderSections(useVoiceSections, "Voix");
+  renderSections(useListensTab, "Voix");
   renderWithSocle(<DictationButton onTranscript={() => undefined} />);
   expect(await screen.findByRole("button", { name: "Dicter un message" })).toBeVisible();
-  await user.click(await screen.findByRole("switch", { name: "Autoriser la dictée" }));
+  await user.click(await screen.findByRole("switch", { name: "Dictée" }));
   expect(invoke).toHaveBeenCalledWith("voice.preferences.set", { dictation: false });
   await waitFor(() => expect(screen.queryByRole("button", { name: "Dicter un message" })).not.toBeInTheDocument());
   expect(screen.getByRole("button", { name: "Couper la voix" })).toBeVisible();
-  expect(screen.getByText("La dictée est bloquée : aucun micro ne s’ouvre.")).toBeVisible();
+  expect(screen.getByRole("switch", { name: "Dictée" })).not.toBeChecked();
 });
 
 it("les notifications ne sont lues que si l’utilisateur l’a permis", async () => {
@@ -73,8 +77,8 @@ it("les notifications ne sont lues que si l’utilisateur l’a permis", async (
   expect(spoken).toEqual([]);
 
   const user = userEvent.setup();
-  renderSections(useVoiceSections, "Voix");
-  await user.click(await screen.findByRole("switch", { name: "Lire les notifications à voix haute" }));
+  renderSections(useSpeaksTab, "Voix");
+  await user.click(await screen.findByRole("switch", { name: "quand une notification arrive" }));
   expect(invoke).toHaveBeenCalledWith("voice.preferences.set", { readNotifications: true });
   await useVoice.getState().announce("Essai. Bonjour");
   expect(spoken).toEqual(["Essai. Bonjour"]);

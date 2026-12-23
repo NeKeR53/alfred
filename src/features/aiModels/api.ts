@@ -100,6 +100,18 @@ export interface ModelList {
   message?: string;
 }
 
+/** Ce qui annonce un changement d’un modèle ou d’un réglage. L’avancement d’un téléchargement vient de `ai:local`. */
+export const AI_EVENTS = [
+  "ai:providers",
+  "ai:secret",
+  "semantic:changed",
+  "ocr:changed",
+  "decisions:changed",
+  "vision:changed",
+  "voice:whisper",
+  "voice:qwen",
+];
+
 export const readProviders = () => invoke<AiProviders>("ai.providers");
 export const readLocalModels = () =>
   invoke<{ models: LocalModels[] }>("ai.localModels").then((result) => result.models);

@@ -3,7 +3,7 @@
  * exporte, duplique ou supprime ; le pied enregistre. Un thème n’est enregistré que si ses contrastes passent
  * (`isThemeSavable`) et si son nom n’est pas celui d’un thème prêt. L’aperçu ne touche jamais au reste de l’app.
  */
-import { Copy, Download, Trash2, Upload } from "lucide-react";
+import { Copy, Download, FolderOpen, Trash2, Upload } from "lucide-react";
 import { useState } from "react";
 import {
   ActionBar,
@@ -20,6 +20,7 @@ import {
 } from "socle-ui";
 import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
+import { invoke } from "../../lib/native";
 import { useAppearanceStore } from "../../shell/appearance";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
@@ -46,6 +47,7 @@ export function ThemeEditorModal({
   const names = socleMessages(useAppearanceStore((state) => state.locale));
   const saveTheme = useAppearanceStore((state) => state.saveTheme);
   const deleteTheme = useAppearanceStore((state) => state.deleteTheme);
+  const folder = useAppearanceStore((state) => state.themesFolder);
   const setThemeName = useAppearanceStore((state) => state.setThemeName);
   const [value, setValue] = useState(initial);
   const [saved, setSaved] = useState(original);
@@ -99,6 +101,17 @@ export function ThemeEditorModal({
       onPress: () => {
         setValue(themeCopy(value, t.appearance.copyOf(themeDisplayName(value, names))));
         setSaved(null);
+      },
+    },
+    {
+      id: "folder",
+      label: t.appearance.openFolder,
+      icon: icon(FolderOpen),
+      isHidden: !folder,
+      onPress: async () => {
+        await invoke("files.reveal", { path: folder }).catch((failure: unknown) =>
+          notify({ title: t.appearance.folderNotShown, description: errorMessage(failure), tone: "error" }),
+        );
       },
     },
     {

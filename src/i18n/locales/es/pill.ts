@@ -69,61 +69,31 @@ export const pill = {
     stopFailed: "No se ha podido detener la actividad.",
   },
   shortcuts: {
-    title: "Burbuja y voz",
-    description: "En todo el ordenador, incluso con Alfred oculto. Haga clic en un atajo y pulse las teclas.",
+    title: "En todo el ordenador",
+    hint: "Incluso con Alfred oculto. Para dictar, mantenga la tecla, hable y suelte. O pulse una vez para empezar y otra para enviar. Esc cancela.",
     notRead: "No se han podido leer los atajos de la burbuja",
     notActive: (label: string) => `El atajo «${label}» no está activo`,
     actions: {
-      pill: {
-        label: "Dictar a Alfred",
-        description:
-          "Mantenido: hable y suelte para enviar. Pulsación corta: el micrófono se abre, otra pulsación envía. Esc cancela.",
-      },
-      dictate: {
-        label: "Dictar a Alfred, otra tecla",
-        description:
-          "Mantenido: hable y suelte para enviar. Pulsación corta: el micrófono se abre, otra pulsación envía. Esc cancela.",
-      },
-      write: { label: "Escribir a Alfred", description: "La burbuja se abre, lista para escribir." },
-      live: {
-        label: "Hablar sin parar",
-        description: "Empieza la conversación por voz; otra pulsación o Esc la termina.",
-      },
-      bar: {
-        label: "Ver los agentes",
-        description: "Los agentes se abren junto al icono de Alfred, con lo que hacen. Otra pulsación los cierra.",
-      },
-      meeting: {
-        label: "Responder en la reunión",
-        description:
-          "Durante una reunión grabada por Alfred: detecta la pregunta hecha y prepara una respuesta corta. «Decir» la hace oír en la reunión, con su voz y en su nombre. Una segunda pulsación o Esc cancela.",
-      },
+      pill: "Dictar a Alfred",
+      dictate: "Dictar, otra tecla",
+      write: "Escribir a Alfred",
+      live: "Hablar sin parar",
+      bar: "Ver los agentes",
+      meeting: "Responder en la reunión",
     },
   },
   settings: {
     live: "Conversación por voz",
     liveDescription:
       "Pulse el atajo «Hablar sin parar», o elíjalo en el menú del icono: hable, Alfred responde en voz alta y vuelve a escuchar. «Eso es todo», Esc o el atajo terminan.",
-    liveSilence: "Fin de una frase",
-    liveSilenceDescription: "El silencio tras el que su frase va a Alfred.",
-    liveIdle: "Parada sin habla",
-    liveIdleDescription: "La conversación termina cuando nadie habla durante este tiempo.",
-    liveBargeIn: "Interrumpir a Alfred hablando",
-    liveBargeInDescription:
-      "Solo con auriculares: sin ellos, el micrófono oiría a Alfred. Si no, «Detener la voz» en la burbuja.",
+    liveIdle: "Se detiene si nadie habla",
+    liveBargeIn: "Interrumpir a Alfred hablando, con auriculares",
     liveNotRead: "No se pudieron leer los ajustes de la conversación por voz",
-    liveSilences: {
-      "600": "0,6 segundos",
-      "800": "0,8 segundos",
-      "900": "0,9 segundos",
-      "1200": "1,2 segundos",
-      "1600": "1,6 segundos",
-    },
     liveIdles: {
-      "15": "15 segundos",
-      "30": "30 segundos",
-      "60": "1 minuto",
-      "120": "2 minutos",
+      "15": "15 s",
+      "30": "30 s",
+      "60": "1 min",
+      "120": "2 min",
       "0": "Nunca",
     },
   },

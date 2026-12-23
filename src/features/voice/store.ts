@@ -103,7 +103,7 @@ function bindVoiceEvents() {
         useVoice.setState({ speaking: false });
         return;
       case "error":
-        notify({ title: messages().voice.sections.voice, description: event.message, tone: "error" });
+        notify({ title: messages().voice.name, description: event.message, tone: "error" });
         return;
       default:
         return;

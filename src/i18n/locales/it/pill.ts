@@ -69,63 +69,31 @@ export const pill = {
     stopFailed: "Non è stato possibile fermare l’attività.",
   },
   shortcuts: {
-    title: "Bolla e voce",
-    description:
-      "Ovunque sul computer, anche quando Alfred è nascosto. Faccia clic su una scorciatoia, poi prema i tasti.",
+    title: "Ovunque sul computer",
+    hint: "Anche quando Alfred è nascosto. Per dettare, tenga premuto il tasto e parli, poi rilasci. Oppure prema una volta per iniziare, una per inviare. Esc annulla.",
     notRead: "Impossibile leggere le scorciatoie della bolla",
     notActive: (label: string) => `La scorciatoia «${label}» non è attiva`,
     actions: {
-      pill: {
-        label: "Dettare ad Alfred",
-        description:
-          "Tenuta premuta: parli, poi rilasci per inviare. Pressione breve: il microfono si apre, una seconda pressione invia. Esc annulla.",
-      },
-      dictate: {
-        label: "Dettare ad Alfred, altro tasto",
-        description:
-          "Tenuta premuta: parli, poi rilasci per inviare. Pressione breve: il microfono si apre, una seconda pressione invia. Esc annulla.",
-      },
-      write: { label: "Scrivere ad Alfred", description: "La bolla si apre, pronta per la digitazione." },
-      live: {
-        label: "Parlare di continuo",
-        description: "La conversazione a voce inizia; una seconda pressione o Esc la termina.",
-      },
-      bar: {
-        label: "Vedere gli agenti",
-        description:
-          "Gli agenti si aprono accanto all’icona di Alfred, con quello che fanno. Una seconda pressione li chiude.",
-      },
-      meeting: {
-        label: "Rispondi in riunione",
-        description:
-          "Durante una riunione registrata da Alfred: individua la domanda posta e prepara una risposta breve. «Di’» la fa sentire nella riunione, con la sua voce e a suo nome. Una seconda pressione o Esc annulla.",
-      },
+      pill: "Dettare ad Alfred",
+      dictate: "Dettare, altro tasto",
+      write: "Scrivere ad Alfred",
+      live: "Parlare di continuo",
+      bar: "Vedere gli agenti",
+      meeting: "Rispondi in riunione",
     },
   },
   settings: {
     live: "Conversazione a voce",
     liveDescription:
       "Prema la scorciatoia «Parlare di continuo», o la scelga nel menu dell’icona: parli, Alfred risponde ad alta voce e poi riascolta. «È tutto», Esc o la scorciatoia terminano.",
-    liveSilence: "Fine di una frase",
-    liveSilenceDescription: "Il silenzio dopo il quale la tua frase va ad Alfred.",
-    liveIdle: "Arresto senza parole",
-    liveIdleDescription: "La conversazione finisce quando nessuno parla per questo tempo.",
-    liveBargeIn: "Interrompere Alfred parlando",
-    liveBargeInDescription:
-      "Solo con le cuffie: senza, il microfono sentirebbe Alfred. Altrimenti, «Ferma la voce» nella bolla.",
+    liveIdle: "Si ferma se nessuno parla",
+    liveBargeIn: "Interrompere Alfred parlando, con le cuffie",
     liveNotRead: "Non è stato possibile leggere le impostazioni della conversazione a voce",
-    liveSilences: {
-      "600": "0,6 secondi",
-      "800": "0,8 secondi",
-      "900": "0,9 secondi",
-      "1200": "1,2 secondi",
-      "1600": "1,6 secondi",
-    },
     liveIdles: {
-      "15": "15 secondi",
-      "30": "30 secondi",
-      "60": "1 minuto",
-      "120": "2 minuti",
+      "15": "15 s",
+      "30": "30 s",
+      "60": "1 min",
+      "120": "2 min",
       "0": "Mai",
     },
   },

@@ -7,8 +7,7 @@ import type { Commit, ResolvedPage, Snapshot } from "../../lib/types";
 import { AppShell } from "../../shell/AppShell";
 import { useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { pressRowAction, renderWithSocle as render, renderSections } from "../space/sections.test-helper";
-import { useNavigationSections } from "./NavigationSettings";
+import { renderWithSocle as render } from "../space/sections.test-helper";
 
 vi.hoisted(() => {
   window.matchMedia ??= ((query: string) => ({
@@ -134,18 +133,13 @@ describe("historique d’une page", () => {
     await waitFor(() => expect(useNotifications.getState().items[0]?.title).toBe("Version d’avant remise"));
   });
 
-  it("depuis l’écran Navigation, avec un état vide pour une page jamais modifiée", async () => {
+  it("une page jamais modifiée le dit", async () => {
     const user = userEvent.setup();
-    renderSections(useNavigationSections, "Ordre du menu");
-    await pressRowAction(user, "Notes", "Historique de la page Notes");
+    useShell.setState({ activeTab: { "suivi/principal": "suivi/notes" } });
+    render(<AppShell agent={<p>Agent</p>} settingsTabs={[]} />);
+    await user.click(screen.getByRole("button", { name: "Plus d'actions" }));
+    await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: /Historique/ }));
     const empty = await screen.findByRole("dialog", { name: "Historique de « Notes »" });
     await within(empty).findByText("Aucune version enregistrée pour cette page");
-    await user.click(within(empty).getByRole("button", { name: "Fermer" }));
-
-    await pressRowAction(user, "Tâches", "Historique de la page Tâches");
-    await undoInDialog(
-      await screen.findByRole("dialog", { name: "Historique de « Tâches »" }),
-      "Tour d’agent : colonne échéance",
-    );
   });
 });

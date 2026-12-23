@@ -208,13 +208,12 @@ async fn use_model(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
             known(&shape, &model)?;
             let mut config = serde_json::to_value(crate::voice::load_config(state)?)?;
             config["ttsBackend"] = json!(model);
-            // Une voix d’Alfred demandée le reste jusqu’à son téléchargement, même sans carte graphique.
-            write_wanted(state, capability, (model == "qwen").then_some("qwen"))?;
             voice(state, "voice.settings.set", json!({ "config": config })).await?;
         }
         Capability::Transcription if model == "file" => {
             let path: String = opt_arg(args, "path")?.ok_or_else(|| AppError::new("Indiquez le fichier du modèle."))?;
-            let mut config = serde_json::to_value(crate::voice::load_config(state)?)?;
+            // La voix lue est celle qui sert : la rendre telle quelle ne choisit pas la voix d’Alfred à la place de l’utilisateur.
+            let mut config = voice(state, "voice.settings.get", json!({})).await?;
             config["whisperLevel"] = Value::Null;
             config["whisperModel"] = json!(path.trim());
             voice(state, "voice.settings.set", json!({ "config": config })).await?;

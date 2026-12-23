@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Accordion, Badge, Button, Link, PageSection, Select, Separator } from "socle-ui";
 import { ALL_PROVIDERS, checkHarnesses, type Probe, useHarnesses } from "../../features/agent/harness/installed";
 import { PROVIDER_LABEL, type Provider } from "../../features/agent/harness/types";
-import { CUSTOM, useAppearance } from "../../features/space/AppearanceSettings";
+import { changeAccent, useAppearance } from "../../features/space/AppearanceSettings";
 import { describeSource, useModelSource } from "../../features/space/ModelSourceSection";
 import { useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
@@ -118,10 +118,10 @@ function AppearanceBlock() {
             label={t.appearance.accent}
             width="md"
             value={appearance.accent}
-            options={appearance.accentOptions.filter((option) => option.id !== CUSTOM)}
+            options={appearance.accentOptions}
             onChange={(id) =>
               id &&
-              void appearance.changeAccent(id).catch((failure) =>
+              void changeAccent(id).catch((failure) =>
                 notify({
                   title: t.welcome.accentNotChanged,
                   description: errorMessage(failure),

@@ -1,33 +1,24 @@
 import type { navigationSettings as reference } from "../fr/navigationSettings";
 
 /** Libellés de la rubrique `navigationSettings` en espagnol. Mêmes clés et arguments que `../fr/navigationSettings.ts`. */
-const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
 export const navigationSettings: typeof reference = {
   moduleDisabled: (name: string) => `Módulo ${name} desactivado`,
-  hidden: "Oculta",
-  readOnly: "Solo lectura",
   openModule: (name: string) => `Abrir la ficha del módulo ${name}`,
-  show: (subject: string) => `Volver a mostrar ${subject}`,
-  hide: (subject: string) => `Ocultar ${subject}`,
-  moveUp: (subject: string) => `Subir ${subject}`,
-  moveDown: (subject: string) => `Bajar ${subject}`,
-  rename: (subject: string) => `Cambiar el nombre de ${subject}`,
-  history: (subject: string) => `Historial de ${subject}`,
-  pageSubject: (title: string) => `la página ${title}`,
-  sectionSubject: (label: string) => `la sección ${label}`,
-  renameSectionTitle: (label: string) => `Cambiar el nombre de la sección «${label}»`,
-  renamePageTitle: (label: string) => `Cambiar el nombre de la página «${label}»`,
-  renameSubmit: "Cambiar el nombre",
-  name: "Nombre",
-  tabCount: (count: number) => `${count} ${plural(count, "pestaña", "pestañas")}`,
-  sectionsTitle: "Secciones del menú",
-  sectionsDescription:
-    "El orden y el nombre de las secciones del menú de la izquierda. Las páginas se activan desde la ficha de su módulo (Módulos).",
-  sectionsEmpty: "Ninguna sección. Pida al agente que cree una página.",
   tabsTitle: (label: string) => `Pestañas de «${label}»`,
-  settingsPagesTitle: "Páginas de Ajustes",
-  settingsPagesEmpty: "Ninguna página.",
+  show: (name: string) => `Devolver ${name} al menú`,
+  hide: (name: string) => `Ocultar ${name}`,
+  nameOf: (name: string) => `Nombre de ${name}`,
+  iconOf: (name: string) => `Cambiar el icono de ${name}`,
+  openTabs: (name: string) => `Ver las pestañas de ${name}`,
+  closeTabs: (name: string) => `Plegar las pestañas de ${name}`,
+  shownTitle: "En el menú",
+  hiddenTitle: "Ocultas",
+  nothingHidden: "No hay nada oculto.",
+  allHidden: "Todas sus páginas están ocultas.",
+  empty: "El menú se llena con sus módulos",
+  chooseModule: "Elegir un módulo",
+  inSettings: "En Ajustes",
   pageHistory: {
     change: "Cambio",
     date: "Fecha",

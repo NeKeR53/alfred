@@ -1,12 +1,11 @@
 /**
  * Micro de réunion (AP-13, `src-tauri/src/voice/meeting_mic.rs`) : Alfred envoie le vrai micro dans un micro virtuel
  * (BlackHole sous macOS, VB-Cable sous Windows), choisi comme micro dans l’app de réunion ; il y ajoute sa voix quand
- * il répond en réunion. Section de Réglages › Voix : état détecté, interrupteur, encart d’installation ou de panne.
- * La dernière valeur connue s’affiche d’abord ; le cœur pousse chaque changement (`voice:meetingMic`).
+ * il répond en réunion. L’état se lit et se règle dans Réglages › Voix › En réunion (`MeetingTab.tsx`). La dernière
+ * valeur connue s’affiche d’abord ; le cœur pousse chaque changement (`voice:meetingMic`).
  */
 import { useEffect, useState } from "react";
-import { Alert, type SettingsSection } from "socle-ui";
-import { messages, useT } from "../../i18n";
+import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { invoke, notifySystem, onNativeEvent } from "../../lib/native";
 import { useLastKnown } from "../../shell/lastKnown";
@@ -19,15 +18,19 @@ export type MeetingMicStatus =
   | { state: "failed"; device: string | null; error: string };
 
 export interface MeetingMic {
+  /** Le micro de l’utilisateur part dans le micro virtuel. */
   enabled: boolean;
   status: MeetingMicStatus;
+  /** La voix d’Alfred part dans le micro virtuel ; `device` : celui qui a été trouvé. */
+  alfred: { enabled: boolean; device: string | null };
   platform: "macos" | "windows" | "other";
 }
 
 export const MEETING_MIC_EVENT = "voice:meetingMic";
 
 export const readMeetingMic = () => invoke<MeetingMic>("voice.meetingMic.state");
-export const saveMeetingMic = (enabled: boolean) => invoke<MeetingMic>("voice.meetingMic.set", { enabled });
+export type MeetingMicPatch = { mic?: boolean; alfred?: boolean };
+export const saveMeetingMic = (patch: MeetingMicPatch) => invoke<MeetingMic>("voice.meetingMic.set", patch);
 
 export interface MeetingMicChange {
   status: MeetingMicStatus;
@@ -68,10 +71,8 @@ export function watchMeetingMic(): () => void {
   });
 }
 
-/** Section « Micro de réunion » ; elle ne dépend pas du reste de la voix et s’affiche seule. */
-export function useMeetingMicSection(): SettingsSection {
-  const t = useT();
-  const m = t.voice.meetingMic;
+/** L’état, lu à l’ouverture de l’onglet ; la dernière valeur connue reste affichée pendant la relecture. */
+export function useMeetingMic() {
   const [mic, setMic] = useLastKnown<MeetingMic | undefined>("reglages/micro-reunion", undefined);
   const [error, setError] = useState<string>();
 
@@ -90,53 +91,10 @@ export function useMeetingMicSection(): SettingsSection {
     return onMeetingMic(({ status }) => setMic((current) => (current ? { ...current, status } : current)));
   }, []);
 
-  const status = mic?.status;
-  const install =
-    mic?.platform === "windows" ? m.installWindows : mic?.platform === "macos" ? m.installMac : m.installOther;
-  const content = error ? (
-    <Alert tone="danger" title={m.notRead} action={{ label: t.common.retry, onPress: () => void load() }}>
-      {error}
-    </Alert>
-  ) : status?.state === "missing" ? (
-    <Alert tone="info" title={m.missingTitle}>
-      {install}
-    </Alert>
-  ) : status?.state === "failed" ? (
-    <Alert tone="danger" title={m.lostTitle}>
-      {`${status.error} ${m.lostHelp}`}
-    </Alert>
-  ) : status?.state === "active" ? (
-    <Alert tone="success" title={m.activeTitle}>
-      {m.active(status.input, status.device)}
-    </Alert>
-  ) : status?.state === "off" && status.device ? (
-    <Alert tone="info">{m.found(status.device)}</Alert>
-  ) : undefined;
-
-  return {
-    id: "meetingMic",
-    title: m.title,
-    description: m.description,
-    settings: [
-      {
-        id: "meeting-mic-device",
-        type: "item",
-        label: m.device,
-        description: status === undefined ? m.unknown : status.state === "missing" ? m.none : (status.device ?? m.none),
-      },
-      {
-        id: "meeting-mic-enabled",
-        type: "switch",
-        label: m.enable,
-        description: m.enableDescription,
-        value: mic?.enabled ?? false,
-        // Sans micro virtuel, rien à allumer : l’encart dit comment l’installer.
-        isDisabled: !mic || (status?.state === "missing" && !mic.enabled),
-        onChange: async (enabled: boolean) => {
-          setMic(await saveMeetingMic(enabled));
-        },
-      },
-    ],
-    ...(content ? { content } : {}),
+  /** Rejette si le cœur refuse : l’interrupteur revient à sa valeur. */
+  const save = async (patch: MeetingMicPatch) => {
+    setMic(await saveMeetingMic(patch));
   };
+
+  return { mic, error, reload: load, save };
 }

@@ -323,3 +323,47 @@ fn bench_start_examples() {
         println!("  essai : {}", evaluate(&mut laya, &question, &head, calibration.as_ref(), &test, true));
     }
 }
+
+/// Les gestes de la voix (`gestes.rs`) avec le vrai modèle : appris sur les exemples de départ, mesurés sur le jeu de
+/// vérification. Aucun accord sur une phrase piège, et la plupart des gestes se font sans agent. À la main (`--ignored`).
+#[test]
+#[ignore]
+fn laya_reads_the_gestures() {
+    let env = |name: &str| std::path::PathBuf::from(std::env::var(name).unwrap_or_else(|_| panic!("{name} manque")));
+    let mut laya = model::Laya::load(&env("ALFRED_LAYA_GGUF"), &env("ALFRED_LAYA_ENGINE"), std::env::var("ALFRED_LAYA_CPU").is_ok()).unwrap();
+    let asked = gestes::definition().asked();
+    let labels = asked.labels.clone();
+    let mut read = |text: &str| laya.read(text, &asked.question()).unwrap();
+    let starts = gestes::starts();
+    let x: Vec<Vec<f32>> = starts.iter().map(|example| read(&example.text).features).collect();
+    let y: Vec<usize> = starts.iter().map(|example| labels.iter().position(|label| *label == example.label).unwrap()).collect();
+    let (fitted, held) = calibrate::split(&y);
+    let pick = |rows: &[usize]| (rows.iter().map(|i| x[*i].clone()).collect::<Vec<_>>(), rows.iter().map(|i| y[*i]).collect::<Vec<_>>());
+    let (fx, fy) = pick(&fitted);
+    let head = head::Head::fit(&labels, &fx, &fy, &vec![0.3; fy.len()]).unwrap();
+    let rows: Vec<(Vec<f64>, usize)> = held.iter().map(|i| (head.predict(&x[*i]).unwrap(), y[*i])).collect();
+    let calibration = calibrate::calibrate(&labels, &rows);
+    let known = crate::pill::consent::vocabulary(starts.iter().filter(|example| example.label == "accord").map(|example| example.text.as_str()));
+    let test: Value = serde_json::from_str(include_str!("essai_gestes.json")).unwrap();
+    let (mut done, mut wanted, mut wrong) = (0, 0, Vec::new());
+    for (expected, texts) in test["verification"].as_object().unwrap() {
+        for text in texts.as_array().unwrap().iter().filter_map(Value::as_str) {
+            if crate::pill::consent::agrees(text) || crate::pill::consent::refuses(text) {
+                continue;
+            }
+            let answer = calibrate::route(head.predict(&read(text).features).unwrap(), None, None, calibration.as_ref());
+            let gesture = gestes::confident(&labels[answer.choice], answer.confidence);
+            let gesture = gesture.filter(|gesture| *gesture != gestes::Gesture::Agree || crate::pill::consent::may_agree(text, &known, "Envoyer"));
+            let gesture = gesture.map_or("autre", gestes::Gesture::id);
+            let traps = expected == "pieges";
+            wanted += usize::from(!traps && expected != "autre");
+            done += usize::from(gesture == expected && expected != "autre");
+            if if traps { gesture == "accord" } else { gesture != "autre" && gesture != expected } {
+                wrong.push(format!("{text} : {gesture} au lieu de {expected}"));
+            }
+        }
+    }
+    eprintln!("{done} gestes faits sur {wanted}, faux : {wrong:?}");
+    assert!(!wrong.iter().any(|line| line.contains(": accord")), "{wrong:?}");
+    assert!(done * 10 >= wanted * 7, "{done} sur {wanted}");
+}

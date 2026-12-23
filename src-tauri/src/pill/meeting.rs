@@ -518,10 +518,10 @@ impl Io for AlfredIo {
         Err(AppError::new(match crate::voice::meeting_mic::voice() {
             Voice::Ready(device) => return Ok(device),
             Voice::Missing => crate::i18n::tr(
-                "Aucun micro de réunion : installez BlackHole (macOS) ou VB-Cable (Windows), puis choisissez-le dans Réglages › Voix › Micro de réunion.",
+                "Aucun micro de réunion : installez BlackHole (macOS) ou VB-Cable (Windows), puis choisissez-le dans Réglages › Voix › En réunion.",
             ),
             Voice::Off => crate::i18n::tr(
-                "Le micro de réunion est éteint : allumez-le dans Réglages › Voix › Micro de réunion, puis choisissez-le comme micro dans l’app de réunion.",
+                "Le micro de réunion est éteint : allumez-le dans Réglages › Voix › En réunion, puis choisissez-le comme micro dans l’app de réunion.",
             ),
         }))
     }

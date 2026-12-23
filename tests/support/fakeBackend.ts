@@ -158,9 +158,15 @@ export class FakeBackend {
   liveActive = false;
   liveHang = false;
   /** Micro de réunion (AP-13, `voice/meeting_mic.rs`) ; `meetingMicHang` laisse sa lecture sans réponse. */
-  meetingMic: { enabled: boolean; status: Record<string, unknown>; platform: string } = {
+  meetingMic: {
+    enabled: boolean;
+    status: Record<string, unknown>;
+    alfred: { enabled: boolean; device: string | null };
+    platform: string;
+  } = {
     enabled: false,
     status: { state: "missing" },
+    alfred: { enabled: false, device: null },
     platform: "macos",
   };
   meetingMicHang = false;
@@ -1115,11 +1121,14 @@ export class FakeBackend {
       this.meetingMicHang ? new Promise(() => undefined) : clone(this.meetingMic as unknown as Json),
     "voice.meetingMic.set": (args) => {
       if (this.meetingMicHang) return new Promise(() => undefined);
-      const enabled = Boolean((args as { enabled: boolean }).enabled);
+      const patch = args as { enabled?: boolean; mic?: boolean; alfred?: boolean };
+      const enabled = patch.mic ?? patch.enabled ?? this.meetingMic.enabled;
+      const speaks = patch.alfred ?? patch.enabled ?? this.meetingMic.alfred.enabled;
       const device = "BlackHole 2ch";
       this.meetingMic = {
         ...this.meetingMic,
         enabled,
+        alfred: { enabled: speaks, device },
         status: enabled ? { state: "active", device, input: "Micro MacBook Pro" } : { state: "off", device },
       };
       return clone(this.meetingMic as unknown as Json);

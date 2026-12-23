@@ -69,61 +69,31 @@ export const pill = {
     stopFailed: "The activity could not be stopped.",
   },
   shortcuts: {
-    title: "Bubble and voice",
-    description: "Anywhere on the computer, even when Alfred is hidden. Click a shortcut, then press the keys.",
+    title: "Anywhere on the computer",
+    hint: "Even when Alfred is hidden. To dictate, hold the key and speak, then release. Or press once to start, once to send. Esc cancels.",
     notRead: "The bubble shortcuts could not be read",
     notActive: (label: string) => `The “${label}” shortcut is not active`,
     actions: {
-      pill: {
-        label: "Dictate to Alfred",
-        description:
-          "Hold: speak, then release to send. Short press: the microphone opens, a second press sends. Esc cancels.",
-      },
-      dictate: {
-        label: "Dictate to Alfred, other key",
-        description:
-          "Hold: speak, then release to send. Short press: the microphone opens, a second press sends. Esc cancels.",
-      },
-      write: { label: "Write to Alfred", description: "The bubble opens, ready for typing." },
-      live: {
-        label: "Talk continuously",
-        description: "The voice conversation starts; a second press or Esc ends it.",
-      },
-      bar: {
-        label: "See the agents",
-        description: "The agents open beside Alfred’s icon, with what they are doing. A second press closes them.",
-      },
-      meeting: {
-        label: "Answer in a meeting",
-        description:
-          "During a meeting recorded by Alfred: he finds the question asked and prepares a short answer. “Say it” plays it in the meeting, in his voice and in his own name. A second press or Esc cancels.",
-      },
+      pill: "Dictate to Alfred",
+      dictate: "Dictate, other key",
+      write: "Write to Alfred",
+      live: "Talk continuously",
+      bar: "See the agents",
+      meeting: "Answer in a meeting",
     },
   },
   settings: {
     live: "Voice conversation",
     liveDescription:
       "Press the “Talk continuously” shortcut, or choose it in the icon menu: speak, Alfred answers aloud then listens again. “That’s all”, Esc or the shortcut end it.",
-    liveSilence: "End of a sentence",
-    liveSilenceDescription: "The silence after which your sentence goes to Alfred.",
-    liveIdle: "Stop without speech",
-    liveIdleDescription: "The conversation ends when nobody speaks for this long.",
-    liveBargeIn: "Interrupt Alfred by speaking",
-    liveBargeInDescription:
-      "With headphones only: without them, the microphone would hear Alfred. Otherwise, “Stop the voice” in the bubble.",
+    liveIdle: "It stops if nobody speaks",
+    liveBargeIn: "Interrupt Alfred by speaking, with headphones",
     liveNotRead: "The voice conversation settings could not be read",
-    liveSilences: {
-      "600": "0.6 second",
-      "800": "0.8 second",
-      "900": "0.9 second",
-      "1200": "1.2 seconds",
-      "1600": "1.6 seconds",
-    },
     liveIdles: {
-      "15": "15 seconds",
-      "30": "30 seconds",
-      "60": "1 minute",
-      "120": "2 minutes",
+      "15": "15 s",
+      "30": "30 s",
+      "60": "1 min",
+      "120": "2 min",
       "0": "Never",
     },
   },

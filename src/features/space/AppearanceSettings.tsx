@@ -1,45 +1,44 @@
 /**
- * Rubrique « Apparence » des Réglages : la langue, le mode clair ou sombre, le thème, la densité, la couleur d’accent
- * et la taille du texte ; puis les thèmes de l’utilisateur (créer, modifier, dupliquer, importer, exporter,
- * supprimer). La langue, la taille du texte et le thème valent pour toute l’app (`shell/appearance.ts`) ; l’accent
- * est celui de l’espace de travail ouvert, et passe avant celui du thème.
+ * Rubrique « Apparence » des Réglages : le mode clair ou sombre et les thèmes en images, la couleur d’accent, la taille
+ * du texte, l’écart des lignes et la langue. Tout vient de la mémoire : aucune lecture n’est attendue. Les thèmes de
+ * l’utilisateur se créent, se reçoivent, s’envoient et se suppriment dans l’éditeur de thème. L’accent est celui de
+ * l’espace ouvert, et passe avant celui du thème ; le reste vaut pour toute l’app (`shell/appearance.ts`).
  */
-import { Copy, Download, FolderOpen, Pencil, Plus, Upload } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { MonitorCog, Moon, Pencil, Rows3, Rows4, Sun } from "lucide-react";
+import { lazy, type ReactNode, Suspense, useRef, useState } from "react";
 import {
   Alert,
   accentIssues,
-  Button,
   ColorPicker,
   type ColorScheme,
   isSocleLocale,
-  Modal,
+  List,
   parseTheme,
   type SettingsSection,
-  Slider,
   SOCLE_LOCALES,
   SOCLE_THEMES,
-  type SocleMessages,
   type SocleTheme,
+  Stack,
   serializeTheme,
   socleMessages,
   TEXT_SCALE,
+  Text,
+  ThemePreview,
   themeDisplayName,
   useSocle,
 } from "socle-ui";
 import { type AlfredMessages, messages, useT } from "../../i18n";
+import { formatNumber } from "../../i18n/format";
 import { errorMessage } from "../../lib/errors";
 import { invoke, pickFiles, pickSaveFile } from "../../lib/native";
 import { SECTION_COLORS, type SectionColor } from "../../lib/types";
 import { accentColor } from "../../runtime/accent";
-import { BASE_THEME, type UserTheme, useAppearanceStore } from "../../shell/appearance";
+import { BASE_THEME, useAppearanceStore } from "../../shell/appearance";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 
 // L’éditeur de thème n’est chargé qu’à l’ouverture de sa fenêtre (AGENTS.md, « Montage »).
 const ThemeEditorModal = lazy(() => import("./ThemeEditorModal").then((m) => ({ default: m.ThemeEditorModal })));
-
-const icon = (Icon: typeof Plus) => <Icon size={16} aria-hidden="true" />;
 
 /** Nom d’accent d’Alfred (`teal`…) ou couleur libre (`#2a78d6`). */
 const isHex = (value: string | null | undefined): value is string => Boolean(value && /^#[0-9a-f]{6}$/i.test(value));
@@ -67,6 +66,9 @@ function slug(label: string): string {
   );
 }
 
+/** Pastilles de l’accent : les huit d’Alfred, sous leur couleur. */
+const ACCENTS = SECTION_COLORS.map((name) => ({ name, value: accentColor(name) ?? "" }));
+
 /**
  * Mode clair ou sombre, densité et couleur d’accent ; repris par l’accueil. Alfred garde le mode (`appearance.theme`,
  * transmis aux pages des modules) et Socle le reçoit aussi ; la densité est un choix de Socle, mémorisé par lui.
@@ -86,130 +88,96 @@ export function useAppearance() {
     socle.setColorScheme(chosen);
   };
 
-  /** Un échec rejette la promesse : la ligne de réglage reprend l’ancienne valeur et le signale (D-204). */
-  const changeAccent = async (next: string) => {
-    const accent = next === "default" ? null : next;
-    await invoke("space.updateLayout", {
-      accent,
-      message: accent ? `Couleur d’accent : ${accentLabel(messages(), accent)}` : "Couleur d’accent par défaut",
-    });
-    await useShell.getState().refresh();
-  };
-
   const accent = snapshot?.accent ?? "default";
   return {
     scheme,
     changeScheme,
     schemeOptions: [
-      { id: "system", label: t.appearance.modeSystem },
       { id: "light", label: t.appearance.modeLight },
       { id: "dark", label: t.appearance.modeDark },
+      { id: "system", label: t.appearance.modeSystem },
     ],
     density: socle.density,
     changeDensity: (next: string) => socle.setDensity(next === "web" ? "web" : "desktop"),
-    densityOptions: [
-      { id: "desktop", label: t.appearance.densityCompact },
-      { id: "web", label: t.appearance.densityComfortable },
-    ],
-    accent: isHex(accent) ? CUSTOM : accent,
-    customAccent: isHex(accent) ? accent : null,
-    changeAccent,
+    accent,
     accentOptions: [
       { id: "default", label: t.appearance.accentDefault },
       ...SECTION_COLORS.map((color) => ({ id: color, label: t.appearance.accentColors[color] })),
-      { id: CUSTOM, label: isHex(accent) ? t.appearance.accentCustomValue(accent) : t.appearance.accentCustom },
+      ...(isHex(accent) ? [{ id: accent, label: t.appearance.accentCustomValue(accent) }] : []),
     ],
     hasSpace: Boolean(snapshot),
   };
 }
 
-/** Choix « Personnalisée… » de la couleur d’accent : il ouvre le nuancier. */
-export const CUSTOM = "custom";
-
-/** Fenêtre de la couleur d’accent libre : nuancier des huit accents et code hexadécimal, refusée si illisible. */
-function CustomAccentModal({
-  initial,
-  onClose,
-  onApply,
-}: {
-  initial: string | null;
-  onClose: () => void;
-  onApply: (hex: string) => Promise<void>;
-}) {
-  const t = useT();
-  const { locale } = useSocle();
-  const [value, setValue] = useState(initial ?? accentColor("blue") ?? "");
-  const [busy, setBusy] = useState(false);
-  const issues = isHex(value) ? accentIssues(value, socleMessages(locale)) : [];
-  const colors = SECTION_COLORS.map((color) => ({
-    value: accentColor(color) ?? "",
-    name: t.appearance.accentColors[color],
-  }));
-  const apply = async () => {
-    setBusy(true);
-    try {
-      await onApply(value.toLowerCase());
-      onClose();
-    } catch (failure) {
-      notify({ title: t.appearance.accentNotChanged, description: errorMessage(failure), tone: "error" });
-    }
-    setBusy(false);
-  };
-  return (
-    <Modal
-      isOpen
-      onOpenChange={(open) => (open ? undefined : onClose())}
-      title={t.appearance.customTitle}
-      description={t.appearance.customDescription}
-      isBusy={busy}
-      footer={
-        <>
-          <Button variant="secondary" onPress={onClose}>
-            {t.common.cancel}
-          </Button>
-          <Button
-            variant="primary"
-            isPending={busy}
-            isDisabled={!isHex(value) || issues.length > 0}
-            onPress={() => void apply()}
-          >
-            {t.common.apply}
-          </Button>
-        </>
-      }
-    >
-      <ColorPicker label={t.appearance.customPicker} colors={colors} value={value} onChange={setValue} allowsCustom />
-      {issues.length ? (
-        <Alert announce tone="warning" title={t.appearance.customRefused}>
-          {issues.join(" ")}
-        </Alert>
-      ) : null}
-    </Modal>
-  );
+/** Écrit l’accent de l’espace ouvert (`default` : celui du thème). Un échec rejette la promesse. */
+export async function changeAccent(next: string): Promise<void> {
+  const accent = next === "default" ? null : next;
+  await invoke("space.updateLayout", {
+    accent,
+    message: accent ? `Couleur d’accent : ${accentLabel(messages(), accent)}` : "Couleur d’accent par défaut",
+  });
+  await useShell.getState().refresh();
 }
 
-/** Taille du texte : appliquée au relâché du curseur et à chaque touche, pas pendant le glissé. */
-function TextScaleSlider() {
+/** Pastilles d’accent. Une couleur libre trop peu contrastée est refusée, avec sa raison. */
+function AccentRow({ accent, isDisabled }: { accent: string; isDisabled: boolean }) {
   const t = useT();
-  const textScale = useAppearanceStore((state) => state.textScale);
-  const setTextScale = useAppearanceStore((state) => state.setTextScale);
-  const [shown, setShown] = useState<number>();
+  const { locale } = useSocle();
+  // Le choix se voit tout de suite ; l’accent de l’espace le remplace une fois écrit, ou refusé.
+  const [chosen, setChosen] = useState<string>();
+  const [refused, setRefused] = useState<string[]>([]);
+  /** La dernière couleur demandée pendant une écriture : une seule écriture à la fois, la dernière gagne. */
+  const wanted = useRef<string | undefined>(undefined);
+  const isWriting = useRef(false);
+
+  const write = async () => {
+    isWriting.current = true;
+    while (wanted.current !== undefined) {
+      const next = wanted.current;
+      wanted.current = undefined;
+      await changeAccent(next).catch((failure: unknown) =>
+        notify({ title: t.appearance.accentNotChanged, description: errorMessage(failure), tone: "error" }),
+      );
+    }
+    isWriting.current = false;
+    setChosen(undefined);
+  };
+  const choose = (next: string) => {
+    const issues = isHex(next) ? accentIssues(next, socleMessages(locale)) : [];
+    setRefused(issues);
+    if (issues.length) return;
+    setChosen(next);
+    wanted.current = next;
+    if (!isWriting.current) void write();
+  };
+
+  const shown = chosen ?? accent;
   return (
-    <Slider
-      label={t.appearance.textScale}
-      hideLabel
-      minValue={TEXT_SCALE.min}
-      maxValue={TEXT_SCALE.max}
-      step={TEXT_SCALE.step}
-      showSteps
-      formatOptions={{ style: "percent", maximumFractionDigits: 0 }}
-      value={shown ?? textScale}
-      onChange={(value) => setShown(typeof value === "number" ? value : value[0])}
-      onChangeEnd={(value) => {
-        setShown(undefined);
-        void setTextScale(typeof value === "number" ? value : value[0]);
-      }}
-    />
+    <Stack gap={12}>
+      <ColorPicker
+        label={t.appearance.accent}
+        hideLabel
+        size="lg"
+        colors={ACCENTS.map(({ name, value }) => ({ value, name: t.appearance.accentColors[name] }))}
+        value={accentColor(shown)}
+        onChange={(hex) => {
+          const known = ACCENTS.find(({ value }) => value === hex);
+          choose(known?.name ?? hex);
+        }}
+        defaultOption={{
+          label: t.appearance.theme,
+          isSelected: shown === "default",
+          onSelect: () => choose("default"),
+        }}
+        allowsCustom="swatch"
+        isDisabled={isDisabled}
+      />
+      {refused.length ? (
+        <Alert announce tone="warning" title={t.appearance.customRefused} onDismiss={() => setRefused([])}>
+          {refused.join(" ")}
+        </Alert>
+      ) : null}
+    </Stack>
   );
 }
 
@@ -244,231 +212,113 @@ export async function exportTheme(theme: SocleTheme): Promise<void> {
   }
 }
 
-function themeRow(
-  t: AlfredMessages,
-  names: Pick<SocleMessages, "themePresetNames">,
-  entry: UserTheme,
-  active: string,
-  actions: { use: (name: string) => void; edit: (theme: SocleTheme) => void; remove: (theme: SocleTheme) => void },
-) {
-  const theme = entry.theme;
-  if (!theme) {
-    return {
-      id: `file:${entry.file}`,
-      type: "item" as const,
-      label: entry.file,
-      description: entry.issues.join(" "),
-      tags: [{ label: t.appearance.unreadable, tone: "danger" as const }],
-    };
-  }
-  const label = themeDisplayName(theme, names);
-  // Un seul état, dans la colonne d’état ; les valeurs ignorées se lisent aussi dans la description.
-  const tags =
-    theme.name === active
-      ? [{ label: t.appearance.inUse, tone: "success" as const }]
-      : entry.issues.length
-        ? [{ label: t.appearance.ignoredValues(entry.issues.length), tone: "warning" as const }]
-        : [];
-  return {
-    id: `theme:${theme.name}`,
-    type: "item" as const,
-    label,
-    description: entry.issues.length ? entry.issues.join(" ") : entry.file,
-    tags,
-    actions: [
-      {
-        id: "use",
-        label: t.appearance.use,
-        isHidden: theme.name === active,
-        onPress: () => actions.use(theme.name),
-      },
-      { id: "edit", label: t.appearance.edit, icon: icon(Pencil), onPress: () => actions.edit(theme) },
-      {
-        id: "duplicate",
-        label: t.appearance.duplicate,
-        icon: icon(Copy),
-        onPress: () => actions.edit(themeCopy(theme, t.appearance.copyOf(label))),
-      },
-      { id: "export", label: t.appearance.export, icon: icon(Download), onPress: () => exportTheme(theme) },
-      {
-        id: "delete",
-        label: t.appearance.delete,
-        danger: true,
-        confirm: {
-          title: t.appearance.deleteTitle(label),
-          message: t.appearance.deleteMessage,
-          confirmLabel: t.appearance.delete,
-        },
-        onPress: () => actions.remove(theme),
-      },
-    ],
-  };
-}
-
-/** Section de la fenêtre d’un thème ouvert : elle suit la rubrique « Thèmes personnels ». */
+/** Section de la fenêtre d’un thème ouvert, à la fin de la rubrique. */
 export const THEME_WINDOW = "theme-window";
 
-/** Rubrique « Apparence » : langue, mode, thème, densité, accent ; taille du texte ; thèmes de l’utilisateur. */
+const percent = (value: number) => formatNumber(value, { style: "percent", maximumFractionDigits: 0 });
+
+const SCHEME_ICONS: Record<string, ReactNode> = {
+  light: <Sun aria-hidden="true" />,
+  dark: <Moon aria-hidden="true" />,
+  system: <MonitorCog aria-hidden="true" />,
+};
+
+/** Lignes d’exemple : elles montrent la taille du texte et l’écart des lignes. */
+const SAMPLE = [
+  { id: "1", title: "Claire Fournier", amount: 41_500 },
+  { id: "2", title: "Atelier Vega", amount: 18_900 },
+  { id: "3", title: "Nora Petit", amount: 27_300 },
+];
+
+/** Rubrique « Apparence » : mode, thème, accent, taille du texte, lignes, langue. */
 export function useAppearanceSections(): SettingsSection[] {
   const t = useT();
   const appearance = useAppearance();
+  const dark = useShell((state) => state.theme) === "dark";
   const locale = useAppearanceStore((state) => state.locale);
   const setLocale = useAppearanceStore((state) => state.setLocale);
+  const textScale = useAppearanceStore((state) => state.textScale);
+  const setTextScale = useAppearanceStore((state) => state.setTextScale);
   const themeName = useAppearanceStore((state) => state.themeName);
+  const active = useAppearanceStore((state) => state.theme);
   const setThemeName = useAppearanceStore((state) => state.setThemeName);
   const userThemes = useAppearanceStore((state) => state.userThemes);
   const themesError = useAppearanceStore((state) => state.themesError);
-  const themesFolder = useAppearanceStore((state) => state.themesFolder);
   const reloadThemes = useAppearanceStore((state) => state.reloadThemes);
-  const deleteTheme = useAppearanceStore((state) => state.deleteTheme);
   const [editing, setEditing] = useState<Editing | null>(null);
-  const [customAccent, setCustomAccent] = useState(false);
   const names = socleMessages(locale);
 
-  const valid = (userThemes ?? []).flatMap((entry) => (entry.theme ? [entry.theme] : []));
-  const known =
-    SOCLE_THEMES.some((theme) => theme.name === themeName) || valid.some((theme) => theme.name === themeName);
-  const edit = (theme: SocleTheme, issues: string[] = []) =>
-    setEditing({
-      theme,
-      original: valid.some((candidate) => candidate.name === theme.name) ? theme.name : null,
-      issues,
-    });
-  const remove = async (theme: SocleTheme) => {
-    try {
-      await deleteTheme(theme.name);
-      notify({ title: t.appearance.deleted, description: themeDisplayName(theme, names), tone: "success" });
-    } catch (failure) {
-      notify({ title: t.appearance.notDeleted, description: errorMessage(failure), tone: "error" });
-      throw failure;
-    }
-  };
+  const ready = (name: string) => SOCLE_THEMES.some((theme) => theme.name === name);
+  // Dossier des thèmes pas encore lu : le thème actif, déjà connu, se montre quand même.
+  const own: { theme: SocleTheme; issues: string[] }[] = userThemes
+    ? userThemes.flatMap(({ theme, issues }) => (theme ? [{ theme, issues }] : []))
+    : active && !ready(active.name)
+      ? [{ theme: active, issues: [] }]
+      : [];
+  const faulty = (userThemes ?? []).filter((entry) => entry.issues.length);
+  const known = ready(themeName) || own.some(({ theme }) => theme.name === themeName);
   const startFrom = () => {
     const current =
-      valid.find((theme) => theme.name === themeName) ?? SOCLE_THEMES.find((theme) => theme.name === themeName);
-    edit(themeCopy(current ?? SOCLE_THEMES[0] ?? { name: BASE_THEME }, t.appearance.newThemeLabel));
+      own.find(({ theme }) => theme.name === themeName)?.theme ??
+      SOCLE_THEMES.find((theme) => theme.name === themeName);
+    const theme = themeCopy(current ?? SOCLE_THEMES[0] ?? { name: BASE_THEME }, t.appearance.newThemeLabel);
+    setEditing({ theme, original: null, issues: [] });
   };
-  const imported = async () => {
-    const result = await importTheme();
-    if (result) edit(result.theme, result.issues);
-  };
-
-  const themeOptions = [
-    {
-      title: t.appearance.readyThemes,
-      options: SOCLE_THEMES.map((theme) => ({ id: theme.name, label: themeDisplayName(theme, names) })),
-    },
-    ...(valid.length
-      ? [
-          {
-            title: t.appearance.yourThemes,
-            options: valid.map((theme) => ({ id: theme.name, label: themeDisplayName(theme, names) })),
-          },
-        ]
-      : []),
-  ];
+  const scheme = dark ? "dark" : "light";
+  const picture = (theme: SocleTheme) => ({
+    id: theme.name,
+    label: themeDisplayName(theme, names),
+    visual: <ThemePreview scheme={scheme} theme={theme} size="sm" />,
+  });
 
   return [
     {
       id: "appearance",
-      title: t.appearance.title,
-      hint: t.appearance.description,
       settings: [
         {
-          id: "language",
-          type: "select",
-          label: t.appearance.language,
-          description: t.appearance.languageDescription,
-          value: locale,
-          options: SOCLE_LOCALES.map((entry) => ({ id: entry.id, label: entry.label })),
-          onChange: (id: string) => (isSocleLocale(id) ? setLocale(id) : undefined),
-        },
-        {
           id: "theme",
-          type: "select",
+          type: "choice",
           label: t.appearance.mode,
-          description: t.appearance.modeDescription,
+          hideLabel: true,
+          display: "pictures",
+          columns: 3,
           value: appearance.scheme,
-          options: appearance.schemeOptions,
+          options: appearance.schemeOptions.map((option) => ({
+            ...option,
+            icon: SCHEME_ICONS[option.id],
+            visual: (
+              <ThemePreview
+                scheme={option.id === "system" ? "auto" : option.id === "dark" ? "dark" : "light"}
+                theme={active}
+                accent={accentColor(appearance.accent)}
+              />
+            ),
+          })),
           onChange: appearance.changeScheme,
         },
         {
           id: "socle-theme",
-          type: "select",
+          type: "choice",
           label: t.appearance.theme,
-          description: t.appearance.themeDescription,
+          hideLabel: true,
+          display: "pictures",
+          columns: 7,
           value: known ? themeName : BASE_THEME,
-          options: themeOptions,
-          onChange: (id: string) => setThemeName(id),
-        },
-        {
-          id: "density",
-          type: "select",
-          label: t.appearance.density,
-          description: t.appearance.densityDescription,
-          value: appearance.density,
-          options: appearance.densityOptions,
-          onChange: appearance.changeDensity,
-        },
-        {
-          id: "accent",
-          type: "select",
-          label: t.appearance.accent,
-          description: t.appearance.accentDescription,
-          value: appearance.accent,
-          options: appearance.accentOptions,
-          isDisabled: !appearance.hasSpace,
-          onChange: (id: string) => {
-            if (id !== CUSTOM) return appearance.changeAccent(id);
-            setCustomAccent(true);
-          },
+          options: [
+            ...SOCLE_THEMES.map(picture),
+            ...own.map(({ theme, issues }) => ({
+              ...picture(theme),
+              action: {
+                label: t.appearance.editorEdit(themeDisplayName(theme, names)),
+                icon: <Pencil aria-hidden="true" />,
+                onPress: () => setEditing({ theme, original: theme.name, issues }),
+              },
+            })),
+          ],
+          onChange: setThemeName,
+          create: { label: t.appearance.create, onPress: startFrom },
         },
       ],
-      content: customAccent ? (
-        <CustomAccentModal
-          initial={appearance.customAccent}
-          onClose={() => setCustomAccent(false)}
-          onApply={appearance.changeAccent}
-        />
-      ) : null,
-    },
-    {
-      id: "text-scale",
-      title: t.appearance.textScale,
-      hint: t.appearance.textScaleDescription,
-      content: <TextScaleSlider />,
-    },
-    {
-      id: "themes",
-      title: t.appearance.themesTitle,
-      statusColumn: true,
-      hint: themesFolder ? t.appearance.themesDescription(themesFolder) : t.appearance.themesDescriptionShort,
-      isLoading: userThemes === undefined && !themesError,
-      actions: [
-        { id: "create", label: t.appearance.createTheme, icon: icon(Plus), onPress: startFrom },
-        { id: "import", label: t.appearance.importTheme, icon: icon(Upload), onPress: imported },
-        {
-          id: "folder",
-          label: t.appearance.openFolder,
-          icon: icon(FolderOpen),
-          isHidden: !themesFolder,
-          onPress: async () => {
-            try {
-              await invoke("files.reveal", { path: themesFolder });
-            } catch (failure) {
-              notify({ title: t.appearance.folderNotShown, description: errorMessage(failure), tone: "error" });
-            }
-          },
-        },
-      ],
-      emptyMessage: userThemes && !themesError ? t.appearance.noThemes : undefined,
-      settings: (userThemes ?? []).map((entry) =>
-        themeRow(t, names, entry, themeName, {
-          use: (name) => void setThemeName(name),
-          edit: (theme) => edit(theme),
-          remove,
-        }),
-      ),
       content: themesError ? (
         <Alert
           announce
@@ -480,7 +330,102 @@ export function useAppearanceSections(): SettingsSection[] {
         </Alert>
       ) : undefined,
     },
-    // La fenêtre va dans sa propre section, à la fin : l’ouvrir ne change rien à la liste, ni à son état vide.
+    // Un fichier de thème illisible, ou lu en partie, se dit avec sa raison.
+    ...(faulty.length
+      ? [
+          {
+            id: "faulty-themes",
+            title: t.appearance.faultyThemes,
+            settings: faulty.map(({ file, theme, issues }) => ({
+              id: `file:${file}`,
+              type: "item" as const,
+              label: theme ? themeDisplayName(theme, names) : file,
+              description: issues.join(" "),
+              tags: [
+                theme
+                  ? { label: t.appearance.ignoredValues(issues.length), tone: "warning" as const }
+                  : { label: t.appearance.unreadable, tone: "danger" as const },
+              ],
+            })),
+          },
+        ]
+      : []),
+    {
+      id: "accent",
+      content: <AccentRow accent={appearance.accent} isDisabled={!appearance.hasSpace} />,
+    },
+    {
+      id: "text",
+      width: "half",
+      settings: [
+        {
+          id: "text-scale",
+          type: "slider",
+          label: t.appearance.textScale,
+          hideLabel: true,
+          value: textScale,
+          minValue: TEXT_SCALE.min,
+          maxValue: TEXT_SCALE.max,
+          step: TEXT_SCALE.step,
+          formatValue: percent,
+          start: (
+            <Text as="span" size="meta">
+              A
+            </Text>
+          ),
+          end: (
+            <Text as="span" size="title">
+              A
+            </Text>
+          ),
+          onChange: setTextScale,
+        },
+        {
+          id: "density",
+          type: "choice",
+          label: t.appearance.density,
+          hideLabel: true,
+          display: "segments",
+          value: appearance.density,
+          options: [
+            { id: "desktop", label: t.appearance.densityCompact, icon: <Rows4 size={16} aria-hidden="true" /> },
+            { id: "web", label: t.appearance.densityComfortable, icon: <Rows3 size={16} aria-hidden="true" /> },
+          ],
+          onChange: appearance.changeDensity,
+        },
+      ],
+    },
+    {
+      id: "sample",
+      width: "half",
+      content: (
+        <List
+          label={t.appearance.sample}
+          selectionMode="none"
+          items={SAMPLE.map(({ id, title, amount }) => ({
+            id,
+            title,
+            meta: formatNumber(amount, { style: "currency", currency: "EUR", maximumFractionDigits: 0 }),
+          }))}
+        />
+      ),
+    },
+    {
+      id: "locale",
+      settings: [
+        {
+          id: "language",
+          type: "choice",
+          label: t.appearance.language,
+          hideLabel: true,
+          display: "segments",
+          value: locale,
+          options: SOCLE_LOCALES.map((entry) => ({ id: entry.id, label: entry.label })),
+          onChange: (id: string) => (isSocleLocale(id) ? setLocale(id) : undefined),
+        },
+      ],
+    },
+    // La fenêtre va dans sa propre section, à la fin : l’ouvrir ne change rien aux autres.
     ...(editing
       ? [
           {

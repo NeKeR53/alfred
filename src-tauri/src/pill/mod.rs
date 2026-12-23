@@ -25,8 +25,9 @@
 //!   ce qui n’a pas été lu attend dans l’icône (`unread`), un clic le ressort.
 
 pub mod activities;
-mod consent;
+pub(crate) mod consent;
 mod face;
+mod gestures;
 pub mod icon;
 pub mod live;
 pub mod meeting;
@@ -50,7 +51,8 @@ use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::learned::pastille::By;
 use crate::state::AppState;
 use crate::voice::vad::{Endpointer, Endpointing, VadEvent};
-use questions::{Answer, Question, Spoken, SpokenPreview};
+use gestures::{Act, Heard};
+use questions::{Answer, Question};
 
 /// Ce que les fenêtres écoutent.
 pub const STATE_EVENT: &str = "pill:state";
@@ -799,7 +801,13 @@ impl Pill {
     }
 
     /// Des mots dits ou tapés : pour le contenu montré, la question affichée, ou la conversation « Pastille ».
+    #[cfg(test)]
     pub fn route(&mut self, text: &str) -> Effect {
+        self.route_heard(text, None)
+    }
+
+    /// `heard` : le geste que Laya a lu dans ces mots ([`gestures::understand`]). Les phrases exactes passent d’abord.
+    fn route_heard(&mut self, text: &str, heard: Option<&Heard>) -> Effect {
         let text = text.trim();
         if text.is_empty() {
             self.phase = Phase::Reply { text: crate::i18n::tr("Je n’ai rien entendu.") };
@@ -813,72 +821,15 @@ impl Pill {
             let (question, item) = (question.clone(), item.clone());
             return self.answer(&question, Answer::Change { item, text });
         }
-        if let Some((question_id, front)) = self.preview.clone() {
-            let browsed = self.question(&question_id).ok().and_then(|question| questions::interpret_browse(&text, question));
-            match browsed {
-                Some(SpokenPreview::Browse(to)) => {
-                    let moved = self.browse(&to);
-                    // Au bout, Alfred le dit ; rien ne boucle.
-                    self.phase = match to {
-                        questions::Browse::Next if !moved => Phase::Reply { text: crate::i18n::tr("C’était le dernier.") },
-                        questions::Browse::Previous if !moved => Phase::Reply { text: crate::i18n::tr("C’était le premier.") },
-                        _ => Phase::Closed,
-                    };
-                    return Effect::None;
-                }
-                Some(SpokenPreview::Close) => {
-                    self.close_preview();
-                    self.phase = Phase::Closed;
-                    return Effect::None;
-                }
-                _ => {}
-            }
-            let meant = self.question(&question_id).ok().and_then(|question| question.meant(&front)).map(str::to_string);
-            let Some(item_id) = meant else {
-                self.preview = None;
-                return self.answer(&question_id, Answer::Words(text));
+        if let Some(screen) = self.screen() {
+            let act = match gestures::ruled(&text, &screen) {
+                Act::Words => heard.filter(|heard| heard.holds_for(&screen)).map_or(Act::Words, |heard| heard.act.clone()),
+                ruled => ruled,
             };
-            let label = self.question(&question_id).ok().and_then(|question| question.item(&item_id)).and_then(|(_, item)| {
-                item.show.as_ref().and_then(|show| show.action.as_ref()).map(|action| action.label.clone())
-            });
-            return match questions::interpret_preview(&text, label.as_deref()) {
-                SpokenPreview::Approve if label.is_some() => self.approve(&question_id, &item_id),
-                SpokenPreview::Approve | SpokenPreview::Free | SpokenPreview::Browse(_) | SpokenPreview::Close => {
-                    self.preview = None;
-                    self.answer(&question_id, Answer::Words(text))
-                }
-                SpokenPreview::Decline => {
-                    self.preview = None;
-                    self.answer(&question_id, Answer::Decline(item_id))
-                }
-                SpokenPreview::Change(change) if change.is_empty() => {
-                    self.preview = None;
-                    self.phase = Phase::Typing { change: Some((question_id, item_id)) };
-                    Effect::None
-                }
-                SpokenPreview::Change(change) => {
-                    self.preview = None;
-                    self.answer(&question_id, Answer::Change { item: item_id, text: change })
-                }
-            };
+            return self.act(&screen.question.id, act, text);
         }
-        if let Some(question) = self.shown().cloned() {
-            if let Some(approval) = &question.approval {
-                return self.spoken_approval(&question, approval, &text);
-            }
-            return match questions::interpret(&text, &question) {
-                Spoken::Pick(rank) => match (question.items.get(rank - 1), question.choices.get(rank - 1)) {
-                    (Some(item), _) => self.answer(&question.id, Answer::Item(item.id.clone())),
-                    (None, Some(choice)) => self.answer(&question.id, Answer::Choice(choice.id.clone())),
-                    _ => self.answer(&question.id, Answer::Words(text)),
-                },
-                Spoken::Show(rank) => match question.items.get(rank - 1) {
-                    Some(item) => self.show(&question.id, &item.id).unwrap_or(Effect::None),
-                    None => Effect::None,
-                },
-                Spoken::Action(id) => self.answer(&question.id, Answer::Action { id, item: None }),
-                Spoken::Free => self.answer(&question.id, Answer::Words(text)),
-            };
+        if let Some((question, approval)) = self.shown().and_then(|question| Some((question.clone(), question.approval.clone()?))) {
+            return self.spoken_approval(&question, &approval, &text);
         }
         self.phase = Phase::Thinking;
         self.asked = Some(text.clone()).filter(|text| text.chars().count() <= questions::MAX_QUESTION && !text.contains('\n'));
@@ -887,17 +838,55 @@ impl Pill {
         Effect::Send { conversation: None, text, question: None, contexts: vec![pill_context()], said }
     }
 
+    /// Fait ce que les mots `text` veulent pour ce qui est affiché.
+    fn act(&mut self, question: &str, act: Act, text: String) -> Effect {
+        match act {
+            Act::Browse(to) => {
+                let moved = self.browse(&to);
+                // Au bout, Alfred le dit ; rien ne boucle.
+                self.phase = match to {
+                    questions::Browse::Next if !moved => Phase::Reply { text: crate::i18n::tr("C’était le dernier.") },
+                    questions::Browse::Previous if !moved => Phase::Reply { text: crate::i18n::tr("C’était le premier.") },
+                    _ => Phase::Closed,
+                };
+                Effect::None
+            }
+            Act::Close => {
+                self.close_preview();
+                self.phase = Phase::Closed;
+                Effect::None
+            }
+            Act::Show(item) => self.show(question, &item).unwrap_or(Effect::None),
+            Act::Approve(item) => self.approve(question, &item),
+            Act::AskChange(item) => {
+                self.preview = None;
+                self.phase = Phase::Typing { change: Some((question.to_string(), item)) };
+                Effect::None
+            }
+            Act::Decline(item) => self.answer_shown(question, Answer::Decline(item)),
+            Act::Change { item, text } => self.answer_shown(question, Answer::Change { item, text }),
+            Act::Answer(answer) => self.answer_shown(question, answer),
+            Act::Words => self.answer_shown(question, Answer::Words(text)),
+        }
+    }
+
+    /// La réponse part : le contenu ouvert se ferme.
+    fn answer_shown(&mut self, question: &str, answer: Answer) -> Effect {
+        self.preview = None;
+        self.answer(question, answer)
+    }
+
     /// Les mots d’une dictée finie. Une autre dictée ou une saisie a pu commencer pendant leur transcription (`true`) :
     /// ils partent quand même, et la pastille garde ce que l’utilisateur fait maintenant.
-    fn route_said(&mut self, text: &str, generation: u64) -> (Effect, bool) {
+    fn route_said(&mut self, text: &str, heard: Option<&Heard>, generation: u64) -> (Effect, bool) {
         if self.generation == generation {
-            return (self.route(text), false);
+            return (self.route_heard(text, heard), false);
         }
         let (phase, current) = (self.phase.clone(), self.generation);
         if text.trim().is_empty() {
             return (Effect::None, true);
         }
-        let effect = self.route(text);
+        let effect = self.route_heard(text, heard);
         self.phase = phase;
         self.generation = current;
         self.sent = None;
@@ -1747,7 +1736,8 @@ fn send_dictation(state: &Arc<AppState>) {
         };
         match said {
             Ok(text) => {
-                let (mut effect, newer) = pill().route_said(&text, generation);
+                let heard = gestures::understand(&state, &text).await;
+                let (mut effect, newer) = pill().route_said(&text, heard.as_ref(), generation);
                 voice_request(&mut effect);
                 match effect {
                     // La réponse de ces mots-là viendra en compte rendu, quand la pastille sera libre.
@@ -2305,10 +2295,11 @@ async fn ask_agent(
 /// Une phrase de la conversation vocale (AP-12) : pour le contenu montré, la question affichée ou la conversation
 /// « Pastille », comme une dictée. Rend la phrase utile à dire (AP-11), ou rien.
 async fn live_request(state: &Arc<AppState>, text: &str) -> AppResult<Option<String>> {
+    let heard = gestures::understand(state, text).await;
     let effect = {
         let mut pill = pill();
         let kept = pill.phase.clone();
-        let effect = pill.route(text);
+        let effect = pill.route_heard(text, heard.as_ref());
         let said = match &pill.phase {
             Phase::Reply { text } => Some(text.clone()),
             _ => None,
@@ -2475,6 +2466,10 @@ pub fn ask(state: &AppState, conversation: &str, args: &Value) -> AppResult<Valu
         waiting
     };
     publish(state, false);
+    // La réponse sera peut-être dite : Laya se tient prêt à la lire (AP-110).
+    if let Some(shared) = shared() {
+        crate::learned::gestes::prepare(&shared);
+    }
     if let Some(passage) = passage {
         tell::asked(state, &agent_id, &agent, &passage, &text);
         return Ok(json!({ "asked": id, "waiting": waiting, "next": "Alfred pose la question à l’utilisateur. La réponse arrivera dans ton fil, avec ce que tu as montré : termine ton tour sans l’attendre." }));
@@ -2709,7 +2704,8 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
         }
         "pill.submit" => {
             let text: String = arg(args, "text")?;
-            let mut effect = pill().route(&text);
+            let heard = gestures::understand(state, &text).await;
+            let mut effect = pill().route_heard(&text, heard.as_ref());
             // Tapée, la demande n’est dite que si le réglage le veut (Réglages › Voix, AP-11).
             if crate::voice::reply::reads_typed(state) {
                 voice_request(&mut effect);
@@ -3300,16 +3296,16 @@ mod tests {
         let first = pill.generation;
         pill.phase = Phase::Thinking;
         pill.start_listening();
-        let (effect, newer) = pill.route_said("ouvre le suivi", first);
+        let (effect, newer) = pill.route_said("ouvre le suivi", None, first);
         assert!(newer && matches!(&effect, Effect::Send { text, .. } if text == "ouvre le suivi"), "{effect:?}");
         assert_eq!(pill.phase, Phase::Listening);
         pill.replied(first, "c1", "C’est ouvert.", now_ms());
         assert_eq!(pill.phase, Phase::Listening);
-        assert_eq!(pill.route_said("", first), (Effect::None, true));
+        assert_eq!(pill.route_said("", None, first), (Effect::None, true));
         assert_eq!(pill.phase, Phase::Listening);
         // Sans rien de nouveau, comme avant.
         let current = pill.generation;
-        assert!(!pill.route_said("ouvre le suivi", current).1);
+        assert!(!pill.route_said("ouvre le suivi", None, current).1);
         assert_eq!(pill.phase, Phase::Thinking);
     }
 
@@ -3386,6 +3382,36 @@ mod tests {
         assert_eq!(pill.route("envoie"), Effect::Delay { id: asked.id.clone() });
         assert!(pill.preview.is_none());
         assert!(matches!(&pill.phase, Phase::Confirmed { message: Some(m), undo: Some(_) } if m == "Envoyé à Paul"));
+    }
+
+    /// AP-110 : le geste lu par Laya se fait, mais seulement devant l’écran qu’elle a lu, et jamais contre les mots exacts.
+    #[test]
+    fn a_gesture_read_by_laya_acts_only_on_the_screen_it_read() {
+        use crate::learned::gestes::Gesture;
+        let asked = tickets();
+        let agrees = |front: Option<&str>| Heard::of(Gesture::Agree, Act::Approve("2".into()), &asked.id, front);
+        let opened = || {
+            let mut pill = Pill::default();
+            pill.enqueue(asked.clone()).unwrap();
+            pill.route("montre-moi le 2");
+            pill
+        };
+        assert_eq!(opened().route_heard("Nickel, balance", Some(&agrees(Some("2")))), Effect::Delay { id: asked.id.clone() });
+        // Un autre contenu est passé devant pendant la lecture : les mots vont à l’agent.
+        for other in [agrees(None), agrees(Some("1")), Heard::of(Gesture::Agree, Act::Approve("2".into()), "autre", Some("2"))] {
+            let mut pill = opened();
+            assert!(matches!(pill.route_heard("Nickel, balance", Some(&other)), Effect::Send { text, .. } if text.contains("Nickel")));
+            assert!(pill.pending_undo.is_none());
+        }
+        // Les phrases exactes passent d’abord.
+        let mut pill = opened();
+        assert_eq!(pill.route_heard("ferme", Some(&agrees(Some("2")))), Effect::None);
+        assert!(pill.pending_undo.is_none() && pill.preview.is_none());
+        // Une carte d’autorisation ne se lit que mot pour mot.
+        let mut pill = opened();
+        pill.preview = None;
+        pill.queue[0].approval = Some(questions::Approval { id: "a".into(), detail: String::new(), options: Vec::new() });
+        assert!(pill.screen().is_none());
     }
 
     fn letter() -> Value {
@@ -3468,7 +3494,7 @@ mod tests {
         let asked = question(json!({ "question": "Laquelle je garde ?", "items": [letter(), letter()] }), "c1");
         pill.enqueue(asked.clone()).unwrap();
         pill.show_at_once(&asked.id);
-        assert!(!matches!(questions::interpret_browse("c’est bon", &asked), Some(SpokenPreview::Close)), "« c’est bon » peut être un accord");
+        assert!(!matches!(questions::interpret_browse("c’est bon", &asked), Some(questions::SpokenPreview::Close)), "« c’est bon » peut être un accord");
         pill.close_preview();
         assert_eq!(pill.shown().map(|question| question.id.clone()), Some(asked.id.clone()));
         let mut pill = Pill::default();

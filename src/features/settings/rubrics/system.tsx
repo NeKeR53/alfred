@@ -1,4 +1,4 @@
-/** Réglages › Système : Alfred sans sa fenêtre, son démarrage, la conversation à la voix, et le profil. */
+/** Réglages › Système : Alfred sans sa fenêtre, son démarrage, et le profil. */
 import type { SettingsSection } from "socle-ui";
 import { useBackgroundSections } from "../../background/BackgroundSettings";
 import { useProfileSection } from "../../profile/ProfileSettings";

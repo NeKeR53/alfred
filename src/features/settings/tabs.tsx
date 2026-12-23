@@ -38,8 +38,10 @@ const load = {
   start: () => import("./StartRubric").then((m) => m.useStartRubric),
   appearance: () => import("../space/AppearanceSettings").then((m) => m.useAppearanceSections),
   menu: () => import("../navigation/NavigationSettings").then((m) => m.useNavigationSections),
-  voice: () => import("../voice/VoiceSettings").then((m) => m.useVoiceSections),
-  shortcuts: () => import("../../shell/ShortcutSettings").then((m) => m.useShortcutSections),
+  speaks: () => import("../voice/SpeaksTab").then((m) => m.useSpeaksTab),
+  listens: () => import("../voice/ListensTab").then((m) => m.useListensTab),
+  meeting: () => import("../voice/MeetingTab").then((m) => m.useMeetingTab),
+  shortcuts: () => import("../../shell/ShortcutSettings").then((m) => m.useShortcutsRubric),
   agents: () => import("./rubrics/agents").then((m) => m.useAgentsRubric),
   answer: () => import("./rubrics/models").then((m) => m.useAnswerSections),
   senses: () => import("./rubrics/models").then((m) => m.useSensesSections),
@@ -80,7 +82,14 @@ export function buildSettingsTabs(t: AlfredMessages): BuiltInTab[] {
       keywords: keywords.appearance,
     }),
     rubric("menu", labels.menu, PanelLeft, "you", { load: load.menu, keywords: keywords.menu }),
-    rubric("voix", labels.voice, Mic, "you", { load: load.voice, keywords: keywords.voice }),
+    rubric("voix", labels.voice, Mic, "you", {
+      tabs: [
+        { id: "parle", label: t.voice.tabs.speaks, load: load.speaks },
+        { id: "vous", label: t.voice.tabs.listens, load: load.listens },
+        { id: "reunion", label: t.voice.tabs.meeting, load: load.meeting },
+      ],
+      keywords: keywords.voice,
+    }),
     rubric("raccourcis", labels.shortcuts, Keyboard, "you", { load: load.shortcuts, keywords: keywords.shortcuts }),
     rubric("agents", labels.agents, Bot, "alfred", {
       groupTitle: groups.alfred,
