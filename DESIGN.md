@@ -425,7 +425,7 @@ Composer ces composants dans une `Page`, une `PageSection`, une `PageGrid`, une 
 
 <!-- socle-ui:catalogue:début : généré par scripts/gen-design-components.mjs depuis node_modules/socle-ui/ai/AI.md ; ne pas modifier à la main -->
 
-### Catalogue de socle-ui 9.4.0
+### Catalogue de socle-ui 9.6.0
 
 Tous les composants, motifs et gabarits de la version installée, avec leur rôle. `alfred guide <Composant>` donne sa fiche : options, types, exemple. Ce qu’il exclut et son contenu : `docs/alfred/socle/specs/<Composant>.md`.
 
@@ -497,6 +497,7 @@ Tous les composants, motifs et gabarits de la version installée, avec leur rôl
 - `List` : Liste d'éléments qui se lisent un par un : un titre, un sous-titre, une méta.
 - `LogViewer` : Journal en lignes horodatées : build, conteneur, tâche planifiée, service.
 - `Mark` : Surligner, dans un texte, un passage repris d'une source : une date tirée d'un compte rendu, une phrase reprise d'un ticket, dans un contenu préparé par un agent.
+- `MeetingTranscript` : Une réunion à lire pendant qu'elle se dit, puis après : qui parle, ce qui est dit, et le compte rendu.
 - `MentionInput` : Champ de texte multiligne où l'on cite des ressources de l'app par un caractère : `@` pour un fichier, `/` pour une commande, `#` pour un ticket.
 - `MessageQueue` : Messages écrits pendant une réponse, qui partiront à leur tour.
 - `Modal` : `Modal` ouvre une fenêtre secondaire, bloquante, posée sur l'app : un formulaire court (créer, renommer), un aperçu à vérifier, un espace à part comme les Réglages.
