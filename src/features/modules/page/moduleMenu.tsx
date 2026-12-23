@@ -6,7 +6,7 @@
 import { Download, Settings2, SquareArrowOutUpRight, Upload } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import type { Action } from "socle-ui";
-import { useT } from "../../../i18n";
+import { messages, useT } from "../../../i18n";
 import { errorMessage } from "../../../lib/errors";
 import type { ModuleSummary, Snapshot } from "../../../lib/types";
 import { canWriteTo } from "../../../shell/creatorAccess";
@@ -14,7 +14,8 @@ import { notify } from "../../../shell/notifications";
 import { useShell } from "../../../shell/store";
 import { openModuleSettings } from "../../settings/open";
 import { openOnboarding } from "../../setup/Onboarding";
-import { ModuleExportDialog } from "../../space/ModuleDataDialog";
+import { exportModuleData } from "../../space/moduleData";
+import type { ModuleUpdate } from "../api";
 import { PublishDialog, PublishManyDialog, UninstallDialog, UpdateAllDialog, UpdateDialog } from "../dialogs";
 import { MergeDialog, modulePages, SplitDialog } from "../reorganize";
 import { type ModuleOverview, moduleActions, useModules } from "../store";
@@ -26,12 +27,12 @@ const NO_MODULES: ModuleSummary[] = [];
 
 type Opened =
   | { kind: "update"; module: string }
-  | { kind: "uninstall" | "publish" | "merge" | "split" | "export" | "share"; module: ModuleSummary }
+  | { kind: "uninstall" | "publish" | "merge" | "split" | "share"; module: ModuleSummary }
   | { kind: "updateAll" }
   | { kind: "publishMany" };
 
 /** Ouvre la première section d’un module : celle du menu, sinon celle qui en est masquée. */
-function openSectionOf(snapshot: Snapshot | null | undefined, module: string): (() => void) | undefined {
+export function openSectionOf(snapshot: Snapshot | null | undefined, module: string): (() => void) | undefined {
   const own = snapshot?.sections.filter((candidate) => candidate.module === module) ?? [];
   const section = own.find((candidate) => !candidate.hidden) ?? own[0];
   if (!section) return undefined;
@@ -43,6 +44,23 @@ function canPublish(module: ModuleOverview): boolean {
   return module.origin.kind !== "marketplace" || module.origin.edited;
 }
 
+/** Rien à lire avant : ni accord, ni changement fait ici, ni accès en plus. */
+const isPlain = (update: ModuleUpdate) =>
+  !update.major &&
+  !update.approval?.length &&
+  !update.locallyModified &&
+  !update.edited &&
+  !update.changes.newAccesses.length;
+
+async function applyUpdate(update: ModuleUpdate, replaceChanges: boolean) {
+  const result = await moduleActions.update(update.module, replaceChanges, update.available ?? undefined);
+  notify({
+    title: messages().modules.skillsTab.updated(update.name),
+    description: `v${result.from} → v${result.to}`,
+    tone: "success",
+  });
+}
+
 export interface ModuleMenu {
   /** L’action principale : finir la configuration, mettre à jour, ou publier. */
   primary: (module: ModuleOverview) => Action | null;
@@ -50,6 +68,10 @@ export interface ModuleMenu {
   menu: (module: ModuleOverview) => Action[];
   /** Les icônes de la page du module : sa page d’usage dans Réglages, sa première page. */
   icons: (module: ModuleOverview) => Action[];
+  /** Met à jour ; ce qui demande un accord se lit d’abord dans sa fenêtre. */
+  update: (update: ModuleUpdate) => Promise<void>;
+  uninstall: (module: ModuleSummary) => void;
+  share: (module: ModuleSummary) => void;
   publishMany: () => void;
   updateAll: () => void;
   dialogs: ReactNode;
@@ -154,7 +176,7 @@ export function useModuleMenu(): ModuleMenu {
         ? [{ id: "share", label: m.link, onPress: () => setOpened({ kind: "share", module: summary }) }]
         : []),
       ...(summary
-        ? [{ id: "export", label: m.export, onPress: () => setOpened({ kind: "export", module: summary }) }]
+        ? [{ id: "export", label: m.export, onPress: () => exportModuleData(summary.id, summary.name) }]
         : []),
       ...(summary
         ? [
@@ -193,17 +215,8 @@ export function useModuleMenu(): ModuleMenu {
           update={openedUpdate}
           onClose={close}
           onConfirm={async (replaceChanges) => {
-            const result = await moduleActions.update(
-              openedUpdate.module,
-              replaceChanges,
-              openedUpdate.available ?? undefined,
-            );
+            await applyUpdate(openedUpdate, replaceChanges);
             close();
-            notify({
-              title: t.modules.skillsTab.updated(openedUpdate.name),
-              description: `v${result.from} → v${result.to}`,
-              tone: "success",
-            });
           }}
         />
       ) : null}
@@ -265,9 +278,6 @@ export function useModuleMenu(): ModuleMenu {
           }}
         />
       ) : null}
-      {opened?.kind === "export" ? (
-        <ModuleExportDialog modules={modules} initial={opened.module.id} onClose={close} />
-      ) : null}
       {opened?.kind === "share" ? <ShareLinkDialog module={opened.module} onClose={close} /> : null}
       {opened?.kind === "updateAll" ? <UpdateAllDialog onClose={close} onChanged={async () => undefined} /> : null}
       {opened?.kind === "publishMany" ? (
@@ -288,6 +298,12 @@ export function useModuleMenu(): ModuleMenu {
     primary,
     menu,
     icons,
+    update: async (update) => {
+      if (!isPlain(update)) return setOpened({ kind: "update", module: update.module });
+      await applyUpdate(update, false).catch(failed(t.modules.skillsTab.updateFailed));
+    },
+    uninstall: (module) => setOpened({ kind: "uninstall", module }),
+    share: (module) => setOpened({ kind: "share", module }),
     publishMany: () => setOpened({ kind: "publishMany" }),
     updateAll: () => setOpened({ kind: "updateAll" }),
     dialogs,

@@ -165,7 +165,7 @@ it("de l’accueil à un espace de travail construit : navigation, Réglages, pa
     Agents: "Un nouvel agent est",
     Atelier: "Historique",
     Menu: "Masquées",
-    Accès: "Accès accordés",
+    Accès: "Aucun module ne touche",
   };
   for (const [item, text] of Object.entries(expected)) {
     await user.click(within(nav()).getByRole("button", { name: item }));

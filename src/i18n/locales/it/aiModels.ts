@@ -2,6 +2,10 @@ import type { aiModels as reference } from "../fr/aiModels";
 
 /** Libellés de la rubrique `aiModels` en italien. Mêmes clés et arguments que `../fr/aiModels.ts`. */
 export const aiModels: typeof reference = {
+  moduleOther: "Altro modello…",
+  moduleFinish: "Scegliere il modello",
+  moduleAdvised: "Consigliato",
+  moduleEverywhere: "Come ovunque",
   place: {
     here: "Qui",
     online: "Online",
@@ -44,7 +48,6 @@ export const aiModels: typeof reference = {
     optional: "Facoltativo",
   },
   step: {
-    localModel: (model: string) => `${model}, su questo computer`,
     local: "Su questo computer",
     modelAt: (model: string, host: string) => `${model} presso ${host}`,
     secretNone: "Modulo segreto: nessun modello segreto per questa funzionalità",
@@ -60,13 +63,9 @@ export const aiModels: typeof reference = {
       secret: "locale, o API contrassegnata come segreta",
       none: "",
     },
-    proposes: (proposed: string) => ` Il modulo propone ${proposed}.`,
-    secretOnly: " Modulo segreto: si usano solo i modelli segreti.",
   },
   testOk: "API raggiunta",
-  testUnexpected: "L’API non risponde come previsto",
   testFailed: "Prova impossibile",
-  configureAction: "Configura…",
   test: "Prova",
   notSaved: "L’impostazione non è stata salvata",
   readFailed: "Non è stato possibile leggere i modelli di IA",
@@ -76,8 +75,7 @@ export const aiModels: typeof reference = {
   },
   localStateFailed: "Non è stato possibile leggere lo stato dei modelli locali",
   moduleNotSaved: "La scelta del modulo non è stata salvata",
-  moduleFeaturesTitle: "Funzionalità di IA",
-  moduleFeaturesEmpty: "Questo modulo non usa alcuna funzionalità di IA.",
+  moduleFeaturesTitle: "L’IA che usa",
   modulesReadFailed: "Non è stato possibile leggere i modelli dei moduli",
   free: {
     title: "Libera spazio",
@@ -162,13 +160,11 @@ export const aiModels: typeof reference = {
     notRemoved: "Il contrassegno segreto non è stato rimosso",
     tag: "Segreto",
     module: {
-      secretData: "Dati segreti",
+      secretData: "I suoi dati sono segreti",
       declared: "Imposto dal modulo.",
       stamped: "Solo modelli segreti.",
       agents: "Assistente e modello",
       notSecret: (model: string) => `${model} non è segreto: scegli un modello segreto.`,
-      agentsDescription: "Di default, come ovunque.",
-      sameAsPages: "Come le pagine",
       title: "Modelli di IA",
       readFailed: "Non è stato possibile leggere i modelli di IA del modulo",
     },
@@ -178,7 +174,6 @@ export const aiModels: typeof reference = {
     downloaded: "scaricato",
     toDownload: "da scaricare",
     recommended: " · consigliato",
-    noKey: " · senza chiave",
     local: "Su questo computer",
     continue: "Continua",
     where: "Dove gira",

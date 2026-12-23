@@ -271,7 +271,7 @@ function menuGroups(
 const withView = (
   groups: SettingsGroup[],
   { address, rubric, tab }: Place,
-  { sections, content, ...view }: OpenView,
+  { sections, content, actions, ...view }: OpenView,
   page: SettingsCategory["page"],
 ): SettingsGroup[] =>
   groups.map((group) => ({
@@ -282,7 +282,8 @@ const withView = (
             ...category,
             ...view,
             activeTab: tab,
-            page,
+            // Les boutons d’une page se placent à côté de son titre.
+            ...(page ? { page: { ...page, actions } } : { page, actions }),
             // Une section n’est jamais la même d’une vue à l’autre : son identifiant porte celui de la vue.
             sections: sections.map((section) => ({ ...section, id: `${page ? address : rubric}/${section.id}` })),
             ...(content === undefined ? {} : { content: <Fragment key={address}>{content}</Fragment> }),

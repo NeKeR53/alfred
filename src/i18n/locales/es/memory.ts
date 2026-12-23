@@ -77,13 +77,11 @@ export const memory: typeof reference = {
     readFailed: "No se han podido leer los recuerdos",
   },
   files: {
-    title: "Memoria",
-    toggle: "Enviar a la memoria",
-    help: "Los archivos de texto que produce este módulo.",
+    noted: "Alfred recuerda lo que ocurre en él",
+    toggle: "Alfred guarda sus archivos en la memoria",
     secret: "Los datos de este módulo son secretos: no van a la memoria.",
     off: "La memoria no está activada para este módulo",
     paused: "La memoria está en pausa",
-    waiting: "No se envía nada por ahora.",
     open: "Abrir los ajustes de la memoria",
   },
 };

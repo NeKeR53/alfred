@@ -139,7 +139,7 @@ it("chaque ancien lien mène à la vue qui a pris sa place", async () => {
     transfer: "Installés",
     "plugins:modules": "Installés",
     "plugins:catalog": "Découvrir",
-    "plugins:skills": "Skills",
+    "plugins:skills": "Dans cet espace",
     "plugins:accounts": "Comptes",
     backups: "Sauvegardes",
     space: "Espaces",
