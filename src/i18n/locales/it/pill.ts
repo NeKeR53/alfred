@@ -47,8 +47,10 @@ export const pill = {
     see: "Vedi",
   },
   preview: {
-    field: (label: string, value: string) => `${label}: ${value}`,
     sources: "Ripreso dalla memoria",
+    rest: "Firma e note",
+    original: "Messaggio originale",
+    details: "Dettagli",
   },
   live: {
     listening: "La ascolto. Dica «è tutto» per finire.",
