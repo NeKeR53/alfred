@@ -1858,7 +1858,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
             } else {
                 let module = placed.reference.split('/').next().unwrap_or_default();
                 format!(
-                    "{plan_step}1. Choisis la forme : un exemple entier par `alfred guide exemples`, une recette de `recipes`, ou ta composition. Les options des composants que tu prends : `alfred guide <Composant> <Composant>`. 2. Écris la migration s’il faut une table (`modules/{module}/migrations/0001_<nom>.sql`, tables préfixées `{prefix}_`), puis `file` : export par défaut, première ligne `// Recette : <recipe>` ou `// Recette : aucune (ta composition, en une phrase)`. 3. `alfred verify {page}` (`--examples true` sans données). Regarde la capture, corrige, puis `alfred verify {page} --review '{{…}}'` avec tes réponses à `selfReview.answer` ; ton compte rendu cite sa phrase `report`.",
+                    "{plan_step}1. Choisis la forme : un exemple entier par `alfred guide exemples`, une recette de `recipes`, ou ta composition. Les options des composants que tu prends : `alfred guide <Composant> <Composant>`. 2. Écris la migration s’il faut une table (`modules/{module}/migrations/0001_<nom>.sql`, tables préfixées `{prefix}_`), puis crée `file` : export par défaut, première ligne `// Recette : <recipe>` ou `// Recette : aucune (ta composition, en une phrase)`. 3. `alfred verify {page}` (`--examples true` sans données). Regarde la capture, corrige, puis `alfred verify {page} --review '{{…}}'` avec tes réponses à `selfReview.answer` ; ton compte rendu cite sa phrase `report`.",
                     prefix = module.replace('-', "_"),
                     page = placed.reference,
                 )
