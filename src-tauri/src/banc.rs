@@ -188,7 +188,8 @@ pub mod base {
                 quiet
                     .look(&space, "", old, || -> crate::error::AppResult<bool> {
                         let db = crate::jobs::open(&space)?;
-                        Ok(!db.prepare("SELECT 1 FROM _alfred_jobs WHERE status IN ('running', 'queued')")?.exists([])?)
+                        let found = db.prepare("SELECT 1 FROM _alfred_jobs WHERE status IN ('running', 'queued')")?.exists([])?;
+                        Ok(!found)
                     })
                     .unwrap();
             });
