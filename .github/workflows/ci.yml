@@ -127,7 +127,8 @@ jobs:
       - name: Tests Rust
         env:
           CARGO_BUILD_WARNINGS: deny
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+        # `--no-fail-fast` : un essai en échec n’empêche pas les parcours de tourner. Un passage vert n’en est pas plus long.
+        run: cargo test --manifest-path src-tauri/Cargo.toml --no-fail-fast
 
   interface:
     needs: socle-ui

@@ -4,6 +4,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { hoverRow } from "../../tests/support/rows";
 import { useModulesPage } from "../features/modules/page/open";
 import { useNavigationSections } from "../features/navigation/NavigationSettings";
+import { loadModulePage } from "../features/settings/tabs";
 import { invoke, openPageWindow } from "../lib/native";
 import type { ResolvedPage, ResolvedSection, Snapshot } from "../lib/types";
 import { AppShell } from "./AppShell";
@@ -146,10 +147,11 @@ const renderShell = (settings = false) =>
     />,
   );
 
-// La modale des Réglages se charge à la demande (`lazy`). Chargée avant les tests, son délai ne dépend ni de la charge
-// du poste, ni du premier test qui l’ouvre.
+// La modale des Réglages se charge à la demande (`lazy`), et attend le code de la première vue demandée : ici, la page
+// d’un module. Chargées avant les tests, leur délai ne dépend ni de la charge du poste, ni du premier test qui les
+// ouvre. Sinon, tous les tests qui ouvrent les Réglages attendent ce chargement (6,6 s mesurées sur un poste chargé).
 beforeAll(async () => {
-  await import("./SettingsModal");
+  await Promise.all([import("./SettingsModal"), loadModulePage()]);
 }, 60_000);
 
 /** Ouvre Réglages › Menu et attend son contenu. */
