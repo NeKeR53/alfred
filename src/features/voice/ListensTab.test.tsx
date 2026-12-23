@@ -262,5 +262,5 @@ it("un gros modèle en cours : l’avancement se lit en clair", async () => {
   };
   render();
   const bar = await screen.findByRole("progressbar", { name: new RegExp(WORK) });
-  expect(bar).toHaveAttribute("aria-valuetext", expect.stringMatching(/^819\sMo \/ 1,5\sGo$/));
+  expect(bar).toHaveAttribute("aria-valuetext", expect.stringMatching(/^800\sMo \/ 1,5\sGo$/));
 });

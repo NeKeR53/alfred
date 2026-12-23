@@ -544,13 +544,20 @@ export const en: AlfredMessages = {
       workshop: ["text editor", "diagnostics", "performance", "history", "git"],
     },
     activity: {
-      summary: (fail: number, run: number, ok: number) =>
-        [fail ? `${fail} failed` : "", run ? `${run} running` : "", `${ok} fine`].filter(Boolean).join(" · "),
-      attention: "Needs a look",
-      attentionEmpty: "Nothing needs a look.",
-      automatic: "What runs on its own",
-      automaticEmpty: "Nothing runs on its own yet.",
-      readFailed: "The activity could not be fully read",
+      name: "What runs on its own",
+      pause: "Pause an automation",
+      stop: "Stop a job that is running",
+      hours: (hours: string[]) =>
+        hours.length > 1 ? `${hours.slice(0, -1).join(", ")} and ${hours.at(-1)}` : (hours[0] ?? ""),
+      stopped: "Stopped",
+      repair: "Fix",
+      awaits: "Waiting for your approval",
+      see: "View",
+      exampleTitle: "“Every morning, tell me about my day.”",
+      example: "Every morning, tell me about my day.",
+      ask: "Ask Alfred",
+      notOpened: "Alfred did not open",
+      readFailed: "Not everything could be read",
     },
     todo: {
       description: "What is missing for everything to work.",

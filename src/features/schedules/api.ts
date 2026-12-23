@@ -13,7 +13,8 @@ export interface ScheduleItem {
   enabled: boolean;
   running?: boolean;
   lastRunAt: string | null;
-  lastStatus: "running" | "ok" | "error" | null;
+  /** `stopped` : arrêtée par l’utilisateur, ou coupée par la fermeture d’Alfred. */
+  lastStatus: "running" | "ok" | "error" | "stopped" | null;
   lastError: string | null;
   /** `null` en pause ou si la déclaration est invalide. */
   nextRunAt: string | null;

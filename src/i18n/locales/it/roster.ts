@@ -8,12 +8,9 @@ export const roster = {
   notDelivered: "Un messaggio tra agenti non è stato consegnato",
   listFailed: "Impossibile leggere l’elenco degli agenti",
   settings: {
+    find: "Trova un agente",
     title: "I suoi agenti",
-    create: "Crea un agente",
-    builtIn: "Incluso",
     unreadable: "Scheda illeggibile",
-    creatorOnly: "Solo profilo creatore",
-    edit: "Modifica",
     remove: "Rimuovi",
     removed: (name: string) => `${name} è stato rimosso`,
     notRemoved: "Impossibile rimuovere l’agente",

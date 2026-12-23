@@ -29,6 +29,8 @@ export interface Automation {
   name: string;
   /** Le déclencheur, en clair : « lun. – ven. à 8:00 », « Toutes les 15 minutes ». */
   trigger: string;
+  /** L’heure d’une planification de module qui part une fois par jour : « 08:00 ». */
+  dailyAt?: string;
   /** Ce qu’elle lance, en clair. */
   action: string;
   status: AutomationStatus;
@@ -98,6 +100,7 @@ export function fromSchedule(item: ScheduleItem, t: Labels = messages().automati
     module: item.module,
     name: item.description || item.id,
     trigger: capitalized(cadence(item)),
+    ...(item.at ? { dailyAt: item.at } : {}),
     action: t.actionFunction(`${item.module}/${item.function.replace(`${item.module}/`, "")}`),
     status: invalid ? "invalid" : item.enabled ? "active" : "paused",
     problem: item.problem ?? (item.functionExists ? null : t.functionMissingRuns),
@@ -170,7 +173,9 @@ export function runNow(automation: Automation): Promise<RunResult> {
 
 /** Arrête le passage en cours (AP-66) ; déjà fini, il n’y a rien à arrêter. */
 export const stopRun = (automation: Automation) =>
-  invoke<{ stopped: boolean }>("automations.stop", { id: automation.id });
+  automation.origin === "space"
+    ? invoke<{ stopped: boolean }>("automations.stop", { id: automation.id })
+    : invoke<{ stopped: boolean }>("schedules.stop", { schedule: automation.id });
 
 export function setEnabled(automation: Automation, enabled: boolean): Promise<unknown> {
   return automation.origin === "space"

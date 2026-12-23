@@ -1,67 +1,84 @@
 /**
- * Réglages › Modules › Activité : un mini tableau de bord, à la place de la page Activité pour l’utilisateur. Ce qui
- * va, ce qui est en échec avec le geste pour le réparer, et ce qui tourne seul. Les données sont celles du Suivi
- * (`useTracked`) ; seules les actions sans fenêtre ni journal restent (lancer, arrêter, reprendre, mettre en pause,
- * synchroniser, la page du module).
+ * Réglages › Automatisations : la journée, puis une ligne par travail. On le lance, on l’arrête, on le met en pause, et
+ * un échec dit ce qui le répare. Chemin de chargement : ce que le Suivi a déjà lu s’affiche d’abord ; chaque domaine
+ * (automatisations, tâches de fond, partages…) complète la liste à sa réponse. Une source en panne est nommée, les
+ * autres restent. Les durées se comptent dans la page.
  */
-import { Alert, type Setting, type SettingsSection } from "socle-ui";
-import { useT } from "../../i18n";
-import { trackActions } from "./actions";
-import { counts, statusOf, type Tracked, whenLabel } from "./track";
-import { useTracked } from "./useTracked";
+import { Bot, Clock } from "lucide-react";
+import { Alert, Button, EmptyState, JobList, type SettingsSection, useConfirm } from "socle-ui";
+import { messages, useT } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
+import { notify } from "../../shell/notifications";
+import { useShell } from "../../shell/store";
+import { setComposerDraft } from "../agent/drafts";
+import { ensureThread, openThread } from "../agent/threadActions";
+import { knownAgents, rosterStore } from "../roster/store";
+import { jobsOf } from "./jobs";
+import { refreshAll, useTracked } from "./useTracked";
 
-const KEPT = new Set(["run", "stop", "resume", "toggle", "sync", "module"]);
-const noop = () => {};
-const handlers = { openJournal: noop, edit: noop, review: noop, freshness: noop, starting: noop };
-
-function row(item: Tracked): Setting {
-  const status = statusOf(item.status);
-  return {
-    id: item.key,
-    type: "item",
-    label: item.title,
-    description: [item.error ?? `${item.nature} · ${item.where} · ${item.rhythm}`, item.at ? whenLabel(item) : ""]
-      .filter(Boolean)
-      .join(" · "),
-    tags: [{ label: item.statusLabel ?? status.label, tone: status.tone }],
-    actions: trackActions(item, handlers).filter((action) => action.id !== undefined && KEPT.has(action.id)),
-  };
+/** Ouvre le fil d’Alfred avec l’exemple dans la saisie : rien ne part sans l’utilisateur. */
+async function askAlfred() {
+  const t = messages().settings.activity;
+  try {
+    setComposerDraft(await ensureThread(), { text: t.example });
+    await openThread();
+  } catch (error) {
+    notify({ title: t.notOpened, description: errorMessage(error), tone: "error" });
+  }
 }
 
 export function useActivitySections(): SettingsSection[] {
-  const t = useT().settings.activity;
+  const t = useT();
+  const s = t.settings.activity;
   const { items, complete, errors } = useTracked();
-  const loading = items === undefined && !complete;
-  const all = items ?? [];
-  const n = counts(all);
-  const attention = all.filter((item) => item.status === "fail" || item.status === "review");
-  const automatic = all.filter((item) => item.status !== "fail" && item.status !== "review");
-  const ok = all.length - n.fail - n.run - n.review;
+  const roster = rosterStore.useStore((state) => state.data);
+  const sections = useShell((state) => state.snapshot?.sections);
+  const confirm = useConfirm();
+  const jobs = jobsOf(items ?? [], {
+    t,
+    agents: knownAgents(roster),
+    sections,
+    confirmRemoval: (title) =>
+      confirm({
+        title,
+        message: t.activity.actions.withdrawMessage,
+        confirmLabel: t.activity.actions.withdraw,
+        tone: "danger",
+      }),
+  });
   return [
+    ...(errors.length
+      ? [
+          {
+            id: "problem",
+            content: (
+              <Alert
+                tone="warning"
+                title={s.readFailed}
+                action={{ label: t.common.retry, onPress: () => void refreshAll() }}
+              >
+                {errors.join(" ")}
+              </Alert>
+            ),
+          },
+        ]
+      : []),
     {
-      id: "summary",
-      description: loading ? undefined : `${t.summary(n.fail, n.run, ok)}.`,
-      content: errors.length ? (
-        <Alert tone="warning" title={t.readFailed}>
-          {errors.join(" ")}
-        </Alert>
+      id: "jobs",
+      isLoading: !jobs.length && !complete,
+      content: jobs.length ? (
+        <JobList label={s.name} jobs={jobs} />
+      ) : complete && !errors.length ? (
+        <EmptyState
+          icon={<Clock />}
+          title={s.exampleTitle}
+          action={
+            <Button variant="primary" icon={<Bot size={16} aria-hidden="true" />} onPress={() => void askAlfred()}>
+              {s.ask}
+            </Button>
+          }
+        />
       ) : undefined,
-    },
-    {
-      id: "attention",
-      title: t.attention,
-      statusColumn: true,
-      isLoading: loading,
-      settings: attention.map(row),
-      emptyMessage: t.attentionEmpty,
-    },
-    {
-      id: "automatic",
-      title: t.automatic,
-      statusColumn: true,
-      isLoading: loading,
-      settings: automatic.map(row),
-      emptyMessage: t.automaticEmpty,
     },
   ];
 }

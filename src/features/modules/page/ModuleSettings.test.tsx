@@ -99,9 +99,10 @@ const step: AiSetupStep = {
   choice: { mode: "auto", baseUrl: "", model: "", hasKey: false },
 };
 
-// Le code de la page se charge à l’ouverture : ici, le test ne mesure pas le temps de sa compilation.
+// Le code d’une vue se charge à l’ouverture : ici, le test ne mesure pas le temps de sa compilation.
 beforeAll(async () => {
   await loadModulePage();
+  await settingsTabs.find((tab) => tab.id === "skills")?.load?.();
 });
 
 beforeEach(() => {

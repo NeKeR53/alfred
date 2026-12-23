@@ -136,6 +136,7 @@ fiches, synthèses des semaines et des mois terminés, `MEMOIRE.md`.
 | --- | --- |
 | `memory.overview` | Réglages, dossier, sources et leur état résolu, état de la boucle |
 | `memory.update` | `general`, `enabled`, `paused`, `folder`, `rawDays`, ou `module` + `noted`, `mode` ou `files` |
+| `memory.weeks` | Fiches et textes complets par semaine, sur 52 semaines, sans les synthèses (barres des Réglages) |
 | `memory.model`, `memory.setModel` | Modèle de la consolidation (essai : `ai.testProvider` avec `module: "_memoire"`) |
 | `memory.consolidate` | Consolidation tout de suite, en arrière-plan |
 | `frame.memory.addFile` | Fichier envoyé par un module (`memory.addFile` du SDK) |

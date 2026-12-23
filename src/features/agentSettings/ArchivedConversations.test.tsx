@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
-import { renderWithSocle as render } from "../space/sections.test-helper";
+import { pressRowAction, renderSections } from "../space/sections.test-helper";
 
 const native = vi.hoisted(() => {
   window.matchMedia ??= ((query: string) => ({
@@ -17,12 +18,11 @@ vi.mock("../../lib/native", async (importOriginal) => ({
   onNativeEvent: vi.fn(() => () => undefined),
 }));
 
-import { hoverRow } from "../../../tests/support/rows";
 import { useNotifications } from "../../shell/notifications";
 import { useComposerDrafts } from "../agent/drafts";
 import type { Conversation } from "../agent/model";
 import { useAgents } from "../agent/store";
-import { ArchivedConversations } from "./ArchivedConversations";
+import { useArchivedSection } from "./ArchivedConversations";
 
 HTMLDialogElement.prototype.showModal = function showModal() {
   this.open = true;
@@ -76,37 +76,41 @@ beforeEach(() => {
   useAgents.setState({ loaded: {}, headers: [], runtime: {}, activeId: null, ready: false });
 });
 
+const show = () =>
+  renderSections(() => {
+    const section = useArchivedSection();
+    return section ? [section] : [];
+  }, "Agents");
+
 const titles = () =>
-  within(screen.getByRole("grid", { name: "Conversations archivées" }))
-    .getAllByRole("row")
-    .map((item) => item.textContent ?? "");
+  [...document.querySelectorAll<HTMLElement>("[data-setting]")].map((item) => item.textContent ?? "");
 
 const lastNotification = () => useNotifications.getState().items[0];
 
 it("trie par date d’archivage et l’affiche, la date de mise à jour servant aux plus anciennes", async () => {
-  render(<ArchivedConversations />);
+  show();
   await screen.findByText("Notes");
   const rows = titles();
-  expect(rows.map((row) => row.split("Codex")[0])).toEqual(["Notes", "Factures", "Ancienne"]);
-  expect(rows[0]).toMatch(/Codex · archivée le 12 nov\. 2026/);
-  expect(screen.getByRole("heading", { name: "Conversations archivées · 3" })).toBeInTheDocument();
+  expect(rows.map((row) => /Notes|Factures|Ancienne/.exec(row)?.[0])).toEqual(["Notes", "Factures", "Ancienne"]);
+  expect(rows[0]).toMatch(/12 nov\. 2026/);
+  expect(screen.getByRole("heading", { name: "Conversations archivées" })).toBeInTheDocument();
   // Comme dans OneApp : restaurer ou supprimer, rien d’autre ; l’origine n’est pas rappelée.
   expect(screen.queryByRole("button", { name: /^Ouvrir / })).toBeNull();
 });
 
 it("restaure avec une notification, et supprime définitivement après confirmation", async () => {
   const clear = vi.spyOn(useComposerDrafts.getState(), "clear");
-  render(<ArchivedConversations />);
-  hoverRow(await screen.findByText("Notes"));
-  fireEvent.click(await screen.findByRole("button", { name: "Désarchiver Notes" }));
+  show();
+  const user = userEvent.setup();
+  await screen.findByText("Notes");
+  await pressRowAction(user, "Notes", "Reprendre");
   await waitFor(() => expect(database.b.archived).toBe(false));
   expect(lastNotification()).toMatchObject({
     title: "Conversation restaurée",
     description: "Notes est de nouveau dans la page Agent.",
   });
 
-  hoverRow(screen.getByText("Factures"));
-  fireEvent.click(screen.getByRole("button", { name: "Supprimer définitivement Factures" }));
+  await pressRowAction(user, "Factures", "Supprimer définitivement");
   const dialog = await screen.findByRole("alertdialog", { name: "Supprimer définitivement « Factures » ?" });
   fireEvent.click(within(dialog).getByRole("button", { name: "Supprimer définitivement" }));
   await waitFor(() => expect(database.a).toBeUndefined());
@@ -118,12 +122,10 @@ it("restaure avec une notification, et supprime définitivement après confirmat
 });
 
 it("« Tout supprimer » efface toutes les conversations archivées après confirmation", async () => {
-  render(<ArchivedConversations />);
+  show();
   // Action destructrice : dans le menu « … » de la section (D-115).
-  const section = (await screen.findByRole("heading", { name: "Conversations archivées · 3" })).parentElement
-    ?.parentElement as HTMLElement;
-  const buttons = within(section).getAllByRole("button");
-  fireEvent.click(buttons[buttons.length - 1]);
+  await screen.findByText("Notes");
+  fireEvent.click(screen.getByRole("button", { name: "Plus d'actions" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Tout supprimer" }));
   const dialog = await screen.findByRole("alertdialog", { name: "Supprimer les 3 conversations archivées ?" });
   fireEvent.click(within(dialog).getByRole("button", { name: "Tout supprimer" }));
@@ -132,5 +134,21 @@ it("« Tout supprimer » efface toutes les conversations archivées après confi
     title: "Conversations supprimées",
     description: "3 conversations effacées.",
   });
-  expect(await screen.findByText(/^Aucune conversation archivée/)).toBeInTheDocument();
+  // Plus rien d’archivé : la section s’en va.
+  await waitFor(() => expect(screen.queryByRole("heading", { name: "Conversations archivées" })).toBeNull());
+});
+
+it("montre les six dernières, puis toutes à la demande", async () => {
+  database = Object.fromEntries(
+    Array.from({ length: 8 }, (_, index) => [
+      `n${index}`,
+      archived(`n${index}`, `Échange ${index}`, index, Date.UTC(2026, 10, index + 1)),
+    ]),
+  );
+  const user = userEvent.setup();
+  show();
+  await screen.findByText("Échange 7");
+  expect(titles()).toHaveLength(6);
+  await user.click(screen.getByRole("button", { name: "Tout voir (8)" }));
+  expect(titles()).toHaveLength(8);
 });

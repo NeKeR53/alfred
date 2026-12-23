@@ -31,10 +31,11 @@ beforeEach(() => {
   vi.mocked(openSettings).mockClear();
   overview = {
     settings: { enabled: false, paused: false, folder: null, modules: {}, files: [], rawDays: 90 },
+    general: false,
     folder: "/m",
     defaultFolder: "/m",
     folderExists: false,
-    sources: [{ id: "vocal", name: "Vocal", mode: "herite", active: false }],
+    sources: [{ id: "vocal", name: "Vocal", mode: "herite", noted: false, active: false }],
     status: {
       indexing: false,
       consolidating: false,

@@ -23,14 +23,27 @@ interface MemorySource {
   id: string;
   name: string;
   mode: MemoryMode;
+  /** Noté quand la mémoire marche ; faux, ce qui est déjà gardé reste. */
+  noted: boolean;
   /** Ce que donne la règle de résolution en ce moment. */
   active: boolean;
   /** Données secrètes : rien de ce module ne s’envoie dans la mémoire. */
   secret?: boolean;
+  /** Notes d’un agent, et pas d’un module. */
+  agent?: boolean;
+}
+
+/** Ce que la mémoire garde, semaine par semaine sur un an, de la plus ancienne à celle d’aujourd’hui. */
+export interface MemoryWeeks {
+  notes: number[];
+  /** Textes complets encore gardés. */
+  raw: number[];
 }
 
 export interface MemoryOverview {
   settings: MemorySettings;
+  /** L’interrupteur général tel qu’il agit. */
+  general: boolean;
   folder: string;
   defaultFolder: string;
   folderExists: boolean;
@@ -69,10 +82,15 @@ export const MEMORY_CHANGED = "memory:changed";
 
 export const readMemory = () => invoke<MemoryOverview>("memory.overview");
 
+export const readMemoryWeeks = () => invoke<MemoryWeeks>("memory.weeks");
+
 export type MemoryPatch = Partial<Pick<MemorySettings, "enabled" | "paused" | "rawDays">> & {
+  general?: boolean;
   folder?: string | null;
   module?: string;
   mode?: MemoryMode;
+  /** Avec `module` : noté ou pas à partir de maintenant. */
+  noted?: boolean;
   /** Avec `module` : « Envoyer dans la mémoire ». */
   files?: boolean;
 };
@@ -101,13 +119,12 @@ export function describeMemoryModel(model: MemoryModel | undefined): string {
 
 /** L’état de la mémoire en une phrase. */
 export function describeMemory(overview: MemoryOverview): string {
-  const { settings, sources } = overview;
+  const { settings, sources, general } = overview;
   const t = messages().memory.describe;
+  if (!general) return t.disabled;
   if (settings.paused) return t.paused;
-  const active = sources.filter((source) => source.active);
-  const excluded = sources.filter((source) => source.mode === "jamais");
-  if (settings.enabled)
-    return excluded.length > 0 ? t.enabledExcept(excluded.map((source) => source.name).join(", ")) : t.enabled;
-  if (active.length > 0) return t.enabledFor(active.map((source) => source.name).join(", "));
-  return t.disabled;
+  const names = (list: MemorySource[]) => list.map((source) => source.name).join(", ");
+  const silent = sources.filter((source) => !source.noted);
+  if (settings.enabled) return silent.length > 0 ? t.enabledExcept(names(silent)) : t.enabled;
+  return t.enabledFor(names(sources.filter((source) => source.noted)));
 }

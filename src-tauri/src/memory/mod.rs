@@ -615,8 +615,9 @@ fn why_not(settings: &Settings) -> &'static str {
     if settings.paused { "La mémoire est en pause." } else { "La mémoire n’est pas activée pour cette source." }
 }
 
-const COMMANDS: [&str; 14] = [
+const COMMANDS: [&str; 15] = [
     "memory.overview",
+    "memory.weeks",
     "memory.update",
     "memory.model",
     "memory.setModel",
@@ -644,6 +645,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 fn run(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
     match command {
         "memory.overview" => overview(state),
+        "memory.weeks" => Ok(serde_json::to_value(index::weeks(&folder_of(state)?.1, Local::now().date_naive()))?),
         "memory.update" => (|| {
             let mut current = settings::load(state)?;
             let before = current.clone();

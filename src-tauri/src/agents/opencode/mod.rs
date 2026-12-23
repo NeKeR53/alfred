@@ -544,6 +544,11 @@ impl OpenCode {
         self.reply(&asker, approval, option).await
     }
 
+    /// Ce serveur ne répond plus : les prochaines conversations en lancent un neuf, les autres gardent le leur.
+    pub fn set_aside(&self) {
+        self.server.retire();
+    }
+
     /// Interrompt l’exécution en cours. `true` : OpenCode l’a confirmé, la session prend un autre message ; `false` :
     /// rien ne tournait. Une erreur dit qu’il ne l’a pas confirmé : la session est à fermer.
     pub async fn cancel(&self) -> AppResult<bool> {

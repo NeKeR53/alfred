@@ -58,6 +58,33 @@ Le groupe « Vous » est à la forme de la maquette (socle-ui 9.4.0).
 - **Panne** : un réglage refusé revient à sa valeur et un message le dit. Un état illisible se dit en haut de la rubrique,
   avec « Réessayer ».
 
+## Décisions du 2026-12-23 : Agents, Modèles, Mémoire, Automatisations (lot A3)
+
+Le groupe « Alfred » est à la forme de la maquette (socle-ui 9.4.0).
+
+- **Agents** : une tuile par agent. Elle ouvre sa fiche, où il se supprime ; celles d’Alfred et de Builder ouvrent leur
+  fil. « Un nouvel agent est » règle aussi Alfred et chaque agent qui le suit : la page le dit. Les conversations
+  archivées n’apparaissent que s’il y en a, les six dernières d’abord.
+- **Modèles, « Répondre »** : une carte par harnais, avec la seule chose à faire s’il n’est pas prêt. Ses modèles se
+  cochent sur la carte ; au-delà de douze, dans une fenêtre avec recherche. « Peut lire les données secrètes » estampille
+  tout le harnais ; un harnais dont seuls certains modèles sont estampillés les nomme. Les API secrètes sont sous
+  « Avancé ».
+- **Modèles, « Voir, entendre, chercher »** : les neuf travaux, chacun avec sa place et son modèle
+  (`src/features/aiModels/SensesTab.tsx`). Le réglage par défaut commun a disparu : chaque travail garde sa place
+  d’avant. La vue de tous les modules a disparu aussi : le choix d’un module est sur sa page
+  (`src/features/aiModels/moduleFeatures.tsx`).
+- **D’où viennent les modèles** : revenir à Hugging Face efface l’adresse du miroir et son jeton. Alfred demande un accord
+  si un jeton est rangé.
+- **Mémoire** : une barre par semaine sur un an (`memory.weeks`). La poignée règle la durée des textes complets. Alfred
+  demande un accord seulement si des textes partent. La pause n’a pas de durée : le cœur connaît « en pause » ou non.
+- **Automatisations** : le jour en ligne de temps, puis une seule liste. En cours, en échec, puis par heure. Un échec
+  propose « Réparer ».
+- **Tailles** : en Go de 1 000, comme `FormattedValue` de socle-ui.
+- **Chemin de chargement** : la dernière valeur connue s’affiche d’abord. Alfred paraît avant les fiches de l’espace ; un
+  harnais muet n’arrête pas les deux autres ; la mémoire et ses semaines se lisent ensemble.
+- **Panne** : un choix refusé ou abandonné remontre la valeur réelle. Un état illisible se dit à sa place, jamais comme une
+  absence.
+
 Ce qui suit est l’audit du 2026-12-01.
 
 Date : 2026-12-01. Statut : proposition, rien n'est implémenté.

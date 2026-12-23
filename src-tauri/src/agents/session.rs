@@ -370,8 +370,11 @@ impl StartOptions {
     }
 }
 
-/// Attente du retour au repos après une interruption ; au-delà, l’interface ferme la session.
+/// Attente d’une interruption, retour au repos compris ; au-delà, l’interface ferme la session. Un harnais bloqué gardait
+/// jusqu’à 30 s (Codex, et autant par sous-agent) ou 120 s (OpenCode) l’arrêt, et avec lui le message suivant.
 const INTERRUPT_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
+/// Attente de la fermeture d’un harnais ; au-delà, elle finit seule et la conversation peut repartir.
+const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Destination des événements d’une session, avec sa poignée.
 #[derive(Clone)]
@@ -536,6 +539,7 @@ impl Launch {
     }
 }
 
+#[derive(Clone)]
 pub enum Driver {
     Claude(Arc<claude::Claude>),
     Codex(Arc<codex::Codex>),
@@ -1162,12 +1166,30 @@ async fn cancel(args: &Value) -> AppResult<Value> {
     tokio::pin!(rest);
     // Inscrit avant la demande : un repos immédiat n’est pas manqué.
     rest.as_mut().enable();
-    let accepted = match &entry.driver {
-        Driver::Claude(claude) => claude.cancel(),
-        Driver::Codex(codex) => codex.cancel().await,
-        Driver::Opencode(opencode) => opencode.cancel().await,
-    }?;
-    let interrupted = accepted && tokio::time::timeout(INTERRUPT_WAIT, rest).await.is_ok();
+    let limit = tokio::time::Instant::now() + INTERRUPT_WAIT;
+    let driver = entry.driver.clone();
+    // Sur sa tâche : la demande d’un harnais trop lent va au bout, elle arrête aussi ses commandes et ses sous-agents.
+    let asked = crate::blocking::spawn(async move {
+        match driver {
+            Driver::Claude(claude) => claude.cancel(),
+            Driver::Codex(codex) => codex.cancel().await,
+            Driver::Opencode(opencode) => opencode.cancel().await,
+        }
+    });
+    let accepted = match tokio::time::timeout_at(limit, asked).await {
+        Ok(answer) => answer.map_err(|_| gone())??,
+        Err(_) => {
+            log::warn!("Agent : arrêt non confirmé après {} s, sa session se ferme.", INTERRUPT_WAIT.as_secs());
+            // Codex et OpenCode ont un serveur commun aux conversations : la suivante en lance un neuf.
+            match &entry.driver {
+                Driver::Claude(_) => {}
+                Driver::Codex(codex) => codex.set_aside(),
+                Driver::Opencode(opencode) => opencode.set_aside(),
+            }
+            false
+        }
+    };
+    let interrupted = accepted && tokio::time::timeout_at(limit, rest).await.is_ok();
     Ok(json!({ "interrupted": interrupted }))
 }
 
@@ -1217,16 +1239,20 @@ async fn close(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     if let (Some(conversation), Some(owner)) = (conversation, owner) {
         super::delegation::closing(state, &conversation, &owner);
     }
-    match &entry.driver {
-        Driver::Claude(claude) => {
-            let claude = claude.clone();
-            tokio::task::spawn_blocking(move || claude.close()).await.map_err(|_| gone())?;
+    let driver = entry.driver.clone();
+    let closing = crate::blocking::spawn(async move {
+        match driver {
+            Driver::Claude(claude) => tokio::task::spawn_blocking(move || claude.close()).await,
+            Driver::Codex(codex) => tokio::task::spawn_blocking(move || codex.close()).await,
+            Driver::Opencode(opencode) => {
+                opencode.close().await;
+                Ok(())
+            }
         }
-        Driver::Codex(codex) => {
-            let codex = codex.clone();
-            tokio::task::spawn_blocking(move || codex.close()).await.map_err(|_| gone())?;
-        }
-        Driver::Opencode(opencode) => opencode.close().await,
+    });
+    match tokio::time::timeout(CLOSE_WAIT, closing).await {
+        Ok(closed) => closed.map_err(|_| gone())?.map_err(|_| gone())?,
+        Err(_) => log::warn!("Agent : fermeture non finie après {} s, elle continue seule.", CLOSE_WAIT.as_secs()),
     }
     forget(state, &handle);
     Ok(Value::Null)

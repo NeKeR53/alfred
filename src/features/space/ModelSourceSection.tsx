@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { Alert, type SettingsSection, useOpenForm } from "socle-ui";
-import { useT } from "../../i18n";
+import { Alert, type SettingsSection, useConfirm, useOpenForm } from "socle-ui";
+import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
 import { useLastKnown } from "../../shell/lastKnown";
@@ -22,26 +22,32 @@ export interface ModelSource {
   cacheDir: string;
 }
 
+const HUGGING_FACE = "huggingface";
+const CUSTOM = "custom";
+
 export function describeSource(source: ModelSource): string {
+  const s = messages().aiModels.source;
   const where =
     source.origin === "setting"
-      ? `${source.host}, l’adresse réglée ici${source.hasToken ? ", avec son jeton" : ""}.`
+      ? s.setHere(source.host, source.hasToken)
       : source.origin === "env"
-        ? `${source.host}, d’après la variable HF_ENDPOINT.`
+        ? s.fromVariable(source.host)
         : "Hugging Face (huggingface.co).";
-  return `${where} Les modèles sont rangés dans le cache Hugging Face (${source.cacheDir}), partagé avec Python.`;
+  return `${where} ${s.cache(source.cacheDir)}`;
 }
 
 const normalize = (address: string) => address.trim().replace(/\/+$/, "");
 
 /**
  * D’où viennent les modèles locaux (recherche par le sens, décisions) : Hugging Face, ou le miroir de l’entreprise
- * (Artifactory…), avec un jeton facultatif rangé dans le trousseau. `edit` ouvre le formulaire en modale.
+ * (Artifactory…), avec un jeton facultatif rangé dans le trousseau. `edit` ouvre le formulaire en modale, sur l’origine
+ * demandée ; `leaveMirror` y revient sans formulaire.
  */
 export function useModelSource() {
   const [source, setSource] = useLastKnown<ModelSource | undefined>("modeles/source", undefined);
   const [error, setError] = useState<string>();
   const openForm = useOpenForm();
+  const confirm = useConfirm();
 
   const load = useCallback(async () => {
     try {
@@ -56,46 +62,50 @@ export function useModelSource() {
     void load();
   }, [load]);
 
-  const edit = async () => {
+  const save = async (args: { endpoint: string | null; token?: string | null }) => {
+    setSource(await invoke<ModelSource>("models.setSource", args));
+    notify({ title: messages().aiModels.source.saved, tone: "success" });
+  };
+
+  const edit = async (origin?: string) => {
     if (!source) return;
+    const s = messages().aiModels.source;
     await openForm({
-      title: "Source des modèles",
-      description: source.envEndpoint
-        ? "Avec Hugging Face, la variable HF_ENDPOINT de cet ordinateur s’applique."
-        : undefined,
-      submitLabel: "Enregistrer",
-      initialValues: { origin: source.custom ? "custom" : "huggingface", endpoint: source.custom ?? "", token: "" },
+      title: s.title,
+      description: source.envEndpoint ? s.variableApplies : undefined,
+      submitLabel: s.save,
+      initialValues: {
+        origin: origin ?? (source.custom ? CUSTOM : HUGGING_FACE),
+        endpoint: source.custom ?? "",
+        token: "",
+      },
       fields: [
         {
           name: "origin",
           type: "select",
-          label: "Source",
+          label: s.origin,
           isRequired: true,
           options: [
-            { id: "huggingface", label: "Hugging Face (huggingface.co)" },
-            { id: "custom", label: "Miroir de l’entreprise (Artifactory…)" },
+            { id: HUGGING_FACE, label: "Hugging Face (huggingface.co)" },
+            { id: CUSTOM, label: s.mirror },
           ],
         },
         {
           name: "endpoint",
-          label: "Adresse du miroir",
+          label: s.address,
           type: "url",
           placeholder: "https://",
           autoComplete: "off",
-          description: "Pour Artifactory : https://<serveur>/artifactory/api/huggingfaceml/<dépôt>.",
+          description: s.addressHelp,
           validate: (value, values) =>
-            values.origin === "custom" && !/^https?:\/\/\S+$/i.test(value.trim())
-              ? "Saisissez l’adresse du miroir, par exemple https://…/artifactory/api/huggingfaceml/dépôt."
-              : null,
+            values.origin === CUSTOM && !/^https?:\/\/\S+$/i.test(value.trim()) ? s.addressInvalid : null,
         },
         {
           name: "token",
-          label: "Jeton",
+          label: s.token,
           type: "password",
           autoComplete: "new-password",
-          description: source.hasToken
-            ? "Laisser vide pour conserver le jeton enregistré, si l’adresse ne change pas."
-            : "Rangé dans le trousseau de ce poste ; Alfred ne l’affiche jamais. Sans jeton, HF_TOKEN ou celui de huggingface-cli login s’applique.",
+          description: source.hasToken ? s.tokenKept : s.tokenHelp,
         },
       ],
       onSubmit: async (values) => {
@@ -103,42 +113,81 @@ export function useModelSource() {
         const token = String(values.token ?? "");
         // Changer d’adresse sans ressaisir le jeton l’efface : il allait avec l’ancienne.
         const keepsToken = source.hasToken && address === (source.custom ?? "");
-        const args =
-          values.origin !== "custom"
+        await save(
+          values.origin !== CUSTOM
             ? { endpoint: null, token: null }
             : token
               ? { endpoint: address, token }
               : keepsToken
                 ? { endpoint: address }
-                : { endpoint: address, token: null };
-        const saved = await invoke<ModelSource>("models.setSource", args);
-        setSource(saved);
-        notify({ title: "Source des modèles enregistrée", tone: "success" });
+                : { endpoint: address, token: null },
+        );
       },
     });
   };
 
-  return { source, error, reload: load, edit };
+  /** Revient à Hugging Face. Le jeton rangé part avec l’adresse : un geste sans retour, donc confirmé. */
+  const leaveMirror = async () => {
+    if (!source?.custom) return;
+    const s = messages().aiModels.source;
+    if (
+      source.hasToken &&
+      !(await confirm({ title: s.leaveTitle(source.host), message: s.leaveMessage, confirmLabel: s.leave }))
+    )
+      return;
+    await save({ endpoint: null, token: null });
+  };
+
+  return { source, error, reload: load, edit, leaveMirror };
 }
 
-/** Rubrique avancée « Source des modèles » : d’où se téléchargent les modèles locaux, et où ils sont rangés. */
+/** Section « Les modèles d’ici viennent de » : Hugging Face, ou une autre adresse et son jeton. */
 export function useModelSourceSections(): SettingsSection[] {
-  const { source, error, edit } = useModelSource();
-  const m = useT().aiModels.downloads;
+  const { source, error, edit, leaveMirror } = useModelSource();
+  // L’origine demandée, tant que le geste n’est pas fini : y renoncer remontre l’origine réelle.
+  const [wanted, setWanted] = useState<string>();
+  const t = useT().aiModels;
+  const s = t.source;
+  const change = (origin: string) => {
+    setWanted(origin);
+    void (origin === CUSTOM ? edit(CUSTOM) : leaveMirror())
+      .catch((failure) => notify({ title: t.notSaved, description: errorMessage(failure), tone: "error" }))
+      .finally(() => setWanted(undefined));
+  };
   return [
     {
       id: "source",
-      settings: [
-        {
-          id: "source",
-          type: "item",
-          label: m.source,
-          description: source ? describeSource(source) : "…",
-          actions: [{ id: "edit", label: m.changeSource, isDisabled: !source, onPress: () => void edit() }],
-        },
-      ],
+      settings: source
+        ? [
+            {
+              id: "source",
+              type: "choice",
+              display: "segments",
+              label: s.from,
+              ...(source.origin === "env" ? { description: s.fromVariable(source.host) } : {}),
+              value: wanted ?? (source.custom ? CUSTOM : HUGGING_FACE),
+              options: [
+                { id: HUGGING_FACE, label: "Hugging Face" },
+                { id: CUSTOM, label: s.other },
+              ],
+              onChange: change,
+            },
+            ...(source.custom
+              ? [
+                  {
+                    id: "mirror",
+                    type: "item" as const,
+                    label: source.host,
+                    description: source.hasToken ? s.withToken : s.withoutToken,
+                    actions: [{ id: "edit", label: s.change, primary: true, onPress: () => edit() }],
+                  },
+                ]
+              : []),
+          ]
+        : [],
+      isLoading: !source && !error,
       content: error ? (
-        <Alert tone="danger" title={m.sourceReadFailed}>
+        <Alert tone="danger" title={s.readFailed}>
           {error}
         </Alert>
       ) : undefined,
