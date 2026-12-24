@@ -1,9 +1,11 @@
 # Ajouter une fonction
-Quand : « une fonction qui… », un calcul ou une action réutilisable, un script (bash, Python), un programme du poste.
+Quand : une page ou un module qui existe a besoin d’un calcul, d’une action, d’un script (bash, Python) ou d’un programme du poste.
+
+Pour un agent seul, sans page : un skill et un script gardé, pas de fonction (AGENTS.md, section 2 ; `alfred guide agent`).
 
 ## Étapes
 
-1. Le module : celui qui a les données (`alfred space_overview`). Il n’existe pas : crée `modules/<id>/module.json`, `{"id":"memo","name":"Mémo","version":"0.1.0","description":"…"}`. L’utilisateur parle d’un skill à réutiliser ailleurs : `alfred guide module-skill`.
+1. Le module : celui de la page, ou celui qui a les données (`alfred space_overview`). `place_page` crée celui d’une nouvelle page (`alfred guide page`).
 2. `alfred declare_function --json -` : `module` (existant), `id` (minuscules et tirets), `description`, schémas `input` et `output`, `effect` (`read` ou `write`), `draft: true` pour une écriture qui ne crée ou ne modifie qu’un brouillon, au moins un test. Une lecture d’un service : `state` et `uses.clients` (`alfred guide service`). Un script : `runtime` (`bash`, `pwsh`, `python`).
 3. Écris le fichier rendu par `file` : `export default async function (input) { … }` en TypeScript ; un script lit l’entrée JSON sur stdin et écrit sa sortie JSON sur stdout.
 4. `alfred check --module <module>` : il lance les tests de lecture (`tests.failed`). Corrige jusqu’à ce qu’ils passent.
