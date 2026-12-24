@@ -40,6 +40,8 @@ mod tests_sans_garde_fou;
 mod tests_scripts_gardes;
 #[cfg(test)]
 mod tests_script_montre;
+#[cfg(all(test, unix))]
+mod tests_page_skill;
 #[cfg(test)]
 mod tests_mesure;
 #[cfg(test)]

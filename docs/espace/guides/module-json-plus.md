@@ -46,13 +46,13 @@ Les programmes du poste dont le module dépend ; ses pages les appellent par `cl
 
 ## Module au-dessus d’un skill : le champ `skill`
 
-`"skill": "<nom>"` désigne un skill de l’espace (`skills/<nom>/SKILL.md`). Un module ne s’appuie que sur un skill, et le skill reste un skill : l’agent le lit toujours par son `SKILL.md`. Le module lui apporte ce qu’Alfred garde pour la sécurité : les comptes et le coffre (ses `clients`), les accords, le journal et les tests. Une page faite à partir du skill va dans ce module (`place_page --skill <nom>`), jamais dans un module à part.
+Pour une page sur un skill (`alfred guide page-skill`), ou un secret du coffre (`alfred guide module-skill`) ; sinon le skill suffit (AGENTS.md, section 2). `"skill": "<nom>"` désigne un skill de l’espace (`skills/<nom>/SKILL.md`). Un module ne s’appuie que sur un skill, et le skill reste un skill : l’agent le lit toujours par son `SKILL.md`. Le module lui apporte ce qu’Alfred garde pour la sécurité : les comptes et le coffre (ses `clients`), les accords, le journal et les tests. Une page faite à partir du skill va dans ce module (`place_page --skill <nom>`), jamais dans un module à part.
 
 `"skills": ["<nom>", …]` donne en plus d’autres skills de l’espace à l’agent des pages du module, sans leurs fonctions. L’agent d’une page ne voit que ces skills-là : `skill`, puis ceux de `skills`. Ni les autres skills de l’espace, ni ceux du poste ou des plugins de son harnais. Alfred lui donne leurs `SKILL.md` dans ses consignes. Un module sans skill n’en donne aucun à ses pages. `check` signale un skill de `skills` absent. L’agent d’une page lit ces skills et lance leurs scripts sans demande, sauf les scripts des fonctions du module, qui passent par `alfred call`. Il lit et écrit sans demande dans les dossiers que l’utilisateur accorde au module (Réglages › Modules, page du module, « Ce qu’il peut toucher ») : ils ne se déclarent pas dans `module.json`.
 
 Chaque script du skill, à sa racine ou dans `scripts/` (`.py`, `.sh`, `.ps1` ; pas `_x.py` ni un sous-dossier), devient de lui-même une fonction du module : `make_slides.py` donne `make-slides`. Alfred lit sa docstring, son `description=` argparse ou son commentaire de tête, et ses options argparse ou click. Elle s’appelle comme le script à la main : `{ "args": ["--titre", "Bilan"], "stdin": "…" }`, sortie JSON ou texte. L’agent d’une page du module la lance sans carte d’accord.
 
-L’auteur d’un skill peut préciser ses fonctions (entrée JSON, `effect`, tests) dans `skills/<nom>/alfred.skill.json`, facultatif. Alfred le lit, jamais ne l’écrit : il fait partie du skill. S’il manque une précision, déclare la fonction dans le `module.json` du module (même `id` : elle passe avant celle du skill). Sa forme :
+L’auteur d’un skill peut préciser ses fonctions (entrée JSON, `effect`, tests) dans `skills/<nom>/alfred.skill.json`, facultatif. Alfred le lit, jamais ne l’écrit : il fait partie du skill. Une précision ne s’écrit que là : une fonction de même `id` dans `module.json` remplace celle du skill, avec son propre fichier. Sa forme :
 
 ```json
 {

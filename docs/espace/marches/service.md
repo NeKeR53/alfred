@@ -1,7 +1,7 @@
 # Relier un service web
 Quand : « relie Jira », « connecte mon Outlook », « affiche mes tickets GitHub », une donnée qui vient d’un service en ligne.
 
-Un service ne s’appelle que par les fonctions de son connecteur. Une page ne joint jamais un client : elle s’abonne à un état (`useAlfredState`).
+Pour une page, ou un compte du coffre d’Alfred ; un agent seul prend un skill (AGENTS.md, section 2). Une page ne joint jamais un client : elle s’abonne à un état.
 
 ## Étapes
 

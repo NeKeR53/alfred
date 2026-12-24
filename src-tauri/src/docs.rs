@@ -30,7 +30,7 @@ const GUIDES: [(&str, &str); 9] = [
 /// les commandes complètes et un exemple entier. Un petit modèle (OpenCode) ne savait pas par où commencer parmi
 /// AGENTS.md, six guides et deux documents de 100 Ko : il lit d’abord la sienne, et le reste seulement si elle y
 /// renvoie. Première ligne : `# Titre` ; deuxième : `Quand : …`. L’index d’AGENTS.md en est tiré (`MARCHES_INDEX`).
-pub const MARCHES: [(&str, &str); 19] = [
+pub const MARCHES: [(&str, &str); 20] = [
     ("page", include_str!("../../docs/espace/marches/page.md")),
     ("reglages", include_str!("../../docs/espace/marches/reglages.md")),
     ("deboguer", include_str!("../../docs/espace/marches/deboguer.md")),
@@ -46,6 +46,7 @@ pub const MARCHES: [(&str, &str); 19] = [
     ("publier", include_str!("../../docs/espace/marches/publier.md")),
     ("supprimer", include_str!("../../docs/espace/marches/supprimer.md")),
     ("module-skill", include_str!("../../docs/espace/marches/module-skill.md")),
+    ("page-skill", include_str!("../../docs/espace/marches/page-skill.md")),
     ("theme", include_str!("../../docs/espace/marches/theme.md")),
     ("vue", include_str!("../../docs/espace/marches/vue.md")),
     ("reunion", include_str!("../../docs/espace/marches/reunion.md")),
@@ -88,7 +89,7 @@ fn example(name: &str) -> String {
 const MARCHES_INDEX: &str = "<!-- MARCHES -->";
 
 /// Autres mots qui désignent une intention, pour `alfred guide <mots de la demande>`.
-const ALIASES: [(&str, &str); 19] = [
+const ALIASES: [(&str, &str); 20] = [
     ("page", "nouvelle ecran onglet panneau liste tableau bord vue"),
     ("reglages", "reglage settings parametres preference preferences"),
     ("deboguer", "debug bug erreur marche plante vide fausse logs journal console echoue"),
@@ -104,6 +105,7 @@ const ALIASES: [(&str, &str); 19] = [
     ("publier", "publication partager partage"),
     ("supprimer", "suppression effacer enlever masquer"),
     ("module-skill", "skill skills securite compte comptes coffre"),
+    ("page-skill", "deja agent releve"),
     ("theme", "themes couleur couleurs apparence palette sombre nuit arrondi arrondis police polices look"),
     ("vue", "vues apercu visualisation conversation droite powerpoint presentation"),
     ("reunion", "reunions ecoute ecouter enregistrer micro compte rendu locuteur participants"),
@@ -594,6 +596,9 @@ mod tests {
             "Vouvoie l’utilisateur",
             "Alfred est une personne, pas un logiciel.",
             "Une proposition, en une ligne",
+            "**Skill ou module ? Décide avant de construire.**",
+            "C’est la seule raison ordinaire d’en créer un.",
+            "Un seul code, un seul historique.",
         ] {
             assert!(guide.contains(expected), "le guide n’a pas « {expected} »");
         }
@@ -704,7 +709,7 @@ mod tests {
             .flat_map(|conversation| crate::agent_tools::tools(&state, conversation))
             .filter_map(|tool| tool["name"].as_str().map(str::to_string))
             .collect();
-        commands.extend(["api", "run", "runs", "guide"].map(str::to_string));
+        commands.extend(["api", "call", "run", "runs", "guide"].map(str::to_string));
         let guide = fs::read_to_string(space.root.join("AGENTS.md")).unwrap();
         for (name, text) in MARCHES {
             // Un titre, quand la prendre, 3 à 7 étapes et un exemple entier ; courte, pour un petit modèle.
@@ -746,6 +751,7 @@ mod tests {
             ("change les couleurs", "theme"),
             ("écoute la réunion et transcris-la", "reunion"),
             ("transcrire un fichier audio", "capacites"),
+            ("une page sur ce que fait déjà mon agent", "page-skill"),
         ] {
             assert!(super::guide(words).contains(&format!("`alfred guide {expected}`")) || super::guide(words).starts_with(MARCHES.iter().find(|(n, _)| *n == expected).unwrap().1.lines().next().unwrap()), "« {words} » ne mène pas à {expected}");
         }

@@ -1,7 +1,7 @@
 # Faire tourner une action toute seule
 Quand : « tous les matins », « chaque heure », « quand X arrive », « préviens-moi si… », « lance ceci quand un service appelle ».
 
-L’action est une fonction qui existe (sinon `alfred guide fonction` d’abord), une capacité d’Alfred ou un agent.
+L’action : un script gardé, une fonction qui existe, une capacité d’Alfred ou un agent. Sans page, pas de module (AGENTS.md, section 2).
 
 ## Étapes
 
@@ -9,13 +9,13 @@ L’action est une fonction qui existe (sinon `alfred guide fonction` d’abord)
    - à heure fixe → `{"kind": "cron", "cron": "0 8 * * 1-5"}` (heure locale) ;
    - quand un état partagé change (nouveau ticket) → `{"kind": "state", "state": "<module>/<état>"}` ;
    - appel d’un service ou d’un programme → `{"kind": "webhook"}` ;
-   - relevé régulier qui sert le module lui-même → pas une automatisation : `alfred declare_schedule`.
+   - relevé qui ne sert qu’à la page d’un module → `alfred declare_schedule`.
 2. Choisis l’action, `action` : des étapes dans l’ordre, `{"kind": "steps", "steps": […]}`. Une étape a une seule de ces clés :
-   - `"function": "<module>/<fonction>"`, avec `input` ;
+   - `"function": "scripts/<nom>.ts"` ou `"<module>/<fonction>"`, avec `input` ;
    - `"capability"` : `shell.notify` (`title`, `description`, `show`), `ai.decide` (`text`, `question` ; rend `answer`), `ai.oneShot` (`instruction`, `context`) ;
-   - `"agent": {"id": "<agent>", "instruction": "…"}`, en dernière étape : pour juger ou rédiger. L’agent manque : `alfred guide agent`.
-3. Relie les étapes : `"$prev.total"` lit la sortie de l’étape d’avant, `"$steps.1.total"` celle de la première. La référence est **tout** le texte : `"$prev.message"` marche, `"Il y a $prev.total notes"` ne marche pas. La fonction compose le message et le rend. `"when": "$prev.total > 0"` : l’étape ne part que si.
-4. `alfred create_automation --json -`. Demandée par l’utilisateur, elle est active tout de suite : rien à valider.
+   - `"agent": {"id": "<agent>", "instruction": "…"}`, en dernière étape : pour juger ou rédiger.
+3. Relie les étapes : `"$prev.total"` lit la sortie de l’étape d’avant, `"$steps.1.total"` celle de la première. La référence est **tout** le texte (`"Il y a $prev.total notes"` ne marche pas) : la fonction compose le message et le rend. `"when": "$prev.total > 0"` : l’étape ne part que si.
+4. `alfred create_automation --json -` : active tout de suite, rien à valider.
 5. Compte rendu : ce qui part, quand, et « quand je suis ouvert » (fermé, rien ne tourne).
 
 ## Exemple complet
@@ -33,7 +33,7 @@ EOF
 
 ## Relève puis montre
 
-« Chaque heure, montre-moi les nouveaux mails de Paul. » Un script suffit : `ask_user` avec `show` l’annonce, il l’ouvre en grand. Garde-le : `alfred notebook_write --path scripts/mails-de-paul.ts --text -` lit l’entrée standard.
+« Chaque heure, montre-moi les nouveaux mails de Paul. » Garde ce script : `alfred notebook_write --path scripts/mails-de-paul.ts --text -` lit l’entrée standard.
 
 ```ts
 // Montre les nouveaux mails d’une personne. input : { de }
@@ -61,18 +61,17 @@ return { montres: nouveaux.length };
 
 Essaie-le (`alfred run scripts/mails-de-paul.ts --input @entree.json`), puis : `"action": {"kind": "script", "function": "scripts/mails-de-paul.ts", "input": {"de": "Paul"}}`.
 
-Adresses (« De », « Cc ») et date : dans `fields`, pas `body`. Un élément de liste (mail, ticket) ne se montre qu’une fois. Retiens les identifiants montrés, jamais une durée : ce qui arrive Alfred fermé se montre ensuite. Un agenda, un bilan : à chaque passage, sans suivi.
+Adresses et date : dans `fields`. Un mail, un ticket ne se montre qu’une fois : retiens les identifiants montrés, jamais une durée. Un agenda, un bilan : à chaque passage, sans suivi.
 
 ## Tâche qui juge ou rédige
 
-« À chaque mail reçu, prépare-moi un brouillon. » Un agent en répond : celui de la décision ou du service où l’on écrit (ici, l’agent Mails).
+« À chaque mail reçu, prépare-moi un brouillon. » L’agent du service où l’on écrit en répond (ici, Mails).
 
-1. `alfred agents` : un agent couvre le domaine → étends-le ; aucun → `alfred guide agent`.
+1. `alfred agents` : un agent couvre le domaine → étends-le ; sinon `alfred guide agent`.
 2. Déclencheur `state` si le module publie un état, sinon `cron` toutes les 10 à 15 minutes. Dernière étape `agent` ; `owner` : cet agent.
 3. Demande seulement ce qui change le résultat (quel compte, « il envoie seul, ou il demande avant ? »).
 
 ## Pour aller plus loin
 
-- Conditions, script gardé, question à l’utilisateur (`ask`), webhook : `docs/alfred/guides/fonction.md`, « Automatisation ».
-- Notification et compteur du menu depuis une page : `docs/alfred/sections/SDK-8.md`.
+- Conditions, question à l’utilisateur (`ask`), webhook : `docs/alfred/guides/fonction.md`, « Automatisation ».
 - État de tes automatisations : `alfred list_automations`.
