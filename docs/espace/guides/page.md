@@ -176,7 +176,7 @@ Un faux chat : une page avec un champ de question, et une fonction qui cherche p
 **Les commandes du parcours**, avec leur usage :
 
 ```
-alfred mockup "<titre>" [--code -] [--panel true] [--selection '<valeur publiée>']
+alfred mockup "<titre>" [--code "@.alfred/tmp/<nom>.tsx"] [--panel true] [--selection '<valeur publiée>']
 alfred place_page "<titre>" --description "…" --icon <lucide> --placement '{"kind":"menu",…}' [--module <module>] [--skill <skill>]
 alfred check [module]
 alfred page_screenshot <module/page> [--full-page true] [--examples true] [--selection '<valeur publiée>']

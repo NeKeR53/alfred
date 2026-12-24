@@ -339,6 +339,24 @@ pub fn all(state: &AppState) -> AppResult<Vec<Agent>> {
     Ok(agents)
 }
 
+/// Un module s’appuie sur un skill, et un agent lance encore ce skill lui-même : à rebrancher sur le module, pour un seul
+/// code et un seul historique (marche « page-skill », étape 6). Un `hint` joint à une réponse réussie, jamais un refus.
+pub(crate) fn still_on_the_skill(state: &AppState, module: &str) -> Option<String> {
+    let skill = crate::skill_modules::module_skill(&state.try_space()?, module)?;
+    let agents: Vec<String> = all(state)
+        .ok()?
+        .into_iter()
+        .filter(|agent| !agent.built_in && agent.definition.skills.contains(&skill) && !agent.definition.modules.iter().any(|known| known == module))
+        .map(|agent| format!("{} (`{}`)", agent.definition.name, agent.definition.id))
+        .collect();
+    (!agents.is_empty()).then(|| {
+        format!(
+            "Reste à faire avant ton compte rendu : {} lance encore le skill « {skill} » sans passer par le module « {module} ». Rebranche l’agent (`alfred propose_agent` avec son `id`, `modules` avec ce module, `skills` sans ce skill), puis son automatisation (`alfred create_automation` avec son `id`) : `alfred guide page-skill`, étape 6. Si tu ne le fais pas, dis-le dans ton compte rendu.",
+            agents.join(", ")
+        )
+    })
+}
+
 pub fn find(state: &AppState, id: &str) -> AppResult<Option<Agent>> {
     if let Some(agent) = built_in(id) {
         return Ok(Some(agent));

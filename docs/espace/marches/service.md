@@ -7,8 +7,8 @@ Pour une page, ou un compte du coffre d’Alfred ; un agent seul prend un skill 
 
 1. `alfred space_overview` une fois : un module détient-il déjà ce client, et l’état voulu (`states`) ? Si oui, déclare `requires` sur lui dans ton `module.json` et passe à l’étape 6.
 2. Le module : un des tiens, ou un nouveau `modules/<id>/module.json` (`{"id":"todoist","name":"Todoist","version":"0.1.0","description":"…"}`).
-3. Le client, en un appel : `alfred declare_client --json @<fichier>` avec `create: true`. Recopie la description, sans secret, dans `clients` du `module.json`. L’utilisateur ajoute son compte.
-4. L’état et sa lecture : ajoute l’état à `states` du `module.json` (`id`, `description`, `schema`, `refresh`, `maxAge`), puis `alfred declare_function --json @<fichier>` (lecture : `effect: "read"`, `state`, `uses.clients`, un test, un exemple), puis écris le fichier rendu par `file`.
+3. Le client : `alfred declare_client --json "@<fichier>"` avec `create: true`. Recopie la description, sans secret, dans `clients` du `module.json`. L’utilisateur ajoute son compte.
+4. L’état et sa lecture : ajoute l’état à `states` du `module.json` (`id`, `description`, `schema`, `refresh`, `maxAge`), puis `alfred declare_function --json "@<fichier>"` (lecture : `effect: "read"`, `state`, `uses.clients`, un test, un exemple), puis écris le fichier rendu par `file`.
 5. `alfred grant_access --to "<module>/*" --client <client>`.
 6. La page s’abonne (`alfred guide page`) : `const taches = useAlfredState<Tache[]>("<module>/<etat>")`, puis `rows={taches.data} isLoading={taches.refreshing} hasError={Boolean(taches.error)} onRetry={() => void taches.refresh()}` sur `ListPage`.
 7. `alfred check --module <module>`. Sans compte relié (`userActions`), termine par `alfred open_onboarding --module <module>`.
@@ -23,7 +23,7 @@ Pour une page, ou un compte du coffre d’Alfred ; un agent seul prend un skill 
 ```
 
 ```
-alfred declare_client --json @.alfred/tmp/client.json
+alfred declare_client --json "@.alfred/tmp/client.json"
 ```
 
 Dans `modules/todoist/module.json` :
@@ -47,7 +47,7 @@ Dans `modules/todoist/module.json` :
 ```
 
 ```
-alfred declare_function --json @.alfred/tmp/lecture.json
+alfred declare_function --json "@.alfred/tmp/lecture.json"
 ```
 
 `modules/todoist/functions/lister-taches.ts` :

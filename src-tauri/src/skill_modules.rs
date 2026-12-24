@@ -586,7 +586,7 @@ pub fn modules_of(space: &Space, skill: &str) -> Vec<String> {
 }
 
 /// Champ `skill` d’un `module.json`, lu sans le reste (ni verrou, ni skill).
-fn module_skill(space: &Space, id: &str) -> Option<String> {
+pub(crate) fn module_skill(space: &Space, id: &str) -> Option<String> {
     let text = fs::read_to_string(space.module_dir(id).join("module.json")).ok()?;
     let value: Value = serde_json::from_str(&text).ok()?;
     value.get("skill")?.as_str().map(str::to_string)

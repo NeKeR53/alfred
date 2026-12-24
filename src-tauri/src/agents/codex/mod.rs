@@ -1055,8 +1055,21 @@ fn session_config(options: &StartOptions, env: &[(&'static str, String)]) -> Val
         for (name, value) in env.iter().filter(|(name, _)| *name != "PATH") {
             config.insert(format!("shell_environment_policy.set.{name}"), json!(value));
         }
+        if let Some(prefix) = heredoc_prefix(options, cfg!(windows)) {
+            config.insert("shell_environment_policy.set.TMPPREFIX".into(), json!(prefix));
+        }
     }
     config
+}
+
+/// zsh écrit le texte d’un `<<'EOF'` dans un fichier temporaire, à `TMPPREFIX` (`/tmp/zsh` d’office), et l’efface aussitôt.
+/// Un bac à sable sans `/tmp` le refuse : le fichier va dans un dossier où l’agent écrit, qui existe déjà.
+fn heredoc_prefix(options: &StartOptions, windows: bool) -> Option<String> {
+    if windows || options.one_shot || !matches!(options.autonomy, Autonomy::Workspace | Autonomy::Strict) {
+        return None;
+    }
+    let root = if page_policy(options, windows).is_some() { options.work_dirs.first()? } else { &options.cwd };
+    (!root.is_empty()).then(|| Path::new(root).join(".zsh").to_string_lossy().to_string())
 }
 
 /// Environnement du processus partagé : le `PATH` avec la CLI `alfred`, le même pour toutes les conversations.
@@ -1648,6 +1661,17 @@ mod tests {
         let one_shot = session_config(&StartOptions { one_shot: true, ..StartOptions::default() }, &env);
         assert_eq!(one_shot["features.shell_tool"], false);
         assert_eq!(one_shot["shell_environment_policy.set.ALFRED_SDK_TOKEN"], "jeton");
+    }
+
+    /// Bac à sable sans `/tmp` : le fichier temporaire d’un `<<'EOF'` de zsh va dans un dossier où l’agent écrit.
+    #[test]
+    fn a_heredoc_of_zsh_stays_in_a_writable_folder() {
+        let options = |autonomy, work_dirs: &[&str]| StartOptions { autonomy, cwd: "/espace".into(), work_dirs: work_dirs.iter().map(|dir| dir.to_string()).collect(), ..StartOptions::default() };
+        assert_eq!(heredoc_prefix(&options(Autonomy::Workspace, &[]), false).as_deref(), Some("/espace/.zsh"));
+        assert_eq!(heredoc_prefix(&options(Autonomy::Strict, &["/rapports"]), false).as_deref(), Some("/rapports/.zsh"));
+        for (free, windows) in [(options(Autonomy::Ask, &[]), false), (options(Autonomy::Auto, &[]), false), (options(Autonomy::Workspace, &[]), true)] {
+            assert_eq!(heredoc_prefix(&free, windows), None);
+        }
     }
 
     /// Page en « Accord à chaque action » avec un dossier accordé : écriture sans demande dans ce dossier seul.

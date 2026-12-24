@@ -362,7 +362,7 @@ Mets en place chaque fonction choisie avec le code de la page, et rappelle ces c
 
 **2. La maquette.** Montre la page, puis retravaille-la avec l’utilisateur.
 
-- `alfred mockup "Builds"` rend les recettes : des points de départ, pas des modèles à suivre. `alfred mockup "Builds" --code - < .alfred/tmp/builds.tsx` (ou `<<'EOF'`, si ton harnais refuse `<`) montre la page en image dans la conversation. **Une maquette ne crée rien.**
+- `alfred mockup "Builds"` rend les recettes : des points de départ, pas des modèles à suivre. Écris le code dans un fichier, puis `alfred mockup "Builds" --code "@.alfred/tmp/builds.tsx"` montre la page en image dans la conversation. **Une maquette ne crée rien.**
 - Un seul fichier, l’écran entier, des données d’exemple réalistes dans `EXEMPLE`. Panneau de droite ou zone du bas : dans le même fichier, avec `Workspace` de socle-ui (spec `Workspace`). Jamais une image par zone.
 - Le choix reste ouvert : montre deux maquettes (jamais plus de deux), avec deux titres.
 - Corrige `design`, réponds à `selfReview`. Dis en deux ou trois phrases ce que tu as choisi et pourquoi.

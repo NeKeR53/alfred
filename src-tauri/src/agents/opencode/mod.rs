@@ -818,6 +818,8 @@ fn session_environment(launch: &Launch, temp: Option<&Path>) -> AppResult<types:
         for name in ["TMPDIR", "TEMP", "TMP"] {
             set(name, temp.to_string_lossy().to_string());
         }
+        // zsh écrit le texte d’un `<<'EOF'` à `TMPPREFIX` (`/tmp/zsh` d’office), sans regarder `TMPDIR`.
+        set("TMPPREFIX", temp.join("zsh").to_string_lossy().to_string());
     }
     if let Some(token) = &launch.token {
         for (name, value) in crate::agent_cli::harness_env(&launch.state, launch.port, token) {

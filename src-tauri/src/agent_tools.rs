@@ -558,7 +558,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
             "Montre une maquette à l’utilisateur, en image dans la conversation, sans rien créer : ni module, ni entrée du menu, ni fichier. Pour toute maquette et toute proposition de page, AVANT son accord ; `place_page` seulement après. La maquette montre l’écran entier, en une seule image : la page et toutes ses zones. Avec un panneau de droite ou une zone du bas, compose-les dans le même fichier avec `Workspace` de socle-ui : `<Workspace.Zone placement=\"center\">` (la page), `\"right\"` (le panneau de son usage, choisi d’après le besoin : assistant, outils, aperçu, activité, ou le `Drawer` de l’élément choisi), `\"bottom\"` (terminaux, journaux, un onglet chacun) ; jamais une image par zone. Le code est une page complète dans un seul fichier : première ligne `// Recette : …`, gabarits de socle-ui, données d’exemple dans une constante, aucun import relatif, aucune lecture. Un changement d’une page existante se montre ainsi, sans toucher à son fichier. Sans `code`, rend la liste des recettes ; avec, rend `capture` et `design` (à corriger). L’image s’affiche d’elle-même dans la conversation.",
             json!({
                 "title": { "type": "string", "description": "Titre de la page montrée, en français ; le garder d’une version à l’autre." },
-                "code": { "type": "string", "description": "Code TSX de la page ; `-` pour l’entrée standard." },
+                "code": { "type": "string", "description": "Code TSX de la page, dans un fichier : `@.alfred/tmp/<nom>.tsx` ; `-` pour l’entrée standard." },
                 "panel": { "type": "boolean", "description": "La maquette est un panneau de droite seul, sans sa page. Pour montrer la page avec son panneau, un `Workspace` sans `panel`." },
                 "selection": { "description": "Pour un panneau : l’élément choisi qu’il montre." },
             }),
@@ -1882,7 +1882,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                     page = placed.reference,
                 )
             };
-            Ok(json!({
+            let mut answer = json!({
                 "page": placed.reference,
                 "title": title,
                 "file": placed.file,
@@ -1890,7 +1890,11 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                 "designPreferences": design_preferences(&space),
                 "recipes": crate::page_recipes::listing(),
                 "next": next,
-            }))
+            });
+            if let Some(hint) = placed.reference.split('/').next().and_then(|module| crate::agent_roster::still_on_the_skill(state, module)) {
+                answer["hint"] = json!(hint);
+            }
+            Ok(answer)
         }
         "mockup" => {
             let title: String = arg(args, "title")?;
@@ -1898,7 +1902,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                 return Ok(json!({
                     "designPreferences": design_preferences(&space),
                     "recipes": crate::page_recipes::listing(),
-                    "next": "Prends la recette la plus proche, lis sa fiche (`sheet`), regarde sa capture, puis `alfred mockup \"<titre>\" --code - <<'EOF'` avec tout l’écran (première ligne `// Recette : …`, données dans une constante `EXEMPLE`) : un panneau de droite ou une zone du bas va dans un `Workspace` du même fichier (spec `Workspace`), pas dans une autre maquette.",
+                    "next": "Prends la recette la plus proche, lis sa fiche (`sheet`), regarde sa capture, puis écris tout l’écran dans `.alfred/tmp/<nom>.tsx` et lance `alfred mockup \"<titre>\" --code \"@.alfred/tmp/<nom>.tsx\"` (première ligne `// Recette : …`, données dans une constante `EXEMPLE`) : un panneau de droite ou une zone du bas va dans un `Workspace` du même fichier (spec `Workspace`), pas dans une autre maquette.",
                 }));
             };
             let panel = opt_arg::<bool>(args, "panel")?.unwrap_or(false);
@@ -2623,7 +2627,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                 } else {
                     format!("{summary} ; auto-revue : {} critère(s) à non ({})", no.len(), no.join(" ; "))
                 };
-                return Ok(json!({
+                let mut answer = json!({
                     "page": reference,
                     "verified": verified,
                     "controlled": true,
@@ -2633,7 +2637,11 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                     } else {
                         format!("Corrige les critères à « non » d’un coup, relance `alfred verify {reference}`, regarde la nouvelle capture, puis `--review` à nouveau. Si un « non » reste, dis-le dans ton compte rendu : « Contrôlé : {summary}. »")
                     },
-                }));
+                });
+                if let Some(hint) = crate::agent_roster::still_on_the_skill(state, &module) {
+                    answer["hint"] = json!(hint);
+                }
+                return Ok(answer);
             }
             let mut report = Box::pin(call_tool(state, conversation, "check", &json!({ "module": module }))).await?;
             compact_check(&mut report);
@@ -2765,6 +2773,10 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                 "report": format!("{prefix}{summary}."),
                 "next": next,
             });
+            // Le contrôle est souvent la dernière commande : l’agent à rebrancher s’y rappelle.
+            if let Some(hint) = crate::agent_roster::still_on_the_skill(state, &module) {
+                result["hint"] = json!(hint);
+            }
             if has_logs || warnings > 0 {
                 result["logs"] = logs;
             }
@@ -3090,6 +3102,16 @@ mod tests {
         assert_eq!(module.pages.len(), 2);
         assert!(module.functions.iter().any(|function| function.id == "thumbnail"));
         assert!(call(&state, "place_page", json!({ "title": "X", "skill": "absent" })).await.is_err());
+
+        // Un agent qui lance encore ce skill lui-même : la réponse le dit, sans rien refuser. Rebranché, plus rien.
+        assert_eq!((&first["hint"], &second["hint"]), (&Value::Null, &Value::Null));
+        let sheet = |skills: Value, modules: Value, existing: bool| json!({ "id": "diapos", "name": "Diapos", "mission": "Prépare les diapositives.", "skills": skills, "modules": modules, "existing": existing });
+        crate::agent_roster::save_by_user(&state, &sheet(json!(["pptx"]), json!([]), false)).unwrap();
+        let told = call(&state, "place_page", json!({ "title": "Relectures", "skill": "pptx" })).await.unwrap();
+        let hint = told["hint"].as_str().unwrap_or_default();
+        assert!(told["page"] == "pptx/relectures" && hint.contains("Diapos (`diapos`)") && hint.contains("alfred propose_agent"), "{told}");
+        crate::agent_roster::save_by_user(&state, &sheet(json!([]), json!(["pptx"]), true)).unwrap();
+        assert_eq!(crate::agent_roster::still_on_the_skill(&state, "pptx"), None);
     }
 
     /// L’agent ouvre l’onboarding d’un module : un événement part vers la fenêtre ; un module inconnu est refusé.

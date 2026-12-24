@@ -10,7 +10,7 @@ Rien ne se refait. Avant : agent → skill. Après : page → module → skill, 
 3. Reprends le script gardé : `(await api.skills.<script>([…])).json` devient `await api.<module>.<script>({ args: […] })`, qui rend la sortie et s’arrête si le script échoue. `alfred run <fichier> --save <module>/<fonction>` le lance et en fait une fonction. Une ligne `api.alfred…` n’y va pas : une étape de l’automatisation la remplace.
 4. La fonction range ce qu’elle relève dans une table du module : migration, puis `db.execute` dans son fichier. Pas de `states` ici : `check` demanderait `touches` à chaque script du skill, qui ne peut pas le dire.
 5. Écris la page, qui lit la table, puis `alfred verify <module/page>`.
-6. Branche l’agent sur le module : `alfred propose_agent` avec son `id`, `skills` sans ce skill, `modules` avec le module, et ses consignes entières, à jour. Puis l’automatisation : `alfred create_automation` avec son `id`, le même déclencheur, `owner` (l’agent), et la fonction à la place du script.
+6. Branche l’agent sur le module : `alfred propose_agent` avec son `id`, `skills` sans ce skill, `modules` avec le module, et ses consignes entières, à jour. Puis l’automatisation : `alfred create_automation` avec son `id`, le même déclencheur, `owner` (l’agent), et la fonction à la place du script. Sans cette étape, le travail n’est pas fini : `place_page` et `verify` la rappellent (`hint`).
 7. Prouve la chaîne : `alfred call <module>/<fonction>`, puis `alfred read_journal --kind function` montre la fonction et le script du skill.
 
 ## Exemple complet
@@ -81,7 +81,7 @@ export default function Colis() {
 ```
 
 ```
-alfred propose_agent --json @.alfred/tmp/agent-colis.json
+alfred propose_agent --json "@.alfred/tmp/agent-colis.json"
 ```
 
 `.alfred/tmp/releve-colis.json` :
@@ -93,5 +93,5 @@ alfred propose_agent --json @.alfred/tmp/agent-colis.json
 ```
 
 ```
-alfred create_automation --json @.alfred/tmp/releve-colis.json
+alfred create_automation --json "@.alfred/tmp/releve-colis.json"
 ```

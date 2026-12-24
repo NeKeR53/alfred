@@ -16,7 +16,7 @@ L’action : un script gardé, une fonction qui existe, une capacité d’Alfred
    - `"capability"` : `shell.notify` (`title`, `description`, `show`), `ai.decide` (`text`, `question` ; rend `answer`), `ai.oneShot` (`instruction`, `context`) ;
    - `"agent": {"id": "<agent>", "instruction": "…"}`, en dernière étape : pour juger ou rédiger.
 3. Relie les étapes : `"$prev.total"` lit la sortie de l’étape d’avant, `"$steps.1.total"` celle de la première. La référence est **tout** le texte (`"Il y a $prev.total notes"` ne marche pas) : la fonction compose le message et le rend. `"when": "$prev.total > 0"` : l’étape ne part que si.
-4. `alfred create_automation --json @<fichier>` : active tout de suite, rien à valider.
+4. `alfred create_automation --json "@<fichier>"` : active tout de suite, rien à valider.
 5. Compte rendu : ce qui part, quand, et « quand je suis ouvert » (fermé, rien ne tourne).
 
 ## Exemple complet
@@ -33,7 +33,7 @@ L’action : un script gardé, une fonction qui existe, une capacité d’Alfred
 ```
 
 ```
-alfred create_automation --json @.alfred/tmp/rappel.json
+alfred create_automation --json "@.alfred/tmp/rappel.json"
 ```
 
 ## Relève puis montre

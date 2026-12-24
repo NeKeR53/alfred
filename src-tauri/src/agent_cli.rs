@@ -404,6 +404,14 @@ fn shown_file(value: Value, cwd: Option<&Path>) -> AppResult<Value> {
     })
 }
 
+/// Code d’une maquette (`--code`) : le code, ou `@fichier`, qui passe dans tous les shells et tous les bacs à sable.
+fn code_file(value: Value, cwd: Option<&Path>) -> AppResult<Value> {
+    let Some(file) = value.as_str().and_then(|raw| raw.trim().strip_prefix('@')).filter(|file| !file.contains('\n')) else { return Ok(value) };
+    let path = cwd.map(|cwd| cwd.join(file)).unwrap_or_else(|| PathBuf::from(file));
+    let text = std::fs::read_to_string(&path).map_err(|error| AppError::new(format!("Lecture de {} impossible : {error}", path.display())))?;
+    Ok(Value::String(text.trim_start_matches('\u{feff}').to_string()))
+}
+
 /// PowerShell et cmd retirent les guillemets d’un JSON donné en argument : l’agent apprend la forme qui passe, au lieu
 /// de relancer la même commande.
 fn unquoted_json() -> AppError {
@@ -568,7 +576,11 @@ pub(crate) fn parse_args(tool: &Value, argv: &[String], stdin: Option<&str>, cwd
                 if is_sentence(&property, &raw) { json!([raw]) } else { typed_value(schema, &raw, stdin)? }
             }
         };
-        let value = if property == "show" { shown_file(value, cwd)? } else { value };
+        let value = match property.as_str() {
+            "show" => shown_file(value, cwd)?,
+            "code" => code_file(value, cwd)?,
+            _ => value,
+        };
         if value.is_array() {
             list = Some(property.clone());
         }
@@ -836,6 +848,21 @@ mod tests {
         let argv: Vec<String> = ["Revue", "--say", "Côté coûts, tout va bien.", "--say=", "--say=Fin, merci."].map(String::from).into();
         let args = parse_args(&tool, &argv, None, None).unwrap();
         assert_eq!(args["say"], json!(["Côté coûts, tout va bien.", "", "Fin, merci."]));
+    }
+
+    /// `alfred mockup --code @maquette.tsx` : le code du fichier, relatif au dossier de l’agent.
+    #[test]
+    fn a_mockup_takes_its_code_from_a_file() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("builds.tsx"), "\u{feff}export default 1;\n").unwrap();
+        let tool = json!({ "name": "mockup", "inputSchema": { "properties": { "title": { "type": "string" }, "code": { "type": "string" } }, "required": ["title"] } });
+        let read = |argv: &[&str]| parse_args(&tool, &argv.iter().map(|word| word.to_string()).collect::<Vec<_>>(), Some("lu"), Some(folder.path()));
+        for argv in [&["Builds", "--code", "@builds.tsx"][..], &["Builds", "--code=@builds.tsx"]] {
+            assert_eq!(read(argv).unwrap(), json!({ "title": "Builds", "code": "export default 1;\n" }));
+        }
+        assert_eq!(read(&["Builds", "--code", "-"]).unwrap()["code"], "lu");
+        assert_eq!(read(&["Builds", "--code", "export default 2;"]).unwrap()["code"], "export default 2;");
+        assert!(read(&["Builds", "--code", "@absent.tsx"]).unwrap_err().message.contains("absent.tsx"));
     }
 
     #[test]

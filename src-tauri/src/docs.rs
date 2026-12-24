@@ -111,7 +111,7 @@ const ALIASES: [(&str, &str); 21] = [
     ("theme", "themes couleur couleurs apparence palette sombre nuit arrondi arrondis police polices look"),
     ("vue", "vues apercu visualisation conversation droite powerpoint presentation"),
     ("reunion", "reunions ecoute ecouter enregistrer micro compte rendu locuteur participants"),
-    ("capacites", "transcrire transcris transcription vocal vocaux audio memo document pdf ocr notification notifier prevenir tache fond recherche"),
+    ("capacites", "transcrire transcris transcription vocal vocaux audio memo document pdf csv ocr notification notifier prevenir tache fond recherche"),
 ];
 
 fn title(text: &str) -> &str {
@@ -141,11 +141,15 @@ fn plain(text: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join("-")
 }
 
+fn index_line(name: &str, text: &str) -> String {
+    format!("- `alfred guide {name}` : {}. Quand : {}", title(text).trim_end_matches('.'), when(text))
+}
+
 /// Index des marches à suivre, une ligne chacune : la commande, le titre et quand la prendre.
 pub fn marches_index() -> String {
     MARCHES
         .iter()
-        .map(|(name, text)| format!("- `alfred guide {name}` : {}. Quand : {}", title(text).trim_end_matches('.'), when(text)))
+        .map(|(name, text)| index_line(name, text))
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -165,20 +169,33 @@ pub fn guide(query: &str) -> String {
         return format!("{}{AFTER}", text.trim_end());
     }
     // Quelques mots de la demande : la marche dont le titre, le « Quand » ou les autres noms en reprennent le plus.
-    let words: Vec<&str> = wanted.split('-').filter(|word| word.len() >= 4).collect();
+    // Un mot court (« pdf », « csv », « clé ») ne compte que s’il est, entier, dans ces autres noms : « les » n’y est pas.
+    let words: Vec<&str> = wanted.split('-').filter(|word| !word.is_empty()).collect();
     let mut scored: Vec<(usize, &str, &str)> = MARCHES
         .iter()
         .map(|(name, text)| {
             let aliases = ALIASES.iter().find(|(alias, _)| alias == name).map(|(_, words)| *words).unwrap_or_default();
             let haystack = format!("-{}-{}-{}-{}-", plain(name), plain(title(text)), plain(when(text)), plain(aliases));
-            let score = words.iter().filter(|word| haystack.contains(&format!("-{word}"))).count();
+            let names = format!("-{}-{}-", plain(name), plain(aliases));
+            let score = words.iter().filter(|word| if word.len() >= 4 { haystack.contains(&format!("-{word}")) } else { names.contains(&format!("-{word}-")) }).count();
             (score, *name, *text)
         })
         .collect();
     scored.sort_by_key(|(score, ..)| std::cmp::Reverse(*score));
-    if let [(best, name, text), (second, ..), ..] = scored.as_slice() {
-        if *best > 0 && best > second {
-            return format!("Marche la plus proche de « {} » : `alfred guide {name}`.\n\n{}{AFTER}", query.trim(), text.trim_end());
+    let best = scored.first().map_or(0, |(score, ..)| *score);
+    let nearest: Vec<_> = scored.iter().filter(|(score, ..)| best > 0 && *score == best).collect();
+    match nearest.as_slice() {
+        [] => {}
+        [(_, name, text)] => return format!("Marche la plus proche de « {} » : `alfred guide {name}`.\n\n{}{AFTER}", query.trim(), text.trim_end()),
+        // À égalité, deux marches se lisent d’un coup ; au-delà, une ligne chacune.
+        [_, _] => {
+            let names = nearest.iter().map(|(_, name, _)| format!("`alfred guide {name}`")).collect::<Vec<_>>().join(" et ");
+            let texts = nearest.iter().map(|(_, _, text)| text.trim_end()).collect::<Vec<_>>().join("\n\n---\n\n");
+            return format!("Deux marches sont aussi proches de « {} » : {names}. Prends celle de la demande.\n\n{texts}{AFTER}", query.trim());
+        }
+        _ => {
+            let lines = nearest.iter().map(|(_, name, text)| index_line(name, text)).collect::<Vec<_>>().join("\n");
+            return format!("{} marches sont aussi proches de « {} ». Choisis celle de la demande et lance `alfred guide <intention>` :\n{lines}", nearest.len(), query.trim());
         }
     }
     let head = if wanted.is_empty() {
@@ -858,10 +875,18 @@ mod tests {
             ("transcris ce vocal", "capacites"),
             ("fais-moi un script qui relève X et préviens-moi", "script"),
             ("ajoute une page sur ce que fait cet agent", "page-skill"),
+            ("lis ce PDF", "capacites"),
+            ("résume le CSV", "capacites"),
+            ("il me faut une clé", "script"),
         ] {
             assert!(super::guide(words).contains(&format!("`alfred guide {expected}`")) || super::guide(words).starts_with(MARCHES.iter().find(|(n, _)| *n == expected).unwrap().1.lines().next().unwrap()), "« {words} » ne mène pas à {expected}");
         }
-        for nothing in ["", "xyz"] {
+        // À égalité : les marches à égalité, jamais l’index entier. Deux se lisent d’un coup, plusieurs tiennent en une ligne.
+        let two = super::guide("une vue");
+        assert!(two.contains("`alfred guide page` et `alfred guide vue`") && two.contains("# Créer une page") && !two.contains("- `alfred guide corriger`"), "{two}");
+        let several = super::guide("module");
+        assert!(several.contains("- `alfred guide publier` : ") && several.contains("- `alfred guide module-skill` : ") && !several.contains("- `alfred guide theme` : "), "{several}");
+        for nothing in ["", "xyz", "les de la"] {
             let index = super::guide(nothing);
             assert!(index.contains("- `alfred guide corriger` : ") && index.contains("conversations.md"), "{index}");
         }

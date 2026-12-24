@@ -9,7 +9,7 @@ Un script TypeScript enchaîne skills, modules et commandes d’Alfred. Il n’a
 2. Écris le corps d’une fonction asynchrone : `await`, `return` et `console.log` permis ; ni `import`, ni disque, ni réseau direct. Ce qui change se lit dans `input`. Première ligne : `// ce qu’il fait, et son input`.
 3. Écris-le, avec l’outil de fichiers de ton harnais, dans ton carnet : `.alfred/agents/<toi>/carnet/scripts/<nom>.ts`. Un essai jetable : `.alfred/tmp/essai.ts`, puis `alfred run .alfred/tmp/essai.ts`.
 4. Essaie-le : `alfred run scripts/<nom>.ts --input '{"jours": 7}'` rend `result`, `logs` et `calls`. Relance-le : un élément déjà annoncé ne revient pas.
-5. Il doit partir seul : `alfred create_automation --json @<fichier>`, comme dans l’exemple. Autres déclencheurs : `alfred guide automatiser`.
+5. Il doit partir seul : `alfred create_automation --json "@<fichier>"`, comme dans l’exemple. Autres déclencheurs : `alfred guide automatiser`.
 
 ## Ce que `api` offre
 
@@ -61,7 +61,7 @@ alfred run scripts/colis-livres.ts --input '{"jours": 7}'
 ```
 
 ```
-alfred create_automation --json @.alfred/tmp/colis-livres.json
+alfred create_automation --json "@.alfred/tmp/colis-livres.json"
 ```
 
 Compte rendu : ce qui part, quand, et « quand je suis ouvert » (fermé, rien ne tourne).
