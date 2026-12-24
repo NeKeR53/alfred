@@ -132,6 +132,7 @@ mod space_snapshots;
 mod turn_photos;
 #[cfg(test)]
 mod no_commit_tests;
+mod skill_keys;
 mod skill_modules;
 mod skill_python;
 mod skills;

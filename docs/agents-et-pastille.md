@@ -3786,6 +3786,39 @@ Demande d’Alexandre du 2026-12-24 : « Oui, la mémoire de base doit être act
   pour Claude Code, Codex et OpenCode. Rien n’est refusé à l’agent : `saved: false` est une réponse, avec un `hint`.
 - **Aucune dépense cachée** : ni téléchargement, ni service en ligne tant que l’utilisateur n’a pas choisi le modèle de la mémoire.
 
+### AP-132. Une clé du coffre appartient à un skill
+
+Demande d’Alexandre du 2026-12-24 : « Dans la partie code mode on pourrait utiliser le coffre pour injecter des clés, mais
+uniquement à l’intérieur du script, ce qui fait que l’agent ne verrait pas les clés. » Puis : « Quand on a une clé associée à un
+skill, on ne peut pas utiliser cette clé autre part. » Un skill, un script gardé et une automatisation suffisent donc pour un
+service à clé, sans module.
+
+- **La forme** : `await api.skills.telegram(["envoyer", texte], { secrets: { TELEGRAM_TOKEN: "telegram" } })`. À gauche la variable que
+  lit le script, à droite le nom de la clé dans le coffre. `api.skills.envoyer([texte], …)` marche aussi. Pour un identifiant et son
+  mot de passe : `"compte.username"` et `"compte.password"`.
+- **Un seul propriétaire** (`skill_keys.rs`, table `vault_owners`) : un skill, ou personne, et la clé suit alors la règle des comptes,
+  inchangée. Le type est dans la donnée, d’autres viendront. L’identité du skill est son dossier réel et la naissance de ce dossier,
+  ou son paquet APM. Le nom seul ne suffit pas : un homonyme ou un dossier recréé ne reçoit pas la clé.
+- **Où elle entre** : l’environnement du seul processus de la commande, lancé par le cœur, dans un script, un script gardé ou une
+  automatisation, dans tous les modes et avec les trois harnais. Jamais dans les arguments, un fichier, le Journal ou une erreur.
+- **Où elle n’entre pas** : un autre skill, un programme du poste, `api.run`, `api.alfred`, le terminal du harnais, un compte, une page.
+  Un module posé sur le skill la nomme pour une commande du skill ; il ne la reçoit pas.
+- **Ce que l’agent en sait** : son nom, par `alfred api`. Il prépare la ligne par `alfred vault_store` avec `skill` et sans valeur.
+  L’utilisateur colle la clé dans Réglages › Comptes. L’agent ne change jamais le propriétaire d’une clé déjà prise.
+- **Changer de propriétaire** : Réglages › Comptes, « Donner la clé à un skill ». La fenêtre dit qui la perd. Un compte qui la perd
+  reste approuvé, sans clé : ses pages, ses fonctions et ses automatisations s’arrêtent jusqu’à une autre clé.
+- **Masquage** : ce que le programme écrit est relu avant d’être rendu. La clé est masquée telle quelle, en adresse, en JSON, en base64,
+  en hexadécimal, et par morceaux pour une adresse secrète.
+
+Limites, à dire telles quelles :
+
+- Relier une clé à un skill, c’est faire confiance à ses scripts. Un script qui transforme la clé autrement, l’écrit dans un fichier
+  ou l’envoie ailleurs n’est pas arrêté. En « Ne jamais demander », l’agent peut modifier ces scripts.
+- Un programme du même utilisateur peut lire l’environnement d’un autre processus pendant qu’il tourne.
+- Une clé de moins de 4 caractères n’est pas masquée.
+- Un skill recréé ou déplacé à la main se relie à nouveau. Un skill à fonctions décrites (`alfred.skill.json`) ne reçoit pas de clé
+  par son module, seulement en Code Mode.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -3880,6 +3913,7 @@ Demande d’Alexandre du 2026-12-24 : « Oui, la mémoire de base doit être act
 90. AP-129 : Alfred raconte ce qu’il montre.
 91. AP-130 : les notifications sont une pile, avec un seul compte.
 92. AP-131 : la mémoire est activée pour tout le monde.
+93. AP-132 : une clé du coffre appartient à un skill, et n’entre que dans ses commandes.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

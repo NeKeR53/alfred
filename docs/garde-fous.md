@@ -236,6 +236,7 @@ script gardé en échec).
 | --- | --- | --- |
 | Module marqué secret fermé à un modèle public | `ai_secret.rs` | Garder : les données partiraient chez un fournisseur |
 | Coffre, secrets hors du texte, jetons du pont local | `secret_refs.rs`, coffre | Garder : un secret lu par un modèle est perdu |
+| Clé d’un skill : elle ne part que dans une commande de ce skill lancée par Alfred en Code Mode, jamais dans `api.run`, le terminal du harnais, un compte ou un autre skill (AP-132) | `skill_keys.rs`, `code_mode_skills.rs` | Garder : demande d’Alexandre du 2026-12-24. Le skill, lui, tourne sans clé comme avant |
 | Page tenue à son module, tables d’un module, accès d’un module à une ressource | `agent_tools.rs`, `space_db.rs`, `permissions.rs` | Garder : une page peut venir d’un marketplace |
 | Builder et construction liés au profil créateur | `creator_access.rs` | Garder : demande d’Alexandre du 2026-12-17 |
 | Module installé en lecture seule jusqu’à `edit_module` | `agent_tools.rs` | Garder : un appel suffit, et la mise à jour sait quoi garder |

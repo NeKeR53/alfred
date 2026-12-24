@@ -70,6 +70,7 @@ export const rubrics = {
     addAccount: "Ajouter un compte",
     useByDefault: "Utiliser par défaut",
     disconnect: "Se déconnecter",
+    giveToSkill: "Donner la clé à un skill",
     verified: (when: string) => `Vérifié ${when}`,
     answers: (ms: number) => `Répond en ${ms} ms`,
     keyFor: (name: string) => `Clé de ${name}`,

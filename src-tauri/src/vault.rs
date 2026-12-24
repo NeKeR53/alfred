@@ -569,7 +569,7 @@ pub fn secret_state(entry: &Entry) -> AppResult<SecretState> {
 }
 
 /// Ce que l’interface voit d’une entrée.
-fn describe(entry: &Entry) -> Value {
+fn describe(state: &AppState, entry: &Entry) -> Value {
     let mut item = json!({
         "id": entry.id,
         "label": entry.label,
@@ -590,6 +590,11 @@ fn describe(entry: &Entry) -> Value {
             item["problem"] = json!(error.message);
         }
     }
+    match crate::skill_keys::owner(state, &entry.id) {
+        Ok(Some(owner)) => item["owner"] = owner.shown(state.try_space().as_ref()),
+        Ok(None) => {}
+        Err(error) => item["problem"] = json!(error.message),
+    }
     item
 }
 
@@ -609,7 +614,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
     let (state, command, args) = (state.clone(), command.to_string(), args.clone());
     Some(
         blocking(move || match command.as_str() {
-            "vault.list" => Ok(Value::Array(entries(&state)?.iter().map(describe).collect())),
+            "vault.list" => Ok(Value::Array(entries(&state)?.iter().map(|entry| describe(&state, entry)).collect())),
             "vault.save" => save(&state, &args),
             _ => delete(&state, &args),
         })
@@ -664,6 +669,11 @@ fn save(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         }
     };
 
+    let change = crate::skill_keys::Change::read(state, args)?;
+    change.check(state, &id, &kind)?;
+    // Une ligne préparée par l’agent (`vault_store` avec un skill, sans valeur) : l’utilisateur y colle la clé ensuite.
+    let waits = opt_arg::<bool>(args, "waits")?.unwrap_or(false);
+
     // `meta` ne garde que les champs non secrets connus du type : rien de sensible ne peut s’y glisser par erreur.
     let given_meta = text_fields(args, "meta")?;
     let mut meta = Map::new();
@@ -690,7 +700,7 @@ fn save(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
                 secret_changed |= field(Some(&secret), name) != Some(value);
                 secret[*name] = Value::String(value.to_string());
             }
-            None if *required && field(Some(&secret), name).is_none() => {
+            None if *required && !waits && field(Some(&secret), name).is_none() => {
                 return Err(AppError::new(format!("Saisir {}.", field_label(name))));
             }
             None => {}
@@ -726,8 +736,9 @@ fn save(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
             params![saved.id, saved.label, saved.kind, saved.meta.to_string(), saved.updated_at],
         )?;
     }
+    change.apply(state, &saved.id)?;
     state.emit("vault:changed", json!({ "id": saved.id }));
-    Ok(describe(&saved))
+    Ok(describe(state, &saved))
 }
 
 fn delete(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
@@ -751,6 +762,7 @@ fn delete(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         let db = lock_db(state)?;
         db.execute("DELETE FROM vault_entries WHERE id = ?1", params![id])?;
     }
+    crate::skill_keys::forget(state, &id)?;
     state.emit("vault:changed", json!({ "id": id }));
     Ok(Value::Null)
 }

@@ -38,6 +38,18 @@ export const vault = {
   type: "Type",
   keepSecret: "Laisser vide pour conserver la valeur enregistrée.",
   secretHint: "Rangé dans le trousseau de ce poste ; Alfred ne l’affiche jamais.",
+  /** Clé reliée à un skill (AP-132) : elle ne sert qu’à ses commandes. */
+  skill: "Skill qui s’en sert",
+  skillNone: "Aucun",
+  skillNoneHint: "Elle sert aux comptes de vos services.",
+  skillHint: "Seules les commandes de ce skill la reçoivent. L’agent n’en voit que le nom.",
+  ofSkill: (name: string) => `Skill « ${name} »`,
+  skillGone: (name: string) => `Le skill « ${name} » n’est plus là, ou un autre a pris sa place`,
+  skillLoses: (name: string) => `Le skill « ${name} » n’aura plus cette clé`,
+  skillLosesText: "Ses scripts et ses automatisations qui la nomment s’arrêteront.",
+  accountsLose: (names: string) => `${names} : plus de clé`,
+  accountsLoseText:
+    "Les pages et les automatisations qui se servent de ce compte s’arrêteront, jusqu’à ce que vous lui donniez une autre clé.",
   reveal: {
     secretValue: "la valeur secrète",
     named: (label: string) => `« ${label} »`,

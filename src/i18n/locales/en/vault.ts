@@ -40,6 +40,17 @@ export const vault: typeof reference = {
   type: "Type",
   keepSecret: "Leave empty to keep the saved value.",
   secretHint: "Stored in this computer’s keychain; Alfred never shows it.",
+  /** Clé reliée à un skill (AP-132) : elle ne sert qu’à ses commandes. */
+  skill: "Skill that uses it",
+  skillNone: "None",
+  skillNoneHint: "It is used by the accounts of your services.",
+  skillHint: "Only this skill’s commands receive it. The agent only sees its name.",
+  ofSkill: (name: string) => `Skill “${name}”`,
+  skillGone: (name: string) => `The skill “${name}” is gone, or another one took its place`,
+  skillLoses: (name: string) => `The skill “${name}” will no longer have this key`,
+  skillLosesText: "Its scripts and automations that name the key will stop.",
+  accountsLose: (names: string) => `${names}: no key any more`,
+  accountsLoseText: "The pages and automations that use this account will stop until you give it another key.",
   reveal: {
     secretValue: "the secret value",
     named: (label: string) => `“${label}”`,

@@ -75,17 +75,17 @@ async fn scripted_claude(root: &Path) {
     std::env::set_var("ANTHROPIC_API_KEY", "essai");
 }
 
-struct Desk {
+pub(super) struct Desk {
     provider: &'static str,
-    state: Arc<AppState>,
-    root: PathBuf,
-    space: PathBuf,
+    pub(super) state: Arc<AppState>,
+    pub(super) root: PathBuf,
+    pub(super) space: PathBuf,
     _servers: Servers,
     _dir: tempfile::TempDir,
 }
 
 /// Une session ouverte ; `cards` : les cartes montrées à l’utilisateur, qui les refuse toutes.
-struct Session {
+pub(super) struct Session {
     provider: &'static str,
     state: Arc<AppState>,
     handle: String,
@@ -96,7 +96,7 @@ struct Session {
 impl Desk {
     /// Codex ouvre en écriture le dossier temporaire du système : son essai se tient ailleurs. OpenCode compte tout un dépôt
     /// Git comme son projet : le sien se tient hors de celui d’Alfred.
-    async fn new(provider: &'static str) -> Self {
+    pub(super) async fn new(provider: &'static str) -> Self {
         let base = match provider {
             "opencode" => std::env::temp_dir(),
             _ => Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join("tmp"),
@@ -110,6 +110,10 @@ impl Desk {
             _ => scripted_opencode(&root).await,
         }
         let state = AppState::new(&root.join("data")).unwrap();
+        // Avec la vraie CLI (`ALFRED_TEST_EXE`, `tests_cles_reelles.rs`), le cœur l’écoute ; sinon personne ne l’appelle.
+        if std::env::var_os("ALFRED_TEST_EXE").is_some() {
+            crate::server::start(state.clone()).await.unwrap();
+        }
         let _ = state.server.set(ServerInfo { port: 9 });
         let space = crate::space::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
         let path = space.root.clone();
@@ -137,7 +141,7 @@ impl Desk {
         json!([{ "path": rapports, "writable": true }, { "path": self.root.join("espace/clients") }, { "path": self.root.join("Factures"), "writable": false }])
     }
 
-    async fn open(&self, agent: &str, conversation: &str, mode: &str, cwd: &Path, resume: Option<&str>) -> Session {
+    pub(super) async fn open(&self, agent: &str, conversation: &str, mode: &str, cwd: &Path, resume: Option<&str>) -> Session {
         crate::agent_roster::bind(&self.state, conversation, agent).unwrap();
         let args = json!({
             "provider": self.provider, "cwd": cwd, "spaceDir": self.space, "conversation": conversation,
@@ -151,13 +155,13 @@ impl Desk {
 }
 
 impl Session {
-    async fn call(&self, command: &str, mut args: Value) {
+    pub(super) async fn call(&self, command: &str, mut args: Value) {
         args["handle"] = json!(self.handle);
         session::handle(&self.state, command, &args).await.unwrap().unwrap();
     }
 
     /// Un appel d’outil du modèle : sa réponse et les cartes montrées, refusées.
-    async fn tool(&self, tool: &str, input: Value) -> (String, Vec<String>) {
+    pub(super) async fn tool(&self, tool: &str, input: Value) -> (String, Vec<String>) {
         let mut events = self.state.events.subscribe();
         self.call("agents.send", json!({ "text": format!("APPEL {}", json!({ "tool": tool, "input": input })) })).await;
         let (mut reply, mut cards) = (String::new(), Vec::new());
@@ -199,7 +203,7 @@ impl Session {
         }
     }
 
-    fn shell(&self, command: &str) -> (&'static str, Value) {
+    pub(super) fn shell(&self, command: &str) -> (&'static str, Value) {
         match self.provider {
             "claude" => ("Bash", json!({ "command": command })),
             "codex" => ("exec_command", json!({ "cmd": command, "yield_time_ms": 20000 })),

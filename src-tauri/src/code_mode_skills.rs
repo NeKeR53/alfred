@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 use crate::error::{AppError, AppResult};
 use crate::agent_outside::Watch;
 use crate::harness_commands::{Granted, Shell};
+use crate::skill_keys::Keys;
 use crate::skill_python;
 
 /// Sortie gardée par flux, en octets.
@@ -55,6 +56,12 @@ pub struct Checked {
 const MAX_CMD_LINE: usize = 7_500;
 
 impl Checked {
+    /// La ligne telle que le script l’a écrite, quand le premier argument nommait un script.
+    fn written(mut self, gate: &Gate, program: &str, args: &[String]) -> Self {
+        self.line = command_line(program, args, gate.shell);
+        self
+    }
+
     /// Ce que ce poste abîmerait en route, pour une commande lancée sans que l’agent soit là. `body` : le fichier du corps.
     /// Sous Windows, un `.cmd` ne reçoit pas de retour à la ligne, et PowerShell lit les accents dans la page de codes du poste.
     pub fn spoils(&self, stdin: Option<&str>, body: Option<&str>, windows: bool) -> Option<&'static str> {
@@ -85,12 +92,61 @@ type Launch = (PathBuf, Vec<String>, PathBuf);
 
 /// `api.skills.<commande>(args)` : la commande d’un skill coché, lancée comme son SKILL.md le dit.
 pub fn check(gate: &Gate, program: &str, args: &[String]) -> AppResult<Checked> {
-    let launch = match skill_launch(gate, program)? {
-        Some(launch) => launch,
-        None if gate.free => raw(gate, program, &gate.cwd)?,
-        None => return Err(unknown(gate, program)),
+    if let Some(launch) = skill_launch(gate, program)? {
+        return Ok(ready(gate, program, launch, args));
+    }
+    if let Some(launch) = script_of_skill(gate, program, args)? {
+        return Ok(ready(gate, program, launch, &args[1..]).written(gate, program, args));
+    }
+    if gate.free {
+        return Ok(ready(gate, program, raw(gate, program, &gate.cwd)?, args));
+    }
+    Err(unknown(gate, program))
+}
+
+/// `api.skills.<commande>(args, { secrets })` : la commande du skill `home`, à qui appartiennent les clés, et de lui seul.
+/// Ses propres fichiers passent avant un programme du poste au même nom. Un lien qui sort du dossier du skill, ou un
+/// programme rangé dans le dossier où l’agent travaille, n’est pas ce skill : la clé n’y va pas.
+pub fn check_keyed(gate: &Gate, home: &Path, program: &str, args: &[String]) -> AppResult<Checked> {
+    let only = Gate { granted: Granted::default(), cwd: gate.cwd.clone(), shell: gate.shell, homes: vec![home.to_path_buf()], free: false };
+    let own = match own_launch(&only, program)? {
+        Some(launch) => Some((launch, args)),
+        None => script_of_skill(&only, program, args)?.map(|launch| (launch, &args[1..])),
     };
-    Ok(ready(gate, program, launch, args))
+    let (launch, rest) = match own {
+        Some(found) => found,
+        None => (skill_launch(&only, program)?.ok_or_else(|| {
+            let name = home.file_name().unwrap_or_default().to_string_lossy();
+            AppError::new(format!("« {program} » n’est pas une commande du skill « {name} », à qui appartient la clé demandée : la clé ne part pas.{}", examples(&only)))
+        })?, args),
+    };
+    let real = crate::agents::real;
+    let (inside, work) = (real(home), real(&gate.cwd));
+    let strays = |path: &Path| !real(path).starts_with(&inside);
+    let (path, before, start) = &launch;
+    let module = before.iter().position(|word| word == "-m").and_then(|at| before.get(at + 1)).map(|name| name.split('.').fold(start.clone(), |path, part| path.join(part)));
+    let code = module.into_iter().flat_map(|path| [path.join("__main__.py"), path.with_extension("py"), path]);
+    let files = before.iter().map(PathBuf::from).filter(|path| path.is_absolute()).chain(code).filter(|path| path.exists());
+    if let Some(file) = files.into_iter().find(|file| strays(file)) {
+        return Err(AppError::new(format!("« {program} » mène hors du dossier du skill, par un lien ({}) : la clé ne part pas.", file.display())));
+    }
+    // Le Python d’un `.venv` est souvent un lien vers celui du poste : seul son emplacement compte.
+    if !path.starts_with(home) && strays(path) && real(path).starts_with(&work) {
+        return Err(AppError::new(format!("« {program} » est lancé par un programme rangé dans le dossier de travail ({}) : la clé ne part pas.", path.display())));
+    }
+    Ok(ready(gate, program, launch, rest).written(gate, program, args))
+}
+
+/// `api.skills.telegram(["envoyer", …])` : le nom du skill, puis celui d’un de ses scripts.
+fn script_of_skill(gate: &Gate, name: &str, args: &[String]) -> AppResult<Option<Launch>> {
+    let Some(script) = args.first() else { return Ok(None) };
+    for home in gate.homes.iter().filter(|home| skill_python::names(home).iter().any(|known| same(known, name))) {
+        let only = Gate { granted: Granted::default(), cwd: gate.cwd.clone(), shell: gate.shell, homes: vec![home.clone()], free: false };
+        if let Some(launch) = skill_script(&only, script)? {
+            return Ok(Some(launch));
+        }
+    }
+    Ok(None)
 }
 
 /// `api.run(programme, args, { cwd })` : la commande telle que l’agent l’écrit dans son shell. En « Ne jamais demander »,
@@ -181,34 +237,37 @@ fn python_module<'a>(gate: &Gate, program: &str, args: &'a [String], asked: Opti
     Ok(Some(((python, before, root), &args[at + 2..])))
 }
 
-/// La commande `name` d’un skill coché : installée, module Python, script, programme de son `.venv` ou point d’entrée.
-fn skill_launch(gate: &Gate, name: &str) -> AppResult<Option<Launch>> {
-    let module = |home: &Path, module: &str| -> AppResult<Option<Launch>> {
-        let Some(root) = skill_python::root_of(home, module) else { return Ok(None) };
-        let (python, mut before) = skill_python::of_skill(home, "python")?;
-        before.extend(["-m".to_string(), module.to_string()]);
-        Ok(Some((python, before, root)))
-    };
+/// `python -m <module>` avec le Python du skill.
+fn module_launch(home: &Path, module: &str) -> AppResult<Option<Launch>> {
+    let Some(root) = skill_python::root_of(home, module) else { return Ok(None) };
+    let (python, mut before) = skill_python::of_skill(home, "python")?;
+    before.extend(["-m".to_string(), module.to_string()]);
+    Ok(Some((python, before, root)))
+}
+
+/// Le module Python `name` d’un skill coché.
+fn packaged<'a>(gate: &'a Gate, name: &str) -> Option<(&'a PathBuf, String)> {
     let own = |home: &PathBuf| skill_python::modules(home).into_iter().find(|known| same(known, name) || known.rsplit('.').next().is_some_and(|last| same(last, name)));
-    let named = |home: &&PathBuf| skill_python::names(home).iter().any(|known| same(known, name));
-    let packaged = gate.homes.iter().find_map(|home| own(home).map(|module| (home, module)));
-    // Le nom du skill désigne son paquet : un programme du poste au même nom (Outlook) n’est pas la commande du skill.
-    if packaged.is_none() {
-        for home in gate.homes.iter().filter(named) {
-            if let Some(first) = skill_python::modules(home).first() {
-                return module(home, first);
-            }
+    gate.homes.iter().find_map(|home| own(home).map(|module| (home, module)))
+}
+
+/// Le nom du skill désigne son paquet : un programme du poste au même nom (Outlook) n’est pas la commande du skill.
+fn named_package(gate: &Gate, name: &str) -> AppResult<Option<Launch>> {
+    for home in gate.homes.iter().filter(|home| skill_python::names(home).iter().any(|known| same(known, name))) {
+        if let Some(first) = skill_python::modules(home).first() {
+            return module_launch(home, first);
         }
     }
-    let known = || gate.granted.programs.iter().cloned().chain(gate.homes.iter().flat_map(|home| crate::skills::programs_of("", home))).any(|known| known.eq_ignore_ascii_case(name));
-    if crate::harness_commands::names_a_program(name) && (packaged.is_some() || known()) {
-        if let Some(path) = resolve(name) {
-            return Ok(Some((path, Vec::new(), gate.cwd.clone())));
-        }
+    Ok(None)
+}
+
+/// La commande `name` d’un skill coché, dans les fichiers du skill : module Python, script, programme de son `.venv` ou point
+/// d’entrée.
+fn own_launch(gate: &Gate, name: &str) -> AppResult<Option<Launch>> {
+    if let Some((home, found)) = packaged(gate, name) {
+        return module_launch(home, &found);
     }
-    if let Some((home, found)) = packaged {
-        return module(home, &found);
-    }
+    // Un script du nom demandé, sinon le paquet que désigne le nom du skill.
     if let Some(launch) = skill_script(gate, name)? {
         return Ok(Some(launch));
     }
@@ -222,7 +281,24 @@ fn skill_launch(gate: &Gate, name: &str) -> AppResult<Option<Launch>> {
         before.extend(skill_python::entry_args(name, &module, &function));
         return Ok(Some((python, before, start)));
     }
-    Ok(None)
+    named_package(gate, name)
+}
+
+/// La commande `name` d’un skill coché : installée, sinon dans ses fichiers.
+fn skill_launch(gate: &Gate, name: &str) -> AppResult<Option<Launch>> {
+    let packaged = packaged(gate, name);
+    if packaged.is_none() {
+        if let Some(launch) = named_package(gate, name)? {
+            return Ok(Some(launch));
+        }
+    }
+    let known = || gate.granted.programs.iter().cloned().chain(gate.homes.iter().flat_map(|home| crate::skills::programs_of("", home))).any(|known| known.eq_ignore_ascii_case(name));
+    if crate::harness_commands::names_a_program(name) && (packaged.is_some() || known()) {
+        if let Some(path) = resolve(name) {
+            return Ok(Some((path, Vec::new(), gate.cwd.clone())));
+        }
+    }
+    own_launch(gate, name)
 }
 
 /// La commande telle quelle, comme le shell la trouverait depuis `dir`.
@@ -377,12 +453,18 @@ pub static TEST_DIRS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec
 /// Lance la commande, sans shell, depuis son dossier de départ : `{ code, stdout, stderr, json? }`. Un code de sortie
 /// non nul n’est pas une panne : le script le lit.
 pub async fn execute(checked: &Checked, stdin: Option<&str>, timeout: Duration) -> AppResult<Value> {
+    execute_keyed(checked, stdin, timeout, &Keys::default()).await
+}
+
+/// `execute`, avec des clés dans l’environnement de ce processus seul. Ce qu’il écrit est masqué avant d’être rendu.
+pub async fn execute_keyed(checked: &Checked, stdin: Option<&str>, timeout: Duration, keys: &Keys) -> AppResult<Value> {
     use tokio::io::AsyncWriteExt;
     let cwd = checked.cwd.is_dir().then(|| checked.cwd.to_string_lossy().to_string());
     let mut command = tokio::process::Command::from(crate::agents::command(&checked.path, cwd.as_deref()));
     command
         // Un script Python écrit ses accents en UTF-8, sous Windows aussi.
         .env("PYTHONUTF8", "1")
+        .envs(keys.env().iter().map(|(name, value)| (name, value)))
         .args(&checked.before)
         .args(&checked.args)
         .stdin(if stdin.is_some() { std::process::Stdio::piped() } else { std::process::Stdio::null() })
@@ -400,11 +482,22 @@ pub async fn execute(checked: &Checked, stdin: Option<&str>, timeout: Duration) 
     let output = tokio::time::timeout(timeout, async { tokio::join!(feed, child.wait_with_output()).1 })
         .await
         .map_err(|_| AppError::new(format!("« {} » n’a pas fini à temps : arrêtée.", checked.program)))??;
-    let text = |bytes: &[u8]| String::from_utf8_lossy(&bytes[..bytes.len().min(MAX_STREAM)]).to_string();
+    // Masquer d’abord, couper ensuite : une clé coupée en deux ne se reconnaîtrait plus.
+    let text = |bytes: &[u8]| {
+        if keys.is_empty() {
+            return String::from_utf8_lossy(&bytes[..bytes.len().min(MAX_STREAM)]).to_string();
+        }
+        let mut text = keys.redact(&String::from_utf8_lossy(bytes));
+        text.truncate((0..=MAX_STREAM.min(text.len())).rev().find(|at| text.is_char_boundary(*at)).unwrap_or(0));
+        text
+    };
     let stdout = text(&output.stdout);
+    // Le JSON se lit avant le masque : un masque à la place d’un nombre ne serait plus du JSON.
+    let raw = &output.stdout[..output.stdout.len().min(MAX_STREAM)];
+    let parsed = serde_json::from_str::<Value>(String::from_utf8_lossy(raw).trim());
     let mut shown = json!({ "code": output.status.code(), "stdout": stdout, "stderr": text(&output.stderr) });
-    if let Ok(parsed) = serde_json::from_str::<Value>(stdout.trim()) {
-        shown["json"] = parsed;
+    if let Ok(parsed) = parsed {
+        shown["json"] = keys.redact_value(parsed);
     }
     Ok(shown)
 }

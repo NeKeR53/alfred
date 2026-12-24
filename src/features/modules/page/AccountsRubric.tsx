@@ -87,7 +87,7 @@ export function useAccountsRubric(): RubricView {
   const [checked, setChecked] = useState<Record<string, Checked>>({});
   const [changing, setChanging] = useState<string>();
   const [editing, setEditing] = useState<{ client: ClientItem; instance?: ClientInstanceItem }>();
-  const [vault, setVault] = useState<{ entry?: VaultEntry }>();
+  const [vault, setVault] = useState<{ entry?: VaultEntry; accounts?: string[] }>();
   useOpenedList("accounts");
 
   const failed = (title: string) => (error: unknown) =>
@@ -101,6 +101,15 @@ export function useAccountsRubric(): RubricView {
     row.client
       ? setEditing({ client: row.client, ...(row.instance ? { instance: row.instance } : {}) })
       : setVault(row.entry ? { entry: row.entry } : {});
+
+  /** Plusieurs comptes peuvent se servir de la même clé : tous la perdent. */
+  const give = (entry: VaultEntry) =>
+    setVault({
+      entry,
+      accounts: (accounts ? rowsOf(accounts) : [])
+        .filter((row) => row.client && row.entry?.id === entry.id)
+        .map((row) => (row.detail ? `${row.label} ${row.detail}` : row.label)),
+    });
 
   /** Garde la clé, puis essaie le compte : une clé refusée le dit sous le champ, et peut être corrigée aussitôt. */
   const keep = async (row: Row, value: string) => {
@@ -192,7 +201,11 @@ export function useAccountsRubric(): RubricView {
         danger: true,
         confirm: {
           title: a.deleteTitle(row.detail ? `${row.label} · ${row.detail}` : row.label),
-          message: client ? a.deleteAccount : a.deleteKey,
+          message: client
+            ? a.deleteAccount
+            : row.entry?.owner
+              ? `${a.deleteKey} ${t.vault.skillLosesText}`
+              : a.deleteKey,
           confirmLabel: t.common.delete,
         },
         onPress: () =>
@@ -213,6 +226,10 @@ export function useAccountsRubric(): RubricView {
         : []),
       ...(wanted && (instance?.connected ?? client?.connected)
         ? [{ id: "disconnect", label: r.disconnect, onPress: () => services.disconnect(wanted) }]
+        : []),
+      // La clé d’un compte peut aller à un skill : la fenêtre dit d’abord ce que ce compte y perd.
+      ...(client && row.entry && row.entry.kind !== "oauth2"
+        ? [{ id: "give", label: r.giveToSkill, onPress: () => give(row.entry as VaultEntry) }]
         : []),
       ...(client && !client.simple && client.instances.length
         ? [{ id: "add", label: r.addAccount, onPress: () => setEditing({ client }) }]
@@ -307,6 +324,7 @@ export function useAccountsRubric(): RubricView {
     <VaultEntryDialog
       key={vault.entry?.id ?? "nouvelle"}
       {...(vault.entry ? { entry: vault.entry } : {})}
+      {...(vault.accounts ? { accounts: vault.accounts } : {})}
       onClose={() => setVault(undefined)}
       onSaved={() => setVault(undefined)}
     />

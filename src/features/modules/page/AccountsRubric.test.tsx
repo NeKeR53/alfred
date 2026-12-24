@@ -16,12 +16,22 @@ vi.hoisted(() => {
 import { invoke, onNativeEvent, openExternal } from "../../../lib/native";
 import { useShell } from "../../../shell/store";
 import type { ClientInstanceItem, ClientItem } from "../../clients/api";
+import { useSkills } from "../../skills/store";
 import { renderSections } from "../../space/sections.test-helper";
 import type { VaultEntry } from "../../vault/api";
 import { type Accounts, useModules } from "../store";
 import { useAccountsRubric } from "./AccountsRubric";
 import { accountsToFix } from "./accountRows";
 import { useModulesPage } from "./open";
+
+// jsdom n’implémente pas les modales natives.
+HTMLDialogElement.prototype.showModal = function () {
+  this.open = true;
+};
+HTMLDialogElement.prototype.close = function () {
+  this.open = false;
+  this.dispatchEvent(new Event("close"));
+};
 
 const KEY = "cle-secrete-1234";
 let calls: Array<{ command: string; args: Record<string, unknown> }>;
@@ -92,6 +102,12 @@ beforeEach(() => {
     "clients.test": () => ({ ok: true, status: 200, durationMs: 84, message: "" }),
     "clients.connect": () => ({ authorizationUrl: "https://service.example/ouvrir" }),
     "vault.save": () => entry("cle-b", "Google — Travail"),
+    "skills.list": () => ({
+      space: [{ name: "telegram", dir: "/espace/skills/telegram", path: "", active: true, inSpace: true }],
+      local: [
+        { name: "notes", dir: "/poste/notes", path: "", active: false, inSpace: false, folder: "~/.claude/skills" },
+      ],
+    }),
   };
   useShell.setState({ snapshot: { path: "/espace", modules: [], sections: [], pages: [] } as never });
   useModulesPage.setState({ tab: "accounts", accounts: null });
@@ -191,6 +207,94 @@ it("supprime une clé après une question", async () => {
   expect(args("vault.delete")).toEqual([]);
   await user.click(within(question).getByRole("button", { name: "Supprimer" }));
   await waitFor(() => expect(args("vault.delete")).toEqual([{ id: "cle-ia" }]));
+});
+
+const ofSkill = (found = true) =>
+  entry("cle-tg", "Bot Telegram", {
+    owner: { kind: "skill", name: "telegram", dir: "/espace/skills/telegram", found },
+  });
+const action = async (user: ReturnType<typeof userEvent.setup>, line: HTMLElement, name: string) => {
+  const direct = within(line).queryByRole("button", { name });
+  if (direct) return user.click(direct);
+  await user.click(within(line).getByRole("button", { name: "Plus d'actions" }));
+  await user.click(await screen.findByRole("menuitem", { name }));
+};
+const choose = async (user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement, name: RegExp) => {
+  await user.click(within(dialog).getByRole("button", { name: /Afficher les choix.*/ }));
+  await user.click(await screen.findByRole("option", { name }));
+};
+
+it("donne la clé d’un compte à un skill : la fenêtre dit d’abord ce que le compte y perd, sans recoller la clé", async () => {
+  const user = userEvent.setup();
+  show();
+  await action(user, row("Perso"), "Donner la clé à un skill");
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).queryByText(/plus de clé/)).toBeNull();
+  await choose(user, dialog, /telegram/);
+  expect(await within(dialog).findByText("Google Perso : plus de clé")).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Enregistrer" }));
+  await waitFor(() =>
+    expect(args("vault.save")).toEqual([
+      {
+        id: "cle-a",
+        label: "Google — Perso",
+        kind: "token",
+        meta: {},
+        secrets: {},
+        owner: { kind: "skill", dir: "/espace/skills/telegram" },
+        take: true,
+      },
+    ]),
+  );
+});
+
+it("la clé d’un skill dit à qui elle est ; la modifier ne change pas son propriétaire, la rendre le dit", async () => {
+  const user = userEvent.setup();
+  useModules.setState({ accounts: accounts([], [ofSkill()]) });
+  show();
+  expect(row("Bot Telegram")).toHaveTextContent("Skill « telegram »");
+  expect(accountsToFix(accounts([], [ofSkill()]))).toBe(0);
+  await action(user, row("Bot Telegram"), "Modifier…");
+  let dialog = await screen.findByRole("dialog");
+  await user.click(within(dialog).getByRole("button", { name: "Enregistrer" }));
+  await waitFor(() => expect(args("vault.save")).toHaveLength(1));
+  expect(args("vault.save")[0]).not.toHaveProperty("owner");
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await action(user, row("Bot Telegram"), "Modifier…");
+  dialog = await screen.findByRole("dialog");
+  await choose(user, dialog, /^Aucun$/);
+  expect(await within(dialog).findByText("Le skill « telegram » n’aura plus cette clé")).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Enregistrer" }));
+  await waitFor(() => expect(args("vault.save")[1]).toMatchObject({ owner: null, take: true }));
+});
+
+it("un skill disparu ou remplacé est à réparer, et se relie à nouveau", async () => {
+  const user = userEvent.setup();
+  useModules.setState({ accounts: accounts([], [ofSkill(false)]) });
+  show();
+  const line = row("Bot Telegram");
+  expect(line).toHaveTextContent("Le skill « telegram » n’est plus là, ou un autre a pris sa place");
+  await user.click(within(line).getByRole("button", { name: "Compléter" }));
+  await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Enregistrer" }));
+  await waitFor(() =>
+    expect(args("vault.save")[0]).toMatchObject({
+      owner: { kind: "skill", dir: "/espace/skills/telegram" },
+      take: true,
+    }),
+  );
+});
+
+it("des skills qui ne répondent jamais n’empêchent pas de garder une clé", async () => {
+  const user = userEvent.setup();
+  replies["skills.list"] = () => new Promise(() => {});
+  useSkills.setState({ list: undefined, failure: undefined });
+  show();
+  await action(user, row("Service d’IA"), "Modifier…");
+  const dialog = await screen.findByRole("dialog");
+  await user.type(within(dialog).getByLabelText(/^Valeur/, { selector: "input" }), KEY);
+  await user.click(within(dialog).getByRole("button", { name: "Enregistrer" }));
+  await waitFor(() => expect(args("vault.save")[0]).toMatchObject({ id: "cle-ia", secrets: { value: KEY } }));
 });
 
 it("le compte demandé depuis un module passe devant", () => {

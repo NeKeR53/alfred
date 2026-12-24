@@ -21,6 +21,8 @@ pub mod window;
 #[cfg(test)]
 mod tests_banc_construction;
 #[cfg(test)]
+mod tests_cles_reelles;
+#[cfg(test)]
 mod tests_codex;
 #[cfg(test)]
 mod tests_codex_droits;

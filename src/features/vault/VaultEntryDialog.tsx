@@ -1,9 +1,10 @@
-import { type FormEvent, useState } from "react";
-import { Button, Modal, Select, TextInput } from "socle-ui";
+import { type FormEvent, useEffect, useState } from "react";
+import { Alert, Button, ComboBox, type ComboBoxItem, Modal, Select, TextInput } from "socle-ui";
 import { type AlfredMessages, useT } from "../../i18n";
 import { Stack } from "../../kit";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
+import { type SkillsList, startSkills, useSkills } from "../skills/store";
 import {
   ID_PATTERN,
   saveVaultEntry,
@@ -11,6 +12,7 @@ import {
   VAULT_KINDS,
   type VaultEntry,
   type VaultKind,
+  type VaultOwner,
   vaultKindLabel,
 } from "./api";
 
@@ -40,6 +42,25 @@ function fieldsOf(t: AlfredMessages["vault"]["fields"]): Record<VaultKind, KindF
   };
 }
 
+/** Choix « Aucun » : la clé sert aux comptes. */
+const NONE = "";
+const NONE_ITEM = "aucun";
+
+/** Les skills de l’espace, puis ceux du poste. Le propriétaire actuel y est toujours, même disparu ou rangé derrière un lien. */
+function skillItems(list: SkillsList | undefined, owner: VaultOwner | undefined): ComboBoxItem[] {
+  const known = [...(list?.space ?? []), ...(list?.local ?? [])];
+  const items = known.map((skill) => ({
+    id: skill.dir,
+    label: skill.name,
+    ...(skill.folder ? { description: skill.folder } : {}),
+  }));
+  if (!owner || items.some((item) => item.id === owner.dir)) return items;
+  const homonyms = items.filter((item) => item.label === owner.name);
+  // Un seul skill de ce nom, et le propriétaire est là : c’est lui, vu par un autre chemin.
+  const others = owner.found && homonyms.length === 1 ? items.filter((item) => item !== homonyms[0]) : items;
+  return [{ id: owner.dir, label: owner.name }, ...others];
+}
+
 type Errors = Partial<Record<"label" | "id" | "meta" | "secret", string>>;
 
 /**
@@ -50,6 +71,7 @@ export function VaultEntryDialog({
   entry,
   fixedKind,
   suggested,
+  accounts = [],
   onClose,
   onSaved,
 }: {
@@ -59,6 +81,8 @@ export function VaultEntryDialog({
   fixedKind?: VaultKind;
   /** Valeurs proposées à la création. */
   suggested?: { id?: string; label?: string };
+  /** Noms des comptes qui se servent de cette clé : ils la perdent si elle va à un skill. */
+  accounts?: string[];
   onClose: () => void;
   onSaved: (entry: VaultEntry) => void;
 }) {
@@ -74,7 +98,15 @@ export function VaultEntryDialog({
   const [secret, setSecret] = useState("");
   const [errors, setErrors] = useState<Errors>({});
   const [pending, setPending] = useState(false);
+  const [skill, setSkill] = useState(entry?.owner?.dir ?? NONE);
+  const skills = useSkills((state) => state.list);
+  const skillsFailure = useSkills((state) => state.failure);
+  useEffect(startSkills, []);
 
+  const owner = entry?.owner;
+  // Un skill recréé au même endroit n’est plus le propriétaire : enregistrer le relie à nouveau.
+  const moves = skill !== (owner?.dir ?? NONE) || (owner?.found === false && skill !== NONE);
+  const loses = skill !== (owner?.dir ?? NONE) ? (owner ? [owner.name] : accounts) : [];
   const resolvedId = entry ? entry.id : idEdited ? id.trim() : slugify(label);
   const keepsSecret = Boolean(entry?.hasSecret);
 
@@ -96,6 +128,8 @@ export function VaultEntryDialog({
         kind,
         meta: fields.meta ? { [fields.meta.name]: meta.trim() } : {},
         secrets: secret ? { [fields.secret.name]: secret } : {},
+        // L’avertissement ci-dessous a nommé celui qui perd la clé.
+        ...(moves ? { owner: skill === NONE ? null : { kind: "skill", dir: skill }, take: true } : {}),
       });
       notify({ title: entry ? t.saved : t.added, tone: "success" });
       onSaved(saved);
@@ -166,6 +200,7 @@ export function VaultEntryDialog({
             onChange={(value) => {
               if (!value) return;
               setKind(value as VaultKind);
+              if (value === "oauth2") setSkill(NONE);
               setMeta("");
               setSecret("");
               setErrors({});
@@ -197,6 +232,23 @@ export function VaultEntryDialog({
               setErrors((current) => ({ ...current, secret: undefined }));
             }}
           />
+          {kind === "oauth2" ? null : (
+            <ComboBox
+              label={t.skill}
+              items={[{ id: NONE_ITEM, label: t.skillNone }, ...skillItems(skills, owner)]}
+              value={skill || NONE_ITEM}
+              onChange={(id) => setSkill(id && id !== NONE_ITEM ? id : NONE)}
+              description={skill === NONE ? t.skillNoneHint : t.skillHint}
+              isLoading={!skills && !skillsFailure}
+              loadError={skills ? undefined : skillsFailure}
+              onRetry={() => void useSkills.getState().load()}
+            />
+          )}
+          {loses.length ? (
+            <Alert tone="warning" announce title={owner ? t.skillLoses(owner.name) : t.accountsLose(loses.join(", "))}>
+              {owner ? t.skillLosesText : t.accountsLoseText}
+            </Alert>
+          ) : null}
         </Stack>
       </form>
     </Modal>

@@ -17,6 +17,16 @@ export interface VaultEntry {
   connected?: boolean;
   /** Le trousseau n’a pas pu être lu pour cette entrée. */
   problem?: string;
+  /** Le skill à qui elle appartient : elle ne sert qu’à ses commandes. Absent : elle sert aux comptes. */
+  owner?: VaultOwner;
+}
+
+export interface VaultOwner {
+  kind: "skill";
+  name: string;
+  dir: string;
+  /** Faux : le dossier du skill n’est plus là, ou un autre skill a pris sa place. */
+  found: boolean;
 }
 
 /** Types d’entrées du coffre ; le libellé suit la langue en cours. */
@@ -41,6 +51,10 @@ export interface VaultSaveInput {
   meta: Record<string, string>;
   /** Un champ absent ou vide conserve la valeur enregistrée. */
   secrets: Record<string, string>;
+  /** Absent : le propriétaire ne change pas ; `null` : la clé n’appartient plus à un skill. */
+  owner?: { kind: "skill"; dir: string } | null;
+  /** L’utilisateur a vu à qui il retire la clé. */
+  take?: boolean;
 }
 
 export const listVault = () => invoke<VaultEntry[]>("vault.list");

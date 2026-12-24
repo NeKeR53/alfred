@@ -5,7 +5,7 @@ import { STATUS } from "../../clients/useClients";
 import { type VaultEntry, type VaultKind, vaultKindLabel } from "../../vault/api";
 import type { Accounts } from "../store";
 
-/** Un compte d’un service, ou une clé du coffre dont aucun service ne se sert. */
+/** Un compte d’un service, ou une clé du coffre dont aucun service ne se sert : seule, ou celle d’un skill. */
 export interface AccountRow {
   id: string;
   label: string;
@@ -69,7 +69,7 @@ export function rowsOf({ clients, vault }: Accounts): AccountRow[] {
       (entry): AccountRow => ({
         id: `vault:${entry.id}`,
         label: entry.label,
-        detail: vaultKindLabel(entry.kind),
+        detail: entry.owner ? messages().vault.ofSkill(entry.owner.name) : vaultKindLabel(entry.kind),
         entry,
         key: keyOf(entry.id, entry.label, entry.kind, entry),
       }),
@@ -92,9 +92,11 @@ export function troubleOf(t: AlfredMessages, row: AccountRow): { error?: string;
   if (!client)
     return entry?.problem
       ? { error: entry.problem, repair: "edit" }
-      : entry && !entry.hasSecret
-        ? { error: r.keyMissing, repair: row.key ? "key" : "edit" }
-        : undefined;
+      : entry?.owner && !entry.owner.found
+        ? { error: t.vault.skillGone(entry.owner.name), repair: "edit" }
+        : entry && !entry.hasSecret
+          ? { error: r.keyMissing, repair: row.key ? "key" : "edit" }
+          : undefined;
   const problem = instance?.problem ?? client.problem ?? undefined;
   switch (instance?.status ?? client.status) {
     case "noInstance":

@@ -59,6 +59,17 @@ fn forbidden(name: &str) -> bool {
     FORBIDDEN.contains(&upper.as_str()) || FORBIDDEN_PREFIXES.iter().any(|prefix| upper.starts_with(prefix))
 }
 
+/// Une variable qu’un script nomme pour une clé (`skill_keys`) : la même liste que pour le compte d’un outil.
+pub fn check_variable(name: &str) -> AppResult<()> {
+    if !valid_name(name) {
+        return Err(AppError::new(format!("`secrets` : « {name} » n’est pas un nom de variable (lettres, chiffres et _).")));
+    }
+    if forbidden(name) {
+        return Err(AppError::new(format!("`secrets` : la variable « {name} » change le programme lancé ou ce qu’il charge. Choisir un autre nom.")));
+    }
+    Ok(())
+}
+
 /// Problèmes de forme de la déclaration (`check`, et chaque lancement : le fichier peut changer entre les deux).
 pub fn problems(owner: &str, tool: &str, decl: &AccountDecl, needs: &[ClientNeed]) -> Vec<String> {
     let mut problems = Vec::new();

@@ -69,6 +69,7 @@ export const rubrics: typeof reference = {
     addAccount: "Add an account",
     useByDefault: "Use by default",
     disconnect: "Sign out",
+    giveToSkill: "Give the key to a skill",
     verified: (when: string) => `Checked ${when}`,
     answers: (ms: number) => `Answers in ${ms} ms`,
     keyFor: (name: string) => `Key for ${name}`,

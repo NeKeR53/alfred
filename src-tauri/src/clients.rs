@@ -1003,6 +1003,28 @@ pub fn using_secret(space: &Space, secret: &str) -> Vec<String> {
         .collect()
 }
 
+/// Retire cette entrée du coffre des comptes de l’espace qui la nomment : elle a changé de propriétaire. Un compte validé le
+/// reste, sans clé.
+pub fn release_secret(state: &Arc<AppState>, secret: &str) -> AppResult<()> {
+    let Some(space) = state.try_space() else { return Ok(()) };
+    for (id, def) in load_all(&space) {
+        let Ok(mut def) = def else { continue };
+        if !def.instances.iter().any(|instance| instance.secret.as_deref() == Some(secret)) {
+            continue;
+        }
+        let trusted = trusted_instances(state, &space, &def);
+        for instance in def.instances.iter_mut().filter(|instance| instance.secret.as_deref() == Some(secret)) {
+            instance.secret = None;
+        }
+        store(&space, &def)?;
+        for instance in def.instances.iter().filter(|instance| trusted.contains(&instance.id)) {
+            record_trust(state, &space, &def.resolve_instance(instance)?)?;
+        }
+        state.emit("clients:changed", json!({ "client": id }));
+    }
+    Ok(())
+}
+
 /// Client qui répond au besoin `need` du module : celui que suivent ses sections par instance.
 pub fn client_for(space: &Space, module: &str, need: &str) -> AppResult<ClientDef> {
     resolve(space, module, need)
@@ -1299,6 +1321,7 @@ pub async fn secret_of(state: &Arc<AppState>, client: &Client) -> AppResult<(vau
             entry.label, client.label
         )));
     }
+    crate::skill_keys::refuse_account(state, id)?;
     let secret = vault::read_secret_async(id).await?;
     Ok((entry, secret))
 }
@@ -2656,7 +2679,10 @@ fn instance_state(state: &AppState, client: &Client) -> Value {
     let (mut has_secret, mut connected) = (auth.kind == AuthKind::None, None);
     if let Some(kind) = auth.kind.vault_kind() {
         let entry = auth.secret.as_deref().and_then(|id| vault::entry(state, id).ok().flatten());
+        // La clé d’un skill n’est pas celle de ce compte, même s’il la nomme encore (fichier venu d’un autre poste).
+        let owned = entry.as_ref().and_then(|entry| crate::skill_keys::refuse_account(state, &entry.id).err());
         match entry.filter(|entry| entry.kind == kind) {
+            Some(_) if owned.is_some() => problem = problem.or(owned.map(|error| error.message)),
             Some(entry) => match vault::secret_state(&entry) {
                 Ok(secret) => {
                     // Une application OAuth publique (PKCE) n’a pas de secret client : l’entrée suffit.
@@ -2710,12 +2736,14 @@ fn instance_state(state: &AppState, client: &Client) -> Value {
 const STATUS_ORDER: [&str; 6] = ["invalid", "toValidate", "noInstance", "missingSecret", "toConnect", "ready"];
 
 fn describe_instance(state: &AppState, def: &ClientDef, index: usize, instance: &Instance) -> Value {
+    // La clé d’un skill n’est pas montrée comme celle du compte : une nouvelle clé saisie ici prendrait sa place.
+    let secret = instance.secret.as_ref().filter(|id| crate::skill_keys::refuse_account(state, id).is_ok());
     let base = json!({
         "id": instance.id,
         "label": instance.display_label(),
         "url": instance.url,
         "method": instance.method,
-        "secret": instance.secret,
+        "secret": secret,
         "headers": instance.headers,
         "insecureTls": instance.insecure_tls,
         "params": instance.params,
@@ -2834,7 +2862,7 @@ fn describe(state: &AppState, def: &ClientDef, used_by: &[Value]) -> Value {
     }
     if simple {
         let mut auth = serde_json::to_value(&def.methods[0].auth).unwrap_or_else(|_| json!({}));
-        if let Some(secret) = &def.instances[0].secret {
+        if let Some(secret) = instances[0]["secret"].as_str() {
             auth["secret"] = json!(secret);
         }
         item["auth"] = auth;
@@ -2908,6 +2936,7 @@ fn check_entry_kind(state: &AppState, client: &Client) -> AppResult<()> {
                 "L’entrée du coffre choisie n’est pas du type attendu par cette authentification.",
             ));
         }
+        crate::skill_keys::refuse_account(state, secret)?;
     }
     Ok(())
 }

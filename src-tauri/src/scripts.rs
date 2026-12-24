@@ -244,6 +244,8 @@ pub struct ScriptCall {
     /// Script lancé comme à la main (fonction déduite d’un skill) : `input.args` devient ses arguments et
     /// `input.stdin` son entrée standard, au lieu du JSON de l’entrée sur stdin.
     pub command_line: bool,
+    /// Clés du skill (AP-132) : dans l’environnement de ce processus, et masquées dans ce qu’il écrit.
+    pub keys: crate::skill_keys::Keys,
 }
 
 pub(crate) struct Slot;
@@ -599,7 +601,7 @@ fn run_blocking(call: &ScriptCall, stop: Option<Arc<AtomicBool>>) -> AppResult<V
         program: interpreter.program.clone(),
         args,
         dir: call.dir.clone(),
-        env: call.env.clone(),
+        env: call.env.iter().chain(call.keys.env()).cloned().collect(),
         input,
         timeout: call.timeout,
         timeout_message: format!("La fonction n’a pas répondu en {} s : elle a été arrêtée.", call.timeout.as_secs()),
@@ -608,7 +610,15 @@ fn run_blocking(call: &ScriptCall, stop: Option<Arc<AtomicBool>>) -> AppResult<V
     if output.stopped {
         return Err(AppError::new("La fonction a été arrêtée."));
     }
-    let stderr = output.stderr.as_str();
+    // Masqué avant d’être coupé : une moitié de clé ne se reconnaîtrait plus.
+    let cleaned = if call.keys.is_empty() {
+        output.stderr.clone()
+    } else if output.stderr.len() >= MAX_STDERR {
+        call.keys.redact_tail(&output.stderr)
+    } else {
+        call.keys.redact(&output.stderr)
+    };
+    let stderr = cleaned.as_str();
     let detail = |extra: Value| {
         let mut detail = json!({ "stderr": stderr.trim_end() });
         if let (Some(object), Value::Object(extra)) = (detail.as_object_mut(), extra) {
@@ -628,7 +638,7 @@ fn run_blocking(call: &ScriptCall, stop: Option<Arc<AtomicBool>>) -> AppResult<V
             detail(Value::Null),
         ));
     }
-    Ok(parse_output(&output.stdout))
+    Ok(call.keys.redact_value(parse_output(&output.stdout)))
 }
 
 #[cfg(test)]
@@ -653,6 +663,7 @@ mod tests {
             timeout: Duration::from_secs(20),
             interpreter: None,
             command_line: false,
+            keys: Default::default(),
         }
     }
 

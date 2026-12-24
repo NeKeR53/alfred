@@ -214,7 +214,7 @@
       "id": "secrets",
       "group": "links",
       "calls": ["secrets.", "SECRET_REF_PREFIX"],
-      "agentExcluded": "Un secret ne passe jamais par un agent : il se saisit dans le coffre, et le service l’utilise sans le montrer."
+      "agentExcluded": "Un secret ne passe jamais par un agent : il se saisit dans le coffre, et le service l’utilise sans le montrer. La clé d’un skill se nomme dans un script (`api.skills.<commande>([…], { secrets })`, AP-132)."
     },
     {
       "id": "cli",

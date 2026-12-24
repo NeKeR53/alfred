@@ -316,6 +316,17 @@ fn named_among(mut found: Vec<Skill>, space: &Space, home: &Option<PathBuf>, nam
     found
 }
 
+/// Le dossier d’un skill connu (de l’espace, d’APM ou du poste), tel que la liste le donne.
+pub fn known_dir(space: &Space, home: &Option<PathBuf>, dir: &Path) -> AppResult<PathBuf> {
+    let wanted = crate::agents::real(dir);
+    space_skills(space)?
+        .into_iter()
+        .chain(local_skills(space, home))
+        .map(|skill| PathBuf::from(skill.dir))
+        .find(|known| crate::agents::real(known) == wanted)
+        .ok_or_else(|| AppError::new("Ce dossier n’est pas un skill connu d’Alfred."))
+}
+
 /// Un dossier de skill que l’interface peut lire : un skill de l’espace, ou un skill d’un dossier que lit un harnais.
 fn readable_dir(space: &Space, home: &Option<PathBuf>, dir: &Path) -> AppResult<PathBuf> {
     let refused = || AppError::new("Ce dossier n’est pas un skill connu d’Alfred.");

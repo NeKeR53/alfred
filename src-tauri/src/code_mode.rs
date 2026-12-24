@@ -43,7 +43,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (
         "run",
         "alfred run <fichier.ts | scripts/nom.ts | -> [--input '{…}' | @fichier] [--examples] [--again <id>] [--save module/nom] [--description …] [--params '[…]'] [--new]",
-        "Lance un script TypeScript. Il enchaîne des lectures : `await api.module.fonction(entrée)`, `await api.call(\"module/fonction\", entrée)`, `await api.states.get(\"module/etat\", { params })`, `await api.skills.<commande>([\"arg\", …], { stdin })` (la commande d’un de tes skills, lancée depuis le dossier du skill ; rend `{ code, stdout, stderr, json }`), `await api.run(\"python\", [\"-m\", \"paquet\", …], { cwd, stdin })` (une commande de ton shell : le programme et ses arguments à part, sans ligne de shell ; `cwd` au choix, inutile pour le paquet d’un skill ; même résultat ; en « Ne jamais demander », n’importe quelle commande, sinon celles de tes skills), `await api.alfred.<commande>({ … })` (une commande `alfred`, avec tes droits, dans un fil comme dans une automatisation : `await api.alfred.ask_user({ question: \"<titre>\", show: { label, caption, body } })` montre un contenu en grand sans rien attendre, `api.alfred.notify({ title, body, show })` annonce, `api.alfred.notebook_read()` et `notebook_write` retiennent ce qui est déjà montré ; `api.run(\"alfred\", […])` marche aussi). Un `code` non nul est une erreur du programme : lis `stderr`. Le code est le corps d’une fonction asynchrone : `await`, `return` et `console.log` permis, `input` vaut `--input` (sous PowerShell, qui retire les guillemets d’un JSON : `--input @fichier.json`), pas d’import. `scripts/<nom>.ts` : un script de ton carnet, d’où que tu lances la commande. Il tourne sans réseau ni disque. Rend `result` (la valeur rendue), `logs` et `calls`. Une lecture part tout de suite ; une écriture (fonction qui n’est pas `effect: read`) part aussi tout de suite, sauf en « Accord à chaque action » : là, elle attend l’accord de l’utilisateur, par une carte dans la conversation (90 s au plus, sinon rien n’est écrit) ; il peut l’accorder pour toute la conversation. Si tes consignes ou tes règles disent de demander avant un envoi, suis-les : Alfred ne le fait pas pour toi. Limites : 60 s, 20 000 caractères de sortie. `--examples` : les fonctions de connecteur rendent leurs données d’exemple, sans joindre le service. Écrire le code dans un fichier, ou `alfred run - <<'EOF'` … `EOF` (une commande `alfred` seule passe sans demande d’accord). Chaque exécution est gardée 7 jours (`alfred runs`) : `--again <id>` la relance (avec son entrée, ou `--input`). `--save module/nom` garde une exécution réussie comme vraie fonction du module (une écriture si elle a écrit) (`--save nom` : dans le module le plus appelé, sinon `mes-scripts`) ; acceptée tout de suite ; en « Accord à chaque action », une écriture attend une fois l’accord de l’utilisateur. Avant de garder, généraliser : chaque valeur en dur (identifiant, date, seuil, nom de projet, filtre) devient un paramètre lu dans `input`, déclaré par `--params '[{\"id\":\"equipe\",\"description\":\"Équipe suivie\",\"default\":\"Data\",\"example\":\"Ventes\"}]'` : description et défaut obligatoires (le défaut vaut quand l’appelant ne le donne pas). Un script proche d’un script gardé (mêmes appels, code voisin) est refusé : généraliser celui-là et le garder sous son nom. `--save` sur un nom déjà gardé met la fonction à jour : ses paramètres restent, un nouveau champ d’entrée a un défaut, ses anciens tests restent et doivent passer, un test s’ajoute pour les nouveaux paramètres. `--new` : garder à part un script vraiment différent.",
+        "Lance un script TypeScript. Il enchaîne des lectures : `await api.module.fonction(entrée)`, `await api.call(\"module/fonction\", entrée)`, `await api.states.get(\"module/etat\", { params })`, `await api.skills.<commande>([\"arg\", …], { stdin })` (la commande d’un de tes skills, lancée depuis le dossier du skill ; rend `{ code, stdout, stderr, json }` ; `secrets: { VARIABLE: \"cle\" }` y met une clé du coffre reliée à ce skill, sans te la montrer), `await api.run(\"python\", [\"-m\", \"paquet\", …], { cwd, stdin })` (une commande de ton shell : le programme et ses arguments à part, sans ligne de shell ; `cwd` au choix, inutile pour le paquet d’un skill ; même résultat ; en « Ne jamais demander », n’importe quelle commande, sinon celles de tes skills), `await api.alfred.<commande>({ … })` (une commande `alfred`, avec tes droits, dans un fil comme dans une automatisation : `await api.alfred.ask_user({ question: \"<titre>\", show: { label, caption, body } })` montre un contenu en grand sans rien attendre, `api.alfred.notify({ title, body, show })` annonce, `api.alfred.notebook_read()` et `notebook_write` retiennent ce qui est déjà montré ; `api.run(\"alfred\", […])` marche aussi). Un `code` non nul est une erreur du programme : lis `stderr`. Le code est le corps d’une fonction asynchrone : `await`, `return` et `console.log` permis, `input` vaut `--input` (sous PowerShell, qui retire les guillemets d’un JSON : `--input @fichier.json`), pas d’import. `scripts/<nom>.ts` : un script de ton carnet, d’où que tu lances la commande. Il tourne sans réseau ni disque. Rend `result` (la valeur rendue), `logs` et `calls`. Une lecture part tout de suite ; une écriture (fonction qui n’est pas `effect: read`) part aussi tout de suite, sauf en « Accord à chaque action » : là, elle attend l’accord de l’utilisateur, par une carte dans la conversation (90 s au plus, sinon rien n’est écrit) ; il peut l’accorder pour toute la conversation. Si tes consignes ou tes règles disent de demander avant un envoi, suis-les : Alfred ne le fait pas pour toi. Limites : 60 s, 20 000 caractères de sortie. `--examples` : les fonctions de connecteur rendent leurs données d’exemple, sans joindre le service. Écrire le code dans un fichier, ou `alfred run - <<'EOF'` … `EOF` (une commande `alfred` seule passe sans demande d’accord). Chaque exécution est gardée 7 jours (`alfred runs`) : `--again <id>` la relance (avec son entrée, ou `--input`). `--save module/nom` garde une exécution réussie comme vraie fonction du module (une écriture si elle a écrit) (`--save nom` : dans le module le plus appelé, sinon `mes-scripts`) ; acceptée tout de suite ; en « Accord à chaque action », une écriture attend une fois l’accord de l’utilisateur. Avant de garder, généraliser : chaque valeur en dur (identifiant, date, seuil, nom de projet, filtre) devient un paramètre lu dans `input`, déclaré par `--params '[{\"id\":\"equipe\",\"description\":\"Équipe suivie\",\"default\":\"Data\",\"example\":\"Ventes\"}]'` : description et défaut obligatoires (le défaut vaut quand l’appelant ne le donne pas). Un script proche d’un script gardé (mêmes appels, code voisin) est refusé : généraliser celui-là et le garder sous son nom. `--save` sur un nom déjà gardé met la fonction à jour : ses paramètres restent, un nouveau champ d’entrée a un défaut, ses anciens tests restent et doivent passer, un test s’ajoute pour les nouveaux paramètres. `--new` : garder à part un script vraiment différent.",
     ),
     (
         "call",
@@ -555,6 +555,7 @@ fn api_with(state: &Arc<AppState>, conversation: &str, argv: &[String], full_max
                 String::new(),
             ];
             lines.extend(module_lines(&functions, &snapshot.modules, &states));
+            lines.extend(crate::skill_keys::lines(state, conversation));
             Ok(Value::String(lines.join("\n")))
         }
         None => {
@@ -572,6 +573,7 @@ fn api_with(state: &Arc<AppState>, conversation: &str, argv: &[String], full_max
             if functions.is_empty() {
                 lines.push("Aucune fonction dans cet espace.".to_string());
             }
+            lines.extend(crate::skill_keys::lines(state, conversation));
             for declared in &states {
                 lines.push(format!(
                     "api.states.get({}{})  {}",
@@ -1006,12 +1008,14 @@ pub async fn handle_command(state: &Arc<AppState>, command: &str, args: &Value) 
 
 async fn call_function(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     if let Some(command) = args.get("alfred").and_then(Value::as_str) {
+        crate::skill_keys::refuse_elsewhere(args.get("secrets"))?;
         return call_alfred(state, args, words_of(command, args.get("input"))).await;
     }
     if let Some(program) = args.get("skill").or(args.get("program")) {
         if !program.as_str().is_some_and(is_alfred) {
             return call_skill(state, args).await;
         }
+        crate::skill_keys::refuse_elsewhere(args.get("secrets"))?;
         let words: Vec<String> = opt_arg(args, "args")?.unwrap_or_default();
         active(args)?;
         return Ok(crate::agent_cli::as_process(call_alfred(state, args, words).await));
@@ -1132,6 +1136,11 @@ async fn call_skill(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let words: Vec<String> = opt_arg(args, "args")?.unwrap_or_default();
     let stdin: Option<String> = opt_arg(args, "stdin")?;
     let cwd: Option<String> = opt_arg(args, "cwd")?;
+    // Une clé du coffre ne part que dans une commande de son skill (AP-132).
+    if skill.is_none() {
+        crate::skill_keys::refuse_elsewhere(args.get("secrets"))?;
+    }
+    let wanted = crate::skill_keys::wanted(args.get("secrets"))?;
     // La recherche lit les fiches et les dossiers des skills.
     let checked = crate::blocking::run(|| {
         let gate = match &run.owner {
@@ -1141,14 +1150,19 @@ async fn call_skill(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
             })?,
         };
         match &skill {
+            Some(skill) if !wanted.is_empty() => {
+                let home = crate::skill_keys::home_of(state, &wanted, &gate.homes, gate.free, skill)?;
+                crate::code_mode_skills::check_keyed(&gate, &home, skill, &words)
+            }
             Some(skill) => crate::code_mode_skills::check(&gate, skill, &words),
             None => crate::code_mode_skills::check_run(&gate, &program, &words, cwd.as_deref()),
         }
     })?;
+    let keys = crate::skill_keys::open(state, &wanted).await?;
     count(&run, format!("skill:{program}"))?;
     let remaining = run.deadline_at().saturating_duration_since(Instant::now());
     let started = Instant::now();
-    let outcome = crate::code_mode_skills::execute(&checked, stdin.as_deref(), remaining).await;
+    let outcome = crate::code_mode_skills::execute_keyed(&checked, stdin.as_deref(), remaining, &keys).await;
     let ok = outcome.as_ref().is_ok_and(|out| out["code"] == 0);
     let mut summary: String = checked.line.chars().take(300).collect();
     // Une erreur du programme se lit comme telle : son code et sa dernière ligne.
@@ -1156,7 +1170,9 @@ async fn call_skill(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         let last = out["stderr"].as_str().unwrap_or_default().trim().lines().last().unwrap_or_default();
         summary.push_str(&format!(" → code {} : {}", out["code"], last.chars().take(300).collect::<String>()));
     }
-    crate::functions::journal(state, "agent-code", &format!("skill:{program}"), ok, Some(started.elapsed().as_millis() as u64), &summary, None);
+    // Le Journal dit quelles clés sont parties : leurs noms.
+    let detail = (!wanted.is_empty()).then(|| json!({ "secrets": wanted }));
+    crate::functions::journal(state, "agent-code", &format!("skill:{program}"), ok, Some(started.elapsed().as_millis() as u64), &summary, detail.as_ref());
     outcome
 }
 
@@ -1352,9 +1368,9 @@ let next = 0;
 const ask = (method, body) => new Promise((resolve, reject) => { waiting.set(++next, { resolve, reject }); say({ id: next, method, body }); });
 (async () => { for await (const line of lines) { const { id, ok, error } = JSON.parse(line); const { resolve, reject } = waiting.get(id); error === undefined ? resolve(ok) : reject(new Error(error)); } })();
 const call = (body) => ask("agentCode.call", body);
-const run = (program, args = [], options = {}) => call({ program, args: [args].flat().map(String), cwd: options.cwd, stdin: options.stdin });
-const alfred = new Proxy({}, { get: (_, command) => (input, options = {}) => call({ alfred: command, input, stdin: options.stdin, cwd: options.cwd }) });
-const skills = new Proxy({}, { get: (_, skill) => (args = [], options = {}) => call({ skill, args: [args].flat().map(String), stdin: options.stdin }) });
+const run = (program, args = [], options = {}) => call({ program, args: [args].flat().map(String), cwd: options.cwd, stdin: options.stdin, secrets: options.secrets });
+const alfred = new Proxy({}, { get: (_, command) => (input, options = {}) => call({ alfred: command, input, stdin: options.stdin, cwd: options.cwd, secrets: options.secrets }) });
+const skills = new Proxy({}, { get: (_, skill) => (args = [], options = {}) => call({ skill, args: [args].flat().map(String), stdin: options.stdin, secrets: options.secrets }) });
 const states = { get: (name, options = {}) => ask("agentCode.state", { name, ...options }) };
 const api = new Proxy({}, { get: (_, module) => module === "then" ? undefined : module === "call" ? (reference, input) => call({ function: reference, input }) : module === "states" ? states : module === "skills" ? skills : module === "run" ? run : module === "alfred" ? alfred : new Proxy({}, { get: (__, name) => (input) => call({ module, name, input }) }) });
 try {

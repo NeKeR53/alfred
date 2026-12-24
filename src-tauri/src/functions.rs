@@ -99,6 +99,26 @@ fn declaration_for(manifest: &ModuleManifest, id: &str) -> AppResult<FunctionDec
     manifest.functions.iter().find(|declared| declared.id == id).cloned().ok_or_else(|| AppError::new("Fonction inconnue."))
 }
 
+/// Clés que l’appel nomme pour un script du skill du module (AP-132) : `{ args, stdin, secrets: { VARIABLE: "cle" } }`. Le module
+/// lance la commande du skill, la clé va au script ; le module ne la reçoit pas. Une fonction du module lui-même n’en a pas.
+async fn skill_keys_of(state: &Arc<AppState>, manifest: &ModuleManifest, declared: &FunctionDecl, mut input: Value) -> AppResult<(Value, crate::skill_keys::Keys)> {
+    if !crate::skill_modules::takes_args(manifest, &declared.id) {
+        return Ok((input, Default::default()));
+    }
+    let asked = input.as_object_mut().and_then(|fields| fields.remove("secrets"));
+    let wanted = crate::skill_keys::wanted(asked.as_ref())?;
+    if wanted.is_empty() {
+        return Ok((input, Default::default()));
+    }
+    let skill = manifest.skill_link.as_ref().map(|link| link.dir.clone()).unwrap_or_default();
+    let home = crate::blocking::run(|| crate::skill_keys::home_of(state, &wanted, &[skill], false, &declared.id))?;
+    let file = crate::skill_modules::function_file(manifest, &declared.id).unwrap_or_default();
+    if !crate::agents::real(&file).starts_with(crate::agents::real(&home)) {
+        return Err(AppError::new(format!("« {} » mène hors du dossier du skill, par un lien : la clé ne part pas.", declared.id)));
+    }
+    Ok((input, crate::skill_keys::open(state, &wanted).await?))
+}
+
 /// Lance une fonction écrite en script, sans passer par l’interface, et note l’appel au journal.
 async fn call_script(
     state: &Arc<AppState>,
@@ -124,6 +144,7 @@ async fn call_script(
         }
         return result;
     }
+    let (input, keys) = skill_keys_of(state, manifest, declared, input).await?;
     // Pont du SDK : un jeton propre à cet appel, qui cesse de valoir à la fin du script ; `PYTHONPATH` donne
     // `import alfred` à une fonction Python.
     let bridge = crate::python::bridge::env(state, &manifest.id, Some(&declared.id), examples)?;
@@ -157,6 +178,7 @@ async fn call_script(
                 timeout: scripts::TIMEOUT,
                 interpreter,
                 command_line: crate::skill_modules::takes_args(manifest, &declared.id),
+                keys,
             })
             .await
         }

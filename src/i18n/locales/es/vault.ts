@@ -40,6 +40,17 @@ export const vault: typeof reference = {
   type: "Tipo",
   keepSecret: "Déjelo vacío para conservar el valor guardado.",
   secretHint: "Guardado en el llavero de este equipo; Alfred nunca lo muestra.",
+  /** Clé reliée à un skill (AP-132) : elle ne sert qu’à ses commandes. */
+  skill: "Skill que la usa",
+  skillNone: "Ninguno",
+  skillNoneHint: "Sirve a las cuentas de sus servicios.",
+  skillHint: "Solo la reciben los comandos de este skill. El agente solo ve su nombre.",
+  ofSkill: (name: string) => `Skill «${name}»`,
+  skillGone: (name: string) => `El skill «${name}» ya no está, u otro ocupa su lugar`,
+  skillLoses: (name: string) => `El skill «${name}» ya no tendrá esta clave`,
+  skillLosesText: "Sus scripts y automatizaciones que la nombran se detendrán.",
+  accountsLose: (names: string) => `${names}: ya sin clave`,
+  accountsLoseText: "Las páginas y automatizaciones que usan esta cuenta se detendrán hasta que le dé otra clave.",
   reveal: {
     secretValue: "el valor secreto",
     named: (label: string) => `«${label}»`,

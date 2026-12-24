@@ -459,7 +459,8 @@ fn infer_functions(name: &str, dir: &Path, manifest: &mut ModuleManifest, link: 
                 "type": "object",
                 "properties": {
                     "args": { "type": "array", "items": { "type": "string" }, "description": "Arguments de la ligne de commande, dans l’ordre." },
-                    "stdin": { "type": "string", "description": "Texte envoyé sur l’entrée standard." }
+                    "stdin": { "type": "string", "description": "Texte envoyé sur l’entrée standard." },
+                    "secrets": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Variable d’environnement → nom d’une clé du coffre reliée à ce skill. Le script seul la reçoit." }
                 }
             }),
             tool: true,

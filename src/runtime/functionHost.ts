@@ -56,7 +56,7 @@ function asJson(output: unknown): unknown {
 
 /**
  * API de Code Mode : `api.module.fonction(entrée)`, `api.call("module/fonction", entrée)`,
- * `api.states.get("module/etat", { params, key })`, `api.skills.commande(["arg"], { stdin })`,
+ * `api.states.get("module/etat", { params, key })`, `api.skills.commande(["arg"], { stdin, secrets })`,
  * `api.run("programme", ["arg"], { cwd, stdin })`, `api.alfred.commande({ champ: valeur })`. Chaque appel est une
  * requête au cœur, qui décide.
  */
@@ -74,12 +74,17 @@ function codeApi(): unknown {
         if (module === "states") return states;
         // Une commande du shell de l’agent (AP-99) : programme et arguments à part, dossier au choix.
         if (module === "run")
-          return (program: string, args: string[] | string = [], options: { cwd?: string; stdin?: string } = {}) =>
+          return (
+            program: string,
+            args: string[] | string = [],
+            options: { cwd?: string; stdin?: string; secrets?: unknown } = {},
+          ) =>
             call({
               program,
               args: (Array.isArray(args) ? args : [args]).map(String),
               cwd: options.cwd,
               stdin: options.stdin,
+              secrets: options.secrets,
             });
         // Commande `alfred` (AP-113) : un objet, un texte ou une liste de mots ; rend sa réponse, ou lève son erreur.
         if (module === "alfred")
@@ -88,23 +93,34 @@ function codeApi(): unknown {
             {
               get(__, command) {
                 if (typeof command !== "string" || command === "then") return undefined;
-                return (input?: unknown, options: { cwd?: string; stdin?: string } = {}) =>
-                  call({ alfred: command, input, cwd: options.cwd, stdin: options.stdin });
+                return (input?: unknown, options: { cwd?: string; stdin?: string; secrets?: unknown } = {}) =>
+                  call({
+                    alfred: command,
+                    input,
+                    cwd: options.cwd,
+                    stdin: options.stdin,
+                    secrets: options.secrets,
+                  });
               },
             },
           );
-        // Commande d’un skill (AP-88) : le cœur la lance depuis le dossier du skill.
+        // Commande d’un skill (AP-88) : le cœur la lance depuis le dossier du skill. `secrets` nomme des clés du coffre
+        // reliées à ce skill (AP-132) : le cœur pose leur valeur dans ce processus seul, le script ne la voit jamais.
         if (module === "skills")
           return new Proxy(
             {},
             {
               get(__, program) {
                 if (typeof program !== "string" || program === "then") return undefined;
-                return (args: string[] | string = [], options: { stdin?: string } = {}) =>
+                return (
+                  args: string[] | string = [],
+                  options: { stdin?: string; secrets?: Record<string, string> } = {},
+                ) =>
                   call({
                     skill: program,
                     args: (Array.isArray(args) ? args : [args]).map(String),
                     stdin: options.stdin,
+                    secrets: options.secrets,
                   });
               },
             },

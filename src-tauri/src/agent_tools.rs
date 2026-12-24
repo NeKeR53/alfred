@@ -725,7 +725,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "vault_store",
-            "Crée ou met à jour une entrée du coffre (trousseau du système). Chaque champ secret vient de `secrets` (valeur donnée par l’utilisateur ou que tu as obtenue) ou, de préférence, de `fromCommand` : Alfred exécute la commande dans l’espace de travail et range sa sortie standard sans jamais te la renvoyer (ex. `gog auth token`, `pbpaste`). Types : `token` (champ secret `value`), `basic` (meta `username`, secret `password`), `oauth2` (meta `clientId`, secret facultatif `clientSecret`), `clientCredentials` (meta `clientId`, secret `clientSecret`). Ne renvoie jamais la valeur.",
+            "Crée ou met à jour une entrée du coffre (trousseau du système). Chaque champ secret vient de `secrets` (valeur donnée par l’utilisateur ou que tu as obtenue) ou, de préférence, de `fromCommand` : Alfred exécute la commande dans l’espace de travail et range sa sortie standard sans jamais te la renvoyer (ex. `gog auth token`, `pbpaste`). Types : `token` (champ secret `value`), `basic` (meta `username`, secret `password`), `oauth2` (meta `clientId`, secret facultatif `clientSecret`), `clientCredentials` (meta `clientId`, secret `clientSecret`). `skill` : la clé d’un skill, qu’un script nomme en Code Mode (`api.skills.<commande>([…], { secrets: { VARIABLE: \"cle\" } })`) et qui ne sert à rien d’autre ; sans valeur, la ligne attend que l’utilisateur colle la clé dans Réglages › Comptes. Ne renvoie jamais la valeur.",
             json!({
                 "id": { "type": "string", "description": "Entrée existante à mettre à jour ; omis, Alfred en crée une d’après le libellé." },
                 "label": { "type": "string" },
@@ -733,6 +733,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
                 "meta": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Champs non secrets (username, clientId)." },
                 "secrets": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Champ secret → valeur." },
                 "fromCommand": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Champ secret → commande shell dont la sortie standard est la valeur." },
+                "skill": { "type": "string", "description": "Nom du skill à qui appartient la clé. Omis : la clé d’un compte." },
             }),
             &["label", "kind"],
         ),

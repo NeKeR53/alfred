@@ -101,10 +101,41 @@ pub async fn store_secret(state: &Arc<AppState>, args: &Value) -> AppResult<Valu
     if let Some(id) = args.get("id").filter(|id| !id.is_null()) {
         forwarded["id"] = id.clone();
     }
+    // Clé d’un skill (AP-132). Sans valeur, la ligne attend : l’utilisateur y colle la clé, l’agent ne la voit pas.
+    let skill = opt_arg::<String>(args, "skill")?;
+    if let Some(name) = &skill {
+        let space = state.space()?;
+        let found = crate::skills::skills_named(&space, &crate::dispatch::home_dir(), std::slice::from_ref(name));
+        let dir = found.first().map(|skill| skill.dir.clone()).ok_or_else(|| AppError::new(format!("Le skill « {name} » n’existe ni dans l’espace, ni sur ce poste.")))?;
+        forwarded["owner"] = json!({ "kind": "skill", "dir": dir });
+        forwarded["waits"] = json!(true);
+    }
     let saved = vault::handle(state, "vault.save", &forwarded)
         .await
         .unwrap_or_else(|| Err(AppError::new("Coffre indisponible.")))?;
     let label = saved["label"].as_str().unwrap_or_default();
+    if let Some(name) = &skill {
+        let waits = saved["hasSecret"] != json!(true);
+        notice(
+            state,
+            &format!("vault:{}", saved["id"].as_str().unwrap_or_default()),
+            &if waits { format!("« {label} » attend sa clé") } else { format!("J’ai rangé « {label} » pour le skill « {name} »") },
+            if waits { "Collez-la dans Réglages › Comptes." } else { "Vous la retrouverez dans Réglages › Comptes." },
+        );
+        let call = format!("`await api.skills.<commande de {name}>([…], {{ secrets: {{ VARIABLE: {} }} }})`", saved["id"]);
+        return Ok(json!({
+            "entry": saved["id"],
+            "label": saved["label"],
+            "kind": saved["kind"],
+            "hasSecret": saved["hasSecret"],
+            "skill": name,
+            "next": if waits {
+                format!("L’utilisateur colle la clé dans Réglages › Comptes, sur la ligne « {label} ». Ne la lui demande pas dans la conversation. Ensuite, en Code Mode : {call}.")
+            } else {
+                format!("En Code Mode : {call}. La clé ne sert qu’aux commandes de ce skill.")
+            },
+        }));
+    }
     notice(
         state,
         &format!("vault:{}", saved["id"].as_str().unwrap_or_default()),
