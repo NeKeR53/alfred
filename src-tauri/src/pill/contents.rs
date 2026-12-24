@@ -536,6 +536,21 @@ mod tests {
         assert!(!told(&pill, at), "fermée, elle ne parle plus pour lui");
     }
 
+    /// L’utilisateur demande autre chose avant la phrase de fin : elle ne fait pas une carte de plus. Une question, si.
+    #[test]
+    fn a_last_sentence_that_comes_late_adds_no_card() {
+        for (text, cards) in [("C’est fait.", 1), ("Je l’envoie ?", 2)] {
+            let mut pill = Pill { phase: Phase::Thinking, ..Pill::default() };
+            let generation = pill.generation;
+            news(&mut pill, "Mail de Paul");
+            let at = pill.contents[0].question.asked_at;
+            pill.start_listening();
+            pill.replied(generation, "agent:mails", text, at);
+            pill.phase = Phase::Closed;
+            assert_eq!(pill.news().len(), cards, "{text}");
+        }
+    }
+
     #[test]
     fn saying_show_opens_the_last_news_and_nothing_else() {
         for said in ["Montre", "Montre-moi", "ouvre-le", "Vas-y, montre-moi ça", "lis-moi ce mail", "affiche le mail de Paul", "Show me", "zeig es mir", "ábrelo", "mostramelo"] {

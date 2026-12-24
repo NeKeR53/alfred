@@ -1441,8 +1441,11 @@ impl Pill {
     /// même conversation parle pour elle.
     pub fn replied(&mut self, generation: u64, conversation: &str, text: &str, started: i64) {
         if !self.waits_for(generation) || matches!(self.phase, Phase::Live { .. }) {
-            // Fermée ou occupée depuis : la réponse n’est pas perdue, elle paraît dès que la pastille est libre.
-            self.report(conversation, text, false);
+            // Fermée ou occupée depuis : la réponse n’est pas perdue, elle paraît dès que la pastille est libre. Le contenu
+            // que ce travail a montré, s’il attend encore, parle déjà pour elle.
+            if text.trim_end().ends_with('?') || !self.already_told(conversation, started, text) {
+                self.report(conversation, text, false);
+            }
             return;
         }
         let asked = self.queue.iter().any(|question| question.is_from(conversation) && question.asked_at >= started);

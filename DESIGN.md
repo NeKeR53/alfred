@@ -425,7 +425,7 @@ Composer ces composants dans une `Page`, une `PageSection`, une `PageGrid`, une 
 
 <!-- socle-ui:catalogue:début : généré par scripts/gen-design-components.mjs depuis node_modules/socle-ui/ai/AI.md ; ne pas modifier à la main -->
 
-### Catalogue de socle-ui 9.14.0
+### Catalogue de socle-ui 9.14.1
 
 Tous les composants, motifs et gabarits de la version installée, avec leur rôle. `alfred guide <Composant>` donne sa fiche : options, types, exemple. Ce qu’il exclut et son contenu : `docs/alfred/socle/specs/<Composant>.md`.
 
