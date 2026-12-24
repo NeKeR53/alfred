@@ -9,6 +9,7 @@ L’action : un script gardé, une fonction qui existe, une capacité d’Alfred
    - à heure fixe → `{"kind": "cron", "cron": "0 8 * * 1-5"}` (heure locale) ;
    - quand un état partagé change (nouveau ticket) → `{"kind": "state", "state": "<module>/<état>"}` ;
    - appel d’un service ou d’un programme → `{"kind": "webhook"}` ;
+   - écoute d’un service qui garde la connexion ouverte (attente longue) → `{"kind": "continuous"}` : l’action repart dès qu’elle finit. Le script attend 50 s au plus et rend `{ idle: true }` s’il n’a rien reçu : rien ne s’écrit. Il confie le reste par `tell_agent`. Un relevé ordinaire reste au `cron` ;
    - relevé qui ne sert qu’à la page d’un module → `alfred declare_schedule`.
 2. Choisis l’action, `action` : des étapes dans l’ordre, `{"kind": "steps", "steps": […]}`. Une étape a une seule de ces clés :
    - `"function": "scripts/<nom>.ts"` ou `"<module>/<fonction>"`, avec `input` ;

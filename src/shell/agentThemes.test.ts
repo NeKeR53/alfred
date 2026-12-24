@@ -27,7 +27,7 @@ const { SOCLE_THEMES, serializeTheme, themeEditorIssues } = await import("socle-
 
 /** L’exemple de la marche de l’agent (`alfred guide theme`), lu dans le fichier : il doit passer tel quel. */
 const MARCHE = readFileSync(resolve(process.cwd(), "docs/espace/marches/theme.md"), "utf8");
-const EXAMPLE = JSON.parse(MARCHE.split("<<'EOF'\n")[1].split("\nEOF")[0]) as {
+const EXAMPLE = JSON.parse(MARCHE.split("```json\n")[1].split("\n```")[0]) as {
   use: boolean;
   theme: { name: string; light: Record<string, string>; dark: Record<string, string> };
 };

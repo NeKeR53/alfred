@@ -9,7 +9,9 @@ export type AutomationTrigger =
   | { kind: "webhook" }
   | { kind: "script" }
   /** Un état partagé change (`docs/lectures-partagees.md`) : « module/etat », ses paramètres, son compte. */
-  | { kind: "state"; state: string; params?: Record<string, unknown>; instance?: string };
+  | { kind: "state"; state: string; params?: Record<string, unknown>; instance?: string }
+  /** En continu (A-35) : l’action repart dès qu’elle finit, tant qu’Alfred est ouvert. */
+  | { kind: "continuous" };
 
 /** État déclaré par un module, qu’une automatisation peut suivre (`states.catalog`). */
 export interface DeclaredState {
@@ -131,6 +133,8 @@ export interface AutomationItem {
   problem: string | null;
   createdBy: "user" | "agent";
   running: boolean;
+  /** En continu : depuis quand elle est à l’écoute ; `null` en pause ou en panne. */
+  listeningSince?: string | null;
   lastRunAt: string | null;
   /** `stopped` : arrêté par l’utilisateur, ou coupé par la fermeture d’Alfred (AP-66). */
   lastStatus: "running" | "ok" | "error" | "stopped" | null;
@@ -206,6 +210,8 @@ export function triggerLabel(trigger: AutomationTrigger): string {
       return t.triggerWebhook;
     case "script":
       return t.triggerScript;
+    case "continuous":
+      return t.triggerContinuous;
     case "state": {
       const params = Object.entries(trigger.params ?? {})
         .map(([name, value]) => `${name} = ${typeof value === "string" ? value : JSON.stringify(value)}`)

@@ -7,6 +7,9 @@ export const automations: typeof reference = {
   triggerDays: (days: string, time: string) => `${days} alle ${time}`,
   triggerWebhook: "Chiamata HTTP locale",
   triggerScript: "Script",
+  triggerContinuous: "In continuo",
+  /** « 14:02 », ou le jour et l’heure. */
+  listeningSince: (at: string) => `In ascolto da ${at}`,
   triggerState: (state: string, params: string) => `Quando cambia ${state}${params ? ` (${params})` : ""}`,
   actionFunction: (name: string) => `funzione ${name}`,
   actionSteps: (count: number, functions: string) => `${count} passaggi: ${functions}`,
@@ -130,6 +133,9 @@ export const automations: typeof reference = {
   stateOption: "Uno stato cambia",
   stateDescription:
     "Quando un dato di un servizio cambia (un nuovo ticket, una CI che diventa rossa). Attiva, mantiene questo dato aggiornato, anche senza pagine aperte.",
+  continuousOption: "In continuo",
+  continuousDescription:
+    "Finché Alfred è aperto, riparte appena finisce. Per ascoltare un servizio che tiene aperta la connessione.",
   state: "Stato",
   noState: "Nessun modulo dichiara uno stato: un modulo di servizio ne dichiara (chiedilo all’agente).",
   parameter: (name: string) => `Parametro ${name}`,
@@ -221,6 +227,7 @@ export const automations: typeof reference = {
     resumeWithAgent: "Riprendi con un agente",
     failedTitle: (name: string) => `«${name}» non è riuscita`,
     actedTitle: (name: string) => `«${name}» ha agito`,
+    recoveredTitle: (name: string) => `«${name}» è ripartita`,
     open: "Apri",
   },
 };

@@ -55,6 +55,8 @@ export interface FrameIdentity {
    * part vers un service. La coquille le fixe, jamais le cadre.
    */
   examples?: boolean;
+  /** Écoute « En continu » qui a son propre cadre de fonctions (A-35) : le cœur y rattache les lignes du Journal. */
+  passage?: string;
   /** Cadre invisible chargé pour une capture de l’agent : il lit la recherche de la page sans prendre la barre. */
   capture?: boolean;
   /**
@@ -578,6 +580,7 @@ export async function handleFrameRequest(
     ...(identity.instance ? { instance: identity.instance } : {}),
     ...(identity.accounts && Object.keys(identity.accounts).length > 0 ? { accounts: identity.accounts } : {}),
     ...(identity.examples ? { examples: true } : {}),
+    ...(identity.passage ? { passage: identity.passage } : {}),
   };
   switch (method) {
     case "shell.context":

@@ -62,7 +62,7 @@ struct Run {
     scope: Option<AgentScope>,
     js: String,
     /// Échéance : repoussée du temps passé à attendre un accord.
-    deadline: Arc<Mutex<Instant>>,
+    deadline: Arc<Deadline>,
     calls: Mutex<Vec<String>>,
     /// Les fonctions rendent leurs données d’exemple, sans joindre aucun service.
     examples: bool,
@@ -73,6 +73,33 @@ struct Run {
     /// Script dont une commande `alfred run` ou `alfred call` a lancé celle-ci : même échéance, et ses appels comptent
     /// aussi pour lui.
     parent: Option<Arc<Run>>,
+    /// Le script est coupé avant sa fin : ce qu’il a lancé s’arrête avec lui.
+    cut: tokio::sync::watch::Sender<bool>,
+    /// Passage « En continu » qui l’a lancé (A-35) : ses commandes y retiennent leurs lignes de Journal.
+    pass: Option<Arc<crate::listening_pass::ListeningPass>>,
+}
+
+/// L’échéance d’un script. Qui l’attend dort jusqu’à elle, et se réveille si elle bouge : aucun réveil au repos.
+struct Deadline {
+    at: tokio::sync::watch::Sender<Instant>,
+}
+
+impl Deadline {
+    fn new(at: Instant) -> Arc<Self> {
+        Arc::new(Self { at: tokio::sync::watch::Sender::new(at) })
+    }
+
+    async fn passed(&self) {
+        let mut moved = self.at.subscribe();
+        loop {
+            let at = *moved.borrow_and_update();
+            tokio::select! {
+                _ = tokio::time::sleep_until(at.into()) => return,
+                // L’émetteur vit autant que `self` : l’attente ne finit que par un changement.
+                _ = moved.changed() => {}
+            }
+        }
+    }
 }
 
 tokio::task_local! {
@@ -109,13 +136,29 @@ fn runs() -> &'static Mutex<HashMap<String, Arc<Run>>> {
     RUNS.get_or_init(Default::default)
 }
 
-/// Retire l’exécution de la table quand elle se termine, quelle qu’en soit l’issue.
-struct Registered(String);
+/// Retire l’exécution de la table quand elle se termine, quelle qu’en soit l’issue. Coupée avant sa réponse (arrêt,
+/// durée dépassée), elle arrête ce qu’elle a lancé et ferme son cadre.
+struct Registered<'a> {
+    state: &'a AppState,
+    id: String,
+    answered: bool,
+}
 
-impl Drop for Registered {
+impl<'a> Registered<'a> {
+    fn new(state: &'a AppState, id: &str, run: Arc<Run>) -> AppResult<Self> {
+        runs().lock().map_err(|_| AppError::new("Code Mode indisponible."))?.insert(id.to_string(), run);
+        Ok(Self { state, id: id.to_string(), answered: false })
+    }
+}
+
+impl Drop for Registered<'_> {
     fn drop(&mut self) {
-        if let Ok(mut all) = runs().lock() {
-            all.remove(&self.0);
+        let run = runs().lock().ok().and_then(|mut all| all.remove(&self.id));
+        if !self.answered {
+            if let Some(run) = run {
+                run.cut.send_replace(true);
+            }
+            self.state.emit("agent:codeCancel", json!({ "run": self.id }));
         }
     }
 }
@@ -831,7 +874,7 @@ impl Who {
     }
 
     fn run(self, js: String, time: Duration, examples: bool) -> Arc<Run> {
-        let deadline = self.parent.as_ref().map_or_else(|| Arc::new(Mutex::new(Instant::now() + time)), |parent| parent.deadline.clone());
+        let deadline = self.parent.as_ref().map_or_else(|| Deadline::new(Instant::now() + time), |parent| parent.deadline.clone());
         Arc::new(Run {
             conversation: self.conversation,
             owner: self.owner,
@@ -843,6 +886,8 @@ impl Who {
             thread: self.thread,
             passage: self.passage,
             parent: self.parent,
+            cut: tokio::sync::watch::Sender::new(false),
+            pass: crate::listening_pass::current(),
         })
     }
 }
@@ -856,8 +901,7 @@ async fn execute_inner(state: &Arc<AppState>, who: Who, code: &str, input: Value
     let conversation = who.conversation.clone();
     let owner = who.owner.clone();
     let run = who.run(js, allowed_time(&conversation), examples);
-    runs().lock().map_err(|_| AppError::new("Code Mode indisponible."))?.insert(id.clone(), run.clone());
-    let _registered = Registered(id.clone());
+    let mut registered = Registered::new(state, &id, run.clone())?;
     let started = Instant::now();
     // Le cadre attend sans limite propre : le cœur l’arrête à l’échéance, repoussée pendant l’attente d’un accord.
     let ask = state.ask_ui(
@@ -866,17 +910,14 @@ async fn execute_inner(state: &Arc<AppState>, who: Who, code: &str, input: Value
         MAX_WAIT,
     );
     tokio::pin!(ask);
-    let answer = loop {
-        tokio::select! {
-            answer = &mut ask => break answer,
-            _ = tokio::time::sleep(Duration::from_millis(250)) => {
-                if Instant::now() > run.deadline_at() {
-                    state.emit("agent:codeCancel", json!({ "run": id }));
-                    break Err(AppError::new(format!("Durée maximale dépassée ({} s).", MAX_DURATION.as_secs())));
-                }
-            }
+    let answer = tokio::select! {
+        answer = &mut ask => {
+            registered.answered = true;
+            answer
         }
+        () = run.deadline.passed() => Err(too_long()),
     };
+    drop(registered);
     let ms = started.elapsed().as_millis() as u64;
     let calls = run.calls.lock().map(|calls| calls.clone()).unwrap_or_default();
     let failed = match &answer {
@@ -973,6 +1014,10 @@ fn resolve<'a>(functions: &'a [ResolvedFunction], args: &Value) -> AppResult<&'a
         .ok_or_else(|| AppError::new(format!("La fonction « {module}/{name} » n’existe pas. `alfred api` liste celles que tu peux appeler.")))
 }
 
+fn too_long() -> AppError {
+    AppError::new(format!("Durée maximale dépassée ({} s).", MAX_DURATION.as_secs()))
+}
+
 fn active(args: &Value) -> AppResult<Arc<Run>> {
     let id: String = arg(args, "run")?;
     let run = runs()
@@ -981,7 +1026,7 @@ fn active(args: &Value) -> AppResult<Arc<Run>> {
         .and_then(|all| all.get(&id).cloned())
         .ok_or_else(|| AppError::new("Cette exécution est terminée."))?;
     if Instant::now() > run.deadline_at() {
-        return Err(AppError::new(format!("Durée maximale dépassée ({} s).", MAX_DURATION.as_secs())));
+        return Err(too_long());
     }
     Ok(run)
 }
@@ -998,9 +1043,21 @@ fn count(run: &Run, what: String) -> AppResult<()> {
 /// Requêtes du cadre d’une exécution, relayées par la coquille.
 pub async fn handle_command(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
     match command {
-        "agentCode.call" => Some(call_function(state, args).await),
-        "agentCode.state" => Some(read_state(state, args).await),
+        "agentCode.call" => Some(for_run(args, call_function(state, args)).await),
+        "agentCode.state" => Some(for_run(args, read_state(state, args)).await),
         _ => None,
+    }
+}
+
+/// Une commande du script : elle arrive par sa propre tâche. Elle garde le passage d’écoute du script, et s’arrête si le
+/// script est coupé.
+async fn for_run<T>(args: &Value, work: impl std::future::Future<Output = AppResult<T>>) -> AppResult<T> {
+    let run = active(args)?;
+    let mut cut = run.cut.subscribe();
+    tokio::select! {
+        biased;
+        done = crate::listening_pass::within(run.pass.clone(), work) => done,
+        _ = cut.wait_for(|cut| *cut) => Err(AppError::new("Le script a été arrêté.")),
     }
 }
 
@@ -1050,7 +1107,7 @@ async fn call_function(state: &Arc<AppState>, args: &Value) -> AppResult<Value> 
     let remaining = run.deadline_at().saturating_duration_since(Instant::now());
     tokio::time::timeout(remaining, crate::functions::call_in(state, &reference, input, "agent-code", run.examples))
         .await
-        .map_err(|_| AppError::new(format!("Durée maximale dépassée ({} s).", MAX_DURATION.as_secs())))?
+        .map_err(|_| too_long())?
 }
 
 /// Début d’un appel d’une commande `alfred` parmi les appels d’une exécution.
@@ -1103,16 +1160,10 @@ async fn call_alfred(state: &Arc<AppState>, args: &Value, words: Vec<String>) ->
     let started = Instant::now();
     let work = CALLER.scope(run.clone(), crate::agent_cli::from_script(state, &run.thread, words, stdin, cwd));
     tokio::pin!(work);
-    let outcome = loop {
-        // L’échéance recule pendant qu’une carte attend l’utilisateur : elle se relit.
-        tokio::select! {
-            outcome = &mut work => break outcome,
-            _ = tokio::time::sleep(Duration::from_millis(250)) => {
-                if Instant::now() > run.deadline_at() {
-                    break Err(AppError::new(format!("Durée maximale dépassée ({} s).", MAX_DURATION.as_secs())));
-                }
-            }
-        }
+    let outcome = tokio::select! {
+        outcome = &mut work => outcome,
+        // L’échéance recule pendant qu’une carte attend l’utilisateur.
+        () = run.deadline.passed() => Err(too_long()),
     };
     let summary = match &outcome {
         Ok(_) => format!("alfred {command}"),
@@ -1184,13 +1235,11 @@ impl Run {
     }
 
     fn deadline_at(&self) -> Instant {
-        self.deadline.lock().map(|deadline| *deadline).unwrap_or_else(|_| Instant::now())
+        *self.deadline.at.borrow()
     }
 
     fn set_deadline(&self, at: Instant) {
-        if let Ok(mut deadline) = self.deadline.lock() {
-            *deadline = at;
-        }
+        self.deadline.at.send_replace(at);
     }
 }
 
@@ -1346,8 +1395,8 @@ pub async fn call_as_agent(state: &Arc<AppState>, conversation: &str, reference:
 async fn call_once(state: &Arc<AppState>, conversation: &str, reference: &str, input: Value) -> AppResult<Value> {
     let id = uuid::Uuid::new_v4().simple().to_string();
     let run = Who::of(state, conversation).run(String::new(), MAX_DURATION, false);
-    runs().lock().map_err(|_| AppError::new("Code Mode indisponible."))?.insert(id.clone(), run);
-    let _registered = Registered(id.clone());
+    let mut registered = Registered::new(state, &id, run)?;
+    registered.answered = true;
     call_function(state, &json!({ "run": id, "function": reference, "input": input })).await
 }
 

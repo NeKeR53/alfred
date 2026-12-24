@@ -142,12 +142,17 @@ pub struct JournalEntry<'a> {
 }
 
 pub fn record_journal(db: &Connection, entry: &JournalEntry<'_>) -> AppResult<i64> {
+    record_journal_at(db, entry, &now())
+}
+
+/// `record_journal`, à l’heure `at` : une ligne retenue pendant un passage d’écoute (`listening_pass.rs`).
+pub fn record_journal_at(db: &Connection, entry: &JournalEntry<'_>, at: &str) -> AppResult<i64> {
     db.execute(
         "INSERT INTO journal (space, at, kind, subject, status, duration_ms, summary, detail)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             entry.space,
-            now(),
+            at,
             entry.kind,
             entry.subject,
             entry.status,

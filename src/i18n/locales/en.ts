@@ -414,6 +414,7 @@ export const en: AlfredMessages = {
       notStarted: "Alfred has not finished starting.",
       notLoaded: (module: string) => `The functions of the module “${module}” did not load in time.`,
       spaceClosed: "The workspace was closed.",
+      stopped: "The function was stopped.",
       notFound: (reference: string) => `The function “${reference}” does not exist.`,
       notWritten: (reference: string) => `The function “${reference}” is not written yet.`,
       toValidate: (reference: string) =>

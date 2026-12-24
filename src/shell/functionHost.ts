@@ -15,6 +15,7 @@ import { useShell } from "./store";
 
 interface Host {
   frame: HTMLIFrameElement;
+  passage: string | undefined;
   ready: Promise<void>;
   pending: Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void }>;
   /** Ferme le cadre : les appels qui l’attendent, ou qui attendent sa réponse, échouent avec `error`. */
@@ -51,8 +52,9 @@ export function accountsFor(
  * `examples` : cadre à part, dont tout ce que demandent les fonctions reste en mode « données d’exemple ».
  * `accounts` : comptes de la page qui appelle ; un cadre par jeu de comptes, pour que `client(besoin)` vise d’office
  * le compte de la page.
+ * `passage` : une écoute « En continu » a son cadre (A-35). Coupée, elle le ferme sans toucher aux autres appels.
  */
-function createHost(module: string, examples: boolean, accounts: Record<string, string> = {}): Host {
+function createHost(module: string, examples: boolean, accounts: Record<string, string>, passage?: string): Host {
   const { info, theme, revision } = useShell.getState();
   if (!info) throw new AlfredError({ message: messages().shell.functions.notStarted });
   const frame = document.createElement("iframe");
@@ -70,13 +72,15 @@ function createHost(module: string, examples: boolean, accounts: Record<string, 
     reference: `${module}/*`,
     ...(Object.keys(accounts).length > 0 ? { accounts } : {}),
     ...(examples ? { examples: true } : {}),
+    ...(passage ? { passage } : {}),
   };
   let markReady: () => void = () => undefined;
   let failReady: (error: Error) => void = () => undefined;
   let loading: ReturnType<typeof setTimeout> | undefined;
-  const key = hostKey(module, examples, accounts);
+  const key = hostKey(module, examples, accounts, passage);
   const host: Host = {
     frame,
+    passage,
     pending: new Map(),
     close: (error) => {
       clearTimeout(loading);
@@ -141,19 +145,19 @@ function createHost(module: string, examples: boolean, accounts: Record<string, 
   return host;
 }
 
-function hostKey(module: string, examples: boolean, accounts: Record<string, string> = {}): string {
+function hostKey(module: string, examples: boolean, accounts: Record<string, string>, passage?: string): string {
   const chosen = Object.entries(accounts)
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([need, instance]) => `${need}=${instance}`)
     .join(",");
-  return `${module}${examples ? "#exemples" : ""}${chosen ? `#${chosen}` : ""}`;
+  return `${module}${examples ? "#exemples" : ""}${chosen ? `#${chosen}` : ""}${passage ? `#écoute:${passage}` : ""}`;
 }
 
-function hostFor(module: string, examples: boolean, accounts: Record<string, string> = {}): Host {
-  const key = hostKey(module, examples, accounts);
+function hostFor(module: string, examples: boolean, accounts: Record<string, string>, passage?: string): Host {
+  const key = hostKey(module, examples, accounts, passage);
   let host = hosts.get(key);
   if (!host) {
-    host = createHost(module, examples, accounts);
+    host = createHost(module, examples, accounts, passage);
     hosts.set(key, host);
   }
   return host;
@@ -167,6 +171,14 @@ export function resetFunctionHosts() {
   for (const host of [...hosts.values()])
     host.close(new AlfredError({ message: messages().shell.functions.spaceClosed }));
   hosts.clear();
+}
+
+/** Le cœur coupe le passage d’une écoute : son cadre se ferme, et la fonction qui attendait s’arrête. */
+export function cancelPassage(payload: unknown) {
+  const passage = (payload as { passage?: unknown } | null)?.passage;
+  if (typeof passage !== "string") return;
+  for (const host of [...hosts.values()])
+    if (host.passage === passage) host.close(new AlfredError({ message: messages().shell.functions.stopped }));
 }
 
 /**
@@ -234,7 +246,8 @@ export async function callFunction(
   examples = false,
   /** Comptes de la page qui appelle, par besoin du module de la fonction. */
   accounts: Record<string, string> = {},
-  options: { fed?: boolean } = {},
+  /** `fed` : le cœur alimente les états. `passage` : l’écoute qui appelle (A-35). */
+  options: { fed?: boolean; passage?: string } = {},
 ): Promise<unknown> {
   const [module = ""] = reference.split("/");
   const { snapshot } = useShell.getState();
@@ -242,7 +255,9 @@ export async function callFunction(
   const sample = examples || inExampleMode(snapshot, module);
   const typescript = (declared?.runtime ?? "ts") === "ts";
   const run = async () => {
-    const output = await track(module, () => executeFunction(reference, input, caller, examples, accounts));
+    const output = await track(module, () =>
+      executeFunction(reference, input, caller, examples, accounts, options.passage),
+    );
     if (declared && typescript && !options.fed && (declared.state || declared.entity))
       await invoke("states.feed", {
         function: reference,
@@ -254,7 +269,7 @@ export async function callFunction(
     return output;
   };
   if (declared?.effect === "read") {
-    const key = stableJson([reference, input ?? {}, accounts, sample]);
+    const key = stableJson([reference, input ?? {}, accounts, sample, options.passage]);
     const running = inflightReads.get(key);
     if (running) return running;
     const started = run().finally(() => inflightReads.delete(key));
@@ -281,6 +296,7 @@ async function executeFunction(
   caller: string,
   examples: boolean,
   accounts: Record<string, string>,
+  passage?: string,
 ): Promise<unknown> {
   const [module, name] = reference.split("/");
   let { snapshot } = useShell.getState();
@@ -313,7 +329,7 @@ async function executeFunction(
       ...(sample ? { examples: true } : {}),
     });
   if (active >= MAX_ACTIVE_CALLS) throw new AlfredError({ message: text.tooManyCalls });
-  const host = hostFor(module, sample, accounts);
+  const host = hostFor(module, sample, accounts, passage);
   const callId = `c${++sequence}`;
   const started = performance.now();
   active += 1;
@@ -337,10 +353,13 @@ async function executeFunction(
         "*",
       );
     });
-    void record(reference, caller, started, true);
+    // Attendue par une écoute : la ligne doit arriver avant la fin de son passage.
+    const written = record(reference, caller, started, true, undefined, passage);
+    if (passage) await written;
     return output;
   } catch (error) {
-    void record(reference, caller, started, false, error);
+    const written = record(reference, caller, started, false, error, passage);
+    if (passage) await written;
     throw error;
   } finally {
     clearTimeout(timer);
@@ -363,12 +382,14 @@ frameServices.callFunction = (identity, reference, input) =>
     identity.reference,
     identity.examples === true,
     accountsFor(reference.split("/")[0] ?? "", identity.module, identity.accounts),
+    identity.passage ? { passage: identity.passage } : {},
   );
 
-function record(reference: string, caller: string, started: number, ok: boolean, error?: unknown) {
+function record(reference: string, caller: string, started: number, ok: boolean, error?: unknown, passage?: string) {
   const message = error instanceof Error ? error.message : error ? String(error) : undefined;
   return invoke("journal.record", {
     kind: "function",
+    ...(passage ? { passage } : {}),
     subject: reference,
     ok,
     durationMs: Math.round(performance.now() - started),

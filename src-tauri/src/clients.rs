@@ -2328,6 +2328,9 @@ pub(crate) fn journal(
         summary: &summary,
         detail: Some(&detail),
     };
+    if crate::listening_pass::hold(&entry) {
+        return;
+    }
     // Un journal indisponible ne fait pas échouer la requête qui, elle, a eu lieu.
     let recorded =
         state.app_db.lock().map_err(|_| ()).and_then(|db| app_db::record_journal(&db, &entry).map_err(|_| ()));

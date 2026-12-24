@@ -21,6 +21,7 @@ import { useRetain } from "../../../shell/domainStore";
 import { notify } from "../../../shell/notifications";
 import { useShell } from "../../../shell/store";
 import { openActivity, useActivityView } from "../../activity/open";
+import { rhythmLabel } from "../../activity/track";
 import { fromSpace } from "../../automations/model";
 import { automationsStore } from "../../automations/store";
 import { type FolderDraft, folderLabel, folderNote, useAgentFolders } from "../../roster/AgentFolders";
@@ -83,7 +84,7 @@ function Automations({ card, agents }: Pick<OpenAgent, "card" | "agents">) {
     const automation = fromSpace(item);
     const cron = item.trigger.kind === "cron" ? (chosen[item.id] ?? item.trigger.cron) : undefined;
     const time = cron && cronTime(cron);
-    const rhythm = cron && time ? (cronDays(cron) ?? automation.trigger) : automation.trigger;
+    const rhythm = cron && time ? (cronDays(cron) ?? automation.trigger) : rhythmLabel(automation);
     const meta = [rhythm, automation.status === "paused" ? p.paused : ""].filter(Boolean).join(" · ");
     const broken = automationError(automation);
     return {

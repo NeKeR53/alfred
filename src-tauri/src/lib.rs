@@ -65,6 +65,7 @@ mod quiet;
 mod kept_scripts;
 mod learned;
 mod libraries;
+mod listening_pass;
 #[cfg(test)]
 mod loading_ratchet;
 mod marketplace;
@@ -531,6 +532,7 @@ pub fn run() {
         .expect("Alfred n’a pas pu démarrer")
         .run(|app, event| match event {
             tauri::RunEvent::Exit => {
+                automations::shutdown(&app.state::<Arc<AppState>>());
                 agents::shutdown();
                 python::kernel::kernels().stop_all("Alfred se ferme.");
                 journal_local::closed();

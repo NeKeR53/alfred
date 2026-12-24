@@ -55,6 +55,8 @@ pub struct AppState {
     pub creator: crate::creator_access::Access,
     /// Secret tiré à chaque lancement : il signe la clé qui ouvre le code d’un module à son seul cadre.
     pub frame_secret: [u8; 32],
+    /// Écoutes « En continu » (A-35).
+    pub listening: crate::automations::Listening,
     /// Nombre de changements d’espace : un changement se voit même si son événement est perdu (`SpaceSwitches`).
     switches: AtomicU64,
 }
@@ -135,6 +137,7 @@ impl AppState {
             voice_undo: Mutex::new(None),
             creator: Default::default(),
             frame_secret: random_secret(),
+            listening: Default::default(),
             switches: AtomicU64::new(0),
         }))
     }
@@ -177,6 +180,7 @@ impl AppState {
             *current = space;
         }
         crate::space::forget_manifests();
+        self.listening.changed();
     }
 
     pub fn server(&self) -> AppResult<&ServerInfo> {

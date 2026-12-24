@@ -37,6 +37,8 @@ export interface Automation {
   /** Pourquoi elle est à corriger, ou pourquoi un passage échouerait. */
   problem: string | null;
   running: boolean;
+  /** À l’écoute (« En continu ») : depuis quand ; `null` sinon. */
+  listeningSince: string | null;
   lastRunAt: string | null;
   lastStatus: "running" | "ok" | "error" | "stopped" | null;
   lastError: string | null;
@@ -71,6 +73,7 @@ export function fromSpace(item: AutomationItem): Automation {
     status: item.status,
     problem: problem ? capitalized(problem) : null,
     running: item.running || item.lastStatus === "running",
+    listeningSince: item.listeningSince ?? null,
     lastRunAt: item.lastRunAt,
     lastStatus: item.lastStatus,
     lastError: item.lastError,
@@ -105,6 +108,7 @@ export function fromSchedule(item: ScheduleItem, t: Labels = messages().automati
     status: invalid ? "invalid" : item.enabled ? "active" : "paused",
     problem: item.problem ?? (item.functionExists ? null : t.functionMissingRuns),
     running: item.running === true || item.lastStatus === "running",
+    listeningSince: null,
     lastRunAt: item.lastRunAt,
     lastStatus: item.lastStatus,
     lastError: item.lastError,
@@ -137,6 +141,7 @@ export function fromWebhook(item: WebhookItem, last?: LastRun, t: Labels = messa
     status: item.functionExists ? "active" : "invalid",
     problem: item.functionExists ? null : t.functionMissingCalls,
     running: false,
+    listeningSince: null,
     lastRunAt: last?.at ?? item.lastReceivedAt,
     lastStatus: last ? (last.ok ? "ok" : "error") : item.lastReceivedAt ? "ok" : null,
     lastError: last && !last.ok ? t.lastCallFailed : null,

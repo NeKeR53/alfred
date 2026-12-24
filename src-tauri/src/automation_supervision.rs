@@ -386,6 +386,22 @@ fn failed_before(db: &Connection, space: &str, automation: &str, report: i64) ->
     .unwrap_or(false)
 }
 
+/// Annonce à la coquille : `failure`, `acted`, ou `recovered` (une écoute a repris, A-35).
+pub(super) fn alert(state: &AppState, automation: &Automation, report: &Report, kind: &str, error: Option<&str>) {
+    state.emit(
+        "automation:alert",
+        json!({
+            "kind": kind,
+            "automation": automation.id,
+            "name": automation.name,
+            "owner": report.owner,
+            "ownerName": owner_name(state, &report.owner),
+            "error": error.map(crate::i18n::translate),
+            "report": report.id,
+        }),
+    );
+}
+
 /// Après le passage : le premier échec d’une panne prévient toujours l’utilisateur ; « Me prévenir quand elle agit » le prévient d’une
 /// action ; une exception réveille le responsable si elle lui est confiée. Un passage normal ne lance aucun tour.
 pub(super) fn after_run(state: &Arc<AppState>, space: &Space, automation: &Automation, result: &AppResult<Value>, trace: &Trace, report: Report) {
@@ -394,20 +410,7 @@ pub(super) fn after_run(state: &Arc<AppState>, space: &Space, automation: &Autom
         return;
     }
     let key = space_key(space);
-    let alert = |kind: &str, error: Option<&str>| {
-        state.emit(
-            "automation:alert",
-            json!({
-                "kind": kind,
-                "automation": automation.id,
-                "name": automation.name,
-                "owner": report.owner,
-                "ownerName": owner_name(state, &report.owner),
-                "error": error.map(crate::i18n::translate),
-                "report": report.id,
-            }),
-        );
-    };
+    let alert = |kind: &str, error: Option<&str>| alert(state, automation, &report, kind, error);
     // Alfred dit une action (AP-51), sauf si le passage a déjà parlé. Il montre un échec sans le dire, une fois tant qu’il
     // dure (AP-63) : le compteur de l’agent et l’Historique gardent les suivants.
     let spoke = [Some(automation.id.as_str()), report.value["conversation"].as_str()]

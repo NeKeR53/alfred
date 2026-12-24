@@ -20,6 +20,7 @@ import { useRetain } from "../../../shell/domainStore";
 import { notify } from "../../../shell/notifications";
 import { runAutomation } from "../../activity/actions";
 import { openActivity } from "../../activity/open";
+import { rhythmLabel } from "../../activity/track";
 import { openConversation } from "../../automations/agentRuns";
 import { fromSpace } from "../../automations/model";
 import { automationsStore } from "../../automations/store";
@@ -244,10 +245,11 @@ export function AgentActivity() {
           {
             id: automation.key,
             title: automation.name,
-            ...(next ? { at: next } : { meta: paused ? p.paused : automation.trigger }),
+            ...(next ? { at: next } : { meta: paused ? p.paused : rhythmLabel(automation) }),
             ...markOf(automation.owner),
             ...(broken ? { error: by ? `${by} · ${broken}` : broken } : {}),
-            onRun: () => runAutomation(automation),
+            // À l’écoute, elle tourne déjà.
+            ...(automation.listeningSince ? {} : { onRun: () => runAutomation(automation) }),
             onOpen: () => openRuns(automation),
           },
         ];

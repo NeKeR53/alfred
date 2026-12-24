@@ -5,7 +5,7 @@ import type { Automation } from "../../automations/model";
 
 /** Pourquoi elle est à corriger : son dernier passage a échoué, ou le prochain échouerait. */
 export function automationError(automation: Automation): string | undefined {
-  if (!automation.running && automation.lastStatus === "error")
+  if (!automation.running && !automation.listeningSince && automation.lastStatus === "error")
     return automation.lastError || messages().agentPanel.failed;
   return automation.problem ?? undefined;
 }

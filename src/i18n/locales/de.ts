@@ -422,6 +422,7 @@ export const de: AlfredMessages = {
       notStarted: "Alfred ist noch nicht fertig gestartet.",
       notLoaded: (module: string) => `Die Funktionen des Moduls „${module}“ wurden nicht rechtzeitig geladen.`,
       spaceClosed: "Der Arbeitsbereich wurde geschlossen.",
+      stopped: "Die Funktion wurde angehalten.",
       notFound: (reference: string) => `Die Funktion „${reference}“ existiert nicht.`,
       notWritten: (reference: string) => `Die Funktion „${reference}“ ist noch nicht geschrieben.`,
       toValidate: (reference: string) =>

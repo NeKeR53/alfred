@@ -144,8 +144,11 @@ const METHODS: &[(&str, &str, &[&str])] = &[
     ("automations.trigger", "frame.automations.trigger", &["id", "event"]),
 ];
 
-fn tokens() -> &'static Mutex<HashMap<String, Subject>> {
-    static TOKENS: OnceLock<Mutex<HashMap<String, Subject>>> = OnceLock::new();
+/// Demandeur d’un jeton, et le passage d’écoute qui a lancé son script (A-35).
+type Holder = (Subject, Option<Arc<crate::listening_pass::ListeningPass>>);
+
+fn tokens() -> &'static Mutex<HashMap<String, Holder>> {
+    static TOKENS: OnceLock<Mutex<HashMap<String, Holder>>> = OnceLock::new();
     TOKENS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -181,7 +184,7 @@ pub fn grant_subject(subject: Subject) -> Grant {
     use rand::Rng;
     let token: String = rand::rng().sample_iter(rand::distr::Alphanumeric).take(48).map(char::from).collect();
     if let Ok(mut all) = tokens().lock() {
-        all.insert(token.clone(), subject);
+        all.insert(token.clone(), (subject, crate::listening_pass::current()));
     }
     Grant { token }
 }
@@ -201,9 +204,14 @@ pub fn url(state: &AppState) -> Option<String> {
 /// En-tête du module appelant, envoyé par le SDK Python (`ALFRED_MODULE`).
 pub const MODULE_HEADER: &str = "x-alfred-module";
 
-pub(crate) fn subject_of(headers: &HeaderMap) -> Option<Subject> {
+fn holder_of(headers: &HeaderMap) -> Option<Holder> {
     let token = headers.get(header::AUTHORIZATION)?.to_str().ok()?.strip_prefix("Bearer ")?.trim();
     tokens().lock().ok()?.get(token).cloned()
+}
+
+#[cfg(test)]
+fn subject_of(headers: &HeaderMap) -> Option<Subject> {
+    holder_of(headers).map(|(subject, _)| subject)
 }
 
 /// Traite une méthode pour le module du jeton.
@@ -259,7 +267,7 @@ async fn serve(State(state): State<Shared>, headers: HeaderMap, Path(method): Pa
             Err(error) => (StatusCode::BAD_REQUEST, Json(json!({ "error": error }))).into_response(),
         };
     }
-    let Some(subject) = subject_of(&headers) else {
+    let Some((subject, pass)) = holder_of(&headers) else {
         return (
             StatusCode::UNAUTHORIZED,
             Json(json!({ "error": { "message": "Jeton absent ou expiré : le pont ne sert que pendant l’appel du script." } })),
@@ -277,7 +285,7 @@ async fn serve(State(state): State<Shared>, headers: HeaderMap, Path(method): Pa
         }
     }
     let params = body.map(|Json(value)| value).unwrap_or(json!({}));
-    match call(&state, &subject, &method, &params).await {
+    match crate::listening_pass::within(pass, call(&state, &subject, &method, &params)).await {
         Ok(value) => Json(json!({ "ok": value })).into_response(),
         Err(error) => (StatusCode::BAD_REQUEST, Json(json!({ "error": error }))).into_response(),
     }

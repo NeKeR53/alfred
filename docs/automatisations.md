@@ -7,7 +7,7 @@ Décidé le 2026-11-25, sans questions à Alexandre (délégation). Chaque déci
 Une automatisation exécute une **action** sans que l’utilisateur la lance lui-même. Elle a :
 
 - un **nom** et un identifiant (tiré du nom) ;
-- un **déclencheur** : planning cron, appel HTTP local, script, ou **un état qui change** (A-19) ;
+- un **déclencheur** : planning cron, appel HTTP local, script, **un état qui change** (A-19), ou **en continu** (A-35) ;
 - une **action**, parmi trois :
   - **déterministe** : une ou plusieurs étapes, dans l’ordre, chacune avec son entrée fixe et ses conditions : une fonction de n’importe quel module (avec son compte, `input.instance`), une capacité d’Alfred (A-22), et en dernier, si besoin, un agent (A-21) ;
   - **script** : une fonction de module qui enchaîne les autres avec sa propre logique ;
@@ -388,6 +388,54 @@ part d’elle-même dès que l’agent existe. Plus de carte d’accord (2026-12
 - L’heure de la revue est fixe (8 h 30) ; une revue manquée (Alfred fermé) n’est pas rattrapée, comme un planning (A-4).
 - Non vérifié : un vrai harnais (Claude, Codex, OpenCode) qui lit les comptes rendus, traite une exception ou propose
   une correction ; la vraie application ; Windows ; un vrai module mail ou Jira.
+
+### A-35. Déclencheur « En continu » : l’action repart dès qu’elle finit
+
+Demandé par Alexandre le 2026-12-24 : un message reçoit sa réponse en moins d’une seconde, sans relevé toutes les minutes.
+Fait pour l’attente longue : le service garde la connexion ouverte jusqu’à ce qu’il ait quelque chose.
+
+- Forme : `{ "kind": "continuous" }`, sans réglage. Il marche avec un script gardé, une fonction ou des étapes. Avec un
+  agent aussi ; un conseil dit alors que chaque passage lui coûte un tour. Rien n’est refusé.
+- L’écoute part au lancement d’Alfred, à la création et à la reprise. Jamais deux passages à la fois (A-8).
+- **Passage vide** : le script rend `{ idle: true }` (le booléen, rien d’autre). Le passage ne laisse alors aucune
+  trace : ni Journal, ni Historique, ni exécution gardée, ni compte rendu, ni « dernier passage ». Dans des étapes, une étape vide arrête
+  les suivantes. Les lignes du passage sont retenues en mémoire, puis écrites s’il a agi ou échoué, sinon jetées
+  (`listening_pass.rs`). « Exécuter maintenant » en pause écrit toujours son passage.
+- **Rythme** : 1 s au moins entre deux départs. Un passage de plus d’une seconde repart donc tout de suite. Une action qui
+  échoue, ou qui rend `idle` en moins de 5 s, n’a pas attendu : les départs s’espacent (1, 2, 4… 60 s), puis reprennent leur
+  rythme au premier passage normal. Plus de dix passages d’affilée qui agissent en moins d’une seconde ralentissent aussi,
+  jusqu’à 5 s : un script qui oublie `idle` remplirait le Journal, et une discussion animée garde des réponses rapides. C’est un rythme, pas un refus.
+- **Panne** : chaque cause s’écrit une fois au Journal et se voit sur la ligne. Après 60 s de panne, l’alerte
+  habituelle part (A-32), une fois. La reprise s’écrit une fois ; elle prévient si la panne avait prévenu.
+- **Arrêt** : pause, suppression, autre espace, fermeture d’Alfred et « Arrêter » coupent l’écoute et le programme qui
+  attend, avec ce qu’il a lancé. Coupé en pleine attente, le passage ne s’écrit pas ; coupé après avoir agi, il
+  s’écrit « arrêté ». « Arrêter » met l’automatisation en pause : sinon elle repartirait aussitôt.
+- **Veille, réseau coupé** : un saut d’horloge de plus de 45 s relance l’essai tout de suite. Sinon, l’essai suivant vient
+  en 60 s au plus.
+- **Suite** : le script confie le travail par `tell_agent`, qui n’attend pas. L’écoute repart pendant que l’agent travaille.
+- Un script gardé reste limité à 60 s : l’appel au service attend 50 s au plus. Une fonction a 120 s.
+- Écran : « À l’écoute depuis 14:02 » à la place du planning. Pas de « Lancer » : elle tourne déjà. La pause l’arrête.
+- Code : `automation_listening.rs` (boucle, rythme, panne), `listening_pass.rs` (passage retenu et arrêt des programmes).
+
+**Mesures (2026-12-24, Mac, version de développement, faux service qui attend 50 s, 10 minutes au repos).**
+
+| | Fonction bash | Script gardé (Code Mode) |
+| --- | --- | --- |
+| Trou entre deux attentes, médiane (plus long) | 20 ms (58 ms) | 131 ms (217 ms) |
+| Processeur d’Alfred | 0,04 % | 0,10 % |
+| Processeur des programmes lancés, en 10 minutes | 0,2 s | 1,0 s |
+| Réveils | 10 par seconde | 0,3 par seconde (autant que sans écoute) |
+| Mémoire | + 1 Mo | + 1 Mo |
+
+Le script gardé tournait dans Node, qui remplace en essai le cadre invisible de la coquille.
+
+**Limites (A-35).**
+
+- Si Alfred est tué brutalement, le programme qui attend vit jusqu’à la fin de son attente (50 s environ). Une fermeture
+  normale l’arrête.
+- Un message qui arrive entre deux passages attend le départ suivant. Le service doit le garder (Telegram le fait).
+- Rien n’écoute quand Alfred est fermé (A-9).
+- Non vérifié : la vraie application, Windows (arrêt par `taskkill`), un vrai service, une vraie mise en veille.
 
 ## Suites possibles (non faites)
 

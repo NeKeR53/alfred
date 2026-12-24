@@ -17,7 +17,14 @@ import { answerThemeRequest } from "./agentThemes";
 import { onCoreCatchUp } from "./coreLag";
 import { frameErrors } from "./frameErrors";
 import { type FrameLogQuery, readFrameLogs } from "./frameLogs";
-import { callFunction, cancelAgentCode, receiveStatesChanged, rereadStates, runAgentCode } from "./functionHost";
+import {
+  callFunction,
+  cancelAgentCode,
+  cancelPassage,
+  receiveStatesChanged,
+  rereadStates,
+  runAgentCode,
+} from "./functionHost";
 import type { MockupRequest } from "./mockups";
 import { type NotificationInput, notify } from "./notifications";
 import {
@@ -116,11 +123,20 @@ function bind() {
       examples?: boolean;
       /** Le cœur alimente lui-même les états avec la sortie (`functions::call_in`). */
       fed?: boolean;
+      /** Écoute « En continu » qui appelle (A-35). */
+      passage?: string;
     };
     // La demande est diffusée à toutes les interfaces ouvertes : seule celle qui la réserve l’exécute.
     const claimed = await claim(call.requestId);
     if (!claimed) return;
-    callFunction(call.function, call.input, call.caller, call.examples === true, {}, { fed: call.fed === true }).then(
+    callFunction(
+      call.function,
+      call.input,
+      call.caller,
+      call.examples === true,
+      {},
+      { fed: call.fed === true, passage: call.passage },
+    ).then(
       (output) => resolve(call.requestId, output),
       (error) => reject(call.requestId, error),
     );
@@ -136,6 +152,7 @@ function bind() {
     );
   });
   onNativeEvent("agent:codeCancel", cancelAgentCode);
+  onNativeEvent("function:cancel", cancelPassage);
   // Thèmes de l’agent : une seule interface lit, vérifie, enregistre ou active ; les autres fenêtres suivent.
   onNativeEvent("agent:theme", async (payload) => {
     const request = payload as Parameters<typeof answerThemeRequest>[0] & { requestId: string };

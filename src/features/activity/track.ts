@@ -100,7 +100,7 @@ function automationItem(
     title: automation.name,
     nature: t.kinds.automation,
     where,
-    rhythm: automation.trigger,
+    rhythm: rhythmLabel(automation),
     module: automation.module,
     at: time(automation.lastRunAt),
     journal: automation.journal,
@@ -110,6 +110,8 @@ function automationItem(
   if (automation.status === "invalid")
     return { ...base, status: "fail", error: automation.problem ?? t.invalidDeclaration };
   if (automation.running) return { ...base, status: "run", progress: null };
+  // À l’écoute, elle marche : l’échec d’avant est réglé.
+  if (automation.listeningSince) return { ...base, status: "ok" };
   if (automation.lastStatus === "error")
     return { ...base, status: "fail", error: automation.lastError ?? t.lastRunFailed };
   if (automation.status === "paused") return { ...base, status: "paused", note: automation.problem ?? undefined };
@@ -259,6 +261,14 @@ export function relativeTime(at: number, now = Date.now()): string {
   const date = new Date(at);
   if (date.toDateString() === new Date(now).toDateString()) return messages().activity.todayAt(clock.format(date));
   return dayClock.format(date);
+}
+
+/** Le déclencheur en clair ; à l’écoute, « À l’écoute depuis 14:02 », avec le jour si ce n’est pas aujourd’hui. */
+export function rhythmLabel(automation: Pick<Automation, "trigger" | "listeningSince">, now = new Date()): string {
+  if (!automation.listeningSince) return automation.trigger;
+  const date = new Date(automation.listeningSince);
+  const today = date.toDateString() === now.toDateString();
+  return messages().automations.listeningSince((today ? clock : dayClock).format(date));
 }
 
 /** La date du pied d’un bloc, selon son état. */

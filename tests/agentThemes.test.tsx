@@ -14,8 +14,8 @@ import { builtModules } from "./support/fixtures";
 import { findNavigation } from "./support/shell";
 
 const marche = readFileSync(`${process.cwd()}/docs/espace/marches/theme.md`, "utf8");
-/** Ce que l’agent envoie par `alfred theme save --json -` dans l’exemple de la marche. */
-const request = JSON.parse(marche.split("<<'EOF'\n")[1].split("\nEOF")[0]) as {
+/** Ce que l’agent envoie par `alfred theme save --json @<fichier>` dans l’exemple de la marche. */
+const request = JSON.parse(marche.split("```json\n")[1].split("\n```")[0]) as {
   use: boolean;
   theme: { name: string; light: Record<string, string> };
 };

@@ -426,6 +426,7 @@ export const fr = {
       notStarted: "Alfred n’a pas fini de démarrer.",
       notLoaded: (module: string) => `Les fonctions du module « ${module} » ne se sont pas chargées à temps.`,
       spaceClosed: "L’espace de travail a été fermé.",
+      stopped: "La fonction a été arrêtée.",
       notFound: (reference: string) => `La fonction « ${reference} » n’existe pas.`,
       notWritten: (reference: string) => `La fonction « ${reference} » n’est pas encore écrite.`,
       toValidate: (reference: string) =>

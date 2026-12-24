@@ -91,10 +91,17 @@ function automationJob(automation: Automation, base: Job, t: AlfredMessages): Jo
   return {
     ...base,
     at: hours,
-    when: automation.lastStatus === "stopped" ? t.settings.activity.stopped : rhythmOf(automation, hours, t),
+    when: automation.listeningSince
+      ? base.when
+      : automation.lastStatus === "stopped"
+        ? t.settings.activity.stopped
+        : rhythmOf(automation, hours, t),
     isPaused: automation.status === "paused",
     ...(running ? { run: { startedAt: new Date(automation.lastRunAt ?? Date.now()) } } : {}),
-    ...(can.run && automation.status !== "invalid" ? { onRun: () => runAutomation(automation) } : {}),
+    // À l’écoute, elle tourne déjà : la mettre en pause l’arrête.
+    ...(can.run && !automation.listeningSince && automation.status !== "invalid"
+      ? { onRun: () => runAutomation(automation) }
+      : {}),
     ...(automation.origin === "webhook"
       ? {}
       : { onStop: () => attempt(() => stopRun(automation), t.activity.actions.runNotStopped) }),
@@ -138,7 +145,7 @@ function jobOf(item: Tracked, context: JobContext): Job {
     ...tileOf(item, context),
     ...(item.error ? { error: { text: firstLine(item.error), action: repair(item, t) } } : {}),
   };
-  if (item.automation) return automationJob(item.automation, base, t);
+  if (item.automation) return automationJob(item.automation, { ...base, when: item.rhythm }, t);
   if (item.job) return backgroundJob(item, base, context);
   if (item.sync) {
     const { module } = item.sync;

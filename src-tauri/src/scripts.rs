@@ -283,7 +283,11 @@ pub async fn run(call: ScriptCall) -> AppResult<Value> {
         return Err(AppError::new("La fonction a été arrêtée."));
     }
     let slot = Slot::take()?;
-    let result = tokio::task::spawn_blocking(move || run_blocking(&call, stop))
+    let program = crate::listening_pass::program();
+    let result = tokio::task::spawn_blocking(move || {
+        let _program = program;
+        run_blocking(&call, stop)
+    })
         .await
         .map_err(|_| AppError::new("L’exécution du script a été interrompue."))?;
     drop(slot);
@@ -507,9 +511,11 @@ pub fn execute_streaming(
     let stop_at = stop_after.map(|after| started + after);
     let mut stopped = false;
     let mut checked = Instant::now();
+    // La sortie, dès que le programme la ferme : il finit presque toujours à cet instant.
+    let mut closed = None;
     let status = loop {
         if let Some(alive) = &alive {
-            if checked.elapsed() >= Duration::from_millis(200) {
+            if checked.elapsed() >= Duration::from_millis(100) {
                 checked = Instant::now();
                 if !alive() {
                     gone.store(true, Ordering::SeqCst);
@@ -536,6 +542,11 @@ pub fn execute_streaming(
                 let _ = child.wait();
                 return Err(AppError::new(process.timeout_message.clone()));
             }
+            // Un programme qui attend ne réveille Alfred que dix fois par seconde ; sa fin se voit tout de suite.
+            Ok(None) if closed.is_none() => {
+                let next = stop_at.map_or(deadline, |at| at.min(deadline)).saturating_duration_since(Instant::now());
+                closed = out_rx.recv_timeout(next.min(Duration::from_millis(100))).ok();
+            }
             Ok(None) => std::thread::sleep(Duration::from_millis(10)),
             Err(error) => {
                 stop();
@@ -550,7 +561,7 @@ pub fn execute_streaming(
             rx.recv_timeout(Duration::from_secs(2)).ok()
         })
     };
-    let (stdout, overflow) = collect(&out_rx).unwrap_or_default();
+    let (stdout, overflow) = closed.or_else(|| collect(&out_rx)).unwrap_or_default();
     let (stderr, _) = collect(&err_rx).unwrap_or_default();
     #[cfg(unix)]
     kill_group(pid);

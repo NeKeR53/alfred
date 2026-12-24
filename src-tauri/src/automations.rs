@@ -34,6 +34,10 @@ use crate::state::AppState;
 mod supervision;
 pub use supervision::{apply_correction, reports_for_agent, unseen_failures};
 
+#[path = "automation_listening.rs"]
+mod listening;
+pub use listening::Listening;
+
 /// Réveil de la boucle du planning : un passage part au plus 15 secondes après sa minute.
 const WAKE_EVERY: Duration = Duration::from_secs(15);
 /// Taille maximale du corps d’un appel HTTP.
@@ -224,6 +228,9 @@ pub enum Trigger {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         instance: Option<String>,
     },
+    /// En continu (A-35) : tant qu’Alfred est ouvert, l’action repart dès que le passage d’avant finit
+    /// (`automation_listening.rs`).
+    Continuous,
 }
 
 impl Trigger {
@@ -479,6 +486,14 @@ enum Purpose {
     Review,
 }
 
+/// Fichier d’une fonction de module ou d’un script gardé.
+fn source_file(space: &Space, reference: &str) -> Option<std::path::PathBuf> {
+    if crate::agent_scripts::parse(reference).is_some() {
+        return crate::agent_scripts::file(space, reference).ok();
+    }
+    reference.split_once('/').map(|(module, name)| space.function_file(module, name))
+}
+
 impl Action {
     /// Écrit en toutes lettres les scripts gardés que nomme l’agent `caller` : « scripts/<nom>.ts » devient
     /// « <agent>/scripts/<nom>.ts » (AP-97).
@@ -493,20 +508,25 @@ impl Action {
         }
     }
 
-    /// Fonctions et scripts lancés dont le fichier n’a aucun code, dans les quatre langages : le passage réussit sans rien
-    /// faire (AP-113).
-    fn empty_scripts(&self, space: &Space) -> Vec<&str> {
-        let named: Vec<&str> = match self {
+    /// Fonctions et scripts que lance l’action.
+    fn scripts(&self) -> Vec<&str> {
+        match self {
             Self::Steps { steps } => steps.iter().map(|step| step.function.as_str()).collect(),
             Self::Script { function, .. } => vec![function],
             Self::Agent { .. } => Vec::new(),
-        };
+        }
+    }
+
+    /// Code des fonctions et scripts lancés ; un fichier illisible n’y est pas.
+    fn sources(&self, space: &Space) -> Vec<String> {
+        self.scripts().into_iter().filter_map(|reference| std::fs::read_to_string(source_file(space, reference)?).ok()).collect()
+    }
+
+    /// Fonctions et scripts lancés dont le fichier n’a aucun code, dans les quatre langages : le passage réussit sans rien
+    /// faire (AP-113).
+    fn empty_scripts(&self, space: &Space) -> Vec<&str> {
         let empty = |reference: &str| {
-            let file = if crate::agent_scripts::parse(reference).is_some() {
-                crate::agent_scripts::file(space, reference).ok()
-            } else {
-                reference.split_once('/').map(|(module, name)| space.function_file(module, name))
-            };
+            let file = source_file(space, reference);
             let Some((file, code)) = file.and_then(|file| std::fs::read_to_string(&file).ok().map(|code| (file, code))) else { return false };
             use crate::space::Runtime::{Bash, Pwsh, Python, Ts};
             [Ts, Bash, Pwsh, Python]
@@ -514,7 +534,7 @@ impl Action {
                 .find(|runtime| file.extension().is_some_and(|extension| extension == runtime.extension()))
                 .is_some_and(|runtime| runtime.does_nothing(&code))
         };
-        named.into_iter().filter(|reference| empty(reference)).collect()
+        self.scripts().into_iter().filter(|reference| empty(reference)).collect()
     }
 
     /// Agent du premier script gardé lancé (AP-97) : il répond de l’automatisation si personne d’autre ne le fait.
@@ -1340,6 +1360,8 @@ pub enum Origin {
     Script(String),
     /// L’état partagé qui a changé : « module/etat ».
     State(String),
+    /// Le passage d’avant vient de finir.
+    Continuous,
     Manual,
 }
 
@@ -1350,6 +1372,7 @@ impl Origin {
             Self::Http => crate::i18n::fr("appel HTTP").into(),
             Self::Script(by) => crate::i18n::fr(format!("script {by}")),
             Self::State(name) => crate::i18n::fr(format!("état {name}")),
+            Self::Continuous => crate::i18n::fr("en continu").into(),
             Self::Manual => crate::i18n::fr("exécution manuelle").into(),
         }
     }
@@ -1509,6 +1532,8 @@ struct Trace {
     stopped: bool,
     /// La dernière étape a tourné (ni passée, ni coupée avant) : le passage « agit » (A-32).
     acted: bool,
+    /// Passage vide d’une écoute (A-35) : il n’a rien reçu et n’a rien fait.
+    idle: bool,
 }
 
 /// Action déterministe : chaque étape au Journal, puis la sortie de la dernière étape lancée. Une étape agent (A-21)
@@ -1599,11 +1624,17 @@ async fn run_steps(
                     detail["conversation"] = json!(used);
                 }
                 journal(true, duration, &crate::i18n::fr(format!("{head} : réussie")), Some(&detail));
+                // Une écoute qui n’a rien reçu : les étapes d’après n’ont rien à traiter (A-35).
+                let idle = automation.trigger == Trigger::Continuous && listening::is_idle(&output);
+                trace.idle = idle && !trace.steps.iter().any(|step| step["status"] == "ok");
                 record["status"] = json!("ok");
                 record["output"] = output.clone();
                 trace.steps.push(record);
                 trace.context.steps.push(output.clone());
                 trace.context.prev = output;
+                if idle {
+                    break;
+                }
             }
             Err(error) => {
                 let mut detail = json!({ "step": n, "error": error.message });
@@ -2240,34 +2271,55 @@ pub async fn run(
     };
     record_run(state, space, id, "running", None, Some(&origin.label()));
     state.emit("automations:changed", Value::Null);
+    let ended = perform(state, &opened, automation, event.unwrap_or(Value::Null), &slot.1).await;
+    let report = write_end(state, space, &opened, automation, &origin, &ended);
+    drop(slot);
+    state.emit("automations:changed", Value::Null);
+    // Alertes (A-32) et réveil de l’agent sur exception (A-28), après le passage : il n’attend ni l’un ni l’autre.
+    if let Some(report) = report {
+        supervision::after_run(state, &opened, automation, &ended.result, &ended.trace, report);
+    }
+    ended.result
+}
+
+/// Un passage fini, pas encore écrit.
+struct Ended {
+    result: AppResult<Value>,
+    /// Conversation de l’agent qui y a travaillé.
+    conversation: Option<String>,
+    trace: Trace,
+    duration: Option<u64>,
+}
+
+/// Fait le travail d’un passage, sans rien écrire de son issue.
+async fn perform(state: &Arc<AppState>, opened: &Space, automation: &Automation, event: Value, passage: &Passage) -> Ended {
     let started = Instant::now();
-    let event = event.unwrap_or(Value::Null);
     let mut trace = Trace::default();
     let work = async {
         match (&automation.action, automation.action.agent_run()) {
         (Action::Steps { steps }, _) => {
             let mut conversation = None;
-            let result = run_steps(state, &opened, automation, steps, event, &mut conversation, &mut trace).await;
+            let result = run_steps(state, opened, automation, steps, event, &mut conversation, &mut trace).await;
             (result, conversation)
         }
         (Action::Script { function, input }, _) => {
             let context = Context { event, ..Context::default() };
-            let (result, _) = call_step(state, &opened, automation, function, input_for(&context, input, None)).await;
+            let (result, _) = call_step(state, opened, automation, function, input_for(&context, input, None)).await;
             let result = result.and_then(|output| match unreadable(automation, 0, &output) {
                 Some(problem) => Err(AppError::new(problem)),
                 None => Ok(output),
             });
+            trace.idle = automation.trigger == Trigger::Continuous && result.as_ref().is_ok_and(listening::is_idle);
             trace.context = context;
             (result, None)
         }
         (Action::Agent { .. }, Some(run)) => {
             trace.context = Context { event: event.clone(), ..Context::default() };
-            launch_agent(state, &opened, automation, run, event).await
+            launch_agent(state, opened, automation, run, event).await
         }
         (Action::Agent { .. }, None) => (Err(AppError::new("L’agent de l’automatisation est introuvable.")), None),
         }
     };
-    let passage = slot.1.clone();
     // « Arrêter » coupe le passage là où il en est, si son agent n’a pas rendu la main (AP-66).
     let done = tokio::select! {
         biased;
@@ -2297,6 +2349,14 @@ pub async fn run(
         trace.acted = result.is_ok();
     }
     let duration = Some(started.elapsed().as_millis() as u64);
+    Ended { result, conversation, trace, duration }
+}
+
+/// Écrit l’issue d’un passage : l’état de l’automatisation, son compte rendu et sa ligne au Journal.
+fn write_end(state: &AppState, space: &str, opened: &Space, automation: &Automation, origin: &Origin, ended: &Ended) -> Option<supervision::Report> {
+    let id = automation.id.as_str();
+    let Ended { result, conversation, trace, duration } = ended;
+    let duration = *duration;
     // À la lecture, chaque côté de « → » se traduit (`i18n`).
     let summary = if trace.stopped {
         crate::i18n::fr(format!("{} → {} : arrêté par l’utilisateur", origin.label(), automation.action.label()))
@@ -2304,15 +2364,15 @@ pub async fn run(
         format!("{} → {}", origin.label(), automation.action.label())
     };
     let mut detail = json!({ "trigger": origin.label() });
-    if let Some(conversation) = &conversation {
+    if let Some(conversation) = conversation {
         detail["conversation"] = json!(conversation);
     }
     // A-28 : le compte rendu du passage, déposé chez l’agent responsable, sans lancer de tour.
-    let report = supervision::report(state, &opened, automation, &origin, &result, &trace, conversation.as_deref(), duration);
+    let report = supervision::report(state, opened, automation, origin, result, trace, conversation.as_deref(), duration);
     if let Some(report) = &report {
         detail["report"] = json!(report.id);
     }
-    match &result {
+    match result {
         Ok(output) => {
             record_run(state, space, id, if trace.stopped { "stopped" } else { "ok" }, None, None);
             detail["output"] = kept_output(output);
@@ -2330,13 +2390,7 @@ pub async fn run(
             crate::functions::journal(state, "automation", id, false, duration, &summary, Some(&detail));
         }
     }
-    drop(slot);
-    state.emit("automations:changed", Value::Null);
-    // Alertes (A-32) et réveil de l’agent sur exception (A-28), après le passage : il n’attend ni l’un ni l’autre.
-    if let Some(report) = report {
-        supervision::after_run(state, &opened, automation, &result, &trace, report);
-    }
-    result
+    report
 }
 
 /// Minute du dernier départ du planning, par automatisation : une minute ne part qu’une fois.
@@ -2452,12 +2506,37 @@ pub fn start(state: Arc<AppState>) {
             [],
         );
     }
+    watch_listening(state.clone());
     crate::blocking::spawn(async move {
+        let mut last = Local::now();
         loop {
-            tick(&state, Local::now().naive_local());
+            let now = Local::now();
+            // L’horloge a sauté : le poste sort de veille. Les écoutes en pause repartent tout de suite (A-35).
+            if (now - last).to_std().is_ok_and(|since| since > WAKE_EVERY * 3) {
+                state.listening.wake();
+            }
+            last = now;
+            tick(&state, now.naive_local());
+            // Rattrapage : une écoute finie par surprise repart.
+            state.listening.changed();
             tokio::time::sleep(WAKE_EVERY).await;
         }
     });
+}
+
+/// Tient les écoutes en accord avec les automatisations et l’espace ouvert.
+fn watch_listening(state: Arc<AppState>) {
+    crate::blocking::spawn(async move {
+        loop {
+            state.listening.wait().await;
+            listening::sync(&state);
+        }
+    });
+}
+
+/// Alfred se ferme : les écoutes s’arrêtent, avec le programme qui attend.
+pub fn shutdown(state: &AppState) {
+    state.listening.close(state);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -2567,6 +2646,10 @@ fn script_file(space: &Space, automation: &Automation) -> Option<String> {
 fn describe(state: &AppState, space: &Space, automation: &Automation, now: NaiveDateTime, owners: &supervision::Owners) -> Value {
     let key = space_key(space);
     let (status, problem) = status_of(state, space, automation);
+    let listening = state.listening.of(&key, &automation.id);
+    // Une écoute attend presque toujours : elle ne « travaille » que si un agent y est lancé.
+    let working = passage(&key, &automation.id)
+        .is_some_and(|passage| listening.is_none() || passage.conversation.lock().is_ok_and(|conversation| conversation.is_some()));
     let next = match &automation.trigger {
         Trigger::Cron { cron } if status == "active" => {
             Cron::parse(cron).ok().and_then(|cron| cron.next_after(now)).and_then(to_iso)
@@ -2584,7 +2667,9 @@ fn describe(state: &AppState, space: &Space, automation: &Automation, now: Naive
         "problem": problem.as_deref().map(crate::i18n::translate),
         "createdBy": automation.created_by,
         "createdAt": automation.created_at,
-        "running": is_running(&key, &automation.id),
+        "running": working,
+        // En continu (A-35) : depuis quand l’écoute marche ; rien si elle est en pause ou en panne.
+        "listeningSince": listening.flatten(),
         "lastRunAt": automation.last_run_at,
         // « En cours » sans passage : Alfred s’est fermé pendant qu’il tournait. Rien ne tourne plus (AP-66).
         "lastStatus": automation.last_status.as_deref().map(|last| if last == "running" && !is_running(&key, &automation.id) { "stopped" } else { last }),
@@ -2680,7 +2765,7 @@ fn from_args(args: &Value, previous: Option<&Automation>, created_by: &str, take
     };
     let trigger: Trigger = match args.get("trigger") {
         Some(value) if !value.is_null() => serde_json::from_value(value.clone()).map_err(|_| {
-            AppError::new("Déclencheur invalide : { \"kind\": \"cron\", \"cron\": \"0 8 * * 1-5\" }, { \"kind\": \"webhook\" }, { \"kind\": \"script\" } ou { \"kind\": \"state\", \"state\": \"module/etat\", \"params\": {} }.")
+            AppError::new("Déclencheur invalide : { \"kind\": \"cron\", \"cron\": \"0 8 * * 1-5\" }, { \"kind\": \"webhook\" }, { \"kind\": \"script\" }, { \"kind\": \"continuous\" } ou { \"kind\": \"state\", \"state\": \"module/etat\", \"params\": {} }.")
         })?,
         _ => previous.map(|previous| previous.trigger.clone()).ok_or_else(|| AppError::new("Déclencheur absent."))?,
     };
@@ -2780,6 +2865,7 @@ fn save(state: &AppState, args: &Value) -> AppResult<Value> {
     automation.enabled = opt_arg::<bool>(args, "enabled")?.unwrap_or(previous.is_none() || automation.enabled);
     store(&db, &key, &automation)?;
     drop(db);
+    state.listening.changed();
     state.emit("automations:changed", Value::Null);
     Ok(json!({ "id": automation.id }))
 }
@@ -2814,6 +2900,7 @@ pub fn save_from(state: &AppState, caller: &str, args: &Value) -> AppResult<Valu
     automation.enabled = !paused;
     store(&db, &key, &automation)?;
     drop(db);
+    state.listening.changed();
     let (status, problem) = if unchanged { ("unchanged", None) } else { status_of(state, &space, &automation) };
     if status == "active" {
         let title = crate::i18n::fr(format!("Automatisation « {} » active, à votre demande", automation.name));
@@ -2834,7 +2921,8 @@ pub fn save_from(state: &AppState, caller: &str, args: &Value) -> AppResult<Valu
     let empty = automation.action.empty_scripts(&space);
     let empty = (!empty.is_empty())
         .then(|| format!("Sans aucun code, seulement des commentaires : {}. Le passage réussira sans rien faire. Écris le code entier, puis essaie-le par `alfred run`.", empty.join(", ")));
-    let hint = Some([hint, empty].into_iter().flatten().collect::<Vec<_>>().join(" ")).filter(|hint| !hint.is_empty());
+    let listening = listening::hint(&space, &automation).filter(|_| empty.is_none());
+    let hint = Some([hint, empty, listening].into_iter().flatten().collect::<Vec<_>>().join(" ")).filter(|hint| !hint.is_empty());
     Ok(json!({
         "id": automation.id,
         "status": status,
@@ -2864,6 +2952,7 @@ pub fn agent_remove(state: &AppState, args: &Value) -> AppResult<Value> {
     let automation = existing(&db, &key, &id)?;
     db.execute("DELETE FROM automations WHERE space = ?1 AND id = ?2", params![key, id])?;
     drop(db);
+    state.listening.changed();
     let title = crate::i18n::fr(format!("Automatisation « {} » supprimée par un agent", automation.name));
     let before = json!({ "action": automation.action, "trigger": automation.trigger });
     crate::functions::journal(state, "agent", &format!("automation:{id}"), true, None, &title, Some(&json!({ "before": before })));
@@ -2889,6 +2978,7 @@ pub fn agent_list(state: &AppState) -> AppResult<Value> {
                     "status": status,
                     "problem": problem,
                     "createdBy": automation.created_by,
+                    "listeningSince": state.listening.of(&key, &automation.id).flatten(),
                     "lastRunAt": automation.last_run_at,
                     "lastStatus": automation.last_status,
                     "lastError": automation.last_error,
@@ -3038,6 +3128,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     automation.enabled = enabled;
                     store(&db, &key, &automation)?;
                     drop(db);
+                    state.listening.changed();
                     state.emit("automations:changed", Value::Null);
                     Ok(Value::Null)
                 }),
@@ -3046,10 +3137,18 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     crate::blocking::run(|| -> AppResult<usize> {
                         Ok(lock_db(&state)?.execute("DELETE FROM automations WHERE space = ?1 AND id = ?2", params![key, id])?)
                     })?;
+                    state.listening.changed();
                     state.emit("automations:changed", Value::Null);
                     Ok(Value::Null)
                 }
-                "automations.stop" => Ok(json!({ "stopped": stop_passage(&state, &key, &id()?, opt_arg::<String>(&args, "conversation")?.as_deref()).await })),
+                "automations.stop" => {
+                    let (id, aimed) = (id()?, opt_arg::<String>(args, "conversation")?);
+                    // Une écoute repartirait aussitôt : « Arrêter » la met en pause. Le tour d’agent montré dans un fil
+                    // s’arrête seul, l’écoute continue.
+                    let paused = aimed.is_none() && crate::blocking::run(|| listening::pause(&state, &key, &id))?;
+                    let stopped = stop_passage(&state, &key, &id, aimed.as_deref()).await;
+                    Ok(json!({ "stopped": stopped || paused, "paused": paused }))
+                }
                 "automations.runNow" => {
                     let automation = crate::blocking::run(|| existing(&*lock_db(&state)?, &key, &id()?))?;
                     Ok(match run(&state, &key, &automation, Origin::Manual, None).await {

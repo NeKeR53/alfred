@@ -121,3 +121,28 @@ it("une source en panne est nommée, une source muette ne retient pas les autres
   expect(await screen.findByText(/Base occupée/)).toBeVisible();
   expect(screen.getByRole("button", { name: "Réessayer" })).toBeVisible();
 });
+
+it("à l’écoute : depuis quand, sans « Lancer » ; en pause, elle s’arrête", async () => {
+  const user = userEvent.setup();
+  const since = new Date();
+  since.setHours(0, 5, 0, 0);
+  core.automations = [
+    automation({
+      id: "ecouter",
+      name: "Écouter",
+      trigger: { kind: "continuous" },
+      listeningSince: since.toISOString(),
+      // La panne d’avant est réglée.
+      lastStatus: "error",
+      lastError: "Injoignable",
+      lastRunAt: now(),
+    }),
+  ];
+  await show();
+  const row = line("automation:ecouter");
+  expect(row.getByText(/^À l’écoute depuis 0?0:05$/)).toBeVisible();
+  expect(row.queryByText("Injoignable")).toBeNull();
+  expect(row.queryByRole("button", { name: /^Lancer/ })).toBeNull();
+  await user.click(row.getByRole("button", { name: /^Mettre en pause/ }));
+  expect(callsOf("automations.setEnabled")[0]?.args).toEqual({ id: "ecouter", enabled: false });
+});

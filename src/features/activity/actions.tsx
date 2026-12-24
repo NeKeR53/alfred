@@ -149,7 +149,8 @@ export function automationActions(automation: Automation, handlers: AutomationHa
       id: "run",
       label: ran ? t.rerun : t.runNow,
       icon: ran ? icon(RotateCcw) : icon(Play),
-      isHidden: !can.run,
+      // À l’écoute (« En continu »), elle repart seule dès qu’elle finit.
+      isHidden: !can.run || automation.listeningSince !== null,
       disabledReason: automation.running ? t.runInProgress : undefined,
       onPress: async () => {
         handlers.starting?.(true);

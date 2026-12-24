@@ -41,6 +41,7 @@ fn trials(outside: &Path) -> Vec<(&'static str, Value, &'static str)> {
         ("declare_schedule", json!({ "module": "notes", "id": "matin", "function": "lire", "at": "08:00" }), ""),
         ("remove_schedule", json!({ "schedule": "notes/matin" }), ""),
         ("create_automation", json!({ "name": "Essai", "trigger": { "kind": "webhook" }, "action": { "kind": "steps", "steps": [{ "function": "notes/ecrire" }, { "agent": { "id": "autre", "instruction": "Résume." } }] } }), ""),
+        ("create_automation", json!({ "id": "ecoute", "name": "Écoute", "trigger": { "kind": "continuous" }, "enabled": false, "action": { "kind": "agent", "instruction": "Lis les messages." } }), ""),
         ("look_at_image", json!({ "path": outside.join("absente.png") }), "introuvable"),
         ("list_automations", json!({}), ""),
         ("automation_reports", json!({}), ""),

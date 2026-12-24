@@ -56,9 +56,12 @@ export async function resumeWithAgent(automation: string, report?: number): Prom
   }
 }
 
-/** Alerte d’un passage (`automation:alert`, A-32) : un échec, toujours ; une action, si l’automatisation le demande. */
+/**
+ * Alerte d’un passage (`automation:alert`, A-32) : un échec, toujours ; une action, si l’automatisation le demande ;
+ * la fin d’une panne déjà dite, pour une écoute « En continu » (A-35).
+ */
 export interface AutomationAlert {
-  kind: "failure" | "acted";
+  kind: "failure" | "acted" | "recovered";
   automation: string;
   name: string;
   owner: string;
@@ -71,7 +74,11 @@ export interface AutomationAlert {
 export function showAlert(alert: AutomationAlert) {
   const t = messages().automations.supervision;
   const failed = alert.kind === "failure";
-  const title = failed ? t.failedTitle(alert.name) : t.actedTitle(alert.name);
+  const title = {
+    failure: t.failedTitle,
+    acted: t.actedTitle,
+    recovered: t.recoveredTitle,
+  }[alert.kind](alert.name);
   const description = alert.error ?? undefined;
   notify({
     title,

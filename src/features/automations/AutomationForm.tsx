@@ -954,6 +954,9 @@ export function AutomationForm({
         <RadioButtonGroup.Option value="state" description={t.stateDescription}>
           {t.stateOption}
         </RadioButtonGroup.Option>
+        <RadioButtonGroup.Option value="continuous" description={t.continuousDescription}>
+          {t.continuousOption}
+        </RadioButtonGroup.Option>
       </RadioButtonGroup>
       {kind === "state" ? (
         <>

@@ -12,7 +12,8 @@ vi.hoisted(() => {
 
 import { invoke } from "../lib/native";
 import type { ResolvedFunction, Snapshot } from "../lib/types";
-import { callFunction } from "./functionHost";
+import { ALFRED_MESSAGE } from "../sdk/protocol";
+import { callFunction, cancelPassage, resetFunctionHosts } from "./functionHost";
 import { useShell } from "./store";
 
 const script: ResolvedFunction = {
@@ -99,5 +100,80 @@ describe("comptes de la page qui appelle", () => {
     expect(accountsFor("atlassian", "suivi", accounts)).toEqual({ confluence: "wiki" });
     expect(accountsFor("autre", "suivi", accounts)).toEqual({});
     expect(accountsFor("suivi", "suivi", undefined)).toEqual({});
+  });
+});
+
+describe("écoute en continu", () => {
+  const listen: ResolvedFunction = {
+    ...script,
+    reference: "chat/ecouter",
+    module: "chat",
+    id: "ecouter",
+    runtime: "ts",
+  };
+  const frames = () => [...document.querySelectorAll<HTMLIFrameElement>("iframe[aria-hidden='true']")];
+  const from = (frame: HTMLIFrameElement, name: string, payload: unknown = null) =>
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: { alfred: ALFRED_MESSAGE, kind: "event", name, payload },
+        source: frame.contentWindow,
+      }),
+    );
+  /** Le numéro du dernier appel que la coquille a posté au cadre. */
+  async function asked(frame: HTMLIFrameElement, posted: { mock: { calls: unknown[][] } }) {
+    from(frame, "ready");
+    return vi.waitFor(() => {
+      const last = posted.mock.calls.at(-1)?.[0] as { payload: { callId: string } } | undefined;
+      expect(last).toBeDefined();
+      return last?.payload.callId as string;
+    });
+  }
+  const lines = () => vi.mocked(invoke).mock.calls.filter(([command]) => command === "journal.record");
+
+  beforeEach(() => {
+    resetFunctionHosts();
+    vi.mocked(invoke).mockImplementation(async (command: string) =>
+      command === "pages.frameKey" ? { key: "cle" } : null,
+    );
+    useShell.setState({
+      snapshot: { functions: [listen] } as unknown as Snapshot,
+      info: { pageBase: "http://127.0.0.1:1" } as never,
+    });
+  });
+
+  it("a son cadre, gardé d’un passage à l’autre ; sa ligne de Journal part avant la réponse", async () => {
+    const first = callFunction("chat/ecouter", {}, "automatisation", false, {}, { passage: "e1" });
+    const [frame] = frames() as [HTMLIFrameElement];
+    // L’adresse posée donne au cadre une autre fenêtre.
+    await vi.waitFor(() => expect(frame.src).toContain("key=cle"));
+    const posted = vi.spyOn(frame.contentWindow as Window, "postMessage");
+    let written: () => void = () => undefined;
+    vi.mocked(invoke).mockImplementation(async (command: string) =>
+      command === "journal.record" ? new Promise<void>((resolve) => (written = resolve)) : null,
+    );
+    from(frame, "result", { callId: await asked(frame, posted), output: { idle: true } });
+    await vi.waitFor(() => expect(lines()).toHaveLength(1));
+    expect(lines()[0]?.[1]).toMatchObject({ passage: "e1", subject: "chat/ecouter", ok: true });
+    // Le cœur doit tenir la ligne avant de savoir si le passage était vide.
+    expect(await Promise.race([first, Promise.resolve("attend")])).toBe("attend");
+    written();
+    await expect(first).resolves.toEqual({ idle: true });
+    void callFunction("chat/ecouter", {}, "automatisation", false, {}, { passage: "e1" }).catch(() => undefined);
+    expect(frames()).toEqual([frame]);
+  });
+
+  it("coupée par le cœur, elle ferme son cadre et laisse les autres appels", async () => {
+    const heard = callFunction("chat/ecouter", {}, "automatisation", false, {}, { passage: "e1" });
+    const other = callFunction("chat/ecouter", {}, "chat/accueil");
+    expect(frames()).toHaveLength(2);
+    cancelPassage({ passage: "e1" });
+    await expect(heard).rejects.toBeDefined();
+    const [left] = frames() as [HTMLIFrameElement];
+    expect(frames()).toHaveLength(1);
+    const posted = vi.spyOn(left.contentWindow as Window, "postMessage");
+    from(left, "result", { callId: await asked(left, posted), output: "là" });
+    await expect(other).resolves.toBe("là");
+    cancelPassage(null);
+    expect(frames()).toHaveLength(1);
   });
 });

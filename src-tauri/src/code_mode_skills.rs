@@ -450,6 +450,34 @@ pub fn resolve(program: &str) -> Option<PathBuf> {
 #[cfg(test)]
 pub static TEST_DIRS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
 
+/// Le programme d’une commande. Abandonné avant sa fin (script coupé, durée dépassée), il s’arrête avec tout ce qu’il a
+/// lancé. Fini de lui-même, il laisse vivre ce qu’il a mis en arrière-plan.
+struct Tree {
+    pid: Option<u32>,
+    program: Option<crate::listening_pass::Program>,
+}
+
+impl Drop for Tree {
+    fn drop(&mut self) {
+        let program = self.program.take();
+        let Some(pid) = self.pid.take() else { return };
+        #[cfg(unix)]
+        {
+            // SAFETY: kill(2) on the command’s own process group; a stale id only fails with ESRCH.
+            unsafe { libc::kill(-(pid as libc::pid_t), libc::SIGKILL) };
+            drop(program);
+        }
+        // `taskkill` répond en quelques dixièmes de seconde : l’abandon ne l’attend pas.
+        #[cfg(not(unix))]
+        std::thread::spawn(move || {
+            if let Err(error) = crate::process_tree::terminate_tree(pid) {
+                log::warn!("commande d’un script non arrêtée : {}", error.message);
+            }
+            drop(program);
+        });
+    }
+}
+
 /// Lance la commande, sans shell, depuis son dossier de départ : `{ code, stdout, stderr, json? }`. Un code de sortie
 /// non nul n’est pas une panne : le script le lit.
 pub async fn execute(checked: &Checked, stdin: Option<&str>, timeout: Duration) -> AppResult<Value> {
@@ -470,8 +498,13 @@ pub async fn execute_keyed(checked: &Checked, stdin: Option<&str>, timeout: Dura
         .stdin(if stdin.is_some() { std::process::Stdio::piped() } else { std::process::Stdio::null() })
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
-        .kill_on_drop(true);
+        .kill_on_drop(cfg!(unix));
+    // Un groupe à lui : arrêté, il emporte ce qu’il a lancé.
+    #[cfg(unix)]
+    command.process_group(0);
+    let program = crate::listening_pass::program();
     let mut child = command.spawn().map_err(|error| AppError::new(format!("« {} » ne se lance pas : {error}", checked.program)))?;
+    let mut tree = Tree { pid: child.id(), program: Some(program) };
     // L’entrée s’écrit pendant que la sortie se lit : un programme qui répond avant de tout lire ne bloque pas.
     let input = child.stdin.take();
     let feed = async move {
@@ -482,6 +515,7 @@ pub async fn execute_keyed(checked: &Checked, stdin: Option<&str>, timeout: Dura
     let output = tokio::time::timeout(timeout, async { tokio::join!(feed, child.wait_with_output()).1 })
         .await
         .map_err(|_| AppError::new(format!("« {} » n’a pas fini à temps : arrêtée.", checked.program)))??;
+    tree.pid = None;
     // Masquer d’abord, couper ensuite : une clé coupée en deux ne se reconnaîtrait plus.
     let text = |bytes: &[u8]| {
         if keys.is_empty() {

@@ -257,6 +257,12 @@ Sur Mac et Linux, Alfred refusait un dossier qui appartient à un autre utilisat
 droits du système suffisent : ils valent pour Alfred, donc pour ses agents. Le dossier se donne, et sa ligne dit ce que le
 système refuse. Sous Windows, il n’arrête plus l’ouverture d’OpenCode en « Seulement dans son dossier ».
 
+## Rythme demandé : automatisation « En continu » (A-35)
+
+Alexandre a demandé le 2026-12-24 qu’une écoute ne tourne pas à vide. Alfred laisse 1 s au moins entre deux départs et espace
+les essais d’une action en panne ou qui n’attend rien (60 s au plus). C’est un rythme : l’action part toujours, et rien
+n’est refusé, ni à un agent, ni à un script. Un agent placé « En continu » marche ; la réponse porte seulement un conseil.
+
 ## Signalent sans bloquer
 
 - `alfred verify` : l’encart « Non vérifié ». Aucune relance.

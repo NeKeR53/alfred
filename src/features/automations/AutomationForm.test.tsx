@@ -283,3 +283,33 @@ it("sans choix, le responsable montré est Alfred, aucun n’est envoyé et rien
     expect.objectContaining({ owner: null, supervision: {} }),
   );
 });
+
+it("« En continu » se choisit comme les autres et s’enregistre sans réglage", async () => {
+  const user = userEvent.setup();
+  render(
+    <AutomationForm
+      initial={item({ kind: "steps", steps: [chain[0] as AutomationStep] })}
+      functions={functions as never}
+      maxMinutes={120}
+      onClose={() => undefined}
+    />,
+  );
+  await user.click(screen.getByRole("radio", { name: /En continu/ }));
+  await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+  expect(vi.mocked(invoke)).toHaveBeenCalledWith(
+    "automations.save",
+    expect.objectContaining({ trigger: { kind: "continuous" } }),
+  );
+});
+
+it("une automatisation « En continu » rouvre sur ce choix", () => {
+  render(
+    <AutomationForm
+      initial={{ ...item({ kind: "steps", steps: [chain[0] as AutomationStep] }), trigger: { kind: "continuous" } }}
+      functions={functions as never}
+      maxMinutes={120}
+      onClose={() => undefined}
+    />,
+  );
+  expect(screen.getByRole("radio", { name: /En continu/ })).toBeChecked();
+});

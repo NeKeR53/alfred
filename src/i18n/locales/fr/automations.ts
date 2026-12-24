@@ -6,6 +6,9 @@ export const automations = {
   triggerDays: (days: string, time: string) => `${days} à ${time}`,
   triggerWebhook: "Appel HTTP local",
   triggerScript: "Script",
+  triggerContinuous: "En continu",
+  /** « 14:02 », ou le jour et l’heure. */
+  listeningSince: (at: string) => `À l’écoute depuis ${at}`,
   triggerState: (state: string, params: string) => `Quand ${state} change${params ? ` (${params})` : ""}`,
   actionFunction: (name: string) => `fonction ${name}`,
   actionSteps: (count: number, functions: string) => `${count} étapes : ${functions}`,
@@ -132,6 +135,9 @@ export const automations = {
   stateOption: "Un état change",
   stateDescription:
     "Quand une donnée d’un service change (un nouveau ticket, un CI qui passe au rouge). Active, elle garde cette donnée à jour, même sans page ouverte.",
+  continuousOption: "En continu",
+  continuousDescription:
+    "Tant qu’Alfred est ouvert, elle repart dès qu’elle finit. Pour écouter un service qui garde la connexion ouverte.",
   state: "État",
   noState: "Aucun module ne déclare d’état : un module de service en déclare (demandez-le à l’agent).",
   parameter: (name: string) => `Paramètre ${name}`,
@@ -224,6 +230,7 @@ export const automations = {
     resumeWithAgent: "Reprendre avec un agent",
     failedTitle: (name: string) => `« ${name} » a échoué`,
     actedTitle: (name: string) => `« ${name} » a agi`,
+    recoveredTitle: (name: string) => `« ${name} » a repris`,
     open: "Ouvrir",
   },
 };

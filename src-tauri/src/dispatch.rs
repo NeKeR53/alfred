@@ -24,7 +24,10 @@ fn ui_snapshot(state: &AppState, space: &Space) -> AppResult<Value> {
 /// Traite une commande hors des fils d’exécution asynchrones : une commande qui lit le disque, git ou SQLite ne
 /// retient jamais les autres (`blocking.rs`).
 pub async fn dispatch(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Value> {
-    crate::blocking::off_workers(Box::pin(route(state, command, args))).await
+    // Une fonction TypeScript d’une écoute revient par son cadre : ses lignes suivent son passage (A-35).
+    let passage = args.get("passage").or_else(|| args.get("subject")?.get("passage")).and_then(Value::as_str);
+    let pass = passage.and_then(crate::listening_pass::of);
+    crate::listening_pass::within(pass, crate::blocking::off_workers(Box::pin(route(state, command, args)))).await
 }
 
 async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Value> {

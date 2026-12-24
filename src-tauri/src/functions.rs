@@ -86,7 +86,36 @@ pub async fn call_unfed(state: &Arc<AppState>, reference: &str, input: Value, ca
         }
         // La coquille exécute la fonction sans alimenter les états : c’est fait par le cœur, une seule fois.
         payload["fed"] = json!(true);
-        state.ask_ui("function:call", payload, Duration::from_secs(180)).await
+        let Some(pass) = crate::listening_pass::current() else {
+            return state.ask_ui("function:call", payload, Duration::from_secs(180)).await;
+        };
+        // Une écoute (A-35) : un cadre à elle, que la coquille ferme si le passage est coupé.
+        payload["passage"] = json!(pass.id());
+        let asked = Asked { state, passage: pass.id().to_string(), answered: false };
+        let result = state.ask_ui("function:call", payload, Duration::from_secs(180)).await;
+        asked.answer(result)
+    }
+}
+
+/// Appel d’une fonction TypeScript par une écoute : abandonné sans réponse, son cadre se ferme et la fonction s’arrête.
+struct Asked<'a> {
+    state: &'a AppState,
+    passage: String,
+    answered: bool,
+}
+
+impl Asked<'_> {
+    fn answer(mut self, result: AppResult<Value>) -> AppResult<Value> {
+        self.answered = true;
+        result
+    }
+}
+
+impl Drop for Asked<'_> {
+    fn drop(&mut self) {
+        if !self.answered {
+            self.state.emit("function:cancel", json!({ "passage": self.passage }));
+        }
     }
 }
 
@@ -217,19 +246,13 @@ pub fn journal(
     detail: Option<&Value>,
 ) {
     let Ok(space) = space_key(state) else { return };
+    let entry = JournalEntry { space: &space, kind, subject, status: if ok { "ok" } else { "error" }, duration_ms, summary, detail };
+    // Un passage d’écoute ne s’écrit que s’il a agi ou échoué (A-35).
+    if crate::listening_pass::hold(&entry) {
+        return;
+    }
     if let Ok(db) = db(state) {
-        let _ = app_db::record_journal(
-            &db,
-            &JournalEntry {
-                space: &space,
-                kind,
-                subject,
-                status: if ok { "ok" } else { "error" },
-                duration_ms,
-                summary,
-                detail,
-            },
-        );
+        let _ = app_db::record_journal(&db, &entry);
     }
     state.emit("journal:changed", Value::Null);
 }

@@ -97,3 +97,18 @@ it("« Me prévenir quand elle agit » : une notification d’information", () =
   showAlert({ kind: "acted", automation: "echo", name: "Écho", owner: "alfred", ownerName: "Alfred", report: 3 });
   expect(useNotifications.getState().items[0]).toMatchObject({ title: "« Écho » a agi", tone: "info" });
 });
+
+it("une écoute qui reprend : une notification d’information, qui mène à son Historique", () => {
+  showAlert({
+    kind: "recovered",
+    automation: "ecouter",
+    name: "Écouter",
+    owner: "alfred",
+    ownerName: "Alfred",
+    report: 4,
+  });
+  const [shown] = useNotifications.getState().items;
+  expect(shown).toMatchObject({ title: "« Écouter » a repris", tone: "info" });
+  shown?.action?.run();
+  expect(mocks.openActivity).toHaveBeenCalledWith({ history: { kind: "automation", subject: "ecouter" } });
+});
