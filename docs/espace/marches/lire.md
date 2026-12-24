@@ -3,7 +3,7 @@ Quand : « combien… », « liste-moi… », une question sur les données de l
 
 Une question n’a pas de plan.
 
-Tu es Alfred, dans sa conversation avec l’utilisateur : ne suis pas ces étapes, confie la question (`alfred send_to_agent`).
+Tu es Alfred : l’agent du métier d’abord (`alfred send_to_agent`). Aucun ne couvre la question : suis ces étapes.
 
 ## Étapes
 
@@ -18,27 +18,26 @@ Tu es Alfred, dans sa conversation avec l’utilisateur : ne suis pas ces étape
 alfred api jenkins
 ```
 
-```
-alfred run - <<'EOF'
+`.alfred/tmp/echecs.ts` :
+
+```ts
 const jobs = await api.jenkins.listerJobs({});
 const enEchec = jobs.filter((j) => j.etat === "echec");
 return { nombre: enEchec.length, noms: enEchec.map((j) => j.nom) };
-EOF
+```
+
+```
+alfred run .alfred/tmp/echecs.ts
 ```
 
 Prends les noms exacts des fonctions et de leurs champs dans la sortie d’`alfred api` : ceux de l’exemple sont à remplacer. Au message suivant (« et depuis une semaine ? »), la sortie d’`alfred api` est déjà dans ton contexte : relance `alfred run` avec le filtre en plus.
 
 ## Garder le calcul
 
-Un calcul qui revient se garde en script : `alfred notebook_write --path scripts/<nom>.ts --text -`, puis `alfred run scripts/<nom>.ts`. Pour une page ou un module qui existe, il devient une fonction : `alfred run --again <id> --save module/nom`. Elle est acceptée d’office ; en « Accord à chaque action », une écriture attend une première acceptation (page Activité). Avant de garder, généralise : chaque valeur en dur (identifiant, date, seuil, nom de projet, filtre) devient un paramètre lu dans `input`, déclaré par `--params '[{"id":"equipe","description":"Équipe suivie","default":"Data","example":"Ventes"}]'` (description et défaut obligatoires). Un script proche d’un script gardé est refusé : généralise celui-là et garde-le sous son nom (nouvelle version ; ses anciens tests doivent passer). `--new` seulement pour un script vraiment différent. Une fonction écrite à la main : `alfred guide fonction`.
+Un calcul qui revient se garde en script : `alfred guide script`. Pour une page ou un module qui existe, il devient une fonction : `alfred run --again <id> --save module/nom`, acceptée d’office (en « Accord à chaque action », une écriture attend une première acceptation). Avant de garder, généralise : chaque valeur en dur (identifiant, date, seuil, nom de projet, filtre) devient un paramètre lu dans `input`, déclaré par `--params '[{"id":"equipe","description":"Équipe suivie","default":"Data","example":"Ventes"}]'` (description et défaut obligatoires). Un script proche d’une fonction gardée est refusé : généralise celle-là et garde-la sous son nom (nouvelle version ; ses anciens tests doivent passer). `--new` seulement pour un script vraiment différent. Un script qui appelle `api.skills` ou `api.alfred` reste dans le carnet (`alfred guide page-skill` pour une page).
 
 ## Pour aller plus loin
 
-- Données d’exemple, sans compte : `alfred run - --examples`.
+- Données d’exemple, sans compte : `alfred run <fichier> --examples`.
 - Table d’un module : `alfred db_query <module> "SELECT …"`.
-
-## Commande d’un skill dans un script
-
-Un script lance aussi une commande, comme l’agent dans son shell : `await api.run("python", ["-m", "olk", "list"])`. Programme et arguments à part, sans ligne de shell ; `{ cwd, stdin }` en troisième argument. Le paquet d’un skill se trouve seul : pas de `cwd`. Par le nom du skill ou de sa commande : `await api.skills.outlook(["list"])`. Les deux rendent `{ code, stdout, stderr, json }` (`json` : la sortie lue en JSON, si elle l’est). Un `code` non nul est une erreur du programme. En « Ne jamais demander », toute commande part ; dans un autre mode, celles des skills de la fiche. `await api.alfred.<commande>({ … })` lance de même une commande `alfred` : `await api.alfred.ask_user({ question: "<titre>", show: { label, body } })` montre un contenu en grand. Un tel script reste dans le carnet (`scripts/<nom>.ts`) : il ne devient pas une fonction de module.
-
-**Clé d’un skill.** Le script nomme une clé du coffre, sans la voir : `await api.skills.telegram(["envoyer", texte], { secrets: { TELEGRAM_TOKEN: "telegram" } })`. À gauche la variable que lit le script du skill, à droite le nom de la clé. Elle n’entre que dans les commandes de son skill : ni `api.run`, ni ton terminal, ni un autre skill. `alfred api` liste tes clés. Il en manque une : `alfred vault_store --json '{"id":"telegram","label":"Bot Telegram","kind":"token","skill":"telegram"}'`, puis l’utilisateur la colle dans Réglages › Comptes. Ne la demande jamais dans la conversation.
+- Skills, programmes et commandes `alfred` dans un script : `alfred guide script`.

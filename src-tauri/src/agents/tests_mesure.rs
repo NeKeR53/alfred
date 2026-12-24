@@ -4,7 +4,9 @@
 //! L’espace est ouvert comme dans Alfred (guides écrits, serveur local réel pour la CLI `alfred`) ; l’interface est
 //! simulée : les captures rendent `MESURE_CAPTURE` (PNG en base64) ou un pixel blanc, les journaux de page sont vides, une
 //! fonction échoue tout de suite (aucun compte relié). Codex : `MESURE_MODEL`, `MESURE_EFFORT`. Chaque activité du tour (outil,
-//! commande, lecture) est écrite dans la sortie, une fois, avec son genre, son titre et son détail.
+//! commande, lecture) est écrite dans la sortie, une fois, avec son genre, son titre, son détail, son état et la taille lue.
+//! `MESURE_AGENT=<id>` : la charte de cet agent, que `MESURE_FICHE` (JSON) crée, et le vrai Code Mode joué par Node.
+//! `MESURE_AUTONOMIE` : `workspace` tient les commandes dans l’espace.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -30,6 +32,10 @@ fn fausse_interface(state: &Arc<AppState>) {
             let page = event.payload["page"].clone();
             // Une fonction (tests de `check`) : sans compte relié dans une instance neuve, elle échoue tout de suite.
             // Code Mode (`alfred run`) tourne dans l’interface : sans elle, chaque exécution attendait 60 s.
+            // `MESURE_AGENT` : Node le joue (`code_mode::testing::host`).
+            if event.name == "agent:code" && std::env::var("MESURE_AGENT").is_ok() {
+                continue;
+            }
             if event.name == "function:call" || event.name == "agent:code" {
                 let _ = state.resolve_ui(&id, Err("Aucun compte relié dans cette instance.".into()));
                 continue;
@@ -47,6 +53,7 @@ fn fausse_interface(state: &Arc<AppState>) {
                     "width": 1280, "height": 800, "clipped": false, "runtimeError": null,
                 }),
                 "agent:question" => json!({ "answer": "Fais au mieux, sans autre question." }),
+                "agent:notify" => json!({ "system": false }),
                 _ => continue,
             };
             let _ = state.resolve_ui(&id, Ok(answer));
@@ -76,13 +83,28 @@ async fn mesure_un_tour() {
     let data = tempfile::tempdir().unwrap();
     let state = AppState::new(data.path()).unwrap();
     crate::server::start(state.clone()).await.unwrap();
-    crate::dispatch::dispatch(state.clone(), "space.open", json!({ "path": espace, "existing": true })).await.unwrap();
+    crate::dispatch::dispatch(state.clone(), "space.open", json!({ "path": espace, "name": "Essai", "existing": std::path::Path::new(&espace).join("alfred.json").is_file() })).await.unwrap();
     fausse_interface(&state);
     let mut events = state.events.subscribe();
 
+    // `MESURE_AGENT` : la conversation est celle de cet agent. Sa charte vient du cœur, et `MESURE_FICHE` (JSON) la crée.
+    let instructions = match std::env::var("MESURE_AGENT") {
+        Ok(agent) => {
+            crate::code_mode::testing::host(&state);
+            crate::testing::grant_creation(&state);
+            crate::app_db::set_setting(&state.app_db.lock().unwrap(), crate::creator_access::PROFILE_SETTING, &json!("creator")).unwrap();
+            if std::env::var("MESURE_FICHE").is_ok() {
+                crate::agent_roster::save_by_user(&state, &serde_json::from_str(&lu("MESURE_FICHE")).unwrap()).unwrap();
+            }
+            let charte = crate::agent_roster::bind(&state, "mesure", &agent).unwrap()["instructions"].as_str().unwrap_or_default().to_owned();
+            let propres = std::env::var("MESURE_INSTRUCTIONS").map(|_| lu("MESURE_INSTRUCTIONS")).unwrap_or_default();
+            format!("{propres}\n{charte}").trim().to_owned()
+        }
+        Err(_) => lu("MESURE_INSTRUCTIONS"),
+    };
     let mut args = json!({
         "provider": provider, "cwd": espace, "spaceDir": espace, "conversation": "mesure",
-        "autonomy": "auto", "instructions": lu("MESURE_INSTRUCTIONS"),
+        "autonomy": std::env::var("MESURE_AUTONOMIE").unwrap_or_else(|_| "auto".into()), "instructions": instructions,
     });
     if let Ok(model) = std::env::var("MESURE_MODEL") {
         args["model"] = json!(model);
@@ -110,7 +132,7 @@ async fn mesure_un_tour() {
     let premier = tours[0].clone();
     let mut sortie = json!({
         "provider": provider, "secondes": premier["secondes"], "appels": premier["appels"], "activites": premier["activites"],
-        "reponse": premier["reponse"],
+        "jetons": premier["jetons"], "reponse": premier["reponse"],
     });
     if let Some(suite) = tours.get(1) {
         sortie["suite"] = suite.clone();
@@ -134,7 +156,8 @@ async fn un_tour(
     let mut activites: BTreeMap<String, Value> = BTreeMap::new();
     let mut ordre: Vec<String> = Vec::new();
     let mut reponse = String::new();
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(1500);
+    let mut jetons = Value::Null;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(std::env::var("MESURE_SECONDES").ok().and_then(|text| text.parse().ok()).unwrap_or(1500));
     loop {
         let Ok(Ok(event)) = tokio::time::timeout_at(deadline, events.recv()).await else { break };
         if std::env::var("MESURE_TRACE").is_ok() {
@@ -151,7 +174,12 @@ async fn un_tour(
                     ordre.push(id.clone());
                 }
                 // La dernière version de l’activité porte le titre et le détail complets.
-                let mut vue = json!({ "kind": payload["kind"], "title": payload["title"], "detail": payload["detail"] });
+                let lu = payload["content"].as_str().unwrap_or_default();
+                let mut vue = json!({ "kind": payload["kind"], "title": payload["title"], "detail": payload["detail"], "etat": payload["status"], "octets": lu.len() });
+                // Une commande en échec : le début de son message.
+                if payload["status"] == "failed" {
+                    vue["echec"] = json!(lu.chars().take(300).collect::<String>());
+                }
                 if let Some(actions) = payload.get("actions") {
                     vue["actions"] = actions.clone();
                 }
@@ -163,6 +191,7 @@ async fn un_tour(
                 }
                 reponse.push_str(payload["content"].as_str().unwrap_or_default());
             }
+            Some("usage") => jetons = json!({ "lus": payload["input"], "ecrits": payload["output"] }),
             // Codex annonce « idle » à l’ouverture, avant le tour : la fin compte seulement après une activité.
             Some("status") if payload["status"] == "closed" => break,
             Some("status") if payload["status"] == "idle" && (!ordre.is_empty() || !reponse.is_empty()) => break,
@@ -170,7 +199,7 @@ async fn un_tour(
         }
     }
     let liste: Vec<Value> = ordre.iter().filter_map(|id| activites.get(id).cloned()).collect();
-    json!({ "secondes": debut.elapsed().as_secs(), "appels": liste.len(), "activites": liste, "reponse": reponse })
+    json!({ "secondes": debut.elapsed().as_secs(), "appels": liste.len(), "activites": liste, "reponse": reponse, "jetons": jetons })
 }
 
 /// Durée d’un `check --module` sur la copie d’espace, sans agent.

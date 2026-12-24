@@ -1,4 +1,4 @@
-//! La marche « page-skill » (`docs/espace/marches/page-skill.md`), jouée mot pour mot : un agent fait déjà un travail avec
+//! Les marches « script » et « page-skill », jouées mot pour mot (`docs/espace/marches/`). « page-skill » : un agent fait déjà un travail avec
 //! un skill, un script gardé et une automatisation ; l’utilisateur veut une page. Chaque commande de l’exemple passe par la
 //! CLI, puis la page, l’agent et l’automatisation passent par le module, qui lance le script du skill. Le cadre invisible
 //! (Code Mode et fonctions TypeScript) est joué par Node.
@@ -92,10 +92,27 @@ async fn play(state: &Arc<AppState>, reference: &str, input: &Value) -> Result<V
 
 /// Lance un bloc de la marche dans un vrai shell, où `alfred` rend ses arguments : la CLI les reçoit tels quels.
 async fn shell(state: &Arc<AppState>, conversation: &str, block: &str) -> Value {
+    let root = state.space().unwrap().root.clone();
     let shim = "alfred() { python3 -c 'import json, sys; print(json.dumps({\"argv\": sys.argv[1:], \"stdin\": \"\" if sys.stdin.isatty() else sys.stdin.read()}))' \"$@\"; }\n";
     let output = std::process::Command::new("sh").arg("-c").arg(format!("{shim}{block}")).stdin(std::process::Stdio::null()).output().unwrap();
-    let call: Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|error| panic!("{block}\n{error}\n{}", String::from_utf8_lossy(&output.stderr)));
+    let mut call: Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|error| panic!("{block}\n{error}\n{}", String::from_utf8_lossy(&output.stderr)));
+    call["cwd"] = json!(root);
     crate::agent_cli::handle(state, conversation, &call).await.unwrap_or_else(|error| panic!("{block}\n→ {} {:?}", error.message, error.detail))
+}
+
+/// Écrit les fichiers `.alfred/…` de la marche, comme l’agent avec l’outil de son harnais : « `chemin` : » puis le bloc.
+fn write_files(state: &Arc<AppState>, guide: &str) -> usize {
+    let root = state.space().unwrap().root.clone();
+    let mut written = 0;
+    for part in guide.split("\n`.alfred/").skip(1) {
+        let (name, rest) = part.split_once("` :\n\n```").unwrap();
+        let body = rest.split_once('\n').unwrap().1.split("\n```").next().unwrap();
+        let path = root.join(".alfred").join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, body).unwrap();
+        written += 1;
+    }
+    written
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -135,8 +152,9 @@ async fn a_page_takes_over_the_work_of_an_agent_as_the_guide_says() {
     crate::agent_roster::bind_for_test(&state, "fil-builder", crate::agent_roster::BUILDER);
     let guide = include_str!("../../../docs/espace/marches/page-skill.md").replace("\r\n", "\n");
     let example = guide.split("## Exemple complet").nth(1).unwrap();
+    assert_eq!(write_files(&state, example), 3);
     let block = |fence: &str, rank: usize| -> String {
-        example.split(&format!("\n```{fence}\n")).skip(1).filter_map(|rest| rest.split("\n```").next()).filter(|text| !fence.is_empty() || text.starts_with("alfred ")).nth(rank).unwrap().to_string()
+        example.split(&format!("\n```{fence}\n")).skip(1).filter_map(|rest| rest.split("\n```").next()).filter(|text| if fence.is_empty() { text.starts_with("alfred ") } else { !text.contains("api.") }).nth(rank).unwrap().to_string()
     };
     let placed = shell(&state, "fil-builder", &block("", 0)).await;
     assert_eq!(placed["page"], "colis/colis", "{placed}");
@@ -174,4 +192,31 @@ async fn a_page_takes_over_the_work_of_an_agent_as_the_guide_says() {
     let listed = automations.to_string();
     assert_eq!(listed.matches("releve-des-colis").count(), 1, "{listed}");
     assert!(listed.contains("\"owner\":\"colis\""), "{listed}");
+}
+
+/// La marche « script » : le script gardé annonce une livraison une seule fois, puis part seul chaque matin, sans module.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_script_is_kept_and_scheduled_as_the_guide_says() {
+    let (state, _dir) = test_state();
+    let skill = state.space().unwrap().root.join("skills/colis");
+    std::fs::create_dir_all(skill.join("scripts")).unwrap();
+    std::fs::write(skill.join("SKILL.md"), "---\nname: colis\ndescription: Suit les colis.\n---\n`scripts/suivre.py --jours 7`.\n").unwrap();
+    std::fs::write(skill.join("scripts/suivre.py"), SCRIPT).unwrap();
+    std::fs::write(skill.join("scripts/colis.json"), json!([{ "numero": "A1", "etat": "en route" }, { "numero": "B2", "etat": "livré" }]).to_string()).unwrap();
+    crate::code_mode::testing::host(&state);
+    host_functions(&state);
+    crate::agent_roster::save_by_user(&state, &json!({ "id": "colis", "name": "Colis", "mission": "Suit les colis.", "skills": ["colis"] })).unwrap();
+    crate::agent_roster::bind(&state, "fil-script", "colis").unwrap();
+    let guide = include_str!("../../../docs/espace/marches/script.md").replace("\r\n", "\n");
+    let blocks: Vec<&str> = guide.split("\n```\n").filter(|text| text.starts_with("alfred ")).collect();
+    assert_eq!(write_files(&state, &guide), 2, "le script, puis l’automatisation");
+    let [run, automate] = blocks.as_slice() else { panic!("{blocks:?}") };
+    // `alfred run` lance un skill depuis la session ouverte d’un agent, absente ici : les passages jouent le script.
+    assert_eq!(*run, "alfred run scripts/colis-livres.ts --input '{\"jours\": 7}'");
+    let made = shell(&state, "fil-script", automate).await;
+    for (expected, told) in [(1, "la livraison s’annonce"), (0, "un colis annoncé ne revient pas")] {
+        let passed = invoke(&state, "automations.runNow", json!({ "id": made["id"] })).await.unwrap();
+        assert_eq!((&passed["ok"], &passed["output"]["livres"]), (&json!(true), &json!(expected)), "{told} : {passed}");
+    }
+    assert!(state.space().unwrap().module_ids().is_empty());
 }

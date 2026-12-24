@@ -186,7 +186,7 @@ Une entrée du menu a de un à cinq onglets fixes. Le premier est la vue de tous
 
 ## 4. Le menu : entrées, sous-entrées, sections
 
-**Entrée du menu.** Elle ouvre son domaine sur son dernier onglet ouvert (D-021). Son libellé est un nom au pluriel ou un nom de service : « Factures », « Jira ». Son icône est une icône Lucide, ou le logo du service (AGENTS.md, « Icône de l’entrée »). Elle peut porter un compteur (`badge.set`) : ce qui attend l’utilisateur. La sidebar choisit l’entrée ; elle n’ouvre ni ne ferme d’onglet (D-021).
+**Entrée du menu.** Elle ouvre son domaine sur son dernier onglet ouvert (D-021). Son libellé est un nom au pluriel ou un nom de service : « Factures », « Jira ». Son icône est une icône Lucide, ou le logo du service (`page.md`, « Icône de l’entrée »). Elle peut porter un compteur (`badge.set`) : ce qui attend l’utilisateur. La sidebar choisit l’entrée ; elle n’ouvre ni ne ferme d’onglet (D-021).
 
 **Sous-entrées.** Elles se placent sous l’entrée, sur un seul niveau, sans icône (D-056). Prends-les quand l’utilisateur suit **en permanence** quelques objets et veut y aller d’un clic : ses produits, ses tableaux, ses boîtes. Une page, plusieurs sous-entrées : jamais une page par objet. Au-delà d’une dizaine d’objets, `visible` limite l’affichage (« Afficher plus », D-045). Pour une longue collection, garde la liste dans la page : le menu n’est pas une liste de données.
 
@@ -362,7 +362,7 @@ Mets en place chaque fonction choisie avec le code de la page, et rappelle ces c
 
 **2. La maquette.** Montre la page, puis retravaille-la avec l’utilisateur.
 
-- `alfred mockup "Builds"` rend les recettes : des points de départ, pas des modèles à suivre. `alfred mockup "Builds" --code - <<'EOF'` montre la page en image dans la conversation. **Une maquette ne crée rien.**
+- `alfred mockup "Builds"` rend les recettes : des points de départ, pas des modèles à suivre. `alfred mockup "Builds" --code - < .alfred/tmp/builds.tsx` (ou `<<'EOF'`, si ton harnais refuse `<`) montre la page en image dans la conversation. **Une maquette ne crée rien.**
 - Un seul fichier, l’écran entier, des données d’exemple réalistes dans `EXEMPLE`. Panneau de droite ou zone du bas : dans le même fichier, avec `Workspace` de socle-ui (spec `Workspace`). Jamais une image par zone.
 - Le choix reste ouvert : montre deux maquettes (jamais plus de deux), avec deux titres.
 - Corrige `design`, réponds à `selfReview`. Dis en deux ou trois phrases ce que tu as choisi et pourquoi.
@@ -376,7 +376,7 @@ Avec deux maquettes, la carte demande laquelle ; montre ensuite seule celle qu�
 
 **3. Le code**, après l’accord :
 
-- `place_page`. Une page montrée dans la maquette d’une autre (son panneau) : `--mockup "<titre de la maquette>"`. Un accord dit autrement que par la carte : `--approval "<ses mots exacts>"`.
+- `place_page`, avec le même titre que la maquette.
 - Reprends le code de la maquette et remplace `EXEMPLE` par les vraies données (`docs/alfred/guides/page.md`, « Créer une page »). Garde les identifiants des éléments.
 - Les données d’un service (Jira, Jenkins, GitHub…) passent par son connecteur et ses états partagés, même sans compte : ses fonctions portent leurs données d’exemple (`fonction.md`, « Données d’exemple »). Jamais une table du module qui imite le service.
 
@@ -392,7 +392,7 @@ Avec deux maquettes, la carte demande laquelle ; montre ensuite seule celle qu�
 
 Demande : « Je veux suivre mes tickets Jira. »
 
-- **Entrée du menu** « Jira », logo de Jira : un nouveau domaine. Module `jira`, avec le connecteur du service (AGENTS.md, « Connecteur d’un service »).
+- **Entrée du menu** « Jira », logo de Jira : un nouveau domaine. Module `jira`, avec le connecteur du service (`service.md`, « Connecteur d’un service »).
 - **Onglet fixe** « Mes tickets » : `ListPage` des tickets (clé, résumé, état en `status`, priorité, mise à jour en `relative`), recherche et filtre d’état du gabarit. Un deuxième onglet fixe, « Suivis », seulement si l’utilisateur en parle.
 - **Panneau de droite** de « Mes tickets » : un `Drawer` sur le ticket sélectionné. En-tête : « ALF-12 · Export en échec », état, actions « Ouvrir dans Jira » et « Commenter ». Sections « Suivi » (état et priorité, modifiables par le menu de leur ligne ; responsable, modifiable par une fenêtre) et « Dates ».
 - **Onglet ouvert** sur un ticket : double-clic → `views.open({ id: ticket.key, label: \`${ticket.key} ${ticket.summary}\`, params: { key: ticket.key } })`. La même page rend une `DetailPage` : description en `Markdown`, commentaires dans une section, action `primary` « Commenter », action `danger` « Supprimer » qui ferme l’onglet (`views.close()`).

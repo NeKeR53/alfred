@@ -177,7 +177,7 @@ Un faux chat : une page avec un champ de question, et une fonction qui cherche p
 
 ```
 alfred mockup "<titre>" [--code -] [--panel true] [--selection '<valeur publiée>']
-alfred place_page "<titre>" --description "…" --icon <lucide> --placement '{"kind":"menu",…}' [--mockup "<titre de la maquette>"] [--approval "<accord de l’utilisateur>"]
+alfred place_page "<titre>" --description "…" --icon <lucide> --placement '{"kind":"menu",…}' [--module <module>] [--skill <skill>]
 alfred check [module]
 alfred page_screenshot <module/page> [--full-page true] [--examples true] [--selection '<valeur publiée>']
 alfred page_snapshot <module/page> [--examples true]

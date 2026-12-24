@@ -560,12 +560,10 @@ fn api_with(state: &Arc<AppState>, conversation: &str, argv: &[String], full_max
         }
         None => {
             let mut lines = vec![
-                "Enchaîne toutes les lectures dans un seul `alfred run` :".to_string(),
-                "  alfred run - <<'EOF'".to_string(),
+                "Enchaîne toutes les lectures dans un seul script, `.alfred/tmp/lecture.ts`, puis `alfred run .alfred/tmp/lecture.ts` :".to_string(),
                 "  const a = await api.module.fonction({ … });".to_string(),
                 "  const b = await api.module.autre({ champ: a[0].champ });".to_string(),
                 "  return b;".to_string(),
-                "  EOF".to_string(),
                 "Types détaillés d’un module : `alfred api <module>`. Puis un seul `alfred run` qui enchaîne les appels (`alfred guide lire`).".to_string(),
                 String::new(),
             ];

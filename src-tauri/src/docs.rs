@@ -30,8 +30,9 @@ const GUIDES: [(&str, &str); 9] = [
 /// les commandes complètes et un exemple entier. Un petit modèle (OpenCode) ne savait pas par où commencer parmi
 /// AGENTS.md, six guides et deux documents de 100 Ko : il lit d’abord la sienne, et le reste seulement si elle y
 /// renvoie. Première ligne : `# Titre` ; deuxième : `Quand : …`. L’index d’AGENTS.md en est tiré (`MARCHES_INDEX`).
-pub const MARCHES: [(&str, &str); 20] = [
+pub const MARCHES: [(&str, &str); 21] = [
     ("page", include_str!("../../docs/espace/marches/page.md")),
+    ("page-skill", include_str!("../../docs/espace/marches/page-skill.md")),
     ("reglages", include_str!("../../docs/espace/marches/reglages.md")),
     ("deboguer", include_str!("../../docs/espace/marches/deboguer.md")),
     ("corriger", include_str!("../../docs/espace/marches/corriger.md")),
@@ -41,12 +42,12 @@ pub const MARCHES: [(&str, &str); 20] = [
     ("table", include_str!("../../docs/espace/marches/table.md")),
     ("autre-module", include_str!("../../docs/espace/marches/autre-module.md")),
     ("agent", include_str!("../../docs/espace/marches/agent.md")),
+    ("script", include_str!("../../docs/espace/marches/script.md")),
     ("automatiser", include_str!("../../docs/espace/marches/automatiser.md")),
     ("module-importe", include_str!("../../docs/espace/marches/module-importe.md")),
     ("publier", include_str!("../../docs/espace/marches/publier.md")),
     ("supprimer", include_str!("../../docs/espace/marches/supprimer.md")),
     ("module-skill", include_str!("../../docs/espace/marches/module-skill.md")),
-    ("page-skill", include_str!("../../docs/espace/marches/page-skill.md")),
     ("theme", include_str!("../../docs/espace/marches/theme.md")),
     ("vue", include_str!("../../docs/espace/marches/vue.md")),
     ("reunion", include_str!("../../docs/espace/marches/reunion.md")),
@@ -89,17 +90,18 @@ fn example(name: &str) -> String {
 const MARCHES_INDEX: &str = "<!-- MARCHES -->";
 
 /// Autres mots qui désignent une intention, pour `alfred guide <mots de la demande>`.
-const ALIASES: [(&str, &str); 20] = [
+const ALIASES: [(&str, &str); 21] = [
     ("page", "nouvelle ecran onglet panneau liste tableau bord vue"),
     ("reglages", "reglage settings parametres preference preferences"),
     ("deboguer", "debug bug erreur marche plante vide fausse logs journal console echoue"),
     ("corriger", "correction renommer modifier changer colonne bouton libelle texte"),
-    ("lire", "lecture question combien donnee donnees chercher compter cle cles jeton secret secrets coffre"),
+    ("lire", "lecture question combien donnee donnees chercher compter"),
     ("service", "connecteur client connecter relier api compte jira outlook github"),
     ("fonction", "script python bash calcul outil"),
     ("table", "migration base sql stocker enregistrer garder"),
     ("autre-module", "dependance dependre depend partir donnees module existant"),
     ("agent", "agents assistant metier confier"),
+    ("script", "scripts code mode enchainer releve releves relever previens cle cles jeton secret secrets coffre"),
     ("automatiser", "automatisation planification planifier cron webhook matin chaque rappel mail mails brouillon recurrent"),
     ("module-importe", "importe marketplace lecture seule readonly"),
     ("publier", "publication partager partage"),
@@ -109,7 +111,7 @@ const ALIASES: [(&str, &str); 20] = [
     ("theme", "themes couleur couleurs apparence palette sombre nuit arrondi arrondis police polices look"),
     ("vue", "vues apercu visualisation conversation droite powerpoint presentation"),
     ("reunion", "reunions ecoute ecouter enregistrer micro compte rendu locuteur participants"),
-    ("capacites", "transcrire transcription audio document pdf ocr notification notifier prevenir tache fond recherche"),
+    ("capacites", "transcrire transcris transcription vocal vocaux audio memo document pdf ocr notification notifier prevenir tache fond recherche"),
 ];
 
 fn title(text: &str) -> &str {
@@ -151,10 +153,6 @@ pub fn marches_index() -> String {
 /// Sortie d’`alfred guide [intention]` : la marche demandée, la plus proche de quelques mots, ou l’index.
 pub fn guide(query: &str) -> String {
     const AFTER: &str = "\n\n---\nSuis ces étapes dans l’ordre, avec ces commandes. Une règle, une option ou un exemple qui manque : « Pour aller plus loin » ci-dessus, ou l’index d’AGENTS.md (section 2, « Index : besoin → fichier »).";
-    // `alfred guide ListPage Drawer` : les fiches de ces composants, options et types exacts.
-    if let Some(cards) = crate::composants::cards(query) {
-        return cards;
-    }
     // `alfred guide ListPage Drawer` : les fiches de ces composants, options et types exacts.
     if let Some(cards) = crate::composants::cards(query) {
         return cards;
@@ -695,6 +693,111 @@ mod tests {
         assert!(DESIGN.contains("`review`") && DESIGN.contains("`designPreferences`"));
     }
 
+    /// Chaque commande `alfred` citée dans la doc existe, avec les options écrites : une commande retirée ou renommée
+    /// fait échouer cet essai, pas l’agent qui suit la doc.
+    #[test]
+    fn chaque_commande_citee_existe_avec_ses_options() {
+        use std::collections::{HashMap, HashSet};
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::state::AppState::new(dir.path()).unwrap();
+        crate::agent_roster::bind_for_test(&state, "essai", crate::agent_roster::BUILDER);
+        let plain = |name: &str| name.replace(['-', '_'], "").to_lowercase();
+        let flags = |text: &str| -> Vec<String> {
+            text.split("--").skip(1).map(|rest| rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-').collect::<String>()).filter(|flag| !flag.is_empty()).collect()
+        };
+        let mut known: HashMap<String, HashSet<String>> = HashMap::new();
+        for tool in ["essai", "fil"].iter().flat_map(|conversation| crate::agent_tools::tools(&state, conversation)).chain(crate::agents::delegation::tools()) {
+            let options = known.entry(tool["name"].as_str().unwrap().to_string()).or_default();
+            options.extend(tool["inputSchema"]["properties"].as_object().into_iter().flat_map(|all| all.keys()).map(|key| plain(key)));
+        }
+        for (name, usage, description) in crate::code_mode::COMMANDS {
+            known.entry(name.to_string()).or_default().extend(flags(&format!("{usage} {description}")).iter().map(|flag| plain(flag)));
+        }
+        known.entry("guide".into()).or_default();
+        known.entry("help".into()).or_default();
+        let sources = [("AGENTS.md", GUIDE), ("SDK.md", SDK), ("PLACEMENT.md", PLACEMENT), ("DESIGN.md", DESIGN)];
+        let mut wrong = Vec::new();
+        for (file, text) in sources.iter().chain(GUIDES.iter()).chain(MARCHES.iter()) {
+            for (index, _) in text.match_indices("alfred ") {
+                // Une commande s’écrit en `code` ou en début de ligne d’un bloc ; ailleurs, c’est une phrase.
+                if index > 0 && !matches!(text.as_bytes()[index - 1], b'`' | b'\n') {
+                    continue;
+                }
+                let rest = &text[index + "alfred ".len()..];
+                let line = rest.split(if index > 0 && text.as_bytes()[index - 1] == b'`' { '`' } else { '\n' }).next().unwrap_or_default();
+                let command: String = line.chars().take_while(|c| c.is_ascii_lowercase() || *c == '_').collect();
+                if command.is_empty() {
+                    continue;
+                }
+                // SDK.md définit aussi une fonction bash `alfred` : `alfred db.query '{…}'`, le pont d’un script.
+                if line[command.len()..].starts_with('.') {
+                    continue;
+                }
+                let Some(options) = known.get(&command) else {
+                    wrong.push(format!("{file} : commande inconnue « alfred {command} »"));
+                    continue;
+                };
+                // Les options sont avant les textes entre guillemets, qui peuvent contenir « -- ».
+                let bare: String = line.split(['"', '\'']).step_by(2).collect();
+                for flag in flags(&bare) {
+                    if !options.contains(&plain(&flag)) && !["json", "out", "help"].contains(&flag.as_str()) {
+                        wrong.push(format!("{file} : « alfred {command} --{flag} » n’existe pas"));
+                    }
+                }
+            }
+            // La même commande dans un script : `api.alfred.<commande>`.
+            for rest in text.split("api.alfred.").skip(1) {
+                let command: String = rest.chars().take_while(|c| c.is_ascii_lowercase() || *c == '_').collect();
+                if !command.is_empty() && !known.contains_key(&command) {
+                    wrong.push(format!("{file} : commande inconnue « api.alfred.{command} »"));
+                }
+            }
+        }
+        // Les commandes utiles d’un script, avec leurs champs : `notify({ title, body })`.
+        let script = MARCHES.iter().find(|(name, _)| *name == "script").unwrap().1;
+        let useful = script.lines().find(|line| line.starts_with("- Commandes utiles")).unwrap();
+        for call in useful.split('`').skip(1).step_by(2).filter(|code| code.contains("({ ")) {
+            let (command, fields) = call.split_once("({ ").unwrap();
+            for field in fields.split(": {").next().unwrap().split([',', '}']).map(|field| field.split(':').next().unwrap().trim()).filter(|field| field.chars().all(char::is_alphanumeric) && !field.is_empty()) {
+                if !known.get(command).is_some_and(|options| options.contains(&plain(field))) {
+                    wrong.push(format!("script : « {command} » n’a pas « {field} »"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// « Titre » dans `fichier.md` ou (`fichier.md`, « Titre ») : la partie citée est bien dans ce fichier.
+    #[test]
+    fn chaque_renvoi_mene_a_sa_partie() {
+        let base = [("AGENTS.md", GUIDE), ("SDK.md", SDK), ("PLACEMENT.md", PLACEMENT), ("DESIGN.md", DESIGN)];
+        let all: Vec<(String, &str)> = base.iter().chain(GUIDES.iter()).map(|(name, text)| (name.to_string(), *text)).chain(MARCHES.iter().map(|(name, text)| (format!("{name}.md"), *text))).collect();
+        // Un guide et une marche peuvent porter le même nom : l’un des deux suffit.
+        let holds = |target: &str, title: &str| all.iter().any(|(name, text)| name == target && text.to_lowercase().contains(&title.to_lowercase()));
+        let mut wrong = Vec::new();
+        let mut seen = 0;
+        for (file, text) in &all {
+            for (index, _) in text.match_indices("« ") {
+                let Some((title, after)) = text[index + "« ".len()..].split_once(" »") else { continue };
+                let before = text[..index].strip_suffix(", ").map(|head| head.trim_end_matches('`'));
+                let named_before = before.and_then(|head| head.rsplit(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '.')).next());
+                let named_after = after.strip_prefix(" dans ").and_then(|tail| tail.trim_start_matches('`').split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '.')).next());
+                for target in [named_before, named_after].into_iter().flatten().map(|name| name.trim_end_matches('.')).filter(|name| name.ends_with(".md")) {
+                    // `SKILL.md` et les fichiers du socle ne sont pas de ces parties.
+                    if !all.iter().any(|(name, _)| name == target) {
+                        continue;
+                    }
+                    seen += 1;
+                    if !holds(target, title) {
+                        wrong.push(format!("{file} : « {title} » n’est pas dans {target}"));
+                    }
+                }
+            }
+        }
+        assert!(seen > 5, "{seen} renvois lus");
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
     #[test]
     fn chaque_intention_a_une_marche_courte_et_exacte() {
         let root = tempfile::tempdir().unwrap();
@@ -752,6 +855,9 @@ mod tests {
             ("écoute la réunion et transcris-la", "reunion"),
             ("transcrire un fichier audio", "capacites"),
             ("une page sur ce que fait déjà mon agent", "page-skill"),
+            ("transcris ce vocal", "capacites"),
+            ("fais-moi un script qui relève X et préviens-moi", "script"),
+            ("ajoute une page sur ce que fait cet agent", "page-skill"),
         ] {
             assert!(super::guide(words).contains(&format!("`alfred guide {expected}`")) || super::guide(words).starts_with(MARCHES.iter().find(|(n, _)| *n == expected).unwrap().1.lines().next().unwrap()), "« {words} » ne mène pas à {expected}");
         }

@@ -1,5 +1,5 @@
 # Créer une page
-Quand : « crée une page », « un écran pour… », « ajoute un onglet », « un panneau à droite ».
+Quand : « crée une page », « un écran pour… », « ajoute un onglet », « un panneau à droite ». Sur le travail d’un agent ou d’un skill : `alfred guide page-skill`.
 
 ## Étapes
 

@@ -6,20 +6,24 @@ Pour un agent seul, sans page : un skill et un script gardé, pas de fonction (A
 ## Étapes
 
 1. Le module : celui de la page, ou celui qui a les données (`alfred space_overview`). `place_page` crée celui d’une nouvelle page (`alfred guide page`).
-2. `alfred declare_function --json -` : `module` (existant), `id` (minuscules et tirets), `description`, schémas `input` et `output`, `effect` (`read` ou `write`), `draft: true` pour une écriture qui ne crée ou ne modifie qu’un brouillon, au moins un test. Une lecture d’un service : `state` et `uses.clients` (`alfred guide service`). Un script : `runtime` (`bash`, `pwsh`, `python`).
+2. `alfred declare_function --json @<fichier>` : `module` (existant), `id` (minuscules et tirets), `description`, schémas `input` et `output`, `effect` (`read` ou `write`), `draft: true` pour une écriture qui ne crée ou ne modifie qu’un brouillon, au moins un test. Une lecture d’un service : `state` et `uses.clients` (`alfred guide service`). Un script : `runtime` (`bash`, `pwsh`, `python`).
 3. Écris le fichier rendu par `file` : `export default async function (input) { … }` en TypeScript ; un script lit l’entrée JSON sur stdin et écrit sa sortie JSON sur stdout.
 4. `alfred check --module <module>` : il lance les tests de lecture (`tests.failed`). Corrige jusqu’à ce qu’ils passent.
-5. Lecture seulement : essaie-la une fois avec `alfred run - <<'EOF'` … `return await api.<module>.<fonction>({…})` … `EOF`. Une écriture ne s’essaie pas : l’utilisateur la teste sur la page Création, dans la page du module (« Tester »).
+5. Lecture seulement : essaie-la une fois avec `alfred call <module>/<fonction>`. Une écriture ne s’essaie pas : l’utilisateur la teste sur la page Création, dans la page du module (« Tester »).
 
 ## Exemple complet
 
-```
-alfred declare_function --json - <<'EOF'
+`.alfred/tmp/compter-notes.json` :
+
+```json
 {"module": "memo", "id": "compter-notes", "description": "Compte les notes, et les urgentes.", "effect": "read",
  "input": {"type": "object", "properties": {}},
  "output": {"type": "object", "required": ["total", "urgentes"], "properties": {"total": {"type": "integer"}, "urgentes": {"type": "integer"}}},
  "tests": [{"name": "Compte les notes", "input": {}, "expect": {"has": ["total", "urgentes"]}}]}
-EOF
+```
+
+```
+alfred declare_function --json @.alfred/tmp/compter-notes.json
 ```
 
 `modules/memo/functions/compter-notes.ts` :
@@ -35,7 +39,7 @@ export default async function () {
 }
 ```
 
-Puis `alfred check --module memo`, et `alfred run - <<'EOF'` / `return await api.memo.compterNotes({})` / `EOF`.
+Puis `alfred check --module memo`, et `alfred call memo/compter-notes`.
 
 ## Pour aller plus loin
 

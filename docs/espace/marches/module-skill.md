@@ -1,7 +1,7 @@
 # Créer un module pour un skill
 Quand : l’utilisateur demande un module pour un skill ; ou un script d’un skill a besoin d’un compte OAuth 2 connecté par Alfred.
 
-Pour une page : `alfred guide page-skill`. Un skill qui a une clé (`alfred guide lire`, « Clé d’un skill ») ou déjà sa connexion (`gh`, `gog`, le trousseau du système) n’a pas besoin de module.
+Pour une page : `alfred guide page-skill`. Un skill qui a une clé (`alfred guide script`, « Clé d’un skill ») ou déjà sa connexion (`gh`, `gog`, le trousseau du système) n’a pas besoin de module.
 
 ## Étapes
 

@@ -15,25 +15,29 @@ L’action : un script gardé, une fonction qui existe, une capacité d’Alfred
    - `"capability"` : `shell.notify` (`title`, `description`, `show`), `ai.decide` (`text`, `question` ; rend `answer`), `ai.oneShot` (`instruction`, `context`) ;
    - `"agent": {"id": "<agent>", "instruction": "…"}`, en dernière étape : pour juger ou rédiger.
 3. Relie les étapes : `"$prev.total"` lit la sortie de l’étape d’avant, `"$steps.1.total"` celle de la première. La référence est **tout** le texte (`"Il y a $prev.total notes"` ne marche pas) : la fonction compose le message et le rend. `"when": "$prev.total > 0"` : l’étape ne part que si.
-4. `alfred create_automation --json -` : active tout de suite, rien à valider.
+4. `alfred create_automation --json @<fichier>` : active tout de suite, rien à valider.
 5. Compte rendu : ce qui part, quand, et « quand je suis ouvert » (fermé, rien ne tourne).
 
 ## Exemple complet
 
 « Préviens-moi chaque matin à 8 h s’il y a des notes urgentes. » La fonction `memo/resumer-urgentes` lit la base et rend `{ total, message }` : `return { total, message: total + " notes urgentes" }`.
 
-```
-alfred create_automation --json - <<'EOF'
+`.alfred/tmp/rappel.json` :
+
+```json
 {"name": "Rappel des notes urgentes", "trigger": {"kind": "cron", "cron": "0 8 * * 1-5"},
  "action": {"kind": "steps", "steps": [
    {"function": "memo/resumer-urgentes", "input": {}},
    {"capability": "shell.notify", "when": "$prev.total > 0", "input": {"title": "Notes urgentes", "description": "$prev.message"}}]}}
-EOF
+```
+
+```
+alfred create_automation --json @.alfred/tmp/rappel.json
 ```
 
 ## Relève puis montre
 
-« Chaque heure, montre-moi les nouveaux mails de Paul. » Garde ce script : `alfred notebook_write --path scripts/mails-de-paul.ts --text -` lit l’entrée standard.
+« Chaque heure, montre-moi les nouveaux mails de Paul. » Dans ton carnet, `scripts/mails-de-paul.ts` :
 
 ```ts
 // Montre les nouveaux mails d’une personne. input : { de }
@@ -61,17 +65,18 @@ return { montres: nouveaux.length };
 
 Essaie-le (`alfred run scripts/mails-de-paul.ts --input @entree.json`), puis : `"action": {"kind": "script", "function": "scripts/mails-de-paul.ts", "input": {"de": "Paul"}}`.
 
-Adresses et date : dans `fields`. Un mail, un ticket ne se montre qu’une fois : retiens les identifiants montrés, jamais une durée. Un agenda, un bilan : à chaque passage, sans suivi.
+Adresses et date : dans `fields`. Un mail, un ticket ne se montre qu’une fois : retiens les identifiants montrés, jamais une durée. Un bilan : à chaque passage.
 
 ## Tâche qui juge ou rédige
 
 « À chaque mail reçu, prépare-moi un brouillon. » L’agent du service où l’on écrit en répond (ici, Mails).
 
-1. `alfred agents` : un agent couvre le domaine → étends-le ; sinon `alfred guide agent`.
+1. L’agent du domaine : `alfred guide agent`.
 2. Déclencheur `state` si le module publie un état, sinon `cron` toutes les 10 à 15 minutes. Dernière étape `agent` ; `owner` : cet agent.
 3. Demande seulement ce qui change le résultat (quel compte, « il envoie seul, ou il demande avant ? »).
 
 ## Pour aller plus loin
 
+- Ce qu’un script peut appeler : `alfred guide script`.
 - Conditions, question à l’utilisateur (`ask`), webhook : `docs/alfred/guides/fonction.md`, « Automatisation ».
 - État de tes automatisations : `alfred list_automations`.

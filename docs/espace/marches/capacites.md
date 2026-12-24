@@ -5,9 +5,10 @@ Ces commandes appellent les services d’Alfred que le SDK donne aux modules. Ri
 
 ## Étapes
 
-1. Choisir la commande dans le tableau ci-dessous. `--help` après son nom donne ses options.
-2. Lancer la commande. Toutes te sont ouvertes, quelle que soit ta fiche ; seule l’écoute du micro suit la case « Accès au micro ».
+1. Choisis la commande dans le tableau : ses options utiles y sont.
+2. Lance-la, avec un chemin absolu. Toutes te sont ouvertes, quelle que soit ta fiche ; seule l’écoute du micro suit la case « Accès au micro ».
 3. Dis le résultat en phrases courtes. Jamais d’identifiant technique dans la réponse.
+4. « Aucun modèle … n’est choisi » est la réponse : l’utilisateur le choisit dans Réglages › Modèles. Dis-le en une phrase, sans chercher un autre programme.
 
 | Besoin | Commande |
 | --- | --- |
@@ -27,10 +28,10 @@ Ces commandes appellent les services d’Alfred que le SDK donne aux modules. Ri
 | Dans un passage : faire dire un retour par Alfred | `alfred notify "Paul attend une réponse" --body "Devis du portail" --say "Paul attend votre réponse sur le devis."` |
 | Dans un passage : dire que le travail n’a pas pu se faire | `alfred notify "Connexion à la messagerie refusée" --failed` |
 | Lancer une fonction en tâche de fond | `alfred job_start factures/importer --input '{"mois":"2026-12"}'` |
-| Lancer ton script gardé, ou le mettre dans une automatisation | `alfred run scripts/<nom>.ts --input '{…}'` ; `alfred guide automatiser` |
+| Enchaîner ces commandes dans un script, le garder, le lancer seul | `alfred guide script` |
 | Suivre ou arrêter une tâche de fond | `alfred jobs`, `alfred jobs <id>`, `alfred job_cancel <id>` |
 
-Alfred, dans sa conversation avec l’utilisateur, confie les documents, les images, les recherches et les tâches de fond (`alfred send_to_agent`) ; il garde les réunions, la voix et les notifications.
+Alfred : l’agent du métier d’abord (`alfred send_to_agent`) ; aucun ne couvre la demande et elle est courte, lance la commande toi-même.
 
 ## Exemple complet
 
